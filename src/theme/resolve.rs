@@ -24,6 +24,9 @@ pub struct Stripe {
     pub icon_size: Pixels,
     pub separator_width: Pixels,
     pub separator_height: Pixels,
+    /// 分隔线那一格自己的高度。它是**插入式**的一格，不是叠在按钮上画一线：
+    /// `StripeButtonSeparator` 的首选尺寸就是 32×11，所以它后面的格子整体下移 11。
+    pub separator_box_height: Pixels,
     /// 选中块的正方形边长。gpui-kit 的 `ghost + selected` 是铺满整格，这块要靠它改形状。
     pub highlight_size: Pixels,
     /// 选中块在格内的左上偏移。横向 CLion 留 5/6，纵向 5/5，取的是同一份 `leftStripeIcon.padding`。
@@ -50,6 +53,7 @@ impl Stripe {
         "keyide.stripe.icon-size",
         "keyide.stripe.separator-width",
         "keyide.stripe.separator-height",
+        "keyide.stripe.separator-box-height",
         "keyide.stripe.highlight-size",
         "keyide.stripe.highlight-inset",
         "keyide.stripe.highlight-radius",
@@ -258,6 +262,7 @@ fn parts(
             icon_size: env.size(&maps, "keyide.stripe.icon-size")?,
             separator_width: env.size(&maps, "keyide.stripe.separator-width")?,
             separator_height: env.size(&maps, "keyide.stripe.separator-height")?,
+            separator_box_height: env.size(&maps, "keyide.stripe.separator-box-height")?,
             highlight_size: env.size(&maps, "keyide.stripe.highlight-size")?,
             highlight_inset: env.size(&maps, "keyide.stripe.highlight-inset")?,
             highlight_radius: env.size(&maps, "keyide.stripe.highlight-radius")?,
@@ -388,6 +393,7 @@ mod tests {
                 "keyide.stripe.icon-size": "20",
                 "keyide.stripe.separator-width": "24",
                 "keyide.stripe.separator-height": "1",
+                "keyide.stripe.separator-box-height": "11",
                 "keyide.stripe.highlight-size": "30",
                 "keyide.stripe.highlight-inset": "5",
                 "keyide.stripe.highlight-radius": "6",
@@ -415,6 +421,7 @@ mod tests {
         "keyide.stripe.icon-size": "20",
         "keyide.stripe.separator-width": "24",
         "keyide.stripe.separator-height": "1",
+        "keyide.stripe.separator-box-height": "11",
         "keyide.stripe.highlight-size": "30",
         "keyide.stripe.highlight-inset": "5",
         "keyide.stripe.highlight-radius": "6",
@@ -545,6 +552,8 @@ mod tests {
         assert_eq!(f32::from(stripe.icon_size), 20.0);
         assert_eq!(f32::from(stripe.separator_width), 24.0);
         assert_eq!(f32::from(stripe.separator_height), 1.0);
+        // 分隔线那一格是插入式的，盒高来自 `StripeButtonSeparator.kt:23` 的首选尺寸。
+        assert_eq!(f32::from(stripe.separator_box_height), 11.0);
     }
 
     #[test]

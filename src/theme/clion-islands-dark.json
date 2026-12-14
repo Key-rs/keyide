@@ -67,6 +67,8 @@
           "_note.separator": "platform 源码 wm/impl/StripeButtonSeparator.kt：线段 JBUI.scale(24) x JBUI.scale(1)，水平居中，垂直取盒高一半。实测那条线显出 2 像素是截图缩放所致，规格按源码取 1。",
           "keyide.stripe.separator-width": "24",
           "keyide.stripe.separator-height": "1",
+          "_note.separator-box": "同一个文件的 getPreferredSize 返回 JBDimension(32, 11)，即分隔线是**占一格高度的组件**，不是叠在按钮上画线——它后面的格子整体下移 11。这条被实测独立印证：分隔线盒 y161..172，而 `⋯` 盒从 212 起 = 41 起点 + 3x40 格 + 11 盒高 + 40 格，若它是叠加的则 `⋯` 该在 201。首选宽 32 只是下限，实际吃满竖条宽（居中后 x8..31 与实测吻合）。",
+          "keyide.stripe.separator-box-height": "11",
 
           "_note.chrome.title-bar-height": "ManyIslandsDark 没有标题栏高度键（平台按 JBUI 算），取 PLAN §2.5 第 4 档实测：x=900 列 y0..42 共 43 行，底色 #27282C 即 MainToolbar.background。gpui-kit 的 TITLE_BAR_HEIGHT = 34 是 crate 常量，靠 TitleBar::render 末尾的 refine_style 在调用点顶掉。",
           "keyide.chrome.title-bar-height": "43",

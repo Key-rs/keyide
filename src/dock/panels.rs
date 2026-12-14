@@ -1,102 +1,250 @@
-//! 面板契约：`panel_name` 的唯一来源，以及占位面板本体。
+//! 面板注册表：`panel_name` 的唯一来源、每块面板的竖条归属，以及占位面板本体。
 //!
-//! M2 只要每块区域"存在、标题对、能拖能关"，所以六块面板共用一个类型，
-//! 按 [`PanelKind`] 分叉内容。接真实内容时替换 `render`，契约与名称不动。
+//! [`SPECS`] 是注册表——对应 IntelliJ 侧"一个 `RegisterToolWindowTask` 声明一块工具窗口"
+//! 的形态：竖条画哪几格、归属哪条、存档叫什么，全部只在这一张表里说一次。
+//! 默认布局打开了其中几块是另一件事，见 `dock::layout`。
+//!
+//! 接真实内容时替换 `render`，契约与名称不动。
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::dock::{
-    BasePanel, BasePanelView, Panel, PanelEvent, panel_handle, register_panel,
+    BasePanel, BasePanelView, DockPlacement, Panel, PanelEvent, panel_handle, register_panel,
 };
 use gpui_kit::{
     App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 
-/// 六块占位面板的标识。
+/// 面板的标识。全集见 [`PanelKind::ALL`]，每块的静态事实只写在 [`SPECS`] 一行里。
 ///
-/// [`PanelKind::name`] 是磁盘上的契约：改名等于让已有用户布局找回不到面板，
+/// [`Spec::name`] 是磁盘上的契约：改名等于让已有用户布局找回不到面板，
 /// 一经确定不得修改（CONVENTIONS.md §5）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelKind {
     Project,
+    Commit,
+    PullRequests,
     Structure,
-    Targets,
-    Editor,
     Build,
     Terminal,
+    Problems,
+    Notifications,
+    Targets,
+    Editor,
 }
 
-impl PanelKind {
-    /// 注册与布局遍历用的全集，顺序即注册顺序，与停靠位置无关。
-    pub const ALL: [PanelKind; 6] = [
-        PanelKind::Project,
-        PanelKind::Structure,
-        PanelKind::Targets,
-        PanelKind::Editor,
-        PanelKind::Build,
-        PanelKind::Terminal,
-    ];
+/// 一块面板在注册表里的全部静态事实。
+///
+/// 字段对着平台侧的两处形状来：`RegisterToolWindowTaskData`（id / anchor / icon /
+/// canCloseContent）与 `defaultToolWindowlayoutProvider.kt` 的 `ToolWindowDescriptor`
+/// （anchor / isShowStripeButton / isSplit / order）。这里不另存 `order`——声明顺序就是格子序，
+/// 平台侧的 order 同样是按 stripe 下标赋的（PLAN §2.5 第 7 档推论 1）。
+pub struct Spec {
+    pub kind: PanelKind,
+    /// 存档里写死的名字，只出现一次来源，就是这张表。
+    pub name: &'static str,
+    pub title: &'static str,
+    pub hint: &'static str,
+    /// 落在哪条竖条 / 中心区，对应平台的 `ToolWindowAnchor`。
+    pub anchor: DockPlacement,
+    /// `None` = 这块不上竖条，竖条上没有它的格子。
+    pub icon: Option<IconName>,
+    pub closable: bool,
+    /// 这块格子之前要不要插一道分隔线，对应平台的 `ToolWindowDescriptor.isSplit`。
+    ///
+    /// 平台侧它是从注册属性算出来的（`secondary || side`，见 PLAN §2.5 第 6 档），
+    /// 到 V2 默认表这里已经落成布尔量，所以本表也只存结果，不存推导。
+    pub split: bool,
+}
 
-    /// 存档里写死的名字，只出现一次来源，就是这里。
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Project => "project",
-            Self::Structure => "structure",
-            Self::Targets => "targets",
-            Self::Editor => "editor",
-            Self::Build => "build",
-            Self::Terminal => "terminal",
+/// 注册表。同一 `anchor` 内的**声明顺序 = 竖条格子序**，按 2026-12-14 实测的 CLion 竖条排；
+/// 每行的 anchor 出处写在行上，没出处的面板不进这张表（PLAN §2.3 的"不许造东西"）。
+const SPECS: &[Spec] = &[
+    Spec {
+        kind: PanelKind::Project,
+        name: "project",
+        title: "项目",
+        hint: "工程树占位：M4 接 LSP 与文件系统。",
+        // 平台默认表 LEFT stripe 第 1 枚，`isVisible = true`。
+        anchor: DockPlacement::Left,
+        // AllIcons.Toolwindows.ToolWindowProject
+        icon: Some(IconName::FolderTree),
+        closable: true,
+        split: false,
+    },
+    Spec {
+        kind: PanelKind::Commit,
+        name: "commit",
+        title: "提交",
+        hint: "本地变更与提交占位：M5 接版本控制。",
+        // 平台默认表 LEFT stripe 第 2 枚。
+        anchor: DockPlacement::Left,
+        icon: Some(IconName::GitCommitHorizontal),
+        closable: true,
+        split: false,
+    },
+    Spec {
+        kind: PanelKind::PullRequests,
+        name: "pull-requests",
+        title: "拉取请求",
+        hint: "GitHub 拉取请求占位：M5 接版本控制。",
+        // 不在平台默认表里，出处是 `vcs-github` 的 `<toolWindow id="Pull Requests" anchor="left">`：
+        // 描述符注册的窗口按自己的 anchor 直接上条（`ToolWindowManagerImpl.kt:789-805`），
+        // 本机 `programs` 仓库 remote 是 GitHub 所以它可用。实测在左竖条上组第 3 枚。
+        anchor: DockPlacement::Left,
+        // AllIcons.Toolwindows.ToolWindowPullRequests
+        icon: Some(IconName::GitPullRequest),
+        closable: true,
+        split: false,
+    },
+    Spec {
+        kind: PanelKind::Structure,
+        name: "structure",
+        title: "结构",
+        hint: "当前文件符号占位。",
+        // 平台默认表 LEFT stripe 第 3 枚，带 `isSplit = true`——见下面 `split`。在本表的竖条
+        // 格序里它排第 4，因为 `Pull Requests` 由描述符注册插在它之前。
+        anchor: DockPlacement::Left,
+        // AllIcons.Toolwindows.ToolWindowStructure
+        icon: Some(IconName::ListTree),
+        closable: true,
+        // 平台默认表 V2 的 LEFT stripe 里**只有** `Structure` 带 `isSplit = true`
+        // （`defaultToolWindowlayoutProvider.kt:284-287`），所以它是唯一改动画线的格子。
+        split: true,
+    },
+    Spec {
+        kind: PanelKind::Build,
+        name: "build",
+        title: "构建",
+        hint: "构建输出占位。",
+        // 实测在左竖条下组第 3 格；平台默认表里没有 CLion 的 Build，出处只有截图。
+        anchor: DockPlacement::Bottom,
+        // AllIcons.Toolwindows.ToolWindowBuild
+        icon: Some(IconName::Hammer),
+        closable: true,
+        split: false,
+    },
+    Spec {
+        kind: PanelKind::Terminal,
+        name: "terminal",
+        title: "终端",
+        hint: "终端占位。",
+        // 平台默认表 BOTTOM stripe；实测在下组第 5 格。
+        anchor: DockPlacement::Bottom,
+        icon: Some(IconName::SquareTerminal),
+        closable: true,
+        split: false,
+    },
+    Spec {
+        kind: PanelKind::Problems,
+        name: "problems",
+        title: "问题",
+        hint: "编译与分析诊断占位。",
+        // 平台默认表 BOTTOM stripe 有 `Problems` 与 `Problems View`，实测下组末段那枚感叹号。
+        anchor: DockPlacement::Bottom,
+        icon: Some(IconName::CircleAlert),
+        closable: true,
+        split: false,
+    },
+    Spec {
+        kind: PanelKind::Notifications,
+        name: "notifications",
+        title: "通知",
+        hint: "通知中心占位。",
+        // 平台默认表 RIGHT stripe 第 1 枚，也在 CLion 自己的 `CLionPlugin.xml` 里声明过。
+        anchor: DockPlacement::Right,
+        icon: Some(IconName::Bell),
+        closable: true,
+        split: false,
+    },
+    Spec {
+        kind: PanelKind::Targets,
+        name: "targets",
+        title: "目标",
+        hint: "CMake 目标与工具链占位。",
+        // 归口未定（PLAN §2.5 缺口 4）：平台默认表把 `Services` 放在 BOTTOM，而实测右竖条
+        // 没有一枚明显是目标管理的按钮。核实之前先按现状留在 RIGHT，不改名也不挪。
+        anchor: DockPlacement::Right,
+        // 归口未定，先取"一组构建产物"的语义。
+        icon: Some(IconName::Boxes),
+        closable: true,
+        split: false,
+    },
+    Spec {
+        kind: PanelKind::Editor,
+        name: "editor",
+        title: "编辑区",
+        hint: "编辑器占位：拖拽标签可以把它拆成两栏。",
+        anchor: DockPlacement::Center,
+        icon: None,
+        // 编辑区关掉以后中心区会空掉，所以它不可关闭。
+        closable: false,
+        split: false,
+    },
+];
+
+impl PanelKind {
+    /// 注册与布局遍历用的全集，由 [`SPECS`] 推出来，不另存一份免得两处脱节。
+    pub const ALL: [PanelKind; SPECS.len()] = {
+        let mut kinds = [PanelKind::Project; SPECS.len()];
+        let mut i = 0;
+        while i < SPECS.len() {
+            kinds[i] = SPECS[i].kind;
+            i += 1;
         }
+        kinds
+    };
+
+    fn spec(self) -> &'static Spec {
+        SPECS
+            .iter()
+            .find(|spec| spec.kind == self)
+            .expect("每个 PanelKind 都必须在 SPECS 里有一行")
+    }
+
+    /// 存档里写死的名字。
+    pub fn name(self) -> &'static str {
+        self.spec().name
     }
 
     pub fn title(self) -> &'static str {
-        match self {
-            Self::Project => "项目",
-            Self::Structure => "结构",
-            Self::Targets => "目标",
-            Self::Editor => "编辑区",
-            Self::Build => "构建",
-            Self::Terminal => "终端",
-        }
+        self.spec().title
     }
 
     pub fn hint(self) -> &'static str {
-        match self {
-            Self::Project => "工程树占位：M4 接 LSP 与文件系统。",
-            Self::Structure => "当前文件符号占位。",
-            Self::Targets => "CMake 目标与工具链占位。",
-            Self::Editor => "编辑器占位：拖拽标签可以把它拆成两栏。",
-            Self::Build => "构建输出占位。",
-            Self::Terminal => "终端占位。",
-        }
+        self.spec().hint
     }
 
-    /// 竖条上的图标。JetBrains 侧的对应图标名写在注释里，本体一律换成 Lucide 目录里的语义等价物
-    /// （PLAN §2.3 的许可边界）。用的是 `gpui_kit::assets::IconName` 全量目录——
+    /// 这块面板归属的竖条（或中心区）。默认布局的分区也读它，不再另算一份。
+    pub fn anchor(self) -> DockPlacement {
+        self.spec().anchor
+    }
+
+    /// 竖条上的图标。用的是 `gpui_kit::assets::IconName` 全量目录——
     /// `component::IconName` 只有组件自带的那几十个名字，没有 `FolderTree` 这类。
-    /// `None` = 这块不上竖条。
+    /// JetBrains 侧的对应图标名写在 [`SPECS`] 的行上，本体一律换成 Lucide 目录里的语义等价物
+    /// （PLAN §2.3 的许可边界）。
     pub fn icon(self) -> Option<IconName> {
-        match self {
-            // AllIcons.Toolwindows.ToolWindowProject
-            Self::Project => Some(IconName::FolderTree),
-            // AllIcons.Toolwindows.ToolWindowStructure
-            Self::Structure => Some(IconName::ListTree),
-            // 归口未定（`services` 还是 `dependencies`，PLAN §2.5 已登记），先取"一组构建产物"的语义。
-            Self::Targets => Some(IconName::Boxes),
-            Self::Editor => None,
-            // AllIcons.Toolwindows.ToolWindowBuild
-            Self::Build => Some(IconName::Hammer),
-            Self::Terminal => Some(IconName::SquareTerminal),
-        }
+        self.spec().icon
     }
 
-    /// 编辑区关掉以后中心区会空掉，所以它不可关闭。
     pub fn closable(self) -> bool {
-        !matches!(self, Self::Editor)
+        self.spec().closable
     }
+}
+
+/// 某条竖条该画哪些格子，按注册表里的声明顺序给出。
+///
+/// 口径是**注册表**而不是"当前打开了哪些面板"：CLion 的竖条在下组摆了 7 枚按钮，
+/// 而底下同时打开的工具窗口只有几个，用打开列表驱动竖条就会少画（PLAN §2.5 第 4 档）。
+/// `icon` 为 `None` 的面板没有格子可画，一并滤掉。
+pub fn rail(anchor: DockPlacement) -> impl Iterator<Item = &'static Spec> {
+    SPECS
+        .iter()
+        .filter(move |spec| spec.anchor == anchor && spec.icon.is_some())
 }
 
 /// 六块面板共用的占位实现。
@@ -174,9 +322,87 @@ impl Render for PlaceholderPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dock::layout;
 
     fn names() -> Vec<&'static str> {
         PanelKind::ALL.iter().map(|kind| kind.name()).collect()
+    }
+
+    fn rail_kinds(anchor: DockPlacement) -> Vec<PanelKind> {
+        rail(anchor).map(|spec| spec.kind).collect()
+    }
+
+    #[test]
+    fn the_rail_groups_come_from_the_registry_in_measured_order() {
+        // 竖条内容不等于"默认打开了哪些面板"：格子序按 2026-12-14 实测的 CLion 竖条，
+        // 左组前两枚与平台默认表 `defaultToolWindowlayoutProvider.kt:277-288` 逐个对上，
+        // 第 3 枚 `Pull Requests` 不在默认表里——它由 `vcs-github` 的 `<toolWindow anchor="left">`
+        // 直接注册上条（`ToolWindowManagerImpl.kt:789-805`），且本机 `programs` 仓库的 remote 是 GitHub。
+        assert_eq!(
+            rail_kinds(DockPlacement::Left),
+            [
+                PanelKind::Project,
+                PanelKind::Commit,
+                PanelKind::PullRequests,
+                PanelKind::Structure
+            ]
+        );
+        assert_eq!(
+            rail_kinds(DockPlacement::Bottom),
+            [PanelKind::Build, PanelKind::Terminal, PanelKind::Problems]
+        );
+        assert_eq!(
+            rail_kinds(DockPlacement::Right),
+            [PanelKind::Notifications, PanelKind::Targets]
+        );
+    }
+
+    #[test]
+    fn a_rail_button_does_not_require_the_panel_to_be_open() {
+        // 注册了、上了竖条，但默认布局里没有这块面板——点它才显出 `reveal` 的价值。
+        for kind in [
+            PanelKind::Commit,
+            PanelKind::PullRequests,
+            PanelKind::Problems,
+            PanelKind::Notifications,
+        ] {
+            let open = layout::panels_of(kind.anchor());
+            assert!(!open.contains(&kind), "{kind:?} 不该默认打开");
+            assert!(
+                rail(kind.anchor()).any(|spec| spec.kind == kind),
+                "{kind:?} 在竖条上缺一格"
+            );
+        }
+    }
+
+    #[test]
+    fn the_editor_never_takes_a_rail_slot() {
+        // 编辑区是中心区，CLion 的竖条上没有它；`icon` 为 None 就是这一格画不出东西。
+        assert_eq!(PanelKind::Editor.icon(), None);
+        for anchor in [
+            DockPlacement::Left,
+            DockPlacement::Bottom,
+            DockPlacement::Right,
+            DockPlacement::Center,
+        ] {
+            assert!(
+                rail(anchor).all(|spec| spec.kind != PanelKind::Editor),
+                "{anchor:?} 竖条上冒出了编辑区"
+            );
+        }
+    }
+
+    #[test]
+    fn structure_is_the_only_panel_that_splits_its_stripe() {
+        // 平台默认表 V2 的 LEFT stripe 只给 `Structure` 设了 `isSplit = true`
+        // （`defaultToolWindowlayoutProvider.kt:284-287`），分隔线就画在它这一格之前。
+        // 断言打在整张表上：多一格少一格都会红，不靠逐行排除。
+        let split = SPECS
+            .iter()
+            .filter(|spec| spec.split)
+            .map(|spec| spec.kind)
+            .collect::<Vec<_>>();
+        assert_eq!(split, [PanelKind::Structure]);
     }
 
     #[test]
@@ -201,8 +427,7 @@ mod tests {
 
     #[test]
     fn only_rail_panels_carry_an_icon() {
-        // 竖条上不该出现编辑区，所以它没有图标；其余四块侧栏面板都必须有，
-        // 否则 rail 会画出一个空位。
+        // 竖条上不该出现编辑区，所以它没有图标；其余面板都必须有，否则 rail 会画出一个空位。
         assert_eq!(PanelKind::Editor.icon(), None);
         for kind in PanelKind::ALL {
             if kind != PanelKind::Editor {

@@ -24,6 +24,8 @@ pub fn dock_size(placement: DockPlacement) -> Pixels {
     }
 }
 
+/// 默认布局在某区域**打开**的面板。注意这跟"某区域竖条上有几格"不是一回事——后者读
+/// [`panels::rail`]，CLion 的竖条格子比打开的面板多（实测下组 7 枚，见 PLAN §2.5 第 4 档）。
 pub fn panels_of(placement: DockPlacement) -> &'static [panels::PanelKind] {
     match placement {
         DockPlacement::Center => &CENTER,
@@ -40,12 +42,11 @@ pub const DOCK_PLACEMENTS: [DockPlacement; 3] = [
     DockPlacement::Right,
 ];
 
-/// 面板落在哪块区域。数组是唯一出处，反查不另存一份，免得两处脱节。
+/// 面板归属的竖条/中心区。出处只有注册表一处，这里只是转发，免得布局与注册表各存一份。
+///
+/// 与 [`panels_of`] 是两件事：注册表说这块面板属于底部竖条，不代表默认布局就把它打开了。
 pub fn placement_of(kind: panels::PanelKind) -> DockPlacement {
-    DOCK_PLACEMENTS
-        .into_iter()
-        .find(|placement| panels_of(*placement).contains(&kind))
-        .unwrap_or(DockPlacement::Center)
+    kind.anchor()
 }
 
 /// 一块区域内的面板排成一个标签组：M2 不做区域内分栏。
@@ -75,14 +76,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_panel_lands_in_exactly_one_region() {
+    fn every_default_open_panel_lands_in_exactly_one_region() {
+        // 口径从"注册表全集"收窄成"默认打开的子集"：注册了但没打开的面板照样上竖条，
+        // 只是不该在标签组里凭空多出一格。
         let placed = DOCK_PLACEMENTS
             .iter()
             .flat_map(|placement| panels_of(*placement))
-            .chain(&CENTER);
-        for kind in panels::PanelKind::ALL {
+            .chain(&CENTER)
+            .copied()
+            .collect::<Vec<_>>();
+        assert!(!placed.is_empty());
+        for kind in &placed {
             assert_eq!(
-                placed.clone().filter(|placed| **placed == kind).count(),
+                placed.iter().filter(|placed| *placed == kind).count(),
                 1,
                 "{kind:?} 在默认布局里出现次数不对"
             );

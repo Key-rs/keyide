@@ -32,9 +32,9 @@
 | --- | --- | --- |
 | 标题栏左 | CLion 图标 → `工程名 ▾` → `分支 ▾` | 只有一块占位文本 |
 | 标题栏右 | `dev ▾`(构建 profile) → `运行配置 ▾` → 运行 / 调试 / 停止 → `⋮` → 搜索 → 设置 → 窗口按钮 | 全无 |
-| **左边缘竖条·上组** | 实测 6 个元素：`folder`(选中态) / `commit` / `changes` / 一条短分隔线 / `project-tree` / `⋯` | ✅ `chrome::rail` 已画（gpui-kit 不提供边缘竖条，只能自写）。**内容缺**：只挂了项目、结构两块，分隔线与 `⋯` 未画 |
-| **左边缘竖条·下组** | 实测 7 个：`run` / 事件日志(四横线) / `build`(锤子) / `coverage`(六边形) / `terminal` / `problems`(!) / `dependencies`，**贴状态栏上沿对齐** | ✅ 下组已并入左竖条（不是独立整行）。**内容缺**：只有 build、terminal 两枚 |
-| **右边缘竖条** | 实测 4 个：`notifications`(铃铛+蓝点徽标) / `database` / Python / 一枚圆形 `R` 标志（未确认）。只有上组，无下组 | ✅ 已画，挂了 Targets 一枚。铃铛的**徽标点**是竖条按钮的一种状态，M4 要接 |
+| **左边缘竖条·上组** | 实测 6 个元素：`folder`(选中态) / `commit` / `pull-requests` / 一条短分隔线 / `project-tree` / `⋯` | ✅ 按**注册表**渲染，4c 起上组 4 格：`Project` / `Commit` / `PullRequests` / `Structure`——前三枚对平台默认表（第 7 档推论 2），第 3 枚由 `vcs-github` 的 EP 直接上条（第 8 档结案）。`Structure` 之前插一道分隔线（24×1、盒高 11），补格后线从 y128 推到 **y168**，与 CLion 实测 y166 只差 2 像素。**仍缺**：`⋯`（机制已全 spec 化，成员集合是运行态，见第 8 档） |
+| **左边缘竖条·下组** | 实测 7 个：`run` / 事件日志(四横线) / `build`(锤子) / `coverage`(六边形) / `terminal` / `problems`(!) / `dependencies`，**贴状态栏上沿对齐** | ✅ 下组已并入左竖条（不是独立整行）。4b 后 3 格：`Build` / `Terminal` / `Problems`。**仍缺** 4 枚，全部卡在名字无权威出处（缺口 5） |
+| **右边缘竖条** | 实测 4 个：`notifications`(铃铛+蓝点徽标) / `database` / Python / 一枚圆形 `R` 标志（未确认）。只有上组，无下组 | ✅ 4b 后 2 格：`Notifications`（平台默认表 + CLion 自己的 XML 都有它）+ `Targets`。铃铛的**徽标点**是竖条按钮的一种状态，M4 要接 |
 | 左侧工具窗 | 表头 `项目 ▾`；根节点后跟灰色完整路径；节点含 `外部库`、`临时文件和控制台` | 占位面板，无树 |
 | 编辑器区 | 标签条（带 ✕）、行号、声明上方的 `N 个用法` inlay hint | 占位面板 |
 | 底部工具窗 | 固定标签 `运行` + 会话标签 `Run keyide ✕`；下面一条工具条；再下面是控制台 | 占位面板，标签叫"构建/终端" |
@@ -252,24 +252,116 @@ grep `stripe|activity.?bar|tool.?window.?button` 除 `data_table` 的误命中�
 | --- | --- | --- |
 | 竖条条数 | New UI **只有 LEFT / RIGHT 两条**竖条。底部工具窗口的按钮排在左竖条末端：`getStripeFor` 把 `BOTTOM -> if (isSplit) right else left` | `ToolWindowPaneNewButtonManager.kt:176-190` |
 | 左竖条内部结构 | `topWrapper`（上组 + `moreButton` 在 CENTER）挂 NORTH，`bottomStripe` 挂 SOUTH，中间没有第三条横条 | `ToolWindowLeftToolbar.kt`、`ToolWindowToolbar.kt:60-132` |
-| 分隔线出现条件 | **只在同一条 stripe 内、第一个 split 按钮之前**画一枚；`isSplit` 是用户可变态（工具窗口在"竖条 ↔ 独立窗口"之间切换） | `AbstractDroppableStripe.kt:99-103, 578-600` |
+| 分隔线出现条件 | **只在同一条 stripe 内、第一个 split 按钮之前**画一枚。`isSplit` 的**默认值不是用户可变态**，而是插件声明：`ToolWindowEP.secondary` → `sideTool = bean.secondary \|\| bean.side` → `info.isSplit = task.sideTool` → `getStripeFor(anchor, isSplit)` | `AbstractDroppableStripe.kt:99-103, 578-600`；`ToolWindowManagerImpl.kt:794,805`；`DesktopLayout.kt:46` |
+| 竖条内排序 | `ToolWindowEP` **没有** `order` 属性，`RegisterToolWindowTask` 也没有（它的字段是 `anchor` 默认 BOTTOM、`sideTool` 默认 false、`canCloseContent`、`shouldBeAvailable`、`hideOnEmptyContent`、`icon`、`stripeTitle`）。排序值挂在 layout 模型 `ToolWindowInfo.order`（未设 = -1，按 10 处理），由 `StripeActionGroup.getChildren` 用它排，`moreButton` 恒排最后 | `ToolWindowEP.java:26-84`；`RegisterToolWindowTask.kt:12-25`；`StripeActionGroup.kt:96-97,101-104` |
 | 分隔线规格 | 盒首选尺寸 `JBDimension(32, 11)`，画线 `JBUI.scale(24) × JBUI.scale(1)`，x 居中于减 padding 后的宽、y 取盒高一半 | `StripeButtonSeparator.kt` |
-| `⋯` 按钮可见性 | 仅当**存在没上竖条的工具窗口**时才可见；默认侧是 LEFT，落在上组之后的 CENTER 槽 | `MoreSquareStripeButton.kt`、`ToolWindowManagerState.kt:68` |
+| `⋯` 按钮可见性 | 两个条件同时成立才可见：本 stripe 的归属侧 == `getMoreButtonSide()`，**且**存在"没上竖条"的工具窗口。后者的判据是可读的：遍历 `manager.getToolWindows()`，跳过 `isShowStripeButton() && isAvailable() && isStripeButtonShow()` 三真项，剩下非空即可见 | `MoreSquareStripeButton.kt:80-82,142-151`；`ToolWindowsGroup.java:47-76`（跳过条件在 :52） |
 | `⋯` 弹层内容 | 列的就是那些"未上竖条"的窗口，动作项来自 `ToolWindowsGroup`（`Show/Hide`、`Move to` 一侧） | `ide/actions/ToolWindowsGroup.java:47-88`、`UIBundle.properties:63,64,357` |
 | 徽标点 | 不是画出来的：图标本身是 `HoledIcon`（挖掉右下角让徽标落位），数字/圆点由通知计数驱动 | `SquareStripeButtonLook` 的 icon 分支 |
 
 用第 4 档的实测反推，CLion 这张图的竖条是一条**起点 y41、间距恒定 40** 的格子序列，三处
 独立落点同时命中同一模型：分隔线盒 161..172（线在 166 = 41 + 3×40 + 5.5）、`⋯` 盒 212..251
 （三点中心 231.5）、选中块 46..75（内缩 5）。所以分隔线与 `⋯` 的**纵向落点不用再实测就能算**，
-缺的是"该不该出现"，不是"画在哪"。
+"画在哪"这一档已经关掉了。
 
 由此得到三条硬结论，直接改写 §5 的切片 4 范围：
 
-1. 分隔线与 `⋯` 都不是"补个控件"就能对上——它们的存在性分别取决于 `isSplit` 模型与
-   "存在未上竖条的工具窗口"这一条件。keyide 当前六块面板里，除 center 的 Editor 外全在竖条上，
-   按 CLion 自己的可用性规则 `⋯` **就该是隐藏的**；硬画上去是造出 CLion 没有的东西，违反"一模一样"。
+1. **两者的"该不该出现"都有权威依据，但依据的性质不同**（2026-12-14 深夜复核后更正，先前写成
+   "都挂在用户可变态上、只能等数据源"是错的）：
+   - 分隔线看 `isSplit`，而 `isSplit` 的**初始值来自插件静态声明** `ToolWindowEP.secondary`
+     （`ToolWindowManagerImpl.kt:794` → `DesktopLayout.kt:46`），是抄得到的事实，不必等运行时。
+   - `⋯` 看"是否存在未上竖条的工具窗口"（`ToolWindowsGroup.java:52` 的三真项跳过条件），
+     这是**当前注册表的可派生量**——规则已定死，缺的只是注册表内容本身（哪些面板存在、哪些没上竖条）。
+   所以 keyide 当前六块面板里除 center 的 Editor 外全在竖条上，按 CLion 自己的规则 `⋯` 此刻**就该是隐藏的**；
+   硬画上去是造出 CLion 没有的东西，违反"一模一样"。要做的是先把注册表补全（4b），而不是先画按钮。
 2. 徽标点没有数据源（没有通知模型），`HoledIcon` 那套挖角画法要等通知计数进表才有意义。
 3. 唯一完全有据、自洽可做的是状态栏顶描边归零——见上面偏差 2，已落地。
+
+**第 7 档：平台自己的默认工具窗口表（切片 4b 取数，2026-12-14 深夜）**
+
+找注册点这一步终于有了终点：`platform/platform-impl/src/com/intellij/toolWindow/defaultToolWindowlayoutProvider.kt:274-309`
+就是 New UI（V2）的**默认竖条内容表**，按 anchor 分组逐条 `addOrUpdate(id)`，而 `:245` 那句
+`toolWindowBuilder.anchor = anchor` 说明"归属哪条竖条"就是在这一步定下的。V2 的默认清单：
+
+| 竖条 | 按声明顺序（= 该 stripe 内的 order） | 备注 |
+| --- | --- | --- |
+| LEFT | `Project` → `Commit` → `Structure` | `Project` 带 `isVisible = true`、`weight = 0.25`、`contentUiType = COMBO`；`Structure` 带 **`isSplit = true`** |
+| RIGHT | `Notifications` → `AIAssistant` → `Database` → `Gradle` → `Maven` | `Notifications` 同样 `weight = 0.25` + COMBO |
+| BOTTOM | `Version Control` → `Problems` → `Problems View` → `Terminal` → `Services` | 底部 stripe 归左竖条下组（第 6 档） |
+| TOP | —— `addPlatformDefaultsV1/V2` 都对 TOP 抛 `UnsupportedOperationException` | New UI 没有顶竖条，实测也证实只有左右两条 |
+
+三条能直接用的推论：
+
+1. **`order` 的出处找到了**：`build()` 在 `:233-236` 按 stripe 内下标写 `window.order`，所以"格子里的先后"
+   就是上面这张表的声明顺序；不在表里的窗口 `order` 留 -1，被 `StripeActionGroup.kt:104` 当 10 处理排到后面。
+2. **第 4 档实测的上组 4 枚按钮对上了 3 枚**：`folder` = `Project`、`commit` = `Commit`、第 4 枚
+   "树形"= `Structure`——而分隔线正落在第 3、4 枚之间（盒 161..172），与 `Structure.isSplit = true`
+   精确吻合（第 6 档"在第一个 split 按钮之前画一枚"）。剩下第 3 枚（`changes` 样子）不是平台默认，
+   是 CLion 自己往 LEFT stripe 追加的，仍归缺口 5 待证。
+   **→ 本条末句已由第 8 档结案**：CLion 没有往 LEFT 追加任何东西，第 3 枚 = `Pull Requests`，
+   来自 `vcs-github` 的描述符注册而非 layout 默认表。
+3. **缺口 4 有解了**：`Services` 在平台默认里是 **BOTTOM** anchor，不是右侧。所以 keyide 把
+   `Targets` 挂在右竖条（`layout.rs:14`）与 CLion 的默认布局冲突；改名成 services 之前先按这条
+   把 anchor 归位，否则右竖条会多出一枚 CLion 默认没有的按钮。
+
+`ToolWindowDescriptor` 的字段（`:314-323`）同时给出了注册表该建模哪些维度：`id` / `anchor` /
+`isVisible` / **`isShowStripeButton`** / `weight` / `contentUiType` / `isSplit` / `sideWeight`。
+其中 `isShowStripeButton` 就是 `⋯` 可见性判据（第 6 档）里"未上竖条"的那个开关，而 V2 默认表里
+没有一条把它设成 false——这解释了为什么 `⋯` 在 CLion 里出现但成员集合要从**插件注册点**继续找。
+
+**第 8 档：`⋯` 的成员集合与左竖条第 3 枚（切片 4c 取数，2026-12-14 深夜）**
+
+沿着"从插件注册点继续找"走到底，六步取证，前四步都是只读扫描：
+
+1. **静态注册面**：`.scratch/toolwindow_registry.py` 扫本机 CLion 安装目录全部 jar 的 `META-INF/*.xml`，
+   得到 47 条 `<toolWindow>`、**44 个不同 `(id, anchor)`**，按 left 9 / right 15 / bottom 19 / 未写 1 分组
+   （清单落 `.scratch/toolwindow-registry.txt`）。left 那 9 条：`air.threads`、`Backup and Sync History`、
+   `Bookmarks`、`Commit`、`Commit_Guest`、`Merge Requests`、`Project`、`Pull Requests`、`Structure`。
+2. **`hideStripeButton()` 零调用**：全量 2041 个 jar 的 `.class` 常量池里搜这个名字，**只有 2 个命中，
+   且都是定义方本身**（`DefaultToolWindowDescriptorBuilder` 的接口默认实现 + 它的 `...Impl`）。
+   ⇒ 没有任何 bundled 插件在默认布局里静态声明"这块不上竖条"，第 7 档末尾那句推断到此坐实。
+3. **CLion 自己的 provider 反编译**：注册点在 `clion-ide-customization-plugin`，类不在外层 jar 而在
+   嵌套的 `lib/modules/intellij.clion.ide.customization.jar`；dump `CLionDefaultToolWindowLayoutProvider`
+   常量池得到 `buildV2Layout` 只做 `getBottom().addOrUpdate("CMake")` 与 `getRight().addOrUpdate("Meson")`，
+   **完全没有 LEFT**。⇒ 推翻第 7 档推论 2 末句"CLion 往 LEFT 追加了第 3 枚"。
+4. **描述符注册本身就会上条**：`ToolWindowManagerImpl.kt:789-805` 用 EP 自己的 anchor 造
+   `RegisterToolWindowTaskData` 直接 `registerToolWindow`，再 `getStripeFor(anchor, sideTool).revalidate()`；
+   `RegisterToolWindowTask.showStripeButton` 默认 true（`toolwindow.kt:134`）。
+   ⇒ 插件启用 + `anchor="left"` + 窗口可用，就占一格，不需要 layout 默认表点名。
+5. **可用性用本机事实判**：`programs` 仓库 `git remote -v` = `github.com/Key-rs/programs` ⇒ `Pull Requests`
+   可用而 `Merge Requests`(gitlab) 不可用；`disabled_plugins.txt` 只禁 `com.intellij.air`、
+   `com.intellij.cidr.lang`、`com.intellij.ml.llm` ⇒ `air.threads` 与 `AIAssistant` 根本不注册。
+6. **实时画面复核**：用 Computer Use 被动抓取运行中的 CLion 窗口（1386×993，只截图、不激活、不注入输入；
+   `PrintWindow` 对 JetBrains 窗口返回 0，这条路才拿得到无损画面）。左竖条上组 =
+   `folder`(选中块) / `commit` / **分支+箭头** / 分隔线 / `structure` / `⋯`。第 3 枚与 Lucide
+   `git-pull-request` 同形，可排除 `Bookmarks`(书签绶带) 与 `Backup and Sync History`(云)。
+
+⇒ **结案：左竖条第 3 枚 = `Pull Requests`**，已进 `panels::SPECS`（`name = "pull-requests"`，
+图标取 Lucide `GitPullRequest` 作语义等价物，JetBrains 本体不提取）。补上这格后分隔线自动落到
+CLion 的位置，4d 遗留的"差一格"不需要改代码就消掉。
+
+`⋯` 这一侧新拿到四条规格，但都指向同一个缺口：
+
+| 对象 | 源码事实 | 出处 |
+| --- | --- | --- |
+| 归属侧 | `moreButton` 默认 **LEFT**，且只在 `!= LEFT` 时才写进 XML ⇒ 默认形态下**只有左竖条**带 `⋯`，第 6 档"挂在哪条"的疑问结案 | `ToolWindowManagerState.kt:31,68,101-102` |
+| 成员判据 | 跳过条件是**四真**而非三真：`shouldSkipShown && isShowStripeButton() && isAvailable() && isStripeButtonShow()`；遍历的是 `manager.getToolWindows()` 全量、**不分 anchor** ⇒ `⋯` 是整帧一份全局清单，不是每条竖条各一份 | `ToolWindowsGroup.java:47-76`（跳过在 :52） |
+| 按钮可见性 | 同一份清单**非空**即 `isEnabledAndVisible = isVisible = true`，另需 `getMoreButtonSide() == side` | `MoreSquareStripeButton.kt:132-151` |
+| 弹层 | `createActionGroupPopup`，`minPopupWidth = JBUI.scale(300)`，落点 `RelativePoint(toolbar, Point(toolbar.width, moreButton.y))`（左侧条往右展开）；按钮图标 `Actions.MoreHorizontal` 折算到 stripe 图标尺寸 | `ShowMoreToolWindowsAction`，`MoreSquareStripeButton.kt:104-127` |
+| `isStripeButtonShow` | = `idToEntry.get(id)?.stripeButton != null`——问的是**组件在不在**，纯运行态；用户"从侧栏移除"(`:1222`) 与布局恢复兜底(`:1864`) 都会翻它 | `ToolWindowManagerImpl.kt:1094-1101` |
+
+顺带把 `secondary` 的语义钉死，免得后面误用：`sideTool = bean.secondary || bean.side`
+（`ToolWindowManagerImpl.kt:794`）只喂给 `info.isSplit`（`DesktopLayout.kt:46`），而 LEFT/RIGHT 的
+`getStripeFor` 忽略 `isSplit`（只有 BOTTOM 用它选条）。所以 `secondary="true"` 的 `Bookmarks`
+**不会因此掉出竖条**——它缺格另有原因（`condition` / `shouldBeAvailable` 挡在注册那一步，
+`ToolWindowManagerImpl.kt:770`），不能拿"secondary 就是不上条"当依据。
+
+**4c 的处置**：机制侧已经全 spec 化（侧、位、判据、弹层尺寸都有出处），但成员集合是运行态派生量——
+静态扫描能证"注册了 44 个、上条的只有个位数"，证不到"此刻哪些注册了却没有 stripe 组件"。
+keyide 的注册表里每块非 center 面板都占一格，按 CLion 自己的规则 `⋯` **就该是隐藏的**；要让它出现，
+必须往表里塞一块"注册但不上条"的面板，而那是 CLion 画面里没有的东西，违反"一模一样"。
+所以按钮体仍不画，落地条件写在这里：注册表一旦出现 `rail-less` 面板（接真实书签/通知/学习路径模型时），
+`Slot::More` + `dropdown_menu` 一并做，规格照上面这张表抄。
 
 **已登记的缺口**（1、3 已于 2026-12-14 第 4 档实测结案，2 已于同日第 5 档源码结案）：
 
@@ -294,8 +386,19 @@ grep `stripe|activity.?bar|tool.?window.?button` 除 `data_table` 的误命中�
 4. `panels::PanelKind::Targets` 对应 CLion 哪个工具窗口仍未定。新证据（第 3 档）：`$default.xml` 有
    `ActivateServicesToolWindow` = `alt 8`，而 CLion 的 CMake 目标/配置确实挂在 Services 窗口里——倾向 `services`，
    但在 CLion 自己的 XML 里核实之前不改名，`alt 8` 也先不绑。
-5. **UIA 语义档仍未做**。这一档丢的是"这块像素属于哪个控件"，所以：上组 6 个元素里除 folder 外的名字、
-   右竖条第四枚圆形 `R` 标志、铃铛徽标点的触发条件，都只是看图认出来的，没进主题表也没进面板表。
+   **第 7 档又加了一条不利的**：平台默认表把 `Services` 放在 **BOTTOM** stripe，而实测右竖条那 4 枚里
+   没有一枚像目标管理——也就是说"Targets = Services"若成立，它就不该待在右竖条。4b 因此只做了一件保守的事：
+   `Targets` 按现状留在 RIGHT，并在 `SPECS` 的行上把这条冲突写死在注释里，等证名之后再动 anchor。
+5. **UIA 语义档已实测并判死路（2026-12-14 晚）**。用 Computer Use 只读取运行中 CLion 的无障碍树，
+   整棵树只有两行——窗口本身与标题栏（`Window: "keyide – main.rs"` / `0 窗口` / `1 标题栏`），
+   Swing 内容一个节点都没暴露。也就是说"这块像素属于哪个控件"这条路，**在不启用 Java Access Bridge
+   （`jabswitch -enable` 并重启 CLion）的前提下拿不到**，而重启用户的 CLion 属中断性操作，不擅自做。
+   于是上组除 folder 外的图标名、右竖条第四枚圆形 `R` 标志、铃徽标的触发条件，仍然只有"看图认"这一层，
+   不进主题表也不进面板表。**另一条路也已排除**：全扫本机 474 个成品 jar（含嵌套 jar）的 XML，
+   `<toolWindow>` 声明只有 4 条（`Project` / `Notifications` / `Coverage` / `Backup and Sync History`，
+   均在 `intellij.clion.main.nolang.jar!/META-INF/CLionPlugin.xml`），说明平台侧那批窗口不是靠成品 jar 里的
+   XML 贡献点注册的。**这条路后来走通了**：终点不是插件 XML，而是平台自己的
+   `defaultToolWindowlayoutProvider.kt`（第 7 档），4b 就是照它落的表。
 6. **竖条首格的起始行为什么比"盒内居中"高 4 像素**（几何档，未定论）。切片 2 对拍后 keyide 上组首枚字形中心
    62.5、CLion 58.5，两家的标题栏都是 43、格子都是 40 高。第 5 档排除了 `leftStripeIcon.padding`
    （上下对称 5/5），剩下的可能成因有三类：竖条盒本身从标题栏下沿再往上/下偏移、上组第一格用了不同的
@@ -502,11 +605,41 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
        新令牌 `Chrome::status_bar_top_border_width`，`status_bar()` 用 `.border_t()` 顶掉库里写死的
        `.border_t_1()`。配套的 `StatusBar.borderColor = transparent` **不进表**：宽度为 0 之后那条线根本
        不画，加进去就是 `unread_keys` 守卫要报的死键。运行时对拍见上面偏差 2。
-     - **4b `⋯` 按钮**：等**面板注册表补全**（§2.5 第 2 档的 `CLionPlugin.xml` 权威清单）之后再做。
-       规则是"存在未上竖条的工具窗口才可见"，注册表补全前这个条件恒假，做出来就是一枚死 UI。
-     - **4c 分隔线与徽标点**：分隔线随 `isSplit` 模型（用户可变态，keyide 目前没有这个概念），
-       徽标随通知计数模型（图标得换成 `HoledIcon` 那套挖角画法）。两处的**纵向落点已经能算**
-       （y41 起点 + 恒定 40 间距），缺的只是"该不该出现"，所以都登记为待数据源，不排在 4a 后面。
+     - **4b 面板注册表补全** ✅（2026-12-14 深夜完成结构 + 有出处的三块面板）。落点是 `panels::SPECS`
+       一张表（字段形状对着平台 `RegisterToolWindowTaskData` + `ToolWindowDescriptor`）：每行给
+       `name` / `title` / `hint` / `anchor` / `icon` / `closable`，`PanelKind::ALL` 由表推出，
+       `layout::placement_of` 改成转发注册表，`chrome::rail` 改读 `panels::rail(anchor)` 而不是
+       `layout::panels_of`——**竖条格子从此来自注册表，不再等于"默认打开了哪几块"**。
+       新增三块都有双出处：`Commit`（第 7 档 LEFT 表 + 实测第 2 格）、`Problems`（第 7 档 BOTTOM + 实测的 `!`）、
+       `Notifications`（第 7 档 RIGHT + CLion 自己的 `CLionPlugin.xml`）。图标要另补进 `assets.rs`
+       的 `icon_assets!` 名单——`GitCommitHorizontal` / `CircleAlert` / `Bell` 不在组件默认那 107 枚里，
+       门槛测试正是这么报出来的。`order` **不进表**：声明顺序就是格子序（平台 `build()` 也按 stripe 下标赋 order），
+       再多一个字段就是两处脱节。运行时对拍 `.scratch/reg-330936.png`（不入库）：上组字形中心
+       62.5 / 102.5 / 142.5，下组 947.5 / 987.5 / 1027.5（末格仍贴状态栏上沿 1048），右竖条 60 / 102.5，
+       间距恒 40；改前是 2 / 2 / 1 格。
+     - **4c `⋯` 按钮 —— 机制结案、按钮体仍不画（2026-12-14 深夜，第 8 档）**：判据核实到位了，
+       但比原先写的更硬：归属侧默认 **LEFT** 且只有左条带它（`ToolWindowManagerState.kt:68`）、
+       跳过条件是**四真**、清单是**整帧全局**不分 anchor（`ToolWindowsGroup.java:52`）、按钮可见性 =
+       清单非空（`MoreSquareStripeButton.kt:132-151`）、弹层 `minPopupWidth = scale(300)` 从
+       `(toolbar.width, moreButton.y)` 往右展开。同时全扫 2041 个 jar 证明 `hideStripeButton()`
+       **零生产调用**，`isStripeButtonShow` 又只是"stripe 按钮组件在不在"（运行态）——所以成员集合
+       静态证不出来。keyide 注册表里每块非 center 面板都占一格，按 CLion 自己的规则 `⋯` 此刻就该隐藏；
+       **不能为了让它出现而编一块面板**（违反"一模一样"）。落地条件：注册表出现 rail-less 面板时，
+       `Slot::More` + `dropdown_menu` 一并做，规格照第 8 档那张表抄。
+       本轮真正交付的是挡住 4d 落点的那枚 **左竖条第 3 格 = `Pull Requests`**（第 8 档结案）。
+     - **4d 分隔线 ✅（2026-12-14 完成）与徽标点（仍挂起）**：`Spec` 补 `split` 字段（对应
+       `ToolWindowDescriptor.isSplit`，V2 默认表里只有 `Structure` 为 true，出处 `:284-287`），
+       画法按第 6 档 `StripeButtonSeparator.kt`：它**不是叠在按钮上画一线**，而是占一格高度的插入式组件
+       （首选尺寸 32×11），所以 `chrome/rail.rs` 把竖条建成 `Slot` 序列（`Panel` / `Separator`），
+       格子整体因此下移 11。线段 24×1 在盒内居中——与源码 `padding.left + (paintAreaWidth - 24)/2`
+       等价（左右 padding 相等）。盒高进表为新令牌 `keyide.stripe.separator-box-height = 11`。
+       运行时对拍 `.scratch/rail-sep.png`（不入库，无损 PNG）：线落在 **y128 × x8..31**，正好 24 像素宽、
+       1 像素高，色 #424447 = 半透明令牌 #FFFFFF21 压在竖条底色 #26282C 上的合成值（没有预先混色，§12 成立）；
+       `Structure` 格中心因此从 142.5 移到 **153.5**，位移 = 11，与盒高吻合。
+       **与 CLion 实测仍差一格**：那边的线在 y161..172，多出来的是缺口 5 那枚未证名的 LEFT 追加面板——
+       我们只有 Project / Commit / Structure 三格，线只能在第 3 格前。这条**按现状画**（规则对、数据缺），
+       等证名之后补一格就自动对齐，不需要改代码。
+       徽标点仍无数据源（没有通知模型），继续登记为待通知计数进表。
   5. **无出处字面量清零**：`dock/layout.rs` 的 240/220/180 与 `app.rs` 的 900/560 目前没有第 1 档来源，
      要么找到出处，要么按 §2.5 第 4 档实测，不许留"看着差不多"。
 - 验收：往主题目录丢一份改过色值的 JSON、不重编译，界面跟着变——这条已由
@@ -558,4 +691,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-14 | **M4 切片 2（壳层尺寸）完成**：先按证据重排三条选型——原话"壳层尺寸被库常量钉死、改不动"是**错的**，`refine_style` 在常量之后调用，调用点顶得住，于是选路线 A（不改库、不自拼壳）。新增 `Chrome` 令牌层（`keyide.chrome.*`，含 `alt` 覆盖）+ 两份 JSON 各两条带出处的实测键，`title_bar`/`status_bar` 改为读令牌，`app::sync_overlay_offsets` 给通知与抽屉补 +9 差值。运行时实测：标题栏 43、状态栏 32 精确命中，竖条整组下移 9，通知气泡上沿 y59 = 34+16+9；39 项单测 + `clippy -D warnings` + `fmt --check` 全绿。遗留：库里 `dismiss_below_y` 与 inspector 条高仍按 34 算（拿不到）、上组字形比 CLion 低 4 像素（当时归因 `leftStripeIcon` 不对称内缩，**随后被第 5 档推翻，现记缺口 6**）、状态栏 1 像素顶描边（CLion 为 0） |
 | 2026-12-14 | **M4 切片 3（选中块形状 + `alt` 段）完成**：`Stripe` 加 5 个字段（3 尺寸 + 2 半透明色），JSON 侧按 palette→alias→components 四层补齐 `ActionButton.pressedBackground`/`hoverBackground` 与 `keyide.stripe.highlight-*`，`alt` 段首次填值 `ToolWindow.Stripe.background = main-window-bg-alt`。渲染改成「cell 两层」：外层 div 画 30×30 @ (5,5) 圆角 6 的块，`Button` 换 `custom` 变体只管点击/焦点/tooltip（`ghost` 的 hover 底色在状态样式里，base 层顶不住）。运行时逐像素命中：块 y48..77 × x5..34、填充 #494B4E = 白 16.1% 叠 #26282C；再起第二个实例抢焦点验 `alt`——失焦窗口竖条底 **#33353B**、块 #54555B，都是叠色自己算对的，没有为 alt 单开颜色键。踩到 `inset_0` 让库把按钮盒塌成 26.67 的坑（字形左移 6 像素），显式宽高才压得住。43 项单测 + `fmt --check` + `clippy --all-targets -D warnings` 全绿 |
 | 2026-12-14 | **M4 切片 4 取数 + 4a 完成**：先按第 6 档把切片 4 拆成 4a/4b/4c——`⋯` 的可见性挂在"存在未上竖条的工具窗口"（注册表补全前恒假）、分隔线挂在 `isSplit` 用户可变态、徽标挂在通知计数，三项都没有数据源，硬做就是造 CLion 没有的东西；同时更正第 4 档一条误记（y231 那条亮线是 `⋯` 的三个点，真分隔线在 y166 × x8..31）。4a 走平台叶子键 `StatusBar.topBorderWidth = 0`：`Chrome` 加 1 字段（不带 `keyide.` 前缀，换主题跟着走），`status_bar()` 用 `.border_t()` 顶掉库的 `.border_t_1()`。运行时对拍：修复前 y1048 是 #262626 描边行，修复后与状态栏同为 #171717。TDD 走满 RED→GREEN，其中一次 RED 是夹具里插重复键、serde 取后者导致断到 0，改覆盖原值才对。45 项单测（+2）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿 |
+| 2026-12-14 | **M4 切片 4b（面板注册表）完成，并推翻第 6 档两处判断**：取数终点是 `defaultToolWindowlayoutProvider.kt:274-309`——平台自带的 New UI 默认竖条表，V2 给出 LEFT = `Project`/`Commit`/`Structure`(带 `isSplit`)、RIGHT = `Notifications`/`AIAssistant`/`Database`/`Gradle`/`Maven`、BOTTOM = `Version Control`/`Problems`/`Problems View`/`Terminal`/`Services`，`order` 由 `:233-236` 按 stripe 下标赋（新记第 7 档）。据此更正两处旧结论：① 分隔线不是"用户可变态"，`isSplit` 的默认值来自静态声明；② `ToolWindowEP` 既没有 `order` 也没有 `secondRow`，那个属性叫 `secondary`。代码侧 `panels::SPECS` 一张表接管 name/title/hint/anchor/icon/closable（`ALL` 由表推出），`placement_of` 变转发，`chrome::rail` 改读 `panels::rail`——竖条格子不再等于"默认打开了哪几块"。新增 `Commit`/`Problems`/`Notifications` 三块（每块都有表 + 实测双出处），图标补进 `icon_assets!`（`GitCommitHorizontal`/`CircleAlert`/`Bell` 不在默认 107 枚里，是门槛测试报出来的）。运行时：上组 3 格 62.5/102.5/142.5、下组 3 格 947.5/987.5/1027.5、右 2 格 60/102.5，间距仍恒 40。48 项单测（+3）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿。遗留：CLion 往 LEFT 追加的第 3 枚仍未证名（挡住 4d 的分隔线落点）、`Targets` 的 anchor 与 `Services=BOTTOM` 冲突待决、`⋯` 的"未上竖条"集合要从插件注册点继续找 |
+| 2026-12-14 | **M4 切片 4d（竖条分隔线）完成**：把"分隔线占一格"这件事建模进代码——`chrome/rail.rs` 不再 `fold` 按钮，而是先生成 `Slot` 序列（`Panel` / `Separator`）再渲染，`panels::Spec` 补 `split` 字段（唯一 true 的是 `Structure`，出处 `defaultToolWindowlayoutProvider.kt:284-287`）。新令牌 `keyide.stripe.separator-box-height = 11` 出自 `StripeButtonSeparator.getPreferredSize` 的硬编码 `JBDimension(32, 11)`，带 `_note.separator-box` 进表；线色复用已有的 `ToolWindow.Stripe.separatorColor`，不新造键。一处设计返工被 clippy 抓回来：先写了 `PanelKind::split()` 转发访问器，报 dead code——渲染路径手里已经攥着 `Spec`，转发方法纯属多余，删掉后把断言打在整张 `SPECS` 上（`split` 集合 == `[Structure]`），比逐行排除更硬。运行时对拍 `.scratch/rail-sep.png`：线在 y128 × x8..31（24×1，居中偏移 8.5 与源码算式一致），色 #424447 正是 #FFFFFF21 压在 #26282C 上的合成值，证明没有预先混色；`Structure` 格中心 142.5 → 153.5，位移 11 = 盒高。与 CLion 的 y161..172 仍差一格，差额就是那枚未证名的 LEFT 面板——补上格子即自动对齐，不改代码。52 项单测（+4）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿。**4b/4d 两轮的改动都还没提交**（HEAD 仍是 4a 的 `1cfc3a6`） |
+| 2026-12-14 | **M4 切片 4c（`⋯`）取证结案 + 补上左竖条第 3 格**：`⋯` 的机制全部拿到出处（归属侧默认 LEFT 且只有左条带它、跳过条件四真、清单整帧全局不分 anchor、可见性 = 清单非空、弹层 `minPopupWidth = scale(300)` 从 `(toolbar.width, moreButton.y)` 往右展开），但成员集合证不出来——全扫 2041 个 jar 得 `hideStripeButton()` **零生产调用**（唯二命中都是定义方自身），而 `isStripeButtonShow` 只是"stripe 按钮组件在不在"的运行态问题。顺带推翻两处旧记录：① CLion 的 `CLionDefaultToolWindowLayoutProvider.buildV2Layout`（在嵌套 jar `lib/modules/intellij.clion.ide.customization.jar` 里）只动 BOTTOM/RIGHT，**没有 LEFT**；② `secondary="true"` 不会把面板挤出竖条，`sideTool` 只喂 `isSplit`。于是第 3 枚定名 **`Pull Requests`**：`vcs-github` 的 `<toolWindow anchor="left">` 按 `ToolWindowManagerImpl.kt:789-805` 直接上条 + 本机 remote 是 GitHub + 实时画面第 3 枚是分支+箭头形。取证手段也有进展：`PrintWindow` 对 JetBrains 窗口返回 0，改用 Computer Use **被动截图**（不激活、不注入输入）拿到 1386×993 无损画面。代码侧 `PanelKind::PullRequests` + 一行 `SPECS`（`name = "pull-requests"`）+ `GitPullRequest` 进 `icon_assets!`（默认 107 枚没有它，靠 `every_rail_icon_ships_in_the_binary` 报出来）。TDD 的 RED 是改两条既有断言（`rail.rs` 的 `Slot` 序列、`panels.rs` 的左组格序），3 个 E0599；测试项数不变仍 52，另加 `fmt --check` + `clippy --all-targets -D warnings` 全绿。运行时对拍 `.scratch/rail-pr.png`：上组 4 格 62.5 / 102.5 / 142.5 / **193.5**，间距 40 / 40 / 51（51 = 40 + 盒高 11，证明分隔线仍只占 11），分隔线由 y128 推到 **y168 × x8..31**，对 CLion 实测 y166 差 2 像素——4d 那句"仍差一格"结案。`⋯` 按钮体按规则继续不画，落地条件写在 §5 切片 4c。**4b/4c/4d 三轮改动都还没提交**（HEAD 仍是 4a 的 `1cfc3a6`） |
 

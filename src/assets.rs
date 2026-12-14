@@ -8,9 +8,20 @@ use std::borrow::Cow;
 
 use gpui_kit::AssetSource;
 
+// 组件默认包（`default-icons.txt` 那 107 枚）里没有的都要在这里点名，否则运行时只画出一个空位。
 gpui_kit::assets::icon_assets!(
     AppIcons,
-    [FolderTree, ListTree, Boxes, Hammer, SquareTerminal]
+    [
+        FolderTree,
+        ListTree,
+        Boxes,
+        Hammer,
+        SquareTerminal,
+        GitCommitHorizontal,
+        GitPullRequest,
+        CircleAlert,
+        Bell
+    ]
 );
 
 /// 喂给 `application().with_assets`：本程序的图标优先，其余落到组件自带包。

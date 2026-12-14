@@ -109,6 +109,9 @@ mod tests {
         assert_eq!(f32::from(stripe.icon_size), 20.);
         assert_eq!(f32::from(stripe.separator_width), 24.);
         assert_eq!(f32::from(stripe.separator_height), 1.);
+        // 分隔线是占一格高度的插入式组件，盒高 11 出自 `StripeButtonSeparator.getPreferredSize`
+        // 的硬编码 `JBDimension(32, 11)`，不是量出来的。
+        assert_eq!(f32::from(stripe.separator_box_height), 11.);
     }
 
     #[test]

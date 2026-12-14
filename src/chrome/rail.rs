@@ -3,6 +3,8 @@
 //! gpui-kit 没有这个部件——`Sidebar` 是"整条侧栏收成图标宽"的应用导航，而 CLion 的竖条
 //! 永远在，收起的是它旁边那块工具窗口，归 `DockArea` 管（PLAN §2.2）。尺寸与配色全部取自
 //! `theme::stripe`，点击一律发 [`FocusToolWindow`]，与快捷键共用同一个处理函数。
+//! 格子内容读**面板注册表** `panels::rail`，不是"当前打开了哪些面板"——CLion 下组摆了 7 枚
+//! 按钮，底下同时打开的工具窗口并没有 7 块。
 //!
 //! 竖条**只有左右两条**：底部工具窗口的按钮排在左竖条末端，不是一条独立横条。依据是
 //! platform 源码 `ToolWindowPaneNewButtonManager.getStripeFor`
@@ -19,8 +21,8 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 
-use crate::dock::{FocusToolWindow, layout, locator, panels::PanelKind};
-use crate::theme;
+use crate::dock::{FocusToolWindow, locator, panels, panels::PanelKind};
+use crate::theme::{self, Stripe};
 
 /// 左竖条：上组是左侧工具窗口，下组是底部工具窗口。`window_active` = 窗口有没有焦点。
 pub fn left_rail(area: &Entity<DockArea>, window_active: bool, cx: &App) -> impl IntoElement {
@@ -56,27 +58,73 @@ fn column(
     .bg(rail.background)
     .border_color(rail.separator);
 
-    let strip = buttons(strip, layout::panels_of(top), state, window_active, cx);
+    let strip = render(strip, slots(top), rail, state, cx);
     match bottom {
         // 中间那根弹簧把下组顶到竖条末端，CLion 的底部按钮贴着状态栏上沿排。
-        Some(bottom) => buttons(
-            strip.child(div().flex_1()),
-            layout::panels_of(bottom),
-            state,
-            window_active,
-            cx,
-        ),
+        Some(bottom) => render(strip.child(div().flex_1()), slots(bottom), rail, state, cx),
         None => strip,
     }
 }
 
-fn buttons(strip: Div, kinds: &[PanelKind], area: &DockArea, window_active: bool, cx: &App) -> Div {
-    kinds.iter().fold(strip, |strip, kind| {
-        match cell(*kind, area, window_active, cx) {
-            Some(child) => strip.child(child),
-            None => strip,
+/// 竖条上一格画什么：按钮格子，还是分隔线格子。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slot {
+    Panel(PanelKind),
+    Separator,
+}
+
+/// 一条竖条的格子序列 = 注册表顺序 + 分隔线按 `split` 插进去。
+///
+/// 分隔线在平台侧是**占一格高度的组件**，不是叠在按钮上画一线：`StripeButtonSeparator`
+/// 的首选尺寸就是 32×11，它后面的格子整体下移（PLAN §2.5 第 6 档）。所以这里把它排进序列，
+/// 而不是在画按钮时顺手画一笔——那样算不出真实的累计偏移。
+fn slots(anchor: DockPlacement) -> Vec<Slot> {
+    panels::rail(anchor).fold(Vec::new(), |mut out, spec| {
+        if spec.split {
+            out.push(Slot::Separator);
         }
+        out.push(Slot::Panel(spec.kind));
+        out
     })
+}
+
+fn render(
+    mut strip: Div,
+    slots: impl IntoIterator<Item = Slot>,
+    rail: &Stripe,
+    area: &DockArea,
+    cx: &App,
+) -> Div {
+    for slot in slots {
+        match slot {
+            Slot::Separator => strip = strip.child(separator(rail)),
+            Slot::Panel(kind) => {
+                if let Some(cell) = cell(kind, rail, area, cx) {
+                    strip = strip.child(cell);
+                }
+            }
+        }
+    }
+    strip
+}
+
+/// 一格分隔线：盒宽吃满竖条、盒高取 `separator-box-height`，线段 24×1 在盒内居中。
+///
+/// 居中跟平台算法等价：源码是 `padding.left + (paintAreaWidth - 24) / 2`，而左右 padding 相等，
+/// 所以在整盒里居中得到的仍是 x8.5..32.5（实测 x8..31，PLAN §2.5 第 6 档）。
+fn separator(rail: &Stripe) -> impl IntoElement {
+    div()
+        .w(rail.width)
+        .h(rail.separator_box_height)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .w(rail.separator_width)
+                .h(rail.separator_height)
+                .bg(rail.separator),
+        )
 }
 
 /// 一格竖条按钮：整格接受点击，高亮是格内一枚 30×30 的圆角块（PLAN §2.5 第 5 档）。
@@ -90,13 +138,7 @@ fn buttons(strip: Div, kinds: &[PanelKind], area: &DockArea, window_active: bool
 ///
 /// 图标落点靠内缩 padding 对齐：内容盒就是那块 30×30，`Button` 把图标在内容盒居中，
 /// 于是字形中心落在格内 (20, 20)，与 CLion 实测的 x10..29 一致。
-fn cell(
-    kind: PanelKind,
-    area: &DockArea,
-    window_active: bool,
-    cx: &App,
-) -> Option<impl IntoElement> {
-    let rail = theme::stripe(cx, window_active);
+fn cell(kind: PanelKind, rail: &Stripe, area: &DockArea, cx: &App) -> Option<impl IntoElement> {
     let icon = kind.icon()?;
     let shown = locator::is_shown(area, kind, cx);
     let group = SharedString::from(format!("rail-{}", kind.name()));
@@ -156,4 +198,61 @@ fn cell(
                     }),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_separator_takes_a_slot_of_its_own() {
+        // 分隔线不是叠在按钮上画一线，它是**占一格高度**的插入式组件（`StripeButtonSeparator`
+        // 的首选尺寸 32×11），它后面的格子整体下移。落点必须先建模成序列才数得对。
+        assert_eq!(
+            slots(DockPlacement::Left),
+            [
+                Slot::Panel(PanelKind::Project),
+                Slot::Panel(PanelKind::Commit),
+                Slot::Panel(PanelKind::PullRequests),
+                Slot::Separator,
+                Slot::Panel(PanelKind::Structure),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stripe_without_a_split_cell_draws_no_separator() {
+        // V2 默认表只给 `Structure` 设了 `isSplit`，其余竖条全是普通按钮格子。
+        for anchor in [DockPlacement::Right, DockPlacement::Bottom] {
+            assert!(
+                slots(anchor)
+                    .iter()
+                    .all(|slot| matches!(slot, Slot::Panel(_))),
+                "{anchor:?} 竖条上冒出了分隔线"
+            );
+        }
+    }
+
+    #[test]
+    fn the_panel_slots_keep_the_registry_order() {
+        for anchor in [
+            DockPlacement::Left,
+            DockPlacement::Bottom,
+            DockPlacement::Right,
+        ] {
+            let kinds = slots(anchor)
+                .iter()
+                .filter_map(|slot| match slot {
+                    Slot::Panel(kind) => Some(*kind),
+                    Slot::Separator => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                kinds,
+                panels::rail(anchor)
+                    .map(|spec| spec.kind)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
 }
