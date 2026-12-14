@@ -64,13 +64,15 @@ impl Stripe {
 
 /// 窗口壳层的尺寸（标题栏 / 状态栏）。
 ///
-/// 这两块在 IntelliJ 的 `theme.json` 里没有对应叶子键——平台是按 `JBUI.scale` 硬算的——所以
-/// 键名一律带 `keyide.` 前缀，值来自 PLAN §2.5 第 4 档实测。之所以能在调用点顶掉 gpui-kit：
-/// `TitleBar` 与 `StatusBar` 都在 `render` 末尾调 `refine_style`，后给的 `Some` 一定覆盖。
+/// 两个高度在 IntelliJ 的 `theme.json` 里没有对应叶子键——平台是按 `JBUI.scale` 硬算的——所以
+/// 键名带 `keyide.` 前缀，值来自 PLAN §2.5 第 4 档实测。描边宽度不同：平台有现成叶子键
+/// `StatusBar.topBorderWidth`，照抄键名，整段换主题时这个数跟着主题走。三者都能在调用点顶掉
+/// gpui-kit，因为 `TitleBar` 与 `StatusBar` 都在 `render` 末尾调 `refine_style`，后给的一定覆盖。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chrome {
     pub title_bar_height: Pixels,
     pub status_bar_height: Pixels,
+    pub status_bar_top_border_width: Pixels,
 }
 
 impl Chrome {
@@ -79,6 +81,7 @@ impl Chrome {
     pub const KEYS: &'static [&'static str] = &[
         "keyide.chrome.title-bar-height",
         "keyide.chrome.status-bar-height",
+        "StatusBar.topBorderWidth",
     ];
 }
 
@@ -268,6 +271,7 @@ fn parts(
         chrome: Chrome {
             title_bar_height: env.size(&maps, "keyide.chrome.title-bar-height")?,
             status_bar_height: env.size(&maps, "keyide.chrome.status-bar-height")?,
+            status_bar_top_border_width: env.size(&maps, "StatusBar.topBorderWidth")?,
         },
     })
 }
@@ -389,6 +393,7 @@ mod tests {
                 "keyide.stripe.highlight-radius": "6",
                 "keyide.chrome.title-bar-height": "43",
                 "keyide.chrome.status-bar-height": "32",
+                "StatusBar.topBorderWidth": "0",
                 "ToolWindow.Stripe.background": "main-window-bg",
                 "ToolWindow.Stripe.separatorColor": "white/13",
                 "ToolWindow.Button.foreground": "gray-30",
@@ -415,6 +420,7 @@ mod tests {
         "keyide.stripe.highlight-radius": "6",
         "keyide.chrome.title-bar-height": "43",
         "keyide.chrome.status-bar-height": "32",
+        "StatusBar.topBorderWidth": "0",
         "ToolWindow.Stripe.background": "main-window-bg",
         "ToolWindow.Stripe.separatorColor": "white/13",
         "ToolWindow.Button.foreground": "gray-30",
@@ -550,6 +556,22 @@ mod tests {
         let chrome = resolved.chrome(true);
         assert_eq!(f32::from(chrome.title_bar_height), 43.0);
         assert_eq!(f32::from(chrome.status_bar_height), 32.0);
+    }
+
+    #[test]
+    fn the_status_bar_top_border_follows_the_platform_leaf_key() {
+        // 键名不套 `keyide.` 前缀：`StatusBar.topBorderWidth` 在成品主题里就有（ManyIslandsDark
+        // 给 0），换个主题这个数就该跟着走。这里故意写 3，验的是"真的从表里读"而不是代码里写死。
+        let json = FULL.replace(
+            r#""StatusBar.topBorderWidth": "0","#,
+            r#""StatusBar.topBorderWidth": "3","#,
+        );
+        assert!(json != FULL, "夹具里必须带这条键，否则替换是空操作");
+        let resolved = resolve(&theme(&json), &defaults()).unwrap();
+        assert_eq!(
+            f32::from(resolved.chrome(true).status_bar_top_border_width),
+            3.0
+        );
     }
 
     #[test]

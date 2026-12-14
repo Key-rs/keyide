@@ -71,7 +71,10 @@
           "_note.chrome.title-bar-height": "ManyIslandsDark 没有标题栏高度键（平台按 JBUI 算），取 PLAN §2.5 第 4 档实测：x=900 列 y0..42 共 43 行，底色 #27282C 即 MainToolbar.background。gpui-kit 的 TITLE_BAR_HEIGHT = 34 是 crate 常量，靠 TitleBar::render 末尾的 refine_style 在调用点顶掉。",
           "keyide.chrome.title-bar-height": "43",
           "_note.chrome.status-bar-height": "同档实测：y1048..1079 共 32 行。gpui-kit 的 StatusBar 没有固定高度，靠 item 的 py_1 撑，空栏塌成 8，所以这块也必须在调用点给死高度。",
-          "keyide.chrome.status-bar-height": "32"
+          "keyide.chrome.status-bar-height": "32",
+
+          "_note.chrome.status-bar-top-border": "这不是实测值，是成品主题里的叶子键：ManyIslandsDark 的 ui.StatusBar.topBorderWidth = 0，即状态栏顶部不描边。键名照抄、不加 keyide. 前缀，理由见 §12——换主题时它该跟着新主题走。gpui-kit 的 StatusBar::render 写死 .border_t_1()，所以调用点必须用这个令牌顶回去。配套的 ui.StatusBar.borderColor = transparent 没有进表：宽度归零之后那条线根本不画，加了就是 unread_keys 守卫要报的死键。",
+          "StatusBar.topBorderWidth": "0"
         },
         "alt": {
           "_note": "alt 节是同一批键在窗口非激活态下的覆盖值。先前这里写着\"竖条这批叶子键没有 alt 形式\"，那句是错的——ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，本表先接竖条底色这一条。",

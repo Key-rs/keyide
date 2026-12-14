@@ -157,6 +157,22 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_theme_leaves_the_status_bar_top_edge_flat() {
+        // 对拍 PLAN §2.5 第 4 档与 CLion 的 `ui.StatusBar.topBorderWidth = 0`：状态栏顶上那条
+        // 1 像素描边是 gpui-kit 自己加的（`StatusBar::render` 里写死 `.border_t_1()`），
+        // CLion 没有。明暗两态都得是 0——非激活态不改这条。
+        let shipped = loader::builtin_default();
+        assert_eq!(
+            f32::from(shipped.chrome(true).status_bar_top_border_width),
+            0.
+        );
+        assert_eq!(
+            f32::from(shipped.chrome(false).status_bar_top_border_width),
+            0.
+        );
+    }
+
+    #[test]
     fn the_shipped_alt_section_recolors_the_rail_background() {
         // 先前内置主题的 `alt` 段是空的，注释还说"ManyIslandsDark 没有 alt 形式"——那句话是错的：
         // `alt.ToolWindow.Stripe.background = main-window-bg-alt → gray-40 = #33353B`。
