@@ -1,13 +1,35 @@
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::dock::{ClosePanel, ToggleZoom};
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, KeyBinding, Size, WindowOptions, px};
+use gpui_kit::{App, KeyBinding, Pixels, Size, WindowOptions, px};
 
 use crate::dock::{self, panels};
 use std::path::PathBuf;
 
-const MIN_WIDTH: f32 = 900.;
-const MIN_HEIGHT: f32 = 560.;
+/// 窗口最小尺寸。CLion 这边**没有可抄的常量**：整层 `openapi/wm` 里找不到任何
+/// `setMinimumSize`/`MINIMUM_*`，IDE 窗口的下限是各组件最小尺寸算出来的自然结果，不是声明值。
+/// 所以取宿主框架自家同类窗口的数——Zed 的主项目窗口（同样是自绘标题栏的 gpui 窗口）
+/// 用的就是 360×240（`Zed/crates/zed/src/zed.rs:412-415`），比"看着差不多"的 900×560 有出处。
+const MIN_WIDTH: f32 = 360.;
+const MIN_HEIGHT: f32 = 240.;
+
+/// 默认窗口尺寸，取用户当下那个 CLion 窗口的**客户区**实测值。
+///
+/// 为什么不是 `WindowOptions` 里的字段：Windows 侧建窗走的是
+/// `CreateWindowExW(..., CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, ...)`
+/// （`gpui_platform_windows-0.3.0/src/window.rs:558-566`），`window_bounds` 只在往外**报**尺寸时被读，
+/// 传进去不影响初值；给了也是死配置。所以这个尺寸只能在窗口建好之后用 `Window::resize` 落，
+/// 调用点在 `Workspace::new`。
+const DEFAULT_WIDTH: f32 = 1384.;
+const DEFAULT_HEIGHT: f32 = 992.;
+
+/// 首帧该把窗口设成多大，同时是停靠区算尺寸时用的那份内容尺寸。
+pub fn default_size() -> Size<Pixels> {
+    Size {
+        width: px(DEFAULT_WIDTH),
+        height: px(DEFAULT_HEIGHT),
+    }
+}
 
 /// 主题目录：环境变量优先，没给就沿用 gpui-kit 自己的默认相对路径。
 /// 不硬编码安装位置，这样开发态和打包态都能各自指一份（CONVENTIONS §1）。
@@ -84,4 +106,29 @@ pub fn window_options() -> WindowOptions {
         height: px(MIN_HEIGHT),
     });
     options
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_window_size_is_the_measured_clion_client_area() {
+        // 出处：2026-12-14 用只读枚举量到的、用户当下开着的 CLion 窗口（hwnd 1114236，
+        // 标题 `keyide – main.rs`）：外框 1400×1000，**客户区 1384×992**，`GetDpiForWindow` = 96
+        // 即 scale 1.0，`IsZoomed` 为假（不是最大化态，量到的就是用户说的那个尺寸）。
+        // 取客户区而不是外框：gpui 的 `Window::resize` 设的是内容尺寸，Windows 侧
+        // `logical_size` 来自 `WM_SIZE` 的客户区宽高，两边同口径；外框含各家自绘边框，不可比。
+        let size = default_size();
+        assert_eq!(f32::from(size.width), 1384.);
+        assert_eq!(f32::from(size.height), 992.);
+    }
+
+    #[test]
+    fn the_default_window_size_clears_the_minimum() {
+        // 默认尺寸落在最小值之内，等于给窗口设了个"打开就违规"的初值。
+        let size = default_size();
+        assert!(f32::from(size.width) > MIN_WIDTH);
+        assert!(f32::from(size.height) > MIN_HEIGHT);
+    }
 }

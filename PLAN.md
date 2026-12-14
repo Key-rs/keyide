@@ -363,6 +363,49 @@ keyide 的注册表里每块非 center 面板都占一格，按 CLion 自己的�
 所以按钮体仍不画，落地条件写在这里：注册表一旦出现 `rail-less` 面板（接真实书签/通知/学习路径模型时），
 `Slot::More` + `dropdown_menu` 一并做，规格照上面这张表抄。
 
+**第 9 档：停靠区尺寸是占比不是像素（切片 5 取数，2026-12-14 深夜）**
+
+原先 `layout.rs` 里那三个数（左 240 / 右 220 / 底 180）和 `app.rs` 的 900×560 都是"看着差不多"，
+没有第 1 档来源。查下来平台的口径根本不是像素：
+
+| 事实 | 源码 |
+| --- | --- |
+| LEFT/RIGHT 每条默认 `weight = 0.25f`（V2 表里 Project/Structure 与右侧五条都这么写） | `defaultToolWindowlayoutProvider.kt:277-300` |
+| BOTTOM 那五条**没写 weight**，于是落到 `DEFAULT_WEIGHT = 0.33f`（描述符 builder 的初值也是它） | `WindowInfoImpl.kt:35`、`DefaultToolWindowDescriptorBuilderImpl` |
+| 换算算式：`LEFT/RIGHT -> (rootPane.width * weight).toInt()`、`TOP/BOTTOM -> (rootPane.height * weight).toInt()`——**乘的是所在轴，且截断不是四舍五入** | `ToolWindowPane.kt:345-375` |
+| weight 为 0 或 ≥1 时先归一到 `DEFAULT_WEIGHT` / `1 - DEFAULT_WEIGHT` | `ToolWindowPane.kt:86-92` |
+| 用户拖动后 weight 被实测比例覆盖并写进 layout state——那是运行态，默认表只取初值那一档 | `ToolWindowManagerDecorators.kt:170-190` |
+| rootPane 尺寸还没定（为 0 或即将最大化）时**推迟到 resize 再重试**，不拿脏值算 | `ToolWindowPane.kt:352-362`（`UIUtil.runOnceWhenResized`） |
+
+`rootPane` 这一项要单独说清，它决定"乘的是哪个高度"：`ToolWindowPane` 里没有同名成员，
+`rootPane` 解析到继承自 `JComponent` 的 `getRootPane()`（本文件 import 里没有任何同名扩展属性），
+也就是 Swing 的 `JRootPane`；而状态栏是挂在 `contentPane` 的 `BorderLayout.SOUTH`
+（`ProjectFrameHelper.kt:353`），`contentPane` 又正是 `rootPane.contentPane`（`:158`）。
+⇒ **`rootPane.size` = 整个窗口客户区**，含标题栏与状态栏，不是"编辑区那块"。
+
+gpui 侧同口径可核对：Windows 的 `logical_size` 来自 `WM_SIZE` 的 lparam（客户区宽高，
+`gpui_platform_windows-0.3.0/src/events.rs:240-241`），`bounds()` 与 `content_size()` 都返回它
+（`src/window.rs:210,255`）。所以 `window.bounds().size` 就是平台那句 `rootPane.size` 的等价物。
+
+**落地**：`layout::dock_weight(placement)` 存比例、`dock_size_for(placement, content)` 按轴乘权重后
+`.floor()`（对齐 `.toInt()` 的截断），像素常量全部删掉。`apply_default` 改成**由调用方递尺寸**而不是自己读
+`window.bounds()`——因为我们同时给窗口设了默认尺寸，而那次 `Window::resize` 是异步的
+（`Window::resize` → 平台只往执行器丢一个 `SetWindowPos`），建窗当期读到的仍是系统初值。
+平台在同一个位置靠 `runOnceWhenResized` 重试，这里靠"把目标尺寸直接递进去"达到同样效果。
+
+**运行时对拍**（干净 `KEYIDE_CONFIG_DIR`，无损 PNG `.scratch/dock-size-1384.png`，不入库）：
+客户区 1384×992，`floor(1384×0.25)=346`、`floor(992×0.33)=327`。存档里三个 `size` 正是
+346 / 346 / 327；画面上的分界线：竖线在 x387..388 与 x996..997（左栏 42→387、右栏 997→1342 各 346），
+横线在 y633..634，到状态栏上沿 y960 正好 327。占比、轴、截断三件事同时对上。
+
+**顺带结掉的一条默认值**：窗口最小尺寸 `app.rs` 用的是 360×240，出处见下面 §5 切片 5；
+默认尺寸 1384×992 是 2026-12-14 只读枚举量到的用户当下那个 CLion 窗口客户区（外框 1400×1000、
+`GetDpiForWindow`=96、`IsZoomed` 假）。Windows 建窗走 `CreateWindowExW(..., CW_USEDEFAULT, ...)`
+（`src/window.rs:558-566`），`WindowOptions::window_bounds` 只在外报时被读，所以默认尺寸只能在
+建窗后用 `Window::resize` 落——实测 keyide 外框 1400×1000、客户区 1384×992，与 CLion 一致。
+360×240 那一档的目视结论：不崩、竖条不重叠，但左栏会占满、底栏被挤出视野、编辑区宽度归零——
+这是 gpui-kit 停靠区的收缩行为，登记为缺口 7，不在本轮改。
+
 **已登记的缺口**（1、3 已于 2026-12-14 第 4 档实测结案，2 已于同日第 5 档源码结案）：
 
 1. ~~竖条的总高度与图标本体尺寸 theme JSON 没直接给~~ **已结案**：间距恒 40、字形本体 20×20、选中块 30×30，
@@ -407,6 +450,13 @@ keyide 的注册表里每块非 center 面板都占一格，按 CLion 自己的�
    （缺口 5）或有用户配合的重截再定；若届时发现是"字形本身在画布内偏上"，那属美术资源档，不是布局档。
    切片 3 之后这条**没有变化**：块的形状与内缩已经对上，剩下的 4 像素纯粹是"格内内容垂直锚点"的问题，
    见下面切片 3 对拍表的字形行。
+7. **窗口缩到最小尺寸时编辑区会被挤没**（切片 5 目视发现，未定论）。360×240 那一档实测：不崩、
+   竖条不重叠、右竖条仍在，但左栏（按 1384 算出的 346）比窗口还宽，直接把中心区顶到零宽、底栏挤出视野。
+   成因是 gpui-kit 停靠区只做"绝对尺寸 + 越界裁剪"，没有 CLion 那套 splitter 最小尺寸下限
+   （`ToolWindowPane` 的 `firstSize`/`lastSize` 由 splitter 自己按组件 `minimumSize` 兜底）。
+   修法要么给每块面板声明最小宽/高，要么在窗口变窄时按比例回缩——两者都需要先有"面板最小尺寸"这个
+   概念，而它在 M4 还没有出处。**本轮不改**：默认尺寸 1384×992 下不触发，等 M5/M6 有真实面板内容时
+   连同 splitter 的最小尺寸一起定。
 
 **切片 3 运行时对拍（2026-12-14 晚，`.scratch/run-f-client.png` = 首版、`run-g-client.png` = 修好后；不入库）**
 
@@ -640,8 +690,26 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
        我们只有 Project / Commit / Structure 三格，线只能在第 3 格前。这条**按现状画**（规则对、数据缺），
        等证名之后补一格就自动对齐，不需要改代码。
        徽标点仍无数据源（没有通知模型），继续登记为待通知计数进表。
-  5. **无出处字面量清零**：`dock/layout.rs` 的 240/220/180 与 `app.rs` 的 900/560 目前没有第 1 档来源，
-     要么找到出处，要么按 §2.5 第 4 档实测，不许留"看着差不多"。
+  5. **无出处字面量清零** ✅（2026-12-14 深夜完成，取证见 §2.5 第 9 档）。原来的口径"要么找到出处、
+     要么实测"在这里两头都落到了：
+     - `layout.rs` 的 240/220/180 **整个换掉**——平台侧从来没有这种像素常量，存的是占比
+       （LEFT/RIGHT `0.25`、BOTTOM 落 `DEFAULT_WEIGHT = 0.33`），运行时才乘 `rootPane` 的对应轴并
+       `.toInt()` 截断。所以新增 `dock_weight` / `dock_size_for(placement, content)`，删掉三个像素数，
+       轴选错或改成四舍五入都会被 `side_docks_take_a_fraction_of_the_matching_window_axis` 抓住
+       （905 × 0.33 = 298.65，截断是 298 不是 299）。
+     - `apply_default` 改为由调用方递内容尺寸：`Window::resize` 在 Windows 上是异步的
+       （平台只往执行器丢一个 `SetWindowPos`），建窗当期 `window.bounds()` 还是系统初值。
+       平台在同一个位置靠 `runOnceWhenResized` 推迟重试，我们靠递目标尺寸达到同样效果——
+       不是绕开，是照抄它"不用脏尺寸"这条约束。
+     - `app.rs` 的 900×560 换成 **1384×992**，出处是 2026-12-14 只读枚举量到的用户当下那个 CLion
+       窗口的**客户区**（外框 1400×1000、DPI 96、非最大化）。取客户区而非外框：gpui 的
+       `Window::resize` 设的就是内容尺寸，`logical_size` 来自 `WM_SIZE` 的客户区宽高，与平台
+       `rootPane.size`（含标题栏与状态栏，见第 9 档）同口径。窗口最小尺寸另有出处：CLion 侧
+       整层 `openapi/wm` 找不到任何帧级 `setMinimumSize`/`MINIMUM_*`，下限是组件最小尺寸算出来的
+       自然结果，所以取宿主框架自家同类 gpui 窗口的 360×240（Zed 主项目窗口 `zed.rs:412-415`）。
+     - 运行时对拍（干净 `KEYIDE_CONFIG_DIR`，无损 PNG）：客户区 1384×992、存档 size 346/346/327、
+       画面分界线 x387 与 x996（各 346 宽）、y633 到状态栏上沿 y960（327 高）——三处全中。
+     - 360×240 目视：不崩、竖条不重叠，但左栏占满、底栏被挤出、编辑区零宽 → 登记为缺口 7，本轮不改。
 - 验收：往主题目录丢一份改过色值的 JSON、不重编译，界面跟着变——这条已由
   `theme::tests::dropping_in_a_json_replaces_the_shipped_stripe_width` 自动化（写 41→64 的临时主题目录，
   断言解出来的 `stripe.width` 变成 64）；§2.5 实测数的对拍测试是 `the_shipped_theme_lands_on_the_measured_stripe_geometry`。
@@ -694,4 +762,5 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-14 | **M4 切片 4b（面板注册表）完成，并推翻第 6 档两处判断**：取数终点是 `defaultToolWindowlayoutProvider.kt:274-309`——平台自带的 New UI 默认竖条表，V2 给出 LEFT = `Project`/`Commit`/`Structure`(带 `isSplit`)、RIGHT = `Notifications`/`AIAssistant`/`Database`/`Gradle`/`Maven`、BOTTOM = `Version Control`/`Problems`/`Problems View`/`Terminal`/`Services`，`order` 由 `:233-236` 按 stripe 下标赋（新记第 7 档）。据此更正两处旧结论：① 分隔线不是"用户可变态"，`isSplit` 的默认值来自静态声明；② `ToolWindowEP` 既没有 `order` 也没有 `secondRow`，那个属性叫 `secondary`。代码侧 `panels::SPECS` 一张表接管 name/title/hint/anchor/icon/closable（`ALL` 由表推出），`placement_of` 变转发，`chrome::rail` 改读 `panels::rail`——竖条格子不再等于"默认打开了哪几块"。新增 `Commit`/`Problems`/`Notifications` 三块（每块都有表 + 实测双出处），图标补进 `icon_assets!`（`GitCommitHorizontal`/`CircleAlert`/`Bell` 不在默认 107 枚里，是门槛测试报出来的）。运行时：上组 3 格 62.5/102.5/142.5、下组 3 格 947.5/987.5/1027.5、右 2 格 60/102.5，间距仍恒 40。48 项单测（+3）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿。遗留：CLion 往 LEFT 追加的第 3 枚仍未证名（挡住 4d 的分隔线落点）、`Targets` 的 anchor 与 `Services=BOTTOM` 冲突待决、`⋯` 的"未上竖条"集合要从插件注册点继续找 |
 | 2026-12-14 | **M4 切片 4d（竖条分隔线）完成**：把"分隔线占一格"这件事建模进代码——`chrome/rail.rs` 不再 `fold` 按钮，而是先生成 `Slot` 序列（`Panel` / `Separator`）再渲染，`panels::Spec` 补 `split` 字段（唯一 true 的是 `Structure`，出处 `defaultToolWindowlayoutProvider.kt:284-287`）。新令牌 `keyide.stripe.separator-box-height = 11` 出自 `StripeButtonSeparator.getPreferredSize` 的硬编码 `JBDimension(32, 11)`，带 `_note.separator-box` 进表；线色复用已有的 `ToolWindow.Stripe.separatorColor`，不新造键。一处设计返工被 clippy 抓回来：先写了 `PanelKind::split()` 转发访问器，报 dead code——渲染路径手里已经攥着 `Spec`，转发方法纯属多余，删掉后把断言打在整张 `SPECS` 上（`split` 集合 == `[Structure]`），比逐行排除更硬。运行时对拍 `.scratch/rail-sep.png`：线在 y128 × x8..31（24×1，居中偏移 8.5 与源码算式一致），色 #424447 正是 #FFFFFF21 压在 #26282C 上的合成值，证明没有预先混色；`Structure` 格中心 142.5 → 153.5，位移 11 = 盒高。与 CLion 的 y161..172 仍差一格，差额就是那枚未证名的 LEFT 面板——补上格子即自动对齐，不改代码。52 项单测（+4）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿。**4b/4d 两轮的改动都还没提交**（HEAD 仍是 4a 的 `1cfc3a6`） |
 | 2026-12-14 | **M4 切片 4c（`⋯`）取证结案 + 补上左竖条第 3 格**：`⋯` 的机制全部拿到出处（归属侧默认 LEFT 且只有左条带它、跳过条件四真、清单整帧全局不分 anchor、可见性 = 清单非空、弹层 `minPopupWidth = scale(300)` 从 `(toolbar.width, moreButton.y)` 往右展开），但成员集合证不出来——全扫 2041 个 jar 得 `hideStripeButton()` **零生产调用**（唯二命中都是定义方自身），而 `isStripeButtonShow` 只是"stripe 按钮组件在不在"的运行态问题。顺带推翻两处旧记录：① CLion 的 `CLionDefaultToolWindowLayoutProvider.buildV2Layout`（在嵌套 jar `lib/modules/intellij.clion.ide.customization.jar` 里）只动 BOTTOM/RIGHT，**没有 LEFT**；② `secondary="true"` 不会把面板挤出竖条，`sideTool` 只喂 `isSplit`。于是第 3 枚定名 **`Pull Requests`**：`vcs-github` 的 `<toolWindow anchor="left">` 按 `ToolWindowManagerImpl.kt:789-805` 直接上条 + 本机 remote 是 GitHub + 实时画面第 3 枚是分支+箭头形。取证手段也有进展：`PrintWindow` 对 JetBrains 窗口返回 0，改用 Computer Use **被动截图**（不激活、不注入输入）拿到 1386×993 无损画面。代码侧 `PanelKind::PullRequests` + 一行 `SPECS`（`name = "pull-requests"`）+ `GitPullRequest` 进 `icon_assets!`（默认 107 枚没有它，靠 `every_rail_icon_ships_in_the_binary` 报出来）。TDD 的 RED 是改两条既有断言（`rail.rs` 的 `Slot` 序列、`panels.rs` 的左组格序），3 个 E0599；测试项数不变仍 52，另加 `fmt --check` + `clippy --all-targets -D warnings` 全绿。运行时对拍 `.scratch/rail-pr.png`：上组 4 格 62.5 / 102.5 / 142.5 / **193.5**，间距 40 / 40 / 51（51 = 40 + 盒高 11，证明分隔线仍只占 11），分隔线由 y128 推到 **y168 × x8..31**，对 CLion 实测 y166 差 2 像素——4d 那句"仍差一格"结案。`⋯` 按钮体按规则继续不画，落地条件写在 §5 切片 4c。**4b/4c/4d 三轮改动都还没提交**（HEAD 仍是 4a 的 `1cfc3a6`） |
+| 2026-12-14 | **M4 切片 5（无出处字面量清零）完成**：查下来的结论是**原问题的口径就是错的**——平台侧从来没有"左栏 240 像素"这类常量，存的是占比（LEFT/RIGHT `0.25f`、BOTTOM 落 `DEFAULT_WEIGHT = 0.33f`），运行时才乘 `rootPane` 的对应轴并 `.toInt()` 截断（`ToolWindowPane.kt:345-375`）。于是 `layout.rs` 删掉三个像素数，换成 `dock_weight` + `dock_size_for(placement, content)`；`apply_default` 改成由调用方递内容尺寸，因为 `Window::resize` 在 Windows 上是异步的（平台只往执行器丢一个 `SetWindowPos`），建窗当期读到的还是系统初值——平台在同一个位置靠 `runOnceWhenResized` 推迟重试，我们靠递目标尺寸达到同样约束。`rootPane` 到底含不含标题栏与状态栏单独查证过：`ToolWindowPane` 没有同名成员，解析到 `JComponent.getRootPane()`，而状态栏挂在 `contentPane` 的 SOUTH（`ProjectFrameHelper.kt:353`）且 `contentPane` 就是 `rootPane.contentPane`（`:158`）⇒ **`rootPane.size` = 整个客户区**；gpui 侧 `logical_size` 来自 `WM_SIZE` 的客户区宽高、`bounds()` 与 `content_size()` 同值，两边同口径。窗口默认尺寸按用户要求改成当下那个 CLion 窗口的客户区 1384×992（只读枚举量得，外框 1400×1000、DPI 96、非最大化），最小尺寸 360×240 取 Zed 主项目窗口的出处（CLion 整层 `openapi/wm` 无任何帧级 `setMinimumSize`）。TDD：RED 是两条 E0425（`default_size` 未定义），GREEN 后 **56 项单测（+2）** + `fmt --check` + `clippy --all-targets -D warnings` 全绿。运行时对拍（干净 `KEYIDE_CONFIG_DIR`）：客户区 1384×992、存档 size 346/346/327、画面分界线 x387 与 x996（各 346 宽）、y633→状态栏上沿 y960（327 高），占比/轴/截断三件事同时对上。新登记缺口 7：360×240 那一档左栏会占满、底栏被挤出、编辑区零宽（gpui-kit 只做绝对尺寸+裁剪，没有 splitter 最小尺寸下限），本轮不改 |
 

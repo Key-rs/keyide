@@ -11,7 +11,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::{
     App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Styled as _, Task, Window, div,
+    Pixels, Render, Size, Styled as _, Task, Window, div,
 };
 
 use crate::chrome;
@@ -70,7 +70,14 @@ impl Workspace {
         })
         .detach();
 
-        Self::install_layout(&dock_area, window, cx);
+        // 默认窗口尺寸只能在建窗之后落：Windows 建窗时 `window_bounds` 不参与（见 `app::default_size`）。
+        // 已经一样就不重复请求，免得每次启动都发一次多余的 `SetWindowPos`。
+        let content = crate::app::default_size();
+        if window.bounds().size != content {
+            window.resize(content);
+        }
+
+        Self::install_layout(&dock_area, content, window, cx);
         // 装载布局时停靠区可能已经把焦点交给某块面板；只有窗口空着才补上根焦点。
         if window.focused(cx).is_none() {
             window.focus(&focus_handle, cx);
@@ -85,10 +92,17 @@ impl Workspace {
     }
 
     /// 有存档就用存档，没有或坏了就退回默认布局，两种降级都要让用户看见。
-    fn install_layout(dock_area: &Entity<DockArea>, window: &mut Window, cx: &mut Context<Self>) {
+    ///
+    /// `content` 是默认布局算占比用的尺寸，理由见 `layout::apply_default`。
+    fn install_layout(
+        dock_area: &Entity<DockArea>,
+        content: Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let state = match persistence::load() {
             persistence::LoadOutcome::Missing => {
-                layout::apply_default(dock_area, window, cx);
+                layout::apply_default(dock_area, content, window, cx);
                 return;
             }
             persistence::LoadOutcome::Corrupt(reason) => {
@@ -97,7 +111,7 @@ impl Workspace {
                     window,
                     cx,
                 );
-                layout::apply_default(dock_area, window, cx);
+                layout::apply_default(dock_area, content, window, cx);
                 return;
             }
             persistence::LoadOutcome::Current(state) => state,
@@ -112,7 +126,7 @@ impl Workspace {
         if result.is_err() {
             // `load` 中途失败会留下半套布局，重建一遍是唯一可靠的恢复手段。
             Self::notify_later("恢复布局失败，已退回默认布局".to_string(), window, cx);
-            layout::apply_default(dock_area, window, cx);
+            layout::apply_default(dock_area, content, window, cx);
         }
     }
 
@@ -136,7 +150,8 @@ impl Workspace {
                     .ok_variant(ButtonVariant::Danger)
                     .cancel_text("保留旧布局")
                     .on_ok(move |_, window, cx| {
-                        layout::apply_default(&dock_area, window, cx);
+                        // 这里不递默认尺寸：用户点这个按钮时窗口早就落定了，实测值就是该用的值。
+                        layout::apply_default(&dock_area, window.bounds().size, window, cx);
                         true
                     })
             });
