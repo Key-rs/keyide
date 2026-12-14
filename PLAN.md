@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | **界面布局** | 用户本机的 CLion 窗口（截图 + 实测尺寸） | 区域划分与位置：标题栏内容、左/右/底边缘的工具窗口竖条、项目树表头与节点样式、编辑器标签条、底部运行控制台、状态栏左右两侧、通知气泡的落点 | ❌ 布局可照做；**图标美术与吉祥物不能提取**，用 gpui-kit 的 Lucide 目录找等价物 |
 | 交互概念 | IntelliJ Platform 的面板叫法、keymap、配色方案 | 工具窗口语义、快捷键（Alt+1 / Alt+7 / Alt+F12）、面板命名 | ❌ Kotlin+Swing，只可参考概念 |
-| 实现写法 | gpui-kit `examples/dock/src/main.rs`、`crates/story/src/stories/dock_story.rs` | 逐行参照：`DockSkin::dock_area` 建区、`set_center`/`set_dock`/`set_dock_size`、`panel_handle` + 名称注册、布局 JSON 持久化、浮层与通知 | ✅ 同语言同库，Apache-2.0 |
+| 实现写法 | gpui-kit `examples/dock/src/main.rs`、`crates/story/src/stories/dock_story.rs` | 逐行参照：建区 + 皮肤、`set_center`/`set_dock`/`set_dock_size`、`panel_handle` + 名称注册、布局 JSON 持久化、浮层与通知。**建区这一条自切片 6 起改了**：例子里的 `DockSkin::dock_area` 把库自己的皮肤直接当渲染器装上，顶不掉面板头，所以本项目手工 `DockSkin::new` + `DockArea::new(..).with_renderer(..)` 包一层（§2.5 第 10 档）。gpui-kit 走本机路径依赖，读的源码和编出来的二进制是同一份 | ✅ 同语言同库，Apache-2.0 |
 | 结构参考 | OpenIDEA `src/workbench/*`（本机克隆 `programs/_openidea_sdk`） | 降级为次要参考：只在 CLion 看不到的内部结构（面板注册表、插件 ABI、工程色算法）上参考它的做法 | ❌ React+TS，落不进 Rust GPUI |
 
 一句话：**布局照 CLion，代码写 gpui-kit，OpenIDEA 只当内部结构的旁证。** 没有一行从外部 IDE 源码搬过来。
@@ -406,6 +406,70 @@ gpui 侧同口径可核对：Windows 的 `logical_size` 来自 `WM_SIZE` 的 lpa
 360×240 那一档的目视结论：不崩、竖条不重叠，但左栏会占满、底栏被挤出视野、编辑区宽度归零——
 这是 gpui-kit 停靠区的收缩行为，登记为缺口 7，不在本轮改。
 
+**第 10 档：面板头那条带（切片 6 取数，2026-12-15）**
+
+CLion 的工具窗口头部是 `ToolWindowHeader`（Swing 侧一条 41 高的带，里面要么只画 label，要么画一整排
+`HeaderTab`），库对应物是 `tab_panel.rs` 的标题行 + `Tab` 组件，两处尺寸都是写死的。取数表：
+
+| 事实 | 出处 |
+| --- | --- |
+| 带高 **41**，且含底沿那条 hairline | 主题没写，落 `JBUI.CurrentTheme.ToolWindow.defaultHeaderHeight() = 41`（`JBUI.java:1200`，键名 `headerHeightKey()` 在 `:1197`）；实测独立命中 y43..83 整 41 行 |
+| 标题左内缩 **12** / 右 **16** | 主题没写，落代码默认 `insets(0, 12, 0, 16)`（`JBUI.java:1205`）；左值实测命中：文字起点 x53 = 竖条 41 + 12 |
+| 标签左右内缩 **12** | 主题没写，落新 UI 代码默认 `insets(0, 12)`（`JBUI.java:1153`，旧 UI 才是 8）；两值形式按 JBInsets 展开成 0,12,0,12 |
+| 下划线高 **3** | 主题没写，落 `DefaultTabs.UNDERLINE_HEIGHT = 3`（`JBUI.java:612`）。`EditorTabs.underlineHeight = 4` 是编辑区标签的另一套键，别抄串 |
+| 下划线圆角 `underlineArc = 4` 是**直径** | 主题没写，落 `JBUI.java:1149`。链路 `JBDefaultTabPainter.kt:79` → `GraphicsEx.kt:17`（形参叫 arcRadius 是误导）→ `RectanglePainter2D.java:210` 直接塞进 `RoundRectangle2D.Double(..., arc, arc, ...)` 的 arcWidth |
+| **四角全圆**，不是只圆上两角 | 同上：`RoundRectangle2D` 四个角用同一个 arc。除二发生在绘制处（`theme::underline_radius`），表里存原键值 |
+| **只有选中那一格有线** | `JBDefaultTabPainter.kt:62-71`：只有 `paintSelectedTab` 会调 `paintUnderline`（`:73-86`） |
+| 线宽 = **整格宽**，内缩只缩文字 | `underlineRectangle`（`:92-96`）取的是 tab rect 的 x 与 width，不减 insets |
+| 头部标题与标签文字 **#D1D3D9** | 查询点 `JBColor.namedColor("DefaultTabs.underlinedTabForeground", UIUtil.getLabelForeground())`（`JBUI.java:640`，`ToolWindow.HeaderTab.*` 在 `:1117` 转调它）；两份成品主题都没写，于是落通配段 `ui.*.foreground` = text-default → gray-130。实测印证：标题笔画最亮像素 (217,216,224)，JPEG 对细笔画有提亮 |
+| 失焦时**只有底色与描边变**，文字色/下划线/hover 沿用常态 | `ui.alt` 段只有四条 ToolWindow 键；补值就是造东西，由 `unread_keys` 守卫兜着 |
+| 基准字号 **13**（无主题键） | 扫本机 476 个 jar 的 9 份成品主题，`defaultFont` 与 `Label.font` 零命中，`LafManagerImpl.patchLafFonts` 只在用户改过字体时才写回。13 是实测标定：segoeui@13 渲染三条拉丁文本的墨迹包围盒对上截图 (13,77)/(10,49)/(10,41)，中文墨迹高 12 对上微软雅黑@13。故按 §12 加 `keyide.` 前缀 |
+
+**为什么必须接管而不是顶掉**：库的标题行 `.h(px(30.))` 在 `tab_panel.rs:473`，是 `TabBar` 组件 `render`
+内部构的 div，不经过调用点样式链，`refine_style` 顶不到；下划线在 `Tab` 组件里是 `rems(...)` 硬编码 +
+bottom border 画线，同样接不住令牌；而真正画这两块的 `render_tabs` / `render_title` 是 `TabGroupSkin` 的
+inherent 私有方法，向下转型也拿不到。所以走库留的公开接缝 `DockArea::with_renderer` →
+`DockAreaRenderer::tab_group_renderer()` → `TabGroupRenderer::render_tab_bar()`，**整条带自绘**，
+其余钩子（frame / center_frame / split_frame / render_split_handle / render_dock / build_placeholder
+以及 `KeyideTabGroup` 的 frame / content_frame）全部原样转发给库的 `DockSkin` / `TabGroupSkin`——
+`frame` 尤其不能省，`ToggleZoom` 与 `ClosePanel` 两条 action 就挂在库的 `tab-panel` 上（`:841`）。
+
+**接管之后这两个开关变空转**（已从 `Workspace::new` 删掉，取证写在该处注释）：`close_button_visible`
+的唯一读点是 `tab_panel.rs:651`，`toggle_button_visible` 的读点是 `dock_toggle_button`，只被
+`render_title`（`:451`）与 `render_tabs`（`:562`）调——都在不再走的那条路径里。也就是说自绘的这条带
+本来就不画 ×、也不画 gpui-kit 自加的"收起相邻停靠区"箭头（后者是当初显式关掉的，CLion 没有这个东西）。
+
+**单面板画标题、多面板画标签**：库用 `panel_style() == TabBar` 这个开关决定（`tab_panel.rs:263`），
+CLion 没有这个开关，`ToolWindowHeader` 在组里只剩一块可见面板时只画 label。本项目按实测写死这条规则，
+并把面板自己的 `Panel::title_bar() == false`（自带外壳的面板）作为唯一的关闭条件。
+
+**41 + 1 描边不会变成 42**：taffy 默认 `BoxSizing::BorderBox`（gpui 0.3.0 全程没有设置过它），
+所以 `h(px(41.))` 配 `border_b_1()` 总高仍是 41，且子元素落在 content box、底沿自动让出那 1 像素——
+与实测"头部 y43..83 含 hairline"同口径，也和 Swing 侧 `ToolWindowHeader` 的 insets 语义一致。
+
+**切片 6 运行时对拍（2026-12-15，`.scratch/header-check.png` = `tools/grab_window.py` 取的无损客户区图，不入库）**
+
+起了一次干净配置的实窗（`KEYIDE_CONFIG_DIR` 指到 `.scratch/cfg-header`，无存档 → 走默认布局），逐列扫描：
+
+| 量什么 | 契约值 | 实测 | 判读 |
+| --- | --- | --- | --- |
+| 头部带高（含底沿 hairline） | 41 | 列 x200 游程：y43..82 = 40 行 #191A1C，y83 = #26282C | **41 行整**，与 CLion 实测 y43..83 同口径；x200/340/450/700/1000/1300 六列同结论，border-box 那条推断在真窗口里成立 |
+| 竖条宽 | 41 | 行 y60：x36..40 = #26282C，x42 起 = #191A1C | 底色未回退。x41 另有一条 1 像素竖线，见下面"这一跑抓到的偏差" |
+| 标题文字左落点 | 带左沿 + 12 | 墨迹从 **x53** 起 | 41 + 12 = 53，命中 `ToolWindow.Header.labelLeftRightInsets` 左值 |
+| 下划线色 | `#4A88C7` | y80/81/82 三行采样全为 (74,136,199) | 与 `JBColor` 暗档精确相等，不是近似 |
+| 下划线高 / 贴底 | 3，压带底沿 | y80..82，带底沿 y83 | 命中。第 4 行 y83 是描边色，没有溢出 |
+| 下划线宽 = 整格 | 一格宽 | x41..90 满色，x91 = #365A80 半覆盖 | 线宽铺满整格（insets 只缩文字）；x91 那列抗锯齿说明 `underline_arc = 4 → 半径 2` 的圆角真在生效 |
+| 只选中格有线 | 未选中的格不画 | 第二格（文字 x103..129）底部三行无蓝 | 与 `paintSelectedTab` 独占 `paintUnderline` 一致；单测 `two_panels_turn_the_band_into_tabs_with_an_underlined_selection` 的负向断言同验 |
+| 底 dock 同一条带 | 41 | y634..672 填充 + y673 描边，蓝段 x388..437 同色同高 | 上/下两处走的是同一段代码，两侧都对 |
+
+**这一跑抓到的偏差（属竖条层，不在本片改）**：x41 那条贯穿整个 dock 高度（y43..959）的 **#424447 竖线**不是
+面板头画的，也不是库的 `frame` / `split_frame`（`dock.rs:53` 那条 `split_frame` 底色是 `tab_bar` = #171717，
+量到的 #424447 对不上）。它是 `chrome::rail::column` 自己加的 `.border_r_1()`（右竖条对称地有 `.border_l_1()`），
+边框色取 `rail.separator` = `ToolWindow.Stripe.separatorColor` = `white/13`——#424447 正是它叠在 #26282C 上的合成值。
+这条键的**出处是格与格之间那条 24×1 的水平分隔线**（切片 4d），把它借来描竖条外沿没有任何依据；CLion 侧
+`.scratch/clion-stripe-crop.png` 在竖条与工具窗口交界那一带最亮只到 #35302D，没有出现亮线。副作用还不止多一条线：
+外沿描边把竖条盒撑到 42 宽，整块停靠区右移 1 像素。登记为缺口 9，改动归竖条层单独一片。
+
 **已登记的缺口**（1、3 已于 2026-12-14 第 4 档实测结案，2 已于同日第 5 档源码结案）：
 
 1. ~~竖条的总高度与图标本体尺寸 theme JSON 没直接给~~ **已结案**：间距恒 40、字形本体 20×20、选中块 30×30，
@@ -457,6 +521,18 @@ gpui 侧同口径可核对：Windows 的 `logical_size` 来自 `WM_SIZE` 的 lpa
    修法要么给每块面板声明最小宽/高，要么在窗口变窄时按比例回缩——两者都需要先有"面板最小尺寸"这个
    概念，而它在 M4 还没有出处。**本轮不改**：默认尺寸 1384×992 下不触发，等 M5/M6 有真实面板内容时
    连同 splitter 的最小尺寸一起定。
+8. **面板头右侧的三样东西仍未画**（切片 6 登记）。接管之后这条带完全归我们画，于是缺口从"库没做"变成
+   "我们没做"：① 标签 hover 时右侧浮出来的 `×`（平台侧是 `DefaultTabs.hoverCloseIcon` 一类，本机
+   ManyIslandsDark 与 DarculaNewUI 的键都还没翻，**没有出处之前不画**，画了就是造东西）；② 中键关闭标签——
+   Swing 侧这条走 `DefaultTabs` 的鼠标处理，还没定位到实现，同样先不补；③ 头部右边的 `⋯` 与收起侧栏的
+   chevron（`⋯` 的机制在第 8 档已结案、按钮体归属仍是 4c 的活，chevron 从没量过）。这一片的取舍是
+   **宁可少画，不画没出处的**：几何、颜色、下划线三条链路全部有源码 + 实测双证，先落地；上面三样等取证。
+9. **竖条外沿那条 1 像素描边没有出处**（切片 6 运行时对拍抓到，未改）。`chrome::rail::column` 给左竖条加
+   `.border_r_1()`、右竖条加 `.border_l_1()`，颜色借的是格间水平分隔线那把键 `ToolWindow.Stripe.separatorColor`。
+   两处问题：① 这条键的出处只覆盖"格与格之间 24×1 的横线"，外沿竖线在 CLion 侧量不到（见第 10 档对拍表下面那段）；
+   ② 描边把竖条盒撑成 42 宽，整块停靠区跟着右移 1 像素——面板头实测里 x41 那一列被它盖住就是这个。
+   修法是把这两条 border 删掉（`border_color` 随之无读者），但那是竖条层的改动，与本片"面板头这条带"
+   不同变更理由，故单独一片做；删完要用同一张抓图脚本复验 x41 = #191A1C 且文字仍在 x53。
 
 **切片 3 运行时对拍（2026-12-14 晚，`.scratch/run-f-client.png` = 首版、`run-g-client.png` = 修好后；不入库）**
 
@@ -710,12 +786,46 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
      - 运行时对拍（干净 `KEYIDE_CONFIG_DIR`，无损 PNG）：客户区 1384×992、存档 size 346/346/327、
        画面分界线 x387 与 x996（各 346 宽）、y633 到状态栏上沿 y960（327 高）——三处全中。
      - 360×240 目视：不崩、竖条不重叠，但左栏占满、底栏被挤出、编辑区零宽 → 登记为缺口 7，本轮不改。
+  6. **面板头那条带整条自绘** ✅（2026-12-15 完成，取数与接管理由见 §2.5 第 10 档）。
+     - 令牌层先补齐 13 条：`ToolWindow.Header.height` / `labelLeftRightInsets` / `HeaderTab.leftRightInsets`
+       / `underlineHeight` / `underlineArc` / `inactiveBackground` / `borderColor` / `background` /
+       `HeaderTab.underlineColor` / `.inactiveUnderlineColor` / `HeaderTab.hoverInactiveBackground` /
+       `keyide.ui.font-size` / `DefaultTabs.underlinedTabForeground`，`Header` 结构体按 §12 只在
+       `resolve.rs` 一处解引用，`alt` 段四条全部接上。
+     - 渲染层新增 `dock::skin`：`KeyideDock` 包 `DockSkin` 转发六条，只把 `tab_group_renderer()` 换成
+       `KeyideTabGroup`；后者再包库的 `TabGroupSkin`，只换 `render_tab_bar`。单面板画标题带、多面板画标签条，
+       选中格底部画 3 高圆角下划线（半径 = `underlineArc / 2`，四角全圆），点击选中、拖拽排序与投放照库的
+       `drag_panel` / `drop_panel` / `drop_item` 接回。
+     - `Workspace::new` 因此不再用 `DockSkin::dock_area` 便捷入口（它把库自己的皮肤直接当渲染器装上，
+       没留包一层的位置），改成手工 `DockSkin::new` + `DockArea::new(..).with_renderer(Rc::new(KeyideDock::new(skin)))`；
+       随之删掉两条变空转的开关（取证写在代码注释）。
+     - **与库的三处有意偏差**：① 拖拽预览自拼 `TabDragPreview`——库的 `DragPanelPreview` 字段私有、
+       没有公开构造器，而且那块 96×30 的牌子本身是 gpui-kit 的发明，CLion 没有对应物；② 不接库的
+       drag-over 蓝色描边（`cx.theme().drag_border` 在 CLion 画面里没有出处）；③ 不给 `set_preview_size`
+       报尺寸——本项目的预览宽由文字自适应，起手时量不出来，留默认零值。另外头部右侧的 `×` / 中键关闭 /
+       `⋯` / chevron 一律没画，理由与判据登记为缺口 8。
+     - TDD 与变异检查：RED 是一条 `missing ElementId Name("panel-header") in scope []`（渲染契约先于实现）。
+       四条渲染测试写完后逐条反向改坏验证它们真会咬：`label_insets.left → .right` 只有
+       `the_title_starts_at_the_header_label_inset` 红（16 ≠ 12）；`underline_height → underline_arc`
+       只有 `two_panels_turn_the_band_into_tabs_with_an_underlined_selection` 红（4 ≠ 3）；给下划线加
+       `.top_0()` 同一条测试的底沿断言红（3 ≠ 40）；把带高写死 `px(41.)` 时**只有**
+       `a_dropped_in_theme_moves_the_band_without_recompiling` 红（41 ≠ 64），正好说明"丢 JSON 不重编译"
+       这条是它在守，而不是那条 41 的几何测试；把选中判断换成恒真，新加的"未选中格没有下划线"断言红。
+       三门槛：`fmt --check` 干净、`clippy --all-targets -D warnings` 零告警、`cargo test` **72 项全绿（+4）**。
+       运行时目视对拍**已做完并通过**（`.scratch/header-check.png`，逐像素表见 §2.5 第 10 档末）：带高 41 含
+       hairline、文字落点 x53、下划线 #4A88C7 三行贴底且铺满整格、未选中格无线、底 dock 同一条带同结论。
+       这一跑另外抓到竖条外沿那条没出处的 1 像素描边，登记为缺口 9，归竖条层单独一片。
 - 验收：往主题目录丢一份改过色值的 JSON、不重编译，界面跟着变——这条已由
   `theme::tests::dropping_in_a_json_replaces_the_shipped_stripe_width` 自动化（写 41→64 的临时主题目录，
   断言解出来的 `stripe.width` 变成 64）；§2.5 实测数的对拍测试是 `the_shipped_theme_lands_on_the_measured_stripe_geometry`。
+  切片 6 把这条验收从"解出来"推到"画出来"：`dock::skin::tests::a_dropped_in_theme_moves_the_band_without_recompiling`
+  写一份只改 `ToolWindow.Header.height` 的 partial JSON，装载后**渲染一帧**量那条带的实际高度（41→64），
+  所以"改 JSON 不动 `src/`"这条从此在渲染层也有守卫，而不只在解析层。带子本身的对拍测试是
+  `the_header_band_takes_the_theme_height_not_the_library_thirty`（断言读的是令牌而不是库那个 30）。
   剩下的运行时目视对拍**已做完并通过**（2026-12-14 晚，见 §2.5 的"运行时对拍"表）：A 跑基线、B 跑
   `KEYIDE_THEMES_DIR` 指向 `stripe.width=64` 的同名主题、C 跑无损重测复核，另附一份坏 JSON 验证降级可见。
-- 剩余缺口：见 §2.5 末尾那份编号清单的 **4、5、6** 条（`Targets` 的 CLion 叫法、UIA 语义档、首格起始行的 4 像素）。
+- 剩余缺口：见 §2.5 末尾那份编号清单的 **4、5、6、7、8、9** 条（`Targets` 的 CLion 叫法、UIA 语义档、首格起始行的 4 像素、
+  最小尺寸下编辑区被挤没、面板头右侧的 `×`/中键/`⋯`/chevron）。
   原清单的图标本体尺寸与底部竖条排布已随切片三实测结案；分隔线宽度已改由第 2 档源码定死。
   切片 3 新增两条**只在运行时没验到**、数值已经进表并被单测锁住的：hover 档 #FFFFFF17（要移动用户光标）
   与非选中格的焦点环样式（`custom` 变体给的是 `Inside`，ghost 当年是 `Edge`）。
@@ -764,3 +874,4 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-14 | **M4 切片 4c（`⋯`）取证结案 + 补上左竖条第 3 格**：`⋯` 的机制全部拿到出处（归属侧默认 LEFT 且只有左条带它、跳过条件四真、清单整帧全局不分 anchor、可见性 = 清单非空、弹层 `minPopupWidth = scale(300)` 从 `(toolbar.width, moreButton.y)` 往右展开），但成员集合证不出来——全扫 2041 个 jar 得 `hideStripeButton()` **零生产调用**（唯二命中都是定义方自身），而 `isStripeButtonShow` 只是"stripe 按钮组件在不在"的运行态问题。顺带推翻两处旧记录：① CLion 的 `CLionDefaultToolWindowLayoutProvider.buildV2Layout`（在嵌套 jar `lib/modules/intellij.clion.ide.customization.jar` 里）只动 BOTTOM/RIGHT，**没有 LEFT**；② `secondary="true"` 不会把面板挤出竖条，`sideTool` 只喂 `isSplit`。于是第 3 枚定名 **`Pull Requests`**：`vcs-github` 的 `<toolWindow anchor="left">` 按 `ToolWindowManagerImpl.kt:789-805` 直接上条 + 本机 remote 是 GitHub + 实时画面第 3 枚是分支+箭头形。取证手段也有进展：`PrintWindow` 对 JetBrains 窗口返回 0，改用 Computer Use **被动截图**（不激活、不注入输入）拿到 1386×993 无损画面。代码侧 `PanelKind::PullRequests` + 一行 `SPECS`（`name = "pull-requests"`）+ `GitPullRequest` 进 `icon_assets!`（默认 107 枚没有它，靠 `every_rail_icon_ships_in_the_binary` 报出来）。TDD 的 RED 是改两条既有断言（`rail.rs` 的 `Slot` 序列、`panels.rs` 的左组格序），3 个 E0599；测试项数不变仍 52，另加 `fmt --check` + `clippy --all-targets -D warnings` 全绿。运行时对拍 `.scratch/rail-pr.png`：上组 4 格 62.5 / 102.5 / 142.5 / **193.5**，间距 40 / 40 / 51（51 = 40 + 盒高 11，证明分隔线仍只占 11），分隔线由 y128 推到 **y168 × x8..31**，对 CLion 实测 y166 差 2 像素——4d 那句"仍差一格"结案。`⋯` 按钮体按规则继续不画，落地条件写在 §5 切片 4c。**4b/4c/4d 三轮改动都还没提交**（HEAD 仍是 4a 的 `1cfc3a6`） |
 | 2026-12-14 | **M4 切片 5（无出处字面量清零）完成**：查下来的结论是**原问题的口径就是错的**——平台侧从来没有"左栏 240 像素"这类常量，存的是占比（LEFT/RIGHT `0.25f`、BOTTOM 落 `DEFAULT_WEIGHT = 0.33f`），运行时才乘 `rootPane` 的对应轴并 `.toInt()` 截断（`ToolWindowPane.kt:345-375`）。于是 `layout.rs` 删掉三个像素数，换成 `dock_weight` + `dock_size_for(placement, content)`；`apply_default` 改成由调用方递内容尺寸，因为 `Window::resize` 在 Windows 上是异步的（平台只往执行器丢一个 `SetWindowPos`），建窗当期读到的还是系统初值——平台在同一个位置靠 `runOnceWhenResized` 推迟重试，我们靠递目标尺寸达到同样约束。`rootPane` 到底含不含标题栏与状态栏单独查证过：`ToolWindowPane` 没有同名成员，解析到 `JComponent.getRootPane()`，而状态栏挂在 `contentPane` 的 SOUTH（`ProjectFrameHelper.kt:353`）且 `contentPane` 就是 `rootPane.contentPane`（`:158`）⇒ **`rootPane.size` = 整个客户区**；gpui 侧 `logical_size` 来自 `WM_SIZE` 的客户区宽高、`bounds()` 与 `content_size()` 同值，两边同口径。窗口默认尺寸按用户要求改成当下那个 CLion 窗口的客户区 1384×992（只读枚举量得，外框 1400×1000、DPI 96、非最大化），最小尺寸 360×240 取 Zed 主项目窗口的出处（CLion 整层 `openapi/wm` 无任何帧级 `setMinimumSize`）。TDD：RED 是两条 E0425（`default_size` 未定义），GREEN 后 **56 项单测（+2）** + `fmt --check` + `clippy --all-targets -D warnings` 全绿。运行时对拍（干净 `KEYIDE_CONFIG_DIR`）：客户区 1384×992、存档 size 346/346/327、画面分界线 x387 与 x996（各 346 宽）、y633→状态栏上沿 y960（327 高），占比/轴/截断三件事同时对上。新登记缺口 7：360×240 那一档左栏会占满、底栏被挤出、编辑区零宽（gpui-kit 只做绝对尺寸+裁剪，没有 splitter 最小尺寸下限），本轮不改 |
 
+| 2026-12-15 | **M4 切片 6（面板头那条带）完成**：分两层落地。令牌层把 `Header` 的 13 条键补齐（`ToolWindow.Header.height=41`、`labelLeftRightInsets=0,12,0,16`、`HeaderTab.leftRightInsets=0,12,0,12`、`underlineHeight=3`、`underlineArc=4`、`underlineColor/inactiveUnderlineColor`、`hoverInactiveBackground`、`DefaultTabs.underlinedTabForeground`、`keyide.ui.font-size=13` + `alt` 段四条），`arc` 存直径原值、除二只发生在绘制处（`theme::underline_radius`）。渲染层新增 `dock/skin.rs`：`KeyideDock` 包 `DockSkin` 只换 `tab_group_renderer()`，`KeyideTabGroup` 再包库的 `TabGroupSkin` 只换 `render_tab_bar`，其余钩子全转发——因为库的 `.h(px(30.))` 在 `tab_panel.rs:473` 的组件内部、下划线在 `Tab` 里是 `rems()` 硬编码，`refine_style` 顶不到，而 `render_tabs`/`render_title` 是私有 inherent 方法转不下来。`Workspace::new` 因此弃用 `DockSkin::dock_area` 改手工装配，并删掉两条随之空转的开关（`close_button_visible` 唯一读点 `:651`、`toggle_button_visible` 读点 `dock_toggle_button`，都在被绕开的那条路径里）。取证有两处新结论：**下划线四角全圆**（`RectanglePainter2D.java:210` 用 `RoundRectangle2D.Double(..., arc, arc, ...)`，先前"只圆上两角"的假设是错的）、**只有选中格有线且线宽 = 整格宽**（`JBDefaultTabPainter.kt:62-71` 只在 `paintSelectedTab` 里调 `paintUnderline`，`underlineRectangle` 取 tab rect 的 x/width，insets 只缩文字）。41 高含那条 hairline：taffy 默认 border-box，`h(41)+border_b_1` 不会变 42。有意的偏差与不做项：拖拽预览自拼（库的类型字段私有、无公开构造器，那块 96×30 牌子本身是 gpui-kit 的发明）、drag-over 蓝框无出处不接、`set_preview_size` 不报、头部 `×`/中键/`⋯`/chevron 全部不画并登记为缺口 8。TDD：RED 是 `missing ElementId Name("panel-header") in scope []`；四条渲染测试写完做了五轮变异检查，每轮只咬该咬的那条（inset 左右互换、下划线高换成 arc、加 `.top_0()`、带高写死 41 时**只有**"丢 JSON"那条红、选中判断换恒真），新加的"未选中格没有下划线"断言因此改成带格序的 id `(panel-header-underline, ix)`。**72 项单测（+4）** + `fmt --check` + `clippy --all-targets -D warnings` 全绿。运行时逐像素目视对拍**已做完并通过**（`.scratch/header-check.png`）：带高 41（y43..82 填充 + y83 描边，六列同结论）、文字落点 x53 = 41+12、下划线 #4A88C7 三行贴底铺满整格且只有选中格有、底 dock 同一条带同结论；这一跑另外抓到竖条外沿那条借来的 1 像素描边（#424447 = `white/13` 叠 #26282C，`rail.rs:53` 的 `border_r_1`），CLion 侧量不到、还把停靠区右推 1 像素，登记为缺口 9 归竖条层单独一片 |

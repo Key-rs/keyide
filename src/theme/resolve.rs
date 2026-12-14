@@ -89,11 +89,80 @@ impl Chrome {
     ];
 }
 
+/// 主题里的内缩串。IntelliJ 的 `*.insets` / `*Insets` / `*.padding` 键一律是**四个数**，
+/// 顺序按 `JBInsets(top, left, bottom, right)`（`uiThemeParser.kt:153` 的 `parseInsets`），
+/// 跟 CSS 的"上右下左"不一样——先前 `leftStripeIcon.padding = 5,5,5,2` 就踩过这个顺序。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Insets {
+    pub top: Pixels,
+    pub left: Pixels,
+    pub bottom: Pixels,
+    pub right: Pixels,
+}
+
+/// 工具窗口的面板头：标题行 + 标签条是同一条 41 高的带子，不是两行。
+///
+/// 键名一律照抄平台的叶子键，值见 PLAN §2.5 第 10 档。只有 `keyide.ui.font-size` 是例外——
+/// 基准字号在主题层取不到（九份成品主题零 `defaultFont`、无 `fonts` 段），只能实测标定。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Header {
+    pub height: Pixels,
+    /// 头部标题与标签的文字字号 = 基准字号 + `ToolWindow.Header.font.size.offset`。
+    pub font_size: Pixels,
+    /// 标题文字的两侧内缩，`ToolWindow.Header.labelLeftRightInsets`。
+    pub label_insets: Insets,
+    /// 标签格子的左右内缩，`ToolWindow.HeaderTab.leftRightInsets`（新 UI 代码默认 0,12）。
+    pub tab_insets: Insets,
+    pub underline_height: Pixels,
+    /// 下划线圆角的 **arcWidth 口径（即直径）**，照抄平台键值。链路是
+    /// `JBDefaultTabPainter.kt:79` → `GraphicsEx.kt:17`（形参名叫 `arcRadius`，是误导）→
+    /// `RectanglePainter2D.java:210` 把它直接加进 `RoundRectangle2D` 的 arcWidth，而 Java2D 的
+    /// arcWidth 是直径。所以画之前要除二取半径——与 `stripeButtonArc = 12 → 半径 6` 同一条换算，
+    /// 别在这儿先折，折了这张表就对不上主题里的原键值。
+    pub underline_arc: Pixels,
+    /// 面板头底色。常态取 `Header.inactiveBackground`——新 UI 下 `ToolWindowHeader` 的
+    /// `active` 恒为 false，`Header.background` 那条键根本不参与绘制。
+    pub background: Hsla,
+    /// 面板头与内容之间那条 1 像素 hairline 的色。
+    pub border: Hsla,
+    /// 面板本体底色，`ToolWindow.background`。
+    pub panel_background: Hsla,
+    pub underline: Hsla,
+    pub underline_inactive: Hsla,
+    pub tab_hover: Hsla,
+    /// 头部标题与标签文字的颜色。查询点是 `JBColor.namedColor("DefaultTabs.underlinedTabForeground",
+    /// UIUtil.getLabelForeground())`（JBUI.java:640），主题没写前者，于是落到
+    /// `Label.foreground`，而 theme.json 用通配段 `ui.*.foreground` 供它的值。
+    pub foreground: Hsla,
+}
+
+impl Header {
+    /// 见 [`Stripe::KEYS`]：只给守卫测试反查用，别当配置清单改。
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "ToolWindow.Header.height",
+        "keyide.ui.font-size",
+        "ToolWindow.Header.font.size.offset",
+        "ToolWindow.Header.labelLeftRightInsets",
+        "ToolWindow.HeaderTab.leftRightInsets",
+        "ToolWindow.HeaderTab.underlineHeight",
+        "ToolWindow.HeaderTab.underlineArc",
+        "ToolWindow.Header.inactiveBackground",
+        "ToolWindow.Header.borderColor",
+        "ToolWindow.background",
+        "ToolWindow.HeaderTab.underlineColor",
+        "ToolWindow.HeaderTab.inactiveUnderlineColor",
+        "ToolWindow.HeaderTab.hoverInactiveBackground",
+        "DefaultTabs.underlinedTabForeground",
+    ];
+}
+
 /// 一个主题在当前画面上落成的全部令牌。加一块新区域就是往这里加一个字段。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parts {
     pub stripe: Stripe,
     pub chrome: Chrome,
+    pub header: Header,
 }
 
 /// 常态与非激活态两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
@@ -124,6 +193,15 @@ impl IdeTheme {
             &self.alt.chrome
         }
     }
+
+    /// 面板头令牌。`alt` 语义同 [`IdeTheme::chrome`]。
+    pub fn header(&self, window_active: bool) -> &Header {
+        if window_active {
+            &self.active.header
+        } else {
+            &self.alt.header
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -133,6 +211,7 @@ pub enum Error {
     UnknownToken(String),
     BadColor { value: String, reason: String },
     BadNumber { key: String, value: String },
+    BadInsets { key: String, value: String },
     MissingKey(String),
 }
 
@@ -149,6 +228,10 @@ impl fmt::Display for Error {
             }
             Error::BadColor { value, reason } => write!(f, "颜色值 {value} 无效: {reason}"),
             Error::BadNumber { key, value } => write!(f, "尺寸键 {key} 的值不是数字: {value}"),
+            Error::BadInsets { key, value } => write!(
+                f,
+                "内缩键 {key} 的值必须是四个数 top,left,bottom,right: {value}"
+            ),
             Error::MissingKey(key) => write!(f, "主题与默认主题都没有部件键 {key}"),
         }
     }
@@ -204,14 +287,48 @@ impl<'a> Env<'a> {
             .ok_or_else(|| Error::MissingKey(key.to_string()))
     }
 
-    fn size(&self, maps: &[&BTreeMap<String, String>], key: &str) -> Result<Pixels, Error> {
+    /// 未缩放的数值。字号偏移这类"在原尺寸上加减"的量要先拿到原值，
+    /// 直接走 [`Env::size`] 会把偏移也乘一遍密度。
+    fn number(&self, maps: &[&BTreeMap<String, String>], key: &str) -> Result<f32, Error> {
         let raw = self.required(maps, key)?;
-        let logical: f32 = raw.trim().parse().map_err(|_| Error::BadNumber {
+        raw.trim().parse().map_err(|_| Error::BadNumber {
             key: key.to_string(),
             value: raw.clone(),
-        })?;
-        let scale = self.sections.iter().find_map(|s| s.scale).unwrap_or(1.0);
-        Ok(px(logical * scale))
+        })
+    }
+
+    fn scale(&self) -> f32 {
+        self.sections.iter().find_map(|s| s.scale).unwrap_or(1.0)
+    }
+
+    fn size(&self, maps: &[&BTreeMap<String, String>], key: &str) -> Result<Pixels, Error> {
+        Ok(px(self.number(maps, key)? * self.scale()))
+    }
+
+    /// 四个一组的内缩串。少一个数、多一个数、混进非数字都算坏值——平台侧的
+    /// `parseInsets` 是直接 `numbers.next().toInt()` 取四个，写错格式在 IDE 里会抛，
+    /// 我们没理由静默补零。
+    fn insets(&self, maps: &[&BTreeMap<String, String>], key: &str) -> Result<Insets, Error> {
+        let raw = self.required(maps, key)?;
+        let bad = || Error::BadInsets {
+            key: key.to_string(),
+            value: raw.clone(),
+        };
+        let parts: Vec<Option<f32>> = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.parse().ok())
+            .collect();
+        let [top, left, bottom, right]: [Option<f32>; 4] = parts.try_into().map_err(|_| bad())?;
+        let scale = self.scale();
+        let side = |v: Option<f32>| -> Result<Pixels, Error> { Ok(px(v.ok_or_else(bad)? * scale)) };
+        Ok(Insets {
+            top: side(top)?,
+            left: side(left)?,
+            bottom: side(bottom)?,
+            right: side(right)?,
+        })
     }
 }
 
@@ -278,6 +395,27 @@ fn parts(
             status_bar_height: env.size(&maps, "keyide.chrome.status-bar-height")?,
             status_bar_top_border_width: env.size(&maps, "StatusBar.topBorderWidth")?,
         },
+        header: Header {
+            height: env.size(&maps, "ToolWindow.Header.height")?,
+            font_size: px((env.number(&maps, "keyide.ui.font-size")?
+                + env.number(&maps, "ToolWindow.Header.font.size.offset")?)
+                * env.scale()),
+            label_insets: env.insets(&maps, "ToolWindow.Header.labelLeftRightInsets")?,
+            tab_insets: env.insets(&maps, "ToolWindow.HeaderTab.leftRightInsets")?,
+            underline_height: env.size(&maps, "ToolWindow.HeaderTab.underlineHeight")?,
+            underline_arc: env.size(&maps, "ToolWindow.HeaderTab.underlineArc")?,
+            background: color_of(&env, &maps, "ToolWindow.Header.inactiveBackground")?,
+            border: color_of(&env, &maps, "ToolWindow.Header.borderColor")?,
+            panel_background: color_of(&env, &maps, "ToolWindow.background")?,
+            underline: color_of(&env, &maps, "ToolWindow.HeaderTab.underlineColor")?,
+            underline_inactive: color_of(
+                &env,
+                &maps,
+                "ToolWindow.HeaderTab.inactiveUnderlineColor",
+            )?,
+            tab_hover: color_of(&env, &maps, "ToolWindow.HeaderTab.hoverInactiveBackground")?,
+            foreground: color_of(&env, &maps, "DefaultTabs.underlinedTabForeground")?,
+        },
     })
 }
 
@@ -335,6 +473,7 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
                     !is_note(k)
                         && !Stripe::KEYS.contains(&k.as_str())
                         && !Chrome::KEYS.contains(&k.as_str())
+                        && !Header::KEYS.contains(&k.as_str())
                 })
                 .cloned()
                 .collect()
@@ -380,7 +519,7 @@ mod tests {
             .expect("测试夹具必须是合法 theme")
     }
 
-    /// 够跑通七个尺寸键与六个颜色键的最小默认主题。别名链只留测得到的那条，颜色值与内置主题等价。
+    /// 够跑通全部尺寸键与颜色键的最小默认主题。别名链只留测得到的那条，颜色值与内置主题等价。
     fn defaults() -> IdeSection {
         section(
             r##"{
@@ -400,12 +539,26 @@ mod tests {
                 "keyide.chrome.title-bar-height": "43",
                 "keyide.chrome.status-bar-height": "32",
                 "StatusBar.topBorderWidth": "0",
+                "ToolWindow.Header.height": "41",
+                "keyide.ui.font-size": "13",
+                "ToolWindow.Header.font.size.offset": "0",
+                "ToolWindow.Header.labelLeftRightInsets": "0,12,0,16",
+                "ToolWindow.HeaderTab.leftRightInsets": "0,12,0,12",
+                "ToolWindow.HeaderTab.underlineHeight": "3",
+                "ToolWindow.HeaderTab.underlineArc": "4",
                 "ToolWindow.Stripe.background": "main-window-bg",
                 "ToolWindow.Stripe.separatorColor": "white/13",
                 "ToolWindow.Button.foreground": "gray-30",
                 "ToolWindow.Button.selectedForeground": "white",
                 "ActionButton.pressedBackground": "white/16",
-                "ActionButton.hoverBackground": "white/9"
+                "ActionButton.hoverBackground": "white/9",
+                "ToolWindow.Header.inactiveBackground": "gray-10",
+                "ToolWindow.Header.borderColor": "gray-30",
+                "ToolWindow.background": "gray-10",
+                "ToolWindow.HeaderTab.underlineColor": "#4A88C7",
+                "ToolWindow.HeaderTab.inactiveUnderlineColor": "#747A80",
+                "ToolWindow.HeaderTab.hoverInactiveBackground": "white/9",
+                "DefaultTabs.underlinedTabForeground": "white"
               }
             }"##,
         )
@@ -413,8 +566,8 @@ mod tests {
 
     const FULL: &str = r##"{
       "scale": 1.0,
-      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-40": "#33353B", "white": "#FFFFFF", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29" },
-      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "accent-brand-bg": "blue-80", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40" },
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29", "default-tabs-underline": "#4A88C7", "default-tabs-underline-inactive": "#747A80" },
+      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "text-default": "gray-130" },
       "components": {
         "keyide.stripe.width": "41",
         "keyide.stripe.cell-height": "40",
@@ -433,7 +586,21 @@ mod tests {
         "ToolWindow.Button.foreground": "gray-30",
         "ToolWindow.Button.selectedForeground": "white",
         "ActionButton.pressedBackground": "toolbar-bg-pressed",
-        "ActionButton.hoverBackground": "toolbar-bg-hovered"
+        "ActionButton.hoverBackground": "toolbar-bg-hovered",
+        "ToolWindow.Header.height": "41",
+        "keyide.ui.font-size": "13",
+        "ToolWindow.Header.font.size.offset": "0",
+        "ToolWindow.Header.labelLeftRightInsets": "0,12,0,16",
+        "ToolWindow.HeaderTab.leftRightInsets": "0,12,0,12",
+        "ToolWindow.HeaderTab.underlineHeight": "3",
+        "ToolWindow.HeaderTab.underlineArc": "4",
+        "ToolWindow.Header.inactiveBackground": "tool-window-bg",
+        "ToolWindow.Header.borderColor": "tool-window-border",
+        "ToolWindow.background": "tool-window-bg",
+        "ToolWindow.HeaderTab.underlineColor": "default-tabs-underline",
+        "ToolWindow.HeaderTab.inactiveUnderlineColor": "default-tabs-underline-inactive",
+        "ToolWindow.HeaderTab.hoverInactiveBackground": "tab-bg-hovered",
+        "DefaultTabs.underlinedTabForeground": "text-default"
       },
       "alt": {
         "ToolWindow.Stripe.background": "main-window-bg-alt"
@@ -633,5 +800,144 @@ mod tests {
             "{:?}",
             Rgba::from(stripe.highlight_hover)
         );
+    }
+
+    #[test]
+    fn the_header_band_height_is_the_platform_leaf_key_not_a_measured_guess() {
+        // `ToolWindow.Header.height` 是平台真键（`JBUI.CurrentTheme.ToolWindow.headerHeight()`
+        // 读它，代码默认 41；成品主题只写过 `.compact` 变体）。故意改成 47 验"真的从表里读"。
+        let json = FULL.replace(
+            r#""ToolWindow.Header.height": "41","#,
+            r#""ToolWindow.Header.height": "47","#,
+        );
+        assert_ne!(json, FULL, "夹具里必须带这条键，否则替换是空操作");
+        let header = &resolve(&theme(&json), &defaults()).unwrap().active.header;
+        assert_eq!(f32::from(header.height), 47.);
+        // 缺键时逐键回退到默认主题的 41。
+        let omitted = FULL.replace(r#""ToolWindow.Header.height": "41","#, "");
+        let header = &resolve(&theme(&omitted), &defaults())
+            .unwrap()
+            .active
+            .header;
+        assert_eq!(f32::from(header.height), 41.);
+    }
+
+    #[test]
+    fn an_insets_string_parses_in_awt_order_top_left_bottom_right() {
+        // `uiThemeParser.kt:153` 的 `parseInsets` 就是按 `JBInsets(t, l, b, r)` 四个数顺序取的。
+        // 顺序写反不报错，只会把"左 12 右 16"画成"左 16 右 12"，所以四个值全给不同的数。
+        let json = FULL.replace(
+            r#""ToolWindow.Header.labelLeftRightInsets": "0,12,0,16","#,
+            r#""ToolWindow.Header.labelLeftRightInsets": "21,22,23,24","#,
+        );
+        let header = &resolve(&theme(&json), &defaults()).unwrap().active.header;
+        assert_eq!(f32::from(header.label_insets.top), 21.);
+        assert_eq!(f32::from(header.label_insets.left), 22.);
+        assert_eq!(f32::from(header.label_insets.bottom), 23.);
+        assert_eq!(f32::from(header.label_insets.right), 24.);
+    }
+
+    #[test]
+    fn an_insets_string_that_is_not_four_numbers_is_an_error_not_a_silent_zero() {
+        // 平台侧写主题键时给的就是四个数（两值形式只存在于 `JBUI.insets(v, h)` 那个**代码默认**里）。
+        // 少一个数就该报错，免得抄错格式后静默画出一个没有内缩的头部。
+        let json = FULL.replace(
+            r#""ToolWindow.Header.labelLeftRightInsets": "0,12,0,16","#,
+            r#""ToolWindow.Header.labelLeftRightInsets": "0,12","#,
+        );
+        let err = resolve(&theme(&json), &defaults()).unwrap_err();
+        assert!(
+            matches!(err, Error::BadInsets { .. }),
+            "两值写法应当报 BadInsets，实际是 {err}"
+        );
+    }
+
+    #[test]
+    fn the_header_font_size_is_the_base_plus_the_themes_own_offset() {
+        // 基准字号在主题层取不到（九份成品主题零 `defaultFont`、无 `fonts` 段），只能实测标定；
+        // 但 `ToolWindow.Header.font.size.offset` 是成品主题真写过的键（ManyIslandsDark 给 0），
+        // 所以两者分开存：换主题时偏移跟着走，不必改代码。
+        let json = FULL.replace(
+            r#""ToolWindow.Header.font.size.offset": "0","#,
+            r#""ToolWindow.Header.font.size.offset": "-1","#,
+        );
+        let header = &resolve(&theme(&json), &defaults()).unwrap().active.header;
+        assert_eq!(f32::from(header.font_size), 12.);
+    }
+
+    #[test]
+    fn the_tab_underline_takes_its_geometry_from_the_leaf_keys() {
+        // `underlineHeight` 与 `underlineArc` 都是真键：前者 HighContrast 写过 5、
+        // ManyIslandsDark 没写于是落 `DefaultTabs.UNDERLINE_HEIGHT = 3`；后者 `JBUI.java:1148`
+        // 的代码默认是 4。这里故意写 6 与 9，验的是读表而不是写死。
+        let json = FULL
+            .replace(
+                r#""ToolWindow.HeaderTab.underlineHeight": "3","#,
+                r#""ToolWindow.HeaderTab.underlineHeight": "6","#,
+            )
+            .replace(
+                r#""ToolWindow.HeaderTab.underlineArc": "4","#,
+                r#""ToolWindow.HeaderTab.underlineArc": "9","#,
+            );
+        assert_ne!(json, FULL, "夹具里必须带这两条键");
+        let header = &resolve(&theme(&json), &defaults()).unwrap().active.header;
+        assert_eq!(f32::from(header.underline_height), 6.);
+        assert_eq!(f32::from(header.underline_arc), 9.);
+    }
+
+    #[test]
+    fn the_underline_colors_are_the_translucent_hover_and_the_code_default_blue() {
+        let header = &resolve(&theme(FULL), &defaults()).unwrap().active.header;
+        assert!(
+            close_to(header.underline, 0x4a_88_c7_ff),
+            "{:?}",
+            Rgba::from(header.underline)
+        );
+        assert!(
+            close_to(header.underline_inactive, 0x74_7a_80_ff),
+            "{:?}",
+            Rgba::from(header.underline_inactive)
+        );
+        // hover 必须是半透明原值，不许预先跟面板底色混色（§12）。
+        assert!(
+            close_to(header.tab_hover, 0xff_ff_ff_17),
+            "{:?}",
+            Rgba::from(header.tab_hover)
+        );
+        let a = Rgba::from(header.tab_hover).a;
+        assert!(
+            (a - 0.09).abs() < 0.01,
+            "tab-bg-hovered 应留约 9% 透明度，实际 {a}"
+        );
+    }
+
+    #[test]
+    fn the_alt_section_recolors_the_header_and_the_panel_backgrounds() {
+        // ManyIslandsDark 的 ui.alt 段有这三条：`ToolWindow.background`、
+        // `ToolWindow.Header.inactiveBackground` 都落到 tool-window-bg-alt = gray-20 = #212326，
+        // `ToolWindow.Header.borderColor` 换成 editor-border-alt = gray-40 = #33353B。
+        let mut t = theme(FULL);
+        let section = t.ide.as_mut().unwrap();
+        section
+            .alt
+            .insert("ToolWindow.background".into(), "tool-window-bg-alt".into());
+        section.alt.insert(
+            "ToolWindow.Header.inactiveBackground".into(),
+            "tool-window-bg-alt".into(),
+        );
+        section.alt.insert(
+            "ToolWindow.Header.borderColor".into(),
+            "editor-border-alt".into(),
+        );
+        let resolved = resolve(&t, &defaults()).unwrap();
+        assert!(close_to(resolved.header(true).background, 0x19_1a_1c_ff));
+        assert!(close_to(resolved.header(false).background, 0x21_23_26_ff));
+        assert!(close_to(
+            resolved.header(false).panel_background,
+            0x21_23_26_ff
+        ));
+        assert!(close_to(resolved.header(false).border, 0x33_35_3b_ff));
+        // 下划线颜色 alt 段没写，就该沿用常态，不然又造出一批没人读的死键。
+        assert!(close_to(resolved.header(false).underline, 0x4a_88_c7_ff));
     }
 }

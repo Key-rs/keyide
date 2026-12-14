@@ -3,6 +3,7 @@
 //! 布局内容本身在 `dock::layout`，存档细节在 `dock::persistence`，这里只管
 //! "什么时候读、什么时候写、读坏了怎么办"。
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::button::ButtonVariant;
@@ -10,8 +11,8 @@ use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, Size, Styled as _, Task, Window, div,
+    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, Size, Styled as _, Task, Window, div,
 };
 
 use crate::chrome;
@@ -37,12 +38,21 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        let (dock_area, skin) =
-            DockSkin::dock_area(DOCK_AREA_ID, Some(persistence::LAYOUT_VERSION), window, cx);
-        skin.set_close_button_visible(true, cx);
-        // 标签条上的"收起相邻停靠区"箭头是 gpui-kit 自加的入口，CLion 没有这个东西——
-        // 开合一律走边缘竖条（PLAN §2.1），所以关掉它。
-        skin.set_toggle_button_visible(false, cx);
+        // 皮肤手工装配而不用 `DockSkin::dock_area`：那个便捷入口把库自己的 `DockSkin` 直接当
+        // 渲染器装上，没留包一层的位置，而面板头那条带必须换掉（见 `dock::skin`）。
+        // `DockSkin::new` 要 `DockArea` 自己的弱句柄，所以这圈舞只能在这一步跳。
+        //
+        // 先前的两条开关在这里一起删掉，不是漏了：`close_button_visible` 的唯一读点是
+        // `tab_panel.rs:651`，`toggle_button_visible` 的读点是 `dock_toggle_button`，只被
+        // `render_title`（:451）和 `render_tabs`（:562）调——全在接管后不再走的那条路径里。
+        // 也就是说自绘的这条带本来就不画 ×，也不画 gpui-kit 自加的"收起相邻停靠区"箭头
+        // （CLion 没有这个东西，开合一律走边缘竖条，PLAN §2.1）。× 要不要按 hover 补回来，
+        // 记在 PLAN 的缺口里，等有出处再做。
+        let dock_area = cx.new(|cx| {
+            let skin = DockSkin::new(cx);
+            DockArea::new(DOCK_AREA_ID, Some(persistence::LAYOUT_VERSION), window, cx)
+                .with_renderer(Rc::new(dock::skin::KeyideDock::new(skin)))
+        });
 
         cx.subscribe_in(
             &dock_area,

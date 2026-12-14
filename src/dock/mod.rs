@@ -7,6 +7,7 @@ pub mod layout;
 pub mod locator;
 pub mod panels;
 pub mod persistence;
+pub mod skin;
 
 use gpui_kit::Action;
 
