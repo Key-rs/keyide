@@ -14,14 +14,14 @@ use std::sync::Arc;
 
 use gpui_kit::base::{ResizeHandleContext, TestSupportExt as _};
 use gpui_kit::component::dock::{
-    BasePanelView, DockAreaRenderer, DockContext, DockPlacement, DockSkin, DropIndicator, NodeId,
-    PanelHandle, PanelState, TabGroupContext, TabGroupRenderer,
+    BasePanelView, DockArea, DockAreaRenderer, DockContext, DockPlacement, DockSkin, DropIndicator,
+    NodeId, PanelHandle, PanelState, TabGroupContext, TabGroupRenderer,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Axis, Context, Div, Empty, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
 use crate::theme::{self, Header};
@@ -33,11 +33,17 @@ use crate::theme::{self, Header};
 /// 掉的 `render_tabs`/`render_title` 里，露出去也只剩空转，取证见 `Workspace::new` 那条注释。
 pub struct KeyideDock {
     skin: Rc<DockSkin>,
+    /// 只为问一句"这个标签组落在哪块区域"——底线是条件画的，而条件里的第一条就是区域
+    /// （见 [`draws_bottom_line`]）。库里那句同名的 `placement_of_node` 是私有的，
+    /// `DockSkin` 里的 area 弱句柄也是 `pub(crate)`，所以只能自己从构造点带一份进来。
+    area: WeakEntity<DockArea>,
 }
 
 impl KeyideDock {
-    pub fn new(skin: Rc<DockSkin>) -> Self {
-        Self { skin }
+    /// `area` 取自已戴本皮肤的 `DockArea` 自身：在 `cx.new` 的构造闭包里
+    /// `cx.weak_entity()` 已经可用，而这时候还没有强句柄可给。
+    pub fn new(skin: Rc<DockSkin>, area: WeakEntity<DockArea>) -> Self {
+        Self { skin, area }
     }
 }
 
@@ -95,6 +101,7 @@ impl DockAreaRenderer for KeyideDock {
     fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer> {
         Rc::new(KeyideTabGroup {
             inner: self.skin.tab_group_renderer(),
+            area: self.area.clone(),
         })
     }
 }
@@ -105,6 +112,7 @@ impl DockAreaRenderer for KeyideDock {
 /// （`tab_panel.rs:841`），接管面板头不等于接管这两条快捷键。
 struct KeyideTabGroup {
     inner: Rc<dyn TabGroupRenderer>,
+    area: WeakEntity<DockArea>,
 }
 
 impl TabGroupRenderer for KeyideTabGroup {
@@ -146,6 +154,7 @@ impl TabGroupRenderer for KeyideTabGroup {
             .filter(|(_, panel)| panel.visible(cx))
             .map(|(ix, _)| ix)
             .collect();
+        let anchor = anchor_of(&self.area, group.node(), cx);
         let group = Rc::new(group.clone());
 
         // 标题带与标签条是同一条带的两种画法：`ToolWindowHeader` 在组里只剩一块面板时只画
@@ -157,11 +166,17 @@ impl TabGroupRenderer for KeyideTabGroup {
             .flex()
             .items_center()
             .bg(tokens.background)
-            // 41 高的带子含底沿那条 hairline：实测头部占 y43..82 填充 + y83 描边。`h(41)` 配 1 像素
-            // 甚至 2 像素底边框，量到的盒高都还是 41，所以这条边框画在盒内——与横轴上的竖条相反，
-            // 见 `chrome::rail::column`。
-            .border_b_1()
-            .border_color(tokens.border);
+            // 底线从前是 `border_b_1`，现在改成"内容区让出一行 + 覆盖在这一行的元素"。理由是
+            // border 那一行**关不掉**：平台侧这条线是条件画（见 [`draws_bottom_line`]），而这条
+            // 带的几何已经逐像素验过（带高 41、下划线 y80..82 = 内容区底沿），让步的方式必须
+            // 与 border 完全等价。`.pb(HAIRLINE)` 让内容区仍是上面 40 行，绝对定位的子元素落在
+            // 第 41 行——padding box 含 padding，所以线与旧 border 占同一行，一个像素都没挪。
+            .pb(HAIRLINE);
+        let band = if draws_bottom_line(anchor, visible.len()) {
+            band.child(bottom_line(&tokens))
+        } else {
+            band
+        };
 
         match visible.as_slice() {
             [] => Empty.into_any_element(),
@@ -381,8 +396,63 @@ impl Render for TabDragPreview {
     }
 }
 
+/// 头部那条底线粗 1 像素。出处是绘制点而不是主题键：`UIUtil.drawHeader:1489` 画的是
+/// `LinePainter2D.paint(g, x, height - 1, width, height - 1)`——单像素线在一倍缩放下就是一行，
+/// Java2D 侧没有"header 边框宽度"这类可配键。
+const HAIRLINE: Pixels = px(1.);
+
+/// 带的最后一行。画不画由 [`draws_bottom_line`] 决定；颜色是 `ToolWindow.Header.borderColor`。
+fn bottom_line(tokens: &Header) -> impl IntoElement {
+    div()
+        .id(HEADER_LINE_ID)
+        .absolute()
+        .left_0()
+        .bottom_0()
+        .w_full()
+        .h(HAIRLINE)
+        .bg(tokens.border)
+        .test_support()
+}
+
+/// 这块标签组落在哪块区域。`NodeId` 是全局分配而不是每棵树各一套，所以逐棵树问一遍就能定，
+/// 与库里那句私有的 `placement_of_node`（`dock_area.rs:1448-1456`）同法。
+fn anchor_of(area: &WeakEntity<DockArea>, node: NodeId, cx: &App) -> Option<DockPlacement> {
+    let entity = area.upgrade()?;
+    let area = entity.read(cx);
+    [
+        DockPlacement::Bottom,
+        DockPlacement::Left,
+        DockPlacement::Right,
+        DockPlacement::Center,
+    ]
+    .into_iter()
+    .find(|&placement| {
+        area.layout(placement)
+            .is_some_and(|tree| tree.find_node(node).is_some())
+    })
+}
+
+/// 面板头那条底线画不画。出处是 `ToolWindowHeader.paintComponent:342-353`——新 UI 下
+/// `drawBottomLine = anchor == BOTTOM || (contentUiType == TABBED && contentManager.contentCount > 1)
+/// || toolWindow.hasTopToolbar() || scrolled`，还能被选中内容的 `HideHeaderBottomLine` 一票否决。
+///
+/// M4 对应得上的只有前两条：`hasTopToolbar()` 与 `SCROLLED_STATE` 是"内容自带工具条 / 内容已滚动"
+/// 这两个我们还没有的概念，按不成立处理；`HideHeaderBottomLine` 只能把真改成假，不接它不会多出线条。
+/// 中心区**不走**这道门：`ToolWindowHeader` 只管工具窗口，而编辑区那条带的下沿在 CLion 无损图里
+/// 量得到线（PLAN §2.5 切片 6b 对旧实测的那处更正正是靠这条线认出来的）。查不到归属（`None`）
+/// 同样维持画线，也就是改动前的行为——宁可保留一处存疑的描边，也不要未经取证的删除。
+fn draws_bottom_line(anchor: Option<DockPlacement>, visible: usize) -> bool {
+    match anchor {
+        Some(DockPlacement::Bottom) => true,
+        Some(DockPlacement::Left) | Some(DockPlacement::Right) => visible > 1,
+        Some(DockPlacement::Center) | None => true,
+    }
+}
+
 /// 面板头那条带的元素 id，测试与外层都按这个名字找它。
 pub const HEADER_ID: &str = "panel-header";
+/// 带的最后一行那条底线。有条件才存在，所以"元素在不在"就是平台那句 `drawBottomLine` 的投影。
+pub const HEADER_LINE_ID: &str = "panel-header-bottom-line";
 /// 单面板时的标题文字。
 pub const HEADER_TITLE_ID: &str = "panel-header-title";
 /// 下划线：选中态标签底部那条 3 高的圆角带，第 `ix` 格是 `(id, ix)`——未选中的格子没有这个元素。
@@ -412,31 +482,44 @@ mod tests {
         }
     }
 
-    /// 开一扇 900×600 的无头窗口，把 `kinds` 排进同一个标签组。
-    fn open(cx: &mut TestAppContext, kinds: &[panels::PanelKind]) -> AnyWindowHandle {
+    /// 开一扇 900×600 的无头窗口，把 `kinds` 排进**指定区域**的一个标签组。
+    ///
+    /// 底线那条契约按区域分叉（`anchor == BOTTOM` 是第一条件），所以夹具必须能把面板放进
+    /// 左栏、右栏和下栏，而不只是中心区。`set_dock` 自己会把 `Center` 转给 `set_center`。
+    fn open_in(
+        cx: &mut TestAppContext,
+        placement: DockPlacement,
+        kinds: &[panels::PanelKind],
+    ) -> AnyWindowHandle {
         cx.update(crate::app::init);
         let mut area = None;
         let window = cx.open_window(size(px(900.), px(600.)), |window, cx| {
             let this = cx.new(|cx| {
                 let skin = DockSkin::new(cx);
+                let weak = cx.weak_entity();
                 DockArea::new(
                     "main",
                     Some(crate::dock::persistence::LAYOUT_VERSION),
                     window,
                     cx,
                 )
-                .with_renderer(Rc::new(KeyideDock::new(skin)))
+                .with_renderer(Rc::new(KeyideDock::new(skin, weak)))
             });
             let layout = kinds.iter().fold(DockLayout::tabs(), |layout, kind| {
                 layout.panel_view(panels::handle(*kind, cx), cx)
             });
-            this.update(cx, |this, cx| this.set_center(layout, window, cx));
+            this.update(cx, |this, cx| this.set_dock(placement, layout, window, cx));
             area = Some(this);
             Harness {
                 area: area.take().expect("上面刚建好"),
             }
         });
         window.into()
+    }
+
+    /// 面板放进中心区，其余同 [`open_in`]。
+    fn open(cx: &mut TestAppContext, kinds: &[panels::PanelKind]) -> AnyWindowHandle {
+        open_in(cx, DockPlacement::Center, kinds)
     }
 
     #[gpui_kit::test]
@@ -513,6 +596,94 @@ mod tests {
                 f32::from(first.size.width) > f32::from(tokens.tab_insets.left),
                 "标签格子连内缩都放不下"
             );
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn the_gate_keeps_only_the_two_conditions_m4_can_model() {
+        // 四条件里 M4 只对应得上前两条：`anchor == BOTTOM` 与 `TABBED && contentCount > 1`。
+        // 逐条摆开，是为了让"把门写成恒真/恒假"这种变异有地方咬。
+        assert!(draws_bottom_line(Some(DockPlacement::Bottom), 1));
+        assert!(draws_bottom_line(Some(DockPlacement::Left), 2));
+        assert!(draws_bottom_line(Some(DockPlacement::Right), 3));
+        assert!(!draws_bottom_line(Some(DockPlacement::Right), 1));
+        assert!(!draws_bottom_line(Some(DockPlacement::Left), 0));
+        // 中心区不是工具窗口；查不到归属维持改动前的行为。
+        assert!(draws_bottom_line(Some(DockPlacement::Center), 1));
+        assert!(draws_bottom_line(None, 1));
+    }
+
+    /// 底线落在带的最后一行：贴底、满宽、1 像素高。这几条断言同时钉住"线改成元素"之后
+    /// 内容区仍是上面 40 行——带高与下划线锚点由另两条测试守。
+    fn assert_line_hugs_the_band_bottom(window: &gpui_kit::Window) {
+        let band = window.find(HEADER_ID).bounds();
+        let line = window.find(HEADER_LINE_ID).bounds();
+        assert_eq!(
+            f32::from(line.size.height),
+            1.,
+            "底线宽出一行就不再是 hairline"
+        );
+        assert_eq!(f32::from(line.origin.x), f32::from(band.origin.x));
+        assert_eq!(f32::from(line.size.width), f32::from(band.size.width));
+        assert_eq!(
+            f32::from(line.origin.y + line.size.height),
+            f32::from(band.origin.y + band.size.height),
+            "底线没有贴在带的下沿"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_single_panel_in_a_side_dock_draws_no_bottom_line(cx: &mut TestAppContext) {
+        // 平台把 `drawBottomLine` 收成四条 OR（`ToolWindowHeader.paintComponent:342-353`）：
+        // 右栏这一块既不是 BOTTOM、组里又只有一块内容，另两条 M4 还没有概念 ⇒ 一条都不成立。
+        // CLion 无损图同结论：带下沿连续多列零墨迹（PLAN §2.5「CLion 无损复核」那张表的
+        // "头部下沿有无描边"行）。关掉线只换掉最后一行的颜色，带高必须不动。
+        let handle = open_in(cx, DockPlacement::Right, &[panels::PanelKind::Targets]);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let want = f32::from(crate::theme::header(cx, window.is_window_active()).height);
+            let band = f32::from(window.find(HEADER_ID).bounds().size.height);
+            assert_eq!(band, want, "少画一条线不该把带子撑矮或长高");
+            assert!(
+                window.try_find(HEADER_LINE_ID).is_none(),
+                "侧栏单面板画了平台条件下不成立的底线"
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn a_tabbed_group_in_a_side_dock_draws_the_bottom_line(cx: &mut TestAppContext) {
+        // 第二条件：`contentUiType == TABBED && contentCount > 1`。两块面板进同一组就成立。
+        let handle = open_in(
+            cx,
+            DockPlacement::Left,
+            &[panels::PanelKind::Project, panels::PanelKind::Commit],
+        );
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_line_hugs_the_band_bottom(window);
+            // 内容区让出最后一行：改成"覆盖式的一行"之后，标签格仍然只占上面 40 行，
+            // 这条带子的下划线锚点才与切片 6 逐像素验过的 y80..82 保持同一个口径。
+            let band = window.find(HEADER_ID).bounds();
+            let tab = window.find((TAB_ID, 0usize)).bounds();
+            assert_eq!(
+                f32::from(tab.origin.y + tab.size.height),
+                f32::from(band.origin.y + band.size.height) - 1.,
+                "标签盖住了底线那一行"
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_bottom_dock_draws_the_bottom_line_even_with_one_panel(cx: &mut TestAppContext) {
+        // 第一条件：`toolWindow.anchor == ToolWindowAnchor.BOTTOM`，它单独就够，不看内容数。
+        let handle = open_in(cx, DockPlacement::Bottom, &[panels::PanelKind::Build]);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_line_hugs_the_band_bottom(window);
         })
         .unwrap();
     }

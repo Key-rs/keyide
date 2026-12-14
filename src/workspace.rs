@@ -50,8 +50,11 @@ impl Workspace {
         // 记在 PLAN 的缺口里，等有出处再做。
         let dock_area = cx.new(|cx| {
             let skin = DockSkin::new(cx);
+            // 渲染器要问"这个组落在哪块区域"才能定底线画不画，而强句柄这时候还不存在，
+            // 只能在这里取自身弱句柄一并递进去（见 `dock::skin::KeyideDock`）。
+            let weak = cx.weak_entity();
             DockArea::new(DOCK_AREA_ID, Some(persistence::LAYOUT_VERSION), window, cx)
-                .with_renderer(Rc::new(dock::skin::KeyideDock::new(skin)))
+                .with_renderer(Rc::new(dock::skin::KeyideDock::new(skin, weak)))
         });
 
         cx.subscribe_in(
