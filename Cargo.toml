@@ -9,3 +9,5 @@ publish = false
 gpui-kit = { path = "../../gpui-kit/crates/kit" }
 # 布局存取的 JSON 编解码；gpui-kit 没有再导出 serde_json，故自行声明。
 serde_json = "1"
+# 主题 `ide` 段的反序列化派生。版本与 serde_json/gpui-kit 用的那一份由 cargo 统一解析。
+serde = { version = "1", features = ["derive"] }

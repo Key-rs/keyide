@@ -1,0 +1,195 @@
+//! 设计令牌层：界面上每个尺寸与颜色的唯一来源（CONVENTIONS §11、§12）。
+//!
+//! 结构对齐 IntelliJ Platform 的 `theme.json`：调色板 L0 → 语义别名 L1 → 部件键 L2 → 控件只读 L2。
+//! 一个主题一份 JSON，`colors` 段归 gpui-kit 读，`ide` 段归这里读，所以**加主题、改配色、调尺寸
+//! 都不必动 `src/` 里的任何一行**。装载入口是 `install`，取值入口是 `theme`。
+
+mod loader;
+mod resolve;
+mod schema;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{App, Global, Pixels, px};
+
+pub use resolve::{Chrome, IdeTheme, Stripe};
+
+/// 图标本体的边长 → 喂给 `Sizable::with_size` 的折算值。
+///
+/// gpui-kit 的 `Button` 不开放单独的图标尺寸，它按 `size × 0.75` 反推图标
+/// （`button/button.rs` 的 `icon_size` 回退分支），而令牌里存的是实测的本体 20 像素，所以除回去。
+/// 这个 0.75 是组件库的行为，不是设计数值，因此不进主题表。
+pub fn button_icon_token(glyph: Pixels) -> Pixels {
+    px(f32::from(glyph) / 0.75)
+}
+
+/// 装着的主题、当前选中的那一份，以及装载失败清单。
+struct CurrentTheme {
+    all: Vec<Arc<IdeTheme>>,
+    active: Arc<IdeTheme>,
+    failures: Vec<String>,
+}
+
+impl Global for CurrentTheme {}
+
+impl Default for CurrentTheme {
+    fn default() -> Self {
+        let all = loader::builtin().to_vec();
+        let active = loader::builtin_default();
+        CurrentTheme {
+            all,
+            active,
+            failures: Vec::new(),
+        }
+    }
+}
+
+/// 装载主题目录，返回失败清单：坏文件不拦启动，但必须看得见（§4 降级要可见）。
+pub fn install(themes_dir: &Path, cx: &mut App) -> Vec<String> {
+    let mut current = CurrentTheme::default();
+    for loaded in loader::discover(themes_dir) {
+        match loaded {
+            Ok(theme) => current.add(Arc::new(theme)),
+            Err(err) => current.failures.push(err.to_string()),
+        }
+    }
+    // 当前主题要跟 gpui-kit 的明暗态对上，否则深色壳会配出一半浅一半深的画面。
+    let mode = cx.theme().mode;
+    if let Some(matching) = current.all.iter().find(|t| t.mode == mode) {
+        current.active = matching.clone();
+    }
+    let failures = current.failures.clone();
+    cx.set_global(current);
+    failures
+}
+
+impl CurrentTheme {
+    /// 同名覆盖：目录里的一份 JSON 顶掉内置的，这一步就是"改主题不动代码"。
+    fn add(&mut self, theme: Arc<IdeTheme>) {
+        match self.all.iter_mut().find(|t| t.name == theme.name) {
+            Some(slot) => *slot = theme.clone(),
+            None => self.all.push(theme.clone()),
+        }
+    }
+}
+
+/// 当前主题。渲染路径只读它，不自己解析、不自己混色。
+///
+/// 全局由 `install` 在开窗口之前装好（`app::init`），所以这里不加默认值兜底——
+/// 真漏了初始化就该立刻炸，而不是悄悄画成内置主题。
+pub fn theme(cx: &App) -> &IdeTheme {
+    &cx.global::<CurrentTheme>().active
+}
+
+/// 竖条令牌。`window_active` = 窗口有没有焦点，决定用常态还是 `alt` 那份。
+pub fn stripe(cx: &App, window_active: bool) -> &Stripe {
+    theme(cx).stripe(window_active)
+}
+
+/// 壳层令牌：标题栏与状态栏的高度。`window_active` 的语义同 [`stripe`]。
+pub fn chrome(cx: &App, window_active: bool) -> &Chrome {
+    theme(cx).chrome(window_active)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::Rgba;
+    use resolve::close_to;
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_measured_stripe_geometry() {
+        // 对拍 PLAN §2.5 第 4 档实测表：动这四个数必须同时动实测记录，不许凭手感。
+        let shipped = loader::builtin_default();
+        let stripe = shipped.stripe(true);
+        assert_eq!(f32::from(stripe.width), 41.);
+        assert_eq!(f32::from(stripe.cell_height), 40.);
+        assert_eq!(f32::from(stripe.icon_size), 20.);
+        assert_eq!(f32::from(stripe.separator_width), 24.);
+        assert_eq!(f32::from(stripe.separator_height), 1.);
+    }
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_measured_chrome_heights() {
+        // 同上，对拍 PLAN §2.5 第 4 档：标题栏 43 与状态栏 32 都是从 CLion 画面量出来的。
+        let shipped = loader::builtin_default();
+        let chrome = shipped.chrome(true);
+        assert_eq!(f32::from(chrome.title_bar_height), 43.);
+        assert_eq!(f32::from(chrome.status_bar_height), 32.);
+    }
+
+    #[test]
+    fn the_icon_token_round_trips_through_the_button_ratio() {
+        // Button 把图标按 0.75 折算，写错不报错，只会静默画成 15 像素。
+        let glyph = f32::from(button_icon_token(px(20.))) * 0.75;
+        assert!((glyph - 20.).abs() < 0.01, "{glyph}");
+    }
+
+    #[test]
+    fn a_theme_dir_with_nothing_valid_keeps_the_shipped_theme() {
+        // 目录不存在 / 全是坏文件时，画面不许变成没有令牌。
+        let dir = std::env::temp_dir().join("keyide-themes-absent");
+        assert!(loader::discover(&dir).is_empty());
+    }
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_measured_highlight_block() {
+        // 对拍 PLAN §2.5 第 5 档：块 30×30、盒内左上偏移 5、圆角半径 6（`stripeButtonArc = 12` 是直径），
+        // 面板可见态底 `#FFFFFF29`、hover `#FFFFFF17`。颜色取的是 `ActionButton.*`，不是
+        // `ToolWindow.Button.selectedBackground`——后者是键盘焦点态，见 §12 的状态机那条。
+        let theme = loader::builtin_default();
+        let stripe = theme.stripe(true);
+        assert_eq!(f32::from(stripe.highlight_size), 30.);
+        assert_eq!(f32::from(stripe.highlight_inset), 5.);
+        assert_eq!(f32::from(stripe.highlight_radius), 6.);
+        assert!(
+            close_to(stripe.highlight, 0xff_ff_ff_29),
+            "{:?}",
+            Rgba::from(stripe.highlight)
+        );
+        assert!(
+            close_to(stripe.highlight_hover, 0xff_ff_ff_17),
+            "{:?}",
+            Rgba::from(stripe.highlight_hover)
+        );
+    }
+
+    #[test]
+    fn the_shipped_alt_section_recolors_the_rail_background() {
+        // 先前内置主题的 `alt` 段是空的，注释还说"ManyIslandsDark 没有 alt 形式"——那句话是错的：
+        // `alt.ToolWindow.Stripe.background = main-window-bg-alt → gray-40 = #33353B`。
+        // 这条测试锁的就是"非激活态真的换了底色"，而不是只有接线没有数据。
+        let theme = loader::builtin_default();
+        assert!(close_to(theme.stripe(true).background, 0x26_28_2c_ff));
+        assert!(
+            close_to(theme.stripe(false).background, 0x33_35_3b_ff),
+            "alt 段的竖条底色没生效"
+        );
+    }
+
+    #[test]
+    fn dropping_in_a_json_replaces_the_shipped_stripe_width() {
+        // PLAN §5 的验收点：改尺寸只动 JSON，不重编译。同名才对得上内置那份，
+        // 名字写错只会多出一个没人选中的主题，所以这里连名字一起验。
+        // 目录名要带上本测试独有的后缀：同一个进程里的测试是并发跑的，只带 pid 会跟
+        // `loader::tests` 的临时目录撞车，互相读到对方塞进去的文件。
+        let dir = std::env::temp_dir().join(format!("keyide-themes-width-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let json = loader::BUILTIN_JSON.replace(
+            r#""keyide.stripe.width": "41""#,
+            r#""keyide.stripe.width": "64""#,
+        );
+        std::fs::write(dir.join("wider.json"), &json).unwrap();
+
+        let wider = loader::discover(&dir)
+            .into_iter()
+            .map(|loaded| loaded.expect("写进去的应当是一份合法主题"))
+            .find(|t| t.name == "CLion Islands Dark")
+            .expect("主题名必须和内置那份一致");
+        assert_eq!(f32::from(wider.stripe(true).width), 64.);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

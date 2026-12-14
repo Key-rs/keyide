@@ -9,6 +9,9 @@
   `gpui-macros` 用到 `str::trim_prefix`，该特性在 1.100.0 才可用，1.99.1 会在依赖编译早期失败。
 - UI 能力一律来自 `gpui-kit`，不自己造控件、不 fork GPUI。
 - 新依赖需先证明现有依赖做不到；能用标准库完成的（含 JSON 读写、路径解析）不引新 crate。
+  `serde` 是这条的例外并已获批：`ide` 段的反序列化要 `derive(Deserialize)`，而 gpui-kit 只把 serde 藏在
+  `gpui_kit::private::serde` 这条内部路径上，拿它当公开 API 用等于把编译绑到别人的实现细节上。该 crate 本来
+  就在依赖树里（`serde_json` 带），不增加编译成本。
 - 不得硬编码 `C:\Users\ASUS\...` 一类的绝对路径；宿主路径来自环境变量并带显式降级。
 
 ## 2. 分层与依赖方向
@@ -19,7 +22,11 @@
 main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、调 app::init、开窗口。不写业务。
   ├─ assets.rs   图标资源表：本程序用到的 Lucide 名字 + 与组件自带包的合并。只读，不依赖任何模块。
   └─ app.rs      全局装配：主题、keymap、action 注册、生命周期钩子。
-      ├─ theme.rs       设计令牌表：尺寸与颜色的唯一数值来源。只读，不依赖任何模块，任何层都可以引用它。
+      ├─ theme/         设计令牌层：尺寸与颜色的唯一数值来源，任何层都可以引用它。
+      │   ├─ mod.rs      `IdeTheme` 结构 + gpui `Global` + 取值入口 `theme(cx)`、`stripe(cx, window_active)`、`chrome(cx, window_active)`。不认识文件，不认识 view。
+      │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
+      │   ├─ resolve.rs  纯函数：JSON 值 → `IdeTheme`。别名递归展开、环检测、缺键回退都在这，可脱开文件系统单测。
+      │   └─ loader.rs   只读 IO 边界：从主题目录取 `ide` 段交给 `resolve`。不写文件，不认识任何 view 类型。
       └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action。
           ├─ chrome/    窗口装饰：标题栏、状态栏、边缘竖条。读停靠区实时状态画样式，开合走 dock 的动作，不自己拼布局。
           │   └─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里。
@@ -28,7 +35,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
               ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识。
               ├─ panels.rs       面板实现与注册，唯一的 panel_name 契约来源。
               ├─ locator.rs      按实时布局反查 panel_name → PanelId，以及把某块面板重新显示出来。
-              └─ persistence.rs  唯一的 IO 边界，除它之外任何文件不得出现 std::fs。
+              └─ persistence.rs  唯一的**写** IO 边界；除它与 `theme/loader.rs` 外任何文件不得出现 `std::fs`。
 ```
 
 约束：
@@ -113,8 +120,15 @@ cargo check
 
 界面上的每个数值都要能回答"从哪抄的"。取数顺序与已抽到的真值记在 PLAN.md §2.5，这里只定写法：
 
-- 尺寸、颜色、字号一律经 `theme.rs`，**不在控件处写字面量**。`px(37.)` 出现在 `rail.rs` 里算违规，出现在 `theme.rs` 里才是定义。
-- `theme.rs` 每个常量必须带一行来源注释：主题文件名 + 键名，例如 `// ManyIslandsDark: StripeToolbar.Button.size`。
+- 尺寸、颜色、字号一律经 `theme/`，**不在控件处写字面量**。`px(37.)` 出现在 `rail.rs` 里算违规；出现在内置主题
+  JSON 的 `ide.components` 里才是定义。控件只经 `theme::theme(cx)`、`theme::stripe(cx, window_active)` 或
+  `theme::chrome(cx, window_active)` 取字段，不自己解析、不自己混色。
+  gpui-kit 自己在 `render` 里写死的尺寸（`TITLE_BAR_HEIGHT`、`StatusBar` 的 padding 撑高）不在此列：
+  它的 `TitleBar`/`StatusBar` 都在 `render` 末尾调 `refine_style`，**调用点 `.h(令牌值)` 顶得住**，
+  所以覆盖发生在 `chrome/` 的调用点，不改库、也不把库的默认值抄进本项目。
+- 表里每个值必须带出处，写在同一个部件键旁边的 `_note.*` 里：主题文件名 + 键名，例如
+  `"_note.keyide.stripe.cell-height": "ManyIslandsDark: StripeToolbar.Button.size = 40，实测间距同为 40"`。
+  `_` 前缀的键由 `schema::is_note` 识别，读取时一律跳过，不参与渲染。
   没有出处的数值属于自创设计，不许进表；确实取不到就先按 §2.5 第 4 档实测，实测没做就把缺口写进 PLAN，不用"看着差不多"顶替。
 - 参照对象的可变状态不是规格：CLion 的工具窗口宽度是用户拖出来的（`UISettings.toolWindowLeftSideCustomWidth`），
   抄结构与默认值，不抄他机器上的拖动结果。
@@ -122,6 +136,37 @@ cargo check
 - **挑到名字不等于有图标**。`assets::IconName` 是全量 1830 个名字，二进制只嵌 `default-icons.txt` 列出的那 107 条；
   没嵌到的路径 `svg().path()` 画不出东西也**不报错**，画面表现就是一个空位。新用的名字一律加进 `assets.rs` 的
   `icon_assets!` 清单，并由 `every_rail_icon_ships_in_the_binary` 兜底——不许靠目视发现缺图。
+
+## 12. 令牌分层与主题可替换
+
+结构对齐 IntelliJ Platform 的 `theme.json`：一个主题一份 JSON，数值按层解引用，控件只认最外一层。判断标准是
+**加一套主题、改一处配色、调一个尺寸，都不该改动 `src/` 里的任何一行。**
+
+| 层 | 对应 IntelliJ | 内容 | 允许出现什么 |
+| --- | --- | --- | --- |
+| L0 调色板 | `colors` 的直接值 | 名字 → 十六进制 | 唯一允许写 `#RRGGBBAA` 的地方 |
+| L1 语义别名 | `colors` 的别名链（`layer-0-bg: gray-10`） | 名字 → 名字 | 只准引用 L0/L1 的名字，递归展开，成环即报错 |
+| L2 部件键 | `ui.ToolWindow.Button.selectedBackground` | 键 → 名字或直接值 | 键名照抄 IntelliJ；`alt` 段是同一层的非激活态覆盖 |
+| L3 消费 | `JBUI.CurrentTheme.ToolWindow.*` | `theme::stripe(cx, true).background` | 只读字段 |
+
+- **载体**：主题 JSON 放主题目录，`colors` 段归 gpui-kit 解析，`ide` 段归本项目的 `theme/` 解析。serde 忽略未知键，
+  所以两段共用一个文件而互不干扰——这是不 fork、不改 gpui-kit 就能扩展的前提。热加载沿用
+  `ThemeRegistry::watch_dir` 的回调，keyide 在自己的回调里重解析 `ide` 段。
+- **值语法**：复用公开的 `try_parse_color`，认 `#26282C`、`neutral-800`、`white/18`。查找顺序固定为
+  **L0/L1 → gpui-kit 色阶**。不能反过来，也不能省掉 L0：CLion 的 `gray-10…160` 与 shadcn 的 `50…950` 不同源，
+  直接写 `gray-30` 会被 shadcn 的 gray 色阶接走，静默取到一个错的灰。
+- **半透明不许预先混色**：`white/18` 就写 `white/18`，不要算成 `#4E4E50` 填进去。混过一次色，底色一改叠加就跟不上了。
+- **尺寸也是数据**：L2 里的尺寸是整数逻辑像素，渲染时乘 `ui.scale` 再包 `px()`。改"竖条按钮 40 → 44"是改 JSON。
+- **形状与内缩也是数据**：圆角半径、高亮块边长、盒内偏移同尺寸一样进 L2，控件里写 `rounded(6.)` 算违规。
+  参照侧的度量口径要换算后再进表，并把换算过程写进 `_note.*`——例如 IntelliJ 的 `stripeButtonArc = 12`
+  是当 `RoundRectangle2D` 的 arcWidth 用的，即**直径**，表里存的 6 是半径。不注明换算，后人无从判断这个 6 从哪来。
+- **状态色按参照侧的状态机取，不按 Rust 字段的字面名取**：竖条按钮的状态由 `SquareStripeButtonLook.getState` 决定，
+  "面板已打开"落在 **PUSHED**（`ActionButton.pressedBackground`），`selectedBackground` 只对应键盘焦点。
+  所以 `Button::selected(bool)` 这个 Rust 字段语义上是"面板可见"，它吃 pressed 值；hover 吃 hover 值。
+  键名对不上是组件库的命名问题，不许为了对上名字去用错状态的色，也不许在控件里按状态硬写十六进制。
+- **回退只在 resolve 一处**：缺键由 `resolve.rs` 逐键回退内置默认主题，与 gpui-kit `apply_config` 的做法一致。
+  控件里出现 `.unwrap_or(...)` 补默认值算违规——那等于把某个主题的假设写死进了布局代码。
+- **禁止**按主题名分支（`if theme == "clion-dark" { … }`）。主题之间的差异只允许体现在 JSON 里。
 
 ## 决策记录
 
@@ -136,7 +181,7 @@ cargo check
 | 2026-12-14 | 面板身份不建注册表，`dock/locator.rs` 按实时布局反查 | 另存一份 name → id 只会在面板被关掉、标签被点走后留下脏映射；布局本身就是唯一真相 |
 | 2026-12-14 | 竖条自写 `chrome/rail.rs`，不用 gpui-kit 的 `Sidebar` | `Sidebar` 的 `COLLAPSED_WIDTH` 是 48，CLion 是 37；而且它是"整条侧栏收成图标宽"的应用导航，不是永远在的工具窗口条（PLAN §2.2） |
 | 2026-12-14 | 关掉 `DockSkin` 的 toggle 按钮（标签条上那个收起箭头） | CLion 没有这个入口，开合全走竖条；留着就是自加控件，已记进 PLAN §2.1 偏差表 |
-| 2026-12-14 | `theme.rs` 只放**当前画面上用到**的令牌，抽到但还没用的值留在 PLAN §2.5 的真值表 | 空放的常量会被 `dead_code` 拦下，正好当提醒；也免得把没验证过的视觉假设写进代码 |
+| 2026-12-14 | ~~`theme.rs` 只放**当前画面上用到**的令牌，抽到但还没用的值留在 PLAN §2.5 的真值表~~ **已被下面的 JSON 令牌层取代** | 原理由是"空放的常量会被 `dead_code` 拦下，正好当提醒"；改成主题文件后数值出处搬进 `_note.*`，这条约束的载体变了，原则（不许写没出处的值）不变 |
 | 2026-12-14 | 取数顺序钉死：CLion 自带 jar → 克隆的 IntelliJ platform 源码 → 运行时 UIA 实测 | 前两步静态、可复现、不打扰用户；实测要激活 CLion 窗口抢焦点，只在前面都取不到时才做（PLAN §2.5） |
 | 2026-12-14 | 快捷键对齐 JetBrains 的 Windows 默认 keymap，不抄 OpenIDEA 的键位表 | OpenIDEA 的 keymap 是 React 侧自定义的；用户手上的肌肉记忆来自 CLion |
 | 2026-12-14 | 面包屑移出壳语义，工程标签色并入工程模型 | 已核实 breadcrumb 在 OpenIDEA 里只是编辑器层 `navigate.navigationBar`（`when: "projectOpen"`）；颜色槽的着色对象是工程实体 |
@@ -144,3 +189,10 @@ cargo check
 | 2026-12-14 | 新建 `assets.rs`：`icon_assets!` 内嵌自用图标，`AppAssets` 合并后回退组件包 | 默认 `Assets` 只嵌 `default-icons.txt` 的 107 条，缺图**不报错只留空位**；`with_assets` 是唯一的注入口，README 也确认全量 `AllAssets` 要多付 1 MiB |
 | 2026-12-14 | 根视图带 `FocusHandle` 并在建窗时补一次 `window.focus` | 无焦点时 `dispatch_action` 只走 dispatch tree 的根，后代 div 的 `on_action` 收不到；`App::on_action` 的回调拿不到 `&mut Window`，而 `toggle_dock`/`reveal` 必须要 window |
 | 2026-12-14 | 第 4 档实测先用截图量像素，UIA 语义档挂起 | 量尺寸不需要语义边界，且不抢用户焦点；代价是"这块像素属于哪个控件"只能看图认，已作为缺口 5 登记进 PLAN §2.5 |
+| 2026-12-14 | 令牌层做成 JSON 驱动的四层解引用（§12），不用 Rust `const` 表 | 用户要求加主题与自定义选项不必大动干戈；`const` 表改一处配色要动源码重编译，且数值出处散在代码里，与 §11 的取数契约冲突 |
+| 2026-12-14 | keyide 的扩展段走同一份主题 JSON 的 `ide` 键，不 fork 也不改 gpui-kit | `ThemeConfigColors` 是 `#[non_exhaustive]` 固定字段，加不进 IDE 专有键；serde 忽略未知键使"一个文件两段读"成立；§1 已禁止 fork |
+| 2026-12-14 | 自带 L0 调色板，查找顺序定为 L0/L1 → gpui-kit 色阶 | CLion 的 `gray-10…160` 与 shadcn 的 `50…950` 不同源；若让 gpui-kit 先接，`gray-30` 会静默解析成 shadcn 的灰，取错值还不报错 |
+| 2026-12-14 | 竖条取 `theme::stripe(cx, window_active)`，`window_active` 用 `Window::is_window_active()` | IntelliJ 的 `alt.*` 语义就是"窗口没被系统聚焦"；gpui 的 `is_active` 只挂在 `WindowHandle` 上，`Window` 上对应的是 `is_window_active()`（`gpui-0.3.0/src/window.rs:3663`） |
+| 2026-12-14 | 主题全局经 `cx.global::<CurrentTheme>()` 读，不用 `default_global` | 后者要 `&mut App`，渲染路径只有 `&App`；更要紧的是"没装配就静默退回内置值"会掩盖 `app::init` 漏调 `install`，缺了就该炸在明处 |
+| 2026-12-14 | `Stripe::KEYS` 连同 `unread_keys` 一起关进 `#[cfg(test)]` | 这张表只服务"抄进表却没人读"的守卫测试，生产路径按字段取值；挂在 `pub` 上既进二进制又触发 `dead_code` |
+| 2026-12-14 | 测试里的颜色字面量统一写 `0xrrggbbaa`，与主题 JSON 同序 | `close_to` 第一版按 `0xaarrgb` 拆通道，三条对拍测试全红才发现顺序写反——字面量本身合法，编译器不拦，只有断言拦得住 |

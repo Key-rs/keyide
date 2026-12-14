@@ -1,0 +1,84 @@
+{
+  "name": "CLion Islands",
+  "_ref": "本机 CLion 2026.3 lib/intellij.platform.resources.jar!/themes/islands/ManyIslandsDark.theme.json (CL-263.8311.200)。一个文件两段读：gpui-kit 读 themes[].colors，keyide 读 themes[].ide（CONVENTIONS §12）。",
+  "themes": [
+    {
+      "name": "CLion Islands Dark",
+      "mode": "dark",
+      "ide": {
+        "scale": 1.0,
+        "_palette_ref": "ManyIslandsDark 的 colors 段共 340 条，此处只抄当前画面用到的。CLion 的 gray-10..160 与 gpui-kit 内嵌的 shadcn 50..950 不同源，所以必须自带 L0，不能让 gpui-kit 先接住 gray-30。",
+        "palette": {
+          "gray-10": "#191A1C",
+          "gray-20": "#212326",
+          "gray-30": "#26282C",
+          "gray-40": "#33353B",
+          "gray-100": "#9FA2A8",
+          "gray-130": "#D1D3D9",
+          "blue-40": "#233558",
+          "blue-80": "#3871E1",
+          "white": "#FFFFFF",
+          "transparent-white-20": "#FFFFFF17",
+          "transparent-white-30": "#FFFFFF21",
+          "transparent-white-40": "#FFFFFF29"
+        },
+        "_alias_ref": "别名链照抄 theme.json 的键名与层数，为的是整段搬主题时替换的是数据，不用重新对名字。",
+        "alias": {
+          "layer-0-bg": "gray-10",
+          "layer-0-bg-inline": "gray-20",
+          "layer-1-bg": "gray-30",
+          "main-window-bg": "layer-1-bg",
+          "main-window-bg-alt": "gray-40",
+          "tool-window-bg": "layer-0-bg",
+          "tool-window-bg-alt": "gray-20",
+          "accent-brand-bg": "blue-80",
+          "text-muted": "gray-100",
+          "icon-over-accent": "white",
+          "core-bg-transparent-hovered": "transparent-white-20",
+          "core-bg-transparent-pressed": "transparent-white-40",
+          "toolbar-bg-hovered": "core-bg-transparent-hovered",
+          "toolbar-bg-pressed": "core-bg-transparent-pressed",
+          "toolbar-border": "transparent-white-30"
+        },
+        "components": {
+          "ToolWindow.Stripe.background": "main-window-bg",
+          "ToolWindow.Stripe.separatorColor": "toolbar-border",
+          "ToolWindow.Button.foreground": "text-muted",
+          "ToolWindow.Button.selectedForeground": "icon-over-accent",
+
+          "_note.ActionButton.pressedBackground": "缺口 2 的结案：竖条按钮的状态机在 SquareStripeButtonLook.getState——toolWindow.isVisible 映射到 PUSHED，isFocused 才是 SELECTED(selectedBackground = toolbar-selected-bg-active = #3871E1)。所以\"面板开着\"这块吃 pressedBackground，链条 toolbar-bg-pressed -> core-bg-transparent-pressed -> transparent-white-40 = #FFFFFF29。见 CONVENTIONS §12 的状态机那条、PLAN §2.5 第 5 档。",
+          "ActionButton.pressedBackground": "toolbar-bg-pressed",
+          "_note.ActionButton.hoverBackground": "同一状态机的 hover 档：toolbar-bg-hovered -> core-bg-transparent-hovered -> transparent-white-20 = #FFFFFF17。半透明原值，不预先跟竖条底色混色（§12）。",
+          "ActionButton.hoverBackground": "toolbar-bg-hovered",
+
+          "_note.highlight-size": "= 按钮盒 37×40 减 component.insets 减 leftStripeIcon.padding(5,5,5,2) 后画出的方块，实测落点 x5..34 × y45..75 同为 30。出处 SquareStripeButtonLook.paintBackground。",
+          "keyide.stripe.highlight-size": "30",
+          "_note.highlight-inset": "leftStripeIcon.padding = 5,5,5,2 按 JBInsets 的 top,left,bottom,right 解析，上下都是 5；横向在 41 宽的竖条里实测左 5 右 6。取 5。",
+          "keyide.stripe.highlight-inset": "5",
+          "_note.highlight-radius": "JBUI 的 Button.ToolWindow.arc 默认 12（compact 8），DarculaNewUIUtil.paintRectangleImpl 把它当 RoundRectangle2D 的 arcWidth 即直径用，所以这里存的是换算后的半径 6。换算过程按 §12 必须写明。",
+          "keyide.stripe.highlight-radius": "6",
+
+          "_note.width": "主题声明 StripeToolbar.Button.size 的宽是 37，实测竖条占 41 像素，多出的 4 像素是竖条内缩，theme.json 没有对应键。取实测值，见 PLAN §2.5 第 4 档。",
+          "keyide.stripe.width": "41",
+          "_note.cell-height": "即 StripeToolbar.Button.size 的高 40；实测按钮间距恒为 40，两者互为印证。",
+          "keyide.stripe.cell-height": "40",
+          "_note.icon-size": "ManyIslandsDark 未写 iconSize，落到 JBUI.CurrentTheme.Toolbar.defaultStripeToolbarButtonIconSize() = 20，实测笔画横向也占 20 像素。",
+          "keyide.stripe.icon-size": "20",
+          "_note.separator": "platform 源码 wm/impl/StripeButtonSeparator.kt：线段 JBUI.scale(24) x JBUI.scale(1)，水平居中，垂直取盒高一半。实测那条线显出 2 像素是截图缩放所致，规格按源码取 1。",
+          "keyide.stripe.separator-width": "24",
+          "keyide.stripe.separator-height": "1",
+
+          "_note.chrome.title-bar-height": "ManyIslandsDark 没有标题栏高度键（平台按 JBUI 算），取 PLAN §2.5 第 4 档实测：x=900 列 y0..42 共 43 行，底色 #27282C 即 MainToolbar.background。gpui-kit 的 TITLE_BAR_HEIGHT = 34 是 crate 常量，靠 TitleBar::render 末尾的 refine_style 在调用点顶掉。",
+          "keyide.chrome.title-bar-height": "43",
+          "_note.chrome.status-bar-height": "同档实测：y1048..1079 共 32 行。gpui-kit 的 StatusBar 没有固定高度，靠 item 的 py_1 撑，空栏塌成 8，所以这块也必须在调用点给死高度。",
+          "keyide.chrome.status-bar-height": "32"
+        },
+        "alt": {
+          "_note": "alt 节是同一批键在窗口非激活态下的覆盖值。先前这里写着\"竖条这批叶子键没有 alt 形式\"，那句是错的——ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，本表先接竖条底色这一条。",
+          "_note.ToolWindow.Stripe.background": "ui.alt.ToolWindow.Stripe.background = main-window-bg-alt -> gray-40 = #33353B：整窗失焦时竖条底色变亮。其余三条（alt.ToolWindow.background / Header.inactiveBackground / Header.borderColor）等面板底色与面板头进表时再接。",
+          "ToolWindow.Stripe.background": "main-window-bg-alt"
+        }
+      }
+    }
+  ]
+}

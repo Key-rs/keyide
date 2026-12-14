@@ -1,0 +1,606 @@
+//! JSON 值 → `IdeTheme` 的纯函数：别名展开、色阶校验、逐键回退都集中在这里（CONVENTIONS §12）。
+//! 不碰文件系统，不认识任何 view 类型。
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use gpui_kit::component::{ThemeMode, try_parse_color};
+use gpui_kit::{Hsla, Pixels, px};
+
+use super::schema::{IdeSection, Theme, ThemeSet, is_note};
+
+/// 内嵌 shadcn 色阶真实存在的档位（`color.rs:473`）。
+///
+/// 缺这道校验的话，`gray-30` 会被 `ColorName::Gray` 接走，再在 `color.rs:506-510` 静默退回
+/// **500 档**——取到一个错的灰而不报任何错，正是这套分层要防住的事故。
+const EMBEDDED_SCALES: [i32; 11] = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+
+/// 工具窗口竖条（主题里叫 stripe）。每个键的出处写在内置主题的 `_note.` 里。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stripe {
+    pub width: Pixels,
+    pub cell_height: Pixels,
+    /// 图标本体的边长。gpui-kit 的 `Button` 只吃折算值，转换见 `super::button_icon_token`。
+    pub icon_size: Pixels,
+    pub separator_width: Pixels,
+    pub separator_height: Pixels,
+    /// 选中块的正方形边长。gpui-kit 的 `ghost + selected` 是铺满整格，这块要靠它改形状。
+    pub highlight_size: Pixels,
+    /// 选中块在格内的左上偏移。横向 CLion 留 5/6，纵向 5/5，取的是同一份 `leftStripeIcon.padding`。
+    pub highlight_inset: Pixels,
+    /// 选中块的圆角**半径**。IntelliJ 的 `stripeButtonArc = 12` 是当直径用的，进表前先除二。
+    pub highlight_radius: Pixels,
+    pub background: Hsla,
+    pub separator: Hsla,
+    pub icon: Hsla,
+    pub icon_selected: Hsla,
+    /// "面板已经开着"的底——`SquareStripeButtonLook.getState` 把这态映射到 PUSHED，不是 SELECTED。
+    pub highlight: Hsla,
+    /// 鼠标悬停的底，比 `highlight` 淡一档。
+    pub highlight_hover: Hsla,
+}
+
+impl Stripe {
+    /// 本层实际读取的部件键，只给守卫测试反查"抄进表却没人读"的值——生产路径直接按字段取，
+    /// 走这张表没有任何意义，所以别把它当配置清单改。加了字段就得在这里加一条键名。
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "keyide.stripe.width",
+        "keyide.stripe.cell-height",
+        "keyide.stripe.icon-size",
+        "keyide.stripe.separator-width",
+        "keyide.stripe.separator-height",
+        "keyide.stripe.highlight-size",
+        "keyide.stripe.highlight-inset",
+        "keyide.stripe.highlight-radius",
+        "ToolWindow.Stripe.background",
+        "ToolWindow.Stripe.separatorColor",
+        "ToolWindow.Button.foreground",
+        "ToolWindow.Button.selectedForeground",
+        "ActionButton.pressedBackground",
+        "ActionButton.hoverBackground",
+    ];
+}
+
+/// 窗口壳层的尺寸（标题栏 / 状态栏）。
+///
+/// 这两块在 IntelliJ 的 `theme.json` 里没有对应叶子键——平台是按 `JBUI.scale` 硬算的——所以
+/// 键名一律带 `keyide.` 前缀，值来自 PLAN §2.5 第 4 档实测。之所以能在调用点顶掉 gpui-kit：
+/// `TitleBar` 与 `StatusBar` 都在 `render` 末尾调 `refine_style`，后给的 `Some` 一定覆盖。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chrome {
+    pub title_bar_height: Pixels,
+    pub status_bar_height: Pixels,
+}
+
+impl Chrome {
+    /// 见 [`Stripe::KEYS`]：只给守卫测试反查用，别当配置清单改。
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "keyide.chrome.title-bar-height",
+        "keyide.chrome.status-bar-height",
+    ];
+}
+
+/// 一个主题在当前画面上落成的全部令牌。加一块新区域就是往这里加一个字段。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parts {
+    pub stripe: Stripe,
+    pub chrome: Chrome,
+}
+
+/// 常态与非激活态两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
+#[derive(Debug, Clone, PartialEq)]
+pub struct IdeTheme {
+    pub name: String,
+    pub mode: ThemeMode,
+    pub active: Parts,
+    pub alt: Parts,
+}
+
+impl IdeTheme {
+    /// 竖条令牌。`window_active` 决定用常态还是 `alt` 那份——IntelliJ 的 alt 就是这个语义。
+    pub fn stripe(&self, window_active: bool) -> &Stripe {
+        if window_active {
+            &self.active.stripe
+        } else {
+            &self.alt.stripe
+        }
+    }
+
+    /// 壳层尺寸。跟 `stripe` 同一个激活态选择器：`alt` 段的覆盖不分颜色与尺寸，
+    /// 否则往 `alt` 里写的尺寸键会变成没人读的死键。
+    pub fn chrome(&self, window_active: bool) -> &Chrome {
+        if window_active {
+            &self.active.chrome
+        } else {
+            &self.alt.chrome
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    NoIdeSection(String),
+    TokenCycle(String),
+    UnknownToken(String),
+    BadColor { value: String, reason: String },
+    BadNumber { key: String, value: String },
+    MissingKey(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::NoIdeSection(name) => write!(f, "主题 {name} 没有 ide 段"),
+            Error::TokenCycle(chain) => write!(f, "令牌别名链成环: {chain}"),
+            Error::UnknownToken(name) => {
+                write!(
+                    f,
+                    "未定义的令牌名 {name}：不在 palette/alias 里，也不是内嵌色阶的合法档位"
+                )
+            }
+            Error::BadColor { value, reason } => write!(f, "颜色值 {value} 无效: {reason}"),
+            Error::BadNumber { key, value } => write!(f, "尺寸键 {key} 的值不是数字: {value}"),
+            Error::MissingKey(key) => write!(f, "主题与默认主题都没有部件键 {key}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// 令牌的作用域：先本主题，再默认主题。palette 比 alias 更权威，所以分两轮走。
+struct Env<'a> {
+    sections: [&'a IdeSection; 2],
+}
+
+impl<'a> Env<'a> {
+    fn token(&self, name: &str) -> Option<&'a String> {
+        self.sections
+            .iter()
+            .find_map(|s| s.palette.get(name))
+            .or_else(|| self.sections.iter().find_map(|s| s.alias.get(name)))
+    }
+
+    /// 部件键取值：按 maps 的顺序取第一个命中的非注释键。
+    fn component<'m>(
+        &self,
+        maps: &[&'m BTreeMap<String, String>],
+        key: &str,
+    ) -> Option<&'m String> {
+        (!is_note(key))
+            .then(|| maps.iter().find_map(|m| m.get(key)))
+            .flatten()
+    }
+
+    /// 名字 → 颜色，沿别名链往下走，直到落到颜色字面量或内嵌色阶名。
+    fn color(&self, name: &str) -> Result<Hsla, Error> {
+        let mut chain = vec![name.to_string()];
+        let mut current = name.to_string();
+        while let Some(next) = self.token(&current) {
+            if chain.contains(next) {
+                chain.push(next.clone());
+                return Err(Error::TokenCycle(chain.join(" -> ")));
+            }
+            chain.push(next.clone());
+            current = next.clone();
+        }
+        literal(&current)
+    }
+
+    fn required<'m>(
+        &self,
+        maps: &[&'m BTreeMap<String, String>],
+        key: &str,
+    ) -> Result<&'m String, Error> {
+        self.component(maps, key)
+            .ok_or_else(|| Error::MissingKey(key.to_string()))
+    }
+
+    fn size(&self, maps: &[&BTreeMap<String, String>], key: &str) -> Result<Pixels, Error> {
+        let raw = self.required(maps, key)?;
+        let logical: f32 = raw.trim().parse().map_err(|_| Error::BadNumber {
+            key: key.to_string(),
+            value: raw.clone(),
+        })?;
+        let scale = self.sections.iter().find_map(|s| s.scale).unwrap_or(1.0);
+        Ok(px(logical * scale))
+    }
+}
+
+/// `#rrggbb[aa]` 与裸色名交给 gpui-kit 的公开解析器；带档位的名字先确认档位存在。
+fn literal(value: &str) -> Result<Hsla, Error> {
+    if let Some(step) = embedded_scale_step(value)
+        && !EMBEDDED_SCALES.contains(&step)
+    {
+        return Err(Error::UnknownToken(value.to_string()));
+    }
+    try_parse_color(value).map_err(|e| Error::BadColor {
+        value: value.to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// 取出 `neutral-800` / `neutral-800/60` 里的档位；不是这种写法返回 `None`。
+fn embedded_scale_step(value: &str) -> Option<i32> {
+    if value.starts_with('#') {
+        return None;
+    }
+    value
+        .split('/')
+        .next()?
+        .rsplit_once('-')
+        .and_then(|(_, step)| step.parse().ok())
+}
+
+/// 颜色部件键：键 → 令牌名 → 颜色，两步合成一步。
+fn color_of(env: &Env<'_>, maps: &[&BTreeMap<String, String>], key: &str) -> Result<Hsla, Error> {
+    env.color(env.required(maps, key)?)
+}
+
+/// 一份 `Parts`。`overlay` 是 `components` 本身，或 `components` 叠上 `alt` 之后的结果。
+fn parts(
+    section: &IdeSection,
+    defaults: &IdeSection,
+    overlay: &BTreeMap<String, String>,
+) -> Result<Parts, Error> {
+    let env = Env {
+        sections: [section, defaults],
+    };
+    let maps = [overlay, &defaults.components];
+    Ok(Parts {
+        stripe: Stripe {
+            width: env.size(&maps, "keyide.stripe.width")?,
+            cell_height: env.size(&maps, "keyide.stripe.cell-height")?,
+            icon_size: env.size(&maps, "keyide.stripe.icon-size")?,
+            separator_width: env.size(&maps, "keyide.stripe.separator-width")?,
+            separator_height: env.size(&maps, "keyide.stripe.separator-height")?,
+            highlight_size: env.size(&maps, "keyide.stripe.highlight-size")?,
+            highlight_inset: env.size(&maps, "keyide.stripe.highlight-inset")?,
+            highlight_radius: env.size(&maps, "keyide.stripe.highlight-radius")?,
+            background: color_of(&env, &maps, "ToolWindow.Stripe.background")?,
+            separator: color_of(&env, &maps, "ToolWindow.Stripe.separatorColor")?,
+            icon: color_of(&env, &maps, "ToolWindow.Button.foreground")?,
+            icon_selected: color_of(&env, &maps, "ToolWindow.Button.selectedForeground")?,
+            highlight: color_of(&env, &maps, "ActionButton.pressedBackground")?,
+            highlight_hover: color_of(&env, &maps, "ActionButton.hoverBackground")?,
+        },
+        chrome: Chrome {
+            title_bar_height: env.size(&maps, "keyide.chrome.title-bar-height")?,
+            status_bar_height: env.size(&maps, "keyide.chrome.status-bar-height")?,
+        },
+    })
+}
+
+/// `alt` 段叠在 `components` 段之上，未声明的键保持常态值——与 IntelliJ 的 alt 覆盖同构。
+fn alt_overlay(section: &IdeSection) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = section
+        .components
+        .iter()
+        .filter(|(k, _)| !is_note(k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    out.extend(
+        section
+            .alt
+            .iter()
+            .filter(|(k, _)| !is_note(k))
+            .map(|(k, v)| (k.clone(), v.clone())),
+    );
+    out
+}
+
+/// 单份主题 → 常态 + 非激活态两份令牌。`defaults` 是内置主题，负责逐键回退。
+pub(crate) fn resolve(theme: &Theme, defaults: &IdeSection) -> Result<IdeTheme, Error> {
+    let section = theme
+        .ide
+        .as_ref()
+        .ok_or_else(|| Error::NoIdeSection(theme.name.clone()))?;
+    Ok(IdeTheme {
+        name: theme.name.clone(),
+        mode: theme.mode,
+        active: parts(section, defaults, &section.components)?,
+        alt: parts(section, defaults, &alt_overlay(section))?,
+    })
+}
+
+/// 整个主题文件里 keyide 能用的主题。没有 `ide` 段的条目属于纯 gpui-kit 主题，跳过。
+pub(crate) fn build(set: &ThemeSet, defaults: &IdeSection) -> Result<Vec<IdeTheme>, Error> {
+    set.themes
+        .iter()
+        .filter(|t| t.ide.is_some())
+        .map(|t| resolve(t, defaults))
+        .collect()
+}
+
+/// 表里写了却没人读的部件键。非空说明抄了个不生效的值——只在守卫测试里用。
+#[cfg(test)]
+pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
+    theme
+        .ide
+        .as_ref()
+        .map(|s| {
+            s.components
+                .keys()
+                .filter(|k| {
+                    !is_note(k)
+                        && !Stripe::KEYS.contains(&k.as_str())
+                        && !Chrome::KEYS.contains(&k.as_str())
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 断言用：把颜色还原成整数比较。HSL↔RGB 往返有位误差，所以按通道 ±1 容差。
+/// `hex` 写成 `0xrrggbbaa`，跟主题 JSON 里的颜色字面量同一个顺序，别写反。
+#[cfg(test)]
+pub(crate) fn close_to(actual: Hsla, hex: u32) -> bool {
+    use gpui_kit::Rgba;
+    let actual = Rgba::from(actual);
+    let byte = |v: f32| (v * 255.0).round() as i32;
+    let want = [
+        (hex >> 24) & 0xff,
+        (hex >> 16) & 0xff,
+        (hex >> 8) & 0xff,
+        hex & 0xff,
+    ];
+    [
+        byte(actual.r),
+        byte(actual.g),
+        byte(actual.b),
+        byte(actual.a),
+    ]
+    .iter()
+    .zip(want)
+    .all(|(got, w)| (got - w as i32).abs() <= 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::Rgba;
+
+    fn section(json: &str) -> IdeSection {
+        serde_json::from_str(json).expect("测试夹具必须是合法 ide 段")
+    }
+
+    fn theme(ide: &str) -> Theme {
+        serde_json::from_str(&format!(r#"{{"name":"T","mode":"dark","ide":{ide}}}"#))
+            .expect("测试夹具必须是合法 theme")
+    }
+
+    /// 够跑通七个尺寸键与六个颜色键的最小默认主题。别名链只留测得到的那条，颜色值与内置主题等价。
+    fn defaults() -> IdeSection {
+        section(
+            r##"{
+              "scale": 1.0,
+              "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "white": "#FFFFFF" },
+              "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg" },
+              "components": {
+                "keyide.stripe.width": "41",
+                "keyide.stripe.cell-height": "40",
+                "keyide.stripe.icon-size": "20",
+                "keyide.stripe.separator-width": "24",
+                "keyide.stripe.separator-height": "1",
+                "keyide.stripe.highlight-size": "30",
+                "keyide.stripe.highlight-inset": "5",
+                "keyide.stripe.highlight-radius": "6",
+                "keyide.chrome.title-bar-height": "43",
+                "keyide.chrome.status-bar-height": "32",
+                "ToolWindow.Stripe.background": "main-window-bg",
+                "ToolWindow.Stripe.separatorColor": "white/13",
+                "ToolWindow.Button.foreground": "gray-30",
+                "ToolWindow.Button.selectedForeground": "white",
+                "ActionButton.pressedBackground": "white/16",
+                "ActionButton.hoverBackground": "white/9"
+              }
+            }"##,
+        )
+    }
+
+    const FULL: &str = r##"{
+      "scale": 1.0,
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-40": "#33353B", "white": "#FFFFFF", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29" },
+      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "accent-brand-bg": "blue-80", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40" },
+      "components": {
+        "keyide.stripe.width": "41",
+        "keyide.stripe.cell-height": "40",
+        "keyide.stripe.icon-size": "20",
+        "keyide.stripe.separator-width": "24",
+        "keyide.stripe.separator-height": "1",
+        "keyide.stripe.highlight-size": "30",
+        "keyide.stripe.highlight-inset": "5",
+        "keyide.stripe.highlight-radius": "6",
+        "keyide.chrome.title-bar-height": "43",
+        "keyide.chrome.status-bar-height": "32",
+        "ToolWindow.Stripe.background": "main-window-bg",
+        "ToolWindow.Stripe.separatorColor": "white/13",
+        "ToolWindow.Button.foreground": "gray-30",
+        "ToolWindow.Button.selectedForeground": "white",
+        "ActionButton.pressedBackground": "toolbar-bg-pressed",
+        "ActionButton.hoverBackground": "toolbar-bg-hovered"
+      },
+      "alt": {
+        "ToolWindow.Stripe.background": "main-window-bg-alt"
+      }
+    }"##;
+
+    #[test]
+    fn a_component_key_walks_the_alias_chain_to_its_hex() {
+        let t = theme(FULL);
+        let resolved = resolve(&t, &defaults()).unwrap();
+        assert!(
+            close_to(resolved.active.stripe.background, 0x26_28_2c_ff),
+            "{:?}",
+            Rgba::from(resolved.active.stripe.background)
+        );
+    }
+
+    #[test]
+    fn an_alias_cycle_is_reported_instead_of_looping() {
+        // 环要挂在本主题**实际读到**的那条部件键上：部件键先查本主题再查默认主题，
+        // 只往默认主题里塞，本主题的同名键会把它顶掉，这条测试就什么都没测到。
+        let mut d = defaults();
+        d.alias.insert("a".into(), "b".into());
+        d.alias.insert("b".into(), "a".into());
+        let mut t = theme(FULL);
+        t.ide
+            .as_mut()
+            .unwrap()
+            .components
+            .insert("ToolWindow.Stripe.background".into(), "a".into());
+        let err = resolve(&t, &d).unwrap_err();
+        assert!(
+            matches!(err, Error::TokenCycle(_)),
+            "成环应该报 TokenCycle，实际是 {err}"
+        );
+    }
+
+    #[test]
+    fn an_out_of_range_scale_is_rejected_instead_of_landing_on_the_500_step() {
+        // 内置主题用 gray-10..160，gpui-kit 用 shadcn 的 50..950。少了这道校验，
+        // `gray-30` 会被 ColorName::Gray 接住，再静默退回 500 档。
+        // 两份 palette 都得清掉：令牌查找是本主题优先，只清默认主题挡不住链条提前落地。
+        let mut d = defaults();
+        d.palette.clear();
+        let mut t = theme(FULL);
+        let section = t.ide.as_mut().unwrap();
+        section.palette.clear();
+        section
+            .alias
+            .insert("main-window-bg".into(), "gray-30".into());
+        let err = resolve(&t, &d).unwrap_err();
+        assert!(matches!(err, Error::UnknownToken(_)), "实际是 {err}");
+    }
+
+    #[test]
+    fn a_translucent_value_stays_translucent_instead_of_a_flattened_hex() {
+        let t = theme(FULL);
+        let stripe = &resolve(&t, &defaults()).unwrap().active.stripe;
+        let a = Rgba::from(stripe.separator).a;
+        assert!(
+            (a - 0.13).abs() < 0.01,
+            "white/13 应留约 13% 透明度，实际 {a}"
+        );
+        // 半透明值不许预先混成实色，否则底色一改叠加就跟不上了。
+        assert!(
+            Rgba::from(stripe.separator).r > 0.9,
+            "{:?}",
+            Rgba::from(stripe.separator)
+        );
+    }
+
+    #[test]
+    fn component_sizes_follow_the_themes_density_scale() {
+        let json = FULL.replace("\"scale\": 1.0", "\"scale\": 2.0");
+        let stripe = &resolve(&theme(&json), &defaults()).unwrap().active.stripe;
+        assert_eq!(f32::from(stripe.width), 82.0);
+        assert_eq!(f32::from(stripe.cell_height), 80.0);
+    }
+
+    #[test]
+    fn a_key_the_theme_omits_falls_back_to_the_default_theme() {
+        let json = FULL.replace("\"keyide.stripe.width\": \"41\",", "");
+        let t = theme(&json);
+        let stripe = &resolve(&t, &defaults()).unwrap().active.stripe;
+        assert_eq!(f32::from(stripe.width), 41.0);
+    }
+
+    #[test]
+    fn the_alt_section_overrides_only_the_keys_it_declares() {
+        let mut t = theme(FULL);
+        t.ide
+            .as_mut()
+            .unwrap()
+            .alt
+            .insert("ToolWindow.Stripe.background".into(), "gray-10".into());
+        let resolved = resolve(&t, &defaults()).unwrap();
+        assert!(close_to(resolved.active.stripe.background, 0x26_28_2c_ff));
+        assert!(
+            close_to(resolved.alt.stripe.background, 0x19_1a_1c_ff),
+            "alt 段没生效"
+        );
+        assert_eq!(
+            f32::from(resolved.alt.stripe.width),
+            41.0,
+            "alt 未声明的键要沿用常态"
+        );
+    }
+
+    #[test]
+    fn the_builtin_theme_lands_on_the_measured_stripe_geometry() {
+        // 对拍 PLAN §2.5 第 4 档实测表：改数值必须同时改实测记录。
+        let t = theme(FULL);
+        let stripe = &resolve(&t, &defaults()).unwrap().active.stripe;
+        assert_eq!(f32::from(stripe.width), 41.0);
+        assert_eq!(f32::from(stripe.cell_height), 40.0);
+        assert_eq!(f32::from(stripe.icon_size), 20.0);
+        assert_eq!(f32::from(stripe.separator_width), 24.0);
+        assert_eq!(f32::from(stripe.separator_height), 1.0);
+    }
+
+    #[test]
+    fn the_chrome_heights_come_from_the_theme_keys() {
+        // 壳层尺寸的唯一来源。gpui-kit 的 `TitleBar`/`StatusBar` 在 render 末尾调
+        // `refine_style`，所以调用方给的 `.h()` 盖得住库里的 34 常量与 `py_1()`——
+        // 值一旦不从这儿来，就退回"在控件处写字面量"（§11）。
+        let resolved = resolve(&theme(FULL), &defaults()).unwrap();
+        let chrome = resolved.chrome(true);
+        assert_eq!(f32::from(chrome.title_bar_height), 43.0);
+        assert_eq!(f32::from(chrome.status_bar_height), 32.0);
+    }
+
+    #[test]
+    fn a_key_omitted_by_the_chrome_section_falls_back_to_the_default_theme() {
+        let json = FULL.replace("\"keyide.chrome.title-bar-height\": \"43\",", "");
+        let resolved = resolve(&theme(&json), &defaults()).unwrap();
+        assert_eq!(f32::from(resolved.chrome(true).title_bar_height), 43.0);
+    }
+
+    #[test]
+    fn the_alt_section_overrides_the_chrome_heights_too() {
+        // `alt` 段是"同一批键的覆盖"，不分颜色与尺寸。尺寸能读才不会有进表却没人生效的键，
+        // 这条测试锁的就是这个选择——改成只读 `active` 会让 alt 里的尺寸键变成死键。
+        let mut t = theme(FULL);
+        t.ide
+            .as_mut()
+            .unwrap()
+            .alt
+            .insert("keyide.chrome.title-bar-height".into(), "47".into());
+        let resolved = resolve(&t, &defaults()).unwrap();
+        assert_eq!(f32::from(resolved.chrome(true).title_bar_height), 43.0);
+        assert_eq!(f32::from(resolved.chrome(false).title_bar_height), 47.0);
+        assert_eq!(f32::from(resolved.chrome(false).status_bar_height), 32.0);
+    }
+
+    #[test]
+    fn the_selected_block_is_an_inset_rounded_square_not_the_whole_cell() {
+        // PLAN §2.5 第 5 档：`SquareStripeButtonLook.paintBackground` 先减 insets 再减
+        // `leftStripeIcon.padding = 5,5,5,2`，37×40 的盒落成 30×30 的块；半径 6 是
+        // `stripeButtonArc = 12` 当直径用换算来的（CONVENTIONS §12 要求换算写进 `_note`）。
+        let stripe = &resolve(&theme(FULL), &defaults()).unwrap().active.stripe;
+        assert_eq!(f32::from(stripe.highlight_size), 30.0);
+        assert_eq!(f32::from(stripe.highlight_inset), 5.0);
+        assert_eq!(f32::from(stripe.highlight_radius), 6.0);
+    }
+
+    #[test]
+    fn the_visible_panel_maps_to_the_pressed_state_not_the_accent_one() {
+        // 缺口 2 的结案：`getState` 把 `toolWindow.isVisible` 映射成 PUSHED，
+        // `selectedBackground`（#3871E1 那个 accent 蓝）只在 `isFocused()` 时用。
+        // 所以"面板开着"吃 pressed 值，鼠标悬停吃 hover 值，两个都得是半透明原值。
+        let stripe = &resolve(&theme(FULL), &defaults()).unwrap().active.stripe;
+        assert!(
+            close_to(stripe.highlight, 0xff_ff_ff_29),
+            "{:?}",
+            Rgba::from(stripe.highlight)
+        );
+        assert!(
+            close_to(stripe.highlight_hover, 0xff_ff_ff_17),
+            "{:?}",
+            Rgba::from(stripe.highlight_hover)
+        );
+    }
+}
