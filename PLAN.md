@@ -527,6 +527,9 @@ y43..83 含 hairline 同口径"那半句已作废：无损图证明 y83 是编�
 | 整体裁掉：`HIDE_COMMON_TOOLWINDOW_BUTTONS` 为真只剩 `TabList` | `:141-147`、`:163-165`，常量 `InternalDecoratorImpl.kt:104` | — |
 | 有项目选择器行时不挂 `commonActionsGroup` | `:166-169` | — |
 
+（本表两行的"图标"栏已由下面**第 12 档**的完整成员表取代：`TabList` 不是"未查"，`ShowOptionsAction` 是竖三点
+⋮ 而非 `⋯`，`HideAction` 的图标是横杠而非 `×`。）
+
 关键的一条：**这排按钮默认不显示**。`InternalDecoratorImpl.updateActiveAndHoverState`（`:1067-1078`）把 header
 toolbar 与 `contentUi.tabToolbar` 一起走 `AlphaAnimated.alphaContext.isVisible =
 showsHeaderIconsAlways() || isWindowHovered || header.isPopupShowing || toolWindow.isActive`；而
@@ -583,6 +586,61 @@ underlinedTabBackground / underlinedTabForeground），没有任何 close 类键
 画线），我们现在是用 `.pb(HAIRLINE)` 把内容区压到 40 行——这保住了已验证的下划线落点，但语义上内容区
 比 Swing 少 1 行。要不要让标签内容占满 41 行（连带重验下划线锚点），单独一片再定。
 
+**第 12 档：头部工具条成员的图标名与尺寸（切片 7d 取证，2026-12-15）**
+
+来源 `_ref/intellij-community/platform/`（commit `7f5226889`）、`.scratch/clion-lossless-2026-12-15.png`、
+`gpui-kit/crates/assets`。纯取证，未改一行生产代码。这一档把缺口 8 剩下的"图标名与尺寸"补齐，同时
+**推翻第 11 档成员表的三处**（见末列）。
+
+先钉一条静止态实测，免得后面被当成"该画而漏画"：无损图左栏头部带（x41..492 逐行扫 y48..79 的非
+`#191A1C` 像素）在带右端**零墨迹**，`updateActiveAndHoverState:1068` 的四个条件那一刻全假。所以本档的
+图标与尺寸是 **hover 态 / 面板激活态**的画法，静止态什么都不画才对。
+
+*成员表*：
+
+| 按钮 | 可见条件（出处） | 新 UI 图标 | SVG 本体几何 | 文案键 | 对第 11 档的更正 |
+| --- | --- | --- | --- | --- | --- |
+| `TabList` | 任何分支都挂 `ToolWindowHeader.kt:162`，但 `update()` 按 `MorePopupAware.canShowMorePopup()` 定可见（`TabListAction.java:32-38`） | `AllIcons.Toolbar.Expand` = `expui/general/chevronDownLarge.svg`（`AllIcons.java:1446`） | 16×16；折线 `M12.5 5.75 L8 10.25 L3.5 5.75`（张口 9、深 4.5；根属性无 `stroke-width` ⇒ 1） | `action.TabList.text` = Show Hidden Tabs（`ActionsBundle.properties:1931-1932`） | "任何分支都在"要补一句：**只有装不下的隐藏标签时才现形** |
+| `ShowOptionsAction` | 属 `commonActionsGroup`（`:127`、`:405-423`）；图标经 `copyFrom(gearProducer.get())`，gear 组新 UI 置 `AllIcons.Actions.More`（`ToolWindowImpl.kt:1033-1040`） | `AllIcons.Actions.More` = `expui/general/moreVertical.svg`（`AllIcons.java:120`） | 16×16；三枚 `r=1` 实心点 @cx 8、cy 3/8/13 ⇒ **竖三点 ⋮** | `show.options.menu` = Options（`IdeBundle.properties:1836`） | 第 11 档写的 `⋯` **方向错了** |
+| `HideAction` | 属 `commonActionsGroup`；`update()` 恒 `isEnabledAndVisible(true)`（`:430-432`） | `AllIcons.General.HideToolWindow` = `expui/general/hide.svg`（`AllIcons.java:590`） | 16×16；一条居中横杠，x1.5..14.5 长 13、y7.5..8.5 粗 1、两端圆头（`fill`，无 stroke） | `tool.window.hide.action.name` = Hide（`UIBundle.properties:61`） | **不是 `×`**：先前按"关闭钮"的直觉记成 ×，SVG 是一条减号形横杠 |
+| `DockToolWindowAction` | **`type == FLOATING \|\| WINDOWED` 才 `isEnabledAndVisible(true)`**（`DockToolWindowAction.java:46-51`），停靠态压根不画 | `AllIcons.General.OpenInToolWindow`（`AllIcons.java:644`） | 16×16；`rx=1.5` 圆角框 x2.5..13.5 + 框内左下箭头（箭尖 5.5,10.5） | `action.DockToolWindow.text` = Dock（`ActionsBundle.properties:1181`） | 新增：M4 只有停靠态 ⇒ 这一枚**恒不出现**，不必为它准备字形 |
+| `closeCurrentContentAction` | `:150-159`，仅新 UI 且 `SingleContentLayout`；`Separator` 同条 | 未查（属内容层，归 7b 之后） | — | — | — |
+
+平铺机制一并记下来，它决定"到底能同时看见几枚"：`commonActionsGroup` 是 `DefaultActionGroup`，而
+`ActionGroup.isPopup()` 读 `Presentation.isPopupGroup()`，`myFlags` 默认不含 `IS_POPUP_GROUP`
+（`ActionGroup.java:94-96`、`Presentation.java:80,90,727-737`）⇒ **成员平铺进工具条**，不是收成一枚齿轮；
+同时 `IS_DISABLE_GROUP_IF_EMPTY` 置位 ⇒ 子项全不可见时整组消失。所以非停靠态、无隐藏标签的常规一把只可能
+看见 **⋮ 与横杠两枚**。
+
+*尺寸链（20×18 的来路）*：
+
+| 量什么 | 数值 | 出处 |
+| --- | --- | --- |
+| 图标本体 | 16×16 | SVG 根属性 `width/height/viewBox`；`AllIcons.java` 注释 `/** 16x16 */` 同口径。**陷阱**：`load(expUIPath, expUICacheKey, expUIFlags, classicPath, cacheKey, flags)` 第三个整数是 flags 不是尺寸（`AllIcons.java:16-22`） |
+| 钮盒 | 20×18（@scale 1.0） | 图标 + `ActionButtonBorder({2},{1})`，水平工具条 ⇒ `Insets(1,2,1,2)`（`ActionButton.java:208`）叠加，见 `getPreferredSize:429-452` |
+| 钮间视觉间隙 | 4 | 相邻钮各出 2 像素内边距 |
+| `minimumButtonSize` | 不参与 | 本路径 `ActionToolbarImpl(place, group, horizontal=true, decorateButtons=false, customizable=true)`（`ActionToolbarImpl.kt:168-183`）且 `ToolWindowHeader` 不调 `setMiniMode` ⇒ 字段停在 `Dimension()` 0×0；`DEFAULT_MINIMUM_BUTTON_SIZE = 22×22` 只在 `setMiniMode` 那条路装（`ActionToolbar.java:79-82`）。第 11 档把构造第三参含糊记成"true"，**它是 `horizontal`** |
+| 工具条整体 | 边框 `insets(0,12,0,8)` + 外层 gap 0 垂直居中 | `ToolWindowHeader.kt:195-197`（键 `ToolWindow.Header.toolbarLeftRightInsets`，默认见 `JBUI.java:1208-1209`）与 `:200-214`（`HorizontalLayout(0, CENTER)` 放 `BorderLayout.EAST`） |
+
+*主题覆盖*：ManyIslandsDark 的 `ui` 段没有 `ToolWindow.Header.toolbarLeftRightInsets`、没有
+`Button.DefaultIconsSize`、也没有 `ToolBar` 段 ⇒ 上面数值全走代码与 SVG，**这一档不需要新令牌**。
+但 hover 态要用的键**已经备好在 `ui.ActionButton`**：`hoverBackground` / `pressedBackground` /
+`hoverColor` / `pressedColor` / `focusedBorderColor` / `separatorColor`+`hoverSeparatorColor`；
+`ui.alt` 段没有 ActionButton 覆盖，即窗口失焦时头部钮不换一套色。这条直接是 7b 的料。
+
+*gpui-kit 侧有没有现成字形*（§2.4 的边界：JetBrains 的 SVG 不提取、不打包、不改名，只借 Lucide 现成的）：
+
+| 要画的形状 | Lucide 候选（`IconName`） | 默认 107 枚包 | 备注 |
+| --- | --- | --- | --- |
+| 下折线 | `ChevronDown`（`chevron-down.svg`，24 格 `m6 9 6 6 6-6`） | ✅ 第 22 行 | 张口 12/24 = 0.50 vs JetBrains 9/16 = 0.56，略窄 |
+| 竖三点 | `EllipsisVertical`（`ellipsis-vertical.svg`，`r=1` @cy 5/12/19） | ✅ 第 36 行 | 点距 7/24 = 0.29 vs 5/16 = 0.31，几乎同 |
+| 居中横杠 | `Minus`（`minus.svg`，`M5 12h14`） | ✅ 第 65 行 | 长 14/24 = 0.58 vs 13/16 = 0.81，**明显偏短**，7b 目视判要不要改用 `w_full` 自绘一条 |
+| 框 + 左下箭头 | 无同形。最近的 `ExternalLink`（第 38 行）方向相反；`square-arrow-down-left`、`app-window` 都不在默认包 | ⚠️ | 停靠态不画 ⇒ M4 用不上，真要做再按切片 4c 的扩展机制加进 `icon_assets!` |
+
+顺带两条：`x.svg` **不在默认包**（只收了 `circle-x.svg`），而"头部那枚是横杠"这个更正正好让它变成不需要；
+Lucide 是 24 格 `stroke-width="2"`、JetBrains 是 16 格 1，等比缩到同一渲染尺寸时 Lucide 线粗约 **1.33 倍**，
+这个比例差留给 7b 目视判，本片不动 `theme::button_icon_token` 那套折算。
+
 **已登记的缺口**（1、3 已于 2026-12-14 第 4 档实测结案，2 已于同日第 5 档源码结案）：
 
 1. ~~竖条的总高度与图标本体尺寸 theme JSON 没直接给~~ **已结案**：间距恒 40、字形本体 20×20、选中块 30×30，
@@ -634,18 +692,21 @@ underlinedTabBackground / underlinedTabForeground），没有任何 close 类键
    修法要么给每块面板声明最小宽/高，要么在窗口变窄时按比例回缩——两者都需要先有"面板最小尺寸"这个
    概念，而它在 M4 还没有出处。**本轮不改**：默认尺寸 1384×992 下不触发，等 M5/M6 有真实面板内容时
    连同 splitter 的最小尺寸一起定。
-8. **面板头右侧的东西仍未画**（切片 6 登记，**机制已于第 11 档全部取证结案，实现待做**）。这条带的归属现在全在我们
+8. **面板头右侧的东西仍未画**（切片 6 登记，**取证已于第 11、12 档全部结案，只剩实现**）。这条带的归属现在全在我们
    手里，所以缺口从"库没做"变成"我们没做"。第 11 档把当初三处猜测逐条钉死，并**推翻了其中两处**：
    ① 头部右端不是一组主题化的标签部件，而是一条 `ActionToolbar`（place `TOOLWINDOW_TITLE`），成员现算：
-   `TabList` + 内容动作/`closeCurrentContentAction`（仅新 UI 且 `SingleContentLayout`）+ `DockToolWindowAction`
-   /`ShowOptionsAction`/`HideAction`，并且被 `HIDE_COMMON_TOOLWINDOW_BUTTONS` 与项目选择器行两处裁剪；
+   `TabList`（仅有隐藏标签时现形）+ 内容动作/`closeCurrentContentAction`（仅新 UI 且 `SingleContentLayout`）
+   + `DockToolWindowAction`（仅浮动/独立窗口态）/`ShowOptionsAction`（⋮ 竖三点）/`HideAction`（**横杠，不是 ×**），
+   并且被 `HIDE_COMMON_TOOLWINDOW_BUTTONS` 与项目选择器行两处裁剪；钮盒 20×18、钮间距 4、整条边框
+   `insets(0,12,0,8)`，图标名与几何全在 §2.5 第 12 档；
    ② **它平时根本不显示**——`updateActiveAndHoverState` 的 alpha 显隐四条件（悬停 / 面板激活 / 弹层开着 /
    `showsHeaderIconsAlways`），这正是无损图带右端零墨迹的原因，也意味着"照 CLion 一模一样"在静止态下**就该什么都不画**；
    ③ 中键那条不是 `DefaultTabs` 的鼠标处理（那 9 条键里没有任何 close 类键，全 platform 扫 `hoverCloseIcon`
    等三个键名零命中，先前的说法作废），而是 `UIUtil.isCloseClick` = 中键**或 Shift+左键**，且标签条与头部空白
    两个落点行为不同（关内容 vs 收整侧，见第 11 档表）。
-   仍未证的只剩两样：`TabList` 与 `DockToolWindowAction` 的图标名与尺寸（按 §2.4 只记名字不提取 SVG），
-   以及"内容自带 top toolbar / SCROLLED_STATE"这两条我们还没有的概念——它们不影响静止态，只影响 hover 态。
+   图标名、几何与钮盒尺寸已由第 12 档补齐（并推翻本档三处：`⋯` 应为竖三点 ⋮、`HideAction` 的图标是一条
+   横杠而不是 `×`、`DockToolWindowAction` 在停靠态压根不显示），成员表以第 12 档为准。仍未证的只剩
+   "内容自带 top toolbar / SCROLLED_STATE"这两条我们还没有的概念——它们不影响静止态，只影响 hover 态。
    落地顺序建议：先把 alpha 显隐这条**语义**建进 skin（静止态零按钮即为正确画面，不需要新令牌），
    再谈 hover 态画几个按钮。
 9. ~~竖条外沿那条 1 像素描边没有出处~~ **已结案（2026-12-15 切片 6b）**：CLion 无损图确认竖条与工具窗口直接相邻、
@@ -988,10 +1049,14 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
        `UIUtil.isCloseClick:1855-1858`（`BUTTON2` 或 `BUTTON1 && shift`），且标签条与头部空白行为不同。
      - 后续拆片（各自要 TDD + 对拍，不并成一坨）：**7a 已完成 ✅**（2026-12-15，把 `drawBottomLine` 的四条件落进
        `dock::skin`：单面板无底线、多面板有、底 dock 恒有；`hasTopToolbar`/滚动两条按 false 并留注释。对拍与
-       取舍见 §2.5"切片 7a 落地与运行时对拍"），**7b** hover 态的
-       alpha 显隐语义（含 `showsHeaderIconsAlways` 的 `scale(120)` 窄条例外），**7c** 鼠标语义（中键/Shift+左键
-       关内容 vs 收整侧、双击最大化、alt 收这块）。缺口 8 剩下的取证只有 `TabList` 与 `DockToolWindowAction`
-       的图标名与尺寸。
+       取舍见 §2.5"切片 7a 落地与运行时对拍"），**7d 已完成 ✅**（2026-12-15，先跳到它：按钮成员的图标名与
+       尺寸取证，纯读源码，见 §2.5 第 12 档），**7b** hover 态的
+       alpha 显隐语义（含 `showsHeaderIconsAlways` 的 `scale(120)` 窄条例外；`ui.ActionButton` 那六条键已核到
+       齐备、`ui.alt` 无覆盖，所以这一片不需要新令牌；另外 Lucide `Minus` 比平台那根横杠明显偏短，画不画
+       自绘横线要在这一片目视判），**7c** 鼠标语义（中键/Shift+左键
+       关内容 vs 收整侧、双击最大化、alt 收这块）。缺口 8 的取证**已由 7d 全部结案**
+       （2026-12-15，图标名 / SVG 几何 / 钮盒 20×18 / 文案键 / 主题覆盖 / gpui-kit 近义字形，见 §2.5 第 12 档），
+       剩下的只有实现。
      - 7a 另留一条**待议**（不是偏差）：平台那 1 像素线不参与布局（`drawHeader` 先铺满 `height` 再在 `height-1`
        画线），我们用 `.pb(HAIRLINE)` 把内容区压到 40 行。要不要让内容区占满 41 行——那会连带把下划线从
        y80..82 推到 y81..83，必须重验——单独一片再定。
@@ -1059,3 +1124,4 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-15 | **M4 切片 6b（竖条外沿描边删除，缺口 9 结案）完成**：第一次拿到 CLion 的**无损**客户区图（`tools/grab_window.py 'clion64.exe'` → `.scratch/clion-lossless-2026-12-15.png`，1384×992），x41 列在 y52..621 连续 **570 行**都是面板底色 #191A1C——竖条与工具窗口直接相邻，没有那条亮线，于是删掉 `chrome::rail::column` 的两条 `border_*_1` 与随之无读者的 `border_color(rail.separator)`（那把键的出处只覆盖格间 24×1 的横线，借来描外沿属于造东西）。同一张图推翻两条旧实测并新登两条缺口：① "CLion 头部 y43..83 含 hairline"量的是**编辑区标签条下沿**（CLion 面板底色与头部带同为 #191A1C，带下沿读不出边界）⇒ 缺口 10（`ToolWindow.Header.borderColor` 到底画在哪，未证前我们的 `border_b_1` 维持现状）；② CLion 新 UI 把工具窗口画成**圆角浮层**，x492..503 露窗口底色 #2E2C2D，我们是直角无缝 ⇒ 缺口 11；另记 y88 那条 #33353B 是文件树选中行块、不是分隔线。TDD：新测试 `the_rail_box_is_exactly_the_stripe_width` 先 RED `42 ≠ 41`，删完转绿；变异两轮——RED 那跑两条 border 俱在先咬左断言，再单独只给右竖条加回 `border_l_1`，红的是 `keyide-rail-right`，两条断言都活着。为此给竖条盒加元素 id `keyide-rail-left`/`keyide-rail-right` 并补 `.test_support()`（光 `.id()` 只成路径中间节点，`find` 报 `missing ElementId`）。机制纠错：`border_b_2()` 探针量到面板头盒高**仍是 41**，证明"边框画在盒内"只在纵轴成立、横轴会撑到 42，两处注释与 §2.5 改成只记现象不写因果（顺带给出缺口 10 的删除影响面：只会换掉第 41 行的颜色）。运行时复验 `.scratch/rail-check.png`：x41 = #191A1C 亮线消失、头部墨迹仍 x53 起、下划线仍 y80..82 从 x41 铺满整格。**73 项单测（+1）** + `fmt --check` + `clippy --all-targets -D warnings` 全绿 |
 | 2026-12-15 | **M4 切片 7（头部带的条件画线与按钮语义取证，缺口 8、10 结案）完成，纯取证不改代码**：把第 10 档留下的两处猜测一次挖到底，出处全在 `_ref/intellij-community/platform/`（commit `7f5226889`）+ 那张 CLion 无损图。① **底边线是条件画**——`UIUtil.drawHeader`（`UIUtil.java:1474-1494`）确实用 `ToolWindow.Header.borderColor` 在 `height-1` 画线，但 `ToolWindowHeader.paintComponent:342-353` 在新 UI 下把它收成四条 OR（`anchor==BOTTOM` / `contentUiType==TABBED` 且内容数 >1 / `hasTopToolbar()` / 内容已滚动），`HideHeaderBottomLine` client property 还能一票否决；CLion 的 Project 面板四条全假，与无损图"带下沿零墨迹"完全一致 ⇒ **缺口 10 既不是键错也不是落点错，是我们少写了一个条件**，`dock::skin` 那条 `border_b_1` 属真偏差。② **头部右端那排不是标签部件而是一条 ActionToolbar**（place `TOOLWINDOW_TITLE`，成员由 `ToolWindowHeader.getChildren:137-171` 现算：TabList + 内容动作 / `closeCurrentContentAction`（仅新 UI 且 `SingleContentLayout`）+ `DockToolWindowAction` / `ShowOptionsAction` / `HideAction`，再受 `HIDE_COMMON_TOOLWINDOW_BUTTONS` 与项目选择器行裁剪），**而且默认不显示**：`InternalDecoratorImpl.updateActiveAndHoverState:1067-1078` 的 alpha 显隐四条件（悬停 / 面板激活 / 弹层开 / `showsHeaderIconsAlways`，后者含 decorator 宽 < `JBUI.scale(120)` 与 AdvancedSettings `ide.always.show.tool.window.header.icons`）⇒ 验收口径从"少画了三样"改成"**静止态一个按钮都不画才对**"。③ **`DefaultTabs` 根本没有 close 类键**——JBUI 里只有 9 条（已列进第 11 档），`hoverCloseIcon` / `closeButtonSize` / `tabsCloseButton` 全 platform 零命中，ManyIslandsDark 与 expUI_dark 连 `DefaultTabs` 段都没有 ⇒ 第 10 档那句"平台侧是 `DefaultTabs.hoverCloseIcon` 一类"作废；中键的真实定义是 `UIUtil.isCloseClick:1855-1858` = `BUTTON2` 或 `BUTTON1 && shiftDown`，且两个落点行为不同：标签条走 `ToolWindowContentUi:537` → `processHide:748-760` 关内容（单内容时退化成 hideWindow），头部空白走 `ToolWindowHeader:231-238`（alt 收这块、否则收整侧）；双击 westPanel 是 `setMaximized` 取反（:254-265）。④ 顺带补上头部工具条边框键 `ToolWindow.Header.toolbarLeftRightInsets` 默认 `insets(0,12,0,8)`（`JBUI.java:1208-1209`，旧 UI 才是 `empty(2,0)`）。结论进 §2.5 **第 11 档**（drawBottomLine 四条件表 / ActionToolbar 成员表 / 鼠标语义表 / "无 close 键"的否定证据）；实现拆成 7a（四条件进 skin）/7b（hover alpha 显隐）/7c（鼠标语义）三片各自 TDD。**未改一行生产代码，73 项单测仍全绿**；剩余缺口 4、5、6、7、11 |
 | 2026-12-15 | **M4 切片 7a（面板头底线改按条件画，缺口 10 实现结案）完成**：那条线从 `border_b_1` 换成**按条件挂载的绝对定位子元素**（`HEADER_LINE_ID` = `panel-header-bottom-line`），盒改用 `.pb(HAIRLINE)` 把最后一行留给它——padding box 含 padding，线仍落在旧 border 那一行，于是带高 41 与已逐像素验过的下划线 y80..82 一并保住。归属查询自建两行：库的 `placement_of_node` 私有、`DockSkin::shared()` 与 `SkinShared::area()` 是 `pub(crate)`，于是用公开的 `DockArea::layout(placement)` + `PaneTree::find_node(node)` 遍历四块区域反查，弱句柄从 `Workspace::new` 的构造闭包 `cx.weak_entity()` 注进渲染器。门 `draws_bottom_line` 只收 M4 能建模的两条（底栏恒真、左/右栏看可见面板数 > 1，中心区另按无损图恒真），`hasTopToolbar`/`SCROLLED_STATE` 按假处理、`HideHeaderBottomLine` 只把真改假故不接，三条都留名在注释。TDD 走满 RED→GREEN：RED 先是两条 E0425（`HEADER_LINE_ID`、模块级 `px`），补上后是断言级失败；三轮变异各只咬该咬的测试（M1/M2 各 2 红、M3 恰 1 红）。运行时对拍 `.scratch/header-7a.png`（干净 `KEYIDE_CONFIG_DIR` 起实例 + `tools/grab_window.py 'debug\keyide.exe'`）：右栏 `Targets` 单面板 y43..83 连续 **41 行 #191A1C 无线**（CLion 无损图左栏 x41..390 在 y41..94 **零** #26282C，同结论）、左栏两格 y83 有线、底栏 y673 有线、中心区 y83 有线，四处线色全等于 CLion 中心区 y83 的 **#26282C**（那边 950 列里 843 个）。顺手钉死一条几何事实：底栏带的第一行 y633 被区域分隔线盖住，与顶栏 y42 同现象——分隔线画在带之上，不是带高不同。**一处取舍记下来**：曾考虑让标签内容区占满 41 行以更贴 Swing 的"线不参与布局"，但那会把下划线推到 y81..83，等于把第二处未验证改动混进本片，故只留作待议项。**77 项单测（+4）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿**；剩余缺口 4、5、6、7、8、11（8 的机制已结案，只剩实现） |
+| 2026-12-15 | **M4 切片 7d（头部工具条成员的图标名与尺寸取证）完成，纯取证不改代码**：把缺口 8 剩下的最后一层挖到底，每枚待画按钮凑齐（图标名 / SVG 几何 / 钮盒 / 源码行号）四元组，结论进 §2.5 **第 12 档**。四条更正最有价值：① `ShowOptionsAction` 的图标是 **竖三点 ⋮**（`AllIcons.Actions.More` = `expui/general/moreVertical.svg`，三枚 `r=1` 点 @cy 3/8/13），第 11 档记的 `⋯` 方向错了；② `HideAction` 的 `AllIcons.General.HideToolWindow` = `expui/general/hide.svg` 是**一条居中横杠**（x1.5..14.5、粗 1、两端圆头），不是先前按"关闭钮"直觉记的 `×`——这条顺带让 `x.svg` 变成不需要（它也不在 gpui-kit 默认 107 枚包里）；③ `DockToolWindowAction`（`OpenInToolWindow`，框 + 左下箭头）**只在 `FLOATING \|\| WINDOWED` 才 enabledAndVisible**（`DockToolWindowAction.java:46-51`），停靠态压根不画，M4 不必为它备字形；④ `TabList` 虽然任何分支都挂进成员，但 `update()` 按 `MorePopupAware.canShowMorePopup()` 关可见性——静止无隐藏标签时同样不现形。机制侧补两条：`commonActionsGroup` 是 `DefaultActionGroup` 且 `isPopup()` 默认假 ⇒ 成员**平铺**而非收成齿轮，`IS_DISABLE_GROUP_IF_EMPTY` 让子项全隐时整组消失，所以常规一握只可能看见 ⋮ 与横杠两枚；钮盒 20×18 = 16×16 图标 + `ActionButtonBorder({2},{1})`，`minimumButtonSize` 因本路径不调 `setMiniMode` 而停在 0×0（22×22 那条默认不参与），钮间距 4、整条边框 `insets(0,12,0,8)`。陷阱记档：`AllIcons.load()` 第三个整数是 **flags 不是尺寸**（曾误读）。主题侧确认 ManyIslandsDark 无 `toolbarLeftRightInsets`/`Button.DefaultIconsSize`/`ToolBar` 段 ⇒ 数值全走代码与 SVG，本片**不需要新令牌**；hover 态要用的 `ui.ActionButton` 六条键已在、`ui.alt` 无 ActionButton 覆盖，7b 的料齐了。Lucide 近义核对（§2.4 边界：不提取 JetBrains 的 SVG）：`ChevronDown`（默认包第 22 行）与 `EllipsisVertical`（第 36 行）几何接近可直接用，`Minus`（第 65 行）比平台横杠明显偏短、留 7b 目视判是否自绘，`OpenInToolWindow` 无同形且 M4 用不上。另用无损图复核静止态口径：左栏头部带 x41..492 在 y48..79 **零墨迹**，`updateActiveAndHoverState:1068` 四条件那一刻全假 ⇒ 本档数值是 hover/激活态的画法。顺手修掉第 11 档构造参数含糊：`ActionToolbarImpl` 第三个 `true` 是 `horizontal`。**未改一行生产代码，77 项单测 + `fmt --check` + `clippy --all-targets -D warnings` 全绿**；剩余缺口 4、5、6、7、8（只剩实现）、11 |
