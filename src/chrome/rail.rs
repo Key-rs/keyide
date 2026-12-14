@@ -11,6 +11,7 @@
 //! （`BOTTOM -> if (isSplit) right else left`），并用 2026-12-14 的 CLion 截图实测复核：
 //! 左竖条 y768..1047 有 7 个按钮、间距 40，而底部工具窗口左侧没有横条。
 
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
@@ -40,6 +41,11 @@ pub fn right_rail(area: &Entity<DockArea>, window_active: bool, cx: &App) -> imp
     column(area, DockPlacement::Right, None, window_active, cx)
 }
 
+/// 竖条盒自己的元素 id。渲染路径用不上，是给测试量盒宽留的落点
+/// （见 `the_rail_box_is_exactly_the_stripe_width`）。
+const RAIL_LEFT_ID: &str = "keyide-rail-left";
+const RAIL_RIGHT_ID: &str = "keyide-rail-right";
+
 fn column(
     area: &Entity<DockArea>,
     top: DockPlacement,
@@ -49,21 +55,26 @@ fn column(
 ) -> impl IntoElement {
     let rail = theme::stripe(cx, window_active);
     let state = area.read(cx);
-    let strip = match top {
-        DockPlacement::Left => div().flex().flex_col().border_r_1(),
-        DockPlacement::Right => div().flex().flex_col().border_l_1(),
-        // 中心区没有竖条，底部区归左竖条；走到这一支说明调用方把区域填错了。
-        DockPlacement::Bottom | DockPlacement::Center => div().flex().flex_col(),
-    }
-    .bg(rail.background)
-    .border_color(rail.separator);
+    // 竖条外沿**不描边**：CLion 的竖条与工具窗口直接相邻——无损抓图里 x41 就是面板底色
+    // #191A1C，从 y52 连续 570 行没有一条亮线。先前这里借 `ToolWindow.Stripe.separatorColor`
+    // 描了一像素外沿，那把键的出处只覆盖格与格之间 24×1 的横线；而且这一格上边框画在盒外，
+    // 竖条实测被撑成 42 宽、整块停靠区跟着右移 1 像素（见 `the_rail_box_is_exactly_the_stripe_width`；
+    // 纵轴上的面板头相反，那条底边框是吃进盒内的，见 `dock::skin`）。
+    let strip = div().flex().flex_col().bg(rail.background);
 
     let strip = render(strip, slots(top), rail, state, cx);
-    match bottom {
+    let strip = match bottom {
         // 中间那根弹簧把下组顶到竖条末端，CLion 的底部按钮贴着状态栏上沿排。
         Some(bottom) => render(strip.child(div().flex_1()), slots(bottom), rail, state, cx),
         None => strip,
-    }
+    };
+    strip
+        .id(match top {
+            DockPlacement::Left => RAIL_LEFT_ID,
+            DockPlacement::Right => RAIL_RIGHT_ID,
+            DockPlacement::Bottom | DockPlacement::Center => RAIL_LEFT_ID,
+        })
+        .test_support()
 }
 
 /// 竖条上一格画什么：按钮格子，还是分隔线格子。
@@ -203,6 +214,61 @@ fn cell(kind: PanelKind, rail: &Stripe, area: &DockArea, cx: &App) -> Option<imp
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::test::TestWindowExt;
+    use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Render, TestAppContext, size};
+
+    /// 只装一条竖条的最小窗口。生产入口是 `Workspace`，但这条契约只要"竖条在窗口里画过一帧"。
+    struct RailHarness {
+        area: Entity<DockArea>,
+    }
+
+    impl Render for RailHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_row()
+                .child(left_rail(&self.area, true, cx))
+                .child(div().flex_1())
+                .child(right_rail(&self.area, true, cx))
+        }
+    }
+
+    fn open_rails(cx: &mut TestAppContext) -> AnyWindowHandle {
+        cx.update(crate::app::init);
+        let mut area = None;
+        let window = cx.open_window(size(px(900.), px(600.)), |window, cx| {
+            let this = cx.new(|cx| {
+                DockArea::new(
+                    "rail-test",
+                    Some(crate::dock::persistence::LAYOUT_VERSION),
+                    window,
+                    cx,
+                )
+            });
+            area = Some(this);
+            RailHarness {
+                area: area.take().expect("上面刚建好"),
+            }
+        });
+        window.into()
+    }
+
+    #[gpui_kit::test]
+    fn the_rail_box_is_exactly_the_stripe_width(cx: &mut TestAppContext) {
+        // 盒宽必须等于令牌宽度：外沿加一条 border 就把它撑成 42，整块停靠区跟着右移 1 像素，
+        // 而 CLion 的竖条与工具窗口是直接相邻的（无损图 x41 = 面板底色，没有亮线）。
+        let handle = open_rails(cx);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let want = f32::from(crate::theme::stripe(cx, window.is_window_active()).width);
+            for id in [RAIL_LEFT_ID, RAIL_RIGHT_ID] {
+                let got = f32::from(window.find(id).bounds().size.width);
+                assert_eq!(got, want, "{id} 的盒宽被描边撑大了");
+            }
+        })
+        .unwrap();
+    }
 
     #[test]
     fn the_separator_takes_a_slot_of_its_own() {

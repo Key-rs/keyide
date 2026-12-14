@@ -157,8 +157,9 @@ impl TabGroupRenderer for KeyideTabGroup {
             .flex()
             .items_center()
             .bg(tokens.background)
-            // 41 高的带子含底沿那条 hairline：实测头部占 y43..83 整 41 行，而描边就在 y83。
-            // taffy 默认 border-box，所以 `h(41)` + `border_b_1` 加起来才是 41，不是 42。
+            // 41 高的带子含底沿那条 hairline：实测头部占 y43..82 填充 + y83 描边。`h(41)` 配 1 像素
+            // 甚至 2 像素底边框，量到的盒高都还是 41，所以这条边框画在盒内——与横轴上的竖条相反，
+            // 见 `chrome::rail::column`。
             .border_b_1()
             .border_color(tokens.border);
 
