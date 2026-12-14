@@ -1,0 +1,245 @@
+//! 根视图：把标题栏、边缘竖条、停靠区、状态栏拼成一个窗口，并负责布局存档的读写时机。
+//!
+//! 布局内容本身在 `dock::layout`，存档细节在 `dock::persistence`，这里只管
+//! "什么时候读、什么时候写、读坏了怎么办"。
+
+use std::time::Duration;
+
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
+use gpui_kit::{
+    App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, Styled as _, Task, Window, div,
+};
+
+use crate::chrome;
+use crate::dock::{self, layout, locator, persistence};
+
+/// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
+const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
+
+/// 主停靠区的标识与版本。版本改动见 CONVENTIONS.md §5。
+const DOCK_AREA_ID: &str = "keyide-main";
+
+pub struct Workspace {
+    /// 根节点自己的焦点位。`Window::dispatch_action` 从**当前焦点节点**往上冒泡，
+    /// 没有焦点时只走 dispatch tree 的根，挂在后代的 `on_action` 一律收不到；
+    /// 建窗时若窗口没有焦点就落在这里，竖条和快捷键才有稳定的落点。
+    focus_handle: FocusHandle,
+    dock_area: Entity<DockArea>,
+    last_saved: Option<DockAreaState>,
+    /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
+    _save_task: Option<Task<()>>,
+}
+
+impl Workspace {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus_handle = cx.focus_handle();
+        let (dock_area, skin) =
+            DockSkin::dock_area(DOCK_AREA_ID, Some(persistence::LAYOUT_VERSION), window, cx);
+        skin.set_close_button_visible(true, cx);
+        // 标签条上的"收起相邻停靠区"箭头是 gpui-kit 自加的入口，CLion 没有这个东西——
+        // 开合一律走边缘竖条（PLAN §2.1），所以关掉它。
+        skin.set_toggle_button_visible(false, cx);
+
+        cx.subscribe_in(
+            &dock_area,
+            window,
+            |this, dock_area, event: &DockEvent, window, cx| {
+                if matches!(event, DockEvent::LayoutChanged) {
+                    this.schedule_save(dock_area, window, cx);
+                    // 竖条按钮的选中态要看侧栏实际开合与当前标签，布局一变就得重画。
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+
+        cx.on_app_quit({
+            let dock_area = dock_area.clone();
+            move |_, cx| {
+                let state = dock_area.read(cx).dump(cx);
+                cx.background_executor().spawn(async move {
+                    if let Err(err) = persistence::save(&state) {
+                        eprintln!("keyide: 退出前保存布局失败: {err}");
+                    }
+                })
+            }
+        })
+        .detach();
+
+        Self::install_layout(&dock_area, window, cx);
+        // 装载布局时停靠区可能已经把焦点交给某块面板；只有窗口空着才补上根焦点。
+        if window.focused(cx).is_none() {
+            window.focus(&focus_handle, cx);
+        }
+
+        Self {
+            focus_handle,
+            dock_area,
+            last_saved: None,
+            _save_task: None,
+        }
+    }
+
+    /// 有存档就用存档，没有或坏了就退回默认布局，两种降级都要让用户看见。
+    fn install_layout(dock_area: &Entity<DockArea>, window: &mut Window, cx: &mut Context<Self>) {
+        let state = match persistence::load() {
+            persistence::LoadOutcome::Missing => {
+                layout::apply_default(dock_area, window, cx);
+                return;
+            }
+            persistence::LoadOutcome::Corrupt(reason) => {
+                Self::notify_later(
+                    format!("布局存档不可用，已退回默认布局（{reason}）"),
+                    window,
+                    cx,
+                );
+                layout::apply_default(dock_area, window, cx);
+                return;
+            }
+            persistence::LoadOutcome::Current(state) => state,
+            persistence::LoadOutcome::Stale(state) => {
+                // 旧数据先照常加载，再问要不要重置；用户选"保留"就不动它（CONVENTIONS.md §5）。
+                Self::ask_reset_or_keep(dock_area, window, cx);
+                state
+            }
+        };
+
+        let result = dock_area.update(cx, |area, cx| area.load(state, window, cx));
+        if result.is_err() {
+            // `load` 中途失败会留下半套布局，重建一遍是唯一可靠的恢复手段。
+            Self::notify_later("恢复布局失败，已退回默认布局".to_string(), window, cx);
+            layout::apply_default(dock_area, window, cx);
+        }
+    }
+
+    /// 存档版本比程序旧时的二选一。默认按钮是危险操作，所以用 `Danger` 样式。
+    fn ask_reset_or_keep(
+        dock_area: &Entity<DockArea>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dock_area = dock_area.clone();
+        Self::defer(window, cx, move |window, cx| {
+            window.open_alert_dialog(cx, move |alert, _, cx| {
+                // 构建闭包是 `Fn`：浮层重建时它会再跑一遍，所以每次都要递一份新的句柄。
+                let dock_area = dock_area.clone();
+                alert
+                    .icon(Icon::new(IconName::CircleAlert).text_color(cx.theme().warning))
+                    .title("默认布局已经更新")
+                    .description("存档的布局版本比当前程序旧。\n重置会丢弃现有布局改动，保留则继续用旧存档。")
+                    .confirm()
+                    .ok_text("重置为默认布局")
+                    .ok_variant(ButtonVariant::Danger)
+                    .cancel_text("保留旧布局")
+                    .on_ok(move |_, window, cx| {
+                        layout::apply_default(&dock_area, window, cx);
+                        true
+                    })
+            });
+        });
+    }
+
+    /// 通知层的降级提示。
+    fn notify_later(message: String, window: &mut Window, cx: &mut Context<Self>) {
+        eprintln!("keyide: {message}");
+        Self::defer(window, cx, move |window, cx| {
+            window.push_notification(Notification::warning(message), cx);
+        });
+    }
+
+    /// 浮层要排到首帧之后：`open_window` 是在本视图构造完之后才装上 Root 的，
+    /// 构造期直接开对话框或通知会撞上缺失 Root 的断言。
+    fn defer(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Window, &mut App) + 'static,
+    ) {
+        window.defer(cx, f);
+    }
+
+    /// 竖条按钮与快捷键走的是同一件事：按 CLion 的语义展开/收起并聚焦这一块面板。
+    fn on_focus_tool_window(
+        &mut self,
+        action: &dock::FocusToolWindow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = action.0;
+        let placement = layout::placement_of(kind);
+        let decision = {
+            let area = self.dock_area.read(cx);
+            dock::click_semantics(
+                area.is_dock_open(placement),
+                locator::is_active(area, kind, cx),
+            )
+        };
+
+        self.dock_area.update(cx, |area, cx| match decision {
+            dock::Click::Collapse => area.toggle_dock(placement, window, cx),
+            dock::Click::Activate => locator::reveal(area, kind, window, cx),
+        });
+    }
+
+    fn schedule_save(
+        &mut self,
+        dock_area: &Entity<DockArea>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dock_area = dock_area.clone();
+        self._save_task = Some(cx.spawn_in(window, async move |this, window| {
+            window.background_executor().timer(SAVE_DEBOUNCE).await;
+
+            // 写盘放在 update_in 里：失败时手上正好有 `&mut Window`，
+            // 能把坏消息直接推到通知层，不用为此多存一份窗口句柄。
+            let result = this.update_in(window, |this, window, cx| {
+                let state = dock_area.read(cx).dump(cx);
+                if this.last_saved.as_ref() == Some(&state) {
+                    return;
+                }
+                this.last_saved = Some(state.clone());
+                if let Err(err) = persistence::save(&state) {
+                    eprintln!("keyide: 保存布局失败: {err}");
+                    window.push_notification(
+                        Notification::warning(format!("布局存档写入失败：{err}")),
+                        cx,
+                    );
+                }
+            });
+
+            // 只有实体随窗口一起释放才会失败：那时既没地方弹通知，也没人看得见。
+            if let Err(err) = result {
+                eprintln!("keyide: 布局落盘任务未能执行: {err}");
+            }
+        }));
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
+        div()
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::on_focus_tool_window))
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(chrome::title_bar::title_bar(None))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_row()
+                    .child(chrome::rail::left_rail(&self.dock_area, cx))
+                    .child(div().flex_1().min_w_0().child(self.dock_area.clone()))
+                    .child(chrome::rail::right_rail(&self.dock_area, cx)),
+            )
+            .child(chrome::status_bar::status_bar(cx))
+    }
+}
