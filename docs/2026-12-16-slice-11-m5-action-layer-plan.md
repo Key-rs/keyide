@@ -1627,37 +1627,54 @@ mod tests {
         // 而 `rules.rs:11-15` 把"调用方裁完可见性必须在产出端再去一次重"写成 `tidy` 的**前置条件**，
         // 本片是第一个接这条前置条件的调用方——不合成一份"裁完才出现连续分隔线"的输入，
         // `tree.rs` 的第二次整理整段删掉也全绿。
-        // 造法：两条条目，A 的位集含 MainMenu+ActionSearch，B 只含 MainMenu；组 = [Sep, A, Sep, B, Sep]。
-        // 在 `Place::ActionSearch` 上算 ⇒ B 被 `present().visible` 裁掉 ⇒ 剩 [Sep, A, Sep, Sep]，
-        // 产出端必须并尾、去首，得到 [A]。
+        // 造法：三条条目，甲/丙的位集含 MainMenu+ActionSearch，乙只含 MainMenu；组 = [甲, Sep, 乙, Sep, 丙]。
+        // 输入层 `rules::tidy` 对这份序列无事可做（无首尾线、无连续线）；在 `Place::ActionSearch` 上算
+        // ⇒ 乙被 `present().visible` 裁掉 ⇒ 剩 [甲, Sep, Sep, 丙]，**两条相邻分隔线**。产出端必须并成一条，
+        // 期望 `["甲","|","丙"]`；不并则 `["甲","|","|","丙"]` 立刻红。这才是第二次整理唯一的存在理由。
         let a = ActionId::new("Tide.A");
         let b = ActionId::new("Tide.B");
+        let c = ActionId::new("Tide.C");
         cx.update(|cx| {
             let mut registry = action::ActionRegistry::default();
             registry.register(a.clone(), Entry::stub("甲", &[Place::MainMenu, Place::ActionSearch]));
             registry.register(b.clone(), Entry::stub("乙", &[Place::MainMenu]));
+            registry.register(c.clone(), Entry::stub("丙", &[Place::MainMenu, Place::ActionSearch]));
             registry
                 .contribute(Group::new(
                     ActionId::new("TideMenu"),
                     "整理(T)",
                     true,
                     vec![
-                        Member::Separator,
                         Member::Action(a),
                         Member::Separator,
                         Member::Action(b),
                         Member::Separator,
+                        Member::Action(c),
                     ],
                 ))
                 .unwrap();
             cx.set_global(registry);
         });
         cx.read(|cx| {
+            // 前提：输入层确实没有首尾/连续线，否则"第二次整理"的功劳会被第一次抢走。
+            let raw = tree(Place::MainMenu, cx);
+            let Node::Submenu { children: full, .. } = &raw[0] else {
+                panic!("整理(T) 该是子菜单，实测: {:?}", names(&raw))
+            };
+            assert_eq!(
+                names(full),
+                vec!["甲".to_string(), "|".to_string(), "乙".to_string(), "|".to_string(), "丙".to_string()],
+                "MainMenu 上三条都在、两条分隔线分开——这条先钉住输入形状"
+            );
             let nodes = tree(Place::ActionSearch, cx);
             let Node::Submenu { children, .. } = &nodes[0] else {
                 panic!("整理(T) 该是子菜单，实测: {:?}", names(&nodes))
             };
-            assert_eq!(names(children), vec!["甲".to_string()], "裁掉乙之后首尾与连续分隔线都要并掉");
+            assert_eq!(
+                names(children),
+                vec!["甲".to_string(), "|".to_string(), "丙".to_string()],
+                "裁掉乙之后那两条相邻分隔线必须并成一条（产出端第二次整理）"
+            );
         });
     }
 
