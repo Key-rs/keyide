@@ -75,9 +75,9 @@ pub enum Kind {
 pub struct Entry {
     pub text: SharedString,
     /// 图标名。常驻条这条路用不上（`OwnedMenuItem::Action` 没有 icon 字段，
-    /// gpui-0.3.0 `src/platform/app_menu.rs:261-278`），字段留着是给汉堡/工具栏投影用的。
+    /// gpui-0.3.0 `src/platform/app_menu.rs:261-277`），字段留着是给汉堡/工具栏投影用的。
     /// 本片只写不读 ⇒ 按 `src/plugin/mod.rs:49` 的既有做法显式放行，不删缝。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 缝留给汉堡/工具栏投影（切片 12）
     pub icon: Option<SharedString>,
     pub places: &'static [Place],
     pub kind: Kind,
@@ -360,6 +360,83 @@ mod tests {
             );
             assert!(r.groups().is_empty(), "失败的组不该留在表里");
             cx.set_global(r);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn contribute_recurses_into_a_child_group_and_names_the_unknown_id(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut r = ActionRegistry::default();
+            // 未登记的 id 埋在子组里：平铺那例一次进不了 `first_unknown` 的递归分支，专测它。
+            let failure = r.contribute(Group::new(
+                ActionId::new("FileMenu"),
+                "文件(F)",
+                true,
+                vec![Member::Group(Group::new(
+                    ActionId::new("NewDir"),
+                    "新建(N)",
+                    true,
+                    vec![
+                        Member::Separator,
+                        Member::Action(ActionId::new("GhostDeep")),
+                    ],
+                ))],
+            ));
+            let message = failure.expect("子组里的未登记 id 也要检出");
+            assert!(
+                message.contains("GhostDeep"),
+                "原因里要点名那个 id，实际是：{message}"
+            );
+            assert!(r.groups().is_empty(), "检出的组不该留在表里");
+            cx.set_global(r);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn contribute_lands_a_fully_registered_group_on_the_top_level(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut r = ActionRegistry::default();
+            let registered = r.register(
+                ActionId::new("Exit"),
+                Entry::stub("退出(X)", &[Place::MainMenu]),
+            );
+            assert!(registered.is_none());
+            let group = Group::new(
+                ActionId::new("FileMenu"),
+                "文件(F)",
+                true,
+                vec![Member::Separator, Member::Action(ActionId::new("Exit"))],
+            );
+            assert!(r.contribute(group.clone()).is_none(), "子项全登记就该收下");
+            assert_eq!(r.groups().len(), 1, "收下的组要落到顶层");
+            assert_eq!(r.groups()[0].id, group.id, "落的正是这一棵");
+            cx.set_global(r);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_live_entry_asks_its_enabled_closure_instead_of_hardcoded_true(cx: &mut TestAppContext) {
+        // `Entry::live` 把 enabled 写死成恒真闭包，光靠正向断言分不出"跑了闭包"与"直接返回 true"，
+        // 故这里绕过构造函数直接拼一行 Live 让闭包回假（构造函数签名不动，11·2/11·4 照现签名抄表）。
+        with_registry(cx, |r| {
+            r.register(
+                ActionId::new("Gated"),
+                Entry {
+                    text: "受控".into(),
+                    icon: None,
+                    places: &[Place::MainMenu],
+                    kind: Kind::Live {
+                        make: Rc::new(|| Box::new(Probe)),
+                        enabled: Rc::new(|_| false),
+                    },
+                },
+            );
+        });
+        cx.read(|cx| {
+            let p = present(ActionId::new("Gated"), Place::MainMenu, cx);
+            assert!(!p.enabled, "enabled 闭包必须真的被调用");
+            assert_eq!(p.text, "受控", "同一行的其余字段不受影响");
+            assert!(p.visible, "places 命中就该可见");
         });
     }
 }

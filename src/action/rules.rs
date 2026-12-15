@@ -1,6 +1,7 @@
 //! 平台译形规则：内核的组树到载体可见形态之间那层纯改写（spec §5 第 2 步）。
 //!
-//! 出处：`ActionUpdater.kt:853-863`（空组与无可见子项）、`Utils.kt:803-836`（分隔线）。
+//! 出处：分隔线两条——`ActionUpdater.kt:853-863`（`removeUnnecessarySeparators`）与
+//! `Utils.kt:803-836`（`filterInvisible`）；空组置灰一条——`ActionUpdater.kt:470-500`。
 //!
 //! 三条规则在本片只有测试读点，真正的调用方是 11·5 的投影（`tree()` 里 tidy 裁分隔线、
 //! group_enabled 定组的灰态）——逐条放行，不用模块级属性（计划 §全局约束）。
@@ -8,6 +9,10 @@
 use crate::action::{Group, Member};
 
 /// 去掉首、尾、连续的分隔线。返回引用：成员树只在启动时建一次，投影阶段零克隆。
+///
+/// 前置条件：`tidy` 只看成员树、不看可见性。调用方若先 `tidy` 再按位裁可见性
+/// （`present(..).visible`），裁完必须在产出端再去一次首/连续/尾重——被裁掉的可见项
+/// 会把原本分开的两条线连成一条，或在头尾留下孤线。计划 11·5 的 `build_members` 正是这么做的。
 #[allow(dead_code)] // 缝留给 11·5
 pub fn tidy(members: &[Member]) -> Vec<&Member> {
     let mut out: Vec<&Member> = Vec::with_capacity(members.len());
@@ -34,10 +39,18 @@ pub fn has_content(members: &[Member]) -> bool {
 
 /// 组的可用态——**只看内容，不看子项是否全灰**。
 ///
-/// 平台那条"无可用子项则组 disable"我们**故意不译**：本切片的表以 Stub 为主，
-/// `FileMenu` 今天 20 行全是灰的，按平台语义整组置灰 ⇒ 菜单点不开 ⇒ 与 spec §1
-/// "差出来的那些项照样画出来、恒灰"直接冲突。等 11·4 之后有真可用项了，再按
-/// `ActionUpdater.kt:853-863` 补这条；`Group::popup` 字段已经留着，判定只多一个 AND。
+/// 平台那条规则我们**故意不译**，且它的形状要先说准（`ActionUpdater.kt:470-500` 实测）：
+/// 置灰走的是**可见性轴**——`if (!performOnly && !hasVisible && disableEmpty) presentation.setEnabled(false)`
+/// （`:493-495`），而 `disableEmpty` 还要 `isPopup && !skipChecks && presentation.isDisableGroupIfEmpty`
+/// （`:470`）；"子项全不可用"那个 `!hasEnabled` 命中的是 **hide** 分支
+/// （`:500` 的 `!hasEnabled && hideDisabled || !hasVisible && hideEmpty`），不是 disable。
+/// 本切片的表以 Stub 为主，`FileMenu` 今天 20 行全是灰的，若照"子项全不可用"把整组置灰
+/// 乃至隐藏 ⇒ 菜单点不开 ⇒ 与 spec §1"差出来的那些项照样画出来、恒灰"直接冲突。
+///
+/// 因此将来真要对齐平台，**不是在这里再加一个 AND**：`hasVisible`/`hasEnabled` 都得按 `place`
+/// 拿 `cx` 逐个算子项呈现，而本函数只拿得到 `&Group`。等 11·4 之后有真可用项了，按
+/// `ActionUpdater.kt:470-500` 补这条 ⇒ 换签名接上 `place` 与 `cx`；`Group::popup` 对应平台的
+/// `isPopup`，字段已经留着。
 #[allow(dead_code)] // 缝留给 11·5
 pub fn group_enabled(group: &Group) -> bool {
     has_content(&group.children)
@@ -46,7 +59,8 @@ pub fn group_enabled(group: &Group) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::{ActionId, Group, Member};
+    // `super::*` 已经把 `Group`、`Member` 带进来了（它们是本模块顶部的私有导入），这里只补主键。
+    use crate::action::ActionId;
 
     fn a(name: &str) -> Member {
         Member::Action(ActionId::new(name))
