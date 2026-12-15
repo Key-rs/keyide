@@ -253,6 +253,7 @@ mod tests {
     use crate::plugin::PanelName;
     use gpui_kit::TestAppContext;
     use gpui_kit::test::TestWindowExt;
+    use gpui_kit::{Rgba, size};
 
     #[gpui_kit::test]
     fn the_editor_panel_takes_the_token_strip_band(cx: &mut TestAppContext) {
@@ -279,5 +280,115 @@ mod tests {
         let lines: Vec<&str> = SAMPLE_SOURCE.split('\n').collect();
         assert_eq!(lines.len(), 17);
         assert_eq!(lines[CARET_ROW as usize], "");
+    }
+
+    #[gpui_kit::test]
+    fn the_editor_chip_lands_on_the_measured_box(cx: &mut TestAppContext) {
+        // 实测环 x503..596 × y49..76 = 94×28，距带左缘 5、距带上缘 6（spec §2.1）。
+        // 带 1px 描边后外框仍是 94×28（Taffy 边框含在尺寸里）——若断出 96，说明这条假设不成立，
+        // 用 w(chip_width - 2*CHIP_BORDER) 修正写法并在此注释记一笔，令牌值不动。
+        let handle = open(cx, &[PanelName("editor")]);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let tokens = crate::theme::editor(cx).clone();
+            let band = window.find(STRIP_ID).bounds();
+            let chip = window.find(CHIP_ID).bounds();
+            assert_eq!(f32::from(chip.size.width), f32::from(tokens.chip_width));
+            assert_eq!(f32::from(chip.size.height), f32::from(tokens.chip_height));
+            assert_eq!(
+                f32::from(chip.origin.x - band.origin.x),
+                f32::from(tokens.chip_left)
+            );
+            assert_eq!(
+                f32::from(chip.origin.y - band.origin.y),
+                f32::from(tokens.chip_margin)
+            );
+            // 闭合式：上下留白 6+6 + chip 28 + 下沿线 1 = 带高 41（1 是 HAIRLINE 的行数）。
+            assert_eq!(
+                f32::from(tokens.chip_margin) * 2.0 + f32::from(tokens.chip_height) + 1.0,
+                f32::from(tokens.tab_strip_height)
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_gutter_separator_marks_the_token_column(cx: &mut TestAppContext) {
+        let handle = open(cx, &[PanelName("editor")]);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let want = f32::from(crate::theme::editor(cx).gutter_width);
+            let content = window.find(CONTENT_ID).bounds();
+            let line = window.find(SEPARATOR_ID).bounds();
+            assert_eq!(f32::from(line.origin.x - content.origin.x), want);
+            assert_eq!(f32::from(line.size.width), 1.0);
+            assert_eq!(f32::from(line.size.height), f32::from(content.size.height));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_editor_line_pitch_lands_on_the_token(cx: &mut TestAppContext) {
+        // 不走 dock 夹具：`update_window` 的闭包首参是 `AnyView`（test_context.rs:94），
+        // 拿不到带类型的 EditorPanel，所以照 skin.rs 夹具捕获 area 的同一手法，
+        // 用宿主根视图把面板实体捕获出来再读布局探针。
+        cx.update(crate::app::init);
+        struct Host(Entity<EditorPanel>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+        let facts = PanelFacts {
+            name: PanelName("editor"),
+            title: "编辑区",
+            hint: "",
+            closable: false,
+        };
+        let mut panel = None;
+        let window = cx.open_window(size(px(900.), px(600.)), |_, cx| {
+            let this = cx.new(|cx| EditorPanel::new(facts, cx));
+            panel = Some(this.clone());
+            Host(this)
+        });
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+        })
+        .unwrap();
+        let pitch = cx.read(|app| {
+            panel
+                .expect("窗口建好后实体必须已捕获")
+                .read(app)
+                .state
+                .clone()
+                .expect("render 后 EditorState 必须已建")
+                .read(app)
+                .line_height()
+        });
+        assert_eq!(pitch.map(f32::from), Some(22.0), "行距必须落在实测 22 上");
+    }
+
+    #[gpui_kit::test]
+    fn the_editor_surface_is_injected_into_the_highlight_theme(cx: &mut TestAppContext) {
+        // open_in 走 app::init，apply_editor_surface 已经跑过；直接查全局主题快照。
+        let handle = open(cx, &[PanelName("editor")]);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let tokens = crate::theme::editor(cx);
+            let style = &gpui_kit::component::Theme::global(cx).highlight_theme.style;
+            assert_eq!(
+                Rgba::from(style.editor_active_line.expect("光标行色未注入")),
+                Rgba::from(tokens.caret_row_bg)
+            );
+            assert_eq!(
+                Rgba::from(style.editor_background.expect("编辑区底色未注入")),
+                Rgba::from(crate::theme::header(cx).panel_background)
+            );
+            assert_eq!(
+                Rgba::from(style.editor_foreground.expect("代码前景未注入")),
+                Rgba::from(tokens.code_text)
+            );
+        })
+        .unwrap();
     }
 }
