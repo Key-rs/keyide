@@ -1103,6 +1103,7 @@ git commit -m "feat(keyide): 集中键位表接管派发（切片 11·3）"
 **Files:**
 - Create: `src/action/views.rs`
 - Modify: `src/action/mod.rs`（`pub mod views;` + `install` 里插一步）、`src/action/catalog.rs`（删三条 `Activate*ToolWindow` 条目，**并同步那三处仍按删前形状写死的断言**，见 Step 3 末）
+- Modify: `src/action/keymap.rs`（测试模块末尾补一条整表命中层守卫，见 Step 3 末的 n1）
 - Test: `src/action/views.rs` 底部
 
 **Interfaces:**
@@ -1453,6 +1454,30 @@ pub fn install(cx: &mut App) {
 
 3. `catalog.rs:346-381` 的 `the_three_live_rows_make_their_dock_actions`：这条走的是 `install` 之后的全局注册表，**不用改**——11·4 之后它恰好变成"现算出来的条目带着对的面板载荷"的集成证明。只把开头注释里"表里唯一那三条真动作"改成"三条键位指向的动作由视图层现算"，免得下片读的人以为 catalog 里还手写着一份。
 
+**顺带补 11·3 复审遗留的 n1**（`src/action/keymap.rs` 测试模块末尾加一条，6~10 行）：复审者实测把 `install` 的循环改成 `.filter(|b| b.keystrokes != "alt-f12")`（表不变、静默少绑一行）之后，**整个 136 条套件全绿**——因为五行里只有 `alt-1` 与 `shift-escape` 有命中层断言。本片正要消费 `bindings()`，把这段守卫一起补齐：
+
+```rust
+    #[gpui_kit::test]
+    fn every_row_in_the_table_reaches_the_keymap(cx: &mut TestAppContext) {
+        // 整表快照钉的是"表写了什么"；"表有没有整条交给 gpui"还得看命中层。
+        // 今天只有 alt-1 / shift-escape 两格有断言，静默少绑一行没人管（11·3 复审 n1，控制者已复现）。
+        cx.update(crate::app::init);
+        cx.read(|cx| {
+            for binding in bindings() {
+                let hits =
+                    cx.all_bindings_for_input(&[Keystroke::parse(binding.keystrokes).unwrap()]);
+                assert!(
+                    !hits.is_empty(),
+                    "键位 {} 没进 keymap：install 是不是漏了这行",
+                    binding.keystrokes
+                );
+            }
+        });
+    }
+```
+
+> 这条与已有的两条精确断言**不重复**：`alt_1_resolves_to_focus_tool_window` 比的是载荷对不对、`shift_escape_reaches_...` 比的是没被 mapper 折掉，这条比的是"五行一行都没漏"。写完自己复现一次那个 filter 变异（改完必须红，然后还原并确认 `git status` 干净），把原文 `test result:` 贴进报告。
+
 - [ ] **Step 4: 跑三门禁**
 
 Run: `rustup run 1.100.0 cargo fmt --all && rustup run 1.100.0 cargo fmt --all -- --check && rustup run 1.100.0 cargo clippy --all-targets -- -D warnings && rustup run 1.100.0 cargo test`
@@ -1461,7 +1486,7 @@ Expected: 全绿。特别确认 Task 11·3 的"每条键位都指向 Live 条目
 - [ ] **Step 5: 提交**
 
 ```bash
-git add src/action/views.rs src/action/mod.rs src/action/catalog.rs
+git add src/action/views.rs src/action/mod.rs src/action/catalog.rs src/action/keymap.rs
 git commit -m "feat(keyide): 窗口菜单成员改由面板注册表现算（切片 11·4）"
 ```
 
@@ -1476,6 +1501,11 @@ git commit -m "feat(keyide): 窗口菜单成员改由面板注册表现算（切
 - Modify: `src/workspace.rs`（持字段 + `src/workspace.rs:263` 传参）
 - Modify: `src/action/mod.rs`（`pub mod tree; pub mod carrier;`）
 - Test: `src/action/tree.rs`、`src/action/carrier.rs` 底部
+
+**前置（11·3 复审登记，原本挂在 11·4，控制者改挂到这里）**：`keymap.rs` 的 `alt_1_resolves_to_focus_tool_window` 今天断的是
+`assert_eq!(names, vec!["project"])`——**恰命中一条**且面板名必须是 `project`。11·4 只往动作注册表里加条目、不追加 `bind_keys`，
+所以不会碰它；真会碰它的是本片：载体层如果为了菜单展示再绑一次 alt 系列键（或在 `AppMenuBar` 的 key context 里塞同键动作），
+这条用例就先红。红了不要放宽断言，按"重复绑定"查真因。
 
 **Interfaces:**
 - Consumes: `ActionRegistry::groups()`、`Entry`、`rules::{tidy, group_enabled}`、`present`、`Unimplemented`
