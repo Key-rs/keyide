@@ -15,6 +15,7 @@ use std::rc::Rc;
 use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
 
 pub mod catalog;
+pub mod keymap;
 pub mod rules;
 
 /// 三条译形规则的模块根出口。11·5 的树实际按 `crate::action::rules::tidy` 调用，

@@ -1,11 +1,10 @@
 use gpui_kit::component::TitleBar;
-use gpui_kit::component::dock::{ClosePanel, ToggleZoom};
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, KeyBinding, Pixels, Size, WindowOptions, px};
+use gpui_kit::{App, Pixels, Size, WindowOptions, px};
 
 use crate::action;
-use crate::dock::{self, panels};
-use crate::plugin::{self, PanelName};
+use crate::dock::panels;
+use crate::plugin;
 use crate::plugins;
 use std::path::PathBuf;
 
@@ -89,21 +88,12 @@ pub fn init(cx: &mut App) {
     // 这一片只建表、还没有载体读它——`present()` 的读点在 11·5，故表错了只出声、不改画面。
     action::install(cx);
 
-    cx.bind_keys(vec![
-        KeyBinding::new("ctrl-w", ClosePanel, None),
-        KeyBinding::new("shift-escape", ToggleZoom, None),
-        // 出处：`platform/platform-resources/src/keymaps/$default.xml` 的
-        // `ActivateProjectToolWindow` = alt 1、`ActivateStructureToolWindow` = alt 7、
-        // `ActivateTerminalToolWindow` = alt F12。快捷键与竖条按钮发同一个动作（CONVENTIONS §2）。
-        // 右栏与构建面板的键位对应关系还没钉死，先不绑，见 PLAN §2.5 的缺口登记。
-        KeyBinding::new("alt-1", dock::FocusToolWindow(PanelName("project")), None),
-        KeyBinding::new("alt-7", dock::FocusToolWindow(PanelName("structure")), None),
-        KeyBinding::new(
-            "alt-f12",
-            dock::FocusToolWindow(PanelName("terminal")),
-            None,
-        ),
-    ]);
+    // 键位表接管派发（切片 11·3）。
+    // `action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（现 src/app.rs:90），
+    // 这里只再装键位——顺序要求：必须在 `plugin::install` 之后，11·4 起视图组条目要从面板注册表生成。
+    for failure in action::keymap::install(cx) {
+        eprintln!("keyide: 键位登记失败: {failure}");
+    }
     cx.activate(true);
 }
 
