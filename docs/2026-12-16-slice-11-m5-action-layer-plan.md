@@ -37,7 +37,7 @@ spec §3 顶部注记给了 A/B/C 三个载体选项，用户把裁定权交给�
 |---|---|---|---|
 | 汉堡态（载体二） | `src/action/tree.rs::tree(Place::MainMenu, cx)` 的产出，新增 `src/action/carrier.rs::to_popup_items(&[Node], …) -> Vec<PopupMenuItem>`，喂 kit `PopupMenu::item()` | 一个投影函数 + 一个 43px 带内的按钮位（图标几何已在 §8 缺口 1 结案：4 横线、bbox x51..66 / y12..27、线粗 2px、间距 4.6px、色 ≈#C3C5CB） | `tree.rs`、`catalog.rs`、`keymap.rs`。`Node` 已带 `icon` 字段，这是它存在的唯一理由（见「对 spec 的修正」第 3 条） |
 | Search Everywhere 全量 / 命令面板 | `tree(Place::ActionSearch, cx)` + `present()`；打分与权重是 `src/action/search.rs`（新文件，纯函数） | spec §7 的打分表（全等 3 / 前缀 2 / 包含 1，非组动作 +1；权重 0/2；上限 30）+ 预排序后喂 kit `CommandState`，**`Command::new(&state).filterable(false)`** 打掉库内 lowercase-contains（`crates/component/src/command/command.rs:131`） | `catalog.rs` 的 `places` 已在 Task 2 一次性填全（含 `ActionSearch`），切片 12 不许回填表 |
-| 可编辑键位（差量 keymap） | `src/action/keymap.rs::bindings()` 从 `&'static [Binding]` 改成"出厂表 + 用户差量表"两张表合并，产出仍是 `Vec<KeyBinding>` 交给同一个 `install` | 读 `<config>/keymaps/<名>.xml`、空 `<action id="X"/>` 表示清除继承键、带上下文时 `KeyBindingContextPredicate::parse`（gpui `src/keymap/context.rs:247`，公开）配 `KeyBinding::load` 第 3 参 | `cx.bind_keys` 这条缝（`src/app.rs:87`）与"不许 clear"约束不变 |
+| 可编辑键位（差量 keymap） | `src/action/keymap.rs::bindings()` 从 `&'static [Binding]` 改成"出厂表 + 用户差量表"两张表合并，产出仍是 `Vec<KeyBinding>` 交给同一个 `install` | 读 `<config>/keymaps/<名>.xml`、空 `<action id="X"/>` 表示清除继承键、带上下文时 `KeyBindingContextPredicate::parse`（gpui `src/keymap/context.rs:247`，公开）配 `KeyBinding::load` 第 3 参 | `cx.bind_keys` 这条缝（现为 `src/app.rs:92` 的手写绑定，11·3 起由 `keymap::install` 接管）与"不许 clear"约束不变 |
 | 工具栏（`ActionToolbar`） | `tree(Place::EditorPopup / ToolwindowPopup, cx)` 同一产出面 | 一个把 `Vec<Node>` 画成按钮条的投影 | 内核。平台的 500ms tick + `ActivityTracker` 仍按 spec §10 不译 |
 
 ## File Structure
@@ -1284,7 +1284,7 @@ pub fn install(cx: &mut App) {
     }
     // 视图层先登记条目，再把窗口组成员交给 catalog 的第 11 号槽位。
     // 顺序要求：条目先于组——成员引用的 id 必须已存在（ActionRegistry::contribute 校验）。
-    // 面板注册表用 get_global 取：生产装配里 `plugin::install` 一定先跑（src/app.rs:79），
+    // 面板注册表用 get_global 取：生产装配里 `plugin::install` 一定先跑（src/app.rs:80），
     // 但内核测试允许单独建动作表，此时窗口组退化成空槽，与 11·2 那条"空组照画不消失"吻合。
     let window_members = if let Some(panels) = cx.get_global::<crate::plugin::Registry>() {
         failures.extend(views::entries(panels, &mut registry));
