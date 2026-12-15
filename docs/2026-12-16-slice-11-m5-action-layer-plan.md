@@ -49,7 +49,7 @@ spec §3 顶部注记给了 A/B/C 三个载体选项，用户把裁定权交给�
 | `src/action/rules.rs` | 新建 | 平台译形的三条纯规则：分隔线去首/尾/连续、空组置灰不消失、组可用态 |
 | `src/action/catalog.rs` | 新建 | 抄来的表：顶层 12 组（§4.1）+ `FileMenu` 整棵（§8.1 + `PlatformActions.xml:369-435`）+ 库动作条目 |
 | `src/action/keymap.rs` | 新建 | 集中键位表（§6）+ `KeyBinding::load` 动态装配 |
-| `src/action/views.rs` | 新建 | 读 `plugin::Registry` 现算 `Activate<Id>ToolWindow` 条目 + 窗口组成员，交给 `catalog::top_level` 的第 11 号槽位（§4.1 规则 + 切片 10 注册表） |
+| `src/action/views.rs` | 新建 | 读 `plugin::Registry` 现算 `Activate<Id>ToolWindow` 条目 + 窗口组成员（滤中心区、按平台比较器排序），交给 `catalog::top_level` 的第 11 号槽位（§4.1 规则 + 切片 10 注册表，见修正第 7 条） |
 | `src/action/tree.rs` | 新建 | 载体无关的产出面：`Place` → `Vec<Node>`（含 `tidy`/置灰结果，字段无 kit 词汇） |
 | `src/action/carrier.rs` | 新建 | 第一个消费者：`Vec<Node>` → `Vec<Menu>` → `GlobalState::set_app_menus` + `AppMenuBar::reload` |
 | `src/app.rs:86-106` | 修改 | **11·2 已接 `action::install(cx)`**（`:90`，紧挨 `panels::register(cx)` 之后，因为不接线就要为无人读的出口新增 `#[allow(dead_code)]`，违反"放行只降不升"）；11·3 只删 `:92-106` 那 5 条手写 `cx.bind_keys` 并接 `action::keymap::install(cx)` |
@@ -902,7 +902,7 @@ git commit -m "feat(keyide): 顶层 12 组与 FileMenu 动作表落地（切片 
 
 **Files:**
 - Create: `src/action/keymap.rs`
-- Modify: `src/app.rs:92-106`（**只删那 5 条手写绑定**——`action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（现为 `src/app.rs:90`），本片再调一次会重复灌表，见「对 spec 的修正」）
+- Modify: `src/app.rs:92-106`（**只删那 5 条手写绑定**——`action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（现为 `src/app.rs:89`），本片再调一次会重复灌表，见「对 spec 的修正」）
 - Test: `src/action/keymap.rs` 底部
 
 **Interfaces:**
@@ -1102,18 +1102,33 @@ git commit -m "feat(keyide): 集中键位表接管派发（切片 11·3）"
 
 **Files:**
 - Create: `src/action/views.rs`
-- Modify: `src/action/mod.rs`（`pub mod views;` + `install` 里插一步）、`src/action/catalog.rs`（删三条 `Activate*ToolWindow` 条目）
+- Modify: `src/action/mod.rs`（`pub mod views;` + `install` 里插一步）、`src/action/catalog.rs`（删三条 `Activate*ToolWindow` 条目，**并同步那三处仍按删前形状写死的断言**，见 Step 3 末）
 - Test: `src/action/views.rs` 底部
 
 **Interfaces:**
-- Consumes: `crate::plugin::Registry`（`tool_windows()`）、`crate::dock::FocusToolWindow`、Task 11·1/2 的注册表 API
+- Consumes: `crate::plugin::Registry`（`tool_windows()`）、`crate::dock::FocusToolWindow`、`crate::action::keymap::bindings()`（算 mnemonic）、Task 11·1/2 的注册表 API
 - Produces:
   - `views::pascal(name: &str) -> String`
   - `views::activate_id(name: &str) -> String`
+  - `views::tool_windows(&plugin::Registry) -> Vec<&ToolWindowContribution>`（**唯一**筛选+排序口：滤掉中心区、按平台比较器排）
   - `views::entries(&plugin::Registry, &mut ActionRegistry) -> Vec<String>`（纯函数，只登记条目，返回失败清单）
   - `views::members(&plugin::Registry) -> Vec<Member>`（给 `catalog::top_level` 的窗口组槽位）
 
 规则出处：平台 `Activate<Id去空格>ToolWindow` 由 `ToolWindowManager` 运行时注册（考古报告 `platform-registration-keymap.md`）。本项目面板名是 kebab/snake，所以"去空格"落地为按 `-`/`_` 切词后逐词首字母大写。
+
+**2026-12-16 复核补两条（spec §4.1 第 73 行早已规定，本片初稿漏写，见「对 spec 的修正」第 7 条）**：
+
+- **成员顺序不是注册表顺序**，平台在 `ToolWindowsGroup.java:76-88` 排完才交给菜单：
+  `result.sort(comparingMnemonic().thenComparing(it -> it.getToolWindowId(), CASE_INSENSITIVE_ORDER))`；
+  `comparingMnemonic`（`:80-87`）取 `ActivateToolWindowAction.kt:86-111` 的
+  `getMnemonicForToolWindow`——**只在修饰键恰为 Alt（或 macOS 的 Meta）且主键是 VK_0..VK_9 时**返回该数字字符，否则 `-1`，比较器把 `-1` 折算成 `Integer.MAX_VALUE`。
+  本平台没有"按注册顺序"这条路，注册顺序进不了菜单。我们那把"活动键位表"就是 `keymap::bindings()`（纯静态数据，`alt-1` / `alt-7` 命中，`alt-f12` 因主键不是数字而算 `-1`），照它算 mnemonic、再按面板名大小写不敏感字母序，即与平台同形。
+- **中心区那块不是工具窗口**。平台 `getToolWindowActions` 只遍历
+  `manager.getToolWindows()`（`ToolWindowsGroup.java:49-58`），编辑区从来不在里面；
+  本项目 `editor` 却确实占了一条 `ToolWindowContribution`（`src/dock/panels.rs:25-36`，`anchor: Center`），
+  切片 10 只用"`icon` 为 `None` ⇒ 上不了竖条"挡住它（`panels.rs:205-228` 那条测试）。
+  所以视图层另加一条**结构性**判据 `anchor != DockPlacement::Center`（不写名字，避免又把手写名单请回来），
+  `entries` 与 `members` 共用同一个筛选函数——否则会出现"登记了条目却不在菜单里"的裂缝。
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -1143,6 +1158,10 @@ mod tests {
     }
 
     fn fake(name: &'static str) -> ToolWindowContribution {
+        anchored(name, DockPlacement::Left)
+    }
+
+    fn anchored(name: &'static str, anchor: DockPlacement) -> ToolWindowContribution {
         // 夹具照 `src/plugin/mod.rs:195` 的写法：工厂闭包在注册表测试里绝不该被调到。
         let factory: PanelFactory =
             std::sync::Arc::new(|_| panic!("夹具只读名字，不该建视图"));
@@ -1151,7 +1170,7 @@ mod tests {
             // 标题这里直接用面板名，好让下面的断言比的是"注册表给了什么"，不是某个写死的中文串。
             title: name,
             hint: "测试用的贡献。",
-            anchor: DockPlacement::Left,
+            anchor,
             icon: None,
             closable: true,
             split: false,
@@ -1159,6 +1178,61 @@ mod tests {
             plugin: "fake",
             factory,
         }
+    }
+
+    #[test]
+    fn members_follow_the_platform_comparator_not_the_registry_order() {
+        // 平台比较器：先 Alt+数字 的数字（`ActivateToolWindowAction.kt:86-111`），
+        // 其余 Integer.MAX_VALUE，再按 id 大小写不敏感字母序（`ToolWindowsGroup.java:76-88`）。
+        // 故意按乱序灌进去，输出必须被排成平台那个序。
+        let mut panels = Registry::new();
+        for name in ["terminal", "Problems", "structure", "commit", "project"] {
+            panels.accept(fake(name)).unwrap();
+        }
+        let ids: Vec<String> = members(&panels)
+            .iter()
+            .map(|member| match member {
+                Member::Action(id) => id.as_str().to_string(),
+                _ => panic!("窗口组不该冒非动作成员"),
+            })
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                // project=alt-1、structure=alt-7 抢占前两位；terminal 是 alt-f12，
+                // 主键不是数字 ⇒ 与其余面板一起走字母序（commit < problems < terminal）。
+                "ActivateProjectToolWindow",
+                "ActivateStructureToolWindow",
+                "ActivateCommitToolWindow",
+                "ActivateProblemsToolWindow",
+                "ActivateTerminalToolWindow",
+            ],
+            "成员序必须等于平台比较器的结果"
+        );
+    }
+
+    #[test]
+    fn the_center_surface_is_not_a_tool_window() {
+        // 编辑区占一条 ToolWindowContribution（anchor 为 Center），但它不是工具窗口：
+        // 既不进窗口组，也不该登记 ActivateEditorToolWindow 条目。
+        let mut panels = Registry::new();
+        panels.accept(fake("project")).unwrap();
+        panels.accept(anchored("editor", DockPlacement::Center)).unwrap();
+        assert_eq!(
+            members(&panels),
+            vec![Member::Action(ActionId::new(
+                "ActivateProjectToolWindow"
+            ))],
+            "窗口组里冒出了中心区"
+        );
+        let mut actions = ActionRegistry::default();
+        assert!(entries(&panels, &mut actions).is_empty());
+        assert!(
+            actions
+                .entry(ActionId::new("ActivateEditorToolWindow"))
+                .is_none(),
+            "中心区被登记成了动作"
+        );
     }
 
     #[test]
@@ -1213,7 +1287,7 @@ mod tests {
 - [ ] **Step 2: 跑测试确认失败**
 
 Run: `rustup run 1.100.0 cargo test action::views 2>&1 | tail -20`
-Expected: 编译失败 `E0425 cannot find function pascal/activate_id/entries/members in this scope`（先建只含 tests 模块的 `src/action/views.rs` 并在 `src/action/mod.rs` 加 `pub mod views;`）。
+Expected: 编译失败 `E0425 cannot find function pascal/activate_id/entries/members/tool_windows in this scope`（先建只含 tests 模块的 `src/action/views.rs` 并在 `src/action/mod.rs` 加 `pub mod views;`）。
 
 - [ ] **Step 3: 写实现**
 
@@ -1221,8 +1295,11 @@ Expected: 编译失败 `E0425 cannot find function pascal/activate_id/entries/me
 //! 视图组：窗口菜单的成员由插件注册表现算，不是抄来的表（spec §4.1 第 11 组 + 平台
 //! `Activate<Id去空格>ToolWindow` 运行时注册规则）。
 
+use gpui_kit::component::dock::DockPlacement;
+
+use crate::action::keymap;
 use crate::action::{ActionId, ActionRegistry, Entry, Member, catalog};
-use crate::plugin::Registry;
+use crate::plugin::{Registry, ToolWindowContribution};
 
 /// 平台"Id 去空格"的落地：按 `-`/`_` 切词，逐词首字母大写。
 pub fn pascal(name: &str) -> String {
@@ -1242,11 +1319,45 @@ pub fn activate_id(name: &str) -> String {
     format!("Activate{}ToolWindow", pascal(name))
 }
 
+/// 平台 `getMnemonicForToolWindow`（`ActivateToolWindowAction.kt:86-111`）：
+/// 只有"修饰键恰为 Alt 且主键是数字"的快捷键才算数，返回那个数字字符；否则 `-1`。
+/// `alt-f12` 主键不是数字 ⇒ 落 `u32::MAX`（平台折成 `Integer.MAX_VALUE`）。
+/// 我们的"活动键位表"就是 `keymap::bindings()`；同一动作多条时取最小，
+/// 平台取的是键表里第一条命中，这里要的是确定性而不是逐位复刻。
+fn mnemonic(action_id: &str) -> u32 {
+    keymap::bindings()
+        .iter()
+        .filter(|binding| binding.action == action_id)
+        .filter_map(|binding| match binding.keystrokes.as_bytes() {
+            [b'a', b'l', b't', b'-', digit] if digit.is_ascii_digit() => Some(*digit),
+            _ => None,
+        })
+        .min()
+        .unwrap_or(u32::MAX)
+}
+
+/// **唯一的筛选+排序口**：`entries` 与 `members` 都走它，避免"登记了却不在菜单里"的裂缝。
+/// 滤掉中心区（编辑区不是工具窗口，平台只遍历 `manager.getToolWindows()`，
+/// `ToolWindowsGroup.java:49-58`），再按平台比较器排（`:76-88`）。
+pub fn tool_windows(panels: &Registry) -> Vec<&ToolWindowContribution> {
+    let mut out: Vec<&ToolWindowContribution> = panels
+        .tool_windows()
+        .iter()
+        .filter(|panel| panel.anchor != DockPlacement::Center)
+        .collect();
+    out.sort_by(|a, b| {
+        mnemonic(&activate_id(a.name.0))
+            .cmp(&mnemonic(&activate_id(b.name.0)))
+            .then_with(|| a.name.0.to_lowercase().cmp(&b.name.0.to_lowercase()))
+    });
+    out
+}
+
 /// 纯函数：读面板注册表，往动作注册表里写 `Activate<Id>ToolWindow` 条目。
 /// 返回失败清单（id 撞车等），由调用方出声（CONVENTIONS §4）。
 pub fn entries(panels: &Registry, actions: &mut ActionRegistry) -> Vec<String> {
     let mut failures = Vec::new();
-    for panel in panels.tool_windows() {
+    for panel in tool_windows(panels) {
         let name = panel.name.0;
         let entry = Entry::live(panel.title, catalog::MENU_SEARCH, move || {
             Box::new(crate::dock::FocusToolWindow(crate::plugin::PanelName(name)))
@@ -1258,12 +1369,11 @@ pub fn entries(panels: &Registry, actions: &mut ActionRegistry) -> Vec<String> {
     failures
 }
 
-/// 窗口组的成员。槽位序仍由 `catalog::top_level` 定，这里只给内容——顺序 = 注册表顺序
-/// （`plugin::Registry::tool_windows` 即各插件 `contribute` 的先后，`rail` 另按 `order` 排）。
+/// 窗口组的成员。槽位序仍由 `catalog::top_level` 定，这里只给内容——
+/// 内容序 = 平台比较器序（见 `tool_windows`），不是注册表灌入序。
 pub fn members(panels: &Registry) -> Vec<Member> {
-    panels
-        .tool_windows()
-        .iter()
+    tool_windows(panels)
+        .into_iter()
         .map(|panel| Member::Action(ActionId::new(activate_id(panel.name.0))))
         .collect()
 }
@@ -1304,7 +1414,44 @@ pub fn install(cx: &mut App) {
 }
 ```
 
-`src/action/catalog.rs`：删掉 `entries()` 末尾那三条 `out.push((id("Activate*ToolWindow"), Entry::live(...)))`（`src/action/catalog.rs` 里 Task 11·2 标注"表先有行"的那一段）——它们现在由 `views::entries` 生成，手写正是切片 10 刚清掉的那类枚举化残留，留着会让 `register` 报 id 撞车。删完 `keymap.rs` 的三条 alt 绑定仍解析得到：id 一字不差，只是来源换成了注册表。同时 `top_level()` 里那条注释（"窗口组空槽"）改成"窗口组成员由调用方注入"。
+`src/action/catalog.rs`：删掉 `entries()` 末尾那三条 `out.push((id("Activate*ToolWindow"), Entry::live(...)))`（`src/action/catalog.rs` 里 Task 11·2 标注"表先有行"的那一段，现 `:99-125`）——它们现在由 `views::entries` 生成，手写正是切片 10 刚清掉的那类枚举化残留，留着会让 `register` 报 id 撞车。删完 `keymap.rs` 的三条 alt 绑定仍解析得到：id 一字不差（`project`/`structure`/`terminal` 三个面板名经 `pascal` 原样还原），只是来源换成了注册表。同时 `top_level()` 里那条注释（"窗口组空槽"）改成"窗口组成员由调用方注入"。
+
+**删完必须同步三处按删前形状写死的断言**（不写清楚，Step 4 必红，而红的地方在测试里最容易被"改断言迁就实现"糊过去——逐条说明该怎么改，不许只把期望值改成新数字）：
+
+1. `catalog.rs:250-254` 的 `count, 26`：`entries()` 是**静态表**，删三条后是 **23**；摘要串同步改成"21 Stub + 2 条 kit: 键位行"。**另外补一句装配后的总数**：`ActionRegistry::global(cx)` 里该有 **32** 条（23 静态 + 9 现算面板），这样"静态表瘦身"和"视图层补上"两件事都被钉住，而不是只看静态表少了几行。
+2. `catalog.rs:329-344` 的 `the_window_group_starts_empty_and_is_filled_from_the_registry`：它的名字本来就在等这一片——把 `window.children.is_empty()` 换成按平台比较器排好的 9 条成员，逐字对齐：
+
+```rust
+            let ids: Vec<String> = window
+                .children
+                .iter()
+                .map(|member| match member {
+                    Member::Action(action) => action.as_str().to_string(),
+                    _ => panic!("窗口组只该有动作成员"),
+                })
+                .collect();
+            assert_eq!(
+                ids,
+                [
+                    "ActivateProjectToolWindow",     // alt-1
+                    "ActivateStructureToolWindow",   // alt-7
+                    "ActivateBuildToolWindow",
+                    "ActivateCommitToolWindow",
+                    "ActivateNotificationsToolWindow",
+                    "ActivateProblemsToolWindow",
+                    "ActivatePullRequestsToolWindow",
+                    "ActivateTargetsToolWindow",
+                    "ActivateTerminalToolWindow", // alt-f12 不算 mnemonic，落字母序
+                ],
+                "窗口组成员与顺序必须来自注册表 + 平台比较器"
+            );
+            assert!(
+                !ids.iter().any(|s| s.contains("Editor")),
+                "中心区不是工具窗口"
+            );
+```
+
+3. `catalog.rs:346-381` 的 `the_three_live_rows_make_their_dock_actions`：这条走的是 `install` 之后的全局注册表，**不用改**——11·4 之后它恰好变成"现算出来的条目带着对的面板载荷"的集成证明。只把开头注释里"表里唯一那三条真动作"改成"三条键位指向的动作由视图层现算"，免得下片读的人以为 catalog 里还手写着一份。
 
 - [ ] **Step 4: 跑三门禁**
 
@@ -1782,10 +1929,11 @@ git commit -m "docs(keyide): 同步切片 11 的载体裁定与四个留缝点�
 4. **组可用态只判"有无内容"，不判"子项是否全可用"。** 见 `rules.rs` 文档注释——静态表时代这条平台规则会让整个 File 菜单点不开，与 spec §1 冲突。切片 12 起有真可用项后补。
 5. **命令面板整片推到切片 12。** spec §9 的 11·5 在本计划里变成 11·6 的文档任务。理由：§10 已把 SE 全量列为不做，而"只做 Actions 一档"的净收益低于把两态载体的缝坐实；用户本轮的要求原话是"不把功能全部实现…先把结构前瞻性地做好"。`Place::ActionSearch` 与 `Entry::places` 已在 Task 2 填全，切片 12 只写消费者。
 6. **`action::install(cx)` 的接线从 11·3 提前到 11·2。** 计划原文把装配写在 11·3，但 11·2 产出的是"只写不读"的表：不加读点就得为 `install` 新增一条 `#[allow(dead_code)]`，直接违反本片立下的"allow 行数只降不升"。接线代价是 11·3 的步骤文本少一行（只删手写绑定、只装键位），零风险——这一片还没有载体读表，灌错只出声不改画面。Ruling 记在 ledger 11·2 条目。
+7. **Task 11·4 补两条平台规则，因为它们写在 spec §4.1 里而本片初稿没接住。** 计划原文让 `views::members` 直接吐注册表顺序、且不排除中心区：前者与 spec 自己引用的 `ToolWindowsGroup.java:76-88`（先 mnemonic 后 id 字母序）矛盾，后者会把 `编辑区` 画进窗口菜单——而平台的 `getToolWindowActions` 只遍历 `manager.getToolWindows()`（`:49-58`），编辑区压根不是工具窗口。两条都是**译形**而不是新增功能，落在 11·4 的成本是一趟排序（面板数个位数）加一条 `anchor != Center` 判据；推到 11·5 反而更贵，因为载体层要拿到的成员顺序已经错了。锚点为 2026-12-16 从 `_ref` 只读复核所得（`git show HEAD:` 两次），非记忆。
 
 ## Self-Review 结论
 
 - **spec 覆盖**：对象模型（§4）→ Task 1；三条译形（§5 第 2 步）→ Task 1/5；抄表范围（§4.1、§6、§8.1）→ Task 2/3；视图组（§4.1 第 11 组）→ Task 4；载体（§3 待裁 → B）→ Task 5；命令面板（§7）→ 推到切片 11·6 里写明的接入点，**故意不在本计划**（见修正第 5 条）；不做清单（§10）→ 与 Global Constraints、留缝表一致。
 - **占位扫描**：全文无 TBD/TODO/"执行时改成 X"。第一轮自审定位的四处草稿残留（Task 3 的假 API `cx.bindings_matching` 与 `keymap_failure_report` 包装、Task 3 实现里的 `bindings_static()`、Task 4 测试里的 `views_contribute`/`unwrap_or_else(|_| unreachable!())`/写死的 `Some("项目")`、Task 6 的 `cargo install --list` 噪声）已全部在计划里落定，不留给执行者判断。库能力断言全部带 path:line 出处（`all_bindings_for_input`、`KeyBinding::action`、`impl dyn Action::as_any`、`Registry::accept` 的可见性、`ToolWindowContribution` 各字段类型）。
-- **类型一致性**：`ActionId::new/as_str`、`Entry::{stub,live,shortcut_only,enabled}`、`Group::new`、`present`、`tidy/has_content/group_enabled`、`tree`、`to_menus`、`install_bar`、`refresh`、`views::{pascal,activate_id,entries,members}` 在消费处与定义处同名同参。`catalog::MENU_SEARCH` 由 Task 2 的 `entries()` 与 Task 4 的 `views::entries` 共用；`catalog` 不再定义 `MENU`/`LIBRARY` 两个没人用的常量（二进制 crate 里未使用的 `pub const` 会触发 `dead_code`，撞 `-D warnings`）。`catalog::top_level(window_members)` 的入参在 Task 2 给 `Vec::new()`、Task 4 给 `views::members(panels)`，返回仍是 `Vec<Group>`，槽位序 12 条不变（Task 2 的标题断言与 Task 5 的"12 组按实测序"断言同批守住）。
+- **类型一致性**：`ActionId::new/as_str`、`Entry::{stub,live,shortcut_only,enabled}`、`Group::new`、`present`、`tidy/has_content/group_enabled`、`tree`、`to_menus`、`install_bar`、`refresh`、`views::{pascal,activate_id,tool_windows,entries,members}` 在消费处与定义处同名同参。`catalog::MENU_SEARCH` 由 Task 2 的 `entries()` 与 Task 4 的 `views::entries` 共用；`catalog` 不再定义 `MENU`/`LIBRARY` 两个没人用的常量（二进制 crate 里未使用的 `pub const` 会触发 `dead_code`，撞 `-D warnings`）。`catalog::top_level(window_members)` 的入参在 Task 2 给 `Vec::new()`、Task 4 给 `views::members(panels)`，返回仍是 `Vec<Group>`，槽位序 12 条不变（Task 2 的标题断言与 Task 5 的"12 组按实测序"断言同批守住）。
 - **风险点**：`cx.set_menus` 在 Windows 自绘路径上的实际作用是给原生菜单兜底，若 clippy/类型对 `Menu: Clone` 有异议（`Menu` 派生了 Clone ✓，story 用 `.map(|m| m.owned())` 之前也 clone 过），改为"先 `to_menus` 两次"而不是绕路改库。
