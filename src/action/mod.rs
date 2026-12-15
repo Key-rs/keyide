@@ -83,9 +83,9 @@ pub struct Entry {
     pub text: SharedString,
     /// 图标名。常驻条这条路用不上（`OwnedMenuItem::Action` 没有 icon 字段，
     /// gpui-0.3.0 `src/platform/app_menu.rs:261-277`），字段留着是给汉堡/工具栏投影用的。
-    /// 11·5 的 `tree()` 只把它抄进 `Node::icon`，两格到切片 12 才有真读者 ⇒ 仍按
-    /// `src/plugin/mod.rs:49` 的既有做法逐条显式放行，不删缝（`Node` 那侧见 `tree.rs` 顶部）。
-    #[allow(dead_code)] // 缝留给汉堡/工具栏投影（切片 12）
+    /// 11·5 起 `tree()` 在正式路径读它、抄进 `Node::Item`/`Node::Submenu` 的 `icon` ⇒ 本行
+    /// 原来的放行摘掉。还没有读者的是 `Node` 那一侧的 `icon`，那条缝留在 `tree.rs` 顶部
+    /// （合并了本条与 `id`），切片 12 做汉堡/工具栏时一起收。
     pub icon: Option<SharedString>,
     pub places: &'static [Place],
     pub kind: Kind,

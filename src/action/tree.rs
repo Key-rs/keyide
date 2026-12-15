@@ -8,8 +8,11 @@ use gpui_kit::{App, ReadGlobal, SharedString};
 
 use crate::action::{self, ActionId, Group, Member, Place, rules};
 
-// 两个 icon 这期只写不读：常驻条的 `OwnedMenuItem::Action` 没地方放图标，
-// 而树必须带得上，否则切片 12 做汉堡/工具栏时要回头改内核（留缝清单第 1 条）。
+// 这处放行覆盖三格"只写不读"：`Node::Item.icon`、`Node::Submenu.id`、`Node::Submenu.icon`。
+// 常驻条的 `OwnedMenuItem::Action` 没地方放图标（`carrier::to_item` 因此只读 Item 的
+// `id`/`title`/`enabled`），子菜单的 `id` 在这条路上也不派发；而树必须带得上这三格，否则
+// 切片 12 做汉堡/工具栏时要回头改内核（留缝清单第 1 条）。`Entry::icon` 的放行 11·5 已摘
+// （`build_members` 是它的生产读点），全模块的缝剩这一条加 `mod.rs` 上为 `Place` 保留的那条。
 #[allow(dead_code)]
 pub enum Node {
     Item {
