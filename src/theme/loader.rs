@@ -164,6 +164,10 @@ mod tests {
     #[test]
     fn one_broken_file_does_not_take_down_the_healthy_one() {
         let dir = std::env::temp_dir().join(format!("keyide-themes-{}", std::process::id()));
+        // 先清场再建：末尾那句 `remove_dir_all` 只在断言全过时才跑得到——断言红、进程被中断、
+        // 或旧版本（改名前的宽度用例曾共用这个目录名）留下的残骸，都会在 pid 复用时
+        // 混进下一次 `discover`，让 ok/failed 凭空多一个而查不出原因。
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("broken.json"), "{ not json").unwrap();
         std::fs::write(dir.join("good.json"), BUILTIN_JSON).unwrap();
