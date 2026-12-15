@@ -185,11 +185,15 @@ mod tests {
         // 那条只管"库绑定没被清"，职责不同。
         cx.update(crate::app::init);
         cx.read(|cx| {
-            use gpui_kit::component::dock::ToggleZoom;
             let shifted = cx.all_bindings_for_input(&[Keystroke::parse("shift-escape").unwrap()]);
             let zoomed: usize = shifted
                 .iter()
-                .filter(|binding| binding.action().as_any().is::<ToggleZoom>())
+                .filter(|binding| {
+                    binding
+                        .action()
+                        .as_any()
+                        .is::<gpui_kit::component::dock::ToggleZoom>()
+                })
                 .count();
             assert!(
                 zoomed > 0,
@@ -198,9 +202,10 @@ mod tests {
             );
             let bare = cx.all_bindings_for_input(&[Keystroke::parse("escape").unwrap()]);
             assert!(
-                !bare
-                    .iter()
-                    .any(|binding| binding.action().as_any().is::<ToggleZoom>()),
+                !bare.iter().any(|binding| binding
+                    .action()
+                    .as_any()
+                    .is::<gpui_kit::component::dock::ToggleZoom>()),
                 "裸 escape 的 {} 条命中里混进了 ToggleZoom：shift-escape 被 mapper 折掉了",
                 bare.len()
             );
