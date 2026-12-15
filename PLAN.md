@@ -1302,7 +1302,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 ### M5 入口层 — 待做
 
 - 范围：菜单栏、命令面板（Search Everywhere 的等价物）、快捷键表落地。
-- 不做：插件贡献点（属于插件宿主）。
+- 不做：插件市场、热加载、OpenIDEA/Wasm 宿主（另起里程碑）；工具窗口贡献点已由切片 10 落地。
 
 ### 之后 — 不在第一版排期
 
@@ -1353,3 +1353,4 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-15 | **M4 切片 9（缺口 14：`alt` 改成设置开关语义）完成**：移除主题访问链里的 `window_active`，渲染固定读取 `IdeTheme.active`，`IdeTheme.alt` 仅保留解析数据等待 `differentToolwindowBackground` 设置；删除已无生产消费者的 `IdeTheme::{stripe,chrome,header}` 转发方法。`fmt --check`、`clippy --all-targets -D warnings`、75 项单测全绿，提交 `8514fe9` |
 | 2026-12-15 | **缺口 12（状态栏底色接主题）完成**：新增 `Chrome.status_bar_background`，从 `StatusBar.background = main-window-bg -> layer-1-bg -> gray-30` 解出 `#26282C`，并在 `status_bar()` 接线；内置主题只在 components 保留该键，ManyIslandsDark 的 `ui.alt` 没有 StatusBar 覆盖，所以 alt 段不伪造键、由逐键继承得到同值。新增 1 条键值替换测试，并加 1 条内置 alt 继承断言；运行时 `.scratch/keyide-status-bar.png` 底部 32 行全部 44,288 个像素均为 `#26282C`。`fmt --check`、`clippy --all-targets -D warnings`、77 项单测全绿 |
 | 2026-12-15 | **M4 切片 8b（文件树的真实行）完成 + 图标许可边界修订**：① 树区落地——新增 `dock::tree`（`ProjectTreePanel` 替掉 `PlaceholderPanel`），行几何/颜色全读 `Tree` 令牌（第 15 档两张表）：行高 24、内缩 4/12、缩进步进 19、箭头盒 16、图标盒 C+21+19d、文字 C+40+19d、选中块圆角 4 吃满行高；未选中文字 #D1D3D9、选中底色 #33353B（失焦灰，参照图那刻树无焦点）、灰路径 #73767C、箭头 #84868C/#A1A5AC。聚焦蓝 #2A4371 **不进主题表**（进了就是 `unread_keys` 死键）。② **图标许可边界修订**——用户指令（2026-12-15）"所有图标从 CLion 安装包逐字节提取，不自绘"，作废早先"Lucide 语义等价物"决定（§2.3 已改）。`tools/extract-platform-icons.py` 从 CLion jar 逐字节抽 13 枚 SVG（竖条 9 + 树区 4）落盘 `src/assets/icons/`，`panels::SPECS` 与 `tree.rs` 改 `include_bytes!` 接线；删掉过时的 `src/assets.rs`（自建 `AppAssets`），`main.rs` 直接用 `gpui_kit::assets::Assets`。③ **GPUI 掩模发现**——`paint_animated_svg` → `render_alpha_mask` 把 SVG 栅格化后只取 alpha、包成 `MonochromeSprite` 单一色染，原色全丢：单色图标（箭头/rust）直接令牌染；双色文件夹拆 fill/stroke 两层各染色，path 与提取文件逐字一致由新测试锁住。④ 运行时 `.scratch/keyide-icons.png` 无损对拍：选中块 y88..111、文件夹体 #43454A + 描边 #CED0D6、rust #C77D55 全命中；两处已知亚像素差异记档（箭头 1px 对角线 AA 平台 989CA3 vs 参照 A1A5AC、标签墨迹纵向 1px 偏移 94..106 vs 95..107），均为 gpui 与 CLion 文本/光栅化器差异、非缺陷。`fmt --check`、`clippy --all-targets -D warnings`、**87 项单测全绿**（新增 `the_folder_layers_match_the_extracted_platform_svg`） |
+| 2026-12-15 | **切片 10（插件注册缝）完成**：面板身份从封闭枚举 `PanelKind` 换成开放的 `PanelName`；新增 `src/plugin/`（`ToolWindowContribution` / `Plugin` / `Host` / `Registry`，两条不变量：名字全局唯一、同一 anchor 内 order 唯一）与 `src/plugins/` 四个按 jar 出处划分的单元（platform / vcs-github / terminal / cmake）+ 核心的 editor 贡献；`SPECS` 删除，`register` / `handle` / 竖条 / 默认布局 / 定位器 / 动作负载全部改读注册表。十个 `panel_name`、图标字节、`split` / `closable` 取值逐字不变，运行时与切片 8b 无损图逐像素一致。缝由假插件测试证明：核心不改一行，竖条多一格、reveal 可打开。OpenIDEA/Wasm 宿主另起里程碑 |

@@ -153,7 +153,7 @@ main.rs
 | `src/app.rs` | 快捷键绑定改传 `PanelName` | 三条键位不变 |
 | `src/workspace.rs` | `on_focus_tool_window` 读 `action.0` 的类型跟着变 | 处理逻辑不动 |
 
-`src/dock/tree.rs`、`src/dock/skin.rs`、`src/dock/persistence.rs`、`src/theme/` **不改**。
+`src/dock/tree.rs` 改存 `PanelFacts`（`BasePanel::panel_name` 与 `Panel::title` 都没有 `cx`，面板拿不到注册表）；`src/dock/skin.rs` 只改测试夹具（`PanelKind` → `PanelName`，`handle` 现在返回 `Option`）；`src/main.rs` 加两个模块声明并更新顶部注释。`src/dock/persistence.rs`、`src/theme/` **不改**。
 
 核心那条 `editor` 贡献由 `app::init` 直接写注册表（不经 `Plugin` trait）。切片 10 里它的工厂仍返回 `PlaceholderPanel`；8c 落地后换成 `dock::editor` 的真实面板，注册路径与磁盘名字都不变。
 
@@ -215,7 +215,7 @@ main.rs
 - 竖条图标仍是逐字节提取的 SVG，颜色规格不变（现有断言迁移到注册表）。
 - 默认布局打开的面板集合与占比不变。
 - 持久化往返等价（存 → 读 → 等价），版本不匹配的降级路径不变。
-- **缝是真的**：一个测试用的假插件贡献一块面板，核心不改一行即可出现在竖条与默认布局里。
+- **缝是真的**：一个测试用的假插件贡献一块面板，核心不改一行即可出现在竖条里，并能被 `locator::reveal` 打开。默认布局是框架自己的定表（平台的 `defaultToolWindowlayoutProvider`），插件面板不会被自动打开。
 
 渲染结果不做单测，靠运行时无损截图对拍（CONVENTIONS §8）。
 

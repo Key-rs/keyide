@@ -22,6 +22,8 @@
 main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、调 app::init、开窗口。不写业务。
   ├─ assets.rs   图标资源表：本程序用到的 Lucide 名字 + 与组件自带包的合并。只读，不依赖任何模块。
   └─ app.rs      全局装配：主题、keymap、action 注册、生命周期钩子。
+      ├─ plugin/        插件扩展点核心：PanelName、工具窗口贡献、Host、注册表与两条不变量。不认识任何具体面板。
+      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake）+ BUILTIN_PLUGINS 常量表。
       ├─ theme/         设计令牌层：尺寸与颜色的唯一数值来源，任何层都可以引用它。
       │   ├─ mod.rs      `IdeTheme` 结构 + gpui `Global` + 取值入口 `theme(cx)`、`stripe(cx, window_active)`、`chrome(cx, window_active)`。不认识文件，不认识 view。
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
@@ -33,7 +35,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
           └─ dock/      停靠布局：
               ├─ mod.rs          子模块聚合 + 本层对外的 Action 定义（FocusToolWindow）与点击语义判定。
               ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识。
-              ├─ panels.rs       面板实现与注册，唯一的 panel_name 契约来源。
+              ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry。
               ├─ locator.rs      按实时布局反查 panel_name → PanelId，以及把某块面板重新显示出来。
               └─ persistence.rs  唯一的**写** IO 边界；除它与 `theme/loader.rs` 外任何文件不得出现 `std::fs`。
 ```
@@ -65,7 +67,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 
 - 写入必须是原子替换：先写同目录 `.tmp`，再 `rename` 覆盖目标。
 - 布局带版本号。版本不匹配时提示重置，用户拒绝则沿用旧数据，不得直接丢弃。
-- `panel_name` 是磁盘上的契约，不是类型名：一经确定不得改名，改名等同于破坏已有用户布局。集中定义在 `panels.rs`。
+- `panel_name` 是磁盘上的契约，不是类型名：一经确定不得改名，改名等同于破坏已有用户布局。事实来源是 `plugin::Registry`（由 `src/plugins/` 的单元与核心贡献写入），`dock/panels.rs` 只做登记。
 - 未知面板类型由 gpui-kit 的占位面板承接，不在本项目里做兼容分支。
 
 ## 6. GPUI 使用约定
