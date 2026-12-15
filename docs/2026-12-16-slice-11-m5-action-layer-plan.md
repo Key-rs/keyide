@@ -226,7 +226,7 @@ pub enum Kind {
 pub struct Entry {
     pub text: SharedString,
     /// 图标名。常驻条这条路用不上（`OwnedMenuItem::Action` 没有 icon 字段，
-    /// gpui-0.3.0 `src/platform/app_menu.rs:261-278`），字段留着是给汉堡/工具栏投影用的。
+    /// gpui-0.3.0 `src/platform/app_menu.rs:261-277`），字段留着是给汉堡/工具栏投影用的。
     /// 本片只写不读 ⇒ 按 `src/plugin/mod.rs:49` 的既有做法显式放行，不删缝。
     #[allow(dead_code)]
     pub icon: Option<SharedString>,
@@ -1611,7 +1611,7 @@ fn to_item(node: &Node, cx: &App) -> MenuItem {
 }
 
 /// Stub 没有动作值可产，垫一个永不被派发的 `Unimplemented`：`MenuItem::Action`
-/// 没有"无动作"变体（gpui-0.3.0 `src/platform/app_menu.rs:261-278`）。
+/// 没有"无动作"变体（gpui-0.3.0 `src/platform/app_menu.rs:261-277`）。
 fn real_action(id: &crate::action::ActionId, cx: &App) -> Box<dyn gpui_kit::Action> {
     let entry_id = id.clone();
     match ActionRegistry::global(cx).entry(entry_id) {
@@ -1741,6 +1741,7 @@ git commit -m "feat(keyide): 常驻菜单栏作为动作内核的第一个消费
 **Files:**
 - Modify: `docs/2026-12-16-m5-action-layer-design.md`（§3 裁定结案、§4 对象模型落地修正、§6 撞键裁定、§9 切片序改 6 片并把命令面板推到切片 12、§10 追加"本切片不做"的两条）
 - Modify: `PLAN.md`（§2.1 标题栏左：常驻条已落地；§4 缺口表：缺口 2/3/4 状态与本切片新增项）
+- Modify: `CONVENTIONS.md`（§2 那棵模块树补 `action/` 六个文件与各自职责，并补一条依赖方向约束：`action/` 只读 `plugin::Registry` 与 `dock::FocusToolWindow`（键位派发目标），不得依赖 `chrome/`、`workspace.rs`；`carrier.rs` 是本切片唯一允许触到 kit 菜单类型（`Menu`/`AppMenuBar`/`GlobalState`）的文件，内核其余文件零 kit 词汇）。先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`。
 
 **Interfaces:**
 - Consumes: 前五片的实际落地形态
