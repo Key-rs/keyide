@@ -16,7 +16,7 @@
 //! (`unverified:本地历史记录(U)`)、`管理 IDE 设置`(`ExportImportGroup`)、`新建项目设置`
 //! (`TemplateProjectProperties`)、`将文件另存为模板(L)…`
 //! (`unverified:将文件另存为模板(L)…`)、`导出`(`FileExportGroup`)。
-//! 这 8 行本期恒灰、点开无内容——它们在平台上是 popup 组（两条 `unverified:` 行的组出处待
+//! 这 8 行本期恒灰、点开无内容——它们在平台上是 popup 组（三条 `unverified:` 行的组出处待
 //! 11·6 钉），但本表把它们建成 `Member::Action` 而不是 `Member::Group`，所以 11·5 的 `tree()`
 //! 不会为它们展开二级弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。
 
