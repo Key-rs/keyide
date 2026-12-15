@@ -137,7 +137,9 @@ grep `stripe|activity.?bar|tool.?window.?button` 除 `data_table` 的误命中�
 | 标题栏 | `MainToolbar.background` / `Icon.insets` / `Dropdown.maxWidth` | `#26282C` / `6,5,4,5` / `350` |
 | 工程标签 9 色 | `RecentProject.Color1..9.MainToolbarGradientStart` | `#664832 #5e4724 #45522f #335661 #394773 #613861 #503d70 #325959 #365439` |
 
-`alt.` 前缀是同一批键在**窗口非激活态**下的另一组值（如 `alt.ToolWindow.background = tool-window-bg-alt`），M4 一并接进来，现在先只用常态。
+`alt.` 前缀是同一批键在~~**窗口非激活态**~~下的另一组值（如 `alt.ToolWindow.background = tool-window-bg-alt`），M4 一并接进来，现在先只用常态。
+**这句的定性是错的，2026-12-15 整表提取时查实**：`alt.` 是设置项 "Different tool window background" 的档位，与窗口焦点无关，
+详见 §2.5 第 14 档与缺口 14——数值照用，触发条件要修。
 最后一行顺带补上了 §3-M3 第 3 项"工程标签色"缺的调色板——槽位规则早已钉死，色值现在有了。
 
 **第 4 档实测结果（2026-12-14，`tools/measure_stripe.py <截图>` 扫 CLion 截图；原始探针脚本与截图在 `.scratch/`，不入库）**：
@@ -679,6 +681,54 @@ Lucide 是 24 格 `stroke-width="2"`、JetBrains 是 16 格 1，等比缩到同�
 | 竖条底色 | 未回退 | #26282C（第二主色 5.34%） | #33353B（5.34%） | alt 是整窗一起走，不是只动面板 |
 | 状态栏 | 无出处 | #171717（3.53%） | #171717（不变） | **仍是库默认，且没接 alt** → 新缺口 12 |
 
+**第 14 档：把主题 JSON 一次性解成真值表（工具 `tools/theme_truth_table.py`，2026-12-15，纯取证）**
+
+起因是用户问「你不是有 platform 源码吗，照着把 Java 译成 Rust 不就行了」。答案分两半：**渲染层译不动**
+（Swing 是立即模式 `paintComponent(Graphics2D)` + LayoutManager + 边框不参与布局，gpui 是保留模式元素树 +
+taffy flexbox border-box，两套坐标语义没有对应物；规模摆在那儿——文件名含 ToolWindow 的源文件 255 个 / 40,881 行，
+`ToolWindowHeader.kt` 484 行 63 import，`ToolWindowManagerImpl.kt` 2,847 行，全 platform 写 `paintComponent` 的文件 217 个；
+许可不是障碍，Apache 2.0），**但数值层完全可以批量译**——我此前每个色值都回源码单点翻一遍别名链，那是纯机械活。
+这一档就是那台机器，不改一行生产代码。
+
+*做法*：脚本逐条对着平台加载器实现（每条规则的源码行号写在文件 docstring 上）。读 `themeProvider` 注册表拿 id→文件
+（`intellij.platform.ide.impl.xml:1016-1025`，**id 不等于 JSON 里的 `name`**），沿 `parentTheme` 递归（`UITheme.kt:201-231`），
+先把 `ui` 展平成点键再自顶向下按**叶子键**合并（`UIThemeBean.kt:233`/`:499-515`），色板按 `ColorMap.kt:80-165` 两遍 +
+链式 + 环检测解，`ui` 值先查色板否则按类型（`UITheme.kt:93-102`），十六进制是 **RRGGBBAA、alpha 在最后**
+（`ColorHexUtil.java:28-37`，且 `isColorLike` = 长度 <=9 且以 `#` 开头，`uiThemeParser.kt:158`）。
+命令 `PYTHONIOENCODING=utf-8 python tools/theme_truth_table.py`，产物落 `.scratch/theme-table/`：11 个主题各一份
+`*-ui.csv`（key / defined_in / raw / kind / resolved / chain / alt_setting_value）与 `*-palette.csv`，加一份 `report.txt`。
+**产物不入库**，脚本入库（与 `tools/grab_window.py` 同例）。
+
+四条结论：
+
+1. **Islands Dark 全链 1,296 叶子键 / 437 色板条目 / 31 条通配，0 告警**（无断链、无环、无未映射引用）。
+   以后色值是「查表」而不是「推导」，这一条就是本档的目的。
+2. **A 段：我们抄的每条都对**。9 条已接颜色键与平台链解析逐条相等（`ToolWindow.background #191A1C`、
+   `ToolWindow.Stripe.background #26282C`、`Stripe.separatorColor #FFFFFF21`、`ActionButton.pressedBackground #FFFFFF29`、
+   `ToolWindow.Button.selectedForeground #FFFFFF` …），2 条数字键同值（`StatusBar.topBorderWidth=0`、
+   `ToolWindow.Header.font.size.offset=0`）。**B 段为空**：我们的 alias 没有一条与平台同名不同值。
+   这把 §2.3 起手抄别名链的那套人工核对换成了机器复核。
+3. **A 段那 6 条「全链无此键」不是错，是它们只活在代码默认里**，而且脚本反过来把它们钉死了：
+   `ToolWindow.Header.height = 41` 的键名与值都出自 `JBUI.java:1195-1201`（`headerHeightKey()` 返回的正是这个名字，
+   `defaultHeaderHeight()` 返回 41）——与第 4 档无损图量到的 41 是**两条独立路径对上了**；
+   `ToolWindow.HeaderTab.underlineHeight = 3` 出自 `JBUI.java:1213` 回落到
+   `DefaultTabs.UNDERLINE_HEIGHT = new JBValue.UIInteger("DefaultTabs.underlineHeight", 3)`（`:612`），
+   主题表里那个 5 只属于 `JetBrainsHighContrastTheme`，与我们无关；`underlineArc = 4` / `HeaderTab.leftRightInsets = 0,12,0,12`（新 UI 分支）
+   / `labelLeftRightInsets = 0,12,0,16` 分别是 `JBUI.java:1149` / `:1153` / `:1205` 的代码默认。
+   ⇒ **上一切片手抄的数值全部通过，JSON 一条都不用改**。
+4. 通配 `*.background = #191A1C <- tool-window-bg`：新 UI 的全局默认底色就是工具窗口底色，这是「编辑区与面板体同色」
+   那个实测现象的机制解释。另外 `DefaultTabs.underlinedTabForeground`、`ToolWindow.HeaderTab.underlineColor` /
+   `inactiveUnderlineColor` **只在亮色主题的 JSON 里出现**，第 10 档「暗档值只活在 JBUI 代码默认里」因此有了第二个证据。
+
+C 段（平台已解色、我们还没消费）里挑出两条直接改变后续排期的：`StatusBar.background = #26282C <- main-window-bg`
+把缺口 12 的键名定死了（当时还写着「这把键到底是不是 `StatusBar.background` 没查过」）；`ToolWindow.Header.background = #3B4754`
+平台**确实定义了**这条但新 UI 下不参与绘制（`resolve.rs:123-124` 已有出处），列在 C 段是表的固有噪声，别当漏接去补。
+D 段列出 Islands Dark 的 10 条 `alt.` 键，它是下面缺口 14 的起因。
+
+**这一档踩到的坑**：C 段按「未消费颜色键数量」排序时，`ProjectGradients`（90 条）、`CodeWithMe`（40 条）、`TrialWidget`（30 条）
+这些我们画面上压根没有的区域把真正的候选顶出了正文，所以脚本用 `AREAS` 白名单限到 22 类画面区域、每类只报 8 条并给出略过计数；
+另外第一次跑时数字键被当成色值比出两条假「不等」（`topBorderWidth`、`font.size.offset`），非颜色类型必须按原值比。
+
 **已登记的缺口**（1、3 已于 2026-12-14 第 4 档实测结案，2 已于同日第 5 档源码结案）：
 
 1. ~~竖条的总高度与图标本体尺寸 theme JSON 没直接给~~ **已结案**：间距恒 40、字形本体 20×20、选中块 30×30，
@@ -773,12 +823,27 @@ Lucide 是 24 格 `stroke-width="2"`、JetBrains 是 16 格 1，等比缩到同�
 12. **状态栏整条仍是库默认色，而且不随 `alt` 变**（切片 8a 对拍顺手发现，未做）。keyide 无损图里
     y975 一行 x0..1383 全是 `#171717`，占屏 3.53%；窗口失焦时这一行**一个像素都没变**，说明
     `chrome::status_bar` 压根没接主题——既没接 active 档也没接 alt 档。CLion 同一条带是 `#26282C`
-    （与竖条同色，见 §2.5 第 4 档的纵向扫描），但这把键到底是不是 `StatusBar.background` 还没查过
-    ManyIslandsDark 的键名，按 §11 得先定键再动数值。改点在调用点而不在库：`status_bar()` 是
-    我们自己拼的 div，缺的只是取色那一行。
+    （与竖条同色，见 §2.5 第 4 档的纵向扫描）。**键名与值已由第 14 档的表定死**：`StatusBar.background = #26282C
+    <- main-window-bg`，同组还有 `StatusBar.Widget.foreground = #9FA2A8 <- text-muted`、`borderColor = transparent`、
+    `hoverBackground = #4C5052` 等 14 条可选。改点在调用点而不在库：`status_bar()` 是我们自己拼的 div，
+    缺的只是取色那一行。**动它之前先读缺口 14**——`alt` 的触发语义要一起定，别把错的口径再接一遍。
 13. **`split_frame` 的分缝底色没有出处**（切片 8a 读库时记下，未做）。`dock.rs:76` 给分缝铺
     `tokens.tab_bar`，这是 dock 区域里除 `tab_panel.rs:848` 之外唯一还在吃库默认 token 的地方。
     只有拖出 splitter 缝时才看得见，与缺口 7（ splitter 的最小尺寸行为）是同一片的活，一起做。
+14. **`alt` 段被我们错接成「窗口失焦档」**（第 14 档查实，**影响已提交的切片 8a / 3 的行为口径**，未修）。
+    平台侧 `alt.` 的**唯一**消费者是 `applyAltColors(uiDefaults)`（`LafManagerImpl.kt:1604-1615`）：门是
+    `UISettings.differentToolwindowBackground`（`UISettingsState.kt:80` 默认 false），为真时把所有 `alt.X` 剥前缀
+    `putAll` 覆盖 `X`，触发点是 Appearance 里那个勾选框（`AppearanceConfigurable.kt:93` → `LafManagerImpl.kt:833-837`
+    重建 LAF + `ToolWindowManagerImpl.applyAltColors():330-340` 重算内容底色），文案就叫
+    "Different tool window background"（`IdeBundle.properties:107-108`）。**跟操作系统窗口有没有焦点毫无关系。**
+    而失焦这条路在暗色新 UI 下本身也不改色：`ToolWindowHeader.kt:355` 是 `val active = !isNewUI && isActive`（新 UI 恒假），
+    `:365` 那层白膜只在 `!isDarkTheme` 时叠。
+    ⇒ 我们现在 `theme::stripe(cx, window_active)` / `theme::header(cx, window_active)` 这套「失焦就换 alt 档」是自造语义，
+    窗口一失焦整窗变亮，**CLion 不会**。切片 3 与 8a 那两张「失焦态」对拍表验的是我们自己的设计意图（起第二个实例抢焦点），
+    从来没有一张 CLion 失焦图作参照——这是循环论证，实测记录本身没问题，问题在拿它证明了错误的归因。
+    修法（**切片 9**，单独一片，别顺手夹在 8b 里）：alt 档从「焦点参数」改成「设置开关」，`window_active` 这个入参在
+    `theme::{stripe,header}`、`chrome::{rail,title_bar,status_bar}`、`dock::skin` 五个调用点一并清理；
+    数值全部照旧（`#212326` / `#33353B` 这些就是 alt 档该给的值），只改「什么时候用」。
 
 **切片 3 运行时对拍（2026-12-14 晚，`.scratch/run-f-client.png` = 首版、`run-g-client.png` = 修好后；不入库）**
 
@@ -1115,6 +1180,10 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
      **8b** 文件树的真实行（图标 / 文件名 / 展开箭头 / 选中行块，替掉 `panels.rs` 的占位文字——
      那块文字现在正是那八成分数里的内容），**8c** 编辑区表面（行号槽、面包屑、代码文本、光标行 `#1F2024`）。
      再往后才是头部细节的 7b/7c——它们单位面积的视觉权重远低于这三片。
+     **顺序插一片**（2026-12-15 第 14 档追加）：**切片 9 = 修缺口 14**，把 `alt` 从「窗口失焦档」改成「设置开关档」，
+     动 `theme::{stripe,header}` 与 `chrome::{rail,title_bar,status_bar}`、`dock::skin` 五个调用点的 `window_active` 入参。
+     排在 8b 之前是因为它**已经画进画面**：窗口一失焦整窗变亮，而 CLion 不会——面积与 8b 同级，且每往下一片多接一次
+     就把错口径埋得更深。
 - 验收：往主题目录丢一份改过色值的 JSON、不重编译，界面跟着变——这条已由
   `theme::tests::dropping_in_a_json_replaces_the_shipped_stripe_width` 自动化（写 41→64 的临时主题目录，
   断言解出来的 `stripe.width` 变成 64）；§2.5 实测数的对拍测试是 `the_shipped_theme_lands_on_the_measured_stripe_geometry`。
@@ -1124,11 +1193,13 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
   `the_header_band_takes_the_theme_height_not_the_library_thirty`（断言读的是令牌而不是库那个 30）。
   剩下的运行时目视对拍**已做完并通过**（2026-12-14 晚，见 §2.5 的"运行时对拍"表）：A 跑基线、B 跑
   `KEYIDE_THEMES_DIR` 指向 `stripe.width=64` 的同名主题、C 跑无损重测复核，另附一份坏 JSON 验证降级可见。
-- 剩余缺口：见 §2.5 末尾那份编号清单的 **4、5、6、7、11、12、13** 条（`Targets` 的 CLion 叫法、UIA 语义档、首格起始行的 4 像素、
-  最小尺寸下编辑区被挤没、新 UI 把工具窗口画成圆角浮层后与编辑器之间那条缝、状态栏没接主题、分缝吃库默认 token）。
+- 剩余缺口：见 §2.5 末尾那份编号清单的 **4、5、6、7、11、12、13、14** 条（`Targets` 的 CLion 叫法、UIA 语义档、首格起始行的 4 像素、
+  最小尺寸下编辑区被挤没、新 UI 把工具窗口画成圆角浮层后与编辑器之间那条缝、状态栏没接主题、分缝吃库默认 token、
+  `alt` 被错接成窗口失焦档）。
   第 9 条（竖条外沿借来的 1 像素描边）
   已随 6b 结案；第 8 条与第 10 条在切片 7 取证结案——机制全有出处，剩下的是实现（见切片 7）。第 12、13 条是
-  切片 8a 对拍时顺手照出来的，不在原计划里。
+  切片 8a 对拍时顺手照出来的，不在原计划里。第 14 条来自第 14 档的整表提取，**它推翻的是第 3 档与第 13 档共同的
+  触发条件口径**，所以排在 8b 之前单独一片修，别把错口径再往下接。
   原清单的图标本体尺寸与底部竖条排布已随切片三实测结案；分隔线宽度已改由第 2 档源码定死。
   切片 3 新增两条**只在运行时没验到**、数值已经进表并被单测锁住的：hover 档 #FFFFFF17（要移动用户光标）
   与非选中格的焦点环样式（`custom` 变体给的是 `Inside`，ghost 当年是 `Edge`）。
@@ -1183,3 +1254,4 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-15 | **M4 切片 7a（面板头底线改按条件画，缺口 10 实现结案）完成**：那条线从 `border_b_1` 换成**按条件挂载的绝对定位子元素**（`HEADER_LINE_ID` = `panel-header-bottom-line`），盒改用 `.pb(HAIRLINE)` 把最后一行留给它——padding box 含 padding，线仍落在旧 border 那一行，于是带高 41 与已逐像素验过的下划线 y80..82 一并保住。归属查询自建两行：库的 `placement_of_node` 私有、`DockSkin::shared()` 与 `SkinShared::area()` 是 `pub(crate)`，于是用公开的 `DockArea::layout(placement)` + `PaneTree::find_node(node)` 遍历四块区域反查，弱句柄从 `Workspace::new` 的构造闭包 `cx.weak_entity()` 注进渲染器。门 `draws_bottom_line` 只收 M4 能建模的两条（底栏恒真、左/右栏看可见面板数 > 1，中心区另按无损图恒真），`hasTopToolbar`/`SCROLLED_STATE` 按假处理、`HideHeaderBottomLine` 只把真改假故不接，三条都留名在注释。TDD 走满 RED→GREEN：RED 先是两条 E0425（`HEADER_LINE_ID`、模块级 `px`），补上后是断言级失败；三轮变异各只咬该咬的测试（M1/M2 各 2 红、M3 恰 1 红）。运行时对拍 `.scratch/header-7a.png`（干净 `KEYIDE_CONFIG_DIR` 起实例 + `tools/grab_window.py 'debug\keyide.exe'`）：右栏 `Targets` 单面板 y43..83 连续 **41 行 #191A1C 无线**（CLion 无损图左栏 x41..390 在 y41..94 **零** #26282C，同结论）、左栏两格 y83 有线、底栏 y673 有线、中心区 y83 有线，四处线色全等于 CLion 中心区 y83 的 **#26282C**（那边 950 列里 843 个）。顺手钉死一条几何事实：底栏带的第一行 y633 被区域分隔线盖住，与顶栏 y42 同现象——分隔线画在带之上，不是带高不同。**一处取舍记下来**：曾考虑让标签内容区占满 41 行以更贴 Swing 的"线不参与布局"，但那会把下划线推到 y81..83，等于把第二处未验证改动混进本片，故只留作待议项。**77 项单测（+4）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿**；剩余缺口 4、5、6、7、8、11（8 的机制已结案，只剩实现） |
 | 2026-12-15 | **M4 切片 7d（头部工具条成员的图标名与尺寸取证）完成，纯取证不改代码**：把缺口 8 剩下的最后一层挖到底，每枚待画按钮凑齐（图标名 / SVG 几何 / 钮盒 / 源码行号）四元组，结论进 §2.5 **第 12 档**。四条更正最有价值：① `ShowOptionsAction` 的图标是 **竖三点 ⋮**（`AllIcons.Actions.More` = `expui/general/moreVertical.svg`，三枚 `r=1` 点 @cy 3/8/13），第 11 档记的 `⋯` 方向错了；② `HideAction` 的 `AllIcons.General.HideToolWindow` = `expui/general/hide.svg` 是**一条居中横杠**（x1.5..14.5、粗 1、两端圆头），不是先前按"关闭钮"直觉记的 `×`——这条顺带让 `x.svg` 变成不需要（它也不在 gpui-kit 默认 107 枚包里）；③ `DockToolWindowAction`（`OpenInToolWindow`，框 + 左下箭头）**只在 `FLOATING \|\| WINDOWED` 才 enabledAndVisible**（`DockToolWindowAction.java:46-51`），停靠态压根不画，M4 不必为它备字形；④ `TabList` 虽然任何分支都挂进成员，但 `update()` 按 `MorePopupAware.canShowMorePopup()` 关可见性——静止无隐藏标签时同样不现形。机制侧补两条：`commonActionsGroup` 是 `DefaultActionGroup` 且 `isPopup()` 默认假 ⇒ 成员**平铺**而非收成齿轮，`IS_DISABLE_GROUP_IF_EMPTY` 让子项全隐时整组消失，所以常规一握只可能看见 ⋮ 与横杠两枚；钮盒 20×18 = 16×16 图标 + `ActionButtonBorder({2},{1})`，`minimumButtonSize` 因本路径不调 `setMiniMode` 而停在 0×0（22×22 那条默认不参与），钮间距 4、整条边框 `insets(0,12,0,8)`。陷阱记档：`AllIcons.load()` 第三个整数是 **flags 不是尺寸**（曾误读）。主题侧确认 ManyIslandsDark 无 `toolbarLeftRightInsets`/`Button.DefaultIconsSize`/`ToolBar` 段 ⇒ 数值全走代码与 SVG，本片**不需要新令牌**；hover 态要用的 `ui.ActionButton` 六条键已在、`ui.alt` 无 ActionButton 覆盖，7b 的料齐了。Lucide 近义核对（§2.4 边界：不提取 JetBrains 的 SVG）：`ChevronDown`（默认包第 22 行）与 `EllipsisVertical`（第 36 行）几何接近可直接用，`Minus`（第 65 行）比平台横杠明显偏短、留 7b 目视判是否自绘，`OpenInToolWindow` 无同形且 M4 用不上。另用无损图复核静止态口径：左栏头部带 x41..492 在 y48..79 **零墨迹**，`updateActiveAndHoverState:1068` 四条件那一刻全假 ⇒ 本档数值是 hover/激活态的画法。顺手修掉第 11 档构造参数含糊：`ActionToolbarImpl` 第三个 `true` 是 `horizontal`。**未改一行生产代码，77 项单测 + `fmt --check` + `clippy --all-targets -D warnings` 全绿**；剩余缺口 4、5、6、7、8（只剩实现）、11 |
 | 2026-12-15 | **M4 切片 8a（面板体底色接到 `ToolWindow.background`，面积优先重排期第一片）完成**：起因是用户判"UI 相似度基本不到 20%"，于是用**像素构成**而不是观感重排——改前 keyide 占屏 80.69% 的颜色是库默认 `#0A0A0A`，CLion 同尺寸同区域占 79.81% 的是 `#191A1C`，前七片精修的头部带只占不到 5%。代码只有一处：`KeyideTabGroup::frame` 由纯转发改成转发后叠 `.bg(theme::header(cx, window.is_window_active()).panel_background)`。能不能顶掉查的是样式叠加语义而不是运气：`Styled::bg` 是 `self.style().background = Some(..)` 的直接赋值（gpui `styled.rs:490`）⇒ 后写赢，而 base 在 `tab_group.rs:699-716` 只往 frame 外面叠结构不再涂色，全库铺 `tokens.background` 的地方只有 `tab_panel.rs:848` 一处（`PlaceholderPanel::render` 不铺底、`split_frame` 铺 `tokens.tab_bar`）。**没去改全局 token**——它同时喂 list / sidebar / accordion，覆盖它会把一批没取证区域一起改掉。取证顺手挖出一条会照抄错的事实：CLion 横贯整宽的 `#1F2024` 是**光标行高亮**（纵向只有 22 行 × 整宽），不是编辑区底色；编辑区与工具窗口体同为 `#191A1C`，旁证 ManyIslandsDark:208 `editor-bg → layer-0-bg → gray-10`，所以中心区**不需要**单独令牌。另外 `Header::panel_background` 早已在 `resolve.rs` 解好并有测试锁值，**但渲染路径零消费者**——这片缺的是接线而不是新令牌，故不动 `theme/`。运行时对拍两张无损图（干净 `KEYIDE_CONFIG_DIR`，`.scratch/body-8a.png` / `body-8a-alt.png`；失焦态起第二个实例抢焦点得到、不碰鼠标）：常态左栏体/中心区/底栏三点全 #191A1C，失焦三点全 #212326，主色占比 86.09%（vs CLion 79.81%，差额是内容密度不是底色），竖条 #26282C→#33353B 未回退。新登两条缺口：状态栏整条仍是库默认 #171717 且失焦不变（12）、`split_frame` 的分缝吃 `tokens.tab_bar` 无出处（13）。渲染结果按 §8 不做颜色单测——已查证测试面读不到样式（`ElementSnapshot` 无颜色字段，`DivInspectorState.base_style` 要 inspector picking 态），判读只能走抓图。**77 项单测**（无增减）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿；剩余缺口 4、5、6、7、11、12、13 |
+| 2026-12-15 | **M4 切片 8a′（主题整表提取，第 14 档）完成，纯取证 + 一个入库工具，未改一行生产代码**：起因是用户问「照着 platform 源码把 Java 译成 Rust 行不行」。答：渲染层译不动（Swing 立即模式 vs gpui 保留模式 + taffy border-box；规模证据 ToolWindow 相关源文件 255 个 / 40,881 行，`ToolWindowManagerImpl.kt` 2,847 行，全 platform 写 `paintComponent` 的文件 217 个），但**数值层可以批量译**，于是新增 `tools/theme_truth_table.py`（纯标准库，约 390 行，逐条对着加载器实现并把行号写进 docstring）：读 `themeProvider` 注册表（`intellij.platform.ide.impl.xml:1016-1025`，id ≠ JSON 的 `name`）、沿 `parentTheme` 递归、先 flatten 再按叶子键自顶向下合并（`UIThemeBean.kt:233`/`:499-515`）、色板两遍 + 链式 + 环检测（`ColorMap.kt:80-165`）、`ui` 值先查色板否则按类型（`UITheme.kt:93-102`）、十六进制 **RRGGBBAA alpha 在最后**（`ColorHexUtil.java:28-37` + `uiThemeParser.kt:158`）。一次跑出 11 个主题的真值表，产物落 `.scratch/theme-table/`（20 份 CSV + `report.txt` 216 行，不入库）。四条结论见第 14 档，**最有价值的是 A 段：我们抄的 9 条颜色键与平台解析逐条相等、B 段（alias 同名不同值）为空**；A 段 6 条「全链无此键」全部回落到 `JBUI.java` 代码默认并被钉死出处（`Header.height=41` 出自 `:1195-1201`、`HeaderTab.underlineHeight=3` 出自 `:1213`→`:612` 的 `DefaultTabs.UNDERLINE_HEIGHT`、`underlineArc=4`/`leftRightInsets=0,12,0,12`/`labelLeftRightInsets=0,12,0,16` 出自 `:1149`/`:1153`/`:1205`），⇒ **JSON 一条都不用改**。通配 `*.background = #191A1C <- tool-window-bg` 顺带解释了「编辑区与面板体同色」。**但 D 段照出一条必须报告的错**：`alt.` 段的唯一消费者是 `applyAltColors`（`LafManagerImpl.kt:1604-1615`），门是设置项 `differentToolwindowBackground`（`UISettingsState.kt:80` 默认 false，勾选框在 `AppearanceConfigurable.kt:93`），**与窗口焦点无关**；而暗色新 UI 失焦本就不改工具窗口色（`ToolWindowHeader.kt:355` 的 `active = !isNewUI && isActive` 恒假、`:365` 白膜只叠亮色）。我们第 3 档与 8a 把 alt 当失焦档用是自造语义，切片 3/8a 那两张「失焦态」对拍图验的是我们自己的设计意图、从来没有 CLion 失焦图作参照（循环论证）⇒ 登记为**缺口 14**，并就地更正 §2.3 第 3 档那句「`alt.` 是窗口非激活态下的另一组值」。缺口 12 的键名同时定死（`StatusBar.background = #26282C <- main-window-bg`，同组 14 条可选）。陷阱记档：C 段按未消费键数排序会被 `ProjectGradients`/`CodeWithMe`/`TrialWidget` 顶爆，加 `AREAS` 白名单限到 22 类画面区域；数字键不能拿色板链比（两条假「不等」）。**77 项单测（无增减）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿**；剩余缺口 4、5、6、7、11、12、13、**14** |
