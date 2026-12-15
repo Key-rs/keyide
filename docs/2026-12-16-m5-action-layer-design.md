@@ -14,7 +14,7 @@
 1. `rustup run 1.100.0 cargo fmt --all -- --check`
 2. `cargo clippy --all-targets -- -D warnings`
 3. `cargo test` 全绿（现有 107 项 + 本切片新增）
-4. 运行时无损对拍：汉堡展开态与命令面板各补一张 CLion 参考图后逐区命中（见 §8 缺口 2）
+4. 运行时无损对拍：汉堡展开态与命令面板各补一张 CLion 参考图后逐区命中（见 §8 缺口 2）。**门 4 只压 11·4 / 11·5**：11·1..11·3 是内核与表，靠单元测试验收，不等截图。
 
 **"全列 + 未实现置灰"是本切片的核心形态**：CLion 出厂主菜单顶层组 12 个、`$default.xml` 421 个动作、CLion 主描述符 1217 个 `<action>`（全安装 4681 个），而 keyide 今天只有 **1 个**自定义动作（`src/dock/mod.rs:24` `FocusToolWindow`）。差出来的那些项**照样画出来、恒灰**，不 fake、不隐藏——这正是平台自己的语义（空组 disable 而非消失，`Presentation.java:90,755-779`）。
 
@@ -137,7 +137,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 | 片 | 内容 | 验收物 |
 |---|---|---|
 | 11·1 | `src/action/` 骨架：`ActionId` / `Group` / `Entry::{Live,Stub}` / `present()` 纯函数 + 三条可见语义（空组置灰、无可见子项 disable、分隔线去重） | 纯单元测试，不碰 UI |
-| 11·2 | 核心动作表 + `keymap.rs`（CLion 顶层 12 组，Stub 为主）+ 撞键裁定 | 表驱动测试：id 唯一、键串合法、Stub 无键 |
+| 11·2 | **前置取证**：从本机 CLion jar 的中文 bundle 取 12 组标题（§2.5 第 3 档，缺口 3 结案）；核心动作表 + `keymap.rs`（Stub 为主）+ 撞键裁定 | 表驱动测试：id 唯一、键串合法、Stub 无键；标题全部有出处、零自创词 |
 | 11·3 | 视图组接 `plugin::Registry`（`Activate<Id>ToolWindow` 规则 + 排序） | 复用切片 10 的假插件测试，证明是注册表驱动 |
 | 11·4 | 汉堡 + `PopupMenu`：标题栏插一格、点开现算、`action_context` 保存/还原、图标提取 | headless 断言条目集合与 disabled 状态 |
 | 11·5 | 命令面板：打分 + 预排序喂 `CommandState`、`Ctrl+Shift+A`、行内快捷键尾串与右侧组名 | headless 断言排序与行内容 |
