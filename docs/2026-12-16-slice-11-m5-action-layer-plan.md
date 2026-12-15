@@ -1118,13 +1118,13 @@ git commit -m "feat(keyide): 集中键位表接管派发（切片 11·3）"
 
 **2026-12-16 复核补两条（spec §4.1 第 73 行早已规定，本片初稿漏写，见「对 spec 的修正」第 7 条）**：
 
-- **成员顺序不是注册表顺序**，平台在 `ToolWindowsGroup.java:76-88` 排完才交给菜单：
+- **成员顺序不是注册表顺序**，平台在 `ToolWindowsGroup.java:75-88` 排完才交给菜单：
   `result.sort(comparingMnemonic().thenComparing(it -> it.getToolWindowId(), CASE_INSENSITIVE_ORDER))`；
-  `comparingMnemonic`（`:80-87`）取 `ActivateToolWindowAction.kt:86-111` 的
+  `comparingMnemonic`（`:83-88`）取 `ActivateToolWindowAction.kt:89-112` 的
   `getMnemonicForToolWindow`——**只在修饰键恰为 Alt（或 macOS 的 Meta）且主键是 VK_0..VK_9 时**返回该数字字符，否则 `-1`，比较器把 `-1` 折算成 `Integer.MAX_VALUE`。
   本平台没有"按注册顺序"这条路，注册顺序进不了菜单。我们那把"活动键位表"就是 `keymap::bindings()`（纯静态数据，`alt-1` / `alt-7` 命中，`alt-f12` 因主键不是数字而算 `-1`），照它算 mnemonic、再按面板名大小写不敏感字母序，即与平台同形。
 - **中心区那块不是工具窗口**。平台 `getToolWindowActions` 只遍历
-  `manager.getToolWindows()`（`ToolWindowsGroup.java:49-58`），编辑区从来不在里面；
+  `manager.getToolWindows()`（`ToolWindowsGroup.java:51-60`），编辑区从来不在里面；
   本项目 `editor` 却确实占了一条 `ToolWindowContribution`（`src/dock/panels.rs:25-36`，`anchor: Center`），
   切片 10 只用"`icon` 为 `None` ⇒ 上不了竖条"挡住它（`panels.rs:205-228` 那条测试）。
   所以视图层另加一条**结构性**判据 `anchor != DockPlacement::Center`（不写名字，避免又把手写名单请回来），
@@ -1182,8 +1182,8 @@ mod tests {
 
     #[test]
     fn members_follow_the_platform_comparator_not_the_registry_order() {
-        // 平台比较器：先 Alt+数字 的数字（`ActivateToolWindowAction.kt:86-111`），
-        // 其余 Integer.MAX_VALUE，再按 id 大小写不敏感字母序（`ToolWindowsGroup.java:76-88`）。
+        // 平台比较器：先 Alt+数字 的数字（`ActivateToolWindowAction.kt:89-112`），
+        // 其余 Integer.MAX_VALUE，再按 id 大小写不敏感字母序（`ToolWindowsGroup.java:75-88`）。
         // 故意按乱序灌进去，输出必须被排成平台那个序。
         let mut panels = Registry::new();
         for name in ["terminal", "Problems", "structure", "commit", "project"] {
@@ -1319,7 +1319,7 @@ pub fn activate_id(name: &str) -> String {
     format!("Activate{}ToolWindow", pascal(name))
 }
 
-/// 平台 `getMnemonicForToolWindow`（`ActivateToolWindowAction.kt:86-111`）：
+/// 平台 `getMnemonicForToolWindow`（`ActivateToolWindowAction.kt:89-112`）：
 /// 只有"修饰键恰为 Alt 且主键是数字"的快捷键才算数，返回那个数字字符；否则 `-1`。
 /// `alt-f12` 主键不是数字 ⇒ 落 `u32::MAX`（平台折成 `Integer.MAX_VALUE`）。
 /// 我们的"活动键位表"就是 `keymap::bindings()`；同一动作多条时取最小，
@@ -1338,7 +1338,7 @@ fn mnemonic(action_id: &str) -> u32 {
 
 /// **唯一的筛选+排序口**：`entries` 与 `members` 都走它，避免"登记了却不在菜单里"的裂缝。
 /// 滤掉中心区（编辑区不是工具窗口，平台只遍历 `manager.getToolWindows()`，
-/// `ToolWindowsGroup.java:49-58`），再按平台比较器排（`:76-88`）。
+/// `ToolWindowsGroup.java:51-60`），再按平台比较器排（`:75-88`）。
 pub fn tool_windows(panels: &Registry) -> Vec<&ToolWindowContribution> {
     let mut out: Vec<&ToolWindowContribution> = panels
         .tool_windows()
@@ -1929,7 +1929,7 @@ git commit -m "docs(keyide): 同步切片 11 的载体裁定与四个留缝点�
 4. **组可用态只判"有无内容"，不判"子项是否全可用"。** 见 `rules.rs` 文档注释——静态表时代这条平台规则会让整个 File 菜单点不开，与 spec §1 冲突。切片 12 起有真可用项后补。
 5. **命令面板整片推到切片 12。** spec §9 的 11·5 在本计划里变成 11·6 的文档任务。理由：§10 已把 SE 全量列为不做，而"只做 Actions 一档"的净收益低于把两态载体的缝坐实；用户本轮的要求原话是"不把功能全部实现…先把结构前瞻性地做好"。`Place::ActionSearch` 与 `Entry::places` 已在 Task 2 填全，切片 12 只写消费者。
 6. **`action::install(cx)` 的接线从 11·3 提前到 11·2。** 计划原文把装配写在 11·3，但 11·2 产出的是"只写不读"的表：不加读点就得为 `install` 新增一条 `#[allow(dead_code)]`，直接违反本片立下的"allow 行数只降不升"。接线代价是 11·3 的步骤文本少一行（只删手写绑定、只装键位），零风险——这一片还没有载体读表，灌错只出声不改画面。Ruling 记在 ledger 11·2 条目。
-7. **Task 11·4 补两条平台规则，因为它们写在 spec §4.1 里而本片初稿没接住。** 计划原文让 `views::members` 直接吐注册表顺序、且不排除中心区：前者与 spec 自己引用的 `ToolWindowsGroup.java:76-88`（先 mnemonic 后 id 字母序）矛盾，后者会把 `编辑区` 画进窗口菜单——而平台的 `getToolWindowActions` 只遍历 `manager.getToolWindows()`（`:49-58`），编辑区压根不是工具窗口。两条都是**译形**而不是新增功能，落在 11·4 的成本是一趟排序（面板数个位数）加一条 `anchor != Center` 判据；推到 11·5 反而更贵，因为载体层要拿到的成员顺序已经错了。锚点为 2026-12-16 从 `_ref` 只读复核所得（`git show HEAD:` 两次），非记忆。
+7. **Task 11·4 补两条平台规则，因为它们写在 spec §4.1 里而本片初稿没接住。** 计划原文让 `views::members` 直接吐注册表顺序、且不排除中心区：前者与 spec 自己引用的 `ToolWindowsGroup.java:75-88`（先 mnemonic 后 id 字母序）矛盾，后者会把 `编辑区` 画进窗口菜单——而平台的 `getToolWindowActions` 只遍历 `manager.getToolWindows()`（`:51-60`），编辑区压根不是工具窗口。两条都是**译形**而不是新增功能，落在 11·4 的成本是一趟排序（面板数个位数）加一条 `anchor != Center` 判据；推到 11·5 反而更贵，因为载体层要拿到的成员顺序已经错了。锚点为 2026-12-16 从 `_ref` 只读复核所得（`git show HEAD:` 两次），非记忆。
 
 ## Self-Review 结论
 
