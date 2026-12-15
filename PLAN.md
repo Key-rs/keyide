@@ -418,13 +418,13 @@ CLion 的工具窗口头部是 `ToolWindowHeader`（Swing 侧一条 41 高的带
 | 带高 **41**，且含底沿那条 hairline | 主题没写，落 `JBUI.CurrentTheme.ToolWindow.defaultHeaderHeight() = 41`（`JBUI.java:1200`，键名 `headerHeightKey()` 在 `:1197`）；实测独立命中 y43..83 整 41 行 |
 | 标题左内缩 **12** / 右 **16** | 主题没写，落代码默认 `insets(0, 12, 0, 16)`（`JBUI.java:1205`）；左值实测命中：文字起点 x53 = 竖条 41 + 12 |
 | 标签左右内缩 **12** | 主题没写，落新 UI 代码默认 `insets(0, 12)`（`JBUI.java:1153`，旧 UI 才是 8）；两值形式按 JBInsets 展开成 0,12,0,12 |
-| 下划线高 **3** | 主题没写，落 `DefaultTabs.UNDERLINE_HEIGHT = 3`（`JBUI.java:612`）。`EditorTabs.underlineHeight = 4` 是编辑区标签的另一套键，别抄串 |
-| 下划线圆角 `underlineArc = 4` 是**直径** | 主题没写，落 `JBUI.java:1149`。链路 `JBDefaultTabPainter.kt:79` → `GraphicsEx.kt:17`（形参叫 arcRadius 是误导）→ `RectanglePainter2D.java:210` 直接塞进 `RoundRectangle2D.Double(..., arc, arc, ...)` 的 arcWidth |
-| **四角全圆**，不是只圆上两角 | 同上：`RoundRectangle2D` 四个角用同一个 arc。除二发生在绘制处（`theme::underline_radius`），表里存原键值 |
-| **只有选中那一格有线** | `JBDefaultTabPainter.kt:62-71`：只有 `paintSelectedTab` 会调 `paintUnderline`（`:73-86`） |
-| 线宽 = **整格宽**，内缩只缩文字 | `underlineRectangle`（`:92-96`）取的是 tab rect 的 x 与 width，不减 insets |
+| 下划线高 **3** | **仅旧 UI 的 `JBDefaultTabPainter` 适用**：主题没写，落 `DefaultTabs.UNDERLINE_HEIGHT = 3`（`JBUI.java:612`）。`EditorTabs.underlineHeight = 4` 是编辑区标签的另一套键，别抄串；当前 CLion 新 UI 不调用这条旧绘制器 |
+| 下划线圆角 `underlineArc = 4` 是**直径** | **仅旧 UI 适用**：主题没写，落 `JBUI.java:1149`。旧 UI 链路 `JBDefaultTabPainter.kt:79` → `GraphicsEx.kt:17`（形参叫 arcRadius 是误导）→ `RectanglePainter2D.java:210` 直接塞进 `RoundRectangle2D.Double(..., arc, arc, ...)` 的 arcWidth；当前 CLion 新 UI 不调用这条旧绘制器 |
+| **四角全圆**，不是只圆上两角 | **仅旧 UI 适用**：同上，`RoundRectangle2D` 四个角用同一个 arc。当时除二发生在 `theme::underline_radius`；当前实现已删除该令牌与换算 |
+| **旧 UI 只有选中那一格有线** | `JBDefaultTabPainter.kt:62-71`：只有 `paintSelectedTab` 会调 `paintUnderline`（`:73-86`）。当前 CLion 新 UI 走 `IslandsTabPainter.paintUnderline`，而后者是空函数，因此工具窗口标签条一个像素都不画，见缺口 15 |
+| 线宽 = **整格宽**，内缩只缩文字 | **仅旧 UI 适用**：`underlineRectangle`（`:92-96`）取的是 tab rect 的 x 与 width，不减 insets；新 UI 没有这条线 |
 | 头部标题与标签文字 **#D1D3D9** | 查询点 `JBColor.namedColor("DefaultTabs.underlinedTabForeground", UIUtil.getLabelForeground())`（`JBUI.java:640`，`ToolWindow.HeaderTab.*` 在 `:1117` 转调它）；两份成品主题都没写，于是落通配段 `ui.*.foreground` = text-default → gray-130。实测印证：标题笔画最亮像素 (217,216,224)，JPEG 对细笔画有提亮 |
-| 失焦时**只有底色与描边变**，文字色/下划线/hover 沿用常态 | `ui.alt` 段只有四条 ToolWindow 键；补值就是造东西，由 `unread_keys` 守卫兜着 |
+| 失焦时**只有底色与描边变**，文字色/hover 沿用常态 | `ui.alt` 段只有四条 ToolWindow 键；补值就是造东西，由 `unread_keys` 守卫兜着。新 UI 没有下划线，所以这里不再列下划线；而且 `alt` 实际由设置项控制，不跟窗口焦点，见缺口 14 |
 | 基准字号 **13**（无主题键） | 扫本机 476 个 jar 的 9 份成品主题，`defaultFont` 与 `Label.font` 零命中，`LafManagerImpl.patchLafFonts` 只在用户改过字体时才写回。13 是实测标定：segoeui@13 渲染三条拉丁文本的墨迹包围盒对上截图 (13,77)/(10,49)/(10,41)，中文墨迹高 12 对上微软雅黑@13。故按 §12 加 `keyide.` 前缀 |
 
 **为什么必须接管而不是顶掉**：库的标题行 `.h(px(30.))` 在 `tab_panel.rs:473`，是 `TabBar` 组件 `render`
@@ -455,18 +455,18 @@ y43..83 含 hairline 同口径"那半句已作废：无损图证明 y83 是编�
 
 **切片 6 运行时对拍（2026-12-15，`.scratch/header-check.png` = `tools/grab_window.py` 取的无损客户区图，不入库）**
 
-起了一次干净配置的实窗（`KEYIDE_CONFIG_DIR` 指到 `.scratch/cfg-header`，无存档 → 走默认布局），逐列扫描：
+起了一次干净配置的实窗（`KEYIDE_CONFIG_DIR` 指到 `.scratch/cfg-header`，无存档 → 走默认布局），逐列扫描。下表的四行蓝线数据是当时实现的取证记录，保留用于追踪实现漂移；**当前 CLion 新 UI 已确认不画工具窗口标签下划线，见缺口 15，不能再拿它当目标契约**：
 
-| 量什么 | 契约值 | 实测 | 判读 |
+| 量什么 | 当时的实现契约 | 实测 | 当前判读 |
 | --- | --- | --- | --- |
 | 头部带高（含底沿 hairline） | 41 | 列 x200 游程：y43..82 = 40 行 #191A1C，y83 = #26282C | **41 行整**，六列同结论，边框画在盒内这条在真窗口里成立；**CLion 侧的同口径说法作废旧实测**（下一档无损复核：y83 那条是编辑区标签条下沿，见缺口 10） |
 | 竖条宽 | 41 | 行 y60：x36..40 = #26282C，x42 起 = #191A1C | 底色未回退。x41 另有一条 1 像素竖线，见下面"这一跑抓到的偏差" |
 | 标题文字左落点 | 带左沿 + 12 | 墨迹从 **x53** 起 | 41 + 12 = 53，命中 `ToolWindow.Header.labelLeftRightInsets` 左值 |
-| 下划线色 | `#4A88C7` | y80/81/82 三行采样全为 (74,136,199) | 与 `JBColor` 暗档精确相等，不是近似 |
-| 下划线高 / 贴底 | 3，压带底沿 | y80..82，带底沿 y83 | 命中。第 4 行 y83 是描边色，没有溢出 |
-| 下划线宽 = 整格 | 一格宽 | x41..90 满色，x91 = #365A80 半覆盖 | 线宽铺满整格（insets 只缩文字）；x91 那列抗锯齿说明 `underline_arc = 4 → 半径 2` 的圆角真在生效 |
-| 只选中格有线 | 未选中的格不画 | 第二格（文字 x103..129）底部三行无蓝 | 与 `paintSelectedTab` 独占 `paintUnderline` 一致；单测 `two_panels_turn_the_band_into_tabs_with_an_underlined_selection` 的负向断言同验 |
-| 底 dock 同一条带 | 41 | y634..672 填充 + y673 描边，蓝段 x388..437 同色同高 | 上/下两处走的是同一段代码，两侧都对 |
+| 下划线色 | `#4A88C7` | y80/81/82 三行采样全为 (74,136,199) | 当时实现与 `JBColor` 暗档精确相等；CLion 无损图面板头带零命中，现已删除，见缺口 15 |
+| 下划线高 / 贴底 | 3，压带底沿 | y80..82，带底沿 y83 | 当时实现符合旧 UI 公式；新 UI 无此线，当前回归测试反向断言不存在 |
+| 下划线宽 = 整格 | 一格宽 | x41..90 满色，x91 = #365A80 半覆盖 | 当时实现铺满整格；x91 的抗锯齿来自已被删除的旧 UI 圆角路径，新 UI 无此线 |
+| 只选中格有线 | 未选中的格不画 | 第二格（文字 x103..129）底部三行无蓝 | 当时只验证了旧 UI 的选中格分支；当前测试 `two_panels_turn_the_band_into_tabs_without_any_underline` 反向断言所有格都不画线 |
+| 底 dock 同一条带 | 41 | y634..672 填充 + y673 描边，蓝段 x388..437 同色同高 | 上/下两处当时走同一段代码；41 高仍有效，蓝段属于已删除的旧 UI 下划线 |
 
 **这一跑抓到的偏差 → 缺口 9 已结案（2026-12-15 同日，见下面的"CLion 无损复核"）**：x41 那条贯穿整个 dock 高度（y43..959）的
 **#424447 竖线**不是面板头画的，也不是库的 `frame` / `split_frame`（`dock.rs:53` 那条 `split_frame` 底色是 `tab_bar` = #171717，
@@ -489,7 +489,8 @@ y43..83 含 hairline 同口径"那半句已作废：无损图证明 y83 是编�
 | 面板形状 | 面板右沿 x492..503 露出窗口底色 #2E2C2D，角上是渐变过渡 | CLion 的新 UI 把工具窗口画成**圆角浮层**，与编辑器之间留一条窗口底色缝。我们目前是直角无缝，登记为缺口 11 |
 
 删掉 border 之后同法复验 keyide（`.scratch/rail-check.png`，同一份干净配置另起一跑）：x38..40 = #26282C、
-**x41 = #191A1C**（亮线消失）、头部墨迹仍从 x53 起（41 + 12 未受影响）、下划线仍 y80..82 = #4A88C7 且 x41 起铺满整格。
+**x41 = #191A1C**（亮线消失）、头部墨迹仍从 x53 起（41 + 12 未受影响）。当时的 keyide 仍画 y80..82 的 #4A88C7
+下划线；这条旧实现后来已按缺口 15 删除，此句只保留当时的复验记录。
 
 **第 11 档：头部带的底边线、右侧按钮与鼠标语义（切片 7 取证，2026-12-15）**
 
@@ -567,7 +568,7 @@ underlinedTabBackground / underlinedTabForeground），没有任何 close 类键
 改法只动 `dock::skin.rs`：那条线从 `border_b_1` 换成**按条件挂载的一枚绝对定位子元素**
 （`HEADER_LINE_ID` = `panel-header-bottom-line`，`.absolute().left_0().bottom_0().w_full().h(1)`），
 带盒改用 `.pb(HAIRLINE)` 把最后一行留给它——padding box 含 padding，所以线落在与旧 border 同一行，
-带高 41 与已逐像素验过的下划线锚点 y80..82 都不动。门的形状照 `ToolWindowHeader.paintComponent:342-353`
+带高 41 与当时实现的下划线锚点 y80..82 都不动。门的形状照 `ToolWindowHeader.paintComponent:342-353`
 里 M4 能建模的那两条：`anchor == BOTTOM` 恒真、中心区恒真、左/右栏看"组内可见面板数 > 1"。
 归属查询是自建的两行（库里的 `placement_of_node` 私有、`DockSkin::shared()` 与 `SkinShared::area()`
 都是 `pub(crate)`），用公开的 `DockArea::layout(placement)` + `PaneTree::find_node(node)` 遍历四块区域反查，
@@ -576,7 +577,7 @@ underlinedTabBackground / underlinedTabForeground），没有任何 close 类键
 | 量什么 | keyide 实测 | CLion 无损图同口径 | 判读 |
 | --- | --- | --- | --- |
 | 右栏（`Targets` 单面板）带内 | y43..83 连续 **41 行 #191A1C**，y84 起内容 | 左栏 x41..390 的 y41..94 **零** `#26282C` 像素 | 单内容不画线，两边一致。带高仍是 41，证明关掉线没动布局 |
-| 左栏（`Project`+`Structure` 两格）带内 | y43..82 底色、**y83 = #26282C**，选中格的下划线仍 y80..82 = #4A88C7 | **无无损图印证**：手头的 CLion 抓图（无损 1384×992 与旧 JPEG 1872×1080）左栏都是单内容态 | 多于一块面板 ⇒ 画线，出处只有 `ToolWindowHeader.kt:346` 那条 `contentCount > 1`。等 CLion 摆两格再补像素档 |
+| 左栏（`Project`+`Structure` 两格）带内 | y43..82 底色、**y83 = #26282C**；当时选中标签下划线仍 y80..82 = #4A88C7 | **无无损图印证**：手头的 CLion 抓图（无损 1384×992 与旧 JPEG 1872×1080）左栏都是单内容态 | 多于一块面板 ⇒ 画底线，出处只有 `ToolWindowHeader.kt:346` 那条 `contentCount > 1`。等 CLion 摆两格再补像素档；旧下划线现已按缺口 15 删除，不影响底线判断 |
 | 底栏（`Build`+`Terminal`）带内 | 带 y633..673 = 41 行，**y673 = #26282C** | 源码 `anchor == BOTTOM` 恒真，无损图那一刻底栏没开 | 恒画，与栏位无关 |
 | 中心区（`Editor`）带内 | y43..82 底色、**y83 = #26282C** | 中心 x391..1341 在 **y83 有 843 个 #26282C**（缺口是活动标签的下划线压过去） | 线色与线位逐像素相同 |
 
@@ -585,8 +586,8 @@ underlinedTabBackground / underlinedTabForeground），没有任何 close 类键
 和顶栏 y42 同一现象——**分隔线画在带之上**，不是带高不同。
 
 **待议（未做，不算本片偏差）**：平台那 1 像素线不参与布局（`drawHeader` 先铺满 `height` 再在 `height-1`
-画线），我们现在是用 `.pb(HAIRLINE)` 把内容区压到 40 行——这保住了已验证的下划线落点，但语义上内容区
-比 Swing 少 1 行。要不要让标签内容占满 41 行（连带重验下划线锚点），单独一片再定。
+画线），我们现在是用 `.pb(HAIRLINE)` 把内容区压到 40 行。这保住了当时旧 UI 下划线锚点 y80..82，但语义上内容区
+比 Swing 少 1 行。下划线已按缺口 15 删除，因此待议内容收窄为：要不要让标签内容占满 41 行；若改，需重新验证底线与内容落点，单独一片再定。
 
 **第 12 档：头部工具条成员的图标名与尺寸（切片 7d 取证，2026-12-15）**
 
@@ -844,6 +845,13 @@ D 段列出 Islands Dark 的 10 条 `alt.` 键，它是下面缺口 14 的起因
     修法（**切片 9**，单独一片，别顺手夹在 8b 里）：alt 档从「焦点参数」改成「设置开关」，`window_active` 这个入参在
     `theme::{stripe,header}`、`chrome::{rail,title_bar,status_bar}`、`dock::skin` 五个调用点一并清理；
     数值全部照旧（`#212326` / `#33353B` 这些就是 alt 档该给的值），只改「什么时候用」。
+15. ~~工具窗口选中标签底部的下划线~~ **已结案（2026-12-15，实现删除于提交 `6361466`）**。先前照旧 UI 的
+    `JBDefaultTabPainter` 画了 3 高 `#4A88C7` 圆角线，但当前 CLion 新 UI 走 `IslandsTabPainter`；
+    `IslandsTabPainter.paintUnderline` 是空函数，而 CLion 无损图的工具窗口头部带逐行扫描也是 `#4A88C7` 零命中。
+    因此 `ToolWindow.HeaderTab.underlineHeight` / `underlineArc` / `underlineColor` /
+    `inactiveUnderlineColor` 四键在本主题没有任何绘制消费者，已从主题表、`Header` 字段与渲染路径删除；
+    `DefaultTabs.underlinedTabForeground` 仍是文字色键，继续保留。回归由
+    `two_panels_turn_the_band_into_tabs_without_any_underline` 与主题键守卫共同守住。
 
 **切片 3 运行时对拍（2026-12-14 晚，`.scratch/run-f-client.png` = 首版、`run-g-client.png` = 修好后；不入库）**
 
@@ -1104,9 +1112,9 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
        `keyide.ui.font-size` / `DefaultTabs.underlinedTabForeground`，`Header` 结构体按 §12 只在
        `resolve.rs` 一处解引用，`alt` 段四条全部接上。
      - 渲染层新增 `dock::skin`：`KeyideDock` 包 `DockSkin` 转发六条，只把 `tab_group_renderer()` 换成
-       `KeyideTabGroup`；后者再包库的 `TabGroupSkin`，只换 `render_tab_bar`。单面板画标题带、多面板画标签条，
-       选中格底部画 3 高圆角下划线（半径 = `underlineArc / 2`，四角全圆），点击选中、拖拽排序与投放照库的
-       `drag_panel` / `drop_panel` / `drop_item` 接回。
+       `KeyideTabGroup`；后者再包库的 `TabGroupSkin`，只换 `render_tab_bar`。单面板画标题带、多面板画标签条；
+       **当时实现**选中格底部画 3 高圆角下划线（半径 = `underlineArc / 2`，四角全圆），该行为后来被缺口 15
+       判定为误接旧 UI 并删除。点击选中、拖拽排序与投放照库的 `drag_panel` / `drop_panel` / `drop_item` 接回。
      - `Workspace::new` 因此不再用 `DockSkin::dock_area` 便捷入口（它把库自己的皮肤直接当渲染器装上，
        没留包一层的位置），改成手工 `DockSkin::new` + `DockArea::new(..).with_renderer(Rc::new(KeyideDock::new(skin)))`；
        随之删掉两条变空转的开关（取证写在代码注释）。
@@ -1125,7 +1133,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
        三门槛：`fmt --check` 干净、`clippy --all-targets -D warnings` 零告警、`cargo test` **72 项全绿（+4）**。
        运行时目视对拍**已做完并通过**（`.scratch/header-check.png`，逐像素表见 §2.5 第 10 档末）：带高 41
        （我们这一侧含自己画的 hairline；CLion 那一侧的"41 含 hairline"后来被无损图判为量错对象，见 6b 与缺口 10）、
-       文字落点 x53、下划线 #4A88C7 三行贴底且铺满整格、未选中格无线、底 dock 同一条带同结论。
+       文字落点 x53、底 dock 同一条带同结论。当时记下的下划线 #4A88C7 三行是旧 UI 误接的取证，后来已由缺口 15 删除。
        这一跑另外抓到竖条外沿那条没出处的 1 像素描边 → 缺口 9。
   6b. **竖条外沿描边删除（缺口 9 结案）** ✅（2026-12-15 同日）。生产代码只动 `chrome::rail::column`：两条
        `border_*_1` 与随之无读者的 `border_color(rail.separator)` 删掉，竖条盒回到令牌宽度 41；`dock/skin.rs`
@@ -1139,8 +1147,8 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
        删完转绿；变异检查两轮——RED 那一跑两条 border 俱在，先咬左断言（42 ≠ 41），再单独只给右竖条加回
        `border_l_1` 跑一轮，红的是 `keyide-rail-right`，说明两条断言都活着而不是只有一条在守。
        为此给竖条盒加了元素 id `keyide-rail-left` / `keyide-rail-right` 与 `.test_support()`（渲染路径不读，纯落点）。
-       运行时复验 `.scratch/rail-check.png`：x38..40 = #26282C、**x41 = #191A1C**、头部墨迹仍 x53 起、
-       下划线仍 y80..82 = #4A88C7 且从 x41 铺满整格。
+       运行时复验 `.scratch/rail-check.png`：x38..40 = #26282C、**x41 = #191A1C**、头部墨迹仍 x53 起；当时仍有
+       y80..82 的 #4A88C7 下划线，这是旧 UI 误接的实现记录，后来已由缺口 15 删除。
        顺手做掉一处**机制表述纠错**：切片 6 原先把"41 + 1 描边仍是 41"归因于"taffy 默认 border-box"，而 6b 里
        竖条加一条侧边框却从 41 撑到 42，两句话互相打脸。探针：把面板头那条临时改成 `border_b_2()` 跑
        `the_header_band_takes_the_theme_height_not_the_library_thirty`，盒高**仍是 41**——所以纵轴画在盒内、
@@ -1170,8 +1178,8 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
        （2026-12-15，图标名 / SVG 几何 / 钮盒 20×18 / 文案键 / 主题覆盖 / gpui-kit 近义字形，见 §2.5 第 12 档），
        剩下的只有实现。
      - 7a 另留一条**待议**（不是偏差）：平台那 1 像素线不参与布局（`drawHeader` 先铺满 `height` 再在 `height-1`
-       画线），我们用 `.pb(HAIRLINE)` 把内容区压到 40 行。要不要让内容区占满 41 行——那会连带把下划线从
-       y80..82 推到 y81..83，必须重验——单独一片再定。
+       画线），我们用 `.pb(HAIRLINE)` 把内容区压到 40 行。下划线已按缺口 15 删除，所以待议只剩内容区是否占满 41 行；
+       若改，重新验证底线与内容落点，单独一片再定。
   8. **面积优先重排期 · 底色接线**（2026-12-15 起，**8a 已完成 ✅**）。复盘：前七片把力气花在 41 高的面板头上，
      而它占屏不到 5%；真正占八成的面板体一直吃库默认 `#0A0A0A`，这就是"UI 相似度不到 20%"的算术根因。
      8a 把 `KeyideTabGroup::frame` 的底色接到 `ToolWindow.background`（令牌链路、为什么叠一次就顶得掉、
@@ -1184,6 +1192,12 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
      动 `theme::{stripe,header}` 与 `chrome::{rail,title_bar,status_bar}`、`dock::skin` 五个调用点的 `window_active` 入参。
      排在 8b 之前是因为它**已经画进画面**：窗口一失焦整窗变亮，而 CLion 不会——面积与 8b 同级，且每往下一片多接一次
      就把错口径埋得更深。
+  9. **删除工具窗口标签下划线（缺口 15 结案）** ✅（2026-12-15，提交 `6361466`）。源码取证确认当前 CLion 新 UI 的
+     `IslandsTabPainter.paintUnderline` 是空函数，CLion 无损图的工具窗口头部带也无 `#4A88C7` 像素；删除
+     `dock::skin` 的下划线元素、`Header` 的 4 个字段/键和主题里的 4 个组件键及 2 个孤立调色板键。
+     TDD：先以临时下划线元素触发 `two_panels_turn_the_band_into_tabs_without_any_underline` 变红，再删除生产元素转绿；
+     主题键守卫同步清掉无消费者的键。三门槛全绿：`cargo fmt --all -- --check`、
+     `cargo clippy --all-targets -- -D warnings`、`cargo test --bin keyide`（75 项）。
 - 验收：往主题目录丢一份改过色值的 JSON、不重编译，界面跟着变——这条已由
   `theme::tests::dropping_in_a_json_replaces_the_shipped_stripe_width` 自动化（写 41→64 的临时主题目录，
   断言解出来的 `stripe.width` 变成 64）；§2.5 实测数的对拍测试是 `the_shipped_theme_lands_on_the_measured_stripe_geometry`。
@@ -1195,7 +1209,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
   `KEYIDE_THEMES_DIR` 指向 `stripe.width=64` 的同名主题、C 跑无损重测复核，另附一份坏 JSON 验证降级可见。
 - 剩余缺口：见 §2.5 末尾那份编号清单的 **4、5、6、7、11、12、13、14** 条（`Targets` 的 CLion 叫法、UIA 语义档、首格起始行的 4 像素、
   最小尺寸下编辑区被挤没、新 UI 把工具窗口画成圆角浮层后与编辑器之间那条缝、状态栏没接主题、分缝吃库默认 token、
-  `alt` 被错接成窗口失焦档）。
+  `alt` 被错接成窗口失焦档）。第 15 条已随下划线删除结案。
   第 9 条（竖条外沿借来的 1 像素描边）
   已随 6b 结案；第 8 条与第 10 条在切片 7 取证结案——机制全有出处，剩下的是实现（见切片 7）。第 12、13 条是
   切片 8a 对拍时顺手照出来的，不在原计划里。第 14 条来自第 14 档的整表提取，**它推翻的是第 3 档与第 13 档共同的
@@ -1255,3 +1269,4 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-15 | **M4 切片 7d（头部工具条成员的图标名与尺寸取证）完成，纯取证不改代码**：把缺口 8 剩下的最后一层挖到底，每枚待画按钮凑齐（图标名 / SVG 几何 / 钮盒 / 源码行号）四元组，结论进 §2.5 **第 12 档**。四条更正最有价值：① `ShowOptionsAction` 的图标是 **竖三点 ⋮**（`AllIcons.Actions.More` = `expui/general/moreVertical.svg`，三枚 `r=1` 点 @cy 3/8/13），第 11 档记的 `⋯` 方向错了；② `HideAction` 的 `AllIcons.General.HideToolWindow` = `expui/general/hide.svg` 是**一条居中横杠**（x1.5..14.5、粗 1、两端圆头），不是先前按"关闭钮"直觉记的 `×`——这条顺带让 `x.svg` 变成不需要（它也不在 gpui-kit 默认 107 枚包里）；③ `DockToolWindowAction`（`OpenInToolWindow`，框 + 左下箭头）**只在 `FLOATING \|\| WINDOWED` 才 enabledAndVisible**（`DockToolWindowAction.java:46-51`），停靠态压根不画，M4 不必为它备字形；④ `TabList` 虽然任何分支都挂进成员，但 `update()` 按 `MorePopupAware.canShowMorePopup()` 关可见性——静止无隐藏标签时同样不现形。机制侧补两条：`commonActionsGroup` 是 `DefaultActionGroup` 且 `isPopup()` 默认假 ⇒ 成员**平铺**而非收成齿轮，`IS_DISABLE_GROUP_IF_EMPTY` 让子项全隐时整组消失，所以常规一握只可能看见 ⋮ 与横杠两枚；钮盒 20×18 = 16×16 图标 + `ActionButtonBorder({2},{1})`，`minimumButtonSize` 因本路径不调 `setMiniMode` 而停在 0×0（22×22 那条默认不参与），钮间距 4、整条边框 `insets(0,12,0,8)`。陷阱记档：`AllIcons.load()` 第三个整数是 **flags 不是尺寸**（曾误读）。主题侧确认 ManyIslandsDark 无 `toolbarLeftRightInsets`/`Button.DefaultIconsSize`/`ToolBar` 段 ⇒ 数值全走代码与 SVG，本片**不需要新令牌**；hover 态要用的 `ui.ActionButton` 六条键已在、`ui.alt` 无 ActionButton 覆盖，7b 的料齐了。Lucide 近义核对（§2.4 边界：不提取 JetBrains 的 SVG）：`ChevronDown`（默认包第 22 行）与 `EllipsisVertical`（第 36 行）几何接近可直接用，`Minus`（第 65 行）比平台横杠明显偏短、留 7b 目视判是否自绘，`OpenInToolWindow` 无同形且 M4 用不上。另用无损图复核静止态口径：左栏头部带 x41..492 在 y48..79 **零墨迹**，`updateActiveAndHoverState:1068` 四条件那一刻全假 ⇒ 本档数值是 hover/激活态的画法。顺手修掉第 11 档构造参数含糊：`ActionToolbarImpl` 第三个 `true` 是 `horizontal`。**未改一行生产代码，77 项单测 + `fmt --check` + `clippy --all-targets -D warnings` 全绿**；剩余缺口 4、5、6、7、8（只剩实现）、11 |
 | 2026-12-15 | **M4 切片 8a（面板体底色接到 `ToolWindow.background`，面积优先重排期第一片）完成**：起因是用户判"UI 相似度基本不到 20%"，于是用**像素构成**而不是观感重排——改前 keyide 占屏 80.69% 的颜色是库默认 `#0A0A0A`，CLion 同尺寸同区域占 79.81% 的是 `#191A1C`，前七片精修的头部带只占不到 5%。代码只有一处：`KeyideTabGroup::frame` 由纯转发改成转发后叠 `.bg(theme::header(cx, window.is_window_active()).panel_background)`。能不能顶掉查的是样式叠加语义而不是运气：`Styled::bg` 是 `self.style().background = Some(..)` 的直接赋值（gpui `styled.rs:490`）⇒ 后写赢，而 base 在 `tab_group.rs:699-716` 只往 frame 外面叠结构不再涂色，全库铺 `tokens.background` 的地方只有 `tab_panel.rs:848` 一处（`PlaceholderPanel::render` 不铺底、`split_frame` 铺 `tokens.tab_bar`）。**没去改全局 token**——它同时喂 list / sidebar / accordion，覆盖它会把一批没取证区域一起改掉。取证顺手挖出一条会照抄错的事实：CLion 横贯整宽的 `#1F2024` 是**光标行高亮**（纵向只有 22 行 × 整宽），不是编辑区底色；编辑区与工具窗口体同为 `#191A1C`，旁证 ManyIslandsDark:208 `editor-bg → layer-0-bg → gray-10`，所以中心区**不需要**单独令牌。另外 `Header::panel_background` 早已在 `resolve.rs` 解好并有测试锁值，**但渲染路径零消费者**——这片缺的是接线而不是新令牌，故不动 `theme/`。运行时对拍两张无损图（干净 `KEYIDE_CONFIG_DIR`，`.scratch/body-8a.png` / `body-8a-alt.png`；失焦态起第二个实例抢焦点得到、不碰鼠标）：常态左栏体/中心区/底栏三点全 #191A1C，失焦三点全 #212326，主色占比 86.09%（vs CLion 79.81%，差额是内容密度不是底色），竖条 #26282C→#33353B 未回退。新登两条缺口：状态栏整条仍是库默认 #171717 且失焦不变（12）、`split_frame` 的分缝吃 `tokens.tab_bar` 无出处（13）。渲染结果按 §8 不做颜色单测——已查证测试面读不到样式（`ElementSnapshot` 无颜色字段，`DivInspectorState.base_style` 要 inspector picking 态），判读只能走抓图。**77 项单测**（无增减）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿；剩余缺口 4、5、6、7、11、12、13 |
 | 2026-12-15 | **M4 切片 8a′（主题整表提取，第 14 档）完成，纯取证 + 一个入库工具，未改一行生产代码**：起因是用户问「照着 platform 源码把 Java 译成 Rust 行不行」。答：渲染层译不动（Swing 立即模式 vs gpui 保留模式 + taffy border-box；规模证据 ToolWindow 相关源文件 255 个 / 40,881 行，`ToolWindowManagerImpl.kt` 2,847 行，全 platform 写 `paintComponent` 的文件 217 个），但**数值层可以批量译**，于是新增 `tools/theme_truth_table.py`（纯标准库，约 390 行，逐条对着加载器实现并把行号写进 docstring）：读 `themeProvider` 注册表（`intellij.platform.ide.impl.xml:1016-1025`，id ≠ JSON 的 `name`）、沿 `parentTheme` 递归、先 flatten 再按叶子键自顶向下合并（`UIThemeBean.kt:233`/`:499-515`）、色板两遍 + 链式 + 环检测（`ColorMap.kt:80-165`）、`ui` 值先查色板否则按类型（`UITheme.kt:93-102`）、十六进制 **RRGGBBAA alpha 在最后**（`ColorHexUtil.java:28-37` + `uiThemeParser.kt:158`）。一次跑出 11 个主题的真值表，产物落 `.scratch/theme-table/`（20 份 CSV + `report.txt` 216 行，不入库）。四条结论见第 14 档，**最有价值的是 A 段：我们抄的 9 条颜色键与平台解析逐条相等、B 段（alias 同名不同值）为空**；A 段 6 条「全链无此键」全部回落到 `JBUI.java` 代码默认并被钉死出处（`Header.height=41` 出自 `:1195-1201`、`HeaderTab.underlineHeight=3` 出自 `:1213`→`:612` 的 `DefaultTabs.UNDERLINE_HEIGHT`、`underlineArc=4`/`leftRightInsets=0,12,0,12`/`labelLeftRightInsets=0,12,0,16` 出自 `:1149`/`:1153`/`:1205`），⇒ **JSON 一条都不用改**。通配 `*.background = #191A1C <- tool-window-bg` 顺带解释了「编辑区与面板体同色」。**但 D 段照出一条必须报告的错**：`alt.` 段的唯一消费者是 `applyAltColors`（`LafManagerImpl.kt:1604-1615`），门是设置项 `differentToolwindowBackground`（`UISettingsState.kt:80` 默认 false，勾选框在 `AppearanceConfigurable.kt:93`），**与窗口焦点无关**；而暗色新 UI 失焦本就不改工具窗口色（`ToolWindowHeader.kt:355` 的 `active = !isNewUI && isActive` 恒假、`:365` 白膜只叠亮色）。我们第 3 档与 8a 把 alt 当失焦档用是自造语义，切片 3/8a 那两张「失焦态」对拍图验的是我们自己的设计意图、从来没有 CLion 失焦图作参照（循环论证）⇒ 登记为**缺口 14**，并就地更正 §2.3 第 3 档那句「`alt.` 是窗口非激活态下的另一组值」。缺口 12 的键名同时定死（`StatusBar.background = #26282C <- main-window-bg`，同组 14 条可选）。陷阱记档：C 段按未消费键数排序会被 `ProjectGradients`/`CodeWithMe`/`TrialWidget` 顶爆，加 `AREAS` 白名单限到 22 类画面区域；数字键不能拿色板链比（两条假「不等」）。**77 项单测（无增减）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿**；剩余缺口 4、5、6、7、11、12、13、**14** |
+| 2026-12-15 | **删除工具窗口标签下划线（缺口 15 结案）完成**：当前 CLion 新 UI 的 `IslandsTabPainter.paintUnderline` 是空函数，且无损图的头部带无 `#4A88C7` 像素；此前从旧 UI `JBDefaultTabPainter` 移植的 3 高圆角线属于误接。删除 `dock::skin` 的线元素、`Header` 四个字段/键、主题四个组件键与两个孤立调色板键；保留仍消费的文字色 `DefaultTabs.underlinedTabForeground`。TDD 的 RED 是反向断言在临时下划线存在时失败，删除生产元素后转绿；`fmt --check`、`clippy --all-targets -D warnings`、75 项单测全绿。提交 `6361466`；本条记录与历史实测标注随后单独补齐 |
