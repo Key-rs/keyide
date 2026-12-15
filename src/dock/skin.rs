@@ -144,8 +144,8 @@ impl TabGroupRenderer for KeyideTabGroup {
     /// 为什么不复用库的标签条（结案，免得下次再问一遍）：
     /// - 库的标题行写死 `.h(px(30.))`（`tab_panel.rs:473`）。那是 `TabBar` 组件 `render` 内部
     ///   构的 div，不经过调用点的样式链，`refine_style` 顶不到；
-    /// - 下划线在 `Tab` 组件里是 `rems(...)` 硬编码 + `bottom border` 画线，接不住
-    ///   `ToolWindow.HeaderTab.underlineHeight` / `.underlineArc`；
+    /// - 下划线在 `Tab` 组件里是 `rems(...)` 硬编码 + `bottom border` 画线，关不掉；而新 UI
+    ///   压根不画下划线（[`tab`] 的文档），复用等于凭空多出一条 CLion 没有的线；
     /// - `render_tabs` / `render_title` 是 `TabGroupSkin` 的 inherent 私有方法，向下转型拿不到。
     fn render_tab_bar(
         &self,
@@ -155,8 +155,7 @@ impl TabGroupRenderer for KeyideTabGroup {
     ) -> AnyElement {
         // 令牌拷一份再往下走：`theme::header` 借的是 `cx`，而标签的点击回调要把 `&mut App`
         // 塞进 `'static` 闭包，借位带不进去。`Header` 全是 `Pixels`/`Hsla`，拷贝是这一层的代价。
-        let window_active = window.is_window_active();
-        let tokens = crate::theme::header(cx, window_active).clone();
+        let tokens = crate::theme::header(cx, window.is_window_active()).clone();
         let visible: Vec<usize> = group
             .panels()
             .iter()
@@ -178,7 +177,7 @@ impl TabGroupRenderer for KeyideTabGroup {
             .bg(tokens.background)
             // 底线从前是 `border_b_1`，现在改成"内容区让出一行 + 覆盖在这一行的元素"。理由是
             // border 那一行**关不掉**：平台侧这条线是条件画（见 [`draws_bottom_line`]），而这条
-            // 带的几何已经逐像素验过（带高 41、下划线 y80..82 = 内容区底沿），让步的方式必须
+            // 带的几何已经逐像素验过（带高 41、底线 y83 = 内容区底沿），让步的方式必须
             // 与 border 完全等价。`.pb(HAIRLINE)` 让内容区仍是上面 40 行，绝对定位的子元素落在
             // 第 41 行——padding box 含 padding，所以线与旧 border 占同一行，一个像素都没挪。
             .pb(HAIRLINE);
@@ -216,7 +215,7 @@ impl TabGroupRenderer for KeyideTabGroup {
                 .children(
                     visible
                         .iter()
-                        .map(|&ix| tab(&group, ix, &tokens, window_active, window, cx)),
+                        .map(|&ix| tab(&group, ix, &tokens, window, cx)),
                 )
                 .test_support()
                 .into_any_element(),
@@ -254,11 +253,12 @@ impl TabGroupRenderer for KeyideTabGroup {
 
 /// 标签条里的一格。
 ///
-/// 下划线的画法照 `JBDefaultTabPainter.paintUnderline`（`:73-86`）：矩形取**整个标签格**——
-/// `underlineRectangle` 用的是 tab rect 的 x 与 width，`HeaderTab.leftRightInsets` 只缩文字
-/// 不缩线；贴底、高 = `underlineHeight`；四角全圆——`RectanglePainter2D.java:210` 走的是
-/// `new RoundRectangle2D.Double(.., arc, arc, ..)`，没有"只圆上面两角"的分支；半径
-/// = `underlineArc / 2`，直径口径由 [`theme::underline_radius`] 换算。
+/// **不画下划线**：新 UI 的标签绘制器是 `IslandsTabPainter`，它的 `paintUnderline` 是空函数
+/// （`IslandsTabPainter.kt:152-153`），选中标签只画圆角矩形填充加描边（`:170-201`）；会画线的
+/// `JBDefaultTabPainter.paintUnderline`（`:73-86`）只有旧 UI 走得到。实测印证：CLion 无损图里
+/// `#4A88C7` 在面板头带零命中。所以 `ToolWindow.HeaderTab.underlineColor` /
+/// `.inactiveUnderlineColor` / `.underlineHeight` / `.underlineArc` 四个键在本主题一个像素都不画，
+/// 出处与判据见 PLAN 缺口 15。
 ///
 /// 拖拽照库的接线重新接一遍（`is_draggable` 这道守卫在 `TabGroupContext::drag_panel` 之外，
 /// 忘了问就会把"无处可去"的组画成可拖），但**不接**库的 drag-over 描边：那条蓝色 2 像素边框
@@ -267,23 +267,10 @@ fn tab(
     group: &Rc<TabGroupContext>,
     ix: usize,
     tokens: &Header,
-    window_active: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let panel = group.panels()[ix].clone();
-    let panel_id = panel.panel_id(cx);
-    // 判定打在"当前显示的那一块"上而不是 `active_ix`：被隐藏的显示标签会退回第一格，
-    // 与库同一条判断（`tab_panel.rs:694`）。折叠的组是一排没有内容的标签，没有选中态。
-    let selected = !group.is_collapsed()
-        && group
-            .active_panel()
-            .is_some_and(|active| active.panel_id(cx) == panel_id);
-    let underline = if window_active {
-        tokens.underline
-    } else {
-        tokens.underline_inactive
-    };
     let drag = group
         .is_draggable()
         .then(|| group.drag_panel(ix, cx))
@@ -304,20 +291,6 @@ fn tab(
         .whitespace_nowrap()
         .hover(|this| this.bg(tokens.tab_hover))
         .child(tab_label(&panel, window, cx))
-        .when(selected, |this| {
-            this.child(
-                div()
-                    .id((HEADER_UNDERLINE_ID, ix))
-                    .absolute()
-                    .left_0()
-                    .bottom_0()
-                    .w_full()
-                    .h(tokens.underline_height)
-                    .rounded(theme::underline_radius(tokens.underline_arc))
-                    .bg(underline)
-                    .test_support(),
-            )
-        })
         .on_click({
             let group = group.clone();
             move |_, window, cx| group.select_tab(ix, window, cx)
@@ -465,7 +438,10 @@ pub const HEADER_ID: &str = "panel-header";
 pub const HEADER_LINE_ID: &str = "panel-header-bottom-line";
 /// 单面板时的标题文字。
 pub const HEADER_TITLE_ID: &str = "panel-header-title";
-/// 下划线：选中态标签底部那条 3 高的圆角带，第 `ix` 格是 `(id, ix)`——未选中的格子没有这个元素。
+/// 下划线的 id。新 UI 不画下划线（`IslandsTabPainter.paintUnderline` 是空函数），生产代码
+/// 不再挂这个元素；id 留着是给测试断言"选中格里没有冒出一条线"用的挂钩，别当成活键。
+/// 只给测试用，所以 `cfg(test)` 门起来——生产构建里它没有出处，留着就是死码。
+#[cfg(test)]
 pub const HEADER_UNDERLINE_ID: &str = "panel-header-underline";
 /// 标签格子：第 `ix` 格是 `(TAB_ID, ix)`。
 pub const TAB_ID: &str = "panel-header-tab";
@@ -567,43 +543,36 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn two_panels_turn_the_band_into_tabs_with_an_underlined_selection(cx: &mut TestAppContext) {
+    fn two_panels_turn_the_band_into_tabs_without_any_underline(cx: &mut TestAppContext) {
+        // 新 UI 的标签绘制器是 `IslandsTabPainter`，它的 `paintUnderline` 是空函数
+        // （IslandsTabPainter.kt:152-153），选中标签只画圆角矩形填充加描边（:170-201）。
+        // 会画线的是旧 UI 的 `JBDefaultTabPainter.paintUnderline`（:73-86），本主题走不到。
+        // 实测印证：CLion 无损图里 `#4A88C7` 在面板头带零命中，只散在文件树与编辑区文字上。
         let handle = open(cx, &[panels::PanelKind::Project, panels::PanelKind::Commit]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            let tokens = crate::theme::header(cx, window.is_window_active()).clone();
             let band = window.find(HEADER_ID).bounds();
             let first = window.find((TAB_ID, 0usize)).bounds();
             let second = window.find((TAB_ID, 1usize)).bounds();
-            let line = window.find((HEADER_UNDERLINE_ID, 0usize)).bounds();
 
-            assert_eq!(
-                f32::from(line.size.height),
-                f32::from(tokens.underline_height)
+            assert!(
+                window.try_find((HEADER_UNDERLINE_ID, 0usize)).is_none(),
+                "新 UI 不画下划线，选中的标签格里冒出了下划线元素"
             );
-            // 线在整格底沿、与整格同宽：`underlineRectangle` 用的是 tab rect 的 x 与 width。
-            assert_eq!(
-                f32::from(line.origin.y + line.size.height),
-                f32::from(first.origin.y + first.size.height)
-            );
-            assert_eq!(f32::from(line.size.width), f32::from(first.size.width));
-            // 两格不重叠，所以"线贴第一格左沿"就等于"选中态落在第一格"——这同时锁住了
-            // 默认布局里显出来的是先入组的那块面板。
-            assert_eq!(f32::from(line.origin.x), f32::from(first.origin.x));
+            assert!(window.try_find((HEADER_UNDERLINE_ID, 1usize)).is_none());
+            // 两格不重叠且第二格排在第一格右边，锁住默认布局显出来的是先入组的那块面板。
             assert_eq!(f32::from(first.origin.x), f32::from(band.origin.x));
             assert!(
                 f32::from(second.origin.x) > f32::from(first.origin.x),
                 "第二格没有排在第一格右边"
             );
-            // 只有选中那一格有线：`JBDefaultTabPainter.paintSelectedTab` 才会调
-            // `paintUnderline`（:62-71），未选中的格子压根不画。下划线的 id 带格序就是为这条断言。
             assert!(
-                window.try_find((HEADER_UNDERLINE_ID, 1usize)).is_none(),
-                "未选中的标签也画了下划线"
-            );
-            // 文字内缩不缩线：格子比线宽出左右两份 `HeaderTab.leftRightInsets` 里的文字部分。
-            assert!(
-                f32::from(first.size.width) > f32::from(tokens.tab_insets.left),
+                f32::from(first.size.width)
+                    > f32::from(
+                        crate::theme::header(cx, window.is_window_active())
+                            .tab_insets
+                            .left
+                    ),
                 "标签格子连内缩都放不下"
             );
         })

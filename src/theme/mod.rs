@@ -25,15 +25,6 @@ pub fn button_icon_token(glyph: Pixels) -> Pixels {
     px(f32::from(glyph) / 0.75)
 }
 
-/// 下划线圆角：主题里的 `*.arc` 键值 → 绘制用的半径。
-///
-/// Java2D 的 `RoundRectangle2D` 把 arcWidth/arcHeight 当**直径**，IntelliJ 的 `*.arc` 键直接落进
-/// 这个槽位（链路 `JBDefaultTabPainter.kt:79` → `GraphicsEx.kt:17` → `RectanglePainter2D.java:210`），
-/// 所以表里存的是原键值，除二只能发生在画之前——同 `stripeButtonArc = 12 → 半径 6` 那条换算。
-pub fn underline_radius(arc: Pixels) -> Pixels {
-    px(f32::from(arc) / 2.)
-}
-
 /// 装着的主题、当前选中的那一份，以及装载失败清单。
 struct CurrentTheme {
     all: Vec<Arc<IdeTheme>>,
@@ -205,8 +196,9 @@ mod tests {
     #[test]
     fn the_shipped_theme_lands_on_the_sourced_header_geometry() {
         // 对拍 PLAN §2.5 第 10 档：41 高在 CLion 画面上量到 y43..83 整 41 行；标题左内缩 12 命中
-        // 实测文字起点 x53 = 竖条 41 + 12；下划线 3 高 × arcWidth 4（直径口径，渲染处除二）
-        // 与标签内缩 12 是平台叶子键/代码默认。
+        // 实测文字起点 x53 = 竖条 41 + 12；标签内缩 12 是平台叶子键/代码默认。
+        // 下划线几何不在这张表里：新 UI 的 `IslandsTabPainter.paintUnderline` 是空函数，
+        // 那两个键一个像素都不画，出处记在 PLAN 缺口 15。
         let theme = loader::builtin_default();
         let header = theme.header(true);
         assert_eq!(f32::from(header.height), 41.);
@@ -214,28 +206,16 @@ mod tests {
         assert_eq!(f32::from(header.label_insets.right), 16.);
         assert_eq!(f32::from(header.tab_insets.left), 12.);
         assert_eq!(f32::from(header.tab_insets.right), 12.);
-        assert_eq!(f32::from(header.underline_height), 3.);
-        assert_eq!(f32::from(header.underline_arc), 4.);
         // 基准 13 是实测标定（三条拉丁文本的墨迹尺寸对上 segoeui@13），offset 键主题为 0。
         assert_eq!(f32::from(header.font_size), 13.);
     }
 
     #[test]
-    fn the_shipped_theme_underlines_tabs_with_the_platform_defaults() {
-        // `ToolWindow.HeaderTab.underlineColor` / `.inactiveUnderlineColor` 两份成品主题都没写，
-        // 于是落 `JBUI` 里 `JBColor(0x4083C9, 0x4A88C7)` 与 `JBColor(0x9ca7b8, 0x747a80)` 的暗档。
+    fn the_shipped_theme_keeps_the_tab_hover_translucent() {
+        // `ToolWindow.HeaderTab.hoverInactiveBackground` 落 `tab-bg-hovered` 的半透明原值，
+        // 不跟面板底色预混（§12）。
         let theme = loader::builtin_default();
         let header = theme.header(true);
-        assert!(
-            close_to(header.underline, 0x4a_88_c7_ff),
-            "{:?}",
-            Rgba::from(header.underline)
-        );
-        assert!(
-            close_to(header.underline_inactive, 0x74_7a_80_ff),
-            "{:?}",
-            Rgba::from(header.underline_inactive)
-        );
         assert!(
             close_to(header.tab_hover, 0xff_ff_ff_17),
             "{:?}",
@@ -302,12 +282,5 @@ mod tests {
         assert_eq!(f32::from(wider.stripe(true).width), 64.);
 
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn the_underline_arc_is_a_diameter_and_divides_into_the_paint_radius() {
-        // 键值口径写错不报错，只会把 2 像素半径的圆角画成 4 像素半径的胶囊。
-        assert_eq!(f32::from(underline_radius(px(4.))), 2.);
-        assert_eq!(f32::from(underline_radius(px(3.))), 1.5);
     }
 }

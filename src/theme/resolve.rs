@@ -113,13 +113,6 @@ pub struct Header {
     pub label_insets: Insets,
     /// 标签格子的左右内缩，`ToolWindow.HeaderTab.leftRightInsets`（新 UI 代码默认 0,12）。
     pub tab_insets: Insets,
-    pub underline_height: Pixels,
-    /// 下划线圆角的 **arcWidth 口径（即直径）**，照抄平台键值。链路是
-    /// `JBDefaultTabPainter.kt:79` → `GraphicsEx.kt:17`（形参名叫 `arcRadius`，是误导）→
-    /// `RectanglePainter2D.java:210` 把它直接加进 `RoundRectangle2D` 的 arcWidth，而 Java2D 的
-    /// arcWidth 是直径。所以画之前要除二取半径——与 `stripeButtonArc = 12 → 半径 6` 同一条换算，
-    /// 别在这儿先折，折了这张表就对不上主题里的原键值。
-    pub underline_arc: Pixels,
     /// 面板头底色。常态取 `Header.inactiveBackground`——新 UI 下 `ToolWindowHeader` 的
     /// `active` 恒为 false，`Header.background` 那条键根本不参与绘制。
     pub background: Hsla,
@@ -127,8 +120,6 @@ pub struct Header {
     pub border: Hsla,
     /// 面板本体底色，`ToolWindow.background`。
     pub panel_background: Hsla,
-    pub underline: Hsla,
-    pub underline_inactive: Hsla,
     pub tab_hover: Hsla,
     /// 头部标题与标签文字的颜色。查询点是 `JBColor.namedColor("DefaultTabs.underlinedTabForeground",
     /// UIUtil.getLabelForeground())`（JBUI.java:640），主题没写前者，于是落到
@@ -145,13 +136,9 @@ impl Header {
         "ToolWindow.Header.font.size.offset",
         "ToolWindow.Header.labelLeftRightInsets",
         "ToolWindow.HeaderTab.leftRightInsets",
-        "ToolWindow.HeaderTab.underlineHeight",
-        "ToolWindow.HeaderTab.underlineArc",
         "ToolWindow.Header.inactiveBackground",
         "ToolWindow.Header.borderColor",
         "ToolWindow.background",
-        "ToolWindow.HeaderTab.underlineColor",
-        "ToolWindow.HeaderTab.inactiveUnderlineColor",
         "ToolWindow.HeaderTab.hoverInactiveBackground",
         "DefaultTabs.underlinedTabForeground",
     ];
@@ -402,17 +389,9 @@ fn parts(
                 * env.scale()),
             label_insets: env.insets(&maps, "ToolWindow.Header.labelLeftRightInsets")?,
             tab_insets: env.insets(&maps, "ToolWindow.HeaderTab.leftRightInsets")?,
-            underline_height: env.size(&maps, "ToolWindow.HeaderTab.underlineHeight")?,
-            underline_arc: env.size(&maps, "ToolWindow.HeaderTab.underlineArc")?,
             background: color_of(&env, &maps, "ToolWindow.Header.inactiveBackground")?,
             border: color_of(&env, &maps, "ToolWindow.Header.borderColor")?,
             panel_background: color_of(&env, &maps, "ToolWindow.background")?,
-            underline: color_of(&env, &maps, "ToolWindow.HeaderTab.underlineColor")?,
-            underline_inactive: color_of(
-                &env,
-                &maps,
-                "ToolWindow.HeaderTab.inactiveUnderlineColor",
-            )?,
             tab_hover: color_of(&env, &maps, "ToolWindow.HeaderTab.hoverInactiveBackground")?,
             foreground: color_of(&env, &maps, "DefaultTabs.underlinedTabForeground")?,
         },
@@ -544,8 +523,6 @@ mod tests {
                 "ToolWindow.Header.font.size.offset": "0",
                 "ToolWindow.Header.labelLeftRightInsets": "0,12,0,16",
                 "ToolWindow.HeaderTab.leftRightInsets": "0,12,0,12",
-                "ToolWindow.HeaderTab.underlineHeight": "3",
-                "ToolWindow.HeaderTab.underlineArc": "4",
                 "ToolWindow.Stripe.background": "main-window-bg",
                 "ToolWindow.Stripe.separatorColor": "white/13",
                 "ToolWindow.Button.foreground": "gray-30",
@@ -555,8 +532,6 @@ mod tests {
                 "ToolWindow.Header.inactiveBackground": "gray-10",
                 "ToolWindow.Header.borderColor": "gray-30",
                 "ToolWindow.background": "gray-10",
-                "ToolWindow.HeaderTab.underlineColor": "#4A88C7",
-                "ToolWindow.HeaderTab.inactiveUnderlineColor": "#747A80",
                 "ToolWindow.HeaderTab.hoverInactiveBackground": "white/9",
                 "DefaultTabs.underlinedTabForeground": "white"
               }
@@ -566,7 +541,7 @@ mod tests {
 
     const FULL: &str = r##"{
       "scale": 1.0,
-      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29", "default-tabs-underline": "#4A88C7", "default-tabs-underline-inactive": "#747A80" },
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29" },
       "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "text-default": "gray-130" },
       "components": {
         "keyide.stripe.width": "41",
@@ -592,13 +567,9 @@ mod tests {
         "ToolWindow.Header.font.size.offset": "0",
         "ToolWindow.Header.labelLeftRightInsets": "0,12,0,16",
         "ToolWindow.HeaderTab.leftRightInsets": "0,12,0,12",
-        "ToolWindow.HeaderTab.underlineHeight": "3",
-        "ToolWindow.HeaderTab.underlineArc": "4",
         "ToolWindow.Header.inactiveBackground": "tool-window-bg",
         "ToolWindow.Header.borderColor": "tool-window-border",
         "ToolWindow.background": "tool-window-bg",
-        "ToolWindow.HeaderTab.underlineColor": "default-tabs-underline",
-        "ToolWindow.HeaderTab.inactiveUnderlineColor": "default-tabs-underline-inactive",
         "ToolWindow.HeaderTab.hoverInactiveBackground": "tab-bg-hovered",
         "DefaultTabs.underlinedTabForeground": "text-default"
       },
@@ -866,38 +837,8 @@ mod tests {
     }
 
     #[test]
-    fn the_tab_underline_takes_its_geometry_from_the_leaf_keys() {
-        // `underlineHeight` 与 `underlineArc` 都是真键：前者 HighContrast 写过 5、
-        // ManyIslandsDark 没写于是落 `DefaultTabs.UNDERLINE_HEIGHT = 3`；后者 `JBUI.java:1148`
-        // 的代码默认是 4。这里故意写 6 与 9，验的是读表而不是写死。
-        let json = FULL
-            .replace(
-                r#""ToolWindow.HeaderTab.underlineHeight": "3","#,
-                r#""ToolWindow.HeaderTab.underlineHeight": "6","#,
-            )
-            .replace(
-                r#""ToolWindow.HeaderTab.underlineArc": "4","#,
-                r#""ToolWindow.HeaderTab.underlineArc": "9","#,
-            );
-        assert_ne!(json, FULL, "夹具里必须带这两条键");
-        let header = &resolve(&theme(&json), &defaults()).unwrap().active.header;
-        assert_eq!(f32::from(header.underline_height), 6.);
-        assert_eq!(f32::from(header.underline_arc), 9.);
-    }
-
-    #[test]
-    fn the_underline_colors_are_the_translucent_hover_and_the_code_default_blue() {
+    fn the_tab_hover_keeps_its_translucent_alpha() {
         let header = &resolve(&theme(FULL), &defaults()).unwrap().active.header;
-        assert!(
-            close_to(header.underline, 0x4a_88_c7_ff),
-            "{:?}",
-            Rgba::from(header.underline)
-        );
-        assert!(
-            close_to(header.underline_inactive, 0x74_7a_80_ff),
-            "{:?}",
-            Rgba::from(header.underline_inactive)
-        );
         // hover 必须是半透明原值，不许预先跟面板底色混色（§12）。
         assert!(
             close_to(header.tab_hover, 0xff_ff_ff_17),
@@ -937,7 +878,5 @@ mod tests {
             0x21_23_26_ff
         ));
         assert!(close_to(resolved.header(false).border, 0x33_35_3b_ff));
-        // 下划线颜色 alt 段没写，就该沿用常态，不然又造出一批没人读的死键。
-        assert!(close_to(resolved.header(false).underline, 0x4a_88_c7_ff));
     }
 }
