@@ -85,11 +85,12 @@ pub fn init(cx: &mut App) {
     panels::register(cx);
 
     // 动作表在注册表成形之后灌：窗口组那格的成员从切片 11·4 起由面板注册表现算（spec §5.1）。
-    // 这一片只建表、还没有载体读它——`present()` 的读点在 11·5，故表错了只出声、不改画面。
+    // 这一片只建表：`present()` 的载体读点在 11·5；本片起 `keymap::install` 会读 `Live.make`，
+    // 条目错了对应快捷键就静默失踪，只在下面 :95 出声。
     action::install(cx);
 
     // 键位表接管派发（切片 11·3）。
-    // `action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（现 src/app.rs:89），
+    // `action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（原 :89，本轮上面加了一行注释后为 :90），
     // 这里只再装键位——顺序要求：必须在 `plugin::install` 之后，11·4 起视图组条目要从面板注册表生成。
     for failure in action::keymap::install(cx) {
         eprintln!("keyide: 键位登记失败: {failure}");

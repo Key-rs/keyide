@@ -32,6 +32,9 @@ pub const fn bindings() -> &'static [Binding] {
             action: "ActivateTerminalToolWindow",
         },
         // kit 自家动作，无平台 id，前缀标开（spec §6 最后一行）。
+        // 撞键留痕：平台把 control W 给了 `EditorSelectWord`（`$default.xml:831-832`）与
+        // `UsageFiltering.WriteAccess`（`:1268-1269`），本项目这格仍留给 `ClosePanel`——改造前即如此，
+        // 非本片改动；裁定同 shift-escape，11·6 一并写回 spec §6。
         Binding {
             keystrokes: "ctrl-w",
             action: "kit:ClosePanel",
@@ -46,6 +49,10 @@ pub const fn bindings() -> &'static [Binding] {
 }
 
 /// 把表交给 gpui。返回人话而不是吞掉：id 没登记、键串解析不了，都是抄表错位。
+///
+/// 前置：`action::install(cx)` 已跑过。这里要读 `ActionRegistry::global(cx)`，而 gpui 的
+/// `ReadGlobal::global` 在全局未设时直接 panic（`gpui-0.3.0/src/global.rs:31-33`），
+/// 调用顺序见 `src/app.rs:90` → `:95`；11·4 若重排装配顺序，这条不能颠倒。
 pub fn install(cx: &mut App) -> Vec<String> {
     let registry = ActionRegistry::global(cx);
     let mut failures = Vec::new();
@@ -110,6 +117,27 @@ mod tests {
     }
 
     #[test]
+    fn the_table_is_exactly_those_five_slots() {
+        // 这条钉的是**表本身**：五行键串到动作 id 的映射逐字比一遍。
+        // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
+        // 表缩水成四行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
+        let got: Vec<(&str, &str)> = bindings()
+            .iter()
+            .map(|binding| (binding.keystrokes, binding.action))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("alt-1", "ActivateProjectToolWindow"),
+                ("alt-7", "ActivateStructureToolWindow"),
+                ("alt-f12", "ActivateTerminalToolWindow"),
+                ("ctrl-w", "kit:ClosePanel"),
+                ("shift-escape", "kit:ToggleZoom"),
+            ],
+        );
+    }
+
+    #[test]
     fn the_shift_escape_slot_belongs_to_toggle_zoom() {
         // 平台把 shift ESCAPE 给 HideActiveWindow；本片裁定让给已验收的 ToggleZoom。
         let hit: Vec<&'static str> = bindings()
@@ -123,16 +151,58 @@ mod tests {
     #[gpui_kit::test]
     fn alt_1_resolves_to_focus_tool_window(cx: &mut TestAppContext) {
         // 表真的进了 keymap：装配完成后按 alt-1 该解析出带 project 名的 FocusToolWindow。
+        // 只比类型不够（`is::<FocusToolWindow>()`）：把 alt-1 指到 ActivateStructureToolWindow，
+        // 命中的仍是 FocusToolWindow 类型，画面变成"按项目键聚焦结构"而用例照绿，故 downcast 读载荷。
         cx.update(crate::app::init);
         cx.read(|cx| {
             let hits = cx.all_bindings_for_input(&[Keystroke::parse("alt-1").unwrap()]);
-            assert!(
-                hits.iter().any(|binding| binding
-                    .action()
-                    .as_any()
-                    .is::<crate::dock::FocusToolWindow>()),
-                "alt-1 没解析到 FocusToolWindow，命中 {} 条",
+            let names: Vec<&'static str> = hits
+                .iter()
+                .filter_map(|binding| {
+                    binding
+                        .action()
+                        .as_any()
+                        .downcast_ref::<crate::dock::FocusToolWindow>()
+                        .map(|focus| focus.0 .0)
+                })
+                .collect();
+            assert_eq!(
+                names,
+                vec!["project"],
+                "alt-1 命中 {} 条、其中 FocusToolWindow 的面板名是 {names:?}，期望恰为 [\"project\"]",
                 hits.len()
+            );
+        });
+    }
+
+    #[gpui_kit::test]
+    fn shift_escape_reaches_the_keymap_without_swallowing_bare_escape(cx: &mut TestAppContext) {
+        // 用例 2 只证明**表里那行字符串写对了**；真机能不能匹配上还要看 mapper——
+        // Windows 侧 `shift-escape` 有被折成裸 escape 的风险（报告 §12.3 自己担心过那条）。
+        // 故这里补命中层：`shift-escape` 命中里必有 `ToggleZoom`，且裸 `escape` 不许被它污染
+        // （kit 的 dialog/menu 靠裸 escape 关闭，一旦退化就是快捷键互相串台）。
+        // 单独成例而不并入用例 2：后者是纯 `#[test]`，读不到装配后的 keymap；也不并入用例 4，
+        // 那条只管"库绑定没被清"，职责不同。
+        cx.update(crate::app::init);
+        cx.read(|cx| {
+            use gpui_kit::component::dock::ToggleZoom;
+            let shifted = cx.all_bindings_for_input(&[Keystroke::parse("shift-escape").unwrap()]);
+            let zoomed: usize = shifted
+                .iter()
+                .filter(|binding| binding.action().as_any().is::<ToggleZoom>())
+                .count();
+            assert!(
+                zoomed > 0,
+                "shift-escape 没解析到 ToggleZoom，命中 {} 条",
+                shifted.len()
+            );
+            let bare = cx.all_bindings_for_input(&[Keystroke::parse("escape").unwrap()]);
+            assert!(
+                !bare
+                    .iter()
+                    .any(|binding| binding.action().as_any().is::<ToggleZoom>()),
+                "裸 escape 的 {} 条命中里混进了 ToggleZoom：shift-escape 被 mapper 折掉了",
+                bare.len()
             );
         });
     }
@@ -148,11 +218,14 @@ mod tests {
                 .all_bindings_for_input(&[Keystroke::parse("escape").unwrap()])
                 .len();
             assert!(before > 0, "gpui_kit::init 之后 escape 绑定本就该在");
+            // 这第二次 `install` 只在本测试内追加重复绑定（gpui 的 `add_bindings` 只 push，
+            // 不去重不覆盖），生产路径 `src/app.rs:95` 全程只调一次；表里没有裸 escape，计数不受影响。
             assert!(super::install(cx).is_empty());
             let after = cx
                 .all_bindings_for_input(&[Keystroke::parse("escape").unwrap()])
                 .len();
-            assert!(after >= before, "库绑定被打掉了: {before} → {after}");
+            // 用等式而不是 `>=`：将来某行若落在裸 escape 上，`after > before` 也会被 `>=` 放行。
+            assert_eq!(after, before, "库绑定被打掉或多加了: {before} → {after}");
         });
     }
 }
