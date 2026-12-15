@@ -95,33 +95,9 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         .iter()
         .map(|(entry_id, text, places)| (id(entry_id), Entry::stub(*text, places)))
         .collect();
-    // 今天已实现的动作：只有 dock 那一个自定义动作 + kit 的两个（spec §4 末段）。
-    // 注意：下面三条 Activate*ToolWindow 只是"表先有行"，Task 11·4 会删掉它们、
-    // 改由 plugin::Registry 现算——那才是注册表驱动。
-    out.push((
-        id("ActivateProjectToolWindow"),
-        Entry::live("项目", MENU_SEARCH, || {
-            Box::new(crate::dock::FocusToolWindow(crate::plugin::PanelName(
-                "project",
-            )))
-        }),
-    ));
-    out.push((
-        id("ActivateStructureToolWindow"),
-        Entry::live("结构", MENU_SEARCH, || {
-            Box::new(crate::dock::FocusToolWindow(crate::plugin::PanelName(
-                "structure",
-            )))
-        }),
-    ));
-    out.push((
-        id("ActivateTerminalToolWindow"),
-        Entry::live("终端", MENU_SEARCH, || {
-            Box::new(crate::dock::FocusToolWindow(crate::plugin::PanelName(
-                "terminal",
-            )))
-        }),
-    ));
+    // 今天已实现的动作不再手写：窗口组那 9 条 `Activate*ToolWindow` 自切片 11·4 起由
+    // `views::entries` 按 `plugin::Registry` 现算（条目与组成员共用同一个筛选口），
+    // 手写名单正是切片 10 刚清掉的那类枚举化残留，留着还会让 `register` 报 id 撞车。
     // `kit:` 前缀是本表自定的一条约定（`src/action/mod.rs:110` 指向的就是这里）：这两行是
     // gpui-kit 库自带的停靠区动作，**没有 IntelliJ 平台出处**，因此既不带平台风格的 id，
     // 也不参与 11·6 那批 `unverified:` 改名。它们只占键位、不进任何菜单——
@@ -237,7 +213,10 @@ mod tests {
     #[gpui_kit::test]
     fn ids_are_unique_across_the_whole_table(cx: &mut TestAppContext) {
         // 重复 id 会被 register 打回，等价断言：装完表之后唯一性成立、条目规模钉死。
-        cx.update(crate::action::install);
+        // 走完整 `crate::app::init` 而不是单调 `action::install`：11·4 起 `install` 在没有
+        // 全局面板注册表时窗口组退化成空槽（`src/action/mod.rs` 的 `try_global` 分支），
+        // 只有全装配才和真机一致，也就只有它配得上"装配后的总数"这一问。
+        cx.update(crate::app::init);
         let count = cx.read(|_cx| {
             // install 的失败走 eprintln，这里用"去重前后一样长"复算唯一性。
             let all = entries();
@@ -249,9 +228,48 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 26,
-            "条目总数 = 21 Stub + 3 条 Activate* Live + 2 条 kit: 键位行"
+            count, 23,
+            "静态表条目总数 = 21 Stub + 2 条 kit: 键位行（三条 Activate* 自 11·4 起移出本表）"
         );
+        // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
+        // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
+        // `entries()` + 全局面板注册表经 `views::members` 现算的成员），再逐条回查 install
+        // 装好的那份全局 `ActionRegistry`：少登记一条就红。23 + 9 = 32。
+        // 不给 `ActionRegistry` 加"数条目"的公开读口：那条缝在本片没有生产读点，
+        // 只能挂一条 allow(dead_code) 缝，会把 src/action 的 allow 计数从 9 抬到 10，
+        // 违反本片"只降不升"的红线（11·5 有真读点时再一起补）。
+        let assembled = cx.read(|cx| {
+            let registry = ActionRegistry::global(cx);
+            let panels = crate::plugin::Registry::global(cx);
+            let static_entries = entries();
+            let mut ids: Vec<&str> = static_entries.iter().map(|(i, _)| i.as_str()).collect();
+            let window_members = crate::action::views::members(panels);
+            ids.extend(window_members.iter().map(|member| match member {
+                Member::Action(action) => action.as_str(),
+                _ => panic!("窗口组只该有动作成员"),
+            }));
+            for &entry_id in &ids {
+                assert!(
+                    registry.entry(id(entry_id)).is_some(),
+                    "装配后全局注册表缺条目 {entry_id}"
+                );
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            ids.len()
+        });
+        assert_eq!(
+            assembled, 32,
+            "装配后该有 23 条静态 + 9 条按面板注册表现算的 Activate*"
+        );
+        cx.read(|cx| {
+            assert!(
+                ActionRegistry::global(cx)
+                    .entry(id("ActivateEditorToolWindow"))
+                    .is_none(),
+                "中心区不是工具窗口，不该被登记成动作"
+            );
+        });
         // install 之后注册表里落的组数也是可观察量：多一棵、少一棵都说明槽位表被改动了。
         let groups = cx.read(|cx| ActionRegistry::global(cx).groups().len());
         assert_eq!(groups, 12, "装完表注册表就该是钉死的 12 棵顶层组");
@@ -328,7 +346,10 @@ mod tests {
 
     #[gpui_kit::test]
     fn the_window_group_starts_empty_and_is_filled_from_the_registry(cx: &mut TestAppContext) {
-        cx.update(crate::action::install);
+        // 名字里的"starts empty"这一腿今天由 `install` 的另一条路守着：内核测试单独 `action::install`
+        // 时没有全局面板注册表，窗口组落空槽（见上面 `ids_are_unique...` 的注释与本文件其余几条
+        // 单调 install 的用例）；本条则走全装配，验的是"灌进注册表之后成员真的现算出来了"。
+        cx.update(crate::app::init);
         cx.read(|cx| {
             let registry = ActionRegistry::global(cx);
             let window = registry
@@ -336,17 +357,42 @@ mod tests {
                 .iter()
                 .find(|g| g.id == id("WindowMenu"))
                 .expect("12 组里必有窗口组");
+            let ids: Vec<String> = window
+                .children
+                .iter()
+                .map(|member| match member {
+                    Member::Action(action) => action.as_str().to_string(),
+                    _ => panic!("窗口组只该有动作成员"),
+                })
+                .collect();
+            assert_eq!(
+                ids,
+                [
+                    "ActivateProjectToolWindow",   // alt-1
+                    "ActivateStructureToolWindow", // alt-7
+                    "ActivateBuildToolWindow",
+                    "ActivateCommitToolWindow",
+                    "ActivateNotificationsToolWindow",
+                    "ActivateProblemsToolWindow",
+                    "ActivatePullRequestsToolWindow",
+                    "ActivateTargetsToolWindow",
+                    "ActivateTerminalToolWindow", // alt-f12 不算 mnemonic，落字母序
+                ],
+                "窗口组成员与顺序必须来自注册表 + 平台比较器"
+            );
             assert!(
-                window.children.is_empty(),
-                "Task 11·4 之前它就该是空的——空组照画、置灰，不消失"
+                !ids.iter().any(|s| s.contains("Editor")),
+                "中心区不是工具窗口"
             );
         });
     }
 
     #[gpui_kit::test]
     fn the_three_live_rows_make_their_dock_actions(cx: &mut TestAppContext) {
-        // 表里唯一那三条真动作：id 与面板名一一对错就会在界面上"点项目聚焦结构"，故钉死。
-        cx.update(crate::action::install);
+        // 三条键位指向的动作自 11·4 起由视图层现算（catalog 里不再手写一份），本条因此成了
+        // "现算条目带着对的面板载荷"的集成证明：id 与面板名一一对错就会在界面上"点项目聚焦结构"，故钉死。
+        // 走全装配而不单调 install：没有面板注册表就没有这三条（见上一条用例的注释）。
+        cx.update(crate::app::init);
         let made: Vec<&'static str> = cx.read(|cx| {
             let registry = ActionRegistry::global(cx);
             [

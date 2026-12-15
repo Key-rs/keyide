@@ -233,4 +233,22 @@ mod tests {
             assert_eq!(after, before, "库绑定被打掉或多加了: {before} → {after}");
         });
     }
+
+    #[gpui_kit::test]
+    fn every_row_in_the_table_reaches_the_keymap(cx: &mut TestAppContext) {
+        // 整表快照钉的是"表写了什么"；"表有没有整条交给 gpui"还得看命中层。
+        // 今天只有 alt-1 / shift-escape 两格有断言，静默少绑一行没人管（11·3 复审 n1，控制者已复现）。
+        cx.update(crate::app::init);
+        cx.read(|cx| {
+            for binding in bindings() {
+                let hits =
+                    cx.all_bindings_for_input(&[Keystroke::parse(binding.keystrokes).unwrap()]);
+                assert!(
+                    !hits.is_empty(),
+                    "键位 {} 没进 keymap：install 是不是漏了这行",
+                    binding.keystrokes
+                );
+            }
+        });
+    }
 }

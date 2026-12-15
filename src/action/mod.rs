@@ -17,6 +17,7 @@ use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
 pub mod catalog;
 pub mod keymap;
 pub mod rules;
+pub mod views;
 
 /// 三条译形规则的模块根出口。11·5 的树实际按 `crate::action::rules::tidy` 调用，
 /// 这行是本片计划点名的对外形状，读点在后续载体上。
@@ -268,8 +269,18 @@ pub fn install(cx: &mut App) {
             failures.push(failure);
         }
     }
-    // 窗口组的成员切片 11·4 起由面板注册表注入；这一片先给空槽，槽位序不变。
-    for group in catalog::top_level(Vec::new()) {
+    // 视图层先登记条目，再把窗口组成员交给 catalog 的第 11 号槽位。
+    // 顺序要求：条目先于组——成员引用的 id 必须已存在（ActionRegistry::contribute 校验）。
+    // 面板注册表用 try_global 取（gpui-0.3.0 `src/app.rs:2810`，brief 写的 `get_global` 不存在）：
+    // 生产装配里 `plugin::install` 一定先跑（src/app.rs:79），
+    // 但内核测试允许单独建动作表，此时窗口组退化成空槽，与 11·2 那条"空组照画不消失"吻合。
+    let window_members = if let Some(panels) = cx.try_global::<crate::plugin::Registry>() {
+        failures.extend(views::entries(panels, &mut registry));
+        views::members(panels)
+    } else {
+        Vec::new()
+    };
+    for group in catalog::top_level(window_members) {
         if let Some(failure) = registry.contribute(group) {
             failures.push(failure);
         }
