@@ -1,3 +1,10 @@
 # 一次性测量产物：截图、从 CLion 安装目录抽出的 theme.json（受版权保护，只读数值不入库）。
 # 复现测量用 tools/measure_stripe.py，输入截图路径即可。
 /.scratch/
+
+# 构建产物与缓存。本工程曾是 programs/ 的子目录，靠父仓库的 **/target/ 一类规则兜底；
+# 迁成独立仓库后父规则不再覆盖这里，故自带一份。
+/target/
+/.idea/
+__pycache__/
+*.pyc
