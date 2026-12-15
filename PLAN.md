@@ -74,6 +74,31 @@ CLion 把它放在**状态栏左侧**（截图里 `keyide > src > main.rs`），
 grep `stripe|activity.?bar|tool.?window.?button` 除 `data_table` 的误命中外**零结果**——gpui-kit 里没有现成 IDE 竖条。
 所以 §2.1 早就写对的结论保留：**这块自己写**，只抄 `Button` 的 ghost/selected 画法和 §2.5 的尺寸表。
 
+#### 2.2.1 代码落点的分层规则（2026-12-16 定，M5 前置裁定）
+
+一句话：**不自建"裸 gpui 分支"，也不整体跨过 kit；但 kit 没有的层直接写在 gpui 原生 API 上，引用路径仍走 kit 透传。**
+依据是四条实测事实：
+
+- kit `crates/kit/src/lib.rs:104` 是 `pub use ::gpui::*`，gpui 全量透传；本项目 `src` 里 `gpui_kit::` 98 处、`gpui::` **0 处**，
+  `Cargo.toml` 里 gpui 甚至不是直接依赖——所以"经 kit 引用"和"用 gpui"不是二选一，现在就是后者。路径统一写 `gpui_kit::`，**不新增 gpui 直接依赖**。
+- kit 的部件内部本来就靠 gpui 动作层驱动：`component/src/{menu,command,dock}` 里 `dispatch_action` / `dyn AnyAction` 共 19 处。
+  写 gpui 动作层是插进同一个缝，不是绕开它。
+- kit **没有** `AnAction` 等价物（`command::Command` 只是面板条目类型，过滤是 lowercase contains）。动作/呈现/keymap 这层只能自己写，落在 gpui 上。
+- 整体跨过的代价是重写部件层：`base/src/input` 53,463 行（编辑器引擎）+ `component/src/dock` 5,016 + `theme` 5,217 + `menu` 4,931 + `command` 4,005。
+  另有一条隐性收益：kit 支持 `gpui-pre`（锁 `gpui =0.3.0`）与 `gpui-fast 0.1.23` 双后端，全走透传时切后端只是换 feature，裸写 `gpui::` 会提前烧掉这个选择权。
+
+分三层落：
+
+| 层 | 写在哪 | 规则 |
+| --- | --- | --- |
+| 内核（action id / presentation 模板 / keymap / KeyContext） | gpui 原生 API，路径经 `gpui_kit::` 透传 | kit 无对应物，必须自写；不碰 `Cargo.toml` |
+| 外壳（菜单栏、命令面板、右键菜单 UI） | 优先 kit 部件（`AppMenuBar` / `PopupMenu` / `command::CommandState`） | 只在表达不了 CLion 形状时局部自绘 |
+| 部件替换（任何下沉到 gpui 原生 `div`/`Element` 自绘的块） | gpui 原生 | 每次替换**必须**进 §7 对拍的 D 序列 deviation 台账，写明为什么不用 kit 部件；代价是那块失去 kit 的主题联动、`Theme::update` 热加载与 `#[gpui_kit::test]` / `TestWindowExt::find` 测试后端 |
+
+先例（都是局部下沉，不是整体跨过）：M3 竖条不用 `Sidebar`（上方改档）、切片 8c 用 `occlude()` 覆盖层 + `set_selected_range` 绕开库的焦点抢占。
+待裁定项：8c 的 D9（库写死 6px `editor_paddings`）还有一条比"绕过"更便宜的正解——给 gpui-kit 提 PR 加 gutter 左内边距旋钮（Apache-2.0，本机克隆 v1.0.0）。
+"依赖库一行都不许改"是为对拍可追溯自立的纪律，动它需用户先裁定。
+
 ### 2.3 配色与图标的出处（2026-12-14 实测）
 
 比抄两家源码都细的路：**直接读本机 CLion 安装目录里的成品资源**（`D:\Program Files\JetBrains\CLion`，`CL-263.8311.200`）。
@@ -1302,7 +1327,11 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 ### M5 入口层 — 待做
 
 - 范围：菜单栏、命令面板（Search Everywhere 的等价物）、快捷键表落地。
+- 代码落点已定：内核写 gpui 原生动作层（引用路径走 kit 透传），外壳优先复用 kit 部件，见 §2.2.1。
 - 不做：插件市场、热加载、OpenIDEA/Wasm 宿主（另起里程碑）；工具窗口贡献点已由切片 10 落地。
+- **载体裁定（2026-12-16，考古后改）**：菜单挂在**汉堡按钮**上，不做常驻菜单条。依据是用户截图实测——`y<43` 只有一条工具条带、汉堡在 x≈45..65，New UI 下**没有常驻菜单条**（平台侧对应 `MainMenuDisplayMode` 的 "Hide under Hamburger Button"，汉堡点开是 ListPopup 版 action-group 弹窗且 `showDisabled=true`）。常驻菜单条推到 M5b，届时先补运行时取证。
+- **刷新档位裁定（2026-12-16）**：呈现是状态的**纯函数**，状态变更即重算；不译平台的 `UpdateSession` / fast track 预算 / `cancelAllUpdates`（gpui 单线程，无 EDT 阻塞问题）。代价：`update` 必须是 O(1)，慢数据一律走"预先算好再登记"，不许在呈现里查。
+- **键位裁定（2026-12-16）**：集中一份 `src/action/keymap.rs` 表（从 `$default.xml` 421 项里只挑已实现的），派发仍走 `cx.bind_keys`，显示按动作 id 反查。可编辑键位方案（平台是 `<config>/keymaps/<名>.xml` 差量）不在第一期。
 
 ### 之后 — 不在第一版排期
 
