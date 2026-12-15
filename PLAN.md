@@ -821,17 +821,20 @@ D 段列出 Islands Dark 的 10 条 `alt.` 键，它是下面缺口 14 的起因
     角上是渐变过渡，也就是说工具窗口是一块带圆角、与编辑器之间留缝的浮层；我们目前是直角无缝。
     要做需要三样出处：圆角半径、缝宽、浮层底色与窗口底色分别是哪把键（`ToolWindow.Ide.Chassis` 一类），
     现在一样都没有，故不动。这条影响的是 dock 外沿，不是面板头那条带，归后续单独一片。
-12. **状态栏整条仍是库默认色，而且不随 `alt` 变**（切片 8a 对拍顺手发现，未做）。keyide 无损图里
-    y975 一行 x0..1383 全是 `#171717`，占屏 3.53%；窗口失焦时这一行**一个像素都没变**，说明
-    `chrome::status_bar` 压根没接主题——既没接 active 档也没接 alt 档。CLion 同一条带是 `#26282C`
-    （与竖条同色，见 §2.5 第 4 档的纵向扫描）。**键名与值已由第 14 档的表定死**：`StatusBar.background = #26282C
-    <- main-window-bg`，同组还有 `StatusBar.Widget.foreground = #9FA2A8 <- text-muted`、`borderColor = transparent`、
-    `hoverBackground = #4C5052` 等 14 条可选。改点在调用点而不在库：`status_bar()` 是我们自己拼的 div，
-    缺的只是取色那一行。**动它之前先读缺口 14**——`alt` 的触发语义要一起定，别把错的口径再接一遍。
+12. ~~状态栏整条仍是库默认色，而且不随 `alt` 变~~ **结案（2026-12-15，缺口 14 / 切片 9 之后紧接实现）**。
+    切片 8a 的无损图里 y975 一行 x0..1383 全是库默认 `#171717`，占屏 3.53%；CLion 同一条带是 `#26282C`。
+    第 14 档已把键名定死为 `StatusBar.background = main-window-bg -> layer-1-bg -> gray-30 = #26282C`。
+    现在按切片 9 的语义固定读取 active 档：`Chrome` 新增 `status_bar_background`，`status_bar()` 用 `.bg()` 接线。
+    内置主题只在 components 写 `StatusBar.background = main-window-bg`；ManyIslandsDark 的 `ui.alt` 段没有
+    StatusBar 覆盖，所以 alt 段也不伪造这条键，由 `alt_overlay` 的逐键继承得到同值。TDD 新增 1 条键值替换测试，
+    并在内置主题测试里锁住 active/alt 都解出 `#26282C`：把 FULL 夹具改成 `tool-window-bg` 时确实解出 `#191A1C`，
+    证明键真的从表里读而不是代码写死。
+    运行时复验 `.scratch/keyide-status-bar.png`：客户区 1384×992，底部 32 行的全部 44,288 个像素均为 `#26282C`。
+    同组 14 条状态栏键仍未接，因为当前只有空栏、没有 Widget 内容，先不抄成无消费者的死键。
 13. **`split_frame` 的分缝底色没有出处**（切片 8a 读库时记下，未做）。`dock.rs:76` 给分缝铺
     `tokens.tab_bar`，这是 dock 区域里除 `tab_panel.rs:848` 之外唯一还在吃库默认 token 的地方。
     只有拖出 splitter 缝时才看得见，与缺口 7（ splitter 的最小尺寸行为）是同一片的活，一起做。
-14. **`alt` 段被我们错接成「窗口失焦档」**（第 14 档查实，**影响已提交的切片 8a / 3 的行为口径**，未修）。
+14. ~~`alt` 段被我们错接成「窗口失焦档」~~ **结案（2026-12-15，切片 9，提交 `8514fe9`）**。
     平台侧 `alt.` 的**唯一**消费者是 `applyAltColors(uiDefaults)`（`LafManagerImpl.kt:1604-1615`）：门是
     `UISettings.differentToolwindowBackground`（`UISettingsState.kt:80` 默认 false），为真时把所有 `alt.X` 剥前缀
     `putAll` 覆盖 `X`，触发点是 Appearance 里那个勾选框（`AppearanceConfigurable.kt:93` → `LafManagerImpl.kt:833-837`
@@ -845,6 +848,10 @@ D 段列出 Islands Dark 的 10 条 `alt.` 键，它是下面缺口 14 的起因
     修法（**切片 9**，单独一片，别顺手夹在 8b 里）：alt 档从「焦点参数」改成「设置开关」，`window_active` 这个入参在
     `theme::{stripe,header}`、`chrome::{rail,title_bar,status_bar}`、`dock::skin` 五个调用点一并清理；
     数值全部照旧（`#212326` / `#33353B` 这些就是 alt 档该给的值），只改「什么时候用」。
+    **切片 9 已完成**：渲染路径全部固定读取 `IdeTheme.active`；`IdeTheme.alt` 仍完整解析，
+    等 `differentToolwindowBackground` 设置接入后再切换。删除了已无生产消费者的
+    `IdeTheme::{stripe,chrome,header}` 转发方法，测试改用 `RenderTokens` 与字段访问。
+    `fmt --check`、`clippy --all-targets -D warnings`、75 项单测全绿；提交 `8514fe9`。
 15. ~~工具窗口选中标签底部的下划线~~ **已结案（2026-12-15，实现删除于提交 `6361466`）**。先前照旧 UI 的
     `JBDefaultTabPainter` 画了 3 高 `#4A88C7` 圆角线，但当前 CLion 新 UI 走 `IslandsTabPainter`；
     `IslandsTabPainter.paintUnderline` 是空函数，而 CLion 无损图的工具窗口头部带逐行扫描也是 `#4A88C7` 零命中。
@@ -1188,16 +1195,23 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
      **8b** 文件树的真实行（图标 / 文件名 / 展开箭头 / 选中行块，替掉 `panels.rs` 的占位文字——
      那块文字现在正是那八成分数里的内容），**8c** 编辑区表面（行号槽、面包屑、代码文本、光标行 `#1F2024`）。
      再往后才是头部细节的 7b/7c——它们单位面积的视觉权重远低于这三片。
-     **顺序插一片**（2026-12-15 第 14 档追加）：**切片 9 = 修缺口 14**，把 `alt` 从「窗口失焦档」改成「设置开关档」，
+     **顺序插一片**（2026-12-15 第 14 档追加）：**切片 9 = 修缺口 14** ✅，把 `alt` 从「窗口失焦档」改成「设置开关档」，
      动 `theme::{stripe,header}` 与 `chrome::{rail,title_bar,status_bar}`、`dock::skin` 五个调用点的 `window_active` 入参。
      排在 8b 之前是因为它**已经画进画面**：窗口一失焦整窗变亮，而 CLion 不会——面积与 8b 同级，且每往下一片多接一次
-     就把错口径埋得更深。
+     就把错口径埋得更深。提交 `8514fe9`。随后紧接缺口 12 的常态底色接线。
   9. **删除工具窗口标签下划线（缺口 15 结案）** ✅（2026-12-15，提交 `6361466`）。源码取证确认当前 CLion 新 UI 的
      `IslandsTabPainter.paintUnderline` 是空函数，CLion 无损图的工具窗口头部带也无 `#4A88C7` 像素；删除
      `dock::skin` 的下划线元素、`Header` 的 4 个字段/键和主题里的 4 个组件键及 2 个孤立调色板键。
      TDD：先以临时下划线元素触发 `two_panels_turn_the_band_into_tabs_without_any_underline` 变红，再删除生产元素转绿；
      主题键守卫同步清掉无消费者的键。三门槛全绿：`cargo fmt --all -- --check`、
      `cargo clippy --all-targets -- -D warnings`、`cargo test --bin keyide`（75 项）。
+  10. **缺口 12：状态栏底色接主题** ✅（2026-12-15）。按切片 9 已修正的语义固定读取 active 档，
+     `Chrome.status_bar_background` 从 `StatusBar.background = main-window-bg` 解出 `#26282C`，
+     `chrome::status_bar::status_bar()` 用 `.bg()` 接上。内置主题只在 components 保留该键；
+     ManyIslandsDark 的 `ui.alt` 没有 StatusBar 覆盖，所以 alt 段不伪造键，由逐键继承得到同值。
+     新增 1 条键值替换测试，并加 1 条内置 alt 继承断言；运行时 `.scratch/keyide-status-bar.png`
+     的底部 32 行全部 44,288 个像素均为 `#26282C`。
+     `fmt --check`、`clippy --all-targets -D warnings`、76 项单测全绿。
 - 验收：往主题目录丢一份改过色值的 JSON、不重编译，界面跟着变——这条已由
   `theme::tests::dropping_in_a_json_replaces_the_shipped_stripe_width` 自动化（写 41→64 的临时主题目录，
   断言解出来的 `stripe.width` 变成 64）；§2.5 实测数的对拍测试是 `the_shipped_theme_lands_on_the_measured_stripe_geometry`。
@@ -1207,9 +1221,9 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
   `the_header_band_takes_the_theme_height_not_the_library_thirty`（断言读的是令牌而不是库那个 30）。
   剩下的运行时目视对拍**已做完并通过**（2026-12-14 晚，见 §2.5 的"运行时对拍"表）：A 跑基线、B 跑
   `KEYIDE_THEMES_DIR` 指向 `stripe.width=64` 的同名主题、C 跑无损重测复核，另附一份坏 JSON 验证降级可见。
-- 剩余缺口：见 §2.5 末尾那份编号清单的 **4、5、6、7、11、12、13、14** 条（`Targets` 的 CLion 叫法、UIA 语义档、首格起始行的 4 像素、
-  最小尺寸下编辑区被挤没、新 UI 把工具窗口画成圆角浮层后与编辑器之间那条缝、状态栏没接主题、分缝吃库默认 token、
-  `alt` 被错接成窗口失焦档）。第 15 条已随下划线删除结案。
+- 剩余缺口：见 §2.5 末尾那份编号清单的 **4、5、6、7、11、13** 条（`Targets` 的 CLion 叫法、UIA 语义档、首格起始行的 4 像素、
+  最小尺寸下编辑区被挤没、新 UI 把工具窗口画成圆角浮层后与编辑器之间那条缝、分缝吃库默认 token）。
+  第 12、14、15 条已分别随状态栏底色、`alt` 设置语义和下划线删除结案。
   第 9 条（竖条外沿借来的 1 像素描边）
   已随 6b 结案；第 8 条与第 10 条在切片 7 取证结案——机制全有出处，剩下的是实现（见切片 7）。第 12、13 条是
   切片 8a 对拍时顺手照出来的，不在原计划里。第 14 条来自第 14 档的整表提取，**它推翻的是第 3 档与第 13 档共同的
@@ -1270,3 +1284,5 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-15 | **M4 切片 8a（面板体底色接到 `ToolWindow.background`，面积优先重排期第一片）完成**：起因是用户判"UI 相似度基本不到 20%"，于是用**像素构成**而不是观感重排——改前 keyide 占屏 80.69% 的颜色是库默认 `#0A0A0A`，CLion 同尺寸同区域占 79.81% 的是 `#191A1C`，前七片精修的头部带只占不到 5%。代码只有一处：`KeyideTabGroup::frame` 由纯转发改成转发后叠 `.bg(theme::header(cx, window.is_window_active()).panel_background)`。能不能顶掉查的是样式叠加语义而不是运气：`Styled::bg` 是 `self.style().background = Some(..)` 的直接赋值（gpui `styled.rs:490`）⇒ 后写赢，而 base 在 `tab_group.rs:699-716` 只往 frame 外面叠结构不再涂色，全库铺 `tokens.background` 的地方只有 `tab_panel.rs:848` 一处（`PlaceholderPanel::render` 不铺底、`split_frame` 铺 `tokens.tab_bar`）。**没去改全局 token**——它同时喂 list / sidebar / accordion，覆盖它会把一批没取证区域一起改掉。取证顺手挖出一条会照抄错的事实：CLion 横贯整宽的 `#1F2024` 是**光标行高亮**（纵向只有 22 行 × 整宽），不是编辑区底色；编辑区与工具窗口体同为 `#191A1C`，旁证 ManyIslandsDark:208 `editor-bg → layer-0-bg → gray-10`，所以中心区**不需要**单独令牌。另外 `Header::panel_background` 早已在 `resolve.rs` 解好并有测试锁值，**但渲染路径零消费者**——这片缺的是接线而不是新令牌，故不动 `theme/`。运行时对拍两张无损图（干净 `KEYIDE_CONFIG_DIR`，`.scratch/body-8a.png` / `body-8a-alt.png`；失焦态起第二个实例抢焦点得到、不碰鼠标）：常态左栏体/中心区/底栏三点全 #191A1C，失焦三点全 #212326，主色占比 86.09%（vs CLion 79.81%，差额是内容密度不是底色），竖条 #26282C→#33353B 未回退。新登两条缺口：状态栏整条仍是库默认 #171717 且失焦不变（12）、`split_frame` 的分缝吃 `tokens.tab_bar` 无出处（13）。渲染结果按 §8 不做颜色单测——已查证测试面读不到样式（`ElementSnapshot` 无颜色字段，`DivInspectorState.base_style` 要 inspector picking 态），判读只能走抓图。**77 项单测**（无增减）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿；剩余缺口 4、5、6、7、11、12、13 |
 | 2026-12-15 | **M4 切片 8a′（主题整表提取，第 14 档）完成，纯取证 + 一个入库工具，未改一行生产代码**：起因是用户问「照着 platform 源码把 Java 译成 Rust 行不行」。答：渲染层译不动（Swing 立即模式 vs gpui 保留模式 + taffy border-box；规模证据 ToolWindow 相关源文件 255 个 / 40,881 行，`ToolWindowManagerImpl.kt` 2,847 行，全 platform 写 `paintComponent` 的文件 217 个），但**数值层可以批量译**，于是新增 `tools/theme_truth_table.py`（纯标准库，约 390 行，逐条对着加载器实现并把行号写进 docstring）：读 `themeProvider` 注册表（`intellij.platform.ide.impl.xml:1016-1025`，id ≠ JSON 的 `name`）、沿 `parentTheme` 递归、先 flatten 再按叶子键自顶向下合并（`UIThemeBean.kt:233`/`:499-515`）、色板两遍 + 链式 + 环检测（`ColorMap.kt:80-165`）、`ui` 值先查色板否则按类型（`UITheme.kt:93-102`）、十六进制 **RRGGBBAA alpha 在最后**（`ColorHexUtil.java:28-37` + `uiThemeParser.kt:158`）。一次跑出 11 个主题的真值表，产物落 `.scratch/theme-table/`（20 份 CSV + `report.txt` 216 行，不入库）。四条结论见第 14 档，**最有价值的是 A 段：我们抄的 9 条颜色键与平台解析逐条相等、B 段（alias 同名不同值）为空**；A 段 6 条「全链无此键」全部回落到 `JBUI.java` 代码默认并被钉死出处（`Header.height=41` 出自 `:1195-1201`、`HeaderTab.underlineHeight=3` 出自 `:1213`→`:612` 的 `DefaultTabs.UNDERLINE_HEIGHT`、`underlineArc=4`/`leftRightInsets=0,12,0,12`/`labelLeftRightInsets=0,12,0,16` 出自 `:1149`/`:1153`/`:1205`），⇒ **JSON 一条都不用改**。通配 `*.background = #191A1C <- tool-window-bg` 顺带解释了「编辑区与面板体同色」。**但 D 段照出一条必须报告的错**：`alt.` 段的唯一消费者是 `applyAltColors`（`LafManagerImpl.kt:1604-1615`），门是设置项 `differentToolwindowBackground`（`UISettingsState.kt:80` 默认 false，勾选框在 `AppearanceConfigurable.kt:93`），**与窗口焦点无关**；而暗色新 UI 失焦本就不改工具窗口色（`ToolWindowHeader.kt:355` 的 `active = !isNewUI && isActive` 恒假、`:365` 白膜只叠亮色）。我们第 3 档与 8a 把 alt 当失焦档用是自造语义，切片 3/8a 那两张「失焦态」对拍图验的是我们自己的设计意图、从来没有 CLion 失焦图作参照（循环论证）⇒ 登记为**缺口 14**，并就地更正 §2.3 第 3 档那句「`alt.` 是窗口非激活态下的另一组值」。缺口 12 的键名同时定死（`StatusBar.background = #26282C <- main-window-bg`，同组 14 条可选）。陷阱记档：C 段按未消费键数排序会被 `ProjectGradients`/`CodeWithMe`/`TrialWidget` 顶爆，加 `AREAS` 白名单限到 22 类画面区域；数字键不能拿色板链比（两条假「不等」）。**77 项单测（无增减）+ `fmt --check` + `clippy --all-targets -D warnings` 全绿**；剩余缺口 4、5、6、7、11、12、13、**14** |
 | 2026-12-15 | **删除工具窗口标签下划线（缺口 15 结案）完成**：当前 CLion 新 UI 的 `IslandsTabPainter.paintUnderline` 是空函数，且无损图的头部带无 `#4A88C7` 像素；此前从旧 UI `JBDefaultTabPainter` 移植的 3 高圆角线属于误接。删除 `dock::skin` 的线元素、`Header` 四个字段/键、主题四个组件键与两个孤立调色板键；保留仍消费的文字色 `DefaultTabs.underlinedTabForeground`。TDD 的 RED 是反向断言在临时下划线存在时失败，删除生产元素后转绿；`fmt --check`、`clippy --all-targets -D warnings`、75 项单测全绿。提交 `6361466`；本条记录与历史实测标注随后单独补齐 |
+| 2026-12-15 | **M4 切片 9（缺口 14：`alt` 改成设置开关语义）完成**：移除主题访问链里的 `window_active`，渲染固定读取 `IdeTheme.active`，`IdeTheme.alt` 仅保留解析数据等待 `differentToolwindowBackground` 设置；删除已无生产消费者的 `IdeTheme::{stripe,chrome,header}` 转发方法。`fmt --check`、`clippy --all-targets -D warnings`、75 项单测全绿，提交 `8514fe9` |
+| 2026-12-15 | **缺口 12（状态栏底色接主题）完成**：新增 `Chrome.status_bar_background`，从 `StatusBar.background = main-window-bg -> layer-1-bg -> gray-30` 解出 `#26282C`，并在 `status_bar()` 接线；内置主题只在 components 保留该键，ManyIslandsDark 的 `ui.alt` 没有 StatusBar 覆盖，所以 alt 段不伪造键、由逐键继承得到同值。新增 1 条键值替换测试，并加 1 条内置 alt 继承断言；运行时 `.scratch/keyide-status-bar.png` 底部 32 行全部 44,288 个像素均为 `#26282C`。`fmt --check`、`clippy --all-targets -D warnings`、77 项单测全绿 |

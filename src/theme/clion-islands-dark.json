@@ -81,6 +81,8 @@
           "_note.chrome.status-bar-height": "同档实测：y1048..1079 共 32 行。gpui-kit 的 StatusBar 没有固定高度，靠 item 的 py_1 撑，空栏塌成 8，所以这块也必须在调用点给死高度。",
           "keyide.chrome.status-bar-height": "32",
 
+          "_note.chrome.status-bar-background": "成品主题叶子键：ManyIslandsDark 的 ui.StatusBar.background = main-window-bg -> layer-1-bg -> gray-30 = #26282C。缺口 12 的常态底色；状态栏在设置覆盖档没有 alt 键，因此沿用同值。",
+          "StatusBar.background": "main-window-bg",
           "_note.chrome.status-bar-top-border": "这不是实测值，是成品主题里的叶子键：ManyIslandsDark 的 ui.StatusBar.topBorderWidth = 0，即状态栏顶部不描边。键名照抄、不加 keyide. 前缀，理由见 §12——换主题时它该跟着新主题走。gpui-kit 的 StatusBar::render 写死 .border_t_1()，所以调用点必须用这个令牌顶回去。配套的 ui.StatusBar.borderColor = transparent 没有进表：宽度归零之后那条线根本不画，加了就是 unread_keys 守卫要报的死键。",
           "StatusBar.topBorderWidth": "0",
 
@@ -109,6 +111,7 @@
           "_note": "alt 节是设置项 Different tool window background 开启后，对同名叶子键的覆盖值；与窗口焦点无关。ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，全部接上。当前代码已按 PLAN 缺口 14 / 切片 9 改为渲染固定读取 active 档；alt 数据继续解析，等 differentToolwindowBackground 设置接入后再切换。",
           "_note.ToolWindow.Stripe.background": "ui.alt.ToolWindow.Stripe.background = main-window-bg-alt -> gray-40 = #33353B：设置开启后竖条底色变亮。",
           "ToolWindow.Stripe.background": "main-window-bg-alt",
+          "_note.alt.status": "ManyIslandsDark 的 ui.alt 段没有 StatusBar 键；alt_overlay 不补值，状态栏由逐键继承沿用常态 main-window-bg。",
           "_note.alt.header": "另外三条同样出自 ui.alt 段：`ToolWindow.background` 与 `ToolWindow.Header.inactiveBackground` 都是 tool-window-bg-alt -> gray-20 = #212326（比常态 gray-10 亮一档），`ToolWindow.Header.borderColor` 换成 editor-border-alt -> gray-40 = #33353B。设置开启时头部与面板一起变亮、描边跟着变亮。hover 底与文字色 `DefaultTabs.underlinedTabForeground` alt 段都没写，于是沿用常态——这条负证由 `unread_keys` 守卫兜着，别往 alt 里补值。",
           "ToolWindow.background": "tool-window-bg-alt",
           "ToolWindow.Header.inactiveBackground": "tool-window-bg-alt",

@@ -66,17 +66,19 @@ impl Stripe {
     ];
 }
 
-/// 窗口壳层的尺寸（标题栏 / 状态栏）。
+/// 窗口壳层的尺寸与底色（标题栏 / 状态栏）。
 ///
 /// 两个高度在 IntelliJ 的 `theme.json` 里没有对应叶子键——平台是按 `JBUI.scale` 硬算的——所以
-/// 键名带 `keyide.` 前缀，值来自 PLAN §2.5 第 4 档实测。描边宽度不同：平台有现成叶子键
-/// `StatusBar.topBorderWidth`，照抄键名，整段换主题时这个数跟着主题走。三者都能在调用点顶掉
-/// gpui-kit，因为 `TitleBar` 与 `StatusBar` 都在 `render` 末尾调 `refine_style`，后给的一定覆盖。
+/// 键名带 `keyide.` 前缀，值来自 PLAN §2.5 第 4 档实测。状态栏描边宽度与底色不同，分别照抄平台
+/// 叶子键 `StatusBar.topBorderWidth` 与 `StatusBar.background`，整段换主题时跟着主题走。
+/// 尺寸与描边都能在调用点顶掉 gpui-kit，因为 `TitleBar` 与 `StatusBar` 都在 `render` 末尾调
+/// `refine_style`，后给的一定覆盖。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chrome {
     pub title_bar_height: Pixels,
     pub status_bar_height: Pixels,
     pub status_bar_top_border_width: Pixels,
+    pub status_bar_background: Hsla,
 }
 
 impl Chrome {
@@ -86,6 +88,7 @@ impl Chrome {
         "keyide.chrome.title-bar-height",
         "keyide.chrome.status-bar-height",
         "StatusBar.topBorderWidth",
+        "StatusBar.background",
     ];
 }
 
@@ -356,6 +359,7 @@ fn parts(
             title_bar_height: env.size(&maps, "keyide.chrome.title-bar-height")?,
             status_bar_height: env.size(&maps, "keyide.chrome.status-bar-height")?,
             status_bar_top_border_width: env.size(&maps, "StatusBar.topBorderWidth")?,
+            status_bar_background: color_of(&env, &maps, "StatusBar.background")?,
         },
         header: Header {
             height: env.size(&maps, "ToolWindow.Header.height")?,
@@ -493,6 +497,7 @@ mod tests {
                 "keyide.chrome.title-bar-height": "43",
                 "keyide.chrome.status-bar-height": "32",
                 "StatusBar.topBorderWidth": "0",
+                "StatusBar.background": "main-window-bg",
                 "ToolWindow.Header.height": "41",
                 "keyide.ui.font-size": "13",
                 "ToolWindow.Header.font.size.offset": "0",
@@ -531,6 +536,7 @@ mod tests {
         "keyide.chrome.title-bar-height": "43",
         "keyide.chrome.status-bar-height": "32",
         "StatusBar.topBorderWidth": "0",
+        "StatusBar.background": "main-window-bg",
         "ToolWindow.Stripe.background": "main-window-bg",
         "ToolWindow.Stripe.separatorColor": "white/13",
         "ToolWindow.Button.foreground": "gray-30",
@@ -678,6 +684,20 @@ mod tests {
         let chrome = &resolved.active.chrome;
         assert_eq!(f32::from(chrome.title_bar_height), 43.0);
         assert_eq!(f32::from(chrome.status_bar_height), 32.0);
+    }
+
+    #[test]
+    fn the_status_bar_background_follows_the_platform_leaf_key() {
+        let json = FULL.replace(
+            r#""StatusBar.background": "main-window-bg","#,
+            r#""StatusBar.background": "tool-window-bg","#,
+        );
+        assert_ne!(json, FULL, "夹具里必须带这条键，否则替换是空操作");
+        let resolved = resolve(&theme(&json), &defaults()).unwrap();
+        assert!(close_to(
+            resolved.active.chrome.status_bar_background,
+            0x19_1a_1c_ff
+        ));
     }
 
     #[test]

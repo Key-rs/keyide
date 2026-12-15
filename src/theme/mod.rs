@@ -150,6 +150,10 @@ mod tests {
         let chrome = shipped.chrome();
         assert_eq!(f32::from(chrome.title_bar_height), 43.);
         assert_eq!(f32::from(chrome.status_bar_height), 32.);
+        assert!(
+            close_to(chrome.status_bar_background, 0x26_28_2c_ff),
+            "状态栏底色必须来自 StatusBar.background = main-window-bg"
+        );
     }
 
     #[test]
@@ -199,6 +203,22 @@ mod tests {
             f32::from(shipped.theme().alt.chrome.status_bar_top_border_width),
             0.
         );
+    }
+
+    #[test]
+    fn the_setting_alt_section_inherits_the_status_bar_background() {
+        // ManyIslandsDark 的 ui.alt 段没有 StatusBar.background；alt_overlay 不补值，
+        // 所以设置覆盖档逐键继承常态的 main-window-bg。这里显式断言，防止将来有人把
+        // 源主题不存在的键补进 alt，或者把继承链改坏。
+        let shipped = RenderTokens(&loader::builtin_default());
+        assert!(close_to(
+            shipped.chrome().status_bar_background,
+            0x26_28_2c_ff
+        ));
+        assert!(close_to(
+            shipped.theme().alt.chrome.status_bar_background,
+            0x26_28_2c_ff
+        ));
     }
 
     #[test]

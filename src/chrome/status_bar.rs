@@ -19,5 +19,6 @@ pub fn status_bar(cx: &App) -> impl IntoElement {
     // 不写这一条状态栏上沿就多一条线（PLAN §2.5 第 4 档）。
     StatusBar::new()
         .h(chrome.status_bar_height)
+        .bg(chrome.status_bar_background)
         .border_t(chrome.status_bar_top_border_width)
 }
