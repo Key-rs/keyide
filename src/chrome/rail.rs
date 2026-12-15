@@ -223,6 +223,7 @@ fn cell(name: PanelName, rail: &Stripe, area: &DockArea, cx: &App) -> Option<imp
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::{PanelFacts, ToolWindowContribution};
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Render, TestAppContext, size};
 
@@ -244,6 +245,10 @@ mod tests {
     }
 
     fn open_rails(cx: &mut TestAppContext) -> AnyWindowHandle {
+        open_rails_with_area(cx).0
+    }
+
+    fn open_rails_with_area(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<DockArea>) {
         cx.update(crate::app::init);
         let mut area = None;
         let window = cx.open_window(size(px(900.), px(600.)), |window, cx| {
@@ -255,12 +260,33 @@ mod tests {
                     cx,
                 )
             });
-            area = Some(this);
-            RailHarness {
-                area: area.take().expect("上面刚建好"),
-            }
+            // 句柄要留一份给测试自己用，`RailHarness` 那份是给渲染的，不能 `take()` 掉。
+            area = Some(this.clone());
+            RailHarness { area: this }
         });
-        window.into()
+        (window.into(), area.expect("上面刚建好"))
+    }
+
+    /// 缝是真的：一个测试用的假插件贡献一块面板，核心一行不改。
+    fn fake_contribution() -> ToolWindowContribution {
+        let facts = PanelFacts {
+            name: PanelName("fake"),
+            title: "假面板",
+            hint: "测试用的贡献。",
+            closable: true,
+        };
+        ToolWindowContribution {
+            name: facts.name,
+            title: facts.title,
+            hint: facts.hint,
+            anchor: DockPlacement::Left,
+            icon: Some(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"),
+            closable: facts.closable,
+            split: false,
+            order: 9,
+            plugin: "fake",
+            factory: crate::dock::panels::placeholder_factory(facts),
+        }
     }
 
     #[gpui_kit::test]
@@ -334,5 +360,55 @@ mod tests {
                     .collect::<Vec<_>>()
             );
         }
+    }
+
+    #[test]
+    fn a_plugin_contribution_takes_a_rail_slot_without_touching_the_core() {
+        let mut registry = crate::plugins::full_registry();
+        registry
+            .accept(fake_contribution())
+            .expect("假插件的贡献不该被拒");
+        let names = slots(&registry, DockPlacement::Left)
+            .iter()
+            .filter_map(|slot| match slot {
+                Slot::Panel(name) => Some(name.0),
+                Slot::Separator => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            ["project", "commit", "pull-requests", "structure", "fake"]
+        );
+        // 默认布局是框架自己的定表（平台的 defaultToolWindowlayoutProvider），
+        // 插件面板不会被自动打开——要靠竖条按钮或 reveal 显出来。
+        assert!(
+            !crate::dock::layout::panels_of(DockPlacement::Left).contains(&PanelName("fake")),
+            "插件面板不该凭空出现在默认布局里"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_runtime_plugin_panel_can_be_revealed(cx: &mut TestAppContext) {
+        let (handle, area) = open_rails_with_area(cx);
+        cx.update(|cx| {
+            assert_eq!(
+                crate::plugin::contribute(fake_contribution(), cx),
+                None,
+                "假插件的贡献被拒了"
+            );
+        });
+        cx.update_window(handle, |_, window, cx| {
+            let name = PanelName("fake");
+            assert!(
+                locator::panel_id(area.read(cx), name, cx).is_none(),
+                "假面板不该凭空出现在布局里"
+            );
+            area.update(cx, |area, cx| locator::reveal(area, name, window, cx));
+            assert!(
+                locator::panel_id(area.read(cx), name, cx).is_some(),
+                "reveal 之后假面板应当落进左栏"
+            );
+        })
+        .unwrap();
     }
 }
