@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
+use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::{
@@ -31,6 +32,9 @@ pub struct Workspace {
     /// 建窗时若窗口没有焦点就落在这里，竖条和快捷键才有稳定的落点。
     focus_handle: FocusHandle,
     dock_area: Entity<DockArea>,
+    /// 常驻菜单栏的载体。内容不在这里算——`action::carrier::install_bar` 把
+    /// `tree(Place::MainMenu)` 投影进 kit 的快照并建条；状态变更时再调 `carrier::refresh`。
+    app_menu_bar: Entity<AppMenuBar>,
     last_saved: Option<DockAreaState>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
     _save_task: Option<Task<()>>,
@@ -97,9 +101,15 @@ impl Workspace {
             window.focus(&focus_handle, cx);
         }
 
+        // 常驻菜单栏在建窗时就灌一次：内容全部现算（`action::tree::tree`），此处只负责
+        // 把快照交给 kit。`cx` 这里虽是 `Context<Self>`，`Context` 有到 `App` 的 deref_mut，
+        // 故直接递下去，不为它改 `install_bar` 的签名。
+        let app_menu_bar = crate::action::carrier::install_bar(cx);
+
         Self {
             focus_handle,
             dock_area,
+            app_menu_bar,
             last_saved: None,
             _save_task: None,
         }
@@ -260,7 +270,11 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .child(chrome::title_bar::title_bar(None, cx))
+            .child(chrome::title_bar::title_bar(
+                None,
+                self.app_menu_bar.clone(),
+                cx,
+            ))
             .child(
                 div()
                     .flex_1()

@@ -28,7 +28,7 @@ pub fn activate_id(name: &str) -> String {
 }
 
 /// 平台 `getMnemonicForToolWindow`（`ActivateToolWindowAction.kt:89-112`）：
-/// 只有"修饰键恰为 Alt 且主键是数字"的快捷键才算数，返回那个数字字符；否则 `-1`。
+/// 只有"修饰键恰为 Alt 且主键是数字"的快捷键才算数，返回那个数字字符；否则不计（折成 `u32::MAX`）。
 /// `alt-f12` 主键不是数字 ⇒ 落 `u32::MAX`（平台折成 `Integer.MAX_VALUE`）。
 /// 我们的"活动键位表"就是 `keymap::bindings()`。
 fn mnemonic(action_id: &str) -> u32 {
