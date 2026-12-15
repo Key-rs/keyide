@@ -1,0 +1,365 @@
+//! M5 动作内核：id 主键、呈现纯函数、载体无关的成员树（spec §4）。
+//!
+//! 借 IntelliJ Platform 的语义，不借它的机制：平台的 `UpdateSession` 与 fast-track 预算
+//! 是为 EDT 阻塞设计的，gpui 单线程没有这个问题（spec §3）。反过来的约束更严——
+//! `present()` 必须 O(1)，任何要算的东西都在登记时算完。
+//!
+//! 本片的产物是后面五片的输入：抄表（11·2）、键位表（11·3）、视图组（11·4）、载体层（11·5）。
+//! keyide 是二进制 crate，`pub` 救不了未使用告警，所以这些**只写不读的缝**逐个
+//! `#[allow(dead_code)]` 并注明留给谁（既有做法见 `src/plugin/mod.rs:49`）——
+//! 按切片约束，不许在模块级别一把 `#![allow(dead_code)]` 蒙过去。
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
+
+pub mod rules;
+
+/// 三条译形规则的模块根出口。11·5 的树实际按 `crate::action::rules::tidy` 调用，
+/// 这行是本片计划点名的对外形状，读点在后续载体上。
+#[allow(unused_imports)]
+pub use rules::{group_enabled, has_content, tidy};
+
+/// 动作主键。spec §4 原写 `&'static str`，落地改 `SharedString`（文末「对 spec 的修正」第 1 条）：
+/// `Activate<Id去空格>ToolWindow` 是运行时按面板名拼出来的，裸静态串闭不了这个长度。
+/// 构造点：11·2 抄表的全部行，与 11·4 运行时拼出来的视图组 id。
+#[allow(dead_code)] // 缝留给 11·2
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct ActionId(pub SharedString);
+
+#[allow(dead_code)] // 缝留给 11·2 抄表与 11·5 投影
+impl ActionId {
+    pub fn new(name: impl Into<SharedString>) -> Self {
+        Self(name.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_ref()
+    }
+}
+
+/// 消费者位。内核按位裁可见性，载体之间互不知情——这是"同一内核多个消费者"的支点。
+/// `MainMenu` 走常驻菜单栏（11·5），`ActionSearch` 走命令面板（11·2 一次性填进 places），
+/// 后两位这期没有任何条目声明，11·5 只断言它们算得出空树，真载体在切片 12。
+#[allow(dead_code)] // 缝留给 11·5
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    /// 常驻菜单栏与汉堡：顶层 12 组那条路径
+    MainMenu,
+    /// 命令面板 Actions 一档 / Search Everywhere
+    ActionSearch,
+    /// 编辑器右键
+    EditorPopup,
+    /// 面板头部齿轮
+    ToolwindowPopup,
+}
+
+/// 条目怎么产出动作值。11·5 的载体层按 `Kind` 决定菜单项是灰的还是可派发的。
+#[allow(dead_code)] // 缝留给 11·2 抄表与 11·5 派发
+#[derive(Clone)]
+pub enum Kind {
+    /// `Rc<dyn Fn>` 而非 spec 写的裸 `fn` 指针：裸指针闭不了数据，而 11·4 的视图组条目
+    /// 每条都要把 `PanelName` 装进 `FocusToolWindow`。
+    Live {
+        make: Rc<dyn Fn() -> Box<dyn Action>>,
+        enabled: Rc<dyn Fn(&App) -> bool>,
+    },
+    /// 只有名字。恒灰、不派发——"全列 + 未实现置灰"就是这一档（spec §1）。
+    Stub,
+}
+
+/// 注册表里的一行。构造点：11·2 抄表逐条 `Entry::stub/live/shortcut_only`。
+#[allow(dead_code)] // 缝留给 11·2
+#[derive(Clone)]
+pub struct Entry {
+    pub text: SharedString,
+    /// 图标名。常驻条这条路用不上（`OwnedMenuItem::Action` 没有 icon 字段，
+    /// gpui-0.3.0 `src/platform/app_menu.rs:261-278`），字段留着是给汉堡/工具栏投影用的。
+    /// 本片只写不读 ⇒ 按 `src/plugin/mod.rs:49` 的既有做法显式放行，不删缝。
+    #[allow(dead_code)]
+    pub icon: Option<SharedString>,
+    pub places: &'static [Place],
+    pub kind: Kind,
+}
+
+#[allow(dead_code)] // 缝留给 11·2 抄表（`shortcut_only` 另见 11·3 键位表）
+impl Entry {
+    pub fn stub(text: impl Into<SharedString>, places: &'static [Place]) -> Self {
+        Self {
+            text: text.into(),
+            icon: None,
+            places,
+            kind: Kind::Stub,
+        }
+    }
+
+    pub fn live(
+        text: impl Into<SharedString>,
+        places: &'static [Place],
+        make: impl Fn() -> Box<dyn Action> + 'static,
+    ) -> Self {
+        Self {
+            text: text.into(),
+            icon: None,
+            places,
+            kind: Kind::Live {
+                make: Rc::new(make),
+                enabled: Rc::new(|_| true),
+            },
+        }
+    }
+
+    /// 只吃键位、不进任何菜单的库动作（`kit:` 前缀那条约定见 catalog）。
+    pub fn shortcut_only(
+        text: impl Into<SharedString>,
+        make: impl Fn() -> Box<dyn Action> + 'static,
+    ) -> Self {
+        Self::live(text, &[], make)
+    }
+
+    pub fn enabled(&self, cx: &App) -> bool {
+        match &self.kind {
+            Kind::Stub => false,
+            Kind::Live { enabled, .. } => enabled(cx),
+        }
+    }
+}
+
+/// 组树的成员。构造点：11·2 抄表写出的每一行。
+#[allow(dead_code)] // 缝留给 11·2
+#[derive(Clone, Debug, PartialEq)]
+pub enum Member {
+    Action(ActionId),
+    Group(Group),
+    Separator,
+}
+
+/// 一组。构造点：11·2 的顶层 12 组与 `FileMenu` 子树，11·4 追加的视图组；
+/// `title` 与 `popup` 两格本片只写不读，读点是 11·5 的 `tree()` 投影。
+#[allow(dead_code)] // 缝留给 11·2 构造、11·5 读 title/popup
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub id: ActionId,
+    pub title: SharedString,
+    /// 是否"点开才填"的弹层子组（spec §4.1 的 `popup` 列）。
+    pub popup: bool,
+    pub children: Vec<Member>,
+}
+
+#[allow(dead_code)] // 缝留给 11·2 抄表与 11·4 视图组
+impl Group {
+    pub fn new(
+        id: ActionId,
+        title: impl Into<SharedString>,
+        popup: bool,
+        children: Vec<Member>,
+    ) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            popup,
+            children,
+        }
+    }
+}
+
+/// 占位条目垫底用的动作值。`MenuItem::Action` 没有"无动作"变体，只能塞一个永不被派发的值。
+/// 消费点在 11·5 的 `to_menus`：`Kind::Stub` 与查不到的 id 都垫它。
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = action, no_json)]
+pub struct Unimplemented;
+
+/// 一条动作在某个位上该长什么样。构造点：11·5 投影时逐条调 `present()`。
+#[allow(dead_code)] // 缝留给 11·5
+#[derive(Clone, Debug, PartialEq)]
+pub struct Presentation {
+    pub text: SharedString,
+    pub enabled: bool,
+    pub visible: bool,
+}
+
+/// 全局动作表。11·2 在 `app::init` 里 `set_global` 填好的那份，11·5 只读。
+#[allow(dead_code)] // 缝留给 11·2 登记、11·5 读取
+#[derive(Default)]
+pub struct ActionRegistry {
+    entries: HashMap<ActionId, Entry>,
+    top_level: Vec<Group>,
+}
+
+impl Global for ActionRegistry {}
+
+#[allow(dead_code)] // 缝留给 11·2 的 register/contribute 与 11·5 的 groups/entry
+impl ActionRegistry {
+    pub fn entry(&self, id: ActionId) -> Option<&Entry> {
+        self.entries.get(&id)
+    }
+
+    pub fn groups(&self) -> &[Group] {
+        &self.top_level
+    }
+
+    /// 登记条目。同 id 二次登记返回人话，由调用方出声（CONVENTIONS §4 不许静默吞掉）。
+    pub fn register(&mut self, id: ActionId, entry: Entry) -> Option<String> {
+        if self.entries.contains_key(&id) {
+            return Some(format!("动作 id 重复登记: {}", id.as_str()));
+        }
+        self.entries.insert(id, entry);
+        None
+    }
+
+    /// 挂一棵组。子项引用了未登记的 id 也要出声——抄表错位是这一层最贵的错。
+    pub fn contribute(&mut self, group: Group) -> Option<String> {
+        if let Some(unknown) = first_unknown(&group, &self.entries) {
+            return Some(format!(
+                "组 {} 引用了未登记的动作 id: {}",
+                group.id.as_str(),
+                unknown.as_str()
+            ));
+        }
+        self.top_level.push(group);
+        None
+    }
+}
+
+/// 只服务 `ActionRegistry::contribute`，随它一起放行。
+#[allow(dead_code)] // 缝留给 11·2
+fn first_unknown(group: &Group, entries: &HashMap<ActionId, Entry>) -> Option<ActionId> {
+    for member in &group.children {
+        match member {
+            Member::Separator => {}
+            Member::Action(id) => {
+                if !entries.contains_key(id) {
+                    return Some(id.clone());
+                }
+            }
+            Member::Group(child) => {
+                if let Some(id) = first_unknown(child, entries) {
+                    return Some(id);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 呈现：纯函数、O(1)。未登记 id 一律不可见且置灰，但文本回得去，方便载体出声定位抄漏的行。
+/// 消费点在 11·5 的投影。
+#[allow(dead_code)] // 缝留给 11·5
+pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation {
+    // `entry` 按值吃 id（表就是按 id 索引的），这里克隆一份把原名留给未登记的兜底分支。
+    match ActionRegistry::global(cx).entry(id.clone()) {
+        None => Presentation {
+            text: SharedString::from(id.as_str()),
+            enabled: false,
+            visible: false,
+        },
+        Some(entry) => Presentation {
+            text: entry.text.clone(),
+            enabled: entry.enabled(cx),
+            visible: entry.places.contains(&place),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::TestAppContext;
+
+    #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+    #[action(namespace = action, no_json)]
+    struct Probe;
+
+    fn with_registry(cx: &mut TestAppContext, build: impl FnOnce(&mut ActionRegistry)) {
+        cx.update(|cx| {
+            let mut registry = ActionRegistry::default();
+            build(&mut registry);
+            cx.set_global(registry);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn present_hides_an_unregistered_id_but_still_returns_its_text(cx: &mut TestAppContext) {
+        with_registry(cx, |_| {});
+        cx.read(|cx| {
+            let p = present(ActionId::new("Nope"), Place::MainMenu, cx);
+            assert!(!p.visible);
+            assert!(!p.enabled);
+            assert_eq!(p.text, "Nope");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_stub_is_grey_but_visible_only_where_its_places_say(cx: &mut TestAppContext) {
+        with_registry(cx, |r| {
+            r.register(
+                ActionId::new("Exit"),
+                Entry::stub("退出(X)", &[Place::MainMenu]),
+            );
+        });
+        cx.read(|cx| {
+            let bar = present(ActionId::new("Exit"), Place::MainMenu, cx);
+            assert!(bar.visible);
+            assert!(!bar.enabled, "Stub 永远点不动");
+            let search = present(ActionId::new("Exit"), Place::ActionSearch, cx);
+            assert!(!search.visible, "places 里没有的位不该出现");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_live_entry_is_enabled_and_makes_its_action(cx: &mut TestAppContext) {
+        with_registry(cx, |r| {
+            r.register(
+                ActionId::new("Probe"),
+                Entry::live("探测", &[Place::MainMenu], || Box::new(Probe)),
+            );
+        });
+        cx.read(|cx| {
+            assert!(present(ActionId::new("Probe"), Place::MainMenu, cx).enabled);
+        });
+        let made = cx.read(|cx| {
+            let entry = ActionRegistry::global(cx)
+                .entry(ActionId::new("Probe"))
+                .unwrap();
+            match &entry.kind {
+                Kind::Live { make, .. } => make(),
+                Kind::Stub => panic!("上面登记的是 Live"),
+            }
+        });
+        assert!(made.as_any().is::<Probe>());
+    }
+
+    #[gpui_kit::test]
+    fn register_rejects_a_duplicate_id_out_loud(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut r = ActionRegistry::default();
+            assert!(
+                r.register(ActionId::new("X"), Entry::stub("一", &[]))
+                    .is_none()
+            );
+            let failure = r.register(ActionId::new("X"), Entry::stub("二", &[]));
+            assert_eq!(failure, Some("动作 id 重复登记: X".to_string()));
+            cx.set_global(r);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn contribute_refuses_a_group_that_references_an_unregistered_id(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut r = ActionRegistry::default();
+            let failure = r.contribute(Group::new(
+                ActionId::new("FileMenu"),
+                "文件(F)",
+                true,
+                vec![Member::Action(ActionId::new("Ghost"))],
+            ));
+            assert_eq!(
+                failure,
+                Some("组 FileMenu 引用了未登记的动作 id: Ghost".to_string())
+            );
+            assert!(r.groups().is_empty(), "失败的组不该留在表里");
+            cx.set_global(r);
+        });
+    }
+}
