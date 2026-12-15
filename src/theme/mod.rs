@@ -14,7 +14,7 @@ use std::sync::Arc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Global, Pixels, px};
 
-pub use resolve::{Chrome, Header, IdeTheme, Insets, Stripe, Tree};
+pub use resolve::{Chrome, Editor, Header, IdeTheme, Insets, Stripe, Tree};
 
 /// 图标本体的边长 → 喂给 `Sizable::with_size` 的折算值。
 ///
@@ -104,6 +104,12 @@ pub fn tree(cx: &App) -> &Tree {
     &theme(cx).active.tree
 }
 
+/// 编辑区表面令牌：chip 几何、行号与光标行颜色。选择规则同 [`stripe`]。
+#[allow(dead_code)] // Task 2 的编辑区渲染接线前的过渡：令牌层先行，消费点在下一个切片任务。
+pub fn editor(cx: &App) -> &Editor {
+    &theme(cx).active.editor
+}
+
 /// 当前主题的三组渲染令牌。`IdeTheme` 不保留转发方法，避免与这里的双入口重复。
 #[cfg(test)]
 struct RenderTokens<'a>(&'a IdeTheme);
@@ -128,6 +134,10 @@ impl RenderTokens<'_> {
 
     fn tree(&self) -> &Tree {
         &self.0.active.tree
+    }
+
+    fn editor(&self) -> &Editor {
+        &self.0.active.editor
     }
 }
 
@@ -280,6 +290,57 @@ mod tests {
         assert!(close_to(tree.path_foreground, 0x73_76_7c_ff));
         assert!(close_to(tree.chevron, 0x84_86_8c_ff));
         assert!(close_to(tree.chevron_selected, 0xa1_a5_ac_ff));
+    }
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_measured_editor_tokens() {
+        // 对拍 spec §2.1/§4 两张表（无损图 `clion-lossless-2026-12-15.png` 实测 +
+        // `.scratch/theme-table/islands-dark-ui.csv` 的 EditorTabs 行）。动数值必须同时动取证记录。
+        let theme = RenderTokens(&loader::builtin_default());
+        let editor = theme.editor();
+        assert_eq!(f32::from(editor.tab_strip_height), 41.);
+        assert_eq!(f32::from(editor.chip_height), 28.);
+        assert_eq!(f32::from(editor.chip_margin), 6.);
+        assert_eq!(f32::from(editor.chip_left), 5.);
+        assert_eq!(f32::from(editor.chip_width), 94.);
+        assert_eq!(f32::from(editor.chip_radius), 3.);
+        assert_eq!(f32::from(editor.chip_icon_offset), 9.);
+        assert_eq!(f32::from(editor.chip_text_offset), 29.);
+        assert_eq!(f32::from(editor.chip_icon_size), 16.);
+        assert_eq!(f32::from(editor.line_pitch), 22.);
+        assert_eq!(f32::from(editor.gutter_width), 63.);
+        assert_eq!(f32::from(editor.gutter_gap), 34.);
+        assert!(close_to(editor.chip_bg_inactive, 0x26_28_2c_ff));
+        assert!(close_to(editor.chip_border_inactive, 0x40_43_4a_ff));
+        assert!(close_to(editor.chip_bg_active, 0x23_35_58_ff));
+        assert!(close_to(editor.chip_border_active, 0x2e_4d_89_ff));
+        assert!(close_to(editor.under_tabs_border, 0x26_28_2c_ff));
+        assert!(close_to(editor.chip_hover, 0xff_ff_ff_17));
+        assert!(close_to(editor.chip_foreground, 0xd1_d3_d9_ff));
+        assert!(close_to(editor.caret_row_bg, 0x1f_20_24_ff));
+        assert!(close_to(editor.gutter_separator, 0x32_34_38_ff));
+        assert!(close_to(editor.line_number_fg, 0x4b_50_59_ff));
+        assert!(close_to(editor.line_number_fg_current, 0x9a_9f_a7_ff));
+        assert!(close_to(editor.code_text, 0xbc_be_c4_ff));
+    }
+
+    #[test]
+    fn the_setting_alt_section_inherits_the_editor_tokens() {
+        // ManyIslandsDark 的 ui.alt 段没有任何 EditorTabs/keyide.editor 键（spec §2.2 负证），
+        // alt 档必须逐键继承常态——防止有人无取证地往 alt 里补编辑区值。
+        let theme = RenderTokens(&loader::builtin_default());
+        let alt = &theme.theme().alt.editor;
+        let act = theme.editor();
+        assert_eq!(
+            Rgba::from(alt.chip_bg_inactive),
+            Rgba::from(act.chip_bg_inactive)
+        );
+        assert_eq!(
+            Rgba::from(alt.under_tabs_border),
+            Rgba::from(act.under_tabs_border)
+        );
+        assert_eq!(Rgba::from(alt.caret_row_bg), Rgba::from(act.caret_row_bg));
+        assert_eq!(f32::from(alt.line_pitch), f32::from(act.line_pitch));
     }
 
     #[test]

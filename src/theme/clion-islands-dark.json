@@ -21,7 +21,11 @@
           "white": "#FFFFFF",
           "transparent-white-20": "#FFFFFF17",
           "transparent-white-30": "#FFFFFF21",
-          "transparent-white-40": "#FFFFFF29"
+          "transparent-white-40": "#FFFFFF29",
+          "_note.editor-palette": "切片 8c 三枚新叶：blue-60 与 gray-50 是 EditorTabs 真值表里选中 chip 的两枚描边色（underlinedBorderColor / inactiveUnderlinedTabBorderColor 的落点），editor-text 是代码主文本的 palette 叶——islands 与 Darcula 同源 #BCBEC4。",
+          "blue-60": "#2E4D89",
+          "gray-50": "#40434A",
+          "editor-text": "#BCBEC4"
         },
         "_alias_ref": "别名链照抄 theme.json 的键名与层数，为的是整段搬主题时替换的是数据，不用重新对名字。",
         "alias": {
@@ -49,7 +53,13 @@
           "core-bg-transparent-pressed": "transparent-white-40",
           "toolbar-bg-hovered": "core-bg-transparent-hovered",
           "toolbar-bg-pressed": "core-bg-transparent-pressed",
-          "toolbar-border": "transparent-white-30"
+          "toolbar-border": "transparent-white-30",
+          "_note.tab-selected": "四条选中态链与一条 editor-border 链照抄真值表（.scratch/theme-table/islands-dark-ui.csv 的 EditorTabs 行）：blue-40 = underlinedTabBackground，blue-60 = underlinedBorderColor，gray-30 = inactiveUnderlinedTabBackground，gray-50 = inactiveUnderlinedTabBorderColor，layer-0-border 复用竖条那条。",
+          "tab-selected-bg-active": "blue-40",
+          "tab-selected-border-active": "blue-60",
+          "tab-selected-bg-inactive": "gray-30",
+          "tab-selected-border-inactive": "gray-50",
+          "editor-border": "layer-0-border"
         },
         "components": {
           "ToolWindow.Stripe.background": "main-window-bg",
@@ -139,7 +149,37 @@
           "_note.tree.chevron": "折叠箭头描边色：整份主题 grep 零命中，实测值 #84868C（与平台 SVG 里烘焙的 #818594 同档但取画面实测）。无源键所以带前缀，见第 15 档负证 ③。",
           "keyide.tree.chevron": "#84868C",
           "_note.tree.chevron-selected": "选中行上的箭头实测提亮到 #A1A5AC，同样零主题命中，只锁实测。",
-          "keyide.tree.chevron-selected": "#A1A5AC"
+          "keyide.tree.chevron-selected": "#A1A5AC",
+
+          "_note.EditorTabs.group": "六条键全部来自真值表 islands-dark-ui.csv 的 EditorTabs 行。underlined*/inactiveUnderlined* 是焦点两态的选中 chip 底与描边：无损图是失焦抓图，像素只证实 inactive 两条；active 两条与 hoverBackground 进表但暂无消费者（spec §2.3——给没量过的状态接线就是循环论证），接线随焦点两态切片，欠债登记 PLAN §5。underTabsBorderColor 实测命中 y83 整宽 #26282C。",
+          "EditorTabs.underTabsBorderColor": "editor-border",
+          "EditorTabs.underlinedTabBackground": "tab-selected-bg-active",
+          "EditorTabs.underlinedBorderColor": "tab-selected-border-active",
+          "EditorTabs.inactiveUnderlinedTabBackground": "tab-selected-bg-inactive",
+          "EditorTabs.inactiveUnderlinedTabBorderColor": "tab-selected-border-inactive",
+          "EditorTabs.hoverBackground": "tab-bg-hovered",
+
+          "_note.editor.strip": "tab-strip-height 41：带底 y43..82 共 40 行 + 下沿 y83 一条 hairline，与 `ToolWindow.Header.height` 同值但属独立实测区。chip 几何逐边实测：描边环 x503..596 × y49..76（94×28），上下各留 6 行底色（y43..48/y77..82），左缘距编辑区左缘 x498 为 5。chip-width 定宽 94 是工程选择：§7 的 bbox 对拍不能依赖文字宽度；close ✕（墨迹 x581..588）本切片不画（spec §5），宽度已含其位。圆角半径 3 = 实测角部缺行 2,1 取档。图标/文字偏移相对 chip 元素左缘：rust logo 墨迹 x512 起（9），文件名墨迹 x532 起（29）。图标取资产边长 16（viewBox 16，同第 15 档判据）。",
+          "keyide.editor.tab-strip-height": "41",
+          "keyide.editor.chip-height": "28",
+          "keyide.editor.chip-margin": "6",
+          "keyide.editor.chip-left": "5",
+          "keyide.editor.chip-width": "94",
+          "keyide.editor.chip-radius": "3",
+          "keyide.editor.chip-icon-offset": "9",
+          "keyide.editor.chip-text-offset": "29",
+          "keyide.editor.chip-icon-size": "16",
+          "_note.editor.gutter": "line-pitch 22 有两个独立证据互证：光标行带高 22、行号墨迹行起点间距恒 22。gutter-width 63 = 行号区 x497..559，右缘分隔线实测在 x560（#323438 竖线，主题三处零命中，测量-only）。gutter-gap 34 是反推标定：63 ≈ 库默认左内缩 6 + 三位数字宽 ~23 + gap，Task 3 运行时对拍后再定稿；行号墨迹高 9 对上 mono@13。普通行号主色 #4B5059 取整 bbox 像素计数的核心值；光标行行号 #9A9FA7 只有个位数像素，低置信（PLAN §6 D8），下次抓图复核。",
+          "keyide.editor.line-pitch": "22",
+          "keyide.editor.gutter-width": "63",
+          "keyide.editor.gutter-gap": "34",
+          "keyide.editor.gutter-separator": "#323438",
+          "keyide.editor.line-number-fg": "#4B5059",
+          "keyide.editor.line-number-fg-current": "#9A9FA7",
+          "_note.editor.colors": "caret-row-bg #1F2024：光标行整行底色，palette / ui / ManyIslandsDark 三处零命中（spec §2.2），纯实测令牌。code-foreground 走真值表 palette 叶 editor-text = #BCBEC4；参考图代码是语法多色，本切片单色基线取它（偏差 D1）。chip-foreground 没有独立平台查询点，取标签同源的 text-default = gray-130。",
+          "keyide.editor.caret-row-bg": "#1F2024",
+          "keyide.editor.code-foreground": "editor-text",
+          "keyide.editor.chip-foreground": "text-default"
         },
         "alt": {
           "_note": "alt 节是设置项 Different tool window background 开启后，对同名叶子键的覆盖值；与窗口焦点无关。ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，全部接上。当前代码已按 PLAN 缺口 14 / 切片 9 改为渲染固定读取 active 档；alt 数据继续解析，等 differentToolwindowBackground 设置接入后再切换。",

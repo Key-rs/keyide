@@ -208,6 +208,85 @@ impl Tree {
     ];
 }
 
+/// 编辑区表面：标签条 chip、行号 gutter、光标行与代码色的几何令牌（切片 8c）。
+///
+/// `EditorTabs.*` 五条键照抄真值表（`.scratch/theme-table/islands-dark-ui.csv`），
+/// `keyide.editor.*` 是无损图实测（spec §2.1/§4 两张表逐键对应）。`chip_bg_active` /
+/// `chip_border_active` / `chip_hover` 三条**已进表未接线**：参考图是失焦抓图，
+/// 焦点两态留给后续切片（spec §2.3 / §5 D4），欠债登记在 PLAN §5。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Editor {
+    /// 标签条整带高：底色 40 行 + 下沿 hairline 1 行（实测 y43..83）。
+    pub tab_strip_height: Pixels,
+    /// 选中 chip 的描边外框尺寸与落点：28 高、94 宽、距区左 5、上下留白 6。
+    pub chip_height: Pixels,
+    pub chip_margin: Pixels,
+    pub chip_left: Pixels,
+    pub chip_width: Pixels,
+    /// chip 圆角半径（实测角部缺行 2,1 ⇒ 半径 2–3 取 3）。
+    pub chip_radius: Pixels,
+    /// chip 内两枚内容落点：rust 图标左缘与文件名墨迹左缘，都相对 chip 元素左缘。
+    pub chip_icon_offset: Pixels,
+    pub chip_text_offset: Pixels,
+    pub chip_icon_size: Pixels,
+    /// 代码行距：光标行带高与行号墨迹起点间距两个独立证据同值（实测 22）。
+    pub line_pitch: Pixels,
+    /// 行号区宽度；分隔竖线画在 x = gutter_width 列。
+    pub gutter_width: Pixels,
+    /// 行号墨迹右缘到代码左缘的间隙。库 gutter 实宽 = 左内缩 + 三位数字 + 这道 gap，
+    /// 34 是按 63 反推的标定值（Task 3 运行时复核），不是直接量到的像素。
+    pub gutter_gap: Pixels,
+    /// 标签条下沿整宽线，`EditorTabs.underTabsBorderColor` → editor-border → gray-30。
+    pub under_tabs_border: Hsla,
+    pub chip_bg_active: Hsla,
+    pub chip_border_active: Hsla,
+    pub chip_bg_inactive: Hsla,
+    pub chip_border_inactive: Hsla,
+    pub chip_hover: Hsla,
+    /// chip 文件名文字色：与面板头标题同源 text-default（alt 语义下标签文字的主题查询点未证，
+    /// 取实测墨迹一致的档）。
+    pub chip_foreground: Hsla,
+    /// 光标行整行底色（palette / ui / 成品主题三处零命中，测量-only）。
+    pub caret_row_bg: Hsla,
+    pub gutter_separator: Hsla,
+    pub line_number_fg: Hsla,
+    /// 光标行行号色：整 bbox 计数下最亮像素，样本极少（spec §6 D8 低置信）。
+    pub line_number_fg_current: Hsla,
+    /// 代码主文本单色基线（真值表 palette 叶 `editor-text`）；参考图的语法多色是偏差 D1。
+    pub code_text: Hsla,
+}
+
+impl Editor {
+    /// 见 [`Stripe::KEYS`]：只给守卫测试反查用，别当配置清单改。
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "keyide.editor.tab-strip-height",
+        "keyide.editor.chip-height",
+        "keyide.editor.chip-margin",
+        "keyide.editor.chip-left",
+        "keyide.editor.chip-width",
+        "keyide.editor.chip-radius",
+        "keyide.editor.chip-icon-offset",
+        "keyide.editor.chip-text-offset",
+        "keyide.editor.chip-icon-size",
+        "keyide.editor.line-pitch",
+        "keyide.editor.gutter-width",
+        "keyide.editor.gutter-gap",
+        "keyide.editor.chip-foreground",
+        "keyide.editor.caret-row-bg",
+        "keyide.editor.gutter-separator",
+        "keyide.editor.line-number-fg",
+        "keyide.editor.line-number-fg-current",
+        "keyide.editor.code-foreground",
+        "EditorTabs.underTabsBorderColor",
+        "EditorTabs.underlinedTabBackground",
+        "EditorTabs.underlinedBorderColor",
+        "EditorTabs.inactiveUnderlinedTabBackground",
+        "EditorTabs.inactiveUnderlinedTabBorderColor",
+        "EditorTabs.hoverBackground",
+    ];
+}
+
 /// 一个主题在当前画面上落成的全部令牌。加一块新区域就是往这里加一个字段。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parts {
@@ -215,6 +294,7 @@ pub struct Parts {
     pub chrome: Chrome,
     pub header: Header,
     pub tree: Tree,
+    pub editor: Editor,
 }
 
 /// 常态与设置覆盖档两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
@@ -452,6 +532,36 @@ fn parts(
             chevron: color_of(&env, &maps, "keyide.tree.chevron")?,
             chevron_selected: color_of(&env, &maps, "keyide.tree.chevron-selected")?,
         },
+        editor: Editor {
+            tab_strip_height: env.size(&maps, "keyide.editor.tab-strip-height")?,
+            chip_height: env.size(&maps, "keyide.editor.chip-height")?,
+            chip_margin: env.size(&maps, "keyide.editor.chip-margin")?,
+            chip_left: env.size(&maps, "keyide.editor.chip-left")?,
+            chip_width: env.size(&maps, "keyide.editor.chip-width")?,
+            chip_radius: env.size(&maps, "keyide.editor.chip-radius")?,
+            chip_icon_offset: env.size(&maps, "keyide.editor.chip-icon-offset")?,
+            chip_text_offset: env.size(&maps, "keyide.editor.chip-text-offset")?,
+            chip_icon_size: env.size(&maps, "keyide.editor.chip-icon-size")?,
+            line_pitch: env.size(&maps, "keyide.editor.line-pitch")?,
+            gutter_width: env.size(&maps, "keyide.editor.gutter-width")?,
+            gutter_gap: env.size(&maps, "keyide.editor.gutter-gap")?,
+            chip_foreground: color_of(&env, &maps, "keyide.editor.chip-foreground")?,
+            caret_row_bg: color_of(&env, &maps, "keyide.editor.caret-row-bg")?,
+            gutter_separator: color_of(&env, &maps, "keyide.editor.gutter-separator")?,
+            line_number_fg: color_of(&env, &maps, "keyide.editor.line-number-fg")?,
+            line_number_fg_current: color_of(&env, &maps, "keyide.editor.line-number-fg-current")?,
+            code_text: color_of(&env, &maps, "keyide.editor.code-foreground")?,
+            under_tabs_border: color_of(&env, &maps, "EditorTabs.underTabsBorderColor")?,
+            chip_bg_active: color_of(&env, &maps, "EditorTabs.underlinedTabBackground")?,
+            chip_border_active: color_of(&env, &maps, "EditorTabs.underlinedBorderColor")?,
+            chip_bg_inactive: color_of(&env, &maps, "EditorTabs.inactiveUnderlinedTabBackground")?,
+            chip_border_inactive: color_of(
+                &env,
+                &maps,
+                "EditorTabs.inactiveUnderlinedTabBorderColor",
+            )?,
+            chip_hover: color_of(&env, &maps, "EditorTabs.hoverBackground")?,
+        },
     })
 }
 
@@ -511,6 +621,7 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
                         && !Chrome::KEYS.contains(&k.as_str())
                         && !Header::KEYS.contains(&k.as_str())
                         && !Tree::KEYS.contains(&k.as_str())
+                        && !Editor::KEYS.contains(&k.as_str())
                 })
                 .cloned()
                 .collect()
@@ -606,7 +717,31 @@ mod tests {
                 "Tree.selectionInactiveBackground": "gray-30",
                 "keyide.tree.path-foreground": "white",
                 "keyide.tree.chevron": "white",
-                "keyide.tree.chevron-selected": "white"
+                "keyide.tree.chevron-selected": "white",
+                "keyide.editor.tab-strip-height": "41",
+                "keyide.editor.chip-height": "28",
+                "keyide.editor.chip-margin": "6",
+                "keyide.editor.chip-left": "5",
+                "keyide.editor.chip-width": "94",
+                "keyide.editor.chip-radius": "3",
+                "keyide.editor.chip-icon-offset": "9",
+                "keyide.editor.chip-text-offset": "29",
+                "keyide.editor.chip-icon-size": "16",
+                "keyide.editor.line-pitch": "22",
+                "keyide.editor.gutter-width": "63",
+                "keyide.editor.gutter-gap": "34",
+                "keyide.editor.chip-foreground": "white",
+                "keyide.editor.caret-row-bg": "#1F2024",
+                "keyide.editor.gutter-separator": "#323438",
+                "keyide.editor.line-number-fg": "#4B5059",
+                "keyide.editor.line-number-fg-current": "#9A9FA7",
+                "keyide.editor.code-foreground": "#BCBEC4",
+                "EditorTabs.underTabsBorderColor": "gray-30",
+                "EditorTabs.underlinedTabBackground": "#233558",
+                "EditorTabs.underlinedBorderColor": "#2E4D89",
+                "EditorTabs.inactiveUnderlinedTabBackground": "gray-30",
+                "EditorTabs.inactiveUnderlinedTabBorderColor": "#40434A",
+                "EditorTabs.hoverBackground": "white/9"
               }
             }"##,
         )
@@ -614,8 +749,8 @@ mod tests {
 
     const FULL: &str = r##"{
       "scale": 1.0,
-      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29" },
-      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80" },
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29" },
+      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "editor-border": "layer-0-border", "tab-selected-bg-active": "blue-40", "tab-selected-border-active": "blue-60", "tab-selected-bg-inactive": "gray-30", "tab-selected-border-inactive": "gray-50", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80" },
       "components": {
         "keyide.stripe.width": "41",
         "keyide.stripe.cell-height": "40",
@@ -659,7 +794,31 @@ mod tests {
         "Tree.selectionInactiveBackground": "selection-bg-inactive",
         "keyide.tree.path-foreground": "text-secondary",
         "keyide.tree.chevron": "#84868C",
-        "keyide.tree.chevron-selected": "#A1A5AC"
+        "keyide.tree.chevron-selected": "#A1A5AC",
+        "keyide.editor.tab-strip-height": "41",
+        "keyide.editor.chip-height": "28",
+        "keyide.editor.chip-margin": "6",
+        "keyide.editor.chip-left": "5",
+        "keyide.editor.chip-width": "94",
+        "keyide.editor.chip-radius": "3",
+        "keyide.editor.chip-icon-offset": "9",
+        "keyide.editor.chip-text-offset": "29",
+        "keyide.editor.chip-icon-size": "16",
+        "keyide.editor.line-pitch": "22",
+        "keyide.editor.gutter-width": "63",
+        "keyide.editor.gutter-gap": "34",
+        "keyide.editor.gutter-separator": "#323438",
+        "keyide.editor.line-number-fg": "#4B5059",
+        "keyide.editor.line-number-fg-current": "#9A9FA7",
+        "keyide.editor.caret-row-bg": "#1F2024",
+        "keyide.editor.code-foreground": "editor-text",
+        "keyide.editor.chip-foreground": "text-default",
+        "EditorTabs.underTabsBorderColor": "editor-border",
+        "EditorTabs.underlinedTabBackground": "tab-selected-bg-active",
+        "EditorTabs.underlinedBorderColor": "tab-selected-border-active",
+        "EditorTabs.inactiveUnderlinedTabBackground": "tab-selected-bg-inactive",
+        "EditorTabs.inactiveUnderlinedTabBorderColor": "tab-selected-border-inactive",
+        "EditorTabs.hoverBackground": "tab-bg-hovered"
       },
       "alt": {
         "ToolWindow.Stripe.background": "main-window-bg-alt"
@@ -1036,5 +1195,13 @@ mod tests {
         assert_ne!(json, FULL, "夹具里必须带这条键，否则替换是空操作");
         let tree = &resolve(&theme(&json), &defaults()).unwrap().active.tree;
         assert_eq!(f32::from(tree.row_height), 28.);
+    }
+
+    #[test]
+    fn an_editor_key_omitted_by_the_theme_falls_back_to_the_default_theme() {
+        let json = FULL.replace(r#""keyide.editor.line-pitch": "22","#, "");
+        assert_ne!(json, FULL, "夹具里必须带这条键，否则替换是空操作");
+        let editor = &resolve(&theme(&json), &defaults()).unwrap().active.editor;
+        assert_eq!(f32::from(editor.line_pitch), 22.);
     }
 }
