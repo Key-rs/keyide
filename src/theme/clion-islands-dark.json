@@ -169,7 +169,7 @@
           "keyide.editor.chip-icon-offset": "9",
           "keyide.editor.chip-text-offset": "29",
           "keyide.editor.chip-icon-size": "16",
-          "_note.editor.gutter": "line-pitch 22 有两个独立证据互证：光标行带高 22、行号墨迹行起点间距恒 22。gutter-width 63 = 行号区 x497..559，右缘分隔线实测在 x560（#323438 竖线，主题三处零命中，测量-only）。gutter-gap 34 是反推标定：63 ≈ 库默认左内缩 6 + 三位数字宽 ~23 + gap，Task 3 运行时对拍后再定稿；行号墨迹高 9 对上 mono@13。普通行号主色 #4B5059 取整 bbox 像素计数的核心值；光标行行号 #9A9FA7 只有个位数像素，低置信（PLAN §6 D8），下次抓图复核。",
+          "_note.editor.gutter": "line-pitch 22 有两个独立证据互证：光标行带高 22、行号墨迹行起点间距恒 22。gutter-width 63 = 行号区 x497..559，右缘分隔线实测在 x560（#323438 竖线，主题三处零命中，测量-only）。gutter-gap 34 是反推标定：63 ≈ 库默认左内缩 6 + 三位数字宽 ~23 + gap；切片 8c Task 4 运行时对拍结案——库这道 gap 只挪正文起点、不挪行号列（`Input` 固定 6px 左内缩，行号列右移 8px 记偏差 D9），正文起点实测 -1/-2px 在 ±3 容差内，故 34 维持、本 JSON 数值不改，见 PLAN §5 切片 8c。行号墨迹高 9 对上 mono@13。普通行号主色 #4B5059 取整 bbox 像素计数的核心值；光标行行号 #9A9FA7 只有个位数像素，低置信（PLAN §6 D8），下次抓图复核。",
           "keyide.editor.line-pitch": "22",
           "keyide.editor.gutter-width": "63",
           "keyide.editor.gutter-gap": "34",

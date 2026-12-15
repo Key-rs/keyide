@@ -210,7 +210,7 @@ impl Tree {
 
 /// 编辑区表面：标签条 chip、行号 gutter、光标行与代码色的几何令牌（切片 8c）。
 ///
-/// `EditorTabs.*` 五条键照抄真值表（`.scratch/theme-table/islands-dark-ui.csv`），
+/// `EditorTabs.*` 六条键照抄真值表（`.scratch/theme-table/islands-dark-ui.csv`），
 /// `keyide.editor.*` 是无损图实测（spec §2.1/§4 两张表逐键对应）。`chip_bg_active` /
 /// `chip_border_active` / `chip_hover` 三条**已进表未接线**：参考图是失焦抓图，
 /// 焦点两态留给后续切片（spec §2.3 / §5 D4），欠债登记在 PLAN §5。
@@ -234,7 +234,10 @@ pub struct Editor {
     /// 行号区宽度；分隔竖线画在 x = gutter_width 列。
     pub gutter_width: Pixels,
     /// 行号墨迹右缘到代码左缘的间隙。库 gutter 实宽 = 左内缩 + 三位数字 + 这道 gap，
-    /// 34 是按 63 反推的标定值（Task 3 运行时复核），不是直接量到的像素。
+    /// 34 是按 63 反推的标定值，不是直接量到的像素。切片 8c Task 4 运行时对拍结案：
+    /// 库的这道 gap 只挪正文起点、不挪行号列（`Input` 固定 6px 左内缩，行号列右移
+    /// 8px 即偏差 D9），正文起点实测 -1/-2px 在 ±3 容差内，故 34 维持、JSON 数值不改。
+    /// 见 PLAN §5 切片 8c 的验收与欠债登记。
     pub gutter_gap: Pixels,
     /// 标签条下沿整宽线，`EditorTabs.underTabsBorderColor` → editor-border → gray-30。
     pub under_tabs_border: Hsla,
