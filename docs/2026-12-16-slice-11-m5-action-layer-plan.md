@@ -1754,7 +1754,7 @@ Expected: 输出若干行，逐条抄进 spec §8.1 的"待钉"注记（当前�
 
 - [ ] **Step 2: 改 spec**
 
-§3 顶部注记从"载体待重新裁定"改成结案陈述，写明 B、理由与"若改判 A，`tree()` 与内核零改动"这句结构性结论。§4 追加落地修正三条：`ActionId` 由 `&'static str` 改 `SharedString`（运行时拼 id）、`Kind::Live` 的 `make` 由 `fn` 指针改 `Rc<dyn Fn>`（闭包捕获 `PanelName`）、`Entry` 由 `{Live,Stub}` 枚举改结构体 + `Kind`（present 与每个消费者都要无条件拿文本，分开存逼出 match）。§6 补 shift ESCAPE 的撞键裁定结论。§9 表改成 6 行，命令面板那行换成"切片 12"。§10 追加：`WindowMenu` 之外的 11 组只有 `unverified:` 空壳；组可用态暂未译"子项全灰则组灰"（`ActionUpdater.kt:853-863`），理由见 `rules.rs` 文档注释。
+§3 顶部注记从"载体待重新裁定"改成结案陈述，写明 B、理由与"若改判 A，`tree()` 与内核零改动"这句结构性结论。§4 追加落地修正三条：`ActionId` 由 `&'static str` 改 `SharedString`（运行时拼 id）、`Kind::Live` 的 `make` 由 `fn` 指针改 `Rc<dyn Fn>`（闭包捕获 `PanelName`）、`Entry` 由 `{Live,Stub}` 枚举改结构体 + `Kind`（present 与每个消费者都要无条件拿文本，分开存逼出 match）。§6 补 shift ESCAPE 的撞键裁定结论。§9 表改成 6 行，命令面板那行换成"切片 12"。§10 追加：`WindowMenu` 之外的 11 组只有 `unverified:` 空壳；组可用态暂未译"子项全灰则组灰"（`ActionUpdater.kt:470-500`：`:493-495` 的 disable 条件其实是 `!hasVisible` 而非 `!hasEnabled`，`!hasEnabled` 走 `:500` 的 hide 分支），理由见 `rules.rs` 文档注释。**另需登记出处缺口**：spec §1 与 `PLAN.md:644` 引的 `Presentation.java:90,755-779` / `:80,90,727-737`（`IS_DISABLE_GROUP_IF_EMPTY` 默认 true）在本地 partial clone 里**取不到该文件**——2026-12-16 实测 `git ls-tree HEAD:platform/ide-core/src/com/intellij/openapi/actionSystem` 只有 `ActionPlaces.java`、`ActionWithDelegate.java`、`IdeActions.java`、`PlatformCoreDataKeys.java`、`SeparatorAction.java` 五项。"空组照画但置灰"这一结论现由已实测的 `ActionUpdater.kt:470`+`:493-495` 单独支撑；默认值那一档在 spec 里标成**待上游复核**，不许伪装成本地已核。
 
 - [ ] **Step 3: 改 PLAN.md**
 

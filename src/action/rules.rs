@@ -86,7 +86,8 @@ mod tests {
 
     #[test]
     fn has_content_ignores_separators_only() {
-        // 空组照画但置灰（Presentation.java:90,755-779）——"空"的定义是分隔线不算内容。
+        // 空组照画但置灰（`ActionUpdater.kt:470` 的 disableEmpty 前提、`:493-495` 只 setEnabled
+        // 不 setVisible）——"空"的定义是分隔线不算内容。
         assert!(!has_content(&[]));
         assert!(!has_content(&[Member::Separator, Member::Separator]));
         assert!(has_content(&[a("A")]));
