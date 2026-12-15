@@ -12,7 +12,7 @@ pub mod tree;
 
 use gpui_kit::Action;
 
-use crate::dock::panels::PanelKind;
+use crate::plugin::PanelName;
 
 /// 打开并聚焦某一块工具窗口面板；点的正是当前显示的那一块时收起所在侧栏。
 ///
@@ -20,7 +20,7 @@ use crate::dock::panels::PanelKind;
 /// `Workspace` 一处（CONVENTIONS.md §2）。面板身份按实时布局反查，见 [`locator`]。
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = dock, no_json)]
-pub struct FocusToolWindow(pub PanelKind);
+pub struct FocusToolWindow(pub PanelName);
 
 /// 用户点竖条按钮（或按快捷键）时应当发生的事。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

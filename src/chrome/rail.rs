@@ -3,7 +3,7 @@
 //! gpui-kit 没有这个部件——`Sidebar` 是"整条侧栏收成图标宽"的应用导航，而 CLion 的竖条
 //! 永远在，收起的是它旁边那块工具窗口，归 `DockArea` 管（PLAN §2.2）。尺寸与配色全部取自
 //! `theme::stripe`，点击一律发 [`FocusToolWindow`]，与快捷键共用同一个处理函数。
-//! 格子内容读**面板注册表** `panels::rail`，不是"当前打开了哪些面板"——CLion 下组摆了 7 枚
+//! 格子内容读**注册表** `plugin::Registry::rail`，不是"当前打开了哪些面板"——CLion 下组摆了 7 枚
 //! 按钮，底下同时打开的工具窗口并没有 7 块。
 //!
 //! 竖条**只有左右两条**：底部工具窗口的按钮排在左竖条末端，不是一条独立横条。依据是
@@ -20,10 +20,11 @@ use gpui_kit::component::dock::{DockArea, DockPlacement};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ClickEvent, Div, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, ReadGlobal as _, SharedString, Styled as _, Window, div, px,
 };
 
-use crate::dock::{FocusToolWindow, locator, panels, panels::PanelKind};
+use crate::dock::{FocusToolWindow, locator};
+use crate::plugin::{PanelName, Registry};
 use crate::theme::{self, Stripe};
 
 /// 左竖条：上组是左侧工具窗口，下组是底部工具窗口。
@@ -49,6 +50,7 @@ fn column(
 ) -> impl IntoElement {
     let rail = theme::stripe(cx);
     let state = area.read(cx);
+    let registry = Registry::global(cx);
     // 竖条外沿**不描边**：CLion 的竖条与工具窗口直接相邻——无损抓图里 x41 就是面板底色
     // #191A1C，从 y52 连续 570 行没有一条亮线。先前这里借 `ToolWindow.Stripe.separatorColor`
     // 描了一像素外沿，那把键的出处只覆盖格与格之间 24×1 的横线；而且这一格上边框画在盒外，
@@ -56,10 +58,16 @@ fn column(
     // 纵轴上的面板头相反，那条底边框是吃进盒内的，见 `dock::skin`）。
     let strip = div().flex().flex_col().bg(rail.background);
 
-    let strip = render(strip, slots(top), rail, state, cx);
+    let strip = render(strip, slots(registry, top), rail, state, cx);
     let strip = match bottom {
         // 中间那根弹簧把下组顶到竖条末端，CLion 的底部按钮贴着状态栏上沿排。
-        Some(bottom) => render(strip.child(div().flex_1()), slots(bottom), rail, state, cx),
+        Some(bottom) => render(
+            strip.child(div().flex_1()),
+            slots(registry, bottom),
+            rail,
+            state,
+            cx,
+        ),
         None => strip,
     };
     strip
@@ -74,23 +82,26 @@ fn column(
 /// 竖条上一格画什么：按钮格子，还是分隔线格子。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Slot {
-    Panel(PanelKind),
+    Panel(PanelName),
     Separator,
 }
 
-/// 一条竖条的格子序列 = 注册表顺序 + 分隔线按 `split` 插进去。
+/// 一条竖条的格子序列 = 注册表按 `order` 排好的顺序 + 分隔线按 `split` 插进去。
 ///
 /// 分隔线在平台侧是**占一格高度的组件**，不是叠在按钮上画一线：`StripeButtonSeparator`
 /// 的首选尺寸就是 32×11，它后面的格子整体下移（PLAN §2.5 第 6 档）。所以这里把它排进序列，
 /// 而不是在画按钮时顺手画一笔——那样算不出真实的累计偏移。
-fn slots(anchor: DockPlacement) -> Vec<Slot> {
-    panels::rail(anchor).fold(Vec::new(), |mut out, spec| {
-        if spec.split {
-            out.push(Slot::Separator);
-        }
-        out.push(Slot::Panel(spec.kind));
-        out
-    })
+fn slots(registry: &Registry, anchor: DockPlacement) -> Vec<Slot> {
+    registry
+        .rail(anchor)
+        .into_iter()
+        .fold(Vec::new(), |mut out, contribution| {
+            if contribution.split {
+                out.push(Slot::Separator);
+            }
+            out.push(Slot::Panel(contribution.name));
+            out
+        })
 }
 
 fn render(
@@ -103,8 +114,8 @@ fn render(
     for slot in slots {
         match slot {
             Slot::Separator => strip = strip.child(separator(rail)),
-            Slot::Panel(kind) => {
-                if let Some(cell) = cell(kind, rail, area, cx) {
+            Slot::Panel(name) => {
+                if let Some(cell) = cell(name, rail, area, cx) {
                     strip = strip.child(cell);
                 }
             }
@@ -143,13 +154,14 @@ fn separator(rail: &Stripe) -> impl IntoElement {
 ///
 /// 图标落点靠内缩 padding 对齐：内容盒就是那块 30×30，`Button` 把图标在内容盒居中，
 /// 于是字形中心落在格内 (20, 20)，与 CLion 实测的 x10..29 一致。
-fn cell(kind: PanelKind, rail: &Stripe, area: &DockArea, cx: &App) -> Option<impl IntoElement> {
-    // 图标是 CLion 安装包里逐字节提出的 SVG（出处见 panels::Spec.icon）。GPUI 只取
+fn cell(name: PanelName, rail: &Stripe, area: &DockArea, cx: &App) -> Option<impl IntoElement> {
+    let contribution = Registry::global(cx).find(name)?;
+    // 图标是 CLion 安装包里逐字节提出的 SVG（出处见各插件单元的 `icon` 字段）。GPUI 只取
     // alpha 掩模再按 text_color 单色染——竖条字形正好是单色资产，染色即原效果；
     // 前景色仍走按钮的 foreground/text_color，selected 与 hover 不变。
-    let icon = Icon::default().data(kind.icon()?);
-    let shown = locator::is_shown(area, kind, cx);
-    let group = SharedString::from(format!("rail-{}", kind.name()));
+    let icon = Icon::default().data(contribution.icon?);
+    let shown = locator::is_shown(area, name, cx);
+    let group = SharedString::from(format!("rail-{}", name.0));
     let fg = if shown { rail.icon_selected } else { rail.icon };
     // 块在 41 宽的格里是左 5 右 6，不是左右均分，所以右边距从令牌算而不能照抄内缩。
     let inset = rail.highlight_inset;
@@ -181,7 +193,7 @@ fn cell(kind: PanelKind, rail: &Stripe, area: &DockArea, cx: &App) -> Option<imp
                     }),
             )
             .child(
-                Button::new(ElementId::Name(SharedString::from(kind.name())))
+                Button::new(ElementId::Name(SharedString::from(name.0)))
                     .custom(
                         ButtonCustomVariant::new(cx)
                             .foreground(fg)
@@ -198,11 +210,11 @@ fn cell(kind: PanelKind, rail: &Stripe, area: &DockArea, cx: &App) -> Option<imp
                     .pr(pad_right)
                     .with_size(theme::button_icon_token(rail.icon_size))
                     .icon(icon)
-                    .tooltip(kind.title())
+                    .tooltip(contribution.title)
                     .selected(shown)
                     .text_color(fg)
                     .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                        window.dispatch_action(Box::new(FocusToolWindow(kind)), cx);
+                        window.dispatch_action(Box::new(FocusToolWindow(name)), cx);
                     }),
             ),
     )
@@ -271,14 +283,15 @@ mod tests {
     fn the_separator_takes_a_slot_of_its_own() {
         // 分隔线不是叠在按钮上画一线，它是**占一格高度**的插入式组件（`StripeButtonSeparator`
         // 的首选尺寸 32×11），它后面的格子整体下移。落点必须先建模成序列才数得对。
+        let registry = crate::plugins::full_registry();
         assert_eq!(
-            slots(DockPlacement::Left),
+            slots(&registry, DockPlacement::Left),
             [
-                Slot::Panel(PanelKind::Project),
-                Slot::Panel(PanelKind::Commit),
-                Slot::Panel(PanelKind::PullRequests),
+                Slot::Panel(PanelName("project")),
+                Slot::Panel(PanelName("commit")),
+                Slot::Panel(PanelName("pull-requests")),
                 Slot::Separator,
-                Slot::Panel(PanelKind::Structure),
+                Slot::Panel(PanelName("structure")),
             ]
         );
     }
@@ -286,9 +299,10 @@ mod tests {
     #[test]
     fn a_stripe_without_a_split_cell_draws_no_separator() {
         // V2 默认表只给 `Structure` 设了 `isSplit`，其余竖条全是普通按钮格子。
+        let registry = crate::plugins::full_registry();
         for anchor in [DockPlacement::Right, DockPlacement::Bottom] {
             assert!(
-                slots(anchor)
+                slots(&registry, anchor)
                     .iter()
                     .all(|slot| matches!(slot, Slot::Panel(_))),
                 "{anchor:?} 竖条上冒出了分隔线"
@@ -298,22 +312,25 @@ mod tests {
 
     #[test]
     fn the_panel_slots_keep_the_registry_order() {
+        let registry = crate::plugins::full_registry();
         for anchor in [
             DockPlacement::Left,
             DockPlacement::Bottom,
             DockPlacement::Right,
         ] {
-            let kinds = slots(anchor)
+            let names = slots(&registry, anchor)
                 .iter()
                 .filter_map(|slot| match slot {
-                    Slot::Panel(kind) => Some(*kind),
+                    Slot::Panel(name) => Some(*name),
                     Slot::Separator => None,
                 })
                 .collect::<Vec<_>>();
             assert_eq!(
-                kinds,
-                panels::rail(anchor)
-                    .map(|spec| spec.kind)
+                names,
+                registry
+                    .rail(anchor)
+                    .into_iter()
+                    .map(|contribution| contribution.name)
                     .collect::<Vec<_>>()
             );
         }

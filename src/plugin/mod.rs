@@ -8,12 +8,6 @@
 //! 本切片只有"工具窗口"一种扩展点。编辑区也不经 [`Plugin`] trait：它是框架自己的中心表面，
 //! 由 `app::init` 用 [`contribute`] 直接写注册表（规格 §3.1）。
 
-// 切片 10·3 之前生产代码还没有调用方：`install`、`contribute`、`Host::tool_window`、
-// [`Plugin`]、[`ToolWindowContribution`]（含 `factory` 字段）与 [`Registry`] 的全部方法
-// 只有测试与 `src/plugins/` 在用；等 10·3 把 `app::init`、竖条与布局接到注册表上，
-// 这条 allow 就能删。
-#![allow(dead_code)]
-
 use std::sync::Arc;
 
 use gpui_kit::component::dock::{BasePanelView, DockPlacement};
@@ -50,11 +44,15 @@ pub type PanelFactory = Arc<dyn Fn(&mut App) -> Arc<dyn BasePanelView>>;
 pub struct ToolWindowContribution {
     pub name: PanelName,
     pub title: &'static str,
+    // 占位期面板的提示文案与可关闭性由工厂闭包自带一份 `PanelFacts`，注册表这两格
+    // 生产侧还没有读点；等真实面板内容落地（切片 8c 的编辑区与各工具窗口接内容）才会读。
+    #[allow(dead_code)]
     pub hint: &'static str,
     /// 落在哪条竖条 / 中心区，对应平台的 `ToolWindowAnchor`。
     pub anchor: DockPlacement,
     /// 竖条图标的 SVG 字节。`None` = 这块不上竖条，竖条上没有它的格子。
     pub icon: Option<&'static [u8]>,
+    #[allow(dead_code)]
     pub closable: bool,
     /// 这块格子之前要不要插一道分隔线，对应平台的 `ToolWindowDescriptor.isSplit`。
     pub split: bool,

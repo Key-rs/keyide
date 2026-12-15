@@ -450,6 +450,7 @@ pub const TAB_ID: &str = "panel-header-tab";
 mod tests {
     use super::*;
     use crate::dock::panels;
+    use crate::plugin::PanelName;
     use gpui_kit::component::dock::{DockArea, DockLayout, DockSkin};
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{
@@ -468,14 +469,14 @@ mod tests {
         }
     }
 
-    /// 开一扇 900×600 的无头窗口，把 `kinds` 排进**指定区域**的一个标签组。
+    /// 开一扇 900×600 的无头窗口，把 `names` 排进**指定区域**的一个标签组。
     ///
     /// 底线那条契约按区域分叉（`anchor == BOTTOM` 是第一条件），所以夹具必须能把面板放进
     /// 左栏、右栏和下栏，而不只是中心区。`set_dock` 自己会把 `Center` 转给 `set_center`。
     fn open_in(
         cx: &mut TestAppContext,
         placement: DockPlacement,
-        kinds: &[panels::PanelKind],
+        names: &[PanelName],
     ) -> AnyWindowHandle {
         cx.update(crate::app::init);
         let mut area = None;
@@ -491,8 +492,9 @@ mod tests {
                 )
                 .with_renderer(Rc::new(KeyideDock::new(skin, weak)))
             });
-            let layout = kinds.iter().fold(DockLayout::tabs(), |layout, kind| {
-                layout.panel_view(panels::handle(*kind, cx), cx)
+            let layout = names.iter().fold(DockLayout::tabs(), |layout, name| {
+                let view = panels::handle(*name, cx).expect("夹具里的面板名必须已注册");
+                layout.panel_view(view, cx)
             });
             this.update(cx, |this, cx| this.set_dock(placement, layout, window, cx));
             area = Some(this);
@@ -504,13 +506,13 @@ mod tests {
     }
 
     /// 面板放进中心区，其余同 [`open_in`]。
-    fn open(cx: &mut TestAppContext, kinds: &[panels::PanelKind]) -> AnyWindowHandle {
-        open_in(cx, DockPlacement::Center, kinds)
+    fn open(cx: &mut TestAppContext, names: &[PanelName]) -> AnyWindowHandle {
+        open_in(cx, DockPlacement::Center, names)
     }
 
     #[gpui_kit::test]
     fn the_header_band_takes_the_theme_height_not_the_library_thirty(cx: &mut TestAppContext) {
-        let handle = open(cx, &[panels::PanelKind::Project]);
+        let handle = open(cx, &[PanelName("project")]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             let want = f32::from(crate::theme::header(cx).height);
@@ -522,7 +524,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn the_title_starts_at_the_header_label_inset(cx: &mut TestAppContext) {
-        let handle = open(cx, &[panels::PanelKind::Project]);
+        let handle = open(cx, &[PanelName("project")]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             let want = f32::from(crate::theme::header(cx).label_insets.left);
@@ -544,7 +546,7 @@ mod tests {
         // （IslandsTabPainter.kt:152-153），选中标签只画圆角矩形填充加描边（:170-201）。
         // 会画线的是旧 UI 的 `JBDefaultTabPainter.paintUnderline`（:73-86），本主题走不到。
         // 实测印证：CLion 无损图里 `#4A88C7` 在面板头带零命中，只散在文件树与编辑区文字上。
-        let handle = open(cx, &[panels::PanelKind::Project, panels::PanelKind::Commit]);
+        let handle = open(cx, &[PanelName("project"), PanelName("commit")]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             let band = window.find(HEADER_ID).bounds();
@@ -609,7 +611,7 @@ mod tests {
         // 右栏这一块既不是 BOTTOM、组里又只有一块内容，另两条 M4 还没有概念 ⇒ 一条都不成立。
         // CLion 无损图同结论：带下沿连续多列零墨迹（PLAN §2.5「CLion 无损复核」那张表的
         // "头部下沿有无描边"行）。关掉线只换掉最后一行的颜色，带高必须不动。
-        let handle = open_in(cx, DockPlacement::Right, &[panels::PanelKind::Targets]);
+        let handle = open_in(cx, DockPlacement::Right, &[PanelName("targets")]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             let want = f32::from(crate::theme::header(cx).height);
@@ -629,7 +631,7 @@ mod tests {
         let handle = open_in(
             cx,
             DockPlacement::Left,
-            &[panels::PanelKind::Project, panels::PanelKind::Commit],
+            &[PanelName("project"), PanelName("commit")],
         );
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
@@ -650,7 +652,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_bottom_dock_draws_the_bottom_line_even_with_one_panel(cx: &mut TestAppContext) {
         // 第一条件：`toolWindow.anchor == ToolWindowAnchor.BOTTOM`，它单独就够，不看内容数。
-        let handle = open_in(cx, DockPlacement::Bottom, &[panels::PanelKind::Build]);
+        let handle = open_in(cx, DockPlacement::Bottom, &[PanelName("build")]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             assert_line_hugs_the_band_bottom(window);
@@ -672,7 +674,7 @@ mod tests {
         )
         .unwrap();
 
-        let handle = open(cx, &[panels::PanelKind::Project]);
+        let handle = open(cx, &[PanelName("project")]);
         let failures = cx.update(|cx| crate::theme::install(&dir, cx));
         assert!(
             failures.is_empty(),

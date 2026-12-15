@@ -12,11 +12,12 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, Size, Styled as _, Task, Window, div,
+    ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _, Task, Window, div,
 };
 
 use crate::chrome;
 use crate::dock::{self, layout, locator, persistence};
+use crate::plugin::Registry;
 
 /// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -196,19 +197,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let kind = action.0;
-        let placement = layout::placement_of(kind);
+        let name = action.0;
+        let Some(placement) = layout::placement_of(Registry::global(cx), name) else {
+            return;
+        };
         let decision = {
             let area = self.dock_area.read(cx);
             dock::click_semantics(
                 area.is_dock_open(placement),
-                locator::is_active(area, kind, cx),
+                locator::is_active(area, name, cx),
             )
         };
 
         self.dock_area.update(cx, |area, cx| match decision {
             dock::Click::Collapse => area.toggle_dock(placement, window, cx),
-            dock::Click::Activate => locator::reveal(area, kind, window, cx),
+            dock::Click::Activate => locator::reveal(area, name, window, cx),
         });
     }
 

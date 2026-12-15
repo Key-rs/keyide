@@ -4,6 +4,8 @@ use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, KeyBinding, Pixels, Size, WindowOptions, px};
 
 use crate::dock::{self, panels};
+use crate::plugin::{self, PanelName};
+use crate::plugins;
 use std::path::PathBuf;
 
 /// 窗口最小尺寸。CLion 这边**没有可抄的常量**：整层 `openapi/wm` 里找不到任何
@@ -70,6 +72,14 @@ pub fn init(cx: &mut App) {
     }
     // 也要在 `Theme::change` 之后：那次切换会把浮层边距还原成库默认值。
     sync_overlay_offsets(cx);
+    // 插件先装、核心贡献后写：注册表必须在 `panels::register` 之前成形。
+    // 失败只记账并出声，不打断启动——但不许静默吞掉（CONVENTIONS §4）。
+    for failure in plugin::install(plugins::BUILTIN_PLUGINS, cx) {
+        eprintln!("keyide: 插件注册失败，该面板未加入: {failure}");
+    }
+    if let Some(failure) = plugin::contribute(panels::editor_contribution(), cx) {
+        eprintln!("keyide: 核心面板注册失败: {failure}");
+    }
     panels::register(cx);
 
     cx.bind_keys(vec![
@@ -79,19 +89,11 @@ pub fn init(cx: &mut App) {
         // `ActivateProjectToolWindow` = alt 1、`ActivateStructureToolWindow` = alt 7、
         // `ActivateTerminalToolWindow` = alt F12。快捷键与竖条按钮发同一个动作（CONVENTIONS §2）。
         // 右栏与构建面板的键位对应关系还没钉死，先不绑，见 PLAN §2.5 的缺口登记。
-        KeyBinding::new(
-            "alt-1",
-            dock::FocusToolWindow(panels::PanelKind::Project),
-            None,
-        ),
-        KeyBinding::new(
-            "alt-7",
-            dock::FocusToolWindow(panels::PanelKind::Structure),
-            None,
-        ),
+        KeyBinding::new("alt-1", dock::FocusToolWindow(PanelName("project")), None),
+        KeyBinding::new("alt-7", dock::FocusToolWindow(PanelName("structure")), None),
         KeyBinding::new(
             "alt-f12",
-            dock::FocusToolWindow(panels::PanelKind::Terminal),
+            dock::FocusToolWindow(PanelName("terminal")),
             None,
         ),
     ]);

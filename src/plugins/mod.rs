@@ -3,10 +3,6 @@
 //! 单元边界就是"图标出自哪个 jar"——`src/dock/panels.rs` 的 `SPECS` 每一行注释里都记着这个
 //! 出处，切片 10 把它升格成插件边界。编辑区是框架自己的中心表面，不在这里。
 
-// `BUILTIN_PLUGINS` 与四个单元的生产调用方在切片 10·3：`app::init` 装注册表、竖条与布局
-// 读贡献。在那之前整棵树只有测试在用，`dead_code` 是预期内的（口径同 `src/plugin/mod.rs`）。
-#![allow(dead_code)]
-
 pub mod cmake;
 pub mod platform;
 pub mod terminal;

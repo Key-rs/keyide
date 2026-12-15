@@ -7,12 +7,13 @@ use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement};
 use gpui_kit::{App, Entity, Pixels, Size, Window, px};
 
 use crate::dock::panels;
+use crate::plugin::{PanelName, Registry};
 
 /// 区域划分本身：数组顺序就是标签顺序。
-pub const CENTER: [panels::PanelKind; 1] = [panels::PanelKind::Editor];
-pub const LEFT: [panels::PanelKind; 2] = [panels::PanelKind::Project, panels::PanelKind::Structure];
-pub const RIGHT: [panels::PanelKind; 1] = [panels::PanelKind::Targets];
-pub const BOTTOM: [panels::PanelKind; 2] = [panels::PanelKind::Build, panels::PanelKind::Terminal];
+pub const CENTER: [PanelName; 1] = [PanelName("editor")];
+pub const LEFT: [PanelName; 2] = [PanelName("project"), PanelName("structure")];
+pub const RIGHT: [PanelName; 1] = [PanelName("targets")];
+pub const BOTTOM: [PanelName; 2] = [PanelName("build"), PanelName("terminal")];
 
 /// 停靠区的默认**占比**，不是像素。
 ///
@@ -42,8 +43,8 @@ pub fn dock_size_for(placement: DockPlacement, content: Size<Pixels>) -> Pixels 
 }
 
 /// 默认布局在某区域**打开**的面板。注意这跟"某区域竖条上有几格"不是一回事——后者读
-/// [`panels::rail`]，CLion 的竖条格子比打开的面板多（实测下组 7 枚，见 PLAN §2.5 第 4 档）。
-pub fn panels_of(placement: DockPlacement) -> &'static [panels::PanelKind] {
+/// [`crate::plugin::Registry::rail`]，CLion 的竖条格子比打开的面板多（实测下组 7 枚，见 PLAN §2.5 第 4 档）。
+pub fn panels_of(placement: DockPlacement) -> &'static [PanelName] {
     match placement {
         DockPlacement::Center => &CENTER,
         DockPlacement::Left => &LEFT,
@@ -62,16 +63,23 @@ pub const DOCK_PLACEMENTS: [DockPlacement; 3] = [
 /// 面板归属的竖条/中心区。出处只有注册表一处，这里只是转发，免得布局与注册表各存一份。
 ///
 /// 与 [`panels_of`] 是两件事：注册表说这块面板属于底部竖条，不代表默认布局就把它打开了。
-pub fn placement_of(kind: panels::PanelKind) -> DockPlacement {
-    kind.anchor()
+/// 没注册的名字没有归属，返回 `None`。
+pub fn placement_of(registry: &Registry, name: PanelName) -> Option<DockPlacement> {
+    registry.anchor_of(name)
 }
 
 /// 一块区域内的面板排成一个标签组：M2 不做区域内分栏。
 fn group(placement: DockPlacement, cx: &mut App) -> DockLayout {
     panels_of(placement)
         .iter()
-        .fold(DockLayout::tabs(), |layout, kind| {
-            layout.panel_view(panels::handle(*kind, cx), cx)
+        .fold(DockLayout::tabs(), |layout, name| {
+            match panels::handle(*name, cx) {
+                Some(view) => layout.panel_view(view, cx),
+                None => {
+                    eprintln!("keyide: 默认布局里的面板 {} 没有注册，已跳过", name.0);
+                    layout
+                }
+            }
         })
 }
 
@@ -113,11 +121,12 @@ mod tests {
             .copied()
             .collect::<Vec<_>>();
         assert!(!placed.is_empty());
-        for kind in &placed {
+        for name in &placed {
             assert_eq!(
-                placed.iter().filter(|placed| *placed == kind).count(),
+                placed.iter().filter(|placed| *placed == name).count(),
                 1,
-                "{kind:?} 在默认布局里出现次数不对"
+                "{} 在默认布局里出现次数不对",
+                name.0
             );
         }
     }
@@ -125,7 +134,7 @@ mod tests {
     #[test]
     fn the_center_holds_nothing_but_the_editor() {
         // 中心区一旦掺进侧栏面板，关闭编辑区时布局就没有落点了。
-        assert_eq!(CENTER, [panels::PanelKind::Editor]);
+        assert_eq!(CENTER, [PanelName("editor")]);
     }
 
     #[test]
@@ -174,15 +183,21 @@ mod tests {
 
     #[test]
     fn every_panel_maps_back_to_the_region_it_sits_in() {
+        let registry = crate::plugins::full_registry();
         for placement in DOCK_PLACEMENTS {
-            for kind in panels_of(placement) {
-                assert_eq!(placement_of(*kind), placement);
+            for name in panels_of(placement) {
+                assert_eq!(placement_of(&registry, *name), Some(placement));
             }
         }
         assert_eq!(
-            placement_of(panels::PanelKind::Editor),
-            DockPlacement::Center,
+            placement_of(&registry, PanelName("editor")),
+            Some(DockPlacement::Center),
             "编辑区不在三块侧栏里，只能落回中心区"
+        );
+        // is_none 而不是 assert_eq!(.., None)：后者会被 clippy 判成告警，门禁是 -D warnings。
+        assert!(
+            placement_of(&registry, PanelName("nope")).is_none(),
+            "没注册的名字没有归属"
         );
     }
 }
