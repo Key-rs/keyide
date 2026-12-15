@@ -1,6 +1,7 @@
 mod app;
 mod chrome;
 mod dock;
+mod plugin;
 mod theme;
 mod workspace;
 
