@@ -1499,7 +1499,8 @@ git commit -m "feat(keyide): 窗口菜单成员改由面板注册表现算（切
 - Create: `src/action/carrier.rs`
 - Modify: `src/chrome/title_bar.rs`（多接 `Entity<AppMenuBar>`）
 - Modify: `src/workspace.rs`（持字段 + `src/workspace.rs:263` 传参）
-- Modify: `src/action/mod.rs`（`pub mod tree; pub mod carrier;`）
+- Modify: `src/action/mod.rs`（`pub mod tree; pub mod carrier;` + 下面「11·4 再复审顺带修」第 1 条）
+- Modify: `src/action/views.rs`（只改一行文档措辞，见第 3 条）
 - Test: `src/action/tree.rs`、`src/action/carrier.rs` 底部
 
 **前置（11·3 复审登记，原本挂在 11·4，控制者改挂到这里）**：`keymap.rs` 的 `alt_1_resolves_to_focus_tool_window` 今天断的是
@@ -1529,6 +1530,23 @@ git commit -m "feat(keyide): 窗口菜单成员改由面板注册表现算（切
    `group_enabled` 都在此列），摘不掉的（`Entry::icon` 留给切片 12）在注释里写清留给谁。
    红线仍是**只降不升**：`tree.rs` 顶部若确需为 `Node` 的两个 `icon` 格放行，只挂**一条**、
    并且要相应地从别处摘掉，使总数 **≤ 9**；报告里逐条列"摘了哪几处、为什么"。
+
+**11·4 再复审顺带修（控制者追加，2026-12-16；三条都不扩改动面，报告里逐条回执）**：
+
+1. `src/action/mod.rs:289-294` 的装配顺序降级说明今天挤在通用前缀 `"keyide: 动作表登记失败: {failure}"`
+   （`:301-303`）里，而它不是"登记失败"——将来有人按这个前缀判红就会误报。改成在 `else` 分支里**直接**
+   `eprintln!`，前缀写 `"keyide: 动作表装配顺序: ..."`，不再 `failures.push` 这一条。
+   **不许**用 `#[cfg(not(test))]` 收窄整条降级：`catalog.rs:341-346` 那条 F2 断言依赖的正是"单独 install 时
+   窗口组退化为空槽"这条路径，收窄它等于把 F2 的落点抽掉。
+2. 窗口组成员的标题证据今天只有 terminal 一块（11·4 再复审 M3）。本片的 `tree()` 测试把这条补全：
+   断"窗口组 9 个成员的 `text` 集合 == 面板注册表里那 9 个中文 title"，期望串逐字取自
+   `src/plugins/platform.rs:34,57,80,106,129,152`（项目/提交/结构/构建/问题/通知）、
+   `src/plugins/cmake.rs:18`（目标）、`src/plugins/terminal.rs:18`（终端）、
+   `src/plugins/vcs_github.rs:22`（拉取请求）——共 9 块非中心面板，`editor` 的 anchor 是 Center 故不在内。
+   期望值必须这样从生产贡献里抄，**不是**把 `tree()` 算出的值回抄当期望。
+3. `src/action/views.rs:31` 文档写"否则 `-1`"，而函数返回的是 `u32::MAX`（`:45`；`-1` 是平台侧的
+   `getMnemonicForToolWindow` 哨兵值，我们折成了 `u32::MAX`，`:32` 已另句说明）。把"否则 `-1`"改成
+   "否则不计（折成 `u32::MAX`）"。**只改这一行注释，代码一字不动。**
 
 **Interfaces:**
 - Consumes: `ActionRegistry::groups()`、`Entry`、`rules::{tidy, group_enabled}`、`present`、`Unimplemented`
