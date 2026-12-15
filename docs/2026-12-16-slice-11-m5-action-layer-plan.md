@@ -75,7 +75,7 @@ spec §3 顶部注记给了 A/B/C 三个载体选项，用户把裁定权交给�
 - Produces:
   - `ActionId::new(impl Into<SharedString>) -> ActionId`、`ActionId::as_str(&self) -> &str`
   - `Place::{MainMenu, ActionSearch, EditorPopup, ToolwindowPopup}`
-  - `Entry::stub(text) -> Entry`、`Entry::live(text, places, make, enabled) -> Entry`、`Entry::shortcut_only(text, make) -> Entry`、`Entry::enabled(&self, &App) -> bool`
+  - `Entry::stub(text, places) -> Entry`、`Entry::live(text, places, make) -> Entry`、`Entry::shortcut_only(text, make) -> Entry`、`Entry::enabled(&self, &App) -> bool`（`enabled` 谓词不进构造器：`Kind::Live` 自带一份默认恒真的 `Rc<dyn Fn(&App) -> bool>`，需要别的判据时由抄表方覆盖）
   - `Member::{Action(ActionId), Group(Group), Separator}`、`Group::new(id, title, popup, children) -> Group`
   - `ActionRegistry::default()`、`impl Global for ActionRegistry`、`entry/groups/register/contribute`
   - `present(ActionId, Place, &App) -> Presentation`
