@@ -333,6 +333,22 @@ mod tests {
     fn stubs_are_visible_in_the_bar_and_the_search_but_grey(cx: &mut TestAppContext) {
         cx.update(crate::action::install);
         cx.read(|cx| {
+            // 这一腿是 `the_window_group_starts_empty_and_is_filled_from_the_registry` 名字里
+            // "starts empty" 的落点：单独 `action::install`（不走 `app::init`）时
+            // `src/action/mod.rs:277` 的 try_global 取不到面板注册表，窗口组落空槽。
+            // 这一腿守的是装配顺序错了就静默变空槽——生产里 `plugin::install`（src/app.rs:79）
+            // 一旦排到 `action::install`（:90）之后，窗口菜单会整条变空而画面不报错，
+            // 只有这条断言 + `install` 那句出声拦得住。
+            let window = ActionRegistry::global(cx)
+                .groups()
+                .iter()
+                .find(|group| group.id == id("WindowMenu"))
+                .expect("12 组里必有窗口组");
+            assert!(
+                window.children.is_empty(),
+                "没有面板注册表时窗口组该退化成空槽（空组照画不消失），实际挂了 {} 条",
+                window.children.len()
+            );
             let p = present(id("Exit"), Place::MainMenu, cx);
             assert!(p.visible, "菜单里该看得见（spec §1 全列）");
             assert!(!p.enabled, "但点不动");
@@ -346,9 +362,10 @@ mod tests {
 
     #[gpui_kit::test]
     fn the_window_group_starts_empty_and_is_filled_from_the_registry(cx: &mut TestAppContext) {
-        // 名字里的"starts empty"这一腿今天由 `install` 的另一条路守着：内核测试单独 `action::install`
-        // 时没有全局面板注册表，窗口组落空槽（见上面 `ids_are_unique...` 的注释与本文件其余几条
-        // 单调 install 的用例）；本条则走全装配，验的是"灌进注册表之后成员真的现算出来了"。
+        // 名字里的"starts empty"这一腿由上面 `stubs_are_visible_in_the_bar_and_the_search_but_grey`
+        // 直接断言：内核测试单独 `action::install` 时没有全局面板注册表，窗口组落空槽
+        // （`src/action/mod.rs:277` 的 try_global 分支，降级还会出声）；本条则走全装配，
+        // 验的是"灌进注册表之后成员真的现算出来了"。
         cx.update(crate::app::init);
         cx.read(|cx| {
             let registry = ActionRegistry::global(cx);

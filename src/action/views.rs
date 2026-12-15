@@ -30,8 +30,7 @@ pub fn activate_id(name: &str) -> String {
 /// 平台 `getMnemonicForToolWindow`（`ActivateToolWindowAction.kt:89-112`）：
 /// 只有"修饰键恰为 Alt 且主键是数字"的快捷键才算数，返回那个数字字符；否则 `-1`。
 /// `alt-f12` 主键不是数字 ⇒ 落 `u32::MAX`（平台折成 `Integer.MAX_VALUE`）。
-/// 我们的"活动键位表"就是 `keymap::bindings()`；同一动作多条时取最小，
-/// 平台取的是键表里第一条命中，这里要的是确定性而不是逐位复刻。
+/// 我们的"活动键位表"就是 `keymap::bindings()`。
 fn mnemonic(action_id: &str) -> u32 {
     keymap::bindings()
         .iter()
@@ -42,7 +41,7 @@ fn mnemonic(action_id: &str) -> u32 {
             [b'a', b'l', b't', b'-', digit] if digit.is_ascii_digit() => Some(u32::from(*digit)),
             _ => None,
         })
-        .min()
+        .min() // 差形已登记：同一动作多条时取最小，平台取键表第一条命中——要确定性，不逐位复刻。
         .unwrap_or(u32::MAX)
 }
 
@@ -95,7 +94,6 @@ mod tests {
     use crate::plugin::{PanelFactory, PanelName, Registry, ToolWindowContribution};
     use gpui_kit::TestAppContext;
     use gpui_kit::component::dock::DockPlacement;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
     fn pascal_splits_on_dash_and_underscore() {
@@ -113,25 +111,29 @@ mod tests {
         );
     }
 
-    fn fake(name: &'static str) -> ToolWindowContribution {
-        anchored(name, DockPlacement::Left)
+    /// 夹具标题：一条与任何面板名都不相同的固定串。生产里 `title` 是中文界面名
+    /// （`terminal` 面板的 title 就是「终端」，`src/plugins/terminal.rs:18`），`name` 是
+    /// kebab/小写英文，两者必然不同形。夹具若把 `title` 写成 `name`（brief 原样如此），
+    /// 下面"标题必须取自注册表那条贡献的 title"就成了同义反复，`entries` 误读
+    /// `panel.name.0` 也没人报警——真机上画面会立刻变英文。
+    const FIXTURE_TITLE: &str = "夹具标题";
+
+    fn fake(name: &'static str, order: u32) -> ToolWindowContribution {
+        anchored(name, DockPlacement::Left, order)
     }
 
-    fn anchored(name: &'static str, anchor: DockPlacement) -> ToolWindowContribution {
+    fn anchored(name: &'static str, anchor: DockPlacement, order: u32) -> ToolWindowContribution {
         // 夹具照 `src/plugin/mod.rs:195` 的写法：工厂闭包在注册表测试里绝不该被调到。
         let factory: PanelFactory = std::sync::Arc::new(|_| panic!("夹具只读名字，不该建视图"));
-        // 偏离 brief 的一处：夹具的 `order` 原写死 0，而 `Registry::accept`
-        // （`src/plugin/mod.rs:141-150`）要求**同一 anchor 内 order 唯一**——五条 Left 夹具全给 0，
-        // 从第二条起就返回 `Err`，测试里的 `.unwrap()` 当场炸；`DockPlacement` 只有
-        // Center/Left/Bottom/Right 四格（`gpui-kit/crates/base/src/dock/state.rs:161-170`），
-        // 也腾不出五个互不相同、又不会被中心区那道筛选吃掉的 anchor。故 order 由本模块自增：视图层的
-        // 筛选只看 anchor、排序只看 mnemonic 与名字，`order` 在这条路上根本不参与，夹具拿几都不改变断言。
-        static NEXT_ORDER: AtomicU32 = AtomicU32::new(0);
-        let order = NEXT_ORDER.fetch_add(1, Ordering::Relaxed);
+        // `order` 由调用点显式给常量：`Registry::accept`（`src/plugin/mod.rs:141-150`）要求
+        // **同一 anchor 内 order 唯一**，一个测试里灌五条就得给五个互不相同的值（`DockPlacement`
+        // 只有 Center/Left/Bottom/Right 四格，靠 anchor 腾不出五个位置）。
+        // 不用模块级自增静态量：并行用例会让它交错推进，夹具 order 成为不确定的数，是将来的偶红源。
+        // 视图层不读 order——筛选只看 anchor、排序只看 mnemonic 与名字。若排序哪天吃了 order，
+        // `members_follow_the_platform_comparator_not_the_registry_order` 立刻红，正是要它红。
         ToolWindowContribution {
             name: PanelName(name),
-            // 标题这里直接用面板名，好让下面的断言比的是"注册表给了什么"，不是某个写死的中文串。
-            title: name,
+            title: FIXTURE_TITLE,
             hint: "测试用的贡献。",
             anchor,
             icon: None,
@@ -149,8 +151,16 @@ mod tests {
         // 其余 Integer.MAX_VALUE，再按 id 大小写不敏感字母序（`ToolWindowsGroup.java:75-88`）。
         // 故意按乱序灌进去，输出必须被排成平台那个序。
         let mut panels = Registry::new();
-        for name in ["terminal", "Problems", "structure", "commit", "project"] {
-            panels.accept(fake(name)).unwrap();
+        // (面板名, 夹具 order)：名字乱序灌入才是本条要证的事，order 只用来满足 `accept`
+        // 的同 anchor 唯一性前提，给五个互不相同的常量，绝不参与排序（见 `anchored` 注释）。
+        for (name, order) in [
+            ("terminal", 10),
+            ("Problems", 11),
+            ("structure", 12),
+            ("commit", 13),
+            ("project", 14),
+        ] {
+            panels.accept(fake(name, order)).unwrap();
         }
         let ids: Vec<String> = members(&panels)
             .iter()
@@ -179,9 +189,9 @@ mod tests {
         // 编辑区占一条 ToolWindowContribution（anchor 为 Center），但它不是工具窗口：
         // 既不进窗口组，也不该登记 ActivateEditorToolWindow 条目。
         let mut panels = Registry::new();
-        panels.accept(fake("project")).unwrap();
+        panels.accept(fake("project", 20)).unwrap();
         panels
-            .accept(anchored("editor", DockPlacement::Center))
+            .accept(anchored("editor", DockPlacement::Center, 21))
             .unwrap();
         assert_eq!(
             members(&panels),
@@ -202,7 +212,7 @@ mod tests {
     fn entries_and_members_follow_the_registry_not_a_hardcoded_list() {
         // 复用切片 10 的"注册表驱动"证明法：换一个名字进去，输出就得跟着变。
         let mut panels = Registry::new();
-        panels.accept(fake("project")).unwrap();
+        panels.accept(fake("project", 30)).unwrap();
         let mut actions = ActionRegistry::default();
         let failures = entries(&panels, &mut actions);
         assert!(failures.is_empty(), "登记失败: {failures:?}");
@@ -210,16 +220,18 @@ mod tests {
             members(&panels),
             vec![Member::Action(ActionId::new("ActivateProjectToolWindow"))]
         );
+        // 比的是夹具那条 title，而夹具的 title 与 name 互不相同（见 `FIXTURE_TITLE`）：
+        // `entries` 若错取 `panel.name.0`，这里拿到的是 "project"，立刻红。
         assert_eq!(
             actions
                 .entry(ActionId::new("ActivateProjectToolWindow"))
                 .map(|entry| entry.text.to_string()),
-            Some("project".to_string()),
-            "标题必须取自注册表那条贡献的 title"
+            Some(FIXTURE_TITLE.to_string()),
+            "标题必须取自注册表那条贡献的 title，不是 name"
         );
 
         let mut other = Registry::new();
-        other.accept(fake("pull-requests")).unwrap();
+        other.accept(fake("pull-requests", 31)).unwrap();
         let mut second = ActionRegistry::default();
         assert!(entries(&other, &mut second).is_empty());
         assert_eq!(
@@ -235,13 +247,28 @@ mod tests {
     fn a_tool_window_entry_is_visible_in_the_bar(cx: &mut TestAppContext) {
         cx.update(crate::app::init);
         cx.read(|cx| {
+            let terminal = ActionId::new("ActivateTerminalToolWindow");
+            // `.enabled` 单看只能证明"这条 id 登记了"：`Entry::live` 把 enabled 写死成
+            // 恒真闭包（`src/action/mod.rs:107`）。真正证明"进菜单栏"的是下面两条 visible。
+            assert!(present(terminal.clone(), Place::MainMenu, cx).enabled);
+            // visible = `entry.places.contains(&place)`（`src/action/mod.rs:243-257`）。
+            // `views::entries` 的位集若被换成不含 MainMenu 的常量，整条窗口菜单变空——本条红。
             assert!(
-                present(
-                    ActionId::new("ActivateTerminalToolWindow"),
-                    Place::MainMenu,
-                    cx
-                )
-                .enabled
+                present(terminal.clone(), Place::MainMenu, cx).visible,
+                "现算的条目必须进常驻菜单栏（位集掉了 MainMenu 就红在这里）"
+            );
+            // 同一位集的另一格：命令面板。位集若被换成只含 MainMenu 的常量，本条红。
+            assert!(
+                present(terminal.clone(), Place::ActionSearch, cx).visible,
+                "现算的条目同样该进命令面板（位集掉了 ActionSearch 就红在这里）"
+            );
+            // 文本出自面板注册表的 title：生产里 terminal 面板的 title 是「终端」，
+            // 期望串逐字取自 `src/plugins/terminal.rs:18`（同文件 `name` 是 `terminal`）。
+            // `entries` 错取 `panel.name.0` 时画面会变英文，这里拦住——不是新算出来的期望值。
+            assert_eq!(
+                present(terminal, Place::MainMenu, cx).text,
+                "终端",
+                "条目文本必须取自注册表那条贡献的 title（出处 src/plugins/terminal.rs:18）"
             );
         });
     }

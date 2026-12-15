@@ -278,6 +278,13 @@ pub fn install(cx: &mut App) {
         failures.extend(views::entries(panels, &mut registry));
         views::members(panels)
     } else {
+        // 这条降级不许静默（CONVENTIONS §4）：空槽和"注册表里一块面板都没有"在画面上长得一样，
+        // 而装配顺序一旦被改，整条窗口菜单会变空却不报错。记进 failures，走下面现成的 eprintln。
+        // 不 panic：单独建动作表是内核测试有意支持的路径（catalog 里三条单调 install 的用例）。
+        failures.push(
+            "动作表先于面板注册表装配，窗口组已退化为空槽；顺序要求见 src/app.rs:79→:90"
+                .to_string(),
+        );
         Vec::new()
     };
     for group in catalog::top_level(window_members) {
