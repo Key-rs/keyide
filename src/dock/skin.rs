@@ -116,8 +116,18 @@ struct KeyideTabGroup {
 }
 
 impl TabGroupRenderer for KeyideTabGroup {
+    /// 面板体的底色改读 `ToolWindow.background`。
+    ///
+    /// 库在这条钩子上铺的是它自己的 `tokens.background`（`tab_panel.rs:848`，暗色档 =
+    /// neutral-950 `#0A0A0A`），而 CLion 无损抓图里这块占屏幕八成像素的区域是 `#191A1C`
+    /// （PLAN §2.5 第 13 档）。底色由 `render` 里这一层的 `style.background` 决定，
+    /// `Styled::bg` 是直接赋值（gpui `styled.rs:490` `self.style().background = Some(..)`），
+    /// 所以转发之后叠一次就顶得掉，不必改库，也不该去动全局 token——那个 token 同时喂着
+    /// list / sidebar / accordion，覆盖它会把没有取证的其他区域一起改掉。
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        self.inner.frame(group, window, cx)
+        self.inner
+            .frame(group, window, cx)
+            .bg(theme::header(cx, window.is_window_active()).panel_background)
     }
 
     fn content_frame(
