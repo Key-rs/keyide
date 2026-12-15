@@ -14,7 +14,7 @@ use std::sync::Arc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Global, Pixels, px};
 
-pub use resolve::{Chrome, Header, IdeTheme, Stripe};
+pub use resolve::{Chrome, Header, IdeTheme, Insets, Stripe, Tree};
 
 /// 图标本体的边长 → 喂给 `Sizable::with_size` 的折算值。
 ///
@@ -99,6 +99,11 @@ pub fn header(cx: &App) -> &Header {
     &theme(cx).active.header
 }
 
+/// 文件树行令牌：行高、缩进与三处落点偏移。选择规则同 [`stripe`]。
+pub fn tree(cx: &App) -> &Tree {
+    &theme(cx).active.tree
+}
+
 /// 当前主题的三组渲染令牌。`IdeTheme` 不保留转发方法，避免与这里的双入口重复。
 #[cfg(test)]
 struct RenderTokens<'a>(&'a IdeTheme);
@@ -119,6 +124,10 @@ impl RenderTokens<'_> {
 
     fn header(&self) -> &Header {
         &self.0.active.header
+    }
+
+    fn tree(&self) -> &Tree {
+        &self.0.active.tree
     }
 }
 
@@ -250,6 +259,27 @@ mod tests {
         assert_eq!(f32::from(header.tab_insets.right), 12.);
         // 基准 13 是实测标定（三条拉丁文本的墨迹尺寸对上 segoeui@13），offset 键主题为 0。
         assert_eq!(f32::from(header.font_size), 13.);
+    }
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_measured_tree_rows() {
+        // 对拍 PLAN §2.5 第 15 档两张表。选中底色是失焦档 gray-40：无损图那一刻树没有焦点，
+        // 选中块实测 (51,53,59)；聚焦蓝 blue-50 只在档上备着，不进表（死键纪律）。
+        let theme = RenderTokens(&loader::builtin_default());
+        let tree = theme.tree();
+        assert_eq!(f32::from(tree.row_height), 24.);
+        assert_eq!(f32::from(tree.indent_step), 19.);
+        assert_eq!(f32::from(tree.icon_offset), 21.);
+        assert_eq!(f32::from(tree.text_offset), 40.);
+        assert_eq!(f32::from(tree.chevron_size), 16.);
+        assert_eq!(f32::from(tree.icon_size), 16.);
+        assert_eq!(f32::from(tree.selection_radius), 4.);
+        assert!(close_to(tree.foreground, 0xd1_d3_d9_ff));
+        assert!(close_to(tree.selected_foreground, 0xd1_d3_d9_ff));
+        assert!(close_to(tree.selected_background, 0x33_35_3b_ff));
+        assert!(close_to(tree.path_foreground, 0x73_76_7c_ff));
+        assert!(close_to(tree.chevron, 0x84_86_8c_ff));
+        assert!(close_to(tree.chevron_selected, 0xa1_a5_ac_ff));
     }
 
     #[test]

@@ -12,6 +12,7 @@
 //! 左竖条 y768..1047 有 7 个按钮、间距 40，而底部工具窗口左侧没有横条。
 
 use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::Icon;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
@@ -143,7 +144,10 @@ fn separator(rail: &Stripe) -> impl IntoElement {
 /// 图标落点靠内缩 padding 对齐：内容盒就是那块 30×30，`Button` 把图标在内容盒居中，
 /// 于是字形中心落在格内 (20, 20)，与 CLion 实测的 x10..29 一致。
 fn cell(kind: PanelKind, rail: &Stripe, area: &DockArea, cx: &App) -> Option<impl IntoElement> {
-    let icon = kind.icon()?;
+    // 图标是 CLion 安装包里逐字节提出的 SVG（出处见 panels::Spec.icon）。GPUI 只取
+    // alpha 掩模再按 text_color 单色染——竖条字形正好是单色资产，染色即原效果；
+    // 前景色仍走按钮的 foreground/text_color，selected 与 hover 不变。
+    let icon = Icon::default().data(kind.icon()?);
     let shown = locator::is_shown(area, kind, cx);
     let group = SharedString::from(format!("rail-{}", kind.name()));
     let fg = if shown { rail.icon_selected } else { rail.icon };

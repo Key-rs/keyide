@@ -17,7 +17,7 @@
 
 | 层 | 参照物 | 搬什么 | 能搬代码吗 |
 | --- | --- | --- | --- |
-| **界面布局** | 用户本机的 CLion 窗口（截图 + 实测尺寸） | 区域划分与位置：标题栏内容、左/右/底边缘的工具窗口竖条、项目树表头与节点样式、编辑器标签条、底部运行控制台、状态栏左右两侧、通知气泡的落点 | ❌ 布局可照做；**图标美术与吉祥物不能提取**，用 gpui-kit 的 Lucide 目录找等价物 |
+| **界面布局** | 用户本机的 CLion 窗口（截图 + 实测尺寸） | 区域划分与位置：标题栏内容、左/右/底边缘的工具窗口竖条、项目树表头与节点样式、编辑器标签条、底部运行控制台、状态栏左右两侧、通知气泡的落点 | ❌ 布局可照做；图标美术按用户指令（2026-12-15）**从本机 CLion 安装包逐字节提取**（§2.3 许可边界修订版），吉祥物仍不提取 |
 | 交互概念 | IntelliJ Platform 的面板叫法、keymap、配色方案 | 工具窗口语义、快捷键（Alt+1 / Alt+7 / Alt+F12）、面板命名 | ❌ Kotlin+Swing，只可参考概念 |
 | 实现写法 | gpui-kit `examples/dock/src/main.rs`、`crates/story/src/stories/dock_story.rs` | 逐行参照：建区 + 皮肤、`set_center`/`set_dock`/`set_dock_size`、`panel_handle` + 名称注册、布局 JSON 持久化、浮层与通知。**建区这一条自切片 6 起改了**：例子里的 `DockSkin::dock_area` 把库自己的皮肤直接当渲染器装上，顶不掉面板头，所以本项目手工 `DockSkin::new` + `DockArea::new(..).with_renderer(..)` 包一层（§2.5 第 10 档）。gpui-kit 走本机路径依赖，读的源码和编出来的二进制是同一份 | ✅ 同语言同库，Apache-2.0 |
 | 结构参考 | OpenIDEA `src/workbench/*`（本机克隆 `programs/_openidea_sdk`） | 降级为次要参考：只在 CLion 看不到的内部结构（面板注册表、插件 ABI、工程色算法）上参考它的做法 | ❌ React+TS，落不进 Rust GPUI |
@@ -44,7 +44,7 @@
 
 命名跟着 CLion 中文界面走，不自创词：项目、结构、提交、运行、终端、事件日志、问题、外部库。
 
-不可照搬的两样：**JetBrains 的图标美术与吉祥物**是受版权保护的素材，不提取；竖条图标从 gpui-kit 自带的 Lucide 目录里选语义最接近的，尺寸与排布照 CLion。
+不可照搬的只剩**吉祥物**。图标美术按用户指令（2026-12-15）改为**从本机 CLion 安装包逐字节提取**——早先"从 Lucide 目录选语义等价物"的决定作废，见 §2.3 的修订；尺寸与排布照 CLion。
 
 ### 2.2 每个区域抄谁（2026-12-14 定）
 
@@ -100,8 +100,11 @@ grep `stripe|activity.?bar|tool.?window.?button` 除 `data_table` 的误命中�
   （`--depth 1 --filter=blob:none --sparse`，只检出 `platform/` + `images/`，落盘 500 MB，其中 `.git` 133 MB）。
   配色数值不需要它——theme JSON 在 CLion 的 jar 里就是同一份内容。它解决的是**归属**问题，见 §2.4。
 
-**许可边界（钉死）**：读**数值与名字**（十六进制色值、LaF 键名、图标名与尺寸档位）属于取事实，可以照搬；
-**JetBrains 的 SVG 美术文件不提取、不打包、不改名后使用**，竖条图标从 gpui-kit 自带的 Lucide 目录里挑语义等价物。
+**许可边界（2026-12-15 修订）**：读**数值与名字**（十六进制色值、LaF 键名、图标名与尺寸档位）属于取事实，可以照搬。
+早先"JetBrains 的 SVG 美术文件不提取、不打包、不改名后使用，竖条图标从 Lucide 挑语义等价物"这条**已被用户指令
+（2026-12-15）作废**：所有图标从本机 CLion / IntelliJ Platform 安装包逐字节提取，不自绘、不拿别的目录顶替。
+落盘文件名保留 jar 内 entry 原名，Apache-2.0 版权注释头随文件原样保留；提取脚本与逐条出处登记在
+`tools/extract-platform-icons.py`（jar 路径 + entry 路径 + 注册出处），竖条九枚与树区三枚都走这条链。
 
 ### 2.5 精确复制 UI 的方法（2026-12-14 定，替代"照截图估"）
 
@@ -338,8 +341,10 @@ grep `stripe|activity.?bar|tool.?window.?button` 除 `data_table` 的误命中�
    `folder`(选中块) / `commit` / **分支+箭头** / 分隔线 / `structure` / `⋯`。第 3 枚与 Lucide
    `git-pull-request` 同形，可排除 `Bookmarks`(书签绶带) 与 `Backup and Sync History`(云)。
 
-⇒ **结案：左竖条第 3 枚 = `Pull Requests`**，已进 `panels::SPECS`（`name = "pull-requests"`，
-图标取 Lucide `GitPullRequest` 作语义等价物，JetBrains 本体不提取）。补上这格后分隔线自动落到
+⇒ **结案：左竖条第 3 枚 = `Pull Requests`**，已进 `panels::SPECS`（`name = "pull-requests"`）。
+图标早先取 Lucide `GitPullRequest` 作语义等价物，2026-12-15 用户指令后改为提取 JetBrains 本体：
+`GithubIcons.PullRequestsToolWindow` 是 `load(expuiPath, path)` 双路径加载、expui 优先 ⇒
+`org/jetbrains/plugins/github/expui/pullRequests_dark.svg`。补上这格后分隔线自动落到
 CLion 的位置，4d 遗留的"差一格"不需要改代码就消掉。
 
 `⋯` 这一侧新拿到四条规格，但都指向同一个缺口：
@@ -631,7 +636,9 @@ underlinedTabBackground / underlinedTabForeground），没有任何 close 类键
 `hoverColor` / `pressedColor` / `focusedBorderColor` / `separatorColor`+`hoverSeparatorColor`；
 `ui.alt` 段没有 ActionButton 覆盖，即窗口失焦时头部钮不换一套色。这条直接是 7b 的料。
 
-*gpui-kit 侧有没有现成字形*（§2.4 的边界：JetBrains 的 SVG 不提取、不打包、不改名，只借 Lucide 现成的）：
+*gpui-kit 侧有没有现成字形*（本表写在旧许可边界下；2026-12-15 用户指令改为"图标从 CLion 安装包逐字节提取"后
+**本表作废**，只留作旧决定的记录。7b 的头部按钮字形同样改从安装包提取，如 `AllIcons.Toolbar.Expand` 对应的
+`expui/general/chevronDownLarge` 系条目，不再以本表为出处）：
 
 | 要画的形状 | Lucide 候选（`IconName`） | 默认 107 枚包 | 备注 |
 | --- | --- | --- | --- |
@@ -892,6 +899,64 @@ D 段列出 Islands Dark 的 10 条 `alt.` 键，它是下面缺口 14 的起因
 hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前者要把光标真停在格上才拍得到（属对用户
 光标的干预，本轮没做），后者归缺口 6。数值本身由 `theme::tests::the_shipped_theme_lands_on_the_measured_highlight_block`
 与 `the_shipped_alt_section_recolors_the_rail_background` 锁住，改动必须同时动实测记录。
+
+**第 15 档：文件树的真实行（切片 8b 取证，2026-12-15）**
+
+出处：无损图 `.scratch/clion-lossless-2026-12-15.png` 的树区（y84..292 × x41..400，行带逐条量过）+
+`ManyIslandsDark.theme.json` 的 `Tree` 段（:1227-1239）+ 基线 LAF `intellijlaf.theme.json` 的 `Tree` 段（:1010-1030）+
+`ClassicPainter.java` / `DefaultTreeUI.java` / `TreeUtil.java` / `JBUI.java` / `IntUiBridgeLazyTree.kt`。
+内容左缘 C = 面板 x41 + `Tree.border` 左 12 = 53，与头部标题墨迹起点 x53 同一个锚。
+
+几何（d = 显示深度，行内落点全相对 C）：
+
+| 量 | 值 | 出处 |
+| --- | --- | --- |
+| 行高 | 24 | `Tree.rowHeight`（ManyIslandsDark:1233；基线 LAF 给 20，:1019） |
+| 行内缩 | 4,12,4,12 | `Tree.border`（ManyIslandsDark:1235，JBInsets 序 top,left,bottom,right） |
+| 缩进步进 | 19 | 基线 LAF `Tree.leftChildIndent` 7（:1016）生效 8 = max(7, 箭头盒 16/2) + `Tree.rightChildIndent` 11（:1018）；`ClassicPainter.getControlOffset` / `getRendererOffset` 两公式；与 d0→d1→d2 三档实测图标/文字落点逐档差 19 互证 |
+| 绘制深度 | 显示深度 + 1 | `TreeUtil.getDepthOffset`（rootVisible 且 showsRootHandles → 1，TreeUtil.java:1365-1370）；`DefaultTreeUI.java:765` 传的就是 depth+offset |
+| 箭头盒 | 16×16，左 = C+19d | chevronRight/Down.svg viewBox 16；`DefaultControl.getWidth` = 四枚箭头图标最大宽；实测落点 |
+| 图标盒 | 16×16，左 = C+21+19d | folder_dark / rustFile_dark viewBox 16；实测 d0/d1/d2 图标左缘 74/93/112；+21 的残差（painter GAP 一类）机制没查透 |
+| 文字墨迹 | 左 = C+40+19d | 实测三档字形起点 93/112/131 |
+| 选中块 | 内容盒（左 C、高 24、右到内缩 12），圆角半径 4 | `Tree.Selection.arc` 默认 8（JBUI.java:2531）÷2（IntUiBridgeLazyTree.kt:49 的 Jewel 桥）；实测角部缺行 4,2,1,1,0 与半径 4 定性相符；盒实测 x53..面板右内缩、y88..111 整 24 行 |
+| 缩进导引线 | 不画 | 基线 LAF `Tree.paintLines = false`（:1017），与无损图零墨迹一致 |
+
+颜色：
+
+| 量 | 值 | 出处链 | 实测 |
+| --- | --- | --- | --- |
+| 未选中文字 | #D1D3D9 | `Tree.foreground`（查询点 JBUI.java:2530，回落 `Label.foreground`；暗档由通配 `ui.*.foreground` → text-default → gray-130 供值） | src/chrome/main.rs 三行核心墨迹 (209,211,217) |
+| 选中行文字 | #D1D3D9 | `Tree.selectionForeground` → text-default（同一条通配） | 选中行核心墨迹 (209,211,217) |
+| 选中底色（默认画这档） | #33353B | `Tree.selectionInactiveBackground` → selection-bg-inactive → gray-40 | 选中块文字右侧底 (51,53,59) 765 像素 |
+| 选中底色（聚焦档，暂不画） | #2A4371 | 通配 `ui.*.selectionBackground` → selection-bg-active → blue-50 | **未实测**：参照图树失焦，见下面否定证据 |
+| hover 底 | #FFFFFF10 | `Tree.hoverBackground` → selection-bg-hovered → transparent-white-10（ManyIslandsDark:1238 / :272 / :140） | 未实测，归 7b |
+| 选中行灰路径 | #73767C | 实测值恰等于 gray-80，别名链 text-secondary → gray-80（:154）；**查询点未证** | (115,118,124) 101 像素 |
+| 箭头（常态） | #84868C | **无出处键**：ManyIslandsDark 与基线 LAF 零命中，SVG 自带描边 #818594 / _dark 变体 #B4B8BF 也对不上；按实测令牌进表（`keyide.tree.chevron`） | (132,134,140) |
+| 箭头（选中行） | #A1A5AC | 同上无出处键（`keyide.tree.chevron-selected`） | (161,165,172) |
+
+图标三枚的策略与出处（2026-12-15 用户指令后改为**逐字节提取**，`tools/extract-platform-icons.py` 落盘到
+`src/assets/icons/`，`tree.rs` 用 `include_bytes!` 接线；GPUI 掩模丢原色的处理见下）：
+
+- **箭头**：逐字节取 `lib/intellij.platform.icons.jar` 的 `expui/general/chevronRight_dark.svg` /
+  `chevronDown_dark.svg`（原图描边 #B4B8BF）。GPUI 把整幅 SVG 栅格化后只取 alpha 掩模、再以单一
+  `text_color` 染成 `MonochromeSprite`（`gpui/src/elements/svg.rs` 的 `paint_animated_svg` →
+  `svg_renderer.rs` 的 `render_alpha_mask`），原色丢失，所以用 `keyide.tree.chevron` / `chevron-selected`
+  令牌重新染成实测色 #84868C / #A1A5AC。
+- **文件夹**：逐字节取 `expui/nodes/folder_dark.svg`（fill #43454A、stroke #CED0D6，**双色**）。掩模只留
+  alpha，双色会丢，所以把同一条 path 拆成填充实底与描边两个单色层、各染各的色（#43454A / #CED0D6）叠出
+  原效果；两层 path 与提取文件逐字一致，由 `the_folder_layers_match_the_extracted_platform_svg` 锁住。
+- **文件**：逐字节取 `plugins/intellij-rust/lib/intellij.rustrover.light.base.jar` 的
+  `icons/expui/rustFile_dark.svg`（单色 fill #C77D55，掩模染色即可），随插件分发原样再分发。
+
+否定证据与范围锁：
+
+1. **参照图那棵树的选中块是 (51,53,59)，即失焦灰**——截图那一刻树没有焦点。此前"聚焦 #2A4371 也实测过"的说法作废：
+   #2A4371 只是 blue-50 的解析值，像素上从没量到过。所以 8b 默认画失焦档；聚焦蓝**不进主题表**
+   （进了就是 `unread_keys` 守卫要报的死键），键名与链记在本档，等焦点交互落地再接。
+2. 忽略态（.scratch 橙 #D69A6B）、排除态（target 棕）、source-root 的蓝文件夹图标、项目根徽标：都不进 8b，
+   记为发现。demo 树结构照参照图（去掉 target），这几行的图标/文字色与参照图会有已知差异。
+3. 灰路径色的查询点未证（值链是实的：text-secondary → gray-80）；箭头两枚色无出处键；+21/+40 两处残差只记实测落点。
+   三条都写进 JSON 的 `_note.`，换主题时它们跟着主题走还是留在 keyide 层，由前缀规则表态。
 
 ### 2.4 哪些细节静态可读、哪些必须实测（2026-12-14 用克隆源码核实）
 
@@ -1193,7 +1258,8 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
      以及两张运行时对拍表都在 §2.5 第 13 档；顺带在 8a 里查证出 CLion 的 `#1F2024` 是**光标行高亮**
      而不是编辑区底色，中心区因此不需要单独令牌）。后续两片按面积排序：
      **8b** 文件树的真实行（图标 / 文件名 / 展开箭头 / 选中行块，替掉 `panels.rs` 的占位文字——
-     那块文字现在正是那八成分数里的内容），**8c** 编辑区表面（行号槽、面包屑、代码文本、光标行 `#1F2024`）。
+     那块文字现在正是那八成分数里的内容）**✅ 已完成**（2026-12-15，新增 `dock::tree` + `Tree` 令牌接线 +
+     图标逐字节提取，见 §2.5 第 15 档与 §5 进度日志），**8c** 编辑区表面（行号槽、面包屑、代码文本、光标行 `#1F2024`）。
      再往后才是头部细节的 7b/7c——它们单位面积的视觉权重远低于这三片。
      **顺序插一片**（2026-12-15 第 14 档追加）：**切片 9 = 修缺口 14** ✅，把 `alt` 从「窗口失焦档」改成「设置开关档」，
      动 `theme::{stripe,header}` 与 `chrome::{rail,title_bar,status_bar}`、`dock::skin` 五个调用点的 `window_active` 入参。
@@ -1286,3 +1352,4 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-15 | **删除工具窗口标签下划线（缺口 15 结案）完成**：当前 CLion 新 UI 的 `IslandsTabPainter.paintUnderline` 是空函数，且无损图的头部带无 `#4A88C7` 像素；此前从旧 UI `JBDefaultTabPainter` 移植的 3 高圆角线属于误接。删除 `dock::skin` 的线元素、`Header` 四个字段/键、主题四个组件键与两个孤立调色板键；保留仍消费的文字色 `DefaultTabs.underlinedTabForeground`。TDD 的 RED 是反向断言在临时下划线存在时失败，删除生产元素后转绿；`fmt --check`、`clippy --all-targets -D warnings`、75 项单测全绿。提交 `6361466`；本条记录与历史实测标注随后单独补齐 |
 | 2026-12-15 | **M4 切片 9（缺口 14：`alt` 改成设置开关语义）完成**：移除主题访问链里的 `window_active`，渲染固定读取 `IdeTheme.active`，`IdeTheme.alt` 仅保留解析数据等待 `differentToolwindowBackground` 设置；删除已无生产消费者的 `IdeTheme::{stripe,chrome,header}` 转发方法。`fmt --check`、`clippy --all-targets -D warnings`、75 项单测全绿，提交 `8514fe9` |
 | 2026-12-15 | **缺口 12（状态栏底色接主题）完成**：新增 `Chrome.status_bar_background`，从 `StatusBar.background = main-window-bg -> layer-1-bg -> gray-30` 解出 `#26282C`，并在 `status_bar()` 接线；内置主题只在 components 保留该键，ManyIslandsDark 的 `ui.alt` 没有 StatusBar 覆盖，所以 alt 段不伪造键、由逐键继承得到同值。新增 1 条键值替换测试，并加 1 条内置 alt 继承断言；运行时 `.scratch/keyide-status-bar.png` 底部 32 行全部 44,288 个像素均为 `#26282C`。`fmt --check`、`clippy --all-targets -D warnings`、77 项单测全绿 |
+| 2026-12-15 | **M4 切片 8b（文件树的真实行）完成 + 图标许可边界修订**：① 树区落地——新增 `dock::tree`（`ProjectTreePanel` 替掉 `PlaceholderPanel`），行几何/颜色全读 `Tree` 令牌（第 15 档两张表）：行高 24、内缩 4/12、缩进步进 19、箭头盒 16、图标盒 C+21+19d、文字 C+40+19d、选中块圆角 4 吃满行高；未选中文字 #D1D3D9、选中底色 #33353B（失焦灰，参照图那刻树无焦点）、灰路径 #73767C、箭头 #84868C/#A1A5AC。聚焦蓝 #2A4371 **不进主题表**（进了就是 `unread_keys` 死键）。② **图标许可边界修订**——用户指令（2026-12-15）"所有图标从 CLion 安装包逐字节提取，不自绘"，作废早先"Lucide 语义等价物"决定（§2.3 已改）。`tools/extract-platform-icons.py` 从 CLion jar 逐字节抽 13 枚 SVG（竖条 9 + 树区 4）落盘 `src/assets/icons/`，`panels::SPECS` 与 `tree.rs` 改 `include_bytes!` 接线；删掉过时的 `src/assets.rs`（自建 `AppAssets`），`main.rs` 直接用 `gpui_kit::assets::Assets`。③ **GPUI 掩模发现**——`paint_animated_svg` → `render_alpha_mask` 把 SVG 栅格化后只取 alpha、包成 `MonochromeSprite` 单一色染，原色全丢：单色图标（箭头/rust）直接令牌染；双色文件夹拆 fill/stroke 两层各染色，path 与提取文件逐字一致由新测试锁住。④ 运行时 `.scratch/keyide-icons.png` 无损对拍：选中块 y88..111、文件夹体 #43454A + 描边 #CED0D6、rust #C77D55 全命中；两处已知亚像素差异记档（箭头 1px 对角线 AA 平台 989CA3 vs 参照 A1A5AC、标签墨迹纵向 1px 偏移 94..106 vs 95..107），均为 gpui 与 CLion 文本/光栅化器差异、非缺陷。`fmt --check`、`clippy --all-targets -D warnings`、**87 项单测全绿**（新增 `the_folder_layers_match_the_extracted_platform_svg`） |

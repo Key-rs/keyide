@@ -147,12 +147,74 @@ impl Header {
     ];
 }
 
+/// 文件树的行：Project 面板树区的几何与颜色（PLAN §2.5 第 15 档两张表）。
+///
+/// 键名照抄平台叶子键（`Tree.*`）；三处落点偏移与两枚箭头色在主题里没有对应叶子键，
+/// 是实测标定，按 §12 带 `keyide.` 前缀。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tree {
+    /// 行距，平台叶子键 `Tree.rowHeight`（ManyIslandsDark 给 24，基线 LAF 给 20）。
+    pub row_height: Pixels,
+    /// 树区内缩 `Tree.border` = `4,12,4,12`。内容左缘 C = 面板左 + 左内缩 12。
+    pub insets: Insets,
+    /// 每级缩进的步进：生效左内缩 8（`max(Tree.leftChildIndent 7, 箭头盒 16/2)`）
+    /// + `Tree.rightChildIndent` 11。推导与互证见第 15 档。
+    pub indent_step: Pixels,
+    /// 箭头盒左缘 → 图标盒左缘。实测 21；`ClassicPainter` 的 GAP 一类残差没查透，只记落点。
+    pub icon_offset: Pixels,
+    /// 内容左缘 → 文字墨迹左缘。实测 40。
+    pub text_offset: Pixels,
+    /// 箭头盒边长。chevron SVG 的 viewBox 16；`DefaultControl.getWidth` = 四枚箭头图标最大宽。
+    pub chevron_size: Pixels,
+    /// 节点图标本体边长（folder_dark / rustFile_dark 的 viewBox 16）。
+    pub icon_size: Pixels,
+    /// 选中块圆角**半径**：`Tree.Selection.arc` 默认 8（JBUI.java:2531）÷2
+    /// （IntUiBridgeLazyTree.kt:49 的 Jewel 桥），与实测角部缺行 4,2,1,1,0 定性相符。
+    pub selection_radius: Pixels,
+    /// 未选中行的文字色。查询点 `Tree.foreground`（JBUI.java:2530，回落 `Label.foreground`），
+    /// 暗档由通配 `ui.*.foreground` → text-default 供值。
+    pub foreground: Hsla,
+    /// 选中行的文字色，`Tree.selectionForeground` → text-default。实测与 `foreground` 同值。
+    pub selected_foreground: Hsla,
+    /// 选中块底色。当前画的是**失焦档**（`Tree.selectionInactiveBackground` → gray-40）——
+    /// 参照图那一刻树没有焦点，块实测 (51,53,59)。聚焦档 blue-50 只记在第 15 档，未进表。
+    pub selected_background: Hsla,
+    /// 选中行灰路径的文字色。实测恰等于 text-secondary → gray-80；查询点未证（第 15 档）。
+    pub path_foreground: Hsla,
+    /// 箭头常态色。主题与基线 LAF 里零命中，SVG 自带描边也对不上——进表的是实测令牌。
+    pub chevron: Hsla,
+    /// 选中行上的箭头色。同上，实测令牌。
+    pub chevron_selected: Hsla,
+}
+
+impl Tree {
+    /// 见 [`Stripe::KEYS`]：只给守卫测试反查用，别当配置清单改。
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "Tree.rowHeight",
+        "Tree.border",
+        "keyide.tree.indent-step",
+        "keyide.tree.icon-offset",
+        "keyide.tree.text-offset",
+        "keyide.tree.chevron-size",
+        "keyide.tree.icon-size",
+        "keyide.tree.selection-radius",
+        "Tree.foreground",
+        "Tree.selectionForeground",
+        "Tree.selectionInactiveBackground",
+        "keyide.tree.path-foreground",
+        "keyide.tree.chevron",
+        "keyide.tree.chevron-selected",
+    ];
+}
+
 /// 一个主题在当前画面上落成的全部令牌。加一块新区域就是往这里加一个字段。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parts {
     pub stripe: Stripe,
     pub chrome: Chrome,
     pub header: Header,
+    pub tree: Tree,
 }
 
 /// 常态与设置覆盖档两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
@@ -374,6 +436,22 @@ fn parts(
             tab_hover: color_of(&env, &maps, "ToolWindow.HeaderTab.hoverInactiveBackground")?,
             foreground: color_of(&env, &maps, "DefaultTabs.underlinedTabForeground")?,
         },
+        tree: Tree {
+            row_height: env.size(&maps, "Tree.rowHeight")?,
+            insets: env.insets(&maps, "Tree.border")?,
+            indent_step: env.size(&maps, "keyide.tree.indent-step")?,
+            icon_offset: env.size(&maps, "keyide.tree.icon-offset")?,
+            text_offset: env.size(&maps, "keyide.tree.text-offset")?,
+            chevron_size: env.size(&maps, "keyide.tree.chevron-size")?,
+            icon_size: env.size(&maps, "keyide.tree.icon-size")?,
+            selection_radius: env.size(&maps, "keyide.tree.selection-radius")?,
+            foreground: color_of(&env, &maps, "Tree.foreground")?,
+            selected_foreground: color_of(&env, &maps, "Tree.selectionForeground")?,
+            selected_background: color_of(&env, &maps, "Tree.selectionInactiveBackground")?,
+            path_foreground: color_of(&env, &maps, "keyide.tree.path-foreground")?,
+            chevron: color_of(&env, &maps, "keyide.tree.chevron")?,
+            chevron_selected: color_of(&env, &maps, "keyide.tree.chevron-selected")?,
+        },
     })
 }
 
@@ -432,6 +510,7 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
                         && !Stripe::KEYS.contains(&k.as_str())
                         && !Chrome::KEYS.contains(&k.as_str())
                         && !Header::KEYS.contains(&k.as_str())
+                        && !Tree::KEYS.contains(&k.as_str())
                 })
                 .cloned()
                 .collect()
@@ -513,7 +592,21 @@ mod tests {
                 "ToolWindow.Header.borderColor": "gray-30",
                 "ToolWindow.background": "gray-10",
                 "ToolWindow.HeaderTab.hoverInactiveBackground": "white/9",
-                "DefaultTabs.underlinedTabForeground": "white"
+                "DefaultTabs.underlinedTabForeground": "white",
+                "Tree.rowHeight": "24",
+                "Tree.border": "4,12,4,12",
+                "keyide.tree.indent-step": "19",
+                "keyide.tree.icon-offset": "21",
+                "keyide.tree.text-offset": "40",
+                "keyide.tree.chevron-size": "16",
+                "keyide.tree.icon-size": "16",
+                "keyide.tree.selection-radius": "4",
+                "Tree.foreground": "white",
+                "Tree.selectionForeground": "white",
+                "Tree.selectionInactiveBackground": "gray-30",
+                "keyide.tree.path-foreground": "white",
+                "keyide.tree.chevron": "white",
+                "keyide.tree.chevron-selected": "white"
               }
             }"##,
         )
@@ -521,8 +614,8 @@ mod tests {
 
     const FULL: &str = r##"{
       "scale": 1.0,
-      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29" },
-      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "text-default": "gray-130" },
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29" },
+      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80" },
       "components": {
         "keyide.stripe.width": "41",
         "keyide.stripe.cell-height": "40",
@@ -552,7 +645,21 @@ mod tests {
         "ToolWindow.Header.borderColor": "tool-window-border",
         "ToolWindow.background": "tool-window-bg",
         "ToolWindow.HeaderTab.hoverInactiveBackground": "tab-bg-hovered",
-        "DefaultTabs.underlinedTabForeground": "text-default"
+        "DefaultTabs.underlinedTabForeground": "text-default",
+        "Tree.rowHeight": "24",
+        "Tree.border": "4,12,4,12",
+        "keyide.tree.indent-step": "19",
+        "keyide.tree.icon-offset": "21",
+        "keyide.tree.text-offset": "40",
+        "keyide.tree.chevron-size": "16",
+        "keyide.tree.icon-size": "16",
+        "keyide.tree.selection-radius": "4",
+        "Tree.foreground": "text-default",
+        "Tree.selectionForeground": "text-default",
+        "Tree.selectionInactiveBackground": "selection-bg-inactive",
+        "keyide.tree.path-foreground": "text-secondary",
+        "keyide.tree.chevron": "#84868C",
+        "keyide.tree.chevron-selected": "#A1A5AC"
       },
       "alt": {
         "ToolWindow.Stripe.background": "main-window-bg-alt"
@@ -874,5 +981,60 @@ mod tests {
             0x21_23_26_ff
         ));
         assert!(close_to(resolved.alt.header.border, 0x33_35_3b_ff));
+    }
+
+    #[test]
+    fn the_tree_row_geometry_lands_on_the_measured_table() {
+        // 对拍 PLAN §2.5 第 15 档几何表：行高 24、内缩 4,12,4,12、步进 19，
+        // 以及图标/文字/箭头的三处实测落点偏移。动这些数必须同时动实测记录。
+        let tree = &resolve(&theme(FULL), &defaults()).unwrap().active.tree;
+        assert_eq!(f32::from(tree.row_height), 24.);
+        assert_eq!(
+            (
+                f32::from(tree.insets.top),
+                f32::from(tree.insets.left),
+                f32::from(tree.insets.bottom),
+                f32::from(tree.insets.right)
+            ),
+            (4., 12., 4., 12.)
+        );
+        assert_eq!(f32::from(tree.indent_step), 19.);
+        assert_eq!(f32::from(tree.icon_offset), 21.);
+        assert_eq!(f32::from(tree.text_offset), 40.);
+        assert_eq!(f32::from(tree.chevron_size), 16.);
+        assert_eq!(f32::from(tree.icon_size), 16.);
+        assert_eq!(f32::from(tree.selection_radius), 4.);
+    }
+
+    #[test]
+    fn the_tree_colors_resolve_through_the_platform_leaf_keys() {
+        // 第 15 档的色链：文字与选中文字走通配 text-default，选中底色走失焦档
+        // （参照图那棵树的选中块实测 (51,53,59) = gray-40），灰路径走 text-secondary；
+        // 箭头两枚色在主题里零命中，进表的是实测令牌。
+        let tree = &resolve(&theme(FULL), &defaults()).unwrap().active.tree;
+        assert!(close_to(tree.foreground, 0xd1_d3_d9_ff));
+        assert!(close_to(tree.selected_foreground, 0xd1_d3_d9_ff));
+        assert!(close_to(tree.selected_background, 0x33_35_3b_ff));
+        assert!(close_to(tree.path_foreground, 0x73_76_7c_ff));
+        assert!(close_to(tree.chevron, 0x84_86_8c_ff));
+        assert!(close_to(tree.chevron_selected, 0xa1_a5_ac_ff));
+    }
+
+    #[test]
+    fn a_tree_key_omitted_by_the_theme_falls_back_to_the_default_theme() {
+        let json = FULL.replace(r#""Tree.rowHeight": "24","#, "");
+        assert_ne!(json, FULL, "夹具里必须带这条键，否则替换是空操作");
+        let tree = &resolve(&theme(&json), &defaults()).unwrap().active.tree;
+        assert_eq!(f32::from(tree.row_height), 24.);
+    }
+
+    #[test]
+    fn the_tree_row_height_is_read_from_the_table_not_hardcoded() {
+        // `Tree.rowHeight` 是平台真叶子键（ManyIslandsDark 给 24、基线 LAF 给 20）。
+        // 故意写 28 验"真的从表里读"而不是代码里写死。
+        let json = FULL.replace(r#""Tree.rowHeight": "24","#, r#""Tree.rowHeight": "28","#);
+        assert_ne!(json, FULL, "夹具里必须带这条键，否则替换是空操作");
+        let tree = &resolve(&theme(&json), &defaults()).unwrap().active.tree;
+        assert_eq!(f32::from(tree.row_height), 28.);
     }
 }

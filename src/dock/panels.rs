@@ -8,7 +8,6 @@
 
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::dock::{
     BasePanel, BasePanelView, DockPlacement, Panel, PanelEvent, panel_handle, register_panel,
@@ -17,6 +16,8 @@ use gpui_kit::{
     App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
+
+use crate::dock::tree;
 
 /// 面板的标识。全集见 [`PanelKind::ALL`]，每块的静态事实只写在 [`SPECS`] 一行里。
 ///
@@ -50,8 +51,11 @@ pub struct Spec {
     pub hint: &'static str,
     /// 落在哪条竖条 / 中心区，对应平台的 `ToolWindowAnchor`。
     pub anchor: DockPlacement,
+    /// 竖条图标的 SVG 字节，从本机 CLion 安装包逐字节提取（用户指令 2026-12-15：
+    /// 不许自绘、不许拿别的图标目录顶替）。落盘文件保留 jar 内原始文件名，
+    /// 出处与提取脚本见 `tools/extract-platform-icons.py`。
     /// `None` = 这块不上竖条，竖条上没有它的格子。
-    pub icon: Option<IconName>,
+    pub icon: Option<&'static [u8]>,
     pub closable: bool,
     /// 这块格子之前要不要插一道分隔线，对应平台的 `ToolWindowDescriptor.isSplit`。
     ///
@@ -70,8 +74,8 @@ const SPECS: &[Spec] = &[
         hint: "工程树占位：M4 接 LSP 与文件系统。",
         // 平台默认表 LEFT stripe 第 1 枚，`isVisible = true`。
         anchor: DockPlacement::Left,
-        // AllIcons.Toolwindows.ToolWindowProject
-        icon: Some(IconName::FolderTree),
+        // AllIcons.Toolwindows.ToolWindowProject → expui/toolwindows/project@20x20_dark.svg
+        icon: Some(include_bytes!("../assets/icons/project@20x20_dark.svg")),
         closable: true,
         split: false,
     },
@@ -82,7 +86,8 @@ const SPECS: &[Spec] = &[
         hint: "本地变更与提交占位：M5 接版本控制。",
         // 平台默认表 LEFT stripe 第 2 枚。
         anchor: DockPlacement::Left,
-        icon: Some(IconName::GitCommitHorizontal),
+        // AllIcons.Toolwindows.ToolWindowCommit → expui/toolwindows/commit@20x20_dark.svg
+        icon: Some(include_bytes!("../assets/icons/commit@20x20_dark.svg")),
         closable: true,
         split: false,
     },
@@ -95,8 +100,9 @@ const SPECS: &[Spec] = &[
         // 描述符注册的窗口按自己的 anchor 直接上条（`ToolWindowManagerImpl.kt:789-805`），
         // 本机 `programs` 仓库 remote 是 GitHub 所以它可用。实测在左竖条上组第 3 枚。
         anchor: DockPlacement::Left,
-        // AllIcons.Toolwindows.ToolWindowPullRequests
-        icon: Some(IconName::GitPullRequest),
+        // GithubIcons.PullRequestsToolWindow 是 load(expuiPath, path) 双路径加载，expui 优先
+        // → org/jetbrains/plugins/github/expui/pullRequests_dark.svg
+        icon: Some(include_bytes!("../assets/icons/pullRequests_dark.svg")),
         closable: true,
         split: false,
     },
@@ -108,8 +114,8 @@ const SPECS: &[Spec] = &[
         // 平台默认表 LEFT stripe 第 3 枚，带 `isSplit = true`——见下面 `split`。在本表的竖条
         // 格序里它排第 4，因为 `Pull Requests` 由描述符注册插在它之前。
         anchor: DockPlacement::Left,
-        // AllIcons.Toolwindows.ToolWindowStructure
-        icon: Some(IconName::ListTree),
+        // AllIcons.Toolwindows.ToolWindowStructure → expui/toolwindows/structure@20x20_dark.svg
+        icon: Some(include_bytes!("../assets/icons/structure@20x20_dark.svg")),
         closable: true,
         // 平台默认表 V2 的 LEFT stripe 里**只有** `Structure` 带 `isSplit = true`
         // （`defaultToolWindowlayoutProvider.kt:284-287`），所以它是唯一改动画线的格子。
@@ -122,8 +128,8 @@ const SPECS: &[Spec] = &[
         hint: "构建输出占位。",
         // 实测在左竖条下组第 3 格；平台默认表里没有 CLion 的 Build，出处只有截图。
         anchor: DockPlacement::Bottom,
-        // AllIcons.Toolwindows.ToolWindowBuild
-        icon: Some(IconName::Hammer),
+        // AllIcons.Toolwindows.ToolWindowBuild → expui/toolwindows/build@20x20_dark.svg
+        icon: Some(include_bytes!("../assets/icons/build@20x20_dark.svg")),
         closable: true,
         split: false,
     },
@@ -134,7 +140,9 @@ const SPECS: &[Spec] = &[
         hint: "终端占位。",
         // 平台默认表 BOTTOM stripe；实测在下组第 5 格。
         anchor: DockPlacement::Bottom,
-        icon: Some(IconName::SquareTerminal),
+        // TerminalIcons.OpenTerminal_13x13 是 load(expuiPath, path) 双路径加载，expui 优先
+        // → icons/expui/toolwindow/terminal@20x20_dark.svg
+        icon: Some(include_bytes!("../assets/icons/terminal@20x20_dark.svg")),
         closable: true,
         split: false,
     },
@@ -145,7 +153,8 @@ const SPECS: &[Spec] = &[
         hint: "编译与分析诊断占位。",
         // 平台默认表 BOTTOM stripe 有 `Problems` 与 `Problems View`，实测下组末段那枚感叹号。
         anchor: DockPlacement::Bottom,
-        icon: Some(IconName::CircleAlert),
+        // AllIcons.Toolwindows.ToolWindowProblems → expui/toolwindows/problems@20x20_dark.svg
+        icon: Some(include_bytes!("../assets/icons/problems@20x20_dark.svg")),
         closable: true,
         split: false,
     },
@@ -156,7 +165,10 @@ const SPECS: &[Spec] = &[
         hint: "通知中心占位。",
         // 平台默认表 RIGHT stripe 第 1 枚，也在 CLion 自己的 `CLionPlugin.xml` 里声明过。
         anchor: DockPlacement::Right,
-        icon: Some(IconName::Bell),
+        // AllIcons.Toolwindows.ToolWindowNotifications → expui/toolwindows/notifications@20x20_dark.svg
+        icon: Some(include_bytes!(
+            "../assets/icons/notifications@20x20_dark.svg"
+        )),
         closable: true,
         split: false,
     },
@@ -168,8 +180,12 @@ const SPECS: &[Spec] = &[
         // 归口未定（PLAN §2.5 缺口 4）：平台默认表把 `Services` 放在 BOTTOM，而实测右竖条
         // 没有一枚明显是目标管理的按钮。核实之前先按现状留在 RIGHT，不改名也不挪。
         anchor: DockPlacement::Right,
-        // 归口未定，先取"一组构建产物"的语义。
-        icon: Some(IconName::Boxes),
+        // 归口未定，图标先取 CMake 工程 flavor 的工具窗字形：
+        // CMakePlainProjectFlavor.getToolwindowIcon() → CLionCMakeIcons.CMakeToolWindow
+        // → icons/expui/CMakeToolWindow@20x20_dark.svg（cmake core jar）
+        icon: Some(include_bytes!(
+            "../assets/icons/CMakeToolWindow@20x20_dark.svg"
+        )),
         closable: true,
         split: false,
     },
@@ -223,11 +239,10 @@ impl PanelKind {
         self.spec().anchor
     }
 
-    /// 竖条上的图标。用的是 `gpui_kit::assets::IconName` 全量目录——
-    /// `component::IconName` 只有组件自带的那几十个名字，没有 `FolderTree` 这类。
-    /// JetBrains 侧的对应图标名写在 [`SPECS`] 的行上，本体一律换成 Lucide 目录里的语义等价物
-    /// （PLAN §2.3 的许可边界）。
-    pub fn icon(self) -> Option<IconName> {
+    /// 竖条图标的 SVG 字节。用户指令（2026-12-15）：图标一律从 CLion 安装包逐字节提取，
+    /// 不自绘、不拿 Lucide 之类的目录顶替——PLAN §2.3 早先的"语义等价物替换"决定就此作废。
+    /// 提取脚本与逐条出处见 `tools/extract-platform-icons.py`。
+    pub fn icon(self) -> Option<&'static [u8]> {
         self.spec().icon
     }
 
@@ -247,7 +262,7 @@ pub fn rail(anchor: DockPlacement) -> impl Iterator<Item = &'static Spec> {
         .filter(move |spec| spec.anchor == anchor && spec.icon.is_some())
 }
 
-/// 六块面板共用的占位实现。
+/// 还没有真实内容的面板共用的占位实现；Project 已换 [`crate::dock::tree::ProjectTreePanel`]。
 pub struct PlaceholderPanel {
     kind: PanelKind,
     focus_handle: FocusHandle,
@@ -264,11 +279,15 @@ pub fn register(cx: &mut App) {
 ///
 /// `DockLayout::panel` 走的是裸实体适配，皮肤层按具体句柄类型向下转型取标题、
 /// 工具栏与菜单，转不出来就全部退化掉——所以布局一律经过这里构建。
+/// Project 面板已经有真实内容（切片 8b 的树），其余仍是占位。
 pub fn handle(kind: PanelKind, cx: &mut App) -> Arc<dyn BasePanelView> {
-    panel_handle(cx.new(|cx| PlaceholderPanel {
-        kind,
-        focus_handle: cx.focus_handle(),
-    }))
+    match kind {
+        PanelKind::Project => panel_handle(cx.new(tree::ProjectTreePanel::new)),
+        _ => panel_handle(cx.new(|cx| PlaceholderPanel {
+            kind,
+            focus_handle: cx.focus_handle(),
+        })),
+    }
 }
 
 impl EventEmitter<PanelEvent> for PlaceholderPanel {}
@@ -432,6 +451,36 @@ mod tests {
         for kind in PanelKind::ALL {
             if kind != PanelKind::Editor {
                 assert!(kind.icon().is_some(), "{kind:?} 缺一枚竖条图标");
+            }
+        }
+    }
+
+    #[test]
+    fn the_rail_icons_are_verbatim_platform_svgs() {
+        // 用户指令（2026-12-15）：所有图标从 CLion 安装包里逐字节提取，不许自绘或拿别的目录顶替。
+        // GPUI 把 SVG 栅格化后只留 alpha 掩模、再单色填充（见 dock/tree.rs 的运行时对拍），
+        // 多彩图标会被压成一种颜色——所以这里断言每枚图标只用 `#CED0D6`/`none`/`currentColor`。
+        // 将来换进多彩资产，这条必须先红，逼着把掩模分层叠色做出来。
+        for kind in PanelKind::ALL {
+            match kind.icon() {
+                None => assert_eq!(kind, PanelKind::Editor, "{kind:?} 不该没有竖条图标"),
+                Some(bytes) => {
+                    let text = std::str::from_utf8(bytes).expect("SVG 必须是 UTF-8 文本");
+                    assert!(text.contains("<svg"), "{kind:?} 的图标不是 SVG");
+                    assert!(text.contains("</svg>"), "{kind:?} 的图标被截断了");
+                    for attr in ["fill=\"", "stroke=\""] {
+                        let mut rest = text;
+                        while let Some(p) = rest.find(attr) {
+                            rest = &rest[p + attr.len()..];
+                            let end = rest.find('"').expect("属性值要闭合");
+                            let color = &rest[..end];
+                            assert!(
+                                matches!(color, "#CED0D6" | "none" | "currentColor"),
+                                "{kind:?} 的图标出现规格外颜色 {color}"
+                            );
+                        }
+                    }
+                }
             }
         }
     }
