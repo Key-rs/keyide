@@ -8,8 +8,10 @@
 //! 本切片只有"工具窗口"一种扩展点。编辑区也不经 [`Plugin`] trait：它是框架自己的中心表面，
 //! 由 `app::init` 用 [`contribute`] 直接写注册表（规格 §3.1）。
 
-// 这条缝要等本切片后续任务把内置面板接进来才有生产调用方；在那之前整模块只有
-// 测试在用，`dead_code` 是预期内的。后续任务接线完成后应删掉这行 allow。
+// 切片 10·3 之前生产代码还没有调用方：`install`、`contribute`、`Host::tool_window`、
+// [`Plugin`]、[`ToolWindowContribution`]（含 `factory` 字段）与 [`Registry`] 的全部方法
+// 只有测试与 `src/plugins/` 在用；等 10·3 把 `app::init`、竖条与布局接到注册表上，
+// 这条 allow 就能删。
 #![allow(dead_code)]
 
 use std::sync::Arc;
@@ -176,6 +178,8 @@ pub fn install(plugins: &[&dyn Plugin], cx: &mut App) -> Vec<String> {
 }
 
 /// 核心自己的贡献：不经 [`Plugin`] trait，直接写全局注册表。失败返回原因。
+///
+/// 前置条件：[`install`] 已经跑过（全局里已有 [`Registry`]），否则 `global_mut` 会 panic。
 pub fn contribute(contribution: ToolWindowContribution, cx: &mut App) -> Option<String> {
     cx.global_mut::<Registry>().accept(contribution).err()
 }

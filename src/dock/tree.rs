@@ -11,7 +11,7 @@ use gpui_kit::{
     Pixels, Render, SharedString, Styled as _, Window, div, px,
 };
 
-use crate::dock::panels::PanelKind;
+use crate::plugin::PanelFacts;
 use crate::theme::{self, Insets, Tree};
 
 /// 展开箭头：逐字节取自 CLion `lib/intellij.platform.icons.jar` 的
@@ -170,13 +170,15 @@ fn row_lefts(
 /// Project 面板的真实内容：静态演示树（切片 8b）。契约与
 /// [`crate::dock::panels::PlaceholderPanel`] 相同，只换渲染。
 pub struct ProjectTreePanel {
+    facts: PanelFacts,
     focus_handle: FocusHandle,
 }
 
 impl ProjectTreePanel {
     /// 焦点句柄从构建闭包的 `Context` 拿，与 [`crate::dock::panels::PlaceholderPanel`] 同一条路。
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         Self {
+            facts,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -192,17 +194,17 @@ impl Focusable for ProjectTreePanel {
 
 impl BasePanel for ProjectTreePanel {
     fn panel_name(&self) -> &'static str {
-        PanelKind::Project.name()
+        self.facts.name.0
     }
 
     fn closable(&self, _: &App) -> bool {
-        PanelKind::Project.closable()
+        self.facts.closable
     }
 }
 
 impl Panel for ProjectTreePanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        SharedString::from(PanelKind::Project.title())
+        SharedString::from(self.facts.title)
     }
 
     fn inner_padding(&self, _: &App) -> bool {

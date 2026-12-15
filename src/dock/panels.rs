@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 
 use crate::dock::tree;
+use crate::plugin::{PanelFactory, PanelFacts, PanelName, ToolWindowContribution};
 
 /// 面板的标识。全集见 [`PanelKind::ALL`]，每块的静态事实只写在 [`SPECS`] 一行里。
 ///
@@ -264,8 +265,64 @@ pub fn rail(anchor: DockPlacement) -> impl Iterator<Item = &'static Spec> {
 
 /// 还没有真实内容的面板共用的占位实现；Project 已换 [`crate::dock::tree::ProjectTreePanel`]。
 pub struct PlaceholderPanel {
-    kind: PanelKind,
+    facts: PanelFacts,
     focus_handle: FocusHandle,
+}
+
+impl PlaceholderPanel {
+    pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
+        Self {
+            facts,
+            focus_handle: cx.focus_handle(),
+        }
+    }
+}
+
+/// 占位面板工厂。
+///
+/// 面板自己存一份静态事实：`BasePanel::panel_name(&self)` 与 `Panel::title(&mut self, ..)`
+/// 都没有 `cx`，拿不到注册表，所以这四项只能在造工厂时拷给它。
+pub fn placeholder_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |cx| panel_handle(cx.new(move |cx| PlaceholderPanel::new(facts, cx))))
+}
+
+/// 项目树面板工厂（切片 8b 的真实内容）。
+pub fn project_tree_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |cx| panel_handle(cx.new(move |cx| tree::ProjectTreePanel::new(facts, cx))))
+}
+
+/// 核心自己的中心表面贡献：编辑区不经 `Plugin` trait，由 `app::init` 直接写注册表。
+///
+/// 生产调用方在切片 10·3 的 `app::init` 接线里；在那之前只有测试经 `plugins::full_registry` 用它。
+#[allow(dead_code)]
+pub fn editor_contribution() -> ToolWindowContribution {
+    let facts = PanelFacts {
+        name: PanelName("editor"),
+        title: "编辑区",
+        hint: "编辑器占位：拖拽标签可以把它拆成两栏。",
+        closable: false,
+    };
+    ToolWindowContribution {
+        name: facts.name,
+        title: facts.title,
+        hint: facts.hint,
+        anchor: DockPlacement::Center,
+        icon: None,
+        closable: facts.closable,
+        split: false,
+        order: 0,
+        plugin: "core",
+        factory: placeholder_factory(facts),
+    }
+}
+
+fn facts_of(kind: PanelKind) -> PanelFacts {
+    PanelFacts {
+        name: PanelName(kind.name()),
+        title: kind.title(),
+        hint: kind.hint(),
+        closable: kind.closable(),
+    }
 }
 
 /// 名称注册：恢复存档时按 `panel_name` 找回面板类型。
@@ -281,12 +338,10 @@ pub fn register(cx: &mut App) {
 /// 工具栏与菜单，转不出来就全部退化掉——所以布局一律经过这里构建。
 /// Project 面板已经有真实内容（切片 8b 的树），其余仍是占位。
 pub fn handle(kind: PanelKind, cx: &mut App) -> Arc<dyn BasePanelView> {
+    let facts = facts_of(kind);
     match kind {
-        PanelKind::Project => panel_handle(cx.new(tree::ProjectTreePanel::new)),
-        _ => panel_handle(cx.new(|cx| PlaceholderPanel {
-            kind,
-            focus_handle: cx.focus_handle(),
-        })),
+        PanelKind::Project => project_tree_factory(facts)(cx),
+        _ => placeholder_factory(facts)(cx),
     }
 }
 
@@ -300,17 +355,17 @@ impl Focusable for PlaceholderPanel {
 
 impl BasePanel for PlaceholderPanel {
     fn panel_name(&self) -> &'static str {
-        self.kind.name()
+        self.facts.name.0
     }
 
     fn closable(&self, _: &App) -> bool {
-        self.kind.closable()
+        self.facts.closable
     }
 }
 
 impl Panel for PlaceholderPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        SharedString::from(self.kind.title())
+        SharedString::from(self.facts.title)
     }
 }
 
@@ -327,13 +382,13 @@ impl Render for PlaceholderPanel {
                     .text_base()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().foreground)
-                    .child(self.kind.title()),
+                    .child(self.facts.title),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(self.kind.hint()),
+                    .child(self.facts.hint),
             )
     }
 }
@@ -492,5 +547,59 @@ mod tests {
             assert_ne!(kind.title(), kind.name());
             assert!(!kind.title().is_empty() && !kind.hint().is_empty());
         }
+    }
+
+    #[test]
+    fn the_builtin_registry_matches_the_shipped_specs_row_for_row() {
+        // 切片 10 的第一道保险：内置单元搬到 src/plugins/ 之后，注册表里的每条贡献必须与今天
+        // SPECS 的那一行逐字相同——名字、标题、提示、归属、图标字节、closable、split，
+        // 一个字段都不许漂。SPECS 在切片 10·3 删除，这条测试随之迁走。
+        let registry = crate::plugins::full_registry();
+        assert_eq!(registry.tool_windows().len(), SPECS.len());
+        for spec in SPECS {
+            let contribution = registry
+                .find(PanelName(spec.name))
+                .unwrap_or_else(|| panic!("{} 没有进注册表", spec.name));
+            assert_eq!(contribution.title, spec.title, "{}", spec.name);
+            assert_eq!(contribution.hint, spec.hint, "{}", spec.name);
+            assert_eq!(contribution.anchor, spec.anchor, "{}", spec.name);
+            assert_eq!(contribution.icon, spec.icon, "{}", spec.name);
+            assert_eq!(contribution.closable, spec.closable, "{}", spec.name);
+            assert_eq!(contribution.split, spec.split, "{}", spec.name);
+        }
+    }
+
+    #[test]
+    fn the_rail_order_matches_the_measured_stripe_sequence() {
+        // 格序由 order 决定，不是注册顺序：platform 先装，PullRequests 后装，但左竖条
+        // 实测是 Project、Commit、PullRequests、Structure。
+        let registry = crate::plugins::full_registry();
+        let names = |anchor| {
+            registry
+                .rail(anchor)
+                .into_iter()
+                .map(|contribution| contribution.name.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(DockPlacement::Left),
+            ["project", "commit", "pull-requests", "structure"]
+        );
+        assert_eq!(
+            names(DockPlacement::Bottom),
+            ["build", "terminal", "problems"]
+        );
+        assert_eq!(names(DockPlacement::Right), ["notifications", "targets"]);
+    }
+
+    #[test]
+    fn every_contribution_names_the_plugin_that_owns_it() {
+        let registry = crate::plugins::full_registry();
+        let owner = |name| registry.find(PanelName(name)).expect("已注册").plugin;
+        assert_eq!(owner("project"), "platform");
+        assert_eq!(owner("pull-requests"), "vcs-github");
+        assert_eq!(owner("terminal"), "terminal");
+        assert_eq!(owner("targets"), "cmake");
+        assert_eq!(owner("editor"), "core");
     }
 }
