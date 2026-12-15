@@ -5,11 +5,11 @@
 //! `present()` 必须 O(1)，任何要算的东西都在登记时算完。
 //!
 //! 本片的产物是后面五片的输入：抄表（11·2）、键位表（11·3）、视图组（11·4）、载体层（11·5）。
-//! keyide 是二进制 crate，`pub` 救不了未使用告警，所以建表时那些**只写不读的缝**逐个
+//! keyide 是二进制 crate，`pub` 救不了未使用告警，所以那些**只写不读的缝**逐个
 //! `#[allow(dead_code)]` 并注明留给谁（既有做法见 `src/plugin/mod.rs:49`）——
-//! 按切片约束，不许在模块级别一把 `#![allow(dead_code)]` 蒙过去。11·5 落了 `tree()` 与
-//! `carrier.rs` 之后，接上生产读点的缝逐个摘掉，剩下的三处（`Place` 的两个弹层位、
-//! `Entry::icon`、`tree::Node` 的两格 icon）各自在原地写清留给谁。
+//! 按切片约束，不许在模块级别一把 `#![allow(dead_code)]` 蒙过去。`tree()` 与 `carrier.rs`
+//! 落了之后，本目录只剩两处放行：本文件为 `Place` 的两个弹层位留一条，`tree.rs` 顶部一条
+//! 覆盖 `Node` 的三格（两个 `icon` 加 `Submenu::id`）。
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -45,11 +45,11 @@ impl ActionId {
 }
 
 /// 消费者位。内核按位裁可见性，载体之间互不知情——这是"同一内核多个消费者"的支点。
-/// `MainMenu` 走常驻菜单栏（11·5），`ActionSearch` 走命令面板（11·2 一次性填进 places），
-/// 后两位这期没有任何条目声明，11·5 只断言它们算得出空树，真载体在切片 12。
-// 11·5 摘掉了本行的放行（`tree()`/`carrier` 是 `MainMenu` 的真读点），只为本条注释留下这唯一
-// 一处：`EditorPopup` 与 `ToolwindowPopup` 到今天仍没有任何构造点——`dead_code` 不看
-// `Debug`/`Clone` derive，只在 `tree.rs` 的测试里被举过一次，非测试构建因此报"never constructed"。
+/// `MainMenu` 走常驻菜单栏，`ActionSearch` 走命令面板，后两位今天没有任何条目声明，
+/// 载体只断言它们算得出空树，真载体在切片 12。
+// 这一处放行只为下面那两个弹层变体：`EditorPopup` 与 `ToolwindowPopup` 没有任何非测试构造点
+// ——`dead_code` 不看 `Debug`/`Clone` derive，而它们只在 `tree.rs` 的测试里被举过，非测试构建
+// 因此报"never constructed"。`MainMenu` 一档有生产读点（`tree()` 与 `carrier::refresh`）。
 // 缝留给切片 12 的两个弹层载体；届时要连同 `tree.rs` 顶部那条一起重数。
 #[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -69,6 +69,10 @@ pub enum Place {
 pub enum Kind {
     /// `Rc<dyn Fn>` 而非 spec 写的裸 `fn` 指针：裸指针闭不了数据，而 11·4 的视图组条目
     /// 每条都要把 `PanelName` 装进 `FocusToolWindow`。
+    ///
+    /// 契约：`make()` 必须是**纯构造**——只装箱、零副作用。同一条目在一次 `refresh` 里可能被
+    /// 调用多次（`carrier::refresh` 为两条通路各投影一次），类型 `Rc<dyn Fn>` 不禁副作用，
+    /// 故把这条写成约定；要往 `make` 里塞分配 id、写日志、改全局，先改 `carrier` 的双次投影。
     Live {
         make: Rc<dyn Fn() -> Box<dyn Action>>,
         enabled: Rc<dyn Fn(&App) -> bool>,
@@ -83,9 +87,10 @@ pub struct Entry {
     pub text: SharedString,
     /// 图标名。常驻条这条路用不上（`OwnedMenuItem::Action` 没有 icon 字段，
     /// gpui-0.3.0 `src/platform/app_menu.rs:261-277`），字段留着是给汉堡/工具栏投影用的。
-    /// 11·5 起 `tree()` 在正式路径读它、抄进 `Node::Item`/`Node::Submenu` 的 `icon` ⇒ 本行
-    /// 原来的放行摘掉。还没有读者的是 `Node` 那一侧的 `icon`，那条缝留在 `tree.rs` 顶部
-    /// （合并了本条与 `id`），切片 12 做汉堡/工具栏时一起收。
+    /// `tree::build_members` 在正式路径读它、抄进 `Node::Item`/`Node::Submenu` 的 `icon`，
+    /// 故本行不需要放行；但本模块的三个构造函数一律把它写成 `None`，今天这个读点只会读出
+    /// `None`——端到端仍是只写不读。没有读者的是 `Node` 那一侧的 `icon`，那条缝留在
+    /// `tree.rs` 顶部（合并了 `Submenu::id`），切片 12 做汉堡/工具栏时一起收。
     pub icon: Option<SharedString>,
     pub places: &'static [Place],
     pub kind: Kind,
@@ -287,9 +292,10 @@ pub fn install(cx: &mut App) {
         // 而装配顺序一旦被改，整条窗口菜单会变空却不报错。
         // 不 panic：单独建动作表是内核测试有意支持的路径（catalog 里三条单调 install 的用例）。
         // 也不记进 `failures`：下面那个循环的前缀是"动作表登记失败"，而装配顺序不是登记失败，
-        // 按那个前缀判红的人会误报（11·4 再复审顺带修第 1 条）。
-        // 不许用 `#[cfg(not(test))]` 收窄这条出声：`catalog.rs:341-346` 的 F2 断言依赖的正是
-        // "单独 install 时窗口组退化为空槽"这条路径，收窄它等于把 F2 的落点抽掉。
+        // 按那个前缀判红的人会误报。
+        // 不许用 `#[cfg(not(test))]` 收窄这条出声：`catalog.rs` 的
+        // `stubs_are_visible_in_the_bar_and_the_search_but_grey`（`:347-351` 那条断言）依赖的正是
+        // "单独 install 时窗口组退化为空槽"这条路径，收窄它等于把那条断言的落点抽掉。
         eprintln!(
             "keyide: 动作表装配顺序: 动作表先于面板注册表装配，窗口组已退化为空槽；顺序要求见 src/app.rs:79→:90"
         );

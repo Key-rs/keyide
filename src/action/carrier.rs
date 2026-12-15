@@ -3,6 +3,15 @@
 //! kit 的 `AppMenuBar` 是静态快照（`reload` 从 `GlobalState::app_menus()` 整棵 clone，
 //! `crates/component/src/menu/app_menu_bar.rs:51-60`）。本层不改库，用**状态变更即重算**补掉
 //! 那个"点开不重算"的缺陷：`refresh` 是唯一入口，谁的状态变了谁调它。
+//!
+//! **组级灰态在这个载体上落不了地**（库侧事实，不是本层的取舍）：kit 只接住叶子那一格的
+//! `disabled`——`crates/component/src/menu/popup_menu.rs:895-904` 把 `OwnedMenuItem::Action` 的
+//! `disabled` 交给 `.disabled(...)`，而 `:122-129` 的 `submenu()` 构造时写死 `disabled: false`、
+//! `:914-917` 把 `OwnedMenuItem::Submenu` 交给它时丢掉 `submenu.disabled`；顶层
+//! `crates/component/src/menu/app_menu_bar.rs` 全文不出现 `disabled`。⇒ 本文件为组写的那两格
+//! `disabled: !enabled`（顶层 `Menu` 与嵌套 `MenuItem::Submenu`）今天是"内核算得出、载体不画"，
+//! spec §1/§5 的"空组置灰"只兑现了"不消失"。库只读、没有别的合法通路，故写入照留、差形记档，
+//! 并作为切片 12 的库侧议题。
 
 use gpui_kit::component::GlobalState;
 use gpui_kit::component::menu::AppMenuBar;
@@ -77,13 +86,16 @@ pub fn install_bar(cx: &mut App) -> Entity<AppMenuBar> {
 
 /// 重算并推给 kit。状态变更（工程加载、面板开合、主题切换）时再调一次即可——
 /// 载体不需要知道为什么变，内核也不需要知道谁在消费它。
+///
+/// 调用方现状：生产里今天只有 `install_bar` 内部这一次（装配时首灌）。署名对象是切片 12 的
+/// 状态变更点（工具窗口开合、面板增减、主题切换），届时接进那些事件处理器里。
 pub fn refresh(cx: &mut App, bar: &Entity<AppMenuBar>) {
     let nodes = crate::action::tree::tree(crate::action::Place::MainMenu, cx);
     // 原生菜单那条路（macOS）与 kit 自绘读的那份快照都要喂齐，别留一半新一半旧。
-    // 2026-12-16 派工前体检改的一行：原计划写 `cx.set_menus(menus.clone())`，**编译不过**——
-    // `Menu` 与 `MenuItem` 在 gpui-0.3.0 都没有 `Clone`（`src/platform/app_menu.rs:3-13`、`:76-97`，
-    // `MenuItem::Action` 那格装的是 `Box<dyn Action>`），而 `Menu::owned(self)` 消耗 self（`:38-44`）。
-    // 于是投影两次：`to_menus` 是纯函数，两次只是把 `Kind::Live.make` 跑两遍，没有别的副作用。
+    // 这里投影两次而不是一份 `menus.clone()`：`Menu` 与 `MenuItem` 在 gpui-0.3.0 都没有 `Clone`
+    // （`src/platform/app_menu.rs:3-13`、`:76-97`，`MenuItem::Action` 那格装的是 `Box<dyn Action>`），
+    // 而 `Menu::owned(self)` 消耗 self（`:38-44`）。两次投影只是把 `Kind::Live.make` 跑两遍，
+    // 没有别的副作用（这个前提由 `mod.rs` 的 `Kind::Live` 文档写成契约）。
     cx.set_menus(to_menus(&nodes, cx));
     let owned: Vec<_> = to_menus(&nodes, cx)
         .into_iter()
@@ -96,8 +108,10 @@ pub fn refresh(cx: &mut App, bar: &Entity<AppMenuBar>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::Place;
+    // `ActionId`/`Group` 是换注册表与合成三层树那两条要的；`ActionRegistry`、`Menu`、
+    // `MenuItem`、`GlobalState`、`Node` 随 `super::*` 从文件头进来。
     use crate::action::tree::tree;
+    use crate::action::{ActionId, Group, Place};
     use gpui_kit::TestAppContext;
 
     #[gpui_kit::test]
@@ -114,6 +128,33 @@ mod tests {
             })
             .expect("退出(X) 该在文件组里");
         assert!(exit, "Stub 行必须置灰而不是消失（spec §1 全列）");
+        // 名字里的 "every" 得数得出来，不能只查一行。期望值从表里数、不从被测函数回算：
+        // `catalog.rs:128-179` 的 `FileMenu` children 里共 20 个 `Member::Action`——
+        // `FileOpenGroup` 4 行（`catalog.rs:134-137`）、`FileMainSettingsGroup` 2 行
+        // （`:152-153`）、摊平在外的 14 行（`:145,159,161,163,165-167,169-171,173,174,176,178`），
+        // 而这 20 个 id 全在 `catalog.rs:50-88` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub
+        // ⇒ 文件组投影出来的条目行**全部**是灰的。两个非 popup 子组摊平 ⇒ 这里不该有 Submenu。
+        let rows = file
+            .items
+            .iter()
+            .filter(|item| matches!(item, MenuItem::Action { .. }))
+            .count();
+        let greyed = file
+            .items
+            .iter()
+            .filter(|item| matches!(item, MenuItem::Action { disabled: true, .. }))
+            .count();
+        assert_eq!(rows, 20, "文件组该投影出 20 个条目行（分隔线不计）");
+        assert_eq!(
+            greyed, 20,
+            "20 行全是 Stub ⇒ 一行都不许是亮的（把 to_item 的 disabled 写成常量就会红在这里）"
+        );
+        assert!(
+            file.items
+                .iter()
+                .all(|item| !matches!(item, MenuItem::Submenu { .. })),
+            "文件组那两个子组是非 popup ⇒ 该摊平成平铺行，不该出现二级菜单"
+        );
     }
 
     #[gpui_kit::test]
@@ -129,7 +170,104 @@ mod tests {
             assert_eq!(names.len(), 12);
             assert_eq!(names[0], "文件(F)");
             assert_eq!(names[10], "窗口(W)");
+            // `refresh` 写了**两条**路（`cx.set_menus` 给原生菜单那条，`set_app_menus` 给 kit
+            // 自绘读的快照），而上面那段注释讲的就是"两条都要喂齐，别留一半新一半旧"——只读快照
+            // 那一半等于没断。通道：`App::get_menus()`（gpui-0.3.0 `src/app.rs:3170`），测试后端
+            // `src/platform/test/platform.rs:756-761` 的 `set_menus` 真存、`get_menus` 原样返回。
+            let native: Vec<String> = cx
+                .get_menus()
+                .expect("set_menus 写过就该读得到")
+                .iter()
+                .map(|m| m.name.to_string())
+                .collect();
+            assert_eq!(native, names, "两条通路喂的必须是同一份内容");
             drop(bar);
         });
+    }
+
+    #[gpui_kit::test]
+    fn refresh_recomputes_from_the_registry_after_a_state_change(cx: &mut TestAppContext) {
+        // `refresh` 的对外承诺是"状态变更即重算"，而生产里它今天只在 `install_bar` 内部被调一次
+        // （那次内容必然还是初值）。这条把承诺换成断言：建条之后换一份只含 1 组的注册表再
+        // `refresh`，快照与原生两条路都得跟上。
+        cx.update(crate::app::init);
+        cx.update(|cx| {
+            let bar = install_bar(cx);
+            assert_eq!(GlobalState::global(cx).app_menus().len(), 12);
+            let mut registry = ActionRegistry::default();
+            // `contribute` 返回"失败原因"，`None` 才是收下了。
+            assert!(
+                registry
+                    .contribute(Group::new(
+                        ActionId::new("SoloMenu"),
+                        "唯一(U)",
+                        true,
+                        Vec::new(),
+                    ))
+                    .is_none(),
+                "空组没有子项可校验，该收得下"
+            );
+            cx.set_global(registry);
+            refresh(cx, &bar);
+            let names: Vec<String> = GlobalState::global(cx)
+                .app_menus()
+                .iter()
+                .map(|m| m.name.to_string())
+                .collect();
+            assert_eq!(
+                names,
+                vec!["唯一(U)".to_string()],
+                "refresh 必须重算，不能吃初值"
+            );
+            let native: Vec<String> = cx
+                .get_menus()
+                .expect("原生那条路也得跟着重算")
+                .iter()
+                .map(|m| m.name.to_string())
+                .collect();
+            assert_eq!(native, names, "重算之后两边仍须一致");
+            drop(bar);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_nested_submenu_projects_to_a_submenu_item(cx: &mut TestAppContext) {
+        // `to_item` 的 `Node::Submenu` 分支在今天的表上**走不到**（`catalog.rs:13-21` 把带子菜单的
+        // 行全建成了 `Member::Action`），故"三级菜单"的投影形状只能合成一棵三层树来证——切片 12
+        // 的 File 子树正要吃这条分支。灰态落在组上只断内核（库侧不读，见模块文档）。
+        cx.update(crate::app::init);
+        let menus = cx.read(|cx| {
+            to_menus(
+                &[Node::Submenu {
+                    id: ActionId::new("L1"),
+                    title: "一层".into(),
+                    icon: None,
+                    enabled: true,
+                    children: vec![Node::Submenu {
+                        id: ActionId::new("L2"),
+                        title: "二层".into(),
+                        icon: None,
+                        enabled: false,
+                        children: vec![Node::Item {
+                            id: ActionId::new("L3"),
+                            title: "三层".into(),
+                            icon: None,
+                            enabled: true,
+                        }],
+                    }],
+                }],
+                cx,
+            )
+        });
+        let MenuItem::Submenu(inner) = &menus[0].items[0] else {
+            panic!("二层该投影成 MenuItem::Submenu")
+        };
+        assert_eq!(inner.name, "二层");
+        assert!(inner.disabled, "enabled:false 该投影成 disabled:true");
+        let MenuItem::Action { name, disabled, .. } = &inner.items[0] else {
+            panic!("三层该投影成 MenuItem::Action")
+        };
+        assert_eq!(name, "三层");
+        assert!(!disabled);
     }
 }

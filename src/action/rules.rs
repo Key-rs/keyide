@@ -3,8 +3,9 @@
 //! 出处：分隔线两条——`ActionUpdater.kt:853-863`（`removeUnnecessarySeparators`）与
 //! `Utils.kt:803-836`（`filterInvisible`）；空组置灰一条——`ActionUpdater.kt:470-500`。
 //!
-//! 三条规则在本片只有测试读点，真正的调用方是 11·5 的投影（`tree()` 里 tidy 裁分隔线、
-//! group_enabled 定组的灰态）——逐条放行，不用模块级属性（计划 §全局约束）。
+//! 三条规则都已有生产读点：`tree::build_members` 用 `tidy` 排成员并去分隔线、`tree::build_group`
+//! 经 `group_enabled` 定组的灰态，`has_content` 由 `group_enabled` 调用。故本文件的
+//! `#[allow(dead_code)]` 为 0，也不用模块级属性（计划 §全局约束）。
 
 use crate::action::{Group, Member};
 
@@ -12,7 +13,9 @@ use crate::action::{Group, Member};
 ///
 /// 前置条件：`tidy` 只看成员树、不看可见性。调用方若先 `tidy` 再按位裁可见性
 /// （`present(..).visible`），裁完必须在产出端再去一次首/连续/尾重——被裁掉的可见项
-/// 会把原本分开的两条线连成一条，或在头尾留下孤线。计划 11·5 的 `build_members` 正是这么做的。
+/// 会把原本分开的两条线连成一条，或在头尾留下孤线。`tree::build_members` 正是这么做的，
+/// 那条二次整理的证据是 `tree.rs` 的 `the_output_side_retides_after_visibility_pruning`
+/// （合成一份"裁完才出现相邻线"的输入；真表在 `MainMenu` 上裁不掉任何行，证不了这件事）。
 pub fn tidy(members: &[Member]) -> Vec<&Member> {
     let mut out: Vec<&Member> = Vec::with_capacity(members.len());
     for member in members {
@@ -49,6 +52,10 @@ pub fn has_content(members: &[Member]) -> bool {
 /// 拿 `cx` 逐个算子项呈现，而本函数只拿得到 `&Group`。等 11·4 之后有真可用项了，按
 /// `ActionUpdater.kt:470-500` 补这条 ⇒ 换签名接上 `place` 与 `cx`；`Group::popup` 对应平台的
 /// `isPopup`，字段已经留着。
+///
+/// 现状补一句：**结构版 `hideEmpty` 已在 `tree::build_inline` 落地**（按"本位算得出的孩子是否为
+/// 空"决定 popup 组进不进树，顶层空槽另按 spec §1 照画），本函数仍只管内容。它算出的 `enabled`
+/// 是内核侧的灰——常驻条今天不把组级灰画出来（库侧事实见 `carrier.rs` 模块文档）。
 pub fn group_enabled(group: &Group) -> bool {
     has_content(&group.children)
 }

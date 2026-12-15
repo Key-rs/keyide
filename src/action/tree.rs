@@ -11,8 +11,10 @@ use crate::action::{self, ActionId, Group, Member, Place, rules};
 // 这处放行覆盖三格"只写不读"：`Node::Item.icon`、`Node::Submenu.id`、`Node::Submenu.icon`。
 // 常驻条的 `OwnedMenuItem::Action` 没地方放图标（`carrier::to_item` 因此只读 Item 的
 // `id`/`title`/`enabled`），子菜单的 `id` 在这条路上也不派发；而树必须带得上这三格，否则
-// 切片 12 做汉堡/工具栏时要回头改内核（留缝清单第 1 条）。`Entry::icon` 的放行 11·5 已摘
-// （`build_members` 是它的生产读点），全模块的缝剩这一条加 `mod.rs` 上为 `Place` 保留的那条。
+// 切片 12 做汉堡/工具栏时要回头改内核（留缝清单第 1 条）。`Entry::icon` 一侧不需要放行：
+// `build_members` 在生产路径读它、抄进上面那三格——但 `Entry::stub/live/shortcut_only` 一律
+// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。全模块的缝
+// 剩这一条加 `mod.rs` 上为 `Place` 保留的那条。
 #[allow(dead_code)]
 pub enum Node {
     Item {
@@ -58,17 +60,18 @@ fn build_group(group: &Group, children: Vec<Node>) -> Node {
 /// `FileOpenGroup` / `FileMainSettingsGroup` 走后者，界面上才是"打开…/设置…都是平铺行"。
 fn build_inline(group: &Group, place: Place, cx: &App) -> Vec<Node> {
     if group.popup {
-        // 计划写的是 `let node = build_group(…); if node.children.is_empty()`，而 `children`
-        // 只挂在 `Submenu` 变体上、`Node` 没有这个字段（E0609），故先算孩子再决定建不建节点。
+        // 先算孩子、再决定建不建节点：`children` 只挂在 `Node::Submenu` 变体上，`Node` 本身没有
+        // 这个字段，故不能在节点构造完之后回头读它。
         let children = build_members(&group.children, place, cx);
-        // 2026-12-16 派工前体检补的产出规则。原计划这里无条件 `vec![node]`，那样
-        // `tree(Place::EditorPopup)` 会吐出 12 个空壳子菜单，Step 1 的
-        // `the_popup_places_compute_empty_this_slice`（断 `is_empty()`）与实现自相矛盾。
-        // 规则本身是平台那条：`ActionUpdater.kt:470-500` 的 `hideEmpty` —— 本位下没有任何
-        // 可见后代的 popup 组不进树（`rules.rs:40-56` 记着这条"故意暂不译"的差形，本片就是落点）。
+        // 产出规则是平台那条 `hideEmpty`（`ActionUpdater.kt:470-500`）：本位下没有任何可见后代的
+        // popup 组不进树。无条件 `vec![node]` 会让 `tree(Place::EditorPopup)` 吐出一串空壳子菜单，
+        // 与 `the_popup_places_compute_empty_this_slice` 相冲（`rules::group_enabled` 的文档记着
+        // 这条"故意暂不译"的差形，本函数就是结构版的落点）。
         // 唯一的"照画"例外是 spec §1 的顶层空槽：表里根本没写孩子的组，在常驻条上必须照画、
-        // 置灰、不消失（今天的表见 `catalog.rs:181-188`——那 10 个占位槽各带一行「（成员待抄）」，
-        // 因此这条例外今天只由 `an_empty_top_slot_is_drawn_greyed_and_never_disappears` 钉住）。
+        // 置灰、不消失。今天的表没有真空槽（`catalog.rs:181-188` 那 10 个占位槽各带一行
+        // 「（成员待抄）」），所以这条例外由 `an_empty_top_slot_is_drawn_greyed_and_never_disappears`
+        // （合成注册表）与 `an_empty_top_slot_survives_the_assembly_order_degradation`（生产降级腿）
+        // 一起钉住。
         let table_empty_top_slot = group.children.is_empty() && place == Place::MainMenu;
         if children.is_empty() && !table_empty_top_slot {
             Vec::new()
@@ -103,7 +106,9 @@ fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
             Member::Group(child) => build_inline(child, place, cx),
         })
         .collect();
-    // tidy 只在输入层去了首/尾/连续；子项被 present 打掉或组被摊平之后可能新冒出首尾分隔线，再来一次。
+    // tidy 只在输入层去了首/尾/连续；子项被 present 打掉或组被摊平之后可能新冒出首尾分隔线，
+    // 再来一次（`rules::tidy` 的那条前置条件就在这一行之外履行；证据见
+    // `the_output_side_retides_after_visibility_pruning`）。
     let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
     for node in nodes {
         if matches!(node, Node::Separator)
@@ -122,7 +127,9 @@ fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::Place;
+    // `Entry` 是合成注册表那两条用例要造条目才引进来的；`action`/`ActionId`/`Group`/`Member`/`Place`
+    // 都随 `super::*` 从模块头部入。
+    use crate::action::Entry;
     use gpui_kit::TestAppContext;
 
     fn names(nodes: &[Node]) -> Vec<String> {
@@ -143,11 +150,16 @@ mod tests {
             assert_eq!(nodes.len(), 12);
             assert_eq!(names(&nodes)[0], "文件(F)");
             assert_eq!(names(&nodes)[11], "帮助(H)");
-            // 顶层第 12 槽（帮助）今天的生产真值：占位槽**带一行**「（成员待抄）」，
-            // 所以它是"照画 + 点得开 + 里面一行灰"，不是空树。计划把这条写成
-            // `enabled: false` + `children.is_empty()`，前提是该槽"表里没写孩子"，与
-            // `catalog.rs:181-188` 的 `placeholder()` 不符（见报告）。"表里空 ⇒ 照画置灰"
-            // 那条产出规则由下面 `an_empty_top_slot_...` 直接钉，两处合起来才是计划的本意。
+            // 顶层不变式：这一层的每个节点都得是组。`carrier::to_menus` 的顶层兜底分支是
+            // `_ => None`，会静默丢掉 `Item`/`Separator`；在产出面直接断住，比在载体侧出声便宜。
+            assert!(
+                nodes.iter().all(|n| matches!(n, Node::Submenu { .. })),
+                "常驻条顶层只该是组，实测: {:?}",
+                names(&nodes)
+            );
+            // 顶层第 12 槽（帮助）今天的生产真值：`catalog.rs:181-188` 的 `placeholder()` 给每个
+            // 槽都塞了一行「（成员待抄）」，所以它是"照画 + 点得开 + 里面一行灰"，不是空树。
+            // "表里空 ⇒ 照画置灰不消失"那条产出规则由下面 `an_empty_top_slot_...` 两条用例直接钉。
             let help = &nodes[11];
             assert!(
                 matches!(help, Node::Submenu { enabled: true, children, .. }
@@ -161,10 +173,12 @@ mod tests {
 
     #[gpui_kit::test]
     fn an_empty_top_slot_is_drawn_greyed_and_never_disappears(cx: &mut TestAppContext) {
-        // `build_inline` 里 `table_empty_top_slot` 那个布尔的唯一证据：它区分两种"孩子为空"——
+        // `build_inline` 里 `table_empty_top_slot` 的合成注册表证据：它区分两种"孩子为空"——
         // 表里空（MainMenu 上照画 + 置灰 + 不消失）与本位无可见后代（照 `hideEmpty` 消失）。
-        // 今天的表没有真空槽（占位槽各带一行「（成员待抄）」），故只能用合成注册表把这条规则
-        // 本身钉住；删掉那个布尔，本条的前半立即红。
+        // 今天的表没有真空槽（占位槽各带一行「（成员待抄）」），故这里只能拿合成注册表把规则
+        // 本身钉住；删掉那个布尔，本条的前半立即红。生产里那个布尔的真实触发点是装配顺序降级
+        // （`mod.rs` 取不到面板注册表 ⇒ 窗口组落空槽），由
+        // `an_empty_top_slot_survives_the_assembly_order_degradation` 走真表钉。
         let empty = Group::new(ActionId::new("EmptyMenu"), "帮助(H)", true, Vec::new());
         cx.update(|cx| {
             let mut registry = action::ActionRegistry::default();
@@ -187,20 +201,52 @@ mod tests {
             else {
                 panic!("空槽该是子菜单");
             };
+            // 这道灰是**内核侧**的：`carrier::to_item`/`to_menus` 把它写成 `Menu::disabled`，
+            // 而 kit 自绘那条路根本不读组上的 `disabled`（库侧事实见 `carrier.rs` 模块文档）
+            // ⇒ 今天载体不会把这个组标题画灰，本条只断内核算得对。
             assert!(!enabled, "没内容的组置灰（rules::group_enabled 只看内容）");
             assert!(children.is_empty(), "空就是空，不垫任何行");
-            // 对照分支：同一个空组换到没有条目的弹层位上就该消失——没有这个布尔放行。
+            // 判别力在 `place` 那一半：把 `table_empty_top_slot` 写成只看表（丢掉
+            // `&& place == Place::MainMenu`），这个空组就会在命令面板位上也照画 ⇒ 本条红。
+            // 对照的另一半（本位无可见后代 ⇒ 整组消失）走真表，见
+            // `the_popup_places_compute_empty_this_slice`。
             assert!(
-                tree(Place::EditorPopup, cx).is_empty(),
-                "本位无可见后代 ⇒ 不进树"
+                tree(Place::ActionSearch, cx).is_empty(),
+                "顶层照画的例外只属于 MainMenu，别泄漏到命令面板位"
             );
         });
     }
 
     #[gpui_kit::test]
+    fn an_empty_top_slot_survives_the_assembly_order_degradation(cx: &mut TestAppContext) {
+        // `table_empty_top_slot` 那个布尔的**生产**触发点：走裸 `crate::action::install`（不调
+        // `app::init`，故没有面板注册表）⇒ `mod.rs` 的降级分支返回 `Vec::new()` ⇒ 窗口组在表里
+        // 就是空的。这正是 `install` 那句"窗口组退化成空槽、与 11·2 的空组照画不消失吻合"在
+        // 载体侧的实现体。删掉那个布尔 ⇒ 常驻条从 12 格变 11 格（`窗口(W)` 整条消失），本条立刻红。
+        // 合成注册表那条用例证的是规则形状，这一条证的是"真表真顺序下它确实在场"。
+        cx.update(crate::action::install);
+        cx.read(|cx| {
+            let nodes = tree(Place::MainMenu, cx);
+            assert_eq!(nodes.len(), 12, "空槽不许从常驻条上消失");
+            let window = nodes
+                .iter()
+                .find(|n| matches!(n, Node::Submenu { title, .. } if title == "窗口(W)"))
+                .expect("窗口组该照画在树上");
+            let Node::Submenu {
+                enabled, children, ..
+            } = window
+            else {
+                panic!("窗口(W) 该是子菜单")
+            };
+            assert!(!enabled, "没内容的组置灰");
+            assert!(children.is_empty(), "空就是空，不垫任何行");
+        });
+    }
+
+    #[gpui_kit::test]
     fn the_window_group_members_carry_the_nine_registered_panel_titles(cx: &mut TestAppContext) {
-        // 11·4 再复审 M3 欠的那半条证据：窗口组成员的**标题**今天只钉过 terminal 一块
-        // （`views.rs` 的 `a_tool_window_entry_is_visible_in_the_bar`），这里补全整表。
+        // 窗口组成员的标题：`views.rs` 的 `a_tool_window_entry_is_visible_in_the_bar` 只钉
+        // terminal 一块，本条钉整表。
         // 期望串逐字取自生产贡献，不是把 `tree()` 算出的值回抄当期望：
         //   项目/提交/结构/构建/问题/通知 —— `src/plugins/platform.rs:34,57,80,106,129,152`
         //   目标 —— `src/plugins/cmake.rs:18`，终端 —— `src/plugins/terminal.rs:18`，
@@ -256,6 +302,10 @@ mod tests {
     #[gpui_kit::test]
     fn separators_are_tided_out_of_the_submenu(cx: &mut TestAppContext) {
         // FileMenu 表里首成员是一个子组、其后紧跟分隔线；不应出现首尾分隔线。
+        // 注意：今天的 `FileMenu` 输入（`catalog.rs:128-179`）本来就无首/尾/连续线，`rules::tidy`
+        // 与产出端第二次整理在这份输入上都无事可做 ⇒ 本条只守"别把线画到头尾"这个形状，
+        // 第二次整理真正存在的理由（裁完可见性才新冒出的相邻线）由
+        // `the_output_side_retides_after_visibility_pruning` 钉。
         cx.update(crate::app::init);
         cx.read(|cx| {
             let nodes = tree(Place::MainMenu, cx);
@@ -276,12 +326,82 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn the_output_side_retides_after_visibility_pruning(cx: &mut TestAppContext) {
+        // `rules::tidy` 的前置条件（"调用方裁完可见性必须在产出端再去一次重"）今天唯一的履行证据。
+        // 造法：三条条目，甲/丙的位集含 MainMenu+ActionSearch，乙只含 MainMenu；
+        // 组 = [甲, Sep, 乙, Sep, 丙]。输入层 `rules::tidy` 对这份序列无事可做（无首尾线、
+        // 无连续线）；在 `Place::ActionSearch` 上算 ⇒ 乙被 `present().visible` 裁掉
+        // ⇒ 剩 [甲, Sep, Sep, 丙]，**两条相邻分隔线**。产出端必须并成一条。
+        let a = ActionId::new("Tide.A");
+        let b = ActionId::new("Tide.B");
+        let c = ActionId::new("Tide.C");
+        cx.update(|cx| {
+            let mut registry = action::ActionRegistry::default();
+            registry.register(
+                a.clone(),
+                Entry::stub("甲", &[Place::MainMenu, Place::ActionSearch]),
+            );
+            registry.register(b.clone(), Entry::stub("乙", &[Place::MainMenu]));
+            registry.register(
+                c.clone(),
+                Entry::stub("丙", &[Place::MainMenu, Place::ActionSearch]),
+            );
+            // `contribute` 返回的是"失败原因"，`None` 才是收下了（同 `mod.rs` 的用例写法）。
+            assert!(
+                registry
+                    .contribute(Group::new(
+                        ActionId::new("TideMenu"),
+                        "整理(T)",
+                        true,
+                        vec![
+                            Member::Action(a),
+                            Member::Separator,
+                            Member::Action(b),
+                            Member::Separator,
+                            Member::Action(c),
+                        ],
+                    ))
+                    .is_none(),
+                "三条都登记过了，这个组该收得下"
+            );
+            cx.set_global(registry);
+        });
+        cx.read(|cx| {
+            // 前提：输入层确实没有首尾/连续线，否则"第二次整理"的功劳会被第一次抢走。
+            let raw = tree(Place::MainMenu, cx);
+            let Node::Submenu { children: full, .. } = &raw[0] else {
+                panic!("整理(T) 该是子菜单，实测: {:?}", names(&raw))
+            };
+            assert_eq!(
+                names(full),
+                vec![
+                    "甲".to_string(),
+                    "|".to_string(),
+                    "乙".to_string(),
+                    "|".to_string(),
+                    "丙".to_string()
+                ],
+                "MainMenu 上三条都在、两条分隔线分开——这条先钉住输入形状"
+            );
+            let nodes = tree(Place::ActionSearch, cx);
+            let Node::Submenu { children, .. } = &nodes[0] else {
+                panic!("整理(T) 该是子菜单，实测: {:?}", names(&nodes))
+            };
+            assert_eq!(
+                names(children),
+                vec!["甲".to_string(), "|".to_string(), "丙".to_string()],
+                "裁掉乙之后那两条相邻分隔线必须并成一条（产出端第二次整理）"
+            );
+        });
+    }
+
+    #[gpui_kit::test]
     fn stubs_and_live_entries_split_the_enabled_flag(cx: &mut TestAppContext) {
         cx.update(crate::app::init);
         cx.read(|cx| {
             let nodes = tree(Place::MainMenu, cx);
             let Node::Submenu { children, .. } = &nodes[0] else {
-                panic!()
+                panic!("文件(F) 该是子菜单，实测: {:?}", names(&nodes))
             };
             let exit = children
                 .iter()
@@ -293,18 +413,49 @@ mod tests {
                 .expect("窗口组");
             // 组自身有内容 ⇒ 可点开；里面的条目按 present 各自决定灰不灰。
             assert!(window_enabled(window));
+            // 另一腿：现算出来的 Live 行必须是 `enabled: true`。把 `build_members` 的
+            // `enabled: p.enabled` 写成常量 `false`，"窗口菜单 9 条点得动"这件本片真正的功能
+            // 增量就零证据了。期望串取自生产 `src/plugins/terminal.rs:18` 的 title「终端」。
+            let Node::Submenu { children, .. } = window else {
+                panic!("窗口(W) 该是子菜单")
+            };
+            assert!(
+                children.iter().any(|n| matches!(n,
+                    Node::Item { title, enabled: true, .. } if title == "终端")),
+                "Live 行在树里必须 enabled:true，否则窗口菜单整条点不动。实测: {:?}",
+                names(children)
+            );
         });
     }
 
     #[gpui_kit::test]
     fn shortcut_only_entries_never_reach_the_tree(cx: &mut TestAppContext) {
+        // `kit:` 这个前缀只存在于 **id** 侧：两条纯键位条目的 title 是「关闭面板」
+        // 「最大化/还原停靠区」（`catalog.rs:108,114`），断顶层标题里没有 `kit:` 会恒真。
+        // 而"不进树"要谈得上，必须**递归**进子菜单收 id——这道闸就是 `build_members` 里
+        // `present().visible` 那一句。
         cx.update(crate::app::init);
         cx.read(|cx| {
-            let nodes = tree(Place::MainMenu, cx);
+            // 先证表里确有这两条，否则"不进树"成了同义反复。
+            let registry = action::ActionRegistry::global(cx);
+            assert!(registry.entry(ActionId::new("kit:ClosePanel")).is_some());
+            assert!(registry.entry(ActionId::new("kit:ToggleZoom")).is_some());
+            fn collect(nodes: &[Node], out: &mut Vec<String>) {
+                for node in nodes {
+                    match node {
+                        Node::Item { id, .. } => out.push(id.as_str().to_string()),
+                        Node::Submenu { children, .. } => collect(children, out),
+                        Node::Separator => {}
+                    }
+                }
+            }
+            let mut ids = Vec::new();
+            collect(&tree(Place::MainMenu, cx), &mut ids);
             assert!(
-                !names(&nodes).iter().any(|n| n.starts_with("kit:")),
-                "纯键位动作不进菜单: {:?}",
-                names(&nodes)
+                !ids.iter().any(|id| id.starts_with("kit:")),
+                "纯键位动作不进菜单，实测 {} 个 id: {:?}",
+                ids.len(),
+                ids
             );
         });
     }
