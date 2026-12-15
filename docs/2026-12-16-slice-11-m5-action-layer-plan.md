@@ -1082,7 +1082,7 @@ pub fn install(cx: &mut App) -> Vec<String> {
     }
 ```
 
-并在文件头 `use crate::dock::{self, panels};` 上方加 `use crate::action;`；`use gpui_kit::{App, KeyBinding, ...}` 里的 `KeyBinding` 若已无人用则一并删掉（clippy `-D warnings` 会报未使用导入）。
+`use crate::action;` 已在切片 11·2 落地时加好（现 `src/app.rs:6`），本片**不要再加、也不要再调一次 `action::install(cx)`**（现 `:90` 已接，重复灌表会让 `register` 对每个 id 出声"动作 id 重复登记"）。删掉那 5 条绑定后会连锁出现四个未使用导入，必须一并清：`gpui_kit::KeyBinding`（`:4`）、`gpui_kit::component::dock::{ClosePanel, ToggleZoom}`（`:2`）、`crate::dock` 的 `self`（`:7`）、`crate::plugin` 的 `PanelName`（`:8`）；`panels::register` 与 `plugin::install/contribute` 仍在用，别误删（clippy `-D warnings` 会替你把关）。
 
 - [ ] **Step 4: 跑三门禁**
 
