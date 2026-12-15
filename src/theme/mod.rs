@@ -105,12 +105,31 @@ pub fn tree(cx: &App) -> &Tree {
 }
 
 /// 编辑区表面令牌：chip 几何、行号与光标行颜色。选择规则同 [`stripe`]。
-#[allow(dead_code)] // Task 2 的编辑区渲染接线前的过渡：令牌层先行，消费点在下一个切片任务。
 pub fn editor(cx: &App) -> &Editor {
     &theme(cx).active.editor
 }
 
-/// 当前主题的三组渲染令牌。`IdeTheme` 不保留转发方法，避免与这里的双入口重复。
+/// 把编辑区实测色注入 gpui-kit 的高亮主题：编辑区底、行号区底、光标行带、代码前景。
+///
+/// `HighlightTheme` 是 `#[non_exhaustive]`（registry.rs:498），跨 crate 不能构造，
+/// 只能 `Arc::make_mut` 就地改字段。必须在 `Theme::change` 与 [`install`] 之后调用
+/// （app::init 里 `sync_overlay_offsets` 旁边）——换主题会重写 `highlight_theme`，
+/// 早改等于白改。走 `Theme::update` 而不是 `global_mut`：前者同步 base 层并刷新
+/// 已开窗口的主题快照（component/theme/mod.rs:308）。
+pub fn apply_editor_surface(cx: &mut App) {
+    let caret_row_bg = editor(cx).caret_row_bg;
+    let code_text = editor(cx).code_text;
+    let panel_bg = header(cx).panel_background;
+    gpui_kit::component::Theme::update(cx, |theme| {
+        let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
+        style.editor_background = Some(panel_bg);
+        style.editor_gutter_background = Some(panel_bg);
+        style.editor_active_line = Some(caret_row_bg);
+        style.editor_foreground = Some(code_text);
+    });
+}
+
+/// 当前主题的五组渲染令牌。`IdeTheme` 不保留转发方法，避免与这里的双入口重复。
 #[cfg(test)]
 struct RenderTokens<'a>(&'a IdeTheme);
 

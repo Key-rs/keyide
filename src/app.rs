@@ -72,6 +72,8 @@ pub fn init(cx: &mut App) {
     }
     // 也要在 `Theme::change` 之后：那次切换会把浮层边距还原成库默认值。
     sync_overlay_offsets(cx);
+    // 编辑区实测色注入高亮主题：同样要在 Theme::change 之后（切片 8c）。
+    crate::theme::apply_editor_surface(cx);
     // 插件先装、核心贡献后写：注册表必须在 `panels::register` 之前成形。
     // 失败只记账并出声，不打断启动——但不许静默吞掉（CONVENTIONS §4）。
     for failure in plugin::install(plugins::BUILTIN_PLUGINS, cx) {

@@ -40,16 +40,16 @@ const FOLDER_OUTLINE: &[u8] = br##"<!-- Copyright 2000-2022 JetBrains s.r.o. and
 /// Rust 文件图标：逐字节取自 CLion `plugins/intellij-rust/lib/intellij.rustrover.light.base.jar`
 /// 的 `icons/expui/rustFile_dark.svg`（提取脚本与出处见 `tools/extract-platform-icons.py`）。
 /// 单色资产（fill #C77D55），掩模染色即可；随插件分发原样再分发。
-const RUST_FILE: &[u8] = include_bytes!("../assets/icons/rustFile_dark.svg");
+pub(crate) const RUST_FILE: &[u8] = include_bytes!("../assets/icons/rustFile_dark.svg");
 
 /// 资产自带色：文件夹原图的 fill #43454A / stroke #CED0D6，rust 文件原图的 fill #C77D55。
 /// GPUI 掩模丢弃 SVG 原色，这三个值只能在渲染侧逐层带回来。它们不进主题表：
 /// 是图标资产的属性而不是主题的键（第 15 档的判据同"本体出处"那条）。
 const FOLDER_BODY_COLOR: &str = "#43454A";
 const FOLDER_OUTLINE_COLOR: &str = "#CED0D6";
-const RUST_FILE_COLOR: &str = "#C77D55";
+pub(crate) const RUST_FILE_COLOR: &str = "#C77D55";
 
-fn art(hex: &str) -> Hsla {
+pub(crate) fn art(hex: &str) -> Hsla {
     try_parse_color(hex).expect("资产自带色必须是合法 hex 字面量")
 }
 

@@ -449,66 +449,10 @@ pub const TAB_ID: &str = "panel-header-tab";
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dock::panels;
+    use crate::dock::test_harness::{open, open_in};
     use crate::plugin::PanelName;
-    use gpui_kit::component::dock::{DockArea, DockLayout, DockSkin};
+    use gpui_kit::TestAppContext;
     use gpui_kit::test::TestWindowExt;
-    use gpui_kit::{
-        AnyWindowHandle, Context, Entity, ParentElement, Render, Styled, TestAppContext, px, size,
-    };
-
-    /// 只装停靠区的最小窗口。生产入口是 `Workspace`，但它要读存档、建 OS 窗口，
-    /// 渲染契约只需要"一个戴着本皮肤的 DockArea 在窗口里画过一帧"。
-    struct Harness {
-        area: Entity<DockArea>,
-    }
-
-    impl Render for Harness {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(self.area.clone())
-        }
-    }
-
-    /// 开一扇 900×600 的无头窗口，把 `names` 排进**指定区域**的一个标签组。
-    ///
-    /// 底线那条契约按区域分叉（`anchor == BOTTOM` 是第一条件），所以夹具必须能把面板放进
-    /// 左栏、右栏和下栏，而不只是中心区。`set_dock` 自己会把 `Center` 转给 `set_center`。
-    fn open_in(
-        cx: &mut TestAppContext,
-        placement: DockPlacement,
-        names: &[PanelName],
-    ) -> AnyWindowHandle {
-        cx.update(crate::app::init);
-        let mut area = None;
-        let window = cx.open_window(size(px(900.), px(600.)), |window, cx| {
-            let this = cx.new(|cx| {
-                let skin = DockSkin::new(cx);
-                let weak = cx.weak_entity();
-                DockArea::new(
-                    "main",
-                    Some(crate::dock::persistence::LAYOUT_VERSION),
-                    window,
-                    cx,
-                )
-                .with_renderer(Rc::new(KeyideDock::new(skin, weak)))
-            });
-            let layout = names.iter().fold(DockLayout::tabs(), |layout, name| {
-                let view = panels::handle(*name, cx).expect("夹具里的面板名必须已注册");
-                layout.panel_view(view, cx)
-            });
-            this.update(cx, |this, cx| this.set_dock(placement, layout, window, cx));
-            area = Some(this);
-            Harness {
-                area: area.take().expect("上面刚建好"),
-            }
-        });
-        window.into()
-    }
-
-    /// 面板放进中心区，其余同 [`open_in`]。
-    fn open(cx: &mut TestAppContext, names: &[PanelName]) -> AnyWindowHandle {
-        open_in(cx, DockPlacement::Center, names)
-    }
 
     #[gpui_kit::test]
     fn the_header_band_takes_the_theme_height_not_the_library_thirty(cx: &mut TestAppContext) {

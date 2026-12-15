@@ -15,6 +15,7 @@ use gpui_kit::{
     ParentElement as _, ReadGlobal as _, Render, SharedString, Styled as _, Window, div,
 };
 
+use crate::dock::editor;
 use crate::dock::tree;
 use crate::plugin::{PanelFactory, PanelFacts, PanelName, Registry, ToolWindowContribution};
 
@@ -38,7 +39,7 @@ pub fn editor_contribution() -> ToolWindowContribution {
         split: false,
         order: 0,
         plugin: "core",
-        factory: placeholder_factory(facts),
+        factory: editor_factory(facts),
     }
 }
 
@@ -53,6 +54,11 @@ pub fn placeholder_factory(facts: PanelFacts) -> PanelFactory {
 /// 项目树面板工厂（切片 8b 的真实内容）。
 pub fn project_tree_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |cx| panel_handle(cx.new(move |cx| tree::ProjectTreePanel::new(facts, cx))))
+}
+
+/// 编辑区面板工厂（切片 8c 的真实内容）。
+pub fn editor_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |cx| panel_handle(cx.new(move |cx| editor::EditorPanel::new(facts, cx))))
 }
 
 /// 名称注册：恢复存档时按 `panel_name` 找回面板类型。

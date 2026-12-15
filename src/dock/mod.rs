@@ -3,11 +3,14 @@
 //! 子模块各对一个变更理由负责，依赖方向是 `layout → panels`、`layout → persistence`、
 //! `locator → layout`，不得反向，也不得引用 `workspace` 或 `chrome`。
 
+pub mod editor;
 pub mod layout;
 pub mod locator;
 pub mod panels;
 pub mod persistence;
 pub mod skin;
+#[cfg(test)]
+mod test_harness;
 pub mod tree;
 
 use gpui_kit::Action;
