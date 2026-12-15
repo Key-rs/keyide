@@ -89,7 +89,7 @@ pub fn init(cx: &mut App) {
     action::install(cx);
 
     // 键位表接管派发（切片 11·3）。
-    // `action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（现 src/app.rs:90），
+    // `action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（现 src/app.rs:89），
     // 这里只再装键位——顺序要求：必须在 `plugin::install` 之后，11·4 起视图组条目要从面板注册表生成。
     for failure in action::keymap::install(cx) {
         eprintln!("keyide: 键位登记失败: {failure}");
