@@ -1507,6 +1507,29 @@ git commit -m "feat(keyide): 窗口菜单成员改由面板注册表现算（切
 所以不会碰它；真会碰它的是本片：载体层如果为了菜单展示再绑一次 alt 系列键（或在 `AppMenuBar` 的 key context 里塞同键动作），
 这条用例就先红。红了不要放宽断言，按"重复绑定"查真因。
 
+**2026-12-16 派工前体检（控制者逐条对库源码核过，实现者不必再验，但要在报告里确认按此落地）**：
+
+1. `rules::tidy(members: &[Member]) -> Vec<&Member>`（`src/action/rules.rs:17`）返回的是**引用**。
+   下面 Step 3 的 `rules::tidy(members).into_iter().flat_map(|member| …)` 里 `member` 是 `&Member`，
+   match 用默认绑定模式即可：`Member::Group(child)` 绑到 `&Group`，正好喂 `build_inline(child, …)`。
+   **不许**为了拿 owned 去 `.cloned()`（那是把整棵子树白克隆一遍），也不许改 `tidy` 的签名。
+2. `Menu` / `MenuItem` 无 `Clone`、`Menu::owned(self)` 消耗 self —— 已就地改掉 Step 3 的 `menus.clone()`，见那里。
+3. 库侧签名锚点（都对过原文）：`AppMenuBar::new(cx: &mut App) -> Entity<Self>`（gpui-kit
+   `crates/component/src/menu/app_menu_bar.rs:37`）、`reload(&mut self, cx: &mut Context<Self>)`（`:51`，
+   所以 `bar.update(cx, |bar, cx| bar.reload(cx))` 是对的）、`GlobalState::global_mut(&mut App) -> &mut Self`
+   （`crates/base/src/global_state.rs:99`）、`set_app_menus(Vec<OwnedMenu>)`（`:139`）、`app_menus() -> &[OwnedMenu]`（`:134`）、
+   `App::set_menus(&self, impl IntoIterator<Item = Menu>)`（gpui-0.3.0 `src/app.rs:3164`）。
+   导入路径：`gpui_kit::component::menu::AppMenuBar`（`crates/component/src/lib.rs:64` + `menu/mod.rs:9`）、
+   `gpui_kit::component::GlobalState`；`Menu`/`MenuItem`/`Entity`/`App` 走 `gpui_kit::`（`crates/kit/src/lib.rs:104` 的 `pub use ::gpui::*`）。
+4. `title_bar(...)` 全仓**只有一个调用点**：`src/workspace.rs:263`。Step 3 末尾的"整文件替换"已对过
+   现有 `src/chrome/title_bar.rs`（1-21 行，函数体一致），不会打掉别的东西。
+5. **allow 交回**：本片是这些缝的真读者。装完载体后重数 `src/action/**` 的真实
+   `#[allow(dead_code)]`（11·4 收官基线 **9**：`mod.rs:46,60,80,170,192,242` + `rules.rs:16,35,54`），
+   凡本次接上生产读点的**必须摘掉**（`Place`、`Kind::make`、`Presentation`、`groups()`、`present()`、`tidy`、
+   `group_enabled` 都在此列），摘不掉的（`Entry::icon` 留给切片 12）在注释里写清留给谁。
+   红线仍是**只降不升**：`tree.rs` 顶部若确需为 `Node` 的两个 `icon` 格放行，只挂**一条**、
+   并且要相应地从别处摘掉，使总数 **≤ 9**；报告里逐条列"摘了哪几处、为什么"。
+
 **Interfaces:**
 - Consumes: `ActionRegistry::groups()`、`Entry`、`rules::{tidy, group_enabled}`、`present`、`Unimplemented`
 - Produces:
@@ -1543,6 +1566,16 @@ mod tests {
             assert_eq!(nodes.len(), 12);
             assert_eq!(names(&nodes)[0], "文件(F)");
             assert_eq!(names(&nodes)[11], "帮助(H)");
+            // 新产出规则的另一半（见 Step 3 `build_inline`）：`catalog.rs:181-202` 那 10 个
+            // `placeholder()` 顶层槽位表里就没写孩子，它们在常驻条上必须"照画 + 置灰 + 不消失"。
+            // 不钉这一条，`table_empty_top_slot` 那个布尔就能被随手删掉而全绿——只有本条区分
+            // "表里空"（照画）与"本位无可见后代"（消失）。
+            let help = &nodes[11];
+            assert!(
+                matches!(help, Node::Submenu { enabled: false, children, .. } if children.is_empty()),
+                "顶层空槽该照画且置灰，实测: {:?}",
+                names(std::slice::from_ref(help))
+            );
         });
     }
 
@@ -1680,7 +1713,20 @@ fn build_group(group: &Group, place: Place, cx: &App) -> Node {
 /// `FileOpenGroup` / `FileMainSettingsGroup` 走后者，界面上才是"打开…/设置…都是平铺行"。
 fn build_inline(group: &Group, place: Place, cx: &App) -> Vec<Node> {
     if group.popup {
-        vec![build_group(group, place, cx)]
+        let node = build_group(group, place, cx);
+        // 2026-12-16 派工前体检补的产出规则。原计划这里无条件 `vec![node]`，那样
+        // `tree(Place::EditorPopup)` 会吐出 12 个空壳子菜单，Step 1 的
+        // `the_popup_places_compute_empty_this_slice`（断 `is_empty()`）与实现自相矛盾。
+        // 规则本身是平台那条：`ActionUpdater.kt:470-500` 的 `hideEmpty` —— 本位下没有任何
+        // 可见后代的 popup 组不进树（`rules.rs:40-56` 记着这条"故意暂不译"的差形，本片就是落点）。
+        // 唯一的"照画"例外是 spec §1 的顶层空槽：`catalog.rs:181-202` 有 10 组走 `placeholder()`，
+        // 表里根本没写孩子，它们在常驻条上必须照画、置灰、不消失。
+        let table_empty_top_slot = group.children.is_empty() && place == Place::MainMenu;
+        if node.children.is_empty() && !table_empty_top_slot {
+            Vec::new()
+        } else {
+            vec![node]
+        }
     } else {
         build_members(&group.children, place, cx)
     }
@@ -1811,10 +1857,14 @@ pub fn install_bar(cx: &mut App) -> Entity<AppMenuBar> {
 /// 载体不需要知道为什么变，内核也不需要知道谁在消费它。
 pub fn refresh(cx: &mut App, bar: &Entity<AppMenuBar>) {
     let nodes = crate::action::tree::tree(crate::action::Place::MainMenu, cx);
-    let menus = to_menus(&nodes, cx);
     // 原生菜单那条路（macOS）与 kit 自绘读的那份快照都要喂齐，别留一半新一半旧。
-    cx.set_menus(menus.clone());
-    GlobalState::global_mut(cx).set_app_menus(menus.into_iter().map(|m| m.owned()).collect());
+    // 2026-12-16 派工前体检改的一行：原计划写 `cx.set_menus(menus.clone())`，**编译不过**——
+    // `Menu` 与 `MenuItem` 在 gpui-0.3.0 都没有 `Clone`（`src/platform/app_menu.rs:3-13`、`:76-97`，
+    // `MenuItem::Action` 那格装的是 `Box<dyn Action>`），而 `Menu::owned(self)` 消耗 self（`:38-44`）。
+    // 于是投影两次：`to_menus` 是纯函数，两次只是把 `Kind::Live.make` 跑两遍，没有别的副作用。
+    cx.set_menus(to_menus(&nodes, cx));
+    let owned: Vec<_> = to_menus(&nodes, cx).into_iter().map(|m| m.owned()).collect();
+    GlobalState::global_mut(cx).set_app_menus(owned);
     bar.update(cx, |bar, cx| bar.reload(cx));
 }
 ```
