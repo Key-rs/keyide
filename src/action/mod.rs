@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
 
+pub mod catalog;
 pub mod rules;
 
 /// 三条译形规则的模块根出口。11·5 的树实际按 `crate::action::rules::tidy` 调用，
@@ -24,11 +25,9 @@ pub use rules::{group_enabled, has_content, tidy};
 /// 动作主键。spec §4 原写 `&'static str`，落地改 `SharedString`（文末「对 spec 的修正」第 1 条）：
 /// `Activate<Id去空格>ToolWindow` 是运行时按面板名拼出来的，裸静态串闭不了这个长度。
 /// 构造点：11·2 抄表的全部行，与 11·4 运行时拼出来的视图组 id。
-#[allow(dead_code)] // 缝留给 11·2
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct ActionId(pub SharedString);
 
-#[allow(dead_code)] // 缝留给 11·2 抄表与 11·5 投影
 impl ActionId {
     pub fn new(name: impl Into<SharedString>) -> Self {
         Self(name.into())
@@ -56,7 +55,7 @@ pub enum Place {
 }
 
 /// 条目怎么产出动作值。11·5 的载体层按 `Kind` 决定菜单项是灰的还是可派发的。
-#[allow(dead_code)] // 缝留给 11·2 抄表与 11·5 派发
+#[allow(dead_code)] // 缝留给 11·5 派发：`make` 这格 11·2 只写不读
 #[derive(Clone)]
 pub enum Kind {
     /// `Rc<dyn Fn>` 而非 spec 写的裸 `fn` 指针：裸指针闭不了数据，而 11·4 的视图组条目
@@ -70,7 +69,6 @@ pub enum Kind {
 }
 
 /// 注册表里的一行。构造点：11·2 抄表逐条 `Entry::stub/live/shortcut_only`。
-#[allow(dead_code)] // 缝留给 11·2
 #[derive(Clone)]
 pub struct Entry {
     pub text: SharedString,
@@ -83,7 +81,6 @@ pub struct Entry {
     pub kind: Kind,
 }
 
-#[allow(dead_code)] // 缝留给 11·2 抄表（`shortcut_only` 另见 11·3 键位表）
 impl Entry {
     pub fn stub(text: impl Into<SharedString>, places: &'static [Place]) -> Self {
         Self {
@@ -127,7 +124,6 @@ impl Entry {
 }
 
 /// 组树的成员。构造点：11·2 抄表写出的每一行。
-#[allow(dead_code)] // 缝留给 11·2
 #[derive(Clone, Debug, PartialEq)]
 pub enum Member {
     Action(ActionId),
@@ -137,7 +133,6 @@ pub enum Member {
 
 /// 一组。构造点：11·2 的顶层 12 组与 `FileMenu` 子树，11·4 追加的视图组；
 /// `title` 与 `popup` 两格本片只写不读，读点是 11·5 的 `tree()` 投影。
-#[allow(dead_code)] // 缝留给 11·2 构造、11·5 读 title/popup
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub id: ActionId,
@@ -147,7 +142,6 @@ pub struct Group {
     pub children: Vec<Member>,
 }
 
-#[allow(dead_code)] // 缝留给 11·2 抄表与 11·4 视图组
 impl Group {
     pub fn new(
         id: ActionId,
@@ -180,7 +174,6 @@ pub struct Presentation {
 }
 
 /// 全局动作表。11·2 在 `app::init` 里 `set_global` 填好的那份，11·5 只读。
-#[allow(dead_code)] // 缝留给 11·2 登记、11·5 读取
 #[derive(Default)]
 pub struct ActionRegistry {
     entries: HashMap<ActionId, Entry>,
@@ -189,12 +182,12 @@ pub struct ActionRegistry {
 
 impl Global for ActionRegistry {}
 
-#[allow(dead_code)] // 缝留给 11·2 的 register/contribute 与 11·5 的 groups/entry
 impl ActionRegistry {
     pub fn entry(&self, id: ActionId) -> Option<&Entry> {
         self.entries.get(&id)
     }
 
+    #[allow(dead_code)] // 缝留给 11·5 的顶层投影：这一片只有测试读，登记方不读
     pub fn groups(&self) -> &[Group] {
         &self.top_level
     }
@@ -222,8 +215,7 @@ impl ActionRegistry {
     }
 }
 
-/// 只服务 `ActionRegistry::contribute`，随它一起放行。
-#[allow(dead_code)] // 缝留给 11·2
+/// 只服务 `ActionRegistry::contribute`：11·2 的 `install` 挂每组时逐棵走它。
 fn first_unknown(group: &Group, entries: &HashMap<ActionId, Entry>) -> Option<ActionId> {
     for member in &group.children {
         match member {
@@ -259,6 +251,31 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation {
             enabled: entry.enabled(cx),
             visible: entry.places.contains(&place),
         },
+    }
+}
+
+/// 建表。装配顺序：条目先注册、组后挂（`contribute` 要校验子项 id 存在）。
+///
+/// 调用点在 `app::init`：必须在 `plugin::install` 之后，窗口组的成员才拿得到
+/// 面板注册表（见 `src/app.rs:78-86` 的既有顺序注释，spec §5.1）。失败逐条
+/// `eprintln!` 出声，不许静默吞掉（CONVENTIONS §4）。
+pub fn install(cx: &mut App) {
+    let mut registry = ActionRegistry::default();
+    let mut failures = Vec::new();
+    for (entry_id, entry) in catalog::entries() {
+        if let Some(failure) = registry.register(entry_id, entry) {
+            failures.push(failure);
+        }
+    }
+    // 窗口组的成员切片 11·4 起由面板注册表注入；这一片先给空槽，槽位序不变。
+    for group in catalog::top_level(Vec::new()) {
+        if let Some(failure) = registry.contribute(group) {
+            failures.push(failure);
+        }
+    }
+    cx.set_global(registry);
+    for failure in failures {
+        eprintln!("keyide: 动作表登记失败: {failure}");
     }
 }
 

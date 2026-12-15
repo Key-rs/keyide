@@ -3,6 +3,7 @@ use gpui_kit::component::dock::{ClosePanel, ToggleZoom};
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, KeyBinding, Pixels, Size, WindowOptions, px};
 
+use crate::action;
 use crate::dock::{self, panels};
 use crate::plugin::{self, PanelName};
 use crate::plugins;
@@ -83,6 +84,10 @@ pub fn init(cx: &mut App) {
         eprintln!("keyide: 核心面板注册失败: {failure}");
     }
     panels::register(cx);
+
+    // 动作表在注册表成形之后灌：窗口组那格的成员从切片 11·4 起由面板注册表现算（spec §5.1）。
+    // 这一片只建表、还没有载体读它——`present()` 的读点在 11·5，故表错了只出声、不改画面。
+    action::install(cx);
 
     cx.bind_keys(vec![
         KeyBinding::new("ctrl-w", ClosePanel, None),
