@@ -1563,7 +1563,8 @@ git commit -m "feat(keyide): 窗口菜单成员改由面板注册表现算（切
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::action::{self, ActionId, Place};
+    // `Entry` 是 11·5 复审后新加的（合成注册表那两条用例要造条目）；`ActionRegistry` 走 `action::` 前缀。
+    use crate::action::{self, ActionId, Entry, Place};
     use gpui_kit::TestAppContext;
 
     fn names(nodes: &[Node]) -> Vec<String> {
@@ -1620,11 +1621,81 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn the_output_side_retides_after_visibility_pruning(cx: &mut TestAppContext) {
+        // 11·5 复审 I-3 补的前向修正：上面那条在今天的表上**不可能失败**（`FileMenu` 首成员是子组、
+        // 尾成员是 `Exit`、内部无连续分隔线，`rules::tidy` 与产出端第二次整理都无事可做）。
+        // 而 `rules.rs:11-15` 把"调用方裁完可见性必须在产出端再去一次重"写成 `tidy` 的**前置条件**，
+        // 本片是第一个接这条前置条件的调用方——不合成一份"裁完才出现连续分隔线"的输入，
+        // `tree.rs` 的第二次整理整段删掉也全绿。
+        // 造法：两条条目，A 的位集含 MainMenu+ActionSearch，B 只含 MainMenu；组 = [Sep, A, Sep, B, Sep]。
+        // 在 `Place::ActionSearch` 上算 ⇒ B 被 `present().visible` 裁掉 ⇒ 剩 [Sep, A, Sep, Sep]，
+        // 产出端必须并尾、去首，得到 [A]。
+        let a = ActionId::new("Tide.A");
+        let b = ActionId::new("Tide.B");
+        cx.update(|cx| {
+            let mut registry = action::ActionRegistry::default();
+            registry.register(a.clone(), Entry::stub("甲", &[Place::MainMenu, Place::ActionSearch]));
+            registry.register(b.clone(), Entry::stub("乙", &[Place::MainMenu]));
+            registry
+                .contribute(Group::new(
+                    ActionId::new("TideMenu"),
+                    "整理(T)",
+                    true,
+                    vec![
+                        Member::Separator,
+                        Member::Action(a),
+                        Member::Separator,
+                        Member::Action(b),
+                        Member::Separator,
+                    ],
+                ))
+                .unwrap();
+            cx.set_global(registry);
+        });
+        cx.read(|cx| {
+            let nodes = tree(Place::ActionSearch, cx);
+            let Node::Submenu { children, .. } = &nodes[0] else {
+                panic!("整理(T) 该是子菜单，实测: {:?}", names(&nodes))
+            };
+            assert_eq!(names(children), vec!["甲".to_string()], "裁掉乙之后首尾与连续分隔线都要并掉");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn an_empty_top_slot_survives_the_assembly_order_degradation(cx: &mut TestAppContext) {
+        // 11·5 复审 M-3/M-4 的前向修正：`build_inline` 里 `table_empty_top_slot` 那个布尔
+        // **有**生产触发点——`mod.rs` 取不到面板注册表时返回 `Vec::new()`，窗口组就变成表里空的槽。
+        // 今天只有合成注册表证过它，而对照腿（换 `EditorPopup` 算一次空树）不具判别力：
+        // 布尔自带 `&& place == Place::MainMenu`，删掉它 `EditorPopup` 那侧行为一字不变。
+        // 走**裸 `action::install`**（不调 `app::init`，故没有面板注册表）把这条降级后果钉在树上：
+        // 删掉布尔 ⇒ 常驻条从 12 格变 11 格（窗口整条消失），本条立刻红。
+        cx.update(crate::action::install);
+        cx.read(|cx| {
+            let nodes = tree(Place::MainMenu, cx);
+            assert_eq!(nodes.len(), 12, "空槽不许从常驻条上消失");
+            let window = nodes
+                .iter()
+                .find(|n| matches!(n, Node::Submenu { title, .. } if title == "窗口(W)"))
+                .expect("窗口组该照画在树上");
+            let Node::Submenu {
+                enabled, children, ..
+            } = window
+            else {
+                panic!("窗口(W) 该是子菜单")
+            };
+            assert!(!enabled, "没内容的组置灰");
+            assert!(children.is_empty(), "空就是空，不垫任何行");
+        });
+    }
+
+    #[gpui_kit::test]
     fn stubs_and_live_entries_split_the_enabled_flag(cx: &mut TestAppContext) {
         cx.update(crate::app::init);
         cx.read(|cx| {
             let nodes = tree(Place::MainMenu, cx);
-            let Node::Submenu { children, .. } = &nodes[0] else { panic!() };
+            let Node::Submenu { children, .. } = &nodes[0] else {
+                panic!("文件(F) 该是子菜单，实测: {:?}", names(&nodes))
+            };
             let exit = children.iter().find_map(|n| match n {
                 Node::Item { id, .. } if id.as_str() == "Exit" => Some(n),
                 _ => None,
@@ -1633,18 +1704,48 @@ mod tests {
             let window = nodes.iter().find(|n| matches!(n, Node::Submenu { title, .. } if title == "窗口(W)")).expect("窗口组");
             // 组自身有内容 ⇒ 可点开；里面的条目按 present 各自决定灰不灰。
             assert!(window_enabled(window));
+            // 11·5 复审 I-2 补的前向修正：全片原本**没有任何一处**断过 `Node::Item { enabled: true }`
+            // ——把 `tree.rs` 的 `enabled: p.enabled` 写成常量 `false` 也全绿，"现算的 9 条窗口条目点得动"
+            // 这件本片真正的功能增量零证据。期望串取自生产 `src/plugins/terminal.rs:18` 的 title「终端」。
+            let Node::Submenu { children, .. } = window else {
+                panic!("窗口(W) 该是子菜单")
+            };
+            assert!(
+                children.iter().any(|n| matches!(n,
+                    Node::Item { title, enabled: true, .. } if title == "终端")),
+                "Live 行在树里必须 enabled:true，否则窗口菜单整条点不动。实测: {:?}",
+                names(children)
+            );
         });
     }
 
     #[gpui_kit::test]
     fn shortcut_only_entries_never_reach_the_tree(cx: &mut TestAppContext) {
+        // 11·5 复审 I-1 的前向修正：原写法断的是 `names()`（取 `title`、且不递归），而两条 kit 行的
+        // title 是「关闭面板」「最大化/还原停靠区」（`catalog.rs:108,114`），永远不可能以 `kit:` 开头
+        // ⇒ 恒真、零证据。`kit:` 只存在于 **id** 侧，且必须**递归**进子菜单才谈得上"不进树"。
         cx.update(crate::app::init);
         cx.read(|cx| {
-            let nodes = tree(Place::MainMenu, cx);
+            // 先证表里确有这两条，否则"不进树"成了同义反复。
+            let registry = action::ActionRegistry::global(cx);
+            assert!(registry.entry(ActionId::new("kit:ClosePanel")).is_some());
+            assert!(registry.entry(ActionId::new("kit:ToggleZoom")).is_some());
+            fn collect(nodes: &[Node], out: &mut Vec<String>) {
+                for node in nodes {
+                    match node {
+                        Node::Item { id, .. } => out.push(id.as_str().to_string()),
+                        Node::Submenu { children, .. } => collect(children, out),
+                        Node::Separator => {}
+                    }
+                }
+            }
+            let mut ids = Vec::new();
+            collect(&tree(Place::MainMenu, cx), &mut ids);
             assert!(
-                !names(&nodes).iter().any(|n| n.starts_with("kit:")),
-                "纯键位动作不进菜单: {:?}",
-                names(&nodes)
+                !ids.iter().any(|id| id.starts_with("kit:")),
+                "纯键位动作不进菜单，实测 {} 个 id: {:?}",
+                ids.len(),
+                ids
             );
         });
     }
@@ -1925,11 +2026,138 @@ mod tests {
             assert_eq!(names.len(), 12);
             assert_eq!(names[0], "文件(F)");
             assert_eq!(names[10], "窗口(W)");
+            // 11·5 复审 I-4 补的前向修正：`refresh` 写了**两条**路（`cx.set_menus` 给原生菜单那条，
+            // `set_app_menus` 给 kit 自绘读的快照），而 `carrier.rs:82-86` 的整段注释讲的就是
+            // "两条都要喂齐，别留一半新一半旧"——原用例只读了快照那一半，`set_menus` 那一写零断言。
+            // 通道是现成的：`App::get_menus()`（gpui-0.3.0 `src/app.rs:3170`），测试后端
+            // `src/platform/test/platform.rs:756-761` 的 `set_menus` 真把 `Vec<OwnedMenu>` 存下来、
+            // `get_menus` 原样返回。任务书只封了 `window.find("app-menu-bar")`，没封这条。
+            let native: Vec<String> = cx
+                .get_menus()
+                .expect("set_menus 写过就该读得到")
+                .iter()
+                .map(|m| m.name.to_string())
+                .collect();
+            assert_eq!(native, names, "两条通路喂的必须是同一份内容");
             drop(bar);
         });
     }
+
+    #[gpui_kit::test]
+    fn refresh_recomputes_from_the_registry_after_a_state_change(cx: &mut TestAppContext) {
+        // 11·5 复审 I-4 的第二腿：`refresh` 的对外承诺是"状态变更即重算"，而生产里它只在
+        // `install_bar` 内部被调过一次（那次内容必然还是初值）。这条把承诺变成断言：
+        // 建条之后换一份只含 1 组的 `ActionRegistry`，再 `refresh`，快照与原生两边都得跟上。
+        cx.update(crate::app::init);
+        cx.update(|cx| {
+            let bar = install_bar(cx);
+            assert_eq!(GlobalState::global(cx).app_menus().len(), 12);
+            let mut registry = ActionRegistry::default();
+            registry
+                .contribute(Group::new(
+                    ActionId::new("SoloMenu"),
+                    "唯一(U)",
+                    true,
+                    Vec::new(),
+                ))
+                .unwrap();
+            cx.set_global(registry);
+            refresh(cx, &bar);
+            let names: Vec<String> = GlobalState::global(cx)
+                .app_menus()
+                .iter()
+                .map(|m| m.name.to_string())
+                .collect();
+            assert_eq!(names, vec!["唯一(U)".to_string()], "refresh 必须重算，不能吃初值");
+            let native: Vec<String> = cx
+                .get_menus()
+                .expect("原生那条路也得跟着重算")
+                .iter()
+                .map(|m| m.name.to_string())
+                .collect();
+            assert_eq!(native, names, "重算之后两边仍须一致");
+            drop(bar);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_nested_submenu_projects_to_a_submenu_item(cx: &mut TestAppContext) {
+        // 11·5 复审 M-5 补的：`to_item` 的 `Node::Submenu` 分支（`carrier.rs:36-45`）在今天的表上
+        // **永远走不到**（`catalog.rs:13-21` 把 popup 子组建成了 `Member::Action`），所以"三级菜单"
+        // 的投影形状零覆盖，而切片 12 的 File 子树正要吃它。合成一棵三层树证形状，不靠生产表。
+        cx.update(crate::app::init);
+        let menus = cx.read(|cx| {
+            to_menus(
+                &[Node::Submenu {
+                    id: ActionId::new("L1"),
+                    title: "一层".into(),
+                    icon: None,
+                    enabled: true,
+                    children: vec![Node::Submenu {
+                        id: ActionId::new("L2"),
+                        title: "二层".into(),
+                        icon: None,
+                        enabled: false,
+                        children: vec![Node::Item {
+                            id: ActionId::new("L3"),
+                            title: "三层".into(),
+                            icon: None,
+                            enabled: true,
+                        }],
+                    }],
+                }],
+                cx,
+            )
+        });
+        let MenuItem::Submenu(inner) = &menus[0].items[0] else {
+            panic!("二层该投影成 MenuItem::Submenu");
+        };
+        assert_eq!(inner.name, "二层");
+        assert!(inner.disabled, "enabled:false 该投影成 disabled:true");
+        let MenuItem::Action { name, disabled, .. } = &inner.items[0] else {
+            panic!("三层该投影成 MenuItem::Action");
+        };
+        assert_eq!(name, "三层");
+        assert!(!disabled);
+    }
 }
 ```
+
+**11·5 复审后追加的四处小改（都在本片，别留到 11·6）**：
+
+> 上面三条新 carrier 用例要 `ActionId`/`Group`/`Member` 进 `src/action/carrier.rs` 的测试模块
+> （`use crate::action::{ActionId, Group, Member};`；`ActionRegistry`、`MenuItem`、`GlobalState`、
+> `Menu`、`refresh` 已在文件头或 `super::*` 里）。按编译器提示补，**不要**为此改生产 import 的形状。
+
+1. **I-5 库侧差形必须记档**（这条最硬）。复审官逐字读了库，控制者已复核：
+   `crates/component/src/menu/app_menu_bar.rs` **全文 0 次出现 `disabled`**（顶层 12 个组标题不灰）；
+   `crates/component/src/menu/popup_menu.rs:122-129` 的 `submenu()` 构造时**写死 `disabled: false`**，
+   `:914-917` 把 `OwnedMenuItem::Submenu` 交给它时丢掉了 `submenu.disabled`（嵌套组标题也不灰）；
+   只有叶子 `OwnedMenuItem::Action` 的 `disabled` 被接住（`:895-904`）。
+   ⇒ spec §1"空组 disable 而非消失"与 §5"空组置灰不消失"在**组这一级只实现了"不消失"**。
+   今天画面看不出来（12 个顶层组全有内容 ⇒ `enabled` 全 true），不是现行 bug，但**必须写进
+   `carrier.rs` 模块文档**（库侧事实 + 两个 path:line），并在 `tree.rs` 那条 `assert!(!enabled, ...)`
+   旁点明"这是内核侧的灰，载体今天不把它画出来"。库只读，没有别的合法通路；不改代码。
+   同时登记为切片 12 的库侧议题（`docs/…-m5-action-layer-design.md` 的留缝清单由 11·6 落）。
+2. **M-6**：`the_projection_keeps_every_stub_disabled` 名字里的 "every" 今天只查了 `退出(X)` 一行。
+   改成数 `FileMenu` 里 `disabled == true` 的**行数**并钉死——期望值自己从 `src/action/catalog.rs`
+   的 `FileMenu` 构造块数出来（写清行号范围），不要凭记忆，也不要从被测函数回算。
+3. **M-7**：`Kind::Live` 的文档（`src/action/mod.rs:59-71`）补一句契约——"`make()` 必须是纯构造：
+   同一条目在一次 `refresh` 里可能被调用多次（`carrier::refresh` 投影两次）"。复审官核过今天三个
+   `make` 闭包确实只装箱、零副作用，但类型 `Rc<dyn Fn() -> Box<dyn Action>>` 不禁副作用，
+   这句契约把未证前提换成显式约定。
+4. **M-5 的另一半（顶层不变式）**：`tree.rs` 补一腿
+   `assert!(nodes.iter().all(|n| matches!(n, Node::Submenu { .. })), "常驻条顶层只该是组")`。
+   今天 `to_menus` 的顶层 `_ => None`（`carrier.rs:28`）会静默丢掉非子菜单节点，而这条不变式
+   只被 `nodes.len() == 12` 间接挡着——直接断它，比在载体侧出声便宜。
+5. **M-1/M-2/M-8c 文档卫生（CONVENTIONS §7 禁止过程性出处注释）**：
+   `mod.rs:10-12` 的 allow 台账已过期（`Entry::icon` 摘了、`tree.rs` 那条覆盖三格）；
+   `rules.rs:6-7` 仍写"三条规则只有测试读点……逐条放行"（`68a90ae` 之后 `rules.rs` 的 allow 为 0）；
+   `rules.rs:38-51` 的 `group_enabled` 文档没提结构版 `hideEmpty` 已在 `tree::build_inline` 落地；
+   `carrier.rs:83`、`mod.rs:50`、`mod.rs:290`、`tree.rs:61-64` 四处"原计划写…/11·5 摘掉了…/体检改的一行"
+   属评审过程叙述——**只保留"为什么现在这样写"那半句**（`Menu` 无 `Clone`、`owned(self)` 消耗 self、
+   `dead_code` 不看 derive），删掉"原计划/体检/第 N 条"那半句。这批句子是我在任务书代码块里逐字带的，
+   责任在我，不是实现者。
 
 `src/chrome/title_bar.rs`（整文件替换；43px 带内插一格，不新增行）：
 
