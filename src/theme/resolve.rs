@@ -152,43 +152,18 @@ pub struct Parts {
     pub header: Header,
 }
 
-/// 常态与非激活态两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
+/// 常态与设置覆盖档两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
+///
+/// `alt` 的唯一生产消费点是 `LafManagerImpl.applyAltColors`，由
+/// `UISettings.differentToolwindowBackground` 决定；与窗口是否聚焦无关。
+/// keyide 当前没有这个设置，所以渲染路径固定读取 [`IdeTheme::active`]，
+/// [`IdeTheme::alt`] 只保留解析结果供设置接入后使用。
 #[derive(Debug, Clone, PartialEq)]
 pub struct IdeTheme {
     pub name: String,
     pub mode: ThemeMode,
     pub active: Parts,
     pub alt: Parts,
-}
-
-impl IdeTheme {
-    /// 竖条令牌。`window_active` 决定用常态还是 `alt` 那份——IntelliJ 的 alt 就是这个语义。
-    pub fn stripe(&self, window_active: bool) -> &Stripe {
-        if window_active {
-            &self.active.stripe
-        } else {
-            &self.alt.stripe
-        }
-    }
-
-    /// 壳层尺寸。跟 `stripe` 同一个激活态选择器：`alt` 段的覆盖不分颜色与尺寸，
-    /// 否则往 `alt` 里写的尺寸键会变成没人读的死键。
-    pub fn chrome(&self, window_active: bool) -> &Chrome {
-        if window_active {
-            &self.active.chrome
-        } else {
-            &self.alt.chrome
-        }
-    }
-
-    /// 面板头令牌。`alt` 语义同 [`IdeTheme::chrome`]。
-    pub fn header(&self, window_active: bool) -> &Header {
-        if window_active {
-            &self.active.header
-        } else {
-            &self.alt.header
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -416,7 +391,7 @@ fn alt_overlay(section: &IdeSection) -> BTreeMap<String, String> {
     out
 }
 
-/// 单份主题 → 常态 + 非激活态两份令牌。`defaults` 是内置主题，负责逐键回退。
+/// 单份主题 → 常态 + 设置覆盖档两份令牌。`defaults` 是内置主题，负责逐键回退。
 pub(crate) fn resolve(theme: &Theme, defaults: &IdeSection) -> Result<IdeTheme, Error> {
     let section = theme
         .ide
@@ -700,7 +675,7 @@ mod tests {
         // `refine_style`，所以调用方给的 `.h()` 盖得住库里的 34 常量与 `py_1()`——
         // 值一旦不从这儿来，就退回"在控件处写字面量"（§11）。
         let resolved = resolve(&theme(FULL), &defaults()).unwrap();
-        let chrome = resolved.chrome(true);
+        let chrome = &resolved.active.chrome;
         assert_eq!(f32::from(chrome.title_bar_height), 43.0);
         assert_eq!(f32::from(chrome.status_bar_height), 32.0);
     }
@@ -716,7 +691,7 @@ mod tests {
         assert!(json != FULL, "夹具里必须带这条键，否则替换是空操作");
         let resolved = resolve(&theme(&json), &defaults()).unwrap();
         assert_eq!(
-            f32::from(resolved.chrome(true).status_bar_top_border_width),
+            f32::from(resolved.active.chrome.status_bar_top_border_width),
             3.0
         );
     }
@@ -725,13 +700,13 @@ mod tests {
     fn a_key_omitted_by_the_chrome_section_falls_back_to_the_default_theme() {
         let json = FULL.replace("\"keyide.chrome.title-bar-height\": \"43\",", "");
         let resolved = resolve(&theme(&json), &defaults()).unwrap();
-        assert_eq!(f32::from(resolved.chrome(true).title_bar_height), 43.0);
+        assert_eq!(f32::from(resolved.active.chrome.title_bar_height), 43.0);
     }
 
     #[test]
-    fn the_alt_section_overrides_the_chrome_heights_too() {
-        // `alt` 段是"同一批键的覆盖"，不分颜色与尺寸。尺寸能读才不会有进表却没人生效的键，
-        // 这条测试锁的就是这个选择——改成只读 `active` 会让 alt 里的尺寸键变成死键。
+    fn the_setting_alt_section_overrides_the_chrome_heights_too() {
+        // `alt` 段是 "Different tool window background" 的覆盖表，不是窗口失焦态。
+        // 当前渲染固定走 active；这里只锁 alt 数据仍完整解析，且未声明的键沿用常态。
         let mut t = theme(FULL);
         t.ide
             .as_mut()
@@ -739,9 +714,9 @@ mod tests {
             .alt
             .insert("keyide.chrome.title-bar-height".into(), "47".into());
         let resolved = resolve(&t, &defaults()).unwrap();
-        assert_eq!(f32::from(resolved.chrome(true).title_bar_height), 43.0);
-        assert_eq!(f32::from(resolved.chrome(false).title_bar_height), 47.0);
-        assert_eq!(f32::from(resolved.chrome(false).status_bar_height), 32.0);
+        assert_eq!(f32::from(resolved.active.chrome.title_bar_height), 43.0);
+        assert_eq!(f32::from(resolved.alt.chrome.title_bar_height), 47.0);
+        assert_eq!(f32::from(resolved.alt.chrome.status_bar_height), 32.0);
     }
 
     #[test]
@@ -853,10 +828,11 @@ mod tests {
     }
 
     #[test]
-    fn the_alt_section_recolors_the_header_and_the_panel_backgrounds() {
+    fn the_setting_alt_section_recolors_the_header_and_the_panel_backgrounds() {
         // ManyIslandsDark 的 ui.alt 段有这三条：`ToolWindow.background`、
         // `ToolWindow.Header.inactiveBackground` 都落到 tool-window-bg-alt = gray-20 = #212326，
         // `ToolWindow.Header.borderColor` 换成 editor-border-alt = gray-40 = #33353B。
+        // 这些值由 "Different tool window background" 设置触发，与窗口是否聚焦无关。
         let mut t = theme(FULL);
         let section = t.ide.as_mut().unwrap();
         section
@@ -871,12 +847,12 @@ mod tests {
             "editor-border-alt".into(),
         );
         let resolved = resolve(&t, &defaults()).unwrap();
-        assert!(close_to(resolved.header(true).background, 0x19_1a_1c_ff));
-        assert!(close_to(resolved.header(false).background, 0x21_23_26_ff));
+        assert!(close_to(resolved.active.header.background, 0x19_1a_1c_ff));
+        assert!(close_to(resolved.alt.header.background, 0x21_23_26_ff));
         assert!(close_to(
-            resolved.header(false).panel_background,
+            resolved.alt.header.panel_background,
             0x21_23_26_ff
         ));
-        assert!(close_to(resolved.header(false).border, 0x33_35_3b_ff));
+        assert!(close_to(resolved.alt.header.border, 0x33_35_3b_ff));
     }
 }

@@ -25,20 +25,14 @@ use gpui_kit::{
 use crate::dock::{FocusToolWindow, locator, panels, panels::PanelKind};
 use crate::theme::{self, Stripe};
 
-/// 左竖条：上组是左侧工具窗口，下组是底部工具窗口。`window_active` = 窗口有没有焦点。
-pub fn left_rail(area: &Entity<DockArea>, window_active: bool, cx: &App) -> impl IntoElement {
-    column(
-        area,
-        DockPlacement::Left,
-        Some(DockPlacement::Bottom),
-        window_active,
-        cx,
-    )
+/// 左竖条：上组是左侧工具窗口，下组是底部工具窗口。
+pub fn left_rail(area: &Entity<DockArea>, cx: &App) -> impl IntoElement {
+    column(area, DockPlacement::Left, Some(DockPlacement::Bottom), cx)
 }
 
 /// 右竖条：只有右侧工具窗口，全部顶对齐。
-pub fn right_rail(area: &Entity<DockArea>, window_active: bool, cx: &App) -> impl IntoElement {
-    column(area, DockPlacement::Right, None, window_active, cx)
+pub fn right_rail(area: &Entity<DockArea>, cx: &App) -> impl IntoElement {
+    column(area, DockPlacement::Right, None, cx)
 }
 
 /// 竖条盒自己的元素 id。渲染路径用不上，是给测试量盒宽留的落点
@@ -50,10 +44,9 @@ fn column(
     area: &Entity<DockArea>,
     top: DockPlacement,
     bottom: Option<DockPlacement>,
-    window_active: bool,
     cx: &App,
 ) -> impl IntoElement {
-    let rail = theme::stripe(cx, window_active);
+    let rail = theme::stripe(cx);
     let state = area.read(cx);
     // 竖条外沿**不描边**：CLion 的竖条与工具窗口直接相邻——无损抓图里 x41 就是面板底色
     // #191A1C，从 y52 连续 570 行没有一条亮线。先前这里借 `ToolWindow.Stripe.separatorColor`
@@ -228,9 +221,9 @@ mod tests {
                 .size_full()
                 .flex()
                 .flex_row()
-                .child(left_rail(&self.area, true, cx))
+                .child(left_rail(&self.area, cx))
                 .child(div().flex_1())
-                .child(right_rail(&self.area, true, cx))
+                .child(right_rail(&self.area, cx))
         }
     }
 
@@ -261,7 +254,7 @@ mod tests {
         let handle = open_rails(cx);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            let want = f32::from(crate::theme::stripe(cx, window.is_window_active()).width);
+            let want = f32::from(crate::theme::stripe(cx).width);
             for id in [RAIL_LEFT_ID, RAIL_RIGHT_ID] {
                 let got = f32::from(window.find(id).bounds().size.width);
                 assert_eq!(got, want, "{id} 的盒宽被描边撑大了");

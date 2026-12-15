@@ -8,16 +8,14 @@ use gpui_kit::{App, FontWeight, IntoElement, ParentElement as _, SharedString, S
 
 use crate::theme;
 
-pub fn title_bar(project: Option<&str>, window_active: bool, cx: &App) -> impl IntoElement {
-    TitleBar::new()
-        .h(theme::chrome(cx, window_active).title_bar_height)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_sm()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("keyide"))
-                .child(div().child(SharedString::from(project.unwrap_or("未打开工程")))),
-        )
+pub fn title_bar(project: Option<&str>, cx: &App) -> impl IntoElement {
+    TitleBar::new().h(theme::chrome(cx).title_bar_height).child(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_sm()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child("keyide"))
+            .child(div().child(SharedString::from(project.unwrap_or("未打开工程")))),
+    )
 }

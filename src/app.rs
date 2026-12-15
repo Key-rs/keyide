@@ -48,8 +48,7 @@ fn themes_dir() -> PathBuf {
 /// 后两个在库内部，动不了；差 9 像素的实际影响是"点标题栏下沿会不会关掉模态框"，
 /// 记进 PLAN §4，等真做模态框时再定。
 fn sync_overlay_offsets(cx: &mut App) {
-    // 只在启动期取常态那份：浮层落点跟着窗口激活态跳会很难看。
-    let delta = f32::from(crate::theme::chrome(cx, true).title_bar_height)
+    let delta = f32::from(crate::theme::chrome(cx).title_bar_height)
         - f32::from(gpui_kit::component::TITLE_BAR_HEIGHT);
     let theme = Theme::global_mut(cx);
     theme.notification.margins.top = px(f32::from(theme.notification.margins.top) + delta);

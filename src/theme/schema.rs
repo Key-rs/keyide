@@ -37,7 +37,8 @@ pub(crate) struct IdeSection {
     /// L2：部件键 → 名字或数字。键名抄 IntelliJ 的叶子键；主题里没有对应键、靠实测得到的
     /// 数值一律用 `keyide.` 前缀，免得看着像抄来的。
     pub components: BTreeMap<String, String>,
-    /// L2 的窗口非激活态覆盖，逐键回退 `components`。
+    /// L2 的设置覆盖档，对应 IntelliJ `ui.alt.*`，由
+    /// `differentToolwindowBackground` 触发；逐键回退 `components`。
     pub alt: BTreeMap<String, String>,
 }
 

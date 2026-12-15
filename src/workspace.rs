@@ -248,9 +248,7 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // 窗口没被系统聚焦时整条壳层走主题的 `alt` 那份，跟 CLion 一样：竖条会暗下去。
-        let window_active = window.is_window_active();
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
         div()
             .track_focus(&self.focus_handle)
@@ -259,17 +257,17 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .child(chrome::title_bar::title_bar(None, window_active, cx))
+            .child(chrome::title_bar::title_bar(None, cx))
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_row()
-                    .child(chrome::rail::left_rail(&self.dock_area, window_active, cx))
+                    .child(chrome::rail::left_rail(&self.dock_area, cx))
                     .child(div().flex_1().min_w_0().child(self.dock_area.clone()))
-                    .child(chrome::rail::right_rail(&self.dock_area, window_active, cx)),
+                    .child(chrome::rail::right_rail(&self.dock_area, cx)),
             )
-            .child(chrome::status_bar::status_bar(window_active, cx))
+            .child(chrome::status_bar::status_bar(cx))
     }
 }

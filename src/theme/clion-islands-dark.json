@@ -106,7 +106,7 @@
           "DefaultTabs.underlinedTabForeground": "text-default"
         },
         "alt": {
-          "_note": "alt 节是设置项 Different tool window background 开启后，对同名叶子键的覆盖值；与窗口焦点无关。ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，全部接上。当前代码还错把它们绑定到 window_active，触发语义由 PLAN 缺口 14 / 切片 9 修正。",
+          "_note": "alt 节是设置项 Different tool window background 开启后，对同名叶子键的覆盖值；与窗口焦点无关。ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，全部接上。当前代码已按 PLAN 缺口 14 / 切片 9 改为渲染固定读取 active 档；alt 数据继续解析，等 differentToolwindowBackground 设置接入后再切换。",
           "_note.ToolWindow.Stripe.background": "ui.alt.ToolWindow.Stripe.background = main-window-bg-alt -> gray-40 = #33353B：设置开启后竖条底色变亮。",
           "ToolWindow.Stripe.background": "main-window-bg-alt",
           "_note.alt.header": "另外三条同样出自 ui.alt 段：`ToolWindow.background` 与 `ToolWindow.Header.inactiveBackground` 都是 tool-window-bg-alt -> gray-20 = #212326（比常态 gray-10 亮一档），`ToolWindow.Header.borderColor` 换成 editor-border-alt -> gray-40 = #33353B。设置开启时头部与面板一起变亮、描边跟着变亮。hover 底与文字色 `DefaultTabs.underlinedTabForeground` alt 段都没写，于是沿用常态——这条负证由 `unread_keys` 守卫兜着，别往 alt 里补值。",

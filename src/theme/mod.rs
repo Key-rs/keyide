@@ -83,19 +83,43 @@ pub fn theme(cx: &App) -> &IdeTheme {
     &cx.global::<CurrentTheme>().active
 }
 
-/// 竖条令牌。`window_active` = 窗口有没有焦点，决定用常态还是 `alt` 那份。
-pub fn stripe(cx: &App, window_active: bool) -> &Stripe {
-    theme(cx).stripe(window_active)
+/// 竖条令牌。渲染路径只读常态档；IntelliJ 的 `ui.alt.*` 由设置项
+/// `differentToolwindowBackground` 控制，不是窗口焦点态。
+pub fn stripe(cx: &App) -> &Stripe {
+    &theme(cx).active.stripe
 }
 
-/// 壳层令牌：标题栏与状态栏的高度。`window_active` 的语义同 [`stripe`]。
-pub fn chrome(cx: &App, window_active: bool) -> &Chrome {
-    theme(cx).chrome(window_active)
+/// 壳层令牌：标题栏与状态栏的高度。选择规则同 [`stripe`]。
+pub fn chrome(cx: &App) -> &Chrome {
+    &theme(cx).active.chrome
 }
 
-/// 面板头令牌：41 高的标题带 + 标签条。`window_active` 的语义同 [`stripe`]。
-pub fn header(cx: &App, window_active: bool) -> &Header {
-    theme(cx).header(window_active)
+/// 面板头令牌：41 高的标题带 + 标签条。选择规则同 [`stripe`]。
+pub fn header(cx: &App) -> &Header {
+    &theme(cx).active.header
+}
+
+/// 当前主题的三组渲染令牌。`IdeTheme` 不保留转发方法，避免与这里的双入口重复。
+#[cfg(test)]
+struct RenderTokens<'a>(&'a IdeTheme);
+
+#[cfg(test)]
+impl RenderTokens<'_> {
+    fn theme(&self) -> &IdeTheme {
+        self.0
+    }
+
+    fn stripe(&self) -> &Stripe {
+        &self.0.active.stripe
+    }
+
+    fn chrome(&self) -> &Chrome {
+        &self.0.active.chrome
+    }
+
+    fn header(&self) -> &Header {
+        &self.0.active.header
+    }
 }
 
 #[cfg(test)]
@@ -107,8 +131,8 @@ mod tests {
     #[test]
     fn the_shipped_theme_lands_on_the_measured_stripe_geometry() {
         // 对拍 PLAN §2.5 第 4 档实测表：动这四个数必须同时动实测记录，不许凭手感。
-        let shipped = loader::builtin_default();
-        let stripe = shipped.stripe(true);
+        let shipped = RenderTokens(&loader::builtin_default());
+        let stripe = shipped.stripe();
         assert_eq!(f32::from(stripe.width), 41.);
         assert_eq!(f32::from(stripe.cell_height), 40.);
         assert_eq!(f32::from(stripe.icon_size), 20.);
@@ -122,8 +146,8 @@ mod tests {
     #[test]
     fn the_shipped_theme_lands_on_the_measured_chrome_heights() {
         // 同上，对拍 PLAN §2.5 第 4 档：标题栏 43 与状态栏 32 都是从 CLion 画面量出来的。
-        let shipped = loader::builtin_default();
-        let chrome = shipped.chrome(true);
+        let shipped = RenderTokens(&loader::builtin_default());
+        let chrome = shipped.chrome();
         assert_eq!(f32::from(chrome.title_bar_height), 43.);
         assert_eq!(f32::from(chrome.status_bar_height), 32.);
     }
@@ -147,8 +171,8 @@ mod tests {
         // 对拍 PLAN §2.5 第 5 档：块 30×30、盒内左上偏移 5、圆角半径 6（`stripeButtonArc = 12` 是直径），
         // 面板可见态底 `#FFFFFF29`、hover `#FFFFFF17`。颜色取的是 `ActionButton.*`，不是
         // `ToolWindow.Button.selectedBackground`——后者是键盘焦点态，见 §12 的状态机那条。
-        let theme = loader::builtin_default();
-        let stripe = theme.stripe(true);
+        let theme = RenderTokens(&loader::builtin_default());
+        let stripe = theme.stripe();
         assert_eq!(f32::from(stripe.highlight_size), 30.);
         assert_eq!(f32::from(stripe.highlight_inset), 5.);
         assert_eq!(f32::from(stripe.highlight_radius), 6.);
@@ -168,28 +192,26 @@ mod tests {
     fn the_shipped_theme_leaves_the_status_bar_top_edge_flat() {
         // 对拍 PLAN §2.5 第 4 档与 CLion 的 `ui.StatusBar.topBorderWidth = 0`：状态栏顶上那条
         // 1 像素描边是 gpui-kit 自己加的（`StatusBar::render` 里写死 `.border_t_1()`），
-        // CLion 没有。明暗两态都得是 0——非激活态不改这条。
-        let shipped = loader::builtin_default();
+        // CLion 没有。设置开关也不得把这条线带回来，所以 alt 档同样必须是 0。
+        let shipped = RenderTokens(&loader::builtin_default());
+        assert_eq!(f32::from(shipped.chrome().status_bar_top_border_width), 0.);
         assert_eq!(
-            f32::from(shipped.chrome(true).status_bar_top_border_width),
-            0.
-        );
-        assert_eq!(
-            f32::from(shipped.chrome(false).status_bar_top_border_width),
+            f32::from(shipped.theme().alt.chrome.status_bar_top_border_width),
             0.
         );
     }
 
     #[test]
-    fn the_shipped_alt_section_recolors_the_rail_background() {
-        // 先前内置主题的 `alt` 段是空的，注释还说"ManyIslandsDark 没有 alt 形式"——那句话是错的：
-        // `alt.ToolWindow.Stripe.background = main-window-bg-alt → gray-40 = #33353B`。
-        // 这条测试锁的就是"非激活态真的换了底色"，而不是只有接线没有数据。
-        let theme = loader::builtin_default();
-        assert!(close_to(theme.stripe(true).background, 0x26_28_2c_ff));
+    fn the_setting_alt_section_recolors_the_rail_background() {
+        // IntelliJ 的 `ui.alt.*` 由 Appearance 的 "Different tool window background" 控制，
+        // 与窗口焦点无关。当前 keyide 还没有这个设置，因此渲染固定走 active；这里只锁
+        // alt 数据本身：ManyIslandsDark 的 `ToolWindow.Stripe.background` = main-window-bg-alt
+        // -> gray-40 = #33353B。
+        let theme = RenderTokens(&loader::builtin_default());
+        assert!(close_to(theme.stripe().background, 0x26_28_2c_ff));
         assert!(
-            close_to(theme.stripe(false).background, 0x33_35_3b_ff),
-            "alt 段的竖条底色没生效"
+            close_to(theme.theme().alt.stripe.background, 0x33_35_3b_ff),
+            "设置覆盖档的竖条底色没有解析出来"
         );
     }
 
@@ -199,8 +221,8 @@ mod tests {
         // 实测文字起点 x53 = 竖条 41 + 12；标签内缩 12 是平台叶子键/代码默认。
         // 下划线几何不在这张表里：新 UI 的 `IslandsTabPainter.paintUnderline` 是空函数，
         // 那两个键一个像素都不画，出处记在 PLAN 缺口 15。
-        let theme = loader::builtin_default();
-        let header = theme.header(true);
+        let theme = RenderTokens(&loader::builtin_default());
+        let header = theme.header();
         assert_eq!(f32::from(header.height), 41.);
         assert_eq!(f32::from(header.label_insets.left), 12.);
         assert_eq!(f32::from(header.label_insets.right), 16.);
@@ -214,8 +236,8 @@ mod tests {
     fn the_shipped_theme_keeps_the_tab_hover_translucent() {
         // `ToolWindow.HeaderTab.hoverInactiveBackground` 落 `tab-bg-hovered` 的半透明原值，
         // 不跟面板底色预混（§12）。
-        let theme = loader::builtin_default();
-        let header = theme.header(true);
+        let theme = RenderTokens(&loader::builtin_default());
+        let header = theme.header();
         assert!(
             close_to(header.tab_hover, 0xff_ff_ff_17),
             "{:?}",
@@ -229,35 +251,36 @@ mod tests {
         // `UIUtil.getLabelForeground()`，而它在这份 theme.json 里由通配段 `ui.*.foreground`
         // = text-default -> gray-130 = #D1D3D9 供值。实测印证：面板头标题笔画最亮像素
         // (217,216,224)，JPEG 对细笔画有提亮，误差内等同。
-        let theme = loader::builtin_default();
+        let theme = RenderTokens(&loader::builtin_default());
         assert!(
-            close_to(theme.header(true).foreground, 0xd1_d3_d9_ff),
+            close_to(theme.header().foreground, 0xd1_d3_d9_ff),
             "{:?}",
-            Rgba::from(theme.header(true).foreground)
+            Rgba::from(theme.header().foreground)
         );
-        // ui.alt 段没有对应的文字色键，所以失焦时沿用常态，不许自己调暗一档。
+        // ui.alt 段没有对应的文字色键，所以设置覆盖档沿用常态，不许自己调暗一档。
         assert_eq!(
-            Rgba::from(theme.header(false).foreground),
-            Rgba::from(theme.header(true).foreground)
+            Rgba::from(theme.theme().alt.header.foreground),
+            Rgba::from(theme.header().foreground)
         );
     }
 
     #[test]
-    fn the_shipped_alt_section_recolors_the_header_and_panel() {
+    fn the_setting_alt_section_recolors_the_header_and_panel() {
         // ManyIslandsDark 的 ui.alt 段那三条 ToolWindow 键：底色 #191A1C → #212326，
-        // 面板头描边 #26282C → #33353B。整窗失焦时 CLion 的头部确实跟着亮一档。
-        let theme = loader::builtin_default();
-        assert!(close_to(theme.header(true).background, 0x19_1a_1c_ff));
-        assert!(close_to(theme.header(true).border, 0x26_28_2c_ff));
+        // 面板头描边 #26282C → #33353B。它们是 "Different tool window background" 的覆盖值，
+        // 不是窗口失焦效果；当前渲染仍固定读取 active。
+        let theme = RenderTokens(&loader::builtin_default());
+        assert!(close_to(theme.header().background, 0x19_1a_1c_ff));
+        assert!(close_to(theme.header().border, 0x26_28_2c_ff));
         assert!(
-            close_to(theme.header(false).background, 0x21_23_26_ff),
-            "alt 段的面板头底色没生效"
+            close_to(theme.theme().alt.header.background, 0x21_23_26_ff),
+            "设置覆盖档的面板头底色没有解析出来"
         );
         assert!(close_to(
-            theme.header(false).panel_background,
+            theme.theme().alt.header.panel_background,
             0x21_23_26_ff
         ));
-        assert!(close_to(theme.header(false).border, 0x33_35_3b_ff));
+        assert!(close_to(theme.theme().alt.header.border, 0x33_35_3b_ff));
     }
 
     #[test]
@@ -274,12 +297,14 @@ mod tests {
         );
         std::fs::write(dir.join("wider.json"), &json).unwrap();
 
-        let wider = loader::discover(&dir)
-            .into_iter()
-            .map(|loaded| loaded.expect("写进去的应当是一份合法主题"))
-            .find(|t| t.name == "CLion Islands Dark")
-            .expect("主题名必须和内置那份一致");
-        assert_eq!(f32::from(wider.stripe(true).width), 64.);
+        let wider = RenderTokens(
+            &loader::discover(&dir)
+                .into_iter()
+                .map(|loaded| loaded.expect("写进去的应当是一份合法主题"))
+                .find(|t| t.name == "CLion Islands Dark")
+                .expect("主题名必须和内置那份一致"),
+        );
+        assert_eq!(f32::from(wider.stripe().width), 64.);
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

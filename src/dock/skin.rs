@@ -127,7 +127,7 @@ impl TabGroupRenderer for KeyideTabGroup {
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         self.inner
             .frame(group, window, cx)
-            .bg(theme::header(cx, window.is_window_active()).panel_background)
+            .bg(theme::header(cx).panel_background)
     }
 
     fn content_frame(
@@ -155,7 +155,7 @@ impl TabGroupRenderer for KeyideTabGroup {
     ) -> AnyElement {
         // 令牌拷一份再往下走：`theme::header` 借的是 `cx`，而标签的点击回调要把 `&mut App`
         // 塞进 `'static` 闭包，借位带不进去。`Header` 全是 `Pixels`/`Hsla`，拷贝是这一层的代价。
-        let tokens = crate::theme::header(cx, window.is_window_active()).clone();
+        let tokens = crate::theme::header(cx).clone();
         let visible: Vec<usize> = group
             .panels()
             .iter()
@@ -364,7 +364,7 @@ impl Render for TabDragPreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 先取文字再读令牌：`header` 借 `cx`，而 `tab_label` 要 `&mut cx`，顺序反过来编译不过。
         let label = tab_label(&self.panel, window, cx);
-        let tokens = crate::theme::header(cx, window.is_window_active()).clone();
+        let tokens = crate::theme::header(cx).clone();
         div()
             .id("panel-header-drag")
             .flex()
@@ -513,7 +513,7 @@ mod tests {
         let handle = open(cx, &[panels::PanelKind::Project]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            let want = f32::from(crate::theme::header(cx, window.is_window_active()).height);
+            let want = f32::from(crate::theme::header(cx).height);
             let band = f32::from(window.find(HEADER_ID).bounds().size.height);
             assert_eq!(band, want, "面板头高度该来自令牌，而不是库内写死的 30");
         })
@@ -525,11 +525,7 @@ mod tests {
         let handle = open(cx, &[panels::PanelKind::Project]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            let want = f32::from(
-                crate::theme::header(cx, window.is_window_active())
-                    .label_insets
-                    .left,
-            );
+            let want = f32::from(crate::theme::header(cx).label_insets.left);
             let band = window.find(HEADER_ID).bounds();
             let title = window.find(HEADER_TITLE_ID).bounds();
             // 实测锚点：CLion 的「项目」文字起点 x53 = 竖条 41 + 12，也就是带内 12。
@@ -567,12 +563,7 @@ mod tests {
                 "第二格没有排在第一格右边"
             );
             assert!(
-                f32::from(first.size.width)
-                    > f32::from(
-                        crate::theme::header(cx, window.is_window_active())
-                            .tab_insets
-                            .left
-                    ),
+                f32::from(first.size.width) > f32::from(crate::theme::header(cx).tab_insets.left),
                 "标签格子连内缩都放不下"
             );
         })
@@ -621,7 +612,7 @@ mod tests {
         let handle = open_in(cx, DockPlacement::Right, &[panels::PanelKind::Targets]);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            let want = f32::from(crate::theme::header(cx, window.is_window_active()).height);
+            let want = f32::from(crate::theme::header(cx).height);
             let band = f32::from(window.find(HEADER_ID).bounds().size.height);
             assert_eq!(band, want, "少画一条线不该把带子撑矮或长高");
             assert!(

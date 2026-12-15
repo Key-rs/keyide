@@ -11,8 +11,8 @@ use gpui_kit::component::status_bar::StatusBar;
 
 use crate::theme;
 
-pub fn status_bar(window_active: bool, cx: &App) -> impl IntoElement {
-    let chrome = theme::chrome(cx, window_active);
+pub fn status_bar(cx: &App) -> impl IntoElement {
+    let chrome = theme::chrome(cx);
     // `StatusBar` 没有固定高度，全靠 item 的 `py_1` 撑，空栏会塌成 8 像素；它同样在
     // `render` 末尾调 `refine_style`，所以这两个调用点给的尺寸说多少就是多少。
     // 顶描边必须显式给：库里写死 `.border_t_1()`，而 CLion 的 `StatusBar.topBorderWidth = 0`，
