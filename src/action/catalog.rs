@@ -10,11 +10,15 @@
 //! 顶层 12 组的槽位序按 spec §4.1（平台直接子项 + 5 处 `add-to-group` 锚点展开，
 //! 并与本机菜单栏 43px 带的 12 个标题团块逐位吻合）。
 //!
-//! **popup 子组这一期一律建成 Stub 行**：`unverified:新建(N)`、`RecentProjectListGroup`、
-//! `FilePropertiesGroup`、`ExportImportGroup`、`unverified:将文件另存为模板(L)…`、
-//! `FileExportGroup` 这 6 行本期恒灰、点开无内容——它们在描述符里是 popup 组，但本表把它们
-//! 建成 `Member::Action` 而不是 `Member::Group`，所以 11·5 的 `tree()` 不会为它们展开二级
-//! 弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。
+//! **带子菜单标记的行这一期一律建成 Stub 行**：spec:148 的实测串里带 `›` 的界面行共 8 条，
+//! 逐条对上本表的建模 id —— `新建(N)`(`unverified:新建(N)`)、`最近的项目(R)`
+//! (`RecentProjectListGroup`)、`文件属性`(`FilePropertiesGroup`)、`本地历史记录(U)`
+//! (`unverified:本地历史记录(U)`)、`管理 IDE 设置`(`ExportImportGroup`)、`新建项目设置`
+//! (`TemplateProjectProperties`)、`将文件另存为模板(L)…`
+//! (`unverified:将文件另存为模板(L)…`)、`导出`(`FileExportGroup`)。
+//! 这 8 行本期恒灰、点开无内容——它们在平台上是 popup 组（两条 `unverified:` 行的组出处待
+//! 11·6 钉），但本表把它们建成 `Member::Action` 而不是 `Member::Group`，所以 11·5 的 `tree()`
+//! 不会为它们展开二级弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。
 
 use crate::action::{ActionId, Entry, Group, Member, Place};
 
@@ -22,8 +26,14 @@ use crate::action::{ActionId, Entry, Group, Member, Place};
 /// 只占键位的库动作不建常量——`Entry::shortcut_only` 内部就是空位集（`src/action/mod.rs`）。
 pub const MENU_SEARCH: &[Place] = &[Place::MainMenu, Place::ActionSearch];
 
-/// 平台 `searchable="false"` 的组行不进命令面板位集（`PlatformActions.xml:412,420`）：
-/// 该属性只把**组自身**排除出 Search Everywhere，组内子项照旧可见，故这里只裁行不裁子树。
+/// 平台把 `searchable="false"` 的组行排除出命令面板，本位集就只给这类行用。
+/// 出处链分两档：`ExportImportGroup` 钉到 `PlatformActions.xml:412`（组 id 与属性都在描述符里），
+/// 而 `unverified:将文件另存为模板(L)…` 对应的是 `:420` 的 `FileSettingsGroup`——**这一步是推测**，
+/// 界面标题来自 spec:148 实测、描述符侧没有标题证据，故 id 带 `unverified:` 前缀，
+/// 11·6 钉出真 id 后这一行的位集要重判。
+/// 本表按平台属性只裁**组自身这一行**；组内子项的可搜索性**未实测**（本机 partial clone 的
+/// `ActionManagerXmlSupport.kt` 与 `ActionManagerImpl.kt` 里都找不到 `searchable` 的处理点），
+/// 随切片 12 抄成员时逐条定。
 /// `:388` 的 `FileMainSettingsGroup` 同样带 `searchable="false"`，但它是非 popup 容器，
 /// 摊平后本身不出行，因此没有需要改用本位集的行。
 pub const MENU_ONLY: &[Place] = &[Place::MainMenu];
@@ -33,53 +43,58 @@ pub fn id(name: &str) -> ActionId {
 }
 
 pub fn entries() -> Vec<(ActionId, Entry)> {
-    // (id, 界面文本)。id 一律逐字抄描述符；文本逐字抄 spec §8.1。
-    let stubs: &[(&str, &str)] = &[
+    // (id, 界面文本, 位集)。id 一律逐字抄描述符；文本逐字抄 spec §8.1；位集逐行写死——
+    // 带平台 `searchable="false"` 的两行用 `MENU_ONLY`，其余用 `MENU_SEARCH`。
+    let stubs: &[(&str, &str, &[Place])] = &[
         // —— File / FileOpenGroup（非 popup 组，摊平进文件菜单）
-        ("unverified:新建(N)", "新建(N)"),
-        ("OpenFile", "打开(O)…"),
-        ("RecentProjectListGroup", "最近的项目(R)"),
-        ("CloseProject", "关闭项目(U)"),
+        ("unverified:新建(N)", "新建(N)", MENU_SEARCH),
+        ("OpenFile", "打开(O)…", MENU_SEARCH),
+        ("RecentProjectListGroup", "最近的项目(R)", MENU_SEARCH),
+        ("CloseProject", "关闭项目(U)", MENU_SEARCH),
         // —— File / 远程
-        ("FileMenu.RemoteDevelopmentActions", "连接到远程…"),
+        (
+            "FileMenu.RemoteDevelopmentActions",
+            "连接到远程…",
+            MENU_SEARCH,
+        ),
         // —— File / FileMainSettingsGroup（非 popup 组）
-        ("ShowSettings", "设置(I)…"),
-        ("ShowPlugins", "插件…"),
-        // —— File / 其余行（`创建 CMakeLists.txt`、`本地历史记录(U)…` 与
+        ("ShowSettings", "设置(I)…", MENU_SEARCH),
+        ("ShowPlugins", "插件…", MENU_SEARCH),
+        // —— File / 其余行（`创建 CMakeLists.txt`、`本地历史记录(U)` 与
         // `unverified:将文件另存为模板(L)…` 三行的 id 在描述符的 `FileMenu` 里找不到：
         // CLion 侧别处 add-to-group，故按本片规则走 `unverified:` + Stub）
-        ("unverified:创建 CMakeLists.txt", "创建 CMakeLists.txt"),
-        ("FilePropertiesGroup", "文件属性"),
-        ("unverified:本地历史记录(U)…", "本地历史记录(U)…"),
-        ("SaveAll", "全部保存(S)"),
-        ("Synchronize", "从磁盘全部重新加载"),
-        ("InvalidateCaches", "修复 IDE 使缓存失效…"),
-        ("ExportImportGroup", "管理 IDE 设置"),
-        ("TemplateProjectProperties", "新建项目设置"),
-        ("unverified:将文件另存为模板(L)…", "将文件另存为模板(L)…"),
-        ("FileExportGroup", "导出"),
-        ("Print", "打印(P)…"),
-        ("TogglePowerSave", "省电模式"),
-        ("Exit", "退出(X)"),
+        (
+            "unverified:创建 CMakeLists.txt",
+            "创建 CMakeLists.txt",
+            MENU_SEARCH,
+        ),
+        ("FilePropertiesGroup", "文件属性", MENU_SEARCH),
+        ("unverified:本地历史记录(U)", "本地历史记录(U)", MENU_SEARCH),
+        ("SaveAll", "全部保存(S)", MENU_SEARCH),
+        ("Synchronize", "从磁盘全部重新加载", MENU_SEARCH),
+        ("InvalidateCaches", "修复 IDE 使缓存失效…", MENU_SEARCH),
+        // 平台 `:412` 把这一行所在的组标了 `searchable="false"` ⇒ 只进菜单栏。
+        ("ExportImportGroup", "管理 IDE 设置", MENU_ONLY),
+        ("TemplateProjectProperties", "新建项目设置", MENU_SEARCH),
+        // 同上，出处是推测的 `:420`，见 `MENU_ONLY` 的文档注释。
+        (
+            "unverified:将文件另存为模板(L)…",
+            "将文件另存为模板(L)…",
+            MENU_ONLY,
+        ),
+        ("FileExportGroup", "导出", MENU_SEARCH),
+        ("Print", "打印(P)…", MENU_SEARCH),
+        ("TogglePowerSave", "省电模式", MENU_SEARCH),
+        ("Exit", "退出(X)", MENU_SEARCH),
         // 另外 11 组这期只钉槽位，成员待抄。它们共用同一条占位行——
         // 界面上会看见一行写着「（成员待抄）」，这是有意的：看得见、不像真菜单，
         // 且 grep `unverified:` 能把它们一次捞全。
-        ("unverified:整组待抄", "（成员待抄）"),
+        ("unverified:整组待抄", "（成员待抄）", MENU_SEARCH),
     ];
     let mut out: Vec<(ActionId, Entry)> = stubs
         .iter()
-        .map(|(entry_id, text)| (id(entry_id), Entry::stub(*text, MENU_SEARCH)))
+        .map(|(entry_id, text, places)| (id(entry_id), Entry::stub(*text, places)))
         .collect();
-    // 平台把这两行所在的组标了 `searchable="false"`（`PlatformActions.xml:412,420`），
-    // 故它们的位集是 `MENU_ONLY` 而不是上面统一配的 `MENU_SEARCH`——只裁组自身这一行，
-    // 组内子项的可见性留给切片 12 抄成员时再逐条定。
-    for menu_only in ["ExportImportGroup", "unverified:将文件另存为模板(L)…"] {
-        let entry = out
-            .iter_mut()
-            .find(|(entry_id, _)| entry_id.as_str() == menu_only)
-            .expect("menu_only 那两行必在表里");
-        entry.1.places = MENU_ONLY;
-    }
     // 今天已实现的动作：只有 dock 那一个自定义动作 + kit 的两个（spec §4 末段）。
     // 注意：下面三条 Activate*ToolWindow 只是"表先有行"，Task 11·4 会删掉它们、
     // 改由 plugin::Registry 现算——那才是注册表驱动。
@@ -107,6 +122,11 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             )))
         }),
     ));
+    // `kit:` 前缀是本表自定的一条约定（`src/action/mod.rs:110` 指向的就是这里）：这两行是
+    // gpui-kit 库自带的停靠区动作，**没有 IntelliJ 平台出处**，因此既不带平台风格的 id，
+    // 也不参与 11·6 那批 `unverified:` 改名。它们只占键位、不进任何菜单——
+    // `Entry::shortcut_only` 内部就是把位集写成空（`&[]`），故 `present()` 在四个位上都不放行，
+    // 菜单栏与命令面板都看不见它，只有键位表（11·3）会用到。
     out.push((
         id("kit:ClosePanel"),
         Entry::shortcut_only("关闭面板", || {
@@ -142,6 +162,10 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
                 ],
             )),
             Member::Separator,
+            // 描述符 `PlatformActions.xml:386` 是 `<group id="FileMenu.RemoteDevelopmentActions"/>`
+            // ——没有 `popup` 属性，按本表的口径属"摊平进父级的空容器"；这里却按 spec:148 的实测
+            // 建成**一行带标题的 `Member::Action`**（画面上 `连接到远程…` 就是一行可见行）。
+            // 11·6 若照描述符改成 `Member::Group(popup = false)` 且子项为空，这一行会凭空消失。
             Member::Action(id("FileMenu.RemoteDevelopmentActions")),
             Member::Separator,
             Member::Group(Group::new(
@@ -153,9 +177,14 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
                     Member::Action(id("ShowPlugins")),
                 ],
             )),
+            // 这里三条、`Print` 之后一条，共四条分隔线是照 spec:148 的实测串补的（该串共 10 条
+            // `|` / 11 段）：描述符的 `FileMenu` 里只有 6 条，差额是 CLion 侧 add-to-group 自带的线。
+            Member::Separator,
             Member::Action(id("unverified:创建 CMakeLists.txt")),
+            Member::Separator,
             Member::Action(id("FilePropertiesGroup")),
-            Member::Action(id("unverified:本地历史记录(U)…")),
+            Member::Separator,
+            Member::Action(id("unverified:本地历史记录(U)")),
             Member::Separator,
             Member::Action(id("SaveAll")),
             Member::Action(id("Synchronize")),
@@ -167,6 +196,7 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
             Member::Separator,
             Member::Action(id("FileExportGroup")),
             Member::Action(id("Print")),
+            Member::Separator,
             Member::Action(id("TogglePowerSave")),
             Member::Separator,
             Member::Action(id("Exit")),
@@ -206,47 +236,65 @@ mod tests {
 
     #[gpui_kit::test]
     fn ids_are_unique_across_the_whole_table(cx: &mut TestAppContext) {
-        // 重复 id 会被 register 打回，等价断言：装完表之后失败为零。
-        cx.read(|_| ());
+        // 重复 id 会被 register 打回，等价断言：装完表之后唯一性成立、条目规模钉死。
         cx.update(crate::action::install);
-        let failures = cx.read(|_cx| {
-            // install 的失败走 eprintln，这里用"条目数 == 去重后的 id 数"复算唯一性。
+        let count = cx.read(|_cx| {
+            // install 的失败走 eprintln，这里用"去重前后一样长"复算唯一性。
             let all = entries();
             let mut seen: Vec<&str> = all.iter().map(|(i, _)| i.as_str()).collect();
             let total = seen.len();
             seen.sort_unstable();
             seen.dedup();
             assert_eq!(seen.len(), total, "表里有重复 id");
-            assert_eq!(total, all.len());
             total
         });
-        assert!(failures > 0);
+        assert_eq!(
+            count, 26,
+            "条目总数 = 21 Stub + 3 条 Activate* Live + 2 条 kit: 键位行"
+        );
+        // install 之后注册表里落的组数也是可观察量：多一棵、少一棵都说明槽位表被改动了。
+        let groups = cx.read(|cx| ActionRegistry::global(cx).groups().len());
+        assert_eq!(groups, 12, "装完表注册表就该是钉死的 12 棵顶层组");
     }
 
     #[test]
-    fn every_top_level_group_title_is_measured_chinese() {
-        // 12 组标题逐位对 spec §4.1 的实测顺序。
-        let titles: Vec<String> = top_level(Vec::new())
+    fn every_top_level_group_slot_id_is_paired_with_its_measured_title() {
+        // 12 组逐位钉「槽位 id ↔ 中文标题」这一对：只比标题的话，把两组连 id 带标题整对互换
+        // 也照样全绿，而槽位 id 正是 11·3 键位表与 11·6 改名批次的主键。
+        let groups = top_level(Vec::new());
+        let slots: Vec<(&str, &str)> = groups
             .iter()
-            .map(|g| g.title.to_string())
+            .map(|g| {
+                let title: &str = g.title.as_ref();
+                (g.id.as_str(), title)
+            })
             .collect();
         assert_eq!(
-            titles,
+            slots,
             [
-                "文件(F)",
-                "编辑(E)",
-                "视图(V)",
-                "导航(N)",
-                "代码(C)",
-                "重构(R)",
-                "构建(B)",
-                "运行(U)",
-                "工具(T)",
-                "Git(G)",
-                "窗口(W)",
-                "帮助(H)"
-            ]
+                ("FileMenu", "文件(F)"),
+                ("EditMenu", "编辑(E)"),
+                ("ViewMenu", "视图(V)"),
+                ("GoToMenu", "导航(N)"),
+                ("CodeMenu", "代码(C)"),
+                ("RefactoringMenu", "重构(R)"),
+                ("BuildMenu", "构建(B)"),
+                ("RunMenu", "运行(U)"),
+                ("ToolsMenu", "工具(T)"),
+                // 第 10 槽的 id 仍是**自认的推导值**（spec §4.1 遗留①：`Vcs.Import` 实为
+                // 「启用版本控制集成」，不是这个菜单），标题 `Git(G)` 是实测。真 id 待 11·6。
+                ("Vcs.Import", "Git(G)"),
+                ("WindowMenu", "窗口(W)"),
+                ("HelpMenu", "帮助(H)"),
+            ],
+            "槽位 id 与中文标题的配对就是 spec §4.1 的取证，错位要先改 spec"
         );
+        // 12 个槽位 id 两两不同：重名会让两棵组合并成一处，菜单栏凭空少一格。
+        let mut ids: Vec<&str> = slots.iter().map(|(slot_id, _)| *slot_id).collect();
+        let slots_count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), slots_count, "顶层 12 组的槽位 id 必须互不相同");
     }
 
     #[test]
@@ -386,9 +434,12 @@ mod tests {
                 "|",
                 "ShowSettings",
                 "ShowPlugins",
+                "|",
                 "unverified:创建 CMakeLists.txt",
+                "|",
                 "FilePropertiesGroup",
-                "unverified:本地历史记录(U)…",
+                "|",
+                "unverified:本地历史记录(U)",
                 "|",
                 "SaveAll",
                 "Synchronize",
@@ -400,6 +451,7 @@ mod tests {
                 "|",
                 "FileExportGroup",
                 "Print",
+                "|",
                 "TogglePowerSave",
                 "|",
                 "Exit",
@@ -408,7 +460,7 @@ mod tests {
         );
     }
 
-    /// spec §8.1 钉的可见行数：摘描述符的 20 行（不含分隔线）。
+    /// spec §8.1 实测串钉的可见行数：11 段共 20 行（不含分隔线）。
     const FILE_MENU_ROW_COUNT: usize = 20;
 
     #[test]
@@ -421,13 +473,21 @@ mod tests {
             visible, FILE_MENU_ROW_COUNT,
             "文件菜单的可见行数就该是 spec §8.1 的 20 行，少一行即红"
         );
-        assert_eq!(visible_rows.len() - visible, 6, "分隔线仍是 6 条");
+        // 分隔线取**界面实测**的 10 条（spec:148 那条串里 10 个 `|`、11 段），
+        // 描述符的 `FileMenu` 直接子项只有 6 条——差的 4 条由 CLion 侧 add-to-group 带进来，
+        // 位置在实测串里已经是观测值，故本表照画面钉，不照描述符钉。
+        assert_eq!(
+            visible_rows.len() - visible,
+            10,
+            "文件菜单的分隔线就该是 spec:148 实测的那 10 条"
+        );
     }
 
     #[gpui_kit::test]
     fn two_searchable_false_rows_stay_out_of_the_command_palette(cx: &mut TestAppContext) {
-        // `PlatformActions.xml:412` 的 `ExportImportGroup` 与 `:420` 的 `FileSettingsGroup`
-        // 都带 `searchable="false"`：组自身不进命令面板，子项照旧。
+        // `PlatformActions.xml:412` 的 `ExportImportGroup` 钉死；第二行对应的是**推测**的
+        // `:420` `FileSettingsGroup`（见 `MENU_ONLY` 的文档注释）。本表只裁这两行自身，
+        // 组内子项的可搜索性未实测，留给切片 12。
         cx.update(crate::action::install);
         cx.read(|cx| {
             for menu_only in ["ExportImportGroup", "unverified:将文件另存为模板(L)…"] {
@@ -479,7 +539,7 @@ mod tests {
                 "插件…",
                 "创建 CMakeLists.txt",
                 "文件属性",
-                "本地历史记录(U)…",
+                "本地历史记录(U)",
                 "全部保存(S)",
                 "从磁盘全部重新加载",
                 "修复 IDE 使缓存失效…",
