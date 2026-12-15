@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust（`rustup run 1.100.0`）、gpui-kit（path 依赖，`gpui-pre` 后端）、gpui 0.3.0 动作/键位/`AppMenuBar` 原语，全部经 `gpui_kit::` 透传。
 
-**Spec:** `docs/2026-12-16-m5-action-layer-design.md`（提交 `87289c8`）。本计划从 spec 论证，spec 是权威；两处对 spec 的落地修正见文末「对 spec 的修正」。
+**Spec:** `docs/2026-12-16-m5-action-layer-design.md`（提交 `87289c8`）。本计划从 spec 论证，spec 是权威；对 spec 的落地修正见文末「对 spec 的修正」。
 
 ## Global Constraints
 
@@ -52,7 +52,7 @@ spec §3 顶部注记给了 A/B/C 三个载体选项，用户把裁定权交给�
 | `src/action/views.rs` | 新建 | 读 `plugin::Registry` 现算 `Activate<Id>ToolWindow` 条目 + 窗口组成员，交给 `catalog::top_level` 的第 11 号槽位（§4.1 规则 + 切片 10 注册表） |
 | `src/action/tree.rs` | 新建 | 载体无关的产出面：`Place` → `Vec<Node>`（含 `tidy`/置灰结果，字段无 kit 词汇） |
 | `src/action/carrier.rs` | 新建 | 第一个消费者：`Vec<Node>` → `Vec<Menu>` → `GlobalState::set_app_menus` + `AppMenuBar::reload` |
-| `src/app.rs:82-101` | 修改 | `panels::register(cx)` 之后改调 `action::install(cx)`；删掉手写的 5 条 `cx.bind_keys` |
+| `src/app.rs:86-106` | 修改 | **11·2 已接 `action::install(cx)`**（`:90`，紧挨 `panels::register(cx)` 之后，因为不接线就要为无人读的出口新增 `#[allow(dead_code)]`，违反"放行只降不升"）；11·3 只删 `:92-106` 那 5 条手写 `cx.bind_keys` 并接 `action::keymap::install(cx)` |
 | `src/chrome/title_bar.rs:11` | 修改 | 多接一个 `Entity<AppMenuBar>` 参数，在 43px 带里插一格（不新增行，spec §2 第 5 条） |
 | `src/workspace.rs:263` 与结构体字段 | 修改 | 持 `app_menu_bar`，把它传给 `title_bar` |
 | `docs/2026-12-16-m5-action-layer-design.md` | 修改 | §3 裁定结案、§4 对象模型落地修正、§9 切片序改 6 片、§6 撞键裁定 |
@@ -902,7 +902,7 @@ git commit -m "feat(keyide): 顶层 12 组与 FileMenu 动作表落地（切片 
 
 **Files:**
 - Create: `src/action/keymap.rs`
-- Modify: `src/app.rs:87-101`（删掉手写 5 条绑定）+ `src/app.rs:85` 之后接 `action::install(cx)`
+- Modify: `src/app.rs:92-106`（**只删那 5 条手写绑定**——`action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（现为 `src/app.rs:90`），本片再调一次会重复灌表，见「对 spec 的修正」）
 - Test: `src/action/keymap.rs` 底部
 
 **Interfaces:**
@@ -1071,12 +1071,12 @@ pub fn install(cx: &mut App) -> Vec<String> {
 }
 ```
 
-`src/app.rs`：把 `panels::register(cx);`（第 85 行）之后那整段 `cx.bind_keys(vec![...])`（87-101 行）换成：
+`src/app.rs`：把 `panels::register(cx);`（现第 86 行）之后那整段 `cx.bind_keys(vec![...])`（现 92-106 行）换成：
 
 ```rust
-    // 键位与动作表：内核先建表，再让表接管派发（切片 11·3）。
-    // 顺序要求：必须在 `plugin::install` 之后——11·4 起视图组条目要从面板注册表生成。
-    action::install(cx);
+    // 键位表接管派发（切片 11·3）。
+    // `action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（现 src/app.rs:90），
+    // 这里只再装键位——顺序要求：必须在 `plugin::install` 之后，11·4 起视图组条目要从面板注册表生成。
     for failure in action::keymap::install(cx) {
         eprintln!("keyide: 键位登记失败: {failure}");
     }
@@ -1781,6 +1781,7 @@ git commit -m "docs(keyide): 同步切片 11 的载体裁定与四个留缝点�
 3. **`Entry` 是结构体，`Kind` 才是枚举。** `present()` 无论 Live/Stub 都要回文本与 icon，按 spec 原样拆两个变体会逼每个消费者先 `match`。
 4. **组可用态只判"有无内容"，不判"子项是否全可用"。** 见 `rules.rs` 文档注释——静态表时代这条平台规则会让整个 File 菜单点不开，与 spec §1 冲突。切片 12 起有真可用项后补。
 5. **命令面板整片推到切片 12。** spec §9 的 11·5 在本计划里变成 11·6 的文档任务。理由：§10 已把 SE 全量列为不做，而"只做 Actions 一档"的净收益低于把两态载体的缝坐实；用户本轮的要求原话是"不把功能全部实现…先把结构前瞻性地做好"。`Place::ActionSearch` 与 `Entry::places` 已在 Task 2 填全，切片 12 只写消费者。
+6. **`action::install(cx)` 的接线从 11·3 提前到 11·2。** 计划原文把装配写在 11·3，但 11·2 产出的是"只写不读"的表：不加读点就得为 `install` 新增一条 `#[allow(dead_code)]`，直接违反本片立下的"allow 行数只降不升"。接线代价是 11·3 的步骤文本少一行（只删手写绑定、只装键位），零风险——这一片还没有载体读表，灌错只出声不改画面。Ruling 记在 ledger 11·2 条目。
 
 ## Self-Review 结论
 
