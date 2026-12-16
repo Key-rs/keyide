@@ -29,6 +29,14 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
       │   ├─ resolve.rs  纯函数：JSON 值 → `IdeTheme`。别名递归展开、环检测、缺键回退都在这，可脱开文件系统单测。
       │   └─ loader.rs   只读 IO 边界：从主题目录取 `ide` 段交给 `resolve`。不写文件，不认识任何 view 类型。
+      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线只有 `src/app.rs` 里 `action::install(cx)` 那一行。
+      │   ├─ mod.rs      类型与注册表：`ActionId` / `Place` / `Kind` / `Entry` / `Member` / `Group` / `ActionRegistry`（`Global`）+ `present()` 与 `install(cx)` 装配。零 kit 菜单部件。
+      │   ├─ rules.rs     三条译形规则的纯函数（去首/尾/连续分隔线、有无内容、组可用态）。无状态、无 IO，只有这一层允许被载体直接引用。
+      │   ├─ catalog.rs   抄来的静态表（顶层 12 组 + FileMenu 整棵 + 键位出处）。未钉到 id 的行一律带 `unverified:` 前缀且只许出现在 Stub 上。
+      │   ├─ keymap.rs    集中一份键位表并交给同一条 `cx.bind_keys` 缝；显示串不在这里（库自行反查）。出厂表 + 用户差量表的差量表留给切片 12。
+      │   ├─ views.rs     视图组现算：窗口菜单成员由 `plugin::Registry` 生成（`Activate<Id去空格>ToolWindow` + mnemonic 优先排序），不写死。
+      │   ├─ tree.rs      产出面：内核表 + 一个 `Place` ⇒ 一棵 `Vec<Node>`。**本文件不许出现 kit/gpui 的菜单类型**，图标与子菜单 id 都挂在 `Node` 上留给第二个载体。
+      │   └─ carrier.rs   第一个消费者（常驻菜单栏）：`Vec<Node>` → kit `Menu` → `GlobalState` + `reload`。本目录唯一允许出现 kit **菜单部件**（`Menu` / `MenuItem` / `AppMenuBar` / `GlobalState`）的文件。
       └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action。
           ├─ chrome/    窗口装饰：标题栏、状态栏、边缘竖条。读停靠区实时状态画样式，开合走 dock 的动作，不自己拼布局。
           │   └─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里。
@@ -43,6 +51,8 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 约束：
 
 - `dock/` 不得依赖 `workspace.rs` 或 `chrome/`；它只认 gpui-kit 的类型和自己的面板。
+- `action/` 只读两样东西：`plugin::Registry`（视图组的成员来源）与 `dock::FocusToolWindow`（键位派发目标）。不得依赖 `chrome/`、`workspace.rs`，也不得反向要求它们为动作系统改布局——内核换载体不该动壳。
+- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 一个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`）。`mod.rs` / `rules.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` 六个文件零菜单**导入与构造**（注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这六个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
 - `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与路径。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。
   同一个 Action 允许多个入口（快捷键与竖条按钮），但处理逻辑只写一处。

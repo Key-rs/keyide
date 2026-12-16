@@ -1324,12 +1324,14 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
   与非选中格的焦点环样式（`custom` 变体给的是 `Inside`，ghost 当年是 `Edge`）。
 - 不做：自创图标体系；在 Rust 里为具体主题写分支。
 
-### M5 入口层 — 待做
+### M5 入口层 — 进行中（内核 + 常驻条载体已落地，见文末「切片 11」）
 
-- 范围：菜单栏、命令面板（Search Everywhere 的等价物）、快捷键表落地。
+- 范围：菜单栏、命令面板（Search Everywhere 的等价物）、快捷键表落地。第一期交付到"注册表 → 载体无关产出面 → 一个真消费者"，面板与第二载体在切片 12。
 - 代码落点已定：内核写 gpui 原生动作层（引用路径走 kit 透传），外壳优先复用 kit 部件，见 §2.2.1。
 - 不做：插件市场、热加载、OpenIDEA/Wasm 宿主（另起里程碑）；工具窗口贡献点已由切片 10 落地。
-- **载体裁定（2026-12-16，考古后改）→ 同日撤回，待重裁**：原裁"挂**汉堡按钮**、不做常驻菜单条"，依据是用户截图实测——`y<43` 只有一条工具条带、汉堡在 x≈45..65，New UI 下**没有常驻菜单条**（平台侧对应 `MainMenuDisplayMode` 的 "Hide under Hamburger Button"）。**同日用户回传展开态取证后前提作废**：`主菜单` 是设置项，两态为 `显示合并到主工具栏` / `隐藏至汉堡按钮`，CLion 出厂与用户本机当前都是**合并态**——12 个中文标题（`文件(F) 编辑(E) 视图(V) 导航(N) 代码(C) 重构(R) 构建(B) 运行(U) 工具(T) Git(G) 窗口(W) 帮助(H)`，实测团块 x 段见 `docs/2026-12-16-m5-action-layer-design.md` §4.1）就常驻在那条 43px 带里。⇒ 两态是同一内核的两个消费者，第一期先做哪个待用户重裁（选项 A/B/C 见该档 §3 顶部注记）；内核层（`present()`、键位表、组树、12 组标题与 File 菜单几何）不受此裁定影响，11·1..11·3 可先行。
+- **载体裁定（2026-12-16，考古后改）→ 同日撤回 → 已裁 B 并落地（11·6 结案）**：原裁"挂**汉堡按钮**、不做常驻菜单条"，依据是用户截图实测——`y<43` 只有一条工具条带、汉堡在 x≈45..65，New UI 下**没有常驻菜单条**（平台侧对应 `MainMenuDisplayMode` 的 "Hide under Hamburger Button"）。**同日用户回传展开态取证后该前提作废**：`主菜单` 是设置项，两态为 `显示合并到主工具栏` / `隐藏至汉堡按钮`，CLion 出厂与用户本机当前都是**合并态**——12 个中文标题（`文件(F) 编辑(E) 视图(V) 导航(N) 代码(C) 重构(R) 构建(B) 运行(U) 工具(T) Git(G) 窗口(W) 帮助(H)`，实测团块 x 段见 `docs/2026-12-16-m5-action-layer-design.md` §4.1）就常驻在那条 43px 带里。⇒ 用户选 **B：常驻菜单栏优先，汉堡退后续切片**，结构性结论不变：两态是同一内核的两个消费者。
+- **B 的落地形状与本案草图的一处差异**：kernel 侧产出面是载体无关的 `tree(Place, &App) -> Vec<Node>`（`src/action/tree.rs`），kit 侧唯一消费者是 `src/action/carrier.rs`（`to_menus` → `App::set_menus` + `GlobalState::set_app_menus` + `AppMenuBar::reload`）。草图写的"点开现算"在 kit 上**做不到**：`AppMenuBar` 是静态快照（`reload` 整棵 clone `app_menus()`），故补了一层"状态变更即重算"的 `refresh`——这正是 §2.1 那条"多写一层薄封装"的代价，实测落成两个函数。汉堡载体届时接同一个 `tree()`，内核零改动。
+- **M5 剩余**：命令面板（§7 整节，切片 12）、组级置灰的库侧差形（三条出路待用户终审，见该档 §9 待决项 2）、`unverified:` 抄表补齐（28 处）。
 - **刷新档位裁定（2026-12-16）**：呈现是状态的**纯函数**，状态变更即重算；不译平台的 `UpdateSession` / fast track 预算 / `cancelAllUpdates`（gpui 单线程，无 EDT 阻塞问题）。代价：`update` 必须是 O(1)，慢数据一律走"预先算好再登记"，不许在呈现里查。
 - **键位裁定（2026-12-16）**：集中一份 `src/action/keymap.rs` 表（从 `$default.xml` 421 项里只挑已实现的），派发仍走 `cx.bind_keys`，显示按动作 id 反查。可编辑键位方案（平台是 `<config>/keymaps/<名>.xml` 差量）不在第一期。
 
@@ -1347,7 +1349,9 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | OpenIDEA 克隆是稀疏 + partial 检出 | 文件在 git 对象里，磁盘上没铺出来，只能 `git show HEAD:<path>` 读；`git grep HEAD` 会为补对象联网，github 443 超时直接失败 | 检索改用 `git ls-tree` 列名 + 按需 `git show`，或先 `git sparse-checkout` 铺开 |
 | 磁盘代价 | 单个 Rust 工程 `target/` 涨得极快，keyide 一次 `cargo check` 就 9.41 GB | 工程一律建在 D 盘；同时并存多个 Rust 工程前先算账 |
 | 工具链漂移 | 钉死 1.100.0；上游 Zed/gpui 升版本时可能再撞编译期失败 | 出错先比对上游 `rust-toolchain.toml`，不要盲升 stable |
-| M5 入口层取证 | 载体待重裁（见 §M5）；File 菜单几何已结案，**汉堡展开态与命令面板仍无参考图**；用户 2026-12-16 回传的那批图经平坦区色彩计数判定为**有损**（40000 px 内 211 色 vs 无损基线 90000 px 内 2 色），色值档不可信，且 43px 带左半被暖色污染 | 色值与像素档一律用 `tools/grab_window.py` 现抓（§2.5 第 1 档）；弹层是独立窗口，抓法待验。几何结论可先用（±1..2px） |
+| M5 入口层取证 | 载体已裁 **B（常驻菜单栏）并落地**（见 §M5 与 `docs/2026-12-16-m5-action-layer-design.md` §3/§9）；File 菜单几何已结案，**二级弹层相对位移与命令面板仍无参考图**；用户 2026-12-16 回传的那批图经平坦区色彩计数判定为**有损**（40000 px 内 211 色 vs 无损基线 90000 px 内 2 色），色值档不可信，且 43px 带左半被暖色污染 | 色值与像素档一律用 `tools/grab_window.py` 现抓（§2.5 第 1 档）；弹层是独立窗口，抓法待验。几何结论可先用（±1..2px） |
+| M5 库侧差形：组级置灰不显 | kit 只接叶子 `MenuItem::Action` 的 `disabled`（`popup_menu.rs:895-908`，那一格 `:907`）；`submenu()` 写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`；顶层 `app_menu_bar.rs` 全文 0 次 `disabled` ⇒ spec §1/§5 的"空组置灰"今天只兑现"不消失"。**已由 11·5 复审官真窗口取色实证**（RGB 和恒 489 vs 637/750），不是推断。内核那两格写入照留、差形记档 | 三条出路（改库 / 载体自绘子菜单 / 接受组不灰）**待用户终审**，逐条可行性与代价已取证写在 spec §9 待决项 2；"库只读"是当前硬约束，选改库要先解除它。今天 12 组全有内容，画面看不出差异 ⇒ 不是现行 bug |
+| M5 抄表可信度 | `catalog.rs` 里 **28 处** `unverified:` 前缀（11·6 实测）：id 是从安装包读到的字符串，但"平台上确实叫这个、确实挂这个组"没逐条复核。12 组中只有 File（实测清单）与 Window（注册表现算）有真内容，其余 **10 组**是 `placeholder` 空壳。`Presentation.java` 在 partial clone HEAD 取不到 ⇒ 该文件的两处行号是待上游复核，`searchable` 子项是推测 | 这批行一律建成 `Stub`（恒灰、不派发），错一个 id 的代价是"将来实现对不上"而非"现在崩"。补抄与复核排后续切片，逐组进行时顺手摘 `unverified:` 前缀 |
 
 ## 5. 进度记录
 
@@ -1391,3 +1395,11 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 - 验收：fmt / clippy / 单测 107 项全绿；运行时 clean 配置（`.scratch/cfg-8c`，默认布局 346/346/327）无损失焦抓图按编辑区视口相对几何对拍（`_scratch/compare-8c.py`，锚点 editor_left = gutter 分隔线列 − 63）：A 下沿线 y83（editor_left+50..+550 全 `#26282C`）、B chip 环 bbox 相对 editor_left 5..98（参考 6..99，±3 内）/ y49..76（宽 94）且内芯 `#26282C`、C 分隔线 `#323438` 在 editor_left+63（run 511）、D 光标带高 22（我方 y268..289，带区宽 610 横贯 rel 0..599；参考 y392..413，rel 1..845）、E 底色 `#191A1C`、F 行距 22（行号起点 16 个间距：15×22 + 第 14 行在 610 宽视口折行 1×44=2×22，22px 网格对齐）全命中（容差沿用简报：颜色 ±2/±3/±6/±4，位置 ±2px）。
 - 偏差登记（对参考图）：D1 代码文本单色 vs 语法多色；D2 运行线 ▷ 图标不画；D3 面包屑不画；D4 chip 固定失焦集、无焦点两态；D5 code-vision 提示行不画；D6 `underlineHeight`/`underlineArc`/`tabInsets`/`unselectedAlpha` 不实现（缺口 15 precedent）；D7 mono 字族不逐字形进门槛；D8 光标行行号色 `#9A9FA7` 低置信，下次抓图复核；D9 行号列右移 8px（keyide 行号右缘 x525 vs 参考 x517）：gpui-kit `Input` 对代码编辑器固定 6px 左内边距、`GutterStyle` gap 只挪正文起点；接受该偏差（正文起点实测 -1/-2px 在容差内）。
 - 欠债登记：`chip_bg_active`/`chip_border_active`/`chip_hover` 已进表无消费者（随焦点两态切片接线）；`gutter-gap` 34 未改（库 gap 只挪正文不挪行号列，Task 3 标定前提不成立；正文起点实测 -1/-2px 在容差内）；`hint`/`closable` 的 `#[allow(dead_code)]` 不动；右缘竖条 x1344..1383 归属待复核，8c 未碰；`line_number_fg_current` 低置信待复核（见 D8）；`theme::editor` 的 `#[allow(dead_code)]` 已随切片 8c·2 删除（T2 已完成项核对）；编辑区交互锁（聚焦无关钉行 + `CONTENT_ID` 内 `occlude()` 覆盖层 + `on_focus_in` 弹回）是 8c·5 为守 spec §5 加的，接真实缓冲区与焦点两态切片时须重做——注意 gpui 的 `show_cursor` 依赖 `window.is_window_active()`，失焦无损抓图看不到光标/焦点态，只有仓内 headless 测试 `the_caret_row_survives_clicks_and_keys` 能验；`occlude()` 同时吞掉内容区滚轮，真编辑器需要滚动时得换方案。
+
+### 切片 11 M5 动作层（2026-12-16）
+
+- 落地：新增 `src/action/` 七个文件——`mod.rs`（`ActionId`/`Place`/`Kind`/`Entry`/`Group`/`Member`/`Presentation`/`present()`/`ActionRegistry`/`install`）、`rules.rs`（三条译形规则 `tidy`/`has_content`/`group_enabled`）、`catalog.rs`（12 组核心静态表，File 组按 §8.1 实测清单抄，其余 10 组 `placeholder`）、`keymap.rs`（5 条绑定 + 撞键留痕）、`views.rs`（视图组：`Activate<Id去空格>ToolWindow` 规则 + 平台比较器排序，唯一筛选口 `tool_windows`）、`tree.rs`（`tree(Place, &App) -> Vec<Node>`，载体无关产出面）、`carrier.rs`（常驻菜单栏这一个真消费者）。依赖方向写进 `CONVENTIONS.md` §2：`action/` 只读 `plugin::Registry` 与 `dock::FocusToolWindow`，菜单部件只许出现在 `carrier.rs`。
+- 分层是单向的：`catalog` + `plugin::Registry` → `ActionRegistry` → `tree()` → `carrier`。内核不 import 任何 kit 菜单类型（`tree.rs` 里 0 处），换载体不改内核一行；`Place` 四个位今天有两位（两个弹层）无条目声明，只断言算得出空树，变体靠放行留着并署名切片 12。
+- 验收：`fmt --check` / `clippy --all-targets -D warnings` / **156 项单测全绿**（切片 11 开工前 107 项）。`src/action/` 的 `#[allow]` 从 11·4 基线 9 处降到 **3 处**，每处署名接手对象。真窗口图由 11·5 复审官抓取并独立取色（常驻条 12 组齐、叶子行灰、组不灰）。
+- 用例可信度按变异验过：`tree.rs` 产出端第二次整理三条腿（去首 / 并相邻 / 去尾）各有**唯一**归属组，三刀分别红在 `:447`/`:457`/`:482`（11·6 控制者复测）。这一条是补出来的——11·5 收官时的形状在删去尾支与改去首支时**零红**，且实现者第一轮重写又把并相邻腿弄丢过一次。
+- 差形与欠债登记：组级 `disabled` 被库丢掉（三条出路待终审，见 §4 新增两行与 spec §9 待决项 2）；`unverified:` 抄表 28 处；`Presentation.java` 取不到致两处行号待上游复核；`searchable` 子项是推测；第 10 槽 `Vcs.Import` 是推导值、代码里明确建成 `placeholder`；`tools` / `Vcs` 两槽的 `popup` 属性未证。
