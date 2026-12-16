@@ -266,4 +266,28 @@ mod tests {
             assert_eq!(state.read(cx).matched_count(), 0, "R3：/ 前缀交空集");
         });
     }
+
+    #[gpui_kit::test]
+    fn a_group_name_only_hit_keeps_every_row_visible(cx: &mut TestAppContext) {
+        // 组名命中是 `.filterable(false)` 的钉子："窗口"不打中任何标题——九条 Activate* 的
+        // 标题与其余 19 条候选的标题都不含该串，只打中组名"窗口(W)"（catalog.rs:212 的
+        // WindowMenu 标题）。库的内置过滤按标题 contains 挑行（kit `state.rs:383-391` 的
+        // `item_matches` → `matches_lowercase`，:416 开关缺省为 true），开着就会把九条整行
+        // 滤掉、`matched_count` 掉到 0——删掉 palette.rs 的 `.filterable(false)` 本条即红。
+        // 排序理由同首条测试：九条全在 degree 2 / weight 0 / mode Group 档，文本腿按码点
+        // 拉(U+62C9) 最小，所以首行还是"拉取请求"。
+        let (palette, cx) = open_palette(cx);
+        cx.update(|window, cx| {
+            let state = palette.read(cx).state.clone();
+            state.update(cx, |state, cx| state.set_query("窗口", window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let state = palette.read(cx).state.clone();
+            assert_eq!(state.read(cx).matched_count(), 9);
+            let first = window.find(IndexPath::new(0).section(0));
+            assert_eq!(first.label(), Some("拉取请求"));
+        });
+    }
 }

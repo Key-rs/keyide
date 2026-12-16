@@ -13,7 +13,7 @@
 //! 覆盖 `Node` 的三格（两个 `icon` 加 `Submenu::id`）。
 //! 曾经还有的第三条——模块根对 `rules::{tidy,has_content,group_enabled}` 的再出口配一条
 //! `unused_imports`——已删：全仓没有一个读点走模块根（变异探针 P29 单跑 = 编译通过、0 失败），
-//! 而本文件 `:26` 本就是 `pub mod rules;`，`rules::` 全路径随时可达，再出口不加能力只加死代码。
+//! 而本文件 `:27` 本就是 `pub mod rules;`，`rules::` 全路径随时可达，再出口不加能力只加死代码。
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -305,7 +305,7 @@ pub fn install(cx: &mut App) {
         // 也不记进 `failures`：下面那个循环的前缀是"动作表登记失败"，而装配顺序不是登记失败，
         // 按那个前缀判红的人会误报。
         // 不许用 `#[cfg(not(test))]` 收窄这条出声：`catalog.rs` 的
-        // `stubs_are_visible_in_the_bar_and_the_search_but_grey`（`:357-361` 那条断言）依赖的正是
+        // `stubs_are_visible_in_the_bar_and_the_search_but_grey`（`:368-372` 那条断言）依赖的正是
         // "单独 install 时窗口组退化为空槽"这条路径，收窄它等于把那条断言的落点抽掉。
         eprintln!(
             "keyide: 动作表装配顺序: 动作表先于面板注册表装配，窗口组已退化为空槽；顺序要求见 src/app.rs:79→:90"
