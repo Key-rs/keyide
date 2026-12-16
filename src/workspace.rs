@@ -33,9 +33,9 @@ pub struct Workspace {
     focus_handle: FocusHandle,
     dock_area: Entity<DockArea>,
     /// 常驻菜单栏的载体。内容不在这里算——`action::carrier::install_bar` 把
-    /// `tree(Place::MainMenu)` 投影进 kit 的快照并建条。`carrier::refresh`（状态变更即重算）
-    /// 这条机制已交付且有测试，但**生产路径今天没有调用点**：面板集合在 `app::init` 之后不再变，
-    /// 接进下面的 dock 订阅只会重算出一份一模一样的表。首个调用点随切片 12 的第一个真状态变更落地。
+    /// `tree(Place::MainMenu)` 投影进 kit 的快照并建条，之后由 `carrier::watch` 订阅
+    /// `action::state` 的版本号重算；dock 的 `LayoutChanged` 是首个生产 bump 点
+    /// （工具窗口开合会改面板集合，菜单快照得跟上）。
     app_menu_bar: Entity<AppMenuBar>,
     last_saved: Option<DockAreaState>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
@@ -72,6 +72,8 @@ impl Workspace {
                     this.schedule_save(dock_area, window, cx);
                     // 竖条按钮的选中态要看侧栏实际开合与当前标签，布局一变就得重画。
                     cx.notify();
+                    // 布局变了，动作状态跟着变：版本号 +1，`carrier::watch` 的观察者回调重算菜单快照。
+                    crate::action::state::bump(cx);
                 }
             },
         )
@@ -107,6 +109,8 @@ impl Workspace {
         // 把快照交给 kit。`cx` 这里虽是 `Context<Self>`，`Context` 有到 `App` 的 deref_mut，
         // 故直接递下去，不为它改 `install_bar` 的签名。
         let app_menu_bar = crate::action::carrier::install_bar(cx);
+        // 订阅 `action::state`：之后谁 bump，快照就重算一次（订阅随窗口活，丢了等于不重算）。
+        crate::action::carrier::watch(cx, &app_menu_bar).detach();
 
         Self {
             focus_handle,

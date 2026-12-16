@@ -86,8 +86,9 @@ pub fn init(cx: &mut App) {
 
     // 动作表在注册表成形之后灌：窗口组那格的成员从切片 11·4 起由面板注册表现算（spec §5.1）。
     // 这一片只建表：`present()` 的载体读点在 11·5；本片起 `keymap::install` 会读 `Live.make`，
-    // 条目错了对应快捷键就静默失踪，只在下面 :95 出声。
+    // 条目错了对应快捷键就静默失踪，只在下面 :96 出声。
     action::install(cx);
+    action::state::install(cx);
 
     // 键位表接管派发（切片 11·3）。
     // `action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（原 :89，本轮上面加了一行注释后为 :90），

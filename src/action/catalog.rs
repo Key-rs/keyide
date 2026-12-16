@@ -18,7 +18,7 @@
 //! (`unverified:将文件另存为模板(L)…`)、`导出`(`FileExportGroup`)。
 //! 这 8 行本期恒灰、点开无内容——它们在平台上是 popup 组（三条 `unverified:` 行的组出处待
 //! 11·6 钉），但本表把它们建成 `Member::Action` 而不是 `Member::Group`，所以 11·5 的 `tree()`
-//! 不会为它们展开二级弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。
+//! 不会为它们展开二级弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。其中 `导出`(`FileExportGroup`) 已按描述符结案（切片 11·7 抉择二 A）：`PlatformActions.xml:423-429` 的 `PrintExportGroup`（非 popup 容器）里是 `<separator/>` + `FileExportGroup`（`popup="true"`，唯一子项 `ExportToHTML`）+ `Print` ⇒「导出」「打印」同组相邻两行；切片 12 把 `FileExportGroup` 由 `Member::Action` 升成 `Member::Group`（子项 `ExportToHTML`），与 `Print` 平级。
 
 use crate::action::{ActionId, Entry, Group, Member, Place};
 
@@ -99,7 +99,7 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
     // `views::entries` 按 `plugin::Registry` 现算（条目与组成员共用同一个筛选口），
     // 手写名单正是切片 10 刚清掉的那类枚举化残留，留着还会让 `register` 报 id 撞车。
     // `kit:` 前缀是本表自定的一条约定（`src/action/mod.rs` 里 `Entry::shortcut_only` 的文档行
-    // 现居 `mod.rs:124-130`，指向的就是这里）：这两行是
+    // 现居 `mod.rs:125-131`，指向的就是这里）：这两行是
     // gpui-kit 库自带的停靠区动作，**没有 IntelliJ 平台出处**，因此既不带平台风格的 id，
     // 也不参与 11·6 那批 `unverified:` 改名。它们只占键位、不进任何菜单——
     // `Entry::shortcut_only` 内部就是把位集写成空（`&[]`），故 `present()` 在四个位上都不放行，
@@ -344,7 +344,7 @@ mod tests {
         cx.read(|cx| {
             // 这一腿是 `the_window_group_starts_empty_and_is_filled_from_the_registry` 名字里
             // "starts empty" 的落点：单独 `action::install`（不走 `app::init`）时
-            // `src/action/mod.rs` 里 `install` 取面板注册表的那个 `try_global` 分支（现居 `:295`）
+            // `src/action/mod.rs` 里 `install` 取面板注册表的那个 `try_global` 分支（现居 `:296`）
             // 取不到面板注册表，窗口组落空槽。
             // 这一腿守的是装配顺序错了就静默变空槽——生产里 `plugin::install`（src/app.rs:79）
             // 一旦排到 `action::install`（:90）之后，窗口菜单会整条变空而画面不报错，
@@ -374,7 +374,7 @@ mod tests {
     fn the_window_group_starts_empty_and_is_filled_from_the_registry(cx: &mut TestAppContext) {
         // 名字里的"starts empty"这一腿由上面 `stubs_are_visible_in_the_bar_and_the_search_but_grey`
         // 直接断言：内核测试单独 `action::install` 时没有全局面板注册表，窗口组落空槽
-        // （`src/action/mod.rs` 里 `install` 的 `try_global` 分支，现居 `:295`，降级还会出声）；本条则走全装配，
+        // （`src/action/mod.rs` 里 `install` 的 `try_global` 分支，现居 `:296`，降级还会出声）；本条则走全装配，
         // 验的是"灌进注册表之后成员真的现算出来了"。
         cx.update(crate::app::init);
         cx.read(|cx| {

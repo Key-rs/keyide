@@ -4,8 +4,8 @@
 //! `Utils.kt:803-836`（`filterInvisible`）；空组置灰一条——`ActionUpdater.kt:470-500`。
 //!
 //! 三条规则都已有生产读点：`tree::build_members` 用 `tidy` 排成员并去分隔线、`tree::build_group`
-//! 经 `group_enabled` 定组的灰态，`has_content` 由 `group_enabled` 调用。故本文件的
-//! `#[allow(dead_code)]` 为 0，也不用模块级属性（计划 §全局约束）。
+//! 经 `group_enabled` 定组的 `enabled` 位（载体不投影组级灰，切片 11·7 裁定 C，见 `carrier.rs`
+//! 模块文档），`has_content` 由 `group_enabled` 调用。故本文件的 `#[allow(dead_code)]` 为 0，也不用模块级属性。
 
 use crate::action::{Group, Member};
 
@@ -55,7 +55,7 @@ pub fn has_content(members: &[Member]) -> bool {
 ///
 /// 现状补一句：**结构版 `hideEmpty` 已在 `tree::build_inline` 落地**（按"本位算得出的孩子是否为
 /// 空"决定 popup 组进不进树，顶层空槽另按 spec §1 照画），本函数仍只管内容。它算出的 `enabled`
-/// 是内核侧的灰——常驻条今天不把组级灰画出来（库侧事实见 `carrier.rs` 模块文档）。
+/// 是内核侧的灰——载体不投影组级灰（切片 11·7 裁定 C，见 `carrier.rs` 模块文档）。
 pub fn group_enabled(group: &Group) -> bool {
     has_content(&group.children)
 }
@@ -90,8 +90,8 @@ mod tests {
 
     #[test]
     fn has_content_ignores_separators_only() {
-        // 空组照画但置灰（`ActionUpdater.kt:470` 的 disableEmpty 前提、`:493-495` 只 setEnabled
-        // 不 setVisible）——"空"的定义是分隔线不算内容。
+        // 空组照画不消失（`ActionUpdater.kt:470` 的 disableEmpty 前提、`:493-495` 只 setEnabled
+        // 不 setVisible）——"空"的定义是分隔线不算内容；组级灰不投影，裁定 C 见 `carrier.rs`。
         assert!(!has_content(&[]));
         assert!(!has_content(&[Member::Separator, Member::Separator]));
         assert!(has_content(&[a("A")]));

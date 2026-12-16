@@ -52,7 +52,7 @@ pub const fn bindings() -> &'static [Binding] {
 ///
 /// 前置：`action::install(cx)` 已跑过。这里要读 `ActionRegistry::global(cx)`，而 gpui 的
 /// `ReadGlobal::global` 在全局未设时直接 panic（`gpui-0.3.0/src/global.rs:31-33`），
-/// 调用顺序见 `src/app.rs:90` → `:95`；11·4 若重排装配顺序，这条不能颠倒。
+/// 调用顺序见 `src/app.rs:90` → `:96`；11·4 若重排装配顺序，这条不能颠倒。
 pub fn install(cx: &mut App) -> Vec<String> {
     let registry = ActionRegistry::global(cx);
     let mut failures = Vec::new();
@@ -232,7 +232,7 @@ mod tests {
                 .len();
             assert!(before > 0, "gpui_kit::init 之后 escape 绑定本就该在");
             // 这第二次 `install` 只在本测试内追加重复绑定（gpui 的 `add_bindings` 只 push，
-            // 不去重不覆盖），生产路径 `src/app.rs:95` 全程只调一次；表里没有裸 escape，计数不受影响。
+            // 不去重不覆盖），生产路径 `src/app.rs:96` 全程只调一次；表里没有裸 escape，计数不受影响。
             assert!(super::install(cx).is_empty());
             let after = cx
                 .all_bindings_for_input(&[Keystroke::parse("escape").unwrap()])

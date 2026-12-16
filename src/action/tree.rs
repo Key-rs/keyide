@@ -8,14 +8,14 @@ use gpui_kit::{App, ReadGlobal, SharedString};
 
 use crate::action::{self, ActionId, Group, Member, Place, rules};
 
-// 这处放行覆盖三格"只写不读"：`Node::Item.icon`、`Node::Submenu.id`、`Node::Submenu.icon`。
+// 这处放行覆盖四格"只写不读"：`Node::Item.icon`、`Node::Submenu.id`、`Node::Submenu.icon`、
+// `Node::Submenu.enabled`（切片 11·7 裁定 C：组不置灰、载体两格写入已删，该格留在内核作平台事实）。
 // 常驻条的 `OwnedMenuItem::Action` 没地方放图标（`carrier::to_item` 因此只读 Item 的
-// `id`/`title`/`enabled`），子菜单的 `id` 在这条路上也不派发；而树必须带得上这三格，否则
+// `id`/`title`/`enabled`），子菜单的 `id` 在这条路上也不派发；而树必须带得上这四格，否则
 // 切片 12 做汉堡/工具栏时要回头改内核（留缝清单第 1 条）。`Entry::icon` 一侧不需要放行：
-// `build_members` 在生产路径读它、抄进上面那三格——但 `Entry::stub/live/shortcut_only` 一律
-// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。本目录另一处放行在
-// `mod.rs:53`：覆盖 `Place` 的两个弹层位那条 `dead_code`。（原先还有第三条——模块根对
-// `rules::{tidy,has_content,group_enabled}` 的再出口配一条 `unused_imports`——已随终审删掉。）
+// `build_members` 在生产路径读它、抄进上面那几格——但 `Entry::stub/live/shortcut_only` 一律
+// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。本目录另一处放行在 `mod.rs:54`：
+// 覆盖 `Place` 的两个弹层位那条 `dead_code`。（原先还有第三条——模块根对 `rules::{tidy,has_content,group_enabled}` 的再出口配一条 `unused_imports`——已随终审删掉。）
 #[allow(dead_code)]
 pub enum Node {
     Item {
@@ -57,7 +57,7 @@ fn build_group(group: &Group, children: Vec<Node>) -> Node {
     }
 }
 
-/// 该位是否把"表里根本没写孩子的顶层组"照画成灰行。spec §1 的顶层空槽例外只此一处。
+/// 该位是否把"表里根本没写孩子的顶层组"照画成一个空组（不置灰——裁定 C，见 `carrier.rs` 模块文档）。spec §1 的顶层空槽例外只此一处。
 /// 缝注记：切片 12 来新载体（工具栏/命令面板）要沿用这条规则时，在这里加一格 `Place`，
 /// 不要去动 `build_inline` 的判断，也不要给它加深度/`is_root` 参数——探针实测过这条守卫是
 /// **位相关**而非深度相关（`ActionSearch` 下顶层空槽不该画）。
@@ -77,9 +77,9 @@ fn build_inline(group: &Group, place: Place, cx: &App) -> Vec<Node> {
         // 与 `the_popup_places_compute_empty_this_slice` 相冲（`rules::group_enabled` 的文档记着
         // 这条"故意暂不译"的差形，本函数就是结构版的落点）。
         // 唯一的"照画"例外是 spec §1 的顶层空槽，判据提成了 `draws_empty_top_slots`：表里根本没写
-        // 孩子的组，在该位上必须照画、置灰、不消失。今天的表没有真空槽（`catalog.rs:182-189` 那个
-        // 占位槽工厂各带一行「（成员待抄）」），所以这条例外由
-        // `an_empty_top_slot_is_drawn_greyed_and_never_disappears`（合成注册表）与
+        // 孩子的组，在该位上必须照画、不消失（组不置灰——裁定 C，见 `carrier.rs` 模块文档）。今天的
+        // 表没有真空槽（`catalog.rs:182-189` 那个占位槽工厂各带一行「（成员待抄）」），所以这条例外
+        // 由 `an_empty_top_slot_is_kept_and_never_disappears`（合成注册表）与
         // `an_empty_top_slot_survives_the_assembly_order_degradation`（生产降级腿）一起钉住。
         let table_empty_top_slot = group.children.is_empty() && draws_empty_top_slots(place);
         if children.is_empty() && !table_empty_top_slot {
@@ -100,7 +100,7 @@ fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
             Member::Action(entry_id) => {
                 let p = action::present(entry_id.clone(), place, cx);
                 if !p.visible {
-                    return Vec::new(); // 该位不可见 ⇒ 消失（与"空组置灰"是两回事）
+                    return Vec::new(); // 该位不可见 ⇒ 消失（与"空组保留"是两回事）
                 }
                 let icon = action::ActionRegistry::global(cx)
                     .entry(entry_id.clone())
@@ -177,7 +177,7 @@ mod tests {
             );
             // 顶层第 12 槽（帮助）今天的生产真值：`catalog.rs:182-189` 的 `placeholder()` 给每个
             // 槽都塞了一行「（成员待抄）」，所以它是"照画 + 点得开 + 里面一行灰"，不是空树。
-            // "表里空 ⇒ 照画置灰不消失"那条产出规则由下面 `an_empty_top_slot_...` 两条用例直接钉。
+            // "表里空 ⇒ 照画不消失（组不置灰）"那条产出规则由下面 `an_empty_top_slot_...` 两条用例直接钉。
             let help = &nodes[11];
             assert!(
                 matches!(help, Node::Submenu { enabled: true, children, .. }
@@ -190,9 +190,9 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn an_empty_top_slot_is_drawn_greyed_and_never_disappears(cx: &mut TestAppContext) {
+    fn an_empty_top_slot_is_kept_and_never_disappears(cx: &mut TestAppContext) {
         // `build_inline` 里 `table_empty_top_slot` 的合成注册表证据：它区分两种"孩子为空"——
-        // 表里空（MainMenu 上照画 + 置灰 + 不消失）与本位无可见后代（照 `hideEmpty` 消失）。
+        // 表里空（MainMenu 上照画 + 不消失；组不置灰，裁定 C）与本位无可见后代（照 `hideEmpty` 消失）。
         // 今天的表没有真空槽（占位槽各带一行「（成员待抄）」），故这里只能拿合成注册表把规则
         // 本身钉住；删掉那个布尔，本条的前半立即红。生产里那个布尔的真实触发点是装配顺序降级
         // （`mod.rs` 取不到面板注册表 ⇒ 窗口组落空槽），由
@@ -219,10 +219,10 @@ mod tests {
             else {
                 panic!("空槽该是子菜单");
             };
-            // 这道灰是**内核侧**的：`carrier::to_item`/`to_menus` 把它写成 `Menu::disabled`，
-            // 而 kit 自绘那条路根本不读组上的 `disabled`（库侧事实见 `carrier.rs` 模块文档）
-            // ⇒ 今天载体不会把这个组标题画灰，本条只断内核算得对。
-            assert!(!enabled, "没内容的组置灰（rules::group_enabled 只看内容）");
+            // 内核仍算出 `enabled == false`（平台事实），但载体不投影组级灰：裁定 C 已删掉
+            // `carrier::to_item`/`to_menus` 的两格写入（投影断言见 `carrier.rs` 的
+            // `an_empty_top_group_projects_kept_and_never_greyed`），本条只断内核这一位。
+            assert!(!enabled, "没内容的组 enabled=false");
             assert!(children.is_empty(), "空就是空，不垫任何行");
             // 判别力在 `place` 那一半：把 `draws_empty_top_slots` 写成只看表（恒 `true`），这个空组
             // 就会在命令面板位上也照画 ⇒ 本条红。
@@ -256,7 +256,7 @@ mod tests {
             else {
                 panic!("窗口(W) 该是子菜单")
             };
-            assert!(!enabled, "没内容的组置灰");
+            assert!(!enabled, "空组 enabled=false（内核事实）");
             assert!(children.is_empty(), "空就是空，不垫任何行");
         });
     }
