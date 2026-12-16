@@ -197,7 +197,7 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
         placeholder("BuildMenu", "构建(B)"),
         placeholder("RunMenu", "运行(U)"),
         placeholder("ToolsMenu", "工具(T)"),
-        placeholder("Vcs.Import", "Git(G)"),
+        placeholder("VcsGroups", "Git(G)"),
         Group::new(id("WindowMenu"), "窗口(W)", true, window_members),
         placeholder("HelpMenu", "帮助(H)"),
     ]
@@ -305,9 +305,12 @@ mod tests {
                 ("BuildMenu", "构建(B)"),
                 ("RunMenu", "运行(U)"),
                 ("ToolsMenu", "工具(T)"),
-                // 第 10 槽的 id 仍是**自认的推导值**（spec §4.1 遗留①：`Vcs.Import` 实为
-                // 「启用版本控制集成」，不是这个菜单），标题 `Git(G)` 是实测。真 id 待 11·6。
-                ("Vcs.Import", "Git(G)"),
+                // 第 10 槽的 id 已实测更正（先前是自认的推导值 `Vcs.Import`，那是「启用版本控制
+                // 集成」的深子组）：被挂进 MainMenu 的是 `VcsGroups` 本体——
+                // `intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:90` 声明它
+                // （`popup="true"`），同组内 `:122` 写 `add-to-group MainMenu after ToolsMenu`；
+                // 标题 `Git(G)` 是实测，且该组声明不带 `text=`，显示名来自代码不是 XML（见 spec §11）。
+                ("VcsGroups", "Git(G)"),
                 ("WindowMenu", "窗口(W)"),
                 ("HelpMenu", "帮助(H)"),
             ],

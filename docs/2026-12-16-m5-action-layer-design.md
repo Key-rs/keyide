@@ -103,8 +103,8 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 | 6 | `RefactoringMenu` | after CodeMenu | 是 | 重构(R) |
 | 7 | `BuildMenu` | before RunMenu | 是 | 构建(B) |
 | 8 | `RunMenu` | after RefactoringMenu | 是 | 运行(U) |
-| 9 | `ToolsMenu` | 平台直接子项（`<reference>`） | 未证 | 工具(T) |
-| 10 | **待钉**（推导给的是 `Vcs.Import`，界面却叫 Git） | after ToolsMenu | 未证 | Git(G) |
+| 9 | `ToolsMenu` | 平台直接子项（`<reference ref="ToolsMenu"/>`，克隆 `:614`/jar `:634`） | **true**（本体 `intellij.clion.main.nolang.jar::META-INF/CLionPlugin.xml:6892`，另带 `compact="true"`） | 工具(T) |
+| 10 | **`VcsGroups`**（11·6 实测更正；先前推导的 `Vcs.Import` 是其内部深组） | after ToolsMenu（`intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:122`） | **true**（声明在 `:90`） | Git(G)（**声明不带 `text=`**，名来自代码） |
 | 11 | `WindowMenu` | 平台直接子项 | true | 窗口(W) |
 | 12 | `HelpMenu` | 平台直接子项 | true | 帮助(H) |
 
@@ -166,7 +166,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 1. **汉堡图标的 jar entry 名未查**——按 §2.3 从本机 CLion 安装包逐字节提取，不许自绘、不许拿 Lucide 顶。**几何已实测可当校验**：字形是 **4 条横线**（不是三横线），bbox x 51..66 / y 12..27（16×16，图标框 ≈18×18），线粗 2px、间距 ≈4.6px，色 ≈`#C3C5CB`。
 2. **~~菜单行高 / 内边距 / 圆角无实测~~ 部分结案**：File 菜单一套数值到手（见 §2 第 10 条与 §8.1）。**仍缺**：汉堡展开态（§2 第 8 条：那张图是工程部件下拉）、子菜单二级弹层的相对位移、SE 面板、以及**无损**色值档（§2 第 9 条）。
-3. **~~顶层 12 组的中文标题~~ 结案**：见 §4.1，全部有本机截图出处。遗留两项（第 10 槽真实组 id、`ToolsMenu`/`Vcs` 的 `popup`）不阻塞 11·2。
+3. **~~顶层 12 组的中文标题~~ 结案**：见 §4.1，全部有本机截图出处。**~~遗留两项（第 10 槽真实组 id、`ToolsMenu`/`Vcs` 的 `popup`）~~ 也已于 11·6 结案**：第 10 槽 = `VcsGroups`（`popup="true"`）、`ToolsMenu` `popup="true"`，取证见 §11 末三条与 §4.1 表第 9/10 行。
 4. **43px 带里的精确间距——结案**：合并态 12 标题团块 x 段见 §4.1（相邻团块起点的间距 ≈52..53，文字团块宽 ≈38 ⇒ 标题间净空 ≈14）；CL 图标 x 15..23（无损基线）；汉堡态实测 CL 图标 x 15..23、汉堡字形 x 51..66、工程部件 x 93..151、分支部件 x 224..249。两态带高均为 **43**。
 5. **新增：这批取证图有损**（§2 第 9 条）。色值档要精确到像素，得用 `tools/grab_window.py` 抓真无损图——菜单展开态的弹层是独立窗口，抓法待验（缺口 5）。
 
@@ -196,7 +196,9 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 1. **命令面板**（§7 整节）：打分 + 预排序喂 `CommandState`、`Ctrl+Shift+A`、行内快捷键尾串与右侧组名。内核不为它改一行（见 §7 注记）。
 2. **组级置灰的库侧差形**：spec §1/§5 的"空组置灰"今天只兑现"不消失"——kit 仅接住叶子 `MenuItem::Action` 的 `disabled`（`crates/component/src/menu/popup_menu.rs:895-908`，那一格在 `:907`），`submenu()` 构造写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`，顶层 `app_menu_bar.rs` 全文 0 次 `disabled`。内核那两格写入照留、差形记档（`src/action/carrier.rs` 模块文档）。三条出路**待用户终审**：
    - **改库**：最小改动面只在 `popup_menu.rs:914-917` 那一格补传 `submenu.disabled`（顶层横条是否该灰另属 `app_menu_bar.rs`，它今天连 `disabled` 这个词都没有）。与"库只读"约束冲突，需先解除该约束。
-   - **载体自绘子菜单**：**不需要改库**（2026-12-16 逐行取证：库本身会画也会拦禁用子菜单——`PopupMenuItem::disabled` 的 Submenu 臂 `:206-208` 改得动，渲染端 `:1574-1586` 对 disabled 的 submenu 既挂灰态又不注册 `on_click`，悬停也不开 `:1392-1416`，且有实测用例 `:2297`）。代价是 `carrier.rs` 从"喂一次 `Vec<Menu>`"变成逐条建 `PopupMenuItem` 并自管嵌套 entity。
+   - **载体自绘子菜单**：**不需要改库，但它不是"给现有菜单栏加一条自绘弹层"，而是整条替换库的 `AppMenuBar`**（2026-12-16 敌意复核的结论，措辞已按取证改过）。能力面确实公开——库本身会画也会拦禁用子菜单：`PopupMenuItem::disabled` 的 Submenu 臂 `:206-208` 改得动，渲染端 `:1574-1586` 对 disabled 的 submenu 既挂灰态又不注册 `on_click`，悬停也不开 `:1392-1416`，且有实测用例 `:2297`；建项入口 `PopupMenu::build` `:436`、`item` `:824`、`submenu` `:122/:787` 全 `pub`；锚定通路也现成：`DropdownMenu`（`menu/dropdown_menu.rs:12,33`）、`ContextMenuExt`（`context_menu.rs:60,97`）、裸 `deferred(anchored()...)`（gpui 侧）。**但常驻条上没有注入缝**：`AppMenuBar` 是封闭控件——行实体 `AppMenu` 为 `pub(super)`（`app_menu_bar.rs:148,159`）、render 硬编码 `.children(self.menus.clone())`（`:141`）、`with_menu_items` 亦 `pub(super)`（`popup_menu.rs:884`）、全文件 0 次 `disabled`。选这条路要连带重写库栏那些私有行为：左右键导航 `app_menu_bar.rs:68-96`、激活时 hover 切换 `:255`、action context 存取 `:98-116`、横向滚动遮罩 `:145`；且 `ExtendBeyondWindow` 是 `pub(crate)`（`beyond_window.rs:10`，挂在私有模块 `lib.rs:10`），自绘弹层画不出窗口边界而库栏能（`app_menu_bar.rs:300`）。另有两处非阻断代价：`MenuItemElement` 为 `pub(crate)`（`menu/mod.rs:13`）只能走 `PopupMenu::item`；`DropdownMenu` 是 click 打开，与库栏的 mouse-down + hover 切换不同语义（`app_menu_bar.rs:243-266`）。挂点共三处：`src/action/carrier.rs:93`、`src/workspace.rs:37`、`src/chrome/title_bar.rs:16`。
+   - **还有一条更便宜的路，本轮新查出来的**：置灰这件事在**平台数据模型层**本来就是逐组一个布尔位——`Presentation.java:90` 的默认 `myFlags` 里置了 `IS_DISABLE_GROUP_IF_EMPTY`（`hideGroupIfEmpty` 默认 `false` 见 `:759-762`，`disableGroupIfEmpty` 默认 `true` 见 `:772-775`）。而 gpui 侧 `OwnedMenuItem::Submenu(OwnedMenu)`（`gpui/crates/gpui/src/platform/app_menu.rs:255`，即 `D:/Users/ASUS/ZCodeProject/gpui`，与 gpui-kit 同级）**压根没有 `disabled` 字段**（同 enum 的 `Action` 臂有，`:261-277`）。⇒ 我们缺的第一块是**内核数据位**（`tree::Node::Submenu` 无对应字段可表达"空组该灰"），第二块才是库侧画法。先补数据位是小改动、纯内核，不改库。
+
    - **接受组不灰**：把 §1/§5 的验收口径改成"空组保留但不置灰"，删掉内核那两格写入。
 
 ## 10. 不做清单
@@ -214,5 +216,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 ## 11. 抄表可信度与待上游复核（11·6 记）
 
 - `src/action/catalog.rs` 里带 **`unverified:`** 前缀注记的动作 id 共 **28 处**（2026-12-16 实测 `grep -o "unverified:" | wc -l`）。含义：id 是从本机 CLion 安装包/描述符里读到的**字符串**，但"它在平台上确实叫这个、确实挂在这个组"没有逐条对着 `git show HEAD:<path>` 复核过。这批行今天一律建成 `Stub`（恒灰、不派发），所以错一个 id 的代价是"将来实现时对不上"，不是"现在崩"。
-- `searchable` 子项清单是**推测**而非实测——`Presentation.java` 在 partial clone 的 HEAD 上取不到该文件（Step 2 已记），相关表述在 §8 与本节都标"待上游复核"，不许当证据引用。
-- 第 10 槽（界面写 `Git(G)`）的真实组 id 仍待钉：推导给的是 `Vcs.Import`，那是"启用版本控制集成"而不是这个菜单（`catalog.rs:308-309` 自己就这么记）。抄表里这一格今天是用 `placeholder("Vcs.Import", "Git(G)")` 建的（`catalog.rs:200`），即**代码明确把它当占位**，不是"已核实的组"。
+- `searchable` 子项清单仍是**推测**，但**理由要更正**：先前记的"`Presentation.java` 在 partial clone 上取不到该文件"是**我的路径写错**（克隆真实位置 `D:/Users/ASUS/ZCodeProject/_ref/intellij-community`，在 keyide 仓库之外），不是上游缺文件。该文件在 `platform/editor-ui-api/src/com/intellij/openapi/actionSystem/Presentation.java`，1095 行，可读。spec 原先引的两处**已逐行验真**：`:80` = `IS_POPUP_GROUP = 0x10`、`:90` = 默认 `myFlags` 含 `IS_DISABLE_GROUP_IF_EMPTY`、`:727-737` 罩住 `isPopupGroup`/`setPopupGroup`、`:755-779` 罩住 hide/disable 两组访问器（详见 §9 待决项 2 第三条）。⇒ `searchable` 之所以还是推测，是因为"哪些动作进 SE 候选"这件事本身没有从描述符里逐条读出来，与 `Presentation.java` 可得性无关。
+- 第 10 槽（界面写 `Git(G)`）的真实组 id **已钉死**：**`VcsGroups`**，不是先前推的 `Vcs.Import`。证据：`plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:90` 声明 `<group id="VcsGroups" class="...VcsGroupsActionGroup" popup="true">`，其内部 `:122` 写 `<add-to-group group-id="MainMenu" anchor="after" relative-to-action="ToolsMenu"/>`（缩进 6 空格，属 `VcsGroups` 之子，故被挂进菜单栏的是 `VcsGroups` 本体）；`Vcs.Import` 只是它内部 `:119` 的深子组，先前把"表里出现过的 Vcs.* 组"当成了 MainMenu 成员。同内容副本另见 `platform-vcs-plugin.jar::META-INF/plugin.xml:511,538`。抄表那一格已按实测 id 改名（`catalog.rs:200` 与 §4.1 表同步为 `VcsGroups`），它仍是 `placeholder`——**组名对了不等于内容抄了**，子项照旧待后续切片逐组补。
+- 顺带把顶层栏的装配机制钉清了（先前只钉了子项清单）：平台 `MainMenu` 直接子项 **7** 个，其中 `Tools` 那一格是 `<reference ref="ToolsMenu"/>`（克隆 `:614` / jar `:634`），本体声明在 `lib/intellij.clion.main.nolang.jar::META-INF/CLionPlugin.xml:6892`（`popup="true" compact="true"` class `IdeDependentActionGroup`）；而 `Run`/`Build`/`Code`/`Refactor` **不是** MainMenu 的子项，全靠带锚点的插入进来（`intellij.platform.ide.impl.jar`：`idea/ExecutionActions.xml:106` after `RefactoringMenu`、`:114` before `RunMenu`；`idea/LangActions.xml:334` after `GoToMenu`、`:394` after `CodeMenu`）。⇒ 我们这套"每个 place 一份静态子项表"缺 `anchor`/`relative-to` 这条插入缝，插件往别人菜单里挂东西依赖它；新出现的未译旋钮是 `compact`（`ViewMenu` 与 `ToolsMenu` 带）。取证全文与踩坑记录见 `.scratch/m5-research/slot10-and-popup-evidence.md`（不入库）。
+

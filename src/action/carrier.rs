@@ -21,8 +21,18 @@
 //! 把选中位清空，`:1392-1416`；实测用例 `a_disabled_submenu_does_not_open_on_hover`，`:2297`）。
 //! 逐条建项的公开入口都在：`PopupMenu::item(impl Into<PopupMenuItem>)` `:824`、
 //! `PopupMenuItem::new(...).disabled(bool)` `:198`、带图标的 `submenu_with_icon` `:798`。
-//! ⇒ **出路「载体自绘子菜单」不需要改库**，代价是本文件从"喂一次 `Vec<Menu>`"变成逐条建
-//! `PopupMenuItem` 并自己管嵌套 entity；出路「改库」最小改动面只在 `:914-917` 那一格补传
+//! ⇒ **出路「载体自绘子菜单」不需要改库**，但"自绘"这个词把它说小了：在常驻条这个载体上
+//! `AppMenuBar` 是个**封闭控件**——行实体 `AppMenu` 是 `pub(super)`（`app_menu_bar.rs:148,159`）、
+//! render 硬编码 `.children(self.menus.clone())`（`:141`）、数据到菜单的转换 `with_menu_items`
+//! 也是 `pub(super)`（`popup_menu.rs:884`），**没有任何注入缝**。所以这条路是**替换**
+//! 本文件 `install_bar` 返回的 `Entity<AppMenuBar>`（连同 `src/workspace.rs:37`、
+//! `src/chrome/title_bar.rs:16` 两个挂点），并把库栏那些私有行为重写一遍：左右键导航、
+//! 激活时 hover 切换、action context 存取、横向滚动遮罩（`app_menu_bar.rs:68-96,145,255`）；
+//! 另外 `ExtendBeyondWindow` 是 `pub(crate)`（`beyond_window.rs:10`），自绘弹层画不出窗口边界，
+//! 而库栏用了它（`app_menu_bar.rs:300`）。公开锚定通路确实现成：`DropdownMenu`
+//! （`menu/dropdown_menu.rs:12,33`）、`ContextMenuExt`（`context_menu.rs:60,97`）、
+//! 裸 `deferred(anchored()...)`。代价与取证的全表在 spec §9 待决项 2。
+//! 出路「改库」最小改动面仍只在 `:914-917` 那一格补传
 //! `submenu.disabled`（顶层横条是否该灰另属 `app_menu_bar.rs`，它今天连 `disabled` 这个词都没有）。
 
 use gpui_kit::component::GlobalState;
