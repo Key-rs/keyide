@@ -136,13 +136,13 @@ mod tests {
             .expect("退出(X) 该在文件组里");
         assert!(exit, "Stub 行必须置灰而不是消失（spec §1 全列）");
         // 名字里的 "every" 得数得出来，不能只查一行。期望值从表里数、不从被测函数回算：
-        // 2A（切片 12·3）后 `catalog.rs:140-203` 的 `FileMenu` children 里顶层摊平
-        // `Member::Action` 共 19 个——`FileOpenGroup` 4 行（`catalog.rs:150-153`）、
-        // `FileMainSettingsGroup` 2 行（`:168-169`）、摊平在外的 13 行
-        // （`:161,175,177,179,181-183,185-187,198,200,202`），第 20 行「导出」
+        // 2A（切片 12·3）后 `catalog.rs:152-216` 的 `FileMenu` children 里顶层摊平
+        // `Member::Action` 共 19 个——`FileOpenGroup` 4 行（`catalog.rs:162-165`）、
+        // `FileMainSettingsGroup` 2 行（`:180-181`）、摊平在外的 13 行
+        // （`:173,187,189,191,193-195,197-199,210,212,214`），第 20 行「导出」
         // 已由 `Member::Action` 升成 popup `Member::Group`（子项 `ExportToHTML`，
-        // `:192-197`）⇒ 文件组投影出 19 个顶层条目行 + 1 条 `MenuItem::Submenu`。
-        // 这 19 个 id 全在 `catalog.rs:48-97` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub
+        // `:204-209`）⇒ 文件组投影出 19 个顶层条目行 + 1 条 `MenuItem::Submenu`。
+        // 这 19 个 id 全在 `catalog.rs:53-109` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub
         // ⇒ 顶层条目行**全部**是灰的；`greyed` 按顶层非 Submenu 的灰行重数——
         // Submenu 自身不算灰行（1C 已定"组不灰"，`to_item` 对子组写死 `disabled: false`）。
         let rows = file
@@ -188,31 +188,31 @@ mod tests {
         assert_eq!(submenus[0].items.len(), 1, "导出组只有一个子项");
         // 名字里的 "every" 要覆盖十二个顶层组，不能只数文件组那一格。逐组普查的期望值取自**数据**：
         // `catalog::top_level` 的直接成员里共 30 个 `Member::Action`——文件组 19 个顶层摊平行
-        // （上面已逐行数过）+ 子项 `ExportToHTML` 1 个（`catalog.rs:196`，嵌在 popup 组里，
+        // （上面已逐行数过）+ 子项 `ExportToHTML` 1 个（`catalog.rs:208`，嵌在 popup 组里，
         // 普查只走各组的直接条目行、不深入 Submenu，故它不在普查面上），另外十个占位槽各 1 个、
-        // 且十行引用的是同一个 id `unverified:整组待抄`（`catalog.rs:205-212` 的 `placeholder`）；
+        // 且十行引用的是同一个 id `unverified:整组待抄`（`catalog.rs:217-226` 的 `placeholder`）；
         // 窗口组的直接成员不来自这张表，而是 `app::init` 之后由视图层按面板注册表现算的 9 条 Live
         // （`views::members`），一条 Stub 都没有。⇒ 普查到的 Stub 行数必须是 19 + 10 = 29。
-        // 名单按 id 抄自 `catalog.rs:48-97` 的 `stubs` 表与 `:213-226` 的槽位表（十次
-        // `placeholder(...)` 调用在 `:215-223,225`），期望值从表里数、不从被测投影函数回算；
+        // 名单按 id 抄自 `catalog.rs:53-109` 的 `stubs` 表与 `:227-240` 的槽位表（十次
+        // `placeholder(...)` 调用在 `:229-237,239`），期望值从表里数、不从被测投影函数回算；
         // 把 id 换成标题走的是登记时算好的 `Entry::text`，与 `to_item` 无关。
         const STUB_IDS: &[&str] = &[
-            "unverified:新建(N)",
+            "NewElementMenu",
             "OpenFile",
             "RecentProjectListGroup",
             "CloseProject",
             "FileMenu.RemoteDevelopmentActions",
             "ShowSettings",
             "ShowPlugins",
-            "unverified:创建 CMakeLists.txt",
+            "CMake.CreateLists",
             "FilePropertiesGroup",
-            "unverified:本地历史记录(U)",
+            "LocalHistory",
             "SaveAll",
             "Synchronize",
             "InvalidateCaches",
             "ExportImportGroup",
             "TemplateProjectProperties",
-            "unverified:将文件另存为模板(L)…",
+            "SaveFileAsTemplate",
             "FileExportGroup",
             "ExportToHTML",
             "Print",
@@ -377,7 +377,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_nested_submenu_projects_to_a_submenu_item(cx: &mut TestAppContext) {
         // 2A（切片 12·3）后 `to_item` 的 `Node::Submenu` 分支在真表上已被「导出」走到
-        // （`catalog.rs:192-197`），本条继续用合成三层树钉三、四层的形状——`ExportToHTML`
+        // （`catalog.rs:204-209`），本条继续用合成三层树钉三、四层的形状——`ExportToHTML`
         // 那条腿另由 `the_projection_keeps_every_stub_disabled` 的 Submenu 断言覆盖。
         // 两层组都故意给 `enabled: false`：组不置灰（裁定 C），
         // 投影出来必须仍是 `disabled: false`；叶子照旧按 `enabled` 投影（三层 true、四层 false）。

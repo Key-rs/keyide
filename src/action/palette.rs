@@ -176,7 +176,7 @@ mod tests {
     #[gpui_kit::test]
     fn empty_query_lists_every_candidate_with_the_first_hit_on_top(cx: &mut TestAppContext) {
         // 空查询下每条候选至少进"前缀"档（`search::rank` 对空模式恒 >=2），故面板起步就是
-        // 全量：28 条的逐条计数见 search.rs 的
+        // 全量：29 条的逐条计数见 search.rs 的
         // `candidates_flatten_the_action_search_tree_with_first_wins_dedup`（12·1 钉死）。
         // 首行标题逐字取自 `src/plugins/vcs_github.rs:22` 的 `title`；九条 Activate* 全是
         // Live（weight 0 档排在最前），其标题首字按码点 拉(U+62C9) 最小——提(U+63D0)、
@@ -186,7 +186,7 @@ mod tests {
         cx.update(|window, cx| {
             window.render_frame(cx);
             let state = palette.read(cx).state.clone();
-            assert_eq!(state.read(cx).matched_count(), 28);
+            assert_eq!(state.read(cx).matched_count(), 29);
             let first = window.find(IndexPath::new(0).section(0));
             assert_eq!(first.label(), Some("拉取请求"));
             // None 即未禁用：kit 的快照取的是 accesskit 的 Disabled 位
@@ -198,7 +198,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_stub_candidate_comes_in_disabled(cx: &mut TestAppContext) {
         // "打开"只命中 OpenFile 一条（其余候选的标题都不含这两字，组名也不含）。期望串
-        // 逐字取自 `src/action/catalog.rs:51` 的 `Entry::stub("打开(O)…", …)`；Stub 行整行
+        // 逐字取自 `src/action/catalog.rs:60` 的 `Entry::stub("打开(O)…", …)`；Stub 行整行
         // 禁用——确认键压上去由 kit 的 confirm 短路（state.rs:705）。
         let (palette, cx) = open_palette(cx);
         cx.update(|window, cx| {
@@ -270,7 +270,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_group_name_only_hit_keeps_every_row_visible(cx: &mut TestAppContext) {
         // 组名命中是 `.filterable(false)` 的钉子："窗口"不打中任何标题——九条 Activate* 的
-        // 标题与其余 19 条候选的标题都不含该串，只打中组名"窗口(W)"（catalog.rs:224 的
+        // 标题与其余 20 条候选的标题都不含该串，只打中组名"窗口(W)"（catalog.rs:238 的
         // WindowMenu 标题）。库的内置过滤按标题 contains 挑行（kit `state.rs:383-391` 的
         // `item_matches` → `matches_lowercase`，:416 开关缺省为 true），开着就会把九条整行
         // 滤掉、`matched_count` 掉到 0——删掉 palette.rs 的 `.filterable(false)` 本条即红。

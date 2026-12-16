@@ -1,7 +1,8 @@
 //! 抄来的表（spec §4.1 / §8.1）。中文标题全部来自本机合并态实测，零自创词。
 //!
 //! id 前缀 `unverified:` = 界面有这行、但描述符里还没钉到 id 的条目。它**只允许出现在
-//! Stub 上**（Step 4 有断言），后续切片把真 id 钉出来后整批改名，结构一行不动。
+//! Stub 上**（Step 4 有断言）；真 id 钉出来就整批改名、结构一行不动——四处已在 12·4 钉死
+//! （出处见下表与各行的行内注释），如今全表只剩占位合成行 `unverified:整组待抄` 还带前缀。
 //!
 //! 取证出处：`platform/platform-impl/resources/idea/PlatformActions.xml` 的 `MainMenu`
 //! 在 368 行、`FileMenu` 整棵在 369-436 行（`FileOpenGroup` 370、`FileMainSettingsGroup` 388、
@@ -11,13 +12,15 @@
 //! 并与本机菜单栏 43px 带的 12 个标题团块逐位吻合）。
 //!
 //! **带子菜单标记的行这一期一律建成 Stub 行**：spec:148 的实测串里带 `›` 的界面行共 8 条，
-//! 逐条对上本表的建模 id —— `新建(N)`(`unverified:新建(N)`)、`最近的项目(R)`
+//! 逐条对上本表的建模 id —— `新建(N)`(`NewElementMenu`)、`最近的项目(R)`
 //! (`RecentProjectListGroup`)、`文件属性`(`FilePropertiesGroup`)、`本地历史记录(U)`
-//! (`unverified:本地历史记录(U)`)、`管理 IDE 设置`(`ExportImportGroup`)、`新建项目设置`
-//! (`TemplateProjectProperties`)、`将文件另存为模板(L)…`
-//! (`unverified:将文件另存为模板(L)…`)、`导出`(`FileExportGroup`)。
-//! 这 8 行本期恒灰、点开无内容——它们在平台上是 popup 组（三条 `unverified:` 行的组出处待
-//! 11·6 钉），但本表把它们建成 `Member::Action` 而不是 `Member::Group`，所以 11·5 的 `tree()`
+//! (`LocalHistory`)、`管理 IDE 设置`(`ExportImportGroup`)、`新建项目设置`
+//! (`TemplateProjectProperties`)、`将文件另存为模板(L)…`(`SaveFileAsTemplate`)、
+//! `导出`(`FileExportGroup`)。
+//! 这 8 行本期恒灰、点开无内容——带 `›` 的组行在平台上应是 popup 组（`NewElementMenu`/
+//! `LocalHistory` 的组出处已在 12·4 钉死，见各自行内注释），唯独 `SaveFileAsTemplate` 按
+//! 描述符是 action 引用不是组（实测串里它也带 `›`，两处证据不合时本表从描述符），但本表把
+//! 这些行一律建成 `Member::Action` 而不是 `Member::Group`，所以 11·5 的 `tree()`
 //! 不会为它们展开二级弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。其中 `导出`(`FileExportGroup`) 已按描述符结案（切片 11·7 抉择二 A）：`PlatformActions.xml:423-429` 的 `PrintExportGroup`（非 popup 容器）里是 `<separator/>` + `FileExportGroup`（`popup="true"`，唯一子项 `ExportToHTML`）+ `Print` ⇒「导出」「打印」同组相邻两行；切片 12·3 已把 `FileExportGroup` 由 `Member::Action` 升成 `Member::Group`（子项 `ExportToHTML`，popup），与 `Print` 平级——上面"建成 `Member::Action`"那句话从此只对其余 7 条成立。
 
 use crate::action::{ActionId, Entry, Group, Member, Place};
@@ -27,13 +30,14 @@ use crate::action::{ActionId, Entry, Group, Member, Place};
 pub const MENU_SEARCH: &[Place] = &[Place::MainMenu, Place::ActionSearch];
 
 /// 平台把 `searchable="false"` 的组行排除出命令面板，本位集就只给这类行用。
-/// 出处链分两档：`ExportImportGroup` 钉到 `PlatformActions.xml:412`（组 id 与属性都在描述符里），
-/// 而 `unverified:将文件另存为模板(L)…` 对应的是 `:420` 的 `FileSettingsGroup`——**这一步是推测**，
-/// 界面标题来自 spec:148 实测、描述符侧没有标题证据，故 id 带 `unverified:` 前缀，
-/// 11·6 钉出真 id 后这一行的位集要重判。
+/// 12·4 之后还用本位集的只剩 `ExportImportGroup`（钉到 `PlatformActions.xml:412`，
+/// 组 id 与属性都在描述符里）。原先并排的 `SaveFileAsTemplate` 是按推测的 `:420`
+/// `FileSettingsGroup` 空容器给的 `MENU_ONLY`——12·4 钉出真 id 后重判：描述符里它是
+/// `<action>` 声明（`intellij.platform.lang.impl.actions.xml:27`），`LangActions.xml:70-72`
+/// 把它挂进 `FileMenu`，该 action 无 `searchable="false"`，位集改回 `MENU_SEARCH`。
 /// 本表按平台属性只裁**组自身这一行**；组内子项的可搜索性**未实测**（本机 partial clone 的
 /// `ActionManagerXmlSupport.kt` 与 `ActionManagerImpl.kt` 里都找不到 `searchable` 的处理点），
-/// 随切片 12 抄成员时逐条定。
+/// 随各组子项的抄表逐条定。
 /// `:388` 的 `FileMainSettingsGroup` 同样带 `searchable="false"`，但它是非 popup 容器，
 /// 摊平后本身不出行，因此没有需要改用本位集的行。
 pub const MENU_ONLY: &[Place] = &[Place::MainMenu];
@@ -44,10 +48,15 @@ pub fn id(name: &str) -> ActionId {
 
 pub fn entries() -> Vec<(ActionId, Entry)> {
     // (id, 界面文本, 位集)。id 一律逐字抄描述符；文本逐字抄 spec §8.1；位集逐行写死——
-    // 带平台 `searchable="false"` 的两行用 `MENU_ONLY`，其余用 `MENU_SEARCH`。
+    // 带平台 `searchable="false"` 的只剩 `ExportImportGroup` 一行用 `MENU_ONLY`
+    // （12·4 重判 `SaveFileAsTemplate` 的口径见 `MENU_ONLY` 的文档注释），其余用 `MENU_SEARCH`。
     let stubs: &[(&str, &str, &[Place])] = &[
         // —— File / FileOpenGroup（非 popup 组，摊平进文件菜单）
-        ("unverified:新建(N)", "新建(N)", MENU_SEARCH),
+        // 12·4 钉：`intellij.clion.ide.core.jar::intellij.clion.ide.core.xml:48-51`——
+        // `<group id="NewElementMenu" class="com.intellij.ide.actions.NewActionGroup"
+        // popup="true"/>` + `<add-to-group group-id="FileOpenGroup" anchor="first"/>`；
+        // 文本键 `group.NewElementMenu.text=新建(_N)`（`_N` 按本仓库惯例写作 `(N)`）。
+        ("NewElementMenu", "新建(N)", MENU_SEARCH),
         ("OpenFile", "打开(O)…", MENU_SEARCH),
         ("RecentProjectListGroup", "最近的项目(R)", MENU_SEARCH),
         ("CloseProject", "关闭项目(U)", MENU_SEARCH),
@@ -60,28 +69,31 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         // —— File / FileMainSettingsGroup（非 popup 组）
         ("ShowSettings", "设置(I)…", MENU_SEARCH),
         ("ShowPlugins", "插件…", MENU_SEARCH),
-        // —— File / 其余行（`创建 CMakeLists.txt`、`本地历史记录(U)` 与
-        // `unverified:将文件另存为模板(L)…` 三行的 id 在描述符的 `FileMenu` 里找不到：
-        // CLion 侧别处 add-to-group，故按本片规则走 `unverified:` + Stub）
-        (
-            "unverified:创建 CMakeLists.txt",
-            "创建 CMakeLists.txt",
-            MENU_SEARCH,
-        ),
+        // —— File / 其余行（三行的 id 都不在描述符的 `FileMenu` 直接子项里，是 CLion 侧
+        // 别处 add-to-group 挂进来的；12·4 已逐行钉出真 id，出处见各自行内注释）
+        // 12·4 钉：`cmake.jar::META-INF/plugin.xml:682-684` 声明，`:358-379` 经
+        // `CMake.GeneralProjectActionsGroup` → `CMake.FileMenu` 挂 `FileMenu`
+        // （`anchor="after" relative-to-action="FileMainSettingsGroup"`）。
+        ("CMake.CreateLists", "创建 CMakeLists.txt", MENU_SEARCH),
         ("FilePropertiesGroup", "文件属性", MENU_SEARCH),
-        ("unverified:本地历史记录(U)", "本地历史记录(U)", MENU_SEARCH),
+        // 12·4 钉：`CLionPlugin.xml:536-570`——组本体 `:556`（`popup="true"`），
+        // `LocalHistory.MainMenuGroup` `:565-570` 经 `<add-to-group group-id="FileMenu"
+        // relative-to-action="SaveAll" anchor="before"/>`（`:569`）挂入。标题沿用 spec §8.1
+        // 实测串「本地历史记录(U)」；bundle 键 `group.LocalHistory.text=本地历史记录(_H)`
+        // 与实测不符，取实测（裁定 R9）。
+        ("LocalHistory", "本地历史记录(U)", MENU_SEARCH),
         ("SaveAll", "全部保存(S)", MENU_SEARCH),
         ("Synchronize", "从磁盘全部重新加载", MENU_SEARCH),
         ("InvalidateCaches", "修复 IDE 使缓存失效…", MENU_SEARCH),
         // 平台 `:412` 把这一行所在的组标了 `searchable="false"` ⇒ 只进菜单栏。
         ("ExportImportGroup", "管理 IDE 设置", MENU_ONLY),
         ("TemplateProjectProperties", "新建项目设置", MENU_SEARCH),
-        // 同上，出处是推测的 `:420`，见 `MENU_ONLY` 的文档注释。
-        (
-            "unverified:将文件另存为模板(L)…",
-            "将文件另存为模板(L)…",
-            MENU_ONLY,
-        ),
+        // 12·4 钉：`intellij.platform.lang.impl.jar::intellij.platform.lang.impl.actions.xml:27`
+        // 声明为 `<action>`，`idea/LangActions.xml:70-72` 的 `<reference ref="SaveFileAsTemplate">`
+        // 挂 `FileMenu`（`anchor="after" relative-to-action="FileOtherSettingsGroup"`）。该 action
+        // 无 `searchable="false"` ⇒ 位集从 `MENU_ONLY` 重判回 `MENU_SEARCH`（原 `MENU_ONLY` 是
+        // 按推测的 `:420` `FileSettingsGroup` 空容器给的，重判口径见 `MENU_ONLY` 的文档注释）。
+        ("SaveFileAsTemplate", "将文件另存为模板(L)…", MENU_SEARCH),
         ("FileExportGroup", "导出", MENU_SEARCH),
         // 出处：`localization-zh.jar::messages/ActionsBundle.properties` 的
         // `action.ExportToHTML.MainMenu.text=将文件或选区导出到 HTML(_H)…`（`_H` 按本仓库
@@ -105,7 +117,7 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
     // `kit:` 前缀是本表自定的一条约定（`src/action/mod.rs` 里 `Entry::shortcut_only` 的文档行
     // 现居 `mod.rs:127-133`，指向的就是这里）：这两行是
     // gpui-kit 库自带的停靠区动作，**没有 IntelliJ 平台出处**，因此既不带平台风格的 id，
-    // 也不参与 11·6 那批 `unverified:` 改名。它们只占键位、不进任何菜单——
+    // 也不参与 12·4 那批 `unverified:` 改名。它们只占键位、不进任何菜单——
     // `Entry::shortcut_only` 内部就是把位集写成空（`&[]`），故 `present()` 在四个位上都不放行，
     // 菜单栏与命令面板都看不见它，只有键位表（11·3）会用到。
     out.push((
@@ -147,7 +159,7 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
                 "",
                 false,
                 vec![
-                    Member::Action(id("unverified:新建(N)")),
+                    Member::Action(id("NewElementMenu")),
                     Member::Action(id("OpenFile")),
                     Member::Action(id("RecentProjectListGroup")),
                     Member::Action(id("CloseProject")),
@@ -172,11 +184,11 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
             // 这里三条、`Print` 之后一条，共四条分隔线是照 spec:148 的实测串补的（该串共 10 条
             // `|` / 11 段）：描述符的 `FileMenu` 里只有 6 条，差额是 CLion 侧 add-to-group 自带的线。
             Member::Separator,
-            Member::Action(id("unverified:创建 CMakeLists.txt")),
+            Member::Action(id("CMake.CreateLists")),
             Member::Separator,
             Member::Action(id("FilePropertiesGroup")),
             Member::Separator,
-            Member::Action(id("unverified:本地历史记录(U)")),
+            Member::Action(id("LocalHistory")),
             Member::Separator,
             Member::Action(id("SaveAll")),
             Member::Action(id("Synchronize")),
@@ -184,7 +196,7 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
             Member::Separator,
             Member::Action(id("ExportImportGroup")),
             Member::Action(id("TemplateProjectProperties")),
-            Member::Action(id("unverified:将文件另存为模板(L)…")),
+            Member::Action(id("SaveFileAsTemplate")),
             Member::Separator,
             // 2A 已落地（切片 12·3）：`FileExportGroup` 是 popup 组（`PlatformActions.xml:425`
             // `popup="true"`），升成 `Member::Group` 后 `rows()`/`tree()` 才会为它展开二级弹层；
@@ -203,6 +215,8 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
         ],
     );
     let placeholder = |name: &str, title: &str| {
+        // `unverified:整组待抄` 是本表自有的合成行：平台上没有这个 action，它是 10 个
+        // 占位顶层组共用的一行「（成员待抄）」，12·4 钉真 id 时无 id 可钉，前缀保留。
         Group::new(
             id(name),
             title,
@@ -350,6 +364,8 @@ mod tests {
     #[test]
     fn unverified_ids_are_always_stubs_never_bound() {
         // `unverified:` 是"界面有这行、id 还没钉"的临时标记，绝不允许带动作。
+        // 其余四处已在 12·4 钉真 id（NewElementMenu/CMake.CreateLists/LocalHistory/
+        // SaveFileAsTemplate），仍是 Stub 行但不再带前缀——这条只守还带前缀的那一行。
         for (entry_id, entry) in entries() {
             if entry_id.as_str().starts_with("unverified:") {
                 assert!(
@@ -521,7 +537,7 @@ mod tests {
         assert_eq!(
             rows(file),
             [
-                "unverified:新建(N)",
+                "NewElementMenu",
                 "OpenFile",
                 "RecentProjectListGroup",
                 "CloseProject",
@@ -531,11 +547,11 @@ mod tests {
                 "ShowSettings",
                 "ShowPlugins",
                 "|",
-                "unverified:创建 CMakeLists.txt",
+                "CMake.CreateLists",
                 "|",
                 "FilePropertiesGroup",
                 "|",
-                "unverified:本地历史记录(U)",
+                "LocalHistory",
                 "|",
                 "SaveAll",
                 "Synchronize",
@@ -543,7 +559,7 @@ mod tests {
                 "|",
                 "ExportImportGroup",
                 "TemplateProjectProperties",
-                "unverified:将文件另存为模板(L)…",
+                "SaveFileAsTemplate",
                 "|",
                 "FileExportGroup",
                 "Print",
@@ -586,26 +602,37 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn two_searchable_false_rows_stay_out_of_the_command_palette(cx: &mut TestAppContext) {
-        // `PlatformActions.xml:412` 的 `ExportImportGroup` 钉死；第二行对应的是**推测**的
-        // `:420` `FileSettingsGroup`（见 `MENU_ONLY` 的文档注释）。本表只裁这两行自身，
-        // 组内子项的可搜索性未实测，留给切片 12。
+    fn export_import_group_stays_out_of_the_command_palette(cx: &mut TestAppContext) {
+        // `PlatformActions.xml:412` 的 `ExportImportGroup` 钉死，是 12·4 之后唯一还带
+        // `searchable="false"` 的行（原第二条 `SaveFileAsTemplate` 已在 12·4 重判回
+        // `MENU_SEARCH`，重判口径见 `MENU_ONLY` 的文档注释）。本表只裁组自身这一行，
+        // 组内子项的可搜索性未实测，随各组子项的抄表逐条定。
         cx.update(crate::action::install);
         cx.read(|cx| {
-            for menu_only in ["ExportImportGroup", "unverified:将文件另存为模板(L)…"] {
-                let places = ActionRegistry::global(cx)
-                    .entry(id(menu_only))
-                    .expect("两行必在表里")
-                    .places;
-                assert_eq!(places, MENU_ONLY, "{} 的位集只该有菜单栏", menu_only);
-                assert!(present(id(menu_only), Place::MainMenu, cx).visible);
-                assert!(
-                    !present(id(menu_only), Place::ActionSearch, cx).visible,
-                    "{} 不该进命令面板",
-                    menu_only
-                );
-            }
-            // 对照组：普通行仍在命令面板里——否则位集被整体误删也测不出来。
+            let places = ActionRegistry::global(cx)
+                .entry(id("ExportImportGroup"))
+                .expect("该行必在表里")
+                .places;
+            assert_eq!(places, MENU_ONLY, "位集只该有菜单栏");
+            assert!(present(id("ExportImportGroup"), Place::MainMenu, cx).visible);
+            assert!(
+                !present(id("ExportImportGroup"), Place::ActionSearch, cx).visible,
+                "不该进命令面板"
+            );
+            // 12·4 重判的对照组：`SaveFileAsTemplate` 无 `searchable="false"`，与普通行
+            // 同用 `MENU_SEARCH`，命令面板里看得见。
+            assert_eq!(
+                ActionRegistry::global(cx)
+                    .entry(id("SaveFileAsTemplate"))
+                    .expect("SaveFileAsTemplate 必在表里")
+                    .places,
+                MENU_SEARCH
+            );
+            assert!(
+                present(id("SaveFileAsTemplate"), Place::ActionSearch, cx).visible,
+                "重判后该进命令面板"
+            );
+            // 原对照组：普通行仍在命令面板里——否则位集被整体误删也测不出来。
             assert_eq!(
                 ActionRegistry::global(cx)
                     .entry(id("OpenFile"))
