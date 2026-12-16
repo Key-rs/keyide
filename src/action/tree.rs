@@ -4,6 +4,8 @@
 //! 同级的 `to_popup_items`，两者共用本文件。`Node` 带 `icon` 与 `id`，就是为了让第二个
 //! 消费者不必回头改内核（留缝清单第 1 条）。
 
+use std::collections::HashSet;
+
 use gpui_kit::{App, ReadGlobal, SharedString};
 
 use crate::action::{self, ActionId, Group, Member, Place, rules};
@@ -40,11 +42,50 @@ pub enum Node {
 /// panic，见 `keymap.rs` 的同款前置说明）；调用点都在装配之后。
 pub fn tree(place: Place, cx: &App) -> Vec<Node> {
     let registry = action::ActionRegistry::global(cx);
-    registry
+    let mut nodes: Vec<Node> = registry
         .groups()
         .iter()
         .flat_map(|group| build_inline(group, place, cx))
-        .collect()
+        .collect();
+    // 命令面板还要看到尚未挂进任何菜单组的可搜索动作（插件贡献动作没有静态组）；
+    // 已挂组的动作按原树序保留，不重复追加。其它 Place 保持纯组树语义。
+    if place == Place::ActionSearch {
+        let mut seen = HashSet::new();
+        collect_action_ids(&nodes, &mut seen);
+        for (id, entry) in registry.entries() {
+            if seen.contains(id) {
+                continue;
+            }
+            let presentation = action::present(id.clone(), place, cx);
+            if !presentation.visible {
+                continue;
+            }
+            nodes.push(Node::Item {
+                id: id.clone(),
+                title: presentation.text,
+                icon: entry.icon.clone(),
+                enabled: presentation.enabled,
+            });
+        }
+    }
+    nodes
+}
+
+fn collect_action_ids(nodes: &[Node], out: &mut HashSet<ActionId>) {
+    for node in nodes {
+        match node {
+            Node::Item { id, .. } => {
+                out.insert(id.clone());
+            }
+            Node::Submenu { id, children, .. } => {
+                // 组与动作共用 ActionId 命名空间（如 `FileExportGroup` 既是 popup 组又有同名
+                // Entry）；把组 id 也记入 seen，避免把同 id 的 Entry 当未挂组动作重复追加。
+                out.insert(id.clone());
+                collect_action_ids(children, out);
+            }
+            Node::Separator => {}
+        }
+    }
 }
 
 fn build_group(group: &Group, children: Vec<Node>) -> Node {

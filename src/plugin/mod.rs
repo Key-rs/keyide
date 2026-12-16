@@ -1,17 +1,16 @@
-//! 插件扩展点：核心只认"一块工具窗口贡献"，不认识任何具体面板。
+//! 工具窗口扩展缝（P1）：贡献经平台 ExtensionPoint 注册，[`Registry`] 是给 UI 的只读投影。
 //!
-//! 这一层是通用 IDE 外壳的缝（`docs/2026-12-15-plugin-architecture-design.md` §4）：
-//! 面板身份是开放的 [`PanelName`]，静态事实随贡献进 [`Registry`]，竖条格序由显式 `order` 决定
-//! ——插件把面板插进平台默认表中间时，声明顺序就不再等于格子序（实测左竖条是
-//! Project、Commit、PullRequests、Structure，而 PullRequests 出自 `vcs-github`）。
-//!
-//! 本切片只有"工具窗口"一种扩展点。编辑区也不经 [`Plugin`] trait：它是框架自己的中心表面，
-//! 由 `app::init` 用 [`contribute`] 直接写注册表（规格 §3.1）。
+//! 平台内核（`keyide_platform`）负责插件描述符、依赖装载、通用扩展点；本模块定义产品侧的
+//! 工具窗口扩展点与贡献形状，并从扩展点投影出旧的 [`Registry`]（`Global`）供竖条/停靠/动作
+//! 继续读取。编辑区仍是核心直接贡献（`PluginId("core")`），不经 [`Plugin`] trait。
 
 use std::sync::Arc;
 
+use gpui_kit::Global;
 use gpui_kit::component::dock::{BasePanelView, DockPlacement};
-use gpui_kit::{App, Global};
+use keyide_platform::Application;
+use keyide_platform::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
+use keyide_platform::plugin::PluginHost;
 
 /// 一块面板的身份。磁盘契约：存档里写的就是这个字符串，改名等于让已有布局找回不到面板
 /// （CONVENTIONS.md §5）。
@@ -21,10 +20,6 @@ use gpui_kit::{App, Global};
 pub struct PanelName(pub &'static str);
 
 /// 面板自己必须随身带着的静态事实。
-///
-/// `BasePanel::panel_name(&self)` 与 `Panel::title(&mut self, ..)` 都没有 `cx`，面板拿不到
-/// 注册表；这四项只能在造工厂时拷给它。插件把同一份字面量既写进贡献、又拷进工厂，
-/// 注册表才只有一处事实来源。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PanelFacts {
     pub name: PanelName,
@@ -34,18 +29,15 @@ pub struct PanelFacts {
 }
 
 /// 造一块面板的带外观句柄。`Arc` 是因为注册表要在 `register_panel` 的 `'static` 闭包里留住它。
-pub type PanelFactory = Arc<dyn Fn(&mut App) -> Arc<dyn BasePanelView>>;
+pub type PanelFactory = Arc<dyn Fn(&mut gpui_kit::App) -> Arc<dyn BasePanelView>>;
 
-/// 一块工具窗口贡献：注册表里的一行。
-///
-/// 字段对着平台侧的两处形状：`RegisterToolWindowTaskData`（id / anchor / icon /
-/// canCloseContent）与 `defaultToolWindowlayoutProvider.kt` 的 `ToolWindowDescriptor`
-/// （anchor / isShowStripeButton / isSplit / order）。
+/// 一块工具窗口贡献。字段形状沿用切片 10；`order` 同时用作扩展点贡献排序。
+#[derive(Clone)]
 pub struct ToolWindowContribution {
     pub name: PanelName,
     pub title: &'static str,
     // 占位期面板的提示文案与可关闭性由工厂闭包自带一份 `PanelFacts`，注册表这两格
-    // 生产侧还没有读点；等真实面板内容落地（切片 8c 的编辑区与各工具窗口接内容）才会读。
+    // 生产侧还没有读点；接真实面板内容后读取。
     #[allow(dead_code)]
     pub hint: &'static str,
     /// 落在哪条竖条 / 中心区，对应平台的 `ToolWindowAnchor`。
@@ -56,38 +48,30 @@ pub struct ToolWindowContribution {
     pub closable: bool,
     /// 这块格子之前要不要插一道分隔线，对应平台的 `ToolWindowDescriptor.isSplit`。
     pub split: bool,
-    /// 同一 `anchor` 内的格子序。必须显式给：插件把面板插进平台默认表中间时，
-    /// 声明顺序不再等于格子序（规格 §4.2）。
+    /// 同一 `anchor` 内的格子序。必须显式给。
     pub order: u32,
-    /// 贡献它的插件 id。宿主会以 [`Host`] 记下的 id 覆盖这个字段——写错也诊断不错。
+    /// 贡献它的插件 id。投影 `Registry` 时会用扩展点条目里的宿主记录覆盖这个字段。
     pub plugin: &'static str,
     pub factory: PanelFactory,
 }
 
-/// 一个插件：自带 id，声明自己贡献什么。
-pub trait Plugin {
-    fn id(&self) -> &'static str;
-    fn contribute(&self, host: &mut Host);
+/// 产品侧工具窗口扩展点（应用级）。插件通过 [`contribute_tool_window`] 贡献。
+pub const TOOL_WINDOW_EP: ExtensionPoint<ToolWindowContribution> =
+    ExtensionPoint::new("keyide.toolWindow", ExtensionArea::Application);
+
+/// 核心在装载插件前声明本扩展点。失败（重复声明）返回错误，由装配处出声。
+pub fn declare_extensions(application: &Application) -> Result<(), ExtensionError> {
+    application.extensions().declare(&TOOL_WINDOW_EP)
 }
 
-/// 插件写注册表的入口。它替插件记账：id 覆盖到每条贡献上，失败进清单而不打断启动。
-pub struct Host<'a> {
-    registry: &'a mut Registry,
-    plugin: &'static str,
-    failures: &'a mut Vec<String>,
+/// 插件宿主写工具窗口贡献的入口：id 由宿主记录，贡献顺序取 `contribution.order`。
+pub fn contribute_tool_window(host: &mut PluginHost<'_>, contribution: ToolWindowContribution) {
+    let order = i32::try_from(contribution.order).unwrap_or(i32::MAX);
+    host.register_extension(&TOOL_WINDOW_EP, order, contribution);
 }
 
-impl Host<'_> {
-    pub fn tool_window(&mut self, mut contribution: ToolWindowContribution) {
-        contribution.plugin = self.plugin;
-        if let Err(reason) = self.registry.accept(contribution) {
-            self.failures.push(reason);
-        }
-    }
-}
-
-/// 全部工具窗口贡献。两条不变量由 [`Registry::accept`] 守：
-/// 名字全局唯一；同一 `anchor` 内 `order` 唯一。
+/// 全部工具窗口贡献的只读投影。两条不变量由 [`Registry::accept`] 守：名字全局唯一；
+/// 同一 `anchor` 内 `order` 唯一。
 #[derive(Default)]
 pub struct Registry {
     tool_windows: Vec<ToolWindowContribution>,
@@ -98,6 +82,20 @@ impl Global for Registry {}
 impl Registry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 从平台扩展点现算投影；不合法的贡献不加入并返回失败原因。
+    pub fn from_extensions(application: &Application) -> (Self, Vec<String>) {
+        let mut registry = Self::new();
+        let mut failures = Vec::new();
+        for entry in application.extensions().items(&TOOL_WINDOW_EP) {
+            let mut contribution = (*entry.value).clone();
+            contribution.plugin = entry.plugin.0;
+            if let Err(reason) = registry.accept(contribution) {
+                failures.push(reason);
+            }
+        }
+        (registry, failures)
     }
 
     pub fn tool_windows(&self) -> &[ToolWindowContribution] {
@@ -153,38 +151,17 @@ impl Registry {
     }
 }
 
-/// 把一组插件装进注册表，返回失败清单。纯函数：不碰 `App`，测试不用开窗口。
-pub fn install_into(registry: &mut Registry, plugins: &[&dyn Plugin]) -> Vec<String> {
-    let mut failures = Vec::new();
-    for plugin in plugins {
-        let mut host = Host {
-            registry: &mut *registry,
-            plugin: plugin.id(),
-            failures: &mut failures,
-        };
-        plugin.contribute(&mut host);
-    }
-    failures
-}
-
-/// 装进全局并返回失败清单。启动只调一次。
-pub fn install(plugins: &[&dyn Plugin], cx: &mut App) -> Vec<String> {
-    let mut registry = Registry::new();
-    let failures = install_into(&mut registry, plugins);
-    cx.set_global(registry);
-    failures
-}
-
-/// 核心自己的贡献：不经 [`Plugin`] trait，直接写全局注册表。失败返回原因。
-///
-/// 前置条件：[`install`] 已经跑过（全局里已有 [`Registry`]），否则 `global_mut` 会 panic。
-pub fn contribute(contribution: ToolWindowContribution, cx: &mut App) -> Option<String> {
-    cx.global_mut::<Registry>().accept(contribution).err()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+    use std::path::PathBuf;
+
+    fn application() -> Application {
+        let app = Application::new(PathBuf::from("target/test-tmp/product-plugin-tests"));
+        declare_extensions(&app).expect("声明工具窗口扩展点");
+        app
+    }
 
     fn contribution(
         name: &'static str,
@@ -208,90 +185,77 @@ mod tests {
     }
 
     struct Fake;
-
     impl Plugin for Fake {
-        fn id(&self) -> &'static str {
-            "fake"
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("fake", "Fake", "1.0")
         }
-
-        fn contribute(&self, host: &mut Host) {
-            host.tool_window(contribution(
-                "fake",
-                DockPlacement::Left,
-                7,
-                Some(b"<svg></svg>"),
-            ));
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            contribute_tool_window(
+                host,
+                contribution("fake", DockPlacement::Left, 7, Some(b"<svg></svg>")),
+            );
         }
     }
 
     struct Late;
-
     impl Plugin for Late {
-        fn id(&self) -> &'static str {
-            "late"
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("late", "Late", "1.0")
         }
-
-        fn contribute(&self, host: &mut Host) {
-            host.tool_window(contribution(
-                "late",
-                DockPlacement::Left,
-                1,
-                Some(b"<svg></svg>"),
-            ));
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            contribute_tool_window(
+                host,
+                contribution("late", DockPlacement::Left, 1, Some(b"<svg></svg>")),
+            );
         }
     }
 
     struct Hidden;
-
     impl Plugin for Hidden {
-        fn id(&self) -> &'static str {
-            "hidden"
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("hidden", "Hidden", "1.0")
         }
-
-        fn contribute(&self, host: &mut Host) {
-            host.tool_window(contribution("hidden", DockPlacement::Left, 3, None));
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            contribute_tool_window(host, contribution("hidden", DockPlacement::Left, 3, None));
         }
     }
 
     struct Clash;
-
     impl Plugin for Clash {
-        fn id(&self) -> &'static str {
-            "clash"
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("clash", "Clash", "1.0")
         }
-
-        fn contribute(&self, host: &mut Host) {
-            host.tool_window(contribution(
-                "fake",
-                DockPlacement::Left,
-                9,
-                Some(b"<svg></svg>"),
-            ));
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            contribute_tool_window(
+                host,
+                contribution("fake", DockPlacement::Left, 9, Some(b"<svg></svg>")),
+            );
         }
     }
 
     struct SameOrder;
-
     impl Plugin for SameOrder {
-        fn id(&self) -> &'static str {
-            "same-order"
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("same-order", "SameOrder", "1.0")
         }
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            contribute_tool_window(
+                host,
+                contribution("other", DockPlacement::Left, 7, Some(b"<svg></svg>")),
+            );
+        }
+    }
 
-        fn contribute(&self, host: &mut Host) {
-            host.tool_window(contribution(
-                "other",
-                DockPlacement::Left,
-                7,
-                Some(b"<svg></svg>"),
-            ));
-        }
+    fn project(application: &Application, plugins: &[&dyn Plugin]) -> (Registry, Vec<String>) {
+        let report = application.load_plugins(plugins);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        Registry::from_extensions(application)
     }
 
     #[test]
     fn the_rail_is_sorted_by_order_not_by_registration() {
-        // 插件把面板插进平台默认表中间时，声明顺序不再等于格子序，所以必须显式给 order。
-        let mut registry = Registry::new();
-        let failures = install_into(&mut registry, &[&Fake, &Late]);
+        let app = application();
+        let (registry, failures) = project(&app, &[&Fake, &Late]);
         assert!(failures.is_empty(), "{failures:?}");
         let names: Vec<_> = registry
             .rail(DockPlacement::Left)
@@ -303,8 +267,9 @@ mod tests {
 
     #[test]
     fn an_iconless_contribution_never_takes_a_rail_slot() {
-        let mut registry = Registry::new();
-        install_into(&mut registry, &[&Hidden]);
+        let app = application();
+        let (registry, failures) = project(&app, &[&Hidden]);
+        assert!(failures.is_empty());
         assert!(registry.rail(DockPlacement::Left).is_empty());
         assert!(
             registry.find(PanelName("hidden")).is_some(),
@@ -314,8 +279,10 @@ mod tests {
 
     #[test]
     fn a_duplicate_name_is_rejected_and_reported() {
-        let mut registry = Registry::new();
-        let failures = install_into(&mut registry, &[&Fake, &Clash]);
+        let app = application();
+        let report = app.load_plugins(&[&Fake, &Clash]);
+        assert!(report.failures.is_empty());
+        let (registry, failures) = Registry::from_extensions(&app);
         assert_eq!(registry.tool_windows().len(), 1);
         assert_eq!(failures.len(), 1);
         assert!(failures[0].contains("clash"), "{failures:?}");
@@ -324,8 +291,10 @@ mod tests {
 
     #[test]
     fn a_duplicate_order_in_one_anchor_is_rejected_and_reported() {
-        let mut registry = Registry::new();
-        let failures = install_into(&mut registry, &[&Fake, &SameOrder]);
+        let app = application();
+        let report = app.load_plugins(&[&Fake, &SameOrder]);
+        assert!(report.failures.is_empty());
+        let (registry, failures) = Registry::from_extensions(&app);
         assert_eq!(registry.tool_windows().len(), 1);
         assert_eq!(failures.len(), 1);
         assert!(failures[0].contains("same-order"), "{failures:?}");
@@ -333,8 +302,9 @@ mod tests {
 
     #[test]
     fn the_host_records_its_own_plugin_id() {
-        let mut registry = Registry::new();
-        install_into(&mut registry, &[&Fake]);
+        let app = application();
+        let (registry, failures) = project(&app, &[&Fake]);
+        assert!(failures.is_empty());
         assert_eq!(
             registry.find(PanelName("fake")).expect("已注册").plugin,
             "fake"
@@ -344,8 +314,6 @@ mod tests {
     #[test]
     fn an_unknown_name_has_no_anchor() {
         let registry = Registry::new();
-        // 用 is_none 而不是 assert_eq!(.., None)：后者会被 clippy 的 eq_op_pattern 判成告警，
-        // 而门禁是 -D warnings。
         assert!(registry.anchor_of(PanelName("nope")).is_none());
         assert!(registry.find(PanelName("nope")).is_none());
     }

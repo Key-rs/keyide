@@ -391,11 +391,21 @@ mod tests {
     fn a_runtime_plugin_panel_can_be_revealed(cx: &mut TestAppContext) {
         let (handle, area) = open_rails_with_area(cx);
         cx.update(|cx| {
-            assert_eq!(
-                crate::plugin::contribute(fake_contribution(), cx),
-                None,
-                "假插件的贡献被拒了"
-            );
+            let application = crate::kernel::application(cx).expect("内核已装配").clone();
+            let contribution = fake_contribution();
+            let order = i32::try_from(contribution.order).unwrap_or(i32::MAX);
+            application
+                .extensions()
+                .register(
+                    &crate::plugin::TOOL_WINDOW_EP,
+                    keyide_platform::plugin::PluginId("fake"),
+                    order,
+                    contribution,
+                )
+                .expect("假插件的贡献被拒了");
+            let (registry, failures) = crate::plugin::Registry::from_extensions(&application);
+            assert!(failures.is_empty(), "{failures:?}");
+            cx.set_global(registry);
         });
         cx.update_window(handle, |_, window, cx| {
             let name = PanelName("fake");

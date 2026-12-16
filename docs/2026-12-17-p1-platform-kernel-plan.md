@@ -1,7 +1,7 @@
 # P1 平台内核 + 假插件验证 · 切片计划
 
 日期：2026-12-17
-状态：执行中（PLAN §1.4 P1 的详细切片；范围/验收以 PLAN §1 为准）
+状态：已完成（2026-12-17；验收与实现记录见文末 §6）
 上游：`PLAN.md` §1.2（D-P1–D-P4）、§1.4 P1；`docs/2026-12-17-intellij-platform-functional-survey.md`
 
 ## 1. 目标与验收
@@ -98,3 +98,14 @@ crates/keyide-platform/
 - **P1.2 产品接线 + 假插件**：`kernel.rs`、`plugin`/`plugins`/`action`/`app`/`workspace` 改造、`settings_pages`、`dock/persistence` 复用 paths、假插件无头测试；同步 `CONVENTIONS.md` 模块树/GPUI 约定与 `PLAN.md` §5；保留现有 189 项语义并跑全套门槛。
 
 不做项：上述「P1 不做」全部；不为拆而拆地搬动 `chrome/`/`theme/`/`dock/` 文件；不改任何视觉令牌、图标、文案。
+
+## 6. 完成记录（2026-12-17）
+
+- **平台 crate**：`crates/keyide-platform`（`keyide_platform`）落地全部模块与 81 项单测；根 `Cargo.toml` 升为 workspace（默认成员根包 + 平台包），`cargo test` 同时跑两包。
+- **产品接线**：`src/kernel.rs` 的 `KernelState` 持 Application/Project；`app::init_with_plugins` 声明 `TOOL_WINDOW_EP` / `ACTION_EP` / `SETTINGS_PAGE_EP`、装载内置+额外插件、以 `PluginId("core")` 注册编辑区、由扩展点投影 `plugin::Registry`；`plugins/*` 改为实现 `keyide_platform::plugin::Plugin`（vcs-github/terminal/cmake 依赖 platform）；`action` 新增 `ActionContribution`/`InvokePluginAction`/handler 表与 `tree(ActionSearch)` 的未挂组可搜索动作追加；`Workspace` 根处理 `InvokePluginAction`；`dock/persistence.rs` 改走 `SettingsStore`（key `dock-layout`，文件仍是 `<config>/dock-layout.json`）；路径解析统一到 `keyide_platform::paths`。
+- **假插件验收**：`kernel::tests::a_fake_plugin_registers_core_surfaces_without_touching_the_core`：`example.fake` 依赖 `platform`，贡献工具窗口 `fake-panel`、动作 `Fake.PluginAction`（handler 经 `TaskService::spawn` 启动后台任务）、设置页 `fake.settings`、服务 `FakeService`；无头测试验证工具窗口入注册表、动作入表/可见/进命令面板候选、经 Workspace 派发后返回 77 且进度 2/2、设置页与服务可取。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：根包 189 + 平台 81 = **270 passed**。实机启动（干净 `KEYIDE_CONFIG_DIR`，`.scratch/p1-startup2.png`）与 P0 基线 `font12-closed.png` 逐像素比对 **0 changed**（曾有一次差异是鼠标悬停在底栏「构建」标签造成 hover 背景，移开即归零）。
+- **与计划的偏差/取舍**（已同步 `PLAN.md` §4）：
+  - `PluginId` 取 `&'static str`（编译期插件）；运行时插件 id 未来改用 intern/String 或句柄。
+  - `TaskService` 进度采用 `ProgressReporter` 最新快照合并（无定时事件）；接状态栏 UI 时按帧/50–100ms 读 `revision`/快照节流刷新。
+  - `PluginHost` 的 `declare_extension_point`/`register_extension` 记录失败不返回 `Result`（失败进 `PluginFailure` 清单，与 `load_plugins` 报告合并）；`ExtensionRegistry::register` 本身仍返回 `Result`。

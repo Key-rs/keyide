@@ -4,17 +4,19 @@
 
 use gpui_kit::component::dock::DockPlacement;
 
+use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+
 use crate::dock::panels;
-use crate::plugin::{Host, PanelFacts, PanelName, Plugin, ToolWindowContribution};
+use crate::plugin::{self, PanelFacts, PanelName, ToolWindowContribution};
 
 pub struct PlatformPlugin;
 
 impl Plugin for PlatformPlugin {
-    fn id(&self) -> &'static str {
-        "platform"
+    fn descriptor(&self) -> PluginDescriptor {
+        PluginDescriptor::new("platform", "Platform", "0.1.0")
     }
 
-    fn contribute(&self, host: &mut Host) {
+    fn contribute(&self, host: &mut PluginHost<'_>) {
         for contribution in [
             project(),
             commit(),
@@ -23,7 +25,7 @@ impl Plugin for PlatformPlugin {
             problems(),
             notifications(),
         ] {
-            host.tool_window(contribution);
+            plugin::contribute_tool_window(host, contribution);
         }
     }
 }

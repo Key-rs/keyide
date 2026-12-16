@@ -18,7 +18,10 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
+use gpui_kit::{Action, App, Global, ReadGlobal, SharedString, Window};
+use keyide_platform::Application;
+use keyide_platform::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
+use keyide_platform::plugin::PluginHost;
 
 pub mod carrier;
 pub mod catalog;
@@ -182,6 +185,11 @@ impl Group {
 #[action(namespace = action, no_json)]
 pub struct Unimplemented;
 
+/// 插件动作的通用派发载体：按 id 到 `ActionRegistry` 的 handler 表里取出回调执行。
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = action, no_json)]
+pub struct InvokePluginAction(pub SharedString);
+
 /// 一条动作在某个位上该长什么样。构造点：11·5 投影时逐条调 `present()`。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Presentation {
@@ -190,11 +198,57 @@ pub struct Presentation {
     pub visible: bool,
 }
 
+/// 插件动作的产品层执行回调。类型别名收掉 clippy 的复杂类型告警，也是对外契约名。
+pub type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// 插件贡献的一条动作：id、文本、可见位集与执行回调。
+///
+/// 回调是产品层形状（`&mut Window, &mut App`），平台内核不认识；插件在 `Plugin::contribute`
+/// 里经 [`contribute_plugin_action`] 写入 [`ACTION_EP`]。
+#[derive(Clone)]
+pub struct ActionContribution {
+    pub id: ActionId,
+    pub text: SharedString,
+    pub places: &'static [Place],
+    pub handler: ActionHandler,
+}
+
+#[allow(dead_code)] // P1 验收（假插件）与后续动作贡献使用；生产内置插件暂未贡献动作。
+impl ActionContribution {
+    pub fn new(
+        id: impl Into<SharedString>,
+        text: impl Into<SharedString>,
+        places: &'static [Place],
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            id: ActionId::new(id),
+            text: text.into(),
+            places,
+            handler: Rc::new(handler),
+        }
+    }
+}
+
+/// 产品侧动作扩展点（应用级）：插件可贡献可派发的动作。
+pub const ACTION_EP: ExtensionPoint<ActionContribution> =
+    ExtensionPoint::new("keyide.action", ExtensionArea::Application);
+
+pub fn declare_extensions(application: &Application) -> Result<(), ExtensionError> {
+    application.extensions().declare(&ACTION_EP)
+}
+
+#[allow(dead_code)] // P1 验收（假插件）与后续插件动作贡献入口。
+pub fn contribute_plugin_action(host: &mut PluginHost<'_>, contribution: ActionContribution) {
+    host.register_extension(&ACTION_EP, 0, contribution);
+}
+
 /// 全局动作表。11·2 在 `app::init` 里 `set_global` 填好的那份，11·5 只读。
 #[derive(Default)]
 pub struct ActionRegistry {
     entries: HashMap<ActionId, Entry>,
     top_level: Vec<Group>,
+    plugin_handlers: HashMap<ActionId, ActionHandler>,
 }
 
 impl Global for ActionRegistry {}
@@ -204,8 +258,20 @@ impl ActionRegistry {
         self.entries.get(&id)
     }
 
+    pub fn entries(&self) -> impl Iterator<Item = (&ActionId, &Entry)> {
+        self.entries.iter()
+    }
+
     pub fn groups(&self) -> &[Group] {
         &self.top_level
+    }
+
+    pub(crate) fn register_plugin_handler(&mut self, id: ActionId, handler: ActionHandler) {
+        self.plugin_handlers.insert(id, handler);
+    }
+
+    pub(crate) fn plugin_handler(&self, id: &ActionId) -> Option<ActionHandler> {
+        self.plugin_handlers.get(id).cloned()
     }
 
     /// 表里登记了多少条动作。与 `groups()` 成对：`groups()` 数顶层组，这个数条目。
@@ -288,6 +354,27 @@ pub fn install(cx: &mut App) {
     for (entry_id, entry) in catalog::entries() {
         if let Some(failure) = registry.register(entry_id, entry) {
             failures.push(failure);
+        }
+    }
+    // 插件贡献的动作：每个 ActionContribution 登记 Live 条目（通用 InvokePluginAction 载体）
+    // 并把产品层 handler 存进表。插件动作不进静态 catalog 的 12 组；命令面板经 tree() 的
+    // 未挂组扫描看到它们。
+    if let Some(application) = crate::kernel::application(cx) {
+        for entry in application.extensions().items(&ACTION_EP) {
+            let contribution = &*entry.value;
+            let id = contribution.id.clone();
+            let text = contribution.text.clone();
+            let places = contribution.places;
+            let action_id = id.as_str().to_string();
+            let make = move || {
+                Box::new(InvokePluginAction(SharedString::from(action_id.clone())))
+                    as Box<dyn Action>
+            };
+            let handler = contribution.handler.clone();
+            match registry.register(id.clone(), Entry::live(text, places, make)) {
+                Some(failure) => failures.push(failure),
+                None => registry.register_plugin_handler(id, handler),
+            }
         }
     }
     // 视图层先登记条目，再把窗口组成员交给 catalog 的第 11 号槽位。

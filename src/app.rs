@@ -1,6 +1,8 @@
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, Pixels, Size, WindowOptions, px};
+use keyide_platform::Application;
+use keyide_platform::plugin::{Plugin, PluginId};
 
 use crate::action;
 use crate::dock::panels;
@@ -57,10 +59,15 @@ fn sync_overlay_offsets(cx: &mut App) {
     theme.sheet.margin_top = px(f32::from(theme.sheet.margin_top) + delta);
 }
 
-/// 应用级装配：组件库初始化、面板注册、快捷键绑定。
+/// 应用级装配：组件库初始化、平台内核、插件装载、面板注册、快捷键绑定。
 ///
 /// 窗口内容属于 `Workspace`，这里只管"打开窗口之前必须先存在的东西"。
 pub fn init(cx: &mut App) {
+    init_with_plugins(cx, &[]);
+}
+
+/// 同 [`init`]，但额外装载一组插件（P1 假插件验收/测试入口）。生产 `main` 仍调 `init`。
+pub fn init_with_plugins(cx: &mut App, extra_plugins: &[&dyn Plugin]) {
     gpui_kit::init(cx);
     // 参照对象用的是深色主题（ManyIslandsDark），而 `gpui_kit::init` 固定落在 Light。
     // 不翻这一层，整窗是白底，`theme::stripe` 的深色令牌就成了画面里唯一的深色块。
@@ -74,29 +81,63 @@ pub fn init(cx: &mut App) {
     sync_overlay_offsets(cx);
     // 编辑区实测色注入高亮主题：同样要在 Theme::change 之后（切片 8c）。
     crate::theme::apply_editor_surface(cx);
-    // 插件先装、核心贡献后写：注册表必须在 `panels::register` 之前成形。
-    // 失败只记账并出声，不打断启动——但不许静默吞掉（CONVENTIONS §4）。
-    for failure in plugin::install(plugins::BUILTIN_PLUGINS, cx) {
+
+    // 平台内核（P1）：建 Application，声明产品侧扩展点，装载内置 + 额外插件，再投影出旧的
+    // `plugin::Registry` 全局给竖条/停靠/动作继续读。失败只记账并出声，不打断启动。
+    let application = Application::new(keyide_platform::paths::config_dir());
+    declare_core_extensions(&application);
+    let mut plugins: Vec<&dyn Plugin> = plugins::BUILTIN_PLUGINS.to_vec();
+    plugins.extend_from_slice(extra_plugins);
+    let report = application.load_plugins(&plugins);
+    for failure in report.failures {
+        eprintln!(
+            "keyide: 插件装载失败 [{}]: {}",
+            failure.plugin.0, failure.message
+        );
+    }
+    // 编辑区是框架自己的中心表面：核心直接写扩展点，不经 Plugin trait。
+    let core_editor = panels::editor_contribution();
+    if let Err(error) = application.extensions().register(
+        &plugin::TOOL_WINDOW_EP,
+        PluginId("core"),
+        i32::try_from(core_editor.order).unwrap_or(i32::MAX),
+        core_editor,
+    ) {
+        eprintln!("keyide: 核心面板注册失败: {error}");
+    }
+    let (registry, registry_failures) = plugin::Registry::from_extensions(&application);
+    for failure in registry_failures {
         eprintln!("keyide: 插件注册失败，该面板未加入: {failure}");
     }
-    if let Some(failure) = plugin::contribute(panels::editor_contribution(), cx) {
-        eprintln!("keyide: 核心面板注册失败: {failure}");
-    }
+    cx.set_global(registry);
+
+    let project = application.open_project("keyide");
+    crate::kernel::install(cx, application, project);
+
     panels::register(cx);
 
-    // 动作表在注册表成形之后灌：窗口组那格的成员从切片 11·4 起由面板注册表现算（spec §5.1）。
-    // 这一片只建表：`present()` 的载体读点在 11·5；本片起 `keymap::install` 会读 `Live.make`，
-    // 条目错了对应快捷键就静默失踪，只在下面 :96 出声。
+    // 动作表在注册表成形之后灌：窗口组那格的成员由面板注册表现算（spec §5.1）；
+    // 插件动作从 `ACTION_EP` 并入同一张表。
     action::install(cx);
     action::state::install(cx);
 
-    // 键位表接管派发（切片 11·3）。
-    // `action::install(cx)` 已在 11·2 接到 `panels::register(cx)` 之后（原 :89，本轮上面加了一行注释后为 :90），
-    // 这里只再装键位——顺序要求：必须在 `plugin::install` 之后，11·4 起视图组条目要从面板注册表生成。
+    // 键位表接管派发（切片 11·3）。顺序要求：必须在插件装载与动作表装配之后。
     for failure in action::keymap::install(cx) {
         eprintln!("keyide: 键位登记失败: {failure}");
     }
     cx.activate(true);
+}
+
+fn declare_core_extensions(application: &Application) {
+    if let Err(error) = plugin::declare_extensions(application) {
+        eprintln!("keyide: 工具窗口扩展点声明失败: {error}");
+    }
+    if let Err(error) = action::declare_extensions(application) {
+        eprintln!("keyide: 动作扩展点声明失败: {error}");
+    }
+    if let Err(error) = crate::settings_pages::declare_extensions(application) {
+        eprintln!("keyide: 设置页扩展点声明失败: {error}");
+    }
 }
 
 pub fn window_options() -> WindowOptions {

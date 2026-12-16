@@ -8,9 +8,10 @@ pub mod platform;
 pub mod terminal;
 pub mod vcs_github;
 
-use crate::plugin::Plugin;
+use keyide_platform::plugin::Plugin;
 
-/// 启动时装的全部内置插件。注册顺序不代表竖条格序——格序由每条贡献的 `order` 决定。
+/// 启动时装的全部内置插件。注册顺序不代表竖条格序——格序由每条贡献的 `order` 决定；
+/// 依赖关系由平台插件装载器拓扑排序（`platform` 先于依赖它的三个产品单元）。
 pub const BUILTIN_PLUGINS: &[&dyn Plugin] = &[
     &platform::PlatformPlugin,
     &vcs_github::VcsGithubPlugin,
@@ -18,16 +19,31 @@ pub const BUILTIN_PLUGINS: &[&dyn Plugin] = &[
     &cmake::CMakePlugin,
 ];
 
-/// 测试用：四个内置单元 + 核心的编辑区贡献，也就是运行时注册表的全部内容。
+/// 测试用：四个内置单元 + 核心编辑区贡献装入平台扩展点后投影出的工具窗口注册表。
 #[cfg(test)]
 pub fn full_registry() -> crate::plugin::Registry {
-    use crate::plugin::{Registry, install_into};
-    let mut registry = Registry::new();
-    let failures = install_into(&mut registry, BUILTIN_PLUGINS);
+    use crate::plugin::{Registry, TOOL_WINDOW_EP, declare_extensions};
+    use keyide_platform::Application;
+    use keyide_platform::plugin::PluginId;
+    use std::path::PathBuf;
+
+    let app = Application::new(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-tmp/full-registry"),
+    );
+    declare_extensions(&app).expect("声明工具窗口扩展点");
+    let report = app.load_plugins(BUILTIN_PLUGINS);
+    assert!(
+        report.failures.is_empty(),
+        "内置插件不该有装载失败：{:?}",
+        report.failures
+    );
+    let editor = crate::dock::panels::editor_contribution();
+    let order = i32::try_from(editor.order).unwrap_or(i32::MAX);
+    app.extensions()
+        .register(&TOOL_WINDOW_EP, PluginId("core"), order, editor)
+        .expect("核心编辑区贡献应当注册成功");
+    let (registry, failures) = Registry::from_extensions(&app);
     assert!(failures.is_empty(), "内置插件不该有注册失败：{failures:?}");
-    registry
-        .accept(crate::dock::panels::editor_contribution())
-        .expect("核心的编辑区贡献不该注册失败");
     registry
 }
 
@@ -38,7 +54,10 @@ mod tests {
     #[test]
     fn the_builtin_table_lists_the_four_jar_units() {
         // 单元边界就是"图标出自哪个 jar"，不许合并也不许顺手加一个空单元。
-        let ids: Vec<_> = BUILTIN_PLUGINS.iter().map(|plugin| plugin.id()).collect();
+        let ids: Vec<_> = BUILTIN_PLUGINS
+            .iter()
+            .map(|plugin| plugin.descriptor().id.0)
+            .collect();
         assert_eq!(ids, ["platform", "vcs-github", "terminal", "cmake"]);
     }
 

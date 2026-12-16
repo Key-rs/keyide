@@ -18,12 +18,32 @@
 
 依赖是单向的，任何环形引用直接判定为设计错误：
 
+仓库自 P1 起是 Cargo workspace，两个包：
+
+- **`crates/keyide-platform/`**（lib `keyide_platform`）：通用 IDE 平台内核。**不得依赖产品 crate、CLion 资产、主题/图标**；只依赖 `gpui-kit`、`serde`、`serde_json`。
+- **根 `keyide`**（bin）：CLion 参考产品外壳，依赖 `keyide-platform`；产品侧平台 Global 适配放在 `src/kernel.rs`。
+
 ```
-main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、调 app::init、开窗口。不写业务。
-  ├─ assets.rs   图标资源表：本程序用到的 Lucide 名字 + 与组件自带包的合并。只读，不依赖任何模块。
-  └─ app.rs      全局装配：主题、keymap、action 注册、生命周期钩子。
-      ├─ plugin/        插件扩展点核心：PanelName、工具窗口贡献、Host、注册表与两条不变量。不认识任何具体面板。
-      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake）+ BUILTIN_PLUGINS 常量表。
+crates/keyide-platform/src/
+  ├─ application.rs   Application/Project 作用域（Rc 句柄；项目挂子 Disposer、独立 services/bus/settings/readiness）
+  ├─ disposer.rs      Disposable / Disposer（LIFO、幂等、已释放后注册立即执行、create_child 级联）
+  ├─ services.rs      ServiceContainer（TypeId→Rc<dyn Any>，register/register_rc/get/get_or_init；主线程作用域）
+  ├─ extensions.rs    ExtensionArea / ExtensionPoint<T> / ExtensionRegistry（声明→贡献；按 (order,注册序) 现算；错误不吞）
+  ├─ plugin.rs        PluginId/PluginDescriptor/Plugin trait/PluginHost/PluginLoadReport/load_plugins（依赖拓扑、重复/禁用/循环/缺失诊断）
+  ├─ bus.rs           Topic<T> / MessageBus / Subscription（typed 发布订阅；drop 退订；publish 快照防重入）
+  ├─ paths.rs         resolve_config_dir / config_dir（KEYIDE_CONFIG_DIR > APPDATA/XDG/HOME > .keyide）
+  ├─ settings.rs      SettingsStore（<key>.json；key 校验；原子 .tmp+rename；保错误原因）
+  ├─ readiness.rs     ReadinessKind/ReadinessState/ReadinessTracker/ReadinessGuard（工程级就绪栈）
+  └─ tasks/           cancel.rs（CancelToken/GenerationCounter）、progress.rs（ProgressReporter/ProgressSnapshot）、
+                      mod.rs（TaskService/TaskHandle/TaskStatus/TaskOutcome；GPUI background_spawn + foreground 完成回调）
+
+main.rs          仅 bootstrap：模块声明、application().with_assets(gpui_kit::assets::Assets)、调 app::init、开窗口。不写业务。
+  └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、内置+额外插件装载、Registry 投影）、
+                 action 注册、keymap、生命周期钩子。生产入口 init；测试/假插件入口 init_with_plugins。
+      ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问；平台库不依赖 GPUI Global）。
+      ├─ settings_pages.rs 产品侧设置页扩展点 SETTINGS_PAGE_EP（P1 元数据；设置 UI 后续切片消费）。
+      ├─ plugin/        产品侧工具窗口扩展点 TOOL_WINDOW_EP + Registry 投影（平台 ExtensionPoint 的消费者；不认识具体面板）。
+      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表。
       ├─ theme/         设计令牌层：尺寸与颜色的唯一数值来源，任何层都可以引用它。
       │   ├─ mod.rs      `IdeTheme` 结构 + gpui `Global` + 取值入口 `theme(cx)`、`stripe(cx, window_active)`、`chrome(cx, window_active)`。不认识文件，不认识 view。
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
@@ -49,7 +69,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
               ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识。
               ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry。
               ├─ locator.rs      按实时布局反查 panel_name → PanelId，以及把某块面板重新显示出来。
-              └─ persistence.rs  唯一的**写** IO 边界；除它与 `theme/loader.rs` 外任何文件不得出现 `std::fs`。
+              └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档。
 ```
 
 约束：
@@ -57,7 +77,11 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 - `dock/` 不得依赖 `workspace.rs` 或 `chrome/`；它只认 gpui-kit 的类型和自己的面板。
 - `action/` 只读 dock/plugin 两个面，共三类东西：`plugin::Registry`（视图组的成员来源）、`dock::FocusToolWindow`（键位派发目标），以及 `catalog.rs:126,132` 给两条 `kit:` 纯键位行垫的 kit 停靠区动作类型 `gpui_kit::component::dock::{ClosePanel, ToggleZoom}`（11·6 更正：原句只列前两样，漏了这第三类——它们不是菜单部件，故不触发下面那条 grep 口径，但确实是一个 kit 依赖面；12·5 重核行号：12·4 表体下移前为 `:114,120`）。不得依赖 `chrome/`、`workspace.rs`，也不得反向要求它们为动作系统改布局——内核换载体不该动壳。
 - `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 与 `expanded_menu.rs` 两个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`；切片 13b 起 `expanded_menu.rs` 是第二个消费者）。其余文件（`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` / `search.rs` / `palette.rs`）零菜单**导入与构造**（12·5：`search.rs`/`palette.rs` 随切片 12 入列；`palette.rs` 吃的是 kit 命令面板组件 `component::command::{Command, CommandItem, CommandState}`，不属菜单部件词汇——校验口径补一条：`CommandState` 的**类型引用**只许出现在 `palette.rs`（别的文件注释里提到这个名字不算，同下面那条豁免）。注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这九个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
-- `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与路径。
+- `crates/keyide-platform` 不得依赖产品 crate 或 CLion 资产；扩展点公开契约（`Plugin`/`PluginHost`/`ExtensionPoint` 的值类型）不得暴露 `App`/`Window`/GPUI `Entity`。产品特有的 UI 回调（如 `ActionHandler`）只存在产品侧 EP 值里。
+- 插件贡献只经 `PluginHost`（`declare_extension_point`/`register_extension`/`register_service`/`fail`）与产品侧 EP 助手（`plugin::contribute_tool_window`、`action::contribute_plugin_action`、`settings_pages::contribute`）。扩展点必须先声明后贡献，id 一经发布不改；贡献失败进 `PluginFailure` 清单，不许静默吞。
+- `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与存档路径；落盘走 `SettingsStore`。除 `crates/keyide-platform/src/settings.rs`、`theme/loader.rs` 与测试外，任何文件不得出现 `std::fs`。
+- 后台任务统一走 `TaskService`（`Application::tasks()`）：前台持有 Entity 与 `TaskHandle`，后台 `background_spawn` 只收 `Send` 数据/快照并返回数据，不碰 Entity；取消用 `CancelToken` + generation，进度用 `ProgressReporter` 最新快照（不逐项发事件），工程就绪用 `Project::readiness()`。禁止自建 `std::thread` 池或引 tokio/rayon；只有线程亲和/阻塞调用才用 `background_executor().dedicated()`。
+- 设置/状态持久化优先 `SettingsStore`；路径解析统一 `keyide_platform::paths`（显式环境变量 > APPDATA / XDG/HOME > `.keyide`），产品层不再复制环境变量链。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。
   同一个 Action 允许多个入口（快捷键与竖条按钮），但处理逻辑只写一处。
 - 每个模块一个变更理由。一个文件被两类不相关的原因修改，就该拆。
@@ -90,7 +114,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 - `cx.spawn` / `cx.spawn_in` 返回的 `Task` 一旦 drop 就取消：长生命周期任务必须存进实体字段，字段名以 `_` 前缀表明"只为保活而存在"。
 - 订阅显式 `.detach()`，短生命周期订阅存入字段，两者不混用。
 - 先改状态，再 `cx.notify()`；渲染函数内不得改状态、不得发 IO。
-- 后台数据入前台只走两条已验证路径：批次流式（generation 序号 + 取消位）或不可变快照 `Arc<T>`。不自创第三种。
+- 后台数据入前台只走平台 `TaskService`（前台持有 Entity/`TaskHandle`，后台 `background_spawn` 只收 `Send` 快照返回数据；取消 `CancelToken` + generation，进度 `ProgressReporter` 最新快照，工程就绪 `ReadinessTracker`）。不自创第三种线程/通道模型。
 - 全局可变态优先用 gpui 的 `Global` 机制，不用 `thread_local!` 或 `lazy_static` 绕开生命周期。
 - **根视图自带焦点锚点**：`workspace.rs` 持一个 `FocusHandle`，render 的根 div 上 `track_focus`，建窗时窗口没有焦点就
   `window.focus(&handle, cx)` 补一次。gpui 在无焦点时只从 dispatch tree 的**根节点**往上冒泡，后代节点上的
@@ -120,7 +144,10 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo check
+cargo test
 ```
+
+工作区默认成员是根包与 `crates/keyide-platform`，以上命令同时覆盖两包。
 
 - 提交信息 `<type>(<scope>): <summary>`，scope 用模块名，例如 `feat(dock): 接入停靠区与布局持久化`。
 - 一个提交只做一件事；功能改动不与格式化、重构混在一起。
@@ -221,3 +248,8 @@ cargo check
 | 2026-12-16 | 状态版本源用 gpui `Global` 广播：`ActionState`（递增 `revision`）+ `observe_global`（用户终审裁定 C"基础设施要建好"，切片 11·7） | 谁的状态变了谁 `bump`，载体不用轮询；`global_mut` 推通知且同轮同类型通知合并（`gpui-0.3.0` `src/app.rs:2818/:2379/:1039`）；`observe_global` 挂在实体上，漏装 `state::install` 会在首次 `bump` 时炸在明处 |
 | 2026-12-16 | 命令面板动作确认**先关浮层再派发**（裁定 R1，切片 12·2） | 浮层与 Workspace 视图子树是兄弟节点，浮层里的确认冒泡不到视图根的 `on_action`——原地派发等于静默丢弃；先关再派，目标动作统一由 Workspace 消费。后面所有宿主（SE 全量、弹出菜单）都要踩这条 |
 | 2026-12-17 | 汉堡展开菜单做成第二个菜单消费者 `action::expanded_menu`，下拉用 kit `PopupMenu` + 自绘菜单条 | 平台 `ExpandableMenu` 在 ☰ 点击时把 headerContent 换成「菜单条面板 + 60% 遮罩」并自动打开第一组；kit `AppMenuBar` 是静态快照且无打开指定菜单的 API，所以新增一个消费者文件读同一份 `GlobalState::app_menus()` 快照，内核与 `carrier` 零改动；渐变生成挪到 `theme::gradient` 让覆盖层复用同一张图。GPUI `anchored()` InPlace 的 bounds 在本组合里为 `(0,0)`（弹层被 `.snap_to_window_with_margin(8)` 吸到左上角），弹层改用 `.position(point(x,y))`，x 由菜单项 `canvas` prepaint 量到的左缘给出 |
+| 2026-12-17 | 设计目标改为 IntelliJ Platform 式通用 IDE 平台；CLion 降为第一个参考产品/产品包，**现阶段冻结外观** | 用户确认（PLAN §1）。最终要真实文件夹 + 真实生产力；验证可用示例/假插件；去 CLion 化/品牌/资产替换只在发布前做 |
+| 2026-12-17 | 插件模型：编译期 Rust 插件内核 + 通用 ExtensionPoint/Service/描述符；未来第三方走进程外 Extension Host；不做 dylib 通用 ABI | Rust 无稳定 ABI、GPUI 类型不能安全跨 DLL、崩溃无法隔离；进程外可复用 LSP/DAP 且隔离好；WASM 按需再评估（PLAN §1.2 D-P1） |
+| 2026-12-17 | 语言智能：LSP 为主 + Tree-sitter 本地语法层 + 平台自有 VFS/工程/文档/文件索引（C 方案） | 最快获得真实生产力且可跨语言；平台定义自己的 LanguageService 接口，LSP 只是首个适配器；构建导入与 DAP 调试独立于 LSP（PLAN §1.2 D-P2） |
+| 2026-12-17 | 后台任务：GPUI 执行器 + 平台 TaskService（CancelToken + generation + ProgressReporter + 工程级 Readiness） | 状态只住前台，后台只算 Send 快照；不照搬 IntelliJ EDT/读写锁；禁止自建线程池/tokio/rayon；协作取消与快照进度可测试（PLAN §1.2 D-P3） |
+| 2026-12-17 | P1 拆出 `crates/keyide-platform` 库 crate 与 Cargo workspace；产品侧 `kernel.rs` 持 Application/Project Global | 平台核心不得依赖 CLion 资产；测试可脱离产品直接建 Application/插件/任务；库 API 天然是平台边界（P1 切片计划） |

@@ -2,8 +2,10 @@ mod action;
 mod app;
 mod chrome;
 mod dock;
+mod kernel;
 mod plugin;
 mod plugins;
+mod settings_pages;
 mod theme;
 mod workspace;
 

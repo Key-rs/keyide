@@ -16,8 +16,9 @@ use gpui_kit::{
     ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _, Task, Window, div,
 };
 
-use crate::action::expanded_menu::ExpandedMenu;
-use crate::action::palette;
+use crate::action::{
+    ActionId, ActionRegistry, InvokePluginAction, expanded_menu::ExpandedMenu, palette,
+};
 use crate::chrome;
 use crate::chrome::title_bar::ToggleMainMenu;
 use crate::dock::{self, layout, locator, persistence};
@@ -271,6 +272,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// 插件动作入口：按 id 取 `ActionRegistry` 里保存的产品层 handler 执行。
+    fn on_invoke_plugin_action(
+        &mut self,
+        action: &InvokePluginAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = ActionId::new(action.0.clone());
+        let handler = ActionRegistry::global(cx).plugin_handler(&id);
+        if let Some(handler) = handler {
+            handler(window, cx);
+        }
+    }
+
     /// 命令面板入口：`GotoAction` 不驮数据，落下来就开面板（动作与开窗分家的形状同
     /// `FocusToolWindow`——动作是载体，消费在 `Workspace`）。
     fn on_goto_action(
@@ -324,18 +339,27 @@ impl Render for Workspace {
             .read(cx)
             .is_expanded()
             .then(|| self.expanded_menu.clone().into_any_element());
+        // 展示名取当前工程作用域；无内核时退回真值常量。值仍是 keyide，外观不变。
+        let project_name = crate::kernel::project(cx)
+            .map(|project| project.name().to_string())
+            .unwrap_or_else(|| TITLE_PROJECT.name.to_string());
+        let project = chrome::title_bar::TitleBarProject {
+            name: project_name.as_str(),
+            ..TITLE_PROJECT
+        };
         // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
             .on_action(cx.listener(Self::on_goto_action))
             .on_action(cx.listener(Self::on_toggle_main_menu))
+            .on_action(cx.listener(Self::on_invoke_plugin_action))
             .relative()
             .size_full()
             .flex()
             .flex_col()
             .child(chrome::title_bar::title_bar(
-                Some(TITLE_PROJECT),
+                Some(project),
                 chrome::title_bar::TitleBarMode::Hamburger,
                 self.app_menu_bar.clone(),
                 menu_overlay,
