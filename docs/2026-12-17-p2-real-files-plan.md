@@ -1,7 +1,7 @@
 # P2 真实文件最小闭环 · 切片计划
 
 日期：2026-12-17
-状态：执行中（PLAN §1.4 P2 的详细切片；范围/验收以 PLAN §1 为准）
+状态：已完成（PLAN §1.4 P2 的详细切片；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -102,3 +102,15 @@
 - 子目录展开同步读取（本地目录快；已记风险）；外部文件变更无 watcher，手动刷新/重新打开目录后生效。
 - 关闭脏文件有确认；退出应用/切换文件夹暂无全局未保存提示（后续切片）。
 - 文件系统写入直接覆盖（保留文件权限），不走原子替换（源码文件不适合 rename 换 inode）。
+
+## 7. 完成记录（2026-12-17）
+
+- **平台内核**：`vfs.rs`（9 项单测）、`document.rs`（7 项）、`application::open_folder`（+1）、`tasks::spawn_with_completion`（+1 + 回调测试），平台合计 101 项（原 81 → +20）。`VfsService::write_text/refresh_dir` 发布 `VFS_EVENTS`；`read_text` 拒绝 NUL/非法 UTF-8 返回 `NotText`。
+- **产品层**：`workspace_session.rs`、`editor_session.rs`（3 项测试）、`file_tree.rs`（3 项测试）、`workspace_actions.rs`；`dock/tree.rs` 真实行 + 11 枚新文件图标 + 双击/箭头交互；`dock/editor.rs` 真实多标签（动态 chip、间距 8、焦点两态、dim blend/alpha、closeSmall、脏蓝点、AlertDialog 确认、可编辑且去除 occlude/焦点守卫）；`app::{launch,launch_in,init_with_folder,init_with_folder_in}` + `kernel::replace_project` + `Workspace::{on_open_folder,on_save_all,switch_folder}`；`catalog` OpenFile/SaveAll 升 Live、`keymap` 增 `ctrl-s`。
+- **主题/资产**：新增令牌 `keyide.editor.tab-gap/tab-action-size/tab-action-gap/tab-action-trailing/dirty-dot-size`、`EditorTabs.unselectedBlend/Alpha`、`IconBadge.infoBackground`，`theme::blend_colors_in_rgb` 还原 `ColorUtil.blendColorsInRgb`；`tools/extract-platform-icons.py` 追加 12 个 jar 条目（11 个 `fileTypes/*_dark.svg` + `closeSmall_dark.svg`）；既有 30 枚 SVG 逐字节未动。PLAN §2.5 第 17 档登记几何/颜色/偏差。
+- **验收证据**：
+  - 端到端无头用例 `kernel::tests::a_real_folder_flows_through_tree_editor_save_and_plugin_tasks`：真实文件夹 → Importing→Ready → 树双击打开 README、编辑变脏、点箭头展开 src、双击 main.rs 开第二标签、编辑 → `SaveAllAction` 落盘清脏 → 脏文档时 OpenFolder 不弹选择器 → 保存后原生选择器模拟选新文件夹 → 旧工程 dispose/标签清空/树重置/last-folder 持久化 → 假插件 `Fake.CountLines` 对真实工程后台统计（Done，1 文件 2 行）。
+  - `kernel::tests::launch_restores_the_last_folder_from_settings`：新 App 从 `workspace.last-folder` 恢复文件夹并扫描。
+  - 实机（`KEYIDE_CONFIG_DIR` 临时隔离，1384×992 客户区）：`.scratch/p2-startup.png`（真实树/多色文件图标/根行灰路径）、`p2-open-readme2.png`（激活态蓝底标签 + 行号正文）、`p2-postchar.png`（编辑后脏蓝点替换 ×）、`p2-dirty-dialog.png`（脏关闭确认框）、`p2-after-save.png`（Ctrl+S 落盘并清脏）、`p2-two-tabs.png`/`p2-expanded.png`（懒加载展开 + 双标签/未选中 dim）、`p2-relaunch.png`（无参数重启按 last-folder 恢复）。
+  - 门槛：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**根包 200 + 平台 101 = 301 passed**。
+- **留待后续**：标签 hover 换 `closeSmallHovered`、标签溢出压缩/滚动/拖拽重排、外部文件 watcher、退出/切换全局未保存确认、关闭工程任务释放的专门泄漏探针（当前由 dispose + TaskHandle drop 取消覆盖）；下一阶段为 PLAN §1.4 P3（Tree-sitter + LanguageService/LSP）。

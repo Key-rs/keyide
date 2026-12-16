@@ -25,7 +25,7 @@
 
 ```
 crates/keyide-platform/src/
-  ├─ application.rs   Application/Project 作用域（Rc 句柄；项目挂子 Disposer、独立 services/bus/settings/readiness）
+  ├─ application.rs   Application/Project 作用域（Rc 句柄；项目挂子 Disposer、独立 services/bus/settings/readiness/vfs；open_folder 单文件夹工程）
   ├─ disposer.rs      Disposable / Disposer（LIFO、幂等、已释放后注册立即执行、create_child 级联）
   ├─ services.rs      ServiceContainer（TypeId→Rc<dyn Any>，register/register_rc/get/get_or_init；主线程作用域）
   ├─ extensions.rs    ExtensionArea / ExtensionPoint<T> / ExtensionRegistry（声明→贡献；按 (order,注册序) 现算；错误不吞）
@@ -33,14 +33,21 @@ crates/keyide-platform/src/
   ├─ bus.rs           Topic<T> / MessageBus / Subscription（typed 发布订阅；drop 退订；publish 快照防重入）
   ├─ paths.rs         resolve_config_dir / config_dir（KEYIDE_CONFIG_DIR > APPDATA/XDG/HOME > .keyide）
   ├─ settings.rs      SettingsStore（<key>.json；key 校验；原子 .tmp+rename；保错误原因）
+  ├─ vfs.rs           FileKind/FileType、LocalFileSystem（read_dir 排序/文本校验/写入）、VFS_EVENTS 事件、VfsService（目录读取/刷新/写回发布事件）；平台唯一文件系统边界
+  ├─ document.rs      Document（path/name/text/saved_text；脏标记、VFS 保存、重载）与 DocumentError
   ├─ readiness.rs     ReadinessKind/ReadinessState/ReadinessTracker/ReadinessGuard（工程级就绪栈）
   └─ tasks/           cancel.rs（CancelToken/GenerationCounter）、progress.rs（ProgressReporter/ProgressSnapshot）、
-                      mod.rs（TaskService/TaskHandle/TaskStatus/TaskOutcome；GPUI background_spawn + foreground 完成回调）
+                      mod.rs（TaskService/TaskHandle/TaskStatus/TaskOutcome；GPUI background_spawn + foreground 完成回调 spawn_with_completion）
 
-main.rs          仅 bootstrap：模块声明、application().with_assets(gpui_kit::assets::Assets)、调 app::init、开窗口。不写业务。
+main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文件夹、application().with_assets(gpui_kit::assets::Assets)、调 app::launch、开窗口。不写业务。
   └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、内置+额外插件装载、Registry 投影）、
-                 action 注册、keymap、生命周期钩子。生产入口 init；测试/假插件入口 init_with_plugins。
-      ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问；平台库不依赖 GPUI Global）。
+                 action 注册、keymap、生命周期钩子。生产入口 launch（CLI > KEYIDE_PROJECT_DIR > 上次文件夹 > cwd）；
+                 测试/假插件入口 init / init_with_plugins / init_with_folder_in（显式配置目录隔离）。
+      ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问 + replace_project 切换并 dispose 旧工程；平台库不依赖 GPUI Global）。
+      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>` 与 `Entity<FileTreeState>`，面板 observe 重绘。
+      ├─ editor_session.rs 编辑区多标签会话：每标签平台 `Document` + `Entity<EditorState>` + `InputEvent::Change` 订阅同步文本/脏；去重打开、切换、全部保存、关闭、清空。
+      ├─ file_tree.rs  真实文件树状态：根目录扫描走 `TaskService::spawn_with_completion` + `ReadinessGuard`（Importing→Ready），子目录懒加载、选择/展开/刷新、`visible_rows()`。
+      ├─ workspace_actions.rs 工作区领域动作：`OpenFolderAction`（原生文件夹选择器/切换工程）、`SaveAllAction`（Ctrl+S/全部保存）。
       ├─ settings_pages.rs 产品侧设置页扩展点 SETTINGS_PAGE_EP（P1 元数据；设置 UI 后续切片消费）。
       ├─ plugin/        产品侧工具窗口扩展点 TOOL_WINDOW_EP + Registry 投影（平台 ExtensionPoint 的消费者；不认识具体面板）。
       ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表。
@@ -79,7 +86,7 @@ main.rs          仅 bootstrap：模块声明、application().with_assets(gpui_k
 - `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 与 `expanded_menu.rs` 两个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`；切片 13b 起 `expanded_menu.rs` 是第二个消费者）。其余文件（`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` / `search.rs` / `palette.rs`）零菜单**导入与构造**（12·5：`search.rs`/`palette.rs` 随切片 12 入列；`palette.rs` 吃的是 kit 命令面板组件 `component::command::{Command, CommandItem, CommandState}`，不属菜单部件词汇——校验口径补一条：`CommandState` 的**类型引用**只许出现在 `palette.rs`（别的文件注释里提到这个名字不算，同下面那条豁免）。注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这九个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
 - `crates/keyide-platform` 不得依赖产品 crate 或 CLion 资产；扩展点公开契约（`Plugin`/`PluginHost`/`ExtensionPoint` 的值类型）不得暴露 `App`/`Window`/GPUI `Entity`。产品特有的 UI 回调（如 `ActionHandler`）只存在产品侧 EP 值里。
 - 插件贡献只经 `PluginHost`（`declare_extension_point`/`register_extension`/`register_service`/`fail`）与产品侧 EP 助手（`plugin::contribute_tool_window`、`action::contribute_plugin_action`、`settings_pages::contribute`）。扩展点必须先声明后贡献，id 一经发布不改；贡献失败进 `PluginFailure` 清单，不许静默吞。
-- `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与存档路径；落盘走 `SettingsStore`。除 `crates/keyide-platform/src/settings.rs`、`theme/loader.rs` 与测试外，任何文件不得出现 `std::fs`。
+- `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与存档路径；落盘走 `SettingsStore`。除 `crates/keyide-platform/src/vfs.rs`（平台 VFS 文件系统边界）、`crates/keyide-platform/src/settings.rs`、`theme/loader.rs` 与测试外，任何文件不得出现 `std::fs`。
 - 后台任务统一走 `TaskService`（`Application::tasks()`）：前台持有 Entity 与 `TaskHandle`，后台 `background_spawn` 只收 `Send` 数据/快照并返回数据，不碰 Entity；取消用 `CancelToken` + generation，进度用 `ProgressReporter` 最新快照（不逐项发事件），工程就绪用 `Project::readiness()`。禁止自建 `std::thread` 池或引 tokio/rayon；只有线程亲和/阻塞调用才用 `background_executor().dedicated()`。
 - 设置/状态持久化优先 `SettingsStore`；路径解析统一 `keyide_platform::paths`（显式环境变量 > APPDATA / XDG/HOME > `.keyide`），产品层不再复制环境变量链。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。

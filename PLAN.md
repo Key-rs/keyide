@@ -98,18 +98,18 @@ CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 �
 
 ### 1.4 里程碑与切片顺序（P 系列）
 
-每个 P 开始前出 `docs/YYYY-MM-DD-p-slice-plan.md` 细化子切片与改动面；P1/P2 是当前承诺，P3–P5 方向已定，边界可在开工前按真实构建调整并先改本节。
+每个 P 开始前出 `docs/YYYY-MM-DD-p-slice-plan.md` 细化子切片与改动面；P1/P2 已完成，P3–P5 方向已定，边界可在开工前按真实构建调整并先改本节。
 
 | 阶段 | 内容 | 验收（做到什么算完） | 不做 |
 | --- | --- | --- | --- |
 | **P0 调查与定案** ✅ 2026-12-17 | IntelliJ Platform 功能调查（13 域）+ 对比现状；用户确认目标与三项技术路线；§1 重写 | 调查文档落盘；本文件 §1 生效；未改代码/外观 | 不改代码 |
 | **P1 平台内核 + 假插件验证** ✅ 2026-12-17 | 拆分可被产品依赖的平台库 API（产品二进制在外，至少在模块边界上核心不依赖 CLion 资产）；Application/Project 作用域与生命周期；Service/Disposable；通用 ExtensionPoint + 插件描述符/加载（编译期）；轻量 MessageBus；Settings/State 持久化；TaskService（取消/generation/进度/Readiness 骨架）；把现有主题/停靠/动作注册接到新内核 | 现有 189 项测试全绿且启动外观不变；假插件不改核心即可注册工具窗口、动作、设置页、后台任务，并被无头测试验证；服务/扩展点/设置/任务各自有单测；`fmt`/`clippy -D warnings`/`cargo test` 全绿 | 真实 VFS/文件、Editor 改造、语言服务、外观改动、多窗口、动态插件 |
-| **P2 真实文件最小闭环**（下一步） | 本地 VFS（文件/目录/刷新/事件/文件类型）与单文件夹工程模型；Project 树读真实 VFS（保持现有样式）；Document 模型接编辑器：打开真实文本文件、编辑、保存、脏标记、多标签；TaskService 接入文件夹扫描/导入 Readiness（Importing→Ready）；示例假插件贡献一个真实动作（如统计行数后台任务） | 启动后能打开真实文件夹：树显示真实文件、点击打开真实文件、编辑并保存回磁盘、可开多个标签；重启后布局仍正常；关闭工程释放任务/服务无泄漏（测试验证）；既有外观不漂移 | Tree-sitter/LSP、Git、CMake、运行/调试、符号索引 |
+| **P2 真实文件最小闭环** ✅ 2026-12-17 | 本地 VFS（文件/目录/刷新/事件/文件类型）与单文件夹工程模型；Project 树读真实 VFS（保持现有样式）；Document 模型接编辑器：打开真实文本文件、编辑、保存、脏标记、多标签；TaskService 接入文件夹扫描/导入 Readiness（Importing→Ready）；示例假插件贡献一个真实动作（如统计行数后台任务） | 启动后能打开真实文件夹：树显示真实文件、点击打开真实文件、编辑并保存回磁盘、可开多个标签；重启后布局仍正常；关闭工程释放任务/服务无泄漏（测试验证）；既有外观不漂移 | Tree-sitter/LSP、Git、CMake、运行/调试、符号索引 |
 | **P3 语法层 + 语言服务接口 + LSP** | 定义平台 `LanguageService` 接口（诊断/补全/hover/定义/引用/符号/格式化/code action，capability 协商）；LSP 客户端适配器与语言服务器进程生命周期（启动/重启/日志/取消）；Tree-sitter 语法层（高亮/折叠/大纲）；`FileType`→语言→服务器/语法配置扩展点；Readiness 接入语言服务 | 打开真实 Rust/C++ 项目：无服务器也有 Tree-sitter 高亮/折叠/大纲；配置 clangd 或 rust-analyzer 后出现诊断、补全、跳转；服务器崩溃/缺失时可降级不拖垮 UI；LSP 类型不出现在 UI/插件 API；模型层单测 + 无头/实机验证 | 原生 PSI/全量符号索引、内置语言服务器二进制、深度重构 |
 | **P4 工程模型扩展 + 构建导入（CMake 优先）** | 完善 Module/源码根/依赖库/SDK 模型与 External System 导入接口；CMake 插件导入工程/目标并产出 `compile_commands.json` 喂 clangd；Project View 按工程模型组织；工程级设置 | 打开真实 CMake 工程：Module/目标/源文件识别正确；clangd 使用生成的编译数据库工作；工程配置持久化；不改核心换一个非 CMake 项目也能打开 | 完整 CMake 语法模型、Gradle/Maven（后续插件） |
 | **P5 运行/调试/测试 + VCS + 第二产品验证** | Run Configuration/Execution/Console 框架 + 进程管理；DAP 调试适配器接入（断点/栈/变量/单步）；Test Runner 框架；VCS 抽象 + Git 插件 + 差异/合并；产品包/主题边界；发布前再做去 CLion 化、示例 IDE 品牌化 | 一例真实工程可配置运行、控制台输出、断点调试；Git 状态/变更/差异；第二个最小 IDE 产品不改核心即可组装；发布前替换 CLion 品牌资产 | 插件市场/热加载/远程协作/远程开发 |
 
-（P1 的具体子切片——如 crate 拆分、Service/EP 类型签名、假插件验收清单——在 P1 计划文档里定；本表是范围与顺序的唯一出处。）
+（P1/P2 的具体子切片——如 crate 拆分、Service/EP 类型签名、假插件验收清单、VFS/Document/编辑会话接线——分别在 `docs/2026-12-17-p1-platform-kernel-plan.md` 与 `docs/2026-12-17-p2-real-files-plan.md` 里定；本表是范围与顺序的唯一出处。）
 
 ### 1.5 与旧计划（CLion 外壳）的关系
 
@@ -1144,6 +1144,25 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
   按用户 2026-12-17 要求「展开菜单别压掉其他按钮」，`menu-panel-extra` 取 0，面板右缘 x672、`dev` 完整露出，
   菜单项本身仍按平台 `insets(2)+defaultTextIconGap(4)=6` 不改。
 
+**第 17 档：真实文件树与编辑器多标签（P2，2026-12-17）**
+
+| 项 | 真值 / 出处 |
+| --- | --- |
+| 文件树行 | 沿用第 15 档全部令牌与几何（行高 24、`Tree.border` 4,12,4,12、缩进 19、箭头 16、图标 16、文字 C+40+19d、选中块圆角 4、失焦选中色 `#33353B`）；真实排序 = 目录在前、同类按名称忽略大小写升序（`LocalFileSystem::read_dir`）；根行标签=文件夹名、右侧灰路径=规范化完整路径；子目录展开/折叠懒加载 |
+| 文件类型图标 | 从本机 CLion `lib/intellij.platform.icons.jar` 逐字节提取 `expui/fileTypes/{text,c,cpp,h,json,markdown,toml,yaml,xml,shell,unknown}_dark.svg`（`tools/extract-platform-icons.py` 入表，新增 11 枚）。rust 沿用 `rustFile_dark.svg` 单色掩模 + `#C77D55`；其余为多色 SVG 走 `img(ImageFormat::Svg)` 原色绘制；文件夹沿用 `folder_dark.svg` 双层掩模 |
+| 标签条几何 | 沿用 8c 档：带高 41（40 行底 + 1 hairline `EditorTabs.underTabsBorderColor`）、chip 高 28、上下留 6、首 chip 左 5、圆角 3、1px 边框、图标 16、文字 13、chip 左内边距 = 图标落点 9（计入 1px 边框）；多标签相邻 chip 间距 8 = `IslandsTabPainter.paintTab` 的 `hOffset=4` 两侧内缩（`keyide.editor.tab-gap=8`）；chip 宽度动态计算：`pl(8)+border(1)+icon(16)+gap(4)+text+gap(4)+action(16)+pr(4)+border(1)`（`chip-width=94` 仅留作 8c 标定/兼容，不参与布局） |
+| 选中态 | 激活窗口取 `EditorTabs.underlinedTabBackground`/`EditorTabs.underlinedBorderColor`（`#233558`/`#2E4D89`）；非激活取 `EditorTabs.inactiveUnderlinedTabBackground`/`inactiveUnderlinedTabBorderColor`（`#26282C`/`#40434A`）；文字均用 `keyide.editor.chip-foreground`（`text-default` = `#D1D3D9`） |
+| 未选中态 | 透明底、无可见边框（IslandsTabPainter `regularColors` 语义）；文字 = `ColorUtil.blendColorsInRgb(strip_bg, chip_foreground, 0.7)`（`ColorUtil.java:443-462` 逐通道 `round(sqrt(bg²(1−v)+fg²v))`，`EditorTabs.unselectedBlend=0.7`，ManyIslandsDark:698）；图标 alpha = `EditorTabs.unselectedAlpha=0.75`（:697，`EditorTabbedContainer.kt:1001-1013`）；hover 底用已有 `EditorTabs.hoverBackground` |
+| 关闭按钮 | `expui/general/closeSmall_dark.svg`（`AllIcons.Actions.Close` 新 UI 变体，逐字节提取；16×16，墨迹约 7.4px 对上 8c 真值 close ink 8px）。动作位 16×16（`keyide.editor.tab-action-size=16`）、文字到动作位间隙 4（`tab-action-gap=4`）、右留白 4（`tab-action-trailing=4`） |
+| 脏标记 | `CloseTab.kt:187-228` 的 `DotIcon`：13×13 盒内缩 3.5、直径 6（`keyide.editor.dirty-dot-size=6`，居中于 16 动作位）；颜色 `JBUI.CurrentTheme.IconBadge.INFORMATION` → `IconBadge.infoBackground` 暗档默认 `#548AF7`（`JBUI.java:948`；palette `badge-info`）。脏时动作位替换为蓝点；点击脏标签关闭弹 `AlertDialog`（取消 / 不保存并关闭），干净标签直接关闭 |
+| 动作接线 | `OpenFile`（打开(O)…）→ `OpenFolderAction`（原生文件夹选择器 `App::prompt_for_paths`，目录单选；有脏文档时先通知阻止；选中后建新 `Project`、dispose 旧工程、清空标签、重置 `FileTreeState`、写 `workspace.last-folder`）；`SaveAll`（全部保存(S)）→ `SaveAllAction`，键位 `ctrl-s`（`$default.xml:855-857`） |
+| 启动文件夹 | 优先级 CLI 首个参数 > `KEYIDE_PROJECT_DIR` > 设置 `workspace.last-folder` > 当前目录；逐个尝试 `Application::open_folder`，取第一个成功者并写回 `workspace.last-folder`；全失败退回 rootless `keyide`。根目录扫描走 `TaskService::spawn_with_completion`（后台 `LocalFileSystem::read_dir`，前台回调更新树并释放 `ReadinessGuard`：扫描期 `Importing` → 完成 `Ready`） |
+
+偏差登记（对第 17 档）：
+
+- **D1 动态标签宽度偏宽**：沿用 8c D1，gpui 文本 advance 比 CLion 宽约 3~6px，chip 随内容变宽；
+- **D2 未做项**：未实现未选中 hover 换 `closeSmallHovered` 图标、标签溢出压缩/滚动/拖拽重排、外部文件 watcher（P2 范围外，手动 `FileTreeState::refresh_dir` 已备接口）；根目录扫描同步/子目录懒加载展开在本地盘同步读。
+
 ### 2.4 哪些细节静态可读、哪些必须实测（2026-12-14 用克隆源码核实）
 
 结论：**分组归属、图标、快捷键是静态可读的，不用运行 CLion**；只有"最终像素位置"和"当前上下文里哪些项可见"必须实测。
@@ -1571,6 +1590,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-17 | **平台化改版（P0）完成**：用户确认设计目标改为 IntelliJ Platform 式通用 IDE 基础设施——CLion 降为第一个参考产品/产品包，**现阶段冻结外观**，最终要真实文件夹 + 真实生产力，验证可用示例/假插件。调查落 [docs/2026-12-17-intellij-platform-functional-survey.md](docs/2026-12-17-intellij-platform-functional-survey.md)（IntelliJ 13 域 vs keyide：4 个有雏形/部分、9 个未起步、0 个平台级完备）。三项技术路线经用户确认写入 §1.2：D-P1 插件先做编译期 Rust 内核 + 通用扩展点/服务/描述符（未来第三方走进程外 Extension Host；不做 dylib 通用 ABI）；D-P2 语言智能 C 方案（LSP 为主 + Tree-sitter 本地语法层 + 平台自有 VFS/工程/文档/文件索引；构建走 External System/CMake，调试走 DAP）；D-P3 GPUI 后台任务用平台 TaskService（前台持有 Entity、后台 `background_spawn` 纯数据快照、CancelToken+generation、节流 ProgressSink、工程级 Readiness，替代 IntelliJ 全局 dumb mode；不照搬 EDT/读写锁）。§1 重写为目标/边界/技术裁定/资产归属/P0–P5 切片；§2 视觉取证规则收窄到参考产品层；旧 M1–M5 标为参考产品外壳历史底座。P1 先做平台内核 + 假插件验证（工具窗口/动作/设置页/后台任务），P2 做真实文件夹最小闭环（VFS/工程模型/真实树/Document 编辑器打开编辑保存/多标签）。**未改生产代码与外观** |
 
 | 2026-12-17 | **P1 平台内核 + 假插件验证完成**：新增 Cargo workspace + 库 crate `crates/keyide-platform`（`keyide_platform`，81 项单测）：`application`（Application/Project 作用域/子 Disposer/Project 级 services/bus/settings/readiness）、`disposer`、`services`、`extensions`（`ExtensionPoint<T>`/`ExtensionRegistry` 声明→贡献/排序/area/错误）、`plugin`（`PluginDescriptor`/`PluginHost`/`load_plugins` 依赖拓扑+重复/禁用/循环/缺失诊断）、`bus`、`paths`、`settings`（`SettingsStore` 原子写/JSON 错误不吞/key 校验）、`readiness`、`tasks`（`CancelToken`/`GenerationCounter`/`ProgressReporter`/`TaskService`/`TaskHandle`，GPUI `background_spawn` + foreground 完成回调）。产品接线：`kernel.rs`（`KernelState` Global）；`app::init_with_plugins` 装载 `BUILTIN_PLUGINS`+额外插件、声明 `TOOL_WINDOW_EP`/`ACTION_EP`/`SETTINGS_PAGE_EP`、核心 editor 以 `PluginId("core")` 注册、`Registry` 由扩展点投影；`plugin`/`plugins` 改用平台 `Plugin` trait + 工具窗口 EP；`action` 新增 `ActionContribution`/`InvokePluginAction` + handler 表，`tree(ActionSearch)` 追加未挂组可搜索动作；`Workspace` 消费插件动作；新增 `settings_pages.rs`；`dock/persistence.rs` 改走 `SettingsStore`（key `dock-layout`，落点/版本/降级不变）；路径解析统一 `paths`。假插件无头用例验证不改核心注册工具窗口/动作（可派发+进命令面板）/设置页/服务/后台任务（完成 Done 77、进度 2/2）。启动实机抓图与基线逐像素一致（0 changed）；`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**根包 189 + 平台 81 = 270 passed**。实现取舍：`PluginId` 仍是 `&'static str`（编译期插件），运行时插件未来再 intern；进度采用最新快照合并而非定时节流（UI 接状态栏时按帧读快照） |
+| 2026-12-17 | **P2 真实文件最小闭环完成**：平台 `keyide-platform` 新增 `vfs.rs`（`FileKind`/`FileType`、`LocalFileSystem` 排序/文本校验、`VfsEvent`+`VFS_EVENTS` 主题、`VfsService` `read_dir`/`refresh_dir`/`write_text` 事件）、`document.rs`（`Document` 脏标记/保存/重载），`application::open_folder`（canonicalize + 去 Windows `\\?\`，`Project::{root,vfs,is_folder}`、`ProjectError`），`TaskService::spawn_with_completion`（前台完成回调，含结果/终态）。产品层新增 `workspace_session.rs`（`WorkspaceSession` Global 持编辑会话与树）、`editor_session.rs`（`EditorSession` 多标签；每标签 `Document` + `EditorState` + `InputEvent::Change` 订阅同步文本/脏；去重打开/file 编辑/全部保存/关闭/清空）、`file_tree.rs`（`FileTreeState` 根扫描 `TaskService` + `ReadinessGuard`、懒加载展开、选择/刷新、`visible_rows`）；`dock/tree.rs` 改为真实 VFS 行（沿用第 15 档几何；11 枚 `fileTypes` 多色 SVG 逐字节提取 + 文件夹/rust 掩模）；`dock/editor.rs` 改为真实多标签（第 17 档：动态 chip、进度间距 8、激活/非激活选中色、未选中 sqrt 混合 + alpha 0.75、`closeSmall_dark.svg`、脏蓝点 `#548AF7`、AlertDialog 关闭确认、去掉 occlude/焦点守卫，可编辑）；`workspace_actions.rs`（`OpenFolderAction`/`SaveAllAction`）+ `catalog` 升 Live + `keymap` `ctrl-s`；`app::{launch,init_with_folder_in,launch_in}` 启动文件夹链（CLI > env > last-folder > cwd）与 `workspace.last-folder` 持久化、`kernel::replace_project` dispose 旧工程、`Workspace::on_open_folder`（原生选择器 + 脏文档阻止）与 `on_save_all`；主题新增 `keyide.editor.{tab-gap,tab-action-size,tab-action-gap,tab-action-trailing,dirty-dot-size}`、`EditorTabs.unselectedBlend/Alpha`、`IconBadge.infoBackground`（`_note` 逐条写源）+ `theme::blend_colors_in_rgb`。验收：平台 101 项（+20）、根包 200 项（+11）共 **301 passed**；假插件新增 `Fake.CountLines` 后台统计真实工程文件行数；端到端无头用例覆盖真实文件夹 → Importing→Ready → 树双击展开/打开 → 编辑脏标记 → Ctrl+S 等价 `SaveAllAction` 落盘 → 脏文档时 OpenFolder 被阻 → 原生选择器模拟选新文件夹切换工程/清空标签/持久化 last-folder → 假插件统计 1 文件 2 行 → `launch_in` 重启恢复 last-folder；实机抓图 `.scratch/p2-*.png` 验证树/图标/多标签/未选中变淡/脏蓝点/关闭确认/保存落盘/重启恢复；`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿。已知取舍见 docs/2026-12-17-p2-real-files-plan.md §6 |
 
 ### 切片 8c 编辑区表面（2026-12-15）
 
