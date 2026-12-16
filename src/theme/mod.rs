@@ -14,7 +14,7 @@ use std::sync::Arc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Global, Pixels, px};
 
-pub use resolve::{Chrome, Editor, Header, IdeTheme, Insets, Stripe, Tree};
+pub use resolve::{Chrome, Editor, Header, IdeTheme, Insets, Stripe, TitleBar, Tree};
 
 /// 图标本体的边长 → 喂给 `Sizable::with_size` 的折算值。
 ///
@@ -94,6 +94,11 @@ pub fn chrome(cx: &App) -> &Chrome {
     &theme(cx).active.chrome
 }
 
+/// 标题栏令牌：三态布局的几何、配色与渐变参数。选择规则同 [`stripe`]。
+pub fn title_bar(cx: &App) -> &TitleBar {
+    &theme(cx).active.title_bar
+}
+
 /// 面板头令牌：41 高的标题带 + 标签条。选择规则同 [`stripe`]。
 pub fn header(cx: &App) -> &Header {
     &theme(cx).active.header
@@ -147,6 +152,10 @@ impl RenderTokens<'_> {
         &self.0.active.chrome
     }
 
+    fn title_bar(&self) -> &TitleBar {
+        &self.0.active.title_bar
+    }
+
     fn header(&self) -> &Header {
         &self.0.active.header
     }
@@ -183,15 +192,67 @@ mod tests {
 
     #[test]
     fn the_shipped_theme_lands_on_the_measured_chrome_heights() {
-        // 同上，对拍 PLAN §2.5 第 4 档：标题栏 43 与状态栏 32 都是从 CLion 画面量出来的。
+        // 标题栏 40 = 平台常量 CustomHeader.HEADER_HEIGHT_NORMAL，三张 2026-12-16 真值图实测
+        // 同为 40（§2.5 第 16 档；旧值 43 来自 2026-12-14 截图，已作废）；状态栏 32 不变。
         let shipped = RenderTokens(&loader::builtin_default());
         let chrome = shipped.chrome();
-        assert_eq!(f32::from(chrome.title_bar_height), 43.);
+        assert_eq!(f32::from(chrome.title_bar_height), 40.);
         assert_eq!(f32::from(chrome.status_bar_height), 32.);
         assert!(
             close_to(chrome.status_bar_background, 0x26_28_2c_ff),
             "状态栏底色必须来自 StatusBar.background = main-window-bg"
         );
+    }
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_measured_title_bar_tokens() {
+        // 对拍 PLAN §2.5 第 16 档：渐变 600×300、中心 97/96，颜色与几何逐条锁住。
+        let shipped = RenderTokens(&loader::builtin_default());
+        let bar = shipped.title_bar();
+        assert_eq!(f32::from(bar.font_size), 13.);
+        assert!(close_to(bar.foreground, 0xd1_d3_d9_ff));
+        assert!(close_to(bar.icon, 0xc3_c5_cb_ff));
+        assert!(close_to(bar.run_green, 0x4e_9d_6c_ff));
+        assert!(close_to(bar.hover, 0xff_ff_ff_17));
+        assert!(close_to(bar.pressed, 0xff_ff_ff_29));
+        assert!(close_to(bar.separator, 0xff_ff_ff_21));
+        assert!(close_to(bar.background, 0x26_28_2c_ff));
+        assert_eq!(f32::from(bar.gradient_width), 600.);
+        assert_eq!(f32::from(bar.gradient_height), 300.);
+        assert!(close_to(bar.open_gradient, 0x66_48_32_ff));
+        assert!(close_to(bar.home_gradient, 0x36_54_39_ff));
+        assert!(close_to(bar.avatar_start, 0xe0_88_55_ff));
+        assert!(close_to(bar.avatar_end, 0xe9_80_6f_ff));
+        assert_eq!(f32::from(bar.open_gradient_left), 97.);
+        assert_eq!(f32::from(bar.home_gradient_left), 96.);
+        assert_eq!(f32::from(bar.logo_size), 16.);
+        assert_eq!(f32::from(bar.logo_inset), 12.);
+        assert_eq!(f32::from(bar.header_gap), 16.);
+        assert_eq!(f32::from(bar.button_size), 30.);
+        assert_eq!(f32::from(bar.icon_small), 16.);
+        assert_eq!(f32::from(bar.icon_large), 20.);
+        assert_eq!(f32::from(bar.button_radius), 8.);
+        assert_eq!(f32::from(bar.button_gap), 4.);
+        assert_eq!(f32::from(bar.toolbar_inset_left), 14.);
+        assert_eq!(f32::from(bar.toolbar_top_pad), 2.);
+        assert_eq!(f32::from(bar.combo_padding), 5.);
+        assert_eq!(f32::from(bar.combo_gap), 14.);
+        assert_eq!(f32::from(bar.combo_icon_gap), 5.);
+        assert_eq!(f32::from(bar.combo_chevron_gap), 2.);
+        assert_eq!(f32::from(bar.avatar_size), 20.);
+        assert_eq!(f32::from(bar.avatar_radius), 4.);
+        assert_eq!(f32::from(bar.avatar_font_size), 13.);
+        assert!(close_to(bar.avatar_foreground, 0xff_ff_ff_ff));
+        assert_eq!(f32::from(bar.home_icon_gap), 9.);
+        assert_eq!(f32::from(bar.window_button_width), 47.);
+        assert_eq!(f32::from(bar.controls_gap), 8.);
+        assert_eq!(f32::from(bar.profile_gap), 20.);
+        assert_eq!(f32::from(bar.run_newchat_gap), 55.);
+        assert_eq!(f32::from(bar.newchat_divider_gap), 6.);
+        assert_eq!(f32::from(bar.newchat_search_gap), 3.);
+        assert_eq!(f32::from(bar.toolbar_gap), 10.);
+        assert_eq!(f32::from(bar.split_height), 20.);
+        assert_eq!(f32::from(bar.separator_width), 1.);
     }
 
     #[test]

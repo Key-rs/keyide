@@ -30,8 +30,8 @@
 
 | 区域 | CLion 实际内容 | keyide 现状 |
 | --- | --- | --- |
-| 标题栏左 | **两态，由设置项 `主菜单` 切换**（2026-12-16 取证）：合并态 = CLion 图标 → 12 个菜单标题 `文件(F) 编辑(E) 视图(V) 导航(N) 代码(C) 重构(R) 构建(B) 运行(U) 工具(T) Git(G) 窗口(W) 帮助(H)` → `工程名 ▾` → `分支 ▾`；汉堡态 = CLion 图标 → `☰`(四横线, x 51..66) → `工程名 ▾` → `分支 ▾`。两态带高同为 **43** | 只有一块占位文本 |
-| 标题栏右 | `dev ▾`(构建 profile) → `运行配置 ▾` → 运行 / 调试 / 停止 → `⋮` → 搜索 → 设置 → 窗口按钮 | 全无 |
+| 标题栏左 | **三态**（2026-12-16 新真值图 `user-9c8b5e67.png` / `user-a8587ef0.png` / `user-f0ae08ac.png`，带高统一 **40** = `CustomHeader.HEADER_HEIGHT_NORMAL`）：汉堡态（`ShowMode.TOOLBAR`，默认）= 产品 logo(16×16 @ x12) → `☰`(四横线 `windowsMenu@20x20_dark`，ink x51..66) → 工程头像(20×20) + `工程名 ▾` → 分支图标 + `分支 ▾`；合并态（`TOOLBAR_WITH_MENU`）= logo → 12 个菜单标题 `文件(F) 编辑(E) 视图(V) 导航(N) 代码(C) 重构(R) 构建(B) 运行(U) 工具(T) Git(G) 窗口(W) 帮助(H)` → 工程/分支 widget；Home 态（无工程）= 产品 logo → `☰` → 房子图标 + `IntelliJ IDEA Home ▾` | ✅ 2026-12-16 三态已落地（`TitleBarMode::{Hamburger, Merged, Home}`，`project: None` 强制 Home；Workspace 默认打开工程·汉堡态；Merged 用现有 `AppMenuBar`，压缩算法未做；Home 的 AI 图标按裁定暂缓；偏差 D1–D6 见 §2.5 第 16 档） |
+| 标题栏右 | 打开工程：`dev ▾`(构建 profile) → 运行配置 widget（圆形 `R` 图标 + `Run keyide` + `▾`）→ 锤子(构建) → 绿色 ▶(运行) → 绿色调试 → 停止态（运行中才出现）→ `⋮` → `新建会话` 分裂按钮（图标+文字｜竖线｜`▾`）→ 搜索 → 设置 → 窗口按钮 `− □ ×`（每枚 47 宽、全栏高，最大化切 `restore_dark`）；Home：只有搜索 / 设置 / 窗口按钮（AI 图标按用户裁定暂缓，后续以插件接入） | ✅ 2026-12-16 已按三态实现：dev/配置/构建/运行/调试/⋮/新建会话分裂按钮/搜索/设置/自绘窗口按钮（47 宽、最大化切 restore）；数值/色/图标全走主题令牌（`TitleBar` 44 键）与逐字节提取资产；Home 态无 AI 图标 |
 | **左边缘竖条·上组** | 实测 6 个元素：`folder`(选中态) / `commit` / `pull-requests` / 一条短分隔线 / `project-tree` / `⋯` | ✅ 按**注册表**渲染，4c 起上组 4 格：`Project` / `Commit` / `PullRequests` / `Structure`——前三枚对平台默认表（第 7 档推论 2），第 3 枚由 `vcs-github` 的 EP 直接上条（第 8 档结案）。`Structure` 之前插一道分隔线（24×1、盒高 11），补格后线从 y128 推到 **y168**，与 CLion 实测 y166 只差 2 像素。**仍缺**：`⋯`（机制已全 spec 化，成员集合是运行态，见第 8 档） |
 | **左边缘竖条·下组** | 实测 7 个：`run` / 事件日志(四横线) / `build`(锤子) / `coverage`(六边形) / `terminal` / `problems`(!) / `dependencies`，**贴状态栏上沿对齐** | ✅ 下组已并入左竖条（不是独立整行）。4b 后 3 格：`Build` / `Terminal` / `Problems`。**仍缺** 4 枚，全部卡在名字无权威出处（缺口 5） |
 | **右边缘竖条** | 实测 4 个：`notifications`(铃铛+蓝点徽标) / `database` / Python / 一枚圆形 `R` 标志（未确认）。只有上组，无下组 | ✅ 4b 后 2 格：`Notifications`（平台默认表 + CLion 自己的 XML 都有它）+ `Targets`。铃铛的**徽标点**是竖条按钮的一种状态，M4 要接 |
@@ -107,6 +107,7 @@ grep `stripe|activity.?bar|tool.?window.?button` 除 `data_table` 的误命中�
 | --- | --- | --- |
 | 配色与尺寸 | `lib/intellij.platform.resources.jar!/themes/islands/ManyIslandsDark.theme.json`（54 KB，主题名 "Islands Dark"） | 三段：`colors` 调色板（`gray-10..160`、`blue-*`、`green-*`、`red-*`）、`ui` 的 LaF 键、`icons` 图标着色 |
 | 工具窗口图标 | `lib/intellij.platform.icons.jar!/expui/toolwindows/` | 27 个，每个带 `_dark` 与 `@20x20` 变体 |
+| 标题栏图标 | `intellij.platform.icons.jar`（`expui/general/{windowsMenu@20x20,vcs,chevronDown,chevronRight,moreVertical,search@20x20,settings@20x20,home}_dark.svg`、`expui/toolwindows/{build@20x20,run}_dark.svg`、`expui/run/widget/build_dark.svg`、`expui/run/debug_dark.svg`、`expui/windows/{minimize,maximize,restore,close}_dark.svg`）、air-plugin jar `icons/queue/newChat_dark.svg`、intellij-rust jar `icons/expui/rust@20x20_dark.svg`；16×16 小产品图标 `intellij.clion.main.nolang.jar!artwork/clion_16.svg` 与 IDEA `intellij.idea.ultimate.customization.jar!idea_16.svg`（真值图是黑底彩框 CL_/IJ_，不是 `bin/` 下 64×64 彩色完整版） | 逐字节提取，条目与出处登记在 `tools/extract-platform-icons.py` 的 TABLE / INSTALL_FILES / IDEA_JAR_FILES |
 
 已抽出的样例值：`ToolWindow.Stripe.background` 与 `StatusBar.background` 都指 `main-window-bg-alt`；
 `NavBar.borderWidth: 0`；`Button.minimumSize: "72,28"`（compact `"72,24"`）；`borderWidth: 6`；`toolWindowAlpha: 0.2`。
@@ -184,7 +185,7 @@ grep `stripe|activity.?bar|tool.?window.?button` 除 `data_table` 的误命中�
 | 图标本体 | 字形高 16–18、横向占 20（x10..29） | 即 20×20 档；theme 未写 `iconSize`，落到 `defaultStripeToolbarButtonIconSize()` = 20 |
 | 选中态底色 | 圆角块 x5..34 × y45..75 → **30 × 30**，在 41 宽里左右各空 5/6 | 第 1 档只给了 `selectedBackground = #3871E1`，**实测这块是灰的（#4E4E50 级）**；差别的根因见上面第 5 档，缺口 2 已结案 |
 | 分隔线 | **2026-12-14 复盘更正**：先前这行记的"上组内 y231–232 一条 2 像素亮线（#5C5B60）"**是 `⋯` 的三个点**，不是分隔线。真分隔线在 **y166，x8..31 = 24 宽居中**，所在盒 y161..172 = 11 高 | `StripeButtonSeparator.kt` 画 `JBUI.scale(24) × JBUI.scale(1)`，水平居中于减 padding 后的宽度、垂直取盒高一半，盒子首选尺寸 `JBDimension(32, 11)`。实测 24 宽与 11 高盒两处都命中，规格按源码取 1 像素高 |
-| 标题栏 / 状态栏 | 中列 x=900：y0..42 = **43**，y1048..1079 = **32**，两处底色都是 #27282C | 与 `MainToolbar.background` / `StatusBar.background` 一致 |
+| 标题栏 / 状态栏 | 中列 x=900：y0..42 = **43**，y1048..1079 = **32**，两处底色都是 #27282C（**2026-12-16 更正：标题栏改取 40**——平台常量 `CustomHeader.HEADER_HEIGHT_NORMAL = 40`，三张新真值图高度 40；2026-12-14 那次的 43 作废，状态栏 32 不变） | 与 `MainToolbar.background` / `StatusBar.background` 一致 |
 | 下组归属 | 最后一个按钮底边 1049.5，正好压在状态栏上沿 1048 | **底部按钮属于左竖条的下组**，不是独立整行 → 缺口 3 结案 |
 | 上组起点 | 右竖条首枚字形中心 58.5 = 标题栏 43 + 15.5 | 上组紧贴标题栏下沿，无额外留白 |
 
@@ -983,6 +984,45 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 3. 灰路径色的查询点未证（值链是实的：text-secondary → gray-80）；箭头两枚色无出处键；+21/+40 两处残差只记实测落点。
    三条都写进 JSON 的 `_note.`，换主题时它们跟着主题走还是留在 keyide 层，由前缀规则表态。
 
+**第 16 档：标题栏三态与 Islands 渐变（2026-12-16，三张真值图）**
+
+真值图：`user-9c8b5e67.png`（1869×40，打开工程·汉堡态）、`user-a8587ef0.png`（1869×39，合并态，文件菜单 hover）、
+`user-f0ae08ac.png`（1873×40，Home 态，IntelliJ IDEA Home）。来源：本机 CLion / IDEA 安装包与平台源码
+（`_ref/intellij-community` 的 `headertoolbar/`、`customFrameDecorations/header/`），逐项如下。
+
+| 项 | 真值 / 出处 |
+| --- | --- |
+| 三态 | `ShowMode.TOOLBAR`=汉堡（CLion 默认）、`TOOLBAR_WITH_MENU`=合并（12 个菜单标题占左簇，工程/分支 widget 不画）、无工程=Home（`IntelliJ IDEA Home`）。`TitleBarMode::{Hamburger, Merged, Home}`，`project: None` 强制 Home |
+| 栏高 **40** | `CustomHeader.HEADER_HEIGHT_NORMAL = 40`；三张新图高度均为 40。2026-12-14 旧实测 43 作废（当时截图口径不同），`keyide.chrome.title-bar-height` 43→40，`Chrome` 两处单测同步改 |
+| 左簇落点 | logo 16×16 @ x12..27（`CustomHeader.H=12` + `loadSmallApplicationIcon(size=16)`；100% 缩放取 `svg-small` 版：`intellij.clion.main.nolang.jar!artwork/clion_16.svg` / IDEA `intellij.idea.ultimate.customization.jar!idea_16.svg`）；logo 右缘 28 + `headerContent emptyLeft(16)` = 44 起 ☰（30×30 盒，20 图标，ink x51..66）；占位区 4 + `MainToolbar.layoutGap` 10 = 14 → 工程 widget 盒 88、combo 内缩 5 → 头像 x93..112；工程→分支 combo 间距 = 14（真值盒位反推 17，扣掉 gpui 文本 advance 偏宽 3px 校准）；分支 icon 盒 201..217（ink 203..213）→ 文本 → chevron |
+| 头像 | 20×20、圆角 4（`AvatarUtils` arcRatio 0.4 × 20 / 2）；`RecentProject.Color1.Avatar.Start/End = #E08855/#E9806F`，从左下 End 到右上 Start 的对角渐变；字号 `13*size/20 = 13`、白字（`icon-over-accent`）；`keyide`→`K`，多词首+末字母 |
+| 右簇顺序 | `dev ▾`（profile）→ 圆形 R 配置 `Run keyide ▾` → 构建（锤子）→ 绿 ▶ → 绿调试 → `⋮` → 新建会话分裂按钮（图标+文字｜1×20 竖线｜▾）→ 搜索 → 设置 → 窗口按钮 `− □ ×`；Home 只有搜索/设置/窗口按钮（AI 图标按用户 2026-12-16 裁定暂缓） |
+| 右簇几何 | 窗口按钮 **47** 宽 × 全栏高 40（三枚墨迹中心 1753.5/1800.5/1847.5 间距 47，出真相对于客户区右缘 `1872` 的反推）；控件↔设置 8、设置↔搜索 10（`MainToolbar.layoutGap`）、搜索↔分裂按钮 3；分裂按钮内文字→竖线 6、竖线→chevron 6，竖线 1×20（实测 x1621 y11..30）；⋮↔新建会话 55（平台分组机制未证，按实测）；dev↔配置 20；build/run/debug/more 盒间距 4（墨迹中心距恒 34 − 30） |
+| 图标盒尺寸 | 资产按 viewBox 原尺寸画：`windowsMenu/search/settings` 20×20；`vcs/chevron/more/run/debug/newChat/home/window controls` 16×16；`rust@20x20_dark` 以 16×16 画（圆形 R ink 14×14 对上）；`build_dark` 取 `expui/run/widget/build_dark.svg`（16×16 锤子 ink 14×14） |
+| 垂直 1px | `MainToolbar.Icon.insets = 6,5,4,5` 上下差 2 → 主工具栏内容盒比栏中心低 1px：真值头像 y11..30、keyide 文本 y15..27、分支 y14..27、search y13..29、build y14..27 全部命中；logo/汉堡/窗口按钮仍居中。用 `toolbar-top-pad=2`（h_full 容器 pt 2）复现 |
+| 颜色 | 背景主色 `MainToolbar.background = main-window-bg #26282C`；文本 `ui.*.foreground = text-default → gray-130 #D1D3D9`（实测墨迹最亮像素）；图标 `icons.ColorPalette #CED0D6 → icon-default-stroke → gray-120 #C3C5CB`（实测最亮像素）；运行/调试绿 = `RunWidget.runIconColor → icon-green-stroke → green-90 #4E9D6C`（实测两者最亮绿）；hover = `TitlePane.Button.hoverBackground → toolbar-bg-hovered #FFFFFF17`（合并态文件菜单 hover 盒实测=9% 白叠底色）；pressed = `toolbar-bg-pressed #FFFFFF29`；竖线 `MainToolbar.separatorColor → toolbar-border #FFFFFF21`（压在 #26282C 上实测 #424447） |
+| 多色 vs 单色路径 | 产品 16×16 小图标多色 → `img(Arc::new(Image::from_bytes(ImageFormat::Svg, …)))`（resvg 保留多色）；其余全单色 → `Icon::data(svg)` + 令牌 `text_color` 染主题色（运行 `run_dark` 取 `expui/toolwindows/run_dark.svg` stroke-only，染色后内部透明，与真值三角形一致；带 fill 的 `expui/run/run_dark.svg` 对不上像素） |
+| Islands 渐变 | `IslandsGradientPainter.doGradientPaint` + `ColorUtil.blendColorsInRgb`：v=0.85，逐通道 `round(sqrt(main²(1−v)+center²v))`（#26282C + #664832 → #5F4431）；水平左半 main→blended（leftWidth）、右半 blended→main（长 `RecentProject.MainToolbarGradient.width=600`），纵向 `(y+0.5)/height(300)` 淡回 main，Floyd–Steinberg 抖动。打开工程 center = `Color1.MainToolbarGradientStart #664832`、leftWidth 拟合 **97**；Home center = `Color9 #365439`（用户确认）、leftWidth **96**。三张图逐像素拟合误差最优即 97/96（`gradient-fit.py`） |
+| 渐变落地 | GPUI 的 `linear_gradient` 只有两 stop、无垂直淡出/抖动，改为生成 697×40（Home 696×40）RGB 位图，用标准库实现最小 PNG 编码器（zlib stored block + CRC32/Adler32）交 `img(Image::from_bytes(ImageFormat::Png, …))` 异步解码；同字节同 `Image::id` 走 GPUI 资产缓存；**未加 `image` 依赖**。`gradient.rs` 两条真值像素单测按 grad-rows.txt 抽样（单通道容差 ±1） |
+| 窗口按钮 | 自绘：`TitleBar::new().window_controls(false)` + 47 宽全高按钮；Windows 挂 `window_control_area(Min/Max/Close)` 走系统命中测试，其他平台 `on_click` 调 `minimize_window/zoom_window/remove_window`；最大化切 `restore_dark.svg`；标题栏 `position: relative` 且内容层 `absolute` 吃满栏宽（`min_w_0` + `overflow_hidden`），否则合并态菜单会按 min-content 把 `#bar` 撑到 1449px 把窗口按钮顶出窗口（头部渲染测试锁住三种模式） |
+| 交互占位 | 左簇工程/分支/右簇各按钮的 hover/pressed 底色、`on_mouse_down` 吃事件（不触发窗口拖动）已接；点击行为未接业务动作（无对应动作/数据源）。Home/合并态目前只能由 `title_bar` 入参切换，`Workspace` 固定打开工程·汉堡态；设置项「主菜单」后续再接 |
+
+偏差登记（对真值图）：
+
+- **D1 字体 advance 偏宽**：gpui 的 `.SystemUIFont`（Segoe UI）13px 文本比 CLion `JBFont.label()` 宽约 3–6px
+  （`keyide` 墨迹 40 vs 37、`Run keyide` 69 vs 63、`新建会话` 53 vs 48）；字形高度 13 行一致且垂直落点已对齐。
+  左簇 `combo-gap` 已按分支图标实测落点 x203 校准；右簇各控件相对右缘 1–2px 内、但组合文本左缘最多偏 6px。
+- **D2 新建会话图标**：真值图是「带圆角外框 + 内部渐变芯」的 12×14 图标；本机 CLion/IDEA 的 air-plugin 只有
+  `icons/queue/newChat_dark.svg`（两个对话气泡，已逐字节提取使用），没找到同形资产 → 图标形状偏差，登记缺口 16，
+  不自行绘制；等插件升级或找到出处后换表重跑。
+- **D3 合并态菜单栏**：用现有 `AppMenuBar`（kit `Button::small().compact().ghost()` 12 项），不是 CLion 的 30 高 /
+  hover 框 x44..94 圆角 8 自绘；hover 底与分隔走 kit 默认主题，字号略小。宽度不足时（如 1384）只裁掉多余标题，
+  没实现 CLion 的「从右往左收进 ☰」压缩算法（§5.5）；1869 宽可放下 12 项（内容 ~752px < 可用 1121px）。
+- **D4 Home 态 AI 图标**：按用户裁定暂缓（AI 以插件接入），真值图 x1619..1636 的灰螺旋+黄电源合并图标不画。
+- **D5 渐变抖动舍入**：模型与真值逐点 ±1 LSB（half-up vs half-even 误差扩散），肉眼不可辨。
+- **D6 窗口按钮 hover**：未实测 hover 色，统一用 `TitlePane.Button.hoverBackground`（#FFFFFF17）；关闭钮未做
+  红色 hover（主题无键、也不自创）。
+
 ### 2.4 哪些细节静态可读、哪些必须实测（2026-12-14 用克隆源码核实）
 
 结论：**分组归属、图标、快捷键是静态可读的，不用运行 CLion**；只有"最终像素位置"和"当前上下文里哪些项可见"必须实测。
@@ -1351,6 +1391,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 工具链漂移 | 钉死 1.100.0；上游 Zed/gpui 升版本时可能再撞编译期失败 | 出错先比对上游 `rust-toolchain.toml`，不要盲升 stable |
 | M5 入口层取证 | 载体已裁 **B（常驻菜单栏）并落地**（见 §M5 与 `docs/2026-12-16-m5-action-layer-design.md` §3/§9）；File 菜单几何已结案，**二级弹层相对位移与命令面板仍无参考图**；用户 2026-12-16 回传的那批图经平坦区色彩计数判定为**有损**（40000 px 内 211 色 vs 无损基线 90000 px 内 2 色），色值档不可信，且 43px 带左半被暖色污染 | 色值与像素档一律用 `tools/grab_window.py` 现抓（§2.5 第 1 档）；弹层是独立窗口，抓法待验。几何结论可先用（±1..2px） |
 | M5 库侧差形：组级置灰不显 | kit 只接叶子 `MenuItem::Action` 的 `disabled`（`popup_menu.rs:895-908`，那一格 `:907`）；`submenu()` 写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`；顶层 `app_menu_bar.rs` 全文 0 次 `disabled` ⇒ spec §1/§5 的"空组置灰"在 11·6 收官时只兑现"不消失"。**已由 11·5 复审官真窗口取色实证**（RGB 和恒 489 vs 637/750），不是推断。内核 `Node::Submenu.enabled`/`rules::group_enabled` 照留，载体不投影组级灰——**11·7 用户裁定 C 接受组不灰，已结案**（spec §9 待决项 2 与 §12） | 验收口径改为"空组保留但不置灰"：`carrier` 把顶层 `Menu.disabled` 与嵌套 `MenuItem::Submenu.disabled` 写死 `false`，删掉两格死写入（改库违反只读、自绘要整条替换 `AppMenuBar`，两条都不走）。今天 12 组全有内容，画面看不出差异 ⇒ 不是现行 bug |
+| 新建会话图标（缺口 16） | 真值图 x1543..1554 是 12×14 圆角外框 + 内部渐变芯的图标；本机 CLion/IDEA 的 air-plugin 只有 `icons/queue/newChat_dark.svg`（两个对话气泡） | 已按字节提取该最近资产先用，不自行绘制；等插件升级或找到 jar 出处后改 `extract-platform-icons.py` 表重跑（§2.5 第 16 档 D2） |
 | M5 抄表可信度 | `catalog.rs` 里 **14 处** `unverified:` 前缀（12·4 重数，11·6 原记 28）：四处已在 12·4 逐条对着描述符/jar 复核并钉到真 id（`NewElementMenu`/`CMake.CreateLists`/`LocalHistory`/`SaveFileAsTemplate`），剩余带前缀的动作 id 只剩 10 个占位组共用的合成行 `unverified:整组待抄`（平台无此 action，无 id 可钉），其余为注释里的机制说明。12 组中只有 File（实测清单）与 Window（注册表现算）有真内容，其余 **10 组**是 `placeholder` 空壳。`Presentation.java` **已于 11·6 在 clone HEAD `7f5226889` 取到并逐行验真**（先前记的"partial clone HEAD 取不到"是取证路径写错——克隆在 keyide 仓库之外的 `_ref/`，不是上游缺文件）⇒ 该文件的两处行号不再是待复核项；`searchable` 子项仍是推测，但理由与它无关（见 spec §11 第二条） | 这批行一律建成 `Stub`（恒灰、不派发），错一个 id 的代价是"将来实现对不上"而非"现在崩"。补抄与复核排后续切片，逐组进行时顺手摘 `unverified:` 前缀 |
 
 ## 5. 进度记录
@@ -1388,6 +1429,8 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-15 | **缺口 12（状态栏底色接主题）完成**：新增 `Chrome.status_bar_background`，从 `StatusBar.background = main-window-bg -> layer-1-bg -> gray-30` 解出 `#26282C`，并在 `status_bar()` 接线；内置主题只在 components 保留该键，ManyIslandsDark 的 `ui.alt` 没有 StatusBar 覆盖，所以 alt 段不伪造键、由逐键继承得到同值。新增 1 条键值替换测试，并加 1 条内置 alt 继承断言；运行时 `.scratch/keyide-status-bar.png` 底部 32 行全部 44,288 个像素均为 `#26282C`。`fmt --check`、`clippy --all-targets -D warnings`、77 项单测全绿 |
 | 2026-12-15 | **M4 切片 8b（文件树的真实行）完成 + 图标许可边界修订**：① 树区落地——新增 `dock::tree`（`ProjectTreePanel` 替掉 `PlaceholderPanel`），行几何/颜色全读 `Tree` 令牌（第 15 档两张表）：行高 24、内缩 4/12、缩进步进 19、箭头盒 16、图标盒 C+21+19d、文字 C+40+19d、选中块圆角 4 吃满行高；未选中文字 #D1D3D9、选中底色 #33353B（失焦灰，参照图那刻树无焦点）、灰路径 #73767C、箭头 #84868C/#A1A5AC。聚焦蓝 #2A4371 **不进主题表**（进了就是 `unread_keys` 死键）。② **图标许可边界修订**——用户指令（2026-12-15）"所有图标从 CLion 安装包逐字节提取，不自绘"，作废早先"Lucide 语义等价物"决定（§2.3 已改）。`tools/extract-platform-icons.py` 从 CLion jar 逐字节抽 13 枚 SVG（竖条 9 + 树区 4）落盘 `src/assets/icons/`，`panels::SPECS` 与 `tree.rs` 改 `include_bytes!` 接线；删掉过时的 `src/assets.rs`（自建 `AppAssets`），`main.rs` 直接用 `gpui_kit::assets::Assets`。③ **GPUI 掩模发现**——`paint_animated_svg` → `render_alpha_mask` 把 SVG 栅格化后只取 alpha、包成 `MonochromeSprite` 单一色染，原色全丢：单色图标（箭头/rust）直接令牌染；双色文件夹拆 fill/stroke 两层各染色，path 与提取文件逐字一致由新测试锁住。④ 运行时 `.scratch/keyide-icons.png` 无损对拍：选中块 y88..111、文件夹体 #43454A + 描边 #CED0D6、rust #C77D55 全命中；两处已知亚像素差异记档（箭头 1px 对角线 AA 平台 989CA3 vs 参照 A1A5AC、标签墨迹纵向 1px 偏移 94..106 vs 95..107），均为 gpui 与 CLion 文本/光栅化器差异、非缺陷。`fmt --check`、`clippy --all-targets -D warnings`、**87 项单测全绿**（新增 `the_folder_layers_match_the_extracted_platform_svg`） |
 | 2026-12-15 | **切片 10（插件注册缝）完成**：面板身份从封闭枚举 `PanelKind` 换成开放的 `PanelName`；新增 `src/plugin/`（`ToolWindowContribution` / `Plugin` / `Host` / `Registry`，两条不变量：名字全局唯一、同一 anchor 内 order 唯一）与 `src/plugins/` 四个按 jar 出处划分的单元（platform / vcs-github / terminal / cmake）+ 核心的 editor 贡献；`SPECS` 删除，`register` / `handle` / 竖条 / 默认布局 / 定位器 / 动作负载全部改读注册表。十个 `panel_name`、图标字节、`split` / `closable` 取值逐字不变，运行时与切片 8b 无损图逐像素一致。缝由假插件测试证明：核心不改一行，竖条多一格、reveal 可打开。OpenIDEA/Wasm 宿主另起里程碑 |
+
+| 2026-12-16 | **M4 切片 13（标题栏三态 + Islands 渐变 + 自绘窗口按钮）完成**：见 §2.5 第 16 档。落地：`theme::TitleBar`（45 键，`RecentProject.*` / `MainToolbar.*` / `TitlePane.*` / `keyide.title-bar.*`）、`keyide.chrome.title-bar-height` 43→40（平台常量 + 三张新图；旧实测作废）、`src/chrome/title_bar.rs` 重写为三态（`Hamburger` / `Merged` 挂现有 `AppMenuBar` / `Home` 无工程）+ `title_bar/gradient.rs`（移植 `IslandsGradientPainter` + Floyd–Steinberg，标准库最小 PNG 编码器，未加 `image` 依赖）+ `title_bar/widgets.rs`（按钮/组合/头像渐变/分裂按钮/窗口按钮）；`workspace.rs` 传截图占位常量 `keyide/main/dev/Run keyide`。图标：`tools/extract-platform-icons.py` 扩 16 个 jar 条目 + `expui/run/widget/build_dark.svg` + CLion/IDEA 16×16 小产品图标（`svg-small`，不是 bin 下 64×64 彩色版），删除未用的 `productLogo.svg`；单色图标走 `Icon::data` 掩模染令牌色、多色 logo 走 `img(ImageFormat::Svg)`。验证：`fmt --check` / `clippy --all-targets -D warnings` / **188 项单测全绿（+8）**；headless 渲染测试锁住三态栏宽 1384、高 40、窗口关闭钮 47 宽贴右缘（曾抓到合并态 min-content 把 `#bar` 撑到 1449 的回归，改为 `TitleBar::relative` + 内容层 `absolute` 吃满栏宽 + `overflow_hidden` 修复）；实机 grab（`.scratch/titlebar-final-open.png`、`titlebar-home.png`、`titlebar-merged6.png`）：打开态渐变 row0 抽样与真值差 ≤1 LSB，左簇 logo x12..27 / ☰ x51..66 / 头像 x93..112 y11..30 / keyide y15..27 / 分支 ink x203..213 y14..27 命中，右簇相对右缘 1–2px；Home 蓝框 IJ 小标 + 绿渐变 + 房子/文字命中（AI 留空）；Merged 在 1384 宽裁剪多余菜单但右簇与窗口按钮不被顶出。偏差 D1 字体 advance 宽 3–6px、D2 新建会话图标（air-plugin newChat_dark 是气泡，真值是圆角窗口；登记缺口 16）、D3 合并态用 kit AppMenuBar（无压缩、无 CLion 30 高 hover 盒）、D4 Home AI 暂缓、D5 抖动 ±1 LSB、D6 窗口按钮 hover 未实测统一用 TitlePane hover 色，全部记在 §2.5 第 16 档 |
 
 ### 切片 8c 编辑区表面（2026-12-15）
 

@@ -1,31 +1,281 @@
-//! 标题栏：应用名 + 当前工程名 + 常驻菜单栏。窗口装饰，不参与布局。
+//! 标题栏：三态（汉堡 `ShowMode.TOOLBAR` / 合并 `TOOLBAR_WITH_MENU` / Home 无工程）+ 左端
+//! Islands 渐变 + 自绘窗口按钮。窗口装饰，不参与停靠布局（PLAN §2.1、§2.5 第 16 档）。
 //!
-//! 高度必须在调用点给：gpui-kit 的 `TITLE_BAR_HEIGHT = px(34.)` 是 crate 常量，写死在
-//! `TitleBar::render` 里，但同一处末尾调了 `refine_style`，所以这里 `.h()` 给的值盖得住它。
+//! 所有尺寸、颜色与渐变参数都来自 `theme::title_bar` / `theme::chrome`；图标是
+//! `tools/extract-platform-icons.py` 从本机安装包逐字节提取的 SVG（产品 logo 仅占位，
+//! 对外发布前必须换成自绘资产）。高度在调用点给：gpui-kit 的 `TitleBar` 写死 34，但末尾
+//! `refine_style` 盖得住，左边距同理置 0（左边距由 `logo-inset` 令牌自己算）。
 
+mod gradient;
+mod widgets;
+
+use std::sync::Arc;
+
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Entity, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+    App, Entity, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Styled as _,
+    StyledImage as _, div, img,
 };
 
 use crate::theme;
 
+const HOME_TITLE: &str = "IntelliJ IDEA Home";
+const NEW_CHAT_TITLE: &str = "新建会话";
+
+/// 标题栏的三态。`project == None` 时强制按 [`TitleBarMode::Home`] 画。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitleBarMode {
+    /// 设置项「主菜单 = 隐藏至汉堡按钮」（CLion 默认）；工程/分支 widget 跟在汉堡右侧。
+    Hamburger,
+    /// 设置项「主菜单 = 显示合并到主工具栏」；12 个菜单标题占左簇，工程/分支 widget 不画。
+    Merged,
+    /// 无工程：logo → 汉堡 → 房子 + `IntelliJ IDEA Home ▾`；右簇只有搜索/设置/窗口按钮。
+    Home,
+}
+
+/// 标题栏需要的工程事实。当前没有工程模型，调用方按真值截图给占位常量
+/// （`keyide` / `main` / `dev` / `Run keyide`）；接真实数据源时只换这里。
+#[derive(Clone, Copy, Debug)]
+pub struct TitleBarProject<'a> {
+    pub name: &'a str,
+    pub branch: &'a str,
+    pub profile: &'a str,
+    pub run_configuration: &'a str,
+}
+
+/// 画一整条标题栏。`menu_bar` 只在 [`TitleBarMode::Merged`] 挂到树上。
 pub fn title_bar(
-    project: Option<&str>,
+    project: Option<TitleBarProject<'_>>,
+    mode: TitleBarMode,
     menu_bar: Entity<AppMenuBar>,
+    maximized: bool,
     cx: &App,
 ) -> impl IntoElement {
-    TitleBar::new().h(theme::chrome(cx).title_bar_height).child(
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_sm()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("keyide"))
-            .child(div().child(SharedString::from(project.unwrap_or("未打开工程"))))
-            // 常驻菜单栏：CLion 合并态就是 12 个中文标题排在这条 43px 带里（spec §2 第 7 条）。
-            // kit 自己管横排、左右键移动与悬停切换，这里只给位置。
-            .child(div().flex_1().size_full().child(menu_bar)),
-    )
+    let bar = theme::title_bar(cx);
+    let height = theme::chrome(cx).title_bar_height;
+    let home = project.is_none();
+    let mode = if home { TitleBarMode::Home } else { mode };
+
+    let (center, left_width) = if home {
+        (bar.home_gradient, bar.home_gradient_left)
+    } else {
+        (bar.open_gradient, bar.open_gradient_left)
+    };
+    let image = gradient::image(
+        bar.background,
+        center,
+        bar.gradient_width,
+        bar.gradient_height,
+        height,
+        left_width,
+    );
+    let logo_bytes = if home {
+        widgets::IDEA_LOGO
+    } else {
+        widgets::CLION_LOGO
+    };
+
+    TitleBar::new()
+        .window_controls(false)
+        .relative()
+        .h(height)
+        .pl_0()
+        .border_b_0()
+        .bg(bar.background)
+        .child(
+            // 绝对定位吃满 `#title-bar`（TitleBar 被我们设成 relative）：菜单栏内容再宽也不会把
+            // #bar 撑出窗口，合并态下右簇与窗口按钮仍贴右边；超出部分由 overflow_hidden 裁掉。
+            div()
+                .id("keyide-title-bar")
+                .test_support()
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .child(
+                    img(Arc::new(image))
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .w(left_width + bar.gradient_width)
+                        .h(height)
+                        .object_fit(ObjectFit::Fill),
+                )
+                .child(
+                    div()
+                        .ml(bar.logo_inset)
+                        .flex_none()
+                        .child(widgets::logo(logo_bytes, bar.logo_size)),
+                )
+                .when(mode == TitleBarMode::Merged, |this| {
+                    this.child(
+                        div()
+                            .id("keyide-title-bar-menu")
+                            .test_support()
+                            .ml(bar.header_gap)
+                            .w_0()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .h_full()
+                            .child(menu_bar),
+                    )
+                    .child(right_cluster(bar, project, home, maximized))
+                })
+                .when(mode != TitleBarMode::Merged, |this| {
+                    this.child(div().ml(bar.header_gap).child(widgets::hamburger(bar)))
+                        .child(
+                            div()
+                                .ml(bar.toolbar_inset_left)
+                                .h_full()
+                                .pt(bar.toolbar_top_pad)
+                                .flex()
+                                .items_center()
+                                .when(home, |this| {
+                                    this.child(widgets::home_combo(bar, HOME_TITLE))
+                                })
+                                .when(!home, |this| {
+                                    this.when_some(project, |this, project| {
+                                        this.child(widgets::project_combo(bar, project.name)).child(
+                                            div()
+                                                .ml(bar.combo_gap)
+                                                .child(widgets::branch_combo(bar, project.branch)),
+                                        )
+                                    })
+                                }),
+                        )
+                        .child(div().flex_1())
+                        .child(right_cluster(bar, project, home, maximized))
+                }),
+        )
+}
+
+/// 右侧工具组。打开工程：`dev ▾` → 运行配置 ▾ → 构建/运行/调试/⋮ → 新建会话分裂按钮 →
+/// 搜索 → 设置 → 窗口按钮；Home：只有搜索/设置/窗口按钮（AI 图标按用户裁定暂缓）。
+fn right_cluster(
+    bar: &theme::TitleBar,
+    project: Option<TitleBarProject<'_>>,
+    home: bool,
+    maximized: bool,
+) -> impl IntoElement {
+    div()
+        .id("keyide-title-bar-right")
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h_full()
+        .child(
+            div()
+                .h_full()
+                .pt(bar.toolbar_top_pad)
+                .flex()
+                .items_center()
+                .when(!home, |this| {
+                    this.when_some(project, |this, project| {
+                        this.child(widgets::profile_combo(bar, project.profile))
+                            .child(
+                                div().ml(bar.profile_gap).child(widgets::run_config_combo(
+                                    bar,
+                                    project.run_configuration,
+                                )),
+                            )
+                    })
+                    .child(div().ml(bar.button_gap).child(widgets::build_button(bar)))
+                    .child(div().ml(bar.button_gap).child(widgets::run_button(bar)))
+                    .child(div().ml(bar.button_gap).child(widgets::debug_button(bar)))
+                    .child(div().ml(bar.button_gap).child(widgets::more_button(bar)))
+                    .child(
+                        div()
+                            .ml(bar.run_newchat_gap)
+                            .child(widgets::new_chat_button(bar, NEW_CHAT_TITLE)),
+                    )
+                    .child(
+                        div()
+                            .ml(bar.newchat_search_gap)
+                            .child(widgets::search_button(bar)),
+                    )
+                })
+                .when(home, |this| this.child(widgets::search_button(bar)))
+                .child(
+                    div()
+                        .ml(bar.toolbar_gap)
+                        .child(widgets::settings_button(bar)),
+                ),
+        )
+        .child(
+            div()
+                .ml(bar.controls_gap)
+                .child(widgets::window_controls(bar, maximized)),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::test::TestWindowExt;
+    use gpui_kit::{
+        AnyWindowHandle, AppContext as _, Context, Render, TestAppContext, Window, px, size,
+    };
+
+    struct Harness {
+        menu: Entity<AppMenuBar>,
+        mode: TitleBarMode,
+    }
+
+    impl Render for Harness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let project = (self.mode != TitleBarMode::Home).then_some(TitleBarProject {
+                name: "keyide",
+                branch: "main",
+                profile: "dev",
+                run_configuration: "Run keyide",
+            });
+            title_bar(project, self.mode, self.menu.clone(), false, cx)
+        }
+    }
+
+    fn open(mode: TitleBarMode, cx: &mut TestAppContext) -> AnyWindowHandle {
+        cx.update(crate::app::init);
+        let menu = cx.update(crate::action::carrier::install_bar);
+        cx.open_window(size(px(1384.), px(120.)), move |_, _| Harness {
+            menu,
+            mode,
+        })
+        .into()
+    }
+
+    #[gpui_kit::test]
+    fn all_modes_fit_the_window_width_and_keep_the_window_buttons_at_the_edge(
+        cx: &mut TestAppContext,
+    ) {
+        // 合并态的菜单栏内容比窗口宽时，不能把右簇/窗口按钮顶出窗口（曾因 #bar 的 min-content
+        // 把整条栏撑到 1449px；现在内容层绝对定位吃满栏宽，超出部分裁掉）。
+        for mode in [
+            TitleBarMode::Hamburger,
+            TitleBarMode::Merged,
+            TitleBarMode::Home,
+        ] {
+            let handle = open(mode, cx);
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let root = window.find("keyide-title-bar").bounds();
+                let right = window.find("keyide-title-bar-right").bounds();
+                let close = window.find("titlebar-close").bounds();
+                assert_eq!(f32::from(root.size.width), 1384., "{mode:?}");
+                assert_eq!(f32::from(root.size.height), 40., "{mode:?}");
+                assert_eq!(f32::from(right.right()), 1384., "{mode:?}");
+                assert_eq!(f32::from(close.size.width), 47., "{mode:?}");
+                assert_eq!(f32::from(close.right()), 1384., "{mode:?}");
+            })
+            .unwrap();
+        }
+    }
 }

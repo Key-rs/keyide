@@ -92,6 +92,112 @@ impl Chrome {
     ];
 }
 
+/// 主工具栏 / 标题栏：三态共用的几何、配色与左侧 Islands 渐变参数（PLAN §2.1、§2.5 第 16 档）。
+///
+/// 能对上平台叶子键的一律照抄键名（`MainToolbar.*`、`TitlePane.*`、`RecentProject.*`），
+/// 平台按代码默认或实测反推的量按 §12 加 `keyide.title-bar.` 前缀。
+#[derive(Debug, Clone, PartialEq)]
+pub struct TitleBar {
+    pub font_size: Pixels,
+    pub foreground: Hsla,
+    pub icon: Hsla,
+    pub run_green: Hsla,
+    pub hover: Hsla,
+    pub pressed: Hsla,
+    pub separator: Hsla,
+    pub background: Hsla,
+    /// 渐变横向从中心往右淡回主色的长度；图片总宽实为 `left + gradient_width`。
+    pub gradient_width: Pixels,
+    /// 纵向淡回主色的分母（平台按 300 高生成，顶栏只取前 `bar_height` 行）。
+    pub gradient_height: Pixels,
+    pub open_gradient: Hsla,
+    pub home_gradient: Hsla,
+    pub open_gradient_left: Pixels,
+    pub home_gradient_left: Pixels,
+    pub logo_size: Pixels,
+    pub logo_inset: Pixels,
+    pub header_gap: Pixels,
+    pub button_size: Pixels,
+    pub icon_small: Pixels,
+    pub icon_large: Pixels,
+    pub button_radius: Pixels,
+    pub button_gap: Pixels,
+    pub toolbar_inset_left: Pixels,
+    pub toolbar_top_pad: Pixels,
+    pub combo_padding: Pixels,
+    pub combo_gap: Pixels,
+    pub combo_icon_gap: Pixels,
+    pub combo_chevron_gap: Pixels,
+    pub avatar_size: Pixels,
+    pub avatar_radius: Pixels,
+    pub avatar_font_size: Pixels,
+    pub avatar_foreground: Hsla,
+    pub avatar_start: Hsla,
+    pub avatar_end: Hsla,
+    pub home_icon_gap: Pixels,
+    pub window_button_width: Pixels,
+    pub controls_gap: Pixels,
+    pub profile_gap: Pixels,
+    pub run_newchat_gap: Pixels,
+    pub newchat_divider_gap: Pixels,
+    pub newchat_search_gap: Pixels,
+    pub toolbar_gap: Pixels,
+    pub split_height: Pixels,
+    pub separator_width: Pixels,
+}
+
+impl TitleBar {
+    /// 见 [`Stripe::KEYS`]：只给守卫测试反查用，别当配置清单改。
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "keyide.ui.font-size",
+        "MainToolbar.fontSizeOffset",
+        "keyide.title-bar.foreground",
+        "keyide.title-bar.icon",
+        "keyide.title-bar.run-green",
+        "TitlePane.Button.hoverBackground",
+        "MainToolbar.Icon.pressedBackground",
+        "MainToolbar.separatorColor",
+        "MainToolbar.background",
+        "RecentProject.MainToolbarGradient.width",
+        "RecentProject.MainToolbarGradient.height",
+        "RecentProject.Color1.MainToolbarGradientStart",
+        "RecentProject.Color9.MainToolbarGradientStart",
+        "RecentProject.Color1.Avatar.Start",
+        "RecentProject.Color1.Avatar.End",
+        "keyide.title-bar.open-gradient-left",
+        "keyide.title-bar.home-gradient-left",
+        "keyide.title-bar.logo-size",
+        "keyide.title-bar.logo-inset",
+        "keyide.title-bar.header-gap",
+        "keyide.title-bar.button-size",
+        "keyide.title-bar.icon-size-small",
+        "keyide.title-bar.icon-size-large",
+        "keyide.title-bar.button-radius",
+        "keyide.title-bar.button-gap",
+        "keyide.title-bar.toolbar-inset-left",
+        "keyide.title-bar.toolbar-top-pad",
+        "keyide.title-bar.combo-padding",
+        "keyide.title-bar.combo-gap",
+        "keyide.title-bar.combo-icon-gap",
+        "keyide.title-bar.combo-chevron-gap",
+        "keyide.title-bar.avatar-size",
+        "keyide.title-bar.avatar-radius",
+        "keyide.title-bar.avatar-font-size",
+        "keyide.title-bar.avatar-foreground",
+        "keyide.title-bar.home-icon-gap",
+        "keyide.title-bar.window-button-width",
+        "keyide.title-bar.controls-gap",
+        "keyide.title-bar.profile-gap",
+        "keyide.title-bar.run-newchat-gap",
+        "keyide.title-bar.newchat-divider-gap",
+        "keyide.title-bar.newchat-search-gap",
+        "keyide.title-bar.toolbar-gap",
+        "keyide.title-bar.split-height",
+        "keyide.title-bar.separator-width",
+    ];
+}
+
 /// 主题里的内缩串。IntelliJ 的 `*.insets` / `*Insets` / `*.padding` 键一律是**四个数**，
 /// 顺序按 `JBInsets(top, left, bottom, right)`（`uiThemeParser.kt:153` 的 `parseInsets`），
 /// 跟 CSS 的"上右下左"不一样——先前 `leftStripeIcon.padding = 5,5,5,2` 就踩过这个顺序。
@@ -295,6 +401,7 @@ impl Editor {
 pub struct Parts {
     pub stripe: Stripe,
     pub chrome: Chrome,
+    pub title_bar: TitleBar,
     pub header: Header,
     pub tree: Tree,
     pub editor: Editor,
@@ -506,6 +613,54 @@ fn parts(
             status_bar_top_border_width: env.size(&maps, "StatusBar.topBorderWidth")?,
             status_bar_background: color_of(&env, &maps, "StatusBar.background")?,
         },
+        title_bar: TitleBar {
+            font_size: px((env.number(&maps, "keyide.ui.font-size")?
+                + env.number(&maps, "MainToolbar.fontSizeOffset")?)
+                * env.scale()),
+            foreground: color_of(&env, &maps, "keyide.title-bar.foreground")?,
+            icon: color_of(&env, &maps, "keyide.title-bar.icon")?,
+            run_green: color_of(&env, &maps, "keyide.title-bar.run-green")?,
+            hover: color_of(&env, &maps, "TitlePane.Button.hoverBackground")?,
+            pressed: color_of(&env, &maps, "MainToolbar.Icon.pressedBackground")?,
+            separator: color_of(&env, &maps, "MainToolbar.separatorColor")?,
+            background: color_of(&env, &maps, "MainToolbar.background")?,
+            gradient_width: env.size(&maps, "RecentProject.MainToolbarGradient.width")?,
+            gradient_height: env.size(&maps, "RecentProject.MainToolbarGradient.height")?,
+            open_gradient: color_of(&env, &maps, "RecentProject.Color1.MainToolbarGradientStart")?,
+            home_gradient: color_of(&env, &maps, "RecentProject.Color9.MainToolbarGradientStart")?,
+            open_gradient_left: env.size(&maps, "keyide.title-bar.open-gradient-left")?,
+            home_gradient_left: env.size(&maps, "keyide.title-bar.home-gradient-left")?,
+            logo_size: env.size(&maps, "keyide.title-bar.logo-size")?,
+            logo_inset: env.size(&maps, "keyide.title-bar.logo-inset")?,
+            header_gap: env.size(&maps, "keyide.title-bar.header-gap")?,
+            button_size: env.size(&maps, "keyide.title-bar.button-size")?,
+            icon_small: env.size(&maps, "keyide.title-bar.icon-size-small")?,
+            icon_large: env.size(&maps, "keyide.title-bar.icon-size-large")?,
+            button_radius: env.size(&maps, "keyide.title-bar.button-radius")?,
+            button_gap: env.size(&maps, "keyide.title-bar.button-gap")?,
+            toolbar_inset_left: env.size(&maps, "keyide.title-bar.toolbar-inset-left")?,
+            toolbar_top_pad: env.size(&maps, "keyide.title-bar.toolbar-top-pad")?,
+            combo_padding: env.size(&maps, "keyide.title-bar.combo-padding")?,
+            combo_gap: env.size(&maps, "keyide.title-bar.combo-gap")?,
+            combo_icon_gap: env.size(&maps, "keyide.title-bar.combo-icon-gap")?,
+            combo_chevron_gap: env.size(&maps, "keyide.title-bar.combo-chevron-gap")?,
+            avatar_size: env.size(&maps, "keyide.title-bar.avatar-size")?,
+            avatar_radius: env.size(&maps, "keyide.title-bar.avatar-radius")?,
+            avatar_font_size: env.size(&maps, "keyide.title-bar.avatar-font-size")?,
+            avatar_foreground: color_of(&env, &maps, "keyide.title-bar.avatar-foreground")?,
+            avatar_start: color_of(&env, &maps, "RecentProject.Color1.Avatar.Start")?,
+            avatar_end: color_of(&env, &maps, "RecentProject.Color1.Avatar.End")?,
+            home_icon_gap: env.size(&maps, "keyide.title-bar.home-icon-gap")?,
+            window_button_width: env.size(&maps, "keyide.title-bar.window-button-width")?,
+            controls_gap: env.size(&maps, "keyide.title-bar.controls-gap")?,
+            profile_gap: env.size(&maps, "keyide.title-bar.profile-gap")?,
+            run_newchat_gap: env.size(&maps, "keyide.title-bar.run-newchat-gap")?,
+            newchat_divider_gap: env.size(&maps, "keyide.title-bar.newchat-divider-gap")?,
+            newchat_search_gap: env.size(&maps, "keyide.title-bar.newchat-search-gap")?,
+            toolbar_gap: env.size(&maps, "keyide.title-bar.toolbar-gap")?,
+            split_height: env.size(&maps, "keyide.title-bar.split-height")?,
+            separator_width: env.size(&maps, "keyide.title-bar.separator-width")?,
+        },
         header: Header {
             height: env.size(&maps, "ToolWindow.Header.height")?,
             font_size: px((env.number(&maps, "keyide.ui.font-size")?
@@ -622,6 +777,7 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
                     !is_note(k)
                         && !Stripe::KEYS.contains(&k.as_str())
                         && !Chrome::KEYS.contains(&k.as_str())
+                        && !TitleBar::KEYS.contains(&k.as_str())
                         && !Header::KEYS.contains(&k.as_str())
                         && !Tree::KEYS.contains(&k.as_str())
                         && !Editor::KEYS.contains(&k.as_str())
@@ -675,8 +831,8 @@ mod tests {
         section(
             r##"{
               "scale": 1.0,
-              "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "white": "#FFFFFF" },
-              "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg" },
+              "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "white": "#FFFFFF", "gray-120": "#C3C5CB", "green-90": "#4E9D6C" },
+              "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "icon-default-stroke": "gray-120", "icon-green-stroke": "green-90", "icon-over-accent": "white", "text-default": "white", "toolbar-bg-hovered": "white/9", "toolbar-bg-pressed": "white/16", "toolbar-border": "white/13" },
               "components": {
                 "keyide.stripe.width": "41",
                 "keyide.stripe.cell-height": "40",
@@ -687,10 +843,54 @@ mod tests {
                 "keyide.stripe.highlight-size": "30",
                 "keyide.stripe.highlight-inset": "5",
                 "keyide.stripe.highlight-radius": "6",
-                "keyide.chrome.title-bar-height": "43",
+                "keyide.chrome.title-bar-height": "40",
                 "keyide.chrome.status-bar-height": "32",
                 "StatusBar.topBorderWidth": "0",
                 "StatusBar.background": "main-window-bg",
+                "keyide.title-bar.foreground": "text-default",
+                "keyide.title-bar.icon": "icon-default-stroke",
+                "keyide.title-bar.run-green": "icon-green-stroke",
+                "TitlePane.Button.hoverBackground": "toolbar-bg-hovered",
+                "MainToolbar.Icon.pressedBackground": "toolbar-bg-pressed",
+                "MainToolbar.separatorColor": "toolbar-border",
+                "MainToolbar.background": "main-window-bg",
+                "MainToolbar.fontSizeOffset": "0",
+                "RecentProject.MainToolbarGradient.width": "600",
+                "RecentProject.MainToolbarGradient.height": "300",
+                "RecentProject.Color1.MainToolbarGradientStart": "#664832",
+                "RecentProject.Color9.MainToolbarGradientStart": "#365439",
+                "RecentProject.Color1.Avatar.Start": "#E08855",
+                "RecentProject.Color1.Avatar.End": "#E9806F",
+                "keyide.title-bar.open-gradient-left": "97",
+                "keyide.title-bar.home-gradient-left": "96",
+                "keyide.title-bar.logo-size": "16",
+                "keyide.title-bar.logo-inset": "12",
+                "keyide.title-bar.header-gap": "16",
+                "keyide.title-bar.button-size": "30",
+                "keyide.title-bar.icon-size-small": "16",
+                "keyide.title-bar.icon-size-large": "20",
+                "keyide.title-bar.button-radius": "8",
+                "keyide.title-bar.button-gap": "4",
+                "keyide.title-bar.toolbar-inset-left": "14",
+                "keyide.title-bar.toolbar-top-pad": "2",
+                "keyide.title-bar.combo-padding": "5",
+                "keyide.title-bar.combo-gap": "14",
+                "keyide.title-bar.combo-icon-gap": "5",
+                "keyide.title-bar.combo-chevron-gap": "2",
+                "keyide.title-bar.avatar-size": "20",
+                "keyide.title-bar.avatar-radius": "4",
+                "keyide.title-bar.avatar-font-size": "13",
+                "keyide.title-bar.avatar-foreground": "white",
+                "keyide.title-bar.home-icon-gap": "9",
+                "keyide.title-bar.window-button-width": "47",
+                "keyide.title-bar.controls-gap": "8",
+                "keyide.title-bar.profile-gap": "20",
+                "keyide.title-bar.run-newchat-gap": "55",
+                "keyide.title-bar.newchat-divider-gap": "6",
+                "keyide.title-bar.newchat-search-gap": "3",
+                "keyide.title-bar.toolbar-gap": "10",
+                "keyide.title-bar.split-height": "20",
+                "keyide.title-bar.separator-width": "1",
                 "ToolWindow.Header.height": "41",
                 "keyide.ui.font-size": "13",
                 "ToolWindow.Header.font.size.offset": "0",
@@ -752,8 +952,8 @@ mod tests {
 
     const FULL: &str = r##"{
       "scale": 1.0,
-      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "transparent-white-20": "#FFFFFF17", "transparent-white-40": "#FFFFFF29" },
-      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "editor-border": "layer-0-border", "tab-selected-bg-active": "blue-40", "tab-selected-border-active": "blue-60", "tab-selected-bg-inactive": "gray-30", "tab-selected-border-inactive": "gray-50", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80" },
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-120": "#C3C5CB", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "green-90": "#4E9D6C", "transparent-white-20": "#FFFFFF17", "transparent-white-30": "#FFFFFF21", "transparent-white-40": "#FFFFFF29", "gradient-1": "#664832", "gradient-9": "#365439", "avatar-1-start": "#E08855", "avatar-1-end": "#E9806F" },
+      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "editor-border": "layer-0-border", "tab-selected-bg-active": "blue-40", "tab-selected-border-active": "blue-60", "tab-selected-bg-inactive": "gray-30", "tab-selected-border-inactive": "gray-50", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "toolbar-border": "transparent-white-30", "icon-default-stroke": "gray-120", "icon-green-stroke": "green-90", "icon-over-accent": "white", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80" },
       "components": {
         "keyide.stripe.width": "41",
         "keyide.stripe.cell-height": "40",
@@ -764,10 +964,54 @@ mod tests {
         "keyide.stripe.highlight-size": "30",
         "keyide.stripe.highlight-inset": "5",
         "keyide.stripe.highlight-radius": "6",
-        "keyide.chrome.title-bar-height": "43",
+        "keyide.chrome.title-bar-height": "40",
         "keyide.chrome.status-bar-height": "32",
         "StatusBar.topBorderWidth": "0",
         "StatusBar.background": "main-window-bg",
+        "keyide.title-bar.foreground": "text-default",
+        "keyide.title-bar.icon": "icon-default-stroke",
+        "keyide.title-bar.run-green": "icon-green-stroke",
+        "TitlePane.Button.hoverBackground": "toolbar-bg-hovered",
+        "MainToolbar.Icon.pressedBackground": "toolbar-bg-pressed",
+        "MainToolbar.separatorColor": "toolbar-border",
+        "MainToolbar.background": "main-window-bg",
+        "MainToolbar.fontSizeOffset": "0",
+        "RecentProject.MainToolbarGradient.width": "600",
+        "RecentProject.MainToolbarGradient.height": "300",
+        "RecentProject.Color1.MainToolbarGradientStart": "gradient-1",
+        "RecentProject.Color9.MainToolbarGradientStart": "gradient-9",
+        "RecentProject.Color1.Avatar.Start": "avatar-1-start",
+        "RecentProject.Color1.Avatar.End": "avatar-1-end",
+        "keyide.title-bar.open-gradient-left": "97",
+        "keyide.title-bar.home-gradient-left": "96",
+        "keyide.title-bar.logo-size": "16",
+        "keyide.title-bar.logo-inset": "12",
+        "keyide.title-bar.header-gap": "16",
+        "keyide.title-bar.button-size": "30",
+        "keyide.title-bar.icon-size-small": "16",
+        "keyide.title-bar.icon-size-large": "20",
+        "keyide.title-bar.button-radius": "8",
+        "keyide.title-bar.button-gap": "4",
+        "keyide.title-bar.toolbar-inset-left": "14",
+        "keyide.title-bar.toolbar-top-pad": "2",
+        "keyide.title-bar.combo-padding": "5",
+        "keyide.title-bar.combo-gap": "14",
+        "keyide.title-bar.combo-icon-gap": "5",
+        "keyide.title-bar.combo-chevron-gap": "2",
+        "keyide.title-bar.avatar-size": "20",
+        "keyide.title-bar.avatar-radius": "4",
+        "keyide.title-bar.avatar-font-size": "13",
+        "keyide.title-bar.avatar-foreground": "icon-over-accent",
+        "keyide.title-bar.home-icon-gap": "9",
+        "keyide.title-bar.window-button-width": "47",
+        "keyide.title-bar.controls-gap": "8",
+        "keyide.title-bar.profile-gap": "20",
+        "keyide.title-bar.run-newchat-gap": "55",
+        "keyide.title-bar.newchat-divider-gap": "6",
+        "keyide.title-bar.newchat-search-gap": "3",
+        "keyide.title-bar.toolbar-gap": "10",
+        "keyide.title-bar.split-height": "20",
+        "keyide.title-bar.separator-width": "1",
         "ToolWindow.Stripe.background": "main-window-bg",
         "ToolWindow.Stripe.separatorColor": "white/13",
         "ToolWindow.Button.foreground": "gray-30",
@@ -951,8 +1195,70 @@ mod tests {
         // 值一旦不从这儿来，就退回"在控件处写字面量"（§11）。
         let resolved = resolve(&theme(FULL), &defaults()).unwrap();
         let chrome = &resolved.active.chrome;
-        assert_eq!(f32::from(chrome.title_bar_height), 43.0);
+        assert_eq!(f32::from(chrome.title_bar_height), 40.0);
         assert_eq!(f32::from(chrome.status_bar_height), 32.0);
+    }
+
+    #[test]
+    fn the_title_bar_tokens_resolve_through_platform_keys_and_the_shipped_measurements() {
+        // 对拍 PLAN §2.5 第 16 档：几何是实测/平台代码默认，颜色走平台叶子键或
+        // ManyIslandsDark 别名链（icon-default-stroke -> gray-120、icon-green-stroke -> green-90）。
+        let resolved = resolve(&theme(FULL), &defaults()).unwrap();
+        let bar = &resolved.active.title_bar;
+        assert_eq!(f32::from(bar.font_size), 13.0);
+        assert!(close_to(bar.foreground, 0xd1_d3_d9_ff));
+        assert!(close_to(bar.icon, 0xc3_c5_cb_ff));
+        assert!(close_to(bar.run_green, 0x4e_9d_6c_ff));
+        assert!(close_to(bar.hover, 0xff_ff_ff_17));
+        assert!(close_to(bar.pressed, 0xff_ff_ff_29));
+        assert!(close_to(bar.separator, 0xff_ff_ff_21));
+        assert!(close_to(bar.background, 0x26_28_2c_ff));
+        assert_eq!(f32::from(bar.gradient_width), 600.0);
+        assert_eq!(f32::from(bar.gradient_height), 300.0);
+        assert!(close_to(bar.open_gradient, 0x66_48_32_ff));
+        assert!(close_to(bar.home_gradient, 0x36_54_39_ff));
+        assert!(close_to(bar.avatar_start, 0xe0_88_55_ff));
+        assert!(close_to(bar.avatar_end, 0xe9_80_6f_ff));
+        assert_eq!(f32::from(bar.open_gradient_left), 97.0);
+        assert_eq!(f32::from(bar.home_gradient_left), 96.0);
+        assert_eq!(f32::from(bar.logo_size), 16.0);
+        assert_eq!(f32::from(bar.logo_inset), 12.0);
+        assert_eq!(f32::from(bar.header_gap), 16.0);
+        assert_eq!(f32::from(bar.button_size), 30.0);
+        assert_eq!(f32::from(bar.icon_small), 16.0);
+        assert_eq!(f32::from(bar.icon_large), 20.0);
+        assert_eq!(f32::from(bar.button_radius), 8.0);
+        assert_eq!(f32::from(bar.button_gap), 4.0);
+        assert_eq!(f32::from(bar.toolbar_inset_left), 14.0);
+        assert_eq!(f32::from(bar.toolbar_top_pad), 2.0);
+        assert_eq!(f32::from(bar.combo_padding), 5.0);
+        assert_eq!(f32::from(bar.combo_gap), 14.0);
+        assert_eq!(f32::from(bar.combo_icon_gap), 5.0);
+        assert_eq!(f32::from(bar.combo_chevron_gap), 2.0);
+        assert_eq!(f32::from(bar.avatar_size), 20.0);
+        assert_eq!(f32::from(bar.avatar_radius), 4.0);
+        assert_eq!(f32::from(bar.avatar_font_size), 13.0);
+        assert!(close_to(bar.avatar_foreground, 0xff_ff_ff_ff));
+        assert_eq!(f32::from(bar.home_icon_gap), 9.0);
+        assert_eq!(f32::from(bar.window_button_width), 47.0);
+        assert_eq!(f32::from(bar.controls_gap), 8.0);
+        assert_eq!(f32::from(bar.profile_gap), 20.0);
+        assert_eq!(f32::from(bar.run_newchat_gap), 55.0);
+        assert_eq!(f32::from(bar.newchat_divider_gap), 6.0);
+        assert_eq!(f32::from(bar.newchat_search_gap), 3.0);
+        assert_eq!(f32::from(bar.toolbar_gap), 10.0);
+        assert_eq!(f32::from(bar.split_height), 20.0);
+        assert_eq!(f32::from(bar.separator_width), 1.0);
+        // alt 段不覆盖任何 title-bar 键，逐键继承常态。
+        assert_eq!(resolved.alt.title_bar, *bar);
+    }
+
+    #[test]
+    fn a_title_bar_key_omitted_by_the_theme_falls_back_to_the_default_theme() {
+        let json = FULL.replace("\"keyide.title-bar.button-size\": \"30\",", "");
+        assert_ne!(json, FULL, "夹具里必须带这条键，否则替换是空操作");
+        let resolved = resolve(&theme(&json), &defaults()).unwrap();
+        assert_eq!(f32::from(resolved.active.title_bar.button_size), 30.0);
     }
 
     #[test]
@@ -987,9 +1293,9 @@ mod tests {
 
     #[test]
     fn a_key_omitted_by_the_chrome_section_falls_back_to_the_default_theme() {
-        let json = FULL.replace("\"keyide.chrome.title-bar-height\": \"43\",", "");
+        let json = FULL.replace("\"keyide.chrome.title-bar-height\": \"40\",", "");
         let resolved = resolve(&theme(&json), &defaults()).unwrap();
-        assert_eq!(f32::from(resolved.active.chrome.title_bar_height), 43.0);
+        assert_eq!(f32::from(resolved.active.chrome.title_bar_height), 40.0);
     }
 
     #[test]
@@ -1003,7 +1309,7 @@ mod tests {
             .alt
             .insert("keyide.chrome.title-bar-height".into(), "47".into());
         let resolved = resolve(&t, &defaults()).unwrap();
-        assert_eq!(f32::from(resolved.active.chrome.title_bar_height), 43.0);
+        assert_eq!(f32::from(resolved.active.chrome.title_bar_height), 40.0);
         assert_eq!(f32::from(resolved.alt.chrome.title_bar_height), 47.0);
         assert_eq!(f32::from(resolved.alt.chrome.status_bar_height), 32.0);
     }

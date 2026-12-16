@@ -148,10 +148,14 @@ cargo check
   没有出处的数值属于自创设计，不许进表；确实取不到就先按 §2.5 第 4 档实测，实测没做就把缺口写进 PLAN，不用"看着差不多"顶替。
 - 参照对象的可变状态不是规格：CLion 的工具窗口宽度是用户拖出来的（`UISettings.toolWindowLeftSideCustomWidth`），
   抄结构与默认值，不抄他机器上的拖动结果。
-- 图标只用 gpui-kit 自带的 Lucide 目录，按语义挑等价物并注明对应的是哪个 JetBrains 图标名；不提取、不打包、不改名使用 JetBrains 的 SVG。
-- **挑到名字不等于有图标**。`assets::IconName` 是全量 1830 个名字，二进制只嵌 `default-icons.txt` 列出的那 107 条；
-  没嵌到的路径 `svg().path()` 画不出东西也**不报错**，画面表现就是一个空位。新用的名字一律加进 `assets.rs` 的
-  `icon_assets!` 清单，并由 `every_rail_icon_ships_in_the_binary` 兜底——不许靠目视发现缺图。
+- 图标按用户指令（2026-12-15）一律从本机 CLion / IntelliJ Platform 安装包**逐字节提取**（PLAN §2.3 许可边界修订版），
+  文件保留 jar 内 entry 原名与 Apache-2.0 版权注释头；每条出处（jar 相对路径 + entry / 安装目录文件）登记在
+  `tools/extract-platform-icons.py` 的 TABLE，不自绘、不改名使用、不拿 Lucide 或别的目录顶替。产品 logo 是 JetBrains
+  注册商标，仅作占位，**对外发布前必须换掉**。
+- 多色 SVG（产品 logo）走 `img(Image::from_bytes(ImageFormat::Svg, …))` 保留原色；单色图标一律 `Icon::data(bytes)`
+  + 令牌 `.text_color(…)` 染成主题色，不要把烘焙色直接画上屏（真值图的图标色是 `icon-default-stroke = gray-120 #C3C5CB`、
+  运行/调试绿是 `icon-green-stroke = green-90 #4E9D6C`，不是 SVG 文件里的字母色）。新图标必须先进提取脚本的 TABLE
+  并落盘到 `src/assets/icons/`，不许靠目视发现缺图。
 
 ## 12. 令牌分层与主题可替换
 

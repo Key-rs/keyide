@@ -1,8 +1,8 @@
-"""从本机 CLion 安装包里逐字节抽取图标（竖条九枚 + 树区四枚），落盘到 src/assets/icons/。
+"""从本机 CLion / IntelliJ IDEA 安装包里逐字节抽取图标，落盘到 src/assets/icons/。
 
-出处（jar 相对 CLion 安装目录 + jar 内 entry 路径）逐条写在 TABLE 里；
+出处（安装目录 + jar 相对路径 + jar 内 entry 路径）逐条写在 TABLE / INSTALL_FILES / IDEA_JAR_FILES 里；
 文件内容不做任何改写（含 Apache-2.0 版权注释头），保证与安装包里的一模一样。
-换 CLion 版本或补新图标时改 TABLE 重跑即可。
+换安装版本或补新图标时改表重跑即可。
 
 用法：python tools/extract-platform-icons.py
 """
@@ -12,9 +12,10 @@ import sys
 import zipfile
 
 CLION = r"D:\Program Files\JetBrains\CLion"
+IDEA = r"D:\Program Files\JetBrains\IntelliJ IDEA"
 OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "assets", "icons")
 
-# PanelKind -> (jar 路径, jar 内 entry, 注册出处)
+# (键, jar 相对安装目录, jar 内 entry, 注册出处)
 TABLE = [
     ("project", r"lib\intellij.platform.icons.jar", "expui/toolwindows/project@20x20_dark.svg",
      "AllIcons.Toolwindows.ToolWindowProject（平台默认表 LEFT 第 1 枚）"),
@@ -27,7 +28,7 @@ TABLE = [
     ("structure", r"lib\intellij.platform.icons.jar", "expui/toolwindows/structure@20x20_dark.svg",
      "AllIcons.Toolwindows.ToolWindowStructure（平台默认表 LEFT，isSplit=true）"),
     ("build", r"lib\intellij.platform.icons.jar", "expui/toolwindows/build@20x20_dark.svg",
-     "AllIcons.Toolwindows.ToolWindowBuild（实测下组第 3 格）"),
+     "AllIcons.Toolwindows.ToolWindowBuild（实测下组第 3 格，也复用为顶栏构建锤子）"),
     ("terminal", r"plugins\terminal\lib\terminal.jar", "icons/expui/toolwindow/terminal@20x20_dark.svg",
      "plugin.xml <toolWindow id=\"Terminal\" icon=\"TerminalIcons.OpenTerminal_13x13\">；"
      "该字段是 load(expuiPath, path) 双路径加载，expui 优先"),
@@ -44,12 +45,64 @@ TABLE = [
     ("chevronRight", r"lib\intellij.platform.icons.jar", "expui/general/chevronRight_dark.svg",
      "树展开箭头（收起态）；entry 路径已核对，注册字段名待参照源码核实"),
     ("chevronDown", r"lib\intellij.platform.icons.jar", "expui/general/chevronDown_dark.svg",
-     "树展开箭头（展开态）；entry 路径已核对，注册字段名待参照源码核实"),
+     "树展开箭头（展开态），顶栏三处 ▾ 复用；entry 路径已核对，注册字段名待参照源码核实"),
     ("folder", r"lib\intellij.platform.icons.jar", "expui/nodes/folder_dark.svg",
      "项目树文件夹节点；entry 路径已核对，注册字段名待参照源码核实"),
     ("rustFile", r"plugins\intellij-rust\lib\intellij.rustrover.light.base.jar",
      "icons/expui/rustFile_dark.svg",
      "Rust 源文件图标（intellij-rust 插件）；entry 路径已核对，注册字段名待参照源码核实"),
+    # 顶栏图标（2026-12-16，三张真值图：汉堡态 user-9c8b5e67 / 合并态 user-a8587ef0 / Home user-f0ae08ac）。
+    ("windowsMenu", r"lib\intellij.platform.icons.jar", "expui/general/windowsMenu@20x20_dark.svg",
+     "AllIcons.General.WindowsMenu_20x20（MainMenuWithButton.getButtonIcon）"),
+    ("vcs", r"lib\intellij.platform.icons.jar", "expui/general/vcs_dark.svg",
+     "顶栏分支 widget 图标（真值图 ink x203..213，16×16 viewBox）；entry 路径已核对"),
+    ("moreVertical", r"lib\intellij.platform.icons.jar", "expui/general/moreVertical_dark.svg",
+     "AllIcons.Actions.More（⋯ 竖三点，真值图 ink x1465..1468）"),
+    ("search", r"lib\intellij.platform.icons.jar", "expui/general/search@20x20_dark.svg",
+     "AllIcons.Actions.Search（SearchEverywhere 入口，20×20，真值图 ink x1659..1675）"),
+    ("settings", r"lib\intellij.platform.icons.jar", "expui/general/settings@20x20_dark.svg",
+     "AllIcons.General.Settings（SettingsEntryPoint，20×20，真值图 ink x1698..1715）"),
+    # 运行三角取 expui/toolwindows/run_dark.svg：与 expui/run/run_dark.svg 同一条路径但 stroke-only
+    # (#CED0D6)，经 Icon::data 掩模染成 RunWidget.runIconColor = icon-green-stroke (#4E9D6C)；
+    # 真值图三角形内部透明、只有绿色描边，带 fill #253627 的 action 版本对不上像素。
+    ("runWidgetBuild", r"lib\intellij.platform.icons.jar", "expui/run/widget/build_dark.svg",
+     "RunWidget 工具栏构建锤子（16×16，真值图 ink x1358..1371 y14..27 14×14）"),
+    ("run", r"lib\intellij.platform.icons.jar", "expui/toolwindows/run_dark.svg",
+     "工具栏运行按钮（16×16 stroke-only；真值图 ink x1393..1405）"),
+    ("debug", r"lib\intellij.platform.icons.jar", "expui/run/debug_dark.svg",
+     "工具栏调试按钮（16×16 单 fill path，掩模染 icon-green-stroke；真值图 ink x1425..1440）"),
+    ("newChat", r"plugins\air-plugin\lib\modules\intellij.air.frontend.session.view.gui.jar",
+     "icons/queue/newChat_dark.svg",
+     "AllIcons.Actions.NewChat（新建会话分裂按钮图标，16×16；真值图 ink x1543..1554）"),
+    ("rust", r"plugins\intellij-rust\lib\intellij.rustrover.light.base.jar",
+     "icons/expui/rust@20x20_dark.svg",
+     "运行配置 widget 左侧圆形 R 标（真值图 ink x1237..1250）"),
+    ("home", r"lib\intellij.platform.icons.jar", "expui/general/home_dark.svg",
+     "Home 态房子图标（16×16；真值图 ink x95..106 y14..25）"),
+    # 窗口按钮用非 Small 版本：真值图最小化横杠 10 宽、最大化框 10×10、关闭 ✕ 10×10；
+    # Small 版是 8 宽/8×8，对不上像素（expui/windows/*_dark.svg）。
+    ("minimize", r"lib\intellij.platform.icons.jar", "expui/windows/minimize_dark.svg",
+     "窗口按钮最小化（16×16，rect x3..13 10 宽；真值图 ink x1749..1758）"),
+    ("maximize", r"lib\intellij.platform.icons.jar", "expui/windows/maximize_dark.svg",
+     "窗口按钮最大化（16×16，rect x3.5..12.5 10×10）"),
+    ("restore", r"lib\intellij.platform.icons.jar", "expui/windows/restore_dark.svg",
+     "窗口按钮还原（最大化后的替换图标，16×16）"),
+    ("close", r"lib\intellij.platform.icons.jar", "expui/windows/close_dark.svg",
+     "窗口按钮关闭（16×16，✕ ink 10×10；真值图 x1843..1852 y15..24）"),
+]
+
+# 产品小图标（16×16）：100% 缩放时 `AppUIUtil.loadSmallApplicationIcon(size=16)` 取的就是
+# `svg-small` 这一版（upscale = 16*scale >= 20 才换 64×64 完整版）。真值图里是黑底彩框 + CL/IJ，
+# 不是 bin/ 下 64×64 的彩色新标。产品 logo 是 JetBrains 注册商标，仅作占位，对外发布前必须换掉。
+# CLion 的 jar 相对 CLion 安装目录；第二张表相对 IDEA 安装目录。
+INSTALL_FILES = [
+    ("clionLogo16", CLION, r"lib\intellij.clion.main.nolang.jar", "artwork/clion_16.svg",
+     "CLion 16×16 小产品图标（#21D789 框 + 黑底 CL_）；打开工程态占位 logo，对外发布前必须换掉"),
+]
+
+IDEA_JAR_FILES = [
+    ("ideaLogo16", r"lib\intellij.idea.ultimate.customization.jar", "idea_16.svg",
+     "IntelliJ IDEA 16×16 小产品图标（#087CFA 框 + 黑底 IJ_）；Home 态占位 logo，对外发布前必须换掉"),
 ]
 
 
@@ -64,6 +117,20 @@ def main() -> int:
         with open(out, "wb") as fh:
             fh.write(data)
         print(f"{entry} -> {out} ({len(data)} B)")
+    for _key, root, jar_rel, entry, _provenance in INSTALL_FILES:
+        with zipfile.ZipFile(os.path.join(root, jar_rel)) as zf:
+            data = zf.read(entry)
+        out = os.path.join(OUT_DIR, os.path.basename(entry))
+        with open(out, "wb") as fh:
+            fh.write(data)
+        print(f"{jar_rel}!{entry} -> {out} ({len(data)} B)")
+    for _key, jar_rel, entry, _provenance in IDEA_JAR_FILES:
+        with zipfile.ZipFile(os.path.join(IDEA, jar_rel)) as zf:
+            data = zf.read(entry)
+        out = os.path.join(OUT_DIR, os.path.basename(entry))
+        with open(out, "wb") as fh:
+            fh.write(data)
+        print(f"IDEA!{jar_rel}!{entry} -> {out} ({len(data)} B)")
     return 0
 
 

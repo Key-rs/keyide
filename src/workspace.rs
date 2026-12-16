@@ -27,6 +27,16 @@ const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 /// 主停靠区的标识与版本。版本改动见 CONVENTIONS.md §5。
 const DOCK_AREA_ID: &str = "keyide-main";
 
+/// 标题栏占位数据：工程模型（CLion 工程名、git 分支、运行配置）还没有数据源，
+/// 先按真值图 `user-9c8b5e67.png` 的文字常量做视觉对齐（PLAN §2.1）。
+const TITLE_PROJECT: chrome::title_bar::TitleBarProject<'static> =
+    chrome::title_bar::TitleBarProject {
+        name: "keyide",
+        branch: "main",
+        profile: "dev",
+        run_configuration: "Run keyide",
+    };
+
 pub struct Workspace {
     /// 根节点自己的焦点位。`Window::dispatch_action` 从**当前焦点节点**往上冒泡，
     /// 没有焦点时只走 dispatch tree 的根，挂在后代的 `on_action` 一律收不到；
@@ -285,7 +295,7 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
         div()
             .track_focus(&self.focus_handle)
@@ -296,8 +306,10 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .child(chrome::title_bar::title_bar(
-                None,
+                Some(TITLE_PROJECT),
+                chrome::title_bar::TitleBarMode::Hamburger,
                 self.app_menu_bar.clone(),
+                window.is_maximized(),
                 cx,
             ))
             .child(
