@@ -1,22 +1,32 @@
-//! 工作区会话全局：P2 的编辑器标签会话与真实文件树状态（GPUI `Global`）。
+//! 工作区会话全局：P2 的编辑器标签会话与真实文件树状态 + P3 语言服务运行时（GPUI `Global`）。
 //!
-//! 两者都是 `Entity`，由 `app::init*` 创建并登记；面板通过本模块取句柄并 `observe` 重绘。
-//! 不属于平台 `Application/Project` 的纯内核；产品层持有它们。
+//! 三者都是 `Entity`，由 `app::init*` 创建并登记；面板通过本模块取句柄并 `observe` 重绘。
 
 use gpui_kit::{App, Entity, Global};
 
 use crate::editor_session::EditorSession;
 use crate::file_tree::FileTreeState;
+use crate::language::runtime::LanguageRuntime;
 
 pub struct WorkspaceSession {
     pub editor: Entity<EditorSession>,
     pub tree: Entity<FileTreeState>,
+    pub language: Entity<LanguageRuntime>,
 }
 
 impl Global for WorkspaceSession {}
 
-pub fn install(cx: &mut App, editor: Entity<EditorSession>, tree: Entity<FileTreeState>) {
-    cx.set_global(WorkspaceSession { editor, tree });
+pub fn install(
+    cx: &mut App,
+    editor: Entity<EditorSession>,
+    tree: Entity<FileTreeState>,
+    language: Entity<LanguageRuntime>,
+) {
+    cx.set_global(WorkspaceSession {
+        editor,
+        tree,
+        language,
+    });
 }
 
 pub fn editor(cx: &App) -> Option<Entity<EditorSession>> {
@@ -27,4 +37,9 @@ pub fn editor(cx: &App) -> Option<Entity<EditorSession>> {
 pub fn tree(cx: &App) -> Option<Entity<FileTreeState>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.tree.clone())
+}
+
+pub fn language(cx: &App) -> Option<Entity<LanguageRuntime>> {
+    cx.try_global::<WorkspaceSession>()
+        .map(|session| session.language.clone())
 }

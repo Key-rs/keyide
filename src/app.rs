@@ -74,7 +74,7 @@ pub fn init(cx: &mut App) {
 pub fn init_with_plugins(cx: &mut App, extra_plugins: &[&dyn Plugin]) {
     let application = bootstrap(cx, extra_plugins, keyide_platform::paths::config_dir());
     let project = application.open_project("keyide");
-    install_project(cx, application, project, None);
+    install_project(cx, application, project, None, false);
 }
 
 /// 生产入口：按 CLI 目录 > `KEYIDE_PROJECT_DIR` > 上次文件夹 > 当前目录选择初始文件夹。
@@ -114,7 +114,7 @@ pub fn init_with_folder_in(
     if let Some(root) = &root {
         remember_last_folder(&application, root);
     }
-    install_project(cx, application, project, root.as_deref());
+    install_project(cx, application, project, root.as_deref(), false);
     Ok(())
 }
 
@@ -159,7 +159,7 @@ pub fn launch_in(
     if let Some(root) = &root {
         remember_last_folder(&application, root);
     }
-    install_project(cx, application, project, root.as_deref());
+    install_project(cx, application, project, root.as_deref(), true);
 }
 
 /// 启动候选目录按优先级拼接并丢弃空值。
@@ -213,6 +213,7 @@ fn bootstrap(cx: &mut App, extra_plugins: &[&dyn Plugin], config_dir: PathBuf) -
             failure.plugin.0, failure.message
         );
     }
+    apply_language_contributions(&application);
     // 编辑区是框架自己的中心表面：核心直接写扩展点，不经 Plugin trait。
     let core_editor = panels::editor_contribution();
     if let Err(error) = application.extensions().register(
@@ -236,15 +237,21 @@ fn install_project(
     application: Application,
     project: keyide_platform::Project,
     root_to_scan: Option<&Path>,
+    lsp_enabled: bool,
 ) {
     let scan_project = project.clone();
     crate::kernel::install(cx, application, project);
 
-    // 工作区会话：编辑器标签与真实文件树状态（产品层 Global，面板 observe 它们）。
+    // 工作区会话：编辑器标签、真实文件树与语言服务运行时（产品层 Global，面板 observe 它们）。
     let editor = cx.new(crate::editor_session::EditorSession::new);
     let tree = cx.new(crate::file_tree::FileTreeState::new);
-    crate::workspace_session::install(cx, editor, tree.clone());
+    let language = cx
+        .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
+    crate::workspace_session::install(cx, editor, tree.clone(), language.clone());
     if let Some(root) = root_to_scan {
+        language.update(cx, |runtime, cx| {
+            runtime.set_root(Some(root.to_path_buf()), cx);
+        });
         tree.update(cx, |tree, cx| tree.open_folder(root, &scan_project, cx));
     }
 
@@ -271,6 +278,31 @@ fn declare_core_extensions(application: &Application) {
     }
     if let Err(error) = crate::settings_pages::declare_extensions(application) {
         eprintln!("keyide: 设置页扩展点声明失败: {error}");
+    }
+    if let Err(error) = application
+        .extensions()
+        .declare(&keyide_platform::language::LANGUAGE_EP)
+    {
+        eprintln!("keyide: 语言配置扩展点声明失败: {error}");
+    }
+}
+
+/// 把插件经 `LANGUAGE_EP` 贡献的语言描述符灌进 Application 的 `LanguageRegistry`。
+fn apply_language_contributions(application: &Application) {
+    let Some(registry) = application
+        .services()
+        .get::<keyide_platform::language::LanguageRegistry>()
+    else {
+        eprintln!("keyide: LanguageRegistry 服务缺失");
+        return;
+    };
+    for entry in application
+        .extensions()
+        .items(&keyide_platform::language::LANGUAGE_EP)
+    {
+        if let Err(error) = registry.register((*entry.value).clone()) {
+            eprintln!("keyide: 语言配置贡献 [{}] 失败: {error}", entry.plugin.0);
+        }
     }
 }
 

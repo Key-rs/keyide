@@ -5,6 +5,7 @@ mod dock;
 mod editor_session;
 mod file_tree;
 mod kernel;
+mod language;
 mod plugin;
 mod plugins;
 mod settings_pages;

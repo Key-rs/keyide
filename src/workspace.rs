@@ -385,6 +385,11 @@ impl Workspace {
         }
         crate::kernel::replace_project(cx, project.clone());
         crate::app::remember_last_folder(&application, &root);
+        if let Some(language) = crate::workspace_session::language(cx) {
+            language.update(cx, |runtime, cx| {
+                runtime.set_root(Some(root.clone()), cx);
+            });
+        }
         if let Some(tree) = crate::workspace_session::tree(cx) {
             tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
         }

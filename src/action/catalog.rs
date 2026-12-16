@@ -155,6 +155,13 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             Box::new(crate::action::palette::GotoAction)
         }),
     ));
+    // P3：转到定义（gpui-kit 编辑器动作，LSP DefinitionProvider 在焦点编辑器内消费）。
+    out.push((
+        id("GoToDefinition"),
+        Entry::shortcut_only("转到定义", || {
+            Box::new(gpui_kit::component::input::GoToDefinition)
+        }),
+    ));
     out
 }
 
@@ -278,8 +285,8 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 25,
-            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + 1 条 GotoAction 的键位行（三条 Activate* 自 11·4 起移出本表）"
+            count, 26,
+            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition 两条键位行（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -314,8 +321,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 34,
-            "装配后该有 25 条静态 + 9 条按面板注册表现算的 Activate*"
+            assembled, 35,
+            "装配后该有 26 条静态 + 9 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(

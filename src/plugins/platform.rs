@@ -80,7 +80,7 @@ fn structure() -> ToolWindowContribution {
     let facts = PanelFacts {
         name: PanelName("structure"),
         title: "结构",
-        hint: "当前文件符号占位。",
+        hint: "当前文件符号大纲（Tree-sitter / LSP）。",
         closable: true,
     };
     ToolWindowContribution {
@@ -98,7 +98,7 @@ fn structure() -> ToolWindowContribution {
         split: true,
         order: 3,
         plugin: "platform",
-        factory: panels::placeholder_factory(facts),
+        factory: panels::structure_factory(facts),
     }
 }
 

@@ -4,17 +4,34 @@
 //! `EditorState` 常驻（切换标签不丢内容/光标/撤销栈）；`InputEvent::Change` 在前台同步文本到
 //! `Document`，内容变化时 `cx.notify()` 让标签条重画脏点。
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui_kit::component::input::{EditorState, InputEvent};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::{EditorState, InputEvent, Rope};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
 use keyide_platform::document::Document;
+use keyide_platform::language::{
+    Diagnostic as PlatformDiagnostic, DocumentSnapshot, LanguageService, SyntaxSnapshot, TextRange,
+};
 use keyide_platform::vfs::VfsService;
+
+use crate::language;
 
 pub struct EditorTab {
     id: u64,
     document: Document,
     editor: Entity<EditorState>,
+    /// 语言描述符 id（LSP `languageId`）；无语言映射时为 `None`。
+    language_id: Option<String>,
+    /// 全文同步版本号（每次编辑 +1）。
+    version: i64,
+    language_service: Option<Arc<dyn LanguageService>>,
+    /// 平台语法快照：首次打开同步解析；高亮器刷新与编辑订阅都会更新它，Structure 面板读取。
+    syntax: Rc<RefCell<SyntaxSnapshot>>,
     _subscription: Subscription,
 }
 
@@ -38,6 +55,14 @@ impl EditorTab {
 
     pub fn is_dirty(&self) -> bool {
         self.document.is_dirty()
+    }
+
+    pub fn text(&self) -> &str {
+        self.document.text()
+    }
+
+    pub fn syntax_snapshot(&self) -> SyntaxSnapshot {
+        self.syntax.borrow().clone()
     }
 }
 
@@ -96,15 +121,63 @@ impl EditorSession {
         let text = vfs.read_text(path).map_err(|err| err.to_string())?;
         let document = Document::new(path, text);
         let initial_text = document.text().to_string();
+        let descriptor = language::descriptor_for_path(cx, path);
+        let language_id = descriptor.as_ref().map(|descriptor| descriptor.id.clone());
+        let syntax_language = descriptor
+            .as_ref()
+            .and_then(|descriptor| descriptor.syntax_language.clone());
+        let language_service = if let Some(descriptor) = descriptor
+            .as_ref()
+            .filter(|descriptor| descriptor.server.is_some())
+        {
+            match crate::workspace_session::language(cx) {
+                Some(runtime) => {
+                    match runtime.update(cx, |runtime, cx| runtime.ensure_server(descriptor, cx)) {
+                        Ok(service) => service,
+                        Err(reason) => {
+                            window.push_notification(
+                                Notification::warning(format!(
+                                    "语言服务未启动，已降级为仅语法高亮：{reason}"
+                                )),
+                                cx,
+                            );
+                            None
+                        }
+                    }
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+        let initial_snapshot =
+            language::initial_snapshot(syntax_language.as_deref(), &initial_text);
+        let syntax = Rc::new(RefCell::new(initial_snapshot));
+        let folding = syntax_language.is_some();
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .default_value(initial_text)
+                .default_value(initial_text.clone())
                 .line_number(true)
-                .folding(false)
+                .folding(folding)
                 .soft_wrap(false)
         });
+        if let Some(language_id) = syntax_language.as_deref() {
+            language::highlighter::install(&editor, language_id, syntax.clone(), cx);
+        }
+        if let Some(service) = language_service.clone() {
+            let weak_session = cx.weak_entity();
+            language::providers::install(&editor, path, service.clone(), weak_session, cx);
+            service.open_document(DocumentSnapshot::new(
+                path,
+                language_id.clone().unwrap_or_default(),
+                1,
+                initial_text,
+            ));
+        }
         let id = self.next_id;
         self.next_id += 1;
+        let syntax_for_change = syntax.clone();
+        let syntax_language_for_change = syntax_language.clone();
         let subscription = cx.subscribe(
             &editor,
             move |session: &mut EditorSession,
@@ -116,8 +189,25 @@ impl EditorSession {
                 }
                 let text = source.read(cx).value().to_string();
                 if let Some(tab) = session.tabs.iter_mut().find(|tab| tab.id == id)
-                    && tab.document.set_text(text)
+                    && tab.document.set_text(text.clone())
                 {
+                    if let Some(syntax_language) = syntax_language_for_change.as_deref()
+                        && let Ok(snapshot) =
+                            keyide_platform::language::SyntaxEngine::parse(syntax_language, &text)
+                    {
+                        *syntax_for_change.borrow_mut() = snapshot;
+                    }
+                    if let Some(service) = tab.language_service.clone() {
+                        tab.version += 1;
+                        let path = tab.document.path().to_path_buf();
+                        let language_id = tab.language_id.clone().unwrap_or_default();
+                        service.change_document(DocumentSnapshot::new(
+                            path,
+                            language_id,
+                            tab.version,
+                            text,
+                        ));
+                    }
                     cx.notify();
                 }
             },
@@ -126,6 +216,10 @@ impl EditorSession {
             id,
             document,
             editor,
+            language_id,
+            version: 1,
+            language_service,
+            syntax,
             _subscription: subscription,
         });
         self.active = Some(self.tabs.len() - 1);
@@ -174,7 +268,10 @@ impl EditorSession {
         if index >= self.tabs.len() {
             return;
         }
-        self.tabs.remove(index);
+        let removed = self.tabs.remove(index);
+        if let Some(service) = &removed.language_service {
+            service.close_document(removed.document.path());
+        }
         self.active = match self.active {
             None => None,
             Some(_) if self.tabs.is_empty() => None,
@@ -189,9 +286,62 @@ impl EditorSession {
         if self.tabs.is_empty() && self.active.is_none() {
             return;
         }
-        self.tabs.clear();
+        for tab in self.tabs.drain(..) {
+            if let Some(service) = &tab.language_service {
+                service.close_document(tab.document.path());
+            }
+        }
         self.active = None;
         cx.notify();
+    }
+
+    /// 把 LSP `publishDiagnostics` 的结果写进对应标签的 `EditorState` 诊断集。
+    pub fn apply_diagnostics(
+        &mut self,
+        path: &Path,
+        diagnostics: &[PlatformDiagnostic],
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.iter().find(|tab| tab.document.path() == path) else {
+            return;
+        };
+        let text = tab.document.text().to_string();
+        let editor = tab.editor.clone();
+        editor.update(cx, |state, cx| {
+            let rope = Rope::from(text.as_str());
+            let Some(set) = state.diagnostics_mut() else {
+                return;
+            };
+            set.reset(&rope);
+            set.extend(language::providers::editor_diagnostics(&text, diagnostics));
+            cx.notify();
+        });
+    }
+
+    /// 打开另一个文件并把光标/选区定位到 `range`（跨文件 go-to-definition 落地）。
+    pub fn jump_to_location(
+        &mut self,
+        path: &Path,
+        range: Option<TextRange>,
+        vfs: &VfsService,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.open_file(path, vfs, window, cx)?;
+        if let Some(range) = range
+            && let Some(tab) = self.active_tab()
+        {
+            let text = tab.text().to_string();
+            let start = language::line_column_to_byte_offset(&text, range.start);
+            let end = language::line_column_to_byte_offset(&text, range.end).max(start);
+            let editor = tab.editor().clone();
+            editor.update(cx, |state, cx| {
+                state.set_selected_range(start..end, cx);
+                state.focus(window, cx);
+            });
+        }
+        cx.notify();
+        Ok(())
     }
 }
 
@@ -320,6 +470,77 @@ mod tests {
         })
         .expect("窗口更新");
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn diagnostics_land_on_the_editor_and_jump_to_location_opens_the_target_tab(
+        cx: &mut TestAppContext,
+    ) {
+        let root = temp_root("diagnostics-jump");
+        let first = root.join("first.rs");
+        let second = root.join("second.rs");
+        std::fs::write(&first, "fn first() {}\n").expect("写 first");
+        std::fs::write(&second, "fn helper() {\n    let x = 1;\n}\n").expect("写 second");
+        let app = Application::new(root.join("config"));
+        let project = app.open_folder(&root).expect("打开文件夹");
+        let vfs = project.vfs().clone();
+
+        let window = open_window(cx);
+        let session = cx.update(|cx| cx.new(EditorSession::new));
+        cx.update_window(window, |_, window, cx| {
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&first, &vfs, window, cx)
+                    .expect("打开 first");
+                session.apply_diagnostics(
+                    &first,
+                    &[keyide_platform::language::Diagnostic {
+                        range: keyide_platform::language::TextRange::new(
+                            keyide_platform::language::LineColumn::new(0, 3),
+                            keyide_platform::language::LineColumn::new(0, 8),
+                        ),
+                        severity: keyide_platform::language::DiagnosticSeverity::Warning,
+                        message: "unused function".into(),
+                        source: Some("fake-lsp".into()),
+                        code: Some("dead_code".into()),
+                    }],
+                    cx,
+                );
+                let target = keyide_platform::language::TextRange::new(
+                    keyide_platform::language::LineColumn::new(0, 3),
+                    keyide_platform::language::LineColumn::new(0, 9),
+                );
+                session
+                    .jump_to_location(&second, Some(target), &vfs, window, cx)
+                    .expect("跳转并打开 second");
+            });
+        })
+        .expect("窗口更新");
+
+        cx.read(|cx| {
+            let session = session.read(cx);
+            assert_eq!(session.tabs().len(), 2);
+            assert_eq!(session.active_index(), Some(1));
+            assert_eq!(session.active_tab().expect("活动标签").name(), "second.rs");
+            let selected = session.tabs()[1].editor().read(cx).selected_range();
+            let second_text = std::fs::read_to_string(&second).expect("读 second");
+            assert_eq!(
+                &second_text[selected.start..selected.end],
+                "helper",
+                "选区应落在目标符号上"
+            );
+            let diagnostics = session.tabs()[0]
+                .editor()
+                .read(cx)
+                .diagnostics()
+                .expect("诊断集存在");
+            assert_eq!(
+                diagnostics.len(),
+                1,
+                "诊断应写进 first.rs 标签的 EditorState"
+            );
+        });
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[gpui_kit::test]

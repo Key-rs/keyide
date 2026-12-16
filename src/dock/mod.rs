@@ -9,6 +9,7 @@ pub mod locator;
 pub mod panels;
 pub mod persistence;
 pub mod skin;
+pub mod structure;
 #[cfg(test)]
 mod test_harness;
 pub mod tree;
