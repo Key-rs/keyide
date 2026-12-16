@@ -27,9 +27,10 @@
 //! 也是 `pub(super)`（`popup_menu.rs:884`），**没有任何注入缝**。所以这条路是**替换**
 //! 本文件 `install_bar` 返回的 `Entity<AppMenuBar>`（连同 `src/workspace.rs:37`、
 //! `src/chrome/title_bar.rs:16` 两个挂点），并把库栏那些私有行为重写一遍：左右键导航、
-//! 激活时 hover 切换、action context 存取、横向滚动遮罩（`app_menu_bar.rs:68-96,145,255`）；
+//! 激活时 hover 切换、action context 存取、横向滚动遮罩（`app_menu_bar.rs:68-96,143,255`）；
 //! 另外 `ExtendBeyondWindow` 是 `pub(crate)`（`beyond_window.rs:10`），自绘弹层画不出窗口边界，
-//! 而库栏用了它（`app_menu_bar.rs:300`）。公开锚定通路确实现成：`DropdownMenu`
+//! 而库栏用了它（`app_menu_bar.rs:312`，那个 `deferred(anchored()...)` 块从 `:300` 起）。
+//! 公开锚定通路确实现成：`DropdownMenu`
 //! （`menu/dropdown_menu.rs:12,33`）、`ContextMenuExt`（`context_menu.rs:60,97`）、
 //! 裸 `deferred(anchored()...)`。代价与取证的全表在 spec §9 待决项 2。
 //! 出路「改库」最小改动面仍只在 `:914-917` 那一格补传
