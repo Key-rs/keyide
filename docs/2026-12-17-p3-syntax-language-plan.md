@@ -1,7 +1,7 @@
 # P3 语法层 + 语言服务接口 + LSP · 切片计划
 
 日期：2026-12-17
-状态：执行中（PLAN §1.4 P3 的详细切片；范围/验收以 PLAN §1 为准）
+状态：已完成（2026-12-17；PLAN §1.4 P3 的详细切片；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -47,3 +47,17 @@
 - 一个文件同一时刻只装一个 highlighter/LSP 会话；多语言注入（HTML/JS 等）不在 P3。
 - LSP full 文本同步在大文件上带宽大；P3 先正确优先，增量同步留给后续。
 - 语法解析与高亮适配在 GPUI 主线程 render/update 周期内同步执行（小文件 µs~ms 级）；超大文件的后台节流解析列入后续，不在 P3 阻塞验收。
+
+## 5. 完成记录（2026-12-17）
+
+- **平台语言模型与注册表（P3.1）**：`language/descriptor.rs`、`types.rs`、`registry.rs`、`mod.rs`；`Application::new` 注册 `LanguageRegistry::builtin()` 服务；产品 `app.rs` 声明并应用 `LANGUAGE_EP`。内置 8 个语言描述符，默认 `rust`→`rust-analyzer`、`c`/`cpp`→`clangd`；命令可用 `KEYIDE_LANGUAGE_SERVER_<LANGUAGE_ID大写>` 覆盖（如 `KEYIDE_LANGUAGE_SERVER_RUST`、`KEYIDE_LANGUAGE_SERVER_CPP`）。
+- **平台语法层（P3.2）**：`language/syntax.rs` + `syntax/{queries,outline}.rs`；Rust/C/C++ 单测覆盖高亮非重叠与捕获名、折叠、嵌套大纲、UTF-16 中文列、空/残缺文件 `has_error`。
+- **产品语法接线（P3.3）**：`src/language/highlighter.rs` 实现 gpui-kit `InputHighlighter` seam（均匀样式由 `HighlightStyleResolver` 解析）；`EditorSession` 打开文件按 `FileType`→语言配置高亮器/折叠并维护语法快照；`dock/structure.rs` 为真实 Structure 面板并注册工厂。
+- **平台 LSP 客户端（P3.4）**：`language/lsp/{protocol,convert,capabilities,client,documents,incoming,service,server}.rs`。其中 `lsp/mod.rs` 之外不暴露 `lsp_types`；`LspLanguageService` 把 initialize 协商出的 capability 映射为中性 `LanguageCapabilities`，缺能力的请求返回 `Unsupported`。fake transport 单测覆盖 framing、initialize、didOpen 缓冲/didChange/didClose、publishDiagnostics、hover/completion/definition、服务器请求回复、`$/cancelRequest`、错误响应、崩溃与关闭、缺失命令 spawn 失败。
+- **产品 LSP 接线（P3.5）**：`src/language/{runtime,providers}.rs` + `workspace_session.rs`/`editor_session.rs`/`workspace.rs`/`app.rs` 接线；`F12` 绑 `GoToDefinition`（`action/catalog.rs` 增 `shortcut_only` 行，静态表 26 条、装配后 35 条）。
+- **与计划的偏差**：
+  - registry `gpui 0.3.0` 没有本地克隆里的 `BackgroundExecutor::dedicated()`；`LspServer::spawn` 经 `executor.scheduler_executor().spawn_dedicated(move |_| ...)` 启动三条专用任务，仍遵守 D-P3（不建线程池、不引 tokio/rayon）。
+  - `apply_diagnostics` 的 `lsp_types` 位置构造放在 `src/language/providers.rs`（gpui-kit seam 适配层），`editor_session.rs` 只消费转换后的 `EditorDiagnostic`，避免 UI 会话层直接碰协议类型。
+  - 产品 `anyhow` 仅用于满足 gpui-kit `CompletionProvider`/`HoverProvider`/`DefinitionProvider` 的 `anyhow::Result` 返回类型。
+- **验证**：`cargo test` 全绿 **346 passed**（平台 130 = 基线 101 + language 29；根包 216 = P2 基线 200 + P3 新增 16）；`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings` 全绿。无头用例覆盖：高亮器探针、Structure 面板大纲、诊断写回对应标签、LSP 事件写诊断、跨文件 `jump_to_location` 打开目标并选中符号、缺失服务器命令首次报错/后续静默降级、Readiness 从 Indexing 释放回 Ready。实机抓图 `.scratch/p3-*.png`：真实 Rust/C++ 文件在无服务器/隔离配置下高亮、折叠与 Structure 大纲；`rust-analyzer` 与 `clangd` 下诊断、补全候选与 `F12` 定义跳转；缺失服务器时仅一次通知且编辑器与语法高亮可用。
+- **已知边界**：clangd 无 `compile_commands.json` 时按单文件/同目录头文件回退（CMake 导入归 P4）；LanguageRuntime 的重启入口 `restart_language` 已备但未绑定 UI；hover/references/formatting/code action 的 service 与 capability 已实现，产品 UI 只接 completion/hover/definition 与诊断；插件贡献动态更新注册表后不会热重启已启动会话。

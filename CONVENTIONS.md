@@ -20,7 +20,7 @@
 
 仓库自 P1 起是 Cargo workspace，两个包：
 
-- **`crates/keyide-platform/`**（lib `keyide_platform`）：通用 IDE 平台内核。**不得依赖产品 crate、CLion 资产、主题/图标**；只依赖 `gpui-kit`、`serde`、`serde_json`。
+- **`crates/keyide-platform/`**（lib `keyide_platform`）：通用 IDE 平台内核。**不得依赖产品 crate、CLion 资产、主题/图标**；依赖 `gpui-kit`、`serde`/`serde_json`、`tree-sitter` 系列（Rust/C/C++，语法层）、`lsp-types`（仅 LSP 内部转换层，不进公开 API）、`futures`、`url`。
 - **根 `keyide`**（bin）：CLion 参考产品外壳，依赖 `keyide-platform`；产品侧平台 Global 适配放在 `src/kernel.rs`。
 
 ```
@@ -36,16 +36,27 @@ crates/keyide-platform/src/
   ├─ vfs.rs           FileKind/FileType、LocalFileSystem（read_dir 排序/文本校验/写入）、VFS_EVENTS 事件、VfsService（目录读取/刷新/写回发布事件）；平台唯一文件系统边界
   ├─ document.rs      Document（path/name/text/saved_text；脏标记、VFS 保存、重载）与 DocumentError
   ├─ readiness.rs     ReadinessKind/ReadinessState/ReadinessTracker/ReadinessGuard（工程级就绪栈）
-  └─ tasks/           cancel.rs（CancelToken/GenerationCounter）、progress.rs（ProgressReporter/ProgressSnapshot）、
-                      mod.rs（TaskService/TaskHandle/TaskStatus/TaskOutcome；GPUI background_spawn + foreground 完成回调 spawn_with_completion）
+  ├─ tasks/           cancel.rs（CancelToken/GenerationCounter）、progress.rs（ProgressReporter/ProgressSnapshot）、
+  │                   mod.rs（TaskService/TaskHandle/TaskStatus/TaskOutcome；GPUI background_spawn + foreground 完成回调 spawn_with_completion）
+  └─ language/        语言层（P3）：FileType→语言→语法/服务器描述符 + 中性 LanguageService + Tree-sitter + LSP 适配器
+      ├─ mod.rs       公开导出（只导出中性类型与 LSP 适配器入口，不导出 lsp_types）
+      ├─ descriptor.rs LanguageDescriptor（id/name/file_types/syntax_language/server）与 LanguageServerConfig
+      ├─ types.rs      LanguageService trait、LanguageFuture、UTF-16 LineColumn/TextRange、Diagnostic/Completion/Hover/Location/DocumentSymbol/TextEdit/CodeAction、LanguageCapabilities、LanguageState、LanguageEvent/Stream
+      ├─ registry.rs   LanguageRegistry（builtin 8 语言：rust/c/cpp/json/toml/markdown/text/shell）+ LANGUAGE_EP 扩展点
+      ├─ syntax.rs     SyntaxEngine/SyntaxSnapshot：Tree-sitter 高亮 span（非重叠事件扫描）、折叠行区间、has_error；syntax/queries.rs 惰性编译三语言查询，syntax/outline.rs TAGS→嵌套大纲
+      └─ lsp/          protocol.rs（Content-Length framing/编解码）、convert.rs（lsp_types↔中性类型/URI）、
+                       capabilities.rs（initialize 能力协商→LanguageCapabilities）、client.rs（纯 JSON-RPC 状态机/请求取消/日志/退出）、
+                       documents.rs（didOpen 缓存/didChange/didClose）、incoming.rs（initialize 响应路由/通知/服务器请求回复）、
+                       service.rs（LspLanguageService 实现 LanguageService）、server.rs（子进程 spawn + 三条 dedicated 阻塞 IO 任务 + shutdown/Drop kill）
 
 main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文件夹、application().with_assets(gpui_kit::assets::Assets)、调 app::launch、开窗口。不写业务。
   └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、内置+额外插件装载、Registry 投影）、
                  action 注册、keymap、生命周期钩子。生产入口 launch（CLI > KEYIDE_PROJECT_DIR > 上次文件夹 > cwd）；
                  测试/假插件入口 init / init_with_plugins / init_with_folder_in（显式配置目录隔离）。
       ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问 + replace_project 切换并 dispose 旧工程；平台库不依赖 GPUI Global）。
-      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>` 与 `Entity<FileTreeState>`，面板 observe 重绘。
-      ├─ editor_session.rs 编辑区多标签会话：每标签平台 `Document` + `Entity<EditorState>` + `InputEvent::Change` 订阅同步文本/脏；去重打开、切换、全部保存、关闭、清空。
+      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>` 与 `Entity<LanguageRuntime>`，面板 observe 重绘。
+      ├─ editor_session.rs 编辑区多标签会话：每标签平台 `Document` + `Entity<EditorState>` + 语言描述符/语法快照/全文版本 + 可选 `Arc<dyn LanguageService>`；`InputEvent::Change` 同步文本/脏/语法快照并触发 didChange；打开时装高亮器、provider 并缓存 didOpen；关闭发 didClose；`apply_diagnostics` 写 `DiagnosticSet`，`jump_to_location` 跨文件定位选区。
+      ├─ language/      产品语言适配层：mod.rs（注册表查询/初始语法快照/UTF-16↔字节↔标量列换算）、highlighter.rs（平台 SyntaxSnapshot→gpui-kit InputHighlighter seam）、providers.rs（gpui-kit completion/hover/definition/showDocument seam + 中性诊断→编辑器诊断）、runtime.rs（LanguageRuntime Entity：按语言懒启 LSP 服务器、消费事件、失败降级、Readiness Indexing guard）。
       ├─ file_tree.rs  真实文件树状态：根目录扫描走 `TaskService::spawn_with_completion` + `ReadinessGuard`（Importing→Ready），子目录懒加载、选择/展开/刷新、`visible_rows()`。
       ├─ workspace_actions.rs 工作区领域动作：`OpenFolderAction`（原生文件夹选择器/切换工程）、`SaveAllAction`（Ctrl+S/全部保存）。
       ├─ settings_pages.rs 产品侧设置页扩展点 SETTINGS_PAGE_EP（P1 元数据；设置 UI 后续切片消费）。
@@ -76,6 +87,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
               ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识。
               ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry。
               ├─ locator.rs      按实时布局反查 panel_name → PanelId，以及把某块面板重新显示出来。
+              ├─ structure.rs    真实 Structure 面板：读活动标签语法快照的 `outline_rows()`，点击行把光标定位到符号起点。
               └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档。
 ```
 
@@ -88,6 +100,8 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
 - 插件贡献只经 `PluginHost`（`declare_extension_point`/`register_extension`/`register_service`/`fail`）与产品侧 EP 助手（`plugin::contribute_tool_window`、`action::contribute_plugin_action`、`settings_pages::contribute`）。扩展点必须先声明后贡献，id 一经发布不改；贡献失败进 `PluginFailure` 清单，不许静默吞。
 - `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与存档路径；落盘走 `SettingsStore`。除 `crates/keyide-platform/src/vfs.rs`（平台 VFS 文件系统边界）、`crates/keyide-platform/src/settings.rs`、`theme/loader.rs` 与测试外，任何文件不得出现 `std::fs`。
 - 后台任务统一走 `TaskService`（`Application::tasks()`）：前台持有 Entity 与 `TaskHandle`，后台 `background_spawn` 只收 `Send` 数据/快照并返回数据，不碰 Entity；取消用 `CancelToken` + generation，进度用 `ProgressReporter` 最新快照（不逐项发事件），工程就绪用 `Project::readiness()`。禁止自建 `std::thread` 池或引 tokio/rayon；只有线程亲和/阻塞调用才用 `background_executor().dedicated()`。
+- **语言服务边界（P3）**：LSP 协议类型（`lsp_types`）不得进入平台公开 API、插件 API、UI 与 `editor_session.rs`；只允许出现在平台 `language/lsp/{convert,capabilities,client,documents,incoming,service}.rs` 的内部转换层，以及产品 `src/language/providers.rs`（gpui-kit provider trait 的 seam）。UI/插件/编辑器会话只消费 `keyide_platform::language` 的中性类型。Tree-sitter 归平台 `language::syntax`；产品 `PlatformHighlighter` 只消费平台 `SyntaxSnapshot`，不启用 gpui-kit 内置 tree-sitter highlighter。
+- **语言服务器生命周期**：进程阻塞 IO 只经 `LspServer::spawn` 的 dedicated 任务（当前 registry gpui 0.3.0 经 `scheduler_executor().spawn_dedicated`）；`LanguageRuntime` 每个（工程，语言）一个槽位，启动/初始化期持 `ReadinessKind::Indexing` guard，进入 Running/Failed/Stopped 或槽位销毁时释放；服务器启动失败只向首次打开该语言的文件返回 `Err` 触发一次通知，后续静默降级为仅语法高亮。服务器命令可由 `KEYIDE_LANGUAGE_SERVER_<LANGUAGE_ID大写>` 覆盖。
 - 设置/状态持久化优先 `SettingsStore`；路径解析统一 `keyide_platform::paths`（显式环境变量 > APPDATA / XDG/HOME > `.keyide`），产品层不再复制环境变量链。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。
   同一个 Action 允许多个入口（快捷键与竖条按钮），但处理逻辑只写一处。
@@ -260,3 +274,6 @@ cargo test
 | 2026-12-17 | 语言智能：LSP 为主 + Tree-sitter 本地语法层 + 平台自有 VFS/工程/文档/文件索引（C 方案） | 最快获得真实生产力且可跨语言；平台定义自己的 LanguageService 接口，LSP 只是首个适配器；构建导入与 DAP 调试独立于 LSP（PLAN §1.2 D-P2） |
 | 2026-12-17 | 后台任务：GPUI 执行器 + 平台 TaskService（CancelToken + generation + ProgressReporter + 工程级 Readiness） | 状态只住前台，后台只算 Send 快照；不照搬 IntelliJ EDT/读写锁；禁止自建线程池/tokio/rayon；协作取消与快照进度可测试（PLAN §1.2 D-P3） |
 | 2026-12-17 | P1 拆出 `crates/keyide-platform` 库 crate 与 Cargo workspace；产品侧 `kernel.rs` 持 Application/Project Global | 平台核心不得依赖 CLion 资产；测试可脱离产品直接建 Application/插件/任务；库 API 天然是平台边界（P1 切片计划） |
+| 2026-12-17 | Tree-sitter 归平台 `language::syntax`，产出中性 `SyntaxSnapshot`；产品 `PlatformHighlighter` 只做 gpui-kit `InputHighlighter` 适配，不启用 kit 内置 highlighter | 语法层是平台能力（高亮/折叠/大纲同源一份解析），产品不碰 grammar/查询；避免双解析，换编辑器组件或后端不改平台。捕获名沿用 Tree-sitter 生态名，样式交给主题样式解析器 |
+| 2026-12-17 | LSP 只是 `LanguageService` 的首个适配器；`lsp_types` 仅限平台内部转换层与产品 `providers.rs` seam；阻塞 IO 走 GPUI dedicated 任务 | 协议细节不泄露到 UI/插件 API，以后可加原生 PSI/其他后端；不建线程池、不引 tokio/rayon；registry gpui 0.3.0 用 `scheduler_executor().spawn_dedicated` 封装 |
+| 2026-12-17 | 语言服务器失败降级：每个（工程，语言）一个槽位，启动/初始化期间持 Readiness `Indexing` guard；缺失/启动失败首次通知一次，后续静默仅语法高亮；`KEYIDE_LANGUAGE_SERVER_<ID>` 覆盖命令 | 服务器是外部可选依赖，缺失/崩溃不能拖垮 UI 或卡住工程就绪；通知不重复刷屏；本机 clangd 路径不一，环境变量覆盖便于验证且不硬编码绝对路径 |
