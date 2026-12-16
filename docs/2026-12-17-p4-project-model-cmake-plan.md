@@ -1,7 +1,7 @@
 # P4 工程模型扩展 + 构建导入（CMake 优先）· 切片计划
 
 日期：2026-12-17
-状态：进行中（PLAN §1.4 P4 的详细切片；范围/验收以 PLAN §1 为准）
+状态：已完成（2026-12-17；PLAN §1.4 P4 的详细切片；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -47,3 +47,18 @@
 - **`--compile-commands-dir` 依赖 clangd**：只对 `c`/`cpp` 描述符追加；非 clangd 的语言服务器不会被加该参数（当前默认 c/cpp→clangd）。导入前已打开的 C++ 标签保留旧服务实例，新打开/重启后的文件使用新库；导入完成时 `LanguageRuntime` 会重启后续槽位。
 - **项目树分组只在导入出模型后启用**：非 CMake/导入失败仍使用 P2 文件夹树，避免回归。
 - **工程设置编辑 UI 不在 P4.4**：本轮落盘 API + 默认 `<root>/build`，CLion 风格 CMake 设置页留给后续设置 UI 切片。
+
+## 5. 完成记录（2026-12-17）
+
+- **P4.1 平台工程模型**：`crates/keyide-platform/src/project_model/{types,index,mod}.rs`；`ProjectModel` 在 `Application::open_project_inner` 注册为 Project 级服务，变更通过 `PROJECT_MODEL_CHANGED` 广播；单测覆盖文件索引（最长内容根、源码根 Main/Test、排除目录）、快照查询、服务 `replace`/`clear` 与 revision 事件。
+- **P4.2 External System 接口**：`crates/keyide-platform/src/external_system/mod.rs`；`EXTERNAL_SYSTEM_EP` + `ExternalSystemContribution` + `contribute`/`systems`/`detect`；`ImportOptions` 派生 Serialize/Deserialize 并实现相对/绝对/默认构建目录解析；单测用 fake 插件走 `PluginHost` 贡献并验证检测、导入结果形状、取消与无系统返回 `None`。
+- **P4.3 CMake 插件**：`src/plugins/cmake.rs` + `src/plugins/cmake/parser.rs` + `parser/lexer.rs`；5 项单测覆盖 CMakeLists 目标/变量/子目录/include/依赖解析、配置参数、fake runner 写 `compile_commands.json`/`CMakeCache.txt` 产出 SDK、缺失 cmake 降级、配置失败与预先取消。`parser/lexer.rs` 为词法扫描，`parser.rs` 为解析/建模型，主文件均 ≤400 行。
+- **P4.4 产品接线**：`src/project_import.rs`、`workspace_session.rs`、`app.rs`、`workspace.rs`、`file_tree.rs`、`dock/tree.rs`、`dock/targets.rs`、`dock/panels.rs`、`language/runtime.rs`。无头用例验证：fake external system 导入后 Importing→Ready、模型写服务/树按模块分组/`LanguageRuntime` 得到编译数据库目录/Targets 面板渲染；`update_options` 持久化到工程 settings 并重启 `Application` 可读回且触发重导；失败导入释放 Readiness、清空模型、树退回文件夹、Targets 面板显示失败提示；纯文件夹无系统保持 Idle。
+- **P4.5 验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：平台 135 + 根包 226 = **361 passed**。实机：临时 CMake 工程（`cmake` 4.4.3 + Ninja + `arm-none-eabi-g++`，经 `CC`/`CXX`/`CMAKE_GENERATOR` 提供环境）由 `CMakeSystem` 后台配置生成 `build/compile_commands.json`；Project 树显示 `demo_app → src/app`、`geometry → include / src/lib`；Targets 面板显示 `构建系统 CMake`、`编译数据库 build/compile_commands.json`、`geometry 库`、`demo_app 可执行 → geometry`；打开 `main.cpp` 后实测 clangd 命令行带 `--compile-commands-dir=...\cmake-demo\build`。抓图 `.scratch/p4-startup2.png`、`.scratch/p4-tree-crop3.png`、`.scratch/p4-cpp-open.png`。
+- **与计划的偏差 / 已知边界**：
+  - 工程的 `ProjectFileIndex` 已实现并单测，产品树当前用模块内容根分组而非按索引过滤（索引供后续搜索/导航/查找使用）。
+  - CMake 解析只展开简单变量和常见命令，不处理 `if()`/函数/`file(GLOB)`/generator expression；真实编译数据库仍由 cmake 生成，因此 clangd 分析不受轻量解析子集限制。
+  - 导入发生在 `TaskService` 后台任务内，取消在调用前后检查，无法中断正在运行的 cmake 子进程；配置失败不替换模型并退回文件夹树。
+  - 导入前已打开的 C++ 标签保留旧 provider 服务实例；导入完成后重新打开/后续标签使用新 `--compile-commands-dir`。
+  - 工程级设置目前只有持久化 API 与默认 `<root>/build`，未做设置页编辑 UI；`ProjectImportState::reimport`/`update_options` 已备好入口。
+  - 真实验证用临时 CMake 工程在仓库外，不入库；`.scratch` 截图不入库。

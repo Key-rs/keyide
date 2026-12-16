@@ -38,6 +38,9 @@ crates/keyide-platform/src/
   ├─ readiness.rs     ReadinessKind/ReadinessState/ReadinessTracker/ReadinessGuard（工程级就绪栈）
   ├─ tasks/           cancel.rs（CancelToken/GenerationCounter）、progress.rs（ProgressReporter/ProgressSnapshot）、
   │                   mod.rs（TaskService/TaskHandle/TaskStatus/TaskOutcome；GPUI background_spawn + foreground 完成回调 spawn_with_completion）
+  ├─ project_model/   P4 工程模型：types.rs（Module/ModuleKind/ContentRoot/SourceRoot/Library/Sdk/OrderEntry/ProjectModelSnapshot）、
+  │                   index.rs（ProjectFileIndex 按路径反查 Module/内容根/源码根/排除）、mod.rs（ProjectModel Project 级服务 + PROJECT_MODEL_CHANGED Topic）
+  ├─ external_system/ P4 外部构建系统导入接口：ExternalProjectSystem trait、ImportOptions/ImportRequest/ImportResult/ImportError、EXTERNAL_SYSTEM_EP、contribute/systems/detect（平台不点名 CMake）
   └─ language/        语言层（P3）：FileType→语言→语法/服务器描述符 + 中性 LanguageService + Tree-sitter + LSP 适配器
       ├─ mod.rs       公开导出（只导出中性类型与 LSP 适配器入口，不导出 lsp_types）
       ├─ descriptor.rs LanguageDescriptor（id/name/file_types/syntax_language/server）与 LanguageServerConfig
@@ -54,14 +57,15 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
                  action 注册、keymap、生命周期钩子。生产入口 launch（CLI > KEYIDE_PROJECT_DIR > 上次文件夹 > cwd）；
                  测试/假插件入口 init / init_with_plugins / init_with_folder_in（显式配置目录隔离）。
       ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问 + replace_project 切换并 dispose 旧工程；平台库不依赖 GPUI Global）。
-      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>` 与 `Entity<LanguageRuntime>`，面板 observe 重绘。
+      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>`、`Entity<LanguageRuntime>` 与 `Entity<ProjectImportState>`，面板 observe 重绘。
       ├─ editor_session.rs 编辑区多标签会话：每标签平台 `Document` + `Entity<EditorState>` + 语言描述符/语法快照/全文版本 + 可选 `Arc<dyn LanguageService>`；`InputEvent::Change` 同步文本/脏/语法快照并触发 didChange；打开时装高亮器、provider 并缓存 didOpen；关闭发 didClose；`apply_diagnostics` 写 `DiagnosticSet`，`jump_to_location` 跨文件定位选区。
-      ├─ language/      产品语言适配层：mod.rs（注册表查询/初始语法快照/UTF-16↔字节↔标量列换算）、highlighter.rs（平台 SyntaxSnapshot→gpui-kit InputHighlighter seam）、providers.rs（gpui-kit completion/hover/definition/showDocument seam + 中性诊断→编辑器诊断）、runtime.rs（LanguageRuntime Entity：按语言懒启 LSP 服务器、消费事件、失败降级、Readiness Indexing guard）。
-      ├─ file_tree.rs  真实文件树状态：根目录扫描走 `TaskService::spawn_with_completion` + `ReadinessGuard`（Importing→Ready），子目录懒加载、选择/展开/刷新、`visible_rows()`。
+      ├─ project_import.rs 外部构建导入编排（P4）：`ProjectImportState` Entity；检测 `EXTERNAL_SYSTEM_EP`、读工程级 `ImportOptions`（key `external.import.options`）、`TaskService` 后台导入 + Readiness `Importing` guard、写 `ProjectModel` 服务/刷新树/通知 `LanguageRuntime`、失败降级回文件夹树。
+      ├─ language/      产品语言适配层：mod.rs（注册表查询/初始语法快照/UTF-16↔字节↔标量列换算）、highlighter.rs（平台 SyntaxSnapshot→gpui-kit InputHighlighter seam）、providers.rs（gpui-kit completion/hover/definition/showDocument seam + 中性诊断→编辑器诊断）、runtime.rs（LanguageRuntime Entity：按语言懒启 LSP 服务器、消费事件、失败降级、Readiness Indexing guard、c/cpp 追加 `--compile-commands-dir`）。
+      ├─ file_tree.rs  真实文件树状态：根目录扫描走 `TaskService::spawn_with_completion` + `ReadinessGuard`（Importing→Ready），子目录懒加载、选择/展开/刷新、`visible_rows()`；有工程模型时按 Module/内容根分组（`set_project_model`/`toggle_module`），空模型保持文件夹树。
       ├─ workspace_actions.rs 工作区领域动作：`OpenFolderAction`（原生文件夹选择器/切换工程）、`SaveAllAction`（Ctrl+S/全部保存）。
       ├─ settings_pages.rs 产品侧设置页扩展点 SETTINGS_PAGE_EP（P1 元数据；设置 UI 后续切片消费）。
       ├─ plugin/        产品侧工具窗口扩展点 TOOL_WINDOW_EP + Registry 投影（平台 ExtensionPoint 的消费者；不认识具体面板）。
-      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表。
+      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表；cmake.rs 贡献 `CMakeSystem`（ExternalProjectSystem）+ parser.rs/lexer.rs 轻量 CMakeLists 解析 + 真实 cmake 配置生成 compile_commands（`KEYIDE_CMAKE` 可覆盖命令）。
       ├─ theme/         设计令牌层：尺寸与颜色的唯一数值来源，任何层都可以引用它。
       │   ├─ mod.rs      `IdeTheme` 结构 + gpui `Global` + 取值入口 `theme(cx)`、`stripe(cx, window_active)`、`chrome(cx, window_active)`。不认识文件，不认识 view。
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
@@ -88,6 +92,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
               ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry。
               ├─ locator.rs      按实时布局反查 panel_name → PanelId，以及把某块面板重新显示出来。
               ├─ structure.rs    真实 Structure 面板：读活动标签语法快照的 `outline_rows()`，点击行把光标定位到符号起点。
+              ├─ targets.rs      真实 Targets 面板（P4）：观察 `ProjectImportState`，显示导入状态/警告、构建系统、编译数据库路径与 Module 目标/依赖。
               └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档。
 ```
 
@@ -97,7 +102,9 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
 - `action/` 只读 dock/plugin 两个面，共三类东西：`plugin::Registry`（视图组的成员来源）、`dock::FocusToolWindow`（键位派发目标），以及 `catalog.rs:126,132` 给两条 `kit:` 纯键位行垫的 kit 停靠区动作类型 `gpui_kit::component::dock::{ClosePanel, ToggleZoom}`（11·6 更正：原句只列前两样，漏了这第三类——它们不是菜单部件，故不触发下面那条 grep 口径，但确实是一个 kit 依赖面；12·5 重核行号：12·4 表体下移前为 `:114,120`）。不得依赖 `chrome/`、`workspace.rs`，也不得反向要求它们为动作系统改布局——内核换载体不该动壳。
 - `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 与 `expanded_menu.rs` 两个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`；切片 13b 起 `expanded_menu.rs` 是第二个消费者）。其余文件（`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` / `search.rs` / `palette.rs`）零菜单**导入与构造**（12·5：`search.rs`/`palette.rs` 随切片 12 入列；`palette.rs` 吃的是 kit 命令面板组件 `component::command::{Command, CommandItem, CommandState}`，不属菜单部件词汇——校验口径补一条：`CommandState` 的**类型引用**只许出现在 `palette.rs`（别的文件注释里提到这个名字不算，同下面那条豁免）。注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这九个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
 - `crates/keyide-platform` 不得依赖产品 crate 或 CLion 资产；扩展点公开契约（`Plugin`/`PluginHost`/`ExtensionPoint` 的值类型）不得暴露 `App`/`Window`/GPUI `Entity`。产品特有的 UI 回调（如 `ActionHandler`）只存在产品侧 EP 值里。
-- 插件贡献只经 `PluginHost`（`declare_extension_point`/`register_extension`/`register_service`/`fail`）与产品侧 EP 助手（`plugin::contribute_tool_window`、`action::contribute_plugin_action`、`settings_pages::contribute`）。扩展点必须先声明后贡献，id 一经发布不改；贡献失败进 `PluginFailure` 清单，不许静默吞。
+- 插件贡献只经 `PluginHost`（`declare_extension_point`/`register_extension`/`register_service`/`fail`）与平台/产品侧 EP 助手（`plugin::contribute_tool_window`、`action::contribute_plugin_action`、`settings_pages::contribute`、`external_system::contribute`）。扩展点必须先声明后贡献，id 一经发布不改；贡献失败进 `PluginFailure` 清单，不许静默吞。
+- **工程模型边界（P4）**：平台 `project_model` 只持有中性 `ProjectModelSnapshot` 与 `ProjectFileIndex`，不读构建系统文件；`ProjectModel` 是 Project 级服务，`replace`/`clear` 递增 revision 并发布 `PROJECT_MODEL_CHANGED`。构建系统细节只住产品 `src/plugins/cmake*`；`external_system` 只定义 `ExternalProjectSystem` trait、中性请求/结果与 `EXTERNAL_SYSTEM_EP`（Application 级），平台核心不得出现 `cmake`/`CMakeLists` 等字样。CMake 命令默认 `cmake`，可用 `KEYIDE_CMAKE` 覆盖；工程级导入选项统一走 Project settings key `external.import.options`（`ImportOptions` JSON），不得写进全局设置。
+- **导入与降级（P4）**：`ProjectImportState` 在工程打开/切换时检测外部系统，在 `TaskService` 后台导入并持 Readiness `Importing` guard；成功才替换模型、分组 Project 树、更新 Targets 面板并给 `LanguageRuntime` 设置编译数据库目录；失败/取消/无系统必须清空模型并退回 P2 文件夹树，不得阻塞编辑器或语言服务。`LanguageRuntime` 仅对 `c`/`cpp` 的 clangd 追加 `--compile-commands-dir=<dir>`（已有同参数不重复），切换工程/清空模型时清除。
 - `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与存档路径；落盘走 `SettingsStore`。除 `crates/keyide-platform/src/vfs.rs`（平台 VFS 文件系统边界）、`crates/keyide-platform/src/settings.rs`、`theme/loader.rs` 与测试外，任何文件不得出现 `std::fs`。
 - 后台任务统一走 `TaskService`（`Application::tasks()`）：前台持有 Entity 与 `TaskHandle`，后台 `background_spawn` 只收 `Send` 数据/快照并返回数据，不碰 Entity；取消用 `CancelToken` + generation，进度用 `ProgressReporter` 最新快照（不逐项发事件），工程就绪用 `Project::readiness()`。禁止自建 `std::thread` 池或引 tokio/rayon；只有线程亲和/阻塞调用才用 `background_executor().dedicated()`。
 - **语言服务边界（P3）**：LSP 协议类型（`lsp_types`）不得进入平台公开 API、插件 API、UI 与 `editor_session.rs`；只允许出现在平台 `language/lsp/{convert,capabilities,client,documents,incoming,service}.rs` 的内部转换层，以及产品 `src/language/providers.rs`（gpui-kit provider trait 的 seam）。UI/插件/编辑器会话只消费 `keyide_platform::language` 的中性类型。Tree-sitter 归平台 `language::syntax`；产品 `PlatformHighlighter` 只消费平台 `SyntaxSnapshot`，不启用 gpui-kit 内置 tree-sitter highlighter。
@@ -277,3 +284,6 @@ cargo test
 | 2026-12-17 | Tree-sitter 归平台 `language::syntax`，产出中性 `SyntaxSnapshot`；产品 `PlatformHighlighter` 只做 gpui-kit `InputHighlighter` 适配，不启用 kit 内置 highlighter | 语法层是平台能力（高亮/折叠/大纲同源一份解析），产品不碰 grammar/查询；避免双解析，换编辑器组件或后端不改平台。捕获名沿用 Tree-sitter 生态名，样式交给主题样式解析器 |
 | 2026-12-17 | LSP 只是 `LanguageService` 的首个适配器；`lsp_types` 仅限平台内部转换层与产品 `providers.rs` seam；阻塞 IO 走 GPUI dedicated 任务 | 协议细节不泄露到 UI/插件 API，以后可加原生 PSI/其他后端；不建线程池、不引 tokio/rayon；registry gpui 0.3.0 用 `scheduler_executor().spawn_dedicated` 封装 |
 | 2026-12-17 | 语言服务器失败降级：每个（工程，语言）一个槽位，启动/初始化期间持 Readiness `Indexing` guard；缺失/启动失败首次通知一次，后续静默仅语法高亮；`KEYIDE_LANGUAGE_SERVER_<ID>` 覆盖命令 | 服务器是外部可选依赖，缺失/崩溃不能拖垮 UI 或卡住工程就绪；通知不重复刷屏；本机 clangd 路径不一，环境变量覆盖便于验证且不硬编码绝对路径 |
+| 2026-12-17 | 工程模型归平台（`project_model` 服务 + Topic）、构建导入用 `EXTERNAL_SYSTEM_EP` 抽象、CMake 细节只住产品 `plugins/cmake` | 平台核心不点名 CMake/Gradle；模型快照中性可测；换构建系统或第二产品只换插件贡献；Project View 与 clangd 只消费模型/编译数据库，不改平台核心 |
+| 2026-12-17 | CMake 导入 = 轻量 CMakeLists 声明解析（Module/源码根/依赖）+ 真实 `cmake` 配置生成 `compile_commands.json`；缺工具保留解析模型并警告、配置失败降级文件夹树 | 完整 CMake 解释器不在 P4 范围；编译数据库必须由真实 cmake 生成才可靠；解析模型服务 Project View/目标列表，失败不能拖垮编辑器 |
+| 2026-12-17 | 工程级导入选项持久化在 Project settings key `external.import.options`（`ImportOptions` JSON）；设置变更经 `ProjectImportState::update_options` 触发重新导入 | 工程级设置跟工程走（config/projects/<name>/settings），重启可恢复；为后续 CMake 设置页 UI 留单一入口 |
