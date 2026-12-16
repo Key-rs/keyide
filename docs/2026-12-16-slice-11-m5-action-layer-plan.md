@@ -1639,20 +1639,24 @@ mod tests {
             registry.register(a.clone(), Entry::stub("甲", &[Place::MainMenu, Place::ActionSearch]));
             registry.register(b.clone(), Entry::stub("乙", &[Place::MainMenu]));
             registry.register(c.clone(), Entry::stub("丙", &[Place::MainMenu, Place::ActionSearch]));
-            registry
-                .contribute(Group::new(
-                    ActionId::new("TideMenu"),
-                    "整理(T)",
-                    true,
-                    vec![
-                        Member::Action(a),
-                        Member::Separator,
-                        Member::Action(b),
-                        Member::Separator,
-                        Member::Action(c),
-                    ],
-                ))
-                .unwrap();
+            // `contribute` 返回的是"失败原因"，`None` 才是收下了——写 `.unwrap()` 会在成功时 panic。
+            assert!(
+                registry
+                    .contribute(Group::new(
+                        ActionId::new("TideMenu"),
+                        "整理(T)",
+                        true,
+                        vec![
+                            Member::Action(a),
+                            Member::Separator,
+                            Member::Action(b),
+                            Member::Separator,
+                            Member::Action(c),
+                        ],
+                    ))
+                    .is_none(),
+                "三条都登记过了，这个组该收得下"
+            );
             cx.set_global(registry);
         });
         cx.read(|cx| {
@@ -2070,14 +2074,18 @@ mod tests {
             let bar = install_bar(cx);
             assert_eq!(GlobalState::global(cx).app_menus().len(), 12);
             let mut registry = ActionRegistry::default();
-            registry
-                .contribute(Group::new(
-                    ActionId::new("SoloMenu"),
-                    "唯一(U)",
-                    true,
-                    Vec::new(),
-                ))
-                .unwrap();
+            // 同上：`contribute` 的 `None` 才是成功，`.unwrap()` 会 panic。
+            assert!(
+                registry
+                    .contribute(Group::new(
+                        ActionId::new("SoloMenu"),
+                        "唯一(U)",
+                        true,
+                        Vec::new(),
+                    ))
+                    .is_none(),
+                "空组没有子项可校验，该收得下"
+            );
             cx.set_global(registry);
             refresh(cx, &bar);
             let names: Vec<String> = GlobalState::global(cx)
