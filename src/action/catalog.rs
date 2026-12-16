@@ -99,7 +99,7 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
     // `views::entries` 按 `plugin::Registry` 现算（条目与组成员共用同一个筛选口），
     // 手写名单正是切片 10 刚清掉的那类枚举化残留，留着还会让 `register` 报 id 撞车。
     // `kit:` 前缀是本表自定的一条约定（`src/action/mod.rs` 里 `Entry::shortcut_only` 的文档行
-    // 现居 `mod.rs:125-131`，指向的就是这里）：这两行是
+    // 现居 `mod.rs:126-132`，指向的就是这里）：这两行是
     // gpui-kit 库自带的停靠区动作，**没有 IntelliJ 平台出处**，因此既不带平台风格的 id，
     // 也不参与 11·6 那批 `unverified:` 改名。它们只占键位、不进任何菜单——
     // `Entry::shortcut_only` 内部就是把位集写成空（`&[]`），故 `present()` 在四个位上都不放行，
@@ -344,7 +344,7 @@ mod tests {
         cx.read(|cx| {
             // 这一腿是 `the_window_group_starts_empty_and_is_filled_from_the_registry` 名字里
             // "starts empty" 的落点：单独 `action::install`（不走 `app::init`）时
-            // `src/action/mod.rs` 里 `install` 取面板注册表的那个 `try_global` 分支（现居 `:296`）
+            // `src/action/mod.rs` 里 `install` 取面板注册表的那个 `try_global` 分支（现居 `:297`）
             // 取不到面板注册表，窗口组落空槽。
             // 这一腿守的是装配顺序错了就静默变空槽——生产里 `plugin::install`（src/app.rs:79）
             // 一旦排到 `action::install`（:90）之后，窗口菜单会整条变空而画面不报错，
@@ -374,7 +374,7 @@ mod tests {
     fn the_window_group_starts_empty_and_is_filled_from_the_registry(cx: &mut TestAppContext) {
         // 名字里的"starts empty"这一腿由上面 `stubs_are_visible_in_the_bar_and_the_search_but_grey`
         // 直接断言：内核测试单独 `action::install` 时没有全局面板注册表，窗口组落空槽
-        // （`src/action/mod.rs` 里 `install` 的 `try_global` 分支，现居 `:296`，降级还会出声）；本条则走全装配，
+        // （`src/action/mod.rs` 里 `install` 的 `try_global` 分支，现居 `:297`，降级还会出声）；本条则走全装配，
         // 验的是"灌进注册表之后成员真的现算出来了"。
         cx.update(crate::app::init);
         cx.read(|cx| {

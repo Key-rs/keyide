@@ -14,7 +14,7 @@ use crate::action::{self, ActionId, Group, Member, Place, rules};
 // `id`/`title`/`enabled`），子菜单的 `id` 在这条路上也不派发；而树必须带得上这四格，否则
 // 切片 12 做汉堡/工具栏时要回头改内核（留缝清单第 1 条）。`Entry::icon` 一侧不需要放行：
 // `build_members` 在生产路径读它、抄进上面那几格——但 `Entry::stub/live/shortcut_only` 一律
-// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。本目录另一处放行在 `mod.rs:54`：
+// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。本目录另一处放行在 `mod.rs:55`：
 // 覆盖 `Place` 的两个弹层位那条 `dead_code`。（原先还有第三条——模块根对 `rules::{tidy,has_content,group_enabled}` 的再出口配一条 `unused_imports`——已随终审删掉。）
 #[allow(dead_code)]
 pub enum Node {

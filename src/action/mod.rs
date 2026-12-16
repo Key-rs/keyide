@@ -24,6 +24,7 @@ pub mod carrier;
 pub mod catalog;
 pub mod keymap;
 pub mod rules;
+pub mod search;
 pub mod state;
 pub mod tree;
 pub mod views;
