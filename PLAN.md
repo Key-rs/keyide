@@ -1,19 +1,125 @@
 # keyide 构建计划
 
-用 gpui-kit 重写用户在用的 CLion。本文件是**做什么、按什么顺序做、做到什么程度算完**的唯一出处；
-怎么写代码（分层、命名、错误处理、提交门槛）在 [CONVENTIONS.md](CONVENTIONS.md)。
+**2026-12-17 平台化改版**：设计目标从「用 gpui-kit 重写 CLion」改为 **「做一个 IntelliJ Platform 式的通用 IDE 基础设施」**——平台提供应用/工程宿主、插件与扩展点、VFS/文档/编辑器、工程模型、语言服务接入、后台任务、设置与 UI 基础设施；产品（包括 CLion）是平台上的插件/主题/配置组合。
 
-改范围先改这里，再改代码。里程碑状态每完成一项当场更新，不留"回头再补"。
+CLion 降为**第一个参考产品/产品包**；现有 CLion 外壳、主题、图标、动作层、停靠布局作为种子资产保留，**现阶段冻结外观**，去 CLion 化/品牌化/资产替换推迟到发布前。
+
+本文件是**做什么、按什么顺序做、做到什么程度算完**的唯一出处；平台目标、技术裁定与 P 系列切片在 §1。
+CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §2–§5，作为参考产品资产的依据；与 §1 冲突时以 §1 为准。
+怎么写代码（分层、命名、错误处理、提交门槛）在 [CONVENTIONS.md](CONVENTIONS.md)；平台功能调查全文在 [docs/2026-12-17-intellij-platform-functional-survey.md](docs/2026-12-17-intellij-platform-functional-survey.md)。
+
+改范围先改这里，再改代码。里程碑状态每完成一项当场更新，不留"回头再补"；真实构建中发现更合适的取舍，允许先改本节再继续，但必须写明原因与影响面。
 
 ## 1. 目标与边界
 
-- 目标：一台机器上跑得动的 C/C++ IDE 外壳——停靠布局、工具窗口、编辑器区、工程模型、插件宿主。
-- 第一版**不做**：多人协作、远程开发、vim/emacs 输入方案、主题市场。
-- 判断"该不该做"的标准：CLion 里每天真的会用的东西才进第一版。
+### 1.1 平台目标与验收标准
+
+- **目标**：做一套「不改核心代码就能组装不同 IDE」的通用 IDE 平台（Rust + gpui-kit 实现，交互语义/功能参照 IntelliJ Platform，不搬 Java/Swing 代码）。
+- **平台判定标准**：
+  1. **第二个产品验证**：不改核心代码，仅通过插件/主题/产品配置，能组装出一个与 CLion 不同的最小 IDE（真实文件夹、文件树、多标签文本编辑器、命令面板、设置页、通知）。
+  2. **插件扩展验证**：示例/假插件能声明扩展点，并贡献工具窗口、动作、设置页、后台任务；核心不点名任何具体产品/面板/语言/构建系统。
+  3. **真实生产力验证**：真实文件夹 → VFS/工程模型 → 真实文件打开、编辑、保存；语言能力由 LSP 接入；验证过程允许先用假插件/示例插件覆盖扩展点。
+- **第一版不做 / 本阶段边界**：
+  - **不改现有外观**：标题栏、竖条、停靠皮肤、主题令牌、CLion 图标/logo/常量/文案保持现状；平台内部改造不能造成视觉漂移。去 CLion 化、示例 IDE 品牌化、产品包物理迁移留到发布前。
+  - 不做插件市场、插件动态下载安装、热加载、WASM 宿主、dylib 通用 ABI（见 §1.2 D-P1）。
+  - 不做原生 PSI/自研语言前端（见 §1.2 D-P2）；语言服务器二进制不随平台内置，由环境/插件配置。
+  - 不做多人协作、远程开发、vim/emacs 输入方案、主题市场（沿用旧边界）。
+  - 多工程/多窗口暂不实现；P1 的 Application/Project 作用域设计必须为它留位置，但一期只开一个工程/窗口。
+
+### 1.2 已定技术路线（2026-12-17 用户确认）
+
+**D-P1 插件模型：编译期插件内核起步，外部插件未来走进程外**
+
+- 第一阶段（P1 起）：**编译期 Rust 插件** + 通用插件内核：
+  - **插件描述符**：id、版本、依赖、启用状态、贡献清单；内置插件、CLion 参考产品、示例/假插件走同一入口。用 Rust 构建期描述（结构体/清单/macro 在 P1 定；字段语义对齐 id/依赖/扩展点），暂不解析 `plugin.xml`。
+  - **通用 Extension Point**：interface 型与 bean/数据型两类；插件可以**声明**新扩展点，别的插件贡献实现；支持应用级/工程级 area、排序、动态读取（每次枚举，不缓存实例）、失败诊断清单。
+  - **Service 容器**：应用级、工程级服务；懒创建；`Disposable`/`Disposer` 父子释放树；插件随工程关闭释放自己的订阅与任务。
+  - **扩展契约**：窄接口 + 数据对象；**不把 `App`/`Window`/GPUI `Entity`/具体渲染组件写进公开插件 API**；需要 UI 的贡献以「声明/工厂 + 宿主提供上下文」表达，以便未来换宿主。
+  - **消息总线**：轻量应用级/工程级 `Topic` 发布订阅（P1 可只做本进程 typed 订阅）。
+- 以后：外部/第三方插件优先 **进程外 Extension Host**（独立进程 + IPC；语言走 LSP、调试走 DAP、通用贡献走 JSON-RPC/声明式 UI，由宿主渲染）；轻量受限插件再评估 WASM；**不做动态库通用 ABI**（Rust 无稳定 ABI、GPUI 类型不能安全跨 DLL、崩溃无法隔离、Windows 锁文件）。
+- 本阶段不做：热加载/热卸载、插件市场/仓库、版本下载、依赖自动解析到二进制、插件权限沙箱；描述符与 EP 契约先稳定。
+
+**D-P2 语言智能：LSP 为主 + Tree-sitter 本地语法层 + 平台自有模型（C 方案）**
+
+- 平台自己负责：VFS、Project/Module、Document/Editor、FileType、文件索引/文本搜索、设置/任务/就绪状态。
+- 本地语法层：**Tree-sitter**（增量解析）→ 语法高亮、括号匹配、折叠、结构大纲、简单本地符号；不依赖语言服务器即可显示/浏览/编辑文本。
+- 语义层：**LSP 客户端**（语言服务器独立进程）→ 诊断、补全、hover、跳转定义/实现、引用、文档符号、工作区符号、重命名、code action、格式化等；按服务器 capability 协商，缺能力自动降级。
+- 平台定义自己的 `LanguageService` 接口；LSP 只是第一个适配器，**不把 LSP 的 JSON 类型/协议细节泄露到 UI 或插件 API**；以后可加原生 PSI/其他后端而不改上层。
+- 构建/调试不归 LSP：工程模型与构建导入走 External System 抽象（CLion 目标先做 CMake 导入，产出 `compile_commands.json` 供 clangd，P4）；调试走 DAP 适配器；运行/测试走平台 Run Configuration/Execution 框架（P5）。
+- 初期不做：原生 PSI/AST 语义模型、全量符号索引、自研 C/C++/Rust 前端；语义符号先以 LSP 结果为准，文件级索引/文本搜索先落地。
+
+**D-P3 后台任务、取消、进度与降级：GPUI 执行器 + 平台 TaskService**
+
+- 执行模型（不照搬 IntelliJ EDT/读写锁）：
+  - **前台**：GPUI 主线程；`Entity`/`Window`/视图状态只在前台读写；用 `cx.spawn` / `cx.spawn_in(window, …)` 编排 UI 状态、await 后台结果后 `entity.update` + `cx.notify()`。
+  - **后台**：`cx.background_spawn` / `cx.background_executor().spawn` 跑 `Send + 'static` 的纯数据工作（VFS 扫描、解析、索引、语言服务器 IO 等）；只接收不可变输入/`Arc<T>` 快照，返回 `Send` 数据/新快照，**不碰 Entity**。
+  - **专用线程**：只对线程亲和或阻塞调用用 `background_executor().dedicated().name(..).spawn(..)`；禁止自建 `std::thread` 池、不引 tokio/rayon（遵守 GPUI AGENTS）。
+  - **长任务保活**：`Task` 存实体字段；drop `Task` 即取消（协作式，只在 `.await` 点生效）；`.detach()` 只用于不关心结果的任务；CPU 长循环必须在分片/检查点检查取消标志并让出。
+- **TaskService（平台服务）**：
+  - `spawn_background` → `TaskHandle<T>`（任务 id、状态、进度、取消令牌、结果/错误）；长任务注册可见，支持取消/观察。
+  - **取消**：`CancelToken`（`Arc<AtomicBool>` + 通知）协作取消 + **generation/修订号** 丢弃过期请求结果；取消是正常结果 `Cancelled`，不弹错误。
+  - **进度**：`ProgressSink`（阶段、确定/不确定进度、消息、可取消）；后台节流上报（约 50–100ms 或按批量，禁止逐项刷 UI）；统一由状态栏/通知渲染。
+  - **状态**：`Queued → Running → Done / Cancelled / Failed`；失败进日志/通知，含错误来源任务。
+  - **工程级 Readiness**（替代 IntelliJ 全局 dumb mode）：每个 Project 维护 `Ready / Indexing / Importing / Building`（活动任务计数 + 修订号）；动作、面板、语言功能可声明依赖 Ready，未就绪时自动禁用或排队，完成后重新评估并通知。P1 先做最小骨架，P2/P3 接入扫描与语言服务。
+  - **测试**：用 GPUI test scheduler / `#[gpui_kit::test]` 驱动 `background_spawn` 和 timer，确定性验证取消、过期结果、进度合并；禁止 sleep/墙钟断言。
+- 结果与缓存：耗时结果优先落不可变快照/磁盘缓存供前台读；前台不阻塞做全量计算。
+
+**D-P4 产品边界与治理**
+
+- CLion = 第一个参考产品/产品包；平台核心不点名 CLion 的面板、主题、图标、语言、构建系统。
+- 当前阶段外观冻结：现有 `chrome/`、`theme/`（含 `clion-islands-dark.json` 与提取图标）、`TITLE_PROJECT` 等产品常量原样保留；后续拆分产品包/替换品牌资产/去 CLion 化只在发布前做，且单独排期。
+- **视觉取证规则的适用范围**：`PLAN.md` §2「布局唯一出处是 CLion 屏幕」只约束参考产品/CLion 外壳的视觉；平台内核的 API、语义、行为以 §1 + IntelliJ Platform 功能调查/平台约定为准，不靠截图取证。
+- 后续记录：每个 P 切片开工前在 `docs/` 出详细切片计划（含改动面、验收、不做项），先改本文件再动代码。
+
+### 1.3 目标分层与现有资产归属
+
+```
+产品层（发布前再物理拆出）   CLion 参考产品：CLion 外壳/主题/图标/菜单抄表/内置插件组合/默认布局
+                            示例最小 IDE（第二产品验证，发布前）
+        │ 通过插件清单 + 主题 + 产品配置组合，不改核心
+平台能力层（P3–P5）          LanguageService(LSP/Tree-sitter)、External System(CMake)、Run/Debug/Test、VCS/Diff
+平台模型层（P2 起）          VFS、Document/Editor、Project/Module/源码根、FileType、文件索引/搜索
+平台内核层（P1 起）          Application/Project、Service/Disposable、ExtensionPoint/Plugin、
+                             MessageBus、Settings/Persistence、TaskService/Progress/Readiness、Paths/Log
+平台表现层（沿用并泛化）      Action/Keymap、ToolWindow/Dock、Dialog/Notification/StatusBar、
+                             Settings UI、Theme/ColorScheme、Editor UI
+```
+
+现有代码的去向（方向，物理拆分随切片落地，不为拆而拆）：
+
+| 现有资产 | 平台化去向 |
+| --- | --- |
+| `action/` 内核 + `carrier`/`expanded_menu`/`palette` | 升级为平台 Action/Keymap/菜单系统；插件可贡献动作/分组/键位；`catalog.rs` 的 CLion 抄表归参考产品 |
+| `plugin/` + `plugins/` | `plugin/` 升级为通用 EP + Service + 描述符内核；`plugins/` 与 CLion 面板归参考产品内置插件，假插件/示例插件用于验证 |
+| `dock/`、`chrome/` | 停靠/工具窗口/竖条泛化为平台 UI 能力；CLion 尺寸与皮肤保持现状；`SAMPLE_SOURCE`/`DEMO_ROWS` 由 P2 真实数据替换（不改样式） |
+| `theme/` | 解析/令牌机制留平台主题服务；`clion-islands-dark.json`、提取图标、渐变参数归参考产品主题（发布前处理品牌替换） |
+| `dock/persistence.rs` | 升级为通用 Settings/State 持久化服务的一个消费者（保留原子写/版本/降级语义） |
+| 布局持久化、189 项单测与无头验证方式 | 保留；新切片继续 TDD + 无头测试 + 手动/截图验证（外观不变由现有 189 测试与基线图守护） |
+
+### 1.4 里程碑与切片顺序（P 系列）
+
+每个 P 开始前出 `docs/YYYY-MM-DD-p-slice-plan.md` 细化子切片与改动面；P1/P2 是当前承诺，P3–P5 方向已定，边界可在开工前按真实构建调整并先改本节。
+
+| 阶段 | 内容 | 验收（做到什么算完） | 不做 |
+| --- | --- | --- | --- |
+| **P0 调查与定案** ✅ 2026-12-17 | IntelliJ Platform 功能调查（13 域）+ 对比现状；用户确认目标与三项技术路线；§1 重写 | 调查文档落盘；本文件 §1 生效；未改代码/外观 | 不改代码 |
+| **P1 平台内核 + 假插件验证**（下一步） | 拆分可被产品依赖的平台库 API（产品二进制在外，至少在模块边界上核心不依赖 CLion 资产）；Application/Project 作用域与生命周期；Service/Disposable；通用 ExtensionPoint + 插件描述符/加载（编译期）；轻量 MessageBus；Settings/State 持久化；TaskService（取消/generation/进度/Readiness 骨架）；把现有主题/停靠/动作注册接到新内核 | 现有 189 项测试全绿且启动外观不变；假插件不改核心即可注册工具窗口、动作、设置页、后台任务，并被无头测试验证；服务/扩展点/设置/任务各自有单测；`fmt`/`clippy -D warnings`/`cargo test` 全绿 | 真实 VFS/文件、Editor 改造、语言服务、外观改动、多窗口、动态插件 |
+| **P2 真实文件最小闭环** | 本地 VFS（文件/目录/刷新/事件/文件类型）与单文件夹工程模型；Project 树读真实 VFS（保持现有样式）；Document 模型接编辑器：打开真实文本文件、编辑、保存、脏标记、多标签；TaskService 接入文件夹扫描/导入 Readiness（Importing→Ready）；示例假插件贡献一个真实动作（如统计行数后台任务） | 启动后能打开真实文件夹：树显示真实文件、点击打开真实文件、编辑并保存回磁盘、可开多个标签；重启后布局仍正常；关闭工程释放任务/服务无泄漏（测试验证）；既有外观不漂移 | Tree-sitter/LSP、Git、CMake、运行/调试、符号索引 |
+| **P3 语法层 + 语言服务接口 + LSP** | 定义平台 `LanguageService` 接口（诊断/补全/hover/定义/引用/符号/格式化/code action，capability 协商）；LSP 客户端适配器与语言服务器进程生命周期（启动/重启/日志/取消）；Tree-sitter 语法层（高亮/折叠/大纲）；`FileType`→语言→服务器/语法配置扩展点；Readiness 接入语言服务 | 打开真实 Rust/C++ 项目：无服务器也有 Tree-sitter 高亮/折叠/大纲；配置 clangd 或 rust-analyzer 后出现诊断、补全、跳转；服务器崩溃/缺失时可降级不拖垮 UI；LSP 类型不出现在 UI/插件 API；模型层单测 + 无头/实机验证 | 原生 PSI/全量符号索引、内置语言服务器二进制、深度重构 |
+| **P4 工程模型扩展 + 构建导入（CMake 优先）** | 完善 Module/源码根/依赖库/SDK 模型与 External System 导入接口；CMake 插件导入工程/目标并产出 `compile_commands.json` 喂 clangd；Project View 按工程模型组织；工程级设置 | 打开真实 CMake 工程：Module/目标/源文件识别正确；clangd 使用生成的编译数据库工作；工程配置持久化；不改核心换一个非 CMake 项目也能打开 | 完整 CMake 语法模型、Gradle/Maven（后续插件） |
+| **P5 运行/调试/测试 + VCS + 第二产品验证** | Run Configuration/Execution/Console 框架 + 进程管理；DAP 调试适配器接入（断点/栈/变量/单步）；Test Runner 框架；VCS 抽象 + Git 插件 + 差异/合并；产品包/主题边界；发布前再做去 CLion 化、示例 IDE 品牌化 | 一例真实工程可配置运行、控制台输出、断点调试；Git 状态/变更/差异；第二个最小 IDE 产品不改核心即可组装；发布前替换 CLion 品牌资产 | 插件市场/热加载/远程协作/远程开发 |
+
+（P1 的具体子切片——如 crate 拆分、Service/EP 类型签名、假插件验收清单——在 P1 计划文档里定；本表是范围与顺序的唯一出处。）
+
+### 1.5 与旧计划（CLion 外壳）的关系
+
+- 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。
+- 旧计划中「之后不在第一版排期」的编辑器+clangd、工程模型（CMake）、插件宿主，现已升为平台主线 P2–P5。
+- 旧计划里以 CLion 像素/文案/令牌为目标的取证记录继续有效，但只服务参考产品层；平台内核的目标/验收以 §1 为准。
 
 ## 2. 参照来源与许可边界
 
-**布局的唯一出处是用户屏幕上的 CLion（2026-12-14 定）。** 凡本文件与 CLion 实际界面冲突，以 CLion 为准改本文件。
+**（2026-12-17 起适用范围收窄到参考产品层）布局的唯一出处是用户屏幕上的 CLion（2026-12-14 定）。** 凡参考产品/CLion 外壳与本文件冲突，以 CLion 实际界面为准改本文件；**平台内核**（应用/工程/插件/设置/后台任务/语言等）的参照与验收以 §1 和 [功能调查报告](docs/2026-12-17-intellij-platform-functional-survey.md) 为准，不靠 CLion 截图取数。
 
 | 层 | 参照物 | 搬什么 | 能搬代码吗 |
 | --- | --- | --- | --- |
@@ -22,7 +128,7 @@
 | 实现写法 | gpui-kit `examples/dock/src/main.rs`、`crates/story/src/stories/dock_story.rs` | 逐行参照：建区 + 皮肤、`set_center`/`set_dock`/`set_dock_size`、`panel_handle` + 名称注册、布局 JSON 持久化、浮层与通知。**建区这一条自切片 6 起改了**：例子里的 `DockSkin::dock_area` 把库自己的皮肤直接当渲染器装上，顶不掉面板头，所以本项目手工 `DockSkin::new` + `DockArea::new(..).with_renderer(..)` 包一层（§2.5 第 10 档）。gpui-kit 走本机路径依赖，读的源码和编出来的二进制是同一份 | ✅ 同语言同库，Apache-2.0 |
 | 结构参考 | OpenIDEA `src/workbench/*`（本机克隆 `programs/_openidea_sdk`） | 降级为次要参考：只在 CLion 看不到的内部结构（面板注册表、插件 ABI、工程色算法）上参考它的做法 | ❌ React+TS，落不进 Rust GPUI |
 
-一句话：**布局照 CLion，代码写 gpui-kit，OpenIDEA 只当内部结构的旁证。** 没有一行从外部 IDE 源码搬过来。
+一句话：**CLion 参考产品的布局照 CLion，代码写 gpui-kit，OpenIDEA 只当内部结构的旁证；平台内核的目标/路线见 §1。** 没有一行从外部 IDE 源码搬过来。
 
 ### 2.1 CLion 布局对照清单（M3 起的验收基准）
 
@@ -1074,6 +1180,8 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 
 每个里程碑必须自带"不做什么"，防止范围自己长。
 
+> **2026-12-17 平台化改版**：以下 M1–M5 是 CLion 参考产品外壳的已完成/历史里程碑，保留为资产依据；新的平台路线 P0–P5 见 §1.4，冲突时以 §1 为准。
+
 ### M1 骨架 — ✅ 完成（2026-12-14）
 
 - 范围：`main.rs` + `app.rs`，TitleBar 窗口选项，gpui-kit 走本机路径依赖。
@@ -1390,9 +1498,14 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 - **刷新档位裁定（2026-12-16）**：呈现是状态的**纯函数**，状态变更即重算；不译平台的 `UpdateSession` / fast track 预算 / `cancelAllUpdates`（gpui 单线程，无 EDT 阻塞问题）。代价：`update` 必须是 O(1)，慢数据一律走"预先算好再登记"，不许在呈现里查。
 - **键位裁定（2026-12-16）**：集中一份 `src/action/keymap.rs` 表（从 `$default.xml` 421 项里只挑已实现的），派发仍走 `cx.bind_keys`，显示按动作 id 反查。可编辑键位方案（平台是 `<config>/keymaps/<名>.xml` 差量）不在第一期。
 
-### 之后 — 不在第一版排期
+### 之后 — 已升为平台主线（2026-12-17 改版）
 
-编辑器 + clangd、工程模型（CMake 解析与目标列表）、插件宿主（对齐 OpenIDEA 的 WIT ABI）。
+原「不在第一版排期」的编辑器 + clangd、工程模型（CMake 解析与目标列表）、插件宿主，现已升为平台主线：
+
+- 编辑器/语言：LSP + Tree-sitter + 平台模型（§1.2 D-P2，P3）；
+- 工程模型/CMake 导入：P4；
+- 插件宿主：P1 编译期内核 + 通用 EP/服务；外部插件未来走进程外 Extension Host（§1.2 D-P1，P5 后按需）；
+- 全部范围与验收见 §1.4 P 系列。
 
 ## 4. 已知缺口与风险
 
@@ -1408,6 +1521,11 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | M5 库侧差形：组级置灰不显 | kit 只接叶子 `MenuItem::Action` 的 `disabled`（`popup_menu.rs:895-908`，那一格 `:907`）；`submenu()` 写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`；顶层 `app_menu_bar.rs` 全文 0 次 `disabled` ⇒ spec §1/§5 的"空组置灰"在 11·6 收官时只兑现"不消失"。**已由 11·5 复审官真窗口取色实证**（RGB 和恒 489 vs 637/750），不是推断。内核 `Node::Submenu.enabled`/`rules::group_enabled` 照留，载体不投影组级灰——**11·7 用户裁定 C 接受组不灰，已结案**（spec §9 待决项 2 与 §12） | 验收口径改为"空组保留但不置灰"：`carrier` 把顶层 `Menu.disabled` 与嵌套 `MenuItem::Submenu.disabled` 写死 `false`，删掉两格死写入（改库违反只读、自绘要整条替换 `AppMenuBar`，两条都不走）。今天 12 组全有内容，画面看不出差异 ⇒ 不是现行 bug |
 | 新建会话图标（缺口 16） | 真值图 x1543..1554 是 12×14 圆角外框 + 内部渐变芯的图标；本机 CLion/IDEA 的 air-plugin 只有 `icons/queue/newChat_dark.svg`（两个对话气泡） | 已按字节提取该最近资产先用，不自行绘制；等插件升级或找到 jar 出处后改 `extract-platform-icons.py` 表重跑（§2.5 第 16 档 D2） |
 | M5 抄表可信度 | `catalog.rs` 里 **14 处** `unverified:` 前缀（12·4 重数，11·6 原记 28）：四处已在 12·4 逐条对着描述符/jar 复核并钉到真 id（`NewElementMenu`/`CMake.CreateLists`/`LocalHistory`/`SaveFileAsTemplate`），剩余带前缀的动作 id 只剩 10 个占位组共用的合成行 `unverified:整组待抄`（平台无此 action，无 id 可钉），其余为注释里的机制说明。12 组中只有 File（实测清单）与 Window（注册表现算）有真内容，其余 **10 组**是 `placeholder` 空壳。`Presentation.java` **已于 11·6 在 clone HEAD `7f5226889` 取到并逐行验真**（先前记的"partial clone HEAD 取不到"是取证路径写错——克隆在 keyide 仓库之外的 `_ref/`，不是上游缺文件）⇒ 该文件的两处行号不再是待复核项；`searchable` 子项仍是推测，但理由与它无关（见 spec §11 第二条） | 这批行一律建成 `Stub`（恒灰、不派发），错一个 id 的代价是"将来实现对不上"而非"现在崩"。补抄与复核排后续切片，逐组进行时顺手摘 `unverified:` 前缀 |
+| 平台范围/工期 | IntelliJ Platform `platform/` 有 192 个模块、约 3.5 万个 Kotlin/Java 文件；全量对齐是多年工程 | 按 §1.4 P0–P5 只建最小平台内核 + LSP/Tree-sitter 路线，不搬 Swing/PSI；P1/P2 先做，P3+ 开工前按实际调整并先改 §1；假插件/示例插件只用于验证扩展点，不当作产品交付 |
+| 插件契约与隔离 | P1 编译期插件无运行时隔离，插件崩溃可拖垮 IDE；公开 API 一旦被外部依赖就需要稳定承诺 | 扩展点用窄接口 + 数据对象，不暴露 `App`/`Window`/GPUI `Entity`；内置插件与 CLion 参考产品都走同一入口；第三方隔离留给未来进程外 Extension Host；不做 dylib 通用 ABI |
+| 后台任务取消与测试 | GPUI `Task` 是协作式取消（drop 仅在 await 点生效），长同步循环不检查取消就停不下来 | 统一走 `TaskService`：CancelToken + generation + 分片检查点；进度节流（50–100ms/批量）；用 GPUI test scheduler 虚拟 timer 验证取消/过期/竞态，不用 sleep/墙钟断言；禁自建 `std::thread` 池/tokio/rayon |
+| 外部依赖与语言服务器 | P3 需引入 Tree-sitter/LSP 客户端相关 crate；语言服务器（clangd/rust-analyzer 等）来自用户环境，平台不内置二进制 | 引入新依赖前证明必要性并核对许可/体积/维护状态；无服务器时必须能靠 Tree-sitter/纯文本降级；服务器进程管理/重启/日志纳入 TaskService 与 Readiness |
+| 外观冻结与回归 | 平台改造容易顺手动到标题栏/主题/图标/CLion 常量，违背「现阶段不改外观」 | 现有 `chrome/`、`theme/`、`clion-islands-dark.json`、CLion 图标与 `TITLE_PROJECT` 保持原样；每片跑现有 189 项测试 + 外观基线核对；去 CLion 化/品牌替换只在发布前单独切片 |
 
 ## 5. 进度记录
 
@@ -1448,6 +1566,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-16 | **M4 切片 13（标题栏三态 + Islands 渐变 + 自绘窗口按钮）完成**：见 §2.5 第 16 档。落地：`theme::TitleBar`（45 键，`RecentProject.*` / `MainToolbar.*` / `TitlePane.*` / `keyide.title-bar.*`）、`keyide.chrome.title-bar-height` 43→40（平台常量 + 三张新图；旧实测作废）、`src/chrome/title_bar.rs` 重写为三态（`Hamburger` / `Merged` 挂现有 `AppMenuBar` / `Home` 无工程）+ `title_bar/gradient.rs`（移植 `IslandsGradientPainter` + Floyd–Steinberg，标准库最小 PNG 编码器，未加 `image` 依赖）+ `title_bar/widgets.rs`（按钮/组合/头像渐变/分裂按钮/窗口按钮）；`workspace.rs` 传截图占位常量 `keyide/main/dev/Run keyide`。图标：`tools/extract-platform-icons.py` 扩 16 个 jar 条目 + `expui/run/widget/build_dark.svg` + CLion/IDEA 16×16 小产品图标（`svg-small`，不是 bin 下 64×64 彩色版），删除未用的 `productLogo.svg`；单色图标走 `Icon::data` 掩模染令牌色、多色 logo 走 `img(ImageFormat::Svg)`。验证：`fmt --check` / `clippy --all-targets -D warnings` / **188 项单测全绿（+8）**；headless 渲染测试锁住三态栏宽 1384、高 40、窗口关闭钮 47 宽贴右缘（曾抓到合并态 min-content 把 `#bar` 撑到 1449 的回归，改为 `TitleBar::relative` + 内容层 `absolute` 吃满栏宽 + `overflow_hidden` 修复）；实机 grab（`.scratch/titlebar-final-open.png`、`titlebar-home.png`、`titlebar-merged6.png`）：打开态渐变 row0 抽样与真值差 ≤1 LSB，左簇 logo x12..27 / ☰ x51..66 / 头像 x93..112 y11..30 / keyide y15..27 / 分支 ink x203..213 y14..27 命中，右簇相对右缘 1–2px；Home 蓝框 IJ 小标 + 绿渐变 + 房子/文字命中（AI 留空）；Merged 在 1384 宽裁剪多余菜单但右簇与窗口按钮不被顶出。偏差 D1 字体 advance 宽 3–6px、D2 新建会话图标（air-plugin newChat_dark 是气泡，真值是圆角窗口；登记缺口 16）、D3 合并态用 kit AppMenuBar（无压缩、无 CLion 30 高 hover 盒）、D4 Home AI 暂缓、D5 抖动 ±1 LSB、D6 窗口按钮 hover 未实测统一用 TitlePane hover 色，全部记在 §2.5 第 16 档 |
 | 2026-12-17 | **M4 切片 13b（☰ 汉堡展开菜单交互）完成**：按用户截图 + 平台 `ExpandableMenu.kt` / `MainMenuButton.kt` / `MainMenuWithButton.kt` 语义补齐：`ToggleMainMenu` 动作由 ☰ 触发（`titlebar-menu` 的 `on_mouse_down` 派发），`Workspace` 消费并切换 `action::expanded_menu::ExpandedMenu`；展开态覆盖层从 x44（logo 右 + 16）盖到窗口右缘——自绘菜单条（透明底透出标题栏同一张渐变图，12 项 30 高/圆角 8/内缩 6，面板宽 633、右 1px 边 + 12px 附加，与平台 `HeaderColorfulPanel` 同构）＋ 60% header 底色遮罩（`ExpandableMenu.ALPHA`）压暗右簇；点击 ☰ 自动打开第一组 `文件(F)`（`getItemToSelect()=0`），`PopupMenu` 落在菜单项左缘/下缘 y35；悬停别组切菜单、点外部/Esc/选中项经 `PopupMenu` dismiss 链收起回汉堡态（用 `defer_in` 防切换误收，对齐平台 invokeLater）；关闭时把焦点还给原 focus handle。配套：渐变模块从 `chrome/title_bar/gradient.rs` 挪到 `theme/gradient.rs` 供覆盖层面板复用；新增令牌 `menu-item-padding-x=6` / `menu-panel-extra=12`（`TitleBar` 47 键）；GPUI `anchored()` InPlace 在本组合里给 `(0,0)`（弹层被 `.snap_to_window_with_margin(8)` 吸到左上角），所以弹层改用 `.position(popup_origin)`：x 由每个菜单项里的 `canvas` prepaint 记下左缘（首帧自动开 File 用面板左缘 44 兜底），y=(40+30)/2=35；kit `PopupMenu` 用 `GlobalState::app_menus()` 快照递归构造子菜单。验证：headless 用例 `clicking_the_hamburger_expands_the_menu_and_opens_file` 覆盖模拟点 ☰ → 展开且 selected=0/popup=(44,35) → 悬停切到第 2 组 popup x≈95.5 → 点遮罩关闭；实机抓图 `.scratch/exp-4.png`（点 ☰ 后：菜单条 + File 弹层 + 右簇 60% 压暗，形状与用户截图一致）、`.scratch/exp-5.png`（点外部后恢复汉堡工具栏）。偏差记入 §2.5 第 16 档 D3/D7（合并态仍用 AppMenuBar；下拉弹层皮肤走 kit 深色主题）。**189 项单测**；`fmt --check` / `clippy --all-targets -D warnings` 全绿 |
 | 2026-12-17 | **汉堡展开菜单缩到原生尺寸（用户截图对拍）完成**：用户 1384 真值图 `user-exp-native.png` 对比我方 `user-exp-ours.png`：原生菜单标题墨高 12px、墨宽 37px，12 项墨迹 x50..664，我方用基准 13px 时墨高 13/宽 41、墨迹到 x703，多占 ~40px 且把 `dev` 整个盖掉。修：`TitleBar` 新增 `keyide.title-bar.menu-font-size=12`（`ExpandedMenu` 菜单项改读该令牌，48 键）；`keyide.title-bar.menu-panel-extra` 12→0（偏差 D8：平台 `HeaderColorfulPanel` 加 12，但本仓右簇含新建会话按钮，+12 时面板右缘 x684 盖住 x675 起的 `dev`，取 0 右缘 x672 完整露出）。实机抓图 `.scratch/font12-extra0-open.png`：12 项亮墨迹 x50..663（原生 50..664）、墨高 12 行（原生 12）、hover 盒约 51 宽；`dev`/`Run keyide`/锤子/▶/调试/⋮/新建会话/搜索/设置/窗口按钮全部可见；File 弹层仍 x≈44、y35，悬停切组/遮罩关闭逻辑不变。headless 用例 `clicking_the_hamburger_expands_the_menu_and_opens_file` 同步更新第 2 组弹层 x≈92（12px 下）。**189 项单测** + `fmt --check` + `clippy --all-targets -D warnings` 全绿 |
+| 2026-12-17 | **平台化改版（P0）完成**：用户确认设计目标改为 IntelliJ Platform 式通用 IDE 基础设施——CLion 降为第一个参考产品/产品包，**现阶段冻结外观**，最终要真实文件夹 + 真实生产力，验证可用示例/假插件。调查落 [docs/2026-12-17-intellij-platform-functional-survey.md](docs/2026-12-17-intellij-platform-functional-survey.md)（IntelliJ 13 域 vs keyide：4 个有雏形/部分、9 个未起步、0 个平台级完备）。三项技术路线经用户确认写入 §1.2：D-P1 插件先做编译期 Rust 内核 + 通用扩展点/服务/描述符（未来第三方走进程外 Extension Host；不做 dylib 通用 ABI）；D-P2 语言智能 C 方案（LSP 为主 + Tree-sitter 本地语法层 + 平台自有 VFS/工程/文档/文件索引；构建走 External System/CMake，调试走 DAP）；D-P3 GPUI 后台任务用平台 TaskService（前台持有 Entity、后台 `background_spawn` 纯数据快照、CancelToken+generation、节流 ProgressSink、工程级 Readiness，替代 IntelliJ 全局 dumb mode；不照搬 EDT/读写锁）。§1 重写为目标/边界/技术裁定/资产归属/P0–P5 切片；§2 视觉取证规则收窄到参考产品层；旧 M1–M5 标为参考产品外壳历史底座。P1 先做平台内核 + 假插件验证（工具窗口/动作/设置页/后台任务），P2 做真实文件夹最小闭环（VFS/工程模型/真实树/Document 编辑器打开编辑保存/多标签）。**未改生产代码与外观** |
 
 ### 切片 8c 编辑区表面（2026-12-15）
 

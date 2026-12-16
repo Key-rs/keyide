@@ -1,7 +1,7 @@
 # IntelliJ Platform 功能调查与 keyide 现状对比
 
 日期：2026-12-17
-状态：调查报告（未改 `PLAN.md`，未改代码）
+状态：调查报告（2026-12-17 结论已写入 `PLAN.md` §1 并定案；调查时未改代码）
 范围：功能性调查。回答「IntelliJ Platform 作为 IDE 基础设施实现了哪些功能」以及「keyide 现在有什么、差什么」；不展开逐 API 移植设计。
 
 ## 0. 结论摘要
@@ -378,10 +378,10 @@
 
 - 规模：`src/` 39 个 Rust 文件、12,013 行；189 项单测全绿（`fmt --check` / `clippy --all-targets -D warnings` / `cargo test`）。
 - 现状入口：`src/main.rs`、`src/app.rs`、`src/workspace.rs`、`src/plugin/mod.rs`、`src/plugins/`、`src/dock/panels.rs`、`src/dock/editor.rs`、`src/dock/tree.rs`、`src/dock/persistence.rs`、`src/action/mod.rs`、`src/action/catalog.rs`、`src/action/keymap.rs`、`src/action/carrier.rs`、`src/action/expanded_menu.rs`、`src/action/palette.rs`、`src/theme/mod.rs`、`src/theme/resolve.rs`、`src/theme/loader.rs`、`src/chrome/title_bar.rs`、`src/chrome/rail.rs`、`src/chrome/status_bar.rs`。
-- 计划与设计记录：`PLAN.md` §1（目标与边界）、§2.2.1（分层规则）、§2.5（UI 真值与偏差）、§4（缺口）、§5（切片进度）；`docs/2026-12-15-plugin-architecture-design.md`（第一层原生贡献点）；`docs/2026-12-16-m5-action-layer-design.md`（动作层）。
+- 计划与设计记录：`PLAN.md` §1（2026-12-17 平台化改版：平台目标/技术裁定 D-P1–D-P4/P0–P5 切片）、§2.2.1（分层规则）、§2.5（UI 真值与偏差）、§4（缺口）、§5（切片进度）；`docs/2026-12-15-plugin-architecture-design.md`（第一层原生贡献点）；`docs/2026-12-16-m5-action-layer-design.md`（动作层）。
 
 **本次调查的明确限制**
 
 - IntelliJ 侧只覆盖开源 `platform/` API/实现与官方文档；JetBrains 闭源产品（CLion 的 C/C++ 语言支持、CMake 插件等）和 bundled plugins 未在本次 clone 范围内逐文件核对。
 - 「功能域」与状态标记是本文的分析工具，不是 JetBrains 官方分类；文件数/行数只用于量级参考，不代表工作量估算。
-- 本文没有修改 `PLAN.md` 的目标/范围，也没有修改任何代码或令牌；平台边界、插件模型与路线需用户拍板后再写入计划。
+- 本文于 2026-12-17 调查时未修改 `PLAN.md` 或任何代码/令牌；同日用户确认路线后，结论已写入 `PLAN.md` §1（D-P1 插件内核/进程外方向、D-P2 语言 C 方案、D-P3 GPUI TaskService、D-P4 外观冻结/产品边界、P0–P5 切片）。
