@@ -55,7 +55,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 
 - `dock/` 不得依赖 `workspace.rs` 或 `chrome/`；它只认 gpui-kit 的类型和自己的面板。
 - `action/` 只读 dock/plugin 两个面，共三类东西：`plugin::Registry`（视图组的成员来源）、`dock::FocusToolWindow`（键位派发目标），以及 `catalog.rs:126,132` 给两条 `kit:` 纯键位行垫的 kit 停靠区动作类型 `gpui_kit::component::dock::{ClosePanel, ToggleZoom}`（11·6 更正：原句只列前两样，漏了这第三类——它们不是菜单部件，故不触发下面那条 grep 口径，但确实是一个 kit 依赖面；12·5 重核行号：12·4 表体下移前为 `:114,120`）。不得依赖 `chrome/`、`workspace.rs`，也不得反向要求它们为动作系统改布局——内核换载体不该动壳。
-- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 一个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`）。`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` / `search.rs` / `palette.rs` 九个文件零菜单**导入与构造**（12·5：`search.rs`/`palette.rs` 随切片 12 入列；`palette.rs` 吃的是 kit 命令面板组件 `component::command::{Command, CommandItem, CommandState}`，不属菜单部件词汇——校验口径补一条：`CommandState` 只许出现在 `palette.rs`。注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这九个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
+- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 一个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`）。`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` / `search.rs` / `palette.rs` 九个文件零菜单**导入与构造**（12·5：`search.rs`/`palette.rs` 随切片 12 入列；`palette.rs` 吃的是 kit 命令面板组件 `component::command::{Command, CommandItem, CommandState}`，不属菜单部件词汇——校验口径补一条：`CommandState` 的**类型引用**只许出现在 `palette.rs`（别的文件注释里提到这个名字不算，同下面那条豁免）。注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这九个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
 - `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与路径。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。
   同一个 Action 允许多个入口（快捷键与竖条按钮），但处理逻辑只写一处。
@@ -201,7 +201,7 @@ cargo check
 | 2026-12-14 | 取数顺序钉死：CLion 自带 jar → 克隆的 IntelliJ platform 源码 → 运行时 UIA 实测 | 前两步静态、可复现、不打扰用户；实测要激活 CLion 窗口抢焦点，只在前面都取不到时才做（PLAN §2.5） |
 | 2026-12-14 | 快捷键对齐 JetBrains 的 Windows 默认 keymap，不抄 OpenIDEA 的键位表 | OpenIDEA 的 keymap 是 React 侧自定义的；用户手上的肌肉记忆来自 CLion |
 | 2026-12-14 | 面包屑移出壳语义，工程标签色并入工程模型 | 已核实 breadcrumb 在 OpenIDEA 里只是编辑器层 `navigate.navigationBar`（`when: "projectOpen"`）；颜色槽的着色对象是工程实体 |
-| 2026-12-14 | `app::init` 在 `gpui_kit::init` 之后显式 `Theme::change(Dark)` | 组件库的 `init` 硬写 Light（`crates/component/src/theme/mod.rs:36-42`）；不翻这一层整窗白底，`theme::rail` 的深色令牌成了画面里唯一的深色块 |
+| 2026-12-14 | `app::init` 在 `gpui_kit::init` 之后显式 `Theme::change(Dark)` | 组件库的 `init` 硬写 Light（`crates/component/src/theme/mod.rs:36-42`，随 v1.0.0）；不翻这一层整窗白底，`theme::rail` 的深色令牌成了画面里唯一的深色块 |
 | 2026-12-14 | 新建 `assets.rs`：`icon_assets!` 内嵌自用图标，`AppAssets` 合并后回退组件包 | 默认 `Assets` 只嵌 `default-icons.txt` 的 107 条，缺图**不报错只留空位**；`with_assets` 是唯一的注入口，README 也确认全量 `AllAssets` 要多付 1 MiB |
 | 2026-12-14 | 根视图带 `FocusHandle` 并在建窗时补一次 `window.focus` | 无焦点时 `dispatch_action` 只走 dispatch tree 的根，后代 div 的 `on_action` 收不到；`App::on_action` 的回调拿不到 `&mut Window`，而 `toggle_dock`/`reveal` 必须要 window |
 | 2026-12-14 | 第 4 档实测先用截图量像素，UIA 语义档挂起 | 量尺寸不需要语义边界，且不抢用户焦点；代价是"这块像素属于哪个控件"只能看图认，已作为缺口 5 登记进 PLAN §2.5 |
