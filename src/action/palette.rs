@@ -238,7 +238,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_query_change_rerenders_the_rows(cx: &mut TestAppContext) {
         // 查询只该改行集："终端"恰好命中一条——`src/plugins/terminal.rs:18` 的 title 逐字
-        // 就叫"终端"，其余 27 条的标题与组名都不含该串；"/" 是命令前缀（裁定 R3），
+        // 就叫"终端"，其余 28 条的标题与组名都不含该串；"/" 是命令前缀（裁定 R3），
         // 内核直接交空集。
         let (palette, cx) = open_palette(cx);
         cx.update(|window, cx| {
