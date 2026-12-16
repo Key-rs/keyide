@@ -4,6 +4,7 @@
 //! ExtensionRegistry、SettingsStore 与 TaskService。`Project` 同样是句柄：持有子
 //! Disposer、自己的 services / bus / settings / readiness，并随 Application 关闭级联释放。
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -15,6 +16,7 @@ use crate::readiness::ReadinessTracker;
 use crate::services::ServiceContainer;
 use crate::settings::SettingsStore;
 use crate::tasks::TaskService;
+use crate::vfs::VfsService;
 
 #[derive(Clone)]
 pub struct Application {
@@ -88,7 +90,21 @@ impl Application {
 
     /// 打开一个工程作用域。工程状态/设置目录为 `config_dir/projects/<sanitized name>/settings`。
     pub fn open_project(&self, name: impl Into<String>) -> Project {
-        let name = name.into();
+        self.open_project_inner(name.into(), None)
+    }
+
+    /// 打开一个真实文件夹作为单文件夹工程（P2 最小工程模型：一个内容根 = 文件夹）。
+    pub fn open_folder(&self, path: &Path) -> Result<Project, ProjectError> {
+        let root = normalize_folder(path)?;
+        let name = root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| root.to_string_lossy().into_owned());
+        Ok(self.open_project_inner(name, Some(root)))
+    }
+
+    fn open_project_inner(&self, name: String, root: Option<PathBuf>) -> Project {
         let dir_name = project_dir_name(&name);
         let disposer = self.inner.disposer.create_child();
         let services = ServiceContainer::new(disposer.clone());
@@ -99,15 +115,19 @@ impl Application {
                 .join(dir_name)
                 .join("settings"),
         );
+        let bus = MessageBus::new();
+        let vfs = VfsService::new(bus.clone());
         Project {
             inner: Rc::new(ProjectInner {
                 application: self.clone(),
                 name,
+                root,
                 disposer,
                 services,
-                bus: MessageBus::new(),
+                bus,
                 settings,
                 readiness: ReadinessTracker::new(),
+                vfs,
             }),
         }
     }
@@ -130,11 +150,13 @@ pub struct Project {
 struct ProjectInner {
     application: Application,
     name: String,
+    root: Option<PathBuf>,
     disposer: Rc<Disposer>,
     services: ServiceContainer,
     bus: MessageBus,
     settings: SettingsStore,
     readiness: ReadinessTracker,
+    vfs: VfsService,
 }
 
 impl Project {
@@ -144,6 +166,19 @@ impl Project {
 
     pub fn name(&self) -> &str {
         &self.inner.name
+    }
+
+    /// 单文件夹工程的根目录；`open_project(name)` 创建的占位工程没有根。
+    pub fn root(&self) -> Option<&Path> {
+        self.inner.root.as_deref()
+    }
+
+    pub fn is_folder(&self) -> bool {
+        self.inner.root.is_some()
+    }
+
+    pub fn vfs(&self) -> &VfsService {
+        &self.inner.vfs
     }
 
     pub fn disposer(&self) -> &Rc<Disposer> {
@@ -173,6 +208,51 @@ impl Project {
     pub fn dispose(&self) {
         self.inner.disposer.dispose();
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectError {
+    NotFound(PathBuf),
+    NotDirectory(PathBuf),
+    Io { path: PathBuf, message: String },
+}
+
+impl fmt::Display for ProjectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound(path) => write!(f, "文件夹不存在: {}", path.display()),
+            Self::NotDirectory(path) => write!(f, "不是文件夹: {}", path.display()),
+            Self::Io { path, message } => write!(f, "读取文件夹失败 {}: {message}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for ProjectError {}
+
+fn normalize_folder(path: &Path) -> Result<PathBuf, ProjectError> {
+    let metadata = std::fs::metadata(path).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => ProjectError::NotFound(path.to_path_buf()),
+        _ => ProjectError::Io {
+            path: path.to_path_buf(),
+            message: err.to_string(),
+        },
+    })?;
+    if !metadata.is_dir() {
+        return Err(ProjectError::NotDirectory(path.to_path_buf()));
+    }
+    let canonical = std::fs::canonicalize(path).map_err(|err| ProjectError::Io {
+        path: path.to_path_buf(),
+        message: err.to_string(),
+    })?;
+    #[cfg(windows)]
+    {
+        if let Some(text) = canonical.to_str()
+            && let Some(stripped) = text.strip_prefix(r"\\?\")
+        {
+            return Ok(PathBuf::from(stripped));
+        }
+    }
+    Ok(canonical)
 }
 
 fn project_dir_name(name: &str) -> String {
@@ -264,6 +344,37 @@ mod tests {
         project.services().register(9u32);
         assert_eq!(*project.services().get::<u32>().expect("工程服务"), 9);
         assert_eq!(*app.services().get::<u32>().expect("应用服务"), 7);
+    }
+
+    #[test]
+    fn open_folder_sets_root_name_and_vfs_and_rejects_invalid_paths() {
+        let base = temp_root("folder");
+        let folder = base.join("real-project");
+        std::fs::create_dir_all(&folder).expect("建工程目录");
+        let file = folder.join("note.txt");
+        std::fs::write(&file, "hello").expect("写样例文件");
+
+        let app = Application::new(base.join("config"));
+        let project = app.open_folder(&folder).expect("打开文件夹");
+        assert_eq!(project.name(), "real-project");
+        assert!(project.is_folder());
+        let root = project.root().expect("有根目录");
+        assert!(root.is_dir());
+        assert_eq!(
+            root.file_name().and_then(|name| name.to_str()),
+            Some("real-project")
+        );
+        assert_eq!(project.vfs().read_text(&file).expect("VFS 读取"), "hello");
+
+        assert!(matches!(
+            app.open_folder(&base.join("missing")),
+            Err(ProjectError::NotFound(_))
+        ));
+        assert!(matches!(
+            app.open_folder(&file),
+            Err(ProjectError::NotDirectory(_))
+        ));
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]

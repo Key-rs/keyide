@@ -83,11 +83,18 @@ pub struct TaskInfo {
 impl TaskInfo {
     pub fn outcome(&self) -> Option<TaskOutcome> {
         match &self.status {
-            TaskStatus::Done => Some(TaskOutcome::Done),
-            TaskStatus::Cancelled => Some(TaskOutcome::Cancelled),
-            TaskStatus::Failed(message) => Some(TaskOutcome::Failed(message.clone())),
             TaskStatus::Queued | TaskStatus::Running => None,
+            status => Some(outcome_of(status)),
         }
+    }
+}
+
+fn outcome_of(status: &TaskStatus) -> TaskOutcome {
+    match status {
+        TaskStatus::Done => TaskOutcome::Done,
+        TaskStatus::Cancelled => TaskOutcome::Cancelled,
+        TaskStatus::Failed(message) => TaskOutcome::Failed(message.clone()),
+        TaskStatus::Queued | TaskStatus::Running => TaskOutcome::Cancelled,
     }
 }
 
@@ -172,6 +179,26 @@ impl TaskService {
         F: FnOnce(CancelToken, ProgressReporter) -> Fut,
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
     {
+        self.spawn_with_completion(cx, label, work, |_, _, _| {})
+    }
+
+    /// 同 [`TaskService::spawn`]，但完成时在前台调用 `on_complete`。
+    ///
+    /// 回调在结果槽取出前执行，`result` 为 `Some(&T)` 当且仅当任务成功；`outcome` 给出终态。
+    /// 回调可用来更新实体、释放工程 `ReadinessGuard` 等（运行在 GPUI 主线程）。
+    pub fn spawn_with_completion<T, F, Fut, C>(
+        &self,
+        cx: &App,
+        label: impl Into<String>,
+        work: F,
+        on_complete: C,
+    ) -> TaskHandle<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(CancelToken, ProgressReporter) -> Fut,
+        Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
+        C: FnOnce(&mut App, Option<&T>, &TaskOutcome) + 'static,
+    {
         let cancel = CancelToken::new();
         let progress = ProgressReporter::new();
         let id = self.inner.allocate(label.into(), progress.clone());
@@ -182,9 +209,10 @@ impl TaskService {
         let completion_cancel = cancel.clone();
         let result = Rc::new(RefCell::new(None));
         let result_slot = result.clone();
+        let async_app = cx.to_async();
         let completion = cx.foreground_executor().spawn(async move {
             inner.set_status(id, TaskStatus::Running);
-            let (outcome, status) = match background.await {
+            let (result, status) = match background.await {
                 Ok(_) if completion_cancel.is_cancelled() => {
                     (Err(TaskError::Cancelled), TaskStatus::Cancelled)
                 }
@@ -195,8 +223,10 @@ impl TaskService {
                     TaskStatus::Failed(message),
                 ),
             };
-            *result_slot.borrow_mut() = Some(outcome);
+            let outcome = outcome_of(&status);
             inner.finish(id, status);
+            async_app.update(|app| on_complete(app, result.as_ref().ok(), &outcome));
+            *result_slot.borrow_mut() = Some(result);
         });
 
         TaskHandle {
@@ -408,6 +438,35 @@ mod tests {
         let info = service.task(handle.id()).expect("记录");
         assert_eq!(info.status, TaskStatus::Failed("磁盘不可读".to_string()));
         assert_eq!(service.active_count(), 0);
+    }
+
+    #[gpui_kit::test]
+    fn a_completion_callback_runs_on_the_foreground_with_result_and_outcome(
+        cx: &mut TestAppContext,
+    ) {
+        use std::cell::RefCell;
+
+        type Seen = Rc<RefCell<Option<(Option<u32>, TaskOutcome)>>>;
+        let seen: Seen = Rc::new(RefCell::new(None));
+        let callback_seen = seen.clone();
+        let handle = cx.update(|cx| {
+            let service = TaskService::new();
+            service.spawn_with_completion(
+                cx,
+                "callback",
+                |_, _| async { Ok::<u32, TaskError>(42) },
+                move |_app, result, outcome| {
+                    *callback_seen.borrow_mut() = Some((result.copied(), outcome.clone()));
+                },
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            *seen.borrow(),
+            Some((Some(42), TaskOutcome::Done)),
+            "完成回调应看到成功结果与 Done 终态"
+        );
+        assert_eq!(handle.take_result(), Some(Ok(42)));
     }
 
     #[gpui_kit::test]
