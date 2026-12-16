@@ -125,6 +125,8 @@ pub struct TitleBar {
     pub toolbar_inset_left: Pixels,
     pub toolbar_top_pad: Pixels,
     pub combo_padding: Pixels,
+    pub menu_item_padding_x: Pixels,
+    pub menu_panel_extra: Pixels,
     pub combo_gap: Pixels,
     pub combo_icon_gap: Pixels,
     pub combo_chevron_gap: Pixels,
@@ -178,6 +180,8 @@ impl TitleBar {
         "keyide.title-bar.toolbar-inset-left",
         "keyide.title-bar.toolbar-top-pad",
         "keyide.title-bar.combo-padding",
+        "keyide.title-bar.menu-item-padding-x",
+        "keyide.title-bar.menu-panel-extra",
         "keyide.title-bar.combo-gap",
         "keyide.title-bar.combo-icon-gap",
         "keyide.title-bar.combo-chevron-gap",
@@ -641,6 +645,8 @@ fn parts(
             toolbar_inset_left: env.size(&maps, "keyide.title-bar.toolbar-inset-left")?,
             toolbar_top_pad: env.size(&maps, "keyide.title-bar.toolbar-top-pad")?,
             combo_padding: env.size(&maps, "keyide.title-bar.combo-padding")?,
+            menu_item_padding_x: env.size(&maps, "keyide.title-bar.menu-item-padding-x")?,
+            menu_panel_extra: env.size(&maps, "keyide.title-bar.menu-panel-extra")?,
             combo_gap: env.size(&maps, "keyide.title-bar.combo-gap")?,
             combo_icon_gap: env.size(&maps, "keyide.title-bar.combo-icon-gap")?,
             combo_chevron_gap: env.size(&maps, "keyide.title-bar.combo-chevron-gap")?,
@@ -874,6 +880,8 @@ mod tests {
                 "keyide.title-bar.toolbar-inset-left": "14",
                 "keyide.title-bar.toolbar-top-pad": "2",
                 "keyide.title-bar.combo-padding": "5",
+                "keyide.title-bar.menu-item-padding-x": "6",
+                "keyide.title-bar.menu-panel-extra": "12",
                 "keyide.title-bar.combo-gap": "14",
                 "keyide.title-bar.combo-icon-gap": "5",
                 "keyide.title-bar.combo-chevron-gap": "2",
@@ -995,6 +1003,8 @@ mod tests {
         "keyide.title-bar.toolbar-inset-left": "14",
         "keyide.title-bar.toolbar-top-pad": "2",
         "keyide.title-bar.combo-padding": "5",
+        "keyide.title-bar.menu-item-padding-x": "6",
+        "keyide.title-bar.menu-panel-extra": "12",
         "keyide.title-bar.combo-gap": "14",
         "keyide.title-bar.combo-icon-gap": "5",
         "keyide.title-bar.combo-chevron-gap": "2",
@@ -1232,6 +1242,8 @@ mod tests {
         assert_eq!(f32::from(bar.toolbar_inset_left), 14.0);
         assert_eq!(f32::from(bar.toolbar_top_pad), 2.0);
         assert_eq!(f32::from(bar.combo_padding), 5.0);
+        assert_eq!(f32::from(bar.menu_item_padding_x), 6.0);
+        assert_eq!(f32::from(bar.menu_panel_extra), 12.0);
         assert_eq!(f32::from(bar.combo_gap), 14.0);
         assert_eq!(f32::from(bar.combo_icon_gap), 5.0);
         assert_eq!(f32::from(bar.combo_chevron_gap), 2.0);

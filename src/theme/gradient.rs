@@ -16,7 +16,7 @@ const BLEND_V: f64 = 0.85;
 ///
 /// `fade_height` 是纵向淡出的分母（平台按 300 高生成，顶栏只取前 `bar_height` 行）；
 /// `right_width` 是 `RecentProject.MainToolbarGradient.width`（从中心往右淡回主色的长度）。
-pub(super) fn png(
+pub(crate) fn png(
     main: Hsla,
     center: Hsla,
     right_width: Pixels,
@@ -39,7 +39,7 @@ pub(super) fn png(
 
 /// 标题栏背景纹理的 `Image` 源。同一组字节得到同一个 `Image::id`，GPUI 的资产缓存因此复用，
 /// 不需要在渲染路径里另存缓存。
-pub(super) fn image(
+pub(crate) fn image(
     main: Hsla,
     center: Hsla,
     right_width: Pixels,

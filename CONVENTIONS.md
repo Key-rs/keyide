@@ -38,7 +38,8 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
       │   ├─ views.rs     视图组现算：窗口菜单成员由 `plugin::Registry` 生成（`Activate<Id去空格>ToolWindow` + mnemonic 优先排序），不写死。
       │   ├─ tree.rs      产出面：内核表 + 一个 `Place` ⇒ 一棵 `Vec<Node>`。**本文件不许出现 kit/gpui 的菜单类型**，图标与子菜单 id 都挂在 `Node` 上留给第二个载体。
       │   ├─ search.rs   面板打分内核（切片 12·1）：`Place::ActionSearch` 候选收集 + 平台打分/权重/比较器纯函数（spec §7 规则表）。只读消费 `tree()` 产出，零视图依赖、零状态。
-      │   ├─ carrier.rs   第一个消费者（常驻菜单栏）：`Vec<Node>` → kit `Menu` → `GlobalState` + `reload`。本目录唯一允许出现 kit **菜单部件**（`Menu` / `MenuItem` / `AppMenuBar` / `GlobalState`）的文件。
+      │   ├─ carrier.rs   第一个消费者（常驻菜单栏）：`Vec<Node>` → kit `Menu` → `GlobalState` + `reload`。本目录允许出现 kit **菜单部件**（`Menu` / `MenuItem` / `AppMenuBar` / `GlobalState`）的两个文件之一。
+      │   ├─ expanded_menu.rs 第二个菜单消费者（汉堡展开的 `ExpandableMenu`）：读 `GlobalState::app_menus()` 快照 → kit `PopupMenu`，自绘 CLion 形状的横向菜单条 + 60% 遮罩；☰ 点击展开并自动打开第一组，悬停切组、dismiss 链收起（PLAN §2.5 第 16 档）。
       │   └─ palette.rs  第二个消费者（命令面板，切片 12·2）：预排序候选喂 kit `CommandState` 并关掉库内过滤，绑 `Ctrl+Shift+A`（`GotoAction` 只当派发载体，确认后先关浮层再派发——决策记录 R1）。本目录唯一允许出现 kit 命令面板组件（`component::command`）的文件。
       └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action。
           ├─ chrome/    窗口装饰：标题栏、状态栏、边缘竖条。读停靠区实时状态画样式，开合走 dock 的动作，不自己拼布局。
@@ -55,7 +56,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 
 - `dock/` 不得依赖 `workspace.rs` 或 `chrome/`；它只认 gpui-kit 的类型和自己的面板。
 - `action/` 只读 dock/plugin 两个面，共三类东西：`plugin::Registry`（视图组的成员来源）、`dock::FocusToolWindow`（键位派发目标），以及 `catalog.rs:126,132` 给两条 `kit:` 纯键位行垫的 kit 停靠区动作类型 `gpui_kit::component::dock::{ClosePanel, ToggleZoom}`（11·6 更正：原句只列前两样，漏了这第三类——它们不是菜单部件，故不触发下面那条 grep 口径，但确实是一个 kit 依赖面；12·5 重核行号：12·4 表体下移前为 `:114,120`）。不得依赖 `chrome/`、`workspace.rs`，也不得反向要求它们为动作系统改布局——内核换载体不该动壳。
-- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 一个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`）。`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` / `search.rs` / `palette.rs` 九个文件零菜单**导入与构造**（12·5：`search.rs`/`palette.rs` 随切片 12 入列；`palette.rs` 吃的是 kit 命令面板组件 `component::command::{Command, CommandItem, CommandState}`，不属菜单部件词汇——校验口径补一条：`CommandState` 的**类型引用**只许出现在 `palette.rs`（别的文件注释里提到这个名字不算，同下面那条豁免）。注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这九个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
+- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 与 `expanded_menu.rs` 两个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`；切片 13b 起 `expanded_menu.rs` 是第二个消费者）。其余文件（`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` / `search.rs` / `palette.rs`）零菜单**导入与构造**（12·5：`search.rs`/`palette.rs` 随切片 12 入列；`palette.rs` 吃的是 kit 命令面板组件 `component::command::{Command, CommandItem, CommandState}`，不属菜单部件词汇——校验口径补一条：`CommandState` 的**类型引用**只许出现在 `palette.rs`（别的文件注释里提到这个名字不算，同下面那条豁免）。注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这九个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
 - `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与路径。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。
   同一个 Action 允许多个入口（快捷键与竖条按钮），但处理逻辑只写一处。
@@ -219,3 +220,4 @@ cargo check
 | 2026-12-16 | 组不置灰：`carrier` 对顶层 `Menu` 与嵌套 `MenuItem::Submenu` 一律投影 `disabled: false`，叶子照旧 `disabled: !enabled`（用户终审裁定 C，切片 11·7） | kit 的 `submenu()` 写死 `disabled: false`、转换处丢掉 `submenu.disabled`、顶层横条 0 次 `disabled`；写 `!enabled` 是"算得出、画不出"的死写入。改库违反只读约束、自绘要整条替换 `AppMenuBar`，都不值得 |
 | 2026-12-16 | 状态版本源用 gpui `Global` 广播：`ActionState`（递增 `revision`）+ `observe_global`（用户终审裁定 C"基础设施要建好"，切片 11·7） | 谁的状态变了谁 `bump`，载体不用轮询；`global_mut` 推通知且同轮同类型通知合并（`gpui-0.3.0` `src/app.rs:2818/:2379/:1039`）；`observe_global` 挂在实体上，漏装 `state::install` 会在首次 `bump` 时炸在明处 |
 | 2026-12-16 | 命令面板动作确认**先关浮层再派发**（裁定 R1，切片 12·2） | 浮层与 Workspace 视图子树是兄弟节点，浮层里的确认冒泡不到视图根的 `on_action`——原地派发等于静默丢弃；先关再派，目标动作统一由 Workspace 消费。后面所有宿主（SE 全量、弹出菜单）都要踩这条 |
+| 2026-12-17 | 汉堡展开菜单做成第二个菜单消费者 `action::expanded_menu`，下拉用 kit `PopupMenu` + 自绘菜单条 | 平台 `ExpandableMenu` 在 ☰ 点击时把 headerContent 换成「菜单条面板 + 60% 遮罩」并自动打开第一组；kit `AppMenuBar` 是静态快照且无打开指定菜单的 API，所以新增一个消费者文件读同一份 `GlobalState::app_menus()` 快照，内核与 `carrier` 零改动；渐变生成挪到 `theme::gradient` 让覆盖层复用同一张图。GPUI `anchored()` InPlace 的 bounds 在本组合里为 `(0,0)`（弹层被 `.snap_to_window_with_margin(8)` 吸到左上角），弹层改用 `.position(point(x,y))`，x 由菜单项 `canvas` prepaint 量到的左缘给出 |

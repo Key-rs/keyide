@@ -13,6 +13,7 @@ use gpui_kit::{
     linear_gradient,
 };
 
+use super::ToggleMainMenu;
 use crate::theme::TitleBar;
 
 // 产品 16×16 小图标（`svg-small`）：JetBrains 注册商标，仅作占位；对外发布前必须换成自绘资产（PLAN §2.3）。
@@ -149,8 +150,25 @@ fn initial(project: &str) -> String {
 }
 
 pub(super) fn hamburger(bar: &TitleBar) -> impl IntoElement {
-    pressable("titlebar-menu", bar)
+    let hover = bar.hover;
+    let pressed = bar.pressed;
+    div()
+        .id("titlebar-menu")
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
         .w(bar.button_size)
+        .h(bar.button_size)
+        .rounded(bar.button_radius)
+        .hover(|style| style.bg(hover))
+        .active(|style| style.bg(pressed))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(ToggleMainMenu), cx);
+        })
         .child(icon(WINDOWS_MENU, bar.icon_large, bar.icon))
 }
 

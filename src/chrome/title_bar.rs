@@ -5,8 +5,9 @@
 //! `tools/extract-platform-icons.py` 从本机安装包逐字节提取的 SVG（产品 logo 仅占位，
 //! 对外发布前必须换成自绘资产）。高度在调用点给：gpui-kit 的 `TitleBar` 写死 34，但末尾
 //! `refine_style` 盖得住，左边距同理置 0（左边距由 `logo-inset` 令牌自己算）。
+//! ☰ 的点击派发 [`ToggleMainMenu`]，由 `Workspace` 消费并切换 `action::expanded_menu`
+//! 的展开菜单覆盖层；`menu_overlay` 挂上时左簇隐藏、右簇留在 60% 遮罩下（平台 ExpandableMenu）。
 
-mod gradient;
 mod widgets;
 
 use std::sync::Arc;
@@ -16,14 +17,19 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Entity, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Styled as _,
-    StyledImage as _, div, img,
+    Action, AnyElement, App, Entity, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Styled as _, StyledImage as _, div, img,
 };
 
 use crate::theme;
 
 const HOME_TITLE: &str = "IntelliJ IDEA Home";
 const NEW_CHAT_TITLE: &str = "新建会话";
+
+/// 点 ☰：展开/收起顶部菜单面板（由 `Workspace` 消费，改 `ExpandedMenu` 状态）。
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = chrome, no_json)]
+pub struct ToggleMainMenu;
 
 /// 标题栏的三态。`project == None` 时强制按 [`TitleBarMode::Home`] 画。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,11 +52,14 @@ pub struct TitleBarProject<'a> {
     pub run_configuration: &'a str,
 }
 
-/// 画一整条标题栏。`menu_bar` 只在 [`TitleBarMode::Merged`] 挂到树上。
+/// 画一整条标题栏。`menu_bar` 只在 [`TitleBarMode::Merged`] 挂到树上；`menu_overlay` 是汉堡
+/// 展开态（`ExpandableMenu`）的覆盖层，从 logo 右侧 44 起盖满 headerContent，挂上时隐藏汉堡与
+/// 左簇工具控件、保留右簇在遮罩下（平台 ExpandableMenu 覆盖 headerContent 的同一形状）。
 pub fn title_bar(
     project: Option<TitleBarProject<'_>>,
     mode: TitleBarMode,
     menu_bar: Entity<AppMenuBar>,
+    menu_overlay: Option<AnyElement>,
     maximized: bool,
     cx: &App,
 ) -> impl IntoElement {
@@ -58,13 +67,15 @@ pub fn title_bar(
     let height = theme::chrome(cx).title_bar_height;
     let home = project.is_none();
     let mode = if home { TitleBarMode::Home } else { mode };
+    let expanded = menu_overlay.is_some();
+    let overlay_left = bar.logo_inset + bar.logo_size + bar.header_gap;
 
     let (center, left_width) = if home {
         (bar.home_gradient, bar.home_gradient_left)
     } else {
         (bar.open_gradient, bar.open_gradient_left)
     };
-    let image = gradient::image(
+    let image = theme::gradient::image(
         bar.background,
         center,
         bar.gradient_width,
@@ -130,29 +141,41 @@ pub fn title_bar(
                     .child(right_cluster(bar, project, home, maximized))
                 })
                 .when(mode != TitleBarMode::Merged, |this| {
-                    this.child(div().ml(bar.header_gap).child(widgets::hamburger(bar)))
-                        .child(
-                            div()
-                                .ml(bar.toolbar_inset_left)
-                                .h_full()
-                                .pt(bar.toolbar_top_pad)
-                                .flex()
-                                .items_center()
-                                .when(home, |this| {
-                                    this.child(widgets::home_combo(bar, HOME_TITLE))
-                                })
-                                .when(!home, |this| {
-                                    this.when_some(project, |this, project| {
-                                        this.child(widgets::project_combo(bar, project.name)).child(
-                                            div()
-                                                .ml(bar.combo_gap)
-                                                .child(widgets::branch_combo(bar, project.branch)),
-                                        )
+                    this.when(!expanded, |this| {
+                        this.child(div().ml(bar.header_gap).child(widgets::hamburger(bar)))
+                            .child(
+                                div()
+                                    .ml(bar.toolbar_inset_left)
+                                    .h_full()
+                                    .pt(bar.toolbar_top_pad)
+                                    .flex()
+                                    .items_center()
+                                    .when(home, |this| {
+                                        this.child(widgets::home_combo(bar, HOME_TITLE))
                                     })
-                                }),
-                        )
-                        .child(div().flex_1())
-                        .child(right_cluster(bar, project, home, maximized))
+                                    .when(!home, |this| {
+                                        this.when_some(project, |this, project| {
+                                            this.child(widgets::project_combo(bar, project.name))
+                                                .child(div().ml(bar.combo_gap).child(
+                                                    widgets::branch_combo(bar, project.branch),
+                                                ))
+                                        })
+                                    }),
+                            )
+                    })
+                    .child(div().flex_1())
+                    .child(right_cluster(bar, project, home, maximized))
+                })
+                .when_some(menu_overlay, |this, overlay| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(overlay_left)
+                            .right_0()
+                            .h_full()
+                            .child(overlay),
+                    )
                 }),
         )
 }
@@ -238,7 +261,7 @@ mod tests {
                 profile: "dev",
                 run_configuration: "Run keyide",
             });
-            title_bar(project, self.mode, self.menu.clone(), false, cx)
+            title_bar(project, self.mode, self.menu.clone(), None, false, cx)
         }
     }
 

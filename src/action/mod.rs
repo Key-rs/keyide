@@ -22,6 +22,7 @@ use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
 
 pub mod carrier;
 pub mod catalog;
+pub mod expanded_menu;
 pub mod keymap;
 pub mod palette;
 pub mod rules;

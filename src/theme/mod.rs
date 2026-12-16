@@ -4,6 +4,7 @@
 //! 一个主题一份 JSON，`colors` 段归 gpui-kit 读，`ide` 段归这里读，所以**加主题、改配色、调尺寸
 //! 都不必动 `src/` 里的任何一行**。装载入口是 `install`，取值入口是 `theme`。
 
+pub(crate) mod gradient;
 mod loader;
 mod resolve;
 mod schema;
@@ -236,6 +237,8 @@ mod tests {
         assert_eq!(f32::from(bar.toolbar_inset_left), 14.);
         assert_eq!(f32::from(bar.toolbar_top_pad), 2.);
         assert_eq!(f32::from(bar.combo_padding), 5.);
+        assert_eq!(f32::from(bar.menu_item_padding_x), 6.);
+        assert_eq!(f32::from(bar.menu_panel_extra), 12.);
         assert_eq!(f32::from(bar.combo_gap), 14.);
         assert_eq!(f32::from(bar.combo_icon_gap), 5.);
         assert_eq!(f32::from(bar.combo_chevron_gap), 2.);

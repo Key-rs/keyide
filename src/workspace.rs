@@ -16,8 +16,10 @@ use gpui_kit::{
     ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _, Task, Window, div,
 };
 
+use crate::action::expanded_menu::ExpandedMenu;
 use crate::action::palette;
 use crate::chrome;
+use crate::chrome::title_bar::ToggleMainMenu;
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
 
@@ -48,6 +50,9 @@ pub struct Workspace {
     /// `action::state` 的版本号重算；dock 的 `LayoutChanged` 是首个生产 bump 点
     /// （工具窗口开合会改面板集合，菜单快照得跟上）。
     app_menu_bar: Entity<AppMenuBar>,
+    /// 汉堡展开的顶部菜单（`ExpandableMenu`）：点 ☰ 后盖在标题栏 headerContent 上，
+    /// 自动打开第一组菜单，关闭后通知 `Workspace` 重画回汉堡态。
+    expanded_menu: Entity<ExpandedMenu>,
     /// 命令面板宿主（12·2）。平时不出现在树上，`GotoAction` 落下来才以对话框内容挂上。
     palette: Entity<palette::Palette>,
     last_saved: Option<DockAreaState>,
@@ -125,6 +130,11 @@ impl Workspace {
         // 订阅 `action::state`：之后谁 bump，快照就重算一次（订阅随窗口活，丢了等于不重算）。
         crate::action::carrier::watch(cx, &app_menu_bar).detach();
 
+        // 汉堡展开的菜单读同一份 `GlobalState::app_menus()` 快照；它自己收起时要让根视图
+        // 重画（否则标题栏还挂着覆盖层），所以挂一条 observe。
+        let expanded_menu = ExpandedMenu::new(cx);
+        cx.observe(&expanded_menu, |_, _, cx| cx.notify()).detach();
+
         // 命令面板只建不渲染：`Palette::open` 时才作为对话框内容挂上来。
         let palette = cx.new(|cx| palette::Palette::new(window, cx));
 
@@ -132,6 +142,7 @@ impl Workspace {
             focus_handle,
             dock_area,
             app_menu_bar,
+            expanded_menu,
             palette,
             last_saved: None,
             _save_task: None,
@@ -248,6 +259,18 @@ impl Workspace {
         });
     }
 
+    /// 点标题栏 ☰：切换展开菜单（第一组菜单会自动打开，见 `ExpandedMenu::toggle`）。
+    fn on_toggle_main_menu(
+        &mut self,
+        _: &ToggleMainMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.expanded_menu
+            .update(cx, |menu, cx| menu.toggle(window, cx));
+        cx.notify();
+    }
+
     /// 命令面板入口：`GotoAction` 不驮数据，落下来就开面板（动作与开窗分家的形状同
     /// `FocusToolWindow`——动作是载体，消费在 `Workspace`）。
     fn on_goto_action(
@@ -296,11 +319,17 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let menu_overlay = self
+            .expanded_menu
+            .read(cx)
+            .is_expanded()
+            .then(|| self.expanded_menu.clone().into_any_element());
         // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
             .on_action(cx.listener(Self::on_goto_action))
+            .on_action(cx.listener(Self::on_toggle_main_menu))
             .relative()
             .size_full()
             .flex()
@@ -309,6 +338,7 @@ impl Render for Workspace {
                 Some(TITLE_PROJECT),
                 chrome::title_bar::TitleBarMode::Hamburger,
                 self.app_menu_bar.clone(),
+                menu_overlay,
                 window.is_maximized(),
                 cx,
             ))

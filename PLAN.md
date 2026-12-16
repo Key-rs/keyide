@@ -30,8 +30,8 @@
 
 | 区域 | CLion 实际内容 | keyide 现状 |
 | --- | --- | --- |
-| 标题栏左 | **三态**（2026-12-16 新真值图 `user-9c8b5e67.png` / `user-a8587ef0.png` / `user-f0ae08ac.png`，带高统一 **40** = `CustomHeader.HEADER_HEIGHT_NORMAL`）：汉堡态（`ShowMode.TOOLBAR`，默认）= 产品 logo(16×16 @ x12) → `☰`(四横线 `windowsMenu@20x20_dark`，ink x51..66) → 工程头像(20×20) + `工程名 ▾` → 分支图标 + `分支 ▾`；合并态（`TOOLBAR_WITH_MENU`）= logo → 12 个菜单标题 `文件(F) 编辑(E) 视图(V) 导航(N) 代码(C) 重构(R) 构建(B) 运行(U) 工具(T) Git(G) 窗口(W) 帮助(H)` → 工程/分支 widget；Home 态（无工程）= 产品 logo → `☰` → 房子图标 + `IntelliJ IDEA Home ▾` | ✅ 2026-12-16 三态已落地（`TitleBarMode::{Hamburger, Merged, Home}`，`project: None` 强制 Home；Workspace 默认打开工程·汉堡态；Merged 用现有 `AppMenuBar`，压缩算法未做；Home 的 AI 图标按裁定暂缓；偏差 D1–D6 见 §2.5 第 16 档） |
-| 标题栏右 | 打开工程：`dev ▾`(构建 profile) → 运行配置 widget（圆形 `R` 图标 + `Run keyide` + `▾`）→ 锤子(构建) → 绿色 ▶(运行) → 绿色调试 → 停止态（运行中才出现）→ `⋮` → `新建会话` 分裂按钮（图标+文字｜竖线｜`▾`）→ 搜索 → 设置 → 窗口按钮 `− □ ×`（每枚 47 宽、全栏高，最大化切 `restore_dark`）；Home：只有搜索 / 设置 / 窗口按钮（AI 图标按用户裁定暂缓，后续以插件接入） | ✅ 2026-12-16 已按三态实现：dev/配置/构建/运行/调试/⋮/新建会话分裂按钮/搜索/设置/自绘窗口按钮（47 宽、最大化切 restore）；数值/色/图标全走主题令牌（`TitleBar` 44 键）与逐字节提取资产；Home 态无 AI 图标 |
+| 标题栏左 | **三态**（2026-12-16 新真值图 `user-9c8b5e67.png` / `user-a8587ef0.png` / `user-f0ae08ac.png`，带高统一 **40** = `CustomHeader.HEADER_HEIGHT_NORMAL`）：汉堡态（`ShowMode.TOOLBAR`，默认）= 产品 logo(16×16 @ x12) → `☰`(四横线 `windowsMenu@20x20_dark`，ink x51..66) → 工程头像(20×20) + `工程名 ▾` → 分支图标 + `分支 ▾`；合并态（`TOOLBAR_WITH_MENU`）= logo → 12 个菜单标题 `文件(F) 编辑(E) 视图(V) 导航(N) 代码(C) 重构(R) 构建(B) 运行(U) 工具(T) Git(G) 窗口(W) 帮助(H)` → 工程/分支 widget；Home 态（无工程）= 产品 logo → `☰` → 房子图标 + `IntelliJ IDEA Home ▾` | ✅ 2026-12-16 三态已落地（`TitleBarMode::{Hamburger, Merged, Home}`，`project: None` 强制 Home；Workspace 默认打开工程·汉堡态；Merged 用现有 `AppMenuBar`，压缩算法未做；Home 的 AI 图标按裁定暂缓；偏差 D1–D7 见 §2.5 第 16 档）。2026-12-17 接上 ☰ 交互：点击展开顶部菜单面板（`ExpandableMenu`）并自动打开 `文件(F)`，悬停切组、点外部/Esc/选中项收起回汉堡工具栏 |
+| 标题栏右 | 打开工程：`dev ▾`(构建 profile) → 运行配置 widget（圆形 `R` 图标 + `Run keyide` + `▾`）→ 锤子(构建) → 绿色 ▶(运行) → 绿色调试 → 停止态（运行中才出现）→ `⋮` → `新建会话` 分裂按钮（图标+文字｜竖线｜`▾`）→ 搜索 → 设置 → 窗口按钮 `− □ ×`（每枚 47 宽、全栏高，最大化切 `restore_dark`）；Home：只有搜索 / 设置 / 窗口按钮（AI 图标按用户裁定暂缓，后续以插件接入） | ✅ 2026-12-16 已按三态实现：dev/配置/构建/运行/调试/⋮/新建会话分裂按钮/搜索/设置/自绘窗口按钮（47 宽、最大化切 restore）；数值/色/图标全走主题令牌（`TitleBar` 47 键）与逐字节提取资产；Home 态无 AI 图标 |
 | **左边缘竖条·上组** | 实测 6 个元素：`folder`(选中态) / `commit` / `pull-requests` / 一条短分隔线 / `project-tree` / `⋯` | ✅ 按**注册表**渲染，4c 起上组 4 格：`Project` / `Commit` / `PullRequests` / `Structure`——前三枚对平台默认表（第 7 档推论 2），第 3 枚由 `vcs-github` 的 EP 直接上条（第 8 档结案）。`Structure` 之前插一道分隔线（24×1、盒高 11），补格后线从 y128 推到 **y168**，与 CLion 实测 y166 只差 2 像素。**仍缺**：`⋯`（机制已全 spec 化，成员集合是运行态，见第 8 档） |
 | **左边缘竖条·下组** | 实测 7 个：`run` / 事件日志(四横线) / `build`(锤子) / `coverage`(六边形) / `terminal` / `problems`(!) / `dependencies`，**贴状态栏上沿对齐** | ✅ 下组已并入左竖条（不是独立整行）。4b 后 3 格：`Build` / `Terminal` / `Problems`。**仍缺** 4 枚，全部卡在名字无权威出处（缺口 5） |
 | **右边缘竖条** | 实测 4 个：`notifications`(铃铛+蓝点徽标) / `database` / Python / 一枚圆形 `R` 标志（未确认）。只有上组，无下组 | ✅ 4b 后 2 格：`Notifications`（平台默认表 + CLion 自己的 XML 都有它）+ `Targets`。铃铛的**徽标点**是竖条按钮的一种状态，M4 要接 |
@@ -1005,7 +1005,8 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | Islands 渐变 | `IslandsGradientPainter.doGradientPaint` + `ColorUtil.blendColorsInRgb`：v=0.85，逐通道 `round(sqrt(main²(1−v)+center²v))`（#26282C + #664832 → #5F4431）；水平左半 main→blended（leftWidth）、右半 blended→main（长 `RecentProject.MainToolbarGradient.width=600`），纵向 `(y+0.5)/height(300)` 淡回 main，Floyd–Steinberg 抖动。打开工程 center = `Color1.MainToolbarGradientStart #664832`、leftWidth 拟合 **97**；Home center = `Color9 #365439`（用户确认）、leftWidth **96**。三张图逐像素拟合误差最优即 97/96（`gradient-fit.py`） |
 | 渐变落地 | GPUI 的 `linear_gradient` 只有两 stop、无垂直淡出/抖动，改为生成 697×40（Home 696×40）RGB 位图，用标准库实现最小 PNG 编码器（zlib stored block + CRC32/Adler32）交 `img(Image::from_bytes(ImageFormat::Png, …))` 异步解码；同字节同 `Image::id` 走 GPUI 资产缓存；**未加 `image` 依赖**。`gradient.rs` 两条真值像素单测按 grad-rows.txt 抽样（单通道容差 ±1） |
 | 窗口按钮 | 自绘：`TitleBar::new().window_controls(false)` + 47 宽全高按钮；Windows 挂 `window_control_area(Min/Max/Close)` 走系统命中测试，其他平台 `on_click` 调 `minimize_window/zoom_window/remove_window`；最大化切 `restore_dark.svg`；标题栏 `position: relative` 且内容层 `absolute` 吃满栏宽（`min_w_0` + `overflow_hidden`），否则合并态菜单会按 min-content 把 `#bar` 撑到 1449px 把窗口按钮顶出窗口（头部渲染测试锁住三种模式） |
-| 交互占位 | 左簇工程/分支/右簇各按钮的 hover/pressed 底色、`on_mouse_down` 吃事件（不触发窗口拖动）已接；点击行为未接业务动作（无对应动作/数据源）。Home/合并态目前只能由 `title_bar` 入参切换，`Workspace` 固定打开工程·汉堡态；设置项「主菜单」后续再接 |
+| 交互：☰ 展开菜单 | 平台 `MainMenuButton.ShowMenuAction` → `ExpandableMenu.switchState(itemInd = getItemToSelect())`（`ToolbarFrameHeader` 的 `getItemToSelect()` 非合并态返回 0）→ `selectMenu` 自动打开第一组 `文件(F)` 的 popup；再点 ☰/Esc/点外部/选中项后 `MenuSelectionManager.selectedPath` 清空 → invokeLater `hideExpandedMenuBar()`。展开条 = `HeaderColorfulPanel`（背景 headerContent.background + 项目渐变按窗口坐标平移，`preferredSize = 菜单条 + 12`，右侧 1px border = header 底色）＋ `ShadowComponent`（header 底色叠 60%，点击关闭）。落地：`action/expanded_menu.rs` 的 `ExpandedMenu` + `chrome::title_bar::ToggleMainMenu`；面板从 x44 盖到窗口右缘、透明底透出标题栏同一张渐变图；`menu_item_padding_x=6` / `menu_panel_extra=12` 令牌；菜单项 30 高、圆角 8、hover/选中 `#FFFFFF17`；有菜单开着时悬停别的标题切换（旧 popup Dismiss 用 `defer_in` 延后判定，避免切换被误收）；kit `PopupMenu` 承载下拉、选中项派发动作并关闭、Esc/点外部走其 dismiss 链；`Workspace` 观察 `ExpandedMenu` 重画回汉堡工具栏。注意：GPUI `anchored()` 的 InPlace 定位在本组合里报 `(0,0)`，弹层改用 `.position(point(x, y))`——x 取各菜单项由 `canvas` prepaint 量到的左缘（首帧自动打开 File 时用面板左缘 44 兜底），y = (40 + 30)/2 = 35（菜单项盒下缘） |
+| 交互占位 | 左簇工程/分支/右簇各按钮的 hover/pressed 底色、`on_mouse_down` 吃事件（不触发窗口拖动）已接；这些按钮的点击业务动作仍未接（无对应动作/数据源）。Home/合并态目前只能由 `title_bar` 入参切换，`Workspace` 固定打开工程·汉堡态；设置项「主菜单」后续再接 |
 
 偏差登记（对真值图）：
 
@@ -1015,13 +1016,19 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 - **D2 新建会话图标**：真值图是「带圆角外框 + 内部渐变芯」的 12×14 图标；本机 CLion/IDEA 的 air-plugin 只有
   `icons/queue/newChat_dark.svg`（两个对话气泡，已逐字节提取使用），没找到同形资产 → 图标形状偏差，登记缺口 16，
   不自行绘制；等插件升级或找到出处后换表重跑。
-- **D3 合并态菜单栏**：用现有 `AppMenuBar`（kit `Button::small().compact().ghost()` 12 项），不是 CLion 的 30 高 /
-  hover 框 x44..94 圆角 8 自绘；hover 底与分隔走 kit 默认主题，字号略小。宽度不足时（如 1384）只裁掉多余标题，
-  没实现 CLion 的「从右往左收进 ☰」压缩算法（§5.5）；1869 宽可放下 12 项（内容 ~752px < 可用 1121px）。
+- **D3 合并态菜单栏**：`TitleBarMode::Merged` 仍用现有 `AppMenuBar`（kit `Button::small().compact().ghost()` 12 项），
+  不是 CLion 的 30 高 / hover 框 x44..94 圆角 8；宽度不足时（如 1384）只裁掉多余标题，没实现 CLion 的「从右往左
+  收进 ☰」压缩算法（§5.5）；1869 宽可放下 12 项（内容 ~752px < 可用 1121px）。汉堡展开态（`ExpandedMenu`）已改
+  自绘菜单条（30 高、圆角 8、内缩 6、相邻项紧贴：File hover 盒 x44..~95，12 项 + 面板附加 12 = 633 宽，落在
+  x44..677），与真值 x44..677 吻合；合并态后续可复用同一菜单条替换 kit `AppMenuBar`。
 - **D4 Home 态 AI 图标**：按用户裁定暂缓（AI 以插件接入），真值图 x1619..1636 的灰螺旋+黄电源合并图标不画。
 - **D5 渐变抖动舍入**：模型与真值逐点 ±1 LSB（half-up vs half-even 误差扩散），肉眼不可辨。
 - **D6 窗口按钮 hover**：未实测 hover 色，统一用 `TitlePane.Button.hoverBackground`（#FFFFFF17）；关闭钮未做
   红色 hover（主题无键、也不自创）。
+- **D7 展开菜单下拉弹层皮肤**：下拉由 gpui-kit `PopupMenu` 承载，背景/圆角/行高/字号走 kit 默认深色主题
+  （实测弹层底 #0A0A0A，宽 167px），不是 CLion 的深灰弹层与 300 宽/中文快捷键排版；菜单内容（File 组）与
+  行为（选中项派发、禁用项置灰、子菜单、Esc/点外关闭）一致。弹层 x/y 对齐已按平台规则（x = 菜单项左缘、
+  y = 菜单项下缘 35）落位。
 
 ### 2.4 哪些细节静态可读、哪些必须实测（2026-12-14 用克隆源码核实）
 
@@ -1431,6 +1438,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-15 | **切片 10（插件注册缝）完成**：面板身份从封闭枚举 `PanelKind` 换成开放的 `PanelName`；新增 `src/plugin/`（`ToolWindowContribution` / `Plugin` / `Host` / `Registry`，两条不变量：名字全局唯一、同一 anchor 内 order 唯一）与 `src/plugins/` 四个按 jar 出处划分的单元（platform / vcs-github / terminal / cmake）+ 核心的 editor 贡献；`SPECS` 删除，`register` / `handle` / 竖条 / 默认布局 / 定位器 / 动作负载全部改读注册表。十个 `panel_name`、图标字节、`split` / `closable` 取值逐字不变，运行时与切片 8b 无损图逐像素一致。缝由假插件测试证明：核心不改一行，竖条多一格、reveal 可打开。OpenIDEA/Wasm 宿主另起里程碑 |
 
 | 2026-12-16 | **M4 切片 13（标题栏三态 + Islands 渐变 + 自绘窗口按钮）完成**：见 §2.5 第 16 档。落地：`theme::TitleBar`（45 键，`RecentProject.*` / `MainToolbar.*` / `TitlePane.*` / `keyide.title-bar.*`）、`keyide.chrome.title-bar-height` 43→40（平台常量 + 三张新图；旧实测作废）、`src/chrome/title_bar.rs` 重写为三态（`Hamburger` / `Merged` 挂现有 `AppMenuBar` / `Home` 无工程）+ `title_bar/gradient.rs`（移植 `IslandsGradientPainter` + Floyd–Steinberg，标准库最小 PNG 编码器，未加 `image` 依赖）+ `title_bar/widgets.rs`（按钮/组合/头像渐变/分裂按钮/窗口按钮）；`workspace.rs` 传截图占位常量 `keyide/main/dev/Run keyide`。图标：`tools/extract-platform-icons.py` 扩 16 个 jar 条目 + `expui/run/widget/build_dark.svg` + CLion/IDEA 16×16 小产品图标（`svg-small`，不是 bin 下 64×64 彩色版），删除未用的 `productLogo.svg`；单色图标走 `Icon::data` 掩模染令牌色、多色 logo 走 `img(ImageFormat::Svg)`。验证：`fmt --check` / `clippy --all-targets -D warnings` / **188 项单测全绿（+8）**；headless 渲染测试锁住三态栏宽 1384、高 40、窗口关闭钮 47 宽贴右缘（曾抓到合并态 min-content 把 `#bar` 撑到 1449 的回归，改为 `TitleBar::relative` + 内容层 `absolute` 吃满栏宽 + `overflow_hidden` 修复）；实机 grab（`.scratch/titlebar-final-open.png`、`titlebar-home.png`、`titlebar-merged6.png`）：打开态渐变 row0 抽样与真值差 ≤1 LSB，左簇 logo x12..27 / ☰ x51..66 / 头像 x93..112 y11..30 / keyide y15..27 / 分支 ink x203..213 y14..27 命中，右簇相对右缘 1–2px；Home 蓝框 IJ 小标 + 绿渐变 + 房子/文字命中（AI 留空）；Merged 在 1384 宽裁剪多余菜单但右簇与窗口按钮不被顶出。偏差 D1 字体 advance 宽 3–6px、D2 新建会话图标（air-plugin newChat_dark 是气泡，真值是圆角窗口；登记缺口 16）、D3 合并态用 kit AppMenuBar（无压缩、无 CLion 30 高 hover 盒）、D4 Home AI 暂缓、D5 抖动 ±1 LSB、D6 窗口按钮 hover 未实测统一用 TitlePane hover 色，全部记在 §2.5 第 16 档 |
+| 2026-12-17 | **M4 切片 13b（☰ 汉堡展开菜单交互）完成**：按用户截图 + 平台 `ExpandableMenu.kt` / `MainMenuButton.kt` / `MainMenuWithButton.kt` 语义补齐：`ToggleMainMenu` 动作由 ☰ 触发（`titlebar-menu` 的 `on_mouse_down` 派发），`Workspace` 消费并切换 `action::expanded_menu::ExpandedMenu`；展开态覆盖层从 x44（logo 右 + 16）盖到窗口右缘——自绘菜单条（透明底透出标题栏同一张渐变图，12 项 30 高/圆角 8/内缩 6，面板宽 633、右 1px 边 + 12px 附加，与平台 `HeaderColorfulPanel` 同构）＋ 60% header 底色遮罩（`ExpandableMenu.ALPHA`）压暗右簇；点击 ☰ 自动打开第一组 `文件(F)`（`getItemToSelect()=0`），`PopupMenu` 落在菜单项左缘/下缘 y35；悬停别组切菜单、点外部/Esc/选中项经 `PopupMenu` dismiss 链收起回汉堡态（用 `defer_in` 防切换误收，对齐平台 invokeLater）；关闭时把焦点还给原 focus handle。配套：渐变模块从 `chrome/title_bar/gradient.rs` 挪到 `theme/gradient.rs` 供覆盖层面板复用；新增令牌 `menu-item-padding-x=6` / `menu-panel-extra=12`（`TitleBar` 47 键）；GPUI `anchored()` InPlace 在本组合里给 `(0,0)`（弹层被 `.snap_to_window_with_margin(8)` 吸到左上角），所以弹层改用 `.position(popup_origin)`：x 由每个菜单项里的 `canvas` prepaint 记下左缘（首帧自动开 File 用面板左缘 44 兜底），y=(40+30)/2=35；kit `PopupMenu` 用 `GlobalState::app_menus()` 快照递归构造子菜单。验证：headless 用例 `clicking_the_hamburger_expands_the_menu_and_opens_file` 覆盖模拟点 ☰ → 展开且 selected=0/popup=(44,35) → 悬停切到第 2 组 popup x≈95.5 → 点遮罩关闭；实机抓图 `.scratch/exp-4.png`（点 ☰ 后：菜单条 + File 弹层 + 右簇 60% 压暗，形状与用户截图一致）、`.scratch/exp-5.png`（点外部后恢复汉堡工具栏）。偏差记入 §2.5 第 16 档 D3/D7（合并态仍用 AppMenuBar；下拉弹层皮肤走 kit 深色主题）。**189 项单测**；`fmt --check` / `clippy --all-targets -D warnings` 全绿 |
 
 ### 切片 8c 编辑区表面（2026-12-15）
 
