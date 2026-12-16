@@ -109,7 +109,19 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
     ];
     let mut out: Vec<(ActionId, Entry)> = stubs
         .iter()
-        .map(|(entry_id, text, places)| (id(entry_id), Entry::stub(*text, places)))
+        .map(|(entry_id, text, places)| {
+            let entry = match *entry_id {
+                // P2：打开真实文件夹（原生选择器）与全部保存已接线为 Live。
+                "OpenFile" => Entry::live(*text, places, || {
+                    Box::new(crate::workspace_actions::OpenFolderAction)
+                }),
+                "SaveAll" => Entry::live(*text, places, || {
+                    Box::new(crate::workspace_actions::SaveAllAction)
+                }),
+                _ => Entry::stub(*text, places),
+            };
+            (id(entry_id), entry)
+        })
         .collect();
     // 今天已实现的动作不再手写：窗口组那 9 条 `Activate*ToolWindow` 自切片 11·4 起由
     // `views::entries` 按 `plugin::Registry` 现算（条目与组成员共用同一个筛选口），
@@ -267,7 +279,7 @@ mod tests {
         });
         assert_eq!(
             count, 25,
-            "静态表条目总数 = 22 Stub + 2 条 kit + 1 条 GotoAction 的键位行（三条 Activate* 自 11·4 起移出本表）"
+            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + 1 条 GotoAction 的键位行（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的

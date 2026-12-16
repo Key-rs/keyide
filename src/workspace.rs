@@ -3,9 +3,11 @@
 //! 布局内容本身在 `dock::layout`，存档细节在 `dock::persistence`，这里只管
 //! "什么时候读、什么时候写、读坏了怎么办"。
 
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui_kit::PathPromptOptions;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
 use gpui_kit::component::menu::AppMenuBar;
@@ -23,6 +25,7 @@ use crate::chrome;
 use crate::chrome::title_bar::ToggleMainMenu;
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
+use crate::workspace_actions::{OpenFolderAction, SaveAllAction};
 
 /// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -286,8 +289,7 @@ impl Workspace {
         }
     }
 
-    /// 命令面板入口：`GotoAction` 不驮数据，落下来就开面板（动作与开窗分家的形状同
-    /// `FocusToolWindow`——动作是载体，消费在 `Workspace`）。
+    /// 命令面板入口：`GotoAction` 不驮数据，落下来就开面板。
     fn on_goto_action(
         &mut self,
         _: &palette::GotoAction,
@@ -295,6 +297,99 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         palette::Palette::open(&self.palette, window, cx);
+    }
+
+    /// `文件 → 打开(O)…`：弹出原生文件夹选择器，选中后切换工程根目录。
+    fn on_open_folder(
+        &mut self,
+        _: &OpenFolderAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let has_dirty = crate::workspace_session::editor(cx)
+            .map(|editor| editor.read(cx).has_dirty())
+            .unwrap_or(false);
+        if has_dirty {
+            window.push_notification(
+                Notification::warning("有未保存的更改，请先保存后再打开其他文件夹"),
+                cx,
+            );
+            return;
+        }
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("打开".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = receiver.await;
+            match result {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.switch_folder(&path, window, cx);
+                        });
+                    }
+                }
+                Ok(Err(err)) => {
+                    let _ = this.update_in(cx, |_, window, cx| {
+                        window.push_notification(
+                            Notification::warning(format!("无法打开文件夹选择器：{err}")),
+                            cx,
+                        );
+                    });
+                }
+                _ => {}
+            }
+        })
+        .detach();
+    }
+
+    /// `文件 → 全部保存(S)` / `Ctrl+S`：把所有脏文档写回磁盘，失败逐条通知。
+    fn on_save_all(&mut self, _: &SaveAllAction, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone()) else {
+            return;
+        };
+        let Some(editor) = crate::workspace_session::editor(cx) else {
+            return;
+        };
+        let results = editor.update(cx, |session, cx| session.save_all(&vfs, cx));
+        let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
+        if !failures.is_empty() {
+            window.push_notification(
+                Notification::warning(format!("保存失败：{}", failures.join("；"))),
+                cx,
+            );
+        }
+    }
+
+    /// 切换到新文件夹工程：建 Project、替换内核全局、旧工程 dispose、持久化 last-folder、重置会话。
+    fn switch_folder(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(application) = crate::kernel::application(cx).cloned() else {
+            return;
+        };
+        let project = match application.open_folder(path) {
+            Ok(project) => project,
+            Err(err) => {
+                window
+                    .push_notification(Notification::warning(format!("打开文件夹失败：{err}")), cx);
+                return;
+            }
+        };
+        let Some(root) = project.root().map(Path::to_path_buf) else {
+            return;
+        };
+        if let Some(editor) = crate::workspace_session::editor(cx) {
+            editor.update(cx, |editor, cx| editor.clear(cx));
+        }
+        crate::kernel::replace_project(cx, project.clone());
+        crate::app::remember_last_folder(&application, &root);
+        if let Some(tree) = crate::workspace_session::tree(cx) {
+            tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
+        }
+        crate::action::state::bump(cx);
+        cx.notify();
     }
 
     fn schedule_save(
@@ -352,6 +447,8 @@ impl Render for Workspace {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
             .on_action(cx.listener(Self::on_goto_action))
+            .on_action(cx.listener(Self::on_open_folder))
+            .on_action(cx.listener(Self::on_save_all))
             .on_action(cx.listener(Self::on_toggle_main_menu))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
             .relative()

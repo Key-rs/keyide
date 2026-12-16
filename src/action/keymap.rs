@@ -51,6 +51,11 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "ctrl-shift-a",
             action: "GotoAction",
         },
+        // 全部保存（P2）。出处：`$default.xml:855-857` 把 control S 给 SaveAll。
+        Binding {
+            keystrokes: "ctrl-s",
+            action: "SaveAll",
+        },
     ]
 }
 
@@ -162,8 +167,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_exactly_those_six_slots() {
-        // 这条钉的是**表本身**：六行键串到动作 id 的映射逐字比一遍。
+    fn the_table_is_exactly_those_seven_slots() {
+        // 这条钉的是**表本身**：七行键串到动作 id 的映射逐字比一遍。
         // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
         // 表缩水成五行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
         let got: Vec<(&str, &str)> = bindings()
@@ -179,6 +184,7 @@ mod tests {
                 ("ctrl-w", "kit:ClosePanel"),
                 ("shift-escape", "kit:ToggleZoom"),
                 ("ctrl-shift-a", "GotoAction"),
+                ("ctrl-s", "SaveAll"),
             ],
         );
     }
@@ -210,6 +216,7 @@ mod tests {
         assert_eq!(shortcut_text("kit:ClosePanel"), Some("Ctrl+W".into()));
         assert_eq!(shortcut_text("kit:ToggleZoom"), Some("Shift+Esc".into()));
         assert_eq!(shortcut_text("GotoAction"), Some("Ctrl+Shift+A".into()));
+        assert_eq!(shortcut_text("SaveAll"), Some("Ctrl+S".into()));
         assert_eq!(shortcut_text("NoSuchAction"), None, "没绑键的动作不出提示");
     }
 

@@ -1,6 +1,6 @@
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, Pixels, Size, WindowOptions, px};
+use gpui_kit::{App, AppContext as _, Pixels, Size, WindowOptions, px};
 use keyide_platform::Application;
 use keyide_platform::plugin::{Plugin, PluginId};
 
@@ -8,7 +8,7 @@ use crate::action;
 use crate::dock::panels;
 use crate::plugin;
 use crate::plugins;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// 窗口最小尺寸。CLion 这边**没有可抄的常量**：整层 `openapi/wm` 里找不到任何
 /// `setMinimumSize`/`MINIMUM_*`，IDE 窗口的下限是各组件最小尺寸算出来的自然结果，不是声明值。
@@ -61,30 +61,148 @@ fn sync_overlay_offsets(cx: &mut App) {
 
 /// 应用级装配：组件库初始化、平台内核、插件装载、面板注册、快捷键绑定。
 ///
-/// 窗口内容属于 `Workspace`，这里只管"打开窗口之前必须先存在的东西"。
+/// 窗口内容属于 `Workspace`，这里只管"打开窗口之前必须先存在的东西"。无参入口保持
+/// rootless `keyide` 工程给测试用；生产入口走 [`launch`]，测试打开真实文件夹走
+/// [`init_with_folder`]。
+#[cfg(test)]
 pub fn init(cx: &mut App) {
     init_with_plugins(cx, &[]);
 }
 
-/// 同 [`init`]，但额外装载一组插件（P1 假插件验收/测试入口）。生产 `main` 仍调 `init`。
+/// 同 [`init`]，但额外装载一组插件（P1 假插件验收/测试入口）。
+#[cfg(test)]
 pub fn init_with_plugins(cx: &mut App, extra_plugins: &[&dyn Plugin]) {
+    let application = bootstrap(cx, extra_plugins, keyide_platform::paths::config_dir());
+    let project = application.open_project("keyide");
+    install_project(cx, application, project, None);
+}
+
+/// 生产入口：按 CLI 目录 > `KEYIDE_PROJECT_DIR` > 上次文件夹 > 当前目录选择初始文件夹。
+pub fn launch(cx: &mut App, cli_folder: Option<PathBuf>) {
+    let config_dir = keyide_platform::paths::config_dir();
+    let env_folder = std::env::var_os("KEYIDE_PROJECT_DIR").map(PathBuf::from);
+    launch_in(cx, cli_folder, env_folder, config_dir, &[]);
+}
+
+/// 显式打开指定文件夹（测试/嵌入式入口；不读环境变量与上次文件夹）。
+#[cfg(test)]
+#[allow(dead_code)] // P2 测试入口；用例走 init_with_folder_in 以隔离真实配置目录
+pub fn init_with_folder(
+    cx: &mut App,
+    folder: &Path,
+    extra_plugins: &[&dyn Plugin],
+) -> Result<(), keyide_platform::ProjectError> {
+    init_with_folder_in(
+        cx,
+        folder,
+        keyide_platform::paths::config_dir(),
+        extra_plugins,
+    )
+}
+
+/// 同 [`init_with_folder`]，但显式指定配置目录（测试隔离真实 `%APPDATA%`）。
+#[cfg(test)]
+pub fn init_with_folder_in(
+    cx: &mut App,
+    folder: &Path,
+    config_dir: PathBuf,
+    extra_plugins: &[&dyn Plugin],
+) -> Result<(), keyide_platform::ProjectError> {
+    let application = bootstrap(cx, extra_plugins, config_dir);
+    let project = application.open_folder(folder)?;
+    let root = project.root().map(Path::to_path_buf);
+    if let Some(root) = &root {
+        remember_last_folder(&application, root);
+    }
+    install_project(cx, application, project, root.as_deref());
+    Ok(())
+}
+
+/// 同 [`launch`]，但显式给定候选来源与配置目录（测试重启恢复）。
+pub fn launch_in(
+    cx: &mut App,
+    cli_folder: Option<PathBuf>,
+    env_folder: Option<PathBuf>,
+    config_dir: PathBuf,
+    extra_plugins: &[&dyn Plugin],
+) {
+    let application = bootstrap(cx, extra_plugins, config_dir);
+    let last_folder = match application
+        .settings()
+        .load_json::<PathBuf>("workspace.last-folder")
+    {
+        Ok(value) => value,
+        Err(err) => {
+            eprintln!("keyide: 读取上次文件夹设置失败: {err}");
+            None
+        }
+    };
+    let cwd = std::env::current_dir().ok();
+    let candidates = startup_candidates(cli_folder, env_folder, last_folder, cwd);
+    let mut opened = None;
+    for candidate in candidates {
+        match application.open_folder(&candidate) {
+            Ok(project) => {
+                opened = Some(project);
+                break;
+            }
+            Err(err) => eprintln!("keyide: 无法打开文件夹 {}：{err}", candidate.display()),
+        }
+    }
+    let (project, root) = match opened {
+        Some(project) => {
+            let root = project.root().map(Path::to_path_buf);
+            (project, root)
+        }
+        None => (application.open_project("keyide"), None),
+    };
+    if let Some(root) = &root {
+        remember_last_folder(&application, root);
+    }
+    install_project(cx, application, project, root.as_deref());
+}
+
+/// 启动候选目录按优先级拼接并丢弃空值。
+fn startup_candidates(
+    cli_folder: Option<PathBuf>,
+    env_folder: Option<PathBuf>,
+    last_folder: Option<PathBuf>,
+    cwd: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    [cli_folder, env_folder, last_folder, cwd]
+        .into_iter()
+        .flatten()
+        .filter(|path| !path.as_os_str().is_empty())
+        .collect()
+}
+
+/// 把上次打开的文件夹写进应用设置（key 固定 `workspace.last-folder`）。
+pub(crate) fn remember_last_folder(application: &Application, root: &Path) {
+    let stored = root.to_path_buf();
+    if let Err(err) = application
+        .settings()
+        .save_json("workspace.last-folder", &stored)
+    {
+        eprintln!("keyide: 保存上次文件夹失败: {err}");
+    }
+}
+
+fn bootstrap(cx: &mut App, extra_plugins: &[&dyn Plugin], config_dir: PathBuf) -> Application {
     gpui_kit::init(cx);
     // 参照对象用的是深色主题（ManyIslandsDark），而 `gpui_kit::init` 固定落在 Light。
-    // 不翻这一层，整窗是白底，`theme::stripe` 的深色令牌就成了画面里唯一的深色块。
     Theme::change(ThemeMode::Dark, None, cx);
     // 必须在上面那句之后：挑哪份主题要看 gpui-kit 当前的明暗态。
-    // 装载失败只记账并退回内置主题，不打断启动——但必须出声，不许静默吞掉（§4）。
     for failure in crate::theme::install(&themes_dir(), cx) {
         eprintln!("keyide: 主题装载失败，该项已退回内置主题: {failure}");
     }
     // 也要在 `Theme::change` 之后：那次切换会把浮层边距还原成库默认值。
     sync_overlay_offsets(cx);
-    // 编辑区实测色注入高亮主题：同样要在 Theme::change 之后（切片 8c）。
+    // 编辑区实测色注入高亮主题：同样要在 Theme::change 之后。
     crate::theme::apply_editor_surface(cx);
 
     // 平台内核（P1）：建 Application，声明产品侧扩展点，装载内置 + 额外插件，再投影出旧的
     // `plugin::Registry` 全局给竖条/停靠/动作继续读。失败只记账并出声，不打断启动。
-    let application = Application::new(keyide_platform::paths::config_dir());
+    let application = Application::new(config_dir);
     declare_core_extensions(&application);
     let mut plugins: Vec<&dyn Plugin> = plugins::BUILTIN_PLUGINS.to_vec();
     plugins.extend_from_slice(extra_plugins);
@@ -110,9 +228,25 @@ pub fn init_with_plugins(cx: &mut App, extra_plugins: &[&dyn Plugin]) {
         eprintln!("keyide: 插件注册失败，该面板未加入: {failure}");
     }
     cx.set_global(registry);
+    application
+}
 
-    let project = application.open_project("keyide");
+fn install_project(
+    cx: &mut App,
+    application: Application,
+    project: keyide_platform::Project,
+    root_to_scan: Option<&Path>,
+) {
+    let scan_project = project.clone();
     crate::kernel::install(cx, application, project);
+
+    // 工作区会话：编辑器标签与真实文件树状态（产品层 Global，面板 observe 它们）。
+    let editor = cx.new(crate::editor_session::EditorSession::new);
+    let tree = cx.new(crate::file_tree::FileTreeState::new);
+    crate::workspace_session::install(cx, editor, tree.clone());
+    if let Some(root) = root_to_scan {
+        tree.update(cx, |tree, cx| tree.open_folder(root, &scan_project, cx));
+    }
 
     panels::register(cx);
 
@@ -171,5 +305,32 @@ mod tests {
         let size = default_size();
         assert!(f32::from(size.width) > MIN_WIDTH);
         assert!(f32::from(size.height) > MIN_HEIGHT);
+    }
+
+    #[test]
+    fn startup_candidates_prefer_cli_then_env_then_last_folder_then_cwd() {
+        let candidates = startup_candidates(
+            Some(PathBuf::from(r"D:\cli")),
+            Some(PathBuf::from(r"D:\env")),
+            Some(PathBuf::from(r"D:\last")),
+            Some(PathBuf::from(r"D:\cwd")),
+        );
+        assert_eq!(
+            candidates,
+            vec![
+                PathBuf::from(r"D:\cli"),
+                PathBuf::from(r"D:\env"),
+                PathBuf::from(r"D:\last"),
+                PathBuf::from(r"D:\cwd"),
+            ]
+        );
+        // 缺失或空字符串的候选被跳过，回退链不断。
+        let candidates = startup_candidates(
+            None,
+            Some(PathBuf::new()),
+            Some(PathBuf::from(r"D:\last")),
+            None,
+        );
+        assert_eq!(candidates, vec![PathBuf::from(r"D:\last")]);
     }
 }

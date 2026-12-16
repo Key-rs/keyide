@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{App, Global, Pixels, px};
+use gpui_kit::{App, Global, Hsla, Pixels, Rgba, px};
 
 pub use resolve::{Chrome, Editor, Header, IdeTheme, Insets, Stripe, TitleBar, Tree};
 
@@ -113,6 +113,23 @@ pub fn tree(cx: &App) -> &Tree {
 /// 编辑区表面令牌：chip 几何、行号与光标行颜色。选择规则同 [`stripe`]。
 pub fn editor(cx: &App) -> &Editor {
     &theme(cx).active.editor
+}
+
+/// 与 IntelliJ `ColorUtil.blendColorsInRgb(bg, fg, value)` 同式的 RGB 混合：
+/// 每个通道取 `sqrt(bg² * (1 - value) + fg² * value)`（ColorUtil.java:443-462）。
+/// 输出不透明色，与 Java `new Color(r, g, b)` 一致；用来还原未选中标签的变淡文字。
+pub fn blend_colors_in_rgb(background: Hsla, foreground: Hsla, value: f32) -> Hsla {
+    let bg = Rgba::from(background);
+    let fg = Rgba::from(foreground);
+    let blend = |b: f32, f: f32| -> f32 {
+        ((b * b * (1.0 - value) + f * f * value).max(0.0).sqrt()).clamp(0.0, 1.0)
+    };
+    Hsla::from(Rgba {
+        r: blend(bg.r, fg.r),
+        g: blend(bg.g, fg.g),
+        b: blend(bg.b, fg.b),
+        a: 1.0,
+    })
 }
 
 /// 把编辑区实测色注入 gpui-kit 的高亮主题：编辑区底、行号区底、光标行带、代码前景。
@@ -257,6 +274,40 @@ mod tests {
         assert_eq!(f32::from(bar.toolbar_gap), 10.);
         assert_eq!(f32::from(bar.split_height), 20.);
         assert_eq!(f32::from(bar.separator_width), 1.);
+    }
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_p2_editor_tab_tokens() {
+        // 对拍 PLAN §2.5 第 17 档：多标签间距来自 IslandsTabPainter hOffset=4（两侧 8），
+        // 动作位 16/间隙 4/右留白 4，脏点色 IconBadge.INFORMATION 暗档默认 #548AF7（JBUI.java:948）。
+        let shipped = RenderTokens(&loader::builtin_default());
+        let editor = shipped.editor();
+        assert_eq!(f32::from(editor.tab_gap), 8.);
+        assert_eq!(f32::from(editor.tab_action_size), 16.);
+        assert_eq!(f32::from(editor.tab_action_gap), 4.);
+        assert_eq!(f32::from(editor.tab_action_trailing), 4.);
+        assert_eq!(f32::from(editor.dirty_dot_size), 6.);
+        assert!((editor.tab_unselected_blend - 0.7).abs() < f32::EPSILON);
+        assert!((editor.tab_unselected_alpha - 0.75).abs() < f32::EPSILON);
+        assert!(
+            close_to(editor.dirty_marker, 0x54_8a_f7_ff),
+            "脏点必须取 IconBadge.infoBackground 暗档默认色，实际 {:?}",
+            Rgba::from(editor.dirty_marker)
+        );
+        // 未选中标签文字：bg=#191A1C、fg=#D1D3D9、blend=0.7 → 逐通道 sqrt 混合。
+        let blended = blend_colors_in_rgb(
+            shipped.header().panel_background,
+            editor.chip_foreground,
+            editor.tab_unselected_blend,
+        );
+        let rgba = Rgba::from(blended);
+        let byte = |v: f32| (v * 255.0).round() as i32;
+        let expect =
+            |bg: f32, fg: f32| -> i32 { (bg * bg * 0.3 + fg * fg * 0.7).sqrt().round() as i32 };
+        assert!((byte(rgba.r) - expect(0x19 as f32, 0xD1 as f32)).abs() <= 1);
+        assert!((byte(rgba.g) - expect(0x1A as f32, 0xD3 as f32)).abs() <= 1);
+        assert!((byte(rgba.b) - expect(0x1C as f32, 0xD9 as f32)).abs() <= 1);
+        assert_eq!(byte(rgba.a), 255);
     }
 
     #[test]

@@ -188,7 +188,8 @@ mod tests {
             let state = palette.read(cx).state.clone();
             assert_eq!(state.read(cx).matched_count(), 29);
             let first = window.find(IndexPath::new(0).section(0));
-            assert_eq!(first.label(), Some("拉取请求"));
+            // P2：OpenFile/SaveAll 升为 Live（weight 0 档排最前），其中「全」U+5168 最小。
+            assert_eq!(first.label(), Some("全部保存(S)"));
             // None 即未禁用：kit 的快照取的是 accesskit 的 Disabled 位
             // （`test_support.rs:534` 的 `is_disabled().then_some(true)`），不禁用就不写位。
             assert_eq!(first.disabled(), None, "Live 候选整行可点");
@@ -197,13 +198,12 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_stub_candidate_comes_in_disabled(cx: &mut TestAppContext) {
-        // "打开"只命中 OpenFile 一条（其余候选的标题都不含这两字，组名也不含）。期望串
-        // 逐字取自 `src/action/catalog.rs:60` 的 `Entry::stub("打开(O)…", …)`；Stub 行整行
-        // 禁用——确认键压上去由 kit 的 confirm 短路（state.rs:705）。
+        // "退出"只命中 Exit 一条（其余候选的标题与组名都不含这两字）。期望串逐字取自
+        // `src/action/catalog.rs` 的 `("Exit", "退出(X)", MENU_SEARCH)`；Stub 行整行禁用。
         let (palette, cx) = open_palette(cx);
         cx.update(|window, cx| {
             let state = palette.read(cx).state.clone();
-            state.update(cx, |state, cx| state.set_query("打开", window, cx));
+            state.update(cx, |state, cx| state.set_query("退出", window, cx));
         });
         cx.run_until_parked();
         cx.update(|window, cx| {
@@ -211,7 +211,7 @@ mod tests {
             let state = palette.read(cx).state.clone();
             assert_eq!(state.read(cx).matched_count(), 1);
             let first = window.find(IndexPath::new(0).section(0));
-            assert_eq!(first.label(), Some("打开(O)…"));
+            assert_eq!(first.label(), Some("退出(X)"));
             assert_eq!(first.disabled(), Some(true), "Stub 候选整行禁用");
         });
     }
@@ -226,7 +226,9 @@ mod tests {
                 .read(cx)
                 .action_for(&ActionId::new("ActivateTerminalToolWindow"), cx);
             assert!(live.is_some(), "Activate* 是 Live，给得出动作");
-            let stub = palette.read(cx).action_for(&ActionId::new("OpenFile"), cx);
+            let open = palette.read(cx).action_for(&ActionId::new("OpenFile"), cx);
+            assert!(open.is_some(), "OpenFile P2 起是 Live，发 OpenFolderAction");
+            let stub = palette.read(cx).action_for(&ActionId::new("Exit"), cx);
             assert!(stub.is_none(), "Stub 不发 Unimplemented");
             let absent = palette
                 .read(cx)

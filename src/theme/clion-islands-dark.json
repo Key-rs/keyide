@@ -32,7 +32,9 @@
           "_note.editor-palette": "切片 8c 三枚新叶：blue-60 与 gray-50 是 EditorTabs 真值表里选中 chip 的两枚描边色（underlinedBorderColor / inactiveUnderlinedTabBorderColor 的落点），editor-text 是代码主文本的 palette 叶——islands 与 Darcula 同源 #BCBEC4。",
           "blue-60": "#2E4D89",
           "gray-50": "#40434A",
-          "editor-text": "#BCBEC4"
+          "editor-text": "#BCBEC4",
+          "_note.editor-palette-badge": "badge-info = IconBadge.infoBackground 暗档默认色：JBUI.java:948 的 `JBUI.CurrentTheme.IconBadge.INFORMATION = JBColor.namedColor(\"IconBadge.infoBackground\", 0x588CF3, 0x548AF7)`；ManyIslandsDark 未覆写该键，取暗档 #548AF7。用于编辑器脏文件蓝点（CloseTab.kt:196 DotIcon）。",
+          "badge-info": "#548AF7"
         },
         "_alias_ref": "别名链照抄 theme.json 的键名与层数，为的是整段搬主题时替换的是数据，不用重新对名字。",
         "alias": {
@@ -229,6 +231,9 @@
           "EditorTabs.inactiveUnderlinedTabBackground": "tab-selected-bg-inactive",
           "EditorTabs.inactiveUnderlinedTabBorderColor": "tab-selected-border-inactive",
           "EditorTabs.hoverBackground": "tab-bg-hovered",
+          "_note.EditorTabs.unselected": "ManyIslandsDark.theme.json:697-698 原值 `EditorTabs.unselectedAlpha = 0.75`、`EditorTabs.unselectedBlend = 0.7`；消费点 EditorTabbedContainer.kt:1001-1013：未选中标签文字 = ColorUtil.blendColorsInRgb(有效背景, 基础前景, unselectedBlend)（ColorUtil.java:443-462，sqrt RGB 混合），图标 alpha = unselectedAlpha。",
+          "EditorTabs.unselectedBlend": "0.7",
+          "EditorTabs.unselectedAlpha": "0.75",
 
           "_note.editor.strip": "tab-strip-height 41：带底 y43..82 共 40 行 + 下沿 y83 一条 hairline，与 `ToolWindow.Header.height` 同值但属独立实测区。chip 几何逐边实测：描边环 x503..596 × y49..76（94×28），上下各留 6 行底色（y43..48/y77..82），左缘距编辑区左缘 x498 为 5。chip-width 定宽 94 是工程选择：§7 的 bbox 对拍不能依赖文字宽度；close ✕（墨迹 x581..588）本切片不画（spec §5），宽度已含其位。圆角半径 3 = 实测角部缺行 2,1 取档。图标/文字偏移相对 chip 元素左缘：rust logo 墨迹 x512 起（9），文件名墨迹 x532 起（29）。图标取资产边长 16（viewBox 16，同第 15 档判据）。",
           "keyide.editor.tab-strip-height": "41",
@@ -250,7 +255,14 @@
           "_note.editor.colors": "caret-row-bg #1F2024：光标行整行底色，palette / ui / ManyIslandsDark 三处零命中（spec §2.2），纯实测令牌。code-foreground 走真值表 palette 叶 editor-text = #BCBEC4；参考图代码是语法多色，本切片单色基线取它（偏差 D1）。chip-foreground 没有独立平台查询点，取标签同源的 text-default = gray-130。",
           "keyide.editor.caret-row-bg": "#1F2024",
           "keyide.editor.code-foreground": "editor-text",
-          "keyide.editor.chip-foreground": "text-default"
+          "keyide.editor.chip-foreground": "text-default",
+          "_note.editor.tabs": "多标签布局来自平台 IslandsTabPainter.kt：paintTab 用 hOffset=4（非紧凑、顶部，:273-278）、x=rect.x+4、width=rect.width-8，因此相邻标签 chip 间距 2*4=8；chip 高 28、上下留 6 沿用 8c 实测。关闭按钮：AllIcons.Actions.Close 新 UI 版取 expui/general/closeSmall_dark.svg（16×16，墨迹约 7.4px，对应真值图 close ink x581..588 8px）；动作盒 16 宽，右侧留白 4、文本到动作位间隙 4（按 8c 真值 chip 宽 94 与 close ink 相对 chip 78..85 反推）。脏标记：CloseTab.kt:187-228 的 DotIcon = 13×13 盒内缩 3.5、直径 6；颜色 IconBadge.INFORMATION = JBUI.java:948 暗档 #548AF7（palette badge-info）。",
+          "keyide.editor.tab-gap": "8",
+          "keyide.editor.tab-action-size": "16",
+          "keyide.editor.tab-action-gap": "4",
+          "keyide.editor.tab-action-trailing": "4",
+          "keyide.editor.dirty-dot-size": "6",
+          "IconBadge.infoBackground": "badge-info"
         },
         "alt": {
           "_note": "alt 节是设置项 Different tool window background 开启后，对同名叶子键的覆盖值；与窗口焦点无关。ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，全部接上。当前代码已按 PLAN 缺口 14 / 切片 9 改为渲染固定读取 active 档；alt 数据继续解析，等 differentToolwindowBackground 设置接入后再切换。",

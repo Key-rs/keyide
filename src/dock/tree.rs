@@ -1,32 +1,47 @@
-//! 项目面板树区的真实行：展开箭头、节点图标、文件名与选中行块（切片 8b）。
+//! 项目面板树区：真实 VFS 行（P2）沿用 CLion `Tree` 令牌与几何。
 //!
-//! 行的几何与颜色全部来自 [`Tree`] 令牌（PLAN §2.5 第 15 档两张表），本模块只负责把令牌
-//! 摆到画面上，不自己算缩进、不自己混色。演示行是参照图树结构的静态照抄（去掉 target）；
-//! 忽略态橙、source-root 蓝文件夹与项目根徽标是已知差异，不画（第 15 档否定证据 ②）。
+//! 行内容由 [`crate::file_tree::FileTreeState`] 提供；本模块只负责把 `visible_rows()` 摆到
+//! 画面上、处理选中/展开/双击打开。图标全部来自本机 CLion 的 `intellij.platform.icons.jar`
+//! （逐字节提取，出处见 `tools/extract-platform-icons.py`）：文件夹与 rust 是单色掩模资产，
+//! 走双层/单层 `Icon` 染色；其余文件类型是多色 SVG，走 `img(ImageFormat::Svg)` 原色绘制。
+
+use std::sync::Arc;
 
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::{Icon, Sizable as _, try_parse_color};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, try_parse_color};
 use gpui_kit::{
-    App, Context, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement, ParentElement as _,
-    Pixels, Render, SharedString, Styled as _, Window, div, px,
+    App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, Image,
+    ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    Window, div, img, px,
 };
+use keyide_platform::vfs::{FileKind, FileType};
 
+use crate::file_tree::{FileTreeState, TreeBranch, TreeRow};
 use crate::plugin::PanelFacts;
 use crate::theme::{self, Insets, Tree};
 
 /// 展开箭头：逐字节取自 CLion `lib/intellij.platform.icons.jar` 的
-/// `expui/general/chevronRight_dark.svg` / `chevronDown_dark.svg`（提取脚本与出处见
-/// `tools/extract-platform-icons.py`）。原图描边 #B4B8BF 会被 GPUI 掩模丢弃，这里用
-/// `keyide.tree.chevron` / `chevron-selected` 令牌重新染（PLAN §2.5 第 15 档实测色）。
+/// `expui/general/chevronRight_dark.svg` / `chevronDown_dark.svg`。
 const CHEVRON_RIGHT: &[u8] = include_bytes!("../assets/icons/chevronRight_dark.svg");
 const CHEVRON_DOWN: &[u8] = include_bytes!("../assets/icons/chevronDown_dark.svg");
 
-/// 文件夹图标：`expui/nodes/folder_dark.svg`（逐字节提取，出处见 `tools/extract-platform-icons.py`）
-/// 是 fill #43454A + stroke #CED0D6 的**双色**资产。GPUI 把整幅 SVG 栅格化后只取 alpha 通道做
-/// 掩模、再以单一 `text_color` 填充（`gpui/src/elements/svg.rs` 的 `paint_animated_svg` →
-/// `svg_renderer.rs` 的 `render_alpha_mask`，产物是 `MonochromeSprite`），双色会丢，所以把同一条
-/// path 拆成填充实底与描边两个单色层、各染各的色叠出原效果。两层共用同一条 `d`，几何才不脱缝；
-/// stroke 覆在 fill 上与 SVG 原生绘制顺序一致。path 与提取文件逐字一致（测试锁住）。
+/// 文件类型图标：`expui/fileTypes/*_dark.svg`（除 rust 外均为多色 SVG，原色 `img` 绘制）。
+const FILE_TEXT: &[u8] = include_bytes!("../assets/icons/text_dark.svg");
+const FILE_C: &[u8] = include_bytes!("../assets/icons/c_dark.svg");
+const FILE_CPP: &[u8] = include_bytes!("../assets/icons/cpp_dark.svg");
+const FILE_HEADER: &[u8] = include_bytes!("../assets/icons/h_dark.svg");
+const FILE_JSON: &[u8] = include_bytes!("../assets/icons/json_dark.svg");
+const FILE_MARKDOWN: &[u8] = include_bytes!("../assets/icons/markdown_dark.svg");
+const FILE_TOML: &[u8] = include_bytes!("../assets/icons/toml_dark.svg");
+const FILE_YAML: &[u8] = include_bytes!("../assets/icons/yaml_dark.svg");
+const FILE_XML: &[u8] = include_bytes!("../assets/icons/xml_dark.svg");
+const FILE_SHELL: &[u8] = include_bytes!("../assets/icons/shell_dark.svg");
+const FILE_UNKNOWN: &[u8] = include_bytes!("../assets/icons/unknown_dark.svg");
+
+/// 文件夹图标：`expui/nodes/folder_dark.svg` 是 fill #43454A + stroke #CED0D6 的双色资产。
+/// GPUI 掩模只取 alpha 并用单一 `text_color` 填充，所以拆成同一条 path 的填充层与描边层。
 const FOLDER_BODY: &[u8] = br##"<!-- Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. -->
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
 <path d="M8.10584 4.34613L8.25344 4.5H8.46667H13C13.8284 4.5 14.5 5.17157 14.5 6V12.1333C14.5 12.9529 13.932 13.5 13.3667 13.5H2.63333C2.06804 13.5 1.5 12.9529 1.5 12.1333V3.86667C1.5 3.04707 2.06804 2.5 2.63333 2.5H6.1217C6.25792 2.5 6.38824 2.55557 6.48253 2.65387L8.10584 4.34613Z" fill="currentColor"/>
@@ -38,13 +53,10 @@ const FOLDER_OUTLINE: &[u8] = br##"<!-- Copyright 2000-2022 JetBrains s.r.o. and
 </svg>"##;
 
 /// Rust 文件图标：逐字节取自 CLion `plugins/intellij-rust/lib/intellij.rustrover.light.base.jar`
-/// 的 `icons/expui/rustFile_dark.svg`（提取脚本与出处见 `tools/extract-platform-icons.py`）。
-/// 单色资产（fill #C77D55），掩模染色即可；随插件分发原样再分发。
+/// 的 `icons/expui/rustFile_dark.svg`（单色资产 fill #C77D55，掩模染色）。
 pub(crate) const RUST_FILE: &[u8] = include_bytes!("../assets/icons/rustFile_dark.svg");
 
 /// 资产自带色：文件夹原图的 fill #43454A / stroke #CED0D6，rust 文件原图的 fill #C77D55。
-/// GPUI 掩模丢弃 SVG 原色，这三个值只能在渲染侧逐层带回来。它们不进主题表：
-/// 是图标资产的属性而不是主题的键（第 15 档的判据同"本体出处"那条）。
 const FOLDER_BODY_COLOR: &str = "#43454A";
 const FOLDER_OUTLINE_COLOR: &str = "#CED0D6";
 pub(crate) const RUST_FILE_COLOR: &str = "#C77D55";
@@ -53,105 +65,24 @@ pub(crate) fn art(hex: &str) -> Hsla {
     try_parse_color(hex).expect("资产自带色必须是合法 hex 字面量")
 }
 
-/// 节点字形。演示树只用到这两种；source-root 蓝文件夹与根徽标不进表（第 15 档否定证据 ②）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Glyph {
-    Folder,
-    Rust,
+pub(crate) fn file_type_icon(file_type: FileType) -> &'static [u8] {
+    match file_type {
+        FileType::Rust => RUST_FILE,
+        FileType::C => FILE_C,
+        FileType::Cpp => FILE_CPP,
+        FileType::Header => FILE_HEADER,
+        FileType::Text => FILE_TEXT,
+        FileType::Json => FILE_JSON,
+        FileType::Markdown => FILE_MARKDOWN,
+        FileType::Toml => FILE_TOML,
+        FileType::Yaml => FILE_YAML,
+        FileType::Xml => FILE_XML,
+        FileType::Shell => FILE_SHELL,
+        FileType::Unknown => FILE_UNKNOWN,
+    }
 }
-
-/// 展开态。`Leaf` 不画箭头但照占缩进——平台叶子行与箭头盒同宽。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Branch {
-    Leaf,
-    Collapsed,
-    Expanded,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct DemoRow {
-    depth: u32,
-    label: &'static str,
-    branch: Branch,
-    glyph: Glyph,
-    selected: bool,
-    /// 选中行右侧的灰路径（第 15 档：实测值等于 text-secondary → gray-80）。
-    path: Option<&'static str>,
-}
-
-/// 演示行：参照图树结构的静态照抄（去掉 target）。`.scratch` 的忽略态橙是已知差异，
-/// 这里按普通文件夹画。
-const DEMO_ROWS: &[DemoRow] = &[
-    DemoRow {
-        depth: 0,
-        label: "keyide",
-        branch: Branch::Expanded,
-        glyph: Glyph::Folder,
-        selected: true,
-        path: Some(r"D:\Users\ASUS\ZCodeProject\programs\keyide"),
-    },
-    DemoRow {
-        depth: 1,
-        label: ".scratch",
-        branch: Branch::Collapsed,
-        glyph: Glyph::Folder,
-        selected: false,
-        path: None,
-    },
-    DemoRow {
-        depth: 1,
-        label: "src",
-        branch: Branch::Expanded,
-        glyph: Glyph::Folder,
-        selected: false,
-        path: None,
-    },
-    DemoRow {
-        depth: 2,
-        label: "chrome",
-        branch: Branch::Collapsed,
-        glyph: Glyph::Folder,
-        selected: false,
-        path: None,
-    },
-    DemoRow {
-        depth: 2,
-        label: "dock",
-        branch: Branch::Collapsed,
-        glyph: Glyph::Folder,
-        selected: false,
-        path: None,
-    },
-    DemoRow {
-        depth: 2,
-        label: "theme",
-        branch: Branch::Collapsed,
-        glyph: Glyph::Folder,
-        selected: false,
-        path: None,
-    },
-    DemoRow {
-        depth: 2,
-        label: "app.rs",
-        branch: Branch::Leaf,
-        glyph: Glyph::Rust,
-        selected: false,
-        path: None,
-    },
-    DemoRow {
-        depth: 2,
-        label: "main.rs",
-        branch: Branch::Leaf,
-        glyph: Glyph::Rust,
-        selected: false,
-        path: None,
-    },
-];
 
 /// 行内三个水平落点（箭头盒 / 图标盒 / 文字墨迹左缘），都相对面板左缘。
-///
-/// 公式来自 PLAN §2.5 第 15 档：箭头 C+19d、图标 C+21+19d、文字 C+40+19d，
-/// C 即 `Tree.border` 的左内缩。
 fn row_lefts(
     insets: &Insets,
     indent_step: Pixels,
@@ -167,19 +98,25 @@ fn row_lefts(
     )
 }
 
-/// Project 面板的真实内容：静态演示树（切片 8b）。契约与
-/// [`crate::dock::panels::PlaceholderPanel`] 相同，只换渲染。
+/// Project 面板：渲染 `WorkspaceSession.tree` 的真实行。
 pub struct ProjectTreePanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
+    tree: Option<Entity<FileTreeState>>,
+    _observe: Option<Subscription>,
 }
 
 impl ProjectTreePanel {
-    /// 焦点句柄从构建闭包的 `Context` 拿，与 [`crate::dock::panels::PlaceholderPanel`] 同一条路。
     pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
+        let tree = crate::workspace_session::tree(cx);
+        let observe = tree
+            .as_ref()
+            .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
         Self {
             facts,
             focus_handle: cx.focus_handle(),
+            tree,
+            _observe: observe,
         }
     }
 }
@@ -208,30 +145,41 @@ impl Panel for ProjectTreePanel {
     }
 
     fn inner_padding(&self, _: &App) -> bool {
-        // 皮肤层默认给内容加 `.pt_2()`（8 像素），CLion 的树只有 `Tree.border` 的 4 像素
-        // 上内缩；实测（2026-12-15 对拍）不关掉会整体下移 4 像素。缩进由本面板自己画。
+        // 皮肤层默认给内容加 `.pt_2()`（8 像素），CLion 的树只有 `Tree.border` 的 4 像素上内缩。
         false
     }
 }
 
 impl Render for ProjectTreePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tree = theme::tree(cx);
+        let tree = theme::tree(cx).clone();
         let font_size = theme::header(cx).font_size;
+        let rows = self
+            .tree
+            .as_ref()
+            .map(|handle| handle.read(cx).visible_rows())
+            .unwrap_or_default();
+        let tree_handle = self.tree.clone();
         div()
             .size_full()
             .flex()
             .flex_col()
             .pt(tree.insets.top)
             .children(
-                DEMO_ROWS
-                    .iter()
-                    .map(|row| row_element(row, tree, font_size)),
+                rows.iter().enumerate().map(|(index, row)| {
+                    row_element(index, row, &tree, font_size, tree_handle.clone())
+                }),
             )
     }
 }
 
-fn row_element(row: &DemoRow, tree: &Tree, font_size: Pixels) -> impl IntoElement {
+fn row_element(
+    index: usize,
+    row: &TreeRow,
+    tree: &Tree,
+    font_size: Pixels,
+    tree_handle: Option<Entity<FileTreeState>>,
+) -> impl IntoElement {
     let (chevron_x, icon_x, text_x) = row_lefts(
         &tree.insets,
         tree.indent_step,
@@ -239,12 +187,55 @@ fn row_element(row: &DemoRow, tree: &Tree, font_size: Pixels) -> impl IntoElemen
         tree.text_offset,
         row.depth,
     );
-    // 箭头盒与图标盒都在行内垂直居中：(行高 - 盒边长) / 2，实测两盒同为 4 像素上沿。
     let box_top = (tree.row_height - tree.chevron_size) / 2.0;
 
-    let mut el = div().relative().h(tree.row_height);
+    let path = row.path.clone();
+    let is_dir = row.kind == FileKind::Directory;
+    let tree_for_row = tree_handle.clone();
+    let path_for_row = path.clone();
+    let mut el = div()
+        .id(("tree-row", index))
+        .relative()
+        .h(tree.row_height)
+        .test_support()
+        .on_click(
+            move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                let Some(tree_handle) = tree_for_row.clone() else {
+                    return;
+                };
+                tree_handle.update(cx, |state, cx| state.select(&path_for_row, cx));
+                if event.click_count() < 2 {
+                    return;
+                }
+                if is_dir {
+                    let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone())
+                    else {
+                        return;
+                    };
+                    tree_handle.update(cx, |state, cx| {
+                        state.toggle_dir(&path_for_row, &vfs, cx);
+                    });
+                } else {
+                    let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone())
+                    else {
+                        return;
+                    };
+                    let Some(editor) = crate::workspace_session::editor(cx) else {
+                        return;
+                    };
+                    let error = editor.update(cx, |session, cx| {
+                        session.open_file(&path_for_row, &vfs, window, cx).err()
+                    });
+                    if let Some(error) = error {
+                        window.push_notification(
+                            Notification::warning(format!("无法打开文件：{error}")),
+                            cx,
+                        );
+                    }
+                }
+            },
+        );
     if row.selected {
-        // 选中块吃满行高、左右到 `Tree.border` 内缩，圆角半径来自 `Tree.Selection.arc` ÷2。
         el = el.child(
             div()
                 .absolute()
@@ -257,9 +248,9 @@ fn row_element(row: &DemoRow, tree: &Tree, font_size: Pixels) -> impl IntoElemen
         );
     }
     let chevron_svg = match row.branch {
-        Branch::Leaf => None,
-        Branch::Collapsed => Some(CHEVRON_RIGHT),
-        Branch::Expanded => Some(CHEVRON_DOWN),
+        TreeBranch::Leaf => None,
+        TreeBranch::Collapsed => Some(CHEVRON_RIGHT),
+        TreeBranch::Expanded => Some(CHEVRON_DOWN),
     };
     if let Some(svg) = chevron_svg {
         let tint = if row.selected {
@@ -267,20 +258,44 @@ fn row_element(row: &DemoRow, tree: &Tree, font_size: Pixels) -> impl IntoElemen
         } else {
             tree.chevron
         };
+        let tree_for_chevron = tree_handle;
+        let path_for_chevron = path.clone();
         el = el.child(
-            Icon::default()
-                .data(svg)
-                .with_size(px(f32::from(tree.chevron_size)))
-                .text_color(tint)
+            div()
+                .id(("tree-chevron", index))
                 .absolute()
                 .left(chevron_x)
-                .top(box_top),
+                .top(box_top)
+                .w(tree.chevron_size)
+                .h(tree.chevron_size)
+                .flex()
+                .items_center()
+                .justify_center()
+                .test_support()
+                .on_click(move |_: &ClickEvent, _window: &mut Window, cx: &mut App| {
+                    cx.stop_propagation();
+                    let Some(tree_handle) = tree_for_chevron.clone() else {
+                        return;
+                    };
+                    let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone())
+                    else {
+                        return;
+                    };
+                    tree_handle.update(cx, |state, cx| {
+                        state.toggle_dir(&path_for_chevron, &vfs, cx);
+                    });
+                })
+                .child(
+                    Icon::default()
+                        .data(svg)
+                        .with_size(px(f32::from(tree.chevron_size)))
+                        .text_color(tint),
+                ),
         );
     }
     let icon_size = px(f32::from(tree.icon_size));
-    match row.glyph {
-        // 两层同位叠放：填充实底在下、描边在上，顺序与 SVG 原生一致（FOLDER_* 的注释）。
-        Glyph::Folder => {
+    match row.kind {
+        FileKind::Directory => {
             el = el
                 .child(
                     Icon::default()
@@ -299,9 +314,9 @@ fn row_element(row: &DemoRow, tree: &Tree, font_size: Pixels) -> impl IntoElemen
                         .absolute()
                         .left(icon_x)
                         .top(box_top),
-                )
+                );
         }
-        Glyph::Rust => {
+        FileKind::File if row.file_type == FileType::Rust => {
             el = el.child(
                 Icon::default()
                     .data(RUST_FILE)
@@ -310,7 +325,21 @@ fn row_element(row: &DemoRow, tree: &Tree, font_size: Pixels) -> impl IntoElemen
                     .absolute()
                     .left(icon_x)
                     .top(box_top),
-            )
+            );
+        }
+        FileKind::File => {
+            let bytes = file_type_icon(row.file_type);
+            el = el.child(
+                img(Arc::new(Image::from_bytes(
+                    ImageFormat::Svg,
+                    bytes.to_vec(),
+                )))
+                .w(icon_size)
+                .h(icon_size)
+                .absolute()
+                .left(icon_x)
+                .top(box_top),
+            );
         }
     }
     let label_color = if row.selected {
@@ -318,8 +347,6 @@ fn row_element(row: &DemoRow, tree: &Tree, font_size: Pixels) -> impl IntoElemen
     } else {
         tree.foreground
     };
-    // 标签与灰路径的间隙：实测标签墨迹右缘 ~135、路径墨迹左缘 143（第 15 档），
-    // 取组件的 8 像素档；不是主题键。
     let mut text = div()
         .absolute()
         .left(text_x)
@@ -332,14 +359,14 @@ fn row_element(row: &DemoRow, tree: &Tree, font_size: Pixels) -> impl IntoElemen
             div()
                 .text_size(font_size)
                 .text_color(label_color)
-                .child(row.label),
+                .child(row.label.clone()),
         );
-    if let Some(path) = row.path {
+    if let Some(path) = row.path_hint.as_deref() {
         text = text.child(
             div()
                 .text_size(font_size)
                 .text_color(tree.path_foreground)
-                .child(path),
+                .child(path.to_string()),
         );
     }
     el.child(text)
@@ -351,8 +378,6 @@ mod tests {
 
     #[test]
     fn the_folder_layers_share_one_path_geometry() {
-        // GPUI 掩模只留 alpha，两层靠同一条 `d` 叠出原图；path 写岔一个字面量，
-        // 填充实底与描边就会脱缝，运行时肉眼可查但测试必须先红。
         fn path_d(svg: &[u8]) -> Option<&str> {
             let text = std::str::from_utf8(svg).ok()?;
             let start = text.find("d=\"")? + 3;
@@ -362,7 +387,6 @@ mod tests {
         let body = path_d(FOLDER_BODY).expect("填充层要有 path");
         let outline = path_d(FOLDER_OUTLINE).expect("描边层要有 path");
         assert_eq!(body, outline);
-        // 单层单色：填充层不得带 stroke，描边层不得带 fill，否则掩模互相污染。
         let body_text = std::str::from_utf8(FOLDER_BODY).unwrap();
         let outline_text = std::str::from_utf8(FOLDER_OUTLINE).unwrap();
         assert!(!body_text.contains("stroke"));
@@ -372,9 +396,6 @@ mod tests {
 
     #[test]
     fn the_folder_layers_match_the_extracted_platform_svg() {
-        // 用户指令（2026-12-15）：图标从 CLion 安装包逐字节提取，不自绘。箭头与 rust 文件
-        // 常量直接 include_bytes! 提取文件本体；文件夹是双色资产拆的两层，path 必须与提取
-        // 文件逐字一致——换 CLion 版本重跑提取脚本后，这条测试会逼着同步派生层。
         fn path_d(svg: &[u8]) -> Option<&str> {
             let text = std::str::from_utf8(svg).ok()?;
             let start = text.find("d=\"")? + 3;
@@ -391,7 +412,6 @@ mod tests {
 
     #[test]
     fn the_asset_colors_are_parseable_hex() {
-        // 三个自带色常量拼错不会编译失败，只会静默画错色。
         for hex in [FOLDER_BODY_COLOR, FOLDER_OUTLINE_COLOR, RUST_FILE_COLOR] {
             assert!(try_parse_color(hex).is_ok(), "{hex} 解析失败");
         }
@@ -399,8 +419,6 @@ mod tests {
 
     #[test]
     fn row_lefts_follow_the_measured_landing_points() {
-        // 对拍 PLAN §2.5 第 15 档三档实测：d0 图标/文字左缘 74/93（窗口坐标，面板左缘 41），
-        // d2 为 112/131，逐档差 19。这里断言面板相对坐标：C = 左内缩 12。
         let insets = Insets {
             top: px(4.),
             left: px(12.),
@@ -418,23 +436,37 @@ mod tests {
     }
 
     #[test]
-    fn the_demo_rows_keep_the_reference_tree_structure() {
-        // 演示行只许是参照图那棵树的照抄（去掉 target）：选中行唯一、深度序列合法、
-        // 只有选中行带灰路径。结构变了运行时的对拍基准就没了。
-        let selected: Vec<_> = DEMO_ROWS.iter().filter(|row| row.selected).collect();
-        assert_eq!(selected.len(), 1);
-        assert_eq!(selected[0].label, "keyide");
-        assert!(selected[0].path.is_some());
-        assert!(
-            DEMO_ROWS
-                .iter()
-                .filter(|row| !row.selected)
-                .all(|row| row.path.is_none())
-        );
-        let mut last = 0u32;
-        for row in DEMO_ROWS {
-            assert!(row.depth <= last + 1, "{:?} 的深度跳过了层级", row.label);
-            last = row.depth;
+    fn every_file_type_maps_to_an_extracted_platform_svg() {
+        let types = [
+            FileType::Rust,
+            FileType::C,
+            FileType::Cpp,
+            FileType::Header,
+            FileType::Text,
+            FileType::Json,
+            FileType::Markdown,
+            FileType::Toml,
+            FileType::Yaml,
+            FileType::Xml,
+            FileType::Shell,
+            FileType::Unknown,
+        ];
+        let mut seen: Vec<&[u8]> = Vec::new();
+        for file_type in types {
+            let svg = file_type_icon(file_type);
+            assert!(
+                svg.starts_with(b"<svg") || svg.starts_with(b"<!--"),
+                "{file_type:?} 不是 SVG"
+            );
+            assert!(!seen.contains(&svg), "{file_type:?} 复用了别的类型图标");
+            seen.push(svg);
         }
+        assert_eq!(seen.len(), 12);
+        // rust 是单色掩模资产；其余类型都含多色或原始色，走 img。
+        assert!(
+            std::str::from_utf8(RUST_FILE)
+                .expect("rust SVG 文本")
+                .contains("fill=\"#C77D55\"")
+        );
     }
 }

@@ -142,9 +142,10 @@ mod tests {
         // （`:173,187,189,191,193-195,197-199,210,212,214`），第 20 行「导出」
         // 已由 `Member::Action` 升成 popup `Member::Group`（子项 `ExportToHTML`，
         // `:204-209`）⇒ 文件组投影出 19 个顶层条目行 + 1 条 `MenuItem::Submenu`。
-        // 这 19 个 id 全在 `catalog.rs:53-109` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub
-        // ⇒ 顶层条目行**全部**是灰的；`greyed` 按顶层非 Submenu 的灰行重数——
-        // Submenu 自身不算灰行（1C 已定"组不灰"，`to_item` 对子组写死 `disabled: false`）。
+        // 这 19 个 id 里 OpenFile/SaveAll 自 P2 起是 Live（打开文件夹 / 全部保存），其余 17 条
+        // 仍在 `catalog.rs` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub ⇒ 顶层条目行 17 灰、
+        // 2 亮；`greyed` 按顶层非 Submenu 的灰行重数——Submenu 自身不算灰行（1C 已定"组不灰"，
+        // `to_item` 对子组写死 `disabled: false`）。
         let rows = file
             .items
             .iter()
@@ -160,8 +161,8 @@ mod tests {
             "文件组该投影出 19 个顶层条目行（分隔线与子菜单不计）"
         );
         assert_eq!(
-            greyed, 19,
-            "19 个顶层条目行全是 Stub ⇒ 一行都不许是亮的（把 to_item 的 disabled 写成常量就会红在这里）"
+            greyed, 17,
+            "19 个顶层条目行里 2 条 Live（OpenFile/SaveAll）亮、17 条 Stub 灰"
         );
         // 2A 后文件组恰有 1 条 Submenu——「导出」，其子项恰 1 条且是灰的 Stub 行。
         let submenus: Vec<&Menu> = file
@@ -192,13 +193,13 @@ mod tests {
         // 普查只走各组的直接条目行、不深入 Submenu，故它不在普查面上），另外十个占位槽各 1 个、
         // 且十行引用的是同一个 id `unverified:整组待抄`（`catalog.rs:217-226` 的 `placeholder`）；
         // 窗口组的直接成员不来自这张表，而是 `app::init` 之后由视图层按面板注册表现算的 9 条 Live
-        // （`views::members`），一条 Stub 都没有。⇒ 普查到的 Stub 行数必须是 19 + 10 = 29。
+        // （`views::members`），一条 Stub 都没有。⇒ 普查到的 Stub 行数必须是 17 + 10 = 27。
         // 名单按 id 抄自 `catalog.rs:53-109` 的 `stubs` 表与 `:227-240` 的槽位表（十次
-        // `placeholder(...)` 调用在 `:229-237,239`），期望值从表里数、不从被测投影函数回算；
-        // 把 id 换成标题走的是登记时算好的 `Entry::text`，与 `to_item` 无关。
+        // `placeholder(...)` 调用在 `:229-237,239`），去掉 P2 升 Live 的 OpenFile 与 SaveAll；
+        // 期望值从表里数、不从被测投影函数回算；把 id 换成标题走的是登记时算好的 `Entry::text`，
+        // 与 `to_item` 无关。
         const STUB_IDS: &[&str] = &[
             "NewElementMenu",
-            "OpenFile",
             "RecentProjectListGroup",
             "CloseProject",
             "FileMenu.RemoteDevelopmentActions",
@@ -207,7 +208,6 @@ mod tests {
             "CMake.CreateLists",
             "FilePropertiesGroup",
             "LocalHistory",
-            "SaveAll",
             "Synchronize",
             "InvalidateCaches",
             "ExportImportGroup",
@@ -235,8 +235,8 @@ mod tests {
         });
         assert_eq!(
             stub_texts.len(),
-            22,
-            "Stub 名单去重后该有 22 个 id（文件组 19 顶层 + 导出组行 FileExportGroup + 导出子项 ExportToHTML + 十个占位槽共用的那 1 个）"
+            20,
+            "Stub 名单去重后该有 20 个 id（文件组 17 个顶层 + 导出组行 FileExportGroup + 导出子项 ExportToHTML + 十个占位槽共用的那 1 个）"
         );
         let mut surveyed = 0usize;
         for group in &menus {
@@ -254,8 +254,8 @@ mod tests {
             }
         }
         assert_eq!(
-            surveyed, 29,
-            "十二组逐组普查：文件组 19 个顶层 Stub 行 + 十个占位槽各 1 行都是 Stub，实测 {surveyed}"
+            surveyed, 27,
+            "十二组逐组普查：文件组 17 个顶层 Stub 行 + 十个占位槽各 1 行都是 Stub，实测 {surveyed}"
         );
     }
 
@@ -269,31 +269,52 @@ mod tests {
         cx.update(crate::app::init);
         let menus = cx.read(|cx| to_menus(&tree(Place::MainMenu, cx), cx));
         let file = menus.iter().find(|m| m.name == "文件(F)").expect("文件组");
-        let payloads: Vec<(String, bool)> = file
+        let payloads: Vec<(String, bool, bool)> = file
             .items
             .iter()
             .filter_map(|item| match item {
-                MenuItem::Action { name, action, .. } => {
-                    Some((name.to_string(), action.as_any().is::<Unimplemented>()))
-                }
+                MenuItem::Action { name, action, .. } => Some((
+                    name.to_string(),
+                    action.as_any().is::<Unimplemented>(),
+                    action
+                        .as_any()
+                        .is::<crate::workspace_actions::OpenFolderAction>()
+                        || action
+                            .as_any()
+                            .is::<crate::workspace_actions::SaveAllAction>(),
+                )),
                 _ => None,
             })
             .collect();
         // 2A 后文件组顶层条目行 19 个（「导出」行升成了 Submenu、`ExportToHTML` 嵌在其中，
-        // 都不进这份 `filter_map`），手算：FileOpenGroup 4 + FileMainSettingsGroup 2 +
-        // 摊平在外 13，见 `the_projection_keeps_every_stub_disabled` 的数法注释。
+        // 都不进这份 `filter_map`）。P2 起 OpenFile/SaveAll 是 Live，载荷是各自动作；
+        // 其余 17 条 Stub 的载荷必须是 Unimplemented。
         assert_eq!(
             payloads.len(),
             19,
             "文件组该有 19 个顶层条目行（分隔线与子菜单不计），实测 {}",
             payloads.len()
         );
-        for (name, is_placeholder) in &payloads {
-            assert!(
-                *is_placeholder,
-                "文件组的「{name}」是 Stub，载荷必须是 Unimplemented，实测是别的动作类型"
-            );
+        let mut live = 0usize;
+        for (name, is_placeholder, is_live) in &payloads {
+            if *is_live {
+                live += 1;
+                assert!(
+                    !*is_placeholder,
+                    "文件组的「{name}」是 Live 动作，不该垫 Unimplemented"
+                );
+                assert!(
+                    name == "打开(O)…" || name == "全部保存(S)",
+                    "文件组里只有这两条 Live，冒出别的：{name}"
+                );
+            } else {
+                assert!(
+                    *is_placeholder,
+                    "文件组的「{name}」是 Stub，载荷必须是 Unimplemented"
+                );
+            }
         }
+        assert_eq!(live, 2, "OpenFile 与 SaveAll 两条 Live 行");
     }
 
     #[gpui_kit::test]

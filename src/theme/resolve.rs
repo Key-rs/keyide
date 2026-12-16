@@ -371,6 +371,22 @@ pub struct Editor {
     pub line_number_fg_current: Hsla,
     /// 代码主文本单色基线（真值表 palette 叶 `editor-text`）；参考图的语法多色是偏差 D1。
     pub code_text: Hsla,
+    /// 多标签相邻 chip 间距（IslandsTabPainter `hOffset=4` 两侧内缩 → 8）。
+    pub tab_gap: Pixels,
+    /// 标签右侧动作位（关闭/脏点）盒边长（closeSmall SVG 16×16）。
+    pub tab_action_size: Pixels,
+    /// 标签文字到动作位的间隙。
+    pub tab_action_gap: Pixels,
+    /// 动作位右侧留白。
+    pub tab_action_trailing: Pixels,
+    /// 脏文件蓝点颜色（IconBadge.infoBackground 暗档默认 #548AF7）。
+    pub dirty_marker: Hsla,
+    /// 脏文件蓝点直径（CloseTab.kt:215-216 DotIcon diameter = 6）。
+    pub dirty_dot_size: Pixels,
+    /// 未选中标签文字与背景的混合权重（EditorTabs.unselectedBlend = 0.7）。
+    pub tab_unselected_blend: f32,
+    /// 未选中标签图标透明度（EditorTabs.unselectedAlpha = 0.75）。
+    pub tab_unselected_alpha: f32,
 }
 
 impl Editor {
@@ -395,12 +411,20 @@ impl Editor {
         "keyide.editor.line-number-fg",
         "keyide.editor.line-number-fg-current",
         "keyide.editor.code-foreground",
+        "keyide.editor.tab-gap",
+        "keyide.editor.tab-action-size",
+        "keyide.editor.tab-action-gap",
+        "keyide.editor.tab-action-trailing",
+        "keyide.editor.dirty-dot-size",
+        "IconBadge.infoBackground",
         "EditorTabs.underTabsBorderColor",
         "EditorTabs.underlinedTabBackground",
         "EditorTabs.underlinedBorderColor",
         "EditorTabs.inactiveUnderlinedTabBackground",
         "EditorTabs.inactiveUnderlinedTabBorderColor",
         "EditorTabs.hoverBackground",
+        "EditorTabs.unselectedBlend",
+        "EditorTabs.unselectedAlpha",
     ];
 }
 
@@ -720,6 +744,14 @@ fn parts(
             line_number_fg: color_of(&env, &maps, "keyide.editor.line-number-fg")?,
             line_number_fg_current: color_of(&env, &maps, "keyide.editor.line-number-fg-current")?,
             code_text: color_of(&env, &maps, "keyide.editor.code-foreground")?,
+            tab_gap: env.size(&maps, "keyide.editor.tab-gap")?,
+            tab_action_size: env.size(&maps, "keyide.editor.tab-action-size")?,
+            tab_action_gap: env.size(&maps, "keyide.editor.tab-action-gap")?,
+            tab_action_trailing: env.size(&maps, "keyide.editor.tab-action-trailing")?,
+            dirty_marker: color_of(&env, &maps, "IconBadge.infoBackground")?,
+            dirty_dot_size: env.size(&maps, "keyide.editor.dirty-dot-size")?,
+            tab_unselected_blend: env.number(&maps, "EditorTabs.unselectedBlend")?,
+            tab_unselected_alpha: env.number(&maps, "EditorTabs.unselectedAlpha")?,
             under_tabs_border: color_of(&env, &maps, "EditorTabs.underTabsBorderColor")?,
             chip_bg_active: color_of(&env, &maps, "EditorTabs.underlinedTabBackground")?,
             chip_border_active: color_of(&env, &maps, "EditorTabs.underlinedBorderColor")?,
@@ -953,12 +985,20 @@ mod tests {
                 "keyide.editor.line-number-fg": "#4B5059",
                 "keyide.editor.line-number-fg-current": "#9A9FA7",
                 "keyide.editor.code-foreground": "#BCBEC4",
+                "keyide.editor.tab-gap": "8",
+                "keyide.editor.tab-action-size": "16",
+                "keyide.editor.tab-action-gap": "4",
+                "keyide.editor.tab-action-trailing": "4",
+                "keyide.editor.dirty-dot-size": "6",
+                "IconBadge.infoBackground": "#548AF7",
                 "EditorTabs.underTabsBorderColor": "gray-30",
                 "EditorTabs.underlinedTabBackground": "#233558",
                 "EditorTabs.underlinedBorderColor": "#2E4D89",
                 "EditorTabs.inactiveUnderlinedTabBackground": "gray-30",
                 "EditorTabs.inactiveUnderlinedTabBorderColor": "#40434A",
-                "EditorTabs.hoverBackground": "white/9"
+                "EditorTabs.hoverBackground": "white/9",
+                "EditorTabs.unselectedBlend": "0.7",
+                "EditorTabs.unselectedAlpha": "0.75"
               }
             }"##,
         )

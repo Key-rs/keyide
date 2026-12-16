@@ -1,0 +1,365 @@
+//! 真实文件树状态（P2）：根目录扫描走 `TaskService` + 工程级 `Readiness`，子目录按需懒加载。
+//!
+//! 纯状态与 VFS 调用在 `FileTreeState`；`dock/tree.rs` 只把 `visible_rows()` 按 CLion `Tree`
+//! 令牌摆到画面上。扫描完成回调运行在前台（`TaskService::spawn_with_completion`），释放
+//! `ReadinessGuard` 并通知观察者重绘。
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use gpui_kit::Context;
+use keyide_platform::application::Project;
+use keyide_platform::readiness::ReadinessKind;
+use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
+use keyide_platform::vfs::{FileKind, FileType, LocalFileSystem, VfsEntry, VfsService};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeBranch {
+    Leaf,
+    Collapsed,
+    Expanded,
+}
+
+#[derive(Clone, Debug)]
+pub struct TreeRow {
+    pub path: PathBuf,
+    pub label: String,
+    pub kind: FileKind,
+    pub file_type: FileType,
+    pub depth: u32,
+    pub branch: TreeBranch,
+    pub selected: bool,
+    pub path_hint: Option<String>,
+}
+
+struct FolderScan {
+    entries: Vec<VfsEntry>,
+}
+
+pub struct FileTreeState {
+    root: Option<PathBuf>,
+    children: HashMap<PathBuf, Vec<VfsEntry>>,
+    expanded: HashSet<PathBuf>,
+    selected: Option<PathBuf>,
+    load_error: Option<String>,
+    _scan_task: Option<TaskHandle<FolderScan>>,
+}
+
+impl FileTreeState {
+    pub fn new(_cx: &mut Context<Self>) -> Self {
+        Self {
+            root: None,
+            children: HashMap::new(),
+            expanded: HashSet::new(),
+            selected: None,
+            load_error: None,
+            _scan_task: None,
+        }
+    }
+
+    /// 当前工程根；未打开文件夹时为 `None`。
+    #[allow(dead_code)] // P2 状态查询入口（测试/后续切片）
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
+    }
+
+    #[allow(dead_code)] // P2 错误展示入口（测试/后续切片）
+    pub fn load_error(&self) -> Option<&str> {
+        self.load_error.as_deref()
+    }
+
+    /// 切换工程根目录：清空缓存，根节点默认展开并选中，后台扫描根目录条目。
+    pub fn open_folder(&mut self, root: &Path, project: &Project, cx: &mut Context<Self>) {
+        self.children.clear();
+        self.expanded.clear();
+        self.load_error = None;
+        self._scan_task = None;
+        self.root = Some(root.to_path_buf());
+        self.expanded.insert(root.to_path_buf());
+        self.selected = Some(root.to_path_buf());
+
+        let guard = project.readiness().begin(ReadinessKind::Importing);
+        let tasks = project.application().tasks();
+        let weak = cx.weak_entity();
+        let work_root = root.to_path_buf();
+        let callback_root = root.to_path_buf();
+        let handle = tasks.spawn_with_completion(
+            cx,
+            "扫描文件夹",
+            move |cancel, progress| async move {
+                progress.set_stage("扫描文件夹");
+                cancel.check()?;
+                let entries = LocalFileSystem
+                    .read_dir(&work_root)
+                    .map_err(|err| TaskError::Failed(err.to_string()))?;
+                progress.set_progress(1, Some(1));
+                Ok(FolderScan { entries })
+            },
+            move |app, result, outcome| {
+                drop(guard);
+                let _ = weak.update(app, |state: &mut FileTreeState, cx| {
+                    match result {
+                        Some(scan) => {
+                            state
+                                .children
+                                .insert(callback_root.clone(), scan.entries.clone());
+                            state.load_error = None;
+                        }
+                        None => {
+                            if let TaskOutcome::Failed(message) = outcome {
+                                state.load_error = Some(message.clone());
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+        self._scan_task = Some(handle);
+        cx.notify();
+    }
+
+    pub fn visible_rows(&self) -> Vec<TreeRow> {
+        let mut rows = Vec::new();
+        let Some(root) = &self.root else {
+            return rows;
+        };
+        let label = root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| root.to_string_lossy().into_owned());
+        let expanded = self.expanded.contains(root);
+        rows.push(TreeRow {
+            path: root.clone(),
+            label,
+            kind: FileKind::Directory,
+            file_type: FileType::Unknown,
+            depth: 0,
+            branch: if expanded {
+                TreeBranch::Expanded
+            } else {
+                TreeBranch::Collapsed
+            },
+            selected: self.selected.as_deref() == Some(root.as_path()),
+            path_hint: Some(root.to_string_lossy().into_owned()),
+        });
+        if expanded && let Some(entries) = self.children.get(root) {
+            self.push_children(entries, 1, &mut rows);
+        }
+        rows
+    }
+
+    fn push_children(&self, entries: &[VfsEntry], depth: u32, rows: &mut Vec<TreeRow>) {
+        for entry in entries {
+            let is_dir = entry.kind == FileKind::Directory;
+            let expanded = is_dir && self.expanded.contains(&entry.path);
+            rows.push(TreeRow {
+                path: entry.path.clone(),
+                label: entry.name.clone(),
+                kind: entry.kind,
+                file_type: entry.file_type,
+                depth,
+                branch: if !is_dir {
+                    TreeBranch::Leaf
+                } else if expanded {
+                    TreeBranch::Expanded
+                } else {
+                    TreeBranch::Collapsed
+                },
+                selected: self.selected.as_deref() == Some(entry.path.as_path()),
+                path_hint: None,
+            });
+            if expanded && let Some(children) = self.children.get(&entry.path) {
+                self.push_children(children, depth + 1, rows);
+            }
+        }
+    }
+
+    pub fn select(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.selected.as_deref() != Some(path) {
+            self.selected = Some(path.to_path_buf());
+            cx.notify();
+        }
+    }
+
+    #[allow(dead_code)] // P2 展开态查询入口（测试/后续切片）
+    pub fn is_expanded(&self, path: &Path) -> bool {
+        self.expanded.contains(path)
+    }
+
+    /// 展开/折叠目录；展开时按需从 VFS 读取直接子项（同步本地读）。
+    pub fn toggle_dir(&mut self, path: &Path, vfs: &VfsService, cx: &mut Context<Self>) {
+        if self.expanded.remove(path) {
+            cx.notify();
+            return;
+        }
+        if !self.children.contains_key(path) {
+            match vfs.refresh_dir(path) {
+                Ok(entries) => {
+                    self.children.insert(path.to_path_buf(), entries);
+                    self.load_error = None;
+                }
+                Err(err) => {
+                    self.load_error = Some(err.to_string());
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        self.expanded.insert(path.to_path_buf());
+        cx.notify();
+    }
+
+    /// 重新读取已缓存的目录（手动刷新入口；未缓存目录只更新 expanded 状态不变）。
+    #[allow(dead_code)] // P2 手动刷新 API，面板暂未接刷新按钮
+    pub fn refresh_dir(&mut self, path: &Path, vfs: &VfsService, cx: &mut Context<Self>) {
+        match vfs.refresh_dir(path) {
+            Ok(entries) => {
+                self.children.insert(path.to_path_buf(), entries);
+                self.load_error = None;
+            }
+            Err(err) => self.load_error = Some(err.to_string()),
+        }
+        cx.notify();
+    }
+
+    /// 测试/状态读取：某目录已缓存的子项数。
+    #[cfg(test)]
+    fn cached_child_count(&self, path: &Path) -> usize {
+        self.children.get(path).map_or(0, Vec::len)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use keyide_platform::Application;
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("keyide-file-tree-{}-{tag}", std::process::id()));
+        if root.exists() {
+            std::fs::remove_dir_all(&root).ok();
+        }
+        std::fs::create_dir_all(&root).expect("建测试目录");
+        root
+    }
+
+    #[gpui_kit::test]
+    fn opening_a_folder_scans_in_background_and_releases_readiness(cx: &mut TestAppContext) {
+        let root = temp_root("scan");
+        std::fs::create_dir_all(root.join("src")).expect("建子目录");
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写文件");
+        std::fs::write(root.join("README.md"), "# demo\n").expect("写文件");
+        let app = Application::new(root.join("config"));
+        let project = app.open_folder(&root).expect("打开文件夹");
+
+        let tree = cx.update(|cx| {
+            let tree = cx.new(FileTreeState::new);
+            tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
+            (tree, project)
+        });
+        let (tree, project) = tree;
+        assert_eq!(
+            project.readiness().state().kind,
+            ReadinessKind::Importing,
+            "扫描期间工程应为 Importing"
+        );
+        cx.run_until_parked();
+        assert_eq!(
+            project.readiness().state().kind,
+            ReadinessKind::Ready,
+            "扫描完成回调必须释放 ReadinessGuard"
+        );
+        cx.read(|cx| {
+            let rows = tree.read(cx).visible_rows();
+            assert_eq!(rows.len(), 3, "根行 + src + README.md：{rows:?}");
+            assert_eq!(rows[0].label, root.file_name().unwrap().to_string_lossy());
+            assert_eq!(rows[0].branch, TreeBranch::Expanded);
+            assert_eq!(
+                rows[0].path_hint.as_deref(),
+                Some(root.to_string_lossy().as_ref())
+            );
+            assert_eq!(rows[1].label, "src");
+            assert_eq!(rows[1].kind, FileKind::Directory);
+            assert_eq!(rows[1].branch, TreeBranch::Collapsed);
+            assert_eq!(rows[2].label, "README.md");
+            assert_eq!(rows[2].file_type, FileType::Markdown);
+            assert_eq!(rows[2].branch, TreeBranch::Leaf);
+        });
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn expanding_and_collapsing_directories_loads_children_lazily(cx: &mut TestAppContext) {
+        let root = temp_root("expand");
+        std::fs::create_dir_all(root.join("src")).expect("建子目录");
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写文件");
+        let app = Application::new(root.join("config"));
+        let project = app.open_folder(&root).expect("打开文件夹");
+        let vfs = project.vfs().clone();
+        let tree = cx.update(|cx| {
+            let tree = cx.new(FileTreeState::new);
+            tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
+            tree
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            tree.update(cx, |tree, cx| {
+                assert_eq!(tree.cached_child_count(&root.join("src")), 0);
+                tree.toggle_dir(&root.join("src"), &vfs, cx);
+                assert_eq!(tree.cached_child_count(&root.join("src")), 1);
+                let rows = tree.visible_rows();
+                assert!(
+                    rows.iter()
+                        .any(|row| row.label == "main.rs" && row.depth == 2)
+                );
+                tree.select(&root.join("src/main.rs"), cx);
+                let rows = tree.visible_rows();
+                assert!(
+                    rows.iter()
+                        .any(|row| row.label == "main.rs" && row.selected)
+                );
+                tree.toggle_dir(&root.join("src"), &vfs, cx);
+                assert!(!tree.visible_rows().iter().any(|row| row.label == "main.rs"));
+            });
+        });
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn refresh_dir_reloads_children_and_state_accessors_reflect_the_root(cx: &mut TestAppContext) {
+        let root = temp_root("refresh");
+        std::fs::create_dir_all(root.join("src")).expect("建子目录");
+        std::fs::write(root.join("src").join("old.txt"), "old").expect("写旧文件");
+        let app = Application::new(root.join("config"));
+        let project = app.open_folder(&root).expect("打开文件夹");
+        let vfs = project.vfs().clone();
+        let tree = cx.update(|cx| {
+            let tree = cx.new(FileTreeState::new);
+            tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
+            tree
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            tree.update(cx, |tree, cx| {
+                assert_eq!(tree.root(), Some(root.as_path()));
+                assert!(tree.load_error().is_none());
+                let src = root.join("src");
+                assert!(!tree.is_expanded(&src));
+                tree.toggle_dir(&src, &vfs, cx);
+                assert!(tree.is_expanded(&src));
+                assert!(tree.visible_rows().iter().any(|row| row.label == "old.txt"));
+                std::fs::write(src.join("new.txt"), "new").expect("写新文件");
+                tree.refresh_dir(&src, &vfs, cx);
+                assert!(
+                    tree.visible_rows().iter().any(|row| row.label == "new.txt"),
+                    "刷新目录后应看到新文件"
+                );
+            });
+        });
+        std::fs::remove_dir_all(&root).ok();
+    }
+}
