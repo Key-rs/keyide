@@ -98,7 +98,8 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
     // 今天已实现的动作不再手写：窗口组那 9 条 `Activate*ToolWindow` 自切片 11·4 起由
     // `views::entries` 按 `plugin::Registry` 现算（条目与组成员共用同一个筛选口），
     // 手写名单正是切片 10 刚清掉的那类枚举化残留，留着还会让 `register` 报 id 撞车。
-    // `kit:` 前缀是本表自定的一条约定（`src/action/mod.rs:110` 指向的就是这里）：这两行是
+    // `kit:` 前缀是本表自定的一条约定（`src/action/mod.rs` 里 `Entry::shortcut_only` 的文档行
+    // 现居 `mod.rs:130-131`，指向的就是这里）：这两行是
     // gpui-kit 库自带的停靠区动作，**没有 IntelliJ 平台出处**，因此既不带平台风格的 id，
     // 也不参与 11·6 那批 `unverified:` 改名。它们只占键位、不进任何菜单——
     // `Entry::shortcut_only` 内部就是把位集写成空（`&[]`），故 `present()` 在四个位上都不放行，
@@ -235,9 +236,9 @@ mod tests {
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
         // `entries()` + 全局面板注册表经 `views::members` 现算的成员），再逐条回查 install
         // 装好的那份全局 `ActionRegistry`：少登记一条就红。23 + 9 = 32。
-        // 不给 `ActionRegistry` 加"数条目"的公开读口：那条缝在本片没有生产读点，
-        // 只能挂一条 allow(dead_code) 缝，会把 src/action 的 allow 计数从 9 抬到 10，
-        // 违反本片"只降不升"的红线（11·5 有真读点时再一起补）。
+        // 最后一道是**绝对条数**：上面那圈 `entry(...).is_some()` 只证"我数出来的都在表里"，
+        // 表里多出一条没人数的（或 `views::entries` 与 `views::members` 分叉出第六条）它看不见。
+        // 读的是 `ActionRegistry::entry_count`——生产读点在 `install` 末尾那条零条目闸门里。
         let assembled = cx.read(|cx| {
             let registry = ActionRegistry::global(cx);
             let panels = crate::plugin::Registry::global(cx);
@@ -256,7 +257,12 @@ mod tests {
             }
             ids.sort_unstable();
             ids.dedup();
-            ids.len()
+            assert_eq!(
+                registry.entry_count(),
+                ids.len(),
+                "注册表条目数必须等于本表静态行 + 窗口组成员，多一条少一条都说明分叉了"
+            );
+            registry.entry_count()
         });
         assert_eq!(
             assembled, 32,
@@ -335,7 +341,8 @@ mod tests {
         cx.read(|cx| {
             // 这一腿是 `the_window_group_starts_empty_and_is_filled_from_the_registry` 名字里
             // "starts empty" 的落点：单独 `action::install`（不走 `app::init`）时
-            // `src/action/mod.rs:277` 的 try_global 取不到面板注册表，窗口组落空槽。
+            // `src/action/mod.rs` 里 `install` 取面板注册表的那个 `try_global` 分支（现居 `:300`）
+            // 取不到面板注册表，窗口组落空槽。
             // 这一腿守的是装配顺序错了就静默变空槽——生产里 `plugin::install`（src/app.rs:79）
             // 一旦排到 `action::install`（:90）之后，窗口菜单会整条变空而画面不报错，
             // 只有这条断言 + `install` 那句出声拦得住。
@@ -364,7 +371,7 @@ mod tests {
     fn the_window_group_starts_empty_and_is_filled_from_the_registry(cx: &mut TestAppContext) {
         // 名字里的"starts empty"这一腿由上面 `stubs_are_visible_in_the_bar_and_the_search_but_grey`
         // 直接断言：内核测试单独 `action::install` 时没有全局面板注册表，窗口组落空槽
-        // （`src/action/mod.rs:277` 的 try_global 分支，降级还会出声）；本条则走全装配，
+        // （`src/action/mod.rs` 里 `install` 的 `try_global` 分支，现居 `:300`，降级还会出声）；本条则走全装配，
         // 验的是"灌进注册表之后成员真的现算出来了"。
         cx.update(crate::app::init);
         cx.read(|cx| {

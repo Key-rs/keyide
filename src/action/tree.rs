@@ -13,8 +13,8 @@ use crate::action::{self, ActionId, Group, Member, Place, rules};
 // `id`/`title`/`enabled`），子菜单的 `id` 在这条路上也不派发；而树必须带得上这三格，否则
 // 切片 12 做汉堡/工具栏时要回头改内核（留缝清单第 1 条）。`Entry::icon` 一侧不需要放行：
 // `build_members` 在生产路径读它、抄进上面那三格——但 `Entry::stub/live/shortcut_only` 一律
-// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。全模块的缝
-// 剩这一条加 `mod.rs` 上为 `Place` 保留的那条。
+// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。本目录三处放行的
+// 另外两条在 `mod.rs`：一条覆盖 `Place` 的两个弹层位，一条是模块根那条 `unused_imports`。
 #[allow(dead_code)]
 pub enum Node {
     Item {
@@ -328,24 +328,45 @@ mod tests {
     #[gpui_kit::test]
     fn the_output_side_retides_after_visibility_pruning(cx: &mut TestAppContext) {
         // `rules::tidy` 的前置条件（"调用方裁完可见性必须在产出端再去一次重"）今天唯一的履行证据。
-        // 造法：三条条目，甲/丙的位集含 MainMenu+ActionSearch，乙只含 MainMenu；
-        // 组 = [甲, Sep, 乙, Sep, 丙]。输入层 `rules::tidy` 对这份序列无事可做（无首尾线、
-        // 无连续线）；在 `Place::ActionSearch` 上算 ⇒ 乙被 `present().visible` 裁掉
-        // ⇒ 剩 [甲, Sep, Sep, 丙]，**两条相邻分隔线**。产出端必须并成一条。
+        // 这条用例一次钉住 `build_members` 里第二次整理的**三条腿**，且**一条腿只有一个组负责**——
+        // 2026-12-16 三次变异实测：删去尾支红在收尾组、去首支失效红在出头组、并相邻支失效红在
+        // 整理组。任何一组挪走线都会让对应那一刀变绿，故改动这份输入形状时三条刀都得重跑。
+        // 第一个组（整理）专管**并相邻**：
+        //   组 = [Sep, 甲(两位), Sep, 乙(只 MainMenu), Sep, 丁(两位)]
+        // 输入层 tidy 摘掉头顶那条线（它排在整段之前），MainMenu 上看到 [甲, |, 乙, |, 丁]——
+        // 这一句同时钉住"首线已由第一次整理吃掉"，所以第二次整理的功劳不会被第一次抢走。
+        // 换到 `Place::ActionSearch` 算 ⇒ 乙被 `present().visible` 裁掉，它两侧的两条线连成一片
+        //   [甲, Sep, Sep, 丁]，必须并成 [甲, |, 丁]——归并相邻支（循环里
+        //   `matches!(out.last(), Some(Node::Separator))`）管。注意**首线到不了这里**：它在输入层
+        //   就没了，故本组不去证明去首支（那是出头组的活）。
+        // 第二个组（收尾）专管**去尾**：[戊(两位), Sep, 己(只 MainMenu), Sep]。tidy 把末位线摘掉、
+        // 中间那条线保留（它前后都有内容）；己一被裁，那条线就重新顶到整段末尾
+        // ——归去尾支（`while matches!(out.last(), ...) { out.pop(); }`）管。
+        // 第三个组（出头）专管**去首**，并且是它的**独立**证据：
+        //   [Sep, 庚(只 MainMenu), Sep, 辛(两位), Sep, 壬(只 MainMenu), Sep]
+        // tidy 摘掉首尾两条线，输入形状是 [庚, |, 辛, |]；换到 ActionSearch 裁掉庚与壬
+        // ⇒ 原首线顶到头上。若去首支失效，它会先落进 `out`，中间那条线随后被**并相邻支**吞掉，
+        // 产出变成 [|, 辛]；而只失效在并相邻支时产出是 [辛]（本组无相邻对），不会误报到这里。
         let a = ActionId::new("Tide.A");
         let b = ActionId::new("Tide.B");
-        let c = ActionId::new("Tide.C");
+        let d = ActionId::new("Tide.D");
+        let e = ActionId::new("Tide.E");
+        let f = ActionId::new("Tide.F");
+        let g = ActionId::new("Tide.G");
+        let h = ActionId::new("Tide.H");
+        let i = ActionId::new("Tide.I");
         cx.update(|cx| {
             let mut registry = action::ActionRegistry::default();
-            registry.register(
-                a.clone(),
-                Entry::stub("甲", &[Place::MainMenu, Place::ActionSearch]),
-            );
-            registry.register(b.clone(), Entry::stub("乙", &[Place::MainMenu]));
-            registry.register(
-                c.clone(),
-                Entry::stub("丙", &[Place::MainMenu, Place::ActionSearch]),
-            );
+            let both: &[Place] = &[Place::MainMenu, Place::ActionSearch];
+            let bar_only: &[Place] = &[Place::MainMenu];
+            registry.register(a.clone(), Entry::stub("甲", both));
+            registry.register(b.clone(), Entry::stub("乙", bar_only));
+            registry.register(d.clone(), Entry::stub("丁", both));
+            registry.register(e.clone(), Entry::stub("戊", both));
+            registry.register(f.clone(), Entry::stub("己", bar_only));
+            registry.register(g.clone(), Entry::stub("庚", bar_only));
+            registry.register(h.clone(), Entry::stub("辛", both));
+            registry.register(i.clone(), Entry::stub("壬", bar_only));
             // `contribute` 返回的是"失败原因"，`None` 才是收下了（同 `mod.rs` 的用例写法）。
             assert!(
                 registry
@@ -354,15 +375,51 @@ mod tests {
                         "整理(T)",
                         true,
                         vec![
+                            Member::Separator,
                             Member::Action(a),
                             Member::Separator,
                             Member::Action(b),
                             Member::Separator,
-                            Member::Action(c),
+                            Member::Action(d),
                         ],
                     ))
                     .is_none(),
                 "三条都登记过了，这个组该收得下"
+            );
+            assert!(
+                registry
+                    .contribute(Group::new(
+                        ActionId::new("TailMenu"),
+                        "收尾(T)",
+                        true,
+                        vec![
+                            Member::Action(e),
+                            Member::Separator,
+                            Member::Action(f),
+                            Member::Separator,
+                        ],
+                    ))
+                    .is_none(),
+                "尾线那一腿的组也该收得下"
+            );
+            assert!(
+                registry
+                    .contribute(Group::new(
+                        ActionId::new("HeadMenu"),
+                        "出头(T)",
+                        true,
+                        vec![
+                            Member::Separator,
+                            Member::Action(g),
+                            Member::Separator,
+                            Member::Action(h),
+                            Member::Separator,
+                            Member::Action(i),
+                            Member::Separator,
+                        ],
+                    ))
+                    .is_none(),
+                "去首那一腿的组也该收得下"
             );
             cx.set_global(registry);
         });
@@ -379,9 +436,9 @@ mod tests {
                     "|".to_string(),
                     "乙".to_string(),
                     "|".to_string(),
-                    "丙".to_string()
+                    "丁".to_string()
                 ],
-                "MainMenu 上三条都在、两条分隔线分开——这条先钉住输入形状"
+                "MainMenu 上三条都在、首线被输入层 tidy 吃掉——这条先钉住输入形状"
             );
             let nodes = tree(Place::ActionSearch, cx);
             let Node::Submenu { children, .. } = &nodes[0] else {
@@ -389,8 +446,48 @@ mod tests {
             };
             assert_eq!(
                 names(children),
-                vec!["甲".to_string(), "|".to_string(), "丙".to_string()],
-                "裁掉乙之后那两条相邻分隔线必须并成一条（产出端第二次整理）"
+                vec!["甲".to_string(), "|".to_string(), "丁".to_string()],
+                "裁掉乙之后新冒出的那对相邻线必须并成一条（产出端的并相邻支）"
+            );
+            let Node::Submenu {
+                children: tail_children,
+                ..
+            } = &nodes[1]
+            else {
+                panic!("收尾(T) 该是子菜单，实测: {:?}", names(&nodes))
+            };
+            assert_eq!(
+                names(tail_children),
+                vec!["戊".to_string()],
+                "裁掉己之后末位那条线必须摘掉（产出端的去尾支）"
+            );
+            assert!(
+                !matches!(tail_children.last(), Some(Node::Separator)),
+                "产出端去尾分隔线那条支（`while ... pop()`）必须生效，实测: {:?}",
+                names(tail_children)
+            );
+            // 第三个组：去首腿的**独立**证据。去首支失效时头顶那条线会先落进 `out`，
+            // 它后面那条线随后被并相邻支吞掉 ⇒ 产出 `[|, 辛]`，本条第一句断言红。
+            // 反过来只失效在并相邻支时，本组产出仍是 `[辛]`（相邻那对已被去首支先带走一条），
+            // 不会误报到这里——并相邻由整理组独占，去尾由收尾组独占。
+            // 末尾那句 `first()` 方向断言比 `names` 等值弱（等值不成立时它先红），留着是为了
+            // 让"头顶有裸线"这件事在报错文字里点名的那条腿只有一个读者。
+            let Node::Submenu {
+                children: head_children,
+                ..
+            } = &nodes[2]
+            else {
+                panic!("出头(T) 该是子菜单，实测: {:?}", names(&nodes))
+            };
+            assert_eq!(
+                names(head_children),
+                vec!["辛".to_string()],
+                "裁掉庚、壬之后首尾两条线都不许留下（产出端的去首支 + 去尾支）"
+            );
+            assert!(
+                !matches!(head_children.first(), Some(Node::Separator)),
+                "产出端去首分隔线那条支（`out.is_empty()`）必须生效，实测: {:?}",
+                names(head_children)
             );
         });
     }
@@ -432,8 +529,13 @@ mod tests {
     fn shortcut_only_entries_never_reach_the_tree(cx: &mut TestAppContext) {
         // `kit:` 这个前缀只存在于 **id** 侧：两条纯键位条目的 title 是「关闭面板」
         // 「最大化/还原停靠区」（`catalog.rs:108,114`），断顶层标题里没有 `kit:` 会恒真。
-        // 而"不进树"要谈得上，必须**递归**进子菜单收 id——这道闸就是 `build_members` 里
-        // `present().visible` 那一句。
+        // 而"不进树"要谈得上，必须**递归**进子菜单收 id。
+        // 分工要说清（2026-12-16 变异实测）：本条今天钉的是**表里不放**这一事实——
+        // `catalog.rs` 从没把 `kit:ClosePanel`/`kit:ToggleZoom` 写进任何 `Member::Action`，
+        // 所以把 `build_members` 的 `if !p.visible { return Vec::new(); }` 整支关掉本条也不会红。
+        // 可见性裁剪那道闸的真实证据是 `the_output_side_retides_after_visibility_pruning`
+        // （关掉裁剪它立刻红）。本条防的是另一件事：有人往表里给 `kit:` 行补上位集，
+        // 那时 `present().visible` 会放行、它就会出现在树里，本条才会响。
         cx.update(crate::app::init);
         cx.read(|cx| {
             // 先证表里确有这两条，否则"不进树"成了同义反复。

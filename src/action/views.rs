@@ -27,7 +27,9 @@ pub fn activate_id(name: &str) -> String {
     format!("Activate{}ToolWindow", pascal(name))
 }
 
-/// 平台 `getMnemonicForToolWindow`（`ActivateToolWindowAction.kt:89-112`）：
+/// 平台 `getMnemonicForToolWindow`（`platform/platform-impl/src/com/intellij/ide/actions/ActivateToolWindowAction.kt:89-112`，
+/// 其中 `:80` 是 `"Activate${id.replace(" ", "")}ToolWindow"`、`:106` 是 `VK_0..VK_9` 那格、
+/// `:112` 返回 `-1`）：
 /// 只有"修饰键恰为 Alt 且主键是数字"的快捷键才算数，返回那个数字字符；否则不计（折成 `u32::MAX`）。
 /// `alt-f12` 主键不是数字 ⇒ 落 `u32::MAX`（平台折成 `Integer.MAX_VALUE`）。
 /// 我们的"活动键位表"就是 `keymap::bindings()`。
@@ -47,7 +49,10 @@ fn mnemonic(action_id: &str) -> u32 {
 
 /// **唯一的筛选+排序口**：`entries` 与 `members` 都走它，避免"登记了却不在菜单里"的裂缝。
 /// 滤掉中心区（编辑区不是工具窗口，平台只遍历 `manager.getToolWindows()`，
-/// `ToolWindowsGroup.java:51-60`），再按平台比较器排（`:75-88`）。
+/// `platform/platform-impl/src/com/intellij/ide/actions/ToolWindowsGroup.java:51` 的
+/// `manager.getToolWindows()`），
+/// 再按平台比较器排（同文件 `:75` 的 `sort`、`:79-80` 的 comparator、`:83-86` 把 `-1` 折成
+/// `Integer.MAX_VALUE`）。
 pub fn tool_windows(panels: &Registry) -> Vec<&ToolWindowContribution> {
     let mut out: Vec<&ToolWindowContribution> = panels
         .tool_windows()
@@ -123,9 +128,9 @@ mod tests {
     }
 
     fn anchored(name: &'static str, anchor: DockPlacement, order: u32) -> ToolWindowContribution {
-        // 夹具照 `src/plugin/mod.rs:195` 的写法：工厂闭包在注册表测试里绝不该被调到。
+        // 夹具照 `src/plugin/mod.rs` 测试里的工厂写法（现居 `:195`）：闭包在注册表测试里绝不该被调到。
         let factory: PanelFactory = std::sync::Arc::new(|_| panic!("夹具只读名字，不该建视图"));
-        // `order` 由调用点显式给常量：`Registry::accept`（`src/plugin/mod.rs:141-150`）要求
+        // `order` 由调用点显式给常量：`Registry::accept`（`src/plugin/mod.rs`，现居 `:130-146`）要求
         // **同一 anchor 内 order 唯一**，一个测试里灌五条就得给五个互不相同的值（`DockPlacement`
         // 只有 Center/Left/Bottom/Right 四格，靠 anchor 腾不出五个位置）。
         // 不用模块级自增静态量：并行用例会让它交错推进，夹具 order 成为不确定的数，是将来的偶红源。
@@ -249,9 +254,12 @@ mod tests {
         cx.read(|cx| {
             let terminal = ActionId::new("ActivateTerminalToolWindow");
             // `.enabled` 单看只能证明"这条 id 登记了"：`Entry::live` 把 enabled 写死成
-            // 恒真闭包（`src/action/mod.rs:107`）。真正证明"进菜单栏"的是下面两条 visible。
+            // 恒真闭包（`src/action/mod.rs` 里 `Entry::live` 构造 `Kind::Live` 那一支的
+            // `enabled: Rc::new(|_| true)`，现居 `:126`）。
+            // 真正证明"进菜单栏"的是下面两条 visible。
             assert!(present(terminal.clone(), Place::MainMenu, cx).enabled);
-            // visible = `entry.places.contains(&place)`（`src/action/mod.rs:243-257`）。
+            // visible = `entry.places.contains(&place)`（`src/action/mod.rs` 的 `present()`，
+            // 现居 `:266-277`，那一句在 `:277`）。
             // `views::entries` 的位集若被换成不含 MainMenu 的常量，整条窗口菜单变空——本条红。
             assert!(
                 present(terminal.clone(), Place::MainMenu, cx).visible,

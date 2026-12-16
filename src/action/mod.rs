@@ -8,7 +8,9 @@
 //! keyide 是二进制 crate，`pub` 救不了未使用告警，所以那些**只写不读的缝**逐个
 //! `#[allow(dead_code)]` 并注明留给谁（既有做法见 `src/plugin/mod.rs:49`）——
 //! 按切片约束，不许在模块级别一把 `#![allow(dead_code)]` 蒙过去。`tree()` 与 `carrier.rs`
-//! 落了之后，本目录只剩两处放行：本文件为 `Place` 的两个弹层位留一条，`tree.rs` 顶部一条
+//! 落了之后，本目录共**三处**放行（2026-12-16 实测，基线是 11·4 收官的 9 处：`mod.rs` 6 + `rules.rs` 3）：
+//! 本文件 `rules::{tidy,has_content,group_enabled}` 再出口那行一条 `unused_imports`（见下方署名）、
+//! 为 `Place` 的两个弹层位留一条 `dead_code`，`tree.rs` 顶部一条
 //! 覆盖 `Node` 的三格（两个 `icon` 加 `Submenu::id`）。
 
 use std::collections::HashMap;
@@ -25,6 +27,9 @@ pub mod views;
 
 /// 三条译形规则的模块根出口。11·5 的树实际按 `crate::action::rules::tidy` 调用，
 /// 这行是本片计划点名的对外形状，读点在后续载体上。
+/// 署名对象：切片 12 的命令面板与汉堡载体——两者都要直接拿 `tidy`/`has_content`/`group_enabled`
+/// 做弹出层的排布；届时若仍无人从模块根引用，就删掉这行改走 `rules::` 全路径（本目录的规矩是
+/// 每处放行写明接手对象，没有接手对象就删放行而不是留放行）。
 #[allow(unused_imports)]
 pub use rules::{group_enabled, has_content, tidy};
 
@@ -205,6 +210,14 @@ impl ActionRegistry {
         &self.top_level
     }
 
+    /// 表里登记了多少条动作。与 `groups()` 成对：`groups()` 数顶层组，这个数条目。
+    /// 生产读点是本文件 `install` 末尾那句健全性闸门（条目数为 0 就不挂半成品表）；
+    /// 测试读点在 `catalog::ids_are_unique_across_the_whole_table`——那里断的是**绝对条数**，
+    /// 把"`entries` 与 `members` 将来分叉"这条缝变成会响的断言。
+    pub fn entry_count(&self) -> usize {
+        self.entries.len()
+    }
+
     /// 登记条目。同 id 二次登记返回人话，由调用方出声（CONVENTIONS §4 不许静默吞掉）。
     pub fn register(&mut self, id: ActionId, entry: Entry) -> Option<String> {
         if self.entries.contains_key(&id) {
@@ -305,6 +318,14 @@ pub fn install(cx: &mut App) {
         if let Some(failure) = registry.contribute(group) {
             failures.push(failure);
         }
+    }
+    // `entry_count()` 的生产读点：条目全没登记上时，`contribute` 会逐棵被打回（子项 id 查不到），
+    // `failures` 非空而表却是空的。这种半成品表挂上去，画面是"12 个灰壳、一行都点不动"，
+    // 与"抄表还没抄完"长得一样，看不出是装配炸了。故在挂全局前用绝对条数兜一道：
+    // 零条目就是装配失败，不许静默降级成空表。阈值只取"一条都没有"这个下限——
+    // 具体条数由 `catalog::ids_are_unique_across_the_whole_table` 断绝对值，不在生产里写死。
+    if registry.entry_count() == 0 {
+        eprintln!("keyide: 动作表装配失败: 注册表里一条动作都没登记上，菜单栏将是空表");
     }
     cx.set_global(registry);
     for failure in failures {

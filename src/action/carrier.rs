@@ -5,13 +5,25 @@
 //! 那个"点开不重算"的缺陷：`refresh` 是唯一入口，谁的状态变了谁调它。
 //!
 //! **组级灰态在这个载体上落不了地**（库侧事实，不是本层的取舍）：kit 只接住叶子那一格的
-//! `disabled`——`crates/component/src/menu/popup_menu.rs:895-904` 把 `OwnedMenuItem::Action` 的
-//! `disabled` 交给 `.disabled(...)`，而 `:122-129` 的 `submenu()` 构造时写死 `disabled: false`、
+//! `disabled`——`crates/component/src/menu/popup_menu.rs:895-908` 把 `OwnedMenuItem::Action` 的
+//! `disabled` 交给 `.disabled(...)`（解构从 `:895` 起，那一格落在 `:907`），而 `:122-129` 的
+//! `submenu()` 构造时写死 `disabled: false`、
 //! `:914-917` 把 `OwnedMenuItem::Submenu` 交给它时丢掉 `submenu.disabled`；顶层
 //! `crates/component/src/menu/app_menu_bar.rs` 全文不出现 `disabled`。⇒ 本文件为组写的那两格
 //! `disabled: !enabled`（顶层 `Menu` 与嵌套 `MenuItem::Submenu`）今天是"内核算得出、载体不画"，
 //! spec §1/§5 的"空组置灰"只兑现了"不消失"。库只读、没有别的合法通路，故写入照留、差形记档，
 //! 并作为切片 12 的库侧议题。
+//!
+//! **那三条出路的可行性已核过（2026-12-16 读库，全带 path:line）**：缺的不是能力而是这一条转换路。
+//! 库本身会画也会拦禁用子菜单——`PopupMenuItem::submenu()`（`:122-129`）写死 `disabled: false`，
+//! 但 `PopupMenuItem::disabled` 的 Submenu 臂在 `:206-208` 改得动它；渲染端 `:1574-1586` 对
+//! `disabled` 的 submenu 既挂灰态又不注册 `on_click`，悬停也不开（`on_hover` 里 `clickable` 为假时
+//! 把选中位清空，`:1392-1416`；实测用例 `a_disabled_submenu_does_not_open_on_hover`，`:2297`）。
+//! 逐条建项的公开入口都在：`PopupMenu::item(impl Into<PopupMenuItem>)` `:824`、
+//! `PopupMenuItem::new(...).disabled(bool)` `:198`、带图标的 `submenu_with_icon` `:798`。
+//! ⇒ **出路「载体自绘子菜单」不需要改库**，代价是本文件从"喂一次 `Vec<Menu>`"变成逐条建
+//! `PopupMenuItem` 并自己管嵌套 entity；出路「改库」最小改动面只在 `:914-917` 那一格补传
+//! `submenu.disabled`（顶层横条是否该灰另属 `app_menu_bar.rs`，它今天连 `disabled` 这个词都没有）。
 
 use gpui_kit::component::GlobalState;
 use gpui_kit::component::menu::AppMenuBar;
