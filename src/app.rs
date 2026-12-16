@@ -285,6 +285,12 @@ fn declare_core_extensions(application: &Application) {
     {
         eprintln!("keyide: 语言配置扩展点声明失败: {error}");
     }
+    if let Err(error) = application
+        .extensions()
+        .declare(&keyide_platform::external_system::EXTERNAL_SYSTEM_EP)
+    {
+        eprintln!("keyide: 外部系统扩展点声明失败: {error}");
+    }
 }
 
 /// 把插件经 `LANGUAGE_EP` 贡献的语言描述符灌进 Application 的 `LanguageRegistry`。

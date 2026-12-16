@@ -1,11 +1,33 @@
-//! `cmake` 单元：图标出自 `plugins/cmake/lib/modules/intellij.cmake.core.jar`。
+//! `cmake` 单元：CMake 工具窗口占位 + External System 导入实现（P4）。
+//!
+//! 解析轻量 `CMakeLists.txt` 产出目标模型，并在后台调用真实 `cmake` 配置生成
+//! `compile_commands.json` 供 clangd 使用；命令可用 `KEYIDE_CMAKE` 覆盖。
+
+pub(crate) mod parser;
+
+#[cfg(test)]
+mod tests;
+
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use gpui_kit::component::dock::DockPlacement;
 
+use keyide_platform::external_system::{
+    self, ExternalProjectSystem, ImportError, ImportRequest, ImportResult,
+};
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+use keyide_platform::project_model::{ProjectModelSnapshot, Sdk};
+use keyide_platform::tasks::CancelToken;
+use keyide_platform::vfs::LocalFileSystem;
 
 use crate::dock::panels;
 use crate::plugin::{self, PanelFacts, PanelName, ToolWindowContribution};
+
+type ConfigureRunner =
+    Arc<dyn Fn(&ImportRequest, &CancelToken, &str) -> Result<(), ImportError> + Send + Sync>;
 
 pub struct CMakePlugin;
 
@@ -15,6 +37,8 @@ impl Plugin for CMakePlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
+        external_system::contribute(host, 0, Arc::new(CMakeSystem::new()));
+
         let facts = PanelFacts {
             name: PanelName("targets"),
             title: "目标",
@@ -44,4 +68,195 @@ impl Plugin for CMakePlugin {
             },
         );
     }
+}
+
+/// CMake 外部系统：检测 `CMakeLists.txt`、解析目标模型并调用 cmake 生成编译数据库。
+pub struct CMakeSystem {
+    tool: String,
+    runner: Option<ConfigureRunner>,
+}
+
+impl Default for CMakeSystem {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CMakeSystem {
+    pub fn new() -> Self {
+        let tool = std::env::var("KEYIDE_CMAKE")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "cmake".to_string());
+        Self { tool, runner: None }
+    }
+
+    #[cfg(test)]
+    fn with_runner(runner: ConfigureRunner) -> Self {
+        Self {
+            tool: "cmake".into(),
+            runner: Some(runner),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_tool(tool: impl Into<String>) -> Self {
+        Self {
+            tool: tool.into(),
+            runner: None,
+        }
+    }
+}
+
+impl ExternalProjectSystem for CMakeSystem {
+    fn id(&self) -> &'static str {
+        "cmake"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "CMake"
+    }
+
+    fn can_import(&self, project_root: &Path) -> bool {
+        LocalFileSystem.is_file(&project_root.join("CMakeLists.txt"))
+    }
+
+    fn import(
+        &self,
+        request: &ImportRequest,
+        cancel: &CancelToken,
+    ) -> Result<ImportResult, ImportError> {
+        if cancel.is_cancelled() {
+            return Err(ImportError::Cancelled);
+        }
+        if !self.can_import(&request.project_root) {
+            return Err(ImportError::NotApplicable);
+        }
+        let parsed =
+            parser::parse_cmake_project(&request.project_root).map_err(ImportError::Failed)?;
+        let mut warnings = parsed.warnings;
+        let build_dir = request.build_dir();
+
+        let configured = match &self.runner {
+            Some(runner) => runner(request, cancel, &self.tool),
+            None => run_configure(&self.tool, request, cancel),
+        };
+
+        let mut compile_commands = None;
+        let mut sdk = None;
+        match configured {
+            Ok(()) => {
+                if cancel.is_cancelled() {
+                    return Err(ImportError::Cancelled);
+                }
+                let database = build_dir.join("compile_commands.json");
+                if LocalFileSystem.is_file(&database) {
+                    compile_commands = Some(database);
+                } else {
+                    warnings.push(format!("cmake 未生成 {}", database.display()));
+                }
+                sdk = read_cmake_sdk(&build_dir);
+            }
+            Err(ImportError::ToolMissing(message)) => {
+                warnings.push(format!(
+                    "{message}；已降级为解析模型，clangd 将退回单文件分析"
+                ));
+            }
+            Err(error) => return Err(error),
+        }
+
+        Ok(ImportResult {
+            system_id: self.id().to_string(),
+            model: ProjectModelSnapshot {
+                modules: parsed.modules,
+                libraries: Vec::new(),
+                sdk,
+            },
+            compile_commands,
+            warnings,
+        })
+    }
+}
+
+fn configure_args(request: &ImportRequest, build_dir: &Path) -> Vec<String> {
+    let mut args = vec![
+        "-S".to_string(),
+        request.project_root.to_string_lossy().into_owned(),
+        "-B".to_string(),
+        build_dir.to_string_lossy().into_owned(),
+        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON".to_string(),
+    ];
+    args.extend(request.options.extra_args.iter().cloned());
+    args
+}
+
+fn run_configure(
+    tool: &str,
+    request: &ImportRequest,
+    cancel: &CancelToken,
+) -> Result<(), ImportError> {
+    if cancel.is_cancelled() {
+        return Err(ImportError::Cancelled);
+    }
+    let build_dir = request.build_dir();
+    let mut command = Command::new(tool);
+    command.args(configure_args(request, &build_dir));
+    command.envs(
+        request
+            .options
+            .env
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str())),
+    );
+    command.stdin(Stdio::null());
+    let output = command.output().map_err(|err| {
+        if err.kind() == ErrorKind::NotFound {
+            ImportError::ToolMissing(format!("未找到 {tool}（可用 KEYIDE_CMAKE 指定）"))
+        } else {
+            ImportError::Failed(format!("无法启动 {tool}: {err}"))
+        }
+    })?;
+    if cancel.is_cancelled() {
+        return Err(ImportError::Cancelled);
+    }
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let text = if stderr.trim().is_empty() {
+            stdout.trim().to_string()
+        } else {
+            stderr.trim().to_string()
+        };
+        let tail = last_lines(&text, 8);
+        return Err(ImportError::Failed(format!(
+            "{tool} 配置失败（{}）：{tail}",
+            output.status
+        )));
+    }
+    Ok(())
+}
+
+fn last_lines(text: &str, count: usize) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let start = lines.len().saturating_sub(count);
+    lines[start..].join("\n")
+}
+
+fn read_cmake_sdk(build_dir: &Path) -> Option<Sdk> {
+    let cache = LocalFileSystem
+        .read_text(&build_dir.join("CMakeCache.txt"))
+        .ok()?;
+    let compiler = cache.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        if key.starts_with("CMAKE_CXX_COMPILER:") || key.starts_with("CMAKE_C_COMPILER:") {
+            let value = value.trim();
+            (!value.is_empty()).then(|| PathBuf::from(value))
+        } else {
+            None
+        }
+    })?;
+    Some(Sdk::new("CMake 工具链").with_path(compiler))
 }
