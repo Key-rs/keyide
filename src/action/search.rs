@@ -404,15 +404,17 @@ mod tests {
         // 走全装配 `crate::app::init` 而不是单调 `crate::action::install`：后者取不到面板
         // 注册表，窗口组退化成空槽，9 条 Activate* 就不在候选里——总数 28 的后半截就没了
         // （与 carrier.rs 现有测试同因）。候选总数 28 的数法（期望从表数、不从函数回算）：
-        //   `catalog::entries` 的 21 条 Stub 里 2 条 `MENU_ONLY`（`ExportImportGroup` 与
-        //   `unverified:将文件另存为模板(L)…`，catalog.rs:77/:80-84）不进 ActionSearch ⇒ 19 条 id；
-        //   其中 `unverified:整组待抄` 被 10 个占位顶层组共用（catalog.rs:203-211 与
-        //   :213 的 placeholder 共十次调用，HelpMenu 是其中之一 :213），first-wins 只留
-        //   1 条 ⇒ 18 + 1；另加 9 条 `Activate*ToolWindow`
-        //   （`views::entries` 按 `plugin::Registry` 现算）。`shortcut_only` 共三条——kit 的
-        //   `ClosePanel`/`ToggleZoom` 与 12·2 的 `GotoAction`（"查找操作"）——位集全空，
-        //   不进候选，『查找操作』自己不是第 29 条。
-        //   ⇒ 18 + 1 + 9 = 28。
+        //   `catalog::entries` 的 22 条 Stub 里 2 条 `MENU_ONLY`（`ExportImportGroup` 与
+        //   `unverified:将文件另存为模板(L)…`，catalog.rs:77/:80-84）不进 ActionSearch；
+        //   2A（切片 12·3）后 `FileExportGroup` 是 popup `Member::Group`（catalog.rs:192-197）——
+        //   `tree` 对它产的是 `Node::Submenu` 节点不是叶子行，候选只收 `Node::Item`
+        //   （组行进面板是平台 `GotoActionModel.java` 的 `isGroupAction()` 差形，本树暂不产，
+        //   与裁定 R4 同源），⇒ 叶子 id 19 条（`ExportToHTML` 进、`FileExportGroup` 不进，
+        //   `unverified:整组待抄` 10 个占位组共用但按 id 去重只算 1 条）；另加 9 条
+        //   `Activate*ToolWindow`（`views::entries` 按 `plugin::Registry` 现算）。
+        //   `shortcut_only` 共三条——kit 的 `ClosePanel`/`ToggleZoom` 与 12·2 的
+        //   `GotoAction`（"查找操作"）——位集全空，不进候选。
+        //   ⇒ 19 + 9 = 28。
         cx.update(crate::app::init);
         cx.read(|cx| {
             let all = candidates(cx);

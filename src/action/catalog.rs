@@ -18,7 +18,7 @@
 //! (`unverified:将文件另存为模板(L)…`)、`导出`(`FileExportGroup`)。
 //! 这 8 行本期恒灰、点开无内容——它们在平台上是 popup 组（三条 `unverified:` 行的组出处待
 //! 11·6 钉），但本表把它们建成 `Member::Action` 而不是 `Member::Group`，所以 11·5 的 `tree()`
-//! 不会为它们展开二级弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。其中 `导出`(`FileExportGroup`) 已按描述符结案（切片 11·7 抉择二 A）：`PlatformActions.xml:423-429` 的 `PrintExportGroup`（非 popup 容器）里是 `<separator/>` + `FileExportGroup`（`popup="true"`，唯一子项 `ExportToHTML`）+ `Print` ⇒「导出」「打印」同组相邻两行；切片 12 把 `FileExportGroup` 由 `Member::Action` 升成 `Member::Group`（子项 `ExportToHTML`），与 `Print` 平级。
+//! 不会为它们展开二级弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。其中 `导出`(`FileExportGroup`) 已按描述符结案（切片 11·7 抉择二 A）：`PlatformActions.xml:423-429` 的 `PrintExportGroup`（非 popup 容器）里是 `<separator/>` + `FileExportGroup`（`popup="true"`，唯一子项 `ExportToHTML`）+ `Print` ⇒「导出」「打印」同组相邻两行；切片 12·3 已把 `FileExportGroup` 由 `Member::Action` 升成 `Member::Group`（子项 `ExportToHTML`，popup），与 `Print` 平级——上面"建成 `Member::Action`"那句话从此只对其余 7 条成立。
 
 use crate::action::{ActionId, Entry, Group, Member, Place};
 
@@ -83,6 +83,10 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             MENU_ONLY,
         ),
         ("FileExportGroup", "导出", MENU_SEARCH),
+        // 出处：`localization-zh.jar::messages/ActionsBundle.properties` 的
+        // `action.ExportToHTML.MainMenu.text=将文件或选区导出到 HTML(_H)…`（`_H` 按本仓库
+        // 惯例写作 `(H)`），容器见 `idea/PlatformActions.xml:423-433`。
+        ("ExportToHTML", "将文件或选区导出到 HTML(H)…", MENU_SEARCH),
         ("Print", "打印(P)…", MENU_SEARCH),
         ("TogglePowerSave", "省电模式", MENU_SEARCH),
         ("Exit", "退出(X)", MENU_SEARCH),
@@ -182,7 +186,15 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
             Member::Action(id("TemplateProjectProperties")),
             Member::Action(id("unverified:将文件另存为模板(L)…")),
             Member::Separator,
-            Member::Action(id("FileExportGroup")),
+            // 2A 已落地（切片 12·3）：`FileExportGroup` 是 popup 组（`PlatformActions.xml:425`
+            // `popup="true"`），升成 `Member::Group` 后 `rows()`/`tree()` 才会为它展开二级弹层；
+            // 它自己的 stub 行保留——平台上它本身也是一个 ActionGroup 动作行（`isGroupAction()`）。
+            Member::Group(Group::new(
+                id("FileExportGroup"),
+                "导出",
+                true,
+                vec![Member::Action(id("ExportToHTML"))],
+            )),
             Member::Action(id("Print")),
             Member::Separator,
             Member::Action(id("TogglePowerSave")),
@@ -240,13 +252,13 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 24,
-            "静态表条目总数 = 21 Stub + 2 条 kit + 1 条 GotoAction 的键位行（三条 Activate* 自 11·4 起移出本表）"
+            count, 25,
+            "静态表条目总数 = 22 Stub + 2 条 kit + 1 条 GotoAction 的键位行（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
         // `entries()` + 全局面板注册表经 `views::members` 现算的成员），再逐条回查 install
-        // 装好的那份全局 `ActionRegistry`：少登记一条就红。24 + 9 = 33。
+        // 装好的那份全局 `ActionRegistry`：少登记一条就红。25 + 9 = 34。
         // 最后一道是**绝对条数**：上面那圈 `entry(...).is_some()` 只证"我数出来的都在表里"，
         // 表里多出一条没人数的（或 `views::entries` 与 `views::members` 分叉出第六条）它看不见。
         // 读的是 `ActionRegistry::entry_count`——生产读点在 `install` 末尾那条零条目闸门里。
@@ -276,8 +288,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 33,
-            "装配后该有 24 条静态 + 9 条按面板注册表现算的 Activate*"
+            assembled, 34,
+            "装配后该有 25 条静态 + 9 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(
@@ -542,6 +554,12 @@ mod tests {
             ],
             "文件菜单的行序就是实测那一列，动一行都要先改 spec"
         );
+        // 2A 后 `FileExportGroup` 是 popup 子组，`rows()` 对它 push 的仍是组 id（见函数文档），
+        // 故行序与行数不变、`ExportToHTML` 不出现在顶层行序列里。
+        assert_eq!(
+            rows(file).iter().filter(|r| **r != "|").count(),
+            FILE_MENU_ROW_COUNT
+        );
     }
 
     /// spec §8.1 实测串钉的可见行数：11 段共 20 行（不含分隔线）。
@@ -642,6 +660,8 @@ mod tests {
     #[test]
     fn only_the_two_flattened_containers_drop_their_popup_bit() {
         // popup 位决定载体怎么画：顶层 12 组全可点开，文件菜单里只有那两个容器摊平。
+        // 2A 后 `FileExportGroup` 也成了 `Member::Group`，但它 popup=true 不算摊平容器，
+        // 故这里只数 `!child.popup` 的那两个。
         let groups = top_level(Vec::new());
         assert!(
             groups.iter().all(|g| g.popup),
@@ -651,7 +671,7 @@ mod tests {
             .children
             .iter()
             .filter_map(|member| match member {
-                Member::Group(child) => Some(child),
+                Member::Group(child) if !child.popup => Some(child),
                 _ => None,
             })
             .collect();

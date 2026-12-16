@@ -270,7 +270,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_group_name_only_hit_keeps_every_row_visible(cx: &mut TestAppContext) {
         // 组名命中是 `.filterable(false)` 的钉子："窗口"不打中任何标题——九条 Activate* 的
-        // 标题与其余 19 条候选的标题都不含该串，只打中组名"窗口(W)"（catalog.rs:212 的
+        // 标题与其余 19 条候选的标题都不含该串，只打中组名"窗口(W)"（catalog.rs:224 的
         // WindowMenu 标题）。库的内置过滤按标题 contains 挑行（kit `state.rs:383-391` 的
         // `item_matches` → `matches_lowercase`，:416 开关缺省为 true），开着就会把九条整行
         // 滤掉、`matched_count` 掉到 0——删掉 palette.rs 的 `.filterable(false)` 本条即红。

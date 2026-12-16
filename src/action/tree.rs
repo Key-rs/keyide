@@ -78,7 +78,7 @@ fn build_inline(group: &Group, place: Place, cx: &App) -> Vec<Node> {
         // 这条"故意暂不译"的差形，本函数就是结构版的落点）。
         // 唯一的"照画"例外是 spec §1 的顶层空槽，判据提成了 `draws_empty_top_slots`：表里根本没写
         // 孩子的组，在该位上必须照画、不消失（组不置灰——裁定 C，见 `carrier.rs` 模块文档）。今天的
-        // 表没有真空槽（`catalog.rs:193-200` 那个占位槽工厂各带一行「（成员待抄）」），所以这条例外
+        // 表没有真空槽（`catalog.rs:205-212` 那个占位槽工厂各带一行「（成员待抄）」），所以这条例外
         // 由 `an_empty_top_slot_is_kept_and_never_disappears`（合成注册表）与
         // `an_empty_top_slot_survives_the_assembly_order_degradation`（生产降级腿）一起钉住。
         let table_empty_top_slot = group.children.is_empty() && draws_empty_top_slots(place);
@@ -175,7 +175,7 @@ mod tests {
                 "常驻条顶层只该是组，实测: {:?}",
                 names(&nodes)
             );
-            // 顶层第 12 槽（帮助）今天的生产真值：`catalog.rs:193-200` 的 `placeholder()` 给每个
+            // 顶层第 12 槽（帮助）今天的生产真值：`catalog.rs:205-212` 的 `placeholder()` 给每个
             // 槽都塞了一行「（成员待抄）」，所以它是"照画 + 点得开 + 里面一行灰"，不是空树。
             // "表里空 ⇒ 照画不消失（组不置灰）"那条产出规则由下面 `an_empty_top_slot_...` 两条用例直接钉。
             let help = &nodes[11];
@@ -324,7 +324,7 @@ mod tests {
         // （`tree.rs:96` 那一行调用）或产出端的 `tidy_nodes` 整段删掉，本条都**不红**，两者各自只红在
         // `rules::tests::tidy_drops_leading_trailing_and_repeated_separators` 与
         // `the_output_side_retides_after_visibility_pruning` 上。原因写在下面这句里：今天的输入
-        // （`catalog.rs:140-190` 的 `FileMenu` children）本来就无首/尾/连续线，两道整理在这份输入上都无事可做。
+        // （`catalog.rs:140-203` 的 `FileMenu` children）本来就无首/尾/连续线，两道整理在这份输入上都无事可做。
         // 本条改名前的形状只查顶层第一格的 children，今天扩到十二组递归。
         // 它的价值是反方向的：将来谁把某一组的成员抄成以线开头或以线收尾（切片 12 补真成员时最容易犯的
         // 一件），这里立刻响，而且是十二个组逐组响，不再只看顶层第一格。
@@ -562,7 +562,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_table_puts_no_kit_rows_in_any_group(cx: &mut TestAppContext) {
         // `kit:` 这个前缀只存在于 **id** 侧：两条纯键位条目的 title 是「关闭面板」
-        // 「最大化/还原停靠区」（`catalog.rs:109,115`），断顶层标题里没有 `kit:` 会恒真。
+        // 「最大化/还原停靠区」（`catalog.rs:113,119`），断顶层标题里没有 `kit:` 会恒真。
         // 而"不进树"要谈得上，必须**递归**进子菜单收 id。
         // 分工要说清（2026-12-16 变异实测）：本条今天钉的是**表里不放**这一事实，不是 `tree()` 的
         // 逻辑覆盖——它因此不在那次红名单里。`catalog.rs` 从没把 `kit:ClosePanel`/`kit:ToggleZoom`
