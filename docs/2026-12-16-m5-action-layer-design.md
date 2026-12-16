@@ -48,7 +48,7 @@
 
 - **代码落点**：内核写 gpui 原生动作层，**引用路径一律走 `gpui_kit::` 透传**（`kit/src/lib.rs:104` `pub use ::gpui::*`），不新增 gpui 直接依赖；外壳优先复用 kit 部件；任何下沉到 gpui 原生自绘的块进 §8 台账。见 `PLAN.md` §2.2.1。
 - **刷新档位**：呈现是状态的**纯函数**，状态变更即重算。**不译**平台的 `UpdateSession` / fast track 预算（1000ms、50ms）/ `cancelAllUpdates`——gpui 单线程无 EDT 阻塞问题。约束反比平台更严：`present()` 必须 O(1)，慢数据一律"预先算好再登记"。
-- **键位形态**：集中一份 `src/action/keymap.rs`，派发仍走 `cx.bind_keys`（那条缝自 11·2 起住在 `src/action/keymap.rs:82`，原先在 `src/app.rs:92-106`），显示按 id 反查。可编辑键位方案（平台是 `<config>/keymaps/<名>.xml` 差量、空 `<action id="X"/>` 表示清除继承键）**不在第一期**。
+- **键位形态**：集中一份 `src/action/keymap.rs`，派发仍走 `cx.bind_keys`（那条缝自 11·2 起住在 `src/action/keymap.rs:88`，原先在 `src/app.rs:92-106`），显示按 id 反查。可编辑键位方案（平台是 `<config>/keymaps/<名>.xml` 差量、空 `<action id="X"/>` 表示清除继承键）**不在第一期**。
 
 ## 4. 对象模型
 
@@ -116,8 +116,8 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 1. `app::init` → `action::install(cx)`：建注册表（`Global`），把 `keymap.rs` 的表交给 `cx.bind_keys`。
 2. 常驻条要显示时——从注册表**现算**一棵 `Vec<Node>`（`tree(Place::MainMenu, cx)`，此刻才 `present`，等价 `fillMenu`），再由 `carrier::to_menus` 投影成 kit 的 `Vec<Menu>`/`Vec<OwnedMenu>`。子组按 `Group::popup` 决定懒展开还是摊平（第一期表里 `popup:false` 的两个子组摊平成平铺行）；空组保留不消失（不置灰——裁定 C，见 §12）；分隔线去首/尾/连续（`ActionUpdater.kt:853-863`、`Utils.kt:803-836`）——**两次整理**：输入层一次（`rules::tidy`），裁完可见性在产出端再一次（`tree.rs::build_members` 末尾），因为裁掉的子项会让原本合规的序列新冒出首/尾/相邻线。
-3. 选中条目 → `window.dispatch_action`，目标 = 打开菜单前存下的焦点位。kit 已有这套机制：`app_menu_bar.rs:105,108` 保存/还原 `action_context`、`popup_menu.rs:347-357` 的 `action_context` / `previous_focus_handle` / `trigger_focus_handle`。动作沿焦点链冒泡回 `Workspace`（`src/workspace.rs:33` 的根焦点位、`:267` 的 `track_focus`）与面板。
-4. 状态变更（面板开合、焦点切换、工程加载、主题切换）→ 谁的状态变了谁调 `action::state::bump(cx)`（`src/action/state.rs:24`；`ActionState` 是带递增 `revision` 的 gpui `Global`，`:12`）。`carrier::watch`（`src/action/carrier.rs:90`）以 `cx.observe_global::<ActionState>` 订阅它，变化即调 `carrier::refresh` 重算并推快照。**不存在"菜单每次点开都是新的"这回事**：kit 的 `AppMenuBar::reload` 从 `GlobalState::app_menus()` 整棵 clone，不重算就是旧内容。生产里今天两处：`Workspace::new` 的 `install_bar` 首灌 + `carrier::watch` 保活订阅（`src/workspace.rs:113`）；首个 bump 点是 dock `DockEvent::LayoutChanged` 分支的 `crate::action::state::bump(cx)`（`src/workspace.rs:76`——工具窗口开合会改面板集合，菜单快照得跟上）。同轮多次 bump 被 gpui 合并成一次全局通知（`gpui-0.3.0` `src/app.rs:2379` + `:1039`）。命令面板条目源与竖条按钮态同理，都走同一条版本号。
+3. 选中条目 → `window.dispatch_action`，目标 = 打开菜单前存下的焦点位。kit 已有这套机制：`app_menu_bar.rs:105,108` 保存/还原 `action_context`、`popup_menu.rs:347-357` 的 `action_context` / `previous_focus_handle` / `trigger_focus_handle`。动作沿焦点链冒泡回 `Workspace`（`src/workspace.rs:33` 的根焦点位、`:291` 的 `track_focus`）与面板。
+4. 状态变更（面板开合、焦点切换、工程加载、主题切换）→ 谁的状态变了谁调 `action::state::bump(cx)`（`src/action/state.rs:24`；`ActionState` 是带递增 `revision` 的 gpui `Global`，`:12`）。`carrier::watch`（`src/action/carrier.rs:90`）以 `cx.observe_global::<ActionState>` 订阅它，变化即调 `carrier::refresh` 重算并推快照。**不存在"菜单每次点开都是新的"这回事**：kit 的 `AppMenuBar::reload` 从 `GlobalState::app_menus()` 整棵 clone，不重算就是旧内容。生产里今天两处：`Workspace::new` 的 `install_bar` 首灌 + `carrier::watch` 保活订阅（`src/workspace.rs:116`）；首个 bump 点是 dock `DockEvent::LayoutChanged` 分支的 `crate::action::state::bump(cx)`（`src/workspace.rs:79`——工具窗口开合会改面板集合，菜单快照得跟上）。同轮多次 bump 被 gpui 合并成一次全局通知（`gpui-0.3.0` `src/app.rs:2379` + `:1039`）。命令面板条目源与竖条按钮态同理，都走同一条版本号。
 
 ## 6. 键位表初版（11·2 的抄表范围）
 
@@ -133,7 +133,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 | `HideActiveWindow` | shift ESCAPE | **已裁定让位**：这格给 `kit:ToggleZoom`，见下 | `$default.xml:867-869` |
 | （kit 内部动作 `ClosePanel` / `ToggleZoom`） | ctrl-w / shift-escape | 非平台 id，进表但要标注"库动作，无平台出处" | `keymap.rs:38-47` |
 
-**两处撞键裁定（11·2 定，11·6 写回；证据在 `src/action/keymap.rs:35-46` 的留痕注释与 `:141` 的用例）**：
+**两处撞键裁定（11·2 定，11·6 写回；证据在 `src/action/keymap.rs:35-46` 的留痕注释与 `:187` 的用例）**：
 
 - `shift ESCAPE`：平台给 `HideActiveWindow`（keyide 未实现），本项目让给已按它验收过切片 8 的 `kit:ToggleZoom`。裁定代价：将来实现 `HideActiveWindow` 时要另找一格，不能抢回来——那会让切片 8 的验收行为变更。
 - `ctrl W`：平台把它给了 `EditorSelectWord`（`$default.xml:831-832`）与 `UsageFiltering.WriteAccess`（`:1268-1269`），本项目这格仍留给 `kit:ClosePanel`（改造前即如此，非切片 11 的改动）。同一条代价。
@@ -207,7 +207,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 - 载体已按 §3 裁 B（常驻菜单栏）。**本切片不做**的两态相关事：汉堡载体、native 菜单消费者之外的第二个 `Vec<Node>` 投影方（`to_menus` 已是唯一一份，汉堡届时复用同一产出面）。留缝点是 `tree(Place, &App) -> Vec<Node>` 与 `Node` 里那三格（两个 `icon` 加 `Submenu::id`）——常驻条用不上它们（`OwnedMenuItem::Action` 无 icon 字段），但少了它们，做汉堡/工具栏时要回头改内核。
 - **本切片不做**：`Place::EditorPopup` / `ToolwindowPopup` 的真载体。表里今天没有任何条目声明这两位，11·4 只断言它们算得出空树（`tree.rs` 的 `the_popup_places_compute_empty_this_slice`），变体本身靠 `#[allow(dead_code)]` 留着并署名切片 12。
-- **本切片不做（一）**：12 个顶层组里只有 **2 个**有真内容——`FileMenu`（§8.1 那张实测清单）与 `WindowMenu`（由 `plugin::Registry` 现算，11·3/11·4）。其余 **10 组**全是 `catalog.rs:190-202` 的 `placeholder(...)`，子项只有一格 `unverified:整组待抄`（`catalog.rs:187,92`）。抄表是后续切片逐组补的活，不是本期漏洞；但**别看表里有 12 组就以为内容齐了**。
+- **本切片不做（一）**：12 个顶层组里只有 **2 个**有真内容——`FileMenu`（§8.1 那张实测清单）与 `WindowMenu`（由 `plugin::Registry` 现算，11·3/11·4）。其余 **10 组**全是 `catalog.rs:201-213` 的 `placeholder(...)`，子项只有一格 `unverified:整组待抄`（`catalog.rs:198,92`）。抄表是后续切片逐组补的活，不是本期漏洞；但**别看表里有 12 组就以为内容齐了**。
 - **本切片不做（二）**：组可用态**没有**译平台的"子项全灰 ⇒ 组也灰"。形状要先说准（`ActionUpdater.kt:470-500` 实测）：`:493-495` 的 disable 条件其实是 `!hasVisible`（且 `disableEmpty` 还要 `isPopup && !skipChecks && presentation.isDisableGroupIfEmpty`，`:470`）；"子项全不可用"那个 `!hasEnabled` 命中的是 **hide** 分支（`:500` 的 `!hasEnabled && hideDisabled || !hasVisible && hideEmpty`），不是 disable。我们的 `group_enabled` 只看"有没有可见子项"，等价 `!hasVisible` 那一半；`hideDisabled` 那一半故意不译（第一期没有可隐藏的工程相关组）。完整理由见 `src/action/rules.rs` 文档注释；届时补这条要换签名接上 `place` 与 `cx`。
 - SE 全量（多 contributor、tab 体系、双击 Shift 手势）→ 之后。SE contributor 出厂 26 条注册 / 15 个去重，**CLion 自有 0 个**，第一期没有对拍对象。
 - 可编辑键位方案与差量持久化、`use-shortcut-of` 孪生消歧、`<abbreviation>`、鼠标/手势快捷键。
@@ -219,7 +219,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 - `src/action/catalog.rs` 里带 **`unverified:`** 前缀注记的动作 id 共 **28 处**（2026-12-16 实测 `grep -o "unverified:" | wc -l`）。含义：id 是从本机 CLion 安装包/描述符里读到的**字符串**，但"它在平台上确实叫这个、确实挂在这个组"没有逐条对着 `git show HEAD:<path>` 复核过。这批行今天一律建成 `Stub`（恒灰、不派发），所以错一个 id 的代价是"将来实现时对不上"，不是"现在崩"。
 - `searchable` 子项清单仍是**推测**，但**理由要更正**：先前记的"`Presentation.java` 在 partial clone 上取不到该文件"是**我的路径写错**（克隆真实位置 `D:/Users/ASUS/ZCodeProject/_ref/intellij-community`，在 keyide 仓库之外），不是上游缺文件。该文件在 `platform/editor-ui-api/src/com/intellij/openapi/actionSystem/Presentation.java`，1095 行，可读。spec 原先引的两处**已逐行验真**：`:80` = `IS_POPUP_GROUP = 0x10`、`:90` = 默认 `myFlags` 含 `IS_DISABLE_GROUP_IF_EMPTY`、`:727-737` 罩住 `isPopupGroup`/`setPopupGroup`、`:755-779` 罩住 hide/disable 两组访问器（详见 §9 待决项 2 第三条）。⇒ `searchable` 之所以还是推测，是因为"哪些动作进 SE 候选"这件事本身没有从描述符里逐条读出来，与 `Presentation.java` 可得性无关。
-- 第 10 槽（界面写 `Git(G)`）的真实组 id **已钉死**：**`VcsGroups`**，不是先前推的 `Vcs.Import`。证据：`plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:90` 声明 `<group id="VcsGroups" class="...VcsGroupsActionGroup" popup="true">`，其内部 `:122` 写 `<add-to-group group-id="MainMenu" anchor="after" relative-to-action="ToolsMenu"/>`（缩进 6 空格，属 `VcsGroups` 之子，故被挂进菜单栏的是 `VcsGroups` 本体）；`Vcs.Import` 只是它内部 `:119` 的深子组，先前把"表里出现过的 Vcs.* 组"当成了 MainMenu 成员。同内容副本另见 `platform-vcs-plugin.jar::META-INF/plugin.xml:511,538`。抄表那一格已按实测 id 改名（`catalog.rs:200` 与 §4.1 表同步为 `VcsGroups`），它仍是 `placeholder`——**组名对了不等于内容抄了**，子项照旧待后续切片逐组补。
+- 第 10 槽（界面写 `Git(G)`）的真实组 id **已钉死**：**`VcsGroups`**，不是先前推的 `Vcs.Import`。证据：`plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:90` 声明 `<group id="VcsGroups" class="...VcsGroupsActionGroup" popup="true">`，其内部 `:122` 写 `<add-to-group group-id="MainMenu" anchor="after" relative-to-action="ToolsMenu"/>`（缩进 6 空格，属 `VcsGroups` 之子，故被挂进菜单栏的是 `VcsGroups` 本体）；`Vcs.Import` 只是它内部 `:119` 的深子组，先前把"表里出现过的 Vcs.* 组"当成了 MainMenu 成员。同内容副本另见 `platform-vcs-plugin.jar::META-INF/plugin.xml:511,538`。抄表那一格已按实测 id 改名（`catalog.rs:211` 与 §4.1 表同步为 `VcsGroups`），它仍是 `placeholder`——**组名对了不等于内容抄了**，子项照旧待后续切片逐组补。
 - 顺带把顶层栏的装配机制钉清了（先前只钉了子项清单）：平台 `MainMenu` 直接子项 **7** 个，其中 `Tools` 那一格是 `<reference ref="ToolsMenu"/>`（克隆 `:614` / jar `:634`），本体声明在 `lib/intellij.clion.main.nolang.jar::META-INF/CLionPlugin.xml:6892`（`popup="true" compact="true"` class `IdeDependentActionGroup`）；而 `Run`/`Build`/`Code`/`Refactor` **不是** MainMenu 的子项，全靠带锚点的插入进来（`intellij.platform.ide.impl.jar`：`idea/ExecutionActions.xml:106` after `RefactoringMenu`、`:114` before `RunMenu`；`idea/LangActions.xml:334` after `GoToMenu`、`:394` after `CodeMenu`）。⇒ 我们这套"每个 place 一份静态子项表"缺 `anchor`/`relative-to` 这条插入缝，插件往别人菜单里挂东西依赖它；新出现的未译旋钮是 `compact`（`ViewMenu` 与 `ToolsMenu` 带）。取证全文与踩坑记录见 `.scratch/m5-research/slot10-and-popup-evidence.md`（不入库）。
 
 ## 12. 11·7 收官：三裁定落地（2026-12-16）
@@ -228,7 +228,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 1. **裁定 C（组不置灰）**：`carrier::to_menus` 的顶层 `Menu.disabled`（`src/action/carrier.rs:37`）与 `carrier::to_item` 的 `MenuItem::Submenu.disabled`（`:53`）都写死 `false`，叶子 `MenuItem::Action` 照旧 `disabled: !enabled`（`:62`）。内核 `Node::Submenu.enabled` 与 `rules::group_enabled` 照留（载体不投影组级灰）。用例：`carrier.rs` 的 `an_empty_top_group_projects_kept_and_never_greyed`（:409）断空顶层组照画、不置灰；`a_nested_submenu_projects_to_a_submenu_item`（:350）翻转为组不灰 + 叶子第四层仍灰；`tree.rs:193` 用例改名 `an_empty_top_slot_is_kept_and_never_disappears`。
 2. **2A（导出是二级菜单）**：代码零改动；`catalog.rs:21` 的注记按 `PlatformActions.xml:423-429` 结案（见 §8.1），切片 12 把 `FileExportGroup` 升为 `Member::Group`（子项 `ExportToHTML`），与 `Print` 平级。
-3. **3C（统一状态版本源）**：新增 `src/action/state.rs`——`ActionState { revision }`（`:12`，gpui `Global`）、`install`（`:19`）、`bump`（`:24`）；`app::init` 在 `action::install(cx)`（`src/app.rs:90`）之后调 `action::state::install(cx)`（`:91`）；`carrier::watch`（`src/action/carrier.rs:90`）以 `cx.observe_global::<ActionState>` 订阅版本号，变化即 `refresh`（`:99`）；`Workspace::new` 在 `install_bar`（`src/workspace.rs:111`）之后 `watch(...).detach()`（`:113`）；首个生产 bump 点是 dock `DockEvent::LayoutChanged` 分支（`src/workspace.rs:76`）。用例：`state.rs` 3 条 + `carrier.rs` 的 `watch_recomputes_the_snapshot_after_a_state_bump`（`:438`）。
+3. **3C（统一状态版本源）**：新增 `src/action/state.rs`——`ActionState { revision }`（`:12`，gpui `Global`）、`install`（`:19`）、`bump`（`:24`）；`app::init` 在 `action::install(cx)`（`src/app.rs:90`）之后调 `action::state::install(cx)`（`:91`）；`carrier::watch`（`src/action/carrier.rs:90`）以 `cx.observe_global::<ActionState>` 订阅版本号，变化即 `refresh`（`:99`）；`Workspace::new` 在 `install_bar`（`src/workspace.rs:114`）之后 `watch(...).detach()`（`:116`）；首个生产 bump 点是 dock `DockEvent::LayoutChanged` 分支（`src/workspace.rs:79`）。用例：`state.rs` 3 条 + `carrier.rs` 的 `watch_recomputes_the_snapshot_after_a_state_bump`（`:438`）。
 
 测试数 11·6 收官 158 项 → **11·7 收官 163 项**（`state.rs` 3 条、`carrier.rs` 2 条）。三门禁与提交见 `PLAN.md` 切片 11 小节。
 

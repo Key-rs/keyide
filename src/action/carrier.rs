@@ -136,10 +136,10 @@ mod tests {
             .expect("退出(X) 该在文件组里");
         assert!(exit, "Stub 行必须置灰而不是消失（spec §1 全列）");
         // 名字里的 "every" 得数得出来，不能只查一行。期望值从表里数、不从被测函数回算：
-        // `catalog.rs:129-179` 的 `FileMenu` children 里共 20 个 `Member::Action`——
-        // `FileOpenGroup` 4 行（`catalog.rs:135-138`）、`FileMainSettingsGroup` 2 行
-        // （`:153-154`）、摊平在外的 14 行
-        // （`:146,160,162,164,166-168,170-172,174,175,177,179`），
+        // `catalog.rs:140-190` 的 `FileMenu` children 里共 20 个 `Member::Action`——
+        // `FileOpenGroup` 4 行（`catalog.rs:146-149`）、`FileMainSettingsGroup` 2 行
+        // （`:164-165`）、摊平在外的 14 行
+        // （`:157,171,173,175,177-179,181-183,185,186,188,190`），
         // 而这 20 个 id 全在 `catalog.rs:48-93` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub
         // ⇒ 文件组投影出来的条目行**全部**是灰的。两个非 popup 子组摊平 ⇒ 这里不该有 Submenu。
         let rows = file
@@ -166,10 +166,10 @@ mod tests {
         // 名字里的 "every" 要覆盖十二个顶层组，不能只数文件组那一格。逐组普查的期望值取自**数据**：
         // `catalog::top_level` 的直接成员里共 30 个 `Member::Action`——文件组 20 个（上面已逐行数过），
         // 另外十个占位槽各 1 个、且十行引用的是同一个 id `unverified:整组待抄`
-        // （`catalog.rs:182-189` 的 `placeholder`）；窗口组的直接成员不来自这张表，而是 `app::init`
+        // （`catalog.rs:193-200` 的 `placeholder`）；窗口组的直接成员不来自这张表，而是 `app::init`
         // 之后由视图层按面板注册表现算的 9 条 Live（`views::members`），一条 Stub 都没有。
         // ⇒ 普查到的 Stub 行数必须是 20 + 10 = 30。名单按 id 抄自 `catalog.rs:48-93` 的 `stubs`
-        // 表与 `:191-203` 的槽位表（十次 `placeholder(...)` 调用在 `:192-200,202`），期望值从表里数、
+        // 表与 `:202-214` 的槽位表（十次 `placeholder(...)` 调用在 `:203-211,213`），期望值从表里数、
         // 不从被测投影函数回算；把 id 换成标题走的是
         // 登记时算好的 `Entry::text`，与 `to_item` 无关。
         const STUB_IDS: &[&str] = &[

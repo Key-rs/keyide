@@ -16,6 +16,7 @@ use gpui_kit::{
     ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _, Task, Window, div,
 };
 
+use crate::action::palette;
 use crate::chrome;
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
@@ -37,6 +38,8 @@ pub struct Workspace {
     /// `action::state` 的版本号重算；dock 的 `LayoutChanged` 是首个生产 bump 点
     /// （工具窗口开合会改面板集合，菜单快照得跟上）。
     app_menu_bar: Entity<AppMenuBar>,
+    /// 命令面板宿主（12·2）。平时不出现在树上，`GotoAction` 落下来才以对话框内容挂上。
+    palette: Entity<palette::Palette>,
     last_saved: Option<DockAreaState>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
     _save_task: Option<Task<()>>,
@@ -112,10 +115,14 @@ impl Workspace {
         // 订阅 `action::state`：之后谁 bump，快照就重算一次（订阅随窗口活，丢了等于不重算）。
         crate::action::carrier::watch(cx, &app_menu_bar).detach();
 
+        // 命令面板只建不渲染：`Palette::open` 时才作为对话框内容挂上来。
+        let palette = cx.new(|cx| palette::Palette::new(window, cx));
+
         Self {
             focus_handle,
             dock_area,
             app_menu_bar,
+            palette,
             last_saved: None,
             _save_task: None,
         }
@@ -231,6 +238,17 @@ impl Workspace {
         });
     }
 
+    /// 命令面板入口：`GotoAction` 不驮数据，落下来就开面板（动作与开窗分家的形状同
+    /// `FocusToolWindow`——动作是载体，消费在 `Workspace`）。
+    fn on_goto_action(
+        &mut self,
+        _: &palette::GotoAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        palette::Palette::open(&self.palette, window, cx);
+    }
+
     fn schedule_save(
         &mut self,
         dock_area: &Entity<DockArea>,
@@ -272,6 +290,7 @@ impl Render for Workspace {
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
+            .on_action(cx.listener(Self::on_goto_action))
             .relative()
             .size_full()
             .flex()

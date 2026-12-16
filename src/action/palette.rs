@@ -1,0 +1,269 @@
+//! 命令面板宿主（spec §7，切片 12·2）。候选的查询、打分、排序全在 `search`（12·1）的
+//! 纯函数内核里，这里只把命中行喂给 kit 的 `CommandState` 并关掉库内过滤
+//! （`filterable(false)`：面板喂的就是筛完的，`matched_count()` 等于命中数）。
+//! 入口动作 `GotoAction` 只当派发载体：真开面板的是 `Workspace::on_goto_action`，
+//! 与竖条按钮发 `FocusToolWindow`、由 `Workspace` 消费是同一个形状。
+
+use gpui_kit::base::{IndexPath, StyledExt as _, h_flex};
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::command::{Command, CommandItem, CommandState};
+use gpui_kit::component::label::Label;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Action, App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _,
+    ReadGlobal as _, Render, Styled as _, Window, div,
+};
+
+use crate::action::{ActionId, ActionRegistry, Kind, keymap, search};
+
+/// 平台出处：`localization-zh.jar` 的 `action.GotoAction.text=查找操作(_F)…`（助记符按本
+/// 仓库惯例写成 `(F)`），键位是 `$default.xml:270-272` 的 control shift A。裁定 R10：
+/// 平台也不把它放进任何位集，只占键位。
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = action, no_json)]
+pub struct GotoAction;
+
+pub struct Palette {
+    state: Entity<CommandState>,
+}
+
+impl Palette {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            state: cx.new(|cx| CommandState::new(window, cx)),
+        }
+    }
+
+    /// 入口。查询与 loading 位都归零：上一次面板的过滤态不留给下一次，每次都是全量起手。
+    pub fn open(this: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        this.update(cx, |this, cx| {
+            this.state.update(cx, |state, cx| {
+                state.set_query("", window, cx);
+                state.set_loading(false, window, cx);
+            });
+        });
+        let palette = this.clone();
+        window.open_dialog(cx, {
+            move |dialog, _, _| {
+                // 对话框的内容闭包是 `Fn`：浮层重建时它会再跑一遍，所以每次都递一份新句柄。
+                let palette = palette.clone();
+                dialog.content(move |content, _, _| content.child(palette.clone()))
+            }
+        });
+        let palette = this.clone();
+        window.defer(cx, move |window, cx| {
+            // 焦点要等 Root 把对话框挂上再交：`open_dialog` 只登记浮层，落点下一拍才稳。
+            let state = palette.read(cx).state.clone();
+            state.update(cx, |state, cx| state.focus(window, cx));
+        });
+    }
+
+    /// 行 id → 候选 id。命中行只有"当前查询的那批"，行号就是命中序；越界一律 `None`——
+    /// 状态被并发改过时宁可什么都不发，也不发错动作。
+    fn hit_id(&self, index: IndexPath, cx: &App) -> Option<ActionId> {
+        let query = self.state.read(cx).query(cx);
+        let candidates = search::candidates(cx);
+        let hits = search::search(&query, &candidates);
+        hits.get(index.row).map(|candidate| candidate.id.clone())
+    }
+
+    /// 只有 Live 条目发得出动作：Stub 不拿 `Unimplemented` 顶替——那会把"按了没反应"
+    /// 伪装成"执行了一个占位动作"。确认键压在禁用行上时 kit 的 confirm 自己短路。
+    fn action_for(&self, id: &ActionId, cx: &App) -> Option<Box<dyn Action>> {
+        let entry = ActionRegistry::global(cx).entry(id.clone())?;
+        match &entry.kind {
+            Kind::Live { make, .. } => Some(make()),
+            Kind::Stub => None,
+        }
+    }
+
+    /// 行自绘（裁定 R8）：kit 的快捷键列反查不到本表——它走空 context 栈只认 gpui 绑定，
+    /// 行尾提示在这里按本表现算；组名列来自候选的组链；图标位按 R2 留空。
+    fn rows(query: &str, hits: &[&search::Candidate]) -> Vec<CommandItem> {
+        hits.iter()
+            .map(|candidate| {
+                let title = candidate.title.clone();
+                let group = candidate.group.clone();
+                let shortcut = keymap::shortcut_text(candidate.id.as_str());
+                let pattern = query.to_string();
+                CommandItem::new()
+                    .label(title.clone())
+                    .disabled(!candidate.enabled)
+                    .child(move |_, _| {
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                h_flex()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_2()
+                                    .overflow_hidden()
+                                    .child(
+                                        Label::new(title.clone())
+                                            .id(ElementId::Name(format!("palette-{title}").into()))
+                                            .highlights(pattern.clone()),
+                                    )
+                                    .when_some(shortcut.clone(), |row, text| {
+                                        row.child(
+                                            div().flex_none().text_xs().font_bold().child(text),
+                                        )
+                                    }),
+                            )
+                            .when(!group.is_empty(), |row| {
+                                row.child(div().flex_none().text_sm().child(group.clone()))
+                            })
+                    })
+            })
+            .collect()
+    }
+}
+
+impl Render for Palette {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 每次渲染都重算命中并把行集重灌给库：行内容闭包让库判定"模型变了"，
+        // `update_matches` 会拿当前查询对着新行重跑，`matched_count` 始终等于命中数。
+        let query = self.state.read(cx).query(cx);
+        let candidates = search::candidates(cx);
+        let hits = search::search(&query, &candidates);
+
+        let this = cx.entity();
+        Command::new(&self.state)
+            .bordered(false)
+            .filterable(false)
+            .placeholder("键入操作名称")
+            .empty(|_, _, _| div().px_3().py_4().text_sm().child("没有匹配的操作"))
+            .on_query(move |_, _, cx| {
+                this.update(cx, |_, cx| cx.notify());
+            })
+            .on_confirm({
+                let this = cx.entity();
+                move |index, window, cx| {
+                    let Some(id) = this.read(cx).hit_id(index, cx) else {
+                        return;
+                    };
+                    // R1 的顺序是硬的：先关窗（焦点还给触发点），再 defer 派发——
+                    // 对话框还开着就派发，动作会落回浮层内部的焦点树。
+                    window.close_dialog(cx);
+                    let Some(action) = this.read(cx).action_for(&id, cx) else {
+                        return;
+                    };
+                    window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
+                }
+            })
+            .items(Self::rows(&query, &hits))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::TestAppContext;
+    use gpui_kit::test::TestWindowExt;
+
+    /// 全量装配 + 开一扇只渲染 `Palette` 的测试窗。生产入口是 `Workspace`，这些契约只要
+    /// "面板在一扇真窗里画过一帧"。
+    fn open_palette(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Palette>, &mut gpui_kit::VisualTestContext) {
+        cx.update(crate::app::init);
+        cx.add_window_view(Palette::new)
+    }
+
+    #[gpui_kit::test]
+    fn empty_query_lists_every_candidate_with_the_first_hit_on_top(cx: &mut TestAppContext) {
+        // 空查询下每条候选至少进"前缀"档（`search::rank` 对空模式恒 >=2），故面板起步就是
+        // 全量：28 条的逐条计数见 search.rs 的
+        // `candidates_flatten_the_action_search_tree_with_first_wins_dedup`（12·1 钉死）。
+        // 首行标题逐字取自 `src/plugins/vcs_github.rs:22` 的 `title`；九条 Activate* 全是
+        // Live（weight 0 档排在最前），其标题首字按码点 拉(U+62C9) 最小——提(U+63D0)、
+        // 构(U+6784)、目(U+76EE)、终(U+7EC8)、结(U+7ED3)、通(U+901A)、问(U+95EE)、项(U+9879)
+        // 都在它后面，所以"拉取请求"排第一。
+        let (palette, cx) = open_palette(cx);
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let state = palette.read(cx).state.clone();
+            assert_eq!(state.read(cx).matched_count(), 28);
+            let first = window.find(IndexPath::new(0).section(0));
+            assert_eq!(first.label(), Some("拉取请求"));
+            // None 即未禁用：kit 的快照取的是 accesskit 的 Disabled 位
+            // （`test_support.rs:534` 的 `is_disabled().then_some(true)`），不禁用就不写位。
+            assert_eq!(first.disabled(), None, "Live 候选整行可点");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_stub_candidate_comes_in_disabled(cx: &mut TestAppContext) {
+        // "打开"只命中 OpenFile 一条（其余候选的标题都不含这两字，组名也不含）。期望串
+        // 逐字取自 `src/action/catalog.rs:51` 的 `Entry::stub("打开(O)…", …)`；Stub 行整行
+        // 禁用——确认键压上去由 kit 的 confirm 短路（state.rs:705）。
+        let (palette, cx) = open_palette(cx);
+        cx.update(|window, cx| {
+            let state = palette.read(cx).state.clone();
+            state.update(cx, |state, cx| state.set_query("打开", window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let state = palette.read(cx).state.clone();
+            assert_eq!(state.read(cx).matched_count(), 1);
+            let first = window.find(IndexPath::new(0).section(0));
+            assert_eq!(first.label(), Some("打开(O)…"));
+            assert_eq!(first.disabled(), Some(true), "Stub 候选整行禁用");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn action_for_hands_out_live_actions_only(cx: &mut TestAppContext) {
+        // Kind 契约在面板这侧的读法：Live 发真动作、Stub 发不出，不拿 `Unimplemented`
+        // 顶替——那会把"按了没反应"伪装成"执行了一个占位动作"。
+        let (palette, cx) = open_palette(cx);
+        cx.update(|_, cx| {
+            let live = palette
+                .read(cx)
+                .action_for(&ActionId::new("ActivateTerminalToolWindow"), cx);
+            assert!(live.is_some(), "Activate* 是 Live，给得出动作");
+            let stub = palette.read(cx).action_for(&ActionId::new("OpenFile"), cx);
+            assert!(stub.is_none(), "Stub 不发 Unimplemented");
+            let absent = palette
+                .read(cx)
+                .action_for(&ActionId::new("NoSuchAction"), cx);
+            assert!(absent.is_none(), "没登记的 id 更发不出");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_query_change_rerenders_the_rows(cx: &mut TestAppContext) {
+        // 查询只该改行集："终端"恰好命中一条——`src/plugins/terminal.rs:18` 的 title 逐字
+        // 就叫"终端"，其余 27 条的标题与组名都不含该串；"/" 是命令前缀（裁定 R3），
+        // 内核直接交空集。
+        let (palette, cx) = open_palette(cx);
+        cx.update(|window, cx| {
+            let state = palette.read(cx).state.clone();
+            state.update(cx, |state, cx| state.set_query("终端", window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let state = palette.read(cx).state.clone();
+            assert_eq!(state.read(cx).matched_count(), 1);
+            let first = window.find(IndexPath::new(0).section(0));
+            assert_eq!(first.label(), Some("终端"));
+            // None 即未禁用（kit 快照只记 accesskit 的 Disabled 位，见上一条测试）。
+            assert_eq!(first.disabled(), None);
+        });
+        cx.update(|window, cx| {
+            let state = palette.read(cx).state.clone();
+            state.update(cx, |state, cx| state.set_query("/", window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let state = palette.read(cx).state.clone();
+            assert_eq!(state.read(cx).matched_count(), 0, "R3：/ 前缀交空集");
+        });
+    }
+}

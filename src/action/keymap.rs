@@ -3,7 +3,7 @@
 //! 派发仍走 `cx.bind_keys` 那条既有缝（原 `src/app.rs:92-106`）。显示串不在这里——
 //! `PopupMenu` 会沿 key context 自行反查渲染（spec §2 第 2 条）。
 
-use gpui_kit::{App, KeyBinding, ReadGlobal};
+use gpui_kit::{App, KeyBinding, ReadGlobal, SharedString};
 
 use crate::action::{ActionId, ActionRegistry, Kind};
 
@@ -45,6 +45,12 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "shift-escape",
             action: "kit:ToggleZoom",
         },
+        // 命令面板入口（12·2）。出处：`$default.xml:270-272` 的 control shift A 给
+        // `GotoAction`；显示串由 `shortcut_text` 算给面板行尾。
+        Binding {
+            keystrokes: "ctrl-shift-a",
+            action: "GotoAction",
+        },
     ]
 }
 
@@ -83,6 +89,45 @@ pub fn install(cx: &mut App) -> Vec<String> {
     failures
 }
 
+/// 面板行尾的快捷键提示（spec §7 的快捷键列）：读本表**首条**匹配行，把 gpui 键串逐词
+/// 翻成显示串——`ctrl-shift-a` → `Ctrl+Shift+A`。显示逻辑只有这一份；菜单栏那侧是 kit
+/// 自己反查 gpui 绑定（`Kbd::global_binding_for_action`），与本函数互不相干。没进表的
+/// 动作给 `None`，行上就不出提示。不走 `Keystroke::parse`：它会折成修饰键位，词序没了，
+/// 还得另定一份位序——表串本身就是规范词序。
+pub fn shortcut_text(action: &str) -> Option<SharedString> {
+    let binding = bindings().iter().find(|binding| binding.action == action)?;
+    Some(
+        binding
+            .keystrokes
+            .split('-')
+            .map(key_word)
+            .collect::<Vec<_>>()
+            .join("+")
+            .into(),
+    )
+}
+
+/// 逐词翻译。修饰键照 gpui 键串的写法翻大写，几个平台缩写词按 kit 的显示约定走
+/// （`escape` → `Esc`），其余键词只把首字母抬大写（`f12` → `F12`、`a` → `A`）。
+fn key_word(word: &str) -> String {
+    match word {
+        "ctrl" => "Ctrl".into(),
+        "alt" => "Alt".into(),
+        "shift" => "Shift".into(),
+        "meta" => "Meta".into(),
+        "escape" => "Esc".into(),
+        "space" => "Space".into(),
+        "tab" => "Tab".into(),
+        "enter" => "Enter".into(),
+        other => {
+            let mut chars = other.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().collect::<String>() + chars.as_str()
+            })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,10 +162,10 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_exactly_those_five_slots() {
-        // 这条钉的是**表本身**：五行键串到动作 id 的映射逐字比一遍。
+    fn the_table_is_exactly_those_six_slots() {
+        // 这条钉的是**表本身**：六行键串到动作 id 的映射逐字比一遍。
         // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
-        // 表缩水成四行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
+        // 表缩水成五行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
         let got: Vec<(&str, &str)> = bindings()
             .iter()
             .map(|binding| (binding.keystrokes, binding.action))
@@ -133,6 +178,7 @@ mod tests {
                 ("alt-f12", "ActivateTerminalToolWindow"),
                 ("ctrl-w", "kit:ClosePanel"),
                 ("shift-escape", "kit:ToggleZoom"),
+                ("ctrl-shift-a", "GotoAction"),
             ],
         );
     }
@@ -146,6 +192,25 @@ mod tests {
             .map(|binding| binding.action)
             .collect();
         assert_eq!(hit, vec!["kit:ToggleZoom"]);
+    }
+
+    #[test]
+    fn shortcut_text_reads_the_first_matching_row() {
+        // 期望串逐字从上面 bindings() 的表里数：alt-1（表 :22-25）、alt-f12（:30-33）、
+        // ctrl-w（:38-41）、shift-escape（:44-47，键词 escape 按 kit 的显示约定翻 Esc）、
+        // ctrl-shift-a（本轮新行）。没进表的动作给 None。
+        assert_eq!(
+            shortcut_text("ActivateProjectToolWindow"),
+            Some("Alt+1".into())
+        );
+        assert_eq!(
+            shortcut_text("ActivateTerminalToolWindow"),
+            Some("Alt+F12".into())
+        );
+        assert_eq!(shortcut_text("kit:ClosePanel"), Some("Ctrl+W".into()));
+        assert_eq!(shortcut_text("kit:ToggleZoom"), Some("Shift+Esc".into()));
+        assert_eq!(shortcut_text("GotoAction"), Some("Ctrl+Shift+A".into()));
+        assert_eq!(shortcut_text("NoSuchAction"), None, "没绑键的动作不出提示");
     }
 
     #[gpui_kit::test]
@@ -245,7 +310,7 @@ mod tests {
     #[gpui_kit::test]
     fn no_row_in_the_table_carries_a_context_predicate(cx: &mut TestAppContext) {
         // 表初版（spec §6）把五条都定成"全局键位"，而 `install` 里第三格 `context_predicate`
-        // 写死 `None`（`keymap.rs:75`）。这件事今天没有任何断言守着：变异探针 P26 单跑实测——
+        // 写死 `None`（`keymap.rs:81`）。这件事今天没有任何断言守着：变异探针 P26 单跑实测——
         // 给那一格塞进一个真 predicate 之后**全仓 156 条一条不红**。库有旋钮可断，故这里补上。
         // 为什么值得钉：kit 的快捷键列自己反查显示串，走的是空 context 栈
         // （`Kbd::global_binding_for_action` → `KeyContext::default()`），一旦某行带上 context，

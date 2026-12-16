@@ -255,11 +255,11 @@ mod tests {
             let terminal = ActionId::new("ActivateTerminalToolWindow");
             // `.enabled` 单看只能证明"这条 id 登记了"：`Entry::live` 把 enabled 写死成
             // 恒真闭包（`src/action/mod.rs` 里 `Entry::live` 构造 `Kind::Live` 那一支的
-            // `enabled: Rc::new(|_| true)`，现居 `:121`）。
+            // `enabled: Rc::new(|_| true)`，现居 `:122`）。
             // 真正证明"进菜单栏"的是下面两条 visible。
             assert!(present(terminal.clone(), Place::MainMenu, cx).enabled);
             // visible = `entry.places.contains(&place)`（`src/action/mod.rs` 的 `present()`，
-            // 现居 `:262-274`，那一句在 `:273`）。
+            // 现居 `:263-275`，那一句在 `:274`）。
             // `views::entries` 的位集若被换成不含 MainMenu 的常量，整条窗口菜单变空——本条红。
             assert!(
                 present(terminal.clone(), Place::MainMenu, cx).visible,

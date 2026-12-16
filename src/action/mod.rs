@@ -23,6 +23,7 @@ use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
 pub mod carrier;
 pub mod catalog;
 pub mod keymap;
+pub mod palette;
 pub mod rules;
 pub mod search;
 pub mod state;

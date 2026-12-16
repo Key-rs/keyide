@@ -29,7 +29,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
       │   ├─ resolve.rs  纯函数：JSON 值 → `IdeTheme`。别名递归展开、环检测、缺键回退都在这，可脱开文件系统单测。
       │   └─ loader.rs   只读 IO 边界：从主题目录取 `ide` 段交给 `resolve`。不写文件，不认识任何 view 类型。
-      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线共五处（11·7 更新）：`src/app.rs:90` `action::install(cx)`、`src/app.rs:91` `action::state::install(cx)`、`src/app.rs:96` `action::keymap::install(cx)`、`src/workspace.rs:111` `action::carrier::install_bar(cx)`、`src/workspace.rs:113` `action::carrier::watch(cx, &app_menu_bar).detach()`；唯一的状态变更点是 `src/workspace.rs:76` `action::state::bump(cx)`（dock `LayoutChanged` 分支——谁的状态变了谁 bump）。
+      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线共五处（11·7 更新，12·2 重数）：`src/app.rs:90` `action::install(cx)`、`src/app.rs:91` `action::state::install(cx)`、`src/app.rs:96` `action::keymap::install(cx)`、`src/workspace.rs:114` `action::carrier::install_bar(cx)`、`src/workspace.rs:116` `action::carrier::watch(cx, &app_menu_bar).detach()`；唯一的状态变更点是 `src/workspace.rs:79` `action::state::bump(cx)`（dock `LayoutChanged` 分支——谁的状态变了谁 bump）。
       │   ├─ mod.rs      类型与注册表：`ActionId` / `Place` / `Kind` / `Entry` / `Member` / `Group` / `ActionRegistry`（`Global`）+ `present()` 与 `install(cx)` 装配。零 kit 菜单部件。
       │   ├─ rules.rs     三条译形规则的纯函数（去首/尾/连续分隔线、有无内容、组可用态）。无状态、无 IO，只有这一层允许被载体直接引用。
       │   ├─ state.rs     状态版本源：`ActionState`（`Global` 递增版本号）+ `install` / `bump`。谁的状态变了谁 bump，载体经 `carrier::watch` 的 `observe_global` 订阅重算。
