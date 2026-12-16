@@ -29,7 +29,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
       │   ├─ resolve.rs  纯函数：JSON 值 → `IdeTheme`。别名递归展开、环检测、缺键回退都在这，可脱开文件系统单测。
       │   └─ loader.rs   只读 IO 边界：从主题目录取 `ide` 段交给 `resolve`。不写文件，不认识任何 view 类型。
-      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线只有 `src/app.rs` 里 `action::install(cx)` 那一行。
+      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线共三处（11·6 更正：原写"只有 `action::install(cx)` 那一行"，那是 11·1 时的形状）：`src/app.rs:90` `action::install(cx)`、`src/app.rs:95` `action::keymap::install(cx)`、`src/workspace.rs:107` `action::carrier::install_bar(cx)`。
       │   ├─ mod.rs      类型与注册表：`ActionId` / `Place` / `Kind` / `Entry` / `Member` / `Group` / `ActionRegistry`（`Global`）+ `present()` 与 `install(cx)` 装配。零 kit 菜单部件。
       │   ├─ rules.rs     三条译形规则的纯函数（去首/尾/连续分隔线、有无内容、组可用态）。无状态、无 IO，只有这一层允许被载体直接引用。
       │   ├─ catalog.rs   抄来的静态表（顶层 12 组 + FileMenu 整棵 + 键位出处）。未钉到 id 的行一律带 `unverified:` 前缀且只许出现在 Stub 上。

@@ -16,13 +16,13 @@
 3. `cargo test` 全绿（切片 11 开工前 107 项 → 11·5 收官 **156 项**）。
 4. 运行时无损对拍：**File 菜单展开态已于 2026-12-16 到手**（几何结案见 §2 第 10 条，色值因该图有损另记缺口 5）；**keyide 侧常驻条首灌后的真窗口图也已抓过**（11·5 复审官独立取色：15 行可见条目 RGB 和恒 489 vs 可交互文字 637/750 ⇒ **叶子行确实灰、组那一格没灰**——§9 待决项 2 的差形由此实证，不是推断）。**仍缺**二级弹层的相对位移与命令面板参考图（见 §8 缺口 2）。**门 4 只压载体片（11·5）与后续面板片**：11·1..11·4 是内核与表，靠单元测试验收，不等截图。
 
-**"全列 + 未实现置灰"是本切片的核心形态**：CLion 出厂主菜单顶层组 12 个、`$default.xml` 421 个动作、CLion 主描述符 1217 个 `<action>`（全安装 4681 个），而 keyide 今天只有 **1 个**自定义动作（`src/dock/mod.rs:24` `FocusToolWindow`）。差出来的那些项**照样画出来、恒灰**，不 fake、不隐藏——这正是平台自己的语义（空组 disable 而非消失，`Presentation.java:90,755-779`——**该文件在 partial clone HEAD 上取不到，这两处行号属待上游复核，见 §11**；平台侧行为的替代证据是同片取证的 `ToolWindowsGroup` / `Utils.kt` 与本机 CLion 画面）。
+**"全列 + 未实现置灰"是本切片的核心形态**：CLion 出厂主菜单顶层组 12 个、`$default.xml` 421 个动作、CLion 主描述符 1217 个 `<action>`（全安装 4681 个），而 keyide 在本片之前只有 **1 个**自定义动作（`src/dock/mod.rs:24` `FocusToolWindow`；本片另建的 `Unimplemented` 是"永不被派发"的占位动作，不进动作表）。差出来的那些项**照样画出来、恒灰**，不 fake、不隐藏——这正是平台自己的语义（空组 disable 而非消失，`Presentation.java:90,755-779`——**该文件已于 11·6 在 partial clone HEAD `7f5226889` 上取到并逐行复核**：`platform/editor-ui-api/src/com/intellij/openapi/actionSystem/Presentation.java` 共 1095 行，两处行号属实，见 §11 末条；早先"取不到"的结论是当时的取证路径写错（克隆在 keyide 仓库之外），不是上游缺文件，已撤回）；平台侧行为的替代证据是同片取证的 `ToolWindowsGroup` / `Utils.kt` 与本机 CLion 画面）。
 
 ## 2. 证据与更正
 
 | # | 更正 | 依据 |
 |---|---|---|
-| 1 | **不用 kit 的 `AppMenuBar`**。它是横向菜单条 + 静态快照：`GlobalState::set_app_menus(Vec<OwnedMenu>)`（`gpui-kit/crates/base/src/global_state.rs:139`），`AppMenuBar::reload` 在变更时 clone 整棵树，**点开不重算**；`TitleBar` 也没有菜单插槽（story 自己持 `Entity<AppMenuBar>`，`crates/story/src/app_menus.rs:9`、`crates/story/src/lib.rs:90`）。选汉堡载体后外壳改用 kit `PopupMenu` 现算，**反而免费拿到平台的"点开才 fillMenu"语义**（`ActionMenu.kt:384-410`）。 | 实测读库 |
+| 1 | **不用 kit 的 `AppMenuBar`**。它是横向菜单条 + 静态快照：`GlobalState::set_app_menus(Vec<OwnedMenu>)`（`gpui-kit/crates/base/src/global_state.rs:139`），`AppMenuBar::reload` 在变更时 clone 整棵树，**点开不重算**；`TitleBar` 也没有菜单插槽（story 自己持 `Entity<AppMenuBar>`，`crates/story/src/app_menus.rs:9` 建、`crates/story/src/title_bar.rs:24` 持有）。选汉堡载体后外壳改用 kit `PopupMenu` 现算，**反而免费拿到平台的"点开才 fillMenu"语义**（`ActionMenu.kt:384-410`）。 | 实测读库 |
 | 2 | **`OwnedMenu` 里没有快捷键文本字段**：`OwnedMenuItem::Action` 只有 `name/action/os_action/checked/disabled`（gpui 0.3.0 `src/platform/app_menu.rs:261-277`）。但 `PopupMenu` 会沿触发路径的 key context 从 gpui keymap **自行反查并渲染**快捷键串（`crates/component/src/menu/popup_menu.rs:353,490`，测试 `an_element_item_shows_its_action_shortcut`）⇒ 用户裁定"文本全显示"不需要自绘。 | 实测读库 |
 | 3 | **Search Everywhere 没有 `#` / `:` / `` ` `` 前缀切 tab**，唯一真实前缀是 `/`（命令，`SearchTopHitProvider.kt:18`）；切 tab 靠 Tab/Ctrl+Tab/点击。之前按坊间印象写的"符号 `#`、文件 `:`"作废，不做。 | 考古报告 §234 |
 | 4 | **Actions 行的快捷键是"行内尾部小号粗体"，不是右对齐列**（`GotoActionModel.java:796-799`）；菜单侧才是每行贴右（`BegMenuItemUI.java:393`，且平台不做"最长快捷键列"对齐）。两处形态不同，别抄串。 | 考古报告 §5、§12 |
@@ -48,7 +48,7 @@
 
 - **代码落点**：内核写 gpui 原生动作层，**引用路径一律走 `gpui_kit::` 透传**（`kit/src/lib.rs:104` `pub use ::gpui::*`），不新增 gpui 直接依赖；外壳优先复用 kit 部件；任何下沉到 gpui 原生自绘的块进 §8 台账。见 `PLAN.md` §2.2.1。
 - **刷新档位**：呈现是状态的**纯函数**，状态变更即重算。**不译**平台的 `UpdateSession` / fast track 预算（1000ms、50ms）/ `cancelAllUpdates`——gpui 单线程无 EDT 阻塞问题。约束反比平台更严：`present()` 必须 O(1)，慢数据一律"预先算好再登记"。
-- **键位形态**：集中一份 `src/action/keymap.rs`，派发仍走 `cx.bind_keys`（沿用 `src/app.rs:87` 那条缝），显示按 id 反查。可编辑键位方案（平台是 `<config>/keymaps/<名>.xml` 差量、空 `<action id="X"/>` 表示清除继承键）**不在第一期**。
+- **键位形态**：集中一份 `src/action/keymap.rs`，派发仍走 `cx.bind_keys`（那条缝自 11·2 起住在 `src/action/keymap.rs:82`，原先在 `src/app.rs:92-106`），显示按 id 反查。可编辑键位方案（平台是 `<config>/keymaps/<名>.xml` 差量、空 `<action id="X"/>` 表示清除继承键）**不在第一期**。
 
 ## 4. 对象模型
 
@@ -116,7 +116,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 1. `app::init` → `action::install(cx)`：建注册表（`Global`），把 `keymap.rs` 的表交给 `cx.bind_keys`。
 2. 常驻条要显示时——从注册表**现算**一棵 `Vec<Node>`（`tree(Place::MainMenu, cx)`，此刻才 `present`，等价 `fillMenu`），再由 `carrier::to_menus` 投影成 kit 的 `Vec<Menu>`/`Vec<OwnedMenu>`。子组按 `Group::popup` 决定懒展开还是摊平（第一期表里 `popup:false` 的两个子组摊平成平铺行）；空组置灰不消失；分隔线去首/尾/连续（`ActionUpdater.kt:853-863`、`Utils.kt:803-836`）——**两次整理**：输入层一次（`rules::tidy`），裁完可见性在产出端再一次（`tree.rs::build_members` 末尾），因为裁掉的子项会让原本合规的序列新冒出首/尾/相邻线。
-3. 选中条目 → `window.dispatch_action`，目标 = 打开菜单前存下的焦点位。kit 已有这套机制：`app_menu_bar.rs:105,108` 保存/还原 `action_context`、`popup_menu.rs:347-352` 的 `action_context` / `previous_focus_handle` / `trigger_focus_handle`。动作沿焦点链冒泡回 `Workspace`（`src/workspace.rs:29` 的根焦点位、`:254` 的 `track_focus`）与面板。
+3. 选中条目 → `window.dispatch_action`，目标 = 打开菜单前存下的焦点位。kit 已有这套机制：`app_menu_bar.rs:105,108` 保存/还原 `action_context`、`popup_menu.rs:347-357` 的 `action_context` / `previous_focus_handle` / `trigger_focus_handle`。动作沿焦点链冒泡回 `Workspace`（`src/workspace.rs:33` 的根焦点位、`:267` 的 `track_focus`）与面板。
 4. 状态变更（面板开合、焦点切换、工程加载、主题切换）→ 调 `carrier::refresh(cx, &bar)` 重算并推快照。**不存在"菜单每次点开都是新的"这回事**：kit 的 `AppMenuBar::reload` 从 `GlobalState::app_menus()` 整棵 clone，不重算就是旧内容。命令面板条目源与竖条按钮态同理，都是 `refresh` 的调用方。生产里今天 `refresh` 只在 `install_bar` 内部跑一次（装配首灌），署名对象是切片 12 的那些状态变更点。
 
 ## 6. 键位表初版（11·2 的抄表范围）
@@ -125,13 +125,13 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 | 动作 id | 键 | 状态 | 出处 |
 |---|---|---|---|
-| `ActivateProjectToolWindow` | alt 1 | 已绑（`app.rs:94`） | `$default.xml` |
-| `ActivateStructureToolWindow` | alt 7 | 已绑（`app.rs:95`） | `$default.xml` |
-| `ActivateTerminalToolWindow` | alt F12 | 已绑（`app.rs:96-100`） | `$default.xml` |
+| `ActivateProjectToolWindow` | alt 1 | 已绑（`keymap.rs:22-25`） | `$default.xml` |
+| `ActivateStructureToolWindow` | alt 7 | 已绑（`keymap.rs:26-29`） | `$default.xml` |
+| `ActivateTerminalToolWindow` | alt F12 | 已绑（`keymap.rs:30-33`） | `$default.xml` |
 | `GotoAction` | control shift A | **第一期不绑**（11·6 更正：原写"11·5 新增"，但命令面板已推切片 12，表里今天没有这个 id） | `$default.xml:270-272` |
 | `MainMenuButton.ShowMenu` | alt BACK_SLASH | **第一期不做**（11·6 更正：载体裁 B 之后常驻条直显，汉堡自己的动作不再是第一期依赖；表里无此 id） | `$default.xml:1285-1287` |
 | `HideActiveWindow` | shift ESCAPE | **已裁定让位**：这格给 `kit:ToggleZoom`，见下 | `$default.xml:867-869` |
-| （kit 内部动作 `ClosePanel` / `ToggleZoom`） | ctrl-w / shift-escape | 非平台 id，进表但要标注"库动作，无平台出处" | `app.rs:88-89` |
+| （kit 内部动作 `ClosePanel` / `ToggleZoom`） | ctrl-w / shift-escape | 非平台 id，进表但要标注"库动作，无平台出处" | `keymap.rs:38-47` |
 
 **两处撞键裁定（11·2 定，11·6 写回；证据在 `src/action/keymap.rs:35-46` 的留痕注释与 `:141` 的用例）**：
 
@@ -172,11 +172,11 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 ### 8.1 File 菜单实测内容清单（11·2 抄表的第一个样板组）
 
-21 项 / 10 条分隔线 / 11 个组，顺序与分组按分隔线位置反推（间距 29/55/29/29/29/107/81/55/29 ⇒ 各项数）：
+21 项 / 10 条分隔线 / 11 个组，顺序与分组按分隔线位置反推（间距 29/55/29/29/29/107/81/55/29 ⇒ 各项数）。**这里的 21 是像素行数，不是动作数**：11·6 用 PIL 重测 `.scratch/clion-file-menu-crop.png`（257×588）数到 21 条亮字文本带、带间距 25..30px 均匀，其中 `InvalidateCaches`（画面文案"修复 IDE 使缓存失效…"）因文案过长**换行占了两个带** ⇒ **逻辑动作 20 个**，与下面转录串逐行数得 20、`catalog.rs` 的"11 段共 20 行"注记、以及 `the_projection_keeps_every_stub_disabled` 断的 `rows == 20 / greyed == 20` 三处一致。转录：
 
 `[新建(N)› 打开(O)… 最近的项目(R)› 关闭项目(U)] | [连接到远程…] | [设置(I)… Ctrl+Alt+S 插件…] | [创建 CMakeLists.txt] | [文件属性›] | [本地历史记录(U)›] | [全部保存(S) Ctrl+S 从磁盘全部重新加载 Ctrl+Alt+Y 修复 IDE 使缓存失效…] | [管理 IDE 设置› 新建项目设置› 将文件另存为模板(L)…›] | [导出› 打印(P)…（图标实测在下一组，待复核）] | [省电模式] | [退出(X)]`
 
-带图标的 5 行：打开(文件夹)、设置(齿轮)、创建 CMakeLists.txt(图表)、全部保存(软盘)、从磁盘全部重新加载(蓝橙循环箭头)、打印(打印机)。快捷键串实测为**行内尾部灰字**（`#73767C` 档，待无损复核），与 §2 第 4 条一致。
+带图标的 **6** 行（11·6 更正：原写 5，但同一句自己列了 6 个；PIL 重测图标列 x6..26 的亮像素，只有这 6 行非零：49/86/43/70/60/67，其余 15 行为 0）：打开(文件夹)、设置(齿轮)、创建 CMakeLists.txt(图表)、全部保存(软盘)、从磁盘全部重新加载(蓝橙循环箭头)、打印(打印机)。快捷键串实测为**行内尾部灰字**（`#73767C` 档，待无损复核），与 §2 第 4 条一致。
 
 ## 9. 切片序
 
@@ -196,7 +196,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 1. **命令面板**（§7 整节）：打分 + 预排序喂 `CommandState`、`Ctrl+Shift+A`、行内快捷键尾串与右侧组名。内核不为它改一行（见 §7 注记）。
 2. **组级置灰的库侧差形**：spec §1/§5 的"空组置灰"今天只兑现"不消失"——kit 仅接住叶子 `MenuItem::Action` 的 `disabled`（`crates/component/src/menu/popup_menu.rs:895-908`，那一格在 `:907`），`submenu()` 构造写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`，顶层 `app_menu_bar.rs` 全文 0 次 `disabled`。内核那两格写入照留、差形记档（`src/action/carrier.rs` 模块文档）。三条出路**待用户终审**：
    - **改库**：最小改动面只在 `popup_menu.rs:914-917` 那一格补传 `submenu.disabled`（顶层横条是否该灰另属 `app_menu_bar.rs`，它今天连 `disabled` 这个词都没有）。与"库只读"约束冲突，需先解除该约束。
-   - **载体自绘子菜单**：**不需要改库，但它不是"给现有菜单栏加一条自绘弹层"，而是整条替换库的 `AppMenuBar`**（2026-12-16 敌意复核的结论，措辞已按取证改过）。能力面确实公开——库本身会画也会拦禁用子菜单：`PopupMenuItem::disabled` 的 Submenu 臂 `:206-208` 改得动，渲染端 `:1574-1586` 对 disabled 的 submenu 既挂灰态又不注册 `on_click`，悬停也不开 `:1392-1416`，且有实测用例 `:2297`；建项入口 `PopupMenu::build` `:436`、`item` `:824`、`submenu` `:122/:787` 全 `pub`；锚定通路也现成：`DropdownMenu`（`menu/dropdown_menu.rs:12,33`）、`ContextMenuExt`（`context_menu.rs:60,97`）、裸 `deferred(anchored()...)`（gpui 侧）。**但常驻条上没有注入缝**：`AppMenuBar` 是封闭控件——行实体 `AppMenu` 为 `pub(super)`（`app_menu_bar.rs:148,159`）、render 硬编码 `.children(self.menus.clone())`（`:141`）、`with_menu_items` 亦 `pub(super)`（`popup_menu.rs:884`）、全文件 0 次 `disabled`。选这条路要连带重写库栏那些私有行为：左右键导航 `app_menu_bar.rs:68-96`、激活时 hover 切换 `:255`、action context 存取 `:98-116`、横向滚动遮罩 `:143`；且 `ExtendBeyondWindow` 是 `pub(crate)`（`beyond_window.rs:10`，挂在私有模块 `lib.rs:8`），自绘弹层画不出窗口边界而库栏能（`app_menu_bar.rs:312`，那个 `deferred(anchored()...)` 块从 `:300` 起）。另有两处非阻断代价：`MenuItemElement` 为 `pub(crate)`（`menu/mod.rs:13`）只能走 `PopupMenu::item`；`DropdownMenu` 是 click 打开，与库栏的 mouse-down 打开（`app_menu_bar.rs:286-294` 的 `.on_mouse_down(MouseButton::Left, … this.toggle …)`，另附 `.on_click` `:295`）+ 激活时 hover 切换（`:297` 注册、`:255-266` 处理）不同语义。挂点共三处：`src/action/carrier.rs:103`（`install_bar` 的返回类型 `Entity<AppMenuBar>`）、`src/workspace.rs:37`、`src/chrome/title_bar.rs:16`。
+   - **载体自绘子菜单**：**不需要改库，但它不是"给现有菜单栏加一条自绘弹层"，而是整条替换库的 `AppMenuBar`**（2026-12-16 敌意复核的结论，措辞已按取证改过）。能力面确实公开——库本身会画也会拦禁用子菜单：`PopupMenuItem::disabled` 的 Submenu 臂 `:206-208` 改得动，渲染端 `:1574-1586` 对 disabled 的 submenu 既挂灰态又不注册 `on_click`，悬停也不开 `:1394-1417`，且有实测用例 `:2297`；建项入口 `PopupMenu::build` `:436`、`item` `:824`、`submenu` `:122/:787` 全 `pub`；锚定通路也现成：`DropdownMenu`（`menu/dropdown_menu.rs:12,33`）、`ContextMenuExt`（`context_menu.rs:60,97`）、裸 `deferred(anchored()...)`（gpui 侧）。**但常驻条上没有注入缝**：`AppMenuBar` 是封闭控件——行实体 `AppMenu` 为 `pub(super)`（`app_menu_bar.rs:148,159`）、render 硬编码 `.children(self.menus.clone())`（`:141`）、`with_menu_items` 亦 `pub(super)`（`popup_menu.rs:884`）、全文件 0 次 `disabled`。选这条路要连带重写库栏那些私有行为：左右键导航 `app_menu_bar.rs:68-96`、激活时 hover 切换 `:255`、action context 存取 `:98-116`、横向滚动遮罩 `:143`；且 `ExtendBeyondWindow` 是 `pub(crate)`（`beyond_window.rs:10`，挂在私有模块 `lib.rs:8`），自绘弹层画不出窗口边界而库栏能（`app_menu_bar.rs:312`，那个 `deferred(anchored()...)` 块从 `:300` 起）。另有两处非阻断代价：`MenuItemElement` 为 `pub(crate)`（`menu/mod.rs:13`）只能走 `PopupMenu::item`；`DropdownMenu` 是 click 打开，与库栏的 mouse-down 打开（`app_menu_bar.rs:286-294` 的 `.on_mouse_down(MouseButton::Left, … this.toggle …)`，另附 `.on_click` `:295`）+ 激活时 hover 切换（`:297` 注册、`:255-266` 处理）不同语义。挂点共四处：`src/action/carrier.rs:104`（`install_bar` 的返回类型）、`src/action/carrier.rs:115`（`refresh` 的形参 `bar: &Entity<AppMenuBar>`）、`src/workspace.rs:37`（字段）、`src/chrome/title_bar.rs:16`（字段）——11·6 最终复审 R2 指出原写"三处"漏了 `refresh` 那条签名，且首锚 `:103` 落在文档行上。
    - **接受组不灰**：把 §1/§5 的验收口径改成"空组保留但不置灰"，删掉内核那两格写入。
 
    - **补充取证（不是第四条出路）**：置灰这件事在**平台数据模型层**本来就是逐组一个布尔位——`Presentation.java:90` 的默认 `myFlags` 里置了 `IS_DISABLE_GROUP_IF_EMPTY`（`hideGroupIfEmpty` 默认 `false` 见 `:759-762`，`disableGroupIfEmpty` 默认 `true` 见 `:772-775`），也就是说 IntelliJ 对空组的默认处置是**置灰而非摘掉**。对照我们自己：内核那一位**已经有了**（`src/action/tree.rs:30` `Node::Submenu { enabled }`，由 `group_enabled` 算出并在 `carrier.rs` 写进 `Menu`/`MenuItem::Submenu`），缺的纯粹是**下游通路**——gpui native 侧 `OwnedMenuItem::Submenu(OwnedMenu)` 无 `disabled` 字段（`gpui/crates/gpui/src/platform/app_menu.rs:255`，同 enum 的 `Action` 臂有，`:261-277`），kit 的转换又在 `popup_menu.rs:914-917` 丢弃它。⇒ 三条出路无论选哪条都不必回头改内核数据结构；要动的只有"谁把这一位画出来"。
