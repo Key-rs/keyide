@@ -29,9 +29,10 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
       │   ├─ resolve.rs  纯函数：JSON 值 → `IdeTheme`。别名递归展开、环检测、缺键回退都在这，可脱开文件系统单测。
       │   └─ loader.rs   只读 IO 边界：从主题目录取 `ide` 段交给 `resolve`。不写文件，不认识任何 view 类型。
-      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线共三处（11·6 更正：原写"只有 `action::install(cx)` 那一行"，那是 11·1 时的形状）：`src/app.rs:90` `action::install(cx)`、`src/app.rs:95` `action::keymap::install(cx)`、`src/workspace.rs:107` `action::carrier::install_bar(cx)`。
+      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线共五处（11·7 更新）：`src/app.rs:90` `action::install(cx)`、`src/app.rs:91` `action::state::install(cx)`、`src/app.rs:96` `action::keymap::install(cx)`、`src/workspace.rs:111` `action::carrier::install_bar(cx)`、`src/workspace.rs:113` `action::carrier::watch(cx, &app_menu_bar).detach()`；唯一的状态变更点是 `src/workspace.rs:76` `action::state::bump(cx)`（dock `LayoutChanged` 分支——谁的状态变了谁 bump）。
       │   ├─ mod.rs      类型与注册表：`ActionId` / `Place` / `Kind` / `Entry` / `Member` / `Group` / `ActionRegistry`（`Global`）+ `present()` 与 `install(cx)` 装配。零 kit 菜单部件。
       │   ├─ rules.rs     三条译形规则的纯函数（去首/尾/连续分隔线、有无内容、组可用态）。无状态、无 IO，只有这一层允许被载体直接引用。
+      │   ├─ state.rs     状态版本源：`ActionState`（`Global` 递增版本号）+ `install` / `bump`。谁的状态变了谁 bump，载体经 `carrier::watch` 的 `observe_global` 订阅重算。
       │   ├─ catalog.rs   抄来的静态表（顶层 12 组 + FileMenu 整棵 + 键位出处）。未钉到 id 的行一律带 `unverified:` 前缀且只许出现在 Stub 上。
       │   ├─ keymap.rs    集中一份键位表并交给同一条 `cx.bind_keys` 缝；显示串不在这里（库自行反查）。出厂表 + 用户差量表的差量表留给切片 12。
       │   ├─ views.rs     视图组现算：窗口菜单成员由 `plugin::Registry` 生成（`Activate<Id去空格>ToolWindow` + mnemonic 优先排序），不写死。
@@ -52,7 +53,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 
 - `dock/` 不得依赖 `workspace.rs` 或 `chrome/`；它只认 gpui-kit 的类型和自己的面板。
 - `action/` 只读 dock/plugin 两个面，共三类东西：`plugin::Registry`（视图组的成员来源）、`dock::FocusToolWindow`（键位派发目标），以及 `catalog.rs:110,116` 给两条 `kit:` 纯键位行垫的 kit 停靠区动作类型 `gpui_kit::component::dock::{ClosePanel, ToggleZoom}`（11·6 更正：原句只列前两样，漏了这第三类——它们不是菜单部件，故不触发下面那条 grep 口径，但确实是一个 kit 依赖面）。不得依赖 `chrome/`、`workspace.rs`，也不得反向要求它们为动作系统改布局——内核换载体不该动壳。
-- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 一个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`）。`mod.rs` / `rules.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` 六个文件零菜单**导入与构造**（注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这六个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
+- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 一个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`）。`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` 七个文件零菜单**导入与构造**（注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这七个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
 - `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与路径。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。
   同一个 Action 允许多个入口（快捷键与竖条按钮），但处理逻辑只写一处。
@@ -208,3 +209,5 @@ cargo check
 | 2026-12-14 | 主题全局经 `cx.global::<CurrentTheme>()` 读，不用 `default_global` | 后者要 `&mut App`，渲染路径只有 `&App`；更要紧的是"没装配就静默退回内置值"会掩盖 `app::init` 漏调 `install`，缺了就该炸在明处 |
 | 2026-12-14 | `Stripe::KEYS` 连同 `unread_keys` 一起关进 `#[cfg(test)]` | 这张表只服务"抄进表却没人读"的守卫测试，生产路径按字段取值；挂在 `pub` 上既进二进制又触发 `dead_code` |
 | 2026-12-14 | 测试里的颜色字面量统一写 `0xrrggbbaa`，与主题 JSON 同序 | `close_to` 第一版按 `0xaarrgb` 拆通道，三条对拍测试全红才发现顺序写反——字面量本身合法，编译器不拦，只有断言拦得住 |
+| 2026-12-16 | 组不置灰：`carrier` 对顶层 `Menu` 与嵌套 `MenuItem::Submenu` 一律投影 `disabled: false`，叶子照旧 `disabled: !enabled`（用户终审裁定 C，切片 11·7） | kit 的 `submenu()` 写死 `disabled: false`、转换处丢掉 `submenu.disabled`、顶层横条 0 次 `disabled`；写 `!enabled` 是"算得出、画不出"的死写入。改库违反只读约束、自绘要整条替换 `AppMenuBar`，都不值得 |
+| 2026-12-16 | 状态版本源用 gpui `Global` 广播：`ActionState`（递增 `revision`）+ `observe_global`（用户终审裁定 C"基础设施要建好"，切片 11·7） | 谁的状态变了谁 `bump`，载体不用轮询；`global_mut` 推通知且同轮同类型通知合并（`gpui-0.3.0` `src/app.rs:2818/:2379/:1039`）；`observe_global` 挂在实体上，漏装 `state::install` 会在首次 `bump` 时炸在明处 |

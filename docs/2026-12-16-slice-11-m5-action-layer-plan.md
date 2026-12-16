@@ -2350,3 +2350,14 @@ git commit -m "docs(keyide): 同步切片 11 的载体裁定与四个留缝点�
 - **占位扫描**：全文无 TBD/TODO/"执行时改成 X"。第一轮自审定位的四处草稿残留（Task 3 的假 API `cx.bindings_matching` 与 `keymap_failure_report` 包装、Task 3 实现里的 `bindings_static()`、Task 4 测试里的 `views_contribute`/`unwrap_or_else(|_| unreachable!())`/写死的 `Some("项目")`、Task 6 的 `cargo install --list` 噪声）已全部在计划里落定，不留给执行者判断。库能力断言全部带 path:line 出处（`all_bindings_for_input`、`KeyBinding::action`、`impl dyn Action::as_any`、`Registry::accept` 的可见性、`ToolWindowContribution` 各字段类型）。
 - **类型一致性**：`ActionId::new/as_str`、`Entry::{stub,live,shortcut_only,enabled}`、`Group::new`、`present`、`tidy/has_content/group_enabled`、`tree`、`to_menus`、`install_bar`、`refresh`、`views::{pascal,activate_id,tool_windows,entries,members}` 在消费处与定义处同名同参。`catalog::MENU_SEARCH` 由 Task 2 的 `entries()` 与 Task 4 的 `views::entries` 共用；`catalog` 不再定义 `MENU`/`LIBRARY` 两个没人用的常量（二进制 crate 里未使用的 `pub const` 会触发 `dead_code`，撞 `-D warnings`）。`catalog::top_level(window_members)` 的入参在 Task 2 给 `Vec::new()`、Task 4 给 `views::members(panels)`，返回仍是 `Vec<Group>`，槽位序 12 条不变（Task 2 的标题断言与 Task 5 的"12 组按实测序"断言同批守住）。
 - **风险点**：`cx.set_menus` 在 Windows 自绘路径上的实际作用是给原生菜单兜底，若 clippy/类型对 `Menu: Clone` 有异议（`Menu` 派生了 Clone ✓，story 用 `.map(|m| m.owned())` 之前也 clone 过），改为"先 `to_menus` 两次"而不是绕路改库。
+
+---
+
+## 切片 11·7 追加：用户终审三裁定（2026-12-16）
+
+> 11·6 收官后，spec §9 待决项 2 的三条出路与 File「导出」的归属交用户终审。用户原话：「一选 c，二选 a，三选 c，基础设施要建好」。执行落点与验收见 `PLAN.md` 文末「切片 11·7 收官：三裁定落地（2026-12-16）」，spec 同步在 §1/§5/§8.1/§9 与新增 §12。
+
+1. **抉择一 = C「接受组不灰」**：spec §1/§5 验收口径改成"空组保留但不置灰"；删掉 `carrier.rs` 两格组级 `disabled` 写入（顶层 `Menu.disabled` 与嵌套 `MenuItem::Submenu.disabled` 一律 `false`），内核 `Node::Submenu.enabled` 与 `rules::group_enabled` 保留。**Ruling：同时推翻台账 §34.3 I-1 的"refresh 不接线"**——原裁定把接线推到切片 12，但用户同轮裁定"基础设施要建好"，故本轮把状态版本源连同 Workspace 订阅一起建起来（见下方 3）。
+2. **抉择二 = A「照描述符结案」**：File 菜单「导出 / 打印」同属一组——`PlatformActions.xml:423-429` 的 `PrintExportGroup`（非 popup 容器）里是 `<separator/>` + `FileExportGroup`（`popup="true"`，唯一子项 `ExportToHTML`）+ `Print`；spec §8.1 转录串里的"（图标实测在下一组，待复核）"删掉并附结案说明；切片 12 把 `FileExportGroup` 由 `Member::Action` 升成 `Member::Group`（子项 `ExportToHTML`），与 `Print` 平级。**现状代码零改动**（`catalog.rs:21` 注记）。
+3. **抉择三 = C「建统一的状态版本/广播源」**：新增 `src/action/state.rs`（`ActionState { revision: u64 }` 为 gpui `Global` + `install` / `bump`）；`carrier::watch` = `cx.observe_global::<ActionState>` 回调 `refresh`；`app::init` 在 `action::install` 后装 `action::state::install`；`Workspace::new` 在 `install_bar` 后挂 `watch(...).detach()`；首个生产 bump 点 = dock `DockEvent::LayoutChanged` 分支 `action::state::bump(cx)`。
+4. **Ruling：不做 Workspace 级 bump 测试**——`Workspace::new` 要真实窗口并走 `persistence::load/save` 读写真实配置目录（`KEYIDE_CONFIG_DIR` 是进程级 env，隔离有竞态风险）；以 `state.rs` 3 条 + `carrier.rs` 订阅测试 1 条兜住，接线两行靠 review。测试数 158 → 163。
