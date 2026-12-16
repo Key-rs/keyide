@@ -211,6 +211,11 @@ impl LocalFileSystem {
     pub fn is_dir(&self, path: &Path) -> bool {
         std::fs::metadata(path).is_ok_and(|metadata| metadata.is_dir())
     }
+
+    /// 路径存在且是文件（跟随 symlink）。
+    pub fn is_file(&self, path: &Path) -> bool {
+        std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+    }
 }
 
 /// VFS 变更事件；订阅方据此刷新树或编辑器缓存。
