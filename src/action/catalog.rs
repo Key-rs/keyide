@@ -86,8 +86,7 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         ("Print", "打印(P)…", MENU_SEARCH),
         ("TogglePowerSave", "省电模式", MENU_SEARCH),
         ("Exit", "退出(X)", MENU_SEARCH),
-        // 顶层除文件组外还有 11 组：窗口组走 `views::members` 现算，另外 10 组这期只钉槽位、
-        // 成员待抄（`placeholder` 工厂共调 10 次）。它们共用同一条占位行——
+        // 顶层除文件组外 11 组里窗口组走现算，另 10 组（`placeholder` 共 10 次）这期只钉槽位、共用一条占位行——
         // 界面上会看见一行写着「（成员待抄）」，这是有意的：看得见、不像真菜单，
         // 且 grep `unverified:` 能把它们一次捞全。
         ("unverified:整组待抄", "（成员待抄）", MENU_SEARCH),
