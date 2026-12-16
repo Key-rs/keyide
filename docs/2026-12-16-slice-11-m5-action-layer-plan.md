@@ -2270,6 +2270,41 @@ git add docs/2026-12-16-m5-action-layer-design.md PLAN.md
 git commit -m "docs(keyide): 同步切片 11 的载体裁定与四个留缝点（切片 11·6）"
 ```
 
+### 11·5 收官后追加给 11·6 的账
+
+来源是 11·1..11·5 各轮复审与控制者实测，**不在上面 Step 1–5 里**。加了 B 条之后 11·6 不再是纯文档片：它多改 `src/action/mod.rs` 与 `src/action/catalog.rs` 各一处，Step 5 的 `git add` 相应要带上这两个文件。
+
+**A. 注释行号漂移（2026-12-16 实测真值）**——`mod.rs` 因 M1 改动行位整体移动，下列引用已指错：
+
+| 引用处 | 现在写的 | 真值 | 指的是什么 |
+| --- | --- | --- | --- |
+| `catalog.rs:101` | `mod.rs:110` | `mod.rs:125-126` | `Entry::shortcut_only` 的文档行（`kit:` 约定那条） |
+| `catalog.rs:338` | `mod.rs:277` | `mod.rs:287` | `if let Some(panels) = cx.try_global::<crate::plugin::Registry>()`（注记在 `:284`） |
+| `catalog.rs:367` | `mod.rs:277` | `mod.rs:287` | 同上那条降级分支 |
+| `views.rs:252` | `mod.rs:107` | `mod.rs:120` | `enabled: Rc::new(|_| true)` |
+| `views.rs:254` | `mod.rs:243-257` | `mod.rs:253-264` | `present()` 起 `:253`，`visible: entry.places.contains(&place)` 在 `:264` |
+| `views.rs:128` | `plugin/mod.rs:141-150` | `plugin/mod.rs:130-146` | `pub(crate) fn accept` 在 `:130` |
+| `views.rs:126` | `plugin/mod.rs:195` | **不用改** | 实测 `:195` 正是夹具工厂 `Arc::new(|_| panic!(…))` |
+
+改法：这些注释一律**以符号名为主、行号为辅**（例："本仓 `action::install` 里 `try_global` 那一支"），下次再漂不至于整条失效。
+
+**B. 补做 11·4 复审 Important #3 的注册表计数口。** 当时裁定推后的唯一理由是"`ActionRegistry` 没有生产读点，加了就得挂 `allow`，破只降不升"——**这个前提在 11·5 之后已不成立**：`tree()` 走 `registry.groups()`、`carrier::real_action` 走 `registry.entry()`。做法：给 `ActionRegistry` 加一个只读计数口（`groups()` 已有，补 `entries()` 的长度或一个 `counts()`），把 `catalog.rs:241-260` 那条现在**由被测函数自身现算期望值**的用例换成断绝对条数（动作条目数与组数按 `catalog.rs` 实测写出，不许回算），从而把"`entries` 与 `members` 将来分叉"这条缝变成会响的断言。新口若无生产读者，就只让测试读并把 `allow` 写上留给谁——**但优先选成对有读点的形状**，别凭添放行。
+
+**C. 两个平台锚点的新路径必须回写三处。** 11·4 复审官按旧路径 `openapi/wm/ex/impl/…` 在 clone HEAD `7f5226889` 核不到（该布局已迁移）。实测真值：
+
+- `platform/platform-impl/src/com/intellij/ide/actions/ToolWindowsGroup.java`：`:40` `getChildren`、`:51` `manager.getToolWindows()`、`:75` `sort`、`:79-80` comparator、`:83-86` `Integer.MAX_VALUE`
+- `platform/platform-impl/src/com/intellij/ide/actions/ActivateToolWindowAction.kt`：`:80` `"Activate${id.replace(" ", "")}ToolWindow"`、`:89-112` mnemonic、`:106` `VK_0..VK_9`、`:112` 返回 `-1`
+
+要写进：`docs/2026-12-16-m5-action-layer-design.md:73` 一带、`.scratch/m5-research/platform-registration-keymap.md:295-298`、`src/action/views.rs:30-31` 与 `:50-51` 的注释。取证只用 `git ls-tree`（限定目录）+ `git show HEAD:<path>`，**禁止** `git grep`/`log -S`/`checkout`/`sparse-checkout`，且**不得往 `_ref` clone 里写**；全仓 `git ls-tree -r` 会超时，别跑。`.scratch/` 不入库，spec 与注释才是入库件。
+
+**D. 把组级置灰的库侧差形登记为切片 12 议题（I-5）。** 现状只写在 `carrier.rs` 模块文档里，对外台账没有：kit 仅接叶子 `MenuItem::Action` 的 `disabled`（`popup_menu.rs:895-904`），`submenu()` 构造写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`，顶层 `app_menu_bar.rs` 全文 0 次 `disabled` ⇒ spec §1/§5 的"空组置灰"今天只兑现"不消失"。内核那两格写入照留（差形记档），三条出路（改库 / 载体自绘 / 接受组不灰）**待用户终审**，"库只读"是当前硬约束——spec §9 的切片 12 行要把这条和"命令面板"并列为待决项。
+
+**E. `shortcut_only_entries_never_reach_the_tree` 的真实钉点要更正注释。** 控制者 2026-12-16 变异实测：把 `tree.rs` 的 `if !p.visible { return Vec::new(); }` 关掉，这条**不会变红**——`kit:ClosePanel`/`kit:ToggleZoom` 从没被 `catalog.rs` 放进任何 `Member::Action`，所以它今天钉的是"表里不放"这一事实，可见性裁剪的闸门是 `the_output_side_retides_after_visibility_pruning`（关掉裁剪它立刻红）。当前注释写的"这道闸就是 `present().visible` 那一句"与实测不符，会把下一个改表的人带偏，改成如实描述两条用例的分工。
+
+**F. 计数与措辞更正。** `2decdea` 提交信息里的计数、`unverified:` 实测 **27 处**、`searchable` 子项是**推测**而非实测（spec 里要标"待钉"）、`Vcs.Import` 是第 10 槽的**真实 id**（不是占位符）。`Presentation.java:90,755-779` / `:80,90,727-737` 取不到该文件一事 Step 2 已写"待上游复核"，本条只补前面四项。
+
+**G. 派工前必须重生成 brief。** 现存的 `.superpowers/sdd/…/task-11-6-brief.md` 是旧版计划文本生成的，不含本追加块；用 `task-brief docs/2026-12-16-slice-11-m5-action-layer-plan.md 11·6` 重新生成（文件名里是中点 U+00B7）。
+
 ---
 
 ## 对 spec 的修正（本计划主张，11·6 落回文档）
