@@ -33,7 +33,9 @@ pub struct Workspace {
     focus_handle: FocusHandle,
     dock_area: Entity<DockArea>,
     /// 常驻菜单栏的载体。内容不在这里算——`action::carrier::install_bar` 把
-    /// `tree(Place::MainMenu)` 投影进 kit 的快照并建条；状态变更时再调 `carrier::refresh`。
+    /// `tree(Place::MainMenu)` 投影进 kit 的快照并建条。`carrier::refresh`（状态变更即重算）
+    /// 这条机制已交付且有测试，但**生产路径今天没有调用点**：面板集合在 `app::init` 之后不再变，
+    /// 接进下面的 dock 订阅只会重算出一份一模一样的表。首个调用点随切片 12 的第一个真状态变更落地。
     app_menu_bar: Entity<AppMenuBar>,
     last_saved: Option<DockAreaState>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
