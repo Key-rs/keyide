@@ -11,7 +11,7 @@ use keyide_platform::vfs::LocalFileSystem;
 
 mod lexer;
 
-use lexer::{Command, tokenize_commands};
+use lexer::tokenize_commands;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ParsedCMakeProject {

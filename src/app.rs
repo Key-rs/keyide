@@ -242,17 +242,21 @@ fn install_project(
     let scan_project = project.clone();
     crate::kernel::install(cx, application, project);
 
-    // 工作区会话：编辑器标签、真实文件树与语言服务运行时（产品层 Global，面板 observe 它们）。
+    // 工作区会话：编辑器标签、真实文件树、导入状态与语言服务运行时（产品层 Global，面板 observe 它们）。
     let editor = cx.new(crate::editor_session::EditorSession::new);
     let tree = cx.new(crate::file_tree::FileTreeState::new);
+    let import = cx.new(crate::project_import::ProjectImportState::new);
     let language = cx
         .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
-    crate::workspace_session::install(cx, editor, tree.clone(), language.clone());
+    crate::workspace_session::install(cx, editor, tree.clone(), language.clone(), import.clone());
     if let Some(root) = root_to_scan {
         language.update(cx, |runtime, cx| {
             runtime.set_root(Some(root.to_path_buf()), cx);
         });
         tree.update(cx, |tree, cx| tree.open_folder(root, &scan_project, cx));
+        import.update(cx, |import, cx| {
+            import.open_project(Some(root.to_path_buf()), &scan_project, cx);
+        });
     }
 
     panels::register(cx);

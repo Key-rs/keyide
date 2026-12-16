@@ -2,13 +2,14 @@
 //! 接入工程 Readiness，并把诊断事件写回编辑器标签。
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{Context, Entity, Task};
 use keyide_platform::language::LspServer;
 use keyide_platform::language::{
-    LanguageDescriptor, LanguageEvent, LanguageEventStream, LanguageService, LanguageState,
+    LanguageDescriptor, LanguageEvent, LanguageEventStream, LanguageServerConfig, LanguageService,
+    LanguageState,
 };
 use keyide_platform::readiness::{ReadinessGuard, ReadinessKind};
 
@@ -27,6 +28,7 @@ pub struct LanguageRuntime {
     editor: Entity<EditorSession>,
     root: Option<PathBuf>,
     lsp_enabled: bool,
+    compile_commands_dir: Option<PathBuf>,
     servers: HashMap<String, ServerSlot>,
     reported_failures: HashSet<String>,
 }
@@ -37,6 +39,7 @@ impl LanguageRuntime {
             editor,
             root: None,
             lsp_enabled,
+            compile_commands_dir: None,
             servers: HashMap::new(),
             reported_failures: HashSet::new(),
         }
@@ -54,8 +57,23 @@ impl LanguageRuntime {
             return;
         }
         self.root = root;
+        self.compile_commands_dir = None;
         self.servers.clear();
         self.reported_failures.clear();
+    }
+
+    /// 记录构建导入产出的 `compile_commands.json` 所在目录；c/cpp 下次启动 clangd 时带上
+    /// `--compile-commands-dir`，并丢弃旧会话以便重新协商。
+    pub fn set_compile_commands_dir(&mut self, dir: Option<PathBuf>, cx: &mut Context<Self>) {
+        if self.compile_commands_dir == dir {
+            return;
+        }
+        self.compile_commands_dir = dir;
+        for language_id in ["c", "cpp"] {
+            self.servers.remove(language_id);
+            self.reported_failures.remove(language_id);
+        }
+        cx.notify();
     }
 
     /// 丢弃某语言当前会话与失败记忆，下次 `ensure_server` 重新 spawn（重启入口）。
@@ -68,6 +86,11 @@ impl LanguageRuntime {
     #[allow(dead_code)]
     pub fn server_state(&self, language_id: &str) -> Option<LanguageState> {
         self.servers.get(language_id).map(|slot| slot.state.clone())
+    }
+
+    #[cfg(test)]
+    pub fn compile_commands_dir(&self) -> Option<&Path> {
+        self.compile_commands_dir.as_deref()
     }
 
     /// 确保某语言服务器已启动。无服务器配置/未启用/无工程根时返回 `Ok(None)`；
@@ -106,6 +129,11 @@ impl LanguageRuntime {
         {
             config.command = command;
         }
+        apply_compile_commands_dir(
+            &mut config,
+            &language_id,
+            self.compile_commands_dir.as_deref(),
+        );
         let readiness = crate::kernel::project(cx)
             .map(|project| project.readiness().begin(ReadinessKind::Indexing));
         let root = self.root.clone();
@@ -164,6 +192,29 @@ impl LanguageRuntime {
     }
 }
 
+fn apply_compile_commands_dir(
+    config: &mut LanguageServerConfig,
+    language_id: &str,
+    dir: Option<&Path>,
+) {
+    if !matches!(language_id, "c" | "cpp") {
+        return;
+    }
+    let Some(dir) = dir else {
+        return;
+    };
+    if config
+        .args
+        .iter()
+        .any(|arg| arg.starts_with("--compile-commands-dir="))
+    {
+        return;
+    }
+    config
+        .args
+        .push(format!("--compile-commands-dir={}", dir.display()));
+}
+
 fn spawn_event_task(
     language_id: String,
     mut events: LanguageEventStream,
@@ -210,6 +261,32 @@ mod tests {
         }
         std::fs::create_dir_all(&root).expect("建临时根");
         root
+    }
+
+    #[test]
+    fn compile_commands_dir_is_only_added_for_c_family_servers() {
+        let dir = PathBuf::from("D:/demo/build");
+        let mut cpp = LanguageServerConfig::new("clangd");
+        apply_compile_commands_dir(&mut cpp, "cpp", Some(&dir));
+        assert_eq!(
+            cpp.args,
+            vec!["--compile-commands-dir=D:/demo/build".to_string()]
+        );
+        apply_compile_commands_dir(&mut cpp, "cpp", Some(&dir));
+        assert_eq!(cpp.args.len(), 1, "重复设置不应追加第二个参数");
+
+        let mut rust = LanguageServerConfig::new("rust-analyzer");
+        apply_compile_commands_dir(&mut rust, "rust", Some(&dir));
+        assert!(rust.args.is_empty());
+
+        let mut c = LanguageServerConfig::new("clangd");
+        apply_compile_commands_dir(&mut c, "c", Some(&dir));
+        assert_eq!(
+            c.args,
+            vec!["--compile-commands-dir=D:/demo/build".to_string()]
+        );
+        apply_compile_commands_dir(&mut c, "c", None);
+        assert_eq!(c.args.len(), 1);
     }
 
     #[gpui_kit::test]

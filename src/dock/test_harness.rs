@@ -37,6 +37,15 @@ pub(crate) fn open_in(
     names: &[PanelName],
 ) -> AnyWindowHandle {
     cx.update(crate::app::init);
+    open_in_existing(cx, placement, names)
+}
+
+/// 同 [`open_in`]，但假定 `app::init` / `init_with_folder_in` 已装配过全局，不重置工作区。
+pub(crate) fn open_in_existing(
+    cx: &mut TestAppContext,
+    placement: DockPlacement,
+    names: &[PanelName],
+) -> AnyWindowHandle {
     let mut area = None;
     let window = cx.open_window(size(px(900.), px(600.)), |window, cx| {
         let this = cx.new(|cx| {
@@ -66,4 +75,9 @@ pub(crate) fn open_in(
 /// 面板放进中心区，其余同 [`open_in`]。
 pub(crate) fn open(cx: &mut TestAppContext, names: &[PanelName]) -> AnyWindowHandle {
     open_in(cx, DockPlacement::Center, names)
+}
+
+/// 面板放进中心区，沿用当前已装配的工作区（不调用 `app::init`）。
+pub(crate) fn open_existing(cx: &mut TestAppContext, names: &[PanelName]) -> AnyWindowHandle {
+    open_in_existing(cx, DockPlacement::Center, names)
 }

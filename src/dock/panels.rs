@@ -17,6 +17,7 @@ use gpui_kit::{
 
 use crate::dock::editor;
 use crate::dock::structure;
+use crate::dock::targets;
 use crate::dock::tree;
 use crate::plugin::{PanelFactory, PanelFacts, PanelName, Registry, ToolWindowContribution};
 
@@ -60,6 +61,11 @@ pub fn project_tree_factory(facts: PanelFacts) -> PanelFactory {
 /// 结构面板工厂（P3 真实大纲内容）。
 pub fn structure_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |cx| panel_handle(cx.new(move |cx| structure::StructurePanel::new(facts, cx))))
+}
+
+/// 目标面板工厂（P4 外部构建系统导入状态/目标列表）。
+pub fn targets_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |cx| panel_handle(cx.new(move |cx| targets::TargetsPanel::new(facts, cx))))
 }
 
 /// 编辑区面板工厂（切片 8c 的真实内容）。

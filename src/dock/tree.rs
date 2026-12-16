@@ -191,6 +191,7 @@ fn row_element(
 
     let path = row.path.clone();
     let is_dir = row.kind == FileKind::Directory;
+    let module_id = row.module.clone();
     let tree_for_row = tree_handle.clone();
     let path_for_row = path.clone();
     let mut el = div()
@@ -203,6 +204,12 @@ fn row_element(
                 let Some(tree_handle) = tree_for_row.clone() else {
                     return;
                 };
+                if let Some(module_id) = &module_id {
+                    if event.click_count() >= 1 {
+                        tree_handle.update(cx, |state, cx| state.toggle_module(module_id, cx));
+                    }
+                    return;
+                }
                 tree_handle.update(cx, |state, cx| state.select(&path_for_row, cx));
                 if event.click_count() < 2 {
                     return;
@@ -260,6 +267,7 @@ fn row_element(
         };
         let tree_for_chevron = tree_handle;
         let path_for_chevron = path.clone();
+        let module_for_chevron = row.module.clone();
         el = el.child(
             div()
                 .id(("tree-chevron", index))
@@ -277,6 +285,10 @@ fn row_element(
                     let Some(tree_handle) = tree_for_chevron.clone() else {
                         return;
                     };
+                    if let Some(module_id) = &module_for_chevron {
+                        tree_handle.update(cx, |state, cx| state.toggle_module(module_id, cx));
+                        return;
+                    }
                     let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone())
                     else {
                         return;

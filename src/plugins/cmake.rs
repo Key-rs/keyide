@@ -64,7 +64,7 @@ impl Plugin for CMakePlugin {
                 split: false,
                 order: 1,
                 plugin: "cmake",
-                factory: panels::placeholder_factory(facts),
+                factory: panels::targets_factory(facts),
             },
         );
     }

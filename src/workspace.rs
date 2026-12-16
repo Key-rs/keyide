@@ -393,6 +393,11 @@ impl Workspace {
         if let Some(tree) = crate::workspace_session::tree(cx) {
             tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
         }
+        if let Some(import) = crate::workspace_session::import(cx) {
+            import.update(cx, |import, cx| {
+                import.open_project(Some(root.clone()), &project, cx);
+            });
+        }
         crate::action::state::bump(cx);
         cx.notify();
     }

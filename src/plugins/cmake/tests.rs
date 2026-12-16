@@ -202,6 +202,6 @@ fn configure_failure_and_cancellation_are_reported() {
         system.import(&request, &cancel),
         Err(ImportError::Cancelled)
     );
-    assert_eq!(system.can_import(&root.join("missing")), false);
+    assert!(!system.can_import(&root.join("missing")));
     std::fs::remove_dir_all(&root).ok();
 }

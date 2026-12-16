@@ -7,11 +7,13 @@ use gpui_kit::{App, Entity, Global};
 use crate::editor_session::EditorSession;
 use crate::file_tree::FileTreeState;
 use crate::language::runtime::LanguageRuntime;
+use crate::project_import::ProjectImportState;
 
 pub struct WorkspaceSession {
     pub editor: Entity<EditorSession>,
     pub tree: Entity<FileTreeState>,
     pub language: Entity<LanguageRuntime>,
+    pub import: Entity<ProjectImportState>,
 }
 
 impl Global for WorkspaceSession {}
@@ -21,11 +23,13 @@ pub fn install(
     editor: Entity<EditorSession>,
     tree: Entity<FileTreeState>,
     language: Entity<LanguageRuntime>,
+    import: Entity<ProjectImportState>,
 ) {
     cx.set_global(WorkspaceSession {
         editor,
         tree,
         language,
+        import,
     });
 }
 
@@ -42,4 +46,9 @@ pub fn tree(cx: &App) -> Option<Entity<FileTreeState>> {
 pub fn language(cx: &App) -> Option<Entity<LanguageRuntime>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.language.clone())
+}
+
+pub fn import(cx: &App) -> Option<Entity<ProjectImportState>> {
+    cx.try_global::<WorkspaceSession>()
+        .map(|session| session.import.clone())
 }

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::Context;
 use keyide_platform::application::Project;
+use keyide_platform::project_model::ProjectModelSnapshot;
 use keyide_platform::readiness::ReadinessKind;
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
 use keyide_platform::vfs::{FileKind, FileType, LocalFileSystem, VfsEntry, VfsService};
@@ -30,6 +31,8 @@ pub struct TreeRow {
     pub branch: TreeBranch,
     pub selected: bool,
     pub path_hint: Option<String>,
+    /// 模型分组行携带的 Module id；普通文件/目录行为 `None`。
+    pub module: Option<String>,
 }
 
 struct FolderScan {
@@ -40,6 +43,8 @@ pub struct FileTreeState {
     root: Option<PathBuf>,
     children: HashMap<PathBuf, Vec<VfsEntry>>,
     expanded: HashSet<PathBuf>,
+    expanded_modules: HashSet<String>,
+    model: ProjectModelSnapshot,
     selected: Option<PathBuf>,
     load_error: Option<String>,
     _scan_task: Option<TaskHandle<FolderScan>>,
@@ -51,6 +56,8 @@ impl FileTreeState {
             root: None,
             children: HashMap::new(),
             expanded: HashSet::new(),
+            expanded_modules: HashSet::new(),
+            model: ProjectModelSnapshot::default(),
             selected: None,
             load_error: None,
             _scan_task: None,
@@ -72,6 +79,8 @@ impl FileTreeState {
     pub fn open_folder(&mut self, root: &Path, project: &Project, cx: &mut Context<Self>) {
         self.children.clear();
         self.expanded.clear();
+        self.expanded_modules.clear();
+        self.model = ProjectModelSnapshot::default();
         self.load_error = None;
         self._scan_task = None;
         self.root = Some(root.to_path_buf());
@@ -119,6 +128,27 @@ impl FileTreeState {
         cx.notify();
     }
 
+    /// 设置工程模型：模型非空时 Project 树改为 Module/内容根分组，空模型退回文件夹树。
+    pub fn set_project_model(&mut self, model: ProjectModelSnapshot, cx: &mut Context<Self>) {
+        if self.model == model {
+            return;
+        }
+        self.expanded_modules = model
+            .modules
+            .iter()
+            .map(|module| module.id.clone())
+            .collect();
+        self.model = model;
+        cx.notify();
+    }
+
+    pub fn toggle_module(&mut self, module_id: &str, cx: &mut Context<Self>) {
+        if !self.expanded_modules.remove(module_id) {
+            self.expanded_modules.insert(module_id.to_string());
+        }
+        cx.notify();
+    }
+
     pub fn visible_rows(&self) -> Vec<TreeRow> {
         let mut rows = Vec::new();
         let Some(root) = &self.root else {
@@ -143,9 +173,77 @@ impl FileTreeState {
             },
             selected: self.selected.as_deref() == Some(root.as_path()),
             path_hint: Some(root.to_string_lossy().into_owned()),
+            module: None,
         });
-        if expanded && let Some(entries) = self.children.get(root) {
-            self.push_children(entries, 1, &mut rows);
+        if !expanded {
+            return rows;
+        }
+        if self.model.modules.is_empty() {
+            if let Some(entries) = self.children.get(root) {
+                self.push_children(entries, 1, &mut rows);
+            }
+            return rows;
+        }
+        let mut modules: Vec<_> = self.model.modules.iter().collect();
+        modules.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        for module in modules {
+            let module_expanded = self.expanded_modules.contains(&module.id);
+            let first_root = module
+                .content_roots
+                .first()
+                .map(|content| content.path.clone())
+                .unwrap_or_else(|| root.clone());
+            rows.push(TreeRow {
+                path: first_root,
+                label: module.name.clone(),
+                kind: FileKind::Directory,
+                file_type: FileType::Unknown,
+                depth: 1,
+                branch: if module_expanded {
+                    TreeBranch::Expanded
+                } else {
+                    TreeBranch::Collapsed
+                },
+                selected: false,
+                path_hint: None,
+                module: Some(module.id.clone()),
+            });
+            if !module_expanded {
+                continue;
+            }
+            let mut content_roots: Vec<&std::path::Path> = module
+                .content_roots
+                .iter()
+                .map(|content| content.path.as_path())
+                .collect();
+            content_roots.sort();
+            content_roots.dedup();
+            for content_path in content_roots {
+                let dir_expanded = self.expanded.contains(content_path);
+                rows.push(TreeRow {
+                    path: content_path.to_path_buf(),
+                    label: relative_label(root, content_path),
+                    kind: FileKind::Directory,
+                    file_type: FileType::Unknown,
+                    depth: 2,
+                    branch: if dir_expanded {
+                        TreeBranch::Expanded
+                    } else {
+                        TreeBranch::Collapsed
+                    },
+                    selected: self.selected.as_deref() == Some(content_path),
+                    path_hint: None,
+                    module: None,
+                });
+                if dir_expanded && let Some(entries) = self.children.get(content_path) {
+                    self.push_children(entries, 3, &mut rows);
+                }
+            }
         }
         rows
     }
@@ -169,6 +267,7 @@ impl FileTreeState {
                 },
                 selected: self.selected.as_deref() == Some(entry.path.as_path()),
                 path_hint: None,
+                module: None,
             });
             if expanded && let Some(children) = self.children.get(&entry.path) {
                 self.push_children(children, depth + 1, rows);
@@ -229,6 +328,18 @@ impl FileTreeState {
     fn cached_child_count(&self, path: &Path) -> usize {
         self.children.get(path).map_or(0, Vec::len)
     }
+}
+
+fn relative_label(root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    if relative.as_os_str().is_empty() {
+        return ".".to_string();
+    }
+    relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[cfg(test)]
@@ -325,6 +436,87 @@ mod tests {
                 tree.toggle_dir(&root.join("src"), &vfs, cx);
                 assert!(!tree.visible_rows().iter().any(|row| row.label == "main.rs"));
             });
+        });
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn project_model_groups_the_tree_by_module_and_content_root(cx: &mut TestAppContext) {
+        use keyide_platform::project_model::{
+            ContentRoot, Module, ModuleKind, ProjectModelSnapshot, SourceRoot,
+        };
+
+        let root = temp_root("model");
+        std::fs::create_dir_all(root.join("src/app")).expect("建 src/app");
+        std::fs::create_dir_all(root.join("src/lib")).expect("建 src/lib");
+        std::fs::write(root.join("src/app/main.cpp"), "int main() {}\n").expect("写 main.cpp");
+        std::fs::write(
+            root.join("src/lib/math.cpp"),
+            "int add(int a, int b) { return a + b; }\n",
+        )
+        .expect("写 math.cpp");
+        let app = Application::new(root.join("config"));
+        let project = app.open_folder(&root).expect("打开文件夹");
+        let vfs = project.vfs().clone();
+        let tree = cx.update(|cx| {
+            let tree = cx.new(FileTreeState::new);
+            tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
+            tree
+        });
+        cx.run_until_parked();
+
+        let model = ProjectModelSnapshot {
+            modules: vec![
+                Module::new(
+                    "demo_app",
+                    "demo_app",
+                    ModuleKind::Executable,
+                    vec![ContentRoot::new(
+                        root.join("src/app"),
+                        vec![SourceRoot::main(root.join("src/app"))],
+                    )],
+                ),
+                Module::new(
+                    "math",
+                    "math",
+                    ModuleKind::Library,
+                    vec![ContentRoot::new(
+                        root.join("src/lib"),
+                        vec![SourceRoot::main(root.join("src/lib"))],
+                    )],
+                ),
+            ],
+            ..Default::default()
+        };
+        cx.update(|cx| {
+            tree.update(cx, |tree, cx| tree.set_project_model(model.clone(), cx));
+            let rows = tree.read(cx).visible_rows();
+            let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
+            assert_eq!(
+                &labels[..4],
+                &[
+                    root.file_name().unwrap().to_string_lossy().as_ref(),
+                    "demo_app",
+                    "src/app",
+                    "math"
+                ]
+            );
+            assert_eq!(rows[1].module.as_deref(), Some("demo_app"));
+            assert_eq!(rows[2].depth, 2);
+            assert_eq!(rows[2].branch, TreeBranch::Collapsed);
+
+            let app_dir = root.join("src/app");
+            tree.update(cx, |tree, cx| tree.toggle_dir(&app_dir, &vfs, cx));
+            let rows = tree.read(cx).visible_rows();
+            assert!(
+                rows.iter()
+                    .any(|row| row.label == "main.cpp" && row.depth == 3),
+                "展开内容根后应显示文件: {rows:?}"
+            );
+            tree.update(cx, |tree, cx| tree.toggle_module("demo_app", cx));
+            let rows = tree.read(cx).visible_rows();
+            assert!(!rows.iter().any(|row| row.label == "src/app"));
+            assert!(rows.iter().any(|row| row.label == "math"));
         });
         std::fs::remove_dir_all(&root).ok();
     }

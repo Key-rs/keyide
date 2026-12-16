@@ -10,8 +10,9 @@ pub mod panels;
 pub mod persistence;
 pub mod skin;
 pub mod structure;
+pub mod targets;
 #[cfg(test)]
-mod test_harness;
+pub(crate) mod test_harness;
 pub mod tree;
 
 use gpui_kit::Action;

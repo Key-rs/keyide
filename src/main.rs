@@ -8,6 +8,7 @@ mod kernel;
 mod language;
 mod plugin;
 mod plugins;
+mod project_import;
 mod settings_pages;
 mod theme;
 mod workspace;

@@ -31,6 +31,9 @@ pub fn full_registry() -> crate::plugin::Registry {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-tmp/full-registry"),
     );
     declare_extensions(&app).expect("声明工具窗口扩展点");
+    app.extensions()
+        .declare(&keyide_platform::external_system::EXTERNAL_SYSTEM_EP)
+        .expect("声明外部系统扩展点");
     let report = app.load_plugins(BUILTIN_PLUGINS);
     assert!(
         report.failures.is_empty(),
