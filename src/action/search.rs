@@ -170,6 +170,7 @@ fn text_len(candidate: &Candidate) -> usize {
 }
 
 /// 命令面板的整条查询管线：命令前缀短路 → 命中域过滤 → 打分排序 → 截断。
+/// 生产读点在切片 12·2 的面板宿主落地前暂无调用方，与 `candidates` 的署名口径一致。
 #[allow(dead_code)]
 pub fn search<'a>(query: &str, candidates: &'a [Candidate]) -> Vec<&'a Candidate> {
     // 裁定 R3：keyide 没有任何 TopHitProvider 命令表（"/" 的语义见
@@ -386,7 +387,13 @@ mod tests {
     fn a_slash_prefixed_query_is_a_command_and_returns_nothing() {
         // 裁定 R3：keyide 没有任何 TopHitProvider 命令表（"/" 的语义见
         // `SearchTopHitProvider.kt:18`），命令查询一律落空；接入点留在 search 的参数缝上。
-        let list = vec![c("a", "打开(O)…", "文件(F)", true)];
+        // 夹具里带 `/` 字面量的候选是这条分支的钉子：生产标题/组名今天不含 `/`，
+        // 没有它，删掉短路后三个查询经 mode 过滤同样得空，测试恒绿（复审发现 1）。
+        // 有了它，删分支时 `/文件` 命中 rank 3、`/` 命中 rank 2 前缀，立刻红。
+        let list = vec![
+            c("a", "打开(O)…", "文件(F)", true),
+            c("seam", "/文件", "", true),
+        ];
         for query in ["/文件", "/op", "/"] {
             assert!(search(query, &list).is_empty(), "查询 {query:?} 该返回空");
         }
@@ -399,8 +406,9 @@ mod tests {
         // （与 carrier.rs 现有测试同因）。候选总数 28 的数法（期望从表数、不从函数回算）：
         //   `catalog::entries` 的 21 条 Stub 里 2 条 `MENU_ONLY`（`ExportImportGroup` 与
         //   `unverified:将文件另存为模板(L)…`，catalog.rs:77/:80-84）不进 ActionSearch ⇒ 19 条 id；
-        //   其中 `unverified:整组待抄` 被 10 个占位顶层组共用（catalog.rs:182-189 的 placeholder
-        //   十次 + HelpMenu），first-wins 只留 1 条 ⇒ 18 + 1；另加 9 条 `Activate*ToolWindow`
+        //   其中 `unverified:整组待抄` 被 10 个占位顶层组共用（catalog.rs:182-189 的
+        //   placeholder 共十次调用，HelpMenu 是其中之一 :202），first-wins 只留 1 条 ⇒ 18 + 1；
+        //   另加 9 条 `Activate*ToolWindow`
         //   （`views::entries` 按 `plugin::Registry` 现算）。kit 的两条 `shortcut_only`
         //   （`kit:ClosePanel`/`kit:ToggleZoom`）位集为空，不进候选。
         //   ⇒ 18 + 1 + 9 = 28。
