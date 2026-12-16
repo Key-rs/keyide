@@ -739,7 +739,7 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
         placeholder("BuildMenu", "构建(B)"),
         placeholder("RunMenu", "运行(U)"),
         placeholder("ToolsMenu", "工具(T)"),
-        placeholder("Vcs.Import", "Git(G)"),
+        placeholder("VcsGroups", "Git(G)"),
         Group::new(id("WindowMenu"), "窗口(W)", true, window_members),
         placeholder("HelpMenu", "帮助(H)"),
     ]
@@ -2297,11 +2297,14 @@ git commit -m "docs(keyide): 同步切片 11 的载体裁定与四个留缝点�
 
 要写进：`docs/2026-12-16-m5-action-layer-design.md:73` 一带、`.scratch/m5-research/platform-registration-keymap.md:295-298`、`src/action/views.rs:30-31` 与 `:50-51` 的注释。取证只用 `git ls-tree`（限定目录）+ `git show HEAD:<path>`，**禁止** `git grep`/`log -S`/`checkout`/`sparse-checkout`，且**不得往 `_ref` clone 里写**；全仓 `git ls-tree -r` 会超时，别跑。`.scratch/` 不入库，spec 与注释才是入库件。
 
-**D. 把组级置灰的库侧差形登记为切片 12 议题（I-5）。** 现状只写在 `carrier.rs` 模块文档里，对外台账没有：kit 仅接叶子 `MenuItem::Action` 的 `disabled`（`popup_menu.rs:895-904`），`submenu()` 构造写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`，顶层 `app_menu_bar.rs` 全文 0 次 `disabled` ⇒ spec §1/§5 的"空组置灰"今天只兑现"不消失"。内核那两格写入照留（差形记档），三条出路（改库 / 载体自绘 / 接受组不灰）**待用户终审**，"库只读"是当前硬约束——spec §9 的切片 12 行要把这条和"命令面板"并列为待决项。
+**D. 把组级置灰的库侧差形登记为切片 12 议题（I-5）。** 现状只写在 `carrier.rs` 模块文档里，对外台账没有：kit 仅接叶子 `MenuItem::Action` 的 `disabled`（`popup_menu.rs:895-908`，那一格在 `:907`；原文写 `:895-904` 收在 `.item(` 那行，11·6 J 条已更正），`submenu()` 构造写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`，顶层 `app_menu_bar.rs` 全文 0 次 `disabled` ⇒ spec §1/§5 的"空组置灰"今天只兑现"不消失"。内核那两格写入照留（差形记档），三条出路（改库 / 载体自绘 / 接受组不灰）**待用户终审**，"库只读"是当前硬约束——spec §9 的切片 12 行要把这条和"命令面板"并列为待决项。
 
 **E. `shortcut_only_entries_never_reach_the_tree` 的真实钉点要更正注释。** 控制者 2026-12-16 变异实测：把 `tree.rs` 的 `if !p.visible { return Vec::new(); }` 关掉，这条**不会变红**——`kit:ClosePanel`/`kit:ToggleZoom` 从没被 `catalog.rs` 放进任何 `Member::Action`，所以它今天钉的是"表里不放"这一事实，可见性裁剪的闸门是 `the_output_side_retides_after_visibility_pruning`（关掉裁剪它立刻红）。当前注释写的"这道闸就是 `present().visible` 那一句"与实测不符，会把下一个改表的人带偏，改成如实描述两条用例的分工。
 
-**F. 计数与措辞更正。** `2decdea` 提交信息里的计数、`unverified:` 实测 **27 处**、`searchable` 子项是**推测**而非实测（spec 里要标"待钉"）、`Vcs.Import` 是第 10 槽的**真实 id**（不是占位符）。`Presentation.java:90,755-779` / `:80,90,727-737` 取不到该文件一事 Step 2 已写"待上游复核"，本条只补前面四项。
+**F. 计数与措辞更正。** `2decdea` 提交信息里的计数、~~`unverified:` 实测 **27 处**~~、`searchable` 子项是**推测**而非实测（spec 里要标"待钉"）、~~`Vcs.Import` 是第 10 槽的**真实 id**（不是占位符）~~。`Presentation.java:90,755-779` / `:80,90,727-737` ~~取不到该文件~~ 一事 Step 2 已写"待上游复核"，本条只补前面四项。
+
+> **11·6 实测后的三条回改（2026-12-16，控制者；本追加块是派工文本，落笔时三条都还是错的）**：
+> ① `unverified:` 是 **28 处**，不是 27；② 第 10 槽的真实 id 是 **`VcsGroups`**（`VcsActions.xml:90` 声明、`:122` 挂进 MainMenu；`Vcs.Import` 是它内部 `:119` 的深子组），本块上方 Step 的样例代码已按此改名；③ `Presentation.java` **取得到**——先前"取不到"是我把克隆路径写成了仓内 `keyide/_ref/`，真身在仓库外的 `D:/Users/ASUS/ZCodeProject/_ref/intellij-community`（`platform/editor-ui-api/...`，1095 行），所引四处钉点逐行验真。三条的取证全表见 spec §11 与 `.superpowers/sdd/…/task-11-6-report.md`。
 
 **G. 派工前必须重生成 brief。** 现存的 `.superpowers/sdd/…/task-11-6-brief.md` 是旧版计划文本生成的，不含本追加块；用 `task-brief docs/2026-12-16-slice-11-m5-action-layer-plan.md 11·6` 重新生成（文件名里是中点 U+00B7）。
 
