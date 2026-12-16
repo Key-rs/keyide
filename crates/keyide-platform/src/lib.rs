@@ -10,9 +10,11 @@ pub mod bus;
 pub mod disposer;
 pub mod document;
 pub mod extensions;
+pub mod external_system;
 pub mod language;
 pub mod paths;
 pub mod plugin;
+pub mod project_model;
 pub mod readiness;
 pub mod services;
 pub mod settings;
@@ -26,8 +28,17 @@ pub use extensions::{
     ExtensionArea, ExtensionEntry, ExtensionError, ExtensionPoint, ExtensionPointDescriptor,
     ExtensionRegistry,
 };
+pub use external_system::{
+    EXTERNAL_SYSTEM_EP, ExternalProjectSystem, ExternalSystemContribution, ImportError,
+    ImportOptions, ImportRequest, ImportResult,
+};
 pub use plugin::{
     Plugin, PluginDescriptor, PluginFailure, PluginHost, PluginId, PluginLoadReport, load_plugins,
+};
+pub use project_model::{
+    ContentRoot, DependencyScope, FileLocation, Library, Module, ModuleKind, OrderEntry,
+    PROJECT_MODEL_CHANGED, ProjectFileIndex, ProjectModel, ProjectModelChange,
+    ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind,
 };
 pub use services::ServiceContainer;
 pub use settings::{SettingsError, SettingsStore};

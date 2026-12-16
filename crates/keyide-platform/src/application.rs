@@ -12,6 +12,7 @@ use crate::bus::MessageBus;
 use crate::disposer::Disposer;
 use crate::extensions::ExtensionRegistry;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
+use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
 use crate::services::ServiceContainer;
 use crate::settings::SettingsStore;
@@ -118,6 +119,7 @@ impl Application {
         );
         let bus = MessageBus::new();
         let vfs = VfsService::new(bus.clone());
+        services.register(ProjectModel::new(bus.clone()));
         Project {
             inner: Rc::new(ProjectInner {
                 application: self.clone(),
