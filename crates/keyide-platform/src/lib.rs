@@ -1,0 +1,33 @@
+//! keyide-platform：keyide 的通用 IDE 平台内核。
+//!
+//! 本 crate 不认识 CLion 外壳、主题 JSON、图标资产或具体面板实现；产品 crate 依赖它，
+//! 反向禁止。P1 提供：Application/Project 作用域与生命周期、Disposer、ServiceContainer、
+//! 通用 ExtensionPoint 与编译期插件装载、MessageBus、SettingsStore、paths、Readiness、
+//! GPUI TaskService。
+
+pub mod application;
+pub mod bus;
+pub mod disposer;
+pub mod extensions;
+pub mod paths;
+pub mod plugin;
+pub mod readiness;
+pub mod services;
+pub mod settings;
+pub mod tasks;
+
+pub use application::{Application, Project};
+pub use disposer::{Disposable, Disposer};
+pub use extensions::{
+    ExtensionArea, ExtensionEntry, ExtensionError, ExtensionPoint, ExtensionPointDescriptor,
+    ExtensionRegistry,
+};
+pub use plugin::{
+    Plugin, PluginDescriptor, PluginFailure, PluginHost, PluginId, PluginLoadReport, load_plugins,
+};
+pub use services::ServiceContainer;
+pub use settings::{SettingsError, SettingsStore};
+pub use tasks::{
+    CancelToken, Generation, GenerationCounter, ProgressReporter, ProgressSnapshot, TaskError,
+    TaskHandle, TaskId, TaskInfo, TaskOutcome, TaskService, TaskStatus,
+};
