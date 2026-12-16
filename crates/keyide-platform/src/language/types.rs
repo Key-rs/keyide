@@ -1,0 +1,392 @@
+//! 平台语言服务的中性数据类型与 `LanguageService` 契约。
+//!
+//! 本文件不出现任何 LSP 协议类型：诊断/补全/hover/位置等全部是平台自有结构，
+//! LSP 适配器只在内部转换（`language/lsp`）。
+
+use std::fmt;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+
+use futures::channel::mpsc;
+
+/// 语言无关的异步返回值；平台内部用 `futures`，对外不要求调用方认识具体 future 类型。
+pub type LanguageFuture<T> =
+    Pin<Box<dyn Future<Output = Result<T, LanguageError>> + Send + 'static>>;
+
+/// 语言服务失败分类（含未配置/未就绪/协议/IO）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LanguageError {
+    Unsupported { feature: &'static str },
+    Unavailable { language: String, reason: String },
+    NotReady { language: String },
+    Protocol(String),
+    Io(String),
+}
+
+impl fmt::Display for LanguageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unsupported { feature } => write!(f, "语言服务不支持该能力: {feature}"),
+            Self::Unavailable { language, reason } => {
+                write!(f, "语言服务不可用 [{language}]: {reason}")
+            }
+            Self::NotReady { language } => write!(f, "语言服务尚未就绪 [{language}]"),
+            Self::Protocol(message) => write!(f, "语言服务协议错误: {message}"),
+            Self::Io(message) => write!(f, "语言服务 IO 错误: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for LanguageError {}
+
+/// 零基行列位置；`character` 是 UTF-16 码元数（与 LSP 的文本位置口径一致）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LineColumn {
+    pub line: u32,
+    pub character: u32,
+}
+
+impl LineColumn {
+    pub const fn new(line: u32, character: u32) -> Self {
+        Self { line, character }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TextRange {
+    pub start: LineColumn,
+    pub end: LineColumn,
+}
+
+impl TextRange {
+    pub const fn new(start: LineColumn, end: LineColumn) -> Self {
+        Self { start, end }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DiagnosticSeverity {
+    Error,
+    Warning,
+    Information,
+    Hint,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub range: TextRange,
+    pub severity: DiagnosticSeverity,
+    pub message: String,
+    pub source: Option<String>,
+    pub code: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CompletionContext {
+    pub trigger_character: Option<char>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CompletionKind {
+    Text,
+    Method,
+    Function,
+    Constructor,
+    Field,
+    Variable,
+    Class,
+    Interface,
+    Module,
+    Property,
+    Keyword,
+    Snippet,
+    Enum,
+    Constant,
+    Struct,
+    Operator,
+    TypeParameter,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompletionItem {
+    pub label: String,
+    pub detail: Option<String>,
+    pub documentation: Option<String>,
+    pub kind: CompletionKind,
+    pub insert_text: String,
+    pub replace: Option<TextRange>,
+    pub sort_text: Option<String>,
+    pub filter_text: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hover {
+    pub contents: String,
+    pub range: Option<TextRange>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Location {
+    pub path: PathBuf,
+    pub range: TextRange,
+}
+
+/// 语法层大纲 / LSP 文档符号共用的符号分类。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OutlineKind {
+    File,
+    Module,
+    Namespace,
+    Package,
+    Class,
+    Struct,
+    Enum,
+    Interface,
+    Function,
+    Method,
+    Field,
+    Variable,
+    Constant,
+    Macro,
+    Type,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentSymbol {
+    pub name: String,
+    pub detail: Option<String>,
+    pub kind: OutlineKind,
+    pub range: TextRange,
+    pub selection_range: TextRange,
+    pub children: Vec<DocumentSymbol>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextEdit {
+    pub range: TextRange,
+    pub new_text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeAction {
+    pub title: String,
+    pub kind: Option<String>,
+    pub edits: Vec<TextEdit>,
+    pub is_preferred: bool,
+}
+
+/// 文档全文快照；版本号只在同一文档的连续编辑中递增。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentSnapshot {
+    pub path: PathBuf,
+    pub language_id: String,
+    pub version: i64,
+    pub text: String,
+}
+
+impl DocumentSnapshot {
+    pub fn new(
+        path: impl Into<PathBuf>,
+        language_id: impl Into<String>,
+        version: i64,
+        text: impl Into<String>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            language_id: language_id.into(),
+            version,
+            text: text.into(),
+        }
+    }
+}
+
+/// 服务器 capability 协商结果；缺能力时上层自动降级（隐藏菜单/provider）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LanguageCapabilities {
+    pub diagnostics: bool,
+    pub completion: bool,
+    pub hover: bool,
+    pub definition: bool,
+    pub references: bool,
+    pub document_symbols: bool,
+    pub workspace_symbols: bool,
+    pub formatting: bool,
+    pub code_actions: bool,
+    pub rename: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LanguageState {
+    Starting,
+    Running,
+    Failed(String),
+    Stopped,
+}
+
+/// 后台语言服务推给前台的异步事件。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LanguageEvent {
+    Diagnostics {
+        path: PathBuf,
+        version: Option<i64>,
+        diagnostics: Vec<Diagnostic>,
+    },
+    StateChanged(LanguageState),
+    Log(String),
+}
+
+/// 平台事件流的包装：产品层只需 `.next().await`，不直接依赖 `futures`。
+pub struct LanguageEventStream {
+    receiver: mpsc::UnboundedReceiver<LanguageEvent>,
+}
+
+impl LanguageEventStream {
+    pub fn new(receiver: mpsc::UnboundedReceiver<LanguageEvent>) -> Self {
+        Self { receiver }
+    }
+
+    pub async fn next(&mut self) -> Option<LanguageEvent> {
+        use futures::StreamExt as _;
+        self.receiver.next().await
+    }
+}
+
+impl fmt::Debug for LanguageEventStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LanguageEventStream")
+            .finish_non_exhaustive()
+    }
+}
+
+/// 平台语言服务接口：语义层（LSP/未来原生后端）的统一契约。
+///
+/// 实现必须是 `Send + Sync`，因为请求 Future 会被前台/后台任务持有；文档同步方法
+/// 允许从主线程调用，实现内部用锁/通道把工作交给专用 IO 线程。
+pub trait LanguageService: Send + Sync {
+    fn capabilities(&self) -> LanguageCapabilities {
+        LanguageCapabilities::default()
+    }
+
+    /// 打开真实文档（全文同步）。服务未就绪时实现可缓存并在就绪后补发。
+    fn open_document(&self, document: DocumentSnapshot) {
+        let _ = document;
+    }
+
+    fn change_document(&self, document: DocumentSnapshot) {
+        let _ = document;
+    }
+
+    fn close_document(&self, path: &Path) {
+        let _ = path;
+    }
+
+    /// 最近一次 `publishDiagnostics` 的本地快照（无结果为空）。
+    fn diagnostic_snapshot(&self, path: &Path) -> Vec<Diagnostic> {
+        let _ = path;
+        Vec::new()
+    }
+
+    fn document_symbols(&self, path: &Path) -> LanguageFuture<Vec<DocumentSymbol>> {
+        let _ = path;
+        unsupported("document_symbols")
+    }
+
+    fn hover(&self, path: &Path, position: LineColumn) -> LanguageFuture<Option<Hover>> {
+        let _ = (path, position);
+        unsupported("hover")
+    }
+
+    fn completion(
+        &self,
+        path: &Path,
+        position: LineColumn,
+        context: CompletionContext,
+    ) -> LanguageFuture<Vec<CompletionItem>> {
+        let _ = (path, position, context);
+        unsupported("completion")
+    }
+
+    fn definition(&self, path: &Path, position: LineColumn) -> LanguageFuture<Vec<Location>> {
+        let _ = (path, position);
+        unsupported("definition")
+    }
+
+    fn references(
+        &self,
+        path: &Path,
+        position: LineColumn,
+        include_declaration: bool,
+    ) -> LanguageFuture<Vec<Location>> {
+        let _ = (path, position, include_declaration);
+        unsupported("references")
+    }
+
+    fn formatting(&self, path: &Path) -> LanguageFuture<Vec<TextEdit>> {
+        let _ = path;
+        unsupported("formatting")
+    }
+
+    fn code_actions(&self, path: &Path, range: TextRange) -> LanguageFuture<Vec<CodeAction>> {
+        let _ = (path, range);
+        unsupported("code_actions")
+    }
+}
+
+fn unsupported<T: Send + 'static>(feature: &'static str) -> LanguageFuture<T> {
+    Box::pin(async move { Err(LanguageError::Unsupported { feature }) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_language_service_reports_unsupported_for_unimplemented_requests() {
+        struct Empty;
+        impl LanguageService for Empty {}
+
+        let service = Empty;
+        assert_eq!(service.capabilities(), LanguageCapabilities::default());
+        assert!(service.diagnostic_snapshot(Path::new("a.rs")).is_empty());
+        assert_eq!(
+            futures::executor::block_on(service.hover(Path::new("a.rs"), LineColumn::new(0, 0))),
+            Err(LanguageError::Unsupported { feature: "hover" })
+        );
+        assert_eq!(
+            futures::executor::block_on(service.document_symbols(Path::new("a.rs"))),
+            Err(LanguageError::Unsupported {
+                feature: "document_symbols"
+            })
+        );
+    }
+
+    #[test]
+    fn language_error_display_names_the_failed_capability_or_language() {
+        let error = LanguageError::Unavailable {
+            language: "rust".into(),
+            reason: "rust-analyzer not found".into(),
+        };
+        let text = error.to_string();
+        assert!(text.contains("rust"));
+        assert!(text.contains("rust-analyzer not found"));
+        assert!(
+            LanguageError::Unsupported {
+                feature: "formatting"
+            }
+            .to_string()
+            .contains("formatting")
+        );
+    }
+
+    #[test]
+    fn document_snapshot_keeps_path_language_version_and_text() {
+        let snapshot = DocumentSnapshot::new("src/main.rs", "rust", 3, "fn main() {}\n");
+        assert_eq!(snapshot.path, PathBuf::from("src/main.rs"));
+        assert_eq!(snapshot.language_id, "rust");
+        assert_eq!(snapshot.version, 3);
+        assert_eq!(snapshot.text, "fn main() {}\n");
+    }
+}

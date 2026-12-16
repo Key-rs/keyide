@@ -8,6 +8,17 @@ publish = false
 gpui-kit = { path = "../../../../gpui-kit/crates/kit" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# P3 语法层：Tree-sitter 解析与 Rust/C/C++ 语法（版本与 gpui-kit 锁文件一致）。
+tree-sitter = "0.27.2"
+tree-sitter-rust = "0.24.0"
+tree-sitter-c = "0.24.1"
+tree-sitter-cpp = "0.23.4"
+# P3 LSP 客户端：协议类型只在平台内部转换层使用，不出现在公开 API。
+lsp-types = "0.97.0"
+# file:// URI ↔ 本机路径转换（Windows 盘符/百分号编码由 url 处理）。
+url = "2"
+# oneshot 请求等待与无界事件通道（已是 gpui 的传递依赖）。
+futures = "0.3"
 
 [dev-dependencies]
 gpui-kit = { path = "../../../../gpui-kit/crates/kit", features = ["test-support"] }

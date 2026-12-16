@@ -42,6 +42,7 @@ impl Application {
         let services = ServiceContainer::new(disposer.clone());
         let tasks = Rc::new(TaskService::new());
         services.register_rc(tasks.clone());
+        services.register(crate::language::LanguageRegistry::builtin());
         let settings = SettingsStore::new(config_dir.join("settings"));
         Self {
             inner: Rc::new(ApplicationInner {

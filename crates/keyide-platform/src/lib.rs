@@ -10,6 +10,7 @@ pub mod bus;
 pub mod disposer;
 pub mod document;
 pub mod extensions;
+pub mod language;
 pub mod paths;
 pub mod plugin;
 pub mod readiness;
