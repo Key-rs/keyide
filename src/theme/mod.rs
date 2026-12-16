@@ -211,6 +211,7 @@ mod tests {
         let shipped = RenderTokens(&loader::builtin_default());
         let bar = shipped.title_bar();
         assert_eq!(f32::from(bar.font_size), 13.);
+        assert_eq!(f32::from(bar.menu_font_size), 12.);
         assert!(close_to(bar.foreground, 0xd1_d3_d9_ff));
         assert!(close_to(bar.icon, 0xc3_c5_cb_ff));
         assert!(close_to(bar.run_green, 0x4e_9d_6c_ff));
@@ -238,7 +239,7 @@ mod tests {
         assert_eq!(f32::from(bar.toolbar_top_pad), 2.);
         assert_eq!(f32::from(bar.combo_padding), 5.);
         assert_eq!(f32::from(bar.menu_item_padding_x), 6.);
-        assert_eq!(f32::from(bar.menu_panel_extra), 12.);
+        assert_eq!(f32::from(bar.menu_panel_extra), 0.);
         assert_eq!(f32::from(bar.combo_gap), 14.);
         assert_eq!(f32::from(bar.combo_icon_gap), 5.);
         assert_eq!(f32::from(bar.combo_chevron_gap), 2.);

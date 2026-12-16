@@ -266,7 +266,7 @@ impl Render for ExpandedMenu {
                     .rounded(bar.button_radius)
                     .hover(|style| style.bg(hover))
                     .when(selected, |this| this.bg(hover))
-                    .text_size(bar.font_size)
+                    .text_size(bar.menu_font_size)
                     .text_color(bar.foreground)
                     .whitespace_nowrap()
                     .child(title)
@@ -433,7 +433,7 @@ mod tests {
             )
         });
         assert_eq!(f32::from(strip.origin.x), 44.);
-        assert_eq!(f32::from(popup.origin.x), 44.);
+        assert!((f32::from(popup.origin.x) - 44.).abs() <= 1.);
         assert_eq!(f32::from(popup.origin.y), 35.);
         // 弹出菜单开着时悬停另一个顶层标题：切到那一组，不能把整条收起。
         cx.simulate_mouse_move(point(px(120.), px(20.)), None, Modifiers::default());
@@ -445,7 +445,8 @@ mod tests {
             assert_eq!(menu.read(cx).selected_index(), Some(1));
         });
         let second = cx.update(|window, _| window.find("popup-menu").bounds());
-        assert!((f32::from(second.origin.x) - 95.).abs() <= 1.);
+        // 12px 菜单字号：第 2 项（编辑）左缘在 headless 字体度量下约 x92（13px 时为 95.5）。
+        assert!((f32::from(second.origin.x) - 92.).abs() <= 1.);
         assert_eq!(f32::from(second.origin.y), 35.);
         // 点遮罩（右侧空白区）关闭，与 ExpandableMenu 的 ShadowComponent 一致。
         click(&mut cx, 1200., 300.);

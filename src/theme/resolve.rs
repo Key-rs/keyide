@@ -99,6 +99,9 @@ impl Chrome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TitleBar {
     pub font_size: Pixels,
+    /// 顶部菜单条/展开菜单标题的字号。平台 `ActionMenu.updateUI` 用 `UIManager.getFont("Menu.font")`
+    /// 而不是工具栏基准字号；真值图实测比 `keyide.ui.font-size` 小一档（见主题 `_note`）。
+    pub menu_font_size: Pixels,
     pub foreground: Hsla,
     pub icon: Hsla,
     pub run_green: Hsla,
@@ -154,6 +157,7 @@ impl TitleBar {
     pub const KEYS: &'static [&'static str] = &[
         "keyide.ui.font-size",
         "MainToolbar.fontSizeOffset",
+        "keyide.title-bar.menu-font-size",
         "keyide.title-bar.foreground",
         "keyide.title-bar.icon",
         "keyide.title-bar.run-green",
@@ -621,6 +625,7 @@ fn parts(
             font_size: px((env.number(&maps, "keyide.ui.font-size")?
                 + env.number(&maps, "MainToolbar.fontSizeOffset")?)
                 * env.scale()),
+            menu_font_size: env.size(&maps, "keyide.title-bar.menu-font-size")?,
             foreground: color_of(&env, &maps, "keyide.title-bar.foreground")?,
             icon: color_of(&env, &maps, "keyide.title-bar.icon")?,
             run_green: color_of(&env, &maps, "keyide.title-bar.run-green")?,
@@ -854,6 +859,7 @@ mod tests {
                 "StatusBar.topBorderWidth": "0",
                 "StatusBar.background": "main-window-bg",
                 "keyide.title-bar.foreground": "text-default",
+                "keyide.title-bar.menu-font-size": "12",
                 "keyide.title-bar.icon": "icon-default-stroke",
                 "keyide.title-bar.run-green": "icon-green-stroke",
                 "TitlePane.Button.hoverBackground": "toolbar-bg-hovered",
@@ -881,7 +887,7 @@ mod tests {
                 "keyide.title-bar.toolbar-top-pad": "2",
                 "keyide.title-bar.combo-padding": "5",
                 "keyide.title-bar.menu-item-padding-x": "6",
-                "keyide.title-bar.menu-panel-extra": "12",
+                "keyide.title-bar.menu-panel-extra": "0",
                 "keyide.title-bar.combo-gap": "14",
                 "keyide.title-bar.combo-icon-gap": "5",
                 "keyide.title-bar.combo-chevron-gap": "2",
@@ -977,6 +983,7 @@ mod tests {
         "StatusBar.topBorderWidth": "0",
         "StatusBar.background": "main-window-bg",
         "keyide.title-bar.foreground": "text-default",
+        "keyide.title-bar.menu-font-size": "12",
         "keyide.title-bar.icon": "icon-default-stroke",
         "keyide.title-bar.run-green": "icon-green-stroke",
         "TitlePane.Button.hoverBackground": "toolbar-bg-hovered",
@@ -1004,7 +1011,7 @@ mod tests {
         "keyide.title-bar.toolbar-top-pad": "2",
         "keyide.title-bar.combo-padding": "5",
         "keyide.title-bar.menu-item-padding-x": "6",
-        "keyide.title-bar.menu-panel-extra": "12",
+        "keyide.title-bar.menu-panel-extra": "0",
         "keyide.title-bar.combo-gap": "14",
         "keyide.title-bar.combo-icon-gap": "5",
         "keyide.title-bar.combo-chevron-gap": "2",
@@ -1216,6 +1223,7 @@ mod tests {
         let resolved = resolve(&theme(FULL), &defaults()).unwrap();
         let bar = &resolved.active.title_bar;
         assert_eq!(f32::from(bar.font_size), 13.0);
+        assert_eq!(f32::from(bar.menu_font_size), 12.0);
         assert!(close_to(bar.foreground, 0xd1_d3_d9_ff));
         assert!(close_to(bar.icon, 0xc3_c5_cb_ff));
         assert!(close_to(bar.run_green, 0x4e_9d_6c_ff));
@@ -1243,7 +1251,7 @@ mod tests {
         assert_eq!(f32::from(bar.toolbar_top_pad), 2.0);
         assert_eq!(f32::from(bar.combo_padding), 5.0);
         assert_eq!(f32::from(bar.menu_item_padding_x), 6.0);
-        assert_eq!(f32::from(bar.menu_panel_extra), 12.0);
+        assert_eq!(f32::from(bar.menu_panel_extra), 0.0);
         assert_eq!(f32::from(bar.combo_gap), 14.0);
         assert_eq!(f32::from(bar.combo_icon_gap), 5.0);
         assert_eq!(f32::from(bar.combo_chevron_gap), 2.0);
