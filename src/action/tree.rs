@@ -13,8 +13,9 @@ use crate::action::{self, ActionId, Group, Member, Place, rules};
 // `id`/`title`/`enabled`），子菜单的 `id` 在这条路上也不派发；而树必须带得上这三格，否则
 // 切片 12 做汉堡/工具栏时要回头改内核（留缝清单第 1 条）。`Entry::icon` 一侧不需要放行：
 // `build_members` 在生产路径读它、抄进上面那三格——但 `Entry::stub/live/shortcut_only` 一律
-// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。本目录三处放行的
-// 另外两条在 `mod.rs`：一条覆盖 `Place` 的两个弹层位，一条是模块根那条 `unused_imports`。
+// 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。本目录另一处放行在
+// `mod.rs:53`：覆盖 `Place` 的两个弹层位那条 `dead_code`。（原先还有第三条——模块根对
+// `rules::{tidy,has_content,group_enabled}` 的再出口配一条 `unused_imports`——已随终审删掉。）
 #[allow(dead_code)]
 pub enum Node {
     Item {
@@ -56,6 +57,14 @@ fn build_group(group: &Group, children: Vec<Node>) -> Node {
     }
 }
 
+/// 该位是否把"表里根本没写孩子的顶层组"照画成灰行。spec §1 的顶层空槽例外只此一处。
+/// 缝注记：切片 12 来新载体（工具栏/命令面板）要沿用这条规则时，在这里加一格 `Place`，
+/// 不要去动 `build_inline` 的判断，也不要给它加深度/`is_root` 参数——探针实测过这条守卫是
+/// **位相关**而非深度相关（`ActionSearch` 下顶层空槽不该画）。
+fn draws_empty_top_slots(place: Place) -> bool {
+    matches!(place, Place::MainMenu)
+}
+
 /// 子组该不该成为一个节点：`popup` = 一个可点开的子菜单；否则是容器，就地摊平。
 /// `FileOpenGroup` / `FileMainSettingsGroup` 走后者，界面上才是"打开…/设置…都是平铺行"。
 fn build_inline(group: &Group, place: Place, cx: &App) -> Vec<Node> {
@@ -67,12 +76,12 @@ fn build_inline(group: &Group, place: Place, cx: &App) -> Vec<Node> {
         // popup 组不进树。无条件 `vec![node]` 会让 `tree(Place::EditorPopup)` 吐出一串空壳子菜单，
         // 与 `the_popup_places_compute_empty_this_slice` 相冲（`rules::group_enabled` 的文档记着
         // 这条"故意暂不译"的差形，本函数就是结构版的落点）。
-        // 唯一的"照画"例外是 spec §1 的顶层空槽：表里根本没写孩子的组，在常驻条上必须照画、
-        // 置灰、不消失。今天的表没有真空槽（`catalog.rs:181-188` 那 10 个占位槽各带一行
-        // 「（成员待抄）」），所以这条例外由 `an_empty_top_slot_is_drawn_greyed_and_never_disappears`
-        // （合成注册表）与 `an_empty_top_slot_survives_the_assembly_order_degradation`（生产降级腿）
-        // 一起钉住。
-        let table_empty_top_slot = group.children.is_empty() && place == Place::MainMenu;
+        // 唯一的"照画"例外是 spec §1 的顶层空槽，判据提成了 `draws_empty_top_slots`：表里根本没写
+        // 孩子的组，在该位上必须照画、置灰、不消失。今天的表没有真空槽（`catalog.rs:182-189` 那个
+        // 占位槽工厂各带一行「（成员待抄）」），所以这条例外由
+        // `an_empty_top_slot_is_drawn_greyed_and_never_disappears`（合成注册表）与
+        // `an_empty_top_slot_survives_the_assembly_order_degradation`（生产降级腿）一起钉住。
+        let table_empty_top_slot = group.children.is_empty() && draws_empty_top_slots(place);
         if children.is_empty() && !table_empty_top_slot {
             Vec::new()
         } else {
@@ -106,9 +115,18 @@ fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
             Member::Group(child) => build_inline(child, place, cx),
         })
         .collect();
-    // tidy 只在输入层去了首/尾/连续；子项被 present 打掉或组被摊平之后可能新冒出首尾分隔线，
-    // 再来一次（`rules::tidy` 的那条前置条件就在这一行之外履行；证据见
-    // `the_output_side_retides_after_visibility_pruning`）。
+    tidy_nodes(nodes)
+}
+
+/// 产出端的第二次整理：`rules::tidy` 只去输入层的首/尾/连续线，而子项被 `present()` 打掉、
+/// 非 popup 组被摊平之后会**新冒出**首尾线与相邻线，故在节点这一层再走一遍同一条规则。
+///
+/// 第二载体（命令面板/汉堡/工具栏）必须调这里，不要再抄一遍这个循环——`rules::tidy` 的签名是
+/// `&[Member]`（`rules.rs:19`），接不了 `Vec<Node>`，节点版只有这一份实现。
+/// 三条腿各有独立变异探针，且一条腿只红在一段上（提函数后 2026-12-16 重跑，行号按本文件现状）：
+/// 并相邻失效红 `:492`、去尾失效红 `:504`、去首失效红 `:521`。三段等值与它们各自的输入
+/// 形状都在 `the_output_side_retides_after_visibility_pruning` 里，改那份合成注册表要三刀重跑。
+pub(crate) fn tidy_nodes(nodes: Vec<Node>) -> Vec<Node> {
     let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
     for node in nodes {
         if matches!(node, Node::Separator)
@@ -157,7 +175,7 @@ mod tests {
                 "常驻条顶层只该是组，实测: {:?}",
                 names(&nodes)
             );
-            // 顶层第 12 槽（帮助）今天的生产真值：`catalog.rs:181-188` 的 `placeholder()` 给每个
+            // 顶层第 12 槽（帮助）今天的生产真值：`catalog.rs:182-189` 的 `placeholder()` 给每个
             // 槽都塞了一行「（成员待抄）」，所以它是"照画 + 点得开 + 里面一行灰"，不是空树。
             // "表里空 ⇒ 照画置灰不消失"那条产出规则由下面 `an_empty_top_slot_...` 两条用例直接钉。
             let help = &nodes[11];
@@ -206,8 +224,8 @@ mod tests {
             // ⇒ 今天载体不会把这个组标题画灰，本条只断内核算得对。
             assert!(!enabled, "没内容的组置灰（rules::group_enabled 只看内容）");
             assert!(children.is_empty(), "空就是空，不垫任何行");
-            // 判别力在 `place` 那一半：把 `table_empty_top_slot` 写成只看表（丢掉
-            // `&& place == Place::MainMenu`），这个空组就会在命令面板位上也照画 ⇒ 本条红。
+            // 判别力在 `place` 那一半：把 `draws_empty_top_slots` 写成只看表（恒 `true`），这个空组
+            // 就会在命令面板位上也照画 ⇒ 本条红。
             // 对照的另一半（本位无可见后代 ⇒ 整组消失）走真表，见
             // `the_popup_places_compute_empty_this_slice`。
             assert!(
@@ -300,28 +318,54 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn separators_are_tided_out_of_the_submenu(cx: &mut TestAppContext) {
-        // FileMenu 表里首成员是一个子组、其后紧跟分隔线；不应出现首尾分隔线。
-        // 注意：今天的 `FileMenu` 输入（`catalog.rs:128-179`）本来就无首/尾/连续线，`rules::tidy`
-        // 与产出端第二次整理在这份输入上都无事可做 ⇒ 本条只守"别把线画到头尾"这个形状，
-        // 第二次整理真正存在的理由（裁完可见性才新冒出的相邻线）由
-        // `the_output_side_retides_after_visibility_pruning` 钉。
+    fn no_group_starts_or_ends_on_a_separator(cx: &mut TestAppContext) {
+        // 形状守卫：**任何**一组（含子菜单内部递归到的每一层）都不许以分隔线开、收。
+        // 这条今天守的不是"tidy 干了活"——2026-12-16 变异实测：把输入层的 `rules::tidy`
+        // （`tree.rs:96` 那一行调用）或产出端的 `tidy_nodes` 整段删掉，本条都**不红**，两者各自只红在
+        // `rules::tests::tidy_drops_leading_trailing_and_repeated_separators` 与
+        // `the_output_side_retides_after_visibility_pruning` 上。原因写在下面这句里：今天的输入
+        // （`catalog.rs:129-179` 的 `FileMenu` children）本来就无首/尾/连续线，两道整理在这份输入上都无事可做。
+        // 本条改名前的形状只查顶层第一格的 children，今天扩到十二组递归。
+        // 它的价值是反方向的：将来谁把某一组的成员抄成以线开头或以线收尾（切片 12 补真成员时最容易犯的
+        // 一件），这里立刻响，而且是十二个组逐组响，不再只看顶层第一格。
         cx.update(crate::app::init);
         cx.read(|cx| {
-            let nodes = tree(Place::MainMenu, cx);
-            let Node::Submenu { children, .. } = &nodes[0] else {
-                panic!("文件(F) 该是子菜单");
-            };
-            assert!(
-                !matches!(children.first(), Some(Node::Separator)),
-                "首分隔线该去掉，实测: {:?}",
-                names(children)
+            /// 递归收所有出现过的节点序列：顶层 12 组 + 每一层子菜单的 children。
+            fn visit(nodes: &[Node], groups: &mut Vec<Vec<String>>) {
+                for node in nodes {
+                    match node {
+                        Node::Item { .. } | Node::Separator => {}
+                        Node::Submenu { children, .. } => {
+                            groups.push(names(children));
+                            visit(children, groups);
+                        }
+                    }
+                }
+            }
+            let bar = tree(Place::MainMenu, cx);
+            assert_eq!(
+                bar.len(),
+                12,
+                "十二个顶层组都要被走到，实际顶层 {} 格",
+                bar.len()
             );
+            let mut groups: Vec<Vec<String>> = Vec::new();
+            visit(&bar, &mut groups);
             assert!(
-                !matches!(children.last(), Some(Node::Separator)),
-                "尾分隔线该去掉，实测: {:?}",
-                names(children)
+                groups.len() >= 12,
+                "每组至少贡献一段，实际只有 {} 段",
+                groups.len()
             );
+            for group in &groups {
+                assert!(
+                    !group.first().is_some_and(|title| title == "|"),
+                    "有组以分隔线开头: {group:?}"
+                );
+                assert!(
+                    !group.last().is_some_and(|title| title == "|"),
+                    "有组以分隔线收尾: {group:?}"
+                );
+            }
         });
     }
 
@@ -516,12 +560,13 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn shortcut_only_entries_never_reach_the_tree(cx: &mut TestAppContext) {
+    fn the_table_puts_no_kit_rows_in_any_group(cx: &mut TestAppContext) {
         // `kit:` 这个前缀只存在于 **id** 侧：两条纯键位条目的 title 是「关闭面板」
-        // 「最大化/还原停靠区」（`catalog.rs:108,114`），断顶层标题里没有 `kit:` 会恒真。
+        // 「最大化/还原停靠区」（`catalog.rs:109,115`），断顶层标题里没有 `kit:` 会恒真。
         // 而"不进树"要谈得上，必须**递归**进子菜单收 id。
-        // 分工要说清（2026-12-16 变异实测）：本条今天钉的是**表里不放**这一事实——
-        // `catalog.rs` 从没把 `kit:ClosePanel`/`kit:ToggleZoom` 写进任何 `Member::Action`，
+        // 分工要说清（2026-12-16 变异实测）：本条今天钉的是**表里不放**这一事实，不是 `tree()` 的
+        // 逻辑覆盖——它因此不在那次红名单里。`catalog.rs` 从没把 `kit:ClosePanel`/`kit:ToggleZoom`
+        // 写进任何 `Member::Action`，
         // 所以把 `build_members` 的 `if !p.visible { return Vec::new(); }` 整支关掉本条也不会红。
         // 可见性裁剪那道闸的真实证据是 `the_output_side_retides_after_visibility_pruning`
         // （关掉裁剪它立刻红）。本条防的是另一件事：有人往表里给 `kit:` 行补上位集，

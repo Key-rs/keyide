@@ -8,10 +8,12 @@
 //! keyide 是二进制 crate，`pub` 救不了未使用告警，所以那些**只写不读的缝**逐个
 //! `#[allow(dead_code)]` 并注明留给谁（既有做法见 `src/plugin/mod.rs:49`）——
 //! 按切片约束，不许在模块级别一把 `#![allow(dead_code)]` 蒙过去。`tree()` 与 `carrier.rs`
-//! 落了之后，本目录共**三处**放行（2026-12-16 实测，基线是 11·4 收官的 9 处：`mod.rs` 6 + `rules.rs` 3）：
-//! 本文件 `rules::{tidy,has_content,group_enabled}` 再出口那行一条 `unused_imports`（见下方署名）、
+//! 落了之后，本目录共**两处**放行（2026-12-16 终审实测，基线是 11·4 收官的 9 处：`mod.rs` 6 + `rules.rs` 3）：
 //! 为 `Place` 的两个弹层位留一条 `dead_code`，`tree.rs` 顶部一条
 //! 覆盖 `Node` 的三格（两个 `icon` 加 `Submenu::id`）。
+//! 曾经还有的第三条——模块根对 `rules::{tidy,has_content,group_enabled}` 的再出口配一条
+//! `unused_imports`——已删：全仓没有一个读点走模块根（变异探针 P29 单跑 = 编译通过、0 失败），
+//! 而本文件 `:26` 本就是 `pub mod rules;`，`rules::` 全路径随时可达，再出口不加能力只加死代码。
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -24,14 +26,6 @@ pub mod keymap;
 pub mod rules;
 pub mod tree;
 pub mod views;
-
-/// 三条译形规则的模块根出口。11·5 的树实际按 `crate::action::rules::tidy` 调用，
-/// 这行是本片计划点名的对外形状，读点在后续载体上。
-/// 署名对象：切片 12 的命令面板与汉堡载体——两者都要直接拿 `tidy`/`has_content`/`group_enabled`
-/// 做弹出层的排布；届时若仍无人从模块根引用，就删掉这行改走 `rules::` 全路径（本目录的规矩是
-/// 每处放行写明接手对象，没有接手对象就删放行而不是留放行）。
-#[allow(unused_imports)]
-pub use rules::{group_enabled, has_content, tidy};
 
 /// 动作主键。spec §4 原写 `&'static str`，落地改 `SharedString`（文末「对 spec 的修正」第 1 条）：
 /// `Activate<Id去空格>ToolWindow` 是运行时按面板名拼出来的，裸静态串闭不了这个长度。
@@ -294,7 +288,8 @@ pub fn install(cx: &mut App) {
     }
     // 视图层先登记条目，再把窗口组成员交给 catalog 的第 11 号槽位。
     // 顺序要求：条目先于组——成员引用的 id 必须已存在（ActionRegistry::contribute 校验）。
-    // 面板注册表用 try_global 取（gpui-0.3.0 `src/app.rs:2810`，brief 写的 `get_global` 不存在）：
+    // 面板注册表用 try_global 取（gpui-0.3.0 `src/app.rs:2810`，brief 写的 `get_global` 不存在；
+    // 本机 gpui 克隆那份已挪到 `:2812`）：
     // 生产装配里 `plugin::install` 一定先跑（src/app.rs:79），
     // 但内核测试允许单独建动作表，此时窗口组退化成空槽，与 11·2 那条"空组照画不消失"吻合。
     let window_members = if let Some(panels) = cx.try_global::<crate::plugin::Registry>() {
@@ -307,7 +302,7 @@ pub fn install(cx: &mut App) {
         // 也不记进 `failures`：下面那个循环的前缀是"动作表登记失败"，而装配顺序不是登记失败，
         // 按那个前缀判红的人会误报。
         // 不许用 `#[cfg(not(test))]` 收窄这条出声：`catalog.rs` 的
-        // `stubs_are_visible_in_the_bar_and_the_search_but_grey`（`:347-351` 那条断言）依赖的正是
+        // `stubs_are_visible_in_the_bar_and_the_search_but_grey`（`:357-361` 那条断言）依赖的正是
         // "单独 install 时窗口组退化为空槽"这条路径，收窄它等于把那条断言的落点抽掉。
         eprintln!(
             "keyide: 动作表装配顺序: 动作表先于面板注册表装配，窗口组已退化为空槽；顺序要求见 src/app.rs:79→:90"

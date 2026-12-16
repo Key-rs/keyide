@@ -110,8 +110,10 @@ pub fn install_bar(cx: &mut App) -> Entity<AppMenuBar> {
 /// 重算并推给 kit。状态变更（工程加载、面板开合、主题切换）时再调一次即可——
 /// 载体不需要知道为什么变，内核也不需要知道谁在消费它。
 ///
-/// 调用方现状：生产里今天只有 `install_bar` 内部这一次（装配时首灌）。署名对象是切片 12 的
-/// 状态变更点（工具窗口开合、面板增减、主题切换），届时接进那些事件处理器里。
+/// 调用方现状：生产里今天只有 `install_bar` 内部这一次（装配时首灌），**没有状态变更触发点**——
+/// 面板集合在 `app::init` 之后不再变，接到 dock 订阅上只会重算出同一份表。署名对象是切片 12 的
+/// 状态变更点（工具窗口开合、面板增减、主题切换），届时接进那些事件处理器里；口径见
+/// `src/workspace.rs` 的 `app_menu_bar` 字段文档。
 pub fn refresh(cx: &mut App, bar: &Entity<AppMenuBar>) {
     let nodes = crate::action::tree::tree(crate::action::Place::MainMenu, cx);
     // 原生菜单那条路（macOS）与 kit 自绘读的那份快照都要喂齐，别留一半新一半旧。
@@ -152,10 +154,11 @@ mod tests {
             .expect("退出(X) 该在文件组里");
         assert!(exit, "Stub 行必须置灰而不是消失（spec §1 全列）");
         // 名字里的 "every" 得数得出来，不能只查一行。期望值从表里数、不从被测函数回算：
-        // `catalog.rs:128-179` 的 `FileMenu` children 里共 20 个 `Member::Action`——
-        // `FileOpenGroup` 4 行（`catalog.rs:134-137`）、`FileMainSettingsGroup` 2 行
-        // （`:152-153`）、摊平在外的 14 行（`:145,159,161,163,165-167,169-171,173,174,176,178`），
-        // 而这 20 个 id 全在 `catalog.rs:50-88` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub
+        // `catalog.rs:129-179` 的 `FileMenu` children 里共 20 个 `Member::Action`——
+        // `FileOpenGroup` 4 行（`catalog.rs:135-138`）、`FileMainSettingsGroup` 2 行
+        // （`:153-154`）、摊平在外的 14 行
+        // （`:146,160,162,164,166-168,170-172,174,175,177,179`），
+        // 而这 20 个 id 全在 `catalog.rs:48-93` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub
         // ⇒ 文件组投影出来的条目行**全部**是灰的。两个非 popup 子组摊平 ⇒ 这里不该有 Submenu。
         let rows = file
             .items
@@ -178,6 +181,109 @@ mod tests {
                 .all(|item| !matches!(item, MenuItem::Submenu { .. })),
             "文件组那两个子组是非 popup ⇒ 该摊平成平铺行，不该出现二级菜单"
         );
+        // 名字里的 "every" 要覆盖十二个顶层组，不能只数文件组那一格。逐组普查的期望值取自**数据**：
+        // `catalog::top_level` 的直接成员里共 30 个 `Member::Action`——文件组 20 个（上面已逐行数过），
+        // 另外十个占位槽各 1 个、且十行引用的是同一个 id `unverified:整组待抄`
+        // （`catalog.rs:182-189` 的 `placeholder`）；窗口组的直接成员不来自这张表，而是 `app::init`
+        // 之后由视图层按面板注册表现算的 9 条 Live（`views::members`），一条 Stub 都没有。
+        // ⇒ 普查到的 Stub 行数必须是 20 + 10 = 30。名单按 id 抄自 `catalog.rs:48-93` 的 `stubs`
+        // 表与 `:191-203` 的槽位表（十次 `placeholder(...)` 调用在 `:192-200,202`），期望值从表里数、
+        // 不从被测投影函数回算；把 id 换成标题走的是
+        // 登记时算好的 `Entry::text`，与 `to_item` 无关。
+        const STUB_IDS: &[&str] = &[
+            "unverified:新建(N)",
+            "OpenFile",
+            "RecentProjectListGroup",
+            "CloseProject",
+            "FileMenu.RemoteDevelopmentActions",
+            "ShowSettings",
+            "ShowPlugins",
+            "unverified:创建 CMakeLists.txt",
+            "FilePropertiesGroup",
+            "unverified:本地历史记录(U)",
+            "SaveAll",
+            "Synchronize",
+            "InvalidateCaches",
+            "ExportImportGroup",
+            "TemplateProjectProperties",
+            "unverified:将文件另存为模板(L)…",
+            "FileExportGroup",
+            "Print",
+            "TogglePowerSave",
+            "Exit",
+            "unverified:整组待抄",
+        ];
+        let stub_texts: Vec<String> = cx.read(|cx| {
+            let registry = crate::action::ActionRegistry::global(cx);
+            STUB_IDS
+                .iter()
+                .map(|stub_id| {
+                    registry
+                        .entry(ActionId::new(*stub_id))
+                        .unwrap_or_else(|| panic!("Stub 名单里的 {stub_id} 没登记"))
+                        .text
+                        .to_string()
+                })
+                .collect()
+        });
+        assert_eq!(
+            stub_texts.len(),
+            21,
+            "Stub 名单去重后该有 21 个 id（文件组 20 + 十个占位槽共用的那 1 个）"
+        );
+        let mut surveyed = 0usize;
+        for group in &menus {
+            for item in &group.items {
+                if let MenuItem::Action { name, disabled, .. } = item
+                    && stub_texts.iter().any(|text| text == name)
+                {
+                    assert!(
+                        disabled,
+                        "组 {} 里的 Stub 行「{name}」在投影里必须是灰的",
+                        group.name
+                    );
+                    surveyed += 1;
+                }
+            }
+        }
+        assert_eq!(
+            surveyed, 30,
+            "十二组逐组普查：文件组 20 行 + 十个占位槽各 1 行都是 Stub，实测 {surveyed}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
+        // `real_action` 给 Stub 垫的是 `Unimplemented`（`carrier.rs:97`），而模块文档那句
+        // "垫一个**永不被派发**的 Unimplemented"里有两半：不被派发靠 `disabled`（上一条用例已数过
+        // 20 行全灰），载荷是什么这一半今天全仓无人读过——变异探针 P24 单跑实测：把那一格换成
+        // 一个真能派发的 `FocusToolWindow`，156 条一条不红。灰行在 kit 里仍会被键盘走到，
+        // 载荷接错动作就是"按下去聚焦了不相干的面板"，故补这条。
+        cx.update(crate::app::init);
+        let menus = cx.read(|cx| to_menus(&tree(Place::MainMenu, cx), cx));
+        let file = menus.iter().find(|m| m.name == "文件(F)").expect("文件组");
+        let payloads: Vec<(String, bool)> = file
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MenuItem::Action { name, action, .. } => {
+                    Some((name.to_string(), action.as_any().is::<Unimplemented>()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            payloads.len(),
+            20,
+            "文件组该有 20 个条目行（分隔线与子菜单不计），实测 {}",
+            payloads.len()
+        );
+        for (name, is_placeholder) in &payloads {
+            assert!(
+                *is_placeholder,
+                "文件组的「{name}」是 Stub，载荷必须是 Unimplemented，实测是别的动作类型"
+            );
+        }
     }
 
     #[gpui_kit::test]
@@ -195,8 +301,12 @@ mod tests {
             assert_eq!(names[10], "窗口(W)");
             // `refresh` 写了**两条**路（`cx.set_menus` 给原生菜单那条，`set_app_menus` 给 kit
             // 自绘读的快照），而上面那段注释讲的就是"两条都要喂齐，别留一半新一半旧"——只读快照
-            // 那一半等于没断。通道：`App::get_menus()`（gpui-0.3.0 `src/app.rs:3170`），测试后端
-            // `src/platform/test/platform.rs:756-761` 的 `set_menus` 真存、`get_menus` 原样返回。
+            // 那一半等于没断。通道：`App::get_menus()`（gpui-0.3.0 `src/app.rs:3170`，
+            // `set_menus` 在 `:3164`），测试后端 `src/platform/test/platform.rs:756` 的 `set_menus`
+            // 真存、`:760` 的 `get_menus` 原样返回。库侧行号一律按**注册表那份**取（`Cargo.lock`
+            // 里 gpui 0.3.0 带 `source = registry+…`，gpui-kit 只把 kit 自己做成 path 依赖，
+            // 编译吃的就是注册表）；本机 gpui 克隆的同名四处在 `:3166`/`:3172` 与 `:686`/`:690`，
+            // 只作漂移附注，不作引用锚点。
             let native: Vec<String> = cx
                 .get_menus()
                 .expect("set_menus 写过就该读得到")

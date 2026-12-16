@@ -177,12 +177,19 @@ mod tests {
 
     #[gpui_kit::test]
     fn shift_escape_reaches_the_keymap_without_swallowing_bare_escape(cx: &mut TestAppContext) {
-        // 用例 2 只证明**表里那行字符串写对了**；真机能不能匹配上还要看 mapper——
-        // Windows 侧 `shift-escape` 有被折成裸 escape 的风险（报告 §12.3 自己担心过那条）。
-        // 故这里补命中层：`shift-escape` 命中里必有 `ToggleZoom`，且裸 `escape` 不许被它污染
-        // （kit 的 dialog/menu 靠裸 escape 关闭，一旦退化就是快捷键互相串台）。
+        // 用例 2 只证明**表里那行字符串写对了**；真机能不能匹配上还要看 mapper，故这里补命中层：
+        // `shift-escape` 的命中里必有 `ToggleZoom`——这一腿有牙齿（把表里那行的动作换掉它就红）。
         // 单独成例而不并入用例 2：后者是纯 `#[test]`，读不到装配后的 keymap；也不并入用例 4，
         // 那条只管"库绑定没被清"，职责不同。
+        //
+        // 后半那条裸 `escape` 断言要说清它**不是**什么：它是冒烟检查，挡不住 Windows 折键回归。
+        // `all_bindings_for_input` 只经 `match_keystrokes` → `Keystroke::should_match` 过滤，
+        // 而后者最后一句（`src/platform/keystroke.rs:112`，函数体 `:82-113`）要求
+        // `target.inner.modifiers == self.modifiers`，且这个方法明确忽略 key context
+        // （`src/keymap.rs:136` 的文档原话："without checking context"；两处均注册表 gpui-0.3.0）。
+        // 于是一条 `shift-escape` 绑定无论平台怎么折键都不可能出现在裸 `escape` 的查询结果里——
+        // 这一腿结构性不可失败。真要覆盖折键，得派发一个渲染出来的按键事件、看落到哪个动作，
+        // 那是切片 12 连窗口一起做的事。
         cx.update(crate::app::init);
         cx.read(|cx| {
             let shifted = cx.all_bindings_for_input(&[Keystroke::parse("shift-escape").unwrap()]);
@@ -206,7 +213,8 @@ mod tests {
                     .action()
                     .as_any()
                     .is::<gpui_kit::component::dock::ToggleZoom>()),
-                "裸 escape 的 {} 条命中里混进了 ToggleZoom：shift-escape 被 mapper 折掉了",
+                "裸 escape 的 {} 条命中里混进了 ToggleZoom（结构性不可能，见上面那段：\
+                 这里只是冒烟检查，不是折键回归的闸门）",
                 bare.len()
             );
         });
@@ -231,6 +239,51 @@ mod tests {
                 .len();
             // 用等式而不是 `>=`：将来某行若落在裸 escape 上，`after > before` 也会被 `>=` 放行。
             assert_eq!(after, before, "库绑定被打掉或多加了: {before} → {after}");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn no_row_in_the_table_carries_a_context_predicate(cx: &mut TestAppContext) {
+        // 表初版（spec §6）把五条都定成"全局键位"，而 `install` 里第三格 `context_predicate`
+        // 写死 `None`（`keymap.rs:75`）。这件事今天没有任何断言守着：变异探针 P26 单跑实测——
+        // 给那一格塞进一个真 predicate 之后**全仓 156 条一条不红**。库有旋钮可断，故这里补上。
+        // 为什么值得钉：kit 的快捷键列自己反查显示串，走的是空 context 栈
+        // （`Kbd::global_binding_for_action` → `KeyContext::default()`），一旦某行带上 context，
+        // 菜单栏就会静默丢掉那一格的快捷键显示，画面看不出装配错在哪。
+        // 对齐口径：`hits` 里也含 kit 自家绑定（同名动作可能有多条），按 `dyn Action::name()`
+        // 与注册表里 `make()` 产出的动作名对上，筛出"自家那批"再逐行断言。
+        cx.update(crate::app::init);
+        cx.read(|cx| {
+            let registry = ActionRegistry::global(cx);
+            for binding in bindings() {
+                let entry = registry
+                    .entry(ActionId::new(binding.action))
+                    .unwrap_or_else(|| panic!("表里的 {} 没登记", binding.action));
+                let made = match &entry.kind {
+                    Kind::Live { make, .. } => make(),
+                    Kind::Stub => panic!("{} 不是 Live，拿不到动作名", binding.action),
+                };
+                let hits =
+                    cx.all_bindings_for_input(&[Keystroke::parse(binding.keystrokes).unwrap()]);
+                let ours: Vec<&KeyBinding> = hits
+                    .iter()
+                    .filter(|hit| hit.action().name() == made.name())
+                    .collect();
+                assert!(
+                    !ours.is_empty(),
+                    "键位 {} 的命中里没有一条发的是本行的动作 {}（{:?}）",
+                    binding.keystrokes,
+                    binding.action,
+                    made.name()
+                );
+                assert!(
+                    ours.iter().any(|hit| hit.predicate().is_none()),
+                    "键位 {} 指向 {} 的自家绑定全都带 context predicate——\
+                     菜单栏的快捷键列会静默丢掉这一格",
+                    binding.keystrokes,
+                    binding.action
+                );
+            }
         });
     }
 
