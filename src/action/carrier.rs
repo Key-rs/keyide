@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(
             stub_texts.len(),
             22,
-            "Stub 名单去重后该有 22 个 id（文件组 19 顶层 + 导出子项 ExportToHTML + 十个占位槽共用的那 1 个）"
+            "Stub 名单去重后该有 22 个 id（文件组 19 顶层 + 导出组行 FileExportGroup + 导出子项 ExportToHTML + 十个占位槽共用的那 1 个）"
         );
         let mut surveyed = 0usize;
         for group in &menus {

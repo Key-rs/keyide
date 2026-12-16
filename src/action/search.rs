@@ -444,6 +444,16 @@ mod tests {
                 "FileOpenGroup 是非 popup 容器，摊平后组链只剩顶层"
             );
             assert!(!recent.enabled, "Stub 行照进候选，但恒灰（spec §1 全列）");
+            let export = all
+                .iter()
+                .find(|cand| cand.id.as_str() == "ExportToHTML")
+                .expect("导出子项该在候选里");
+            assert_eq!(
+                export.group, "文件(F) | 导出",
+                "全仓唯一两段组链：顶层文件(F)（catalog.rs 的 FileMenu 组标题）+ popup 导出\
+                 （FileExportGroup 的组标题），walk 用 \" | \" 连接——这是计划 12·1 预告的钉子，\
+                 变异改连接符或丢嵌套 push 时全仓只有本条会红"
+            );
             let terminal = all
                 .iter()
                 .find(|cand| cand.id.as_str() == "ActivateTerminalToolWindow")
