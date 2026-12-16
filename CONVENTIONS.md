@@ -29,15 +29,17 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
       │   ├─ resolve.rs  纯函数：JSON 值 → `IdeTheme`。别名递归展开、环检测、缺键回退都在这，可脱开文件系统单测。
       │   └─ loader.rs   只读 IO 边界：从主题目录取 `ide` 段交给 `resolve`。不写文件，不认识任何 view 类型。
-      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线共五处（11·7 更新，12·2 重数）：`src/app.rs:90` `action::install(cx)`、`src/app.rs:91` `action::state::install(cx)`、`src/app.rs:96` `action::keymap::install(cx)`、`src/workspace.rs:114` `action::carrier::install_bar(cx)`、`src/workspace.rs:116` `action::carrier::watch(cx, &app_menu_bar).detach()`；唯一的状态变更点是 `src/workspace.rs:79` `action::state::bump(cx)`（dock `LayoutChanged` 分支——谁的状态变了谁 bump）。
+      ├─ action/      M5 动作内核：id 主键 + 呈现纯函数 + 载体无关的成员树。只认注册表，不认载体、不认面板实现。接线共五处 + 面板宿主两处（12·5 更新）：`src/app.rs:90` `action::install(cx)`、`src/app.rs:91` `action::state::install(cx)`、`src/app.rs:96` `action::keymap::install(cx)`、`src/workspace.rs:114` `action::carrier::install_bar(cx)`、`src/workspace.rs:116` `action::carrier::watch(cx, &app_menu_bar).detach()`、`src/workspace.rs:118-119` 命令面板只建不渲染（`Palette::open` 才挂上来）、`src/workspace.rs:249` `GotoAction` 落下来开面板；唯一的状态变更点是 `src/workspace.rs:79` `action::state::bump(cx)`（dock `LayoutChanged` 分支——谁的状态变了谁 bump）。
       │   ├─ mod.rs      类型与注册表：`ActionId` / `Place` / `Kind` / `Entry` / `Member` / `Group` / `ActionRegistry`（`Global`）+ `present()` 与 `install(cx)` 装配。零 kit 菜单部件。
       │   ├─ rules.rs     三条译形规则的纯函数（去首/尾/连续分隔线、有无内容、组可用态）。无状态、无 IO，只有这一层允许被载体直接引用。
       │   ├─ state.rs     状态版本源：`ActionState`（`Global` 递增版本号）+ `install` / `bump`。谁的状态变了谁 bump，载体经 `carrier::watch` 的 `observe_global` 订阅重算。
       │   ├─ catalog.rs   抄来的静态表（顶层 12 组 + FileMenu 整棵 + 键位出处）。未钉到 id 的行一律带 `unverified:` 前缀且只许出现在 Stub 上。
-      │   ├─ keymap.rs    集中一份键位表并交给同一条 `cx.bind_keys` 缝；显示串不在这里（库自行反查）。出厂表 + 用户差量表的差量表留给切片 12。
+      │   ├─ keymap.rs    集中一份键位表并交给同一条 `cx.bind_keys` 缝；显示串不在这里（库自行反查）。出厂表 + 用户差量表的差量表属可编辑键位，未排期（spec §13）。
       │   ├─ views.rs     视图组现算：窗口菜单成员由 `plugin::Registry` 生成（`Activate<Id去空格>ToolWindow` + mnemonic 优先排序），不写死。
       │   ├─ tree.rs      产出面：内核表 + 一个 `Place` ⇒ 一棵 `Vec<Node>`。**本文件不许出现 kit/gpui 的菜单类型**，图标与子菜单 id 都挂在 `Node` 上留给第二个载体。
-      │   └─ carrier.rs   第一个消费者（常驻菜单栏）：`Vec<Node>` → kit `Menu` → `GlobalState` + `reload`。本目录唯一允许出现 kit **菜单部件**（`Menu` / `MenuItem` / `AppMenuBar` / `GlobalState`）的文件。
+      │   ├─ search.rs   面板打分内核（切片 12·1）：`Place::ActionSearch` 候选收集 + 平台打分/权重/比较器纯函数（spec §7 规则表）。只读消费 `tree()` 产出，零视图依赖、零状态。
+      │   ├─ carrier.rs   第一个消费者（常驻菜单栏）：`Vec<Node>` → kit `Menu` → `GlobalState` + `reload`。本目录唯一允许出现 kit **菜单部件**（`Menu` / `MenuItem` / `AppMenuBar` / `GlobalState`）的文件。
+      │   └─ palette.rs  第二个消费者（命令面板，切片 12·2）：预排序候选喂 kit `CommandState` 并关掉库内过滤，绑 `Ctrl+Shift+A`（`GotoAction` 只当派发载体，确认后先关浮层再派发——决策记录 R1）。本目录唯一允许出现 kit 命令面板组件（`component::command`）的文件。
       └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action。
           ├─ chrome/    窗口装饰：标题栏、状态栏、边缘竖条。读停靠区实时状态画样式，开合走 dock 的动作，不自己拼布局。
           │   └─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里。
@@ -52,8 +54,8 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 约束：
 
 - `dock/` 不得依赖 `workspace.rs` 或 `chrome/`；它只认 gpui-kit 的类型和自己的面板。
-- `action/` 只读 dock/plugin 两个面，共三类东西：`plugin::Registry`（视图组的成员来源）、`dock::FocusToolWindow`（键位派发目标），以及 `catalog.rs:114,120` 给两条 `kit:` 纯键位行垫的 kit 停靠区动作类型 `gpui_kit::component::dock::{ClosePanel, ToggleZoom}`（11·6 更正：原句只列前两样，漏了这第三类——它们不是菜单部件，故不触发下面那条 grep 口径，但确实是一个 kit 依赖面）。不得依赖 `chrome/`、`workspace.rs`，也不得反向要求它们为动作系统改布局——内核换载体不该动壳。
-- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 一个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`）。`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` 七个文件零菜单**导入与构造**（注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这七个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
+- `action/` 只读 dock/plugin 两个面，共三类东西：`plugin::Registry`（视图组的成员来源）、`dock::FocusToolWindow`（键位派发目标），以及 `catalog.rs:126,132` 给两条 `kit:` 纯键位行垫的 kit 停靠区动作类型 `gpui_kit::component::dock::{ClosePanel, ToggleZoom}`（11·6 更正：原句只列前两样，漏了这第三类——它们不是菜单部件，故不触发下面那条 grep 口径，但确实是一个 kit 依赖面；12·5 重核行号：12·4 表体下移前为 `:114,120`）。不得依赖 `chrome/`、`workspace.rs`，也不得反向要求它们为动作系统改布局——内核换载体不该动壳。
+- `action/` 里 kit 的**菜单部件**只许出现在 `carrier.rs` 一个文件（先例：切片 10 的 `3c480a8 docs(keyide): 同步切片 10 的模块树与规格改动面`）。`mod.rs` / `rules.rs` / `state.rs` / `catalog.rs` / `keymap.rs` / `views.rs` / `tree.rs` / `search.rs` / `palette.rs` 九个文件零菜单**导入与构造**（12·5：`search.rs`/`palette.rs` 随切片 12 入列；`palette.rs` 吃的是 kit 命令面板组件 `component::command::{Command, CommandItem, CommandState}`，不属菜单部件词汇——校验口径补一条：`CommandState` 只许出现在 `palette.rs`。注释里提到这些库侧类型名——记档"组级 `disabled` 被库丢掉"那条差形——不算违例；校验口径是 grep `use gpui_kit::` 里带 `Menu` 的行与 `MenuItem{` / `AppMenuBar::` 在这九个文件 0 命中）——它们照样 `use gpui_kit::{App, SharedString, Action, …}`（宿主框架类型，全仓通用，不算菜单词汇），但不认识 `Menu` / `PopupMenu` / `AppMenuBar` 是谁。这样第二个载体（汉堡）加进来时只是多写一个消费者文件，内核一行不改。
 - `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与路径。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。
   同一个 Action 允许多个入口（快捷键与竖条按钮），但处理逻辑只写一处。
@@ -100,6 +102,7 @@ main.rs          仅 bootstrap：构造 application、挂 assets::AppAssets、�
 - 该写的只有三类：隐藏约束、不成立的直觉（"这里看着能优化但不能，因为 X"）、跨层不变量。
 - `///` 用于对外函数与类型，写契约（前置条件、返回含义、稳定性承诺），不复述实现。
 - 禁止保留注释掉的代码、禁止写"用于 X 流程""见 issue #123"这类会过期的出处说明——那些内容属于提交信息。
+- 注释里引仓库行号锚点必须开文件核到当轮真实行；动了文件之后全仓按四个模式复扫并逐条核真：`mod\.rs:[0-9]`、`现居 :`、`\.rs:[0-9]`、`` `:[0-9]``（裸冒号锚点）——第四个是切片 12·3/12·4 连续抓到漏网的形状，最容易漏。
 
 ## 8. 测试
 
@@ -211,3 +214,4 @@ cargo check
 | 2026-12-14 | 测试里的颜色字面量统一写 `0xrrggbbaa`，与主题 JSON 同序 | `close_to` 第一版按 `0xaarrgb` 拆通道，三条对拍测试全红才发现顺序写反——字面量本身合法，编译器不拦，只有断言拦得住 |
 | 2026-12-16 | 组不置灰：`carrier` 对顶层 `Menu` 与嵌套 `MenuItem::Submenu` 一律投影 `disabled: false`，叶子照旧 `disabled: !enabled`（用户终审裁定 C，切片 11·7） | kit 的 `submenu()` 写死 `disabled: false`、转换处丢掉 `submenu.disabled`、顶层横条 0 次 `disabled`；写 `!enabled` 是"算得出、画不出"的死写入。改库违反只读约束、自绘要整条替换 `AppMenuBar`，都不值得 |
 | 2026-12-16 | 状态版本源用 gpui `Global` 广播：`ActionState`（递增 `revision`）+ `observe_global`（用户终审裁定 C"基础设施要建好"，切片 11·7） | 谁的状态变了谁 `bump`，载体不用轮询；`global_mut` 推通知且同轮同类型通知合并（`gpui-0.3.0` `src/app.rs:2818/:2379/:1039`）；`observe_global` 挂在实体上，漏装 `state::install` 会在首次 `bump` 时炸在明处 |
+| 2026-12-16 | 命令面板动作确认**先关浮层再派发**（裁定 R1，切片 12·2） | 浮层与 Workspace 视图子树是兄弟节点，浮层里的确认冒泡不到视图根的 `on_action`——原地派发等于静默丢弃；先关再派，目标动作统一由 Workspace 消费。后面所有宿主（SE 全量、弹出菜单）都要踩这条 |

@@ -128,7 +128,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 | `ActivateProjectToolWindow` | alt 1 | 已绑（`keymap.rs:22-25`） | `$default.xml` |
 | `ActivateStructureToolWindow` | alt 7 | 已绑（`keymap.rs:26-29`） | `$default.xml` |
 | `ActivateTerminalToolWindow` | alt F12 | 已绑（`keymap.rs:30-33`） | `$default.xml` |
-| `GotoAction` | control shift A | **第一期不绑**（11·6 更正：原写"11·5 新增"，但命令面板已推切片 12，表里今天没有这个 id） | `$default.xml:270-272` |
+| `GotoAction` | control shift A | **已绑（切片 12·2，`keymap.rs:48-51`）**；键位表已绑数 5 → 6 | `$default.xml:270-272` |
 | `MainMenuButton.ShowMenu` | alt BACK_SLASH | **第一期不做**（11·6 更正：载体裁 B 之后常驻条直显，汉堡自己的动作不再是第一期依赖；表里无此 id） | `$default.xml:1285-1287` |
 | `HideActiveWindow` | shift ESCAPE | **已裁定让位**：这格给 `kit:ToggleZoom`，见下 | `$default.xml:867-869` |
 | （kit 内部动作 `ClosePanel` / `ToggleZoom`） | ctrl-w / shift-escape | 非平台 id，进表但要标注"库动作，无平台出处" | `keymap.rs:38-47` |
@@ -162,6 +162,20 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 | 独立 `Ctrl+Shift+A` 与 SE 的 Actions tab 共用同一 model/renderer | `:340` | 只做 `Ctrl+Shift+A` |
 | 列表上限 30（单 contributor）/ 15（多 contributor）、重建防抖 100ms | `SearchEverywhereUI.java:216-217,909` | 第一期单 contributor，取 30 |
 
+> **12·1/12·2 落地注记（12·5 补）**：上表规则已由 `src/action/search.rs`（打分/权重/比较器纯函数内核）与
+> `src/action/palette.rs`（宿主）抄进实现，逐条对号——**已抄**：打分三档 + 非组动作 +1（`calcMatchingDegree`
+> `:315-321`）、权重 0/2 两档、剥尾 `...` 全等 3/前缀 2/包含 1（`getRank :324-329`）、行内尾部快捷键 +
+> 右侧组名、`Ctrl+Shift+A` 单入口、上限 30。**差形与裁定**：R1 确认后**先关浮层再派发**（浮层与
+> Workspace 视图子树是兄弟，冒泡收不到视图根的 `on_action`）；R2 图标位不渲染（`OwnedMenuItem::Action`
+> 无 icon 字段，平台行的图标不译）；R3 `/` 前缀=命令域——平台 `SearchTopHitProvider.kt:18` 只有一张命令
+> 表，keyide 没做命令域，查询带 `/` 一律交空集（钉测试守着）；R4 组动作 `+1` 用的平台差形（平台对
+> `!isGroupAction()` 才加分，Entry 无组位）——**同源延伸：组行不进面板候选**（平台候选池含组行，本树
+> `candidates()` 对 `Node::Submenu` 只递归不产行，12·3 裁定登记）；R5 不做 100ms 防抖（单 contributor
+> 数据量小，防抖属 SE 全量）；R6 上限 30；R7 打分全平时末档按 id 破平；R8 命中高亮整行全次（kit 的
+> contains 高亮，不做平台的首段最短高亮）。打分出处行号以本表为准（12·1 已对原文逐行核到）。
+> 另："内核不为面板改一行"的裁定成立——内核（`present`/`tree`）确实零改动，`search.rs` 是**新增**的
+> 只读消费口；`catalog.rs` 在 12·3/12·4 的两笔改动属于抄表数据面（2A 结案与钉真 id），不是为面板改内核。
+
 ## 8. 缺口登记（进 `PLAN.md` §4）
 
 1. **汉堡图标的 jar entry 名未查**——按 §2.3 从本机 CLion 安装包逐字节提取，不许自绘、不许拿 Lucide 顶。**几何已实测可当校验**：字形是 **4 条横线**（不是三横线），bbox x 51..66 / y 12..27（16×16，图标框 ≈18×18），线粗 2px、间距 ≈4.6px，色 ≈`#C3C5CB`。
@@ -176,7 +190,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 `[新建(N)› 打开(O)… 最近的项目(R)› 关闭项目(U)] | [连接到远程…] | [设置(I)… Ctrl+Alt+S 插件…] | [创建 CMakeLists.txt] | [文件属性›] | [本地历史记录(U)›] | [全部保存(S) Ctrl+S 从磁盘全部重新加载 Ctrl+Alt+Y 修复 IDE 使缓存失效…] | [管理 IDE 设置› 新建项目设置› 将文件另存为模板(L)…›] | [导出› 打印(P)…] | [省电模式] | [退出(X)]`
 
-> **2A 结案（11·7 用户裁定）**：`导出` 不是普通行，而是可展开的二级菜单——`PlatformActions.xml:423-429` 的 `PrintExportGroup`（非 popup 容器）里是 `<separator/>` + `FileExportGroup`（`popup="true"`，唯一子项 `ExportToHTML`）+ `Print` ⇒「导出」「打印」同组相邻两行；上一行转录串里的括注"（图标实测在下一组，待复核）"据此删除。切片 12 抄子项时把 `FileExportGroup` 由 `Member::Action` 升成 `Member::Group`（子项 `ExportToHTML`），与 `Print` 平级；今天代码零改动（`catalog.rs:21` 已注记）。
+> **2A 结案（11·7 用户裁定）**：`导出` 不是普通行，而是可展开的二级菜单——`PlatformActions.xml:423-429` 的 `PrintExportGroup`（非 popup 容器）里是 `<separator/>` + `FileExportGroup`（`popup="true"`，唯一子项 `ExportToHTML`）+ `Print` ⇒「导出」「打印」同组相邻两行；上一行转录串里的括注"（图标实测在下一组，待复核）"据此删除。**切片 12·3 已落地**：`FileExportGroup` 升成 `Member::Group`（子项 `ExportToHTML`，popup），与 `Print` 平级（`catalog.rs:201-208`，行内注释带平台出处）；"今天代码零改动"的口径只到 11·7 为止（`catalog.rs:21` 的模块文档注记同批更新）。
 
 带图标的 **6** 行（11·6 更正：原写 5，但同一句自己列了 6 个；PIL 重测图标列 x6..26 的亮像素，只有这 6 行非零：49/86/43/70/60/67，其余 15 行为 0）：打开(文件夹)、设置(齿轮)、创建 CMakeLists.txt(图表)、全部保存(软盘)、从磁盘全部重新加载(蓝橙循环箭头)、打印(打印机)。快捷键串实测为**行内尾部灰字**（`#73767C` 档，待无损复核），与 §2 第 4 条一致。
 
@@ -195,7 +209,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 **切片 12 的待决项（11·6 登记，两条并列；第 2 条已由 11·7 裁定 C 结案，见 §12）**：
 
-1. **命令面板**（§7 整节）：打分 + 预排序喂 `CommandState`、`Ctrl+Shift+A`、行内快捷键尾串与右侧组名。内核不为它改一行（见 §7 注记）。
+1. **~~命令面板（§7 整节）~~ 已结案（切片 12·1/12·2）**：打分内核 `src/action/search.rs`（纯函数，spec §7 表格逐条对号，见 §7 落地注记）、宿主 `src/action/palette.rs`（预排序喂 `CommandState`，关掉库内 `filterable`）、`Ctrl+Shift+A` 已绑（`keymap.rs:48-51`）。内核确实未为它改一行；差形与裁定 R1–R8 清单收在 §7 注记与 §13。
 2. **~~组级置灰的库侧差形~~ 已结案（11·7 用户裁定 C：接受组不灰）**：spec §1/§5 的"空组置灰"在 11·6 收官时只兑现"不消失"——kit 仅接住叶子 `MenuItem::Action` 的 `disabled`（`crates/component/src/menu/popup_menu.rs:895-908`，那一格在 `:907`），`submenu()` 构造写死 `disabled: false`（`:122-129`）且 `:914-917` 丢弃 `submenu.disabled`，顶层 `app_menu_bar.rs` 全文 0 次 `disabled`。内核那两格写入照留、差形记档（`src/action/carrier.rs` 模块文档）。三条出路**待用户终审**：
    - **改库**：最小改动面只在 `popup_menu.rs:914-917` 那一格补传 `submenu.disabled`（顶层横条是否该灰另属 `app_menu_bar.rs`，它今天连 `disabled` 这个词都没有）。与"库只读"约束冲突，需先解除该约束。
    - **载体自绘子菜单**：**不需要改库，但它不是"给现有菜单栏加一条自绘弹层"，而是整条替换库的 `AppMenuBar`**（2026-12-16 敌意复核的结论，措辞已按取证改过）。能力面确实公开——库本身会画也会拦禁用子菜单：`PopupMenuItem::disabled` 的 Submenu 臂 `:206-208` 改得动，渲染端 `:1574-1586` 对 disabled 的 submenu 既挂灰态又不注册 `on_click`，悬停也不开 `:1394-1417`，且有实测用例 `:2297`；建项入口 `PopupMenu::build` `:436`、`item` `:824`、`submenu` `:122/:787` 全 `pub`；锚定通路也现成：`DropdownMenu`（`menu/dropdown_menu.rs:12,33`）、`ContextMenuExt`（`context_menu.rs:60,97`）、裸 `deferred(anchored()...)`（gpui 侧）。**但常驻条上没有注入缝**：`AppMenuBar` 是封闭控件——行实体 `AppMenu` 为 `pub(super)`（`app_menu_bar.rs:148,159`）、render 硬编码 `.children(self.menus.clone())`（`:141`）、`with_menu_items` 亦 `pub(super)`（`popup_menu.rs:884`）、全文件 0 次 `disabled`。选这条路要连带重写库栏那些私有行为：左右键导航 `app_menu_bar.rs:68-96`、激活时 hover 切换 `:255`、action context 存取 `:98-116`、横向滚动遮罩 `:143`；且 `ExtendBeyondWindow` 是 `pub(crate)`（`beyond_window.rs:10`，挂在私有模块 `lib.rs:8`），自绘弹层画不出窗口边界而库栏能（`app_menu_bar.rs:312`，那个 `deferred(anchored()...)` 块从 `:300` 起）。另有两处非阻断代价：`MenuItemElement` 为 `pub(crate)`（`menu/mod.rs:13`）只能走 `PopupMenu::item`；`DropdownMenu` 是 click 打开，与库栏的 mouse-down 打开（`app_menu_bar.rs:286-294` 的 `.on_mouse_down(MouseButton::Left, … this.toggle …)`，另附 `.on_click` `:295`）+ 激活时 hover 切换（`:297` 注册、`:255-266` 处理）不同语义。挂点共四处：`src/action/carrier.rs:104`（`install_bar` 的返回类型）、`src/action/carrier.rs:115`（`refresh` 的形参 `bar: &Entity<AppMenuBar>`）、`src/workspace.rs:37`（字段）、`src/chrome/title_bar.rs:16`（字段）——11·6 最终复审 R2 指出原写"三处"漏了 `refresh` 那条签名，且首锚 `:103` 落在文档行上。
@@ -207,7 +221,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 - 载体已按 §3 裁 B（常驻菜单栏）。**本切片不做**的两态相关事：汉堡载体、native 菜单消费者之外的第二个 `Vec<Node>` 投影方（`to_menus` 已是唯一一份，汉堡届时复用同一产出面）。留缝点是 `tree(Place, &App) -> Vec<Node>` 与 `Node` 里那三格（两个 `icon` 加 `Submenu::id`）——常驻条用不上它们（`OwnedMenuItem::Action` 无 icon 字段），但少了它们，做汉堡/工具栏时要回头改内核。
 - **本切片不做**：`Place::EditorPopup` / `ToolwindowPopup` 的真载体。表里今天没有任何条目声明这两位，11·4 只断言它们算得出空树（`tree.rs` 的 `the_popup_places_compute_empty_this_slice`），变体本身靠 `#[allow(dead_code)]` 留着并署名切片 12。
-- **本切片不做（一）**：12 个顶层组里只有 **2 个**有真内容——`FileMenu`（§8.1 那张实测清单）与 `WindowMenu`（由 `plugin::Registry` 现算，11·3/11·4）。其余 **10 组**全是 `catalog.rs:201-213` 的 `placeholder(...)`，子项只有一格 `unverified:整组待抄`（`catalog.rs:198,92`）。抄表是后续切片逐组补的活，不是本期漏洞；但**别看表里有 12 组就以为内容齐了**。
+- **本切片不做（一）**：12 个顶层组里只有 **2 个**有真内容——`FileMenu`（§8.1 那张实测清单）与 `WindowMenu`（由 `plugin::Registry` 现算，11·3/11·4）。其余 **10 组**全是 `catalog.rs:229-239` 的 `placeholder(...)`（12·4 表体下移后重核），子项只有一格 `unverified:整组待抄`（stub 表里在 `catalog.rs:108`，挂进 10 个占位组在 `:218-224`）。抄表是后续切片逐组补的活，不是本期漏洞；但**别看表里有 12 组就以为内容齐了**。
 - **本切片不做（二）**：组可用态**没有**译平台的"子项全灰 ⇒ 组也灰"。形状要先说准（`ActionUpdater.kt:470-500` 实测）：`:493-495` 的 disable 条件其实是 `!hasVisible`（且 `disableEmpty` 还要 `isPopup && !skipChecks && presentation.isDisableGroupIfEmpty`，`:470`）；"子项全不可用"那个 `!hasEnabled` 命中的是 **hide** 分支（`:500` 的 `!hasEnabled && hideDisabled || !hasVisible && hideEmpty`），不是 disable。我们的 `group_enabled` 只看"有没有可见子项"，等价 `!hasVisible` 那一半；`hideDisabled` 那一半故意不译（第一期没有可隐藏的工程相关组）。完整理由见 `src/action/rules.rs` 文档注释；届时补这条要换签名接上 `place` 与 `cx`。
 - SE 全量（多 contributor、tab 体系、双击 Shift 手势）→ 之后。SE contributor 出厂 26 条注册 / 15 个去重，**CLion 自有 0 个**，第一期没有对拍对象。
 - 可编辑键位方案与差量持久化、`use-shortcut-of` 孪生消歧、`<abbreviation>`、鼠标/手势快捷键。
@@ -219,16 +233,39 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 - `src` 里 **`unverified:`** 前缀共 **14 处**（2026-12-16 实测 `grep -o "unverified:" -r src | wc -l`；11·6 记的 28 到切片 12·3 收官时已随注释增量涨到 38，12·4 改表后重数为 14）。其中四处已在切片 12·4 逐条对着描述符/jar 复核并钉到真 id——`NewElementMenu`、`CMake.CreateLists`、`LocalHistory`、`SaveFileAsTemplate`（后者顺带把位集从 `MENU_ONLY` 重判回 `MENU_SEARCH`，该 action 无 `searchable="false"`）。**剩余带前缀的动作 id 只剩一个**：`unverified:整组待抄`——它不是平台行，是 10 个占位顶层组共用的自有合成行「（成员待抄）」，平台上没有这个 action，无 id 可钉，缺口照记；14 处里其余 9 处是注释里对前缀机制本身的说明。这批行一律建成 `Stub`（恒灰、不派发），所以错一个 id 的代价是"将来实现时对不上"，不是"现在崩"。
 - `searchable` 子项清单仍是**推测**，但**理由要更正**：先前记的"`Presentation.java` 在 partial clone 上取不到该文件"是**我的路径写错**（克隆真实位置 `D:/Users/ASUS/ZCodeProject/_ref/intellij-community`，在 keyide 仓库之外），不是上游缺文件。该文件在 `platform/editor-ui-api/src/com/intellij/openapi/actionSystem/Presentation.java`，1095 行，可读。spec 原先引的两处**已逐行验真**：`:80` = `IS_POPUP_GROUP = 0x10`、`:90` = 默认 `myFlags` 含 `IS_DISABLE_GROUP_IF_EMPTY`、`:727-737` 罩住 `isPopupGroup`/`setPopupGroup`、`:755-779` 罩住 hide/disable 两组访问器（详见 §9 待决项 2 第三条）。⇒ `searchable` 之所以还是推测，是因为"哪些动作进 SE 候选"这件事本身没有从描述符里逐条读出来，与 `Presentation.java` 可得性无关。
-- 第 10 槽（界面写 `Git(G)`）的真实组 id **已钉死**：**`VcsGroups`**，不是先前推的 `Vcs.Import`。证据：`plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:90` 声明 `<group id="VcsGroups" class="...VcsGroupsActionGroup" popup="true">`，其内部 `:122` 写 `<add-to-group group-id="MainMenu" anchor="after" relative-to-action="ToolsMenu"/>`（缩进 6 空格，属 `VcsGroups` 之子，故被挂进菜单栏的是 `VcsGroups` 本体）；`Vcs.Import` 只是它内部 `:119` 的深子组，先前把"表里出现过的 Vcs.* 组"当成了 MainMenu 成员。同内容副本另见 `platform-vcs-plugin.jar::META-INF/plugin.xml:511,538`。抄表那一格已按实测 id 改名（`catalog.rs:211` 与 §4.1 表同步为 `VcsGroups`），它仍是 `placeholder`——**组名对了不等于内容抄了**，子项照旧待后续切片逐组补。
+- 第 10 槽（界面写 `Git(G)`）的真实组 id **已钉死**：**`VcsGroups`**，不是先前推的 `Vcs.Import`。证据：`plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:90` 声明 `<group id="VcsGroups" class="...VcsGroupsActionGroup" popup="true">`，其内部 `:122` 写 `<add-to-group group-id="MainMenu" anchor="after" relative-to-action="ToolsMenu"/>`（缩进 6 空格，属 `VcsGroups` 之子，故被挂进菜单栏的是 `VcsGroups` 本体）；`Vcs.Import` 只是它内部 `:119` 的深子组，先前把"表里出现过的 Vcs.* 组"当成了 MainMenu 成员。同内容副本另见 `platform-vcs-plugin.jar::META-INF/plugin.xml:511,538`。抄表那一格已按实测 id 改名（`catalog.rs:237` 与 §4.1 表同步为 `VcsGroups`，12·4 表体下移后重核），它仍是 `placeholder`——**组名对了不等于内容抄了**，子项照旧待后续切片逐组补。
 - 顺带把顶层栏的装配机制钉清了（先前只钉了子项清单）：平台 `MainMenu` 直接子项 **7** 个，其中 `Tools` 那一格是 `<reference ref="ToolsMenu"/>`（克隆 `:614` / jar `:634`），本体声明在 `lib/intellij.clion.main.nolang.jar::META-INF/CLionPlugin.xml:6892`（`popup="true" compact="true"` class `IdeDependentActionGroup`）；而 `Run`/`Build`/`Code`/`Refactor` **不是** MainMenu 的子项，全靠带锚点的插入进来（`intellij.platform.ide.impl.jar`：`idea/ExecutionActions.xml:106` after `RefactoringMenu`、`:114` before `RunMenu`；`idea/LangActions.xml:334` after `GoToMenu`、`:394` after `CodeMenu`）。⇒ 我们这套"每个 place 一份静态子项表"缺 `anchor`/`relative-to` 这条插入缝，插件往别人菜单里挂东西依赖它；新出现的未译旋钮是 `compact`（`ViewMenu` 与 `ToolsMenu` 带）。取证全文与踩坑记录见 `.scratch/m5-research/slot10-and-popup-evidence.md`（不入库）。
 
 ## 12. 11·7 收官：三裁定落地（2026-12-16）
 
 用户终审原话：「一选 c，二选 a，三选 c，基础设施要建好」。三条落地如下（提交见 git log 的 `切片 11·7`）：
 
-1. **裁定 C（组不置灰）**：`carrier::to_menus` 的顶层 `Menu.disabled`（`src/action/carrier.rs:37`）与 `carrier::to_item` 的 `MenuItem::Submenu.disabled`（`:53`）都写死 `false`，叶子 `MenuItem::Action` 照旧 `disabled: !enabled`（`:62`）。内核 `Node::Submenu.enabled` 与 `rules::group_enabled` 照留（载体不投影组级灰）。用例：`carrier.rs` 的 `an_empty_top_group_projects_kept_and_never_greyed`（:409）断空顶层组照画、不置灰；`a_nested_submenu_projects_to_a_submenu_item`（:350）翻转为组不灰 + 叶子第四层仍灰；`tree.rs:193` 用例改名 `an_empty_top_slot_is_kept_and_never_disappears`。
-2. **2A（导出是二级菜单）**：代码零改动；`catalog.rs:21` 的注记按 `PlatformActions.xml:423-429` 结案（见 §8.1），切片 12 把 `FileExportGroup` 升为 `Member::Group`（子项 `ExportToHTML`），与 `Print` 平级。
-3. **3C（统一状态版本源）**：新增 `src/action/state.rs`——`ActionState { revision }`（`:12`，gpui `Global`）、`install`（`:19`）、`bump`（`:24`）；`app::init` 在 `action::install(cx)`（`src/app.rs:90`）之后调 `action::state::install(cx)`（`:91`）；`carrier::watch`（`src/action/carrier.rs:90`）以 `cx.observe_global::<ActionState>` 订阅版本号，变化即 `refresh`（`:99`）；`Workspace::new` 在 `install_bar`（`src/workspace.rs:114`）之后 `watch(...).detach()`（`:116`）；首个生产 bump 点是 dock `DockEvent::LayoutChanged` 分支（`src/workspace.rs:79`）。用例：`state.rs` 3 条 + `carrier.rs` 的 `watch_recomputes_the_snapshot_after_a_state_bump`（`:438`）。
+1. **裁定 C（组不置灰）**：`carrier::to_menus` 的顶层 `Menu.disabled`（`src/action/carrier.rs:37`）与 `carrier::to_item` 的 `MenuItem::Submenu.disabled`（`:53`）都写死 `false`，叶子 `MenuItem::Action` 照旧 `disabled: !enabled`（`:62`）。内核 `Node::Submenu.enabled` 与 `rules::group_enabled` 照留（载体不投影组级灰）。用例：`carrier.rs` 的 `an_empty_top_group_projects_kept_and_never_greyed`（:438，12·5 重核）断空顶层组照画、不置灰；`a_nested_submenu_projects_to_a_submenu_item`（:378）翻转为组不灰 + 叶子第四层仍灰；`tree.rs:193` 用例改名 `an_empty_top_slot_is_kept_and_never_disappears`。
+2. **2A（导出是二级菜单）**：11·7 时点代码零改动；`catalog.rs:21` 的注记按 `PlatformActions.xml:423-429` 结案（见 §8.1），**切片 12·3 已落地**——`FileExportGroup` 升为 `Member::Group`（子项 `ExportToHTML`，popup），与 `Print` 平级（`catalog.rs:201-208`）。
+3. **3C（统一状态版本源）**：新增 `src/action/state.rs`——`ActionState { revision }`（`:12`，gpui `Global`）、`install`（`:19`）、`bump`（`:24`）；`app::init` 在 `action::install(cx)`（`src/app.rs:90`）之后调 `action::state::install(cx)`（`:91`）；`carrier::watch`（`src/action/carrier.rs:90`）以 `cx.observe_global::<ActionState>` 订阅版本号，变化即 `refresh`（`:99`）；`Workspace::new` 在 `install_bar`（`src/workspace.rs:114`）之后 `watch(...).detach()`（`:116`）；首个生产 bump 点是 dock `DockEvent::LayoutChanged` 分支（`src/workspace.rs:79`）。用例：`state.rs` 3 条 + `carrier.rs` 的 `watch_recomputes_the_snapshot_after_a_state_bump`（`:467`，12·5 重核）。
 
 测试数 11·6 收官 158 项 → **11·7 收官 163 项**（`state.rs` 3 条、`carrier.rs` 2 条）。三门禁与提交见 `PLAN.md` 切片 11 小节。
 
+
+## 13. 切片 12 收官：命令面板与抄表补齐（2026-12-16）
+
+五棒全部落地，每棒一个提交（提交链见 `PLAN.md`「切片 12 收官」与 `.superpowers` 台账）：
+
+- **12·1 `search.rs` 打分内核**：spec §7 规则表逐条译进纯函数——`calcMatchingDegree` 的 rank + 非组动作 +1、`getRank` 的剥尾 `...` 三档、`compareWeights` 七腿、`Place::ActionSearch` 候选收集。内核（`present`/`tree`）零改动，`search.rs` 是新增的只读消费口。
+- **12·2 `palette.rs` 宿主**：预排序候选喂 kit `CommandState` 并关掉库内 `filterable`（面板喂的就是筛完的）；`GotoAction` 绑 `Ctrl+Shift+A`（`keymap.rs:48-51`），动作与开窗分家（`workspace.rs:244-250`）。裁定 R1：确认后**先关浮层再派发**——浮层与 Workspace 视图子树是兄弟，动作冒泡不到视图根的 `on_action`；这条已写进 `CONVENTIONS.md` 决策记录，后面所有宿主都要踩。
+- **12·3 导出升二级菜单（2A 结案）**：`FileExportGroup` 升 `Member::Group` + `ExportToHTML` 入表（`catalog.rs:201-208`，bundle 键 `action.ExportToHTML.MainMenu.text` 实测串）。
+- **12·4 `unverified:` 抄表补齐**：四处钉真 id——`NewElementMenu`、`CMake.CreateLists`、`LocalHistory`、`SaveFileAsTemplate`（位集 `MENU_ONLY`→`MENU_SEARCH` 重判，该 action 无 `searchable="false"`）；标题沿用 spec §8.1 实测串。前缀计数见 §11（14 处）。
+- **12·5 文档同步**：本节与 §6/§7/§8.1/§9/§10/§11/§12 的结案口径与锚点重核、`CONVENTIONS.md` 模块树与决策记录、`PLAN.md` M5 收官。
+
+测试数 11·7 收官 163 项 → **切片 12 收官 180 项**（`search.rs` 打分与比较器、`palette.rs` 宿主与过滤钉、`catalog.rs` 钉 id 后的期望更正）。三门禁全绿。
+
+**缺什么（后续施工面，按依赖排序）**：
+
+1. **图标位**（R2）：面板行首图标不渲染；平台行有图标、`OwnedMenuItem::Action` 无 icon 字段——做汉堡/工具栏载体或换面板组件时一并补。
+2. **TopHitProvider 命令表**（R3）：`/` 前缀=命令域，平台 `SearchTopHitProvider.kt:18` 只有一张命令表；keyide 没有命令域，带 `/` 的查询恒空集。等有第一批"可执行命令"（如 dock 开合）时接。
+3. **SE 全量**：多 contributor、tab 体系、双击 Shift 手势、100ms 防抖（R5）、多 contributor 上限 15。CLion 自有 contributor 为 0，无对拍对象（§10）。
+4. **可编辑键位**：`keymap.rs` 的用户差量表（平台 `<config>/keymaps/<名>.xml` 差量语义）+ `use-shortcut-of` 孪生消歧（§10）。
+5. **组名同义词**（`synonyms` 空表）：CLion 描述符 51 条 `<synonym>`，抄表顺手补。
+6. **10 个占位顶层组的子项抄表**：逐组进行时顺手摘 `unverified:` 前缀（§10 不做一）；`searchable` 子项清单仍属推测（§11）。
+7. **二级弹层的相对位移**（§8 缺口 2）：汉堡载体与子菜单弹层共用。
+8. **端到端钉缺口（测试覆盖，非功能缺口）**：R1 确认链（键击 → 弹层 → 确认 → 先关窗再派发全链）与 `Palette::open` 的 `open_dialog` 路径暂无 headless 覆盖——面板测试走 `add_window_view(Palette::new)` 夹具，绕开了生产入口；on_query notify 闭环的真输入路径钉（`ScopedWindow::input` 需 Root/聚焦夹具）同缺。12·2 复审裁定记档，接 SE 全量或真窗口验收时一并补。
