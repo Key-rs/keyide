@@ -2305,6 +2305,24 @@ git commit -m "docs(keyide): 同步切片 11 的载体裁定与四个留缝点�
 
 **G. 派工前必须重生成 brief。** 现存的 `.superpowers/sdd/…/task-11-6-brief.md` 是旧版计划文本生成的，不含本追加块；用 `task-brief docs/2026-12-16-slice-11-m5-action-layer-plan.md 11·6` 重新生成（文件名里是中点 U+00B7）。
 
+### 11·5 再复审（Approved）追加的四条
+
+再复审报告：`.superpowers/sdd/2026-12-16-slice-11-m5-action-layer-plan/task-11-5-rereview.md`（裁定 Approved，13 条里 12 条已修、M-1 部分，新问题 4 条全 Minor）。以下四条与上面的 A–G 并做，**都落在 11·6**。
+
+**H. 产出端第二次整理缺两条腿（N-1，需要动 `tree.rs` 测试）。** 控制者与再复审官**各自独立**实测：
+
+* 删掉去尾支（`tree.rs:121-123` 的 `while matches!(out.last(), Some(Node::Separator)) { out.pop(); }`）⇒ `test result: ok. 156 passed; 0 failed`
+* 把去首支的 `out.is_empty()` 改成 `false`（`tree.rs:115`）⇒ `test result: ok. 9 passed; 0 failed`（`cargo test action::tree`）
+* 只有"并相邻"支有牙（Mut#6 实测红在 `the_output_side_retides_after_visibility_pruning`，`left: ["甲","|","|","丙"]` vs `right: ["甲","|","丙"]`）
+
+去首支不是死码：在"首个条目被裁掉"的形状下它是可达的。最小修法（写进 `tree.rs:328-396` 那条合成用例，别再新建用例）：把现有三条序列扩成能同时造出**首线**与**尾线**的形状——例如组 = `[Sep, 甲(只 MainMenu), 乙(两位)]` 与 `[甲(只 MainMenu), 乙(两位), Sep]` 两种（或一条组里塞够成员一次造出两端），断 `Place::ActionSearch` 上 `names(children)` **既不以 `|` 开头也不以 `|` 结尾**。改完必须自己重跑上面两条变异，确认它们这回会红，并把输出贴进报告。
+
+**I. 放行计数措辞更正（M-1，源码注释一处）。** `src/action/mod.rs:11` 写"本目录只剩两处放行"，实测 `src/action` 真实属性是 **3 处**：`mod.rs:28 unused_imports`（计划点名的模块根再出口）、`mod.rs:54 dead_code`（`Place` 两个弹层位）、`tree.rs:18 dead_code`（`Node` 的 icon/子菜单 id 缝）。`tree.rs:17` 那句"剩这一条加 `mod.rs` 上为 `Place` 保留的那条"同错。两处改成如实计数（并给 `mod.rs:28` 署上它留给谁，与本目录"每处放行必须写明接手对象"的规矩一致）。基线是 11·4 收官的 9 处（`mod.rs` 6 + `rules.rs` 3），只降不升的结论不变。
+
+**J. 库侧引用区间差 3 行（N-2，`carrier.rs:8-9`）。** 为"叶子那格被读"引的 `popup_menu.rs:895-904` 止于 load-bearing 语句之前——实测 `OwnedMenuItem::Action` 的解构从 `:895` 起，`.disabled(disabled)` 落在 **`:907`**（`.checked(checked)` 在 `:908`）。改成 `:895-908` 或直接把关键行写成 `:907`。同段另外三处引用（`:122-129` 的 `submenu()` 写死 `disabled: false`、`:914-917` 丢弃 `submenu.disabled`、`app_menu_bar.rs` 全文无 `disabled`）再复审官逐条核为真，`carrier.rs:175` 的 `app.rs:3170` 与 `platform/test/platform.rs:756-761` 也为真——**只这一处**要改。
+
+**K. 撤掉"换腿严格更强"这句强度声明（N-4，台账/报告侧）。** 再复审官 Mut#2b 实测：在"摘掉 `&& place == Place::MainMenu`"这同一个注入下，把对照腿换回 `tree(Place::EditorPopup, cx)` **仍然红**，且红在同一行 `tree.rs:213`。⇒ ActionSearch 相对 EditorPopup 是**持平**，不是更强；M-4 真正的增益是消除与 `the_popup_places_compute_empty_this_slice` 的**重复**（旧腿断的正是那条用例已经断过的东西）。源码注释 `tree.rs:209-211` 本身准确、可复现，不用改；要改的是 `.superpowers` 里 `task-11-5-fix1-report.md` §2.4/§7.1 与我台账 §24 变异 1 的那句结论（台账文件不入库，就地追加更正即可）。留这句错的代价：下一轮会误以为"同类对照腿都是空转腿"而顺手删掉真有牙的腿。
+
 ---
 
 ## 对 spec 的修正（本计划主张，11·6 落回文档）
