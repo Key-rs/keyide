@@ -25,6 +25,7 @@ use crate::chrome;
 use crate::chrome::title_bar::ToggleMainMenu;
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
+use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
 use crate::workspace_actions::{OpenFolderAction, SaveAllAction};
 
 /// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
@@ -398,8 +399,37 @@ impl Workspace {
                 import.open_project(Some(root.clone()), &project, cx);
             });
         }
+        if let Some(run) = crate::workspace_session::run(cx) {
+            run.update(cx, |run, cx| {
+                run.open_project(Some(root.clone()), &project, cx);
+            });
+        }
         crate::action::state::bump(cx);
         cx.notify();
+    }
+
+    /// 运行活动配置：启动失败提示原因，随后把 Run 面板显示出来看控制台。
+    fn on_run_active(
+        &mut self,
+        _: &RunActiveConfigAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let error = crate::workspace_session::run(cx)
+            .and_then(|run| run.update(cx, |run, cx| run.start_active(cx).err()));
+        if let Some(error) = error {
+            window.push_notification(Notification::warning(error), cx);
+        }
+        self.dock_area.update(cx, |area, cx| {
+            locator::reveal(area, crate::plugin::PanelName("run"), window, cx);
+        });
+        cx.notify();
+    }
+
+    fn on_stop_run(&mut self, _: &StopActiveRunAction, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(run) = crate::workspace_session::run(cx) {
+            run.update(cx, |run, cx| run.stop(cx));
+        }
     }
 
     fn schedule_save(
@@ -459,6 +489,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_goto_action))
             .on_action(cx.listener(Self::on_open_folder))
             .on_action(cx.listener(Self::on_save_all))
+            .on_action(cx.listener(Self::on_run_active))
+            .on_action(cx.listener(Self::on_stop_run))
             .on_action(cx.listener(Self::on_toggle_main_menu))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
             .relative()

@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 use super::ToggleMainMenu;
+use crate::run_actions::RunActiveConfigAction;
 use crate::theme::TitleBar;
 
 // 产品 16×16 小图标（`svg-small`）：JetBrains 注册商标，仅作占位；对外发布前必须换成自绘资产（PLAN §2.3）。
@@ -218,6 +219,31 @@ pub(super) fn settings_button(bar: &TitleBar) -> impl IntoElement {
         .child(icon(SETTINGS, bar.icon_large, bar.icon))
 }
 
+/// 带动作的标题栏按钮：与 [`pressable`] 同样的 hover/pressed 形状，点击派发动作。
+fn pressable_action<A: gpui_kit::Action + Clone + 'static>(
+    id: impl Into<ElementId>,
+    bar: &TitleBar,
+    action: A,
+) -> Stateful<Div> {
+    let hover = bar.hover;
+    let pressed = bar.pressed;
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(bar.button_size)
+        .rounded(bar.button_radius)
+        .hover(|style| style.bg(hover))
+        .active(|style| style.bg(pressed))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(action.clone()), cx);
+        })
+}
+
 pub(super) fn build_button(bar: &TitleBar) -> impl IntoElement {
     pressable("titlebar-build", bar)
         .w(bar.button_size)
@@ -225,7 +251,7 @@ pub(super) fn build_button(bar: &TitleBar) -> impl IntoElement {
 }
 
 pub(super) fn run_button(bar: &TitleBar) -> impl IntoElement {
-    pressable("titlebar-run", bar)
+    pressable_action("titlebar-run", bar, RunActiveConfigAction)
         .w(bar.button_size)
         .child(icon(RUN, bar.icon_small, bar.run_green))
 }

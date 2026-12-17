@@ -22,6 +22,7 @@ impl Plugin for PlatformPlugin {
             commit(),
             structure(),
             build(),
+            run(),
             problems(),
             notifications(),
         ] {
@@ -122,6 +123,28 @@ fn build() -> ToolWindowContribution {
         order: 0,
         plugin: "platform",
         factory: panels::placeholder_factory(facts),
+    }
+}
+
+fn run() -> ToolWindowContribution {
+    let facts = PanelFacts {
+        name: PanelName("run"),
+        title: "运行",
+        hint: "运行配置控制台（P5）。",
+        closable: true,
+    };
+    ToolWindowContribution {
+        name: facts.name,
+        title: facts.title,
+        hint: facts.hint,
+        anchor: DockPlacement::Bottom,
+        // 不占默认竖条/默认布局：由 Run 动作 reveal 打开，保持既有外观尺寸不变。
+        icon: None,
+        closable: facts.closable,
+        split: false,
+        order: 3,
+        plugin: "platform",
+        factory: panels::run_factory(facts),
     }
 }
 

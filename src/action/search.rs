@@ -419,7 +419,12 @@ mod tests {
         cx.update(crate::app::init);
         cx.read(|cx| {
             let all = candidates(cx);
-            assert_eq!(all.len(), 29, "候选总数 29，实测 {} 条", all.len());
+            assert_eq!(
+                all.len(),
+                30,
+                "候选总数 30（20 叶子 + 10 条 Activate*，运行面板 P5 新增），实测 {} 条",
+                all.len()
+            );
             let placeholder = all
                 .iter()
                 .find(|cand| cand.id.as_str() == "unverified:整组待抄")

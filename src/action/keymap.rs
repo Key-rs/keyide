@@ -61,6 +61,15 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "f12",
             action: "GoToDefinition",
         },
+        // 运行/停止（P5）：标题栏绿色按钮与 Ctrl+F2 停止共用动作。
+        Binding {
+            keystrokes: "shift-f10",
+            action: "RunActiveConfigAction",
+        },
+        Binding {
+            keystrokes: "ctrl-f2",
+            action: "StopActiveRunAction",
+        },
     ]
 }
 
@@ -172,8 +181,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_exactly_those_eight_slots() {
-        // 这条钉的是**表本身**：八行键串到动作 id 的映射逐字比一遍。
+    fn the_table_is_exactly_those_ten_slots() {
+        // 这条钉的是**表本身**：十行键串到动作 id 的映射逐字比一遍。
         // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
         // 表缩水成五行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
         let got: Vec<(&str, &str)> = bindings()
@@ -191,6 +200,8 @@ mod tests {
                 ("ctrl-shift-a", "GotoAction"),
                 ("ctrl-s", "SaveAll"),
                 ("f12", "GoToDefinition"),
+                ("shift-f10", "RunActiveConfigAction"),
+                ("ctrl-f2", "StopActiveRunAction"),
             ],
         );
     }

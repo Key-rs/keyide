@@ -162,6 +162,19 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             Box::new(gpui_kit::component::input::GoToDefinition)
         }),
     ));
+    // P5：运行活动配置 / 停止运行（标题栏绿色按钮与键位共用）。
+    out.push((
+        id("RunActiveConfigAction"),
+        Entry::shortcut_only("运行活动配置", || {
+            Box::new(crate::run_actions::RunActiveConfigAction)
+        }),
+    ));
+    out.push((
+        id("StopActiveRunAction"),
+        Entry::shortcut_only("停止运行", || {
+            Box::new(crate::run_actions::StopActiveRunAction)
+        }),
+    ));
     out
 }
 
@@ -285,8 +298,8 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 26,
-            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition 两条键位行（三条 Activate* 自 11·4 起移出本表）"
+            count, 28,
+            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition 与 Run/Stop 键位行（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -321,8 +334,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 35,
-            "装配后该有 26 条静态 + 9 条按面板注册表现算的 Activate*"
+            assembled, 38,
+            "装配后该有 28 条静态 + 10 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(
@@ -460,6 +473,7 @@ mod tests {
                     "ActivateNotificationsToolWindow",
                     "ActivateProblemsToolWindow",
                     "ActivatePullRequestsToolWindow",
+                    "ActivateRunToolWindow",
                     "ActivateTargetsToolWindow",
                     "ActivateTerminalToolWindow", // alt-f12 不算 mnemonic，落字母序
                 ],

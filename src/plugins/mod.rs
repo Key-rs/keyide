@@ -83,6 +83,7 @@ mod tests {
             ("problems", "platform"),
             ("project", "platform"),
             ("pull-requests", "vcs-github"),
+            ("run", "platform"),
             ("structure", "platform"),
             ("targets", "cmake"),
             ("terminal", "terminal"),

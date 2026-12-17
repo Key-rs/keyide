@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 
 use crate::dock::editor;
+use crate::dock::run;
 use crate::dock::structure;
 use crate::dock::targets;
 use crate::dock::tree;
@@ -66,6 +67,11 @@ pub fn structure_factory(facts: PanelFacts) -> PanelFactory {
 /// 目标面板工厂（P4 外部构建系统导入状态/目标列表）。
 pub fn targets_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |cx| panel_handle(cx.new(move |cx| targets::TargetsPanel::new(facts, cx))))
+}
+
+/// 运行面板工厂（P5 运行状态与控制台输出）。
+pub fn run_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |cx| panel_handle(cx.new(move |cx| run::RunPanel::new(facts, cx))))
 }
 
 /// 编辑区面板工厂（切片 8c 的真实内容）。
@@ -285,6 +291,7 @@ mod tests {
                 "problems",
                 "project",
                 "pull-requests",
+                "run",
                 "structure",
                 "targets",
                 "terminal"
@@ -305,10 +312,14 @@ mod tests {
 
     #[test]
     fn only_rail_panels_carry_an_icon() {
-        // 竖条上不该出现编辑区，所以它没有图标；其余面板都必须有，否则竖条会画出一个空位。
+        // 竖条上不该出现编辑区；按需 reveal 的控制台面板（run/debug/diff）也不占竖条图标。
         for contribution in registry().tool_windows() {
-            if contribution.name == PanelName("editor") {
-                assert!(contribution.icon.is_none());
+            if matches!(contribution.name.0, "editor" | "run" | "debug" | "diff") {
+                assert!(
+                    contribution.icon.is_none(),
+                    "{} 不该上竖条",
+                    contribution.name.0
+                );
             } else {
                 assert!(
                     contribution.icon.is_some(),
@@ -327,9 +338,8 @@ mod tests {
         // 将来换进多彩资产，这条必须先红，逼着把掩模分层叠色做出来。
         for contribution in registry().tool_windows() {
             match contribution.icon {
-                None => assert_eq!(
-                    contribution.name,
-                    PanelName("editor"),
+                None => assert!(
+                    matches!(contribution.name.0, "editor" | "run" | "debug" | "diff"),
                     "{} 不该没有竖条图标",
                     contribution.name.0
                 ),

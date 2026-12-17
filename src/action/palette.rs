@@ -186,7 +186,7 @@ mod tests {
         cx.update(|window, cx| {
             window.render_frame(cx);
             let state = palette.read(cx).state.clone();
-            assert_eq!(state.read(cx).matched_count(), 29);
+            assert_eq!(state.read(cx).matched_count(), 30);
             let first = window.find(IndexPath::new(0).section(0));
             // P2：OpenFile/SaveAll 升为 Live（weight 0 档排最前），其中「全」U+5168 最小。
             assert_eq!(first.label(), Some("全部保存(S)"));
@@ -287,7 +287,7 @@ mod tests {
         cx.update(|window, cx| {
             window.render_frame(cx);
             let state = palette.read(cx).state.clone();
-            assert_eq!(state.read(cx).matched_count(), 9);
+            assert_eq!(state.read(cx).matched_count(), 10);
             let first = window.find(IndexPath::new(0).section(0));
             assert_eq!(first.label(), Some("拉取请求"));
         });

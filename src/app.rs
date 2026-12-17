@@ -246,9 +246,17 @@ fn install_project(
     let editor = cx.new(crate::editor_session::EditorSession::new);
     let tree = cx.new(crate::file_tree::FileTreeState::new);
     let import = cx.new(crate::project_import::ProjectImportState::new);
+    let run = cx.new(crate::run::RunRuntime::new);
     let language = cx
         .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
-    crate::workspace_session::install(cx, editor, tree.clone(), language.clone(), import.clone());
+    crate::workspace_session::install(
+        cx,
+        editor,
+        tree.clone(),
+        language.clone(),
+        import.clone(),
+        run.clone(),
+    );
     if let Some(root) = root_to_scan {
         language.update(cx, |runtime, cx| {
             runtime.set_root(Some(root.to_path_buf()), cx);
@@ -256,6 +264,9 @@ fn install_project(
         tree.update(cx, |tree, cx| tree.open_folder(root, &scan_project, cx));
         import.update(cx, |import, cx| {
             import.open_project(Some(root.to_path_buf()), &scan_project, cx);
+        });
+        run.update(cx, |run, cx| {
+            run.open_project(Some(root.to_path_buf()), &scan_project, cx);
         });
     }
 

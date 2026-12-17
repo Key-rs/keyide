@@ -9,6 +9,8 @@ mod language;
 mod plugin;
 mod plugins;
 mod project_import;
+mod run;
+mod run_actions;
 mod settings_pages;
 mod theme;
 mod workspace;

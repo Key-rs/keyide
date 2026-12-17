@@ -8,6 +8,7 @@ pub mod layout;
 pub mod locator;
 pub mod panels;
 pub mod persistence;
+pub mod run;
 pub mod skin;
 pub mod structure;
 pub mod targets;
