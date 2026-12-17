@@ -89,9 +89,21 @@ fn settings_entry_menu_copies_clion_entries_icons_shortcuts_and_dismisses(cx: &m
             ("settings-menu-customize-toolbar", "自定义主工具栏"),
         ];
         let mut last_y = f32::MIN;
+        let panel = window.find("settings-entry-menu").bounds();
+        assert!((f32::from(panel.size.width) - 200.).abs() <= 1.);
+        assert!(
+            (f32::from(panel.size.height) - 246.).abs() <= 1.,
+            "CLion 新 UI 弹出菜单高应为 246（2 边框 + 16 上下内边距 + 8×24 行 + 4×9 分隔线），实测 {}",
+            f32::from(panel.size.height)
+        );
         for (id, label) in expected {
             let bounds = window.find(id).bounds();
             assert!(f32::from(bounds.origin.y) > last_y, "{id} 应排在上一项下方");
+            assert!(
+                (f32::from(bounds.size.height) - 24.).abs() <= 1.,
+                "CLion 新 UI 列表行高应为 24，{id} 实测 {}",
+                f32::from(bounds.size.height)
+            );
             last_y = f32::from(bounds.origin.y);
             assert_eq!(window.find(id).label(), Some(label));
         }

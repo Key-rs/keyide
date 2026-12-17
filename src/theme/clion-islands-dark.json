@@ -264,6 +264,7 @@
           "keyide.settings.titlebar-bg": "gray-30",
           "keyide.settings.menu-bg": "gray-30",
           "keyide.settings.menu-border": "gray-40",
+          "keyide.settings.menu-secondary": "gray-80",
           "keyide.settings.border": "gray-30",
           "keyide.settings.input-bg": "gray-10",
           "keyide.settings.input-border": "gray-50",
@@ -279,7 +280,7 @@
           "keyide.settings.text-muted": "gray-100",
           "keyide.settings.icon": "gray-120",
           "keyide.settings.error": "red-100",
-          "_note.settings.p7": "P7 设置窗口：titlebar-bg = gray-30 (#26282C，同 MainToolbar.background) 作自绘标题栏底色；menu-bg = gray-30 / menu-border = gray-40 (#33353B) 对齐 ManyIslandsDark Popup.background -> popup-bg -> gray-30 与 Popup.borderColor -> popup-border -> gray-40，供标题栏齿轮的设置入口菜单；link = blue-100 (#71A1FE，ManyIslandsDark ui.Link.activeForeground -> text-link) 用于总览页子页链接与修改标记（Tree.modifiedItemForeground 同源），link-hover = blue-90 (#538AF9)；row-selected-bg 由 P6.2 的 blue-40 改 blue-50 (#2A4371)：SettingsTreeView 以 ALWAYS_PAINT_SELECTION_AS_FOCUSED 画宽选中条，Tree 默认 selectionBackground = selection-bg-active = blue-50；row-selected-border 仍 blue-60；其余沿用 P6.2 来源。"
+          "_note.settings.p7": "P7 设置窗口：titlebar-bg = gray-30 (#26282C，同 MainToolbar.background) 作自绘标题栏底色；menu-bg = gray-30 / menu-border = gray-40 (#33353B) 对齐 ManyIslandsDark Popup.background -> popup-bg -> gray-30 与 Popup.borderColor -> popup-border -> gray-40，供标题栏齿轮的设置入口菜单；menu-secondary = gray-80 (#73767C) 对齐 *.acceleratorForeground = text-secondary（菜单快捷键/内联状态）；link = blue-100 (#71A1FE，ManyIslandsDark ui.Link.activeForeground -> text-link) 用于总览页子页链接与修改标记（Tree.modifiedItemForeground 同源），link-hover = blue-90 (#538AF9)；row-selected-bg 由 P6.2 的 blue-40 改 blue-50 (#2A4371)：SettingsTreeView 以 ALWAYS_PAINT_SELECTION_AS_FOCUSED 画宽选中条，Tree 默认 selectionBackground = selection-bg-active = blue-50；row-selected-border 仍 blue-60；其余沿用 P6.2 来源。"
         },
         "alt": {
           "_note": "alt 节是设置项 Different tool window background 开启后，对同名叶子键的覆盖值；与窗口焦点无关。ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，全部接上。当前代码已按 PLAN 缺口 14 / 切片 9 改为渲染固定读取 active 档；alt 数据继续解析，等 differentToolwindowBackground 设置接入后再切换。",

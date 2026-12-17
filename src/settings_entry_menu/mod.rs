@@ -19,11 +19,11 @@ use gpui_kit::{
 };
 
 const RUN_ANYTHING_ICON: &[u8] = include_bytes!("../assets/icons/runAnything_dark.svg");
-const GEAR_PLAIN_ICON: &[u8] = include_bytes!("../assets/icons/gearPlain_dark.svg");
+const SETTINGS_ICON: &[u8] = include_bytes!("../assets/icons/settings_dark.svg");
 const STATUS_DISABLED_ICON: &[u8] = include_bytes!("../assets/icons/statusDisabled_dark.svg");
 
 const MENU_WIDTH: Pixels = px(200.0);
-const ITEM_HEIGHT: Pixels = px(28.0);
+const ITEM_HEIGHT: Pixels = px(24.0);
 const MENU_RADIUS: Pixels = px(8.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

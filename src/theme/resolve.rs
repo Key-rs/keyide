@@ -445,6 +445,8 @@ pub struct Settings {
     pub menu_bg: Hsla,
     /// 设置入口弹出菜单描边/分隔线：`Popup.borderColor = popup-border = gray-40`。
     pub menu_border: Hsla,
+    /// 弹出菜单快捷键/状态等弱化文字：`*.acceleratorForeground = text-secondary = gray-80`。
+    pub menu_secondary: Hsla,
     pub border: Hsla,
     pub input_bg: Hsla,
     pub input_border: Hsla,
@@ -477,6 +479,7 @@ impl Settings {
         "keyide.settings.titlebar-bg",
         "keyide.settings.menu-bg",
         "keyide.settings.menu-border",
+        "keyide.settings.menu-secondary",
         "keyide.settings.border",
         "keyide.settings.input-bg",
         "keyide.settings.input-border",
@@ -841,6 +844,7 @@ fn parts(
             titlebar_bg: color_of(&env, &maps, "keyide.settings.titlebar-bg")?,
             menu_bg: color_of(&env, &maps, "keyide.settings.menu-bg")?,
             menu_border: color_of(&env, &maps, "keyide.settings.menu-border")?,
+            menu_secondary: color_of(&env, &maps, "keyide.settings.menu-secondary")?,
             border: color_of(&env, &maps, "keyide.settings.border")?,
             input_bg: color_of(&env, &maps, "keyide.settings.input-bg")?,
             input_border: color_of(&env, &maps, "keyide.settings.input-border")?,
@@ -1094,7 +1098,7 @@ mod tests {
                 "EditorTabs.hoverBackground": "white/9",
                 "EditorTabs.unselectedBlend": "0.7",
                 "EditorTabs.unselectedAlpha": "0.75",
-                "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.titlebar-bg": "#26282C", "keyide.settings.menu-bg": "#26282C", "keyide.settings.menu-border": "#33353B", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#2A4371", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.link": "#71A1FE", "keyide.settings.link-hover": "#538AF9", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
+                "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.titlebar-bg": "#26282C", "keyide.settings.menu-bg": "#26282C", "keyide.settings.menu-border": "#33353B", "keyide.settings.menu-secondary": "#73767C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#2A4371", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.link": "#71A1FE", "keyide.settings.link-hover": "#538AF9", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
               }
             }"##,
         )
@@ -1219,7 +1223,7 @@ mod tests {
         "EditorTabs.inactiveUnderlinedTabBackground": "tab-selected-bg-inactive",
         "EditorTabs.inactiveUnderlinedTabBorderColor": "tab-selected-border-inactive",
         "EditorTabs.hoverBackground": "tab-bg-hovered",
-        "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.titlebar-bg": "#26282C", "keyide.settings.menu-bg": "#26282C", "keyide.settings.menu-border": "#33353B", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#2A4371", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.link": "#71A1FE", "keyide.settings.link-hover": "#538AF9", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
+        "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.titlebar-bg": "#26282C", "keyide.settings.menu-bg": "#26282C", "keyide.settings.menu-border": "#33353B", "keyide.settings.menu-secondary": "#73767C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#2A4371", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.link": "#71A1FE", "keyide.settings.link-hover": "#538AF9", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
       },
       "alt": {
         "ToolWindow.Stripe.background": "main-window-bg-alt"

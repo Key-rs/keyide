@@ -1,6 +1,17 @@
-//! 设置入口菜单渲染（P7.4）：面板、菜单项、图标/快捷键/状态/子菜单箭头与分隔线。
+//! 设置入口菜单渲染（P7.4）：CLion 2026.3 新 UI 列表弹窗的逐像素复刻。
+//!
+//! 尺寸/排版来自 IntelliJ `PopupListElementRenderer` / `PopupUtil` / `JBUI.CurrentTheme.Popup`
+//! 与 CLion 2026.3.1 `ManyIslandsDark.theme.json`：
+//! - 字体：中文环境回退 `Microsoft YaHei UI` 12px（`win.messagebox.font`，非 Inter 13px）；
+//! - 行高 `List.rowHeight = 24`；列表上下 `Popup.Body.*InsetNo* = 8`；
+//! - 选中条：左右内缩 `Popup.Selection.leftRightInset = 8`、圆角 `arc = 8`（直径→半径 4）；
+//! - 内容缩进：图标 16 + `ActionsList.icon.gap - 2 = 4` + 16px 内边距，右侧快捷键/状态对称 16px；
+//! - 快捷键 `MenuItem.acceleratorForeground = text-secondary (gray-80)`，选中态 `text-default (gray-130)`；
+//! - `Backup and Sync… 关闭` 的“关闭”来自 HTML 文本内联（`Popup.mnemonicForeground`，gray-80）；
+//! - 子菜单箭头是 16px `expui` chevron，放在右内边距 0 的 16px 槽内（与选中条右缘齐）；
+//! - 分隔线总高 9（`Popup.separatorInsets = 4,8`，线宽 1，水平缩进 8）。
 
-use gpui_kit::component::{Icon, IconName};
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
@@ -11,6 +22,8 @@ use gpui_kit::{
 use super::*;
 use crate::theme::Settings;
 
+const CHEVRON_RIGHT_ICON: &[u8] = include_bytes!("../assets/icons/chevronRight_dark.svg");
+
 fn render_menu_item(
     item: MenuItem,
     index: usize,
@@ -18,35 +31,36 @@ fn render_menu_item(
     s: &Settings,
     cx: &mut Context<SettingsEntryMenu>,
 ) -> AnyElement {
-    let fg = if selected {
-        s.accent_foreground
-    } else {
-        s.text
-    };
-    let secondary = if selected {
-        s.accent_foreground.opacity(0.85)
-    } else {
-        s.text_muted
-    };
+    let icon_color = if selected { s.text } else { s.icon };
     let icon_slot: AnyElement = match item.icon {
         Some(icon) => {
             let data = match icon {
                 MenuIcon::RunAnything => RUN_ANYTHING_ICON,
-                MenuIcon::Settings => GEAR_PLAIN_ICON,
+                MenuIcon::Settings => SETTINGS_ICON,
                 MenuIcon::SyncDisabled => STATUS_DISABLED_ICON,
             };
             Icon::default()
                 .data(data)
                 .size(px(16.))
-                .text_color(if selected {
-                    s.accent_foreground
-                } else {
-                    s.icon
-                })
+                .text_color(icon_color)
                 .into_any_element()
         }
         None => div().size(px(16.)).into_any_element(),
     };
+    let status = item.status.map(|status| {
+        div()
+            .id(SharedString::from(format!(
+                "settings-menu-status-{}",
+                item.id
+            )))
+            .aria_label(status)
+            .test_support()
+            .flex_none()
+            .text_size(px(12.))
+            .text_color(s.menu_secondary)
+            .child(status)
+            .into_any_element()
+    });
     let right: Option<AnyElement> = if let Some(shortcut) = item.shortcut {
         Some(
             div()
@@ -58,27 +72,8 @@ fn render_menu_item(
                 .test_support()
                 .flex_none()
                 .text_size(px(12.))
-                .text_color(secondary)
+                .text_color(if selected { s.text } else { s.menu_secondary })
                 .child(shortcut)
-                .into_any_element(),
-        )
-    } else if let Some(status) = item.status {
-        Some(
-            div()
-                .id(SharedString::from(format!(
-                    "settings-menu-status-{}",
-                    item.id
-                )))
-                .aria_label(status)
-                .test_support()
-                .flex_none()
-                .text_size(px(12.))
-                .text_color(if selected {
-                    s.accent_foreground.opacity(0.85)
-                } else {
-                    s.text_muted
-                })
-                .child(status)
                 .into_any_element(),
         )
     } else if item.submenu {
@@ -90,13 +85,16 @@ fn render_menu_item(
                 )))
                 .aria_label("子菜单")
                 .test_support()
+                .size(px(16.))
                 .flex_none()
                 .flex()
                 .items_center()
+                .justify_center()
                 .child(
-                    Icon::new(IconName::ChevronRight)
-                        .size(px(14.))
-                        .text_color(fg),
+                    Icon::default()
+                        .data(CHEVRON_RIGHT_ICON)
+                        .size(px(16.))
+                        .text_color(if selected { s.text } else { s.text_muted }),
                 )
                 .into_any_element(),
         )
@@ -108,15 +106,18 @@ fn render_menu_item(
         .aria_label(item.label)
         .test_support()
         .h(ITEM_HEIGHT)
-        .px(px(8.))
+        .mx(px(8.))
+        .pl(px(8.))
+        .pr(px(8.))
+        .when(item.submenu, |this| this.pr(px(0.)))
         .rounded(px(4.))
         .flex()
         .items_center()
-        .gap(px(8.))
+        .gap(px(4.))
         .cursor_pointer()
-        .text_size(px(13.))
+        .text_size(px(12.))
         .font_weight(FontWeight::NORMAL)
-        .text_color(fg)
+        .text_color(s.text)
         .when(selected, |this| this.bg(s.row_selected_bg))
         .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
             if *hovered && this.selected != Some(index) {
@@ -140,9 +141,15 @@ fn render_menu_item(
             div()
                 .flex_1()
                 .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(4.))
                 .whitespace_nowrap()
                 .overflow_hidden()
-                .child(item.label),
+                .text_size(px(12.))
+                .text_color(s.text)
+                .child(item.label)
+                .when_some(status, |this, status| this.child(status)),
         )
         .when_some(right, |this, right| this.child(right))
         .into_any_element()
@@ -195,9 +202,10 @@ impl Render for SettingsEntryMenu {
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down_out(cx.listener(Self::on_mouse_down_out))
             .w(MENU_WIDTH)
-            .p(px(4.))
+            .py(px(8.))
             .flex()
             .flex_col()
+            .font_family("Microsoft YaHei UI")
             .rounded(MENU_RADIUS)
             .bg(s.menu_bg)
             .border_1()
