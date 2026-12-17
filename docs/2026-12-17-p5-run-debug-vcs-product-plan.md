@@ -1,7 +1,7 @@
 # P5 运行/调试/测试 + VCS + 第二产品验证 · 切片计划
 
 日期：2026-12-17
-状态：进行中（PLAN §1.4 P5 的详细切片；范围/验收以 PLAN §1 为准）
+状态：完成（2026-12-17；完成记录见 §5；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -49,3 +49,27 @@
 - **Git 范围**：status/diff/分支名与变更列表 + unified diff 显示，不做 commit 执行、stage/unstage、历史/merge 编辑器；`MergeConflict` 仅解析与单测。Git 命令缺失/非仓库时状态为空并显示原因，不阻塞 UI。
 - **产品边界不改默认外观**：默认 CLion profile 的 logo/Home 标题/插件表/布局保持不变；minimal profile 只作为第二产品验证路径（`KEYIDE_PRODUCT=minimal` 或测试显式选择），品牌替换正式工作仍留发布前。
 - **新增工具窗口**：Run/Debug/Diff/Commit 真实内容面板不进入默认布局（`icon: None` 者靠 action reveal 打开），默认首屏布局不变；仅 Commit 替换既有占位内容（保留面板名/位置/令牌）。
+
+## 5. 完成记录（2026-12-17）
+
+P5 全部完成并按切片提交：
+
+- `902d85b` P5 计划；`1a68241` 平台执行/控制台/进程 + 测试框架；`0591a5f` 产品 `RunRuntime`/Run 面板/动作/键位/标题栏运行按钮；
+- `b6c1a9e` 平台共享 `json_transport` + `debugger`（`DapClient` 纯状态机拆分 `client/requests.rs`、`DapServer` dedicated IO）；`0a620fc` 产品 `DebugRuntime`/断点持久化/Debug 面板/单步动作；
+- `ef77e91` 平台 `vcs`/`diff` 与冲突解析；`6d6bff6` 产品 Git 插件、`VcsRuntime`（单测拆入 `src/vcs/tests.rs` 保持单文件 ≤400）、Commit 与 Diff 面板；
+- `d78e3f0` 产品描述符/`ProductState`、`minimal` 第二产品插件表、标题栏品牌注入与默认布局跳过空侧栏。
+
+实际落地与验收：
+
+1. **运行**：平台 `execution/` 配置/控制台/真实进程；产品 `RunRuntime` 读工程级 `run.configurations`、真实进程 stdout/stderr 入 `ConsoleBuffer`、退出码与状态更新、`stop`/kill。标题栏绿色运行按钮与 `Shift+F10`/`Ctrl+F2` 接线；Run 面板按需 reveal。实机用 `py-demo` 验证：Run 按钮 → Run 面板显示 `Python Demo 已结束 · 退出码 0`、命令行、stdout `total=5`、`进程结束 · 退出码 0`（`.scratch/p5-run-output.png`）；另用 stderr+非零退出配置验证黄色 stderr 行与 `退出码 3`（`.scratch/p5-run-stderr.png`）。
+2. **测试框架**：平台 `test_runner.rs`（套件/用例/状态/结果/事件流/取消/`TestRunner` trait/`TEST_RUNNER_EP`）与 fake runner 单测完成；按计划不新增独立测试 UI，产品运行入口留后续接线。
+3. **调试**：平台 `json_transport` + `debugger/`（DAP 状态机、请求转换、事件、server 进程与关闭/缺失降级）；产品 `DebugRuntime`、`DebugBreakpoints`（`debug.breakpoints`）、`debug.adapter`/`KEYIDE_DAP_SERVER`、Debug 面板与断点/单步动作。实机验证因本机 CLion GDB 17.2 不支持 rustc MSVC PDB 符号（`info sources` 为空）且无 DWARF 原生工具链，使用真实 DAP over stdio 的 Python 适配器夹具：标题栏调试按钮命中 `main.py:8` 断点（Debug 面板显示 `Python Demo 已暂停 · breakpoint · 线程 1`、帧 `main main.py:8`、Locals `x=2 y=3`），`F8` 单步到 `main.py:9` 且 `result=5`，`F5` 继续至 `调试结束：Python Demo`（`.scratch/p5-debug-*.png`）。
+4. **VCS/Git/差异**：平台 `vcs.rs` + `diff.rs`（unified diff 与冲突标记解析及单测）；产品 `GitVcs` 插件（`git status --porcelain=v1 -b` / `git diff --no-color -- <file>`，`KEYIDE_GIT` 可覆盖）、`VcsRuntime`（后台刷新、选中文件取 diff）、Commit 面板真实分支/变更列表、Diff 面板渲染 unified diff；真实 git 仓库验证 `Git · master · 2 项变更`、`M README.md`、`? notes.txt`、点选后 Diff 面板显示 `@@ -1,2 +1,3 @@` 与绿色新增行（`.scratch/p5-git-*.png`）。
+5. **产品边界与 minimal**：`src/product.rs`（`ProductProfile`/`CLION`/`MINIMAL`/`ProductState`）、`plugins/minimal.rs`、`app::bootstrap_for` 按 `profile.plugins` 装载、标题栏 logo/Home 标题与原生窗口标题读产品全局；`minimal` 独立插件表仅真实项目树 + 通知面板（+核心 editor），不加载 platform/cmake/git/terminal/vcs-github 单元。测试覆盖默认产品 logo 字节/Home 标题/插件表不变、默认 13 面板注册表不变、minimal 产品仅 3 块面板、标题栏 minimal logo/Home 标题、真实文件夹打开并编辑；实机以 `KEYIDE_PRODUCT=minimal` 启动：原生标题 `Keyide Minimal`、自绘蓝白 logo、左/右竖条仅项目/通知、真实树打开 `hello.py`/`README.md` 双标签可编辑、通知面板可 reveal（`.scratch/p5-minimal-*.png`）。
+6. **质量门禁**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿；最终 **平台 151 + 根包 239 = 390 passed**。
+
+已知边界/取舍：
+
+- 实机调试适配器为真实 DAP over stdio 的 Python 夹具，不是 GDB；产品默认仍探测 `gdb --interpreter=dap`，可用 `debug.adapter` 或 `KEYIDE_DAP_SERVER` 覆盖。
+- Test Runner 仅平台框架与单测，未接独立测试 UI；Git 只做状态/分支/变更/unified diff，不做 commit/stage/历史/merge 编辑器；`MergeConflict` 仅解析模型。
+- GPUI 测试 scheduler 的 `spawn_dedicated` 是协作式任务，真实阻塞进程/DAP IO 不进入 `#[gpui_kit::test]`；真实运行/调试/差异/最小产品均以实机窗口验证。

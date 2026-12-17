@@ -41,6 +41,12 @@ crates/keyide-platform/src/
   ├─ project_model/   P4 工程模型：types.rs（Module/ModuleKind/ContentRoot/SourceRoot/Library/Sdk/OrderEntry/ProjectModelSnapshot）、
   │                   index.rs（ProjectFileIndex 按路径反查 Module/内容根/源码根/排除）、mod.rs（ProjectModel Project 级服务 + PROJECT_MODEL_CHANGED Topic）
   ├─ external_system/ P4 外部构建系统导入接口：ExternalProjectSystem trait、ImportOptions/ImportRequest/ImportResult/ImportError、EXTERNAL_SYSTEM_EP、contribute/systems/detect（平台不点名 CMake）
+  ├─ execution/      P5 执行框架：config.rs（RunConfiguration/RunConfigurationList serde 往返）、console.rs（ConsoleBuffer 有界控制台/OutputStream）、process.rs（ProcessHandle 真实子进程：CREATE_NO_WINDOW、stdout/stderr/wait 三路 dedicated 任务、ProcessEvent 流、kill/Drop）
+  ├─ test_runner.rs  P5 测试框架：TestCase/TestSuite/TestStatus/TestResult/TestEvent/TestRunSummary/TestRunner trait + TEST_RUNNER_EP + contribute/runners（结果事件流与取消）
+  ├─ json_transport.rs P5 共享 JSON 消息 framing：Content-Length 编解码（LSP 与 DAP 协议层复用）
+  ├─ debugger/       P5 DAP 调试：types.rs（中性 DebugAdapterConfig/DebugLaunchConfig/Breakpoint/StackFrame/Scope/Variable/DebugEvent/DebugError）、client.rs + client/requests.rs（DapClient 纯状态机与中性请求转换）、server.rs（DapServer 适配器子进程 dedicated writer/reader/stderr）、tests.rs
+  ├─ diff.rs         P5 统一差异模型：UnifiedDiff/FileDiff/Hunk/DiffLine 解析 + parse_merge_conflicts 冲突标记解析
+  ├─ vcs.rs          P5 版本控制抽象：FileStatus/VcsChange/VcsChangeList/VcsError、VcsProvider trait、VCS_EP + contribute/providers/detect
   └─ language/        语言层（P3）：FileType→语言→语法/服务器描述符 + 中性 LanguageService + Tree-sitter + LSP 适配器
       ├─ mod.rs       公开导出（只导出中性类型与 LSP 适配器入口，不导出 lsp_types）
       ├─ descriptor.rs LanguageDescriptor（id/name/file_types/syntax_language/server）与 LanguageServerConfig
@@ -53,19 +59,21 @@ crates/keyide-platform/src/
                        service.rs（LspLanguageService 实现 LanguageService）、server.rs（子进程 spawn + 三条 dedicated 阻塞 IO 任务 + shutdown/Drop kill）
 
 main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文件夹、application().with_assets(gpui_kit::assets::Assets)、调 app::launch、开窗口。不写业务。
-  └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、内置+额外插件装载、Registry 投影）、
-                 action 注册、keymap、生命周期钩子。生产入口 launch（CLI > KEYIDE_PROJECT_DIR > 上次文件夹 > cwd）；
-                 测试/假插件入口 init / init_with_plugins / init_with_folder_in（显式配置目录隔离）。
+  └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、按活动产品 `profile.plugins` 装载内置+额外插件、Registry 投影）、ProductState 安装、action 注册、keymap、生命周期钩子。生产入口 launch（CLI > KEYIDE_PROJECT_DIR > 上次文件夹 > cwd）；测试/假插件入口 init / init_with_plugins / init_with_folder_in / init_with_folder_in_product（显式配置目录与产品隔离）。
       ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问 + replace_project 切换并 dispose 旧工程；平台库不依赖 GPUI Global）。
-      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>`、`Entity<LanguageRuntime>` 与 `Entity<ProjectImportState>`，面板 observe 重绘。
+      ├─ product.rs    P5 产品边界：`ProductProfile { id, display_name, home_title, logo, plugins }`、`CLION`/`MINIMAL` 描述符与 `KEYIDE_PRODUCT=minimal` 选择、`MINIMAL_LOGO` 自绘内联 SVG、`ProductState` Global + `install/current`。
+      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>`、`Entity<LanguageRuntime>`、`Entity<ProjectImportState>` 与 P5 的 `Entity<RunRuntime>`/`Entity<DebugRuntime>`/`Entity<VcsRuntime>`，面板 observe 重绘。
       ├─ editor_session.rs 编辑区多标签会话：每标签平台 `Document` + `Entity<EditorState>` + 语言描述符/语法快照/全文版本 + 可选 `Arc<dyn LanguageService>`；`InputEvent::Change` 同步文本/脏/语法快照并触发 didChange；打开时装高亮器、provider 并缓存 didOpen；关闭发 didClose；`apply_diagnostics` 写 `DiagnosticSet`，`jump_to_location` 跨文件定位选区。
       ├─ project_import.rs 外部构建导入编排（P4）：`ProjectImportState` Entity；检测 `EXTERNAL_SYSTEM_EP`、读工程级 `ImportOptions`（key `external.import.options`）、`TaskService` 后台导入 + Readiness `Importing` guard、写 `ProjectModel` 服务/刷新树/通知 `LanguageRuntime`、失败降级回文件夹树。
+      ├─ run.rs        P5 运行运行时：`RunRuntime` Entity；读 Project settings `run.configurations`、`start_active` 按配置 spawn 真实进程、消费 `ProcessEvent` 写 `ConsoleBuffer`/更新 `RunStatus`（含退出码）、`stop`、`save_configurations`/`activate_configuration`。
+      ├─ debug/        P5 调试运行时：mod.rs（`DebugRuntime` Entity/`DebugStatus`/`DebugBreakpoints`，key `debug.adapter` 与 `KEYIDE_DAP_SERVER` 覆盖命令）、breakpoints.rs（按文件持久化 1 基行号，key `debug.breakpoints`）、session.rs（initialize→launch→setBreakpoints/configurationDone、停止时刷新线程/栈帧/作用域/变量、单步/继续/输出/结束清理）、tests.rs。
+      ├─ vcs.rs        P5 版本控制运行时：`VcsRuntime` Entity；检测 `VCS_EP` 提供者、`TaskService` 后台刷新状态/分支/变更、`select_file` 获取 unified diff 并解析为 `UnifiedDiff`、失败/非仓库空闲降级。
       ├─ language/      产品语言适配层：mod.rs（注册表查询/初始语法快照/UTF-16↔字节↔标量列换算）、highlighter.rs（平台 SyntaxSnapshot→gpui-kit InputHighlighter seam）、providers.rs（gpui-kit completion/hover/definition/showDocument seam + 中性诊断→编辑器诊断）、runtime.rs（LanguageRuntime Entity：按语言懒启 LSP 服务器、消费事件、失败降级、Readiness Indexing guard、c/cpp 追加 `--compile-commands-dir`）。
       ├─ file_tree.rs  真实文件树状态：根目录扫描走 `TaskService::spawn_with_completion` + `ReadinessGuard`（Importing→Ready），子目录懒加载、选择/展开/刷新、`visible_rows()`；有工程模型时按 Module/内容根分组（`set_project_model`/`toggle_module`），空模型保持文件夹树。
       ├─ workspace_actions.rs 工作区领域动作：`OpenFolderAction`（原生文件夹选择器/切换工程）、`SaveAllAction`（Ctrl+S/全部保存）。
       ├─ settings_pages.rs 产品侧设置页扩展点 SETTINGS_PAGE_EP（P1 元数据；设置 UI 后续切片消费）。
       ├─ plugin/        产品侧工具窗口扩展点 TOOL_WINDOW_EP + Registry 投影（平台 ExtensionPoint 的消费者；不认识具体面板）。
-      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表；cmake.rs 贡献 `CMakeSystem`（ExternalProjectSystem）+ parser.rs/lexer.rs 轻量 CMakeLists 解析 + 真实 cmake 配置生成 compile_commands（`KEYIDE_CMAKE` 可覆盖命令）。
+      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake / git，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表（CLion 参考产品）；cmake.rs 贡献 `CMakeSystem`（ExternalProjectSystem）+ parser.rs/lexer.rs 轻量 CMakeLists 解析 + 真实 cmake 配置生成 compile_commands（`KEYIDE_CMAKE` 可覆盖命令）；git.rs 贡献 `GitVcs`（`git status --porcelain=v1 -b`/`git diff --no-color`，`KEYIDE_GIT` 可覆盖命令）+ Diff 面板（icon None）；minimal.rs 是第二产品的独立单元（真实项目树 + 通知面板，自绘内联竖条图标），不进入 BUILTIN_PLUGINS。
       ├─ theme/         设计令牌层：尺寸与颜色的唯一数值来源，任何层都可以引用它。
       │   ├─ mod.rs      `IdeTheme` 结构 + gpui `Global` + 取值入口 `theme(cx)`、`stripe(cx, window_active)`、`chrome(cx, window_active)`。不认识文件，不认识 view。
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
@@ -90,6 +98,10 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
               ├─ mod.rs          子模块聚合 + 本层对外的 Action 定义（FocusToolWindow）与点击语义判定。
               ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识。
               ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry。
+              ├─ run.rs          真实 Run 面板（P5）：观察 `RunRuntime` 显示活动配置名/状态/退出码与控制台输出行（stdout/stderr/system 分色）。
+              ├─ debug.rs        真实 Debug 面板（P5）：观察 `DebugRuntime` 显示调试状态/断点列表/线程栈帧/作用域与变量/输出。
+              ├─ commit.rs       真实 Commit 面板（P5）：观察 `VcsRuntime` 显示提供者/分支/变更列表，选中行发 `ShowDiffAction` 并触发 `select_file`。
+              ├─ diff.rs         真实 Diff 面板（P5）：观察 `VcsRuntime` 渲染选中文件 `UnifiedDiff`（文件/hunk/上下文/增删行分色）。
               ├─ locator.rs      按实时布局反查 panel_name → PanelId，以及把某块面板重新显示出来。
               ├─ structure.rs    真实 Structure 面板：读活动标签语法快照的 `outline_rows()`，点击行把光标定位到符号起点。
               ├─ targets.rs      真实 Targets 面板（P4）：观察 `ProjectImportState`，显示导入状态/警告、构建系统、编译数据库路径与 Module 目标/依赖。
@@ -109,6 +121,9 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
 - 后台任务统一走 `TaskService`（`Application::tasks()`）：前台持有 Entity 与 `TaskHandle`，后台 `background_spawn` 只收 `Send` 数据/快照并返回数据，不碰 Entity；取消用 `CancelToken` + generation，进度用 `ProgressReporter` 最新快照（不逐项发事件），工程就绪用 `Project::readiness()`。禁止自建 `std::thread` 池或引 tokio/rayon；只有线程亲和/阻塞调用才用 `background_executor().dedicated()`。
 - **语言服务边界（P3）**：LSP 协议类型（`lsp_types`）不得进入平台公开 API、插件 API、UI 与 `editor_session.rs`；只允许出现在平台 `language/lsp/{convert,capabilities,client,documents,incoming,service}.rs` 的内部转换层，以及产品 `src/language/providers.rs`（gpui-kit provider trait 的 seam）。UI/插件/编辑器会话只消费 `keyide_platform::language` 的中性类型。Tree-sitter 归平台 `language::syntax`；产品 `PlatformHighlighter` 只消费平台 `SyntaxSnapshot`，不启用 gpui-kit 内置 tree-sitter highlighter。
 - **语言服务器生命周期**：进程阻塞 IO 只经 `LspServer::spawn` 的 dedicated 任务（当前 registry gpui 0.3.0 经 `scheduler_executor().spawn_dedicated`）；`LanguageRuntime` 每个（工程，语言）一个槽位，启动/初始化期持 `ReadinessKind::Indexing` guard，进入 Running/Failed/Stopped 或槽位销毁时释放；服务器启动失败只向首次打开该语言的文件返回 `Err` 触发一次通知，后续静默降级为仅语法高亮。服务器命令可由 `KEYIDE_LANGUAGE_SERVER_<LANGUAGE_ID大写>` 覆盖。
+- **运行/测试/调试边界（P5）**：平台 `execution`/`test_runner`/`debugger` 只产出中性类型与状态机；产品 `RunRuntime`/`DebugRuntime`（`workspace_session.rs` 实体）消费事件并驱动 Run/Debug 面板。进程/DAP 阻塞 IO 一律走 GPUI dedicated 任务；禁止在 `#[gpui_kit::test]` 里等待真实阻塞进程/DAP IO（TestScheduler 的 dedicated 是协作式本地任务，会挂起），平台单测只覆盖配置/控制台/缺失程序/缺失适配器与 fake transport，真实运行/调试走实机验证。工程级持久化 key：`run.configurations`（RunConfigurationList）、`debug.adapter`（DebugAdapterConfig）、`debug.breakpoints`（按文件 1 基行号）；命令覆盖：`KEYIDE_DAP_SERVER`（适配器命令）、`KEYIDE_GIT`（git 命令）。Run/Debug/Diff 面板 `icon: None`，仅由动作 `reveal` 打开，不占竖条和默认布局；标题栏运行/调试按钮只派发 `RunActiveConfigAction`/`DebugActiveAction`。
+- **VCS/差异边界（P5）**：`VcsProvider: Send + Sync` 是平台唯一版本控制抽象（`VCS_EP` Application 级）；Git CLI 细节只住产品 `plugins/git.rs`（`status --porcelain=v1 -b` / `diff --no-color -- <file>`），不引入 git 库依赖；`diff.rs` 只做文本解析（unified diff 与冲突标记），不读写文件/不认识 Git。`VcsRuntime` 以 `TaskService` 后台刷新，缺失 git/非仓库降级为空状态+可见说明；本轮不做 commit 执行、stage/unstage、历史/merge 编辑器。
+- **产品与品牌边界（P5）**：启动产品由 `product::active()` 选择（默认 `CLION`，`KEYIDE_PRODUCT=minimal` 或测试显式传 `&MINIMAL` 选第二产品）；`app::bootstrap_for` 按 `profile.plugins` 装载插件、声明扩展点并安装 `ProductState` Global。标题栏 logo/Home 标题与原生窗口标题只读 `ProductState`/产品描述符，不在核心控件里按产品名分支；默认 CLion 的 logo 字节、Home 标题与 `BUILTIN_PLUGINS` 表保持不变。`minimal` 用独立插件表（仅真实项目树 + 通知面板；核心 editor 仍由 `PluginId("core")` 直接贡献），不加载 platform/cmake/git/terminal/vcs-github 单元；默认布局遇到该侧没有任何已注册默认面板时跳过空停靠区，CLion 三侧均非空不受影响。
 - 设置/状态持久化优先 `SettingsStore`；路径解析统一 `keyide_platform::paths`（显式环境变量 > APPDATA / XDG/HOME > `.keyide`），产品层不再复制环境变量链。
 - Action 定义在**触发它的领域层**，不放进 `app.rs`：`app.rs` 只做绑定，`workspace.rs` 与 `chrome/` 只消费。
   同一个 Action 允许多个入口（快捷键与竖条按钮），但处理逻辑只写一处。
@@ -287,3 +302,7 @@ cargo test
 | 2026-12-17 | 工程模型归平台（`project_model` 服务 + Topic）、构建导入用 `EXTERNAL_SYSTEM_EP` 抽象、CMake 细节只住产品 `plugins/cmake` | 平台核心不点名 CMake/Gradle；模型快照中性可测；换构建系统或第二产品只换插件贡献；Project View 与 clangd 只消费模型/编译数据库，不改平台核心 |
 | 2026-12-17 | CMake 导入 = 轻量 CMakeLists 声明解析（Module/源码根/依赖）+ 真实 `cmake` 配置生成 `compile_commands.json`；缺工具保留解析模型并警告、配置失败降级文件夹树 | 完整 CMake 解释器不在 P4 范围；编译数据库必须由真实 cmake 生成才可靠；解析模型服务 Project View/目标列表，失败不能拖垮编辑器 |
 | 2026-12-17 | 工程级导入选项持久化在 Project settings key `external.import.options`（`ImportOptions` JSON）；设置变更经 `ProjectImportState::update_options` 触发重新导入 | 工程级设置跟工程走（config/projects/<name>/settings），重启可恢复；为后续 CMake 设置页 UI 留单一入口 |
+| 2026-12-17 | P5 运行：平台 `execution` 定义配置/控制台/真实进程；产品 `RunRuntime` 消费 `ProcessEvent` 写控制台与状态 | 子进程 stdout/stderr/wait 三路都走 dedicated 任务，wait 用短轮询 `try_wait` 便于 stop 拿锁 kill；避免在 GPUI test scheduler 中等待真实阻塞 IO（会挂起），平台单测只覆盖配置/缺失程序，真实进程由实机 Run 按钮验证（stdout/stderr/非零退出码） |
+| 2026-12-17 | P5 调试：共享 `json_transport` framing；`DapClient` 纯状态机 + `DapServer` 真实子进程；产品 `DebugRuntime` 走 `initialize→launch→setBreakpoints/configurationDone→stopped 刷新` | LSP 的 `protocol` 仅 re-export 保持公开 API；DAP 只覆盖核心请求/事件，反向请求回复失败；阻塞读写走 dedicated；`debug.breakpoints` 按文件持久化 1 基行号，适配器配置 `debug.adapter` 可被 `KEYIDE_DAP_SERVER` 覆盖命令；本机 GDB 17.2 读不了 MSVC PDB，实机用真实 DAP over stdio 的 Python 适配器夹具 |
+| 2026-12-17 | P5 VCS：平台只留 `VcsProvider`/`VCS_EP`/`UnifiedDiff` 解析；Git CLI 细节只住 `plugins/git.rs`，`KEYIDE_GIT` 覆盖命令 | 平台核心不依赖 git 库或 CLI；`VcsRuntime` 在 `TaskService` 后台刷新，非仓库/缺 git 降级为空状态；Commit 面板显示真实分支与变更、点选后 Diff 面板显示 unified diff；`MergeConflict` 仅解析与单测，不做 commit/stage/历史/merge 编辑器 |
+| 2026-12-17 | P5 产品边界：`ProductProfile` + `ProductState` Global；`KEYIDE_PRODUCT=minimal` 显式选第二产品，测试可传 `&MINIMAL`；标题栏 logo/Home 标题/原生窗口标题均读产品描述符，不按产品名写分支 | 默认 CLion 的 logo 字节、Home 标题与内置插件表原样保留；`minimal` 独立插件表只装真实项目树 + 通知面板（+核心 editor），不加载 CLion/CMake 专属单元；默认布局跳过无已注册默认面板的侧栏，避免最小产品出现空白停靠区，CLion 不受影响 |
