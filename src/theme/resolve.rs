@@ -439,6 +439,8 @@ pub struct Settings {
     pub sidebar_bg: Hsla,
     pub content_bg: Hsla,
     pub footer_bg: Hsla,
+    /// 自绘窗口标题栏底色：ManyIslandsDark `MainToolbar.background = gray-30`。
+    pub titlebar_bg: Hsla,
     pub border: Hsla,
     pub input_bg: Hsla,
     pub input_border: Hsla,
@@ -448,6 +450,10 @@ pub struct Settings {
     pub accent: Hsla,
     pub accent_hover: Hsla,
     pub accent_foreground: Hsla,
+    /// 总览页子页链接与修改标记：ManyIslandsDark `text-link = blue-100`。
+    pub link: Hsla,
+    /// 链接 hover：`blue-90`。
+    pub link_hover: Hsla,
     pub text: Hsla,
     pub text_muted: Hsla,
     pub icon: Hsla,
@@ -464,6 +470,7 @@ impl Settings {
         "keyide.settings.sidebar-bg",
         "keyide.settings.content-bg",
         "keyide.settings.footer-bg",
+        "keyide.settings.titlebar-bg",
         "keyide.settings.border",
         "keyide.settings.input-bg",
         "keyide.settings.input-border",
@@ -473,6 +480,8 @@ impl Settings {
         "keyide.settings.accent",
         "keyide.settings.accent-hover",
         "keyide.settings.accent-foreground",
+        "keyide.settings.link",
+        "keyide.settings.link-hover",
         "keyide.settings.text",
         "keyide.settings.text-muted",
         "keyide.settings.icon",
@@ -823,6 +832,7 @@ fn parts(
             sidebar_bg: color_of(&env, &maps, "keyide.settings.sidebar-bg")?,
             content_bg: color_of(&env, &maps, "keyide.settings.content-bg")?,
             footer_bg: color_of(&env, &maps, "keyide.settings.footer-bg")?,
+            titlebar_bg: color_of(&env, &maps, "keyide.settings.titlebar-bg")?,
             border: color_of(&env, &maps, "keyide.settings.border")?,
             input_bg: color_of(&env, &maps, "keyide.settings.input-bg")?,
             input_border: color_of(&env, &maps, "keyide.settings.input-border")?,
@@ -832,6 +842,8 @@ fn parts(
             accent: color_of(&env, &maps, "keyide.settings.accent")?,
             accent_hover: color_of(&env, &maps, "keyide.settings.accent-hover")?,
             accent_foreground: color_of(&env, &maps, "keyide.settings.accent-foreground")?,
+            link: color_of(&env, &maps, "keyide.settings.link")?,
+            link_hover: color_of(&env, &maps, "keyide.settings.link-hover")?,
             text: color_of(&env, &maps, "keyide.settings.text")?,
             text_muted: color_of(&env, &maps, "keyide.settings.text-muted")?,
             icon: color_of(&env, &maps, "keyide.settings.icon")?,
@@ -1074,7 +1086,7 @@ mod tests {
                 "EditorTabs.hoverBackground": "white/9",
                 "EditorTabs.unselectedBlend": "0.7",
                 "EditorTabs.unselectedAlpha": "0.75",
-                "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#233558", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
+                "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.titlebar-bg": "#26282C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#2A4371", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.link": "#71A1FE", "keyide.settings.link-hover": "#538AF9", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
               }
             }"##,
         )
@@ -1199,7 +1211,7 @@ mod tests {
         "EditorTabs.inactiveUnderlinedTabBackground": "tab-selected-bg-inactive",
         "EditorTabs.inactiveUnderlinedTabBorderColor": "tab-selected-border-inactive",
         "EditorTabs.hoverBackground": "tab-bg-hovered",
-        "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#233558", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
+        "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.titlebar-bg": "#26282C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#2A4371", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.link": "#71A1FE", "keyide.settings.link-hover": "#538AF9", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
       },
       "alt": {
         "ToolWindow.Stripe.background": "main-window-bg-alt"

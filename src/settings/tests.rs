@@ -1,12 +1,10 @@
-//! 设置 UI 测试（P6.2）：对话框几何/页面切换/插件页、搜索、表单持久化与校验错误。
+//! 设置窗口测试（P7.1/P7.2）：独立窗口、完整分类树、总览链接、搜索、历史/
+//! 侧栏/pin/帮助、持久化与校验。
 
 use super::*;
-use gpui_kit::TestAppContext;
 use gpui_kit::component::input::InputState;
-use gpui_kit::px;
 use gpui_kit::test::TestWindowExt as _;
-use keyide_platform::debugger::DebugAdapterConfig;
-use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
+use gpui_kit::{AnyWindowHandle, Bounds, TestAppContext, px, size};
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use std::path::PathBuf;
 
@@ -40,11 +38,26 @@ fn set_input(window: &mut Window, cx: &mut gpui_kit::App, input: &Entity<InputSt
     input.update(cx, |input, cx| input.set_value(text, window, cx));
 }
 
+fn open_settings_window(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWindowHandle {
+    cx.update_window(main, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("titlebar-settings", cx);
+    })
+    .expect("点击标题栏齿轮");
+    cx.run_until_parked();
+    let windows = cx.windows();
+    assert_eq!(windows.len(), 2, "应打开且仅打开一个设置窗口");
+    windows
+        .into_iter()
+        .find(|handle| *handle != main)
+        .expect("设置窗口句柄")
+}
+
 #[gpui_kit::test]
-fn settings_dialog_opens_from_the_titlebar_gear_with_clion_geometry_and_plugin_pages(
+fn settings_window_opens_from_gear_with_clion_tree_overview_navigation_and_sidebar(
     cx: &mut TestAppContext,
 ) {
-    let (root, config) = temp_base("dialog");
+    let (root, config) = temp_base("window");
     cx.update(|cx| {
         cx.set_reduce_motion(true);
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[&FakeSettingsPlugin])
@@ -63,246 +76,191 @@ fn settings_dialog_opens_from_the_titlebar_gear_with_clion_geometry_and_plugin_p
             crate::action::keymap::shortcut_text("ShowSettings"),
             Some("Ctrl+Alt+S".into())
         );
+        let s = crate::theme::settings(cx);
+        let options = settings_window_options(
+            Bounds {
+                origin: gpui_kit::point(px(0.), px(0.)),
+                size: size(px(1384.), px(992.)),
+            },
+            window_title().to_string(),
+            s,
+        );
+        let titlebar = options.titlebar.expect("标题栏选项");
+        assert_eq!(titlebar.title.as_deref(), Some("设置 - keyide"));
+        assert!(titlebar.appears_transparent, "自绘标题栏并隐藏原生标题栏");
+        assert!(options.app_owns_titlebar_drag, "标题栏自持拖动");
+        assert_eq!(options.kind, WindowKind::Dialog);
+        assert_eq!(options.window_min_size, Some(size(px(900.), px(700.))));
+        let Some(WindowBounds::Windowed(bounds)) = options.window_bounds else {
+            panic!("窗口应为 Windowed 边界");
+        };
+        assert_eq!(bounds.size, size(px(1040.), px(700.)));
     });
-    let window = cx
-        .open_window(gpui_kit::size(px(1384.), px(992.)), |window, cx| {
+
+    let main: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(992.)), |window, cx| {
             let view = cx.new(|cx| crate::workspace::Workspace::new(window, cx));
             gpui_kit::base::Root::new(view, window, cx)
         })
         .into();
-    cx.update_window(window, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("titlebar-settings", cx);
-    })
-    .expect("点击标题栏齿轮");
+    let settings_handle = open_settings_window(cx, main);
 
-    cx.update_window(window, |_, window, cx| {
+    cx.update_window(settings_handle, |_, window, cx| {
         window.render_frame(cx);
-        let root = window.find("settings-root").bounds();
+        let root_bounds = window.find("settings-root").bounds();
         assert!(
-            (f32::from(root.size.width) - 1040.).abs() <= 2.,
-            "设置对话框宽 1040，实测 {}",
-            f32::from(root.size.width)
+            (f32::from(root_bounds.size.width) - 1040.).abs() <= 2.,
+            "设置窗口宽 1040，实测 {}",
+            f32::from(root_bounds.size.width)
         );
         assert!(
-            (f32::from(root.size.height) - 700.).abs() <= 2.,
-            "设置对话框高 700，实测 {}",
-            f32::from(root.size.height)
+            (f32::from(root_bounds.size.height) - 700.).abs() <= 2.,
+            "设置窗口高 700，实测 {}",
+            f32::from(root_bounds.size.height)
         );
-        let sidebar = window.find("settings-sidebar").bounds();
-        assert!((f32::from(sidebar.size.width) - 260.).abs() <= 1.);
-        let footer = window.find("settings-footer").bounds();
-        assert!((f32::from(footer.size.height) - 56.).abs() <= 1.);
+        assert!(
+            (f32::from(window.find("settings-sidebar").bounds().size.width) - 260.).abs() <= 1.
+        );
+        assert!((f32::from(window.find("settings-footer").bounds().size.height) - 56.).abs() <= 1.);
+        assert_eq!(
+            window.find("settings-window-title").label(),
+            Some("设置 - keyide")
+        );
         assert_eq!(window.find("settings-title").label(), Some("运行配置"));
-        for page in ["run", "debug", "test", "plugin:fake.settings"] {
+        for id in [
+            "group.appearance",
+            "keymap",
+            "group.editor",
+            "plugins",
+            "vcs",
+            "group.build",
+            "group.language",
+            "group.mcp",
+            "group.tools",
+            "backup-sync",
+            "advanced-settings",
+            "group.other",
+        ] {
             assert!(
-                window.try_find(format!("settings-page-{page}")).is_some(),
-                "侧栏缺设置页 {page}"
+                window.try_find(format!("settings-page-{id}")).is_some(),
+                "根分类缺少 {id}"
             );
         }
         assert_eq!(
-            window.find("settings-page-plugin:fake.settings").label(),
-            Some("假插件设置")
+            window.find("settings-page-group.appearance").label(),
+            Some("外观与行为")
         );
+        assert!(
+            window.try_find("settings-page-run").is_some(),
+            "默认展开构建组并选中运行配置"
+        );
+        assert_eq!(window.find("settings-title").label(), Some("运行配置"));
 
-        window.click("settings-page-debug", cx);
+        // 点击分组行：显示总览；链接跳到子页并写历史；后退/前进往返。
+        window.click("settings-page-group.appearance", cx);
         window.render_frame(cx);
-        assert_eq!(window.find("settings-title").label(), Some("调试适配器"));
-        window.click("settings-page-plugin:fake.settings", cx);
+        assert_eq!(window.find("settings-title").label(), Some("外观与行为"));
+        assert!(
+            window
+                .find("settings-overview-description")
+                .label()
+                .is_some_and(|text| text.contains("自定义 IDE 外观与行为"))
+        );
+        assert!(window.try_find("settings-link-look-feel").is_some());
+        window.click("settings-link-look-feel", cx);
         window.render_frame(cx);
-        assert_eq!(window.find("settings-title").label(), Some("假插件设置"));
+        assert_eq!(window.find("settings-title").label(), Some("外观"));
+        assert!(window.try_find("settings-page-look-feel").is_some());
+        window.click("settings-back", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("外观与行为"));
+        window.click("settings-forward", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("外观"));
 
-        window.click("settings-cancel", cx);
+        // 展开箭头不改变当前页；版本控制总览列出 12 个子页链接。
+        window.click("settings-toggle-vcs", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("外观"));
+        assert!(window.try_find("settings-page-vcs.commit").is_some());
+        window.click("settings-page-vcs", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("版本控制"));
+        assert_eq!(
+            window.find("settings-overview-description").label(),
+            Some("配置与项目中使用的版本控制相关的设置")
+        );
+        for (id, title) in [
+            ("vcs.commit", "提交"),
+            ("vcs.shelf", "搁置"),
+            ("vcs.file-status-colors", "文件状态颜色"),
+            ("vcs.log", "日志"),
+            ("vcs.changelist", "更改列表"),
+            ("vcs.mapping", "目录映射"),
+            ("vcs.confirmation", "确认"),
+            ("vcs.issue-navigation", "问题导航"),
+            ("vcs.git", "Git"),
+            ("vcs.github", "GitHub"),
+            ("vcs.gitlab", "GitLab"),
+            ("vcs.perforce", "Perforce"),
+        ] {
+            assert_eq!(
+                window.find(format!("settings-link-{id}")).label(),
+                Some(title)
+            );
+        }
+        window.click("settings-link-vcs.log", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("日志"));
+        assert!(window.try_find("settings-placeholder-vcs.log").is_some());
+        assert!(window.try_find("settings-placeholder-card").is_some());
+
+        // 侧栏切换、pin 占位、帮助占位。
+        window.click("settings-sidebar-toggle", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-sidebar").is_none());
+        window.click("settings-sidebar-toggle", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-sidebar").is_some());
+        assert_eq!(window.find("settings-pin").label(), Some("固定设置窗口"));
+        window.click("settings-pin", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-pin").label(), Some("取消固定"));
+        window.click("settings-help", cx);
         window.render_frame(cx);
         assert!(
-            window.try_find("settings-root").is_none(),
-            "取消应关闭设置对话框"
+            window
+                .find("settings-message")
+                .label()
+                .is_some_and(|text| text.contains("帮助"))
         );
+
+        // 再次触发入口只激活已有窗口（单实例）。
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-root").is_some());
     })
-    .expect("检查设置对话框");
+    .expect("检查设置窗口");
+
+    cx.update_window(main, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("titlebar-settings", cx);
+    })
+    .expect("再次点击齿轮");
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 2, "不应打开第二个设置窗口");
+
+    cx.update_window(settings_handle, |_, window, cx| {
+        window.click("settings-cancel", cx);
+    })
+    .expect("取消关闭设置窗口");
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1, "取消后只保留主窗口");
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
 
 #[gpui_kit::test]
-fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContext) {
-    let (root, config) = temp_base("apply");
-    cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
-    });
-    cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
-    project
-        .settings()
-        .save_json(
-            RUN_CONFIGURATIONS_KEY,
-            &RunConfigurationList {
-                configurations: vec![
-                    RunConfiguration::new("demo", "Demo", "python")
-                        .with_args(["main.py"])
-                        .with_working_directory("work")
-                        .with_env([("ORIGINAL", "1")]),
-                ],
-                active: Some("demo".into()),
-            },
-        )
-        .expect("预置运行配置");
-    project
-        .settings()
-        .save_json(
-            DEBUG_ADAPTER_KEY,
-            &DebugAdapterConfig::new("lldb-dap").with_args(["--old"]),
-        )
-        .expect("预置调试适配器");
-    project
-        .settings()
-        .save_json(
-            TEST_COMMAND_KEY,
-            &RunConfiguration::new("tests", "旧测试", "python").with_args(["-m", "unittest"]),
-        )
-        .expect("预置测试命令");
-    // 让运行时按预置设置重新加载（init 时它们还是空设置）。
-    cx.update(|cx| {
-        if let Some(run) = crate::workspace_session::run(cx) {
-            run.update(cx, |run, cx| {
-                run.open_project(Some(root.clone()), &project, cx)
-            });
-        }
-        if let Some(debug) = crate::workspace_session::debug(cx) {
-            debug.update(cx, |debug, cx| {
-                debug.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(tests) = crate::workspace_session::tests(cx) {
-            tests.update(cx, |tests, cx| {
-                tests.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-    });
-    cx.run_until_parked();
-
-    let (view, cx) = cx.add_window_view(SettingsView::new);
-    cx.update(|window, cx| {
-        window.render_frame(cx);
-        view.update(cx, |view, cx| {
-            assert_eq!(view.run.name.value(cx), "Demo");
-            assert_eq!(view.debug.command.value(cx), "lldb-dap");
-            assert_eq!(view.test.name.value(cx), "旧测试");
-            assert!(!view.is_dirty(cx));
-        });
-
-        let fields: [(&str, Entity<InputState>); 10] = [
-            ("Renamed Demo", view.read(cx).run.name.input.clone()),
-            ("python", view.read(cx).run.program.input.clone()),
-            ("-u \"main.py\" extra", view.read(cx).run.args.input.clone()),
-            ("", view.read(cx).run.workdir.input.clone()),
-            ("gdb", view.read(cx).debug.command.input.clone()),
-            (
-                "--interpreter=dap --args",
-                view.read(cx).debug.args.input.clone(),
-            ),
-            ("DBG=1; MODE=fast", view.read(cx).debug.env.input.clone()),
-            ("Unit Tests", view.read(cx).test.name.input.clone()),
-            ("python3", view.read(cx).test.program.input.clone()),
-            ("-m unittest -v", view.read(cx).test.args.input.clone()),
-        ];
-        for (text, input) in fields {
-            set_input(window, cx, &input, text);
-        }
-        window.render_frame(cx);
-        view.update(cx, |view, cx| {
-            assert!(view.is_dirty(cx));
-            assert_eq!(view.apply_all(cx), Ok(()));
-            assert!(!view.is_dirty(cx));
-            assert_eq!(view.message.as_deref(), Some("设置已应用"));
-            assert!(!view.message_is_error);
-        });
-    });
-    cx.run_until_parked();
-
-    cx.update(|_, cx| {
-        let run_list = project
-            .settings()
-            .load_json::<RunConfigurationList>(RUN_CONFIGURATIONS_KEY)
-            .expect("读运行配置")
-            .expect("运行配置已写入");
-        assert_eq!(run_list.configurations.len(), 1);
-        let run_config = &run_list.configurations[0];
-        assert_eq!(run_config.id, "demo");
-        assert_eq!(run_config.name, "Renamed Demo");
-        assert_eq!(run_config.program, "python");
-        assert_eq!(run_config.args, vec!["-u", "main.py", "extra"]);
-        assert_eq!(run_config.working_directory, None);
-        assert_eq!(
-            run_config.env,
-            vec![("ORIGINAL".to_string(), "1".to_string())]
-        );
-
-        let adapter = project
-            .settings()
-            .load_json::<DebugAdapterConfig>(DEBUG_ADAPTER_KEY)
-            .expect("读调试适配器")
-            .expect("调试适配器已写入");
-        assert_eq!(adapter.command, "gdb");
-        assert_eq!(adapter.args, vec!["--interpreter=dap", "--args"]);
-        assert_eq!(
-            adapter.env,
-            vec![
-                ("DBG".to_string(), "1".to_string()),
-                ("MODE".to_string(), "fast".to_string())
-            ]
-        );
-
-        let test_config = project
-            .settings()
-            .load_json::<RunConfiguration>(TEST_COMMAND_KEY)
-            .expect("读测试命令")
-            .expect("测试命令已写入");
-        assert_eq!(test_config.name, "Unit Tests");
-        assert_eq!(test_config.program, "python3");
-        assert_eq!(test_config.args, vec!["-m", "unittest", "-v"]);
-
-        let run = crate::workspace_session::run(cx).expect("RunRuntime");
-        assert_eq!(
-            run.read(cx).active_configuration().expect("活动配置").name,
-            "Renamed Demo"
-        );
-        let debug = crate::workspace_session::debug(cx).expect("DebugRuntime");
-        assert_eq!(debug.read(cx).adapter().command, "gdb");
-        assert_eq!(debug.read(cx).adapter().env.len(), 2);
-        let tests = crate::workspace_session::tests(cx).expect("TestRuntime");
-        assert_eq!(tests.read(cx).suite_names(), vec!["Unit Tests"]);
-    });
-    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
-}
-
-#[gpui_kit::test]
-fn settings_validation_switches_to_the_failing_page_and_keeps_the_dialog_open(
-    cx: &mut TestAppContext,
-) {
-    let (root, config) = temp_base("invalid");
-    cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
-    });
-    cx.run_until_parked();
-    let (view, cx) = cx.add_window_view(SettingsView::new);
-    cx.update(|window, cx| {
-        window.render_frame(cx);
-        view.update(cx, |view, cx| view.select_page("test", cx));
-        let command = view.read(cx).debug.command.input.clone();
-        set_input(window, cx, &command, "   ");
-        let test_program = view.read(cx).test.program.input.clone();
-        set_input(window, cx, &test_program, "python");
-        view.update(cx, |view, cx| {
-            let error = view.apply_all(cx).expect_err("空调试命令应校验失败");
-            assert_eq!(error.0, "debug");
-            assert!(error.1.contains("调试适配器命令不能为空"), "{}", error.1);
-        });
-    });
-    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
-}
-
-#[gpui_kit::test]
-fn settings_search_filters_pages_and_programmatic_input_updates_notify(cx: &mut TestAppContext) {
+fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
     let (root, config) = temp_base("search");
     cx.update(|cx| {
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[&FakeSettingsPlugin])
@@ -313,15 +271,20 @@ fn settings_search_filters_pages_and_programmatic_input_updates_notify(cx: &mut 
     cx.update(|window, cx| {
         window.render_frame(cx);
         let search = view.read(cx).search.clone();
+        let sync = |cx: &mut gpui_kit::App| {
+            view.update(cx, |view, cx| view.sync_selection_to_search(cx));
+        };
         set_input(window, cx, &search, "调试");
+        sync(cx);
         window.render_frame(cx);
         assert!(window.try_find("settings-page-run").is_none());
         assert!(window.try_find("settings-page-debug").is_some());
         assert_eq!(window.find("settings-title").label(), Some("调试适配器"));
 
-        set_input(window, cx, &search, "插件");
+        set_input(window, cx, &search, "假插件");
+        sync(cx);
         window.render_frame(cx);
-        assert!(window.try_find("settings-page-debug").is_none());
+        assert!(window.try_find("settings-page-group.build").is_none());
         assert!(
             window
                 .try_find("settings-page-plugin:fake.settings")
@@ -330,8 +293,23 @@ fn settings_search_filters_pages_and_programmatic_input_updates_notify(cx: &mut 
         assert_eq!(window.find("settings-title").label(), Some("假插件设置"));
 
         set_input(window, cx, &search, "nothing-matches");
+        sync(cx);
         window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-page-plugin:fake.settings")
+                .is_none()
+        );
+        assert!(window.try_find("settings-empty").is_some());
+        assert!(window.try_find("settings-tree-empty").is_some());
         assert!(window.try_find("settings-title").is_none());
+
+        set_input(window, cx, &search, "");
+        sync(cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-empty").is_none());
+        assert!(window.try_find("settings-page-run").is_some());
+        assert_eq!(window.find("settings-title").label(), Some("假插件设置"));
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }

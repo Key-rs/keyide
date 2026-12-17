@@ -1,67 +1,19 @@
-//! 设置页内容渲染（P6.2）：页头、分组卡片、表单行与内置/插件页面正文。
+//! 已接通的设置页表单（P7.1，自 P6.2 `pages.rs` 拆出）：运行配置 / 调试适配器 /
+//! 测试命令三个可编辑页与 `SETTINGS_PAGE_EP` 插件页，以及表单卡片组件。
 
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{Icon, IconName, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
-    div, px, relative,
+    AnyElement, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px, relative,
 };
 
+use super::SettingsView;
 use super::drafts::TextField;
-use super::{PageEntry, SettingsView};
+use super::tree::TreeNode;
 use crate::theme::Settings;
 
 impl SettingsView {
-    pub(super) fn render_content(
-        &self,
-        s: &Settings,
-        page: Option<&PageEntry>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(page) = page else {
-            return div()
-                .id("settings-content")
-                .test_support()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(13.))
-                .text_color(s.text_muted)
-                .child("没有匹配的设置页，请调整搜索关键字。")
-                .into_any_element();
-        };
-        let body: AnyElement = match page.id.as_str() {
-            "run" => self.run_page(s),
-            "debug" => self.debug_page(s),
-            "test" => self.test_page(s),
-            id if id.starts_with("plugin:") => self.plugin_page(s, page),
-            _ => div().into_any_element(),
-        };
-        div()
-            .id("settings-content")
-            .test_support()
-            .size_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(header(s, page, cx))
-            .child(
-                div()
-                    .id("settings-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px(px(24.))
-                    .pb_6()
-                    .child(div().flex().flex_col().gap_4().w_full().child(body)),
-            )
-            .into_any_element()
-    }
-
-    fn run_page(&self, s: &Settings) -> AnyElement {
+    pub(super) fn run_page(&self, s: &Settings) -> AnyElement {
         let rows = vec![
             field_row(
                 s,
@@ -95,6 +47,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap_4()
+            .w_full()
             .child(group_card(
                 s,
                 "活动运行配置",
@@ -105,7 +58,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn debug_page(&self, s: &Settings) -> AnyElement {
+    pub(super) fn debug_page(&self, s: &Settings) -> AnyElement {
         let rows = vec![
             field_row(
                 s,
@@ -130,6 +83,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap_4()
+            .w_full()
             .child(group_card(
                 s,
                 "DAP 适配器",
@@ -150,7 +104,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn test_page(&self, s: &Settings) -> AnyElement {
+    pub(super) fn test_page(&self, s: &Settings) -> AnyElement {
         let rows = vec![
             field_row(
                 s,
@@ -177,12 +131,14 @@ impl SettingsView {
                 input_control(&self.test.workdir, "测试命令工作目录", s),
             ),
         ];
-        let footer = (!self.test.existed)
-            .then_some("未配置测试命令时不会启用命令测试 runner；插件通过 TEST_RUNNER_EP 贡献的 runner 仍会被合并发现。");
+        let footer = (!self.test.existed).then_some(
+            "未配置测试命令时不会启用命令测试 runner；插件通过 TEST_RUNNER_EP 贡献的 runner 仍会被合并发现。",
+        );
         div()
             .flex()
             .flex_col()
             .gap_4()
+            .w_full()
             .child(group_card(
                 s,
                 "测试命令",
@@ -193,89 +149,32 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn plugin_page(&self, s: &Settings, page: &PageEntry) -> AnyElement {
-        let plugin = page.plugin.unwrap_or("unknown");
+    pub(super) fn plugin_page(&self, s: &Settings, node: &TreeNode) -> AnyElement {
+        let plugin = node.plugin.as_deref().unwrap_or("unknown");
+        let page_id = node.id.trim_start_matches("plugin:");
         div()
             .flex()
             .flex_col()
             .gap_4()
+            .w_full()
             .child(group_card(
                 s,
-                &page.title,
+                &node.title,
                 Some("此页面由插件通过 SETTINGS_PAGE_EP 贡献。"),
                 vec![
                     paragraph(
                         s,
-                        &format!(
-                            "插件：{plugin}　页面 id：{}　（元数据由设置页扩展点提供）",
-                            page.id.trim_start_matches("plugin:")
-                        ),
+                        &format!("插件：{plugin}　页面 id：{page_id}　（元数据由设置页扩展点提供）"),
                     ),
                     paragraph(
                         s,
-                        "设置对话框已消费 SETTINGS_PAGE_EP 并展示插件页面列表；当前页面展示扩展点元数据，具体控件由插件后续切片贡献。",
+                        "设置窗口已消费 SETTINGS_PAGE_EP 并展示插件页面列表；当前页面展示扩展点元数据，具体控件由插件后续切片贡献。",
                     ),
                 ],
                 None,
             ))
             .into_any_element()
     }
-}
-
-fn header(s: &Settings, page: &PageEntry, cx: &mut Context<SettingsView>) -> AnyElement {
-    div()
-        .id("settings-page-header")
-        .flex_none()
-        .px(px(24.))
-        .pt(px(18.))
-        .pb(px(12.))
-        .flex()
-        .items_start()
-        .justify_between()
-        .gap_4()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(s.text_muted)
-                        .child(page.section),
-                )
-                .child(
-                    div()
-                        .id("settings-title")
-                        .aria_label(page.title.clone())
-                        .test_support()
-                        .text_size(px(20.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(s.text)
-                        .child(page.title.clone()),
-                ),
-        )
-        .child(
-            div()
-                .id("settings-close")
-                .aria_label("关闭设置")
-                .test_support()
-                .w(px(28.))
-                .h(px(28.))
-                .flex_none()
-                .rounded(px(6.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|style| style.bg(s.row_hover_bg))
-                .on_click(cx.listener(|_, _: &ClickEvent, window: &mut Window, cx| {
-                    window.close_dialog(cx);
-                }))
-                .child(Icon::new(IconName::Close).size(px(16.)).text_color(s.icon)),
-        )
-        .into_any_element()
 }
 
 fn group_card(

@@ -1,0 +1,71 @@
+//! CLion 2026.3 设置分类目录（P7.1）：根列表装配、插件页合并与节点头构建助手。
+//!
+//! 各区域数据拆在 `catalog_ide` / `catalog_build` / `catalog_language` /
+//! `catalog_tools`；标题/说明取自 CLion 2026.3 安装包注册与 `localization-zh`
+//! 中文资源。截图口径的根列表把 `ai` 组显示为“MCP 服务器”，页内保留
+//! Air / MCP 服务器 / 技能三页。
+
+use keyide_platform::Application;
+
+use super::tree::{NodeKind, TreeNode};
+
+const DESC_OTHER: &str = "与非捆绑的自定义插件相关并且未被分配给任何其他类别的设置";
+const DESC_KEYMAP: &str = "配置键盘快捷键和按键映射方案。";
+const DESC_PLUGINS: &str = "管理已安装的插件并浏览插件市场。";
+const DESC_BACKUP: &str = "配置 IDE 设置的备份与同步。";
+const DESC_ADVANCED: &str = "配置 IDE 的高级选项。";
+
+pub(super) fn group(id: &str, title: &str, description: &str, children: Vec<TreeNode>) -> TreeNode {
+    TreeNode::group(id, title, description, children)
+}
+
+pub(super) fn leaf(id: &str, title: &str) -> TreeNode {
+    TreeNode::leaf(id, title)
+}
+
+pub(super) fn live(
+    id: &str,
+    title: &str,
+    description: &str,
+    kind: NodeKind,
+    keywords: &str,
+) -> TreeNode {
+    TreeNode::leaf_with(id, title, description, kind).with_keywords(keywords)
+}
+
+/// 静态分类树 + 运行期 `SETTINGS_PAGE_EP` 插件页（归入“其他设置”）。
+pub(super) fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
+    let mut roots = vec![
+        super::catalog_ide::appearance(),
+        leaf("keymap", "按键映射").with_description(DESC_KEYMAP, "keymap 快捷键 键盘"),
+        super::catalog_ide::editor(),
+        leaf("plugins", "插件").with_description(DESC_PLUGINS, "plugin 插件 市场"),
+        super::catalog_ide::vcs(),
+        super::catalog_build::build(),
+        super::catalog_language::language(),
+        super::catalog_ide::mcp(),
+        super::catalog_tools::tools(),
+        leaf("backup-sync", "Backup and Sync")
+            .with_description(DESC_BACKUP, "backup sync 备份 同步 设置"),
+        leaf("advanced-settings", "高级设置").with_description(DESC_ADVANCED, "advanced 高级 设置"),
+    ];
+    let mut plugin_pages = Vec::new();
+    if let Some(application) = application {
+        for entry in crate::settings_pages::pages(application) {
+            plugin_pages.push(
+                TreeNode::leaf_with(
+                    &format!("plugin:{}", entry.value.id),
+                    entry.value.title,
+                    "此页面由插件通过 SETTINGS_PAGE_EP 贡献。",
+                    NodeKind::Plugin,
+                )
+                .with_keywords(&format!("{} 插件 设置", entry.value.id))
+                .with_plugin(entry.plugin.0),
+            );
+        }
+    }
+    if !plugin_pages.is_empty() {
+        roots.push(group("group.other", "其他设置", DESC_OTHER, plugin_pages));
+    }
+    roots
+}
