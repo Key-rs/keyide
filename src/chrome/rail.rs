@@ -197,8 +197,7 @@ fn section(
     let drop_area = area.clone();
     section
         .on_drag_move::<ToolWindowDrag>(move |drag, _window, cx| {
-            let target = dnd::rail_drop_target(cx, anchor, drag.bounds, drag.event.position);
-            dnd::set_feedback(target, drag.event.position, cx);
+            dnd::update_rail_feedback(cx, anchor, drag.bounds, drag.event.position);
         })
         .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
             let target = dnd::feedback(cx)

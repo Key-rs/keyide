@@ -48,9 +48,7 @@ impl TabGroupRenderer for KeyideTabGroup {
         let frame = if let Some(placement) = placement {
             frame
                 .on_drag_move::<ToolWindowDrag>(move |drag, _window, cx| {
-                    let target =
-                        dnd::pane_drop_target(cx, placement, drag.bounds, drag.event.position);
-                    dnd::set_feedback(target, drag.event.position, cx);
+                    dnd::update_pane_feedback(cx, placement, drag.bounds, drag.event.position);
                 })
                 .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
                     let Some(target) = dnd::feedback(cx).map(|(target, _)| target) else {

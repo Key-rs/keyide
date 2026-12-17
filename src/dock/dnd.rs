@@ -66,13 +66,26 @@ pub fn clear_feedback(cx: &mut App) {
     }
 }
 
+/// 所有 `on_drag_move` 监听器都会收到每次拖拽移动（不只指针下的那个元素），
+/// 所以落到无效区域（编辑区/标题栏）时必须按位置清掉上一帧残留的目标高亮。
+pub fn clear_stale_feedback(cx: &mut App, position: Point<Pixels>) {
+    let stale = cx
+        .try_global::<DragFeedback>()
+        .and_then(|state| state.0)
+        .is_some_and(|feedback| feedback.position != position);
+    if stale {
+        cx.set_global(DragFeedback(None));
+        cx.refresh_windows();
+    }
+}
+
 pub fn drop_label(target: DropTarget) -> &'static str {
     match (target.anchor, target.is_split) {
         (DockPlacement::Left, false) => "移动到 左上方",
         (DockPlacement::Left, true) => "移动到 左下方",
-        (DockPlacement::Right, false) => "移动到 右侧",
+        (DockPlacement::Right, false) => "移动到 右上方",
         (DockPlacement::Right, true) => "移动到 右下方",
-        (DockPlacement::Bottom, false) => "移动到 底部",
+        (DockPlacement::Bottom, false) => "移动到 底部左侧",
         (DockPlacement::Bottom, true) => "移动到 底部右侧",
         (DockPlacement::Center, _) => "移动到 编辑区",
     }
@@ -120,6 +133,37 @@ pub fn pane_drop_target(
         is_split,
         order,
     }
+}
+
+/// 竖条拖拽移动：只有指针真的在该竖条范围内才更新落点，避免拖拽源所在竖条
+/// 在指针离开后仍把目标覆盖回自己。
+pub fn update_rail_feedback(
+    cx: &mut App,
+    anchor: DockPlacement,
+    bounds: Bounds<Pixels>,
+    position: Point<Pixels>,
+) -> Option<DropTarget> {
+    if !bounds.contains(&position) {
+        return None;
+    }
+    let target = rail_drop_target(cx, anchor, bounds, position);
+    set_feedback(target, position, cx);
+    Some(target)
+}
+
+/// 面板拖拽移动：只有指针真的落在该面板上才更新落点。
+pub fn update_pane_feedback(
+    cx: &mut App,
+    anchor: DockPlacement,
+    bounds: Bounds<Pixels>,
+    position: Point<Pixels>,
+) -> Option<DropTarget> {
+    if !bounds.contains(&position) {
+        return None;
+    }
+    let target = pane_drop_target(cx, anchor, bounds, position);
+    set_feedback(target, position, cx);
+    Some(target)
 }
 
 pub fn commit_move(
@@ -212,109 +256,4 @@ pub fn tooltip(cx: &App) -> Option<AnyElement> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui_kit::TestAppContext;
-    use gpui_kit::px;
-    use gpui_kit::size;
-
-    fn bounds() -> Bounds<Pixels> {
-        Bounds::new(Point::new(px(0.), px(0.)), size(px(41.), px(400.)))
-    }
-
-    #[gpui_kit::test]
-    fn rail_drop_halves_map_to_primary_and_split_groups(cx: &mut TestAppContext) {
-        cx.update(crate::app::init);
-        let registry = crate::plugins::full_registry();
-        cx.update(|cx| tool_windows::install_default_layout(&registry, cx));
-        cx.read(|cx| {
-            let top = rail_drop_target(
-                cx,
-                DockPlacement::Left,
-                bounds(),
-                Point::new(px(20.), px(20.)),
-            );
-            assert_eq!(top.anchor, DockPlacement::Left);
-            assert!(!top.is_split);
-            assert_eq!(top.order, 0);
-            let bottom = rail_drop_target(
-                cx,
-                DockPlacement::Left,
-                bounds(),
-                Point::new(px(20.), px(320.)),
-            );
-            assert_eq!(bottom.anchor, DockPlacement::Left);
-            assert!(bottom.is_split);
-            assert_eq!(
-                bottom.order, 1,
-                "底部半区只有一个 split 槽位，插入位置夹到组长度"
-            );
-        });
-    }
-
-    #[gpui_kit::test]
-    fn pane_drop_halves_follow_split_axis(cx: &mut TestAppContext) {
-        cx.update(crate::app::init);
-        let registry = crate::plugins::full_registry();
-        cx.update(|cx| tool_windows::install_default_layout(&registry, cx));
-        cx.read(|cx| {
-            let left_top = pane_drop_target(
-                cx,
-                DockPlacement::Left,
-                bounds(),
-                Point::new(px(20.), px(50.)),
-            );
-            assert!(!left_top.is_split);
-            let left_bottom = pane_drop_target(
-                cx,
-                DockPlacement::Left,
-                bounds(),
-                Point::new(px(20.), px(350.)),
-            );
-            assert!(left_bottom.is_split);
-            let bottom_bounds = Bounds::new(Point::new(px(0.), px(0.)), size(px(400.), px(200.)));
-            let bottom_left = pane_drop_target(
-                cx,
-                DockPlacement::Bottom,
-                bottom_bounds,
-                Point::new(px(50.), px(100.)),
-            );
-            assert!(!bottom_left.is_split);
-            let bottom_right = pane_drop_target(
-                cx,
-                DockPlacement::Bottom,
-                bottom_bounds,
-                Point::new(px(350.), px(100.)),
-            );
-            assert!(bottom_right.is_split);
-        });
-    }
-
-    #[test]
-    fn drop_labels_match_clion_move_targets() {
-        assert_eq!(
-            drop_label(DropTarget {
-                anchor: DockPlacement::Left,
-                is_split: false,
-                order: 0
-            }),
-            "移动到 左上方"
-        );
-        assert_eq!(
-            drop_label(DropTarget {
-                anchor: DockPlacement::Left,
-                is_split: true,
-                order: 0
-            }),
-            "移动到 左下方"
-        );
-        assert_eq!(
-            drop_label(DropTarget {
-                anchor: DockPlacement::Right,
-                is_split: false,
-                order: 0
-            }),
-            "移动到 右侧"
-        );
-    }
-}
+mod tests;

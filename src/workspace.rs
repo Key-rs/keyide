@@ -824,6 +824,12 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_show_diff))
             .on_action(cx.listener(Self::on_toggle_main_menu))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
+            .on_drag_move::<crate::dock::dnd::ToolWindowDrag>(move |event, _, cx| {
+                crate::dock::dnd::clear_stale_feedback(cx, event.event.position);
+            })
+            .on_drop::<crate::dock::dnd::ToolWindowDrag>(move |_, _, cx| {
+                crate::dock::dnd::clear_feedback(cx);
+            })
             .relative()
             .size_full()
             .flex()

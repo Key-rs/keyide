@@ -201,6 +201,21 @@ fn dock_layout(
     }
 }
 
+/// 让侧栏开合状态与“有没有可见面板”一致：拖走最后一块可见面板就收起，
+/// 往原本收起的侧栏拖入可见面板时重新展开。
+fn sync_dock_open(area: &mut DockArea, window: &mut Window, cx: &mut Context<DockArea>) {
+    for placement in DOCK_PLACEMENTS {
+        let open = area.is_dock_open(placement);
+        let empty = area.is_empty(placement, cx);
+        if open == empty {
+            crate::debug_log!(
+                "sync dock open placement={placement:?} was_open={open} empty={empty}"
+            );
+            area.toggle_dock(placement, window, cx);
+        }
+    }
+}
+
 /// 把默认布局写进停靠区。首次启动、存档损坏、用户选择重置都走这里。
 ///
 /// `content` 是算占比时用的那份内容尺寸，**不读 `window.bounds()`**：建窗之后我们还会把窗口
@@ -229,6 +244,7 @@ pub fn apply_default(
             // 三块侧栏都要能收起来，否则竖条按钮点"收起"会被停靠区拒绝。
             area.set_dock_collapsible(placement, true, window, cx);
         }
+        sync_dock_open(area, window, cx);
         locator::refocus_if_hidden(area, focused, window, cx);
     });
 }
@@ -254,12 +270,7 @@ pub fn rebuild(area: &mut DockArea, window: &mut Window, cx: &mut Context<DockAr
         }
         area.set_dock_collapsible(placement, true, window, cx);
     }
-    for placement in DOCK_PLACEMENTS {
-        if area.is_dock_open(placement) && area.is_empty(placement, cx) {
-            crate::debug_log!("rebuild closes empty dock placement={placement:?}");
-            area.toggle_dock(placement, window, cx);
-        }
-    }
+    sync_dock_open(area, window, cx);
     locator::refocus_if_hidden(area, focused, window, cx);
 }
 

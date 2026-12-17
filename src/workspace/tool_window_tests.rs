@@ -293,6 +293,31 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
         );
         assert!(locator::is_shown(area, PanelName("project"), cx));
     });
+
+    // 再把面板拖回收起（空）的左栏时，左栏必须重新展开显示它。
+    cx.update_window(handle, |_, window, cx| {
+        commit_move(
+            &area,
+            PanelName("structure"),
+            DropTarget {
+                anchor: DockPlacement::Left,
+                is_split: false,
+                order: 0,
+            },
+            window,
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let area = area.read(cx);
+        assert!(
+            area.is_dock_open(DockPlacement::Left),
+            "向原本收起的侧栏拖入面板后应重新展开"
+        );
+        assert!(locator::is_shown(area, PanelName("structure"), cx));
+    });
     std::fs::remove_dir_all(&base).ok();
 }
 
