@@ -192,20 +192,27 @@ fn ensure_layout(cx: &mut App) -> Vec<ToolWindowState> {
 }
 
 pub fn anchor_of(cx: &App, registry: &Registry, name: PanelName) -> Option<DockPlacement> {
-    entries(cx)
-        .into_iter()
-        .find(|entry| entry.name == name)
-        .map(|entry| entry.anchor)
-        .or_else(|| registry.anchor_of(name))
+    if let Some(layout) = cx.try_global::<ToolWindowLayout>() {
+        return layout
+            .entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.anchor);
+    }
+    registry.anchor_of(name)
 }
 
 pub fn is_split(cx: &App, registry: &Registry, name: PanelName) -> bool {
-    entries(cx)
-        .into_iter()
-        .find(|entry| entry.name == name)
-        .map(|entry| entry.is_split)
-        .or_else(|| registry.find(name).map(|contribution| contribution.split))
-        .unwrap_or(false)
+    if let Some(layout) = cx.try_global::<ToolWindowLayout>() {
+        return layout
+            .entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .is_some_and(|entry| entry.is_split);
+    }
+    registry
+        .find(name)
+        .is_some_and(|contribution| contribution.split)
 }
 
 /// 某条竖条的按钮顺序：主组按 order 在前，split 组在后（分隔线插在 split 组前）。

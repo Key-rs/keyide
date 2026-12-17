@@ -16,8 +16,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _,
+    App, AppContext as _, Context, Entity, FocusHandle, Hsla, Image, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _,
     StyledImage as _, Task, Window, div, img,
 };
 
@@ -55,6 +55,15 @@ const TITLE_PROJECT: chrome::title_bar::TitleBarProject<'static> =
         run_configuration: "Run keyide",
     };
 
+struct CachedGradient {
+    background: Hsla,
+    center: Hsla,
+    right_width: Pixels,
+    fade_height: Pixels,
+    left_width: Pixels,
+    image: Arc<Image>,
+}
+
 pub struct Workspace {
     /// 根节点自己的焦点位。`Window::dispatch_action` 从**当前焦点节点**往上冒泡，
     /// 没有焦点时只走 dispatch tree 的根，挂在后代的 `on_action` 一律收不到；
@@ -76,11 +85,43 @@ pub struct Workspace {
     palette: Entity<palette::Palette>,
     last_saved: Option<DockAreaState>,
     last_saved_layout: Option<Vec<tool_windows::SavedToolWindowState>>,
+    /// 根背景渐变图按令牌缓存，窗口拖动重绘时不重新生成 697×300 PNG。
+    gradient_cache: Option<CachedGradient>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
     _save_task: Option<Task<()>>,
 }
 
 impl Workspace {
+    fn remembered_gradient(&mut self, bar: &crate::theme::TitleBar) -> Arc<Image> {
+        let cache_hit = self.gradient_cache.as_ref().filter(|cache| {
+            cache.background == bar.background
+                && cache.center == bar.open_gradient
+                && cache.right_width == bar.gradient_width
+                && cache.fade_height == bar.gradient_height
+                && cache.left_width == bar.open_gradient_left
+        });
+        if let Some(cache) = cache_hit {
+            return cache.image.clone();
+        }
+        let image = Arc::new(crate::theme::gradient::image(
+            bar.background,
+            bar.open_gradient,
+            bar.gradient_width,
+            bar.gradient_height,
+            bar.gradient_height,
+            bar.open_gradient_left,
+        ));
+        self.gradient_cache = Some(CachedGradient {
+            background: bar.background,
+            center: bar.open_gradient,
+            right_width: bar.gradient_width,
+            fade_height: bar.gradient_height,
+            left_width: bar.open_gradient_left,
+            image: image.clone(),
+        });
+        image
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         // 皮肤手工装配而不用 `DockSkin::dock_area`：那个便捷入口把库自己的 `DockSkin` 直接当
@@ -191,6 +232,7 @@ impl Workspace {
             palette,
             last_saved: None,
             last_saved_layout: None,
+            gradient_cache: None,
             _save_task: None,
         }
     }
@@ -736,14 +778,7 @@ impl Render for Workspace {
             crate::workspace_session::run(cx).is_some_and(|run| run.read(cx).is_running());
         // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
         let bar = crate::theme::title_bar(cx);
-        let gradient = crate::theme::gradient::image(
-            bar.background,
-            bar.open_gradient,
-            bar.gradient_width,
-            bar.gradient_height,
-            bar.gradient_height,
-            bar.open_gradient_left,
-        );
+        let gradient = self.remembered_gradient(bar);
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
@@ -772,7 +807,7 @@ impl Render for Workspace {
             .flex_col()
             .bg(bar.background)
             .child(
-                img(Arc::new(gradient))
+                img(gradient)
                     .absolute()
                     .left_0()
                     .top_0()
