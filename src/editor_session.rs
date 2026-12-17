@@ -12,7 +12,7 @@ use std::sync::Arc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{EditorState, InputEvent, Rope};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 use keyide_platform::document::Document;
 use keyide_platform::language::{
     Diagnostic as PlatformDiagnostic, DocumentSnapshot, LanguageService, SyntaxSnapshot, TextRange,
@@ -95,6 +95,15 @@ impl EditorSession {
 
     pub fn has_dirty(&self) -> bool {
         self.tabs.iter().any(|tab| tab.document.is_dirty())
+    }
+
+    /// 活动标签光标所在文件与 1 基行号（断点切换用）。
+    pub fn active_cursor_location(&self, cx: &App) -> Option<(PathBuf, u32)> {
+        let tab = self.active_tab()?;
+        let text = tab.text();
+        let offset = tab.editor().read(cx).selected_range().start.min(text.len());
+        let line = text[..offset].bytes().filter(|byte| *byte == b'\n').count() as u32 + 1;
+        Some((tab.document.path().to_path_buf(), line))
     }
 
     pub fn open_index(&self, path: &Path) -> Option<usize> {

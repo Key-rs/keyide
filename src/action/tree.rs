@@ -346,6 +346,7 @@ mod tests {
                 "终端",
                 "拉取请求",
                 "运行",
+                "调试",
             ]
             .iter()
             .map(|title| title.to_string())
@@ -354,7 +355,7 @@ mod tests {
             want.sort();
             assert_eq!(
                 got, want,
-                "窗口组 10 个成员的标题集合必须等于面板注册表里那 10 个中文 title"
+                "窗口组 11 个成员的标题集合必须等于面板注册表里那 11 个中文 title"
             );
         });
     }

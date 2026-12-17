@@ -78,6 +78,7 @@ mod tests {
         let mut expected = [
             ("build", "platform"),
             ("commit", "platform"),
+            ("debug", "platform"),
             ("editor", "core"),
             ("notifications", "platform"),
             ("problems", "platform"),

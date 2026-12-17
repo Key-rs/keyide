@@ -1,6 +1,8 @@
 mod action;
 mod app;
 mod chrome;
+mod debug;
+mod debug_actions;
 mod dock;
 mod editor_session;
 mod file_tree;

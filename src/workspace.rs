@@ -23,6 +23,10 @@ use crate::action::{
 };
 use crate::chrome;
 use crate::chrome::title_bar::ToggleMainMenu;
+use crate::debug_actions::{
+    DebugActiveAction, DebugContinueAction, DebugStepInAction, DebugStepOutAction,
+    DebugStepOverAction, ToggleLineBreakpointAction,
+};
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
 use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
@@ -404,6 +408,11 @@ impl Workspace {
                 run.open_project(Some(root.clone()), &project, cx);
             });
         }
+        if let Some(debug) = crate::workspace_session::debug(cx) {
+            debug.update(cx, |debug, cx| {
+                debug.open_project(Some(root.clone()), &project, cx);
+            });
+        }
         crate::action::state::bump(cx);
         cx.notify();
     }
@@ -429,6 +438,90 @@ impl Workspace {
     fn on_stop_run(&mut self, _: &StopActiveRunAction, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(run) = crate::workspace_session::run(cx) {
             run.update(cx, |run, cx| run.stop(cx));
+        }
+    }
+
+    /// 调试活动运行配置：无配置/启动失败提示，并把 Debug 面板显示出来。
+    fn on_debug_active(
+        &mut self,
+        _: &DebugActiveAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let config = crate::workspace_session::run(cx)
+            .and_then(|run| run.read(cx).active_configuration().cloned());
+        let error = match (crate::workspace_session::debug(cx), config) {
+            (Some(debug), Some(config)) => {
+                debug.update(cx, |debug, cx| debug.start_debug(&config, cx).err())
+            }
+            (_, None) => Some("当前工程没有可用于调试的运行配置".to_string()),
+            _ => Some("调试运行时未装配".to_string()),
+        };
+        if let Some(error) = error {
+            window.push_notification(Notification::warning(error), cx);
+        }
+        self.dock_area.update(cx, |area, cx| {
+            locator::reveal(area, crate::plugin::PanelName("debug"), window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Ctrl+F8：在活动编辑器光标行切换断点并持久化，同时显示 Debug 面板。
+    fn on_toggle_breakpoint(
+        &mut self,
+        _: &ToggleLineBreakpointAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let location = crate::workspace_session::editor(cx)
+            .and_then(|editor| editor.read(cx).active_cursor_location(cx));
+        if let Some((path, line)) = location
+            && let Some(debug) = crate::workspace_session::debug(cx)
+        {
+            debug.update(cx, |debug, cx| debug.toggle_breakpoint(&path, line, cx));
+        }
+        self.dock_area.update(cx, |area, cx| {
+            locator::reveal(area, crate::plugin::PanelName("debug"), window, cx);
+        });
+        cx.notify();
+    }
+
+    fn on_debug_continue(
+        &mut self,
+        _: &DebugContinueAction,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(debug) = crate::workspace_session::debug(cx) {
+            debug.update(cx, |debug, cx| debug.resume(cx));
+        }
+    }
+
+    fn on_debug_step_over(
+        &mut self,
+        _: &DebugStepOverAction,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(debug) = crate::workspace_session::debug(cx) {
+            debug.update(cx, |debug, cx| debug.step_over(cx));
+        }
+    }
+
+    fn on_debug_step_in(&mut self, _: &DebugStepInAction, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(debug) = crate::workspace_session::debug(cx) {
+            debug.update(cx, |debug, cx| debug.step_in(cx));
+        }
+    }
+
+    fn on_debug_step_out(
+        &mut self,
+        _: &DebugStepOutAction,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(debug) = crate::workspace_session::debug(cx) {
+            debug.update(cx, |debug, cx| debug.step_out(cx));
         }
     }
 
@@ -491,6 +584,12 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_save_all))
             .on_action(cx.listener(Self::on_run_active))
             .on_action(cx.listener(Self::on_stop_run))
+            .on_action(cx.listener(Self::on_debug_active))
+            .on_action(cx.listener(Self::on_toggle_breakpoint))
+            .on_action(cx.listener(Self::on_debug_continue))
+            .on_action(cx.listener(Self::on_debug_step_over))
+            .on_action(cx.listener(Self::on_debug_step_in))
+            .on_action(cx.listener(Self::on_debug_step_out))
             .on_action(cx.listener(Self::on_toggle_main_menu))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
             .relative()

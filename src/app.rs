@@ -247,6 +247,7 @@ fn install_project(
     let tree = cx.new(crate::file_tree::FileTreeState::new);
     let import = cx.new(crate::project_import::ProjectImportState::new);
     let run = cx.new(crate::run::RunRuntime::new);
+    let debug = cx.new(crate::debug::DebugRuntime::new);
     let language = cx
         .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
     crate::workspace_session::install(
@@ -256,6 +257,7 @@ fn install_project(
         language.clone(),
         import.clone(),
         run.clone(),
+        debug.clone(),
     );
     if let Some(root) = root_to_scan {
         language.update(cx, |runtime, cx| {
@@ -267,6 +269,9 @@ fn install_project(
         });
         run.update(cx, |run, cx| {
             run.open_project(Some(root.to_path_buf()), &scan_project, cx);
+        });
+        debug.update(cx, |debug, cx| {
+            debug.open_project(Some(root.to_path_buf()), &scan_project, cx);
         });
     }
 

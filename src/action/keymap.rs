@@ -70,6 +70,31 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "ctrl-f2",
             action: "StopActiveRunAction",
         },
+        // 调试与单步（P5）。
+        Binding {
+            keystrokes: "shift-f9",
+            action: "DebugActiveAction",
+        },
+        Binding {
+            keystrokes: "ctrl-f8",
+            action: "ToggleLineBreakpointAction",
+        },
+        Binding {
+            keystrokes: "f5",
+            action: "DebugContinueAction",
+        },
+        Binding {
+            keystrokes: "f8",
+            action: "DebugStepOverAction",
+        },
+        Binding {
+            keystrokes: "f7",
+            action: "DebugStepInAction",
+        },
+        Binding {
+            keystrokes: "shift-f8",
+            action: "DebugStepOutAction",
+        },
     ]
 }
 
@@ -181,8 +206,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_exactly_those_ten_slots() {
-        // 这条钉的是**表本身**：十行键串到动作 id 的映射逐字比一遍。
+    fn the_table_is_exactly_those_sixteen_slots() {
+        // 这条钉的是**表本身**：十六行键串到动作 id 的映射逐字比一遍。
         // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
         // 表缩水成五行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
         let got: Vec<(&str, &str)> = bindings()
@@ -202,6 +227,12 @@ mod tests {
                 ("f12", "GoToDefinition"),
                 ("shift-f10", "RunActiveConfigAction"),
                 ("ctrl-f2", "StopActiveRunAction"),
+                ("shift-f9", "DebugActiveAction"),
+                ("ctrl-f8", "ToggleLineBreakpointAction"),
+                ("f5", "DebugContinueAction"),
+                ("f8", "DebugStepOverAction"),
+                ("f7", "DebugStepInAction"),
+                ("shift-f8", "DebugStepOutAction"),
             ],
         );
     }

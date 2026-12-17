@@ -23,6 +23,7 @@ impl Plugin for PlatformPlugin {
             structure(),
             build(),
             run(),
+            debug(),
             problems(),
             notifications(),
         ] {
@@ -145,6 +146,27 @@ fn run() -> ToolWindowContribution {
         order: 3,
         plugin: "platform",
         factory: panels::run_factory(facts),
+    }
+}
+
+fn debug() -> ToolWindowContribution {
+    let facts = PanelFacts {
+        name: PanelName("debug"),
+        title: "调试",
+        hint: "调试会话、断点、栈帧与变量（P5）。",
+        closable: true,
+    };
+    ToolWindowContribution {
+        name: facts.name,
+        title: facts.title,
+        hint: facts.hint,
+        anchor: DockPlacement::Bottom,
+        icon: None,
+        closable: facts.closable,
+        split: false,
+        order: 4,
+        plugin: "platform",
+        factory: panels::debug_factory(facts),
     }
 }
 

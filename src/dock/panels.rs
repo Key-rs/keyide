@@ -15,6 +15,7 @@ use gpui_kit::{
     ParentElement as _, ReadGlobal as _, Render, SharedString, Styled as _, Window, div,
 };
 
+use crate::dock::debug;
 use crate::dock::editor;
 use crate::dock::run;
 use crate::dock::structure;
@@ -72,6 +73,11 @@ pub fn targets_factory(facts: PanelFacts) -> PanelFactory {
 /// 运行面板工厂（P5 运行状态与控制台输出）。
 pub fn run_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |cx| panel_handle(cx.new(move |cx| run::RunPanel::new(facts, cx))))
+}
+
+/// 调试面板工厂（P5 断点/栈帧/变量/输出）。
+pub fn debug_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |cx| panel_handle(cx.new(move |cx| debug::DebugPanel::new(facts, cx))))
 }
 
 /// 编辑区面板工厂（切片 8c 的真实内容）。
@@ -286,6 +292,7 @@ mod tests {
             [
                 "build",
                 "commit",
+                "debug",
                 "editor",
                 "notifications",
                 "problems",

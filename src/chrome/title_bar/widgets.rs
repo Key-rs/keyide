@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 use super::ToggleMainMenu;
+use crate::debug_actions::DebugActiveAction;
 use crate::run_actions::RunActiveConfigAction;
 use crate::theme::TitleBar;
 
@@ -257,7 +258,7 @@ pub(super) fn run_button(bar: &TitleBar) -> impl IntoElement {
 }
 
 pub(super) fn debug_button(bar: &TitleBar) -> impl IntoElement {
-    pressable("titlebar-debug", bar)
+    pressable_action("titlebar-debug", bar, DebugActiveAction)
         .w(bar.button_size)
         .child(icon(DEBUG, bar.icon_small, bar.run_green))
 }

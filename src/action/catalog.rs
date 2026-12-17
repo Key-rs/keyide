@@ -175,6 +175,43 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             Box::new(crate::run_actions::StopActiveRunAction)
         }),
     ));
+    // P5：调试与单步（标题栏调试按钮 / 编辑器断点 / Continue/Step 键位）。
+    out.push((
+        id("DebugActiveAction"),
+        Entry::shortcut_only("调试活动配置", || {
+            Box::new(crate::debug_actions::DebugActiveAction)
+        }),
+    ));
+    out.push((
+        id("ToggleLineBreakpointAction"),
+        Entry::shortcut_only("切换行断点", || {
+            Box::new(crate::debug_actions::ToggleLineBreakpointAction)
+        }),
+    ));
+    out.push((
+        id("DebugContinueAction"),
+        Entry::shortcut_only("继续运行", || {
+            Box::new(crate::debug_actions::DebugContinueAction)
+        }),
+    ));
+    out.push((
+        id("DebugStepOverAction"),
+        Entry::shortcut_only("单步跳过", || {
+            Box::new(crate::debug_actions::DebugStepOverAction)
+        }),
+    ));
+    out.push((
+        id("DebugStepInAction"),
+        Entry::shortcut_only("单步进入", || {
+            Box::new(crate::debug_actions::DebugStepInAction)
+        }),
+    ));
+    out.push((
+        id("DebugStepOutAction"),
+        Entry::shortcut_only("单步跳出", || {
+            Box::new(crate::debug_actions::DebugStepOutAction)
+        }),
+    ));
     out
 }
 
@@ -298,8 +335,8 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 28,
-            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition 与 Run/Stop 键位行（三条 Activate* 自 11·4 起移出本表）"
+            count, 34,
+            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + Run/Stop + Debug/单步共 6 条键位行（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -334,8 +371,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 38,
-            "装配后该有 28 条静态 + 10 条按面板注册表现算的 Activate*"
+            assembled, 45,
+            "装配后该有 34 条静态 + 11 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(
@@ -470,6 +507,7 @@ mod tests {
                     "ActivateStructureToolWindow", // alt-7
                     "ActivateBuildToolWindow",
                     "ActivateCommitToolWindow",
+                    "ActivateDebugToolWindow",
                     "ActivateNotificationsToolWindow",
                     "ActivateProblemsToolWindow",
                     "ActivatePullRequestsToolWindow",
