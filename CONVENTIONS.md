@@ -100,7 +100,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
       ├─ debug_log.rs  诊断日志（`KEYIDE_DEBUG=1`）：竖条点击、工具窗显隐/焦点与布局事件写 stderr 并追加 `<config>/debug.log`（`KEYIDE_DEBUG_LOG` 可覆盖路径）；未开启零输出，不引入日志依赖。
       └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action；P8.3 在构造 `DockArea` 后启用 `set_bottom_dock_spans_sides(true, cx)`（gpui-kit PR #4852），无头测试在 `workspace/tests.rs` 与 `workspace/tool_window_tests.rs`。
           ├─ chrome/    窗口装饰：标题栏、状态栏、边缘竖条。读停靠区实时状态画样式，开合走 dock 的动作，不自己拼布局。
-          │   ├─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里；背景透明让根渐变透出。
+          │   ├─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里；背景透明让根渐变透出。左竖条上组=Left 主/split 组、下组=Bottom 主组（build/terminal/problems）；右竖条上组=Right 主/split 组、下组=Bottom split 组（如 database），源出 `ToolWindowPaneNewButtonManager.getStripeFor(BOTTOM -> isSplit ? right : left)`。
           │   └─ status_bar.rs P8.1/P8.2 状态栏：左活动文件面包屑/VCS 分支/工程名，右齿轮 + Cargo Check（12px gray-120）+ 最右 16px 状态图标（`success_dark.svg`），高 32 无顶描边。
           └─ dock/      停靠布局：
               ├─ mod.rs          子模块聚合 + 本层对外 Action（FocusToolWindow / HideToolWindow / ResetToolWindowLayoutAction）与竖条点击语义（shown→Hide，否则 Show）。

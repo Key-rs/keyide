@@ -87,6 +87,7 @@
 - **修复**：`dnd.rs` 新增 `update_rail_feedback` / `update_pane_feedback`，先校验 `drag.bounds.contains(&position)` 才计算并写入 feedback；`chrome/rail.rs` 与 `dock/skin/chrome.rs` 改用这两个入口。`Workspace` 根节点新增 `on_drag_move<ToolWindowDrag>` 调 `clear_stale_feedback`（指针落在编辑区/标题栏等无效区域时按位置清掉残留高亮）与 `on_drop` 清理 feedback。提示文案改为 左上方 / 左下方 / 右上方 / 右下方 / 底部左侧 / 底部右侧。
 - **侧栏开合同步**：`layout.rs` 新增 `sync_dock_open`，`apply_default` 与 `rebuild` 后按 `is_empty` 同步 dock 开关：把某侧最后一块可见面板拖走会收起空侧栏；把面板拖回原本收起的侧栏（竖条/面板落点）会自动 `toggle_dock` 展开。
 - **验证**：实机连续四步拖放通过：项目左竖条→右面板（Right primary）→ 项目右竖条→左面板上半（Left primary，右栏空后自动关闭）→ 结构左竖条→底面板左半（Bottom primary）→ 结构底部 header→右竖条上半（Right primary，右栏自动重开、底栏空后关闭）；`KEYIDE_DEBUG` 日志逐次命中 `commit move` / `sync dock open`。新增无头回归 `drag_feedback_ignores_regions_not_under_the_pointer`（源竖条 bounds 外不覆盖已有左目标）与拖空侧栏关闭后拖入重新展开断言。门禁全绿 **平台 151 + 根包 281 = 432 passed**。
+- **底部竖条图标分区（2026-12-18 用户截图反馈）**：平台 `ToolWindowPaneNewButtonManager.getStripeFor(BOTTOM, isSplit)` 为 `isSplit ? right : left`。此前 `rail.rs` 把 Bottom anchor 的全部图标（含 split 组的数据库）都放进左竖条底部，右竖条底部为空；现将 `slots_in_group` 按 split 拆开：左竖条下组只画 Bottom 主组（build/terminal/problems），右竖条下组只画 Bottom split 组（数据库等，紧贴右下角），两个分组各自使用固定 split 的落点（`update_rail_section_feedback` + `fixed_rail_drop_target`）与独立高亮指示，不画分隔线；右竖条底部为空时 section 高度为 0，仍可把模块拖到底面板右半创建首个 split 组。实机把数据库拖到下方右半后：左竖条底仅 build/terminal/problems，数据库图标出现在右下角（`.scratch/bottom-stripe-fixed.png`）；新增单测 `bottom_primary_and_split_buttons_go_to_opposite_stripes`。门禁全绿 **平台 151 + 根包 282 = 433 passed**。
 
 ## 3. 验收口径
 
