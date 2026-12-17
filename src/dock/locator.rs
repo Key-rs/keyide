@@ -106,7 +106,6 @@ pub fn reveal(
             window.focus(&handle, cx);
         }
     }
-    area.refresh_panels(window, cx);
     crate::debug_log!(
         "reveal done name={} open_after={}",
         name.0,
@@ -147,7 +146,6 @@ pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut 
         area.toggle_dock(placement, window, cx);
         crate::dock::dnd::clear_placement_bounds(cx, placement);
     }
-    area.refresh_panels(window, cx);
     if was_focused {
         let next = fallback_focus
             .and_then(|id| area.panel(id))

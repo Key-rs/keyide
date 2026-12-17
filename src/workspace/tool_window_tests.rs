@@ -389,3 +389,40 @@ fn drag_onto_a_focused_group_refocuses_when_the_focused_panel_hides(cx: &mut Tes
     });
     std::fs::remove_dir_all(&base).ok();
 }
+
+#[gpui_kit::test]
+fn revealing_a_hidden_tool_window_repaints_in_the_same_frame(cx: &mut TestAppContext) {
+    use crate::dock::locator;
+    use crate::plugin::PanelName;
+
+    let (handle, view, base) = open_fresh_workspace(cx, "reveal-first-frame");
+    let area = cx.read(|cx| view.read(cx).dock_area.clone());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find_all("panel-header-title").len(), 4);
+        area.update(cx, |area, cx| {
+            locator::hide(area, PanelName("structure"), window, cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(
+            window.find_all("panel-header-title").len(),
+            3,
+            "隐藏的拆分面板头必须在同一帧消失"
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        area.update(cx, |area, cx| {
+            locator::reveal(area, PanelName("structure"), window, cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(
+            window.find_all("panel-header-title").len(),
+            4,
+            "再次显示拆分面板必须首帧重绘，不能等下一帧或漏掉 refresh 调用"
+        );
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&base).ok();
+}
