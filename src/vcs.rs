@@ -127,8 +127,7 @@ impl VcsRuntime {
         cx.notify();
     }
 
-    /// 手动刷新状态入口（测试/后续刷新按钮）。
-    #[allow(dead_code)]
+    /// 手动刷新状态入口：保存后/刷新按钮触发；保留选中文件并重读其 unified diff。
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.root.clone() else {
             return;
@@ -178,15 +177,21 @@ impl VcsRuntime {
                             runtime.branch = list.branch;
                             runtime.changes = list.changes;
                             runtime.status = VcsStatus::Ready;
-                            if let Some(selected) = &runtime.selected
-                                && !runtime
-                                    .changes
-                                    .iter()
-                                    .any(|change| &change.path == selected)
-                            {
+                            let selected = runtime.selected.clone();
+                            let selected_still_changed =
+                                selected.as_ref().is_some_and(|selected| {
+                                    runtime
+                                        .changes
+                                        .iter()
+                                        .any(|change| &change.path == selected)
+                                });
+                            if !selected_still_changed {
                                 runtime.selected = None;
                                 runtime.diff = UnifiedDiff::default();
                                 runtime.diff_text.clear();
+                                runtime.diff_error = None;
+                            } else if let Some(selected) = selected {
+                                runtime.select_file(&selected, cx);
                             }
                         }
                         None => {

@@ -54,20 +54,64 @@ pub struct EditorPanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
     session: Option<Entity<EditorSession>>,
+    debug: Option<Entity<crate::debug::DebugRuntime>>,
+    last_active_tab: Option<u64>,
     _observe: Option<Subscription>,
+    _observe_debug: Option<Subscription>,
 }
 
 impl EditorPanel {
     pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         let session = crate::workspace_session::editor(cx);
-        let observe = session
+        let debug = crate::workspace_session::debug(cx);
+        let last_active_tab = session
             .as_ref()
-            .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
-        Self {
+            .and_then(|handle| handle.read(cx).active_tab_id());
+        let observe = session.as_ref().map(|handle| {
+            cx.observe(handle, |this, _, cx| {
+                let active = this
+                    .session
+                    .as_ref()
+                    .and_then(|session| session.read(cx).active_tab_id());
+                if active != this.last_active_tab {
+                    this.last_active_tab = active;
+                    this.sync_breakpoint_gutter(cx);
+                }
+                cx.notify();
+            })
+        });
+        let observe_debug = debug.as_ref().map(|handle| {
+            cx.observe(handle, |this, _, cx| {
+                this.sync_breakpoint_gutter(cx);
+                cx.notify();
+            })
+        });
+        let mut panel = Self {
             facts,
             focus_handle: cx.focus_handle(),
             session,
+            debug,
+            last_active_tab,
             _observe: observe,
+            _observe_debug: observe_debug,
+        };
+        if last_active_tab.is_some() {
+            panel.sync_breakpoint_gutter(cx);
+        }
+        panel
+    }
+
+    fn sync_breakpoint_gutter(&mut self, cx: &mut Context<Self>) {
+        let marks = self
+            .debug
+            .as_ref()
+            .map(|debug| debug.read(cx).breakpoints().grouped())
+            .unwrap_or_default();
+        let color = cx.theme().danger;
+        if let Some(session) = self.session.clone() {
+            session.update(cx, |session, cx| {
+                session.apply_breakpoint_marks(&marks, color, cx);
+            });
         }
     }
 }
@@ -410,6 +454,9 @@ fn separator(editor: &Editor) -> impl IntoElement {
         .bg(editor.gutter_separator)
         .test_support()
 }
+
+#[cfg(test)]
+mod breakpoint_tests;
 
 #[cfg(test)]
 mod tests {

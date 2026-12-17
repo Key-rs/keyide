@@ -146,3 +146,127 @@ fn plain_folder_without_vcs_stays_idle(cx: &mut TestAppContext) {
     });
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[gpui_kit::test]
+fn saving_a_dirty_document_refreshes_git_status_and_selected_diff(cx: &mut TestAppContext) {
+    use gpui_kit::AnyWindowHandle;
+    use gpui_kit::test::TestWindowExt as _;
+
+    if !has_git() {
+        return;
+    }
+    let root = temp_repo("save-refresh");
+    assert!(git(&root, &["init", "--quiet"]).status.success());
+    let readme = root.join("README.md");
+    std::fs::write(&readme, "first line\nsecond line\n").expect("write README");
+    assert!(git(&root, &["add", "README.md"]).status.success());
+    assert!(
+        git(
+            &root,
+            &[
+                "-c",
+                "user.name=Keyide Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "init",
+            ],
+        )
+        .status
+        .success()
+    );
+    let config = root.with_file_name(format!(
+        "keyide-vcs-cfg-{}-save-refresh",
+        std::process::id()
+    ));
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("init project");
+    });
+    cx.run_until_parked();
+    let vcs = cx.update(|cx| crate::workspace_session::vcs(cx).expect("VcsRuntime"));
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert!(runtime.changes().is_empty(), "clean repo before edit");
+    });
+
+    let window = cx.open_window(
+        gpui_kit::size(gpui_kit::px(1384.), gpui_kit::px(992.)),
+        |window, cx| {
+            let view = cx.new(|cx| crate::workspace::Workspace::new(window, cx));
+            gpui_kit::base::Root::new(view, window, cx)
+        },
+    );
+    let window: AnyWindowHandle = window.into();
+    cx.update_window(window, |_, window, cx| {
+        let session = crate::workspace_session::editor(cx).expect("editor session");
+        let vfs = crate::kernel::project(cx).expect("project").vfs().clone();
+        session.update(cx, |session, cx| {
+            session
+                .open_file(&readme, &vfs, window, cx)
+                .expect("open README");
+        });
+        let editor = session
+            .read(cx)
+            .active_tab()
+            .expect("active tab")
+            .editor()
+            .clone();
+        editor.update(cx, |state, cx| {
+            state.insert("changed line\n", window, cx);
+        });
+        window.dispatch_action(Box::new(crate::workspace_actions::SaveAllAction), cx);
+        window.render_frame(cx);
+    })
+    .expect("save via SaveAllAction");
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert!(
+            runtime
+                .changes()
+                .iter()
+                .any(|change| change.path == readme && change.status == FileStatus::Modified),
+            "保存后应刷新出 README.md Modified：{:?}",
+            runtime.changes()
+        );
+    });
+
+    cx.update(|cx| {
+        vcs.update(cx, |vcs, cx| vcs.select_file(&readme, cx));
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        assert!(vcs.read(cx).diff_text().contains("changed line"));
+    });
+
+    cx.update_window(window, |_, window, cx| {
+        let session = crate::workspace_session::editor(cx).expect("editor session");
+        let editor = session
+            .read(cx)
+            .active_tab()
+            .expect("active tab")
+            .editor()
+            .clone();
+        editor.update(cx, |state, cx| {
+            state.insert("again line\n", window, cx);
+        });
+        window.dispatch_action(Box::new(crate::workspace_actions::SaveAllAction), cx);
+        window.render_frame(cx);
+    })
+    .expect("save again");
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        assert_eq!(runtime.selected(), Some(readme.as_path()));
+        let text = runtime.diff_text();
+        assert!(
+            text.contains("changed line") && text.contains("again line"),
+            "刷新后选中文件 diff 应重读：{text}"
+        );
+    });
+    std::fs::remove_dir_all(&root).ok();
+}

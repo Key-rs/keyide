@@ -1,11 +1,15 @@
 //! 调试（Debug）面板（P5）：显示调试状态、断点、线程栈帧、作用域/变量与适配器输出。
 
+use std::path::{Path, PathBuf};
+
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _};
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
-    TestSupportExt as _, Window, div, px,
+    App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    px,
 };
 
 use crate::debug::{DebugRuntime, DebugStatus};
@@ -19,6 +23,7 @@ struct DebugRow {
     index: usize,
     label: String,
     detail: Option<String>,
+    breakpoint: Option<(PathBuf, u32)>,
 }
 
 pub struct DebugPanel {
@@ -89,6 +94,7 @@ impl DebugPanel {
                     index: breakpoint_index,
                     label: format!("断点 {}:{}", path.display(), line),
                     detail: None,
+                    breakpoint: Some((path.clone(), line)),
                 });
                 breakpoint_index += 1;
             }
@@ -105,6 +111,7 @@ impl DebugPanel {
                 index,
                 label: format!("帧 {}", frame.name),
                 detail: Some(location),
+                breakpoint: None,
             });
         }
         for (index, scope) in runtime.scopes().iter().enumerate() {
@@ -113,6 +120,7 @@ impl DebugPanel {
                 index,
                 label: scope.name.clone(),
                 detail: None,
+                breakpoint: None,
             });
         }
         for (index, variable) in runtime.variables().iter().enumerate() {
@@ -125,6 +133,7 @@ impl DebugPanel {
                 index,
                 label: variable.name.clone(),
                 detail: Some(value),
+                breakpoint: None,
             });
         }
         let lines: Vec<_> = runtime.output().lines().iter().cloned().collect();
@@ -134,9 +143,39 @@ impl DebugPanel {
                 index,
                 label: line.text,
                 detail: None,
+                breakpoint: None,
             });
         }
         rows
+    }
+
+    fn jump_to_breakpoint(
+        &mut self,
+        path: &Path,
+        line: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone()) else {
+            return;
+        };
+        let Some(editor) = crate::workspace_session::editor(cx) else {
+            return;
+        };
+        let row = line.saturating_sub(1);
+        let range = keyide_platform::language::TextRange::new(
+            keyide_platform::language::LineColumn::new(row, 0),
+            keyide_platform::language::LineColumn::new(row, 0),
+        );
+        let result = editor.update(cx, |session, cx| {
+            session.jump_to_location(path, Some(range), &vfs, window, cx)
+        });
+        if let Err(error) = result {
+            window.push_notification(
+                Notification::warning(format!("无法跳转到断点：{error}")),
+                cx,
+            );
+        }
     }
 }
 
@@ -196,6 +235,15 @@ impl Render for DebugPanel {
         ];
         let total = rows.len();
         for row in rows.into_iter().skip(total.saturating_sub(400)) {
+            let is_breakpoint = row.breakpoint.is_some();
+            let is_muted = row.id_kind == "debug-output";
+            let bullet_color = if is_breakpoint {
+                cx.theme().danger
+            } else if is_muted {
+                tree.path_foreground
+            } else {
+                tree.foreground
+            };
             let mut text = div()
                 .flex()
                 .items_center()
@@ -211,29 +259,68 @@ impl Render for DebugPanel {
                         .child(detail),
                 );
             }
-            let is_muted = row.id_kind == "debug-output" || row.id_kind == "debug-breakpoint";
-            children.push(
-                div()
-                    .id((row.id_kind, row.index))
-                    .test_support()
-                    .h(tree.row_height)
-                    .px(tree.insets.left)
-                    .flex()
-                    .items_center()
-                    .gap_1()
+            let left = div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Icon::default()
+                        .data(DEBUG_BULLET)
+                        .with_size(px(8.))
+                        .text_color(bullet_color),
+                )
+                .child(text);
+            let mut row_element = div()
+                .id((row.id_kind, row.index))
+                .test_support()
+                .h(tree.row_height)
+                .px(tree.insets.left)
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(left);
+            if let Some((path, line)) = row.breakpoint {
+                let jump_path = path.clone();
+                let remove_path = path.clone();
+                let remove_runtime = self.runtime.clone();
+                row_element = row_element
+                    .cursor_pointer()
+                    .hover(|style| style.bg(tree.selected_background))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.jump_to_breakpoint(&jump_path, line, window, cx);
+                    }))
                     .child(
-                        Icon::default()
-                            .data(DEBUG_BULLET)
-                            .with_size(px(8.))
-                            .text_color(if is_muted {
-                                tree.path_foreground
-                            } else {
-                                tree.foreground
-                            }),
-                    )
-                    .child(text)
-                    .into_any_element(),
-            );
+                        div()
+                            .id(("debug-breakpoint-remove", row.index))
+                            .test_support()
+                            .aria_label("移除断点")
+                            .w(px(18.))
+                            .h(px(18.))
+                            .flex_none()
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(tree.selected_background))
+                            .on_click(move |_: &ClickEvent, _window, cx| {
+                                cx.stop_propagation();
+                                if let Some(debug) = &remove_runtime {
+                                    debug.update(cx, |debug, cx| {
+                                        debug.remove_breakpoint(&remove_path, line, cx);
+                                    });
+                                }
+                            })
+                            .child(
+                                Icon::new(IconName::Close)
+                                    .size(px(12.))
+                                    .text_color(tree.path_foreground),
+                            ),
+                    );
+            }
+            children.push(row_element.into_any_element());
         }
         div()
             .size_full()
@@ -243,3 +330,6 @@ impl Render for DebugPanel {
             .children(children)
     }
 }
+
+#[cfg(test)]
+mod tests;

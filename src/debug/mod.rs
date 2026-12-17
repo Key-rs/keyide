@@ -213,4 +213,12 @@ impl DebugRuntime {
         );
         cx.notify();
     }
+
+    /// 移除指定文件的 1 基行号断点并持久化（Debug 面板行内移除按钮用）。
+    pub fn remove_breakpoint(&mut self, path: &Path, line: u32, cx: &mut Context<Self>) {
+        if line == 0 || !self.breakpoints.is_set(path, line) {
+            return;
+        }
+        self.toggle_breakpoint(path, line, cx);
+    }
 }

@@ -365,12 +365,16 @@ impl Workspace {
             return;
         };
         let results = editor.update(cx, |session, cx| session.save_all(&vfs, cx));
+        let saved_any = results.iter().any(Result::is_ok);
         let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
         if !failures.is_empty() {
             window.push_notification(
                 Notification::warning(format!("保存失败：{}", failures.join("；"))),
                 cx,
             );
+        }
+        if saved_any && let Some(vcs) = crate::workspace_session::vcs(cx) {
+            vcs.update(cx, |vcs, cx| vcs.refresh(cx));
         }
     }
 

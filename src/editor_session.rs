@@ -9,10 +9,14 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use std::ops::Range;
+
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::{EditorState, InputEvent, Rope};
+use gpui_kit::component::input::{
+    EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Rope,
+};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, Hsla, Subscription, Window};
 use keyide_platform::document::Document;
 use keyide_platform::language::{
     Diagnostic as PlatformDiagnostic, DocumentSnapshot, LanguageService, SyntaxSnapshot, TextRange,
@@ -32,6 +36,8 @@ pub struct EditorTab {
     language_service: Option<Arc<dyn LanguageService>>,
     /// 平台语法快照：首次打开同步解析；高亮器刷新与编辑订阅都会更新它，Structure 面板读取。
     syntax: Rc<RefCell<SyntaxSnapshot>>,
+    /// 编辑器 gutter 断点标记集合（P6.3）；drop 前必须 `dispose`/`clear`，否则标记残留。
+    gutter_marks: Option<GutterDecorationCollection>,
     _subscription: Subscription,
 }
 
@@ -63,6 +69,32 @@ impl EditorTab {
 
     pub fn syntax_snapshot(&self) -> SyntaxSnapshot {
         self.syntax.borrow().clone()
+    }
+}
+
+/// 把 1 基行号换算成该行内容的 UTF-8 字节范围；空行/文末空行返回边界范围。
+fn line_byte_range(text: &str, line: u32) -> Option<Range<usize>> {
+    if line == 0 {
+        return None;
+    }
+    let target = line as usize;
+    if text.is_empty() {
+        return (target == 1).then_some(0..0);
+    }
+    let mut offset = 0usize;
+    let mut current = 1usize;
+    for segment in text.split_inclusive('\n') {
+        if current == target {
+            let end = offset + segment.strip_suffix('\n').map_or(segment.len(), str::len);
+            return Some(offset..end.max(offset));
+        }
+        offset += segment.len();
+        current += 1;
+    }
+    if target == current && text.ends_with('\n') {
+        Some(text.len()..text.len())
+    } else {
+        None
     }
 }
 
@@ -167,6 +199,7 @@ impl EditorSession {
             EditorState::new(window, cx)
                 .default_value(initial_text.clone())
                 .line_number(true)
+                .gutter_decorations_width(gpui_kit::px(6.))
                 .folding(folding)
                 .soft_wrap(false)
         });
@@ -229,6 +262,7 @@ impl EditorSession {
             version: 1,
             language_service,
             syntax,
+            gutter_marks: None,
             _subscription: subscription,
         });
         self.active = Some(self.tabs.len() - 1);
@@ -238,6 +272,57 @@ impl EditorSession {
         }
         cx.notify();
         Ok(())
+    }
+
+    pub fn active_tab_id(&self) -> Option<u64> {
+        self.active_tab().map(|tab| tab.id)
+    }
+
+    /// 按调试断点刷新各标签的 gutter 标记（P6.3）；断点行按 1 基行号映射为行内字节范围。
+    pub fn apply_breakpoint_marks(
+        &mut self,
+        marks: &[(PathBuf, Vec<u32>)],
+        color: Hsla,
+        cx: &mut Context<Self>,
+    ) {
+        for tab in &mut self.tabs {
+            let lines = marks
+                .iter()
+                .find(|(path, _)| path == tab.document.path())
+                .map(|(_, lines)| lines.as_slice())
+                .unwrap_or(&[]);
+            let decorations: Vec<GutterDecoration> = {
+                let text = tab.document.text();
+                lines
+                    .iter()
+                    .filter_map(|line| line_byte_range(text, *line))
+                    .map(|range| GutterDecoration::new(range).with_color(color))
+                    .collect()
+            };
+            if decorations.is_empty() {
+                if let Some(collection) = tab.gutter_marks.take() {
+                    collection.dispose(cx);
+                }
+            } else if let Some(collection) = &tab.gutter_marks {
+                collection.set(decorations, cx);
+            } else {
+                let editor = tab.editor.clone();
+                let collection = editor.update(cx, |state, cx| {
+                    state.create_gutter_decorations_collection(decorations, cx)
+                });
+                tab.gutter_marks = Some(collection);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn breakpoint_mark_ranges(&self, path: &Path, cx: &App) -> Vec<Range<usize>> {
+        self.tabs
+            .iter()
+            .find(|tab| tab.document.path() == path)
+            .and_then(|tab| tab.gutter_marks.as_ref())
+            .map(|collection| collection.get_ranges(cx))
+            .unwrap_or_default()
     }
 
     pub fn set_active(&mut self, index: usize, cx: &mut Context<Self>) {
