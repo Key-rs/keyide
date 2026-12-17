@@ -104,6 +104,11 @@
 - **修复**：`title_bar.rs` 右簇窗口按钮外层补 `.h_full().flex()`；`widgets.rs` 的 `window_button` 在 Windows 端改为 `.occlude().window_control_area(area)`，让按钮 hitbox 遮挡父级 Drag 并在 `mouse_hit_test.ids` 只剩按钮自身，同时不在 Windows 挂 `on_mouse_down`；非 Windows 保留 `on_mouse_down` + `on_click` 调 `minimize_window/zoom_window/remove_window`。新增 `keyide.title-bar.window-foreground = icon-over-accent`（#FFFFFF）与 `_note.titlebar.window-controls`，`TitleBar::window_foreground` 字段/KEYS/夹具/主题测试同步。
 - **验证**：无头标题栏测试补三键 47×40、贴边顺序与整高断言；实机（独立 `CARGO_TARGET_DIR` + 隔离配置）点验：hover 底盒宽 47 高 40 全栏、图标峰值 255；点击最大化 `IsZoomed=1` 且窗口矩形 (-8,-8,1880,1088)、图标切 `restore_dark`；再点还原回 (184,-4,1584,996)；点最小化 `IsIconic=1`；点关闭窗口销毁、进程退出。截图 `.scratch/win-test-hover.png` / `.scratch/win-fixed-maximized.png`。门禁全绿 **平台 151 + 根包 285 = 436 passed**。
 
+## 2.10 撤回 gpui-kit PR #4856（2026-12-18 复核）
+
+评审要求真实 app 能观察到 `cx.notify()` 的一帧约束延迟才保留新的 1.0 公开 API。将 keyide `locator::reveal/hide` 的 `refresh_panels` 换回 `cx.notify()` 后全量测试通过，新增 `revealing_a_hidden_tool_window_repaints_in_the_same_frame` 验证隐藏/恢复 `structure` 拆分面板首帧即重绘出面板头，未复现可见空白或 split flicker；因此撤回 gpui-kit PR #4856 并把 `gpui-kit` 工作分支复位到 PR #4852 头 `8c959574`。门禁全绿 **平台 151 + 根包 286 = 437 passed**。
+
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
