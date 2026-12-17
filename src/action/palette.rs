@@ -193,8 +193,8 @@ mod tests {
                 crate::action::search::LIMIT
             );
             let first = window.find(IndexPath::new(0).section(0));
-            // P2：OpenFile/SaveAll 升为 Live（weight 0 档排最前），其中「全」U+5168 最小。
-            assert_eq!(first.label(), Some("全部保存(S)"));
+            // P8.4：Live 占位工具窗「Python 控制台」以拉丁字母 P 开头，码点小于中文标题，排最前。
+            assert_eq!(first.label(), Some("Python 控制台"));
             // None 即未禁用：kit 的快照取的是 accesskit 的 Disabled 位
             // （`test_support.rs:534` 的 `is_disabled().then_some(true)`），不禁用就不写位。
             assert_eq!(first.disabled(), None, "Live 候选整行可点");
@@ -292,9 +292,9 @@ mod tests {
         cx.update(|window, cx| {
             window.render_frame(cx);
             let state = palette.read(cx).state.clone();
-            assert_eq!(state.read(cx).matched_count(), 12);
+            assert_eq!(state.read(cx).matched_count(), 15);
             let first = window.find(IndexPath::new(0).section(0));
-            assert_eq!(first.label(), Some("差异"));
+            assert_eq!(first.label(), Some("Python 控制台"));
         });
     }
 }

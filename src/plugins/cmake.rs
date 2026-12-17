@@ -62,7 +62,7 @@ impl Plugin for CMakePlugin {
                 )),
                 closable: facts.closable,
                 split: false,
-                order: 1,
+                order: 4,
                 plugin: "cmake",
                 factory: panels::targets_factory(facts),
             },

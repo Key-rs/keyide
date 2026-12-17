@@ -43,3 +43,105 @@ fn the_workspace_enables_the_spanning_bottom_dock(cx: &mut TestAppContext) {
     );
     std::fs::remove_dir_all(&base).ok();
 }
+
+fn open_fresh_workspace(
+    cx: &mut TestAppContext,
+    tag: &str,
+) -> (
+    gpui_kit::AnyWindowHandle,
+    Entity<Workspace>,
+    std::path::PathBuf,
+) {
+    let base = std::env::temp_dir().join(format!("keyide-workspace-{tag}-{}", std::process::id()));
+    if base.exists() {
+        std::fs::remove_dir_all(&base).ok();
+    }
+    let root = base.join("project");
+    let config = base.join("config");
+    std::fs::create_dir_all(&root).expect("创建临时工程");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装入工作区");
+    });
+    cx.run_until_parked();
+    let mut slot = None;
+    let handle: gpui_kit::AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(992.)), |window, cx| {
+            let view = cx.new(|cx| Workspace::new(window, cx));
+            slot = Some(view.clone());
+            gpui_kit::base::Root::new(view, window, cx)
+        })
+        .into();
+    let view = slot.expect("Workspace 实体");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .expect("渲染主窗口");
+    (handle, view, base)
+}
+
+#[gpui_kit::test]
+fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppContext) {
+    use crate::dock::locator;
+    use crate::dock::tool_windows::is_visible;
+    use crate::plugin::PanelName;
+
+    let (handle, view, base) = open_fresh_workspace(cx, "split");
+    cx.read(|cx| {
+        assert!(is_visible(cx, PanelName("project")));
+        assert!(is_visible(cx, PanelName("structure")));
+        assert!(is_visible(cx, PanelName("build")));
+        assert!(is_visible(cx, PanelName("targets")));
+        assert!(!is_visible(cx, PanelName("commit")));
+        assert!(!is_visible(cx, PanelName("database")));
+        let area = view.read(cx).dock_area.read(cx);
+        assert!(locator::is_shown(area, PanelName("project"), cx));
+        assert!(locator::is_shown(area, PanelName("structure"), cx));
+        assert!(!locator::is_shown(area, PanelName("commit"), cx));
+        let tree = area.layout(gpui_kit::component::dock::DockPlacement::Left);
+        let tree = tree.expect("左 dock 布局");
+        assert!(
+            matches!(
+                tree.root().kind(),
+                gpui_kit::component::dock::PaneRef::Split { .. }
+            ),
+            "左侧应为上下 split 两组"
+        );
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let area = view.read(cx).dock_area.clone();
+        area.update(cx, |area, cx| {
+            locator::reveal(area, PanelName("commit"), window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(is_visible(cx, PanelName("commit")));
+        assert!(!is_visible(cx, PanelName("project")));
+        assert!(is_visible(cx, PanelName("structure")));
+        let area = view.read(cx).dock_area.read(cx);
+        assert!(locator::is_shown(area, PanelName("commit"), cx));
+        assert!(locator::is_shown(area, PanelName("structure"), cx));
+        assert!(!locator::is_shown(area, PanelName("project"), cx));
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let area = view.read(cx).dock_area.clone();
+        area.update(cx, |area, cx| {
+            locator::hide(area, PanelName("structure"), window, cx);
+            locator::hide(area, PanelName("commit"), window, cx);
+            locator::reveal(area, PanelName("project"), window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(is_visible(cx, PanelName("project")));
+        assert!(!is_visible(cx, PanelName("commit")));
+        assert!(!is_visible(cx, PanelName("structure")));
+        let area = view.read(cx).dock_area.read(cx);
+        assert!(locator::is_shown(area, PanelName("project"), cx));
+        assert!(!locator::is_shown(area, PanelName("structure"), cx));
+    });
+    std::fs::remove_dir_all(&base).ok();
+}

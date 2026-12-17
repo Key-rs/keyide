@@ -29,7 +29,7 @@ use crate::debug_actions::{
     DebugActiveAction, DebugContinueAction, DebugStepInAction, DebugStepOutAction,
     DebugStepOverAction, ToggleLineBreakpointAction,
 };
-use crate::dock::{self, layout, locator, persistence};
+use crate::dock::{self, HideToolWindow, layout, locator, persistence, tool_windows};
 use crate::plugin::Registry;
 use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
 use crate::settings_actions::{ShowSettingsAction, ToggleSettingsEntryMenuAction};
@@ -74,6 +74,7 @@ pub struct Workspace {
     /// 命令面板宿主（12·2）。平时不出现在树上，`GotoAction` 落下来才以对话框内容挂上。
     palette: Entity<palette::Palette>,
     last_saved: Option<DockAreaState>,
+    last_saved_hidden: Option<Vec<String>>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
     _save_task: Option<Task<()>>,
 }
@@ -121,9 +122,14 @@ impl Workspace {
             let dock_area = dock_area.clone();
             move |_, cx| {
                 let state = dock_area.read(cx).dump(cx);
+                let hidden = tool_windows::hidden_snapshot(cx);
+                let config_dir = Self::config_dir(cx);
                 cx.background_executor().spawn(async move {
-                    if let Err(err) = persistence::save(&state) {
+                    if let Err(err) = persistence::save_in(&config_dir, &state) {
                         eprintln!("keyide: 退出前保存布局失败: {err}");
+                    }
+                    if let Err(err) = persistence::save_hidden_in(&config_dir, &hidden) {
+                        eprintln!("keyide: 退出前保存工具窗口可见性失败: {err}");
                     }
                 })
             }
@@ -182,8 +188,15 @@ impl Workspace {
             settings_entry_menu,
             palette,
             last_saved: None,
+            last_saved_hidden: None,
             _save_task: None,
         }
+    }
+
+    fn config_dir(cx: &App) -> std::path::PathBuf {
+        crate::kernel::application(cx)
+            .map(|application| application.config_dir().to_path_buf())
+            .unwrap_or_else(keyide_platform::paths::config_dir)
     }
 
     /// 有存档就用存档，没有或坏了就退回默认布局，两种降级都要让用户看见。
@@ -195,7 +208,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let state = match persistence::load() {
+        let config_dir = Self::config_dir(cx);
+        let state = match persistence::load_in(&config_dir) {
             persistence::LoadOutcome::Missing => {
                 layout::apply_default(dock_area, content, window, cx);
                 return;
@@ -222,6 +236,16 @@ impl Workspace {
             // `load` 中途失败会留下半套布局，重建一遍是唯一可靠的恢复手段。
             Self::notify_later("恢复布局失败，已退回默认布局".to_string(), window, cx);
             layout::apply_default(dock_area, content, window, cx);
+            return;
+        }
+        if let Some(hidden) = persistence::load_hidden_in(&config_dir) {
+            tool_windows::install_hidden(hidden, cx);
+        } else {
+            let hidden = {
+                let area = dock_area.read(cx);
+                tool_windows::hidden_from_area(area, Registry::global(cx), cx)
+            };
+            tool_windows::install_hidden(hidden, cx);
         }
     }
 
@@ -271,7 +295,7 @@ impl Workspace {
         window.defer(cx, f);
     }
 
-    /// 竖条按钮与快捷键走的是同一件事：按 CLion 的语义展开/收起并聚焦这一块面板。
+    /// 竖条按钮与快捷键走同一件事：隐藏/显示对应工具窗口；同一组里的其他工具窗口自动隐藏。
     fn on_focus_tool_window(
         &mut self,
         action: &dock::FocusToolWindow,
@@ -279,21 +303,36 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let name = action.0;
-        let Some(placement) = layout::placement_of(Registry::global(cx), name) else {
+        if layout::placement_of(Registry::global(cx), name).is_none() {
             return;
-        };
+        }
         let decision = {
             let area = self.dock_area.read(cx);
-            dock::click_semantics(
-                area.is_dock_open(placement),
-                locator::is_active(area, name, cx),
-            )
+            dock::click_semantics(locator::is_shown(area, name, cx))
         };
-
         self.dock_area.update(cx, |area, cx| match decision {
-            dock::Click::Collapse => area.toggle_dock(placement, window, cx),
-            dock::Click::Activate => locator::reveal(area, name, window, cx),
+            dock::Click::Hide => locator::hide(area, name, window, cx),
+            dock::Click::Show => locator::reveal(area, name, window, cx),
         });
+        crate::action::state::bump(cx);
+        let dock_area = self.dock_area.clone();
+        self.schedule_save(&dock_area, window, cx);
+        cx.notify();
+    }
+
+    fn on_hide_tool_window(
+        &mut self,
+        action: &HideToolWindow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dock_area.update(cx, |area, cx| {
+            locator::hide(area, action.0, window, cx);
+        });
+        crate::action::state::bump(cx);
+        let dock_area = self.dock_area.clone();
+        self.schedule_save(&dock_area, window, cx);
+        cx.notify();
     }
 
     /// 点标题栏 ☰：切换展开菜单（第一组菜单会自动打开，见 `ExpandedMenu::toggle`）。
@@ -633,16 +672,24 @@ impl Workspace {
             // 能把坏消息直接推到通知层，不用为此多存一份窗口句柄。
             let result = this.update_in(window, |this, window, cx| {
                 let state = dock_area.read(cx).dump(cx);
-                if this.last_saved.as_ref() == Some(&state) {
+                let hidden = tool_windows::hidden_snapshot(cx);
+                if this.last_saved.as_ref() == Some(&state)
+                    && this.last_saved_hidden.as_ref() == Some(&hidden)
+                {
                     return;
                 }
                 this.last_saved = Some(state.clone());
-                if let Err(err) = persistence::save(&state) {
+                this.last_saved_hidden = Some(hidden.clone());
+                let config_dir = Self::config_dir(cx);
+                if let Err(err) = persistence::save_in(&config_dir, &state) {
                     eprintln!("keyide: 保存布局失败: {err}");
                     window.push_notification(
                         Notification::warning(format!("布局存档写入失败：{err}")),
                         cx,
                     );
+                }
+                if let Err(err) = persistence::save_hidden_in(&config_dir, &hidden) {
+                    eprintln!("keyide: 保存工具窗口可见性失败: {err}");
                 }
             });
 
@@ -684,6 +731,7 @@ impl Render for Workspace {
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
+            .on_action(cx.listener(Self::on_hide_tool_window))
             .on_action(cx.listener(Self::on_goto_action))
             .on_action(cx.listener(Self::on_open_folder))
             .on_action(cx.listener(Self::on_save_all))

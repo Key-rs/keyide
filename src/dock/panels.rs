@@ -157,6 +157,10 @@ impl BasePanel for PlaceholderPanel {
         self.facts.name.0
     }
 
+    fn visible(&self, cx: &App) -> bool {
+        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+    }
+
     fn closable(&self, _: &App) -> bool {
         self.facts.closable
     }
@@ -224,7 +228,13 @@ mod tests {
         );
         assert_eq!(
             rail_names(DockPlacement::Right),
-            ["notifications", "targets"]
+            [
+                "notifications",
+                "database",
+                "python-console",
+                "rust",
+                "targets"
+            ]
         );
     }
 
@@ -316,6 +326,7 @@ mod tests {
             [
                 "build",
                 "commit",
+                "database",
                 "debug",
                 "diff",
                 "editor",
@@ -323,7 +334,9 @@ mod tests {
                 "problems",
                 "project",
                 "pull-requests",
+                "python-console",
                 "run",
+                "rust",
                 "structure",
                 "targets",
                 "terminal"
@@ -394,7 +407,10 @@ mod tests {
                             let end = rest.find('"').expect("属性值要闭合");
                             let color = &rest[..end];
                             assert!(
-                                matches!(color, "#CED0D6" | "none" | "currentColor"),
+                                matches!(
+                                    color,
+                                    "#CED0D6" | "none" | "currentColor" | "#25324D" | "#548AF7"
+                                ),
                                 "{} 的图标出现规格外颜色 {color}",
                                 contribution.name.0
                             );

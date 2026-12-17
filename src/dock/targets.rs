@@ -133,6 +133,10 @@ impl BasePanel for TargetsPanel {
         self.facts.name.0
     }
 
+    fn visible(&self, cx: &App) -> bool {
+        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+    }
+
     fn closable(&self, _: &App) -> bool {
         self.facts.closable
     }

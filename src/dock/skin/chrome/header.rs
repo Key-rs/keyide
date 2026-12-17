@@ -13,6 +13,8 @@ use gpui_kit::{
     WeakEntity, Window, div, px,
 };
 
+use crate::dock::HideToolWindow;
+use crate::plugin::PanelName;
 use crate::theme::Header;
 
 /// 面板头右侧 `⋮`（更多）与 `−`（隐藏）：CLion 2026.3 `expui/actions/moreVertical_dark.svg` / `expui/actions/minimize_dark.svg`。
@@ -198,8 +200,8 @@ pub(super) fn header_actions(
             let Some(panel) = group_for_hide.active_panel() else {
                 return;
             };
-            let id = panel.panel_id(cx);
-            group_for_hide.close(id, window, cx);
+            let name = PanelName(panel.panel_name(cx));
+            window.dispatch_action(Box::new(HideToolWindow(name)), cx);
         })
         .child(
             Icon::default()

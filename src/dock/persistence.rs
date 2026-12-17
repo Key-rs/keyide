@@ -3,12 +3,21 @@
 //! 除本文件与 `theme/loader.rs` 外，项目内任何模块不得出现 `std::fs`（CONVENTIONS.md §2）。
 //! 这里不引用任何 view 类型，输入输出只有 [`DockAreaState`] 与存档位置。
 
+use std::path::Path;
+
 use gpui_kit::component::dock::DockAreaState;
 use keyide_platform::settings::SettingsStore;
 
-/// 磁盘上的布局版本。区域划分变了就抬号，旧存档会被识别出来并提示重置。
-pub const LAYOUT_VERSION: usize = 1;
+/// 磁盘上的布局版本。P8.4a 改为每边主组 + split 组双组模型，抬号让旧存档走重置提示。
+pub const LAYOUT_VERSION: usize = 2;
 const SETTINGS_KEY: &str = "dock-layout";
+const HIDDEN_KEY: &str = "tool-window-hidden";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct HiddenFile {
+    version: usize,
+    hidden: Vec<String>,
+}
 
 /// 存档的读取结果。四种情况都要能被调用方区分开，因为降级路径不一样。
 #[derive(Debug)]
@@ -23,10 +32,6 @@ pub enum LoadOutcome {
     Corrupt(String),
 }
 
-fn store() -> SettingsStore {
-    SettingsStore::new(keyide_platform::paths::config_dir())
-}
-
 /// 兼容诊断用的存档落点（`<config>/dock-layout.json`，由 SettingsStore 的 key 规则得到）。
 #[cfg(test)]
 fn state_file_in(root: &std::path::Path) -> std::path::PathBuf {
@@ -35,13 +40,13 @@ fn state_file_in(root: &std::path::Path) -> std::path::PathBuf {
         .expect("固定 key 合法")
 }
 
-pub fn load() -> LoadOutcome {
-    load_from_store(&store())
+pub fn load_in(config_dir: &Path) -> LoadOutcome {
+    load_from_store(&SettingsStore::new(config_dir))
 }
 
 /// 保存布局。写失败由调用方打印，不打断用户（CONVENTIONS.md §4）。
-pub fn save(state: &DockAreaState) -> Result<(), String> {
-    save_to_store(&store(), state)
+pub fn save_in(config_dir: &Path, state: &DockAreaState) -> Result<(), String> {
+    save_to_store(&SettingsStore::new(config_dir), state)
 }
 
 fn load_from_store(store: &SettingsStore) -> LoadOutcome {
@@ -62,6 +67,31 @@ fn save_to_store(store: &SettingsStore, state: &DockAreaState) -> Result<(), Str
     store
         .save_json(SETTINGS_KEY, state)
         .map_err(|err| err.to_string())
+}
+
+pub fn save_hidden_in(config_dir: &Path, hidden: &[String]) -> Result<(), String> {
+    save_hidden_to_store(&SettingsStore::new(config_dir), hidden)
+}
+
+fn save_hidden_to_store(store: &SettingsStore, hidden: &[String]) -> Result<(), String> {
+    let file = HiddenFile {
+        version: LAYOUT_VERSION,
+        hidden: hidden.to_vec(),
+    };
+    store
+        .save_json(HIDDEN_KEY, &file)
+        .map_err(|err| err.to_string())
+}
+
+pub fn load_hidden_in(config_dir: &Path) -> Option<Vec<String>> {
+    load_hidden_from_store(&SettingsStore::new(config_dir))
+}
+
+fn load_hidden_from_store(store: &SettingsStore) -> Option<Vec<String>> {
+    match store.load_json::<HiddenFile>(HIDDEN_KEY) {
+        Ok(Some(file)) if file.version == LAYOUT_VERSION => Some(file.hidden),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -116,6 +146,29 @@ mod tests {
             LoadOutcome::Current(loaded) => assert_eq!(loaded, state),
             other => panic!("往返后拿到了另一种结果: {other:?}"),
         }
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn hidden_tool_windows_roundtrip_at_the_current_version() {
+        let (store, root) = store_for("hidden-roundtrip");
+        let hidden = vec!["commit".to_string(), "structure".to_string()];
+        save_hidden_to_store(&store, &hidden).expect("保存隐藏集合");
+        assert_eq!(load_hidden_from_store(&store), Some(hidden));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn hidden_state_from_an_old_version_is_ignored() {
+        let (store, root) = store_for("hidden-stale");
+        write_raw(
+            &root,
+            &format!(
+                r#"{{"version":{},"hidden":["commit"]}}"#,
+                LAYOUT_VERSION - 1
+            ),
+        );
+        assert_eq!(load_hidden_from_store(&store), None);
         std::fs::remove_dir_all(root).ok();
     }
 

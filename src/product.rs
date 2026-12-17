@@ -184,7 +184,7 @@ mod tests {
             .iter()
             .map(|contribution| contribution.name.0)
             .collect::<Vec<_>>();
-        assert_eq!(default_names.len(), 13);
+        assert_eq!(default_names.len(), 16);
         assert!(default_names.contains(&"targets"));
         assert!(default_names.contains(&"terminal"));
         assert!(default_names.contains(&"diff"));

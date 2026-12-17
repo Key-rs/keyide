@@ -9,11 +9,16 @@ use gpui_kit::{App, Entity, Pixels, ReadGlobal as _, Size, Window, px};
 use crate::dock::panels;
 use crate::plugin::{PanelName, Registry};
 
-/// 区域划分本身：数组顺序就是标签顺序。
+/// 默认可见的工具窗口。左侧 `project` 在左上主组、`structure` 在左下 split 组同时可见；
+/// 底部默认 `build`，右侧默认 `targets`。其余工具窗口由竖条按钮切换显示。
+#[cfg(test)]
 pub const CENTER: [PanelName; 1] = [PanelName("editor")];
+#[cfg(test)]
 pub const LEFT: [PanelName; 2] = [PanelName("project"), PanelName("structure")];
+#[cfg(test)]
 pub const RIGHT: [PanelName; 1] = [PanelName("targets")];
-pub const BOTTOM: [PanelName; 2] = [PanelName("build"), PanelName("terminal")];
+#[cfg(test)]
+pub const BOTTOM: [PanelName; 1] = [PanelName("build")];
 
 /// 停靠区的默认**占比**，不是像素。
 ///
@@ -44,6 +49,7 @@ pub fn dock_size_for(placement: DockPlacement, content: Size<Pixels>) -> Pixels 
 
 /// 默认布局在某区域**打开**的面板。注意这跟"某区域竖条上有几格"不是一回事——后者读
 /// [`crate::plugin::Registry::rail`]，CLion 的竖条格子比打开的面板多（实测下组 7 枚，见 PLAN §2.5 第 4 档）。
+#[cfg(test)]
 pub fn panels_of(placement: DockPlacement) -> &'static [PanelName] {
     match placement {
         DockPlacement::Center => &CENTER,
@@ -68,19 +74,86 @@ pub fn placement_of(registry: &Registry, name: PanelName) -> Option<DockPlacemen
     registry.anchor_of(name)
 }
 
-/// 一块区域内的面板排成一个标签组：M2 不做区域内分栏。
-fn group(placement: DockPlacement, window: &mut Window, cx: &mut App) -> DockLayout {
-    panels_of(placement)
+fn center_layout(registry: &Registry, window: &mut Window, cx: &mut App) -> DockLayout {
+    let contributions: Vec<_> = registry
+        .tool_windows()
         .iter()
-        .fold(DockLayout::tabs(), |layout, name| {
-            match panels::handle(*name, window, cx) {
-                Some(view) => layout.panel_view(view, cx),
-                None => {
-                    eprintln!("keyide: 默认布局里的面板 {} 没有注册，已跳过", name.0);
-                    layout
+        .filter(|contribution| contribution.anchor == DockPlacement::Center)
+        .collect();
+    let mut views = Vec::new();
+    for contribution in contributions {
+        match panels::handle(contribution.name, window, cx) {
+            Some(view) => views.push(view),
+            None => eprintln!(
+                "keyide: 默认布局里的面板 {} 没有注册，已跳过",
+                contribution.name.0
+            ),
+        }
+    }
+    views.into_iter().fold(DockLayout::tabs(), |layout, view| {
+        layout.panel_view(view, cx)
+    })
+}
+
+fn group_layout(
+    registry: &Registry,
+    anchor: DockPlacement,
+    is_split: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<DockLayout> {
+    let contributions = crate::dock::tool_windows::group_contributions(registry, anchor, is_split);
+    if contributions.is_empty() {
+        return None;
+    }
+    let active = crate::dock::tool_windows::default_visible_in_group(registry, anchor, is_split);
+    let mut views = Vec::new();
+    let mut active_ix = 0;
+    for contribution in contributions {
+        match panels::handle(contribution.name, window, cx) {
+            Some(view) => {
+                if Some(contribution.name) == active {
+                    active_ix = views.len();
                 }
+                views.push(view);
             }
-        })
+            None => eprintln!(
+                "keyide: 默认布局里的面板 {} 没有注册，已跳过",
+                contribution.name.0
+            ),
+        }
+    }
+    if views.is_empty() {
+        return None;
+    }
+    let layout = views.into_iter().fold(DockLayout::tabs(), |layout, view| {
+        layout.panel_view(view, cx)
+    });
+    Some(layout.active_index(active_ix))
+}
+
+fn dock_layout(
+    registry: &Registry,
+    placement: DockPlacement,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<DockLayout> {
+    let primary = group_layout(registry, placement, false, window, cx);
+    let split = group_layout(registry, placement, true, window, cx);
+    match (primary, split) {
+        (Some(primary), Some(split)) => {
+            // CLion 的左右边主组/split 组上下分栏；底部主组/split 组左右分栏。
+            let layout = if placement == DockPlacement::Bottom {
+                DockLayout::h_split()
+            } else {
+                DockLayout::v_split()
+            };
+            Some(layout.child(primary, None).child(split, None))
+        }
+        (Some(primary), None) => Some(primary),
+        (None, Some(split)) => Some(split),
+        (None, None) => None,
+    }
 }
 
 /// 把默认布局写进停靠区。首次启动、存档损坏、用户选择重置都走这里。
@@ -95,18 +168,16 @@ pub fn apply_default(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let registry = Registry::global(cx).clone();
+    crate::dock::tool_windows::install_default_hidden(&registry, cx);
     dock_area.update(cx, |area, cx| {
-        area.set_center(group(DockPlacement::Center, window, cx), window, cx);
+        area.set_center(center_layout(&registry, window, cx), window, cx);
         for placement in DOCK_PLACEMENTS {
-            // 该侧没有已注册的默认面板时（例如 minimal 产品没有 terminal/build/targets），
-            // 不建空停靠区，中心区直接占满剩余空间；默认 CLion 表三侧都非空，外观不变。
-            let present = panels_of(placement)
-                .iter()
-                .any(|name| Registry::global(cx).find(*name).is_some());
-            if !present {
+            // 该侧没有任何工具窗口时（例如 minimal 产品没有底部），不建空停靠区。
+            let Some(layout) = dock_layout(&registry, placement, window, cx) else {
                 continue;
-            }
-            area.set_dock(placement, group(placement, window, cx), window, cx);
+            };
+            area.set_dock(placement, layout, window, cx);
             area.set_dock_size(placement, dock_size_for(placement, content), window, cx);
             // 三块侧栏都要能收起来，否则竖条按钮点"收起"会被停靠区拒绝。
             area.set_dock_collapsible(placement, true, window, cx);

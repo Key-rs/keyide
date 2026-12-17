@@ -26,6 +26,9 @@ impl Plugin for PlatformPlugin {
             debug(),
             problems(),
             notifications(),
+            database(),
+            python_console(),
+            rust_tool_window(),
         ] {
             plugin::contribute_tool_window(host, contribution);
         }
@@ -213,6 +216,77 @@ fn notifications() -> ToolWindowContribution {
         closable: facts.closable,
         split: false,
         order: 0,
+        plugin: "platform",
+        factory: panels::placeholder_factory(facts),
+    }
+}
+
+fn database() -> ToolWindowContribution {
+    let facts = PanelFacts {
+        name: PanelName("database"),
+        title: "数据库",
+        hint: "数据库工具窗口尚未接入（占位）。",
+        closable: true,
+    };
+    ToolWindowContribution {
+        name: facts.name,
+        title: facts.title,
+        hint: facts.hint,
+        // 平台默认表 RIGHT stripe；图标取自 CLion plugins/DatabaseTools/lib/modules/
+        // intellij.database.jar!icons/expui/database_dark.svg。
+        anchor: DockPlacement::Right,
+        icon: Some(include_bytes!("../assets/icons/database_dark.svg")),
+        closable: facts.closable,
+        split: false,
+        order: 1,
+        plugin: "platform",
+        factory: panels::placeholder_factory(facts),
+    }
+}
+
+fn python_console() -> ToolWindowContribution {
+    let facts = PanelFacts {
+        name: PanelName("python-console"),
+        title: "Python 控制台",
+        hint: "Python 控制台工具窗口尚未接入（占位）。",
+        closable: true,
+    };
+    ToolWindowContribution {
+        name: facts.name,
+        title: facts.title,
+        hint: facts.hint,
+        // 图标取自 CLion plugins/python-ce/lib/modules/intellij.python.community.impl.jar!
+        // icons/com/jetbrains/pythonCore/python/expui/pythonConsoleToolWindow@20x20_dark.svg。
+        anchor: DockPlacement::Right,
+        icon: Some(include_bytes!(
+            "../assets/icons/pythonConsoleToolWindow@20x20_dark.svg"
+        )),
+        closable: facts.closable,
+        split: false,
+        order: 2,
+        plugin: "platform",
+        factory: panels::placeholder_factory(facts),
+    }
+}
+
+fn rust_tool_window() -> ToolWindowContribution {
+    let facts = PanelFacts {
+        name: PanelName("rust"),
+        title: "Rust",
+        hint: "Rust/Cargo 工具窗口尚未接入（占位）。",
+        closable: true,
+    };
+    ToolWindowContribution {
+        name: facts.name,
+        title: facts.title,
+        hint: facts.hint,
+        // 图标取自 CLion plugins/intellij-rust/lib/intellij.rustrover.light.base.jar!
+        // icons/expui/rust@20x20_dark.svg（与现有 rust@20x20_dark.svg 同字节）。
+        anchor: DockPlacement::Right,
+        icon: Some(include_bytes!("../assets/icons/rust@20x20_dark.svg")),
+        closable: facts.closable,
+        split: false,
+        order: 3,
         plugin: "platform",
         factory: panels::placeholder_factory(facts),
     }

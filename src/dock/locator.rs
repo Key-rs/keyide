@@ -1,26 +1,27 @@
 //! 面板身份：从停靠区的**实时状态**里查"这块面板现在叫什么、当前显示的是哪一块"，
-//! 以及把某一块重新显示出来需要动的那些手。
+//! 以及把某一块重新显示出来 / 隐藏需要动的那些手。
 //!
-//! 只读不存副本，所以面板被关掉或标签被点走后不会留下过期的映射；`reveal` 是唯一会改
-//! 布局的入口，改完仍以实时状态为准。面板属于哪条竖条查 [`crate::plugin::Registry`]，
+//! 只读不存副本，所以面板被关掉或标签被点走后不会留下过期的映射；`reveal` / `hide`
+//! 是改布局与可见性的入口，改完仍以实时状态为准。面板属于哪条竖条查 [`crate::plugin::Registry`]，
 //! 查不到的名字在这里一律当作"不存在"。
 
-use gpui_kit::component::dock::{DockArea, DockPlacement, PaneRef, PanelId};
+use gpui_kit::component::dock::{DockArea, DockPlacement, NodeId, PaneRef, PanelId};
 use gpui_kit::{App, Context, ReadGlobal as _, Window};
 
-use crate::dock::layout;
 use crate::dock::panels;
+use crate::dock::tool_windows;
 use crate::plugin::{PanelName, Registry};
 
 /// 该面板此刻在布局里的身份；已被关掉或从未建出来则没有。
 pub fn panel_id(area: &DockArea, name: PanelName, cx: &App) -> Option<PanelId> {
-    let placement = layout::placement_of(Registry::global(cx), name)?;
+    let placement = Registry::global(cx).anchor_of(name)?;
     let tree = area.layout(placement)?;
     tree.panels()
         .find(|id| panel_name(area, *id, cx) == Some(name.0))
 }
 
-/// 某个停靠区当前显示的那一块面板。区内分栏时取第一个标签组（M2 不做区域内分栏）。
+/// 某个停靠区当前显示的那一块面板（取第一个标签组，保留给单组调用方）。
+#[allow(dead_code)]
 pub fn active_panel(area: &DockArea, placement: DockPlacement) -> Option<PanelId> {
     let tree = area.layout(placement)?;
     tree.node_ids().iter().find_map(|node| {
@@ -31,38 +32,54 @@ pub fn active_panel(area: &DockArea, placement: DockPlacement) -> Option<PanelId
     })
 }
 
-/// 这块面板是不是所在区域当前显示的那一块（不管侧栏开没开）。
-pub fn is_active(area: &DockArea, name: PanelName, cx: &App) -> bool {
-    let Some(placement) = layout::placement_of(Registry::global(cx), name) else {
-        return false;
-    };
-    match (panel_id(area, name, cx), active_panel(area, placement)) {
-        (Some(id), Some(active)) => id == active,
-        _ => false,
+fn group_node(area: &DockArea, name: PanelName, cx: &App) -> Option<(NodeId, Vec<PanelId>, usize)> {
+    let placement = Registry::global(cx).anchor_of(name)?;
+    let id = panel_id(area, name, cx)?;
+    let tree = area.layout(placement)?;
+    let node_id = tree.find_panel_node(id)?;
+    let node = tree.find_node(node_id)?;
+    match node.kind() {
+        PaneRef::Tabs { panels, active_ix } => Some((node_id, panels.to_vec(), active_ix)),
+        _ => None,
     }
 }
 
-/// 竖条按钮该不该画成选中态：面板正在显示**且**侧栏是展开的。
+/// 这块面板是不是所在组当前显示的那一块（不管侧栏开没开）。
+pub fn is_active(area: &DockArea, name: PanelName, cx: &App) -> bool {
+    let Some((_node, panels, active_ix)) = group_node(area, name, cx) else {
+        return false;
+    };
+    let Some(id) = panels.get(active_ix).copied() else {
+        return false;
+    };
+    panel_name(area, id, cx) == Some(name.0)
+        && area.panel(id).is_some_and(|panel| panel.visible(cx))
+}
+
+/// 竖条按钮该不该画成选中态：面板正在显示**且**所在侧栏是展开的。
 pub fn is_shown(area: &DockArea, name: PanelName, cx: &App) -> bool {
-    match layout::placement_of(Registry::global(cx), name) {
+    match Registry::global(cx).anchor_of(name) {
         Some(placement) => area.is_dock_open(placement) && is_active(area, name, cx),
         None => false,
     }
 }
 
-/// 展开所在侧栏、聚焦这一块面板；面板已经被用户关掉时按默认宽度重新加回来。
-///
-/// 布局存档里没有的东西这里都不碰：尺寸传 `None`，让 `DockArea` 用它自己的当前值。
+/// 展开所在侧栏、切到该工具窗口并聚焦；同一组里其他工具窗口自动隐藏。
 pub fn reveal(
     area: &mut DockArea,
     name: PanelName,
     window: &mut Window,
     cx: &mut Context<DockArea>,
 ) {
-    let Some(placement) = layout::placement_of(Registry::global(cx), name) else {
+    let registry = Registry::global(cx).clone();
+    let Some(placement) = registry.anchor_of(name) else {
         return;
     };
-    if !area.is_dock_open(placement) {
+    let Some(contribution) = registry.find(name) else {
+        return;
+    };
+    tool_windows::show_in_group(&registry, placement, contribution.split, name, cx);
+    if placement != DockPlacement::Center && !area.is_dock_open(placement) {
         area.toggle_dock(placement, window, cx);
     }
     if panel_id(area, name, cx).is_none()
@@ -70,11 +87,25 @@ pub fn reveal(
     {
         area.add_panel_view(view, placement, None, window, cx);
     }
-
-    // 加回来之后按实时状态取身份：`add_panel_view` 不返回结果，没落位就不聚焦。
     if let Some(id) = panel_id(area, name, cx) {
         area.select_panel(id, window, cx);
     }
+    cx.notify();
+}
+
+/// 隐藏工具窗口，保留它在布局树里的位置和竖条按钮；再次点竖条即可恢复。
+pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut Context<DockArea>) {
+    tool_windows::set_hidden(name, true, cx);
+    if let Some((_node, panels, _active)) = group_node(area, name, cx) {
+        let fallback = panels
+            .iter()
+            .copied()
+            .find(|id| area.panel(*id).is_some_and(|panel| panel.visible(cx)));
+        if let Some(id) = fallback {
+            area.select_panel(id, window, cx);
+        }
+    }
+    cx.notify();
 }
 
 fn panel_name(area: &DockArea, id: PanelId, cx: &App) -> Option<&'static str> {

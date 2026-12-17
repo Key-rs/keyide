@@ -85,6 +85,7 @@ mod tests {
         let mut expected = [
             ("build", "platform"),
             ("commit", "platform"),
+            ("database", "platform"),
             ("debug", "platform"),
             ("diff", "git"),
             ("editor", "core"),
@@ -92,7 +93,9 @@ mod tests {
             ("problems", "platform"),
             ("project", "platform"),
             ("pull-requests", "vcs-github"),
+            ("python-console", "platform"),
             ("run", "platform"),
+            ("rust", "platform"),
             ("structure", "platform"),
             ("targets", "cmake"),
             ("terminal", "terminal"),

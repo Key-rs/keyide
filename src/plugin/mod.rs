@@ -73,7 +73,7 @@ pub fn contribute_tool_window(host: &mut PluginHost<'_>, contribution: ToolWindo
 
 /// 全部工具窗口贡献的只读投影。两条不变量由 [`Registry::accept`] 守：名字全局唯一；
 /// 同一 `anchor` 内 `order` 唯一。
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Registry {
     tool_windows: Vec<ToolWindowContribution>,
 }

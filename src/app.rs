@@ -69,10 +69,26 @@ pub fn init(cx: &mut App) {
     init_with_plugins(cx, &[]);
 }
 
+/// 测试默认配置目录：每个用例独立，避免真实 `%APPDATA%/keyide` 的旧存档影响无头装配。
+#[cfg(test)]
+fn isolated_test_config_dir() -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join("test-tmp")
+        .join("app-init")
+        .join(format!(
+            "{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
+}
+
 /// 同 [`init`]，但额外装载一组插件（P1 假插件验收/测试入口）。
 #[cfg(test)]
 pub fn init_with_plugins(cx: &mut App, extra_plugins: &[&dyn Plugin]) {
-    let application = bootstrap(cx, extra_plugins, keyide_platform::paths::config_dir());
+    let application = bootstrap(cx, extra_plugins, isolated_test_config_dir());
     let project = application.open_project("keyide");
     install_project(cx, application, project, None, false);
 }
