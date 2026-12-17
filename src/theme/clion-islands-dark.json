@@ -130,6 +130,8 @@
           "_note.titlebar.colors": "标题栏配色走平台叶子键/别名链：MainToolbar.background -> main-window-bg = #26282C（也是渐变淡回的主色）；MainToolbar.separatorColor -> toolbar-border -> core-border-transparent -> transparent-white-30 = #FFFFFF21（白 13%，压在 #26282C 上实测 #424447）；TitlePane.Button.hoverBackground -> toolbar-bg-hovered -> transparent-white-20 = #FFFFFF17（合并态文件菜单 hover 盒实测 = 9% 白叠底色）；MainToolbar.Icon.pressedBackground -> toolbar-bg-pressed -> transparent-white-40 = #FFFFFF29。文本走 ui.*.foreground = text-default -> gray-130 = #D1D3D9（实测文本墨迹最亮像素）；图标走 icons.ColorPalette 把 #CED0D6 换成 icon-default-stroke -> gray-120 = #C3C5CB（实测单色图标最亮像素，SVG 原件烘焙的 #CED0D6 只作掩模）；运行三角与调试图标实测绿 #4E9D6C = RunWidget.runIconColor -> icon-green-stroke -> green-90。",
           "keyide.title-bar.foreground": "text-default",
           "keyide.title-bar.icon": "icon-default-stroke",
+          "_note.titlebar.window-controls": "窗口三键按参考图实测：按钮盒 47×40 吃满标题栏高（中心距 47，x 1753.5/1800.5/1847.5）；图标为 16×16 原件，墨迹为纯白 #FFFFFF（最小化 x1749..1758 y19、最大化 x1796..1805 y15..24 峰值 255；关闭 x1843..1852 峰值 243 为 45° 1px 线抗锯齿），区分于工具栏图标的 gray-120 #C3C5CB；hover #FFFFFF17（TitlePane.Button.hoverBackground）、pressed #FFFFFF29。GPUI Windows 端经 window_control_area 命中，按钮自身须 occlude 才不会先命中父级 Drag 区；其它平台走 on_click。",
+          "keyide.title-bar.window-foreground": "icon-over-accent",
           "keyide.title-bar.run-green": "icon-green-stroke",
           "keyide.title-bar.running-background": "green-80",
           "keyide.title-bar.stop-background": "red-80",

@@ -249,6 +249,7 @@ mod tests {
         assert_eq!(f32::from(bar.menu_font_size), 12.);
         assert!(close_to(bar.foreground, 0xd1_d3_d9_ff));
         assert!(close_to(bar.icon, 0xc3_c5_cb_ff));
+        assert!(close_to(bar.window_foreground, 0xff_ff_ff_ff));
         assert!(close_to(bar.run_green, 0x4e_9d_6c_ff));
         assert!(close_to(bar.running_background, 0x33_85_55_ff));
         assert!(close_to(bar.stop_background, 0xc5_4e_58_ff));

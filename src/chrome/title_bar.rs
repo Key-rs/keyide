@@ -220,6 +220,8 @@ fn right_cluster(
         .child(
             div()
                 .ml(bar.controls_gap)
+                .h_full()
+                .flex()
                 .child(widgets::window_controls(bar, maximized)),
         )
 }
@@ -289,11 +291,27 @@ mod tests {
                 window.render_frame(cx);
                 let root = window.find("keyide-title-bar").bounds();
                 let right = window.find("keyide-title-bar-right").bounds();
+                let minimize = window.find("titlebar-minimize").bounds();
+                let maximize = window.find("titlebar-maximize").bounds();
                 let close = window.find("titlebar-close").bounds();
                 assert_eq!(f32::from(root.size.width), 1384., "{mode:?}");
                 assert_eq!(f32::from(root.size.height), 40., "{mode:?}");
                 assert_eq!(f32::from(right.right()), 1384., "{mode:?}");
-                assert_eq!(f32::from(close.size.width), 47., "{mode:?}");
+                for (name, bounds) in [
+                    ("minimize", minimize),
+                    ("maximize", maximize),
+                    ("close", close),
+                ] {
+                    assert_eq!(f32::from(bounds.size.width), 47., "{mode:?} {name} 宽");
+                    assert_eq!(
+                        f32::from(bounds.size.height),
+                        40.,
+                        "{mode:?} {name} 必须吃满标题栏高，hover 底才是整块"
+                    );
+                    assert_eq!(f32::from(bounds.size.height), f32::from(root.size.height));
+                }
+                assert_eq!(f32::from(minimize.right()), f32::from(maximize.origin.x));
+                assert_eq!(f32::from(maximize.right()), f32::from(close.origin.x));
                 assert_eq!(f32::from(close.right()), 1384., "{mode:?}");
             })
             .unwrap();

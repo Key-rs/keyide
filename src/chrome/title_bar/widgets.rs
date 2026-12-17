@@ -378,6 +378,12 @@ pub(super) enum WindowAction {
 
 /// 自绘窗口按钮：47 宽、吃满栏高，Windows 上挂 `window_control_area` 交给系统命中测试，
 /// 其他平台自己调 `minimize_window` / `zoom_window` / `remove_window`（与 kit 的 WindowControl 同构）。
+///
+/// Windows 上有两处必须照 kit `WindowControl` 来：① 按钮要 `occlude`，否则父级 `#bar` 的
+/// `Drag` hitbox 也包含该点且在 `window_control_hitboxes` 里先插入，WM_NCHITTEST 永远返回
+/// HTCAPTION，三键点不动；② 不能挂 `on_mouse_down` 去 `prevent_default/stop_propagation`，
+/// 否则 GPUI 把 WM_NCLBUTTONDOWN 当已处理吞掉，既不记 `nc_button_pressed` 也不派发系统最小化/
+/// 最大化/关闭。其余平台仍由 `on_click` 自己调窗口方法。
 pub(super) fn window_button(
     bar: &TitleBar,
     icon_bytes: &'static [u8],
@@ -401,15 +407,15 @@ pub(super) fn window_button(
         .h_full()
         .hover(|style| style.bg(hover))
         .active(|style| style.bg(pressed))
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-        })
         .when(cfg!(target_os = "windows"), |this| {
-            this.window_control_area(area)
+            this.occlude().window_control_area(area)
         })
         .when(!cfg!(target_os = "windows"), |this| {
-            this.on_click(move |_: &ClickEvent, window, cx| {
+            this.on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_click(move |_: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 match action {
                     WindowAction::Minimize => window.minimize_window(),
@@ -418,7 +424,7 @@ pub(super) fn window_button(
                 }
             })
         })
-        .child(icon(icon_bytes, bar.icon_small, bar.icon))
+        .child(icon(icon_bytes, bar.icon_small, bar.window_foreground))
 }
 
 pub(super) fn window_controls(bar: &TitleBar, maximized: bool) -> impl IntoElement {
