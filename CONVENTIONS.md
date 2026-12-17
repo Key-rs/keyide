@@ -99,11 +99,11 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
       │   └─ palette.rs  第二个消费者（命令面板，切片 12·2）：预排序候选喂 kit `CommandState` 并关掉库内过滤，绑 `Ctrl+Shift+A`（`GotoAction` 只当派发载体，确认后先关浮层再派发——决策记录 R1）。本目录唯一允许出现 kit 命令面板组件（`component::command`）的文件。
       └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action；P8.3 在构造 `DockArea` 后启用 `set_bottom_dock_spans_sides(true, cx)`（gpui-kit PR #4852），无头测试在 `workspace/tests.rs`。
           ├─ chrome/    窗口装饰：标题栏、状态栏、边缘竖条。读停靠区实时状态画样式，开合走 dock 的动作，不自己拼布局。
-          │   ├─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里。
-          │   └─ status_bar.rs P8.1 状态栏：左活动文件面包屑/VCS 分支/工程名，右齿轮 + Cargo Check（12px gray-120，预留 CLion 最右 16px 槽），高 32 无顶描边。
+          │   ├─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里；背景透明让根渐变透出。
+          │   └─ status_bar.rs P8.1/P8.2 状态栏：左活动文件面包屑/VCS 分支/工程名，右齿轮 + Cargo Check（12px gray-120）+ 最右 16px 状态图标（`success_dark.svg`），高 32 无顶描边。
           └─ dock/      停靠布局：
               ├─ mod.rs          子模块聚合 + 本层对外的 Action 定义（FocusToolWindow）与点击语义判定。
-              ├─ skin/           P8.1 停靠区皮肤（原 skin.rs 拆分）：mod.rs 根帧/dock 4px 缝隙与 #26282C 窗口底；chrome.rs 标签组圆角/活动面板包装；chrome/header.rs 41 高面板头（单标题/28 高 chip 标签/⋮·− 动作/反圆角 SVG 遮罩/底线）；chrome/tests.rs 10 条无头几何与令牌断言。
+              ├─ skin/           P8.1/P8.2 停靠区皮肤（原 skin.rs 拆分）：mod.rs 根帧/dock 4px 缝隙（壳层透明，根背景铺 300 高渐变）；chrome.rs 标签组真圆角（rounded(10)，无四角遮罩）/活动面板包装；chrome/header.rs 41 高面板头（单标题/28 高 chip 标签/⋮·− 动作/底线，透明底继承圆角组）；chrome/tests.rs 10 条无头几何与令牌断言。
               ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识。
               ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry。
               ├─ run.rs          真实 Run 面板（P5）：观察 `RunRuntime` 显示活动配置名/状态/退出码与控制台输出行（stdout/stderr/system 分色）。

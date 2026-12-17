@@ -1,7 +1,7 @@
 # P8 主窗口 UI 逐像素补齐计划（对标 CLion 2026.3 Islands）
 
 日期：2026-12-17
-状态：P8.1、P8.3 已完成（keyide 提交 `3bfdebd` + `24f489a`；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；其余差异登记在 §4 作为后续切片。
+状态：P8.1、P8.3、P8.2 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；右竖条/工具窗分组与自由拖拽改由 P8.4 承接，其余差异登记在 §4。
 
 ## 1. 对比取证
 
@@ -40,6 +40,14 @@
 - **依赖说明**：keyide 的 `../../gpui-kit` path 依赖当前指向分支提交 `8c959574`（PR #4852）；上游合并后 pin 到包含该提交的分支/版本号即可。
 - **验证**：keyide `fmt` / `clippy -D warnings` / `check` / `test` 全绿：**平台 151 + 根包 261 = 412 passed**；实机截图 `.scratch/p83-main.png`：底栏横跨 x41..1344（左中右面板下方），三块上方面板高度正常，底部圆角/4px 缝隙保留。
 
+## 2.2 P8.2 纯视觉壳层补齐
+
+- **顶部渐变底**：`theme::gradient::image` 生成 300 高整窗渐变图，由 `Workspace::render` 根容器铺 `#26282C` 底 + 左上角绝对定位渐变层；`chrome/title_bar.rs` 自绘颜色层改透明并去掉 40 高重复渐变；`chrome/rail.rs` 竖条与 `dock/skin/mod.rs` 的 dock frame/center/split 改透明，让 4px 缝隙和竖条顶部在 y<300 透出渐变；状态栏保持不透明 `#26282C`。
+- **真圆角**：删除 `dock/skin` 四角实色反圆角 SVG 遮罩（`CORNER_*` / `corner_mask`）；`KeyideTabGroup::frame` 的 `bg(panel_background)+rounded(10)` 成为唯一圆角底，面板头带改透明、编辑区根/标签条透明，编辑部高亮主题的 `editor_background` / `editor_gutter_background` 也改为透明，使圆角处自然露出根渐变/根底色。
+- **标题栏与运行态**：先按平台常量 `CustomHeader.HEADER_HEIGHT_NORMAL = 40` 保留 40 高（截图 y42 起面板的 2px 为截图像素/边框口径差异，未改令牌）；`title_bar` 新增 `running` 参数，`Workspace` 观察 `RunRuntime` 状态：空闲为空心绿 ▶ + 绿调试 + `⋮`，运行中为绿色实心重跑按钮（`RunWidget.runningBackground=green-80 #338555`）+ 绿调试 + 红色实心停止按钮（`stopBackground=red-80 #C54E58`）+ `⋮`；新增主题令牌 `running-background` / `stop-background` / `running-foreground`（解析器、KEYS、测试夹具同步）；从 CLion `intellij.platform.icons.jar` 逐字节提取 `expui/run/rerun_dark.svg`、`expui/run/stop_dark.svg`。
+- **状态栏最右图标**：从 CLion 同 jar 提取 `expui/status/success_dark.svg`（`src/assets/icons/success_dark.svg`），`chrome/status_bar.rs` 把原 16px 空槽替换为多色 `img` 图标，保持 `Cargo Check` 齿轮/文字坐标不变；新增 `status-bar-status-icon` 测试 id 与 16×16 断言。
+- **验证**：实机截图 `.scratch/p82-main.png`（左竖条与面板缝隙顶部可见渐变、面板四角无实色补丁、状态栏图标就位）；门禁全绿：**平台 151 + 根包 263 = 414 passed**；`theme/gradient.rs` 新增整高渐变淡出单测。
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
@@ -50,9 +58,9 @@
 ## 4. 仍未补齐的差异（后续 P8.2+）
 
 1. **底栏跨列布局（结构性）**：✅ P8.3 已完成（gpui-kit PR #4852 / keyide `24f489a`），见 §2.1；原差异为 CLion 底栏横跨 `x41..1343` 而旧 gpui-base 把 Bottom 放进 `center_frame`。
-2. **顶部渐变底**：CLion `IslandsGradientPainter` 把渐变同时画在 MainToolbar/Stripe/MainWindow/StatusBar 上，顶部 200px 内面板缝隙与竖条顶部透出棕色渐变；keyide 仅标题栏画渐变，缝隙为纯 `#26282C`。需把渐变底铺到根背景/竖条并让标题栏透明。
-3. **标题栏**：CLion 截图标题栏高 42（y42 开始面板）而平台常量/当前为 40（差值 2px，待确认是否截图缩放）；运行中状态的重跑绿方块/停止红方块按钮未在截图核验；最右状态栏图标（圆标+绿点）只预留 16px 槽位未画图标。
-4. **右边缘竖条**：CLion 截图为 4 枚 `通知 / 数据库 / Python / Rust(R)`；keyide 为 `通知 / 目标(CMake)` 2 枚。需从 CLion 安装包提取 `database`/`python` 图标并加占位工具窗口（或产品裁剪决策），并确认 CMake 目标是否保留在右竖条。
+2. **顶部渐变底**：✅ P8.2 已完成（见 §2.2）。
+3. **标题栏**：✅ P8.2 已完成（保持 40 高；运行态重跑/停止按钮与最右状态栏图标已落地，见 §2.2）；截图 y42 起面板的 2px 口径差待后续若做整窗逐像素复核再确认。
+4. **右边缘竖条与工具窗自由拖拽**：改由 P8.4 承接——CLion 模型下每个工具窗由 `anchor + order + isSplit` 驱动，右竖条默认补 `通知 / 数据库 / Python / Rust`，CMake「目标」保留为普通工具窗并可自由拖动到左/右/底任意分组；实现每边主组 + split 双组同时显示与竖条/面板拖放目标。
 5. **左边缘竖条与面板分组**：CLion 左侧为独立工具窗口（每枚竖条按钮一个工具窗，Project 单独标题、`⋯`）；keyide 将 `项目/结构/提交/拉取请求` 塞进同一标签组。另缺 CLion 的运行/调试/Coverage 等占位工具窗及激活焦点蓝底区分（当前选中格仅按“可见”高亮）。
 6. **编辑区/占位**：无文件打开时中心区完全空白；CLion 有编辑区标签条（`main.rs`/`test`）或 AI 聊天面板（本阶段不属于平台 UI 范围，不做 AI 会话功能）。
 7. **占位内容**：`目标` 面板的 CMake 提示、构建面板占位、以及 AI/数据库/Python/Rust 等未实现工具窗仍为占位/未呈现；后续按“未实现可占位”补壳层。
