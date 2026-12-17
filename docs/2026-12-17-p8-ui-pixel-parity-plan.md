@@ -1,7 +1,7 @@
 # P8 主窗口 UI 逐像素补齐计划（对标 CLion 2026.3 Islands）
 
 日期：2026-12-17
-状态：P8.1 已完成（代码提交 `3bfdebd`）；其余差异登记在 §4 作为后续切片。
+状态：P8.1、P8.3 已完成（keyide 提交 `3bfdebd` + `24f489a`；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；其余差异登记在 §4 作为后续切片。
 
 ## 1. 对比取证
 
@@ -28,6 +28,18 @@
 - **终端面板**：`dock/terminal.rs` 改为 JetBrains Mono 13px、状态行 31 高 + `gray-50` 分隔、输出行 20 高、无边框输入行 + `cwd>` 提示，整行点击聚焦；保留 `terminal-status`/`terminal-output`/`terminal-input-row`/`terminal-stop` 测试 id 与全部行为。
 - **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全绿：**平台 151 + 根包 260 = 411 passed**；实机截图 `.scratch/p81c-main.png`（Islands 圆角/缝隙、chip 头、状态栏）、`.scratch/p81d-terminal.png`（终端）。
 
+## 2.1 P8.3 底栏跨列（提交 `24f489a` + gpui-kit `8c959574` / PR #4852）
+
+- **上游改动（gpui-kit，PR #4852）**：从 `origin/main`（`b5f92946`，2026-12-17）拉分支 `feat/dock-bottom-spans-sides`，在 `gpui-base` 的 `DockArea` 上新增默认关闭的运行时开关：
+  - `bottom_dock_spans_sides(&self) -> bool`（默认 `false`）；
+  - `set_bottom_dock_spans_sides(&mut self, spans: bool, cx: &mut Context<Self>)`；
+  - 开启后根 frame 由 `row[Left, column[Center, Bottom], Right]` 改为 `column[row[Left, Center, Right], Bottom]`；`center_frame` 仍承载中心区，底栏（含闭合条）横跨全宽；RTL、zoom、拖拽、缩放、布局树与 `DockAreaState` 持久化不变，开关不落盘；
+  - 附带 base 无头测试（默认/开启几何、开关还原、dump 不变；底栏 resize/关闭/重开）、Dock story "Bottom dock spans sides" 选项、EN/zh-CN 文档。
+  - 上游验证：`fmt --all -- --check`、`clippy -p gpui-base --features test-support --lib -- -D warnings`、`cargo test -p gpui-base --features test-support --lib dock::` 188 passed、`cargo test -p gpui-component --features test-support --lib dock::` 59 passed、`cargo check -p gpui-component-story --lib`。
+- **keyide 接线**：`Workspace::new` 创建 `DockArea` 后调用 `dock_area.update(cx, |area, cx| area.set_bottom_dock_spans_sides(true, cx))`；`KeyideDock::render_dock` 原有左/右/底 4px 内缩自然让底栏横跨左右面板下方，左/右/中面板位于上方；新增 `src/workspace/tests.rs` 断言开关启用。
+- **依赖说明**：keyide 的 `../../gpui-kit` path 依赖当前指向分支提交 `8c959574`（PR #4852）；上游合并后 pin 到包含该提交的分支/版本号即可。
+- **验证**：keyide `fmt` / `clippy -D warnings` / `check` / `test` 全绿：**平台 151 + 根包 261 = 412 passed**；实机截图 `.scratch/p83-main.png`：底栏横跨 x41..1344（左中右面板下方），三块上方面板高度正常，底部圆角/4px 缝隙保留。
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
@@ -37,7 +49,7 @@
 
 ## 4. 仍未补齐的差异（后续 P8.2+）
 
-1. **底栏跨列布局（结构性）**：CLion 终端/运行面板横跨左侧 `x41..1343`（在左工具窗下方）；gpui-base `DockArea` 把 Left dock 放在根行、Bottom dock 放在 `center_frame` 内，故 keyide 底栏仅在中心列下方、左面板全高。需要自定义停靠布局或扩展 base 的布局树。
+1. **底栏跨列布局（结构性）**：✅ P8.3 已完成（gpui-kit PR #4852 / keyide `24f489a`），见 §2.1；原差异为 CLion 底栏横跨 `x41..1343` 而旧 gpui-base 把 Bottom 放进 `center_frame`。
 2. **顶部渐变底**：CLion `IslandsGradientPainter` 把渐变同时画在 MainToolbar/Stripe/MainWindow/StatusBar 上，顶部 200px 内面板缝隙与竖条顶部透出棕色渐变；keyide 仅标题栏画渐变，缝隙为纯 `#26282C`。需把渐变底铺到根背景/竖条并让标题栏透明。
 3. **标题栏**：CLion 截图标题栏高 42（y42 开始面板）而平台常量/当前为 40（差值 2px，待确认是否截图缩放）；运行中状态的重跑绿方块/停止红方块按钮未在截图核验；最右状态栏图标（圆标+绿点）只预留 16px 槽位未画图标。
 4. **右边缘竖条**：CLion 截图为 4 枚 `通知 / 数据库 / Python / Rust(R)`；keyide 为 `通知 / 目标(CMake)` 2 枚。需从 CLion 安装包提取 `database`/`python` 图标并加占位工具窗口（或产品裁剪决策），并确认 CMake 目标是否保留在右竖条。
