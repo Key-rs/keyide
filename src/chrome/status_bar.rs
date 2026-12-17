@@ -1,18 +1,29 @@
-//! 状态栏：槽位按 CLion 摆，内容等有真数据再填。
+//! 状态栏：槽位按 CLion 2026.3 摆，内容取真实工程/分支/编辑器数据。
 //!
-//! CLion 状态栏左侧是导航路径，右侧是 `Cargo Check`、行:列、`LF`、`UTF-8`、缩进、目标三元组、
-//! 状态点（PLAN §2.1）——每一项都要有工程或编辑器才有值，所以这里先只把高度与顶描边拿到令牌里。
-//! 上一版这块放的是三个侧栏开关按钮，CLion 没有这个东西，开关已经归竖条。
+//! 左：有活动文件时显示 `工程 > 相对路径` 面包屑；无活动文件时显示当前 VCS 分支（未就绪回退工程名）。
+//! 右：`Cargo Check` 检查 widget（齿轮图标 + 文案），最右预留 CLion 状态图标槽位。
+//! 尺寸：高 32（`keyide.chrome.status-bar-height`）、底色 `main-window-bg`、无顶描边；文字/图标
+//! gray-120 (#C3C5CB，实测 CLion 状态栏文字最亮像素 195,197,203)，字号 12，图标 16、图文间距 4。
 
-use gpui_kit::App;
-use gpui_kit::IntoElement;
-use gpui_kit::Styled as _;
+use std::path::Path;
+
+use gpui_kit::component::Icon;
 use gpui_kit::component::status_bar::StatusBar;
+use gpui_kit::{
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
+};
 
 use crate::theme;
 
+const VCS_ICON: &[u8] = include_bytes!("../assets/icons/vcs_dark.svg");
+const GEAR_ICON: &[u8] = include_bytes!("../assets/icons/settings_dark.svg");
+const CHEVRON_RIGHT: &[u8] = include_bytes!("../assets/icons/chevronRight_dark.svg");
+
 pub fn status_bar(cx: &App) -> impl IntoElement {
     let chrome = theme::chrome(cx);
+    let left = left_item(cx);
+    let right = right_item(cx);
     // `StatusBar` 没有固定高度，全靠 item 的 `py_1` 撑，空栏会塌成 8 像素；它同样在
     // `render` 末尾调 `refine_style`，所以这两个调用点给的尺寸说多少就是多少。
     // 顶描边必须显式给：库里写死 `.border_t_1()`，而 CLion 的 `StatusBar.topBorderWidth = 0`，
@@ -21,4 +32,185 @@ pub fn status_bar(cx: &App) -> impl IntoElement {
         .h(chrome.status_bar_height)
         .bg(chrome.status_bar_background)
         .border_t(chrome.status_bar_top_border_width)
+        .left(left)
+        .right(right)
+}
+
+fn left_item(cx: &App) -> AnyElement {
+    let fg = theme::title_bar(cx).icon;
+    let project_name = crate::kernel::project(cx)
+        .map(|project| project.name().to_string())
+        .unwrap_or_else(|| "keyide".to_string());
+    let root = crate::kernel::project(cx)
+        .and_then(|project| project.root())
+        .map(Path::to_path_buf);
+    let active = crate::workspace_session::editor(cx).and_then(|editor| {
+        let session = editor.read(cx);
+        let tab = session.active_tab()?;
+        Some((tab.name().to_string(), tab.path().to_path_buf()))
+    });
+
+    if let Some((name, path)) = active {
+        let relative = root
+            .as_deref()
+            .and_then(|root| path.strip_prefix(root).ok())
+            .map(Path::to_path_buf);
+        let segments: Vec<String> = match relative {
+            Some(relative) => std::iter::once(project_name.clone())
+                .chain(
+                    relative
+                        .components()
+                        .filter_map(|component| {
+                            component
+                                .as_os_str()
+                                .to_str()
+                                .map(std::string::ToString::to_string)
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .collect(),
+            None => vec![name],
+        };
+        return breadcrumb(segments, fg);
+    }
+
+    let branch =
+        crate::workspace_session::vcs(cx).and_then(|vcs| vcs.read(cx).branch().map(str::to_string));
+    let label = branch.unwrap_or_else(|| project_name.clone());
+    let icon = Icon::default().data(VCS_ICON).size(px(16.)).text_color(fg);
+    div()
+        .id("status-bar-left")
+        .aria_label(label.clone())
+        .test_support()
+        .h_full()
+        .pl(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .child(icon)
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(fg)
+                .whitespace_nowrap()
+                .child(label),
+        )
+        .into_any_element()
+}
+
+fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla) -> AnyElement {
+    let aria = segments.join(" > ");
+    let mut row = div()
+        .id("status-bar-left")
+        .aria_label(aria)
+        .test_support()
+        .h_full()
+        .pl(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .text_size(px(12.))
+        .text_color(fg);
+    let last = segments.len().saturating_sub(1);
+    for (index, segment) in segments.into_iter().enumerate() {
+        row = row.child(div().whitespace_nowrap().child(segment));
+        if index < last {
+            row = row.child(
+                Icon::default()
+                    .data(CHEVRON_RIGHT)
+                    .size(px(16.))
+                    .text_color(fg),
+            );
+        }
+    }
+    row.into_any_element()
+}
+
+fn right_item(cx: &App) -> AnyElement {
+    let fg = theme::title_bar(cx).icon;
+    let text = SharedString::from("Cargo Check");
+    div()
+        .id("status-bar-cargo-check")
+        .aria_label("Cargo Check")
+        .test_support()
+        .h_full()
+        .pr(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(15.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(Icon::default().data(GEAR_ICON).size(px(16.)).text_color(fg))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(fg)
+                        .whitespace_nowrap()
+                        .child(text),
+                ),
+        )
+        // CLion 最右还有一枚状态图标（圆标 + 绿点）；本切片只预留 16px 槽位，保证
+        // 齿轮与 `Cargo Check` 落在同一像素坐标。
+        .child(div().size(px(16.)))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AppContext as _, Context, IntoElement, Render, TestAppContext, Window, div, size,
+    };
+
+    struct Harness;
+
+    impl Render for Harness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(div().flex_1())
+                .child(status_bar(cx))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_status_bar_fills_both_slots_at_the_measured_height(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        let handle: gpui_kit::AnyWindowHandle = cx
+            .open_window(size(px(900.), px(300.)), |window, cx| {
+                let view = cx.new(|_| Harness);
+                gpui_kit::base::Root::new(view, window, cx)
+            })
+            .into();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let left = window.find("status-bar-left").bounds();
+            let right = window.find("status-bar-cargo-check").bounds();
+            // 状态栏高 32 贴窗口底（y=268..300），左右内容在条内垂直居中。
+            let center = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
+                f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.
+            };
+            assert!(center(left) > 283. && center(left) < 285., "左侧内容居中");
+            assert!(center(right) > 283. && center(right) < 285., "右侧内容居中");
+            assert!(f32::from(left.origin.y) >= 268.);
+            assert!(f32::from(right.origin.y) >= 268.);
+            assert_eq!(
+                window.find("status-bar-cargo-check").label(),
+                Some("Cargo Check")
+            );
+            assert_eq!(window.find("status-bar-left").label(), Some("keyide"));
+            // 右侧齿轮+文字+预留 16px 槽位与右缘保持 20px 总留白（8 栏内距 + 12 item 右距）。
+            assert!(
+                (f32::from(right.origin.x + right.size.width) - (900. - 8.)).abs() <= 1.,
+                "右侧 item 应贴状态栏右内距"
+            );
+        })
+        .unwrap();
+    }
 }

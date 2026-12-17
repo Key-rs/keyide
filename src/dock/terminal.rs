@@ -6,7 +6,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
@@ -127,6 +127,7 @@ impl Render for TerminalPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tree = theme::tree(cx).clone();
         let font_size = theme::header(cx).font_size;
+        let line_color = theme::editor(cx).chip_border_inactive;
         let stderr_color = cx.theme().warning;
         let (status, running) = self.status_text(cx);
         let (cwd, lines) = match &self.runtime {
@@ -146,17 +147,16 @@ impl Render for TerminalPanel {
             .id("terminal-status")
             .aria_label(status.clone())
             .test_support()
-            .h(tree.row_height)
-            .px(tree.insets.left)
+            .h(px(31.))
+            .flex_none()
+            .px(px(12.))
             .flex()
             .items_center()
             .justify_between()
+            .border_b_1()
+            .border_color(line_color)
             .text_size(font_size)
-            .text_color(if running {
-                tree.foreground
-            } else {
-                tree.path_foreground
-            })
+            .text_color(tree.foreground)
             .child(status);
         if running {
             let runtime = self.runtime.clone();
@@ -199,8 +199,8 @@ impl Render for TerminalPanel {
                     .id(("terminal-line", index))
                     .aria_label(line.text.clone())
                     .test_support()
-                    .h(tree.row_height)
-                    .px(tree.insets.left)
+                    .h(px(20.))
+                    .px(px(12.))
                     .flex()
                     .items_center()
                     .text_size(font_size)
@@ -216,7 +216,7 @@ impl Render for TerminalPanel {
             .size_full()
             .flex()
             .flex_col()
-            .pt(tree.insets.top)
+            .font_family("JetBrains Mono")
             .child(status_row)
             .child(
                 div()
@@ -227,28 +227,28 @@ impl Render for TerminalPanel {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
+                    .pt(px(8.))
                     .children(rows),
             )
             .child(
                 div()
                     .id("terminal-input-row")
                     .test_support()
-                    .h(px(34.))
+                    .h(px(28.))
                     .flex_none()
-                    .px(tree.insets.left)
+                    .px(px(12.))
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
+                    .text_size(font_size)
+                    .cursor_text()
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.input.update(cx, |input, cx| input.focus(window, cx));
+                    }))
                     .child(
                         div()
                             .flex_none()
-                            .max_w(px(240.))
-                            .overflow_hidden()
                             .whitespace_nowrap()
-                            .text_size(font_size)
-                            .text_color(tree.path_foreground)
+                            .text_color(tree.foreground)
                             .child(format!("{cwd}> ")),
                     )
                     .child(
@@ -257,10 +257,11 @@ impl Render for TerminalPanel {
                                 .aria_label("终端命令输入")
                                 .cleanable(false)
                                 .focus_bordered(false)
+                                .font_family("JetBrains Mono")
                                 .w_full()
-                                .rounded(px(4.))
-                                .bg(cx.theme().background)
-                                .border_color(cx.theme().border)
+                                .rounded(px(0.))
+                                .bg(Hsla::transparent_black())
+                                .border_color(Hsla::transparent_black())
                                 .text_color(tree.foreground),
                         ),
                     ),

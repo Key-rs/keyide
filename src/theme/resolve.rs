@@ -79,6 +79,8 @@ pub struct Chrome {
     pub status_bar_height: Pixels,
     pub status_bar_top_border_width: Pixels,
     pub status_bar_background: Hsla,
+    pub island_gap: Pixels,
+    pub island_radius: Pixels,
 }
 
 impl Chrome {
@@ -89,6 +91,8 @@ impl Chrome {
         "keyide.chrome.status-bar-height",
         "StatusBar.topBorderWidth",
         "StatusBar.background",
+        "keyide.islands.gap",
+        "keyide.islands.radius",
     ];
 }
 
@@ -242,6 +246,13 @@ pub struct Header {
     /// UIUtil.getLabelForeground())`（JBUI.java:640），主题没写前者，于是落到
     /// `Label.foreground`，而 theme.json 用通配段 `ui.*.foreground` 供它的值。
     pub foreground: Hsla,
+    pub tab_height: Pixels,
+    pub tab_radius: Pixels,
+    pub tab_gap: Pixels,
+    pub tab_padding: Pixels,
+    pub tab_left: Pixels,
+    pub tab_selected_bg: Hsla,
+    pub tab_selected_border: Hsla,
 }
 
 impl Header {
@@ -258,6 +269,13 @@ impl Header {
         "ToolWindow.background",
         "ToolWindow.HeaderTab.hoverInactiveBackground",
         "DefaultTabs.underlinedTabForeground",
+        "keyide.header.tab-height",
+        "keyide.header.tab-radius",
+        "keyide.header.tab-gap",
+        "keyide.header.tab-padding",
+        "keyide.header.tab-left",
+        "keyide.header.tab-selected-bg",
+        "keyide.header.tab-selected-border",
     ];
 }
 
@@ -714,6 +732,8 @@ fn parts(
             status_bar_height: env.size(&maps, "keyide.chrome.status-bar-height")?,
             status_bar_top_border_width: env.size(&maps, "StatusBar.topBorderWidth")?,
             status_bar_background: color_of(&env, &maps, "StatusBar.background")?,
+            island_gap: env.size(&maps, "keyide.islands.gap")?,
+            island_radius: env.size(&maps, "keyide.islands.radius")?,
         },
         title_bar: TitleBar {
             font_size: px((env.number(&maps, "keyide.ui.font-size")?
@@ -778,6 +798,13 @@ fn parts(
             panel_background: color_of(&env, &maps, "ToolWindow.background")?,
             tab_hover: color_of(&env, &maps, "ToolWindow.HeaderTab.hoverInactiveBackground")?,
             foreground: color_of(&env, &maps, "DefaultTabs.underlinedTabForeground")?,
+            tab_height: env.size(&maps, "keyide.header.tab-height")?,
+            tab_radius: env.size(&maps, "keyide.header.tab-radius")?,
+            tab_gap: env.size(&maps, "keyide.header.tab-gap")?,
+            tab_padding: env.size(&maps, "keyide.header.tab-padding")?,
+            tab_left: env.size(&maps, "keyide.header.tab-left")?,
+            tab_selected_bg: color_of(&env, &maps, "keyide.header.tab-selected-bg")?,
+            tab_selected_border: color_of(&env, &maps, "keyide.header.tab-selected-border")?,
         },
         tree: Tree {
             row_height: env.size(&maps, "Tree.rowHeight")?,
@@ -989,6 +1016,8 @@ mod tests {
                 "keyide.chrome.status-bar-height": "32",
                 "StatusBar.topBorderWidth": "0",
                 "StatusBar.background": "main-window-bg",
+                "keyide.islands.gap": "4",
+                "keyide.islands.radius": "10",
                 "keyide.title-bar.foreground": "text-default",
                 "keyide.title-bar.menu-font-size": "12",
                 "keyide.title-bar.icon": "icon-default-stroke",
@@ -1052,6 +1081,13 @@ mod tests {
                 "ToolWindow.background": "gray-10",
                 "ToolWindow.HeaderTab.hoverInactiveBackground": "white/9",
                 "DefaultTabs.underlinedTabForeground": "white",
+                "keyide.header.tab-height": "28",
+                "keyide.header.tab-radius": "6",
+                "keyide.header.tab-gap": "4",
+                "keyide.header.tab-padding": "6",
+                "keyide.header.tab-left": "8",
+                "keyide.header.tab-selected-bg": "#26282C",
+                "keyide.header.tab-selected-border": "#40434A",
                 "Tree.rowHeight": "24",
                 "Tree.border": "4,12,4,12",
                 "keyide.tree.indent-step": "19",
@@ -1122,6 +1158,8 @@ mod tests {
         "keyide.chrome.status-bar-height": "32",
         "StatusBar.topBorderWidth": "0",
         "StatusBar.background": "main-window-bg",
+        "keyide.islands.gap": "4",
+        "keyide.islands.radius": "10",
         "keyide.title-bar.foreground": "text-default",
         "keyide.title-bar.menu-font-size": "12",
         "keyide.title-bar.icon": "icon-default-stroke",
@@ -1185,6 +1223,13 @@ mod tests {
         "ToolWindow.background": "tool-window-bg",
         "ToolWindow.HeaderTab.hoverInactiveBackground": "tab-bg-hovered",
         "DefaultTabs.underlinedTabForeground": "text-default",
+        "keyide.header.tab-height": "28",
+        "keyide.header.tab-radius": "6",
+        "keyide.header.tab-gap": "4",
+        "keyide.header.tab-padding": "6",
+        "keyide.header.tab-left": "8",
+        "keyide.header.tab-selected-bg": "tab-selected-bg-inactive",
+        "keyide.header.tab-selected-border": "tab-selected-border-inactive",
         "Tree.rowHeight": "24",
         "Tree.border": "4,12,4,12",
         "keyide.tree.indent-step": "19",

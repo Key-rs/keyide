@@ -155,6 +155,13 @@ impl Workspace {
         let settings_entry_menu = cx.new(SettingsEntryMenu::new);
         cx.observe(&settings_entry_menu, |_, _, cx| cx.notify())
             .detach();
+        // 状态栏左侧读活动文件/VCS 分支：这两个运行时变化时重画根视图。
+        if let Some(editor) = crate::workspace_session::editor(cx) {
+            cx.observe(&editor, |_, _, cx| cx.notify()).detach();
+        }
+        if let Some(vcs) = crate::workspace_session::vcs(cx) {
+            cx.observe(&vcs, |_, _, cx| cx.notify()).detach();
+        }
 
         // 命令面板只建不渲染：`Palette::open` 时才作为对话框内容挂上来。
         let palette = cx.new(|cx| palette::Palette::new(window, cx));
