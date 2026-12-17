@@ -15,6 +15,7 @@ pub mod run;
 pub mod skin;
 pub mod structure;
 pub mod targets;
+pub mod terminal;
 #[cfg(test)]
 pub(crate) mod test_harness;
 pub mod tree;

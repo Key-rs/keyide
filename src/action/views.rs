@@ -129,7 +129,7 @@ mod tests {
 
     fn anchored(name: &'static str, anchor: DockPlacement, order: u32) -> ToolWindowContribution {
         // 夹具照 `src/plugin/mod.rs` 测试里的工厂写法（现居 `:195`）：闭包在注册表测试里绝不该被调到。
-        let factory: PanelFactory = std::sync::Arc::new(|_| panic!("夹具只读名字，不该建视图"));
+        let factory: PanelFactory = std::sync::Arc::new(|_, _| panic!("夹具只读名字，不该建视图"));
         // `order` 由调用点显式给常量：`Registry::accept`（`src/plugin/mod.rs`，现居 `:130-146`）要求
         // **同一 anchor 内 order 唯一**，一个测试里灌五条就得给五个互不相同的值（`DockPlacement`
         // 只有 Center/Left/Bottom/Right 四格，靠 anchor 腾不出五个位置）。

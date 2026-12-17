@@ -69,11 +69,11 @@ pub fn placement_of(registry: &Registry, name: PanelName) -> Option<DockPlacemen
 }
 
 /// 一块区域内的面板排成一个标签组：M2 不做区域内分栏。
-fn group(placement: DockPlacement, cx: &mut App) -> DockLayout {
+fn group(placement: DockPlacement, window: &mut Window, cx: &mut App) -> DockLayout {
     panels_of(placement)
         .iter()
         .fold(DockLayout::tabs(), |layout, name| {
-            match panels::handle(*name, cx) {
+            match panels::handle(*name, window, cx) {
                 Some(view) => layout.panel_view(view, cx),
                 None => {
                     eprintln!("keyide: 默认布局里的面板 {} 没有注册，已跳过", name.0);
@@ -96,7 +96,7 @@ pub fn apply_default(
     cx: &mut App,
 ) {
     dock_area.update(cx, |area, cx| {
-        area.set_center(group(DockPlacement::Center, cx), window, cx);
+        area.set_center(group(DockPlacement::Center, window, cx), window, cx);
         for placement in DOCK_PLACEMENTS {
             // 该侧没有已注册的默认面板时（例如 minimal 产品没有 terminal/build/targets），
             // 不建空停靠区，中心区直接占满剩余空间；默认 CLion 表三侧都非空，外观不变。
@@ -106,7 +106,7 @@ pub fn apply_default(
             if !present {
                 continue;
             }
-            area.set_dock(placement, group(placement, cx), window, cx);
+            area.set_dock(placement, group(placement, window, cx), window, cx);
             area.set_dock_size(placement, dock_size_for(placement, content), window, cx);
             // 三块侧栏都要能收起来，否则竖条按钮点"收起"会被停靠区拒绝。
             area.set_dock_collapsible(placement, true, window, cx);

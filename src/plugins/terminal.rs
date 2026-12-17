@@ -18,7 +18,7 @@ impl Plugin for TerminalPlugin {
         let facts = PanelFacts {
             name: PanelName("terminal"),
             title: "终端",
-            hint: "终端占位。",
+            hint: "行模式终端：逐行执行真实命令并回显 stdout/stderr 与退出码。",
             closable: true,
         };
         plugin::contribute_tool_window(
@@ -36,7 +36,7 @@ impl Plugin for TerminalPlugin {
                 split: false,
                 order: 1,
                 plugin: "terminal",
-                factory: panels::placeholder_factory(facts),
+                factory: panels::terminal_factory(facts),
             },
         );
     }

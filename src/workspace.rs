@@ -432,6 +432,11 @@ impl Workspace {
                 tests.open_project(Some(root.clone()), &project, cx);
             });
         }
+        if let Some(terminal) = crate::workspace_session::terminal(cx) {
+            terminal.update(cx, |terminal, cx| {
+                terminal.open_project(Some(root.clone()), cx);
+            });
+        }
         crate::action::state::bump(cx);
         cx.notify();
     }

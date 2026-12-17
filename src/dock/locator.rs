@@ -66,7 +66,7 @@ pub fn reveal(
         area.toggle_dock(placement, window, cx);
     }
     if panel_id(area, name, cx).is_none()
-        && let Some(view) = panels::handle(name, cx)
+        && let Some(view) = panels::handle(name, window, cx)
     {
         area.add_panel_view(view, placement, None, window, cx);
     }

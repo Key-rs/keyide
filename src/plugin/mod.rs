@@ -29,7 +29,8 @@ pub struct PanelFacts {
 }
 
 /// 造一块面板的带外观句柄。`Arc` 是因为注册表要在 `register_panel` 的 `'static` 闭包里留住它。
-pub type PanelFactory = Arc<dyn Fn(&mut gpui_kit::App) -> Arc<dyn BasePanelView>>;
+pub type PanelFactory =
+    Arc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App) -> Arc<dyn BasePanelView>>;
 
 /// 一块工具窗口贡献。字段形状沿用切片 10；`order` 同时用作扩展点贡献排序。
 #[derive(Clone)]
@@ -169,7 +170,7 @@ mod tests {
         order: u32,
         icon: Option<&'static [u8]>,
     ) -> ToolWindowContribution {
-        let factory: PanelFactory = Arc::new(|_| panic!("注册表测试不构建面板视图"));
+        let factory: PanelFactory = Arc::new(|_, _| panic!("注册表测试不构建面板视图"));
         ToolWindowContribution {
             name: PanelName(name),
             title: "假面板",

@@ -17,6 +17,7 @@ mod run_actions;
 mod settings;
 mod settings_actions;
 mod settings_pages;
+mod terminal_runtime;
 mod test_actions;
 mod test_runtime;
 mod theme;

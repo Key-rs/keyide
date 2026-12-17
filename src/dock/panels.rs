@@ -22,6 +22,7 @@ use crate::dock::editor;
 use crate::dock::run;
 use crate::dock::structure;
 use crate::dock::targets;
+use crate::dock::terminal;
 use crate::dock::tree;
 use crate::plugin::{PanelFactory, PanelFacts, PanelName, Registry, ToolWindowContribution};
 
@@ -54,47 +55,54 @@ pub fn editor_contribution() -> ToolWindowContribution {
 /// 面板自己存一份静态事实：`BasePanel::panel_name(&self)` 与 `Panel::title(&mut self, ..)`
 /// 都没有 `cx`，拿不到注册表，所以这四项只能在造工厂时拷给它。
 pub fn placeholder_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| PlaceholderPanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| PlaceholderPanel::new(facts, cx))))
 }
 
 /// 项目树面板工厂（切片 8b 的真实内容）。
 pub fn project_tree_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| tree::ProjectTreePanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| tree::ProjectTreePanel::new(facts, cx))))
 }
 
 /// 结构面板工厂（P3 真实大纲内容）。
 pub fn structure_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| structure::StructurePanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| structure::StructurePanel::new(facts, cx))))
 }
 
 /// 目标面板工厂（P4 外部构建系统导入状态/目标列表）。
 pub fn targets_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| targets::TargetsPanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| targets::TargetsPanel::new(facts, cx))))
 }
 
 /// 运行面板工厂（P5 运行状态与控制台输出）。
 pub fn run_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| run::RunPanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| run::RunPanel::new(facts, cx))))
 }
 
 /// 调试面板工厂（P5 断点/栈帧/变量/输出）。
 pub fn debug_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| debug::DebugPanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| debug::DebugPanel::new(facts, cx))))
 }
 
 /// 提交面板工厂（P5 真实 VCS 分支/变更列表）。
 pub fn commit_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| commit::CommitPanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| commit::CommitPanel::new(facts, cx))))
 }
 
 /// 差异面板工厂（P5 unified diff 显示）。
 pub fn diff_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| diff::DiffPanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| diff::DiffPanel::new(facts, cx))))
 }
 
 /// 编辑区面板工厂（切片 8c 的真实内容）。
 pub fn editor_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |cx| panel_handle(cx.new(move |cx| editor::EditorPanel::new(facts, cx))))
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| editor::EditorPanel::new(facts, cx))))
+}
+
+/// 终端面板工厂（P6.4 行模式命令会话）。
+pub fn terminal_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |window, cx| {
+        panel_handle(cx.new(move |cx| terminal::TerminalPanel::new(facts, window, cx)))
+    })
 }
 
 /// 名称注册：恢复存档时按 `panel_name` 找回面板类型。
@@ -107,14 +115,18 @@ pub fn register(cx: &mut App) {
         .map(|contribution| (contribution.name, contribution.factory.clone()))
         .collect();
     for (name, factory) in entries {
-        register_panel(cx, name.0, move |_, _, cx| factory(cx));
+        register_panel(cx, name.0, move |_, window, cx| factory(window, cx));
     }
 }
 
 /// 按名字造一块面板的带外观句柄；名字没注册就返回 `None`。
-pub fn handle(name: PanelName, cx: &mut App) -> Option<Arc<dyn BasePanelView>> {
+pub fn handle(
+    name: PanelName,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Arc<dyn BasePanelView>> {
     let factory = Registry::global(cx).find(name)?.factory.clone();
-    Some(factory(cx))
+    Some(factory(window, cx))
 }
 
 /// 还没有真实内容的面板共用的占位实现；Project 已换 [`crate::dock::tree::ProjectTreePanel`]。

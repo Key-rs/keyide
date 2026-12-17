@@ -60,7 +60,7 @@ pub(crate) fn open_in_existing(
             .with_renderer(Rc::new(KeyideDock::new(skin, weak)))
         });
         let layout = names.iter().fold(DockLayout::tabs(), |layout, name| {
-            let view = panels::handle(*name, cx).expect("夹具里的面板名必须已注册");
+            let view = panels::handle(*name, window, cx).expect("夹具里的面板名必须已注册");
             layout.panel_view(view, cx)
         });
         this.update(cx, |this, cx| this.set_dock(placement, layout, window, cx));
