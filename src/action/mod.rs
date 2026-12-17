@@ -385,7 +385,10 @@ pub fn install(cx: &mut App) {
     // 但内核测试允许单独建动作表，此时窗口组退化成空槽，与 11·2 那条"空组照画不消失"吻合。
     let window_members = if let Some(panels) = cx.try_global::<crate::plugin::Registry>() {
         failures.extend(views::entries(panels, &mut registry));
-        views::members(panels)
+        let mut members = views::members(panels);
+        members.push(Member::Separator);
+        members.push(Member::Action(catalog::id("ResetToolWindowLayout")));
+        members
     } else {
         // 这条降级不许静默（CONVENTIONS §4）：空槽和"注册表里一块面板都没有"在画面上长得一样，
         // 而装配顺序一旦被改，整条窗口菜单会变空却不报错。

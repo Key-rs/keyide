@@ -338,6 +338,19 @@ impl Workspace {
         cx.notify();
     }
 
+    fn on_reset_tool_window_layout(
+        &mut self,
+        _: &dock::ResetToolWindowLayoutAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dock_area = self.dock_area.clone();
+        layout::apply_default(&dock_area, window.bounds().size, window, cx);
+        crate::action::state::bump(cx);
+        self.schedule_save(&dock_area, window, cx);
+        cx.notify();
+    }
+
     /// 点标题栏 ☰：切换展开菜单（第一组菜单会自动打开，见 `ExpandedMenu::toggle`）。
     fn on_toggle_main_menu(
         &mut self,
@@ -735,6 +748,7 @@ impl Render for Workspace {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
             .on_action(cx.listener(Self::on_hide_tool_window))
+            .on_action(cx.listener(Self::on_reset_tool_window_layout))
             .on_action(cx.listener(Self::on_goto_action))
             .on_action(cx.listener(Self::on_open_folder))
             .on_action(cx.listener(Self::on_save_all))
@@ -781,9 +795,9 @@ impl Render for Workspace {
                     .min_h_0()
                     .flex()
                     .flex_row()
-                    .child(chrome::rail::left_rail(&self.dock_area, cx))
+                    .child(chrome::rail::left_rail(&self.dock_area, window, cx))
                     .child(div().flex_1().min_w_0().child(self.dock_area.clone()))
-                    .child(chrome::rail::right_rail(&self.dock_area, cx)),
+                    .child(chrome::rail::right_rail(&self.dock_area, window, cx)),
             )
             .child(chrome::status_bar::status_bar(cx))
             .child(self.settings_entry_menu.clone())

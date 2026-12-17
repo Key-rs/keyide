@@ -212,6 +212,7 @@ mod tests {
         // 分隔线是占一格高度的插入式组件，盒高 11 出自 `StripeButtonSeparator.getPreferredSize`
         // 的硬编码 `JBDimension(32, 11)`，不是量出来的。
         assert_eq!(f32::from(stripe.separator_box_height), 11.);
+        assert!(close_to(stripe.focused_bg, 0x38_71_e1_ff));
     }
 
     #[test]
@@ -282,6 +283,9 @@ mod tests {
         assert_eq!(f32::from(bar.newchat_search_gap), 3.);
         assert_eq!(f32::from(bar.toolbar_gap), 10.);
         assert_eq!(f32::from(bar.split_height), 20.);
+        let header = shipped.header();
+        assert!(close_to(header.tab_selected_bg_focused, 0x23_35_58_ff));
+        assert!(close_to(header.tab_selected_border_focused, 0x2e_4d_89_ff));
         assert_eq!(f32::from(bar.separator_width), 1.);
     }
 

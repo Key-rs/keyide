@@ -64,6 +64,13 @@ pub fn is_shown(area: &DockArea, name: PanelName, cx: &App) -> bool {
     }
 }
 
+/// 该工具窗口当前是否持有键盘焦点（竖条选中蓝块 / 聚焦态标签 chip 用）。
+pub fn is_focused(area: &DockArea, name: PanelName, window: &Window, cx: &App) -> bool {
+    panel_id(area, name, cx)
+        .and_then(|id| area.panel(id))
+        .is_some_and(|panel| panel.focus_handle(cx).contains_focused(window, cx))
+}
+
 /// 展开所在侧栏、切到该工具窗口并聚焦；同一组里其他工具窗口自动隐藏。
 pub fn reveal(
     area: &mut DockArea,
@@ -87,6 +94,10 @@ pub fn reveal(
     }
     if let Some(id) = panel_id(area, name, cx) {
         area.select_panel(id, window, cx);
+        if let Some(panel) = area.panel(id) {
+            let handle = panel.focus_handle(cx);
+            window.focus(&handle, cx);
+        }
     }
     cx.notify();
 }

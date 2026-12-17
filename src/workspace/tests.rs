@@ -181,5 +181,24 @@ fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut
         assert!(area.layout(DockPlacement::Right).is_some());
         assert!(area.layout(DockPlacement::Left).is_some());
     });
+
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_action(Box::new(crate::dock::ResetToolWindowLayoutAction), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(is_visible(cx, PanelName("structure")));
+        assert!(is_visible(cx, PanelName("project")));
+        assert!(is_visible(cx, PanelName("targets")));
+        let area = view.read(cx).dock_area.read(cx);
+        assert!(locator::is_shown(area, PanelName("structure"), cx));
+        assert!(locator::is_shown(area, PanelName("targets"), cx));
+        let left = area.layout(DockPlacement::Left).expect("左 dock");
+        assert!(matches!(
+            left.root().kind(),
+            gpui_kit::component::dock::PaneRef::Split { .. }
+        ));
+    });
     std::fs::remove_dir_all(&base).ok();
 }

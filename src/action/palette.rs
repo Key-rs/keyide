@@ -292,7 +292,7 @@ mod tests {
         cx.update(|window, cx| {
             window.render_frame(cx);
             let state = palette.read(cx).state.clone();
-            assert_eq!(state.read(cx).matched_count(), 15);
+            assert_eq!(state.read(cx).matched_count(), 16);
             let first = window.find(IndexPath::new(0).section(0));
             assert_eq!(first.label(), Some("Python 控制台"));
         });

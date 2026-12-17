@@ -222,6 +222,12 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             Box::new(crate::test_actions::RunTestsAction)
         }),
     ));
+    out.push((
+        id("ResetToolWindowLayout"),
+        Entry::live("恢复默认布局", MENU_SEARCH, || {
+            Box::new(crate::dock::ResetToolWindowLayoutAction)
+        }),
+    ));
     out
 }
 
@@ -345,8 +351,8 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 35,
-            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + Run/Stop + Debug/单步 + RunTestsAction 共 7 条键位行（三条 Activate* 自 11·4 起移出本表）"
+            count, 36,
+            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + Run/Stop + Debug/单步 + RunTestsAction + ResetToolWindowLayout（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -381,8 +387,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 50,
-            "装配后该有 35 条静态 + 15 条按面板注册表现算的 Activate*"
+            assembled, 51,
+            "装配后该有 36 条静态 + 15 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(
@@ -505,9 +511,10 @@ mod tests {
             let ids: Vec<String> = window
                 .children
                 .iter()
-                .map(|member| match member {
-                    Member::Action(action) => action.as_str().to_string(),
-                    _ => panic!("窗口组只该有动作成员"),
+                .filter_map(|member| match member {
+                    Member::Action(action) => Some(action.as_str().to_string()),
+                    Member::Separator => None,
+                    _ => panic!("窗口组只该有动作成员或分隔线"),
                 })
                 .collect();
             assert_eq!(
@@ -528,6 +535,7 @@ mod tests {
                     "ActivateRustToolWindow",
                     "ActivateTargetsToolWindow",
                     "ActivateTerminalToolWindow", // alt-f12 不算 mnemonic，落字母序
+                    "ResetToolWindowLayout",
                 ],
                 "窗口组成员与顺序必须来自注册表 + 平台比较器"
             );

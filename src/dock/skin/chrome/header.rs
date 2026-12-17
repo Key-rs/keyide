@@ -124,6 +124,10 @@ pub(super) fn tab(
 ) -> AnyElement {
     let panel = group.panels()[ix].clone();
     let selected = group.active_ix() == ix;
+    let focused = group
+        .panels()
+        .iter()
+        .any(|panel| panel.focus_handle(cx).contains_focused(window, cx));
     let drag = group
         .is_draggable()
         .then(|| group.drag_panel(ix, cx))
@@ -140,8 +144,15 @@ pub(super) fn tab(
         .border_1()
         .border_color(Hsla::transparent_black())
         .when(selected, |this| {
-            this.bg(tokens.tab_selected_bg)
-                .border_color(tokens.tab_selected_border)
+            let (background, border) = if focused {
+                (
+                    tokens.tab_selected_bg_focused,
+                    tokens.tab_selected_border_focused,
+                )
+            } else {
+                (tokens.tab_selected_bg, tokens.tab_selected_border)
+            };
+            this.bg(background).border_color(border)
         })
         .when(!selected, |this| {
             this.hover(|this| this.bg(tokens.tab_hover))

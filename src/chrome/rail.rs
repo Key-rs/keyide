@@ -20,7 +20,7 @@ use gpui_kit::component::dock::{DockArea, DockPlacement};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, ClickEvent, Div, ElementId, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, ReadGlobal as _, SharedString,
+    IntoElement, ParentElement as _, Pixels, ReadGlobal as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
@@ -30,13 +30,19 @@ use crate::plugin::{PanelName, Registry};
 use crate::theme::{self, Stripe};
 
 /// 左竖条：上组是左侧工具窗口，下组是底部工具窗口。
-pub fn left_rail(area: &Entity<DockArea>, cx: &App) -> impl IntoElement {
-    column(area, DockPlacement::Left, Some(DockPlacement::Bottom), cx)
+pub fn left_rail(area: &Entity<DockArea>, window: &Window, cx: &App) -> impl IntoElement {
+    column(
+        area,
+        DockPlacement::Left,
+        Some(DockPlacement::Bottom),
+        window,
+        cx,
+    )
 }
 
 /// 右竖条：只有右侧工具窗口，全部顶对齐。
-pub fn right_rail(area: &Entity<DockArea>, cx: &App) -> impl IntoElement {
-    column(area, DockPlacement::Right, None, cx)
+pub fn right_rail(area: &Entity<DockArea>, window: &Window, cx: &App) -> impl IntoElement {
+    column(area, DockPlacement::Right, None, window, cx)
 }
 
 /// 竖条盒自己的元素 id。渲染路径用不上，是给测试量盒宽留的落点
@@ -48,19 +54,24 @@ fn column(
     area: &Entity<DockArea>,
     top: DockPlacement,
     bottom: Option<DockPlacement>,
+    window: &Window,
     cx: &App,
 ) -> impl IntoElement {
     let rail = theme::stripe(cx);
     let state = area.read(cx);
-    let strip = div().flex().flex_col();
+    let strip = div().h_full().flex().flex_col();
 
-    let top_section = section(area, top, slots_in(cx, top), rail, state, cx);
+    let top_section = section(area, top, slots_in(cx, top), rail, state, window, cx).flex_1();
     let strip = match bottom {
-        // 中间那根弹簧把下组顶到竖条末端，CLion 的底部按钮贴着状态栏上沿排。
-        Some(bottom) => strip
-            .child(top_section)
-            .child(div().flex_1())
-            .child(section(area, bottom, slots_in(cx, bottom), rail, state, cx)),
+        Some(bottom) => strip.child(top_section).child(section(
+            area,
+            bottom,
+            slots_in(cx, bottom),
+            rail,
+            state,
+            window,
+            cx,
+        )),
         None => strip.child(top_section),
     };
     strip
@@ -117,14 +128,44 @@ fn slots_in(cx: &App, anchor: DockPlacement) -> Vec<Slot> {
     slots_from(tool_windows::rail_slots(cx, anchor))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn drop_indicator_offset(slots: &[Slot], rail: &Stripe, target: dnd::DropTarget) -> Pixels {
+    let mut y = px(0.);
+    let mut in_split = false;
+    let mut index = 0usize;
+    for slot in slots {
+        match slot {
+            Slot::Separator => {
+                in_split = true;
+                y += rail.separator_box_height;
+            }
+            Slot::Panel(_) => {
+                if in_split == target.is_split && index == target.order as usize {
+                    return y;
+                }
+                if in_split == target.is_split {
+                    index += 1;
+                }
+                y += rail.cell_height;
+            }
+        }
+    }
+    y
+}
+
+#[allow(clippy::too_many_arguments)]
 fn section(
     area: &Entity<DockArea>,
     anchor: DockPlacement,
     slots: Vec<Slot>,
     rail: &Stripe,
     state: &DockArea,
+    window: &Window,
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
+    let drop_target = dnd::feedback(cx).and_then(|(target, _)| {
+        (target.anchor == anchor).then_some((target, drop_indicator_offset(&slots, rail, target)))
+    });
     let mut section = div()
         .id(("rail-section", anchor as usize))
         .relative()
@@ -134,22 +175,20 @@ fn section(
         match slot {
             Slot::Separator => section = section.child(separator(rail)),
             Slot::Panel(name) => {
-                if let Some(cell) = cell(name, rail, state, cx) {
+                if let Some(cell) = cell(name, rail, state, window, cx) {
                     section = section.child(cell);
                 }
             }
         }
     }
-    if let Some((target, _)) = dnd::feedback(cx)
-        && target.anchor == anchor
-    {
+    if let Some((_target, top)) = drop_target {
         section = section.child(
             div()
                 .id(("rail-drop-indicator", anchor as usize))
                 .test_support()
                 .absolute()
                 .left_0()
-                .top_0()
+                .top(top)
                 .right_0()
                 .h(px(2.))
                 .bg(theme::settings(cx).link),
@@ -203,15 +242,29 @@ fn separator(rail: &Stripe) -> impl IntoElement {
 ///
 /// 图标落点靠内缩 padding 对齐：内容盒就是那块 30×30，`Button` 把图标在内容盒居中，
 /// 于是字形中心落在格内 (20, 20)，与 CLion 实测的 x10..29 一致。
-fn cell(name: PanelName, rail: &Stripe, area: &DockArea, cx: &App) -> Option<impl IntoElement> {
+fn cell(
+    name: PanelName,
+    rail: &Stripe,
+    area: &DockArea,
+    window: &Window,
+    cx: &App,
+) -> Option<impl IntoElement> {
     let contribution = Registry::global(cx).find(name)?;
     // 图标是 CLion 安装包里逐字节提出的 SVG（出处见各插件单元的 `icon` 字段）。GPUI 只取
     // alpha 掩模再按 text_color 单色染——竖条字形正好是单色资产，染色即原效果；
     // 前景色仍走按钮的 foreground/text_color，selected 与 hover 不变。
     let icon = Icon::default().data(contribution.icon?);
     let shown = locator::is_shown(area, name, cx);
+    let focused = shown && locator::is_focused(area, name, window, cx);
     let group = SharedString::from(format!("rail-{}", name.0));
     let fg = if shown { rail.icon_selected } else { rail.icon };
+    let block_bg = if focused {
+        rail.focused_bg
+    } else if shown {
+        rail.highlight
+    } else {
+        Hsla::transparent_black()
+    };
     // 块在 41 宽的格里是左 5 右 6，不是左右均分，所以右边距从令牌算而不能照抄内缩。
     let inset = rail.highlight_inset;
     let block = rail.highlight_size;
@@ -239,11 +292,7 @@ fn cell(name: PanelName, rail: &Stripe, area: &DockArea, cx: &App) -> Option<imp
                     .w(block)
                     .h(block)
                     .rounded(rail.highlight_radius)
-                    .bg(if shown {
-                        rail.highlight
-                    } else {
-                        Hsla::transparent_black()
-                    })
+                    .bg(block_bg)
                     .when(!shown, |this| {
                         this.group_hover(&group, |this| this.bg(rail.highlight_hover))
                     }),
@@ -289,14 +338,14 @@ mod tests {
     }
 
     impl Render for RailHarness {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             div()
                 .size_full()
                 .flex()
                 .flex_row()
-                .child(left_rail(&self.area, cx))
+                .child(left_rail(&self.area, window, cx))
                 .child(div().flex_1())
-                .child(right_rail(&self.area, cx))
+                .child(right_rail(&self.area, window, cx))
         }
     }
 

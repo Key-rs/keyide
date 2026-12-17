@@ -41,6 +41,8 @@ pub struct Stripe {
     pub highlight: Hsla,
     /// 鼠标悬停的底，比 `highlight` 淡一档。
     pub highlight_hover: Hsla,
+    /// 当前聚焦工具窗的选中蓝块（`toolbar-selected-bg-active` = blue-80 #3871E1）。
+    pub focused_bg: Hsla,
 }
 
 impl Stripe {
@@ -63,6 +65,7 @@ impl Stripe {
         "ToolWindow.Button.selectedForeground",
         "ActionButton.pressedBackground",
         "ActionButton.hoverBackground",
+        "keyide.stripe.focused-bg",
     ];
 }
 
@@ -259,6 +262,8 @@ pub struct Header {
     pub tab_left: Pixels,
     pub tab_selected_bg: Hsla,
     pub tab_selected_border: Hsla,
+    pub tab_selected_bg_focused: Hsla,
+    pub tab_selected_border_focused: Hsla,
 }
 
 impl Header {
@@ -282,6 +287,8 @@ impl Header {
         "keyide.header.tab-left",
         "keyide.header.tab-selected-bg",
         "keyide.header.tab-selected-border",
+        "keyide.header.tab-selected-bg-focused",
+        "keyide.header.tab-selected-border-focused",
     ];
 }
 
@@ -732,6 +739,7 @@ fn parts(
             icon_selected: color_of(&env, &maps, "ToolWindow.Button.selectedForeground")?,
             highlight: color_of(&env, &maps, "ActionButton.pressedBackground")?,
             highlight_hover: color_of(&env, &maps, "ActionButton.hoverBackground")?,
+            focused_bg: color_of(&env, &maps, "keyide.stripe.focused-bg")?,
         },
         chrome: Chrome {
             title_bar_height: env.size(&maps, "keyide.chrome.title-bar-height")?,
@@ -814,6 +822,16 @@ fn parts(
             tab_left: env.size(&maps, "keyide.header.tab-left")?,
             tab_selected_bg: color_of(&env, &maps, "keyide.header.tab-selected-bg")?,
             tab_selected_border: color_of(&env, &maps, "keyide.header.tab-selected-border")?,
+            tab_selected_bg_focused: color_of(
+                &env,
+                &maps,
+                "keyide.header.tab-selected-bg-focused",
+            )?,
+            tab_selected_border_focused: color_of(
+                &env,
+                &maps,
+                "keyide.header.tab-selected-border-focused",
+            )?,
         },
         tree: Tree {
             row_height: env.size(&maps, "Tree.rowHeight")?,
@@ -1021,6 +1039,7 @@ mod tests {
                 "keyide.stripe.highlight-size": "30",
                 "keyide.stripe.highlight-inset": "5",
                 "keyide.stripe.highlight-radius": "6",
+                "keyide.stripe.focused-bg": "#3871E1",
                 "keyide.chrome.title-bar-height": "40",
                 "keyide.chrome.status-bar-height": "32",
                 "StatusBar.topBorderWidth": "0",
@@ -1100,6 +1119,8 @@ mod tests {
                 "keyide.header.tab-left": "8",
                 "keyide.header.tab-selected-bg": "#26282C",
                 "keyide.header.tab-selected-border": "#40434A",
+                "keyide.header.tab-selected-bg-focused": "#233558",
+                "keyide.header.tab-selected-border-focused": "#2E4D89",
                 "Tree.rowHeight": "24",
                 "Tree.border": "4,12,4,12",
                 "keyide.tree.indent-step": "19",
@@ -1166,6 +1187,7 @@ mod tests {
         "keyide.stripe.highlight-size": "30",
         "keyide.stripe.highlight-inset": "5",
         "keyide.stripe.highlight-radius": "6",
+        "keyide.stripe.focused-bg": "blue-80",
         "keyide.chrome.title-bar-height": "40",
         "keyide.chrome.status-bar-height": "32",
         "StatusBar.topBorderWidth": "0",
@@ -1245,6 +1267,8 @@ mod tests {
         "keyide.header.tab-left": "8",
         "keyide.header.tab-selected-bg": "tab-selected-bg-inactive",
         "keyide.header.tab-selected-border": "tab-selected-border-inactive",
+        "keyide.header.tab-selected-bg-focused": "tab-selected-bg-active",
+        "keyide.header.tab-selected-border-focused": "tab-selected-border-active",
         "Tree.rowHeight": "24",
         "Tree.border": "4,12,4,12",
         "keyide.tree.indent-step": "19",

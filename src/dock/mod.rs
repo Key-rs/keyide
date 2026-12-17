@@ -39,6 +39,11 @@ pub struct FocusToolWindow(pub PanelName);
 #[action(namespace = dock, no_json)]
 pub struct HideToolWindow(pub PanelName);
 
+/// 恢复默认工具窗口布局（窗口菜单/命令面板）。
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = dock, no_json)]
+pub struct ResetToolWindowLayoutAction;
+
 /// 用户点竖条按钮（或按快捷键）时应当发生的事。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {

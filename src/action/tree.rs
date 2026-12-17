@@ -325,14 +325,13 @@ mod tests {
             };
             let mut got: Vec<String> = children
                 .iter()
-                .map(|node| match node {
-                    Node::Item { title, .. } => title.to_string(),
-                    other => {
-                        panic!(
-                            "窗口组成员该是条目行，实测: {:?}",
-                            names(std::slice::from_ref(other))
-                        )
-                    }
+                .filter_map(|node| match node {
+                    Node::Item { title, .. } => Some(title.to_string()),
+                    Node::Separator => None,
+                    other => panic!(
+                        "窗口组成员该是条目行，实测: {:?}",
+                        names(std::slice::from_ref(other))
+                    ),
                 })
                 .collect();
             let mut want: Vec<String> = [
@@ -351,6 +350,7 @@ mod tests {
                 "运行",
                 "调试",
                 "差异",
+                "恢复默认布局",
             ]
             .iter()
             .map(|title| title.to_string())
@@ -359,7 +359,7 @@ mod tests {
             want.sort();
             assert_eq!(
                 got, want,
-                "窗口组 15 个成员的标题集合必须等于面板注册表里那 15 个中文 title"
+                "窗口组 16 个成员的标题集合必须等于面板注册表 15 个中文 title + 恢复默认布局"
             );
         });
     }
