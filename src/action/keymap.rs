@@ -95,6 +95,11 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "shift-f8",
             action: "DebugStepOutAction",
         },
+        // 运行全部测试（P6.1）。
+        Binding {
+            keystrokes: "ctrl-shift-f10",
+            action: "RunTestsAction",
+        },
     ]
 }
 
@@ -206,8 +211,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_exactly_those_sixteen_slots() {
-        // 这条钉的是**表本身**：十六行键串到动作 id 的映射逐字比一遍。
+    fn the_table_is_exactly_those_seventeen_slots() {
+        // 这条钉的是**表本身**：十七行键串到动作 id 的映射逐字比一遍。
         // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
         // 表缩水成五行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
         let got: Vec<(&str, &str)> = bindings()
@@ -233,6 +238,7 @@ mod tests {
                 ("f8", "DebugStepOverAction"),
                 ("f7", "DebugStepInAction"),
                 ("shift-f8", "DebugStepOutAction"),
+                ("ctrl-shift-f10", "RunTestsAction"),
             ],
         );
     }

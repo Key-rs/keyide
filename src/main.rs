@@ -15,6 +15,8 @@ mod project_import;
 mod run;
 mod run_actions;
 mod settings_pages;
+mod test_actions;
+mod test_runtime;
 mod theme;
 mod vcs;
 mod vcs_actions;

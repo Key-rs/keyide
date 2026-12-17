@@ -1,0 +1,353 @@
+//! 产品测试运行时（P6.1）：合并 `TEST_RUNNER_EP` runner 与项目命令 runner，后台发现/运行测试，
+//! 把用例结果与汇总写入 Run 控制台（复用 RunRuntime 控制台输出）。
+
+mod command;
+mod report;
+#[cfg(test)]
+mod tests;
+
+pub use report::TestRunState;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use gpui_kit::Context;
+use keyide_platform::application::Project;
+use keyide_platform::execution::RunConfiguration;
+use keyide_platform::tasks::{TaskHandle, TaskOutcome};
+use keyide_platform::test_runner::{
+    self, TestEvent, TestEventSink, TestResult, TestRunSummary, TestRunner,
+};
+
+pub use command::CommandTestRunner;
+use report::{RegisteredSuite, TestRunReport, render_report_lines, test_error_to_task};
+
+pub const TEST_COMMAND_KEY: &str = "test.command";
+
+pub struct TestRuntime {
+    root: Option<PathBuf>,
+    project: Option<Project>,
+    runners: Vec<Arc<dyn TestRunner>>,
+    suites: Vec<RegisteredSuite>,
+    state: TestRunState,
+    results: Vec<TestResult>,
+    summary: Option<TestRunSummary>,
+    generation: u64,
+    _discover_task: Option<TaskHandle<Vec<RegisteredSuite>>>,
+    _run_task: Option<TaskHandle<TestRunReport>>,
+}
+
+impl TestRuntime {
+    pub fn new(_cx: &mut Context<Self>) -> Self {
+        Self {
+            root: None,
+            project: None,
+            runners: Vec::new(),
+            suites: Vec::new(),
+            state: TestRunState::Idle,
+            results: Vec::new(),
+            summary: None,
+            generation: 0,
+            _discover_task: None,
+            _run_task: None,
+        }
+    }
+
+    #[allow(dead_code)] // 测试与后续测试面板读取入口
+    pub fn state(&self) -> &TestRunState {
+        &self.state
+    }
+
+    #[allow(dead_code)]
+    pub fn suite_count(&self) -> usize {
+        self.suites.len()
+    }
+
+    #[allow(dead_code)]
+    pub fn suite_names(&self) -> Vec<String> {
+        self.suites
+            .iter()
+            .map(|entry| entry.suite.name.clone())
+            .collect()
+    }
+
+    #[allow(dead_code)]
+    pub fn case_names(&self) -> Vec<String> {
+        self.suites
+            .iter()
+            .flat_map(|entry| entry.suite.cases.iter().map(|case| case.name.clone()))
+            .collect()
+    }
+
+    #[allow(dead_code)]
+    pub fn results(&self) -> &[TestResult] {
+        &self.results
+    }
+
+    #[allow(dead_code)]
+    pub fn summary(&self) -> Option<&TestRunSummary> {
+        self.summary.as_ref()
+    }
+
+    #[allow(dead_code)]
+    pub fn runner_names(&self) -> Vec<&'static str> {
+        self.runners
+            .iter()
+            .map(|runner| runner.display_name())
+            .collect()
+    }
+
+    pub fn is_running(&self) -> bool {
+        matches!(
+            self.state,
+            TestRunState::Running { .. } | TestRunState::Discovering
+        )
+    }
+
+    /// 打开/切换工程：读取项目设置 `test.command` 并合并 `TEST_RUNNER_EP` runner，后台发现测试套件。
+    pub fn open_project(
+        &mut self,
+        root: Option<PathBuf>,
+        project: &Project,
+        cx: &mut Context<Self>,
+    ) {
+        self.generation = self.generation.wrapping_add(1);
+        self._discover_task = None;
+        self._run_task = None;
+        self.root = root.clone();
+        self.project = Some(project.clone());
+        self.runners.clear();
+        self.suites.clear();
+        self.results.clear();
+        self.summary = None;
+        self.state = TestRunState::Idle;
+        let Some(root) = root else {
+            cx.notify();
+            return;
+        };
+        let mut runners = test_runner::runners(project.application());
+        match project
+            .settings()
+            .load_json::<RunConfiguration>(TEST_COMMAND_KEY)
+        {
+            Ok(Some(config)) => runners.insert(0, Arc::new(CommandTestRunner::new(config))),
+            Ok(None) => {}
+            Err(error) => eprintln!("keyide: 读取测试命令配置失败，忽略: {error}"),
+        }
+        self.runners = runners;
+        if self.runners.is_empty() {
+            self.state = TestRunState::Ready;
+            cx.notify();
+            return;
+        }
+        self.state = TestRunState::Discovering;
+        self.spawn_discover(root, cx);
+        cx.notify();
+    }
+
+    fn spawn_discover(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let runners = self.runners.clone();
+        let generation = self.generation;
+        let tasks = project.application().tasks();
+        let weak = cx.weak_entity();
+        let handle = tasks.spawn_with_completion(
+            cx,
+            "发现测试",
+            move |cancel, progress| async move {
+                progress.set_stage("发现测试");
+                let mut found = Vec::new();
+                for runner in runners {
+                    cancel.check()?;
+                    let suites = runner
+                        .discover(&root, &cancel)
+                        .map_err(test_error_to_task)?;
+                    for suite in suites {
+                        found.push(RegisteredSuite {
+                            runner: runner.clone(),
+                            suite,
+                        });
+                    }
+                }
+                Ok(found)
+            },
+            move |app, result, outcome| {
+                let found = result.cloned();
+                let failure = match outcome {
+                    TaskOutcome::Failed(message) => Some(message.clone()),
+                    TaskOutcome::Cancelled => Some("测试发现已取消".to_string()),
+                    _ => None,
+                };
+                let _ = weak.update(app, |runtime, cx| {
+                    if runtime.generation != generation {
+                        return;
+                    }
+                    match found {
+                        Some(entries) => {
+                            runtime.suites = entries;
+                            runtime.state = TestRunState::Ready;
+                        }
+                        None => {
+                            runtime.suites.clear();
+                            runtime.state = TestRunState::Failed {
+                                message: failure.unwrap_or_else(|| "测试发现失败".to_string()),
+                            };
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+        self._discover_task = Some(handle);
+    }
+
+    /// 运行全部已发现的测试套件；复用 Run 控制台展示结果与汇总。
+    pub fn run_tests(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.is_running() {
+            return Err("测试正在发现或运行中".to_string());
+        }
+        if self.suites.is_empty() {
+            let message = if self.runners.is_empty() {
+                "当前工程没有测试运行器（可在工程设置 test.command 配置测试命令）".to_string()
+            } else {
+                "没有可运行的测试套件".to_string()
+            };
+            self.state = TestRunState::Failed {
+                message: message.clone(),
+            };
+            cx.notify();
+            return Err(message);
+        }
+        let Some(root) = self.root.clone() else {
+            return Err("没有打开的工程".to_string());
+        };
+        let Some(project) = self.project.clone() else {
+            return Err("测试运行时未绑定工程".to_string());
+        };
+        let label = self.suites[0].suite.name.clone();
+        if let Some(run) = crate::workspace_session::run(cx) {
+            run.update(cx, |run, cx| run.begin_external_task(&label, "测试", cx))?;
+        }
+        let entries = self.suites.clone();
+        let generation = self.generation;
+        let label_for_task = label.clone();
+        self.results.clear();
+        self.summary = None;
+        self.state = TestRunState::Running { name: label };
+        let tasks = project.application().tasks();
+        let weak = cx.weak_entity();
+        let handle = tasks.spawn_with_completion(
+            cx,
+            "运行测试",
+            move |cancel, progress| async move {
+                progress.set_stage("运行测试");
+                let mut report = TestRunReport {
+                    summary: TestRunSummary::default(),
+                    results: Vec::new(),
+                };
+                let total_cases: u64 = entries
+                    .iter()
+                    .map(|entry| entry.suite.cases.len() as u64)
+                    .sum();
+                let mut done = 0u64;
+                for entry in entries {
+                    cancel.check()?;
+                    let events = Arc::new(Mutex::new(Vec::new()));
+                    let sink: TestEventSink = {
+                        let events = events.clone();
+                        Arc::new(move |event| {
+                            if let Ok(mut guard) = events.lock() {
+                                guard.push(event);
+                            }
+                        })
+                    };
+                    let summary = entry
+                        .runner
+                        .run(&root, &entry.suite, &cancel, &progress, &sink)
+                        .map_err(test_error_to_task)?;
+                    report.summary.total += summary.total;
+                    report.summary.passed += summary.passed;
+                    report.summary.failed += summary.failed;
+                    report.summary.skipped += summary.skipped;
+                    report.summary.cancelled += summary.cancelled;
+                    if let Ok(events) = events.lock() {
+                        for event in events.iter() {
+                            if let TestEvent::CaseFinished(result) = event {
+                                report.results.push(result.clone());
+                            }
+                        }
+                    }
+                    done += summary.total as u64;
+                    progress.set_progress(done, Some(total_cases.max(1)));
+                    cancel.check()?;
+                }
+                Ok(report)
+            },
+            move |app, result, outcome| {
+                let report = result.cloned();
+                let cancelled = matches!(outcome, TaskOutcome::Cancelled);
+                let failure = match outcome {
+                    TaskOutcome::Failed(message) => Some(message.clone()),
+                    TaskOutcome::Cancelled => Some("测试已取消".to_string()),
+                    _ => None,
+                };
+                let label = label_for_task.clone();
+                let _ = weak.update(app, |runtime, cx| {
+                    if runtime.generation != generation {
+                        return;
+                    }
+                    match report {
+                        Some(report) => {
+                            runtime.results = report.results.clone();
+                            runtime.summary = Some(report.summary.clone());
+                            let lines = render_report_lines(&runtime.suites, &report);
+                            runtime.state = TestRunState::Finished {
+                                summary: report.summary.clone(),
+                            };
+                            if let Some(run) = crate::workspace_session::run(cx) {
+                                run.update(cx, |run, cx| {
+                                    for (stream, text) in lines {
+                                        run.append_console(stream, &text, cx);
+                                    }
+                                    run.finish_external_task(&label, &report.summary, cx);
+                                });
+                            }
+                        }
+                        None => {
+                            let message = failure
+                                .clone()
+                                .unwrap_or_else(|| "测试运行失败".to_string());
+                            runtime.results.clear();
+                            runtime.summary = None;
+                            runtime.state = if cancelled {
+                                TestRunState::Cancelled
+                            } else {
+                                TestRunState::Failed {
+                                    message: message.clone(),
+                                }
+                            };
+                            if let Some(run) = crate::workspace_session::run(cx) {
+                                run.update(cx, |run, cx| {
+                                    run.fail_external_task(&format!("测试 {label}"), &message, cx);
+                                });
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+        self._run_task = Some(handle);
+        cx.notify();
+        Ok(())
+    }
+
+    /// 请求取消当前运行（后台阻塞命令需等其返回后检查取消令牌）。
+    pub fn cancel(&mut self, _cx: &mut Context<Self>) {
+        if let Some(task) = &self._run_task {
+            task.cancel();
+        }
+    }
+}

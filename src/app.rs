@@ -279,6 +279,7 @@ fn install_project(
     let run = cx.new(crate::run::RunRuntime::new);
     let debug = cx.new(crate::debug::DebugRuntime::new);
     let vcs = cx.new(crate::vcs::VcsRuntime::new);
+    let tests = cx.new(crate::test_runtime::TestRuntime::new);
     let language = cx
         .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
     crate::workspace_session::install(
@@ -291,6 +292,7 @@ fn install_project(
             run: run.clone(),
             debug: debug.clone(),
             vcs: vcs.clone(),
+            tests: tests.clone(),
         },
     );
     if let Some(root) = root_to_scan {
@@ -309,6 +311,9 @@ fn install_project(
         });
         vcs.update(cx, |vcs, cx| {
             vcs.open_project(Some(root.to_path_buf()), &scan_project, cx);
+        });
+        tests.update(cx, |tests, cx| {
+            tests.open_project(Some(root.to_path_buf()), &scan_project, cx);
         });
     }
 
@@ -354,6 +359,12 @@ fn declare_core_extensions(application: &Application) {
     {
         eprintln!("keyide: VCS 扩展点声明失败: {error}");
     }
+    if let Err(error) = application
+        .extensions()
+        .declare(&keyide_platform::test_runner::TEST_RUNNER_EP)
+    {
+        eprintln!("keyide: Test Runner 扩展点声明失败: {error}");
+    }
 }
 
 /// 把插件经 `LANGUAGE_EP` 贡献的语言描述符灌进 Application 的 `LanguageRegistry`。
@@ -385,53 +396,4 @@ pub fn window_options() -> WindowOptions {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_default_window_size_is_the_measured_clion_client_area() {
-        // 出处：2026-12-14 用只读枚举量到的、用户当下开着的 CLion 窗口（hwnd 1114236，
-        // 标题 `keyide – main.rs`）：外框 1400×1000，**客户区 1384×992**，`GetDpiForWindow` = 96
-        // 即 scale 1.0，`IsZoomed` 为假（不是最大化态，量到的就是用户说的那个尺寸）。
-        // 取客户区而不是外框：gpui 的 `Window::resize` 设的是内容尺寸，Windows 侧
-        // `logical_size` 来自 `WM_SIZE` 的客户区宽高，两边同口径；外框含各家自绘边框，不可比。
-        let size = default_size();
-        assert_eq!(f32::from(size.width), 1384.);
-        assert_eq!(f32::from(size.height), 992.);
-    }
-
-    #[test]
-    fn the_default_window_size_clears_the_minimum() {
-        // 默认尺寸落在最小值之内，等于给窗口设了个"打开就违规"的初值。
-        let size = default_size();
-        assert!(f32::from(size.width) > MIN_WIDTH);
-        assert!(f32::from(size.height) > MIN_HEIGHT);
-    }
-
-    #[test]
-    fn startup_candidates_prefer_cli_then_env_then_last_folder_then_cwd() {
-        let candidates = startup_candidates(
-            Some(PathBuf::from(r"D:\cli")),
-            Some(PathBuf::from(r"D:\env")),
-            Some(PathBuf::from(r"D:\last")),
-            Some(PathBuf::from(r"D:\cwd")),
-        );
-        assert_eq!(
-            candidates,
-            vec![
-                PathBuf::from(r"D:\cli"),
-                PathBuf::from(r"D:\env"),
-                PathBuf::from(r"D:\last"),
-                PathBuf::from(r"D:\cwd"),
-            ]
-        );
-        // 缺失或空字符串的候选被跳过，回退链不断。
-        let candidates = startup_candidates(
-            None,
-            Some(PathBuf::new()),
-            Some(PathBuf::from(r"D:\last")),
-            None,
-        );
-        assert_eq!(candidates, vec![PathBuf::from(r"D:\last")]);
-    }
-}
+mod tests;

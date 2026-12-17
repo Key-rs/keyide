@@ -212,6 +212,13 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             Box::new(crate::debug_actions::DebugStepOutAction)
         }),
     ));
+    // P6.1：运行全部测试（结果写入 Run 控制台）。
+    out.push((
+        id("RunTestsAction"),
+        Entry::shortcut_only("运行全部测试", || {
+            Box::new(crate::test_actions::RunTestsAction)
+        }),
+    ));
     out
 }
 
@@ -335,8 +342,8 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 34,
-            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + Run/Stop + Debug/单步共 6 条键位行（三条 Activate* 自 11·4 起移出本表）"
+            count, 35,
+            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + Run/Stop + Debug/单步 + RunTestsAction 共 7 条键位行（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -371,8 +378,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 46,
-            "装配后该有 34 条静态 + 12 条按面板注册表现算的 Activate*"
+            assembled, 47,
+            "装配后该有 35 条静态 + 12 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(

@@ -41,6 +41,9 @@ impl RunPanel {
         };
         match runtime.read(cx).status() {
             RunStatus::Idle => ("没有正在运行的配置".to_string(), false),
+            RunStatus::Running { config_name, pid } if *pid == 0 => {
+                (format!("正在运行 {config_name}"), true)
+            }
             RunStatus::Running { config_name, pid } => {
                 (format!("正在运行 {config_name}（PID {pid}）"), true)
             }

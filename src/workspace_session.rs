@@ -10,6 +10,7 @@ use crate::file_tree::FileTreeState;
 use crate::language::runtime::LanguageRuntime;
 use crate::project_import::ProjectImportState;
 use crate::run::RunRuntime;
+use crate::test_runtime::TestRuntime;
 use crate::vcs::VcsRuntime;
 
 pub struct WorkspaceSession {
@@ -20,6 +21,7 @@ pub struct WorkspaceSession {
     pub run: Entity<RunRuntime>,
     pub debug: Entity<DebugRuntime>,
     pub vcs: Entity<VcsRuntime>,
+    pub tests: Entity<TestRuntime>,
 }
 
 impl Global for WorkspaceSession {}
@@ -61,4 +63,9 @@ pub fn debug(cx: &App) -> Option<Entity<DebugRuntime>> {
 pub fn vcs(cx: &App) -> Option<Entity<VcsRuntime>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.vcs.clone())
+}
+
+pub fn tests(cx: &App) -> Option<Entity<TestRuntime>> {
+    cx.try_global::<WorkspaceSession>()
+        .map(|session| session.tests.clone())
 }

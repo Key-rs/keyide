@@ -30,6 +30,7 @@ use crate::debug_actions::{
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
 use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
+use crate::test_actions::RunTestsAction;
 use crate::vcs_actions::ShowDiffAction;
 use crate::workspace_actions::{OpenFolderAction, SaveAllAction};
 
@@ -421,6 +422,11 @@ impl Workspace {
                 vcs.open_project(Some(root.clone()), &project, cx);
             });
         }
+        if let Some(tests) = crate::workspace_session::tests(cx) {
+            tests.update(cx, |tests, cx| {
+                tests.open_project(Some(root.clone()), &project, cx);
+            });
+        }
         crate::action::state::bump(cx);
         cx.notify();
     }
@@ -447,6 +453,24 @@ impl Workspace {
         if let Some(run) = crate::workspace_session::run(cx) {
             run.update(cx, |run, cx| run.stop(cx));
         }
+        if let Some(tests) = crate::workspace_session::tests(cx) {
+            tests.update(cx, |tests, cx| tests.cancel(cx));
+        }
+    }
+
+    /// 运行全部测试：结果写入 Run 控制台并显示 Run 面板；无 runner/无套件/已有运行进程时通知原因。
+    fn on_run_tests(&mut self, _: &RunTestsAction, window: &mut Window, cx: &mut Context<Self>) {
+        let error = match crate::workspace_session::tests(cx) {
+            Some(tests) => tests.update(cx, |tests, cx| tests.run_tests(cx).err()),
+            None => Some("测试运行时未装配".to_string()),
+        };
+        if let Some(error) = error {
+            window.push_notification(Notification::warning(error), cx);
+        }
+        self.dock_area.update(cx, |area, cx| {
+            locator::reveal(area, crate::plugin::PanelName("run"), window, cx);
+        });
+        cx.notify();
     }
 
     /// 调试活动运行配置：无配置/启动失败提示，并把 Debug 面板显示出来。
@@ -600,6 +624,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_save_all))
             .on_action(cx.listener(Self::on_run_active))
             .on_action(cx.listener(Self::on_stop_run))
+            .on_action(cx.listener(Self::on_run_tests))
             .on_action(cx.listener(Self::on_debug_active))
             .on_action(cx.listener(Self::on_toggle_breakpoint))
             .on_action(cx.listener(Self::on_debug_continue))
