@@ -547,6 +547,58 @@ impl Settings {
     ];
 }
 
+/// 工具窗拖拽预览令牌（CLion `ToolWindow.DragAndDrop` / `ToolWindow.Button.DragAndDrop` / `ToolTip`）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct DragPreview {
+    /// 目标区域高亮：`ToolWindow.DragAndDrop.areaBackground` #366ACF4D。
+    pub area_background: Hsla,
+    /// 竖条分隔线拖拽态：`ToolWindow.Stripe.DragAndDrop.separatorColor` blue-80。
+    pub rail_separator: Hsla,
+    /// 拖拽占位块填充：`ToolWindow.Button.DragAndDrop.buttonDropBackground` #3671E580。
+    pub slot_background: Hsla,
+    /// 拖拽占位块虚线描边：`buttonDropBorderColor` blue-80。
+    pub slot_border: Hsla,
+    pub slot_border_width: Pixels,
+    /// 虚线节拍：`BasicStroke(1f, CAP_SQUARE, ..., floatArrayOf(4f, 4f))`。
+    pub slot_dash_length: Pixels,
+    pub slot_dash_gap: Pixels,
+    /// 拖拽缩略图背景：`buttonFloatingBackground` gray-50 #40434A。
+    pub thumbnail_background: Hsla,
+    /// 缩略图内图标前景：参考图实测叠 0.85 后 (171,173,179)，反推 gray-120 #C3C5CB。
+    pub thumbnail_foreground: Hsla,
+    pub thumbnail_opacity: f32,
+    /// 提示框：`ToolTip.background = feedback-bg = gray-40`。
+    pub tooltip_background: Hsla,
+    /// `ToolTip.foreground = text-default`。
+    pub tooltip_foreground: Hsla,
+    pub tooltip_font_size: Pixels,
+    pub tooltip_height: Pixels,
+    pub tooltip_width: Pixels,
+    pub tooltip_radius: Pixels,
+}
+
+impl DragPreview {
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "keyide.drag.area-background",
+        "keyide.drag.rail-separator",
+        "keyide.drag.slot-background",
+        "keyide.drag.slot-border",
+        "keyide.drag.slot-border-width",
+        "keyide.drag.slot-dash-length",
+        "keyide.drag.slot-dash-gap",
+        "keyide.drag.thumbnail-background",
+        "keyide.drag.thumbnail-foreground",
+        "keyide.drag.thumbnail-opacity",
+        "keyide.drag.tooltip-background",
+        "keyide.drag.tooltip-foreground",
+        "keyide.drag.tooltip-font-size",
+        "keyide.drag.tooltip-height",
+        "keyide.drag.tooltip-width",
+        "keyide.drag.tooltip-radius",
+    ];
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parts {
     pub stripe: Stripe,
@@ -556,6 +608,7 @@ pub struct Parts {
     pub tree: Tree,
     pub editor: Editor,
     pub settings: Settings,
+    pub drag: DragPreview,
 }
 
 /// 常态与设置覆盖档两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
@@ -919,6 +972,24 @@ fn parts(
                 "keyide.editor.empty-hint-shortcut-foreground",
             )?,
         },
+        drag: DragPreview {
+            area_background: color_of(&env, &maps, "keyide.drag.area-background")?,
+            rail_separator: color_of(&env, &maps, "keyide.drag.rail-separator")?,
+            slot_background: color_of(&env, &maps, "keyide.drag.slot-background")?,
+            slot_border: color_of(&env, &maps, "keyide.drag.slot-border")?,
+            slot_border_width: env.size(&maps, "keyide.drag.slot-border-width")?,
+            slot_dash_length: env.size(&maps, "keyide.drag.slot-dash-length")?,
+            slot_dash_gap: env.size(&maps, "keyide.drag.slot-dash-gap")?,
+            thumbnail_background: color_of(&env, &maps, "keyide.drag.thumbnail-background")?,
+            thumbnail_foreground: color_of(&env, &maps, "keyide.drag.thumbnail-foreground")?,
+            thumbnail_opacity: env.number(&maps, "keyide.drag.thumbnail-opacity")?,
+            tooltip_background: color_of(&env, &maps, "keyide.drag.tooltip-background")?,
+            tooltip_foreground: color_of(&env, &maps, "keyide.drag.tooltip-foreground")?,
+            tooltip_font_size: env.size(&maps, "keyide.drag.tooltip-font-size")?,
+            tooltip_height: env.size(&maps, "keyide.drag.tooltip-height")?,
+            tooltip_width: env.size(&maps, "keyide.drag.tooltip-width")?,
+            tooltip_radius: env.size(&maps, "keyide.drag.tooltip-radius")?,
+        },
         settings: Settings {
             width: env.size(&maps, "keyide.settings.width")?,
             height: env.size(&maps, "keyide.settings.height")?,
@@ -1008,6 +1079,7 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
                         && !Header::KEYS.contains(&k.as_str())
                         && !Tree::KEYS.contains(&k.as_str())
                         && !Editor::KEYS.contains(&k.as_str())
+                        && !DragPreview::KEYS.contains(&k.as_str())
                         && !Settings::KEYS.contains(&k.as_str())
                 })
                 .cloned()
@@ -1196,6 +1268,22 @@ mod tests {
                 "keyide.editor.empty-hint-baseline-lift": "24",
                 "keyide.editor.empty-hint-label-foreground": "#73767C",
                 "keyide.editor.empty-hint-shortcut-foreground": "#9FA2A8",
+                "keyide.drag.area-background": "#366ACF4D",
+                "keyide.drag.rail-separator": "#3871E1",
+                "keyide.drag.slot-background": "#3671E580",
+                "keyide.drag.slot-border": "#3871E1",
+                "keyide.drag.slot-border-width": "1",
+                "keyide.drag.slot-dash-length": "4",
+                "keyide.drag.slot-dash-gap": "4",
+                "keyide.drag.thumbnail-background": "#40434A",
+                "keyide.drag.thumbnail-foreground": "#C3C5CB",
+                "keyide.drag.thumbnail-opacity": "0.85",
+                "keyide.drag.tooltip-background": "#33353B",
+                "keyide.drag.tooltip-foreground": "#D1D3D9",
+                "keyide.drag.tooltip-font-size": "12",
+                "keyide.drag.tooltip-height": "34",
+                "keyide.drag.tooltip-width": "104",
+                "keyide.drag.tooltip-radius": "4",
                 "IconBadge.infoBackground": "#548AF7",
                 "EditorTabs.underTabsBorderColor": "gray-30",
                 "EditorTabs.underlinedTabBackground": "#233558",
@@ -1345,6 +1433,22 @@ mod tests {
         "keyide.editor.empty-hint-baseline-lift": "24",
         "keyide.editor.empty-hint-label-foreground": "text-secondary",
         "keyide.editor.empty-hint-shortcut-foreground": "text-muted",
+        "keyide.drag.area-background": "#366ACF4D",
+        "keyide.drag.rail-separator": "blue-80",
+        "keyide.drag.slot-background": "#3671E580",
+        "keyide.drag.slot-border": "blue-80",
+        "keyide.drag.slot-border-width": "1",
+        "keyide.drag.slot-dash-length": "4",
+        "keyide.drag.slot-dash-gap": "4",
+        "keyide.drag.thumbnail-background": "gray-50",
+        "keyide.drag.thumbnail-foreground": "icon-default-stroke",
+        "keyide.drag.thumbnail-opacity": "0.85",
+        "keyide.drag.tooltip-background": "gray-40",
+        "keyide.drag.tooltip-foreground": "text-default",
+        "keyide.drag.tooltip-font-size": "12",
+        "keyide.drag.tooltip-height": "34",
+        "keyide.drag.tooltip-width": "104",
+        "keyide.drag.tooltip-radius": "4",
         "EditorTabs.underTabsBorderColor": "editor-border",
         "EditorTabs.underlinedTabBackground": "tab-selected-bg-active",
         "EditorTabs.underlinedBorderColor": "tab-selected-border-active",

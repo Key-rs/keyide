@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::dock::{
-    DockArea, DockPlacement, DropIndicator, TabGroupContext, TabGroupRenderer,
+    DockArea, DockPlacement, DropIndicator, NodeId, PaneRef, TabGroupContext, TabGroupRenderer,
 };
 use gpui_kit::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, Stateful,
@@ -37,7 +38,7 @@ impl TabGroupRenderer for KeyideTabGroup {
     /// list / sidebar / accordion，覆盖它会把没有取证的其他区域一起改掉。
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let radius = crate::theme::chrome(cx).island_radius;
-        let placement = header::anchor_of(&self.area, group.node(), cx);
+        let placement = placement_and_split(&self.area, group.node(), cx);
         let area = self.area.clone();
         let frame = self
             .inner
@@ -45,31 +46,25 @@ impl TabGroupRenderer for KeyideTabGroup {
             .bg(theme::header(cx).panel_background)
             .rounded(radius)
             .relative();
-        let frame = if let Some(placement) = placement {
-            frame
-                .on_drag_move::<ToolWindowDrag>(move |drag, _window, cx| {
-                    dnd::update_pane_feedback(cx, placement, drag.bounds, drag.event.position);
-                })
-                .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
-                    let Some(target) = dnd::feedback(cx).map(|(target, _)| target) else {
-                        return;
-                    };
-                    if let Some(area) = area.upgrade() {
-                        dnd::commit_move(&area, drag.name, target, window, cx);
-                    }
-                })
-        } else {
-            frame
+        let Some((placement, split)) = placement.filter(|(p, _)| *p != DockPlacement::Center)
+        else {
+            return frame;
         };
-        if let Some((target, _)) = dnd::feedback(cx)
-            && Some(target.anchor) == placement
-            && target.anchor != DockPlacement::Center
-        {
-            return frame
-                .border_1()
-                .border_color(crate::theme::settings(cx).link);
-        }
         frame
+            .on_prepaint(move |bounds, _, cx| {
+                dnd::record_group_bounds(cx, placement, split, bounds);
+            })
+            .on_drag_move::<ToolWindowDrag>(move |drag, _window, cx| {
+                dnd::update_pane_feedback(cx, placement, split, drag.bounds, drag.event.position);
+            })
+            .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
+                let Some(target) = dnd::feedback(cx).map(|(target, _)| target) else {
+                    return;
+                };
+                if let Some(area) = area.upgrade() {
+                    dnd::commit_move(&area, drag.name, target, window, cx);
+                }
+            })
     }
 
     fn content_frame(
@@ -128,4 +123,47 @@ impl TabGroupRenderer for KeyideTabGroup {
     ) -> Option<AnyElement> {
         self.inner.render_empty(group, window, cx)
     }
+}
+
+/// 这块标签组落在哪块区域。`NodeId` 是全局分配而不是每棵树各一套，所以逐棵树问一遍就能定，
+/// 与库里那句私有的 `placement_of_node`（`dock_area.rs:1448-1456`）同法。
+pub(super) fn anchor_of(
+    area: &WeakEntity<DockArea>,
+    node: NodeId,
+    cx: &App,
+) -> Option<DockPlacement> {
+    placement_and_split(area, node, cx).map(|(placement, _)| placement)
+}
+
+/// 标签组所在区域及 split 身份：`None` = 该侧只有这一个组；`Some(false)` 主组；
+/// `Some(true)` split 组。区域预览与面板落点都按它判断。
+pub(super) fn placement_and_split(
+    area: &WeakEntity<DockArea>,
+    node: NodeId,
+    cx: &App,
+) -> Option<(DockPlacement, Option<bool>)> {
+    let entity = area.upgrade()?;
+    let area = entity.read(cx);
+    for placement in [
+        DockPlacement::Bottom,
+        DockPlacement::Left,
+        DockPlacement::Right,
+        DockPlacement::Center,
+    ] {
+        let Some(tree) = area.layout(placement) else {
+            continue;
+        };
+        if tree.find_node(node).is_none() {
+            continue;
+        }
+        let split = match tree.root().kind() {
+            PaneRef::Split { children, .. } => children
+                .iter()
+                .position(|child| child.id() == node)
+                .map(|index| index > 0),
+            _ => None,
+        };
+        return Some((placement, split));
+    }
+    None
 }

@@ -145,6 +145,7 @@ pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut 
         && area.is_empty(placement, cx)
     {
         area.toggle_dock(placement, window, cx);
+        crate::dock::dnd::clear_placement_bounds(cx, placement);
     }
     area.refresh_panels(window, cx);
     if was_focused {

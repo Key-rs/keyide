@@ -1,16 +1,22 @@
 //! 工具窗口拖拽：竖条图标/header 拖动，落到竖条或面板两半决定 anchor、主组/split 组与顺序。
+//! 预览完全照 CLion `ToolWindowDragHelper` / `AbstractDroppableStripe`：
+//! 目标区域半透明蓝填充、竖条 24×1 蓝色分隔线 + 30×30 虚线占位块、图标缩略图与 HelpTooltip。
 
-use gpui_kit::base::TestSupportExt as _;
+use std::cell::RefCell;
+
 use gpui_kit::component::dock::{DockArea, DockPlacement};
-use gpui_kit::{
-    AnyElement, App, Bounds, Context, Entity, Global, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Point, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
-};
+use gpui_kit::{App, Bounds, Entity, Global, Pixels, Point, Window, px};
 
 use crate::dock::layout;
 use crate::dock::tool_windows;
 use crate::plugin::PanelName;
+
+mod geometry;
+mod preview;
+pub use geometry::{
+    clear_group_bounds, clear_placement_bounds, record_group_bounds, target_bounds,
+};
+pub use preview::{ToolWindowDragPreview, region_highlight, tooltip};
 
 /// 拖拽载荷：被拖动的工具窗口名。
 #[derive(Clone, Copy)]
@@ -36,6 +42,11 @@ struct Feedback {
 struct DragFeedback(Option<Feedback>);
 
 impl Global for DragFeedback {}
+
+#[derive(Default)]
+struct DragStart(RefCell<Point<Pixels>>);
+
+impl Global for DragStart {}
 
 pub fn feedback(cx: &App) -> Option<(DropTarget, Point<Pixels>)> {
     cx.try_global::<DragFeedback>()
@@ -79,16 +90,19 @@ pub fn clear_stale_feedback(cx: &mut App, position: Point<Pixels>) {
     }
 }
 
-pub fn drop_label(target: DropTarget) -> &'static str {
-    match (target.anchor, target.is_split) {
-        (DockPlacement::Left, false) => "移动到 左上方",
-        (DockPlacement::Left, true) => "移动到 左下方",
-        (DockPlacement::Right, false) => "移动到 右上方",
-        (DockPlacement::Right, true) => "移动到 右下方",
-        (DockPlacement::Bottom, false) => "移动到 底部左侧",
-        (DockPlacement::Bottom, true) => "移动到 底部右侧",
-        (DockPlacement::Center, _) => "移动到 编辑区",
+pub fn set_drag_offset(cx: &mut App, offset: Point<Pixels>) {
+    if cx.try_global::<DragStart>().is_none() {
+        cx.set_global(DragStart::default());
     }
+    if let Some(start) = cx.try_global::<DragStart>() {
+        *start.0.borrow_mut() = offset;
+    }
+}
+
+pub fn drag_offset(cx: &App) -> Point<Pixels> {
+    cx.try_global::<DragStart>()
+        .map(|start| *start.0.borrow())
+        .unwrap_or_else(|| Point::new(px(20.), px(20.)))
 }
 
 /// 落在竖条上：沿竖条方向两半决定主组 / split 组，按行高估算插入顺序。
@@ -179,17 +193,28 @@ pub fn update_rail_section_feedback(
     Some(target)
 }
 
-/// 面板拖拽移动：只有指针真的落在该面板上才更新落点。
+/// 面板拖拽移动：只有指针真的落在该面板上才更新落点。`group_split` 是当前面板所在组
+/// 在 dock 树里的 split 身份（`None` 表示该侧只有一个组，按指针半区决定）。
 pub fn update_pane_feedback(
     cx: &mut App,
     anchor: DockPlacement,
+    group_split: Option<bool>,
     bounds: Bounds<Pixels>,
     position: Point<Pixels>,
 ) -> Option<DropTarget> {
-    if !bounds.contains(&position) {
+    if anchor == DockPlacement::Center || !bounds.contains(&position) {
         return None;
     }
-    let target = pane_drop_target(cx, anchor, bounds, position);
+    let is_split = match group_split {
+        Some(split) => split,
+        None => pane_drop_target(cx, anchor, bounds, position).is_split,
+    };
+    let order = tool_windows::group_entries(cx, anchor, is_split).len() as u32;
+    let target = DropTarget {
+        anchor,
+        is_split,
+        order,
+    };
     set_feedback(target, position, cx);
     Some(target)
 }
@@ -225,62 +250,6 @@ pub fn commit_move(
     });
     crate::action::state::bump(cx);
     cx.refresh_windows();
-}
-
-/// 拖动时跟着光标的小牌子。
-pub struct ToolWindowDragPreview {
-    title: SharedString,
-}
-
-impl ToolWindowDragPreview {
-    pub fn new(title: impl Into<SharedString>) -> Self {
-        Self {
-            title: title.into(),
-        }
-    }
-}
-
-impl Render for ToolWindowDragPreview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tokens = crate::theme::header(cx);
-        div()
-            .px(px(6.))
-            .h(px(26.))
-            .flex()
-            .items_center()
-            .rounded(px(6.))
-            .bg(tokens.panel_background)
-            .border_1()
-            .border_color(tokens.tab_selected_border)
-            .text_size(tokens.font_size)
-            .text_color(tokens.foreground)
-            .child(self.title.clone())
-    }
-}
-
-/// 光标旁的“移动到 …”提示。
-pub fn tooltip(cx: &App) -> Option<AnyElement> {
-    let (target, position) = feedback(cx)?;
-    let settings = crate::theme::settings(cx);
-    Some(
-        div()
-            .id("tool-window-drop-tooltip")
-            .aria_label(drop_label(target))
-            .test_support()
-            .absolute()
-            .left(position.x + px(12.))
-            .top(position.y + px(16.))
-            .px(px(6.))
-            .py(px(2.))
-            .rounded(px(4.))
-            .bg(settings.menu_bg)
-            .border_1()
-            .border_color(settings.menu_border)
-            .text_size(px(12.))
-            .text_color(settings.text)
-            .child(drop_label(target))
-            .into_any_element(),
-    )
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui_kit::component::dock::{BasePanelView, DockArea, DockLayout, DockPlacement};
 use gpui_kit::{App, Context, Entity, Pixels, ReadGlobal as _, Size, Window, px};
 
-use crate::dock::{locator, panels};
+use crate::dock::{dnd, locator, panels};
 use crate::plugin::{PanelName, Registry};
 
 type ExistingViews = [(PanelName, Arc<dyn BasePanelView>)];
@@ -212,6 +212,7 @@ fn sync_dock_open(area: &mut DockArea, window: &mut Window, cx: &mut Context<Doc
                 "sync dock open placement={placement:?} was_open={open} empty={empty}"
             );
             area.toggle_dock(placement, window, cx);
+            dnd::clear_placement_bounds(cx, placement);
         }
     }
 }
@@ -232,6 +233,7 @@ pub fn apply_default(
     let focused = locator::focused_tool_window(dock_area.read(cx), window, cx);
     crate::dock::tool_windows::install_default_layout(&registry, cx);
     dock_area.update(cx, |area, cx| {
+        dnd::clear_group_bounds(cx);
         let existing = collect_views(area, cx);
         area.set_center(center_layout(&registry, &existing, window, cx), window, cx);
         for placement in DOCK_PLACEMENTS {
@@ -254,6 +256,7 @@ pub fn rebuild(area: &mut DockArea, window: &mut Window, cx: &mut Context<DockAr
     let focused = locator::focused_tool_window(area, window, cx);
     let previous = area.dump(cx);
     let existing = collect_views(area, cx);
+    dnd::clear_group_bounds(cx);
     for placement in DOCK_PLACEMENTS {
         let old_size = match placement {
             DockPlacement::Left => previous.left_dock.as_ref().map(|d| d.size()),

@@ -15,7 +15,9 @@ use std::sync::Arc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, px};
 
-pub use resolve::{Chrome, Editor, Header, IdeTheme, Insets, Settings, Stripe, TitleBar, Tree};
+pub use resolve::{
+    Chrome, DragPreview, Editor, Header, IdeTheme, Insets, Settings, Stripe, TitleBar, Tree,
+};
 
 /// 图标本体的边长 → 喂给 `Sizable::with_size` 的折算值。
 ///
@@ -120,6 +122,11 @@ pub fn editor(cx: &App) -> &Editor {
     &theme(cx).active.editor
 }
 
+/// 工具窗拖拽预览令牌：目标区域高亮、竖条占位、缩略图与提示框。
+pub fn drag(cx: &App) -> &DragPreview {
+    &theme(cx).active.drag
+}
+
 /// 与 IntelliJ `ColorUtil.blendColorsInRgb(bg, fg, value)` 同式的 RGB 混合：
 /// 每个通道取 `sqrt(bg² * (1 - value) + fg² * value)`（ColorUtil.java:443-462）。
 /// 输出不透明色，与 Java `new Color(r, g, b)` 一致；用来还原未选中标签的变淡文字。
@@ -190,6 +197,10 @@ impl RenderTokens<'_> {
 
     fn editor(&self) -> &Editor {
         &self.0.active.editor
+    }
+
+    fn drag(&self) -> &DragPreview {
+        &self.0.active.drag
     }
 }
 
@@ -479,6 +490,28 @@ mod tests {
             editor.empty_hint_shortcut_foreground,
             0x9f_a2_a8_ff
         ));
+    }
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_clion_drag_preview_tokens() {
+        let shipped = RenderTokens(&loader::builtin_default());
+        let drag = shipped.drag();
+        assert!(close_to(drag.area_background, 0x36_6a_cf_4d));
+        assert!(close_to(drag.rail_separator, 0x38_71_e1_ff));
+        assert!(close_to(drag.slot_background, 0x36_71_e5_80));
+        assert!(close_to(drag.slot_border, 0x38_71_e1_ff));
+        assert_eq!(f32::from(drag.slot_border_width), 1.);
+        assert_eq!(f32::from(drag.slot_dash_length), 4.);
+        assert_eq!(f32::from(drag.slot_dash_gap), 4.);
+        assert!(close_to(drag.thumbnail_background, 0x40_43_4a_ff));
+        assert!(close_to(drag.thumbnail_foreground, 0xc3_c5_cb_ff));
+        assert_eq!(drag.thumbnail_opacity, 0.85);
+        assert!(close_to(drag.tooltip_background, 0x33_35_3b_ff));
+        assert!(close_to(drag.tooltip_foreground, 0xd1_d3_d9_ff));
+        assert_eq!(f32::from(drag.tooltip_font_size), 12.);
+        assert_eq!(f32::from(drag.tooltip_height), 34.);
+        assert_eq!(f32::from(drag.tooltip_width), 104.);
+        assert_eq!(f32::from(drag.tooltip_radius), 4.);
     }
 
     #[test]

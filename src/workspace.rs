@@ -865,6 +865,9 @@ impl Render for Workspace {
             )
             .child(chrome::status_bar::status_bar(cx))
             .child(self.settings_entry_menu.clone())
+            .when_some(crate::dock::dnd::region_highlight(cx), |this, highlight| {
+                this.child(highlight)
+            })
             .when_some(crate::dock::dnd::tooltip(cx), |this, tooltip| {
                 this.child(tooltip)
             })

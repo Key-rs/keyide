@@ -4,18 +4,19 @@ use std::sync::Arc;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::dock::{
-    BasePanelView, DockArea, DockPlacement, NodeId, PanelHandle, TabGroupContext,
+    BasePanelView, DockArea, DockPlacement, PanelHandle, TabGroupContext,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Empty, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, ReadGlobal as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, px,
 };
 
+use super::anchor_of;
 use crate::dock::HideToolWindow;
 use crate::dock::dnd::{self, ToolWindowDrag, ToolWindowDragPreview};
-use crate::plugin::{PanelName, Registry};
+use crate::plugin::PanelName;
 use crate::theme::Header;
 
 /// 面板头右侧 `⋮`（更多）与 `−`（隐藏）：CLion 2026.3 `expui/actions/moreVertical_dark.svg` / `expui/actions/minimize_dark.svg`。
@@ -63,10 +64,6 @@ pub(super) fn render_tab_bar(
             let panel = group.panels()[*ix].clone();
             let actions = header_actions(&group, &tokens, action_fg);
             let name = PanelName(panel.panel_name(cx));
-            let title = Registry::global(cx).find(name).map_or_else(
-                || SharedString::from(name.0),
-                |c| SharedString::from(c.title),
-            );
             let drag = ToolWindowDrag { name };
             band.pl(tokens.label_insets.left)
                 .text_size(tokens.font_size)
@@ -80,9 +77,10 @@ pub(super) fn render_tab_bar(
                         .test_support(),
                 )
                 .child(actions)
-                .on_drag(drag, move |_, _, _, cx| {
+                .on_drag(drag, move |_, offset, _, cx| {
                     dnd::clear_feedback(cx);
-                    cx.new(|_| ToolWindowDragPreview::new(title.clone()))
+                    dnd::set_drag_offset(cx, offset);
+                    cx.new(|_| ToolWindowDragPreview::new(name))
                 })
                 .test_support()
                 .into_any_element()
@@ -334,28 +332,6 @@ pub(super) fn bottom_line(tokens: &Header) -> impl IntoElement {
         .h(HAIRLINE)
         .bg(tokens.border)
         .test_support()
-}
-
-/// 这块标签组落在哪块区域。`NodeId` 是全局分配而不是每棵树各一套，所以逐棵树问一遍就能定，
-/// 与库里那句私有的 `placement_of_node`（`dock_area.rs:1448-1456`）同法。
-pub(super) fn anchor_of(
-    area: &WeakEntity<DockArea>,
-    node: NodeId,
-    cx: &App,
-) -> Option<DockPlacement> {
-    let entity = area.upgrade()?;
-    let area = entity.read(cx);
-    [
-        DockPlacement::Bottom,
-        DockPlacement::Left,
-        DockPlacement::Right,
-        DockPlacement::Center,
-    ]
-    .into_iter()
-    .find(|&placement| {
-        area.layout(placement)
-            .is_some_and(|tree| tree.find_node(node).is_some())
-    })
 }
 
 /// 面板头那条底线画不画。出处是 `ToolWindowHeader.paintComponent:342-353`——新 UI 下
