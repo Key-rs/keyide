@@ -81,6 +81,13 @@
 - **定位**：提示块绝对定位铺满内容区宽度、水平居中；首行基线取内容高度 × `EditorEmptyTextPainter.heightRatio()` 0.375（参考图首行墨顶 360/1005 = 35.8%，实机 1384×992 窗口六行墨顶 y276/316/354/393/433/471，比例/行距与参考图逐项一致）。
 - **验证**：新增无头测试 `the_empty_editor_shows_the_six_centered_shortcut_hints`（六行存在、行高/行距/左对齐符合令牌，打开文件后提示隐藏）；实机截图 `.scratch/empty-hint-live.png`；门禁全绿 **平台 151 + 根包 280 = 431 passed**。
 
+## 2.7 工具窗自由拖拽修复（2026-12-17 用户反馈）
+
+- **根因**：GPUI 的 `on_drag_move` 监听器挂在整帧的鼠标监听表里，拖拽期间每次移动会调用**所有**注册了该监听的元素，而不只指针下那个。右侧竖条 section 在组件树里位于 dock 区域之后，即使指针已经移到左面板/底面板，它的回调仍会用 `anchor=Right` 和光标 y 重新计算 `DropTarget` 覆盖 `dnd::feedback`，于是任何拖拽落点都被记成右侧主组（按 y 算 order），项目移到右侧后再拖到别处看起来完全不动。
+- **修复**：`dnd.rs` 新增 `update_rail_feedback` / `update_pane_feedback`，先校验 `drag.bounds.contains(&position)` 才计算并写入 feedback；`chrome/rail.rs` 与 `dock/skin/chrome.rs` 改用这两个入口。`Workspace` 根节点新增 `on_drag_move<ToolWindowDrag>` 调 `clear_stale_feedback`（指针落在编辑区/标题栏等无效区域时按位置清掉残留高亮）与 `on_drop` 清理 feedback。提示文案改为 左上方 / 左下方 / 右上方 / 右下方 / 底部左侧 / 底部右侧。
+- **侧栏开合同步**：`layout.rs` 新增 `sync_dock_open`，`apply_default` 与 `rebuild` 后按 `is_empty` 同步 dock 开关：把某侧最后一块可见面板拖走会收起空侧栏；把面板拖回原本收起的侧栏（竖条/面板落点）会自动 `toggle_dock` 展开。
+- **验证**：实机连续四步拖放通过：项目左竖条→右面板（Right primary）→ 项目右竖条→左面板上半（Left primary，右栏空后自动关闭）→ 结构左竖条→底面板左半（Bottom primary）→ 结构底部 header→右竖条上半（Right primary，右栏自动重开、底栏空后关闭）；`KEYIDE_DEBUG` 日志逐次命中 `commit move` / `sync dock open`。新增无头回归 `drag_feedback_ignores_regions_not_under_the_pointer`（源竖条 bounds 外不覆盖已有左目标）与拖空侧栏关闭后拖入重新展开断言。门禁全绿 **平台 151 + 根包 281 = 432 passed**。
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
