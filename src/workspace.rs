@@ -30,7 +30,8 @@ use crate::debug_actions::{
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
 use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
-use crate::settings_actions::ShowSettingsAction;
+use crate::settings_actions::{ShowSettingsAction, ToggleSettingsEntryMenuAction};
+use crate::settings_entry_menu::SettingsEntryMenu;
 use crate::test_actions::RunTestsAction;
 use crate::vcs_actions::ShowDiffAction;
 use crate::workspace_actions::{OpenFolderAction, SaveAllAction};
@@ -65,6 +66,9 @@ pub struct Workspace {
     /// 汉堡展开的顶部菜单（`ExpandableMenu`）：点 ☰ 后盖在标题栏 headerContent 上，
     /// 自动打开第一组菜单，关闭后通知 `Workspace` 重画回汉堡态。
     expanded_menu: Entity<ExpandedMenu>,
+    /// 设置入口弹出菜单（P7.4）：点标题栏齿轮先弹出 CLion 式菜单（`设置…` 等），
+    /// 面板由 `deferred(anchored)` 挂在本窗口最上层。
+    settings_entry_menu: Entity<SettingsEntryMenu>,
     /// 命令面板宿主（12·2）。平时不出现在树上，`GotoAction` 落下来才以对话框内容挂上。
     palette: Entity<palette::Palette>,
     last_saved: Option<DockAreaState>,
@@ -148,6 +152,9 @@ impl Workspace {
         // 重画（否则标题栏还挂着覆盖层），所以挂一条 observe。
         let expanded_menu = ExpandedMenu::new(cx);
         cx.observe(&expanded_menu, |_, _, cx| cx.notify()).detach();
+        let settings_entry_menu = cx.new(SettingsEntryMenu::new);
+        cx.observe(&settings_entry_menu, |_, _, cx| cx.notify())
+            .detach();
 
         // 命令面板只建不渲染：`Palette::open` 时才作为对话框内容挂上来。
         let palette = cx.new(|cx| palette::Palette::new(window, cx));
@@ -157,6 +164,7 @@ impl Workspace {
             dock_area,
             app_menu_bar,
             expanded_menu,
+            settings_entry_menu,
             palette,
             last_saved: None,
             _save_task: None,
@@ -508,7 +516,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// 打开设置对话框（标题栏齿轮、命令面板/菜单 `ShowSettings`、`Ctrl+Alt+S` 共用）。
+    /// 打开设置对话框（命令面板/菜单 `ShowSettings`、`Ctrl+Alt+S` 直接进入）。
     fn on_show_settings(
         &mut self,
         _: &ShowSettingsAction,
@@ -516,6 +524,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         crate::settings::open(window, cx);
+    }
+
+    /// 点标题栏齿轮：先弹出 CLion 式设置入口菜单（`设置…` 再打开设置窗口）。
+    fn on_toggle_settings_entry_menu(
+        &mut self,
+        _: &ToggleSettingsEntryMenuAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_entry_menu
+            .update(cx, |menu, cx| menu.toggle(window, cx));
     }
 
     /// Ctrl+F8：在活动编辑器光标行切换断点并持久化，同时显示 Debug 面板。
@@ -647,6 +666,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_run_tests))
             .on_action(cx.listener(Self::on_debug_active))
             .on_action(cx.listener(Self::on_show_settings))
+            .on_action(cx.listener(Self::on_toggle_settings_entry_menu))
             .on_action(cx.listener(Self::on_toggle_breakpoint))
             .on_action(cx.listener(Self::on_debug_continue))
             .on_action(cx.listener(Self::on_debug_step_over))
@@ -678,5 +698,6 @@ impl Render for Workspace {
                     .child(chrome::rail::right_rail(&self.dock_area, cx)),
             )
             .child(chrome::status_bar::status_bar(cx))
+            .child(self.settings_entry_menu.clone())
     }
 }

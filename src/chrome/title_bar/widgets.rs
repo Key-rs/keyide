@@ -16,7 +16,7 @@ use gpui_kit::{
 use super::ToggleMainMenu;
 use crate::debug_actions::DebugActiveAction;
 use crate::run_actions::RunActiveConfigAction;
-use crate::settings_actions::ShowSettingsAction;
+use crate::settings_actions::ToggleSettingsEntryMenuAction;
 use crate::theme::TitleBar;
 
 const WINDOWS_MENU: &[u8] = include_bytes!("../../assets/icons/windowsMenu@20x20_dark.svg");
@@ -214,7 +214,7 @@ pub(super) fn search_button(bar: &TitleBar) -> impl IntoElement {
 }
 
 pub(super) fn settings_button(bar: &TitleBar) -> impl IntoElement {
-    pressable_action("titlebar-settings", bar, ShowSettingsAction)
+    pressable_action("titlebar-settings", bar, ToggleSettingsEntryMenuAction)
         .w(bar.button_size)
         .child(icon(SETTINGS, bar.icon_large, bar.icon))
 }

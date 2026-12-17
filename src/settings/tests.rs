@@ -44,6 +44,20 @@ fn open_settings_window(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWi
         window.click("titlebar-settings", cx);
     })
     .expect("点击标题栏齿轮");
+    assert_eq!(
+        cx.windows().len(),
+        1,
+        "点齿轮只打开设置入口菜单，不应直接打开设置窗口"
+    );
+    cx.update_window(main, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("settings-entry-menu").is_some(),
+            "齿轮应弹出设置入口菜单"
+        );
+        window.click("settings-menu-open-settings", cx);
+    })
+    .expect("点菜单里的设置项");
     cx.run_until_parked();
     let windows = cx.windows();
     assert_eq!(windows.len(), 2, "应打开且仅打开一个设置窗口");
@@ -247,8 +261,14 @@ fn settings_window_opens_from_gear_with_clion_tree_overview_navigation_and_sideb
         window.click("titlebar-settings", cx);
     })
     .expect("再次点击齿轮");
+    cx.update_window(main, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("settings-entry-menu").is_some());
+        window.click("settings-menu-open-settings", cx);
+    })
+    .expect("从菜单再次触发设置");
     cx.run_until_parked();
-    assert_eq!(cx.windows().len(), 2, "不应打开第二个设置窗口");
+    assert_eq!(cx.windows().len(), 2, "单实例：不应打开第二个设置窗口");
 
     cx.update_window(settings_handle, |_, window, cx| {
         window.click("settings-cancel", cx);
