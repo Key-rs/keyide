@@ -107,9 +107,9 @@ CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 �
 | **P2 真实文件最小闭环** ✅ 2026-12-17 | 本地 VFS（文件/目录/刷新/事件/文件类型）与单文件夹工程模型；Project 树读真实 VFS（保持现有样式）；Document 模型接编辑器：打开真实文本文件、编辑、保存、脏标记、多标签；TaskService 接入文件夹扫描/导入 Readiness（Importing→Ready）；示例假插件贡献一个真实动作（如统计行数后台任务） | 启动后能打开真实文件夹：树显示真实文件、点击打开真实文件、编辑并保存回磁盘、可开多个标签；重启后布局仍正常；关闭工程释放任务/服务无泄漏（测试验证）；既有外观不漂移 | Tree-sitter/LSP、Git、CMake、运行/调试、符号索引 |
 | **P3 语法层 + 语言服务接口 + LSP** ✅ 2026-12-17 | 定义平台 `LanguageService` 接口（诊断/补全/hover/定义/引用/符号/格式化/code action，capability 协商）；LSP 客户端适配器与语言服务器进程生命周期（启动/重启/日志/取消）；Tree-sitter 语法层（高亮/折叠/大纲）；`FileType`→语言→服务器/语法配置扩展点；Readiness 接入语言服务 | 打开真实 Rust/C++ 项目：无服务器也有 Tree-sitter 高亮/折叠/大纲；配置 clangd 或 rust-analyzer 后出现诊断、补全、跳转；服务器崩溃/缺失时可降级不拖垮 UI；LSP 类型不出现在 UI/插件 API；模型层单测 + 无头/实机验证 | 原生 PSI/全量符号索引、内置语言服务器二进制、深度重构 |
 | **P4 工程模型扩展 + 构建导入（CMake 优先）** ✅ 2026-12-17 | 完善 Module/源码根/依赖库/SDK 模型与 External System 导入接口；CMake 插件导入工程/目标并产出 `compile_commands.json` 喂 clangd；Project View 按工程模型组织；工程级设置 | 打开真实 CMake 工程：Module/目标/源文件识别正确；clangd 使用生成的编译数据库工作；工程配置持久化；不改核心换一个非 CMake 项目也能打开 | 完整 CMake 语法模型、Gradle/Maven（后续插件） |
-| **P5 运行/调试/测试 + VCS + 第二产品验证** | Run Configuration/Execution/Console 框架 + 进程管理；DAP 调试适配器接入（断点/栈/变量/单步）；Test Runner 框架；VCS 抽象 + Git 插件 + 差异/合并；产品包/主题边界；发布前再做去 CLion 化、示例 IDE 品牌化 | 一例真实工程可配置运行、控制台输出、断点调试；Git 状态/变更/差异；第二个最小 IDE 产品不改核心即可组装；发布前替换 CLion 品牌资产 | 插件市场/热加载/远程协作/远程开发 |
+| **P5 运行/调试/测试 + VCS + 第二产品验证**（进行中） | Run Configuration/Execution/Console 框架 + 进程管理；DAP 调试适配器接入（断点/栈/变量/单步）；Test Runner 框架；VCS 抽象 + Git 插件 + 差异/合并；产品包/主题边界；发布前再做去 CLion 化、示例 IDE 品牌化 | 一例真实工程可配置运行、控制台输出、断点调试；Git 状态/变更/差异；第二个最小 IDE 产品不改核心即可组装；发布前替换 CLion 品牌资产 | 插件市场/热加载/远程协作/远程开发 |
 
-（P1/P2 的具体子切片——如 crate 拆分、Service/EP 类型签名、假插件验收清单、VFS/Document/编辑会话接线——分别在 `docs/2026-12-17-p1-platform-kernel-plan.md` 与 `docs/2026-12-17-p2-real-files-plan.md` 里定；P3 见 `docs/2026-12-17-p3-syntax-language-plan.md`，P4 见 `docs/2026-12-17-p4-project-model-cmake-plan.md`。本表是范围与顺序的唯一出处。）
+（P1/P2 的具体子切片——如 crate 拆分、Service/EP 类型签名、假插件验收清单、VFS/Document/编辑会话接线——分别在 `docs/2026-12-17-p1-platform-kernel-plan.md` 与 `docs/2026-12-17-p2-real-files-plan.md` 里定；P3 见 `docs/2026-12-17-p3-syntax-language-plan.md`，P4 见 `docs/2026-12-17-p4-project-model-cmake-plan.md`，P5 见 `docs/2026-12-17-p5-run-debug-vcs-product-plan.md`。本表是范围与顺序的唯一出处。）
 
 ### 1.5 与旧计划（CLion 外壳）的关系
 
