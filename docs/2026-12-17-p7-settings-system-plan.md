@@ -1,7 +1,7 @@
 # P7 设置系统计划（CLion 分类树与设置窗口）
 
 日期：2026-12-17
-状态：已完成（P7.0–P7.4 全部完成，代码提交 `908a338` + `229b404`）
+状态：已完成（P7.0–P7.4 全部完成，代码提交 `908a338` + `229b404` + `32f6c50`）
 
 ## 1. 目标与验收
 
@@ -103,6 +103,16 @@ P6.2 的设置 UI 是 `Dialog` 浮层内的三页列表（运行配置 / 调试�
 - **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全绿：**平台 151 + 根包 258 = 409 passed**（新增 2 条菜单测试：8 项顺序/标签/分隔线/快捷键/状态/箭头/首项选中/↓ 跳分隔线/Esc/外部点击关闭；占位项点击关闭并通知；更新设置集成测试为齿轮→菜单→`设置…` 两步并断言点齿轮不直接开窗、单实例再触发仍为两步）。静态 catalog 35、装配 47、键位 18、候选 32 不变。
 - **实机验证**（临时工程 + 临时 `KEYIDE_CONFIG_DIR`，`.scratch/p7-settings-menu*.png`）：点击主窗口齿轮，弹出与目标截图一致的菜单（`.scratch/p7-settings-menu.png`，局部 `.scratch/p7-settings-menu-crop.png`）；点击 `设置…` 后弹出 `设置 - keyide` 设置窗口；取消关闭设置窗后再次点齿轮打开菜单，再点齿轮菜单收起（`.scratch/p7-settings-menu-closed.png` 与打开态对比菜单区域变化）。
 - **边界**：`主题…`/`按键映射…`/`视图模式…`/`运行任何内容…`/`插件…`/`Backup and Sync…`/`自定义主工具栏` 仅关闭菜单并弹占位通知，不展开二级菜单（`自定义主工具栏` 保留右箭头）；菜单项图标/快捷键/状态为静态文案，不随系统主题列表/按键映射实际值动态变化；菜单宽度固定 200px 且吸附窗口边距 8px（不越出窗口边缘）。
+
+### P7.4 像素校正（2026-12-17 完成，提交 `32f6c50`）
+
+用户反馈首版字体明显偏大、菜单里的设置齿轮图标不对；按 IntelliJ 新 UI 列表弹窗源码与本机 CLion 实测重新逐像素对齐：
+
+- **字体与字号**：本机 CLion `options/other.xml` `NotRoamableUiSettings.fontSize=12.0`；中文 locale 下 `LafManagerImpl.useInterFont()` 因 `LANGUAGE_WITH_PACK_LIST` 为 false 回退系统字体，JBR 探针实测 `win.messagebox.font = Microsoft YaHei UI 12`（`w("运行任何内容…")=82`、`w("     Ctrl Ctrl")=64`、`w("Backup and Sync… 关闭")=137`）。菜单面板与项统一 `font_family("Microsoft YaHei UI")`、`text_size(px(12.))`，替代原先 13px。
+- **几何（`PopupListElementRenderer` / `PopupUtil` / `GroupHeaderSeparator`）**：行高 `List.rowHeight=24`（原 28）；列表上下内边距 `Popup.Body.*InsetNo*=8`（原 4）；行外左右选中条缩进 8、圆角 `Popup.Selection.arc=8`→半径 4、高 24；行内左右内边距 8（合计距面板边 16），图标 16 + `ActionsList.icon.gap-2=4`（原 8）；快捷键右侧总留白 16；分隔线 `Popup.separatorInsets=4,8` → 1px 线 + 上下 4、左右 8（9px）；面板实测 **200×246**（1px 边框 ×2 + 上下 8×2 + 8×24 + 4×9）。子菜单项右内边距 0，16px 箭头盒贴选中条右缘；辅助文本 `Backup and Sync…` 的 `关闭` 由右侧列改为文本内联（HTML status，间隔 4px）。
+- **颜色**：快捷键未选态与内联状态用新增 `keyide.settings.menu-secondary = gray-80 (#73767C)`（`*.acceleratorForeground = text-secondary`；`Popup.mnemonicForeground` 回退 `Component.infoForeground = text-secondary`）；正文与选中态用 `text = gray-130`（`*.selectionForeground = text-default`）；选中条仍 `row-selected-bg = blue-50`；`menu-bg/menu-border = gray-30/gray-40`。
+- **图标**：`设置…` 从旧版粗齿轮 `gearPlain_dark.svg` 换成新 UI `expui/general/settings_dark.svg`（16px 描边齿轮，删除旧资源）；`自定义主工具栏` 箭头从 Lucide 14px 换成 CLion `chevronRight_dark.svg` 16px；`运行任何内容…` 仍为 `expui/general/runAnything_dark.svg`，`Backup and Sync…` 仍为 `icons/expui/statusDisabled_dark.svg`。
+- **验证**：全量门禁全绿（**平台 151 + 根包 258 = 409 passed**）；菜单无头测试新增面板 200×246 与各行 24 高断言；实机重拍 `.scratch/p7-settings-menu.png` 与局部 `.scratch/p7-settings-menu-crop.png`（面板 y=42..287 高 246、选中蓝条 y=51..74 高 24，字体与齿轮图标对齐 CLion 截图）。
 
 ### 已知边界（P7）
 
