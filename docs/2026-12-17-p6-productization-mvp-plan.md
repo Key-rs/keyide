@@ -1,7 +1,7 @@
 # P6 产品化 MVP 切片计划
 
 日期：2026-12-17
-状态：进行中（P6.0–P6.4 已完成；范围/验收以 PLAN §1 为准）
+状态：已完成（P6.0–P6.5 均已完成；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -98,4 +98,16 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
 - **实机验证**（`terminal-demo` 工程）：`Alt+F12` 显示终端面板；输入 `echo hello-terminal` 回车，输出 `hello-terminal`、状态 `echo hello-terminal 已结束 · 退出码 0`、`命令结束 · 退出码 0`；`exit /b 3` 显示退出码 3；`echo oops 1>&2` 的 `oops` 走 stderr 警告色；`cd sub` 更新 cwd 与提示符；`for /l %i in (1,1,999999999) do @rem` 运行中显示状态 `正在运行 …（PID …）` 与“停止”按钮，点击后状态 `… 已停止`、输出 `正在停止命令…`/`命令已停止`，系统进程已退出。截图：`.scratch/p6-terminal-output.png`、`p6-terminal-exit3.png`、`p6-terminal-running.png`、`p6-terminal-stopped.png`。
 - **边界**：行模式终端不是完整交互式终端——不解析 ANSI/VT 转义，不提供交互 stdin，同一时间只运行一条命令，无历史/补全/多标签；shell 自身不保持跨命令状态（仅内建 `cd` 维护 cwd）；`stop` 只 kill 直接子 shell，Windows 孙进程树与 Job Object/真正 PTY 留后续。
 
-### P6.5（待做）
+### P6.5 验收与文档（2026-12-17 完成）
+
+- **最终门禁**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全部通过；**平台 151 + 根包 255 = 406 passed**，0 failed。无头覆盖补齐 P6 各切片（Test Runner/设置 UI/工作流联动/终端），新增终端 6 条后各切片计数：P6.1 393 → P6.2 397 → P6.3 400 → P6.4/6.5 406。
+- **产品边界与外观**：静态 catalog 35、装配 47、键位 18（`Ctrl+Alt+S` 第 18 条、`Ctrl+Shift+F10` shortcut_only）、命令面板候选 32、窗口组 12；默认 13 面板、minimal 产品 3 面板；默认 CLion 标题栏/首屏/主题/布局保持冻结，`ProductState`/minimal 品牌边界不变。新增全局 `WorkspaceSession.terminal` 与 `plugin::PanelFactory(&mut Window, &mut App)`（P6.4），未引入新 crate，未在 `#[gpui_kit::test]` 中等待真实阻塞进程/管道/DAP IO。
+- **P6 交付清单**：
+  - P6.0：本计划、PLAN §1.4 P6 行、真实 GDB DAP 实机回写（`demo.c:12` 断点 + Locals + F8/F5）。
+  - P6.1：`src/test_runtime/`（`TestRuntime`/`CommandTestRunner`/报告）与 `RunRuntime` 外部任务控制台接口、`RunTestsAction`；真实 `python -m unittest -v` 结果进 Run 控制台。
+  - P6.2：`src/settings/` 设置对话框（1040×700、`theme::settings` 20 个 `keyide.settings.*` 令牌）、`ShowSettingsAction` + `Ctrl+Alt+S`；三内置页 + `SETTINGS_PAGE_EP` 插件页、搜索过滤、Apply/校验/取消与 Runtime reload。
+  - P6.3：保存成功触发 `VcsRuntime::refresh` 并重读选中 diff；Debug 断点行点击跳转 + 行尾 × 移除持久化；编辑器 6px 红色 gutter 断点标记（`GutterDecorationCollection`），点击 gutter 切换断点缺口登记并保留 `Ctrl+F8` 主路径。
+  - P6.4：`src/terminal_runtime/` 行模式真实终端 + `src/dock/terminal.rs` 面板；系统 shell 启动真实进程，stdout/stderr/退出码回显、内建 `cd`/`clear`/`cls`、忙态拒绝、停止按钮与 PID 状态；真实 `echo`/`exit /b 3`/`stderr`/`cd`/长命令停止实机验证。
+- **实机截图（`.scratch/p6-*.png`，不入库）**：`p6-gdb-stopped2.png`、`p6-tests-output3.png`、`p6-settings-final.png`、`p6-gutter-before.png`、`p6-gutter-debug.png`、`p6-terminal-output.png`、`p6-terminal-exit3.png`、`p6-terminal-running.png`、`p6-terminal-stopped.png`。
+- **已知边界**：测试命令 runner 以整条命令为单用例（子用例明细保留在输出）；设置 UI 仅文本输入 + 只读插件页，不做下拉/开关/配置多选/主题编辑器/即时预览；编辑器 gutter 左键回调未由 gpui-kit 暴露；终端为行模式而非 PTY/VT（无 ANSI 解析、交互 stdin、历史/补全/多标签，`stop` 只 kill 直接子 shell，Windows 孙进程树/Job Object 留后续）。发布前阶段（去 CLion 化/品牌替换/安装包分发与配置迁移）及 P6 不做项另排期。
+- **仓库状态**：P6 各切片已按代码/文档分开提交，工作树干净；本文件、PLAN §1.4/§5 与 CONVENTIONS 已同步 P6 完成状态。
