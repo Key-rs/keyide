@@ -429,6 +429,57 @@ impl Editor {
 }
 
 /// 一个主题在当前画面上落成的全部令牌。加一块新区域就是往这里加一个字段。
+/// Settings dialog tokens (P6.2): sampled from ManyIslandsDark leaves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub width: Pixels,
+    pub height: Pixels,
+    pub sidebar_width: Pixels,
+    pub radius: Pixels,
+    pub sidebar_bg: Hsla,
+    pub content_bg: Hsla,
+    pub footer_bg: Hsla,
+    pub border: Hsla,
+    pub input_bg: Hsla,
+    pub input_border: Hsla,
+    pub row_selected_bg: Hsla,
+    pub row_selected_border: Hsla,
+    pub row_hover_bg: Hsla,
+    pub accent: Hsla,
+    pub accent_hover: Hsla,
+    pub accent_foreground: Hsla,
+    pub text: Hsla,
+    pub text_muted: Hsla,
+    pub icon: Hsla,
+    pub error: Hsla,
+}
+
+impl Settings {
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "keyide.settings.width",
+        "keyide.settings.height",
+        "keyide.settings.sidebar-width",
+        "keyide.settings.radius",
+        "keyide.settings.sidebar-bg",
+        "keyide.settings.content-bg",
+        "keyide.settings.footer-bg",
+        "keyide.settings.border",
+        "keyide.settings.input-bg",
+        "keyide.settings.input-border",
+        "keyide.settings.row-selected-bg",
+        "keyide.settings.row-selected-border",
+        "keyide.settings.row-hover-bg",
+        "keyide.settings.accent",
+        "keyide.settings.accent-hover",
+        "keyide.settings.accent-foreground",
+        "keyide.settings.text",
+        "keyide.settings.text-muted",
+        "keyide.settings.icon",
+        "keyide.settings.error",
+    ];
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parts {
     pub stripe: Stripe,
@@ -437,6 +488,7 @@ pub struct Parts {
     pub header: Header,
     pub tree: Tree,
     pub editor: Editor,
+    pub settings: Settings,
 }
 
 /// 常态与设置覆盖档两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
@@ -763,6 +815,28 @@ fn parts(
             )?,
             chip_hover: color_of(&env, &maps, "EditorTabs.hoverBackground")?,
         },
+        settings: Settings {
+            width: env.size(&maps, "keyide.settings.width")?,
+            height: env.size(&maps, "keyide.settings.height")?,
+            sidebar_width: env.size(&maps, "keyide.settings.sidebar-width")?,
+            radius: env.size(&maps, "keyide.settings.radius")?,
+            sidebar_bg: color_of(&env, &maps, "keyide.settings.sidebar-bg")?,
+            content_bg: color_of(&env, &maps, "keyide.settings.content-bg")?,
+            footer_bg: color_of(&env, &maps, "keyide.settings.footer-bg")?,
+            border: color_of(&env, &maps, "keyide.settings.border")?,
+            input_bg: color_of(&env, &maps, "keyide.settings.input-bg")?,
+            input_border: color_of(&env, &maps, "keyide.settings.input-border")?,
+            row_selected_bg: color_of(&env, &maps, "keyide.settings.row-selected-bg")?,
+            row_selected_border: color_of(&env, &maps, "keyide.settings.row-selected-border")?,
+            row_hover_bg: color_of(&env, &maps, "keyide.settings.row-hover-bg")?,
+            accent: color_of(&env, &maps, "keyide.settings.accent")?,
+            accent_hover: color_of(&env, &maps, "keyide.settings.accent-hover")?,
+            accent_foreground: color_of(&env, &maps, "keyide.settings.accent-foreground")?,
+            text: color_of(&env, &maps, "keyide.settings.text")?,
+            text_muted: color_of(&env, &maps, "keyide.settings.text-muted")?,
+            icon: color_of(&env, &maps, "keyide.settings.icon")?,
+            error: color_of(&env, &maps, "keyide.settings.error")?,
+        },
     })
 }
 
@@ -824,6 +898,7 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
                         && !Header::KEYS.contains(&k.as_str())
                         && !Tree::KEYS.contains(&k.as_str())
                         && !Editor::KEYS.contains(&k.as_str())
+                        && !Settings::KEYS.contains(&k.as_str())
                 })
                 .cloned()
                 .collect()
@@ -998,7 +1073,8 @@ mod tests {
                 "EditorTabs.inactiveUnderlinedTabBorderColor": "#40434A",
                 "EditorTabs.hoverBackground": "white/9",
                 "EditorTabs.unselectedBlend": "0.7",
-                "EditorTabs.unselectedAlpha": "0.75"
+                "EditorTabs.unselectedAlpha": "0.75",
+                "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#233558", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
               }
             }"##,
         )
@@ -1122,7 +1198,8 @@ mod tests {
         "EditorTabs.underlinedBorderColor": "tab-selected-border-active",
         "EditorTabs.inactiveUnderlinedTabBackground": "tab-selected-bg-inactive",
         "EditorTabs.inactiveUnderlinedTabBorderColor": "tab-selected-border-inactive",
-        "EditorTabs.hoverBackground": "tab-bg-hovered"
+        "EditorTabs.hoverBackground": "tab-bg-hovered",
+        "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#233558", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
       },
       "alt": {
         "ToolWindow.Stripe.background": "main-window-bg-alt"

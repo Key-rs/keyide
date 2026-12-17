@@ -182,6 +182,13 @@ impl DebugRuntime {
         cx.notify();
     }
 
+    /// 重新读取工程级调试设置（`debug.adapter`/`debug.breakpoints`）并重置会话；设置页保存后调用。
+    pub fn reload_settings(&mut self, cx: &mut Context<Self>) {
+        if let (Some(root), Some(project)) = (self.root.clone(), self.project.clone()) {
+            self.open_project(Some(root), &project, cx);
+        }
+    }
+
     /// 切换 1 基行号断点并持久化到工程设置。
     pub fn toggle_breakpoint(&mut self, path: &Path, line: u32, cx: &mut Context<Self>) {
         if line == 0 {

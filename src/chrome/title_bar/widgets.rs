@@ -16,6 +16,7 @@ use gpui_kit::{
 use super::ToggleMainMenu;
 use crate::debug_actions::DebugActiveAction;
 use crate::run_actions::RunActiveConfigAction;
+use crate::settings_actions::ShowSettingsAction;
 use crate::theme::TitleBar;
 
 const WINDOWS_MENU: &[u8] = include_bytes!("../../assets/icons/windowsMenu@20x20_dark.svg");
@@ -213,7 +214,7 @@ pub(super) fn search_button(bar: &TitleBar) -> impl IntoElement {
 }
 
 pub(super) fn settings_button(bar: &TitleBar) -> impl IntoElement {
-    pressable("titlebar-settings", bar)
+    pressable_action("titlebar-settings", bar, ShowSettingsAction)
         .w(bar.button_size)
         .child(icon(SETTINGS, bar.icon_large, bar.icon))
 }
@@ -223,11 +224,12 @@ fn pressable_action<A: gpui_kit::Action + Clone + 'static>(
     id: impl Into<ElementId>,
     bar: &TitleBar,
     action: A,
-) -> Stateful<Div> {
+) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
     let hover = bar.hover;
     let pressed = bar.pressed;
     div()
         .id(id)
+        .test_support()
         .flex()
         .flex_none()
         .items_center()

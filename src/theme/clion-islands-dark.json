@@ -34,7 +34,10 @@
           "gray-50": "#40434A",
           "editor-text": "#BCBEC4",
           "_note.editor-palette-badge": "badge-info = IconBadge.infoBackground 暗档默认色：JBUI.java:948 的 `JBUI.CurrentTheme.IconBadge.INFORMATION = JBColor.namedColor(\"IconBadge.infoBackground\", 0x588CF3, 0x548AF7)`；ManyIslandsDark 未覆写该键，取暗档 #548AF7。用于编辑器脏文件蓝点（CloseTab.kt:196 DotIcon）。",
-          "badge-info": "#548AF7"
+          "badge-info": "#548AF7",
+          "transparent-white-10": "#FFFFFF10",
+          "blue-90": "#538AF9",
+          "red-100": "#F57E84"
         },
         "_alias_ref": "别名链照抄 theme.json 的键名与层数，为的是整段搬主题时替换的是数据，不用重新对名字。",
         "alias": {
@@ -77,19 +80,16 @@
           "ToolWindow.Stripe.separatorColor": "toolbar-border",
           "ToolWindow.Button.foreground": "text-muted",
           "ToolWindow.Button.selectedForeground": "icon-over-accent",
-
           "_note.ActionButton.pressedBackground": "缺口 2 的结案：竖条按钮的状态机在 SquareStripeButtonLook.getState——toolWindow.isVisible 映射到 PUSHED，isFocused 才是 SELECTED(selectedBackground = toolbar-selected-bg-active = #3871E1)。所以\"面板开着\"这块吃 pressedBackground，链条 toolbar-bg-pressed -> core-bg-transparent-pressed -> transparent-white-40 = #FFFFFF29。见 CONVENTIONS §12 的状态机那条、PLAN §2.5 第 5 档。",
           "ActionButton.pressedBackground": "toolbar-bg-pressed",
           "_note.ActionButton.hoverBackground": "同一状态机的 hover 档：toolbar-bg-hovered -> core-bg-transparent-hovered -> transparent-white-20 = #FFFFFF17。半透明原值，不预先跟竖条底色混色（§12）。",
           "ActionButton.hoverBackground": "toolbar-bg-hovered",
-
           "_note.highlight-size": "= 按钮盒 37×40 减 component.insets 减 leftStripeIcon.padding(5,5,5,2) 后画出的方块，实测落点 x5..34 × y45..75 同为 30。出处 SquareStripeButtonLook.paintBackground。",
           "keyide.stripe.highlight-size": "30",
           "_note.highlight-inset": "leftStripeIcon.padding = 5,5,5,2 按 JBInsets 的 top,left,bottom,right 解析，上下都是 5；横向在 41 宽的竖条里实测左 5 右 6。取 5。",
           "keyide.stripe.highlight-inset": "5",
           "_note.highlight-radius": "JBUI 的 Button.ToolWindow.arc 默认 12（compact 8），DarculaNewUIUtil.paintRectangleImpl 把它当 RoundRectangle2D 的 arcWidth 即直径用，所以这里存的是换算后的半径 6。换算过程按 §12 必须写明。",
           "keyide.stripe.highlight-radius": "6",
-
           "_note.width": "主题声明 StripeToolbar.Button.size 的宽是 37，实测竖条占 41 像素，多出的 4 像素是竖条内缩，theme.json 没有对应键。取实测值，见 PLAN §2.5 第 4 档。",
           "keyide.stripe.width": "41",
           "_note.cell-height": "即 StripeToolbar.Button.size 的高 40；实测按钮间距恒为 40，两者互为印证。",
@@ -101,17 +101,14 @@
           "keyide.stripe.separator-height": "1",
           "_note.separator-box": "同一个文件的 getPreferredSize 返回 JBDimension(32, 11)，即分隔线是**占一格高度的组件**，不是叠在按钮上画线——它后面的格子整体下移 11。这条被实测独立印证：分隔线盒 y161..172，而 `⋯` 盒从 212 起 = 41 起点 + 3x40 格 + 11 盒高 + 40 格，若它是叠加的则 `⋯` 该在 201。首选宽 32 只是下限，实际吃满竖条宽（居中后 x8..31 与实测吻合）。",
           "keyide.stripe.separator-box-height": "11",
-
           "_note.chrome.title-bar-height": "平台常量 CustomHeader.HEADER_HEIGHT_NORMAL = 40（CustomWindowHeaderUtil.getPreferredWindowHeaderHeightUnscaled，非 compact/非免打扰）；2026-12-16 三张真值图（user-9c8b5e67 / user-a8587ef0 / user-f0ae08ac）实测带高均为 40（旧值 43 来自 2026-12-14 截图，已作废，见 PLAN §2.5 第 4 档更正与第 16 档）。gpui-kit 的 TITLE_BAR_HEIGHT = 34 是 crate 常量，靠 TitleBar::render 末尾的 refine_style 在调用点顶掉。",
           "keyide.chrome.title-bar-height": "40",
           "_note.chrome.status-bar-height": "同档实测：y1048..1079 共 32 行。gpui-kit 的 StatusBar 没有固定高度，靠 item 的 py_1 撑，空栏塌成 8，所以这块也必须在调用点给死高度。",
           "keyide.chrome.status-bar-height": "32",
-
           "_note.chrome.status-bar-background": "成品主题叶子键：ManyIslandsDark 的 ui.StatusBar.background = main-window-bg -> layer-1-bg -> gray-30 = #26282C。缺口 12 的常态底色；状态栏在设置覆盖档没有 alt 键，因此沿用同值。",
           "StatusBar.background": "main-window-bg",
           "_note.chrome.status-bar-top-border": "这不是实测值，是成品主题里的叶子键：ManyIslandsDark 的 ui.StatusBar.topBorderWidth = 0，即状态栏顶部不描边。键名照抄、不加 keyide. 前缀，理由见 §12——换主题时它该跟着新主题走。gpui-kit 的 StatusBar::render 写死 .border_t_1()，所以调用点必须用这个令牌顶回去。配套的 ui.StatusBar.borderColor = transparent 没有进表：宽度归零之后那条线根本不画，加了就是 unread_keys 守卫要报的死键。",
           "StatusBar.topBorderWidth": "0",
-
           "_note.titlebar.colors": "标题栏配色走平台叶子键/别名链：MainToolbar.background -> main-window-bg = #26282C（也是渐变淡回的主色）；MainToolbar.separatorColor -> toolbar-border -> core-border-transparent -> transparent-white-30 = #FFFFFF21（白 13%，压在 #26282C 上实测 #424447）；TitlePane.Button.hoverBackground -> toolbar-bg-hovered -> transparent-white-20 = #FFFFFF17（合并态文件菜单 hover 盒实测 = 9% 白叠底色）；MainToolbar.Icon.pressedBackground -> toolbar-bg-pressed -> transparent-white-40 = #FFFFFF29。文本走 ui.*.foreground = text-default -> gray-130 = #D1D3D9（实测文本墨迹最亮像素）；图标走 icons.ColorPalette 把 #CED0D6 换成 icon-default-stroke -> gray-120 = #C3C5CB（实测单色图标最亮像素，SVG 原件烘焙的 #CED0D6 只作掩模）；运行三角与调试图标实测绿 #4E9D6C = RunWidget.runIconColor -> icon-green-stroke -> green-90。",
           "keyide.title-bar.foreground": "text-default",
           "keyide.title-bar.icon": "icon-default-stroke",
@@ -122,7 +119,6 @@
           "MainToolbar.background": "main-window-bg",
           "_note.MainToolbar.fontSizeOffset": "键名照抄 JBUI.experimentalToolbarFontSizeOffsetKey() = MainToolbar.fontSizeOffset；expUI/Islands 主题未覆写，默认 0（PLAN §2.5 第 16 档）。字号 = keyide.ui.font-size 13 + 本偏移。",
           "MainToolbar.fontSizeOffset": "0",
-
           "_note.titlebar.gradient": "ManyIslandsDark ui.RecentProject.MainToolbarGradient.width=600 / height=300、Color1.MainToolbarGradientStart=#664832（打开工程态）、Color9.MainToolbarGradientStart=#365439（Home 态，用户 2026-12-16 确认取 Color9）。IslandsGradientPainter：水平左半 main→混合色（ColorUtil.blendColorsInRgb 以 v=0.85 按 sqrt(bg²(1-v)+fg²v) 逐通道）、右半混合色→main（右半长 600）；纵向 alpha=(y+0.5)/300 淡回 main；Floyd–Steinberg 抖动。左半长度用 gradient-fit.py 对三张真值图逐像素拟合，最优 97（打开工程）/96（Home），误差写进 PLAN §2.5 第 16 档。",
           "RecentProject.MainToolbarGradient.width": "600",
           "RecentProject.MainToolbarGradient.height": "300",
@@ -130,11 +126,9 @@
           "RecentProject.Color9.MainToolbarGradientStart": "gradient-9",
           "keyide.title-bar.open-gradient-left": "97",
           "keyide.title-bar.home-gradient-left": "96",
-
           "_note.titlebar.avatar": "RecentProject.Color1.Avatar.Start/End = #E08855/#E9806F；AvatarUtils.generateColoredAvatar 从 (0,size)=End 到 (size,0)=Start 的对角渐变，RoundRectangle2D 的 arc = arcRatio(0.4)*size=8 是直径 → 半径 4；字号 13*size/20=13（New UI 用 JetBrains Mono DemiBold，这里退用当前 UI 字体）。",
           "RecentProject.Color1.Avatar.Start": "avatar-1-start",
           "RecentProject.Color1.Avatar.End": "avatar-1-end",
-
           "_note.titlebar.left-geometry": "左簇实测/平台代码默认（PLAN §2.5 第 16 档）：logo 16×16 距左 12（CustomHeader.H=12 + loadSmallApplicationIcon(size=16)，真值图 ink x12..27）；logo 右缘 28 + 16（ToolbarFrameHeader.updateHeaderContentBorder emptyLeft(16)）= 44 = 汉堡按钮盒左缘；按钮 30×30（JBUI defaultExperimentalToolbarButtonSize；MainToolbar.Button.size 未覆写）、圆角 8（ManyIslandsDark ui.MainToolbar.Button.arc.compact）、图标盒 20×20（windowsMenu 原件 viewBox 20，墨迹 x51..66）；占位区内边距 4（ToolbarFrameHeader.createToolbarPlaceholder empty(0,4)）+ MainToolbar.layoutGap 10 = 14 → 工程 widget 盒左缘 88、combo 内缩 5（MainToolbar.Icon.insets 左右 5）→ 头像 x93；图标原件分 16×16（vcs/run/debug/more/home/chevron/newChat/窗口控件）与 20×20（windowsMenu/search/settings/build）两档，按 SVG viewBox 原尺寸画；工程→分支盒间距：按真值图盒位反推是 17（工程 chevron 盒 158..174 + 5 内缩为右缘 179；分支图标盒 201..217 − 5 内缩为左缘 196），但 gpui 的 Segoe UI 文本 advance 比 CLion 的 JBFont 宽约 3px（keyide 墨迹 40 vs 37），按真值图分支图标落点 x203..213 校准为 14（偏差记入 PLAN §2.5 第 16 档 D1）；combo 图标→文字 5（头像盒右缘 113→文字盒 118）、文字→chevron 2（ToolbarComboButtonUI.BEFORE_CHEVRON_GAP）；头像 20×20（RecentProjectIconHelper unscaledProjectIconSize=20，ink x93..112）；Home 房子图标盒 93..109 到文字盒 118 = 9。",
           "keyide.title-bar.logo-size": "16",
           "keyide.title-bar.logo-inset": "12",
@@ -162,7 +156,6 @@
           "keyide.title-bar.avatar-font-size": "13",
           "keyide.title-bar.avatar-foreground": "icon-over-accent",
           "keyide.title-bar.home-icon-gap": "9",
-
           "_note.titlebar.right-geometry": "右簇由真值图墨迹与 30×30 盒反推（第 16 档）：build/run/debug/more 中心距恒 34 → 盒间距 4（button-gap）；窗口按钮三枚中心 1753.5/1800.5/1847.5 间距 47（旧版 Windows 47 宽标题栏按钮），取盒宽 47、全栏高；设置盒右缘到窗口按钮组左缘 8（controls-gap）；dev→运行配置盒间距 20（profile-gap）；⋮ 盒右缘到新建会话分裂按钮盒左缘 55（run-newchat-gap，这段空档的平台分组机制未证，按实测）；分裂按钮内文字盒→竖线 6、竖线→chevron 盒 6（newchat-divider-gap），竖线 1×20（separator-width / split-height，实测 x1621 y11..30）；分裂按钮右缘到搜索盒左缘 3（newchat-search-gap）；搜索→设置用 MainToolbar.layoutGap 10（toolbar-gap，实测中心距 39.5）。",
           "keyide.title-bar.window-button-width": "47",
           "keyide.title-bar.controls-gap": "8",
@@ -173,7 +166,6 @@
           "keyide.title-bar.toolbar-gap": "10",
           "keyide.title-bar.split-height": "20",
           "keyide.title-bar.separator-width": "1",
-
           "_note.Header.height": "ManyIslandsDark 没写这条，落 `JBUI.CurrentTheme.ToolWindow.defaultHeaderHeight() = 41`（JBUI.java:1200），键名取自 `headerHeightKey()`（:1197）。实测独立命中：CLion 画面 y43..83 整 41 行，见 PLAN §2.5 第 10 档。",
           "ToolWindow.Header.height": "41",
           "_note.ui.font-size": "基准字号在主题层取不到：扫本机 476 个 jar 里的 9 份成品主题，`defaultFont` 与 `Label.font` 全是零命中，`LafManagerImpl.patchLafFonts` 只在用户改过字体时才写回。13 是实测标定——segoeui@13 渲染三条拉丁文本的墨迹包围盒 (13,75)/(10,49)/(10,40) 对上截图的 (13,77)/(10,49)/(10,41)，中文墨迹高 12 对上微软雅黑@13。没有主题键可抄，所以按 §12 加 `keyide.` 前缀。",
@@ -194,7 +186,6 @@
           "ToolWindow.HeaderTab.hoverInactiveBackground": "tab-bg-hovered",
           "_note.underlinedTabForeground": "头部标题与标签的文字色。查询点 `JBColor.namedColor(\"DefaultTabs.underlinedTabForeground\", UIUtil.getLabelForeground())`（JBUI.java:640，`ToolWindow.HeaderTab.underlinedTabForeground` 在 :1117 转调它）；两份成品主题都没写这两条，于是落 `Label.foreground`，本主题由通配段 `ui.*.foreground` = text-default -> gray-130 = #D1D3D9 供值。实测印证：面板头标题笔画最亮像素 (217,216,224)，JPEG 对细笔画提亮，误差内等同。键名取查询点的 `DefaultTabs.*` 那条而不是 `ToolWindow.HeaderTab.*`：前者才是这份数据真正落地的键。",
           "DefaultTabs.underlinedTabForeground": "text-default",
-
           "_note.Tree.rowHeight": "ManyIslandsDark :1233 原键 `Tree.rowHeight = 24`；实测行距恒 24 互为印证（PLAN §2.5 第 15 档）。",
           "Tree.rowHeight": "24",
           "_note.Tree.border": "ManyIslandsDark :1235 原键 `Tree.border = \"4,12,4,12\"`，按 JBInsets 的 top,left,bottom,right 解析。左 12 命中实测：内容左沿 C = 竖条 41 + 12 = 53，选中块 x53 起。",
@@ -223,7 +214,6 @@
           "keyide.tree.chevron": "#84868C",
           "_note.tree.chevron-selected": "选中行上的箭头实测提亮到 #A1A5AC，同样零主题命中，只锁实测。",
           "keyide.tree.chevron-selected": "#A1A5AC",
-
           "_note.EditorTabs.group": "六条键全部来自真值表 islands-dark-ui.csv 的 EditorTabs 行。underlined*/inactiveUnderlined* 是焦点两态的选中 chip 底与描边：无损图是失焦抓图，像素只证实 inactive 两条；active 两条与 hoverBackground 进表但暂无消费者（spec §2.3——给没量过的状态接线就是循环论证），接线随焦点两态切片，欠债登记 PLAN §5。underTabsBorderColor 实测命中 y83 整宽 #26282C。",
           "EditorTabs.underTabsBorderColor": "editor-border",
           "EditorTabs.underlinedTabBackground": "tab-selected-bg-active",
@@ -234,7 +224,6 @@
           "_note.EditorTabs.unselected": "ManyIslandsDark.theme.json:697-698 原值 `EditorTabs.unselectedAlpha = 0.75`、`EditorTabs.unselectedBlend = 0.7`；消费点 EditorTabbedContainer.kt:1001-1013：未选中标签文字 = ColorUtil.blendColorsInRgb(有效背景, 基础前景, unselectedBlend)（ColorUtil.java:443-462，sqrt RGB 混合），图标 alpha = unselectedAlpha。",
           "EditorTabs.unselectedBlend": "0.7",
           "EditorTabs.unselectedAlpha": "0.75",
-
           "_note.editor.strip": "tab-strip-height 41：带底 y43..82 共 40 行 + 下沿 y83 一条 hairline，与 `ToolWindow.Header.height` 同值但属独立实测区。chip 几何逐边实测：描边环 x503..596 × y49..76（94×28），上下各留 6 行底色（y43..48/y77..82），左缘距编辑区左缘 x498 为 5。chip-width 定宽 94 是工程选择：§7 的 bbox 对拍不能依赖文字宽度；close ✕（墨迹 x581..588）本切片不画（spec §5），宽度已含其位。圆角半径 3 = 实测角部缺行 2,1 取档。图标/文字偏移相对 chip 元素左缘：rust logo 墨迹 x512 起（9），文件名墨迹 x532 起（29）。图标取资产边长 16（viewBox 16，同第 15 档判据）。",
           "keyide.editor.tab-strip-height": "41",
           "keyide.editor.chip-height": "28",
@@ -262,7 +251,27 @@
           "keyide.editor.tab-action-gap": "4",
           "keyide.editor.tab-action-trailing": "4",
           "keyide.editor.dirty-dot-size": "6",
-          "IconBadge.infoBackground": "badge-info"
+          "IconBadge.infoBackground": "badge-info",
+          "keyide.settings.width": "1040",
+          "keyide.settings.height": "700",
+          "keyide.settings.sidebar-width": "260",
+          "keyide.settings.radius": "8",
+          "keyide.settings.sidebar-bg": "gray-10",
+          "keyide.settings.content-bg": "gray-20",
+          "keyide.settings.footer-bg": "gray-10",
+          "keyide.settings.border": "gray-30",
+          "keyide.settings.input-bg": "gray-10",
+          "keyide.settings.input-border": "gray-50",
+          "keyide.settings.row-selected-bg": "blue-40",
+          "keyide.settings.row-selected-border": "blue-60",
+          "keyide.settings.row-hover-bg": "transparent-white-10",
+          "keyide.settings.accent": "blue-80",
+          "keyide.settings.accent-hover": "blue-90",
+          "keyide.settings.accent-foreground": "white",
+          "keyide.settings.text": "gray-130",
+          "keyide.settings.text-muted": "gray-100",
+          "keyide.settings.icon": "gray-120",
+          "keyide.settings.error": "red-100"
         },
         "alt": {
           "_note": "alt 节是设置项 Different tool window background 开启后，对同名叶子键的覆盖值；与窗口焦点无关。ManyIslandsDark 的 ui.alt 段有四条 ToolWindow 键，全部接上。当前代码已按 PLAN 缺口 14 / 切片 9 改为渲染固定读取 active 档；alt 数据继续解析，等 differentToolwindowBackground 设置接入后再切换。",

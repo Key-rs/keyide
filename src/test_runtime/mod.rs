@@ -145,6 +145,13 @@ impl TestRuntime {
         cx.notify();
     }
 
+    /// 重新读取工程级测试设置并重新发现套件；设置页保存 `test.command` 后调用。
+    pub fn reload_project(&mut self, cx: &mut Context<Self>) {
+        if let (Some(root), Some(project)) = (self.root.clone(), self.project.clone()) {
+            self.open_project(Some(root), &project, cx);
+        }
+    }
+
     fn spawn_discover(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         let Some(project) = self.project.clone() else {
             return;

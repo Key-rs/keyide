@@ -118,6 +118,9 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
                 "SaveAll" => Entry::live(*text, places, || {
                     Box::new(crate::workspace_actions::SaveAllAction)
                 }),
+                "ShowSettings" => Entry::live(*text, places, || {
+                    Box::new(crate::settings_actions::ShowSettingsAction)
+                }),
                 _ => Entry::stub(*text, places),
             };
             (id(entry_id), entry)

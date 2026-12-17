@@ -161,7 +161,7 @@ mod tests {
             "文件组该投影出 19 个顶层条目行（分隔线与子菜单不计）"
         );
         assert_eq!(
-            greyed, 17,
+            greyed, 16,
             "19 个顶层条目行里 2 条 Live（OpenFile/SaveAll）亮、17 条 Stub 灰"
         );
         // 2A 后文件组恰有 1 条 Submenu——「导出」，其子项恰 1 条且是灰的 Stub 行。
@@ -203,7 +203,6 @@ mod tests {
             "RecentProjectListGroup",
             "CloseProject",
             "FileMenu.RemoteDevelopmentActions",
-            "ShowSettings",
             "ShowPlugins",
             "CMake.CreateLists",
             "FilePropertiesGroup",
@@ -235,7 +234,7 @@ mod tests {
         });
         assert_eq!(
             stub_texts.len(),
-            20,
+            19,
             "Stub 名单去重后该有 20 个 id（文件组 17 个顶层 + 导出组行 FileExportGroup + 导出子项 ExportToHTML + 十个占位槽共用的那 1 个）"
         );
         let mut surveyed = 0usize;
@@ -254,7 +253,7 @@ mod tests {
             }
         }
         assert_eq!(
-            surveyed, 27,
+            surveyed, 26,
             "十二组逐组普查：文件组 17 个顶层 Stub 行 + 十个占位槽各 1 行都是 Stub，实测 {surveyed}"
         );
     }
@@ -281,7 +280,10 @@ mod tests {
                         .is::<crate::workspace_actions::OpenFolderAction>()
                         || action
                             .as_any()
-                            .is::<crate::workspace_actions::SaveAllAction>(),
+                            .is::<crate::workspace_actions::SaveAllAction>()
+                        || action
+                            .as_any()
+                            .is::<crate::settings_actions::ShowSettingsAction>(),
                 )),
                 _ => None,
             })
@@ -304,7 +306,7 @@ mod tests {
                     "文件组的「{name}」是 Live 动作，不该垫 Unimplemented"
                 );
                 assert!(
-                    name == "打开(O)…" || name == "全部保存(S)",
+                    name == "打开(O)…" || name == "全部保存(S)" || name == "设置(I)…",
                     "文件组里只有这两条 Live，冒出别的：{name}"
                 );
             } else {
@@ -314,7 +316,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(live, 2, "OpenFile 与 SaveAll 两条 Live 行");
+        assert_eq!(live, 3, "OpenFile 与 SaveAll 两条 Live 行");
     }
 
     #[gpui_kit::test]

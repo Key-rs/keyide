@@ -30,6 +30,7 @@ use crate::debug_actions::{
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
 use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
+use crate::settings_actions::ShowSettingsAction;
 use crate::test_actions::RunTestsAction;
 use crate::vcs_actions::ShowDiffAction;
 use crate::workspace_actions::{OpenFolderAction, SaveAllAction};
@@ -498,6 +499,16 @@ impl Workspace {
         cx.notify();
     }
 
+    /// 打开设置对话框（标题栏齿轮、命令面板/菜单 `ShowSettings`、`Ctrl+Alt+S` 共用）。
+    fn on_show_settings(
+        &mut self,
+        _: &ShowSettingsAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        crate::settings::open(window, cx);
+    }
+
     /// Ctrl+F8：在活动编辑器光标行切换断点并持久化，同时显示 Debug 面板。
     fn on_toggle_breakpoint(
         &mut self,
@@ -626,6 +637,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_stop_run))
             .on_action(cx.listener(Self::on_run_tests))
             .on_action(cx.listener(Self::on_debug_active))
+            .on_action(cx.listener(Self::on_show_settings))
             .on_action(cx.listener(Self::on_toggle_breakpoint))
             .on_action(cx.listener(Self::on_debug_continue))
             .on_action(cx.listener(Self::on_debug_step_over))

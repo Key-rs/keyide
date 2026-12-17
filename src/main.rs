@@ -14,6 +14,8 @@ mod product;
 mod project_import;
 mod run;
 mod run_actions;
+mod settings;
+mod settings_actions;
 mod settings_pages;
 mod test_actions;
 mod test_runtime;

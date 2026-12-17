@@ -15,7 +15,7 @@ use std::sync::Arc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, px};
 
-pub use resolve::{Chrome, Editor, Header, IdeTheme, Insets, Stripe, TitleBar, Tree};
+pub use resolve::{Chrome, Editor, Header, IdeTheme, Insets, Settings, Stripe, TitleBar, Tree};
 
 /// 图标本体的边长 → 喂给 `Sizable::with_size` 的折算值。
 ///
@@ -108,6 +108,11 @@ pub fn header(cx: &App) -> &Header {
 /// 文件树行令牌：行高、缩进与三处落点偏移。选择规则同 [`stripe`]。
 pub fn tree(cx: &App) -> &Tree {
     &theme(cx).active.tree
+}
+
+/// 设置对话框令牌（P6.2）：表面/侧栏/内容/页脚/控件/强调色与几何。
+pub fn settings(cx: &App) -> &Settings {
+    &theme(cx).active.settings
 }
 
 /// 编辑区表面令牌：chip 几何、行号与光标行颜色。选择规则同 [`stripe`]。
