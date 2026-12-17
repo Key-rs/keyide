@@ -103,8 +103,9 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
           │   └─ status_bar.rs P8.1/P8.2 状态栏：左活动文件面包屑/VCS 分支/工程名，右齿轮 + Cargo Check（12px gray-120）+ 最右 16px 状态图标（`success_dark.svg`），高 32 无顶描边。
           └─ dock/      停靠布局：
               ├─ mod.rs          子模块聚合 + 本层对外 Action（FocusToolWindow / HideToolWindow）与竖条点击语义（shown→Hide，否则 Show）。
-              ├─ tool_windows.rs P8.4a 工具窗口双组状态：ToolWindowState（name/anchor/order/is_split/visible）+ 全局隐藏集合（面板 BasePanel::visible 读取，未安装时默认可见）+ 默认分组/默认可见项/组内切换隐藏/从 loaded DockArea 推导隐藏集合。
-              ├─ skin/           P8.1/P8.2 停靠区皮肤（原 skin.rs 拆分）：mod.rs 根帧/dock 4px 缝隙（壳层透明，根背景铺 300 高渐变）；chrome.rs 标签组真圆角（rounded(10)，无四角遮罩）/活动面板包装；chrome/header.rs 41 高面板头（单标题/28 高 chip 标签/⋮·− 动作/底线，透明底继承圆角组，− 派发 HideToolWindow）；chrome/tests.rs 10 条无头几何与令牌断言。
+              ├─ tool_windows.rs P8.4a/P8.4b 工具窗口布局状态：ToolWindowState（name/anchor/order/is_split/visible）+ 全局可变 ToolWindowLayout（面板 BasePanel::visible 读取，未安装时默认可见）+ 默认分组/迁移 restore_layout/layout_from_area/组内切换隐藏/rail_slots/apply_move 纯移动与 order 重排。
+              ├─ dnd.rs         P8.4b 工具窗拖拽：ToolWindowDrag 载荷、ToolWindowDragPreview、竖条 Y 两半与面板两半 DropTarget 计算（rail_drop_target/pane_drop_target）、DragFeedback 全局与 tooltip 文案、commit_move 更新状态并 layout::rebuild。
+              ├─ skin/           P8.1/P8.2/P8.4b 停靠区皮肤（原 skin.rs 拆分）：mod.rs 根帧/dock 4px 缝隙（壳层透明，根背景铺 300 高渐变）；chrome.rs 标签组真圆角（rounded(10)，无四角遮罩）/活动面板包装/面板 drag_move+drop 目标；chrome/header.rs 41 高面板头（单标题/28 高 chip 标签/⋮·− 动作/底线，透明底继承圆角组，− 派发 HideToolWindow，单标题整带可拖）；chrome/tests.rs 10 条无头几何与令牌断言。
               ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识：按注册表每边主组 + split 组构建（左 project 主组 + structure split 组，底 build 主组，右 targets 主组），并安装默认隐藏集合。
               ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry；各面板 BasePanel::visible 读 tool_windows。
               ├─ run.rs          真实 Run 面板（P5）：观察 `RunRuntime` 显示活动配置名/状态/退出码与控制台输出行（stdout/stderr/system 分色）。
@@ -116,7 +117,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
               ├─ locator.rs      按实时布局反查 panel_name → PanelId / 所属标签组；reveal 隐藏同组其他工具窗并 select，hide 仅隐藏保留竖条按钮。
               ├─ structure.rs    真实 Structure 面板：读活动标签语法快照的 `outline_rows()`，点击行把光标定位到符号起点。
               ├─ targets.rs      真实 Targets 面板（P4）：观察 `ProjectImportState`，显示导入状态/警告、构建系统、编译数据库路径与 Module 目标/依赖。
-              └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档；P8.4a 起 `LAYOUT_VERSION=2`，并新增 `tool-window-hidden`（HiddenFile { version, hidden }）；读写函数接受 `Application::config_dir()`，测试配置隔离不再落到真实 APPDATA。
+              └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档；P8.4a/P8.4b `LAYOUT_VERSION=2`，并持久化 `tool-window-layout`（ToolWindowLayoutFile { version, entries: Vec<SavedToolWindowState> }）；读写函数接受 `Application::config_dir()`，测试配置隔离不再落到真实 APPDATA。
 ```
 
 约束：
