@@ -4,7 +4,7 @@
 //! "存档不可用时退回哪里"。
 
 use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement};
-use gpui_kit::{App, Entity, Pixels, ReadGlobal as _, Size, Window, px};
+use gpui_kit::{App, Context, Entity, Pixels, ReadGlobal as _, Size, Window, px};
 
 use crate::dock::panels;
 use crate::plugin::{PanelName, Registry};
@@ -96,31 +96,27 @@ fn center_layout(registry: &Registry, window: &mut Window, cx: &mut App) -> Dock
 }
 
 fn group_layout(
-    registry: &Registry,
+    cx: &mut App,
     anchor: DockPlacement,
     is_split: bool,
     window: &mut Window,
-    cx: &mut App,
 ) -> Option<DockLayout> {
-    let contributions = crate::dock::tool_windows::group_contributions(registry, anchor, is_split);
-    if contributions.is_empty() {
+    let entries = crate::dock::tool_windows::group_entries(cx, anchor, is_split);
+    if entries.is_empty() {
         return None;
     }
-    let active = crate::dock::tool_windows::default_visible_in_group(registry, anchor, is_split);
+    let active_entry = entries.iter().position(|entry| entry.visible).unwrap_or(0);
     let mut views = Vec::new();
     let mut active_ix = 0;
-    for contribution in contributions {
-        match panels::handle(contribution.name, window, cx) {
+    for (index, entry) in entries.into_iter().enumerate() {
+        match panels::handle(entry.name, window, cx) {
             Some(view) => {
-                if Some(contribution.name) == active {
+                if index == active_entry {
                     active_ix = views.len();
                 }
                 views.push(view);
             }
-            None => eprintln!(
-                "keyide: 默认布局里的面板 {} 没有注册，已跳过",
-                contribution.name.0
-            ),
+            None => eprintln!("keyide: 默认布局里的面板 {} 没有注册，已跳过", entry.name.0),
         }
     }
     if views.is_empty() {
@@ -132,14 +128,9 @@ fn group_layout(
     Some(layout.active_index(active_ix))
 }
 
-fn dock_layout(
-    registry: &Registry,
-    placement: DockPlacement,
-    window: &mut Window,
-    cx: &mut App,
-) -> Option<DockLayout> {
-    let primary = group_layout(registry, placement, false, window, cx);
-    let split = group_layout(registry, placement, true, window, cx);
+fn dock_layout(cx: &mut App, placement: DockPlacement, window: &mut Window) -> Option<DockLayout> {
+    let primary = group_layout(cx, placement, false, window);
+    let split = group_layout(cx, placement, true, window);
     match (primary, split) {
         (Some(primary), Some(split)) => {
             // CLion 的左右边主组/split 组上下分栏；底部主组/split 组左右分栏。
@@ -169,12 +160,12 @@ pub fn apply_default(
     cx: &mut App,
 ) {
     let registry = Registry::global(cx).clone();
-    crate::dock::tool_windows::install_default_hidden(&registry, cx);
+    crate::dock::tool_windows::install_default_layout(&registry, cx);
     dock_area.update(cx, |area, cx| {
         area.set_center(center_layout(&registry, window, cx), window, cx);
         for placement in DOCK_PLACEMENTS {
             // 该侧没有任何工具窗口时（例如 minimal 产品没有底部），不建空停靠区。
-            let Some(layout) = dock_layout(&registry, placement, window, cx) else {
+            let Some(layout) = dock_layout(cx, placement, window) else {
                 continue;
             };
             area.set_dock(placement, layout, window, cx);
@@ -183,6 +174,27 @@ pub fn apply_default(
             area.set_dock_collapsible(placement, true, window, cx);
         }
     });
+}
+
+/// 工具窗拖放/切换后按当前 `ToolWindowLayout` 重建三块侧栏（中心编辑区不动）。
+pub fn rebuild(area: &mut DockArea, window: &mut Window, cx: &mut Context<DockArea>) {
+    let previous = area.dump(cx);
+    for placement in DOCK_PLACEMENTS {
+        let old_size = match placement {
+            DockPlacement::Left => previous.left_dock.as_ref().map(|d| d.size()),
+            DockPlacement::Right => previous.right_dock.as_ref().map(|d| d.size()),
+            DockPlacement::Bottom => previous.bottom_dock.as_ref().map(|d| d.size()),
+            DockPlacement::Center => None,
+        };
+        let Some(layout) = dock_layout(cx, placement, window) else {
+            continue;
+        };
+        area.set_dock(placement, layout, window, cx);
+        if let Some(size) = old_size {
+            area.set_dock_size(placement, size, window, cx);
+        }
+        area.set_dock_collapsible(placement, true, window, cx);
+    }
 }
 
 #[cfg(test)]

@@ -1,11 +1,14 @@
 use std::rc::Rc;
 
-use gpui_kit::component::dock::{DockArea, DropIndicator, TabGroupContext, TabGroupRenderer};
+use gpui_kit::component::dock::{
+    DockArea, DockPlacement, DropIndicator, TabGroupContext, TabGroupRenderer,
+};
 use gpui_kit::{
-    AnyElement, App, Div, IntoElement, ParentElement as _, Stateful, Styled as _, WeakEntity,
-    Window, div,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, Stateful,
+    Styled as _, WeakEntity, Window, div,
 };
 
+use crate::dock::dnd::{self, ToolWindowDrag};
 use crate::theme;
 
 mod header;
@@ -34,11 +37,41 @@ impl TabGroupRenderer for KeyideTabGroup {
     /// list / sidebar / accordion，覆盖它会把没有取证的其他区域一起改掉。
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         let radius = crate::theme::chrome(cx).island_radius;
-        self.inner
+        let placement = header::anchor_of(&self.area, group.node(), cx);
+        let area = self.area.clone();
+        let frame = self
+            .inner
             .frame(group, window, cx)
             .bg(theme::header(cx).panel_background)
             .rounded(radius)
-            .relative()
+            .relative();
+        let frame = if let Some(placement) = placement {
+            frame
+                .on_drag_move::<ToolWindowDrag>(move |drag, _window, cx| {
+                    let target =
+                        dnd::pane_drop_target(cx, placement, drag.bounds, drag.event.position);
+                    dnd::set_feedback(target, drag.event.position, cx);
+                })
+                .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
+                    let Some(target) = dnd::feedback(cx).map(|(target, _)| target) else {
+                        return;
+                    };
+                    if let Some(area) = area.upgrade() {
+                        dnd::commit_move(&area, drag.name, target, window, cx);
+                    }
+                })
+        } else {
+            frame
+        };
+        if let Some((target, _)) = dnd::feedback(cx)
+            && Some(target.anchor) == placement
+            && target.anchor != DockPlacement::Center
+        {
+            return frame
+                .border_1()
+                .border_color(crate::theme::settings(cx).link);
+        }
+        frame
     }
 
     fn content_frame(

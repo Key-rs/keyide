@@ -8,15 +8,17 @@ use std::path::Path;
 use gpui_kit::component::dock::DockAreaState;
 use keyide_platform::settings::SettingsStore;
 
+use crate::dock::tool_windows::SavedToolWindowState;
+
 /// 磁盘上的布局版本。P8.4a 改为每边主组 + split 组双组模型，抬号让旧存档走重置提示。
 pub const LAYOUT_VERSION: usize = 2;
 const SETTINGS_KEY: &str = "dock-layout";
-const HIDDEN_KEY: &str = "tool-window-hidden";
+const TOOL_WINDOW_KEY: &str = "tool-window-layout";
 
 #[derive(serde::Serialize, serde::Deserialize)]
-struct HiddenFile {
+struct ToolWindowLayoutFile {
     version: usize,
-    hidden: Vec<String>,
+    entries: Vec<SavedToolWindowState>,
 }
 
 /// 存档的读取结果。四种情况都要能被调用方区分开，因为降级路径不一样。
@@ -69,27 +71,33 @@ fn save_to_store(store: &SettingsStore, state: &DockAreaState) -> Result<(), Str
         .map_err(|err| err.to_string())
 }
 
-pub fn save_hidden_in(config_dir: &Path, hidden: &[String]) -> Result<(), String> {
-    save_hidden_to_store(&SettingsStore::new(config_dir), hidden)
+pub fn save_tool_window_layout_in(
+    config_dir: &Path,
+    entries: &[SavedToolWindowState],
+) -> Result<(), String> {
+    save_tool_window_layout_to_store(&SettingsStore::new(config_dir), entries)
 }
 
-fn save_hidden_to_store(store: &SettingsStore, hidden: &[String]) -> Result<(), String> {
-    let file = HiddenFile {
+fn save_tool_window_layout_to_store(
+    store: &SettingsStore,
+    entries: &[SavedToolWindowState],
+) -> Result<(), String> {
+    let file = ToolWindowLayoutFile {
         version: LAYOUT_VERSION,
-        hidden: hidden.to_vec(),
+        entries: entries.to_vec(),
     };
     store
-        .save_json(HIDDEN_KEY, &file)
+        .save_json(TOOL_WINDOW_KEY, &file)
         .map_err(|err| err.to_string())
 }
 
-pub fn load_hidden_in(config_dir: &Path) -> Option<Vec<String>> {
-    load_hidden_from_store(&SettingsStore::new(config_dir))
+pub fn load_tool_window_layout_in(config_dir: &Path) -> Option<Vec<SavedToolWindowState>> {
+    load_tool_window_layout_from_store(&SettingsStore::new(config_dir))
 }
 
-fn load_hidden_from_store(store: &SettingsStore) -> Option<Vec<String>> {
-    match store.load_json::<HiddenFile>(HIDDEN_KEY) {
-        Ok(Some(file)) if file.version == LAYOUT_VERSION => Some(file.hidden),
+fn load_tool_window_layout_from_store(store: &SettingsStore) -> Option<Vec<SavedToolWindowState>> {
+    match store.load_json::<ToolWindowLayoutFile>(TOOL_WINDOW_KEY) {
+        Ok(Some(file)) if file.version == LAYOUT_VERSION => Some(file.entries),
         _ => None,
     }
 }
@@ -150,25 +158,32 @@ mod tests {
     }
 
     #[test]
-    fn hidden_tool_windows_roundtrip_at_the_current_version() {
-        let (store, root) = store_for("hidden-roundtrip");
-        let hidden = vec!["commit".to_string(), "structure".to_string()];
-        save_hidden_to_store(&store, &hidden).expect("保存隐藏集合");
-        assert_eq!(load_hidden_from_store(&store), Some(hidden));
+    fn tool_window_layout_roundtrips_at_the_current_version() {
+        let (store, root) = store_for("tool-window-roundtrip");
+        let entry = SavedToolWindowState {
+            name: "structure".to_string(),
+            anchor: gpui_kit::component::dock::DockPlacement::Right,
+            order: 1,
+            is_split: false,
+            visible: true,
+        };
+        save_tool_window_layout_to_store(&store, std::slice::from_ref(&entry))
+            .expect("保存工具窗口布局");
+        assert_eq!(
+            load_tool_window_layout_from_store(&store),
+            Some(vec![entry])
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
     #[test]
-    fn hidden_state_from_an_old_version_is_ignored() {
-        let (store, root) = store_for("hidden-stale");
+    fn tool_window_layout_from_an_old_version_is_ignored() {
+        let (store, root) = store_for("tool-window-stale");
         write_raw(
             &root,
-            &format!(
-                r#"{{"version":{},"hidden":["commit"]}}"#,
-                LAYOUT_VERSION - 1
-            ),
+            &format!(r#"{{"version":{},"entries":[]}}"#, LAYOUT_VERSION - 1),
         );
-        assert_eq!(load_hidden_from_store(&store), None);
+        assert_eq!(load_tool_window_layout_from_store(&store), None);
         std::fs::remove_dir_all(root).ok();
     }
 

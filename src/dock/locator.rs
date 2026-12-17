@@ -14,7 +14,7 @@ use crate::plugin::{PanelName, Registry};
 
 /// 该面板此刻在布局里的身份；已被关掉或从未建出来则没有。
 pub fn panel_id(area: &DockArea, name: PanelName, cx: &App) -> Option<PanelId> {
-    let placement = Registry::global(cx).anchor_of(name)?;
+    let placement = tool_windows::anchor_of(cx, Registry::global(cx), name)?;
     let tree = area.layout(placement)?;
     tree.panels()
         .find(|id| panel_name(area, *id, cx) == Some(name.0))
@@ -33,7 +33,7 @@ pub fn active_panel(area: &DockArea, placement: DockPlacement) -> Option<PanelId
 }
 
 fn group_node(area: &DockArea, name: PanelName, cx: &App) -> Option<(NodeId, Vec<PanelId>, usize)> {
-    let placement = Registry::global(cx).anchor_of(name)?;
+    let placement = tool_windows::anchor_of(cx, Registry::global(cx), name)?;
     let id = panel_id(area, name, cx)?;
     let tree = area.layout(placement)?;
     let node_id = tree.find_panel_node(id)?;
@@ -58,7 +58,7 @@ pub fn is_active(area: &DockArea, name: PanelName, cx: &App) -> bool {
 
 /// 竖条按钮该不该画成选中态：面板正在显示**且**所在侧栏是展开的。
 pub fn is_shown(area: &DockArea, name: PanelName, cx: &App) -> bool {
-    match Registry::global(cx).anchor_of(name) {
+    match tool_windows::anchor_of(cx, Registry::global(cx), name) {
         Some(placement) => area.is_dock_open(placement) && is_active(area, name, cx),
         None => false,
     }
@@ -72,13 +72,11 @@ pub fn reveal(
     cx: &mut Context<DockArea>,
 ) {
     let registry = Registry::global(cx).clone();
-    let Some(placement) = registry.anchor_of(name) else {
+    let Some(placement) = tool_windows::anchor_of(cx, &registry, name) else {
         return;
     };
-    let Some(contribution) = registry.find(name) else {
-        return;
-    };
-    tool_windows::show_in_group(&registry, placement, contribution.split, name, cx);
+    let is_split = tool_windows::is_split(cx, &registry, name);
+    tool_windows::show_in_group(&registry, placement, is_split, name, cx);
     if placement != DockPlacement::Center && !area.is_dock_open(placement) {
         area.toggle_dock(placement, window, cx);
     }

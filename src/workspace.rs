@@ -14,6 +14,7 @@ use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ObjectFit, ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _,
@@ -74,7 +75,7 @@ pub struct Workspace {
     /// 命令面板宿主（12·2）。平时不出现在树上，`GotoAction` 落下来才以对话框内容挂上。
     palette: Entity<palette::Palette>,
     last_saved: Option<DockAreaState>,
-    last_saved_hidden: Option<Vec<String>>,
+    last_saved_layout: Option<Vec<tool_windows::SavedToolWindowState>>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
     _save_task: Option<Task<()>>,
 }
@@ -122,14 +123,15 @@ impl Workspace {
             let dock_area = dock_area.clone();
             move |_, cx| {
                 let state = dock_area.read(cx).dump(cx);
-                let hidden = tool_windows::hidden_snapshot(cx);
+                let layout = tool_windows::saved_snapshot(cx);
                 let config_dir = Self::config_dir(cx);
                 cx.background_executor().spawn(async move {
                     if let Err(err) = persistence::save_in(&config_dir, &state) {
                         eprintln!("keyide: 退出前保存布局失败: {err}");
                     }
-                    if let Err(err) = persistence::save_hidden_in(&config_dir, &hidden) {
-                        eprintln!("keyide: 退出前保存工具窗口可见性失败: {err}");
+                    if let Err(err) = persistence::save_tool_window_layout_in(&config_dir, &layout)
+                    {
+                        eprintln!("keyide: 退出前保存工具窗口布局失败: {err}");
                     }
                 })
             }
@@ -188,7 +190,7 @@ impl Workspace {
             settings_entry_menu,
             palette,
             last_saved: None,
-            last_saved_hidden: None,
+            last_saved_layout: None,
             _save_task: None,
         }
     }
@@ -238,14 +240,15 @@ impl Workspace {
             layout::apply_default(dock_area, content, window, cx);
             return;
         }
-        if let Some(hidden) = persistence::load_hidden_in(&config_dir) {
-            tool_windows::install_hidden(hidden, cx);
+        let registry = Registry::global(cx).clone();
+        if let Some(saved) = persistence::load_tool_window_layout_in(&config_dir) {
+            tool_windows::restore_layout(saved, &registry, cx);
         } else {
-            let hidden = {
+            let entries = {
                 let area = dock_area.read(cx);
-                tool_windows::hidden_from_area(area, Registry::global(cx), cx)
+                tool_windows::layout_from_area(&registry, area, cx)
             };
-            tool_windows::install_hidden(hidden, cx);
+            tool_windows::install_layout(entries, cx);
         }
     }
 
@@ -672,14 +675,14 @@ impl Workspace {
             // 能把坏消息直接推到通知层，不用为此多存一份窗口句柄。
             let result = this.update_in(window, |this, window, cx| {
                 let state = dock_area.read(cx).dump(cx);
-                let hidden = tool_windows::hidden_snapshot(cx);
+                let layout = tool_windows::saved_snapshot(cx);
                 if this.last_saved.as_ref() == Some(&state)
-                    && this.last_saved_hidden.as_ref() == Some(&hidden)
+                    && this.last_saved_layout.as_ref() == Some(&layout)
                 {
                     return;
                 }
                 this.last_saved = Some(state.clone());
-                this.last_saved_hidden = Some(hidden.clone());
+                this.last_saved_layout = Some(layout.clone());
                 let config_dir = Self::config_dir(cx);
                 if let Err(err) = persistence::save_in(&config_dir, &state) {
                     eprintln!("keyide: 保存布局失败: {err}");
@@ -688,8 +691,8 @@ impl Workspace {
                         cx,
                     );
                 }
-                if let Err(err) = persistence::save_hidden_in(&config_dir, &hidden) {
-                    eprintln!("keyide: 保存工具窗口可见性失败: {err}");
+                if let Err(err) = persistence::save_tool_window_layout_in(&config_dir, &layout) {
+                    eprintln!("keyide: 保存工具窗口布局失败: {err}");
                 }
             });
 
@@ -784,6 +787,9 @@ impl Render for Workspace {
             )
             .child(chrome::status_bar::status_bar(cx))
             .child(self.settings_entry_menu.clone())
+            .when_some(crate::dock::dnd::tooltip(cx), |this, tooltip| {
+                this.child(tooltip)
+            })
     }
 }
 

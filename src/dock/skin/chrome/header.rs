@@ -9,12 +9,13 @@ use gpui_kit::component::dock::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Empty, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    ParentElement as _, Pixels, ReadGlobal as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
 use crate::dock::HideToolWindow;
-use crate::plugin::PanelName;
+use crate::dock::dnd::{self, ToolWindowDrag, ToolWindowDragPreview};
+use crate::plugin::{PanelName, Registry};
 use crate::theme::Header;
 
 /// 面板头右侧 `⋮`（更多）与 `−`（隐藏）：CLion 2026.3 `expui/actions/moreVertical_dark.svg` / `expui/actions/minimize_dark.svg`。
@@ -61,6 +62,12 @@ pub(super) fn render_tab_bar(
             }
             let panel = group.panels()[*ix].clone();
             let actions = header_actions(&group, &tokens, action_fg);
+            let name = PanelName(panel.panel_name(cx));
+            let title = Registry::global(cx).find(name).map_or_else(
+                || SharedString::from(name.0),
+                |c| SharedString::from(c.title),
+            );
+            let drag = ToolWindowDrag { name };
             band.pl(tokens.label_insets.left)
                 .text_size(tokens.font_size)
                 .text_color(tokens.foreground)
@@ -73,6 +80,10 @@ pub(super) fn render_tab_bar(
                         .test_support(),
                 )
                 .child(actions)
+                .on_drag(drag, move |_, _, _, cx| {
+                    dnd::clear_feedback(cx);
+                    cx.new(|_| ToolWindowDragPreview::new(title.clone()))
+                })
                 .test_support()
                 .into_any_element()
         }

@@ -19,11 +19,13 @@ use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as
 use gpui_kit::component::dock::{DockArea, DockPlacement};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClickEvent, Div, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, ReadGlobal as _, SharedString, Styled as _, Window, div, px,
+    App, AppContext as _, ClickEvent, Div, ElementId, Entity, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, ReadGlobal as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use crate::dock::{FocusToolWindow, locator};
+use crate::dock::dnd::{self, ToolWindowDrag, ToolWindowDragPreview};
+use crate::dock::{FocusToolWindow, locator, tool_windows};
 use crate::plugin::{PanelName, Registry};
 use crate::theme::{self, Stripe};
 
@@ -50,25 +52,16 @@ fn column(
 ) -> impl IntoElement {
     let rail = theme::stripe(cx);
     let state = area.read(cx);
-    let registry = Registry::global(cx);
-    // 竖条外沿**不描边**：CLion 的竖条与工具窗口直接相邻——无损抓图里 x41 就是面板底色
-    // #191A1C，从 y52 连续 570 行没有一条亮线。先前这里借 `ToolWindow.Stripe.separatorColor`
-    // 描了一像素外沿，那把键的出处只覆盖格与格之间 24×1 的横线；而且这一格上边框画在盒外，
-    // 竖条实测被撑成 42 宽、整块停靠区跟着右移 1 像素（见 `the_rail_box_is_exactly_the_stripe_width`；
-    // 纵轴上的面板头相反，那条底边框是吃进盒内的，见 `dock::skin`）。
     let strip = div().flex().flex_col();
 
-    let strip = render(strip, slots(registry, top), rail, state, cx);
+    let top_section = section(area, top, slots_in(cx, top), rail, state, cx);
     let strip = match bottom {
         // 中间那根弹簧把下组顶到竖条末端，CLion 的底部按钮贴着状态栏上沿排。
-        Some(bottom) => render(
-            strip.child(div().flex_1()),
-            slots(registry, bottom),
-            rail,
-            state,
-            cx,
-        ),
-        None => strip,
+        Some(bottom) => strip
+            .child(top_section)
+            .child(div().flex_1())
+            .child(section(area, bottom, slots_in(cx, bottom), rail, state, cx)),
+        None => strip.child(top_section),
     };
     strip
         .id(match top {
@@ -91,37 +84,93 @@ enum Slot {
 /// 分隔线在平台侧是**占一格高度的组件**，不是叠在按钮上画一线：`StripeButtonSeparator`
 /// 的首选尺寸就是 32×11，它后面的格子整体下移（PLAN §2.5 第 6 档）。所以这里把它排进序列，
 /// 而不是在画按钮时顺手画一笔——那样算不出真实的累计偏移。
-fn slots(registry: &Registry, anchor: DockPlacement) -> Vec<Slot> {
-    registry
-        .rail(anchor)
-        .into_iter()
-        .fold(Vec::new(), |mut out, contribution| {
-            if contribution.split {
-                out.push(Slot::Separator);
-            }
-            out.push(Slot::Panel(contribution.name));
-            out
-        })
+fn slots_from(entries: impl IntoIterator<Item = (PanelName, bool)>) -> Vec<Slot> {
+    let mut out = Vec::new();
+    let mut split_started = false;
+    for (name, is_split) in entries {
+        if is_split && !split_started {
+            out.push(Slot::Separator);
+            split_started = true;
+        }
+        out.push(Slot::Panel(name));
+    }
+    out
 }
 
-fn render(
-    mut strip: Div,
-    slots: impl IntoIterator<Item = Slot>,
+#[cfg(test)]
+fn slots(registry: &Registry, anchor: DockPlacement) -> Vec<Slot> {
+    let mut entries: Vec<_> = registry
+        .rail(anchor)
+        .into_iter()
+        .map(|contribution| (contribution.name, contribution.split))
+        .collect();
+    entries.sort_by_key(|(name, is_split)| {
+        (
+            *is_split,
+            registry.find(*name).map_or(u32::MAX, |c| c.order),
+        )
+    });
+    slots_from(entries)
+}
+
+fn slots_in(cx: &App, anchor: DockPlacement) -> Vec<Slot> {
+    slots_from(tool_windows::rail_slots(cx, anchor))
+}
+
+fn section(
+    area: &Entity<DockArea>,
+    anchor: DockPlacement,
+    slots: Vec<Slot>,
     rail: &Stripe,
-    area: &DockArea,
+    state: &DockArea,
     cx: &App,
-) -> Div {
+) -> gpui_kit::Stateful<Div> {
+    let mut section = div()
+        .id(("rail-section", anchor as usize))
+        .relative()
+        .flex()
+        .flex_col();
     for slot in slots {
         match slot {
-            Slot::Separator => strip = strip.child(separator(rail)),
+            Slot::Separator => section = section.child(separator(rail)),
             Slot::Panel(name) => {
-                if let Some(cell) = cell(name, rail, area, cx) {
-                    strip = strip.child(cell);
+                if let Some(cell) = cell(name, rail, state, cx) {
+                    section = section.child(cell);
                 }
             }
         }
     }
-    strip
+    if let Some((target, _)) = dnd::feedback(cx)
+        && target.anchor == anchor
+    {
+        section = section.child(
+            div()
+                .id(("rail-drop-indicator", anchor as usize))
+                .test_support()
+                .absolute()
+                .left_0()
+                .top_0()
+                .right_0()
+                .h(px(2.))
+                .bg(theme::settings(cx).link),
+        );
+    }
+    let drop_area = area.clone();
+    section
+        .on_drag_move::<ToolWindowDrag>(move |drag, _window, cx| {
+            let target = dnd::rail_drop_target(cx, anchor, drag.bounds, drag.event.position);
+            dnd::set_feedback(target, drag.event.position, cx);
+        })
+        .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
+            let target = dnd::feedback(cx)
+                .map(|(target, _)| target)
+                .unwrap_or(dnd::DropTarget {
+                    anchor,
+                    is_split: false,
+                    order: 0,
+                });
+            dnd::commit_move(&drop_area, drag.name, target, window, cx);
+        })
 }
 
 /// 一格分隔线：盒宽吃满竖条、盒高取 `separator-box-height`，线段 24×1 在盒内居中。
@@ -169,12 +218,19 @@ fn cell(name: PanelName, rail: &Stripe, area: &DockArea, cx: &App) -> Option<imp
     let pad_right = px(f32::from(rail.width) - f32::from(inset) - f32::from(block));
     let pad_bottom = px(f32::from(rail.cell_height) - f32::from(inset) - f32::from(block));
 
+    let title = SharedString::from(contribution.title);
+    let drag = ToolWindowDrag { name };
     Some(
         div()
+            .id(("rail-cell", name.0.as_ptr() as usize))
             .relative()
             .w(rail.width)
             .h(rail.cell_height)
             .group(group.clone())
+            .on_drag(drag, move |_, _, _, cx| {
+                dnd::clear_feedback(cx);
+                cx.new(|_| ToolWindowDragPreview::new(title.clone()))
+            })
             .child(
                 div()
                     .absolute()
@@ -225,7 +281,7 @@ mod tests {
     use super::*;
     use crate::plugin::{PanelFacts, ToolWindowContribution};
     use gpui_kit::test::TestWindowExt;
-    use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Render, TestAppContext, size};
+    use gpui_kit::{AnyWindowHandle, Context, Render, TestAppContext, size};
 
     /// 只装一条竖条的最小窗口。生产入口是 `Workspace`，但这条契约只要"竖条在窗口里画过一帧"。
     struct RailHarness {
@@ -377,7 +433,8 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(
             names,
-            ["project", "commit", "pull-requests", "structure", "fake"]
+            ["project", "commit", "pull-requests", "fake", "structure"],
+            "非 split 组按 order 排在前面，split 组在分隔线之后"
         );
         // 默认布局是框架自己的定表（平台的 defaultToolWindowlayoutProvider），
         // 插件面板不会被自动打开——要靠竖条按钮或 reveal 显出来。

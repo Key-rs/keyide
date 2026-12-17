@@ -145,3 +145,41 @@ fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppC
     });
     std::fs::remove_dir_all(&base).ok();
 }
+
+#[gpui_kit::test]
+fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut TestAppContext) {
+    use crate::dock::dnd::{DropTarget, commit_move};
+    use crate::dock::locator;
+    use crate::dock::tool_windows::is_visible;
+    use crate::plugin::PanelName;
+    use gpui_kit::component::dock::DockPlacement;
+
+    let (handle, view, base) = open_fresh_workspace(cx, "drag-move");
+    cx.update_window(handle, |_, window, cx| {
+        let area = view.read(cx).dock_area.clone();
+        commit_move(
+            &area,
+            PanelName("structure"),
+            DropTarget {
+                anchor: DockPlacement::Right,
+                is_split: false,
+                order: 1,
+            },
+            window,
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(is_visible(cx, PanelName("structure")));
+        assert!(is_visible(cx, PanelName("project")));
+        assert!(!is_visible(cx, PanelName("targets")));
+        let area = view.read(cx).dock_area.read(cx);
+        assert!(locator::is_shown(area, PanelName("structure"), cx));
+        assert!(!locator::is_shown(area, PanelName("targets"), cx));
+        assert!(area.layout(DockPlacement::Right).is_some());
+        assert!(area.layout(DockPlacement::Left).is_some());
+    });
+    std::fs::remove_dir_all(&base).ok();
+}

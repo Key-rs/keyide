@@ -6,6 +6,7 @@
 pub mod commit;
 pub mod debug;
 pub mod diff;
+pub mod dnd;
 pub mod editor;
 pub mod layout;
 pub mod locator;
