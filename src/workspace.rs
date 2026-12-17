@@ -134,14 +134,20 @@ impl Workspace {
         // 也就是说自绘的这条带本来就不画 ×，也不画 gpui-kit 自加的"收起相邻停靠区"箭头
         // （CLion 没有这个东西，开合一律走边缘竖条，PLAN §2.1）。× 要不要按 hover 补回来，
         // 记在 PLAN 的缺口里，等有出处再做。
+        let mut dock_skin = None;
         let dock_area = cx.new(|cx| {
             let skin = DockSkin::new(cx);
+            dock_skin = Some(skin.clone());
             // 渲染器要问"这个组落在哪块区域"才能定底线画不画，而强句柄这时候还不存在，
             // 只能在这里取自身弱句柄一并递进去（见 `dock::skin::KeyideDock`）。
             let weak = cx.weak_entity();
             DockArea::new(DOCK_AREA_ID, Some(persistence::LAYOUT_VERSION), window, cx)
                 .with_renderer(Rc::new(dock::skin::KeyideDock::new(skin, weak)))
         });
+        // 本应用有自己的竖条按钮开关工具窗口；关闭的底栏不再保留 29px 折叠条。
+        if let Some(skin) = dock_skin {
+            skin.set_collapsed_tab_bar_visible(false, cx);
+        }
         // P8.3：CLion 2026.3 的底栏横跨左右工具窗下方；开关为运行时布局选项，不进入持久化。
         dock_area.update(cx, |area, cx| area.set_bottom_dock_spans_sides(true, cx));
 

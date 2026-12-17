@@ -99,11 +99,14 @@ pub fn reveal(
             window.focus(&handle, cx);
         }
     }
+    area.refresh_panels(window, cx);
     cx.notify();
 }
 
 /// 隐藏工具窗口，保留它在布局树里的位置和竖条按钮；再次点竖条即可恢复。
+/// 该边已经没有任何可见工具窗时关闭 dock，让中间区域填满剩余空间。
 pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut Context<DockArea>) {
+    let placement = tool_windows::anchor_of(cx, Registry::global(cx), name);
     tool_windows::set_hidden(name, true, cx);
     if let Some((_node, panels, _active)) = group_node(area, name, cx) {
         let fallback = panels
@@ -114,6 +117,14 @@ pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut 
             area.select_panel(id, window, cx);
         }
     }
+    if let Some(placement) = placement
+        && placement != DockPlacement::Center
+        && area.is_dock_open(placement)
+        && area.is_empty(placement, cx)
+    {
+        area.toggle_dock(placement, window, cx);
+    }
+    area.refresh_panels(window, cx);
     cx.notify();
 }
 
