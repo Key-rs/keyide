@@ -1,0 +1,46 @@
+# P8 主窗口 UI 逐像素补齐计划（对标 CLion 2026.3 Islands）
+
+日期：2026-12-17
+状态：P8.1 已完成（代码提交 `3bfdebd`）；其余差异登记在 §4 作为后续切片。
+
+## 1. 对比取证
+
+用户给出 CLion 2026.3 三张截图与 keyide 一张截图（均约 1384 宽；CLion 1384×991，keyide 1384×992），
+并对照本机 CLion 安装包主题 `ManyIslandsDark.theme.json`、CLion 截图逐像素测量与 keyide 实机截图
+`.scratch/p81c-main.png` / `.scratch/p81d-terminal.png`。CLion 截图分区/颜色（RGB）：
+
+| 项 | CLion 2026.3 截图实测 | P8.1 前 keyide | P8.1 处理 |
+| --- | --- | --- | --- |
+| 窗口底色 | `#26282C` (38,40,44，`main-window-bg = gray-30`) | 面板间 1px 分隔线，无窗口底色缝 | dock/center/split 背景统一 `title_bar.background = #26282C` |
+| 面板 Islands | 圆角半径约 10（`Island.arc = 20` 为直径）；横向间隙 4px（x492..495），纵向 4~5px；顶部/左右紧贴 41 宽竖条 | 方角、1px 描边贴在一起 | 侧/底 dock 加内缩 4px；每个标签组 `rounded(10)` + 反圆角 SVG 遮罩（GPUI `overflow_hidden` 只做矩形裁剪，无法直接圆角裁剪子树） |
+| 面板头 | 高 41（`ToolWindow.Header.height`）；无下划线；底沿 hairline `#26282C`；多标签为 28 高圆角 chip，选中 `#26282C` + `#40434A` 描边，首 chip 距面板左 8；右侧 `⋮` `−`，右留 8 | 平铺文字标签、全高命中、无右侧动作 | 新增 `keyide.header.tab-*` 令牌（高 28 / 圆角 6 / 间距 4 / 内边距 6 / 左 8 / 选中 bg gray-30 / 边框 gray-50）；`⋮` 更多占位、`−` 调 `TabGroupContext::close` 关闭当前面板 |
+| 状态栏 | 高 32（y959..990）、底色 `#26282C`、无顶描边；左 `图标 + test`、右 `齿轮 + Cargo Check` + 最右 16px 状态图标；文字/图标 gray-120、12px | 高度 32 但完全空白 | 左侧：活动文件时 `工程 > 相对路径` 面包屑，否则 VCS 分支（未就绪回退工程名）；右侧：16px `expui/general/settings_dark.svg` + `Cargo Check`，按截图预留最右 16px 状态槽（右内距 12 + 间距 15，使齿轮/文字落点对齐 x1242..1333）；`Workspace` 观察 editor/vcs 重画 |
+| 终端面板 | 等宽字体（PowerShell/PS 提示行），状态信息行高约 31 + 1px 分隔线，输出行等宽，提示行亮色 | 无衬线 13px、黑色输入框、上下两条边线、底部提示行像表单 | 改 `JetBrains Mono` 13px；状态行 31 高 + 1px `gray-50` 底分隔；输出行 20 高；输入行无边框透明底、等宽 `cwd>` 提示，整行点击聚焦输入 |
+| 左侧面板内标签栏 | 选中 `本地` chip 为蓝底 `#233558`（聚焦态），未聚焦 Run 面板 chip 为灰底 `#26282C` + `#40434A` | 无 chip | 选中 chip 使用非聚焦档 gray-30/gray-50（与 Run 面板截图一致）；聚焦态蓝底待后续按焦点实现 |
+
+## 2. P8.1 已落地（提交 `3bfdebd`）
+
+- **主题令牌**：`clion-islands-dark.json` 新增 `keyide.islands.gap=4`、`keyide.islands.radius=10`、`keyide.header.tab-height=28` / `tab-radius=6` / `tab-gap=4` / `tab-padding=6` / `tab-left=8` / `tab-selected-bg=tab-selected-bg-inactive` / `tab-selected-border=tab-selected-border-inactive`；`theme/resolve.rs` 的 `Chrome`/`Header` 结构、`KEYS` 与测试夹具同步，`unread_keys` 归零。
+- **Islands 停靠区**：`dock/skin` 拆为 `mod.rs`（`KeyideDock`：dock 四周 4px 缝隙、dock/center/split 背景 `#26282C`）、`chrome.rs`（`KeyideTabGroup` 圆角组底与活动面板包装）、`chrome/header.rs`（面板头/标签 chip/动作/圆角反角遮罩/底线判定）、`chrome/tests.rs`；每个文件 <400 行。
+- **圆角反角遮罩**：GPUI 的 `overflow_hidden` 是矩形裁剪，圆角由四角 10×10 SVG（`M0 0 H10 A10 10 0 0 0 0 10 Z` 等反圆角路径，填窗口底色）覆盖实现；无标题栏的编辑区分组四角由活动面板包装补齐。
+- **面板头**：单标签仍按 `labelLeftRightInsets` 左缩进 12；多标签按 28 高 chip 横排（间距 4、内边距 6、首 chip 左 8），选中 chip 圆角 6、灰底灰边，未选中透明 hover；右侧 24×24 图标盒（`tab-height - tab-gap`）放 `moreVertical_dark.svg` 与 `minimize_dark.svg`，右留 8；`−` 点击调用 `TabGroupContext::close` 关闭当前面板，`⋮` 暂为占位。
+- **状态栏**：`chrome/status_bar.rs` 填充左/右槽位；右侧 `Cargo Check` 保留 16px 最右槽位对齐 CLion；`Workspace::new` 观察 `WorkspaceSession.editor` / `vcs` 以便文件切换/分支就绪刷新；无头测试断言左右槽位垂直居中、右内距与 aria 文案。
+- **终端面板**：`dock/terminal.rs` 改为 JetBrains Mono 13px、状态行 31 高 + `gray-50` 分隔、输出行 20 高、无边框输入行 + `cwd>` 提示，整行点击聚焦；保留 `terminal-status`/`terminal-output`/`terminal-input-row`/`terminal-stop` 测试 id 与全部行为。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全绿：**平台 151 + 根包 260 = 411 passed**；实机截图 `.scratch/p81c-main.png`（Islands 圆角/缝隙、chip 头、状态栏）、`.scratch/p81d-terminal.png`（终端）。
+
+## 3. 验收口径
+
+- 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
+- 面板头：多标签 chip 几何（x=面板左+8、高 28、间距 4、选中灰底灰边）与 `⋮`/`−`（右留 8、24×24、点击 `−` 关闭面板）；单标签标题左缩进 12。
+- 状态栏：左分支/面包屑、右 `Cargo Check`（12px、gray-120、齿轮 16、最右 16px 槽），高度 32、无顶描边。
+- 终端：JetBrains Mono、31 高分隔行、20 高输出行、无边框输入行可点击聚焦、回车执行内建 `cd` 仍通过。
+
+## 4. 仍未补齐的差异（后续 P8.2+）
+
+1. **底栏跨列布局（结构性）**：CLion 终端/运行面板横跨左侧 `x41..1343`（在左工具窗下方）；gpui-base `DockArea` 把 Left dock 放在根行、Bottom dock 放在 `center_frame` 内，故 keyide 底栏仅在中心列下方、左面板全高。需要自定义停靠布局或扩展 base 的布局树。
+2. **顶部渐变底**：CLion `IslandsGradientPainter` 把渐变同时画在 MainToolbar/Stripe/MainWindow/StatusBar 上，顶部 200px 内面板缝隙与竖条顶部透出棕色渐变；keyide 仅标题栏画渐变，缝隙为纯 `#26282C`。需把渐变底铺到根背景/竖条并让标题栏透明。
+3. **标题栏**：CLion 截图标题栏高 42（y42 开始面板）而平台常量/当前为 40（差值 2px，待确认是否截图缩放）；运行中状态的重跑绿方块/停止红方块按钮未在截图核验；最右状态栏图标（圆标+绿点）只预留 16px 槽位未画图标。
+4. **右边缘竖条**：CLion 截图为 4 枚 `通知 / 数据库 / Python / Rust(R)`；keyide 为 `通知 / 目标(CMake)` 2 枚。需从 CLion 安装包提取 `database`/`python` 图标并加占位工具窗口（或产品裁剪决策），并确认 CMake 目标是否保留在右竖条。
+5. **左边缘竖条与面板分组**：CLion 左侧为独立工具窗口（每枚竖条按钮一个工具窗，Project 单独标题、`⋯`）；keyide 将 `项目/结构/提交/拉取请求` 塞进同一标签组。另缺 CLion 的运行/调试/Coverage 等占位工具窗及激活焦点蓝底区分（当前选中格仅按“可见”高亮）。
+6. **编辑区/占位**：无文件打开时中心区完全空白；CLion 有编辑区标签条（`main.rs`/`test`）或 AI 聊天面板（本阶段不属于平台 UI 范围，不做 AI 会话功能）。
+7. **占位内容**：`目标` 面板的 CMake 提示、构建面板占位、以及 AI/数据库/Python/Rust 等未实现工具窗仍为占位/未呈现；后续按“未实现可占位”补壳层。

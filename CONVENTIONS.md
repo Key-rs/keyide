@@ -99,13 +99,15 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
       │   └─ palette.rs  第二个消费者（命令面板，切片 12·2）：预排序候选喂 kit `CommandState` 并关掉库内过滤，绑 `Ctrl+Shift+A`（`GotoAction` 只当派发载体，确认后先关浮层再派发——决策记录 R1）。本目录唯一允许出现 kit 命令面板组件（`component::command`）的文件。
       └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action。
           ├─ chrome/    窗口装饰：标题栏、状态栏、边缘竖条。读停靠区实时状态画样式，开合走 dock 的动作，不自己拼布局。
-          │   └─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里。
+          │   ├─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里。
+          │   └─ status_bar.rs P8.1 状态栏：左活动文件面包屑/VCS 分支/工程名，右齿轮 + Cargo Check（12px gray-120，预留 CLion 最右 16px 槽），高 32 无顶描边。
           └─ dock/      停靠布局：
               ├─ mod.rs          子模块聚合 + 本层对外的 Action 定义（FocusToolWindow）与点击语义判定。
+              ├─ skin/           P8.1 停靠区皮肤（原 skin.rs 拆分）：mod.rs 根帧/dock 4px 缝隙与 #26282C 窗口底；chrome.rs 标签组圆角/活动面板包装；chrome/header.rs 41 高面板头（单标题/28 高 chip 标签/⋮·− 动作/反圆角 SVG 遮罩/底线）；chrome/tests.rs 10 条无头几何与令牌断言。
               ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识。
               ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry。
               ├─ run.rs          真实 Run 面板（P5）：观察 `RunRuntime` 显示活动配置名/状态/退出码与控制台输出行（stdout/stderr/system 分色）。
-              ├─ terminal.rs     真实 Terminal 面板（P6.4）：观察 `TerminalRuntime` 显示就绪 cwd/运行 PID/退出码/停止状态、控制台输出行（stdout/stderr/system 分色）与底部命令输入框（gpui-kit `InputState`）；运行中显示 `terminal-stop` 停止按钮；回车提交当前行。
+              ├─ terminal.rs     真实 Terminal 面板（P6.4/P8.1）：观察 `TerminalRuntime` 显示就绪 cwd/运行 PID/退出码/停止状态、控制台输出行（stdout/stderr/system 分色）与底部命令输入行（gpui-kit `InputState`）；JetBrains Mono 13px、31 高状态行 + gray-50 分隔、20 高输出行、无边框透明输入行 + `cwd>` 提示、整行点击聚焦；运行中显示 `terminal-stop` 停止按钮；回车提交当前行。
               ├─ debug.rs        真实 Debug 面板（P5/P6.3）：观察 `DebugRuntime` 显示调试状态/断点列表/线程栈帧/作用域与变量/输出；断点行红色圆点、点击 `jump_to_location` 打开源码定位断点行，行尾 × 调 `DebugRuntime::remove_breakpoint` 并重绘。
               ├─ editor.rs       真实编辑区面板：标签条 + `EditorPanel`；P6.3 观察 `DebugRuntime` 与活动标签变化，驱动 `EditorSession::apply_breakpoint_marks` 在编辑器 gutter 绘制红色断点标记（`GutterDecorationCollection`）。
               ├─ commit.rs       真实 Commit 面板（P5）：观察 `VcsRuntime` 显示提供者/分支/变更列表，选中行发 `ShowDiffAction` 并触发 `select_file`。
@@ -327,3 +329,4 @@ cargo test
 | 2026-12-17 | P7 设置窗口：独立模态窗口（`TitleBar::window_options` + 自绘深色标题栏 `设置 - keyide`、1040×700/最小 900×700、单实例）+ 213 节点 CLion 分类树（分组/总览/占位/内置三页/插件“其他设置”）+ 自绘侧栏搜索树/顶栏历史/页脚按钮 | IntelliJ `SettingsDialog`/`SettingsEditor`/`SettingsTreeView`/`SettingsFilter`/`ConfigurablesListPanel` 与 CLion 2026.3 注册/中文资源/主题取证；Windows 原生标题栏被系统强调色染蓝，故用 gpui-kit `TitleBar` 自绘并新增 `titlebar-bg`/`link`/`link-hover` 令牌、palette 补 `blue-50`/`blue-100`（防回落内嵌 shadcn 浅蓝）、选中行改 blue-50；运行/调试/测试与插件页保存路径沿用 P6.2，`settings` 生产代码无 `std::fs`；pin/帮助/占位页仅占位并登记边界；主窗 CLion 外观冻结 |
 | 2026-12-17 | P7.4 设置入口菜单：齿轮先弹 CLion `SettingsEntryPointGroup` 菜单（8 项 + 4 分隔线、首项预选、图标/快捷键/状态/子菜单箭头），`设置…` 才打开设置窗口；其余项占位通知 | `PlatformActions.xml`/`settingsSync.core.xml`/`SettingsEntryPointAction.java`/`SettingsEntryPointGroup.java`/`$default.xml`/`SettingsSyncStatusAction.kt` 与 CLion 2026.3.1 资源取证；菜单用 `Workspace` 内 `deferred(anchored)` 自绘（新增 `menu-bg`/`menu-border` 令牌与 3 个 CLion 图标），齿轮区域内的外部点击让位给齿轮切换避免关闭后立刻重开；`ShowSettings`（Ctrl+Alt+S/命令面板）保持直接开窗；菜单宽度固定 200px 吸附窗口边距 8px；除设置…外仅占位通知 |
 | 2026-12-17 | P7.4 菜单像素校正：按 CLion 新 UI 列表弹窗度量改为 Microsoft YaHei UI 12px、行高 24、面板 200×246、内容左右 16/图标间距 4、快捷键/I 状态 gray-80、内联『关闭』、expui settings 图标与 16px 子菜单箭头 | 依据 `PopupListElementRenderer`/`PopupUtil`/`GroupHeaderSeparator`/`JBUI.CurrentTheme.Popup` 与 CLion `other.xml fontSize=12.0`、JBR `win.messagebox.font` 探针（`w(运行任何内容…)=82`、`w(     Ctrl Ctrl)=64`）；新增 `menu-secondary` 令牌；旧粗齿轮 `gearPlain_dark.svg` 删除换 `settings_dark.svg`；无头断言面板/行高几何，实机像素验证 |
+| 2026-12-17 | P8.1 主窗口 Islands 壳层：DockArea 4px 缝隙 + 10px 圆角（反圆角 SVG 遮罩）、面板头 28 高 chip + `⋮`/`−`、状态栏分支/面包屑 + Cargo Check、终端 JetBrains Mono | 按用户 CLion 2026.3 截图（1384×991）实测：`Islands.emptyGap=4`、`Island.arc=20`→半径 10、窗口底 `#26282C`、chip 高 28/圆角 6/间距 4/内边距 6/左 8/选中 gray-30+gray-50、状态栏右齿轮+文字落点 x1242..1333、终端等宽 13px/31 高分隔行；GPUI 无圆角裁剪，故四角盖 10×10 反圆角 SVG；`dock/skin` 拆 4 文件保持 <400 行；底部跨左列/顶部渐变底/右竖条 4 图标/标题栏 42 等差异登记 P8 文档 §4 待续 |
