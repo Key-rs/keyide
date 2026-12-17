@@ -1,7 +1,7 @@
 # P6 产品化 MVP 切片计划
 
 日期：2026-12-17
-状态：进行中（P6.0–P6.1 已完成；范围/验收以 PLAN §1 为准）
+状态：进行中（P6.0–P6.2 已完成；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -65,4 +65,15 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
 - 动作/键位计数更新：静态 catalog 35、装配 47、键位 17（`search` 候选仍 32 因 `shortcut_only` 不进候选）。
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿；**平台 151 + 根包 242 = 393 passed**。实机 `tests-demo` 配置 `test.command` 为 `python -m unittest -v`，按 `Ctrl+Shift+F10` 后 Run 面板显示 `测试 Python unittest 已结束 · 退出码 1`、红色 `✗ Python unittest：退出码 1`、unittest 输出（含 `FAIL: test_expect_fail`、`AssertionError: 4 != 5`、`Ran 3 tests`、`FAILED (failures=1)`）与 `测试结束：通过 0 · 失败 1 · 跳过 0 · 取消 0`（`.scratch/p6-tests-output3.png`）。命令 runner 以整条测试命令为一个用例（不解析框架子用例数），子用例明细来自命令输出。
 
-### P6.2–P6.5（待做）
+### P6.2 设置 UI（2026-12-17 完成）
+
+提交 `c3bc288` `feat(keyide): 新增 CLion 风格设置对话框并接入运行/调试/测试配置编辑`：
+
+- **入口**：新增 `src/settings_actions.rs`（`ShowSettingsAction`），`Workspace::on_show_settings` 调 `settings::open(window, cx)`；标题栏齿轮按钮改为派发 `ShowSettingsAction`（`pressable_action` 增加 `test_support` 以便无头点击）；catalog 的 `ShowSettings` 从 Stub 升为 Live（文件菜单与命令面板可用），键位新增 `ctrl-alt-s` -> `ShowSettings`（18 条绑定，快捷键显示 `Ctrl+Alt+S`）。
+- **外观与 CLion 一致性**：新增 `theme::settings(cx)` / `Settings` 令牌（`clion-islands-dark.json` `keyide.settings.*` 20 项：1040×700 模态、260 侧栏、8px 圆角、`sidebar-bg=gray-10`、`content-bg=gray-20`、`footer-bg=gray-10`、`border=gray-30`、控件 `input-bg=gray-10` / `input-border=gray-50`、选中行 `blue-40`/`blue-60`、hover `#FFFFFF10`、强调 `blue-80`/hover `blue-90`、文本 `gray-130`/`gray-100`/`gray-120`、错误 `red-100`；值来源 ManyIslandsDark `dialog-bg`/`dialog-bg-inline`/`control-bg`/`control-border`/`blue-*`/`red-100` 等叶子；`unread_keys` 守卫覆盖新增键）。对话框用 gpui-kit `Dialog`（居中等尺寸、遮罩、Esc 关、不可点遮罩误关、禁默认关闭按钮）承载自定义 `SettingsView`：左侧栏（"设置"标题 + 搜索框 + 分组页列表 + 蓝色选中行）、右侧内容（小节/页标题 20px + 分组卡片 + 字段行左标签右输入框）、底部页脚（左消息、右 取消/应用/确定，应用无改动时禁用）。kit `Input` 用 `theme::settings` 覆盖背景/边框/文字并关闭刺眼 focus ring。
+- **页面**：内置「运行配置 / 调试适配器 / 测试命令」三页（分组在「构建、执行与部署」）可编辑；动态消费 `SETTINGS_PAGE_EP`，插件页列在「插件设置」分组并展示插件 id/页面 id 元数据（测试用假插件页 `假插件设置`）。搜索框按标题/id/keywords 过滤页面，无匹配显示空态。
+- **保存与校验**：`RunDraft`/`DebugDraft`/`TestDraft` 初始化自 Project settings（`run.configurations` / `debug.adapter` / `test.command`），字段用 `InputState` + `TextField` 基线比较脏状态；参数解析支持空格与单/双引号，环境变量解析 `KEY=VALUE; ...`。Apply 应用到全部脏页：运行配置经 `RunRuntime::save_configurations`（无 Runtime 时直接写工程设置），调试适配器写 `debug.adapter` 后 `DebugRuntime::reload_settings`，测试命令写 `test.command` 后 `TestRuntime::reload_project`；成功后消息「设置已应用」并重置基线。校验失败（如空名称/空程序/空调试命令/非法环境变量）切到出错页、页脚显示红色错误、保留对话框。确定 = Apply 成功后关 Dialog；取消/右上角 X/Esc 丢弃草稿；模块不出现 `std::fs`。
+- **验证**：无头测试覆盖对话框几何（1040×700/侧栏 260/页脚 56）、标题栏齿轮打开与取消关闭、三内置页+插件页切换、Apply 持久化并 reload `RunRuntime`/`DebugRuntime`/`TestRuntime`、校验错误返回页面 id、搜索过滤与空态、`ShowSettings` Live + `Ctrl+Alt+S`。实机以 `settings-demo` 工程（预置运行/调试/测试配置）从标题栏齿轮打开对话框，验证默认外观与主题未变，页面渲染见 `.scratch/p6-settings-final.png`、`p6-settings-debug.png`、`p6-settings-test.png`。`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**平台 151 + 根包 246 = 397 passed**。
+- **边界**：本轮只做文本输入类设置与只读插件页；不做下拉/开关类控件、配置列表多选、主题编辑器与设置的即时预览；深色主题令牌对齐参考 CLion，浅色主题仍落默认（后续主题）。
+
+### P6.3–P6.5（待做）
