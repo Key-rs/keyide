@@ -79,7 +79,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
       ├─ settings_pages.rs 产品侧设置页扩展点 SETTINGS_PAGE_EP（P1 元数据；设置 UI 后续切片消费）。
       ├─ settings_entry_menu/ P7.4 设置入口菜单：mod.rs（`SettingsEntryMenu` 状态/锚定于标题栏齿轮/键盘上下与 Enter/Esc/外部点击/齿轮切换关闭/焦点恢复/菜单命令与占位通知）、view.rs（CLion 新 UI 列表弹窗度量：Microsoft YaHei UI 12px、200×246 面板、行高 24、选中条左右 8/圆角 4、内容左右 16、图标 16+间距 4、8 项 + 4 分隔线、首项预选 blue-50、快捷键/内联状态 `menu-secondary=gray-80`、`expui` 图标与 16px chevron 子菜单箭头、项 id）、tests.rs（顺序/标签/面板 200×246/行高 24/分隔线/快捷键/状态/箭头/键盘/外部点击关闭/占位通知）。
       ├─ plugin/        产品侧工具窗口扩展点 TOOL_WINDOW_EP + Registry 投影（平台 ExtensionPoint 的消费者；不认识具体面板）；`PanelFactory = Fn(&mut Window, &mut App)`（P6.4 起携带窗口以便面板构造 gpui-kit `InputState`）。
-      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake / git，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表（CLion 参考产品）；cmake.rs 贡献 `CMakeSystem`（ExternalProjectSystem）+ parser.rs/lexer.rs 轻量 CMakeLists 解析 + 真实 cmake 配置生成 compile_commands（`KEYIDE_CMAKE` 可覆盖命令）；git.rs 贡献 `GitVcs`（`git status --porcelain=v1 -b`/`git diff --no-color`，`KEYIDE_GIT` 可覆盖命令）+ Diff 面板（icon None）；minimal.rs 是第二产品的独立单元（真实项目树 + 通知面板，自绘内联竖条图标），不进入 BUILTIN_PLUGINS。
+      ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake / git，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表（CLion 参考产品）；platform.rs 贡献项目/提交/结构/构建/运行/调试/问题/通知 + P8.4a 数据库/Python 控制台/Rust 占位工具窗（图标从 CLion jar 逐字节提取）；cmake.rs 贡献 `CMakeSystem`（ExternalProjectSystem）+ parser.rs/lexer.rs 轻量 CMakeLists 解析 + 真实 cmake 配置生成 compile_commands（`KEYIDE_CMAKE` 可覆盖命令），`targets` 保留为右竖条普通工具窗（order 4）；git.rs 贡献 `GitVcs`（`git status --porcelain=v1 -b`/`git diff --no-color`，`KEYIDE_GIT` 可覆盖命令）+ Diff 面板（icon None）；minimal.rs 是第二产品的独立单元（真实项目树 + 通知面板，自绘内联竖条图标），不进入 BUILTIN_PLUGINS。
       ├─ theme/         设计令牌层：尺寸与颜色的唯一数值来源，任何层都可以引用它。
       │   ├─ mod.rs      `IdeTheme` 结构 + gpui `Global` + 取值入口 `theme(cx)`、`stripe(cx, window_active)`、`chrome(cx, window_active)`。不认识文件，不认识 view。
       │   ├─ schema.rs   主题 JSON 里 `ide` 段的形状（palette / alias / components / alt）。纯数据，无解析逻辑。
@@ -102,20 +102,21 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
           │   ├─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里；背景透明让根渐变透出。
           │   └─ status_bar.rs P8.1/P8.2 状态栏：左活动文件面包屑/VCS 分支/工程名，右齿轮 + Cargo Check（12px gray-120）+ 最右 16px 状态图标（`success_dark.svg`），高 32 无顶描边。
           └─ dock/      停靠布局：
-              ├─ mod.rs          子模块聚合 + 本层对外的 Action 定义（FocusToolWindow）与点击语义判定。
-              ├─ skin/           P8.1/P8.2 停靠区皮肤（原 skin.rs 拆分）：mod.rs 根帧/dock 4px 缝隙（壳层透明，根背景铺 300 高渐变）；chrome.rs 标签组真圆角（rounded(10)，无四角遮罩）/活动面板包装；chrome/header.rs 41 高面板头（单标题/28 高 chip 标签/⋮·− 动作/底线，透明底继承圆角组）；chrome/tests.rs 10 条无头几何与令牌断言。
-              ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识。
-              ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry。
+              ├─ mod.rs          子模块聚合 + 本层对外 Action（FocusToolWindow / HideToolWindow）与竖条点击语义（shown→Hide，否则 Show）。
+              ├─ tool_windows.rs P8.4a 工具窗口双组状态：ToolWindowState（name/anchor/order/is_split/visible）+ 全局隐藏集合（面板 BasePanel::visible 读取，未安装时默认可见）+ 默认分组/默认可见项/组内切换隐藏/从 loaded DockArea 推导隐藏集合。
+              ├─ skin/           P8.1/P8.2 停靠区皮肤（原 skin.rs 拆分）：mod.rs 根帧/dock 4px 缝隙（壳层透明，根背景铺 300 高渐变）；chrome.rs 标签组真圆角（rounded(10)，无四角遮罩）/活动面板包装；chrome/header.rs 41 高面板头（单标题/28 高 chip 标签/⋮·− 动作/底线，透明底继承圆角组，− 派发 HideToolWindow）；chrome/tests.rs 10 条无头几何与令牌断言。
+              ├─ layout.rs       纯构建默认布局树，无 IO、无文件路径知识：按注册表每边主组 + split 组构建（左 project 主组 + structure split 组，底 build 主组，右 targets 主组），并安装默认隐藏集合。
+              ├─ panels.rs       面板实现与工厂；把注册表里的每条贡献登记给 gpui-kit。panel_name 的事实来源是 plugin::Registry；各面板 BasePanel::visible 读 tool_windows。
               ├─ run.rs          真实 Run 面板（P5）：观察 `RunRuntime` 显示活动配置名/状态/退出码与控制台输出行（stdout/stderr/system 分色）。
               ├─ terminal.rs     真实 Terminal 面板（P6.4/P8.1）：观察 `TerminalRuntime` 显示就绪 cwd/运行 PID/退出码/停止状态、控制台输出行（stdout/stderr/system 分色）与底部命令输入行（gpui-kit `InputState`）；JetBrains Mono 13px、31 高状态行 + gray-50 分隔、20 高输出行、无边框透明输入行 + `cwd>` 提示、整行点击聚焦；运行中显示 `terminal-stop` 停止按钮；回车提交当前行。
               ├─ debug.rs        真实 Debug 面板（P5/P6.3）：观察 `DebugRuntime` 显示调试状态/断点列表/线程栈帧/作用域与变量/输出；断点行红色圆点、点击 `jump_to_location` 打开源码定位断点行，行尾 × 调 `DebugRuntime::remove_breakpoint` 并重绘。
               ├─ editor.rs       真实编辑区面板：标签条 + `EditorPanel`；P6.3 观察 `DebugRuntime` 与活动标签变化，驱动 `EditorSession::apply_breakpoint_marks` 在编辑器 gutter 绘制红色断点标记（`GutterDecorationCollection`）。
               ├─ commit.rs       真实 Commit 面板（P5）：观察 `VcsRuntime` 显示提供者/分支/变更列表，选中行发 `ShowDiffAction` 并触发 `select_file`。
               ├─ diff.rs         真实 Diff 面板（P5）：观察 `VcsRuntime` 渲染选中文件 `UnifiedDiff`（文件/hunk/上下文/增删行分色）。
-              ├─ locator.rs      按实时布局反查 panel_name → PanelId，以及把某块面板重新显示出来。
+              ├─ locator.rs      按实时布局反查 panel_name → PanelId / 所属标签组；reveal 隐藏同组其他工具窗并 select，hide 仅隐藏保留竖条按钮。
               ├─ structure.rs    真实 Structure 面板：读活动标签语法快照的 `outline_rows()`，点击行把光标定位到符号起点。
               ├─ targets.rs      真实 Targets 面板（P4）：观察 `ProjectImportState`，显示导入状态/警告、构建系统、编译数据库路径与 Module 目标/依赖。
-              └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档。
+              └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档；P8.4a 起 `LAYOUT_VERSION=2`，并新增 `tool-window-hidden`（HiddenFile { version, hidden }）；读写函数接受 `Application::config_dir()`，测试配置隔离不再落到真实 APPDATA。
 ```
 
 约束：

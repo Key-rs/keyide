@@ -1,7 +1,7 @@
 # P8 主窗口 UI 逐像素补齐计划（对标 CLion 2026.3 Islands）
 
 日期：2026-12-17
-状态：P8.1、P8.3、P8.2 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；右竖条/工具窗分组与自由拖拽改由 P8.4 承接，其余差异登记在 §4。
+状态：P8.1、P8.3、P8.2、P8.4a 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2 + P8.4a；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；自由拖拽与默认布局收尾由 P8.4b/P8.4c 继续，其余差异登记在 §4。
 
 ## 1. 对比取证
 
@@ -48,6 +48,15 @@
 - **状态栏最右图标**：从 CLion 同 jar 提取 `expui/status/success_dark.svg`（`src/assets/icons/success_dark.svg`），`chrome/status_bar.rs` 把原 16px 空槽替换为多色 `img` 图标，保持 `Cargo Check` 齿轮/文字坐标不变；新增 `status-bar-status-icon` 测试 id 与 16×16 断言。
 - **验证**：实机截图 `.scratch/p82-main.png`（左竖条与面板缝隙顶部可见渐变、面板四角无实色补丁、状态栏图标就位）；门禁全绿：**平台 151 + 根包 263 = 414 passed**；`theme/gradient.rs` 新增整高渐变淡出单测。
 
+## 2.3 P8.4a 工具窗双组模型
+
+- **CLion 源码口径**：`WindowInfoImpl.kt` 的 `anchor/order/side_tool(isSplit)/weight/sideWeight/visible`；`defaultToolWindowlayoutProvider.kt` V2 左侧 Project（主组）+ Structure（`isSplit=true`）；`ToolWindowDropArea.kt` 的目标区两半与 `ToolWindowPane.kt` 的 splitter 语义。P8.4a 先落数据/布局层，拖放留 P8.4b。
+- **状态与布局**：新增 `src/dock/tool_windows.rs`：`ToolWindowState { name, anchor, order, is_split, visible }`、`default_states`、`group_contributions`、`install_default_hidden`、`show_in_group`、`hidden_from_area`；全局隐藏集合 `HiddenToolWindows` 由各面板 `BasePanel::visible` 读取（无全局时默认可见，无头夹具行为不变）。`dock/layout.rs` 按每边主组 + split 组构建：左侧 `v_split[project/commit/pull-requests, structure]` 两组同时显示 `project` 与 `structure`；底部 primary 同时装 `build/terminal/problems/run/debug/diff`，默认可见 `build`；右侧 primary 同时装 `notifications/database/python-console/rust/targets`，默认可见 `targets`；空侧（minimal）跳过。
+- **占位工具窗与图标**：`plugins/platform.rs` 新增 `database`（`intellij.database.jar!icons/expui/database_dark.svg`）、`python-console`（`intellij.python.community.impl.jar!icons/.../pythonConsoleToolWindow@20x20_dark.svg`）、`rust`（复用 `intellij-rust` 同字节 `rust@20x20_dark.svg`）；CMake `targets` 保留为普通工具窗，右竖条 order 调整到 4，后续 P8.4b 可自由拖走。
+- **切换与隐藏**：竖条点击 `FocusToolWindow` 改走 `click_semantics(shown) -> Hide/Show`；`locator::reveal` 用 `show_in_group` 隐藏同组其他窗口并 `select_panel`；`locator::hide` 仅隐藏并保留竖条按钮；面板头 `−` 改派发新动作 `HideToolWindow(PanelName)`，由 `Workspace` 隐藏当前工具窗口。
+- **持久化**：`LAYOUT_VERSION` 抬到 2；新增 `tool-window-hidden` 存档（`HiddenFile { version, hidden }`）与 `persistence::load_in/save_in/load_hidden_in/save_hidden_in(config_dir, ...)`；`Workspace` 改用当前 `Application::config_dir()`（不再误读真实 APPDATA），测试根装配 `init_with_plugins` 使用独立临时配置目录避免旧存档干扰。
+- **验证**：实机截图 `.scratch/p84a-main.png`：左侧项目 + 结构上下两组同时显示、底部 Build、右侧 5 枚竖条图标；新增 `tool_windows`/`persistence`/`workspace` 无头断言（默认可见/隐藏、split 结构、切换到 commit 后 project 自动隐藏且 structure 保持、hide/reveal 往返）。门禁全绿：**平台 151 + 根包 267 = 418 passed**。
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
@@ -60,7 +69,7 @@
 1. **底栏跨列布局（结构性）**：✅ P8.3 已完成（gpui-kit PR #4852 / keyide `24f489a`），见 §2.1；原差异为 CLion 底栏横跨 `x41..1343` 而旧 gpui-base 把 Bottom 放进 `center_frame`。
 2. **顶部渐变底**：✅ P8.2 已完成（见 §2.2）。
 3. **标题栏**：✅ P8.2 已完成（保持 40 高；运行态重跑/停止按钮与最右状态栏图标已落地，见 §2.2）；截图 y42 起面板的 2px 口径差待后续若做整窗逐像素复核再确认。
-4. **右边缘竖条与工具窗自由拖拽**：改由 P8.4 承接——CLion 模型下每个工具窗由 `anchor + order + isSplit` 驱动，右竖条默认补 `通知 / 数据库 / Python / Rust`，CMake「目标」保留为普通工具窗并可自由拖动到左/右/底任意分组；实现每边主组 + split 双组同时显示与竖条/面板拖放目标。
+4. **右边缘竖条与工具窗自由拖拽**：P8.4a 已完成右竖条占位图标（`通知 / 数据库 / Python 控制台 / Rust / 目标`）、每边主组 + split 双组同时显示与竖条切换/隐藏；剩余 P8.4b：竖条图标与工具窗 header 拖拽、竖条/面板 drop 目标（`ToolWindowDropArea` 两半判定、插入顺序、主组/split 组、高亮与提示）、跨区移动与布局持久化；P8.4c：焦点态蓝底、恢复默认布局与收尾对照。
 5. **左边缘竖条与面板分组**：CLion 左侧为独立工具窗口（每枚竖条按钮一个工具窗，Project 单独标题、`⋯`）；keyide 将 `项目/结构/提交/拉取请求` 塞进同一标签组。另缺 CLion 的运行/调试/Coverage 等占位工具窗及激活焦点蓝底区分（当前选中格仅按“可见”高亮）。
 6. **编辑区/占位**：无文件打开时中心区完全空白；CLion 有编辑区标签条（`main.rs`/`test`）或 AI 聊天面板（本阶段不属于平台 UI 范围，不做 AI 会话功能）。
 7. **占位内容**：`目标` 面板的 CMake 提示、构建面板占位、以及 AI/数据库/Python/Rust 等未实现工具窗仍为占位/未呈现；后续按“未实现可占位”补壳层。
