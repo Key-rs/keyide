@@ -1,7 +1,7 @@
 # P8 主窗口 UI 逐像素补齐计划（对标 CLion 2026.3 Islands）
 
 日期：2026-12-17
-状态：P8.1、P8.3、P8.2、P8.4a、P8.4b 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2 + P8.4a + P8.4b；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；P8.4c 收尾与剩余差异见 §4。
+状态：P8.1、P8.3、P8.2、P8.4a、P8.4b、P8.4c 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2 + P8.4a + P8.4b + P8.4c；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；已知性能/局部空白问题留待后续专项处理，其余差异见 §4。
 
 ## 1. 对比取证
 
@@ -65,6 +65,14 @@
 - **放置目标与反馈**：新增 `dock/dnd.rs`：`rail_drop_target` 把竖条沿 Y 轴分两半（上半主组 `is_split=false`、下半 split 组 `is_split=true`）并按 40px 行高估算插入顺序；`pane_drop_target` 按 `ToolWindowDropArea` 两半语义（左右边按 Y、底部按 X）决定主组/split 组；`DragFeedback` 全局记录目标与光标位置，`Workspace` 画 `tool-window-drop-tooltip`（移动到 左上方/左下方/右侧/底部…），竖条与面板边缘画蓝色 drop 指示；`commit_move` 更新状态并调用 `layout::rebuild`，触发 `LayoutChanged` 自动落盘。
 - **验证**：实机用鼠标拖拽把「结构」竖条按钮从左竖条拖到右竖条下半区，生成 `p84b-drag.png`，配置落盘显示 `structure` 已变为 `anchor=right, is_split=true, visible=true`，左侧原 split 组不再占位；新增 `dnd` 纯逻辑/无头测试、`tool_windows::apply_move` 单测与 workspace 跨区移动重建测试。门禁全绿：**平台 151 + 根包 273 = 424 passed**。
 
+## 2.5 P8.4c 焦点态蓝底、恢复默认布局与拖拽收尾
+
+- **焦点态蓝色令牌**：`Header` 新增 `tab_selected_bg_focused=tab-selected-bg-active`（blue-40 `#233558`）/ `tab_selected_border_focused=tab-selected-border-active`（blue-60 `#2E4D89`），`Stripe` 新增 `focused_bg=blue-80`（`#3871E1`，`toolbar-selected-bg-active`）；`theme/resolve.rs`、`clion-islands-dark.json`、测试夹具与断言同步。
+- **焦点态渲染**：`header.rs::tab` 按组内面板 `focus_handle.contains_focused(window, cx)` 在聚焦时用蓝底/蓝边 chip，未聚焦用灰底；`locator::is_focused` 判定聚焦工具窗，`rail.rs::cell` 在已显示且聚焦时画 `#3871E1` 蓝块，仅显示未聚焦保持灰块；`locator::reveal` 选中后调用 `window.focus(&panel.focus_handle(cx), cx)`。
+- **恢复默认布局**：新增 `dock::ResetToolWindowLayoutAction`，目录条目 `ResetToolWindowLayout`（「恢复默认布局」，MainMenu + ActionSearch）并挂到窗口组末尾（前有分隔线）；`Workspace::on_reset_tool_window_layout` 调 `layout::apply_default(&dock_area, window.bounds().size, window, cx)`，重置工具窗状态/侧栏/大小并触发落盘；命令列表/搜索/树/面板计数测试同步。
+- **拖拽收尾**：左/右竖条顶层 section 撑满高度（`flex_1`），整条竖条都可作为落点；竖条 drop 指示按目标组/插入顺序计算精确 Y 偏移（含分隔线高度）；`chrome.rs` 面板 drop 高亮与 `dnd::tooltip` 保留。
+- **验证**：实机点击项目树后左竖条项目图标显示 `#3871E1` 聚焦蓝块（`.scratch/p84c-main.png`）；新增 reset action 的 workspace 无头回归（拖走结构后恢复默认布局回到左侧 split）；门禁全绿：**平台 151 + 根包 273 = 424 passed**。
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
@@ -77,7 +85,8 @@
 1. **底栏跨列布局（结构性）**：✅ P8.3 已完成（gpui-kit PR #4852 / keyide `24f489a`），见 §2.1；原差异为 CLion 底栏横跨 `x41..1343` 而旧 gpui-base 把 Bottom 放进 `center_frame`。
 2. **顶部渐变底**：✅ P8.2 已完成（见 §2.2）。
 3. **标题栏**：✅ P8.2 已完成（保持 40 高；运行态重跑/停止按钮与最右状态栏图标已落地，见 §2.2）；截图 y42 起面板的 2px 口径差待后续若做整窗逐像素复核再确认。
-4. **右边缘竖条与工具窗自由拖拽**：P8.4a/P8.4b 已完成右竖条占位图标（`通知 / 数据库 / Python 控制台 / Rust / 目标`）、每边主组 + split 双组、竖条切换/隐藏、竖条/header 拖拽与竖条/面板两半落点、跨区移动与布局持久化（`tool-window-layout`）；剩余 P8.4c：焦点态蓝底、恢复默认布局、拖拽精度/性能与收尾对照。
+4. **右边缘竖条与工具窗自由拖拽**：✅ P8.4a/P8.4b/P8.4c 已完成（右竖条占位图标、主组 + split 双组、竖条切换/隐藏、竖条/header 拖拽与竖条/面板两半落点、跨区移动与 `tool-window-layout` 持久化、焦点蓝块/蓝 chip、恢复默认布局、拖拽指示精确偏移）。
+8. **已知待处理（用户反馈，后续专项）**：P8.4 完成后实机反馈明显变卡，以及截图中出现面板空白/布局异常的观感问题；按用户指示留到 P8.4c 之后单独排查（优先检查默认布局全量创建隐藏面板与根渐变每帧重生成的开销）。
 5. **左边缘竖条与面板分组**：CLion 左侧为独立工具窗口（每枚竖条按钮一个工具窗，Project 单独标题、`⋯`）；keyide 将 `项目/结构/提交/拉取请求` 塞进同一标签组。另缺 CLion 的运行/调试/Coverage 等占位工具窗及激活焦点蓝底区分（当前选中格仅按“可见”高亮）。
 6. **编辑区/占位**：无文件打开时中心区完全空白；CLion 有编辑区标签条（`main.rs`/`test`）或 AI 聊天面板（本阶段不属于平台 UI 范围，不做 AI 会话功能）。
 7. **占位内容**：`目标` 面板的 CMake 提示、构建面板占位、以及 AI/数据库/Python/Rust 等未实现工具窗仍为占位/未呈现；后续按“未实现可占位”补壳层。
