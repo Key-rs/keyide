@@ -8,6 +8,7 @@
 pub mod application;
 pub mod bus;
 pub mod debugger;
+pub mod diff;
 pub mod disposer;
 pub mod document;
 pub mod execution;
@@ -23,6 +24,7 @@ pub mod services;
 pub mod settings;
 pub mod tasks;
 pub mod test_runner;
+pub mod vcs;
 pub mod vfs;
 
 pub use application::{Application, Project, ProjectError};
@@ -30,6 +32,9 @@ pub use debugger::{
     Breakpoint, DapClient, DapServer, DebugAdapterConfig, DebugError, DebugEvent, DebugEventStream,
     DebugFuture, DebugLaunchConfig, Scope, SourceBreakpoint, StackFrame, StoppedEvent, ThreadInfo,
     Variable,
+};
+pub use diff::{
+    DiffLine, DiffLineKind, FileDiff, Hunk, MergeConflict, UnifiedDiff, parse_merge_conflicts,
 };
 pub use disposer::{Disposable, Disposer};
 pub use document::{Document, DocumentError};
@@ -62,6 +67,9 @@ pub use tasks::{
 pub use test_runner::{
     TEST_RUNNER_EP, TestCase, TestEvent, TestEventSink, TestEventStream, TestResult, TestRunError,
     TestRunSummary, TestRunner, TestRunnerContribution, TestStatus, TestSuite,
+};
+pub use vcs::{
+    FileStatus, VCS_EP, VcsChange, VcsChangeList, VcsContribution, VcsError, VcsProvider,
 };
 pub use vfs::{
     FileKind, FileType, LocalFileSystem, VFS_EVENTS, VfsEntry, VfsError, VfsEvent, VfsService,

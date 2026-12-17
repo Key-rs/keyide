@@ -1,0 +1,315 @@
+//! 统一差异模型（P5）：解析 `git diff` 的 unified diff 与合并冲突标记。
+//!
+//! 只做纯文本解析，不认识 Git 进程或 UI；Diff 面板与 VCS 测试共用。
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffLineKind {
+    Context,
+    Added,
+    Removed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffLine {
+    pub kind: DiffLineKind,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hunk {
+    pub header: String,
+    pub old_start: u32,
+    pub old_lines: u32,
+    pub new_start: u32,
+    pub new_lines: u32,
+    pub lines: Vec<DiffLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileDiff {
+    pub old_path: Option<String>,
+    pub new_path: Option<String>,
+    pub hunks: Vec<Hunk>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnifiedDiff {
+    pub files: Vec<FileDiff>,
+}
+
+impl UnifiedDiff {
+    pub fn parse(text: &str) -> Self {
+        let mut diff = Self::default();
+        let mut current: Option<FileDiff> = None;
+        let mut hunk: Option<Hunk> = None;
+
+        for raw in text.lines() {
+            if let Some(rest) = raw.strip_prefix("diff --git ") {
+                if let Some(hunk) = hunk.take()
+                    && let Some(file) = current.as_mut()
+                {
+                    file.hunks.push(hunk);
+                }
+                if let Some(file) = current.take() {
+                    diff.files.push(file);
+                }
+                let mut parts = rest.split_whitespace();
+                let old_path = parts.next().map(clean_diff_path);
+                let new_path = parts.next().map(clean_diff_path);
+                current = Some(FileDiff {
+                    old_path,
+                    new_path,
+                    hunks: Vec::new(),
+                });
+            } else if let Some(rest) = raw.strip_prefix("--- ") {
+                if let Some(hunk) = hunk.take()
+                    && let Some(file) = current.as_mut()
+                {
+                    file.hunks.push(hunk);
+                }
+                let file = current.get_or_insert_with(|| FileDiff {
+                    old_path: None,
+                    new_path: None,
+                    hunks: Vec::new(),
+                });
+                file.old_path = Some(clean_diff_path(rest.trim()));
+            } else if let Some(rest) = raw.strip_prefix("+++ ") {
+                let file = current.get_or_insert_with(|| FileDiff {
+                    old_path: None,
+                    new_path: None,
+                    hunks: Vec::new(),
+                });
+                file.new_path = Some(clean_diff_path(rest.trim()));
+            } else if raw.starts_with("@@") {
+                if let Some(hunk) = hunk.take()
+                    && let Some(file) = current.as_mut()
+                {
+                    file.hunks.push(hunk);
+                }
+                if let Some(parsed) = parse_hunk_header(raw) {
+                    hunk = Some(parsed);
+                }
+            } else if let Some(active) = hunk.as_mut() {
+                if raw.starts_with('\\') {
+                    continue;
+                }
+                match raw.as_bytes().first() {
+                    Some(b' ') => active.lines.push(DiffLine {
+                        kind: DiffLineKind::Context,
+                        text: raw[1..].to_string(),
+                    }),
+                    Some(b'+') => active.lines.push(DiffLine {
+                        kind: DiffLineKind::Added,
+                        text: raw[1..].to_string(),
+                    }),
+                    Some(b'-') => active.lines.push(DiffLine {
+                        kind: DiffLineKind::Removed,
+                        text: raw[1..].to_string(),
+                    }),
+                    _ => active.lines.push(DiffLine {
+                        kind: DiffLineKind::Context,
+                        text: raw.to_string(),
+                    }),
+                }
+            }
+        }
+        if let Some(hunk) = hunk.take()
+            && let Some(file) = current.as_mut()
+        {
+            file.hunks.push(hunk);
+        }
+        if let Some(file) = current.take() {
+            diff.files.push(file);
+        }
+        diff
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.iter().all(|file| file.hunks.is_empty())
+    }
+
+    pub fn line_count(&self) -> usize {
+        self.files
+            .iter()
+            .flat_map(|file| file.hunks.iter())
+            .map(|hunk| hunk.lines.len())
+            .sum()
+    }
+}
+
+fn clean_diff_path(raw: &str) -> String {
+    let path = raw
+        .split('\t')
+        .next()
+        .unwrap_or(raw)
+        .trim()
+        .trim_matches('"');
+    path.strip_prefix("a/")
+        .or_else(|| path.strip_prefix("b/"))
+        .unwrap_or(path)
+        .to_string()
+}
+
+fn parse_hunk_header(header: &str) -> Option<Hunk> {
+    let mut parts = header.split_whitespace();
+    let _at = parts.next()?;
+    let old = parts.next()?.strip_prefix('-')?;
+    let new = parts.next()?.strip_prefix('+')?;
+    let (old_start, old_lines) = parse_range(old)?;
+    let (new_start, new_lines) = parse_range(new)?;
+    Some(Hunk {
+        header: header.to_string(),
+        old_start,
+        old_lines,
+        new_start,
+        new_lines,
+        lines: Vec::new(),
+    })
+}
+
+fn parse_range(spec: &str) -> Option<(u32, u32)> {
+    let range = spec.split(',').next().unwrap_or(spec);
+    if let Some((start, count)) = spec.split_once(',') {
+        let _ = range;
+        Some((start.parse().ok()?, count.parse().ok()?))
+    } else {
+        Some((spec.parse().ok()?, 1))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeConflict {
+    pub start_line: u32,
+    pub ours_label: String,
+    pub ours: Vec<String>,
+    pub theirs_label: String,
+    pub theirs: Vec<String>,
+    pub end_line: u32,
+}
+
+enum ConflictState {
+    Ours {
+        start_line: u32,
+        label: String,
+        lines: Vec<String>,
+    },
+    Theirs {
+        start_line: u32,
+        ours_label: String,
+        ours: Vec<String>,
+        label: String,
+        lines: Vec<String>,
+    },
+}
+
+/// 扫描标准 `<<<<<<< / ======= / >>>>>>>` 冲突块；未闭合块按读到文件尾处理。
+pub fn parse_merge_conflicts(text: &str) -> Vec<MergeConflict> {
+    let mut conflicts = Vec::new();
+    let mut state: Option<ConflictState> = None;
+    for (index, line) in text.lines().enumerate() {
+        let line_no = index as u32 + 1;
+        if let Some(label) = line.strip_prefix("<<<<<<<") {
+            if let Some(open) = state.take() {
+                push_unfinished(open, line_no.saturating_sub(1), &mut conflicts);
+            }
+            state = Some(ConflictState::Ours {
+                start_line: line_no,
+                label: label.trim().to_string(),
+                lines: Vec::new(),
+            });
+            continue;
+        }
+        match state.take() {
+            Some(ConflictState::Ours {
+                start_line,
+                label,
+                lines,
+            }) => {
+                if line.starts_with("=======") {
+                    state = Some(ConflictState::Theirs {
+                        start_line,
+                        ours_label: label,
+                        ours: lines,
+                        label: line.trim_start_matches('=').trim().to_string(),
+                        lines: Vec::new(),
+                    });
+                } else {
+                    let mut lines = lines;
+                    lines.push(line.to_string());
+                    state = Some(ConflictState::Ours {
+                        start_line,
+                        label,
+                        lines,
+                    });
+                }
+            }
+            Some(ConflictState::Theirs {
+                start_line,
+                ours_label,
+                ours,
+                label,
+                mut lines,
+            }) => {
+                if let Some(theirs_label) = line.strip_prefix(">>>>>>>") {
+                    conflicts.push(MergeConflict {
+                        start_line,
+                        ours_label,
+                        ours,
+                        theirs_label: theirs_label.trim().to_string(),
+                        theirs: lines,
+                        end_line: line_no,
+                    });
+                } else {
+                    lines.push(line.to_string());
+                    state = Some(ConflictState::Theirs {
+                        start_line,
+                        ours_label,
+                        ours,
+                        label,
+                        lines,
+                    });
+                }
+            }
+            None => {}
+        }
+    }
+    if let Some(open) = state {
+        let end_line = text.lines().count() as u32;
+        push_unfinished(open, end_line, &mut conflicts);
+    }
+    conflicts
+}
+
+fn push_unfinished(state: ConflictState, end_line: u32, out: &mut Vec<MergeConflict>) {
+    match state {
+        ConflictState::Ours {
+            start_line,
+            label,
+            lines,
+        } => out.push(MergeConflict {
+            start_line,
+            ours_label: label,
+            ours: lines,
+            theirs_label: String::new(),
+            theirs: Vec::new(),
+            end_line,
+        }),
+        ConflictState::Theirs {
+            start_line,
+            ours_label,
+            ours,
+            label,
+            lines,
+        } => out.push(MergeConflict {
+            start_line,
+            ours_label,
+            ours,
+            theirs_label: label,
+            theirs: lines,
+            end_line,
+        }),
+    }
+}
