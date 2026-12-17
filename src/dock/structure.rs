@@ -143,6 +143,7 @@ fn outline_row(
         .id(("structure-row", index))
         .relative()
         .h(tree.row_height)
+        .flex_none()
         .w_full()
         .test_support()
         .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {

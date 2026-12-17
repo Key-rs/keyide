@@ -217,6 +217,7 @@ fn row_element(index: usize, row: DisplayRow, tree: &Tree, font_size: Pixels) ->
         .id(("target-row", index))
         .test_support()
         .h(tree.row_height)
+        .flex_none()
         .px(tree.insets.left)
         .flex()
         .items_center()

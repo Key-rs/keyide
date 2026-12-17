@@ -202,6 +202,7 @@ fn row_element(
         .id(("tree-row", index))
         .relative()
         .h(tree.row_height)
+        .flex_none()
         .test_support()
         .on_click(
             move |event: &ClickEvent, window: &mut Window, cx: &mut App| {

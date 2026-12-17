@@ -81,6 +81,71 @@ fn open_fresh_workspace(
 }
 
 #[gpui_kit::test]
+fn project_tree_rows_keep_fixed_height_when_structure_opens_or_closes(cx: &mut TestAppContext) {
+    use crate::dock::locator;
+    use crate::plugin::PanelName;
+
+    let base =
+        std::env::temp_dir().join(format!("keyide-workspace-tree-rows-{}", std::process::id()));
+    if base.exists() {
+        std::fs::remove_dir_all(&base).ok();
+    }
+    let root = base.join("project");
+    let config = base.join("config");
+    std::fs::create_dir_all(&root).expect("创建临时工程");
+    for index in 0..30 {
+        std::fs::write(root.join(format!("file{index:02}.txt")), "x\n").expect("写测试文件");
+    }
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装入工作区");
+    });
+    cx.run_until_parked();
+    let mut slot = None;
+    let handle: gpui_kit::AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(992.)), |window, cx| {
+            let view = cx.new(|cx| Workspace::new(window, cx));
+            slot = Some(view.clone());
+            gpui_kit::base::Root::new(view, window, cx)
+        })
+        .into();
+    let view = slot.expect("Workspace 实体");
+    cx.run_until_parked();
+
+    let check_rows = |cx: &mut gpui_kit::TestAppContext, stage: &str| {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let first = window.find(("tree-row", 0usize)).bounds();
+            let second = window.find(("tree-row", 1usize)).bounds();
+            let last = window.find(("tree-row", 10usize)).bounds();
+            assert_eq!(f32::from(first.size.height), 24., "{stage}: 行高必须是 24");
+            assert_eq!(f32::from(second.size.height), 24., "{stage}: 行高必须是 24");
+            assert_eq!(
+                f32::from(second.origin.y - first.origin.y),
+                24.,
+                "{stage}: 相邻行间距必须保持 24"
+            );
+            assert_eq!(
+                f32::from(last.origin.y - first.origin.y),
+                240.,
+                "{stage}: 第 10 行间距必须保持 10×24"
+            );
+        })
+        .unwrap();
+    };
+    check_rows(cx, "结构展开");
+    cx.update_window(handle, |_, window, cx| {
+        let area = view.read(cx).dock_area.clone();
+        area.update(cx, |area, cx| {
+            locator::hide(area, PanelName("structure"), window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    check_rows(cx, "结构收起");
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
 fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppContext) {
     use crate::dock::locator;
     use crate::dock::tool_windows::is_visible;
