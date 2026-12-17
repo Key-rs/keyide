@@ -1,7 +1,7 @@
 # P8 主窗口 UI 逐像素补齐计划（对标 CLion 2026.3 Islands）
 
 日期：2026-12-17
-状态：P8.1、P8.3、P8.2、P8.4a、P8.4b、P8.4c 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2 + P8.4a + P8.4b + P8.4c；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；已知性能/局部空白问题留待后续专项处理，其余差异见 §4。
+状态：P8.1、P8.3、P8.2、P8.4a、P8.4b、P8.4c、P8.5 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2 + P8.4a + P8.4b + P8.4c；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；已知性能/局部空白问题留待后续专项处理，其余差异见 §4。
 
 ## 1. 对比取证
 
@@ -89,6 +89,15 @@
 - **验证**：实机连续四步拖放通过：项目左竖条→右面板（Right primary）→ 项目右竖条→左面板上半（Left primary，右栏空后自动关闭）→ 结构左竖条→底面板左半（Bottom primary）→ 结构底部 header→右竖条上半（Right primary，右栏自动重开、底栏空后关闭）；`KEYIDE_DEBUG` 日志逐次命中 `commit move` / `sync dock open`。新增无头回归 `drag_feedback_ignores_regions_not_under_the_pointer`（源竖条 bounds 外不覆盖已有左目标）与拖空侧栏关闭后拖入重新展开断言。门禁全绿 **平台 151 + 根包 281 = 432 passed**。
 - **底部竖条图标分区（2026-12-18 用户截图反馈）**：平台 `ToolWindowPaneNewButtonManager.getStripeFor(BOTTOM, isSplit)` 为 `isSplit ? right : left`。此前 `rail.rs` 把 Bottom anchor 的全部图标（含 split 组的数据库）都放进左竖条底部，右竖条底部为空；现将 `slots_in_group` 按 split 拆开：左竖条下组只画 Bottom 主组（build/terminal/problems），右竖条下组只画 Bottom split 组（数据库等，紧贴右下角），两个分组各自使用固定 split 的落点（`update_rail_section_feedback` + `fixed_rail_drop_target`）与独立高亮指示，不画分隔线；右竖条底部为空时 section 高度为 0，仍可把模块拖到底面板右半创建首个 split 组。实机把数据库拖到下方右半后：左竖条底仅 build/terminal/problems，数据库图标出现在右下角（`.scratch/bottom-stripe-fixed.png`）；新增单测 `bottom_primary_and_split_buttons_go_to_opposite_stripes`。门禁全绿 **平台 151 + 根包 282 = 433 passed**。
 
+## 2.8 P8.5 拖拽预览逐像素对齐（2026-12-18 用户反馈）
+
+- **依据**：CLion `ToolWindowDragHelper`（目标区域高亮、缩略图与 tooltip 定位/文案）、`AbstractDroppableStripe.paintComponent`（竖条分隔线与 30×30 占位框/虚线）、`SquareStripeButtonLook.paintDraggingButton` 与用户三张参考图（`.scratch/ref-drop-a.png` / `ref-drop-b.png` / `ref-rail.png`）。
+- **区域预览**：`KeyideTabGroup::frame` 用 `ElementExt::on_prepaint` 把每组真实窗口 bounds 记入 `dnd::record_group_bounds`（按 `(placement, split)` 存）；`dnd::target_bounds` 在双组存在时直接取目标组 bounds，仅单组时按轴切一半；`Workspace` 根在 tooltip 之前铺无 hitbox 的 `ToolWindow.DragAndDrop.areaBackground` `#366ACF4D` 矩形，旧 `settings.link` 1px 边框高亮删除。实测叠在 `#191A1C` 上为 `(34,50,82)`（理论 `(33.76,50.16,82.06)`）。
+- **竖条预览**：新增 `Slot::DropPlaceholder`，按目标主/split 组与 `order` 插入槽位序列；分隔线仍为 24×1 并在 11px 槽居中，拖拽态读 `ToolWindow.Stripe.DragAndDrop.separatorColor`（blue-80 `#3871E1`）；占位块 30×30 圆角 6 填充 `#3671E580`。侧边竖条（非底部固定分区）补 1px 方框虚线：照 `BasicStroke(1f, CAP_SQUARE, ..., floatArrayOf(4f, 4f))` 实测像素落成 5px 实段/3px 间隔，从填充块 `(left+1, top)` 起笔；GPUI `border_dashed` 在当前窗口后端不落任何像素，故改由 1px div 逐段铺。底部固定分区只画圆角填充不画虚线（与参考图 2 一致）。文件拆出 `chrome/rail/drop.rs` 与 `chrome/rail/tests.rs`，`rail.rs` 334 行。
+- **图标预览与 HelpTooltip**：`ToolWindowDragPreview` 从旧文字牌改为 30×30 圆角 6 背景 `buttonFloatingBackground` gray-50 `#40434A` + 居中 20px 图标（前景按参考图像素反推 `#C3C5CB`），整层 `THUMB_OPACITY=0.85`；`on_drag` 记录 `cursor_offset`，tooltip 以缩略图 bounds 定位：左侧类目标放预览右侧 +10，其余放预览左侧 -10-width，y 与预览垂直居中；样式 104×34 / 圆角 4 / `#33353B` / `#D1D3D9` / 12px Microsoft YaHei UI；文案改为 `移至 左侧 顶部` / `左侧 底部` / `右侧 顶部` / `右侧 底部` / `底部 左侧` / `底部 右侧`。实测文字 bbox 79×11（参考 80×11），间距 10px 与垂直居中逐像素一致。
+- **双组落点**：`placement_and_split`（从 `header.rs` 移到 `chrome.rs`）按 `PaneRef::Split` 子节点下标判 `0 = 主组 / >0 = split 组`；`update_pane_feedback` 双组时保留所在组身份，仅单组时按面板半区决定 `is_split`；`dnd` 拆为 `dnd.rs` + `geometry.rs` + `preview.rs`。
+- **验证**：新增/更新测试：`drop_labels_match_clion_move_targets`、`region_bounds_follow_existing_groups_or_split_single_group`、`drop_preview_inserts_placeholder_at_target_order_and_keeps_separator` 与主题 `the_shipped_theme_lands_on_the_clion_drag_preview_tokens`。实机（独立 `CARGO_TARGET_DIR` + 隔离配置）验证右面板上/下半区、左右双组面板、左右竖条分区、底部左右半区与 header/rail 拖拽源，截图 `.scratch/verify-rail-right-top.png` / `verify-pane-right-bottom.png` / `verify-left-primary.png` / `verify-left-split.png` / `verify-bottom-left.png` / `verify-final-drag.png`。门禁全绿 **平台 151 + 根包 285 = 436 passed**。
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
@@ -101,7 +110,7 @@
 1. **底栏跨列布局（结构性）**：✅ P8.3 已完成（gpui-kit PR #4852 / keyide `24f489a`），见 §2.1；原差异为 CLion 底栏横跨 `x41..1343` 而旧 gpui-base 把 Bottom 放进 `center_frame`。
 2. **顶部渐变底**：✅ P8.2 已完成（见 §2.2）。
 3. **标题栏**：✅ P8.2 已完成（保持 40 高；运行态重跑/停止按钮与最右状态栏图标已落地，见 §2.2）；截图 y42 起面板的 2px 口径差待后续若做整窗逐像素复核再确认。
-4. **右边缘竖条与工具窗自由拖拽**：✅ P8.4a/P8.4b/P8.4c 已完成（右竖条占位图标、主组 + split 双组、竖条切换/隐藏、竖条/header 拖拽与竖条/面板两半落点、跨区移动与 `tool-window-layout` 持久化、焦点蓝块/蓝 chip、恢复默认布局、拖拽指示精确偏移）。
+4. **右边缘竖条与工具窗自由拖拽**：✅ P8.4a/P8.4b/P8.4c/P8.5 已完成（右竖条占位图标、主组 + split 双组、竖条切换/隐藏、竖条/header 拖拽与竖条/面板落点、跨区移动与 `tool-window-layout` 持久化、焦点蓝块/蓝 chip、恢复默认布局）；拖拽预览已按 §2.8 对齐 CLion（`#366ACF4D` 区域填充、30×30 虚线占位块、24×1 蓝色分隔线、30×30 图标缩略图、HelpTooltip 定位/样式/文案）。
 8. **已修复的两个回归（2026-12-17 用户反馈）**：
    - **拖动窗口卡顿**：P8.2 把 300 高的根渐变图放进 `Workspace::render`，每帧重新跑 Floyd–Steinberg 抖动并编码 697×300 PNG；现改为按主题令牌缓存在 `Workspace.gradient_cache`（相同颜色/尺寸直接复用同一 `Arc<Image>`，换主题才重算），同时 `tool_windows::anchor_of/is_split` 改直接查全局状态避免每次竖条渲染克隆全部条目。修复后无头测试套件根包耗时 3.5s → 1.16s；实机 120 次窗口移动 debug CPU 约 11.3ms/次。
    - **树行距随面板高度变化**：`dock/tree.rs` 的项目树行与 `structure/commit/run/debug/diff/targets` 的固定高行放在 `flex_col` 里但未设 `flex_none()`，面板变矮（结构窗展开）时 flex-shrink 把 24 高行压扁成更密间距、结构收起又回弹成稀疏；全部列表行补 `.flex_none()`，新增 workspace 无头测试断言结构展开/收起两态下 `tree-row` 高度与间距恒为 24。
