@@ -114,7 +114,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
               ├─ editor.rs       真实编辑区面板：标签条 + `EditorPanel`；P6.3 观察 `DebugRuntime` 与活动标签变化，驱动 `EditorSession::apply_breakpoint_marks` 在编辑器 gutter 绘制红色断点标记（`GutterDecorationCollection`）。
               ├─ commit.rs       真实 Commit 面板（P5）：观察 `VcsRuntime` 显示提供者/分支/变更列表，选中行发 `ShowDiffAction` 并触发 `select_file`。
               ├─ diff.rs         真实 Diff 面板（P5）：观察 `VcsRuntime` 渲染选中文件 `UnifiedDiff`（文件/hunk/上下文/增删行分色）。
-              ├─ locator.rs      按实时布局反查 panel_name → PanelId / 所属标签组；reveal 隐藏同组其他工具窗并 select，hide 仅隐藏保留竖条按钮。
+              ├─ locator.rs      按实时布局反查 panel_name → PanelId / 所属标签组；reveal 隐藏同组其他工具窗并 select+refresh_panels，hide 仅隐藏保留竖条按钮、该边全空时关闭 dock 并 refresh_panels。
               ├─ structure.rs    真实 Structure 面板：读活动标签语法快照的 `outline_rows()`，点击行把光标定位到符号起点。
               ├─ targets.rs      真实 Targets 面板（P4）：观察 `ProjectImportState`，显示导入状态/警告、构建系统、编译数据库路径与 Module 目标/依赖。
               └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档；P8.4a/P8.4b `LAYOUT_VERSION=2`，并持久化 `tool-window-layout`（ToolWindowLayoutFile { version, entries: Vec<SavedToolWindowState> }）；读写函数接受 `Application::config_dir()`，测试配置隔离不再落到真实 APPDATA。

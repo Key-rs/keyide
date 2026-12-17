@@ -89,6 +89,7 @@
 8. **已修复的两个回归（2026-12-17 用户反馈）**：
    - **拖动窗口卡顿**：P8.2 把 300 高的根渐变图放进 `Workspace::render`，每帧重新跑 Floyd–Steinberg 抖动并编码 697×300 PNG；现改为按主题令牌缓存在 `Workspace.gradient_cache`（相同颜色/尺寸直接复用同一 `Arc<Image>`，换主题才重算），同时 `tool_windows::anchor_of/is_split` 改直接查全局状态避免每次竖条渲染克隆全部条目。修复后无头测试套件根包耗时 3.5s → 1.16s；实机 120 次窗口移动 debug CPU 约 11.3ms/次。
    - **树行距随面板高度变化**：`dock/tree.rs` 的项目树行与 `structure/commit/run/debug/diff/targets` 的固定高行放在 `flex_col` 里但未设 `flex_none()`，面板变矮（结构窗展开）时 flex-shrink 把 24 高行压扁成更密间距、结构收起又回弹成稀疏；全部列表行补 `.flex_none()`，新增 workspace 无头测试断言结构展开/收起两态下 `tree-row` 高度与间距恒为 24。
+   - **图标点几次后失效 + 隐藏工具窗留下大块空白**：`Panel::visible` 依赖外部状态，切换可见性后若 `active_ix` 未变，`select_panel` 不会通知 TabGroup，导致分组不重绘（按钮看似点不动）；且隐藏该边最后一块工具窗后 dock 仍保持打开占位。gpui-kit 新增 `DockArea::refresh_panels`（本地提交 `4c00c1dc`，PR #4852 分支）重新同步分组与约束；`locator::reveal/hide` 改后调用它；`locator::hide` 在该边 `is_empty` 时 `toggle_dock` 关闭 dock 释放空间，`Workspace::new` 调 `DockSkin::set_collapsed_tab_bar_visible(false)` 让关闭的底栏不保留 29px 折叠条；新增 workspace 无头回归（隐藏结构仍显示项目树、隐藏项目后 dock 关闭且树行从帧中消失、重新显示后树重绘可交互）。
 5. **左边缘竖条与面板分组**：CLion 左侧为独立工具窗口（每枚竖条按钮一个工具窗，Project 单独标题、`⋯`）；keyide 将 `项目/结构/提交/拉取请求` 塞进同一标签组。另缺 CLion 的运行/调试/Coverage 等占位工具窗及激活焦点蓝底区分（当前选中格仅按“可见”高亮）。
 6. **编辑区/占位**：无文件打开时中心区完全空白；CLion 有编辑区标签条（`main.rs`/`test`）或 AI 聊天面板（本阶段不属于平台 UI 范围，不做 AI 会话功能）。
 7. **占位内容**：`目标` 面板的 CMake 提示、构建面板占位、以及 AI/数据库/Python/Rust 等未实现工具窗仍为占位/未呈现；后续按“未实现可占位”补壳层。
