@@ -98,6 +98,12 @@
 - **双组落点**：`placement_and_split`（从 `header.rs` 移到 `chrome.rs`）按 `PaneRef::Split` 子节点下标判 `0 = 主组 / >0 = split 组`；`update_pane_feedback` 双组时保留所在组身份，仅单组时按面板半区决定 `is_split`；`dnd` 拆为 `dnd.rs` + `geometry.rs` + `preview.rs`。
 - **验证**：新增/更新测试：`drop_labels_match_clion_move_targets`、`region_bounds_follow_existing_groups_or_split_single_group`、`drop_preview_inserts_placeholder_at_target_order_and_keeps_separator` 与主题 `the_shipped_theme_lands_on_the_clion_drag_preview_tokens`。实机（独立 `CARGO_TARGET_DIR` + 隔离配置）验证右面板上/下半区、左右双组面板、左右竖条分区、底部左右半区与 header/rail 拖拽源，截图 `.scratch/verify-rail-right-top.png` / `verify-pane-right-bottom.png` / `verify-left-primary.png` / `verify-left-split.png` / `verify-bottom-left.png` / `verify-final-drag.png`。门禁全绿 **平台 151 + 根包 285 = 436 passed**。
 
+## 2.9 标题栏窗口三键修复（2026-12-18 用户反馈）
+
+- **现象与根因**：① 右簇里窗口按钮外层 `div().ml(controls_gap)` 没有 `.h_full()`，窗口按钮 `.h_full()` 百分比高度退化成内容高度，hover/pressed 底盒只有 16px 高而不是 47×40 全栏高；② 窗口图标误用工具栏图标前景 `bar.icon`（#C3C5CB），参考图实测最小化/最大化峰值纯白 255、关闭 243（45° 1px 线抗锯齿），应单独用白色前景；③ 功能上，自定义按钮嵌在 kit `TitleBar` 的 `#bar` 内，`#bar` 的 `WindowControlArea::Drag` hitbox 先插入 `window_control_hitboxes`，WM_NCHITTEST 命中列表先查到 Drag 返回 HTCAPTION；同时按钮的 `on_mouse_down` 调 `window.prevent_default()` + `cx.stop_propagation()`，GPUI Windows 把 WM_NCLBUTTONDOWN 当作已处理直接返回 `Some(0)`，既不设置 `nc_button_pressed` 也不交给系统，三键全部失效。
+- **修复**：`title_bar.rs` 右簇窗口按钮外层补 `.h_full().flex()`；`widgets.rs` 的 `window_button` 在 Windows 端改为 `.occlude().window_control_area(area)`，让按钮 hitbox 遮挡父级 Drag 并在 `mouse_hit_test.ids` 只剩按钮自身，同时不在 Windows 挂 `on_mouse_down`；非 Windows 保留 `on_mouse_down` + `on_click` 调 `minimize_window/zoom_window/remove_window`。新增 `keyide.title-bar.window-foreground = icon-over-accent`（#FFFFFF）与 `_note.titlebar.window-controls`，`TitleBar::window_foreground` 字段/KEYS/夹具/主题测试同步。
+- **验证**：无头标题栏测试补三键 47×40、贴边顺序与整高断言；实机（独立 `CARGO_TARGET_DIR` + 隔离配置）点验：hover 底盒宽 47 高 40 全栏、图标峰值 255；点击最大化 `IsZoomed=1` 且窗口矩形 (-8,-8,1880,1088)、图标切 `restore_dark`；再点还原回 (184,-4,1584,996)；点最小化 `IsIconic=1`；点关闭窗口销毁、进程退出。截图 `.scratch/win-test-hover.png` / `.scratch/win-fixed-maximized.png`。门禁全绿 **平台 151 + 根包 285 = 436 passed**。
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
