@@ -1,7 +1,7 @@
 # P6 产品化 MVP 切片计划
 
 日期：2026-12-17
-状态：进行中（P6.0–P6.2 已完成；范围/验收以 PLAN §1 为准）
+状态：进行中（P6.0–P6.3 已完成；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -76,4 +76,12 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
 - **验证**：无头测试覆盖对话框几何（1040×700/侧栏 260/页脚 56）、标题栏齿轮打开与取消关闭、三内置页+插件页切换、Apply 持久化并 reload `RunRuntime`/`DebugRuntime`/`TestRuntime`、校验错误返回页面 id、搜索过滤与空态、`ShowSettings` Live + `Ctrl+Alt+S`。实机以 `settings-demo` 工程（预置运行/调试/测试配置）从标题栏齿轮打开对话框，验证默认外观与主题未变，页面渲染见 `.scratch/p6-settings-final.png`、`p6-settings-debug.png`、`p6-settings-test.png`。`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**平台 151 + 根包 246 = 397 passed**。
 - **边界**：本轮只做文本输入类设置与只读插件页；不做下拉/开关类控件、配置列表多选、主题编辑器与设置的即时预览；深色主题令牌对齐参考 CLion，浅色主题仍落默认（后续主题）。
 
-### P6.3–P6.5（待做）
+### P6.3 工作流联动（2026-12-17 完成）
+
+- **保存刷新 VCS**：`Workspace::on_save_all` 在 `save_all` 返回任意 `Ok(path)` 后调用 `VcsRuntime::refresh`；`VcsRuntime::refresh` 重读状态，若原选中文件仍在变更列表中则重新 `select_file` 重读 unified diff（不在则清空选中/diff）。无文档保存成功（如干净状态 Ctrl+S）不触发 git 刷新。真实 git 仓库无头用例 `saving_a_dirty_document_refreshes_git_status_and_selected_diff`：打开已提交 README → 编辑 → `SaveAllAction` 后 VCS 显示 `README.md Modified` → 选中加载 diff → 再编辑保存后仍选中且 diff 同时包含两次新内容。
+- **Debug 面板断点交互**：`DebugRuntime::remove_breakpoint`（已存在才切换，复用持久化/输出）；`DebugPanel` 断点行改红色圆点、hover 高亮、点击行调 `jump_to_location` 打开文件并把光标定位到断点行；行尾 ×（id `debug-breakpoint-remove`）`stop_propagation` 后移除并持久化，行随通知消失。测试 `breakpoint_row_jumps_to_source_and_remove_button_clears_it` 覆盖打开 `main.py` 光标落第 2 行与移除后 breakpoints 清空。
+- **编辑器 gutter 断点标记**：评估 gpui-kit gutter API——`GutterDecorationCollection`/`GutterDecoration` 可给行/边界画 gutter 色条并随编辑跟踪、`GutterStyle` 可配置行号样式；但 gutter 左键只命中折叠图标/行号选行，没有公开的 gutter 点击/断点回调，且 `context_menu_hit` 仅右键提示。落地方式：`EditorState` 创建时 `gutter_decorations_width(px(6.))`；`EditorTab` 持 `gutter_marks: Option<GutterDecorationCollection>`；`EditorSession::apply_breakpoint_marks` 将调试断点 1 基行号映射为行内 UTF-8 范围（空行/文末空行用边界范围），空集合时 `dispose` 清理；`EditorPanel` 观察 `DebugRuntime` 与活动标签变化触发 `sync_breakpoint_gutter`，`EditorSession::active_tab_id` 用于识别切换。点击 gutter 切换断点记缺口，保留 `Ctrl+F8` 主路径（Debug 面板行可跳转/移除）。测试 `gutter_breakpoint_marks_follow_breakpoints_tabs_and_removal` 覆盖打开前已有断点、双标签（隔离开/共享标记）与移除后 `get_ranges` 清空。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**平台 151 + 根包 249 = 400 passed**。实机 `gdb-demo`（预置 `debug.breakpoints` demo.c:12）打开 `demo.c` 即在第 12 行行号左侧显示红色 gutter 标记；点击调试按钮后 Debug 面板显示红色断点行（带 × 移除按钮）、GDB 17.2 仍按 `demo.c:12` 命中并显示 `x=2 y=3 result=5`，见 `.scratch/p6-gutter-before.png`、`.scratch/p6-gutter-debug.png`。
+- **缺口登记**：编辑器 gutter 左键回调未由 gpui-kit 暴露，暂不支持点击 gutter 切换断点；后续若库开放回调或允许自定义 gutter hitbox 再补。
+
+### P6.4–P6.5（待做）
