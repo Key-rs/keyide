@@ -1,7 +1,7 @@
 # P6 产品化 MVP 切片计划
 
 日期：2026-12-17
-状态：进行中（P6.0 计划 + P6.1 已落地；范围/验收以 PLAN §1 为准）
+状态：进行中（P6.0–P6.1 已完成；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -52,4 +52,17 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
 - 新增本计划；PLAN §1.4 增加 P6 行。
 - 回写 P5 真实 GDB DAP 验证：本机 CLion 自带 MinGW GCC 15.2 编译 `-g -O0` DWARF `demo.exe`，CLion GDB 17.2（PATH 注入，未设 `KEYIDE_DAP_SERVER`，产品默认 `gdb --interpreter=dap`）命中 `demo.c:12` 断点，Debug 面板显示 `C Demo 已暂停 · breakpoint · 线程 1`、帧 `main demo.c:12`、Locals `x=2 y=3 result=5`；`F8` 单步到 `demo.c:13`（`step`）；`F5` 继续结束 `调试结束：C Demo`（`.scratch/p6-gdb-*.png`）。
 
-### P6.1（待验收后补记录）
+### P6.1（2026-12-17 完成）
+
+提交 `1b5f737` `feat(keyide): 测试运行时产品化并把真实测试结果写入 Run 控制台`：
+
+- 新增产品 `src/test_runtime/`：
+  - `mod.rs`：`TestRuntime`（`WorkspaceSession` 实体）打开/切换工程时读取项目设置 `test.command`（`RunConfiguration` JSON 形状）构造 `CommandTestRunner`，再合并 `TEST_RUNNER_EP` 贡献的 runner；`TaskService` 后台发现与运行全部套件，收集 `TestEvent::CaseFinished` 结果与 `TestRunSummary` 汇总；`cancel` 发取消令牌；`suite_count/suite_names/case_names/results/summary/runner_names/state` 为测试与后续测试面板读取入口。
+  - `command.rs`：`CommandTestRunner` 真实启动 `<program> <args>`（默认工程根目录，支持绝对/相对工作目录与 env），退出码 0 → `Passed`，非 0 → `Failed { message: "退出码 N" }`，启动失败 → `Failed { message: "无法启动 …" }`；stdout/stderr 合并进 `TestResult.output`；退出码决定单用例结果，命令输出保留 unittest 等框架的全部明细。
+  - `report.rs`：`TestRunState`、内部套件/报告类型、`render_report_lines`（✓/✗/-/… 状态行 + 输出行）与 `test_error_to_task`。
+  - `tests.rs`：命令 runner 真实执行/失败/缺失/取消；`TestRuntime` 合并 EP 与命令 runner、后台发现、运行并把结果写入 Run 控制台、已有运行进程拒绝测试；无 runner/无套件可见失败降级。
+- `RunRuntime` 新增外部任务控制台接口（`begin_external_task`/`append_console`/`finish_external_task`/`fail_external_task`）；`pid == 0` 的 Running 状态在 Run 面板显示为 `正在运行 <标题>`（无 PID）；原内联测试拆入 `src/run/tests.rs`（`run.rs` 341 行）。`RunTestsAction`（`src/test_actions.rs`，`ctrl-shift-f10`，`shortcut_only` 静态 catalog 行）由 `Workspace` 消费、reveal Run 面板；`WorkspaceSession` 增加 `tests`；`app.rs` 声明 `TEST_RUNNER_EP`、创建并装配 `TestRuntime`，`workspace.rs::switch_folder` 同步切换；`app.rs` 内联测试拆入 `src/app/tests.rs`。
+- 动作/键位计数更新：静态 catalog 35、装配 47、键位 17（`search` 候选仍 32 因 `shortcut_only` 不进候选）。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿；**平台 151 + 根包 242 = 393 passed**。实机 `tests-demo` 配置 `test.command` 为 `python -m unittest -v`，按 `Ctrl+Shift+F10` 后 Run 面板显示 `测试 Python unittest 已结束 · 退出码 1`、红色 `✗ Python unittest：退出码 1`、unittest 输出（含 `FAIL: test_expect_fail`、`AssertionError: 4 != 5`、`Ran 3 tests`、`FAILED (failures=1)`）与 `测试结束：通过 0 · 失败 1 · 跳过 0 · 取消 0`（`.scratch/p6-tests-output3.png`）。命令 runner 以整条测试命令为一个用例（不解析框架子用例数），子用例明细来自命令输出。
+
+### P6.2–P6.5（待做）
