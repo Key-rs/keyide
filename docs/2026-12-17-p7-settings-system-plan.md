@@ -1,13 +1,13 @@
 # P7 设置系统计划（CLion 分类树与设置窗口）
 
 日期：2026-12-17
-状态：已完成（P7.0–P7.3 全部完成，代码提交 `908a338`）
+状态：已完成（P7.0–P7.4 全部完成，代码提交 `908a338` + `229b404`）
 
 ## 1. 目标与验收
 
 P6.2 的设置 UI 是 `Dialog` 浮层内的三页列表（运行配置 / 调试适配器 / 测试命令 + 只读插件页），与 CLion 2026.3 的实际设置窗口存在结构性差距。P7 把设置系统对齐到 CLion 设置窗口：
 
-1. **独立模态窗口**：自绘深色标题栏显示 `设置 - keyide`（`WindowKind::Dialog` 挂在主窗口上，系统窗口名同样为 `设置 - keyide`）；默认 1040×700、最小 900×700，居中于主窗口；关闭后主窗口恢复可用；单实例（再次触发 `ShowSettings` 只激活已有设置窗口）。
+1. **独立模态窗口**：自绘深色标题栏显示 `设置 - keyide`（`WindowKind::Dialog` 挂在主窗口上，系统窗口名同样为 `设置 - keyide`）；默认 1040×700、最小 900×700，居中于主窗口；关闭后主窗口恢复可用；单实例（再次触发 `ShowSettings` 只激活已有设置窗口）。**设置入口两步走（P7.4）**：点击标题栏齿轮先弹出 CLion 式设置入口菜单，点击菜单里的 `设置…` 才打开设置窗口；`Ctrl+Alt+S` / 命令面板 `ShowSettings` 仍直接打开。
 2. **完整分类树**：左侧顶部搜索框 + 可展开分类树。按 CLion 2026.3 实际注册（`<groupConfigurable>` + `<applicationConfigurable>` / `<projectConfigurable>` + provider）整理 213 个静态节点（34 个分组 + 176 个占位页 + 3 个内置可编辑页；有 `SETTINGS_PAGE_EP` 插件页时运行期追加“其他设置”分组），覆盖根分类、子分组与嵌套子页；根分组粗体、折叠箭头、缩进、蓝色选中行、hover、无命中空态。截图根列表口径：外观与行为、按键映射、编辑器、插件、版本控制、构建/执行/部署、语言和框架、MCP 服务器、工具、Backup and Sync、高级设置（有插件页时追加“其他设置”）。
 3. **总览页与占位页**：点击分组/复合页显示其说明文字与可点击子页链接（如版本控制：提交、搁置、文件状态颜色、日志、更改列表、目录映射、确认、问题导航、Git、GitHub、GitLab、Perforce）；未实现的叶子页显示明确占位页；已接通的运行配置/调试适配器/测试命令与 `SETTINGS_PAGE_EP` 插件页继续可编辑/可保存。
 4. **顶栏与页脚交互**：右侧顶栏后退/前进历史、固定（pin，占位态切换）、侧栏显示/隐藏；底部左侧 `?` 帮助（占位提示）与消息区，右侧按钮按 `确定 / 取消 / 应用(A)` 排列；`应用` 无改动时禁用；Esc 先清搜索再关窗；`Ctrl+F8` 等既有动作不受影响。
@@ -61,7 +61,8 @@ P6.2 的设置 UI 是 `Dialog` 浮层内的三页列表（运行配置 / 调试�
 2. **P7.1 设置窗口与完整分类树** ✅：设置窗口选项/单实例（`TitleBar` 自绘深色标题栏）、`tree.rs`/`catalog*.rs`（213 静态节点 + 插件合并）、`sidebar.rs`/`chrome.rs`/`render.rs`/`content.rs`/`forms.rs`/`actions.rs`/`icons.rs`；迁移内置三页与插件页；新增 `titlebar-bg`/`link`/`link-hover` 令牌与 palette `blue-50`/`blue-100`，`row-selected-bg` 改 blue-50；提取 5 个 CLion 图标；搜索过滤与总览/占位渲染；测试覆盖窗口几何/标题栏/根列表/总览链接/历史/展开/侧栏/搜索/持久化/校验。
 3. **P7.2 交互细节** ✅：后退/前进、展开/折叠、侧栏切换、pin、帮助、`确定/取消/应用(A)`（Apply 禁用态）、dirty/error 树标记、Esc 先清搜索再关窗、单实例激活；新增 `settings_escape_clears_search_then_closes_window` 真实输入/Esc 测试与修改/错误标记断言。
 4. **P7.3 验收与文档** ✅：门禁全绿（平台 151 + 根包 256 = 407 passed）；实机验证与截图 `.scratch/p7-settings-*.png`；同步本文件、PLAN §1.4/§5、CONVENTIONS。
-5. **整合提交**：P7.1/P7.2 代码合为 `908a338`（`feat(keyide): 重做 CLion 式独立设置窗口与完整分类树/总览页`）；文档单独提交。
+5. **P7.4 设置入口菜单**（2026-12-17 用户追加）✅：齿轮按钮改为 `ToggleSettingsEntryMenuAction`，在 `Workspace` 上以 `deferred(anchored)` 弹出 CLion `SettingsEntryPointGroup` 菜单（含 SettingsSync 项与 `CustomizeMainToolbarGroup`，8 项 + 4 分隔线 + 首项预选 + 图标/快捷键/状态/子菜单箭头）；`设置…` 项才打开设置窗口，其余项关闭菜单并给占位通知；支持上下键/回车/Esc/外部点击/齿轮切换关闭。
+6. **整合提交**：P7.1/P7.2 代码合为 `908a338`；P7.4 代码提交 `229b404`；文档单独提交。
 
 ## 5. 风险与取舍
 
@@ -88,9 +89,20 @@ P6.2 的设置 UI 是 `Dialog` 浮层内的三页列表（运行配置 / 调试�
 - **保存**：沿用 P6.2 路径（RunRuntime / debug.adapter + DebugRuntime / test.command + TestRuntime），`settings` 生产代码无 `std::fs`；`apply_all` 返回契约不变，错误页切页 + 树错误红点。
 - **无头验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全绿；**平台 151 + 根包 256 = 407 passed**（设置 5 条：独立窗口几何/标题栏/根列表/总览链接/历史/侧栏/pin/帮助/单实例/取消；搜索过滤与空态；Apply 持久化与 runtime reload；校验切页/错误标记；真实输入 + Esc 两次行为）。静态 catalog 35、装配 47、键位 18、候选 32、窗口组 12 与面板计数均未漂移。
 - **实机验证**（临时工程含预置 `run.configurations` / `debug.adapter` / `test.command`，临时 `KEYIDE_CONFIG_DIR`，`.scratch/p7-settings-*.png`）：
-  - 标题栏齿轮 / 打开设置：窗口名与自绘标题栏均为 `设置 - keyide`，客户区 1040×700、深色标题栏（`p7-settings-window.png`）；版本控制总览显示说明与 12 个蓝色子页链接（`p7-settings-vcs.png`）；点击 Git 链接显示占位页（`p7-settings-placeholder.png`）。
+  - 标题栏齿轮 / 打开设置（P7.1 时一步直达；P7.4 起改为先弹菜单再点 `设置…`，见下）：窗口名与自绘标题栏均为 `设置 - keyide`，客户区 1040×700、深色标题栏（`p7-settings-window.png`）；版本控制总览显示说明与 12 个蓝色子页链接（`p7-settings-vcs.png`）；点击 Git 链接显示占位页（`p7-settings-placeholder.png`）。
   - 搜索框 Ctrl+V 粘贴 `调试`：树过滤为构建组/调试器分支，自动选中调试适配器，右侧显示已加载 `gdb --interpreter=dap` 表单（`p7-settings-search.png`）；Esc 清搜索留窗并保持选中（`p7-settings-esc-cleared.png`）；侧栏切换隐藏左侧栏（`p7-settings-sidebar-hidden.png`）；帮助显示页脚占位消息（`p7-settings-help.png`）。
   - 点击取消关闭设置窗口后主窗口可再次点齿轮打开；点击自绘标题栏关闭按钮可关闭设置窗口并恢复主窗交互。
+
+### P7.4 设置入口菜单（2026-12-17 完成）
+
+代码提交 `229b404`：新增 `src/settings_entry_menu/{mod,view,tests}.rs`、`ToggleSettingsEntryMenuAction`、`Workspace` 菜单实体与 `deferred(anchored)` 覆盖层；新增 3 个 CLion 图标 `runAnything_dark.svg`（`intellij.platform.icons.jar!expui/general/runAnything_dark.svg`）、`gearPlain_dark.svg`（`general/gearPlain_dark.svg`）、`statusDisabled_dark.svg`（`intellij.settingsSync.core.jar!icons/expui/statusDisabled_dark.svg`）；主题新增 `keyide.settings.menu-bg`（gray-30）与 `menu-border`（gray-40）。
+
+- **取证**：CLion 2026.3.1 `intellij.platform.ide.impl.jar!idea/PlatformActions.xml` 的 `SettingsEntryPointGroup`（`RunAnything` / sep / `ShowSettings` / `ShowPlugins` / sep / `ChangeLaf` / `ChangeKeymap` / `ChangeView`）；`intellij.settingsSync.core.jar!intellij.settingsSync.core.xml` 在 `ShowPlugins` 后插入 `SettingsSyncSeparator` + `SettingsSyncStatusAction`（`Backup and Sync…` + 右对齐弱化状态 `关闭`，`SettingsSyncBundle.status.action.settings.sync.is.off=关闭`）；`SettingsEntryPointAction.java:214-219` 在 `ActionPlaces.MAIN_TOOLBAR` 末尾追加分隔线与 `CustomizeMainToolbarGroup`（`自定义主工具栏` → 子菜单箭头）；`SettingsEntryPointGroup.java` 对非 `NoDots` 项补 `…`；`$default.xml` 中 `RunAnything` 为 `ctrl control`（显示 `Ctrl Ctrl`）、`ShowSettings` 为 `Ctrl+Alt+S`。菜单面板按 `Popup.background=popup-bg=gray-30`、`Popup.borderColor=popup-border=gray-40`、`*.selectionBackground=selection-bg-active=blue-50`、首项预选（`preselect=true`）。
+- **菜单内容（逐项对齐截图）**：200px 面板、圆角 8、4px 内边距、4px 项圆角、28px 行高、16px 图标槽；首项打开即选中（蓝底白字）。顺序：`运行任何内容…`（终端图标，右 `Ctrl Ctrl`）｜分隔线｜`设置…`（齿轮图标，右 `Ctrl+Alt+S`）｜`插件…`｜分隔线｜`Backup and Sync…`（禁用圆圈图标，右弱化 `关闭`）｜分隔线｜`主题…`｜`按键映射…`｜`视图模式…`｜分隔线｜`自定义主工具栏`（右 `>` 子菜单箭头）。共 8 项 + 4 分隔线，快捷键/状态/箭头与项均有 test id 与 aria-label。
+- **交互**：齿轮按钮改派发 `ToggleSettingsEntryMenuAction`（`ShowSettingsAction` 保留给 `Ctrl+Alt+S`/命令面板/菜单）；菜单渲染在 `Workspace` 最上层 `deferred(anchored().position(gear_left, titlebar_height + 2).snap_to_window_with_margin(8))`；打开时记录并聚焦菜单，关闭恢复原焦点；鼠标悬停/↑↓切换选中（跳过分隔线），Enter 激活，Esc 关闭，点击菜单外关闭（齿轮按钮区域内的按下忽略由齿轮动作切换，避免关闭后又被外部点击重开），再次点齿轮切换关闭；`设置…` 关闭菜单后调用 `settings::open`，其余 7 项关闭菜单并 `Notification::info("<项名>尚未接入（占位）")`。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全绿：**平台 151 + 根包 258 = 409 passed**（新增 2 条菜单测试：8 项顺序/标签/分隔线/快捷键/状态/箭头/首项选中/↓ 跳分隔线/Esc/外部点击关闭；占位项点击关闭并通知；更新设置集成测试为齿轮→菜单→`设置…` 两步并断言点齿轮不直接开窗、单实例再触发仍为两步）。静态 catalog 35、装配 47、键位 18、候选 32 不变。
+- **实机验证**（临时工程 + 临时 `KEYIDE_CONFIG_DIR`，`.scratch/p7-settings-menu*.png`）：点击主窗口齿轮，弹出与目标截图一致的菜单（`.scratch/p7-settings-menu.png`，局部 `.scratch/p7-settings-menu-crop.png`）；点击 `设置…` 后弹出 `设置 - keyide` 设置窗口；取消关闭设置窗后再次点齿轮打开菜单，再点齿轮菜单收起（`.scratch/p7-settings-menu-closed.png` 与打开态对比菜单区域变化）。
+- **边界**：`主题…`/`按键映射…`/`视图模式…`/`运行任何内容…`/`插件…`/`Backup and Sync…`/`自定义主工具栏` 仅关闭菜单并弹占位通知，不展开二级菜单（`自定义主工具栏` 保留右箭头）；菜单项图标/快捷键/状态为静态文案，不随系统主题列表/按键映射实际值动态变化；菜单宽度固定 200px 且吸附窗口边距 8px（不越出窗口边缘）。
 
 ### 已知边界（P7）
 
@@ -99,3 +111,4 @@ P6.2 的设置 UI 是 `Dialog` 浮层内的三页列表（运行配置 / 调试�
 - 设置窗口标题固定 `设置 - keyide`（目标截图口径），不随产品显示名变化；主窗口 CLion 参考品牌/标题栏保持冻结。
 - 搜索暂不接入 CLion SearchableOptions 内容命中高亮（Spotlight），仅按标题/说明/关键词/id 过滤与自动选中。
 - 设置窗口内容为即时渲染，未实现 IntelliJ 页面级延迟加载与 60 秒后台 reset；当前树规模下无感。
+- 设置入口菜单中除 `设置…` 外 7 项仅占位通知；`自定义主工具栏` 子菜单未展开，未随当前主题/按键映射生成动态条目标题；菜单面板宽度固定并吸附窗口内边缘。
