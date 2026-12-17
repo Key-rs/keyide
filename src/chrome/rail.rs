@@ -6,10 +6,10 @@
 //! 格子内容读**注册表** `plugin::Registry::rail`，不是"当前打开了哪些面板"——CLion 下组摆了 7 枚
 //! 按钮，底下同时打开的工具窗口并没有 7 块。
 //!
-//! 竖条**只有左右两条**：底部工具窗口的按钮排在左竖条末端，不是一条独立横条。依据是
-//! platform 源码 `ToolWindowPaneNewButtonManager.getStripeFor`
-//! （`BOTTOM -> if (isSplit) right else left`），并用 2026-12-14 的 CLion 截图实测复核：
-//! 左竖条 y768..1047 有 7 个按钮、间距 40，而底部工具窗口左侧没有横条。
+//! 竖条**只有左右两条**，不是一条独立横条：底部工具窗口主组的按钮排在左竖条末端，
+//! split 组（底部右半区）的按钮排在右竖条末端。依据是 platform 源码
+//! `ToolWindowPaneNewButtonManager.getStripeFor`
+//! （`BOTTOM -> if (isSplit) right else left`）。
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::Icon;
@@ -29,20 +29,26 @@ use crate::dock::{FocusToolWindow, locator, tool_windows};
 use crate::plugin::{PanelName, Registry};
 use crate::theme::{self, Stripe};
 
-/// 左竖条：上组是左侧工具窗口，下组是底部工具窗口。
+/// 左竖条：上组是左侧工具窗口（主组 + split 上下），下组是底部工具窗口主组。
 pub fn left_rail(area: &Entity<DockArea>, window: &Window, cx: &App) -> impl IntoElement {
     column(
         area,
         DockPlacement::Left,
-        Some(DockPlacement::Bottom),
+        Some((DockPlacement::Bottom, false)),
         window,
         cx,
     )
 }
 
-/// 右竖条：只有右侧工具窗口，全部顶对齐。
+/// 右竖条：上组是右侧工具窗口（主组 + split 上下），下组是底部工具窗口 split 组。
 pub fn right_rail(area: &Entity<DockArea>, window: &Window, cx: &App) -> impl IntoElement {
-    column(area, DockPlacement::Right, None, window, cx)
+    column(
+        area,
+        DockPlacement::Right,
+        Some((DockPlacement::Bottom, true)),
+        window,
+        cx,
+    )
 }
 
 /// 竖条盒自己的元素 id。渲染路径用不上，是给测试量盒宽留的落点
@@ -53,7 +59,7 @@ const RAIL_RIGHT_ID: &str = "keyide-rail-right";
 fn column(
     area: &Entity<DockArea>,
     top: DockPlacement,
-    bottom: Option<DockPlacement>,
+    bottom: Option<(DockPlacement, bool)>,
     window: &Window,
     cx: &App,
 ) -> impl IntoElement {
@@ -61,12 +67,13 @@ fn column(
     let state = area.read(cx);
     let strip = div().h_full().flex().flex_col();
 
-    let top_section = section(area, top, slots_in(cx, top), rail, state, window, cx).flex_1();
+    let top_section = section(area, top, None, slots_in(cx, top), rail, state, window, cx).flex_1();
     let strip = match bottom {
-        Some(bottom) => strip.child(top_section).child(section(
+        Some((bottom, fixed_split)) => strip.child(top_section).child(section(
             area,
             bottom,
-            slots_in(cx, bottom),
+            Some(fixed_split),
+            slots_in_group(cx, bottom, fixed_split),
             rail,
             state,
             window,
@@ -128,15 +135,37 @@ fn slots_in(cx: &App, anchor: DockPlacement) -> Vec<Slot> {
     slots_from(tool_windows::rail_slots(cx, anchor))
 }
 
+fn slots_in_group(cx: &App, anchor: DockPlacement, is_split: bool) -> Vec<Slot> {
+    slots_in_group_from(tool_windows::rail_slots(cx, anchor), is_split)
+}
+
+fn slots_in_group_from(
+    entries: impl IntoIterator<Item = (PanelName, bool)>,
+    is_split: bool,
+) -> Vec<Slot> {
+    entries
+        .into_iter()
+        .filter(|(_, split)| *split == is_split)
+        .map(|(name, _)| Slot::Panel(name))
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
-fn drop_indicator_offset(slots: &[Slot], rail: &Stripe, target: dnd::DropTarget) -> Pixels {
+fn drop_indicator_offset(
+    slots: &[Slot],
+    rail: &Stripe,
+    target: dnd::DropTarget,
+    fixed_split: Option<bool>,
+) -> Pixels {
     let mut y = px(0.);
-    let mut in_split = false;
+    let mut in_split = fixed_split.unwrap_or(false);
     let mut index = 0usize;
     for slot in slots {
         match slot {
             Slot::Separator => {
-                in_split = true;
+                if fixed_split.is_none() {
+                    in_split = true;
+                }
                 y += rail.separator_box_height;
             }
             Slot::Panel(_) => {
@@ -157,17 +186,25 @@ fn drop_indicator_offset(slots: &[Slot], rail: &Stripe, target: dnd::DropTarget)
 fn section(
     area: &Entity<DockArea>,
     anchor: DockPlacement,
+    fixed_split: Option<bool>,
     slots: Vec<Slot>,
     rail: &Stripe,
     state: &DockArea,
     window: &Window,
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
+    let matches_target = move |target: dnd::DropTarget| {
+        target.anchor == anchor && fixed_split.is_none_or(|fixed| target.is_split == fixed)
+    };
     let drop_target = dnd::feedback(cx).and_then(|(target, _)| {
-        (target.anchor == anchor).then_some((target, drop_indicator_offset(&slots, rail, target)))
+        matches_target(target).then_some((
+            target,
+            drop_indicator_offset(&slots, rail, target, fixed_split),
+        ))
     });
+    let section_ix = anchor as usize * 2 + usize::from(fixed_split == Some(true));
     let mut section = div()
-        .id(("rail-section", anchor as usize))
+        .id(("rail-section", section_ix))
         .relative()
         .flex()
         .flex_col();
@@ -184,7 +221,7 @@ fn section(
     if let Some((_target, top)) = drop_target {
         section = section.child(
             div()
-                .id(("rail-drop-indicator", anchor as usize))
+                .id(("rail-drop-indicator", section_ix))
                 .test_support()
                 .absolute()
                 .left_0()
@@ -197,15 +234,30 @@ fn section(
     let drop_area = area.clone();
     section
         .on_drag_move::<ToolWindowDrag>(move |drag, _window, cx| {
-            dnd::update_rail_feedback(cx, anchor, drag.bounds, drag.event.position);
+            dnd::update_rail_section_feedback(
+                cx,
+                anchor,
+                fixed_split,
+                drag.bounds,
+                drag.event.position,
+            );
         })
         .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
             let target = dnd::feedback(cx)
                 .map(|(target, _)| target)
-                .unwrap_or(dnd::DropTarget {
-                    anchor,
-                    is_split: false,
-                    order: 0,
+                .filter(|target| matches_target(*target))
+                .unwrap_or_else(|| {
+                    let is_split = fixed_split.unwrap_or(false);
+                    let order = if fixed_split.is_some() {
+                        tool_windows::group_entries(cx, anchor, is_split).len() as u32
+                    } else {
+                        0
+                    };
+                    dnd::DropTarget {
+                        anchor,
+                        is_split,
+                        order,
+                    }
                 });
             dnd::commit_move(&drop_area, drag.name, target, window, cx);
         })
@@ -429,6 +481,30 @@ mod tests {
                 Slot::Separator,
                 Slot::Panel(PanelName("structure")),
             ]
+        );
+    }
+
+    #[test]
+    fn bottom_primary_and_split_buttons_go_to_opposite_stripes() {
+        let entries = vec![
+            (PanelName("build"), false),
+            (PanelName("database"), true),
+            (PanelName("terminal"), false),
+            (PanelName("problems"), false),
+        ];
+        assert_eq!(
+            slots_in_group_from(entries.clone(), false),
+            [
+                Slot::Panel(PanelName("build")),
+                Slot::Panel(PanelName("terminal")),
+                Slot::Panel(PanelName("problems")),
+            ],
+            "底部主组按钮在左竖条末端"
+        );
+        assert_eq!(
+            slots_in_group_from(entries, true),
+            [Slot::Panel(PanelName("database"))],
+            "底部 split 组按钮在右竖条末端"
         );
     }
 

@@ -131,9 +131,10 @@ fn drag_feedback_ignores_regions_not_under_the_pointer(cx: &mut TestAppContext) 
     // 全局调用，但它必须因为指针不在自身 bounds 内而忽略本次更新。
     cx.update(|cx| {
         assert_eq!(
-            update_rail_feedback(
+            update_rail_section_feedback(
                 cx,
                 DockPlacement::Right,
+                None,
                 right_rail,
                 Point::new(px(200.), px(200.))
             ),
@@ -144,9 +145,10 @@ fn drag_feedback_ignores_regions_not_under_the_pointer(cx: &mut TestAppContext) 
             Some(left_target),
             "源竖条不能覆盖指针下左侧目标"
         );
-        let hit = update_rail_feedback(
+        let hit = update_rail_section_feedback(
             cx,
             DockPlacement::Right,
+            None,
             right_rail,
             Point::new(px(1363.), px(200.)),
         )
