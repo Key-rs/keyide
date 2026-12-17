@@ -7,11 +7,13 @@
 
 pub mod application;
 pub mod bus;
+pub mod debugger;
 pub mod disposer;
 pub mod document;
 pub mod execution;
 pub mod extensions;
 pub mod external_system;
+pub mod json_transport;
 pub mod language;
 pub mod paths;
 pub mod plugin;
@@ -24,6 +26,11 @@ pub mod test_runner;
 pub mod vfs;
 
 pub use application::{Application, Project, ProjectError};
+pub use debugger::{
+    Breakpoint, DapClient, DapServer, DebugAdapterConfig, DebugError, DebugEvent, DebugEventStream,
+    DebugFuture, DebugLaunchConfig, Scope, SourceBreakpoint, StackFrame, StoppedEvent, ThreadInfo,
+    Variable,
+};
 pub use disposer::{Disposable, Disposer};
 pub use document::{Document, DocumentError};
 pub use execution::{
