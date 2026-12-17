@@ -3,6 +3,7 @@ mod app;
 mod chrome;
 mod debug;
 mod debug_actions;
+mod debug_log;
 mod dock;
 mod editor_session;
 mod file_tree;
@@ -31,6 +32,7 @@ mod workspace_session;
 use gpui_kit::{AppContext as _, TaskExt as _, application, open_window};
 
 fn main() {
+    debug_log::startup();
     // 首个 CLI 参数作为初始文件夹；不传时由 app::launch 依次回退 env / 上次文件夹 / 当前目录。
     let cli_folder = std::env::args_os().nth(1).map(std::path::PathBuf::from);
     // 竖条图标不再走组件的 Lucide 资产目录：它们是从 CLion 安装包逐字节提取的 SVG，

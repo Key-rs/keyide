@@ -6,7 +6,7 @@
 //! 查不到的名字在这里一律当作"不存在"。
 
 use gpui_kit::component::dock::{DockArea, DockPlacement, NodeId, PaneRef, PanelId};
-use gpui_kit::{App, Context, ReadGlobal as _, Window};
+use gpui_kit::{App, Context, Focusable as _, ReadGlobal as _, Window};
 
 use crate::dock::panels;
 use crate::dock::tool_windows;
@@ -84,6 +84,13 @@ pub fn reveal(
     };
     let is_split = tool_windows::is_split(cx, &registry, name);
     tool_windows::show_in_group(&registry, placement, is_split, name, cx);
+    crate::debug_log!(
+        "reveal name={} anchor={:?} split={} open_before={}",
+        name.0,
+        placement,
+        is_split,
+        area.is_dock_open(placement)
+    );
     if placement != DockPlacement::Center && !area.is_dock_open(placement) {
         area.toggle_dock(placement, window, cx);
     }
@@ -100,14 +107,28 @@ pub fn reveal(
         }
     }
     area.refresh_panels(window, cx);
+    crate::debug_log!(
+        "reveal done name={} open_after={}",
+        name.0,
+        placement == DockPlacement::Center || area.is_dock_open(placement)
+    );
     cx.notify();
 }
 
 /// 隐藏工具窗口，保留它在布局树里的位置和竖条按钮；再次点竖条即可恢复。
 /// 该边已经没有任何可见工具窗时关闭 dock，让中间区域填满剩余空间。
 pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut Context<DockArea>) {
+    let was_focused = is_focused(area, name, window, cx);
     let placement = tool_windows::anchor_of(cx, Registry::global(cx), name);
+    crate::debug_log!(
+        "hide name={} anchor={:?} focused={} open_before={}",
+        name.0,
+        placement,
+        was_focused,
+        placement.is_some_and(|placement| area.is_dock_open(placement))
+    );
     tool_windows::set_hidden(name, true, cx);
+    let mut fallback_focus = None;
     if let Some((_node, panels, _active)) = group_node(area, name, cx) {
         let fallback = panels
             .iter()
@@ -115,6 +136,7 @@ pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut 
             .find(|id| area.panel(*id).is_some_and(|panel| panel.visible(cx)));
         if let Some(id) = fallback {
             area.select_panel(id, window, cx);
+            fallback_focus = Some(id);
         }
     }
     if let Some(placement) = placement
@@ -125,7 +147,32 @@ pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut 
         area.toggle_dock(placement, window, cx);
     }
     area.refresh_panels(window, cx);
+    if was_focused {
+        let next = fallback_focus
+            .and_then(|id| area.panel(id))
+            .map(|panel| panel.focus_handle(cx));
+        if let Some(handle) = next {
+            window.focus(&handle, cx);
+        } else {
+            window.focus(&area.focus_handle(cx), cx);
+        }
+    }
+    crate::debug_log!(
+        "hide done name={} open_after={} focused={}",
+        name.0,
+        placement.is_some_and(|placement| {
+            placement == DockPlacement::Center || area.is_dock_open(placement)
+        }),
+        focus_summary(window, cx)
+    );
     cx.notify();
+}
+
+fn focus_summary(window: &Window, cx: &App) -> String {
+    match window.focused(cx) {
+        Some(handle) => format!("{handle:?} rendered={}", handle.is_rendered(window)),
+        None => "none".to_string(),
+    }
 }
 
 fn panel_name(area: &DockArea, id: PanelId, cx: &App) -> Option<&'static str> {

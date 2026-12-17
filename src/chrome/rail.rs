@@ -319,6 +319,12 @@ fn cell(
                     .selected(shown)
                     .text_color(fg)
                     .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                        if crate::debug_log::enabled() {
+                            let focused = window.focused(cx).map(|handle| {
+                                format!("{handle:?} rendered={}", handle.is_rendered(window))
+                            });
+                            crate::debug_log!("rail click name={} focused={focused:?}", name.0);
+                        }
                         window.dispatch_action(Box::new(FocusToolWindow(name)), cx);
                     }),
             ),

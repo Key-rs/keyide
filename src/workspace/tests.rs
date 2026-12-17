@@ -44,7 +44,7 @@ fn the_workspace_enables_the_spanning_bottom_dock(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&base).ok();
 }
 
-fn open_fresh_workspace(
+pub(super) fn open_fresh_workspace(
     cx: &mut TestAppContext,
     tag: &str,
 ) -> (
@@ -78,90 +78,6 @@ fn open_fresh_workspace(
     })
     .expect("渲染主窗口");
     (handle, view, base)
-}
-
-#[gpui_kit::test]
-fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
-    cx: &mut TestAppContext,
-) {
-    use crate::dock::locator;
-    use crate::dock::tool_windows::is_visible;
-    use crate::plugin::PanelName;
-
-    let (handle, view, base) = open_fresh_workspace(cx, "hide-reveal-refresh");
-    let left = cx.read(|cx| view.read(cx).dock_area.clone());
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(
-            window.try_find(("tree-row", 0usize)).is_some(),
-            "初始项目树应已渲染"
-        );
-        left.update(cx, |area, cx| {
-            locator::hide(area, PanelName("structure"), window, cx);
-        });
-        window.render_frame(cx);
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(
-            window.try_find(("tree-row", 0usize)).is_some(),
-            "隐藏结构后项目树仍在"
-        );
-    })
-    .unwrap();
-
-    let left = cx.read(|cx| view.read(cx).dock_area.clone());
-    cx.update_window(handle, |_, window, cx| {
-        left.update(cx, |area, cx| {
-            locator::hide(area, PanelName("project"), window, cx);
-        });
-        window.render_frame(cx);
-    })
-    .unwrap();
-    cx.read(|cx| {
-        assert!(
-            !view
-                .read(cx)
-                .dock_area
-                .read(cx)
-                .is_dock_open(gpui_kit::component::dock::DockPlacement::Left),
-            "左栏全部隐藏后应关闭 dock 让中间区域填满"
-        );
-        assert!(!is_visible(cx, PanelName("project")));
-    });
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(
-            window.try_find(("tree-row", 0usize)).is_none(),
-            "隐藏的项目树不应残留在渲染帧里"
-        );
-    })
-    .unwrap();
-
-    let left = cx.read(|cx| view.read(cx).dock_area.clone());
-    cx.update_window(handle, |_, window, cx| {
-        left.update(cx, |area, cx| {
-            locator::reveal(area, PanelName("project"), window, cx);
-        });
-        window.render_frame(cx);
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(
-            window.try_find(("tree-row", 0usize)).is_some(),
-            "再次显示项目后树必须重绘且可交互"
-        );
-    })
-    .unwrap();
-    cx.read(|cx| {
-        let area = view.read(cx).dock_area.read(cx);
-        assert!(area.is_dock_open(gpui_kit::component::dock::DockPlacement::Left));
-        assert!(is_visible(cx, PanelName("project")));
-        assert!(locator::is_shown(area, PanelName("project"), cx));
-    });
-    std::fs::remove_dir_all(&base).ok();
 }
 
 #[gpui_kit::test]

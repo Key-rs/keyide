@@ -156,6 +156,16 @@ impl Workspace {
             window,
             |this, dock_area, event: &DockEvent, window, cx| {
                 if matches!(event, DockEvent::LayoutChanged) {
+                    if crate::debug_log::enabled() {
+                        let area = dock_area.read(cx);
+                        crate::debug_log!(
+                            "layout changed left_open={} bottom_open={} right_open={} bounds={:?}",
+                            area.is_dock_open(gpui_kit::component::dock::DockPlacement::Left),
+                            area.is_dock_open(gpui_kit::component::dock::DockPlacement::Bottom),
+                            area.is_dock_open(gpui_kit::component::dock::DockPlacement::Right),
+                            area.bounds()
+                        );
+                    }
                     this.schedule_save(dock_area, window, cx);
                     // 竖条按钮的选中态要看侧栏实际开合与当前标签，布局一变就得重画。
                     cx.notify();
@@ -359,7 +369,14 @@ impl Workspace {
         }
         let decision = {
             let area = self.dock_area.read(cx);
-            dock::click_semantics(locator::is_shown(area, name, cx))
+            let shown = locator::is_shown(area, name, cx);
+            crate::debug_log!(
+                "FocusToolWindow name={} shown={} focused={:?}",
+                name.0,
+                shown,
+                window.focused(cx).map(|handle| format!("{handle:?}"))
+            );
+            dock::click_semantics(shown)
         };
         self.dock_area.update(cx, |area, cx| match decision {
             dock::Click::Hide => locator::hide(area, name, window, cx),
@@ -850,3 +867,5 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tool_window_tests;
