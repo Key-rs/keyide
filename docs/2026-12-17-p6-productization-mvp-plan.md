@@ -1,7 +1,7 @@
 # P6 产品化 MVP 切片计划
 
 日期：2026-12-17
-状态：进行中（P6.0–P6.3 已完成；范围/验收以 PLAN §1 为准）
+状态：进行中（P6.0–P6.4 已完成；范围/验收以 PLAN §1 为准）
 
 ## 1. 目标与验收
 
@@ -84,4 +84,18 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
 - **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**平台 151 + 根包 249 = 400 passed**。实机 `gdb-demo`（预置 `debug.breakpoints` demo.c:12）打开 `demo.c` 即在第 12 行行号左侧显示红色 gutter 标记；点击调试按钮后 Debug 面板显示红色断点行（带 × 移除按钮）、GDB 17.2 仍按 `demo.c:12` 命中并显示 `x=2 y=3 result=5`，见 `.scratch/p6-gutter-before.png`、`.scratch/p6-gutter-debug.png`。
 - **缺口登记**：编辑器 gutter 左键回调未由 gpui-kit 暴露，暂不支持点击 gutter 切换断点；后续若库开放回调或允许自定义 gutter hitbox 再补。
 
-### P6.4–P6.5（待做）
+### P6.4 终端真进程（2026-12-17 完成）
+
+- **终端运行时**：新增 `src/terminal_runtime/`（`mod.rs` 334 行、`tests.rs` 164 行），`TerminalRuntime` 存入 `WorkspaceSession` 并在 `app::install_project` / `Workspace::switch_folder` 随工程切换 `open_project`。不引入 PTY/VT 依赖，做行模式命令会话：
+  - `open_project` 结束旧命令（drop `ProcessHandle` 即 kill）、清空控制台、cwd 重置为工程根目录并写行模式说明；
+  - `submit` 空行忽略；`cd`/`clear`/`cls` 为会话内建：`clear`/`cls` 清空控制台，`cd` 处理无参回根目录、绝对/相对路径、成对引号与 `.`/`..` 词法规范化，经平台 `LocalFileSystem.is_dir` 校验目录存在后切换 cwd 并把状态复位 Idle；
+  - 其他非空行在单命令串行约束下经系统 shell 启动真实子进程：Windows 用 `COMSPEC`/`cmd.exe /C <line>`，其他用 `SHELL`/`sh -c <line>`，工作目录为会话 cwd，stdin 为 null；复用平台 `execution::spawn_process` 的 dedicated stdout/stderr/wait 管线与 `ProcessEventStream`，输出写入 `ConsoleBuffer`（stdout/stderr/system 分色）；
+  - `TerminalStatus`：`Idle` / `Running { command, pid }` / `Exited { command, code }` / `Stopped { command }` / `Failed { message }`；运行中再次提交会写系统行并返回错误；`stop` 请求后写“正在停止命令…”，等 `Exited` 到达按 `stop_requested` 落 `Stopped` 并写“命令已停止”，正常退出写 `命令结束 · 退出码 N`/`命令结束 · 无退出码`；
+  - 无 cwd 或启动失败写可见系统行并落 `Failed`；测试辅助 `test_begin_command`/`test_process_event` 注入状态，不在 `#[gpui_kit::test]` 里等待真实阻塞进程/管道 IO。
+- **Terminal 面板**：新增 `src/dock/terminal.rs`（272 行）与 `tests.rs`（132 行），`Terminal` 插件改用 `terminal_factory` 并更新提示文案。面板观察 `TerminalRuntime`：顶部状态行（`terminal-status`，显示就绪 cwd / 运行中命令与 PID / 已结束退出码 / 已停止 / 失败），运行中右侧显示 `terminal-stop` 停止按钮；中部输出区显示最近 200 行并按 stdout/stderr/system 分色；底部 `terminal-input-row` 用 gpui-kit `InputState` 承载命令输入，回调和回车 `InputEvent::PressEnter` 提交，成功后清空并重聚焦、失败（运行中/cd 失败/启动失败）保留输入；根布局沿用现有 Tree 行高/内缩/前景色与面板默认布局，不新增主题令牌。
+- **工厂签名**：`plugin::PanelFactory` 改为 `Fn(&mut Window, &mut App)`（与 gpui-kit `register_panel` 已有 `window` 参数对齐），`panels::handle`/`layout::group`/`locator::reveal`/测试夹具同步传入窗口；其他既有面板工厂闭包忽略窗口，行为不变。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**平台 151 + 根包 255 = 406 passed**（新增 6 条终端单测：平台 shell 封装与 cwd；内建 cd/clear/空行；忙态拒绝与缺失 cwd；进程事件分色与 Exited/Stopped/重开工程；面板状态与停止按钮点击；点击输入框回车驱动内建 `cd` 并清空输入，连续 `cd sub`/`cd ..` 验证 Enter 接线）。默认 CLion 外观/布局/面板计数不变。
+- **实机验证**（`terminal-demo` 工程）：`Alt+F12` 显示终端面板；输入 `echo hello-terminal` 回车，输出 `hello-terminal`、状态 `echo hello-terminal 已结束 · 退出码 0`、`命令结束 · 退出码 0`；`exit /b 3` 显示退出码 3；`echo oops 1>&2` 的 `oops` 走 stderr 警告色；`cd sub` 更新 cwd 与提示符；`for /l %i in (1,1,999999999) do @rem` 运行中显示状态 `正在运行 …（PID …）` 与“停止”按钮，点击后状态 `… 已停止`、输出 `正在停止命令…`/`命令已停止`，系统进程已退出。截图：`.scratch/p6-terminal-output.png`、`p6-terminal-exit3.png`、`p6-terminal-running.png`、`p6-terminal-stopped.png`。
+- **边界**：行模式终端不是完整交互式终端——不解析 ANSI/VT 转义，不提供交互 stdin，同一时间只运行一条命令，无历史/补全/多标签；shell 自身不保持跨命令状态（仅内建 `cd` 维护 cwd）；`stop` 只 kill 直接子 shell，Windows 孙进程树与 Job Object/真正 PTY 留后续。
+
+### P6.5（待做）
