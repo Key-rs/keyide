@@ -73,6 +73,14 @@
 - **拖拽收尾**：左/右竖条顶层 section 撑满高度（`flex_1`），整条竖条都可作为落点；竖条 drop 指示按目标组/插入顺序计算精确 Y 偏移（含分隔线高度）；`chrome.rs` 面板 drop 高亮与 `dnd::tooltip` 保留。
 - **验证**：实机点击项目树后左竖条项目图标显示 `#3871E1` 聚焦蓝块（`.scratch/p84c-main.png`）；新增 reset action 的 workspace 无头回归（拖走结构后恢复默认布局回到左侧 split）；门禁全绿：**平台 151 + 根包 273 = 424 passed**。
 
+## 2.6 空编辑区快捷键提示
+
+- **来源**：参考图 `pasted-image-7.png`（1773×1005，背景 `#191A1C`）+ 平台 `EditorEmptyTextPainter.java` / `DefaultEditorEmptyTextProvider.kt`；用户确认只做展示，六行快捷键动作可后续再接。
+- **文案与配色**：`EditorPanel::render` 在 `active_editor` 为空时于 `editor-content` 内渲染 `editor-empty-hint` 提示块：`随处搜索 Shift Shift` / `项目视图 Alt+1` / `转到文件 Ctrl+Shift+N` / `最近的文件 Ctrl+E` / `导航栏 Alt+Home` / `将文件拖放到此处以打开`。动作文案色 `Label.infoForeground` → `text-secondary = gray-80 #73767C`（参考图像素核心值 RGB 115,118,124）；快捷键色 `Shortcut.foreground` → `text-muted = gray-100 #9FA2A8`（核心值 159,162,168）。
+- **令牌与几何**：`theme` 新增 `keyide.editor.empty-hint-font-size=16`（`JBUI.Fonts.label(16f)`）、`empty-hint-line-pitch=39`（`withLineSpacing(1.8f)`；参考图六行行顶 y360/400/438/477/517/555，间隔恒 39）、`empty-hint-gap=8`（动作与快捷键两空格）、`empty-hint-baseline-lift=24`（GPUI 行盒基线折回 0.375 锚点）、`empty-hint-label-foreground`、`empty-hint-shortcut-foreground`；`Editor` 结构、`KEYS` 守卫、夹具与主题测试同步。
+- **定位**：提示块绝对定位铺满内容区宽度、水平居中；首行基线取内容高度 × `EditorEmptyTextPainter.heightRatio()` 0.375（参考图首行墨顶 360/1005 = 35.8%，实机 1384×992 窗口六行墨顶 y276/316/354/393/433/471，比例/行距与参考图逐项一致）。
+- **验证**：新增无头测试 `the_empty_editor_shows_the_six_centered_shortcut_hints`（六行存在、行高/行距/左对齐符合令牌，打开文件后提示隐藏）；实机截图 `.scratch/empty-hint-live.png`；门禁全绿 **平台 151 + 根包 280 = 431 passed**。
+
 ## 3. 验收口径
 
 - 主窗口默认布局（无工程配置）出现：`#26282C` 窗口底 + 4px 缝 + 10px 圆角面板；左/右/底 dock 与中心编辑区均无方角漏出。
@@ -92,5 +100,5 @@
    - **图标快速连点后失效 + 底部栏隐藏后点不开 + 隐藏工具窗留下大块空白**：三个叠加原因——① `Panel::visible` 依赖外部状态，切换可见性后若 `active_ix` 未变，`select_panel` 不会通知 TabGroup，分组不重绘；② 隐藏某边最后一块工具窗后 dock 仍保持打开占位；③ `reveal` 会把焦点移到面板，面板被隐藏/关闭后该 `FocusHandle` 脱离渲染帧但仍是 `window.focus`，竖条按钮 `on_click` 调 `Window::dispatch_action` 时查不到可派发节点而静默丢动作，所以快速连点几次或隐藏底栏/结构后永远点不开。修复：gpui-kit 新增 `DockArea::refresh_panels`（本地提交 `4c00c1dc`，PR #4852 分支）重新同步分组与约束；`locator::reveal/hide` 改后调用它；`locator::hide` 在该边 `is_empty` 时 `toggle_dock` 关闭 dock 释放空间，并在隐藏前若焦点在该面板内则恢复到可见 fallback 面板或 `DockArea` 焦点句柄；`Workspace::new` 调 `DockSkin::set_collapsed_tab_bar_visible(false)` 让关闭的底栏不保留 29px 折叠条。诊断：新增 `src/debug_log.rs`，`KEYIDE_DEBUG=1` 时把竖条点击（含当前焦点是否仍在渲染帧）、`FocusToolWindow` 到达、`reveal/hide` 前后焦点与布局变化写 stderr 和 `<config>/debug.log`（`KEYIDE_DEBUG_LOG` 可覆盖路径）。回归：`rapid_repeated_tool_window_toggles_keep_working` 连续 8 轮交替开关结构/底栏并断言焦点始终在渲染帧内；`hiding_and_revealing...` 断言隐藏结构仍显示项目树、隐藏项目/底栏后 dock 关闭、树行消失且中心编辑区吃掉空出的宽高、重新显示后恢复；实机 10 次快速连点结构与底栏均保持交替，header `−` 隐藏底部栏后可正常从竖条重开（日志逐次命中 `rail click`/`FocusToolWindow`/`hide|reveal done`）。门禁全绿 **平台 151 + 根包 277 = 428 passed**。
    - **拖动/换位几次后再次失效 + 拖空侧栏留白（2026-12-17 用户反馈）**：`layout::rebuild` 每次拖放都调用 `panels::handle` 重新创建所有分组面板实体，原聚焦面板（如项目树）被销毁后其 `FocusHandle` 脱离渲染帧，之后竖条点击的 `Window::dispatch_action` 再次被静默丢弃；同时把某侧最后一块可见工具窗拖走后该侧 dock 仍保持打开并留下空面板。修复：`layout.rs` 新增 `collect_views`/`view_for`，`apply_default`/`rebuild` 按名字复用已有 `Arc<dyn BasePanelView>`（保留焦点句柄与面板内部状态）；`locator::focused_tool_window`/`refocus_if_hidden` 在原聚焦面板被换位隐藏时把焦点交回 `DockArea` 句柄；`rebuild` 末尾对 `is_empty` 的侧栏调用 `toggle_dock` 关闭释放空间；诊断日志补充 `commit move`、`focus fallback after layout change`、`rebuild closes empty dock`。回归新增：拖拽后 project 面板 id 不变、焦点仍在渲染帧、后续 `FocusToolWindow(build)` 正常派发；拖动结构覆盖右侧聚焦的 targets 后焦点交回停靠区且竖条动作正常；把左栏最后可见面板拖走后左 dock 关闭。实机验证：点击项目树聚焦 → 拖结构到右侧 → 底栏开关 → 拖项目到右侧关闭空左栏 → 底栏仍可反复开关。门禁全绿 **平台 151 + 根包 279 = 430 passed**。
 5. **左边缘竖条与面板分组**：CLion 左侧为独立工具窗口（每枚竖条按钮一个工具窗，Project 单独标题、`⋯`）；keyide 将 `项目/结构/提交/拉取请求` 塞进同一标签组。另缺 CLion 的运行/调试/Coverage 等占位工具窗及激活焦点蓝底区分（当前选中格仅按“可见”高亮）。
-6. **编辑区/占位**：无文件打开时中心区完全空白；CLion 有编辑区标签条（`main.rs`/`test`）或 AI 聊天面板（本阶段不属于平台 UI 范围，不做 AI 会话功能）。
+6. **编辑区/占位**：✅ 无文件打开时的居中六行快捷键提示已按 CLion `EditorEmptyTextPainter` 补齐（见 §2.6）；提示仅做展示，快捷键动作未接入（用户明确功能可后续再做）。CLion 有编辑区标签条（`main.rs`/`test`）或 AI 聊天面板（本阶段不属于平台 UI 范围，不做 AI 会话功能）。
 7. **占位内容**：`目标` 面板的 CMake 提示、构建面板占位、以及 AI/数据库/Python/Rust 等未实现工具窗仍为占位/未呈现；后续按“未实现可占位”补壳层。

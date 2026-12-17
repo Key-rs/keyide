@@ -112,7 +112,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
               ├─ run.rs          真实 Run 面板（P5）：观察 `RunRuntime` 显示活动配置名/状态/退出码与控制台输出行（stdout/stderr/system 分色）。
               ├─ terminal.rs     真实 Terminal 面板（P6.4/P8.1）：观察 `TerminalRuntime` 显示就绪 cwd/运行 PID/退出码/停止状态、控制台输出行（stdout/stderr/system 分色）与底部命令输入行（gpui-kit `InputState`）；JetBrains Mono 13px、31 高状态行 + gray-50 分隔、20 高输出行、无边框透明输入行 + `cwd>` 提示、整行点击聚焦；运行中显示 `terminal-stop` 停止按钮；回车提交当前行。
               ├─ debug.rs        真实 Debug 面板（P5/P6.3）：观察 `DebugRuntime` 显示调试状态/断点列表/线程栈帧/作用域与变量/输出；断点行红色圆点、点击 `jump_to_location` 打开源码定位断点行，行尾 × 调 `DebugRuntime::remove_breakpoint` 并重绘。
-              ├─ editor.rs       真实编辑区面板：标签条 + `EditorPanel`；P6.3 观察 `DebugRuntime` 与活动标签变化，驱动 `EditorSession::apply_breakpoint_marks` 在编辑器 gutter 绘制红色断点标记（`GutterDecorationCollection`）。
+              ├─ editor.rs       真实编辑区面板：标签条 + `EditorPanel`；P6.3 观察 `DebugRuntime` 与活动标签变化，驱动 `EditorSession::apply_breakpoint_marks` 在编辑器 gutter 绘制红色断点标记（`GutterDecorationCollection`）；无标签时按 `EditorEmptyTextPainter` 渲染居中的六行快捷键提示（`editor-empty-hint`，令牌 `keyide.editor.empty-hint-*`，仅展示不接动作）。
               ├─ commit.rs       真实 Commit 面板（P5）：观察 `VcsRuntime` 显示提供者/分支/变更列表，选中行发 `ShowDiffAction` 并触发 `select_file`。
               ├─ diff.rs         真实 Diff 面板（P5）：观察 `VcsRuntime` 渲染选中文件 `UnifiedDiff`（文件/hunk/上下文/增删行分色）。
               ├─ locator.rs      按实时布局反查 panel_name → PanelId / 所属标签组；reveal 隐藏同组其他工具窗并 select+refresh_panels，hide 仅隐藏保留竖条按钮、该边全空时关闭 dock 并 refresh_panels；若焦点在被隐藏面板内则把焦点移回可见 fallback/停靠区，避免 Window::dispatch_action 因焦点句柄脱离渲染帧而丢失后续点击动作；`focused_tool_window`/`refocus_if_hidden` 在拖拽重建布局后保护焦点。
