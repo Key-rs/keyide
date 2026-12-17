@@ -98,7 +98,7 @@ CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 �
 
 ### 1.4 里程碑与切片顺序（P 系列）
 
-每个 P 开始前出 `docs/YYYY-MM-DD-p-slice-plan.md` 细化子切片与改动面；P1–P5 均已完成（P5 于 2026-12-17 完成，记录见 §5 与 `docs/2026-12-17-p5-run-debug-vcs-product-plan.md`）；P6 产品化 MVP 已完成（2026-12-17，记录见 §5 与 `docs/2026-12-17-p6-productization-mvp-plan.md`），后续阶段开工前仍按此流程。
+每个 P 开始前出 `docs/YYYY-MM-DD-p-slice-plan.md` 细化子切片与改动面；P1–P5 均已完成（P5 于 2026-12-17 完成，记录见 §5 与 `docs/2026-12-17-p5-run-debug-vcs-product-plan.md`）；P6 产品化 MVP 已完成（2026-12-17，记录见 §5 与 `docs/2026-12-17-p6-productization-mvp-plan.md`）；P7 设置系统进行中（计划见 `docs/2026-12-17-p7-settings-system-plan.md`），后续阶段开工前仍按此流程。
 
 | 阶段 | 内容 | 验收（做到什么算完） | 不做 |
 | --- | --- | --- | --- |
@@ -109,6 +109,7 @@ CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 �
 | **P4 工程模型扩展 + 构建导入（CMake 优先）** ✅ 2026-12-17 | 完善 Module/源码根/依赖库/SDK 模型与 External System 导入接口；CMake 插件导入工程/目标并产出 `compile_commands.json` 喂 clangd；Project View 按工程模型组织；工程级设置 | 打开真实 CMake 工程：Module/目标/源文件识别正确；clangd 使用生成的编译数据库工作；工程配置持久化；不改核心换一个非 CMake 项目也能打开 | 完整 CMake 语法模型、Gradle/Maven（后续插件） |
 | **P5 运行/调试/测试 + VCS + 第二产品验证** ✅ 2026-12-17 | Run Configuration/Execution/Console 框架 + 进程管理；DAP 调试适配器接入（断点/栈/变量/单步）；Test Runner 框架；VCS 抽象 + Git 插件 + 差异/合并；产品包/主题边界；发布前再做去 CLion 化、示例 IDE 品牌化 | 一例真实工程可配置运行、控制台输出、断点调试；Git 状态/变更/差异；第二个最小 IDE 产品不改核心即可组装；发布前替换 CLion 品牌资产 | 插件市场/热加载/远程协作/远程开发 |
 | **P6 产品化 MVP** ✅ 2026-12-17 | 把已打通能力收成产品主路径（外观继续冻结）：Test Runner 产品化（可配置命令 runner/真实测试输出进 Run 控制台）、设置 UI（消费 SETTINGS_PAGE_EP，内置运行/调试/测试配置页）、保存触发 VCS 刷新与断点交互、终端行模式真进程；发布前再去 CLion 化/打包 | 真实测试命令（如 `python -m unittest`）在 Run 控制台给出结果/汇总；设置抽屉可看/改项目运行/调试/测试配置；断点/差异/保存联动可用；终端能跑真实命令；无头+实机截图，门禁全绿；默认 CLion 外观不变 | 插件市场/热加载、远程开发、完整 Git 历史/merge 编辑器、发布打包与去 CLion 品牌（发布前另排期） |
+| **P7 设置系统** 🚧 2026-12-17 | 设置窗口对齐 CLion 2026.3：独立模态窗口（标题 `设置 - keyide`、1040×700、最小 900×700、单实例）、完整分类树（按 CLion 注册与中文本地化，含约 190 节点与分组/总览/占位页）、侧栏搜索、总览页链接、后退/前进/展开折叠/侧栏切换/pin/帮助、页脚 `确定/取消/应用(A)`；保留运行配置/调试适配器/测试命令与 `SETTINGS_PAGE_EP` 插件页可编辑并写回 Runtime | 左树与总览页对标 CLion；分组/占位页可见，未实现页明确占位；已接通三页与插件页仍可保存/校验/reload；独立窗口关闭恢复主窗；无头测试+实机截图，门禁全绿；默认主窗外观不变 | 逐页实现 CLion 全部设置项、真正帮助系统、Float/Window 双模式、多项目设置窗口、发布前品牌替换 |
 
 （P1/P2 的具体子切片——如 crate 拆分、Service/EP 类型签名、假插件验收清单、VFS/Document/编辑会话接线——分别在 `docs/2026-12-17-p1-platform-kernel-plan.md` 与 `docs/2026-12-17-p2-real-files-plan.md` 里定；P3 见 `docs/2026-12-17-p3-syntax-language-plan.md`，P4 见 `docs/2026-12-17-p4-project-model-cmake-plan.md`，P5 见 `docs/2026-12-17-p5-run-debug-vcs-product-plan.md`。本表是范围与顺序的唯一出处。）
 
