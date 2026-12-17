@@ -4,7 +4,7 @@
 //! "存档不可用时退回哪里"。
 
 use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement};
-use gpui_kit::{App, Entity, Pixels, Size, Window, px};
+use gpui_kit::{App, Entity, Pixels, ReadGlobal as _, Size, Window, px};
 
 use crate::dock::panels;
 use crate::plugin::{PanelName, Registry};
@@ -98,6 +98,14 @@ pub fn apply_default(
     dock_area.update(cx, |area, cx| {
         area.set_center(group(DockPlacement::Center, cx), window, cx);
         for placement in DOCK_PLACEMENTS {
+            // 该侧没有已注册的默认面板时（例如 minimal 产品没有 terminal/build/targets），
+            // 不建空停靠区，中心区直接占满剩余空间；默认 CLion 表三侧都非空，外观不变。
+            let present = panels_of(placement)
+                .iter()
+                .any(|name| Registry::global(cx).find(*name).is_some());
+            if !present {
+                continue;
+            }
             area.set_dock(placement, group(placement, cx), window, cx);
             area.set_dock_size(placement, dock_size_for(placement, content), window, cx);
             // 三块侧栏都要能收起来，否则竖条按钮点"收起"会被停靠区拒绝。

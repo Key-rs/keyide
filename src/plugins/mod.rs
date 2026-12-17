@@ -1,10 +1,12 @@
-//! 内置插件：CLion 的功能按 jar 出处分成四个来源单元。
+//! 内置插件：CLion 参考产品的功能按 jar 出处分成四个来源单元（`platform` 是其承载单元）。
 //!
-//! 单元边界就是"图标出自哪个 jar"——`src/dock/panels.rs` 的 `SPECS` 每一行注释里都记着这个
-//! 出处，切片 10 把它升格成插件边界。编辑区是框架自己的中心表面，不在这里。
+//! 单元边界就是"图标出自哪个 jar"——`src/dock/panels.rs` 的注册注释里都记着这个出处，
+//! 切片 10 把它升格成插件边界。编辑区是框架自己的中心表面，不在这里。
+//! 第二产品 `minimal` 不装载此表，由 [`crate::product::MINIMAL`] 使用自己的独立插件表。
 
 pub mod cmake;
 pub mod git;
+pub mod minimal;
 pub mod platform;
 pub mod terminal;
 pub mod vcs_github;

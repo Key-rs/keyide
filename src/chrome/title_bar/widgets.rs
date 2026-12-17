@@ -18,10 +18,6 @@ use crate::debug_actions::DebugActiveAction;
 use crate::run_actions::RunActiveConfigAction;
 use crate::theme::TitleBar;
 
-// 产品 16×16 小图标（`svg-small`）：JetBrains 注册商标，仅作占位；对外发布前必须换成自绘资产（PLAN §2.3）。
-pub(super) const CLION_LOGO: &[u8] = include_bytes!("../../assets/icons/clion_16.svg");
-pub(super) const IDEA_LOGO: &[u8] = include_bytes!("../../assets/icons/idea_16.svg");
-
 const WINDOWS_MENU: &[u8] = include_bytes!("../../assets/icons/windowsMenu@20x20_dark.svg");
 const VCS: &[u8] = include_bytes!("../../assets/icons/vcs_dark.svg");
 const CHEVRON_DOWN: &[u8] = include_bytes!("../../assets/icons/chevronDown_dark.svg");
@@ -190,6 +186,8 @@ pub(super) fn branch_combo(bar: &TitleBar, branch: &str) -> impl IntoElement {
 
 pub(super) fn home_combo(bar: &TitleBar, title: &str) -> impl IntoElement {
     combo("titlebar-home", bar)
+        .test_support()
+        .aria_label(title.to_string())
         .child(icon(HOME, bar.icon_small, bar.icon))
         .child(div().ml(bar.home_icon_gap).child(label(title, bar)))
         .child(div().ml(bar.combo_chevron_gap).child(chevron(bar)))

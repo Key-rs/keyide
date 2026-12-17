@@ -7,7 +7,7 @@ use keyide_platform::plugin::{Plugin, PluginId};
 use crate::action;
 use crate::dock::panels;
 use crate::plugin;
-use crate::plugins;
+use crate::product::ProductProfile;
 use std::path::{Path, PathBuf};
 
 /// 窗口最小尺寸。CLion 这边**没有可抄的常量**：整层 `openapi/wm` 里找不到任何
@@ -108,7 +108,25 @@ pub fn init_with_folder_in(
     config_dir: PathBuf,
     extra_plugins: &[&dyn Plugin],
 ) -> Result<(), keyide_platform::ProjectError> {
-    let application = bootstrap(cx, extra_plugins, config_dir);
+    init_with_folder_in_product(
+        cx,
+        folder,
+        config_dir,
+        crate::product::active(),
+        extra_plugins,
+    )
+}
+
+/// 同 [`init_with_folder_in`]，但显式指定启动产品（测试验证第二产品 `minimal` 的装配入口）。
+#[cfg(test)]
+pub fn init_with_folder_in_product(
+    cx: &mut App,
+    folder: &Path,
+    config_dir: PathBuf,
+    product: &'static ProductProfile,
+    extra_plugins: &[&dyn Plugin],
+) -> Result<(), keyide_platform::ProjectError> {
+    let application = bootstrap_for(cx, product, extra_plugins, config_dir);
     let project = application.open_folder(folder)?;
     let root = project.root().map(Path::to_path_buf);
     if let Some(root) = &root {
@@ -188,6 +206,15 @@ pub(crate) fn remember_last_folder(application: &Application, root: &Path) {
 }
 
 fn bootstrap(cx: &mut App, extra_plugins: &[&dyn Plugin], config_dir: PathBuf) -> Application {
+    bootstrap_for(cx, crate::product::active(), extra_plugins, config_dir)
+}
+
+fn bootstrap_for(
+    cx: &mut App,
+    profile: &'static ProductProfile,
+    extra_plugins: &[&dyn Plugin],
+    config_dir: PathBuf,
+) -> Application {
     gpui_kit::init(cx);
     // 参照对象用的是深色主题（ManyIslandsDark），而 `gpui_kit::init` 固定落在 Light。
     Theme::change(ThemeMode::Dark, None, cx);
@@ -202,15 +229,18 @@ fn bootstrap(cx: &mut App, extra_plugins: &[&dyn Plugin], config_dir: PathBuf) -
 
     // 平台内核（P1）：建 Application，声明产品侧扩展点，装载内置 + 额外插件，再投影出旧的
     // `plugin::Registry` 全局给竖条/停靠/动作继续读。失败只记账并出声，不打断启动。
+    // 产品边界：安装活动产品描述符（标题栏读取 logo/Home 标题），再按该产品的插件表装载；
+    // 核心编辑区、命令面板、设置页、动作/键位与通知仍是产品核心共享能力。
+    crate::product::install(cx, profile);
     let application = Application::new(config_dir);
     declare_core_extensions(&application);
-    let mut plugins: Vec<&dyn Plugin> = plugins::BUILTIN_PLUGINS.to_vec();
+    let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
     plugins.extend_from_slice(extra_plugins);
     let report = application.load_plugins(&plugins);
     for failure in report.failures {
         eprintln!(
-            "keyide: 插件装载失败 [{}]: {}",
-            failure.plugin.0, failure.message
+            "keyide[{}]: 插件装载失败 [{}]: {}",
+            profile.id, failure.plugin.0, failure.message
         );
     }
     apply_language_contributions(&application);

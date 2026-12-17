@@ -10,6 +10,7 @@ mod kernel;
 mod language;
 mod plugin;
 mod plugins;
+mod product;
 mod project_import;
 mod run;
 mod run_actions;

@@ -126,6 +126,8 @@ impl Workspace {
         if window.bounds().size != content {
             window.resize(content);
         }
+        // 原生窗口标题按已安装产品显示名（标题栏本身是自绘的，品牌由 ProductState 注入）。
+        window.set_window_title(crate::product::current(cx).display_name);
 
         Self::install_layout(&dock_area, content, window, cx);
         // 装载布局时停靠区可能已经把焦点交给某块面板；只有窗口空着才补上根焦点。

@@ -23,7 +23,6 @@ use gpui_kit::{
 
 use crate::theme;
 
-const HOME_TITLE: &str = "IntelliJ IDEA Home";
 const NEW_CHAT_TITLE: &str = "新建会话";
 
 /// 点 ☰：展开/收起顶部菜单面板（由 `Workspace` 消费，改 `ExpandedMenu` 状态）。
@@ -64,6 +63,7 @@ pub fn title_bar(
     cx: &App,
 ) -> impl IntoElement {
     let bar = theme::title_bar(cx);
+    let product = crate::product::current(cx);
     let height = theme::chrome(cx).title_bar_height;
     let home = project.is_none();
     let mode = if home { TitleBarMode::Home } else { mode };
@@ -83,12 +83,6 @@ pub fn title_bar(
         height,
         left_width,
     );
-    let logo_bytes = if home {
-        widgets::IDEA_LOGO
-    } else {
-        widgets::CLION_LOGO
-    };
-
     TitleBar::new()
         .window_controls(false)
         .relative()
@@ -121,9 +115,11 @@ pub fn title_bar(
                 )
                 .child(
                     div()
+                        .id("titlebar-logo")
+                        .test_support()
                         .ml(bar.logo_inset)
                         .flex_none()
-                        .child(widgets::logo(logo_bytes, bar.logo_size)),
+                        .child(widgets::logo(product.logo, bar.logo_size)),
                 )
                 .when(mode == TitleBarMode::Merged, |this| {
                     this.child(
@@ -151,7 +147,7 @@ pub fn title_bar(
                                     .flex()
                                     .items_center()
                                     .when(home, |this| {
-                                        this.child(widgets::home_combo(bar, HOME_TITLE))
+                                        this.child(widgets::home_combo(bar, product.home_title))
                                     })
                                     .when(!home, |this| {
                                         this.when_some(project, |this, project| {
@@ -300,5 +296,31 @@ mod tests {
             })
             .unwrap();
         }
+    }
+
+    #[gpui_kit::test]
+    fn home_title_and_logo_follow_the_installed_product_profile(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        cx.update(|cx| crate::product::install(cx, &crate::product::MINIMAL));
+        let menu = cx.update(crate::action::carrier::install_bar);
+        let handle: AnyWindowHandle = cx
+            .open_window(size(px(1384.), px(120.)), move |_, _| Harness {
+                menu,
+                mode: TitleBarMode::Home,
+            })
+            .into();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window.find("titlebar-logo").visible(),
+                "标题栏 logo 来自已安装产品"
+            );
+            assert_eq!(
+                window.find("titlebar-home").label(),
+                Some("Keyide Minimal Home"),
+                "Home 标题来自已安装产品描述符"
+            );
+        })
+        .unwrap();
     }
 }
