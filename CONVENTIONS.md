@@ -97,7 +97,8 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
       │   ├─ carrier.rs   第一个消费者（常驻菜单栏）：`Vec<Node>` → kit `Menu` → `GlobalState` + `reload`。本目录允许出现 kit **菜单部件**（`Menu` / `MenuItem` / `AppMenuBar` / `GlobalState`）的两个文件之一。
       │   ├─ expanded_menu.rs 第二个菜单消费者（汉堡展开的 `ExpandableMenu`）：读 `GlobalState::app_menus()` 快照 → kit `PopupMenu`，自绘 CLion 形状的横向菜单条 + 60% 遮罩；☰ 点击展开并自动打开第一组，悬停切组、dismiss 链收起（PLAN §2.5 第 16 档）。
       │   └─ palette.rs  第二个消费者（命令面板，切片 12·2）：预排序候选喂 kit `CommandState` 并关掉库内过滤，绑 `Ctrl+Shift+A`（`GotoAction` 只当派发载体，确认后先关浮层再派发——决策记录 R1）。本目录唯一允许出现 kit 命令面板组件（`component::command`）的文件。
-      └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action；P8.3 在构造 `DockArea` 后启用 `set_bottom_dock_spans_sides(true, cx)`（gpui-kit PR #4852），无头测试在 `workspace/tests.rs`。
+      ├─ debug_log.rs  诊断日志（`KEYIDE_DEBUG=1`）：竖条点击、工具窗显隐/焦点与布局事件写 stderr 并追加 `<config>/debug.log`（`KEYIDE_DEBUG_LOG` 可覆盖路径）；未开启零输出，不引入日志依赖。
+      └─ workspace.rs   根 view：把下面几块拼成一个窗口，订阅 dock 事件，处理本层的 Action；P8.3 在构造 `DockArea` 后启用 `set_bottom_dock_spans_sides(true, cx)`（gpui-kit PR #4852），无头测试在 `workspace/tests.rs` 与 `workspace/tool_window_tests.rs`。
           ├─ chrome/    窗口装饰：标题栏、状态栏、边缘竖条。读停靠区实时状态画样式，开合走 dock 的动作，不自己拼布局。
           │   ├─ rail.rs    工具窗口竖条：只画按钮、只发 FocusToolWindow，判定与改布局都不在这里；背景透明让根渐变透出。
           │   └─ status_bar.rs P8.1/P8.2 状态栏：左活动文件面包屑/VCS 分支/工程名，右齿轮 + Cargo Check（12px gray-120）+ 最右 16px 状态图标（`success_dark.svg`），高 32 无顶描边。
@@ -114,7 +115,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
               ├─ editor.rs       真实编辑区面板：标签条 + `EditorPanel`；P6.3 观察 `DebugRuntime` 与活动标签变化，驱动 `EditorSession::apply_breakpoint_marks` 在编辑器 gutter 绘制红色断点标记（`GutterDecorationCollection`）。
               ├─ commit.rs       真实 Commit 面板（P5）：观察 `VcsRuntime` 显示提供者/分支/变更列表，选中行发 `ShowDiffAction` 并触发 `select_file`。
               ├─ diff.rs         真实 Diff 面板（P5）：观察 `VcsRuntime` 渲染选中文件 `UnifiedDiff`（文件/hunk/上下文/增删行分色）。
-              ├─ locator.rs      按实时布局反查 panel_name → PanelId / 所属标签组；reveal 隐藏同组其他工具窗并 select+refresh_panels，hide 仅隐藏保留竖条按钮、该边全空时关闭 dock 并 refresh_panels。
+              ├─ locator.rs      按实时布局反查 panel_name → PanelId / 所属标签组；reveal 隐藏同组其他工具窗并 select+refresh_panels，hide 仅隐藏保留竖条按钮、该边全空时关闭 dock 并 refresh_panels；若焦点在被隐藏面板内则把焦点移回可见 fallback/停靠区，避免 Window::dispatch_action 因焦点句柄脱离渲染帧而丢失后续点击动作。
               ├─ structure.rs    真实 Structure 面板：读活动标签语法快照的 `outline_rows()`，点击行把光标定位到符号起点。
               ├─ targets.rs      真实 Targets 面板（P4）：观察 `ProjectImportState`，显示导入状态/警告、构建系统、编译数据库路径与 Module 目标/依赖。
               └─ persistence.rs  P1 起是平台 SettingsStore 的消费者（key `dock-layout`，落点仍 `<config>/dock-layout.json`）；兼做布局版本判定与降级归档；P8.4a/P8.4b `LAYOUT_VERSION=2`，并持久化 `tool-window-layout`（ToolWindowLayoutFile { version, entries: Vec<SavedToolWindowState> }）；读写函数接受 `Application::config_dir()`，测试配置隔离不再落到真实 APPDATA。
@@ -129,7 +130,8 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
 - 插件贡献只经 `PluginHost`（`declare_extension_point`/`register_extension`/`register_service`/`fail`）与平台/产品侧 EP 助手（`plugin::contribute_tool_window`、`action::contribute_plugin_action`、`settings_pages::contribute`、`external_system::contribute`）。扩展点必须先声明后贡献，id 一经发布不改；贡献失败进 `PluginFailure` 清单，不许静默吞。
 - **工程模型边界（P4）**：平台 `project_model` 只持有中性 `ProjectModelSnapshot` 与 `ProjectFileIndex`，不读构建系统文件；`ProjectModel` 是 Project 级服务，`replace`/`clear` 递增 revision 并发布 `PROJECT_MODEL_CHANGED`。构建系统细节只住产品 `src/plugins/cmake*`；`external_system` 只定义 `ExternalProjectSystem` trait、中性请求/结果与 `EXTERNAL_SYSTEM_EP`（Application 级），平台核心不得出现 `cmake`/`CMakeLists` 等字样。CMake 命令默认 `cmake`，可用 `KEYIDE_CMAKE` 覆盖；工程级导入选项统一走 Project settings key `external.import.options`（`ImportOptions` JSON），不得写进全局设置。
 - **导入与降级（P4）**：`ProjectImportState` 在工程打开/切换时检测外部系统，在 `TaskService` 后台导入并持 Readiness `Importing` guard；成功才替换模型、分组 Project 树、更新 Targets 面板并给 `LanguageRuntime` 设置编译数据库目录；失败/取消/无系统必须清空模型并退回 P2 文件夹树，不得阻塞编辑器或语言服务。`LanguageRuntime` 仅对 `c`/`cpp` 的 clangd 追加 `--compile-commands-dir=<dir>`（已有同参数不重复），切换工程/清空模型时清除。
-- `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与存档路径；落盘走 `SettingsStore`。除 `crates/keyide-platform/src/vfs.rs`（平台 VFS 文件系统边界）、`crates/keyide-platform/src/settings.rs`、`theme/loader.rs` 与测试外，任何文件不得出现 `std::fs`。
+- `persistence.rs` 不依赖任何 view 类型，输入输出只有 `DockAreaState` 与存档路径；落盘走 `SettingsStore`。除 `crates/keyide-platform/src/vfs.rs`（平台 VFS 文件系统边界）、`crates/keyide-platform/src/settings.rs`、`theme/loader.rs`、`debug_log.rs`（仅 `KEYIDE_DEBUG` 诊断日志追加）与测试外，任何文件不得出现 `std::fs`。
+- 交互诊断：统一用 `crate::debug_log!`；设置 `KEYIDE_DEBUG=1` 后竖条点击、`FocusToolWindow` 到达、`reveal/hide`（含焦点渲染状态）与布局变化同时写 stderr 和 `<config>/debug.log`，`KEYIDE_DEBUG_LOG` 可覆盖日志路径。
 - 后台任务统一走 `TaskService`（`Application::tasks()`）：前台持有 Entity 与 `TaskHandle`，后台 `background_spawn` 只收 `Send` 数据/快照并返回数据，不碰 Entity；取消用 `CancelToken` + generation，进度用 `ProgressReporter` 最新快照（不逐项发事件），工程就绪用 `Project::readiness()`。禁止自建 `std::thread` 池或引 tokio/rayon；只有线程亲和/阻塞调用才用 `background_executor().dedicated()`。
 - **语言服务边界（P3）**：LSP 协议类型（`lsp_types`）不得进入平台公开 API、插件 API、UI 与 `editor_session.rs`；只允许出现在平台 `language/lsp/{convert,capabilities,client,documents,incoming,service}.rs` 的内部转换层，以及产品 `src/language/providers.rs`（gpui-kit provider trait 的 seam）。UI/插件/编辑器会话只消费 `keyide_platform::language` 的中性类型。Tree-sitter 归平台 `language::syntax`；产品 `PlatformHighlighter` 只消费平台 `SyntaxSnapshot`，不启用 gpui-kit 内置 tree-sitter highlighter。
 - **语言服务器生命周期**：进程阻塞 IO 只经 `LspServer::spawn` 的 dedicated 任务（当前 registry gpui 0.3.0 经 `scheduler_executor().spawn_dedicated`）；`LanguageRuntime` 每个（工程，语言）一个槽位，启动/初始化期持 `ReadinessKind::Indexing` guard，进入 Running/Failed/Stopped 或槽位销毁时释放；服务器启动失败只向首次打开该语言的文件返回 `Err` 触发一次通知，后续静默降级为仅语法高亮。服务器命令可由 `KEYIDE_LANGUAGE_SERVER_<LANGUAGE_ID大写>` 覆盖。
