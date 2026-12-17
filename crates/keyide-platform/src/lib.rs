@@ -9,6 +9,7 @@ pub mod application;
 pub mod bus;
 pub mod disposer;
 pub mod document;
+pub mod execution;
 pub mod extensions;
 pub mod external_system;
 pub mod language;
@@ -19,11 +20,16 @@ pub mod readiness;
 pub mod services;
 pub mod settings;
 pub mod tasks;
+pub mod test_runner;
 pub mod vfs;
 
 pub use application::{Application, Project, ProjectError};
 pub use disposer::{Disposable, Disposer};
 pub use document::{Document, DocumentError};
+pub use execution::{
+    ConsoleBuffer, ConsoleLine, OutputStream, ProcessError, ProcessEvent, ProcessEventStream,
+    ProcessHandle, RunConfiguration, RunConfigurationList, spawn_process,
+};
 pub use extensions::{
     ExtensionArea, ExtensionEntry, ExtensionError, ExtensionPoint, ExtensionPointDescriptor,
     ExtensionRegistry,
@@ -45,6 +51,10 @@ pub use settings::{SettingsError, SettingsStore};
 pub use tasks::{
     CancelToken, Generation, GenerationCounter, ProgressReporter, ProgressSnapshot, TaskError,
     TaskHandle, TaskId, TaskInfo, TaskOutcome, TaskService, TaskStatus,
+};
+pub use test_runner::{
+    TEST_RUNNER_EP, TestCase, TestEvent, TestEventSink, TestEventStream, TestResult, TestRunError,
+    TestRunSummary, TestRunner, TestRunnerContribution, TestStatus, TestSuite,
 };
 pub use vfs::{
     FileKind, FileType, LocalFileSystem, VFS_EVENTS, VfsEntry, VfsError, VfsEvent, VfsService,
