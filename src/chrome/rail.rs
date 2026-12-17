@@ -56,7 +56,7 @@ fn column(
     // 描了一像素外沿，那把键的出处只覆盖格与格之间 24×1 的横线；而且这一格上边框画在盒外，
     // 竖条实测被撑成 42 宽、整块停靠区跟着右移 1 像素（见 `the_rail_box_is_exactly_the_stripe_width`；
     // 纵轴上的面板头相反，那条底边框是吃进盒内的，见 `dock::skin`）。
-    let strip = div().flex().flex_col().bg(rail.background);
+    let strip = div().flex().flex_col();
 
     let strip = render(strip, slots(registry, top), rail, state, cx);
     let strip = match bottom {

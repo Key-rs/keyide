@@ -10,15 +10,13 @@
 
 mod widgets;
 
-use std::sync::Arc;
-
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, Entity, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Styled as _, StyledImage as _, div, img,
+    Action, AnyElement, App, Entity, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, div,
 };
 
 use crate::theme;
@@ -60,6 +58,7 @@ pub fn title_bar(
     menu_bar: Entity<AppMenuBar>,
     menu_overlay: Option<AnyElement>,
     maximized: bool,
+    running: bool,
     cx: &App,
 ) -> impl IntoElement {
     let bar = theme::title_bar(cx);
@@ -70,26 +69,13 @@ pub fn title_bar(
     let expanded = menu_overlay.is_some();
     let overlay_left = bar.logo_inset + bar.logo_size + bar.header_gap;
 
-    let (center, left_width) = if home {
-        (bar.home_gradient, bar.home_gradient_left)
-    } else {
-        (bar.open_gradient, bar.open_gradient_left)
-    };
-    let image = theme::gradient::image(
-        bar.background,
-        center,
-        bar.gradient_width,
-        bar.gradient_height,
-        height,
-        left_width,
-    );
     TitleBar::new()
         .window_controls(false)
         .relative()
         .h(height)
         .pl_0()
         .border_b_0()
-        .bg(bar.background)
+        .bg(Hsla::transparent_black())
         .child(
             // 绝对定位吃满 `#title-bar`（TitleBar 被我们设成 relative）：菜单栏内容再宽也不会把
             // #bar 撑出窗口，合并态下右簇与窗口按钮仍贴右边；超出部分由 overflow_hidden 裁掉。
@@ -104,15 +90,6 @@ pub fn title_bar(
                 .flex()
                 .items_center()
                 .overflow_hidden()
-                .child(
-                    img(Arc::new(image))
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .w(left_width + bar.gradient_width)
-                        .h(height)
-                        .object_fit(ObjectFit::Fill),
-                )
                 .child(
                     div()
                         .id("titlebar-logo")
@@ -134,7 +111,7 @@ pub fn title_bar(
                             .h_full()
                             .child(menu_bar),
                     )
-                    .child(right_cluster(bar, project, home, maximized))
+                    .child(right_cluster(bar, project, home, maximized, running))
                 })
                 .when(mode != TitleBarMode::Merged, |this| {
                     this.when(!expanded, |this| {
@@ -160,7 +137,7 @@ pub fn title_bar(
                             )
                     })
                     .child(div().flex_1())
-                    .child(right_cluster(bar, project, home, maximized))
+                    .child(right_cluster(bar, project, home, maximized, running))
                 })
                 .when_some(menu_overlay, |this, overlay| {
                     this.child(
@@ -183,6 +160,7 @@ fn right_cluster(
     project: Option<TitleBarProject<'_>>,
     home: bool,
     maximized: bool,
+    running: bool,
 ) -> impl IntoElement {
     div()
         .id("keyide-title-bar-right")
@@ -208,8 +186,18 @@ fn right_cluster(
                             )
                     })
                     .child(div().ml(bar.button_gap).child(widgets::build_button(bar)))
-                    .child(div().ml(bar.button_gap).child(widgets::run_button(bar)))
-                    .child(div().ml(bar.button_gap).child(widgets::debug_button(bar)))
+                    .child(
+                        div()
+                            .ml(bar.button_gap)
+                            .child(widgets::run_button(bar, running)),
+                    )
+                    .when(running, |this| {
+                        this.child(div().ml(bar.button_gap).child(widgets::debug_button(bar)))
+                            .child(div().ml(bar.button_gap).child(widgets::stop_button(bar)))
+                    })
+                    .when(!running, |this| {
+                        this.child(div().ml(bar.button_gap).child(widgets::debug_button(bar)))
+                    })
                     .child(div().ml(bar.button_gap).child(widgets::more_button(bar)))
                     .child(
                         div()
@@ -247,6 +235,7 @@ mod tests {
     struct Harness {
         menu: Entity<AppMenuBar>,
         mode: TitleBarMode,
+        running: bool,
     }
 
     impl Render for Harness {
@@ -257,16 +246,29 @@ mod tests {
                 profile: "dev",
                 run_configuration: "Run keyide",
             });
-            title_bar(project, self.mode, self.menu.clone(), None, false, cx)
+            title_bar(
+                project,
+                self.mode,
+                self.menu.clone(),
+                None,
+                false,
+                self.running,
+                cx,
+            )
         }
     }
 
     fn open(mode: TitleBarMode, cx: &mut TestAppContext) -> AnyWindowHandle {
+        open_running(mode, false, cx)
+    }
+
+    fn open_running(mode: TitleBarMode, running: bool, cx: &mut TestAppContext) -> AnyWindowHandle {
         cx.update(crate::app::init);
         let menu = cx.update(crate::action::carrier::install_bar);
         cx.open_window(size(px(1384.), px(120.)), move |_, _| Harness {
             menu,
             mode,
+            running,
         })
         .into()
     }
@@ -307,6 +309,7 @@ mod tests {
             .open_window(size(px(1384.), px(120.)), move |_, _| Harness {
                 menu,
                 mode: TitleBarMode::Home,
+                running: false,
             })
             .into();
         cx.update_window(handle, |_, window, cx| {
@@ -320,6 +323,30 @@ mod tests {
                 Some("Keyide Minimal Home"),
                 "Home 标题来自已安装产品描述符"
             );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn running_state_swaps_the_run_button_for_rerun_and_stop(cx: &mut TestAppContext) {
+        let idle = open_running(TitleBarMode::Hamburger, false, cx);
+        cx.update_window(idle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("titlebar-run").is_some());
+            assert!(window.try_find("titlebar-stop").is_none());
+        })
+        .unwrap();
+
+        let running = open_running(TitleBarMode::Hamburger, true, cx);
+        cx.update_window(running, |_, window, cx| {
+            window.render_frame(cx);
+            let run = window.find("titlebar-run").bounds();
+            let stop = window.find("titlebar-stop").bounds();
+            assert_eq!(f32::from(run.size.width), 30.);
+            assert_eq!(f32::from(run.size.height), 30.);
+            assert_eq!(f32::from(stop.size.width), 30.);
+            assert_eq!(f32::from(stop.size.height), 30.);
+            assert!(stop.origin.x > run.origin.x);
         })
         .unwrap();
     }

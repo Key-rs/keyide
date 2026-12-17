@@ -11,7 +11,6 @@ use crate::theme;
 mod header;
 #[cfg(test)]
 pub use header::HEADER_ID;
-use header::{CORNER_BL, CORNER_BR, CORNER_TL, CORNER_TR, corner_mask, group_has_header};
 #[cfg(test)]
 mod tests;
 
@@ -70,25 +69,14 @@ impl TabGroupRenderer for KeyideTabGroup {
         cx: &mut App,
     ) -> AnyElement {
         let inner = self.inner.render_active_panel(panel, group, window, cx);
-        let radius = crate::theme::chrome(cx).island_radius;
-        let window_bg = crate::theme::title_bar(cx).background;
-        let has_header = group_has_header(group, cx);
-        let mut wrapper = div()
+        div()
             .relative()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .child(inner);
-        if !has_header {
-            wrapper = wrapper
-                .child(corner_mask(CORNER_TL, radius, window_bg, true, true))
-                .child(corner_mask(CORNER_TR, radius, window_bg, true, false));
-        }
-        wrapper
-            .child(corner_mask(CORNER_BL, radius, window_bg, false, true))
-            .child(corner_mask(CORNER_BR, radius, window_bg, false, false))
+            .child(inner)
             .into_any_element()
     }
 

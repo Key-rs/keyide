@@ -2,10 +2,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::Icon;
 use gpui_kit::component::dock::{
     BasePanelView, DockArea, DockPlacement, NodeId, PanelHandle, TabGroupContext,
 };
-use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Empty, Hsla, InteractiveElement as _, IntoElement,
@@ -18,13 +18,6 @@ use crate::theme::Header;
 /// 面板头右侧 `⋮`（更多）与 `−`（隐藏）：CLion 2026.3 `expui/actions/moreVertical_dark.svg` / `expui/actions/minimize_dark.svg`。
 const MORE_VERTICAL_ICON: &[u8] = include_bytes!("../../../assets/icons/moreVertical_dark.svg");
 const MINIMIZE_ICON: &[u8] = include_bytes!("../../../assets/icons/minimize_dark.svg");
-
-/// Islands 圆角 10px 的四个反角遮罩（GPUI 的 `overflow_hidden` 只做矩形裁剪，
-/// 不会按圆角裁剪子树；在角上盖一块窗口底色的反圆角 SVG，露出岛内内容）。
-pub(super) const CORNER_TL: &[u8] = br##"<svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><path d="M0 0 H10 A10 10 0 0 0 0 10 Z" fill="#000000"/></svg>"##;
-pub(super) const CORNER_TR: &[u8] = br##"<svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><path d="M10 0 V10 A10 10 0 0 0 0 0 Z" fill="#000000"/></svg>"##;
-pub(super) const CORNER_BR: &[u8] = br##"<svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><path d="M10 10 H0 A10 10 0 0 0 10 0 Z" fill="#000000"/></svg>"##;
-pub(super) const CORNER_BL: &[u8] = br##"<svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><path d="M0 10 V0 A10 10 0 0 0 10 10 Z" fill="#000000"/></svg>"##;
 
 pub(super) fn render_tab_bar(
     area: &WeakEntity<DockArea>,
@@ -44,8 +37,6 @@ pub(super) fn render_tab_bar(
     let anchor = anchor_of(area, group.node(), cx);
     let group = Rc::new(group.clone());
 
-    let radius = crate::theme::chrome(cx).island_radius;
-    let window_bg = crate::theme::title_bar(cx).background;
     let band = div()
         .id(HEADER_ID)
         .relative()
@@ -53,7 +44,6 @@ pub(super) fn render_tab_bar(
         .h(tokens.height)
         .flex()
         .items_center()
-        .bg(tokens.background)
         .pb(HAIRLINE);
     let band = if draws_bottom_line(anchor, visible.len()) {
         band.child(bottom_line(&tokens))
@@ -81,8 +71,6 @@ pub(super) fn render_tab_bar(
                         .test_support(),
                 )
                 .child(actions)
-                .child(corner_mask(CORNER_TL, radius, window_bg, true, true))
-                .child(corner_mask(CORNER_TR, radius, window_bg, true, false))
                 .test_support()
                 .into_any_element()
         }
@@ -96,8 +84,6 @@ pub(super) fn render_tab_bar(
                         .map(|&ix| tab(&group, ix, &tokens, window, cx)),
                 )
                 .child(actions)
-                .child(corner_mask(CORNER_TL, radius, window_bg, true, true))
-                .child(corner_mask(CORNER_TR, radius, window_bg, true, false))
                 .test_support()
                 .into_any_element()
         }
@@ -185,36 +171,6 @@ pub(super) fn tab(
         })
         .test_support()
         .into_any_element()
-}
-
-pub(super) fn group_has_header(group: &TabGroupContext, cx: &App) -> bool {
-    let visible: Vec<_> = group
-        .panels()
-        .iter()
-        .filter(|panel| panel.visible(cx))
-        .collect();
-    match visible.as_slice() {
-        [] => false,
-        [panel] => PanelHandle::of(panel).is_none_or(|handle| handle.title_bar(cx)),
-        _ => true,
-    }
-}
-
-pub(super) fn corner_mask(
-    icon: &'static [u8],
-    radius: Pixels,
-    color: Hsla,
-    top: bool,
-    left: bool,
-) -> AnyElement {
-    let icon = Icon::default()
-        .data(icon)
-        .with_size(radius)
-        .text_color(color)
-        .absolute();
-    let icon = if top { icon.top_0() } else { icon.bottom_0() };
-    let icon = if left { icon.left_0() } else { icon.right_0() };
-    icon.into_any_element()
 }
 
 /// 面板头右侧动作：`⋮` 与 `−`（隐藏当前面板）。布局按 CLion 2026.3 截图实测：

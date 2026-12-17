@@ -308,4 +308,14 @@ mod tests {
         assert_eq!(&png[png.len() - 12..png.len() - 8], &[0, 0, 0, 0]);
         assert_eq!(&png[png.len() - 8..], b"IEND\xae\x42\x60\x82");
     }
+
+    #[test]
+    fn the_workspace_gradient_keeps_the_full_fade_height() {
+        let main = [0x26, 0x28, 0x2c];
+        let center = [0x66, 0x48, 0x32];
+        let pixels = render_rgb(main, center, px(97.), px(600.), px(300.), 300);
+        let w = 697;
+        assert_near(&pixels, w, 100, 299, 0x26_28_2c);
+        assert_eq!(pixels.len(), w * 300);
+    }
 }

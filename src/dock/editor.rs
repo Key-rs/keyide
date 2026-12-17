@@ -180,7 +180,6 @@ impl Render for EditorPanel {
             .size_full()
             .flex()
             .flex_col()
-            .bg(header.panel_background)
             .child(strip(
                 &editor,
                 header.panel_background,
@@ -221,7 +220,6 @@ fn strip(
         .w_full()
         .h(editor.tab_strip_height)
         .pb(HAIRLINE)
-        .bg(panel_bg)
         .overflow_hidden()
         .test_support()
         .child(
@@ -685,7 +683,7 @@ mod tests {
             );
             assert_eq!(
                 Rgba::from(style.editor_background.expect("编辑区底色未注入")),
-                Rgba::from(crate::theme::header(cx).panel_background)
+                Rgba::from(gpui_kit::Hsla::transparent_black())
             );
             assert_eq!(
                 Rgba::from(style.editor_foreground.expect("代码前景未注入")),
@@ -693,7 +691,7 @@ mod tests {
             );
             assert_eq!(
                 Rgba::from(style.editor_gutter_background.expect("行号区底色未注入")),
-                Rgba::from(crate::theme::header(cx).panel_background)
+                Rgba::from(gpui_kit::Hsla::transparent_black())
             );
         })
         .unwrap();

@@ -18,8 +18,8 @@ use gpui_kit::component::dock::{
     PanelState, TabGroupRenderer,
 };
 use gpui_kit::{
-    AnyElement, App, Axis, Div, IntoElement, ParentElement as _, Pixels, Stateful, Styled as _,
-    WeakEntity, Window, div,
+    AnyElement, App, Axis, Div, Hsla, IntoElement, ParentElement as _, Pixels, Stateful,
+    Styled as _, WeakEntity, Window, div,
 };
 
 mod chrome;
@@ -50,12 +50,13 @@ impl KeyideDock {
 
 impl DockAreaRenderer for KeyideDock {
     fn frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        let background = crate::theme::title_bar(cx).background;
-        self.skin.frame(window, cx).bg(background)
+        self.skin.frame(window, cx).bg(Hsla::transparent_black())
     }
 
     fn center_frame(&self, window: &mut Window, cx: &mut App) -> Stateful<Div> {
-        self.skin.center_frame(window, cx)
+        self.skin
+            .center_frame(window, cx)
+            .bg(Hsla::transparent_black())
     }
 
     fn split_frame(
@@ -65,8 +66,9 @@ impl DockAreaRenderer for KeyideDock {
         window: &mut Window,
         cx: &mut App,
     ) -> Stateful<Div> {
-        let background = crate::theme::title_bar(cx).background;
-        self.skin.split_frame(node, axis, window, cx).bg(background)
+        self.skin
+            .split_frame(node, axis, window, cx)
+            .bg(Hsla::transparent_black())
     }
 
     fn render_split_handle(

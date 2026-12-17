@@ -109,6 +109,9 @@ pub struct TitleBar {
     pub foreground: Hsla,
     pub icon: Hsla,
     pub run_green: Hsla,
+    pub running_background: Hsla,
+    pub stop_background: Hsla,
+    pub running_foreground: Hsla,
     pub hover: Hsla,
     pub pressed: Hsla,
     pub separator: Hsla,
@@ -165,6 +168,9 @@ impl TitleBar {
         "keyide.title-bar.foreground",
         "keyide.title-bar.icon",
         "keyide.title-bar.run-green",
+        "keyide.title-bar.running-background",
+        "keyide.title-bar.stop-background",
+        "keyide.title-bar.running-foreground",
         "TitlePane.Button.hoverBackground",
         "MainToolbar.Icon.pressedBackground",
         "MainToolbar.separatorColor",
@@ -743,6 +749,9 @@ fn parts(
             foreground: color_of(&env, &maps, "keyide.title-bar.foreground")?,
             icon: color_of(&env, &maps, "keyide.title-bar.icon")?,
             run_green: color_of(&env, &maps, "keyide.title-bar.run-green")?,
+            running_background: color_of(&env, &maps, "keyide.title-bar.running-background")?,
+            stop_background: color_of(&env, &maps, "keyide.title-bar.stop-background")?,
+            running_foreground: color_of(&env, &maps, "keyide.title-bar.running-foreground")?,
             hover: color_of(&env, &maps, "TitlePane.Button.hoverBackground")?,
             pressed: color_of(&env, &maps, "MainToolbar.Icon.pressedBackground")?,
             separator: color_of(&env, &maps, "MainToolbar.separatorColor")?,
@@ -1000,7 +1009,7 @@ mod tests {
         section(
             r##"{
               "scale": 1.0,
-              "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "white": "#FFFFFF", "gray-120": "#C3C5CB", "green-90": "#4E9D6C" },
+              "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "white": "#FFFFFF", "gray-120": "#C3C5CB", "green-90": "#4E9D6C", "green-80": "#338555", "red-80": "#C54E58" },
               "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "icon-default-stroke": "gray-120", "icon-green-stroke": "green-90", "icon-over-accent": "white", "text-default": "white", "toolbar-bg-hovered": "white/9", "toolbar-bg-pressed": "white/16", "toolbar-border": "white/13" },
               "components": {
                 "keyide.stripe.width": "41",
@@ -1022,6 +1031,9 @@ mod tests {
                 "keyide.title-bar.menu-font-size": "12",
                 "keyide.title-bar.icon": "icon-default-stroke",
                 "keyide.title-bar.run-green": "icon-green-stroke",
+                "keyide.title-bar.running-background": "green-80",
+                "keyide.title-bar.stop-background": "red-80",
+                "keyide.title-bar.running-foreground": "white",
                 "TitlePane.Button.hoverBackground": "toolbar-bg-hovered",
                 "MainToolbar.Icon.pressedBackground": "toolbar-bg-pressed",
                 "MainToolbar.separatorColor": "toolbar-border",
@@ -1142,7 +1154,7 @@ mod tests {
 
     const FULL: &str = r##"{
       "scale": 1.0,
-      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-120": "#C3C5CB", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "green-90": "#4E9D6C", "transparent-white-20": "#FFFFFF17", "transparent-white-30": "#FFFFFF21", "transparent-white-40": "#FFFFFF29", "gradient-1": "#664832", "gradient-9": "#365439", "avatar-1-start": "#E08855", "avatar-1-end": "#E9806F" },
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-120": "#C3C5CB", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "green-90": "#4E9D6C", "green-80": "#338555", "red-80": "#C54E58", "transparent-white-20": "#FFFFFF17", "transparent-white-30": "#FFFFFF21", "transparent-white-40": "#FFFFFF29", "gradient-1": "#664832", "gradient-9": "#365439", "avatar-1-start": "#E08855", "avatar-1-end": "#E9806F" },
       "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "editor-border": "layer-0-border", "tab-selected-bg-active": "blue-40", "tab-selected-border-active": "blue-60", "tab-selected-bg-inactive": "gray-30", "tab-selected-border-inactive": "gray-50", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "toolbar-border": "transparent-white-30", "icon-default-stroke": "gray-120", "icon-green-stroke": "green-90", "icon-over-accent": "white", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80" },
       "components": {
         "keyide.stripe.width": "41",
@@ -1164,6 +1176,9 @@ mod tests {
         "keyide.title-bar.menu-font-size": "12",
         "keyide.title-bar.icon": "icon-default-stroke",
         "keyide.title-bar.run-green": "icon-green-stroke",
+        "keyide.title-bar.running-background": "green-80",
+        "keyide.title-bar.stop-background": "red-80",
+        "keyide.title-bar.running-foreground": "white",
         "TitlePane.Button.hoverBackground": "toolbar-bg-hovered",
         "MainToolbar.Icon.pressedBackground": "toolbar-bg-pressed",
         "MainToolbar.separatorColor": "toolbar-border",

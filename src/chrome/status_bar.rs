@@ -6,12 +6,13 @@
 //! gray-120 (#C3C5CB，实测 CLion 状态栏文字最亮像素 195,197,203)，字号 12，图标 16、图文间距 4。
 
 use std::path::Path;
+use std::sync::Arc;
 
 use gpui_kit::component::Icon;
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
+    AnyElement, App, Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, img, px,
 };
 
 use crate::theme;
@@ -19,6 +20,7 @@ use crate::theme;
 const VCS_ICON: &[u8] = include_bytes!("../assets/icons/vcs_dark.svg");
 const GEAR_ICON: &[u8] = include_bytes!("../assets/icons/settings_dark.svg");
 const CHEVRON_RIGHT: &[u8] = include_bytes!("../assets/icons/chevronRight_dark.svg");
+const STATUS_ICON: &[u8] = include_bytes!("../assets/icons/success_dark.svg");
 
 pub fn status_bar(cx: &App) -> impl IntoElement {
     let chrome = theme::chrome(cx);
@@ -152,9 +154,21 @@ fn right_item(cx: &App) -> AnyElement {
                         .child(text),
                 ),
         )
-        // CLion 最右还有一枚状态图标（圆标 + 绿点）；本切片只预留 16px 槽位，保证
-        // 齿轮与 `Cargo Check` 落在同一像素坐标。
-        .child(div().size(px(16.)))
+        // CLion 最右状态图标（expui/status/success_dark.svg，16px）：多色 SVG 走 img 保留绿底白勾。
+        .child(
+            div()
+                .id("status-bar-status-icon")
+                .test_support()
+                .size(px(16.))
+                .flex_none()
+                .child(
+                    img(Arc::new(Image::from_bytes(
+                        ImageFormat::Svg,
+                        STATUS_ICON.to_vec(),
+                    )))
+                    .size_full(),
+                ),
+        )
         .into_any_element()
 }
 
@@ -192,6 +206,9 @@ mod tests {
             window.render_frame(cx);
             let left = window.find("status-bar-left").bounds();
             let right = window.find("status-bar-cargo-check").bounds();
+            let status_icon = window.find("status-bar-status-icon").bounds();
+            assert_eq!(f32::from(status_icon.size.width), 16.);
+            assert_eq!(f32::from(status_icon.size.height), 16.);
             // 状态栏高 32 贴窗口底（y=268..300），左右内容在条内垂直居中。
             let center = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
                 f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.

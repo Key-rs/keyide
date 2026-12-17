@@ -384,6 +384,7 @@ mod tests {
                     self.app_bar.clone(),
                     overlay,
                     false,
+                    false,
                     cx,
                 ))
         }

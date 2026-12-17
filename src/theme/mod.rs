@@ -147,7 +147,8 @@ pub fn blend_colors_in_rgb(background: Hsla, foreground: Hsla, value: f32) -> Hs
 pub fn apply_editor_surface(cx: &mut App) {
     let caret_row_bg = editor(cx).caret_row_bg;
     let code_text = editor(cx).code_text;
-    let panel_bg = header(cx).panel_background;
+    // 编辑区底色由 dock 圆角组容器承担，编辑器自身透明才能露出圆角与根渐变。
+    let panel_bg = Hsla::transparent_black();
     gpui_kit::component::Theme::update(cx, |theme| {
         let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
         style.editor_background = Some(panel_bg);
@@ -237,6 +238,9 @@ mod tests {
         assert!(close_to(bar.foreground, 0xd1_d3_d9_ff));
         assert!(close_to(bar.icon, 0xc3_c5_cb_ff));
         assert!(close_to(bar.run_green, 0x4e_9d_6c_ff));
+        assert!(close_to(bar.running_background, 0x33_85_55_ff));
+        assert!(close_to(bar.stop_background, 0xc5_4e_58_ff));
+        assert!(close_to(bar.running_foreground, 0xff_ff_ff_ff));
         assert!(close_to(bar.hover, 0xff_ff_ff_17));
         assert!(close_to(bar.pressed, 0xff_ff_ff_29));
         assert!(close_to(bar.separator, 0xff_ff_ff_21));

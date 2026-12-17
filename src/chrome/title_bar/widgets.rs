@@ -7,15 +7,15 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    ClickEvent, Div, ElementId, FontWeight, Hsla, Image, ImageFormat, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WindowControlArea, div, img, linear_color_stop,
-    linear_gradient,
+    AnyElement, ClickEvent, Div, ElementId, FontWeight, Hsla, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, WindowControlArea, div, img,
+    linear_color_stop, linear_gradient,
 };
 
 use super::ToggleMainMenu;
 use crate::debug_actions::DebugActiveAction;
-use crate::run_actions::RunActiveConfigAction;
+use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
 use crate::settings_actions::ToggleSettingsEntryMenuAction;
 use crate::theme::TitleBar;
 
@@ -27,6 +27,8 @@ const SEARCH: &[u8] = include_bytes!("../../assets/icons/search@20x20_dark.svg")
 const SETTINGS: &[u8] = include_bytes!("../../assets/icons/settings@20x20_dark.svg");
 const BUILD: &[u8] = include_bytes!("../../assets/icons/build_dark.svg");
 const RUN: &[u8] = include_bytes!("../../assets/icons/run_dark.svg");
+const RERUN: &[u8] = include_bytes!("../../assets/icons/rerun_dark.svg");
+const STOP: &[u8] = include_bytes!("../../assets/icons/stop_dark.svg");
 const DEBUG: &[u8] = include_bytes!("../../assets/icons/debug_dark.svg");
 const NEW_CHAT: &[u8] = include_bytes!("../../assets/icons/newChat_dark.svg");
 const RUST: &[u8] = include_bytes!("../../assets/icons/rust@20x20_dark.svg");
@@ -251,10 +253,58 @@ pub(super) fn build_button(bar: &TitleBar) -> impl IntoElement {
         .child(icon(BUILD, bar.icon_small, bar.icon))
 }
 
-pub(super) fn run_button(bar: &TitleBar) -> impl IntoElement {
-    pressable_action("titlebar-run", bar, RunActiveConfigAction)
+/// 运行中态的主按钮和停止按钮要有实心背景（绿色重跑 / 红色停止），hover/pressed 不再顶掉底色。
+fn solid_action<A: gpui_kit::Action + Clone + 'static>(
+    id: impl Into<ElementId>,
+    bar: &TitleBar,
+    action: A,
+    background: Hsla,
+) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
+    div()
+        .id(id)
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
         .w(bar.button_size)
-        .child(icon(RUN, bar.icon_small, bar.run_green))
+        .h(bar.button_size)
+        .rounded(bar.button_radius)
+        .bg(background)
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(action.clone()), cx);
+        })
+}
+
+pub(super) fn run_button(bar: &TitleBar, running: bool) -> AnyElement {
+    if running {
+        solid_action(
+            "titlebar-run",
+            bar,
+            RunActiveConfigAction,
+            bar.running_background,
+        )
+        .child(icon(RERUN, bar.icon_small, bar.running_foreground))
+        .into_any_element()
+    } else {
+        pressable_action("titlebar-run", bar, RunActiveConfigAction)
+            .w(bar.button_size)
+            .child(icon(RUN, bar.icon_small, bar.run_green))
+            .into_any_element()
+    }
+}
+
+pub(super) fn stop_button(bar: &TitleBar) -> AnyElement {
+    solid_action(
+        "titlebar-stop",
+        bar,
+        StopActiveRunAction,
+        bar.stop_background,
+    )
+    .child(icon(STOP, bar.icon_small, bar.running_foreground))
+    .into_any_element()
 }
 
 pub(super) fn debug_button(bar: &TitleBar) -> impl IntoElement {

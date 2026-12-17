@@ -5,6 +5,7 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::PathPromptOptions;
@@ -15,7 +16,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _, Task, Window, div,
+    ObjectFit, ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _,
+    StyledImage as _, Task, Window, div, img,
 };
 
 use crate::action::{
@@ -163,6 +165,10 @@ impl Workspace {
         }
         if let Some(vcs) = crate::workspace_session::vcs(cx) {
             cx.observe(&vcs, |_, _, cx| cx.notify()).detach();
+        }
+        // 标题栏运行态按钮跟随 RunRuntime 状态刷新。
+        if let Some(run) = crate::workspace_session::run(cx) {
+            cx.observe(&run, |_, _, cx| cx.notify()).detach();
         }
 
         // 命令面板只建不渲染：`Palette::open` 时才作为对话框内容挂上来。
@@ -663,7 +669,18 @@ impl Render for Workspace {
             name: project_name.as_str(),
             ..TITLE_PROJECT
         };
+        let running =
+            crate::workspace_session::run(cx).is_some_and(|run| run.read(cx).is_running());
         // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
+        let bar = crate::theme::title_bar(cx);
+        let gradient = crate::theme::gradient::image(
+            bar.background,
+            bar.open_gradient,
+            bar.gradient_width,
+            bar.gradient_height,
+            bar.gradient_height,
+            bar.open_gradient_left,
+        );
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
@@ -688,12 +705,23 @@ impl Render for Workspace {
             .size_full()
             .flex()
             .flex_col()
+            .bg(bar.background)
+            .child(
+                img(Arc::new(gradient))
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w(bar.open_gradient_left + bar.gradient_width)
+                    .h(bar.gradient_height)
+                    .object_fit(ObjectFit::Fill),
+            )
             .child(chrome::title_bar::title_bar(
                 Some(project),
                 chrome::title_bar::TitleBarMode::Hamburger,
                 self.app_menu_bar.clone(),
                 menu_overlay,
                 window.is_maximized(),
+                running,
                 cx,
             ))
             .child(
