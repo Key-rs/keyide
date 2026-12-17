@@ -97,6 +97,8 @@ impl Workspace {
             DockArea::new(DOCK_AREA_ID, Some(persistence::LAYOUT_VERSION), window, cx)
                 .with_renderer(Rc::new(dock::skin::KeyideDock::new(skin, weak)))
         });
+        // P8.3：CLion 2026.3 的底栏横跨左右工具窗下方；开关为运行时布局选项，不进入持久化。
+        dock_area.update(cx, |area, cx| area.set_bottom_dock_spans_sides(true, cx));
 
         cx.subscribe_in(
             &dock_area,
@@ -708,3 +710,6 @@ impl Render for Workspace {
             .child(self.settings_entry_menu.clone())
     }
 }
+
+#[cfg(test)]
+mod tests;
