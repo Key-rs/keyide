@@ -133,6 +133,16 @@ pub fn commit_move(
     if target.anchor == DockPlacement::Center {
         return;
     }
+    if crate::debug_log::enabled() {
+        let focused = window
+            .focused(cx)
+            .map(|handle| format!("{handle:?} rendered={}", handle.is_rendered(window)));
+        crate::debug_log!(
+            "commit move name={} target={:?} focused={focused:?}",
+            name.0,
+            target
+        );
+    }
     let changed =
         tool_windows::move_tool_window(name, target.anchor, target.order, target.is_split, cx);
     if !changed {

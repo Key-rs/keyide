@@ -168,6 +168,50 @@ pub fn hide(area: &mut DockArea, name: PanelName, window: &mut Window, cx: &mut 
     cx.notify();
 }
 
+/// 当前持有键盘焦点的侧栏工具窗口（含焦点落在面板内部子节点的情况）。
+pub fn focused_tool_window(area: &DockArea, window: &Window, cx: &App) -> Option<PanelName> {
+    for placement in [
+        DockPlacement::Left,
+        DockPlacement::Bottom,
+        DockPlacement::Right,
+    ] {
+        let Some(tree) = area.layout(placement) else {
+            continue;
+        };
+        for id in tree.panels() {
+            let Some(panel) = area.panel(id) else {
+                continue;
+            };
+            if panel.focus_handle(cx).contains_focused(window, cx) {
+                return Some(PanelName(panel.panel_name(cx)));
+            }
+        }
+    }
+    None
+}
+
+/// 布局重建后原聚焦工具窗若已不在显示，焦点会悬在移除的节点上导致后续点击动作被丢弃；
+/// 这里把焦点移回 `DockArea` 自身（始终渲染的焦点句柄）。
+pub fn refocus_if_hidden(
+    area: &mut DockArea,
+    focused: Option<PanelName>,
+    window: &mut Window,
+    cx: &mut Context<DockArea>,
+) {
+    let Some(name) = focused else {
+        return;
+    };
+    if is_shown(area, name, cx) {
+        return;
+    }
+    crate::debug_log!(
+        "focus fallback after layout change name={} focused={}",
+        name.0,
+        focus_summary(window, cx)
+    );
+    window.focus(&area.focus_handle(cx), cx);
+}
+
 fn focus_summary(window: &Window, cx: &App) -> String {
     match window.focused(cx) {
         Some(handle) => format!("{handle:?} rendered={}", handle.is_rendered(window)),

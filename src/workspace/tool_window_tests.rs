@@ -196,3 +196,171 @@ fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
     );
     std::fs::remove_dir_all(&base).ok();
 }
+
+#[gpui_kit::test]
+fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestAppContext) {
+    use crate::dock::dnd::{DropTarget, commit_move};
+    use crate::dock::locator;
+    use crate::dock::tool_windows::is_visible;
+    use crate::plugin::PanelName;
+    use gpui_kit::component::dock::DockPlacement;
+
+    let (handle, view, base) = open_fresh_workspace(cx, "drag-focus-reuse");
+    let area = cx.read(|cx| view.read(cx).dock_area.clone());
+    let project_id = cx
+        .update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let id =
+                locator::panel_id(area.read(cx), PanelName("project"), cx).expect("project 面板");
+            let focus = area
+                .read(cx)
+                .panel(id)
+                .expect("project view")
+                .focus_handle(cx);
+            window.focus(&focus, cx);
+            window.render_frame(cx);
+            id
+        })
+        .unwrap();
+
+    cx.update_window(handle, |_, window, cx| {
+        commit_move(
+            &area,
+            PanelName("structure"),
+            DropTarget {
+                anchor: DockPlacement::Right,
+                is_split: false,
+                order: 1,
+            },
+            window,
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(
+            window
+                .focused(cx)
+                .is_some_and(|focused| focused.is_rendered(window)),
+            "拖拽换位后焦点必须仍落在渲染帧内"
+        );
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let area = area.read(cx);
+        assert_eq!(
+            locator::panel_id(area, PanelName("project"), cx),
+            Some(project_id),
+            "重建停靠区应按名字复用原面板实体"
+        );
+        assert!(locator::is_shown(area, PanelName("project"), cx));
+        assert!(is_visible(cx, PanelName("build")));
+    });
+    // 拖拽后竖条动作仍必须能派发：旧实现焦点句柄被销毁后这里会被静默丢弃。
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_action(
+            Box::new(crate::dock::FocusToolWindow(PanelName("build"))),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let area = area.read(cx);
+        assert!(!is_visible(cx, PanelName("build")));
+        assert!(!area.is_dock_open(DockPlacement::Bottom));
+    });
+
+    // 把左栏最后一块可见面板也拖走后，左栏不能留下一个空面板占位。
+    cx.update_window(handle, |_, window, cx| {
+        commit_move(
+            &area,
+            PanelName("project"),
+            DropTarget {
+                anchor: DockPlacement::Right,
+                is_split: false,
+                order: 1,
+            },
+            window,
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let area = area.read(cx);
+        assert!(
+            !area.is_dock_open(DockPlacement::Left),
+            "左栏全部工具窗被拖走后应关闭 dock 释放空间"
+        );
+        assert!(locator::is_shown(area, PanelName("project"), cx));
+    });
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
+fn drag_onto_a_focused_group_refocuses_when_the_focused_panel_hides(cx: &mut TestAppContext) {
+    use crate::dock::dnd::{DropTarget, commit_move};
+    use crate::dock::locator;
+    use crate::dock::tool_windows::is_visible;
+    use crate::plugin::PanelName;
+    use gpui_kit::component::dock::DockPlacement;
+
+    let (handle, view, base) = open_fresh_workspace(cx, "drag-focus-hidden");
+    let area = cx.read(|cx| view.read(cx).dock_area.clone());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let targets = locator::panel_id(area.read(cx), PanelName("targets"), cx).expect("targets");
+        let focus = area
+            .read(cx)
+            .panel(targets)
+            .expect("targets view")
+            .focus_handle(cx);
+        window.focus(&focus, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    cx.update_window(handle, |_, window, cx| {
+        commit_move(
+            &area,
+            PanelName("structure"),
+            DropTarget {
+                anchor: DockPlacement::Right,
+                is_split: false,
+                order: 1,
+            },
+            window,
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(
+            window
+                .focused(cx)
+                .is_some_and(|focused| focused.is_rendered(window)),
+            "被移走组里的原聚焦面板隐藏后，焦点必须交回停靠区"
+        );
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(!is_visible(cx, PanelName("targets")));
+        assert!(is_visible(cx, PanelName("structure")));
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_action(
+            Box::new(crate::dock::FocusToolWindow(PanelName("build"))),
+            cx,
+        );
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(!is_visible(cx, PanelName("build")));
+        assert!(
+            !view
+                .read(cx)
+                .dock_area
+                .read(cx)
+                .is_dock_open(DockPlacement::Bottom)
+        );
+    });
+    std::fs::remove_dir_all(&base).ok();
+}

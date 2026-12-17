@@ -3,11 +3,54 @@
 //! 这里没有文件路径，也没有存档概念——只回答"首次启动长什么样"和
 //! "存档不可用时退回哪里"。
 
-use gpui_kit::component::dock::{DockArea, DockLayout, DockPlacement};
+use std::sync::Arc;
+
+use gpui_kit::component::dock::{BasePanelView, DockArea, DockLayout, DockPlacement};
 use gpui_kit::{App, Context, Entity, Pixels, ReadGlobal as _, Size, Window, px};
 
-use crate::dock::panels;
+use crate::dock::{locator, panels};
 use crate::plugin::{PanelName, Registry};
+
+type ExistingViews = [(PanelName, Arc<dyn BasePanelView>)];
+
+/// 收集当前停靠区里已经建出来的面板句柄：拖拽换位/重置布局重建树时按名字复用，
+/// 避免销毁带焦点的旧面板实体（焦点句柄悬空会让后续动作派发被静默丢弃）和面板内部状态。
+fn collect_views(area: &DockArea, cx: &App) -> Vec<(PanelName, Arc<dyn BasePanelView>)> {
+    let mut views = Vec::new();
+    for placement in [
+        DockPlacement::Left,
+        DockPlacement::Bottom,
+        DockPlacement::Right,
+        DockPlacement::Center,
+    ] {
+        let Some(tree) = area.layout(placement) else {
+            continue;
+        };
+        for id in tree.panels() {
+            let Some(panel) = area.panel(id) else {
+                continue;
+            };
+            let name = PanelName(panel.panel_name(cx));
+            if !views.iter().any(|(existing, _)| *existing == name) {
+                views.push((name, panel.clone()));
+            }
+        }
+    }
+    views
+}
+
+fn view_for(
+    name: PanelName,
+    existing: &ExistingViews,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Arc<dyn BasePanelView>> {
+    existing
+        .iter()
+        .find(|(existing, _)| *existing == name)
+        .map(|(_, view)| view.clone())
+        .or_else(|| panels::handle(name, window, cx))
+}
 
 /// 默认可见的工具窗口。左侧 `project` 在左上主组、`structure` 在左下 split 组同时可见；
 /// 底部默认 `build`，右侧默认 `targets`。其余工具窗口由竖条按钮切换显示。
@@ -74,7 +117,12 @@ pub fn placement_of(registry: &Registry, name: PanelName) -> Option<DockPlacemen
     registry.anchor_of(name)
 }
 
-fn center_layout(registry: &Registry, window: &mut Window, cx: &mut App) -> DockLayout {
+fn center_layout(
+    registry: &Registry,
+    existing: &ExistingViews,
+    window: &mut Window,
+    cx: &mut App,
+) -> DockLayout {
     let contributions: Vec<_> = registry
         .tool_windows()
         .iter()
@@ -82,7 +130,7 @@ fn center_layout(registry: &Registry, window: &mut Window, cx: &mut App) -> Dock
         .collect();
     let mut views = Vec::new();
     for contribution in contributions {
-        match panels::handle(contribution.name, window, cx) {
+        match view_for(contribution.name, existing, window, cx) {
             Some(view) => views.push(view),
             None => eprintln!(
                 "keyide: 默认布局里的面板 {} 没有注册，已跳过",
@@ -97,6 +145,7 @@ fn center_layout(registry: &Registry, window: &mut Window, cx: &mut App) -> Dock
 
 fn group_layout(
     cx: &mut App,
+    existing: &ExistingViews,
     anchor: DockPlacement,
     is_split: bool,
     window: &mut Window,
@@ -109,7 +158,7 @@ fn group_layout(
     let mut views = Vec::new();
     let mut active_ix = 0;
     for (index, entry) in entries.into_iter().enumerate() {
-        match panels::handle(entry.name, window, cx) {
+        match view_for(entry.name, existing, window, cx) {
             Some(view) => {
                 if index == active_entry {
                     active_ix = views.len();
@@ -128,9 +177,14 @@ fn group_layout(
     Some(layout.active_index(active_ix))
 }
 
-fn dock_layout(cx: &mut App, placement: DockPlacement, window: &mut Window) -> Option<DockLayout> {
-    let primary = group_layout(cx, placement, false, window);
-    let split = group_layout(cx, placement, true, window);
+fn dock_layout(
+    cx: &mut App,
+    existing: &ExistingViews,
+    placement: DockPlacement,
+    window: &mut Window,
+) -> Option<DockLayout> {
+    let primary = group_layout(cx, existing, placement, false, window);
+    let split = group_layout(cx, existing, placement, true, window);
     match (primary, split) {
         (Some(primary), Some(split)) => {
             // CLion 的左右边主组/split 组上下分栏；底部主组/split 组左右分栏。
@@ -160,12 +214,14 @@ pub fn apply_default(
     cx: &mut App,
 ) {
     let registry = Registry::global(cx).clone();
+    let focused = locator::focused_tool_window(dock_area.read(cx), window, cx);
     crate::dock::tool_windows::install_default_layout(&registry, cx);
     dock_area.update(cx, |area, cx| {
-        area.set_center(center_layout(&registry, window, cx), window, cx);
+        let existing = collect_views(area, cx);
+        area.set_center(center_layout(&registry, &existing, window, cx), window, cx);
         for placement in DOCK_PLACEMENTS {
             // 该侧没有任何工具窗口时（例如 minimal 产品没有底部），不建空停靠区。
-            let Some(layout) = dock_layout(cx, placement, window) else {
+            let Some(layout) = dock_layout(cx, &existing, placement, window) else {
                 continue;
             };
             area.set_dock(placement, layout, window, cx);
@@ -173,12 +229,15 @@ pub fn apply_default(
             // 三块侧栏都要能收起来，否则竖条按钮点"收起"会被停靠区拒绝。
             area.set_dock_collapsible(placement, true, window, cx);
         }
+        locator::refocus_if_hidden(area, focused, window, cx);
     });
 }
 
 /// 工具窗拖放/切换后按当前 `ToolWindowLayout` 重建三块侧栏（中心编辑区不动）。
 pub fn rebuild(area: &mut DockArea, window: &mut Window, cx: &mut Context<DockArea>) {
+    let focused = locator::focused_tool_window(area, window, cx);
     let previous = area.dump(cx);
+    let existing = collect_views(area, cx);
     for placement in DOCK_PLACEMENTS {
         let old_size = match placement {
             DockPlacement::Left => previous.left_dock.as_ref().map(|d| d.size()),
@@ -186,7 +245,7 @@ pub fn rebuild(area: &mut DockArea, window: &mut Window, cx: &mut Context<DockAr
             DockPlacement::Bottom => previous.bottom_dock.as_ref().map(|d| d.size()),
             DockPlacement::Center => None,
         };
-        let Some(layout) = dock_layout(cx, placement, window) else {
+        let Some(layout) = dock_layout(cx, &existing, placement, window) else {
             continue;
         };
         area.set_dock(placement, layout, window, cx);
@@ -195,6 +254,13 @@ pub fn rebuild(area: &mut DockArea, window: &mut Window, cx: &mut Context<DockAr
         }
         area.set_dock_collapsible(placement, true, window, cx);
     }
+    for placement in DOCK_PLACEMENTS {
+        if area.is_dock_open(placement) && area.is_empty(placement, cx) {
+            crate::debug_log!("rebuild closes empty dock placement={placement:?}");
+            area.toggle_dock(placement, window, cx);
+        }
+    }
+    locator::refocus_if_hidden(area, focused, window, cx);
 }
 
 #[cfg(test)]
