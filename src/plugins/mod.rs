@@ -4,6 +4,7 @@
 //! 出处，切片 10 把它升格成插件边界。编辑区是框架自己的中心表面，不在这里。
 
 pub mod cmake;
+pub mod git;
 pub mod platform;
 pub mod terminal;
 pub mod vcs_github;
@@ -11,12 +12,13 @@ pub mod vcs_github;
 use keyide_platform::plugin::Plugin;
 
 /// 启动时装的全部内置插件。注册顺序不代表竖条格序——格序由每条贡献的 `order` 决定；
-/// 依赖关系由平台插件装载器拓扑排序（`platform` 先于依赖它的三个产品单元）。
+/// 依赖关系由平台插件装载器拓扑排序（`platform` 先于依赖它的四个产品单元）。
 pub const BUILTIN_PLUGINS: &[&dyn Plugin] = &[
     &platform::PlatformPlugin,
     &vcs_github::VcsGithubPlugin,
     &terminal::TerminalPlugin,
     &cmake::CMakePlugin,
+    &git::GitPlugin,
 ];
 
 /// 测试用：四个内置单元 + 核心编辑区贡献装入平台扩展点后投影出的工具窗口注册表。
@@ -34,6 +36,9 @@ pub fn full_registry() -> crate::plugin::Registry {
     app.extensions()
         .declare(&keyide_platform::external_system::EXTERNAL_SYSTEM_EP)
         .expect("声明外部系统扩展点");
+    app.extensions()
+        .declare(&keyide_platform::vcs::VCS_EP)
+        .expect("声明 VCS 扩展点");
     let report = app.load_plugins(BUILTIN_PLUGINS);
     assert!(
         report.failures.is_empty(),
@@ -55,13 +60,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_builtin_table_lists_the_four_jar_units() {
-        // 单元边界就是"图标出自哪个 jar"，不许合并也不许顺手加一个空单元。
+    fn the_builtin_table_lists_the_five_jar_units() {
+        // 单元边界就是"图标/功能出自哪个 jar"，不许合并也不许顺手加一个空单元。
         let ids: Vec<_> = BUILTIN_PLUGINS
             .iter()
             .map(|plugin| plugin.descriptor().id.0)
             .collect();
-        assert_eq!(ids, ["platform", "vcs-github", "terminal", "cmake"]);
+        assert_eq!(ids, ["platform", "vcs-github", "terminal", "cmake", "git"]);
     }
 
     #[test]
@@ -79,6 +84,7 @@ mod tests {
             ("build", "platform"),
             ("commit", "platform"),
             ("debug", "platform"),
+            ("diff", "git"),
             ("editor", "core"),
             ("notifications", "platform"),
             ("problems", "platform"),

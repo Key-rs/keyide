@@ -59,7 +59,7 @@ fn commit() -> ToolWindowContribution {
     let facts = PanelFacts {
         name: PanelName("commit"),
         title: "提交",
-        hint: "本地变更与提交占位：M5 接版本控制。",
+        hint: "版本控制变更列表（Git 插件）。",
         closable: true,
     };
     ToolWindowContribution {
@@ -74,7 +74,7 @@ fn commit() -> ToolWindowContribution {
         split: false,
         order: 1,
         plugin: "platform",
-        factory: panels::placeholder_factory(facts),
+        factory: panels::commit_factory(facts),
     }
 }
 

@@ -30,6 +30,7 @@ use crate::debug_actions::{
 use crate::dock::{self, layout, locator, persistence};
 use crate::plugin::Registry;
 use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
+use crate::vcs_actions::ShowDiffAction;
 use crate::workspace_actions::{OpenFolderAction, SaveAllAction};
 
 /// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
@@ -413,6 +414,11 @@ impl Workspace {
                 debug.open_project(Some(root.clone()), &project, cx);
             });
         }
+        if let Some(vcs) = crate::workspace_session::vcs(cx) {
+            vcs.update(cx, |vcs, cx| {
+                vcs.open_project(Some(root.clone()), &project, cx);
+            });
+        }
         crate::action::state::bump(cx);
         cx.notify();
     }
@@ -525,6 +531,14 @@ impl Workspace {
         }
     }
 
+    /// 在提交面板选中文件后显示差异面板。
+    fn on_show_diff(&mut self, _: &ShowDiffAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.dock_area.update(cx, |area, cx| {
+            locator::reveal(area, crate::plugin::PanelName("diff"), window, cx);
+        });
+        cx.notify();
+    }
+
     fn schedule_save(
         &mut self,
         dock_area: &Entity<DockArea>,
@@ -590,6 +604,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_debug_step_over))
             .on_action(cx.listener(Self::on_debug_step_in))
             .on_action(cx.listener(Self::on_debug_step_out))
+            .on_action(cx.listener(Self::on_show_diff))
             .on_action(cx.listener(Self::on_toggle_main_menu))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
             .relative()

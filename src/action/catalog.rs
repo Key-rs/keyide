@@ -371,8 +371,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 45,
-            "装配后该有 34 条静态 + 11 条按面板注册表现算的 Activate*"
+            assembled, 46,
+            "装配后该有 34 条静态 + 12 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(
@@ -508,6 +508,7 @@ mod tests {
                     "ActivateBuildToolWindow",
                     "ActivateCommitToolWindow",
                     "ActivateDebugToolWindow",
+                    "ActivateDiffToolWindow",
                     "ActivateNotificationsToolWindow",
                     "ActivateProblemsToolWindow",
                     "ActivatePullRequestsToolWindow",

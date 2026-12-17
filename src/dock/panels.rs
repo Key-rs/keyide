@@ -15,7 +15,9 @@ use gpui_kit::{
     ParentElement as _, ReadGlobal as _, Render, SharedString, Styled as _, Window, div,
 };
 
+use crate::dock::commit;
 use crate::dock::debug;
+use crate::dock::diff;
 use crate::dock::editor;
 use crate::dock::run;
 use crate::dock::structure;
@@ -78,6 +80,16 @@ pub fn run_factory(facts: PanelFacts) -> PanelFactory {
 /// 调试面板工厂（P5 断点/栈帧/变量/输出）。
 pub fn debug_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |cx| panel_handle(cx.new(move |cx| debug::DebugPanel::new(facts, cx))))
+}
+
+/// 提交面板工厂（P5 真实 VCS 分支/变更列表）。
+pub fn commit_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |cx| panel_handle(cx.new(move |cx| commit::CommitPanel::new(facts, cx))))
+}
+
+/// 差异面板工厂（P5 unified diff 显示）。
+pub fn diff_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |cx| panel_handle(cx.new(move |cx| diff::DiffPanel::new(facts, cx))))
 }
 
 /// 编辑区面板工厂（切片 8c 的真实内容）。
@@ -293,6 +305,7 @@ mod tests {
                 "build",
                 "commit",
                 "debug",
+                "diff",
                 "editor",
                 "notifications",
                 "problems",

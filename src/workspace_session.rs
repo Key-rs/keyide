@@ -10,6 +10,7 @@ use crate::file_tree::FileTreeState;
 use crate::language::runtime::LanguageRuntime;
 use crate::project_import::ProjectImportState;
 use crate::run::RunRuntime;
+use crate::vcs::VcsRuntime;
 
 pub struct WorkspaceSession {
     pub editor: Entity<EditorSession>,
@@ -18,27 +19,13 @@ pub struct WorkspaceSession {
     pub import: Entity<ProjectImportState>,
     pub run: Entity<RunRuntime>,
     pub debug: Entity<DebugRuntime>,
+    pub vcs: Entity<VcsRuntime>,
 }
 
 impl Global for WorkspaceSession {}
 
-pub fn install(
-    cx: &mut App,
-    editor: Entity<EditorSession>,
-    tree: Entity<FileTreeState>,
-    language: Entity<LanguageRuntime>,
-    import: Entity<ProjectImportState>,
-    run: Entity<RunRuntime>,
-    debug: Entity<DebugRuntime>,
-) {
-    cx.set_global(WorkspaceSession {
-        editor,
-        tree,
-        language,
-        import,
-        run,
-        debug,
-    });
+pub fn install(cx: &mut App, session: WorkspaceSession) {
+    cx.set_global(session);
 }
 
 pub fn editor(cx: &App) -> Option<Entity<EditorSession>> {
@@ -69,4 +56,9 @@ pub fn run(cx: &App) -> Option<Entity<RunRuntime>> {
 pub fn debug(cx: &App) -> Option<Entity<DebugRuntime>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.debug.clone())
+}
+
+pub fn vcs(cx: &App) -> Option<Entity<VcsRuntime>> {
+    cx.try_global::<WorkspaceSession>()
+        .map(|session| session.vcs.clone())
 }

@@ -292,9 +292,9 @@ mod tests {
         cx.update(|window, cx| {
             window.render_frame(cx);
             let state = palette.read(cx).state.clone();
-            assert_eq!(state.read(cx).matched_count(), 11);
+            assert_eq!(state.read(cx).matched_count(), 12);
             let first = window.find(IndexPath::new(0).section(0));
-            assert_eq!(first.label(), Some("拉取请求"));
+            assert_eq!(first.label(), Some("差异"));
         });
     }
 }

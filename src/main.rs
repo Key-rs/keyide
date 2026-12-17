@@ -15,6 +15,8 @@ mod run;
 mod run_actions;
 mod settings_pages;
 mod theme;
+mod vcs;
+mod vcs_actions;
 mod workspace;
 mod workspace_actions;
 mod workspace_session;
