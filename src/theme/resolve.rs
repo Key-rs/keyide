@@ -418,6 +418,18 @@ pub struct Editor {
     pub tab_unselected_blend: f32,
     /// 未选中标签图标透明度（EditorTabs.unselectedAlpha = 0.75）。
     pub tab_unselected_alpha: f32,
+    /// 空编辑区快捷键提示：平台 `EditorEmptyTextPainter` 用 `JBUI.Fonts.label(16f)`。
+    pub empty_hint_font_size: Pixels,
+    /// `TextPainter.withLineSpacing(1.8f)` 在 16 号标签字体上的行距（参考图实测 39）。
+    pub empty_hint_line_pitch: Pixels,
+    /// 动作与快捷键之间两空格的留白（参考图 8px）。
+    pub empty_hint_gap: Pixels,
+    /// GPUI 行盒基线约在行顶下 24px，用来把首行基线折回 0.375×内容高度的锚点。
+    pub empty_hint_baseline_lift: Pixels,
+    /// 动作文案色：`Label.infoForeground` → `text-secondary`（gray-80 #73767C）。
+    pub empty_hint_label_foreground: Hsla,
+    /// 快捷键色：`Shortcut.foreground` → `text-muted`（gray-100 #9FA2A8）。
+    pub empty_hint_shortcut_foreground: Hsla,
 }
 
 impl Editor {
@@ -447,6 +459,12 @@ impl Editor {
         "keyide.editor.tab-action-gap",
         "keyide.editor.tab-action-trailing",
         "keyide.editor.dirty-dot-size",
+        "keyide.editor.empty-hint-font-size",
+        "keyide.editor.empty-hint-line-pitch",
+        "keyide.editor.empty-hint-gap",
+        "keyide.editor.empty-hint-baseline-lift",
+        "keyide.editor.empty-hint-label-foreground",
+        "keyide.editor.empty-hint-shortcut-foreground",
         "IconBadge.infoBackground",
         "EditorTabs.underTabsBorderColor",
         "EditorTabs.underlinedTabBackground",
@@ -886,6 +904,20 @@ fn parts(
                 "EditorTabs.inactiveUnderlinedTabBorderColor",
             )?,
             chip_hover: color_of(&env, &maps, "EditorTabs.hoverBackground")?,
+            empty_hint_font_size: env.size(&maps, "keyide.editor.empty-hint-font-size")?,
+            empty_hint_line_pitch: env.size(&maps, "keyide.editor.empty-hint-line-pitch")?,
+            empty_hint_gap: env.size(&maps, "keyide.editor.empty-hint-gap")?,
+            empty_hint_baseline_lift: env.size(&maps, "keyide.editor.empty-hint-baseline-lift")?,
+            empty_hint_label_foreground: color_of(
+                &env,
+                &maps,
+                "keyide.editor.empty-hint-label-foreground",
+            )?,
+            empty_hint_shortcut_foreground: color_of(
+                &env,
+                &maps,
+                "keyide.editor.empty-hint-shortcut-foreground",
+            )?,
         },
         settings: Settings {
             width: env.size(&maps, "keyide.settings.width")?,
@@ -1158,6 +1190,12 @@ mod tests {
                 "keyide.editor.tab-action-gap": "4",
                 "keyide.editor.tab-action-trailing": "4",
                 "keyide.editor.dirty-dot-size": "6",
+                "keyide.editor.empty-hint-font-size": "16",
+                "keyide.editor.empty-hint-line-pitch": "39",
+                "keyide.editor.empty-hint-gap": "8",
+                "keyide.editor.empty-hint-baseline-lift": "24",
+                "keyide.editor.empty-hint-label-foreground": "#73767C",
+                "keyide.editor.empty-hint-shortcut-foreground": "#9FA2A8",
                 "IconBadge.infoBackground": "#548AF7",
                 "EditorTabs.underTabsBorderColor": "gray-30",
                 "EditorTabs.underlinedTabBackground": "#233558",
@@ -1175,8 +1213,8 @@ mod tests {
 
     const FULL: &str = r##"{
       "scale": 1.0,
-      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-120": "#C3C5CB", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "green-90": "#4E9D6C", "green-80": "#338555", "red-80": "#C54E58", "transparent-white-20": "#FFFFFF17", "transparent-white-30": "#FFFFFF21", "transparent-white-40": "#FFFFFF29", "gradient-1": "#664832", "gradient-9": "#365439", "avatar-1-start": "#E08855", "avatar-1-end": "#E9806F" },
-      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "editor-border": "layer-0-border", "tab-selected-bg-active": "blue-40", "tab-selected-border-active": "blue-60", "tab-selected-bg-inactive": "gray-30", "tab-selected-border-inactive": "gray-50", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "toolbar-border": "transparent-white-30", "icon-default-stroke": "gray-120", "icon-green-stroke": "green-90", "icon-over-accent": "white", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80" },
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-100": "#9FA2A8", "gray-120": "#C3C5CB", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "green-90": "#4E9D6C", "green-80": "#338555", "red-80": "#C54E58", "transparent-white-20": "#FFFFFF17", "transparent-white-30": "#FFFFFF21", "transparent-white-40": "#FFFFFF29", "gradient-1": "#664832", "gradient-9": "#365439", "avatar-1-start": "#E08855", "avatar-1-end": "#E9806F" },
+      "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "editor-border": "layer-0-border", "tab-selected-bg-active": "blue-40", "tab-selected-border-active": "blue-60", "tab-selected-bg-inactive": "gray-30", "tab-selected-border-inactive": "gray-50", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "toolbar-border": "transparent-white-30", "icon-default-stroke": "gray-120", "icon-green-stroke": "green-90", "icon-over-accent": "white", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80", "text-muted": "gray-100" },
       "components": {
         "keyide.stripe.width": "41",
         "keyide.stripe.cell-height": "40",
@@ -1301,6 +1339,12 @@ mod tests {
         "keyide.editor.caret-row-bg": "#1F2024",
         "keyide.editor.code-foreground": "editor-text",
         "keyide.editor.chip-foreground": "text-default",
+        "keyide.editor.empty-hint-font-size": "16",
+        "keyide.editor.empty-hint-line-pitch": "39",
+        "keyide.editor.empty-hint-gap": "8",
+        "keyide.editor.empty-hint-baseline-lift": "24",
+        "keyide.editor.empty-hint-label-foreground": "text-secondary",
+        "keyide.editor.empty-hint-shortcut-foreground": "text-muted",
         "EditorTabs.underTabsBorderColor": "editor-border",
         "EditorTabs.underlinedTabBackground": "tab-selected-bg-active",
         "EditorTabs.underlinedBorderColor": "tab-selected-border-active",

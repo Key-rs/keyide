@@ -16,7 +16,7 @@ use gpui_kit::{
     App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, Image,
     ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
-    Window, div, img, px,
+    Window, div, img, px, relative,
 };
 use keyide_platform::vfs::FileType;
 
@@ -33,6 +33,20 @@ pub const STRIP_LINE_ID: &str = "editor-strip-bottom-line";
 pub const CONTENT_ID: &str = "editor-content";
 /// gutter 与代码区之间的 1px 竖线。
 pub const SEPARATOR_ID: &str = "editor-gutter-separator";
+/// 没有打开标签时居中的快捷键提示块（`EditorEmptyTextPainter`）。
+pub const EMPTY_HINT_ID: &str = "editor-empty-hint";
+
+/// 平台 `EditorEmptyTextPainter.heightRatio()`：首行基线落在内容区高度的 37.5%。
+const EMPTY_HINT_HEIGHT_RATIO: f32 = 0.375;
+/// `DefaultEditorEmptyTextProvider.appendEmptyText` 的六行文案（中文 CLion 2026.3）。
+const EMPTY_HINT_LINES: &[(&str, Option<&str>)] = &[
+    ("随处搜索", Some("Shift Shift")),
+    ("项目视图", Some("Alt+1")),
+    ("转到文件", Some("Ctrl+Shift+N")),
+    ("最近的文件", Some("Ctrl+E")),
+    ("导航栏", Some("Alt+Home")),
+    ("将文件拖放到此处以打开", None),
+];
 
 /// 描边/发丝线宽 1 像素（CONVENTIONS §11 的既有豁免档）。
 const HAIRLINE: Pixels = px(1.);
@@ -436,8 +450,58 @@ fn content(
                     .size_full(),
             )
             .child(separator(editor));
+    } else {
+        container = container.child(empty_hint(editor));
     }
     container
+}
+
+/// 空编辑区提示：动作/快捷键双色文本，水平居中，首行基线取内容高度的 37.5%。
+fn empty_hint(editor: &Editor) -> impl IntoElement {
+    let rows: Vec<_> = EMPTY_HINT_LINES
+        .iter()
+        .enumerate()
+        .map(|(index, (label, shortcut))| {
+            let mut row = div()
+                .id(("editor-empty-hint-line", index))
+                .test_support()
+                .h(editor.empty_hint_line_pitch)
+                .flex()
+                .items_center()
+                .whitespace_nowrap()
+                .text_size(editor.empty_hint_font_size)
+                .line_height(editor.empty_hint_line_pitch)
+                .text_color(editor.empty_hint_label_foreground)
+                .child(*label);
+            if let Some(shortcut) = shortcut {
+                row = row.child(div().w(editor.empty_hint_gap)).child(
+                    div()
+                        .text_color(editor.empty_hint_shortcut_foreground)
+                        .child(*shortcut),
+                );
+            }
+            row
+        })
+        .collect();
+    div()
+        .id(EMPTY_HINT_ID)
+        .aria_label("空编辑区提示")
+        .test_support()
+        .absolute()
+        .top(relative(EMPTY_HINT_HEIGHT_RATIO))
+        .left_0()
+        .right_0()
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .relative()
+                .top(px(-f32::from(editor.empty_hint_baseline_lift)))
+                .children(rows),
+        )
 }
 
 /// gutter 右缘分隔竖线：画在内容区 x = gutter_width 列，顶到底。
@@ -494,6 +558,62 @@ mod tests {
             );
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn the_empty_editor_shows_the_six_centered_shortcut_hints(cx: &mut TestAppContext) {
+        let handle = open(cx, &[PanelName("editor")]);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let content = window.find(CONTENT_ID).bounds();
+            let hint = window.find(EMPTY_HINT_ID).bounds();
+            let tokens = crate::theme::editor(cx).clone();
+            assert_eq!(f32::from(hint.size.width), f32::from(content.size.width));
+            let mut first_x: Option<f32> = None;
+            let mut first_y: Option<f32> = None;
+            for index in 0..EMPTY_HINT_LINES.len() {
+                let line = window.find(("editor-empty-hint-line", index)).bounds();
+                assert_eq!(
+                    f32::from(line.size.height),
+                    f32::from(tokens.empty_hint_line_pitch)
+                );
+                if let (Some(x), Some(y)) = (first_x, first_y) {
+                    assert_eq!(f32::from(line.origin.x), x, "提示行左边应对齐");
+                    let want_y = y + f32::from(tokens.empty_hint_line_pitch) * index as f32;
+                    assert!(
+                        (f32::from(line.origin.y) - want_y).abs() <= 0.5,
+                        "第 {index} 行行距应为 {}",
+                        f32::from(tokens.empty_hint_line_pitch)
+                    );
+                } else {
+                    first_x = Some(f32::from(line.origin.x));
+                    first_y = Some(f32::from(line.origin.y));
+                }
+            }
+            assert!(
+                window.try_find(EMPTY_HINT_ID).is_some(),
+                "没有标签时显示空编辑区提示"
+            );
+        })
+        .unwrap();
+
+        let (root, file) = temp_file("empty-hint-hidden", "main.rs", "fn main() {}\n");
+        cx.update_window(handle, |_, window, cx| {
+            let session = crate::workspace_session::editor(cx).expect("会话");
+            let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&file, &vfs, window, cx)
+                    .expect("打开文件");
+            });
+            window.render_frame(cx);
+            assert!(
+                window.try_find(EMPTY_HINT_ID).is_none(),
+                "打开文件后应隐藏空编辑区提示"
+            );
+        })
+        .unwrap();
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[gpui_kit::test]

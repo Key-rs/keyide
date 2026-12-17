@@ -470,6 +470,15 @@ mod tests {
         assert!(close_to(editor.line_number_fg, 0x4b_50_59_ff));
         assert!(close_to(editor.line_number_fg_current, 0x9a_9f_a7_ff));
         assert!(close_to(editor.code_text, 0xbc_be_c4_ff));
+        assert_eq!(f32::from(editor.empty_hint_font_size), 16.);
+        assert_eq!(f32::from(editor.empty_hint_line_pitch), 39.);
+        assert_eq!(f32::from(editor.empty_hint_gap), 8.);
+        assert_eq!(f32::from(editor.empty_hint_baseline_lift), 24.);
+        assert!(close_to(editor.empty_hint_label_foreground, 0x73_76_7c_ff));
+        assert!(close_to(
+            editor.empty_hint_shortcut_foreground,
+            0x9f_a2_a8_ff
+        ));
     }
 
     #[test]
