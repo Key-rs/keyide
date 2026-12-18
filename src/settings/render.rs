@@ -10,7 +10,8 @@ use super::SettingsView;
 use super::tree;
 
 impl Render for SettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.consume_settings_events(window, cx);
         let s = crate::theme::settings(cx).clone();
         let query = self.query_text(cx);
         let tokens = tree::query_tokens(&query);

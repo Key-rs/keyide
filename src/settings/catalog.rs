@@ -52,14 +52,15 @@ pub(super) fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
     let mut plugin_pages = Vec::new();
     if let Some(application) = application {
         for entry in crate::settings_pages::pages(application) {
+            let page = &entry.value;
             plugin_pages.push(
                 TreeNode::leaf_with(
-                    &format!("plugin:{}", entry.value.id),
-                    entry.value.title,
-                    "此页面由插件通过 SETTINGS_PAGE_EP 贡献。",
+                    &format!("plugin:{}", page.id),
+                    page.title,
+                    page.description,
                     NodeKind::Plugin,
                 )
-                .with_keywords(&format!("{} 插件 设置", entry.value.id))
+                .with_keywords(&format!("{} {} 插件 设置", page.id, page.search_keywords()))
                 .with_plugin(entry.plugin.0),
             );
         }

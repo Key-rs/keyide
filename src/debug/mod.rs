@@ -151,23 +151,15 @@ impl DebugRuntime {
         self.reset_session();
         self.root = root;
         self.project = Some(project.clone());
-        self.breakpoints = match project
-            .settings()
-            .load_json::<DebugBreakpoints>(DEBUG_BREAKPOINTS_KEY)
-        {
-            Ok(Some(breakpoints)) => breakpoints,
-            Ok(None) => DebugBreakpoints::default(),
+        self.breakpoints = match crate::settings_schema::load_debug_breakpoints(project) {
+            Ok(breakpoints) => breakpoints,
             Err(error) => {
                 eprintln!("keyide: 读取断点设置失败，使用空断点: {error}");
                 DebugBreakpoints::default()
             }
         };
-        let mut adapter = match project
-            .settings()
-            .load_json::<DebugAdapterConfig>(DEBUG_ADAPTER_KEY)
-        {
-            Ok(Some(adapter)) => adapter,
-            Ok(None) => DebugAdapterConfig::default(),
+        let mut adapter = match crate::settings_schema::load_debug_adapter(project) {
+            Ok(adapter) => adapter,
             Err(error) => {
                 eprintln!("keyide: 读取调试适配器配置失败，使用默认 gdb: {error}");
                 DebugAdapterConfig::default()
@@ -196,9 +188,8 @@ impl DebugRuntime {
         }
         let enabled = self.breakpoints.toggle(path, line);
         if let Some(project) = &self.project
-            && let Err(error) = project
-                .settings()
-                .save_json(DEBUG_BREAKPOINTS_KEY, &self.breakpoints)
+            && let Err(error) =
+                crate::settings_schema::save_debug_breakpoints(project, &self.breakpoints)
         {
             eprintln!("keyide: 保存断点设置失败: {error}");
         }

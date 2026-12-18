@@ -9,9 +9,6 @@ use keyide_platform::debugger::DebugAdapterConfig;
 use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
 
 use super::SettingsView;
-use crate::debug::DEBUG_ADAPTER_KEY;
-use crate::run::RUN_CONFIGURATIONS_KEY;
-use crate::test_runtime::TEST_COMMAND_KEY;
 
 pub(super) struct TextField {
     pub input: Entity<InputState>,
@@ -44,6 +41,17 @@ impl TextField {
 
     pub fn mark_saved(&mut self, cx: &gpui_kit::App) {
         self.initial = self.value(cx);
+    }
+
+    pub fn set_value(&mut self, window: &mut Window, cx: &mut Context<SettingsView>, value: &str) {
+        let next: SharedString = value.to_string().into();
+        if self.initial == next && self.input.read(cx).value() == next {
+            return;
+        }
+        self.initial = next.clone();
+        self.input.update(cx, |input, cx| {
+            input.set_value(next, window, cx);
+        });
     }
 }
 
@@ -128,13 +136,7 @@ impl RunDraft {
         project: Option<&Project>,
     ) -> Self {
         let list = project
-            .and_then(|project| {
-                project
-                    .settings()
-                    .load_json::<RunConfigurationList>(RUN_CONFIGURATIONS_KEY)
-                    .ok()
-                    .flatten()
-            })
+            .and_then(|project| crate::settings_schema::load_run_configurations(project).ok())
             .unwrap_or_default();
         let active = list.active_configuration().cloned();
         let id = active
@@ -232,6 +234,38 @@ impl RunDraft {
         self.list = list;
         self.existed = true;
     }
+
+    pub fn reload(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+        list: RunConfigurationList,
+    ) {
+        let active = list.active_configuration().cloned();
+        if let Some(config) = &active {
+            self.id = config.id.clone();
+            self.name.set_value(window, cx, &config.name);
+            self.program.set_value(window, cx, &config.program);
+            self.args.set_value(window, cx, &config.args.join(" "));
+            let workdir = config
+                .working_directory
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.workdir.set_value(window, cx, &workdir);
+            self.env = config.env.clone();
+            self.existed = true;
+        } else {
+            self.id = "run".to_string();
+            self.name.set_value(window, cx, "");
+            self.program.set_value(window, cx, "");
+            self.args.set_value(window, cx, "");
+            self.workdir.set_value(window, cx, "");
+            self.env.clear();
+            self.existed = false;
+        }
+        self.list = list;
+    }
 }
 
 pub(super) struct DebugDraft {
@@ -247,13 +281,7 @@ impl DebugDraft {
         project: Option<&Project>,
     ) -> Self {
         let config = project
-            .and_then(|project| {
-                project
-                    .settings()
-                    .load_json::<DebugAdapterConfig>(DEBUG_ADAPTER_KEY)
-                    .ok()
-                    .flatten()
-            })
+            .and_then(|project| crate::settings_schema::load_debug_adapter(project).ok())
             .unwrap_or_default();
         Self {
             command: TextField::new(window, cx, &config.command, "默认 gdb"),
@@ -296,6 +324,17 @@ impl DebugDraft {
         self.args.mark_saved(cx);
         self.env.mark_saved(cx);
     }
+
+    pub fn reload(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+        config: &DebugAdapterConfig,
+    ) {
+        self.command.set_value(window, cx, &config.command);
+        self.args.set_value(window, cx, &config.args.join(" "));
+        self.env.set_value(window, cx, &format_env(&config.env));
+    }
 }
 
 pub(super) struct TestDraft {
@@ -315,9 +354,7 @@ impl TestDraft {
         project: Option<&Project>,
     ) -> Self {
         let existing = project.and_then(|project| {
-            project
-                .settings()
-                .load_json::<RunConfiguration>(TEST_COMMAND_KEY)
+            crate::settings_schema::load_test_command(project)
                 .ok()
                 .flatten()
         });
@@ -394,5 +431,35 @@ impl TestDraft {
         self.workdir.mark_saved(cx);
         self.env = config.env.clone();
         self.existed = true;
+    }
+
+    pub fn reload(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+        config: Option<&RunConfiguration>,
+    ) {
+        if let Some(config) = config {
+            self.id = config.id.clone();
+            self.name.set_value(window, cx, &config.name);
+            self.program.set_value(window, cx, &config.program);
+            self.args.set_value(window, cx, &config.args.join(" "));
+            let workdir = config
+                .working_directory
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.workdir.set_value(window, cx, &workdir);
+            self.env = config.env.clone();
+            self.existed = true;
+        } else {
+            self.id = "tests".to_string();
+            self.name.set_value(window, cx, "测试命令");
+            self.program.set_value(window, cx, "");
+            self.args.set_value(window, cx, "");
+            self.workdir.set_value(window, cx, "");
+            self.env.clear();
+            self.existed = false;
+        }
     }
 }

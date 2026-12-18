@@ -9,7 +9,9 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Focusable as _, TestAppContext};
 use keyide_platform::debugger::DebugAdapterConfig;
 use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 fn temp_base(tag: &str) -> (PathBuf, PathBuf) {
     let base = std::env::temp_dir().join(format!("keyide-settings-{}-{tag}", std::process::id()));
@@ -82,6 +84,11 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
     });
     cx.run_until_parked();
 
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let event_log = Rc::clone(&events);
+    let _subscription = project
+        .settings_service()
+        .subscribe(move |event| event_log.borrow_mut().push(event.clone()));
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|window, cx| {
         window.render_frame(cx);
@@ -137,11 +144,8 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
     cx.run_until_parked();
 
     cx.update(|_, cx| {
-        let run_list = project
-            .settings()
-            .load_json::<RunConfigurationList>(RUN_CONFIGURATIONS_KEY)
-            .expect("读运行配置")
-            .expect("运行配置已写入");
+        let run_list =
+            crate::settings_schema::load_run_configurations(&project).expect("读运行配置");
         assert_eq!(run_list.configurations.len(), 1);
         let run_config = &run_list.configurations[0];
         assert_eq!(run_config.id, "demo");
@@ -154,11 +158,7 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
             vec![("ORIGINAL".to_string(), "1".to_string())]
         );
 
-        let adapter = project
-            .settings()
-            .load_json::<DebugAdapterConfig>(DEBUG_ADAPTER_KEY)
-            .expect("读调试适配器")
-            .expect("调试适配器已写入");
+        let adapter = crate::settings_schema::load_debug_adapter(&project).expect("读调试适配器");
         assert_eq!(adapter.command, "gdb");
         assert_eq!(adapter.args, vec!["--interpreter=dap", "--args"]);
         assert_eq!(
@@ -169,9 +169,7 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
             ]
         );
 
-        let test_config = project
-            .settings()
-            .load_json::<RunConfiguration>(TEST_COMMAND_KEY)
+        let test_config = crate::settings_schema::load_test_command(&project)
             .expect("读测试命令")
             .expect("测试命令已写入");
         assert_eq!(test_config.name, "Unit Tests");
@@ -188,6 +186,18 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
         assert_eq!(debug.read(cx).adapter().env.len(), 2);
         let tests = crate::workspace_session::tests(cx).expect("TestRuntime");
         assert_eq!(tests.read(cx).suite_names(), vec!["Unit Tests"]);
+        let events = events.borrow();
+        for key in [RUN_CONFIGURATIONS_KEY, DEBUG_ADAPTER_KEY, TEST_COMMAND_KEY] {
+            let event = events
+                .iter()
+                .find(|event| event.key == key)
+                .unwrap_or_else(|| panic!("设置应用应发布 {key} 变更事件: {events:?}"));
+            assert_eq!(
+                event.scope,
+                keyide_platform::settings::SettingScope::Project
+            );
+            assert!(event.new_value.is_some());
+        }
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
@@ -229,6 +239,77 @@ fn settings_validation_switches_to_the_failing_page_and_keeps_the_window_open(
             let error = view.apply_all(cx).expect_err("空调试命令应校验失败");
             assert_eq!(error.0, "debug");
             assert!(error.1.contains("调试适配器命令不能为空"), "{}", error.1);
+        });
+    });
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}
+
+#[gpui_kit::test]
+fn settings_window_consumes_external_change_events_for_clean_drafts(cx: &mut TestAppContext) {
+    let (root, config) = temp_base("external-change");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+    });
+    cx.run_until_parked();
+    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let (view, cx) = cx.add_window_view(SettingsView::new);
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).debug.command.value(cx), "gdb");
+    });
+
+    crate::settings_schema::save_debug_adapter(
+        &project,
+        &DebugAdapterConfig::new("external-dap").with_args(["--stdio"]),
+    )
+    .expect("外部写入调试适配器");
+
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).debug.command.value(cx), "external-dap");
+        assert_eq!(view.read(cx).debug.args.value(cx), "--stdio");
+        assert!(!view.read(cx).debug.is_dirty(cx));
+    });
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}
+
+#[gpui_kit::test]
+fn configurable_validation_blocks_settings_apply(cx: &mut TestAppContext) {
+    use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+
+    struct InvalidSettingsPage;
+
+    fn invalid_page() -> Result<(), String> {
+        Err("插件页校验失败".to_owned())
+    }
+
+    impl Plugin for InvalidSettingsPage {
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("invalid.settings", "Invalid Settings", "1.0")
+        }
+
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            crate::settings_pages::contribute(
+                host,
+                crate::settings_pages::Configurable::new("bad.page", "坏设置页")
+                    .with_validate(invalid_page),
+            );
+        }
+    }
+
+    let (root, config) = temp_base("configurable-validate");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&InvalidSettingsPage])
+            .expect("装配工程");
+    });
+    cx.run_until_parked();
+    let (view, cx) = cx.add_window_view(SettingsView::new);
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        view.update(cx, |view, cx| {
+            let (page, message) = view.apply_all(cx).expect_err("Configurable 校验应阻断应用");
+            assert_eq!(page, "plugin:bad.page");
+            assert!(message.contains("插件页校验失败"), "{message}");
         });
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();

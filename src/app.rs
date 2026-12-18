@@ -161,10 +161,7 @@ pub fn launch_in(
     extra_plugins: &[&dyn Plugin],
 ) {
     let application = bootstrap(cx, extra_plugins, config_dir);
-    let last_folder = match application
-        .settings()
-        .load_json::<PathBuf>("workspace.last-folder")
-    {
+    let last_folder = match crate::settings_schema::load_last_folder(&application) {
         Ok(value) => value,
         Err(err) => {
             eprintln!("keyide: 读取上次文件夹设置失败: {err}");
@@ -210,13 +207,9 @@ fn startup_candidates(
         .collect()
 }
 
-/// 把上次打开的文件夹写进应用设置（key 固定 `workspace.last-folder`）。
+/// 把上次打开的文件夹写进应用设置（schema key `workspace.last-folder`）。
 pub(crate) fn remember_last_folder(application: &Application, root: &Path) {
-    let stored = root.to_path_buf();
-    if let Err(err) = application
-        .settings()
-        .save_json("workspace.last-folder", &stored)
-    {
+    if let Err(err) = crate::settings_schema::save_last_folder(application, root) {
         eprintln!("keyide: 保存上次文件夹失败: {err}");
     }
 }
@@ -249,6 +242,9 @@ fn bootstrap_for(
     // 核心编辑区、命令面板、设置页、动作/键位与通知仍是产品核心共享能力。
     crate::product::install(cx, profile);
     let application = Application::new(config_dir);
+    if let Err(error) = crate::settings_schema::register(&application) {
+        eprintln!("keyide: 注册产品设置 schema 失败: {error}");
+    }
     declare_core_extensions(&application);
     let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
     plugins.extend_from_slice(extra_plugins);

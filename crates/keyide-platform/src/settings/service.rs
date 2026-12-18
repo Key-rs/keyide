@@ -204,7 +204,7 @@ pub struct SettingsService {
 }
 
 struct SettingsServiceInner {
-    registry: RefCell<BTreeMap<String, RegisteredSetting>>,
+    registry: Rc<RefCell<BTreeMap<String, RegisteredSetting>>>,
     stores: RefCell<BTreeMap<SettingScope, SettingsStore>>,
     bus: MessageBus,
 }
@@ -219,7 +219,7 @@ impl SettingsService {
     pub fn new() -> Self {
         Self {
             inner: Rc::new(SettingsServiceInner {
-                registry: RefCell::new(BTreeMap::new()),
+                registry: Rc::new(RefCell::new(BTreeMap::new())),
                 stores: RefCell::new(BTreeMap::new()),
                 bus: MessageBus::new(),
             }),
@@ -230,8 +230,26 @@ impl SettingsService {
         &self.inner.bus
     }
 
+    /// 派生出共享 schema 注册表与变更总线的子服务，复制当前作用域存储并挂上新的层
+    /// （例如工程服务 = 应用层 + 工程层）；子服务的读写/事件与原服务互通，但作用域存储隔离。
+    pub fn child_with_store(&self, scope: SettingScope, store: SettingsStore) -> SettingsService {
+        let mut stores = self.inner.stores.borrow().clone();
+        stores.insert(scope, store);
+        SettingsService {
+            inner: Rc::new(SettingsServiceInner {
+                registry: Rc::clone(&self.inner.registry),
+                stores: RefCell::new(stores),
+                bus: self.inner.bus.clone(),
+            }),
+        }
+    }
+
     pub fn attach_store(&self, scope: SettingScope, store: SettingsStore) {
         self.inner.stores.borrow_mut().insert(scope, store);
+    }
+
+    pub fn is_registered(&self, key: &str) -> bool {
+        self.inner.registry.borrow().contains_key(key)
     }
 
     pub fn register<T>(&self, key: &SettingKey<T>) -> Result<(), SettingsError>
@@ -1108,6 +1126,46 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn child_service_shares_schema_and_events_but_isolates_project_overrides() {
+        let dir = TestDir::new("child-service");
+        let app_service = service_with_application_store(&dir);
+        let key = SettingKey::new(
+            "ui.theme",
+            "core",
+            SettingScope::Application,
+            "dark".to_owned(),
+        );
+        app_service.register(&key).expect("注册");
+        let first_store = SettingsStore::new(dir.path.join("project-a"));
+        let second_store = SettingsStore::new(dir.path.join("project-b"));
+        let first = app_service.child_with_store(SettingScope::Project, first_store);
+        let second = app_service.child_with_store(SettingScope::Project, second_store);
+        assert!(first.is_registered("ui.theme"));
+        assert!(second.is_registered("ui.theme"));
+
+        app_service.set(&key, "light".to_owned()).expect("应用层");
+        first
+            .set_in(&key, SettingScope::Project, "solarized".to_owned())
+            .expect("工程 A 覆盖");
+        assert_eq!(first.get(&key).expect("工程 A"), "solarized");
+        assert_eq!(second.get(&key).expect("工程 B 回退应用层"), "light");
+        assert_eq!(app_service.get(&key).expect("应用层不变"), "light");
+
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&events);
+        let _subscription =
+            app_service.subscribe(move |event| log.borrow_mut().push(event.clone()));
+        first
+            .set_in(&key, SettingScope::Project, "project-a-theme".to_owned())
+            .expect("子服务写入");
+        assert_eq!(events.borrow().len(), 1);
+        assert_eq!(events.borrow()[0].key, "ui.theme");
+        assert_eq!(events.borrow()[0].scope, SettingScope::Project);
+        assert_eq!(first.get(&key).expect("工程 A 更新"), "project-a-theme");
+        assert_eq!(second.get(&key).expect("工程 B 仍回退应用层"), "light");
     }
 
     #[test]

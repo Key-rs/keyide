@@ -124,9 +124,7 @@ impl ProjectImportState {
         options: ImportOptions,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        project
-            .settings()
-            .save_json(IMPORT_OPTIONS_KEY, &options)
+        crate::settings_schema::save_import_options(project, &options)
             .map_err(|err| err.to_string())?;
         self.reimport(project, cx);
         Ok(())
@@ -271,12 +269,8 @@ fn apply_failure(
 }
 
 pub(crate) fn load_import_options(project: &Project) -> ImportOptions {
-    match project
-        .settings()
-        .load_json::<ImportOptions>(IMPORT_OPTIONS_KEY)
-    {
-        Ok(Some(options)) => options,
-        Ok(None) => ImportOptions::default(),
+    match crate::settings_schema::load_import_options(project) {
+        Ok(options) => options,
         Err(error) => {
             eprintln!("keyide: 读取构建导入选项失败，使用默认值: {error}");
             ImportOptions::default()

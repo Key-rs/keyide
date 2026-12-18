@@ -99,12 +99,8 @@ impl RunRuntime {
         self.root = root;
         self.status = RunStatus::Idle;
         self.console.clear();
-        self.configurations = match project
-            .settings()
-            .load_json::<RunConfigurationList>(RUN_CONFIGURATIONS_KEY)
-        {
-            Ok(Some(list)) => list,
-            Ok(None) => RunConfigurationList::default(),
+        self.configurations = match crate::settings_schema::load_run_configurations(project) {
+            Ok(list) => list,
             Err(error) => {
                 eprintln!("keyide: 读取运行配置失败，使用空列表: {error}");
                 RunConfigurationList::default()
@@ -113,18 +109,28 @@ impl RunRuntime {
         cx.notify();
     }
 
-    /// 保存运行配置列表到工程级设置。
+    /// 保存运行配置列表到工程级设置（Settings v2 schema）。
     pub fn save_configurations(
         &mut self,
         project: &Project,
         list: RunConfigurationList,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        project
-            .settings()
-            .save_json(RUN_CONFIGURATIONS_KEY, &list)
+        crate::settings_schema::save_run_configurations(project, &list)
             .map_err(|error| error.to_string())?;
         self.configurations = list;
+        cx.notify();
+        Ok(())
+    }
+
+    /// 设置页事务保存后重新读取配置，不重写文件。
+    pub fn reload_settings(
+        &mut self,
+        project: &Project,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.configurations = crate::settings_schema::load_run_configurations(project)
+            .map_err(|error| error.to_string())?;
         cx.notify();
         Ok(())
     }

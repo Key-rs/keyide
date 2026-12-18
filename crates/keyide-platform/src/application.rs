@@ -17,7 +17,7 @@ use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
 use crate::services::ServiceContainer;
-use crate::settings::{SettingsError, SettingsStore};
+use crate::settings::{SettingScope, SettingsError, SettingsService, SettingsStore};
 use crate::tasks::TaskService;
 use crate::vfs::VfsService;
 
@@ -60,6 +60,7 @@ struct ApplicationInner {
     bus: MessageBus,
     extensions: ExtensionRegistry,
     settings: SettingsStore,
+    settings_service: SettingsService,
     tasks: Rc<TaskService>,
     next_project_id: Cell<u64>,
     projects: RefCell<Vec<(ProjectId, Weak<ProjectInner>)>>,
@@ -77,6 +78,8 @@ impl Application {
         services.register_rc(tasks.clone());
         services.register(crate::language::LanguageRegistry::builtin());
         let settings = SettingsStore::new(config_dir.join("settings"));
+        let settings_service = SettingsService::new();
+        settings_service.attach_store(SettingScope::Application, settings.clone());
         Self {
             inner: Rc::new(ApplicationInner {
                 config_dir,
@@ -85,6 +88,7 @@ impl Application {
                 bus: MessageBus::new(),
                 extensions: ExtensionRegistry::new(),
                 settings,
+                settings_service,
                 tasks,
                 next_project_id: Cell::new(1),
                 projects: RefCell::new(Vec::new()),
@@ -117,6 +121,11 @@ impl Application {
         &self.inner.settings
     }
 
+    /// 应用作用域 Settings v2 服务：共享 schema 注册表与变更总线，挂应用层存储。
+    pub fn settings_service(&self) -> &SettingsService {
+        &self.inner.settings_service
+    }
+
     pub fn tasks(&self) -> Rc<TaskService> {
         self.inner.tasks.clone()
     }
@@ -135,17 +144,17 @@ impl Application {
 
     /// 持久化设置中被用户禁用的插件 id。
     pub fn disabled_plugin_ids(&self) -> Result<Vec<String>, SettingsError> {
-        crate::plugin::disabled_plugin_ids(self.settings())
+        crate::plugin::disabled_plugin_ids(self.settings_service())
     }
 
     /// 查询插件是否未被用户禁用（缺省启用）。
     pub fn is_plugin_enabled(&self, id: &str) -> Result<bool, SettingsError> {
-        crate::plugin::is_plugin_enabled(self.settings(), id)
+        crate::plugin::is_plugin_enabled(self.settings_service(), id)
     }
 
     /// 持久化启用/禁用插件；下次装载插件（应用或工程）时生效。
     pub fn set_plugin_enabled(&self, id: &str, enabled: bool) -> Result<(), SettingsError> {
-        crate::plugin::set_plugin_enabled(self.settings(), id, enabled)
+        crate::plugin::set_plugin_enabled(self.settings_service(), id, enabled)
     }
 
     /// 当前仍存活的工程，按打开顺序返回。已被释放或已丢弃的工程自动排除。
@@ -219,6 +228,10 @@ impl Application {
         let vfs = VfsService::new(bus.clone());
         services.register(ProjectModel::new(bus.clone()));
         let extensions = self.inner.extensions.fork_project();
+        let settings_service = self
+            .inner
+            .settings_service
+            .child_with_store(SettingScope::Project, settings.clone());
         let project_inner = Rc::new(ProjectInner {
             id,
             application: self.clone(),
@@ -228,6 +241,7 @@ impl Application {
             services,
             bus,
             settings,
+            settings_service,
             readiness: ReadinessTracker::new(),
             vfs,
             extensions,
@@ -282,6 +296,7 @@ struct ProjectInner {
     services: ServiceContainer,
     bus: MessageBus,
     settings: SettingsStore,
+    settings_service: SettingsService,
     readiness: ReadinessTracker,
     vfs: VfsService,
     extensions: ExtensionRegistry,
@@ -345,6 +360,11 @@ impl Project {
 
     pub fn settings(&self) -> &SettingsStore {
         &self.inner.settings
+    }
+
+    /// 工程作用域 Settings v2 服务：共享应用 schema/事件总线，按 Application ← Project 层合并。
+    pub fn settings_service(&self) -> &SettingsService {
+        &self.inner.settings_service
     }
 
     pub fn readiness(&self) -> &ReadinessTracker {
@@ -669,6 +689,44 @@ mod tests {
         assert!(app.extensions().items(&PROJECT_POINT).is_empty());
         assert!(first.extensions().items(&APP_POINT).is_empty());
         assert_eq!(app.extensions().items(&APP_POINT).len(), 1);
+    }
+
+    #[test]
+    fn application_and_project_expose_layered_settings_services() {
+        use crate::settings::{SettingKey, SettingScope};
+
+        let root = temp_root("settings-service");
+        let app = Application::new(&root);
+        let theme = SettingKey::new(
+            "ui.theme",
+            "core",
+            SettingScope::Application,
+            "dark".to_owned(),
+        );
+        app.settings_service().register(&theme).expect("注册");
+        app.settings_service()
+            .set(&theme, "light".to_owned())
+            .expect("应用层");
+        let project = app.open_project("demo");
+        assert_eq!(
+            project
+                .settings_service()
+                .get(&theme)
+                .expect("工程继承应用层"),
+            "light"
+        );
+        project
+            .settings_service()
+            .set_in(&theme, SettingScope::Project, "solarized".to_owned())
+            .expect("工程覆盖");
+        assert_eq!(
+            project.settings_service().get(&theme).expect("工程覆盖"),
+            "solarized"
+        );
+        assert_eq!(
+            app.settings_service().get(&theme).expect("应用层不变"),
+            "light"
+        );
     }
 
     #[test]

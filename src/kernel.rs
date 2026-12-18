@@ -317,8 +317,6 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_real_folder_flows_through_tree_editor_save_and_plugin_tasks(cx: &mut TestAppContext) {
-        use std::path::PathBuf;
-
         use crate::file_tree::TreeBranch;
         use keyide_platform::Application;
         use keyide_platform::readiness::ReadinessKind;
@@ -538,9 +536,7 @@ mod tests {
             let rows = tree.visible_rows();
             assert!(rows.iter().any(|row| row.label == "two.txt"));
         });
-        let stored = Application::new(config.clone())
-            .settings()
-            .load_json::<PathBuf>("workspace.last-folder")
+        let stored = crate::settings_schema::load_last_folder(&Application::new(config.clone()))
             .expect("读 last-folder")
             .expect("last-folder 已写入");
         assert_eq!(stored, canonical_second);
@@ -573,8 +569,6 @@ mod tests {
 
     #[gpui_kit::test]
     fn launch_restores_the_last_folder_from_settings(cx: &mut TestAppContext) {
-        use std::path::PathBuf;
-
         use keyide_platform::Application;
 
         let base = std::env::temp_dir().join(format!("keyide-p2-launch-{}", std::process::id()));
@@ -586,9 +580,7 @@ mod tests {
         std::fs::create_dir_all(&root).expect("建 restored");
         std::fs::write(root.join("hello.txt"), "hi\n").expect("写 hello.txt");
         let app = Application::new(config.clone());
-        app.settings()
-            .save_json("workspace.last-folder", &root)
-            .expect("预置 last-folder");
+        crate::settings_schema::save_last_folder(&app, &root).expect("预置 last-folder");
 
         cx.update(|cx| crate::app::launch_in(cx, None, None, config.clone(), &[]));
         let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
@@ -607,9 +599,7 @@ mod tests {
                 "启动扫描后应看到真实文件：{rows:?}"
             );
         });
-        let stored = Application::new(config.clone())
-            .settings()
-            .load_json::<PathBuf>("workspace.last-folder")
+        let stored = crate::settings_schema::load_last_folder(&Application::new(config.clone()))
             .expect("读 last-folder");
         assert_eq!(stored, Some(expected));
 

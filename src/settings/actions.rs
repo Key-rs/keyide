@@ -27,6 +27,41 @@ impl SettingsView {
         self.error_page.as_deref() == Some(node.id.as_str())
     }
 
+    /// 消费 SettingsService 变更通知：仅在对应草稿未脏时刷新外部修改，避免覆盖用户输入。
+    pub(super) fn consume_settings_events(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let events: Vec<keyide_platform::settings::SettingsChanged> =
+            self.settings_events.borrow_mut().drain(..).collect();
+        if events.is_empty() {
+            return;
+        }
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let mut reload_run = false;
+        let mut reload_debug = false;
+        let mut reload_test = false;
+        for event in events {
+            if event.scope != keyide_platform::settings::SettingScope::Project {
+                continue;
+            }
+            match event.key.as_str() {
+                RUN_CONFIGURATIONS_KEY if !self.run.is_dirty(cx) => reload_run = true,
+                DEBUG_ADAPTER_KEY if !self.debug.is_dirty(cx) => reload_debug = true,
+                TEST_COMMAND_KEY if !self.test.is_dirty(cx) => reload_test = true,
+                _ => {}
+            }
+        }
+        if reload_run && let Ok(list) = crate::settings_schema::load_run_configurations(&project) {
+            self.run.reload(window, cx, list);
+        }
+        if reload_debug && let Ok(config) = crate::settings_schema::load_debug_adapter(&project) {
+            self.debug.reload(window, cx, &config);
+        }
+        if reload_test && let Ok(config) = crate::settings_schema::load_test_command(&project) {
+            self.test.reload(window, cx, config.as_ref());
+        }
+    }
+
     pub(super) fn can_go_back(&self) -> bool {
         self.history_index > 0
     }
@@ -35,7 +70,8 @@ impl SettingsView {
         self.history_index + 1 < self.history.len()
     }
 
-    /// 保存全部脏页面；失败返回（出错页面 id, 错误文案）并切到该页（由调用方完成切页）。
+    /// 保存全部脏页面：先校验草稿/Configurable，再用 SettingsService 事务一次提交；
+    /// 失败返回（出错页面 id, 错误文案）并切到该页（由调用方完成切页）。
     pub(super) fn apply_all(&mut self, cx: &mut Context<Self>) -> Result<(), (String, String)> {
         let Some(project) = self.project.clone() else {
             return Err((
@@ -43,52 +79,114 @@ impl SettingsView {
                 "没有打开的工程，无法保存工程级设置".to_string(),
             ));
         };
-        if self.run.is_dirty(cx) {
+        if let Some(application) = crate::kernel::application(cx) {
+            for entry in crate::settings_pages::pages(application) {
+                if let Err(message) = entry.value.validate() {
+                    return Err((
+                        format!("plugin:{}", entry.value.id),
+                        format!("插件设置页 {} 校验失败: {message}", entry.value.title),
+                    ));
+                }
+            }
+        }
+
+        let run_update = if self.run.is_dirty(cx) {
             let config = self
                 .run
                 .build(cx)
                 .map_err(|message| ("run".to_string(), message))?;
             let list = self.run.updated_list(config.clone());
-            if let Some(run) = crate::workspace_session::run(cx) {
-                run.update(cx, |run, cx| {
-                    run.save_configurations(&project, list.clone(), cx)
-                })
-                .map_err(|message| ("run".to_string(), message))?;
-            } else {
-                project
-                    .settings()
-                    .save_json(RUN_CONFIGURATIONS_KEY, &list)
-                    .map_err(|error| ("run".to_string(), error.to_string()))?;
+            Some((config, list))
+        } else {
+            None
+        };
+        let debug_update = if self.debug.is_dirty(cx) {
+            Some(
+                self.debug
+                    .build(cx)
+                    .map_err(|message| ("debug".to_string(), message))?,
+            )
+        } else {
+            None
+        };
+        let test_update = if self.test.is_dirty(cx) {
+            Some(
+                self.test
+                    .build(cx)
+                    .map_err(|message| ("test".to_string(), message))?,
+            )
+        } else {
+            None
+        };
+
+        if run_update.is_some() || debug_update.is_some() || test_update.is_some() {
+            crate::settings_schema::register(project.application())
+                .map_err(|error| ("run".to_string(), error.to_string()))?;
+            let transaction = project.settings_service().transaction(|transaction| {
+                if let Some((_, list)) = &run_update {
+                    transaction.set(
+                        &crate::settings_schema::run_configurations_key(),
+                        list.clone(),
+                    )?;
+                }
+                if let Some(config) = &debug_update {
+                    transaction
+                        .set(&crate::settings_schema::debug_adapter_key(), config.clone())?;
+                }
+                if let Some(config) = &test_update {
+                    transaction.set(
+                        &crate::settings_schema::test_command_key(),
+                        Some(config.clone()),
+                    )?;
+                }
+                Ok(())
+            });
+            if let Err(error) = transaction {
+                let page = match &error {
+                    keyide_platform::settings::SettingsError::Validation { key, .. }
+                        if key == RUN_CONFIGURATIONS_KEY =>
+                    {
+                        "run"
+                    }
+                    keyide_platform::settings::SettingsError::Validation { key, .. }
+                        if key == DEBUG_ADAPTER_KEY =>
+                    {
+                        "debug"
+                    }
+                    keyide_platform::settings::SettingsError::Validation { key, .. }
+                        if key == TEST_COMMAND_KEY =>
+                    {
+                        "test"
+                    }
+                    _ if run_update.is_some() => "run",
+                    _ if debug_update.is_some() => "debug",
+                    _ => "test",
+                };
+                return Err((page.to_string(), error.to_string()));
             }
-            self.run.mark_saved(cx, &config, list);
-        }
-        if self.debug.is_dirty(cx) {
-            let config = self
-                .debug
-                .build(cx)
-                .map_err(|message| ("debug".to_string(), message))?;
-            project
-                .settings()
-                .save_json(DEBUG_ADAPTER_KEY, &config)
-                .map_err(|error| ("debug".to_string(), error.to_string()))?;
-            if let Some(debug) = crate::workspace_session::debug(cx) {
-                debug.update(cx, |debug, cx| debug.reload_settings(cx));
+
+            if let Some((config, list)) = run_update {
+                if let Some(run) = crate::workspace_session::run(cx) {
+                    run.update(cx, |run, cx| {
+                        if let Err(message) = run.reload_settings(&project, cx) {
+                            eprintln!("keyide: 重新加载运行配置失败: {message}");
+                        }
+                    });
+                }
+                self.run.mark_saved(cx, &config, list);
             }
-            self.debug.mark_saved(cx);
-        }
-        if self.test.is_dirty(cx) {
-            let config = self
-                .test
-                .build(cx)
-                .map_err(|message| ("test".to_string(), message))?;
-            project
-                .settings()
-                .save_json(TEST_COMMAND_KEY, &config)
-                .map_err(|error| ("test".to_string(), error.to_string()))?;
-            if let Some(tests) = crate::workspace_session::tests(cx) {
-                tests.update(cx, |tests, cx| tests.reload_project(cx));
+            if debug_update.is_some() {
+                if let Some(debug) = crate::workspace_session::debug(cx) {
+                    debug.update(cx, |debug, cx| debug.reload_settings(cx));
+                }
+                self.debug.mark_saved(cx);
             }
-            self.test.mark_saved(cx, &config);
+            if let Some(config) = test_update {
+                if let Some(tests) = crate::workspace_session::tests(cx) {
+                    tests.update(cx, |tests, cx| tests.reload_project(cx));
+                }
+                self.test.mark_saved(cx, &config);
+            }
         }
         self.error_page = None;
         self.message = Some("设置已应用".to_string());

@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::application::{Application, Project};
 use crate::extensions::{ExtensionArea, ExtensionPoint};
-use crate::settings::{SettingsError, SettingsStore};
+use crate::settings::{SettingKey, SettingScope, SettingsError, SettingsService};
 
 /// 持久化的用户禁用插件 id 列表（JSON 字符串数组）。P0.2 设置服务落地后迁移进 typed schema。
 pub const PLUGIN_DISABLED_SETTING_KEY: &str = "plugins.disabled";
@@ -175,27 +175,42 @@ impl PluginLoadReport {
     }
 }
 
-/// 读取持久化的用户禁用插件 id（排序去重）。
-pub fn disabled_plugin_ids(settings: &SettingsStore) -> Result<Vec<String>, SettingsError> {
-    let ids: Vec<String> = settings
-        .load_json(PLUGIN_DISABLED_SETTING_KEY)?
-        .unwrap_or_default();
+fn plugin_disabled_key() -> SettingKey<Vec<String>> {
+    SettingKey::new(
+        PLUGIN_DISABLED_SETTING_KEY,
+        "plugin-system",
+        SettingScope::Application,
+        Vec::new(),
+    )
+}
+
+fn ensure_plugin_state(settings: &SettingsService) -> Result<(), SettingsError> {
+    if !settings.is_registered(PLUGIN_DISABLED_SETTING_KEY) {
+        settings.register(&plugin_disabled_key())?;
+    }
+    Ok(())
+}
+
+/// 读取持久化的用户禁用插件 id（排序去重）。旧裸 JSON 数组按 v0 兼容读取。
+pub fn disabled_plugin_ids(settings: &SettingsService) -> Result<Vec<String>, SettingsError> {
+    ensure_plugin_state(settings)?;
+    let ids: Vec<String> = settings.get(&plugin_disabled_key())?;
     let unique: BTreeSet<String> = ids.into_iter().collect();
     Ok(unique.into_iter().collect())
 }
 
-fn read_disabled_set(settings: &SettingsStore) -> Result<BTreeSet<String>, SettingsError> {
+fn read_disabled_set(settings: &SettingsService) -> Result<BTreeSet<String>, SettingsError> {
     Ok(disabled_plugin_ids(settings)?.into_iter().collect())
 }
 
 /// 查询插件是否未被用户禁用；缺省为启用。
-pub fn is_plugin_enabled(settings: &SettingsStore, id: &str) -> Result<bool, SettingsError> {
+pub fn is_plugin_enabled(settings: &SettingsService, id: &str) -> Result<bool, SettingsError> {
     Ok(!read_disabled_set(settings)?.contains(id))
 }
 
 /// 持久化启用/禁用状态；幂等，无变化时不写盘。
 pub fn set_plugin_enabled(
-    settings: &SettingsStore,
+    settings: &SettingsService,
     id: &str,
     enabled: bool,
 ) -> Result<(), SettingsError> {
@@ -209,7 +224,8 @@ pub fn set_plugin_enabled(
         return Ok(());
     }
     let ids: Vec<String> = disabled.into_iter().collect();
-    settings.save_json(PLUGIN_DISABLED_SETTING_KEY, &ids)
+    ensure_plugin_state(settings)?;
+    settings.set(&plugin_disabled_key(), ids)
 }
 
 /// 插件装载时拿到的宿主：声明/注册扩展点、注册服务、上报失败。
@@ -375,7 +391,7 @@ fn load_plugins_for<'a, 'p>(
     target: LoadTarget<'a>,
     plugins: &'p [&'p dyn Plugin],
 ) -> PluginLoadReport {
-    let settings = target.application().settings();
+    let settings = target.application().settings_service();
     let mut initial_failures = Vec::new();
     let disabled_by_user = match read_disabled_set(settings) {
         Ok(disabled) => disabled,

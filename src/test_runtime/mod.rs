@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::Context;
 use keyide_platform::application::Project;
-use keyide_platform::execution::RunConfiguration;
 use keyide_platform::tasks::{TaskHandle, TaskOutcome};
 use keyide_platform::test_runner::{
     self, TestEvent, TestEventSink, TestResult, TestRunSummary, TestRunner,
@@ -126,10 +125,7 @@ impl TestRuntime {
             return;
         };
         let mut runners = test_runner::runners(project.application());
-        match project
-            .settings()
-            .load_json::<RunConfiguration>(TEST_COMMAND_KEY)
-        {
+        match crate::settings_schema::load_test_command(project) {
             Ok(Some(config)) => runners.insert(0, Arc::new(CommandTestRunner::new(config))),
             Ok(None) => {}
             Err(error) => eprintln!("keyide: 读取测试命令配置失败，忽略: {error}"),

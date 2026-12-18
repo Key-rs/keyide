@@ -22,8 +22,10 @@ mod tests;
 mod tests_apply;
 mod tree;
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -33,6 +35,7 @@ use gpui_kit::{
     size,
 };
 use keyide_platform::application::Project;
+use keyide_platform::settings::{SettingsChanged, SettingsSubscription};
 
 use crate::theme::Settings;
 use drafts::{DebugDraft, RunDraft, TestDraft};
@@ -63,6 +66,8 @@ pub struct SettingsView {
     message: Option<String>,
     message_is_error: bool,
     error_page: Option<String>,
+    settings_events: Rc<RefCell<Vec<SettingsChanged>>>,
+    _settings_subscription: Option<SettingsSubscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -74,12 +79,21 @@ impl SettingsView {
             .as_ref()
             .and_then(|project| project.root().map(Path::to_path_buf));
         let tree = catalog::build_tree(application);
+        let settings_service = project
+            .as_ref()
+            .map(|project| project.settings_service().clone())
+            .or_else(|| application.map(|application| application.settings_service().clone()));
         let selected = tree::find(&tree, DEFAULT_PAGE)
             .or_else(|| tree::first_visible(&tree, &[]))
             .map(|node| node.id.clone())
             .unwrap_or_default();
         let expanded: HashSet<String> = tree::ancestor_ids(&tree, &selected).into_iter().collect();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索设置"));
+        let settings_events = Rc::new(RefCell::new(Vec::new()));
+        let settings_subscription = settings_service.map(|service| {
+            let events = Rc::clone(&settings_events);
+            service.subscribe(move |event| events.borrow_mut().push(event.clone()))
+        });
         let run = RunDraft::new(window, cx, project.as_ref());
         let debug = DebugDraft::new(window, cx, project.as_ref());
         let test = TestDraft::new(window, cx, project.as_ref());
@@ -110,6 +124,8 @@ impl SettingsView {
             message: None,
             message_is_error: false,
             error_page: None,
+            settings_events,
+            _settings_subscription: settings_subscription,
             _subscriptions: subscriptions,
         }
     }

@@ -19,6 +19,7 @@ mod settings;
 mod settings_actions;
 mod settings_entry_menu;
 mod settings_pages;
+mod settings_schema;
 mod terminal_runtime;
 mod test_actions;
 mod test_runtime;

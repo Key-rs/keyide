@@ -160,15 +160,15 @@ impl SettingsView {
             .child(group_card(
                 s,
                 &node.title,
-                Some("此页面由插件通过 SETTINGS_PAGE_EP 贡献。"),
+                Some(node.description.as_str()),
                 vec![
                     paragraph(
                         s,
-                        &format!("插件：{plugin}　页面 id：{page_id}　（元数据由设置页扩展点提供）"),
+                        &format!("插件：{plugin}　页面 id：{page_id}　（Configurable 描述由扩展点提供）"),
                     ),
                     paragraph(
                         s,
-                        "设置窗口已消费 SETTINGS_PAGE_EP 并展示插件页面列表；当前页面展示扩展点元数据，具体控件由插件后续切片贡献。",
+                        "设置窗口消费 SETTINGS_PAGE_EP 的标题/说明/搜索关键词，并在渲染前检查 Configurable 校验与重置钩子；具体控件由插件后续切片贡献。",
                     ),
                 ],
                 None,
