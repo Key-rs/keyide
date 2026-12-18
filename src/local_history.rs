@@ -36,9 +36,6 @@ use keyide_platform::vfs::FileKind;
 use crate::theme::{self, Editor, Settings, Vcs};
 use crate::vcs::relative_display;
 
-const REVERT_ICON: &[u8] = include_bytes!("assets/icons/revert_dark.svg");
-const HISTORY_ICON: &[u8] = include_bytes!("assets/icons/history_dark.svg");
-
 const WINDOW_WIDTH: f32 = 1000.;
 const WINDOW_HEIGHT: f32 = 680.;
 const DIFF_GUTTER_WIDTH: f32 = 56.;
@@ -497,9 +494,12 @@ impl LocalHistoryView {
         format!("本地历史记录 - {scope}")
     }
 
-    fn render_titlebar(&self, s: &Settings, _cx: &mut Context<Self>) -> AnyElement {
+    fn render_titlebar(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
         let title = self.window_title();
-        let icon = Arc::new(Image::from_bytes(ImageFormat::Svg, HISTORY_ICON.to_vec()));
+        let icon = Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            theme::icons::icon(cx, "history").to_vec(),
+        ));
         TitleBar::new()
             .h(px(36.))
             .pl_0()
@@ -528,7 +528,7 @@ impl LocalHistoryView {
         let revert = icon_toolbar_button(
             "local-history-revert",
             "还原",
-            REVERT_ICON,
+            &theme::icons::icon(cx, "revert"),
             can_revert,
             s,
             cx.listener(|this: &mut LocalHistoryView, _: &ClickEvent, window, cx| {
@@ -1071,7 +1071,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (year, month as u32, day as u32)
 }
 
-fn icon_image(bytes: &'static [u8], size: f32) -> impl IntoElement {
+fn icon_image(bytes: &[u8], size: f32) -> impl IntoElement {
     img(Arc::new(Image::from_bytes(
         ImageFormat::Svg,
         bytes.to_vec(),
@@ -1082,7 +1082,7 @@ fn icon_image(bytes: &'static [u8], size: f32) -> impl IntoElement {
 fn icon_toolbar_button(
     id: &'static str,
     label: &str,
-    icon: &'static [u8],
+    icon: &[u8],
     enabled: bool,
     s: &Settings,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,

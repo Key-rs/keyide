@@ -32,13 +32,7 @@ use crate::theme::{self, Settings, Vcs};
 use crate::vcs::{VcsRuntime, VcsStatus};
 use crate::vcs_actions::ShowDiffAction;
 
-const REFRESH_ICON: &[u8] = include_bytes!("../assets/icons/refresh_dark.svg");
-const DIFF_ICON: &[u8] = include_bytes!("../assets/icons/diff_dark.svg");
-const REVERT_ICON: &[u8] = include_bytes!("../assets/icons/revert_dark.svg");
-const CHANGELIST_ICON: &[u8] = include_bytes!("../assets/icons/changelist_dark.svg");
-const CHEVRON_RIGHT: &[u8] = include_bytes!("../assets/icons/chevronRight_dark.svg");
-const CHEVRON_DOWN: &[u8] = include_bytes!("../assets/icons/chevronDown_dark.svg");
-const GEAR_ICON: &[u8] = include_bytes!("../assets/icons/settings_dark.svg");
+// 提交面板图标统一经图标主题取（`refresh`/`diff`/`revert`/`changelist`/`chevron`/`settings`）。
 
 const PANEL_ID: &str = "commit-panel";
 const TREE_ID: &str = "commit-tree-scroll";
@@ -273,7 +267,7 @@ impl CommitPanel {
             &s,
             "commit-refresh",
             "刷新",
-            REFRESH_ICON,
+            &theme::icons::icon(cx, "refresh"),
             !busy && matches!(status, VcsStatus::Ready | VcsStatus::Failed(_)),
             move |_: &ClickEvent, _, cx| {
                 runtime_refresh.update(cx, |runtime, cx| runtime.refresh(cx));
@@ -283,7 +277,7 @@ impl CommitPanel {
             &s,
             "commit-show-diff",
             "显示差异",
-            DIFF_ICON,
+            &theme::icons::icon(cx, "diff"),
             can_diff,
             move |_: &ClickEvent, window, cx| {
                 window.dispatch_action(Box::new(ShowDiffAction), cx);
@@ -293,7 +287,7 @@ impl CommitPanel {
             &s,
             "commit-rollback",
             "回滚更改",
-            REVERT_ICON,
+            &theme::icons::icon(cx, "revert"),
             can_rollback,
             cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.request_rollback(window, cx);
@@ -382,11 +376,14 @@ impl CommitPanel {
                         });
                     },
                 );
-                let chevron_icon = if collapsed {
-                    CHEVRON_RIGHT
-                } else {
-                    CHEVRON_DOWN
-                };
+                let chevron_icon = theme::icons::icon(
+                    cx,
+                    if collapsed {
+                        "chevronRight"
+                    } else {
+                        "chevronDown"
+                    },
+                );
                 let list_chevron = div()
                     .id(("commit-list-toggle", list_index))
                     .aria_label(if collapsed {
@@ -437,7 +434,7 @@ impl CommitPanel {
                     .child(
                         img(Arc::new(Image::from_bytes(
                             ImageFormat::Svg,
-                            CHANGELIST_ICON.to_vec(),
+                            theme::icons::icon(cx, "changelist").to_vec(),
                         )))
                         .size(tree.icon_size),
                     )
@@ -532,7 +529,7 @@ impl CommitPanel {
                         .child(
                             img(Arc::new(Image::from_bytes(
                                 ImageFormat::Svg,
-                                file_icon_for_path(&change.path).to_vec(),
+                                file_icon_for_path(cx, &change.path).to_vec(),
                             )))
                             .size(tree.icon_size)
                             .flex_none(),
@@ -817,7 +814,7 @@ impl CommitPanel {
             .child(
                 img(Arc::new(Image::from_bytes(
                     ImageFormat::Svg,
-                    GEAR_ICON.to_vec(),
+                    theme::icons::icon(cx, "settings").to_vec(),
                 )))
                 .size(px(16.))
                 .flex_none(),
@@ -1026,7 +1023,7 @@ fn status_color(vcs: &Vcs, status: FileStatus) -> Hsla {
     }
 }
 
-fn file_icon_for_path(path: &std::path::Path) -> &'static [u8] {
+fn file_icon_for_path(cx: &App, path: &std::path::Path) -> std::sync::Arc<[u8]> {
     let extension = path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -1044,7 +1041,7 @@ fn file_icon_for_path(path: &std::path::Path) -> &'static [u8] {
         Some("sh" | "bash" | "zsh") => FileType::Shell,
         _ => FileType::Unknown,
     };
-    tree::file_type_icon(&file_type)
+    tree::file_type_icon_for(cx, &file_type)
 }
 
 fn legend_entries(included: &[VcsChange], vcs: &Vcs) -> Vec<(String, Hsla)> {
@@ -1126,7 +1123,7 @@ fn toolbar_button(
     s: &Settings,
     id: &'static str,
     label: &str,
-    icon: &'static [u8],
+    icon: &[u8],
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElementAlias {

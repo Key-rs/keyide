@@ -17,7 +17,11 @@ use crate::theme::Settings;
 impl SettingsView {
     /// 自绘深色窗口标题栏（`设置 - keyide` + 最小化/最大化/关闭），
     /// 避免 Windows 标题栏强调色把独立设置窗口染成蓝色。
-    pub(super) fn render_window_titlebar(&self, s: &Settings, _: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_window_titlebar(
+        &self,
+        s: &Settings,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         TitleBar::new()
             .h(px(36.))
             .pl_0()
@@ -35,7 +39,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icons::title_icon(s.icon))
+                    .child(icons::title_icon(s.icon, cx))
                     .child(div().text_size(px(13.)).child(super::window_title())),
             )
             .into_any_element()
@@ -79,7 +83,7 @@ impl SettingsView {
                     .gap_2()
                     .min_w_0()
                     .when_some(active, |this, node| {
-                        this.child(icons::page_icon(node.kind, px(18.), s.icon))
+                        this.child(icons::page_icon(node.kind, px(18.), s.icon, cx))
                             .child(
                                 div()
                                     .id("settings-title")
@@ -101,7 +105,7 @@ impl SettingsView {
                     .child(icon_button(
                         "settings-back",
                         "后退",
-                        icons::back_icon(s.icon),
+                        icons::back_icon(s.icon, cx),
                         can_back,
                         false,
                         s,
@@ -110,7 +114,7 @@ impl SettingsView {
                     .child(icon_button(
                         "settings-forward",
                         "前进",
-                        icons::forward_icon(s.icon),
+                        icons::forward_icon(s.icon, cx),
                         can_forward,
                         false,
                         s,
@@ -119,7 +123,7 @@ impl SettingsView {
                     .child(icon_button(
                         "settings-pin",
                         pin_label,
-                        icons::pin_icon(pinned, s.icon),
+                        icons::pin_icon(pinned, s.icon, cx),
                         true,
                         pinned,
                         s,
@@ -169,7 +173,7 @@ impl SettingsView {
                     .child(icon_button(
                         "settings-help",
                         "帮助",
-                        icons::help_icon(s.icon),
+                        icons::help_icon(s.icon, cx),
                         true,
                         false,
                         s,

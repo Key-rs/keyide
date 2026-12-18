@@ -115,7 +115,7 @@ pub fn title_bar(
                 })
                 .when(mode != TitleBarMode::Merged, |this| {
                     this.when(!expanded, |this| {
-                        this.child(div().ml(bar.header_gap).child(widgets::hamburger(bar)))
+                        this.child(div().ml(bar.header_gap).child(widgets::hamburger(bar, cx)))
                             .child(
                                 div()
                                     .ml(bar.toolbar_inset_left)
@@ -124,14 +124,20 @@ pub fn title_bar(
                                     .flex()
                                     .items_center()
                                     .when(home, |this| {
-                                        this.child(widgets::home_combo(bar, product.home_title))
+                                        this.child(widgets::home_combo(bar, product.home_title, cx))
                                     })
                                     .when(!home, |this| {
                                         this.when_some(project, |this, project| {
-                                            this.child(widgets::project_combo(bar, project.name))
-                                                .child(div().ml(bar.combo_gap).child(
-                                                    widgets::branch_combo(bar, project.branch),
-                                                ))
+                                            this.child(widgets::project_combo(
+                                                bar,
+                                                project.name,
+                                                cx,
+                                            ))
+                                            .child(
+                                                div().ml(bar.combo_gap).child(
+                                                    widgets::branch_combo(bar, project.branch, cx),
+                                                ),
+                                            )
                                         })
                                     }),
                             )
@@ -182,45 +188,64 @@ fn right_cluster(
                 .items_center()
                 .when(!home, |this| {
                     this.when_some(project, |this, project| {
-                        this.child(widgets::profile_combo(bar, project.profile))
-                            .child(
-                                div().ml(bar.profile_gap).child(widgets::run_config_combo(
-                                    bar,
-                                    project.run_configuration,
-                                )),
-                            )
+                        this.child(widgets::profile_combo(bar, project.profile, cx))
+                            .child(div().ml(bar.profile_gap).child(widgets::run_config_combo(
+                                bar,
+                                project.run_configuration,
+                                cx,
+                            )))
                     })
-                    .child(div().ml(bar.button_gap).child(widgets::build_button(bar)))
                     .child(
                         div()
                             .ml(bar.button_gap)
-                            .child(widgets::run_button(bar, running)),
+                            .child(widgets::build_button(bar, cx)),
+                    )
+                    .child(
+                        div()
+                            .ml(bar.button_gap)
+                            .child(widgets::run_button(bar, running, cx)),
                     )
                     .when(running, |this| {
-                        this.child(div().ml(bar.button_gap).child(widgets::debug_button(bar)))
-                            .child(div().ml(bar.button_gap).child(widgets::stop_button(bar)))
+                        this.child(
+                            div()
+                                .ml(bar.button_gap)
+                                .child(widgets::debug_button(bar, cx)),
+                        )
+                        .child(
+                            div()
+                                .ml(bar.button_gap)
+                                .child(widgets::stop_button(bar, cx)),
+                        )
                     })
                     .when(!running, |this| {
-                        this.child(div().ml(bar.button_gap).child(widgets::debug_button(bar)))
+                        this.child(
+                            div()
+                                .ml(bar.button_gap)
+                                .child(widgets::debug_button(bar, cx)),
+                        )
                     })
-                    .child(div().ml(bar.button_gap).child(widgets::more_button(bar)))
+                    .child(
+                        div()
+                            .ml(bar.button_gap)
+                            .child(widgets::more_button(bar, cx)),
+                    )
                     .children(plugin_toolbar)
                     .child(
                         div()
                             .ml(bar.run_newchat_gap)
-                            .child(widgets::new_chat_button(bar, NEW_CHAT_TITLE)),
+                            .child(widgets::new_chat_button(bar, NEW_CHAT_TITLE, cx)),
                     )
                     .child(
                         div()
                             .ml(bar.newchat_search_gap)
-                            .child(widgets::search_button(bar)),
+                            .child(widgets::search_button(bar, cx)),
                     )
                 })
-                .when(home, |this| this.child(widgets::search_button(bar)))
+                .when(home, |this| this.child(widgets::search_button(bar, cx)))
                 .child(
                     div()
                         .ml(bar.toolbar_gap)
-                        .child(widgets::settings_button(bar)),
+                        .child(widgets::settings_button(bar, cx)),
                 ),
         )
         .child(
@@ -228,7 +253,7 @@ fn right_cluster(
                 .ml(bar.controls_gap)
                 .h_full()
                 .flex()
-                .child(widgets::window_controls(bar, maximized)),
+                .child(widgets::window_controls(bar, maximized, cx)),
         )
 }
 

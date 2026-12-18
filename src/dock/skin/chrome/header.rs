@@ -19,9 +19,7 @@ use crate::dock::dnd::{self, ToolWindowDrag, ToolWindowDragPreview};
 use crate::plugin::PanelName;
 use crate::theme::Header;
 
-/// 面板头右侧 `⋮`（更多）与 `−`（隐藏）：CLion 2026.3 `expui/actions/moreVertical_dark.svg` / `expui/actions/minimize_dark.svg`。
-const MORE_VERTICAL_ICON: &[u8] = include_bytes!("../../../assets/icons/moreVertical_dark.svg");
-const MINIMIZE_ICON: &[u8] = include_bytes!("../../../assets/icons/minimize_dark.svg");
+// 面板头右侧 `⋮`（更多）与 `−`（隐藏）：按图标主题取 `moreVertical` / `minimize`。
 
 pub(super) fn render_tab_bar(
     area: &WeakEntity<DockArea>,
@@ -62,7 +60,7 @@ pub(super) fn render_tab_bar(
                 return Empty.into_any_element();
             }
             let panel = group.panels()[*ix].clone();
-            let actions = header_actions(&group, &tokens, action_fg);
+            let actions = header_actions(&group, &tokens, action_fg, cx);
             let name = PanelName(panel.panel_name(cx));
             let drag = ToolWindowDrag { name };
             band.pl(tokens.label_insets.left)
@@ -86,7 +84,7 @@ pub(super) fn render_tab_bar(
                 .into_any_element()
         }
         _ => {
-            let actions = header_actions(&group, &tokens, action_fg);
+            let actions = header_actions(&group, &tokens, action_fg, cx);
             band.pl(tokens.tab_left)
                 .gap(tokens.tab_gap)
                 .children(
@@ -201,6 +199,7 @@ pub(super) fn header_actions(
     group: &Rc<TabGroupContext>,
     tokens: &Header,
     foreground: Hsla,
+    cx: &App,
 ) -> AnyElement {
     let action_box = tokens.tab_height - tokens.tab_gap;
     let hover = tokens.tab_hover;
@@ -226,7 +225,7 @@ pub(super) fn header_actions(
         })
         .child(
             Icon::default()
-                .data(MINIMIZE_ICON)
+                .data(&crate::theme::icons::icon(cx, "minimize"))
                 .size(px(16.))
                 .text_color(foreground),
         )
@@ -256,7 +255,7 @@ pub(super) fn header_actions(
         })
         .child(
             Icon::default()
-                .data(MORE_VERTICAL_ICON)
+                .data(&crate::theme::icons::icon(cx, "moreVertical"))
                 .size(px(16.))
                 .text_color(foreground),
         )

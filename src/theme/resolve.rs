@@ -654,6 +654,45 @@ impl Vcs {
     ];
 }
 
+/// 编辑器语法配色（INF-P1.5b）：来自主题 JSON `ide.syntax` 的 L2 令牌。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Syntax {
+    pub keyword: Hsla,
+    pub string: Hsla,
+    pub string_escape: Hsla,
+    pub comment: Hsla,
+    pub doc_comment: Hsla,
+    pub number: Hsla,
+    pub boolean: Hsla,
+    pub function: Hsla,
+    pub type_name: Hsla,
+    pub constant: Hsla,
+    pub variable: Hsla,
+    pub field: Hsla,
+    pub operator: Hsla,
+    pub punctuation: Hsla,
+}
+
+impl Syntax {
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "keyword",
+        "string",
+        "string_escape",
+        "comment",
+        "doc_comment",
+        "number",
+        "boolean",
+        "function",
+        "type",
+        "constant",
+        "variable",
+        "field",
+        "operator",
+        "punctuation",
+    ];
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parts {
     pub stripe: Stripe,
@@ -679,6 +718,7 @@ pub struct IdeTheme {
     pub mode: ThemeMode,
     pub active: Parts,
     pub alt: Parts,
+    pub syntax: Syntax,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1122,11 +1162,39 @@ pub(crate) fn resolve(theme: &Theme, defaults: &IdeSection) -> Result<IdeTheme, 
         .ide
         .as_ref()
         .ok_or_else(|| Error::NoIdeSection(theme.name.clone()))?;
+    let env = Env {
+        sections: [section, defaults],
+    };
+    let syntax_color = |key: &str| -> Result<Hsla, Error> {
+        let token = section
+            .syntax
+            .get(key)
+            .or_else(|| defaults.syntax.get(key))
+            .ok_or_else(|| Error::MissingKey(format!("syntax.{key}")))?;
+        env.color(token)
+    };
+    let syntax = Syntax {
+        keyword: syntax_color("keyword")?,
+        string: syntax_color("string")?,
+        string_escape: syntax_color("string_escape")?,
+        comment: syntax_color("comment")?,
+        doc_comment: syntax_color("doc_comment")?,
+        number: syntax_color("number")?,
+        boolean: syntax_color("boolean")?,
+        function: syntax_color("function")?,
+        type_name: syntax_color("type")?,
+        constant: syntax_color("constant")?,
+        variable: syntax_color("variable")?,
+        field: syntax_color("field")?,
+        operator: syntax_color("operator")?,
+        punctuation: syntax_color("punctuation")?,
+    };
     Ok(IdeTheme {
         name: theme.name.clone(),
         mode: theme.mode,
         active: parts(section, defaults, &section.components)?,
         alt: parts(section, defaults, &alt_overlay(section))?,
+        syntax,
     })
 }
 
@@ -1160,6 +1228,22 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
                         && !Settings::KEYS.contains(&k.as_str())
                         && !Vcs::KEYS.contains(&k.as_str())
                 })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 语法映射里写了却没人读的 token。只在守卫测试里用。
+#[cfg(test)]
+pub(crate) fn unread_syntax_keys(theme: &Theme) -> Vec<String> {
+    theme
+        .ide
+        .as_ref()
+        .map(|s| {
+            s.syntax
+                .keys()
+                .filter(|k| !is_note(k) && !Syntax::KEYS.contains(&k.as_str()))
                 .cloned()
                 .collect()
         })
@@ -1211,6 +1295,7 @@ mod tests {
               "scale": 1.0,
               "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "white": "#FFFFFF", "gray-120": "#C3C5CB", "green-90": "#4E9D6C", "green-80": "#338555", "red-80": "#C54E58" },
               "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "icon-default-stroke": "gray-120", "icon-green-stroke": "green-90", "icon-over-accent": "white", "text-default": "white", "toolbar-bg-hovered": "white/9", "toolbar-bg-pressed": "white/16", "toolbar-border": "white/13" },
+              "syntax": { "keyword": "white", "string": "white", "string_escape": "white", "comment": "white", "doc_comment": "white", "number": "white", "boolean": "white", "function": "white", "type": "white", "constant": "white", "variable": "white", "field": "white", "operator": "white", "punctuation": "white" },
               "components": {
                 "keyide.stripe.width": "41",
                 "keyide.stripe.cell-height": "40",

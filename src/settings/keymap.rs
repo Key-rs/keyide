@@ -176,7 +176,8 @@ impl SettingsView {
                 match result {
                     Ok(()) => {
                         self.keymap.error = None;
-                        self.keymap.message = Some("快捷键已更新".to_string());
+                        self.keymap.message =
+                            Some(crate::i18n::tr(cx, "settings.keymap.updated").to_string());
                     }
                     Err(error) => {
                         self.keymap.error = Some(error);
@@ -232,7 +233,8 @@ impl SettingsView {
         match Self::persist_and_rebind(application, cx) {
             Ok(()) => {
                 self.keymap.error = None;
-                self.keymap.message = Some("快捷键已更新".to_string());
+                self.keymap.message =
+                    Some(crate::i18n::tr(cx, "settings.keymap.updated").to_string());
             }
             Err(error) => {
                 self.keymap.error = Some(error);
@@ -282,7 +284,8 @@ impl SettingsView {
             ConflictResolution::Cancel => {
                 let _ = service.set_override(&prompt.action, prompt.previous_override.clone());
                 self.keymap.error = None;
-                self.keymap.message = Some("已取消修改".to_string());
+                self.keymap.message =
+                    Some(crate::i18n::tr(cx, "settings.keymap.cancelled").to_string());
                 cx.notify();
             }
         }
@@ -310,7 +313,7 @@ impl SettingsView {
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(s.text)
-                    .child("按键映射方案"),
+                    .child(crate::i18n::tr(cx, "settings.keymap.title")),
             )
             .children(schemes.into_iter().map(|scheme| {
                 let selected = scheme.id == active_scheme;
@@ -367,10 +370,11 @@ impl SettingsView {
         let selected = self.keymap.selected.clone();
         let rows = actions.into_iter().map(|(id, title)| {
             let active = selected.as_deref() == Some(id.as_str());
+            let unbound = service.binding_for(&id).is_none();
             let shortcut = service
                 .binding_for(&id)
                 .map(|binding| format_keystrokes(&binding.keystrokes))
-                .unwrap_or_else(|| SharedString::from("未绑定"));
+                .unwrap_or_else(|| crate::i18n::tr(cx, "settings.keymap.unbound"));
             let conflict = conflicts.contains(&id);
             let click_id = id.clone();
             div()
@@ -408,11 +412,7 @@ impl SettingsView {
                         .w(px(160.))
                         .flex_none()
                         .text_size(px(12.))
-                        .text_color(if shortcut == "未绑定" {
-                            s.text_muted
-                        } else {
-                            s.text
-                        })
+                        .text_color(if unbound { s.text_muted } else { s.text })
                         .child(shortcut),
                 )
                 .child(
@@ -422,9 +422,9 @@ impl SettingsView {
                         .text_size(px(11.))
                         .text_color(s.error)
                         .child(if conflict {
-                            "冲突".to_string()
+                            crate::i18n::tr(cx, "settings.keymap.conflict")
                         } else {
-                            String::new()
+                            SharedString::default()
                         }),
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -453,9 +453,23 @@ impl SettingsView {
                     .border_color(s.border)
                     .text_size(px(11.))
                     .text_color(s.text_muted)
-                    .child(div().flex_1().child("动作"))
-                    .child(div().w(px(160.)).flex_none().child("快捷键"))
-                    .child(div().w(px(44.)).flex_none().child("状态")),
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(crate::i18n::tr(cx, "settings.keymap.actions")),
+                    )
+                    .child(
+                        div()
+                            .w(px(160.))
+                            .flex_none()
+                            .child(crate::i18n::tr(cx, "settings.keymap.shortcut")),
+                    )
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .flex_none()
+                            .child(crate::i18n::tr(cx, "settings.keymap.status")),
+                    ),
             )
             .children(rows);
 
@@ -497,7 +511,7 @@ impl SettingsView {
                     div()
                         .text_size(px(12.))
                         .text_color(s.text_muted)
-                        .child("在列表中选择一个动作以查看或编辑快捷键。"),
+                        .child(crate::i18n::tr(cx, "settings.keymap.hint")),
                 )
                 .into_any_element();
         };
@@ -507,7 +521,7 @@ impl SettingsView {
                     div()
                         .text_size(px(12.))
                         .text_color(s.text_muted)
-                        .child("选中的动作已不在注册表中。"),
+                        .child(crate::i18n::tr(cx, "settings.keymap.selected_missing")),
                 )
                 .into_any_element();
         };
@@ -516,12 +530,12 @@ impl SettingsView {
         let current_text = current
             .as_ref()
             .map(|binding| format_keystrokes(&binding.keystrokes))
-            .unwrap_or_else(|| SharedString::from("未绑定"));
+            .unwrap_or_else(|| crate::i18n::tr(cx, "settings.keymap.unbound"));
         let default_text = crate::action::keymap::bindings()
             .iter()
             .find(|binding| binding.action == action_id)
             .map(|binding| format_keystrokes(binding.keystrokes))
-            .unwrap_or_else(|| SharedString::from("无"));
+            .unwrap_or_else(|| crate::i18n::tr(cx, "settings.keymap.none"));
         let has_override = service.overrides_snapshot().contains_key(&action_id);
 
         card = card.child(
@@ -542,7 +556,9 @@ impl SettingsView {
                             .text_size(px(11.))
                             .text_color(s.text_muted)
                             .child(format!(
-                                "{action_id} · 当前 {current_text} · 默认 {default_text}"
+                                "{action_id} · {} {current_text} · {} {default_text}",
+                                crate::i18n::tr(cx, "settings.keymap.current"),
+                                crate::i18n::tr(cx, "settings.keymap.default")
                             )),
                     ),
             ),
@@ -559,7 +575,7 @@ impl SettingsView {
                         .child(action_button(
                             s,
                             "settings-keymap-confirm",
-                            "确定",
+                            crate::i18n::tr(cx, "settings.keymap.confirm").to_string(),
                             true,
                             cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.submit_keymap_shortcut(cx);
@@ -568,7 +584,7 @@ impl SettingsView {
                         .child(action_button(
                             s,
                             "settings-keymap-cancel",
-                            "取消",
+                            crate::i18n::tr(cx, "settings.keymap.cancel").to_string(),
                             false,
                             cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.cancel_edit_keymap(cx);
@@ -590,7 +606,7 @@ impl SettingsView {
                     .child(action_button(
                         s,
                         "settings-keymap-add",
-                        "添加键盘快捷键",
+                        crate::i18n::tr(cx, "settings.keymap.add").to_string(),
                         true,
                         cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.begin_edit_keymap(window, cx);
@@ -600,7 +616,7 @@ impl SettingsView {
                         this.child(action_button(
                             s,
                             "settings-keymap-remove",
-                            "移除快捷键",
+                            crate::i18n::tr(cx, "settings.keymap.remove").to_string(),
                             false,
                             cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.remove_keymap_shortcut(cx);
@@ -611,7 +627,7 @@ impl SettingsView {
                         this.child(action_button(
                             s,
                             "settings-keymap-reset",
-                            "重置",
+                            crate::i18n::tr(cx, "settings.keymap.reset").to_string(),
                             false,
                             cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.reset_keymap_shortcut(cx);
@@ -635,9 +651,10 @@ impl SettingsView {
                 })
                 .collect();
             let conflict_text = format!(
-                "快捷键 {} 与以下动作冲突：{}",
+                "{} {} — {}",
+                crate::i18n::tr(cx, "settings.keymap.conflict"),
                 format_keystrokes(&prompt.keystrokes),
-                names.join("、")
+                names.join(", ")
             );
             card = card.child(
                 div()
@@ -664,7 +681,7 @@ impl SettingsView {
                             .child(action_button(
                                 s,
                                 "settings-keymap-conflict-remove",
-                                "移除冲突快捷键",
+                                crate::i18n::tr(cx, "settings.keymap.conflict_remove").to_string(),
                                 true,
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.resolve_keymap_conflict(
@@ -676,7 +693,7 @@ impl SettingsView {
                             .child(action_button(
                                 s,
                                 "settings-keymap-conflict-keep",
-                                "保留",
+                                crate::i18n::tr(cx, "settings.keymap.conflict_keep").to_string(),
                                 false,
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.resolve_keymap_conflict(ConflictResolution::KeepBoth, cx);
@@ -685,7 +702,7 @@ impl SettingsView {
                             .child(action_button(
                                 s,
                                 "settings-keymap-conflict-cancel",
-                                "取消",
+                                crate::i18n::tr(cx, "settings.keymap.cancel").to_string(),
                                 false,
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.resolve_keymap_conflict(ConflictResolution::Cancel, cx);
@@ -727,13 +744,14 @@ enum ConflictResolution {
 fn action_button(
     s: &Settings,
     id: &'static str,
-    label: &'static str,
+    label: String,
     primary: bool,
     listener: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> AnyElement {
+    let label: SharedString = label.into();
     div()
         .id(id)
-        .aria_label(label)
+        .aria_label(label.clone())
         .test_support()
         .h(px(26.))
         .px_3()

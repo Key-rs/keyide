@@ -53,8 +53,7 @@ const EMPTY_HINT_LINES: &[(&str, Option<&str>)] = &[
 const HAIRLINE: Pixels = px(1.);
 const CHIP_BORDER: Pixels = px(1.);
 
-/// 编辑器标签关闭图标：`expui/general/closeSmall_dark.svg`（逐字节提取）。
-const CLOSE_SMALL: &[u8] = include_bytes!("../assets/icons/closeSmall_dark.svg");
+// 编辑器标签关闭图标由图标主题提供（`expui/general/closeSmall`）。
 
 struct TabView {
     index: usize,
@@ -243,6 +242,7 @@ impl Render for EditorPanel {
                 window_active,
                 &tabs,
                 self.session.clone(),
+                cx,
             ))
             .child(content(
                 &editor,
@@ -262,6 +262,7 @@ fn strip(
     window_active: bool,
     tabs: &[TabView],
     session: Option<Entity<EditorSession>>,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let chips: Vec<_> = tabs
         .iter()
@@ -273,6 +274,7 @@ fn strip(
                 window_active,
                 tab,
                 session.clone(),
+                cx,
             )
         })
         .collect();
@@ -316,6 +318,7 @@ fn chip(
     window_active: bool,
     tab: &TabView,
     session: Option<Entity<EditorSession>>,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let selected = tab.active;
     let foreground = if selected {
@@ -332,12 +335,12 @@ fn chip(
     } else {
         editor.tab_unselected_alpha
     };
-    let icon_bytes = tree::file_type_icon(&tab.file_type);
+    let icon_bytes = tree::file_type_icon_for(cx, &tab.file_type);
     let icon = if tab.file_type == FileType::Rust {
         let mut color = tree::art(tree::RUST_FILE_COLOR);
         color.a *= icon_alpha;
         Icon::default()
-            .data(icon_bytes)
+            .data(&icon_bytes)
             .with_size(editor.chip_icon_size)
             .text_color(color)
             .into_any_element()
@@ -400,13 +403,14 @@ fn chip(
                 .whitespace_nowrap()
                 .child(tab.name.clone()),
         )
-        .child(tab_action(editor, tab, session))
+        .child(tab_action(editor, tab, session, cx))
 }
 
 fn tab_action(
     editor: &Editor,
     tab: &TabView,
     session: Option<Entity<EditorSession>>,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let index = tab.index;
     let dirty = tab.dirty;
@@ -459,7 +463,7 @@ fn tab_action(
             .child(
                 img(Arc::new(Image::from_bytes(
                     ImageFormat::Svg,
-                    CLOSE_SMALL.to_vec(),
+                    theme::icons::icon(cx, "closeSmall").to_vec(),
                 )))
                 .w(editor.tab_action_size)
                 .h(editor.tab_action_size),

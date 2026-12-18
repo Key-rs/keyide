@@ -37,7 +37,7 @@ pub fn default_size() -> Size<Pixels> {
 
 /// 主题目录：环境变量优先，没给就沿用 gpui-kit 自己的默认相对路径。
 /// 不硬编码安装位置，这样开发态和打包态都能各自指一份（CONVENTIONS §1）。
-fn themes_dir() -> PathBuf {
+pub(crate) fn themes_dir() -> PathBuf {
     std::env::var_os("KEYIDE_THEMES_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("themes"))
@@ -51,12 +51,31 @@ fn themes_dir() -> PathBuf {
 /// 写死数值等于把库内部的 34 与 16 抄进本项目，换主题动高度时就得再来改一次。
 /// 后两个在库内部，动不了；差 9 像素的实际影响是"点标题栏下沿会不会关掉模态框"，
 /// 记进 PLAN §4，等真做模态框时再定。
-fn sync_overlay_offsets(cx: &mut App) {
+#[derive(Default)]
+struct OverlayOffsetsBaseline {
+    notification_margins_top: Option<Pixels>,
+    sheet_margin_top: Option<Pixels>,
+}
+
+impl gpui_kit::Global for OverlayOffsetsBaseline {}
+
+pub(crate) fn sync_overlay_offsets(cx: &mut App) {
     let delta = f32::from(crate::theme::chrome(cx).title_bar_height)
         - f32::from(gpui_kit::component::TITLE_BAR_HEIGHT);
-    let theme = Theme::global_mut(cx);
-    theme.notification.margins.top = px(f32::from(theme.notification.margins.top) + delta);
-    theme.sheet.margin_top = px(f32::from(theme.sheet.margin_top) + delta);
+    if cx.try_global::<OverlayOffsetsBaseline>().is_none() {
+        let theme = Theme::global(cx);
+        cx.set_global(OverlayOffsetsBaseline {
+            notification_margins_top: Some(theme.notification.margins.top),
+            sheet_margin_top: Some(theme.sheet.margin_top),
+        });
+    }
+    let baseline = cx.global::<OverlayOffsetsBaseline>();
+    let notification_top = baseline.notification_margins_top.unwrap_or(px(0.));
+    let sheet_top = baseline.sheet_margin_top.unwrap_or(px(0.));
+    Theme::update(cx, |theme| {
+        theme.notification.margins.top = px(f32::from(notification_top) + delta);
+        theme.sheet.margin_top = px(f32::from(sheet_top) + delta);
+    });
 }
 
 /// 应用级装配：组件库初始化、平台内核、插件装载、面板注册、快捷键绑定。
@@ -229,15 +248,8 @@ fn bootstrap_for(
     gpui_kit::init(cx);
     // 参照对象用的是深色主题（ManyIslandsDark），而 `gpui_kit::init` 固定落在 Light。
     Theme::change(ThemeMode::Dark, None, cx);
-    // 必须在上面那句之后：挑哪份主题要看 gpui-kit 当前的明暗态。
-    for failure in crate::theme::install(&themes_dir(), cx) {
-        crate::debug_log::error(format!("主题装载失败，该项已退回内置主题: {failure}"));
-    }
-    // 也要在 `Theme::change` 之后：那次切换会把浮层边距还原成库默认值。
-    sync_overlay_offsets(cx);
-    // 编辑区实测色注入高亮主题：同样要在 Theme::change 之后。
-    crate::theme::apply_editor_surface(cx);
-
+    // 外观安装（主题/图标/i18n/持久化外观设置）在插件装载之后执行：
+    // 它需要 APP 扩展点里的主题包/图标包/消息包，且必须在打开首窗之前完成。
     // 平台内核（P1）：建 Application，声明产品侧扩展点，装载内置 + 额外插件，再投影出旧的
     // `plugin::Registry` 全局给竖条/停靠/动作继续读。失败只记账并出声，不打断启动。
     // 产品边界：安装活动产品描述符（标题栏读取 logo/Home 标题），再按该产品的插件表装载；
@@ -267,6 +279,9 @@ fn bootstrap_for(
     apply_language_contributions(&application);
     for failure in action::keymap::install_application_keymap(&application) {
         crate::debug_log::error(format!("键位方案装载失败: {failure}"));
+    }
+    for failure in crate::appearance::install(&application, &themes_dir(), cx) {
+        crate::debug_log::error(format!("外观装载失败，该项已退回默认值: {failure}"));
     }
     // 编辑区是框架自己的中心表面：核心直接写扩展点，不经 Plugin trait。
     let core_editor = panels::editor_contribution();
@@ -384,6 +399,12 @@ fn declare_core_extensions(application: &Application) {
     }
     if let Err(error) = keyide_platform::keymap::declare_extensions(application) {
         crate::debug_log::error(format!("键位扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::appearance::declare_extensions(application) {
+        crate::debug_log::error(format!("外观扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::i18n::declare_extensions(application) {
+        crate::debug_log::error(format!("i18n 扩展点声明失败: {error}"));
     }
     if let Err(error) = crate::settings_pages::declare_extensions(application) {
         crate::debug_log::error(format!("设置页扩展点声明失败: {error}"));

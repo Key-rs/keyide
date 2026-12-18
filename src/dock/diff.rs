@@ -32,14 +32,7 @@ use crate::plugin::PanelFacts;
 use crate::theme::{self, Editor, Settings, Vcs};
 use crate::vcs::{VcsRuntime, relative_display};
 
-const PREV_ICON: &[u8] = include_bytes!("../assets/icons/previousOccurence_dark.svg");
-const NEXT_ICON: &[u8] = include_bytes!("../assets/icons/nextOccurence_dark.svg");
-const SIDE_BY_SIDE_ICON: &[u8] = include_bytes!("../assets/icons/sideBySide_dark.svg");
-const UNIFIED_ICON: &[u8] = include_bytes!("../assets/icons/unified_dark.svg");
-const GEAR_ICON: &[u8] = include_bytes!("../assets/icons/settings_dark.svg");
-const REVERT_ICON: &[u8] = include_bytes!("../assets/icons/arrowRight@14x14_dark.svg");
-const CHECK_ICON: &[u8] = include_bytes!("../assets/icons/checked_dark.svg");
-
+/// 工具窗口图标统一走图标主题（`previousOccurence`/`nextOccurence`/`sideBySide`/`unified`/`settings`/`checked`/`arrowRight@14x14`）。
 const HEADER_HEIGHT: f32 = 40.;
 const HEADER_RADIUS: f32 = 6.;
 const TOOLBAR_BUTTON: f32 = 24.;
@@ -359,7 +352,7 @@ impl DiffPanel {
         let prev = toolbar_button(
             "diff-prev",
             "上一个差异",
-            PREV_ICON,
+            &theme::icons::icon(cx, "previousOccurence"),
             can_prev,
             settings,
             cx.listener(|this: &mut DiffPanel, _: &ClickEvent, _, cx| {
@@ -369,7 +362,7 @@ impl DiffPanel {
         let next = toolbar_button(
             "diff-next",
             "下一个差异",
-            NEXT_ICON,
+            &theme::icons::icon(cx, "nextOccurence"),
             can_next,
             settings,
             cx.listener(|this: &mut DiffPanel, _: &ClickEvent, _, cx| {
@@ -389,7 +382,7 @@ impl DiffPanel {
         let side_by_side = mode_button(
             "diff-mode-side-by-side",
             "并排查看器",
-            SIDE_BY_SIDE_ICON,
+            &theme::icons::icon(cx, "sideBySide"),
             self.mode == DiffViewMode::SideBySide,
             settings,
             cx.listener(|this: &mut DiffPanel, _: &ClickEvent, _, cx| {
@@ -402,7 +395,7 @@ impl DiffPanel {
         let unified = mode_button(
             "diff-mode-unified",
             "统一查看器",
-            UNIFIED_ICON,
+            &theme::icons::icon(cx, "unified"),
             self.mode == DiffViewMode::Unified,
             settings,
             cx.listener(|this: &mut DiffPanel, _: &ClickEvent, _, cx| {
@@ -448,7 +441,7 @@ impl DiffPanel {
                 }),
             )
             .when(show_options, |this| this.bg(settings.row_hover_bg))
-            .child(icon_image(GEAR_ICON, 16.));
+            .child(icon_image(&theme::icons::icon(cx, "settings"), 16.));
 
         div()
             .id("diff-header-wrap")
@@ -489,10 +482,12 @@ impl DiffPanel {
     fn render_options_popup(&mut self, settings: &Settings, cx: &mut Context<Self>) -> AnyElement {
         let highlight = self.highlight_words;
         let ignore = self.ignore_whitespace;
+        let check_icon = theme::icons::icon(cx, "checked");
         let highlight_row = option_row(
             "diff-option-highlight-words",
             "高亮显示单词",
             highlight,
+            &check_icon,
             settings,
             cx.listener(|this: &mut DiffPanel, _: &ClickEvent, _, cx| {
                 this.highlight_words = !this.highlight_words;
@@ -503,6 +498,7 @@ impl DiffPanel {
             "diff-option-ignore-whitespace",
             "忽略空格",
             ignore,
+            &check_icon,
             settings,
             cx.listener(|this: &mut DiffPanel, _: &ClickEvent, _, cx| {
                 this.toggle_ignore_whitespace(cx);
@@ -796,8 +792,9 @@ impl Render for DiffPanel {
                     .min_h(px(0.))
                     .w_full()
                     .child(
-                        uniform_list("diff-rows", row_count, move |range, _window, _cx| {
+                        uniform_list("diff-rows", row_count, move |range, _window, cx| {
                             let rows = rows.clone();
+                            let revert_icon = theme::icons::icon(cx, "arrowRight@14x14");
                             range
                                 .map(|row_index| {
                                     render_row(
@@ -811,6 +808,7 @@ impl Render for DiffPanel {
                                         &editor_for_rows,
                                         &settings_for_rows,
                                         &mono_for_rows,
+                                        &revert_icon,
                                     )
                                 })
                                 .collect::<Vec<_>>()
@@ -829,7 +827,7 @@ impl Render for DiffPanel {
     }
 }
 
-fn icon_image(bytes: &'static [u8], size: f32) -> impl IntoElement {
+fn icon_image(bytes: &[u8], size: f32) -> impl IntoElement {
     img(Arc::new(Image::from_bytes(
         ImageFormat::Svg,
         bytes.to_vec(),
@@ -875,7 +873,7 @@ fn notice(message: &str, color: Hsla) -> AnyElement {
 fn toolbar_button(
     id: &'static str,
     label: &str,
-    icon: &'static [u8],
+    icon: &[u8],
     enabled: bool,
     settings: &Settings,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -906,7 +904,7 @@ fn toolbar_button(
 fn mode_button(
     id: &'static str,
     label: &str,
-    icon: &'static [u8],
+    icon: &[u8],
     selected: bool,
     settings: &Settings,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -933,6 +931,7 @@ fn option_row(
     id: &'static str,
     label: &str,
     checked: bool,
+    check_icon: &[u8],
     settings: &Settings,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -956,7 +955,7 @@ fn option_row(
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(checked, |this| this.child(icon_image(CHECK_ICON, 14.))),
+                .when(checked, |this| this.child(icon_image(check_icon, 14.))),
         )
         .child(
             div()
@@ -1027,6 +1026,7 @@ fn gutter_cell(
     separator: Hsla,
     settings: &Settings,
     mono_font: &SharedString,
+    revert_icon: &[u8],
 ) -> AnyElement {
     let number = cell
         .map(|cell| cell.line_number.to_string())
@@ -1072,7 +1072,7 @@ fn gutter_cell(
                 .on_click(move |_: &ClickEvent, _, cx| {
                     revert_change_in_runtime(&runtime, index, ignore_whitespace, cx);
                 })
-                .child(icon_image(REVERT_ICON, 14.)),
+                .child(icon_image(revert_icon, 14.)),
         )
     } else {
         arrow_slot
@@ -1160,6 +1160,7 @@ fn render_row(
     editor: &Editor,
     settings: &Settings,
     mono_font: &SharedString,
+    revert_icon: &[u8],
 ) -> AnyElement {
     let row_height = editor.line_pitch;
     let base_bg = vcs.diff_content_bg;
@@ -1220,6 +1221,7 @@ fn render_row(
                     separator,
                     settings,
                     mono_font,
+                    revert_icon,
                 ))
                 .child(code_cell(
                     row_index,
@@ -1276,6 +1278,7 @@ fn render_row(
                 separator,
                 settings,
                 mono_font,
+                revert_icon,
             ))
             .child(code_cell(
                 row_index,
@@ -1308,6 +1311,7 @@ fn render_row(
                 separator,
                 settings,
                 mono_font,
+                revert_icon,
             ))
             .child(div().flex_1()),
     };
@@ -1334,6 +1338,7 @@ fn render_row(
                 separator,
                 settings,
                 mono_font,
+                revert_icon,
             ))
             .child(code_cell(
                 row_index,
@@ -1366,6 +1371,7 @@ fn render_row(
                 separator,
                 settings,
                 mono_font,
+                revert_icon,
             ))
             .child(div().flex_1()),
     };

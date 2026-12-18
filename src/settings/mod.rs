@@ -4,6 +4,7 @@
 //! 本模块不碰文件系统。
 
 mod actions;
+mod appearance;
 mod catalog;
 mod catalog_build;
 mod catalog_ide;

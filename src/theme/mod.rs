@@ -5,6 +5,8 @@
 //! 都不必动 `src/` 里的任何一行**。装载入口是 `install`，取值入口是 `theme`。
 
 pub(crate) mod gradient;
+mod icon_table;
+pub mod icons;
 mod loader;
 mod resolve;
 mod schema;
@@ -13,10 +15,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::highlighter::ThemeStyle;
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, px};
+use keyide_platform::Application;
 
 pub use resolve::{
-    Chrome, DragPreview, Editor, Header, IdeTheme, Insets, Settings, Stripe, TitleBar, Tree, Vcs,
+    Chrome, DragPreview, Editor, Header, IdeTheme, Insets, Settings, Stripe, Syntax, TitleBar,
+    Tree, Vcs,
 };
 
 /// 图标本体的边长 → 喂给 `Sizable::with_size` 的折算值。
@@ -32,6 +37,8 @@ pub fn button_icon_token(glyph: Pixels) -> Pixels {
 struct CurrentTheme {
     all: Vec<Arc<IdeTheme>>,
     active: Arc<IdeTheme>,
+    /// 独立的语法配色方案名；`None` 表示跟随当前界面主题。
+    syntax_theme: Option<String>,
     failures: Vec<String>,
 }
 
@@ -44,18 +51,62 @@ impl Default for CurrentTheme {
         CurrentTheme {
             all,
             active,
+            syntax_theme: None,
             failures: Vec::new(),
         }
     }
 }
 
 /// 装载主题目录，返回失败清单：坏文件不拦启动，但必须看得见（§4 降级要可见）。
+#[cfg(test)]
 pub fn install(themes_dir: &Path, cx: &mut App) -> Vec<String> {
+    install_internal(themes_dir, None, cx)
+}
+
+/// 装载主题目录 + 插件 `THEME_PACKAGE_EP` 主题包；调用点在插件装载之后。
+pub fn install_with_application(
+    themes_dir: &Path,
+    application: &Application,
+    cx: &mut App,
+) -> Vec<String> {
+    install_internal(themes_dir, Some(application), cx)
+}
+
+fn install_internal(
+    themes_dir: &Path,
+    application: Option<&Application>,
+    cx: &mut App,
+) -> Vec<String> {
     let mut current = CurrentTheme::default();
     for loaded in loader::discover(themes_dir) {
         match loaded {
             Ok(theme) => current.add(Arc::new(theme)),
             Err(err) => current.failures.push(err.to_string()),
+        }
+    }
+    if let Some(application) = application {
+        for entry in application
+            .extensions()
+            .items(&keyide_platform::appearance::THEME_PACKAGE_EP)
+        {
+            let package = &*entry.value;
+            match loader::parse_source(&package.source, &package.id) {
+                Ok(themes) => {
+                    if themes.is_empty() {
+                        current.failures.push(format!(
+                            "插件 {} 的主题包 {} 没有可用主题",
+                            entry.plugin.0, package.id
+                        ));
+                    }
+                    for theme in themes {
+                        current.add(Arc::new(theme));
+                    }
+                }
+                Err(err) => current.failures.push(format!(
+                    "插件 {} 的主题包 {} 解析失败: {err}",
+                    entry.plugin.0, package.id
+                )),
+            }
         }
     }
     // 当前主题要跟 gpui-kit 的明暗态对上，否则深色壳会配出一半浅一半深的画面。
@@ -84,6 +135,65 @@ impl CurrentTheme {
 /// 真漏了初始化就该立刻炸，而不是悄悄画成内置主题。
 pub fn theme(cx: &App) -> &IdeTheme {
     &cx.global::<CurrentTheme>().active
+}
+
+/// 只读快照：内置默认主题（供外观测试比较默认/切换后的令牌差异）。
+#[cfg(test)]
+pub(crate) fn builtin_default_theme() -> Arc<IdeTheme> {
+    loader::builtin_default()
+}
+
+/// 当前可用主题（名称 + 明暗模式）。
+pub fn available(cx: &App) -> Vec<(String, gpui_kit::component::ThemeMode)> {
+    cx.global::<CurrentTheme>()
+        .all
+        .iter()
+        .map(|theme| (theme.name.clone(), theme.mode))
+        .collect()
+}
+
+/// 切换激活主题；校验存在后替换 `CurrentTheme::active`，GPUI 基础主题由外观运行时同步。
+pub(crate) fn activate_theme(
+    name: &str,
+    cx: &mut App,
+) -> Result<gpui_kit::component::ThemeMode, String> {
+    let current = cx.global_mut::<CurrentTheme>();
+    let Some(found) = current.all.iter().find(|theme| theme.name == name).cloned() else {
+        return Err(format!("找不到主题: {name}"));
+    };
+    let mode = found.mode;
+    current.active = found;
+    Ok(mode)
+}
+
+/// 选独立语法配色方案；`None` 跟随当前界面主题。
+pub(crate) fn set_syntax_theme(name: Option<&str>, cx: &mut App) -> Result<(), String> {
+    let current = cx.global_mut::<CurrentTheme>();
+    if let Some(name) = name {
+        if !current.all.iter().any(|theme| theme.name == name) {
+            return Err(format!("找不到语法配色方案: {name}"));
+        }
+        current.syntax_theme = Some(name.to_string());
+    } else {
+        current.syntax_theme = None;
+    }
+    Ok(())
+}
+
+/// 当前选定的独立语法配色方案名；`None` 表示跟随界面主题。
+pub fn active_syntax_theme(cx: &App) -> Option<String> {
+    cx.global::<CurrentTheme>().syntax_theme.clone()
+}
+
+/// 当前语法配色：独立方案优先，否则跟随当前界面主题。
+pub fn syntax(cx: &App) -> &Syntax {
+    let current = cx.global::<CurrentTheme>();
+    let theme = current
+        .syntax_theme
+        .as_deref()
+        .and_then(|name| current.all.iter().find(|theme| theme.name == name))
+        .unwrap_or(&current.active);
+    &theme.syntax
 }
 
 /// 竖条令牌。渲染路径只读常态档；IntelliJ 的 `ui.alt.*` 由设置项
@@ -160,14 +270,36 @@ pub fn apply_editor_surface(cx: &mut App) {
     let caret_row_bg = editor(cx).caret_row_bg;
     let code_text = editor(cx).code_text;
     let surface = settings(cx).clone();
+    let syntax = syntax(cx).clone();
+    let style = |color: Hsla| -> ThemeStyle {
+        serde_json::from_value(serde_json::json!({ "color": color }))
+            .expect("Hsla 可被 HighlightTheme 的 ThemeStyle 反序列化")
+    };
     // 编辑区底色由 dock 圆角组容器承担，编辑器自身透明才能露出圆角与根渐变。
     let panel_bg = Hsla::transparent_black();
     gpui_kit::component::Theme::update(cx, |theme| {
-        let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
-        style.editor_background = Some(panel_bg);
-        style.editor_gutter_background = Some(panel_bg);
-        style.editor_active_line = Some(caret_row_bg);
-        style.editor_foreground = Some(code_text);
+        let style_ref = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
+        style_ref.editor_background = Some(panel_bg);
+        style_ref.editor_gutter_background = Some(panel_bg);
+        style_ref.editor_active_line = Some(caret_row_bg);
+        style_ref.editor_foreground = Some(code_text);
+        let colors = &mut style_ref.syntax;
+        colors.keyword = Some(style(syntax.keyword));
+        colors.string = Some(style(syntax.string));
+        colors.string_escape = Some(style(syntax.string_escape));
+        colors.comment = Some(style(syntax.comment));
+        colors.comment_doc = Some(style(syntax.doc_comment));
+        colors.number = Some(style(syntax.number));
+        colors.boolean = Some(style(syntax.boolean));
+        colors.function = Some(style(syntax.function));
+        colors.type_ = Some(style(syntax.type_name));
+        colors.constant = Some(style(syntax.constant));
+        colors.variable = Some(style(syntax.variable));
+        colors.property = Some(style(syntax.field));
+        colors.operator = Some(style(syntax.operator));
+        colors.punctuation = Some(style(syntax.punctuation));
+        colors.punctuation_bracket = Some(style(syntax.punctuation));
+        colors.punctuation_delimiter = Some(style(syntax.punctuation));
         // 把编辑区补全/悬停/代码动作弹层对齐 CLion Islands 弹出面：
         // Popup.background = gray-30、Popup.borderColor = gray-40、选中条 blue-50、链接 blue-100。
         theme.colors.popover = surface.menu_bg;

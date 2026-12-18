@@ -74,5 +74,22 @@ pub(super) fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
     if !plugin_pages.is_empty() {
         roots.push(group("group.other", "其他设置", DESC_OTHER, plugin_pages));
     }
+    localize_appearance(&mut roots, application);
     roots
+}
+
+/// 外观页标题/说明走 i18n（默认 zh-CN 与静态文案逐字一致；en-US 可在新开设置窗看到）。
+fn localize_appearance(roots: &mut [TreeNode], application: Option<&Application>) {
+    fn visit(nodes: &mut [TreeNode], application: Option<&Application>) {
+        for node in nodes {
+            if node.id == "look-feel" {
+                node.title = crate::i18n::tr_owned(application, "settings.appearance.title");
+                node.description =
+                    crate::i18n::tr_owned(application, "settings.appearance.description");
+                return;
+            }
+            visit(&mut node.children, application);
+        }
+    }
+    visit(roots, application);
 }

@@ -9,6 +9,7 @@ use super::schema::{IdeSection, ThemeSet};
 
 /// 内置主题随二进制编译进去：主题目录缺失或被改坏时，界面仍然有唯一一份可信数值可用。
 pub(crate) const BUILTIN_JSON: &str = include_str!("./clion-islands-dark.json");
+pub(crate) const BUILTIN_LIGHT_JSON: &str = include_str!("./clion-islands-light.json");
 
 /// 内置主题在仓库里的路径，只为报错时能指到改得动的文件。
 const BUILTIN_PATH: &str = "src/theme/clion-islands-dark.json";
@@ -52,7 +53,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// 内置主题，解析一次全程复用。
+/// 内置主题，解析一次全程复用：深色在前（所有主题的逐键回退表），浅色在后。
 pub(crate) fn builtin() -> &'static [std::sync::Arc<IdeTheme>] {
     static BUILTIN: LazyLock<Vec<std::sync::Arc<IdeTheme>>> = LazyLock::new(|| {
         try_builtin()
@@ -64,7 +65,7 @@ pub(crate) fn builtin() -> &'static [std::sync::Arc<IdeTheme>] {
     &BUILTIN
 }
 
-/// 内置主题本身，所有降级路径的底。
+/// 内置主题本身，所有降级路径的底（深色）。
 pub(crate) fn builtin_default() -> std::sync::Arc<IdeTheme> {
     builtin()
         .first()
@@ -72,10 +73,20 @@ pub(crate) fn builtin_default() -> std::sync::Arc<IdeTheme> {
         .expect("内置主题至少得有一份，见 tests::the_builtin_theme_resolves")
 }
 
-/// 内置主题，同时是所有主题的逐键回退表（§12）。
+/// 解析内置深/浅两套主题。
 pub(crate) fn try_builtin() -> Result<Vec<IdeTheme>, Error> {
-    let set = parse(BUILTIN_JSON).map_err(|reason| Error::Malformed {
-        path: BUILTIN_PATH.to_string(),
+    let mut out = parse_source(BUILTIN_JSON, BUILTIN_PATH)?;
+    out.extend(parse_source(
+        BUILTIN_LIGHT_JSON,
+        "src/theme/clion-islands-light.json",
+    )?);
+    Ok(out)
+}
+
+/// 解析任意主题 JSON（产品目录文件或插件主题包）。
+pub(crate) fn parse_source(src: &str, label: &str) -> Result<Vec<IdeTheme>, Error> {
+    let set = parse(src).map_err(|reason| Error::Malformed {
+        path: label.to_string(),
         reason,
     })?;
     resolve::build(&set, builtin_section()).map_err(Error::Resolve)
@@ -120,18 +131,9 @@ fn load_file(path: &Path) -> Vec<Result<IdeTheme, Error>> {
         Ok(text) => text,
         Err(e) => return vec![Err(unreadable(e))],
     };
-    let set = match parse(&text) {
-        Ok(set) => set,
-        Err(reason) => {
-            return vec![Err(Error::Malformed {
-                path: path.display().to_string(),
-                reason,
-            })];
-        }
-    };
-    match resolve::build(&set, builtin_section()) {
+    match parse_source(&text, &path.display().to_string()) {
         Ok(themes) => themes.into_iter().map(Ok).collect(),
-        Err(e) => vec![Err(Error::Resolve(e))],
+        Err(e) => vec![Err(e)],
     }
 }
 
@@ -143,16 +145,31 @@ mod tests {
     #[test]
     fn the_builtin_theme_resolves() {
         let themes = builtin();
-        assert_eq!(themes.len(), 1);
+        assert_eq!(themes.len(), 2);
         assert_eq!(themes[0].name, "CLion Islands Dark");
+        assert_eq!(themes[0].mode, gpui_kit::component::ThemeMode::Dark);
+        assert_eq!(themes[1].name, "CLion Islands Light");
+        assert_eq!(themes[1].mode, gpui_kit::component::ThemeMode::Light);
+        assert_eq!(builtin_default().name, "CLion Islands Dark");
     }
 
     #[test]
     fn every_component_key_in_the_builtin_theme_is_actually_read() {
         // 抄进表却没人读的值最坏：看起来有据可查，实际画面上根本没生效。
-        let set: ThemeSet = serde_json::from_str(BUILTIN_JSON).unwrap();
-        let unread: Vec<String> = set.themes.iter().flat_map(unread_keys).collect();
-        assert!(unread.is_empty(), "内置主题里有没人读的部件键: {unread:?}");
+        for source in [BUILTIN_JSON, BUILTIN_LIGHT_JSON] {
+            let set: ThemeSet = serde_json::from_str(source).unwrap();
+            let unread: Vec<String> = set.themes.iter().flat_map(unread_keys).collect();
+            assert!(unread.is_empty(), "内置主题里有没人读的部件键: {unread:?}");
+            let unread_syntax: Vec<String> = set
+                .themes
+                .iter()
+                .flat_map(resolve::unread_syntax_keys)
+                .collect();
+            assert!(
+                unread_syntax.is_empty(),
+                "内置主题里有没人读的语法键: {unread_syntax:?}"
+            );
+        }
     }
 
     #[test]

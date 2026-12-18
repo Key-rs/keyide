@@ -5,6 +5,7 @@
 //! 通用 ExtensionPoint 与编译期插件装载、MessageBus、SettingsStore、paths、Readiness、
 //! GPUI TaskService。
 
+pub mod appearance;
 pub mod application;
 pub mod bus;
 pub mod commands;
@@ -18,6 +19,7 @@ pub mod execution;
 pub mod extensions;
 pub mod external_system;
 pub mod file_types;
+pub mod i18n;
 pub mod index;
 pub mod json_transport;
 pub mod keymap;
@@ -37,6 +39,9 @@ pub mod test_runner;
 pub mod vcs;
 pub mod vfs;
 
+pub use appearance::{
+    ICON_THEME_PACKAGE_EP, IconThemePackage, THEME_PACKAGE_EP, ThemeKind, ThemePackage,
+};
 pub use application::{
     Application, PROJECT_CLOSED, PROJECT_OPENED, Project, ProjectError, ProjectEvent, ProjectId,
 };
@@ -98,6 +103,7 @@ pub use external_system::{
 pub use file_types::{
     FILE_TYPE_EP, FileTypeDescriptor, FileTypeError, FileTypeId, FileTypeRegistry,
 };
+pub use i18n::{DEFAULT_LOCALE, FALLBACK_LOCALE, I18N_BUNDLE_EP, I18nService, MessageBundle};
 pub use index::{
     CacheError, CacheManager, FileIndex, FileIndexEntry, INDEX_CACHE_FILE,
     INDEX_CACHE_SCHEMA_VERSION, INDEX_EVENTS, INDEX_MAX_FILE_BYTES_KEY, INDEX_SETTINGS_PREFIX,

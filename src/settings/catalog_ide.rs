@@ -1,7 +1,7 @@
 //! 设置目录：外观与行为、编辑器、版本控制、MCP 服务器（P7.1）。
 
-use super::catalog::{group, leaf};
-use super::tree::TreeNode;
+use super::catalog::{group, leaf, live};
+use super::tree::{NodeKind, TreeNode};
 
 const DESC_APPEARANCE: &str = "自定义 IDE 外观与行为: 更改主题和字体大小，调整按键映射，配置插件和系统设置(例如密码策略、HTTP 代理和更新)。";
 const DESC_EDITOR: &str = "通过更改字体、高亮显示样式、缩进等个性化源代码的外观。自定义编辑器，从行号、文本光标位置和标签页到源代码检查、设置模板和文件编码。";
@@ -15,7 +15,13 @@ pub(super) fn appearance() -> TreeNode {
         "外观与行为",
         DESC_APPEARANCE,
         vec![
-            leaf("look-feel", "外观"),
+            live(
+                "look-feel",
+                "外观",
+                "自定义界面主题、编辑器语法配色方案、图标主题与界面语言。",
+                NodeKind::Appearance,
+                "外观 主题 theme 语法配色 syntax 图标主题 icon i18n 语言 language",
+            ),
             leaf("accessibility", "可访问性"),
             leaf("menus-toolbars", "菜单与工具栏"),
             group(

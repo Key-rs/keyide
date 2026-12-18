@@ -29,6 +29,20 @@ pub const SESSION_TABS_KEY: &str = "session.tabs";
 pub const SESSION_RECENT_KEY: &str = "session.recent";
 pub const SESSION_SELECTED_KEY: &str = "session.selected";
 pub const KEYMAP_SETTINGS_KEY: &str = "keymap.settings";
+pub const APPEARANCE_SETTINGS_KEY: &str = "appearance.settings";
+
+/// 用户外观设置（应用级）：界面主题/语法配色方案/图标主题/界面语言。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppearanceSettings {
+    #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
+    pub syntax_theme: Option<String>,
+    #[serde(default)]
+    pub icon_theme: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+}
 
 /// 用户键位设置（应用级）：当前方案 + `动作 id -> 改绑键串 / null 表示解绑`。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +216,30 @@ pub fn keymap_settings_key() -> SettingKey<KeymapSettings> {
     })
 }
 
+pub fn appearance_settings_key() -> SettingKey<AppearanceSettings> {
+    SettingKey::new(
+        APPEARANCE_SETTINGS_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Application,
+        AppearanceSettings::default(),
+    )
+    .with_validator(|settings: &AppearanceSettings| {
+        for (label, value) in [
+            ("主题", &settings.theme),
+            ("语法配色方案", &settings.syntax_theme),
+            ("图标主题", &settings.icon_theme),
+            ("界面语言", &settings.language),
+        ] {
+            if let Some(value) = value
+                && value.trim().is_empty()
+            {
+                return Err(format!("{label}不能为空"));
+            }
+        }
+        Ok(())
+    })
+}
+
 /// 幂等注册全部产品设置 schema；应用启动与各加载入口都可安全调用。
 pub fn register(application: &Application) -> Result<(), SettingsError> {
     let service = application.settings_service();
@@ -237,6 +275,9 @@ pub fn register(application: &Application) -> Result<(), SettingsError> {
     }
     if !service.is_registered(KEYMAP_SETTINGS_KEY) {
         service.register(&keymap_settings_key())?;
+    }
+    if !service.is_registered(APPEARANCE_SETTINGS_KEY) {
+        service.register(&appearance_settings_key())?;
     }
     Ok(())
 }
@@ -445,6 +486,25 @@ pub fn save_keymap_settings(
     application
         .settings_service()
         .set(&keymap_settings_key(), settings.clone())
+}
+
+pub fn load_appearance_settings(
+    application: &Application,
+) -> Result<AppearanceSettings, SettingsError> {
+    ensure(application)?;
+    application
+        .settings_service()
+        .get(&appearance_settings_key())
+}
+
+pub fn save_appearance_settings(
+    application: &Application,
+    settings: &AppearanceSettings,
+) -> Result<(), SettingsError> {
+    ensure(application)?;
+    application
+        .settings_service()
+        .set(&appearance_settings_key(), settings.clone())
 }
 
 pub fn load_selected_path(project: &Project) -> Result<Option<PathBuf>, SettingsError> {

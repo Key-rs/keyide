@@ -29,6 +29,7 @@ impl SettingsView {
             NodeKind::Test => self.test_page(s),
             NodeKind::LanguageServers => self.language_servers_page(s, cx),
             NodeKind::Keymap => self.keymap_page(s, cx),
+            NodeKind::Appearance => self.appearance_page(s, cx),
             NodeKind::Plugin => self.plugin_page(s, node),
             NodeKind::Placeholder | NodeKind::Group => self.placeholder_page(s, node),
         }

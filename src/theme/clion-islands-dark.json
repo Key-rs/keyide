@@ -56,7 +56,22 @@
           "vcs-diff-deleted-bg": "#484A4A",
           "vcs-diff-modified-bg": "#385570",
           "vcs-diff-conflict-bg": "#45302B",
-          "vcs-diff-content-bg": "#2B2D30"
+          "vcs-diff-content-bg": "#2B2D30",
+          "_note.syntax": "语法配色逐条取自 CLion 2026.3 IslandSchemeDark.xml（与 expUI_darkScheme 同源）：keyword #CF8E6D、string #6AAB73、comment #7A7E85、number #2AACB8、function #56A8F5、type #16BAAC、constant/field #C77DBB、identifier/operator #BCBEC4、doc comment #5F826B。",
+          "syntax-keyword": "#CF8E6D",
+          "syntax-string": "#6AAB73",
+          "syntax-string-escape": "#2AACB8",
+          "syntax-comment": "#7A7E85",
+          "syntax-doc-comment": "#5F826B",
+          "syntax-number": "#2AACB8",
+          "syntax-boolean": "#CF8E6D",
+          "syntax-function": "#56A8F5",
+          "syntax-type": "#16BAAC",
+          "syntax-constant": "#C77DBB",
+          "syntax-variable": "#BCBEC4",
+          "syntax-field": "#C77DBB",
+          "syntax-operator": "#BCBEC4",
+          "syntax-punctuation": "#BCBEC4"
         },
         "_alias_ref": "别名链照抄 theme.json 的键名与层数，为的是整段搬主题时替换的是数据，不用重新对名字。",
         "alias": {
@@ -93,6 +108,22 @@
           "tab-selected-bg-inactive": "gray-30",
           "tab-selected-border-inactive": "gray-50",
           "editor-border": "layer-0-border"
+        },
+        "syntax": {
+          "keyword": "syntax-keyword",
+          "string": "syntax-string",
+          "string_escape": "syntax-string-escape",
+          "comment": "syntax-comment",
+          "doc_comment": "syntax-doc-comment",
+          "number": "syntax-number",
+          "boolean": "syntax-boolean",
+          "function": "syntax-function",
+          "type": "syntax-type",
+          "constant": "syntax-constant",
+          "variable": "syntax-variable",
+          "field": "syntax-field",
+          "operator": "syntax-operator",
+          "punctuation": "syntax-punctuation"
         },
         "components": {
           "ToolWindow.Stripe.background": "main-window-bg",

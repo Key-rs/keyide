@@ -19,28 +19,9 @@ use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
 use crate::settings_actions::ToggleSettingsEntryMenuAction;
 use crate::theme::TitleBar;
 
-const WINDOWS_MENU: &[u8] = include_bytes!("../../assets/icons/windowsMenu@20x20_dark.svg");
-const VCS: &[u8] = include_bytes!("../../assets/icons/vcs_dark.svg");
-const CHEVRON_DOWN: &[u8] = include_bytes!("../../assets/icons/chevronDown_dark.svg");
-const MORE_VERTICAL: &[u8] = include_bytes!("../../assets/icons/moreVertical_dark.svg");
-const SEARCH: &[u8] = include_bytes!("../../assets/icons/search@20x20_dark.svg");
-const SETTINGS: &[u8] = include_bytes!("../../assets/icons/settings@20x20_dark.svg");
-const BUILD: &[u8] = include_bytes!("../../assets/icons/build_dark.svg");
-const RUN: &[u8] = include_bytes!("../../assets/icons/run_dark.svg");
-const RERUN: &[u8] = include_bytes!("../../assets/icons/rerun_dark.svg");
-const STOP: &[u8] = include_bytes!("../../assets/icons/stop_dark.svg");
-const DEBUG: &[u8] = include_bytes!("../../assets/icons/debug_dark.svg");
-const NEW_CHAT: &[u8] = include_bytes!("../../assets/icons/newChat_dark.svg");
-const RUST: &[u8] = include_bytes!("../../assets/icons/rust@20x20_dark.svg");
-const HOME: &[u8] = include_bytes!("../../assets/icons/home_dark.svg");
-const MINIMIZE: &[u8] = include_bytes!("../../assets/icons/minimize_dark.svg");
-const MAXIMIZE: &[u8] = include_bytes!("../../assets/icons/maximize_dark.svg");
-const RESTORE: &[u8] = include_bytes!("../../assets/icons/restore_dark.svg");
-const CLOSE: &[u8] = include_bytes!("../../assets/icons/close_dark.svg");
-
 /// 单色 SVG 一律经 `Icon::data` 走 alpha 掩模再按令牌染色：GPUI 的 `Icon` 只保留形状，
 /// 烘焙色（`#CED0D6` / `#57965C`）不直接上屏。多色产品 logo 另走 `logo()` 的 `img` 路径。
-fn icon(data: &'static [u8], size: Pixels, color: Hsla) -> Icon {
+fn icon(data: &[u8], size: Pixels, color: Hsla) -> Icon {
     Icon::default().data(data).size(size).text_color(color)
 }
 
@@ -94,8 +75,12 @@ fn label(text: impl Into<SharedString>, bar: &TitleBar) -> Div {
         .child(text.into())
 }
 
-fn chevron(bar: &TitleBar) -> impl IntoElement {
-    icon(CHEVRON_DOWN, bar.icon_small, bar.icon)
+fn chevron(bar: &TitleBar, cx: &gpui_kit::App) -> impl IntoElement {
+    icon(
+        &crate::theme::icons::icon(cx, "chevronDown"),
+        bar.icon_small,
+        bar.icon,
+    )
 }
 
 /// 产品 logo：多色 SVG 必须走 `img(ImageFormat::Svg)`，走 `Icon::data` 会只剩单色掩模。
@@ -150,7 +135,7 @@ fn initial(project: &str) -> String {
     out
 }
 
-pub(super) fn hamburger(bar: &TitleBar) -> impl IntoElement {
+pub(super) fn hamburger(bar: &TitleBar, cx: &gpui_kit::App) -> impl IntoElement {
     let hover = bar.hover;
     let pressed = bar.pressed;
     div()
@@ -170,55 +155,79 @@ pub(super) fn hamburger(bar: &TitleBar) -> impl IntoElement {
             cx.stop_propagation();
             window.dispatch_action(Box::new(ToggleMainMenu), cx);
         })
-        .child(icon(WINDOWS_MENU, bar.icon_large, bar.icon))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "windowsMenu@20x20"),
+            bar.icon_large,
+            bar.icon,
+        ))
 }
 
-pub(super) fn project_combo(bar: &TitleBar, name: &str) -> impl IntoElement {
+pub(super) fn project_combo(bar: &TitleBar, name: &str, cx: &gpui_kit::App) -> impl IntoElement {
     combo("titlebar-project", bar)
         .child(avatar(bar, name))
         .child(div().ml(bar.combo_icon_gap).child(label(name, bar)))
-        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar)))
+        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar, cx)))
 }
 
-pub(super) fn branch_combo(bar: &TitleBar, branch: &str) -> impl IntoElement {
+pub(super) fn branch_combo(bar: &TitleBar, branch: &str, cx: &gpui_kit::App) -> impl IntoElement {
     combo("titlebar-branch", bar)
-        .child(icon(VCS, bar.icon_small, bar.icon))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "vcs"),
+            bar.icon_small,
+            bar.icon,
+        ))
         .child(div().ml(bar.combo_icon_gap).child(label(branch, bar)))
-        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar)))
+        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar, cx)))
 }
 
-pub(super) fn home_combo(bar: &TitleBar, title: &str) -> impl IntoElement {
+pub(super) fn home_combo(bar: &TitleBar, title: &str, cx: &gpui_kit::App) -> impl IntoElement {
     combo("titlebar-home", bar)
         .test_support()
         .aria_label(title.to_string())
-        .child(icon(HOME, bar.icon_small, bar.icon))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "home"),
+            bar.icon_small,
+            bar.icon,
+        ))
         .child(div().ml(bar.home_icon_gap).child(label(title, bar)))
-        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar)))
+        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar, cx)))
 }
 
-pub(super) fn profile_combo(bar: &TitleBar, profile: &str) -> impl IntoElement {
+pub(super) fn profile_combo(bar: &TitleBar, profile: &str, cx: &gpui_kit::App) -> impl IntoElement {
     combo("titlebar-profile", bar)
         .child(label(profile, bar))
-        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar)))
+        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar, cx)))
 }
 
-pub(super) fn run_config_combo(bar: &TitleBar, name: &str) -> impl IntoElement {
+pub(super) fn run_config_combo(bar: &TitleBar, name: &str, cx: &gpui_kit::App) -> impl IntoElement {
     combo("titlebar-run-config", bar)
-        .child(icon(RUST, bar.icon_small, bar.icon))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "rust@20x20"),
+            bar.icon_small,
+            bar.icon,
+        ))
         .child(div().ml(bar.combo_icon_gap).child(label(name, bar)))
-        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar)))
+        .child(div().ml(bar.combo_chevron_gap).child(chevron(bar, cx)))
 }
 
-pub(super) fn search_button(bar: &TitleBar) -> impl IntoElement {
+pub(super) fn search_button(bar: &TitleBar, cx: &gpui_kit::App) -> impl IntoElement {
     pressable("titlebar-search", bar)
         .w(bar.button_size)
-        .child(icon(SEARCH, bar.icon_large, bar.icon))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "search@20x20"),
+            bar.icon_large,
+            bar.icon,
+        ))
 }
 
-pub(super) fn settings_button(bar: &TitleBar) -> impl IntoElement {
+pub(super) fn settings_button(bar: &TitleBar, cx: &gpui_kit::App) -> impl IntoElement {
     pressable_action("titlebar-settings", bar, ToggleSettingsEntryMenuAction)
         .w(bar.button_size)
-        .child(icon(SETTINGS, bar.icon_large, bar.icon))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "settings@20x20"),
+            bar.icon_large,
+            bar.icon,
+        ))
 }
 
 /// 带动作的标题栏按钮：与 [`pressable`] 同样的 hover/pressed 形状，点击派发动作。
@@ -247,10 +256,14 @@ fn pressable_action<A: gpui_kit::Action + Clone + 'static>(
         })
 }
 
-pub(super) fn build_button(bar: &TitleBar) -> impl IntoElement {
+pub(super) fn build_button(bar: &TitleBar, cx: &gpui_kit::App) -> impl IntoElement {
     pressable("titlebar-build", bar)
         .w(bar.button_size)
-        .child(icon(BUILD, bar.icon_small, bar.icon))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "build"),
+            bar.icon_small,
+            bar.icon,
+        ))
 }
 
 /// 运行中态的主按钮和停止按钮要有实心背景（绿色重跑 / 红色停止），hover/pressed 不再顶掉底色。
@@ -278,7 +291,7 @@ fn solid_action<A: gpui_kit::Action + Clone + 'static>(
         })
 }
 
-pub(super) fn run_button(bar: &TitleBar, running: bool) -> AnyElement {
+pub(super) fn run_button(bar: &TitleBar, running: bool, cx: &gpui_kit::App) -> AnyElement {
     if running {
         solid_action(
             "titlebar-run",
@@ -286,37 +299,57 @@ pub(super) fn run_button(bar: &TitleBar, running: bool) -> AnyElement {
             RunActiveConfigAction,
             bar.running_background,
         )
-        .child(icon(RERUN, bar.icon_small, bar.running_foreground))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "rerun"),
+            bar.icon_small,
+            bar.running_foreground,
+        ))
         .into_any_element()
     } else {
         pressable_action("titlebar-run", bar, RunActiveConfigAction)
             .w(bar.button_size)
-            .child(icon(RUN, bar.icon_small, bar.run_green))
+            .child(icon(
+                &crate::theme::icons::icon(cx, "run"),
+                bar.icon_small,
+                bar.run_green,
+            ))
             .into_any_element()
     }
 }
 
-pub(super) fn stop_button(bar: &TitleBar) -> AnyElement {
+pub(super) fn stop_button(bar: &TitleBar, cx: &gpui_kit::App) -> AnyElement {
     solid_action(
         "titlebar-stop",
         bar,
         StopActiveRunAction,
         bar.stop_background,
     )
-    .child(icon(STOP, bar.icon_small, bar.running_foreground))
+    .child(icon(
+        &crate::theme::icons::icon(cx, "stop"),
+        bar.icon_small,
+        bar.running_foreground,
+    ))
     .into_any_element()
 }
 
-pub(super) fn debug_button(bar: &TitleBar) -> impl IntoElement {
+pub(super) fn debug_button(bar: &TitleBar, cx: &gpui_kit::App) -> impl IntoElement {
     pressable_action("titlebar-debug", bar, DebugActiveAction)
         .w(bar.button_size)
-        .child(icon(DEBUG, bar.icon_small, bar.run_green))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "debug"),
+            bar.icon_small,
+            bar.run_green,
+        ))
 }
 
-pub(super) fn more_button(bar: &TitleBar) -> impl IntoElement {
+pub(super) fn more_button(bar: &TitleBar, cx: &gpui_kit::App) -> impl IntoElement {
     pressable("titlebar-more", bar)
         .w(bar.button_size)
-        .child(icon(MORE_VERTICAL, bar.icon_small, bar.icon))
+        .child(icon(
+            &crate::theme::icons::icon(cx, "moreVertical"),
+            bar.icon_small,
+            bar.icon,
+        ))
 }
 
 /// 新建会话分裂按钮：左段 [图标 + 文字]｜1×20 竖线｜右段 [▾]。
@@ -337,7 +370,7 @@ fn segment(id: &'static str, bar: &TitleBar) -> Stateful<Div> {
         })
 }
 
-pub(super) fn new_chat_button(bar: &TitleBar, title: &str) -> impl IntoElement {
+pub(super) fn new_chat_button(bar: &TitleBar, title: &str, cx: &gpui_kit::App) -> impl IntoElement {
     div()
         .flex()
         .flex_none()
@@ -349,7 +382,11 @@ pub(super) fn new_chat_button(bar: &TitleBar, title: &str) -> impl IntoElement {
                 .pr(bar.newchat_divider_gap)
                 .rounded_tl(bar.button_radius)
                 .rounded_bl(bar.button_radius)
-                .child(icon(NEW_CHAT, bar.icon_small, bar.icon))
+                .child(icon(
+                    &crate::theme::icons::icon(cx, "newChat"),
+                    bar.icon_small,
+                    bar.icon,
+                ))
                 .child(div().ml(bar.combo_icon_gap).child(label(title, bar))),
         )
         .child(
@@ -365,7 +402,7 @@ pub(super) fn new_chat_button(bar: &TitleBar, title: &str) -> impl IntoElement {
                 .pr(bar.combo_padding)
                 .rounded_tr(bar.button_radius)
                 .rounded_br(bar.button_radius)
-                .child(chevron(bar)),
+                .child(chevron(bar, cx)),
         )
 }
 
@@ -386,8 +423,9 @@ pub(super) enum WindowAction {
 /// 最大化/关闭。其余平台仍由 `on_click` 自己调窗口方法。
 pub(super) fn window_button(
     bar: &TitleBar,
-    icon_bytes: &'static [u8],
+    icon_key: &str,
     action: WindowAction,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let (id, area) = match action {
         WindowAction::Minimize => ("titlebar-minimize", WindowControlArea::Min),
@@ -424,19 +462,32 @@ pub(super) fn window_button(
                 }
             })
         })
-        .child(icon(icon_bytes, bar.icon_small, bar.window_foreground))
+        .child(icon(
+            &crate::theme::icons::icon(cx, icon_key),
+            bar.icon_small,
+            bar.window_foreground,
+        ))
 }
 
-pub(super) fn window_controls(bar: &TitleBar, maximized: bool) -> impl IntoElement {
-    let maximize_icon = if maximized { RESTORE } else { MAXIMIZE };
+pub(super) fn window_controls(
+    bar: &TitleBar,
+    maximized: bool,
+    cx: &gpui_kit::App,
+) -> impl IntoElement {
+    let maximize_icon = if maximized { "restore" } else { "maximize" };
     div()
         .flex()
         .flex_none()
         .items_center()
         .h_full()
-        .child(window_button(bar, MINIMIZE, WindowAction::Minimize))
-        .child(window_button(bar, maximize_icon, WindowAction::Maximize))
-        .child(window_button(bar, CLOSE, WindowAction::Close))
+        .child(window_button(bar, "minimize", WindowAction::Minimize, cx))
+        .child(window_button(
+            bar,
+            maximize_icon,
+            WindowAction::Maximize,
+            cx,
+        ))
+        .child(window_button(bar, "close", WindowAction::Close, cx))
 }
 
 #[cfg(test)]

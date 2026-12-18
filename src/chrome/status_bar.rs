@@ -17,11 +17,6 @@ use gpui_kit::{
 
 use crate::theme;
 
-const VCS_ICON: &[u8] = include_bytes!("../assets/icons/vcs_dark.svg");
-const GEAR_ICON: &[u8] = include_bytes!("../assets/icons/settings_dark.svg");
-const CHEVRON_RIGHT: &[u8] = include_bytes!("../assets/icons/chevronRight_dark.svg");
-const STATUS_ICON: &[u8] = include_bytes!("../assets/icons/success_dark.svg");
-
 pub fn status_bar(cx: &App) -> impl IntoElement {
     let chrome = theme::chrome(cx);
     let left = left_item(cx);
@@ -73,13 +68,16 @@ fn left_item(cx: &App) -> AnyElement {
                 .collect(),
             None => vec![name],
         };
-        return breadcrumb(segments, fg);
+        return breadcrumb(segments, fg, cx);
     }
 
     let branch =
         crate::workspace_session::vcs(cx).and_then(|vcs| vcs.read(cx).branch().map(str::to_string));
     let label = branch.unwrap_or_else(|| project_name.clone());
-    let icon = Icon::default().data(VCS_ICON).size(px(16.)).text_color(fg);
+    let icon = Icon::default()
+        .data(&theme::icons::icon(cx, "vcs"))
+        .size(px(16.))
+        .text_color(fg);
     div()
         .id("status-bar-left")
         .aria_label(label.clone())
@@ -100,7 +98,7 @@ fn left_item(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla) -> AnyElement {
+fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla, cx: &App) -> AnyElement {
     let aria = segments.join(" > ");
     let mut row = div()
         .id("status-bar-left")
@@ -119,7 +117,7 @@ fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla) -> AnyElement {
         if index < last {
             row = row.child(
                 Icon::default()
-                    .data(CHEVRON_RIGHT)
+                    .data(&theme::icons::icon(cx, "chevronRight"))
                     .size(px(16.))
                     .text_color(fg),
             );
@@ -161,7 +159,12 @@ fn cargo_check(cx: &App, fg: gpui_kit::Hsla) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .child(Icon::default().data(GEAR_ICON).size(px(16.)).text_color(fg))
+                .child(
+                    Icon::default()
+                        .data(&theme::icons::icon(cx, "settings"))
+                        .size(px(16.))
+                        .text_color(fg),
+                )
                 .child(
                     div()
                         .text_size(px(12.))
@@ -180,7 +183,7 @@ fn cargo_check(cx: &App, fg: gpui_kit::Hsla) -> AnyElement {
                 .child(
                     img(Arc::new(Image::from_bytes(
                         ImageFormat::Svg,
-                        STATUS_ICON.to_vec(),
+                        theme::icons::icon(cx, "success").to_vec(),
                     )))
                     .size_full(),
                 ),

@@ -1,5 +1,6 @@
 mod action;
 mod app;
+mod appearance;
 mod build_actions;
 mod build_runtime;
 mod chrome;
@@ -11,6 +12,7 @@ mod dock;
 mod editor_actions;
 mod editor_session;
 mod file_tree;
+mod i18n;
 mod index_runtime;
 mod kernel;
 mod language;

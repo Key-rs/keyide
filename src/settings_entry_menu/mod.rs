@@ -16,10 +16,6 @@ use gpui_kit::{
     px, size,
 };
 
-const RUN_ANYTHING_ICON: &[u8] = include_bytes!("../assets/icons/runAnything_dark.svg");
-const SETTINGS_ICON: &[u8] = include_bytes!("../assets/icons/settings_dark.svg");
-const STATUS_DISABLED_ICON: &[u8] = include_bytes!("../assets/icons/statusDisabled_dark.svg");
-
 const MENU_WIDTH: Pixels = px(200.0);
 const ITEM_HEIGHT: Pixels = px(24.0);
 const MENU_RADIUS: Pixels = px(8.0);
@@ -248,6 +244,8 @@ impl SettingsEntryMenu {
         self.close(window, cx);
         match command {
             MenuCommand::OpenSettings => crate::settings::open(window, cx),
+            MenuCommand::Theme => crate::settings::open_at(window, cx, Some("look-feel"), None),
+            MenuCommand::Keymap => crate::settings::open_at(window, cx, Some("keymap"), None),
             other => {
                 crate::notifications::info(
                     window,

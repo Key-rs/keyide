@@ -21,24 +21,8 @@ use crate::file_tree::{FileTreeState, TreeBranch, TreeRow};
 use crate::plugin::PanelFacts;
 use crate::theme::{self, Insets, Tree};
 
-/// 展开箭头：逐字节取自 CLion `lib/intellij.platform.icons.jar` 的
-/// `expui/general/chevronRight_dark.svg` / `chevronDown_dark.svg`。
-const CHEVRON_RIGHT: &[u8] = include_bytes!("../assets/icons/chevronRight_dark.svg");
-const CHEVRON_DOWN: &[u8] = include_bytes!("../assets/icons/chevronDown_dark.svg");
-
-/// 文件类型图标：`expui/fileTypes/*_dark.svg`（除 rust 外均为多色 SVG，原色 `img` 绘制）。
-const FILE_TEXT: &[u8] = include_bytes!("../assets/icons/text_dark.svg");
-const FILE_C: &[u8] = include_bytes!("../assets/icons/c_dark.svg");
-const FILE_CPP: &[u8] = include_bytes!("../assets/icons/cpp_dark.svg");
-const FILE_HEADER: &[u8] = include_bytes!("../assets/icons/h_dark.svg");
-const FILE_JSON: &[u8] = include_bytes!("../assets/icons/json_dark.svg");
-const FILE_MARKDOWN: &[u8] = include_bytes!("../assets/icons/markdown_dark.svg");
-const FILE_TOML: &[u8] = include_bytes!("../assets/icons/toml_dark.svg");
-const FILE_YAML: &[u8] = include_bytes!("../assets/icons/yaml_dark.svg");
-const FILE_XML: &[u8] = include_bytes!("../assets/icons/xml_dark.svg");
-const FILE_SHELL: &[u8] = include_bytes!("../assets/icons/shell_dark.svg");
-const FILE_UNKNOWN: &[u8] = include_bytes!("../assets/icons/unknown_dark.svg");
-
+/// 展开箭头走图标主题（`chevronRight`/`chevronDown`）；文件类型图标由 [`file_type_icon_for`] 取。
+///
 /// 文件夹图标：`expui/nodes/folder_dark.svg` 是 fill #43454A + stroke #CED0D6 的双色资产。
 /// GPUI 掩模只取 alpha 并用单一 `text_color` 填充，所以拆成同一条 path 的填充层与描边层。
 const FOLDER_BODY: &[u8] = br##"<!-- Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. -->
@@ -53,6 +37,7 @@ const FOLDER_OUTLINE: &[u8] = br##"<!-- Copyright 2000-2022 JetBrains s.r.o. and
 
 /// Rust 文件图标：逐字节取自 CLion `plugins/intellij-rust/lib/intellij.rustrover.light.base.jar`
 /// 的 `icons/expui/rustFile_dark.svg`（单色资产 fill #C77D55，掩模染色）。
+#[cfg(test)]
 pub(crate) const RUST_FILE: &[u8] = include_bytes!("../assets/icons/rustFile_dark.svg");
 
 /// 资产自带色：文件夹原图的 fill #43454A / stroke #CED0D6，rust 文件原图的 fill #C77D55。
@@ -64,20 +49,42 @@ pub(crate) fn art(hex: &str) -> Hsla {
     try_parse_color(hex).expect("资产自带色必须是合法 hex 字面量")
 }
 
+/// 当前图标主题下的文件类型图标（逻辑名来自内置图标表）。
+pub(crate) fn file_type_icon_for(cx: &App, file_type: &FileType) -> std::sync::Arc<[u8]> {
+    let key = match file_type {
+        FileType::Rust => "rustFile",
+        FileType::C => "c",
+        FileType::Cpp => "cpp",
+        FileType::Header => "h",
+        FileType::Text => "text",
+        FileType::Json => "json",
+        FileType::Markdown => "markdown",
+        FileType::Toml => "toml",
+        FileType::Yaml => "yaml",
+        FileType::Xml => "xml",
+        FileType::Shell => "shell",
+        FileType::Unknown | FileType::Custom(_) => "unknown",
+    };
+    theme::icons::icon(cx, key)
+}
+
+#[cfg(test)]
 pub(crate) fn file_type_icon(file_type: &FileType) -> &'static [u8] {
     match file_type {
         FileType::Rust => RUST_FILE,
-        FileType::C => FILE_C,
-        FileType::Cpp => FILE_CPP,
-        FileType::Header => FILE_HEADER,
-        FileType::Text => FILE_TEXT,
-        FileType::Json => FILE_JSON,
-        FileType::Markdown => FILE_MARKDOWN,
-        FileType::Toml => FILE_TOML,
-        FileType::Yaml => FILE_YAML,
-        FileType::Xml => FILE_XML,
-        FileType::Shell => FILE_SHELL,
-        FileType::Unknown | FileType::Custom(_) => FILE_UNKNOWN,
+        FileType::C => include_bytes!("../assets/icons/c_dark.svg"),
+        FileType::Cpp => include_bytes!("../assets/icons/cpp_dark.svg"),
+        FileType::Header => include_bytes!("../assets/icons/h_dark.svg"),
+        FileType::Text => include_bytes!("../assets/icons/text_dark.svg"),
+        FileType::Json => include_bytes!("../assets/icons/json_dark.svg"),
+        FileType::Markdown => include_bytes!("../assets/icons/markdown_dark.svg"),
+        FileType::Toml => include_bytes!("../assets/icons/toml_dark.svg"),
+        FileType::Yaml => include_bytes!("../assets/icons/yaml_dark.svg"),
+        FileType::Xml => include_bytes!("../assets/icons/xml_dark.svg"),
+        FileType::Shell => include_bytes!("../assets/icons/shell_dark.svg"),
+        FileType::Unknown | FileType::Custom(_) => {
+            include_bytes!("../assets/icons/unknown_dark.svg")
+        }
     }
 }
 
@@ -168,11 +175,9 @@ impl Render for ProjectTreePanel {
             .flex()
             .flex_col()
             .pt(tree.insets.top)
-            .children(
-                rows.iter().enumerate().map(|(index, row)| {
-                    row_element(index, row, &tree, font_size, tree_handle.clone())
-                }),
-            )
+            .children(rows.iter().enumerate().map(|(index, row)| {
+                row_element(index, row, &tree, font_size, tree_handle.clone(), cx)
+            }))
     }
 }
 
@@ -182,6 +187,7 @@ fn row_element(
     tree: &Tree,
     font_size: Pixels,
     tree_handle: Option<Entity<FileTreeState>>,
+    cx: &App,
 ) -> impl IntoElement {
     let (chevron_x, icon_x, text_x) = row_lefts(
         &tree.insets,
@@ -260,10 +266,10 @@ fn row_element(
                 .bg(tree.selected_background),
         );
     }
-    let chevron_svg = match row.branch {
+    let chevron_svg: Option<std::sync::Arc<[u8]>> = match row.branch {
         TreeBranch::Leaf => None,
-        TreeBranch::Collapsed => Some(CHEVRON_RIGHT),
-        TreeBranch::Expanded => Some(CHEVRON_DOWN),
+        TreeBranch::Collapsed => Some(theme::icons::icon(cx, "chevronRight")),
+        TreeBranch::Expanded => Some(theme::icons::icon(cx, "chevronDown")),
     };
     if let Some(svg) = chevron_svg {
         let tint = if row.selected {
@@ -305,7 +311,7 @@ fn row_element(
                 })
                 .child(
                     Icon::default()
-                        .data(svg)
+                        .data(&svg)
                         .with_size(px(f32::from(tree.chevron_size)))
                         .text_color(tint),
                 ),
@@ -337,7 +343,7 @@ fn row_element(
         FileKind::File if row.file_type == FileType::Rust => {
             el = el.child(
                 Icon::default()
-                    .data(RUST_FILE)
+                    .data(&theme::icons::icon(cx, "rustFile"))
                     .with_size(icon_size)
                     .text_color(art(RUST_FILE_COLOR))
                     .absolute()
@@ -346,7 +352,7 @@ fn row_element(
             );
         }
         FileKind::File => {
-            let bytes = file_type_icon(&row.file_type);
+            let bytes = file_type_icon_for(cx, &row.file_type);
             el = el.child(
                 img(Arc::new(Image::from_bytes(
                     ImageFormat::Svg,

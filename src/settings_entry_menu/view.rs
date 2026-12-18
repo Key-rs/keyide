@@ -22,8 +22,6 @@ use gpui_kit::{
 use super::*;
 use crate::theme::Settings;
 
-const CHEVRON_RIGHT_ICON: &[u8] = include_bytes!("../assets/icons/chevronRight_dark.svg");
-
 fn render_menu_item(
     item: MenuItem,
     index: usize,
@@ -34,13 +32,13 @@ fn render_menu_item(
     let icon_color = if selected { s.text } else { s.icon };
     let icon_slot: AnyElement = match item.icon {
         Some(icon) => {
-            let data = match icon {
-                MenuIcon::RunAnything => RUN_ANYTHING_ICON,
-                MenuIcon::Settings => SETTINGS_ICON,
-                MenuIcon::SyncDisabled => STATUS_DISABLED_ICON,
+            let key = match icon {
+                MenuIcon::RunAnything => "runAnything",
+                MenuIcon::Settings => "settings",
+                MenuIcon::SyncDisabled => "statusDisabled",
             };
             Icon::default()
-                .data(data)
+                .data(&crate::theme::icons::icon(cx, key))
                 .size(px(16.))
                 .text_color(icon_color)
                 .into_any_element()
@@ -92,7 +90,7 @@ fn render_menu_item(
                 .justify_center()
                 .child(
                     Icon::default()
-                        .data(CHEVRON_RIGHT_ICON)
+                        .data(&crate::theme::icons::icon(cx, "chevronRight"))
                         .size(px(16.))
                         .text_color(if selected { s.text } else { s.text_muted }),
                 )
