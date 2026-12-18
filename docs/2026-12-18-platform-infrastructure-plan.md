@@ -1,7 +1,7 @@
 # keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
 
 日期：2026-12-18
-状态：施工中（`INF-P0.1` 已完成，下一步 `INF-P0.2a`）
+状态：施工中（`INF-P0.1`、`INF-P0.2a` 已完成，下一步 `INF-P0.2b`）
 依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
 范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
 
@@ -64,7 +64,7 @@
 
 ### INF-P0.2 配置/状态持久化 v2
 
-- **P0.2a 核心 API**：Typed Settings schema/注册表（owner、scope、默认值、版本、校验、serde）；`SettingsService` 分层读取/写入、作用域合并、迁移链、事务/批量写；`SettingsChanged` 订阅；删除/重置/导入导出 API。
+- **P0.2a 核心 API（已完成）**：`settings/service.rs` 提供 `SettingScope`（Application/Project/Workspace）与 `SettingKey<T>`（key/owner/scope/默认值/版本/serde/validator/migration）；`SettingsService` 支持分层读取（后层覆盖前层）、`set/set_in`、`reset/reset_in`、`$version+value` 信封与迁移链、`SettingsChanged` 订阅、`transaction` 批量提交（校验失败零落盘、写入失败回滚）、`export_scope/import_scope`（Merge/Replace + 导入前校验）与 `registered_settings` 诊断。完成记录：提交 `9c52e65`，平台测试 176 + 根包 286 = 462 passed。
 - **P0.2b 产品迁移与设置页**：迁移现有 `external.import.options`、`run.configurations`、`debug.*`、`test.command`、`workspace.last-folder` 等键；设置窗口消费变更通知；把 `SETTINGS_PAGE_EP` 升级为通用 `Configurable` 描述（标题/搜索/校验/延迟加载/重置）。
 - **P0.2c 工程状态与凭据**：ProjectId + 规范根路径映射到 `config/projects/<id>`；工程会话状态（布局/打开标签/最近文件/选中项）落盘与恢复；凭据存储抽象（系统 keychain 适配 + 测试内存实现，秘密不进普通 settings JSON）。
 - 验收：旧键自动迁移且有兼容测试；坏 JSON/缺键/旧版本有明确降级；同名工程互不覆盖；设置修改后 UI/运行时收到事件。
@@ -109,3 +109,4 @@
 | 2026-12-18 | INF-P0.1a 工程身份与作用域 | 完成 | 提交 `06a1799`：ProjectId/弱引用注册表/打开关闭事件、ServiceContainer 父容器回退与覆盖、`fork_project()` 工程级扩展注册表、`Application::plugin_report()`；测试平台 158 + 根包 286 = 444 passed，fmt/clippy/check/test 全绿 |
 | 2026-12-18 | INF-P0.1b 插件宿主完整化 | 完成 | 提交 `f33f624`：工程级插件装载/服务、启用状态持久化与 `DisabledReason`、最低版本与可选依赖、贡献撤销；平台 167 + 根包 286 = 453 passed |
 | 2026-12-18 | INF-P0.1c 命令契约与假产品 | 完成 | 提交 `7b775ba`：平台 `commands` 契约与 availability/context、产品 action 适配器去 GPUI、假插件命令/受控状态/设置页/服务验证、minimal 命令面板验证；平台 169 + 根包 286 = 455 passed |
+| 2026-12-18 | INF-P0.2a Settings v2 核心 API | 完成 | 提交 `9c52e65`：`SettingKey`/`SettingScope`/`SettingMigration`/`SettingsService`、分层覆盖、迁移链、校验、变更事件、事务回滚、导出导入；平台 176 + 根包 286 = 462 passed |
