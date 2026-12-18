@@ -114,6 +114,18 @@ CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 �
 
 （P1/P2 的具体子切片——如 crate 拆分、Service/EP 类型签名、假插件验收清单、VFS/Document/编辑会话接线——分别在 `docs/2026-12-17-p1-platform-kernel-plan.md` 与 `docs/2026-12-17-p2-real-files-plan.md` 里定；P3 见 `docs/2026-12-17-p3-syntax-language-plan.md`，P4 见 `docs/2026-12-17-p4-project-model-cmake-plan.md`，P5 见 `docs/2026-12-17-p5-run-debug-vcs-product-plan.md`。本表是范围与顺序的唯一出处。）
 
+### 1.4.1 平台基础设施阶段（INF-P0 / INF-P1 / INF-P2，2026-12-18 起）
+
+依据 `docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`，现有 P1–P8 纵向切片之后进入平台基础设施阶段；详细切片、子切片与验收见 `docs/2026-12-18-platform-infrastructure-plan.md`。为避免与历史 P0–P8 重名，基础设施阶段记作 **INF-P0 / INF-P1 / INF-P2**。
+
+| 阶段 | 子切片 | 目标 |
+| --- | --- | --- |
+| **INF-P0** 必须先行 | P0.1 内核契约 / P0.2 配置状态 v2 / P0.3 数据主干 / P0.4 索引搜索 / P0.5 横切服务 | 工程身份与作用域、插件契约收口、typed settings/迁移、VFS/FileType/DocumentService、索引与 Search Everywhere contributor、工程任务作用域/统一进程/通知日志 |
+| **INF-P1** 功能框架 | P1.1 Run/Debug/Test / P1.2 工程模型与 External System / P1.3 Language/LSP / P1.4 VCS/Diff/History / P1.5 UI 平台层 / P1.6 测试与可观测性 | 插件可定义配置类型/执行器/调试器/构建同步/语言能力/VCS/动作菜单/设置页；平台 test-support 与性能/诊断基线 |
+| **INF-P2** 规模化 | P2.1 多工程多窗口 / P2.2 进程外 Extension Host / P2.3 安全与运维 | 多工程会话、运行时插件宿主、凭据加密/更新/遥测/崩溃恢复 |
+
+每个 INF 切片开工前同步更新计划文档的施工记录与 `PLAN.md`；P0.1a 先落工程身份与作用域。
+
 ### 1.5 与旧计划（CLion 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。

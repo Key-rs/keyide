@@ -1,0 +1,108 @@
+# keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
+
+日期：2026-12-18
+状态：施工中（`INF-P0.1a` 已完成，下一步 `INF-P0.1b`）
+依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
+范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
+
+## 0. 命名与总原则
+
+- 现有 P1–P8 是产品化纵向切片，本计划使用 **INF-P0 / INF-P1 / INF-P2** 三个优先级阶段，避免与历史 P0–P8 重名；子切片编号 `INF-P0.1a` 等。
+- 每个 INF 切片必须有一个真实消费者（现有面板/编辑器/语言服务/设置窗口/fake plugin），不做没有调用点的 API。
+- 公共契约先窄后宽、先有 fake 实现和契约测试；不把 `Window`/`App`/GPUI `Entity` 带进平台公开插件 API。
+- 公开插件 API 一旦被外部依赖需要稳定；内置插件/参考产品也走同一插件/扩展点入口。
+- 既有门禁不降级：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全绿；外观不漂移；代码/文档分开提交。
+
+## 1. 阶段总表
+
+| 阶段 | 子切片 | 目标 | 验收核心 |
+| --- | --- | --- | --- |
+| **INF-P0** 必须先行 | P0.1 内核契约 | ProjectId/工程作用域、工程级扩展/服务、插件状态/诊断、去 GPUI 插件动作契约、假产品验收 | 假插件可贡献工程级 EP/服务/动作/设置页；第二产品不改核心装配；项目关闭释放服务/任务 |
+| | P0.2 配置/状态 v2 | typed schema、版本迁移、默认值/多作用域合并、变更通知、凭据接口、设置页框架 | 现有设置键迁移无回退；坏 JSON/旧版本可迁移；同名工程不撞状态目录；设置修改可观察 |
+| | P0.3 数据主干 | VFS 抽象/缓存/watcher/文件操作、FileTypeRegistry、DocumentService、未保存保护、后台语法解析 | 外部文件变更自动反映；重命名/删除一致；多标签共享文档；编码/大文件有降级；首帧不阻塞 |
+| | P0.4 索引/搜索 | IndexService/CacheManager、文件/文本/符号索引、Search Everywhere contributor | 10k+ 文件可按文件/文本/符号搜索跳转；增量失效/可取消/重建；插件可贡献搜索类别 |
+| | P0.5 横切服务 | 工程任务作用域/任务组/进度订阅、统一 ProcessService、NotificationService、结构化日志/诊断 | 工程关闭自动取消任务/进程；长任务有进度/取消 UI；LSP/DAP/Run/Test/Terminal 复用统一进程层 |
+| **INF-P1** 功能框架 | P1.1 Run/Debug/Test | ConfigurationType/Factory、RunManager、Executor/ProgramRunner/BeforeRun、断点服务、DAP 补全、测试 runner 能力模型 | 插件可新增配置类型/执行器/调试适配器/测试框架；配置持久化与运行/调试/测试统一 UI |
+| | P1.2 工程模型/External System | WorkspaceModel 持久化、SDK/Toolchain 注册表、同步状态机/任务/进度/重试、目标/构建动作 | 模型可保存/恢复；CMake 同步可取消/重试/报错；多模块/源根可编辑；模型事件驱动树/索引/语言 |
+| | P1.3 Language/LSP | rename/workspace symbols/signature/inlay/semantic/pull diagnostics、多服务器/多根、服务器配置与健康管理 | 能力声明与 trait 对齐；服务器可配置/重启/退避/诊断；LSP 能力在编辑器/搜索落地 |
+| | P1.4 VCS/Diff/History | VCS 能力模型、变更列表缓存、commit/stage/history/annotate、Diff/Merge 服务、LocalHistory | 插件可贡献 VCS 能力；Git 最小操作闭环；Diff/Merge 供多来源复用 |
+| | P1.5 UI 平台层 | action 上下文/checkable/工具栏/右键菜单、keymap EP+用户键位、通用 dialog/notification/status/toolwindow、主题切换/i18n、通用设置页 | 插件不依赖 GPUI 类型即可贡献动作/菜单/设置/通知/状态栏/工具窗；外观默认不变 |
+| | P1.6 测试/可观测性 | `test-support` 夹具、插件/工程/语言/进程 fake、基准、结构化 tracing/诊断包 | 平台 API 均有 fake/契约测试；关键路径有基准与预算；诊断包可附日志/状态 |
+| **INF-P2** 规模化 | P2.1 多工程/多窗口 | Application 工程注册表、每工程窗口/会话/布局/设置、会话恢复、多根语言/共享文档 | 同时打开两个工程互不串状态；重启恢复窗口/工程/布局 |
+| | P2.2 进程外插件运行时 | Extension Host JSON-RPC、运行时描述符/依赖/版本解析、启用/禁用/更新、权限沙箱 | 外部进程插件可贡献语言/调试/命令/设置且崩溃不拖垮主进程 |
+| | P2.3 安全/运维 | 凭据加密/权限、插件仓库/更新器、遥测开关、崩溃上报 | 密钥不入普通 JSON；更新/遥测可关闭；崩溃有诊断与恢复 |
+
+## 2. INF-P0 详细切片与顺序
+
+第一批按以下顺序施工，前一片的契约是后一片的输入；每片完成后更新本文件状态与 `PLAN.md`。
+
+### INF-P0.1 内核契约
+
+**P0.1a 工程身份与作用域（已完成）**
+
+- 平台：
+  - 新增 `ProjectId`（Application 分配、`Project::id()`）与 `ProjectEvent { id, name, root }`；`PROJECT_OPENED` / `PROJECT_CLOSED` 主题挂在 Application 总线上，`open_project/open_folder` 发布 opened，`Project::dispose`（含 Application shutdown 级联）发布 closed。
+  - Application 维护弱引用工程注册表：`projects()` / `project(id)` / `project_count()`；关闭后自动移除且不泄漏 Project。
+  - `ServiceContainer` 支持父容器：Project 容器以 Application 容器为 parent，`get/contains/get_or_init` 命中父容器；同名类型子注册覆盖父注册；注册仍落在本容器。
+  - `ExtensionRegistry::fork_project()`：按 Application 已声明的 Project-area 扩展点创建独立工程级注册表；`Project::extensions()` 暴露工程级贡献/查询；Application 已有 `ExtensionRegistry` 行为不变（兼容现有测试）。
+  - Application 保存最近一次 `PluginLoadReport` 可通过 `plugin_report()` 查询；为后续插件管理/诊断留入口。
+- 测试：ProjectId 唯一/稳定、打开关闭事件与注册表、级联 shutdown 清理、服务父容器回退/覆盖、工程扩展点声明与隔离、插件报告读取；现有 437 项全绿。
+- 不做：插件持久化启用状态（P0.1b）、工程级插件装载（P0.1b）、ProjectId 目录迁移（P0.2）、动作去 GPUI（P0.1c）。
+
+**P0.1b 插件宿主完整化**
+
+- `PluginHost` 支持工程作用域（project services / project EP contributions）；`Project::load_plugins` 或按工程装载流程，与 Application 装载共享依赖排序/失败清单实现。
+- 插件启用/禁用状态持久化（Settings key + API），下次启动生效并可在加载报告中区分“descriptor 禁用”与“用户禁用”；失败清单可查询/展示；版本/可选依赖/重复声明诊断补全；贡献归属/撤销。
+- 验收：fake plugin 在工程装载时贡献工程级 EP/服务；禁用后不装载且依赖方失败；第二工程隔离。
+
+**P0.1c 插件动作/UI 契约与假产品**
+
+- 在平台层定义不依赖 GPUI 的动作/命令贡献契约（id/文本/图标/places/上下文/状态/执行语义），产品 UI 层做适配器；现有 `ActionContribution` 迁到适配层，插件回调不再出现 `Window/App`。
+- 假产品验证：minimal/假产品只用插件清单 + 主题 + 产品配置即可装配文件树/编辑器/命令面板/设置页；现有 CLion 外观不变。
+- 验收：假产品不改核心；假插件贡献动作/设置页/工程 EP/服务并通过契约测试。
+
+### INF-P0.2 配置/状态持久化 v2
+
+- **P0.2a 核心 API**：Typed Settings schema/注册表（owner、scope、默认值、版本、校验、serde）；`SettingsService` 分层读取/写入、作用域合并、迁移链、事务/批量写；`SettingsChanged` 订阅；删除/重置/导入导出 API。
+- **P0.2b 产品迁移与设置页**：迁移现有 `external.import.options`、`run.configurations`、`debug.*`、`test.command`、`workspace.last-folder` 等键；设置窗口消费变更通知；把 `SETTINGS_PAGE_EP` 升级为通用 `Configurable` 描述（标题/搜索/校验/延迟加载/重置）。
+- **P0.2c 工程状态与凭据**：ProjectId + 规范根路径映射到 `config/projects/<id>`；工程会话状态（布局/打开标签/最近文件/选中项）落盘与恢复；凭据存储抽象（系统 keychain 适配 + 测试内存实现，秘密不进普通 settings JSON）。
+- 验收：旧键自动迁移且有兼容测试；坏 JSON/缺键/旧版本有明确降级；同名工程互不覆盖；设置修改后 UI/运行时收到事件。
+
+### INF-P0.3 VFS / FileType / Document / Editor 桥
+
+- **P0.3a VFS 升级**：`VirtualFileSystem` trait + Local/内存/测试实现；`VirtualFile` 身份/元数据；`create/delete/rename/move/copy` 操作；watcher/节流扫描服务；统一 VFS 事件（Created/Deleted/Changed/Renamed/Refreshed）；`VirtualFilePointer`；`VfsService` 持有可替换 FS 后端。
+- **P0.3b FileTypeRegistry 与语言映射**：FileType EP（扩展名/文件名/模式、优先级、图标 id）；`LanguageRegistry` 与 FileType 双向映射；移除硬编码枚举对扩展的限制。
+- **P0.3c DocumentService**：按路径共享文档（多标签/窗口）、监听者/版本号/脏标记、保存/重载/外部冲突策略、编码/BOM/换行、只读/二进制/大文件阈值；全局未保存保护与退出/切换工程确认；撤销/重做所有权契约（Document vs Editor）。
+- **P0.3d 编辑会话后台化**：Tree-sitter 解析/语法更新后台可取消、按版本丢弃；LSP full/incremental 同步节流；大文件/长行保护；编辑器/语言服务通过统一 Document 事件通信。
+- 验收：外部改动自动更新树/编辑器提示；重命名/删除跨树/文档/索引一致；多标签共享脏状态；坏编码/大文件有降级；首帧不被解析阻塞。
+
+### INF-P0.4 索引 / 搜索 / 缓存
+
+- **P0.4a Index/Cache 核心**：`IndexService`/`CacheManager`（文件/文本/符号索引 trait、后台构建、增量失效、取消、磁盘缓存 schema 版本、重建/清理、进度接入 Readiness）；以 VFS/ProjectModel/Settings 事件驱动失效。
+- **P0.4b 搜索与 contributor**：`SearchScope`、文件/文本搜索 API；`SearchEverywhereContributor` EP（Actions/Files/Text/Settings 先接入）；统一查询/高亮/动作/取消/空态结果模型，命令面板复用。
+- **P0.4c 符号与规模**：Tree-sitter 大纲 + LSP workspace symbols 进入符号索引；10k–100k 文件基准；Watcher/模型变更一致性测试。
+- 验收：大型临时工程可按名/全文/符号搜索并跳转；索引不阻塞 UI、可取消/重建；插件可贡献新搜索类别。
+
+### INF-P0.5 任务 / 进程 / 通知 / 日志
+
+- **P0.5a 任务与就绪**：工程作用域任务随 Project dispose 自动取消；TaskGroup/父子取消/优先级/并发限制/清理策略；进度订阅/节流/状态栏任务区；Readiness 等待/订阅/动作禁用契约。
+- **P0.5b ProcessService**：统一进程 API（启动/停止/强杀/超时/环境/工作目录/stdio/编码/事件流/退出原因），替换 LSP/DAP/Run/Test/Terminal/CMake 各自进程胶水；去除专用线程里的 sleep 轮询。
+- **P0.5c Notification/Log**：`NotificationService`（group/severity/actions/dedupe/history/静音/测试替换）；结构化 logger/tracing、错误边界、诊断包；`debug_log` 接入统一日志。
+- 验收：关闭工程自动清理任务/语言服务器/进程；长任务可见进度/可取消；ProcessService 至少被 3 个调用方复用；通知/日志可在测试替换。
+
+## 3. INF-P1 / INF-P2 执行摘要
+
+- **INF-P1.1 Run/Debug/Test**：ConfigurationType/Factory、RunManager（工程持久化/模板/选中）、Executor/ProgramRunner/BeforeRunTask、宏/环境变量替换、断点服务（条件/日志/异常）、DAP evaluate/反向请求/attach、TestRunner 能力声明/树形报告/取消；现有 GDB/Python unittest 特例降为插件。
+- **INF-P1.2 工程模型/External System**：WorkspaceModel 持久化、多模块/源根/库/SDK/Toolchain 注册表、External System 同步服务（状态机/任务/进度/取消/重试/诊断/生成与排除目录）、目标与构建动作、模型事件与 VFS/Index/树一致。
+- **INF-P1.3 Language/LSP**：trait 与 capabilities 对齐，补 rename/workspace symbols/signature/inlay/semanticTokens/documentHighlight/pull diagnostics/completion resolve；多服务器与多根；server 配置 schema 与设置 UI、健康/重启/退避/日志；增量同步或节流全文。
+- **INF-P1.4 VCS/Diff/History**：VCS 根/映射/多 provider、ChangeList/状态缓存/刷新事件、commit/stage/rollback/history/annotate 能力协商、Diff/Merge 服务与可插拔内容来源、LocalHistory。
+- **INF-P1.5 UI 平台层**：动作上下文/状态（checkable/radio/update）、工具栏/右键菜单/工具窗菜单承载；keymap EP + 用户键位编辑/冲突；通用 Dialog/Notification/StatusBarWidget/ToolWindow 扩展；主题切换/语法配色/图标主题/i18n；SettingsPage/Configurable 框架；物理拆分平台 UI 层与产品壳（可在 P1 末做）。
+- **INF-P1.6 测试/可观测性**：`keyide-platform` `test-support`（TempProject/InMemoryVfs/FakeLanguageService/FakeProcess/FakeVcs/FakeTestRunner/EventRecorder/PluginHarness）；插件契约测试；关键路径基准；结构化日志/诊断包/崩溃上报骨架。
+- **INF-P2**：多工程/多窗口与会话恢复；进程外 Extension Host（JSON-RPC 贡献协议、运行时描述符/依赖/更新/权限沙箱）；凭据加密/更新器/遥测开关/崩溃上报/远程开发。
+
+## 4. 施工记录
+
+| 日期 | 切片 | 状态 | 记录 |
+| --- | --- | --- | --- |
+| 2026-12-18 | INF-P0 计划定稿 | 完成 | 本文件落盘；进入 P0.1a |
+| 2026-12-18 | INF-P0.1a 工程身份与作用域 | 完成 | 提交 `06a1799`：ProjectId/弱引用注册表/打开关闭事件、ServiceContainer 父容器回退与覆盖、`fork_project()` 工程级扩展注册表、`Application::plugin_report()`；测试平台 158 + 根包 286 = 444 passed，fmt/clippy/check/test 全绿 |
