@@ -72,6 +72,40 @@ pub(crate) fn open_in_existing(
     window.into()
 }
 
+/// 同 [`open_in_existing`]，但把窗口内容包进 `gpui_kit` Root，提供真实应用里
+/// 的通知/弹窗/浮层宿主（Commit 面板提交提示与回滚确认依赖它）。
+pub(crate) fn open_in_existing_rooted(
+    cx: &mut TestAppContext,
+    placement: DockPlacement,
+    names: &[PanelName],
+) -> AnyWindowHandle {
+    let mut area = None;
+    let window = cx.open_window(size(px(900.), px(600.)), |window, cx| {
+        let this = cx.new(|cx| {
+            let skin = DockSkin::new(cx);
+            let weak = cx.weak_entity();
+            DockArea::new(
+                "main",
+                Some(crate::dock::persistence::LAYOUT_VERSION),
+                window,
+                cx,
+            )
+            .with_renderer(Rc::new(KeyideDock::new(skin, weak)))
+        });
+        let layout = names.iter().fold(DockLayout::tabs(), |layout, name| {
+            let view = panels::handle(*name, window, cx).expect("夹具里的面板名必须已注册");
+            layout.panel_view(view, cx)
+        });
+        this.update(cx, |this, cx| this.set_dock(placement, layout, window, cx));
+        area = Some(this);
+        let harness = cx.new(|_| Harness {
+            area: area.take().expect("上面刚建好"),
+        });
+        gpui_kit::component::Root::new(harness, window, cx)
+    });
+    window.into()
+}
+
 /// 面板放进中心区，其余同 [`open_in`]。
 pub(crate) fn open(cx: &mut TestAppContext, names: &[PanelName]) -> AnyWindowHandle {
     open_in(cx, DockPlacement::Center, names)

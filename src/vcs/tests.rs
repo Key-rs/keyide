@@ -270,3 +270,466 @@ fn saving_a_dirty_document_refreshes_git_status_and_selected_diff(cx: &mut TestA
     });
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn git_provider_supports_stage_unstage_commit_amend_rollback_history_annotate_and_push() {
+    use keyide_platform::vcs::{CommitRequest, VcsCapabilities};
+    use std::sync::Arc;
+
+    if !has_git() {
+        return;
+    }
+    let root = temp_repo("git-ops");
+    let bare = temp_repo("git-ops-remote");
+    assert!(git(&root, &["init", "--quiet"]).status.success());
+    assert!(git(&bare, &["init", "--bare", "--quiet"]).status.success());
+    for (key, value) in [
+        ("user.name", "Keyide Test"),
+        ("user.email", "test@example.com"),
+    ] {
+        assert!(git(&root, &["config", key, value]).status.success());
+    }
+    let a = root.join("a.txt");
+    let b = root.join("b.txt");
+    let d = root.join("d.txt");
+    let e = root.join("e.txt");
+    std::fs::write(&a, "a1\n").expect("写 a");
+    std::fs::write(&b, "b1\n").expect("写 b");
+    assert!(git(&root, &["add", "a.txt", "b.txt"]).status.success());
+    assert!(git(&root, &["commit", "-q", "-m", "init"]).status.success());
+    let bare_str = bare.to_string_lossy().into_owned();
+    assert!(
+        git(&root, &["remote", "add", "origin", bare_str.as_str()])
+            .status
+            .success()
+    );
+    assert!(
+        git(&root, &["push", "-q", "-u", "origin", "HEAD"])
+            .status
+            .success()
+    );
+
+    let app = Application::new(root.join("config"));
+    app.extensions()
+        .declare(&vcs::VCS_EP)
+        .expect("声明 VCS 扩展点");
+    let provider: Arc<dyn VcsProvider> = Arc::new(crate::plugins::git::GitVcs::new());
+    let plugin = TestVcsPlugin(provider.clone());
+    let report = app.load_plugins(&[&plugin]);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert_eq!(provider.capabilities(), VcsCapabilities::ALL);
+    let cancel = keyide_platform::tasks::CancelToken::new();
+
+    // 修改 a/b 并新建 d；stage/unstage 走真实 git 索引。
+    std::fs::write(&a, "a2\n").expect("改 a");
+    std::fs::write(&b, "b2\n").expect("改 b");
+    std::fs::write(&d, "d1\n").expect("写 d");
+    provider
+        .stage(&root, std::slice::from_ref(&d), &cancel)
+        .expect("暂存 d");
+    let status = provider.status(&root, &cancel).expect("状态");
+    assert!(
+        status
+            .changes
+            .iter()
+            .any(|change| change.path == d && change.status == FileStatus::Added)
+    );
+    provider
+        .unstage(&root, std::slice::from_ref(&d), &cancel)
+        .expect("取消暂存 d");
+    let status = provider.status(&root, &cancel).expect("状态");
+    assert!(
+        status
+            .changes
+            .iter()
+            .any(|change| change.path == d && change.status == FileStatus::Untracked)
+    );
+
+    // 只提交选中的 a；b/d 留在工作区。
+    let commit = provider
+        .commit(
+            &root,
+            &CommitRequest::new("only a", vec![a.clone()]),
+            &cancel,
+        )
+        .expect("提交 a");
+    assert_eq!(commit.summary, "only a");
+    assert!(!commit.revision.is_empty());
+    let status = provider.status(&root, &cancel).expect("提交后状态");
+    assert_eq!(status.changes.len(), 2, "{:?}", status.changes);
+    assert!(status.changes.iter().all(|change| change.path != a));
+
+    // 修正提交：把 b 的修改合并进上一次提交，提交数不增加。
+    std::fs::write(&b, "b3\n").expect("再改 b");
+    let amended = provider
+        .commit(
+            &root,
+            &CommitRequest::new("only a amended", vec![b.clone()]).amend(true),
+            &cancel,
+        )
+        .expect("修正提交");
+    assert_ne!(amended.revision, commit.revision);
+    let history = provider
+        .history(&root, None, 10, &cancel)
+        .expect("读取历史");
+    assert_eq!(history.len(), 2, "{:?}", history);
+    assert_eq!(history[0].summary, "only a amended");
+    assert_eq!(history[0].author, "Keyide Test");
+    assert_eq!(history[0].email, "test@example.com");
+    assert!(history[0].date.contains('T'));
+    assert!(history[0].message.contains("only a amended"));
+    assert_eq!(history[0].parents.len(), 1);
+    let limited = provider
+        .history(&root, Some(&a), 1, &cancel)
+        .expect("单文件单条历史");
+    assert_eq!(limited.len(), 1);
+    let annotations = provider.annotate(&root, &a, &cancel).expect("行注解");
+    assert_eq!(annotations.len(), 1);
+    assert_eq!(annotations[0].line, 1);
+    assert_eq!(annotations[0].author, "Keyide Test");
+    assert_eq!(annotations[0].content, "a2");
+    assert!(annotations[0].timestamp > 0);
+    assert!(!annotations[0].timezone.is_empty());
+
+    // 回滚：修改的已跟踪文件恢复 HEAD；未跟踪文件删除；新增暂存文件也从索引与磁盘移除。
+    std::fs::write(&a, "a4\n").expect("改 a 待回滚");
+    std::fs::write(&e, "e1\n").expect("写未跟踪 e");
+    provider
+        .rollback(&root, std::slice::from_ref(&e), &cancel)
+        .expect("回滚未跟踪 e");
+    assert!(!e.exists(), "未跟踪文件回滚应删除");
+    provider
+        .rollback(&root, std::slice::from_ref(&a), &cancel)
+        .expect("回滚 a");
+    assert_eq!(
+        std::fs::read_to_string(&a)
+            .expect("读 a")
+            .replace("\r\n", "\n"),
+        "a2\n"
+    );
+    let f = root.join("f.txt");
+    std::fs::write(&f, "f1\n").expect("写 f");
+    provider
+        .stage(&root, std::slice::from_ref(&f), &cancel)
+        .expect("暂存 f");
+    provider
+        .rollback(&root, std::slice::from_ref(&f), &cancel)
+        .expect("回滚新增 f");
+    assert!(!f.exists(), "新增暂存文件回滚应删除");
+
+    // 推送：向已配置 upstream 的 bare 远端推送成功。
+    std::fs::write(&b, "b5\n").expect("改 b 待推送");
+    provider
+        .commit(
+            &root,
+            &CommitRequest::new("push me", vec![b.clone()]),
+            &cancel,
+        )
+        .expect("提交待推送");
+    provider.push(&root, &cancel).expect("推送远端");
+    let log = git(&bare, &["log", "--format=%s", "-1"]);
+    assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), "push me");
+
+    // 已暂存删除的已跟踪文件回滚应恢复 HEAD 版本。
+    std::fs::remove_file(&a).expect("删除 a");
+    provider
+        .stage(&root, std::slice::from_ref(&a), &cancel)
+        .expect("暂存删除 a");
+    let status = provider.status(&root, &cancel).expect("删除状态");
+    assert!(
+        status
+            .changes
+            .iter()
+            .any(|change| change.path == a && change.status == FileStatus::Deleted),
+        "{:?}",
+        status.changes
+    );
+    provider
+        .rollback(&root, std::slice::from_ref(&a), &cancel)
+        .expect("回滚已暂存删除");
+    assert!(a.exists(), "回滚已暂存删除应恢复文件");
+    assert_eq!(
+        std::fs::read_to_string(&a)
+            .expect("读 a")
+            .replace("\r\n", "\n"),
+        "a2\n"
+    );
+
+    let missing = CommitRequest::new("", vec![a.clone()]);
+    assert!(provider.commit(&root, &missing, &cancel).is_err());
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::remove_dir_all(&bare).ok();
+}
+
+#[gpui_kit::test]
+fn runtime_wires_stage_inclusion_commit_amend_and_push_with_error_reporting(
+    cx: &mut TestAppContext,
+) {
+    if !has_git() {
+        return;
+    }
+    let root = temp_repo("rt-ops");
+    let bare = temp_repo("rt-ops-remote");
+    assert!(git(&root, &["init", "--quiet"]).status.success());
+    assert!(git(&bare, &["init", "--bare", "--quiet"]).status.success());
+    for (key, value) in [
+        ("user.name", "Keyide Test"),
+        ("user.email", "test@example.com"),
+    ] {
+        assert!(git(&root, &["config", key, value]).status.success());
+    }
+    let a = root.join("a.txt");
+    let b = root.join("b.txt");
+    std::fs::write(&a, "a1\n").expect("写 a");
+    assert!(git(&root, &["add", "a.txt"]).status.success());
+    assert!(git(&root, &["commit", "-q", "-m", "init"]).status.success());
+    let bare_str = bare.to_string_lossy().into_owned();
+    assert!(
+        git(&root, &["remote", "add", "origin", bare_str.as_str()])
+            .status
+            .success()
+    );
+    assert!(
+        git(&root, &["push", "-q", "-u", "origin", "HEAD"])
+            .status
+            .success()
+    );
+
+    let app = Application::new(root.join("config"));
+    app.extensions()
+        .declare(&vcs::VCS_EP)
+        .expect("声明 VCS 扩展点");
+    let provider: Arc<dyn VcsProvider> = Arc::new(crate::plugins::git::GitVcs::new());
+    let plugin = TestVcsPlugin(provider);
+    let report = app.load_plugins(&[&plugin]);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let project = app.open_folder(&root).expect("打开工程");
+    let runtime = cx.update(|cx| cx.new(VcsRuntime::new));
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.open_project(Some(root.clone()), &project, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert_eq!(runtime.root_map().map(|map| map.roots().len()), Some(1));
+        assert_eq!(runtime.active_list_id(), "default");
+        assert!(runtime.change_lists().version() >= 1);
+    });
+
+    // 运行时 stage/unstage 走真实 Git 索引。
+    std::fs::write(&b, "b1\n").expect("写 b");
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            assert!(runtime.stage(vec![b.clone()], cx))
+        })
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert!(
+            runtime
+                .changes()
+                .iter()
+                .any(|change| change.path == b && change.status == FileStatus::Added),
+            "{:?}",
+            runtime.changes()
+        );
+    });
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            assert!(runtime.unstage(vec![b.clone()], cx))
+        });
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert!(
+            runtime
+                .changes()
+                .iter()
+                .any(|change| change.path == b && change.status == FileStatus::Untracked),
+            "{:?}",
+            runtime.changes()
+        );
+    });
+
+    // 包含状态 API：取消勾选、切换、全选/全不选与错误报告。
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            assert!(runtime.is_included(&b));
+            assert_eq!(runtime.toggle_included(&b, cx), Some(false));
+            assert!(!runtime.is_included(&b));
+            assert_eq!(runtime.set_all_included(true, cx), 1);
+            assert_eq!(runtime.set_all_included(false, cx), 1);
+            assert!(!runtime.commit("no changes".into(), cx));
+        });
+    });
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        assert_eq!(runtime.operation_error(), Some("请选择要提交的更改"));
+        assert_eq!(runtime.all_changes().len(), 1);
+    });
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            assert_eq!(runtime.set_all_included(true, cx), 1);
+            assert!(!runtime.commit(String::new(), cx));
+        });
+    });
+    cx.read(|cx| {
+        assert_eq!(runtime.read(cx).operation_error(), Some("请填写提交消息"));
+    });
+
+    // 提交 b 后修正提交（注意修正后 b 会变成已修改，需要再次包含）。
+    std::fs::write(&b, "b2\n").expect("再写 b");
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.clear_operation_error(cx);
+            runtime.refresh(cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            assert_eq!(runtime.set_all_included(false, cx), 1);
+            assert_eq!(runtime.set_all_included(true, cx), 1);
+            assert!(runtime.commit("add b".into(), cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert_eq!(runtime.commit_serial(), 1);
+        assert_eq!(
+            runtime.last_commit().map(|c| c.summary.as_str()),
+            Some("add b")
+        );
+        assert!(runtime.operation_error().is_none());
+    });
+    std::fs::write(&b, "b3\n").expect("改 b 待修正");
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.refresh(cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            assert_eq!(runtime.set_all_included(false, cx), 1);
+            assert_eq!(runtime.set_all_included(true, cx), 1);
+            runtime.set_amend(true, cx);
+            assert!(runtime.commit("add b amended".into(), cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        assert_eq!(runtime.commit_serial(), 2);
+        assert!(!runtime.amend(), "提交成功后修正开关自动复位");
+        let log = git(&root, &["log", "--format=%s"]);
+        let subjects: Vec<_> = String::from_utf8_lossy(&log.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(subjects, vec!["add b amended", "init"]);
+    });
+
+    // 提交并推送：远端 bare 仓库收到新提交。
+    std::fs::write(&b, "b4\n").expect("改 b 待推送");
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.refresh(cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            assert_eq!(runtime.set_all_included(false, cx), 1);
+            assert_eq!(runtime.set_all_included(true, cx), 1);
+            assert!(runtime.commit_and_push("push from runtime".into(), cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert_eq!(runtime.commit_serial(), 3);
+        assert!(
+            runtime.operation_error().is_none(),
+            "{:?}",
+            runtime.operation_error()
+        );
+        let log = git(&bare, &["log", "--format=%s", "-1"]);
+        assert_eq!(
+            String::from_utf8_lossy(&log.stdout).trim(),
+            "push from runtime"
+        );
+    });
+
+    // 推送失败时保留已创建的提交，并把推送错误放进 operation_error。
+    let good_remote = bare.to_string_lossy().into_owned();
+    let broken_remote = root.join("not-a-remote").to_string_lossy().into_owned();
+    assert!(
+        git(
+            &root,
+            &["remote", "set-url", "origin", broken_remote.as_str()]
+        )
+        .status
+        .success()
+    );
+    std::fs::write(&b, "b5\n").expect("改 b 待失败推送");
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.refresh(cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            assert_eq!(runtime.set_all_included(false, cx), 1);
+            assert_eq!(runtime.set_all_included(true, cx), 1);
+            assert!(runtime.commit_and_push("keep commit on push failure".into(), cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert_eq!(runtime.commit_serial(), 4);
+        assert_eq!(
+            runtime.last_commit().map(|c| c.summary.as_str()),
+            Some("keep commit on push failure")
+        );
+        assert!(
+            runtime
+                .operation_error()
+                .is_some_and(|error| error.contains("推送失败")),
+            "{:?}",
+            runtime.operation_error()
+        );
+        let log = git(&root, &["log", "--format=%s", "-1"]);
+        assert_eq!(
+            String::from_utf8_lossy(&log.stdout).trim(),
+            "keep commit on push failure"
+        );
+    });
+    assert!(
+        git(
+            &root,
+            &["remote", "set-url", "origin", good_remote.as_str()]
+        )
+        .status
+        .success()
+    );
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::remove_dir_all(&bare).ok();
+}

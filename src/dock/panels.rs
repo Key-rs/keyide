@@ -90,9 +90,11 @@ pub fn debug_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |_, cx| panel_handle(cx.new(move |cx| debug::DebugPanel::new(facts, cx))))
 }
 
-/// 提交面板工厂（P5 真实 VCS 分支/变更列表）。
+/// 提交面板工厂（P5 真实 VCS 分支/变更列表；INF-P1.4a CLion 风格提交工具窗口）。
 pub fn commit_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| commit::CommitPanel::new(facts, cx))))
+    Arc::new(move |window, cx| {
+        panel_handle(cx.new(move |cx| commit::CommitPanel::new(facts, window, cx)))
+    })
 }
 
 /// 差异面板工厂（P5 unified diff 显示）。

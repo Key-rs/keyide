@@ -16,7 +16,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, px};
 
 pub use resolve::{
-    Chrome, DragPreview, Editor, Header, IdeTheme, Insets, Settings, Stripe, TitleBar, Tree,
+    Chrome, DragPreview, Editor, Header, IdeTheme, Insets, Settings, Stripe, TitleBar, Tree, Vcs,
 };
 
 /// 图标本体的边长 → 喂给 `Sizable::with_size` 的折算值。
@@ -125,6 +125,11 @@ pub fn editor(cx: &App) -> &Editor {
 /// 工具窗拖拽预览令牌：目标区域高亮、竖条占位、缩略图与提示框。
 pub fn drag(cx: &App) -> &DragPreview {
     &theme(cx).active.drag
+}
+
+/// VCS 工作区与提交面板令牌（INF-P1.4a）：文件状态色、差异行色与提交编辑区底色。
+pub fn vcs(cx: &App) -> &Vcs {
+    &theme(cx).active.vcs
 }
 
 /// 与 IntelliJ `ColorUtil.blendColorsInRgb(bg, fg, value)` 同式的 RGB 混合：

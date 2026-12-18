@@ -1,14 +1,18 @@
-//! Git 版本控制插件（P5）：通过本机 `git` CLI 读取状态/差异（`KEYIDE_GIT` 可覆盖命令），
-//! 并贡献「差异」面板（icon None，按需 reveal，不占竖条与默认布局）。
+//! Git 版本控制插件（P5 → INF-P1.4a）：通过本机 `git` CLI 读取状态/差异、提交、
+//! 暂存/取消暂存、回滚、历史与行注解（`KEYIDE_GIT` 可覆盖命令），并贡献「差异」面板
+//! （icon None，按需 reveal，不占竖条与默认布局）。
 
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::sync::Arc;
 
 use gpui_kit::component::dock::DockPlacement;
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::tasks::CancelToken;
-use keyide_platform::vcs::{self, FileStatus, VcsChange, VcsChangeList, VcsError, VcsProvider};
+use keyide_platform::vcs::{
+    self, CommitRequest, CommitResult, FileStatus, VcsAnnotationLine, VcsCapabilities, VcsChange,
+    VcsChangeList, VcsError, VcsProvider, VcsRevision,
+};
 use keyide_platform::vfs::LocalFileSystem;
 
 use crate::dock::panels;
@@ -66,6 +70,26 @@ impl GitVcs {
             .unwrap_or_else(|| "git".to_string());
         Self { program }
     }
+
+    fn root_arg(root: &Path) -> &str {
+        root.to_str().unwrap_or(".")
+    }
+
+    fn head_exists(&self, root: &Path, cancel: &CancelToken) -> Result<bool, VcsError> {
+        let output = run_git_output(
+            &self.program,
+            &[
+                "-C",
+                Self::root_arg(root),
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "HEAD",
+            ],
+            cancel,
+        )?;
+        Ok(output.status.success())
+    }
 }
 
 impl VcsProvider for GitVcs {
@@ -86,7 +110,7 @@ impl VcsProvider for GitVcs {
         check_cancel(cancel)?;
         let arguments = [
             "-C",
-            root.to_str().unwrap_or("."),
+            Self::root_arg(root),
             "status",
             "--porcelain=v1",
             "-b",
@@ -98,17 +122,245 @@ impl VcsProvider for GitVcs {
 
     fn diff(&self, root: &Path, path: &Path, cancel: &CancelToken) -> Result<String, VcsError> {
         check_cancel(cancel)?;
-        let relative = path.strip_prefix(root).unwrap_or(path);
-        let relative_text = relative.to_string_lossy().into_owned();
+        let relative = relative_git_path(root, path)?;
         let arguments = [
             "-C",
-            root.to_str().unwrap_or("."),
+            Self::root_arg(root),
             "diff",
             "--no-color",
             "--",
-            relative_text.as_str(),
+            relative.as_str(),
         ];
         run_git(&self.program, &arguments, cancel)
+    }
+
+    fn capabilities(&self) -> VcsCapabilities {
+        VcsCapabilities::ALL
+    }
+
+    fn stage(&self, root: &Path, paths: &[PathBuf], cancel: &CancelToken) -> Result<(), VcsError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let relative = relative_git_paths(root, paths)?;
+        let mut arguments = vec![
+            "-C".to_string(),
+            Self::root_arg(root).to_string(),
+            "add".to_string(),
+            "-A".to_string(),
+            "--".to_string(),
+        ];
+        arguments.extend(relative);
+        run_git_owned(&self.program, &arguments, cancel).map(|_| ())
+    }
+
+    fn unstage(
+        &self,
+        root: &Path,
+        paths: &[PathBuf],
+        cancel: &CancelToken,
+    ) -> Result<(), VcsError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let relative = relative_git_paths(root, paths)?;
+        let mut arguments = if self.head_exists(root, cancel)? {
+            vec![
+                "-C".to_string(),
+                Self::root_arg(root).to_string(),
+                "reset".to_string(),
+                "-q".to_string(),
+                "HEAD".to_string(),
+                "--".to_string(),
+            ]
+        } else {
+            vec![
+                "-C".to_string(),
+                Self::root_arg(root).to_string(),
+                "rm".to_string(),
+                "--cached".to_string(),
+                "--ignore-unmatch".to_string(),
+                "-q".to_string(),
+                "--".to_string(),
+            ]
+        };
+        arguments.extend(relative);
+        run_git_owned(&self.program, &arguments, cancel).map(|_| ())
+    }
+
+    fn commit(
+        &self,
+        root: &Path,
+        request: &CommitRequest,
+        cancel: &CancelToken,
+    ) -> Result<CommitResult, VcsError> {
+        let message = request.message.trim();
+        if message.is_empty() {
+            return Err(VcsError::Failed("请填写提交消息".to_string()));
+        }
+        if request.paths.is_empty() {
+            return Err(VcsError::Failed("请选择要提交的更改".to_string()));
+        }
+        let relative = relative_git_paths(root, &request.paths)?;
+        let mut add_arguments = vec![
+            "-C".to_string(),
+            Self::root_arg(root).to_string(),
+            "add".to_string(),
+            "-A".to_string(),
+            "--".to_string(),
+        ];
+        add_arguments.extend(relative.iter().cloned());
+        run_git_owned(&self.program, &add_arguments, cancel)?;
+
+        let mut commit_arguments = vec![
+            "-C".to_string(),
+            Self::root_arg(root).to_string(),
+            "commit".to_string(),
+            "-m".to_string(),
+            message.to_string(),
+        ];
+        if request.amend {
+            commit_arguments.push("--amend".to_string());
+        }
+        commit_arguments.push("--".to_string());
+        commit_arguments.extend(relative);
+        run_git_owned(&self.program, &commit_arguments, cancel)?;
+
+        let revision = run_git(
+            &self.program,
+            &["-C", Self::root_arg(root), "rev-parse", "--short", "HEAD"],
+            cancel,
+        )?
+        .trim()
+        .to_string();
+        Ok(CommitResult {
+            revision,
+            summary: message.lines().next().unwrap_or(message).to_string(),
+        })
+    }
+
+    fn push(&self, root: &Path, cancel: &CancelToken) -> Result<String, VcsError> {
+        check_cancel(cancel)?;
+        run_git(&self.program, &["-C", Self::root_arg(root), "push"], cancel)
+    }
+
+    fn rollback(
+        &self,
+        root: &Path,
+        paths: &[PathBuf],
+        cancel: &CancelToken,
+    ) -> Result<(), VcsError> {
+        let head_exists = self.head_exists(root, cancel)?;
+        for path in paths {
+            check_cancel(cancel)?;
+            let relative = relative_git_path(root, path)?;
+            let in_index = run_git_output(
+                &self.program,
+                &[
+                    "-C",
+                    Self::root_arg(root),
+                    "ls-files",
+                    "--error-unmatch",
+                    "--",
+                    relative.as_str(),
+                ],
+                cancel,
+            )?
+            .status
+            .success();
+            if head_exists {
+                // 已跟踪文件（含已暂存修改/删除）：优先从 HEAD 恢复工作区与索引。
+                let restored = run_git_output(
+                    &self.program,
+                    &[
+                        "-C",
+                        Self::root_arg(root),
+                        "checkout",
+                        "-q",
+                        "HEAD",
+                        "--",
+                        relative.as_str(),
+                    ],
+                    cancel,
+                )?;
+                if restored.status.success() {
+                    continue;
+                }
+            }
+            if in_index {
+                // 新加入索引但不在 HEAD 中：回滚等价于删除该文件。
+                let arguments = vec![
+                    "-C".to_string(),
+                    Self::root_arg(root).to_string(),
+                    "rm".to_string(),
+                    "-f".to_string(),
+                    "-q".to_string(),
+                    "--".to_string(),
+                    relative,
+                ];
+                run_git_owned(&self.program, &arguments, cancel)?;
+            } else if path.exists() {
+                if path.is_dir() {
+                    std::fs::remove_dir_all(path).map_err(|error| {
+                        VcsError::Failed(format!("{}: {error}", path.display()))
+                    })?;
+                } else {
+                    std::fs::remove_file(path).map_err(|error| {
+                        VcsError::Failed(format!("{}: {error}", path.display()))
+                    })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn history(
+        &self,
+        root: &Path,
+        path: Option<&Path>,
+        limit: usize,
+        cancel: &CancelToken,
+    ) -> Result<Vec<VcsRevision>, VcsError> {
+        check_cancel(cancel)?;
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        if !self.head_exists(root, cancel)? {
+            return Ok(Vec::new());
+        }
+        let spec = format!("--max-count={limit}");
+        let format = "--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%P%x1f%B%x1e";
+        let mut arguments = vec!["-C", Self::root_arg(root), "log", spec.as_str(), format];
+        let relative = path.map(|path| relative_git_path(root, path)).transpose()?;
+        if let Some(relative) = relative.as_deref() {
+            arguments.push("--");
+            arguments.push(relative);
+        }
+        let output = run_git(&self.program, &arguments, cancel)?;
+        Ok(parse_git_history(&output))
+    }
+
+    fn annotate(
+        &self,
+        root: &Path,
+        path: &Path,
+        cancel: &CancelToken,
+    ) -> Result<Vec<VcsAnnotationLine>, VcsError> {
+        check_cancel(cancel)?;
+        let relative = relative_git_path(root, path)?;
+        let output = run_git(
+            &self.program,
+            &[
+                "-C",
+                Self::root_arg(root),
+                "blame",
+                "--line-porcelain",
+                "--",
+                relative.as_str(),
+            ],
+            cancel,
+        )?;
+        Ok(parse_git_annotations(&output))
     }
 }
 
@@ -120,7 +372,26 @@ fn check_cancel(cancel: &CancelToken) -> Result<(), VcsError> {
     }
 }
 
-fn run_git(program: &str, arguments: &[&str], cancel: &CancelToken) -> Result<String, VcsError> {
+fn relative_git_path(root: &Path, path: &Path) -> Result<String, VcsError> {
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| VcsError::Failed(format!("路径不在仓库根下：{}", path.display())))?;
+    Ok(relative.to_string_lossy().replace('\\', "/"))
+}
+
+fn relative_git_paths(root: &Path, paths: &[PathBuf]) -> Result<Vec<String>, VcsError> {
+    paths
+        .iter()
+        .map(|path| relative_git_path(root, path))
+        .collect()
+}
+
+fn run_git_output(
+    program: &str,
+    arguments: &[&str],
+    cancel: &CancelToken,
+) -> Result<Output, VcsError> {
+    check_cancel(cancel)?;
     let output = Command::new(program)
         .args(arguments)
         .output()
@@ -130,6 +401,10 @@ fn run_git(program: &str, arguments: &[&str], cancel: &CancelToken) -> Result<St
             ))
         })?;
     check_cancel(cancel)?;
+    Ok(output)
+}
+
+fn output_text(program: &str, output: Output) -> Result<String, VcsError> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -144,6 +419,29 @@ fn run_git(program: &str, arguments: &[&str], cancel: &CancelToken) -> Result<St
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn run_git(program: &str, arguments: &[&str], cancel: &CancelToken) -> Result<String, VcsError> {
+    let output = run_git_output(program, arguments, cancel)?;
+    output_text(program, output)
+}
+
+fn run_git_owned(
+    program: &str,
+    arguments: &[String],
+    cancel: &CancelToken,
+) -> Result<String, VcsError> {
+    check_cancel(cancel)?;
+    let output = Command::new(program)
+        .args(arguments)
+        .output()
+        .map_err(|error| {
+            VcsError::Failed(format!(
+                "无法运行 `{program}`（可用 KEYIDE_GIT 指定）: {error}"
+            ))
+        })?;
+    check_cancel(cancel)?;
+    output_text(program, output)
 }
 
 fn parse_git_status(root: &Path, output: &str) -> VcsChangeList {
@@ -186,6 +484,100 @@ fn parse_git_status(root: &Path, output: &str) -> VcsChangeList {
         branch,
         changes,
     }
+}
+
+fn parse_git_history(output: &str) -> Vec<VcsRevision> {
+    let mut revisions = Vec::new();
+    for record in output.split('\u{1e}') {
+        let record = record.trim_start_matches(['\r', '\n']);
+        if record.trim().is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = record.splitn(8, '\u{1f}').collect();
+        if fields.len() < 8 {
+            continue;
+        }
+        revisions.push(VcsRevision {
+            id: fields[0].to_string(),
+            short_id: fields[1].to_string(),
+            author: fields[2].to_string(),
+            email: fields[3].to_string(),
+            date: fields[4].to_string(),
+            summary: fields[5].to_string(),
+            parents: fields[6].split_whitespace().map(str::to_string).collect(),
+            message: fields[7].trim_end().to_string(),
+        });
+    }
+    revisions
+}
+
+struct AnnotationBuilder {
+    revision: String,
+    line: u32,
+    author: String,
+    email: String,
+    timestamp: i64,
+    timezone: String,
+    summary: String,
+}
+
+fn parse_git_annotations(output: &str) -> Vec<VcsAnnotationLine> {
+    let mut annotations = Vec::new();
+    let mut current: Option<AnnotationBuilder> = None;
+    for raw in output.lines() {
+        if let Some(content) = raw.strip_prefix('\t') {
+            if let Some(builder) = current.take() {
+                annotations.push(VcsAnnotationLine {
+                    line: builder.line,
+                    revision: builder.revision,
+                    author: builder.author,
+                    email: builder.email,
+                    timestamp: builder.timestamp,
+                    timezone: builder.timezone,
+                    summary: builder.summary,
+                    content: content.to_string(),
+                });
+            }
+            continue;
+        }
+        let fields: Vec<&str> = raw.split_whitespace().collect();
+        if fields.len() >= 3
+            && fields[0].len() >= 8
+            && fields[0].chars().all(|ch| ch.is_ascii_hexdigit())
+            && fields[1].parse::<u32>().is_ok()
+            && fields[2].parse::<u32>().is_ok()
+        {
+            current = Some(AnnotationBuilder {
+                revision: fields[0].to_string(),
+                line: fields[2].parse().unwrap_or(1),
+                author: String::new(),
+                email: String::new(),
+                timestamp: 0,
+                timezone: String::new(),
+                summary: String::new(),
+            });
+            continue;
+        }
+        let Some(builder) = current.as_mut() else {
+            continue;
+        };
+        if let Some(value) = raw.strip_prefix("author ") {
+            builder.author = value.to_string();
+        } else if let Some(value) = raw.strip_prefix("author-mail ") {
+            builder.email = value
+                .trim()
+                .trim_start_matches('<')
+                .trim_end_matches('>')
+                .to_string();
+        } else if let Some(value) = raw.strip_prefix("author-time ") {
+            builder.timestamp = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = raw.strip_prefix("author-tz ") {
+            builder.timezone = value.trim().to_string();
+        } else if let Some(value) = raw.strip_prefix("summary ") {
+            builder.summary = value.to_string();
+        }
+    }
+    annotations
 }
 
 fn parse_branch(rest: &str) -> Option<String> {

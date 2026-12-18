@@ -144,7 +144,10 @@ pub use test_runner::{
     TestRunnerProviderContribution, TestStatus, TestSuite, TestSuiteReport,
 };
 pub use vcs::{
-    FileStatus, VCS_EP, VcsChange, VcsChangeList, VcsContribution, VcsError, VcsProvider,
+    ChangeListEvent, ChangeListEventStream, ChangeListManager, CommitRequest, CommitResult,
+    DEFAULT_CHANGE_LIST_ID, FileStatus, LocalChangeList, VCS_EP, VcsAnnotationLine,
+    VcsCapabilities, VcsChange, VcsChangeList, VcsContribution, VcsDirectoryMapping, VcsError,
+    VcsProvider, VcsRevision, VcsRoot, VcsRootMap,
 };
 pub use vfs::{
     FileKind, FileMetadata, FileType, LocalFileSystem, MemoryFileSystem, VFS_EVENTS, VfsEntry,

@@ -114,6 +114,21 @@ TABLE = [
      "文件类型图标（未知类型兜底，AllIcons.FileTypes.Unknown 新 UI 变体）；entry 路径已核对"),
     ("closeSmall", r"lib\intellij.platform.icons.jar", "expui/general/closeSmall_dark.svg",
      "编辑器标签关闭图标（AllIcons.Actions.Close 新 UI 变体，墨迹 8px 吻合真值）；entry 路径已核对"),
+    # VCS 提交工具窗口图标（INF-P1.4a）：逐字节取 CLion 图标 jar 的 expui 原件。
+    ("refresh", r"lib\intellij.platform.icons.jar", "expui/general/refresh_dark.svg",
+     "ChangesView.Refresh 刷新按钮（AllIcons.Actions.Refresh 新 UI 变体）"),
+    ("history", r"lib\intellij.platform.icons.jar", "expui/general/history_dark.svg",
+     "提交消息工具栏 ShowMessageHistory（AllIcons.Vcs.History）"),
+    ("changes", r"lib\intellij.platform.icons.jar", "expui/vcs/changes_dark.svg",
+     "ChangesView 本地更改节点（AllIcons.Vcs.Changes）"),
+    ("changelist", r"lib\intellij.platform.icons.jar", "expui/vcs/changelist_dark.svg",
+     "ChangesView 变更列表节点（AllIcons.Vcs.Changelist）"),
+    ("diff", r"lib\intellij.platform.icons.jar", "expui/vcs/diff_dark.svg",
+     "ChangesView Show Diff（AllIcons.Actions.Diff）"),
+    ("revert", r"lib\intellij.platform.icons.jar", "expui/vcs/revert_dark.svg",
+     "ChangesView Rollback（AllIcons.Actions.Rollback）"),
+    ("checked", r"lib\intellij.platform.icons.jar", "expui/actions/checked_dark.svg",
+     "ChangesView 复选框选中勾号（expui 16x16）"),
 ]
 
 # 产品小图标（16×16）：100% 缩放时 `AppUIUtil.loadSmallApplicationIcon(size=16)` 取的就是

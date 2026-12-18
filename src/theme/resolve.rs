@@ -602,6 +602,41 @@ impl DragPreview {
     ];
 }
 
+/// VCS 工作区与提交面板令牌（INF-P1.4a）：文件状态色取自 `IslandSchemeDark.xml`
+/// `FILESTATUS_*`，差异行色取自 `MODIFIED/ADDED/DELETED_LINES_COLOR`，提交消息编辑区底色
+/// 取自方案 `BACKGROUND`（#2B2D30）。产品界面只读这一份令牌，不在视图里写死色值。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vcs {
+    pub modified: Hsla,
+    pub added: Hsla,
+    pub deleted: Hsla,
+    pub untracked: Hsla,
+    pub renamed: Hsla,
+    pub conflicted: Hsla,
+    pub added_lines: Hsla,
+    pub deleted_lines: Hsla,
+    pub modified_lines: Hsla,
+    pub diff_separator_bg: Hsla,
+    pub commit_editor_bg: Hsla,
+}
+
+impl Vcs {
+    #[cfg(test)]
+    pub const KEYS: &'static [&'static str] = &[
+        "keyide.vcs.modified",
+        "keyide.vcs.added",
+        "keyide.vcs.deleted",
+        "keyide.vcs.untracked",
+        "keyide.vcs.renamed",
+        "keyide.vcs.conflicted",
+        "keyide.vcs.added-lines",
+        "keyide.vcs.deleted-lines",
+        "keyide.vcs.modified-lines",
+        "keyide.vcs.diff-separator-bg",
+        "keyide.vcs.commit-editor-bg",
+    ];
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parts {
     pub stripe: Stripe,
@@ -612,6 +647,7 @@ pub struct Parts {
     pub editor: Editor,
     pub settings: Settings,
     pub drag: DragPreview,
+    pub vcs: Vcs,
 }
 
 /// 常态与设置覆盖档两份，对应 IntelliJ 的 `ui.*` 与 `ui.alt.*`。
@@ -1022,6 +1058,19 @@ fn parts(
             icon: color_of(&env, &maps, "keyide.settings.icon")?,
             error: color_of(&env, &maps, "keyide.settings.error")?,
         },
+        vcs: Vcs {
+            modified: color_of(&env, &maps, "keyide.vcs.modified")?,
+            added: color_of(&env, &maps, "keyide.vcs.added")?,
+            deleted: color_of(&env, &maps, "keyide.vcs.deleted")?,
+            untracked: color_of(&env, &maps, "keyide.vcs.untracked")?,
+            renamed: color_of(&env, &maps, "keyide.vcs.renamed")?,
+            conflicted: color_of(&env, &maps, "keyide.vcs.conflicted")?,
+            added_lines: color_of(&env, &maps, "keyide.vcs.added-lines")?,
+            deleted_lines: color_of(&env, &maps, "keyide.vcs.deleted-lines")?,
+            modified_lines: color_of(&env, &maps, "keyide.vcs.modified-lines")?,
+            diff_separator_bg: color_of(&env, &maps, "keyide.vcs.diff-separator-bg")?,
+            commit_editor_bg: color_of(&env, &maps, "keyide.vcs.commit-editor-bg")?,
+        },
     })
 }
 
@@ -1085,6 +1134,7 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
                         && !Editor::KEYS.contains(&k.as_str())
                         && !DragPreview::KEYS.contains(&k.as_str())
                         && !Settings::KEYS.contains(&k.as_str())
+                        && !Vcs::KEYS.contains(&k.as_str())
                 })
                 .cloned()
                 .collect()
@@ -1289,6 +1339,17 @@ mod tests {
                 "keyide.drag.tooltip-height": "34",
                 "keyide.drag.tooltip-width": "104",
                 "keyide.drag.tooltip-radius": "4",
+                "keyide.vcs.modified": "#70AEFF",
+                "keyide.vcs.added": "#73BD79",
+                "keyide.vcs.deleted": "#6F737A",
+                "keyide.vcs.untracked": "#E88F89",
+                "keyide.vcs.renamed": "#70AEFF",
+                "keyide.vcs.conflicted": "#DE6A66",
+                "keyide.vcs.added-lines": "#549159",
+                "keyide.vcs.deleted-lines": "#868A91",
+                "keyide.vcs.modified-lines": "#375FAD",
+                "keyide.vcs.diff-separator-bg": "#2B2D30",
+                "keyide.vcs.commit-editor-bg": "#2B2D30",
                 "IconBadge.infoBackground": "#548AF7",
                 "EditorTabs.underTabsBorderColor": "gray-30",
                 "EditorTabs.underlinedTabBackground": "#233558",
@@ -1461,6 +1522,17 @@ mod tests {
         "EditorTabs.inactiveUnderlinedTabBackground": "tab-selected-bg-inactive",
         "EditorTabs.inactiveUnderlinedTabBorderColor": "tab-selected-border-inactive",
         "EditorTabs.hoverBackground": "tab-bg-hovered",
+        "keyide.vcs.modified": "#70AEFF",
+        "keyide.vcs.added": "#73BD79",
+        "keyide.vcs.deleted": "#6F737A",
+        "keyide.vcs.untracked": "#E88F89",
+        "keyide.vcs.renamed": "#70AEFF",
+        "keyide.vcs.conflicted": "#DE6A66",
+        "keyide.vcs.added-lines": "#549159",
+        "keyide.vcs.deleted-lines": "#868A91",
+        "keyide.vcs.modified-lines": "#375FAD",
+        "keyide.vcs.diff-separator-bg": "#2B2D30",
+        "keyide.vcs.commit-editor-bg": "#2B2D30",
         "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.titlebar-bg": "#26282C", "keyide.settings.menu-bg": "#26282C", "keyide.settings.menu-border": "#33353B", "keyide.settings.menu-secondary": "#73767C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#2A4371", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.link": "#71A1FE", "keyide.settings.link-hover": "#538AF9", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
       },
       "alt": {

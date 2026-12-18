@@ -1,4 +1,5 @@
-//! VCS 产品运行时（P5）：按工程检测版本控制提供者，后台刷新状态与选中文件差异。
+//! VCS 产品运行时（INF-P1.4a）：按工程 VCS 根映射检测提供者，后台刷新状态/差异，
+//! 维护本地变更列表与包含状态，并执行提交/暂存/取消暂存/回滚操作。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,7 +8,12 @@ use gpui_kit::Context;
 use keyide_platform::application::Project;
 use keyide_platform::diff::UnifiedDiff;
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
-use keyide_platform::vcs::{self, VcsChange, VcsChangeList, VcsError, VcsProvider};
+use keyide_platform::vcs::{
+    self, ChangeListManager, CommitRequest, CommitResult, LocalChangeList, VcsCapabilities,
+    VcsChange, VcsChangeList, VcsError, VcsProvider, VcsRootMap,
+};
+
+const DEFAULT_CHANGE_LIST_NAME: &str = "更改";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum VcsStatus {
@@ -18,20 +24,38 @@ pub enum VcsStatus {
     Failed(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VcsOperation {
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CommitOutcome {
+    commit: CommitResult,
+    push_error: Option<String>,
+}
+
 pub struct VcsRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
     provider: Option<Arc<dyn VcsProvider>>,
+    root_map: Option<VcsRootMap>,
     status: VcsStatus,
-    branch: Option<String>,
-    changes: Vec<VcsChange>,
+    change_lists: ChangeListManager,
     selected: Option<PathBuf>,
     diff: UnifiedDiff,
     diff_text: String,
     diff_error: Option<String>,
     generation: u64,
+    amend: bool,
+    operation: Option<VcsOperation>,
+    operation_error: Option<String>,
+    last_commit: Option<CommitResult>,
+    commit_serial: u64,
     _status_task: Option<TaskHandle<VcsChangeList>>,
     _diff_task: Option<TaskHandle<String>>,
+    _commit_task: Option<TaskHandle<CommitOutcome>>,
+    _unit_task: Option<TaskHandle<()>>,
 }
 
 impl VcsRuntime {
@@ -40,16 +64,23 @@ impl VcsRuntime {
             root: None,
             project: None,
             provider: None,
+            root_map: None,
             status: VcsStatus::Idle,
-            branch: None,
-            changes: Vec::new(),
+            change_lists: ChangeListManager::new(PathBuf::new(), DEFAULT_CHANGE_LIST_NAME),
             selected: None,
             diff: UnifiedDiff::default(),
             diff_text: String::new(),
             diff_error: None,
             generation: 0,
+            amend: false,
+            operation: None,
+            operation_error: None,
+            last_commit: None,
+            commit_serial: 0,
             _status_task: None,
             _diff_task: None,
+            _commit_task: None,
+            _unit_task: None,
         }
     }
 
@@ -63,16 +94,60 @@ impl VcsRuntime {
             .map(|provider| provider.display_name())
     }
 
+    pub fn capabilities(&self) -> VcsCapabilities {
+        self.provider
+            .as_ref()
+            .map(|provider| provider.capabilities())
+            .unwrap_or_default()
+    }
+
+    #[allow(dead_code)] // INF-P1.4b/c 根映射查询与契约测试入口
+    pub fn root_map(&self) -> Option<&VcsRootMap> {
+        self.root_map.as_ref()
+    }
+
     pub fn status(&self) -> &VcsStatus {
         &self.status
     }
 
     pub fn branch(&self) -> Option<&str> {
-        self.branch.as_deref()
+        self.change_lists.branch()
     }
 
     pub fn changes(&self) -> &[VcsChange] {
-        &self.changes
+        self.change_lists.changes()
+    }
+
+    #[allow(dead_code)] // 跨变更列表聚合查询供 P1.4b/c 与测试使用
+    pub fn all_changes(&self) -> Vec<VcsChange> {
+        self.change_lists.all_changes()
+    }
+
+    #[allow(dead_code)] // 多变更列表模型查询供 P1.4b/c 与测试使用
+    pub fn change_lists(&self) -> &ChangeListManager {
+        &self.change_lists
+    }
+
+    pub fn lists(&self) -> &[LocalChangeList] {
+        self.change_lists.lists()
+    }
+
+    #[allow(dead_code)] // 活动变更列表查询供 P1.4b/c 与测试使用
+    pub fn active_list_id(&self) -> &str {
+        self.change_lists.active_list_id()
+    }
+
+    #[allow(dead_code)] // 包含状态查询供面板/测试使用（UI 主要走 included_paths）
+    pub fn is_included(&self, path: &Path) -> bool {
+        self.change_lists.is_included(path)
+    }
+
+    pub fn included_paths(&self) -> Vec<PathBuf> {
+        self.change_lists.included_paths()
+    }
+
+    pub fn included_changes(&self) -> Vec<VcsChange> {
+        self.change_lists.included_changes()
     }
 
     pub fn selected(&self) -> Option<&Path> {
@@ -92,7 +167,44 @@ impl VcsRuntime {
         self.diff_error.as_deref()
     }
 
-    /// 打开/切换工程：检测 VCS 提供者并在后台刷新状态。
+    pub fn amend(&self) -> bool {
+        self.amend
+    }
+
+    pub fn set_amend(&mut self, amend: bool, cx: &mut Context<Self>) {
+        if self.amend != amend {
+            self.amend = amend;
+            cx.notify();
+        }
+    }
+
+    pub fn operation(&self) -> Option<&VcsOperation> {
+        self.operation.as_ref()
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.operation.is_some()
+    }
+
+    pub fn operation_error(&self) -> Option<&str> {
+        self.operation_error.as_deref()
+    }
+
+    pub fn last_commit(&self) -> Option<&CommitResult> {
+        self.last_commit.as_ref()
+    }
+
+    pub fn commit_serial(&self) -> u64 {
+        self.commit_serial
+    }
+
+    pub fn clear_operation_error(&mut self, cx: &mut Context<Self>) {
+        if self.operation_error.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// 打开/切换工程：按根映射检测 VCS 提供者并在后台刷新状态。
     pub fn open_project(
         &mut self,
         root: Option<PathBuf>,
@@ -102,21 +214,48 @@ impl VcsRuntime {
         self.generation = self.generation.wrapping_add(1);
         self._status_task = None;
         self._diff_task = None;
+        self._commit_task = None;
+        self._unit_task = None;
         self.project = Some(project.clone());
         self.root = root.clone();
-        self.branch = None;
-        self.changes.clear();
+        self.change_lists =
+            ChangeListManager::new(root.clone().unwrap_or_default(), DEFAULT_CHANGE_LIST_NAME);
         self.selected = None;
         self.diff = UnifiedDiff::default();
         self.diff_text.clear();
         self.diff_error = None;
+        self.amend = false;
+        self.operation = None;
+        self.operation_error = None;
+        self.last_commit = None;
+        self.root_map = None;
         let Some(root) = root else {
             self.provider = None;
             self.status = VcsStatus::Idle;
             cx.notify();
             return;
         };
-        self.provider = vcs::detect(project.application(), &root);
+        let content_roots: Vec<PathBuf> = project
+            .model()
+            .workspace()
+            .snapshot
+            .modules
+            .iter()
+            .flat_map(|module| {
+                module
+                    .content_roots
+                    .iter()
+                    .map(|content_root| content_root.path.clone())
+            })
+            .collect();
+        let map = VcsRootMap::detect_for_roots(project.application(), &root, &content_roots);
+        let provider = map.provider_for(&root).and_then(|provider_id| {
+            vcs::providers(project.application())
+                .into_iter()
+                .find(|provider| provider.id() == provider_id)
+        });
+        self.root_map = Some(map);
+        self.provider = provider;
         if self.provider.is_none() {
             self.status = VcsStatus::Idle;
             cx.notify();
@@ -155,12 +294,7 @@ impl VcsRuntime {
             "读取版本控制状态",
             move |cancel, progress| async move {
                 progress.set_stage("读取版本控制状态");
-                provider
-                    .status(&root, &cancel)
-                    .map_err(|error| match error {
-                        VcsError::Cancelled => TaskError::Cancelled,
-                        VcsError::Failed(message) => TaskError::Failed(message),
-                    })
+                provider.status(&root, &cancel).map_err(vcs_task_error)
             },
             move |app, result, outcome| {
                 let result = result.cloned();
@@ -174,14 +308,13 @@ impl VcsRuntime {
                     }
                     match result {
                         Some(list) => {
-                            runtime.branch = list.branch;
-                            runtime.changes = list.changes;
+                            runtime.change_lists.apply_status(list);
                             runtime.status = VcsStatus::Ready;
                             let selected = runtime.selected.clone();
                             let selected_still_changed =
                                 selected.as_ref().is_some_and(|selected| {
                                     runtime
-                                        .changes
+                                        .changes()
                                         .iter()
                                         .any(|change| &change.path == selected)
                                 });
@@ -206,6 +339,31 @@ impl VcsRuntime {
             },
         );
         self._status_task = Some(handle);
+    }
+
+    /// 切换某个变更是否包含在本次提交中（CLion 变更树复选框）。
+    #[allow(dead_code)] // 交互式切换入口，Commit 面板当前用 set_included；测试覆盖两者
+    pub fn toggle_included(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<bool> {
+        let next = self.change_lists.toggle_included(path)?;
+        cx.notify();
+        Some(next)
+    }
+
+    pub fn set_included(&mut self, path: &Path, included: bool, cx: &mut Context<Self>) -> bool {
+        let changed = self.change_lists.set_included(path, included);
+        if changed {
+            cx.notify();
+        }
+        changed
+    }
+
+    #[allow(dead_code)] // 全局批量包含入口，CLion 当前按变更列表根复选框逐列表切换；测试覆盖
+    pub fn set_all_included(&mut self, included: bool, cx: &mut Context<Self>) -> usize {
+        let changed = self.change_lists.set_all_included(included);
+        if changed > 0 {
+            cx.notify();
+        }
+        changed
     }
 
     /// 选中变更文件并在后台读取 unified diff；Diff 面板 observe 本实体。
@@ -236,10 +394,7 @@ impl VcsRuntime {
                     progress.set_stage("读取文件差异");
                     provider
                         .diff(&root, &requested, &cancel)
-                        .map_err(|error| match error {
-                            VcsError::Cancelled => TaskError::Cancelled,
-                            VcsError::Failed(message) => TaskError::Failed(message),
-                        })
+                        .map_err(vcs_task_error)
                 }
             },
             move |app, result, outcome| {
@@ -271,6 +426,301 @@ impl VcsRuntime {
             },
         );
         self._diff_task = Some(handle);
+    }
+
+    /// 提交已勾选的变更（`amend` 为修正上一次提交）。
+    pub fn commit(&mut self, message: String, cx: &mut Context<Self>) -> bool {
+        self.start_commit(message, false, cx)
+    }
+
+    /// 提交后立即推送（CLion 提交面板的「提交并推送…」）。
+    pub fn commit_and_push(&mut self, message: String, cx: &mut Context<Self>) -> bool {
+        self.start_commit(message, true, cx)
+    }
+
+    fn start_commit(&mut self, message: String, push: bool, cx: &mut Context<Self>) -> bool {
+        let capabilities = self.capabilities();
+        if !capabilities.commit || self.is_busy() {
+            return false;
+        }
+        if push && !capabilities.push {
+            self.operation_error = Some("当前版本控制不支持推送".to_string());
+            cx.notify();
+            return false;
+        }
+        let message = message.trim().to_string();
+        if message.is_empty() {
+            self.operation_error = Some("请填写提交消息".to_string());
+            cx.notify();
+            return false;
+        }
+        let paths = self.included_paths();
+        if paths.is_empty() {
+            self.operation_error = Some("请选择要提交的更改".to_string());
+            cx.notify();
+            return false;
+        }
+        let (Some(project), Some(provider), Some(root)) = (
+            self.project.clone(),
+            self.provider.clone(),
+            self.root.clone(),
+        ) else {
+            return false;
+        };
+        if self.amend && !capabilities.amend {
+            self.operation_error = Some("当前版本控制不支持修正提交".to_string());
+            cx.notify();
+            return false;
+        }
+        let request = CommitRequest::new(message, paths).amend(self.amend);
+        let label = if request.amend {
+            "修正提交"
+        } else if push {
+            "提交并推送"
+        } else {
+            "提交更改"
+        };
+        self.operation = Some(VcsOperation {
+            label: label.to_string(),
+        });
+        self.operation_error = None;
+        cx.notify();
+        let tasks = project.tasks();
+        let weak = cx.weak_entity();
+        let handle = tasks.spawn_with_completion(
+            cx,
+            label,
+            move |cancel, progress| {
+                progress.set_stage(label);
+                async move {
+                    let commit = provider
+                        .commit(&root, &request, &cancel)
+                        .map_err(vcs_task_error)?;
+                    let push_error = if push {
+                        match provider.push(&root, &cancel) {
+                            Ok(_) => None,
+                            Err(error) => Some(format!(
+                                "提交 {} 已创建，但推送失败：{error}",
+                                commit.revision
+                            )),
+                        }
+                    } else {
+                        None
+                    };
+                    Ok(CommitOutcome { commit, push_error })
+                }
+            },
+            move |app, result, outcome| {
+                let result = result.cloned();
+                let failure = match outcome {
+                    TaskOutcome::Failed(message) => Some(message.clone()),
+                    _ => None,
+                };
+                let _ = weak.update(app, |runtime, cx| {
+                    runtime.operation = None;
+                    runtime._commit_task = None;
+                    match result {
+                        Some(outcome) => {
+                            runtime.last_commit = Some(outcome.commit.clone());
+                            runtime.commit_serial = runtime.commit_serial.wrapping_add(1);
+                            runtime.amend = false;
+                            runtime.operation_error = outcome.push_error.clone();
+                            runtime.refresh(cx);
+                        }
+                        None => {
+                            runtime.operation_error =
+                                failure.or_else(|| Some("提交失败".to_string()));
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+        self._commit_task = Some(handle);
+        true
+    }
+
+    /// 回滚指定文件的本地更改（已跟踪恢复 HEAD，未跟踪/新增删除文件）。
+    pub fn rollback(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> bool {
+        let capabilities = self.capabilities();
+        if !capabilities.rollback || self.is_busy() || paths.is_empty() {
+            return false;
+        }
+        let (Some(project), Some(provider), Some(root)) = (
+            self.project.clone(),
+            self.provider.clone(),
+            self.root.clone(),
+        ) else {
+            return false;
+        };
+        let label = "回滚更改";
+        self.operation = Some(VcsOperation {
+            label: label.to_string(),
+        });
+        self.operation_error = None;
+        cx.notify();
+        let tasks = project.tasks();
+        let weak = cx.weak_entity();
+        let handle = tasks.spawn_with_completion(
+            cx,
+            label,
+            move |cancel, progress| {
+                progress.set_stage(label);
+                async move {
+                    provider
+                        .rollback(&root, &paths, &cancel)
+                        .map_err(vcs_task_error)
+                }
+            },
+            move |app, result, outcome| {
+                let failure = match outcome {
+                    TaskOutcome::Failed(message) => Some(message.clone()),
+                    _ => None,
+                };
+                let _ = weak.update(app, |runtime, cx| {
+                    runtime.operation = None;
+                    runtime._unit_task = None;
+                    match result {
+                        Some(()) => {
+                            runtime.operation_error = None;
+                            runtime.refresh(cx);
+                        }
+                        None => {
+                            runtime.operation_error =
+                                failure.or_else(|| Some("回滚失败".to_string()));
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+        self._unit_task = Some(handle);
+        true
+    }
+
+    /// 暂存指定文件（Git 暂存区能力）。
+    #[allow(dead_code)] // 能力已接线并由运行时契约测试覆盖，暂存区 UI 留待 P1.4b/c
+    pub fn stage(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> bool {
+        let capabilities = self.capabilities();
+        if !capabilities.stage || self.is_busy() || paths.is_empty() {
+            return false;
+        }
+        let (Some(project), Some(provider), Some(root)) = (
+            self.project.clone(),
+            self.provider.clone(),
+            self.root.clone(),
+        ) else {
+            return false;
+        };
+        let label = "暂存更改";
+        self.operation = Some(VcsOperation {
+            label: label.to_string(),
+        });
+        self.operation_error = None;
+        cx.notify();
+        let tasks = project.tasks();
+        let weak = cx.weak_entity();
+        let handle = tasks.spawn_with_completion(
+            cx,
+            label,
+            move |cancel, progress| {
+                progress.set_stage(label);
+                async move {
+                    provider
+                        .stage(&root, &paths, &cancel)
+                        .map_err(vcs_task_error)
+                }
+            },
+            move |app, result, outcome| {
+                let failure = match outcome {
+                    TaskOutcome::Failed(message) => Some(message.clone()),
+                    _ => None,
+                };
+                let _ = weak.update(app, |runtime, cx| {
+                    runtime.operation = None;
+                    runtime._unit_task = None;
+                    match result {
+                        Some(()) => {
+                            runtime.operation_error = None;
+                            runtime.refresh(cx);
+                        }
+                        None => {
+                            runtime.operation_error =
+                                failure.or_else(|| Some("暂存失败".to_string()));
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+        self._unit_task = Some(handle);
+        true
+    }
+
+    /// 取消暂存指定文件（Git 暂存区能力）。
+    #[allow(dead_code)] // 能力已接线并由运行时契约测试覆盖，暂存区 UI 留待 P1.4b/c
+    pub fn unstage(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> bool {
+        let capabilities = self.capabilities();
+        if !capabilities.unstage || self.is_busy() || paths.is_empty() {
+            return false;
+        }
+        let (Some(project), Some(provider), Some(root)) = (
+            self.project.clone(),
+            self.provider.clone(),
+            self.root.clone(),
+        ) else {
+            return false;
+        };
+        let label = "取消暂存";
+        self.operation = Some(VcsOperation {
+            label: label.to_string(),
+        });
+        self.operation_error = None;
+        cx.notify();
+        let tasks = project.tasks();
+        let weak = cx.weak_entity();
+        let handle = tasks.spawn_with_completion(
+            cx,
+            label,
+            move |cancel, progress| {
+                progress.set_stage(label);
+                async move {
+                    provider
+                        .unstage(&root, &paths, &cancel)
+                        .map_err(vcs_task_error)
+                }
+            },
+            move |app, result, outcome| {
+                let failure = match outcome {
+                    TaskOutcome::Failed(message) => Some(message.clone()),
+                    _ => None,
+                };
+                let _ = weak.update(app, |runtime, cx| {
+                    runtime.operation = None;
+                    runtime._unit_task = None;
+                    match result {
+                        Some(()) => {
+                            runtime.operation_error = None;
+                            runtime.refresh(cx);
+                        }
+                        None => {
+                            runtime.operation_error =
+                                failure.or_else(|| Some("取消暂存失败".to_string()));
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        );
+        self._unit_task = Some(handle);
+        true
+    }
+}
+
+fn vcs_task_error(error: VcsError) -> TaskError {
+    match error {
+        VcsError::Cancelled => TaskError::Cancelled,
+        VcsError::Unsupported(message) | VcsError::Failed(message) => TaskError::Failed(message),
     }
 }
 
