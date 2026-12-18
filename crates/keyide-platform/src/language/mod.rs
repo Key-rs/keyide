@@ -14,5 +14,5 @@ pub use types::{
     CodeAction, CompletionContext, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity,
     DocumentSnapshot, DocumentSymbol, Hover, LanguageCapabilities, LanguageError, LanguageEvent,
     LanguageEventStream, LanguageFuture, LanguageService, LanguageState, LineColumn, Location,
-    OutlineKind, TextDocumentSyncKind, TextEdit, TextRange,
+    OutlineKind, TextDocumentSyncKind, TextEdit, TextRange, WorkspaceSymbol,
 };

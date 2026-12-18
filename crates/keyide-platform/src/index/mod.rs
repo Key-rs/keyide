@@ -13,6 +13,7 @@ mod model;
 mod tests;
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -20,6 +21,7 @@ use futures::channel::mpsc;
 use gpui_kit::App;
 
 use crate::bus::{MessageBus, Subscription, Topic};
+use crate::language::WorkspaceSymbol;
 use crate::project_model::{PROJECT_MODEL_CHANGED, ProjectModel, ProjectModelChange};
 use crate::readiness::{ReadinessKind, ReadinessTracker};
 use crate::settings::{SettingKey, SettingScope, SettingsChanged, SettingsService};
@@ -500,6 +502,82 @@ impl IndexService {
         true
     }
 
+    /// 用 LSP `workspace/symbol` 结果替换符号索引的 LSP 覆盖层（仅保留工程根内、未被排除的路径）。
+    ///
+    /// 语法大纲符号保持不变；同文件同位置的 LSP 条目会在 [`IndexSnapshot::symbols_for`] 中覆盖语法条目，
+    /// 搜索时按 `(路径, 名称, 起始位置)` 去重。返回实际入库的符号数量。
+    pub fn apply_lsp_workspace_symbols(
+        &self,
+        symbols: impl IntoIterator<Item = WorkspaceSymbol>,
+    ) -> usize {
+        let Some(root) = self.inner.root.clone() else {
+            return 0;
+        };
+        let mut grouped: BTreeMap<PathBuf, Vec<SymbolIndexEntry>> = BTreeMap::new();
+        for symbol in symbols {
+            let path = symbol.location.path;
+            if !path.starts_with(&root) || self.inner.is_excluded(&path) {
+                continue;
+            }
+            let range = symbol.location.range;
+            grouped
+                .entry(path.clone())
+                .or_default()
+                .push(SymbolIndexEntry {
+                    path,
+                    name: symbol.name,
+                    detail: symbol.detail,
+                    kind: symbol.kind,
+                    range,
+                    selection_range: range,
+                });
+        }
+        let applied = grouped.values().map(Vec::len).sum();
+        let (revision, files, symbols) = {
+            let mut state = self.inner.state.borrow_mut();
+            let changed = state.snapshot.replace_lsp_symbols(grouped);
+            if changed {
+                state.revision = state.revision.wrapping_add(1).max(1);
+            }
+            (
+                state.revision,
+                state.snapshot.file_count_internal(),
+                state.snapshot.symbol_count(),
+            )
+        };
+        self.emit_event(IndexEvent::Updated {
+            revision,
+            files,
+            symbols,
+        });
+        applied
+    }
+
+    /// 清空 LSP 符号覆盖层（语言服务器重启/工程切换时调用）；返回是否有变更。
+    pub fn clear_lsp_symbols(&self) -> bool {
+        let (changed, revision, files, symbols) = {
+            let mut state = self.inner.state.borrow_mut();
+            let changed = state.snapshot.clear_lsp_symbols();
+            if changed {
+                state.revision = state.revision.wrapping_add(1).max(1);
+            }
+            (
+                changed,
+                state.revision,
+                state.snapshot.file_count_internal(),
+                state.snapshot.symbol_count(),
+            )
+        };
+        if changed {
+            self.emit_event(IndexEvent::Updated {
+                revision,
+                files,
+                symbols,
+            });
+        }
+        changed
+    }
+
     pub fn status(&self) -> IndexStatus {
         self.inner.state.borrow().status.clone()
     }
@@ -574,12 +652,7 @@ impl IndexService {
     }
 
     pub fn symbols_for(&self, path: &Path) -> Vec<SymbolIndexEntry> {
-        self.inner
-            .state
-            .borrow()
-            .snapshot
-            .symbols_for(path)
-            .to_vec()
+        self.inner.state.borrow().snapshot.symbols_for(path)
     }
 
     fn emit_event(&self, event: IndexEvent) {
@@ -739,8 +812,14 @@ impl IndexService {
                         let (revision, files, symbols) = {
                             let mut state = self.inner.state.borrow_mut();
                             let files = snapshot.file_count_internal();
-                            let symbols = snapshot.symbol_count();
+                            let lsp_symbols: BTreeMap<PathBuf, Vec<SymbolIndexEntry>> =
+                                std::mem::take(&mut state.snapshot.lsp_symbols)
+                                    .into_iter()
+                                    .filter(|(path, _)| snapshot.files.contains_key(path))
+                                    .collect();
                             state.snapshot = snapshot;
+                            state.snapshot.lsp_symbols = lsp_symbols;
+                            let symbols = state.snapshot.symbol_count();
                             state.revision = state.revision.wrapping_add(1).max(1);
                             state.pending_full = false;
                             state.pending_upserts.clear();

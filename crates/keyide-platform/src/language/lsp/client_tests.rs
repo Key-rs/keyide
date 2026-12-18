@@ -11,7 +11,7 @@ use crate::language::lsp::client::LspClient;
 use crate::language::lsp::service::LspLanguageService;
 use crate::language::types::{
     CompletionContext, DocumentSnapshot, LanguageError, LanguageEvent, LanguageEventStream,
-    LanguageService, LanguageState, LineColumn,
+    LanguageService, LanguageState, LineColumn, OutlineKind,
 };
 
 struct Harness {
@@ -398,6 +398,57 @@ fn server_exit_fails_pending_requests_and_marks_failed_then_shutdown_is_stopped(
         block_on(h.events.next()),
         Some(LanguageEvent::StateChanged(LanguageState::Stopped))
     ));
+}
+
+#[test]
+fn workspace_symbols_round_trip_into_neutral_locations() {
+    let root = std::env::temp_dir().join("keyide-lsp-workspace-symbols");
+    let path = root.join("src/lib.rs");
+    let mut h = harness("rust", Some(root.clone()));
+    h.client.start_initialize();
+    initialize(&h, all_caps());
+    drain(&h.outgoing);
+    let _ = block_on(h.events.next());
+
+    let future = h.service.workspace_symbols("Demo");
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "workspace/symbol");
+    assert_eq!(request["params"]["query"], "Demo");
+    let uri = path_to_file_uri(&path).expect("file URI");
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": [{
+            "name": "DemoSymbol",
+            "kind": 12,
+            "containerName": "demo::module",
+            "location": {
+                "uri": uri,
+                "range": {
+                    "start": {"line": 2, "character": 4},
+                    "end": {"line": 2, "character": 14},
+                },
+            },
+        }],
+    }));
+    let symbols = block_on(future).expect("workspace/symbol 成功");
+    assert_eq!(symbols.len(), 1);
+    assert_eq!(symbols[0].name, "DemoSymbol");
+    assert_eq!(symbols[0].detail.as_deref(), Some("demo::module"));
+    assert_eq!(symbols[0].kind, OutlineKind::Function);
+    assert_eq!(symbols[0].location.path, path);
+    assert_eq!(symbols[0].location.range.start, LineColumn::new(2, 4));
+
+    // 未声明能力时直接 Unsupported，不发请求。
+    let plain = harness("text", None);
+    assert_eq!(
+        block_on(plain.service.workspace_symbols("x")),
+        Err(LanguageError::Unsupported {
+            feature: "workspace_symbols"
+        })
+    );
+    assert!(drain(&plain.outgoing).is_empty());
+    assert!(drain(&h.outgoing).is_empty());
 }
 
 #[test]

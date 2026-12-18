@@ -434,6 +434,98 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
 }
 
 #[test]
+fn lsp_workspace_symbols_overlay_merges_into_symbol_search_and_clears_on_file_change() {
+    use crate::language::{Location, OutlineKind, TextRange, WorkspaceSymbol};
+
+    let dir = TestDir::new("lsp-symbols");
+    let root = dir.path.join("project");
+    std::fs::create_dir_all(&root).expect("建工程根");
+    let source = root.join("lib.rs");
+    let index = IndexService::new(
+        Some(root.clone()),
+        root.join("cache"),
+        TaskService::new(),
+        ReadinessTracker::new(),
+    )
+    .with_languages(IndexPathTypes::builtin());
+    assert!(index.update_file_text(&source, "fn syntax_fn() {}\n"));
+    let syntax = index.symbols_for(&source);
+    assert_eq!(syntax.len(), 1);
+    let syntax_range = syntax[0].selection_range;
+
+    let applied = index.apply_lsp_workspace_symbols([
+        WorkspaceSymbol {
+            name: "syntax_fn".into(),
+            detail: Some("LSP 精化".into()),
+            kind: OutlineKind::Function,
+            location: Location {
+                path: source.clone(),
+                range: syntax_range,
+            },
+        },
+        WorkspaceSymbol {
+            name: "lsp_only_symbol".into(),
+            detail: Some("generated".into()),
+            kind: OutlineKind::Macro,
+            location: Location {
+                path: source.clone(),
+                range: TextRange::new(
+                    crate::language::LineColumn::new(1, 0),
+                    crate::language::LineColumn::new(1, 14),
+                ),
+            },
+        },
+        WorkspaceSymbol {
+            name: "outside_symbol".into(),
+            detail: None,
+            kind: OutlineKind::Struct,
+            location: Location {
+                path: dir.path.join("outside.rs"),
+                range: TextRange::default(),
+            },
+        },
+    ]);
+    assert_eq!(applied, 2, "工程根外的 LSP 符号应被过滤");
+    let symbols = index.symbols_for(&source);
+    assert_eq!(symbols.len(), 2, "同位置 LSP 条目覆盖语法条目而不是重复");
+    let syntax_fn = symbols
+        .iter()
+        .find(|symbol| symbol.name == "syntax_fn")
+        .expect("语法/LSP 合并条目");
+    assert_eq!(syntax_fn.detail.as_deref(), Some("LSP 精化"));
+    assert_eq!(syntax_fn.kind, OutlineKind::Function, "覆盖保留 LSP 元数据");
+    let lsp_only = index.search_symbols("lsp_only", 10);
+    assert_eq!(lsp_only.len(), 1);
+    assert_eq!(lsp_only[0].detail.as_deref(), Some("generated"));
+    assert_eq!(lsp_only[0].kind, OutlineKind::Macro);
+    assert!(index.search_symbols("outside", 10).is_empty());
+    assert_eq!(index.symbol_count(), 2);
+
+    // 文件内容更新：旧 LSP 覆盖层对该路径失效，语法符号重新建立。
+    assert!(index.update_file_text(&source, "fn syntax_fn() {}\nfn second() {}\n"));
+    assert!(index.search_symbols("lsp_only", 10).is_empty());
+    assert_eq!(index.symbol_count(), 2, "syntax_fn + second 两条语法符号");
+
+    // 重新应用后 clear 清空覆盖层但保留语法符号。
+    assert!(
+        index.apply_lsp_workspace_symbols([WorkspaceSymbol {
+            name: "lsp_only_symbol".into(),
+            detail: None,
+            kind: OutlineKind::Macro,
+            location: Location {
+                path: source.clone(),
+                range: TextRange::default(),
+            },
+        }]) == 1
+    );
+    assert_eq!(index.symbol_count(), 3);
+    assert!(index.clear_lsp_symbols());
+    assert!(!index.clear_lsp_symbols());
+    assert!(index.search_symbols("lsp_only", 10).is_empty());
+    assert_eq!(index.symbol_count(), 2);
+}
+
+#[test]
 fn cache_manager_standalone_handles_corruption_and_missing_directory() {
     let dir = TestDir::new("corrupt");
     let cache = CacheManager::new(dir.path.join("missing-dir"));
@@ -444,6 +536,260 @@ fn cache_manager_standalone_handles_corruption_and_missing_directory() {
     let cache = CacheManager::new(&dir.path);
     std::fs::write(cache.cache_path(), "{ not valid json").expect("写坏缓存");
     assert!(matches!(cache.load(&root), Err(CacheError::Corrupt { .. })));
+}
+
+#[gpui_kit::test]
+fn watcher_and_model_changes_keep_index_consistent_with_disk(cx: &mut TestAppContext) {
+    let dir = TestDir::new("watcher-consistency");
+    let root = dir.path.join("project");
+    std::fs::create_dir_all(&root).expect("建工程根");
+    write_file(&root, "src/main.rs", "fn keep_symbol() {}\n");
+    write_file(&root, "src/remove.rs", "fn remove_me() {}\n");
+    write_file(&root, "ignored/hidden.rs", "fn hidden_symbol() {}\n");
+    let config = dir.path.join("config");
+    let app = Application::new(&config);
+    let project = app.open_folder(&root).expect("打开工程");
+    let index = project.index().clone();
+    cx.update(|cx| index.start(cx));
+    cx.run_until_parked();
+    let root = project.root().expect("工程根").to_path_buf();
+    assert_eq!(index.file_count(), 3);
+    assert!(!index.search_symbols("hidden_symbol", 5).is_empty());
+
+    let watcher = crate::vfs::VfsWatcher::new(project.vfs().clone());
+    watcher.watch(&root).expect("监视工程根");
+
+    // 外部文件系统改动只通过 watcher 事件进入索引服务。
+    std::fs::write(
+        root.join("src/main.rs"),
+        "fn keep_symbol() {}\nfn updated_symbol() {}\n",
+    )
+    .expect("外部修改");
+    std::fs::remove_file(root.join("src/remove.rs")).expect("外部删除");
+    write_file(&root, "src/added.rs", "fn disk_added() {}\n");
+    let events = watcher.poll_force().expect("扫描变更");
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, crate::vfs::VfsEvent::Changed { .. }))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, crate::vfs::VfsEvent::Deleted { .. }))
+    );
+    assert!(cx.update(|cx| index.flush(cx)));
+    cx.run_until_parked();
+    assert!(
+        index
+            .search_symbols("updated_symbol", 5)
+            .iter()
+            .any(|s| s.path.ends_with("main.rs"))
+    );
+    assert!(index.search_symbols("remove_me", 5).is_empty());
+    assert!(
+        index
+            .search_symbols("disk_added", 5)
+            .iter()
+            .any(|s| s.path.ends_with("added.rs"))
+    );
+    assert_eq!(
+        index.file_count(),
+        3,
+        "main + added + 被忽略目录里的 hidden（模型尚未排除）"
+    );
+
+    // 工程模型排除 ignored 目录：全量失效重建后与模型范围一致。
+    let model = project
+        .services()
+        .get::<ProjectModel>()
+        .expect("ProjectModel 服务");
+    model.replace(ProjectModelSnapshot {
+        modules: vec![Module::new(
+            "app",
+            "app",
+            ModuleKind::Executable,
+            vec![ContentRoot::new(root.clone(), Vec::new()).with_excluded([root.join("ignored")])],
+        )],
+        ..ProjectModelSnapshot::default()
+    });
+    assert!(cx.update(|cx| index.flush(cx)));
+    cx.run_until_parked();
+    let tracked: std::collections::BTreeSet<PathBuf> = index
+        .snapshot()
+        .files()
+        .into_iter()
+        .map(|entry| entry.path)
+        .collect();
+    let expected: std::collections::BTreeSet<PathBuf> = walk_disk_files(&root)
+        .into_iter()
+        .filter(|path| !path.starts_with(root.join("ignored")))
+        .collect();
+    assert_eq!(tracked, expected, "索引文件集合必须与磁盘/模型范围一致");
+    assert!(index.search_symbols("hidden_symbol", 5).is_empty());
+    assert_eq!(index.file_count(), 2);
+}
+
+fn walk_disk_files(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[gpui_kit::test]
+#[ignore = "规模基准：cargo test -p keyide-platform --lib scale_benchmark_10k_disk_files -- --ignored --nocapture"]
+fn scale_benchmark_10k_disk_files(cx: &mut TestAppContext) {
+    use std::time::Instant;
+
+    let dir = TestDir::new("bench-10k");
+    let root = dir.path.join("project");
+    std::fs::create_dir_all(&root).expect("建工程根");
+    let create_start = Instant::now();
+    for directory in 0..100 {
+        let dir_path = root.join(format!("pkg{directory:03}"));
+        std::fs::create_dir_all(&dir_path).expect("建分片目录");
+        for file in 0..100 {
+            let id = directory * 100 + file;
+            std::fs::write(
+                dir_path.join(format!("f{id:05}.rs")),
+                format!("fn symbol_{id:05}() {{ let token_{id:05} = {id}; }}\n"),
+            )
+            .expect("写基准文件");
+        }
+    }
+    let create_ms = create_start.elapsed().as_millis();
+    let index = standalone_service(&root, IndexLimits::default());
+    let build_start = Instant::now();
+    cx.update(|cx| index.start(cx));
+    cx.run_until_parked();
+    let build_ms = build_start.elapsed().as_millis();
+    assert_eq!(index.file_count(), 10_000);
+    let search_start = Instant::now();
+    let files = index.search_files("f09999", 10);
+    let file_ms = search_start.elapsed().as_micros();
+    let search_start = Instant::now();
+    let text = index.search_text("token_05000", 10);
+    let text_ms = search_start.elapsed().as_micros();
+    let search_start = Instant::now();
+    let symbols = index.search_symbols("symbol_04242", 10);
+    let symbol_ms = search_start.elapsed().as_micros();
+    assert_eq!(files.len(), 1);
+    assert_eq!(text.len(), 1);
+    assert_eq!(symbols.len(), 1);
+    eprintln!(
+        "scale_benchmark_10k_disk_files create_ms={create_ms} build_ms={build_ms} file_us={file_ms} text_us={text_ms} symbol_us={symbol_ms}"
+    );
+    assert!(build_ms < 60_000, "10k 文件构建预算 60s，实测 {build_ms}ms");
+}
+
+#[test]
+#[ignore = "规模基准：cargo test -p keyide-platform --lib scale_benchmark_100k_snapshot -- --ignored --nocapture"]
+fn scale_benchmark_100k_snapshot_queries_and_cancellation() {
+    use std::collections::BTreeMap;
+    use std::time::Instant;
+
+    use crate::index::{FileIndexEntry, IndexSnapshot, SymbolIndexEntry, TextIndexEntry};
+    use crate::language::{LineColumn, OutlineKind, TextRange};
+    use crate::tasks::CancelToken;
+    use crate::vfs::FileType;
+
+    let mut snapshot = IndexSnapshot::new();
+    let mut files = BTreeMap::new();
+    let mut texts = BTreeMap::new();
+    let mut symbols = BTreeMap::new();
+    let build_start = Instant::now();
+    for id in 0..100_000usize {
+        let path = PathBuf::from(format!("pkg{:03}/file_{id:06}.rs", id / 100));
+        files.insert(
+            path.clone(),
+            FileIndexEntry {
+                path: path.clone(),
+                name: format!("file_{id:06}.rs"),
+                file_type: FileType::Rust,
+                size: 128,
+            },
+        );
+        texts.insert(
+            path.clone(),
+            TextIndexEntry {
+                path: path.clone(),
+                line_count: 2,
+                word_count: 4,
+                words: BTreeMap::from([
+                    ("fn".to_owned(), vec![LineColumn::new(0, 0)]),
+                    (format!("symbol_{id:06}"), vec![LineColumn::new(0, 3)]),
+                    (format!("token_{id:06}"), vec![LineColumn::new(0, 21)]),
+                ]),
+            },
+        );
+        symbols.insert(
+            path.clone(),
+            vec![SymbolIndexEntry {
+                path,
+                name: format!("symbol_{id:06}"),
+                detail: None,
+                kind: OutlineKind::Function,
+                range: TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 24)),
+                selection_range: TextRange::new(LineColumn::new(0, 3), LineColumn::new(0, 17)),
+            }],
+        );
+    }
+    snapshot.files = files;
+    snapshot.texts = texts;
+    snapshot.symbols = symbols;
+    let build_ms = build_start.elapsed().as_millis();
+
+    let start = Instant::now();
+    let file_hits = snapshot.search_files("file_099999", 10);
+    let file_us = start.elapsed().as_micros();
+    let start = Instant::now();
+    let text_hits = snapshot.search_text("token_055555", 10);
+    let text_us = start.elapsed().as_micros();
+    let start = Instant::now();
+    let symbol_hits = snapshot.search_symbols("symbol_088888", 10);
+    let symbol_us = start.elapsed().as_micros();
+    assert_eq!(file_hits.len(), 1);
+    assert_eq!(text_hits.len(), 1);
+    assert_eq!(symbol_hits.len(), 1);
+
+    let cancelled = CancelToken::new();
+    cancelled.cancel();
+    let start = Instant::now();
+    assert!(
+        snapshot
+            .search_files_scoped("", 10, |_| true, Some(&cancelled))
+            .is_empty()
+    );
+    assert!(
+        snapshot
+            .search_text_scoped("token", 10, |_| true, Some(&cancelled))
+            .is_empty()
+    );
+    assert!(
+        snapshot
+            .search_symbols_scoped("symbol", 10, |_| true, Some(&cancelled))
+            .is_empty()
+    );
+    let cancelled_us = start.elapsed().as_micros();
+    eprintln!(
+        "scale_benchmark_100k_snapshot build_ms={build_ms} file_us={file_us} text_us={text_us} symbol_us={symbol_us} cancelled_us={cancelled_us}"
+    );
+    assert!(snapshot.file_count() == 100_000);
+    assert!(snapshot.symbol_count() == 100_000);
 }
 
 fn poll_event(stream: &mut crate::index::IndexEventStream) -> Option<IndexEvent> {

@@ -16,9 +16,10 @@ use keyide_platform::readiness::{ReadinessGuard, ReadinessKind};
 use crate::editor_session::EditorSession;
 
 struct ServerSlot {
-    _server: LspServer,
+    _server: Option<LspServer>,
     service: Arc<dyn LanguageService>,
-    _event_task: Task<()>,
+    _event_task: Option<Task<()>>,
+    _workspace_symbol_task: Option<Task<()>>,
     state: LanguageState,
     /// 启动/初始化期间持有工程级 `Indexing`；进入 Running/Failed/Stopped 或槽位销毁时释放。
     readiness: Option<ReadinessGuard>,
@@ -31,6 +32,7 @@ pub struct LanguageRuntime {
     compile_commands_dir: Option<PathBuf>,
     servers: HashMap<String, ServerSlot>,
     reported_failures: HashSet<String>,
+    workspace_symbol_generation: u64,
 }
 
 impl LanguageRuntime {
@@ -42,6 +44,7 @@ impl LanguageRuntime {
             compile_commands_dir: None,
             servers: HashMap::new(),
             reported_failures: HashSet::new(),
+            workspace_symbol_generation: 0,
         }
     }
 
@@ -58,6 +61,7 @@ impl LanguageRuntime {
         }
         self.root = root;
         self.compile_commands_dir = None;
+        self.workspace_symbol_generation = self.workspace_symbol_generation.wrapping_add(1);
         self.servers.clear();
         self.reported_failures.clear();
     }
@@ -69,6 +73,7 @@ impl LanguageRuntime {
             return;
         }
         self.compile_commands_dir = dir;
+        self.workspace_symbol_generation = self.workspace_symbol_generation.wrapping_add(1);
         for language_id in ["c", "cpp"] {
             self.servers.remove(language_id);
             self.reported_failures.remove(language_id);
@@ -79,6 +84,7 @@ impl LanguageRuntime {
     /// 丢弃某语言当前会话与失败记忆，下次 `ensure_server` 重新 spawn（重启入口）。
     #[allow(dead_code)]
     pub fn restart_language(&mut self, language_id: &str) {
+        self.workspace_symbol_generation = self.workspace_symbol_generation.wrapping_add(1);
         self.servers.remove(language_id);
         self.reported_failures.remove(language_id);
     }
@@ -144,9 +150,10 @@ impl LanguageRuntime {
                 self.servers.insert(
                     language_id,
                     ServerSlot {
-                        _server: server,
+                        _server: Some(server),
                         service: service.clone(),
-                        _event_task: event_task,
+                        _event_task: Some(event_task),
+                        _workspace_symbol_task: None,
                         state: LanguageState::Starting,
                         readiness,
                     },
@@ -163,9 +170,65 @@ impl LanguageRuntime {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn install_test_server(
+        &mut self,
+        language_id: &str,
+        service: Arc<dyn LanguageService>,
+    ) {
+        self.servers.insert(
+            language_id.to_string(),
+            ServerSlot {
+                _server: None,
+                service,
+                _event_task: None,
+                _workspace_symbol_task: None,
+                state: LanguageState::Starting,
+                readiness: None,
+            },
+        );
+    }
+
+    /// 语言服务器进入 Running 后拉取 `workspace/symbol` 并写入工程符号索引。
+    ///
+    /// 结果按 `workspace_symbol_generation` 校验，切换工程/重启服务器后的迟到响应直接丢弃。
+    fn request_workspace_symbols(&mut self, language_id: &str, cx: &mut Context<Self>) {
+        let Some(slot) = self.servers.get(language_id) else {
+            return;
+        };
+        if slot._workspace_symbol_task.is_some()
+            || !slot.service.capabilities().workspace_symbols
+            || !matches!(slot.state, LanguageState::Running)
+        {
+            return;
+        }
+        let service = slot.service.clone();
+        let generation = self.workspace_symbol_generation;
+        let task = cx.spawn(async move |weak, cx| {
+            let Ok(symbols) = service.workspace_symbols("").await else {
+                return;
+            };
+            let _ = weak.update(cx, |runtime, cx| {
+                if runtime.workspace_symbol_generation != generation {
+                    return;
+                }
+                let Some(project) = crate::kernel::project(cx) else {
+                    return;
+                };
+                if project.index().apply_lsp_workspace_symbols(symbols) > 0 {
+                    cx.notify();
+                }
+            });
+        });
+        if let Some(slot) = self.servers.get_mut(language_id) {
+            slot._workspace_symbol_task = Some(task);
+        }
+    }
+
     fn on_event(&mut self, language_id: &str, event: LanguageEvent, cx: &mut Context<Self>) {
         match event {
             LanguageEvent::StateChanged(state) => {
+                let became_running = matches!(state, LanguageState::Running);
                 if let Some(slot) = self.servers.get_mut(language_id) {
                     slot.state = state.clone();
                     if !matches!(state, LanguageState::Starting) {
@@ -174,6 +237,9 @@ impl LanguageRuntime {
                     if let LanguageState::Failed(reason) = &state {
                         eprintln!("keyide: 语言服务器 [{language_id}] 失败: {reason}");
                     }
+                }
+                if became_running {
+                    self.request_workspace_symbols(language_id, cx);
                 }
                 cx.notify();
             }
@@ -338,6 +404,134 @@ mod tests {
             cx.update(|cx| runtime.update(cx, |runtime, cx| runtime.ensure_server(&plain, cx)));
         assert!(matches!(plain_result, Ok(None)));
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn workspace_symbols_enter_the_project_symbol_index_when_server_becomes_running(
+        cx: &mut TestAppContext,
+    ) {
+        use keyide_platform::language::{LanguageCapabilities, LanguageFuture, WorkspaceSymbol};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct FakeSymbolService {
+            symbols: Vec<WorkspaceSymbol>,
+            capabilities: LanguageCapabilities,
+            calls: Arc<AtomicUsize>,
+        }
+
+        impl LanguageService for FakeSymbolService {
+            fn capabilities(&self) -> LanguageCapabilities {
+                self.capabilities
+            }
+
+            fn workspace_symbols(&self, query: &str) -> LanguageFuture<Vec<WorkspaceSymbol>> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(query, "");
+                let symbols = self.symbols.clone();
+                Box::pin(async move { Ok(symbols) })
+            }
+        }
+
+        let base = temp_root("workspace-symbols");
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).expect("建工程目录");
+        let source = root.join("src/generated.rs");
+        std::fs::write(&source, "// generated symbols only from LSP\n").expect("写源文件");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let canonical_root = project.root().expect("工程根").to_path_buf();
+        let source_path = canonical_root.join("src/generated.rs");
+        let outside = base.join("outside.rs");
+        let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器"));
+        let runtime = cx.update(|cx| cx.new(|cx| LanguageRuntime::new(editor, true, cx)));
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let service: Arc<dyn LanguageService> = Arc::new(FakeSymbolService {
+            capabilities: LanguageCapabilities {
+                workspace_symbols: true,
+                ..LanguageCapabilities::default()
+            },
+            calls: Arc::clone(&calls),
+            symbols: vec![
+                WorkspaceSymbol {
+                    name: "LspOnlySymbol".into(),
+                    detail: Some("lsp-crate".into()),
+                    kind: keyide_platform::language::OutlineKind::Function,
+                    location: keyide_platform::language::Location {
+                        path: source_path.clone(),
+                        range: TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 12)),
+                    },
+                },
+                WorkspaceSymbol {
+                    name: "OutsideRootSymbol".into(),
+                    detail: None,
+                    kind: keyide_platform::language::OutlineKind::Struct,
+                    location: keyide_platform::language::Location {
+                        path: outside,
+                        range: TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 5)),
+                    },
+                },
+            ],
+        });
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| {
+                runtime.install_test_server("rust", service);
+                runtime.on_event(
+                    "rust",
+                    LanguageEvent::StateChanged(LanguageState::Running),
+                    cx,
+                );
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let symbols = project.index().search_symbols("LspOnlySymbol", 10);
+        assert_eq!(symbols.len(), 1, "LSP workspace symbol 应进入符号索引");
+        assert_eq!(symbols[0].path, source_path);
+        assert_eq!(symbols[0].detail.as_deref(), Some("lsp-crate"));
+        let search_hits = project.search().search_symbols(
+            "LspOnlySymbol",
+            &keyide_platform::search::SearchScope::Project,
+            10,
+        );
+        assert_eq!(search_hits.len(), 1, "统一搜索 API 应检索到 LSP 符号");
+        assert_eq!(search_hits[0].selection_range.start, LineColumn::new(0, 0));
+        assert!(
+            project
+                .index()
+                .symbols_for(&source_path)
+                .iter()
+                .any(|symbol| symbol.name == "LspOnlySymbol")
+        );
+        assert!(
+            project.index().search_symbols("OutsideRoot", 10).is_empty(),
+            "工程根外路径必须过滤"
+        );
+
+        // 能力未声明时不请求 workspace/symbol。
+        let plain_calls = Arc::new(AtomicUsize::new(0));
+        let plain: Arc<dyn LanguageService> = Arc::new(FakeSymbolService {
+            capabilities: LanguageCapabilities::default(),
+            calls: Arc::clone(&plain_calls),
+            symbols: Vec::new(),
+        });
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| {
+                runtime.install_test_server("text", plain);
+                runtime.on_event(
+                    "text",
+                    LanguageEvent::StateChanged(LanguageState::Running),
+                    cx,
+                );
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(plain_calls.load(Ordering::SeqCst), 0);
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[gpui_kit::test]

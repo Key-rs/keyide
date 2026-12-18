@@ -9,12 +9,12 @@ use crate::language::lsp::client::LspClient;
 use crate::language::lsp::convert::{
     code_actions_from_lsp, completion_from_lsp, definition_from_lsp, document_symbols_from_lsp,
     formatting_from_lsp, hover_from_lsp, references_from_lsp, request_uri, to_lsp_position,
-    to_lsp_range,
+    to_lsp_range, workspace_symbols_from_lsp,
 };
 use crate::language::types::{
     CodeAction, CompletionContext, CompletionItem, DocumentSnapshot, DocumentSymbol, Hover,
     LanguageCapabilities, LanguageError, LanguageFuture, LanguageService, LanguageState,
-    LineColumn, Location, TextEdit, TextRange,
+    LineColumn, Location, TextEdit, TextRange, WorkspaceSymbol,
 };
 
 #[derive(Clone)]
@@ -88,6 +88,23 @@ impl LanguageService for LspLanguageService {
                     LanguageError::Protocol(format!("documentSymbol 响应无效: {err}"))
                 })?;
             Ok(document_symbols_from_lsp(response))
+        })
+    }
+
+    fn workspace_symbols(&self, query: &str) -> LanguageFuture<Vec<WorkspaceSymbol>> {
+        if !self.capabilities().workspace_symbols {
+            return Self::unsupported("workspace_symbols");
+        }
+        let future = self
+            .client
+            .request_value("workspace/symbol", json!({"query": query}));
+        Box::pin(async move {
+            let value = future.await?;
+            let response = serde_json::from_value::<Option<lsp::WorkspaceSymbolResponse>>(value)
+                .map_err(|err| {
+                    LanguageError::Protocol(format!("workspace/symbol 响应无效: {err}"))
+                })?;
+            Ok(workspace_symbols_from_lsp(response))
         })
     }
 

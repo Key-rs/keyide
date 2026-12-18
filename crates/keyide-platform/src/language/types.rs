@@ -167,6 +167,15 @@ pub struct DocumentSymbol {
     pub children: Vec<DocumentSymbol>,
 }
 
+/// 工作区符号（`workspace/symbol`）：符号名 + 类型 + 文件位置，用于进入工程符号索引。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceSymbol {
+    pub name: String,
+    pub detail: Option<String>,
+    pub kind: OutlineKind,
+    pub location: Location,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextEdit {
     pub range: TextRange,
@@ -306,6 +315,11 @@ pub trait LanguageService: Send + Sync {
         unsupported("document_symbols")
     }
 
+    fn workspace_symbols(&self, query: &str) -> LanguageFuture<Vec<WorkspaceSymbol>> {
+        let _ = query;
+        unsupported("workspace_symbols")
+    }
+
     fn hover(&self, path: &Path, position: LineColumn) -> LanguageFuture<Option<Hover>> {
         let _ = (path, position);
         unsupported("hover")
@@ -371,6 +385,12 @@ mod tests {
             futures::executor::block_on(service.document_symbols(Path::new("a.rs"))),
             Err(LanguageError::Unsupported {
                 feature: "document_symbols"
+            })
+        );
+        assert_eq!(
+            futures::executor::block_on(service.workspace_symbols("main")),
+            Err(LanguageError::Unsupported {
+                feature: "workspace_symbols"
             })
         );
     }

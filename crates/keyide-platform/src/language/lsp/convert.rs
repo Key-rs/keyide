@@ -8,7 +8,7 @@ use url::Url;
 
 use crate::language::types::{
     CodeAction, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity, DocumentSymbol,
-    Hover, LanguageError, LineColumn, Location, OutlineKind, TextEdit, TextRange,
+    Hover, LanguageError, LineColumn, Location, OutlineKind, TextEdit, TextRange, WorkspaceSymbol,
 };
 
 pub fn path_to_file_uri(path: &Path) -> Option<String> {
@@ -271,6 +271,44 @@ pub fn document_symbols_from_lsp(
     }
 }
 
+pub fn workspace_symbols_from_lsp(
+    response: Option<lsp::WorkspaceSymbolResponse>,
+) -> Vec<WorkspaceSymbol> {
+    let Some(response) = response else {
+        return Vec::new();
+    };
+    match response {
+        lsp::WorkspaceSymbolResponse::Flat(symbols) => symbols
+            .into_iter()
+            .filter_map(|symbol| {
+                let location = location_from_lsp(symbol.location)?;
+                Some(WorkspaceSymbol {
+                    name: symbol.name,
+                    detail: symbol.container_name,
+                    kind: outline_kind(symbol.kind),
+                    location,
+                })
+            })
+            .collect(),
+        lsp::WorkspaceSymbolResponse::Nested(symbols) => symbols
+            .into_iter()
+            .filter_map(|symbol| {
+                // 仅 Uri 的 WorkspaceLocation 需要 workspaceSymbol/resolve 才有范围；未 resolve 时跳过。
+                let lsp::OneOf::Left(location) = symbol.location else {
+                    return None;
+                };
+                let location = location_from_lsp(location)?;
+                Some(WorkspaceSymbol {
+                    name: symbol.name,
+                    detail: symbol.container_name,
+                    kind: outline_kind(symbol.kind),
+                    location,
+                })
+            })
+            .collect(),
+    }
+}
+
 pub fn formatting_from_lsp(edits: Option<Vec<lsp::TextEdit>>) -> Vec<TextEdit> {
     edits
         .unwrap_or_default()
@@ -465,6 +503,41 @@ mod tests {
         assert_eq!(symbols[0].kind, OutlineKind::Struct);
         assert_eq!(symbols[0].children[0].name, "x");
         assert_eq!(symbols[0].children[0].kind, OutlineKind::Field);
+    }
+
+    #[test]
+    fn workspace_symbols_convert_nested_locations_and_skip_unresolved_uri_only() {
+        let path = std::env::temp_dir().join("workspace-symbol.rs");
+        let uri = path_to_uri(&path).expect("URI");
+        let resolved = lsp::WorkspaceSymbol {
+            name: "Resolved".into(),
+            kind: lsp::SymbolKind::STRUCT,
+            tags: None,
+            container_name: Some("crate".into()),
+            location: lsp::OneOf::Left(lsp::Location {
+                uri: uri.clone(),
+                range: lsp::Range::new(lsp::Position::new(1, 2), lsp::Position::new(1, 10)),
+            }),
+            data: None,
+        };
+        let unresolved = lsp::WorkspaceSymbol {
+            name: "Unresolved".into(),
+            kind: lsp::SymbolKind::FUNCTION,
+            tags: None,
+            container_name: None,
+            location: lsp::OneOf::Right(lsp::WorkspaceLocation { uri }),
+            data: None,
+        };
+        let symbols = workspace_symbols_from_lsp(Some(lsp::WorkspaceSymbolResponse::Nested(vec![
+            resolved, unresolved,
+        ])));
+        assert_eq!(symbols.len(), 1);
+        assert_eq!(symbols[0].name, "Resolved");
+        assert_eq!(symbols[0].detail.as_deref(), Some("crate"));
+        assert_eq!(symbols[0].kind, OutlineKind::Struct);
+        assert_eq!(symbols[0].location.path, path);
+        assert_eq!(symbols[0].location.range.start, LineColumn::new(1, 2));
+        assert!(workspace_symbols_from_lsp(None).is_empty());
     }
 
     #[test]

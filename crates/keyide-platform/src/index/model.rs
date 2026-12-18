@@ -76,7 +76,10 @@ pub trait SymbolIndex {
 pub struct IndexSnapshot {
     pub(crate) files: BTreeMap<PathBuf, FileIndexEntry>,
     pub(crate) texts: BTreeMap<PathBuf, TextIndexEntry>,
+    /// Tree-sitter 语法大纲索引。
     pub(crate) symbols: BTreeMap<PathBuf, Vec<SymbolIndexEntry>>,
+    /// LSP `workspace/symbol` 覆盖层（不写入磁盘缓存，由语言服务器就绪后重建）。
+    pub(crate) lsp_symbols: BTreeMap<PathBuf, Vec<SymbolIndexEntry>>,
 }
 
 /// 单个文件索引结果（文件条目 + 可选文本/符号部分）。
@@ -93,7 +96,10 @@ impl IndexSnapshot {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.texts.is_empty() && self.symbols.is_empty()
+        self.files.is_empty()
+            && self.texts.is_empty()
+            && self.symbols.is_empty()
+            && self.lsp_symbols.is_empty()
     }
 
     pub fn text_count(&self) -> usize {
@@ -101,19 +107,61 @@ impl IndexSnapshot {
     }
 
     pub fn symbol_file_count(&self) -> usize {
-        self.symbols.len()
+        self.symbols
+            .keys()
+            .chain(self.lsp_symbols.keys())
+            .collect::<BTreeSet<_>>()
+            .len()
     }
 
     pub fn text_entry(&self, path: &Path) -> Option<&TextIndexEntry> {
         self.texts.get(path)
     }
 
-    pub fn symbols_for(&self, path: &Path) -> &[SymbolIndexEntry] {
-        self.symbols.get(path).map_or(&[], Vec::as_slice)
+    /// 某文件的符号（语法大纲 + LSP 覆盖层合并去重；同位置 LSP 条目覆盖语法条目）。
+    pub fn symbols_for(&self, path: &Path) -> Vec<SymbolIndexEntry> {
+        let syntax = self.symbols.get(path).map_or(&[][..], Vec::as_slice);
+        let lsp = self.lsp_symbols.get(path).map_or(&[][..], Vec::as_slice);
+        if lsp.is_empty() {
+            return syntax.to_vec();
+        }
+        let mut merged = syntax.to_vec();
+        for lsp_symbol in lsp {
+            if let Some(existing) = merged.iter_mut().find(|existing| {
+                existing.name == lsp_symbol.name
+                    && existing.selection_range.start == lsp_symbol.selection_range.start
+            }) {
+                *existing = lsp_symbol.clone();
+            } else {
+                merged.push(lsp_symbol.clone());
+            }
+        }
+        merged
     }
 
     pub fn symbol_count(&self) -> usize {
-        self.symbols.values().map(Vec::len).sum()
+        let syntax_total: usize = self.symbols.values().map(Vec::len).sum();
+        let lsp_total: usize = self.lsp_symbols.values().map(Vec::len).sum();
+        let duplicates: usize = self
+            .lsp_symbols
+            .iter()
+            .map(|(path, lsp)| {
+                let syntax = self.symbols.get(path).map_or(&[][..], Vec::as_slice);
+                lsp.iter()
+                    .filter(|symbol| {
+                        syntax.iter().any(|existing| {
+                            existing.name == symbol.name
+                                && existing.selection_range.start == symbol.selection_range.start
+                        })
+                    })
+                    .count()
+            })
+            .sum();
+        syntax_total + lsp_total - duplicates
+    }
+
+    pub fn lsp_symbol_count(&self) -> usize {
+        self.lsp_symbols.values().map(Vec::len).sum()
     }
 
     pub(crate) fn upsert_parts(&mut self, parts: IndexFileParts) {
@@ -127,6 +175,8 @@ impl IndexSnapshot {
                 self.texts.remove(&path);
             }
         }
+        // 文件内容变化后旧 LSP 符号可能过期，等待下一次 workspace/symbol 覆盖。
+        self.lsp_symbols.remove(&path);
         if parts.symbols.is_empty() {
             self.symbols.remove(&path);
         } else {
@@ -138,7 +188,25 @@ impl IndexSnapshot {
         let file = self.files.remove(path).is_some();
         let text = self.texts.remove(path).is_some();
         let symbols = self.symbols.remove(path).is_some();
-        file || text || symbols
+        let lsp = self.lsp_symbols.remove(path).is_some();
+        file || text || symbols || lsp
+    }
+
+    pub(crate) fn replace_lsp_symbols(
+        &mut self,
+        grouped: BTreeMap<PathBuf, Vec<SymbolIndexEntry>>,
+    ) -> bool {
+        let changed = self.lsp_symbols != grouped;
+        self.lsp_symbols = grouped;
+        changed
+    }
+
+    pub(crate) fn clear_lsp_symbols(&mut self) -> bool {
+        if self.lsp_symbols.is_empty() {
+            return false;
+        }
+        self.lsp_symbols.clear();
+        true
     }
 
     pub(crate) fn file_count_internal(&self) -> usize {
@@ -265,6 +333,21 @@ impl IndexSnapshot {
         }
         let needle = query.trim().to_lowercase();
         let mut scored: Vec<(u8, &SymbolIndexEntry)> = Vec::new();
+        let score = |symbol: &SymbolIndexEntry| -> Option<u8> {
+            if needle.is_empty() {
+                return Some(3);
+            }
+            let name = symbol.name.to_lowercase();
+            if name == needle {
+                Some(0)
+            } else if name.starts_with(&needle) {
+                Some(1)
+            } else if name.contains(&needle) {
+                Some(2)
+            } else {
+                None
+            }
+        };
         for symbols in self.symbols.values() {
             if cancel.is_some_and(CancelToken::is_cancelled) {
                 break;
@@ -273,21 +356,32 @@ impl IndexSnapshot {
                 if !accept(&symbol.path) {
                     continue;
                 }
-                let rank = if needle.is_empty() {
-                    3
-                } else {
-                    let name = symbol.name.to_lowercase();
-                    if name == needle {
-                        0
-                    } else if name.starts_with(&needle) {
-                        1
-                    } else if name.contains(&needle) {
-                        2
-                    } else {
+                if let Some(rank) = score(symbol) {
+                    scored.push((rank, symbol));
+                }
+            }
+        }
+        if !cancel.is_some_and(CancelToken::is_cancelled) {
+            for (path, symbols) in &self.lsp_symbols {
+                if cancel.is_some_and(CancelToken::is_cancelled) {
+                    break;
+                }
+                let syntax = self.symbols.get(path).map_or(&[][..], Vec::as_slice);
+                for symbol in symbols {
+                    if !accept(&symbol.path) {
                         continue;
                     }
-                };
-                scored.push((rank, symbol));
+                    let duplicate = syntax.iter().any(|existing| {
+                        existing.name == symbol.name
+                            && existing.selection_range.start == symbol.selection_range.start
+                    });
+                    if duplicate {
+                        continue;
+                    }
+                    if let Some(rank) = score(symbol) {
+                        scored.push((rank, symbol));
+                    }
+                }
             }
         }
         scored.sort_by(|left, right| {
@@ -344,7 +438,7 @@ impl SymbolIndex for IndexSnapshot {
     }
 
     fn symbols(&self, path: &Path) -> Vec<SymbolIndexEntry> {
-        self.symbols_for(path).to_vec()
+        self.symbols_for(path)
     }
 
     fn search_symbols(&self, query: &str, limit: usize) -> Vec<SymbolIndexEntry> {
