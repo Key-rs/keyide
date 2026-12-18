@@ -1,7 +1,7 @@
 # keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
 
 日期：2026-12-18
-状态：`INF-P0` 全部完成（`INF-P0.1`、`INF-P0.2`、`INF-P0.3`、`INF-P0.4`、`INF-P0.5a`、`INF-P0.5b`、`INF-P0.5c`），下一步 `INF-P1.1` Run/Debug/Test
+状态：`INF-P0` 全部完成；`INF-P1.1a` Run 配置与执行框架已完成，下一步 `INF-P1.1b` 调试增强（断点服务/DAP evaluate/反向请求/attach）
 依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
 范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
 
@@ -93,7 +93,7 @@
 
 ## 3. INF-P1 / INF-P2 执行摘要
 
-- **INF-P1.1 Run/Debug/Test**：ConfigurationType/Factory、RunManager（工程持久化/模板/选中）、Executor/ProgramRunner/BeforeRunTask、宏/环境变量替换、断点服务（条件/日志/异常）、DAP evaluate/反向请求/attach、TestRunner 能力声明/树形报告/取消；现有 GDB/Python unittest 特例降为插件。
+- **INF-P1.1 Run/Debug/Test**：ConfigurationType/Factory、RunManager（工程持久化/模板/选中）、Executor/ProgramRunner/BeforeRunTask、宏/环境变量替换、断点服务（条件/日志/异常）、DAP evaluate/反向请求/attach、TestRunner 能力声明/树形报告/取消；现有 GDB/Python unittest 特例降为插件。**P1.1a 已完成**：平台 `execution` 新增 `ConfigurationType`/`ConfigurationFactory`/`ConfigurationTemplate`、`RunConfig` 类型字段与 `RUN_CONFIGURATION_TYPE_EP`/`PROGRAM_RUNNER_EP`/`BEFORE_RUN_TASK_EP` 扩展点；`RunExecutor` 校验配置、展开 `$PROJECT_DIR$`/`$PROJECT_NAME$`/`${NAME}` 宏与环境变量、按顺序执行 `BeforeRunTask`、选择 `ProgramRunner`（内置 `LocalProgramRunner` 与 `ProgramConfigurationFactory`）并产出 `RunPlan`；工程级 `RunManager` 注册为 Project 服务（`Project::run_manager()`），共用 `run.configurations` typed schema，支持模板创建（id 冲突自动后缀）、add/remove/set_active、外部设置 reload 与持久化；产品 `RunRuntime` 改为经 RunManager 规划与保存，控制台展示前置任务输出与宏展开后的命令行，设置草稿保留 `type_id`，核心默认程序类型/本地执行器经扩展点注册；契约测试覆盖宏/环境替换、模板校验、插件配置类型/执行器/前置任务扩展、RunManager 持久化/活动选择/未知类型兼容，产品补 BeforeRunTask+宏展开真实进程集成。**下一 P1.1b**：断点条件/日志/异常、DAP evaluate/反向请求/attach、调试适配器插件化；**P1.1c**：TestRunner 能力声明/树形报告/取消与现有 GDB/Python unittest 特例插件化。
 - **INF-P1.2 工程模型/External System**：WorkspaceModel 持久化、多模块/源根/库/SDK/Toolchain 注册表、External System 同步服务（状态机/任务/进度/取消/重试/诊断/生成与排除目录）、目标与构建动作、模型事件与 VFS/Index/树一致。
 - **INF-P1.3 Language/LSP**：trait 与 capabilities 对齐，补 rename/workspace symbols/signature/inlay/semanticTokens/documentHighlight/pull diagnostics/completion resolve；多服务器与多根；server 配置 schema 与设置 UI、健康/重启/退避/日志；增量同步或节流全文。
 - **INF-P1.4 VCS/Diff/History**：VCS 根/映射/多 provider、ChangeList/状态缓存/刷新事件、commit/stage/rollback/history/annotate 能力协商、Diff/Merge 服务与可插拔内容来源、LocalHistory。
@@ -122,3 +122,4 @@
 | 2026-12-18 | INF-P0.5a 任务与就绪 | 完成 | 提交 `206af93`：Project 作用域任务组随 dispose 取消、TaskGroup 父子取消/优先级/并发上限/清理策略、取消唤醒与进度合并节流订阅 + 状态栏任务区/取消按钮、Readiness 订阅/等待/availability 与动作禁用门禁；平台 228 passed + 2 ignored、根包 307 passed = 535 passed |
 | 2026-12-18 | INF-P0.5b ProcessService | 完成 | 提交 `5d21fb9`：统一 `ProcessService`（启动/停止/强杀/超时/环境/工作目录/stdio/编码/事件流/退出原因、原始协议管道、同步 `run_capture`、进程树清理、`CancelToken::on_cancel` 即时取消），LSP/DAP/Run/Test/Terminal/CMake 全部迁移并移除等待线程 sleep 轮询；平台 239 passed + 2 ignored、根包 309 passed = 548 passed，fmt/clippy/check/test 全绿 |
 | 2026-12-18 | INF-P0.5c Notification/Log | 完成 | 提交 `9a77247`：NotificationService（分组/级别/动作/去重/历史/静音/事件流/可替换）、LogService（结构化字段/span/可替换 sink/历史）、DiagnosticBundle 与应用诊断导出、ErrorBoundary；产品通知中心真实面板与事件运行时、全部 UI 通知走服务/静音抑制、`debug_log` 接入统一日志并迁移错误输出；平台 252 passed + 2 ignored、根包 313 passed = 565 passed，fmt/clippy/check/test 全绿；INF-P0 收官 |
+| 2026-12-18 | INF-P1.1a Run 配置与执行框架 | 完成 | 提交 `9b1ddf0`：ConfigurationType/Factory 模板与校验、RunManager 工程持久化/模板/活动选择/执行计划、RunExecutor + ProgramRunner + BeforeRunTask 扩展点、宏/环境变量替换、内置程序类型/本地执行器；产品 RunRuntime 接入规划与设置草稿 type_id；平台 257 passed + 2 ignored、根包 314 passed = 571 passed，fmt/clippy/check/test 全绿 |
