@@ -233,6 +233,18 @@ mod tests {
                 registry.anchor_of(PanelName("notifications")),
                 Some(DockPlacement::Right)
             );
+            // 命令面板与设置入口仍由产品核心共享提供，不依赖 CLion 单元。
+            let show_settings = crate::action::present(
+                crate::action::ActionId::new("ShowSettings"),
+                crate::action::Place::ActionSearch,
+                cx,
+            );
+            assert!(show_settings.visible);
+            assert!(show_settings.enabled);
+            assert!(
+                !crate::action::tree::tree(crate::action::Place::ActionSearch, cx).is_empty(),
+                "命令面板应有共享动作候选"
+            );
         });
 
         // 真实文件夹可打开并进入多标签编辑器：真实项目树双击 README 打开标签，再编辑。

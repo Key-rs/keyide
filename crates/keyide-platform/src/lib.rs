@@ -7,6 +7,7 @@
 
 pub mod application;
 pub mod bus;
+pub mod commands;
 pub mod debugger;
 pub mod diff;
 pub mod disposer;
@@ -29,6 +30,10 @@ pub mod vfs;
 
 pub use application::{
     Application, PROJECT_CLOSED, PROJECT_OPENED, Project, ProjectError, ProjectEvent, ProjectId,
+};
+pub use commands::{
+    COMMAND_EP, CommandAvailability, CommandAvailabilityProvider, CommandContext,
+    CommandContribution, CommandHandler, CommandPlace,
 };
 pub use debugger::{
     Breakpoint, DapClient, DapServer, DebugAdapterConfig, DebugError, DebugEvent, DebugEventStream,

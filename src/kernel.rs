@@ -52,6 +52,7 @@ mod tests {
         AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
         TestAppContext, Window, div, px, size,
     };
+    use keyide_platform::commands::{CommandAvailability, CommandContext, CommandContribution};
     use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
     use keyide_platform::{TaskError, TaskHandle, TaskOutcome};
     use std::cell::{Cell, RefCell};
@@ -130,18 +131,21 @@ mod tests {
             let state = self.state.clone();
             crate::action::contribute_plugin_action(
                 host,
-                crate::action::ActionContribution::new(
+                CommandContribution::new(
                     "Fake.PluginAction",
                     "假插件动作",
                     &[Place::ActionSearch],
-                    move |_window: &mut Window, cx: &mut gpui_kit::App| {
+                    move |ctx: &mut dyn CommandContext| {
                         state.action_calls.set(state.action_calls.get() + 1);
-                        let Some(application) = crate::kernel::application(cx) else {
+                        let tasks = ctx.application().tasks();
+                        let Some(host) = ctx.native_app_mut() else {
                             return;
                         };
-                        let tasks = application.tasks();
+                        let Some(app) = host.downcast_mut::<gpui_kit::App>() else {
+                            return;
+                        };
                         let handle =
-                            tasks.spawn(cx, "fake-plugin-task", |cancel, progress| async move {
+                            tasks.spawn(app, "fake-plugin-task", |cancel, progress| async move {
                                 progress.set_stage("假插件后台任务");
                                 progress.set_progress(1, Some(2));
                                 cancel.check()?;
@@ -157,20 +161,26 @@ mod tests {
             let count_state = self.state.clone();
             crate::action::contribute_plugin_action(
                 host,
-                crate::action::ActionContribution::new(
+                CommandContribution::new(
                     "Fake.CountLines",
                     "假插件：统计文件行数",
                     &[Place::ActionSearch],
-                    move |_window: &mut Window, cx: &mut gpui_kit::App| {
-                        let Some(project) = crate::kernel::project(cx) else {
+                    move |ctx: &mut dyn CommandContext| {
+                        let Some(root) = ctx
+                            .project()
+                            .and_then(|project| project.root().map(std::path::Path::to_path_buf))
+                        else {
                             return;
                         };
-                        let Some(root) = project.root().map(std::path::Path::to_path_buf) else {
+                        let tasks = ctx.application().tasks();
+                        let Some(host) = ctx.native_app_mut() else {
                             return;
                         };
-                        let tasks = project.application().tasks();
+                        let Some(app) = host.downcast_mut::<gpui_kit::App>() else {
+                            return;
+                        };
                         let handle =
-                            tasks.spawn(cx, "统计文件行数", move |cancel, progress| async move {
+                            tasks.spawn(app, "统计文件行数", move |cancel, progress| async move {
                                 use keyide_platform::vfs::{FileKind, LocalFileSystem};
                                 progress.set_stage("统计文件行数");
                                 let mut stack = vec![root];
@@ -204,6 +214,22 @@ mod tests {
                     },
                 ),
             );
+
+            // 平台命令状态契约：产品适配层把 provider 接进 present()。
+            crate::action::contribute_plugin_action(
+                host,
+                CommandContribution::new(
+                    "Fake.Gated",
+                    "假插件受控动作",
+                    &[Place::ActionSearch],
+                    |_ctx| {},
+                )
+                .with_availability(|ctx| CommandAvailability {
+                    visible: ctx.project().is_some(),
+                    enabled: false,
+                    checked: true,
+                }),
+            );
         }
     }
 
@@ -227,6 +253,11 @@ mod tests {
             let presentation = crate::action::present(action_id.clone(), Place::ActionSearch, cx);
             assert!(presentation.visible);
             assert!(presentation.enabled);
+            let gated =
+                crate::action::present(ActionId::new("Fake.Gated"), Place::ActionSearch, cx);
+            assert!(gated.visible);
+            assert!(!gated.enabled, "命令 availability.enabled 应生效");
+            assert!(gated.checked, "命令 availability.checked 应生效");
             let candidates = crate::action::search::candidates(cx);
             assert!(
                 candidates.iter().any(|candidate| candidate.id == action_id),

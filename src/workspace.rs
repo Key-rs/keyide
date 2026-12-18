@@ -22,7 +22,8 @@ use gpui_kit::{
 };
 
 use crate::action::{
-    ActionId, ActionRegistry, InvokePluginAction, expanded_menu::ExpandedMenu, palette,
+    ActionContext, ActionId, ActionRegistry, InvokePluginAction, expanded_menu::ExpandedMenu,
+    palette,
 };
 use crate::chrome;
 use crate::chrome::title_bar::ToggleMainMenu;
@@ -428,17 +429,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// 插件动作入口：按 id 取 `ActionRegistry` 里保存的产品层 handler 执行。
+    /// 插件动作入口：按 id 取平台命令贡献，用产品适配的 `ActionContext` 执行。
     fn on_invoke_plugin_action(
         &mut self,
         action: &InvokePluginAction,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = ActionId::new(action.0.clone());
-        let handler = ActionRegistry::global(cx).plugin_handler(&id);
-        if let Some(handler) = handler {
-            handler(window, cx);
+        let command = ActionRegistry::global(cx).plugin_command(&id);
+        if let Some(command) = command {
+            let mut context = ActionContext::new(cx);
+            command.execute(&mut context);
         }
     }
 

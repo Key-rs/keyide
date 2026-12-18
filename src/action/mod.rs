@@ -15,13 +15,15 @@
 //! `unused_imports`——已删：全仓没有一个读点走模块根（变异探针 P29 单跑 = 编译通过、0 失败），
 //! 而本文件 `:27` 本就是 `pub mod rules;`，`rules::` 全路径随时可达，再出口不加能力只加死代码。
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_kit::{Action, App, Global, ReadGlobal, SharedString, Window};
-use keyide_platform::Application;
-use keyide_platform::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
+use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
+use keyide_platform::commands::{self, CommandAvailability, CommandContext, CommandContribution};
+use keyide_platform::extensions::{ExtensionError, ExtensionPoint};
 use keyide_platform::plugin::PluginHost;
+use keyide_platform::{Application, Project};
 
 pub mod carrier;
 pub mod catalog;
@@ -50,25 +52,9 @@ impl ActionId {
     }
 }
 
-/// 消费者位。内核按位裁可见性，载体之间互不知情——这是"同一内核多个消费者"的支点。
-/// `MainMenu` 走常驻菜单栏，`ActionSearch` 走命令面板，后两位今天没有任何条目声明，
-/// 载体只断言它们算得出空树，真载体在切片 12。
-// 这一处放行只为下面那两个弹层变体：`EditorPopup` 与 `ToolwindowPopup` 没有任何非测试构造点
-// ——`dead_code` 不看 `Debug`/`Clone` derive，而它们只在 `tree.rs` 的测试里被举过，非测试构建
-// 因此报"never constructed"。`MainMenu` 一档有生产读点（`tree()` 与 `carrier::refresh`）。
-// 缝留给切片 12 的两个弹层载体；届时要连同 `tree.rs` 顶部那条一起重数。
-#[allow(dead_code)]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Place {
-    /// 常驻菜单栏与汉堡：顶层 12 组那条路径
-    MainMenu,
-    /// 命令面板 Actions 一档 / Search Everywhere
-    ActionSearch,
-    /// 编辑器右键
-    EditorPopup,
-    /// 面板头部齿轮
-    ToolwindowPopup,
-}
+/// 消费者位由平台命令契约定义（`CommandPlace` 的产品别名）。内核按位裁可见性，载体之间
+/// 互不知情——这是"同一内核多个消费者"的支点。
+pub use keyide_platform::commands::CommandPlace as Place;
 
 /// 条目怎么产出动作值。11·5 的载体层按 `Kind` 决定菜单项是灰的还是可派发的。
 #[derive(Clone)]
@@ -87,7 +73,10 @@ pub enum Kind {
     Stub,
 }
 
-/// 注册表里的一行。构造点：11·2 抄表逐条 `Entry::stub/live/shortcut_only`。
+/// 动态状态提供器：由平台命令贡献的状态契约适配到产品 `App` 上下文。
+pub type EntryAvailability = Rc<dyn Fn(&App) -> CommandAvailability>;
+
+/// 注册表里的一行。构造点：11·2 抄表逐条 `Entry::stub/live/shortcut_only`，以及插件命令适配。
 #[derive(Clone)]
 pub struct Entry {
     pub text: SharedString,
@@ -100,6 +89,7 @@ pub struct Entry {
     pub icon: Option<SharedString>,
     pub places: &'static [Place],
     pub kind: Kind,
+    pub availability: Option<EntryAvailability>,
 }
 
 impl Entry {
@@ -109,6 +99,7 @@ impl Entry {
             icon: None,
             places,
             kind: Kind::Stub,
+            availability: None,
         }
     }
 
@@ -125,6 +116,7 @@ impl Entry {
                 make: Rc::new(make),
                 enabled: Rc::new(|_| true),
             },
+            availability: None,
         }
     }
 
@@ -141,6 +133,12 @@ impl Entry {
             Kind::Stub => false,
             Kind::Live { enabled, .. } => enabled(cx),
         }
+    }
+
+    pub fn availability(&self, cx: &App) -> CommandAvailability {
+        self.availability
+            .as_ref()
+            .map_or(CommandAvailability::ENABLED, |provider| provider(cx))
     }
 }
 
@@ -196,51 +194,73 @@ pub struct Presentation {
     pub text: SharedString,
     pub enabled: bool,
     pub visible: bool,
+    pub checked: bool,
 }
 
-/// 插件动作的产品层执行回调。类型别名收掉 clippy 的复杂类型告警，也是对外契约名。
-pub type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
-
-/// 插件贡献的一条动作：id、文本、可见位集与执行回调。
-///
-/// 回调是产品层形状（`&mut Window, &mut App`），平台内核不认识；插件在 `Plugin::contribute`
-/// 里经 [`contribute_plugin_action`] 写入 [`ACTION_EP`]。
-#[derive(Clone)]
-pub struct ActionContribution {
-    pub id: ActionId,
-    pub text: SharedString,
-    pub places: &'static [Place],
-    pub handler: ActionHandler,
+/// 产品 UI 适配层给平台命令提供执行上下文；GPUI 类型只在这里出现。
+pub struct ActionContext<'a> {
+    app: &'a mut App,
 }
 
-#[allow(dead_code)] // P1 验收（假插件）与后续动作贡献使用；生产内置插件暂未贡献动作。
-impl ActionContribution {
-    pub fn new(
-        id: impl Into<SharedString>,
-        text: impl Into<SharedString>,
-        places: &'static [Place],
-        handler: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        Self {
-            id: ActionId::new(id),
-            text: text.into(),
-            places,
-            handler: Rc::new(handler),
-        }
+impl<'a> ActionContext<'a> {
+    pub fn new(app: &'a mut App) -> Self {
+        Self { app }
     }
 }
 
-/// 产品侧动作扩展点（应用级）：插件可贡献可派发的动作。
-pub const ACTION_EP: ExtensionPoint<ActionContribution> =
-    ExtensionPoint::new("keyide.action", ExtensionArea::Application);
+impl CommandContext for ActionContext<'_> {
+    fn application(&self) -> &Application {
+        crate::kernel::application(self.app).expect("ActionContext 需要已安装的平台内核")
+    }
+
+    fn project(&self) -> Option<&Project> {
+        crate::kernel::project(self.app)
+    }
+
+    fn native_app_mut(&mut self) -> Option<&mut dyn Any> {
+        Some(&mut *self.app)
+    }
+}
+
+struct AppAvailabilityContext<'a> {
+    application: &'a Application,
+    project: Option<&'a Project>,
+}
+
+impl CommandContext for AppAvailabilityContext<'_> {
+    fn application(&self) -> &Application {
+        self.application
+    }
+
+    fn project(&self) -> Option<&Project> {
+        self.project
+    }
+}
+
+fn plugin_availability(contribution: &CommandContribution) -> Option<EntryAvailability> {
+    let provider = contribution.availability.clone()?;
+    Some(Rc::new(move |cx| {
+        let Some(application) = crate::kernel::application(cx) else {
+            return CommandAvailability::ENABLED;
+        };
+        let context = AppAvailabilityContext {
+            application,
+            project: crate::kernel::project(cx),
+        };
+        provider(&context)
+    }))
+}
+
+/// 产品侧动作扩展点：直接复用平台命令契约扩展点，插件经 [`contribute_plugin_action`] 贡献。
+pub const ACTION_EP: ExtensionPoint<CommandContribution> = commands::COMMAND_EP;
 
 pub fn declare_extensions(application: &Application) -> Result<(), ExtensionError> {
-    application.extensions().declare(&ACTION_EP)
+    commands::declare_extensions(application)
 }
 
 #[allow(dead_code)] // P1 验收（假插件）与后续插件动作贡献入口。
-pub fn contribute_plugin_action(host: &mut PluginHost<'_>, contribution: ActionContribution) {
-    host.register_extension(&ACTION_EP, 0, contribution);
+pub fn contribute_plugin_action(host: &mut PluginHost<'_>, contribution: CommandContribution) {
+    commands::contribute(host, contribution);
 }
 
 /// 全局动作表。11·2 在 `app::init` 里 `set_global` 填好的那份，11·5 只读。
@@ -248,7 +268,7 @@ pub fn contribute_plugin_action(host: &mut PluginHost<'_>, contribution: ActionC
 pub struct ActionRegistry {
     entries: HashMap<ActionId, Entry>,
     top_level: Vec<Group>,
-    plugin_handlers: HashMap<ActionId, ActionHandler>,
+    plugin_commands: HashMap<ActionId, CommandContribution>,
 }
 
 impl Global for ActionRegistry {}
@@ -266,12 +286,12 @@ impl ActionRegistry {
         &self.top_level
     }
 
-    pub(crate) fn register_plugin_handler(&mut self, id: ActionId, handler: ActionHandler) {
-        self.plugin_handlers.insert(id, handler);
+    pub(crate) fn register_plugin_command(&mut self, id: ActionId, command: CommandContribution) {
+        self.plugin_commands.insert(id, command);
     }
 
-    pub(crate) fn plugin_handler(&self, id: &ActionId) -> Option<ActionHandler> {
-        self.plugin_handlers.get(id).cloned()
+    pub(crate) fn plugin_command(&self, id: &ActionId) -> Option<CommandContribution> {
+        self.plugin_commands.get(id).cloned()
     }
 
     /// 表里登记了多少条动作。与 `groups()` 成对：`groups()` 数顶层组，这个数条目。
@@ -334,12 +354,17 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation {
             text: SharedString::from(id.as_str()),
             enabled: false,
             visible: false,
+            checked: false,
         },
-        Some(entry) => Presentation {
-            text: entry.text.clone(),
-            enabled: entry.enabled(cx),
-            visible: entry.places.contains(&place),
-        },
+        Some(entry) => {
+            let availability = entry.availability(cx);
+            Presentation {
+                text: entry.text.clone(),
+                enabled: entry.enabled(cx) && availability.enabled,
+                visible: entry.places.contains(&place) && availability.visible,
+                checked: availability.checked,
+            }
+        }
     }
 }
 
@@ -356,24 +381,33 @@ pub fn install(cx: &mut App) {
             failures.push(failure);
         }
     }
-    // 插件贡献的动作：每个 ActionContribution 登记 Live 条目（通用 InvokePluginAction 载体）
-    // 并把产品层 handler 存进表。插件动作不进静态 catalog 的 12 组；命令面板经 tree() 的
-    // 未挂组扫描看到它们。
+    // 插件贡献的平台命令：适配成 Live 条目（通用 InvokePluginAction 载体），状态 provider
+    // 接入动作表。插件动作不进静态 catalog 的 12 组；命令面板经 tree() 的未挂组扫描看到它们。
     if let Some(application) = crate::kernel::application(cx) {
         for entry in application.extensions().items(&ACTION_EP) {
             let contribution = &*entry.value;
-            let id = contribution.id.clone();
-            let text = contribution.text.clone();
-            let places = contribution.places;
-            let action_id = id.as_str().to_string();
+            let id = ActionId::new(contribution.id.clone());
+            let action_id = contribution.id.clone();
             let make = move || {
                 Box::new(InvokePluginAction(SharedString::from(action_id.clone())))
                     as Box<dyn Action>
             };
-            let handler = contribution.handler.clone();
-            match registry.register(id.clone(), Entry::live(text, places, make)) {
+            let adapted = Entry {
+                text: SharedString::from(contribution.text.clone()),
+                icon: contribution
+                    .icon
+                    .as_ref()
+                    .map(|icon| SharedString::from(icon.clone())),
+                places: contribution.places,
+                kind: Kind::Live {
+                    make: Rc::new(make),
+                    enabled: Rc::new(|_| true),
+                },
+                availability: plugin_availability(contribution),
+            };
+            match registry.register(id.clone(), adapted) {
                 Some(failure) => failures.push(failure),
-                None => registry.register_plugin_handler(id, handler),
+                None => registry.register_plugin_command(id, contribution.clone()),
             }
         }
     }
@@ -589,6 +623,7 @@ mod tests {
                         make: Rc::new(|| Box::new(Probe)),
                         enabled: Rc::new(|_| false),
                     },
+                    availability: None,
                 },
             );
         });
