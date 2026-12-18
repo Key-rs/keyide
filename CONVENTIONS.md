@@ -18,10 +18,11 @@
 
 依赖是单向的，任何环形引用直接判定为设计错误：
 
-仓库自 P1 起是 Cargo workspace，两个包：
+仓库自 P1 起是 Cargo workspace，三个包：
 
 - **`crates/keyide-platform/`**（lib `keyide_platform`）：通用 IDE 平台内核。**不得依赖产品 crate、CLion 资产、主题/图标**；依赖 `gpui-kit`、`serde`/`serde_json`、`tree-sitter` 系列（Rust/C/C++，语法层）、`lsp-types`（仅 LSP 内部转换层，不进公开 API）、`futures`、`url`。
-- **根 `keyide`**（bin）：CLion 参考产品外壳，依赖 `keyide-platform`；产品侧平台 Global 适配放在 `src/kernel.rs`。
+- **`crates/keyide-ui/`**（lib `keyide_ui`，INF-P1.5c 起）：通用 UI 平台适配层，依赖 `keyide-platform` 与 `gpui-kit`；承载与具体产品外观无关的 GPUI 宿主适配器，不依赖根包 `keyide`、CLion 令牌/资产。
+- **根 `keyide`**（bin）：CLion 参考产品外壳，依赖 `keyide-platform` 与 `keyide-ui`；产品侧平台 Global 适配放在 `src/kernel.rs`。
 
 ```
 crates/keyide-platform/src/
@@ -33,6 +34,13 @@ crates/keyide-platform/src/
   ├─ bus.rs           Topic<T> / MessageBus / Subscription（typed 发布订阅；drop 退订；publish 快照防重入）
   ├─ paths.rs         resolve_config_dir / config_dir（KEYIDE_CONFIG_DIR > APPDATA/XDG/HOME > .keyide）
   ├─ settings.rs      SettingsStore（<key>.json；key 校验；原子 .tmp+rename；保错误原因）
+  ├─ settings_pages.rs 设置页/Configurable 契约（SettingsField schema 字段/父组/scope/lazy/校验/重置 + SETTINGS_PAGE_EP，INF-P1.5c 自产品上移）
+  ├─ appearance.rs    主题/图标主题扩展点（ThemePackage/IconThemePackage/THEME_PACKAGE_EP/ICON_THEME_PACKAGE_EP，P1.5b）
+  ├─ i18n.rs          国际化契约（MessageBundle/I18N_BUNDLE_EP/I18nService 合并/回退/占位符，P1.5b）
+  ├─ keymap.rs        键位方案契约（KeymapScheme 继承/KeymapBinding/KEYMAP_EP/用户覆盖/冲突/KeymapService，P1.5a）
+  ├─ dialogs.rs       通用对话框契约（DialogService 队列/响应历史/事件流/回调、DialogRequest/DialogContribution/DIALOG_EP，P1.5c）
+  ├─ status_bar.rs    状态栏小组件扩展（StatusBarWidget/StatusBarSide/STATUS_BAR_WIDGET_EP，P1.5c）
+  ├─ tool_windows.rs  工具窗口扩展（中性 ToolWindowDescriptor/Anchor/Extensions/Mode/TOOL_WINDOW_EP，P1.5c）
   ├─ vfs.rs           FileKind/FileType、LocalFileSystem（read_dir 排序/文本校验/写入）、VFS_EVENTS 事件、VfsService（目录读取/刷新/写回发布事件）；平台唯一文件系统边界
   ├─ document.rs      Document（path/name/text/saved_text；脏标记、VFS 保存、重载）与 DocumentError
   ├─ readiness.rs     ReadinessKind/ReadinessState/ReadinessTracker/ReadinessGuard（工程级就绪栈）
@@ -58,9 +66,15 @@ crates/keyide-platform/src/
                        documents.rs（didOpen 缓存/didChange/didClose）、incoming.rs（initialize 响应路由/通知/服务器请求回复）、
                        service.rs（LspLanguageService 实现 LanguageService）、server.rs（子进程 spawn + 三条 dedicated 阻塞 IO 任务 + shutdown/Drop kill）
 
+crates/keyide-ui/src/（INF-P1.5c：与产品外观无关的 UI 宿主适配层）
+  ├─ dialogs.rs       DialogRuntime：订阅平台 DialogService 事件流，在本窗口以 gpui-kit AlertDialog 呈现并回写响应；可注入产品响应回调
+  └─ notifications.rs NotificationRuntime：消费平台 NotificationService 事件流供通知中心/测试查询（自产品迁入，构造接收服务实例）
+
 main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文件夹、application().with_assets(gpui_kit::assets::Assets)、调 app::launch、开窗口。不写业务。
   └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、按活动产品 `profile.plugins` 装载内置+额外插件、Registry 投影）、ProductState 安装、action 注册、keymap、生命周期钩子。生产入口 launch（CLI > KEYIDE_PROJECT_DIR > 上次文件夹 > cwd）；测试/假插件入口 init / init_with_plugins / init_with_folder_in / init_with_folder_in_product（显式配置目录与产品隔离）。
       ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问 + replace_project 切换并 dispose 旧工程；平台库不依赖 GPUI Global）。
+      ├─ dialogs.rs    产品确认对话框入口：open_confirm 打开平台 DialogService 并登记按 DialogId 索引的业务回调，由 keyide-ui DialogRuntime 在 GPUI 上下文执行（仅确认触发）；Workspace/本地历史窗口挂载 DialogRuntime。
+      ├─ notifications.rs 通知入队辅助（push_request/warning/info）与 gpui-kit toast，静音分组抑制；NotificationRuntime 重导出自 keyide-ui。
       ├─ product.rs    P5 产品边界：`ProductProfile { id, display_name, home_title, logo, plugins }`、`CLION`/`MINIMAL` 描述符与 `KEYIDE_PRODUCT=minimal` 选择、`MINIMAL_LOGO` 自绘内联 SVG、`ProductState` Global + `install/current`。
       ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>`、`Entity<LanguageRuntime>`、`Entity<ProjectImportState>` 与 P5 的 `Entity<RunRuntime>`/`Entity<DebugRuntime>`/`Entity<VcsRuntime>`、P6 的 `Entity<TestRuntime>`/`Entity<TerminalRuntime>`，面板 observe 重绘。
       ├─ editor_session.rs 编辑区多标签会话：每标签平台 `Document` + `Entity<EditorState>` + 语言描述符/语法快照/全文版本 + 可选 `Arc<dyn LanguageService>`；`InputEvent::Change` 同步文本/脏/语法快照并触发 didChange；打开时装高亮器、provider 并缓存 didOpen；关闭发 didClose；`apply_diagnostics` 写 `DiagnosticSet`，`jump_to_location` 跨文件定位选区；P6.3 增加 `gutter_marks: Option<GutterDecorationCollection>`、`active_tab_id` 与 `apply_breakpoint_marks`（按 1 基行号映射行内字节范围，移除/清空时 `dispose` 集合）。
@@ -76,9 +90,10 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
       ├─ test_actions.rs P6.1 测试领域动作：`RunTestsAction`（`Ctrl+Shift+F10`，结果进 Run 控制台）。
       ├─ settings_actions.rs 设置领域动作：`ShowSettingsAction`（命令面板/菜单 `ShowSettings` 与 `Ctrl+Alt+S` 直接打开设置窗口）、`ToggleSettingsEntryMenuAction`（标题栏齿轮开关设置入口菜单，P7.4）。
       ├─ settings/      P7 设置窗口（独立模态窗口 + CLion 分类树）：mod.rs（`SettingsView` 状态/窗口选项/`open` 单实例/输入订阅；系统窗口名与自绘标题栏 `设置 - keyide`）、catalog.rs + catalog_ide/build/language/tools.rs（213 静态节点：34 分组 + 176 占位页 + 3 内置页 + `SETTINGS_PAGE_EP` 动态“其他设置”组）、tree.rs（`TreeNode`/`NodeKind`/路径/搜索首命中）、actions.rs（选中/历史/展开/清搜索/侧栏/pin/帮助/应用/校验/Esc）、render.rs + sidebar.rs + chrome.rs（根布局/搜索与树/自绘深色标题栏/顶栏/页脚与 `确定/取消/应用(A)`）、content.rs（总览说明+子页链接/占位页/空态）、forms.rs（原 `pages.rs` 拆出的运行/调试/测试表单与插件页）、icons.rs（CLion 提取图标）、drafts.rs（`TextField`/三草稿：读取工程设置、校验、参数/环境变量解析、保存后刷新基线）、tests.rs + tests_apply.rs（独立窗口/总览/搜索/历史/侧栏/持久化 reload/校验/Esc）。
-      ├─ settings_pages.rs 产品侧设置页扩展点 SETTINGS_PAGE_EP（P1 元数据；设置 UI 后续切片消费）。
+      ├─ settings_pages.rs 设置页调用点：薄重导出平台 `keyide_platform::settings_pages`（Configurable/SettingsField/SETTINGS_PAGE_EP/contribute/pages/declare_extensions；P1.5c 契约与框架已上移）。
+      ├─ settings/plugin_page.rs 插件设置页 schema 字段草稿（Text/Integer/Boolean/Choice、父组）、Apply 事务 raw 写入、校验与 reset 刷新。
       ├─ settings_entry_menu/ P7.4 设置入口菜单：mod.rs（`SettingsEntryMenu` 状态/锚定于标题栏齿轮/键盘上下与 Enter/Esc/外部点击/齿轮切换关闭/焦点恢复/菜单命令与占位通知）、view.rs（CLion 新 UI 列表弹窗度量：Microsoft YaHei UI 12px、200×246 面板、行高 24、选中条左右 8/圆角 4、内容左右 16、图标 16+间距 4、8 项 + 4 分隔线、首项预选 blue-50、快捷键/内联状态 `menu-secondary=gray-80`、`expui` 图标与 16px chevron 子菜单箭头、项 id）、tests.rs（顺序/标签/面板 200×246/行高 24/分隔线/快捷键/状态/箭头/键盘/外部点击关闭/占位通知）。
-      ├─ plugin/        产品侧工具窗口扩展点 TOOL_WINDOW_EP + Registry 投影（平台 ExtensionPoint 的消费者；不认识具体面板）；`PanelFactory = Fn(&mut Window, &mut App)`（P6.4 起携带窗口以便面板构造 gpui-kit `InputState`）。
+      ├─ plugin/        工具窗口投影：读平台 `TOOL_WINDOW_EP` 中性描述 + 按面板名 `panels::factory_for` 挂产品面板工厂（`PanelFactory = Fn(&mut Window, &mut App)`）形成内部 Registry；插件贡献不携带 GPUI 类型，保留 `ToolWindowExtensions` 浮窗/最大化/窗口化能力标记。
       ├─ plugins/       内置插件单元（platform / vcs-github / terminal / cmake / git，实现 keyide_platform::plugin::Plugin）+ BUILTIN_PLUGINS 表（CLion 参考产品）；platform.rs 贡献项目/提交/结构/构建/运行/调试/问题/通知 + P8.4a 数据库/Python 控制台/Rust 占位工具窗（图标从 CLion jar 逐字节提取）；cmake.rs 贡献 `CMakeSystem`（ExternalProjectSystem）+ parser.rs/lexer.rs 轻量 CMakeLists 解析 + 真实 cmake 配置生成 compile_commands（`KEYIDE_CMAKE` 可覆盖命令），`targets` 保留为右竖条普通工具窗（order 4）；git.rs 贡献 `GitVcs`（`git status --porcelain=v1 -b`/`git diff --no-color`，`KEYIDE_GIT` 可覆盖命令）+ Diff 面板（icon None）；minimal.rs 是第二产品的独立单元（真实项目树 + 通知面板，自绘内联竖条图标），不进入 BUILTIN_PLUGINS。
       ├─ theme/         设计令牌层：尺寸与颜色的唯一数值来源，任何层都可以引用它。
       │   ├─ mod.rs      `IdeTheme` 结构 + gpui `Global` + 取值入口 `theme(cx)`、`stripe(cx, window_active)`、`chrome(cx, window_active)`。不认识文件，不认识 view。
