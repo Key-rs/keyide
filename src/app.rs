@@ -288,6 +288,7 @@ fn install_project(
     // 工作区会话：编辑器标签、真实文件树、导入状态与语言服务运行时（产品层 Global，面板 observe 它们）。
     let editor = cx.new(crate::editor_session::EditorSession::new);
     let tree = cx.new(crate::file_tree::FileTreeState::new);
+    let index = cx.new(crate::index_runtime::IndexRuntime::new);
     let import = cx.new(crate::project_import::ProjectImportState::new);
     let run = cx.new(crate::run::RunRuntime::new);
     let debug = cx.new(crate::debug::DebugRuntime::new);
@@ -301,6 +302,7 @@ fn install_project(
         crate::workspace_session::WorkspaceSession {
             editor,
             tree: tree.clone(),
+            index: index.clone(),
             language: language.clone(),
             import: import.clone(),
             run: run.clone(),
@@ -313,6 +315,10 @@ fn install_project(
     if let Some(root) = root_to_scan {
         language.update(cx, |runtime, cx| {
             runtime.set_root(Some(root.to_path_buf()), cx);
+        });
+        // 索引先启动（Indexing），文件树扫描最后挂 Importing，保证打开工程时最新就绪态是导入。
+        index.update(cx, |index, cx| {
+            index.open_project(Some(root.to_path_buf()), &scan_project, cx);
         });
         tree.update(cx, |tree, cx| tree.open_folder(root, &scan_project, cx));
         import.update(cx, |import, cx| {

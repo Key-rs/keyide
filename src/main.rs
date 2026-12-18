@@ -7,6 +7,7 @@ mod debug_log;
 mod dock;
 mod editor_session;
 mod file_tree;
+mod index_runtime;
 mod kernel;
 mod language;
 mod plugin;

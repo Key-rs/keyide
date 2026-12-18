@@ -575,6 +575,11 @@ impl Workspace {
                 runtime.set_root(Some(root.clone()), cx);
             });
         }
+        if let Some(index) = crate::workspace_session::index(cx) {
+            index.update(cx, |index, cx| {
+                index.open_project(Some(root.clone()), &project, cx);
+            });
+        }
         if let Some(tree) = crate::workspace_session::tree(cx) {
             tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
         }

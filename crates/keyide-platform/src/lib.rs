@@ -17,6 +17,7 @@ pub mod execution;
 pub mod extensions;
 pub mod external_system;
 pub mod file_types;
+pub mod index;
 pub mod json_transport;
 pub mod language;
 pub mod paths;
@@ -68,6 +69,13 @@ pub use external_system::{
 };
 pub use file_types::{
     FILE_TYPE_EP, FileTypeDescriptor, FileTypeError, FileTypeId, FileTypeRegistry,
+};
+pub use index::{
+    CacheError, CacheManager, FileIndex, FileIndexEntry, INDEX_CACHE_FILE,
+    INDEX_CACHE_SCHEMA_VERSION, INDEX_EVENTS, INDEX_MAX_FILE_BYTES_KEY, INDEX_SETTINGS_PREFIX,
+    IndexEvent, IndexEventStream, IndexLimits, IndexOrigin, IndexPathTypes, IndexService,
+    IndexSnapshot, IndexStats, IndexStatus, SymbolIndex, SymbolIndexEntry, TextIndex,
+    TextIndexEntry, TextSearchHit,
 };
 pub use plugin::{
     DisabledPlugin, DisabledReason, PLUGIN_DISABLED_SETTING_KEY, Plugin, PluginDependency,

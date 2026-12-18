@@ -242,6 +242,17 @@ impl FileTypeRegistry {
             .collect()
     }
 
+    /// 按匹配优先级升序返回描述符快照；后台线程可沿表扫描并取最后一个命中项。
+    pub fn ordered_descriptors(&self) -> Vec<FileTypeDescriptor> {
+        let inner = self.inner.borrow();
+        let mut entries: Vec<_> = inner.entries.iter().collect();
+        entries.sort_by_key(|entry| (entry.descriptor.priority, entry.seq));
+        entries
+            .into_iter()
+            .map(|entry| entry.descriptor.clone())
+            .collect()
+    }
+
     pub fn descriptor(&self, id: &str) -> Option<FileTypeDescriptor> {
         self.inner
             .borrow()

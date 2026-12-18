@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use futures::channel::mpsc;
+use serde::{Deserialize, Serialize};
 
 /// 语言无关的异步返回值；平台内部用 `futures`，对外不要求调用方认识具体 future 类型。
 pub type LanguageFuture<T> =
@@ -41,7 +42,9 @@ impl fmt::Display for LanguageError {
 impl std::error::Error for LanguageError {}
 
 /// 零基行列位置；`character` 是 UTF-16 码元数（与 LSP 的文本位置口径一致）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct LineColumn {
     pub line: u32,
     pub character: u32,
@@ -53,7 +56,7 @@ impl LineColumn {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TextRange {
     pub start: LineColumn,
     pub end: LineColumn,
@@ -134,7 +137,7 @@ pub struct Location {
 }
 
 /// 语法层大纲 / LSP 文档符号共用的符号分类。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum OutlineKind {
     File,
     Module,

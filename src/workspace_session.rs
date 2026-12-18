@@ -7,6 +7,7 @@ use gpui_kit::{App, Entity, Global};
 use crate::debug::DebugRuntime;
 use crate::editor_session::EditorSession;
 use crate::file_tree::FileTreeState;
+use crate::index_runtime::IndexRuntime;
 use crate::language::runtime::LanguageRuntime;
 use crate::project_import::ProjectImportState;
 use crate::run::RunRuntime;
@@ -17,6 +18,7 @@ use crate::vcs::VcsRuntime;
 pub struct WorkspaceSession {
     pub editor: Entity<EditorSession>,
     pub tree: Entity<FileTreeState>,
+    pub index: Entity<IndexRuntime>,
     pub language: Entity<LanguageRuntime>,
     pub import: Entity<ProjectImportState>,
     pub run: Entity<RunRuntime>,
@@ -40,6 +42,11 @@ pub fn editor(cx: &App) -> Option<Entity<EditorSession>> {
 pub fn tree(cx: &App) -> Option<Entity<FileTreeState>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.tree.clone())
+}
+
+pub fn index(cx: &App) -> Option<Entity<IndexRuntime>> {
+    cx.try_global::<WorkspaceSession>()
+        .map(|session| session.index.clone())
 }
 
 pub fn language(cx: &App) -> Option<Entity<LanguageRuntime>> {

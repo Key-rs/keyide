@@ -17,6 +17,8 @@ use crate::disposer::Disposer;
 use crate::document::DocumentService;
 use crate::extensions::ExtensionRegistry;
 use crate::file_types::FileTypeRegistry;
+use crate::index::{IndexPathTypes, IndexService};
+use crate::language::LanguageRegistry;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
@@ -260,15 +262,36 @@ impl Application {
             .get::<FileTypeRegistry>()
             .map(|registry| (*registry).clone())
             .unwrap_or_else(FileTypeRegistry::builtin);
-        let vfs = VfsService::with_file_types(bus.clone(), file_types);
+        let languages = self
+            .inner
+            .services
+            .get::<LanguageRegistry>()
+            .map(|registry| (*registry).clone())
+            .unwrap_or_else(LanguageRegistry::builtin);
+        let vfs = VfsService::with_file_types(bus.clone(), file_types.clone());
         let documents = DocumentService::new(vfs.clone());
         services.register(documents.clone());
-        services.register(ProjectModel::new(bus.clone()));
+        let model = services.register(ProjectModel::new(bus.clone()));
         let extensions = self.inner.extensions.fork_project();
         let settings_service = self
             .inner
             .settings_service
             .child_with_store(SettingScope::Project, settings.clone());
+        let readiness = ReadinessTracker::new();
+        let tasks = (*self.tasks()).clone();
+        let index = IndexService::new(
+            root.clone(),
+            state_dir.join("index"),
+            tasks,
+            readiness.clone(),
+        )
+        .with_vfs(vfs.clone())
+        .with_settings(settings_service.clone())
+        .with_model(model, &bus)
+        .with_languages(IndexPathTypes::from_registries(&file_types, &languages));
+        services.register(index.clone());
+        let index_for_dispose = index.clone();
+        disposer.register(move || index_for_dispose.dispose());
         let project_inner = Rc::new(ProjectInner {
             id,
             state_dir,
@@ -280,9 +303,10 @@ impl Application {
             bus,
             settings,
             settings_service,
-            readiness: ReadinessTracker::new(),
+            readiness,
             vfs,
             documents,
+            index,
             extensions,
             plugin_report: RefCell::new(None),
         });
@@ -340,6 +364,7 @@ struct ProjectInner {
     readiness: ReadinessTracker,
     vfs: VfsService,
     documents: DocumentService,
+    index: IndexService,
     extensions: ExtensionRegistry,
     plugin_report: RefCell<Option<PluginLoadReport>>,
 }
@@ -378,6 +403,11 @@ impl Project {
     /// 工程级共享文档服务（同一路径在多个编辑器窗口/标签间共享同一 Document）。
     pub fn documents(&self) -> &DocumentService {
         &self.inner.documents
+    }
+
+    /// 工程级索引服务（文件/文本/符号索引、缓存与后台构建）。
+    pub fn index(&self) -> &IndexService {
+        &self.inner.index
     }
 
     pub fn disposer(&self) -> &Rc<Disposer> {

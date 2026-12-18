@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
 
+use serde::{Deserialize, Serialize};
+
 use crate::bus::{MessageBus, Subscription, Topic};
 use crate::file_types::FileTypeRegistry;
 
@@ -24,7 +26,8 @@ pub enum FileKind {
 }
 
 /// 文件类型：内置类型 + 插件通过 `FileTypeRegistry` 注册的自定义类型。
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(into = "String", from = "String")]
 pub enum FileType {
     Rust,
     C,
@@ -81,6 +84,10 @@ impl FileType {
             "unknown" => Self::Unknown,
             other => Self::Custom(other.to_owned()),
         }
+    }
+
+    pub fn from_id_owned(id: String) -> Self {
+        Self::from_id(&id)
     }
 
     /// 稳定的字符串标识，供图标/资源映射与注册表映射使用。
@@ -159,6 +166,18 @@ pub struct FileMetadata {
     pub size: u64,
     pub modified: Option<SystemTime>,
     pub readonly: bool,
+}
+
+impl From<String> for FileType {
+    fn from(value: String) -> Self {
+        Self::from_id_owned(value)
+    }
+}
+
+impl From<FileType> for String {
+    fn from(value: FileType) -> Self {
+        value.id().to_owned()
+    }
 }
 
 impl FileMetadata {
