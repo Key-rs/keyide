@@ -3,19 +3,85 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+pub mod service;
+
+pub use service::{
+    ImportMode, SETTINGS_CHANGED, SettingKey, SettingMetadata, SettingMigration, SettingValidator,
+    SettingsChanged, SettingsExport, SettingsService, SettingsSubscription, SettingsTransaction,
+};
 
 const MAX_KEY_LEN: usize = 128;
 const JSON_SUFFIX: &str = ".json";
 const TEMP_SUFFIX: &str = ".tmp";
 
-/// 设置读写失败的分类，调用方据此区分非法 key、IO 错误和坏 JSON。
+/// 设置层级：读取按 Default ← Application ← Project ← Workspace 合并，后者覆盖前者。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingScope {
+    Application,
+    Project,
+    Workspace,
+}
+
+impl fmt::Display for SettingScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Application => f.write_str("application"),
+            Self::Project => f.write_str("project"),
+            Self::Workspace => f.write_str("workspace"),
+        }
+    }
+}
+
+/// 设置读写失败的分类，调用方据此区分非法 key、IO 错误、坏 JSON、校验与迁移失败。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsError {
-    InvalidKey { key: String },
-    Io { path: PathBuf, message: String },
-    Json { path: PathBuf, message: String },
+    InvalidKey {
+        key: String,
+    },
+    Io {
+        path: PathBuf,
+        message: String,
+    },
+    Json {
+        path: PathBuf,
+        message: String,
+    },
+    DuplicateKey {
+        key: String,
+    },
+    UnknownKey {
+        key: String,
+    },
+    TypeMismatch {
+        key: String,
+    },
+    Validation {
+        key: String,
+        message: String,
+    },
+    MigrationMissing {
+        key: String,
+        from_version: u32,
+        to_version: u32,
+    },
+    MigrationFailed {
+        key: String,
+        from_version: u32,
+        message: String,
+    },
+    FutureVersion {
+        key: String,
+        found: u32,
+        supported: u32,
+    },
+    ScopeUnavailable {
+        key: String,
+        scope: SettingScope,
+    },
 }
 
 impl fmt::Display for SettingsError {
@@ -30,6 +96,34 @@ impl fmt::Display for SettingsError {
             }
             Self::Json { path, message } => {
                 write!(f, "设置文件 JSON 错误 {}: {message}", path.display())
+            }
+            Self::DuplicateKey { key } => write!(f, "设置 key 重复注册: {key}"),
+            Self::UnknownKey { key } => write!(f, "设置 key 未注册: {key}"),
+            Self::TypeMismatch { key } => write!(f, "设置 key 类型不匹配: {key}"),
+            Self::Validation { key, message } => write!(f, "设置校验失败 {key}: {message}"),
+            Self::MigrationMissing {
+                key,
+                from_version,
+                to_version,
+            } => write!(
+                f,
+                "设置 {key} 缺少版本迁移路径: v{from_version} → v{to_version}"
+            ),
+            Self::MigrationFailed {
+                key,
+                from_version,
+                message,
+            } => write!(f, "设置 {key} 从 v{from_version} 迁移失败: {message}"),
+            Self::FutureVersion {
+                key,
+                found,
+                supported,
+            } => write!(
+                f,
+                "设置 {key} 来自更高版本 v{found}，当前只支持到 v{supported}"
+            ),
+            Self::ScopeUnavailable { key, scope } => {
+                write!(f, "设置 {key} 所在的 {scope} 作用域未挂载")
             }
         }
     }
@@ -129,7 +223,7 @@ impl SettingsStore {
     }
 }
 
-fn validate_key(key: &str) -> Result<(), SettingsError> {
+pub(crate) fn validate_key(key: &str) -> Result<(), SettingsError> {
     let invalid = || SettingsError::InvalidKey {
         key: key.to_owned(),
     };

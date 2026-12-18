@@ -68,7 +68,11 @@ pub use project_model::{
     ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind,
 };
 pub use services::ServiceContainer;
-pub use settings::{SettingsError, SettingsStore};
+pub use settings::{
+    ImportMode, SETTINGS_CHANGED, SettingKey, SettingMetadata, SettingMigration, SettingScope,
+    SettingValidator, SettingsChanged, SettingsError, SettingsExport, SettingsService,
+    SettingsStore, SettingsSubscription, SettingsTransaction,
+};
 pub use tasks::{
     CancelToken, Generation, GenerationCounter, ProgressReporter, ProgressSnapshot, TaskError,
     TaskHandle, TaskId, TaskInfo, TaskOutcome, TaskService, TaskStatus,
