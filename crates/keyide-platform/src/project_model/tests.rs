@@ -164,7 +164,9 @@ fn workspace_model_round_trips_and_supports_structured_edits() {
     let mut workspace = WorkspaceModel::new(sample_model(&root))
         .with_origin("cmake")
         .with_compile_commands(Some(root.join("build/compile_commands.json")))
-        .with_warnings(vec!["warning".into()]);
+        .with_warnings(vec!["warning".into()])
+        .with_generated_dirs(vec![root.join("build/generated")])
+        .with_excluded_dirs(vec![root.join("build")]);
     workspace
         .register_toolchain(Toolchain::from_sdk(
             "cmake",

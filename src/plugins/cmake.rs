@@ -17,11 +17,11 @@ use keyide_platform::execution::{
     ProcessConfig, ProcessEncoding, ProcessError, ProcessService, ProcessStdio,
 };
 use keyide_platform::external_system::{
-    self, ExternalProjectSystem, ImportError, ImportRequest, ImportResult,
+    self, ExternalProjectSystem, ImportError, ImportRequest, ImportResult, SyncDiagnostic,
 };
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::project_model::{ProjectModelSnapshot, Sdk};
-use keyide_platform::tasks::CancelToken;
+use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use keyide_platform::vfs::LocalFileSystem;
 
 use crate::dock::panels;
@@ -127,17 +127,51 @@ impl ExternalProjectSystem for CMakeSystem {
         request: &ImportRequest,
         cancel: &CancelToken,
     ) -> Result<ImportResult, ImportError> {
+        self.import_inner(request, cancel, &ProgressReporter::new())
+    }
+
+    fn import_with_progress(
+        &self,
+        request: &ImportRequest,
+        cancel: &CancelToken,
+        progress: &ProgressReporter,
+    ) -> Result<ImportResult, ImportError> {
+        self.import_inner(request, cancel, progress)
+    }
+}
+
+impl CMakeSystem {
+    fn import_inner(
+        &self,
+        request: &ImportRequest,
+        cancel: &CancelToken,
+        progress: &ProgressReporter,
+    ) -> Result<ImportResult, ImportError> {
         if cancel.is_cancelled() {
             return Err(ImportError::Cancelled);
         }
         if !self.can_import(&request.project_root) {
             return Err(ImportError::NotApplicable);
         }
+
+        progress.set_stage("解析 CMake 工程");
+        progress.set_message("解析 CMakeLists.txt");
+        progress.set_progress(1, Some(4));
         let parsed =
             parser::parse_cmake_project(&request.project_root).map_err(ImportError::Failed)?;
         let mut warnings = parsed.warnings;
+        let mut diagnostics: Vec<SyncDiagnostic> = warnings
+            .iter()
+            .map(|warning| SyncDiagnostic::warning("cmake.parse-warning", warning.clone()))
+            .collect();
         let build_dir = request.build_dir();
 
+        if cancel.is_cancelled() {
+            return Err(ImportError::Cancelled);
+        }
+        progress.set_stage("配置 CMake 工程");
+        progress.set_message("运行 cmake 配置");
+        progress.set_progress(2, Some(4));
         let configured = match &self.runner {
             Some(runner) => runner(request, cancel, &self.tool),
             None => run_configure(&self.tool, request, cancel),
@@ -150,32 +184,50 @@ impl ExternalProjectSystem for CMakeSystem {
                 if cancel.is_cancelled() {
                     return Err(ImportError::Cancelled);
                 }
+                progress.set_message("收集编译数据库");
+                progress.set_progress(3, Some(4));
                 let database = build_dir.join("compile_commands.json");
                 if LocalFileSystem.is_file(&database) {
                     compile_commands = Some(database);
                 } else {
-                    warnings.push(format!("cmake 未生成 {}", database.display()));
+                    let message = format!("cmake 未生成 {}", database.display());
+                    diagnostics.push(
+                        SyncDiagnostic::warning("cmake.compile-commands-missing", message.clone())
+                            .with_path(build_dir.clone()),
+                    );
+                    warnings.push(message);
                 }
                 sdk = read_cmake_sdk(&build_dir);
             }
             Err(ImportError::ToolMissing(message)) => {
-                warnings.push(format!(
-                    "{message}；已降级为解析模型，clangd 将退回单文件分析"
-                ));
+                let warning = format!("{message}；已降级为解析模型，clangd 将退回单文件分析");
+                diagnostics.push(
+                    SyncDiagnostic::warning("cmake.tool-missing", warning.clone())
+                        .with_path(build_dir.clone()),
+                );
+                warnings.push(warning);
             }
             Err(error) => return Err(error),
         }
 
-        Ok(ImportResult {
-            system_id: self.id().to_string(),
-            model: ProjectModelSnapshot {
+        progress.set_stage("生成工程模型");
+        progress.set_message("写入工程模型");
+        progress.set_progress(4, Some(4));
+        let mut result = ImportResult::new(
+            self.id(),
+            ProjectModelSnapshot {
                 modules: parsed.modules,
                 libraries: Vec::new(),
                 sdk,
             },
-            compile_commands,
-            warnings,
-        })
+        )
+        .with_compile_commands(compile_commands)
+        .with_warnings(warnings)
+        .with_diagnostics(diagnostics)
+        .with_excluded_dirs(vec![build_dir.clone()]);
+        // 构建目录同时作为生成目录：存在产物/生成头文件时由同步服务纳入工作区模型。
+        result.generated_dirs = vec![build_dir];
+        Ok(result)
     }
 }
 

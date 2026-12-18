@@ -80,8 +80,9 @@ pub use extensions::{
     ExtensionRegistry,
 };
 pub use external_system::{
-    EXTERNAL_SYSTEM_EP, ExternalProjectSystem, ExternalSystemContribution, ImportError,
-    ImportOptions, ImportRequest, ImportResult,
+    EXTERNAL_SYNC_CHANGED, EXTERNAL_SYSTEM_EP, ExternalProjectSystem, ExternalSystemContribution,
+    ExternalSystemService, ImportError, ImportOptions, ImportRequest, ImportResult, SyncDiagnostic,
+    SyncDiagnosticSeverity, SyncError, SyncEventStream, SyncSnapshot, SyncStatus,
 };
 pub use file_types::{
     FILE_TYPE_EP, FileTypeDescriptor, FileTypeError, FileTypeId, FileTypeRegistry,

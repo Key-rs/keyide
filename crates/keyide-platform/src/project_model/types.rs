@@ -383,6 +383,12 @@ pub struct WorkspaceModel {
     pub compile_commands: Option<PathBuf>,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// 构建系统声明的生成目录（持久化，供索引/树/语言运行时消费）。
+    #[serde(default)]
+    pub generated_dirs: Vec<PathBuf>,
+    /// 构建系统声明的排除目录（持久化；索引按此过滤）。
+    #[serde(default)]
+    pub excluded_dirs: Vec<PathBuf>,
     #[serde(default)]
     pub toolchains: ToolchainRegistry,
 }
@@ -411,6 +417,16 @@ impl WorkspaceModel {
 
     pub fn with_warnings(mut self, warnings: Vec<String>) -> Self {
         self.warnings = warnings;
+        self
+    }
+
+    pub fn with_generated_dirs(mut self, dirs: Vec<PathBuf>) -> Self {
+        self.generated_dirs = dirs;
+        self
+    }
+
+    pub fn with_excluded_dirs(mut self, dirs: Vec<PathBuf>) -> Self {
+        self.excluded_dirs = dirs;
         self
     }
 

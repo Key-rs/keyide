@@ -1,18 +1,17 @@
-//! 产品侧构建导入编排（P4）：工程打开时检测 External System，后台导入并写回工程模型。
+//! 产品侧构建导入编排（P4）：工程打开时检测 External System，消费平台同步服务并写回工程模型。
 //!
-//! 导入期间持工程级 `ReadinessKind::Importing`；成功后写入 `ProjectModel` 服务、刷新
-//! Project 树分组并通知语言运行时使用编译数据库；失败/取消降级回文件夹视图。
+//! 同步状态机/任务/进度/取消/重试/诊断由 `keyide_platform::external_system` 的 Project 服务
+//! 承担；本模块只把同步快照映射成 UI 状态，并把成功/失败结果同步给 Project 树与语言运行时。
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::Context;
+use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
 use keyide_platform::external_system::{
-    self, ExternalProjectSystem, ImportOptions, ImportRequest, ImportResult,
+    self, ImportOptions, SyncDiagnostic, SyncSnapshot, SyncStatus,
 };
-use keyide_platform::project_model::{ProjectModelSnapshot, Toolchain, WorkspaceModel};
-use keyide_platform::readiness::{ReadinessGuard, ReadinessKind};
-use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
+use keyide_platform::project_model::ProjectModelSnapshot;
+use keyide_platform::tasks::ProgressSnapshot;
 
 /// 工程级导入选项在 Project settings 中的 key。
 pub const IMPORT_OPTIONS_KEY: &str = "external.import.options";
@@ -32,6 +31,10 @@ pub enum ImportStatus {
         system: String,
         message: String,
     },
+    Cancelled {
+        system: String,
+        message: String,
+    },
 }
 
 pub struct ProjectImportState {
@@ -39,8 +42,12 @@ pub struct ProjectImportState {
     status: ImportStatus,
     model: ProjectModelSnapshot,
     compile_commands: Option<PathBuf>,
-    generation: u64,
-    _task: Option<TaskHandle<ImportResult>>,
+    diagnostics: Vec<SyncDiagnostic>,
+    generated_dirs: Vec<PathBuf>,
+    excluded_dirs: Vec<PathBuf>,
+    progress: ProgressSnapshot,
+    retryable: bool,
+    _sync_task: Option<Task<()>>,
 }
 
 impl ProjectImportState {
@@ -50,8 +57,12 @@ impl ProjectImportState {
             status: ImportStatus::Idle,
             model: ProjectModelSnapshot::default(),
             compile_commands: None,
-            generation: 0,
-            _task: None,
+            diagnostics: Vec::new(),
+            generated_dirs: Vec::new(),
+            excluded_dirs: Vec::new(),
+            progress: ProgressSnapshot::default(),
+            retryable: false,
+            _sync_task: None,
         }
     }
 
@@ -71,7 +82,27 @@ impl ProjectImportState {
         self.compile_commands.as_deref()
     }
 
-    /// 工程打开/切换时调用：重置状态并在检测到外部系统后启动后台导入。
+    pub fn diagnostics(&self) -> &[SyncDiagnostic] {
+        &self.diagnostics
+    }
+
+    pub fn generated_dirs(&self) -> &[PathBuf] {
+        &self.generated_dirs
+    }
+
+    pub fn excluded_dirs(&self) -> &[PathBuf] {
+        &self.excluded_dirs
+    }
+
+    pub fn progress(&self) -> &ProgressSnapshot {
+        &self.progress
+    }
+
+    pub fn can_retry(&self) -> bool {
+        self.retryable
+    }
+
+    /// 工程打开/切换时调用：恢复持久化模型、订阅同步事件，并在检测到外部系统后启动同步。
     pub fn open_project(
         &mut self,
         root: Option<PathBuf>,
@@ -82,12 +113,23 @@ impl ProjectImportState {
         self.status = ImportStatus::Idle;
         self.model = ProjectModelSnapshot::default();
         self.compile_commands = None;
-        self.generation = self.generation.wrapping_add(1);
-        self._task = None;
+        self.diagnostics.clear();
+        self.generated_dirs.clear();
+        self.excluded_dirs.clear();
+        self.progress = ProgressSnapshot::default();
+        self.retryable = false;
+        self._sync_task = None;
 
         let workspace = project.model().workspace();
         self.model = workspace.snapshot.clone();
         self.compile_commands = workspace.compile_commands.clone();
+        self.generated_dirs = workspace.generated_dirs.clone();
+        self.excluded_dirs = workspace.excluded_dirs.clone();
+        self.diagnostics = workspace
+            .warnings
+            .iter()
+            .map(|warning| SyncDiagnostic::warning("workspace.warning", warning.clone()))
+            .collect();
         if !self.model.is_empty() || !workspace.toolchains.toolchains.is_empty() {
             self.status = ImportStatus::Ready {
                 system: workspace
@@ -111,30 +153,71 @@ impl ProjectImportState {
                 runtime.set_compile_commands_dir(database_dir, cx);
             });
         }
+
+        let mut events = project.external_sync().event_stream();
+        self._sync_task = Some(cx.spawn(async move |weak, cx| {
+            while let Some(snapshot) = events.next().await {
+                if weak
+                    .update(cx, |state, cx| {
+                        state.apply_sync_snapshot(snapshot, cx);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+
         let Some(root) = self.root.clone() else {
             cx.notify();
             return;
         };
-        if let Some(system) = external_system::detect(project.application(), &root) {
-            self.start_import(root, system, project, cx);
+        if external_system::detect(project.application(), &root).is_some() {
+            self.start_sync(project, cx);
         } else {
             cx.notify();
         }
     }
 
-    /// 用当前工程设置重新导入（设置变更或手动刷新入口）。
+    /// 用当前工程设置重新导入（新 generation，重新检测外部系统）。
     #[allow(dead_code)]
     pub fn reimport(&mut self, project: &Project, cx: &mut Context<Self>) {
         let Some(root) = self.root.clone() else {
             return;
         };
-        let Some(system) = external_system::detect(project.application(), &root) else {
+        if external_system::detect(project.application(), &root).is_none() {
             cx.notify();
             return;
-        };
-        self.generation = self.generation.wrapping_add(1);
-        self._task = None;
-        self.start_import(root, system, project, cx);
+        }
+        self.start_sync(project, cx);
+    }
+
+    /// 重试上次失败/取消的同步（沿用系统与选项，attempt 递增）。
+    #[allow(dead_code)]
+    pub fn retry(&mut self, project: &Project, cx: &mut Context<Self>) -> Result<(), String> {
+        let service = project.external_sync();
+        match service.retry(cx) {
+            Ok(_) => {
+                self.apply_sync_snapshot(service.state(), cx);
+                cx.notify();
+                Ok(())
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    /// 取消进行中的同步；状态先进入 Cancelling，任务取消完成后变为 Cancelled。
+    #[allow(dead_code)]
+    pub fn cancel(&mut self, project: &Project, cx: &mut Context<Self>) -> bool {
+        let service = project.external_sync();
+        if service.cancel() {
+            self.apply_sync_snapshot(service.state(), cx);
+            cx.notify();
+            true
+        } else {
+            false
+        }
     }
 
     /// 保存工程级导入选项并触发重新导入。
@@ -151,129 +234,107 @@ impl ProjectImportState {
         Ok(())
     }
 
-    fn start_import(
-        &mut self,
-        root: PathBuf,
-        system: std::sync::Arc<dyn ExternalProjectSystem>,
-        project: &Project,
-        cx: &mut Context<Self>,
-    ) {
-        let system_name = system.display_name().to_string();
+    fn start_sync(&mut self, project: &Project, cx: &mut Context<Self>) {
+        let service = project.external_sync();
         let options = load_import_options(project);
-        self.status = ImportStatus::Running {
-            system: system_name.clone(),
-        };
-        self.model = ProjectModelSnapshot::default();
-        self.compile_commands = None;
+        match service.start(cx, options) {
+            Ok(_) => {
+                self.apply_sync_snapshot(service.state(), cx);
+                cx.notify();
+            }
+            Err(error) => {
+                let logs = project.application().logs();
+                let _ = logs.warn_with_fields(
+                    "build.import",
+                    "启动外部构建系统同步失败",
+                    [("error", error.to_string())],
+                );
+                cx.notify();
+            }
+        }
+    }
 
-        let generation = self.generation;
-        let guard = project.readiness().begin(ReadinessKind::Importing);
-        let request = ImportRequest::new(root, options);
-        let tasks = project.tasks();
-        let project_for_model = project.clone();
-        let weak = cx.weak_entity();
-        let closure_system = system.clone();
+    fn apply_sync_snapshot(&mut self, snapshot: SyncSnapshot, cx: &mut Context<Self>) {
+        let system_name = snapshot
+            .system_name
+            .clone()
+            .or_else(|| snapshot.system_id.clone())
+            .unwrap_or_else(|| "外部构建系统".to_string());
+        self.progress = snapshot.progress.clone();
+        self.diagnostics = snapshot.diagnostics.clone();
+        self.generated_dirs = snapshot.generated_dirs.clone();
+        self.excluded_dirs = snapshot.excluded_dirs.clone();
+        self.retryable = matches!(snapshot.status, SyncStatus::Failed | SyncStatus::Cancelled)
+            && snapshot.system_id.is_some();
 
-        let handle = tasks.spawn_with_completion(
-            cx,
-            "导入构建工程",
-            move |cancel, progress| {
-                progress.set_stage("导入构建工程");
-                let system = closure_system.clone();
-                async move {
-                    if cancel.is_cancelled() {
-                        return Err(TaskError::Cancelled);
-                    }
-                    system
-                        .import(&request, &cancel)
-                        .map_err(|error| match error {
-                            external_system::ImportError::Cancelled => TaskError::Cancelled,
-                            other => TaskError::Failed(other.to_string()),
-                        })
+        match snapshot.status {
+            SyncStatus::Idle => {
+                self.status = ImportStatus::Idle;
+            }
+            SyncStatus::Running | SyncStatus::Cancelling => {
+                self.status = ImportStatus::Running {
+                    system: system_name,
+                };
+                self.model = ProjectModelSnapshot::default();
+                self.compile_commands = None;
+            }
+            SyncStatus::Succeeded => {
+                let (model, compile_commands) = crate::kernel::project(cx)
+                    .map(|project| {
+                        let workspace = project.model().workspace();
+                        (workspace.snapshot, workspace.compile_commands)
+                    })
+                    .unwrap_or_else(|| (self.model.clone(), snapshot.compile_commands.clone()));
+                self.model = model.clone();
+                self.compile_commands = compile_commands.clone();
+                self.status = ImportStatus::Ready {
+                    system: system_name,
+                    warnings: snapshot.warnings(),
+                };
+                if let Some(tree) = crate::workspace_session::tree(cx) {
+                    tree.update(cx, |tree, cx| tree.set_project_model(model, cx));
                 }
-            },
-            move |app, result, outcome| {
-                let completion_guard: ReadinessGuard = guard;
-                drop(completion_guard);
-                let result = result.cloned();
-                let outcome = outcome.clone();
-                let _ = weak.update(app, |state, cx| {
-                    if state.generation != generation {
-                        return;
-                    }
-                    match result {
-                        Some(import_result) => apply_success(
-                            state,
-                            &project_for_model,
-                            &system_name,
-                            import_result,
-                            cx,
-                        ),
-                        None => {
-                            apply_failure(state, &project_for_model, &system_name, &outcome, cx)
-                        }
-                    }
-                    cx.notify();
-                });
-            },
-        );
-        self._task = Some(handle);
-        cx.notify();
+                if let Some(language) = crate::workspace_session::language(cx) {
+                    let database_dir = compile_commands
+                        .as_deref()
+                        .and_then(Path::parent)
+                        .map(Path::to_path_buf);
+                    language.update(cx, |runtime, cx| {
+                        runtime.set_compile_commands_dir(database_dir, cx);
+                    });
+                }
+            }
+            SyncStatus::Failed => {
+                let message = snapshot
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "导入失败".to_string());
+                self.model = ProjectModelSnapshot::default();
+                self.compile_commands = None;
+                self.status = ImportStatus::Failed {
+                    system: system_name,
+                    message,
+                };
+                clear_model_consumers(cx);
+            }
+            SyncStatus::Cancelled => {
+                let message = snapshot
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "导入已取消".to_string());
+                self.model = ProjectModelSnapshot::default();
+                self.compile_commands = None;
+                self.status = ImportStatus::Cancelled {
+                    system: system_name,
+                    message,
+                };
+                clear_model_consumers(cx);
+            }
+        }
     }
 }
 
-fn apply_success(
-    state: &mut ProjectImportState,
-    project: &Project,
-    system_name: &str,
-    result: ImportResult,
-    cx: &mut Context<ProjectImportState>,
-) {
-    let snapshot = result.model;
-    let mut workspace = WorkspaceModel::new(snapshot.clone())
-        .with_origin(system_name)
-        .with_compile_commands(result.compile_commands.clone())
-        .with_warnings(result.warnings.clone());
-    if let Some(sdk) = &snapshot.sdk {
-        workspace.upsert_toolchain(Toolchain::from_sdk(system_name, sdk));
-        let _ = workspace.set_active_toolchain(Some(system_name));
-    }
-    project.model().replace_workspace(workspace);
-    if let Some(tree) = crate::workspace_session::tree(cx) {
-        let next = snapshot.clone();
-        tree.update(cx, |tree, cx| tree.set_project_model(next, cx));
-    }
-    if let Some(language) = crate::workspace_session::language(cx) {
-        let database_dir = result
-            .compile_commands
-            .as_deref()
-            .and_then(Path::parent)
-            .map(Path::to_path_buf);
-        language.update(cx, |runtime, cx| {
-            runtime.set_compile_commands_dir(database_dir, cx);
-        });
-    }
-    state.model = snapshot;
-    state.compile_commands = result.compile_commands;
-    state.status = ImportStatus::Ready {
-        system: system_name.to_string(),
-        warnings: result.warnings,
-    };
-}
-
-fn apply_failure(
-    state: &mut ProjectImportState,
-    project: &Project,
-    system_name: &str,
-    outcome: &TaskOutcome,
-    cx: &mut Context<ProjectImportState>,
-) {
-    let message = match outcome {
-        TaskOutcome::Failed(message) => message.clone(),
-        TaskOutcome::Cancelled => "导入已取消".to_string(),
-        TaskOutcome::Done => "导入失败".to_string(),
-    };
-    project.model().clear();
+fn clear_model_consumers(cx: &mut Context<ProjectImportState>) {
     if let Some(tree) = crate::workspace_session::tree(cx) {
         tree.update(cx, |tree, cx| {
             tree.set_project_model(ProjectModelSnapshot::default(), cx);
@@ -282,22 +343,6 @@ fn apply_failure(
     if let Some(language) = crate::workspace_session::language(cx) {
         language.update(cx, |runtime, cx| runtime.set_compile_commands_dir(None, cx));
     }
-    state.model = ProjectModelSnapshot::default();
-    state.compile_commands = None;
-    state.status = ImportStatus::Failed {
-        system: system_name.to_string(),
-        message: message.clone(),
-    };
-    let application = project.application();
-    let logs = application.logs();
-    let notifications = application.notifications();
-    let boundary = keyide_platform::diagnostics::ErrorBoundary::new(
-        logs.as_ref(),
-        notifications.as_ref(),
-        "构建导入",
-    )
-    .with_group(keyide_platform::notifications::BUILD_GROUP);
-    let _ = boundary.report("import", format!("[{system_name}] {message}"));
 }
 
 pub(crate) fn load_import_options(project: &Project) -> ImportOptions {
@@ -317,12 +362,14 @@ pub(crate) fn load_import_options(project: &Project) -> ImportOptions {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, TestAppContext};
     use keyide_platform::Application;
     use keyide_platform::SourceRootKind;
+    use keyide_platform::external_system::SyncDiagnosticSeverity;
     use keyide_platform::external_system::{
         self, ExternalProjectSystem, ImportError, ImportOptions, ImportRequest, ImportResult,
     };
@@ -330,12 +377,13 @@ mod tests {
     use keyide_platform::project_model::{
         ContentRoot, Module, ModuleKind, ProjectModel, SourceRoot,
     };
+    use keyide_platform::readiness::ReadinessKind;
     use keyide_platform::tasks::CancelToken;
 
     use super::*;
 
     struct FakeSystem {
-        fail: bool,
+        fail_remaining: AtomicUsize,
         log: Arc<Mutex<Vec<ImportOptions>>>,
     }
 
@@ -361,7 +409,8 @@ mod tests {
                 return Err(ImportError::Cancelled);
             }
             self.log.lock().unwrap().push(request.options.clone());
-            if self.fail {
+            if self.fail_remaining.load(Ordering::SeqCst) > 0 {
+                self.fail_remaining.fetch_sub(1, Ordering::SeqCst);
                 return Err(ImportError::Failed("fake import failed".into()));
             }
             let root = &request.project_root;
@@ -382,6 +431,12 @@ mod tests {
                 },
                 compile_commands: Some(request.build_dir().join("compile_commands.json")),
                 warnings: vec!["fake warning".into()],
+                diagnostics: vec![keyide_platform::external_system::SyncDiagnostic::warning(
+                    "fake-import.warning",
+                    "fake warning",
+                )],
+                generated_dirs: vec![request.build_dir()],
+                excluded_dirs: vec![request.build_dir()],
             })
         }
     }
@@ -417,7 +472,7 @@ mod tests {
         let log = Arc::new(Mutex::new(Vec::new()));
         let plugin = FakeImportPlugin {
             system: Arc::new(FakeSystem {
-                fail,
+                fail_remaining: AtomicUsize::new(usize::from(fail)),
                 log: log.clone(),
             }),
         };
@@ -617,6 +672,8 @@ mod tests {
             Some(root.join("build/compile_commands.json"))
         );
         assert_eq!(workspace.warnings, vec!["fake warning".to_string()]);
+        assert_eq!(workspace.generated_dirs, vec![root.join("build")]);
+        assert_eq!(workspace.excluded_dirs, vec![root.join("build")]);
         assert!(
             workspace
                 .snapshot
@@ -636,6 +693,14 @@ mod tests {
         assert_eq!(
             reopened.model().workspace().origin.as_deref(),
             Some("Fake Import")
+        );
+        assert_eq!(
+            reopened.model().workspace().generated_dirs,
+            vec![root.join("build")]
+        );
+        assert_eq!(
+            reopened.model().workspace().excluded_dirs,
+            vec![root.join("build")]
         );
         cx.read(|cx| {
             let tree = crate::workspace_session::tree(cx).expect("树状态");
@@ -703,6 +768,130 @@ mod tests {
             );
         });
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui_kit::test]
+    fn failed_sync_retry_succeeds_and_targets_shows_diagnostics(cx: &mut TestAppContext) {
+        let (base, root) = temp_project("retry");
+        std::fs::write(root.join("keyide.fake-import"), "1").expect("写检测标记");
+        let config = base.join("config");
+        let (plugin, log) = fake_plugin(true);
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[&plugin]).expect("初始化并导入");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let import_entity =
+            cx.update(|cx| crate::workspace_session::import(cx).expect("导入状态实体"));
+        assert!(project.readiness().is_ready());
+        cx.read(|cx| {
+            let state = import_entity.read(cx);
+            assert!(matches!(state.status(), ImportStatus::Failed { .. }));
+            assert!(state.can_retry());
+            assert!(
+                state
+                    .diagnostics()
+                    .iter()
+                    .any(|diag| diag.severity == SyncDiagnosticSeverity::Error)
+            );
+            assert!(state.generated_dirs().is_empty());
+        });
+
+        let window =
+            crate::dock::test_harness::open_existing(cx, &[crate::plugin::PanelName("targets")]);
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find(("targets-notice", 0usize)).is_some());
+            assert!(
+                window.try_find(("target-row", 0usize)).is_some(),
+                "失败时应渲染结构化错误诊断行"
+            );
+        })
+        .expect("窗口更新");
+
+        cx.update(|cx| {
+            import_entity
+                .update(cx, |state, cx| state.retry(&project, cx))
+                .expect("重试成功");
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let state = import_entity.read(cx);
+            assert!(matches!(
+                state.status(),
+                ImportStatus::Ready { system, .. } if system == "Fake Import"
+            ));
+            assert!(!state.can_retry());
+            assert_eq!(state.diagnostics().len(), 1);
+            assert_eq!(state.generated_dirs(), &[root.join("build")]);
+            assert_eq!(state.excluded_dirs(), &[root.join("build")]);
+            assert_eq!(state.model().modules[0].id, "fake_target");
+            let tree = crate::workspace_session::tree(cx).expect("树状态");
+            assert!(
+                tree.read(cx)
+                    .visible_rows()
+                    .iter()
+                    .any(|row| row.module.as_deref() == Some("fake_target"))
+            );
+        });
+        let workspace = project.model().workspace();
+        assert_eq!(workspace.generated_dirs, vec![root.join("build")]);
+        assert_eq!(workspace.excluded_dirs, vec![root.join("build")]);
+        assert_eq!(log.lock().unwrap().len(), 2);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[gpui_kit::test]
+    fn cancelled_sync_maps_to_cancelled_status_and_can_retry(cx: &mut TestAppContext) {
+        let (base, root) = temp_project("cancel");
+        std::fs::write(root.join("keyide.fake-import"), "1").expect("写检测标记");
+        let config = base.join("config");
+        let (plugin, _log) = fake_plugin(false);
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[&plugin]).expect("初始化并导入");
+        });
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let import_entity =
+            cx.update(|cx| crate::workspace_session::import(cx).expect("导入状态实体"));
+        cx.update(|cx| {
+            let cancelled = import_entity.update(cx, |state, cx| state.cancel(&project, cx));
+            assert!(cancelled, "进行中的导入应可取消");
+        });
+        cx.run_until_parked();
+        assert!(project.readiness().is_ready());
+        cx.read(|cx| {
+            let state = import_entity.read(cx);
+            assert!(matches!(
+                state.status(),
+                ImportStatus::Cancelled { system, message }
+                    if system == "Fake Import" && message.contains("取消")
+            ));
+            assert!(state.can_retry());
+            assert!(state.model().is_empty());
+            assert_eq!(state.compile_commands(), None);
+            let tree = crate::workspace_session::tree(cx).expect("树状态");
+            assert!(
+                tree.read(cx)
+                    .visible_rows()
+                    .iter()
+                    .all(|row| row.module.is_none())
+            );
+        });
+        cx.update(|cx| {
+            import_entity
+                .update(cx, |state, cx| state.retry(&project, cx))
+                .expect("取消后重试");
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let state = import_entity.read(cx);
+            assert!(matches!(
+                state.status(),
+                ImportStatus::Ready { system, .. } if system == "Fake Import"
+            ));
+            assert_eq!(state.model().modules[0].id, "fake_target");
+        });
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[gpui_kit::test]

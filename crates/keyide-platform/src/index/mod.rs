@@ -933,7 +933,14 @@ impl IndexServiceInner {
 
     fn refresh_excluded(&self) {
         if let Some(model) = self.model.borrow().as_ref() {
-            *self.excluded.borrow_mut() = collect_excluded(&model.snapshot());
+            let workspace = model.workspace();
+            let mut excluded = collect_excluded(&workspace.snapshot);
+            for path in &workspace.excluded_dirs {
+                if !excluded.contains(path) {
+                    excluded.push(path.clone());
+                }
+            }
+            *self.excluded.borrow_mut() = excluded;
         }
     }
 

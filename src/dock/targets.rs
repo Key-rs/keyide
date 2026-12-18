@@ -10,6 +10,8 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, px,
 };
 
+use keyide_platform::external_system::{SyncDiagnostic, SyncDiagnosticSeverity};
+
 use crate::plugin::PanelFacts;
 use crate::project_import::{ImportStatus, ProjectImportState};
 use crate::theme::{self, Tree};
@@ -53,16 +55,48 @@ impl TargetsPanel {
                 Vec::new(),
             ),
             ImportStatus::Running { system } => {
-                (Some(format!("正在导入 {system} 工程…")), Vec::new())
+                let progress = state.progress();
+                let detail = progress.message.clone().or_else(|| progress.stage.clone());
+                let mut rows = Vec::new();
+                if let Some(detail) = detail {
+                    rows.push(DisplayRow {
+                        label: "进度".to_string(),
+                        detail: Some(detail),
+                    });
+                }
+                (Some(format!("正在导入 {system} 工程…")), rows)
             }
-            ImportStatus::Failed { system, message } => (
-                Some(format!("导入失败（{system}）")),
-                vec![DisplayRow {
-                    label: message.clone(),
-                    detail: None,
-                }],
-            ),
-            ImportStatus::Ready { system, warnings } => {
+            ImportStatus::Failed { system, message } => {
+                let mut rows = diagnostic_rows(state, state.root());
+                if rows.is_empty() {
+                    rows.push(DisplayRow {
+                        label: message.clone(),
+                        detail: None,
+                    });
+                }
+                let notice = if state.can_retry() {
+                    format!("导入失败（{system}），可重试")
+                } else {
+                    format!("导入失败（{system}）")
+                };
+                (Some(notice), rows)
+            }
+            ImportStatus::Cancelled { system, message } => {
+                let mut rows = diagnostic_rows(state, state.root());
+                if rows.is_empty() {
+                    rows.push(DisplayRow {
+                        label: message.clone(),
+                        detail: None,
+                    });
+                }
+                let notice = if state.can_retry() {
+                    format!("导入已取消（{system}），可重试")
+                } else {
+                    format!("导入已取消（{system}）")
+                };
+                (Some(notice), rows)
+            }
+            ImportStatus::Ready { system, .. } => {
                 let mut rows = Vec::new();
                 let database = state
                     .compile_commands()
@@ -76,10 +110,17 @@ impl TargetsPanel {
                     label: "编译数据库".to_string(),
                     detail: Some(database),
                 });
-                for warning in warnings {
+                rows.extend(diagnostic_rows(state, state.root()));
+                for dir in state.generated_dirs() {
                     rows.push(DisplayRow {
-                        label: "警告".to_string(),
-                        detail: Some(warning.clone()),
+                        label: "生成目录".to_string(),
+                        detail: Some(short_path(state.root(), dir)),
+                    });
+                }
+                for dir in state.excluded_dirs() {
+                    rows.push(DisplayRow {
+                        label: "排除目录".to_string(),
+                        detail: Some(short_path(state.root(), dir)),
                     });
                 }
                 for module in &state.model().modules {
@@ -180,6 +221,30 @@ impl Render for TargetsPanel {
             .flex_col()
             .pt(tree.insets.top)
             .children(children)
+    }
+}
+
+fn diagnostic_rows(state: &ProjectImportState, root: Option<&std::path::Path>) -> Vec<DisplayRow> {
+    state
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic_row(diagnostic, root))
+        .collect()
+}
+
+fn diagnostic_row(diagnostic: &SyncDiagnostic, root: Option<&std::path::Path>) -> DisplayRow {
+    let label = match diagnostic.severity {
+        SyncDiagnosticSeverity::Error => "错误",
+        SyncDiagnosticSeverity::Warning => "警告",
+        SyncDiagnosticSeverity::Info => "信息",
+    };
+    let detail = match &diagnostic.path {
+        Some(path) => format!("{}（{}）", diagnostic.message, short_path(root, path)),
+        None => diagnostic.message.clone(),
+    };
+    DisplayRow {
+        label: label.to_string(),
+        detail: Some(detail),
     }
 }
 

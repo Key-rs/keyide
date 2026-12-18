@@ -3,6 +3,8 @@
 //! 平台核心只认识本模块的中性类型与 `EXTERNAL_SYSTEM_EP`；具体构建系统由插件贡献
 //! `ExternalProjectSystem` 实现。导入在后台任务中执行，实现须 `Send + Sync`。
 
+mod service;
+
 #[cfg(test)]
 mod tests;
 
@@ -16,7 +18,12 @@ use crate::application::Application;
 use crate::extensions::{ExtensionArea, ExtensionPoint};
 use crate::plugin::PluginHost;
 use crate::project_model::ProjectModelSnapshot;
-use crate::tasks::CancelToken;
+use crate::tasks::{CancelToken, ProgressReporter};
+
+pub use service::{
+    EXTERNAL_SYNC_CHANGED, ExternalSystemService, SyncError, SyncEventStream, SyncSnapshot,
+    SyncStatus,
+};
 
 /// 外部构建系统贡献扩展点（Application 级；按 `(order, 注册序)` 排序）。
 pub const EXTERNAL_SYSTEM_EP: ExtensionPoint<ExternalSystemContribution> =
@@ -66,14 +73,118 @@ impl ImportRequest {
     }
 }
 
+/// 同步诊断级别。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncDiagnosticSeverity {
+    Info,
+    Warning,
+    Error,
+}
+
+impl SyncDiagnosticSeverity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warning => "warning",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// 外部构建系统同步产出的结构化诊断（警告/错误/信息，可带路径与稳定 code）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncDiagnostic {
+    pub severity: SyncDiagnosticSeverity,
+    pub code: String,
+    pub message: String,
+    #[serde(default)]
+    pub path: Option<PathBuf>,
+}
+
+impl SyncDiagnostic {
+    pub fn info(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            severity: SyncDiagnosticSeverity::Info,
+            code: code.into(),
+            message: message.into(),
+            path: None,
+        }
+    }
+
+    pub fn warning(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            severity: SyncDiagnosticSeverity::Warning,
+            code: code.into(),
+            message: message.into(),
+            path: None,
+        }
+    }
+
+    pub fn error(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            severity: SyncDiagnosticSeverity::Error,
+            code: code.into(),
+            message: message.into(),
+            path: None,
+        }
+    }
+
+    pub fn with_path(mut self, path: impl Into<PathBuf>) -> Self {
+        self.path = Some(path.into());
+        self
+    }
+}
+
 /// 导入产出的工程模型与构建数据库位置。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImportResult {
     pub system_id: String,
     pub model: ProjectModelSnapshot,
     /// `compile_commands.json` 文件路径；未生成（如工具缺失）为 `None`。
     pub compile_commands: Option<PathBuf>,
     pub warnings: Vec<String>,
+    /// 结构化诊断（警告/错误/信息）；同步服务会把它并入状态与持久化警告。
+    pub diagnostics: Vec<SyncDiagnostic>,
+    /// 构建生成目录（同步服务纳入工作区模型，并匹配内容根生成源码根）。
+    pub generated_dirs: Vec<PathBuf>,
+    /// 需要从索引/语言分析排除的目录（同步服务写入模型/工作区并驱动索引失效）。
+    pub excluded_dirs: Vec<PathBuf>,
+}
+
+impl ImportResult {
+    pub fn new(system_id: impl Into<String>, model: ProjectModelSnapshot) -> Self {
+        Self {
+            system_id: system_id.into(),
+            model,
+            ..Self::default()
+        }
+    }
+
+    pub fn with_compile_commands(mut self, path: Option<PathBuf>) -> Self {
+        self.compile_commands = path;
+        self
+    }
+
+    pub fn with_warnings(mut self, warnings: Vec<String>) -> Self {
+        self.warnings = warnings;
+        self
+    }
+
+    pub fn with_diagnostics(mut self, diagnostics: Vec<SyncDiagnostic>) -> Self {
+        self.diagnostics = diagnostics;
+        self
+    }
+
+    pub fn with_generated_dirs(mut self, dirs: Vec<PathBuf>) -> Self {
+        self.generated_dirs = dirs;
+        self
+    }
+
+    pub fn with_excluded_dirs(mut self, dirs: Vec<PathBuf>) -> Self {
+        self.excluded_dirs = dirs;
+        self
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +209,9 @@ impl fmt::Display for ImportError {
 impl std::error::Error for ImportError {}
 
 /// 外部构建系统适配器：检测工程、在后台导入并产出平台工程模型。
+///
+/// 同步服务调用 [`ExternalProjectSystem::import_with_progress`]；实现可覆盖它以上报阶段
+/// 与进度（例如 CMake 解析/配置各阶段），缺省退回同步的 [`ExternalProjectSystem::import`]。
 pub trait ExternalProjectSystem: Send + Sync {
     fn id(&self) -> &'static str;
     fn display_name(&self) -> &'static str;
@@ -107,6 +221,16 @@ pub trait ExternalProjectSystem: Send + Sync {
         request: &ImportRequest,
         cancel: &CancelToken,
     ) -> Result<ImportResult, ImportError>;
+
+    fn import_with_progress(
+        &self,
+        request: &ImportRequest,
+        cancel: &CancelToken,
+        progress: &ProgressReporter,
+    ) -> Result<ImportResult, ImportError> {
+        let _ = progress;
+        self.import(request, cancel)
+    }
 }
 
 /// 扩展点值：包一层 `Arc`，既能按 `(order, 注册序)` 排序，也能克隆进后台任务。
