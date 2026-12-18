@@ -1,7 +1,7 @@
 # keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
 
 日期：2026-12-18
-状态：施工中（`INF-P0.1`、`INF-P0.2`、`INF-P0.3` 已完成，下一步 `INF-P0.4a` Index/Cache 核心）
+状态：施工中（`INF-P0.1`、`INF-P0.2`、`INF-P0.3`、`INF-P0.4a` 已完成，下一步 `INF-P0.4b` 搜索与 contributor）
 依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
 范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
 
@@ -79,7 +79,7 @@
 
 ### INF-P0.4 索引 / 搜索 / 缓存
 
-- **P0.4a Index/Cache 核心**：`IndexService`/`CacheManager`（文件/文本/符号索引 trait、后台构建、增量失效、取消、磁盘缓存 schema 版本、重建/清理、进度接入 Readiness）；以 VFS/ProjectModel/Settings 事件驱动失效。
+- **P0.4a Index/Cache 核心（已完成）**：平台 `index` 模块提供 `IndexService`/`CacheManager`、`IndexSnapshot` 与 `FileIndex`/`TextIndex`/`SymbolIndex` trait；`IndexPathTypes` 将 FileType/Language 注册表拍平为可跨线程规则，后台经 `TaskService` + `ProgressReporter` 全量构建文件条目、词项位置（UTF-16 行列）与 Tree-sitter 符号，超限文件/长行/二进制自动降级；`IndexLimits` 的 `index.max-file-bytes` 以 Project 作用域 typed setting 注册并支持校验；VFS 文件级事件走增量失效，目录事件/ProjectModel/Settings（`index.*`）走全量失效；新任务替换即取消旧句柄，完成按 generation 校验丢弃陈旧结果；构建/同步期间持有 `ReadinessKind::Indexing`；`CacheManager` 使用带 `schema_version` 与根路径校验的 JSON 信封原子读写，版本不兼容/损坏自动清理重建，支持 rebuild/flush/cancel/reset/clear_cache/persist_cache；`Project::index()` 注册服务，产品 `IndexRuntime`（`WorkspaceSession`）在打开/切换工程时启动索引并监听 `IndexEventStream`，120ms 防抖后 `flush`。完成记录：提交 `d659926`，平台测试 206 + 根包 300 = 506 passed。
 - **P0.4b 搜索与 contributor**：`SearchScope`、文件/文本搜索 API；`SearchEverywhereContributor` EP（Actions/Files/Text/Settings 先接入）；统一查询/高亮/动作/取消/空态结果模型，命令面板复用。
 - **P0.4c 符号与规模**：Tree-sitter 大纲 + LSP workspace symbols 进入符号索引；10k–100k 文件基准；Watcher/模型变更一致性测试。
 - 验收：大型临时工程可按名/全文/符号搜索并跳转；索引不阻塞 UI、可取消/重建；插件可贡献新搜索类别。
@@ -116,3 +116,4 @@
 | 2026-12-18 | INF-P0.3b FileTypeRegistry 与语言映射 | 完成 | 提交 `800dc18`：可扩展 FileType 描述符/优先级/图标/glob、`FILE_TYPE_EP`、`FileType::Custom`、VFS 经注册表分类、LanguageRegistry 双向映射、产品语言/文件树/编辑器图标接线；平台 192 + 根包 294 = 486 passed |
 | 2026-12-18 | INF-P0.3c DocumentService | 完成 | 提交 `9a52ba2`：路径共享文档句柄、版本化文档事件、BOM/换行保持、冲突策略与强制覆盖、大文件/二进制/只读保护、全局未保存查询、`Project::documents()` 与 EditorSession/Workspace 接线；平台 197 + 根包 295 = 492 passed |
 | 2026-12-18 | INF-P0.3d 编辑会话后台化 | 完成 | 提交 `a7585b2`：DocumentEventStream 驱动语法/LSP 同步、后台 Tree-sitter + 取消/版本丢弃、高亮器动态快照、大文件/长行预算、LSP 增量同步与 120ms 防抖；平台 199 + 根包 298 = 497 passed |
+| 2026-12-18 | INF-P0.4a Index/Cache 核心 | 完成 | 提交 `d659926`：FileIndex/TextIndex/SymbolIndex trait 与 IndexSnapshot、后台全量构建 + 增量同步 + 取消/generation 丢弃、Readiness/进度、VFS/ProjectModel/Settings 失效驱动、schema 版本缓存、产品 IndexRuntime 120ms 防抖与工程切换；平台 206 + 根包 300 = 506 passed |
