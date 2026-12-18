@@ -374,6 +374,36 @@ fn location_link(location: Location) -> anyhow::Result<lsp::LocationLink> {
     })
 }
 
+/// 补全菜单打开前的 resolve 预取上限：gpui-kit 的 `CompletionProvider` 没有“选中项解析”
+/// 回调，因此对缺少文档/详情且带 `data` 的前若干项预取 `completionItem/resolve`，
+/// 使编辑器补全弹层能直接显示服务器补全的文档。
+const COMPLETION_RESOLVE_PREFETCH_LIMIT: usize = 16;
+
+async fn resolve_completion_items(
+    service: &Arc<dyn LanguageService>,
+    items: Vec<CompletionItem>,
+) -> Vec<CompletionItem> {
+    if !service.capabilities().completion_resolve {
+        return items;
+    }
+    let mut out = Vec::with_capacity(items.len());
+    let mut resolved_count = 0usize;
+    for item in items {
+        let needs_resolve =
+            item.data.is_some() && (item.documentation.is_none() || item.detail.is_none());
+        if needs_resolve && resolved_count < COMPLETION_RESOLVE_PREFETCH_LIMIT {
+            resolved_count += 1;
+            match service.resolve_completion(item.clone()).await {
+                Ok(resolved) => out.push(resolved),
+                Err(_) => out.push(item),
+            }
+        } else {
+            out.push(item);
+        }
+    }
+    out
+}
+
 pub(crate) struct LspCompletionProvider {
     service: Arc<dyn LanguageService>,
     path: PathBuf,
@@ -396,8 +426,10 @@ impl CompletionProvider for LspCompletionProvider {
                 .and_then(|text| text.chars().next()),
         };
         let future = self.service.completion(&self.path, position, context);
+        let service = self.service.clone();
         cx.foreground_executor().spawn(async move {
             let items = future.await.map_err(|err| anyhow!("{err}"))?;
+            let items = resolve_completion_items(&service, items).await;
             Ok(lsp::CompletionResponse::Array(
                 items.into_iter().map(completion_item).collect(),
             ))
@@ -780,6 +812,139 @@ mod tests {
             keyide_platform::language::file_uri_to_path(link.target_uri.as_str()),
             Some(path)
         );
+    }
+
+    #[gpui_kit::test]
+    fn completion_provider_prefetches_resolve_documentation_for_items_with_data(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{
+            AnyWindowHandle, AppContext as _, Context, IntoElement, Render, Window, div, px, size,
+        };
+        use keyide_platform::language::{LanguageCapabilities, LanguageFuture};
+        use std::sync::Mutex;
+
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        struct ResolveService {
+            calls: Arc<Mutex<Vec<String>>>,
+        }
+        impl LanguageService for ResolveService {
+            fn capabilities(&self) -> LanguageCapabilities {
+                LanguageCapabilities {
+                    completion: true,
+                    completion_resolve: true,
+                    ..Default::default()
+                }
+            }
+
+            fn completion(
+                &self,
+                _path: &Path,
+                _position: LineColumn,
+                _context: CompletionContext,
+            ) -> LanguageFuture<Vec<CompletionItem>> {
+                Box::pin(async move {
+                    Ok(vec![
+                        CompletionItem {
+                            label: "foo".into(),
+                            detail: None,
+                            documentation: None,
+                            kind: CompletionKind::Function,
+                            insert_text: "foo()".into(),
+                            replace: None,
+                            sort_text: None,
+                            filter_text: None,
+                            data: Some("{\"resolve\":true}".into()),
+                        },
+                        CompletionItem {
+                            label: "bar".into(),
+                            detail: Some("fn()".into()),
+                            documentation: Some("已有文档".into()),
+                            kind: CompletionKind::Function,
+                            insert_text: "bar()".into(),
+                            replace: None,
+                            sort_text: None,
+                            filter_text: None,
+                            data: Some("{\"resolve\":false}".into()),
+                        },
+                        CompletionItem {
+                            label: "baz".into(),
+                            detail: None,
+                            documentation: None,
+                            kind: CompletionKind::Variable,
+                            insert_text: "baz".into(),
+                            replace: None,
+                            sort_text: None,
+                            filter_text: None,
+                            data: None,
+                        },
+                    ])
+                })
+            }
+
+            fn resolve_completion(
+                &self,
+                mut item: CompletionItem,
+            ) -> LanguageFuture<CompletionItem> {
+                self.calls.lock().unwrap().push(item.label.clone());
+                Box::pin(async move {
+                    item.detail = Some("resolved detail".into());
+                    item.documentation = Some(format!("resolved docs for {}", item.label));
+                    Ok(item)
+                })
+            }
+        }
+
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let provider = LspCompletionProvider {
+            service: Arc::new(ResolveService {
+                calls: Arc::clone(&calls),
+            }),
+            path: PathBuf::from("D:/demo/main.rs"),
+        };
+        let window: AnyWindowHandle = cx.open_window(size(px(400.), px(300.)), |_, _| Host).into();
+        let task = cx
+            .update_window(window, |_, window, cx| {
+                provider.completions(
+                    &Rope::from("fo"),
+                    2,
+                    lsp::CompletionContext {
+                        trigger_kind: lsp::CompletionTriggerKind::INVOKED,
+                        trigger_character: None,
+                    },
+                    window,
+                    cx,
+                )
+            })
+            .expect("窗口更新");
+        let response = cx
+            .foreground_executor()
+            .block_test(task)
+            .expect("completion 响应");
+        let lsp::CompletionResponse::Array(items) = response else {
+            panic!("应返回数组补全");
+        };
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].label, "foo");
+        assert_eq!(
+            items[0].documentation,
+            Some(lsp::Documentation::String(
+                "resolved docs for foo".to_string()
+            ))
+        );
+        assert_eq!(items[0].detail.as_deref(), Some("resolved detail"));
+        assert_eq!(
+            items[1].documentation,
+            Some(lsp::Documentation::String("已有文档".to_string())),
+            "已有文档的项不应发 resolve"
+        );
+        assert!(items[2].documentation.is_none());
+        assert_eq!(calls.lock().unwrap().as_slice(), ["foo"]);
     }
 
     #[test]

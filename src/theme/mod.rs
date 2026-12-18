@@ -154,6 +154,7 @@ pub fn blend_colors_in_rgb(background: Hsla, foreground: Hsla, value: f32) -> Hs
 pub fn apply_editor_surface(cx: &mut App) {
     let caret_row_bg = editor(cx).caret_row_bg;
     let code_text = editor(cx).code_text;
+    let surface = settings(cx).clone();
     // 编辑区底色由 dock 圆角组容器承担，编辑器自身透明才能露出圆角与根渐变。
     let panel_bg = Hsla::transparent_black();
     gpui_kit::component::Theme::update(cx, |theme| {
@@ -162,6 +163,23 @@ pub fn apply_editor_surface(cx: &mut App) {
         style.editor_gutter_background = Some(panel_bg);
         style.editor_active_line = Some(caret_row_bg);
         style.editor_foreground = Some(code_text);
+        // 把编辑区补全/悬停/代码动作弹层对齐 CLion Islands 弹出面：
+        // Popup.background = gray-30、Popup.borderColor = gray-40、选中条 blue-50、链接 blue-100。
+        theme.colors.popover = surface.menu_bg;
+        theme.colors.popover_foreground = surface.text;
+        theme.colors.border = surface.menu_border;
+        theme.colors.foreground = surface.text;
+        theme.colors.muted_foreground = surface.text_muted;
+        theme.colors.list = surface.menu_bg;
+        theme.colors.list_active = surface.row_selected_bg;
+        theme.colors.list_hover = surface.row_hover_bg;
+        theme.colors.accent = surface.row_selected_bg;
+        theme.colors.accent_foreground = surface.text;
+        theme.colors.blue = surface.link;
+        theme.colors.link = surface.link;
+        theme.colors.link_hover = surface.link_hover;
+        theme.colors.selection = surface.row_selected_bg;
+        theme.colors.caret = surface.link;
     });
 }
 

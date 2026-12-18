@@ -1,5 +1,6 @@
 //! 产品侧语言层适配：语言注册表查询、平台语法快照 → gpui-kit 高亮器、LSP 运行时/提供者。
 
+pub(crate) mod edits;
 pub mod highlighter;
 pub mod providers;
 pub mod runtime;

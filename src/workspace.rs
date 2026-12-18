@@ -485,6 +485,47 @@ impl Workspace {
         palette::Palette::open(&self.palette, window, cx);
     }
 
+    /// `Shift+F6`：对活动编辑器光标处符号启动重命名弹层。
+    fn on_rename_symbol(
+        &mut self,
+        _: &crate::editor_actions::RenameSymbolAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = crate::workspace_session::editor(cx) else {
+            return;
+        };
+        editor.update(cx, |session, cx| {
+            session.begin_rename(window, cx);
+        });
+    }
+
+    /// `Ctrl+P`：请求并显示当前光标处的参数信息。
+    fn on_show_parameter_info(
+        &mut self,
+        _: &crate::editor_actions::ShowParameterInfoAction,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = crate::workspace_session::editor(cx) else {
+            return;
+        };
+        editor.update(cx, |session, cx| session.request_signature_help(cx));
+    }
+
+    /// `Ctrl+Shift+F7`：在文件中高亮当前符号的全部用法。
+    fn on_highlight_usages(
+        &mut self,
+        _: &crate::editor_actions::HighlightUsagesInFileAction,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = crate::workspace_session::editor(cx) else {
+            return;
+        };
+        editor.update(cx, |session, cx| session.request_document_highlights(cx));
+    }
+
     /// `文件 → 打开(O)…`：弹出原生文件夹选择器，选中后切换工程根目录。
     fn on_open_folder(
         &mut self,
@@ -943,6 +984,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_hide_tool_window))
             .on_action(cx.listener(Self::on_reset_tool_window_layout))
             .on_action(cx.listener(Self::on_goto_action))
+            .on_action(cx.listener(Self::on_rename_symbol))
+            .on_action(cx.listener(Self::on_show_parameter_info))
+            .on_action(cx.listener(Self::on_highlight_usages))
             .on_action(cx.listener(Self::on_open_folder))
             .on_action(cx.listener(Self::on_save_all))
             .on_action(cx.listener(Self::on_run_active))

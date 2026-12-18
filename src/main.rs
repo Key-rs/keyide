@@ -7,6 +7,7 @@ mod debug;
 mod debug_actions;
 mod debug_log;
 mod dock;
+mod editor_actions;
 mod editor_session;
 mod file_tree;
 mod index_runtime;

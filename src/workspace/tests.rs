@@ -381,3 +381,176 @@ fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut
     });
     std::fs::remove_dir_all(&base).ok();
 }
+
+#[gpui_kit::test]
+fn editor_lsp_actions_dispatch_through_workspace(cx: &mut TestAppContext) {
+    use keyide_platform::language::{
+        DocumentHighlight, DocumentHighlightKind, LanguageCapabilities, LanguageFuture,
+        LanguageService, LineColumn, ParameterInformation, SignatureHelp, SignatureInformation,
+        TextRange, WorkspaceEdit,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct ActionLanguageService {
+        signature_calls: Arc<AtomicUsize>,
+        highlight_calls: Arc<AtomicUsize>,
+    }
+    impl LanguageService for ActionLanguageService {
+        fn capabilities(&self) -> LanguageCapabilities {
+            LanguageCapabilities {
+                signature_help: true,
+                document_highlights: true,
+                rename: true,
+                ..Default::default()
+            }
+        }
+        fn signature_help(
+            &self,
+            _path: &std::path::Path,
+            _position: LineColumn,
+        ) -> LanguageFuture<Option<SignatureHelp>> {
+            self.signature_calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move {
+                Ok(Some(SignatureHelp {
+                    signatures: vec![SignatureInformation {
+                        label: "fn add(left: i32, right: i32) -> i32".into(),
+                        documentation: Some("两数相加".into()),
+                        parameters: vec![
+                            ParameterInformation {
+                                label: "left: i32".into(),
+                                documentation: None,
+                            },
+                            ParameterInformation {
+                                label: "right: i32".into(),
+                                documentation: None,
+                            },
+                        ],
+                    }],
+                    active_signature: Some(0),
+                    active_parameter: Some(0),
+                }))
+            })
+        }
+        fn document_highlights(
+            &self,
+            _path: &std::path::Path,
+            _position: LineColumn,
+        ) -> LanguageFuture<Vec<DocumentHighlight>> {
+            self.highlight_calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move {
+                Ok(vec![DocumentHighlight {
+                    range: TextRange::new(LineColumn::new(0, 3), LineColumn::new(0, 6)),
+                    kind: DocumentHighlightKind::Read,
+                }])
+            })
+        }
+        fn rename(
+            &self,
+            _path: &std::path::Path,
+            _position: LineColumn,
+            _new_name: &str,
+        ) -> LanguageFuture<WorkspaceEdit> {
+            Box::pin(async move {
+                Ok(WorkspaceEdit {
+                    changes: Vec::new(),
+                })
+            })
+        }
+    }
+
+    let (handle, _view, base) = open_fresh_workspace(cx, "lsp-actions");
+    let root = base.join("project");
+    let file = root.join("main.rs");
+    let text = "fn add(left: i32, right: i32) -> i32 { left + right }\nfn main() { add(1, 2); }\n";
+    std::fs::write(&file, text).expect("写 main.rs");
+    let vfs = cx.update(|cx| crate::kernel::project(cx).expect("工程").vfs().clone());
+    let session = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
+    let signature_calls = Arc::new(AtomicUsize::new(0));
+    let highlight_calls = Arc::new(AtomicUsize::new(0));
+    let service: Arc<dyn keyide_platform::language::LanguageService> =
+        Arc::new(ActionLanguageService {
+            signature_calls: Arc::clone(&signature_calls),
+            highlight_calls: Arc::clone(&highlight_calls),
+        });
+    cx.update_window(handle, |_, window, cx| {
+        session.update(cx, |session, cx| {
+            session
+                .open_file(&file, &vfs, window, cx)
+                .expect("打开 main.rs");
+            assert!(session.attach_language_service_for_test(&file, "rust", service));
+            let editor = session.active_tab().unwrap().editor().clone();
+            let offset = text.find("add(1").unwrap() + 4;
+            editor.update(cx, |state, cx| state.set_selected_range(offset..offset, cx));
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    // `Ctrl+P` / `ShowParameterInfoAction` → 参数弹层状态。
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_action(Box::new(crate::editor_actions::ShowParameterInfoAction), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let view = session
+            .read(cx)
+            .signature_help_view()
+            .expect("参数信息应已显示");
+        assert_eq!(view.help.signatures.len(), 1);
+        assert_eq!(signature_calls.load(Ordering::SeqCst), 1);
+    });
+
+    // `Ctrl+Shift+F7` / `HighlightUsagesInFileAction` → 文档高亮装饰。
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_action(
+            Box::new(crate::editor_actions::HighlightUsagesInFileAction),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert_eq!(highlight_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            session.read(cx).document_highlight_ranges(&file, cx),
+            vec![3..6]
+        );
+    });
+
+    // `Shift+F6` / `RenameSymbolAction` → prepare 后打开锚定重命名弹层。
+    cx.update_window(handle, |_, window, cx| {
+        let editor = session.read(cx).active_tab().unwrap().editor().clone();
+        let offset = text.find("add(1").unwrap() + 1;
+        editor.update(cx, |state, cx| state.set_selected_range(offset..offset, cx));
+        window.dispatch_action(Box::new(crate::editor_actions::RenameSymbolAction), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let prompt = session
+            .read(cx)
+            .rename_prompt_view()
+            .expect("重命名弹层应已打开");
+        assert_eq!(prompt.original_name, "add");
+    });
+    cx.update_window(handle, |_, window, cx| {
+        session.update(cx, |session, cx| session.cancel_rename(window, cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| assert!(session.read(cx).rename_prompt_view().is_none()));
+    std::fs::remove_dir_all(&base).ok();
+}

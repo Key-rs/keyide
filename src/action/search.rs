@@ -413,8 +413,8 @@ mod tests {
         //   与裁定 R4 同源），⇒ 叶子 id 20 条（`ExportToHTML` 进、`FileExportGroup` 不进，
         //   `unverified:整组待抄` 10 个占位组共用但按 id 去重只算 1 条）；另加 9 条
         //   `Activate*ToolWindow`（`views::entries` 按 `plugin::Registry` 现算）。
-        //   `shortcut_only` 共三条——kit 的 `ClosePanel`/`ToggleZoom` 与 12·2 的
-        //   `GotoAction`（"查找操作"）——位集全空，不进候选。
+        //   `shortcut_only` 共六条——kit 的 `ClosePanel`/`ToggleZoom`、12·2 的
+        //   `GotoAction`（"查找操作"）与 P1.3c 的三条编辑器交互动作——位集全空，不进候选。
         //   ⇒ 20 + 9 = 29。
         cx.update(crate::app::init);
         cx.read(|cx| {

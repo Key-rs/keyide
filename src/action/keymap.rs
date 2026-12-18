@@ -61,6 +61,19 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "f12",
             action: "GoToDefinition",
         },
+        // INF-P1.3c：编辑器 LSP 交互（CLion 默认键位：Shift+F6 / Ctrl+P / Ctrl+Shift+F7）。
+        Binding {
+            keystrokes: "shift-f6",
+            action: "RenameSymbolAction",
+        },
+        Binding {
+            keystrokes: "ctrl-p",
+            action: "ShowParameterInfoAction",
+        },
+        Binding {
+            keystrokes: "ctrl-shift-f7",
+            action: "HighlightUsagesInFileAction",
+        },
         // 运行/停止（P5）：标题栏绿色按钮与 Ctrl+F2 停止共用动作。
         Binding {
             keystrokes: "shift-f10",
@@ -225,8 +238,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_exactly_those_twenty_slots() {
-        // 这条钉的是**表本身**：二十行键串到动作 id 的映射逐字比一遍。
+    fn the_table_is_exactly_those_twenty_three_slots() {
+        // 这条钉的是**表本身**：二十三行键串到动作 id 的映射逐字比一遍。
         // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
         // 表缩水成五行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
         let got: Vec<(&str, &str)> = bindings()
@@ -244,6 +257,9 @@ mod tests {
                 ("ctrl-shift-a", "GotoAction"),
                 ("ctrl-s", "SaveAll"),
                 ("f12", "GoToDefinition"),
+                ("shift-f6", "RenameSymbolAction"),
+                ("ctrl-p", "ShowParameterInfoAction"),
+                ("ctrl-shift-f7", "HighlightUsagesInFileAction"),
                 ("shift-f10", "RunActiveConfigAction"),
                 ("ctrl-f2", "StopActiveRunAction"),
                 ("shift-f9", "DebugActiveAction"),
@@ -289,6 +305,15 @@ mod tests {
         assert_eq!(shortcut_text("GotoAction"), Some("Ctrl+Shift+A".into()));
         assert_eq!(shortcut_text("SaveAll"), Some("Ctrl+S".into()));
         assert_eq!(shortcut_text("GoToDefinition"), Some("F12".into()));
+        assert_eq!(shortcut_text("RenameSymbolAction"), Some("Shift+F6".into()));
+        assert_eq!(
+            shortcut_text("ShowParameterInfoAction"),
+            Some("Ctrl+P".into())
+        );
+        assert_eq!(
+            shortcut_text("HighlightUsagesInFileAction"),
+            Some("Ctrl+Shift+F7".into())
+        );
         assert_eq!(shortcut_text("NoSuchAction"), None, "没绑键的动作不出提示");
     }
 

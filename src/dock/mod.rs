@@ -9,6 +9,7 @@ pub mod debug;
 pub mod diff;
 pub mod dnd;
 pub mod editor;
+pub(crate) mod editor_popups;
 pub mod layout;
 pub mod locator;
 pub mod notifications;

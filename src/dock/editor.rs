@@ -14,9 +14,10 @@ use gpui_kit::component::input::{Editor as KitEditor, EditorState, GutterStyle};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::{
     App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, Image,
-    ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
-    Window, div, img, px, relative,
+    ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
+    MouseUpEvent, ParentElement as _, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    img, px, relative,
 };
 use keyide_platform::vfs::FileType;
 
@@ -128,6 +129,45 @@ impl EditorPanel {
             });
         }
     }
+
+    /// Esc 优先关闭编辑器 LSP 弹层（重命名 / 参数信息），否则交回编辑器处理。
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key != "escape" {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        let handled = session.update(cx, |session, cx| {
+            if session.has_rename_prompt() {
+                session.cancel_rename(window, cx);
+                true
+            } else if session.has_signature_help() {
+                session.hide_signature_help(cx);
+                true
+            } else {
+                false
+            }
+        });
+        if handled {
+            cx.stop_propagation();
+        }
+    }
+
+    /// 方向/翻页键移动光标后刷新文档高亮，并收起参数信息弹层。
+    fn on_key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(
+            event.keystroke.key.as_str(),
+            "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+        ) {
+            return;
+        }
+        if let Some(session) = self.session.clone() {
+            session.update(cx, |session, cx| {
+                session.on_editor_caret_navigated(true, cx);
+            });
+        }
+    }
 }
 
 impl EventEmitter<PanelEvent> for EditorPanel {}
@@ -194,6 +234,8 @@ impl Render for EditorPanel {
             .size_full()
             .flex()
             .flex_col()
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_key_up(cx.listener(Self::on_key_up))
             .child(strip(
                 &editor,
                 header.panel_background,
@@ -202,7 +244,13 @@ impl Render for EditorPanel {
                 &tabs,
                 self.session.clone(),
             ))
-            .child(content(&editor, &kit, active_editor))
+            .child(content(
+                &editor,
+                &kit,
+                active_editor,
+                self.session.clone(),
+                cx,
+            ))
     }
 }
 
@@ -424,6 +472,8 @@ fn content(
     editor: &Editor,
     kit: &gpui_kit::component::Theme,
     active_editor: Option<Entity<EditorState>>,
+    session: Option<Entity<EditorSession>>,
+    cx: &mut Context<EditorPanel>,
 ) -> impl IntoElement {
     let mut container = div()
         .id(CONTENT_ID)
@@ -432,6 +482,31 @@ fn content(
         .w_full()
         .overflow_hidden()
         .test_support();
+    if let Some(session) = session.clone() {
+        container = container.on_mouse_up(
+            MouseButton::Left,
+            move |_: &MouseUpEvent, _window, cx: &mut App| {
+                session.update(cx, |session, cx| {
+                    session.on_editor_caret_navigated(true, cx);
+                });
+            },
+        );
+    }
+    let (rename_popup, signature_popup) =
+        if let (Some(state), Some(session)) = (&active_editor, &session) {
+            let (rename, signature) = {
+                let session = session.read(cx);
+                (session.rename_prompt_view(), session.signature_help_view())
+            };
+            let rename = rename.map(|view| {
+                crate::dock::editor_popups::rename_popup(state.clone(), session.clone(), view)
+            });
+            let signature = signature
+                .map(|view| crate::dock::editor_popups::signature_help_popup(state.clone(), view));
+            (rename, signature)
+        } else {
+            (None, None)
+        };
     if let Some(state) = active_editor {
         container = container
             .child(
@@ -450,6 +525,12 @@ fn content(
                     .size_full(),
             )
             .child(separator(editor));
+        if let Some(popup) = rename_popup {
+            container = container.child(popup);
+        }
+        if let Some(popup) = signature_popup {
+            container = container.child(popup);
+        }
     } else {
         container = container.child(empty_hint(editor));
     }
@@ -527,6 +608,7 @@ mod tests {
     use crate::plugin::PanelName;
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{AppContext as _, Rgba, TestAppContext};
+    use keyide_platform::language::LanguageService;
 
     fn temp_file(tag: &str, name: &str, text: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let root =
@@ -813,7 +895,328 @@ mod tests {
                 Rgba::from(style.editor_gutter_background.expect("行号区底色未注入")),
                 Rgba::from(gpui_kit::Hsla::transparent_black())
             );
+            let settings = crate::theme::settings(cx);
+            let theme = gpui_kit::component::Theme::global(cx);
+            assert_eq!(
+                Rgba::from(theme.popover),
+                Rgba::from(settings.menu_bg),
+                "补全/悬停弹层底色必须对齐 CLion Popup.background"
+            );
+            assert_eq!(
+                Rgba::from(theme.border),
+                Rgba::from(settings.menu_border),
+                "弹层描边必须对齐 CLion Popup.borderColor"
+            );
+            assert_eq!(
+                Rgba::from(theme.list_active),
+                Rgba::from(settings.row_selected_bg),
+                "弹层选中行必须对齐 blue-50"
+            );
+            assert_eq!(
+                Rgba::from(theme.blue),
+                Rgba::from(settings.link),
+                "补全匹配高亮应使用 CLion text-link"
+            );
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn parameter_info_popup_renders_clion_style_tokens_and_escape_closes(cx: &mut TestAppContext) {
+        use gpui_kit::Focusable as _;
+        use keyide_platform::language::{
+            LanguageCapabilities, LanguageFuture, LineColumn, ParameterInformation, SignatureHelp,
+            SignatureInformation,
+        };
+
+        struct SignatureService;
+        impl LanguageService for SignatureService {
+            fn capabilities(&self) -> LanguageCapabilities {
+                LanguageCapabilities {
+                    signature_help: true,
+                    ..Default::default()
+                }
+            }
+            fn signature_help(
+                &self,
+                _path: &std::path::Path,
+                _position: LineColumn,
+            ) -> LanguageFuture<Option<SignatureHelp>> {
+                Box::pin(async move {
+                    Ok(Some(SignatureHelp {
+                        signatures: vec![
+                            SignatureInformation {
+                                label: "fn add(left: i32, right: i32) -> i32".into(),
+                                documentation: Some("两数相加".into()),
+                                parameters: vec![
+                                    ParameterInformation {
+                                        label: "left: i32".into(),
+                                        documentation: None,
+                                    },
+                                    ParameterInformation {
+                                        label: "right: i32".into(),
+                                        documentation: None,
+                                    },
+                                ],
+                            },
+                            SignatureInformation {
+                                label: "fn add(a: f64, b: f64) -> f64".into(),
+                                documentation: None,
+                                parameters: Vec::new(),
+                            },
+                        ],
+                        active_signature: Some(0),
+                        active_parameter: Some(1),
+                    }))
+                })
+            }
+        }
+
+        let (root, file) = temp_file("signature-popup", "main.rs", "fn main() { add(1, 2); }\n");
+        let handle = open(cx, &[PanelName("editor")]);
+        cx.update_window(handle, |_, window, cx| {
+            let session = crate::workspace_session::editor(cx).expect("会话");
+            let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&file, &vfs, window, cx)
+                    .expect("打开文件");
+                assert!(session.attach_language_service_for_test(
+                    &file,
+                    "rust",
+                    Arc::new(SignatureService),
+                ));
+                let editor = session.active_tab().unwrap().editor().clone();
+                let offset = "fn main() { add(1, ".len();
+                editor.update(cx, |state, cx| state.set_selected_range(offset..offset, cx));
+                session.request_signature_help(cx);
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let popup = window.find("signature-help-popup");
+            assert!(
+                popup
+                    .label()
+                    .is_some_and(|text| text.contains("add(left: i32")),
+                "参数弹层 ARIA 标签应包含签名文本"
+            );
+            assert_eq!(
+                window.find("signature-help-signature").label(),
+                Some("fn add(left: i32, right: i32) -> i32")
+            );
+            assert_eq!(
+                window.find("signature-help-documentation").label(),
+                Some("两数相加")
+            );
+            assert_eq!(window.find("signature-help-count").label(), Some("1/2"));
+            let bounds = popup.bounds();
+            assert!(f32::from(bounds.size.width) <= 520. + 2.);
+            assert!(f32::from(bounds.size.width) >= 200. - 2.);
+            let editor = crate::workspace_session::editor(cx)
+                .unwrap()
+                .read(cx)
+                .active_tab()
+                .unwrap()
+                .editor()
+                .clone();
+            let focus = editor.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        })
+        .unwrap();
+        cx.simulate_keystrokes(handle, "escape");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window.try_find("signature-help-popup").is_none(),
+                "Esc 应关闭参数信息弹层"
+            );
+        })
+        .unwrap();
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn rename_popup_applies_via_button_and_escape_cancels(cx: &mut TestAppContext) {
+        use gpui_kit::Focusable as _;
+        use keyide_platform::language::{
+            FileEdit, LanguageCapabilities, LanguageFuture, LineColumn, TextEdit, TextRange,
+            WorkspaceEdit,
+        };
+        use std::sync::Mutex;
+
+        struct RenameService {
+            edit: WorkspaceEdit,
+            calls: std::sync::Arc<Mutex<Vec<String>>>,
+        }
+        impl LanguageService for RenameService {
+            fn capabilities(&self) -> LanguageCapabilities {
+                LanguageCapabilities {
+                    rename: true,
+                    rename_prepare: true,
+                    ..Default::default()
+                }
+            }
+            fn prepare_rename(
+                &self,
+                _path: &std::path::Path,
+                _position: LineColumn,
+            ) -> LanguageFuture<Option<TextRange>> {
+                Box::pin(async move {
+                    Ok(Some(TextRange::new(
+                        LineColumn::new(0, 3),
+                        LineColumn::new(0, 11),
+                    )))
+                })
+            }
+            fn rename(
+                &self,
+                _path: &std::path::Path,
+                _position: LineColumn,
+                new_name: &str,
+            ) -> LanguageFuture<WorkspaceEdit> {
+                self.calls.lock().unwrap().push(new_name.to_string());
+                let edit = self.edit.clone();
+                Box::pin(async move { Ok(edit) })
+            }
+        }
+
+        let (root, file) = temp_file("rename-popup", "main.rs", "fn old_name() {}\n");
+        let edit = WorkspaceEdit {
+            changes: vec![FileEdit {
+                path: file.clone(),
+                edits: vec![TextEdit {
+                    range: TextRange::new(LineColumn::new(0, 3), LineColumn::new(0, 11)),
+                    new_text: "renamed".into(),
+                }],
+            }],
+        };
+        let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let service: Arc<dyn LanguageService> = Arc::new(RenameService {
+            edit,
+            calls: std::sync::Arc::clone(&calls),
+        });
+        let handle = open(cx, &[PanelName("editor")]);
+        cx.update_window(handle, |_, window, cx| {
+            let session = crate::workspace_session::editor(cx).expect("会话");
+            let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&file, &vfs, window, cx)
+                    .expect("打开文件");
+                assert!(session.attach_language_service_for_test(&file, "rust", service.clone()));
+                let editor = session.active_tab().unwrap().editor().clone();
+                editor.update(cx, |state, cx| state.set_selected_range(5..5, cx));
+                assert!(session.begin_rename(window, cx));
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let popup = window.find("rename-popup");
+            assert_eq!(popup.label(), Some("重命名符号 old_name"));
+            assert!(window.try_find("rename-apply").is_some());
+            assert!(window.try_find("rename-cancel").is_some());
+            let bounds = popup.bounds();
+            assert!(
+                (f32::from(bounds.size.width) - 320.).abs() <= 2.,
+                "重命名弹层应使用钉死的 CLion 弹层宽度，实测 {}",
+                f32::from(bounds.size.width)
+            );
+            let content = window.find(CONTENT_ID).bounds();
+            assert!(bounds.origin.x >= content.origin.x);
+            assert!(bounds.origin.x + bounds.size.width <= content.origin.x + content.size.width);
+            let session = crate::workspace_session::editor(cx).unwrap();
+            let input = session.read(cx).rename_prompt_view().unwrap().input;
+            input.update(cx, |input, cx| input.set_value("renamed", window, cx));
+            window.click("rename-apply", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("rename-popup").is_none());
+            let session = crate::workspace_session::editor(cx).unwrap();
+            assert_eq!(
+                session.read(cx).active_tab().unwrap().text(),
+                "fn renamed() {}\n"
+            );
+        })
+        .unwrap();
+        assert_eq!(calls.lock().unwrap().as_slice(), ["renamed"]);
+
+        // 再次打开弹层，Esc 取消且不改文本。
+        cx.update_window(handle, |_, window, cx| {
+            let session = crate::workspace_session::editor(cx).unwrap();
+            session.update(cx, |session, cx| {
+                let editor = session.active_tab().unwrap().editor().clone();
+                editor.update(cx, |state, cx| state.set_selected_range(5..5, cx));
+                assert!(session.begin_rename(window, cx));
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("rename-popup").is_some());
+            let popup_input = crate::workspace_session::editor(cx)
+                .unwrap()
+                .read(cx)
+                .rename_prompt_view()
+                .unwrap()
+                .input;
+            let focus = popup_input.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        })
+        .unwrap();
+        cx.simulate_keystrokes(handle, "escape");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window.try_find("rename-popup").is_none(),
+                "Esc 应关闭重命名弹层"
+            );
+            let session = crate::workspace_session::editor(cx).unwrap();
+            assert!(!session.read(cx).has_rename_prompt());
+        })
+        .unwrap();
+
+        // 第三次打开弹层，在输入框内按 Enter 触发订阅确认。
+        cx.update_window(handle, |_, window, cx| {
+            let session = crate::workspace_session::editor(cx).unwrap();
+            session.update(cx, |session, cx| {
+                let editor = session.active_tab().unwrap().editor().clone();
+                editor.update(cx, |state, cx| state.set_selected_range(5..5, cx));
+                assert!(session.begin_rename(window, cx));
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let session = crate::workspace_session::editor(cx).unwrap();
+            let input = session.read(cx).rename_prompt_view().unwrap().input;
+            input.update(cx, |input, cx| input.set_value("via_enter", window, cx));
+            let focus = input.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        })
+        .unwrap();
+        cx.simulate_keystrokes(handle, "enter");
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window.try_find("rename-popup").is_none(),
+                "Enter 应确认并关闭重命名弹层"
+            );
+            let session = crate::workspace_session::editor(cx).unwrap();
+            assert!(session.read(cx).rename_prompt_view().is_none());
+        })
+        .unwrap();
+        assert_eq!(calls.lock().unwrap().as_slice(), ["renamed", "via_enter"]);
+        std::fs::remove_dir_all(root).ok();
     }
 }

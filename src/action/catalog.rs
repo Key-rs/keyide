@@ -217,6 +217,25 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
             Box::new(crate::debug_actions::DebugStepOutAction)
         }),
     ));
+    // INF-P1.3c：编辑器 LSP 交互动作（重命名/参数信息/高亮用法，只占键位）。
+    out.push((
+        id("RenameSymbolAction"),
+        Entry::shortcut_only("重命名符号", || {
+            Box::new(crate::editor_actions::RenameSymbolAction)
+        }),
+    ));
+    out.push((
+        id("ShowParameterInfoAction"),
+        Entry::shortcut_only("参数信息", || {
+            Box::new(crate::editor_actions::ShowParameterInfoAction)
+        }),
+    ));
+    out.push((
+        id("HighlightUsagesInFileAction"),
+        Entry::shortcut_only("在文件中高亮用法", || {
+            Box::new(crate::editor_actions::HighlightUsagesInFileAction)
+        }),
+    ));
     // P6.1：运行全部测试（结果写入 Run 控制台）。
     out.push((
         id("RunTestsAction"),
@@ -376,8 +395,8 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 39,
-            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + Run/Stop + Debug/单步 + RunTestsAction + 构建/重新构建/清理 + ResetToolWindowLayout（三条 Activate* 自 11·4 起移出本表）"
+            count, 42,
+            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + RenameSymbol/ShowParameterInfo/HighlightUsagesInFile + Run/Stop + Debug/单步 + RunTestsAction + 构建/重新构建/清理 + ResetToolWindowLayout（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -412,8 +431,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 54,
-            "装配后该有 39 条静态 + 15 条按面板注册表现算的 Activate*"
+            assembled, 57,
+            "装配后该有 42 条静态 + 15 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(
