@@ -111,8 +111,9 @@ pub use plugin::{
 };
 pub use project_model::{
     ContentRoot, DependencyScope, FileLocation, Library, Module, ModuleKind, OrderEntry,
-    PROJECT_MODEL_CHANGED, ProjectFileIndex, ProjectModel, ProjectModelChange,
-    ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind,
+    PROJECT_MODEL_CHANGED, ProjectFileIndex, ProjectModel, ProjectModelChange, ProjectModelError,
+    ProjectModelEventStream, ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind, Toolchain,
+    ToolchainRegistry, WORKSPACE_MODEL_KEY, WorkspaceModel, workspace_model_key,
 };
 pub use search::{
     SEARCH_EVERYWHERE_EP, SEARCH_EVERYWHERE_LIMIT, SearchAction, SearchContributor,

@@ -293,12 +293,15 @@ impl Application {
         let vfs = VfsService::with_file_types(bus.clone(), file_types.clone());
         let documents = DocumentService::new(vfs.clone());
         services.register(documents.clone());
-        let model = services.register(ProjectModel::new(bus.clone()));
         let extensions = self.inner.extensions.fork_project();
         let settings_service = self
             .inner
             .settings_service
             .child_with_store(SettingScope::Project, settings.clone());
+        let model = services.register(ProjectModel::with_persistence(
+            bus.clone(),
+            settings_service.clone(),
+        ));
         let readiness = ReadinessTracker::new();
         let application_tasks = (*self.tasks()).clone();
         let task_group = application_tasks.create_group("project", TaskGroupOptions::default());
@@ -463,6 +466,14 @@ impl Project {
     /// 工程级运行配置管理器（持久化、模板、活动配置与执行计划）。
     pub fn run_manager(&self) -> RunManager {
         self.inner.run_manager.clone()
+    }
+
+    /// 工程级模型服务（WorkspaceModel 持久化、模型编辑与事件流）。
+    pub fn model(&self) -> Rc<ProjectModel> {
+        self.inner
+            .services
+            .get::<ProjectModel>()
+            .expect("ProjectModel 在 open_project_inner 中注册")
     }
 
     /// 工程作用域任务服务：提交的任务绑定工程任务组，Project dispose 时自动取消/回收。

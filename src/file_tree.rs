@@ -7,9 +7,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use gpui_kit::Context;
+use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
-use keyide_platform::project_model::ProjectModelSnapshot;
+use keyide_platform::project_model::{ProjectModel, ProjectModelSnapshot};
 use keyide_platform::readiness::ReadinessKind;
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
 use keyide_platform::vfs::{FileKind, FileType, LocalFileSystem, VfsEntry, VfsService};
@@ -48,6 +48,7 @@ pub struct FileTreeState {
     selected: Option<PathBuf>,
     load_error: Option<String>,
     _scan_task: Option<TaskHandle<FolderScan>>,
+    _model_task: Option<Task<()>>,
 }
 
 impl FileTreeState {
@@ -61,6 +62,7 @@ impl FileTreeState {
             selected: None,
             load_error: None,
             _scan_task: None,
+            _model_task: None,
         }
     }
 
@@ -80,12 +82,31 @@ impl FileTreeState {
         self.children.clear();
         self.expanded.clear();
         self.expanded_modules.clear();
-        self.model = ProjectModelSnapshot::default();
+        self.model = project.model().snapshot();
         self.load_error = None;
         self._scan_task = None;
+        self._model_task = None;
         self.root = Some(root.to_path_buf());
         self.expanded.insert(root.to_path_buf());
         self.selected = Some(root.to_path_buf());
+        if let Some(model) = project.services().get::<ProjectModel>() {
+            let mut events = model.event_stream();
+            self._model_task = Some(cx.spawn(async move |weak, cx| {
+                while events.next().await.is_some() {
+                    if weak
+                        .update(cx, |state, cx| {
+                            if let Some(project) = crate::kernel::project(cx) {
+                                let snapshot = project.model().snapshot();
+                                state.set_project_model(snapshot, cx);
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }));
+        }
 
         let guard = project.readiness().begin(ReadinessKind::Importing);
         let tasks = project.tasks();

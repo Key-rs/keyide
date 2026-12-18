@@ -10,7 +10,7 @@ use keyide_platform::application::Project;
 use keyide_platform::external_system::{
     self, ExternalProjectSystem, ImportOptions, ImportRequest, ImportResult,
 };
-use keyide_platform::project_model::{ProjectModel, ProjectModelSnapshot};
+use keyide_platform::project_model::{ProjectModelSnapshot, Toolchain, WorkspaceModel};
 use keyide_platform::readiness::{ReadinessGuard, ReadinessKind};
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
 
@@ -85,10 +85,31 @@ impl ProjectImportState {
         self.generation = self.generation.wrapping_add(1);
         self._task = None;
 
-        if let Some(model) = project.services().get::<ProjectModel>()
-            && !model.snapshot().is_empty()
-        {
-            model.clear();
+        let workspace = project.model().workspace();
+        self.model = workspace.snapshot.clone();
+        self.compile_commands = workspace.compile_commands.clone();
+        if !self.model.is_empty() || !workspace.toolchains.toolchains.is_empty() {
+            self.status = ImportStatus::Ready {
+                system: workspace
+                    .origin
+                    .clone()
+                    .unwrap_or_else(|| "已保存模型".to_string()),
+                warnings: workspace.warnings.clone(),
+            };
+        }
+        if let Some(tree) = crate::workspace_session::tree(cx) {
+            let next = self.model.clone();
+            tree.update(cx, |tree, cx| tree.set_project_model(next, cx));
+        }
+        if let Some(language) = crate::workspace_session::language(cx) {
+            let database_dir = self
+                .compile_commands
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf);
+            language.update(cx, |runtime, cx| {
+                runtime.set_compile_commands_dir(database_dir, cx);
+            });
         }
         let Some(root) = self.root.clone() else {
             cx.notify();
@@ -209,9 +230,15 @@ fn apply_success(
     cx: &mut Context<ProjectImportState>,
 ) {
     let snapshot = result.model;
-    if let Some(model) = project.services().get::<ProjectModel>() {
-        model.replace(snapshot.clone());
+    let mut workspace = WorkspaceModel::new(snapshot.clone())
+        .with_origin(system_name)
+        .with_compile_commands(result.compile_commands.clone())
+        .with_warnings(result.warnings.clone());
+    if let Some(sdk) = &snapshot.sdk {
+        workspace.upsert_toolchain(Toolchain::from_sdk(system_name, sdk));
+        let _ = workspace.set_active_toolchain(Some(system_name));
     }
+    project.model().replace_workspace(workspace);
     if let Some(tree) = crate::workspace_session::tree(cx) {
         let next = snapshot.clone();
         tree.update(cx, |tree, cx| tree.set_project_model(next, cx));
@@ -246,11 +273,7 @@ fn apply_failure(
         TaskOutcome::Cancelled => "导入已取消".to_string(),
         TaskOutcome::Done => "导入失败".to_string(),
     };
-    if let Some(model) = project.services().get::<ProjectModel>()
-        && !model.snapshot().is_empty()
-    {
-        model.clear();
-    }
+    project.model().clear();
     if let Some(tree) = crate::workspace_session::tree(cx) {
         tree.update(cx, |tree, cx| {
             tree.set_project_model(ProjectModelSnapshot::default(), cx);
@@ -299,6 +322,7 @@ mod tests {
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, TestAppContext};
     use keyide_platform::Application;
+    use keyide_platform::SourceRootKind;
     use keyide_platform::external_system::{
         self, ExternalProjectSystem, ImportError, ImportOptions, ImportRequest, ImportResult,
     };
@@ -570,6 +594,115 @@ mod tests {
         })
         .expect("窗口更新");
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[gpui_kit::test]
+    fn imported_workspace_model_persists_restores_tree_and_reacts_to_edits(
+        cx: &mut TestAppContext,
+    ) {
+        let (base, root) = temp_project("persist-model");
+        std::fs::write(root.join("keyide.fake-import"), "1").expect("写检测标记");
+        let config = base.join("config");
+        let (plugin, _log) = fake_plugin(false);
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config.clone(), &[&plugin])
+                .expect("初始化并导入");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let workspace = project.model().workspace();
+        assert_eq!(workspace.origin.as_deref(), Some("Fake Import"));
+        assert_eq!(
+            workspace.compile_commands,
+            Some(root.join("build/compile_commands.json"))
+        );
+        assert_eq!(workspace.warnings, vec!["fake warning".to_string()]);
+        assert!(
+            workspace
+                .snapshot
+                .modules
+                .iter()
+                .any(|module| module.id == "fake_target")
+        );
+
+        // 重新打开（此时没有插件检测）：模型应从工程设置恢复，并同步到树与语言运行时。
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config.clone(), &[])
+                .expect("重开无插件工程");
+        });
+        cx.run_until_parked();
+        let reopened = cx.update(|cx| crate::kernel::project(cx).expect("重开工程").clone());
+        assert_eq!(reopened.model().snapshot().modules[0].id, "fake_target");
+        assert_eq!(
+            reopened.model().workspace().origin.as_deref(),
+            Some("Fake Import")
+        );
+        cx.read(|cx| {
+            let tree = crate::workspace_session::tree(cx).expect("树状态");
+            let rows = tree.read(cx).visible_rows();
+            assert!(
+                rows.iter()
+                    .any(|row| row.module.as_deref() == Some("fake_target")),
+                "恢复的模型应驱动 Project 树模块行: {rows:?}"
+            );
+            let import_entity = crate::workspace_session::import(cx).expect("导入状态");
+            assert!(matches!(
+                import_entity.read(cx).status(),
+                ImportStatus::Ready { system, .. } if system == "Fake Import"
+            ));
+            let language = crate::workspace_session::language(cx).expect("语言运行时");
+            assert_eq!(
+                language.read(cx).compile_commands_dir(),
+                Some(root.join("build").as_path())
+            );
+        });
+
+        // 模型编辑事件应驱动树更新。
+        let extra = Module::new(
+            "extra",
+            "额外模块",
+            ModuleKind::Library,
+            vec![ContentRoot::new(
+                root.join("extra"),
+                vec![SourceRoot::main(root.join("extra"))],
+            )],
+        );
+        let model = reopened.model();
+        model.add_module(extra).expect("编辑模型添加模块");
+        model
+            .add_source_root(
+                "fake_target",
+                &root.join("src"),
+                SourceRoot {
+                    path: root.join("src/test"),
+                    kind: SourceRootKind::Test,
+                },
+            )
+            .expect("编辑源码根");
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let tree = crate::workspace_session::tree(cx).expect("树状态");
+            let rows = tree.read(cx).visible_rows();
+            assert!(
+                rows.iter()
+                    .any(|row| row.module.as_deref() == Some("extra") && row.label == "额外模块"),
+                "模型事件应驱动树新增模块行: {rows:?}"
+            );
+            let source_roots = reopened
+                .model()
+                .snapshot()
+                .module("fake_target")
+                .unwrap()
+                .content_roots[0]
+                .source_roots
+                .clone();
+            assert!(
+                source_roots
+                    .iter()
+                    .any(|root| root.kind == SourceRootKind::Test)
+            );
+        });
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[gpui_kit::test]
