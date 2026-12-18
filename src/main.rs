@@ -14,6 +14,7 @@ mod file_tree;
 mod index_runtime;
 mod kernel;
 mod language;
+mod local_history;
 mod notifications;
 mod plugin;
 mod plugins;

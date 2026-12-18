@@ -38,7 +38,7 @@ use crate::settings_actions::{ShowSettingsAction, ToggleSettingsEntryMenuAction}
 use crate::settings_entry_menu::SettingsEntryMenu;
 use crate::test_actions::RunTestsAction;
 use crate::vcs_actions::ShowDiffAction;
-use crate::workspace_actions::{OpenFolderAction, SaveAllAction};
+use crate::workspace_actions::{OpenFolderAction, SaveAllAction, ShowLocalHistoryAction};
 use keyide_platform::external_system::BuildAction;
 
 /// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
@@ -913,6 +913,24 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `File > 本地历史记录(U)`：打开本地历史窗口，优先显示当前活动文件的历史，
+    /// 没有活动文件时显示工程最近更改。
+    fn on_show_local_history(
+        &mut self,
+        _: &ShowLocalHistoryAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scope = crate::workspace_session::editor(cx)
+            .and_then(|editor| {
+                editor.read(cx).active_tab().map(|tab| {
+                    crate::local_history::LocalHistoryScope::File(tab.path().to_path_buf())
+                })
+            })
+            .unwrap_or(crate::local_history::LocalHistoryScope::Project);
+        crate::local_history::open(scope, window, cx);
+    }
+
     fn schedule_save(
         &mut self,
         dock_area: &Entity<DockArea>,
@@ -1004,6 +1022,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_debug_step_in))
             .on_action(cx.listener(Self::on_debug_step_out))
             .on_action(cx.listener(Self::on_show_diff))
+            .on_action(cx.listener(Self::on_show_local_history))
             .on_action(cx.listener(Self::on_toggle_main_menu))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
             .on_drag_move::<crate::dock::dnd::ToolWindowDrag>(move |event, _, cx| {

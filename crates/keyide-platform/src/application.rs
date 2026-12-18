@@ -338,7 +338,16 @@ impl Application {
         services.register(index.clone());
         let search = SearchService::new(index.clone());
         services.register(search.clone());
-        let diff_service = crate::diff::DiffService::new(self);
+        let local_history = crate::local_history::LocalHistoryService::open(
+            root.clone(),
+            state_dir.join("local-history"),
+            crate::local_history::LocalHistoryLimits::default(),
+            vfs.clone(),
+        );
+        services.register(local_history.clone());
+        let mut diff_sources = crate::diff::content_sources(self);
+        diff_sources.push(local_history.content_source());
+        let diff_service = crate::diff::DiffService::from_sources(diff_sources);
         services.register(diff_service);
         let run_manager = RunManager::new(
             self.clone(),
@@ -512,6 +521,17 @@ impl Project {
             .services
             .get::<crate::diff::DiffService>()
             .expect("DiffService 在 open_project_inner 中注册")
+            .as_ref()
+            .clone()
+    }
+
+    /// 工程级本地历史服务（自动记录 VFS 变更、标签与持久化，并向 `diff` 注册
+    /// `local-history` 内容来源）。
+    pub fn local_history(&self) -> crate::local_history::LocalHistoryService {
+        self.inner
+            .services
+            .get::<crate::local_history::LocalHistoryService>()
+            .expect("LocalHistoryService 在 open_project_inner 中注册")
             .as_ref()
             .clone()
     }

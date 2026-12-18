@@ -80,7 +80,8 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         // `LocalHistory.MainMenuGroup` `:565-570` 经 `<add-to-group group-id="FileMenu"
         // relative-to-action="SaveAll" anchor="before"/>`（`:569`）挂入。标题沿用 spec §8.1
         // 实测串「本地历史记录(U)」；bundle 键 `group.LocalHistory.text=本地历史记录(_H)`
-        // 与实测不符，取实测（裁定 R9）。
+        // 与实测不符，取实测（裁定 R9）。INF-P1.4c 已升为 Live：保持文件菜单行位不变，
+        // 点击直接打开 CLion 风格本地历史窗口（活动文件历史 / 工程最近更改）。
         ("LocalHistory", "本地历史记录(U)", MENU_SEARCH),
         ("SaveAll", "全部保存(S)", MENU_SEARCH),
         ("Synchronize", "从磁盘全部重新加载", MENU_SEARCH),
@@ -120,6 +121,10 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
                 }),
                 "ShowSettings" => Entry::live(*text, places, || {
                     Box::new(crate::settings_actions::ShowSettingsAction)
+                }),
+                // INF-P1.4c：本地历史窗口（本地历史记录(U)）已接入真实服务与 UI。
+                "LocalHistory" => Entry::live(*text, places, || {
+                    Box::new(crate::workspace_actions::ShowLocalHistoryAction)
                 }),
                 _ => Entry::stub(*text, places),
             };

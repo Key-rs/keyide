@@ -142,10 +142,11 @@ mod tests {
         // （`:173,187,189,191,193-195,197-199,210,212,214`），第 20 行「导出」
         // 已由 `Member::Action` 升成 popup `Member::Group`（子项 `ExportToHTML`，
         // `:204-209`）⇒ 文件组投影出 19 个顶层条目行 + 1 条 `MenuItem::Submenu`。
-        // 这 19 个 id 里 OpenFile/SaveAll 自 P2 起是 Live（打开文件夹 / 全部保存），其余 17 条
-        // 仍在 `catalog.rs` 的 `stubs` 名单里、经 `Entry::stub` 建成 Stub ⇒ 顶层条目行 17 灰、
-        // 2 亮；`greyed` 按顶层非 Submenu 的灰行重数——Submenu 自身不算灰行（1C 已定"组不灰"，
-        // `to_item` 对子组写死 `disabled: false`）。
+        // 这 19 个 id 里 OpenFile/SaveAll/ShowSettings/LocalHistory 是 Live（打开文件夹 /
+        // 全部保存 / 设置 / 本地历史记录），其余 15 条仍在 `catalog.rs` 的 `stubs` 名单里、
+        // 经 `Entry::stub` 建成 Stub ⇒ 顶层条目行 15 灰、4 亮；`greyed` 按顶层非 Submenu 的
+        // 灰行重数——Submenu 自身不算灰行（1C 已定"组不灰"，`to_item` 对子组写死
+        // `disabled: false`）。
         let rows = file
             .items
             .iter()
@@ -161,8 +162,8 @@ mod tests {
             "文件组该投影出 19 个顶层条目行（分隔线与子菜单不计）"
         );
         assert_eq!(
-            greyed, 16,
-            "19 个顶层条目行里 2 条 Live（OpenFile/SaveAll）亮、17 条 Stub 灰"
+            greyed, 15,
+            "19 个顶层条目行里 4 条 Live（OpenFile/SaveAll/ShowSettings/LocalHistory）亮、15 条 Stub 灰"
         );
         // 2A 后文件组恰有 1 条 Submenu——「导出」，其子项恰 1 条且是灰的 Stub 行。
         let submenus: Vec<&Menu> = file
@@ -193,11 +194,11 @@ mod tests {
         // 普查只走各组的直接条目行、不深入 Submenu，故它不在普查面上），另外十个占位槽各 1 个、
         // 且十行引用的是同一个 id `unverified:整组待抄`（`catalog.rs:217-226` 的 `placeholder`）；
         // 窗口组的直接成员不来自这张表，而是 `app::init` 之后由视图层按面板注册表现算的 9 条 Live
-        // （`views::members`），一条 Stub 都没有。⇒ 普查到的 Stub 行数必须是 17 + 10 = 27。
+        // （`views::members`），一条 Stub 都没有。⇒ 普查到的 Stub 行数必须是 15 + 10 = 25。
         // 名单按 id 抄自 `catalog.rs:53-109` 的 `stubs` 表与 `:227-240` 的槽位表（十次
-        // `placeholder(...)` 调用在 `:229-237,239`），去掉 P2 升 Live 的 OpenFile 与 SaveAll；
-        // 期望值从表里数、不从被测投影函数回算；把 id 换成标题走的是登记时算好的 `Entry::text`，
-        // 与 `to_item` 无关。
+        // `placeholder(...)` 调用在 `:229-237,239`），去掉已升 Live 的 OpenFile、SaveAll、
+        // ShowSettings 与 LocalHistory；期望值从表里数、不从被测投影函数回算；把 id 换成标题
+        // 走的是登记时算好的 `Entry::text`，与 `to_item` 无关。
         const STUB_IDS: &[&str] = &[
             "NewElementMenu",
             "RecentProjectListGroup",
@@ -206,7 +207,6 @@ mod tests {
             "ShowPlugins",
             "CMake.CreateLists",
             "FilePropertiesGroup",
-            "LocalHistory",
             "Synchronize",
             "InvalidateCaches",
             "ExportImportGroup",
@@ -234,8 +234,8 @@ mod tests {
         });
         assert_eq!(
             stub_texts.len(),
-            19,
-            "Stub 名单去重后该有 20 个 id（文件组 17 个顶层 + 导出组行 FileExportGroup + 导出子项 ExportToHTML + 十个占位槽共用的那 1 个）"
+            18,
+            "Stub 名单去重后该有 18 个 id（文件组 15 个顶层 + 导出组行 FileExportGroup + 导出子项 ExportToHTML + 十个占位槽共用的那 1 个）"
         );
         let mut surveyed = 0usize;
         for group in &menus {
@@ -253,8 +253,8 @@ mod tests {
             }
         }
         assert_eq!(
-            surveyed, 26,
-            "十二组逐组普查：文件组 17 个顶层 Stub 行 + 十个占位槽各 1 行都是 Stub，实测 {surveyed}"
+            surveyed, 25,
+            "十二组逐组普查：文件组 15 个顶层 Stub 行 + 十个占位槽各 1 行都是 Stub，实测 {surveyed}"
         );
     }
 
@@ -283,14 +283,17 @@ mod tests {
                             .is::<crate::workspace_actions::SaveAllAction>()
                         || action
                             .as_any()
-                            .is::<crate::settings_actions::ShowSettingsAction>(),
+                            .is::<crate::settings_actions::ShowSettingsAction>()
+                        || action
+                            .as_any()
+                            .is::<crate::workspace_actions::ShowLocalHistoryAction>(),
                 )),
                 _ => None,
             })
             .collect();
         // 2A 后文件组顶层条目行 19 个（「导出」行升成了 Submenu、`ExportToHTML` 嵌在其中，
-        // 都不进这份 `filter_map`）。P2 起 OpenFile/SaveAll 是 Live，载荷是各自动作；
-        // 其余 17 条 Stub 的载荷必须是 Unimplemented。
+        // 都不进这份 `filter_map`）。当前 OpenFile/SaveAll/ShowSettings/LocalHistory 是 Live，
+        // 载荷是各自动作；其余 15 条 Stub 的载荷必须是 Unimplemented。
         assert_eq!(
             payloads.len(),
             19,
@@ -306,8 +309,11 @@ mod tests {
                     "文件组的「{name}」是 Live 动作，不该垫 Unimplemented"
                 );
                 assert!(
-                    name == "打开(O)…" || name == "全部保存(S)" || name == "设置(I)…",
-                    "文件组里只有这两条 Live，冒出别的：{name}"
+                    name == "打开(O)…"
+                        || name == "全部保存(S)"
+                        || name == "设置(I)…"
+                        || name == "本地历史记录(U)",
+                    "文件组里只有这四条 Live，冒出别的：{name}"
                 );
             } else {
                 assert!(
@@ -316,7 +322,10 @@ mod tests {
                 );
             }
         }
-        assert_eq!(live, 3, "OpenFile 与 SaveAll 两条 Live 行");
+        assert_eq!(
+            live, 4,
+            "OpenFile / SaveAll / ShowSettings / LocalHistory 四条 Live 行"
+        );
     }
 
     #[gpui_kit::test]

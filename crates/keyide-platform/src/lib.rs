@@ -21,6 +21,7 @@ pub mod file_types;
 pub mod index;
 pub mod json_transport;
 pub mod language;
+pub mod local_history;
 pub mod logging;
 pub mod notifications;
 pub mod paths;
@@ -101,6 +102,11 @@ pub use index::{
     IndexEvent, IndexEventStream, IndexLimits, IndexOrigin, IndexPathTypes, IndexService,
     IndexSnapshot, IndexStats, IndexStatus, SymbolIndex, SymbolIndexEntry, TextIndex,
     TextIndexEntry, TextSearchHit,
+};
+pub use local_history::{
+    HistoryChangeKind, HistoryLabel, HistoryLabelKind, HistoryRevision,
+    LOCAL_HISTORY_SCHEMA_VERSION, LocalHistoryEvent, LocalHistoryEventStream, LocalHistoryLimits,
+    LocalHistoryService,
 };
 pub use logging::{
     LogField, LogLevel, LogRecord, LogService, LogSink, LogSpan, LogSpanContext, MemoryLogSink,
