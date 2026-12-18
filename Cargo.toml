@@ -30,3 +30,5 @@ anyhow = "1"
 # 生产构建不带它。
 [dev-dependencies]
 gpui-kit = { path = "../../gpui-kit/crates/kit", features = ["test-support"] }
+# 产品测试消费平台 test-support（TempProject/PluginHarness/Fake*/基准）。
+keyide-platform = { path = "crates/keyide-platform", features = ["test-support"] }

@@ -12,14 +12,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::application::Application;
-use crate::logging::{LogRecord, LogService, now_ms};
+use crate::crash::{CrashReport, recent_crashes};
+use crate::extensions::ExtensionRegistry;
+use crate::logging::{LogLevel, LogRecord, LogService, now_ms};
 use crate::notifications::{
     GENERAL_GROUP, Notification, NotificationGroup, NotificationGroupId, NotificationRecord,
     NotificationRequest, NotificationService, NotificationSeverity,
 };
 
-pub const DIAGNOSTIC_BUNDLE_SCHEMA_VERSION: u32 = 1;
+pub const DIAGNOSTIC_BUNDLE_SCHEMA_VERSION: u32 = 2;
 const DIAGNOSTIC_LOG_TAIL: usize = 500;
+const DIAGNOSTIC_RECENT_ERRORS: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DiagnosticBundle {
@@ -28,9 +31,15 @@ pub struct DiagnosticBundle {
     pub metadata: BTreeMap<String, String>,
     pub state: Value,
     pub logs: Vec<LogRecord>,
+    /// 最近错误/Warning 日志（按时间正序，最多 50 条），便于报告快速查看。
+    #[serde(default)]
+    pub recent_errors: Vec<LogRecord>,
     pub notifications: Vec<NotificationRecord>,
     pub notification_groups: Vec<NotificationGroup>,
     pub muted_groups: Vec<NotificationGroupId>,
+    /// 配置目录 `crashes/` 中最近崩溃记录（最多 5 条）。
+    #[serde(default)]
+    pub crashes: Vec<CrashReport>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,6 +84,14 @@ impl DiagnosticBundle {
         K: Into<String>,
         V: Into<String>,
     {
+        let tail = logs.recent(DIAGNOSTIC_LOG_TAIL);
+        let mut recent_errors: Vec<LogRecord> = tail
+            .iter()
+            .filter(|record| record.level >= LogLevel::Warn)
+            .cloned()
+            .collect();
+        let skip = recent_errors.len().saturating_sub(DIAGNOSTIC_RECENT_ERRORS);
+        recent_errors.drain(..skip);
         Self {
             schema_version: DIAGNOSTIC_BUNDLE_SCHEMA_VERSION,
             generated_at_ms: now_ms(),
@@ -83,11 +100,33 @@ impl DiagnosticBundle {
                 .map(|(key, value)| (key.into(), value.into()))
                 .collect(),
             state,
-            logs: logs.recent(DIAGNOSTIC_LOG_TAIL),
+            logs: tail,
+            recent_errors,
             notifications: notifications.history(),
             notification_groups: notifications.groups(),
             muted_groups: notifications.muted_groups(),
+            crashes: Vec::new(),
         }
+    }
+
+    pub fn with_metadata_field(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.metadata.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn with_state_field(mut self, key: impl Into<String>, value: Value) -> Self {
+        if !self.state.is_object() {
+            self.state = json!({});
+        }
+        if let Some(object) = self.state.as_object_mut() {
+            object.insert(key.into(), value);
+        }
+        self
+    }
+
+    pub fn with_crashes(mut self, crashes: Vec<CrashReport>) -> Self {
+        self.crashes = crashes;
+        self
     }
 
     /// 从 Application 收集日志、通知、工程与插件装载状态。
@@ -101,6 +140,8 @@ impl DiagnosticBundle {
                     "name": project.name(),
                     "root": project.root().map(|path| path.display().to_string()),
                     "tasks": project.tasks().tasks().len(),
+                    "extensions": extension_diagnostics_json(project.extensions()),
+                    "settings": settings_summary_json(project.settings_service()),
                 })
             })
             .collect();
@@ -125,6 +166,8 @@ impl DiagnosticBundle {
         let state = json!({
             "projects": projects,
             "plugins": plugin_state,
+            "extensions": extension_diagnostics_json(application.extensions()),
+            "settings": settings_summary_json(application.settings_service()),
         });
         let metadata = [
             ("config_dir", application.config_dir().display().to_string()),
@@ -135,7 +178,8 @@ impl DiagnosticBundle {
         ];
         let logs = application.logs();
         let notifications = application.notifications();
-        Self::collect(&logs, &notifications, metadata, state)
+        let crashes = recent_crashes(&application.config_dir().join("crashes"), 5);
+        Self::collect(&logs, &notifications, metadata, state).with_crashes(crashes)
     }
 
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
@@ -189,6 +233,48 @@ fn write_file(path: &Path, contents: &str) -> Result<(), DiagnosticError> {
         path: path.to_path_buf(),
         source,
     })
+}
+
+fn extension_diagnostics_json(registry: &ExtensionRegistry) -> Value {
+    Value::Array(
+        registry
+            .diagnostics()
+            .into_iter()
+            .map(|point| {
+                json!({
+                    "id": point.id,
+                    "area": point.area.to_string(),
+                    "type_name": point.type_name,
+                    "contributions": point.contributions,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn settings_summary_json(service: &crate::settings::SettingsService) -> Value {
+    let mut settings = service.registered_settings();
+    settings.sort_by(|left, right| left.key.cmp(&right.key));
+    Value::Array(
+        settings
+            .into_iter()
+            .map(|metadata| {
+                let stored = service
+                    .get_raw_in(&metadata.key, metadata.scope)
+                    .ok()
+                    .flatten()
+                    .is_some();
+                json!({
+                    "key": metadata.key,
+                    "owner": metadata.owner,
+                    "scope": metadata.scope.to_string(),
+                    "version": metadata.version,
+                    "type_name": metadata.type_name,
+                    "stored": stored,
+                })
+            })
+            .collect(),
+    )
 }
 
 impl Application {

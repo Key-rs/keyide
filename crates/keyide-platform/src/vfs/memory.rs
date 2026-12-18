@@ -31,6 +31,24 @@ impl MemoryFileSystem {
         Self::default()
     }
 
+    /// 测试构造助手：写入一个（含父目录的）文本文件。
+    pub fn with_file(self, path: impl AsRef<Path>, text: impl AsRef<str>) -> Self {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            self.create_dir(parent).expect("创建内存目录");
+        }
+        self.write_text(path, text.as_ref()).expect("写入内存文件");
+        self
+    }
+
+    /// 测试构造助手：确保目录链存在。
+    pub fn with_dir(self, path: impl AsRef<Path>) -> Self {
+        self.create_dir(path.as_ref()).expect("创建内存目录");
+        self
+    }
+
     fn is_rootish(path: &Path) -> bool {
         path.as_os_str().is_empty() || path == Path::new("/")
     }

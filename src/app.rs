@@ -180,6 +180,18 @@ pub fn launch_in(
     extra_plugins: &[&dyn Plugin],
 ) {
     let application = bootstrap(cx, extra_plugins, config_dir);
+    #[cfg(not(test))]
+    {
+        let product_id = crate::product::active().id;
+        let reporter = keyide_platform::crash::CrashReporter::new(
+            application.config_dir().join("crashes"),
+            &application.logs(),
+            &application.notifications(),
+            "keyide",
+        )
+        .with_metadata_source(move || vec![("product".to_string(), product_id.to_string())]);
+        let _ = keyide_platform::crash::install_panic_hook(reporter);
+    }
     let last_folder = match crate::settings_schema::load_last_folder(&application) {
         Ok(value) => value,
         Err(err) => {
@@ -514,6 +526,30 @@ fn apply_language_contributions(application: &Application) {
             );
         }
     }
+}
+
+/// 产品诊断包：在平台诊断状态上补充真实停靠布局摘要（供导出/测试/诊断动作使用）。
+#[allow(dead_code)]
+pub(crate) fn diagnostic_bundle(
+    cx: &App,
+) -> Option<keyide_platform::diagnostics::DiagnosticBundle> {
+    let state = crate::kernel::try_state(cx)?;
+    let layout = serde_json::to_value(crate::dock::tool_windows::saved_snapshot(cx))
+        .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
+    Some(
+        state
+            .application
+            .diagnostic_bundle()
+            .with_state_field("layout", layout),
+    )
+}
+
+#[allow(dead_code)]
+pub(crate) fn export_diagnostics(
+    cx: &App,
+    directory: &Path,
+) -> Option<Result<keyide_platform::DiagnosticFiles, keyide_platform::DiagnosticError>> {
+    Some(diagnostic_bundle(cx)?.write_to_dir(directory))
 }
 
 pub fn window_options() -> WindowOptions {

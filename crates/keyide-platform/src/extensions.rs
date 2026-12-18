@@ -78,6 +78,15 @@ pub struct ExtensionPointDescriptor {
     pub type_name: &'static str,
 }
 
+/// 扩展点运行期诊断：声明 + 当前贡献条数（应用/工程分层）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionPointDiagnostic {
+    pub id: &'static str,
+    pub area: ExtensionArea,
+    pub type_name: &'static str,
+    pub contributions: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExtensionError {
     DuplicatePoint {
@@ -155,6 +164,7 @@ impl<T: 'static> TypedPoint<T> {
 
 struct PointSlot {
     value: Rc<dyn Any>,
+    count: Rc<dyn Fn() -> usize>,
     fork: Rc<dyn Fn() -> PointSlot>,
     remove_plugin: Rc<dyn Fn(PluginId) -> usize>,
 }
@@ -166,12 +176,19 @@ impl PointSlot {
         let remove_typed = Rc::clone(&typed);
         let remove_plugin: Rc<dyn Fn(PluginId) -> usize> =
             Rc::new(move |plugin| remove_typed.remove_plugin(plugin));
+        let count_typed = Rc::clone(&typed);
+        let count: Rc<dyn Fn() -> usize> = Rc::new(move || count_typed.entries.borrow().len());
         let fork: Rc<dyn Fn() -> PointSlot> = Rc::new(PointSlot::new::<T>);
         Self {
             value,
+            count,
             fork,
             remove_plugin,
         }
+    }
+
+    fn count(&self) -> usize {
+        (self.count)()
     }
 
     fn fork(&self) -> Self {
@@ -315,6 +332,28 @@ impl ExtensionRegistry {
 
     pub fn descriptors(&self) -> Vec<ExtensionPointDescriptor> {
         self.descriptors.borrow().clone()
+    }
+
+    /// 当前声明与贡献条数快照（诊断包/管理 UI 用），顺序与声明顺序一致。
+    pub fn diagnostics(&self) -> Vec<ExtensionPointDiagnostic> {
+        self.descriptors
+            .borrow()
+            .iter()
+            .map(|descriptor| {
+                let contributions = self
+                    .area(descriptor.area)
+                    .points
+                    .borrow()
+                    .get(descriptor.id)
+                    .map_or(0, |slot| slot.count());
+                ExtensionPointDiagnostic {
+                    id: descriptor.id,
+                    area: descriptor.area,
+                    type_name: descriptor.type_name,
+                    contributions,
+                }
+            })
+            .collect()
     }
 
     pub fn is_declared(&self, id: &str) -> bool {

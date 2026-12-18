@@ -21,6 +21,8 @@ mod local_history;
 mod notifications;
 #[cfg(test)]
 mod p1_5c_tests;
+#[cfg(test)]
+mod p1_6_tests;
 mod plugin;
 mod plugins;
 mod product;

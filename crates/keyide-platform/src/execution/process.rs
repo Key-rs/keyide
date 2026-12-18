@@ -189,6 +189,16 @@ impl ProcessEventStream {
     pub async fn next(&mut self) -> Option<ProcessEvent> {
         self.receiver.next().await
     }
+
+    /// 测试/假进程构造：按顺序回放给定事件后结束。
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_events(events: impl IntoIterator<Item = ProcessEvent>) -> Self {
+        let (sender, receiver) = futures_mpsc::unbounded();
+        for event in events {
+            let _ = sender.unbounded_send(event);
+        }
+        Self { receiver }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

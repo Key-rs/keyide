@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+default = []
+# 平台测试夹具/fakes/基准（TempProject/InMemoryVfs/Fake*/PluginHarness 等）。
+test-support = []
+
 [dependencies]
 gpui-kit = { path = "../../../../gpui-kit/crates/kit" }
 serde = { version = "1", features = ["derive"] }

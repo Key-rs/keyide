@@ -9,6 +9,7 @@ pub mod appearance;
 pub mod application;
 pub mod bus;
 pub mod commands;
+pub mod crash;
 pub mod credentials;
 pub mod debugger;
 pub mod diagnostics;
@@ -39,6 +40,8 @@ pub mod settings_pages;
 pub mod status_bar;
 pub mod tasks;
 pub mod test_runner;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod tool_windows;
 pub mod vcs;
 pub mod vfs;
@@ -53,6 +56,10 @@ pub use commands::{
     COMMAND_EP, CommandAvailability, CommandAvailabilityProvider, CommandContext,
     CommandContribution, CommandHandler, CommandPlace, CommandToggle, DATA_EDITOR_SELECTION,
     DATA_SELECTED_PATH, DATA_SELECTED_TEXT, DATA_TOOL_WINDOW,
+};
+pub use crash::{
+    CRASH_REPORT_SCHEMA_VERSION, CrashError, CrashReport, CrashReporter, crash_summary,
+    install_panic_hook, recent_crashes, report_from_panic,
 };
 pub use credentials::{
     CredentialError, CredentialStore, MemoryCredentialStore, SystemCredentialStore,
@@ -100,7 +107,7 @@ pub use execution::{
 };
 pub use extensions::{
     ExtensionArea, ExtensionEntry, ExtensionError, ExtensionPoint, ExtensionPointDescriptor,
-    ExtensionRegistry,
+    ExtensionPointDiagnostic, ExtensionRegistry,
 };
 pub use external_system::{
     BUILD_EVENTS, BuildAction, BuildCommand, BuildError, BuildEvent, BuildEventStream,
