@@ -203,6 +203,14 @@ impl DocumentSnapshot {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextDocumentSyncKind {
+    None,
+    #[default]
+    Full,
+    Incremental,
+}
+
 /// 服务器 capability 协商结果；缺能力时上层自动降级（隐藏菜单/provider）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LanguageCapabilities {
@@ -216,6 +224,7 @@ pub struct LanguageCapabilities {
     pub formatting: bool,
     pub code_actions: bool,
     pub rename: bool,
+    pub sync_kind: TextDocumentSyncKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

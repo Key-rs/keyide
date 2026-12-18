@@ -3,7 +3,7 @@
 use lsp_types as lsp;
 use serde_json::Value;
 
-use crate::language::types::LanguageCapabilities;
+use crate::language::types::{LanguageCapabilities, TextDocumentSyncKind};
 
 pub(super) fn capabilities_from_initialize(result: &Value) -> LanguageCapabilities {
     let Ok(initialize) = serde_json::from_value::<lsp::InitializeResult>(result.clone()) else {
@@ -41,6 +41,21 @@ impl From<LevelCapabilities> for LanguageCapabilities {
                 _ => false,
             },
             rename: one_of_enabled(caps.rename_provider),
+            sync_kind: match caps.text_document_sync {
+                Some(lsp::TextDocumentSyncCapability::Kind(kind)) => match kind {
+                    lsp::TextDocumentSyncKind::INCREMENTAL => TextDocumentSyncKind::Incremental,
+                    lsp::TextDocumentSyncKind::NONE => TextDocumentSyncKind::None,
+                    _ => TextDocumentSyncKind::Full,
+                },
+                Some(lsp::TextDocumentSyncCapability::Options(options)) => match options.change {
+                    Some(lsp::TextDocumentSyncKind::INCREMENTAL) => {
+                        TextDocumentSyncKind::Incremental
+                    }
+                    Some(lsp::TextDocumentSyncKind::NONE) => TextDocumentSyncKind::None,
+                    _ => TextDocumentSyncKind::Full,
+                },
+                None => TextDocumentSyncKind::Full,
+            },
         }
     }
 }

@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
+use futures::channel::mpsc;
+
 use crate::bus::{MessageBus, Subscription, Topic};
 use crate::vfs::{FileKind, FileMetadata, VfsError, VfsService};
 
@@ -328,6 +330,18 @@ pub struct DocumentEvent {
 
 pub const DOCUMENT_EVENTS: Topic<DocumentEvent> = Topic::new("keyide.document.events");
 
+/// 文档事件异步流（供 GPUI/异步调用方订阅，不阻塞主线程）。
+pub struct DocumentEventStream {
+    receiver: mpsc::UnboundedReceiver<DocumentEvent>,
+}
+
+impl DocumentEventStream {
+    pub async fn next(&mut self) -> Option<DocumentEvent> {
+        use futures::StreamExt as _;
+        self.receiver.next().await
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SavePolicy {
     FailOnConflict,
@@ -374,6 +388,7 @@ struct DocumentServiceInner {
     documents: RefCell<BTreeMap<PathBuf, DocumentHandle>>,
     stamps: RefCell<BTreeMap<PathBuf, DiskStamp>>,
     bus: MessageBus,
+    streams: RefCell<Vec<mpsc::UnboundedSender<DocumentEvent>>>,
 }
 
 /// 按路径共享文档实例的服务：打开/编辑/保存/重载/关闭均发布版本化事件。
@@ -396,8 +411,15 @@ impl DocumentService {
                 documents: RefCell::new(BTreeMap::new()),
                 stamps: RefCell::new(BTreeMap::new()),
                 bus,
+                streams: RefCell::new(Vec::new()),
             }),
         }
+    }
+
+    pub fn event_stream(&self) -> DocumentEventStream {
+        let (sender, receiver) = mpsc::unbounded();
+        self.inner.streams.borrow_mut().push(sender);
+        DocumentEventStream { receiver }
     }
 
     pub fn vfs(&self) -> &VfsService {
@@ -417,14 +439,14 @@ impl DocumentService {
     }
 
     fn emit(&self, path: &Path, version: u64, kind: DocumentEventKind) {
-        self.inner.bus.publish(
-            &DOCUMENT_EVENTS,
-            &DocumentEvent {
-                path: path.to_path_buf(),
-                version,
-                kind,
-            },
-        );
+        let event = DocumentEvent {
+            path: path.to_path_buf(),
+            version,
+            kind,
+        };
+        self.inner.bus.publish(&DOCUMENT_EVENTS, &event);
+        let mut streams = self.inner.streams.borrow_mut();
+        streams.retain(|sender| sender.unbounded_send(event.clone()).is_ok());
     }
 
     fn read_disk(&self, path: &Path) -> Result<(String, FileMetadata), DocumentError> {

@@ -399,3 +399,42 @@ fn server_exit_fails_pending_requests_and_marks_failed_then_shutdown_is_stopped(
         Some(LanguageEvent::StateChanged(LanguageState::Stopped))
     ));
 }
+
+#[test]
+fn incremental_sync_sends_range_change_when_server_negotiates_it() {
+    let path = std::env::temp_dir()
+        .join("keyide-lsp-incremental")
+        .join("lib.rs");
+    let mut h = harness("rust", None);
+    h.client.start_initialize();
+    initialize(
+        &h,
+        json!({
+            "hoverProvider": true,
+            "textDocumentSync": 2,
+        }),
+    );
+    drain(&h.outgoing);
+    let _ = block_on(h.events.next());
+    assert_eq!(
+        h.service.capabilities().sync_kind,
+        crate::language::types::TextDocumentSyncKind::Incremental
+    );
+
+    h.service
+        .open_document(DocumentSnapshot::new(path.clone(), "rust", 1, "let a = 1;"));
+    let open = next_outgoing(&h.outgoing);
+    assert_eq!(open["method"], "textDocument/didOpen");
+
+    h.service
+        .change_document(DocumentSnapshot::new(path.clone(), "rust", 2, "let a = 2;"));
+    let change = next_outgoing(&h.outgoing);
+    assert_eq!(change["method"], "textDocument/didChange");
+    assert_eq!(change["params"]["textDocument"]["version"], 2);
+    let content = &change["params"]["contentChanges"][0];
+    assert_eq!(content["range"]["start"]["line"], 0);
+    assert_eq!(content["range"]["start"]["character"], 8);
+    assert_eq!(content["range"]["end"]["line"], 0);
+    assert_eq!(content["range"]["end"]["character"], 9);
+    assert_eq!(content["text"], "2");
+}

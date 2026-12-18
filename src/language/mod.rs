@@ -31,7 +31,25 @@ pub fn descriptor_for_path(cx: &App, path: &Path) -> Option<LanguageDescriptor> 
     registry(cx).descriptor_for_path_with_file_types(path, &file_types(cx))
 }
 
+/// 大文件/长行保护阈值：超过后跳过 Tree-sitter 后台解析，保留纯文本。
+pub const MAX_SYNTAX_FILE_BYTES: usize = 1024 * 1024;
+pub const MAX_SYNTAX_LINE_BYTES: usize = 4096;
+
+pub fn within_syntax_budget(text: &str, max_bytes: usize, max_line_bytes: usize) -> bool {
+    if text.len() > max_bytes {
+        return false;
+    }
+    !text
+        .split('\n')
+        .any(|line| line.trim_end_matches('\r').len() > max_line_bytes)
+}
+
+pub fn syntax_within_budget(text: &str) -> bool {
+    within_syntax_budget(text, MAX_SYNTAX_FILE_BYTES, MAX_SYNTAX_LINE_BYTES)
+}
+
 /// 解析文档的初始语法快照；无语法语言返回空快照，解析失败也不阻塞打开文件。
+#[allow(dead_code)] // 独立测试/面板夹具辅助；编辑器主路径使用后台解析。
 pub fn initial_snapshot(language_id: Option<&str>, text: &str) -> SyntaxSnapshot {
     let Some(language_id) = language_id else {
         return SyntaxSnapshot::empty("");
@@ -142,6 +160,14 @@ mod tests {
             text.find('\n').unwrap()
         );
         assert_eq!(text.len(), 3);
+    }
+
+    #[test]
+    fn syntax_budget_rejects_large_files_and_long_lines() {
+        assert!(within_syntax_budget("fn main() {}\n", 64, 16));
+        assert!(!within_syntax_budget(&"a".repeat(65), 64, 1024));
+        assert!(!within_syntax_budget("short\n0123456789\n", 64, 8));
+        assert!(within_syntax_budget("short\r\nline\r\n", 64, 8));
     }
 
     #[gpui_kit::test]

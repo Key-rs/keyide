@@ -50,8 +50,9 @@ pub use diff::{
 };
 pub use disposer::{Disposable, Disposer};
 pub use document::{
-    DOCUMENT_EVENTS, Document, DocumentError, DocumentEvent, DocumentEventKind, DocumentHandle,
-    DocumentLimits, DocumentService, LineEnding, SavePolicy, TextEncoding,
+    DOCUMENT_EVENTS, Document, DocumentError, DocumentEvent, DocumentEventKind,
+    DocumentEventStream, DocumentHandle, DocumentLimits, DocumentService, LineEnding, SavePolicy,
+    TextEncoding,
 };
 pub use execution::{
     ConsoleBuffer, ConsoleLine, OutputStream, ProcessError, ProcessEvent, ProcessEventStream,

@@ -211,14 +211,21 @@ mod tests {
         )
         .expect("写 Rust 文件");
         let handle = open(cx, &[PanelName("structure")]);
-        cx.update_window(handle, |_, window, cx| {
-            let session = crate::workspace_session::editor(cx).expect("编辑器会话");
-            let vfs = crate::kernel::project(cx).expect("工程").vfs().clone();
-            session.update(cx, |session, cx| {
+        let session = cx
+            .update_window(handle, |_, window, cx| {
+                let session = crate::workspace_session::editor(cx).expect("编辑器会话");
+                let vfs = crate::kernel::project(cx).expect("工程").vfs().clone();
+                session.update(cx, |session, cx| {
+                    session
+                        .open_file(&file, &vfs, window, cx)
+                        .expect("打开文件");
+                });
                 session
-                    .open_file(&file, &vfs, window, cx)
-                    .expect("打开文件");
-            });
+            })
+            .unwrap();
+        // Tree-sitter 解析在后台任务执行；等待完成后再断言大纲与点击跳转。
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             assert!(
                 window.try_find(("structure-row", 0usize)).is_some(),

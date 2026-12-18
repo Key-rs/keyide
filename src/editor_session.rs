@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use std::ops::Range;
 
@@ -16,14 +17,19 @@ use gpui_kit::component::input::{
     EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Rope,
 };
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, AppContext as _, Context, Entity, Hsla, Subscription, Window};
-use keyide_platform::document::{DocumentHandle, DocumentService, SavePolicy};
+use gpui_kit::{App, AppContext as _, Context, Entity, Hsla, Subscription, Task, Window};
+use keyide_platform::document::{
+    DocumentEvent, DocumentEventKind, DocumentHandle, DocumentService, SavePolicy,
+};
 use keyide_platform::language::{
     Diagnostic as PlatformDiagnostic, DocumentSnapshot, LanguageService, SyntaxSnapshot, TextRange,
 };
 use keyide_platform::vfs::VfsService;
 
 use crate::language;
+
+/// 编辑输入到 LSP didChange 的节流窗口（实际同步进一步由 LSP 端协商的 full/incremental 决定）。
+const LANGUAGE_SYNC_DEBOUNCE: Duration = Duration::from_millis(120);
 
 pub struct EditorTab {
     id: u64,
@@ -33,11 +39,14 @@ pub struct EditorTab {
     editor: Entity<EditorState>,
     /// 语言描述符 id（LSP `languageId`）；无语言映射时为 `None`。
     language_id: Option<String>,
-    /// 全文同步版本号（每次编辑 +1）。
-    version: i64,
+    syntax_language: Option<String>,
     language_service: Option<Arc<dyn LanguageService>>,
-    /// 平台语法快照：首次打开同步解析；高亮器刷新与编辑订阅都会更新它，Structure 面板读取。
+    /// 平台语法快照：后台解析完成后按文档版本写回，高亮器动态读取，Structure 面板读取。
     syntax: Rc<RefCell<SyntaxSnapshot>>,
+    /// 后台语法解析任务；新编辑到来时替换并取消旧任务。
+    syntax_task: Option<Task<()>>,
+    /// 节流后的 LSP 文档同步任务。
+    language_sync_task: Option<Task<()>>,
     /// 编辑器 gutter 断点标记集合（P6.3）；drop 前必须 `dispose`/`clear`，否则标记残留。
     gutter_marks: Option<GutterDecorationCollection>,
     _subscription: Subscription,
@@ -107,24 +116,160 @@ pub struct EditorSession {
     recent_files: Vec<PathBuf>,
     restoring_session: bool,
     documents: Option<DocumentService>,
+    _document_events_task: Option<Task<()>>,
 }
 
 impl EditorSession {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let documents = crate::kernel::project(cx).map(|project| project.documents().clone());
-        Self {
+        let mut session = Self {
             next_id: 0,
             tabs: Vec::new(),
             active: None,
             recent_files: Vec::new(),
             restoring_session: false,
             documents,
+            _document_events_task: None,
+        };
+        session.ensure_document_events(cx);
+        session
+    }
+
+    /// 订阅 DocumentService 异步事件流：编辑器只把文本写入 Document，语法/LSP 由事件驱动。
+    fn ensure_document_events(&mut self, cx: &mut Context<Self>) {
+        if self._document_events_task.is_some() {
+            return;
         }
+        let Some(documents) = self.documents.clone() else {
+            return;
+        };
+        let mut events = documents.event_stream();
+        self._document_events_task = Some(cx.spawn(async move |weak, cx| {
+            while let Some(event) = events.next().await {
+                if weak
+                    .update(cx, |session, cx| session.on_document_event(event, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn on_document_event(&mut self, event: DocumentEvent, cx: &mut Context<Self>) {
+        if !matches!(
+            event.kind,
+            DocumentEventKind::Changed | DocumentEventKind::Reloaded
+        ) {
+            return;
+        }
+        let Some(index) = self.tabs.iter().position(|tab| tab.path == event.path) else {
+            return;
+        };
+        self.schedule_syntax_parse(index, cx);
+        self.schedule_language_sync(index, cx);
+    }
+
+    /// 后台解析 Tree-sitter 快照：大文件/长行跳过；任务可取消，结果按文档版本丢弃陈旧项。
+    fn schedule_syntax_parse(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else {
+            return;
+        };
+        let Some(language) = tab.syntax_language.clone() else {
+            return;
+        };
+        let tab_id = tab.id;
+        let text = tab.text();
+        let version = tab.document.borrow().version();
+        let syntax = tab.syntax.clone();
+        let editor = tab.editor.clone();
+        if !language::syntax_within_budget(&text) {
+            *syntax.borrow_mut() = SyntaxSnapshot::empty(&language);
+            self.tabs[index].syntax_task = None;
+            editor.update(cx, |state, cx| state.refresh(cx));
+            cx.notify();
+            return;
+        }
+        let language_for_task = language.clone();
+        let task = cx.spawn(async move |weak, cx| {
+            let parse = cx.background_executor().spawn(async move {
+                keyide_platform::language::SyntaxEngine::parse(&language_for_task, &text)
+            });
+            let result = parse.await;
+            let _ = weak.update(cx, |session, cx| {
+                let Some(tab) = session.tabs.iter_mut().find(|tab| tab.id == tab_id) else {
+                    return;
+                };
+                if tab.document.borrow().version() != version {
+                    return;
+                }
+                match result {
+                    Ok(snapshot) => {
+                        *tab.syntax.borrow_mut() = snapshot;
+                    }
+                    Err(keyide_platform::language::SyntaxError::UnsupportedLanguage(_)) => {}
+                    Err(err) => {
+                        eprintln!("keyide: 后台语法解析失败（{}）: {err}", tab.name);
+                    }
+                }
+                let editor = tab.editor.clone();
+                editor.update(cx, |state, cx| state.refresh(cx));
+                cx.notify();
+            });
+        });
+        self.tabs[index].syntax_task = Some(task);
+    }
+
+    /// 节流同步文档到 LSP：窗口期内多次编辑只发最后一次，任务替换即取消旧定时器。
+    fn schedule_language_sync(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else {
+            return;
+        };
+        let Some(service) = tab.language_service.clone() else {
+            return;
+        };
+        let tab_id = tab.id;
+        let path = tab.path.clone();
+        let language_id = tab.language_id.clone().unwrap_or_default();
+        let task = cx.spawn(async move |weak, cx| {
+            cx.background_executor().timer(LANGUAGE_SYNC_DEBOUNCE).await;
+            let _ = weak.update(cx, |session, _cx| {
+                let Some(tab) = session.tabs.iter().find(|tab| tab.id == tab_id) else {
+                    return;
+                };
+                let snapshot = {
+                    let document = tab.document.borrow();
+                    DocumentSnapshot::new(
+                        path.clone(),
+                        language_id.clone(),
+                        i64::try_from(document.version()).unwrap_or(i64::MAX),
+                        document.text().to_owned(),
+                    )
+                };
+                service.change_document(snapshot);
+            });
+        });
+        self.tabs[index].language_sync_task = Some(task);
     }
 
     #[allow(dead_code)] // 会话级 DocumentService 查询（测试/后续多窗口共享）。
     pub fn documents(&self) -> Option<&DocumentService> {
         self.documents.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attach_language_service_for_test(
+        &mut self,
+        path: &Path,
+        language_id: &str,
+        service: Arc<dyn LanguageService>,
+    ) -> bool {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.path == path) else {
+            return false;
+        };
+        tab.language_id = Some(language_id.to_owned());
+        tab.language_service = Some(service);
+        true
     }
 
     #[allow(dead_code)] // 最近文件查询入口（测试/后续 Recent Files UI）。
@@ -229,6 +374,10 @@ impl EditorSession {
         self.tabs.iter().position(|tab| tab.path == path)
     }
 
+    fn active_tab_index_for_path(&self, path: &Path) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.path == path)
+    }
+
     /// 打开真实文本文件为活动标签；已打开则切回该标签。
     pub fn open_file(
         &mut self,
@@ -252,8 +401,10 @@ impl EditorSession {
             .documents
             .get_or_insert_with(|| DocumentService::new(vfs.clone()))
             .clone();
+        self.ensure_document_events(cx);
         let document = documents.open(path).map_err(|err| err.to_string())?;
         let initial_text = document.borrow().text().to_owned();
+        let initial_version = i64::try_from(document.borrow().version()).unwrap_or(i64::MAX);
         let descriptor = language::descriptor_for_path(cx, path);
         let language_id = descriptor.as_ref().map(|descriptor| descriptor.id.clone());
         let syntax_language = descriptor
@@ -283,8 +434,10 @@ impl EditorSession {
         } else {
             None
         };
-        let initial_snapshot =
-            language::initial_snapshot(syntax_language.as_deref(), &initial_text);
+        let initial_snapshot = match syntax_language.as_deref() {
+            Some(language) => SyntaxSnapshot::empty(language),
+            None => SyntaxSnapshot::empty(""),
+        };
         let syntax = Rc::new(RefCell::new(initial_snapshot));
         let folding = syntax_language.is_some();
         let editor = cx.new(|cx| {
@@ -304,19 +457,17 @@ impl EditorSession {
             service.open_document(DocumentSnapshot::new(
                 path,
                 language_id.clone().unwrap_or_default(),
-                1,
+                initial_version,
                 initial_text,
             ));
         }
         let id = self.next_id;
         self.next_id += 1;
-        let syntax_for_change = syntax.clone();
-        let syntax_language_for_change = syntax_language.clone();
         let documents_for_change = documents.clone();
         let path_for_change = path.to_path_buf();
         let subscription = cx.subscribe(
             &editor,
-            move |session: &mut EditorSession,
+            move |_session: &mut EditorSession,
                   source: Entity<EditorState>,
                   event: &InputEvent,
                   cx: &mut Context<EditorSession>| {
@@ -324,32 +475,13 @@ impl EditorSession {
                     return;
                 }
                 let text = source.read(cx).value().to_string();
-                let changed = documents_for_change
-                    .set_text(&path_for_change, text.clone())
-                    .unwrap_or(false);
-                if !changed {
-                    return;
-                }
-                let Some(tab) = session.tabs.iter_mut().find(|tab| tab.id == id) else {
-                    return;
-                };
-                if let Some(syntax_language) = syntax_language_for_change.as_deref()
-                    && let Ok(snapshot) =
-                        keyide_platform::language::SyntaxEngine::parse(syntax_language, &text)
+                // 编辑器只写共享 Document；后台语法解析与 LSP 同步由 Document 事件驱动。
+                if documents_for_change
+                    .set_text(&path_for_change, text)
+                    .unwrap_or(false)
                 {
-                    *syntax_for_change.borrow_mut() = snapshot;
+                    cx.notify();
                 }
-                if let Some(service) = tab.language_service.clone() {
-                    tab.version += 1;
-                    let language_id = tab.language_id.clone().unwrap_or_default();
-                    service.change_document(DocumentSnapshot::new(
-                        tab.path.clone(),
-                        language_id,
-                        tab.version,
-                        text,
-                    ));
-                }
-                cx.notify();
             },
         );
         let tab_path = path.to_path_buf();
@@ -361,9 +493,11 @@ impl EditorSession {
             document,
             editor,
             language_id,
-            version: 1,
+            syntax_language: syntax_language.clone(),
             language_service,
             syntax,
+            syntax_task: None,
+            language_sync_task: None,
             gutter_marks: None,
             _subscription: subscription,
         });
@@ -372,6 +506,9 @@ impl EditorSession {
         if let Some(tab) = self.tabs.last() {
             let editor = tab.editor.clone();
             editor.update(cx, |state, cx| state.focus(window, cx));
+        }
+        if let Some(index) = self.active_tab_index_for_path(path) {
+            self.schedule_syntax_parse(index, cx);
         }
         self.save_session(cx);
         cx.notify();
@@ -828,6 +965,136 @@ mod tests {
             );
         });
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn valid_edits_schedule_background_syntax_refresh(cx: &mut TestAppContext) {
+        let root = temp_root("async-syntax");
+        let path = root.join("main.rs");
+        std::fs::write(&path, "fn main() {}\n").expect("写 Rust 文件");
+        let config = root.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let vfs = project.vfs().clone();
+        let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+        let session = cx.update(|cx| cx.new(EditorSession::new));
+        cx.update_window(window, |_, window, cx| {
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&path, &vfs, window, cx)
+                    .expect("打开 main.rs");
+            });
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+        assert!(
+            cx.read(|cx| session.read(cx).tabs()[0]
+                .syntax_snapshot()
+                .outline
+                .iter()
+                .any(|symbol| symbol.name == "main")),
+            "初始快照应由后台解析填充"
+        );
+        let editor = cx.read(|cx| session.read(cx).tabs()[0].editor().clone());
+        cx.update_window(window, |_, window, cx| {
+            editor.update(cx, |state, cx| {
+                state.insert("fn extra() {}\n", window, cx);
+                // 连续输入多次：旧版本解析任务应被取消/丢弃，只保留最终版本。
+                state.insert("\nfn later() {}\n", window, cx);
+            });
+        })
+        .expect("编辑");
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let snapshot = session.read(cx).tabs()[0].syntax_snapshot();
+            assert!(snapshot.outline.iter().any(|symbol| symbol.name == "extra"));
+            assert!(snapshot.outline.iter().any(|symbol| symbol.name == "later"));
+            assert!(
+                session.read(cx).tabs()[0].document().version() >= 2,
+                "编辑应推进文档版本"
+            );
+        });
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn document_events_drive_throttled_language_sync(cx: &mut TestAppContext) {
+        use std::sync::Mutex;
+
+        struct RecordingLanguage {
+            changes: Arc<Mutex<Vec<DocumentSnapshot>>>,
+        }
+        impl LanguageService for RecordingLanguage {
+            fn change_document(&self, document: DocumentSnapshot) {
+                self.changes.lock().expect("changes lock").push(document);
+            }
+        }
+
+        let root = temp_root("language-sync");
+        let path = root.join("note.txt");
+        std::fs::write(&path, "one\n").expect("写文件");
+        let config = root.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let vfs = project.vfs().clone();
+        let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+        let session = cx.update(|cx| cx.new(EditorSession::new));
+        cx.update_window(window, |_, window, cx| {
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&path, &vfs, window, cx)
+                    .expect("打开文件");
+            });
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+
+        let changes = Arc::new(Mutex::new(Vec::new()));
+        let service: Arc<dyn LanguageService> = Arc::new(RecordingLanguage {
+            changes: Arc::clone(&changes),
+        });
+        cx.update(|cx| {
+            session.update(cx, |session, _cx| {
+                assert!(session.attach_language_service_for_test(&path, "fake-lang", service,));
+            });
+        });
+        let editor = cx.read(|cx| session.read(cx).tabs()[0].editor().clone());
+        cx.update_window(window, |_, window, cx| {
+            editor.update(cx, |state, cx| {
+                state.insert("a", window, cx);
+                state.insert("b", window, cx);
+                state.insert("c", window, cx);
+            });
+        })
+        .expect("连续编辑");
+        // 先让 Document 事件到达并挂起节流定时器，再推进测试时钟触发最后一次同步。
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+
+        let recorded = changes.lock().expect("changes lock").clone();
+        assert_eq!(recorded.len(), 1, "节流窗口内多次编辑只应同步一次");
+        assert_eq!(recorded[0].language_id, "fake-lang");
+        assert_eq!(recorded[0].text, "abcone\n");
+        assert!(recorded[0].version >= 2);
+
+        // 外部 DocumentService 变更同样通过统一 Document 事件触发 LSP 同步。
+        project
+            .documents()
+            .set_text(&path, "external\n")
+            .expect("外部改写");
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        let recorded = changes.lock().expect("changes lock").clone();
+        assert_eq!(recorded.len(), 2, "外部文档变更也应触发同步");
+        assert_eq!(recorded[1].text, "external\n");
+        assert!(recorded[1].version > recorded[0].version);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[gpui_kit::test]

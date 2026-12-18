@@ -13,40 +13,19 @@ use gpui_kit::component::input::{
     Rope,
 };
 use gpui_kit::{AppContext, Context, HighlightStyle, SharedString, Window};
-use keyide_platform::language::{SyntaxEngine, SyntaxSnapshot};
+use keyide_platform::language::SyntaxSnapshot;
 
+/// 高亮器只读取后台解析更新的共享快照，不在 UI 线程做 Tree-sitter 解析。
 pub struct PlatformHighlighter {
     language_id: String,
-    snapshot: SyntaxSnapshot,
     shared: Rc<RefCell<SyntaxSnapshot>>,
-    last_text: String,
 }
 
 impl PlatformHighlighter {
     pub(crate) fn new(language_id: &str, shared: Rc<RefCell<SyntaxSnapshot>>) -> Self {
-        let snapshot = shared.borrow().clone();
         Self {
             language_id: language_id.to_string(),
-            snapshot,
             shared,
-            last_text: String::new(),
-        }
-    }
-
-    fn refresh(&mut self, text: &Rope) {
-        let text = text.to_string();
-        if text == self.last_text {
-            return;
-        }
-        self.last_text = text.clone();
-        match SyntaxEngine::parse(&self.language_id, &text) {
-            Ok(snapshot) => {
-                *self.shared.borrow_mut() = snapshot.clone();
-                self.snapshot = snapshot;
-            }
-            Err(err) => {
-                eprintln!("keyide: 语法高亮刷新失败（{}）: {err}", self.language_id);
-            }
         }
     }
 }
@@ -59,12 +38,11 @@ impl InputHighlighter for PlatformHighlighter {
     fn update(
         &mut self,
         _edit: Option<InputEdit>,
-        text: &Rope,
+        _text: &Rope,
         _folding: bool,
         _window: &mut Window,
         _cx: &mut Context<EditorState>,
     ) {
-        self.refresh(text);
     }
 
     fn styles(
@@ -75,9 +53,10 @@ impl InputHighlighter for PlatformHighlighter {
         if range.start >= range.end {
             return Vec::new();
         }
+        let snapshot = self.shared.borrow();
         let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
         let mut cursor = range.start;
-        for span in &self.snapshot.highlights {
+        for span in &snapshot.highlights {
             if span.range.end <= range.start {
                 continue;
             }
@@ -103,7 +82,8 @@ impl InputHighlighter for PlatformHighlighter {
     }
 
     fn fold_ranges(&self, _text: &Rope) -> Vec<EditorFoldRange> {
-        self.snapshot
+        let snapshot = self.shared.borrow();
+        snapshot
             .folds
             .iter()
             .map(|fold| EditorFoldRange::new(fold.start_line as usize, fold.end_line as usize))
@@ -141,6 +121,7 @@ mod tests {
     use super::*;
     use gpui_kit::Hsla;
     use gpui_kit::component::input::HighlightStyleResolver;
+    use keyide_platform::language::SyntaxEngine;
 
     struct FixedResolver;
     impl HighlightStyleResolver for FixedResolver {
