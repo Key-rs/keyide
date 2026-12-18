@@ -146,9 +146,29 @@ impl<T: 'static> TypedPoint<T> {
     }
 }
 
+struct PointSlot {
+    value: Rc<dyn Any>,
+    fork: Rc<dyn Fn() -> Rc<dyn Any>>,
+}
+
+impl PointSlot {
+    fn new<T: 'static>() -> Self {
+        let value: Rc<dyn Any> = Rc::new(TypedPoint::<T>::new());
+        let fork = Rc::new(|| -> Rc<dyn Any> { Rc::new(TypedPoint::<T>::new()) });
+        Self { value, fork }
+    }
+
+    fn fork(&self) -> Self {
+        Self {
+            value: (self.fork)(),
+            fork: Rc::clone(&self.fork),
+        }
+    }
+}
+
 #[derive(Default)]
 struct AreaStorage {
-    points: RefCell<HashMap<&'static str, Rc<dyn Any>>>,
+    points: RefCell<HashMap<&'static str, PointSlot>>,
 }
 
 /// 扩展点注册表：保存声明与贡献。应用和工程各有一个 area，声明 id 全局唯一。
@@ -171,11 +191,10 @@ impl ExtensionRegistry {
                 area: point.area,
             });
         }
-        let typed: Rc<dyn Any> = Rc::new(TypedPoint::<T>::new());
         self.area(point.area)
             .points
             .borrow_mut()
-            .insert(point.id, typed);
+            .insert(point.id, PointSlot::new::<T>());
         self.descriptors
             .borrow_mut()
             .push(ExtensionPointDescriptor {
@@ -194,16 +213,15 @@ impl ExtensionRegistry {
         value: T,
     ) -> Result<(), ExtensionError> {
         let storage = self.area(point.area);
-        let stored =
-            storage
-                .points
-                .borrow()
-                .get(point.id)
-                .cloned()
-                .ok_or(ExtensionError::UnknownPoint {
-                    id: point.id,
-                    area: point.area,
-                })?;
+        let stored = storage
+            .points
+            .borrow()
+            .get(point.id)
+            .map(|slot| Rc::clone(&slot.value));
+        let stored = stored.ok_or(ExtensionError::UnknownPoint {
+            id: point.id,
+            area: point.area,
+        })?;
         let typed = stored
             .downcast::<TypedPoint<T>>()
             .map_err(|_| ExtensionError::TypeMismatch { id: point.id })?;
@@ -222,13 +240,46 @@ impl ExtensionRegistry {
     /// （声明/注册阶段的错误已在 `declare`/`register` 拦下；UI 查询路径不需要 Result）。
     pub fn items<T: 'static>(&self, point: &ExtensionPoint<T>) -> Vec<ExtensionEntry<T>> {
         let storage = self.area(point.area);
-        let Some(stored) = storage.points.borrow().get(point.id).cloned() else {
+        let Some(stored) = storage
+            .points
+            .borrow()
+            .get(point.id)
+            .map(|slot| Rc::clone(&slot.value))
+        else {
             return Vec::new();
         };
         let Some(typed) = stored.downcast::<TypedPoint<T>>().ok() else {
             return Vec::new();
         };
         typed.sorted_entries()
+    }
+
+    /// 按本注册表已声明的工程级扩展点创建一个空的工程注册表。
+    ///
+    /// 新注册表保留 Project-area 声明（类型与 id），但不携带任何贡献；各工程各自
+    /// 持有自己的注册表，贡献互不可见。应用级声明/贡献不复制到工程注册表。
+    pub fn fork_project(&self) -> ExtensionRegistry {
+        let descriptors: Vec<ExtensionPointDescriptor> = self
+            .descriptors
+            .borrow()
+            .iter()
+            .filter(|descriptor| descriptor.area == ExtensionArea::Project)
+            .cloned()
+            .collect();
+        let source = self.project.points.borrow();
+        let mut points = HashMap::new();
+        for descriptor in &descriptors {
+            if let Some(slot) = source.get(descriptor.id) {
+                points.insert(descriptor.id, slot.fork());
+            }
+        }
+        ExtensionRegistry {
+            application: AreaStorage::default(),
+            project: AreaStorage {
+                points: RefCell::new(points),
+            },
+            descriptors: RefCell::new(descriptors),
+        }
     }
 
     pub fn descriptors(&self) -> Vec<ExtensionPointDescriptor> {

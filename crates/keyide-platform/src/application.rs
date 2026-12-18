@@ -2,13 +2,15 @@
 //!
 //! `Application` 是 `Rc` 句柄：持有根 Disposer、应用 ServiceContainer、MessageBus、
 //! ExtensionRegistry、SettingsStore 与 TaskService。`Project` 同样是句柄：持有子
-//! Disposer、自己的 services / bus / settings / readiness，并随 Application 关闭级联释放。
+//! Disposer、自己的 services / bus / settings / readiness / 工程级扩展注册表，
+//! 并随 Application 关闭级联释放。
 
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-use crate::bus::MessageBus;
+use crate::bus::{MessageBus, Topic};
 use crate::disposer::Disposer;
 use crate::extensions::ExtensionRegistry;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
@@ -19,6 +21,33 @@ use crate::settings::SettingsStore;
 use crate::tasks::TaskService;
 use crate::vfs::VfsService;
 
+/// 稳定的工程身份，由打开它的 Application 分配；与显示名和目录名解耦。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProjectId(u64);
+
+impl ProjectId {
+    pub const fn as_u64(self) -> u64 {
+        self.0
+    }
+}
+
+impl fmt::Display for ProjectId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "project-{}", self.0)
+    }
+}
+
+/// 工程打开/关闭事件载荷；挂在 Application 总线上。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectEvent {
+    pub id: ProjectId,
+    pub name: String,
+    pub root: Option<PathBuf>,
+}
+
+pub const PROJECT_OPENED: Topic<ProjectEvent> = Topic::new("keyide.project.opened");
+pub const PROJECT_CLOSED: Topic<ProjectEvent> = Topic::new("keyide.project.closed");
+
 #[derive(Clone)]
 pub struct Application {
     inner: Rc<ApplicationInner>,
@@ -27,11 +56,14 @@ pub struct Application {
 struct ApplicationInner {
     config_dir: PathBuf,
     disposer: Rc<Disposer>,
-    services: ServiceContainer,
+    services: Rc<ServiceContainer>,
     bus: MessageBus,
     extensions: ExtensionRegistry,
     settings: SettingsStore,
     tasks: Rc<TaskService>,
+    next_project_id: Cell<u64>,
+    projects: RefCell<Vec<(ProjectId, Weak<ProjectInner>)>>,
+    plugin_report: RefCell<Option<PluginLoadReport>>,
 }
 
 impl Application {
@@ -40,7 +72,7 @@ impl Application {
     pub fn new(config_dir: impl Into<PathBuf>) -> Self {
         let config_dir = config_dir.into();
         let disposer = Disposer::new();
-        let services = ServiceContainer::new(disposer.clone());
+        let services = Rc::new(ServiceContainer::new(disposer.clone()));
         let tasks = Rc::new(TaskService::new());
         services.register_rc(tasks.clone());
         services.register(crate::language::LanguageRegistry::builtin());
@@ -54,6 +86,9 @@ impl Application {
                 extensions: ExtensionRegistry::new(),
                 settings,
                 tasks,
+                next_project_id: Cell::new(1),
+                projects: RefCell::new(Vec::new()),
+                plugin_report: RefCell::new(None),
             }),
         }
     }
@@ -86,8 +121,53 @@ impl Application {
         self.inner.tasks.clone()
     }
 
+    /// 装载应用插件并保存最近一次装载报告（供诊断/插件管理查询）。
     pub fn load_plugins(&self, plugins: &[&dyn Plugin]) -> PluginLoadReport {
-        load_plugins(self, plugins)
+        let report = load_plugins(self, plugins);
+        *self.inner.plugin_report.borrow_mut() = Some(report.clone());
+        report
+    }
+
+    /// 最近一次应用插件装载报告；尚未装载过插件时为 `None`。
+    pub fn plugin_report(&self) -> Option<PluginLoadReport> {
+        self.inner.plugin_report.borrow().clone()
+    }
+
+    /// 当前仍存活的工程，按打开顺序返回。已被释放或已丢弃的工程自动排除。
+    pub fn projects(&self) -> Vec<Project> {
+        let mut registry = self.inner.projects.borrow_mut();
+        let mut projects = Vec::with_capacity(registry.len());
+        registry.retain(|(_, weak)| {
+            if let Some(inner) = weak.upgrade() {
+                projects.push(Project { inner });
+                true
+            } else {
+                false
+            }
+        });
+        projects
+    }
+
+    /// 按 [`ProjectId`] 查找存活工程。
+    pub fn project(&self, id: ProjectId) -> Option<Project> {
+        let inner = self
+            .inner
+            .projects
+            .borrow()
+            .iter()
+            .find(|(project_id, _)| *project_id == id)
+            .and_then(|(_, weak)| weak.upgrade());
+        inner.map(|inner| Project { inner })
+    }
+
+    /// 当前存活的工程数量。
+    pub fn project_count(&self) -> usize {
+        self.inner
+            .projects
+            .borrow()
+            .iter()
+            .filter(|(_, weak)| weak.upgrade().is_some())
+            .count()
     }
 
     /// 打开一个工程作用域。工程状态/设置目录为 `config_dir/projects/<sanitized name>/settings`。
@@ -107,9 +187,12 @@ impl Application {
     }
 
     fn open_project_inner(&self, name: String, root: Option<PathBuf>) -> Project {
+        let id = ProjectId(self.inner.next_project_id.get());
+        self.inner.next_project_id.set(id.0 + 1);
         let dir_name = project_dir_name(&name);
         let disposer = self.inner.disposer.create_child();
-        let services = ServiceContainer::new(disposer.clone());
+        let services =
+            ServiceContainer::new_child(Rc::clone(&self.inner.services), Rc::clone(&disposer));
         let settings = SettingsStore::new(
             self.inner
                 .config_dir
@@ -120,19 +203,43 @@ impl Application {
         let bus = MessageBus::new();
         let vfs = VfsService::new(bus.clone());
         services.register(ProjectModel::new(bus.clone()));
-        Project {
-            inner: Rc::new(ProjectInner {
-                application: self.clone(),
-                name,
-                root,
-                disposer,
-                services,
-                bus,
-                settings,
-                readiness: ReadinessTracker::new(),
-                vfs,
-            }),
+        let extensions = self.inner.extensions.fork_project();
+        let project_inner = Rc::new(ProjectInner {
+            id,
+            application: self.clone(),
+            name: name.clone(),
+            root: root.clone(),
+            disposer: Rc::clone(&disposer),
+            services,
+            bus,
+            settings,
+            readiness: ReadinessTracker::new(),
+            vfs,
+            extensions,
+        });
+        let project = Project {
+            inner: Rc::clone(&project_inner),
+        };
+        if !disposer.is_disposed() {
+            self.inner
+                .projects
+                .borrow_mut()
+                .push((id, Rc::downgrade(&project_inner)));
+            let application = Rc::downgrade(&self.inner);
+            let opened = ProjectEvent { id, name, root };
+            let closed = opened.clone();
+            disposer.register(move || {
+                if let Some(inner) = application.upgrade() {
+                    inner
+                        .projects
+                        .borrow_mut()
+                        .retain(|(project_id, _)| *project_id != id);
+                    inner.bus.publish(&PROJECT_CLOSED, &closed);
+                }
+            });
+            self.inner.bus.publish(&PROJECT_OPENED, &opened);
         }
+        project
     }
 
     pub fn close_project(&self, project: &Project) {
@@ -151,6 +258,7 @@ pub struct Project {
 }
 
 struct ProjectInner {
+    id: ProjectId,
     application: Application,
     name: String,
     root: Option<PathBuf>,
@@ -160,9 +268,14 @@ struct ProjectInner {
     settings: SettingsStore,
     readiness: ReadinessTracker,
     vfs: VfsService,
+    extensions: ExtensionRegistry,
 }
 
 impl Project {
+    pub fn id(&self) -> ProjectId {
+        self.inner.id
+    }
+
     pub fn application(&self) -> &Application {
         &self.inner.application
     }
@@ -194,6 +307,11 @@ impl Project {
 
     pub fn message_bus(&self) -> &MessageBus {
         &self.inner.bus
+    }
+
+    /// 本工程自己的扩展注册表：按应用已声明的 Project-area 扩展点分叉，贡献按工程隔离。
+    pub fn extensions(&self) -> &ExtensionRegistry {
+        &self.inner.extensions
     }
 
     pub fn settings(&self) -> &SettingsStore {
@@ -276,7 +394,7 @@ fn project_dir_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     fn temp_root(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!("keyide-platform-app-{}-{tag}", std::process::id()))
@@ -338,15 +456,17 @@ mod tests {
     }
 
     #[test]
-    fn app_and_project_services_are_separate_containers() {
+    fn project_services_fall_back_to_application_and_can_override_locally() {
         let root = temp_root("services");
         let app = Application::new(&root);
         app.services().register(7u32);
         let project = app.open_project("demo");
-        assert!(project.services().get::<u32>().is_none());
+        assert_eq!(*project.services().get::<u32>().expect("回退应用服务"), 7);
         project.services().register(9u32);
         assert_eq!(*project.services().get::<u32>().expect("工程服务"), 9);
         assert_eq!(*app.services().get::<u32>().expect("应用服务"), 7);
+        assert!(project.services().contains_local::<u32>());
+        assert!(app.services().contains_local::<u32>());
     }
 
     #[test]
@@ -391,5 +511,154 @@ mod tests {
                 .join("___my_project_")
                 .join("settings")
         );
+    }
+
+    #[test]
+    fn project_ids_are_unique_and_registry_tracks_lifecycle_events() {
+        let root = temp_root("ids");
+        let app = Application::new(&root);
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let closed = Rc::new(RefCell::new(Vec::new()));
+        let opened_log = Rc::clone(&opened);
+        let closed_log = Rc::clone(&closed);
+        let _opened_sub = app.message_bus().subscribe(&PROJECT_OPENED, move |event| {
+            opened_log.borrow_mut().push(event.clone());
+        });
+        let _closed_sub = app.message_bus().subscribe(&PROJECT_CLOSED, move |event| {
+            closed_log.borrow_mut().push(event.clone());
+        });
+
+        let first = app.open_project("first");
+        let second = app.open_project("second");
+        assert_ne!(first.id(), second.id());
+        assert_eq!(first.clone().id(), first.id());
+        assert_eq!(app.project_count(), 2);
+        assert_eq!(
+            app.projects().iter().map(Project::id).collect::<Vec<_>>(),
+            vec![first.id(), second.id()]
+        );
+        assert_eq!(app.project(first.id()).expect("工程可查").name(), "first");
+        assert_eq!(opened.borrow().len(), 2);
+        assert_eq!(
+            opened.borrow()[0],
+            ProjectEvent {
+                id: first.id(),
+                name: "first".into(),
+                root: None,
+            }
+        );
+
+        app.close_project(&first);
+        assert_eq!(closed.borrow().len(), 1);
+        assert_eq!(
+            closed.borrow()[0],
+            ProjectEvent {
+                id: first.id(),
+                name: "first".into(),
+                root: None,
+            }
+        );
+        assert_eq!(app.project_count(), 1);
+        assert!(app.project(first.id()).is_none());
+        assert!(app.project(second.id()).is_some());
+
+        app.close_project(&second);
+        assert_eq!(closed.borrow().len(), 2);
+        assert_eq!(app.project_count(), 0);
+        assert!(app.projects().is_empty());
+    }
+
+    #[test]
+    fn application_shutdown_publishes_project_closed_and_clears_registry() {
+        let root = temp_root("shutdown-events");
+        let app = Application::new(&root);
+        let closed = Rc::new(RefCell::new(Vec::new()));
+        let closed_log = Rc::clone(&closed);
+        let _sub = app.message_bus().subscribe(&PROJECT_CLOSED, move |event| {
+            closed_log.borrow_mut().push(event.clone());
+        });
+        let project = app.open_project("demo");
+
+        app.shutdown();
+
+        assert!(app.disposer().is_disposed());
+        assert!(project.is_disposed());
+        assert_eq!(closed.borrow().len(), 1);
+        assert_eq!(closed.borrow()[0].id, project.id());
+        assert_eq!(closed.borrow()[0].name, "demo");
+        assert_eq!(app.project_count(), 0);
+        assert!(app.project(project.id()).is_none());
+    }
+
+    #[test]
+    fn dropping_a_project_without_dispose_does_not_leak_in_registry() {
+        let root = temp_root("drop");
+        let app = Application::new(&root);
+        let project = app.open_project("temporary");
+        let weak = Rc::downgrade(&project.inner);
+
+        drop(project);
+
+        assert!(weak.upgrade().is_none());
+        assert_eq!(app.project_count(), 0);
+        assert!(app.projects().is_empty());
+    }
+
+    #[test]
+    fn project_extensions_fork_project_area_points_and_isolate_contributions() {
+        use crate::extensions::{ExtensionArea, ExtensionPoint};
+        use crate::plugin::PluginId;
+
+        const APP_POINT: ExtensionPoint<String> =
+            ExtensionPoint::new("test.app.extension", ExtensionArea::Application);
+        const PROJECT_POINT: ExtensionPoint<u32> =
+            ExtensionPoint::new("test.project.extension", ExtensionArea::Project);
+
+        let root = temp_root("extensions");
+        let app = Application::new(&root);
+        app.extensions()
+            .declare(&APP_POINT)
+            .expect("声明应用扩展点");
+        app.extensions()
+            .declare(&PROJECT_POINT)
+            .expect("声明工程扩展点");
+        app.extensions()
+            .register(&APP_POINT, PluginId("app"), 0, "app-value".into())
+            .expect("注册应用贡献");
+
+        let first = app.open_project("first");
+        let second = app.open_project("second");
+        assert_eq!(first.extensions().descriptors().len(), 1);
+        assert_eq!(first.extensions().descriptors()[0].id, PROJECT_POINT.id());
+
+        first
+            .extensions()
+            .register(&PROJECT_POINT, PluginId("first-plugin"), 0, 42)
+            .expect("注册工程贡献");
+        assert_eq!(*first.extensions().items(&PROJECT_POINT)[0].value, 42);
+        assert!(second.extensions().items(&PROJECT_POINT).is_empty());
+        assert!(app.extensions().items(&PROJECT_POINT).is_empty());
+        assert!(first.extensions().items(&APP_POINT).is_empty());
+        assert_eq!(app.extensions().items(&APP_POINT).len(), 1);
+    }
+
+    #[test]
+    fn latest_plugin_load_report_is_available_from_application() {
+        use crate::plugin::{PluginDescriptor, PluginHost, PluginId};
+
+        struct DisabledPlugin;
+        impl Plugin for DisabledPlugin {
+            fn descriptor(&self) -> PluginDescriptor {
+                PluginDescriptor::new("report-plugin", "Report Plugin", "1.0").disabled()
+            }
+            fn contribute(&self, _host: &mut PluginHost<'_>) {}
+        }
+
+        let root = temp_root("plugin-report");
+        let app = Application::new(&root);
+        assert_eq!(app.plugin_report(), None);
+        let report = app.load_plugins(&[&DisabledPlugin]);
+        assert_eq!(app.plugin_report(), Some(report.clone()));
+        assert_eq!(report.disabled, vec![PluginId("report-plugin")]);
     }
 }

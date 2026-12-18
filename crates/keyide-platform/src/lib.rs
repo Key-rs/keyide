@@ -27,7 +27,9 @@ pub mod test_runner;
 pub mod vcs;
 pub mod vfs;
 
-pub use application::{Application, Project, ProjectError};
+pub use application::{
+    Application, PROJECT_CLOSED, PROJECT_OPENED, Project, ProjectError, ProjectEvent, ProjectId,
+};
 pub use debugger::{
     Breakpoint, DapClient, DapServer, DebugAdapterConfig, DebugError, DebugEvent, DebugEventStream,
     DebugFuture, DebugLaunchConfig, Scope, SourceBreakpoint, StackFrame, StoppedEvent, ThreadInfo,
