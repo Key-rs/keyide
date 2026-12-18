@@ -8,8 +8,7 @@
 use std::sync::Arc;
 
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, try_parse_color};
+use gpui_kit::component::{Icon, Sizable as _, try_parse_color};
 use gpui_kit::{
     App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, Image,
     ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
@@ -239,9 +238,11 @@ fn row_element(
                         session.open_file(&path_for_row, &vfs, window, cx).err()
                     });
                     if let Some(error) = error {
-                        window.push_notification(
-                            Notification::warning(format!("无法打开文件：{error}")),
+                        crate::notifications::warning(
+                            window,
                             cx,
+                            keyide_platform::notifications::WORKSPACE_GROUP,
+                            format!("无法打开文件：{error}"),
                         );
                     }
                 }

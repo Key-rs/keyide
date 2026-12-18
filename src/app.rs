@@ -164,7 +164,7 @@ pub fn launch_in(
     let last_folder = match crate::settings_schema::load_last_folder(&application) {
         Ok(value) => value,
         Err(err) => {
-            eprintln!("keyide: 读取上次文件夹设置失败: {err}");
+            crate::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
             None
         }
     };
@@ -177,7 +177,9 @@ pub fn launch_in(
                 opened = Some(project);
                 break;
             }
-            Err(err) => eprintln!("keyide: 无法打开文件夹 {}：{err}", candidate.display()),
+            Err(err) => {
+                crate::debug_log::error(format!("无法打开文件夹 {}：{err}", candidate.display()));
+            }
         }
     }
     let (project, root) = match opened {
@@ -210,7 +212,7 @@ fn startup_candidates(
 /// 把上次打开的文件夹写进应用设置（schema key `workspace.last-folder`）。
 pub(crate) fn remember_last_folder(application: &Application, root: &Path) {
     if let Err(err) = crate::settings_schema::save_last_folder(application, root) {
-        eprintln!("keyide: 保存上次文件夹失败: {err}");
+        crate::debug_log::error(format!("保存上次文件夹失败: {err}"));
     }
 }
 
@@ -229,7 +231,7 @@ fn bootstrap_for(
     Theme::change(ThemeMode::Dark, None, cx);
     // 必须在上面那句之后：挑哪份主题要看 gpui-kit 当前的明暗态。
     for failure in crate::theme::install(&themes_dir(), cx) {
-        eprintln!("keyide: 主题装载失败，该项已退回内置主题: {failure}");
+        crate::debug_log::error(format!("主题装载失败，该项已退回内置主题: {failure}"));
     }
     // 也要在 `Theme::change` 之后：那次切换会把浮层边距还原成库默认值。
     sync_overlay_offsets(cx);
@@ -242,8 +244,9 @@ fn bootstrap_for(
     // 核心编辑区、命令面板、设置页、动作/键位与通知仍是产品核心共享能力。
     crate::product::install(cx, profile);
     let application = Application::new(config_dir);
+    crate::debug_log::install((*application.logs()).clone());
     if let Err(error) = crate::settings_schema::register(&application) {
-        eprintln!("keyide: 注册产品设置 schema 失败: {error}");
+        crate::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
     }
     declare_core_extensions(&application);
     crate::search_everywhere::install_contributors(&application);
@@ -251,9 +254,13 @@ fn bootstrap_for(
     plugins.extend_from_slice(extra_plugins);
     let report = application.load_plugins(&plugins);
     for failure in report.failures {
-        eprintln!(
-            "keyide[{}]: 插件装载失败 [{}]: {}",
-            profile.id, failure.plugin.0, failure.message
+        crate::debug_log::error_with_fields(
+            "插件装载失败",
+            [
+                ("product", profile.id),
+                ("plugin", failure.plugin.0),
+                ("message", failure.message.as_str()),
+            ],
         );
     }
     apply_file_type_contributions(&application);
@@ -266,11 +273,11 @@ fn bootstrap_for(
         i32::try_from(core_editor.order).unwrap_or(i32::MAX),
         core_editor,
     ) {
-        eprintln!("keyide: 核心面板注册失败: {error}");
+        crate::debug_log::error(format!("核心面板注册失败: {error}"));
     }
     let (registry, registry_failures) = plugin::Registry::from_extensions(&application);
     for failure in registry_failures {
-        eprintln!("keyide: 插件注册失败，该面板未加入: {failure}");
+        crate::debug_log::error(format!("插件注册失败，该面板未加入: {failure}"));
     }
     cx.set_global(registry);
     application
@@ -297,6 +304,7 @@ fn install_project(
     let tests = cx.new(crate::test_runtime::TestRuntime::new);
     let terminal = cx.new(crate::terminal_runtime::TerminalRuntime::new);
     let task_status = cx.new(crate::task_status::TaskStatusRuntime::new);
+    let notifications = cx.new(crate::notifications::NotificationRuntime::new);
     let language = cx
         .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
     crate::workspace_session::install(
@@ -313,6 +321,7 @@ fn install_project(
             tests: tests.clone(),
             terminal: terminal.clone(),
             task_status,
+            notifications,
         },
     );
     if let Some(root) = root_to_scan {
@@ -353,50 +362,50 @@ fn install_project(
 
     // 键位表接管派发（切片 11·3）。顺序要求：必须在插件装载与动作表装配之后。
     for failure in action::keymap::install(cx) {
-        eprintln!("keyide: 键位登记失败: {failure}");
+        crate::debug_log::error(format!("键位登记失败: {failure}"));
     }
     cx.activate(true);
 }
 
 fn declare_core_extensions(application: &Application) {
     if let Err(error) = plugin::declare_extensions(application) {
-        eprintln!("keyide: 工具窗口扩展点声明失败: {error}");
+        crate::debug_log::error(format!("工具窗口扩展点声明失败: {error}"));
     }
     if let Err(error) = action::declare_extensions(application) {
-        eprintln!("keyide: 动作扩展点声明失败: {error}");
+        crate::debug_log::error(format!("动作扩展点声明失败: {error}"));
     }
     if let Err(error) = crate::settings_pages::declare_extensions(application) {
-        eprintln!("keyide: 设置页扩展点声明失败: {error}");
+        crate::debug_log::error(format!("设置页扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::file_types::declare_extensions(application) {
-        eprintln!("keyide: 文件类型扩展点声明失败: {error}");
+        crate::debug_log::error(format!("文件类型扩展点声明失败: {error}"));
     }
     if let Err(error) = application
         .extensions()
         .declare(&keyide_platform::language::LANGUAGE_EP)
     {
-        eprintln!("keyide: 语言配置扩展点声明失败: {error}");
+        crate::debug_log::error(format!("语言配置扩展点声明失败: {error}"));
     }
     if let Err(error) = application
         .extensions()
         .declare(&keyide_platform::external_system::EXTERNAL_SYSTEM_EP)
     {
-        eprintln!("keyide: 外部系统扩展点声明失败: {error}");
+        crate::debug_log::error(format!("外部系统扩展点声明失败: {error}"));
     }
     if let Err(error) = application
         .extensions()
         .declare(&keyide_platform::vcs::VCS_EP)
     {
-        eprintln!("keyide: VCS 扩展点声明失败: {error}");
+        crate::debug_log::error(format!("VCS 扩展点声明失败: {error}"));
     }
     if let Err(error) = application
         .extensions()
         .declare(&keyide_platform::test_runner::TEST_RUNNER_EP)
     {
-        eprintln!("keyide: Test Runner 扩展点声明失败: {error}");
+        crate::debug_log::error(format!("Test Runner 扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::search::declare_extensions(application) {
-        eprintln!("keyide: Search Everywhere 扩展点声明失败: {error}");
+        crate::debug_log::error(format!("Search Everywhere 扩展点声明失败: {error}"));
     }
 }
 
@@ -406,11 +415,11 @@ fn apply_file_type_contributions(application: &Application) {
         .services()
         .get::<keyide_platform::file_types::FileTypeRegistry>()
     else {
-        eprintln!("keyide: FileTypeRegistry 服务缺失");
+        crate::debug_log::error("FileTypeRegistry 服务缺失");
         return;
     };
     for failure in keyide_platform::file_types::apply_contributions(&registry, application) {
-        eprintln!("keyide: {failure}");
+        crate::debug_log::error(failure.to_string());
     }
 }
 
@@ -420,7 +429,7 @@ fn apply_language_contributions(application: &Application) {
         .services()
         .get::<keyide_platform::language::LanguageRegistry>()
     else {
-        eprintln!("keyide: LanguageRegistry 服务缺失");
+        crate::debug_log::error("LanguageRegistry 服务缺失");
         return;
     };
     for entry in application
@@ -428,7 +437,10 @@ fn apply_language_contributions(application: &Application) {
         .items(&keyide_platform::language::LANGUAGE_EP)
     {
         if let Err(error) = registry.register((*entry.value).clone()) {
-            eprintln!("keyide: 语言配置贡献 [{}] 失败: {error}", entry.plugin.0);
+            crate::debug_log::error_with_fields(
+                "语言配置贡献失败",
+                [("plugin", entry.plugin.0), ("error", &error.to_string())],
+            );
         }
     }
 }

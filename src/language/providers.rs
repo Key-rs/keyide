@@ -7,14 +7,12 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::highlighter::{
     Diagnostic as EditorDiagnostic, DiagnosticSeverity as EditorDiagnosticSeverity,
 };
 use gpui_kit::component::input::{
     CompletionProvider, DefinitionProvider, EditorState, HoverProvider, Rope,
 };
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AppContext, Entity, Task, WeakEntity, Window};
 use keyide_platform::language::{
     CompletionContext, CompletionItem, CompletionKind, Diagnostic as PlatformDiagnostic,
@@ -204,9 +202,11 @@ fn handle_show_document(
         session.jump_to_location(&path, range, &vfs, window, cx)
     });
     if let Ok(Err(error)) = result {
-        window.push_notification(
-            Notification::warning(format!("无法跳转到定义：{error}")),
+        crate::notifications::warning(
+            window,
             cx,
+            keyide_platform::notifications::LANGUAGE_GROUP,
+            format!("无法跳转到定义：{error}"),
         );
     }
     true

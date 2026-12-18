@@ -163,8 +163,14 @@ impl LanguageRuntime {
             Err(error) => {
                 drop(readiness);
                 let reason = error.to_string();
+                crate::debug_log::error_with_fields(
+                    "语言服务不可用，已降级为仅语法高亮",
+                    [
+                        ("language", language_id.as_str()),
+                        ("reason", reason.as_str()),
+                    ],
+                );
                 self.reported_failures.insert(language_id);
-                eprintln!("keyide: 语言服务不可用，已降级为仅语法高亮: {reason}");
                 Err(reason)
             }
         }
@@ -235,7 +241,10 @@ impl LanguageRuntime {
                         slot.readiness = None;
                     }
                     if let LanguageState::Failed(reason) = &state {
-                        eprintln!("keyide: 语言服务器 [{language_id}] 失败: {reason}");
+                        crate::debug_log::error_with_fields(
+                            "语言服务器失败",
+                            [("language", language_id), ("reason", reason.as_str())],
+                        );
                     }
                 }
                 if became_running {
@@ -252,7 +261,7 @@ impl LanguageRuntime {
                 });
             }
             LanguageEvent::Log(line) => {
-                eprintln!("keyide: 语言服务 [{language_id}]: {line}");
+                crate::debug_log::info(format!("语言服务 [{language_id}]: {line}"));
             }
         }
     }

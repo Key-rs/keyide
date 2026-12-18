@@ -12,7 +12,6 @@ use gpui_kit::PathPromptOptions;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
 use gpui_kit::component::menu::AppMenuBar;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -185,11 +184,11 @@ impl Workspace {
                 let config_dir = Self::state_dir(cx);
                 cx.background_executor().spawn(async move {
                     if let Err(err) = persistence::save_in(&config_dir, &state) {
-                        eprintln!("keyide: 退出前保存布局失败: {err}");
+                        crate::debug_log::error(format!("退出前保存布局失败: {err}"));
                     }
                     if let Err(err) = persistence::save_tool_window_layout_in(&config_dir, &layout)
                     {
-                        eprintln!("keyide: 退出前保存工具窗口布局失败: {err}");
+                        crate::debug_log::error(format!("退出前保存工具窗口布局失败: {err}"));
                     }
                 })
             }
@@ -366,9 +365,14 @@ impl Workspace {
 
     /// 通知层的降级提示。
     fn notify_later(message: String, window: &mut Window, cx: &mut Context<Self>) {
-        eprintln!("keyide: {message}");
+        crate::debug_log::warn(message.clone());
         Self::defer(window, cx, move |window, cx| {
-            window.push_notification(Notification::warning(message), cx);
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::WORKSPACE_GROUP,
+                message,
+            );
         });
     }
 
@@ -492,9 +496,11 @@ impl Workspace {
             || crate::kernel::project(cx)
                 .is_some_and(|project| project.documents().has_unsaved_changes());
         if has_dirty {
-            window.push_notification(
-                Notification::warning("有未保存的更改，请先保存后再打开其他文件夹"),
+            crate::notifications::warning(
+                window,
                 cx,
+                keyide_platform::notifications::WORKSPACE_GROUP,
+                "有未保存的更改，请先保存后再打开其他文件夹",
             );
             return;
         }
@@ -516,9 +522,11 @@ impl Workspace {
                 }
                 Ok(Err(err)) => {
                     let _ = this.update_in(cx, |_, window, cx| {
-                        window.push_notification(
-                            Notification::warning(format!("无法打开文件夹选择器：{err}")),
+                        crate::notifications::warning(
+                            window,
                             cx,
+                            keyide_platform::notifications::WORKSPACE_GROUP,
+                            format!("无法打开文件夹选择器：{err}"),
                         );
                     });
                 }
@@ -540,9 +548,11 @@ impl Workspace {
         let saved_any = results.iter().any(Result::is_ok);
         let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
         if !failures.is_empty() {
-            window.push_notification(
-                Notification::warning(format!("保存失败：{}", failures.join("；"))),
+            crate::notifications::warning(
+                window,
                 cx,
+                keyide_platform::notifications::WORKSPACE_GROUP,
+                format!("保存失败：{}", failures.join("；")),
             );
         }
         if saved_any && let Some(vcs) = crate::workspace_session::vcs(cx) {
@@ -558,8 +568,12 @@ impl Workspace {
         let project = match application.open_folder(path) {
             Ok(project) => project,
             Err(err) => {
-                window
-                    .push_notification(Notification::warning(format!("打开文件夹失败：{err}")), cx);
+                crate::notifications::warning(
+                    window,
+                    cx,
+                    keyide_platform::notifications::WORKSPACE_GROUP,
+                    format!("打开文件夹失败：{err}"),
+                );
                 return;
             }
         };
@@ -635,7 +649,12 @@ impl Workspace {
         let error = crate::workspace_session::run(cx)
             .and_then(|run| run.update(cx, |run, cx| run.start_active(cx).err()));
         if let Some(error) = error {
-            window.push_notification(Notification::warning(error), cx);
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::RUN_GROUP,
+                error,
+            );
         }
         self.dock_area.update(cx, |area, cx| {
             locator::reveal(area, crate::plugin::PanelName("run"), window, cx);
@@ -659,7 +678,12 @@ impl Workspace {
             None => Some("测试运行时未装配".to_string()),
         };
         if let Some(error) = error {
-            window.push_notification(Notification::warning(error), cx);
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::TEST_GROUP,
+                error,
+            );
         }
         self.dock_area.update(cx, |area, cx| {
             locator::reveal(area, crate::plugin::PanelName("run"), window, cx);
@@ -684,7 +708,12 @@ impl Workspace {
             _ => Some("调试运行时未装配".to_string()),
         };
         if let Some(error) = error {
-            window.push_notification(Notification::warning(error), cx);
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::DEBUG_GROUP,
+                error,
+            );
         }
         self.dock_area.update(cx, |area, cx| {
             locator::reveal(area, crate::plugin::PanelName("debug"), window, cx);
@@ -804,20 +833,22 @@ impl Workspace {
                 this.last_saved_layout = Some(layout.clone());
                 let config_dir = Self::state_dir(cx);
                 if let Err(err) = persistence::save_in(&config_dir, &state) {
-                    eprintln!("keyide: 保存布局失败: {err}");
-                    window.push_notification(
-                        Notification::warning(format!("布局存档写入失败：{err}")),
+                    crate::debug_log::error(format!("保存布局失败: {err}"));
+                    crate::notifications::warning(
+                        window,
                         cx,
+                        keyide_platform::notifications::WORKSPACE_GROUP,
+                        format!("布局存档写入失败：{err}"),
                     );
                 }
                 if let Err(err) = persistence::save_tool_window_layout_in(&config_dir, &layout) {
-                    eprintln!("keyide: 保存工具窗口布局失败: {err}");
+                    crate::debug_log::error(format!("保存工具窗口布局失败: {err}"));
                 }
             });
 
             // 只有实体随窗口一起释放才会失败：那时既没地方弹通知，也没人看得见。
             if let Err(err) = result {
-                eprintln!("keyide: 布局落盘任务未能执行: {err}");
+                crate::debug_log::error(format!("布局落盘任务未能执行: {err}"));
             }
         }));
     }

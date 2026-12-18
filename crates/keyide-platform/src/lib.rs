@@ -10,6 +10,7 @@ pub mod bus;
 pub mod commands;
 pub mod credentials;
 pub mod debugger;
+pub mod diagnostics;
 pub mod diff;
 pub mod disposer;
 pub mod document;
@@ -20,6 +21,8 @@ pub mod file_types;
 pub mod index;
 pub mod json_transport;
 pub mod language;
+pub mod logging;
+pub mod notifications;
 pub mod paths;
 pub mod plugin;
 pub mod project_model;
@@ -46,6 +49,10 @@ pub use debugger::{
     Breakpoint, DapClient, DapServer, DebugAdapterConfig, DebugError, DebugEvent, DebugEventStream,
     DebugFuture, DebugLaunchConfig, Scope, SourceBreakpoint, StackFrame, StoppedEvent, ThreadInfo,
     Variable,
+};
+pub use diagnostics::{
+    DIAGNOSTIC_BUNDLE_SCHEMA_VERSION, DiagnosticBundle, DiagnosticError, DiagnosticFiles,
+    ErrorBoundary, ErrorReport,
 };
 pub use diff::{
     DiffLine, DiffLineKind, FileDiff, Hunk, MergeConflict, UnifiedDiff, parse_merge_conflicts,
@@ -79,6 +86,17 @@ pub use index::{
     IndexEvent, IndexEventStream, IndexLimits, IndexOrigin, IndexPathTypes, IndexService,
     IndexSnapshot, IndexStats, IndexStatus, SymbolIndex, SymbolIndexEntry, TextIndex,
     TextIndexEntry, TextSearchHit,
+};
+pub use logging::{
+    LogField, LogLevel, LogRecord, LogService, LogSink, LogSpan, LogSpanContext, MemoryLogSink,
+    NullLogSink,
+};
+pub use notifications::{
+    BUILD_GROUP, DEBUG_GROUP, GENERAL_GROUP, INDEX_GROUP, LANGUAGE_GROUP, Notification,
+    NotificationAction, NotificationActionInvocation, NotificationError, NotificationEvent,
+    NotificationEventStream, NotificationGroup, NotificationGroupId, NotificationId,
+    NotificationRecord, NotificationRequest, NotificationService, NotificationSeverity,
+    PLUGIN_GROUP, RUN_GROUP, TEST_GROUP, VCS_GROUP, WORKSPACE_GROUP, builtin_groups,
 };
 pub use plugin::{
     DisabledPlugin, DisabledReason, PLUGIN_DISABLED_SETTING_KEY, Plugin, PluginDependency,

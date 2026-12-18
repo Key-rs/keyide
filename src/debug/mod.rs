@@ -154,14 +154,14 @@ impl DebugRuntime {
         self.breakpoints = match crate::settings_schema::load_debug_breakpoints(project) {
             Ok(breakpoints) => breakpoints,
             Err(error) => {
-                eprintln!("keyide: 读取断点设置失败，使用空断点: {error}");
+                crate::debug_log::warn(format!("读取断点设置失败，使用空断点: {error}"));
                 DebugBreakpoints::default()
             }
         };
         let mut adapter = match crate::settings_schema::load_debug_adapter(project) {
             Ok(adapter) => adapter,
             Err(error) => {
-                eprintln!("keyide: 读取调试适配器配置失败，使用默认 gdb: {error}");
+                crate::debug_log::warn(format!("读取调试适配器配置失败，使用默认 gdb: {error}"));
                 DebugAdapterConfig::default()
             }
         };
@@ -191,7 +191,7 @@ impl DebugRuntime {
             && let Err(error) =
                 crate::settings_schema::save_debug_breakpoints(project, &self.breakpoints)
         {
-            eprintln!("keyide: 保存断点设置失败: {error}");
+            crate::debug_log::warn(format!("保存断点设置失败: {error}"));
         }
         self.output.push_line(
             OutputStream::System,

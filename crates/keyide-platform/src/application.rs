@@ -19,6 +19,8 @@ use crate::extensions::ExtensionRegistry;
 use crate::file_types::FileTypeRegistry;
 use crate::index::{IndexPathTypes, IndexService};
 use crate::language::LanguageRegistry;
+use crate::logging::LogService;
+use crate::notifications::NotificationService;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
@@ -98,6 +100,8 @@ impl Application {
         services.register_rc(tasks.clone());
         services.register(crate::language::LanguageRegistry::builtin());
         services.register(FileTypeRegistry::builtin());
+        services.register(NotificationService::new());
+        services.register(LogService::new());
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());
@@ -150,6 +154,22 @@ impl Application {
 
     pub fn tasks(&self) -> Rc<TaskService> {
         self.inner.tasks.clone()
+    }
+
+    /// 应用级通知服务（当前注册实例，可在测试中通过服务容器替换）。
+    pub fn notifications(&self) -> Rc<NotificationService> {
+        self.inner
+            .services
+            .get::<NotificationService>()
+            .expect("NotificationService 在 Application::new 中注册")
+    }
+
+    /// 应用级结构化日志服务（当前注册实例，可在测试中通过服务容器替换）。
+    pub fn logs(&self) -> Rc<LogService> {
+        self.inner
+            .services
+            .get::<LogService>()
+            .expect("LogService 在 Application::new 中注册")
     }
 
     /// 当前凭据存储实现（默认系统密钥库；测试/嵌入式可替换为内存实现）。

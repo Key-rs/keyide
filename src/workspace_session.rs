@@ -9,6 +9,7 @@ use crate::editor_session::EditorSession;
 use crate::file_tree::FileTreeState;
 use crate::index_runtime::IndexRuntime;
 use crate::language::runtime::LanguageRuntime;
+use crate::notifications::NotificationRuntime;
 use crate::project_import::ProjectImportState;
 use crate::run::RunRuntime;
 use crate::task_status::TaskStatusRuntime;
@@ -28,6 +29,7 @@ pub struct WorkspaceSession {
     pub tests: Entity<TestRuntime>,
     pub terminal: Entity<TerminalRuntime>,
     pub task_status: Entity<TaskStatusRuntime>,
+    pub notifications: Entity<NotificationRuntime>,
 }
 
 impl Global for WorkspaceSession {}
@@ -89,4 +91,9 @@ pub fn terminal(cx: &App) -> Option<Entity<TerminalRuntime>> {
 pub fn task_status(cx: &App) -> Option<Entity<TaskStatusRuntime>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.task_status.clone())
+}
+
+pub fn notifications(cx: &App) -> Option<Entity<NotificationRuntime>> {
+    cx.try_global::<WorkspaceSession>()
+        .map(|session| session.notifications.clone())
 }

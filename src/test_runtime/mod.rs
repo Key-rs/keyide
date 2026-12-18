@@ -128,7 +128,9 @@ impl TestRuntime {
         match crate::settings_schema::load_test_command(project) {
             Ok(Some(config)) => runners.insert(0, Arc::new(CommandTestRunner::new(config))),
             Ok(None) => {}
-            Err(error) => eprintln!("keyide: 读取测试命令配置失败，忽略: {error}"),
+            Err(error) => {
+                crate::debug_log::warn(format!("读取测试命令配置失败，忽略: {error}"));
+            }
         }
         self.runners = runners;
         if self.runners.is_empty() {

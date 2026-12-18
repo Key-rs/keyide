@@ -19,6 +19,7 @@ use crate::dock::commit;
 use crate::dock::debug;
 use crate::dock::diff;
 use crate::dock::editor;
+use crate::dock::notifications;
 use crate::dock::run;
 use crate::dock::structure;
 use crate::dock::targets;
@@ -96,6 +97,13 @@ pub fn diff_factory(facts: PanelFacts) -> PanelFactory {
 /// 编辑区面板工厂（切片 8c 的真实内容）。
 pub fn editor_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |_, cx| panel_handle(cx.new(move |cx| editor::EditorPanel::new(facts, cx))))
+}
+
+/// 通知中心面板工厂（INF-P0.5c 分组历史/动作/静音）。
+pub fn notifications_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |_, cx| {
+        panel_handle(cx.new(move |cx| notifications::NotificationsPanel::new(facts, cx)))
+    })
 }
 
 /// 终端面板工厂（P6.4 行模式命令会话）。

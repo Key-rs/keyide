@@ -447,8 +447,8 @@ pub fn install(cx: &mut App) {
         // 不许用 `#[cfg(not(test))]` 收窄这条出声：`catalog.rs` 的
         // `stubs_are_visible_in_the_bar_and_the_search_but_grey`（`:396-400` 那条断言）依赖的正是
         // "单独 install 时窗口组退化为空槽"这条路径，收窄它等于把那条断言的落点抽掉。
-        eprintln!(
-            "keyide: 动作表装配顺序: 动作表先于面板注册表装配，窗口组已退化为空槽；顺序要求见 src/app.rs:79→:90"
+        crate::debug_log::error(
+            "动作表装配顺序: 动作表先于面板注册表装配，窗口组已退化为空槽；顺序要求见 src/app.rs:79→:90",
         );
         Vec::new()
     };
@@ -463,11 +463,11 @@ pub fn install(cx: &mut App) {
     // 零条目就是装配失败，不许静默降级成空表。阈值只取"一条都没有"这个下限——
     // 具体条数由 `catalog::ids_are_unique_across_the_whole_table` 断绝对值，不在生产里写死。
     if registry.entry_count() == 0 {
-        eprintln!("keyide: 动作表装配失败: 注册表里一条动作都没登记上，菜单栏将是空表");
+        crate::debug_log::error("动作表装配失败: 注册表里一条动作都没登记上，菜单栏将是空表");
     }
     cx.set_global(registry);
     for failure in failures {
-        eprintln!("keyide: 动作表登记失败: {failure}");
+        crate::debug_log::error(format!("动作表登记失败: {failure}"));
     }
 }
 

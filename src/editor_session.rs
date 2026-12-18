@@ -12,11 +12,9 @@ use std::time::Duration;
 
 use std::ops::Range;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{
     EditorState, GutterDecoration, GutterDecorationCollection, InputEvent, Rope,
 };
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AppContext as _, Context, Entity, Hsla, Subscription, Task, Window};
 use keyide_platform::document::{
     DocumentEvent, DocumentEventKind, DocumentHandle, DocumentService, SavePolicy,
@@ -209,7 +207,10 @@ impl EditorSession {
                     }
                     Err(keyide_platform::language::SyntaxError::UnsupportedLanguage(_)) => {}
                     Err(err) => {
-                        eprintln!("keyide: 后台语法解析失败（{}）: {err}", tab.name);
+                        crate::debug_log::warn_with_fields(
+                            "后台语法解析失败",
+                            [("file", tab.name.as_str()), ("error", &err.to_string())],
+                        );
                     }
                 }
                 let editor = tab.editor.clone();
@@ -303,7 +304,7 @@ impl EditorSession {
         if let Err(err) =
             crate::settings_schema::save_editor_session(project, &tabs, &self.recent_files)
         {
-            eprintln!("keyide: 保存编辑器会话失败: {err}");
+            crate::debug_log::error(format!("保存编辑器会话失败: {err}"));
         }
     }
 
@@ -315,7 +316,7 @@ impl EditorSession {
         let tabs = match crate::settings_schema::load_session_tabs(&project) {
             Ok(tabs) => tabs,
             Err(err) => {
-                eprintln!("keyide: 读取编辑器会话失败，使用空标签: {err}");
+                crate::debug_log::warn(format!("读取编辑器会话失败，使用空标签: {err}"));
                 crate::settings_schema::SessionTabs::default()
             }
         };
@@ -324,11 +325,11 @@ impl EditorSession {
         self.restoring_session = true;
         for path in &tabs.paths {
             if !path.is_file() {
-                eprintln!("keyide: 跳过已不存在的会话文件: {}", path.display());
+                crate::debug_log::warn(format!("跳过已不存在的会话文件: {}", path.display()));
                 continue;
             }
             if let Err(err) = self.open_file(path, &vfs, window, cx) {
-                eprintln!("keyide: 恢复会话标签失败 {}: {err}", path.display());
+                crate::debug_log::warn(format!("恢复会话标签失败 {}: {err}", path.display()));
             }
         }
         if let Some(active_path) = tabs.active.as_deref()
@@ -419,11 +420,12 @@ impl EditorSession {
                     match runtime.update(cx, |runtime, cx| runtime.ensure_server(descriptor, cx)) {
                         Ok(service) => service,
                         Err(reason) => {
-                            window.push_notification(
-                                Notification::warning(format!(
-                                    "语言服务未启动，已降级为仅语法高亮：{reason}"
-                                )),
+                            crate::notifications::warning_with_dedupe(
+                                window,
                                 cx,
+                                keyide_platform::notifications::LANGUAGE_GROUP,
+                                "language.server.start",
+                                format!("语言服务未启动，已降级为仅语法高亮：{reason}"),
                             );
                             None
                         }

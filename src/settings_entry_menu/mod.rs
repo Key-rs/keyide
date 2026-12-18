@@ -11,8 +11,6 @@
 //!   `RunAnything` 为 `ctrl control`（显示 `Ctrl Ctrl`）、`ShowSettings` 为 `Ctrl+Alt+S`；
 //! - `SettingsSyncStatusAction.kt` 把状态 `关闭` 作为右对齐弱化文字追加在菜单项文本后。
 
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{
     App, Bounds, Context, FocusHandle, KeyDownEvent, MouseDownEvent, Pixels, Point, Window, point,
     px, size,
@@ -251,9 +249,11 @@ impl SettingsEntryMenu {
         match command {
             MenuCommand::OpenSettings => crate::settings::open(window, cx),
             other => {
-                window.push_notification(
-                    Notification::info(format!("{}尚未接入（占位）", other.label())),
+                crate::notifications::info(
+                    window,
                     cx,
+                    keyide_platform::notifications::GENERAL_GROUP,
+                    format!("{}尚未接入（占位）", other.label()),
                 );
             }
         }

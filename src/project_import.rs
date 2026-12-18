@@ -265,14 +265,28 @@ fn apply_failure(
         system: system_name.to_string(),
         message: message.clone(),
     };
-    eprintln!("keyide: 构建导入失败 [{system_name}]: {message}");
+    let application = project.application();
+    let logs = application.logs();
+    let notifications = application.notifications();
+    let boundary = keyide_platform::diagnostics::ErrorBoundary::new(
+        logs.as_ref(),
+        notifications.as_ref(),
+        "构建导入",
+    )
+    .with_group(keyide_platform::notifications::BUILD_GROUP);
+    let _ = boundary.report("import", format!("[{system_name}] {message}"));
 }
 
 pub(crate) fn load_import_options(project: &Project) -> ImportOptions {
     match crate::settings_schema::load_import_options(project) {
         Ok(options) => options,
         Err(error) => {
-            eprintln!("keyide: 读取构建导入选项失败，使用默认值: {error}");
+            let logs = project.application().logs();
+            let _ = logs.warn_with_fields(
+                "build.import",
+                "读取构建导入选项失败，使用默认值",
+                [("error", error.to_string())],
+            );
             ImportOptions::default()
         }
     }
@@ -508,6 +522,17 @@ mod tests {
         cx.run_until_parked();
 
         let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let notifications = project.application().notifications();
+        assert!(
+            notifications.history().iter().any(|record| {
+                record.notification.group.as_str() == keyide_platform::notifications::BUILD_GROUP
+                    && record.notification.severity
+                        == keyide_platform::notifications::NotificationSeverity::Error
+                    && record.notification.content.contains("fake import failed")
+            }),
+            "构建导入失败应通过错误边界进入通知服务: {:?}",
+            notifications.history()
+        );
         assert!(project.readiness().is_ready(), "失败后 Readiness 必须释放");
         assert!(
             project

@@ -58,7 +58,7 @@ pub fn initial_snapshot(language_id: Option<&str>, text: &str) -> SyntaxSnapshot
         Ok(snapshot) => snapshot,
         Err(SyntaxError::UnsupportedLanguage(_)) => SyntaxSnapshot::empty(language_id),
         Err(err) => {
-            eprintln!("keyide: 语法解析暂不可用（{language_id}）: {err}");
+            crate::debug_log::warn(format!("语法解析暂不可用（{language_id}）: {err}"));
             SyntaxSnapshot::empty(language_id)
         }
     }

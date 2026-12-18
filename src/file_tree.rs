@@ -300,7 +300,7 @@ impl FileTreeState {
             if let Some(project) = crate::kernel::project(cx)
                 && let Err(err) = crate::settings_schema::save_selected_path(project, Some(path))
             {
-                eprintln!("keyide: 保存文件树选中项失败: {err}");
+                crate::debug_log::warn(format!("保存文件树选中项失败: {err}"));
             }
             cx.notify();
         }
@@ -325,7 +325,7 @@ impl FileTreeState {
                 }
             }
             Ok(None) => {}
-            Err(err) => eprintln!("keyide: 读取文件树选中项失败: {err}"),
+            Err(err) => crate::debug_log::warn(format!("读取文件树选中项失败: {err}")),
         }
     }
 

@@ -102,7 +102,7 @@ impl RunRuntime {
         self.configurations = match crate::settings_schema::load_run_configurations(project) {
             Ok(list) => list,
             Err(error) => {
-                eprintln!("keyide: 读取运行配置失败，使用空列表: {error}");
+                crate::debug_log::warn(format!("读取运行配置失败，使用空列表: {error}"));
                 RunConfigurationList::default()
             }
         };

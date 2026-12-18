@@ -66,6 +66,6 @@ fn notifications() -> ToolWindowContribution {
         split: false,
         order: 0,
         plugin: "minimal",
-        factory: panels::placeholder_factory(facts),
+        factory: panels::notifications_factory(facts),
     }
 }

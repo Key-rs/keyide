@@ -10,6 +10,7 @@ mod file_tree;
 mod index_runtime;
 mod kernel;
 mod language;
+mod notifications;
 mod plugin;
 mod plugins;
 mod product;

@@ -10,7 +10,6 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::label::Label;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _,
@@ -200,9 +199,11 @@ impl Palette {
                     session.jump_to_location(&path, range, &vfs, window, cx)
                 });
                 if let Err(error) = result {
-                    window.push_notification(
-                        Notification::warning(format!("无法打开文件 {}：{error}", path.display())),
+                    crate::notifications::warning(
+                        window,
                         cx,
+                        keyide_platform::notifications::WORKSPACE_GROUP,
+                        format!("无法打开文件 {}：{error}", path.display()),
                     );
                 }
             }

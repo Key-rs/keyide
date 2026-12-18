@@ -10,6 +10,7 @@ pub mod dnd;
 pub mod editor;
 pub mod layout;
 pub mod locator;
+pub mod notifications;
 pub mod panels;
 pub mod persistence;
 pub mod run;

@@ -200,7 +200,7 @@ fn notifications() -> ToolWindowContribution {
     let facts = PanelFacts {
         name: PanelName("notifications"),
         title: "通知",
-        hint: "通知中心占位。",
+        hint: "通知中心：分组查看历史、静音与动作。",
         closable: true,
     };
     ToolWindowContribution {
@@ -217,7 +217,7 @@ fn notifications() -> ToolWindowContribution {
         split: false,
         order: 0,
         plugin: "platform",
-        factory: panels::placeholder_factory(facts),
+        factory: panels::notifications_factory(facts),
     }
 }
 

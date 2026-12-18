@@ -55,7 +55,7 @@ pub fn install_contributors(application: &Application) {
             order,
             contributor,
         ) {
-            eprintln!("keyide: 内置搜索类别注册失败: {error}");
+            crate::debug_log::error(format!("内置搜索类别注册失败: {error}"));
         }
     }
 }

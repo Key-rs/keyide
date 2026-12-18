@@ -3,8 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 use gpui_kit::{
     App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
@@ -171,9 +170,11 @@ impl DebugPanel {
             session.jump_to_location(path, Some(range), &vfs, window, cx)
         });
         if let Err(error) = result {
-            window.push_notification(
-                Notification::warning(format!("无法跳转到断点：{error}")),
+            crate::notifications::warning(
+                window,
                 cx,
+                keyide_platform::notifications::DEBUG_GROUP,
+                format!("无法跳转到断点：{error}"),
             );
         }
     }

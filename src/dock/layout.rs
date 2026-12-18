@@ -132,10 +132,10 @@ fn center_layout(
     for contribution in contributions {
         match view_for(contribution.name, existing, window, cx) {
             Some(view) => views.push(view),
-            None => eprintln!(
-                "keyide: 默认布局里的面板 {} 没有注册，已跳过",
+            None => crate::debug_log::warn(format!(
+                "默认布局里的面板 {} 没有注册，已跳过",
                 contribution.name.0
-            ),
+            )),
         }
     }
     views.into_iter().fold(DockLayout::tabs(), |layout, view| {
@@ -165,7 +165,10 @@ fn group_layout(
                 }
                 views.push(view);
             }
-            None => eprintln!("keyide: 默认布局里的面板 {} 没有注册，已跳过", entry.name.0),
+            None => crate::debug_log::warn(format!(
+                "默认布局里的面板 {} 没有注册，已跳过",
+                entry.name.0
+            )),
         }
     }
     if views.is_empty() {

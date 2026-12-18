@@ -169,7 +169,7 @@ impl SettingsView {
                 if let Some(run) = crate::workspace_session::run(cx) {
                     run.update(cx, |run, cx| {
                         if let Err(message) = run.reload_settings(&project, cx) {
-                            eprintln!("keyide: 重新加载运行配置失败: {message}");
+                            crate::debug_log::warn(format!("重新加载运行配置失败: {message}"));
                         }
                     });
                 }
