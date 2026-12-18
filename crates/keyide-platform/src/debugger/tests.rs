@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use super::client::DapClient;
 use super::server::DapServer;
 use super::types::{
-    DebugAdapterConfig, DebugError, DebugEvent, DebugLaunchConfig, SourceBreakpoint,
+    DebugAdapterConfig, DebugAttachConfig, DebugError, DebugEvent, DebugLaunchConfig,
+    SourceBreakpoint,
 };
 
 fn harness() -> (DapClient, Receiver<Value>, super::client::DebugEventStream) {
@@ -59,11 +60,26 @@ fn initialize_launch_and_breakpoints_convert_requests_and_responses() {
     block_on(launch).expect("launch 成功");
 
     let path = PathBuf::from("D:/demo/main.py");
-    let breakpoints = client.set_breakpoints(&path, &[SourceBreakpoint::line(5)]);
+    let breakpoints = client.set_breakpoints(
+        &path,
+        &[SourceBreakpoint::line(5)
+            .with_condition("x > 1")
+            .with_log_message("x={x}")
+            .with_hit_condition(">= 2")],
+    );
     let request = outgoing.recv().expect("setBreakpoints 请求");
     assert_eq!(request["command"], "setBreakpoints");
     assert_eq!(request["arguments"]["source"]["path"], "D:/demo/main.py");
     assert_eq!(request["arguments"]["breakpoints"][0]["line"], 5);
+    assert_eq!(request["arguments"]["breakpoints"][0]["condition"], "x > 1");
+    assert_eq!(
+        request["arguments"]["breakpoints"][0]["logMessage"],
+        "x={x}"
+    );
+    assert_eq!(
+        request["arguments"]["breakpoints"][0]["hitCondition"],
+        ">= 2"
+    );
     respond(
         &client,
         &request,
@@ -198,6 +214,93 @@ fn threads_stack_scopes_variables_and_errors_use_neutral_types() {
         block_on(failing),
         Err(DebugError::Protocol("next 失败: no thread".into()))
     );
+}
+
+#[test]
+fn attach_evaluate_exception_breakpoints_and_reverse_handler_round_trip() {
+    let (client, outgoing, _events) = harness();
+
+    let attach = client.attach(
+        &DebugAttachConfig::process(123)
+            .with_args(["--flag"])
+            .with_working_directory("D:/demo")
+            .with_env([("KEY", "VALUE")])
+            .with_stop_on_entry(true),
+    );
+    let request = outgoing.recv().expect("attach 请求");
+    assert_eq!(request["command"], "attach");
+    assert_eq!(request["arguments"]["processId"], 123);
+    assert_eq!(request["arguments"]["args"], json!(["--flag"]));
+    assert_eq!(request["arguments"]["cwd"], "D:/demo");
+    assert_eq!(request["arguments"]["stopOnEntry"], true);
+    assert_eq!(request["arguments"]["environment"][0]["name"], "KEY");
+    respond(&client, &request, json!(null));
+    block_on(attach).expect("attach 成功");
+
+    let evaluate = client.evaluate("x + 1", Some(11), Some("watch"));
+    let request = outgoing.recv().expect("evaluate 请求");
+    assert_eq!(request["command"], "evaluate");
+    assert_eq!(request["arguments"]["expression"], "x + 1");
+    assert_eq!(request["arguments"]["frameId"], 11);
+    assert_eq!(request["arguments"]["context"], "watch");
+    respond(
+        &client,
+        &request,
+        json!({
+            "result": "42",
+            "type": "int",
+            "variablesReference": 5,
+            "namedVariables": 2,
+            "indexedVariables": 1
+        }),
+    );
+    let result = block_on(evaluate).expect("evaluate 成功");
+    assert_eq!(result.result, "42");
+    assert_eq!(result.type_name.as_deref(), Some("int"));
+    assert_eq!(result.variables_reference, 5);
+    assert_eq!(result.named_variables, Some(2));
+    assert_eq!(result.indexed_variables, Some(1));
+
+    let exception = client.set_exception_breakpoints(&["raised".into(), "uncaught".into()]);
+    let request = outgoing.recv().expect("setExceptionBreakpoints 请求");
+    assert_eq!(request["command"], "setExceptionBreakpoints");
+    assert_eq!(
+        request["arguments"]["filters"],
+        json!(["raised", "uncaught"])
+    );
+    respond(&client, &request, json!(null));
+    block_on(exception).expect("异常断点配置成功");
+
+    client.set_reverse_request_handler(|command, arguments| {
+        if command == "runInTerminal" {
+            Ok(json!({"processId": 99, "cwd": arguments.get("cwd")}))
+        } else {
+            Err("未知反向请求".into())
+        }
+    });
+    client.handle_incoming(json!({
+        "type": "request",
+        "seq": 50,
+        "command": "runInTerminal",
+        "arguments": {"cwd": "D:/demo"},
+    }));
+    let reply = outgoing.recv().expect("反向请求成功回复");
+    assert_eq!(reply["type"], "response");
+    assert_eq!(reply["request_seq"], 50);
+    assert_eq!(reply["success"], true);
+    assert_eq!(reply["body"]["processId"], 99);
+    assert_eq!(reply["body"]["cwd"], "D:/demo");
+
+    client.handle_incoming(json!({
+        "type": "request",
+        "seq": 51,
+        "command": "startDebugging",
+        "arguments": {},
+    }));
+    let reply = outgoing.recv().expect("反向请求失败回复");
+    assert_eq!(reply["request_seq"], 51);
+    assert_eq!(reply["success"], false);
+    assert_eq!(reply["message"], "未知反向请求");
 }
 
 #[test]

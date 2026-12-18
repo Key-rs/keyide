@@ -4,8 +4,8 @@ use std::path::Path;
 
 use gpui_kit::{Context, Task};
 use keyide_platform::debugger::{
-    Breakpoint, DapClient, DapServer, DebugEvent, DebugEventStream, DebugFuture, DebugLaunchConfig,
-    SourceBreakpoint,
+    Breakpoint, DapClient, DapServer, DebugAttachConfig, DebugEvent, DebugEventStream, DebugFuture,
+    DebugLaunchConfig,
 };
 use keyide_platform::execution::{OutputStream, RunConfiguration};
 
@@ -38,14 +38,39 @@ impl DebugRuntime {
             stop_on_entry: false,
         };
         self.pending_launch = Some(launch);
+        self.spawn_session(format!("启动调试 {}：{}", config.name, config.program), cx)
+    }
+
+    /// 启动调试会话并发送 DAP `attach` 请求（附加到已运行进程或指定程序）。
+    #[allow(dead_code)] // 附加调试/测试入口
+    pub fn start_attach(
+        &mut self,
+        attach: DebugAttachConfig,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.active() {
+            return Err("已有调试会话在进行".to_string());
+        }
+        self.reset_session();
+        self.output.clear();
+        let label = "附加调试".to_string();
+        self.config_name = Some(label.clone());
+        self.status = DebugStatus::Starting { config_name: label };
+        let description = attach
+            .process_id
+            .map(|pid| format!("PID {pid}"))
+            .or_else(|| attach.program.clone())
+            .unwrap_or_else(|| "目标进程".to_string());
+        self.pending_attach = Some(attach);
+        self.spawn_session(format!("附加调试：{description}"), cx)
+    }
+
+    fn spawn_session(&mut self, description: String, cx: &mut Context<Self>) -> Result<(), String> {
         let adapter = self.adapter.clone();
         let root = self.root.clone();
         match DapServer::spawn(cx.background_executor(), &adapter, root) {
             Ok((server, client, events)) => {
-                self.output.push_line(
-                    OutputStream::System,
-                    format!("启动调试 {}：{}", config.name, config.program),
-                );
+                self.output.push_line(OutputStream::System, description);
                 self.client = Some(client);
                 self.server = Some(server);
                 self.tasks.push(spawn_event_task(events, cx));
@@ -77,13 +102,16 @@ impl DebugRuntime {
         let Some(client) = self.client.clone() else {
             return;
         };
-        let Some(launch) = self.pending_launch.take() else {
+        let future: DebugFuture<()> = if let Some(attach) = self.pending_attach.take() {
+            client.attach(&attach)
+        } else if let Some(launch) = self.pending_launch.take() {
+            client.launch(&launch)
+        } else {
             return;
         };
-        let launch_future = client.launch(&launch);
         self.launch_sent = true;
         self.tasks.push(cx.spawn(async move |weak, cx| {
-            if let Err(error) = launch_future.await {
+            if let Err(error) = future.await {
                 let message = error.to_string();
                 let _ = weak.update(cx, |runtime, cx| runtime.fail_session(message, cx));
             }
@@ -104,13 +132,10 @@ impl DebugRuntime {
             return;
         };
         self.configuration_started = true;
-        let groups = self.breakpoints.grouped();
+        let groups = self.breakpoints.all();
+        let exception_filters = self.breakpoints.exception_filters();
         self.tasks.push(cx.spawn(async move |weak, cx| {
-            for (path, lines) in groups {
-                let requested: Vec<SourceBreakpoint> = lines
-                    .iter()
-                    .map(|line| SourceBreakpoint::line(*line))
-                    .collect();
+            for (path, requested) in groups {
                 match client.set_breakpoints(&path, &requested).await {
                     Ok(breakpoints) => {
                         let _ = weak.update(cx, |runtime, cx| {
@@ -124,6 +149,13 @@ impl DebugRuntime {
                     }
                 }
             }
+            if !exception_filters.is_empty()
+                && let Err(error) = client.set_exception_breakpoints(&exception_filters).await
+            {
+                let message = error.to_string();
+                let _ = weak.update(cx, |runtime, cx| runtime.fail_session(message, cx));
+                return;
+            }
             if let Err(error) = client.configuration_done().await {
                 let message = error.to_string();
                 let _ = weak.update(cx, |runtime, cx| runtime.fail_session(message, cx));
@@ -131,6 +163,37 @@ impl DebugRuntime {
             }
             let _ = weak.update(cx, |runtime, cx| runtime.on_configuration_done(cx));
         }));
+    }
+
+    /// 在暂停帧上求值表达式；结果写入调试输出。
+    #[allow(dead_code)] // Watch/REPL UI 接入前的调试运行时入口
+    pub fn evaluate_expression(
+        &mut self,
+        expression: impl Into<String>,
+        frame_id: Option<i64>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(client) = self.client.clone() else {
+            return false;
+        };
+        let expression = expression.into();
+        let frame_id = frame_id.or_else(|| self.frames.first().map(|frame| frame.id));
+        self.tasks.push(cx.spawn(async move |weak, cx| {
+            let output = match client.evaluate(&expression, frame_id, Some("watch")).await {
+                Ok(result) => match result.type_name {
+                    Some(type_name) => {
+                        format!("{expression} = {} ({type_name})", result.result)
+                    }
+                    None => format!("{expression} = {}", result.result),
+                },
+                Err(error) => format!("求值失败：{error}"),
+            };
+            let _ = weak.update(cx, |runtime, cx| {
+                runtime.output.push_line(OutputStream::System, output);
+                cx.notify();
+            });
+        }));
+        true
     }
 
     fn record_breakpoints(
@@ -347,6 +410,7 @@ impl DebugRuntime {
         self.status = DebugStatus::Idle;
         self.config_name = None;
         self.pending_launch = None;
+        self.pending_attach = None;
         self.initialized_received = false;
         self.launch_sent = false;
         self.configuration_started = false;

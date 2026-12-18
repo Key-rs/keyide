@@ -16,13 +16,16 @@ use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use serde_json::{Value, json};
 
-use super::types::{Breakpoint, DebugError, DebugEvent, DebugFuture, StoppedEvent};
+use super::types::{
+    Breakpoint, DebugError, DebugEvent, DebugFuture, DebugReverseRequestHandler, StoppedEvent,
+};
 
 struct ClientInner {
     next_seq: AtomicI64,
     outgoing: Mutex<Option<Sender<Value>>>,
     pending: Mutex<HashMap<i64, oneshot::Sender<Result<Value, DebugError>>>>,
     events: Mutex<Option<mpsc::UnboundedSender<DebugEvent>>>,
+    reverse_handler: Mutex<Option<DebugReverseRequestHandler>>,
     closed: AtomicBool,
 }
 
@@ -51,6 +54,7 @@ impl DapClient {
                 outgoing: Mutex::new(Some(outgoing)),
                 pending: Mutex::new(HashMap::new()),
                 events: Mutex::new(Some(event_tx)),
+                reverse_handler: Mutex::new(None),
                 closed: AtomicBool::new(false),
             }),
         };
@@ -59,6 +63,26 @@ impl DapClient {
 
     fn next_seq(&self) -> i64 {
         self.inner.next_seq.fetch_add(1, Ordering::SeqCst)
+    }
+
+    /// 设置适配器反向请求处理函数；未设置时默认回复“不支持”。
+    pub fn set_reverse_request_handler<F>(&self, handler: F)
+    where
+        F: Fn(&str, &Value) -> Result<Value, String> + Send + Sync + 'static,
+    {
+        *self
+            .inner
+            .reverse_handler
+            .lock()
+            .expect("reverse handler lock") = Some(Arc::new(handler));
+    }
+
+    pub fn clear_reverse_request_handler(&self) {
+        *self
+            .inner
+            .reverse_handler
+            .lock()
+            .expect("reverse handler lock") = None;
     }
 
     fn send(&self, value: Value) -> bool {
@@ -219,15 +243,35 @@ impl DapClient {
             .and_then(Value::as_str)
             .unwrap_or("unknown")
             .to_string();
+        let arguments = message.get("arguments").unwrap_or(&Value::Null);
+        let handler = self
+            .inner
+            .reverse_handler
+            .lock()
+            .expect("reverse handler lock")
+            .clone();
+        let result = match handler {
+            Some(handler) => handler(&command, arguments),
+            None => Err(format!("keyide 调试客户端不支持 {command} 请求")),
+        };
         let seq = self.next_seq();
-        let _ = self.send(json!({
+        let mut response = json!({
             "seq": seq,
             "type": "response",
             "request_seq": request_seq,
-            "success": false,
-            "message": format!("keyide 调试客户端不支持 {command} 请求"),
             "command": command,
-        }));
+        });
+        match result {
+            Ok(body) => {
+                response["success"] = json!(true);
+                response["body"] = body;
+            }
+            Err(error) => {
+                response["success"] = json!(false);
+                response["message"] = json!(error);
+            }
+        }
+        let _ = self.send(response);
     }
 
     pub(crate) fn mark_closed(&self, reason: impl Into<String>) {

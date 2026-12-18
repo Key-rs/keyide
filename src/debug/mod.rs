@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
 use keyide_platform::debugger::{
-    DapClient, DapServer, DebugAdapterConfig, DebugLaunchConfig, Scope, StackFrame, ThreadInfo,
-    Variable,
+    DapClient, DapServer, DebugAdapterConfig, DebugAdapterDescriptor, DebugAttachConfig,
+    DebugLaunchConfig, Scope, StackFrame, ThreadInfo, Variable,
 };
 use keyide_platform::execution::{ConsoleBuffer, OutputStream};
 
@@ -51,6 +51,7 @@ pub struct DebugRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
     adapter: DebugAdapterConfig,
+    adapters: Vec<DebugAdapterDescriptor>,
     breakpoints: DebugBreakpoints,
     status: DebugStatus,
     client: Option<DapClient>,
@@ -58,6 +59,7 @@ pub struct DebugRuntime {
     tasks: Vec<Task<()>>,
     config_name: Option<String>,
     pending_launch: Option<DebugLaunchConfig>,
+    pending_attach: Option<DebugAttachConfig>,
     initialized_received: bool,
     launch_sent: bool,
     configuration_started: bool,
@@ -75,6 +77,7 @@ impl DebugRuntime {
             root: None,
             project: None,
             adapter: DebugAdapterConfig::default(),
+            adapters: Vec::new(),
             breakpoints: DebugBreakpoints::default(),
             status: DebugStatus::Idle,
             client: None,
@@ -82,6 +85,7 @@ impl DebugRuntime {
             tasks: Vec::new(),
             config_name: None,
             pending_launch: None,
+            pending_attach: None,
             initialized_received: false,
             launch_sent: false,
             configuration_started: false,
@@ -102,6 +106,11 @@ impl DebugRuntime {
     #[allow(dead_code)]
     pub fn adapter(&self) -> &DebugAdapterConfig {
         &self.adapter
+    }
+
+    #[allow(dead_code)] // 调试适配器插件列表查询入口
+    pub fn adapters(&self) -> &[DebugAdapterDescriptor] {
+        &self.adapters
     }
 
     pub fn breakpoints(&self) -> &DebugBreakpoints {
@@ -151,6 +160,7 @@ impl DebugRuntime {
         self.reset_session();
         self.root = root;
         self.project = Some(project.clone());
+        self.adapters = keyide_platform::debugger::adapters(project.application());
         self.breakpoints = match crate::settings_schema::load_debug_breakpoints(project) {
             Ok(breakpoints) => breakpoints,
             Err(error) => {
@@ -181,18 +191,22 @@ impl DebugRuntime {
         }
     }
 
-    /// 切换 1 基行号断点并持久化到工程设置。
-    pub fn toggle_breakpoint(&mut self, path: &Path, line: u32, cx: &mut Context<Self>) {
-        if line == 0 {
-            return;
-        }
-        let enabled = self.breakpoints.toggle(path, line);
+    fn persist_breakpoints(&self) {
         if let Some(project) = &self.project
             && let Err(error) =
                 crate::settings_schema::save_debug_breakpoints(project, &self.breakpoints)
         {
             crate::debug_log::warn(format!("保存断点设置失败: {error}"));
         }
+    }
+
+    /// 切换 1 基行号断点并持久化到工程设置。
+    pub fn toggle_breakpoint(&mut self, path: &Path, line: u32, cx: &mut Context<Self>) {
+        if line == 0 {
+            return;
+        }
+        let enabled = self.breakpoints.toggle(path, line);
+        self.persist_breakpoints();
         self.output.push_line(
             OutputStream::System,
             format!(
@@ -211,5 +225,63 @@ impl DebugRuntime {
             return;
         }
         self.toggle_breakpoint(path, line, cx);
+    }
+
+    /// 设置断点条件/日志消息/命中次数条件并持久化；空字符串按清除该条件处理。
+    #[allow(dead_code)] // 断点高级选项/测试入口
+    pub fn set_breakpoint_options(
+        &mut self,
+        path: &Path,
+        line: u32,
+        condition: Option<&str>,
+        log_message: Option<&str>,
+        hit_condition: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if line == 0 {
+            return false;
+        }
+        let changed =
+            self.breakpoints
+                .set_options(path, line, condition, log_message, hit_condition);
+        if changed {
+            self.persist_breakpoints();
+            self.output.push_line(
+                OutputStream::System,
+                format!(
+                    "断点 {}:{} 已更新（条件={} 日志={} 命中={}）",
+                    path.display(),
+                    line,
+                    condition.unwrap_or("-"),
+                    log_message.unwrap_or("-"),
+                    hit_condition.unwrap_or("-")
+                ),
+            );
+            cx.notify();
+        }
+        changed
+    }
+
+    /// 设置异常断点过滤器（如 `raised`/`uncaught`）并持久化；下一次调试会话生效。
+    #[allow(dead_code)] // 异常断点/测试入口
+    pub fn set_exception_filters(&mut self, filters: Vec<String>, cx: &mut Context<Self>) -> bool {
+        let changed = self.breakpoints.set_exception_filters(filters);
+        if changed {
+            self.persist_breakpoints();
+            let active = self.breakpoints.exception_filters();
+            self.output.push_line(
+                OutputStream::System,
+                format!(
+                    "异常断点过滤器：{}",
+                    if active.is_empty() {
+                        "无".to_string()
+                    } else {
+                        active.join(", ")
+                    }
+                ),
+            );
+            cx.notify();
+        }
+        changed
     }
 }

@@ -3,7 +3,9 @@
 use super::*;
 use gpui_kit::{AppContext as _, TestAppContext};
 use keyide_platform::Application;
-use keyide_platform::debugger::{DebugAdapterConfig, Scope, StackFrame, Variable};
+use keyide_platform::debugger::{
+    DebugAdapterConfig, DebugAdapterDescriptor, DebugAttachConfig, Scope, StackFrame, Variable,
+};
 use keyide_platform::execution::{OutputStream, RunConfiguration};
 
 impl DebugRuntime {
@@ -68,6 +70,15 @@ fn breakpoints_persist_adapter_config_loads_and_toggle_state(cx: &mut TestAppCon
             runtime.toggle_breakpoint(&source, 3, cx);
             runtime.toggle_breakpoint(&source, 7, cx);
             runtime.toggle_breakpoint(&source, 3, cx);
+            assert!(runtime.set_breakpoint_options(
+                &source,
+                7,
+                Some("x > 1"),
+                Some("value={x}"),
+                Some(">= 2"),
+                cx
+            ));
+            assert!(runtime.set_exception_filters(vec!["raised".into(), "uncaught".into()], cx));
         });
     });
     cx.read(|cx| {
@@ -89,10 +100,19 @@ fn breakpoints_persist_adapter_config_loads_and_toggle_state(cx: &mut TestAppCon
         });
     });
     cx.read(|cx| {
-        assert_eq!(runtime2.read(cx).breakpoints().lines_for(&source), &[7]);
+        let runtime = runtime2.read(cx);
+        assert_eq!(runtime.breakpoints().lines_for(&source), vec![7]);
         assert_eq!(
-            runtime2.read(cx).breakpoints().grouped(),
-            vec![(source, vec![7])]
+            runtime.breakpoints().grouped(),
+            vec![(source.clone(), vec![7])]
+        );
+        let details = runtime.breakpoints().breakpoints_for(&source);
+        assert_eq!(details[0].condition.as_deref(), Some("x > 1"));
+        assert_eq!(details[0].log_message.as_deref(), Some("value={x}"));
+        assert_eq!(details[0].hit_condition.as_deref(), Some(">= 2"));
+        assert_eq!(
+            runtime.breakpoints().exception_filters(),
+            vec!["raised".to_string(), "uncaught".to_string()]
         );
     });
     std::fs::remove_dir_all(&root).ok();
@@ -149,6 +169,58 @@ fn stopping_a_missing_adapter_reports_failure_and_no_session(cx: &mut TestAppCon
                 .text()
                 .contains("keyide-missing-debug-adapter")
         );
+    });
+    let attach = cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.start_attach(DebugAttachConfig::process(42), cx)
+        })
+    });
+    assert!(attach.is_err(), "缺失适配器时附加调试应失败");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[gpui_kit::test]
+fn plugin_debug_adapters_are_visible_to_debug_runtime(cx: &mut TestAppContext) {
+    use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+
+    struct AdapterPlugin;
+
+    impl Plugin for AdapterPlugin {
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("example.fake-debug-adapter", "Fake Debug Adapter", "0.1.0")
+        }
+
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            keyide_platform::debugger::contribute_adapter(
+                host,
+                10,
+                DebugAdapterDescriptor::new(
+                    "fake-dap",
+                    "Fake DAP",
+                    DebugAdapterConfig::new("fake-adapter").with_args(["--dap"]),
+                ),
+            );
+        }
+    }
+
+    let root = temp_root("adapters");
+    let config_dir = root.join("config");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config_dir, &[&AdapterPlugin]).expect("初始化");
+    });
+    cx.run_until_parked();
+    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let runtime = cx.update(|cx| cx.new(DebugRuntime::new));
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.open_project(Some(root.clone()), &project, cx);
+        });
+    });
+    cx.read(|cx| {
+        let adapters = runtime.read(cx).adapters();
+        assert!(adapters.iter().any(|adapter| adapter.id == "gdb"));
+        assert!(adapters.iter().any(|adapter| adapter.id == "fake-dap"
+            && adapter.config.command == "fake-adapter"));
     });
     std::fs::remove_dir_all(&root).ok();
 }

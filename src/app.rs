@@ -430,6 +430,20 @@ fn declare_core_extensions(application: &Application) {
             crate::debug_log::error(format!("内置程序执行器注册失败: {error}"));
         }
     }
+    if let Err(error) = keyide_platform::debugger::declare_extensions(application) {
+        crate::debug_log::error(format!("调试器扩展点声明失败: {error}"));
+    } else if let Err(error) = application.extensions().register(
+        &keyide_platform::debugger::DEBUG_ADAPTER_EP,
+        PluginId("core"),
+        0,
+        keyide_platform::debugger::DebugAdapterDescriptor::new(
+            "gdb",
+            "GDB",
+            keyide_platform::debugger::DebugAdapterConfig::gdb(),
+        ),
+    ) {
+        crate::debug_log::error(format!("内置调试适配器注册失败: {error}"));
+    }
 }
 
 /// 把插件经 `FILE_TYPE_EP` 贡献的文件类型描述符灌进 Application 的 `FileTypeRegistry`。

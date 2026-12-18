@@ -46,9 +46,11 @@ pub use credentials::{
     CredentialError, CredentialStore, MemoryCredentialStore, SystemCredentialStore,
 };
 pub use debugger::{
-    Breakpoint, DapClient, DapServer, DebugAdapterConfig, DebugError, DebugEvent, DebugEventStream,
-    DebugFuture, DebugLaunchConfig, Scope, SourceBreakpoint, StackFrame, StoppedEvent, ThreadInfo,
-    Variable,
+    Breakpoint, BreakpointEvent, BreakpointEventStream, BreakpointService, DEBUG_ADAPTER_EP,
+    DapClient, DapServer, DebugAdapterConfig, DebugAdapterDescriptor, DebugAttachConfig,
+    DebugError, DebugEvent, DebugEventStream, DebugFuture, DebugLaunchConfig,
+    DebugReverseRequestHandler, EvaluateResult, Scope, SourceBreakpoint, StackFrame, StoppedEvent,
+    ThreadInfo, Variable,
 };
 pub use diagnostics::{
     DIAGNOSTIC_BUNDLE_SCHEMA_VERSION, DiagnosticBundle, DiagnosticError, DiagnosticFiles,
