@@ -15,6 +15,7 @@ use crate::bus::{MessageBus, Topic};
 use crate::credentials::{CredentialStore, SystemCredentialStore};
 use crate::disposer::Disposer;
 use crate::document::DocumentService;
+use crate::execution::RunManager;
 use crate::extensions::ExtensionRegistry;
 use crate::file_types::FileTypeRegistry;
 use crate::index::{IndexPathTypes, IndexService};
@@ -315,6 +316,13 @@ impl Application {
         services.register(index.clone());
         let search = SearchService::new(index.clone());
         services.register(search.clone());
+        let run_manager = RunManager::new(
+            self.clone(),
+            root.clone(),
+            name.clone(),
+            settings_service.clone(),
+        );
+        services.register(run_manager.clone());
         let index_for_dispose = index.clone();
         disposer.register(move || index_for_dispose.dispose());
         let group_for_dispose = task_group.clone();
@@ -337,6 +345,7 @@ impl Application {
             documents,
             index,
             search,
+            run_manager,
             tasks,
             task_group,
             extensions,
@@ -398,6 +407,7 @@ struct ProjectInner {
     documents: DocumentService,
     index: IndexService,
     search: SearchService,
+    run_manager: RunManager,
     tasks: TaskService,
     task_group: TaskGroup,
     extensions: ExtensionRegistry,
@@ -448,6 +458,11 @@ impl Project {
     /// 工程级搜索服务（SearchScope、文件/文本/符号搜索与 contributor 聚合）。
     pub fn search(&self) -> &SearchService {
         &self.inner.search
+    }
+
+    /// 工程级运行配置管理器（持久化、模板、活动配置与执行计划）。
+    pub fn run_manager(&self) -> RunManager {
+        self.inner.run_manager.clone()
     }
 
     /// 工程作用域任务服务：提交的任务绑定工程任务组，Project dispose 时自动取消/回收。

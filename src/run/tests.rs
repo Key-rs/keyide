@@ -3,6 +3,12 @@
 use super::*;
 use gpui_kit::{AppContext as _, TestAppContext};
 use keyide_platform::Application;
+use keyide_platform::execution::{
+    BeforeRunTask, ConsoleLine, RunConfigurationList, RunContext, RunError,
+    contribute_before_run_task,
+};
+use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+use std::sync::{Arc, Mutex};
 
 fn temp_root(tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("keyide-run-{}-{tag}", std::process::id()));
@@ -185,4 +191,137 @@ fn switching_project_terminates_running_process_tree(cx: &mut TestAppContext) {
     assert!(!marker.exists(), "切换工程后旧进程树不应继续执行并写入文件");
     std::fs::remove_dir_all(&root).ok();
     std::fs::remove_dir_all(&other).ok();
+}
+
+struct RecordingBeforeRun {
+    seen: Arc<Mutex<Option<RunContext>>>,
+}
+
+impl BeforeRunTask for RecordingBeforeRun {
+    fn id(&self) -> &'static str {
+        "test.record-before-run"
+    }
+
+    fn run(
+        &self,
+        context: &RunContext,
+        cancel: &CancelToken,
+        output: &mut Vec<ConsoleLine>,
+    ) -> Result<(), RunError> {
+        if cancel.is_cancelled() {
+            return Err(RunError::Cancelled);
+        }
+        *self.seen.lock().unwrap() = Some(context.clone());
+        output.push(ConsoleLine {
+            stream: OutputStream::System,
+            text: "before-run-ok".into(),
+        });
+        Ok(())
+    }
+}
+
+struct RecordingBeforeRunPlugin {
+    seen: Arc<Mutex<Option<RunContext>>>,
+}
+
+impl Plugin for RecordingBeforeRunPlugin {
+    fn descriptor(&self) -> PluginDescriptor {
+        PluginDescriptor::new("example.record-before-run", "Record Before Run", "0.1.0")
+    }
+
+    fn contribute(&self, host: &mut PluginHost<'_>) {
+        contribute_before_run_task(
+            host,
+            0,
+            Arc::new(RecordingBeforeRun {
+                seen: self.seen.clone(),
+            }),
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn before_run_tasks_and_macros_are_applied_before_process_launch(cx: &mut TestAppContext) {
+    let root = temp_root("framework");
+    let config_dir = root.join("config");
+    let seen = Arc::new(Mutex::new(None));
+    let plugin = RecordingBeforeRunPlugin { seen: seen.clone() };
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config_dir, &[&plugin]).expect("初始化工程");
+    });
+    cx.run_until_parked();
+
+    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let manager = project.run_manager();
+    let templates = manager.templates();
+    assert!(
+        templates.iter().any(|template| template.id == "program"),
+        "RunManager 应提供内置程序模板: {templates:?}"
+    );
+    let created = manager
+        .create_from_template("program")
+        .expect("按模板创建配置");
+    assert_eq!(created.id, "run");
+    assert_eq!(
+        manager.configurations().active.as_deref(),
+        Some("run"),
+        "首个模板配置自动成为活动配置"
+    );
+
+    #[cfg(windows)]
+    let (program, args) = ("cmd", vec!["/C", "echo macro-ok"]);
+    #[cfg(not(windows))]
+    let (program, args) = ("sh", vec!["-c", "echo macro-ok"]);
+    let config = RunConfiguration::new("run", "宏配置", program)
+        .with_args(args)
+        .with_working_directory("$PROJECT_DIR$")
+        .with_env([("RUN_MACRO", "$PROJECT_NAME$")]);
+
+    let runtime = cx.update(|cx| crate::workspace_session::run(cx).expect("运行运行时"));
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.open_project(Some(root.clone()), &project, cx);
+            runtime
+                .save_configurations(
+                    &project,
+                    RunConfigurationList {
+                        configurations: vec![config],
+                        active: Some("run".into()),
+                    },
+                    cx,
+                )
+                .expect("保存运行配置");
+            runtime.start_active(cx).expect("启动运行");
+        });
+    });
+    cx.run_until_parked();
+
+    let context = seen.lock().unwrap().clone().expect("前置任务应执行");
+    assert_eq!(
+        context.configuration.working_directory,
+        Some(root.clone()),
+        "工作目录宏应展开为工程根"
+    );
+    assert_eq!(
+        context.configuration.env,
+        vec![(
+            "RUN_MACRO".to_string(),
+            root.file_name().unwrap().to_string_lossy().into_owned()
+        )]
+    );
+    cx.read(|cx| {
+        let runtime = runtime.read(cx);
+        let text = runtime.console().text();
+        assert!(
+            text.contains("before-run-ok"),
+            "前置任务输出应进入控制台: {text}"
+        );
+        assert!(text.contains("macro-ok"), "进程输出应进入控制台: {text}");
+        assert!(
+            matches!(runtime.status(), RunStatus::Exited { code: Some(0), .. }),
+            "进程应正常退出: {:?}",
+            runtime.status()
+        );
+    });
+    std::fs::remove_dir_all(&root).ok();
 }

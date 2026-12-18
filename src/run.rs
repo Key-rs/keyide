@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
 use keyide_platform::execution::{
-    ConsoleBuffer, OutputStream, ProcessConfig, ProcessEvent, ProcessEventStream,
-    ProcessExitReason, ProcessHandle, ProcessService, RunConfiguration, RunConfigurationList,
+    ConsoleBuffer, OutputStream, ProcessEvent, ProcessEventStream, ProcessExitReason,
+    ProcessHandle, ProcessService, RunConfiguration, RunConfigurationList, RunExecutor, RunManager,
 };
+use keyide_platform::tasks::CancelToken;
 use keyide_platform::test_runner::TestRunSummary;
 
 pub const RUN_CONFIGURATIONS_KEY: &str = "run.configurations";
@@ -38,6 +39,7 @@ pub enum RunStatus {
 
 pub struct RunRuntime {
     root: Option<PathBuf>,
+    manager: Option<RunManager>,
     configurations: RunConfigurationList,
     status: RunStatus,
     console: ConsoleBuffer,
@@ -50,6 +52,7 @@ impl RunRuntime {
     pub fn new(_cx: &mut Context<Self>) -> Self {
         Self {
             root: None,
+            manager: None,
             configurations: RunConfigurationList::default(),
             status: RunStatus::Idle,
             console: ConsoleBuffer::default(),
@@ -99,25 +102,31 @@ impl RunRuntime {
         self.root = root;
         self.status = RunStatus::Idle;
         self.console.clear();
-        self.configurations = match crate::settings_schema::load_run_configurations(project) {
+        let manager = project.run_manager();
+        self.configurations = match manager.reload() {
             Ok(list) => list,
             Err(error) => {
                 crate::debug_log::warn(format!("读取运行配置失败，使用空列表: {error}"));
-                RunConfigurationList::default()
+                manager.configurations()
             }
         };
+        self.manager = Some(manager);
         cx.notify();
     }
 
-    /// 保存运行配置列表到工程级设置（Settings v2 schema）。
+    /// 保存运行配置列表到工程级设置（RunManager 统一校验与持久化）。
+    #[allow(dead_code)] // 配置管理/测试入口；设置页事务通过 reload_settings 同步
     pub fn save_configurations(
         &mut self,
         project: &Project,
         list: RunConfigurationList,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        crate::settings_schema::save_run_configurations(project, &list)
+        let manager = project.run_manager();
+        manager
+            .save(list.clone())
             .map_err(|error| error.to_string())?;
+        self.manager = Some(manager);
         self.configurations = list;
         cx.notify();
         Ok(())
@@ -129,8 +138,9 @@ impl RunRuntime {
         project: &Project,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        self.configurations = crate::settings_schema::load_run_configurations(project)
-            .map_err(|error| error.to_string())?;
+        let manager = project.run_manager();
+        self.configurations = manager.reload().map_err(|error| error.to_string())?;
+        self.manager = Some(manager);
         cx.notify();
         Ok(())
     }
@@ -143,9 +153,12 @@ impl RunRuntime {
         id: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let mut next = self.configurations.clone();
-        next.set_active(id);
-        self.save_configurations(project, next, cx)
+        let manager = project.run_manager();
+        manager.set_active(id).map_err(|error| error.to_string())?;
+        self.configurations = manager.configurations();
+        self.manager = Some(manager);
+        cx.notify();
+        Ok(())
     }
 
     /// 启动当前活动配置的进程并消费其输出事件。
@@ -164,11 +177,33 @@ impl RunRuntime {
             cx.notify();
             return Err(message);
         };
-        let mut effective = config.clone();
-        if effective.working_directory.is_none() {
-            effective.working_directory = self.root.clone();
-        }
         self.console.clear();
+        let cancel = CancelToken::new();
+        let plan = match &self.manager {
+            Some(manager) => manager.prepare(Some(&config.id), &cancel),
+            None => {
+                let root = self.root.clone().unwrap_or_default();
+                RunExecutor::default().prepare(&root, "keyide", &config, &cancel)
+            }
+        };
+        let plan = match plan {
+            Ok(plan) => plan,
+            Err(error) => {
+                let message = error.to_string();
+                self.status = RunStatus::Failed {
+                    config_name: Some(config.name.clone()),
+                    message: message.clone(),
+                };
+                self.console
+                    .push_line(OutputStream::System, message.clone());
+                cx.notify();
+                return Err(message);
+            }
+        };
+        for line in &plan.before_run_output {
+            self.console.push_line(line.stream, line.text.clone());
+        }
+        let effective = &plan.configuration;
         let command = if effective.args.is_empty() {
             effective.program.clone()
         } else {
@@ -176,10 +211,9 @@ impl RunRuntime {
         };
         self.console.push_line(
             OutputStream::System,
-            format!("运行 {}：{command}", effective.name),
+            format!("运行 {}：{command}", config.name),
         );
-        let process_config = ProcessConfig::from(&effective);
-        match ProcessService::new().spawn(cx.background_executor(), &process_config) {
+        match ProcessService::new().spawn(cx.background_executor(), &plan.process) {
             Ok(launch) => {
                 self.status = RunStatus::Running {
                     config_name: config.name.clone(),

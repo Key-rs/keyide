@@ -6,7 +6,10 @@
 use std::path::{Path, PathBuf};
 
 use keyide_platform::debugger::DebugAdapterConfig;
-use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
+use keyide_platform::execution::{
+    RunConfiguration, RunConfigurationList,
+    run_configurations_key as platform_run_configurations_key,
+};
 use keyide_platform::external_system::ImportOptions;
 use keyide_platform::settings::{SettingKey, SettingScope, SettingsError};
 use keyide_platform::{Application, Project};
@@ -33,30 +36,7 @@ pub struct SessionTabs {
 }
 
 pub fn run_configurations_key() -> SettingKey<RunConfigurationList> {
-    SettingKey::new(
-        RUN_CONFIGURATIONS_KEY,
-        SETTINGS_OWNER,
-        SettingScope::Project,
-        RunConfigurationList::default(),
-    )
-    .with_validator(|list| {
-        let mut seen = std::collections::HashSet::new();
-        for config in &list.configurations {
-            if config.id.trim().is_empty() {
-                return Err("运行配置 id 不能为空".to_owned());
-            }
-            if !seen.insert(config.id.as_str()) {
-                return Err(format!("运行配置 id 重复: {}", config.id));
-            }
-            if config.name.trim().is_empty() {
-                return Err(format!("运行配置 {} 名称不能为空", config.id));
-            }
-            if config.program.trim().is_empty() {
-                return Err(format!("运行配置 {} 程序不能为空", config.id));
-            }
-        }
-        Ok(())
-    })
+    platform_run_configurations_key()
 }
 
 pub fn debug_adapter_key() -> SettingKey<DebugAdapterConfig> {
@@ -191,6 +171,7 @@ pub fn load_run_configurations(project: &Project) -> Result<RunConfigurationList
     project.settings_service().get(&run_configurations_key())
 }
 
+#[allow(dead_code)] // schema 公共读写入口（测试/设置页之外的调用方）
 pub fn save_run_configurations(
     project: &Project,
     list: &RunConfigurationList,

@@ -6,7 +6,9 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::{AppContext as _, Context, Entity, SharedString, Window};
 use keyide_platform::application::Project;
 use keyide_platform::debugger::DebugAdapterConfig;
-use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
+use keyide_platform::execution::{
+    DEFAULT_RUN_CONFIGURATION_TYPE, RunConfiguration, RunConfigurationList,
+};
 
 use super::SettingsView;
 
@@ -120,6 +122,7 @@ pub(super) fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
 
 pub(super) struct RunDraft {
     pub id: String,
+    pub type_id: String,
     pub name: TextField,
     pub program: TextField,
     pub args: TextField,
@@ -155,8 +158,13 @@ impl RunDraft {
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default();
         let env = active.as_ref().map(|c| c.env.clone()).unwrap_or_default();
+        let type_id = active
+            .as_ref()
+            .map(|c| c.configuration_type().to_string())
+            .unwrap_or_else(|| DEFAULT_RUN_CONFIGURATION_TYPE.to_string());
         Self {
             id,
+            type_id,
             name: TextField::new(window, cx, name, "配置名称"),
             program: TextField::new(window, cx, program, "例如 python / demo.exe"),
             args: TextField::new(window, cx, &args, "以空格分隔，例如 main.py"),
@@ -196,6 +204,7 @@ impl RunDraft {
         Ok(RunConfiguration {
             id: self.id.clone(),
             name,
+            type_id: self.type_id.clone(),
             program,
             args: split_args(&self.args.value(cx)),
             working_directory: (!workdir.is_empty()).then(|| PathBuf::from(workdir)),
@@ -244,6 +253,7 @@ impl RunDraft {
         let active = list.active_configuration().cloned();
         if let Some(config) = &active {
             self.id = config.id.clone();
+            self.type_id = config.configuration_type().to_string();
             self.name.set_value(window, cx, &config.name);
             self.program.set_value(window, cx, &config.program);
             self.args.set_value(window, cx, &config.args.join(" "));
@@ -257,6 +267,7 @@ impl RunDraft {
             self.existed = true;
         } else {
             self.id = "run".to_string();
+            self.type_id = DEFAULT_RUN_CONFIGURATION_TYPE.to_string();
             self.name.set_value(window, cx, "");
             self.program.set_value(window, cx, "");
             self.args.set_value(window, cx, "");
@@ -339,6 +350,7 @@ impl DebugDraft {
 
 pub(super) struct TestDraft {
     pub id: String,
+    pub type_id: String,
     pub name: TextField,
     pub program: TextField,
     pub args: TextField,
@@ -377,8 +389,13 @@ impl TestDraft {
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default();
         let env = existing.as_ref().map(|c| c.env.clone()).unwrap_or_default();
+        let type_id = existing
+            .as_ref()
+            .map(|c| c.configuration_type().to_string())
+            .unwrap_or_else(|| DEFAULT_RUN_CONFIGURATION_TYPE.to_string());
         Self {
             id,
+            type_id,
             name: TextField::new(window, cx, name, "测试命令名称"),
             program: TextField::new(window, cx, program, "例如 python / cargo"),
             args: TextField::new(window, cx, &args, "例如 -m unittest -v"),
@@ -417,6 +434,7 @@ impl TestDraft {
         Ok(RunConfiguration {
             id: self.id.clone(),
             name,
+            type_id: self.type_id.clone(),
             program,
             args: split_args(&self.args.value(cx)),
             working_directory: (!workdir.is_empty()).then(|| PathBuf::from(workdir)),
@@ -441,6 +459,7 @@ impl TestDraft {
     ) {
         if let Some(config) = config {
             self.id = config.id.clone();
+            self.type_id = config.configuration_type().to_string();
             self.name.set_value(window, cx, &config.name);
             self.program.set_value(window, cx, &config.program);
             self.args.set_value(window, cx, &config.args.join(" "));
@@ -454,6 +473,7 @@ impl TestDraft {
             self.existed = true;
         } else {
             self.id = "tests".to_string();
+            self.type_id = DEFAULT_RUN_CONFIGURATION_TYPE.to_string();
             self.name.set_value(window, cx, "测试命令");
             self.program.set_value(window, cx, "");
             self.args.set_value(window, cx, "");

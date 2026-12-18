@@ -407,6 +407,29 @@ fn declare_core_extensions(application: &Application) {
     if let Err(error) = keyide_platform::search::declare_extensions(application) {
         crate::debug_log::error(format!("Search Everywhere 扩展点声明失败: {error}"));
     }
+    if let Err(error) = keyide_platform::execution::declare_extensions(application) {
+        crate::debug_log::error(format!("运行框架扩展点声明失败: {error}"));
+    } else {
+        let core = PluginId("core");
+        if let Err(error) = application.extensions().register(
+            &keyide_platform::execution::RUN_CONFIGURATION_TYPE_EP,
+            core,
+            0,
+            keyide_platform::execution::ConfigurationType::program(),
+        ) {
+            crate::debug_log::error(format!("内置运行配置类型注册失败: {error}"));
+        }
+        if let Err(error) = application.extensions().register(
+            &keyide_platform::execution::PROGRAM_RUNNER_EP,
+            core,
+            0,
+            keyide_platform::execution::ProgramRunnerContribution::new(std::sync::Arc::new(
+                keyide_platform::execution::LocalProgramRunner,
+            )),
+        ) {
+            crate::debug_log::error(format!("内置程序执行器注册失败: {error}"));
+        }
+    }
 }
 
 /// 把插件经 `FILE_TYPE_EP` 贡献的文件类型描述符灌进 Application 的 `FileTypeRegistry`。

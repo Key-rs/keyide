@@ -6,15 +6,33 @@
 
 mod config;
 mod console;
+mod macros;
+mod manager;
 mod process;
+mod runner;
 
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod tests;
 
-pub use config::{RunConfiguration, RunConfigurationList};
+pub use config::{
+    DEFAULT_RUN_CONFIGURATION_TYPE, RUN_CONFIGURATIONS_KEY, RunConfiguration, RunConfigurationList,
+    run_configurations_key,
+};
 pub use console::{ConsoleBuffer, ConsoleLine, OutputStream};
+pub use macros::{MacroContext, expand_configuration, expand_macros};
+pub use manager::RunManager;
 pub use process::{
     ProcessConfig, ProcessEncoding, ProcessError, ProcessEvent, ProcessEventStream, ProcessExit,
     ProcessExitReason, ProcessHandle, ProcessIo, ProcessLaunch, ProcessOutput, ProcessService,
     ProcessStdio, spawn_process,
+};
+pub use runner::{
+    BEFORE_RUN_TASK_EP, BeforeRunTask, BeforeRunTaskContribution, ConfigurationFactory,
+    ConfigurationFactoryContext, ConfigurationTemplate, ConfigurationType, LocalProgramRunner,
+    PROGRAM_RUNNER_EP, PreparedProgram, ProgramConfigurationFactory, ProgramRunner,
+    ProgramRunnerContribution, RUN_CONFIGURATION_TYPE_EP, RunContext, RunError, RunExecutor,
+    RunPlan, before_run_tasks, configuration_types, contribute_before_run_task,
+    contribute_configuration_type, contribute_program_runner, declare_extensions, program_runners,
 };

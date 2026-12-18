@@ -64,10 +64,14 @@ pub use document::{
     TextEncoding,
 };
 pub use execution::{
-    ConsoleBuffer, ConsoleLine, OutputStream, ProcessConfig, ProcessEncoding, ProcessError,
-    ProcessEvent, ProcessEventStream, ProcessExit, ProcessExitReason, ProcessHandle, ProcessIo,
-    ProcessLaunch, ProcessOutput, ProcessService, ProcessStdio, RunConfiguration,
-    RunConfigurationList, spawn_process,
+    BEFORE_RUN_TASK_EP, BeforeRunTask, BeforeRunTaskContribution, ConfigurationFactory,
+    ConfigurationFactoryContext, ConfigurationTemplate, ConfigurationType, ConsoleBuffer,
+    ConsoleLine, DEFAULT_RUN_CONFIGURATION_TYPE, LocalProgramRunner, MacroContext, OutputStream,
+    PROGRAM_RUNNER_EP, ProcessConfig, ProcessEncoding, ProcessError, ProcessEvent,
+    ProcessEventStream, ProcessExit, ProcessExitReason, ProcessHandle, ProcessIo, ProcessLaunch,
+    ProcessOutput, ProcessService, ProcessStdio, ProgramConfigurationFactory, ProgramRunner,
+    ProgramRunnerContribution, RUN_CONFIGURATION_TYPE_EP, RUN_CONFIGURATIONS_KEY, RunConfiguration,
+    RunConfigurationList, RunContext, RunError, RunExecutor, RunManager, RunPlan, spawn_process,
 };
 pub use extensions::{
     ExtensionArea, ExtensionEntry, ExtensionError, ExtensionPoint, ExtensionPointDescriptor,
