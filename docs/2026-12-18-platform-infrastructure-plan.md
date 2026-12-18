@@ -1,7 +1,7 @@
 # keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
 
 日期：2026-12-18
-状态：施工中（`INF-P0.1a` 已完成，下一步 `INF-P0.1b`）
+状态：施工中（`INF-P0.1` 已完成，下一步 `INF-P0.2a`）
 依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
 范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
 
@@ -49,17 +49,18 @@
 - 测试：ProjectId 唯一/稳定、打开关闭事件与注册表、级联 shutdown 清理、服务父容器回退/覆盖、工程扩展点声明与隔离、插件报告读取；现有 437 项全绿。
 - 不做：插件持久化启用状态（P0.1b）、工程级插件装载（P0.1b）、ProjectId 目录迁移（P0.2）、动作去 GPUI（P0.1c）。
 
-**P0.1b 插件宿主完整化**
+**P0.1b 插件宿主完整化（已完成）**
 
-- `PluginHost` 支持工程作用域（project services / project EP contributions）；`Project::load_plugins` 或按工程装载流程，与 Application 装载共享依赖排序/失败清单实现。
-- 插件启用/禁用状态持久化（Settings key + API），下次启动生效并可在加载报告中区分“descriptor 禁用”与“用户禁用”；失败清单可查询/展示；版本/可选依赖/重复声明诊断补全；贡献归属/撤销。
+- `PluginHost` 支持工程作用域（project services / project EP contributions）；`Project::load_plugins` 与 Application 装载共享依赖排序/失败清单实现。
+- 插件启用/禁用状态持久化（Settings key `plugins.disabled` + `Application::set_plugin_enabled/is_plugin_enabled/disabled_plugin_ids`），下次启动生效；`PluginLoadReport.disabled` 带 `DisabledReason::{Descriptor,User}`；版本最低约束、可选依赖、重复声明诊断补全；`ExtensionRegistry::remove_plugin` 按贡献者撤销。
 - 验收：fake plugin 在工程装载时贡献工程级 EP/服务；禁用后不装载且依赖方失败；第二工程隔离。
+- 完成记录：提交 `f33f624`，平台测试 167 + 根包 286 = 453 passed。
 
-**P0.1c 插件动作/UI 契约与假产品**
+**P0.1c 插件动作/UI 契约与假产品（已完成）**
 
-- 在平台层定义不依赖 GPUI 的动作/命令贡献契约（id/文本/图标/places/上下文/状态/执行语义），产品 UI 层做适配器；现有 `ActionContribution` 迁到适配层，插件回调不再出现 `Window/App`。
-- 假产品验证：minimal/假产品只用插件清单 + 主题 + 产品配置即可装配文件树/编辑器/命令面板/设置页；现有 CLion 外观不变。
-- 验收：假产品不改核心；假插件贡献动作/设置页/工程 EP/服务并通过契约测试。
+- 平台新增 `commands` 契约：`CommandContribution`（id/文本/图标/`CommandPlace`/availability/上下文执行）、`CommandContext`（application/project + 可选原生应用宿主句柄）、`COMMAND_EP`；不依赖 GPUI/Window。
+- 产品 `action` 改为平台命令适配器：`Place` 复用 `CommandPlace`，`Entry` 支持 availability provider 与 checked，`ActionContext` 只在产品壳内包 `App`；假插件经平台命令契约贡献动作/受控状态/设置页/服务，minimal 产品验证共享命令面板可用。
+- 完成记录：提交 `7b775ba`，平台测试 169 + 根包 286 = 455 passed；fmt/clippy/check/test 全绿。
 
 ### INF-P0.2 配置/状态持久化 v2
 
@@ -106,3 +107,5 @@
 | --- | --- | --- | --- |
 | 2026-12-18 | INF-P0 计划定稿 | 完成 | 本文件落盘；进入 P0.1a |
 | 2026-12-18 | INF-P0.1a 工程身份与作用域 | 完成 | 提交 `06a1799`：ProjectId/弱引用注册表/打开关闭事件、ServiceContainer 父容器回退与覆盖、`fork_project()` 工程级扩展注册表、`Application::plugin_report()`；测试平台 158 + 根包 286 = 444 passed，fmt/clippy/check/test 全绿 |
+| 2026-12-18 | INF-P0.1b 插件宿主完整化 | 完成 | 提交 `f33f624`：工程级插件装载/服务、启用状态持久化与 `DisabledReason`、最低版本与可选依赖、贡献撤销；平台 167 + 根包 286 = 453 passed |
+| 2026-12-18 | INF-P0.1c 命令契约与假产品 | 完成 | 提交 `7b775ba`：平台 `commands` 契约与 availability/context、产品 action 适配器去 GPUI、假插件命令/受控状态/设置页/服务验证、minimal 命令面板验证；平台 169 + 根包 286 = 455 passed |
