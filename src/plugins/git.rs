@@ -1,5 +1,6 @@
 //! Git 版本控制插件（P5 → INF-P1.4a）：通过本机 `git` CLI 读取状态/差异、提交、
-//! 暂存/取消暂存、回滚、历史与行注解（`KEYIDE_GIT` 可覆盖命令），并贡献「差异」面板
+//! 暂存/取消暂存、回滚、历史与行注解（`KEYIDE_GIT` 可覆盖命令），并贡献 `vcs.revision`
+//! 内容来源（读取 `git show {revision}:{relative}`）与 CLion 风格「差异」工具窗口
 //! （icon None，按需 reveal，不占竖条与默认布局）。
 
 use std::path::{Path, PathBuf};
@@ -26,12 +27,18 @@ impl Plugin for GitPlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
-        vcs::contribute(host, 0, Arc::new(GitVcs::new()));
+        let git: Arc<dyn VcsProvider> = Arc::new(GitVcs::new());
+        vcs::contribute(host, 0, git.clone());
+        keyide_platform::diff::contribute_content_source(
+            host,
+            10,
+            Arc::new(crate::diff::VcsRevisionContentSource::new(vec![git])),
+        );
 
         let facts = PanelFacts {
             name: PanelName("diff"),
             title: "差异",
-            hint: "选中变更文件的 unified diff（Git 插件）。",
+            hint: "CLion 风格差异查看器：选中变更文件对比 HEAD 与工作区（Git 插件）。",
             closable: true,
         };
         plugin::contribute_tool_window(
@@ -132,6 +139,27 @@ impl VcsProvider for GitVcs {
             relative.as_str(),
         ];
         run_git(&self.program, &arguments, cancel)
+    }
+
+    fn file_content(
+        &self,
+        root: &Path,
+        path: &Path,
+        revision: &str,
+        cancel: &CancelToken,
+    ) -> Result<String, VcsError> {
+        check_cancel(cancel)?;
+        let revision = revision.trim();
+        if revision.is_empty() {
+            return Err(VcsError::Failed("修订不能为空".to_string()));
+        }
+        let relative = relative_git_path(root, path)?;
+        let spec = format!("{revision}:{relative}");
+        run_git(
+            &self.program,
+            &["-C", Self::root_arg(root), "show", spec.as_str()],
+            cancel,
+        )
     }
 
     fn capabilities(&self) -> VcsCapabilities {

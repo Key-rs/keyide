@@ -3,6 +3,7 @@
 use super::*;
 use gpui_kit::{AppContext as _, TestAppContext};
 use keyide_platform::Application;
+use keyide_platform::diff::SideRowKind;
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::vcs::FileStatus;
 
@@ -15,6 +16,13 @@ impl Plugin for TestVcsPlugin {
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
         vcs::contribute(host, 0, self.0.clone());
+        keyide_platform::diff::contribute_content_source(
+            host,
+            10,
+            Arc::new(crate::diff::VcsRevisionContentSource::new(vec![
+                self.0.clone(),
+            ])),
+        );
     }
 }
 
@@ -77,6 +85,7 @@ fn git_status_lists_changes_and_select_file_loads_unified_diff(cx: &mut TestAppC
     app.extensions()
         .declare(&vcs::VCS_EP)
         .expect("声明 VCS 扩展点");
+    crate::diff::declare_extensions(&app);
     let provider: Arc<dyn VcsProvider> = Arc::new(crate::plugins::git::GitVcs::new());
     let plugin = TestVcsPlugin(provider);
     let report = app.load_plugins(&[&plugin]);
@@ -121,6 +130,21 @@ fn git_status_lists_changes_and_select_file_loads_unified_diff(cx: &mut TestAppC
             == keyide_platform::diff::DiffLineKind::Added
             && line.text == "changed line"));
         assert!(runtime.diff_text().contains("changed line"));
+        let structured = runtime.diff_result().expect("应生成结构化并排差异");
+        assert_eq!(structured.change_count(), 1);
+        assert_eq!(structured.left.source, "vcs.revision");
+        assert_eq!(structured.right.source, "workspace");
+        assert!(structured.left.text.contains("second line"));
+        assert!(structured.right.text.contains("changed line"));
+        assert_eq!(
+            structured
+                .diff
+                .rows()
+                .iter()
+                .filter(|row| row.change_index.is_some())
+                .count(),
+            1
+        );
         assert_eq!(relative_display(Some(&root), &readme), "README.md");
     });
     std::fs::remove_dir_all(&root).ok();
@@ -313,6 +337,7 @@ fn git_provider_supports_stage_unstage_commit_amend_rollback_history_annotate_an
     app.extensions()
         .declare(&vcs::VCS_EP)
         .expect("声明 VCS 扩展点");
+    crate::diff::declare_extensions(&app);
     let provider: Arc<dyn VcsProvider> = Arc::new(crate::plugins::git::GitVcs::new());
     let plugin = TestVcsPlugin(provider.clone());
     let report = app.load_plugins(&[&plugin]);
@@ -355,6 +380,19 @@ fn git_provider_supports_stage_unstage_commit_amend_rollback_history_annotate_an
         .expect("提交 a");
     assert_eq!(commit.summary, "only a");
     assert!(!commit.revision.is_empty());
+    assert_eq!(
+        provider
+            .file_content(&root, &a, "HEAD", &cancel)
+            .expect("HEAD 文件内容")
+            .replace("\r\n", "\n"),
+        "a2\n"
+    );
+    assert!(provider.file_content(&root, &a, "", &cancel).is_err());
+    assert!(
+        provider
+            .file_content(&root, &root.join("missing.txt"), "HEAD", &cancel)
+            .is_err()
+    );
     let status = provider.status(&root, &cancel).expect("提交后状态");
     assert_eq!(status.changes.len(), 2, "{:?}", status.changes);
     assert!(status.changes.iter().all(|change| change.path != a));
@@ -499,6 +537,7 @@ fn runtime_wires_stage_inclusion_commit_amend_and_push_with_error_reporting(
     app.extensions()
         .declare(&vcs::VCS_EP)
         .expect("声明 VCS 扩展点");
+    crate::diff::declare_extensions(&app);
     let provider: Arc<dyn VcsProvider> = Arc::new(crate::plugins::git::GitVcs::new());
     let plugin = TestVcsPlugin(provider);
     let report = app.load_plugins(&[&plugin]);
@@ -732,4 +771,350 @@ fn runtime_wires_stage_inclusion_commit_amend_and_push_with_error_reporting(
     );
     std::fs::remove_dir_all(&root).ok();
     std::fs::remove_dir_all(&bare).ok();
+}
+
+#[test]
+fn diff_request_for_maps_file_status_to_expected_content_sources() {
+    let root = PathBuf::from("repo");
+    let path = root.join("src/lib.rs");
+    for status in [FileStatus::Added, FileStatus::Untracked] {
+        let request = diff_request_for(&root, &path, status);
+        assert_eq!(request.left.source, "empty");
+        assert!(request.left.revision.is_none());
+        assert_eq!(request.right.source, "workspace");
+        assert_eq!(request.right.path, path);
+    }
+    let deleted = diff_request_for(&root, &path, FileStatus::Deleted);
+    assert_eq!(deleted.left.source, "vcs.revision");
+    assert_eq!(deleted.left.revision.as_deref(), Some("HEAD"));
+    assert_eq!(deleted.right.source, "empty");
+    for status in [
+        FileStatus::Modified,
+        FileStatus::Renamed,
+        FileStatus::Conflicted,
+    ] {
+        let request = diff_request_for(&root, &path, status);
+        assert_eq!(request.left.source, "vcs.revision");
+        assert_eq!(request.left.revision.as_deref(), Some("HEAD"));
+        assert_eq!(request.right.source, "workspace");
+    }
+}
+
+#[gpui_kit::test]
+fn revert_change_restores_single_hunk_preserves_crlf_and_refreshes(cx: &mut TestAppContext) {
+    if !has_git() {
+        return;
+    }
+    let root = temp_repo("revert-hunk");
+    assert!(git(&root, &["init", "--quiet"]).status.success());
+    assert!(
+        git(&root, &["config", "user.name", "Keyide Test"])
+            .status
+            .success()
+    );
+    assert!(
+        git(&root, &["config", "user.email", "test@example.com"])
+            .status
+            .success()
+    );
+    assert!(
+        git(&root, &["config", "core.autocrlf", "false"])
+            .status
+            .success()
+    );
+    let readme = root.join("README.md");
+    let original = "alpha\r\nbeta\r\ngamma\r\ndelta\r\nepsilon\r\n";
+    let modified = "alpha\r\nBETA\r\ngamma\r\nDELTA\r\nepsilon\r\n";
+    std::fs::write(&readme, original.as_bytes()).expect("写 README");
+    assert!(git(&root, &["add", "README.md"]).status.success());
+    assert!(git(&root, &["commit", "-q", "-m", "init"]).status.success());
+    std::fs::write(&readme, modified.as_bytes()).expect("修改 README");
+
+    let config = root.with_file_name(format!("keyide-vcs-cfg-{}-revert-hunk", std::process::id()));
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("init project");
+    });
+    cx.run_until_parked();
+    let project = cx.update(|cx| crate::kernel::project(cx).expect("project").clone());
+    let document = project.documents().open(&readme).expect("打开 README 文档");
+    assert_eq!(document.borrow().text(), modified.replace("\r\n", "\n"));
+    let vcs = cx.update(|cx| crate::workspace_session::vcs(cx).expect("VcsRuntime"));
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| runtime.select_file(&readme, cx));
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert_eq!(runtime.selected(), Some(readme.as_path()));
+        assert!(runtime.diff_error().is_none(), "{:?}", runtime.diff_error());
+        let result = runtime.diff_result().expect("结构化 DiffResult");
+        assert_eq!(result.left.source, "vcs.revision");
+        assert_eq!(result.right.source, "workspace");
+        assert_eq!(result.left.text, original);
+        assert_eq!(result.right.text, modified);
+        assert_eq!(result.change_count(), 2);
+        assert_eq!(
+            result
+                .diff
+                .rows()
+                .iter()
+                .filter(|row| row.change_index.is_some())
+                .count(),
+            2
+        );
+    });
+
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| {
+            assert!(runtime.revert_change(1, cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.run_until_parked();
+    let expected_after_first = "alpha\r\nBETA\r\ngamma\r\ndelta\r\nepsilon\r\n";
+    assert_eq!(
+        std::fs::read_to_string(&readme).expect("读 README"),
+        expected_after_first,
+        "只还原第二个差异并保留 CRLF 行尾"
+    );
+    assert_eq!(
+        document.borrow().text(),
+        expected_after_first.replace("\r\n", "\n"),
+        "已打开文档应随单块还原重载内容"
+    );
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert_eq!(runtime.selected(), Some(readme.as_path()));
+        assert!(
+            runtime.operation_error().is_none(),
+            "{:?}",
+            runtime.operation_error()
+        );
+        let result = runtime.diff_result().expect("刷新后的 DiffResult");
+        assert_eq!(result.change_count(), 1);
+        assert_eq!(result.right.text, expected_after_first);
+        assert!(
+            result
+                .diff
+                .rows()
+                .iter()
+                .any(|row| row.change_index == Some(0)
+                    && row.left.as_ref().is_some_and(|cell| cell.text == "beta")
+                    && row.right.as_ref().is_some_and(|cell| cell.text == "BETA"))
+        );
+    });
+
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| {
+            assert!(!runtime.revert_change(7, cx));
+        });
+    });
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        assert_eq!(runtime.operation_error(), Some("无法还原该更改"));
+        assert_eq!(
+            std::fs::read_to_string(&readme).expect("读 README"),
+            expected_after_first,
+            "越界还原不应写盘"
+        );
+    });
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[gpui_kit::test]
+fn revert_change_with_options_follows_ignored_whitespace_change_indices(cx: &mut TestAppContext) {
+    if !has_git() {
+        return;
+    }
+    let root = temp_repo("revert-ignore-ws");
+    assert!(git(&root, &["init", "--quiet"]).status.success());
+    assert!(
+        git(&root, &["config", "user.name", "Keyide Test"])
+            .status
+            .success()
+    );
+    assert!(
+        git(&root, &["config", "user.email", "test@example.com"])
+            .status
+            .success()
+    );
+    assert!(
+        git(&root, &["config", "core.autocrlf", "false"])
+            .status
+            .success()
+    );
+    let readme = root.join("README.md");
+    std::fs::write(&readme, "alpha\nkeep\nbeta\n").expect("写 README");
+    assert!(git(&root, &["add", "README.md"]).status.success());
+    assert!(git(&root, &["commit", "-q", "-m", "init"]).status.success());
+    std::fs::write(&readme, "alpha  \nkeep\nBETA\n").expect("改空白与 beta");
+
+    let config = root.with_file_name(format!(
+        "keyide-vcs-cfg-{}-revert-ignore-ws",
+        std::process::id()
+    ));
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("init project");
+    });
+    cx.run_until_parked();
+    let vcs = cx.update(|cx| crate::workspace_session::vcs(cx).expect("VcsRuntime"));
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| runtime.select_file(&readme, cx));
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        let result = runtime.diff_result().expect("结构化 DiffResult");
+        assert_eq!(result.change_count(), 2);
+        assert_eq!(
+            result
+                .recompare(&TextDiffOptions {
+                    ignore_whitespace: true
+                })
+                .change_count(),
+            1
+        );
+    });
+
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| {
+            assert!(runtime.revert_change_with_options(
+                0,
+                &TextDiffOptions {
+                    ignore_whitespace: true
+                },
+                cx
+            ));
+        });
+    });
+    cx.run_until_parked();
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read_to_string(&readme).expect("读 README"),
+        "alpha  \nkeep\nbeta\n",
+        "忽略空格模式下的第 0 个差异对应 beta 行而不是空白行"
+    );
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| {
+            assert!(runtime.revert_change(0, cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read_to_string(&readme).expect("读 README"),
+        "alpha\nkeep\nbeta\n"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[gpui_kit::test]
+fn structured_diff_uses_empty_sides_for_added_deleted_and_untracked_files(cx: &mut TestAppContext) {
+    if !has_git() {
+        return;
+    }
+    let root = temp_repo("diff-sides");
+    assert!(git(&root, &["init", "--quiet"]).status.success());
+    assert!(
+        git(&root, &["config", "user.name", "Keyide Test"])
+            .status
+            .success()
+    );
+    assert!(
+        git(&root, &["config", "user.email", "test@example.com"])
+            .status
+            .success()
+    );
+    assert!(
+        git(&root, &["config", "core.autocrlf", "false"])
+            .status
+            .success()
+    );
+    let tracked = root.join("tracked.txt");
+    std::fs::write(&tracked, "tracked\n").expect("写 tracked");
+    assert!(git(&root, &["add", "tracked.txt"]).status.success());
+    assert!(git(&root, &["commit", "-q", "-m", "init"]).status.success());
+    std::fs::remove_file(&tracked).expect("删除 tracked");
+    let added = root.join("new.txt");
+    std::fs::write(&added, "fresh\n").expect("写 new");
+    assert!(git(&root, &["add", "new.txt"]).status.success());
+    let untracked = root.join("untracked.txt");
+    std::fs::write(&untracked, "temp\n").expect("写 untracked");
+
+    let config = root.with_file_name(format!("keyide-vcs-cfg-{}-diff-sides", std::process::id()));
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("init project");
+    });
+    cx.run_until_parked();
+    let vcs = cx.update(|cx| crate::workspace_session::vcs(cx).expect("VcsRuntime"));
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        assert_eq!(runtime.status(), &VcsStatus::Ready);
+        assert!(
+            runtime
+                .changes()
+                .iter()
+                .any(|change| { change.path == tracked && change.status == FileStatus::Deleted })
+        );
+        assert!(
+            runtime
+                .changes()
+                .iter()
+                .any(|change| { change.path == added && change.status == FileStatus::Added })
+        );
+        assert!(
+            runtime.changes().iter().any(|change| {
+                change.path == untracked && change.status == FileStatus::Untracked
+            })
+        );
+    });
+
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| runtime.select_file(&added, cx));
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let result = vcs
+            .read(cx)
+            .diff_result()
+            .expect("staged 新增文件结构化差异");
+        assert_eq!(result.left.source, "empty");
+        assert_eq!(result.left.text, "");
+        assert_eq!(result.right.source, "workspace");
+        assert_eq!(result.right.text, "fresh\n");
+        assert_eq!(result.diff.rows()[0].kind, SideRowKind::Inserted);
+        assert_eq!(result.change_count(), 1);
+    });
+
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| runtime.select_file(&tracked, cx));
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let runtime = vcs.read(cx);
+        assert!(runtime.diff_error().is_none(), "{:?}", runtime.diff_error());
+        let result = runtime.diff_result().expect("删除文件结构化差异");
+        assert_eq!(result.left.source, "vcs.revision");
+        assert_eq!(result.left.text, "tracked\n");
+        assert_eq!(result.right.source, "empty");
+        assert_eq!(result.right.text, "");
+        assert_eq!(result.diff.rows()[0].kind, SideRowKind::Deleted);
+        assert_eq!(result.change_count(), 1);
+    });
+
+    cx.update(|cx| {
+        vcs.update(cx, |runtime, cx| runtime.select_file(&untracked, cx));
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let result = vcs.read(cx).diff_result().expect("未跟踪文件结构化差异");
+        assert_eq!(result.left.source, "empty");
+        assert_eq!(result.left.text, "");
+        assert_eq!(result.right.source, "workspace");
+        assert_eq!(result.right.text, "temp\n");
+        assert_eq!(result.diff.rows()[0].kind, SideRowKind::Inserted);
+    });
+    std::fs::remove_dir_all(&root).ok();
 }

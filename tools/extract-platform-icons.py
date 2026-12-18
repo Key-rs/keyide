@@ -129,6 +129,17 @@ TABLE = [
      "ChangesView Rollback（AllIcons.Actions.Rollback）"),
     ("checked", r"lib\intellij.platform.icons.jar", "expui/actions/checked_dark.svg",
      "ChangesView 复选框选中勾号（expui 16x16）"),
+    # Diff 查看器图标（INF-P1.4b）：CLion 图标 jar 原件；差异工具栏/分段切换/gutter 箭头。
+    ("previousOccurrence", r"lib\intellij.platform.icons.jar", "actions/previousOccurence_dark.svg",
+     "Diff 工具栏 PreviousDiff 上一个差异（AllIcons.Actions.PreviousOccurence）"),
+    ("nextOccurrence", r"lib\intellij.platform.icons.jar", "actions/nextOccurence_dark.svg",
+     "Diff 工具栏 NextDiff 下一个差异（AllIcons.Actions.NextOccurence）"),
+    ("diffSideBySide", r"lib\intellij.platform.icons.jar", "expui/diff/sideBySide_dark.svg",
+     "Diff 工具切换 并排查看器（AllIcons.Diff.SideBySide）"),
+    ("diffUnified", r"lib\intellij.platform.icons.jar", "expui/diff/unified_dark.svg",
+     "Diff 工具切换 统一查看器（AllIcons.Diff.Unified）"),
+    ("diffArrowRight", r"lib\intellij.platform.icons.jar", "expui/diff/arrowRight@14x14_dark.svg",
+     "Diff gutter 接受/还原箭头（AllIcons.Diff.ArrowRight 新 UI 14x14）"),
 ]
 
 # 产品小图标（16×16）：100% 缩放时 `AppUIUtil.loadSmallApplicationIcon(size=16)` 取的就是

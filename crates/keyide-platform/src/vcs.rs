@@ -180,6 +180,20 @@ pub trait VcsProvider: Send + Sync {
     /// 返回指定文件的 unified diff 文本（无差异/未跟踪文件可为空）。
     fn diff(&self, root: &Path, path: &Path, cancel: &CancelToken) -> Result<String, VcsError>;
 
+    /// 读取指定修订中的文件内容（Diff 内容来源用）；默认不支持。
+    fn file_content(
+        &self,
+        _root: &Path,
+        _path: &Path,
+        _revision: &str,
+        _cancel: &CancelToken,
+    ) -> Result<String, VcsError> {
+        Err(VcsError::Unsupported(format!(
+            "{} 不支持读取指定修订的文件内容",
+            self.display_name()
+        )))
+    }
+
     fn capabilities(&self) -> VcsCapabilities {
         VcsCapabilities::default()
     }

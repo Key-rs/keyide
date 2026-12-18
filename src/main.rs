@@ -6,6 +6,7 @@ mod chrome;
 mod debug;
 mod debug_actions;
 mod debug_log;
+mod diff;
 mod dock;
 mod editor_actions;
 mod editor_session;

@@ -47,6 +47,7 @@ pub fn full_registry() -> crate::plugin::Registry {
     app.extensions()
         .declare(&keyide_platform::test_runner::TEST_RUNNER_PROVIDER_EP)
         .expect("声明测试运行器提供者扩展点");
+    crate::diff::declare_extensions(&app);
     let report = app.load_plugins(BUILTIN_PLUGINS);
     assert!(
         report.failures.is_empty(),

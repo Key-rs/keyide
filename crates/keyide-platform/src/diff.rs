@@ -1,9 +1,26 @@
-//! 统一差异模型（P5）：解析 `git diff` 的 unified diff 与合并冲突标记。
+//! 统一差异/合并模型与服务（P5 → INF-P1.4b）：解析 `git diff` 的 unified diff
+//! 与合并冲突标记，提供行级并排差异、变更应用、冲突解决与可插拔内容来源。
 //!
-//! 只做纯文本解析，不认识 Git 进程或 UI；Diff 面板与 VCS 测试共用。
+//! 只做平台层模型/服务，不认识 Git 进程或 UI；Diff 面板、Merge 流程与 VCS 测试共用。
+
+mod merge;
+mod service;
+mod text;
 
 #[cfg(test)]
 mod tests;
+
+pub use merge::{MergeError, MergeResolution, resolve_conflict, resolve_conflicts};
+pub use service::{
+    DIFF_CONTENT_SOURCE_EP, DiffContent, DiffContentRequest, DiffContentSource,
+    DiffContentSourceContribution, DiffError, DiffRequest, DiffResult, DiffService,
+    EMPTY_CONTENT_SOURCE, LOCAL_HISTORY_CONTENT_SOURCE, VCS_REVISION_CONTENT_SOURCE,
+    WORKSPACE_CONTENT_SOURCE, content_sources, contribute_content_source, declare_extensions,
+};
+pub use text::{
+    DiffCell, DiffChange, DiffChangeKind, DiffSide, SideBySideRow, SideRowKind, TextDiff,
+    TextDiffOptions,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffLineKind {

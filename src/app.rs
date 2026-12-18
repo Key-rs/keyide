@@ -403,6 +403,7 @@ fn declare_core_extensions(application: &Application) {
     {
         crate::debug_log::error(format!("VCS 扩展点声明失败: {error}"));
     }
+    crate::diff::declare_extensions(application);
     if let Err(error) = keyide_platform::test_runner::declare_extensions(application) {
         crate::debug_log::error(format!("Test Runner 扩展点声明失败: {error}"));
     }

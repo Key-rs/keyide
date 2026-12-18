@@ -57,7 +57,13 @@ pub use diagnostics::{
     ErrorBoundary, ErrorReport,
 };
 pub use diff::{
-    DiffLine, DiffLineKind, FileDiff, Hunk, MergeConflict, UnifiedDiff, parse_merge_conflicts,
+    DIFF_CONTENT_SOURCE_EP, DiffCell, DiffChange, DiffChangeKind, DiffContent, DiffContentRequest,
+    DiffContentSource, DiffContentSourceContribution, DiffError, DiffLine, DiffLineKind,
+    DiffRequest, DiffResult, DiffService, DiffSide, EMPTY_CONTENT_SOURCE, FileDiff, Hunk,
+    LOCAL_HISTORY_CONTENT_SOURCE, MergeConflict, MergeError, MergeResolution, SideBySideRow,
+    SideRowKind, TextDiff, TextDiffOptions, UnifiedDiff, VCS_REVISION_CONTENT_SOURCE,
+    WORKSPACE_CONTENT_SOURCE, content_sources, contribute_content_source, parse_merge_conflicts,
+    resolve_conflict, resolve_conflicts,
 };
 pub use disposer::{Disposable, Disposer};
 pub use document::{

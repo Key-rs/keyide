@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use gpui_kit::Context;
 use keyide_platform::application::Project;
-use keyide_platform::diff::UnifiedDiff;
+use keyide_platform::diff::{DiffContentRequest, DiffRequest, DiffResult, TextDiffOptions};
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
 use keyide_platform::vcs::{
-    self, ChangeListManager, CommitRequest, CommitResult, LocalChangeList, VcsCapabilities,
-    VcsChange, VcsChangeList, VcsError, VcsProvider, VcsRootMap,
+    self, ChangeListManager, CommitRequest, CommitResult, FileStatus, LocalChangeList,
+    VcsCapabilities, VcsChange, VcsChangeList, VcsError, VcsProvider, VcsRootMap,
 };
 
 const DEFAULT_CHANGE_LIST_NAME: &str = "更改";
@@ -35,6 +35,12 @@ struct CommitOutcome {
     push_error: Option<String>,
 }
 
+#[derive(Clone)]
+struct DiffFetch {
+    unified: String,
+    structured: Option<DiffResult>,
+}
+
 pub struct VcsRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
@@ -43,7 +49,8 @@ pub struct VcsRuntime {
     status: VcsStatus,
     change_lists: ChangeListManager,
     selected: Option<PathBuf>,
-    diff: UnifiedDiff,
+    diff: keyide_platform::diff::UnifiedDiff,
+    diff_result: Option<DiffResult>,
     diff_text: String,
     diff_error: Option<String>,
     generation: u64,
@@ -53,7 +60,7 @@ pub struct VcsRuntime {
     last_commit: Option<CommitResult>,
     commit_serial: u64,
     _status_task: Option<TaskHandle<VcsChangeList>>,
-    _diff_task: Option<TaskHandle<String>>,
+    _diff_task: Option<TaskHandle<DiffFetch>>,
     _commit_task: Option<TaskHandle<CommitOutcome>>,
     _unit_task: Option<TaskHandle<()>>,
 }
@@ -68,7 +75,8 @@ impl VcsRuntime {
             status: VcsStatus::Idle,
             change_lists: ChangeListManager::new(PathBuf::new(), DEFAULT_CHANGE_LIST_NAME),
             selected: None,
-            diff: UnifiedDiff::default(),
+            diff: keyide_platform::diff::UnifiedDiff::default(),
+            diff_result: None,
             diff_text: String::new(),
             diff_error: None,
             generation: 0,
@@ -154,8 +162,13 @@ impl VcsRuntime {
         self.selected.as_deref()
     }
 
-    pub fn diff(&self) -> &UnifiedDiff {
+    pub fn diff(&self) -> &keyide_platform::diff::UnifiedDiff {
         &self.diff
+    }
+
+    /// 平台 DiffService 产出的结构化并排差异（左侧修订 + 右侧工作区）。
+    pub fn diff_result(&self) -> Option<&DiffResult> {
+        self.diff_result.as_ref()
     }
 
     #[allow(dead_code)]
@@ -221,7 +234,8 @@ impl VcsRuntime {
         self.change_lists =
             ChangeListManager::new(root.clone().unwrap_or_default(), DEFAULT_CHANGE_LIST_NAME);
         self.selected = None;
-        self.diff = UnifiedDiff::default();
+        self.diff = keyide_platform::diff::UnifiedDiff::default();
+        self.diff_result = None;
         self.diff_text.clear();
         self.diff_error = None;
         self.amend = false;
@@ -320,7 +334,8 @@ impl VcsRuntime {
                                 });
                             if !selected_still_changed {
                                 runtime.selected = None;
-                                runtime.diff = UnifiedDiff::default();
+                                runtime.diff = keyide_platform::diff::UnifiedDiff::default();
+                                runtime.diff_result = None;
                                 runtime.diff_text.clear();
                                 runtime.diff_error = None;
                             } else if let Some(selected) = selected {
@@ -366,10 +381,12 @@ impl VcsRuntime {
         changed
     }
 
-    /// 选中变更文件并在后台读取 unified diff；Diff 面板 observe 本实体。
+    /// 选中变更文件并在后台读取 unified diff（兼容旧契约）与结构化并排差异；
+    /// Diff 面板 observe 本实体。
     pub fn select_file(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.selected = Some(path.to_path_buf());
-        self.diff = UnifiedDiff::default();
+        self.diff = keyide_platform::diff::UnifiedDiff::default();
+        self.diff_result = None;
         self.diff_text.clear();
         self.diff_error = None;
         cx.notify();
@@ -380,6 +397,19 @@ impl VcsRuntime {
         ) else {
             return;
         };
+        let status = self
+            .change_lists
+            .all_changes()
+            .into_iter()
+            .find(|change| change.path == path)
+            .map(|change| change.status)
+            .unwrap_or(FileStatus::Modified);
+        let diff_service = project.diff();
+        let request = diff_request_for(&root, path, status);
+        let fallback_request = DiffRequest::new(
+            DiffContentRequest::empty(&root, path),
+            DiffContentRequest::workspace(&root, path),
+        );
         let generation = self.generation;
         let selected_path = path.to_path_buf();
         let requested = selected_path.clone();
@@ -392,13 +422,25 @@ impl VcsRuntime {
                 let requested = requested.clone();
                 async move {
                     progress.set_stage("读取文件差异");
-                    provider
+                    let unified = provider
                         .diff(&root, &requested, &cancel)
-                        .map_err(vcs_task_error)
+                        .map_err(vcs_task_error)?;
+                    let structured = match diff_service.compare(request.clone(), &cancel) {
+                        Ok(result) => Some(result),
+                        Err(_) if cancel.is_cancelled() => None,
+                        Err(_) if request != fallback_request => {
+                            diff_service.compare(fallback_request.clone(), &cancel).ok()
+                        }
+                        Err(_) => None,
+                    };
+                    Ok(DiffFetch {
+                        unified,
+                        structured,
+                    })
                 }
             },
             move |app, result, outcome| {
-                let text = result.cloned();
+                let fetched = result.cloned();
                 let failure = match outcome {
                     TaskOutcome::Failed(message) => Some(message.clone()),
                     _ => None,
@@ -409,14 +451,17 @@ impl VcsRuntime {
                     {
                         return;
                     }
-                    match text {
-                        Some(text) => {
-                            runtime.diff = UnifiedDiff::parse(&text);
-                            runtime.diff_text = text;
+                    match fetched {
+                        Some(fetch) => {
+                            runtime.diff =
+                                keyide_platform::diff::UnifiedDiff::parse(&fetch.unified);
+                            runtime.diff_text = fetch.unified;
+                            runtime.diff_result = fetch.structured;
                             runtime.diff_error = None;
                         }
                         None => {
-                            runtime.diff = UnifiedDiff::default();
+                            runtime.diff = keyide_platform::diff::UnifiedDiff::default();
+                            runtime.diff_result = None;
                             runtime.diff_text.clear();
                             runtime.diff_error = failure;
                         }
@@ -426,6 +471,61 @@ impl VcsRuntime {
             },
         );
         self._diff_task = Some(handle);
+    }
+
+    /// 还原当前选中文件中的单个变更块（把左侧修订块复制到右侧工作区并写盘）。
+    pub fn revert_change(&mut self, change_index: usize, cx: &mut Context<Self>) -> bool {
+        self.revert_change_with_options(change_index, &TextDiffOptions::default(), cx)
+    }
+
+    /// 按当前比较选项（如忽略空格）定位并还原单个变更块，保证与 Diff 面板展示的块编号一致。
+    pub fn revert_change_with_options(
+        &mut self,
+        change_index: usize,
+        options: &TextDiffOptions,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let new_text = match self.diff_result.as_ref() {
+            Some(result) => {
+                let recomputed = options.ignore_whitespace.then(|| result.recompare(options));
+                let diff = recomputed
+                    .as_ref()
+                    .map(|result| &result.diff)
+                    .unwrap_or(&result.diff);
+                diff.apply_change_to_right(change_index)
+            }
+            None => None,
+        };
+        let Some(new_text) = new_text else {
+            self.operation_error = Some("无法还原该更改".to_string());
+            cx.notify();
+            return false;
+        };
+        let Some(project) = self.project.clone() else {
+            return false;
+        };
+        let new_text = preserve_line_endings(
+            self.diff_result
+                .as_ref()
+                .map(|result| result.right.text.as_str()),
+            &new_text,
+        );
+        if let Err(error) = project.vfs().write_text(&path, &new_text) {
+            self.operation_error = Some(format!("还原更改失败: {error}"));
+            cx.notify();
+            return false;
+        }
+        if project.documents().get(&path).is_some() {
+            let _ = project.documents().reload(&path);
+        }
+        self.operation_error = None;
+        self.refresh(cx);
+        self.select_file(&path, cx);
+        cx.notify();
+        true
     }
 
     /// 提交已勾选的变更（`amend` 为修正上一次提交）。
@@ -722,6 +822,28 @@ fn vcs_task_error(error: VcsError) -> TaskError {
         VcsError::Cancelled => TaskError::Cancelled,
         VcsError::Unsupported(message) | VcsError::Failed(message) => TaskError::Failed(message),
     }
+}
+
+fn diff_request_for(root: &Path, path: &Path, status: FileStatus) -> DiffRequest {
+    let left = match status {
+        FileStatus::Added | FileStatus::Untracked => DiffContentRequest::empty(root, path),
+        _ => DiffContentRequest::vcs_revision(root, path, "HEAD"),
+    };
+    let right = match status {
+        FileStatus::Deleted => DiffContentRequest::empty(root, path),
+        _ => DiffContentRequest::workspace(root, path),
+    };
+    DiffRequest::new(left, right)
+}
+
+fn preserve_line_endings(original_right: Option<&str>, new_text: &str) -> String {
+    let Some(original) = original_right else {
+        return new_text.to_string();
+    };
+    if !original.contains("\r\n") {
+        return new_text.to_string();
+    }
+    new_text.replace("\r\n", "\n").replace('\n', "\r\n")
 }
 
 /// 供面板显示：把绝对路径相对工程根缩短。

@@ -91,6 +91,10 @@ fn plugin_contributed_vcs_provider_is_detected_and_returns_changes_and_diff() {
         .expect("diff");
     assert!(diff.contains("+changed"));
 
+    assert!(matches!(
+        detected.file_content(&base, &PathBuf::from("changed.rs"), "HEAD", &cancel),
+        Err(VcsError::Unsupported(_))
+    ));
     cancel.cancel();
     assert_eq!(detected.status(&base, &cancel), Err(VcsError::Cancelled));
     assert!(detect(&app, &base.join("other")).is_none());

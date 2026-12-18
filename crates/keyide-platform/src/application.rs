@@ -338,6 +338,8 @@ impl Application {
         services.register(index.clone());
         let search = SearchService::new(index.clone());
         services.register(search.clone());
+        let diff_service = crate::diff::DiffService::new(self);
+        services.register(diff_service);
         let run_manager = RunManager::new(
             self.clone(),
             root.clone(),
@@ -502,6 +504,16 @@ impl Project {
     /// 工程级 External System 同步服务（状态机、任务、进度、取消/重试、诊断、生成/排除目录）。
     pub fn external_sync(&self) -> ExternalSystemService {
         self.inner.external_sync.clone()
+    }
+
+    /// 工程级 Diff/Merge 服务（内容来源解析、文本比较、冲突解决）。
+    pub fn diff(&self) -> crate::diff::DiffService {
+        self.inner
+            .services
+            .get::<crate::diff::DiffService>()
+            .expect("DiffService 在 open_project_inner 中注册")
+            .as_ref()
+            .clone()
     }
 
     /// 工程级构建服务（目标/动作/进程输出/取消/进度）。

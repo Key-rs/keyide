@@ -618,6 +618,16 @@ pub struct Vcs {
     pub modified_lines: Hsla,
     pub diff_separator_bg: Hsla,
     pub commit_editor_bg: Hsla,
+    /// Diff 并排/统一视图插入行底色：取自 Darcula `DIFF_INSERTED` 背景。
+    pub diff_inserted_bg: Hsla,
+    pub diff_deleted_bg: Hsla,
+    pub diff_modified_bg: Hsla,
+    pub diff_conflict_bg: Hsla,
+    /// Diff 查看器正文底色（Islands 编辑区默认底色）。
+    pub diff_content_bg: Hsla,
+    /// Diff 顶部工具栏岛底色/描边（ManyIslandsDark `Editor.SearchField.background/borderColor`）。
+    pub diff_header_bg: Hsla,
+    pub diff_header_border: Hsla,
 }
 
 impl Vcs {
@@ -634,6 +644,13 @@ impl Vcs {
         "keyide.vcs.modified-lines",
         "keyide.vcs.diff-separator-bg",
         "keyide.vcs.commit-editor-bg",
+        "keyide.vcs.diff-inserted-bg",
+        "keyide.vcs.diff-deleted-bg",
+        "keyide.vcs.diff-modified-bg",
+        "keyide.vcs.diff-conflict-bg",
+        "keyide.vcs.diff-content-bg",
+        "keyide.vcs.diff-header-bg",
+        "keyide.vcs.diff-header-border",
     ];
 }
 
@@ -1070,6 +1087,13 @@ fn parts(
             modified_lines: color_of(&env, &maps, "keyide.vcs.modified-lines")?,
             diff_separator_bg: color_of(&env, &maps, "keyide.vcs.diff-separator-bg")?,
             commit_editor_bg: color_of(&env, &maps, "keyide.vcs.commit-editor-bg")?,
+            diff_inserted_bg: color_of(&env, &maps, "keyide.vcs.diff-inserted-bg")?,
+            diff_deleted_bg: color_of(&env, &maps, "keyide.vcs.diff-deleted-bg")?,
+            diff_modified_bg: color_of(&env, &maps, "keyide.vcs.diff-modified-bg")?,
+            diff_conflict_bg: color_of(&env, &maps, "keyide.vcs.diff-conflict-bg")?,
+            diff_content_bg: color_of(&env, &maps, "keyide.vcs.diff-content-bg")?,
+            diff_header_bg: color_of(&env, &maps, "keyide.vcs.diff-header-bg")?,
+            diff_header_border: color_of(&env, &maps, "keyide.vcs.diff-header-border")?,
         },
     })
 }
@@ -1350,6 +1374,13 @@ mod tests {
                 "keyide.vcs.modified-lines": "#375FAD",
                 "keyide.vcs.diff-separator-bg": "#2B2D30",
                 "keyide.vcs.commit-editor-bg": "#2B2D30",
+                "keyide.vcs.diff-inserted-bg": "#294436",
+                "keyide.vcs.diff-deleted-bg": "#484A4A",
+                "keyide.vcs.diff-modified-bg": "#385570",
+                "keyide.vcs.diff-conflict-bg": "#45302B",
+                "keyide.vcs.diff-content-bg": "#2B2D30",
+                "keyide.vcs.diff-header-bg": "gray-20",
+                "keyide.vcs.diff-header-border": "gray-30",
                 "IconBadge.infoBackground": "#548AF7",
                 "EditorTabs.underTabsBorderColor": "gray-30",
                 "EditorTabs.underlinedTabBackground": "#233558",
@@ -1533,6 +1564,13 @@ mod tests {
         "keyide.vcs.modified-lines": "#375FAD",
         "keyide.vcs.diff-separator-bg": "#2B2D30",
         "keyide.vcs.commit-editor-bg": "#2B2D30",
+        "keyide.vcs.diff-inserted-bg": "#294436",
+        "keyide.vcs.diff-deleted-bg": "#484A4A",
+        "keyide.vcs.diff-modified-bg": "#385570",
+        "keyide.vcs.diff-conflict-bg": "#45302B",
+        "keyide.vcs.diff-content-bg": "#2B2D30",
+        "keyide.vcs.diff-header-bg": "gray-20",
+        "keyide.vcs.diff-header-border": "gray-30",
         "keyide.settings.width": "1040", "keyide.settings.height": "700", "keyide.settings.sidebar-width": "260", "keyide.settings.radius": "8", "keyide.settings.sidebar-bg": "#191A1C", "keyide.settings.content-bg": "#212326", "keyide.settings.footer-bg": "#191A1C", "keyide.settings.titlebar-bg": "#26282C", "keyide.settings.menu-bg": "#26282C", "keyide.settings.menu-border": "#33353B", "keyide.settings.menu-secondary": "#73767C", "keyide.settings.border": "#26282C", "keyide.settings.input-bg": "#191A1C", "keyide.settings.input-border": "#40434A", "keyide.settings.row-selected-bg": "#2A4371", "keyide.settings.row-selected-border": "#2E4D89", "keyide.settings.row-hover-bg": "#FFFFFF10", "keyide.settings.accent": "#3871E1", "keyide.settings.accent-hover": "#538AF9", "keyide.settings.accent-foreground": "#FFFFFF", "keyide.settings.link": "#71A1FE", "keyide.settings.link-hover": "#538AF9", "keyide.settings.text": "#D1D3D9", "keyide.settings.text-muted": "#9FA2A8", "keyide.settings.icon": "#C3C5CB", "keyide.settings.error": "#F57E84"
       },
       "alt": {
