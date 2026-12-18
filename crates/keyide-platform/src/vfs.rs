@@ -1,8 +1,17 @@
-//! VFS 虚拟文件系统：本地目录/文本文件读写、文件类型识别与变更事件。
+//! VFS 虚拟文件系统：可替换后端、文件身份/元数据、文件操作、变更事件、指针与节流扫描。
 
+mod memory;
+mod watcher;
+
+pub use memory::MemoryFileSystem;
+pub use watcher::VfsWatcher;
+
+use std::cell::RefCell;
 use std::fmt;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::time::SystemTime;
 
 use crate::bus::{MessageBus, Subscription, Topic};
 
@@ -86,6 +95,8 @@ pub enum VfsError {
     NotFound { path: PathBuf },
     NotDirectory { path: PathBuf },
     NotText { path: PathBuf },
+    AlreadyExists { path: PathBuf },
+    InvalidOperation { path: PathBuf, message: String },
     Io { path: PathBuf, message: String },
 }
 
@@ -97,6 +108,10 @@ impl fmt::Display for VfsError {
             Self::NotText { path } => {
                 write!(f, "不是可编辑的 UTF-8 文本文件: {}", path.display())
             }
+            Self::AlreadyExists { path } => write!(f, "路径已存在: {}", path.display()),
+            Self::InvalidOperation { path, message } => {
+                write!(f, "非法文件操作 {}: {message}", path.display())
+            }
             Self::Io { path, message } => {
                 write!(f, "文件系统 IO 失败 {}: {message}", path.display())
             }
@@ -106,11 +121,102 @@ impl fmt::Display for VfsError {
 
 impl std::error::Error for VfsError {}
 
-fn io_error(path: &Path, action: &str, err: &std::io::Error) -> VfsError {
+pub(crate) fn io_error(path: &Path, action: &str, err: &std::io::Error) -> VfsError {
     VfsError::Io {
         path: path.to_path_buf(),
         message: format!("{action}失败: {err}"),
     }
+}
+
+/// 文件元数据快照；目录 `size` 固定为 0、`file_type` 固定为 `Unknown`。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileMetadata {
+    pub kind: FileKind,
+    pub file_type: FileType,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    pub readonly: bool,
+}
+
+impl FileMetadata {
+    pub fn for_file(path: &Path, size: u64, modified: Option<SystemTime>, readonly: bool) -> Self {
+        Self {
+            kind: FileKind::File,
+            file_type: FileType::from_path(path),
+            size,
+            modified,
+            readonly,
+        }
+    }
+
+    pub fn for_directory(modified: Option<SystemTime>, readonly: bool) -> Self {
+        Self {
+            kind: FileKind::Directory,
+            file_type: FileType::Unknown,
+            size: 0,
+            modified,
+            readonly,
+        }
+    }
+}
+
+/// 虚拟文件身份与元数据：路径是 VFS 身份，跨重命名由 `VirtualFilePointer` 跟踪。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VirtualFile {
+    path: PathBuf,
+    name: String,
+    metadata: FileMetadata,
+}
+
+impl VirtualFile {
+    pub fn new(path: impl Into<PathBuf>, metadata: FileMetadata) -> Self {
+        let path = path.into();
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+        Self {
+            path,
+            name,
+            metadata,
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn metadata(&self) -> &FileMetadata {
+        &self.metadata
+    }
+
+    pub fn is_directory(&self) -> bool {
+        self.metadata.kind == FileKind::Directory
+    }
+
+    pub fn is_file(&self) -> bool {
+        self.metadata.kind == FileKind::File
+    }
+}
+
+/// 可替换的文件系统后端抽象；`VfsService` 通过 trait object 调用它。
+pub trait VirtualFileSystem {
+    fn read_dir(&self, dir: &Path) -> Result<Vec<VfsEntry>, VfsError>;
+    fn read_text(&self, path: &Path) -> Result<String, VfsError>;
+    fn write_text(&self, path: &Path, text: &str) -> Result<(), VfsError>;
+    fn is_dir(&self, path: &Path) -> bool;
+    fn is_file(&self, path: &Path) -> bool;
+    fn metadata(&self, path: &Path) -> Result<FileMetadata, VfsError>;
+    fn create_dir(&self, path: &Path) -> Result<(), VfsError>;
+    fn create_file(&self, path: &Path, text: &str) -> Result<(), VfsError>;
+    fn delete(&self, path: &Path) -> Result<(), VfsError>;
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), VfsError>;
+    fn move_path(&self, from: &Path, to: &Path) -> Result<(), VfsError>;
+    fn copy(&self, from: &Path, to: &Path) -> Result<(), VfsError>;
 }
 
 /// 直接访问本机文件系统的 ZST 实现。
@@ -216,72 +322,465 @@ impl LocalFileSystem {
     pub fn is_file(&self, path: &Path) -> bool {
         std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
     }
+
+    pub fn metadata(&self, path: &Path) -> Result<FileMetadata, VfsError> {
+        let metadata = match std::fs::metadata(path) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return Err(VfsError::NotFound {
+                    path: path.to_path_buf(),
+                });
+            }
+            Err(err) => return Err(io_error(path, "读取元数据", &err)),
+        };
+        let modified = metadata.modified().ok();
+        let readonly = metadata.permissions().readonly();
+        if metadata.is_dir() {
+            Ok(FileMetadata::for_directory(modified, readonly))
+        } else {
+            Ok(FileMetadata::for_file(
+                path,
+                metadata.len(),
+                modified,
+                readonly,
+            ))
+        }
+    }
+
+    pub fn create_dir(&self, path: &Path) -> Result<(), VfsError> {
+        match std::fs::metadata(path) {
+            Ok(metadata) if metadata.is_dir() => return Ok(()),
+            Ok(_) => {
+                return Err(VfsError::AlreadyExists {
+                    path: path.to_path_buf(),
+                });
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => return Err(io_error(path, "读取目录信息", &err)),
+        }
+        std::fs::create_dir_all(path).map_err(|err| io_error(path, "创建目录", &err))
+    }
+
+    pub fn create_file(&self, path: &Path, text: &str) -> Result<(), VfsError> {
+        match std::fs::metadata(path) {
+            Ok(_) => {
+                return Err(VfsError::AlreadyExists {
+                    path: path.to_path_buf(),
+                });
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => return Err(io_error(path, "读取文件信息", &err)),
+        }
+        use std::io::Write as _;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|err| io_error(path, "创建文件", &err))?;
+        file.write_all(text.as_bytes())
+            .map_err(|err| io_error(path, "写入新文件", &err))
+    }
+
+    pub fn delete(&self, path: &Path) -> Result<(), VfsError> {
+        let metadata = match std::fs::metadata(path) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return Err(VfsError::NotFound {
+                    path: path.to_path_buf(),
+                });
+            }
+            Err(err) => return Err(io_error(path, "读取待删除路径", &err)),
+        };
+        if metadata.is_dir() {
+            std::fs::remove_dir_all(path).map_err(|err| io_error(path, "删除目录", &err))
+        } else {
+            std::fs::remove_file(path).map_err(|err| io_error(path, "删除文件", &err))
+        }
+    }
+
+    pub fn rename(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        if from == to {
+            return Ok(());
+        }
+        if from.parent() != to.parent() {
+            return Err(VfsError::InvalidOperation {
+                path: from.to_path_buf(),
+                message: "rename 只允许同目录重命名；跨目录请使用 move_path".to_owned(),
+            });
+        }
+        self.move_path(from, to)
+    }
+
+    pub fn move_path(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        if from == to {
+            return Ok(());
+        }
+        let metadata = match std::fs::metadata(from) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return Err(VfsError::NotFound {
+                    path: from.to_path_buf(),
+                });
+            }
+            Err(err) => return Err(io_error(from, "读取待移动路径", &err)),
+        };
+        if std::fs::metadata(to).is_ok() {
+            return Err(VfsError::AlreadyExists {
+                path: to.to_path_buf(),
+            });
+        }
+        if metadata.is_dir() && to.starts_with(from) {
+            return Err(VfsError::InvalidOperation {
+                path: from.to_path_buf(),
+                message: "不能把目录移动到自身内部".to_owned(),
+            });
+        }
+        std::fs::rename(from, to).map_err(|err| io_error(from, "移动", &err))
+    }
+
+    pub fn copy(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        if from == to {
+            return Err(VfsError::InvalidOperation {
+                path: from.to_path_buf(),
+                message: "源路径与目标路径相同".to_owned(),
+            });
+        }
+        let metadata = match std::fs::metadata(from) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                return Err(VfsError::NotFound {
+                    path: from.to_path_buf(),
+                });
+            }
+            Err(err) => return Err(io_error(from, "读取待复制路径", &err)),
+        };
+        if std::fs::metadata(to).is_ok() {
+            return Err(VfsError::AlreadyExists {
+                path: to.to_path_buf(),
+            });
+        }
+        if metadata.is_dir() && to.starts_with(from) {
+            return Err(VfsError::InvalidOperation {
+                path: from.to_path_buf(),
+                message: "不能把目录复制到自身内部".to_owned(),
+            });
+        }
+        copy_local_path(from, to)
+    }
+}
+
+fn copy_local_path(from: &Path, to: &Path) -> Result<(), VfsError> {
+    let metadata = std::fs::metadata(from).map_err(|err| io_error(from, "读取复制源", &err))?;
+    if metadata.is_dir() {
+        std::fs::create_dir_all(to).map_err(|err| io_error(to, "创建目标目录", &err))?;
+        let entries = std::fs::read_dir(from).map_err(|err| io_error(from, "读取源目录", &err))?;
+        for entry in entries {
+            let entry = entry.map_err(|err| io_error(from, "读取源目录项", &err))?;
+            let child_from = entry.path();
+            let child_to = to.join(entry.file_name());
+            copy_local_path(&child_from, &child_to)?;
+        }
+        Ok(())
+    } else {
+        if let Some(parent) = to.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.is_dir()
+        {
+            return Err(io_error(
+                to,
+                "复制",
+                &std::io::Error::new(ErrorKind::NotFound, "目标父目录不存在"),
+            ));
+        }
+        std::fs::copy(from, to)
+            .map(|_| ())
+            .map_err(|err| io_error(to, "复制", &err))
+    }
+}
+
+impl VirtualFileSystem for LocalFileSystem {
+    fn read_dir(&self, dir: &Path) -> Result<Vec<VfsEntry>, VfsError> {
+        LocalFileSystem::read_dir(self, dir)
+    }
+
+    fn read_text(&self, path: &Path) -> Result<String, VfsError> {
+        LocalFileSystem::read_text(self, path)
+    }
+
+    fn write_text(&self, path: &Path, text: &str) -> Result<(), VfsError> {
+        LocalFileSystem::write_text(self, path, text)
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        LocalFileSystem::is_dir(self, path)
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        LocalFileSystem::is_file(self, path)
+    }
+
+    fn metadata(&self, path: &Path) -> Result<FileMetadata, VfsError> {
+        LocalFileSystem::metadata(self, path)
+    }
+
+    fn create_dir(&self, path: &Path) -> Result<(), VfsError> {
+        LocalFileSystem::create_dir(self, path)
+    }
+
+    fn create_file(&self, path: &Path, text: &str) -> Result<(), VfsError> {
+        LocalFileSystem::create_file(self, path, text)
+    }
+
+    fn delete(&self, path: &Path) -> Result<(), VfsError> {
+        LocalFileSystem::delete(self, path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        LocalFileSystem::rename(self, from, to)
+    }
+
+    fn move_path(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        LocalFileSystem::move_path(self, from, to)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        LocalFileSystem::copy(self, from, to)
+    }
 }
 
 /// VFS 变更事件；订阅方据此刷新树或编辑器缓存。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VfsEvent {
-    DirectoryRefreshed { path: PathBuf },
-    FileWritten { path: PathBuf },
+    Created { path: PathBuf, kind: FileKind },
+    Deleted { path: PathBuf, kind: FileKind },
+    Changed { path: PathBuf },
+    Renamed { from: PathBuf, to: PathBuf },
+    Refreshed { path: PathBuf },
 }
 
 /// VFS 事件的全局主题名。
 pub const VFS_EVENTS: Topic<VfsEvent> = Topic::new("keyide.vfs.events");
 
-/// 带消息总线的 VFS 服务；克隆共享同一总线与订阅表。
+struct PointerState {
+    path: Option<PathBuf>,
+}
+
+/// 轻量文件指针：文件被移动/重命名时跟随路径，被删除时失效。
+#[derive(Clone)]
+pub struct VirtualFilePointer {
+    state: Rc<RefCell<PointerState>>,
+}
+
+impl VirtualFilePointer {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            state: Rc::new(RefCell::new(PointerState { path: Some(path) })),
+        }
+    }
+
+    pub fn path(&self) -> Option<PathBuf> {
+        self.state.borrow().path.clone()
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.state.borrow().path.is_some()
+    }
+
+    fn moved(&self, from: &Path, to: &Path) {
+        let mut state = self.state.borrow_mut();
+        let Some(path) = state.path.as_ref() else {
+            return;
+        };
+        if let Ok(relative) = path.strip_prefix(from) {
+            state.path = Some(to.join(relative));
+        }
+    }
+
+    fn deleted(&self, path: &Path) {
+        let mut state = self.state.borrow_mut();
+        if state
+            .path
+            .as_ref()
+            .is_some_and(|current| current == path || current.starts_with(path))
+        {
+            state.path = None;
+        }
+    }
+}
+
+struct VfsServiceInner {
+    bus: MessageBus,
+    fs: RefCell<Rc<dyn VirtualFileSystem>>,
+    pointers: RefCell<Vec<Weak<RefCell<PointerState>>>>,
+}
+
+/// 带消息总线与可替换文件系统后端的 VFS 服务；克隆共享同一总线、后端与指针表。
 #[derive(Clone)]
 pub struct VfsService {
-    bus: MessageBus,
-    fs: LocalFileSystem,
+    inner: Rc<VfsServiceInner>,
 }
 
 impl VfsService {
     pub fn new(bus: MessageBus) -> Self {
+        Self::with_file_system(bus, Rc::new(LocalFileSystem))
+    }
+
+    pub fn with_file_system(bus: MessageBus, fs: Rc<dyn VirtualFileSystem>) -> Self {
         Self {
-            bus,
-            fs: LocalFileSystem,
+            inner: Rc::new(VfsServiceInner {
+                bus,
+                fs: RefCell::new(fs),
+                pointers: RefCell::new(Vec::new()),
+            }),
         }
     }
 
     pub fn message_bus(&self) -> &MessageBus {
-        &self.bus
+        &self.inner.bus
+    }
+
+    pub fn file_system(&self) -> Rc<dyn VirtualFileSystem> {
+        Rc::clone(&self.inner.fs.borrow())
+    }
+
+    /// 替换底层文件系统后端（测试/远程文件系统接入点）。
+    pub fn set_file_system(&self, fs: Rc<dyn VirtualFileSystem>) {
+        *self.inner.fs.borrow_mut() = fs;
+    }
+
+    /// 创建指向路径的指针；重命名/移动会更新路径，删除会使其失效。
+    pub fn file_pointer(&self, path: impl Into<PathBuf>) -> VirtualFilePointer {
+        let pointer = VirtualFilePointer::new(path.into());
+        self.inner
+            .pointers
+            .borrow_mut()
+            .push(Rc::downgrade(&pointer.state));
+        pointer
+    }
+
+    fn notify_moved(&self, from: &Path, to: &Path) {
+        let mut pointers = self.inner.pointers.borrow_mut();
+        pointers.retain(|weak| {
+            let Some(state) = weak.upgrade() else {
+                return false;
+            };
+            VirtualFilePointer { state }.moved(from, to);
+            true
+        });
+    }
+
+    fn notify_deleted(&self, path: &Path) {
+        let mut pointers = self.inner.pointers.borrow_mut();
+        pointers.retain(|weak| {
+            let Some(state) = weak.upgrade() else {
+                return false;
+            };
+            VirtualFilePointer { state }.deleted(path);
+            true
+        });
+    }
+
+    fn emit(&self, event: VfsEvent) {
+        self.inner.bus.publish(&VFS_EVENTS, &event);
     }
 
     /// 纯读取目录，不发布事件。
     pub fn read_dir(&self, dir: &Path) -> Result<Vec<VfsEntry>, VfsError> {
-        self.fs.read_dir(dir)
+        self.file_system().read_dir(dir)
     }
 
-    /// 读取目录并在成功后发布 `DirectoryRefreshed`。
+    /// 读取目录并在成功后发布 `Refreshed`。
     pub fn refresh_dir(&self, dir: &Path) -> Result<Vec<VfsEntry>, VfsError> {
-        let entries = self.fs.read_dir(dir)?;
-        self.bus.publish(
-            &VFS_EVENTS,
-            &VfsEvent::DirectoryRefreshed {
-                path: dir.to_path_buf(),
-            },
-        );
+        let entries = self.file_system().read_dir(dir)?;
+        self.emit(VfsEvent::Refreshed {
+            path: dir.to_path_buf(),
+        });
         Ok(entries)
     }
 
     pub fn read_text(&self, path: &Path) -> Result<String, VfsError> {
-        self.fs.read_text(path)
+        self.file_system().read_text(path)
     }
 
-    /// 写入文本并在成功后发布 `FileWritten`。
+    /// 写入文本并在成功后发布 `Changed`。
     pub fn write_text(&self, path: &Path, text: &str) -> Result<(), VfsError> {
-        self.fs.write_text(path, text)?;
-        self.bus.publish(
-            &VFS_EVENTS,
-            &VfsEvent::FileWritten {
-                path: path.to_path_buf(),
-            },
-        );
+        self.file_system().write_text(path, text)?;
+        self.emit(VfsEvent::Changed {
+            path: path.to_path_buf(),
+        });
+        Ok(())
+    }
+
+    pub fn stat(&self, path: &Path) -> Result<VirtualFile, VfsError> {
+        let metadata = self.file_system().metadata(path)?;
+        Ok(VirtualFile::new(path, metadata))
+    }
+
+    pub fn metadata(&self, path: &Path) -> Result<FileMetadata, VfsError> {
+        self.file_system().metadata(path)
+    }
+
+    pub fn create_dir(&self, path: &Path) -> Result<(), VfsError> {
+        self.file_system().create_dir(path)?;
+        self.emit(VfsEvent::Created {
+            path: path.to_path_buf(),
+            kind: FileKind::Directory,
+        });
+        Ok(())
+    }
+
+    pub fn create_file(&self, path: &Path, text: &str) -> Result<(), VfsError> {
+        self.file_system().create_file(path, text)?;
+        self.emit(VfsEvent::Created {
+            path: path.to_path_buf(),
+            kind: FileKind::File,
+        });
+        Ok(())
+    }
+
+    pub fn delete(&self, path: &Path) -> Result<(), VfsError> {
+        let kind = self.file_system().metadata(path)?.kind;
+        self.file_system().delete(path)?;
+        self.notify_deleted(path);
+        self.emit(VfsEvent::Deleted {
+            path: path.to_path_buf(),
+            kind,
+        });
+        Ok(())
+    }
+
+    pub fn rename(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        self.file_system().rename(from, to)?;
+        self.notify_moved(from, to);
+        self.emit(VfsEvent::Renamed {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+        });
+        Ok(())
+    }
+
+    pub fn move_path(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        self.file_system().move_path(from, to)?;
+        self.notify_moved(from, to);
+        self.emit(VfsEvent::Renamed {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+        });
+        Ok(())
+    }
+
+    pub fn copy(&self, from: &Path, to: &Path) -> Result<(), VfsError> {
+        let kind = self.file_system().metadata(from)?.kind;
+        self.file_system().copy(from, to)?;
+        self.emit(VfsEvent::Created {
+            path: to.to_path_buf(),
+            kind,
+        });
         Ok(())
     }
 
     pub fn subscribe(&self, handler: impl Fn(&VfsEvent) + 'static) -> Subscription {
-        self.bus.subscribe(&VFS_EVENTS, handler)
+        self.inner.bus.subscribe(&VFS_EVENTS, handler)
     }
 }
 
@@ -499,7 +998,7 @@ mod tests {
         service.write_text(&path, "fn main() {}\n").expect("写入");
         assert_eq!(
             *events.borrow(),
-            vec![VfsEvent::FileWritten { path: path.clone() }]
+            vec![VfsEvent::Changed { path: path.clone() }]
         );
 
         // 写入失败不应发布事件。
@@ -531,7 +1030,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(
             *events.borrow(),
-            vec![VfsEvent::DirectoryRefreshed {
+            vec![VfsEvent::Refreshed {
                 path: dir.path.clone()
             }]
         );
@@ -567,5 +1066,141 @@ mod tests {
         let path = dir.path.join("a.txt");
         service.write_text(&path, "hello").expect("写入");
         assert_eq!(service.read_text(&path).expect("读取"), "hello");
+    }
+
+    #[test]
+    fn local_service_operations_publish_events_and_track_pointers() {
+        let dir = TestDir::new("local-ops");
+        let root = dir.path.clone();
+        let service = VfsService::new(MessageBus::new());
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&events);
+        let _subscription = service.subscribe(move |event| log.borrow_mut().push(event.clone()));
+
+        let source = root.join("source.txt");
+        service.create_file(&source, "alpha").expect("创建文件");
+        assert_eq!(
+            events.borrow().last(),
+            Some(&VfsEvent::Created {
+                path: source.clone(),
+                kind: FileKind::File,
+            })
+        );
+        let stat = service.stat(&source).expect("stat");
+        assert_eq!(stat.name(), "source.txt");
+        assert_eq!(stat.metadata().kind, FileKind::File);
+        assert_eq!(stat.metadata().file_type, FileType::Text);
+        assert_eq!(stat.metadata().size, 5);
+        assert!(matches!(
+            service.create_file(&source, "again"),
+            Err(VfsError::AlreadyExists { .. })
+        ));
+
+        let pointer = service.file_pointer(&source);
+        assert_eq!(pointer.path().as_deref(), Some(source.as_path()));
+        let renamed = root.join("renamed.txt");
+        service.rename(&source, &renamed).expect("重命名");
+        assert_eq!(pointer.path().as_deref(), Some(renamed.as_path()));
+        assert_eq!(
+            events.borrow().last(),
+            Some(&VfsEvent::Renamed {
+                from: source.clone(),
+                to: renamed.clone(),
+            })
+        );
+
+        let nested = root.join("nested");
+        service.create_dir(&nested).expect("创建目录");
+        assert_eq!(
+            events.borrow().last(),
+            Some(&VfsEvent::Created {
+                path: nested.clone(),
+                kind: FileKind::Directory,
+            })
+        );
+        let moved = nested.join("moved.txt");
+        service.move_path(&renamed, &moved).expect("跨目录移动");
+        assert_eq!(pointer.path().as_deref(), Some(moved.as_path()));
+        assert_eq!(service.read_text(&moved).expect("读移动后"), "alpha");
+
+        let copied_dir = root.join("nested-copy");
+        service.copy(&nested, &copied_dir).expect("复制目录");
+        assert_eq!(
+            service
+                .read_text(&copied_dir.join("moved.txt"))
+                .expect("读复制文件"),
+            "alpha"
+        );
+        assert!(matches!(
+            service.copy(&nested, &copied_dir),
+            Err(VfsError::AlreadyExists { .. })
+        ));
+
+        let other = root.join("other");
+        service.create_dir(&other).expect("建 other");
+        let bad_rename = other.join("x.txt");
+        assert!(matches!(
+            service.rename(&moved, &bad_rename),
+            Err(VfsError::InvalidOperation { .. })
+        ));
+        let inside = nested.join("inside");
+        assert!(matches!(
+            service.move_path(&nested, &inside),
+            Err(VfsError::InvalidOperation { .. })
+        ));
+
+        service.delete(&nested).expect("递归删除目录");
+        assert!(!pointer.is_valid());
+        assert_eq!(pointer.path(), None);
+        assert_eq!(
+            events.borrow().last(),
+            Some(&VfsEvent::Deleted {
+                path: nested.clone(),
+                kind: FileKind::Directory,
+            })
+        );
+    }
+
+    #[test]
+    fn memory_backend_can_replace_default_backend_and_share_state() {
+        let memory = MemoryFileSystem::new();
+        let service = VfsService::new(MessageBus::new());
+        service.set_file_system(Rc::new(memory.clone()));
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&events);
+        let _subscription = service.subscribe(move |event| log.borrow_mut().push(event.clone()));
+
+        let root = Path::new("proj");
+        service.create_dir(root).expect("建工程");
+        let main = root.join("main.rs");
+        service
+            .create_file(&main, "fn main() {}\n")
+            .expect("建文件");
+        service
+            .write_text(&main, "fn main() { 1 }\n")
+            .expect("改文件");
+        assert_eq!(service.read_text(&main).expect("读取"), "fn main() { 1 }\n");
+        assert_eq!(
+            service.stat(&main).expect("stat").metadata().file_type,
+            FileType::Rust
+        );
+        let copy = root.join("copy.rs");
+        service.copy(&main, &copy).expect("复制");
+        service
+            .rename(&copy, &root.join("renamed.rs"))
+            .expect("改名");
+        let entries = service.read_dir(root).expect("列目录");
+        let names: Vec<_> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["main.rs", "renamed.rs"]);
+        assert_eq!(
+            events.borrow().last(),
+            Some(&VfsEvent::Renamed {
+                from: copy,
+                to: root.join("renamed.rs"),
+            })
+        );
+        assert!(memory.is_file(&root.join("renamed.rs")));
+        service.delete(root).expect("删除目录");
+        assert!(service.read_dir(root).is_err());
     }
 }

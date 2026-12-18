@@ -89,5 +89,6 @@ pub use vcs::{
     FileStatus, VCS_EP, VcsChange, VcsChangeList, VcsContribution, VcsError, VcsProvider,
 };
 pub use vfs::{
-    FileKind, FileType, LocalFileSystem, VFS_EVENTS, VfsEntry, VfsError, VfsEvent, VfsService,
+    FileKind, FileMetadata, FileType, LocalFileSystem, MemoryFileSystem, VFS_EVENTS, VfsEntry,
+    VfsError, VfsEvent, VfsService, VfsWatcher, VirtualFile, VirtualFilePointer, VirtualFileSystem,
 };

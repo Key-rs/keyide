@@ -222,7 +222,7 @@ mod tests {
             std::fs::read_to_string(&path).expect("读取磁盘文件"),
             edited
         );
-        assert_eq!(*events.borrow(), vec![VfsEvent::FileWritten { path }]);
+        assert_eq!(*events.borrow(), vec![VfsEvent::Changed { path }]);
     }
 
     #[test]
