@@ -5,13 +5,17 @@
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
-    TestSupportExt as _, Window, div, px,
+    App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    px,
 };
 
-use keyide_platform::external_system::{SyncDiagnostic, SyncDiagnosticSeverity};
+use keyide_platform::external_system::{
+    BuildAction, BuildStatus, SyncDiagnostic, SyncDiagnosticSeverity,
+};
 
+use crate::build_runtime::BuildRuntime;
 use crate::plugin::PanelFacts;
 use crate::project_import::{ImportStatus, ProjectImportState};
 use crate::theme::{self, Tree};
@@ -21,13 +25,26 @@ const TARGET_BULLET: &[u8] = br#"<svg width="8" height="8" viewBox="0 0 8 8" xml
 struct DisplayRow {
     label: String,
     detail: Option<String>,
+    target: Option<String>,
+}
+
+impl DisplayRow {
+    fn plain(label: impl Into<String>, detail: Option<String>) -> Self {
+        Self {
+            label: label.into(),
+            detail,
+            target: None,
+        }
+    }
 }
 
 pub struct TargetsPanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
     import: Option<Entity<ProjectImportState>>,
+    build: Option<Entity<BuildRuntime>>,
     _observe: Option<Subscription>,
+    _build_observe: Option<Subscription>,
 }
 
 impl TargetsPanel {
@@ -36,12 +53,37 @@ impl TargetsPanel {
         let observe = import
             .as_ref()
             .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
+        let build = crate::workspace_session::build(cx);
+        let build_observe = build
+            .as_ref()
+            .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
         Self {
             facts,
             focus_handle: cx.focus_handle(),
             import,
+            build,
             _observe: observe,
+            _build_observe: build_observe,
         }
+    }
+
+    fn build_status_row(&self, cx: &App) -> Option<DisplayRow> {
+        let build = self.build.as_ref()?;
+        let snapshot = build.read(cx).snapshot();
+        let action = snapshot.action.map(BuildAction::label).unwrap_or("构建");
+        let target = snapshot.target.as_deref().unwrap_or("全部目标");
+        let detail = match snapshot.status {
+            BuildStatus::Idle => return None,
+            BuildStatus::Running => format!("正在{action} {target}"),
+            BuildStatus::Cancelling => format!("正在取消{action} {target}"),
+            BuildStatus::Succeeded => format!("{action}完成"),
+            BuildStatus::Failed => snapshot
+                .error
+                .clone()
+                .unwrap_or_else(|| format!("{action}失败")),
+            BuildStatus::Cancelled => format!("{action}已取消"),
+        };
+        Some(DisplayRow::plain("构建状态", Some(detail)))
     }
 
     fn rows(&self, cx: &App) -> (Option<String>, Vec<DisplayRow>) {
@@ -59,20 +101,14 @@ impl TargetsPanel {
                 let detail = progress.message.clone().or_else(|| progress.stage.clone());
                 let mut rows = Vec::new();
                 if let Some(detail) = detail {
-                    rows.push(DisplayRow {
-                        label: "进度".to_string(),
-                        detail: Some(detail),
-                    });
+                    rows.push(DisplayRow::plain("进度", Some(detail)));
                 }
                 (Some(format!("正在导入 {system} 工程…")), rows)
             }
             ImportStatus::Failed { system, message } => {
                 let mut rows = diagnostic_rows(state, state.root());
                 if rows.is_empty() {
-                    rows.push(DisplayRow {
-                        label: message.clone(),
-                        detail: None,
-                    });
+                    rows.push(DisplayRow::plain(message.clone(), None));
                 }
                 let notice = if state.can_retry() {
                     format!("导入失败（{system}），可重试")
@@ -84,10 +120,7 @@ impl TargetsPanel {
             ImportStatus::Cancelled { system, message } => {
                 let mut rows = diagnostic_rows(state, state.root());
                 if rows.is_empty() {
-                    rows.push(DisplayRow {
-                        label: message.clone(),
-                        detail: None,
-                    });
+                    rows.push(DisplayRow::plain(message.clone(), None));
                 }
                 let notice = if state.can_retry() {
                     format!("导入已取消（{system}），可重试")
@@ -102,27 +135,28 @@ impl TargetsPanel {
                     .compile_commands()
                     .map(|path| short_path(state.root(), path))
                     .unwrap_or_else(|| "未生成（clangd 退回单文件分析）".to_string());
-                rows.push(DisplayRow {
-                    label: "构建系统".to_string(),
-                    detail: Some(system.clone()),
-                });
-                rows.push(DisplayRow {
-                    label: "编译数据库".to_string(),
-                    detail: Some(database),
-                });
+                rows.push(DisplayRow::plain("构建系统", Some(system.clone())));
+                rows.push(DisplayRow::plain("编译数据库", Some(database)));
+                if let Some(row) = self.build_status_row(cx) {
+                    rows.push(row);
+                }
                 rows.extend(diagnostic_rows(state, state.root()));
                 for dir in state.generated_dirs() {
-                    rows.push(DisplayRow {
-                        label: "生成目录".to_string(),
-                        detail: Some(short_path(state.root(), dir)),
-                    });
+                    rows.push(DisplayRow::plain(
+                        "生成目录",
+                        Some(short_path(state.root(), dir)),
+                    ));
                 }
                 for dir in state.excluded_dirs() {
-                    rows.push(DisplayRow {
-                        label: "排除目录".to_string(),
-                        detail: Some(short_path(state.root(), dir)),
-                    });
+                    rows.push(DisplayRow::plain(
+                        "排除目录",
+                        Some(short_path(state.root(), dir)),
+                    ));
                 }
+                let selected_target = self
+                    .build
+                    .as_ref()
+                    .and_then(|build| build.read(cx).selected_target());
                 for module in &state.model().modules {
                     let kind = match module.kind {
                         keyide_platform::project_model::ModuleKind::Executable => "可执行",
@@ -139,21 +173,23 @@ impl TargetsPanel {
                             _ => None,
                         })
                         .collect();
-                    let detail = if dependencies.is_empty() {
-                        Some(kind.to_string())
+                    let is_selected = selected_target.as_deref() == Some(module.id.as_str());
+                    let mut detail = if dependencies.is_empty() {
+                        kind.to_string()
                     } else {
-                        Some(format!("{kind} → {}", dependencies.join(", ")))
+                        format!("{kind} → {}", dependencies.join(", "))
                     };
+                    if is_selected {
+                        detail = format!("当前目标 · {detail}");
+                    }
                     rows.push(DisplayRow {
                         label: module.name.clone(),
-                        detail,
+                        detail: Some(detail),
+                        target: Some(module.id.clone()),
                     });
                 }
                 if state.model().modules.is_empty() {
-                    rows.push(DisplayRow {
-                        label: "未解析到构建目标".to_string(),
-                        detail: None,
-                    });
+                    rows.push(DisplayRow::plain("未解析到构建目标", None));
                 }
                 (None, rows)
             }
@@ -213,7 +249,9 @@ impl Render for TargetsPanel {
             );
         }
         for (index, row) in rows.into_iter().enumerate() {
-            children.push(row_element(index, row, &tree, font_size).into_any_element());
+            children.push(
+                row_element(index, row, &tree, font_size, self.build.clone()).into_any_element(),
+            );
         }
         div()
             .size_full()
@@ -242,10 +280,7 @@ fn diagnostic_row(diagnostic: &SyncDiagnostic, root: Option<&std::path::Path>) -
         Some(path) => format!("{}（{}）", diagnostic.message, short_path(root, path)),
         None => diagnostic.message.clone(),
     };
-    DisplayRow {
-        label: label.to_string(),
-        detail: Some(detail),
-    }
+    DisplayRow::plain(label, Some(detail))
 }
 
 fn short_path(root: Option<&std::path::Path>, path: &std::path::Path) -> String {
@@ -262,7 +297,13 @@ fn short_path(root: Option<&std::path::Path>, path: &std::path::Path) -> String 
         .join("/")
 }
 
-fn row_element(index: usize, row: DisplayRow, tree: &Tree, font_size: Pixels) -> impl IntoElement {
+fn row_element(
+    index: usize,
+    row: DisplayRow,
+    tree: &Tree,
+    font_size: Pixels,
+    build: Option<Entity<BuildRuntime>>,
+) -> impl IntoElement {
     let mut text = div()
         .flex()
         .items_center()
@@ -278,7 +319,7 @@ fn row_element(index: usize, row: DisplayRow, tree: &Tree, font_size: Pixels) ->
                 .child(detail),
         );
     }
-    div()
+    let mut element = div()
         .id(("target-row", index))
         .test_support()
         .h(tree.row_height)
@@ -293,5 +334,93 @@ fn row_element(index: usize, row: DisplayRow, tree: &Tree, font_size: Pixels) ->
                 .with_size(px(8.))
                 .text_color(tree.path_foreground),
         )
-        .child(text)
+        .child(text);
+    if let Some(target) = row.target {
+        element = element.cursor_pointer().on_click(
+            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                let Some(project) = crate::kernel::project(cx).cloned() else {
+                    return;
+                };
+                let Some(build) = build.clone() else {
+                    return;
+                };
+                let target = target.clone();
+                build.update(cx, |runtime, cx| {
+                    let current = runtime.selected_target();
+                    let next = if current.as_deref() == Some(target.as_str()) {
+                        None
+                    } else {
+                        Some(target.as_str())
+                    };
+                    let _ = runtime.select_target(&project, next, cx);
+                });
+            },
+        );
+    }
+    element
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{AppContext as _, TestAppContext};
+    use keyide_platform::project_model::{ContentRoot, Module, ModuleKind, ProjectModelSnapshot};
+
+    #[gpui_kit::test]
+    fn selected_target_is_marked_and_clickable_target_rows_expose_ids(cx: &mut TestAppContext) {
+        let base = std::env::temp_dir().join(format!(
+            "keyide-targets-panel-{}-select",
+            std::process::id()
+        ));
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).expect("建 src");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        project.model().replace(ProjectModelSnapshot {
+            modules: vec![Module::new(
+                "app",
+                "demo_app",
+                ModuleKind::Executable,
+                vec![ContentRoot::new(root.join("src"), Vec::new())],
+            )],
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        let build = cx.update(|cx| crate::workspace_session::build(cx).expect("构建运行时"));
+        cx.update(|cx| {
+            build
+                .update(cx, |runtime, cx| {
+                    runtime.select_target(&project, Some("app"), cx)
+                })
+                .expect("选择目标");
+        });
+        let facts = PanelFacts {
+            name: crate::plugin::PanelName("targets"),
+            title: "目标",
+            hint: "",
+            closable: true,
+        };
+        let panel = cx.update(|cx| cx.new(|cx| TargetsPanel::new(facts, cx)));
+        cx.read(|cx| {
+            let (_, rows) = panel.read(cx).rows(cx);
+            let target = rows
+                .iter()
+                .find(|row| row.target.as_deref() == Some("app"))
+                .expect("目标行应携带 module id");
+            assert!(target.label.contains("demo_app"));
+            assert!(
+                target
+                    .detail
+                    .as_deref()
+                    .is_some_and(|detail| detail.contains("当前目标")),
+                "选中目标应标记当前目标: {:?}",
+                target.detail
+            );
+        });
+        std::fs::remove_dir_all(&base).ok();
+    }
 }

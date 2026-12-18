@@ -450,6 +450,11 @@ impl ExternalSystemService {
                     .filter(|diagnostic| diagnostic.severity != SyncDiagnosticSeverity::Info)
                     .map(|diagnostic| diagnostic.message.clone())
                     .collect();
+                let selected_target = self
+                    .inner
+                    .model
+                    .selected_target()
+                    .filter(|id| import_result.model.module(id).is_some());
                 let mut snapshot = import_result.model.clone();
                 apply_sync_directories(
                     &mut snapshot,
@@ -461,7 +466,8 @@ impl ExternalSystemService {
                     .with_compile_commands(import_result.compile_commands.clone())
                     .with_warnings(warnings)
                     .with_generated_dirs(import_result.generated_dirs.clone())
-                    .with_excluded_dirs(import_result.excluded_dirs.clone());
+                    .with_excluded_dirs(import_result.excluded_dirs.clone())
+                    .with_selected_target(selected_target);
                 if let Some(sdk) = &workspace.snapshot.sdk {
                     workspace.upsert_toolchain(Toolchain::from_sdk(system_name, sdk));
                     let _ = workspace.set_active_toolchain(Some(system_name));

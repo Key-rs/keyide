@@ -231,8 +231,46 @@ impl ProjectModelSnapshot {
         self.modules.iter().find(|module| module.id == id)
     }
 
+    /// 工程模型投影出的构建目标列表（当前 Module ↔ Target 一一对应）。
+    pub fn targets(&self) -> Vec<BuildTarget> {
+        BuildTarget::list(self)
+    }
+
     pub fn file_index(&self) -> crate::project_model::ProjectFileIndex {
         crate::project_model::ProjectFileIndex::build(self)
+    }
+}
+
+/// 构建目标：由工程模型模块投影，供 Targets 面板/构建动作/外部系统共享。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildTarget {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_module_kind")]
+    pub kind: ModuleKind,
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+}
+
+impl BuildTarget {
+    pub fn list(snapshot: &ProjectModelSnapshot) -> Vec<Self> {
+        snapshot
+            .modules
+            .iter()
+            .map(|module| Self {
+                id: module.id.clone(),
+                name: module.name.clone(),
+                kind: module.kind,
+                dependencies: module
+                    .dependencies
+                    .iter()
+                    .filter_map(|entry| match entry {
+                        OrderEntry::Module { id, .. } => Some(id.clone()),
+                        OrderEntry::Library { .. } | OrderEntry::Sdk => None,
+                    })
+                    .collect(),
+            })
+            .collect()
     }
 }
 
@@ -389,6 +427,9 @@ pub struct WorkspaceModel {
     /// 构建系统声明的排除目录（持久化；索引按此过滤）。
     #[serde(default)]
     pub excluded_dirs: Vec<PathBuf>,
+    /// 当前选中的构建目标（Module/BuildTarget id）；`None` 表示全部目标。
+    #[serde(default)]
+    pub selected_target: Option<String>,
     #[serde(default)]
     pub toolchains: ToolchainRegistry,
 }
@@ -430,8 +471,22 @@ impl WorkspaceModel {
         self
     }
 
+    pub fn with_selected_target(mut self, target: Option<impl Into<String>>) -> Self {
+        self.selected_target = target.map(Into::into);
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.snapshot.is_empty() && self.toolchains.toolchains.is_empty()
+    }
+
+    /// 选中目标必须指向当前快照里的模块；失效时清空。
+    pub fn prune_selected_target(&mut self) {
+        if let Some(target) = &self.selected_target
+            && self.snapshot.module(target).is_none()
+        {
+            self.selected_target = None;
+        }
     }
 
     pub fn add_module(&mut self, module: Module) -> Result<(), ProjectModelError> {

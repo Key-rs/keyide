@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::SystemTime;
 
+use futures::StreamExt as _;
+use futures::channel::mpsc;
 use serde::{Deserialize, Serialize};
 
 use crate::bus::{MessageBus, Subscription, Topic};
@@ -603,6 +605,17 @@ pub enum VfsEvent {
 /// VFS 事件的全局主题名。
 pub const VFS_EVENTS: Topic<VfsEvent> = Topic::new("keyide.vfs.events");
 
+/// VFS 事件异步流（产品文件树等运行时消费）。
+pub struct VfsEventStream {
+    receiver: mpsc::UnboundedReceiver<VfsEvent>,
+}
+
+impl VfsEventStream {
+    pub async fn next(&mut self) -> Option<VfsEvent> {
+        self.receiver.next().await
+    }
+}
+
 struct PointerState {
     path: Option<PathBuf>,
 }
@@ -655,6 +668,7 @@ struct VfsServiceInner {
     fs: RefCell<Rc<dyn VirtualFileSystem>>,
     file_types: FileTypeRegistry,
     pointers: RefCell<Vec<Weak<RefCell<PointerState>>>>,
+    streams: RefCell<Vec<mpsc::UnboundedSender<VfsEvent>>>,
 }
 
 /// 带消息总线、可替换文件系统后端与文件类型注册表的 VFS 服务；克隆共享同一状态。
@@ -691,6 +705,7 @@ impl VfsService {
                 fs: RefCell::new(fs),
                 file_types,
                 pointers: RefCell::new(Vec::new()),
+                streams: RefCell::new(Vec::new()),
             }),
         }
     }
@@ -758,6 +773,8 @@ impl VfsService {
 
     fn emit(&self, event: VfsEvent) {
         self.inner.bus.publish(&VFS_EVENTS, &event);
+        let mut streams = self.inner.streams.borrow_mut();
+        streams.retain(|sender| sender.unbounded_send(event.clone()).is_ok());
     }
 
     /// 纯读取目录，不发布事件；文件类型经 `FileTypeRegistry` 分类。
@@ -867,6 +884,13 @@ impl VfsService {
 
     pub fn subscribe(&self, handler: impl Fn(&VfsEvent) + 'static) -> Subscription {
         self.inner.bus.subscribe(&VFS_EVENTS, handler)
+    }
+
+    /// 订阅 VFS 变更事件流（异步消费，供产品树/运行时刷新 UI）。
+    pub fn event_stream(&self) -> VfsEventStream {
+        let (sender, receiver) = mpsc::unbounded();
+        self.inner.streams.borrow_mut().push(sender);
+        VfsEventStream { receiver }
     }
 }
 
@@ -1143,6 +1167,26 @@ mod tests {
         let entries = service.refresh_dir(&dir.path).expect("第三次刷新");
         assert_eq!(entries.len(), 1);
         assert_eq!(*via_bus.borrow(), 1);
+    }
+
+    #[test]
+    fn event_stream_receives_vfs_events_in_order() {
+        let dir = TestDir::new("event-stream");
+        let service = VfsService::new(MessageBus::new());
+        let mut stream = service.event_stream();
+        let path = dir.path.join("a.txt");
+        service.create_file(&path, "alpha").expect("创建文件");
+        service.write_text(&path, "beta").expect("写入文件");
+        let first = futures::executor::block_on(stream.next()).expect("创建事件");
+        let second = futures::executor::block_on(stream.next()).expect("修改事件");
+        assert_eq!(
+            first,
+            VfsEvent::Created {
+                path: path.clone(),
+                kind: FileKind::File,
+            }
+        );
+        assert_eq!(second, VfsEvent::Changed { path });
     }
 
     #[test]

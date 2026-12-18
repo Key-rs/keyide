@@ -48,6 +48,7 @@ pub struct ProjectImportState {
     progress: ProgressSnapshot,
     retryable: bool,
     _sync_task: Option<Task<()>>,
+    _model_task: Option<Task<()>>,
 }
 
 impl ProjectImportState {
@@ -63,6 +64,7 @@ impl ProjectImportState {
             progress: ProgressSnapshot::default(),
             retryable: false,
             _sync_task: None,
+            _model_task: None,
         }
     }
 
@@ -119,6 +121,7 @@ impl ProjectImportState {
         self.progress = ProgressSnapshot::default();
         self.retryable = false;
         self._sync_task = None;
+        self._model_task = None;
 
         let workspace = project.model().workspace();
         self.model = workspace.snapshot.clone();
@@ -140,8 +143,7 @@ impl ProjectImportState {
             };
         }
         if let Some(tree) = crate::workspace_session::tree(cx) {
-            let next = self.model.clone();
-            tree.update(cx, |tree, cx| tree.set_project_model(next, cx));
+            tree.update(cx, |tree, cx| tree.set_workspace_model(&workspace, cx));
         }
         if let Some(language) = crate::workspace_session::language(cx) {
             let database_dir = self
@@ -160,6 +162,52 @@ impl ProjectImportState {
                 if weak
                     .update(cx, |state, cx| {
                         state.apply_sync_snapshot(snapshot, cx);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+        let mut model_events = project.model().event_stream();
+        self._model_task = Some(cx.spawn(async move |weak, cx| {
+            while model_events.next().await.is_some() {
+                if weak
+                    .update(cx, |state, cx| {
+                        let Some(project) = crate::kernel::project(cx) else {
+                            return;
+                        };
+                        let workspace = project.model().workspace();
+                        let has_model = !workspace.is_empty();
+                        let origin = workspace.origin.clone();
+                        let warnings = workspace.warnings.clone();
+                        state.model = workspace.snapshot;
+                        state.compile_commands = workspace.compile_commands;
+                        state.generated_dirs = workspace.generated_dirs;
+                        state.excluded_dirs = workspace.excluded_dirs;
+                        match &state.status {
+                            ImportStatus::Idle if has_model => {
+                                state.diagnostics = warnings
+                                    .iter()
+                                    .map(|warning| {
+                                        SyncDiagnostic::warning(
+                                            "workspace.warning",
+                                            warning.clone(),
+                                        )
+                                    })
+                                    .collect();
+                                state.status = ImportStatus::Ready {
+                                    system: origin.unwrap_or_else(|| "已保存模型".to_string()),
+                                    warnings,
+                                };
+                            }
+                            ImportStatus::Ready { .. } if !has_model => {
+                                state.status = ImportStatus::Idle;
+                                state.diagnostics.clear();
+                            }
+                            _ => {}
+                        }
                         cx.notify();
                     })
                     .is_err()
@@ -279,12 +327,15 @@ impl ProjectImportState {
                 self.compile_commands = None;
             }
             SyncStatus::Succeeded => {
-                let (model, compile_commands) = crate::kernel::project(cx)
-                    .map(|project| {
-                        let workspace = project.model().workspace();
-                        (workspace.snapshot, workspace.compile_commands)
-                    })
-                    .unwrap_or_else(|| (self.model.clone(), snapshot.compile_commands.clone()));
+                let workspace =
+                    crate::kernel::project(cx).map(|project| project.model().workspace());
+                let (model, compile_commands) = match &workspace {
+                    Some(workspace) => (
+                        workspace.snapshot.clone(),
+                        workspace.compile_commands.clone(),
+                    ),
+                    None => (self.model.clone(), snapshot.compile_commands.clone()),
+                };
                 self.model = model.clone();
                 self.compile_commands = compile_commands.clone();
                 self.status = ImportStatus::Ready {
@@ -292,7 +343,11 @@ impl ProjectImportState {
                     warnings: snapshot.warnings(),
                 };
                 if let Some(tree) = crate::workspace_session::tree(cx) {
-                    tree.update(cx, |tree, cx| tree.set_project_model(model, cx));
+                    if let Some(workspace) = &workspace {
+                        tree.update(cx, |tree, cx| tree.set_workspace_model(workspace, cx));
+                    } else {
+                        tree.update(cx, |tree, cx| tree.set_project_model(model, cx));
+                    }
                 }
                 if let Some(language) = crate::workspace_session::language(cx) {
                     let database_dir = compile_commands

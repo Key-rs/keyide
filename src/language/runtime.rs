@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{Context, Entity, Task};
+use keyide_platform::application::Project;
 use keyide_platform::language::LspServer;
 use keyide_platform::language::{
     LanguageDescriptor, LanguageEvent, LanguageEventStream, LanguageServerConfig, LanguageService,
@@ -33,6 +34,7 @@ pub struct LanguageRuntime {
     servers: HashMap<String, ServerSlot>,
     reported_failures: HashSet<String>,
     workspace_symbol_generation: u64,
+    _model_task: Option<Task<()>>,
 }
 
 impl LanguageRuntime {
@@ -45,6 +47,7 @@ impl LanguageRuntime {
             servers: HashMap::new(),
             reported_failures: HashSet::new(),
             workspace_symbol_generation: 0,
+            _model_task: None,
         }
     }
 
@@ -56,6 +59,7 @@ impl LanguageRuntime {
 
     /// 切换工程根：关停旧服务器（旧 ReadinessGuard 随槽位 drop）并清掉失败记忆。
     pub fn set_root(&mut self, root: Option<PathBuf>, _cx: &mut Context<Self>) {
+        self._model_task = None;
         if self.root == root {
             return;
         }
@@ -64,6 +68,46 @@ impl LanguageRuntime {
         self.workspace_symbol_generation = self.workspace_symbol_generation.wrapping_add(1);
         self.servers.clear();
         self.reported_failures.clear();
+    }
+
+    /// 绑定工程：设置根、从 WorkspaceModel 恢复编译数据库，并订阅模型事件同步后续编辑。
+    pub fn open_project(
+        &mut self,
+        root: Option<PathBuf>,
+        project: &Project,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_root(root, cx);
+        let workspace = project.model().workspace();
+        let database_dir = workspace
+            .compile_commands
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        self.set_compile_commands_dir(database_dir, cx);
+        let mut events = project.model().event_stream();
+        self._model_task = Some(cx.spawn(async move |weak, cx| {
+            while events.next().await.is_some() {
+                if weak
+                    .update(cx, |runtime, cx| {
+                        let Some(project) = crate::kernel::project(cx) else {
+                            return;
+                        };
+                        let workspace = project.model().workspace();
+                        let database_dir = workspace
+                            .compile_commands
+                            .as_deref()
+                            .and_then(Path::parent)
+                            .map(Path::to_path_buf);
+                        runtime.set_compile_commands_dir(database_dir, cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
     }
 
     /// 记录构建导入产出的 `compile_commands.json` 所在目录；c/cpp 下次启动 clangd 时带上
@@ -540,6 +584,78 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(plain_calls.load(Ordering::SeqCst), 0);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[gpui_kit::test]
+    fn model_events_update_compile_commands_and_restart_c_family_servers(cx: &mut TestAppContext) {
+        use keyide_platform::project_model::{
+            Module, ModuleKind, ProjectModelSnapshot, WorkspaceModel,
+        };
+
+        struct DummyService;
+        impl LanguageService for DummyService {}
+
+        let base = temp_root("model-events");
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).expect("建 src");
+        std::fs::write(root.join("src/main.cpp"), "int main() {}\n").expect("写 main.cpp");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器"));
+        let runtime = cx.update(|cx| cx.new(|cx| LanguageRuntime::new(editor, true, cx)));
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| {
+                runtime.open_project(Some(root.clone()), &project, cx);
+            });
+        });
+        cx.read(|cx| assert_eq!(runtime.read(cx).compile_commands_dir(), None));
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, _| {
+                runtime.install_test_server("cpp", Arc::new(DummyService));
+            });
+        });
+
+        let model = project.model();
+        let workspace = WorkspaceModel::new(ProjectModelSnapshot {
+            modules: vec![Module::new(
+                "app",
+                "demo_app",
+                ModuleKind::Executable,
+                Vec::new(),
+            )],
+            ..Default::default()
+        })
+        .with_compile_commands(Some(root.join("build/compile_commands.json")));
+        model.replace_workspace(workspace);
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let runtime = runtime.read(cx);
+            assert_eq!(
+                runtime.compile_commands_dir(),
+                Some(root.join("build").as_path()),
+                "模型事件应更新编译数据库目录"
+            );
+            assert!(
+                runtime.server_state("cpp").is_none(),
+                "编译数据库变化应丢弃旧 c/cpp 服务器槽位"
+            );
+        });
+
+        let mut next = model.workspace();
+        next.compile_commands = Some(root.join("out/compile_commands.json"));
+        model.replace_workspace(next);
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert_eq!(
+                runtime.read(cx).compile_commands_dir(),
+                Some(root.join("out").as_path())
+            );
+        });
         std::fs::remove_dir_all(&base).ok();
     }
 

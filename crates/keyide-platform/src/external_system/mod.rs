@@ -3,10 +3,16 @@
 //! 平台核心只认识本模块的中性类型与 `EXTERNAL_SYSTEM_EP`；具体构建系统由插件贡献
 //! `ExternalProjectSystem` 实现。导入在后台任务中执行，实现须 `Send + Sync`。
 
+mod build;
 mod service;
 
 #[cfg(test)]
 mod tests;
+
+pub use build::{
+    BUILD_EVENTS, BuildAction, BuildCommand, BuildError, BuildEvent, BuildEventStream,
+    BuildRequest, BuildService, BuildSnapshot, BuildStartError, BuildStatus,
+};
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -230,6 +236,17 @@ pub trait ExternalProjectSystem: Send + Sync {
     ) -> Result<ImportResult, ImportError> {
         let _ = progress;
         self.import(request, cancel)
+    }
+
+    /// 该构建系统是否支持 Build/Rebuild/Clean 动作（缺省不支持）。
+    fn supports_build(&self) -> bool {
+        false
+    }
+
+    /// 把中性构建请求翻译成外部工具命令；平台 `BuildService` 负责执行/取消/进度。
+    fn build_command(&self, request: &BuildRequest) -> Result<BuildCommand, BuildError> {
+        let _ = request;
+        Err(BuildError::NotSupported)
     }
 }
 

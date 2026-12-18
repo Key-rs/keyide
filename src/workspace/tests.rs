@@ -302,6 +302,30 @@ fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn build_action_without_external_system_reports_notification(cx: &mut TestAppContext) {
+    let (handle, _view, base) = open_fresh_workspace(cx, "build-action");
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_action(Box::new(crate::build_actions::BuildProjectAction), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.read(|cx| {
+        let notifications = crate::kernel::application(cx)
+            .expect("应用")
+            .notifications();
+        assert!(
+            notifications.history().iter().any(|record| {
+                record.notification.group.as_str() == keyide_platform::notifications::BUILD_GROUP
+                    && record.notification.content.contains("外部构建系统")
+            }),
+            "无外部系统时构建动作应给出构建分组通知: {:?}",
+            notifications.history()
+        );
+    });
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
 fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut TestAppContext) {
     use crate::dock::dnd::{DropTarget, commit_move};
     use crate::dock::locator;

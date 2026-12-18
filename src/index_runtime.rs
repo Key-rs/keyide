@@ -273,4 +273,74 @@ mod tests {
         );
         assert!(active.search_symbols("alpha_symbol", 5).is_empty());
     }
+
+    #[gpui_kit::test]
+    fn model_edits_drive_tree_index_and_language_consistently(cx: &mut TestAppContext) {
+        use keyide_platform::project_model::{
+            ContentRoot, Module, ModuleKind, ProjectModelSnapshot, SourceRoot, WorkspaceModel,
+        };
+
+        let dir = TestDir::new("model-consistency");
+        let root = dir.path.join("project");
+        write_file(&root, "src/main.cpp", "int main() { return 0; }\n");
+        let generated = write_file(&root, "src/generated/auto.cpp", "int auto_gen;\n");
+        let main_file = root.join("src/main.cpp");
+        let config = dir.path.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        assert!(
+            project.index().file(&generated).is_some(),
+            "模型排除前生成文件在索引内"
+        );
+
+        let workspace = WorkspaceModel::new(ProjectModelSnapshot {
+            modules: vec![Module::new(
+                "app",
+                "demo_app",
+                ModuleKind::Executable,
+                vec![
+                    ContentRoot::new(root.join("src"), vec![SourceRoot::main(root.join("src"))])
+                        .with_excluded([root.join("src/generated")]),
+                ],
+            )],
+            ..Default::default()
+        })
+        .with_compile_commands(Some(root.join("build/compile_commands.json")));
+        project.model().replace_workspace(workspace);
+        cx.run_until_parked();
+
+        let tree = cx.update(|cx| crate::workspace_session::tree(cx).expect("树状态"));
+        cx.update(|cx| {
+            tree.update(cx, |tree, cx| {
+                tree.toggle_dir(&root.join("src"), project.vfs(), cx);
+            });
+        });
+        cx.read(|cx| {
+            let rows = tree.read(cx).visible_rows();
+            let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+            assert!(rows.iter().any(|row| row.module.as_deref() == Some("app")));
+            assert!(labels.contains(&"main.cpp"), "{labels:?}");
+            assert!(
+                !labels.contains(&"generated") && !labels.contains(&"auto.cpp"),
+                "模型排除目录不应出现在树中: {labels:?}"
+            );
+            let language = crate::workspace_session::language(cx).expect("语言运行时");
+            assert_eq!(
+                language.read(cx).compile_commands_dir(),
+                Some(root.join("build").as_path()),
+                "模型事件应驱动语言运行时编译数据库目录"
+            );
+        });
+
+        cx.executor().advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+        assert!(
+            project.index().file(&generated).is_none(),
+            "模型排除目录应使索引重建后移除生成文件"
+        );
+        assert!(project.index().file(&main_file).is_some());
+    }
 }

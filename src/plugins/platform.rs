@@ -128,7 +128,7 @@ fn build() -> ToolWindowContribution {
     let facts = PanelFacts {
         name: PanelName("build"),
         title: "构建",
-        hint: "构建输出占位。",
+        hint: "构建状态与输出。",
         closable: true,
     };
     ToolWindowContribution {
@@ -143,7 +143,7 @@ fn build() -> ToolWindowContribution {
         split: false,
         order: 0,
         plugin: "platform",
-        factory: panels::placeholder_factory(facts),
+        factory: panels::build_factory(facts),
     }
 }
 

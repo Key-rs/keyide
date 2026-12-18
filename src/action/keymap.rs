@@ -105,6 +105,15 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "ctrl-alt-s",
             action: "ShowSettings",
         },
+        // 构建/重新构建（INF-P1.2c）：CLion 构建快捷键；清理入口在命令面板。
+        Binding {
+            keystrokes: "ctrl-f9",
+            action: "BuildProjectAction",
+        },
+        Binding {
+            keystrokes: "ctrl-shift-f9",
+            action: "RebuildProjectAction",
+        },
     ]
 }
 
@@ -216,8 +225,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_exactly_those_eighteen_slots() {
-        // 这条钉的是**表本身**：十八行键串到动作 id 的映射逐字比一遍。
+    fn the_table_is_exactly_those_twenty_slots() {
+        // 这条钉的是**表本身**：二十行键串到动作 id 的映射逐字比一遍。
         // 用例 1（`every_binding_points_at_a_registered_live_entry`）只遍历"表里每条都登记且是 Live"，
         // 表缩水成五行、或某行指错动作 id 而那个 id 恰好也活着，它都照样绿——这里补上。
         let got: Vec<(&str, &str)> = bindings()
@@ -245,6 +254,8 @@ mod tests {
                 ("shift-f8", "DebugStepOutAction"),
                 ("ctrl-shift-f10", "RunTestsAction"),
                 ("ctrl-alt-s", "ShowSettings"),
+                ("ctrl-f9", "BuildProjectAction"),
+                ("ctrl-shift-f9", "RebuildProjectAction"),
             ],
         );
     }

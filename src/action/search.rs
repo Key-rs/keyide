@@ -421,8 +421,8 @@ mod tests {
             let all = candidates(cx);
             assert_eq!(
                 all.len(),
-                36,
-                "候选总数 36（20 叶子 + 15 条 Activate* + P8.4c 恢复默认布局），实测 {} 条",
+                39,
+                "候选总数 39（20 叶子 + 15 条 Activate* + 恢复默认布局 + 构建/重新构建/清理），实测 {} 条",
                 all.len()
             );
             let placeholder = all

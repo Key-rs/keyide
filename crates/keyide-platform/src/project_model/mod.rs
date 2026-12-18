@@ -22,9 +22,9 @@ use crate::settings::{SettingKey, SettingScope, SettingsError, SettingsService};
 
 pub use index::{FileLocation, ProjectFileIndex};
 pub use types::{
-    ContentRoot, DependencyScope, Library, Module, ModuleKind, OrderEntry, ProjectModelError,
-    ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind, Toolchain, ToolchainRegistry,
-    WorkspaceModel,
+    BuildTarget, ContentRoot, DependencyScope, Library, Module, ModuleKind, OrderEntry,
+    ProjectModelError, ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind, Toolchain,
+    ToolchainRegistry, WorkspaceModel,
 };
 
 pub const WORKSPACE_MODEL_KEY: &str = "project.model";
@@ -132,7 +132,8 @@ impl ProjectModel {
             bus,
             settings: Some(settings),
         };
-        if let Ok(workspace) = service.load_workspace() {
+        if let Ok(mut workspace) = service.load_workspace() {
+            workspace.prune_selected_target();
             service.state.borrow_mut().workspace = workspace;
         }
         service
@@ -192,6 +193,34 @@ impl ProjectModel {
         self.state.borrow().workspace.is_empty()
     }
 
+    /// 当前选中的构建目标 id（`None` 表示全部目标）。
+    pub fn selected_target(&self) -> Option<String> {
+        self.state.borrow().workspace.selected_target.clone()
+    }
+
+    /// 选择构建目标并持久化；选择变化属于元数据更新，不递增模型 revision/不触发索引失效。
+    pub fn set_selected_target(&self, target: Option<String>) -> Result<(), ProjectModelError> {
+        if let Some(id) = &target
+            && self.state.borrow().workspace.snapshot.module(id).is_none()
+        {
+            return Err(ProjectModelError::ModuleNotFound(id.clone()));
+        }
+        let workspace = {
+            let mut state = self.state.borrow_mut();
+            if state.workspace.selected_target == target {
+                return Ok(());
+            }
+            state.workspace.selected_target = target;
+            state.workspace.clone()
+        };
+        self.persist(&workspace);
+        Ok(())
+    }
+
+    pub fn targets(&self) -> Vec<BuildTarget> {
+        self.state.borrow().workspace.snapshot.targets()
+    }
+
     pub fn file_index(&self) -> ProjectFileIndex {
         ProjectFileIndex::build(&self.state.borrow().workspace.snapshot)
     }
@@ -217,7 +246,8 @@ impl ProjectModel {
         self.replace_workspace_inner(workspace, false)
     }
 
-    fn replace_workspace_inner(&self, workspace: WorkspaceModel, cleared: bool) -> u64 {
+    fn replace_workspace_inner(&self, mut workspace: WorkspaceModel, cleared: bool) -> u64 {
+        workspace.prune_selected_target();
         let revision = {
             let mut state = self.state.borrow_mut();
             state.revision += 1;

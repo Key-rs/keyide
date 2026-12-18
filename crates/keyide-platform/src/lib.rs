@@ -80,8 +80,10 @@ pub use extensions::{
     ExtensionRegistry,
 };
 pub use external_system::{
-    EXTERNAL_SYNC_CHANGED, EXTERNAL_SYSTEM_EP, ExternalProjectSystem, ExternalSystemContribution,
-    ExternalSystemService, ImportError, ImportOptions, ImportRequest, ImportResult, SyncDiagnostic,
+    BUILD_EVENTS, BuildAction, BuildCommand, BuildError, BuildEvent, BuildEventStream,
+    BuildRequest, BuildService, BuildSnapshot, BuildStartError, BuildStatus, EXTERNAL_SYNC_CHANGED,
+    EXTERNAL_SYSTEM_EP, ExternalProjectSystem, ExternalSystemContribution, ExternalSystemService,
+    ImportError, ImportOptions, ImportRequest, ImportResult, SyncDiagnostic,
     SyncDiagnosticSeverity, SyncError, SyncEventStream, SyncSnapshot, SyncStatus,
 };
 pub use file_types::{
@@ -111,10 +113,11 @@ pub use plugin::{
     is_plugin_enabled, load_plugins, load_project_plugins, set_plugin_enabled,
 };
 pub use project_model::{
-    ContentRoot, DependencyScope, FileLocation, Library, Module, ModuleKind, OrderEntry,
-    PROJECT_MODEL_CHANGED, ProjectFileIndex, ProjectModel, ProjectModelChange, ProjectModelError,
-    ProjectModelEventStream, ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind, Toolchain,
-    ToolchainRegistry, WORKSPACE_MODEL_KEY, WorkspaceModel, workspace_model_key,
+    BuildTarget, ContentRoot, DependencyScope, FileLocation, Library, Module, ModuleKind,
+    OrderEntry, PROJECT_MODEL_CHANGED, ProjectFileIndex, ProjectModel, ProjectModelChange,
+    ProjectModelError, ProjectModelEventStream, ProjectModelSnapshot, Sdk, SourceRoot,
+    SourceRootKind, Toolchain, ToolchainRegistry, WORKSPACE_MODEL_KEY, WorkspaceModel,
+    workspace_model_key,
 };
 pub use search::{
     SEARCH_EVERYWHERE_EP, SEARCH_EVERYWHERE_LIMIT, SearchAction, SearchContributor,
@@ -145,5 +148,6 @@ pub use vcs::{
 };
 pub use vfs::{
     FileKind, FileMetadata, FileType, LocalFileSystem, MemoryFileSystem, VFS_EVENTS, VfsEntry,
-    VfsError, VfsEvent, VfsService, VfsWatcher, VirtualFile, VirtualFilePointer, VirtualFileSystem,
+    VfsError, VfsEvent, VfsEventStream, VfsService, VfsWatcher, VirtualFile, VirtualFilePointer,
+    VirtualFileSystem,
 };

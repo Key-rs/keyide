@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use super::parser::parse_cmake_project;
 use super::*;
-use keyide_platform::external_system::ImportOptions;
+use keyide_platform::external_system::{BuildAction, BuildRequest, ImportOptions};
 use keyide_platform::project_model::ModuleKind;
 
 fn temp_root(tag: &str) -> PathBuf {
@@ -110,6 +110,79 @@ fn configure_args_export_compile_commands_and_append_extra_args() {
             "Ninja".to_string(),
         ]
     );
+}
+
+#[test]
+fn build_command_maps_actions_targets_and_env_to_cmake_build_args() {
+    let system = CMakeSystem::with_tool("cmake-custom");
+    let root = PathBuf::from("D:/demo");
+    let build_dir = root.join("out/debug").to_string_lossy().into_owned();
+    let options = ImportOptions {
+        build_dir: Some(PathBuf::from("out/debug")),
+        extra_args: vec!["-G".into(), "Ninja".into()],
+        env: vec![("CC".into(), "clang".into())],
+    };
+
+    let build = system
+        .build_command(&BuildRequest::new(
+            root.clone(),
+            options.clone(),
+            BuildAction::Build,
+            Some("demo_app".into()),
+        ))
+        .expect("build 命令");
+    assert_eq!(build.program, "cmake-custom");
+    assert_eq!(
+        build.args,
+        vec![
+            "--build".to_string(),
+            build_dir.clone(),
+            "--target".to_string(),
+            "demo_app".to_string()
+        ]
+    );
+    assert_eq!(build.env, vec![("CC".to_string(), "clang".to_string())]);
+    assert_eq!(build.working_directory, Some(root.clone()));
+    assert!(build.display_line().contains("--build"));
+
+    let rebuild = system
+        .build_command(&BuildRequest::new(
+            root.clone(),
+            options.clone(),
+            BuildAction::Rebuild,
+            Some("demo_app".into()),
+        ))
+        .expect("rebuild 命令");
+    assert_eq!(
+        rebuild.args,
+        vec![
+            "--build".to_string(),
+            build_dir.clone(),
+            "--clean-first".to_string(),
+            "--target".to_string(),
+            "demo_app".to_string()
+        ]
+    );
+
+    let clean = system
+        .build_command(&BuildRequest::new(
+            root.clone(),
+            options,
+            BuildAction::Clean,
+            Some("ignored_target".into()),
+        ))
+        .expect("clean 命令");
+    assert_eq!(
+        clean.args,
+        vec![
+            "--build".to_string(),
+            build_dir,
+            "--target".to_string(),
+            "clean".to_string()
+        ],
+        "clean 固定清理整个构建目录"
+    );
+    assert!(system.supports_build());
 }
 
 #[test]

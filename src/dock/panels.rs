@@ -15,6 +15,7 @@ use gpui_kit::{
     ParentElement as _, ReadGlobal as _, Render, SharedString, Styled as _, Window, div,
 };
 
+use crate::dock::build;
 use crate::dock::commit;
 use crate::dock::debug;
 use crate::dock::diff;
@@ -72,6 +73,11 @@ pub fn structure_factory(facts: PanelFacts) -> PanelFactory {
 /// 目标面板工厂（P4 外部构建系统导入状态/目标列表）。
 pub fn targets_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |_, cx| panel_handle(cx.new(move |cx| targets::TargetsPanel::new(facts, cx))))
+}
+
+/// 构建面板工厂（INF-P1.2c 构建状态与输出）。
+pub fn build_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| build::BuildPanel::new(facts, cx))))
 }
 
 /// 运行面板工厂（P5 运行状态与控制台输出）。

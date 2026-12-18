@@ -166,7 +166,8 @@ fn workspace_model_round_trips_and_supports_structured_edits() {
         .with_compile_commands(Some(root.join("build/compile_commands.json")))
         .with_warnings(vec!["warning".into()])
         .with_generated_dirs(vec![root.join("build/generated")])
-        .with_excluded_dirs(vec![root.join("build")]);
+        .with_excluded_dirs(vec![root.join("build")])
+        .with_selected_target(Some("app"));
     workspace
         .register_toolchain(Toolchain::from_sdk(
             "cmake",
@@ -214,6 +215,7 @@ fn workspace_model_round_trips_and_supports_structured_edits() {
         Some("cmake")
     );
     assert_eq!(parsed.snapshot.libraries.len(), 2);
+    assert_eq!(parsed.selected_target.as_deref(), Some("app"));
     assert!(
         parsed.snapshot.module("app").unwrap().content_roots[0]
             .source_roots
@@ -227,6 +229,72 @@ fn workspace_model_round_trips_and_supports_structured_edits() {
         workspace.remove_source_root("app", &root.join("missing"), &root.join("build/generated")),
         Err(ProjectModelError::ContentRootNotFound { .. })
     ));
+}
+
+#[test]
+fn targets_and_selected_target_persist_without_model_change_events() {
+    let root = std::env::temp_dir().join(format!(
+        "keyide-workspace-targets-{}-select",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("创建工程目录");
+    let config = root.join("config");
+    let app = Application::new(&config);
+    let project = app.open_folder(&root).expect("打开工程");
+    let model = project.model();
+    let mut events = model.event_stream();
+    model
+        .add_module(
+            Module::new(
+                "app",
+                "demo_app",
+                ModuleKind::Executable,
+                vec![ContentRoot::new(root.join("src"), Vec::new())],
+            )
+            .with_dependencies(vec![OrderEntry::module("lib")]),
+        )
+        .expect("添加 app");
+    model
+        .add_module(Module::new(
+            "lib",
+            "demo_lib",
+            ModuleKind::Library,
+            vec![ContentRoot::new(root.join("lib"), Vec::new())],
+        ))
+        .expect("添加 lib");
+    futures::executor::block_on(events.next()).expect("第一个模块事件");
+    futures::executor::block_on(events.next()).expect("第二个模块事件");
+    let revision = model.revision();
+    let targets = model.targets();
+    assert_eq!(targets.len(), 2);
+    assert_eq!(targets[0].id, "app");
+    assert_eq!(targets[0].kind, ModuleKind::Executable);
+    assert_eq!(targets[0].dependencies, vec!["lib".to_string()]);
+    assert_eq!(targets[1].id, "lib");
+    assert_eq!(model.set_selected_target(Some("app".into())), Ok(()));
+    assert_eq!(model.selected_target().as_deref(), Some("app"));
+    assert_eq!(model.revision(), revision, "选择目标不递增模型 revision");
+    assert!(futures::executor::block_on(async {
+        use futures::FutureExt as _;
+        events.next().now_or_never().is_none()
+    }));
+    assert_eq!(
+        model.set_selected_target(Some("missing".into())),
+        Err(ProjectModelError::ModuleNotFound("missing".into()))
+    );
+
+    let reopened = Application::new(&config)
+        .open_folder(&root)
+        .expect("重开工程");
+    assert_eq!(reopened.model().selected_target().as_deref(), Some("app"));
+    reopened.model().remove_module("app").expect("移除 app");
+    assert_eq!(
+        reopened.model().selected_target(),
+        None,
+        "移除选中目标对应模块后自动清空"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

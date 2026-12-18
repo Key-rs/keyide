@@ -24,6 +24,7 @@ use crate::action::{
     ActionContext, ActionId, ActionRegistry, InvokePluginAction, expanded_menu::ExpandedMenu,
     palette,
 };
+use crate::build_actions::{BuildProjectAction, CleanProjectAction, RebuildProjectAction};
 use crate::chrome;
 use crate::chrome::title_bar::ToggleMainMenu;
 use crate::debug_actions::{
@@ -38,6 +39,7 @@ use crate::settings_entry_menu::SettingsEntryMenu;
 use crate::test_actions::RunTestsAction;
 use crate::vcs_actions::ShowDiffAction;
 use crate::workspace_actions::{OpenFolderAction, SaveAllAction};
+use keyide_platform::external_system::BuildAction;
 
 /// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -590,7 +592,7 @@ impl Workspace {
         crate::app::remember_last_folder(&application, &root);
         if let Some(language) = crate::workspace_session::language(cx) {
             language.update(cx, |runtime, cx| {
-                runtime.set_root(Some(root.clone()), cx);
+                runtime.open_project(Some(root.clone()), &project, cx);
             });
         }
         if let Some(index) = crate::workspace_session::index(cx) {
@@ -604,6 +606,11 @@ impl Workspace {
         if let Some(import) = crate::workspace_session::import(cx) {
             import.update(cx, |import, cx| {
                 import.open_project(Some(root.clone()), &project, cx);
+            });
+        }
+        if let Some(build) = crate::workspace_session::build(cx) {
+            build.update(cx, |build, cx| {
+                build.open_project(Some(root.clone()), &project, cx);
             });
         }
         if let Some(run) = crate::workspace_session::run(cx) {
@@ -687,6 +694,62 @@ impl Workspace {
         }
         self.dock_area.update(cx, |area, cx| {
             locator::reveal(area, crate::plugin::PanelName("run"), window, cx);
+        });
+        cx.notify();
+    }
+
+    /// 构建/重新构建/清理当前目标：结果写入平台构建服务与 Build 面板。
+    fn on_build_project(
+        &mut self,
+        _: &BuildProjectAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_build_action(BuildAction::Build, window, cx);
+    }
+
+    fn on_rebuild_project(
+        &mut self,
+        _: &RebuildProjectAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_build_action(BuildAction::Rebuild, window, cx);
+    }
+
+    fn on_clean_project(
+        &mut self,
+        _: &CleanProjectAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_build_action(BuildAction::Clean, window, cx);
+    }
+
+    fn run_build_action(
+        &mut self,
+        action: BuildAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = crate::kernel::project(cx).cloned();
+        let result = match (project, crate::workspace_session::build(cx)) {
+            (Some(project), Some(build)) => {
+                build.update(cx, |runtime, cx| runtime.run_action(&project, action, cx))
+            }
+            (_, None) => Err("构建运行时未装配".to_string()),
+            (None, _) => Err("当前没有打开的工程".to_string()),
+        };
+        if let Some(error) = result.err() {
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::BUILD_GROUP,
+                error,
+            );
+        }
+        self.dock_area.update(cx, |area, cx| {
+            locator::reveal(area, crate::plugin::PanelName("build"), window, cx);
         });
         cx.notify();
     }
@@ -885,6 +948,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_run_active))
             .on_action(cx.listener(Self::on_stop_run))
             .on_action(cx.listener(Self::on_run_tests))
+            .on_action(cx.listener(Self::on_build_project))
+            .on_action(cx.listener(Self::on_rebuild_project))
+            .on_action(cx.listener(Self::on_clean_project))
             .on_action(cx.listener(Self::on_debug_active))
             .on_action(cx.listener(Self::on_show_settings))
             .on_action(cx.listener(Self::on_toggle_settings_entry_menu))

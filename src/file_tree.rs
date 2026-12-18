@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
-use keyide_platform::project_model::{ProjectModel, ProjectModelSnapshot};
+use keyide_platform::project_model::{ProjectModel, ProjectModelSnapshot, WorkspaceModel};
 use keyide_platform::readiness::ReadinessKind;
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
-use keyide_platform::vfs::{FileKind, FileType, LocalFileSystem, VfsEntry, VfsService};
+use keyide_platform::vfs::{FileKind, FileType, LocalFileSystem, VfsEntry, VfsEvent, VfsService};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeBranch {
@@ -45,10 +45,13 @@ pub struct FileTreeState {
     expanded: HashSet<PathBuf>,
     expanded_modules: HashSet<String>,
     model: ProjectModelSnapshot,
+    workspace_excluded: Vec<PathBuf>,
+    vfs: Option<VfsService>,
     selected: Option<PathBuf>,
     load_error: Option<String>,
     _scan_task: Option<TaskHandle<FolderScan>>,
     _model_task: Option<Task<()>>,
+    _vfs_task: Option<Task<()>>,
 }
 
 impl FileTreeState {
@@ -59,10 +62,13 @@ impl FileTreeState {
             expanded: HashSet::new(),
             expanded_modules: HashSet::new(),
             model: ProjectModelSnapshot::default(),
+            workspace_excluded: Vec::new(),
+            vfs: None,
             selected: None,
             load_error: None,
             _scan_task: None,
             _model_task: None,
+            _vfs_task: None,
         }
     }
 
@@ -82,10 +88,14 @@ impl FileTreeState {
         self.children.clear();
         self.expanded.clear();
         self.expanded_modules.clear();
-        self.model = project.model().snapshot();
+        let workspace = project.model().workspace();
+        self.model = workspace.snapshot.clone();
+        self.workspace_excluded = workspace.excluded_dirs.clone();
+        self.vfs = Some(project.vfs().clone());
         self.load_error = None;
         self._scan_task = None;
         self._model_task = None;
+        self._vfs_task = None;
         self.root = Some(root.to_path_buf());
         self.expanded.insert(root.to_path_buf());
         self.selected = Some(root.to_path_buf());
@@ -96,8 +106,8 @@ impl FileTreeState {
                     if weak
                         .update(cx, |state, cx| {
                             if let Some(project) = crate::kernel::project(cx) {
-                                let snapshot = project.model().snapshot();
-                                state.set_project_model(snapshot, cx);
+                                let workspace = project.model().workspace();
+                                state.set_workspace_model(&workspace, cx);
                             }
                         })
                         .is_err()
@@ -107,6 +117,17 @@ impl FileTreeState {
                 }
             }));
         }
+        let mut vfs_events = project.vfs().event_stream();
+        self._vfs_task = Some(cx.spawn(async move |weak, cx| {
+            while let Some(event) = vfs_events.next().await {
+                if weak
+                    .update(cx, |state, cx| state.on_vfs_event(event, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
 
         let guard = project.readiness().begin(ReadinessKind::Importing);
         let tasks = project.tasks();
@@ -170,15 +191,43 @@ impl FileTreeState {
 
     /// 设置工程模型：模型非空时 Project 树改为 Module/内容根分组，空模型退回文件夹树。
     pub fn set_project_model(&mut self, model: ProjectModelSnapshot, cx: &mut Context<Self>) {
-        if self.model == model {
+        self.set_workspace_model_parts(model, Vec::new(), cx);
+    }
+
+    /// 用完整 WorkspaceModel 更新树（快照 + 排除目录；空模型退回文件夹树）。
+    pub fn set_workspace_model(&mut self, workspace: &WorkspaceModel, cx: &mut Context<Self>) {
+        self.set_workspace_model_parts(
+            workspace.snapshot.clone(),
+            workspace.excluded_dirs.clone(),
+            cx,
+        );
+    }
+
+    fn set_workspace_model_parts(
+        &mut self,
+        model: ProjectModelSnapshot,
+        excluded: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.model == model && self.workspace_excluded == excluded {
             return;
         }
-        self.expanded_modules = model
+        let previous_ids: HashSet<String> = self
+            .model
             .modules
             .iter()
             .map(|module| module.id.clone())
             .collect();
+        let mut expanded = self.expanded_modules.clone();
+        expanded.retain(|id| model.modules.iter().any(|module| &module.id == id));
+        for module in &model.modules {
+            if !previous_ids.contains(&module.id) {
+                expanded.insert(module.id.clone());
+            }
+        }
+        self.expanded_modules = expanded;
         self.model = model;
+        self.workspace_excluded = excluded;
         cx.notify();
     }
 
@@ -290,6 +339,9 @@ impl FileTreeState {
 
     fn push_children(&self, entries: &[VfsEntry], depth: u32, rows: &mut Vec<TreeRow>) {
         for entry in entries {
+            if self.is_excluded(&entry.path) {
+                continue;
+            }
             let is_dir = entry.kind == FileKind::Directory;
             let expanded = is_dir && self.expanded.contains(&entry.path);
             rows.push(TreeRow {
@@ -313,6 +365,100 @@ impl FileTreeState {
                 self.push_children(children, depth + 1, rows);
             }
         }
+    }
+
+    fn is_excluded(&self, path: &Path) -> bool {
+        if self
+            .workspace_excluded
+            .iter()
+            .any(|excluded| path.starts_with(excluded))
+        {
+            return true;
+        }
+        self.model.modules.iter().any(|module| {
+            module.content_roots.iter().any(|root| {
+                root.excluded
+                    .iter()
+                    .any(|excluded| path.starts_with(excluded))
+            })
+        })
+    }
+
+    fn on_vfs_event(&mut self, event: VfsEvent, cx: &mut Context<Self>) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let mut changed = false;
+        match event {
+            VfsEvent::Created { path, .. } => {
+                if path.starts_with(&root)
+                    && let Some(parent) = path.parent()
+                {
+                    changed |= self.reload_cached_dir(parent);
+                }
+            }
+            VfsEvent::Deleted { path, .. } => {
+                if path.starts_with(&root) {
+                    let prefix = path.clone();
+                    let before = self.children.len();
+                    self.children.retain(|key, _| !key.starts_with(&prefix));
+                    self.expanded.retain(|key| !key.starts_with(&prefix));
+                    changed |= self.children.len() != before;
+                    if let Some(parent) = path.parent() {
+                        changed |= self.reload_cached_dir(parent);
+                    }
+                }
+            }
+            VfsEvent::Renamed { from, to } => {
+                if from.starts_with(&root) || to.starts_with(&root) {
+                    if from.starts_with(&root) {
+                        let prefix = from.clone();
+                        let before = self.children.len();
+                        self.children.retain(|key, _| !key.starts_with(&prefix));
+                        self.expanded.retain(|key| !key.starts_with(&prefix));
+                        changed |= self.children.len() != before;
+                    }
+                    if let Some(parent) = from.parent()
+                        && parent.starts_with(&root)
+                    {
+                        changed |= self.reload_cached_dir(parent);
+                    }
+                    if let Some(parent) = to.parent()
+                        && parent.starts_with(&root)
+                    {
+                        changed |= self.reload_cached_dir(parent);
+                    }
+                }
+            }
+            VfsEvent::Refreshed { path } => {
+                if path.starts_with(&root) {
+                    changed |= self.reload_cached_dir(&path);
+                }
+            }
+            VfsEvent::Changed { .. } => {}
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// 重新读取已缓存目录（用纯 `read_dir` 避免再次触发 Refreshed 事件）。
+    fn reload_cached_dir(&mut self, dir: &Path) -> bool {
+        if !self.children.contains_key(dir) {
+            return false;
+        }
+        let Some(vfs) = self.vfs.clone() else {
+            return false;
+        };
+        match vfs.read_dir(dir) {
+            Ok(entries) => {
+                self.children.insert(dir.to_path_buf(), entries);
+            }
+            Err(_) => {
+                self.children.remove(dir);
+            }
+        }
+        true
     }
 
     pub fn select(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -585,6 +731,96 @@ mod tests {
             let rows = tree.read(cx).visible_rows();
             assert!(!rows.iter().any(|row| row.label == "src/app"));
             assert!(rows.iter().any(|row| row.label == "math"));
+        });
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn vfs_events_refresh_cached_dirs_and_workspace_exclusions_hide_entries(
+        cx: &mut TestAppContext,
+    ) {
+        use keyide_platform::project_model::{
+            ContentRoot, Module, ModuleKind, ProjectModelSnapshot, SourceRoot, WorkspaceModel,
+        };
+
+        let root = temp_root("vfs-events");
+        std::fs::create_dir_all(root.join("src")).expect("建 src");
+        std::fs::create_dir_all(root.join("ignored")).expect("建 ignored");
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写 main.rs");
+        std::fs::write(root.join("ignored/hidden.rs"), "fn hidden() {}\n").expect("写 hidden.rs");
+        let app = Application::new(root.join("config"));
+        let project = app.open_folder(&root).expect("打开文件夹");
+        let vfs = project.vfs().clone();
+        let tree = cx.update(|cx| {
+            let tree = cx.new(FileTreeState::new);
+            tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
+            tree
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            tree.update(cx, |tree, cx| {
+                tree.toggle_dir(&root.join("src"), &vfs, cx);
+                assert!(tree.visible_rows().iter().any(|row| row.label == "main.rs"));
+            });
+        });
+
+        // VFS 创建/删除文件经事件流自动刷新已缓存目录。
+        project
+            .vfs()
+            .create_file(&root.join("src/new.rs"), "fn new_file() {}\n")
+            .expect("创建 new.rs");
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert!(
+                tree.read(cx)
+                    .visible_rows()
+                    .iter()
+                    .any(|row| row.label == "new.rs"),
+                "VFS 创建事件应刷新已展开目录"
+            );
+        });
+        project
+            .vfs()
+            .delete(&root.join("src/new.rs"))
+            .expect("删除 new.rs");
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert!(
+                !tree
+                    .read(cx)
+                    .visible_rows()
+                    .iter()
+                    .any(|row| row.label == "new.rs"),
+                "VFS 删除事件应移除树行"
+            );
+        });
+
+        // 模型事件带来的排除目录（WorkspaceModel.excluded_dirs）隐藏对应树项。
+        let workspace = WorkspaceModel::new(ProjectModelSnapshot {
+            modules: vec![Module::new(
+                "app",
+                "demo_app",
+                ModuleKind::Executable,
+                vec![ContentRoot::new(
+                    root.clone(),
+                    vec![SourceRoot::main(root.clone())],
+                )],
+            )],
+            ..Default::default()
+        })
+        .with_excluded_dirs(vec![root.join("ignored")]);
+        cx.update(|cx| {
+            tree.update(cx, |tree, cx| tree.set_workspace_model(&workspace, cx));
+        });
+        cx.read(|cx| {
+            let rows = tree.read(cx).visible_rows();
+            let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+            assert!(labels.contains(&"demo_app"), "{labels:?}");
+            assert!(labels.contains(&"src"), "{labels:?}");
+            assert!(
+                !labels.contains(&"ignored") && !labels.contains(&"hidden.rs"),
+                "工作区排除目录不应出现在树中: {labels:?}"
+            );
         });
         std::fs::remove_dir_all(&root).ok();
     }

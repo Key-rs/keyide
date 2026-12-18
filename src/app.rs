@@ -298,6 +298,7 @@ fn install_project(
     let tree = cx.new(crate::file_tree::FileTreeState::new);
     let index = cx.new(crate::index_runtime::IndexRuntime::new);
     let import = cx.new(crate::project_import::ProjectImportState::new);
+    let build = cx.new(crate::build_runtime::BuildRuntime::new);
     let run = cx.new(crate::run::RunRuntime::new);
     let debug = cx.new(crate::debug::DebugRuntime::new);
     let vcs = cx.new(crate::vcs::VcsRuntime::new);
@@ -315,6 +316,7 @@ fn install_project(
             index: index.clone(),
             language: language.clone(),
             import: import.clone(),
+            build: build.clone(),
             run: run.clone(),
             debug: debug.clone(),
             vcs: vcs.clone(),
@@ -326,7 +328,7 @@ fn install_project(
     );
     if let Some(root) = root_to_scan {
         language.update(cx, |runtime, cx| {
-            runtime.set_root(Some(root.to_path_buf()), cx);
+            runtime.open_project(Some(root.to_path_buf()), &scan_project, cx);
         });
         // 索引先启动（Indexing），文件树扫描最后挂 Importing，保证打开工程时最新就绪态是导入。
         index.update(cx, |index, cx| {
@@ -335,6 +337,9 @@ fn install_project(
         tree.update(cx, |tree, cx| tree.open_folder(root, &scan_project, cx));
         import.update(cx, |import, cx| {
             import.open_project(Some(root.to_path_buf()), &scan_project, cx);
+        });
+        build.update(cx, |build, cx| {
+            build.open_project(Some(root.to_path_buf()), &scan_project, cx);
         });
         run.update(cx, |run, cx| {
             run.open_project(Some(root.to_path_buf()), &scan_project, cx);

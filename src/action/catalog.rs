@@ -225,6 +225,28 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         })
         .with_readiness(keyide_platform::readiness::ReadinessKind::Ready),
     ));
+    // INF-P1.2c：目标构建动作（命令面板 + 快捷键入口；Build 菜单组仍保留占位结构）。
+    out.push((
+        id("BuildProjectAction"),
+        Entry::live("构建项目", MENU_SEARCH, || {
+            Box::new(crate::build_actions::BuildProjectAction)
+        })
+        .with_readiness(keyide_platform::readiness::ReadinessKind::Ready),
+    ));
+    out.push((
+        id("RebuildProjectAction"),
+        Entry::live("重新构建项目", MENU_SEARCH, || {
+            Box::new(crate::build_actions::RebuildProjectAction)
+        })
+        .with_readiness(keyide_platform::readiness::ReadinessKind::Ready),
+    ));
+    out.push((
+        id("CleanProjectAction"),
+        Entry::live("清理项目", MENU_SEARCH, || {
+            Box::new(crate::build_actions::CleanProjectAction)
+        })
+        .with_readiness(keyide_platform::readiness::ReadinessKind::Ready),
+    ));
     out.push((
         id("ResetToolWindowLayout"),
         Entry::live("恢复默认布局", MENU_SEARCH, || {
@@ -354,8 +376,8 @@ mod tests {
             total
         });
         assert_eq!(
-            count, 36,
-            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + Run/Stop + Debug/单步 + RunTestsAction + ResetToolWindowLayout（三条 Activate* 自 11·4 起移出本表）"
+            count, 39,
+            "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + Run/Stop + Debug/单步 + RunTestsAction + 构建/重新构建/清理 + ResetToolWindowLayout（三条 Activate* 自 11·4 起移出本表）"
         );
         // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
         // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -390,8 +412,8 @@ mod tests {
             registry.entry_count()
         });
         assert_eq!(
-            assembled, 51,
-            "装配后该有 36 条静态 + 15 条按面板注册表现算的 Activate*"
+            assembled, 54,
+            "装配后该有 39 条静态 + 15 条按面板注册表现算的 Activate*"
         );
         cx.read(|cx| {
             assert!(

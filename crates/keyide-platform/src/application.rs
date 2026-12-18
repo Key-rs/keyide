@@ -17,7 +17,7 @@ use crate::disposer::Disposer;
 use crate::document::DocumentService;
 use crate::execution::RunManager;
 use crate::extensions::ExtensionRegistry;
-use crate::external_system::ExternalSystemService;
+use crate::external_system::{BuildService, ExternalSystemService};
 use crate::file_types::FileTypeRegistry;
 use crate::index::{IndexPathTypes, IndexService};
 use crate::language::LanguageRegistry;
@@ -316,6 +316,15 @@ impl Application {
             bus.clone(),
         );
         services.register(external_sync.clone());
+        let build_service = BuildService::new(
+            self.clone(),
+            root.clone(),
+            tasks.clone(),
+            readiness.clone(),
+            Rc::clone(&model),
+            bus.clone(),
+        );
+        services.register(build_service.clone());
         let index = IndexService::new(
             root.clone(),
             state_dir.join("index"),
@@ -360,6 +369,7 @@ impl Application {
             search,
             run_manager,
             external_sync,
+            build_service,
             tasks,
             task_group,
             extensions,
@@ -423,6 +433,7 @@ struct ProjectInner {
     search: SearchService,
     run_manager: RunManager,
     external_sync: ExternalSystemService,
+    build_service: BuildService,
     tasks: TaskService,
     task_group: TaskGroup,
     extensions: ExtensionRegistry,
@@ -491,6 +502,11 @@ impl Project {
     /// 工程级 External System 同步服务（状态机、任务、进度、取消/重试、诊断、生成/排除目录）。
     pub fn external_sync(&self) -> ExternalSystemService {
         self.inner.external_sync.clone()
+    }
+
+    /// 工程级构建服务（目标/动作/进程输出/取消/进度）。
+    pub fn build_service(&self) -> BuildService {
+        self.inner.build_service.clone()
     }
 
     /// 工程作用域任务服务：提交的任务绑定工程任务组，Project dispose 时自动取消/回收。

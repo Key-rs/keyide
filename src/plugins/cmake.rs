@@ -17,7 +17,8 @@ use keyide_platform::execution::{
     ProcessConfig, ProcessEncoding, ProcessError, ProcessService, ProcessStdio,
 };
 use keyide_platform::external_system::{
-    self, ExternalProjectSystem, ImportError, ImportRequest, ImportResult, SyncDiagnostic,
+    self, BuildAction, BuildCommand, BuildError, BuildRequest, ExternalProjectSystem, ImportError,
+    ImportRequest, ImportResult, SyncDiagnostic,
 };
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::project_model::{ProjectModelSnapshot, Sdk};
@@ -137,6 +138,41 @@ impl ExternalProjectSystem for CMakeSystem {
         progress: &ProgressReporter,
     ) -> Result<ImportResult, ImportError> {
         self.import_inner(request, cancel, progress)
+    }
+
+    fn supports_build(&self) -> bool {
+        true
+    }
+
+    fn build_command(&self, request: &BuildRequest) -> Result<BuildCommand, BuildError> {
+        let build_dir = request.build_dir();
+        let mut args = vec![
+            "--build".to_string(),
+            build_dir.to_string_lossy().into_owned(),
+        ];
+        match request.action {
+            BuildAction::Build => {
+                if let Some(target) = &request.target {
+                    args.push("--target".to_string());
+                    args.push(target.clone());
+                }
+            }
+            BuildAction::Rebuild => {
+                args.push("--clean-first".to_string());
+                if let Some(target) = &request.target {
+                    args.push("--target".to_string());
+                    args.push(target.clone());
+                }
+            }
+            BuildAction::Clean => {
+                args.push("--target".to_string());
+                args.push("clean".to_string());
+            }
+        }
+        Ok(BuildCommand::new(&self.tool)
+            .with_args(args)
+            .with_env(request.options.env.iter().cloned())
+            .with_working_directory(request.project_root.clone()))
     }
 }
 
