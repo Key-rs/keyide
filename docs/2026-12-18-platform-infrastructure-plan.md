@@ -1,7 +1,7 @@
 # keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
 
 日期：2026-12-18
-状态：施工中（`INF-P0.1`、`INF-P0.2`、`INF-P0.3`、`INF-P0.4`、`INF-P0.5a` 已完成，下一步 `INF-P0.5b` ProcessService）
+状态：施工中（`INF-P0.1`、`INF-P0.2`、`INF-P0.3`、`INF-P0.4`、`INF-P0.5a`、`INF-P0.5b` 已完成，下一步 `INF-P0.5c` Notification/Log）
 依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
 范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
 
@@ -87,7 +87,7 @@
 ### INF-P0.5 任务 / 进程 / 通知 / 日志
 
 - **P0.5a 任务与就绪（已完成）**：`Project::tasks()`/`task_group()` 提供工程作用域任务组（`TaskGroup`），`Project dispose` 自动 `dispose` 任务组取消运行/队列任务并拒绝迟到 spawn；产品文件树/导入/VCS/测试运行时/索引与假插件任务切到工程作用域。`TaskService` 支持 `TaskPriority`、`TaskGroupOptions`（优先级/`max_concurrent`/`TaskCleanupPolicy::{Retain,RemoveOnFinish,KeepLast}`）、父子组级联取消、优先级队列与并发槽位、队列任务取消、scoped 服务过滤；`CancelToken::wait` 可唤醒取消等待及时结束后台任务，handle drop 跳过完成回调但保留本地终态；完成任务记录由服务统一释放分组槽位。进度侧 `ProgressSnapshot` 增加 `cancellable`/不确定进度/`fraction`，`ProgressReporter::subscribe` 提供最新值合并节流流与 `mirror_to` 镜像（索引服务进度写入 TaskService 任务进度），`TaskService::subscribe`/`event_stream` 广播 `Queued/Started/Progress/Finished` 事件并对进度事件做 80ms 阈值节流（完成事件携带终值）；产品新增 `TaskStatusRuntime`（WorkspaceSession）消费事件流，状态栏任务区显示任务名/阶段/确定进度/可取消按钮并随 Workspace 重绘。`ReadinessTracker` 增加 `subscribe`/`event_stream`/`wait_until_ready`/`wait_until`/`allows`/`availability`；产品动作 `Entry` 支持 `with_readiness`，Run/Debug/测试动作在工程未就绪时自动禁用。完成记录：提交 `206af93`，平台测试 228 passed + 2 ignored、根包 307 passed = 535 passed。
-- **P0.5b ProcessService**：统一进程 API（启动/停止/强杀/超时/环境/工作目录/stdio/编码/事件流/退出原因），替换 LSP/DAP/Run/Test/Terminal/CMake 各自进程胶水；去除专用线程里的 sleep 轮询。
+- **P0.5b ProcessService（已完成）**：统一进程 API（启动/停止/强杀/超时/环境/工作目录/stdio/编码/事件流/退出原因），替换 LSP/DAP/Run/Test/Terminal/CMake 各自进程胶水；去除专用线程里的 sleep 轮询。平台 `execution::ProcessService` 提供 `ProcessConfig`（program/args/env/cwd/stdin/stdout/stderr/`line_events`/`ProcessEncoding::{Utf8,Latin1}`/timeout）、`ProcessStdio::{Null,Piped,Inherit}`、`ProcessHandle`（pid/stop/kill/cancel_on/wait/wait_timeout/exit/exit_reason）、`ProcessEvent::{Stdout,Stderr,Exited{code,reason}}`（`ProcessExitReason::{Exited,Stopped,Killed,Timeout,Cancelled}`）、`spawn`/`spawn_with_cancel`/`run_capture` 与原始 `ProcessIo` 管道；等待线程阻塞 `Child::wait`，超时/退出由 Condvar 通知，不做 sleep 轮询；终止覆盖进程树（Windows Job Object、Unix 进程组），`CancelToken::on_cancel` 同步回调在取消时立即终止进程并支持注销守卫。LSP/DAP 改用 `ProcessService` 原始管道并保留协议 dedicated IO 任务；Run/Terminal 改用 `spawn` 并消费带退出原因的 `Exited`；Test 命令 runner 与 CMake configure 改用 `run_capture`（取消/超时实际终止进程树，CMake 保留 `ToolMissing` 与失败输出 tail）。契约测试覆盖启动/环境/工作目录/stdout/stderr/退出码/超时/停止/强杀/取消/事件顺序/200 行大输出/UTF-8 与 Latin-1 解码/原始管道 stdin 往返/Handle Drop 清理/TaskService 取消联动，产品补 Run/Terminal 切换工程终止进程树测试。完成记录：提交 `5d21fb9`，平台测试 239 passed + 2 ignored、根包 309 passed = 548 passed，fmt/clippy/check/test 全绿。
 - **P0.5c Notification/Log**：`NotificationService`（group/severity/actions/dedupe/history/静音/测试替换）；结构化 logger/tracing、错误边界、诊断包；`debug_log` 接入统一日志。
 - 验收：关闭工程自动清理任务/语言服务器/进程；长任务可见进度/可取消；ProcessService 至少被 3 个调用方复用；通知/日志可在测试替换。
 
@@ -120,3 +120,4 @@
 | 2026-12-18 | INF-P0.4b 搜索与 contributor | 完成 | 提交 `9407821`：SearchScope + SearchService 作用域文件/文本/符号 API、统一结果/高亮/动作/取消/空态模型、SearchEverywhereContributor EP、内置 Actions/Files/Symbols/Text/Settings 与插件新类别、命令面板复用统一结果并跳转文件/选区/设置页；平台 211 + 根包 303 = 514 passed |
 | 2026-12-18 | INF-P0.4c 符号与规模 | 完成 | 提交 `1dbeae1`：LSP workspace symbols 进入符号索引（中性类型/请求转换、覆盖层合并去重、文件变更失效、产品 Running 后异步拉取与 generation 防过期）、VfsWatcher + 模型排除一致性测试、10k 磁盘与 100k 快照规模基准（ignored）；平台 215 passed + 2 ignored、根包 304 passed = 519 passed |
 | 2026-12-18 | INF-P0.5a 任务与就绪 | 完成 | 提交 `206af93`：Project 作用域任务组随 dispose 取消、TaskGroup 父子取消/优先级/并发上限/清理策略、取消唤醒与进度合并节流订阅 + 状态栏任务区/取消按钮、Readiness 订阅/等待/availability 与动作禁用门禁；平台 228 passed + 2 ignored、根包 307 passed = 535 passed |
+| 2026-12-18 | INF-P0.5b ProcessService | 完成 | 提交 `5d21fb9`：统一 `ProcessService`（启动/停止/强杀/超时/环境/工作目录/stdio/编码/事件流/退出原因、原始协议管道、同步 `run_capture`、进程树清理、`CancelToken::on_cancel` 即时取消），LSP/DAP/Run/Test/Terminal/CMake 全部迁移并移除等待线程 sleep 轮询；平台 239 passed + 2 ignored、根包 309 passed = 548 passed，fmt/clippy/check/test 全绿 |
