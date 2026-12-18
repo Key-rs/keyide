@@ -41,6 +41,8 @@ crates/keyide-platform/src/
   ├─ dialogs.rs       通用对话框契约（DialogService 队列/响应历史/事件流/回调、DialogRequest/DialogContribution/DIALOG_EP，P1.5c）
   ├─ status_bar.rs    状态栏小组件扩展（StatusBarWidget/StatusBarSide/STATUS_BAR_WIDGET_EP，P1.5c）
   ├─ tool_windows.rs  工具窗口扩展（中性 ToolWindowDescriptor/Anchor/Extensions/Mode/TOOL_WINDOW_EP，P1.5c）
+  ├─ crash.rs         崩溃上报骨架（CrashReport/CrashReporter 写 crashes/crash-*.json + 日志/通知、recent_crashes、install_panic_hook，P1.6）
+  ├─ test_support/    测试支持（feature test-support 或 cfg(test)：fixtures.rs TempProject/TempSettings/Deferred/EventRecorder/PluginHarness、fakes.rs FakeLanguageService/FakeVcs/FakeTestRunner/FakeProcessService/FakeProcess、benchmarks.rs 关键路径基准，P1.6）
   ├─ vfs.rs           FileKind/FileType、LocalFileSystem（read_dir 排序/文本校验/写入）、VFS_EVENTS 事件、VfsService（目录读取/刷新/写回发布事件）；平台唯一文件系统边界
   ├─ document.rs      Document（path/name/text/saved_text；脏标记、VFS 保存、重载）与 DocumentError
   ├─ readiness.rs     ReadinessKind/ReadinessState/ReadinessTracker/ReadinessGuard（工程级就绪栈）
