@@ -1,7 +1,7 @@
 # keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
 
 日期：2026-12-18
-状态：施工中（`INF-P0.1`、`INF-P0.2`、`INF-P0.3a` 已完成，下一步 `INF-P0.3b` FileTypeRegistry）
+状态：施工中（`INF-P0.1`、`INF-P0.2`、`INF-P0.3a`、`INF-P0.3b` 已完成，下一步 `INF-P0.3c` DocumentService）
 依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
 范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
 
@@ -72,7 +72,7 @@
 ### INF-P0.3 VFS / FileType / Document / Editor 桥
 
 - **P0.3a VFS 升级（已完成）**：新增 `VirtualFileSystem` trait、`MemoryFileSystem`（共享内存树）与 `LocalFileSystem` 双实现；`FileMetadata`/`VirtualFile`（身份/名称/元数据）；`create_dir/create_file/delete/rename/move_path/copy` 文件操作与错误分类（`AlreadyExists`/`InvalidOperation`）；`VirtualFilePointer` 随重命名/移动更新、随删除失效；`VfsService` 支持 `with_file_system`/`set_file_system` 可替换后端；统一事件 `Created/Deleted/Changed/Renamed/Refreshed`；`VfsWatcher` 递归快照 diff + `poll/poll_force` 节流扫描并发布事件。完成记录：提交 `94400ce`，平台测试 186 + 根包 293 = 479 passed。
-- **P0.3b FileTypeRegistry 与语言映射**：FileType EP（扩展名/文件名/模式、优先级、图标 id）；`LanguageRegistry` 与 FileType 双向映射；移除硬编码枚举对扩展的限制。
+- **P0.3b FileTypeRegistry 与语言映射（已完成）**：新增 `FileTypeRegistry`/`FileTypeDescriptor`/`FileTypeId`（扩展名、文件名、`*`/`?` glob 模式、优先级、图标 id）与 `FILE_TYPE_EP`（插件贡献/覆盖）；`FileType` 增加 `Custom` 变体承载自定义 id，`FileType::from_id`/`id()`；`LanguageDescriptor` 增加 `file_type_ids` 与 `with_file_type_ids`，`LanguageRegistry` 提供 `descriptor_for_file_type_id`、`language_id_for_file_type`、`file_type_ids_for_language`、`descriptor_for_path_with_file_types` 双向映射；`Application` 注册 `FileTypeRegistry` 服务，`VfsService` 的 `read_dir/refresh_dir/stat/metadata` 经注册表分类，产品 `language::descriptor_for_path`、文件树/标签图标改走注册表。完成记录：提交 `800dc18`，平台测试 192 + 根包 294 = 486 passed。
 - **P0.3c DocumentService**：按路径共享文档（多标签/窗口）、监听者/版本号/脏标记、保存/重载/外部冲突策略、编码/BOM/换行、只读/二进制/大文件阈值；全局未保存保护与退出/切换工程确认；撤销/重做所有权契约（Document vs Editor）。
 - **P0.3d 编辑会话后台化**：Tree-sitter 解析/语法更新后台可取消、按版本丢弃；LSP full/incremental 同步节流；大文件/长行保护；编辑器/语言服务通过统一 Document 事件通信。
 - 验收：外部改动自动更新树/编辑器提示；重命名/删除跨树/文档/索引一致；多标签共享脏状态；坏编码/大文件有降级；首帧不被解析阻塞。
@@ -113,3 +113,4 @@
 | 2026-12-18 | INF-P0.2b 产品设置迁移与 Configurable | 完成 | 提交 `1cf12e5`：应用/工程分层 SettingsService、产品设置 schema 迁移（运行/调试/断点/测试命令/导入选项/上次文件夹/插件禁用）、旧裸 JSON 兼容与 v2 信封、设置页事务保存与事件订阅刷新、Configurable 描述；平台 178 + 根包 292 = 470 passed |
 | 2026-12-18 | INF-P0.2c 工程状态与凭据 | 完成 | 提交 `b4b8e7e`：确定性路径→ProjectId 与 `config/projects/<id>` 状态目录、按工程布局存档、标签/最近文件/选中项会话恢复、`Project::state_dir()`、凭据存储抽象与系统/内存实现；平台 181 + 根包 293 = 474 passed |
 | 2026-12-18 | INF-P0.3a VFS 升级 | 完成 | 提交 `94400ce`：`VirtualFileSystem` trait + Local/Memory 后端、`VirtualFile`/`FileMetadata`、create/delete/rename/move/copy、`VirtualFilePointer`、统一 VFS 事件、可替换后端与节流 `VfsWatcher`；平台 186 + 根包 293 = 479 passed |
+| 2026-12-18 | INF-P0.3b FileTypeRegistry 与语言映射 | 完成 | 提交 `800dc18`：可扩展 FileType 描述符/优先级/图标/glob、`FILE_TYPE_EP`、`FileType::Custom`、VFS 经注册表分类、LanguageRegistry 双向映射、产品语言/文件树/编辑器图标接线；平台 192 + 根包 294 = 486 passed |
