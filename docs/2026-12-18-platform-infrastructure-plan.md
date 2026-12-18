@@ -1,7 +1,7 @@
 # keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
 
 日期：2026-12-18
-状态：施工中（`INF-P0.1`、`INF-P0.2`、`INF-P0.3a/b/c` 已完成，下一步 `INF-P0.3d` 编辑会话后台化）
+状态：施工中（`INF-P0.1`、`INF-P0.2`、`INF-P0.3` 已完成，下一步 `INF-P0.4a` Index/Cache 核心）
 依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
 范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
 
@@ -74,7 +74,7 @@
 - **P0.3a VFS 升级（已完成）**：新增 `VirtualFileSystem` trait、`MemoryFileSystem`（共享内存树）与 `LocalFileSystem` 双实现；`FileMetadata`/`VirtualFile`（身份/名称/元数据）；`create_dir/create_file/delete/rename/move_path/copy` 文件操作与错误分类（`AlreadyExists`/`InvalidOperation`）；`VirtualFilePointer` 随重命名/移动更新、随删除失效；`VfsService` 支持 `with_file_system`/`set_file_system` 可替换后端；统一事件 `Created/Deleted/Changed/Renamed/Refreshed`；`VfsWatcher` 递归快照 diff + `poll/poll_force` 节流扫描并发布事件。完成记录：提交 `94400ce`，平台测试 186 + 根包 293 = 479 passed。
 - **P0.3b FileTypeRegistry 与语言映射（已完成）**：新增 `FileTypeRegistry`/`FileTypeDescriptor`/`FileTypeId`（扩展名、文件名、`*`/`?` glob 模式、优先级、图标 id）与 `FILE_TYPE_EP`（插件贡献/覆盖）；`FileType` 增加 `Custom` 变体承载自定义 id，`FileType::from_id`/`id()`；`LanguageDescriptor` 增加 `file_type_ids` 与 `with_file_type_ids`，`LanguageRegistry` 提供 `descriptor_for_file_type_id`、`language_id_for_file_type`、`file_type_ids_for_language`、`descriptor_for_path_with_file_types` 双向映射；`Application` 注册 `FileTypeRegistry` 服务，`VfsService` 的 `read_dir/refresh_dir/stat/metadata` 经注册表分类，产品 `language::descriptor_for_path`、文件树/标签图标改走注册表。完成记录：提交 `800dc18`，平台测试 192 + 根包 294 = 486 passed。
 - **P0.3c DocumentService（已完成）**：`DocumentHandle = Rc<RefCell<Document>>` 按路径共享；`DocumentService` 提供 `open/get/set_text/save/force_save(save_with_policy)/reload/close/documents/unsaved_paths/has_unsaved_changes` 与 `DocumentEvent`（Opened/Changed/Saved/Reloaded/Closed + version）；`TextEncoding`（Utf8/Utf8Bom）与 `LineEnding`（Lf/CrLf/Cr）检测与回写；磁盘戳冲突检测与 `SavePolicy::{FailOnConflict, Overwrite}`；`DocumentLimits.max_file_bytes`、二进制/只读拒绝；明确撤销/重做归编辑器层、Document 只持文本/脏标记/版本/格式；`Project::documents()` 共享服务注册，产品 `EditorSession` 复用工程 DocumentService（共享句柄/事件/未保存状态），`Workspace` 打开文件夹保护同时检查全局未保存文档。完成记录：提交 `9a52ba2`，平台测试 197 + 根包 295 = 492 passed。
-- **P0.3d 编辑会话后台化**：Tree-sitter 解析/语法更新后台可取消、按版本丢弃；LSP full/incremental 同步节流；大文件/长行保护；编辑器/语言服务通过统一 Document 事件通信。
+- **P0.3d 编辑会话后台化（已完成）**：`DocumentService::event_stream()` 异步事件流；`EditorSession` 订阅统一 Document 事件，输入只写共享 Document，不再在 UI 线程同步解析/同步 LSP；Tree-sitter 解析走 `background_executor().spawn` 后台任务，新编辑替换任务即取消旧任务，结果按 Document version 丢弃陈旧项；`PlatformHighlighter` 改为动态读取共享快照不再同步解析；长文件 >1MiB/长行 >4096 字节跳过语法解析；LSP 新增 `TextDocumentSyncKind` 能力协商与 `textDocumentSync=2` 增量 `didChange`（UTF-16 diff，单次区间替换；Full 模式保留全文），编辑器侧 120ms 防抖节流。完成记录：提交 `a7585b2`，平台测试 199 + 根包 298 = 497 passed。
 - 验收：外部改动自动更新树/编辑器提示；重命名/删除跨树/文档/索引一致；多标签共享脏状态；坏编码/大文件有降级；首帧不被解析阻塞。
 
 ### INF-P0.4 索引 / 搜索 / 缓存
@@ -115,3 +115,4 @@
 | 2026-12-18 | INF-P0.3a VFS 升级 | 完成 | 提交 `94400ce`：`VirtualFileSystem` trait + Local/Memory 后端、`VirtualFile`/`FileMetadata`、create/delete/rename/move/copy、`VirtualFilePointer`、统一 VFS 事件、可替换后端与节流 `VfsWatcher`；平台 186 + 根包 293 = 479 passed |
 | 2026-12-18 | INF-P0.3b FileTypeRegistry 与语言映射 | 完成 | 提交 `800dc18`：可扩展 FileType 描述符/优先级/图标/glob、`FILE_TYPE_EP`、`FileType::Custom`、VFS 经注册表分类、LanguageRegistry 双向映射、产品语言/文件树/编辑器图标接线；平台 192 + 根包 294 = 486 passed |
 | 2026-12-18 | INF-P0.3c DocumentService | 完成 | 提交 `9a52ba2`：路径共享文档句柄、版本化文档事件、BOM/换行保持、冲突策略与强制覆盖、大文件/二进制/只读保护、全局未保存查询、`Project::documents()` 与 EditorSession/Workspace 接线；平台 197 + 根包 295 = 492 passed |
+| 2026-12-18 | INF-P0.3d 编辑会话后台化 | 完成 | 提交 `a7585b2`：DocumentEventStream 驱动语法/LSP 同步、后台 Tree-sitter + 取消/版本丢弃、高亮器动态快照、大文件/长行预算、LSP 增量同步与 120ms 防抖；平台 199 + 根包 298 = 497 passed |
