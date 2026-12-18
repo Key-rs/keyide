@@ -9,8 +9,10 @@ use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use crate::bus::{MessageBus, Topic};
+use crate::credentials::{CredentialStore, SystemCredentialStore};
 use crate::disposer::Disposer;
 use crate::extensions::ExtensionRegistry;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
@@ -21,7 +23,7 @@ use crate::settings::{SettingScope, SettingsError, SettingsService, SettingsStor
 use crate::tasks::TaskService;
 use crate::vfs::VfsService;
 
-/// 稳定的工程身份，由打开它的 Application 分配；与显示名和目录名解耦。
+/// 稳定的工程身份：同一配置根下，规范化工程根路径映射到固定 id；与显示名和目录名解耦。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ProjectId(u64);
 
@@ -62,9 +64,22 @@ struct ApplicationInner {
     settings: SettingsStore,
     settings_service: SettingsService,
     tasks: Rc<TaskService>,
+    credentials: RefCell<Arc<dyn CredentialStore>>,
     next_project_id: Cell<u64>,
     projects: RefCell<Vec<(ProjectId, Weak<ProjectInner>)>>,
     plugin_report: RefCell<Option<PluginLoadReport>>,
+}
+
+/// 规范化根路径的稳定工程身份：FNV-1a 64 位并置最高位，避免与占位工程顺序 id 冲突。
+fn stable_project_id(root: &Path) -> ProjectId {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut hash = FNV_OFFSET;
+    for byte in root.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    ProjectId(hash | (1u64 << 63))
 }
 
 impl Application {
@@ -90,6 +105,7 @@ impl Application {
                 settings,
                 settings_service,
                 tasks,
+                credentials: RefCell::new(Arc::new(SystemCredentialStore::new())),
                 next_project_id: Cell::new(1),
                 projects: RefCell::new(Vec::new()),
                 plugin_report: RefCell::new(None),
@@ -128,6 +144,16 @@ impl Application {
 
     pub fn tasks(&self) -> Rc<TaskService> {
         self.inner.tasks.clone()
+    }
+
+    /// 当前凭据存储实现（默认系统密钥库；测试/嵌入式可替换为内存实现）。
+    pub fn credential_store(&self) -> Arc<dyn CredentialStore> {
+        self.inner.credentials.borrow().clone()
+    }
+
+    /// 替换凭据存储实现；秘密不进普通 settings JSON。
+    pub fn set_credential_store(&self, store: Arc<dyn CredentialStore>) {
+        *self.inner.credentials.borrow_mut() = store;
     }
 
     /// 装载应用插件并保存最近一次装载报告（供诊断/插件管理查询）。
@@ -194,7 +220,7 @@ impl Application {
             .count()
     }
 
-    /// 打开一个工程作用域。工程状态/设置目录为 `config_dir/projects/<sanitized name>/settings`。
+    /// 打开一个占位工程作用域（无根路径）；状态/设置目录为 `config_dir/projects/<ProjectId>`。
     pub fn open_project(&self, name: impl Into<String>) -> Project {
         self.open_project_inner(name.into(), None)
     }
@@ -211,19 +237,19 @@ impl Application {
     }
 
     fn open_project_inner(&self, name: String, root: Option<PathBuf>) -> Project {
-        let id = ProjectId(self.inner.next_project_id.get());
-        self.inner.next_project_id.set(id.0 + 1);
-        let dir_name = project_dir_name(&name);
+        let id = match &root {
+            Some(root) => stable_project_id(root),
+            None => {
+                let id = ProjectId(self.inner.next_project_id.get());
+                self.inner.next_project_id.set(id.0 + 1);
+                id
+            }
+        };
+        let state_dir = self.inner.config_dir.join("projects").join(id.to_string());
         let disposer = self.inner.disposer.create_child();
         let services =
             ServiceContainer::new_child(Rc::clone(&self.inner.services), Rc::clone(&disposer));
-        let settings = SettingsStore::new(
-            self.inner
-                .config_dir
-                .join("projects")
-                .join(dir_name)
-                .join("settings"),
-        );
+        let settings = SettingsStore::new(state_dir.join("settings"));
         let bus = MessageBus::new();
         let vfs = VfsService::new(bus.clone());
         services.register(ProjectModel::new(bus.clone()));
@@ -234,6 +260,7 @@ impl Application {
             .child_with_store(SettingScope::Project, settings.clone());
         let project_inner = Rc::new(ProjectInner {
             id,
+            state_dir,
             application: self.clone(),
             name: name.clone(),
             root: root.clone(),
@@ -289,6 +316,7 @@ pub struct Project {
 
 struct ProjectInner {
     id: ProjectId,
+    state_dir: PathBuf,
     application: Application,
     name: String,
     root: Option<PathBuf>,
@@ -306,6 +334,11 @@ struct ProjectInner {
 impl Project {
     pub fn id(&self) -> ProjectId {
         self.inner.id
+    }
+
+    /// 工程状态目录：`config_dir/projects/<project-id>`（设置目录为其下 `settings/`）。
+    pub fn state_dir(&self) -> &Path {
+        &self.inner.state_dir
     }
 
     pub fn application(&self) -> &Application {
@@ -425,21 +458,6 @@ fn normalize_folder(path: &Path) -> Result<PathBuf, ProjectError> {
     Ok(canonical)
 }
 
-fn project_dir_name(name: &str) -> String {
-    let mut out = String::new();
-    for ch in name.chars() {
-        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
-            out.push(ch);
-        } else {
-            out.push('_');
-        }
-    }
-    if out.is_empty() {
-        out.push('_');
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -479,10 +497,9 @@ mod tests {
         let project = app.open_project("keyide");
         assert_eq!(project.name(), "keyide");
         assert_eq!(project.application().config_dir(), root.as_path());
-        assert_eq!(
-            project.settings().root(),
-            root.join("projects").join("keyide").join("settings")
-        );
+        let expected_state = root.join("projects").join(project.id().to_string());
+        assert_eq!(project.state_dir(), expected_state.as_path());
+        assert_eq!(project.settings().root(), expected_state.join("settings"));
         assert!(!project.is_disposed());
 
         let closed = Rc::new(Cell::new(false));
@@ -550,16 +567,62 @@ mod tests {
     }
 
     #[test]
-    fn project_directory_names_are_sanitized() {
-        let root = temp_root("names");
-        let app = Application::new(&root);
-        let project = app.open_project("../my project!");
+    fn same_name_folders_get_distinct_stable_state_directories() {
+        use crate::settings::{SettingKey, SettingScope};
+
+        let base = temp_root("stable-ids");
+        let _ = std::fs::remove_dir_all(&base);
+        let config = base.join("config");
+        let root_a = base.join("one/demo");
+        let root_b = base.join("two/demo");
+        std::fs::create_dir_all(&root_a).expect("建工程 A");
+        std::fs::create_dir_all(&root_b).expect("建工程 B");
+        let app = Application::new(&config);
+        let first = app.open_folder(&root_a).expect("打开 A");
+        let second = app.open_folder(&root_b).expect("打开 B");
+        assert_eq!(first.name(), "demo");
+        assert_eq!(second.name(), "demo");
+        assert_ne!(first.id(), second.id());
+        assert_ne!(first.state_dir(), second.state_dir());
+        assert_ne!(first.settings().root(), second.settings().root());
         assert_eq!(
-            project.settings().root(),
-            root.join("projects")
-                .join("___my_project_")
-                .join("settings")
+            first.state_dir(),
+            config.join("projects").join(first.id().to_string())
         );
+
+        let key = SettingKey::new("test.owner", "core", SettingScope::Project, String::new());
+        app.settings_service().register(&key).expect("注册");
+        first
+            .settings_service()
+            .set(&key, "first".to_owned())
+            .expect("工程 A 设置");
+        second
+            .settings_service()
+            .set(&key, "second".to_owned())
+            .expect("工程 B 设置");
+        assert_eq!(first.settings_service().get(&key).expect("A 独立"), "first");
+        assert_eq!(
+            second.settings_service().get(&key).expect("B 独立"),
+            "second"
+        );
+
+        let expected_id = first.id();
+        let expected_state = first.state_dir().to_path_buf();
+        drop(first);
+        drop(second);
+        let restarted = Application::new(&config);
+        restarted
+            .settings_service()
+            .register(&key)
+            .expect("重新注册");
+        let reopened = restarted.open_folder(&root_a).expect("重开 A");
+        assert_eq!(reopened.id(), expected_id);
+        assert_eq!(reopened.state_dir(), expected_state.as_path());
+        assert_eq!(
+            reopened.settings_service().get(&key).expect("重开读回"),
+            "first"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -727,6 +790,34 @@ mod tests {
             app.settings_service().get(&theme).expect("应用层不变"),
             "light"
         );
+    }
+
+    #[test]
+    fn credentials_can_be_swapped_for_memory_store_without_touching_settings() {
+        use crate::credentials::MemoryCredentialStore;
+
+        let root = temp_root("credentials");
+        let app = Application::new(&root);
+        let store = Arc::new(MemoryCredentialStore::new());
+        app.set_credential_store(store.clone());
+        let credentials = app.credential_store();
+        credentials
+            .set("git", "alice", "super-secret-token")
+            .expect("写入");
+        assert_eq!(
+            credentials.get("git", "alice").expect("读取"),
+            Some("super-secret-token".to_owned())
+        );
+        assert_eq!(store.len(), 1);
+        // 普通 settings 目录不应出现秘密。
+        let settings_root = root.join("settings");
+        if settings_root.exists() {
+            for entry in std::fs::read_dir(&settings_root).expect("读设置目录") {
+                let entry = entry.expect("目录项");
+                let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+                assert!(!text.contains("super-secret-token"));
+            }
+        }
     }
 
     #[test]

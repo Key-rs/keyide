@@ -10,6 +10,7 @@ use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
 use keyide_platform::external_system::ImportOptions;
 use keyide_platform::settings::{SettingKey, SettingScope, SettingsError};
 use keyide_platform::{Application, Project};
+use serde::{Deserialize, Serialize};
 
 use crate::debug::{DEBUG_ADAPTER_KEY, DEBUG_BREAKPOINTS_KEY, DebugBreakpoints};
 use crate::project_import::IMPORT_OPTIONS_KEY;
@@ -18,6 +19,18 @@ use crate::test_runtime::TEST_COMMAND_KEY;
 
 pub const SETTINGS_OWNER: &str = "core";
 pub const LAST_FOLDER_KEY: &str = "workspace.last-folder";
+pub const SESSION_TABS_KEY: &str = "session.tabs";
+pub const SESSION_RECENT_KEY: &str = "session.recent";
+pub const SESSION_SELECTED_KEY: &str = "session.selected";
+
+/// 工程会话的打开标签快照：按标签顺序保存路径，`active` 记录活动标签。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionTabs {
+    #[serde(default)]
+    pub paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub active: Option<PathBuf>,
+}
 
 pub fn run_configurations_key() -> SettingKey<RunConfigurationList> {
     SettingKey::new(
@@ -109,6 +122,33 @@ pub fn last_folder_key() -> SettingKey<Option<PathBuf>> {
     )
 }
 
+pub fn session_tabs_key() -> SettingKey<SessionTabs> {
+    SettingKey::new(
+        SESSION_TABS_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Project,
+        SessionTabs::default(),
+    )
+}
+
+pub fn session_recent_key() -> SettingKey<Vec<PathBuf>> {
+    SettingKey::new(
+        SESSION_RECENT_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Project,
+        Vec::new(),
+    )
+}
+
+pub fn session_selected_key() -> SettingKey<Option<PathBuf>> {
+    SettingKey::new(
+        SESSION_SELECTED_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Project,
+        None,
+    )
+}
+
 /// 幂等注册全部产品设置 schema；应用启动与各加载入口都可安全调用。
 pub fn register(application: &Application) -> Result<(), SettingsError> {
     let service = application.settings_service();
@@ -129,6 +169,15 @@ pub fn register(application: &Application) -> Result<(), SettingsError> {
     }
     if !service.is_registered(LAST_FOLDER_KEY) {
         service.register(&last_folder_key())?;
+    }
+    if !service.is_registered(SESSION_TABS_KEY) {
+        service.register(&session_tabs_key())?;
+    }
+    if !service.is_registered(SESSION_RECENT_KEY) {
+        service.register(&session_recent_key())?;
+    }
+    if !service.is_registered(SESSION_SELECTED_KEY) {
+        service.register(&session_selected_key())?;
     }
     Ok(())
 }
@@ -224,6 +273,41 @@ pub fn save_last_folder(application: &Application, root: &Path) -> Result<(), Se
     application
         .settings_service()
         .set(&last_folder_key(), Some(root.to_path_buf()))
+}
+
+pub fn load_session_tabs(project: &Project) -> Result<SessionTabs, SettingsError> {
+    ensure(project.application())?;
+    project.settings_service().get(&session_tabs_key())
+}
+
+pub fn load_recent_files(project: &Project) -> Result<Vec<PathBuf>, SettingsError> {
+    ensure(project.application())?;
+    project.settings_service().get(&session_recent_key())
+}
+
+pub fn save_editor_session(
+    project: &Project,
+    tabs: &SessionTabs,
+    recent: &[PathBuf],
+) -> Result<(), SettingsError> {
+    ensure(project.application())?;
+    project.settings_service().transaction(|transaction| {
+        transaction.set(&session_tabs_key(), tabs.clone())?;
+        transaction.set(&session_recent_key(), recent.to_vec())?;
+        Ok(())
+    })
+}
+
+pub fn load_selected_path(project: &Project) -> Result<Option<PathBuf>, SettingsError> {
+    ensure(project.application())?;
+    project.settings_service().get(&session_selected_key())
+}
+
+pub fn save_selected_path(project: &Project, path: Option<&Path>) -> Result<(), SettingsError> {
+    ensure(project.application())?;
+    project
+        .settings_service()
+        .set(&session_selected_key(), path.map(Path::to_path_buf))
 }
 
 #[cfg(test)]

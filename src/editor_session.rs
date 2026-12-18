@@ -102,6 +102,8 @@ pub struct EditorSession {
     next_id: u64,
     tabs: Vec<EditorTab>,
     active: Option<usize>,
+    recent_files: Vec<PathBuf>,
+    restoring_session: bool,
 }
 
 impl EditorSession {
@@ -110,7 +112,91 @@ impl EditorSession {
             next_id: 0,
             tabs: Vec::new(),
             active: None,
+            recent_files: Vec::new(),
+            restoring_session: false,
         }
+    }
+
+    #[allow(dead_code)] // 最近文件查询入口（测试/后续 Recent Files UI）。
+    pub fn recent_files(&self) -> &[PathBuf] {
+        &self.recent_files
+    }
+
+    fn remember_recent(&mut self, path: &Path) {
+        let path = path.to_path_buf();
+        self.recent_files.retain(|existing| existing != &path);
+        self.recent_files.insert(0, path);
+        self.recent_files.truncate(20);
+    }
+
+    fn session_tabs(&self) -> crate::settings_schema::SessionTabs {
+        crate::settings_schema::SessionTabs {
+            paths: self
+                .tabs
+                .iter()
+                .map(|tab| tab.document.path().to_path_buf())
+                .collect(),
+            active: self
+                .active_tab()
+                .map(|tab| tab.document.path().to_path_buf()),
+        }
+    }
+
+    /// 把打开标签、活动标签与最近文件写入工程会话状态。
+    pub fn save_session(&self, cx: &App) {
+        if self.restoring_session {
+            return;
+        }
+        let Some(project) = crate::kernel::project(cx) else {
+            return;
+        };
+        let tabs = self.session_tabs();
+        if let Err(err) =
+            crate::settings_schema::save_editor_session(project, &tabs, &self.recent_files)
+        {
+            eprintln!("keyide: 保存编辑器会话失败: {err}");
+        }
+    }
+
+    /// 从当前工程会话状态恢复打开标签与最近文件；缺失文件跳过并保留其它标签。
+    pub fn restore_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = crate::kernel::project(cx).cloned() else {
+            return;
+        };
+        let tabs = match crate::settings_schema::load_session_tabs(&project) {
+            Ok(tabs) => tabs,
+            Err(err) => {
+                eprintln!("keyide: 读取编辑器会话失败，使用空标签: {err}");
+                crate::settings_schema::SessionTabs::default()
+            }
+        };
+        let recent = crate::settings_schema::load_recent_files(&project).unwrap_or_default();
+        let vfs = project.vfs().clone();
+        self.restoring_session = true;
+        for path in &tabs.paths {
+            if !path.is_file() {
+                eprintln!("keyide: 跳过已不存在的会话文件: {}", path.display());
+                continue;
+            }
+            if let Err(err) = self.open_file(path, &vfs, window, cx) {
+                eprintln!("keyide: 恢复会话标签失败 {}: {err}", path.display());
+            }
+        }
+        if let Some(active_path) = tabs.active.as_deref()
+            && let Some(index) = self
+                .tabs
+                .iter()
+                .position(|tab| tab.document.path() == active_path)
+        {
+            self.active = Some(index);
+        }
+        self.restoring_session = false;
+        self.recent_files = recent;
+        if self.tabs.is_empty() {
+            self.active = None;
+        }
+        self.save_session(cx);
+        cx.notify();
     }
 
     pub fn tabs(&self) -> &[EditorTab] {
@@ -152,10 +238,12 @@ impl EditorSession {
     ) -> Result<(), String> {
         if let Some(index) = self.open_index(path) {
             self.active = Some(index);
+            self.remember_recent(path);
             if let Some(tab) = self.tabs.get(index) {
                 let editor = tab.editor.clone();
                 editor.update(cx, |state, cx| state.focus(window, cx));
             }
+            self.save_session(cx);
             cx.notify();
             return Ok(());
         }
@@ -266,10 +354,12 @@ impl EditorSession {
             _subscription: subscription,
         });
         self.active = Some(self.tabs.len() - 1);
+        self.remember_recent(path);
         if let Some(tab) = self.tabs.last() {
             let editor = tab.editor.clone();
             editor.update(cx, |state, cx| state.focus(window, cx));
         }
+        self.save_session(cx);
         cx.notify();
         Ok(())
     }
@@ -328,6 +418,7 @@ impl EditorSession {
     pub fn set_active(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.tabs.len() && self.active != Some(index) {
             self.active = Some(index);
+            self.save_session(cx);
             cx.notify();
         }
     }
@@ -373,6 +464,7 @@ impl EditorSession {
             Some(active) if active > index => Some(active - 1),
             Some(active) => Some(active),
         };
+        self.save_session(cx);
         cx.notify();
     }
 

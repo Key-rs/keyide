@@ -182,7 +182,7 @@ impl Workspace {
             move |_, cx| {
                 let state = dock_area.read(cx).dump(cx);
                 let layout = tool_windows::saved_snapshot(cx);
-                let config_dir = Self::config_dir(cx);
+                let config_dir = Self::state_dir(cx);
                 cx.background_executor().spawn(async move {
                     if let Err(err) = persistence::save_in(&config_dir, &state) {
                         eprintln!("keyide: 退出前保存布局失败: {err}");
@@ -206,6 +206,7 @@ impl Workspace {
         window.set_window_title(crate::product::current(cx).display_name);
 
         Self::install_layout(&dock_area, content, window, cx);
+        Self::restore_project_session(window, cx);
         // 装载布局时停靠区可能已经把焦点交给某块面板；只有窗口空着才补上根焦点。
         if window.focused(cx).is_none() {
             window.focus(&focus_handle, cx);
@@ -260,6 +261,26 @@ impl Workspace {
             .unwrap_or_else(keyide_platform::paths::config_dir)
     }
 
+    /// 工程会话状态目录：有工程时用 `config/projects/<project-id>`；无内核时退回应用配置根。
+    fn state_dir(cx: &App) -> std::path::PathBuf {
+        crate::kernel::project(cx)
+            .map(|project| project.state_dir().to_path_buf())
+            .unwrap_or_else(|| Self::config_dir(cx))
+    }
+
+    /// 从当前工程会话恢复文件树选中项与编辑器标签/最近文件。
+    fn restore_project_session(window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = crate::kernel::project(cx).cloned() else {
+            return;
+        };
+        if let Some(tree) = crate::workspace_session::tree(cx) {
+            tree.update(cx, |tree, cx| tree.restore_session(&project, cx));
+        }
+        if let Some(editor) = crate::workspace_session::editor(cx) {
+            editor.update(cx, |editor, cx| editor.restore_session(window, cx));
+        }
+    }
+
     /// 有存档就用存档，没有或坏了就退回默认布局，两种降级都要让用户看见。
     ///
     /// `content` 是默认布局算占比用的尺寸，理由见 `layout::apply_default`。
@@ -269,7 +290,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let config_dir = Self::config_dir(cx);
+        let config_dir = Self::state_dir(cx);
         let state = match persistence::load_in(&config_dir) {
             persistence::LoadOutcome::Missing => {
                 layout::apply_default(dock_area, content, window, cx);
@@ -540,7 +561,10 @@ impl Workspace {
             return;
         };
         if let Some(editor) = crate::workspace_session::editor(cx) {
-            editor.update(cx, |editor, cx| editor.clear(cx));
+            editor.update(cx, |editor, cx| {
+                editor.save_session(cx);
+                editor.clear(cx);
+            });
         }
         crate::kernel::replace_project(cx, project.clone());
         crate::app::remember_last_folder(&application, &root);
@@ -582,6 +606,10 @@ impl Workspace {
                 terminal.open_project(Some(root.clone()), cx);
             });
         }
+        // 旧标签清空后焦点可能落在已丢弃的编辑器上；先把焦点收回工作区根，
+        // 再由会话恢复决定是否聚焦新工程的标签。
+        window.focus(&self.focus_handle, cx);
+        Self::restore_project_session(window, cx);
         crate::action::state::bump(cx);
         cx.notify();
     }
@@ -763,7 +791,7 @@ impl Workspace {
                 }
                 this.last_saved = Some(state.clone());
                 this.last_saved_layout = Some(layout.clone());
-                let config_dir = Self::config_dir(cx);
+                let config_dir = Self::state_dir(cx);
                 if let Err(err) = persistence::save_in(&config_dir, &state) {
                     eprintln!("keyide: 保存布局失败: {err}");
                     window.push_notification(

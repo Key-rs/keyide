@@ -44,6 +44,96 @@ fn the_workspace_enables_the_spanning_bottom_dock(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&base).ok();
 }
 
+#[gpui_kit::test]
+fn project_session_restores_layout_state_tabs_recent_files_and_selection(cx: &mut TestAppContext) {
+    let base = std::env::temp_dir().join(format!(
+        "keyide-workspace-session-restore-{}",
+        std::process::id()
+    ));
+    if base.exists() {
+        std::fs::remove_dir_all(&base).ok();
+    }
+    let root = base.join("project");
+    let config = base.join("config");
+    std::fs::create_dir_all(&root).expect("建工程目录");
+    let readme = root.join("README.md");
+    let notes = root.join("notes.txt");
+    std::fs::write(&readme, "# demo\n").expect("写 README");
+    std::fs::write(&notes, "note\n").expect("写 notes");
+
+    let open_workspace = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装入工作区");
+        });
+        cx.run_until_parked();
+        let mut slot = None;
+        let handle: gpui_kit::AnyWindowHandle = cx
+            .open_window(size(px(1384.), px(992.)), |window, cx| {
+                let view = cx.new(|cx| Workspace::new(window, cx));
+                slot = Some(view.clone());
+                gpui_kit::base::Root::new(view, window, cx)
+            })
+            .into();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+        })
+        .expect("渲染主窗口");
+        (handle, slot.expect("Workspace 实体"))
+    };
+
+    let (handle, _view) = open_workspace(cx);
+    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    assert_eq!(
+        cx.update(|cx| Workspace::state_dir(cx)),
+        project.state_dir().to_path_buf(),
+        "布局/会话应落在工程状态目录"
+    );
+    let vfs = project.vfs().clone();
+    let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
+    cx.update_window(handle, |_, window, cx| {
+        editor.update(cx, |session, cx| {
+            session
+                .open_file(&readme, &vfs, window, cx)
+                .expect("开 README");
+            session
+                .open_file(&notes, &vfs, window, cx)
+                .expect("开 notes");
+            assert_eq!(
+                session.active_tab().map(|tab| tab.name()),
+                Some("notes.txt")
+            );
+            assert_eq!(session.recent_files()[0], notes);
+        });
+    })
+    .expect("打开标签");
+    let tree = cx.update(|cx| crate::workspace_session::tree(cx).expect("文件树"));
+    cx.update(|cx| {
+        tree.update(cx, |tree, cx| tree.select(&notes, cx));
+    });
+
+    // 模拟重启：同一配置根与同一工程根重新装配，应拿到同一 ProjectId/状态目录并恢复会话。
+    let (handle2, _view2) = open_workspace(cx);
+    cx.update_window(handle2, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .expect("渲染恢复后的窗口");
+    cx.read(|cx| {
+        let editor = crate::workspace_session::editor(cx).expect("编辑器会话");
+        let session = editor.read(cx);
+        let names: Vec<_> = session.tabs().iter().map(|tab| tab.name()).collect();
+        assert_eq!(names, ["README.md", "notes.txt"]);
+        assert_eq!(
+            session.active_tab().map(|tab| tab.name()),
+            Some("notes.txt")
+        );
+        assert_eq!(session.recent_files()[0], notes);
+        let tree = crate::workspace_session::tree(cx).expect("文件树");
+        assert_eq!(tree.read(cx).selected_path(), Some(notes.as_path()));
+    });
+    std::fs::remove_dir_all(&base).ok();
+}
+
 pub(super) fn open_fresh_workspace(
     cx: &mut TestAppContext,
     tag: &str,

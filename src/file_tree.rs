@@ -278,7 +278,35 @@ impl FileTreeState {
     pub fn select(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.selected.as_deref() != Some(path) {
             self.selected = Some(path.to_path_buf());
+            if let Some(project) = crate::kernel::project(cx)
+                && let Err(err) = crate::settings_schema::save_selected_path(project, Some(path))
+            {
+                eprintln!("keyide: 保存文件树选中项失败: {err}");
+            }
             cx.notify();
+        }
+    }
+
+    #[allow(dead_code)] // 选中项查询入口（测试/后续会话 UI）。
+    pub fn selected_path(&self) -> Option<&Path> {
+        self.selected.as_deref()
+    }
+
+    /// 恢复工程会话里保存的选中项；只接受仍位于当前工程根下的路径。
+    pub fn restore_session(&mut self, project: &Project, cx: &mut Context<Self>) {
+        match crate::settings_schema::load_selected_path(project) {
+            Ok(Some(path)) => {
+                let inside_root = self
+                    .root
+                    .as_deref()
+                    .is_none_or(|root| path.starts_with(root));
+                if inside_root && self.selected.as_deref() != Some(path.as_path()) {
+                    self.selected = Some(path);
+                    cx.notify();
+                }
+            }
+            Ok(None) => {}
+            Err(err) => eprintln!("keyide: 读取文件树选中项失败: {err}"),
         }
     }
 

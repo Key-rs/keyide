@@ -8,6 +8,7 @@
 pub mod application;
 pub mod bus;
 pub mod commands;
+pub mod credentials;
 pub mod debugger;
 pub mod diff;
 pub mod disposer;
@@ -34,6 +35,9 @@ pub use application::{
 pub use commands::{
     COMMAND_EP, CommandAvailability, CommandAvailabilityProvider, CommandContext,
     CommandContribution, CommandHandler, CommandPlace,
+};
+pub use credentials::{
+    CredentialError, CredentialStore, MemoryCredentialStore, SystemCredentialStore,
 };
 pub use debugger::{
     Breakpoint, DapClient, DapServer, DebugAdapterConfig, DebugError, DebugEvent, DebugEventStream,
