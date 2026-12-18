@@ -7,7 +7,7 @@
 mod cancel;
 mod progress;
 
-pub use cancel::{CancelFuture, CancelToken, Generation, GenerationCounter};
+pub use cancel::{CancelFuture, CancelRegistration, CancelToken, Generation, GenerationCounter};
 pub use progress::{ProgressReporter, ProgressSnapshot, ProgressUpdateStream};
 
 use std::cell::{Cell, RefCell};

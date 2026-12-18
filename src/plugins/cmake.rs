@@ -8,13 +8,14 @@ pub(crate) mod parser;
 #[cfg(test)]
 mod tests;
 
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use gpui_kit::component::dock::DockPlacement;
 
+use keyide_platform::execution::{
+    ProcessConfig, ProcessEncoding, ProcessError, ProcessService, ProcessStdio,
+};
 use keyide_platform::external_system::{
     self, ExternalProjectSystem, ImportError, ImportRequest, ImportResult,
 };
@@ -199,38 +200,40 @@ fn run_configure(
         return Err(ImportError::Cancelled);
     }
     let build_dir = request.build_dir();
-    let mut command = Command::new(tool);
-    command.args(configure_args(request, &build_dir));
-    command.envs(
-        request
-            .options
-            .env
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_str())),
-    );
-    command.stdin(Stdio::null());
-    let output = command.output().map_err(|err| {
-        if err.kind() == ErrorKind::NotFound {
-            ImportError::ToolMissing(format!("未找到 {tool}（可用 KEYIDE_CMAKE 指定）"))
-        } else {
-            ImportError::Failed(format!("无法启动 {tool}: {err}"))
+    let process_config = ProcessConfig::new(tool)
+        .with_args(configure_args(request, &build_dir))
+        .with_env(
+            request
+                .options
+                .env
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone())),
+        )
+        .with_stdin(ProcessStdio::Null)
+        .with_encoding(ProcessEncoding::Utf8);
+    let output = match ProcessService::new().run_capture(&process_config, cancel) {
+        Ok(output) => output,
+        Err(ProcessError::NotFound { .. }) => {
+            return Err(ImportError::ToolMissing(format!(
+                "未找到 {tool}（可用 KEYIDE_CMAKE 指定）"
+            )));
         }
-    })?;
-    if cancel.is_cancelled() {
-        return Err(ImportError::Cancelled);
-    }
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let text = if stderr.trim().is_empty() {
-            stdout.trim().to_string()
+        Err(ProcessError::Cancelled) => return Err(ImportError::Cancelled),
+        Err(error) => return Err(ImportError::Failed(format!("无法启动 {tool}: {error}"))),
+    };
+    if !output.success() {
+        let text = if output.stderr.trim().is_empty() {
+            output.stdout.trim().to_string()
         } else {
-            stderr.trim().to_string()
+            output.stderr.trim().to_string()
         };
         let tail = last_lines(&text, 8);
+        let status = output
+            .code
+            .map(|code| format!("退出码 {code}"))
+            .unwrap_or_else(|| "无退出码".to_string());
         return Err(ImportError::Failed(format!(
-            "{tool} 配置失败（{}）：{tail}",
-            output.status
+            "{tool} 配置失败（{status}）：{tail}"
         )));
     }
     Ok(())

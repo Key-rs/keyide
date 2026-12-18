@@ -347,7 +347,7 @@ impl TestRuntime {
         Ok(())
     }
 
-    /// 请求取消当前运行（后台阻塞命令需等其返回后检查取消令牌）。
+    /// 请求取消当前运行（命令 runner 通过 ProcessService 取消回调立即终止进程树）。
     pub fn cancel(&mut self, _cx: &mut Context<Self>) {
         if let Some(task) = &self._run_task {
             task.cancel();

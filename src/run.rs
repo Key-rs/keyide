@@ -1,15 +1,15 @@
 //! 产品运行运行时（P5）：加载工程级 `RunConfigurationList`，启动/停止真实进程并维护控制台。
 //!
 //! 控制台日志与状态都在 `RunRuntime` Entity 上；Run 面板 observe 它渲染。进程 IO 由平台
-//! `execution::spawn_process` 跑在 GPUI dedicated 任务；事件经 `ProcessEventStream` 回到前台。
+//! `execution::ProcessService` 跑在 GPUI dedicated 任务；事件经 `ProcessEventStream` 回到前台。
 
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
 use keyide_platform::execution::{
-    ConsoleBuffer, OutputStream, ProcessEvent, ProcessEventStream, ProcessHandle, RunConfiguration,
-    RunConfigurationList, spawn_process,
+    ConsoleBuffer, OutputStream, ProcessConfig, ProcessEvent, ProcessEventStream,
+    ProcessExitReason, ProcessHandle, ProcessService, RunConfiguration, RunConfigurationList,
 };
 use keyide_platform::test_runner::TestRunSummary;
 
@@ -178,15 +178,16 @@ impl RunRuntime {
             OutputStream::System,
             format!("运行 {}：{command}", effective.name),
         );
-        match spawn_process(cx.background_executor(), &effective) {
-            Ok((handle, events)) => {
+        let process_config = ProcessConfig::from(&effective);
+        match ProcessService::new().spawn(cx.background_executor(), &process_config) {
+            Ok(launch) => {
                 self.status = RunStatus::Running {
                     config_name: config.name.clone(),
-                    pid: handle.pid(),
+                    pid: launch.handle.pid(),
                 };
                 self.stop_requested = false;
-                self.handle = Some(handle);
-                self._events_task = Some(spawn_event_task(events, cx));
+                self.handle = Some(launch.handle);
+                self._events_task = Some(spawn_event_task(launch.events, cx));
                 cx.notify();
                 Ok(())
             }
@@ -224,20 +225,29 @@ impl RunRuntime {
             ProcessEvent::Stderr(line) => {
                 self.console.push_line(OutputStream::Stderr, line);
             }
-            ProcessEvent::Exited { code } => {
+            ProcessEvent::Exited { code, reason } => {
                 let config_name = match &self.status {
                     RunStatus::Running { config_name, .. } => config_name.clone(),
                     _ => String::new(),
                 };
                 self.handle = None;
-                if self.stop_requested {
+                if self.stop_requested
+                    || matches!(
+                        reason,
+                        ProcessExitReason::Stopped
+                            | ProcessExitReason::Killed
+                            | ProcessExitReason::Cancelled
+                    )
+                {
                     self.status = RunStatus::Stopped { config_name };
                     self.console.push_line(OutputStream::System, "进程已停止");
                 } else {
                     self.status = RunStatus::Exited { config_name, code };
-                    let suffix = code
-                        .map(|code| format!("进程结束 · 退出码 {code}"))
-                        .unwrap_or_else(|| "进程结束".to_string());
+                    let suffix = match (code, reason) {
+                        (_, ProcessExitReason::Timeout) => "进程结束 · 执行超时".to_string(),
+                        (Some(code), _) => format!("进程结束 · 退出码 {code}"),
+                        (None, _) => "进程结束".to_string(),
+                    };
                     self.console.push_line(OutputStream::System, suffix);
                 }
                 self.stop_requested = false;

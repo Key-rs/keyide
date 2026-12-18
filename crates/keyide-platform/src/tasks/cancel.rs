@@ -3,24 +3,39 @@
 use std::cell::Cell;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use super::TaskError;
 
+type CancelCallback = Arc<dyn Fn() + Send + Sync>;
+
 struct CancelState {
     cancelled: AtomicBool,
-    wakers: Mutex<Vec<Waker>>,
+    notify: Mutex<CancelNotify>,
+}
+
+#[derive(Default)]
+struct CancelNotify {
+    wakers: Vec<Waker>,
+    callbacks: Vec<(u64, CancelCallback)>,
 }
 
 impl Default for CancelState {
     fn default() -> Self {
         Self {
             cancelled: AtomicBool::new(false),
-            wakers: Mutex::new(Vec::new()),
+            notify: Mutex::new(CancelNotify::default()),
         }
     }
+}
+
+fn lock_notify(state: &CancelState) -> std::sync::MutexGuard<'_, CancelNotify> {
+    state
+        .notify
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
 }
 
 /// 协作式取消令牌；可克隆进后台闭包，并可 `wait().await` 及时唤醒等待方。
@@ -46,12 +61,44 @@ impl CancelToken {
         if self.state.cancelled.swap(true, Ordering::SeqCst) {
             return;
         }
-        let wakers = match self.state.wakers.lock() {
-            Ok(mut wakers) => std::mem::take(&mut *wakers),
-            Err(_) => Vec::new(),
+        let (wakers, callbacks) = {
+            let mut notify = lock_notify(&self.state);
+            (
+                std::mem::take(&mut notify.wakers),
+                std::mem::take(&mut notify.callbacks),
+            )
         };
         for waker in wakers {
             waker.wake();
+        }
+        for (_, callback) in callbacks {
+            callback();
+        }
+    }
+
+    /// 注册同步取消回调：`cancel()` 时立即调用；注册时若已取消则立刻调用。
+    ///
+    /// 返回的 [`CancelRegistration`] 在 Drop 时注销回调，供进程等需要即时终止的资源持有。
+    pub fn on_cancel<F>(&self, callback: F) -> CancelRegistration
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let callback: CancelCallback = Arc::new(callback);
+        let mut notify = lock_notify(&self.state);
+        if self.state.cancelled.load(Ordering::SeqCst) {
+            drop(notify);
+            callback();
+            return CancelRegistration {
+                state: Arc::clone(&self.state),
+                id: None,
+            };
+        }
+        notify.callbacks.push((id, callback));
+        CancelRegistration {
+            state: Arc::clone(&self.state),
+            id: Some(id),
         }
     }
 
@@ -76,6 +123,24 @@ impl CancelToken {
     }
 }
 
+/// [`CancelToken::on_cancel`] 返回的注销守卫。
+pub struct CancelRegistration {
+    state: Arc<CancelState>,
+    id: Option<u64>,
+}
+
+impl Drop for CancelRegistration {
+    fn drop(&mut self) {
+        let Some(id) = self.id.take() else {
+            return;
+        };
+        let mut notify = lock_notify(&self.state);
+        notify
+            .callbacks
+            .retain(|(callback_id, _)| *callback_id != id);
+    }
+}
+
 /// [`CancelToken::wait`] 返回的 Future。
 pub struct CancelFuture {
     state: Arc<CancelState>,
@@ -85,14 +150,11 @@ impl Future for CancelFuture {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut wakers = match self.state.wakers.lock() {
-            Ok(wakers) => wakers,
-            Err(_) => return Poll::Ready(()),
-        };
+        let mut notify = lock_notify(&self.state);
         if self.state.cancelled.load(Ordering::Acquire) {
             return Poll::Ready(());
         }
-        wakers.push(cx.waker().clone());
+        notify.wakers.push(cx.waker().clone());
         Poll::Pending
     }
 }
@@ -156,6 +218,38 @@ mod tests {
         clone.cancel();
         assert!(token.is_cancelled());
         assert_eq!(token.check(), Err(TaskError::Cancelled));
+    }
+
+    #[test]
+    fn on_cancel_callbacks_fire_once_and_deregister_on_drop() {
+        let token = CancelToken::new();
+        let fired = Arc::new(AtomicBool::new(false));
+        let fired_clone = Arc::clone(&fired);
+        let registration = token.on_cancel(move || {
+            fired_clone.store(true, Ordering::SeqCst);
+        });
+        token.cancel();
+        assert!(fired.load(Ordering::SeqCst));
+        token.cancel();
+        drop(registration);
+
+        let dropped = Arc::new(AtomicBool::new(false));
+        let dropped_clone = Arc::clone(&dropped);
+        let dropped_token = CancelToken::new();
+        let registration = dropped_token.on_cancel(move || {
+            dropped_clone.store(true, Ordering::SeqCst);
+        });
+        drop(registration);
+        dropped_token.cancel();
+        assert!(!dropped.load(Ordering::SeqCst));
+        let already = CancelToken::new();
+        already.cancel();
+        let immediate = Arc::new(AtomicBool::new(false));
+        let immediate_clone = Arc::clone(&immediate);
+        let _registration = already.on_cancel(move || {
+            immediate_clone.store(true, Ordering::SeqCst);
+        });
+        assert!(immediate.load(Ordering::SeqCst));
     }
 
     #[test]

@@ -1,19 +1,20 @@
-//! DAP 适配器进程：spawn 子进程，stdin/stdout/stderr 阻塞 IO 走 GPUI dedicated 任务。
+//! DAP 适配器进程：统一走 ProcessService 启动/等待/终止，协议 stdio 走 GPUI dedicated 任务。
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
+use std::time::Duration;
 
 use gpui_kit::{BackgroundExecutor, Task};
 use serde_json::Value;
 
 use super::client::{DapClient, DebugEventStream};
 use super::types::{DebugAdapterConfig, DebugError};
+use crate::execution::{ProcessConfig, ProcessHandle, ProcessService, ProcessStdio};
 use crate::json_transport::{read_message, write_message};
 
 pub struct DapServer {
-    child: Option<Child>,
+    process: Option<ProcessHandle>,
     client: DapClient,
     _writer: Task<()>,
     _reader: Task<()>,
@@ -26,43 +27,40 @@ impl DapServer {
         config: &DebugAdapterConfig,
         root: Option<PathBuf>,
     ) -> Result<(Self, DapClient, DebugEventStream), DebugError> {
-        let mut command = Command::new(&config.command);
-        command
-            .args(&config.args)
-            .envs(
+        let mut process_config = ProcessConfig::new(&config.command)
+            .with_args(config.args.clone())
+            .with_env(
                 config
                     .env
                     .iter()
-                    .map(|(key, value)| (key.as_str(), value.as_str())),
+                    .map(|(key, value)| (key.clone(), value.clone())),
             )
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if let Some(root) = root {
-            command.current_dir(root);
+            .with_stdin(ProcessStdio::Piped)
+            .with_stdout(ProcessStdio::Piped)
+            .with_stderr(ProcessStdio::Piped)
+            .with_line_events(false);
+        if let Some(root) = &root {
+            process_config = process_config.with_working_directory(root.clone());
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut child = command.spawn().map_err(|error| DebugError::Spawn {
-            command: config.command.clone(),
-            message: error.to_string(),
-        })?;
-        let stdin = child.stdin.take().ok_or_else(|| DebugError::Spawn {
+        let mut launch = ProcessService::new()
+            .spawn(executor, &process_config)
+            .map_err(|error| DebugError::Spawn {
+                command: config.command.clone(),
+                message: error.to_string(),
+            })?;
+        let stdin = launch.io.stdin.take().ok_or_else(|| DebugError::Spawn {
             command: config.command.clone(),
             message: "子进程缺少 stdin".into(),
         })?;
-        let stdout = child.stdout.take().ok_or_else(|| DebugError::Spawn {
+        let stdout = launch.io.stdout.take().ok_or_else(|| DebugError::Spawn {
             command: config.command.clone(),
             message: "子进程缺少 stdout".into(),
         })?;
-        let stderr = child.stderr.take().ok_or_else(|| DebugError::Spawn {
+        let stderr = launch.io.stderr.take().ok_or_else(|| DebugError::Spawn {
             command: config.command.clone(),
             message: "子进程缺少 stderr".into(),
         })?;
+        let process = launch.handle;
 
         let (outgoing_tx, outgoing_rx) = mpsc::channel::<Value>();
         let (client, events) = DapClient::new(outgoing_tx);
@@ -106,7 +104,7 @@ impl DapServer {
 
         Ok((
             Self {
-                child: Some(child),
+                process: Some(process),
                 client: client.clone(),
                 _writer: writer,
                 _reader: reader,
@@ -122,9 +120,9 @@ impl DapServer {
     }
 
     pub fn kill(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(process) = self.process.take() {
+            process.kill();
+            let _ = process.wait_timeout(Duration::from_millis(500));
         }
     }
 }

@@ -1,14 +1,14 @@
 //! 产品终端运行时（P6.4）：行模式命令会话。
 //!
 //! 不是完整交互式 PTY：每行命令经系统 shell 启动一个真实子进程，stdout/stderr/退出码复用平台
-//! `execution::spawn_process` 与 `ConsoleBuffer`；`cd`/`clear`/`cls` 在会话内处理。
+//! `execution::ProcessService` 与 `ConsoleBuffer`；`cd`/`clear`/`cls` 在会话内处理。
 
 use std::path::{Component, Path, PathBuf};
 
 use gpui_kit::{Context, Task};
 use keyide_platform::execution::{
-    ConsoleBuffer, OutputStream, ProcessEvent, ProcessEventStream, ProcessHandle, RunConfiguration,
-    spawn_process,
+    ConsoleBuffer, OutputStream, ProcessConfig, ProcessEvent, ProcessEventStream,
+    ProcessExitReason, ProcessHandle, ProcessService, RunConfiguration,
 };
 use keyide_platform::vfs::LocalFileSystem;
 
@@ -127,16 +127,17 @@ impl TerminalRuntime {
             return Err(message);
         };
         let config = shell_command(line, &cwd);
-        match spawn_process(cx.background_executor(), &config) {
-            Ok((handle, events)) => {
-                let pid = handle.pid();
+        let process_config = ProcessConfig::from(&config);
+        match ProcessService::new().spawn(cx.background_executor(), &process_config) {
+            Ok(launch) => {
+                let pid = launch.handle.pid();
                 self.status = TerminalStatus::Running {
                     command: line.to_string(),
                     pid,
                 };
                 self.stop_requested = false;
-                self.handle = Some(handle);
-                self._events_task = Some(spawn_event_task(events, cx));
+                self.handle = Some(launch.handle);
+                self._events_task = Some(spawn_event_task(launch.events, cx));
                 cx.notify();
                 Ok(())
             }
@@ -221,20 +222,29 @@ impl TerminalRuntime {
             ProcessEvent::Stderr(line) => {
                 self.console.push_line(OutputStream::Stderr, line);
             }
-            ProcessEvent::Exited { code } => {
+            ProcessEvent::Exited { code, reason } => {
                 let command = match &self.status {
                     TerminalStatus::Running { command, .. } => command.clone(),
                     _ => String::new(),
                 };
                 self.handle = None;
-                if self.stop_requested {
+                if self.stop_requested
+                    || matches!(
+                        reason,
+                        ProcessExitReason::Stopped
+                            | ProcessExitReason::Killed
+                            | ProcessExitReason::Cancelled
+                    )
+                {
                     self.status = TerminalStatus::Stopped { command };
                     self.console.push_line(OutputStream::System, "命令已停止");
                 } else {
                     self.status = TerminalStatus::Exited { command, code };
-                    let suffix = code
-                        .map(|code| format!("命令结束 · 退出码 {code}"))
-                        .unwrap_or_else(|| "命令结束 · 无退出码".to_string());
+                    let suffix = match (code, reason) {
+                        (_, ProcessExitReason::Timeout) => "命令结束 · 执行超时".to_string(),
+                        (Some(code), _) => format!("命令结束 · 退出码 {code}"),
+                        (None, _) => "命令结束 · 无退出码".to_string(),
+                    };
                     self.console.push_line(OutputStream::System, suffix);
                 }
                 self.stop_requested = false;

@@ -125,7 +125,13 @@ fn process_events_update_console_and_exited_or_stopped_status(cx: &mut TestAppCo
             assert_eq!(runtime.console().lines()[2].stream, OutputStream::Stderr);
             assert_eq!(runtime.console().lines()[2].text, "warn");
 
-            runtime.test_process_event(ProcessEvent::Exited { code: Some(0) }, cx);
+            runtime.test_process_event(
+                ProcessEvent::Exited {
+                    code: Some(0),
+                    reason: ProcessExitReason::Exited,
+                },
+                cx,
+            );
             assert_eq!(
                 runtime.status(),
                 &TerminalStatus::Exited {
@@ -139,7 +145,13 @@ fn process_events_update_console_and_exited_or_stopped_status(cx: &mut TestAppCo
             runtime.test_begin_command("long-task", 8, cx);
             runtime.stop(cx);
             assert!(runtime.console().text().contains("正在停止命令…"));
-            runtime.test_process_event(ProcessEvent::Exited { code: None }, cx);
+            runtime.test_process_event(
+                ProcessEvent::Exited {
+                    code: None,
+                    reason: ProcessExitReason::Killed,
+                },
+                cx,
+            );
             assert_eq!(
                 runtime.status(),
                 &TerminalStatus::Stopped {
@@ -159,6 +171,35 @@ fn process_events_update_console_and_exited_or_stopped_status(cx: &mut TestAppCo
             assert_eq!(runtime.console().len(), 1);
         });
     });
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::remove_dir_all(&other).ok();
+}
+
+#[gpui_kit::test]
+fn switching_project_terminates_running_shell_tree(cx: &mut TestAppContext) {
+    let root = temp_root("cleanup");
+    let other = temp_root("cleanup-other");
+    let marker = root.join("still-alive.txt");
+    let runtime = cx.update(|cx| cx.new(TerminalRuntime::new));
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.open_project(Some(root.clone()), cx);
+            runtime.console.clear();
+            #[cfg(windows)]
+            let command = "ping -n 30 127.0.0.1 > nul & echo alive > still-alive.txt";
+            #[cfg(not(windows))]
+            let command = "sleep 30; echo alive > still-alive.txt";
+            runtime.submit(command, cx).expect("启动长命令");
+            assert!(runtime.is_running());
+            runtime.open_project(Some(other.clone()), cx);
+            assert_eq!(runtime.status(), &TerminalStatus::Idle);
+        });
+    });
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    assert!(
+        !marker.exists(),
+        "切换工程后旧 shell 进程树不应继续执行并写入文件"
+    );
     std::fs::remove_dir_all(&root).ok();
     std::fs::remove_dir_all(&other).ok();
 }

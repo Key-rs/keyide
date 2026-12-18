@@ -57,8 +57,10 @@ pub use document::{
     TextEncoding,
 };
 pub use execution::{
-    ConsoleBuffer, ConsoleLine, OutputStream, ProcessError, ProcessEvent, ProcessEventStream,
-    ProcessHandle, RunConfiguration, RunConfigurationList, spawn_process,
+    ConsoleBuffer, ConsoleLine, OutputStream, ProcessConfig, ProcessEncoding, ProcessError,
+    ProcessEvent, ProcessEventStream, ProcessExit, ProcessExitReason, ProcessHandle, ProcessIo,
+    ProcessLaunch, ProcessOutput, ProcessService, ProcessStdio, RunConfiguration,
+    RunConfigurationList, spawn_process,
 };
 pub use extensions::{
     ExtensionArea, ExtensionEntry, ExtensionError, ExtensionPoint, ExtensionPointDescriptor,
@@ -101,10 +103,10 @@ pub use settings::{
     SettingsStore, SettingsSubscription, SettingsTransaction,
 };
 pub use tasks::{
-    CancelFuture, CancelToken, Generation, GenerationCounter, ProgressReporter, ProgressSnapshot,
-    ProgressUpdateStream, TaskCleanupPolicy, TaskError, TaskEvent, TaskEventKind, TaskEventStream,
-    TaskGroup, TaskGroupId, TaskGroupOptions, TaskHandle, TaskId, TaskInfo, TaskOutcome,
-    TaskPriority, TaskService, TaskStatus, TaskSubscription,
+    CancelFuture, CancelRegistration, CancelToken, Generation, GenerationCounter, ProgressReporter,
+    ProgressSnapshot, ProgressUpdateStream, TaskCleanupPolicy, TaskError, TaskEvent, TaskEventKind,
+    TaskEventStream, TaskGroup, TaskGroupId, TaskGroupOptions, TaskHandle, TaskId, TaskInfo,
+    TaskOutcome, TaskPriority, TaskService, TaskStatus, TaskSubscription,
 };
 pub use test_runner::{
     TEST_RUNNER_EP, TestCase, TestEvent, TestEventSink, TestEventStream, TestResult, TestRunError,

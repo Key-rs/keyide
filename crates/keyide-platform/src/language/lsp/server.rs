@@ -5,11 +5,12 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
+use std::time::Duration;
 
 use gpui_kit::{BackgroundExecutor, Task};
 
+use crate::execution::{ProcessConfig, ProcessHandle, ProcessService, ProcessStdio};
 use crate::language::descriptor::LanguageServerConfig;
 use crate::language::lsp::client::LspClient;
 use crate::language::lsp::protocol::{read_message, write_message};
@@ -19,7 +20,7 @@ use crate::language::types::{LanguageError, LanguageEventStream};
 /// 一个运行中的语言服务器进程及其 IO 任务。Drop 时结束进程并取消 IO 任务。
 pub struct LspServer {
     client: LspClient,
-    child: Option<Child>,
+    process: Option<ProcessHandle>,
     _reader: Option<Task<()>>,
     _writer: Option<Task<()>>,
     _stderr: Option<Task<()>>,
@@ -33,39 +34,44 @@ impl LspServer {
         config: &LanguageServerConfig,
         root: Option<PathBuf>,
     ) -> Result<(Self, LspLanguageService, LanguageEventStream), LanguageError> {
-        let mut command = Command::new(&config.command);
-        command
-            .args(&config.args)
-            .envs(config.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut child = command.spawn().map_err(|err| LanguageError::Unavailable {
-            language: language_id.to_string(),
-            reason: format!("无法启动 `{}`: {err}", config.command),
-        })?;
         let unavailable = |reason: String| LanguageError::Unavailable {
             language: language_id.to_string(),
             reason,
         };
-        let stdin = child
+        let mut process_config = ProcessConfig::new(&config.command)
+            .with_args(config.args.clone())
+            .with_env(
+                config
+                    .env
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone())),
+            )
+            .with_stdin(ProcessStdio::Piped)
+            .with_stdout(ProcessStdio::Piped)
+            .with_stderr(ProcessStdio::Piped)
+            .with_line_events(false);
+        if let Some(root) = &root {
+            process_config = process_config.with_working_directory(root.clone());
+        }
+        let mut launch = ProcessService::new()
+            .spawn(executor, &process_config)
+            .map_err(|error| unavailable(error.to_string()))?;
+        let stdin = launch
+            .io
             .stdin
             .take()
             .ok_or_else(|| unavailable("子进程缺少 stdin".into()))?;
-        let stdout = child
+        let stdout = launch
+            .io
             .stdout
             .take()
             .ok_or_else(|| unavailable("子进程缺少 stdout".into()))?;
-        let stderr = child
+        let stderr = launch
+            .io
             .stderr
             .take()
             .ok_or_else(|| unavailable("子进程缺少 stderr".into()))?;
+        let process = launch.handle;
 
         let (outgoing_tx, outgoing_rx) = mpsc::channel();
         let (client, events) = LspClient::new(language_id, root, outgoing_tx);
@@ -114,7 +120,7 @@ impl LspServer {
         Ok((
             Self {
                 client,
-                child: Some(child),
+                process: Some(process),
                 _reader: Some(reader),
                 _writer: Some(writer),
                 _stderr: Some(stderr_task),
@@ -132,12 +138,13 @@ impl LspServer {
         self.client.logs()
     }
 
-    /// 优雅关停：发 `exit`、结束子进程并等待；可重复调用。
+    /// 优雅关停：发 `exit`、结束子进程并等待退出通知；可重复调用。
     pub fn shutdown(&mut self) {
         self.client.begin_shutdown();
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(process) = self.process.take() {
+            process.stop();
+            let _ = process.wait_timeout(Duration::from_millis(500));
+            process.kill();
         }
         self._reader.take();
         self._writer.take();

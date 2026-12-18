@@ -1,10 +1,11 @@
 //! 可配置的命令测试 runner（P6.1）：真实启动项目设置 `test.command` 指定的测试命令。
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
-use keyide_platform::execution::RunConfiguration;
+use keyide_platform::execution::{
+    ProcessConfig, ProcessEncoding, ProcessError, ProcessService, ProcessStdio, RunConfiguration,
+};
 use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use keyide_platform::test_runner::{
     TestCase, TestEvent, TestEventSink, TestResult, TestRunError, TestRunSummary, TestRunner,
@@ -92,35 +93,35 @@ impl TestRunner for CommandTestRunner {
             case_id: case.id.clone(),
         });
 
-        let mut command = Command::new(&self.config.program);
-        command.args(&self.config.args);
-        command.current_dir(self.working_directory(project_root));
-        for (key, value) in &self.config.env {
-            command.env(key, value);
-        }
+        let process_config = ProcessConfig::new(&self.config.program)
+            .with_args(self.config.args.clone())
+            .with_env(
+                self.config
+                    .env
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone())),
+            )
+            .with_working_directory(self.working_directory(project_root))
+            .with_stdin(ProcessStdio::Null)
+            .with_encoding(ProcessEncoding::Utf8);
 
         let started = Instant::now();
-        let result = match command.output() {
+        let result = match ProcessService::new().run_capture(&process_config, cancel) {
             Ok(output) => {
                 let duration_ms = started.elapsed().as_millis() as u64;
-                let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-                let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-                let mut text = stdout;
-                if !stderr.is_empty() {
+                let success = output.success();
+                let mut text = output.stdout;
+                if !output.stderr.is_empty() {
                     if !text.is_empty() && !text.ends_with('\n') {
                         text.push('\n');
                     }
-                    text.push_str(&stderr);
+                    text.push_str(&output.stderr);
                 }
-                if cancel.is_cancelled() {
-                    return Err(TestRunError::Cancelled);
-                }
-                let status = if output.status.success() {
+                let status = if success {
                     TestStatus::Passed
                 } else {
                     let code = output
-                        .status
-                        .code()
+                        .code
                         .map(|code| code.to_string())
                         .unwrap_or_else(|| "未知".to_string());
                     TestStatus::Failed {
@@ -134,6 +135,7 @@ impl TestRunner for CommandTestRunner {
                     output: text,
                 }
             }
+            Err(ProcessError::Cancelled) => return Err(TestRunError::Cancelled),
             Err(error) => TestResult {
                 case_id: case.id.clone(),
                 status: TestStatus::Failed {

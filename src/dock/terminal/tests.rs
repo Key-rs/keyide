@@ -74,7 +74,13 @@ fn terminal_panel_renders_events_and_stop_button(cx: &mut TestAppContext) {
         );
 
         runtime.update(cx, |runtime, cx| {
-            runtime.test_process_event(ProcessEvent::Exited { code: None }, cx);
+            runtime.test_process_event(
+                ProcessEvent::Exited {
+                    code: None,
+                    reason: keyide_platform::execution::ProcessExitReason::Killed,
+                },
+                cx,
+            );
         });
         window.render_frame(cx);
         let status = window
