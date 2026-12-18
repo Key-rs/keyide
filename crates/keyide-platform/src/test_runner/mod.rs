@@ -6,14 +6,15 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures::channel::mpsc;
 
-use crate::application::Application;
-use crate::extensions::{ExtensionArea, ExtensionPoint};
+use crate::application::{Application, Project};
+use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
 use crate::tasks::{CancelToken, ProgressReporter};
 
@@ -47,6 +48,8 @@ pub struct TestSuite {
     pub id: String,
     pub name: String,
     pub cases: Vec<TestCase>,
+    /// 嵌套子套件（供支持树形发现的 runner 使用；空时保持平面套件）。
+    pub suites: Vec<TestSuite>,
 }
 
 impl TestSuite {
@@ -55,7 +58,13 @@ impl TestSuite {
             id: id.into(),
             name: name.into(),
             cases,
+            suites: Vec::new(),
         }
+    }
+
+    pub fn with_suites(mut self, suites: impl IntoIterator<Item = TestSuite>) -> Self {
+        self.suites = suites.into_iter().collect();
+        self
     }
 }
 
@@ -126,8 +135,134 @@ impl TestRunSummary {
         }
     }
 
+    pub fn merge(&mut self, other: &Self) {
+        self.total += other.total;
+        self.passed += other.passed;
+        self.failed += other.failed;
+        self.skipped += other.skipped;
+        self.cancelled += other.cancelled;
+    }
+
     pub fn succeeded(&self) -> bool {
         self.failed == 0 && self.cancelled == 0
+    }
+}
+
+/// 测试运行器能力声明；产品可据此展示/选择树形报告、并发或过滤能力。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TestRunnerCapabilities {
+    pub parallel: bool,
+    pub filtering: bool,
+    pub tree_suites: bool,
+    pub cancellation: bool,
+}
+
+impl Default for TestRunnerCapabilities {
+    fn default() -> Self {
+        Self {
+            parallel: false,
+            filtering: false,
+            tree_suites: false,
+            cancellation: true,
+        }
+    }
+}
+
+/// 单个用例的树形报告项：发现元数据 + 可选执行结果。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestCaseReport {
+    pub case: TestCase,
+    pub result: Option<TestResult>,
+}
+
+/// 套件树形报告节点：自身用例、子套件与聚合汇总。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestSuiteReport {
+    pub suite_id: String,
+    pub name: String,
+    pub cases: Vec<TestCaseReport>,
+    pub suites: Vec<TestSuiteReport>,
+    pub summary: TestRunSummary,
+}
+
+/// 一次测试运行的完整树形报告。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TestRunReport {
+    pub suites: Vec<TestSuiteReport>,
+    pub summary: TestRunSummary,
+}
+
+impl TestRunReport {
+    /// 由发现的套件树与用例结果构建树形报告；按用例 id 匹配结果，汇总各层节点。
+    pub fn build(suites: &[TestSuite], results: &[TestResult]) -> Self {
+        let mut remaining: HashMap<String, VecDeque<TestResult>> = HashMap::new();
+        for result in results {
+            remaining
+                .entry(result.case_id.clone())
+                .or_default()
+                .push_back(result.clone());
+        }
+        let mut summary = TestRunSummary::default();
+        let mut reports = Vec::with_capacity(suites.len());
+        for suite in suites {
+            let report = build_suite_report(suite, &mut remaining);
+            summary.merge(&report.summary);
+            reports.push(report);
+        }
+        Self {
+            suites: reports,
+            summary,
+        }
+    }
+
+    /// 全部已执行用例结果（深度优先、与套件呈现顺序一致）。
+    pub fn results(&self) -> Vec<TestResult> {
+        fn collect(suite: &TestSuiteReport, out: &mut Vec<TestResult>) {
+            for case in &suite.cases {
+                if let Some(result) = &case.result {
+                    out.push(result.clone());
+                }
+            }
+            for child in &suite.suites {
+                collect(child, out);
+            }
+        }
+        let mut out = Vec::new();
+        for suite in &self.suites {
+            collect(suite, &mut out);
+        }
+        out
+    }
+}
+
+fn build_suite_report(
+    suite: &TestSuite,
+    remaining: &mut HashMap<String, VecDeque<TestResult>>,
+) -> TestSuiteReport {
+    let mut summary = TestRunSummary::default();
+    let mut cases = Vec::with_capacity(suite.cases.len());
+    for case in &suite.cases {
+        let result = remaining.get_mut(&case.id).and_then(VecDeque::pop_front);
+        if let Some(result) = &result {
+            summary.record(&result.status);
+        }
+        cases.push(TestCaseReport {
+            case: case.clone(),
+            result,
+        });
+    }
+    let mut child_reports = Vec::with_capacity(suite.suites.len());
+    for child in &suite.suites {
+        let report = build_suite_report(child, remaining);
+        summary.merge(&report.summary);
+        child_reports.push(report);
+    }
+    TestSuiteReport {
+        suite_id: suite.id.clone(),
+        name: suite.name.clone(),
+        cases,
+        suites: child_reports,
+        summary,
     }
 }
 
@@ -163,6 +298,9 @@ impl std::error::Error for TestRunError {}
 pub trait TestRunner: Send + Sync {
     fn id(&self) -> &'static str;
     fn display_name(&self) -> &'static str;
+    fn capabilities(&self) -> TestRunnerCapabilities {
+        TestRunnerCapabilities::default()
+    }
     fn discover(
         &self,
         project_root: &Path,
@@ -180,6 +318,35 @@ pub trait TestRunner: Send + Sync {
 
 pub const TEST_RUNNER_EP: ExtensionPoint<TestRunnerContribution> =
     ExtensionPoint::new("keyide.testRunner", ExtensionArea::Application);
+pub const TEST_RUNNER_PROVIDER_EP: ExtensionPoint<TestRunnerProviderContribution> =
+    ExtensionPoint::new("keyide.testRunnerProvider", ExtensionArea::Application);
+
+/// 测试运行器提供者：按当前工程动态创建 runner（例如项目设置驱动的命令测试）。
+pub trait TestRunnerProvider: Send + Sync {
+    fn id(&self) -> &'static str;
+    fn display_name(&self) -> &'static str;
+    fn runners(&self, project: &Project) -> Vec<Arc<dyn TestRunner>>;
+}
+
+#[derive(Clone)]
+pub struct TestRunnerProviderContribution {
+    provider: Arc<dyn TestRunnerProvider>,
+}
+
+impl TestRunnerProviderContribution {
+    pub fn new(provider: Arc<dyn TestRunnerProvider>) -> Self {
+        Self { provider }
+    }
+
+    pub fn provider(&self) -> Arc<dyn TestRunnerProvider> {
+        self.provider.clone()
+    }
+}
+
+pub fn declare_extensions(application: &Application) -> Result<(), ExtensionError> {
+    application.extensions().declare(&TEST_RUNNER_EP)?;
+    application.extensions().declare(&TEST_RUNNER_PROVIDER_EP)
+}
 
 #[derive(Clone)]
 pub struct TestRunnerContribution {
@@ -200,6 +367,18 @@ pub fn contribute(host: &mut PluginHost<'_>, order: i32, runner: Arc<dyn TestRun
     host.register_extension(&TEST_RUNNER_EP, order, TestRunnerContribution::new(runner));
 }
 
+pub fn contribute_provider(
+    host: &mut PluginHost<'_>,
+    order: i32,
+    provider: Arc<dyn TestRunnerProvider>,
+) {
+    host.register_extension(
+        &TEST_RUNNER_PROVIDER_EP,
+        order,
+        TestRunnerProviderContribution::new(provider),
+    );
+}
+
 pub fn runners(application: &Application) -> Vec<Arc<dyn TestRunner>> {
     application
         .extensions()
@@ -207,6 +386,19 @@ pub fn runners(application: &Application) -> Vec<Arc<dyn TestRunner>> {
         .into_iter()
         .map(|entry| entry.value.runner())
         .collect()
+}
+
+/// 汇总提供者按工程生成的 runner 与直接 `TEST_RUNNER_EP` 贡献。
+pub fn runners_for_project(
+    application: &Application,
+    project: &Project,
+) -> Vec<Arc<dyn TestRunner>> {
+    let mut out = Vec::new();
+    for entry in application.extensions().items(&TEST_RUNNER_PROVIDER_EP) {
+        out.extend(entry.value.provider().runners(project));
+    }
+    out.extend(runners(application));
+    out
 }
 
 /// 把测试事件转成可从前台消费的异步流（产品把 `TestEventSink` 接到发送端即可）。

@@ -41,6 +41,12 @@ pub fn full_registry() -> crate::plugin::Registry {
     app.extensions()
         .declare(&keyide_platform::vcs::VCS_EP)
         .expect("声明 VCS 扩展点");
+    app.extensions()
+        .declare(&keyide_platform::debugger::DEBUG_ADAPTER_EP)
+        .expect("声明调试适配器扩展点");
+    app.extensions()
+        .declare(&keyide_platform::test_runner::TEST_RUNNER_PROVIDER_EP)
+        .expect("声明测试运行器提供者扩展点");
     let report = app.load_plugins(BUILTIN_PLUGINS);
     assert!(
         report.failures.is_empty(),

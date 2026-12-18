@@ -5,7 +5,9 @@ use gpui_kit::TestAppContext;
 use keyide_platform::execution::RunConfiguration;
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::tasks::{CancelToken, ProgressReporter};
-use keyide_platform::test_runner::{TestCase, TestRunError, TestStatus, TestSuite};
+use keyide_platform::test_runner::{
+    TestCase, TestRunError, TestRunnerCapabilities, TestStatus, TestSuite,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -394,6 +396,139 @@ fn run_tests_degrades_visibly_without_runner_or_suites(cx: &mut TestAppContext) 
             let error = tests.run_tests(cx).expect_err("无套件应失败");
             assert!(error.contains("没有可运行的测试套件"), "{error}");
         });
+    });
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}
+
+struct NestedRunner;
+
+impl TestRunner for NestedRunner {
+    fn id(&self) -> &'static str {
+        "nested-tests"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Nested Tests"
+    }
+
+    fn capabilities(&self) -> TestRunnerCapabilities {
+        TestRunnerCapabilities {
+            parallel: false,
+            filtering: false,
+            tree_suites: true,
+            cancellation: true,
+        }
+    }
+
+    fn discover(
+        &self,
+        _project_root: &Path,
+        _cancel: &CancelToken,
+    ) -> Result<Vec<TestSuite>, TestRunError> {
+        Ok(vec![
+            TestSuite::new("root", "根套件", vec![TestCase::new("root.case", "根用例")])
+                .with_suites(vec![TestSuite::new(
+                    "child",
+                    "子套件",
+                    vec![TestCase::new("child.case", "子用例")],
+                )]),
+        ])
+    }
+
+    fn run(
+        &self,
+        _project_root: &Path,
+        suite: &TestSuite,
+        _cancel: &CancelToken,
+        _progress: &ProgressReporter,
+        emit: &TestEventSink,
+    ) -> Result<TestRunSummary, TestRunError> {
+        let mut summary = TestRunSummary::default();
+        emit(TestEvent::SuiteStarted {
+            suite_id: suite.id.clone(),
+        });
+        emit(TestEvent::CaseStarted {
+            case_id: "root.case".into(),
+        });
+        let root_result = TestResult::passed("root.case", 5);
+        summary.record(&root_result.status);
+        emit(TestEvent::CaseFinished(root_result));
+        let child = &suite.suites[0];
+        emit(TestEvent::SuiteStarted {
+            suite_id: child.id.clone(),
+        });
+        emit(TestEvent::CaseStarted {
+            case_id: "child.case".into(),
+        });
+        let child_result = TestResult::failed("child.case", "子用例失败");
+        summary.record(&child_result.status);
+        emit(TestEvent::CaseFinished(child_result));
+        emit(TestEvent::SuiteFinished {
+            suite_id: child.id.clone(),
+        });
+        emit(TestEvent::SuiteFinished {
+            suite_id: suite.id.clone(),
+        });
+        Ok(summary)
+    }
+}
+
+struct NestedPlugin;
+
+impl Plugin for NestedPlugin {
+    fn descriptor(&self) -> PluginDescriptor {
+        PluginDescriptor::new("example.nested-tests", "Nested Tests", "0.1.0")
+    }
+
+    fn contribute(&self, host: &mut PluginHost<'_>) {
+        keyide_platform::test_runner::contribute(host, 0, Arc::new(NestedRunner));
+    }
+}
+
+#[gpui_kit::test]
+fn nested_runner_capabilities_and_tree_report_drive_indented_console(cx: &mut TestAppContext) {
+    let (root, config) = temp_root("nested-tree");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config, &[&NestedPlugin])
+            .expect("装配树形测试 runner");
+    });
+    cx.run_until_parked();
+    let tests = cx.update(|cx| crate::workspace_session::tests(cx).expect("测试运行时"));
+    cx.read(|cx| {
+        let tests = tests.read(cx);
+        let capabilities = tests.runner_capabilities();
+        assert!(capabilities.iter().any(|(id, capabilities)| {
+            *id == "nested-tests" && capabilities.tree_suites && capabilities.cancellation
+        }));
+    });
+    cx.update(|cx| {
+        tests.update(cx, |tests, cx| {
+            tests.run_tests(cx).expect("运行嵌套测试");
+        });
+    });
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let tests = tests.read(cx);
+        assert!(matches!(
+            tests.state(),
+            TestRunState::Finished { summary }
+                if summary.total == 2 && summary.passed == 1 && summary.failed == 1
+        ));
+        let tree = tests.report_tree().expect("树形报告");
+        assert_eq!(tree.suites.len(), 1);
+        assert_eq!(tree.suites[0].name, "根套件");
+        assert_eq!(tree.suites[0].suites.len(), 1);
+        assert_eq!(tree.suites[0].suites[0].name, "子套件");
+        assert_eq!(tree.suites[0].suites[0].summary.failed, 1);
+        assert_eq!(tree.results().len(), 2);
+    });
+    let run = cx.update(|cx| crate::workspace_session::run(cx).expect("Run 运行时"));
+    cx.read(|cx| {
+        let text = run.read(cx).console().text();
+        assert!(text.contains("▸ 根套件"), "{text}");
+        assert!(text.contains("  ▸ 子套件"), "{text}");
+        assert!(text.contains("✓ 根用例"), "{text}");
+        assert!(text.contains("  ✗ 子用例：子用例失败"), "{text}");
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }

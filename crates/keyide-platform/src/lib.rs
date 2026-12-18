@@ -133,8 +133,10 @@ pub use tasks::{
     TaskOutcome, TaskPriority, TaskService, TaskStatus, TaskSubscription,
 };
 pub use test_runner::{
-    TEST_RUNNER_EP, TestCase, TestEvent, TestEventSink, TestEventStream, TestResult, TestRunError,
-    TestRunSummary, TestRunner, TestRunnerContribution, TestStatus, TestSuite,
+    TEST_RUNNER_EP, TEST_RUNNER_PROVIDER_EP, TestCase, TestCaseReport, TestEvent, TestEventSink,
+    TestEventStream, TestResult, TestRunError, TestRunReport, TestRunSummary, TestRunner,
+    TestRunnerCapabilities, TestRunnerContribution, TestRunnerProvider,
+    TestRunnerProviderContribution, TestStatus, TestSuite, TestSuiteReport,
 };
 pub use vcs::{
     FileStatus, VCS_EP, VcsChange, VcsChangeList, VcsContribution, VcsError, VcsProvider,

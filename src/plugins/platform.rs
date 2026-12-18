@@ -2,6 +2,8 @@
 //!
 //! 每一行的出处注释从 `src/dock/panels.rs` 的 `SPECS` 逐字搬过来（切片 10·3 删除那张表）。
 
+use std::sync::Arc;
+
 use gpui_kit::component::dock::DockPlacement;
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
@@ -32,6 +34,21 @@ impl Plugin for PlatformPlugin {
         ] {
             plugin::contribute_tool_window(host, contribution);
         }
+        // GDB 调试与命令/Python unittest 测试 runner 不再是产品核心特例，由内置插件贡献。
+        keyide_platform::debugger::contribute_adapter(
+            host,
+            0,
+            keyide_platform::debugger::DebugAdapterDescriptor::new(
+                "gdb",
+                "GDB",
+                keyide_platform::debugger::DebugAdapterConfig::gdb(),
+            ),
+        );
+        keyide_platform::test_runner::contribute_provider(
+            host,
+            0,
+            Arc::new(crate::test_runtime::CommandTestRunnerProvider),
+        );
     }
 }
 

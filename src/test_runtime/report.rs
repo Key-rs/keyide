@@ -5,7 +5,8 @@ use std::sync::Arc;
 use keyide_platform::execution::OutputStream;
 use keyide_platform::tasks::TaskError;
 use keyide_platform::test_runner::{
-    TestResult, TestRunError, TestRunSummary, TestRunner, TestStatus, TestSuite,
+    TestResult, TestRunError, TestRunReport, TestRunSummary, TestRunner, TestStatus, TestSuite,
+    TestSuiteReport,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -33,7 +34,7 @@ pub(super) struct RegisteredSuite {
 }
 
 #[derive(Clone)]
-pub(super) struct TestRunReport {
+pub(super) struct CollectedTestRun {
     pub(super) summary: TestRunSummary,
     pub(super) results: Vec<TestResult>,
 }
@@ -45,24 +46,50 @@ pub(super) fn test_error_to_task(error: TestRunError) -> TaskError {
     }
 }
 
-/// 把用例结果与输出折成 Run 控制台逐行文本（每条用例一行状态，附非空输出）。
-pub(super) fn render_report_lines(
-    suites: &[RegisteredSuite],
-    report: &TestRunReport,
-) -> Vec<(OutputStream, String)> {
+/// 把树形报告折成 Run 控制台逐行文本；平面套件保持原有逐用例输出，嵌套套件缩进展示。
+pub(super) fn render_report_lines(report: &TestRunReport) -> Vec<(OutputStream, String)> {
     let mut lines = Vec::new();
-    for result in &report.results {
-        let name = case_name(suites, &result.case_id);
+    for suite in &report.suites {
+        render_suite_lines(suite, 0, true, &mut lines);
+    }
+    lines
+}
+
+fn render_suite_lines(
+    suite: &TestSuiteReport,
+    depth: usize,
+    root: bool,
+    lines: &mut Vec<(OutputStream, String)>,
+) {
+    let has_children = !suite.suites.is_empty();
+    let show_header = !root || has_children;
+    if show_header {
+        lines.push((
+            OutputStream::System,
+            format!("{}▸ {}", "  ".repeat(depth), suite.name),
+        ));
+    }
+    let case_depth = if show_header { depth + 1 } else { depth };
+    for case in &suite.cases {
+        let Some(result) = &case.result else {
+            continue;
+        };
+        let indent = if case_depth == 0 {
+            String::new()
+        } else {
+            "  ".repeat(case_depth)
+        };
+        let name = &case.case.name;
         let (stream, text) = match &result.status {
             TestStatus::Passed => (
                 OutputStream::System,
-                format!("✓ {name}（{} ms）", result.duration_ms),
+                format!("{indent}✓ {name}（{} ms）", result.duration_ms),
             ),
             TestStatus::Failed { message } => {
-                (OutputStream::Stderr, format!("✗ {name}：{message}"))
+                (OutputStream::Stderr, format!("{indent}✗ {name}：{message}"))
             }
-            TestStatus::Skipped => (OutputStream::System, format!("- {name}（跳过）")),
-            TestStatus::Cancelled => (OutputStream::System, format!("… {name}（取消）")),
+            TestStatus::Skipped => (OutputStream::System, format!("{indent}- {name}（跳过）")),
+            TestStatus::Cancelled => (OutputStream::System, format!("{indent}… {name}（取消）")),
         };
         lines.push((stream, text));
         let output = result.output.trim_end();
@@ -70,14 +97,7 @@ pub(super) fn render_report_lines(
             lines.push((OutputStream::Stdout, output.to_string()));
         }
     }
-    lines
-}
-
-fn case_name(suites: &[RegisteredSuite], case_id: &str) -> String {
-    for entry in suites {
-        if let Some(case) = entry.suite.cases.iter().find(|case| case.id == case_id) {
-            return case.name.clone();
-        }
+    for child in &suite.suites {
+        render_suite_lines(child, case_depth, false, lines);
     }
-    case_id.to_string()
 }

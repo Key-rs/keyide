@@ -18,6 +18,15 @@ impl TestRunner for FakeRunner {
         "Fake Tests"
     }
 
+    fn capabilities(&self) -> TestRunnerCapabilities {
+        TestRunnerCapabilities {
+            parallel: true,
+            filtering: true,
+            tree_suites: true,
+            cancellation: true,
+        }
+    }
+
     fn discover(
         &self,
         project_root: &Path,
@@ -133,6 +142,15 @@ fn plugin_contributed_runner_discovers_and_emits_ordered_events() {
     let runners = runners(&app);
     assert_eq!(runners.len(), 1);
     assert_eq!(runners[0].display_name(), "Fake Tests");
+    assert_eq!(
+        runners[0].capabilities(),
+        TestRunnerCapabilities {
+            parallel: true,
+            filtering: true,
+            tree_suites: true,
+            cancellation: true,
+        }
+    );
 
     let root = PathBuf::from("D:/demo");
     let cancel = CancelToken::new();
@@ -201,4 +219,91 @@ fn cancel_stops_runner_with_cancelled_error() {
             .expect_err("已取消时发现应失败"),
         TestRunError::Cancelled
     );
+}
+
+#[test]
+fn tree_report_aggregates_nested_suites_and_matches_results_by_case_id() {
+    let inner = TestSuite::new(
+        "inner",
+        "内层",
+        vec![TestCase::new("inner.case", "内层用例")],
+    )
+    .with_suites(vec![TestSuite::new(
+        "leaf",
+        "叶子",
+        vec![TestCase::new("leaf.case", "叶子用例")],
+    )]);
+    let root = TestSuite::new("root", "根套件", vec![TestCase::new("root.case", "根用例")])
+        .with_suites(vec![inner]);
+    let results = vec![
+        TestResult::passed("root.case", 10),
+        TestResult::failed("inner.case", "失败"),
+        TestResult::cancelled("leaf.case"),
+    ];
+    let report = TestRunReport::build(&[root], &results);
+    assert_eq!(report.summary.total, 3);
+    assert_eq!(report.summary.passed, 1);
+    assert_eq!(report.summary.failed, 1);
+    assert_eq!(report.summary.cancelled, 1);
+    let root_report = &report.suites[0];
+    assert_eq!(root_report.name, "根套件");
+    assert_eq!(root_report.summary.total, 3);
+    assert_eq!(
+        root_report.cases[0].result.as_ref().unwrap().status,
+        TestStatus::Passed
+    );
+    let inner_report = &root_report.suites[0];
+    assert_eq!(inner_report.name, "内层");
+    assert_eq!(inner_report.summary.total, 2);
+    assert_eq!(inner_report.suites[0].name, "叶子");
+    assert_eq!(report.results().len(), 3);
+}
+
+#[test]
+fn provider_creates_project_scoped_runners_and_merges_with_direct_contributions() {
+    struct ProjectProvider;
+
+    impl TestRunnerProvider for ProjectProvider {
+        fn id(&self) -> &'static str {
+            "project-provider"
+        }
+        fn display_name(&self) -> &'static str {
+            "Project Provider"
+        }
+        fn runners(&self, _project: &Project) -> Vec<Arc<dyn TestRunner>> {
+            vec![Arc::new(FakeRunner {
+                cancel_after: None,
+                log: Arc::new(Mutex::new(Vec::new())),
+            })]
+        }
+    }
+
+    struct ProviderPlugin(Arc<dyn TestRunner>);
+
+    impl Plugin for ProviderPlugin {
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("example.provider-tests", "Provider Tests", "0.1.0")
+        }
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            contribute_provider(host, 0, Arc::new(ProjectProvider));
+            contribute(host, 10, self.0.clone());
+        }
+    }
+
+    let config = std::env::temp_dir().join(format!("keyide-test-provider-{}", std::process::id()));
+    let app = crate::Application::new(&config);
+    declare_extensions(&app).expect("声明测试运行器扩展点");
+    let direct: Arc<dyn TestRunner> = Arc::new(FakeRunner {
+        cancel_after: None,
+        log: Arc::new(Mutex::new(Vec::new())),
+    });
+    let report = app.load_plugins(&[&ProviderPlugin(direct)]);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let project = app.open_project("provider-demo");
+    let names: Vec<_> = runners_for_project(&app, &project)
+        .into_iter()
+        .map(|runner| runner.id())
+        .collect();
+    assert_eq!(names, vec!["fake-tests", "fake-tests"]);
+    assert_eq!(runners(&app).len(), 1);
 }

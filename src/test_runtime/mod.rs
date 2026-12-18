@@ -15,11 +15,13 @@ use gpui_kit::Context;
 use keyide_platform::application::Project;
 use keyide_platform::tasks::{TaskHandle, TaskOutcome};
 use keyide_platform::test_runner::{
-    self, TestEvent, TestEventSink, TestResult, TestRunSummary, TestRunner,
+    self, TestEvent, TestEventSink, TestResult, TestRunReport as PlatformTestRunReport,
+    TestRunSummary, TestRunner, TestRunnerCapabilities,
 };
 
-pub use command::CommandTestRunner;
-use report::{RegisteredSuite, TestRunReport, render_report_lines, test_error_to_task};
+#[allow(unused_imports)] // 测试/嵌入入口；生产 runner 经插件提供者创建
+pub use command::{CommandTestRunner, CommandTestRunnerProvider};
+use report::{CollectedTestRun, RegisteredSuite, render_report_lines, test_error_to_task};
 
 pub const TEST_COMMAND_KEY: &str = "test.command";
 
@@ -31,9 +33,10 @@ pub struct TestRuntime {
     state: TestRunState,
     results: Vec<TestResult>,
     summary: Option<TestRunSummary>,
+    report_tree: Option<PlatformTestRunReport>,
     generation: u64,
     _discover_task: Option<TaskHandle<Vec<RegisteredSuite>>>,
-    _run_task: Option<TaskHandle<TestRunReport>>,
+    _run_task: Option<TaskHandle<CollectedTestRun>>,
 }
 
 impl TestRuntime {
@@ -46,6 +49,7 @@ impl TestRuntime {
             state: TestRunState::Idle,
             results: Vec::new(),
             summary: None,
+            report_tree: None,
             generation: 0,
             _discover_task: None,
             _run_task: None,
@@ -88,11 +92,26 @@ impl TestRuntime {
         self.summary.as_ref()
     }
 
+    /// 最近一次运行构建的树形报告（含嵌套套件、用例结果与各层汇总）。
+    #[allow(dead_code)]
+    pub fn report_tree(&self) -> Option<&PlatformTestRunReport> {
+        self.report_tree.as_ref()
+    }
+
     #[allow(dead_code)]
     pub fn runner_names(&self) -> Vec<&'static str> {
         self.runners
             .iter()
             .map(|runner| runner.display_name())
+            .collect()
+    }
+
+    /// 当前 runner 的能力声明（id + capabilities），供 UI/测试选择展示方式。
+    #[allow(dead_code)]
+    pub fn runner_capabilities(&self) -> Vec<(&'static str, TestRunnerCapabilities)> {
+        self.runners
+            .iter()
+            .map(|runner| (runner.id(), runner.capabilities()))
             .collect()
     }
 
@@ -119,20 +138,13 @@ impl TestRuntime {
         self.suites.clear();
         self.results.clear();
         self.summary = None;
+        self.report_tree = None;
         self.state = TestRunState::Idle;
         let Some(root) = root else {
             cx.notify();
             return;
         };
-        let mut runners = test_runner::runners(project.application());
-        match crate::settings_schema::load_test_command(project) {
-            Ok(Some(config)) => runners.insert(0, Arc::new(CommandTestRunner::new(config))),
-            Ok(None) => {}
-            Err(error) => {
-                crate::debug_log::warn(format!("读取测试命令配置失败，忽略: {error}"));
-            }
-        }
-        self.runners = runners;
+        self.runners = test_runner::runners_for_project(project.application(), project);
         if self.runners.is_empty() {
             self.state = TestRunState::Ready;
             cx.notify();
@@ -240,6 +252,7 @@ impl TestRuntime {
         let label_for_task = label.clone();
         self.results.clear();
         self.summary = None;
+        self.report_tree = None;
         self.state = TestRunState::Running { name: label };
         let tasks = project.tasks();
         let weak = cx.weak_entity();
@@ -248,7 +261,7 @@ impl TestRuntime {
             "运行测试",
             move |cancel, progress| async move {
                 progress.set_stage("运行测试");
-                let mut report = TestRunReport {
+                let mut report = CollectedTestRun {
                     summary: TestRunSummary::default(),
                     results: Vec::new(),
                 };
@@ -307,7 +320,14 @@ impl TestRuntime {
                         Some(report) => {
                             runtime.results = report.results.clone();
                             runtime.summary = Some(report.summary.clone());
-                            let lines = render_report_lines(&runtime.suites, &report);
+                            let suites: Vec<keyide_platform::test_runner::TestSuite> = runtime
+                                .suites
+                                .iter()
+                                .map(|entry| entry.suite.clone())
+                                .collect();
+                            let tree = PlatformTestRunReport::build(&suites, &report.results);
+                            runtime.report_tree = Some(tree.clone());
+                            let lines = render_report_lines(&tree);
                             runtime.state = TestRunState::Finished {
                                 summary: report.summary.clone(),
                             };
@@ -326,6 +346,7 @@ impl TestRuntime {
                                 .unwrap_or_else(|| "测试运行失败".to_string());
                             runtime.results.clear();
                             runtime.summary = None;
+                            runtime.report_tree = None;
                             runtime.state = if cancelled {
                                 TestRunState::Cancelled
                             } else {
@@ -349,8 +370,11 @@ impl TestRuntime {
         Ok(())
     }
 
-    /// 请求取消当前运行（命令 runner 通过 ProcessService 取消回调立即终止进程树）。
+    /// 请求取消当前发现/运行任务（命令 runner 通过 ProcessService 取消回调立即终止进程树）。
     pub fn cancel(&mut self, _cx: &mut Context<Self>) {
+        if let Some(task) = &self._discover_task {
+            task.cancel();
+        }
         if let Some(task) = &self._run_task {
             task.cancel();
         }

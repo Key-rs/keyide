@@ -3,18 +3,45 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use std::sync::Arc;
+
+use keyide_platform::application::Project;
 use keyide_platform::execution::{
     ProcessConfig, ProcessEncoding, ProcessError, ProcessService, ProcessStdio, RunConfiguration,
 };
 use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use keyide_platform::test_runner::{
     TestCase, TestEvent, TestEventSink, TestResult, TestRunError, TestRunSummary, TestRunner,
-    TestStatus, TestSuite,
+    TestRunnerCapabilities, TestRunnerProvider, TestStatus, TestSuite,
 };
 
 #[derive(Clone, Debug)]
 pub struct CommandTestRunner {
     config: RunConfiguration,
+}
+
+/// 插件贡献的命令测试提供者：按工程 `test.command` 设置创建命令 runner。
+pub struct CommandTestRunnerProvider;
+
+impl TestRunnerProvider for CommandTestRunnerProvider {
+    fn id(&self) -> &'static str {
+        "command-test-runner"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "命令测试"
+    }
+
+    fn runners(&self, project: &Project) -> Vec<Arc<dyn TestRunner>> {
+        match crate::settings_schema::load_test_command(project) {
+            Ok(Some(config)) => vec![Arc::new(CommandTestRunner::new(config))],
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                crate::debug_log::warn(format!("读取测试命令配置失败，忽略: {error}"));
+                Vec::new()
+            }
+        }
+    }
 }
 
 impl CommandTestRunner {
@@ -46,6 +73,10 @@ impl TestRunner for CommandTestRunner {
 
     fn display_name(&self) -> &'static str {
         "命令测试"
+    }
+
+    fn capabilities(&self) -> TestRunnerCapabilities {
+        TestRunnerCapabilities::default()
     }
 
     fn discover(

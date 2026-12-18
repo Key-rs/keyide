@@ -398,10 +398,7 @@ fn declare_core_extensions(application: &Application) {
     {
         crate::debug_log::error(format!("VCS 扩展点声明失败: {error}"));
     }
-    if let Err(error) = application
-        .extensions()
-        .declare(&keyide_platform::test_runner::TEST_RUNNER_EP)
-    {
+    if let Err(error) = keyide_platform::test_runner::declare_extensions(application) {
         crate::debug_log::error(format!("Test Runner 扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::search::declare_extensions(application) {
@@ -432,17 +429,6 @@ fn declare_core_extensions(application: &Application) {
     }
     if let Err(error) = keyide_platform::debugger::declare_extensions(application) {
         crate::debug_log::error(format!("调试器扩展点声明失败: {error}"));
-    } else if let Err(error) = application.extensions().register(
-        &keyide_platform::debugger::DEBUG_ADAPTER_EP,
-        PluginId("core"),
-        0,
-        keyide_platform::debugger::DebugAdapterDescriptor::new(
-            "gdb",
-            "GDB",
-            keyide_platform::debugger::DebugAdapterConfig::gdb(),
-        ),
-    ) {
-        crate::debug_log::error(format!("内置调试适配器注册失败: {error}"));
     }
 }
 
