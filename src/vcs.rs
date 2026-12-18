@@ -148,7 +148,7 @@ impl VcsRuntime {
             return;
         };
         let generation = self.generation;
-        let tasks = project.application().tasks();
+        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion(
             cx,
@@ -225,7 +225,7 @@ impl VcsRuntime {
         let generation = self.generation;
         let selected_path = path.to_path_buf();
         let requested = selected_path.clone();
-        let tasks = project.application().tasks();
+        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion(
             cx,

@@ -698,8 +698,9 @@ impl IndexService {
         let handle = self.inner.tasks.spawn_with_completion(
             cx,
             label,
-            move |cancel, _task_progress| {
+            move |cancel, task_progress| {
                 let reporter = reporter.clone();
+                reporter.mirror_to(task_progress);
                 let cache = cache.clone();
                 let request = request.clone();
                 async move {
@@ -771,8 +772,9 @@ impl IndexService {
         let handle = self.inner.tasks.spawn_with_completion(
             cx,
             "同步工程索引",
-            move |cancel, _task_progress| {
+            move |cancel, task_progress| {
                 let reporter = reporter.clone();
+                reporter.mirror_to(task_progress);
                 async move {
                     let patches = build_incremental_patches(
                         &upserts, &removals, &limits, &types, &cancel, &reporter,

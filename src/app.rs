@@ -296,6 +296,7 @@ fn install_project(
     let vcs = cx.new(crate::vcs::VcsRuntime::new);
     let tests = cx.new(crate::test_runtime::TestRuntime::new);
     let terminal = cx.new(crate::terminal_runtime::TerminalRuntime::new);
+    let task_status = cx.new(crate::task_status::TaskStatusRuntime::new);
     let language = cx
         .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
     crate::workspace_session::install(
@@ -311,6 +312,7 @@ fn install_project(
             vcs: vcs.clone(),
             tests: tests.clone(),
             terminal: terminal.clone(),
+            task_status,
         },
     );
     if let Some(root) = root_to_scan {

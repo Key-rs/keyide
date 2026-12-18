@@ -154,7 +154,7 @@ impl TestRuntime {
         };
         let runners = self.runners.clone();
         let generation = self.generation;
-        let tasks = project.application().tasks();
+        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion(
             cx,
@@ -239,7 +239,7 @@ impl TestRuntime {
         self.results.clear();
         self.summary = None;
         self.state = TestRunState::Running { name: label };
-        let tasks = project.application().tasks();
+        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let handle = tasks.spawn_with_completion(
             cx,

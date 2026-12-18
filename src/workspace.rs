@@ -237,6 +237,10 @@ impl Workspace {
         if let Some(run) = crate::workspace_session::run(cx) {
             cx.observe(&run, |_, _, cx| cx.notify()).detach();
         }
+        // 状态栏任务区跟随 TaskStatusRuntime 刷新。
+        if let Some(tasks) = crate::workspace_session::task_status(cx) {
+            cx.observe(&tasks, |_, _, cx| cx.notify()).detach();
+        }
 
         // 命令面板只建不渲染：`Palette::open` 时才作为对话框内容挂上来。
         let palette = cx.new(|cx| palette::Palette::new(window, cx));

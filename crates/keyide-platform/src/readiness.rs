@@ -1,5 +1,10 @@
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
+
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+
+use crate::commands::CommandAvailability;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadinessKind {
@@ -21,10 +26,48 @@ struct Entry {
     kind: ReadinessKind,
 }
 
+type ReadinessHandler = Rc<dyn Fn(&ReadinessState)>;
+
+struct Subscriber {
+    id: u64,
+    handler: ReadinessHandler,
+}
+
 struct Inner {
     next_id: u64,
+    next_subscriber_id: u64,
     entries: Vec<Entry>,
     revision: u64,
+    subscribers: Vec<Subscriber>,
+    streams: Vec<mpsc::UnboundedSender<ReadinessState>>,
+}
+
+/// 就绪状态异步流（用于 `wait_until_ready` / 面板按需等待）。
+pub struct ReadinessEventStream {
+    receiver: mpsc::UnboundedReceiver<ReadinessState>,
+}
+
+impl ReadinessEventStream {
+    pub async fn next(&mut self) -> Option<ReadinessState> {
+        self.receiver.next().await
+    }
+}
+
+/// 就绪订阅句柄；drop 时退订。
+pub struct ReadinessSubscription {
+    inner: Weak<RefCell<Inner>>,
+    id: u64,
+}
+
+impl Drop for ReadinessSubscription {
+    fn drop(&mut self) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner
+                .borrow_mut()
+                .subscribers
+                .retain(|subscriber| subscriber.id != self.id);
+        }
+    }
 }
 
 /// 工程级就绪状态跟踪器；克隆共享同一状态。
@@ -38,8 +81,11 @@ impl ReadinessTracker {
         Self {
             inner: Rc::new(RefCell::new(Inner {
                 next_id: 0,
+                next_subscriber_id: 0,
                 entries: Vec::new(),
                 revision: 0,
+                subscribers: Vec::new(),
+                streams: Vec::new(),
             })),
         }
     }
@@ -52,12 +98,15 @@ impl ReadinessTracker {
                 entry_id: None,
             };
         }
-        let mut inner = self.inner.borrow_mut();
-        inner.next_id += 1;
-        let entry_id = inner.next_id;
-        inner.entries.push(Entry { id: entry_id, kind });
-        inner.revision += 1;
-        drop(inner);
+        let (entry_id, state) = {
+            let mut inner = self.inner.borrow_mut();
+            inner.next_id += 1;
+            let entry_id = inner.next_id;
+            inner.entries.push(Entry { id: entry_id, kind });
+            inner.revision += 1;
+            (entry_id, Self::state_locked(&inner))
+        };
+        self.broadcast(state);
         ReadinessGuard {
             tracker: self.clone(),
             entry_id: Some(entry_id),
@@ -65,7 +114,10 @@ impl ReadinessTracker {
     }
 
     pub fn state(&self) -> ReadinessState {
-        let inner = self.inner.borrow();
+        Self::state_locked(&self.inner.borrow())
+    }
+
+    fn state_locked(inner: &Inner) -> ReadinessState {
         let kind = inner
             .entries
             .iter()
@@ -87,12 +139,98 @@ impl ReadinessTracker {
         self.inner.borrow().revision
     }
 
-    fn finish(&self, entry_id: u64) {
+    /// 指定 kind 的工作是否已没有活动任务（`Ready` 要求所有任务结束）。
+    pub fn allows(&self, required: ReadinessKind) -> bool {
+        let inner = self.inner.borrow();
+        match required {
+            ReadinessKind::Ready => inner.entries.is_empty(),
+            kind => !inner.entries.iter().any(|entry| entry.kind == kind),
+        }
+    }
+
+    /// 平台动作禁用契约：未满足就绪要求时 `enabled = false`。
+    pub fn availability(&self, required: ReadinessKind) -> CommandAvailability {
+        CommandAvailability {
+            visible: true,
+            enabled: self.allows(required),
+            checked: false,
+        }
+    }
+
+    /// 订阅就绪状态变化（每次 begin/finish 回调最新状态）。
+    pub fn subscribe(&self, handler: impl Fn(&ReadinessState) + 'static) -> ReadinessSubscription {
+        let id = {
+            let mut inner = self.inner.borrow_mut();
+            inner.next_subscriber_id += 1;
+            let id = inner.next_subscriber_id;
+            inner.subscribers.push(Subscriber {
+                id,
+                handler: Rc::new(handler),
+            });
+            id
+        };
+        ReadinessSubscription {
+            inner: Rc::downgrade(&self.inner),
+            id,
+        }
+    }
+
+    /// 异步就绪事件流。
+    pub fn event_stream(&self) -> ReadinessEventStream {
+        let (sender, receiver) = mpsc::unbounded();
+        self.inner.borrow_mut().streams.push(sender);
+        ReadinessEventStream { receiver }
+    }
+
+    /// 等待工程回到 Ready（当前已就绪则立即返回）。
+    pub async fn wait_until_ready(&self) -> ReadinessState {
+        self.wait_until(ReadinessKind::Ready).await
+    }
+
+    /// 等待指定 kind 不再活动（`Ready` 等待全部任务结束）。
+    pub async fn wait_until(&self, required: ReadinessKind) -> ReadinessState {
+        let mut stream = self.event_stream();
+        if self.allows(required) {
+            return self.state();
+        }
+        loop {
+            if stream.next().await.is_none() {
+                return self.state();
+            }
+            if self.allows(required) {
+                return self.state();
+            }
+        }
+    }
+
+    fn broadcast(&self, state: ReadinessState) {
+        let handlers: Vec<ReadinessHandler> = self
+            .inner
+            .borrow()
+            .subscribers
+            .iter()
+            .map(|subscriber| Rc::clone(&subscriber.handler))
+            .collect();
+        for handler in handlers {
+            handler(&state);
+        }
         let mut inner = self.inner.borrow_mut();
-        if let Some(position) = inner.entries.iter().position(|entry| entry.id == entry_id) {
+        inner
+            .streams
+            .retain(|sender| sender.unbounded_send(state).is_ok());
+    }
+
+    fn finish(&self, entry_id: u64) {
+        let state = {
+            let mut inner = self.inner.borrow_mut();
+            let Some(position) = inner.entries.iter().position(|entry| entry.id == entry_id) else {
+                return;
+            };
             inner.entries.remove(position);
             inner.revision += 1;
-        }
+            Self::state_locked(&inner)
+        };
+        self.broadcast(state);
     }
 }
 
@@ -337,5 +475,60 @@ mod tests {
         assert!(tracker.is_ready());
         assert_eq!(handle.state().active_tasks, 0);
         assert_eq!(handle.revision(), 2);
+    }
+
+    #[test]
+    fn subscription_reports_state_changes_and_unsubscribes_on_drop() {
+        let tracker = ReadinessTracker::new();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&seen);
+        let subscription = tracker.subscribe(move |state| log.borrow_mut().push(*state));
+        let guard = tracker.begin(ReadinessKind::Indexing);
+        drop(guard);
+        let states = seen.borrow().clone();
+        assert_eq!(states.len(), 2);
+        assert_eq!(states[0].kind, ReadinessKind::Indexing);
+        assert_eq!(states[0].active_tasks, 1);
+        assert_eq!(states[1].kind, ReadinessKind::Ready);
+        drop(subscription);
+        let _guard = tracker.begin(ReadinessKind::Importing);
+        assert_eq!(seen.borrow().len(), 2, "drop 后不再收到通知");
+    }
+
+    #[test]
+    fn wait_until_ready_and_kind_resolve_from_existing_or_future_state() {
+        let tracker = ReadinessTracker::new();
+        let ready = futures::executor::block_on(tracker.wait_until_ready());
+        assert_eq!(ready.kind, ReadinessKind::Ready);
+
+        let guard = tracker.begin(ReadinessKind::Indexing);
+        let importing = tracker.begin(ReadinessKind::Importing);
+        let wait_ready = tracker.wait_until_ready();
+        let wait_indexing = tracker.wait_until(ReadinessKind::Indexing);
+        drop(guard);
+        let indexing_done = futures::executor::block_on(wait_indexing);
+        assert_eq!(indexing_done.kind, ReadinessKind::Importing);
+        assert!(tracker.allows(ReadinessKind::Indexing));
+        assert!(!tracker.allows(ReadinessKind::Ready));
+        assert!(!tracker.allows(ReadinessKind::Importing));
+        drop(importing);
+        let ready = futures::executor::block_on(wait_ready);
+        assert_eq!(ready.kind, ReadinessKind::Ready);
+    }
+
+    #[test]
+    fn availability_disables_actions_until_matching_kind_finishes() {
+        let tracker = ReadinessTracker::new();
+        assert!(tracker.availability(ReadinessKind::Ready).enabled);
+        let indexing = tracker.begin(ReadinessKind::Indexing);
+        assert!(!tracker.availability(ReadinessKind::Ready).enabled);
+        assert!(!tracker.availability(ReadinessKind::Indexing).enabled);
+        assert!(
+            tracker.availability(ReadinessKind::Building).enabled,
+            "未要求的 kind 不被无关任务禁用"
+        );
+        drop(indexing);
+        assert!(tracker.availability(ReadinessKind::Ready).enabled);
+        assert!(tracker.availability(ReadinessKind::Indexing).enabled);
     }
 }

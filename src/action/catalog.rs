@@ -170,7 +170,8 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         id("RunActiveConfigAction"),
         Entry::shortcut_only("运行活动配置", || {
             Box::new(crate::run_actions::RunActiveConfigAction)
-        }),
+        })
+        .with_readiness(keyide_platform::readiness::ReadinessKind::Ready),
     ));
     out.push((
         id("StopActiveRunAction"),
@@ -183,7 +184,8 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         id("DebugActiveAction"),
         Entry::shortcut_only("调试活动配置", || {
             Box::new(crate::debug_actions::DebugActiveAction)
-        }),
+        })
+        .with_readiness(keyide_platform::readiness::ReadinessKind::Ready),
     ));
     out.push((
         id("ToggleLineBreakpointAction"),
@@ -220,7 +222,8 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         id("RunTestsAction"),
         Entry::shortcut_only("运行全部测试", || {
             Box::new(crate::test_actions::RunTestsAction)
-        }),
+        })
+        .with_readiness(keyide_platform::readiness::ReadinessKind::Ready),
     ));
     out.push((
         id("ResetToolWindowLayout"),

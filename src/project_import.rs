@@ -148,7 +148,7 @@ impl ProjectImportState {
         let generation = self.generation;
         let guard = project.readiness().begin(ReadinessKind::Importing);
         let request = ImportRequest::new(root, options);
-        let tasks = project.application().tasks();
+        let tasks = project.tasks();
         let project_for_model = project.clone();
         let weak = cx.weak_entity();
         let closure_system = system.clone();

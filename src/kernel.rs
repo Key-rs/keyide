@@ -137,7 +137,10 @@ mod tests {
                     &[Place::ActionSearch],
                     move |ctx: &mut dyn CommandContext| {
                         state.action_calls.set(state.action_calls.get() + 1);
-                        let tasks = ctx.application().tasks();
+                        let tasks = ctx
+                            .project()
+                            .map(|project| project.tasks())
+                            .unwrap_or_else(|| (*ctx.application().tasks()).clone());
                         let Some(host) = ctx.native_app_mut() else {
                             return;
                         };
@@ -172,7 +175,10 @@ mod tests {
                         else {
                             return;
                         };
-                        let tasks = ctx.application().tasks();
+                        let tasks = ctx
+                            .project()
+                            .map(|project| project.tasks())
+                            .unwrap_or_else(|| (*ctx.application().tasks()).clone());
                         let Some(host) = ctx.native_app_mut() else {
                             return;
                         };

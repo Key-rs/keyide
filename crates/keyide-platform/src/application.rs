@@ -25,7 +25,7 @@ use crate::readiness::ReadinessTracker;
 use crate::search::SearchService;
 use crate::services::ServiceContainer;
 use crate::settings::{SettingScope, SettingsError, SettingsService, SettingsStore};
-use crate::tasks::TaskService;
+use crate::tasks::{TaskGroup, TaskGroupOptions, TaskService};
 use crate::vfs::VfsService;
 
 /// 稳定的工程身份：同一配置根下，规范化工程根路径映射到固定 id；与显示名和目录名解耦。
@@ -279,11 +279,13 @@ impl Application {
             .settings_service
             .child_with_store(SettingScope::Project, settings.clone());
         let readiness = ReadinessTracker::new();
-        let tasks = (*self.tasks()).clone();
+        let application_tasks = (*self.tasks()).clone();
+        let task_group = application_tasks.create_group("project", TaskGroupOptions::default());
+        let tasks = task_group.service();
         let index = IndexService::new(
             root.clone(),
             state_dir.join("index"),
-            tasks,
+            tasks.clone(),
             readiness.clone(),
         )
         .with_vfs(vfs.clone())
@@ -295,6 +297,10 @@ impl Application {
         services.register(search.clone());
         let index_for_dispose = index.clone();
         disposer.register(move || index_for_dispose.dispose());
+        let group_for_dispose = task_group.clone();
+        disposer.register(move || {
+            group_for_dispose.dispose();
+        });
         let project_inner = Rc::new(ProjectInner {
             id,
             state_dir,
@@ -311,6 +317,8 @@ impl Application {
             documents,
             index,
             search,
+            tasks,
+            task_group,
             extensions,
             plugin_report: RefCell::new(None),
         });
@@ -370,6 +378,8 @@ struct ProjectInner {
     documents: DocumentService,
     index: IndexService,
     search: SearchService,
+    tasks: TaskService,
+    task_group: TaskGroup,
     extensions: ExtensionRegistry,
     plugin_report: RefCell<Option<PluginLoadReport>>,
 }
@@ -418,6 +428,16 @@ impl Project {
     /// 工程级搜索服务（SearchScope、文件/文本/符号搜索与 contributor 聚合）。
     pub fn search(&self) -> &SearchService {
         &self.inner.search
+    }
+
+    /// 工程作用域任务服务：提交的任务绑定工程任务组，Project dispose 时自动取消/回收。
+    pub fn tasks(&self) -> TaskService {
+        self.inner.tasks.clone()
+    }
+
+    /// 工程根任务组（可用于创建子任务组、查询工程任务或手动取消全部）。
+    pub fn task_group(&self) -> TaskGroup {
+        self.inner.task_group.clone()
     }
 
     pub fn disposer(&self) -> &Rc<Disposer> {
@@ -680,6 +700,46 @@ mod tests {
             reopened.settings_service().get(&key).expect("重开读回"),
             "first"
         );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui_kit::test]
+    fn disposing_a_project_cancels_scoped_tasks_and_rejects_late_spawns(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::tasks::{TaskError, TaskOutcome};
+
+        let base = temp_root("project-tasks");
+        let folder = base.join("project");
+        std::fs::create_dir_all(&folder).expect("建工程目录");
+        let app = Application::new(base.join("config"));
+        let project = app.open_folder(&folder).expect("打开文件夹");
+        let handle = cx.update(|cx| {
+            project
+                .tasks()
+                .spawn(cx, "工程长任务", |cancel, _| async move {
+                    cancel.wait().await;
+                    Err::<(), TaskError>(TaskError::Cancelled)
+                })
+        });
+        cx.run_until_parked();
+        assert_eq!(project.tasks().active_count(), 1);
+        assert_eq!(project.task_group().active_count(), 1);
+        app.close_project(&project);
+        cx.run_until_parked();
+        assert_eq!(
+            handle.outcome(),
+            Some(TaskOutcome::Cancelled),
+            "Project dispose 应自动取消工程作用域任务"
+        );
+        assert_eq!(project.tasks().active_count(), 0);
+        let late = cx.update(|cx| {
+            project
+                .tasks()
+                .spawn(cx, "迟到任务", |_, _| async { Ok::<(), TaskError>(()) })
+        });
+        assert_eq!(late.outcome(), Some(TaskOutcome::Cancelled));
+        assert_eq!(late.take_result(), Some(Err(TaskError::Cancelled)));
         let _ = std::fs::remove_dir_all(&base);
     }
 

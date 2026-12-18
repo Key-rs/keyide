@@ -11,6 +11,7 @@ use crate::index_runtime::IndexRuntime;
 use crate::language::runtime::LanguageRuntime;
 use crate::project_import::ProjectImportState;
 use crate::run::RunRuntime;
+use crate::task_status::TaskStatusRuntime;
 use crate::terminal_runtime::TerminalRuntime;
 use crate::test_runtime::TestRuntime;
 use crate::vcs::VcsRuntime;
@@ -26,6 +27,7 @@ pub struct WorkspaceSession {
     pub vcs: Entity<VcsRuntime>,
     pub tests: Entity<TestRuntime>,
     pub terminal: Entity<TerminalRuntime>,
+    pub task_status: Entity<TaskStatusRuntime>,
 }
 
 impl Global for WorkspaceSession {}
@@ -82,4 +84,9 @@ pub fn tests(cx: &App) -> Option<Entity<TestRuntime>> {
 pub fn terminal(cx: &App) -> Option<Entity<TerminalRuntime>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.terminal.clone())
+}
+
+pub fn task_status(cx: &App) -> Option<Entity<TaskStatusRuntime>> {
+    cx.try_global::<WorkspaceSession>()
+        .map(|session| session.task_status.clone())
 }

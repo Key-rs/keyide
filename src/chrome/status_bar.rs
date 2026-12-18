@@ -130,6 +130,22 @@ fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla) -> AnyElement {
 
 fn right_item(cx: &App) -> AnyElement {
     let fg = theme::title_bar(cx).icon;
+    let cargo = cargo_check(cx, fg);
+    if let Some(tasks) = task_area(cx, fg) {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(tasks)
+            .child(cargo)
+            .into_any_element()
+    } else {
+        cargo
+    }
+}
+
+fn cargo_check(cx: &App, fg: gpui_kit::Hsla) -> AnyElement {
+    let _ = cx;
     let text = SharedString::from("Cargo Check");
     div()
         .id("status-bar-cargo-check")
@@ -172,6 +188,64 @@ fn right_item(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// 状态栏任务区：显示当前活动任务/阶段/确定进度与取消入口；无活动任务时不占位。
+fn task_area(cx: &App, fg: gpui_kit::Hsla) -> Option<AnyElement> {
+    let runtime = crate::workspace_session::task_status(cx)?;
+    let runtime = runtime.read(cx);
+    let active = runtime.active_tasks();
+    let first = active.first()?.clone();
+    let progress = &first.progress;
+    let mut label = format!("任务：{}", first.label);
+    if let Some(stage) = &progress.stage
+        && !stage.trim().is_empty()
+        && stage != &first.label
+    {
+        label.push_str(&format!(" · {stage}"));
+    }
+    if let Some(total) = progress.total {
+        label.push_str(&format!(" {}/{}", progress.done, total));
+    } else if progress.done > 0 {
+        label.push_str(&format!(" {}", progress.done));
+    }
+    if active.len() > 1 {
+        label.push_str(&format!(" +{}", active.len() - 1));
+    }
+    let service = runtime.service().clone();
+    let task_id = first.id;
+    let cancellable = progress.cancellable;
+    let cancel = cancellable.then(|| {
+        div()
+            .id("status-bar-task-cancel")
+            .aria_label("取消任务")
+            .test_support()
+            .text_size(px(11.))
+            .text_color(fg)
+            .cursor_pointer()
+            .child("取消")
+            .on_click(move |_: &gpui_kit::ClickEvent, _window, _cx| {
+                service.cancel(task_id);
+            })
+    });
+    let mut row = div()
+        .id("status-bar-tasks")
+        .aria_label(label.clone())
+        .test_support()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(fg)
+                .whitespace_nowrap()
+                .child(label),
+        );
+    if let Some(cancel) = cancel {
+        row = row.child(cancel);
+    }
+    Some(row.into_any_element())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +265,57 @@ mod tests {
                 .child(div().flex_1())
                 .child(status_bar(cx))
         }
+    }
+
+    #[gpui_kit::test]
+    fn active_task_shows_progress_and_cancel_button_cancels_it(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let handle = cx.update(|cx| {
+            project
+                .tasks()
+                .spawn(cx, "慢任务", |cancel, progress| async move {
+                    progress.set_stage("处理中");
+                    progress.set_progress(1, Some(4));
+                    cancel.wait().await;
+                    Err::<(), keyide_platform::TaskError>(keyide_platform::TaskError::Cancelled)
+                })
+        });
+        cx.run_until_parked();
+        let handle_window: gpui_kit::AnyWindowHandle = cx
+            .open_window(size(px(900.), px(300.)), |window, cx| {
+                let view = cx.new(|_| Harness);
+                gpui_kit::base::Root::new(view, window, cx)
+            })
+            .into();
+        cx.update_window(handle_window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("status-bar-tasks").is_some());
+            let label = window
+                .find("status-bar-tasks")
+                .label()
+                .unwrap_or_default()
+                .to_string();
+            assert!(label.contains("慢任务"), "任务区显示任务名：{label}");
+            assert!(label.contains("处理中"), "任务区显示阶段：{label}");
+            assert!(label.contains("1/4"), "任务区显示确定进度：{label}");
+            window.click("status-bar-task-cancel", cx);
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+        assert_eq!(
+            handle.outcome(),
+            Some(keyide_platform::TaskOutcome::Cancelled),
+            "点击取消应取消活动任务"
+        );
+        cx.update_window(handle_window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window.try_find("status-bar-tasks").is_none(),
+                "任务结束后状态栏任务区消失"
+            );
+        })
+        .expect("窗口更新");
     }
 
     #[gpui_kit::test]

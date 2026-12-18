@@ -101,8 +101,10 @@ pub use settings::{
     SettingsStore, SettingsSubscription, SettingsTransaction,
 };
 pub use tasks::{
-    CancelToken, Generation, GenerationCounter, ProgressReporter, ProgressSnapshot, TaskError,
-    TaskHandle, TaskId, TaskInfo, TaskOutcome, TaskService, TaskStatus,
+    CancelFuture, CancelToken, Generation, GenerationCounter, ProgressReporter, ProgressSnapshot,
+    ProgressUpdateStream, TaskCleanupPolicy, TaskError, TaskEvent, TaskEventKind, TaskEventStream,
+    TaskGroup, TaskGroupId, TaskGroupOptions, TaskHandle, TaskId, TaskInfo, TaskOutcome,
+    TaskPriority, TaskService, TaskStatus, TaskSubscription,
 };
 pub use test_runner::{
     TEST_RUNNER_EP, TestCase, TestEvent, TestEventSink, TestEventStream, TestResult, TestRunError,

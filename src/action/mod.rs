@@ -90,6 +90,8 @@ pub struct Entry {
     pub places: &'static [Place],
     pub kind: Kind,
     pub availability: Option<EntryAvailability>,
+    /// 依赖工程 Readiness 的动作：对应 kind 未就绪时 `present()` 自动禁用。
+    pub readiness: Option<keyide_platform::readiness::ReadinessKind>,
 }
 
 impl Entry {
@@ -100,6 +102,7 @@ impl Entry {
             places,
             kind: Kind::Stub,
             availability: None,
+            readiness: None,
         }
     }
 
@@ -117,7 +120,14 @@ impl Entry {
                 enabled: Rc::new(|_| true),
             },
             availability: None,
+            readiness: None,
         }
+    }
+
+    /// 声明动作依赖的工程就绪类别；对应任务活动期间 `present().enabled` 为 false。
+    pub fn with_readiness(mut self, kind: keyide_platform::readiness::ReadinessKind) -> Self {
+        self.readiness = Some(kind);
+        self
     }
 
     /// 只吃键位、不进任何菜单的库动作（`kit:` 前缀那条约定见 catalog）。
@@ -358,9 +368,13 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation {
         },
         Some(entry) => {
             let availability = entry.availability(cx);
+            let readiness_ok = entry.readiness.is_none_or(|required| {
+                crate::kernel::project(cx)
+                    .is_none_or(|project| project.readiness().allows(required))
+            });
             Presentation {
                 text: entry.text.clone(),
-                enabled: entry.enabled(cx) && availability.enabled,
+                enabled: entry.enabled(cx) && availability.enabled && readiness_ok,
                 visible: entry.places.contains(&place) && availability.visible,
                 checked: availability.checked,
             }
@@ -404,6 +418,7 @@ pub fn install(cx: &mut App) {
                     enabled: Rc::new(|_| true),
                 },
                 availability: plugin_availability(contribution),
+                readiness: None,
             };
             match registry.register(id.clone(), adapted) {
                 Some(failure) => failures.push(failure),
@@ -470,6 +485,44 @@ mod tests {
             let mut registry = ActionRegistry::default();
             build(&mut registry);
             cx.set_global(registry);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn readiness_gate_disables_run_and_test_actions_until_ready(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        cx.update(|cx| {
+            let project = crate::kernel::project(cx).expect("工程").clone();
+            let guard = project
+                .readiness()
+                .begin(keyide_platform::readiness::ReadinessKind::Importing);
+            assert!(
+                !present(
+                    ActionId::new("RunActiveConfigAction"),
+                    Place::ActionSearch,
+                    cx
+                )
+                .enabled,
+                "工程未就绪时运行动作禁用"
+            );
+            assert!(
+                !present(ActionId::new("RunTestsAction"), Place::ActionSearch, cx).enabled,
+                "工程未就绪时测试动作禁用"
+            );
+            assert!(
+                present(ActionId::new("SaveAll"), Place::ActionSearch, cx).enabled,
+                "未声明就绪要求的动作不受影响"
+            );
+            drop(guard);
+            assert!(
+                present(
+                    ActionId::new("RunActiveConfigAction"),
+                    Place::ActionSearch,
+                    cx
+                )
+                .enabled
+            );
+            assert!(present(ActionId::new("RunTestsAction"), Place::ActionSearch, cx).enabled);
         });
     }
 
@@ -624,6 +677,7 @@ mod tests {
                         enabled: Rc::new(|_| false),
                     },
                     availability: None,
+                    readiness: None,
                 },
             );
         });

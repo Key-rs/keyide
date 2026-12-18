@@ -88,7 +88,7 @@ impl FileTreeState {
         self.selected = Some(root.to_path_buf());
 
         let guard = project.readiness().begin(ReadinessKind::Importing);
-        let tasks = project.application().tasks();
+        let tasks = project.tasks();
         let weak = cx.weak_entity();
         let work_root = root.to_path_buf();
         let callback_root = root.to_path_buf();
