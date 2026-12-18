@@ -1,7 +1,7 @@
 # keyide 平台基础设施计划（INF-P0 / INF-P1 / INF-P2）
 
 日期：2026-12-18
-状态：施工中（`INF-P0.1`、`INF-P0.2a` 已完成，下一步 `INF-P0.2b`）
+状态：施工中（`INF-P0.1`、`INF-P0.2a`、`INF-P0.2b` 已完成，下一步 `INF-P0.2c`）
 依据：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md`
 范围：把 keyide 从「已跑通纵向切片的平台骨架」推进到「可长期承载多个产品/插件/语言/构建系统的基础设施」。P1–P8 的功能与外观冻结纪律继续有效。
 
@@ -65,7 +65,7 @@
 ### INF-P0.2 配置/状态持久化 v2
 
 - **P0.2a 核心 API（已完成）**：`settings/service.rs` 提供 `SettingScope`（Application/Project/Workspace）与 `SettingKey<T>`（key/owner/scope/默认值/版本/serde/validator/migration）；`SettingsService` 支持分层读取（后层覆盖前层）、`set/set_in`、`reset/reset_in`、`$version+value` 信封与迁移链、`SettingsChanged` 订阅、`transaction` 批量提交（校验失败零落盘、写入失败回滚）、`export_scope/import_scope`（Merge/Replace + 导入前校验）与 `registered_settings` 诊断。完成记录：提交 `9c52e65`，平台测试 176 + 根包 286 = 462 passed。
-- **P0.2b 产品迁移与设置页**：迁移现有 `external.import.options`、`run.configurations`、`debug.*`、`test.command`、`workspace.last-folder` 等键；设置窗口消费变更通知；把 `SETTINGS_PAGE_EP` 升级为通用 `Configurable` 描述（标题/搜索/校验/延迟加载/重置）。
+- **P0.2b 产品迁移与设置页（已完成）**：`Application`/`Project` 提供分层 `SettingsService`（共享 schema/总线，子服务按 Application←Project 合并）；新增 `src/settings_schema.rs` 迁移 `external.import.options`、`run.configurations`、`debug.adapter`、`debug.breakpoints`、`test.command`、`workspace.last-folder`（以及 `plugins.disabled`），旧裸 JSON 按 v0 兼容读取、新写入 `$version` 信封并校验；`run/debug/test/import` 读写全部走 schema；设置窗口应用改走 `SettingsService::transaction` 并订阅变更事件，未脏草稿自动刷新；`SETTINGS_PAGE_EP` 升级为 `Configurable`（说明/搜索关键字/lazy/validate/reset）。完成记录：提交 `1cf12e5`，平台测试 178 + 根包 292 = 470 passed。
 - **P0.2c 工程状态与凭据**：ProjectId + 规范根路径映射到 `config/projects/<id>`；工程会话状态（布局/打开标签/最近文件/选中项）落盘与恢复；凭据存储抽象（系统 keychain 适配 + 测试内存实现，秘密不进普通 settings JSON）。
 - 验收：旧键自动迁移且有兼容测试；坏 JSON/缺键/旧版本有明确降级；同名工程互不覆盖；设置修改后 UI/运行时收到事件。
 
@@ -110,3 +110,4 @@
 | 2026-12-18 | INF-P0.1b 插件宿主完整化 | 完成 | 提交 `f33f624`：工程级插件装载/服务、启用状态持久化与 `DisabledReason`、最低版本与可选依赖、贡献撤销；平台 167 + 根包 286 = 453 passed |
 | 2026-12-18 | INF-P0.1c 命令契约与假产品 | 完成 | 提交 `7b775ba`：平台 `commands` 契约与 availability/context、产品 action 适配器去 GPUI、假插件命令/受控状态/设置页/服务验证、minimal 命令面板验证；平台 169 + 根包 286 = 455 passed |
 | 2026-12-18 | INF-P0.2a Settings v2 核心 API | 完成 | 提交 `9c52e65`：`SettingKey`/`SettingScope`/`SettingMigration`/`SettingsService`、分层覆盖、迁移链、校验、变更事件、事务回滚、导出导入；平台 176 + 根包 286 = 462 passed |
+| 2026-12-18 | INF-P0.2b 产品设置迁移与 Configurable | 完成 | 提交 `1cf12e5`：应用/工程分层 SettingsService、产品设置 schema 迁移（运行/调试/断点/测试命令/导入选项/上次文件夹/插件禁用）、旧裸 JSON 兼容与 v2 信封、设置页事务保存与事件订阅刷新、Configurable 描述；平台 178 + 根包 292 = 470 passed |
