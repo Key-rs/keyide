@@ -11,6 +11,7 @@ use keyide_platform::execution::{
     run_configurations_key as platform_run_configurations_key,
 };
 use keyide_platform::external_system::ImportOptions;
+use keyide_platform::language::{LanguageServerOverride, LanguageServerSettings};
 use keyide_platform::settings::{SettingKey, SettingScope, SettingsError};
 use keyide_platform::{Application, Project};
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,7 @@ use crate::run::RUN_CONFIGURATIONS_KEY;
 use crate::test_runtime::TEST_COMMAND_KEY;
 
 pub const SETTINGS_OWNER: &str = "core";
+pub const LANGUAGE_SERVERS_KEY: &str = "language.servers";
 pub const LAST_FOLDER_KEY: &str = "workspace.last-folder";
 pub const SESSION_TABS_KEY: &str = "session.tabs";
 pub const SESSION_RECENT_KEY: &str = "session.recent";
@@ -78,6 +80,40 @@ pub fn test_command_key() -> SettingKey<Option<RunConfiguration>> {
             }
             if config.program.trim().is_empty() {
                 return Err("测试命令程序不能为空".to_owned());
+            }
+        }
+        Ok(())
+    })
+}
+
+pub fn language_servers_key() -> SettingKey<LanguageServerSettings> {
+    SettingKey::new(
+        LANGUAGE_SERVERS_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Project,
+        LanguageServerSettings::default(),
+    )
+    .with_validator(|settings: &LanguageServerSettings| {
+        for (id, server) in &settings.servers {
+            if id.trim().is_empty() {
+                return Err("语言服务器 id 不能为空".to_owned());
+            }
+            if let Some(command) = &server.command
+                && command.trim().is_empty()
+            {
+                return Err(format!("语言服务器 {id} 的命令不能为空"));
+            }
+            if let Some(args) = &server.args
+                && args.iter().any(|arg| arg.contains('\0'))
+            {
+                return Err(format!("语言服务器 {id} 的参数包含非法字符"));
+            }
+            for key in server.env.keys() {
+                if key.trim().is_empty() || key.contains('=') {
+                    return Err(format!(
+                        "语言服务器 {id} 的环境变量名非法：{key:?}（应为非空且不含 '='）"
+                    ));
+                }
             }
         }
         Ok(())
@@ -143,6 +179,9 @@ pub fn register(application: &Application) -> Result<(), SettingsError> {
     }
     if !service.is_registered(TEST_COMMAND_KEY) {
         service.register(&test_command_key())?;
+    }
+    if !service.is_registered(LANGUAGE_SERVERS_KEY) {
+        service.register(&language_servers_key())?;
     }
     if !service.is_registered(IMPORT_OPTIONS_KEY) {
         service.register(&import_options_key())?;
@@ -229,6 +268,80 @@ pub fn save_test_command(
         .set(&test_command_key(), Some(config.clone()))
 }
 
+/// 读取语言服务器的单层设置（应用级或工程级）；未写入时返回空表。
+pub fn load_language_server_settings_in(
+    project: &Project,
+    scope: SettingScope,
+) -> Result<LanguageServerSettings, SettingsError> {
+    ensure(project.application())?;
+    Ok(project
+        .settings_service()
+        .get_in(&language_servers_key(), scope)?
+        .unwrap_or_default())
+}
+
+/// 读取应用级语言服务器设置（无工程时的设置页/工具入口）。
+pub fn load_application_language_server_settings(
+    application: &Application,
+) -> Result<LanguageServerSettings, SettingsError> {
+    ensure(application)?;
+    Ok(application
+        .settings_service()
+        .get_in(&language_servers_key(), SettingScope::Application)?
+        .unwrap_or_default())
+}
+
+/// 应用级 ← 工程级逐字段合并后的有效语言服务器覆盖表。
+pub fn load_effective_language_server_settings(
+    project: &Project,
+) -> Result<LanguageServerSettings, SettingsError> {
+    ensure(project.application())?;
+    let service = project.settings_service();
+    let application = service
+        .get_in(&language_servers_key(), SettingScope::Application)?
+        .unwrap_or_default();
+    let project_layer = service
+        .get_in(&language_servers_key(), SettingScope::Project)?
+        .unwrap_or_default();
+    Ok(LanguageServerSettings::merged(&application, &project_layer))
+}
+
+/// 读取当前工程可见范围内的单个服务器有效覆盖（应用级 ← 工程级）。
+pub fn load_effective_language_server_override(
+    project: &Project,
+    server_id: &str,
+) -> Result<Option<LanguageServerOverride>, SettingsError> {
+    Ok(load_effective_language_server_settings(project)?
+        .servers
+        .get(server_id)
+        .cloned())
+}
+
+#[allow(dead_code)] // 产品 schema 公共读写入口（设置页事务之外的运行时/测试调用方）
+pub fn save_language_server_settings_in(
+    project: &Project,
+    scope: SettingScope,
+    settings: &LanguageServerSettings,
+) -> Result<(), SettingsError> {
+    ensure(project.application())?;
+    project
+        .settings_service()
+        .set_in(&language_servers_key(), scope, settings.clone())
+}
+
+#[allow(dead_code)] // 应用级 schema 公共读写入口（工具/测试调用方）
+pub fn save_application_language_server_settings(
+    application: &Application,
+    settings: &LanguageServerSettings,
+) -> Result<(), SettingsError> {
+    ensure(application)?;
+    application.settings_service().set_in(
+        &language_servers_key(),
+        SettingScope::Application,
+        settings.clone(),
+    )
+}
+
 pub fn load_import_options(project: &Project) -> Result<ImportOptions, SettingsError> {
     ensure(project.application())?;
     project.settings_service().get(&import_options_key())
@@ -296,6 +409,7 @@ mod tests {
     use super::*;
     use keyide_platform::settings::{SETTINGS_CHANGED, SettingScope, SettingsError, SettingsStore};
     use std::cell::RefCell;
+    use std::collections::BTreeMap;
     use std::rc::Rc;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -436,6 +550,93 @@ mod tests {
                 .get(&debug_adapter_key())
                 .expect("默认"),
             DebugAdapterConfig::default()
+        );
+    }
+
+    #[test]
+    fn language_server_settings_merge_scopes_and_validate_commands_and_env() {
+        let dir = TestDir::new("language-servers");
+        let root = dir.path.join("project");
+        std::fs::create_dir_all(&root).expect("建工程");
+        let app = Application::new(dir.path.join("config"));
+        let project = app.open_folder(&root).expect("打开工程");
+        register(&app).expect("注册 schema");
+
+        let application = LanguageServerSettings {
+            servers: BTreeMap::from([(
+                "rust".to_owned(),
+                LanguageServerOverride {
+                    command: Some("app-rust-analyzer".into()),
+                    args: Some(vec!["--app".into()]),
+                    env: BTreeMap::from([
+                        ("RUST_LOG".into(), "info".into()),
+                        ("APP_ONLY".into(), "1".into()),
+                    ]),
+                    enabled: Some(true),
+                },
+            )]),
+        };
+        save_application_language_server_settings(&app, &application).expect("保存应用层");
+        let project_layer = LanguageServerSettings {
+            servers: BTreeMap::from([(
+                "rust".to_owned(),
+                LanguageServerOverride {
+                    command: None,
+                    args: Some(vec!["--project".into()]),
+                    env: BTreeMap::from([("RUST_LOG".into(), "debug".into())]),
+                    enabled: Some(false),
+                },
+            )]),
+        };
+        save_language_server_settings_in(&project, SettingScope::Project, &project_layer)
+            .expect("保存工程层");
+
+        assert_eq!(
+            load_language_server_settings_in(&project, SettingScope::Application)
+                .expect("读应用层"),
+            application
+        );
+        assert_eq!(
+            load_language_server_settings_in(&project, SettingScope::Project).expect("读工程层"),
+            project_layer
+        );
+        let effective = load_effective_language_server_settings(&project).expect("有效合并");
+        let rust = effective.servers.get("rust").expect("rust 覆盖");
+        assert_eq!(rust.command.as_deref(), Some("app-rust-analyzer"));
+        assert_eq!(rust.args, Some(vec!["--project".to_string()]));
+        assert_eq!(rust.enabled, Some(false));
+        assert_eq!(rust.env.get("RUST_LOG").map(String::as_str), Some("debug"));
+        assert_eq!(rust.env.get("APP_ONLY").map(String::as_str), Some("1"));
+
+        let bad = LanguageServerSettings {
+            servers: BTreeMap::from([(
+                "rust".to_owned(),
+                LanguageServerOverride {
+                    command: Some("   ".into()),
+                    ..Default::default()
+                },
+            )]),
+        };
+        assert!(matches!(
+            save_language_server_settings_in(&project, SettingScope::Project, &bad),
+            Err(SettingsError::Validation { ref key, .. }) if key == LANGUAGE_SERVERS_KEY
+        ));
+        let bad_env = LanguageServerSettings {
+            servers: BTreeMap::from([(
+                "rust".to_owned(),
+                LanguageServerOverride {
+                    env: BTreeMap::from([("A=B".into(), "1".into())]),
+                    ..Default::default()
+                },
+            )]),
+        };
+        assert!(matches!(
+            save_language_server_settings_in(&project, SettingScope::Project, &bad_env),
+            Err(SettingsError::Validation { .. })
+        ));
+        assert_eq!(
+            load_language_server_settings_in(&project, SettingScope::Project).expect("未覆盖"),
+            project_layer
         );
     }
 

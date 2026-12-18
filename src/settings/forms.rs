@@ -4,8 +4,11 @@
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px, relative,
+    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, div, px, relative,
 };
+use keyide_platform::settings::SettingScope;
 
 use super::SettingsView;
 use super::drafts::TextField;
@@ -149,6 +152,228 @@ impl SettingsView {
             .into_any_element()
     }
 
+    pub(super) fn language_servers_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let scope = self.language_servers.scope;
+        let scope_rows = vec![field_row(
+            s,
+            "配置层级",
+            Some(
+                "应用级作为全局默认；工程级覆盖同名字段，未设置的字段继续继承应用级/描述符默认值。环境变量 KEYIDE_LANGUAGE_SERVER_<ID> 仍可覆盖命令。",
+            ),
+            div()
+                .flex()
+                .gap_2()
+                .child(scope_tab(
+                    s,
+                    "settings-language-scope-application",
+                    "应用级",
+                    scope == SettingScope::Application,
+                    SettingScope::Application,
+                    cx,
+                ))
+                .child(scope_tab(
+                    s,
+                    "settings-language-scope-project",
+                    "工程级",
+                    scope == SettingScope::Project,
+                    SettingScope::Project,
+                    cx,
+                ))
+                .into_any_element(),
+        )];
+
+        let mut page = div()
+            .id("settings-language-servers")
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .w_full()
+            .child(group_card(
+                s,
+                "语言服务器作用域",
+                Some("language.servers typed schema：command / args / env / enabled 可分层覆盖。"),
+                scope_rows,
+                None,
+            ));
+
+        for entry in &self.language_servers.entries {
+            let fields = entry.fields(scope);
+            let health = self
+                .language_runtime
+                .as_ref()
+                .and_then(|runtime| runtime.read(cx).server_health(&entry.id));
+            let health_text = match &health {
+                Some(health) => format!(
+                    "{} · 命令 {} · 失败 {} 次 · 重试 {} 次",
+                    health.state_label(),
+                    health.command,
+                    health.failures,
+                    health.retries
+                ),
+                None => "未启动（打开对应语言文件后按需启动）".to_string(),
+            };
+            let logs_text = health
+                .as_ref()
+                .map(|health| {
+                    if health.logs.is_empty() {
+                        "暂无日志".to_string()
+                    } else {
+                        health
+                            .logs
+                            .iter()
+                            .rev()
+                            .take(4)
+                            .rev()
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    }
+                })
+                .unwrap_or_else(|| "暂无日志".to_string());
+            let toggle_id = entry.id.clone();
+            let enabled_text = if fields.enabled {
+                "☑ 已启用"
+            } else {
+                "☐ 已禁用"
+            };
+            let toggle = div()
+                .id(SharedString::from(format!(
+                    "settings-language-enabled-{}",
+                    entry.id
+                )))
+                .aria_label(enabled_text)
+                .test_support()
+                .h(px(28.))
+                .px_3()
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(12.))
+                .text_color(s.text)
+                .border_1()
+                .border_color(s.input_border)
+                .bg(s.input_bg)
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.toggle_language_server_enabled(&toggle_id, cx);
+                }))
+                .child(enabled_text.to_string())
+                .into_any_element();
+            let restart_id = entry.id.clone();
+            let can_restart = self.language_runtime.is_some() && health.is_some();
+            let restart = div()
+                .id(SharedString::from(format!(
+                    "settings-language-restart-{}",
+                    entry.id
+                )))
+                .aria_label("重启")
+                .test_support()
+                .h(px(28.))
+                .px_3()
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.))
+                .text_color(s.text)
+                .border_1()
+                .border_color(s.input_border)
+                .when(can_restart, |this| {
+                    this.cursor_pointer().on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| {
+                            this.restart_language_server(&restart_id, cx);
+                        },
+                    ))
+                })
+                .when(!can_restart, |this| this.opacity(0.45))
+                .child("重启")
+                .into_any_element();
+            let health_block = div()
+                .id(SharedString::from(format!(
+                    "settings-language-health-{}",
+                    entry.id
+                )))
+                .aria_label(health_text.clone())
+                .test_support()
+                .text_size(px(12.))
+                .line_height(relative(1.45))
+                .text_color(s.text_muted)
+                .child(health_text)
+                .into_any_element();
+            let logs_block = div()
+                .id(SharedString::from(format!(
+                    "settings-language-logs-{}",
+                    entry.id
+                )))
+                .aria_label(logs_text.clone())
+                .test_support()
+                .text_size(px(11.))
+                .line_height(relative(1.45))
+                .text_color(s.text_muted)
+                .child(logs_text)
+                .into_any_element();
+            let rows = vec![
+                field_row(s, "启用", None, toggle),
+                field_row(
+                    s,
+                    "命令",
+                    Some(&format!(
+                        "描述符默认：{}；清空/等于默认值表示继承描述符",
+                        entry.default_config.command
+                    )),
+                    input_control(
+                        &fields.command,
+                        &format!("语言服务器 {} 命令", entry.title),
+                        s,
+                    ),
+                ),
+                field_row(
+                    s,
+                    "参数",
+                    Some("以空格分隔；留空或等于描述符默认值时继承默认参数"),
+                    input_control(&fields.args, &format!("语言服务器 {} 参数", entry.title), s),
+                ),
+                field_row(
+                    s,
+                    "环境变量",
+                    Some("KEY=VALUE; KEY2=VALUE2，仅本层覆盖，按键与低层合并"),
+                    input_control(
+                        &fields.env,
+                        &format!("语言服务器 {} 环境变量", entry.title),
+                        s,
+                    ),
+                ),
+                field_row(
+                    s,
+                    "健康状态",
+                    Some("健康快照与最近日志来自当前工程运行中的语言服务；可手动重启单个服务器。"),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(health_block)
+                        .child(logs_block)
+                        .child(restart)
+                        .into_any_element(),
+                ),
+            ];
+            let card_description = format!(
+                "关联语言：{}；编辑当前作用域下的服务器覆盖，健康/日志始终反映实时运行状态。",
+                entry.language_id
+            );
+            page = page.child(group_card(
+                s,
+                &format!("{}（{}）", entry.title, entry.id),
+                Some(card_description.as_str()),
+                rows,
+                None,
+            ));
+        }
+        page.into_any_element()
+    }
+
     pub(super) fn plugin_page(&self, s: &Settings, node: &TreeNode) -> AnyElement {
         let plugin = node.plugin.as_deref().unwrap_or("unknown");
         let page_id = node.id.trim_start_matches("plugin:");
@@ -265,6 +490,44 @@ fn field_row(
                 }),
         )
         .child(div().w(px(360.)).flex_none().child(control))
+        .into_any_element()
+}
+
+fn scope_tab(
+    s: &Settings,
+    id: &str,
+    label: &str,
+    selected: bool,
+    scope: SettingScope,
+    cx: &mut Context<SettingsView>,
+) -> AnyElement {
+    div()
+        .id(SharedString::from(id.to_string()))
+        .aria_label(label.to_string())
+        .test_support()
+        .h(px(28.))
+        .px_3()
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .text_size(px(12.))
+        .text_color(if selected {
+            s.accent_foreground
+        } else {
+            s.text
+        })
+        .bg(if selected {
+            s.accent
+        } else {
+            gpui_kit::Hsla::transparent_black()
+        })
+        .border_1()
+        .border_color(if selected { s.accent } else { s.input_border })
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.set_language_servers_scope(scope, cx);
+        }))
+        .child(label.to_string())
         .into_any_element()
 }
 

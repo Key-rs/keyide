@@ -18,7 +18,7 @@ use crate::language::types::{
     CodeAction, CompletionContext, CompletionItem, Diagnostic, DocumentHighlight, DocumentSnapshot,
     DocumentSymbol, Hover, InlayHint, LanguageCapabilities, LanguageError, LanguageFuture,
     LanguageService, LanguageState, LineColumn, Location, SemanticToken, SemanticTokensLegend,
-    SignatureHelp, TextEdit, TextRange, WorkspaceEdit, WorkspaceSymbol,
+    SignatureHelp, TextEdit, TextRange, WorkspaceEdit, WorkspaceFolder, WorkspaceSymbol,
 };
 
 #[derive(Clone)]
@@ -444,5 +444,13 @@ impl LanguageService for LspLanguageService {
                 None => Ok(client.diagnostic_snapshot(&path)),
             }
         })
+    }
+
+    fn workspace_folders(&self) -> Vec<WorkspaceFolder> {
+        self.client.workspace_folders()
+    }
+
+    fn change_workspace_folders(&self, folders: &[WorkspaceFolder]) {
+        self.client.change_workspace_folders(folders);
     }
 }

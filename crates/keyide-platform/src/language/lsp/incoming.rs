@@ -15,26 +15,41 @@ use crate::language::types::{LanguageError, LanguageEvent, LanguageState};
 impl LspClient {
     /// 发送 initialize 请求并进入 Starting；响应由 [`Self::handle_incoming`] 驱动到 Running/Failed。
     pub(crate) fn start_initialize(&self) {
-        let root_uri = self
+        let folders = self
             .inner
-            .root
-            .as_deref()
-            .and_then(crate::language::lsp::convert::path_to_file_uri);
-        let root_name = self
-            .inner
-            .root
-            .as_deref()
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned());
+            .workspace_folders
+            .read()
+            .expect("folders lock")
+            .clone();
+        let root_uri = folders
+            .first()
+            .and_then(|folder| crate::language::lsp::convert::path_to_file_uri(&folder.path));
+        let root_path = folders
+            .first()
+            .map(|folder| folder.path.to_string_lossy().into_owned());
+        let workspace_folders = if folders.is_empty() {
+            Value::Null
+        } else {
+            Value::Array(
+                folders
+                    .iter()
+                    .filter_map(|folder| {
+                        crate::language::lsp::convert::path_to_file_uri(&folder.path).map(|uri| {
+                            json!({
+                                "uri": uri,
+                                "name": folder.name,
+                            })
+                        })
+                    })
+                    .collect(),
+            )
+        };
         let params = json!({
             "processId": std::process::id(),
             "clientInfo": {"name": "keyide", "version": env!("CARGO_PKG_VERSION")},
             "rootUri": root_uri,
-            "rootPath": self.inner.root.as_ref().map(|p| p.to_string_lossy().into_owned()),
-            "workspaceFolders": root_uri.as_ref().map(|uri| vec![json!({
-                "uri": uri,
-                "name": root_name.unwrap_or_else(|| "workspace".into()),
-            })]),
+            "rootPath": root_path,
+            "workspaceFolders": workspace_folders,
             "capabilities": {
                 "workspace": {
                     "configuration": true,
@@ -232,24 +247,31 @@ impl LspClient {
                 self.send_response(id, Ok(result));
             }
             "workspace/workspaceFolders" => {
-                let result = self
+                let folders = self
                     .inner
-                    .root
-                    .as_deref()
-                    .and_then(crate::language::lsp::convert::path_to_file_uri)
-                    .map(|uri| {
-                        json!([{
-                            "uri": uri,
-                            "name": self
-                                .inner
-                                .root
-                                .as_deref()
-                                .and_then(|path| path.file_name())
-                                .map(|name| name.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "workspace".into()),
-                        }])
-                    })
-                    .unwrap_or(Value::Null);
+                    .workspace_folders
+                    .read()
+                    .expect("folders lock")
+                    .clone();
+                let result = if folders.is_empty() {
+                    Value::Null
+                } else {
+                    Value::Array(
+                        folders
+                            .iter()
+                            .filter_map(|folder| {
+                                crate::language::lsp::convert::path_to_file_uri(&folder.path).map(
+                                    |uri| {
+                                        json!({
+                                            "uri": uri,
+                                            "name": folder.name,
+                                        })
+                                    },
+                                )
+                            })
+                            .collect(),
+                    )
+                };
                 self.send_response(id, Ok(result));
             }
             "client/registerCapability"

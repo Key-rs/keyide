@@ -12,6 +12,7 @@ use keyide_platform::execution::{
 
 use super::SettingsView;
 
+#[derive(Clone)]
 pub(super) struct TextField {
     pub input: Entity<InputState>,
     pub initial: SharedString,

@@ -13,10 +13,11 @@ use std::sync::{Arc, Mutex, RwLock};
 use futures::channel::{mpsc, oneshot};
 use serde_json::{Value, json};
 
+use crate::language::lsp::convert::path_to_file_uri;
 use crate::language::lsp::documents::DocumentState;
 use crate::language::types::{
     LanguageCapabilities, LanguageError, LanguageEvent, LanguageEventStream, LanguageFuture,
-    LanguageState, SemanticTokensLegend,
+    LanguageState, SemanticTokensLegend, WorkspaceFolder,
 };
 
 pub(super) struct PendingRequest {
@@ -26,7 +27,7 @@ pub(super) struct PendingRequest {
 
 pub(super) struct ClientInner {
     pub(super) language_id: String,
-    pub(super) root: Option<PathBuf>,
+    pub(super) workspace_folders: RwLock<Vec<WorkspaceFolder>>,
     pub(super) next_id: AtomicI64,
     pub(super) outgoing: Mutex<Option<Sender<Value>>>,
     pub(super) pending: Mutex<HashMap<i64, PendingRequest>>,
@@ -49,16 +50,16 @@ pub struct LspClient {
 
 impl LspClient {
     /// 创建客户端与事件流；`outgoing` 里的 JSON 消息由调用方负责写到进程 stdin。
-    pub(crate) fn new(
+    pub(crate) fn new_with_folders(
         language_id: impl Into<String>,
-        root: Option<PathBuf>,
+        workspace_folders: Vec<WorkspaceFolder>,
         outgoing: Sender<Value>,
     ) -> (Self, LanguageEventStream) {
         let (event_tx, event_rx) = mpsc::unbounded();
         let client = Self {
             inner: Arc::new(ClientInner {
                 language_id: language_id.into(),
-                root,
+                workspace_folders: RwLock::new(workspace_folders),
                 next_id: AtomicI64::new(1),
                 outgoing: Mutex::new(Some(outgoing)),
                 pending: Mutex::new(HashMap::new()),
@@ -91,6 +92,65 @@ impl LspClient {
             .clone()
     }
 
+    pub fn workspace_folders(&self) -> Vec<WorkspaceFolder> {
+        self.inner
+            .workspace_folders
+            .read()
+            .expect("folders lock")
+            .clone()
+    }
+
+    pub(crate) fn change_workspace_folders(&self, folders: &[WorkspaceFolder]) {
+        let next = folders.to_vec();
+        let (added, removed) = {
+            let mut current = self.inner.workspace_folders.write().expect("folders lock");
+            if *current == next {
+                return;
+            }
+            let added: Vec<WorkspaceFolder> = next
+                .iter()
+                .filter(|folder| !current.iter().any(|old| old.path == folder.path))
+                .cloned()
+                .collect();
+            let removed: Vec<WorkspaceFolder> = current
+                .iter()
+                .filter(|folder| !next.iter().any(|new| new.path == folder.path))
+                .cloned()
+                .collect();
+            *current = next;
+            (added, removed)
+        };
+        if !matches!(self.state(), LanguageState::Running) || !self.capabilities().workspace_folders
+        {
+            return;
+        }
+        let encode = |folders: &[WorkspaceFolder]| -> Vec<Value> {
+            folders
+                .iter()
+                .filter_map(|folder| {
+                    path_to_file_uri(&folder.path).map(|uri| {
+                        json!({
+                            "uri": uri,
+                            "name": folder.name,
+                        })
+                    })
+                })
+                .collect()
+        };
+        if added.is_empty() && removed.is_empty() {
+            return;
+        }
+        self.send_notification(
+            "workspace/didChangeWorkspaceFolders",
+            json!({
+                "event": {
+                    "added": encode(&added),
+                    "removed": encode(&removed),
+                },
+            }),
+        );
+    }
+
     pub fn logs(&self) -> Vec<String> {
         self.inner
             .logs
@@ -102,11 +162,15 @@ impl LspClient {
     }
 
     pub(crate) fn push_log(&self, line: impl Into<String>) {
-        let mut logs = self.inner.logs.lock().expect("logs lock");
-        if logs.len() >= MAX_LOGS {
-            logs.pop_front();
+        let line = line.into();
+        {
+            let mut logs = self.inner.logs.lock().expect("logs lock");
+            if logs.len() >= MAX_LOGS {
+                logs.pop_front();
+            }
+            logs.push_back(line.clone());
         }
-        logs.push_back(line.into());
+        self.emit(LanguageEvent::Log(line));
     }
 
     pub fn diagnostic_snapshot(&self, path: &Path) -> Vec<crate::language::types::Diagnostic> {

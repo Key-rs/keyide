@@ -27,6 +27,7 @@ impl SettingsView {
             NodeKind::Run => self.run_page(s),
             NodeKind::Debug => self.debug_page(s),
             NodeKind::Test => self.test_page(s),
+            NodeKind::LanguageServers => self.language_servers_page(s, cx),
             NodeKind::Plugin => self.plugin_page(s, node),
             NodeKind::Placeholder | NodeKind::Group => self.placeholder_page(s, node),
         }

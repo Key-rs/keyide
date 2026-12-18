@@ -12,6 +12,7 @@ pub(super) enum NodeKind {
     Run,
     Debug,
     Test,
+    LanguageServers,
     Plugin,
 }
 

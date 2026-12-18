@@ -14,6 +14,7 @@ mod content;
 mod drafts;
 mod forms;
 mod icons;
+mod language_servers;
 mod render;
 mod sidebar;
 #[cfg(test)]
@@ -37,8 +38,10 @@ use gpui_kit::{
 use keyide_platform::application::{Application, Project};
 use keyide_platform::settings::{SettingsChanged, SettingsSubscription};
 
+use crate::language::runtime::LanguageRuntime;
 use crate::theme::Settings;
 use drafts::{DebugDraft, RunDraft, TestDraft};
+use language_servers::LanguageServersDraft;
 use tree::TreeNode;
 
 pub(super) const DEFAULT_PAGE: &str = "run";
@@ -96,6 +99,8 @@ pub struct SettingsView {
     run: RunDraft,
     debug: DebugDraft,
     test: TestDraft,
+    language_servers: LanguageServersDraft,
+    language_runtime: Option<Entity<LanguageRuntime>>,
     message: Option<String>,
     message_is_error: bool,
     error_page: Option<String>,
@@ -148,12 +153,18 @@ impl SettingsView {
         let run = RunDraft::new(window, cx, project.as_ref());
         let debug = DebugDraft::new(window, cx, project.as_ref());
         let test = TestDraft::new(window, cx, project.as_ref());
+        let language_servers = LanguageServersDraft::new(window, cx, project.as_ref());
+        let language_runtime = crate::workspace_session::language(cx);
         let mut subscriptions = Vec::new();
         subscriptions.push(watch_search(&search, cx));
+        if let Some(runtime) = language_runtime.clone() {
+            subscriptions.push(cx.observe(&runtime, |_, _, cx| cx.notify()));
+        }
         let mut inputs = Vec::new();
         inputs.extend(run.inputs());
         inputs.extend(debug.inputs());
         inputs.extend(test.inputs());
+        inputs.extend(language_servers.inputs());
         for input in inputs {
             subscriptions.push(watch_input(&input, cx));
         }
@@ -172,6 +183,8 @@ impl SettingsView {
             run,
             debug,
             test,
+            language_servers,
+            language_runtime,
             message: None,
             message_is_error: false,
             error_page: None,

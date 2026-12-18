@@ -303,6 +303,30 @@ impl SettingsService {
         self.get_definition(&definition, None)
     }
 
+    /// 只读取指定作用域层（不做低层合并）；该层未写入时返回 `None`。
+    /// 用于需要逐层合并字段的产品 schema（例如应用级默认 + 工程级覆盖）。
+    pub fn get_in<T>(
+        &self,
+        key: &SettingKey<T>,
+        scope: SettingScope,
+    ) -> Result<Option<T>, SettingsError>
+    where
+        T: Clone + DeserializeOwned + 'static,
+    {
+        let definition = self.definition(key)?;
+        let store = self
+            .store(scope)
+            .ok_or_else(|| SettingsError::ScopeUnavailable {
+                key: definition.key.clone(),
+                scope,
+            })?;
+        let Some(raw) = store.load_json::<Value>(&definition.key)? else {
+            return Ok(None);
+        };
+        let path = store.path_for(&definition.key)?;
+        definition.decode(raw, path).map(Some)
+    }
+
     pub fn set<T>(&self, key: &SettingKey<T>, value: T) -> Result<(), SettingsError>
     where
         T: Clone + Serialize + DeserializeOwned + 'static,
@@ -1153,6 +1177,22 @@ mod tests {
         assert_eq!(first.get(&key).expect("工程 A"), "solarized");
         assert_eq!(second.get(&key).expect("工程 B 回退应用层"), "light");
         assert_eq!(app_service.get(&key).expect("应用层不变"), "light");
+        assert_eq!(
+            first
+                .get_in(&key, SettingScope::Application)
+                .expect("读应用层"),
+            Some("light".to_owned())
+        );
+        assert_eq!(
+            first.get_in(&key, SettingScope::Project).expect("读工程层"),
+            Some("solarized".to_owned())
+        );
+        assert_eq!(
+            second
+                .get_in(&key, SettingScope::Project)
+                .expect("读空工程层"),
+            None
+        );
 
         let events = Rc::new(RefCell::new(Vec::new()));
         let log = Rc::clone(&events);
@@ -1166,6 +1206,16 @@ mod tests {
         assert_eq!(events.borrow()[0].scope, SettingScope::Project);
         assert_eq!(first.get(&key).expect("工程 A 更新"), "project-a-theme");
         assert_eq!(second.get(&key).expect("工程 B 仍回退应用层"), "light");
+        assert_eq!(
+            first.get_in(&key, SettingScope::Project).expect("读工程层"),
+            Some("project-a-theme".to_owned())
+        );
+        assert_eq!(
+            second
+                .get_in(&key, SettingScope::Project)
+                .expect("读空工程层"),
+            None
+        );
     }
 
     #[test]

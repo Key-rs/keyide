@@ -90,6 +90,12 @@ impl From<LevelCapabilities> for NegotiatedCapabilities {
             signature_help: caps.signature_help_provider.is_some(),
             inlay_hints: one_of_enabled(caps.inlay_hint_provider),
             semantic_tokens: semantic_tokens_legend.is_some(),
+            workspace_folders: caps
+                .workspace
+                .as_ref()
+                .and_then(|workspace| workspace.workspace_folders.as_ref())
+                .and_then(|folders| folders.supported)
+                .unwrap_or(false),
             sync_kind: match caps.text_document_sync {
                 Some(lsp::TextDocumentSyncCapability::Kind(kind)) => match kind {
                     lsp::TextDocumentSyncKind::INCREMENTAL => TextDocumentSyncKind::Incremental,

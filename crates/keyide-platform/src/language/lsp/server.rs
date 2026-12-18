@@ -15,7 +15,7 @@ use crate::language::descriptor::LanguageServerConfig;
 use crate::language::lsp::client::LspClient;
 use crate::language::lsp::protocol::{read_message, write_message};
 use crate::language::lsp::service::LspLanguageService;
-use crate::language::types::{LanguageError, LanguageEventStream};
+use crate::language::types::{LanguageError, LanguageEventStream, WorkspaceFolder};
 
 /// 一个运行中的语言服务器进程及其 IO 任务。Drop 时结束进程并取消 IO 任务。
 pub struct LspServer {
@@ -34,6 +34,17 @@ impl LspServer {
         config: &LanguageServerConfig,
         root: Option<PathBuf>,
     ) -> Result<(Self, LspLanguageService, LanguageEventStream), LanguageError> {
+        let folders: Vec<WorkspaceFolder> = root.into_iter().map(WorkspaceFolder::new).collect();
+        Self::spawn_with_folders(executor, language_id, config, &folders)
+    }
+
+    /// 多根启动：`workspaceFolders` 全部下发，工作目录取首个根。
+    pub fn spawn_with_folders(
+        executor: &BackgroundExecutor,
+        language_id: &str,
+        config: &LanguageServerConfig,
+        workspace_folders: &[WorkspaceFolder],
+    ) -> Result<(Self, LspLanguageService, LanguageEventStream), LanguageError> {
         let unavailable = |reason: String| LanguageError::Unavailable {
             language: language_id.to_string(),
             reason,
@@ -50,8 +61,8 @@ impl LspServer {
             .with_stdout(ProcessStdio::Piped)
             .with_stderr(ProcessStdio::Piped)
             .with_line_events(false);
-        if let Some(root) = &root {
-            process_config = process_config.with_working_directory(root.clone());
+        if let Some(root) = workspace_folders.first() {
+            process_config = process_config.with_working_directory(root.path.clone());
         }
         let mut launch = ProcessService::new()
             .spawn(executor, &process_config)
@@ -74,7 +85,8 @@ impl LspServer {
         let process = launch.handle;
 
         let (outgoing_tx, outgoing_rx) = mpsc::channel();
-        let (client, events) = LspClient::new(language_id, root, outgoing_tx);
+        let (client, events) =
+            LspClient::new_with_folders(language_id, workspace_folders.to_vec(), outgoing_tx);
         client.start_initialize();
 
         let writer_client = client.clone();

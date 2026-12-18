@@ -275,6 +275,54 @@ impl EditorSession {
         true
     }
 
+    /// 服务器启动/重启后重绑某标签的语言服务 provider，并用当前文档快照重新 didOpen。
+    pub fn rebind_language_service(
+        &mut self,
+        path: &Path,
+        service: Arc<dyn LanguageService>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(index) = self.open_index(path) else {
+            return false;
+        };
+        let (language_id, text, version, editor) = {
+            let tab = &self.tabs[index];
+            (
+                tab.language_id.clone().unwrap_or_default(),
+                tab.text(),
+                i64::try_from(tab.document.borrow().version()).unwrap_or(i64::MAX),
+                tab.editor.clone(),
+            )
+        };
+        self.tabs[index].language_service = Some(service.clone());
+        service.open_document(DocumentSnapshot::new(path, language_id, version, text));
+        let weak = cx.weak_entity();
+        language::providers::install(&editor, path, service, weak, cx);
+        true
+    }
+
+    /// 服务器就绪/恢复后重绑该语言的所有打开标签（多服务器组合服务也会重新安装）。
+    pub fn rebind_language_service_for_language(
+        &mut self,
+        language_id: &str,
+        service: Arc<dyn LanguageService>,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let paths: Vec<PathBuf> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.language_id.as_deref() == Some(language_id))
+            .map(|tab| tab.path.clone())
+            .collect();
+        let mut rebound = 0;
+        for path in paths {
+            if self.rebind_language_service(&path, service.clone(), cx) {
+                rebound += 1;
+            }
+        }
+        rebound
+    }
+
     #[allow(dead_code)] // 最近文件查询入口（测试/后续 Recent Files UI）。
     pub fn recent_files(&self) -> &[PathBuf] {
         &self.recent_files
@@ -415,7 +463,7 @@ impl EditorSession {
             .and_then(|descriptor| descriptor.syntax_language.clone());
         let language_service = if let Some(descriptor) = descriptor
             .as_ref()
-            .filter(|descriptor| descriptor.server.is_some())
+            .filter(|descriptor| descriptor.has_servers())
         {
             match crate::workspace_session::language(cx) {
                 Some(runtime) => {

@@ -12,7 +12,7 @@ use crate::language::lsp::service::LspLanguageService;
 use crate::language::types::{
     CompletionContext, CompletionItem, CompletionKind, DocumentHighlightKind, DocumentSnapshot,
     InlayHintKind, LanguageError, LanguageEvent, LanguageEventStream, LanguageService,
-    LanguageState, LineColumn, OutlineKind, TextRange,
+    LanguageState, LineColumn, OutlineKind, TextRange, WorkspaceFolder,
 };
 
 struct Harness {
@@ -23,8 +23,13 @@ struct Harness {
 }
 
 fn harness(language: &str, root: Option<PathBuf>) -> Harness {
+    let folders = root.into_iter().map(WorkspaceFolder::new).collect();
+    harness_with_folders(language, folders)
+}
+
+fn harness_with_folders(language: &str, folders: Vec<WorkspaceFolder>) -> Harness {
     let (tx, rx) = channel();
-    let (client, events) = LspClient::new(language, root, tx);
+    let (client, events) = LspClient::new_with_folders(language, folders, tx);
     let service = LspLanguageService::new(client.clone());
     Harness {
         client,
@@ -49,6 +54,9 @@ fn drain(rx: &Receiver<Value>) -> Vec<Value> {
 
 fn all_caps() -> Value {
     json!({
+        "workspace": {
+            "workspaceFolders": {"supported": true, "changeNotifications": true},
+        },
         "hoverProvider": true,
         "completionProvider": {"resolveProvider": true},
         "definitionProvider": true,
@@ -138,6 +146,7 @@ fn initialize_negotiates_capabilities_and_flushes_buffered_documents() {
     assert!(caps.completion_resolve && caps.rename_prepare);
     assert!(caps.document_highlights && caps.signature_help);
     assert!(caps.inlay_hints && caps.semantic_tokens && caps.pull_diagnostics);
+    assert!(caps.workspace_folders);
     let legend = h.service.semantic_tokens_legend().expect("语义 token 图例");
     assert_eq!(legend.token_types, ["keyword", "variable"]);
     assert_eq!(legend.token_modifiers, ["declaration"]);
@@ -394,6 +403,10 @@ fn server_exit_fails_pending_requests_and_marks_failed_then_shutdown_is_stopped(
     let pending = h.service.hover(&path, LineColumn::new(0, 0));
     let _request = next_outgoing(&h.outgoing);
     h.client.push_log("stderr line");
+    assert_eq!(
+        block_on(h.events.next()),
+        Some(LanguageEvent::Log("stderr line".into()))
+    );
     h.client.mark_exited("boom");
     assert_eq!(
         h.client.state(),
@@ -408,6 +421,10 @@ fn server_exit_fails_pending_requests_and_marks_failed_then_shutdown_is_stopped(
             .logs()
             .iter()
             .any(|line| line.contains("stderr line"))
+    );
+    assert_eq!(
+        block_on(h.events.next()),
+        Some(LanguageEvent::Log("语言服务器已退出：boom".into()))
     );
     assert!(matches!(
         block_on(h.events.next()),
@@ -427,6 +444,113 @@ fn server_exit_fails_pending_requests_and_marks_failed_then_shutdown_is_stopped(
         block_on(h.events.next()),
         Some(LanguageEvent::StateChanged(LanguageState::Stopped))
     ));
+}
+
+#[test]
+fn workspace_folders_initialize_and_change_dynamically_with_multiple_roots() {
+    let root = std::env::temp_dir().join("keyide-lsp-multi-root");
+    let second = std::env::temp_dir().join("keyide-lsp-second-root");
+    let third = std::env::temp_dir().join("keyide-lsp-third-root");
+    let h = harness_with_folders(
+        "rust",
+        vec![WorkspaceFolder::new(&root), WorkspaceFolder::new(&second)],
+    );
+    h.client.start_initialize();
+    let init = next_outgoing(&h.outgoing);
+    assert_eq!(init["method"], "initialize");
+    let params = &init["params"];
+    assert_eq!(params["rootUri"], path_to_file_uri(&root).unwrap());
+    assert_eq!(params["workspaceFolders"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        params["workspaceFolders"][0]["uri"],
+        path_to_file_uri(&root).unwrap()
+    );
+    assert_eq!(
+        params["workspaceFolders"][1]["uri"],
+        path_to_file_uri(&second).unwrap()
+    );
+    assert_eq!(
+        params["workspaceFolders"][1]["name"],
+        "keyide-lsp-second-root"
+    );
+    assert_eq!(
+        params["capabilities"]["workspace"]["workspaceFolders"],
+        true
+    );
+
+    let id = init["id"].as_i64().unwrap();
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {"capabilities": all_caps()},
+    }));
+    drain(&h.outgoing);
+    assert_eq!(
+        h.service.workspace_folders(),
+        vec![WorkspaceFolder::new(&root), WorkspaceFolder::new(&second)]
+    );
+
+    // 服务器请求 WorkspaceFolders 返回全部根。
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": "folders-multi",
+        "method": "workspace/workspaceFolders",
+    }));
+    let response = next_outgoing(&h.outgoing);
+    assert_eq!(response["result"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        response["result"][1]["uri"],
+        path_to_file_uri(&second).unwrap()
+    );
+
+    // 动态更新：added 第三根、removed 第一根。
+    h.service
+        .change_workspace_folders(&[WorkspaceFolder::new(&second), WorkspaceFolder::new(&third)]);
+    let notification = next_outgoing(&h.outgoing);
+    assert_eq!(
+        notification["method"],
+        "workspace/didChangeWorkspaceFolders"
+    );
+    let added = notification["params"]["event"]["added"].as_array().unwrap();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0]["uri"], path_to_file_uri(&third).unwrap());
+    let removed = notification["params"]["event"]["removed"]
+        .as_array()
+        .unwrap();
+    assert_eq!(removed.len(), 1);
+    assert_eq!(removed[0]["uri"], path_to_file_uri(&root).unwrap());
+    assert_eq!(h.service.workspace_folders().len(), 2);
+
+    // 服务器请求 WorkspaceFolders 也返回更新后的集合。
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": "folders-after",
+        "method": "workspace/workspaceFolders",
+    }));
+    let response = next_outgoing(&h.outgoing);
+    assert_eq!(response["result"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        response["result"][0]["uri"],
+        path_to_file_uri(&second).unwrap()
+    );
+    assert_eq!(
+        response["result"][1]["uri"],
+        path_to_file_uri(&third).unwrap()
+    );
+
+    // 服务器未声明 workspaceFolders 能力时不发送动态通知，但本地集合仍更新。
+    let limited = harness("rust", Some(root.clone()));
+    limited.client.start_initialize();
+    initialize(&limited, json!({}));
+    drain(&limited.outgoing);
+    limited
+        .service
+        .change_workspace_folders(&[WorkspaceFolder::new(&second)]);
+    assert!(drain(&limited.outgoing).is_empty());
+    assert_eq!(
+        limited.service.workspace_folders(),
+        vec![WorkspaceFolder::new(&second)]
+    );
 }
 
 #[test]

@@ -6,11 +6,16 @@ use super::SettingsView;
 use super::tree::{self, NodeKind, TreeNode};
 use crate::debug::DEBUG_ADAPTER_KEY;
 use crate::run::RUN_CONFIGURATIONS_KEY;
+use crate::settings_schema::LANGUAGE_SERVERS_KEY;
 use crate::test_runtime::TEST_COMMAND_KEY;
+use keyide_platform::settings::SettingScope;
 
 impl SettingsView {
     pub(super) fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
-        self.run.is_dirty(cx) || self.debug.is_dirty(cx) || self.test.is_dirty(cx)
+        self.run.is_dirty(cx)
+            || self.debug.is_dirty(cx)
+            || self.test.is_dirty(cx)
+            || self.language_servers.is_dirty(cx)
     }
 
     /// 该树节点是否处于未保存修改态（树行显示蓝点/蓝字）。
@@ -19,6 +24,7 @@ impl SettingsView {
             NodeKind::Run => self.run.is_dirty(cx),
             NodeKind::Debug => self.debug.is_dirty(cx),
             NodeKind::Test => self.test.is_dirty(cx),
+            NodeKind::LanguageServers => self.language_servers.is_dirty(cx),
             NodeKind::Group | NodeKind::Placeholder | NodeKind::Plugin => false,
         }
     }
@@ -41,6 +47,17 @@ impl SettingsView {
         let mut reload_debug = false;
         let mut reload_test = false;
         for event in events {
+            if event.key == LANGUAGE_SERVERS_KEY {
+                if matches!(
+                    event.scope,
+                    SettingScope::Application | SettingScope::Project
+                ) && !self.language_servers.scope_dirty(event.scope, cx)
+                {
+                    self.language_servers
+                        .reload_scope(window, cx, &project, event.scope);
+                }
+                continue;
+            }
             if event.scope != keyide_platform::settings::SettingScope::Project {
                 continue;
             }
@@ -118,8 +135,31 @@ impl SettingsView {
         } else {
             None
         };
+        let language_application = if self
+            .language_servers
+            .scope_dirty(SettingScope::Application, cx)
+        {
+            Some(
+                self.language_servers
+                    .build_scope(SettingScope::Application, cx)
+                    .map_err(|message| ("language.servers".to_string(), message))?,
+            )
+        } else {
+            None
+        };
+        let language_project = if self.language_servers.scope_dirty(SettingScope::Project, cx) {
+            Some(
+                self.language_servers
+                    .build_scope(SettingScope::Project, cx)
+                    .map_err(|message| ("language.servers".to_string(), message))?,
+            )
+        } else {
+            None
+        };
+        let language_dirty = language_application.is_some() || language_project.is_some();
 
-        if run_update.is_some() || debug_update.is_some() || test_update.is_some() {
+        if run_update.is_some() || debug_update.is_some() || test_update.is_some() || language_dirty
+        {
             crate::settings_schema::register(project.application())
                 .map_err(|error| ("run".to_string(), error.to_string()))?;
             let transaction = project.settings_service().transaction(|transaction| {
@@ -137,6 +177,20 @@ impl SettingsView {
                     transaction.set(
                         &crate::settings_schema::test_command_key(),
                         Some(config.clone()),
+                    )?;
+                }
+                if let Some(settings) = &language_application {
+                    transaction.set_in(
+                        &crate::settings_schema::language_servers_key(),
+                        SettingScope::Application,
+                        settings.clone(),
+                    )?;
+                }
+                if let Some(settings) = &language_project {
+                    transaction.set_in(
+                        &crate::settings_schema::language_servers_key(),
+                        SettingScope::Project,
+                        settings.clone(),
                     )?;
                 }
                 Ok(())
@@ -158,9 +212,15 @@ impl SettingsView {
                     {
                         "test"
                     }
+                    keyide_platform::settings::SettingsError::Validation { key, .. }
+                        if key == LANGUAGE_SERVERS_KEY =>
+                    {
+                        "language.servers"
+                    }
                     _ if run_update.is_some() => "run",
                     _ if debug_update.is_some() => "debug",
-                    _ => "test",
+                    _ if test_update.is_some() => "test",
+                    _ => "language.servers",
                 };
                 return Err((page.to_string(), error.to_string()));
             }
@@ -186,6 +246,12 @@ impl SettingsView {
                     tests.update(cx, |tests, cx| tests.reload_project(cx));
                 }
                 self.test.mark_saved(cx, &config);
+            }
+            if language_dirty {
+                if let Some(runtime) = crate::workspace_session::language(cx) {
+                    runtime.update(cx, |runtime, cx| runtime.reload_settings(&project, cx));
+                }
+                self.language_servers.mark_saved(cx);
             }
         }
         self.error_page = None;

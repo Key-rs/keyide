@@ -286,6 +286,30 @@ pub struct CodeAction {
     pub is_preferred: bool,
 }
 
+/// LSP 多根工作区文件夹（`workspaceFolders` / `workspace/didChangeWorkspaceFolders`）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceFolder {
+    pub path: PathBuf,
+    pub name: String,
+}
+
+impl WorkspaceFolder {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+        Self { path, name }
+    }
+
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = name.into();
+        self
+    }
+}
+
 /// 文档全文快照；版本号只在同一文档的连续编辑中递增。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocumentSnapshot {
@@ -339,6 +363,7 @@ pub struct LanguageCapabilities {
     pub signature_help: bool,
     pub inlay_hints: bool,
     pub semantic_tokens: bool,
+    pub workspace_folders: bool,
     pub sync_kind: TextDocumentSyncKind,
 }
 
@@ -523,6 +548,16 @@ pub trait LanguageService: Send + Sync {
     fn pull_diagnostics(&self, path: &Path) -> LanguageFuture<Vec<Diagnostic>> {
         let _ = path;
         unsupported("pull_diagnostics")
+    }
+
+    /// 当前多根工作区文件夹。
+    fn workspace_folders(&self) -> Vec<WorkspaceFolder> {
+        Vec::new()
+    }
+
+    /// 更新多根工作区文件夹（运行中的实现应转发 `workspace/didChangeWorkspaceFolders`）。
+    fn change_workspace_folders(&self, folders: &[WorkspaceFolder]) {
+        let _ = folders;
     }
 }
 

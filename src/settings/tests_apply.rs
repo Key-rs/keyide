@@ -316,6 +316,261 @@ fn configurable_validation_blocks_settings_apply(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn language_servers_page_saves_both_scopes_reloads_runtime_and_shows_health(
+    cx: &mut TestAppContext,
+) {
+    use keyide_platform::language::{
+        LanguageDescriptor, LanguageServerConfig, LanguageServerOverride, LanguageServerSettings,
+    };
+    use keyide_platform::settings::SettingScope;
+    use keyide_platform::vfs::FileType;
+    use std::collections::BTreeMap;
+
+    let (root, config) = temp_base("language-servers");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+    });
+    cx.run_until_parked();
+    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    // 预置工程级禁用，随后让运行时注册描述符（禁用时不会真的 spawn 进程）。
+    let initial = LanguageServerSettings {
+        servers: BTreeMap::from([(
+            "rust".to_string(),
+            LanguageServerOverride {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        )]),
+    };
+    crate::settings_schema::save_language_server_settings_in(
+        &project,
+        SettingScope::Project,
+        &initial,
+    )
+    .expect("预置禁用");
+    let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::Rust])
+        .with_server(LanguageServerConfig::new("rust-analyzer"));
+    let runtime = cx.update(|cx| crate::workspace_session::language(cx).expect("语言运行时"));
+    cx.update(|cx| {
+        runtime.update(cx, |runtime, cx| {
+            runtime.set_lsp_enabled_for_test(true);
+            let result = runtime.ensure_server(&descriptor, cx);
+            assert!(matches!(result, Ok(None)), "禁用配置不应启动服务器");
+        });
+    });
+
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let event_log = Rc::clone(&events);
+    let _subscription = project
+        .settings_service()
+        .subscribe(move |event| event_log.borrow_mut().push(event.clone()));
+    let (view, cx) = cx.add_window_view(SettingsView::new);
+    view.update(cx, |view, cx| {
+        view.select_page("language.servers", true, cx)
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("语言服务器"));
+        assert!(window.try_find("settings-language-servers").is_some());
+        assert!(window.try_find("settings-language-health-rust").is_some());
+        assert!(
+            window
+                .find("settings-language-health-rust")
+                .label()
+                .is_some_and(|text| text.contains("已禁用"))
+        );
+        let view_ref = view.read(cx);
+        assert_eq!(
+            view_ref.language_servers.scope,
+            keyide_platform::settings::SettingScope::Project
+        );
+        let rust = view_ref
+            .language_servers
+            .entries
+            .iter()
+            .find(|entry| entry.id == "rust")
+            .expect("Rust 服务器条目");
+        assert!(!rust.project.enabled);
+        assert!(rust.application.enabled);
+
+        // 切换到应用级页签并写入应用级命令/环境变量。
+        window.click("settings-language-scope-application", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            view.read(cx).language_servers.scope,
+            keyide_platform::settings::SettingScope::Application
+        );
+        let app_command = view.read(cx).language_servers.entries[0]
+            .application
+            .command
+            .input
+            .clone();
+        let app_env = view.read(cx).language_servers.entries[0]
+            .application
+            .env
+            .input
+            .clone();
+        set_input(window, cx, &app_command, "keyide-app-missing");
+        set_input(window, cx, &app_env, "APP_ONLY=1");
+
+        // 切回工程级：启用 Rust、覆盖命令与参数，环境变量独立成层。
+        window.click("settings-language-scope-project", cx);
+        window.render_frame(cx);
+        window.click("settings-language-enabled-rust", cx);
+        window.render_frame(cx);
+        let rust = view.read(cx).language_servers.entries[0].clone();
+        assert!(rust.project.enabled, "点击后应切换启用状态");
+        set_input(
+            window,
+            cx,
+            &rust.project.command.input,
+            "keyide-missing-custom",
+        );
+        set_input(window, cx, &rust.project.args.input, "--stdio --flag");
+        set_input(window, cx, &rust.project.env.input, "RUST_LOG=debug");
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-modified-language.servers")
+                .is_some(),
+            "语言服务器页应在树中显示未保存标记"
+        );
+        view.update(cx, |view, cx| {
+            assert!(view.is_dirty(cx));
+            assert_eq!(view.apply_all(cx), Ok(()));
+            assert!(!view.is_dirty(cx));
+        });
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-modified-language.servers")
+                .is_none()
+        );
+    });
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        let app = crate::settings_schema::load_language_server_settings_in(
+            &project,
+            keyide_platform::settings::SettingScope::Application,
+        )
+        .expect("读应用层");
+        let app_rust = app.servers.get("rust").expect("应用级 rust");
+        assert_eq!(app_rust.command.as_deref(), Some("keyide-app-missing"));
+        assert_eq!(app_rust.env.get("APP_ONLY").map(String::as_str), Some("1"));
+        let project_layer = crate::settings_schema::load_language_server_settings_in(
+            &project,
+            keyide_platform::settings::SettingScope::Project,
+        )
+        .expect("读工程层");
+        let project_rust = project_layer.servers.get("rust").expect("工程级 rust");
+        assert_eq!(
+            project_rust.enabled, None,
+            "启用状态回到描述符默认 true 时清理冗余覆盖（继承默认）"
+        );
+        assert_eq!(
+            project_rust.command.as_deref(),
+            Some("keyide-missing-custom")
+        );
+        assert_eq!(
+            project_rust.args,
+            Some(vec!["--stdio".to_string(), "--flag".to_string()])
+        );
+        assert_eq!(
+            project_rust.env.get("RUST_LOG").map(String::as_str),
+            Some("debug")
+        );
+        let events = events.borrow();
+        for scope in [
+            keyide_platform::settings::SettingScope::Application,
+            keyide_platform::settings::SettingScope::Project,
+        ] {
+            assert!(
+                events.iter().any(|event| event.key
+                    == crate::settings_schema::LANGUAGE_SERVERS_KEY
+                    && event.scope == scope),
+                "保存应发布 {scope:?} 作用域变更事件: {events:?}"
+            );
+        }
+        drop(events);
+
+        // 真实消费者：运行时热重载并应用应用级+工程级合并后的配置。
+        let health = runtime.read(cx).server_health("rust").expect("健康快照");
+        assert!(health.enabled);
+        assert_eq!(health.command, "keyide-missing-custom");
+        assert_eq!(
+            health.args,
+            vec!["--stdio".to_string(), "--flag".to_string()]
+        );
+        assert!(
+            health
+                .env
+                .contains(&("APP_ONLY".to_string(), "1".to_string()))
+        );
+        assert!(
+            health
+                .env
+                .contains(&("RUST_LOG".to_string(), "debug".to_string()))
+        );
+        assert!(matches!(
+            health.state,
+            keyide_platform::language::LanguageState::Failed(_)
+        ));
+        assert!(health.logs.iter().any(|line| line.contains("配置已更新")));
+        assert!(health.logs.iter().any(|line| line.contains("启动失败")));
+
+        // 外部修改（未脏草稿）通过 SettingsService 事件刷新设置页字段。
+        let external = LanguageServerSettings {
+            servers: BTreeMap::from([(
+                "rust".to_string(),
+                LanguageServerOverride {
+                    enabled: Some(true),
+                    command: Some("external-custom".into()),
+                    ..Default::default()
+                },
+            )]),
+        };
+        crate::settings_schema::save_language_server_settings_in(
+            &project,
+            keyide_platform::settings::SettingScope::Project,
+            &external,
+        )
+        .expect("外部写入");
+    });
+
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let rust = view.read(cx).language_servers.entries[0].clone();
+        assert_eq!(
+            rust.project.command.value(cx).as_ref(),
+            "external-custom",
+            "未脏草稿应消费外部设置事件"
+        );
+        let health_label = window
+            .find("settings-language-health-rust")
+            .label()
+            .unwrap_or_default()
+            .to_string();
+        assert!(
+            health_label.contains("external-custom") || health_label.contains("失败"),
+            "健康卡片应显示实时状态/命令: {health_label}"
+        );
+        window.click("settings-language-restart-rust", cx);
+        window.render_frame(cx);
+        assert!(
+            view.read(cx)
+                .message
+                .as_deref()
+                .is_some_and(|message| message.contains("重启语言服务器失败")
+                    || message.contains("已请求重启语言服务器 rust")),
+            "重启入口应反馈成功或失败: {:?}",
+            view.read(cx).message
+        );
+    });
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}
+
+#[gpui_kit::test]
 fn settings_escape_clears_search_then_closes_window(cx: &mut TestAppContext) {
     let (root, config) = temp_base("escape");
     cx.update(|cx| {
