@@ -536,6 +536,11 @@ impl IndexService {
         self.inner.state.borrow().snapshot.clone()
     }
 
+    /// 在主线程借用当前快照执行只读查询（避免整体克隆索引）。
+    pub fn query_snapshot<R>(&self, query: impl FnOnce(&IndexSnapshot) -> R) -> R {
+        query(&self.inner.state.borrow().snapshot)
+    }
+
     pub fn file_count(&self) -> usize {
         self.inner.state.borrow().snapshot.file_count_internal()
     }

@@ -1,19 +1,24 @@
-//! 命令面板宿主（spec §7，切片 12·2）。候选的查询、打分、排序全在 `search`（12·1）的
-//! 纯函数内核里，这里只把命中行喂给 kit 的 `CommandState` 并关掉库内过滤
-//! （`filterable(false)`：面板喂的就是筛完的，`matched_count()` 等于命中数）。
-//! 入口动作 `GotoAction` 只当派发载体：真开面板的是 `Workspace::on_goto_action`，
-//! 与竖条按钮发 `FocusToolWindow`、由 `Workspace` 消费是同一个形状。
+//! 搜索/命令面板宿主（INF-P0.4b 命令面板复用）。
+//!
+//! 无文件夹工程的占位项目沿用既有动作候选管线（空查询/`/` 语义保持不变）；
+//! 打开真实文件夹后，同一宿主接入平台统一搜索模型，通过 `SearchService` 聚合
+//! Actions / Files / Symbols / Text / Settings 等 contributor，并把统一结果的动作
+//! 载荷接到编辑器跳转、动作派发与设置窗口打开。行渲染、高亮、空态与确认键全部复用。
 
-use gpui_kit::base::{IndexPath, StyledExt as _, h_flex};
+use gpui_kit::base::{StyledExt as _, h_flex};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::label::Label;
+use gpui_kit::component::notification::Notification;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _,
-    ReadGlobal as _, Render, Styled as _, Window, div,
+    ReadGlobal as _, Render, SharedString, Styled as _, Window, div,
 };
+use keyide_platform::language::{LineColumn, TextRange};
+use keyide_platform::search::{SearchAction, SearchScope, SearchState};
+use keyide_platform::tasks::CancelToken;
 
 use crate::action::{ActionId, ActionRegistry, Kind, keymap, search};
 
@@ -23,6 +28,22 @@ use crate::action::{ActionId, ActionRegistry, Kind, keymap, search};
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = action, no_json)]
 pub struct GotoAction;
+
+#[derive(Clone)]
+enum PaletteAction {
+    Action(ActionId),
+    Search(SearchAction),
+}
+
+#[derive(Clone)]
+struct PaletteHit {
+    title: SharedString,
+    subtitle: SharedString,
+    right: SharedString,
+    shortcut: Option<SharedString>,
+    enabled: bool,
+    action: PaletteAction,
+}
 
 pub struct Palette {
     state: Entity<CommandState>,
@@ -59,18 +80,76 @@ impl Palette {
         });
     }
 
-    /// 行 id → 候选 id。命中行只有"当前查询的那批"，行号就是命中序；越界一律 `None`——
-    /// 状态被并发改过时宁可什么都不发，也不发错动作。
-    fn hit_id(&self, index: IndexPath, cx: &App) -> Option<ActionId> {
-        let query = self.state.read(cx).query(cx);
-        let candidates = search::candidates(cx);
-        let hits = search::search(&query, &candidates);
-        hits.get(index.row).map(|candidate| candidate.id.clone())
+    fn project_search_enabled(cx: &App) -> bool {
+        crate::kernel::project(cx).is_some_and(|project| project.root().is_some())
     }
 
-    /// 只有 Live 条目发得出动作：Stub 不拿 `Unimplemented` 顶替——那会把"按了没反应"
-    /// 伪装成"执行了一个占位动作"。确认键压在禁用行上时 kit 的 confirm 自己短路。
-    fn action_for(&self, id: &ActionId, cx: &App) -> Option<Box<dyn Action>> {
+    fn legacy_hits(query: &str, cx: &App) -> Vec<PaletteHit> {
+        let candidates = search::candidates(cx);
+        search::search(query, &candidates)
+            .into_iter()
+            .map(|candidate| PaletteHit {
+                title: candidate.title.clone(),
+                subtitle: SharedString::default(),
+                right: candidate.group.clone(),
+                shortcut: keymap::shortcut_text(candidate.id.as_str()),
+                enabled: candidate.enabled,
+                action: PaletteAction::Action(candidate.id.clone()),
+            })
+            .collect()
+    }
+
+    fn hits_with_state(&self, query: &str, cx: &App) -> (Vec<PaletteHit>, Option<SearchState>) {
+        let Some(project) = crate::kernel::project(cx).filter(|project| project.root().is_some())
+        else {
+            return (Self::legacy_hits(query, cx), None);
+        };
+        // `/` 仍是命令前缀（当前没有 TopHit 命令表，交空集以保持既有语义）。
+        if query.starts_with(search::COMMAND_PREFIX) {
+            return (Self::legacy_hits(query, cx), None);
+        }
+        let host = crate::search_everywhere::ProductSearchHost::new(cx);
+        let cancel = CancelToken::new();
+        let response = project.search().search_everywhere(
+            query,
+            &SearchScope::Project,
+            search::LIMIT,
+            &cancel,
+            &host,
+        );
+        let state = response.state();
+        let hits = response
+            .results()
+            .into_iter()
+            .map(|(group, result)| {
+                let shortcut = match &result.action {
+                    SearchAction::Command(id) => keymap::shortcut_text(id),
+                    _ => None,
+                };
+                PaletteHit {
+                    title: SharedString::from(result.title.clone()),
+                    subtitle: SharedString::from(result.subtitle.clone()),
+                    right: SharedString::from(group.contributor_title.clone()),
+                    shortcut,
+                    enabled: result.enabled,
+                    action: PaletteAction::Search(result.action.clone()),
+                }
+            })
+            .collect();
+        (hits, Some(state))
+    }
+
+    fn hits(&self, query: &str, cx: &App) -> Vec<PaletteHit> {
+        self.hits_with_state(query, cx).0
+    }
+
+    /// 命中行 → 统一结果动作。越界一律 `None`：状态被并发改过时宁可什么都不发。
+    fn hit_at(&self, row: usize, cx: &App) -> Option<PaletteHit> {
+        let query = self.state.read(cx).query(cx);
+        self.hits(&query, cx).into_iter().nth(row)
+    }
+
+    fn live_action(id: &ActionId, cx: &App) -> Option<Box<dyn Action>> {
         let entry = ActionRegistry::global(cx).entry(id.clone())?;
         match &entry.kind {
             Kind::Live { make, .. } => Some(make()),
@@ -78,19 +157,89 @@ impl Palette {
         }
     }
 
+    /// 只有 Live 条目发得出动作：Stub 不拿 `Unimplemented` 顶替——那会把"按了没反应"
+    /// 伪装成"执行了一个占位动作"。确认键压在禁用行上时 kit 的 confirm 自己短路。
+    #[cfg(test)]
+    fn action_for(&self, id: &ActionId, cx: &App) -> Option<Box<dyn Action>> {
+        Self::live_action(id, cx)
+    }
+
+    fn dispatch_action(id: &ActionId, window: &mut Window, cx: &mut App) {
+        let Some(action) = Self::live_action(id, cx) else {
+            return;
+        };
+        window.dispatch_action(action, cx);
+    }
+
+    fn activate_search_action(action: SearchAction, window: &mut Window, cx: &mut App) {
+        match action {
+            SearchAction::None => {}
+            SearchAction::Command(id) => {
+                Self::dispatch_action(&ActionId::new(id), window, cx);
+            }
+            SearchAction::OpenFile {
+                path,
+                line,
+                column,
+                range,
+            } => {
+                let Some(project) = crate::kernel::project(cx).cloned() else {
+                    return;
+                };
+                let Some(editor) = crate::workspace_session::editor(cx) else {
+                    return;
+                };
+                let range = range.or_else(|| {
+                    line.map(|line| {
+                        let position = LineColumn::new(line, column.unwrap_or(0));
+                        TextRange::new(position, position)
+                    })
+                });
+                let vfs = project.vfs().clone();
+                let result = editor.update(cx, |session, cx| {
+                    session.jump_to_location(&path, range, &vfs, window, cx)
+                });
+                if let Err(error) = result {
+                    window.push_notification(
+                        Notification::warning(format!("无法打开文件 {}：{error}", path.display())),
+                        cx,
+                    );
+                }
+            }
+            SearchAction::OpenSettings { page, query } => {
+                crate::settings::open_at(window, cx, page.as_deref(), query.as_deref());
+            }
+        }
+    }
+
+    fn activate_hit(hit: PaletteHit, window: &mut Window, cx: &mut App) {
+        match hit.action {
+            PaletteAction::Action(id) => Self::dispatch_action(&id, window, cx),
+            PaletteAction::Search(action) => Self::activate_search_action(action, window, cx),
+        }
+    }
+
     /// 行自绘（裁定 R8）：kit 的快捷键列反查不到本表——它走空 context 栈只认 gpui 绑定，
-    /// 行尾提示在这里按本表现算；组名列来自候选的组链；图标位按 R2 留空。
-    fn rows(query: &str, hits: &[&search::Candidate]) -> Vec<CommandItem> {
+    /// 行尾提示在这里按本表现算；组名列来自候选的组链或 contributor 标题；图标位按 R2 留空。
+    fn rows(query: &str, hits: &[PaletteHit]) -> Vec<CommandItem> {
         hits.iter()
-            .map(|candidate| {
-                let title = candidate.title.clone();
-                let group = candidate.group.clone();
-                let shortcut = keymap::shortcut_text(candidate.id.as_str());
+            .enumerate()
+            .map(|(index, hit)| {
+                let title = hit.title.clone();
+                let subtitle = hit.subtitle.clone();
+                let right = hit.right.clone();
+                let shortcut = hit.shortcut.clone();
                 let pattern = query.to_string();
                 CommandItem::new()
                     .label(title.clone())
-                    .disabled(!candidate.enabled)
+                    .disabled(!hit.enabled)
                     .child(move |_, _| {
+                        let mut label = Label::new(title.clone())
+                            .id(ElementId::Name(format!("palette-{index}-{title}").into()))
+                            .highlights(pattern.clone());
+                        if !subtitle.is_empty() {
+                            label = label.secondary(subtitle.clone());
+                        }
                         h_flex()
                             .w_full()
                             .items_center()
@@ -102,19 +251,15 @@ impl Palette {
                                     .items_center()
                                     .gap_2()
                                     .overflow_hidden()
-                                    .child(
-                                        Label::new(title.clone())
-                                            .id(ElementId::Name(format!("palette-{title}").into()))
-                                            .highlights(pattern.clone()),
-                                    )
+                                    .child(label)
                                     .when_some(shortcut.clone(), |row, text| {
                                         row.child(
                                             div().flex_none().text_xs().font_bold().child(text),
                                         )
                                     }),
                             )
-                            .when(!group.is_empty(), |row| {
-                                row.child(div().flex_none().text_sm().child(group.clone()))
+                            .when(!right.is_empty(), |row| {
+                                row.child(div().flex_none().text_sm().child(right.clone()))
                             })
                     })
             })
@@ -127,31 +272,38 @@ impl Render for Palette {
         // 每次渲染都重算命中并把行集重灌给库：行内容闭包让库判定"模型变了"，
         // `update_matches` 会拿当前查询对着新行重跑，`matched_count` 始终等于命中数。
         let query = self.state.read(cx).query(cx);
-        let candidates = search::candidates(cx);
-        let hits = search::search(&query, &candidates);
+        let everywhere = Self::project_search_enabled(cx);
+        let (hits, search_state) = self.hits_with_state(&query, cx);
+        let placeholder = if everywhere {
+            "搜索操作、文件、符号、文本与设置"
+        } else {
+            "键入操作名称"
+        };
+        let empty_message = match search_state {
+            Some(SearchState::Cancelled) => "搜索已取消",
+            Some(SearchState::Empty | SearchState::Results) => "没有匹配的结果",
+            None => "没有匹配的操作",
+        };
 
         let this = cx.entity();
         Command::new(&self.state)
             .bordered(false)
             .filterable(false)
-            .placeholder("键入操作名称")
-            .empty(|_, _, _| div().px_3().py_4().text_sm().child("没有匹配的操作"))
+            .placeholder(placeholder)
+            .empty(move |_, _, _| div().px_3().py_4().text_sm().child(empty_message))
             .on_query(move |_, _, cx| {
                 this.update(cx, |_, cx| cx.notify());
             })
             .on_confirm({
                 let this = cx.entity();
                 move |index, window, cx| {
-                    let Some(id) = this.read(cx).hit_id(index, cx) else {
+                    let Some(hit) = this.read(cx).hit_at(index.row, cx) else {
                         return;
                     };
                     // R1 的顺序是硬的：先关窗（焦点还给触发点），再 defer 派发——
                     // 对话框还开着就派发，动作会落回浮层内部的焦点树。
                     window.close_dialog(cx);
-                    let Some(action) = this.read(cx).action_for(&id, cx) else {
-                        return;
-                    };
-                    window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
+                    window.defer(cx, move |window, cx| Self::activate_hit(hit, window, cx));
                 }
             })
             .items(Self::rows(&query, &hits))
@@ -162,6 +314,7 @@ impl Render for Palette {
 mod tests {
     use super::*;
     use gpui_kit::TestAppContext;
+    use gpui_kit::base::IndexPath;
     use gpui_kit::test::TestWindowExt;
 
     /// 全量装配 + 开一扇只渲染 `Palette` 的测试窗。生产入口是 `Workspace`，这些契约只要
@@ -272,6 +425,247 @@ mod tests {
             let state = palette.read(cx).state.clone();
             assert_eq!(state.read(cx).matched_count(), 0, "R3：/ 前缀交空集");
         });
+    }
+
+    fn temp_project(tag: &str) -> std::path::PathBuf {
+        let base = std::env::temp_dir().join(format!(
+            "keyide-palette-everywhere-{}-{tag}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join("src")).expect("建工程目录");
+        std::fs::write(
+            root.join("src/main.rs"),
+            "fn main() {\n    let secret_word = 1;\n    println!(\"{}\", secret_word);\n}\n",
+        )
+        .expect("写 main.rs");
+        std::fs::write(root.join("README.md"), "project notes\n").expect("写 README");
+        base
+    }
+
+    #[gpui_kit::test]
+    fn folder_palette_aggregates_contributors_and_opens_text_symbol_file_and_settings(
+        cx: &mut TestAppContext,
+    ) {
+        let base = temp_project("activate");
+        let root = base.join("project");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let canonical_root = project.root().expect("工程根").to_path_buf();
+        let main_path = canonical_root.join("src/main.rs");
+        let (palette, cx) = cx.add_window_view(Palette::new);
+
+        // 文本命中 → OpenFile(line) 打开文件并跳到命中行。
+        cx.update(|window, cx| {
+            let state = palette.read(cx).state.clone();
+            state.update(cx, |state, cx| state.set_query("secret_word", window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let state = palette.read(cx).state.clone();
+            let hits = palette.read(cx).hits("secret_word", cx);
+            assert!(!hits.is_empty(), "全文搜索应命中 secret_word");
+            assert_eq!(
+                state.read(cx).matched_count(),
+                hits.len(),
+                "面板行数等于统一搜索结果数"
+            );
+            let text_hit = hits
+                .into_iter()
+                .find(|hit| {
+                    matches!(
+                        &hit.action,
+                        PaletteAction::Search(SearchAction::OpenFile { line: Some(_), .. })
+                    )
+                })
+                .expect("文本结果带行号动作");
+            Palette::activate_hit(text_hit, window, cx);
+        });
+        cx.run_until_parked();
+        let editor = cx.update(|_, cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
+        cx.read(|cx| {
+            let session = editor.read(cx);
+            let tab = session.active_tab().expect("文本结果应打开标签");
+            assert_eq!(tab.path(), main_path.as_path());
+            let expected_line_start = std::fs::read_to_string(&main_path)
+                .expect("读 main.rs")
+                .find("    let secret_word")
+                .expect("第二行起点");
+            assert_eq!(
+                tab.editor().read(cx).selected_range().start,
+                expected_line_start,
+                "文本结果应把光标定位到命中行起点"
+            );
+        });
+
+        // 符号命中 → OpenFile(range) 选中符号名。
+        cx.update(|window, cx| {
+            let hits = palette.read(cx).hits("main", cx);
+            assert!(
+                hits.iter().any(|hit| matches!(
+                    &hit.action,
+                    PaletteAction::Search(SearchAction::OpenFile { range: Some(_), .. })
+                )),
+                "符号类别应返回带选区的打开文件动作"
+            );
+            assert!(
+                hits.iter().any(|hit| matches!(
+                    &hit.action,
+                    PaletteAction::Search(SearchAction::OpenFile {
+                        line: None,
+                        range: None,
+                        ..
+                    })
+                )),
+                "文件类别应返回打开文件动作"
+            );
+            let symbol_hit = hits
+                .into_iter()
+                .find(|hit| {
+                    matches!(
+                        &hit.action,
+                        PaletteAction::Search(SearchAction::OpenFile { range: Some(_), .. })
+                    )
+                })
+                .expect("符号命中");
+            Palette::activate_hit(symbol_hit, window, cx);
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let session = editor.read(cx);
+            let tab = session.active_tab().expect("符号标签");
+            assert_eq!(tab.path(), main_path.as_path());
+            let text = tab.text();
+            let selected = tab.editor().read(cx).selected_range();
+            assert_eq!(&text[selected.clone()], "main", "符号结果选中符号名");
+        });
+
+        // 文件命中 → 打开另一文件。
+        cx.update(|window, cx| {
+            let hits = palette.read(cx).hits("README", cx);
+            let file_hit = hits
+                .into_iter()
+                .find(|hit| {
+                    matches!(
+                        &hit.action,
+                        PaletteAction::Search(SearchAction::OpenFile {
+                            line: None,
+                            range: None,
+                            ..
+                        })
+                    )
+                })
+                .expect("文件命中");
+            Palette::activate_hit(file_hit, window, cx);
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let session = editor.read(cx);
+            assert_eq!(
+                session.active_tab().expect("文件标签").path(),
+                canonical_root.join("README.md")
+            );
+        });
+
+        // 设置命中 → 打开设置窗口并定位到「终端」页面。
+        cx.update(|window, cx| {
+            let hits = palette.read(cx).hits("终端", cx);
+            let settings_hit = hits
+                .into_iter()
+                .find(|hit| {
+                    matches!(
+                        &hit.action,
+                        PaletteAction::Search(SearchAction::OpenSettings { .. })
+                    )
+                })
+                .expect("设置类别命中终端页面");
+            Palette::activate_hit(settings_hit, window, cx);
+        });
+        cx.run_until_parked();
+        let mut settings_checked = false;
+        for handle in cx.windows() {
+            let _ = cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                if window.try_find("settings-window-title").is_some() {
+                    settings_checked = true;
+                    assert_eq!(window.find("settings-title").label(), Some("终端"));
+                }
+            });
+        }
+        assert!(settings_checked, "设置结果应打开设置窗口并选中页面");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    struct PaletteSearchPlugin;
+
+    impl keyide_platform::plugin::Plugin for PaletteSearchPlugin {
+        fn descriptor(&self) -> keyide_platform::plugin::PluginDescriptor {
+            keyide_platform::plugin::PluginDescriptor::new(
+                "test.palette-search",
+                "Palette Search Plugin",
+                "1.0",
+            )
+        }
+
+        fn contribute(&self, host: &mut keyide_platform::plugin::PluginHost<'_>) {
+            struct PluginContributor;
+            impl keyide_platform::search::SearchEverywhereContributor for PluginContributor {
+                fn descriptor(&self) -> keyide_platform::search::SearchContributorDescriptor {
+                    keyide_platform::search::SearchContributorDescriptor::new(
+                        "plugin-category",
+                        "插件类别",
+                    )
+                }
+
+                fn search(
+                    &self,
+                    request: &keyide_platform::search::SearchRequest<'_>,
+                ) -> Vec<keyide_platform::search::SearchResult> {
+                    if !request.query.to_lowercase().contains("frob") {
+                        return Vec::new();
+                    }
+                    vec![
+                        keyide_platform::search::SearchResult::new("frob", "Frobnicate 插件项")
+                            .highlighted_for(request.query),
+                    ]
+                }
+            }
+            keyide_platform::search::contribute(host, Box::new(PluginContributor));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn folder_palette_shows_plugin_contributed_search_category(cx: &mut TestAppContext) {
+        let base = temp_project("plugin-category");
+        let root = base.join("project");
+        let config = base.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[&PaletteSearchPlugin])
+                .expect("装入文件夹工程与插件");
+        });
+        cx.run_until_parked();
+        let (palette, cx) = cx.add_window_view(Palette::new);
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let state = palette.read(cx).state.clone();
+            state.update(cx, |state, cx| state.set_query("frob", window, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let state = palette.read(cx).state.clone();
+            assert_eq!(state.read(cx).matched_count(), 1);
+            let first = window.find(IndexPath::new(0).section(0));
+            assert_eq!(first.label(), Some("Frobnicate 插件项"));
+            assert_eq!(first.disabled(), None);
+        });
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[gpui_kit::test]

@@ -246,6 +246,7 @@ fn bootstrap_for(
         eprintln!("keyide: 注册产品设置 schema 失败: {error}");
     }
     declare_core_extensions(&application);
+    crate::search_everywhere::install_contributors(&application);
     let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
     plugins.extend_from_slice(extra_plugins);
     let report = application.load_plugins(&plugins);
@@ -391,6 +392,9 @@ fn declare_core_extensions(application: &Application) {
         .declare(&keyide_platform::test_runner::TEST_RUNNER_EP)
     {
         eprintln!("keyide: Test Runner 扩展点声明失败: {error}");
+    }
+    if let Err(error) = keyide_platform::search::declare_extensions(application) {
+        eprintln!("keyide: Search Everywhere 扩展点声明失败: {error}");
     }
 }
 

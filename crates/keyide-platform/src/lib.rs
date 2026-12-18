@@ -24,6 +24,7 @@ pub mod paths;
 pub mod plugin;
 pub mod project_model;
 pub mod readiness;
+pub mod search;
 pub mod services;
 pub mod settings;
 pub mod tasks;
@@ -86,6 +87,12 @@ pub use project_model::{
     ContentRoot, DependencyScope, FileLocation, Library, Module, ModuleKind, OrderEntry,
     PROJECT_MODEL_CHANGED, ProjectFileIndex, ProjectModel, ProjectModelChange,
     ProjectModelSnapshot, Sdk, SourceRoot, SourceRootKind,
+};
+pub use search::{
+    SEARCH_EVERYWHERE_EP, SEARCH_EVERYWHERE_LIMIT, SearchAction, SearchContributor,
+    SearchContributorDescriptor, SearchEverywhereContributor, SearchGroup, SearchHighlight,
+    SearchHost, SearchRequest, SearchResponse, SearchResult, SearchScope, SearchService,
+    SearchState,
 };
 pub use services::ServiceContainer;
 pub use settings::{

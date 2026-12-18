@@ -205,3 +205,80 @@ pub(super) fn first_match<'a>(roots: &'a [TreeNode], tokens: &[String]) -> Optio
         .find_map(|root| root.first_matching_leaf(tokens))
         .or_else(|| first_visible(roots, tokens))
 }
+
+/// Search Everywhere 用的设置条目命中。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SearchEntry {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub path: String,
+}
+
+/// 按标题/关键词/描述/路径检索设置分类树，按标题匹配优先排序并截断。
+pub(super) fn search(roots: &[TreeNode], query: &str, limit: usize) -> Vec<SearchEntry> {
+    let tokens = query_tokens(query);
+    if tokens.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let needle = query.trim().to_lowercase();
+    let mut scored: Vec<(u8, String, SearchEntry)> = Vec::new();
+    for root in roots {
+        collect_search(root, &mut Vec::new(), &tokens, &needle, &mut scored);
+    }
+    scored.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| left.1.cmp(&right.1))
+            .then_with(|| left.2.id.cmp(&right.2.id))
+    });
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, entry)| entry)
+        .collect()
+}
+
+fn collect_search(
+    node: &TreeNode,
+    path_titles: &mut Vec<String>,
+    tokens: &[String],
+    needle: &str,
+    out: &mut Vec<(u8, String, SearchEntry)>,
+) {
+    path_titles.push(node.title.clone());
+    if node.matches_tokens(tokens) {
+        let title = node.title.to_lowercase();
+        let keyword_hit = node
+            .keywords
+            .iter()
+            .any(|keyword| keyword.to_lowercase().contains(needle))
+            || node.description.to_lowercase().contains(needle);
+        let rank = if title == needle {
+            0
+        } else if title.starts_with(needle) {
+            1
+        } else if title.contains(needle) {
+            2
+        } else if keyword_hit {
+            3
+        } else {
+            4
+        };
+        let path = path_titles.join(" > ");
+        out.push((
+            rank,
+            path.clone(),
+            SearchEntry {
+                id: node.id.clone(),
+                title: node.title.clone(),
+                description: node.description.clone(),
+                path,
+            },
+        ));
+    }
+    for child in &node.children {
+        collect_search(child, path_titles, tokens, needle, out);
+    }
+    path_titles.pop();
+}

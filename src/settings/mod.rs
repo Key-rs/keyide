@@ -34,7 +34,7 @@ use gpui_kit::{
     TaskExt as _, TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions, point, px,
     size,
 };
-use keyide_platform::application::Project;
+use keyide_platform::application::{Application, Project};
 use keyide_platform::settings::{SettingsChanged, SettingsSubscription};
 
 use crate::theme::Settings;
@@ -47,6 +47,39 @@ pub(super) const DEFAULT_PAGE: &str = "run";
 struct SettingsWindowSlot(Option<AnyWindowHandle>);
 
 impl Global for SettingsWindowSlot {}
+
+/// 打开设置窗口时的一次性初始定位请求（Search Everywhere 的 `OpenSettings` 动作）。
+#[derive(Default)]
+struct SettingsInitialRequest(RefCell<Option<(Option<String>, Option<String>)>>);
+
+impl Global for SettingsInitialRequest {}
+
+/// 设置页搜索命中（Search Everywhere 的设置类别消费）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsSearchHit {
+    pub page_id: String,
+    pub title: String,
+    pub description: String,
+    pub path: String,
+}
+
+/// 搜索设置分类树（标题/关键词/描述/路径），空查询不返回结果。
+pub fn search(
+    application: Option<&Application>,
+    query: &str,
+    limit: usize,
+) -> Vec<SettingsSearchHit> {
+    let tree = catalog::build_tree(application);
+    tree::search(&tree, query, limit)
+        .into_iter()
+        .map(|entry| SettingsSearchHit {
+            page_id: entry.id,
+            title: entry.title,
+            description: entry.description,
+            path: entry.path,
+        })
+        .collect()
+}
 
 pub struct SettingsView {
     project: Option<Project>,
@@ -78,17 +111,35 @@ impl SettingsView {
         let root = project
             .as_ref()
             .and_then(|project| project.root().map(Path::to_path_buf));
+        let pending = cx
+            .try_global::<SettingsInitialRequest>()
+            .and_then(|slot| slot.0.borrow_mut().take());
         let tree = catalog::build_tree(application);
+        let requested_page = pending
+            .as_ref()
+            .and_then(|(page, _)| page.as_deref())
+            .and_then(|page| tree::find(&tree, page))
+            .map(|node| node.id.clone());
+        let pending_query = pending.and_then(|(_, query)| query);
         let settings_service = project
             .as_ref()
             .map(|project| project.settings_service().clone())
             .or_else(|| application.map(|application| application.settings_service().clone()));
-        let selected = tree::find(&tree, DEFAULT_PAGE)
-            .or_else(|| tree::first_visible(&tree, &[]))
-            .map(|node| node.id.clone())
+        let selected = requested_page
+            .or_else(|| {
+                pending_query
+                    .as_deref()
+                    .and_then(|query| tree::first_match(&tree, &tree::query_tokens(query)))
+                    .map(|node| node.id.clone())
+            })
+            .or_else(|| tree::find(&tree, DEFAULT_PAGE).map(|node| node.id.clone()))
+            .or_else(|| tree::first_visible(&tree, &[]).map(|node| node.id.clone()))
             .unwrap_or_default();
         let expanded: HashSet<String> = tree::ancestor_ids(&tree, &selected).into_iter().collect();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索设置"));
+        if let Some(query) = pending_query {
+            search.update(cx, |input, cx| input.set_value(query, window, cx));
+        }
         let settings_events = Rc::new(RefCell::new(Vec::new()));
         let settings_subscription = settings_service.map(|service| {
             let events = Rc::clone(&settings_events);
@@ -196,6 +247,12 @@ pub(super) fn settings_window_options(
 /// 打开设置窗口（标题栏齿轮 / 命令面板 `ShowSettings` / `Ctrl+Alt+S` 共用入口）。
 /// 已有设置窗口时只激活它，保持单实例。
 pub fn open(parent: &mut Window, cx: &mut App) {
+    open_at(parent, cx, None, None);
+}
+
+/// 打开设置窗口并可选预选页面 / 预填搜索词（Search Everywhere 的 `OpenSettings` 动作）。
+/// 已有设置窗口时只激活它，保持单实例。
+pub fn open_at(parent: &mut Window, cx: &mut App, page: Option<&str>, query: Option<&str>) {
     if let Some(slot) = cx.try_global::<SettingsWindowSlot>()
         && let Some(handle) = slot.0
         && cx.windows().contains(&handle)
@@ -203,6 +260,10 @@ pub fn open(parent: &mut Window, cx: &mut App) {
         let _ = handle.update(cx, |_, window, _| window.activate_window());
         return;
     }
+    cx.set_global(SettingsInitialRequest(RefCell::new(Some((
+        page.map(str::to_string),
+        query.map(str::to_string),
+    )))));
     let settings = crate::theme::settings(cx).clone();
     let title = window_title().to_string();
     let options = settings_window_options(parent.bounds(), title, &settings);

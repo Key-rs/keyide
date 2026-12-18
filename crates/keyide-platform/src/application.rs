@@ -22,6 +22,7 @@ use crate::language::LanguageRegistry;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
+use crate::search::SearchService;
 use crate::services::ServiceContainer;
 use crate::settings::{SettingScope, SettingsError, SettingsService, SettingsStore};
 use crate::tasks::TaskService;
@@ -290,6 +291,8 @@ impl Application {
         .with_model(model, &bus)
         .with_languages(IndexPathTypes::from_registries(&file_types, &languages));
         services.register(index.clone());
+        let search = SearchService::new(index.clone());
+        services.register(search.clone());
         let index_for_dispose = index.clone();
         disposer.register(move || index_for_dispose.dispose());
         let project_inner = Rc::new(ProjectInner {
@@ -307,6 +310,7 @@ impl Application {
             vfs,
             documents,
             index,
+            search,
             extensions,
             plugin_report: RefCell::new(None),
         });
@@ -365,6 +369,7 @@ struct ProjectInner {
     vfs: VfsService,
     documents: DocumentService,
     index: IndexService,
+    search: SearchService,
     extensions: ExtensionRegistry,
     plugin_report: RefCell<Option<PluginLoadReport>>,
 }
@@ -408,6 +413,11 @@ impl Project {
     /// 工程级索引服务（文件/文本/符号索引、缓存与后台构建）。
     pub fn index(&self) -> &IndexService {
         &self.inner.index
+    }
+
+    /// 工程级搜索服务（SearchScope、文件/文本/符号搜索与 contributor 聚合）。
+    pub fn search(&self) -> &SearchService {
+        &self.inner.search
     }
 
     pub fn disposer(&self) -> &Rc<Disposer> {

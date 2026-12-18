@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
 use crate::language::{LanguageRegistry, LineColumn, OutlineKind, TextRange};
+use crate::tasks::CancelToken;
 use crate::vfs::FileType;
 
 /// 单个文件的索引条目（文件索引）。
@@ -143,36 +144,33 @@ impl IndexSnapshot {
     pub(crate) fn file_count_internal(&self) -> usize {
         self.files.len()
     }
-}
 
-impl FileIndex for IndexSnapshot {
-    fn file_count(&self) -> usize {
-        self.files.len()
-    }
-
-    fn files(&self) -> Vec<FileIndexEntry> {
-        self.files.values().cloned().collect()
-    }
-
-    fn file(&self, path: &Path) -> Option<FileIndexEntry> {
-        self.files.get(path).cloned()
-    }
-
-    fn search_files(&self, query: &str, limit: usize) -> Vec<FileIndexEntry> {
+    /// 带作用域过滤与取消检查点的文件搜索；供 `SearchService` 复用。
+    pub fn search_files_scoped(
+        &self,
+        query: &str,
+        limit: usize,
+        accept: impl Fn(&Path) -> bool,
+        cancel: Option<&CancelToken>,
+    ) -> Vec<FileIndexEntry> {
         if limit == 0 {
             return Vec::new();
         }
         let needle = query.trim().to_lowercase();
-        let mut scored: Vec<(u8, usize, &FileIndexEntry)> = self
-            .files
-            .values()
-            .filter_map(|entry| {
-                if needle.is_empty() {
-                    return Some((3, entry.path.as_os_str().len(), entry));
-                }
+        let mut scored: Vec<(u8, usize, &FileIndexEntry)> = Vec::new();
+        for entry in self.files.values() {
+            if cancel.is_some_and(CancelToken::is_cancelled) {
+                break;
+            }
+            if !accept(&entry.path) {
+                continue;
+            }
+            let rank = if needle.is_empty() {
+                3
+            } else {
                 let name = entry.name.to_lowercase();
                 let path = entry.path.to_string_lossy().to_lowercase();
-                let rank = if name == needle {
+                if name == needle {
                     0
                 } else if name.starts_with(&needle) {
                     1
@@ -181,11 +179,11 @@ impl FileIndex for IndexSnapshot {
                 } else if path.contains(&needle) {
                     3
                 } else {
-                    return None;
-                };
-                Some((rank, entry.path.as_os_str().len(), entry))
-            })
-            .collect();
+                    continue;
+                }
+            };
+            scored.push((rank, entry.path.as_os_str().len(), entry));
+        }
         scored.sort_by(|left, right| {
             left.0
                 .cmp(&right.0)
@@ -198,14 +196,15 @@ impl FileIndex for IndexSnapshot {
             .map(|(_, _, entry)| entry.clone())
             .collect()
     }
-}
 
-impl TextIndex for IndexSnapshot {
-    fn text_entry(&self, path: &Path) -> Option<TextIndexEntry> {
-        self.texts.get(path).cloned()
-    }
-
-    fn search_text(&self, query: &str, limit: usize) -> Vec<TextSearchHit> {
+    /// 带作用域过滤与取消检查点的文本搜索。
+    pub fn search_text_scoped(
+        &self,
+        query: &str,
+        limit: usize,
+        accept: impl Fn(&Path) -> bool,
+        cancel: Option<&CancelToken>,
+    ) -> Vec<TextSearchHit> {
         if limit == 0 {
             return Vec::new();
         }
@@ -219,6 +218,12 @@ impl TextIndex for IndexSnapshot {
         }
         let mut hits = Vec::new();
         for entry in self.texts.values() {
+            if cancel.is_some_and(CancelToken::is_cancelled) {
+                break;
+            }
+            if !accept(&entry.path) {
+                continue;
+            }
             let mut lines = BTreeSet::new();
             let mut matched_all = true;
             for term in &terms {
@@ -246,38 +251,41 @@ impl TextIndex for IndexSnapshot {
         }
         hits
     }
-}
 
-impl SymbolIndex for IndexSnapshot {
-    fn symbol_count(&self) -> usize {
-        IndexSnapshot::symbol_count(self)
-    }
-
-    fn symbols(&self, path: &Path) -> Vec<SymbolIndexEntry> {
-        self.symbols_for(path).to_vec()
-    }
-
-    fn search_symbols(&self, query: &str, limit: usize) -> Vec<SymbolIndexEntry> {
+    /// 带作用域过滤与取消检查点的符号搜索。
+    pub fn search_symbols_scoped(
+        &self,
+        query: &str,
+        limit: usize,
+        accept: impl Fn(&Path) -> bool,
+        cancel: Option<&CancelToken>,
+    ) -> Vec<SymbolIndexEntry> {
         if limit == 0 {
             return Vec::new();
         }
         let needle = query.trim().to_lowercase();
         let mut scored: Vec<(u8, &SymbolIndexEntry)> = Vec::new();
         for symbols in self.symbols.values() {
+            if cancel.is_some_and(CancelToken::is_cancelled) {
+                break;
+            }
             for symbol in symbols {
-                if needle.is_empty() {
-                    scored.push((3, symbol));
+                if !accept(&symbol.path) {
                     continue;
                 }
-                let name = symbol.name.to_lowercase();
-                let rank = if name == needle {
-                    0
-                } else if name.starts_with(&needle) {
-                    1
-                } else if name.contains(&needle) {
-                    2
+                let rank = if needle.is_empty() {
+                    3
                 } else {
-                    continue;
+                    let name = symbol.name.to_lowercase();
+                    if name == needle {
+                        0
+                    } else if name.starts_with(&needle) {
+                        1
+                    } else if name.contains(&needle) {
+                        2
+                    } else {
+                        continue;
+                    }
                 };
                 scored.push((rank, symbol));
             }
@@ -299,6 +307,48 @@ impl SymbolIndex for IndexSnapshot {
             .take(limit)
             .map(|(_, symbol)| symbol.clone())
             .collect()
+    }
+}
+
+impl FileIndex for IndexSnapshot {
+    fn file_count(&self) -> usize {
+        self.files.len()
+    }
+
+    fn files(&self) -> Vec<FileIndexEntry> {
+        self.files.values().cloned().collect()
+    }
+
+    fn file(&self, path: &Path) -> Option<FileIndexEntry> {
+        self.files.get(path).cloned()
+    }
+
+    fn search_files(&self, query: &str, limit: usize) -> Vec<FileIndexEntry> {
+        self.search_files_scoped(query, limit, |_| true, None)
+    }
+}
+
+impl TextIndex for IndexSnapshot {
+    fn text_entry(&self, path: &Path) -> Option<TextIndexEntry> {
+        self.texts.get(path).cloned()
+    }
+
+    fn search_text(&self, query: &str, limit: usize) -> Vec<TextSearchHit> {
+        self.search_text_scoped(query, limit, |_| true, None)
+    }
+}
+
+impl SymbolIndex for IndexSnapshot {
+    fn symbol_count(&self) -> usize {
+        IndexSnapshot::symbol_count(self)
+    }
+
+    fn symbols(&self, path: &Path) -> Vec<SymbolIndexEntry> {
+        self.symbols_for(path).to_vec()
+    }
+
+    fn search_symbols(&self, query: &str, limit: usize) -> Vec<SymbolIndexEntry> {
+        self.search_symbols_scoped(query, limit, |_| true, None)
     }
 }
 

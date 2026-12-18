@@ -16,6 +16,7 @@ mod product;
 mod project_import;
 mod run;
 mod run_actions;
+mod search_everywhere;
 mod settings;
 mod settings_actions;
 mod settings_entry_menu;
