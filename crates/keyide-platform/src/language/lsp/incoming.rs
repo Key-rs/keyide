@@ -7,7 +7,7 @@ use futures::channel::oneshot;
 use lsp_types as lsp;
 use serde_json::{Value, json};
 
-use crate::language::lsp::capabilities::capabilities_from_initialize;
+use crate::language::lsp::capabilities::negotiate_capabilities;
 use crate::language::lsp::client::{LspClient, PendingRequest};
 use crate::language::lsp::convert::diagnostics_from_lsp;
 use crate::language::types::{LanguageError, LanguageEvent, LanguageState};
@@ -56,18 +56,53 @@ impl LspClient {
                         "completionItem": {
                             "snippetSupport": false,
                             "documentationFormat": ["markdown", "plaintext"],
+                            "resolveSupport": {
+                                "properties": ["documentation", "detail", "additionalTextEdits"],
+                            },
                         },
                         "completionItemKind": {"valueSet": []},
                     },
                     "definition": {"linkSupport": true},
                     "references": {},
                     "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
+                    "documentHighlight": {},
                     "formatting": {},
                     "codeAction": {
                         "codeActionLiteralSupport": {
                             "codeActionKind": {"valueSet": ["quickfix", "refactor", "source"]},
                         },
                         "isPreferredSupport": true,
+                    },
+                    "rename": {"prepareSupport": true},
+                    "signatureHelp": {
+                        "signatureInformation": {
+                            "documentationFormat": ["markdown", "plaintext"],
+                            "parameterInformation": {"labelOffsetSupport": true},
+                            "activeParameterSupport": true,
+                        },
+                        "contextSupport": true,
+                    },
+                    "inlayHint": {},
+                    "semanticTokens": {
+                        "requests": {"full": true, "range": true},
+                        "tokenTypes": [
+                            "namespace", "type", "class", "enum", "interface", "struct",
+                            "typeParameter", "parameter", "variable", "property", "enumMember",
+                            "event", "function", "method", "macro", "keyword", "modifier",
+                            "comment", "string", "number", "regexp", "operator", "decorator",
+                        ],
+                        "tokenModifiers": [
+                            "declaration", "definition", "readonly", "static", "deprecated",
+                            "abstract", "async", "modification", "documentation",
+                            "defaultLibrary",
+                        ],
+                        "formats": ["relative"],
+                        "overlappingTokenSupport": false,
+                        "multilineTokenSupport": false,
+                    },
+                    "diagnostic": {
+                        "dynamicRegistration": false,
+                        "relatedDocumentSupport": false,
                     },
                 },
                 "window": {"workDoneProgress": true},
@@ -124,8 +159,14 @@ impl LspClient {
             if pending.initialize {
                 match &result {
                     Ok(initialize_result) => {
-                        let capabilities = capabilities_from_initialize(initialize_result);
-                        *self.inner.capabilities.write().expect("capabilities lock") = capabilities;
+                        let negotiated = negotiate_capabilities(initialize_result);
+                        *self.inner.capabilities.write().expect("capabilities lock") =
+                            negotiated.capabilities;
+                        *self
+                            .inner
+                            .semantic_tokens_legend
+                            .write()
+                            .expect("legend lock") = negotiated.semantic_tokens_legend;
                         *self.inner.state.lock().expect("state lock") = LanguageState::Running;
                         self.send_notification("initialized", json!({}));
                         self.flush_documents();

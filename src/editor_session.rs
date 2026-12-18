@@ -45,6 +45,8 @@ pub struct EditorTab {
     syntax_task: Option<Task<()>>,
     /// 节流后的 LSP 文档同步任务。
     language_sync_task: Option<Task<()>>,
+    /// pull diagnostics 请求任务（服务器声明 diagnosticProvider 时使用）。
+    pull_diagnostics_task: Option<Task<()>>,
     /// 编辑器 gutter 断点标记集合（P6.3）；drop 前必须 `dispose`/`clear`，否则标记残留。
     gutter_marks: Option<GutterDecorationCollection>,
     _subscription: Subscription,
@@ -500,11 +502,32 @@ impl EditorSession {
             syntax,
             syntax_task: None,
             language_sync_task: None,
+            pull_diagnostics_task: None,
             gutter_marks: None,
             _subscription: subscription,
         });
         self.active = Some(self.tabs.len() - 1);
         self.remember_recent(path);
+        let pull_service = self
+            .tabs
+            .last()
+            .and_then(|tab| tab.language_service.clone());
+        if let Some(service) = pull_service
+            && service.capabilities().pull_diagnostics
+        {
+            let pull_path = path.to_path_buf();
+            let future = service.pull_diagnostics(&pull_path);
+            let task = cx.spawn(async move |weak, cx| {
+                if let Ok(diagnostics) = future.await {
+                    let _ = weak.update(cx, |session, cx| {
+                        session.apply_diagnostics(&pull_path, &diagnostics, cx);
+                    });
+                }
+            });
+            if let Some(tab) = self.tabs.last_mut() {
+                tab.pull_diagnostics_task = Some(task);
+            }
+        }
         if let Some(tab) = self.tabs.last() {
             let editor = tab.editor.clone();
             editor.update(cx, |state, cx| state.focus(window, cx));
@@ -1096,6 +1119,93 @@ mod tests {
         assert_eq!(recorded.len(), 2, "外部文档变更也应触发同步");
         assert_eq!(recorded[1].text, "external\n");
         assert!(recorded[1].version > recorded[0].version);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn pull_diagnostics_fill_open_editor_when_server_supports_pull(cx: &mut TestAppContext) {
+        use std::sync::Mutex;
+
+        struct PullService {
+            calls: Arc<Mutex<Vec<PathBuf>>>,
+        }
+        impl LanguageService for PullService {
+            fn capabilities(&self) -> keyide_platform::language::LanguageCapabilities {
+                keyide_platform::language::LanguageCapabilities {
+                    pull_diagnostics: true,
+                    ..Default::default()
+                }
+            }
+
+            fn pull_diagnostics(
+                &self,
+                path: &Path,
+            ) -> keyide_platform::language::LanguageFuture<Vec<PlatformDiagnostic>> {
+                self.calls.lock().unwrap().push(path.to_path_buf());
+                let name = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                Box::pin(async move {
+                    Ok(vec![PlatformDiagnostic {
+                        range: TextRange::new(
+                            keyide_platform::language::LineColumn::new(0, 3),
+                            keyide_platform::language::LineColumn::new(0, 8),
+                        ),
+                        severity: keyide_platform::language::DiagnosticSeverity::Warning,
+                        message: format!("pulled from {name}"),
+                        source: Some("pull-lsp".into()),
+                        code: None,
+                    }])
+                })
+            }
+        }
+
+        let root = temp_root("pull-diagnostics");
+        let path = root.join("main.rs");
+        std::fs::write(&path, "fn main() {}\n").expect("写 main.rs");
+        let config = root.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let vfs = project.vfs().clone();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        cx.update(|cx| {
+            let runtime = crate::workspace_session::language(cx).expect("语言运行时");
+            runtime.update(cx, |runtime, _| {
+                runtime.install_test_server(
+                    "rust",
+                    Arc::new(PullService {
+                        calls: Arc::clone(&calls),
+                    }),
+                );
+            });
+        });
+        let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+        let session = cx.update(|cx| cx.new(EditorSession::new));
+        cx.update_window(window, |_, window, cx| {
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&path, &vfs, window, cx)
+                    .expect("打开 main.rs");
+            });
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let diagnostics = session.read(cx).tabs()[0]
+                .editor()
+                .read(cx)
+                .diagnostics()
+                .expect("诊断集存在");
+            assert_eq!(diagnostics.len(), 1);
+            let first = diagnostics.range(0..usize::MAX).next().expect("第一条诊断");
+            assert_eq!(first.message.as_ref(), "pulled from main.rs");
+        });
+        assert_eq!(calls.lock().unwrap().as_slice(), &[path]);
         std::fs::remove_dir_all(&root).ok();
     }
 

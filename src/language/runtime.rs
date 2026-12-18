@@ -21,6 +21,7 @@ struct ServerSlot {
     service: Arc<dyn LanguageService>,
     _event_task: Option<Task<()>>,
     _workspace_symbol_task: Option<Task<()>>,
+    _pull_diagnostics_task: Option<Task<()>>,
     state: LanguageState,
     /// 启动/初始化期间持有工程级 `Indexing`；进入 Running/Failed/Stopped 或槽位销毁时释放。
     readiness: Option<ReadinessGuard>,
@@ -198,6 +199,7 @@ impl LanguageRuntime {
                         service: service.clone(),
                         _event_task: Some(event_task),
                         _workspace_symbol_task: None,
+                        _pull_diagnostics_task: None,
                         state: LanguageState::Starting,
                         readiness,
                     },
@@ -233,6 +235,7 @@ impl LanguageRuntime {
                 service,
                 _event_task: None,
                 _workspace_symbol_task: None,
+                _pull_diagnostics_task: None,
                 state: LanguageState::Starting,
                 readiness: None,
             },
@@ -275,6 +278,40 @@ impl LanguageRuntime {
         }
     }
 
+    /// 服务器声明 pull diagnostics 时，为当前打开的编辑器标签拉取诊断并写回。
+    fn request_pull_diagnostics(&mut self, language_id: &str, cx: &mut Context<Self>) {
+        let Some(slot) = self.servers.get(language_id) else {
+            return;
+        };
+        if !slot.service.capabilities().pull_diagnostics {
+            return;
+        }
+        let service = slot.service.clone();
+        let paths: Vec<PathBuf> = self
+            .editor
+            .read(cx)
+            .tabs()
+            .iter()
+            .map(|tab| tab.path().to_path_buf())
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let editor = self.editor.clone();
+        let task = cx.spawn(async move |_weak, cx| {
+            for path in paths {
+                if let Ok(diagnostics) = service.pull_diagnostics(&path).await {
+                    editor.update(cx, |session, cx| {
+                        session.apply_diagnostics(&path, &diagnostics, cx);
+                    });
+                }
+            }
+        });
+        if let Some(slot) = self.servers.get_mut(language_id) {
+            slot._pull_diagnostics_task = Some(task);
+        }
+    }
+
     fn on_event(&mut self, language_id: &str, event: LanguageEvent, cx: &mut Context<Self>) {
         match event {
             LanguageEvent::StateChanged(state) => {
@@ -293,6 +330,19 @@ impl LanguageRuntime {
                 }
                 if became_running {
                     self.request_workspace_symbols(language_id, cx);
+                    self.request_pull_diagnostics(language_id, cx);
+                    let editor = self.editor.clone();
+                    editor.update(cx, |session, cx| {
+                        let editors: Vec<_> = session
+                            .tabs()
+                            .iter()
+                            .map(|tab| tab.editor().clone())
+                            .collect();
+                        for editor in editors {
+                            editor.update(cx, |state, cx| state.refresh(cx));
+                        }
+                        cx.notify();
+                    });
                 }
                 cx.notify();
             }
@@ -657,6 +707,79 @@ mod tests {
             );
         });
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[gpui_kit::test]
+    fn running_server_pulls_diagnostics_for_open_tabs(cx: &mut TestAppContext) {
+        use keyide_platform::language::{
+            Diagnostic as PlatformDiagnostic, DiagnosticSeverity, LanguageCapabilities,
+        };
+
+        struct PullService;
+        impl LanguageService for PullService {
+            fn capabilities(&self) -> LanguageCapabilities {
+                LanguageCapabilities {
+                    pull_diagnostics: true,
+                    ..Default::default()
+                }
+            }
+
+            fn pull_diagnostics(
+                &self,
+                _path: &std::path::Path,
+            ) -> keyide_platform::language::LanguageFuture<Vec<PlatformDiagnostic>> {
+                Box::pin(async move {
+                    Ok(vec![PlatformDiagnostic {
+                        range: TextRange::new(LineColumn::new(0, 3), LineColumn::new(0, 7)),
+                        severity: DiagnosticSeverity::Warning,
+                        message: "pulled while running".into(),
+                        source: Some("fake".into()),
+                        code: None,
+                    }])
+                })
+            }
+        }
+
+        cx.update(crate::app::init);
+        let editor_entity =
+            cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
+        let root = temp_root("pull-running");
+        let file = root.join("main.rs");
+        std::fs::write(&file, "fn main() {}\n").expect("写 main.rs");
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let vfs = project.vfs().clone();
+        let window: AnyWindowHandle = cx.open_window(size(px(600.), px(400.)), |_, _| Host).into();
+        cx.update_window(window, |_, window, cx| {
+            editor_entity.update(cx, |session, cx| {
+                session
+                    .open_file(&file, &vfs, window, cx)
+                    .expect("打开 main.rs");
+            });
+        })
+        .expect("窗口更新");
+        let runtime = cx.update(|cx| crate::workspace_session::language(cx).expect("语言运行时"));
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| {
+                runtime.install_test_server("rust", Arc::new(PullService));
+                runtime.on_event(
+                    "rust",
+                    LanguageEvent::StateChanged(LanguageState::Running),
+                    cx,
+                );
+            });
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let diagnostics = editor_entity.read(cx).tabs()[0]
+                .editor()
+                .read(cx)
+                .diagnostics()
+                .expect("诊断集存在");
+            assert_eq!(diagnostics.len(), 1);
+            let first = diagnostics.range(0..usize::MAX).next().expect("第一条诊断");
+            assert_eq!(first.message.as_ref(), "pulled while running");
+        });
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[gpui_kit::test]

@@ -7,14 +7,18 @@ use serde_json::{Value, json};
 
 use crate::language::lsp::client::LspClient;
 use crate::language::lsp::convert::{
-    code_actions_from_lsp, completion_from_lsp, definition_from_lsp, document_symbols_from_lsp,
-    formatting_from_lsp, hover_from_lsp, references_from_lsp, request_uri, to_lsp_position,
-    to_lsp_range, workspace_symbols_from_lsp,
+    code_actions_from_lsp, completion_from_lsp, completion_item_from_lsp, completion_item_to_lsp,
+    definition_from_lsp, document_highlights_from_lsp, document_symbols_from_lsp,
+    formatting_from_lsp, hover_from_lsp, inlay_hints_from_lsp, prepare_rename_from_lsp,
+    pull_diagnostics_from_lsp, references_from_lsp, request_uri, semantic_tokens_from_lsp,
+    signature_help_from_lsp, to_lsp_position, to_lsp_range, workspace_edit_from_lsp,
+    workspace_symbols_from_lsp,
 };
 use crate::language::types::{
-    CodeAction, CompletionContext, CompletionItem, DocumentSnapshot, DocumentSymbol, Hover,
-    LanguageCapabilities, LanguageError, LanguageFuture, LanguageService, LanguageState,
-    LineColumn, Location, TextEdit, TextRange, WorkspaceSymbol,
+    CodeAction, CompletionContext, CompletionItem, Diagnostic, DocumentHighlight, DocumentSnapshot,
+    DocumentSymbol, Hover, InlayHint, LanguageCapabilities, LanguageError, LanguageFuture,
+    LanguageService, LanguageState, LineColumn, Location, SemanticToken, SemanticTokensLegend,
+    SignatureHelp, TextEdit, TextRange, WorkspaceEdit, WorkspaceSymbol,
 };
 
 #[derive(Clone)]
@@ -236,6 +240,209 @@ impl LanguageService for LspLanguageService {
             let response = serde_json::from_value::<Option<lsp::CodeActionResponse>>(value)
                 .map_err(|err| LanguageError::Protocol(format!("codeAction 响应无效: {err}")))?;
             Ok(code_actions_from_lsp(response, &uri))
+        })
+    }
+
+    fn semantic_tokens_legend(&self) -> Option<SemanticTokensLegend> {
+        self.client.semantic_tokens_legend()
+    }
+
+    fn resolve_completion(&self, item: CompletionItem) -> LanguageFuture<CompletionItem> {
+        if !self.capabilities().completion_resolve {
+            return Self::unsupported("completion_resolve");
+        }
+        let params = match completion_item_to_lsp(item) {
+            Ok(item) => match serde_json::to_value(item) {
+                Ok(value) => value,
+                Err(err) => {
+                    return Box::pin(async move {
+                        Err(LanguageError::Protocol(format!(
+                            "completionItem 序列化失败: {err}"
+                        )))
+                    });
+                }
+            },
+            Err(err) => return Box::pin(async move { Err(err) }),
+        };
+        let future = self.client.request_value("completionItem/resolve", params);
+        Box::pin(async move {
+            let value = future.await?;
+            let resolved = serde_json::from_value::<lsp::CompletionItem>(value).map_err(|err| {
+                LanguageError::Protocol(format!("completion resolve 响应无效: {err}"))
+            })?;
+            Ok(completion_item_from_lsp(resolved))
+        })
+    }
+
+    fn prepare_rename(
+        &self,
+        path: &Path,
+        position: LineColumn,
+    ) -> LanguageFuture<Option<TextRange>> {
+        let capabilities = self.capabilities();
+        if !capabilities.rename {
+            return Self::unsupported("prepare_rename");
+        }
+        if !capabilities.rename_prepare {
+            return Box::pin(async move { Ok(None) });
+        }
+        let params = match self.position_params(path, position) {
+            Ok(params) => params,
+            Err(err) => return Box::pin(async move { Err(err) }),
+        };
+        let future = self
+            .client
+            .request_value("textDocument/prepareRename", params);
+        Box::pin(async move {
+            let value = future.await?;
+            let response = serde_json::from_value::<Option<lsp::PrepareRenameResponse>>(value)
+                .map_err(|err| LanguageError::Protocol(format!("prepareRename 响应无效: {err}")))?;
+            Ok(prepare_rename_from_lsp(response))
+        })
+    }
+
+    fn rename(
+        &self,
+        path: &Path,
+        position: LineColumn,
+        new_name: &str,
+    ) -> LanguageFuture<WorkspaceEdit> {
+        if !self.capabilities().rename {
+            return Self::unsupported("rename");
+        }
+        let mut params = match self.position_params(path, position) {
+            Ok(params) => params,
+            Err(err) => return Box::pin(async move { Err(err) }),
+        };
+        params["newName"] = json!(new_name);
+        let future = self.client.request_value("textDocument/rename", params);
+        Box::pin(async move {
+            let value = future.await?;
+            let edit = serde_json::from_value::<Option<lsp::WorkspaceEdit>>(value)
+                .map_err(|err| LanguageError::Protocol(format!("rename 响应无效: {err}")))?
+                .map(workspace_edit_from_lsp)
+                .unwrap_or_default();
+            Ok(edit)
+        })
+    }
+
+    fn document_highlights(
+        &self,
+        path: &Path,
+        position: LineColumn,
+    ) -> LanguageFuture<Vec<DocumentHighlight>> {
+        if !self.capabilities().document_highlights {
+            return Self::unsupported("document_highlights");
+        }
+        let params = match self.position_params(path, position) {
+            Ok(params) => params,
+            Err(err) => return Box::pin(async move { Err(err) }),
+        };
+        let future = self
+            .client
+            .request_value("textDocument/documentHighlight", params);
+        Box::pin(async move {
+            let value = future.await?;
+            let highlights = serde_json::from_value::<Option<Vec<lsp::DocumentHighlight>>>(value)
+                .map_err(|err| {
+                LanguageError::Protocol(format!("documentHighlight 响应无效: {err}"))
+            })?;
+            Ok(document_highlights_from_lsp(highlights))
+        })
+    }
+
+    fn signature_help(
+        &self,
+        path: &Path,
+        position: LineColumn,
+    ) -> LanguageFuture<Option<SignatureHelp>> {
+        if !self.capabilities().signature_help {
+            return Self::unsupported("signature_help");
+        }
+        let mut params = match self.position_params(path, position) {
+            Ok(params) => params,
+            Err(err) => return Box::pin(async move { Err(err) }),
+        };
+        params["context"] = json!({"triggerKind": 1, "isRetrigger": false});
+        let future = self
+            .client
+            .request_value("textDocument/signatureHelp", params);
+        Box::pin(async move {
+            let value = future.await?;
+            let help = serde_json::from_value::<Option<lsp::SignatureHelp>>(value)
+                .map_err(|err| LanguageError::Protocol(format!("signatureHelp 响应无效: {err}")))?;
+            Ok(signature_help_from_lsp(help))
+        })
+    }
+
+    fn inlay_hints(&self, path: &Path, range: TextRange) -> LanguageFuture<Vec<InlayHint>> {
+        if !self.capabilities().inlay_hints {
+            return Self::unsupported("inlay_hints");
+        }
+        let uri = match request_uri(path) {
+            Ok(uri) => uri,
+            Err(err) => return Box::pin(async move { Err(err) }),
+        };
+        let params = json!({
+            "textDocument": {"uri": uri},
+            "range": to_lsp_range(range),
+        });
+        let future = self.client.request_value("textDocument/inlayHint", params);
+        Box::pin(async move {
+            let value = future.await?;
+            let hints = serde_json::from_value::<Option<Vec<lsp::InlayHint>>>(value)
+                .map_err(|err| LanguageError::Protocol(format!("inlayHint 响应无效: {err}")))?;
+            Ok(inlay_hints_from_lsp(hints))
+        })
+    }
+
+    fn semantic_tokens(&self, path: &Path) -> LanguageFuture<Vec<SemanticToken>> {
+        if !self.capabilities().semantic_tokens {
+            return Self::unsupported("semantic_tokens");
+        }
+        let legend = self.client.semantic_tokens_legend().unwrap_or_default();
+        let uri = match request_uri(path) {
+            Ok(uri) => uri,
+            Err(err) => return Box::pin(async move { Err(err) }),
+        };
+        let future = self.client.request_value(
+            "textDocument/semanticTokens/full",
+            json!({"textDocument": {"uri": uri}}),
+        );
+        Box::pin(async move {
+            let value = future.await?;
+            let tokens = serde_json::from_value::<lsp::SemanticTokens>(value).map_err(|err| {
+                LanguageError::Protocol(format!("semanticTokens 响应无效: {err}"))
+            })?;
+            Ok(semantic_tokens_from_lsp(tokens, &legend))
+        })
+    }
+
+    fn pull_diagnostics(&self, path: &Path) -> LanguageFuture<Vec<Diagnostic>> {
+        if !self.capabilities().pull_diagnostics {
+            return Self::unsupported("pull_diagnostics");
+        }
+        let uri = match request_uri(path) {
+            Ok(uri) => uri,
+            Err(err) => return Box::pin(async move { Err(err) }),
+        };
+        let client = self.client.clone();
+        let path = path.to_path_buf();
+        let future = self.client.request_value(
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": uri}}),
+        );
+        Box::pin(async move {
+            let value = future.await?;
+            let report = serde_json::from_value::<lsp::DocumentDiagnosticReportResult>(value)
+                .map_err(|err| LanguageError::Protocol(format!("diagnostic 响应无效: {err}")))?;
+            match pull_diagnostics_from_lsp(report) {
+                Some(diagnostics) => {
+                    client.replace_diagnostics(&path, diagnostics.clone());
+                    Ok(diagnostics)
+                }
+                None => Ok(client.diagnostic_snapshot(&path)),
+            }
         })
     }
 }

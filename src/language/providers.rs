@@ -1,6 +1,8 @@
 //! gpui-kit 语言 provider seam 的产品适配器：把平台中性 `LanguageService` 结果翻成
 //! gpui-kit 认识的 `lsp_types` 值；LSP 协议类型只在这一层与 `gpui-kit` 的 provider trait 边界出现。
 
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::str::FromStr;
@@ -11,12 +13,15 @@ use gpui_kit::component::highlighter::{
     Diagnostic as EditorDiagnostic, DiagnosticSeverity as EditorDiagnosticSeverity,
 };
 use gpui_kit::component::input::{
-    CompletionProvider, DefinitionProvider, EditorState, HoverProvider, Rope,
+    CodeActionProvider, CompletionProvider, DefinitionProvider,
+    DocumentRangeSemanticTokensProvider, EditorState, HoverProvider, InlayHintProvider, Rope,
 };
 use gpui_kit::{App, AppContext, Entity, Task, WeakEntity, Window};
 use keyide_platform::language::{
-    CompletionContext, CompletionItem, CompletionKind, Diagnostic as PlatformDiagnostic,
-    DiagnosticSeverity, LanguageService, LineColumn, Location, TextRange,
+    CodeAction as PlatformCodeAction, CompletionContext, CompletionItem, CompletionKind,
+    Diagnostic as PlatformDiagnostic, DiagnosticSeverity, InlayHint as PlatformInlayHint,
+    InlayHintKind as PlatformInlayHintKind, LanguageService, LineColumn, Location, SemanticToken,
+    SemanticTokensLegend, TextRange,
 };
 use lsp_types as lsp;
 
@@ -64,6 +69,10 @@ fn completion_kind(kind: CompletionKind) -> lsp::CompletionItemKind {
 }
 
 fn completion_item(item: CompletionItem) -> lsp::CompletionItem {
+    let data = item
+        .data
+        .as_deref()
+        .and_then(|text| serde_json::from_str(text).ok());
     lsp::CompletionItem {
         label: item.label,
         kind: Some(completion_kind(item.kind)),
@@ -72,7 +81,283 @@ fn completion_item(item: CompletionItem) -> lsp::CompletionItem {
         insert_text: Some(item.insert_text),
         sort_text: item.sort_text,
         filter_text: item.filter_text,
+        data,
         ..Default::default()
+    }
+}
+
+fn char_position(text: &str, position: LineColumn) -> lsp::Position {
+    lsp::Position {
+        line: position.line,
+        character: crate::language::line_column_to_char_column(text, position),
+    }
+}
+
+fn char_range(text: &str, range: TextRange) -> lsp::Range {
+    lsp::Range {
+        start: char_position(text, range.start),
+        end: char_position(text, range.end),
+    }
+}
+
+#[allow(clippy::mutable_key_type)]
+fn code_action_to_lsp(
+    text: &str,
+    path: &Path,
+    action: PlatformCodeAction,
+) -> anyhow::Result<lsp::CodeAction> {
+    let uri_text = keyide_platform::language::path_to_file_uri(path)
+        .ok_or_else(|| anyhow!("无法转换为 file URI: {}", path.display()))?;
+    let uri = lsp::Uri::from_str(&uri_text).map_err(|err| anyhow!("URI 无效: {err}"))?;
+    let edits: Vec<lsp::TextEdit> = action
+        .edits
+        .iter()
+        .map(|edit| lsp::TextEdit {
+            range: char_range(text, edit.range),
+            new_text: edit.new_text.clone(),
+        })
+        .collect();
+    let edit = if edits.is_empty() {
+        None
+    } else {
+        let mut changes = HashMap::new();
+        changes.insert(uri, edits);
+        Some(lsp::WorkspaceEdit::new(changes))
+    };
+    Ok(lsp::CodeAction {
+        title: action.title,
+        kind: action.kind.map(lsp::CodeActionKind::from),
+        diagnostics: None,
+        edit,
+        command: None,
+        is_preferred: action.is_preferred.then_some(true),
+        disabled: None,
+        data: None,
+    })
+}
+
+fn inlay_hint_to_lsp(text: &str, hint: PlatformInlayHint) -> lsp::InlayHint {
+    let kind = match hint.kind {
+        Some(PlatformInlayHintKind::Type) => Some(lsp::InlayHintKind::TYPE),
+        Some(PlatformInlayHintKind::Parameter) => Some(lsp::InlayHintKind::PARAMETER),
+        Some(PlatformInlayHintKind::Other) | None => None,
+    };
+    lsp::InlayHint {
+        position: char_position(text, hint.position),
+        label: lsp::InlayHintLabel::String(hint.label),
+        kind,
+        text_edits: None,
+        tooltip: hint.tooltip.map(lsp::InlayHintTooltip::String),
+        padding_left: hint.padding_left.then_some(true),
+        padding_right: hint.padding_right.then_some(true),
+        data: None,
+    }
+}
+
+fn encode_semantic_tokens(
+    text: &str,
+    legend: &SemanticTokensLegend,
+    tokens: &[SemanticToken],
+) -> lsp::SemanticTokens {
+    let type_indices: HashMap<&str, u32> = legend
+        .token_types
+        .iter()
+        .enumerate()
+        .map(|(index, name)| (name.as_str(), index as u32))
+        .collect();
+    let mut ordered: Vec<&SemanticToken> = tokens.iter().collect();
+    ordered.sort_by_key(|token| (token.range.start.line, token.range.start.character));
+    let mut data = Vec::new();
+    let mut prev_line = 0u32;
+    let mut prev_start = 0u32;
+    for token in ordered {
+        if token.range.start.line != token.range.end.line {
+            continue;
+        }
+        let Some(&token_type) = type_indices.get(token.token_type.as_str()) else {
+            continue;
+        };
+        let start = crate::language::line_column_to_char_column(text, token.range.start);
+        let end = crate::language::line_column_to_char_column(text, token.range.end);
+        let length = end.saturating_sub(start);
+        if length == 0 {
+            continue;
+        }
+        let line = token.range.start.line;
+        if line < prev_line || (line == prev_line && start < prev_start) {
+            continue;
+        }
+        let delta_line = line - prev_line;
+        let delta_start = if delta_line == 0 {
+            start - prev_start
+        } else {
+            start
+        };
+        let mut token_modifiers_bitset = 0u32;
+        for (index, modifier) in legend.token_modifiers.iter().enumerate() {
+            if index < 32 && token.modifiers.iter().any(|name| name == modifier) {
+                token_modifiers_bitset |= 1u32 << index;
+            }
+        }
+        data.push(lsp::SemanticToken {
+            delta_line,
+            delta_start,
+            length,
+            token_type,
+            token_modifiers_bitset,
+        });
+        prev_line = line;
+        prev_start = start;
+    }
+    lsp::SemanticTokens {
+        result_id: None,
+        data,
+    }
+}
+
+pub(crate) struct LspCodeActionProvider {
+    service: Arc<dyn LanguageService>,
+    path: PathBuf,
+}
+
+impl CodeActionProvider for LspCodeActionProvider {
+    fn id(&self) -> gpui_kit::SharedString {
+        "keyide.lsp.code_action".into()
+    }
+
+    fn code_actions(
+        &self,
+        state: Entity<EditorState>,
+        range: Range<usize>,
+        _window: &mut Window,
+        cx: &mut App,
+    ) -> Task<anyhow::Result<Vec<lsp::CodeAction>>> {
+        let text = state.read(cx).value().to_string();
+        let start = crate::language::byte_offset_to_line_column(&text, range.start);
+        let end = crate::language::byte_offset_to_line_column(&text, range.end);
+        let future = self
+            .service
+            .code_actions(&self.path, TextRange::new(start, end));
+        let path = self.path.clone();
+        cx.foreground_executor().spawn(async move {
+            let actions = future.await.map_err(|err| anyhow!("{err}"))?;
+            actions
+                .into_iter()
+                .map(|action| code_action_to_lsp(&text, &path, action))
+                .collect()
+        })
+    }
+
+    fn perform_code_action(
+        &self,
+        state: Entity<EditorState>,
+        action: lsp::CodeAction,
+        _push_to_history: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Task<anyhow::Result<()>> {
+        let Some(edit) = action.edit else {
+            return Task::ready(Ok(()));
+        };
+        let Some(uri_text) = keyide_platform::language::path_to_file_uri(&self.path) else {
+            return Task::ready(Ok(()));
+        };
+        let mut edits = Vec::new();
+        if let Some(changes) = edit.changes {
+            for (uri, file_edits) in changes {
+                if uri.as_str() == uri_text {
+                    edits.extend(file_edits);
+                }
+            }
+        }
+        if let Some(lsp::DocumentChanges::Edits(document_edits)) = edit.document_changes {
+            for document_edit in document_edits {
+                if document_edit.text_document.uri.as_str() == uri_text {
+                    for edit in document_edit.edits {
+                        match edit {
+                            lsp::OneOf::Left(edit) => edits.push(edit),
+                            lsp::OneOf::Right(annotated) => edits.push(annotated.text_edit),
+                        }
+                    }
+                }
+            }
+        }
+        if !edits.is_empty() {
+            state.update(cx, |state, cx| {
+                state.apply_lsp_edits(&edits, window, cx);
+            });
+        }
+        Task::ready(Ok(()))
+    }
+}
+
+pub(crate) struct LspInlayHintProvider {
+    service: Arc<dyn LanguageService>,
+    path: PathBuf,
+}
+
+impl InlayHintProvider for LspInlayHintProvider {
+    fn inlay_hints(
+        &self,
+        text: &Rope,
+        range: Range<usize>,
+        _window: &mut Window,
+        cx: &mut App,
+    ) -> Task<anyhow::Result<Vec<lsp::InlayHint>>> {
+        let text_string = text.to_string();
+        let start = neutral_position(text, range.start);
+        let end = neutral_position(text, range.end);
+        let future = self
+            .service
+            .inlay_hints(&self.path, TextRange::new(start, end));
+        cx.foreground_executor().spawn(async move {
+            let hints = future.await.map_err(|err| anyhow!("{err}"))?;
+            Ok(hints
+                .into_iter()
+                .map(|hint| inlay_hint_to_lsp(&text_string, hint))
+                .collect())
+        })
+    }
+}
+
+pub(crate) struct LspSemanticTokensProvider {
+    service: Arc<dyn LanguageService>,
+    path: PathBuf,
+}
+
+impl DocumentRangeSemanticTokensProvider for LspSemanticTokensProvider {
+    fn legend(&self) -> lsp::SemanticTokensLegend {
+        self.service
+            .semantic_tokens_legend()
+            .map(|legend| lsp::SemanticTokensLegend {
+                token_types: legend
+                    .token_types
+                    .into_iter()
+                    .map(lsp::SemanticTokenType::from)
+                    .collect(),
+                token_modifiers: legend
+                    .token_modifiers
+                    .into_iter()
+                    .map(lsp::SemanticTokenModifier::from)
+                    .collect(),
+            })
+            .unwrap_or_default()
+    }
+
+    fn semantic_tokens(
+        &self,
+        text: &Rope,
+        _range: Range<usize>,
+        _window: &mut Window,
+        cx: &mut App,
+    ) -> Task<anyhow::Result<lsp::SemanticTokens>> {
+        let text_string = text.to_string();
+        let legend = self.service.semantic_tokens_legend().unwrap_or_default();
+        let future = self.service.semantic_tokens(&self.path);
+        cx.foreground_executor().spawn(async move {
+            let tokens = future.await.map_err(|err| anyhow!("{err}"))?;
+            Ok(encode_semantic_tokens(&text_string, &legend, &tokens))
+        })
     }
 }
 
@@ -265,6 +550,18 @@ pub fn install(
         path: path.to_path_buf(),
     });
     let definition = Rc::new(LspDefinitionProvider {
+        service: service.clone(),
+        path: path.to_path_buf(),
+    });
+    let code_actions = Rc::new(LspCodeActionProvider {
+        service: service.clone(),
+        path: path.to_path_buf(),
+    });
+    let inlay_hints = Rc::new(LspInlayHintProvider {
+        service: service.clone(),
+        path: path.to_path_buf(),
+    });
+    let semantic_tokens = Rc::new(LspSemanticTokensProvider {
         service,
         path: path.to_path_buf(),
     });
@@ -273,9 +570,13 @@ pub fn install(
         lsp.completion_provider = Some(completion);
         lsp.hover_provider = Some(hover);
         lsp.definition_provider = Some(definition);
+        lsp.code_action_providers = vec![code_actions];
+        lsp.inlay_hint_provider = Some(inlay_hints);
+        lsp.semantic_tokens_provider = Some(semantic_tokens);
         lsp.show_document = Some(Rc::new(move |params, window, cx| {
             handle_show_document(&session, params, window, cx)
         }));
+        state.refresh(cx);
         cx.notify();
     });
 }
@@ -304,6 +605,7 @@ mod tests {
             replace: None,
             sort_text: Some("1".into()),
             filter_text: Some("foo".into()),
+            data: Some("{\"id\":7}".into()),
         });
         assert_eq!(item.label, "foo");
         assert_eq!(item.kind, Some(lsp::CompletionItemKind::FUNCTION));
@@ -314,6 +616,152 @@ mod tests {
             item.documentation,
             Some(lsp::Documentation::String("doc".into()))
         );
+        assert_eq!(item.data, Some(serde_json::json!({"id": 7})));
+    }
+
+    #[gpui_kit::test]
+    fn install_wires_code_actions_inlay_hints_and_semantic_tokens(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{
+            AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, Render, Window, div,
+            px, size,
+        };
+        use keyide_platform::language::{LanguageCapabilities, SemanticTokensLegend};
+        use std::cell::RefCell;
+
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        struct ExtendedService;
+        impl LanguageService for ExtendedService {
+            fn capabilities(&self) -> LanguageCapabilities {
+                LanguageCapabilities {
+                    semantic_tokens: true,
+                    inlay_hints: true,
+                    code_actions: true,
+                    ..Default::default()
+                }
+            }
+
+            fn semantic_tokens_legend(&self) -> Option<SemanticTokensLegend> {
+                Some(SemanticTokensLegend {
+                    token_types: vec!["keyword".into()],
+                    token_modifiers: vec!["declaration".into()],
+                })
+            }
+        }
+
+        let slot: Rc<RefCell<Option<Entity<EditorState>>>> = Rc::new(RefCell::new(None));
+        let slot_in_window = Rc::clone(&slot);
+        let window: AnyWindowHandle = cx
+            .open_window(size(px(400.), px(300.)), |window, cx| {
+                let editor = cx.new(|cx| {
+                    EditorState::new(window, cx)
+                        .default_value("fn main() {}\n")
+                        .line_number(true)
+                });
+                *slot_in_window.borrow_mut() = Some(editor);
+                Host
+            })
+            .into();
+        let editor = slot.borrow().clone().expect("编辑器实体");
+        let session = cx.update(|cx| cx.new(EditorSession::new));
+        cx.update(|cx| {
+            install(
+                &editor,
+                Path::new("D:/demo/main.rs"),
+                Arc::new(ExtendedService),
+                session.downgrade(),
+                cx,
+            );
+        });
+        cx.update_window(window, |_, _window, cx| {
+            let lsp = editor.read(cx).lsp();
+            assert!(lsp.completion_provider.is_some());
+            assert!(lsp.hover_provider.is_some());
+            assert!(lsp.definition_provider.is_some());
+            assert_eq!(lsp.code_action_providers.len(), 1);
+            assert!(lsp.inlay_hint_provider.is_some());
+            let semantic = lsp
+                .semantic_tokens_provider
+                .as_ref()
+                .expect("语义 token provider");
+            let legend = semantic.legend();
+            assert_eq!(legend.token_types.len(), 1);
+            assert_eq!(legend.token_types[0].as_str(), "keyword");
+            assert_eq!(legend.token_modifiers[0].as_str(), "declaration");
+        })
+        .expect("窗口更新");
+    }
+
+    #[test]
+    fn code_action_inlay_and_semantic_tokens_convert_for_editor_providers() {
+        let path = std::env::temp_dir().join("keyide-provider-code-action.rs");
+        let text = "fn main() {\n    let 中文 = 1;\n}\n";
+        let action = PlatformCodeAction {
+            title: "make public".into(),
+            kind: Some("quickfix".into()),
+            edits: vec![keyide_platform::language::TextEdit {
+                range: TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 2)),
+                new_text: "pub".into(),
+            }],
+            is_preferred: true,
+        };
+        let lsp_action = code_action_to_lsp(text, &path, action).expect("code action");
+        assert_eq!(lsp_action.title, "make public");
+        assert_eq!(lsp_action.kind, Some(lsp::CodeActionKind::QUICKFIX));
+        assert_eq!(lsp_action.is_preferred, Some(true));
+        let edit = lsp_action.edit.expect("workspace edit");
+        let edits = edit.changes.expect("changes").into_values().next().unwrap();
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].new_text, "pub");
+
+        let hint = inlay_hint_to_lsp(
+            text,
+            PlatformInlayHint {
+                position: LineColumn::new(1, 8),
+                label: ": i32".into(),
+                kind: Some(PlatformInlayHintKind::Type),
+                padding_left: true,
+                padding_right: false,
+                tooltip: Some("inferred".into()),
+            },
+        );
+        assert_eq!(hint.position.character, 8, "UTF-16 列换算为编辑器标量列");
+        assert_eq!(hint.kind, Some(lsp::InlayHintKind::TYPE));
+        assert_eq!(hint.padding_left, Some(true));
+        assert_eq!(hint.padding_right, None);
+
+        let legend = SemanticTokensLegend {
+            token_types: vec!["keyword".into(), "variable".into()],
+            token_modifiers: vec!["declaration".into()],
+        };
+        let tokens = vec![
+            SemanticToken {
+                range: TextRange::new(LineColumn::new(1, 8), LineColumn::new(1, 10)),
+                token_type: "variable".into(),
+                modifiers: vec!["declaration".into()],
+            },
+            SemanticToken {
+                range: TextRange::new(LineColumn::new(1, 13), LineColumn::new(1, 14)),
+                token_type: "keyword".into(),
+                modifiers: Vec::new(),
+            },
+        ];
+        let encoded = encode_semantic_tokens(text, &legend, &tokens);
+        assert_eq!(encoded.data.len(), 2);
+        assert_eq!(encoded.data[0].delta_line, 1);
+        assert_eq!(encoded.data[0].delta_start, 8);
+        assert_eq!(encoded.data[0].length, 2, "中文按 Unicode 标量列计长");
+        assert_eq!(encoded.data[0].token_type, 1);
+        assert_eq!(encoded.data[0].token_modifiers_bitset, 1);
+        assert_eq!(encoded.data[1].delta_line, 0);
+        assert_eq!(encoded.data[1].delta_start, 5);
+        assert_eq!(encoded.data[1].token_type, 0);
     }
 
     #[test]

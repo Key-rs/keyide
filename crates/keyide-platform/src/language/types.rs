@@ -122,6 +122,102 @@ pub struct CompletionItem {
     pub replace: Option<TextRange>,
     pub sort_text: Option<String>,
     pub filter_text: Option<String>,
+    /// 服务器不透明 resolve 数据（JSON 文本），用于 `completionItem/resolve` 回传。
+    pub data: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DocumentHighlightKind {
+    Text,
+    Read,
+    Write,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentHighlight {
+    pub range: TextRange,
+    pub kind: DocumentHighlightKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParameterInformation {
+    pub label: String,
+    pub documentation: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignatureInformation {
+    pub label: String,
+    pub documentation: Option<String>,
+    pub parameters: Vec<ParameterInformation>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SignatureHelp {
+    pub signatures: Vec<SignatureInformation>,
+    pub active_signature: Option<u32>,
+    pub active_parameter: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InlayHintKind {
+    Type,
+    Parameter,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlayHint {
+    pub position: LineColumn,
+    pub label: String,
+    pub kind: Option<InlayHintKind>,
+    pub padding_left: bool,
+    pub padding_right: bool,
+    pub tooltip: Option<String>,
+}
+
+/// 语义 token 的服务器图例（用于解释 token 类型/修饰符名字）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SemanticTokensLegend {
+    pub token_types: Vec<String>,
+    pub token_modifiers: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SemanticToken {
+    pub range: TextRange,
+    pub token_type: String,
+    pub modifiers: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEdit {
+    pub path: PathBuf,
+    pub edits: Vec<TextEdit>,
+}
+
+/// 跨文件工作区编辑（rename/code action 等）：按文件分组的有序文本编辑。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceEdit {
+    pub changes: Vec<FileEdit>,
+}
+
+impl WorkspaceEdit {
+    pub fn is_empty(&self) -> bool {
+        self.changes.iter().all(|change| change.edits.is_empty())
+    }
+
+    pub fn files(&self) -> impl Iterator<Item = &PathBuf> {
+        self.changes.iter().map(|change| &change.path)
+    }
+
+    pub fn edits_for(&self, path: &Path) -> Vec<TextEdit> {
+        self.changes
+            .iter()
+            .filter(|change| change.path == path)
+            .flat_map(|change| change.edits.iter().cloned())
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -227,15 +323,22 @@ pub enum TextDocumentSyncKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LanguageCapabilities {
     pub diagnostics: bool,
+    pub pull_diagnostics: bool,
     pub completion: bool,
+    pub completion_resolve: bool,
     pub hover: bool,
     pub definition: bool,
     pub references: bool,
     pub document_symbols: bool,
     pub workspace_symbols: bool,
+    pub document_highlights: bool,
     pub formatting: bool,
     pub code_actions: bool,
     pub rename: bool,
+    pub rename_prepare: bool,
+    pub signature_help: bool,
+    pub inlay_hints: bool,
+    pub semantic_tokens: bool,
     pub sync_kind: TextDocumentSyncKind,
 }
 
@@ -359,6 +462,68 @@ pub trait LanguageService: Send + Sync {
         let _ = (path, range);
         unsupported("code_actions")
     }
+
+    /// 语义 token 图例；`None` 表示服务不支持 semanticTokens 或未协商图例。
+    fn semantic_tokens_legend(&self) -> Option<SemanticTokensLegend> {
+        None
+    }
+
+    fn resolve_completion(&self, item: CompletionItem) -> LanguageFuture<CompletionItem> {
+        let _ = item;
+        unsupported("completion_resolve")
+    }
+
+    fn prepare_rename(
+        &self,
+        path: &Path,
+        position: LineColumn,
+    ) -> LanguageFuture<Option<TextRange>> {
+        let _ = (path, position);
+        unsupported("prepare_rename")
+    }
+
+    fn rename(
+        &self,
+        path: &Path,
+        position: LineColumn,
+        new_name: &str,
+    ) -> LanguageFuture<WorkspaceEdit> {
+        let _ = (path, position, new_name);
+        unsupported("rename")
+    }
+
+    fn document_highlights(
+        &self,
+        path: &Path,
+        position: LineColumn,
+    ) -> LanguageFuture<Vec<DocumentHighlight>> {
+        let _ = (path, position);
+        unsupported("document_highlights")
+    }
+
+    fn signature_help(
+        &self,
+        path: &Path,
+        position: LineColumn,
+    ) -> LanguageFuture<Option<SignatureHelp>> {
+        let _ = (path, position);
+        unsupported("signature_help")
+    }
+
+    fn inlay_hints(&self, path: &Path, range: TextRange) -> LanguageFuture<Vec<InlayHint>> {
+        let _ = (path, range);
+        unsupported("inlay_hints")
+    }
+
+    fn semantic_tokens(&self, path: &Path) -> LanguageFuture<Vec<SemanticToken>> {
+        let _ = path;
+        unsupported("semantic_tokens")
+    }
+
+    fn pull_diagnostics(&self, path: &Path) -> LanguageFuture<Vec<Diagnostic>> {
+        let _ = path;
+        unsupported("pull_diagnostics")
+    }
 }
 
 fn unsupported<T: Send + 'static>(feature: &'static str) -> LanguageFuture<T> {
@@ -391,6 +556,28 @@ mod tests {
             futures::executor::block_on(service.workspace_symbols("main")),
             Err(LanguageError::Unsupported {
                 feature: "workspace_symbols"
+            })
+        );
+        assert_eq!(
+            futures::executor::block_on(
+                service.signature_help(Path::new("a.rs"), LineColumn::new(0, 0))
+            ),
+            Err(LanguageError::Unsupported {
+                feature: "signature_help"
+            })
+        );
+        assert_eq!(
+            futures::executor::block_on(service.rename(
+                Path::new("a.rs"),
+                LineColumn::new(0, 0),
+                "new_name"
+            )),
+            Err(LanguageError::Unsupported { feature: "rename" })
+        );
+        assert_eq!(
+            futures::executor::block_on(service.pull_diagnostics(Path::new("a.rs"))),
+            Err(LanguageError::Unsupported {
+                feature: "pull_diagnostics"
             })
         );
     }

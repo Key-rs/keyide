@@ -12,7 +12,10 @@ pub use registry::{LANGUAGE_EP, LanguageRegistry};
 pub use syntax::{FoldRange, SyntaxEngine, SyntaxError, SyntaxSnapshot, SyntaxSpan};
 pub use types::{
     CodeAction, CompletionContext, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity,
-    DocumentSnapshot, DocumentSymbol, Hover, LanguageCapabilities, LanguageError, LanguageEvent,
+    DocumentHighlight, DocumentHighlightKind, DocumentSnapshot, DocumentSymbol, FileEdit, Hover,
+    InlayHint, InlayHintKind, LanguageCapabilities, LanguageError, LanguageEvent,
     LanguageEventStream, LanguageFuture, LanguageService, LanguageState, LineColumn, Location,
-    OutlineKind, TextDocumentSyncKind, TextEdit, TextRange, WorkspaceSymbol,
+    OutlineKind, ParameterInformation, SemanticToken, SemanticTokensLegend, SignatureHelp,
+    SignatureInformation, TextDocumentSyncKind, TextEdit, TextRange, WorkspaceEdit,
+    WorkspaceSymbol,
 };

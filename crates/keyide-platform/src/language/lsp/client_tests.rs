@@ -10,8 +10,9 @@ use crate::language::lsp::path_to_file_uri;
 use crate::language::lsp::client::LspClient;
 use crate::language::lsp::service::LspLanguageService;
 use crate::language::types::{
-    CompletionContext, DocumentSnapshot, LanguageError, LanguageEvent, LanguageEventStream,
-    LanguageService, LanguageState, LineColumn, OutlineKind,
+    CompletionContext, CompletionItem, CompletionKind, DocumentHighlightKind, DocumentSnapshot,
+    InlayHintKind, LanguageError, LanguageEvent, LanguageEventStream, LanguageService,
+    LanguageState, LineColumn, OutlineKind, TextRange,
 };
 
 struct Harness {
@@ -49,14 +50,29 @@ fn drain(rx: &Receiver<Value>) -> Vec<Value> {
 fn all_caps() -> Value {
     json!({
         "hoverProvider": true,
-        "completionProvider": {},
+        "completionProvider": {"resolveProvider": true},
         "definitionProvider": true,
         "referencesProvider": true,
         "documentSymbolProvider": true,
         "workspaceSymbolProvider": true,
+        "documentHighlightProvider": true,
         "documentFormattingProvider": true,
         "codeActionProvider": true,
-        "renameProvider": true,
+        "renameProvider": {"prepareProvider": true},
+        "signatureHelpProvider": {"triggerCharacters": ["("]},
+        "inlayHintProvider": true,
+        "semanticTokensProvider": {
+            "legend": {
+                "tokenTypes": ["keyword", "variable"],
+                "tokenModifiers": ["declaration"],
+            },
+            "full": true,
+            "range": true,
+        },
+        "diagnosticProvider": {
+            "interFileDependencies": false,
+            "workspaceDiagnostics": false,
+        },
     })
 }
 
@@ -95,6 +111,13 @@ fn initialize_negotiates_capabilities_and_flushes_buffered_documents() {
         params["capabilities"]["textDocument"]["hover"]["contentFormat"][0],
         "markdown"
     );
+    assert!(params["capabilities"]["textDocument"]["rename"]["prepareSupport"] == true);
+    assert_eq!(
+        params["capabilities"]["textDocument"]["semanticTokens"]["requests"]["full"],
+        true
+    );
+    assert!(params["capabilities"]["textDocument"]["diagnostic"].is_object());
+    assert!(params["capabilities"]["textDocument"]["inlayHint"].is_object());
     assert!(
         drain(&h.outgoing).is_empty(),
         "initialize 后未响应前不应发 didOpen"
@@ -112,6 +135,12 @@ fn initialize_negotiates_capabilities_and_flushes_buffered_documents() {
     assert!(caps.hover && caps.completion && caps.definition && caps.references);
     assert!(caps.document_symbols && caps.workspace_symbols && caps.formatting);
     assert!(caps.code_actions && caps.rename && caps.diagnostics);
+    assert!(caps.completion_resolve && caps.rename_prepare);
+    assert!(caps.document_highlights && caps.signature_help);
+    assert!(caps.inlay_hints && caps.semantic_tokens && caps.pull_diagnostics);
+    let legend = h.service.semantic_tokens_legend().expect("语义 token 图例");
+    assert_eq!(legend.token_types, ["keyword", "variable"]);
+    assert_eq!(legend.token_modifiers, ["declaration"]);
 
     let after = drain(&h.outgoing);
     let methods: Vec<&str> = after
@@ -449,6 +478,281 @@ fn workspace_symbols_round_trip_into_neutral_locations() {
     );
     assert!(drain(&plain.outgoing).is_empty());
     assert!(drain(&h.outgoing).is_empty());
+}
+
+#[test]
+fn extended_lsp_requests_round_trip_into_neutral_types() {
+    let root = std::env::temp_dir().join("keyide-lsp-extended");
+    let path = root.join("main.rs");
+    let target = root.join("lib.rs");
+    let mut h = harness("rust", Some(root.clone()));
+    h.client.start_initialize();
+    initialize(&h, all_caps());
+    drain(&h.outgoing);
+    let _ = block_on(h.events.next());
+
+    // prepareRename / rename
+    let prepare = h.service.prepare_rename(&path, LineColumn::new(1, 4));
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "textDocument/prepareRename");
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {
+            "range": {
+                "start": {"line": 1, "character": 4},
+                "end": {"line": 1, "character": 7},
+            },
+            "placeholder": "old",
+        },
+    }));
+    assert_eq!(
+        block_on(prepare).expect("prepareRename"),
+        Some(TextRange::new(LineColumn::new(1, 4), LineColumn::new(1, 7)))
+    );
+
+    let rename = h
+        .service
+        .rename(&path, LineColumn::new(1, 4), "renamed_symbol");
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "textDocument/rename");
+    assert_eq!(request["params"]["newName"], "renamed_symbol");
+    let uri = path_to_file_uri(&path).expect("uri");
+    let target_uri = path_to_file_uri(&target).expect("target uri");
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {
+            "changes": {
+                uri: [
+                    {
+                        "range": {
+                            "start": {"line": 1, "character": 4},
+                            "end": {"line": 1, "character": 7},
+                        },
+                        "newText": "renamed_symbol",
+                    },
+                    {
+                        "range": {
+                            "start": {"line": 2, "character": 0},
+                            "end": {"line": 2, "character": 3},
+                        },
+                        "newText": "renamed_symbol",
+                    },
+                ],
+                target_uri: [{
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": 0, "character": 3},
+                    },
+                    "newText": "renamed_symbol",
+                }],
+            }
+        },
+    }));
+    let edit = block_on(rename).expect("rename");
+    assert_eq!(edit.changes.len(), 2);
+    assert_eq!(edit.edits_for(&path).len(), 2);
+    assert_eq!(edit.edits_for(&target)[0].new_text, "renamed_symbol");
+
+    // documentHighlight
+    let highlights = h.service.document_highlights(&path, LineColumn::new(1, 4));
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "textDocument/documentHighlight");
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": [
+            {
+                "range": {
+                    "start": {"line": 1, "character": 4},
+                    "end": {"line": 1, "character": 7},
+                },
+                "kind": 3,
+            },
+            {
+                "range": {
+                    "start": {"line": 2, "character": 1},
+                    "end": {"line": 2, "character": 4},
+                },
+                "kind": 2,
+            },
+        ],
+    }));
+    let highlights = block_on(highlights).expect("documentHighlight");
+    assert_eq!(highlights.len(), 2);
+    assert_eq!(highlights[0].kind, DocumentHighlightKind::Write);
+    assert_eq!(highlights[1].kind, DocumentHighlightKind::Read);
+
+    // signatureHelp
+    let signature = h.service.signature_help(&path, LineColumn::new(3, 10));
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "textDocument/signatureHelp");
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {
+            "signatures": [{
+                "label": "fn add(left: i32, right: i32) -> i32",
+                "documentation": {"kind": "markdown", "value": "Adds numbers"},
+                "parameters": [
+                    {"label": "left: i32"},
+                    {"label": "right: i32", "documentation": "second"},
+                ],
+            }],
+            "activeSignature": 0,
+            "activeParameter": 1,
+        },
+    }));
+    let signature = block_on(signature).expect("signatureHelp").expect("有签名");
+    assert_eq!(signature.active_parameter, Some(1));
+    assert_eq!(signature.signatures[0].parameters.len(), 2);
+    assert_eq!(
+        signature.signatures[0].documentation.as_deref(),
+        Some("Adds numbers")
+    );
+
+    // inlayHint
+    let hints = h.service.inlay_hints(
+        &path,
+        TextRange::new(LineColumn::new(0, 0), LineColumn::new(4, 0)),
+    );
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "textDocument/inlayHint");
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": [
+            {
+                "position": {"line": 1, "character": 9},
+                "label": ": i32",
+                "kind": 1,
+                "paddingLeft": true,
+                "paddingRight": false,
+                "tooltip": {"kind": "markdown", "value": "inferred type"},
+            },
+            {
+                "position": {"line": 1, "character": 12},
+                "label": [{"value": "left"}, {"value": ":"}],
+                "kind": 2,
+            },
+        ],
+    }));
+    let hints = block_on(hints).expect("inlayHint");
+    assert_eq!(hints.len(), 2);
+    assert_eq!(hints[0].label, ": i32");
+    assert_eq!(hints[0].kind, Some(InlayHintKind::Type));
+    assert!(hints[0].padding_left && !hints[0].padding_right);
+    assert_eq!(hints[0].tooltip.as_deref(), Some("inferred type"));
+    assert_eq!(hints[1].label, "left:");
+    assert_eq!(hints[1].kind, Some(InlayHintKind::Parameter));
+
+    // semanticTokens/full
+    let tokens = h.service.semantic_tokens(&path);
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "textDocument/semanticTokens/full");
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {"data": [0, 0, 3, 0, 0, 1, 4, 2, 1, 1]},
+    }));
+    let tokens = block_on(tokens).expect("semanticTokens");
+    assert_eq!(tokens.len(), 2);
+    assert_eq!(tokens[0].token_type, "keyword");
+    assert_eq!(tokens[0].range.end, LineColumn::new(0, 3));
+    assert_eq!(tokens[1].token_type, "variable");
+    assert_eq!(tokens[1].range.start, LineColumn::new(1, 4));
+    assert_eq!(tokens[1].modifiers, vec!["declaration".to_string()]);
+
+    // pull diagnostics (full + unchanged)
+    let diagnostics = h.service.pull_diagnostics(&path);
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "textDocument/diagnostic");
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {
+            "kind": "full",
+            "items": [{
+                "range": {
+                    "start": {"line": 1, "character": 4},
+                    "end": {"line": 1, "character": 7},
+                },
+                "severity": 2,
+                "message": "pulled warning",
+            }],
+        },
+    }));
+    let diagnostics = block_on(diagnostics).expect("pull diagnostics");
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].message, "pulled warning");
+    assert!(matches!(
+        block_on(h.events.next()),
+        Some(LanguageEvent::Diagnostics { ref diagnostics, .. }) if diagnostics.len() == 1
+    ));
+    assert_eq!(h.service.diagnostic_snapshot(&path).len(), 1);
+    let unchanged = h.service.pull_diagnostics(&path);
+    let request = next_outgoing(&h.outgoing);
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {"kind": "unchanged", "resultId": "diag-1"},
+    }));
+    assert_eq!(block_on(unchanged).expect("unchanged diagnostics").len(), 1);
+
+    // completionItem/resolve
+    let item = CompletionItem {
+        label: "foo".into(),
+        detail: None,
+        documentation: None,
+        kind: CompletionKind::Function,
+        insert_text: "foo()".into(),
+        replace: None,
+        sort_text: None,
+        filter_text: None,
+        data: Some("{\"resolve\":true}".into()),
+    };
+    let resolved = h.service.resolve_completion(item);
+    let request = next_outgoing(&h.outgoing);
+    assert_eq!(request["method"], "completionItem/resolve");
+    assert_eq!(request["params"]["label"], "foo");
+    assert_eq!(request["params"]["data"]["resolve"], true);
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {
+            "label": "foo",
+            "insertText": "foo()",
+            "kind": 3,
+            "detail": "fn foo()",
+            "documentation": {"kind": "markdown", "value": "Resolved docs"},
+            "data": {"resolve": true},
+        },
+    }));
+    let resolved = block_on(resolved).expect("resolve completion");
+    assert_eq!(resolved.detail.as_deref(), Some("fn foo()"));
+    assert_eq!(resolved.documentation.as_deref(), Some("Resolved docs"));
+    assert_eq!(resolved.data.as_deref(), Some("{\"resolve\":true}"));
+
+    // 能力未协商时直接 Unsupported，不发请求。
+    let limited = harness("text", None);
+    assert_eq!(
+        block_on(limited.service.rename(&path, LineColumn::new(0, 0), "x")),
+        Err(LanguageError::Unsupported { feature: "rename" })
+    );
+    assert_eq!(
+        block_on(limited.service.signature_help(&path, LineColumn::new(0, 0))),
+        Err(LanguageError::Unsupported {
+            feature: "signature_help"
+        })
+    );
+    assert_eq!(
+        block_on(limited.service.pull_diagnostics(&path)),
+        Err(LanguageError::Unsupported {
+            feature: "pull_diagnostics"
+        })
+    );
+    assert!(drain(&limited.outgoing).is_empty());
 }
 
 #[test]

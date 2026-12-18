@@ -1,14 +1,19 @@
 //! `lsp_types` ↔ 平台中性类型的转换层；所有 LSP 类型依赖都关在 `language::lsp` 内部。
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use lsp_types as lsp;
+use serde_json::Value;
 use url::Url;
 
 use crate::language::types::{
-    CodeAction, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity, DocumentSymbol,
-    Hover, LanguageError, LineColumn, Location, OutlineKind, TextEdit, TextRange, WorkspaceSymbol,
+    CodeAction, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity, DocumentHighlight,
+    DocumentHighlightKind, DocumentSymbol, FileEdit, Hover, InlayHint, InlayHintKind,
+    LanguageError, LineColumn, Location, OutlineKind, ParameterInformation, SemanticToken,
+    SemanticTokensLegend, SignatureHelp, SignatureInformation, TextEdit, TextRange, WorkspaceEdit,
+    WorkspaceSymbol,
 };
 
 pub fn path_to_file_uri(path: &Path) -> Option<String> {
@@ -66,24 +71,48 @@ pub fn diagnostics_from_lsp(
     let diagnostics = params
         .diagnostics
         .into_iter()
-        .map(|diagnostic| Diagnostic {
-            range: from_lsp_range(diagnostic.range),
-            severity: match diagnostic.severity {
-                Some(lsp::DiagnosticSeverity::ERROR) => DiagnosticSeverity::Error,
-                Some(lsp::DiagnosticSeverity::WARNING) => DiagnosticSeverity::Warning,
-                Some(lsp::DiagnosticSeverity::INFORMATION) => DiagnosticSeverity::Information,
-                Some(lsp::DiagnosticSeverity::HINT) => DiagnosticSeverity::Hint,
-                _ => DiagnosticSeverity::Error,
-            },
-            message: diagnostic.message,
-            source: diagnostic.source,
-            code: diagnostic.code.map(|code| match code {
-                lsp::NumberOrString::Number(value) => value.to_string(),
-                lsp::NumberOrString::String(value) => value,
-            }),
-        })
+        .map(diagnostic_from_lsp)
         .collect();
     Some((path, version, diagnostics))
+}
+
+pub fn diagnostic_from_lsp(diagnostic: lsp::Diagnostic) -> Diagnostic {
+    Diagnostic {
+        range: from_lsp_range(diagnostic.range),
+        severity: match diagnostic.severity {
+            Some(lsp::DiagnosticSeverity::ERROR) => DiagnosticSeverity::Error,
+            Some(lsp::DiagnosticSeverity::WARNING) => DiagnosticSeverity::Warning,
+            Some(lsp::DiagnosticSeverity::INFORMATION) => DiagnosticSeverity::Information,
+            Some(lsp::DiagnosticSeverity::HINT) => DiagnosticSeverity::Hint,
+            _ => DiagnosticSeverity::Error,
+        },
+        message: diagnostic.message,
+        source: diagnostic.source,
+        code: diagnostic.code.map(|code| match code {
+            lsp::NumberOrString::Number(value) => value.to_string(),
+            lsp::NumberOrString::String(value) => value,
+        }),
+    }
+}
+
+pub fn pull_diagnostics_from_lsp(
+    report: lsp::DocumentDiagnosticReportResult,
+) -> Option<Vec<Diagnostic>> {
+    match report {
+        lsp::DocumentDiagnosticReportResult::Report(lsp::DocumentDiagnosticReport::Full(full)) => {
+            Some(
+                full.full_document_diagnostic_report
+                    .items
+                    .into_iter()
+                    .map(diagnostic_from_lsp)
+                    .collect(),
+            )
+        }
+        lsp::DocumentDiagnosticReportResult::Report(lsp::DocumentDiagnosticReport::Unchanged(
+            _,
+        ))
+        | lsp::DocumentDiagnosticReportResult::Partial(_) => None,
+    }
 }
 
 fn documentation_text(documentation: lsp::Documentation) -> String {
@@ -116,40 +145,91 @@ fn completion_kind(kind: Option<lsp::CompletionItemKind>) -> CompletionKind {
     }
 }
 
+pub fn completion_item_from_lsp(item: lsp::CompletionItem) -> CompletionItem {
+    let replace = item.text_edit.as_ref().map(|edit| match edit {
+        lsp::CompletionTextEdit::Edit(edit) => from_lsp_range(edit.range),
+        lsp::CompletionTextEdit::InsertAndReplace(edit) => from_lsp_range(edit.replace),
+    });
+    let insert_text = item
+        .text_edit
+        .as_ref()
+        .map(|edit| match edit {
+            lsp::CompletionTextEdit::Edit(edit) => edit.new_text.clone(),
+            lsp::CompletionTextEdit::InsertAndReplace(edit) => edit.new_text.clone(),
+        })
+        .or(item.insert_text)
+        .unwrap_or_else(|| item.label.clone());
+    CompletionItem {
+        label: item.label,
+        detail: item.detail,
+        documentation: item.documentation.map(documentation_text),
+        kind: completion_kind(item.kind),
+        insert_text,
+        replace,
+        sort_text: item.sort_text,
+        filter_text: item.filter_text,
+        data: item.data.map(|value| value.to_string()),
+    }
+}
+
 pub fn completion_from_lsp(response: Option<lsp::CompletionResponse>) -> Vec<CompletionItem> {
     let items = match response {
         Some(lsp::CompletionResponse::Array(items)) => items,
         Some(lsp::CompletionResponse::List(list)) => list.items,
         None => Vec::new(),
     };
-    items
-        .into_iter()
-        .map(|item| {
-            let replace = item.text_edit.as_ref().map(|edit| match edit {
-                lsp::CompletionTextEdit::Edit(edit) => from_lsp_range(edit.range),
-                lsp::CompletionTextEdit::InsertAndReplace(edit) => from_lsp_range(edit.replace),
-            });
-            let insert_text = item
-                .text_edit
-                .as_ref()
-                .map(|edit| match edit {
-                    lsp::CompletionTextEdit::Edit(edit) => edit.new_text.clone(),
-                    lsp::CompletionTextEdit::InsertAndReplace(edit) => edit.new_text.clone(),
-                })
-                .or(item.insert_text)
-                .unwrap_or_else(|| item.label.clone());
-            CompletionItem {
-                label: item.label,
-                detail: item.detail,
-                documentation: item.documentation.map(documentation_text),
-                kind: completion_kind(item.kind),
-                insert_text,
-                replace,
-                sort_text: item.sort_text,
-                filter_text: item.filter_text,
-            }
+    items.into_iter().map(completion_item_from_lsp).collect()
+}
+
+fn completion_kind_to_lsp(kind: CompletionKind) -> lsp::CompletionItemKind {
+    match kind {
+        CompletionKind::Text => lsp::CompletionItemKind::TEXT,
+        CompletionKind::Method => lsp::CompletionItemKind::METHOD,
+        CompletionKind::Function => lsp::CompletionItemKind::FUNCTION,
+        CompletionKind::Constructor => lsp::CompletionItemKind::CONSTRUCTOR,
+        CompletionKind::Field => lsp::CompletionItemKind::FIELD,
+        CompletionKind::Variable => lsp::CompletionItemKind::VARIABLE,
+        CompletionKind::Class => lsp::CompletionItemKind::CLASS,
+        CompletionKind::Interface => lsp::CompletionItemKind::INTERFACE,
+        CompletionKind::Module => lsp::CompletionItemKind::MODULE,
+        CompletionKind::Property => lsp::CompletionItemKind::PROPERTY,
+        CompletionKind::Keyword => lsp::CompletionItemKind::KEYWORD,
+        CompletionKind::Snippet => lsp::CompletionItemKind::SNIPPET,
+        CompletionKind::Enum => lsp::CompletionItemKind::ENUM,
+        CompletionKind::Constant => lsp::CompletionItemKind::CONSTANT,
+        CompletionKind::Struct => lsp::CompletionItemKind::STRUCT,
+        CompletionKind::Operator => lsp::CompletionItemKind::OPERATOR,
+        CompletionKind::TypeParameter => lsp::CompletionItemKind::TYPE_PARAMETER,
+        CompletionKind::Other => lsp::CompletionItemKind::TEXT,
+    }
+}
+
+pub fn completion_item_to_lsp(item: CompletionItem) -> Result<lsp::CompletionItem, LanguageError> {
+    let data = match item.data {
+        Some(text) => Some(
+            serde_json::from_str::<Value>(&text)
+                .map_err(|err| LanguageError::Protocol(format!("completion data 非法: {err}")))?,
+        ),
+        None => None,
+    };
+    let text_edit = item.replace.map(|range| {
+        lsp::CompletionTextEdit::Edit(lsp::TextEdit {
+            range: to_lsp_range(range),
+            new_text: item.insert_text.clone(),
         })
-        .collect()
+    });
+    Ok(lsp::CompletionItem {
+        label: item.label,
+        kind: Some(completion_kind_to_lsp(item.kind)),
+        detail: item.detail,
+        documentation: item.documentation.map(lsp::Documentation::String),
+        text_edit,
+        sort_text: item.sort_text,
+        filter_text: item.filter_text,
+        insert_text: Some(item.insert_text),
+        data,
+        ..Default::default()
+    })
 }
 
 fn marked_string_text(text: lsp::MarkedString) -> String {
@@ -372,6 +452,206 @@ pub fn code_actions_from_lsp(
         });
     }
     actions
+}
+
+fn text_edit_from_lsp(edit: lsp::TextEdit) -> TextEdit {
+    TextEdit {
+        range: from_lsp_range(edit.range),
+        new_text: edit.new_text,
+    }
+}
+
+pub fn prepare_rename_from_lsp(response: Option<lsp::PrepareRenameResponse>) -> Option<TextRange> {
+    match response? {
+        lsp::PrepareRenameResponse::Range(range) => Some(from_lsp_range(range)),
+        lsp::PrepareRenameResponse::RangeWithPlaceholder { range, .. } => {
+            Some(from_lsp_range(range))
+        }
+        lsp::PrepareRenameResponse::DefaultBehavior { .. } => None,
+    }
+}
+
+pub fn workspace_edit_from_lsp(edit: lsp::WorkspaceEdit) -> WorkspaceEdit {
+    let mut files: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
+    let mut add_edits = |uri: &lsp::Uri, edits: Vec<TextEdit>| {
+        if let Some(path) = file_uri_to_path(uri.as_str()) {
+            files.entry(path).or_default().extend(edits);
+        }
+    };
+    if let Some(changes) = edit.changes {
+        for (uri, edits) in changes {
+            add_edits(&uri, edits.into_iter().map(text_edit_from_lsp).collect());
+        }
+    }
+    if let Some(document_changes) = edit.document_changes {
+        match document_changes {
+            lsp::DocumentChanges::Edits(edits_list) => {
+                for text_document_edit in edits_list {
+                    let uri = text_document_edit.text_document.uri;
+                    let edits = text_document_edit
+                        .edits
+                        .into_iter()
+                        .map(|edit| match edit {
+                            lsp::OneOf::Left(edit) => text_edit_from_lsp(edit),
+                            lsp::OneOf::Right(annotated) => text_edit_from_lsp(annotated.text_edit),
+                        })
+                        .collect();
+                    add_edits(&uri, edits);
+                }
+            }
+            lsp::DocumentChanges::Operations(operations) => {
+                for operation in operations {
+                    if let lsp::DocumentChangeOperation::Edit(text_document_edit) = operation {
+                        let uri = text_document_edit.text_document.uri;
+                        let edits = text_document_edit
+                            .edits
+                            .into_iter()
+                            .map(|edit| match edit {
+                                lsp::OneOf::Left(edit) => text_edit_from_lsp(edit),
+                                lsp::OneOf::Right(annotated) => {
+                                    text_edit_from_lsp(annotated.text_edit)
+                                }
+                            })
+                            .collect();
+                        add_edits(&uri, edits);
+                    }
+                }
+            }
+        }
+    }
+    WorkspaceEdit {
+        changes: files
+            .into_iter()
+            .map(|(path, edits)| FileEdit { path, edits })
+            .collect(),
+    }
+}
+
+pub fn document_highlights_from_lsp(
+    highlights: Option<Vec<lsp::DocumentHighlight>>,
+) -> Vec<DocumentHighlight> {
+    highlights
+        .unwrap_or_default()
+        .into_iter()
+        .map(|highlight| DocumentHighlight {
+            range: from_lsp_range(highlight.range),
+            kind: match highlight.kind {
+                Some(lsp::DocumentHighlightKind::READ) => DocumentHighlightKind::Read,
+                Some(lsp::DocumentHighlightKind::WRITE) => DocumentHighlightKind::Write,
+                _ => DocumentHighlightKind::Text,
+            },
+        })
+        .collect()
+}
+
+fn slice_utf16(text: &str, start: u32, end: u32) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let start = (start as usize).min(units.len());
+    let end = (end as usize).min(units.len()).max(start);
+    String::from_utf16_lossy(&units[start..end])
+}
+
+pub fn signature_help_from_lsp(response: Option<lsp::SignatureHelp>) -> Option<SignatureHelp> {
+    let help = response?;
+    let signatures = help
+        .signatures
+        .into_iter()
+        .map(|signature| {
+            let label = signature.label;
+            let parameters = signature
+                .parameters
+                .unwrap_or_default()
+                .into_iter()
+                .map(|parameter| ParameterInformation {
+                    label: match parameter.label {
+                        lsp::ParameterLabel::Simple(text) => text,
+                        lsp::ParameterLabel::LabelOffsets([start, end]) => {
+                            slice_utf16(&label, start, end)
+                        }
+                    },
+                    documentation: parameter.documentation.map(documentation_text),
+                })
+                .collect();
+            SignatureInformation {
+                label,
+                documentation: signature.documentation.map(documentation_text),
+                parameters,
+            }
+        })
+        .collect();
+    Some(SignatureHelp {
+        signatures,
+        active_signature: help.active_signature,
+        active_parameter: help.active_parameter,
+    })
+}
+
+pub fn inlay_hints_from_lsp(hints: Option<Vec<lsp::InlayHint>>) -> Vec<InlayHint> {
+    hints
+        .unwrap_or_default()
+        .into_iter()
+        .map(|hint| {
+            let label = match hint.label {
+                lsp::InlayHintLabel::String(text) => text,
+                lsp::InlayHintLabel::LabelParts(parts) => {
+                    parts.into_iter().map(|part| part.value).collect()
+                }
+            };
+            let kind = hint.kind.map(|kind| match kind {
+                lsp::InlayHintKind::TYPE => InlayHintKind::Type,
+                lsp::InlayHintKind::PARAMETER => InlayHintKind::Parameter,
+                _ => InlayHintKind::Other,
+            });
+            let tooltip = hint.tooltip.map(|tooltip| match tooltip {
+                lsp::InlayHintTooltip::String(text) => text,
+                lsp::InlayHintTooltip::MarkupContent(markup) => markup.value,
+            });
+            InlayHint {
+                position: from_lsp_position(hint.position),
+                label,
+                kind,
+                padding_left: hint.padding_left.unwrap_or(false),
+                padding_right: hint.padding_right.unwrap_or(false),
+                tooltip,
+            }
+        })
+        .collect()
+}
+
+pub fn semantic_tokens_from_lsp(
+    tokens: lsp::SemanticTokens,
+    legend: &SemanticTokensLegend,
+) -> Vec<SemanticToken> {
+    let mut line = 0u32;
+    let mut character = 0u32;
+    let mut out = Vec::new();
+    for token in tokens.data {
+        if token.delta_line > 0 {
+            line += token.delta_line;
+            character = token.delta_start;
+        } else {
+            character += token.delta_start;
+        }
+        let Some(token_type) = legend.token_types.get(token.token_type as usize).cloned() else {
+            continue;
+        };
+        let modifiers = legend
+            .token_modifiers
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index < 32 && token.token_modifiers_bitset & (1u32 << index) != 0)
+            .map(|(_, modifier)| modifier.clone())
+            .collect();
+        out.push(SemanticToken {
+            range: TextRange::new(
+                LineColumn::new(line, character),
+                LineColumn::new(line, character + token.length),
+            ),
+            token_type,
+            modifiers,
+        });
+    }
+    out
 }
 
 pub fn request_uri(path: &Path) -> Result<lsp::Uri, LanguageError> {

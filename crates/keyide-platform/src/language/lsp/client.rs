@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::language::lsp::documents::DocumentState;
 use crate::language::types::{
     LanguageCapabilities, LanguageError, LanguageEvent, LanguageEventStream, LanguageFuture,
-    LanguageState,
+    LanguageState, SemanticTokensLegend,
 };
 
 pub(super) struct PendingRequest {
@@ -32,6 +32,7 @@ pub(super) struct ClientInner {
     pub(super) pending: Mutex<HashMap<i64, PendingRequest>>,
     pub(super) state: Mutex<LanguageState>,
     pub(super) capabilities: RwLock<LanguageCapabilities>,
+    pub(super) semantic_tokens_legend: RwLock<Option<SemanticTokensLegend>>,
     pub(super) documents: Mutex<HashMap<PathBuf, DocumentState>>,
     pub(super) diagnostics: Mutex<HashMap<PathBuf, Vec<crate::language::types::Diagnostic>>>,
     pub(super) events: Mutex<Option<mpsc::UnboundedSender<LanguageEvent>>>,
@@ -63,6 +64,7 @@ impl LspClient {
                 pending: Mutex::new(HashMap::new()),
                 state: Mutex::new(LanguageState::Starting),
                 capabilities: RwLock::new(LanguageCapabilities::default()),
+                semantic_tokens_legend: RwLock::new(None),
                 documents: Mutex::new(HashMap::new()),
                 diagnostics: Mutex::new(HashMap::new()),
                 events: Mutex::new(Some(event_tx)),
@@ -79,6 +81,14 @@ impl LspClient {
 
     pub fn capabilities(&self) -> LanguageCapabilities {
         *self.inner.capabilities.read().expect("capabilities lock")
+    }
+
+    pub(crate) fn semantic_tokens_legend(&self) -> Option<SemanticTokensLegend> {
+        self.inner
+            .semantic_tokens_legend
+            .read()
+            .expect("legend lock")
+            .clone()
     }
 
     pub fn logs(&self) -> Vec<String> {
@@ -107,6 +117,31 @@ impl LspClient {
             .get(path)
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// 拉取诊断（pull diagnostics）后更新本地快照并广播诊断事件。
+    pub(crate) fn replace_diagnostics(
+        &self,
+        path: &Path,
+        diagnostics: Vec<crate::language::types::Diagnostic>,
+    ) {
+        self.inner
+            .diagnostics
+            .lock()
+            .expect("diagnostics lock")
+            .insert(path.to_path_buf(), diagnostics.clone());
+        let version = self
+            .inner
+            .documents
+            .lock()
+            .expect("documents lock")
+            .get(path)
+            .map(|document| document.snapshot.version);
+        self.emit(LanguageEvent::Diagnostics {
+            path: path.to_path_buf(),
+            version,
+            diagnostics,
+        });
     }
 
     pub(super) fn emit(&self, event: LanguageEvent) {
