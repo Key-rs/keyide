@@ -17,7 +17,7 @@ use gpui_kit::component::input::{
 };
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AppContext as _, Context, Entity, Hsla, Subscription, Window};
-use keyide_platform::document::Document;
+use keyide_platform::document::{DocumentHandle, DocumentService, SavePolicy};
 use keyide_platform::language::{
     Diagnostic as PlatformDiagnostic, DocumentSnapshot, LanguageService, SyntaxSnapshot, TextRange,
 };
@@ -27,7 +27,9 @@ use crate::language;
 
 pub struct EditorTab {
     id: u64,
-    document: Document,
+    path: PathBuf,
+    name: String,
+    document: DocumentHandle,
     editor: Entity<EditorState>,
     /// 语言描述符 id（LSP `languageId`）；无语言映射时为 `None`。
     language_id: Option<String>,
@@ -43,8 +45,8 @@ pub struct EditorTab {
 
 impl EditorTab {
     #[cfg(test)]
-    pub fn document(&self) -> &Document {
-        &self.document
+    pub fn document(&self) -> std::cell::Ref<'_, keyide_platform::document::Document> {
+        self.document.borrow()
     }
 
     pub fn editor(&self) -> &Entity<EditorState> {
@@ -52,19 +54,19 @@ impl EditorTab {
     }
 
     pub fn name(&self) -> &str {
-        self.document.name()
+        &self.name
     }
 
     pub fn path(&self) -> &Path {
-        self.document.path()
+        &self.path
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.document.is_dirty()
+        self.document.borrow().is_dirty()
     }
 
-    pub fn text(&self) -> &str {
-        self.document.text()
+    pub fn text(&self) -> String {
+        self.document.borrow().text().to_owned()
     }
 
     pub fn syntax_snapshot(&self) -> SyntaxSnapshot {
@@ -104,17 +106,25 @@ pub struct EditorSession {
     active: Option<usize>,
     recent_files: Vec<PathBuf>,
     restoring_session: bool,
+    documents: Option<DocumentService>,
 }
 
 impl EditorSession {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let documents = crate::kernel::project(cx).map(|project| project.documents().clone());
         Self {
             next_id: 0,
             tabs: Vec::new(),
             active: None,
             recent_files: Vec::new(),
             restoring_session: false,
+            documents,
         }
+    }
+
+    #[allow(dead_code)] // 会话级 DocumentService 查询（测试/后续多窗口共享）。
+    pub fn documents(&self) -> Option<&DocumentService> {
+        self.documents.as_ref()
     }
 
     #[allow(dead_code)] // 最近文件查询入口（测试/后续 Recent Files UI）。
@@ -131,14 +141,8 @@ impl EditorSession {
 
     fn session_tabs(&self) -> crate::settings_schema::SessionTabs {
         crate::settings_schema::SessionTabs {
-            paths: self
-                .tabs
-                .iter()
-                .map(|tab| tab.document.path().to_path_buf())
-                .collect(),
-            active: self
-                .active_tab()
-                .map(|tab| tab.document.path().to_path_buf()),
+            paths: self.tabs.iter().map(|tab| tab.path.clone()).collect(),
+            active: self.active_tab().map(|tab| tab.path.clone()),
         }
     }
 
@@ -183,10 +187,7 @@ impl EditorSession {
             }
         }
         if let Some(active_path) = tabs.active.as_deref()
-            && let Some(index) = self
-                .tabs
-                .iter()
-                .position(|tab| tab.document.path() == active_path)
+            && let Some(index) = self.tabs.iter().position(|tab| tab.path == active_path)
         {
             self.active = Some(index);
         }
@@ -212,7 +213,7 @@ impl EditorSession {
     }
 
     pub fn has_dirty(&self) -> bool {
-        self.tabs.iter().any(|tab| tab.document.is_dirty())
+        self.tabs.iter().any(EditorTab::is_dirty)
     }
 
     /// 活动标签光标所在文件与 1 基行号（断点切换用）。
@@ -221,11 +222,11 @@ impl EditorSession {
         let text = tab.text();
         let offset = tab.editor().read(cx).selected_range().start.min(text.len());
         let line = text[..offset].bytes().filter(|byte| *byte == b'\n').count() as u32 + 1;
-        Some((tab.document.path().to_path_buf(), line))
+        Some((tab.path.clone(), line))
     }
 
     pub fn open_index(&self, path: &Path) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.document.path() == path)
+        self.tabs.iter().position(|tab| tab.path == path)
     }
 
     /// 打开真实文本文件为活动标签；已打开则切回该标签。
@@ -247,9 +248,12 @@ impl EditorSession {
             cx.notify();
             return Ok(());
         }
-        let text = vfs.read_text(path).map_err(|err| err.to_string())?;
-        let document = Document::new(path, text);
-        let initial_text = document.text().to_string();
+        let documents = self
+            .documents
+            .get_or_insert_with(|| DocumentService::new(vfs.clone()))
+            .clone();
+        let document = documents.open(path).map_err(|err| err.to_string())?;
+        let initial_text = document.borrow().text().to_owned();
         let descriptor = language::descriptor_for_path(cx, path);
         let language_id = descriptor.as_ref().map(|descriptor| descriptor.id.clone());
         let syntax_language = descriptor
@@ -308,6 +312,8 @@ impl EditorSession {
         self.next_id += 1;
         let syntax_for_change = syntax.clone();
         let syntax_language_for_change = syntax_language.clone();
+        let documents_for_change = documents.clone();
+        let path_for_change = path.to_path_buf();
         let subscription = cx.subscribe(
             &editor,
             move |session: &mut EditorSession,
@@ -318,32 +324,40 @@ impl EditorSession {
                     return;
                 }
                 let text = source.read(cx).value().to_string();
-                if let Some(tab) = session.tabs.iter_mut().find(|tab| tab.id == id)
-                    && tab.document.set_text(text.clone())
-                {
-                    if let Some(syntax_language) = syntax_language_for_change.as_deref()
-                        && let Ok(snapshot) =
-                            keyide_platform::language::SyntaxEngine::parse(syntax_language, &text)
-                    {
-                        *syntax_for_change.borrow_mut() = snapshot;
-                    }
-                    if let Some(service) = tab.language_service.clone() {
-                        tab.version += 1;
-                        let path = tab.document.path().to_path_buf();
-                        let language_id = tab.language_id.clone().unwrap_or_default();
-                        service.change_document(DocumentSnapshot::new(
-                            path,
-                            language_id,
-                            tab.version,
-                            text,
-                        ));
-                    }
-                    cx.notify();
+                let changed = documents_for_change
+                    .set_text(&path_for_change, text.clone())
+                    .unwrap_or(false);
+                if !changed {
+                    return;
                 }
+                let Some(tab) = session.tabs.iter_mut().find(|tab| tab.id == id) else {
+                    return;
+                };
+                if let Some(syntax_language) = syntax_language_for_change.as_deref()
+                    && let Ok(snapshot) =
+                        keyide_platform::language::SyntaxEngine::parse(syntax_language, &text)
+                {
+                    *syntax_for_change.borrow_mut() = snapshot;
+                }
+                if let Some(service) = tab.language_service.clone() {
+                    tab.version += 1;
+                    let language_id = tab.language_id.clone().unwrap_or_default();
+                    service.change_document(DocumentSnapshot::new(
+                        tab.path.clone(),
+                        language_id,
+                        tab.version,
+                        text,
+                    ));
+                }
+                cx.notify();
             },
         );
+        let tab_path = path.to_path_buf();
+        let tab_name = document.borrow().name().to_owned();
         self.tabs.push(EditorTab {
             id,
+            path: tab_path,
+            name: tab_name,
             document,
             editor,
             language_id,
@@ -378,11 +392,12 @@ impl EditorSession {
         for tab in &mut self.tabs {
             let lines = marks
                 .iter()
-                .find(|(path, _)| path == tab.document.path())
+                .find(|(path, _)| path == &tab.path)
                 .map(|(_, lines)| lines.as_slice())
                 .unwrap_or(&[]);
             let decorations: Vec<GutterDecoration> = {
-                let text = tab.document.text();
+                let document = tab.document.borrow();
+                let text = document.text();
                 lines
                     .iter()
                     .filter_map(|line| line_byte_range(text, *line))
@@ -409,7 +424,7 @@ impl EditorSession {
     pub(crate) fn breakpoint_mark_ranges(&self, path: &Path, cx: &App) -> Vec<Range<usize>> {
         self.tabs
             .iter()
-            .find(|tab| tab.document.path() == path)
+            .find(|tab| tab.path == path)
             .and_then(|tab| tab.gutter_marks.as_ref())
             .map(|collection| collection.get_ranges(cx))
             .unwrap_or_default()
@@ -426,21 +441,31 @@ impl EditorSession {
     /// 把所有脏文档写回磁盘；每个脏文件返回一条结果（成功路径/失败原因）。
     pub fn save_all(
         &mut self,
-        vfs: &VfsService,
+        _vfs: &VfsService,
         cx: &mut Context<Self>,
     ) -> Vec<Result<PathBuf, String>> {
+        let documents = self.documents.clone();
         let mut results = Vec::new();
         let mut changed = false;
         for tab in &mut self.tabs {
-            if !tab.document.is_dirty() {
+            if !tab.is_dirty() {
                 continue;
             }
-            match tab.document.save(vfs) {
+            let result = match &documents {
+                Some(documents) => documents
+                    .save_with_policy(&tab.path, SavePolicy::FailOnConflict)
+                    .map_err(|error| error.to_string()),
+                None => match tab.document.borrow_mut().save(_vfs) {
+                    Ok(()) => Ok(()),
+                    Err(error) => Err(error.to_string()),
+                },
+            };
+            match result {
                 Ok(()) => {
                     changed = true;
-                    results.push(Ok(tab.document.path().to_path_buf()));
+                    results.push(Ok(tab.path.clone()));
                 }
-                Err(err) => results.push(Err(format!("{}: {err}", tab.document.name()))),
+                Err(err) => results.push(Err(format!("{}: {err}", tab.name))),
             }
         }
         if changed {
@@ -449,14 +474,24 @@ impl EditorSession {
         results
     }
 
+    fn release_document(&self, path: &Path) {
+        if self.tabs.iter().any(|tab| tab.path == path) {
+            return;
+        }
+        if let Some(documents) = &self.documents {
+            documents.close(path);
+        }
+    }
+
     pub fn close_tab(&mut self, index: usize, cx: &mut Context<Self>) {
         if index >= self.tabs.len() {
             return;
         }
         let removed = self.tabs.remove(index);
         if let Some(service) = &removed.language_service {
-            service.close_document(removed.document.path());
+            service.close_document(&removed.path);
         }
+        self.release_document(&removed.path);
         self.active = match self.active {
             None => None,
             Some(_) if self.tabs.is_empty() => None,
@@ -472,9 +507,17 @@ impl EditorSession {
         if self.tabs.is_empty() && self.active.is_none() {
             return;
         }
-        for tab in self.tabs.drain(..) {
+        let removed = std::mem::take(&mut self.tabs);
+        let mut released = Vec::new();
+        for tab in removed {
             if let Some(service) = &tab.language_service {
-                service.close_document(tab.document.path());
+                service.close_document(&tab.path);
+            }
+            if let Some(documents) = &self.documents
+                && !released.contains(&tab.path)
+            {
+                documents.close(&tab.path);
+                released.push(tab.path);
             }
         }
         self.active = None;
@@ -488,10 +531,10 @@ impl EditorSession {
         diagnostics: &[PlatformDiagnostic],
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.tabs.iter().find(|tab| tab.document.path() == path) else {
+        let Some(tab) = self.tabs.iter().find(|tab| tab.path == path) else {
             return;
         };
-        let text = tab.document.text().to_string();
+        let text = tab.text();
         let editor = tab.editor.clone();
         editor.update(cx, |state, cx| {
             let rope = Rope::from(text.as_str());
@@ -620,6 +663,64 @@ mod tests {
         );
         cx.read(|cx| assert!(!session.read(cx).tabs()[0].is_dirty()));
 
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn editor_session_shares_project_document_service_and_publishes_unsaved_state(
+        cx: &mut TestAppContext,
+    ) {
+        let root = temp_root("shared-doc");
+        let path = root.join("shared.txt");
+        std::fs::write(&path, "shared\n").expect("写文件");
+        let config = root.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let vfs = project.vfs().clone();
+        let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+        let session = cx.update(|cx| cx.new(EditorSession::new));
+        cx.update_window(window, |_, window, cx| {
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&path, &vfs, window, cx)
+                    .expect("打开共享文档");
+            });
+        })
+        .expect("窗口更新");
+
+        let project_handle = project
+            .documents()
+            .get(&path)
+            .expect("工程 DocumentService");
+        cx.read(|cx| {
+            let handle = session
+                .read(cx)
+                .documents()
+                .and_then(|documents| documents.get(&path))
+                .expect("会话 DocumentService");
+            assert!(
+                Rc::ptr_eq(&project_handle, &handle),
+                "会话必须复用工程级共享文档"
+            );
+        });
+
+        let editor = cx.read(|cx| session.read(cx).tabs()[0].editor().clone());
+        cx.update_window(window, |_, window, cx| {
+            editor.update(cx, |state, cx| state.insert("edit\n", window, cx));
+            window.render_frame(cx);
+        })
+        .expect("编辑");
+        assert_eq!(project.documents().unsaved_paths(), vec![path.clone()]);
+        assert!(project.documents().has_unsaved_changes());
+        let results = cx.update(|cx| session.update(cx, |session, cx| session.save_all(&vfs, cx)));
+        assert_eq!(results[0].as_ref().expect("保存成功"), &path);
+        assert!(!project.documents().has_unsaved_changes());
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("磁盘内容"),
+            "edit\nshared\n"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 

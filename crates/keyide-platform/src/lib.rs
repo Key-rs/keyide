@@ -49,7 +49,10 @@ pub use diff::{
     DiffLine, DiffLineKind, FileDiff, Hunk, MergeConflict, UnifiedDiff, parse_merge_conflicts,
 };
 pub use disposer::{Disposable, Disposer};
-pub use document::{Document, DocumentError};
+pub use document::{
+    DOCUMENT_EVENTS, Document, DocumentError, DocumentEvent, DocumentEventKind, DocumentHandle,
+    DocumentLimits, DocumentService, LineEnding, SavePolicy, TextEncoding,
+};
 pub use execution::{
     ConsoleBuffer, ConsoleLine, OutputStream, ProcessError, ProcessEvent, ProcessEventStream,
     ProcessHandle, RunConfiguration, RunConfigurationList, spawn_process,

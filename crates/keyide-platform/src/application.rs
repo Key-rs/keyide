@@ -14,6 +14,7 @@ use std::sync::Arc;
 use crate::bus::{MessageBus, Topic};
 use crate::credentials::{CredentialStore, SystemCredentialStore};
 use crate::disposer::Disposer;
+use crate::document::DocumentService;
 use crate::extensions::ExtensionRegistry;
 use crate::file_types::FileTypeRegistry;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
@@ -260,6 +261,8 @@ impl Application {
             .map(|registry| (*registry).clone())
             .unwrap_or_else(FileTypeRegistry::builtin);
         let vfs = VfsService::with_file_types(bus.clone(), file_types);
+        let documents = DocumentService::new(vfs.clone());
+        services.register(documents.clone());
         services.register(ProjectModel::new(bus.clone()));
         let extensions = self.inner.extensions.fork_project();
         let settings_service = self
@@ -279,6 +282,7 @@ impl Application {
             settings_service,
             readiness: ReadinessTracker::new(),
             vfs,
+            documents,
             extensions,
             plugin_report: RefCell::new(None),
         });
@@ -335,6 +339,7 @@ struct ProjectInner {
     settings_service: SettingsService,
     readiness: ReadinessTracker,
     vfs: VfsService,
+    documents: DocumentService,
     extensions: ExtensionRegistry,
     plugin_report: RefCell<Option<PluginLoadReport>>,
 }
@@ -368,6 +373,11 @@ impl Project {
 
     pub fn vfs(&self) -> &VfsService {
         &self.inner.vfs
+    }
+
+    /// 工程级共享文档服务（同一路径在多个编辑器窗口/标签间共享同一 Document）。
+    pub fn documents(&self) -> &DocumentService {
+        &self.inner.documents
     }
 
     pub fn disposer(&self) -> &Rc<Disposer> {

@@ -484,7 +484,9 @@ impl Workspace {
     ) {
         let has_dirty = crate::workspace_session::editor(cx)
             .map(|editor| editor.read(cx).has_dirty())
-            .unwrap_or(false);
+            .unwrap_or(false)
+            || crate::kernel::project(cx)
+                .is_some_and(|project| project.documents().has_unsaved_changes());
         if has_dirty {
             window.push_notification(
                 Notification::warning("有未保存的更改，请先保存后再打开其他文件夹"),
