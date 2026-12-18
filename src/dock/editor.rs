@@ -180,7 +180,7 @@ impl Render for EditorPanel {
                         index,
                         name: SharedString::from(tab.name().to_owned()),
                         dirty: tab.is_dirty(),
-                        file_type: FileType::from_path(tab.path()),
+                        file_type: crate::language::file_types(cx).file_type(tab.path()),
                         active: session.active_index() == Some(index),
                         editor: tab.editor().clone(),
                     })
@@ -284,7 +284,7 @@ fn chip(
     } else {
         editor.tab_unselected_alpha
     };
-    let icon_bytes = tree::file_type_icon(tab.file_type);
+    let icon_bytes = tree::file_type_icon(&tab.file_type);
     let icon = if tab.file_type == FileType::Rust {
         let mut color = tree::art(tree::RUST_FILE_COLOR);
         color.a *= icon_alpha;

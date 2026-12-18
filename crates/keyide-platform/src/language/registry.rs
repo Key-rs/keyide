@@ -8,6 +8,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::extensions::{ExtensionArea, ExtensionPoint};
+use crate::file_types::{FileTypeId, FileTypeRegistry};
 use crate::vfs::FileType;
 
 use super::descriptor::{LanguageDescriptor, LanguageServerConfig};
@@ -58,17 +59,44 @@ impl LanguageRegistry {
 
     /// 按文件类型查语言；同一类型被多条描述符覆盖时取最后注册者。
     pub fn descriptor_for_file_type(&self, file_type: FileType) -> Option<LanguageDescriptor> {
+        self.descriptor_for_file_type_id(file_type.id())
+    }
+
+    /// 按可扩展文件类型 id 查语言（含插件自定义 FileTypeId）。
+    pub fn descriptor_for_file_type_id(&self, file_type_id: &str) -> Option<LanguageDescriptor> {
         self.inner
             .borrow()
             .iter()
             .rev()
-            .find(|descriptor| descriptor.file_types.contains(&file_type))
+            .find(|descriptor| descriptor.matches_file_type_id(file_type_id))
             .cloned()
     }
 
-    /// 按路径扩展名解析语言。
+    /// 文件类型 id → 语言 id（双向映射的查询方向）。
+    pub fn language_id_for_file_type(&self, file_type_id: &str) -> Option<String> {
+        self.descriptor_for_file_type_id(file_type_id)
+            .map(|descriptor| descriptor.id)
+    }
+
+    /// 语言 id → 该语言声明的全部文件类型 id（双向映射的反向查询）。
+    pub fn file_type_ids_for_language(&self, language_id: &str) -> Vec<FileTypeId> {
+        self.descriptor(language_id)
+            .map(|descriptor| descriptor.all_file_type_ids())
+            .unwrap_or_default()
+    }
+
+    /// 按路径扩展名解析语言（内置硬编码分类；插件扩展请用 `descriptor_for_path_with_file_types`）。
     pub fn descriptor_for_path(&self, path: &Path) -> Option<LanguageDescriptor> {
         self.descriptor_for_file_type(FileType::from_path(path))
+    }
+
+    /// 按 `FileTypeRegistry` 的可扩展分类解析路径语言。
+    pub fn descriptor_for_path_with_file_types(
+        &self,
+        path: &Path,
+        file_types: &FileTypeRegistry,
+    ) -> Option<LanguageDescriptor> {
+        self.descriptor_for_file_type_id(file_types.classify(path).as_str())
     }
 
     pub fn descriptor(&self, id: &str) -> Option<LanguageDescriptor> {
@@ -195,6 +223,56 @@ mod tests {
             Some("rust-next".into())
         );
         assert!(registry.descriptor("rust").is_some());
+    }
+
+    #[test]
+    fn custom_file_type_ids_map_both_directions_with_registry() {
+        use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
+
+        let file_types = FileTypeRegistry::builtin();
+        file_types
+            .register(
+                FileTypeDescriptor::new("zig", "Zig")
+                    .with_extension("zig")
+                    .with_icon("zig"),
+            )
+            .expect("注册 zig 文件类型");
+        let languages = LanguageRegistry::builtin();
+        languages
+            .register(
+                LanguageDescriptor::new("zig", "Zig", [])
+                    .with_file_type_ids(["zig"])
+                    .with_syntax("zig"),
+            )
+            .expect("注册 zig 语言");
+
+        let descriptor = languages
+            .descriptor_for_path_with_file_types(Path::new("src/main.zig"), &file_types)
+            .expect("按注册表解析 zig");
+        assert_eq!(descriptor.id, "zig");
+        assert_eq!(
+            languages.language_id_for_file_type("zig").as_deref(),
+            Some("zig")
+        );
+        assert_eq!(
+            languages.file_type_ids_for_language("zig"),
+            vec![FileTypeId::new("zig")]
+        );
+        assert_eq!(
+            languages.file_type_ids_for_language("rust"),
+            vec![FileTypeId::new("rust")]
+        );
+        assert_eq!(
+            languages
+                .descriptor_for_file_type(FileType::Custom("zig".to_owned()))
+                .map(|d| d.id),
+            Some("zig".to_owned())
+        );
+        assert!(
+            languages
+                .descriptor_for_path_with_file_types(Path::new("README.unknown"), &file_types)
+                .is_none()
+        );
     }
 
     #[test]

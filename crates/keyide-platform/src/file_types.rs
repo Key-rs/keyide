@@ -1,0 +1,520 @@
+//! FileTypeRegistry：可扩展文件类型描述（扩展名/文件名/glob 模式/优先级/图标 id）。
+
+use std::cell::RefCell;
+use std::fmt;
+use std::path::Path;
+use std::rc::Rc;
+
+use crate::application::Application;
+use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
+use crate::plugin::PluginHost;
+use crate::vfs::FileType;
+
+/// 文件类型 id：既覆盖内置类型（rust/c/cpp/...），也承载插件注册的自定义类型。
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FileTypeId(String);
+
+impl FileTypeId {
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn unknown() -> Self {
+        Self("unknown".to_owned())
+    }
+}
+
+impl From<&str> for FileTypeId {
+    fn from(value: &str) -> Self {
+        Self(value.to_owned())
+    }
+}
+
+impl From<String> for FileTypeId {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl fmt::Display for FileTypeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileTypeError {
+    InvalidDescriptor(String),
+    DuplicateId(String),
+}
+
+impl fmt::Display for FileTypeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidDescriptor(message) => write!(f, "文件类型描述无效: {message}"),
+            Self::DuplicateId(id) => write!(f, "文件类型 id 重复: {id}"),
+        }
+    }
+}
+
+impl std::error::Error for FileTypeError {}
+
+/// 文件类型描述。匹配规则：
+/// - `extensions` 忽略大小写匹配扩展名（不含点）
+/// - `file_names` 忽略大小写精确匹配文件名
+/// - `patterns` 对文件名做 `*`/`?` 通配符匹配（忽略大小写）
+///
+/// 多个描述符同时命中时，`priority` 高者胜；同优先级取后注册者。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileTypeDescriptor {
+    pub id: String,
+    pub name: String,
+    pub extensions: Vec<String>,
+    pub file_names: Vec<String>,
+    pub patterns: Vec<String>,
+    pub priority: i32,
+    pub icon: Option<String>,
+}
+
+impl FileTypeDescriptor {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            extensions: Vec::new(),
+            file_names: Vec::new(),
+            patterns: Vec::new(),
+            priority: 0,
+            icon: None,
+        }
+    }
+
+    pub fn with_extension(mut self, extension: impl Into<String>) -> Self {
+        let extension = extension.into();
+        let extension = extension
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
+        if !extension.is_empty() {
+            self.extensions.push(extension);
+        }
+        self
+    }
+
+    pub fn with_extensions(mut self, extensions: impl IntoIterator<Item = &'static str>) -> Self {
+        for extension in extensions {
+            self = self.with_extension(extension);
+        }
+        self
+    }
+
+    pub fn with_file_name(mut self, file_name: impl Into<String>) -> Self {
+        let file_name = file_name.into();
+        if !file_name.is_empty() {
+            self.file_names.push(file_name);
+        }
+        self
+    }
+
+    pub fn with_pattern(mut self, pattern: impl Into<String>) -> Self {
+        let pattern = pattern.into();
+        if !pattern.is_empty() {
+            self.patterns.push(pattern);
+        }
+        self
+    }
+
+    pub fn with_priority(mut self, priority: i32) -> Self {
+        self.priority = priority;
+        self
+    }
+
+    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn matches_path(&self, path: &Path) -> bool {
+        if let Some(extension) = path.extension().and_then(|extension| extension.to_str())
+            && self
+                .extensions
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(extension))
+        {
+            return true;
+        }
+        let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+            return false;
+        };
+        if self
+            .file_names
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(file_name))
+        {
+            return true;
+        }
+        self.patterns
+            .iter()
+            .any(|pattern| wildcard_match(pattern, file_name))
+    }
+}
+
+#[derive(Clone)]
+struct RegisteredFileType {
+    descriptor: FileTypeDescriptor,
+    seq: u64,
+}
+
+/// 文件类型注册表：内置类型 + 插件贡献；查询现算，支持注册覆盖。
+#[derive(Clone)]
+pub struct FileTypeRegistry {
+    inner: Rc<RefCell<RegistryInner>>,
+}
+
+struct RegistryInner {
+    entries: Vec<RegisteredFileType>,
+    next_seq: u64,
+}
+
+impl Default for FileTypeRegistry {
+    fn default() -> Self {
+        Self::builtin()
+    }
+}
+
+impl FileTypeRegistry {
+    pub fn new() -> Self {
+        Self {
+            inner: Rc::new(RefCell::new(RegistryInner {
+                entries: Vec::new(),
+                next_seq: 0,
+            })),
+        }
+    }
+
+    pub fn builtin() -> Self {
+        let registry = Self::new();
+        for descriptor in builtin_descriptors() {
+            let _ = registry.register(descriptor);
+        }
+        registry
+    }
+
+    /// 注册/覆盖一条文件类型描述；同 id 原地替换（保留槽位顺序，按新注册序参与同级竞争）。
+    pub fn register(&self, mut descriptor: FileTypeDescriptor) -> Result<(), FileTypeError> {
+        descriptor.id = descriptor.id.trim().to_owned();
+        if descriptor.id.is_empty() {
+            return Err(FileTypeError::InvalidDescriptor(
+                "文件类型 id 不能为空".to_owned(),
+            ));
+        }
+        if descriptor.name.trim().is_empty() {
+            return Err(FileTypeError::InvalidDescriptor(
+                "文件类型名称不能为空".to_owned(),
+            ));
+        }
+        descriptor.name = descriptor.name.trim().to_owned();
+        let mut inner = self.inner.borrow_mut();
+        let seq = inner.next_seq;
+        inner.next_seq += 1;
+        if let Some(slot) = inner
+            .entries
+            .iter_mut()
+            .find(|entry| entry.descriptor.id == descriptor.id)
+        {
+            *slot = RegisteredFileType { descriptor, seq };
+        } else {
+            inner.entries.push(RegisteredFileType { descriptor, seq });
+        }
+        Ok(())
+    }
+
+    pub fn descriptors(&self) -> Vec<FileTypeDescriptor> {
+        self.inner
+            .borrow()
+            .entries
+            .iter()
+            .map(|entry| entry.descriptor.clone())
+            .collect()
+    }
+
+    pub fn descriptor(&self, id: &str) -> Option<FileTypeDescriptor> {
+        self.inner
+            .borrow()
+            .entries
+            .iter()
+            .find(|entry| entry.descriptor.id == id)
+            .map(|entry| entry.descriptor.clone())
+    }
+
+    /// 按路径解析最佳匹配描述符；无命中返回 `None`。
+    pub fn resolve(&self, path: &Path) -> Option<FileTypeDescriptor> {
+        let inner = self.inner.borrow();
+        let mut best: Option<(i32, u64, &FileTypeDescriptor)> = None;
+        for entry in &inner.entries {
+            if entry.descriptor.id == "unknown" || !entry.descriptor.matches_path(path) {
+                continue;
+            }
+            let key = (entry.descriptor.priority, entry.seq);
+            let better = match best {
+                None => true,
+                Some((priority, seq, _)) => key > (priority, seq),
+            };
+            if better {
+                best = Some((key.0, key.1, &entry.descriptor));
+            }
+        }
+        best.map(|(_, _, descriptor)| descriptor.clone())
+    }
+
+    pub fn classify(&self, path: &Path) -> FileTypeId {
+        self.resolve(path)
+            .map(|descriptor| FileTypeId::new(descriptor.id))
+            .unwrap_or_else(FileTypeId::unknown)
+    }
+
+    pub fn file_type(&self, path: &Path) -> FileType {
+        FileType::from_id(self.classify(path).as_str())
+    }
+
+    pub fn icon_id(&self, path: &Path) -> Option<String> {
+        self.resolve(path)
+            .and_then(|descriptor| descriptor.icon)
+            .or_else(|| {
+                self.descriptor("unknown")
+                    .and_then(|descriptor| descriptor.icon)
+            })
+    }
+}
+
+/// 插件贡献文件类型的扩展点（应用级）。
+pub const FILE_TYPE_EP: ExtensionPoint<FileTypeDescriptor> =
+    ExtensionPoint::new("keyide.fileType", ExtensionArea::Application);
+
+pub fn declare_extensions(application: &Application) -> Result<(), ExtensionError> {
+    application.extensions().declare(&FILE_TYPE_EP)
+}
+
+pub fn contribute(host: &mut PluginHost<'_>, descriptor: FileTypeDescriptor) {
+    let order = descriptor.priority;
+    host.register_extension(&FILE_TYPE_EP, order, descriptor);
+}
+
+pub fn apply_contributions(registry: &FileTypeRegistry, application: &Application) -> Vec<String> {
+    let mut failures = Vec::new();
+    for entry in application.extensions().items(&FILE_TYPE_EP) {
+        let descriptor = (*entry.value).clone();
+        if let Err(error) = registry.register(descriptor) {
+            failures.push(format!("插件 {} 贡献文件类型失败: {error}", entry.plugin));
+        }
+    }
+    failures
+}
+
+fn builtin_descriptors() -> Vec<FileTypeDescriptor> {
+    vec![
+        FileTypeDescriptor::new("rust", "Rust")
+            .with_extension("rs")
+            .with_icon("rust"),
+        FileTypeDescriptor::new("c", "C")
+            .with_extension("c")
+            .with_icon("c"),
+        FileTypeDescriptor::new("cpp", "C++")
+            .with_extensions(["cpp", "cc", "cxx"])
+            .with_icon("cpp"),
+        FileTypeDescriptor::new("header", "C/C++ Header")
+            .with_extensions(["h", "hpp", "hh", "hxx"])
+            .with_icon("header"),
+        FileTypeDescriptor::new("text", "Text")
+            .with_extension("txt")
+            .with_icon("text"),
+        FileTypeDescriptor::new("json", "JSON")
+            .with_extension("json")
+            .with_icon("json"),
+        FileTypeDescriptor::new("markdown", "Markdown")
+            .with_extensions(["md", "markdown"])
+            .with_icon("markdown"),
+        FileTypeDescriptor::new("toml", "TOML")
+            .with_extension("toml")
+            .with_icon("toml"),
+        FileTypeDescriptor::new("yaml", "YAML")
+            .with_extensions(["yaml", "yml"])
+            .with_icon("yaml"),
+        FileTypeDescriptor::new("xml", "XML")
+            .with_extension("xml")
+            .with_icon("xml"),
+        FileTypeDescriptor::new("shell", "Shell")
+            .with_extensions(["sh", "bash", "zsh", "ps1"])
+            .with_icon("shell"),
+        FileTypeDescriptor::new("unknown", "Unknown").with_icon("unknown"),
+    ]
+}
+
+/// 支持 `*`（任意串）与 `?`（单字符）的通配符匹配，忽略 ASCII 大小写。
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.to_ascii_lowercase().chars().collect();
+    let text: Vec<char> = text.to_ascii_lowercase().chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut match_from = 0usize;
+    while ti < text.len() {
+        if pi < pattern.len() && (pattern[pi] == '?' || pattern[pi] == text[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < pattern.len() && pattern[pi] == '*' {
+            star = Some(pi);
+            match_from = ti;
+            pi += 1;
+        } else if let Some(star_index) = star {
+            pi = star_index + 1;
+            match_from += 1;
+            ti = match_from;
+        } else {
+            return false;
+        }
+    }
+    while pi < pattern.len() && pattern[pi] == '*' {
+        pi += 1;
+    }
+    pi == pattern.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::{Plugin, PluginDescriptor};
+
+    #[test]
+    fn builtin_registry_classifies_extensions_and_unknown() {
+        let registry = FileTypeRegistry::builtin();
+        assert_eq!(registry.classify(Path::new("src/main.rs")).as_str(), "rust");
+        assert_eq!(registry.classify(Path::new("A.HPP")).as_str(), "header");
+        assert_eq!(
+            registry.classify(Path::new("README.md")).as_str(),
+            "markdown"
+        );
+        assert_eq!(
+            registry.classify(Path::new("archive.tar.gz")).as_str(),
+            "unknown"
+        );
+        assert_eq!(
+            registry.icon_id(Path::new("main.rs")).as_deref(),
+            Some("rust")
+        );
+        assert_eq!(
+            registry.icon_id(Path::new("noext")),
+            Some("unknown".to_owned())
+        );
+        assert_eq!(registry.file_type(Path::new("main.rs")), FileType::Rust);
+    }
+
+    #[test]
+    fn descriptors_support_file_names_patterns_and_priority() {
+        let registry = FileTypeRegistry::new();
+        registry
+            .register(
+                FileTypeDescriptor::new("make", "Make")
+                    .with_file_name("Makefile")
+                    .with_pattern("*.mk")
+                    .with_priority(1)
+                    .with_icon("make-icon"),
+            )
+            .expect("注册");
+        registry
+            .register(
+                FileTypeDescriptor::new("make-override", "Make Override")
+                    .with_pattern("Make*")
+                    .with_priority(5)
+                    .with_icon("override-icon"),
+            )
+            .expect("高优先级");
+        assert_eq!(
+            registry.classify(Path::new("Makefile")).as_str(),
+            "make-override"
+        );
+        assert_eq!(
+            registry.icon_id(Path::new("Makefile")).as_deref(),
+            Some("override-icon")
+        );
+        registry
+            .register(
+                FileTypeDescriptor::new("cmake", "CMake")
+                    .with_file_name("CMakeLists.txt")
+                    .with_pattern("*.cmake")
+                    .with_icon("cmake"),
+            )
+            .expect("注册 cmake");
+        assert_eq!(
+            registry.classify(Path::new("CMakeLists.txt")).as_str(),
+            "cmake"
+        );
+        assert_eq!(registry.classify(Path::new("tool.cmake")).as_str(), "cmake");
+        assert!(wildcard_match("*.cmake", "tool.CMAKE"));
+        assert!(!wildcard_match("*.cmake", "tool.cmake.bak"));
+    }
+
+    #[test]
+    fn plugin_file_type_contribution_registers_into_registry() {
+        struct ZigPlugin;
+        impl Plugin for ZigPlugin {
+            fn descriptor(&self) -> PluginDescriptor {
+                PluginDescriptor::new("zig", "Zig", "1.0")
+            }
+            fn contribute(&self, host: &mut PluginHost<'_>) {
+                contribute(
+                    host,
+                    FileTypeDescriptor::new("zig", "Zig")
+                        .with_extension("zig")
+                        .with_file_name("build.zig")
+                        .with_icon("zig"),
+                );
+            }
+        }
+        let app = Application::new(std::env::temp_dir().join(format!(
+            "keyide-file-types-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        )));
+        declare_extensions(&app).expect("声明");
+        let report = app.load_plugins(&[&ZigPlugin]);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        let registry = FileTypeRegistry::builtin();
+        let failures = apply_contributions(&registry, &app);
+        assert!(failures.is_empty(), "{failures:?}");
+        assert_eq!(registry.classify(Path::new("src/main.zig")).as_str(), "zig");
+        assert_eq!(
+            registry.file_type(Path::new("src/main.zig")),
+            FileType::Custom("zig".to_owned())
+        );
+    }
+
+    #[test]
+    fn invalid_and_replaced_descriptors_are_handled() {
+        let registry = FileTypeRegistry::new();
+        assert!(
+            registry
+                .register(FileTypeDescriptor::new("  ", "Bad"))
+                .is_err()
+        );
+        registry
+            .register(FileTypeDescriptor::new("foo", "Foo").with_extension(".FOO"))
+            .expect("注册");
+        registry
+            .register(
+                FileTypeDescriptor::new("foo", "Foo v2")
+                    .with_extension("bar")
+                    .with_icon("foo-v2"),
+            )
+            .expect("覆盖");
+        assert_eq!(registry.descriptor("foo").expect("描述符").name, "Foo v2");
+        assert_eq!(registry.classify(Path::new("a.bar")).as_str(), "foo");
+        assert_eq!(registry.classify(Path::new("a.foo")).as_str(), "unknown");
+        assert_eq!(registry.descriptors().len(), 1);
+    }
+}

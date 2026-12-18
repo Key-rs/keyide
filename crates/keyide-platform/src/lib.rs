@@ -16,6 +16,7 @@ pub mod document;
 pub mod execution;
 pub mod extensions;
 pub mod external_system;
+pub mod file_types;
 pub mod json_transport;
 pub mod language;
 pub mod paths;
@@ -60,6 +61,9 @@ pub use extensions::{
 pub use external_system::{
     EXTERNAL_SYSTEM_EP, ExternalProjectSystem, ExternalSystemContribution, ImportError,
     ImportOptions, ImportRequest, ImportResult,
+};
+pub use file_types::{
+    FILE_TYPE_EP, FileTypeDescriptor, FileTypeError, FileTypeId, FileTypeRegistry,
 };
 pub use plugin::{
     DisabledPlugin, DisabledReason, PLUGIN_DISABLED_SETTING_KEY, Plugin, PluginDependency,

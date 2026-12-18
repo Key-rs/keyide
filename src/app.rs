@@ -255,6 +255,7 @@ fn bootstrap_for(
             profile.id, failure.plugin.0, failure.message
         );
     }
+    apply_file_type_contributions(&application);
     apply_language_contributions(&application);
     // 编辑区是框架自己的中心表面：核心直接写扩展点，不经 Plugin trait。
     let core_editor = panels::editor_contribution();
@@ -358,6 +359,9 @@ fn declare_core_extensions(application: &Application) {
     if let Err(error) = crate::settings_pages::declare_extensions(application) {
         eprintln!("keyide: 设置页扩展点声明失败: {error}");
     }
+    if let Err(error) = keyide_platform::file_types::declare_extensions(application) {
+        eprintln!("keyide: 文件类型扩展点声明失败: {error}");
+    }
     if let Err(error) = application
         .extensions()
         .declare(&keyide_platform::language::LANGUAGE_EP)
@@ -381,6 +385,20 @@ fn declare_core_extensions(application: &Application) {
         .declare(&keyide_platform::test_runner::TEST_RUNNER_EP)
     {
         eprintln!("keyide: Test Runner 扩展点声明失败: {error}");
+    }
+}
+
+/// 把插件经 `FILE_TYPE_EP` 贡献的文件类型描述符灌进 Application 的 `FileTypeRegistry`。
+fn apply_file_type_contributions(application: &Application) {
+    let Some(registry) = application
+        .services()
+        .get::<keyide_platform::file_types::FileTypeRegistry>()
+    else {
+        eprintln!("keyide: FileTypeRegistry 服务缺失");
+        return;
+    };
+    for failure in keyide_platform::file_types::apply_contributions(&registry, application) {
+        eprintln!("keyide: {failure}");
     }
 }
 

@@ -7,6 +7,7 @@ pub mod runtime;
 use std::path::Path;
 
 use gpui_kit::App;
+use keyide_platform::file_types::FileTypeRegistry;
 use keyide_platform::language::{
     LanguageDescriptor, LanguageRegistry, LineColumn, SyntaxEngine, SyntaxError, SyntaxSnapshot,
 };
@@ -19,8 +20,15 @@ pub fn registry(cx: &App) -> LanguageRegistry {
         .unwrap_or_else(LanguageRegistry::builtin)
 }
 
+pub fn file_types(cx: &App) -> FileTypeRegistry {
+    crate::kernel::application(cx)
+        .and_then(|application| application.services().get::<FileTypeRegistry>())
+        .map(|registry| (*registry).clone())
+        .unwrap_or_else(FileTypeRegistry::builtin)
+}
+
 pub fn descriptor_for_path(cx: &App, path: &Path) -> Option<LanguageDescriptor> {
-    registry(cx).descriptor_for_path(path)
+    registry(cx).descriptor_for_path_with_file_types(path, &file_types(cx))
 }
 
 /// 解析文档的初始语法快照；无语法语言返回空快照，解析失败也不阻塞打开文件。
@@ -134,5 +142,57 @@ mod tests {
             text.find('\n').unwrap()
         );
         assert_eq!(text.len(), 3);
+    }
+
+    #[gpui_kit::test]
+    fn plugin_file_type_and_language_resolve_from_path(cx: &mut gpui_kit::TestAppContext) {
+        use keyide_platform::file_types::{self, FileTypeDescriptor};
+        use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+
+        struct ZigPlugin;
+        impl Plugin for ZigPlugin {
+            fn descriptor(&self) -> PluginDescriptor {
+                PluginDescriptor::new("zig-support", "Zig Support", "1.0")
+            }
+            fn contribute(&self, host: &mut PluginHost<'_>) {
+                file_types::contribute(
+                    host,
+                    FileTypeDescriptor::new("zig", "Zig")
+                        .with_extension("zig")
+                        .with_file_name("build.zig")
+                        .with_icon("zig"),
+                );
+                host.register_extension(
+                    &keyide_platform::language::LANGUAGE_EP,
+                    0,
+                    LanguageDescriptor::new("zig", "Zig", [])
+                        .with_file_type_ids(["zig"])
+                        .with_syntax("zig"),
+                );
+            }
+        }
+
+        cx.update(|cx| crate::app::init_with_plugins(cx, &[&ZigPlugin]));
+        let descriptor = cx
+            .update(|cx| descriptor_for_path(cx, Path::new("src/main.zig")))
+            .expect("插件文件类型应解析到 zig 语言");
+        assert_eq!(descriptor.id, "zig");
+        let registry = cx.update(|cx| file_types(cx));
+        assert_eq!(registry.classify(Path::new("build.zig")).as_str(), "zig");
+        assert_eq!(
+            registry.icon_id(Path::new("src/main.zig")).as_deref(),
+            Some("zig")
+        );
+        let languages = cx.update(|cx| {
+            crate::kernel::application(cx)
+                .expect("应用")
+                .services()
+                .get::<LanguageRegistry>()
+                .expect("语言注册表")
+        });
+        assert_eq!(
+            languages.language_id_for_file_type("zig").as_deref(),
+            Some("zig")
+        );
     }
 }

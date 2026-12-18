@@ -14,6 +14,7 @@ use std::rc::{Rc, Weak};
 use std::time::SystemTime;
 
 use crate::bus::{MessageBus, Subscription, Topic};
+use crate::file_types::FileTypeRegistry;
 
 /// 目录项的类别；目录不在 `FileType` 中。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,8 +23,8 @@ pub enum FileKind {
     Directory,
 }
 
-/// 文件的语法/图标分类，由扩展名（忽略大小写）决定。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// 文件类型：内置类型 + 插件通过 `FileTypeRegistry` 注册的自定义类型。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FileType {
     Rust,
     C,
@@ -37,10 +38,12 @@ pub enum FileType {
     Xml,
     Shell,
     Unknown,
+    /// 插件注册的非内置文件类型，值为 `FileTypeId` 字符串。
+    Custom(String),
 }
 
 impl FileType {
-    /// 按扩展名小写判断文件类型；无扩展名或无法解码扩展名时为 `Unknown`。
+    /// 按扩展名小写判断内置文件类型；`FileTypeRegistry` 可扩展/覆盖完整规则。
     pub fn from_path(path: &Path) -> Self {
         let Some(extension) = path.extension().and_then(|ext| ext.to_str()) else {
             return Self::Unknown;
@@ -61,8 +64,27 @@ impl FileType {
         }
     }
 
-    /// 稳定的字符串标识，供图标/资源映射使用。
-    pub const fn id(self) -> &'static str {
+    /// 从稳定类型 id 还原内置类型；非内置 id 进入 `Custom`。
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "rust" => Self::Rust,
+            "c" => Self::C,
+            "cpp" => Self::Cpp,
+            "header" => Self::Header,
+            "text" => Self::Text,
+            "json" => Self::Json,
+            "markdown" => Self::Markdown,
+            "toml" => Self::Toml,
+            "yaml" => Self::Yaml,
+            "xml" => Self::Xml,
+            "shell" => Self::Shell,
+            "unknown" => Self::Unknown,
+            other => Self::Custom(other.to_owned()),
+        }
+    }
+
+    /// 稳定的字符串标识，供图标/资源映射与注册表映射使用。
+    pub fn id(&self) -> &str {
         match self {
             Self::Rust => "rust",
             Self::C => "c",
@@ -76,6 +98,7 @@ impl FileType {
             Self::Xml => "xml",
             Self::Shell => "shell",
             Self::Unknown => "unknown",
+            Self::Custom(id) => id.as_str(),
         }
     }
 }
@@ -611,10 +634,11 @@ impl VirtualFilePointer {
 struct VfsServiceInner {
     bus: MessageBus,
     fs: RefCell<Rc<dyn VirtualFileSystem>>,
+    file_types: FileTypeRegistry,
     pointers: RefCell<Vec<Weak<RefCell<PointerState>>>>,
 }
 
-/// 带消息总线与可替换文件系统后端的 VFS 服务；克隆共享同一总线、后端与指针表。
+/// 带消息总线、可替换文件系统后端与文件类型注册表的 VFS 服务；克隆共享同一状态。
 #[derive(Clone)]
 pub struct VfsService {
     inner: Rc<VfsServiceInner>,
@@ -622,14 +646,31 @@ pub struct VfsService {
 
 impl VfsService {
     pub fn new(bus: MessageBus) -> Self {
-        Self::with_file_system(bus, Rc::new(LocalFileSystem))
+        Self::with_file_system_and_file_types(
+            bus,
+            Rc::new(LocalFileSystem),
+            FileTypeRegistry::builtin(),
+        )
     }
 
     pub fn with_file_system(bus: MessageBus, fs: Rc<dyn VirtualFileSystem>) -> Self {
+        Self::with_file_system_and_file_types(bus, fs, FileTypeRegistry::builtin())
+    }
+
+    pub fn with_file_types(bus: MessageBus, file_types: FileTypeRegistry) -> Self {
+        Self::with_file_system_and_file_types(bus, Rc::new(LocalFileSystem), file_types)
+    }
+
+    pub fn with_file_system_and_file_types(
+        bus: MessageBus,
+        fs: Rc<dyn VirtualFileSystem>,
+        file_types: FileTypeRegistry,
+    ) -> Self {
         Self {
             inner: Rc::new(VfsServiceInner {
                 bus,
                 fs: RefCell::new(fs),
+                file_types,
                 pointers: RefCell::new(Vec::new()),
             }),
         }
@@ -643,9 +684,25 @@ impl VfsService {
         Rc::clone(&self.inner.fs.borrow())
     }
 
+    pub fn file_types(&self) -> FileTypeRegistry {
+        self.inner.file_types.clone()
+    }
+
     /// 替换底层文件系统后端（测试/远程文件系统接入点）。
     pub fn set_file_system(&self, fs: Rc<dyn VirtualFileSystem>) {
         *self.inner.fs.borrow_mut() = fs;
+    }
+
+    fn classify_entry(&self, entry: &mut VfsEntry) {
+        if entry.kind == FileKind::File {
+            entry.file_type = self.inner.file_types.file_type(&entry.path);
+        }
+    }
+
+    fn classify_metadata(&self, path: &Path, metadata: &mut FileMetadata) {
+        if metadata.kind == FileKind::File {
+            metadata.file_type = self.inner.file_types.file_type(path);
+        }
     }
 
     /// 创建指向路径的指针；重命名/移动会更新路径，删除会使其失效。
@@ -684,14 +741,21 @@ impl VfsService {
         self.inner.bus.publish(&VFS_EVENTS, &event);
     }
 
-    /// 纯读取目录，不发布事件。
+    /// 纯读取目录，不发布事件；文件类型经 `FileTypeRegistry` 分类。
     pub fn read_dir(&self, dir: &Path) -> Result<Vec<VfsEntry>, VfsError> {
-        self.file_system().read_dir(dir)
+        let mut entries = self.file_system().read_dir(dir)?;
+        for entry in &mut entries {
+            self.classify_entry(entry);
+        }
+        Ok(entries)
     }
 
     /// 读取目录并在成功后发布 `Refreshed`。
     pub fn refresh_dir(&self, dir: &Path) -> Result<Vec<VfsEntry>, VfsError> {
-        let entries = self.file_system().read_dir(dir)?;
+        let mut entries = self.file_system().read_dir(dir)?;
+        for entry in &mut entries {
+            self.classify_entry(entry);
+        }
         self.emit(VfsEvent::Refreshed {
             path: dir.to_path_buf(),
         });
@@ -712,12 +776,15 @@ impl VfsService {
     }
 
     pub fn stat(&self, path: &Path) -> Result<VirtualFile, VfsError> {
-        let metadata = self.file_system().metadata(path)?;
+        let mut metadata = self.file_system().metadata(path)?;
+        self.classify_metadata(path, &mut metadata);
         Ok(VirtualFile::new(path, metadata))
     }
 
     pub fn metadata(&self, path: &Path) -> Result<FileMetadata, VfsError> {
-        self.file_system().metadata(path)
+        let mut metadata = self.file_system().metadata(path)?;
+        self.classify_metadata(path, &mut metadata);
+        Ok(metadata)
     }
 
     pub fn create_dir(&self, path: &Path) -> Result<(), VfsError> {
@@ -883,7 +950,7 @@ mod tests {
         let entries = LocalFileSystem.read_dir(&dir.path).expect("读取目录");
         let summary: Vec<(&str, FileKind, FileType)> = entries
             .iter()
-            .map(|entry| (entry.name.as_str(), entry.kind, entry.file_type))
+            .map(|entry| (entry.name.as_str(), entry.kind, entry.file_type.clone()))
             .collect();
         assert_eq!(
             summary,
@@ -1158,6 +1225,42 @@ mod tests {
                 path: nested.clone(),
                 kind: FileKind::Directory,
             })
+        );
+    }
+
+    #[test]
+    fn vfs_service_classifies_entries_and_metadata_using_file_type_registry() {
+        use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
+
+        let memory = MemoryFileSystem::new();
+        let file_types = FileTypeRegistry::builtin();
+        file_types
+            .register(
+                FileTypeDescriptor::new("zig", "Zig")
+                    .with_extension("zig")
+                    .with_icon("zig"),
+            )
+            .expect("注册");
+        let service = VfsService::with_file_system_and_file_types(
+            MessageBus::new(),
+            Rc::new(memory),
+            file_types,
+        );
+        let root = Path::new("proj");
+        service.create_dir(root).expect("建目录");
+        let file = root.join("main.zig");
+        service
+            .create_file(&file, "const x = 1;\n")
+            .expect("建文件");
+        let entries = service.read_dir(root).expect("列目录");
+        assert_eq!(entries[0].file_type, FileType::Custom("zig".to_owned()));
+        assert_eq!(
+            service.stat(&file).expect("stat").metadata().file_type,
+            FileType::Custom("zig".to_owned())
+        );
+        assert_eq!(
+            service.metadata(&file).expect("metadata").file_type,
+            FileType::Custom("zig".to_owned())
         );
     }
 

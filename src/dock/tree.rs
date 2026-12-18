@@ -65,7 +65,7 @@ pub(crate) fn art(hex: &str) -> Hsla {
     try_parse_color(hex).expect("资产自带色必须是合法 hex 字面量")
 }
 
-pub(crate) fn file_type_icon(file_type: FileType) -> &'static [u8] {
+pub(crate) fn file_type_icon(file_type: &FileType) -> &'static [u8] {
     match file_type {
         FileType::Rust => RUST_FILE,
         FileType::C => FILE_C,
@@ -78,7 +78,7 @@ pub(crate) fn file_type_icon(file_type: FileType) -> &'static [u8] {
         FileType::Yaml => FILE_YAML,
         FileType::Xml => FILE_XML,
         FileType::Shell => FILE_SHELL,
-        FileType::Unknown => FILE_UNKNOWN,
+        FileType::Unknown | FileType::Custom(_) => FILE_UNKNOWN,
     }
 }
 
@@ -345,7 +345,7 @@ fn row_element(
             );
         }
         FileKind::File => {
-            let bytes = file_type_icon(row.file_type);
+            let bytes = file_type_icon(&row.file_type);
             el = el.child(
                 img(Arc::new(Image::from_bytes(
                     ImageFormat::Svg,
@@ -470,7 +470,7 @@ mod tests {
         ];
         let mut seen: Vec<&[u8]> = Vec::new();
         for file_type in types {
-            let svg = file_type_icon(file_type);
+            let svg = file_type_icon(&file_type);
             assert!(
                 svg.starts_with(b"<svg") || svg.starts_with(b"<!--"),
                 "{file_type:?} 不是 SVG"

@@ -15,6 +15,7 @@ use crate::bus::{MessageBus, Topic};
 use crate::credentials::{CredentialStore, SystemCredentialStore};
 use crate::disposer::Disposer;
 use crate::extensions::ExtensionRegistry;
+use crate::file_types::FileTypeRegistry;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
@@ -92,6 +93,7 @@ impl Application {
         let tasks = Rc::new(TaskService::new());
         services.register_rc(tasks.clone());
         services.register(crate::language::LanguageRegistry::builtin());
+        services.register(FileTypeRegistry::builtin());
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());
@@ -251,7 +253,13 @@ impl Application {
             ServiceContainer::new_child(Rc::clone(&self.inner.services), Rc::clone(&disposer));
         let settings = SettingsStore::new(state_dir.join("settings"));
         let bus = MessageBus::new();
-        let vfs = VfsService::new(bus.clone());
+        let file_types = self
+            .inner
+            .services
+            .get::<FileTypeRegistry>()
+            .map(|registry| (*registry).clone())
+            .unwrap_or_else(FileTypeRegistry::builtin);
+        let vfs = VfsService::with_file_types(bus.clone(), file_types);
         services.register(ProjectModel::new(bus.clone()));
         let extensions = self.inner.extensions.fork_project();
         let settings_service = self

@@ -106,17 +106,36 @@ impl FileTreeState {
             },
             move |app, result, outcome| {
                 drop(guard);
+                let classified = result.map(|scan| {
+                    let mut entries = scan.entries.clone();
+                    if let Some(registry) =
+                        crate::kernel::application(app).and_then(|application| {
+                            application
+                                .services()
+                                .get::<keyide_platform::file_types::FileTypeRegistry>()
+                        })
+                    {
+                        for entry in &mut entries {
+                            if entry.kind == FileKind::File {
+                                entry.file_type = registry.file_type(&entry.path);
+                            }
+                        }
+                    }
+                    entries
+                });
+                let failure = match outcome {
+                    TaskOutcome::Failed(message) => Some(message.clone()),
+                    _ => None,
+                };
                 let _ = weak.update(app, |state: &mut FileTreeState, cx| {
-                    match result {
-                        Some(scan) => {
-                            state
-                                .children
-                                .insert(callback_root.clone(), scan.entries.clone());
+                    match classified {
+                        Some(entries) => {
+                            state.children.insert(callback_root.clone(), entries);
                             state.load_error = None;
                         }
                         None => {
-                            if let TaskOutcome::Failed(message) = outcome {
-                                state.load_error = Some(message.clone());
+                            if let Some(message) = failure {
+                                state.load_error = Some(message);
                             }
                         }
                     }
@@ -256,7 +275,6 @@ impl FileTreeState {
                 path: entry.path.clone(),
                 label: entry.name.clone(),
                 kind: entry.kind,
-                file_type: entry.file_type,
                 depth,
                 branch: if !is_dir {
                     TreeBranch::Leaf
@@ -268,6 +286,7 @@ impl FileTreeState {
                 selected: self.selected.as_deref() == Some(entry.path.as_path()),
                 path_hint: None,
                 module: None,
+                file_type: entry.file_type.clone(),
             });
             if expanded && let Some(children) = self.children.get(&entry.path) {
                 self.push_children(children, depth + 1, rows);

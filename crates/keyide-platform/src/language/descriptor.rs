@@ -1,5 +1,6 @@
 //! 语言/服务器配置描述符：`FileType` → 语言 → 语法 id 与 LSP 服务器命令。
 
+use crate::file_types::FileTypeId;
 use crate::vfs::FileType;
 
 /// 语言服务器启动配置；命令/参数/环境可由插件贡献或 `KEYIDE_LANGUAGE_SERVER_<ID>` 覆盖。
@@ -35,6 +36,8 @@ pub struct LanguageDescriptor {
     pub id: String,
     pub name: String,
     pub file_types: Vec<FileType>,
+    /// 可扩展 FileTypeRegistry 的类型 id（可含插件自定义类型）。
+    pub file_type_ids: Vec<FileTypeId>,
     /// 对应平台 Tree-sitter 语法 id；`None` 表示仅纯文本（无高亮/折叠/大纲）。
     pub syntax_language: Option<String>,
     pub server: Option<LanguageServerConfig>,
@@ -50,9 +53,42 @@ impl LanguageDescriptor {
             id: id.into(),
             name: name.into(),
             file_types: file_types.into_iter().collect(),
+            file_type_ids: Vec::new(),
             syntax_language: None,
             server: None,
         }
+    }
+
+    pub fn with_file_type_ids(
+        mut self,
+        file_type_ids: impl IntoIterator<Item = impl Into<FileTypeId>>,
+    ) -> Self {
+        self.file_type_ids = file_type_ids.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn all_file_type_ids(&self) -> Vec<FileTypeId> {
+        let mut ids: Vec<FileTypeId> = self
+            .file_types
+            .iter()
+            .map(|file_type| FileTypeId::new(file_type.id()))
+            .collect();
+        for id in &self.file_type_ids {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
+    }
+
+    pub(crate) fn matches_file_type_id(&self, file_type_id: &str) -> bool {
+        self.file_types
+            .iter()
+            .any(|file_type| file_type.id() == file_type_id)
+            || self
+                .file_type_ids
+                .iter()
+                .any(|id| id.as_str() == file_type_id)
     }
 
     pub fn with_syntax(mut self, syntax_language: impl Into<String>) -> Self {
