@@ -17,7 +17,7 @@ use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
 use crate::services::ServiceContainer;
-use crate::settings::SettingsStore;
+use crate::settings::{SettingsError, SettingsStore};
 use crate::tasks::TaskService;
 use crate::vfs::VfsService;
 
@@ -133,6 +133,21 @@ impl Application {
         self.inner.plugin_report.borrow().clone()
     }
 
+    /// 持久化设置中被用户禁用的插件 id。
+    pub fn disabled_plugin_ids(&self) -> Result<Vec<String>, SettingsError> {
+        crate::plugin::disabled_plugin_ids(self.settings())
+    }
+
+    /// 查询插件是否未被用户禁用（缺省启用）。
+    pub fn is_plugin_enabled(&self, id: &str) -> Result<bool, SettingsError> {
+        crate::plugin::is_plugin_enabled(self.settings(), id)
+    }
+
+    /// 持久化启用/禁用插件；下次装载插件（应用或工程）时生效。
+    pub fn set_plugin_enabled(&self, id: &str, enabled: bool) -> Result<(), SettingsError> {
+        crate::plugin::set_plugin_enabled(self.settings(), id, enabled)
+    }
+
     /// 当前仍存活的工程，按打开顺序返回。已被释放或已丢弃的工程自动排除。
     pub fn projects(&self) -> Vec<Project> {
         let mut registry = self.inner.projects.borrow_mut();
@@ -216,6 +231,7 @@ impl Application {
             readiness: ReadinessTracker::new(),
             vfs,
             extensions,
+            plugin_report: RefCell::new(None),
         });
         let project = Project {
             inner: Rc::clone(&project_inner),
@@ -269,6 +285,7 @@ struct ProjectInner {
     readiness: ReadinessTracker,
     vfs: VfsService,
     extensions: ExtensionRegistry,
+    plugin_report: RefCell<Option<PluginLoadReport>>,
 }
 
 impl Project {
@@ -312,6 +329,18 @@ impl Project {
     /// 本工程自己的扩展注册表：按应用已声明的 Project-area 扩展点分叉，贡献按工程隔离。
     pub fn extensions(&self) -> &ExtensionRegistry {
         &self.inner.extensions
+    }
+
+    /// 装载工程作用域插件：贡献落在本工程的扩展注册表与服务容器，并保存最近报告。
+    pub fn load_plugins(&self, plugins: &[&dyn Plugin]) -> PluginLoadReport {
+        let report = crate::plugin::load_project_plugins(self, plugins);
+        *self.inner.plugin_report.borrow_mut() = Some(report.clone());
+        report
+    }
+
+    /// 最近一次本工程插件装载报告；尚未装载过时为 `None`。
+    pub fn plugin_report(&self) -> Option<PluginLoadReport> {
+        self.inner.plugin_report.borrow().clone()
     }
 
     pub fn settings(&self) -> &SettingsStore {
@@ -644,10 +673,12 @@ mod tests {
 
     #[test]
     fn latest_plugin_load_report_is_available_from_application() {
-        use crate::plugin::{PluginDescriptor, PluginHost, PluginId};
+        use crate::plugin::{
+            DisabledPlugin, DisabledReason, PluginDescriptor, PluginHost, PluginId,
+        };
 
-        struct DisabledPlugin;
-        impl Plugin for DisabledPlugin {
+        struct DisabledSamplePlugin;
+        impl Plugin for DisabledSamplePlugin {
             fn descriptor(&self) -> PluginDescriptor {
                 PluginDescriptor::new("report-plugin", "Report Plugin", "1.0").disabled()
             }
@@ -657,8 +688,14 @@ mod tests {
         let root = temp_root("plugin-report");
         let app = Application::new(&root);
         assert_eq!(app.plugin_report(), None);
-        let report = app.load_plugins(&[&DisabledPlugin]);
+        let report = app.load_plugins(&[&DisabledSamplePlugin]);
         assert_eq!(app.plugin_report(), Some(report.clone()));
-        assert_eq!(report.disabled, vec![PluginId("report-plugin")]);
+        assert_eq!(
+            report.disabled,
+            vec![DisabledPlugin {
+                id: PluginId("report-plugin"),
+                reason: DisabledReason::Descriptor,
+            }]
+        );
     }
 }

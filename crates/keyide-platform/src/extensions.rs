@@ -144,25 +144,42 @@ impl<T: 'static> TypedPoint<T> {
             })
             .collect()
     }
+
+    fn remove_plugin(&self, plugin: PluginId) -> usize {
+        let mut entries = self.entries.borrow_mut();
+        let before = entries.len();
+        entries.retain(|entry| entry.plugin != plugin);
+        before - entries.len()
+    }
 }
 
 struct PointSlot {
     value: Rc<dyn Any>,
-    fork: Rc<dyn Fn() -> Rc<dyn Any>>,
+    fork: Rc<dyn Fn() -> PointSlot>,
+    remove_plugin: Rc<dyn Fn(PluginId) -> usize>,
 }
 
 impl PointSlot {
     fn new<T: 'static>() -> Self {
-        let value: Rc<dyn Any> = Rc::new(TypedPoint::<T>::new());
-        let fork = Rc::new(|| -> Rc<dyn Any> { Rc::new(TypedPoint::<T>::new()) });
-        Self { value, fork }
+        let typed = Rc::new(TypedPoint::<T>::new());
+        let value: Rc<dyn Any> = typed.clone();
+        let remove_typed = Rc::clone(&typed);
+        let remove_plugin: Rc<dyn Fn(PluginId) -> usize> =
+            Rc::new(move |plugin| remove_typed.remove_plugin(plugin));
+        let fork: Rc<dyn Fn() -> PointSlot> = Rc::new(PointSlot::new::<T>);
+        Self {
+            value,
+            fork,
+            remove_plugin,
+        }
     }
 
     fn fork(&self) -> Self {
-        Self {
-            value: (self.fork)(),
-            fork: Rc::clone(&self.fork),
-        }
+        (self.fork)()
+    }
+
+    fn remove_plugin(&self, plugin: PluginId) -> usize {
+        (self.remove_plugin)(plugin)
     }
 }
 
@@ -280,6 +297,20 @@ impl ExtensionRegistry {
             },
             descriptors: RefCell::new(descriptors),
         }
+    }
+
+    /// 撤销某个插件的全部扩展贡献（应用级与工程级 area 都清），返回移除的条目数。
+    /// 扩展点声明保留；其它插件的贡献保持原顺序。
+    pub fn remove_plugin(&self, plugin: PluginId) -> usize {
+        let application_removed: usize = {
+            let points = self.application.points.borrow();
+            points.values().map(|slot| slot.remove_plugin(plugin)).sum()
+        };
+        let project_removed: usize = {
+            let points = self.project.points.borrow();
+            points.values().map(|slot| slot.remove_plugin(plugin)).sum()
+        };
+        application_removed + project_removed
     }
 
     pub fn descriptors(&self) -> Vec<ExtensionPointDescriptor> {
@@ -421,6 +452,41 @@ mod tests {
             descriptors[0].type_name
         );
         assert_eq!(descriptors[1].area, ExtensionArea::Project);
+    }
+
+    #[test]
+    fn remove_plugin_revokes_only_that_plugins_contributions_in_both_areas() {
+        let registry = ExtensionRegistry::new();
+        registry.declare(&STRINGS).expect("应用扩展点");
+        registry.declare(&PROJECT_NUMBERS).expect("工程扩展点");
+        registry
+            .register(&STRINGS, PluginId("a"), 0, "a-app".to_string())
+            .expect("a 应用贡献");
+        registry
+            .register(&STRINGS, PluginId("b"), 0, "b-app".to_string())
+            .expect("b 应用贡献");
+        registry
+            .register(&PROJECT_NUMBERS, PluginId("a"), 0, 1)
+            .expect("a 工程贡献");
+        registry
+            .register(&PROJECT_NUMBERS, PluginId("b"), 1, 2)
+            .expect("b 工程贡献");
+
+        assert_eq!(registry.remove_plugin(PluginId("a")), 2);
+        assert_eq!(registry.remove_plugin(PluginId("a")), 0);
+        let strings: Vec<_> = registry
+            .items(&STRINGS)
+            .into_iter()
+            .map(|entry| entry.value.as_str().to_owned())
+            .collect();
+        assert_eq!(strings, ["b-app"]);
+        let numbers: Vec<_> = registry
+            .items(&PROJECT_NUMBERS)
+            .into_iter()
+            .map(|entry| *entry.value)
+            .collect();
+        assert_eq!(numbers, [2]);
+        assert!(registry.is_declared("test.strings"));
     }
 
     #[test]

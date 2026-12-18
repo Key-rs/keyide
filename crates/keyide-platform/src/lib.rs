@@ -53,7 +53,9 @@ pub use external_system::{
     ImportOptions, ImportRequest, ImportResult,
 };
 pub use plugin::{
-    Plugin, PluginDescriptor, PluginFailure, PluginHost, PluginId, PluginLoadReport, load_plugins,
+    DisabledPlugin, DisabledReason, PLUGIN_DISABLED_SETTING_KEY, Plugin, PluginDependency,
+    PluginDescriptor, PluginFailure, PluginHost, PluginId, PluginLoadReport, disabled_plugin_ids,
+    is_plugin_enabled, load_plugins, load_project_plugins, set_plugin_enabled,
 };
 pub use project_model::{
     ContentRoot, DependencyScope, FileLocation, Library, Module, ModuleKind, OrderEntry,
