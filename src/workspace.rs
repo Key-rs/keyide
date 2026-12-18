@@ -103,6 +103,8 @@ pub struct Workspace {
     action_popup: Option<ActionPopup>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
     _save_task: Option<Task<()>>,
+    /// 通用对话框宿主（INF-P1.5c）：消费平台 DialogService 并在本窗口呈现 AlertDialog。
+    dialog_runtime: Entity<keyide_ui::dialogs::DialogRuntime>,
 }
 
 impl Workspace {
@@ -257,6 +259,16 @@ impl Workspace {
 
         // 命令面板只建不渲染：`Palette::open` 时才作为对话框内容挂上来。
         let palette = cx.new(|cx| palette::Palette::new(window, cx));
+        let dialog_service = crate::kernel::application(cx)
+            .map(|application| (*application.dialogs()).clone())
+            .unwrap_or_default();
+        let dialog_runtime = cx.new(|cx| {
+            keyide_ui::dialogs::DialogRuntime::new(
+                dialog_service,
+                Some(Rc::new(crate::dialogs::handle_outcome)),
+                cx,
+            )
+        });
 
         Self {
             focus_handle,
@@ -270,6 +282,7 @@ impl Workspace {
             gradient_cache: None,
             action_popup: None,
             _save_task: None,
+            dialog_runtime,
         }
     }
 
@@ -1146,6 +1159,7 @@ impl Render for Workspace {
                     .child(chrome::rail::right_rail(&self.dock_area, window, cx)),
             )
             .child(chrome::status_bar::status_bar(cx))
+            .child(self.dialog_runtime.clone())
             .child(self.settings_entry_menu.clone())
             .when_some(self.action_popup.as_ref(), |this, popup| {
                 this.child(deferred(

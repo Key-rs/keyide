@@ -14,17 +14,35 @@ use gpui_kit::{
 use crate::dock::panels;
 use crate::dock::skin::KeyideDock;
 use crate::plugin::PanelName;
+use keyide_ui::dialogs::DialogRuntime;
 
 /// 只装停靠区的最小窗口。生产入口是 `Workspace`，但它要读存档、建 OS 窗口，
 /// 渲染契约只需要"一个戴着本皮肤的 DockArea 在窗口里画过一帧"。
 pub(crate) struct Harness {
     area: Entity<DockArea>,
+    dialog_runtime: Entity<DialogRuntime>,
 }
 
 impl Render for Harness {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(self.area.clone())
+        div()
+            .size_full()
+            .child(self.area.clone())
+            .child(self.dialog_runtime.clone())
     }
+}
+
+fn dialog_runtime(cx: &mut gpui_kit::App) -> Entity<DialogRuntime> {
+    let dialog_service = crate::kernel::application(cx)
+        .map(|application| (*application.dialogs()).clone())
+        .unwrap_or_default();
+    cx.new(|cx| {
+        DialogRuntime::new(
+            dialog_service,
+            Some(std::rc::Rc::new(crate::dialogs::handle_outcome)),
+            cx,
+        )
+    })
 }
 
 /// 开一扇 900×600 的无头窗口，把 `names` 排进**指定区域**的一个标签组。
@@ -67,6 +85,7 @@ pub(crate) fn open_in_existing(
         area = Some(this);
         Harness {
             area: area.take().expect("上面刚建好"),
+            dialog_runtime: dialog_runtime(cx),
         }
     });
     window.into()
@@ -98,8 +117,10 @@ pub(crate) fn open_in_existing_rooted(
         });
         this.update(cx, |this, cx| this.set_dock(placement, layout, window, cx));
         area = Some(this);
+        let runtime = dialog_runtime(cx);
         let harness = cx.new(|_| Harness {
             area: area.take().expect("上面刚建好"),
+            dialog_runtime: runtime,
         });
         gpui_kit::component::Root::new(harness, window, cx)
     });

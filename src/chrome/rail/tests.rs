@@ -1,7 +1,10 @@
 //! 竖条渲染与拖拽占位序列回归测试。
 
 use super::*;
-use crate::plugin::{PanelFacts, ToolWindowContribution};
+use crate::plugin::{
+    PanelFacts, ToolWindowAnchor, ToolWindowContribution, ToolWindowDescriptor,
+    ToolWindowExtensions,
+};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AnyWindowHandle, Context, Render, TestAppContext, size};
 
@@ -45,7 +48,14 @@ fn open_rails_with_area(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Doc
     (window.into(), area.expect("上面刚建好"))
 }
 
-/// 缝是真的：一个测试用的假插件贡献一块面板，核心一行不改。
+/// 平台契约里的假插件工具窗口描述（运行时注册走这个）。
+fn fake_descriptor() -> ToolWindowDescriptor {
+    ToolWindowDescriptor::new("fake", "假面板", ToolWindowAnchor::Left, 9)
+        .with_hint("测试用的贡献。")
+        .with_icon(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>")
+}
+
+/// 直接操作产品投影注册表的测试夹具（与平台描述同字段 + 占位工厂）。
 fn fake_contribution() -> ToolWindowContribution {
     let facts = PanelFacts {
         name: PanelName("fake"),
@@ -64,6 +74,7 @@ fn fake_contribution() -> ToolWindowContribution {
         order: 9,
         plugin: "fake",
         factory: crate::dock::panels::placeholder_factory(facts),
+        extensions: ToolWindowExtensions::NONE,
     }
 }
 
@@ -289,7 +300,7 @@ fn a_runtime_plugin_panel_can_be_revealed(cx: &mut TestAppContext) {
     let (handle, area) = open_rails_with_area(cx);
     cx.update(|cx| {
         let application = crate::kernel::application(cx).expect("内核已装配").clone();
-        let contribution = fake_contribution();
+        let contribution = fake_descriptor();
         let order = i32::try_from(contribution.order).unwrap_or(i32::MAX);
         application
             .extensions()

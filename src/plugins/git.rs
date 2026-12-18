@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 
-use gpui_kit::component::dock::DockPlacement;
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::vcs::{
     self, CommitRequest, CommitResult, FileStatus, VcsAnnotationLine, VcsCapabilities, VcsChange,
@@ -16,8 +16,7 @@ use keyide_platform::vcs::{
 };
 use keyide_platform::vfs::LocalFileSystem;
 
-use crate::dock::panels;
-use crate::plugin::{self, PanelFacts, PanelName, ToolWindowContribution};
+use crate::plugin::{self, ToolWindowAnchor, ToolWindowDescriptor};
 
 pub struct GitPlugin;
 
@@ -35,26 +34,10 @@ impl Plugin for GitPlugin {
             Arc::new(crate::diff::VcsRevisionContentSource::new(vec![git])),
         );
 
-        let facts = PanelFacts {
-            name: PanelName("diff"),
-            title: "差异",
-            hint: "CLion 风格差异查看器：选中变更文件对比 HEAD 与工作区（Git 插件）。",
-            closable: true,
-        };
         plugin::contribute_tool_window(
             host,
-            ToolWindowContribution {
-                name: facts.name,
-                title: facts.title,
-                hint: facts.hint,
-                anchor: DockPlacement::Bottom,
-                icon: None,
-                closable: facts.closable,
-                split: false,
-                order: 5,
-                plugin: "git",
-                factory: panels::diff_factory(facts),
-            },
+            ToolWindowDescriptor::new("diff", "差异", ToolWindowAnchor::Bottom, 5)
+                .with_hint("CLion 风格差异查看器：选中变更文件对比 HEAD 与工作区（Git 插件）。"),
         );
     }
 }

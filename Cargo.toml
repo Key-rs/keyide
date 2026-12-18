@@ -1,6 +1,6 @@
 [workspace]
-members = ["crates/keyide-platform"]
-default-members = [".", "crates/keyide-platform"]
+members = ["crates/keyide-platform", "crates/keyide-ui"]
+default-members = [".", "crates/keyide-platform", "crates/keyide-ui"]
 resolver = "3"
 
 [package]
@@ -12,6 +12,8 @@ publish = false
 [dependencies]
 # 产品依赖的平台内核库（P1 起）：Application/Project/服务/扩展点/插件/设置/后台任务。
 keyide-platform = { path = "crates/keyide-platform" }
+# UI 平台适配层（INF-P1.5c 起）：通用 Dialog/Notification GPUI 运行时，保持与 CLion 壳分离。
+keyide-ui = { path = "crates/keyide-ui" }
 # 路径指向本机 gpui-kit 克隆：读的源码和编出来的二进制是同一份。改回发布版时写成 gpui-kit = "0.13"。
 gpui-kit = { path = "../../gpui-kit/crates/kit" }
 # 布局存取的 JSON 编解码；gpui-kit 没有再导出 serde_json，故自行声明。

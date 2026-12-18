@@ -255,6 +255,7 @@ fn bootstrap_for(
     // 产品边界：安装活动产品描述符（标题栏读取 logo/Home 标题），再按该产品的插件表装载；
     // 核心编辑区、命令面板、设置页、动作/键位与通知仍是产品核心共享能力。
     crate::product::install(cx, profile);
+    crate::dialogs::install(cx);
     let application = Application::new(config_dir);
     crate::debug_log::install((*application.logs()).clone());
     if let Err(error) = crate::settings_schema::register(&application) {
@@ -274,6 +275,9 @@ fn bootstrap_for(
                 ("message", failure.message.as_str()),
             ],
         );
+    }
+    for failure in keyide_platform::notifications::apply_contributions(&application) {
+        crate::debug_log::error(format!("通知贡献装载失败: {failure}"));
     }
     apply_file_type_contributions(&application);
     apply_language_contributions(&application);
@@ -309,6 +313,7 @@ fn install_project(
     lsp_enabled: bool,
 ) {
     let scan_project = project.clone();
+    let notifications_service = (*application.notifications()).clone();
     crate::kernel::install(cx, application, project);
 
     // 工作区会话：编辑器标签、真实文件树、导入状态与语言服务运行时（产品层 Global，面板 observe 它们）。
@@ -323,7 +328,8 @@ fn install_project(
     let tests = cx.new(crate::test_runtime::TestRuntime::new);
     let terminal = cx.new(crate::terminal_runtime::TerminalRuntime::new);
     let task_status = cx.new(crate::task_status::TaskStatusRuntime::new);
-    let notifications = cx.new(crate::notifications::NotificationRuntime::new);
+    let notifications =
+        cx.new(|cx| crate::notifications::NotificationRuntime::new(notifications_service, cx));
     let language = cx
         .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
     crate::workspace_session::install(
@@ -408,6 +414,15 @@ fn declare_core_extensions(application: &Application) {
     }
     if let Err(error) = crate::settings_pages::declare_extensions(application) {
         crate::debug_log::error(format!("设置页扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::dialogs::declare_extensions(application) {
+        crate::debug_log::error(format!("对话框扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::status_bar::declare_extensions(application) {
+        crate::debug_log::error(format!("状态栏扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::notifications::declare_extensions(application) {
+        crate::debug_log::error(format!("通知扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::file_types::declare_extensions(application) {
         crate::debug_log::error(format!("文件类型扩展点声明失败: {error}"));

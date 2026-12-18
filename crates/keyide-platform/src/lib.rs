@@ -12,6 +12,7 @@ pub mod commands;
 pub mod credentials;
 pub mod debugger;
 pub mod diagnostics;
+pub mod dialogs;
 pub mod diff;
 pub mod disposer;
 pub mod document;
@@ -34,8 +35,11 @@ pub mod readiness;
 pub mod search;
 pub mod services;
 pub mod settings;
+pub mod settings_pages;
+pub mod status_bar;
 pub mod tasks;
 pub mod test_runner;
+pub mod tool_windows;
 pub mod vcs;
 pub mod vfs;
 
@@ -63,6 +67,11 @@ pub use debugger::{
 pub use diagnostics::{
     DIAGNOSTIC_BUNDLE_SCHEMA_VERSION, DiagnosticBundle, DiagnosticError, DiagnosticFiles,
     ErrorBoundary, ErrorReport,
+};
+pub use dialogs::{
+    DIALOG_EP, DialogContribution, DialogError, DialogEvent, DialogEventStream, DialogIcon,
+    DialogId, DialogInstance, DialogOutcome, DialogRequest, DialogResponse, DialogService,
+    contribute as contribute_dialog, contributions as dialog_contributions,
 };
 pub use diff::{
     DIFF_CONTENT_SOURCE_EP, DiffCell, DiffChange, DiffChangeKind, DiffContent, DiffContentRequest,
@@ -126,11 +135,12 @@ pub use logging::{
     NullLogSink,
 };
 pub use notifications::{
-    BUILD_GROUP, DEBUG_GROUP, GENERAL_GROUP, INDEX_GROUP, LANGUAGE_GROUP, Notification,
-    NotificationAction, NotificationActionInvocation, NotificationError, NotificationEvent,
-    NotificationEventStream, NotificationGroup, NotificationGroupId, NotificationId,
-    NotificationRecord, NotificationRequest, NotificationService, NotificationSeverity,
-    PLUGIN_GROUP, RUN_GROUP, TEST_GROUP, VCS_GROUP, WORKSPACE_GROUP, builtin_groups,
+    BUILD_GROUP, DEBUG_GROUP, GENERAL_GROUP, INDEX_GROUP, LANGUAGE_GROUP, NOTIFICATION_ACTION_EP,
+    NOTIFICATION_GROUP_EP, Notification, NotificationAction, NotificationActionHandler,
+    NotificationActionInvocation, NotificationError, NotificationEvent, NotificationEventStream,
+    NotificationGroup, NotificationGroupId, NotificationId, NotificationRecord,
+    NotificationRequest, NotificationService, NotificationSeverity, PLUGIN_GROUP, RUN_GROUP,
+    TEST_GROUP, VCS_GROUP, WORKSPACE_GROUP, builtin_groups,
 };
 pub use plugin::{
     DisabledPlugin, DisabledReason, PLUGIN_DISABLED_SETTING_KEY, Plugin, PluginDependency,
@@ -156,6 +166,11 @@ pub use settings::{
     SettingValidator, SettingsChanged, SettingsError, SettingsExport, SettingsService,
     SettingsStore, SettingsSubscription, SettingsTransaction,
 };
+pub use settings_pages::{
+    Configurable, SETTINGS_PAGE_EP, SettingsField, SettingsFieldKind, SettingsPageContribution,
+    SettingsReset, SettingsValidator,
+};
+pub use status_bar::{STATUS_BAR_WIDGET_EP, StatusBarSide, StatusBarWidget};
 pub use tasks::{
     CancelFuture, CancelRegistration, CancelToken, Generation, GenerationCounter, ProgressReporter,
     ProgressSnapshot, ProgressUpdateStream, TaskCleanupPolicy, TaskError, TaskEvent, TaskEventKind,
@@ -167,6 +182,9 @@ pub use test_runner::{
     TestEventStream, TestResult, TestRunError, TestRunReport, TestRunSummary, TestRunner,
     TestRunnerCapabilities, TestRunnerContribution, TestRunnerProvider,
     TestRunnerProviderContribution, TestStatus, TestSuite, TestSuiteReport,
+};
+pub use tool_windows::{
+    TOOL_WINDOW_EP, ToolWindowAnchor, ToolWindowDescriptor, ToolWindowExtensions, ToolWindowMode,
 };
 pub use vcs::{
     ChangeListEvent, ChangeListEventStream, ChangeListManager, CommitRequest, CommitResult,

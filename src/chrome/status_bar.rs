@@ -17,10 +17,11 @@ use gpui_kit::{
 
 use crate::theme;
 
+use keyide_platform::status_bar::StatusBarSide;
+
 pub fn status_bar(cx: &App) -> impl IntoElement {
     let chrome = theme::chrome(cx);
-    let left = left_item(cx);
-    let right = right_item(cx);
+    // 插件贡献的状态栏小组件按侧别追加在内置项之后；无贡献时包装层不改变任何外观。
     // `StatusBar` 没有固定高度，全靠 item 的 `py_1` 撑，空栏会塌成 8 像素；它同样在
     // `render` 末尾调 `refine_style`，所以这两个调用点给的尺寸说多少就是多少。
     // 顶描边必须显式给：库里写死 `.border_t_1()`，而 CLion 的 `StatusBar.topBorderWidth = 0`，
@@ -29,8 +30,77 @@ pub fn status_bar(cx: &App) -> impl IntoElement {
         .h(chrome.status_bar_height)
         .bg(chrome.status_bar_background)
         .border_t(chrome.status_bar_top_border_width)
-        .left(left)
-        .right(right)
+        .left(
+            div()
+                .h_full()
+                .flex()
+                .items_center()
+                .children(contributed_widgets(cx, StatusBarSide::Left))
+                .child(left_item(cx)),
+        )
+        .right(
+            div()
+                .h_full()
+                .flex()
+                .items_center()
+                .children(contributed_widgets(cx, StatusBarSide::Right))
+                .child(right_item(cx)),
+        )
+}
+
+fn contributed_widgets(cx: &App, side: StatusBarSide) -> Vec<AnyElement> {
+    let Some(application) = crate::kernel::application(cx) else {
+        return Vec::new();
+    };
+    let fg = theme::title_bar(cx).icon;
+    let hover_bg = theme::settings(cx).row_hover_bg;
+    keyide_platform::status_bar::widgets(application, side)
+        .into_iter()
+        .map(|entry| {
+            let widget = entry.value;
+            let aria = widget
+                .tooltip
+                .clone()
+                .unwrap_or_else(|| widget.text.clone());
+            let mut row = div()
+                .id(SharedString::from(format!(
+                    "status-bar-widget-{}",
+                    widget.id
+                )))
+                .aria_label(aria)
+                .test_support()
+                .h_full()
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(px(12.))
+                .text_color(fg);
+            if let Some(icon) = &widget.icon {
+                row = row.child(
+                    Icon::default()
+                        .data(&theme::icons::icon(cx, icon))
+                        .size(px(16.))
+                        .text_color(fg),
+                );
+            }
+            row = row.child(div().whitespace_nowrap().child(widget.text.clone()));
+            if let Some(command) = &widget.command {
+                let command = SharedString::from(command.clone());
+                row = row
+                    .cursor_pointer()
+                    .rounded(px(4.))
+                    .hover(move |style| style.bg(hover_bg))
+                    .on_click(move |_: &gpui_kit::ClickEvent, window, cx| {
+                        window.dispatch_action(
+                            Box::new(crate::action::InvokePluginAction(command.clone())),
+                            cx,
+                        );
+                    });
+            }
+            row.into_any_element()
+        })
+        .collect()
 }
 
 fn left_item(cx: &App) -> AnyElement {

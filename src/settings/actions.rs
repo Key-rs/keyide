@@ -16,6 +16,7 @@ impl SettingsView {
             || self.debug.is_dirty(cx)
             || self.test.is_dirty(cx)
             || self.language_servers.is_dirty(cx)
+            || self.plugin_pages.is_dirty(cx)
     }
 
     /// 该树节点是否处于未保存修改态（树行显示蓝点/蓝字）。
@@ -25,11 +26,12 @@ impl SettingsView {
             NodeKind::Debug => self.debug.is_dirty(cx),
             NodeKind::Test => self.test.is_dirty(cx),
             NodeKind::LanguageServers => self.language_servers.is_dirty(cx),
-            NodeKind::Group
-            | NodeKind::Placeholder
-            | NodeKind::Plugin
-            | NodeKind::Keymap
-            | NodeKind::Appearance => false,
+            NodeKind::Plugin => self
+                .plugin_pages
+                .page_dirty(node.id.trim_start_matches("plugin:"), cx),
+            NodeKind::Group | NodeKind::Placeholder | NodeKind::Keymap | NodeKind::Appearance => {
+                false
+            }
         }
     }
 
@@ -111,6 +113,10 @@ impl SettingsView {
             }
         }
 
+        let plugin_updates = self
+            .plugin_pages
+            .build_updates(cx)
+            .map_err(|(page_id, message)| (format!("plugin:{page_id}"), message))?;
         let run_update = if self.run.is_dirty(cx) {
             let config = self
                 .run
@@ -162,7 +168,11 @@ impl SettingsView {
         };
         let language_dirty = language_application.is_some() || language_project.is_some();
 
-        if run_update.is_some() || debug_update.is_some() || test_update.is_some() || language_dirty
+        if run_update.is_some()
+            || debug_update.is_some()
+            || test_update.is_some()
+            || language_dirty
+            || !plugin_updates.is_empty()
         {
             crate::settings_schema::register(project.application())
                 .map_err(|error| ("run".to_string(), error.to_string()))?;
@@ -197,9 +207,17 @@ impl SettingsView {
                         settings.clone(),
                     )?;
                 }
+                for (key, scope, value) in &plugin_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
                 Ok(())
             });
             if let Err(error) = transaction {
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && let Some(page_id) = self.plugin_pages.page_for_key(key)
+                {
+                    return Err((format!("plugin:{page_id}"), error.to_string()));
+                }
                 let page = match &error {
                     keyide_platform::settings::SettingsError::Validation { key, .. }
                         if key == RUN_CONFIGURATIONS_KEY =>
@@ -258,6 +276,7 @@ impl SettingsView {
                 self.language_servers.mark_saved(cx);
             }
         }
+        self.plugin_pages.mark_saved(cx);
         self.error_page = None;
         self.message = Some("设置已应用".to_string());
         self.message_is_error = false;

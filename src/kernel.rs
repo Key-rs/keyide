@@ -44,7 +44,9 @@ pub fn project(cx: &App) -> Option<&Project> {
 mod tests {
     use super::*;
     use crate::action::{ActionId, ActionRegistry, InvokePluginAction, Place};
-    use crate::plugin::{PanelFacts, PanelName, ToolWindowContribution, contribute_tool_window};
+    use crate::plugin::{
+        PanelFacts, PanelName, ToolWindowAnchor, ToolWindowDescriptor, contribute_tool_window,
+    };
     use gpui_kit::ReadGlobal as _;
     use gpui_kit::component::dock::DockPlacement;
     use gpui_kit::test::TestWindowExt;
@@ -101,26 +103,11 @@ mod tests {
         }
 
         fn contribute(&self, host: &mut PluginHost<'_>) {
-            let facts = PanelFacts {
-                name: PanelName("fake-panel"),
-                title: "假插件面板",
-                hint: "P1 验收用假插件。",
-                closable: true,
-            };
             contribute_tool_window(
                 host,
-                ToolWindowContribution {
-                    name: facts.name,
-                    title: facts.title,
-                    hint: facts.hint,
-                    anchor: DockPlacement::Bottom,
-                    icon: Some(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"),
-                    closable: facts.closable,
-                    split: false,
-                    order: 9,
-                    plugin: "ignored",
-                    factory: crate::dock::panels::placeholder_factory(facts),
-                },
+                ToolWindowDescriptor::new("fake-panel", "假插件面板", ToolWindowAnchor::Bottom, 9)
+                    .with_hint("P1 验收用假插件。")
+                    .with_icon(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"),
             );
             crate::settings_pages::contribute(
                 host,

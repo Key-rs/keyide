@@ -192,10 +192,13 @@ pub struct SettingMetadata {
     pub type_name: &'static str,
 }
 
+#[derive(Clone)]
 struct RegisteredSetting {
     metadata: SettingMetadata,
     definition: Rc<dyn Any>,
     validate_raw: Rc<dyn Fn(Value, PathBuf) -> Result<(), SettingsError>>,
+    normalize_raw: Rc<dyn Fn(Value, PathBuf) -> Result<Value, SettingsError>>,
+    default_value: Value,
 }
 
 #[derive(Clone)]
@@ -264,10 +267,20 @@ impl SettingsService {
             });
         }
         let definition = Rc::new(key.clone());
+        let default_value = serde_json::to_value(key.default_value()).unwrap_or(Value::Null);
         let erased: Rc<dyn Any> = definition.clone();
         let validator_definition = Rc::clone(&definition);
         let validate_raw: Rc<dyn Fn(Value, PathBuf) -> Result<(), SettingsError>> =
             Rc::new(move |raw, path| validator_definition.decode(raw, path).map(|_| ()));
+        let normalize_definition = Rc::clone(&definition);
+        let normalize_raw: Rc<dyn Fn(Value, PathBuf) -> Result<Value, SettingsError>> =
+            Rc::new(move |raw, path| {
+                let parsed = normalize_definition.decode(raw, path.clone())?;
+                serde_json::to_value(parsed).map_err(|err| SettingsError::Json {
+                    path,
+                    message: format!("序列化失败: {err}"),
+                })
+            });
         let metadata = SettingMetadata {
             key: key.key.clone(),
             owner: key.owner.clone(),
@@ -281,6 +294,8 @@ impl SettingsService {
                 metadata,
                 definition: erased,
                 validate_raw,
+                normalize_raw,
+                default_value,
             },
         );
         Ok(())
@@ -368,6 +383,82 @@ impl SettingsService {
     {
         let definition = self.definition(key)?;
         self.reset_in_definition(&definition, scope)
+    }
+
+    /// 读取按作用域合并后的有效值（JSON 形态，含默认值），供通用设置表单按 key 读写。
+    pub fn get_raw(&self, key: &str) -> Result<Value, SettingsError> {
+        self.get_raw_without_scope(key, None)
+    }
+
+    /// 读取指定作用域层已写入的 JSON 值（解码/迁移后），未写入返回 `None`。
+    pub fn get_raw_in(
+        &self,
+        key: &str,
+        scope: SettingScope,
+    ) -> Result<Option<Value>, SettingsError> {
+        let registered = self.raw_definition(key)?;
+        let store = self
+            .store(scope)
+            .ok_or_else(|| SettingsError::ScopeUnavailable {
+                key: key.to_owned(),
+                scope,
+            })?;
+        let Some(raw) = store.load_json::<Value>(key)? else {
+            return Ok(None);
+        };
+        let path = store.path_for(key)?;
+        (registered.normalize_raw)(raw, path).map(Some)
+    }
+
+    /// 按已注册 schema 校验并写入指定作用域的 JSON 值（构造 `$version` 信封并广播变更）。
+    pub fn set_raw(
+        &self,
+        key: &str,
+        scope: SettingScope,
+        value: Value,
+    ) -> Result<(), SettingsError> {
+        let registered = self.raw_definition(key)?;
+        let store = self
+            .store(scope)
+            .ok_or_else(|| SettingsError::ScopeUnavailable {
+                key: key.to_owned(),
+                scope,
+            })?;
+        let path = store.path_for(key)?;
+        let normalized = (registered.normalize_raw)(value, path)?;
+        let old_value = self.get_raw(key).ok();
+        let encoded = envelope(registered.metadata.version, normalized.clone());
+        store.save_json(key, &encoded)?;
+        self.publish(SettingsChanged {
+            key: key.to_owned(),
+            scope,
+            old_value,
+            new_value: Some(normalized),
+        });
+        Ok(())
+    }
+
+    /// 移除指定作用域层的写入并广播变更；返回该层原先是否存在。
+    pub fn reset_raw(&self, key: &str, scope: SettingScope) -> Result<bool, SettingsError> {
+        let _registered = self.raw_definition(key)?;
+        let store = self
+            .store(scope)
+            .ok_or_else(|| SettingsError::ScopeUnavailable {
+                key: key.to_owned(),
+                scope,
+            })?;
+        let old_value = self.get_raw(key).ok();
+        let removed = store.remove(key)?;
+        if removed {
+            let new_value = self.get_raw(key).ok();
+            self.publish(SettingsChanged {
+                key: key.to_owned(),
+                scope,
+                old_value,
+                new_value,
+            });
+        }
+        Ok(removed)
     }
 
     pub fn subscribe(&self, handler: impl Fn(&SettingsChanged) + 'static) -> SettingsSubscription {
@@ -465,6 +556,36 @@ impl SettingsService {
 
     fn store(&self, scope: SettingScope) -> Option<SettingsStore> {
         self.inner.stores.borrow().get(&scope).cloned()
+    }
+
+    fn raw_definition(&self, key: &str) -> Result<RegisteredSetting, SettingsError> {
+        self.inner
+            .registry
+            .borrow()
+            .get(key)
+            .cloned()
+            .ok_or_else(|| SettingsError::UnknownKey {
+                key: key.to_owned(),
+            })
+    }
+
+    fn get_raw_without_scope(
+        &self,
+        key: &str,
+        skip_scope: Option<SettingScope>,
+    ) -> Result<Value, SettingsError> {
+        let registered = self.raw_definition(key)?;
+        let stores = self.inner.stores.borrow().clone();
+        for (scope, store) in stores.iter().rev() {
+            if Some(*scope) == skip_scope {
+                continue;
+            }
+            if let Some(raw) = store.load_json::<Value>(key)? {
+                let path = store.path_for(key)?;
+                return (registered.normalize_raw)(raw, path);
+            }
+        }
+        Ok(registered.default_value)
     }
 
     fn definition<T: 'static>(
@@ -725,6 +846,53 @@ impl SettingsTransaction<'_> {
     {
         let definition = self.service.definition(key)?;
         self.reset_in_definition(&definition, scope)
+    }
+
+    /// 事务内按 key 写入 JSON 值（按已注册 schema 归一化/校验，提交前不落盘）。
+    pub fn set_raw(
+        &mut self,
+        key: &str,
+        scope: SettingScope,
+        value: Value,
+    ) -> Result<(), SettingsError> {
+        if self.service.store(scope).is_none() {
+            return Err(SettingsError::ScopeUnavailable {
+                key: key.to_owned(),
+                scope,
+            });
+        }
+        let registered = self.service.raw_definition(key)?;
+        let path = PathBuf::from(key);
+        let normalized = (registered.normalize_raw)(value, path)?;
+        let old_value = self.service.get_raw(key).ok();
+        self.staged.push(StagedOperation::Set {
+            key: key.to_owned(),
+            scope,
+            envelope: envelope(registered.metadata.version, normalized.clone()),
+            old_value,
+            new_value: normalized,
+        });
+        Ok(())
+    }
+
+    /// 事务内移除指定作用域层的写入（提交前不落盘）。
+    pub fn reset_raw(&mut self, key: &str, scope: SettingScope) -> Result<(), SettingsError> {
+        if self.service.store(scope).is_none() {
+            return Err(SettingsError::ScopeUnavailable {
+                key: key.to_owned(),
+                scope,
+            });
+        }
+        let _registered = self.service.raw_definition(key)?;
+        let old_value = self.service.get_raw(key).ok();
+        let new_value = self.service.get_raw_without_scope(key, Some(scope)).ok();
+        self.staged.push(StagedOperation::Reset {
+            key: key.to_owned(),
+            scope,
+            old_value,
+            new_value,
+        });
+        Ok(())
     }
 
     fn set_in_definition<T>(
@@ -1215,6 +1383,124 @@ mod tests {
                 .get_in(&key, SettingScope::Project)
                 .expect("读空工程层"),
             None
+        );
+    }
+
+    #[test]
+    fn raw_api_reads_effective_values_validates_and_commits_transactions() {
+        let dir = TestDir::new("raw");
+        let service = service_with_application_store(&dir);
+        let theme = SettingKey::new(
+            "ui.raw",
+            "core",
+            SettingScope::Application,
+            "dark".to_owned(),
+        );
+        let count = SettingKey::new("ui.raw-count", "core", SettingScope::Application, 1i32)
+            .with_validator(|value| {
+                if *value > 0 {
+                    Ok(())
+                } else {
+                    Err("必须为正".to_owned())
+                }
+            });
+        service.register(&theme).expect("注册 theme");
+        service.register(&count).expect("注册 count");
+        assert_eq!(
+            service.get_raw("ui.raw").expect("默认值"),
+            Value::from("dark")
+        );
+        assert_eq!(
+            service
+                .get_raw_in("ui.raw", SettingScope::Application)
+                .expect("未写"),
+            None
+        );
+
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let log = Rc::clone(&events);
+        let _subscription = service.subscribe(move |event| log.borrow_mut().push(event.clone()));
+        service
+            .set_raw("ui.raw", SettingScope::Application, Value::from("light"))
+            .expect("raw 写入");
+        assert_eq!(
+            service.get_raw("ui.raw").expect("有效值"),
+            Value::from("light")
+        );
+        assert_eq!(
+            service
+                .get_raw_in("ui.raw", SettingScope::Application)
+                .expect("读应用层"),
+            Some(Value::from("light"))
+        );
+        assert_eq!(events.borrow().len(), 1);
+        assert_eq!(events.borrow()[0].old_value, Some(Value::from("dark")));
+        assert_eq!(events.borrow()[0].new_value, Some(Value::from("light")));
+        assert!(matches!(
+            service.set_raw("ui.raw", SettingScope::Application, Value::from(42)),
+            Err(SettingsError::Json { .. })
+        ));
+
+        let project_store = SettingsStore::new(dir.path.join("project-raw"));
+        let project = service.child_with_store(SettingScope::Project, project_store);
+        project
+            .set_raw("ui.raw", SettingScope::Project, Value::from("solarized"))
+            .expect("工程层 raw");
+        assert_eq!(
+            project.get_raw("ui.raw").expect("工程有效值"),
+            Value::from("solarized")
+        );
+        assert_eq!(
+            project
+                .get_raw_in("ui.raw", SettingScope::Application)
+                .expect("应用层"),
+            Some(Value::from("light"))
+        );
+
+        assert!(matches!(
+            project.transaction(|transaction| {
+                transaction.set_raw(
+                    "ui.raw",
+                    SettingScope::Project,
+                    Value::from("high-contrast"),
+                )?;
+                transaction.set_raw("ui.raw-count", SettingScope::Project, Value::from(0))?;
+                Ok(())
+            }),
+            Err(SettingsError::Validation { .. })
+        ));
+        assert_eq!(
+            project.get_raw("ui.raw").expect("失败事务不落盘"),
+            Value::from("solarized")
+        );
+        project
+            .transaction(|transaction| {
+                transaction.set_raw(
+                    "ui.raw",
+                    SettingScope::Project,
+                    Value::from("high-contrast"),
+                )?;
+                transaction.set_raw("ui.raw-count", SettingScope::Project, Value::from(3))?;
+                Ok(())
+            })
+            .expect("raw 事务");
+        assert_eq!(
+            project.get_raw("ui.raw").expect("事务生效"),
+            Value::from("high-contrast")
+        );
+        assert_eq!(
+            project.get_raw("ui.raw-count").expect("数字字段"),
+            Value::from(3)
+        );
+        project
+            .transaction(|transaction| {
+                transaction.reset_raw("ui.raw", SettingScope::Project)?;
+                Ok(())
+            })
+            .expect("raw 重置");
+        assert_eq!(
+            project.get_raw("ui.raw").expect("回退应用层"),
+            Value::from("light")
         );
     }
 

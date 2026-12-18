@@ -11,8 +11,6 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::component::dock::DockPlacement;
-
 use keyide_platform::execution::{
     ProcessConfig, ProcessEncoding, ProcessError, ProcessService, ProcessStdio,
 };
@@ -25,8 +23,7 @@ use keyide_platform::project_model::{ProjectModelSnapshot, Sdk};
 use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use keyide_platform::vfs::LocalFileSystem;
 
-use crate::dock::panels;
-use crate::plugin::{self, PanelFacts, PanelName, ToolWindowContribution};
+use crate::plugin::{self, ToolWindowAnchor, ToolWindowDescriptor};
 
 type ConfigureRunner =
     Arc<dyn Fn(&ImportRequest, &CancelToken, &str) -> Result<(), ImportError> + Send + Sync>;
@@ -41,33 +38,18 @@ impl Plugin for CMakePlugin {
     fn contribute(&self, host: &mut PluginHost<'_>) {
         external_system::contribute(host, 0, Arc::new(CMakeSystem::new()));
 
-        let facts = PanelFacts {
-            name: PanelName("targets"),
-            title: "目标",
-            hint: "CMake 目标与工具链占位。",
-            closable: true,
-        };
         plugin::contribute_tool_window(
             host,
-            ToolWindowContribution {
-                name: facts.name,
-                title: facts.title,
-                hint: facts.hint,
+            ToolWindowDescriptor::new("targets", "目标", ToolWindowAnchor::Right, 4)
+                .with_hint("CMake 目标与工具链占位。")
                 // 归口未定（PLAN §2.5 缺口 4）：平台默认表把 `Services` 放在 BOTTOM，而实测右竖条
                 // 没有一枚明显是目标管理的按钮。核实之前先按现状留在 RIGHT，不改名也不挪。
-                anchor: DockPlacement::Right,
                 // 归口未定，图标先取 CMake 工程 flavor 的工具窗字形：
                 // CMakePlainProjectFlavor.getToolwindowIcon() → CLionCMakeIcons.CMakeToolWindow
                 // → icons/expui/CMakeToolWindow@20x20_dark.svg（cmake core jar）
-                icon: Some(include_bytes!(
+                .with_icon(include_bytes!(
                     "../assets/icons/CMakeToolWindow@20x20_dark.svg"
                 )),
-                closable: facts.closable,
-                split: false,
-                order: 4,
-                plugin: "cmake",
-                factory: panels::targets_factory(facts),
-            },
         );
     }
 }

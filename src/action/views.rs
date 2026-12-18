@@ -96,7 +96,9 @@ pub fn members(panels: &Registry) -> Vec<Member> {
 mod tests {
     use super::*;
     use crate::action::{Place, present};
-    use crate::plugin::{PanelFactory, PanelName, Registry, ToolWindowContribution};
+    use crate::plugin::{
+        PanelFactory, PanelName, Registry, ToolWindowContribution, ToolWindowExtensions,
+    };
     use gpui_kit::TestAppContext;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -147,6 +149,7 @@ mod tests {
             order,
             plugin: "fake",
             factory,
+            extensions: ToolWindowExtensions::NONE,
         }
     }
 

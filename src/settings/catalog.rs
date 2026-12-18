@@ -59,16 +59,25 @@ pub(super) fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
     if let Some(application) = application {
         for entry in crate::settings_pages::pages(application) {
             let page = &entry.value;
-            plugin_pages.push(
-                TreeNode::leaf_with(
-                    &format!("plugin:{}", page.id),
-                    page.title,
-                    page.description,
-                    NodeKind::Plugin,
-                )
-                .with_keywords(&format!("{} {} 插件 设置", page.id, page.search_keywords()))
-                .with_plugin(entry.plugin.0),
-            );
+            let node = TreeNode::leaf_with(
+                &format!("plugin:{}", page.id),
+                &page.title,
+                &page.description,
+                NodeKind::Plugin,
+            )
+            .with_keywords(&format!("{} {} 插件 设置", page.id, page.search_keywords()))
+            .with_plugin(entry.plugin.0);
+            let parent = page
+                .parent
+                .as_deref()
+                .filter(|parent| *parent != "group.other");
+            if let Some(parent) = parent
+                && let Some(group) = find_group_mut(&mut roots, parent)
+            {
+                group.children.push(node);
+            } else {
+                plugin_pages.push(node);
+            }
         }
     }
     if !plugin_pages.is_empty() {
@@ -76,6 +85,18 @@ pub(super) fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
     }
     localize_appearance(&mut roots, application);
     roots
+}
+
+fn find_group_mut<'a>(nodes: &'a mut [TreeNode], id: &str) -> Option<&'a mut TreeNode> {
+    for node in nodes {
+        if node.id == id && node.kind == NodeKind::Group {
+            return Some(node);
+        }
+        if let Some(found) = find_group_mut(&mut node.children, id) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// 外观页标题/说明走 i18n（默认 zh-CN 与静态文案逐字一致；en-US 可在新开设置窗看到）。

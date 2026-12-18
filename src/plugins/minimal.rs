@@ -4,11 +4,9 @@
 //! `product.rs`。核心编辑区仍由装配入口以 `core` 直接贡献，命令面板/设置页/动作/键位
 //! 与通知能力全部由产品核心共享提供。
 
-use gpui_kit::component::dock::DockPlacement;
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 
-use crate::dock::panels;
-use crate::plugin::{self, PanelFacts, PanelName, ToolWindowContribution};
+use crate::plugin::{self, ToolWindowAnchor, ToolWindowDescriptor};
 
 const PROJECT_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path fill="#CED0D6" d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.6l1.6 2h5.8A1.5 1.5 0 0 1 17 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z"/></svg>"##;
 
@@ -28,44 +26,14 @@ impl Plugin for MinimalPlugin {
     }
 }
 
-fn project() -> ToolWindowContribution {
-    let facts = PanelFacts {
-        name: PanelName("project"),
-        title: "项目",
-        hint: "真实工程文件树。",
-        closable: true,
-    };
-    ToolWindowContribution {
-        name: facts.name,
-        title: facts.title,
-        hint: facts.hint,
-        anchor: DockPlacement::Left,
-        icon: Some(PROJECT_ICON),
-        closable: facts.closable,
-        split: false,
-        order: 0,
-        plugin: "minimal",
-        factory: panels::project_tree_factory(facts),
-    }
+fn project() -> ToolWindowDescriptor {
+    ToolWindowDescriptor::new("project", "项目", ToolWindowAnchor::Left, 0)
+        .with_hint("真实工程文件树。")
+        .with_icon(PROJECT_ICON)
 }
 
-fn notifications() -> ToolWindowContribution {
-    let facts = PanelFacts {
-        name: PanelName("notifications"),
-        title: "通知",
-        hint: "通知中心：共享通知能力的最小工具窗口。",
-        closable: true,
-    };
-    ToolWindowContribution {
-        name: facts.name,
-        title: facts.title,
-        hint: facts.hint,
-        anchor: DockPlacement::Right,
-        icon: Some(NOTIFICATIONS_ICON),
-        closable: facts.closable,
-        split: false,
-        order: 0,
-        plugin: "minimal",
-        factory: panels::notifications_factory(facts),
-    }
+fn notifications() -> ToolWindowDescriptor {
+    ToolWindowDescriptor::new("notifications", "通知", ToolWindowAnchor::Right, 0)
+        .with_hint("通知中心：共享通知能力的最小工具窗口。")
+        .with_icon(NOTIFICATIONS_ICON)
 }

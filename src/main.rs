@@ -7,6 +7,7 @@ mod chrome;
 mod debug;
 mod debug_actions;
 mod debug_log;
+mod dialogs;
 mod diff;
 mod dock;
 mod editor_actions;
@@ -18,6 +19,8 @@ mod kernel;
 mod language;
 mod local_history;
 mod notifications;
+#[cfg(test)]
+mod p1_5c_tests;
 mod plugin;
 mod plugins;
 mod product;

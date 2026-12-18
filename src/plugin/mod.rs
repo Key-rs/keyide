@@ -1,16 +1,16 @@
-//! 工具窗口扩展缝（P1）：贡献经平台 ExtensionPoint 注册，[`Registry`] 是给 UI 的只读投影。
-//!
-//! 平台内核（`keyide_platform`）负责插件描述符、依赖装载、通用扩展点；本模块定义产品侧的
-//! 工具窗口扩展点与贡献形状，并从扩展点投影出旧的 [`Registry`]（`Global`）供竖条/停靠/动作
-//! 继续读取。编辑区仍是核心直接贡献（`PluginId("core")`），不经 [`Plugin`] trait。
+//! 工具窗口扩展（INF-P1.5c）：公开插件契约已上移到 `keyide_platform::tool_windows`，
+//! 插件只贡献中性的 `ToolWindowDescriptor`（无 GPUI 类型）。本模块把平台扩展点投影成
+//! 产品内部 [`Registry`]，并按面板名补齐产品面板工厂（不认识具体插件）。
 
 use std::sync::Arc;
 
-use gpui_kit::Global;
 use gpui_kit::component::dock::{BasePanelView, DockPlacement};
 use keyide_platform::Application;
-use keyide_platform::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
+use keyide_platform::extensions::ExtensionError;
 use keyide_platform::plugin::PluginHost;
+pub use keyide_platform::tool_windows::{
+    TOOL_WINDOW_EP, ToolWindowAnchor, ToolWindowDescriptor, ToolWindowExtensions,
+};
 
 /// 一块面板的身份。磁盘契约：存档里写的就是这个字符串，改名等于让已有布局找回不到面板
 /// （CONVENTIONS.md §5）。
@@ -32,43 +32,43 @@ pub struct PanelFacts {
 pub type PanelFactory =
     Arc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App) -> Arc<dyn BasePanelView>>;
 
-/// 一块工具窗口贡献。字段形状沿用切片 10；`order` 同时用作扩展点贡献排序。
+/// 产品侧投影出的工具窗口条目：平台描述 + 产品面板工厂 + 宿主记录的插件 id。
 #[derive(Clone)]
 pub struct ToolWindowContribution {
     pub name: PanelName,
     pub title: &'static str,
-    // 占位期面板的提示文案与可关闭性由工厂闭包自带一份 `PanelFacts`，注册表这两格
-    // 生产侧还没有读点；接真实面板内容后读取。
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 提示文案由面板工厂的 PanelFacts 持有；保留给后续工具窗头/浮窗。
     pub hint: &'static str,
-    /// 落在哪条竖条 / 中心区，对应平台的 `ToolWindowAnchor`。
     pub anchor: DockPlacement,
-    /// 竖条图标的 SVG 字节。`None` = 这块不上竖条，竖条上没有它的格子。
     pub icon: Option<&'static [u8]>,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // 可关闭性由面板工厂的 PanelFacts 执行。
     pub closable: bool,
-    /// 这块格子之前要不要插一道分隔线，对应平台的 `ToolWindowDescriptor.isSplit`。
     pub split: bool,
-    /// 同一 `anchor` 内的格子序。必须显式给。
     pub order: u32,
-    /// 贡献它的插件 id。投影 `Registry` 时会用扩展点条目里的宿主记录覆盖这个字段。
     pub plugin: &'static str,
     pub factory: PanelFactory,
+    /// 平台描述声明的浮窗/最大化/窗口化宿主扩展能力（Registry 投影保留给宿主消费）。
+    #[allow(dead_code)]
+    pub extensions: ToolWindowExtensions,
 }
 
-/// 产品侧工具窗口扩展点（应用级）。插件通过 [`contribute_tool_window`] 贡献。
-pub const TOOL_WINDOW_EP: ExtensionPoint<ToolWindowContribution> =
-    ExtensionPoint::new("keyide.toolWindow", ExtensionArea::Application);
-
-/// 核心在装载插件前声明本扩展点。失败（重复声明）返回错误，由装配处出声。
+/// 核心在装载插件前声明本扩展点（委托平台）。
 pub fn declare_extensions(application: &Application) -> Result<(), ExtensionError> {
-    application.extensions().declare(&TOOL_WINDOW_EP)
+    keyide_platform::tool_windows::declare_extensions(application)
 }
 
-/// 插件宿主写工具窗口贡献的入口：id 由宿主记录，贡献顺序取 `contribution.order`。
-pub fn contribute_tool_window(host: &mut PluginHost<'_>, contribution: ToolWindowContribution) {
-    let order = i32::try_from(contribution.order).unwrap_or(i32::MAX);
-    host.register_extension(&TOOL_WINDOW_EP, order, contribution);
+/// 插件宿主写工具窗口贡献的入口：只接受平台中性描述。
+pub fn contribute_tool_window(host: &mut PluginHost<'_>, descriptor: ToolWindowDescriptor) {
+    keyide_platform::tool_windows::contribute(host, descriptor);
+}
+
+fn dock_placement(anchor: ToolWindowAnchor) -> DockPlacement {
+    match anchor {
+        ToolWindowAnchor::Left => DockPlacement::Left,
+        ToolWindowAnchor::Right => DockPlacement::Right,
+        ToolWindowAnchor::Bottom => DockPlacement::Bottom,
+        ToolWindowAnchor::Center => DockPlacement::Center,
+    }
 }
 
 /// 全部工具窗口贡献的只读投影。两条不变量由 [`Registry::accept`] 守：名字全局唯一；
@@ -78,20 +78,38 @@ pub struct Registry {
     tool_windows: Vec<ToolWindowContribution>,
 }
 
-impl Global for Registry {}
+impl gpui_kit::Global for Registry {}
 
 impl Registry {
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// 从平台扩展点现算投影；不合法的贡献不加入并返回失败原因。
+    /// 从平台扩展点现算投影，并按面板名挂上产品侧面板工厂；不合法的贡献不加入并返回失败原因。
     pub fn from_extensions(application: &Application) -> (Self, Vec<String>) {
         let mut registry = Self::new();
         let mut failures = Vec::new();
         for entry in application.extensions().items(&TOOL_WINDOW_EP) {
-            let mut contribution = (*entry.value).clone();
-            contribution.plugin = entry.plugin.0;
+            let descriptor = *entry.value;
+            let facts = PanelFacts {
+                name: PanelName(descriptor.id),
+                title: descriptor.title,
+                hint: descriptor.hint,
+                closable: descriptor.closable,
+            };
+            let contribution = ToolWindowContribution {
+                name: facts.name,
+                title: facts.title,
+                hint: facts.hint,
+                anchor: dock_placement(descriptor.anchor),
+                icon: descriptor.icon,
+                closable: descriptor.closable,
+                split: descriptor.split,
+                order: descriptor.order,
+                plugin: entry.plugin.0,
+                factory: crate::dock::panels::factory_for(descriptor.id, facts),
+                extensions: descriptor.extensions,
+            };
             if let Err(reason) = registry.accept(contribution) {
                 failures.push(reason);
             }
@@ -155,34 +173,29 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
-    use std::path::PathBuf;
+    use keyide_platform::plugin::{Plugin, PluginDescriptor};
 
     fn application() -> Application {
-        let app = Application::new(PathBuf::from("target/test-tmp/product-plugin-tests"));
+        let app = Application::new(std::path::PathBuf::from(
+            "target/test-tmp/product-plugin-tests",
+        ));
         declare_extensions(&app).expect("声明工具窗口扩展点");
         app
     }
 
     fn contribution(
         name: &'static str,
-        anchor: DockPlacement,
+        anchor: ToolWindowAnchor,
         order: u32,
         icon: Option<&'static [u8]>,
-    ) -> ToolWindowContribution {
-        let factory: PanelFactory = Arc::new(|_, _| panic!("注册表测试不构建面板视图"));
-        ToolWindowContribution {
-            name: PanelName(name),
-            title: "假面板",
-            hint: "测试用的贡献。",
-            anchor,
-            icon,
-            closable: true,
-            split: false,
-            order,
-            plugin: "写错了也会被宿主覆盖",
-            factory,
+    ) -> ToolWindowDescriptor {
+        let mut descriptor = ToolWindowDescriptor::new(name, "假面板", anchor, order)
+            .with_hint("测试用的贡献。")
+            .with_closable(true);
+        if let Some(icon) = icon {
+            descriptor = descriptor.with_icon(icon);
         }
+        descriptor
     }
 
     struct Fake;
@@ -193,7 +206,10 @@ mod tests {
         fn contribute(&self, host: &mut PluginHost<'_>) {
             contribute_tool_window(
                 host,
-                contribution("fake", DockPlacement::Left, 7, Some(b"<svg></svg>")),
+                contribution("fake", ToolWindowAnchor::Left, 7, Some(b"<svg></svg>"))
+                    .with_floating()
+                    .with_maximizable()
+                    .with_windowed(),
             );
         }
     }
@@ -206,7 +222,7 @@ mod tests {
         fn contribute(&self, host: &mut PluginHost<'_>) {
             contribute_tool_window(
                 host,
-                contribution("late", DockPlacement::Left, 1, Some(b"<svg></svg>")),
+                contribution("late", ToolWindowAnchor::Left, 1, Some(b"<svg></svg>")),
             );
         }
     }
@@ -217,7 +233,10 @@ mod tests {
             PluginDescriptor::new("hidden", "Hidden", "1.0")
         }
         fn contribute(&self, host: &mut PluginHost<'_>) {
-            contribute_tool_window(host, contribution("hidden", DockPlacement::Left, 3, None));
+            contribute_tool_window(
+                host,
+                contribution("hidden", ToolWindowAnchor::Left, 3, None),
+            );
         }
     }
 
@@ -229,7 +248,7 @@ mod tests {
         fn contribute(&self, host: &mut PluginHost<'_>) {
             contribute_tool_window(
                 host,
-                contribution("fake", DockPlacement::Left, 9, Some(b"<svg></svg>")),
+                contribution("fake", ToolWindowAnchor::Left, 9, Some(b"<svg></svg>")),
             );
         }
     }
@@ -242,7 +261,7 @@ mod tests {
         fn contribute(&self, host: &mut PluginHost<'_>) {
             contribute_tool_window(
                 host,
-                contribution("other", DockPlacement::Left, 7, Some(b"<svg></svg>")),
+                contribution("other", ToolWindowAnchor::Left, 7, Some(b"<svg></svg>")),
             );
         }
     }
@@ -302,13 +321,24 @@ mod tests {
     }
 
     #[test]
-    fn the_host_records_its_own_plugin_id() {
+    fn the_host_records_its_own_plugin_id_and_platform_extensions() {
         let app = application();
         let (registry, failures) = project(&app, &[&Fake]);
         assert!(failures.is_empty());
-        assert_eq!(
-            registry.find(PanelName("fake")).expect("已注册").plugin,
-            "fake"
+        let contribution = registry.find(PanelName("fake")).expect("已注册");
+        assert_eq!(contribution.plugin, "fake");
+        assert!(contribution.extensions.floating);
+        assert!(contribution.extensions.maximizable);
+        assert!(contribution.extensions.windowed);
+        assert!(
+            contribution
+                .extensions
+                .supports(keyide_platform::tool_windows::ToolWindowMode::Maximized)
+        );
+        assert!(
+            contribution
+                .extensions
+                .supports(keyide_platform::tool_windows::ToolWindowMode::Floating)
         );
     }
 

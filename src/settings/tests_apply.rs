@@ -603,3 +603,239 @@ fn settings_escape_clears_search_then_closes_window(cx: &mut TestAppContext) {
     assert!(cx.windows().is_empty(), "搜索为空时 Esc 关闭设置窗口");
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
+
+struct SchemaSettingsPlugin;
+
+fn schema_validate() -> Result<(), String> {
+    Ok(())
+}
+
+fn schema_reset(application: &keyide_platform::Application) -> Result<(), String> {
+    let service = application.settings_service();
+    for key in [
+        "plugin.file.enabled",
+        "plugin.file.mode",
+        "plugin.file.limit",
+    ] {
+        service
+            .reset_raw(key, keyide_platform::settings::SettingScope::Application)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+impl keyide_platform::plugin::Plugin for SchemaSettingsPlugin {
+    fn descriptor(&self) -> keyide_platform::plugin::PluginDescriptor {
+        keyide_platform::plugin::PluginDescriptor::new(
+            "schema-settings-plugin",
+            "Schema Settings",
+            "1.0",
+        )
+    }
+
+    fn contribute(&self, host: &mut keyide_platform::plugin::PluginHost<'_>) {
+        use keyide_platform::settings::{SettingKey, SettingScope};
+        let service = host.application().settings_service();
+        service
+            .register(&SettingKey::new(
+                "plugin.file.enabled",
+                "plugin-settings",
+                SettingScope::Application,
+                false,
+            ))
+            .expect("注册 bool 字段");
+        service
+            .register(&SettingKey::new(
+                "plugin.file.mode",
+                "plugin-settings",
+                SettingScope::Application,
+                "fast".to_owned(),
+            ))
+            .expect("注册 choice 字段");
+        service
+            .register(&SettingKey::new(
+                "plugin.file.limit",
+                "plugin-settings",
+                SettingScope::Application,
+                5i32,
+            ))
+            .expect("注册 integer 字段");
+        crate::settings_pages::contribute(
+            host,
+            crate::settings_pages::Configurable::new("plugin.settings", "插件设置页")
+                .with_description("Schema 驱动的插件设置页")
+                .with_keywords(&["schema", "plugin"])
+                .with_parent("group.appearance")
+                .with_field(
+                    crate::settings_pages::SettingsField::boolean(
+                        "plugin.file.enabled",
+                        "启用文件钩子",
+                    )
+                    .with_description("是否启用插件文件钩子"),
+                )
+                .with_field(crate::settings_pages::SettingsField::choice(
+                    "plugin.file.mode",
+                    "运行模式",
+                    &["fast", "safe"],
+                ))
+                .with_field(crate::settings_pages::SettingsField::integer(
+                    "plugin.file.limit",
+                    "上限",
+                ))
+                .with_validate(schema_validate)
+                .with_reset(schema_reset),
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn plugin_configurable_schema_fields_edit_apply_and_reset(cx: &mut TestAppContext) {
+    use keyide_platform::settings::SettingScope;
+    use serde_json::Value;
+
+    let (root, config) = temp_base("plugin-schema");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&SchemaSettingsPlugin])
+            .expect("装配工程");
+    });
+    cx.run_until_parked();
+    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+
+    let (view, cx) = cx.add_window_view(SettingsView::new);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            let path = tree::path_ids(&view.tree, "plugin:plugin.settings")
+                .expect("插件设置页应进入分类树");
+            assert_eq!(
+                path.first().map(String::as_str),
+                Some("group.appearance"),
+                "with_parent 应把插件页挂到指定分组: {path:?}"
+            );
+            view.select_page("plugin:plugin.settings", true, cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("插件设置页"));
+        assert!(
+            window
+                .try_find("settings-plugin-reset-plugin.settings")
+                .is_some()
+        );
+        assert!(!view.read(cx).is_dirty(cx));
+
+        window.click(
+            "settings-plugin-plugin.settings-field-plugin.file.enabled",
+            cx,
+        );
+        window.click(
+            "settings-plugin-choice-plugin.settings-plugin.file.mode-safe",
+            cx,
+        );
+        window.render_frame(cx);
+        assert_eq!(
+            window
+                .find("settings-plugin-plugin.settings-field-plugin.file.enabled")
+                .label(),
+            Some("启用文件钩子：已启用")
+        );
+        assert!(
+            window
+                .try_find("settings-modified-plugin:plugin.settings")
+                .is_some(),
+            "未保存的插件字段应在分类树显示修改标记"
+        );
+        let limit = view
+            .read(cx)
+            .plugin_pages
+            .field_input("plugin.settings", "plugin.file.limit")
+            .expect("integer 字段输入框");
+        limit.update(cx, |input, cx| input.set_value("12", window, cx));
+        window.render_frame(cx);
+        assert!(view.read(cx).is_dirty(cx));
+
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).message.as_deref(), Some("设置已应用"));
+        assert!(
+            window
+                .try_find("settings-modified-plugin:plugin.settings")
+                .is_none()
+        );
+    });
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("plugin.file.enabled")
+            .expect("bool 字段"),
+        Value::Bool(true)
+    );
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("plugin.file.mode")
+            .expect("choice 字段"),
+        Value::String("safe".to_owned())
+    );
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("plugin.file.limit")
+            .expect("integer 字段"),
+        Value::from(12)
+    );
+    assert_eq!(
+        project
+            .settings_service()
+            .get_raw_in("plugin.file.enabled", SettingScope::Application)
+            .expect("工程服务读应用层"),
+        Some(Value::Bool(true))
+    );
+
+    // 页面 reset 钩子清除持久化值并把草稿控件刷新回默认。
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("settings-plugin-reset-plugin.settings", cx);
+        window.render_frame(cx);
+        assert!(
+            view.read(cx)
+                .message
+                .as_deref()
+                .is_some_and(|message| message.contains("已重置"))
+        );
+        assert!(!view.read(cx).is_dirty(cx));
+        assert_eq!(
+            window
+                .find("settings-plugin-plugin.settings-field-plugin.file.enabled")
+                .label(),
+            Some("启用文件钩子：未启用")
+        );
+        let limit = view
+            .read(cx)
+            .plugin_pages
+            .field_input("plugin.settings", "plugin.file.limit")
+            .expect("integer 字段输入框");
+        assert_eq!(limit.read(cx).value().as_ref(), "5");
+    });
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("plugin.file.enabled")
+            .expect("reset 后默认值"),
+        Value::Bool(false)
+    );
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("plugin.file.mode")
+            .expect("reset 后默认值"),
+        Value::String("fast".to_owned())
+    );
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("plugin.file.limit")
+            .expect("reset 后默认值"),
+        Value::from(5)
+    );
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}

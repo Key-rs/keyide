@@ -12,10 +12,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -209,7 +208,7 @@ impl CommitPanel {
         cx.notify();
     }
 
-    fn request_rollback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn request_rollback(&mut self, cx: &mut Context<Self>) {
         let (Some(runtime), Some(selected)) = (
             self.runtime.clone(),
             self.runtime.as_ref().and_then(|runtime| {
@@ -223,23 +222,22 @@ impl CommitPanel {
         };
         let root = runtime.read(cx).root().map(std::path::Path::to_path_buf);
         let name = crate::vcs::relative_display(root.as_deref(), &selected);
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let runtime = runtime.clone();
-            let selected = selected.clone();
-            alert
-                .title("回滚更改")
-                .description(format!("是否要回滚 {name} 的本地更改？此操作无法撤销。"))
-                .confirm()
-                .ok_text("回滚")
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text("取消")
-                .on_ok(move |_, _, cx| {
-                    runtime.update(cx, |runtime, cx| {
-                        runtime.rollback(vec![selected.clone()], cx);
-                    });
-                    true
-                })
-        });
+        let description = format!("是否要回滚 {name} 的本地更改？此操作无法撤销。");
+        let _ = crate::dialogs::open_confirm(
+            cx,
+            keyide_platform::dialogs::DialogRequest::confirm(
+                "回滚更改",
+                description,
+                "回滚",
+                "取消",
+            )
+            .destructive(),
+            move |cx| {
+                runtime.update(cx, |runtime, cx| {
+                    runtime.rollback(vec![selected.clone()], cx);
+                });
+            },
+        );
     }
 
     fn render_tree(
@@ -289,8 +287,8 @@ impl CommitPanel {
             "回滚更改",
             &theme::icons::icon(cx, "revert"),
             can_rollback,
-            cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.request_rollback(window, cx);
+            cx.listener(|this, _: &ClickEvent, _window, cx| {
+                this.request_rollback(cx);
             }),
         );
 

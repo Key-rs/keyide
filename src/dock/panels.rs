@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::dock::{
-    BasePanel, BasePanelView, DockPlacement, Panel, PanelEvent, panel_handle, register_panel,
+    BasePanel, BasePanelView, Panel, PanelEvent, panel_handle, register_panel,
 };
 use gpui_kit::{
     App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
@@ -26,29 +26,32 @@ use crate::dock::structure;
 use crate::dock::targets;
 use crate::dock::terminal;
 use crate::dock::tree;
-use crate::plugin::{PanelFactory, PanelFacts, PanelName, Registry, ToolWindowContribution};
+use crate::plugin::{
+    PanelFactory, PanelFacts, PanelName, Registry, ToolWindowAnchor, ToolWindowDescriptor,
+};
 
-/// 核心自己的中心表面贡献：编辑区不经 `Plugin` trait，由 `app::init` 直接写注册表。
-///
-/// 切片 10 里它仍是占位面板；8c 落地后换成 `dock::editor` 的真实面板，注册路径与磁盘名字都不变。
-pub fn editor_contribution() -> ToolWindowContribution {
-    let facts = PanelFacts {
-        name: PanelName("editor"),
-        title: "编辑区",
-        hint: "编辑器占位：拖拽标签可以把它拆成两栏。",
-        closable: false,
-    };
-    ToolWindowContribution {
-        name: facts.name,
-        title: facts.title,
-        hint: facts.hint,
-        anchor: DockPlacement::Center,
-        icon: None,
-        closable: facts.closable,
-        split: false,
-        order: 0,
-        plugin: "core",
-        factory: editor_factory(facts),
+/// 核心自己的中心表面贡献：编辑区不经 `Plugin` trait，由 `app::init` 直接写平台扩展点。
+pub fn editor_contribution() -> ToolWindowDescriptor {
+    ToolWindowDescriptor::new("editor", "编辑区", ToolWindowAnchor::Center, 0)
+        .with_hint("编辑器占位：拖拽标签可以把它拆成两栏。")
+        .with_closable(false)
+}
+
+/// 按面板名解析产品侧面板工厂；插件贡献只给平台中性描述，未知/占位面板使用占位工厂。
+pub fn factory_for(name: &str, facts: PanelFacts) -> PanelFactory {
+    match name {
+        "editor" => editor_factory(facts),
+        "project" => project_tree_factory(facts),
+        "commit" => commit_factory(facts),
+        "structure" => structure_factory(facts),
+        "targets" => targets_factory(facts),
+        "build" => build_factory(facts),
+        "run" => run_factory(facts),
+        "debug" => debug_factory(facts),
+        "diff" => diff_factory(facts),
+        "notifications" => notifications_factory(facts),
+        "terminal" => terminal_factory(facts),
+        _ => placeholder_factory(facts),
     }
 }
 
@@ -215,6 +218,7 @@ impl Render for PlaceholderPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::component::dock::DockPlacement;
 
     fn registry() -> Registry {
         crate::plugins::full_registry()

@@ -17,6 +17,7 @@ mod forms;
 mod icons;
 mod keymap;
 mod language_servers;
+mod plugin_page;
 mod render;
 mod sidebar;
 #[cfg(test)]
@@ -104,6 +105,7 @@ pub struct SettingsView {
     language_servers: LanguageServersDraft,
     language_runtime: Option<Entity<LanguageRuntime>>,
     keymap: keymap::KeymapState,
+    plugin_pages: plugin_page::PluginPagesDraft,
     message: Option<String>,
     message_is_error: bool,
     error_page: Option<String>,
@@ -114,7 +116,7 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let application = crate::kernel::application(cx);
+        let application = crate::kernel::application(cx).cloned();
         let project = crate::kernel::project(cx).cloned();
         let root = project
             .as_ref()
@@ -122,7 +124,7 @@ impl SettingsView {
         let pending = cx
             .try_global::<SettingsInitialRequest>()
             .and_then(|slot| slot.0.borrow_mut().take());
-        let tree = catalog::build_tree(application);
+        let tree = catalog::build_tree(application.as_ref());
         let requested_page = pending
             .as_ref()
             .and_then(|(page, _)| page.as_deref())
@@ -132,7 +134,11 @@ impl SettingsView {
         let settings_service = project
             .as_ref()
             .map(|project| project.settings_service().clone())
-            .or_else(|| application.map(|application| application.settings_service().clone()));
+            .or_else(|| {
+                application
+                    .as_ref()
+                    .map(|application| application.settings_service().clone())
+            });
         let selected = requested_page
             .or_else(|| {
                 pending_query
@@ -149,7 +155,7 @@ impl SettingsView {
             search.update(cx, |input, cx| input.set_value(query, window, cx));
         }
         let settings_events = Rc::new(RefCell::new(Vec::new()));
-        let settings_subscription = settings_service.map(|service| {
+        let settings_subscription = settings_service.as_ref().map(|service| {
             let events = Rc::clone(&settings_events);
             service.subscribe(move |event| events.borrow_mut().push(event.clone()))
         });
@@ -158,6 +164,13 @@ impl SettingsView {
         let test = TestDraft::new(window, cx, project.as_ref());
         let language_servers = LanguageServersDraft::new(window, cx, project.as_ref());
         let keymap = keymap::KeymapState::new(window, cx);
+        let plugin_pages = plugin_page::PluginPagesDraft::new(
+            window,
+            cx,
+            application.as_ref(),
+            project.as_ref(),
+            settings_service.as_ref(),
+        );
         let language_runtime = crate::workspace_session::language(cx);
         let mut subscriptions = Vec::new();
         subscriptions.push(watch_search(&search, cx));
@@ -170,6 +183,7 @@ impl SettingsView {
         inputs.extend(debug.inputs());
         inputs.extend(test.inputs());
         inputs.extend(language_servers.inputs());
+        inputs.extend(plugin_pages.inputs());
         for input in inputs {
             subscriptions.push(watch_input(&input, cx));
         }
@@ -191,6 +205,7 @@ impl SettingsView {
             language_servers,
             language_runtime,
             keymap,
+            plugin_pages,
             message: None,
             message_is_error: false,
             error_page: None,

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use crate::bus::{MessageBus, Topic};
 use crate::credentials::{CredentialStore, SystemCredentialStore};
+use crate::dialogs::DialogService;
 use crate::disposer::Disposer;
 use crate::document::DocumentService;
 use crate::execution::RunManager;
@@ -108,6 +109,7 @@ impl Application {
         services.register(LogService::new());
         services.register(KeymapService::new());
         services.register(I18nService::new());
+        services.register(DialogService::new());
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());
@@ -192,6 +194,14 @@ impl Application {
             .services
             .get::<I18nService>()
             .expect("I18nService 在 Application::new 中注册")
+    }
+
+    /// 应用级通用对话框服务（队列/响应/历史；UI 层订阅事件流并渲染）。
+    pub fn dialogs(&self) -> Rc<DialogService> {
+        self.inner
+            .services
+            .get::<DialogService>()
+            .expect("DialogService 在 Application::new 中注册")
     }
 
     /// 当前凭据存储实现（默认系统密钥库；测试/嵌入式可替换为内存实现）。

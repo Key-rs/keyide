@@ -12,6 +12,10 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use serde::{Deserialize, Serialize};
 
+use crate::application::Application;
+use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
+use crate::plugin::PluginHost;
+
 /// 平台内置通知分组 id（分组显示名由 [`builtin_groups`] 提供）。
 pub const GENERAL_GROUP: &str = "general";
 pub const WORKSPACE_GROUP: &str = "workspace";
@@ -220,6 +224,90 @@ pub struct NotificationActionInvocation {
     pub label: String,
 }
 
+impl NotificationActionInvocation {
+    pub fn matches(&self, action_id: &str) -> bool {
+        self.action_id == action_id
+    }
+}
+
+/// 插件通知动作处理器：可限定分组与动作 id；由 [`NOTIFICATION_ACTION_EP`] 贡献。
+#[derive(Clone)]
+pub struct NotificationActionHandler {
+    pub group: Option<NotificationGroupId>,
+    pub action_id: String,
+    pub handler: Arc<dyn Fn(&NotificationActionInvocation) + Send + Sync>,
+}
+
+impl NotificationActionHandler {
+    pub fn new(
+        action_id: impl Into<String>,
+        handler: impl Fn(&NotificationActionInvocation) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            group: None,
+            action_id: action_id.into(),
+            handler: Arc::new(handler),
+        }
+    }
+
+    pub fn for_group(mut self, group: impl Into<NotificationGroupId>) -> Self {
+        self.group = Some(group.into());
+        self
+    }
+
+    pub fn matches(&self, group: &NotificationGroupId, action_id: &str) -> bool {
+        self.action_id == action_id && self.group.as_ref().is_none_or(|expected| expected == group)
+    }
+
+    pub fn run(&self, invocation: &NotificationActionInvocation) {
+        (self.handler)(invocation);
+    }
+}
+
+/// 插件贡献通知分组（应用级）。
+pub const NOTIFICATION_GROUP_EP: ExtensionPoint<NotificationGroup> =
+    ExtensionPoint::new("keyide.notification.group", ExtensionArea::Application);
+
+/// 插件贡献通知动作处理器（应用级）。
+pub const NOTIFICATION_ACTION_EP: ExtensionPoint<NotificationActionHandler> =
+    ExtensionPoint::new("keyide.notification.action", ExtensionArea::Application);
+
+pub fn declare_extensions(application: &Application) -> Result<(), ExtensionError> {
+    application.extensions().declare(&NOTIFICATION_GROUP_EP)?;
+    application.extensions().declare(&NOTIFICATION_ACTION_EP)
+}
+
+pub fn contribute_group(host: &mut PluginHost<'_>, group: NotificationGroup) {
+    host.register_extension(&NOTIFICATION_GROUP_EP, 0, group);
+}
+
+pub fn contribute_action(host: &mut PluginHost<'_>, handler: NotificationActionHandler) {
+    host.register_extension(&NOTIFICATION_ACTION_EP, 0, handler);
+}
+
+/// 把插件贡献的分组与动作处理器应用到应用级 `NotificationService`。
+pub fn apply_contributions(application: &Application) -> Vec<String> {
+    let service = application.notifications();
+    let mut failures = Vec::new();
+    for entry in application.extensions().items(&NOTIFICATION_GROUP_EP) {
+        if let Err(error) = service.register_group((*entry.value).clone()) {
+            failures.push(format!(
+                "插件 {} 通知分组 {} 注册失败: {error}",
+                entry.plugin.0, entry.value.id
+            ));
+        }
+    }
+    for entry in application.extensions().items(&NOTIFICATION_ACTION_EP) {
+        if let Err(error) = service.register_action_handler((*entry.value).clone()) {
+            failures.push(format!(
+                "插件 {} 通知动作处理器 {} 注册失败: {error}",
+                entry.plugin.0, entry.value.action_id
+            ));
+        }
+    }
+    failures
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotificationEvent {
     Published(Notification),
@@ -278,6 +366,7 @@ struct NotificationState {
     history_limit: usize,
     muted: BTreeSet<NotificationGroupId>,
     next_id: u64,
+    action_handlers: Vec<NotificationActionHandler>,
     subscribers: Vec<mpsc::UnboundedSender<NotificationEvent>>,
 }
 
@@ -289,6 +378,7 @@ impl NotificationState {
             history_limit: history_limit.max(1),
             muted: BTreeSet::new(),
             next_id: 0,
+            action_handlers: Vec::new(),
             subscribers: Vec::new(),
         }
     }
@@ -365,6 +455,27 @@ impl NotificationService {
             return Err(NotificationError::GroupAlreadyExists(group.id));
         }
         state.groups.push(group);
+        Ok(())
+    }
+
+    /// 注册通知动作处理器；同组同动作 id 的重复处理器会被拒绝。
+    pub fn register_action_handler(
+        &self,
+        handler: NotificationActionHandler,
+    ) -> Result<(), NotificationError> {
+        if handler.action_id.trim().is_empty() {
+            return Err(NotificationError::Invalid("通知动作 id 不能为空".into()));
+        }
+        let mut state = self.lock();
+        if state.action_handlers.iter().any(|existing| {
+            existing.action_id == handler.action_id && existing.group == handler.group
+        }) {
+            return Err(NotificationError::Invalid(format!(
+                "通知动作处理器重复: {}",
+                handler.action_id
+            )));
+        }
+        state.action_handlers.push(handler);
         Ok(())
     }
 
@@ -514,33 +625,46 @@ impl NotificationService {
         id: NotificationId,
         action_id: &str,
     ) -> Result<NotificationActionInvocation, NotificationError> {
-        let mut state = self.lock();
-        let record = state
-            .history
-            .iter_mut()
-            .find(|record| record.notification.id == id)
-            .ok_or(NotificationError::UnknownNotification(id))?;
-        if record.dismissed {
-            return Err(NotificationError::NotificationDismissed(id));
-        }
-        let action = record
-            .notification
-            .actions
-            .iter()
-            .find(|action| action.id == action_id)
-            .cloned()
-            .ok_or_else(|| NotificationError::UnknownAction(action_id.to_owned()))?;
-        record.dismissed = true;
-        let notification = record.notification.clone();
-        let invocation = NotificationActionInvocation {
-            notification_id: id,
-            action_id: action.id.clone(),
-            label: action.label.clone(),
+        let (invocation, handlers) = {
+            let mut state = self.lock();
+            let record = state
+                .history
+                .iter_mut()
+                .find(|record| record.notification.id == id)
+                .ok_or(NotificationError::UnknownNotification(id))?;
+            if record.dismissed {
+                return Err(NotificationError::NotificationDismissed(id));
+            }
+            let action = record
+                .notification
+                .actions
+                .iter()
+                .find(|action| action.id == action_id)
+                .cloned()
+                .ok_or_else(|| NotificationError::UnknownAction(action_id.to_owned()))?;
+            record.dismissed = true;
+            let notification = record.notification.clone();
+            let group = notification.group.clone();
+            let invocation = NotificationActionInvocation {
+                notification_id: id,
+                action_id: action.id.clone(),
+                label: action.label.clone(),
+            };
+            let handlers: Vec<_> = state
+                .action_handlers
+                .iter()
+                .filter(|handler| handler.matches(&group, action_id))
+                .cloned()
+                .collect();
+            state.emit(NotificationEvent::ActionInvoked {
+                notification,
+                action,
+            });
+            (invocation, handlers)
         };
-        state.emit(NotificationEvent::ActionInvoked {
-            notification,
-            action,
-        });
+        for handler in handlers {
+            handler.run(&invocation);
+        }
         Ok(invocation)
     }
 
@@ -802,6 +926,83 @@ mod tests {
         assert!(matches!(
             futures::executor::block_on(events.next()),
             Some(NotificationEvent::HistoryCleared)
+        ));
+    }
+
+    #[test]
+    fn plugin_groups_and_action_handlers_are_applied_and_group_filtered() {
+        use crate::plugin::{Plugin, PluginDescriptor};
+        use std::path::PathBuf;
+        use std::sync::{Arc, Mutex};
+
+        struct NotifyPlugin {
+            seen: Arc<Mutex<Vec<String>>>,
+        }
+
+        impl Plugin for NotifyPlugin {
+            fn descriptor(&self) -> PluginDescriptor {
+                PluginDescriptor::new("notify-plugin", "Notify Plugin", "1.0")
+            }
+
+            fn contribute(&self, host: &mut PluginHost<'_>) {
+                contribute_group(host, NotificationGroup::new("plugin.notify", "插件通知"));
+                let seen = Arc::clone(&self.seen);
+                contribute_action(
+                    host,
+                    NotificationActionHandler::new("retry", move |invocation| {
+                        seen.lock()
+                            .expect("锁")
+                            .push(format!("{}:{}", invocation.action_id, invocation.label));
+                    })
+                    .for_group("plugin.notify"),
+                );
+            }
+        }
+
+        let app = Application::new(PathBuf::from("target/test-tmp/platform-notifications"));
+        declare_extensions(&app).expect("声明通知扩展点");
+        assert!(declare_extensions(&app).is_err());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let report = app.load_plugins(&[&NotifyPlugin {
+            seen: Arc::clone(&seen),
+        }]);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        let failures = apply_contributions(&app);
+        assert!(failures.is_empty(), "{failures:?}");
+        assert!(
+            app.notifications()
+                .groups()
+                .iter()
+                .any(|group| group.id.as_str() == "plugin.notify")
+        );
+
+        let service = app.notifications();
+        let notice = service
+            .publish(
+                NotificationRequest::new("plugin.notify", "失败", "可重试")
+                    .with_action(NotificationAction::new("retry", "重试")),
+            )
+            .expect("发布")
+            .expect("未静音");
+        service.invoke_action(notice.id, "retry").expect("调用动作");
+        assert_eq!(&*seen.lock().expect("锁"), &["retry:重试"]);
+
+        let general = service
+            .publish(
+                NotificationRequest::new(GENERAL_GROUP, "普通", "不匹配分组")
+                    .with_action(NotificationAction::new("retry", "重试")),
+            )
+            .expect("发布")
+            .expect("未静音");
+        service
+            .invoke_action(general.id, "retry")
+            .expect("调用动作");
+        assert_eq!(seen.lock().expect("锁").len(), 1, "分组过滤器应阻止误触发");
+        assert!(matches!(
+            service.register_action_handler(
+                NotificationActionHandler::new("retry", |_| {}).for_group("plugin.notify")
+            ),
+            Err(NotificationError::Invalid(_))
         ));
     }
 }

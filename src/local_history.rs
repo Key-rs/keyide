@@ -9,9 +9,8 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, TitleBar, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, Context, Entity,
@@ -101,6 +100,8 @@ pub struct LocalHistoryView {
     message: Option<String>,
     message_is_error: bool,
     focus_handle: FocusHandle,
+    /// 通用对话框宿主：本地历史窗口自身弹确认框时响应到本窗口。
+    dialog_runtime: Entity<keyide_ui::dialogs::DialogRuntime>,
     _subscriptions: Vec<Subscription>,
     _events_task: Option<Task<()>>,
 }
@@ -124,6 +125,16 @@ impl LocalHistoryView {
             },
         )];
         let focus_handle = cx.focus_handle();
+        let dialog_service = crate::kernel::application(cx)
+            .map(|application| (*application.dialogs()).clone())
+            .unwrap_or_default();
+        let dialog_runtime = cx.new(|cx| {
+            keyide_ui::dialogs::DialogRuntime::new(
+                dialog_service,
+                Some(std::rc::Rc::new(crate::dialogs::handle_outcome)),
+                cx,
+            )
+        });
         let mut view = Self {
             project,
             service: service.clone(),
@@ -140,6 +151,7 @@ impl LocalHistoryView {
             message: None,
             message_is_error: false,
             focus_handle: focus_handle.clone(),
+            dialog_runtime,
             _subscriptions: subscriptions,
             _events_task: None,
         };
@@ -405,7 +417,7 @@ impl LocalHistoryView {
         cx.notify();
     }
 
-    fn request_revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn request_revert(&mut self, cx: &mut Context<Self>) {
         let Some(revision) = self.selected_revision() else {
             return;
         };
@@ -417,22 +429,16 @@ impl LocalHistoryView {
             format!("是否要将 {relative} 还原到 {when} 的历史版本？\n当前内容将被替换。")
         };
         let weak = cx.weak_entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let weak = weak.clone();
-            alert
-                .title("还原")
-                .description(description.clone())
-                .confirm()
-                .ok_text("还原")
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text("取消")
-                .on_ok(move |_, _, cx| {
-                    let _ = weak.update(cx, |view, cx| {
-                        view.apply_revert(cx);
-                    });
-                    true
-                })
-        });
+        let _ = crate::dialogs::open_confirm(
+            cx,
+            keyide_platform::dialogs::DialogRequest::confirm("还原", description, "还原", "取消")
+                .destructive(),
+            move |cx| {
+                let _ = weak.update(cx, |view, cx| {
+                    view.apply_revert(cx);
+                });
+            },
+        );
     }
 
     fn apply_revert(&mut self, cx: &mut Context<Self>) {
@@ -531,8 +537,8 @@ impl LocalHistoryView {
             &theme::icons::icon(cx, "revert"),
             can_revert,
             s,
-            cx.listener(|this: &mut LocalHistoryView, _: &ClickEvent, window, cx| {
-                this.request_revert(window, cx);
+            cx.listener(|this: &mut LocalHistoryView, _: &ClickEvent, _window, cx| {
+                this.request_revert(cx);
             }),
         );
         let put_label = text_toolbar_button(
@@ -941,6 +947,7 @@ impl Render for LocalHistoryView {
                     .child(diff_pane),
             )
             .child(footer)
+            .child(self.dialog_runtime.clone())
     }
 }
 
