@@ -14,6 +14,7 @@ mod content;
 mod drafts;
 mod forms;
 mod icons;
+mod keymap;
 mod language_servers;
 mod render;
 mod sidebar;
@@ -101,6 +102,7 @@ pub struct SettingsView {
     test: TestDraft,
     language_servers: LanguageServersDraft,
     language_runtime: Option<Entity<LanguageRuntime>>,
+    keymap: keymap::KeymapState,
     message: Option<String>,
     message_is_error: bool,
     error_page: Option<String>,
@@ -154,9 +156,11 @@ impl SettingsView {
         let debug = DebugDraft::new(window, cx, project.as_ref());
         let test = TestDraft::new(window, cx, project.as_ref());
         let language_servers = LanguageServersDraft::new(window, cx, project.as_ref());
+        let keymap = keymap::KeymapState::new(window, cx);
         let language_runtime = crate::workspace_session::language(cx);
         let mut subscriptions = Vec::new();
         subscriptions.push(watch_search(&search, cx));
+        subscriptions.push(keymap::watch_input(&keymap.input, cx));
         if let Some(runtime) = language_runtime.clone() {
             subscriptions.push(cx.observe(&runtime, |_, _, cx| cx.notify()));
         }
@@ -185,6 +189,7 @@ impl SettingsView {
             test,
             language_servers,
             language_runtime,
+            keymap,
             message: None,
             message_is_error: false,
             error_page: None,

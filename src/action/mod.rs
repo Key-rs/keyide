@@ -20,7 +20,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
-use keyide_platform::commands::{self, CommandAvailability, CommandContext, CommandContribution};
+use keyide_platform::commands::{
+    self, CommandAvailability, CommandContext, CommandContribution, CommandToggle,
+};
 use keyide_platform::extensions::{ExtensionError, ExtensionPoint};
 use keyide_platform::plugin::PluginHost;
 use keyide_platform::{Application, Project};
@@ -74,7 +76,8 @@ pub enum Kind {
 }
 
 /// 动态状态提供器：由平台命令贡献的状态契约适配到产品 `App` 上下文。
-pub type EntryAvailability = Rc<dyn Fn(&App) -> CommandAvailability>;
+/// 第二位是当前载体位：同一命令可在菜单/工具栏/右键菜单返回不同状态。
+pub type EntryAvailability = Rc<dyn Fn(&App, Place) -> CommandAvailability>;
 
 /// 注册表里的一行。构造点：11·2 抄表逐条 `Entry::stub/live/shortcut_only`，以及插件命令适配。
 #[derive(Clone)]
@@ -90,6 +93,8 @@ pub struct Entry {
     pub places: &'static [Place],
     pub kind: Kind,
     pub availability: Option<EntryAvailability>,
+    /// 勾选形态（复选/单选）；无 toggle 的普通命令不显示勾选态。
+    pub toggle: CommandToggle,
     /// 依赖工程 Readiness 的动作：对应 kind 未就绪时 `present()` 自动禁用。
     pub readiness: Option<keyide_platform::readiness::ReadinessKind>,
 }
@@ -102,6 +107,7 @@ impl Entry {
             places,
             kind: Kind::Stub,
             availability: None,
+            toggle: CommandToggle::None,
             readiness: None,
         }
     }
@@ -120,6 +126,7 @@ impl Entry {
                 enabled: Rc::new(|_| true),
             },
             availability: None,
+            toggle: CommandToggle::None,
             readiness: None,
         }
     }
@@ -145,10 +152,10 @@ impl Entry {
         }
     }
 
-    pub fn availability(&self, cx: &App) -> CommandAvailability {
+    pub fn availability(&self, cx: &App, place: Place) -> CommandAvailability {
         self.availability
             .as_ref()
-            .map_or(CommandAvailability::ENABLED, |provider| provider(cx))
+            .map_or(CommandAvailability::ENABLED, |provider| provider(cx, place))
     }
 }
 
@@ -205,6 +212,7 @@ pub struct Presentation {
     pub enabled: bool,
     pub visible: bool,
     pub checked: bool,
+    pub toggle: keyide_platform::commands::CommandToggle,
 }
 
 /// 产品 UI 适配层给平台命令提供执行上下文；GPUI 类型只在这里出现。
@@ -218,6 +226,28 @@ impl<'a> ActionContext<'a> {
     }
 }
 
+/// 从产品工作区状态读取平台命令上下文数据（`CommandContext::data`）。
+pub(crate) fn context_data(cx: &App, key: &str) -> Option<String> {
+    match key {
+        commands::DATA_SELECTED_PATH => crate::workspace_session::editor(cx).and_then(|editor| {
+            editor
+                .read(cx)
+                .active_tab()
+                .map(|tab| tab.path().to_string_lossy().into_owned())
+        }),
+        commands::DATA_EDITOR_SELECTION | commands::DATA_SELECTED_TEXT => {
+            crate::workspace_session::editor(cx).and_then(|editor| {
+                let session = editor.read(cx);
+                let tab = session.active_tab()?;
+                let selection = tab.editor().read(cx);
+                let text = selection.selected_text().to_string();
+                (!text.is_empty()).then_some(text)
+            })
+        }
+        _ => None,
+    }
+}
+
 impl CommandContext for ActionContext<'_> {
     fn application(&self) -> &Application {
         crate::kernel::application(self.app).expect("ActionContext 需要已安装的平台内核")
@@ -225,6 +255,10 @@ impl CommandContext for ActionContext<'_> {
 
     fn project(&self) -> Option<&Project> {
         crate::kernel::project(self.app)
+    }
+
+    fn data(&self, key: &str) -> Option<String> {
+        context_data(self.app, key)
     }
 
     fn native_app_mut(&mut self) -> Option<&mut dyn Any> {
@@ -235,6 +269,8 @@ impl CommandContext for ActionContext<'_> {
 struct AppAvailabilityContext<'a> {
     application: &'a Application,
     project: Option<&'a Project>,
+    app: &'a App,
+    place: Place,
 }
 
 impl CommandContext for AppAvailabilityContext<'_> {
@@ -245,17 +281,27 @@ impl CommandContext for AppAvailabilityContext<'_> {
     fn project(&self) -> Option<&Project> {
         self.project
     }
+
+    fn place(&self) -> Option<Place> {
+        Some(self.place)
+    }
+
+    fn data(&self, key: &str) -> Option<String> {
+        context_data(self.app, key)
+    }
 }
 
 fn plugin_availability(contribution: &CommandContribution) -> Option<EntryAvailability> {
     let provider = contribution.availability.clone()?;
-    Some(Rc::new(move |cx| {
+    Some(Rc::new(move |cx, place| {
         let Some(application) = crate::kernel::application(cx) else {
             return CommandAvailability::ENABLED;
         };
         let context = AppAvailabilityContext {
             application,
             project: crate::kernel::project(cx),
+            app: cx,
+            place,
         };
         provider(&context)
     }))
@@ -365,9 +411,10 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation {
             enabled: false,
             visible: false,
             checked: false,
+            toggle: CommandToggle::None,
         },
         Some(entry) => {
-            let availability = entry.availability(cx);
+            let availability = entry.availability(cx, place);
             let readiness_ok = entry.readiness.is_none_or(|required| {
                 crate::kernel::project(cx)
                     .is_none_or(|project| project.readiness().allows(required))
@@ -377,6 +424,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation {
                 enabled: entry.enabled(cx) && availability.enabled && readiness_ok,
                 visible: entry.places.contains(&place) && availability.visible,
                 checked: availability.checked,
+                toggle: entry.toggle,
             }
         }
     }
@@ -395,8 +443,6 @@ pub fn install(cx: &mut App) {
             failures.push(failure);
         }
     }
-    // 插件贡献的平台命令：适配成 Live 条目（通用 InvokePluginAction 载体），状态 provider
-    // 接入动作表。插件动作不进静态 catalog 的 12 组；命令面板经 tree() 的未挂组扫描看到它们。
     if let Some(application) = crate::kernel::application(cx) {
         for entry in application.extensions().items(&ACTION_EP) {
             let contribution = &*entry.value;
@@ -418,6 +464,7 @@ pub fn install(cx: &mut App) {
                     enabled: Rc::new(|_| true),
                 },
                 availability: plugin_availability(contribution),
+                toggle: contribution.toggle,
                 readiness: None,
             };
             match registry.register(id.clone(), adapted) {
@@ -677,6 +724,7 @@ mod tests {
                         enabled: Rc::new(|_| false),
                     },
                     availability: None,
+                    toggle: CommandToggle::None,
                     readiness: None,
                 },
             );

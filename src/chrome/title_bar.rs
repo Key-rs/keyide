@@ -111,7 +111,7 @@ pub fn title_bar(
                             .h_full()
                             .child(menu_bar),
                     )
-                    .child(right_cluster(bar, project, home, maximized, running))
+                    .child(right_cluster(bar, project, home, maximized, running, cx))
                 })
                 .when(mode != TitleBarMode::Merged, |this| {
                     this.when(!expanded, |this| {
@@ -137,7 +137,7 @@ pub fn title_bar(
                             )
                     })
                     .child(div().flex_1())
-                    .child(right_cluster(bar, project, home, maximized, running))
+                    .child(right_cluster(bar, project, home, maximized, running, cx))
                 })
                 .when_some(menu_overlay, |this, overlay| {
                     this.child(
@@ -161,7 +161,12 @@ fn right_cluster(
     home: bool,
     maximized: bool,
     running: bool,
+    cx: &App,
 ) -> impl IntoElement {
+    let plugin_toolbar: Vec<_> = crate::action::carrier::toolbar_items(cx)
+        .into_iter()
+        .map(|item| div().ml(bar.button_gap).child(item))
+        .collect();
     div()
         .id("keyide-title-bar-right")
         .test_support()
@@ -199,6 +204,7 @@ fn right_cluster(
                         this.child(div().ml(bar.button_gap).child(widgets::debug_button(bar)))
                     })
                     .child(div().ml(bar.button_gap).child(widgets::more_button(bar)))
+                    .children(plugin_toolbar)
                     .child(
                         div()
                             .ml(bar.run_newchat_gap)

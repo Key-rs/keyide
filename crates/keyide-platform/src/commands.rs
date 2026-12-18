@@ -10,13 +10,25 @@ use crate::application::{Application, Project};
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
 
-/// 命令可出现的位置；产品层可把它映射到自己的载体（菜单栏、命令面板、右键菜单等）。
+/// 命令可出现的位置；产品层可把它映射到自己的载体（菜单栏、工具栏、右键菜单等）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CommandPlace {
     MainMenu,
+    /// 主工具栏（标题栏右侧工具组 / 工具窗口工具栏）。无贡献时载体不占位，默认外观不变。
+    MainToolbar,
     ActionSearch,
     EditorPopup,
     ToolwindowPopup,
+}
+
+/// 动作的勾选形态，对应 IntelliJ `Presentation` + `Toggleable` / 单选组语义：
+/// 普通命令、复选命令（显示勾）与单选命令（一组中恰选一项，由状态提供器保证互斥）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CommandToggle {
+    #[default]
+    None,
+    Checkbox,
+    Radio,
 }
 
 /// 命令动态状态：可见、可执行、是否勾选。
@@ -59,11 +71,27 @@ impl Default for CommandAvailability {
     }
 }
 
+/// 动作上下文数据键（IntelliJ `DataKey` 的最小中性对应）。
+pub const DATA_SELECTED_PATH: &str = "editor.selectedPath";
+pub const DATA_EDITOR_SELECTION: &str = "editor.selectedText";
+pub const DATA_TOOL_WINDOW: &str = "toolwindow.id";
+pub const DATA_SELECTED_TEXT: &str = "selection.text";
+
 /// 命令执行/状态求值时的宿主上下文；产品 UI 适配器实现它，平台契约本身不认识 UI 类型。
 pub trait CommandContext {
     fn application(&self) -> &Application;
 
     fn project(&self) -> Option<&Project>;
+
+    /// 当前命令出现在哪个载体位；同一命令在不同位可以返回不同的可见/可用/勾选状态。
+    fn place(&self) -> Option<CommandPlace> {
+        None
+    }
+
+    /// 读取动作上下文键（[`DATA_SELECTED_PATH`] 等）。缺省无数据，插件 provider 必须容忍缺失。
+    fn data(&self, _key: &str) -> Option<String> {
+        None
+    }
 
     /// 产品适配层可选暴露的原生应用句柄，供内置产品命令做 UI 宿主操作；
     /// 平台核心与第三方插件契约不应依赖这一格。
@@ -84,6 +112,7 @@ pub struct CommandContribution {
     pub places: &'static [CommandPlace],
     pub availability: Option<CommandAvailabilityProvider>,
     pub handler: CommandHandler,
+    pub toggle: CommandToggle,
 }
 
 impl CommandContribution {
@@ -100,6 +129,7 @@ impl CommandContribution {
             places,
             availability: None,
             handler: Rc::new(handler),
+            toggle: CommandToggle::None,
         }
     }
 
@@ -113,6 +143,32 @@ impl CommandContribution {
         provider: impl Fn(&dyn CommandContext) -> CommandAvailability + 'static,
     ) -> Self {
         self.availability = Some(Rc::new(provider));
+        self
+    }
+
+    /// IntelliJ `update()` 的等价入口：按当前上下文（含 [`CommandContext::place`] 与数据键）
+    /// 重新求可见、可用、勾选状态。与 [`Self::with_availability`] 同一存储，语义更贴近动作用法。
+    pub fn with_update(
+        self,
+        provider: impl Fn(&dyn CommandContext) -> CommandAvailability + 'static,
+    ) -> Self {
+        self.with_availability(provider)
+    }
+
+    /// 把命令声明为复选动作（`checked` 由 availability/update 返回）。
+    pub fn with_checkbox(mut self) -> Self {
+        self.toggle = CommandToggle::Checkbox;
+        self
+    }
+
+    /// 把命令声明为单选动作（同组内由 provider 保证恰选一项）。
+    pub fn with_radio(mut self) -> Self {
+        self.toggle = CommandToggle::Radio;
+        self
+    }
+
+    pub fn with_toggle(mut self, toggle: CommandToggle) -> Self {
+        self.toggle = toggle;
         self
     }
 
@@ -257,5 +313,82 @@ mod tests {
         let hidden = CommandContribution::new("B", "B", &[], |_| {})
             .with_availability(|_| CommandAvailability::HIDDEN);
         assert!(!hidden.availability(&context).visible);
+    }
+
+    struct DataContext {
+        application: Application,
+        project: Project,
+        place: CommandPlace,
+    }
+
+    impl CommandContext for DataContext {
+        fn application(&self) -> &Application {
+            &self.application
+        }
+
+        fn project(&self) -> Option<&Project> {
+            Some(&self.project)
+        }
+
+        fn place(&self) -> Option<CommandPlace> {
+            Some(self.place)
+        }
+
+        fn data(&self, key: &str) -> Option<String> {
+            (key == DATA_SELECTED_PATH).then(|| "src/main.rs".to_string())
+        }
+    }
+
+    #[test]
+    fn update_provider_sees_place_and_data_and_toggle_gates_checked() {
+        let app = Application::new(PathBuf::from("target/test-tmp/platform-command-update"));
+        let project = app.open_project("demo");
+        let checkbox =
+            CommandContribution::new("Toggle", "开关", &[CommandPlace::MainToolbar], |_| {})
+                .with_update(|ctx| {
+                    let selected = ctx.data(DATA_SELECTED_PATH).is_some();
+                    CommandAvailability {
+                        visible: ctx.place() == Some(CommandPlace::MainToolbar),
+                        enabled: selected,
+                        checked: selected,
+                    }
+                })
+                .with_checkbox();
+        assert_eq!(checkbox.toggle, CommandToggle::Checkbox);
+        let toolbar = DataContext {
+            application: app.clone(),
+            project: project.clone(),
+            place: CommandPlace::MainToolbar,
+        };
+        let state = checkbox.availability(&toolbar);
+        assert_eq!(
+            state,
+            CommandAvailability {
+                visible: true,
+                enabled: true,
+                checked: true,
+            }
+        );
+        let menu = DataContext {
+            application: app,
+            project,
+            place: CommandPlace::MainMenu,
+        };
+        assert!(!checkbox.availability(&menu).visible);
+        let plain = CommandContribution::new("Plain", "普通", &[], |_| {});
+        let checked = plain
+            .clone()
+            .with_availability(|_| CommandAvailability::CHECKED)
+            .availability(&toolbar);
+        assert!(checked.checked, "availability.checked 保持兼容直通");
+        assert_eq!(plain.toggle, CommandToggle::None);
+        let radio = plain.with_radio();
+        assert_eq!(radio.toggle, CommandToggle::Radio);
+        assert!(
+            radio
+                .with_availability(|_| CommandAvailability::CHECKED)
+                .availability(&toolbar)
+                .checked
+        );
     }
 }

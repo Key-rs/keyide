@@ -37,7 +37,13 @@ pub(super) fn live(
 pub(super) fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
     let mut roots = vec![
         super::catalog_ide::appearance(),
-        leaf("keymap", "按键映射").with_description(DESC_KEYMAP, "keymap 快捷键 键盘"),
+        live(
+            "keymap",
+            "按键映射",
+            DESC_KEYMAP,
+            NodeKind::Keymap,
+            "keymap 快捷键 键盘",
+        ),
         super::catalog_ide::editor(),
         leaf("plugins", "插件").with_description(DESC_PLUGINS, "plugin 插件 市场"),
         super::catalog_ide::vcs(),

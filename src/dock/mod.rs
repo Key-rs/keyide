@@ -25,9 +25,23 @@ pub(crate) mod test_harness;
 pub mod tool_windows;
 pub mod tree;
 
-use gpui_kit::Action;
+use gpui_kit::{Action, Global};
 
 use crate::plugin::PanelName;
+
+/// 点工具窗口头 `⋮`：在当前指针位置打开该面板的 `Place::ToolwindowPopup` 菜单。
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = dock, no_json)]
+pub struct OpenToolwindowMenu(pub PanelName);
+
+/// `OpenToolwindowMenu` 的锚点（窗口逻辑坐标）：发出动作前由点击处写入。
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ToolwindowMenuAnchor {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Global for ToolwindowMenuAnchor {}
 
 /// 打开并聚焦某一块工具窗口面板；点的正是当前显示的那一块时收起所在侧栏。
 ///

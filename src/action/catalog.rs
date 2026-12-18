@@ -225,19 +225,19 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
     // INF-P1.3c：编辑器 LSP 交互动作（重命名/参数信息/高亮用法，只占键位）。
     out.push((
         id("RenameSymbolAction"),
-        Entry::shortcut_only("重命名符号", || {
+        Entry::live("重命名符号", &[Place::EditorPopup], || {
             Box::new(crate::editor_actions::RenameSymbolAction)
         }),
     ));
     out.push((
         id("ShowParameterInfoAction"),
-        Entry::shortcut_only("参数信息", || {
+        Entry::live("参数信息", &[Place::EditorPopup], || {
             Box::new(crate::editor_actions::ShowParameterInfoAction)
         }),
     ));
     out.push((
         id("HighlightUsagesInFileAction"),
-        Entry::shortcut_only("在文件中高亮用法", || {
+        Entry::live("在文件中高亮用法", &[Place::EditorPopup], || {
             Box::new(crate::editor_actions::HighlightUsagesInFileAction)
         }),
     ));

@@ -265,6 +265,9 @@ fn bootstrap_for(
     }
     apply_file_type_contributions(&application);
     apply_language_contributions(&application);
+    for failure in action::keymap::install_application_keymap(&application) {
+        crate::debug_log::error(format!("键位方案装载失败: {failure}"));
+    }
     // 编辑区是框架自己的中心表面：核心直接写扩展点，不经 Plugin trait。
     let core_editor = panels::editor_contribution();
     if let Err(error) = application.extensions().register(
@@ -378,6 +381,9 @@ fn declare_core_extensions(application: &Application) {
     }
     if let Err(error) = action::declare_extensions(application) {
         crate::debug_log::error(format!("动作扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::keymap::declare_extensions(application) {
+        crate::debug_log::error(format!("键位扩展点声明失败: {error}"));
     }
     if let Err(error) = crate::settings_pages::declare_extensions(application) {
         crate::debug_log::error(format!("设置页扩展点声明失败: {error}"));

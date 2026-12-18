@@ -18,6 +18,7 @@ use crate::action::{self, ActionId, Group, Member, Place, rules};
 // `build_members` 在生产路径读它、抄进上面那几格——但 `Entry::stub/live/shortcut_only` 一律
 // 把 `icon` 写成 `None`，所以今天这个读点只会读出 `None`，端到端仍是只写不读。本目录另一处放行在 `mod.rs:56`：
 // 覆盖 `Place` 的两个弹层位那条 `dead_code`。（原先还有第三条——模块根对 `rules::{tidy,has_content,group_enabled}` 的再出口配一条 `unused_imports`——已随终审删掉。）
+#[derive(Clone)]
 #[allow(dead_code)]
 pub enum Node {
     Item {
@@ -25,6 +26,8 @@ pub enum Node {
         title: SharedString,
         icon: Option<SharedString>,
         enabled: bool,
+        checked: bool,
+        toggle: keyide_platform::commands::CommandToggle,
     },
     Submenu {
         id: ActionId,
@@ -47,15 +50,20 @@ pub fn tree(place: Place, cx: &App) -> Vec<Node> {
         .iter()
         .flat_map(|group| build_inline(group, place, cx))
         .collect();
-    // 命令面板还要看到尚未挂进任何菜单组的可搜索动作（插件贡献动作没有静态组）；
-    // 已挂组的动作按原树序保留，不重复追加。其它 Place 保持纯组树语义。
-    if place == Place::ActionSearch {
+    // 命令面板与工具载体（工具栏/右键/工具窗菜单）还需要看到尚未挂进任何静态菜单组的
+    // 可搜索动作（插件贡献动作没有静态组）；已挂组的动作按原树序保留，不重复追加。
+    if matches!(
+        place,
+        Place::ActionSearch | Place::MainToolbar | Place::EditorPopup | Place::ToolwindowPopup
+    ) {
         let mut seen = HashSet::new();
         collect_action_ids(&nodes, &mut seen);
-        for (id, entry) in registry.entries() {
-            if seen.contains(id) {
-                continue;
-            }
+        let mut unattached: Vec<(&ActionId, &crate::action::Entry)> = registry
+            .entries()
+            .filter(|(id, _)| !seen.contains(*id))
+            .collect();
+        unattached.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
+        for (id, entry) in unattached {
             let presentation = action::present(id.clone(), place, cx);
             if !presentation.visible {
                 continue;
@@ -65,6 +73,8 @@ pub fn tree(place: Place, cx: &App) -> Vec<Node> {
                 title: presentation.text,
                 icon: entry.icon.clone(),
                 enabled: presentation.enabled,
+                checked: presentation.checked,
+                toggle: presentation.toggle,
             });
         }
     }
@@ -151,6 +161,8 @@ fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
                     title: p.text,
                     icon,
                     enabled: p.enabled,
+                    checked: p.checked,
+                    toggle: p.toggle,
                 }]
             }
             Member::Group(child) => build_inline(child, place, cx),
@@ -651,8 +663,23 @@ mod tests {
         // 这里会先响，而不是等到切片 12 做载体时才发现。
         cx.update(crate::app::init);
         cx.read(|cx| {
-            assert!(tree(Place::EditorPopup, cx).is_empty());
+            // 编辑器右键菜单已由三条 LSP 编辑器动作真实消费；工具窗菜单由插件贡献与动态“隐藏”承载，
+            // 默认静态表里没有工具窗弹出项，保持空树（无贡献时不弹空菜单）。
+            let editor = tree(Place::EditorPopup, cx);
+            let titles: Vec<String> = editor
+                .iter()
+                .filter_map(|node| match node {
+                    Node::Item { title, .. } => Some(title.to_string()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                titles,
+                vec!["在文件中高亮用法", "重命名符号", "参数信息"],
+                "编辑器右键菜单应承载三条编辑器动作"
+            );
             assert!(tree(Place::ToolwindowPopup, cx).is_empty());
+            assert!(tree(Place::MainToolbar, cx).is_empty());
         });
     }
 

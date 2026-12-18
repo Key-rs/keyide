@@ -508,23 +508,41 @@ fn content(
             (None, None)
         };
     if let Some(state) = active_editor {
-        container = container
-            .child(
-                KitEditor::new(&state)
-                    .bordered(false)
-                    .appearance(false)
-                    .line_height(editor.line_pitch)
-                    .gutter_style(
-                        GutterStyle::default()
-                            .with_gap(editor.gutter_gap)
-                            .with_line_number_color(editor.line_number_fg)
-                            .with_active_line_number_color(editor.line_number_fg_current)
-                            .with_line_number_font_family(kit.mono_font_family.clone())
-                            .with_line_number_font_size(kit.mono_font_size),
-                    )
-                    .size_full(),
+        let menu_state = state.clone();
+        let builder = KitEditor::new(&state)
+            .bordered(false)
+            .appearance(false)
+            .line_height(editor.line_pitch)
+            .gutter_style(
+                GutterStyle::default()
+                    .with_gap(editor.gutter_gap)
+                    .with_line_number_color(editor.line_number_fg)
+                    .with_active_line_number_color(editor.line_number_fg_current)
+                    .with_line_number_font_family(kit.mono_font_family.clone())
+                    .with_line_number_font_size(kit.mono_font_size),
             )
-            .child(separator(editor));
+            .context_menu(move |menu, _, cx| {
+                use gpui_kit::base::input::InputContextMenuCapabilities;
+                use gpui_kit::component::input::default_context_menu;
+                let has_selection = menu_state
+                    .read(cx)
+                    .selected_text()
+                    .as_str()
+                    .is_some_and(|slice| !slice.is_empty());
+                let capabilities = InputContextMenuCapabilities::new()
+                    .code_editor(true)
+                    .selection(has_selection)
+                    .go_to_definition(true)
+                    .code_actions(true);
+                let menu = default_context_menu(menu, capabilities);
+                crate::action::carrier::populate_native_menu(
+                    menu,
+                    crate::action::Place::EditorPopup,
+                    cx,
+                )
+            })
+            .size_full();
+        container = container.child(builder).child(separator(editor));
         if let Some(popup) = rename_popup {
             container = container.child(popup);
         }

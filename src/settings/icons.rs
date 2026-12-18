@@ -29,9 +29,11 @@ pub(super) fn page_icon(kind: NodeKind, size: Pixels, color: Hsla) -> Icon {
         NodeKind::Run => RUN_ICON,
         NodeKind::Debug => DEBUG_ICON,
         NodeKind::Test => TESTS_ICON,
-        NodeKind::LanguageServers | NodeKind::Group | NodeKind::Placeholder | NodeKind::Plugin => {
-            PLUGIN_ICON
-        }
+        NodeKind::LanguageServers
+        | NodeKind::Keymap
+        | NodeKind::Group
+        | NodeKind::Placeholder
+        | NodeKind::Plugin => PLUGIN_ICON,
     };
     icon(data, size, color)
 }

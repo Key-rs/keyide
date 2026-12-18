@@ -9,8 +9,8 @@ use gpui_kit::component::dock::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Empty, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    MouseButton, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, div, px,
 };
 
 use super::anchor_of;
@@ -205,6 +205,7 @@ pub(super) fn header_actions(
     let action_box = tokens.tab_height - tokens.tab_gap;
     let hover = tokens.tab_hover;
     let group_for_hide = group.clone();
+    let group_for_more = group.clone();
     let hide = div()
         .id(HEADER_HIDE_ID)
         .aria_label("隐藏面板")
@@ -239,6 +240,20 @@ pub(super) fn header_actions(
         .items_center()
         .justify_center()
         .rounded(px(4.))
+        .cursor_pointer()
+        .hover(move |this| this.bg(tokens.tab_hover))
+        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+            cx.stop_propagation();
+            let Some(panel) = group_for_more.active_panel() else {
+                return;
+            };
+            let name = PanelName(panel.panel_name(cx));
+            cx.set_global(crate::dock::ToolwindowMenuAnchor {
+                x: f32::from(event.position.x),
+                y: f32::from(event.position.y),
+            });
+            window.dispatch_action(Box::new(crate::dock::OpenToolwindowMenu(name)), cx);
+        })
         .child(
             Icon::default()
                 .data(MORE_VERTICAL_ICON)

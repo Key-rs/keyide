@@ -20,6 +20,7 @@ use crate::extensions::ExtensionRegistry;
 use crate::external_system::{BuildService, ExternalSystemService};
 use crate::file_types::FileTypeRegistry;
 use crate::index::{IndexPathTypes, IndexService};
+use crate::keymap::KeymapService;
 use crate::language::LanguageRegistry;
 use crate::logging::LogService;
 use crate::notifications::NotificationService;
@@ -104,6 +105,7 @@ impl Application {
         services.register(FileTypeRegistry::builtin());
         services.register(NotificationService::new());
         services.register(LogService::new());
+        services.register(KeymapService::new());
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());
@@ -172,6 +174,14 @@ impl Application {
             .services
             .get::<LogService>()
             .expect("LogService 在 Application::new 中注册")
+    }
+
+    /// 应用级键位方案/用户覆盖服务（测试可替换服务容器中的实例）。
+    pub fn keymap(&self) -> Rc<KeymapService> {
+        self.inner
+            .services
+            .get::<KeymapService>()
+            .expect("KeymapService 在 Application::new 中注册")
     }
 
     /// 当前凭据存储实现（默认系统密钥库；测试/嵌入式可替换为内存实现）。

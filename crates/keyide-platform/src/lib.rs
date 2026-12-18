@@ -20,6 +20,7 @@ pub mod external_system;
 pub mod file_types;
 pub mod index;
 pub mod json_transport;
+pub mod keymap;
 pub mod language;
 pub mod local_history;
 pub mod logging;
@@ -41,7 +42,8 @@ pub use application::{
 };
 pub use commands::{
     COMMAND_EP, CommandAvailability, CommandAvailabilityProvider, CommandContext,
-    CommandContribution, CommandHandler, CommandPlace,
+    CommandContribution, CommandHandler, CommandPlace, CommandToggle, DATA_EDITOR_SELECTION,
+    DATA_SELECTED_PATH, DATA_SELECTED_TEXT, DATA_TOOL_WINDOW,
 };
 pub use credentials::{
     CredentialError, CredentialStore, MemoryCredentialStore, SystemCredentialStore,
@@ -102,6 +104,11 @@ pub use index::{
     IndexEvent, IndexEventStream, IndexLimits, IndexOrigin, IndexPathTypes, IndexService,
     IndexSnapshot, IndexStats, IndexStatus, SymbolIndex, SymbolIndexEntry, TextIndex,
     TextIndexEntry, TextSearchHit,
+};
+pub use keymap::{
+    DEFAULT_KEYMAP_SCHEME_ID, DEFAULT_KEYMAP_SCHEME_NAME, KEYMAP_EP, KeymapBinding, KeymapConflict,
+    KeymapContribution, KeymapError, KeymapOverride, KeymapScheme, KeymapService,
+    bindings_for_scheme, normalize_keystrokes,
 };
 pub use local_history::{
     HistoryChangeKind, HistoryLabel, HistoryLabelKind, HistoryRevision,

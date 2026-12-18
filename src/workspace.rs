@@ -9,20 +9,22 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::PathPromptOptions;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Hsla, Image, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Pixels, ReadGlobal as _, Render, Size, Styled as _,
-    StyledImage as _, Task, Window, div, img,
+    App, AppContext as _, Context, DismissEvent, Entity, FocusHandle, Focusable as _, Hsla, Image,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, ReadGlobal as _,
+    Render, Size, Styled as _, StyledImage as _, Subscription, Task, Window, anchored, deferred,
+    div, img, point, px,
 };
 
 use crate::action::{
-    ActionContext, ActionId, ActionRegistry, InvokePluginAction, expanded_menu::ExpandedMenu,
-    palette,
+    ActionContext, ActionId, ActionRegistry, InvokePluginAction, Place,
+    expanded_menu::ExpandedMenu, palette,
 };
 use crate::build_actions::{BuildProjectAction, CleanProjectAction, RebuildProjectAction};
 use crate::chrome;
@@ -66,6 +68,14 @@ struct CachedGradient {
     image: Arc<Image>,
 }
 
+/// 通用动作弹层（工具窗口 `⋮` / 插件菜单载体）：一个隶属于根视图的 PopupMenu + 锚点。
+struct ActionPopup {
+    popup: Entity<gpui_kit::component::menu::PopupMenu>,
+    origin: gpui_kit::Point<Pixels>,
+    previous_focus: Option<FocusHandle>,
+    _dismiss: Subscription,
+}
+
 pub struct Workspace {
     /// 根节点自己的焦点位。`Window::dispatch_action` 从**当前焦点节点**往上冒泡，
     /// 没有焦点时只走 dispatch tree 的根，挂在后代的 `on_action` 一律收不到；
@@ -89,6 +99,8 @@ pub struct Workspace {
     last_saved_layout: Option<Vec<tool_windows::SavedToolWindowState>>,
     /// 根背景渐变图按令牌缓存，窗口拖动重绘时不重新生成 697×300 PNG。
     gradient_cache: Option<CachedGradient>,
+    /// 当前打开的动作弹层（工具窗 `⋮` 菜单等）；由根视图 deferred/anchored 挂到最上层。
+    action_popup: Option<ActionPopup>,
     /// 只为保活：Task 一旦 drop 就取消，防抖保存必须活得比这次渲染久。
     _save_task: Option<Task<()>>,
 }
@@ -256,6 +268,7 @@ impl Workspace {
             last_saved: None,
             last_saved_layout: None,
             gradient_cache: None,
+            action_popup: None,
             _save_task: None,
         }
     }
@@ -417,6 +430,73 @@ impl Workspace {
         crate::action::state::bump(cx);
         let dock_area = self.dock_area.clone();
         self.schedule_save(&dock_area, window, cx);
+        cx.notify();
+    }
+
+    /// 打开通用动作弹层（工具窗口 `⋮` 菜单）：挂到根视图焦点上下文并按 Esc/外点关闭。
+    fn open_action_popup(
+        &mut self,
+        place: Place,
+        panel: Option<crate::plugin::PanelName>,
+        origin: gpui_kit::Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::component::menu::PopupMenuItem;
+        let mut extra = Vec::new();
+        if let Some(panel) = panel
+            && place == Place::ToolwindowPopup
+        {
+            extra.push(PopupMenuItem::new("隐藏").action(Box::new(HideToolWindow(panel))));
+        }
+        let popup = crate::action::carrier::build_place_popup(
+            place,
+            extra,
+            Some(self.focus_handle.clone()),
+            window,
+            cx,
+        );
+        let previous_focus = window.focused(cx);
+        let focus_handle = popup.read(cx).focus_handle(cx);
+        let dismiss = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| {
+            this.close_action_popup(window, cx);
+            cx.notify();
+        });
+        focus_handle.focus(window, cx);
+        self.action_popup = Some(ActionPopup {
+            popup,
+            origin,
+            previous_focus,
+            _dismiss: dismiss,
+        });
+    }
+
+    fn close_action_popup(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(popup) = self.action_popup.take()
+            && let Some(focus) = popup.previous_focus
+            && !focus.contains_focused(window, cx)
+        {
+            window.focus(&focus, cx);
+        }
+    }
+
+    fn on_open_toolwindow_menu(
+        &mut self,
+        action: &dock::OpenToolwindowMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let anchor = cx
+            .try_global::<dock::ToolwindowMenuAnchor>()
+            .copied()
+            .unwrap_or(dock::ToolwindowMenuAnchor { x: 320., y: 72. });
+        self.open_action_popup(
+            Place::ToolwindowPopup,
+            Some(action.0),
+            point(px(anchor.x), px(anchor.y)),
+            window,
+            cx,
+        );
         cx.notify();
     }
 
@@ -999,6 +1079,7 @@ impl Render for Workspace {
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
+            .on_action(cx.listener(Self::on_open_toolwindow_menu))
             .on_action(cx.listener(Self::on_hide_tool_window))
             .on_action(cx.listener(Self::on_reset_tool_window_layout))
             .on_action(cx.listener(Self::on_goto_action))
@@ -1066,6 +1147,20 @@ impl Render for Workspace {
             )
             .child(chrome::status_bar::status_bar(cx))
             .child(self.settings_entry_menu.clone())
+            .when_some(self.action_popup.as_ref(), |this, popup| {
+                this.child(deferred(
+                    anchored()
+                        .position(popup.origin)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(
+                            div()
+                                .id("workspace-action-popup")
+                                .test_support()
+                                .occlude()
+                                .child(popup.popup.clone()),
+                        ),
+                ))
+            })
             .when_some(crate::dock::dnd::region_highlight(cx), |this, highlight| {
                 this.child(highlight)
             })

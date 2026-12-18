@@ -91,7 +91,7 @@ impl Palette {
                 title: candidate.title.clone(),
                 subtitle: SharedString::default(),
                 right: candidate.group.clone(),
-                shortcut: keymap::shortcut_text(candidate.id.as_str()),
+                shortcut: keymap::shortcut_text_in(cx, candidate.id.as_str()),
                 enabled: candidate.enabled,
                 action: PaletteAction::Action(candidate.id.clone()),
             })
@@ -122,7 +122,7 @@ impl Palette {
             .into_iter()
             .map(|(group, result)| {
                 let shortcut = match &result.action {
-                    SearchAction::Command(id) => keymap::shortcut_text(id),
+                    SearchAction::Command(id) => keymap::shortcut_text_in(cx, id),
                     _ => None,
                 };
                 PaletteHit {

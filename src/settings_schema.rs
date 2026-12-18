@@ -3,6 +3,7 @@
 //! 读写统一走 `SettingsService`（带 `$version` 信封、校验与变更事件）；旧的裸 JSON
 //! 文件由 v2 服务按 v0 兼容读取，无需手工迁移文件。
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use keyide_platform::debugger::DebugAdapterConfig;
@@ -27,6 +28,16 @@ pub const LAST_FOLDER_KEY: &str = "workspace.last-folder";
 pub const SESSION_TABS_KEY: &str = "session.tabs";
 pub const SESSION_RECENT_KEY: &str = "session.recent";
 pub const SESSION_SELECTED_KEY: &str = "session.selected";
+pub const KEYMAP_SETTINGS_KEY: &str = "keymap.settings";
+
+/// 用户键位设置（应用级）：当前方案 + `动作 id -> 改绑键串 / null 表示解绑`。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeymapSettings {
+    #[serde(default)]
+    pub scheme: Option<String>,
+    #[serde(default)]
+    pub overrides: BTreeMap<String, Option<String>>,
+}
 
 /// 工程会话的打开标签快照：按标签顺序保存路径，`active` 记录活动标签。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,6 +176,32 @@ pub fn session_selected_key() -> SettingKey<Option<PathBuf>> {
     )
 }
 
+pub fn keymap_settings_key() -> SettingKey<KeymapSettings> {
+    SettingKey::new(
+        KEYMAP_SETTINGS_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Application,
+        KeymapSettings::default(),
+    )
+    .with_validator(|settings: &KeymapSettings| {
+        if let Some(scheme) = &settings.scheme
+            && scheme.trim().is_empty()
+        {
+            return Err("键位方案 id 不能为空".to_owned());
+        }
+        for (action, shortcut) in &settings.overrides {
+            if action.trim().is_empty() {
+                return Err("键位覆盖的动作 id 不能为空".to_owned());
+            }
+            if let Some(shortcut) = shortcut {
+                keyide_platform::keymap::normalize_keystrokes(shortcut)
+                    .map_err(|error| format!("动作 {action} 的快捷键无效: {error}"))?;
+            }
+        }
+        Ok(())
+    })
+}
+
 /// 幂等注册全部产品设置 schema；应用启动与各加载入口都可安全调用。
 pub fn register(application: &Application) -> Result<(), SettingsError> {
     let service = application.settings_service();
@@ -197,6 +234,9 @@ pub fn register(application: &Application) -> Result<(), SettingsError> {
     }
     if !service.is_registered(SESSION_SELECTED_KEY) {
         service.register(&session_selected_key())?;
+    }
+    if !service.is_registered(KEYMAP_SETTINGS_KEY) {
+        service.register(&keymap_settings_key())?;
     }
     Ok(())
 }
@@ -390,6 +430,21 @@ pub fn save_editor_session(
         transaction.set(&session_recent_key(), recent.to_vec())?;
         Ok(())
     })
+}
+
+pub fn load_keymap_settings(application: &Application) -> Result<KeymapSettings, SettingsError> {
+    ensure(application)?;
+    application.settings_service().get(&keymap_settings_key())
+}
+
+pub fn save_keymap_settings(
+    application: &Application,
+    settings: &KeymapSettings,
+) -> Result<(), SettingsError> {
+    ensure(application)?;
+    application
+        .settings_service()
+        .set(&keymap_settings_key(), settings.clone())
 }
 
 pub fn load_selected_path(project: &Project) -> Result<Option<PathBuf>, SettingsError> {

@@ -3,7 +3,15 @@
 //! 派发仍走 `cx.bind_keys` 那条既有缝（原 `src/app.rs:92-106`）。显示串不在这里——
 //! `PopupMenu` 会沿 key context 自行反查渲染（spec §2 第 2 条）。
 
-use gpui_kit::{App, KeyBinding, ReadGlobal, SharedString};
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+use gpui_kit::{App, Global, KeyBinding, KeyBindingContextPredicate, ReadGlobal, SharedString};
+use keyide_platform::Application;
+use keyide_platform::keymap::{
+    DEFAULT_KEYMAP_SCHEME_ID, DEFAULT_KEYMAP_SCHEME_NAME, KEYMAP_EP, KeymapBinding, KeymapOverride,
+    KeymapScheme, normalize_keystrokes,
+};
 
 use crate::action::{ActionId, ActionRegistry, Kind};
 
@@ -130,17 +138,93 @@ pub const fn bindings() -> &'static [Binding] {
     ]
 }
 
-/// 把表交给 gpui。返回人话而不是吞掉：id 没登记、键串解析不了，都是抄表错位。
-///
-/// 前置：`action::install(cx)` 已跑过。这里要读 `ActionRegistry::global(cx)`，而 gpui 的
-/// `ReadGlobal::global` 在全局未设时直接 panic（`gpui-0.3.0/src/global.rs:31-33`），
-/// 调用顺序见 `src/app.rs:90` → `:96`；11·4 若重排装配顺序，这条不能颠倒。
-pub fn install(cx: &mut App) -> Vec<String> {
-    let registry = ActionRegistry::global(cx);
+/// 把平台默认表装进应用键位服务：默认方案 + `KEYMAP_EP` 插件贡献 + 持久化的用户覆盖/方案。
+/// 在插件装载之后调用一次；返回的失败清单由调用方出声。
+pub fn install_application_keymap(application: &Application) -> Vec<String> {
+    let service = application.keymap();
     let mut failures = Vec::new();
+    let base_bindings: Vec<KeymapBinding> = bindings()
+        .iter()
+        .filter_map(|binding| match normalize_keystrokes(binding.keystrokes) {
+            Ok(keystrokes) => Some(KeymapBinding::new(binding.action, keystrokes)),
+            Err(error) => {
+                failures.push(format!(
+                    "默认键位 {} 无效（{}）: {error}",
+                    binding.keystrokes, binding.action
+                ));
+                None
+            }
+        })
+        .collect();
+    service.set_base_scheme(
+        KeymapScheme::new(DEFAULT_KEYMAP_SCHEME_ID, DEFAULT_KEYMAP_SCHEME_NAME)
+            .with_bindings(base_bindings),
+    );
+    for entry in application.extensions().items(&KEYMAP_EP) {
+        if let Err(error) = service.apply_contribution((*entry.value).clone()) {
+            failures.push(format!("插件 {} 键位贡献无效: {error}", entry.plugin.0));
+        }
+    }
+    match crate::settings_schema::load_keymap_settings(application) {
+        Ok(state) => {
+            let overrides: BTreeMap<String, KeymapOverride> = state
+                .overrides
+                .into_iter()
+                .map(|(action, shortcut)| {
+                    (
+                        action,
+                        match shortcut {
+                            Some(keystrokes) => KeymapOverride::Bind(keystrokes),
+                            None => KeymapOverride::Unbind,
+                        },
+                    )
+                })
+                .collect();
+            if let Err(error) = service.set_overrides(overrides) {
+                failures.push(format!("持久化键位覆盖无效: {error}"));
+            }
+            if let Some(scheme) = state.scheme
+                && let Err(error) = service.set_active_scheme(scheme)
+            {
+                failures.push(format!("持久化键位方案不可用: {error}"));
+            }
+        }
+        Err(error) => failures.push(format!("读取键位设置失败: {error}")),
+    }
+    failures
+}
+
+/// 从平台键位服务读当前生效绑定；没有内核时退回静态默认表。
+pub fn effective_bindings(cx: &App) -> Vec<KeymapBinding> {
+    crate::kernel::application(cx)
+        .map(|application| application.keymap().effective_bindings())
+        .unwrap_or_else(default_bindings)
+}
+
+fn default_bindings() -> Vec<KeymapBinding> {
+    bindings()
+        .iter()
+        .map(|binding| KeymapBinding::new(binding.action, binding.keystrokes))
+        .collect()
+}
+
+/// 运行时已装入 GPUI 的键位表（动作 id → 键串）。用于编辑后追加 NoAction 抑制旧绑定。
+#[derive(Default)]
+struct AppliedKeymap {
+    bindings: HashMap<String, String>,
+}
+
+impl Global for AppliedKeymap {}
+
+fn build_key_bindings(
+    bindings: &[KeymapBinding],
+    cx: &App,
+    failures: &mut Vec<String>,
+) -> Vec<KeyBinding> {
+    let registry = ActionRegistry::global(cx);
     let mut key_bindings = Vec::new();
-    for binding in bindings() {
-        let Some(entry) = registry.entry(ActionId::new(binding.action)) else {
+    for binding in bindings {
+        let Some(entry) = registry.entry(ActionId::new(binding.action.clone())) else {
             failures.push(format!(
                 "键位 {} 指向未登记的动作 {}",
                 binding.keystrokes, binding.action
@@ -154,14 +238,71 @@ pub fn install(cx: &mut App) -> Vec<String> {
             ));
             continue;
         };
-        match KeyBinding::load(binding.keystrokes, make(), None, false, None, cx) {
+        let predicate = match &binding.context {
+            Some(context) => match KeyBindingContextPredicate::parse(context) {
+                Ok(predicate) => Some(Rc::new(predicate)),
+                Err(error) => {
+                    failures.push(format!(
+                        "键位 {} 的上下文无效（{}）: {error}",
+                        binding.keystrokes, binding.action
+                    ));
+                    continue;
+                }
+            },
+            None => None,
+        };
+        match KeyBinding::load(&binding.keystrokes, make(), predicate, false, None, cx) {
             Ok(loaded) => key_bindings.push(loaded),
             Err(invalid) => {
                 failures.push(format!("键位串解析失败: {invalid}（{}）", binding.action))
             }
         }
     }
-    cx.bind_keys(key_bindings);
+    key_bindings
+}
+
+/// 把生效键位表交给 gpui；首次全量绑定，之后只在变化时追加 NoAction(旧键) + 全部生效绑定。
+/// 返回人话而不是吞掉：id 没登记、键串解析不了，都是抄表错位。
+///
+/// 前置：`action::install(cx)` 已跑过。调用顺序见 `src/app.rs`。
+pub fn install(cx: &mut App) -> Vec<String> {
+    let effective = effective_bindings(cx);
+    let mut failures = Vec::new();
+    let key_bindings = build_key_bindings(&effective, cx, &mut failures);
+    let snapshot: HashMap<String, String> = effective
+        .iter()
+        .map(|binding| (binding.action.clone(), binding.keystrokes.clone()))
+        .collect();
+    let previous = cx
+        .try_global::<AppliedKeymap>()
+        .map(|state| state.bindings.clone());
+    if previous.as_ref() == Some(&snapshot) {
+        return failures;
+    }
+    let mut to_bind = Vec::new();
+    if let Some(previous) = previous {
+        // 旧键串先垫 NoAction 顶掉先前装入的同键绑定；随后本批全部生效绑定压回来。
+        for (action, old_keystrokes) in &previous {
+            if snapshot.get(action) != Some(old_keystrokes) {
+                match KeyBinding::load(
+                    old_keystrokes,
+                    Box::new(gpui_kit::NoAction),
+                    None,
+                    false,
+                    None,
+                    cx,
+                ) {
+                    Ok(loaded) => to_bind.push(loaded),
+                    Err(error) => failures.push(format!(
+                        "解绑旧键位 {old_keystrokes}（{action}）失败: {error}"
+                    )),
+                }
+            }
+        }
+    }
+    to_bind.extend(key_bindings);
+    cx.set_global(AppliedKeymap { bindings: snapshot });
+    cx.bind_keys(to_bind);
     failures
 }
 
@@ -170,25 +311,36 @@ pub fn install(cx: &mut App) -> Vec<String> {
 /// 自己反查 gpui 绑定（`Kbd::global_binding_for_action`），与本函数互不相干。没进表的
 /// 动作给 `None`，行上就不出提示。不走 `Keystroke::parse`：它会折成修饰键位，词序没了，
 /// 还得另定一份位序——表串本身就是规范词序。
+#[cfg(test)]
 pub fn shortcut_text(action: &str) -> Option<SharedString> {
     let binding = bindings().iter().find(|binding| binding.action == action)?;
-    Some(
-        binding
-            .keystrokes
-            .split('-')
-            .map(key_word)
-            .collect::<Vec<_>>()
-            .join("+")
-            .into(),
-    )
+    Some(format_keystrokes(binding.keystrokes))
+}
+
+/// 当前生效键位的显示串；供命令面板/设置页消费用户改绑后的结果。
+pub fn shortcut_text_in(cx: &App, action: &str) -> Option<SharedString> {
+    effective_bindings(cx)
+        .into_iter()
+        .find(|binding| binding.action == action)
+        .map(|binding| format_keystrokes(&binding.keystrokes))
+}
+
+/// 把 gpui 键串转显示串（`ctrl-shift-a` → `Ctrl+Shift+A`）。
+pub fn format_keystrokes(keystrokes: &str) -> SharedString {
+    keystrokes
+        .split_whitespace()
+        .map(|chord| chord.split('-').map(key_word).collect::<Vec<_>>().join("+"))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .into()
 }
 
 /// 逐词翻译。修饰键照 gpui 键串的写法翻大写，几个平台缩写词按 kit 的显示约定走
 /// （`escape` → `Esc`），其余键词只把首字母抬大写（`f12` → `F12`、`a` → `A`）。
 fn key_word(word: &str) -> String {
     match word {
-        "ctrl" => "Ctrl".into(),
-        "alt" => "Alt".into(),
+        "ctrl" | "control" => "Ctrl".into(),
+        "alt" | "option" => "Alt".into(),
         "shift" => "Shift".into(),
         "meta" => "Meta".into(),
         "escape" => "Esc".into(),
@@ -472,5 +624,108 @@ mod tests {
                 );
             }
         });
+    }
+
+    struct RebindPlugin {
+        calls: std::rc::Rc<std::cell::Cell<u32>>,
+    }
+
+    impl keyide_platform::plugin::Plugin for RebindPlugin {
+        fn descriptor(&self) -> keyide_platform::plugin::PluginDescriptor {
+            keyide_platform::plugin::PluginDescriptor::new("rebind-plugin", "Rebind", "1.0")
+        }
+
+        fn contribute(&self, host: &mut keyide_platform::plugin::PluginHost<'_>) {
+            let calls = self.calls.clone();
+            crate::action::contribute_plugin_action(
+                host,
+                keyide_platform::commands::CommandContribution::new(
+                    "Ui.Rebind",
+                    "插件重绑",
+                    &[crate::action::Place::ActionSearch],
+                    move |_| calls.set(calls.get() + 1),
+                ),
+            );
+            keyide_platform::keymap::contribute(
+                host,
+                keyide_platform::keymap::KeymapContribution::bindings(
+                    keyide_platform::keymap::DEFAULT_KEYMAP_SCHEME_ID,
+                    vec![keyide_platform::keymap::KeymapBinding::new(
+                        "Ui.Rebind",
+                        "ctrl-alt-r",
+                    )],
+                ),
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn user_override_rebinds_the_live_gpui_keymap_and_unbinds_the_old_key(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        use gpui_kit::{AnyWindowHandle, AppContext as _, px, size};
+        let base =
+            std::env::temp_dir().join(format!("keyide-keymap-rebind-{}", std::process::id()));
+        if base.exists() {
+            std::fs::remove_dir_all(&base).ok();
+        }
+        let root = base.join("project");
+        let config = base.join("config");
+        std::fs::create_dir_all(&root).unwrap();
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let plugin = RebindPlugin {
+            calls: calls.clone(),
+        };
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config.clone(), &[&plugin])
+                .expect("装配工程");
+        });
+        cx.run_until_parked();
+        let mut slot = None;
+        let handle: AnyWindowHandle = cx
+            .open_window(size(px(1384.), px(992.)), |window, cx| {
+                let view = cx.new(|cx| crate::workspace::Workspace::new(window, cx));
+                slot = Some(view.clone());
+                gpui_kit::base::Root::new(view, window, cx)
+            })
+            .into();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(handle, "ctrl-alt-r");
+        cx.run_until_parked();
+        assert_eq!(calls.get(), 1, "插件经 KEYMAP_EP 绑定的默认键应可派发");
+
+        cx.update(|cx| {
+            let application = crate::kernel::application(cx).expect("内核").clone();
+            application
+                .keymap()
+                .set_override(
+                    "Ui.Rebind",
+                    Some(keyide_platform::keymap::KeymapOverride::Bind(
+                        "alt-r".into(),
+                    )),
+                )
+                .unwrap();
+            let failures = super::install(cx);
+            assert!(failures.is_empty(), "{failures:?}");
+        });
+        cx.read(|cx| {
+            assert_eq!(
+                shortcut_text_in(cx, "Ui.Rebind"),
+                Some("Alt+R".into()),
+                "用户覆盖后的显示串应跟随生效键位"
+            );
+        });
+        cx.simulate_keystrokes(handle, "ctrl-alt-r");
+        cx.run_until_parked();
+        assert_eq!(calls.get(), 1, "旧键必须被 NoAction 抑制");
+        cx.simulate_keystrokes(handle, "alt-r");
+        cx.run_until_parked();
+        assert_eq!(calls.get(), 2, "新键应触发同一插件动作");
+        let _ = slot;
+        let _ = base;
     }
 }

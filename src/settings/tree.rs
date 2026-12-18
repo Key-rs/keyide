@@ -13,6 +13,7 @@ pub(super) enum NodeKind {
     Debug,
     Test,
     LanguageServers,
+    Keymap,
     Plugin,
 }
 

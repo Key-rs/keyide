@@ -62,6 +62,7 @@ fn walk(
                 title,
                 icon,
                 enabled,
+                ..
             } => {
                 if seen.insert(id.clone()) {
                     out.push(Candidate {

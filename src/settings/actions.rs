@@ -25,7 +25,7 @@ impl SettingsView {
             NodeKind::Debug => self.debug.is_dirty(cx),
             NodeKind::Test => self.test.is_dirty(cx),
             NodeKind::LanguageServers => self.language_servers.is_dirty(cx),
-            NodeKind::Group | NodeKind::Placeholder | NodeKind::Plugin => false,
+            NodeKind::Group | NodeKind::Placeholder | NodeKind::Plugin | NodeKind::Keymap => false,
         }
     }
 

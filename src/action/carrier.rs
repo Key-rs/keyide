@@ -17,12 +17,18 @@
 //! 切片 12 若把库侧通路补出来再有处可接。
 
 use gpui_kit::component::GlobalState;
-use gpui_kit::component::menu::AppMenuBar;
-use gpui_kit::{App, Context, Entity, Menu, MenuItem, ReadGlobal, Subscription};
+use gpui_kit::component::menu::{AppMenuBar, PopupMenu, PopupMenuItem};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Menu, MenuItem,
+    ParentElement as _, ReadGlobal as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window,
+};
 
 use crate::action::state::ActionState;
 use crate::action::tree::Node;
-use crate::action::{ActionRegistry, Kind, Unimplemented};
+use crate::action::{ActionRegistry, Kind, Place, Unimplemented};
+use keyide_platform::commands::CommandToggle;
 
 pub fn to_menus(nodes: &[Node], cx: &App) -> Vec<Menu> {
     nodes
@@ -53,12 +59,16 @@ fn to_item(node: &Node, cx: &App) -> MenuItem {
             disabled: false,
         }),
         Node::Item {
-            id, title, enabled, ..
+            id,
+            title,
+            enabled,
+            checked,
+            ..
         } => MenuItem::Action {
             name: title.clone(),
             action: real_action(id, cx),
             os_action: None,
-            checked: false,
+            checked: *checked,
             disabled: !enabled,
         },
     }
@@ -66,7 +76,7 @@ fn to_item(node: &Node, cx: &App) -> MenuItem {
 
 /// Stub 没有动作值可产，垫一个永不被派发的 `Unimplemented`：`MenuItem::Action`
 /// 没有"无动作"变体（gpui-0.3.0 `src/platform/app_menu.rs:261-277`）。
-fn real_action(id: &crate::action::ActionId, cx: &App) -> Box<dyn gpui_kit::Action> {
+pub(crate) fn real_action(id: &crate::action::ActionId, cx: &App) -> Box<dyn gpui_kit::Action> {
     let entry_id = id.clone();
     match ActionRegistry::global(cx).entry(entry_id) {
         Some(entry) => match &entry.kind {
@@ -75,6 +85,310 @@ fn real_action(id: &crate::action::ActionId, cx: &App) -> Box<dyn gpui_kit::Acti
         },
         None => Box::new(Unimplemented),
     }
+}
+
+/// 工具栏承载：把 `Place::MainToolbar` 的扁平动作投影成标题栏按钮。
+///
+/// 没有插件贡献时返回空表，默认标题栏外观不变；贡献了 `Place::MainToolbar` 的命令后
+/// 依次渲染标题、复选/单选状态与派发。组/分隔线不在这里展开（工具栏贡献按动作平铺）。
+pub fn toolbar_items(cx: &App) -> Vec<gpui_kit::AnyElement> {
+    if cx.try_global::<ActionRegistry>().is_none() {
+        return Vec::new();
+    }
+    let nodes = crate::action::tree::tree(crate::action::Place::MainToolbar, cx);
+    let mut items = Vec::new();
+    for node in &nodes {
+        let Node::Item {
+            id,
+            title,
+            enabled,
+            checked,
+            toggle,
+            ..
+        } = node
+        else {
+            continue;
+        };
+        let bar = crate::theme::title_bar(cx).clone();
+        let id_for_click = id.clone();
+        let result_id = SharedString::from(format!("action-toolbar-{}", id.as_str()));
+        let label = match (toggle, checked) {
+            (CommandToggle::Radio, true) => format!("{title}（已选中）"),
+            (CommandToggle::Radio, false) => title.to_string(),
+            (_, true) => format!("{title}（已勾选）"),
+            (_, false) => title.to_string(),
+        };
+        let indicator = match (toggle, checked) {
+            (CommandToggle::Checkbox, true) => Some("☑"),
+            (CommandToggle::Checkbox, false) => Some("☐"),
+            (CommandToggle::Radio, true) => Some("●"),
+            (CommandToggle::Radio, false) => Some("○"),
+            (CommandToggle::None, _) => None,
+        };
+        let enabled = *enabled;
+        let button = gpui_kit::div()
+            .id(result_id)
+            .aria_label(label)
+            .test_support()
+            .h(bar.button_size)
+            .px(bar.combo_padding)
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(bar.combo_icon_gap)
+            .rounded(bar.button_radius)
+            .text_size(bar.font_size)
+            .text_color(if enabled {
+                bar.foreground
+            } else {
+                bar.foreground.opacity(0.45)
+            })
+            .whitespace_nowrap()
+            .when(*checked && *toggle != CommandToggle::None, |this| {
+                this.bg(bar.pressed)
+            })
+            .when(enabled, |this| {
+                this.cursor_pointer()
+                    .hover(|style| style.bg(bar.hover))
+                    .active(|style| style.bg(bar.pressed))
+                    .on_click(move |_: &gpui_kit::ClickEvent, window, cx| {
+                        let action = real_action(&id_for_click, cx);
+                        if !action.as_any().is::<Unimplemented>() {
+                            window.dispatch_action(action, cx);
+                        }
+                    })
+            });
+        let button = if let Some(indicator) = indicator {
+            button.child(gpui_kit::div().text_size(bar.font_size).child(indicator))
+        } else {
+            button
+        };
+        let button = button.child(title.clone());
+        items.push(button.into_any_element());
+    }
+    items
+}
+
+/// 构造一个独立弹层菜单，供工具窗口 `⋮` 菜单与测试消费。
+pub fn build_place_popup(
+    place: Place,
+    extra: Vec<PopupMenuItem>,
+    action_context: Option<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PopupMenu> {
+    let label = match place {
+        Place::EditorPopup => "编辑器上下文菜单",
+        Place::ToolwindowPopup => "工具窗口菜单",
+        _ => "动作菜单",
+    };
+    let nodes = crate::action::tree::tree(place, cx);
+    let items = popup_items(&nodes, window, cx);
+    gpui_kit::component::menu::PopupMenu::build(window, cx, move |popup, _, _| {
+        let mut popup = popup.accessibility_label(label);
+        if let Some(context) = action_context {
+            popup = popup.action_context(context);
+        }
+        for item in items {
+            popup = popup.item(item);
+        }
+        for item in extra {
+            popup = popup.item(item);
+        }
+        popup
+    })
+}
+
+/// 原生右键菜单（编辑器 `NativeMenu`）的载体无关模型：测试可直接断言标签/禁用/勾选，
+/// 产品构建器按它追加平台动作。
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum NativeMenuEntry {
+    Separator,
+    Item {
+        id: crate::action::ActionId,
+        label: SharedString,
+        disabled: bool,
+        checked: bool,
+    },
+    Submenu {
+        label: SharedString,
+        disabled: bool,
+        items: Vec<NativeMenuEntry>,
+    },
+}
+
+pub(crate) fn native_menu_entries(place: Place, cx: &App) -> Vec<NativeMenuEntry> {
+    fn convert(node: &Node) -> Vec<NativeMenuEntry> {
+        match node {
+            Node::Separator => vec![NativeMenuEntry::Separator],
+            Node::Item {
+                id,
+                title,
+                enabled,
+                checked,
+                ..
+            } => vec![NativeMenuEntry::Item {
+                id: id.clone(),
+                label: title.clone(),
+                disabled: !enabled,
+                checked: *checked,
+            }],
+            Node::Submenu {
+                title,
+                enabled,
+                children,
+                ..
+            } => vec![NativeMenuEntry::Submenu {
+                label: title.clone(),
+                disabled: !enabled,
+                items: children.iter().flat_map(convert).collect(),
+            }],
+        }
+    }
+    if cx.try_global::<ActionRegistry>().is_none() {
+        return Vec::new();
+    }
+    crate::action::tree::tree(place, cx)
+        .iter()
+        .flat_map(convert)
+        .collect()
+}
+
+pub fn populate_native_menu(
+    menu: gpui_kit::component::native_menu::NativeMenu,
+    place: Place,
+    cx: &App,
+) -> gpui_kit::component::native_menu::NativeMenu {
+    use gpui_kit::component::native_menu::NativeMenu;
+    fn apply(menu: NativeMenu, entries: Vec<NativeMenuEntry>, cx: &App) -> NativeMenu {
+        let mut menu = menu;
+        for entry in entries {
+            menu = match entry {
+                NativeMenuEntry::Separator => menu.separator(),
+                NativeMenuEntry::Item {
+                    id,
+                    label,
+                    disabled,
+                    checked,
+                } => {
+                    let action = real_action(&id, cx);
+                    if checked {
+                        menu.menu_with_check(label, true, action)
+                    } else {
+                        menu.menu_with_disabled(label, disabled, action)
+                    }
+                }
+                NativeMenuEntry::Submenu { label, items, .. } => {
+                    let child = apply(NativeMenu::new(), items, cx);
+                    menu.submenu(label, child)
+                }
+            };
+        }
+        menu
+    }
+    let entries = native_menu_entries(place, cx);
+    apply(menu, entries, cx)
+}
+
+fn popup_items(nodes: &[Node], window: &mut Window, cx: &mut App) -> Vec<PopupMenuItem> {
+    nodes
+        .iter()
+        .map(|node| popup_item(node, window, cx))
+        .collect()
+}
+
+fn popup_item(node: &Node, window: &mut Window, cx: &mut App) -> PopupMenuItem {
+    match node {
+        Node::Separator => PopupMenuItem::separator(),
+        Node::Submenu {
+            title,
+            children,
+            enabled,
+            ..
+        } => {
+            let label = title.clone();
+            let child_nodes = children.clone();
+            let submenu = build_submenu(label.clone(), &child_nodes, window, cx);
+            PopupMenuItem::submenu(title.clone(), submenu).disabled(!enabled)
+        }
+        Node::Item {
+            id,
+            title,
+            enabled,
+            checked,
+            toggle,
+            ..
+        } => {
+            let action = real_action(id, cx);
+            if *toggle == CommandToggle::Radio {
+                return radio_popup_item(title.to_string(), *checked, !enabled, action);
+            }
+            PopupMenuItem::new(title.clone())
+                .action(action)
+                .checked(*checked && *toggle != CommandToggle::None)
+                .disabled(!enabled)
+        }
+    }
+}
+
+fn build_submenu(
+    label: SharedString,
+    children: &[Node],
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<PopupMenu> {
+    let items = popup_items(children, window, cx);
+    PopupMenu::build(window, cx, move |popup, _, _| {
+        let mut popup = popup.accessibility_label(label.clone());
+        for item in items {
+            popup = popup.item(item);
+        }
+        popup
+    })
+}
+
+fn radio_popup_item(
+    label: String,
+    checked: bool,
+    disabled: bool,
+    action: Box<dyn gpui_kit::Action>,
+) -> PopupMenuItem {
+    use gpui_kit::component::ActiveTheme as _;
+    use gpui_kit::{IntoElement, ParentElement as _, Styled as _, div, px};
+    let text = label.clone();
+    PopupMenuItem::element(move |_, cx| {
+        let theme = cx.theme();
+        let border = if checked {
+            theme.accent
+        } else {
+            theme.muted_foreground
+        };
+        let dot = if checked {
+            theme.accent
+        } else {
+            gpui_kit::Hsla::transparent_black()
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .size(px(14.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(border)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(7.)).rounded(px(3.5)).bg(dot)),
+            )
+            .child(text.clone())
+            .into_any_element()
+    })
+    .accessibility_label(label)
+    .action(action)
+    .disabled(disabled)
 }
 
 /// 建条 + 首灌。`Workspace::new` 拿它建字段。
@@ -120,6 +434,7 @@ mod tests {
     use crate::action::tree::tree;
     use crate::action::{ActionId, Group, Place};
     use gpui_kit::{AppContext as _, TestAppContext};
+    use keyide_platform::commands::CommandToggle;
 
     #[gpui_kit::test]
     fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
@@ -432,12 +747,16 @@ mod tests {
                                 title: "三层".into(),
                                 icon: None,
                                 enabled: true,
+                                checked: false,
+                                toggle: CommandToggle::None,
                             },
                             Node::Item {
                                 id: ActionId::new("L4"),
                                 title: "四层".into(),
                                 icon: None,
                                 enabled: false,
+                                checked: false,
+                                toggle: CommandToggle::None,
                             },
                         ],
                     }],
@@ -555,5 +874,208 @@ mod tests {
             assert_eq!(native, names, "重算之后两条通路仍须一致");
         });
         drop(bar);
+    }
+
+    #[derive(Clone)]
+    struct UiCalls(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+
+    struct UiPlugin {
+        calls: UiCalls,
+    }
+
+    impl keyide_platform::plugin::Plugin for UiPlugin {
+        fn descriptor(&self) -> keyide_platform::plugin::PluginDescriptor {
+            keyide_platform::plugin::PluginDescriptor::new("ui-plugin", "UI Plugin", "1.0")
+        }
+
+        fn contribute(&self, host: &mut keyide_platform::plugin::PluginHost<'_>) {
+            use keyide_platform::commands::{
+                CommandAvailability, CommandContribution, DATA_SELECTED_PATH,
+            };
+            let calls = self.calls.clone();
+            crate::action::contribute_plugin_action(
+                host,
+                CommandContribution::new(
+                    "Ui.ToolbarCheck",
+                    "工具栏复选",
+                    &[Place::MainToolbar],
+                    move |ctx| {
+                        calls.0.borrow_mut().push(format!(
+                            "toolbar:{}",
+                            ctx.data(DATA_SELECTED_PATH).unwrap_or_default()
+                        ));
+                    },
+                )
+                .with_checkbox()
+                .with_update(|ctx| CommandAvailability {
+                    visible: ctx.place() == Some(Place::MainToolbar),
+                    enabled: true,
+                    checked: ctx.project().is_some(),
+                }),
+            );
+            crate::action::contribute_plugin_action(
+                host,
+                CommandContribution::new(
+                    "Ui.ToolbarRadio",
+                    "工具栏单选",
+                    &[Place::MainToolbar],
+                    |_| {},
+                )
+                .with_radio()
+                .with_update(|ctx| CommandAvailability {
+                    visible: ctx.place() == Some(Place::MainToolbar),
+                    enabled: true,
+                    checked: false,
+                }),
+            );
+            crate::action::contribute_plugin_action(
+                host,
+                CommandContribution::new("Ui.EditorCtx", "右键动作", &[Place::EditorPopup], |_| {})
+                    .with_checkbox()
+                    .with_update(|ctx| CommandAvailability {
+                        visible: ctx.place() == Some(Place::EditorPopup),
+                        enabled: true,
+                        checked: true,
+                    }),
+            );
+            crate::action::contribute_plugin_action(
+                host,
+                CommandContribution::new(
+                    "Ui.ToolwindowCtx",
+                    "工具窗动作",
+                    &[Place::ToolwindowPopup],
+                    |_| {},
+                )
+                .with_radio()
+                .with_update(|ctx| CommandAvailability {
+                    visible: ctx.place() == Some(Place::ToolwindowPopup),
+                    enabled: true,
+                    checked: true,
+                }),
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn plugin_actions_reach_toolbar_context_menu_and_toolwindow_menu(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        use gpui_kit::{AnyWindowHandle, px, size};
+        let base =
+            std::env::temp_dir().join(format!("keyide-action-carriers-{}", std::process::id()));
+        if base.exists() {
+            std::fs::remove_dir_all(&base).ok();
+        }
+        let root = base.join("project");
+        let config = base.join("config");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("README.md");
+        std::fs::write(&file, "# demo\n").unwrap();
+        let calls = UiCalls(std::rc::Rc::new(std::cell::RefCell::new(Vec::new())));
+        let plugin = UiPlugin {
+            calls: calls.clone(),
+        };
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config.clone(), &[&plugin])
+                .expect("装配文件夹工程");
+        });
+        cx.run_until_parked();
+        let mut slot = None;
+        let handle: AnyWindowHandle = cx
+            .open_window(size(px(1384.), px(992.)), |window, cx| {
+                let view = cx.new(|cx| crate::workspace::Workspace::new(window, cx));
+                slot = Some(view.clone());
+                gpui_kit::base::Root::new(view, window, cx)
+            })
+            .into();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            let project = crate::kernel::project(cx).expect("工程").clone();
+            let vfs = project.vfs().clone();
+            let editor = crate::workspace_session::editor(cx).expect("编辑器会话");
+            editor
+                .update(cx, |session, cx| session.open_file(&file, &vfs, window, cx))
+                .expect("打开 README");
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("action-toolbar-Ui.ToolbarCheck").label(),
+                Some("工具栏复选（已勾选）")
+            );
+            assert_eq!(
+                window.find("action-toolbar-Ui.ToolbarRadio").label(),
+                Some("工具栏单选")
+            );
+            window.click("action-toolbar-Ui.ToolbarCheck", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let expected = format!("toolbar:{}", file.display());
+        assert_eq!(
+            calls.0.borrow().first().map(String::as_str),
+            Some(expected.as_str()),
+            "工具栏点击应派发插件动作，并把选中文件路径送入 CommandContext"
+        );
+
+        cx.read(|cx| {
+            let entries = native_menu_entries(Place::EditorPopup, cx);
+            let labels: Vec<String> = entries
+                .iter()
+                .filter_map(|entry| match entry {
+                    NativeMenuEntry::Item { label, .. } => Some(label.to_string()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                labels,
+                ["在文件中高亮用法", "重命名符号", "参数信息", "右键动作"]
+            );
+            let plugin_item = entries
+                .iter()
+                .find(|entry| {
+                    matches!(entry, NativeMenuEntry::Item { id, .. } if id.as_str() == "Ui.EditorCtx")
+                })
+                .expect("插件右键项应进入 NativeMenu 模型");
+            assert!(matches!(
+                plugin_item,
+                NativeMenuEntry::Item {
+                    disabled: false,
+                    checked: true,
+                    ..
+                }
+            ));
+            let tree = tree(Place::ToolwindowPopup, cx);
+            assert!(tree.iter().any(|node| matches!(
+                node,
+                Node::Item { id, checked: true, toggle: CommandToggle::Radio, .. }
+                    if id.as_str() == "Ui.ToolwindowCtx"
+            )));
+        });
+
+        cx.update_window(handle, |_, window, cx| {
+            cx.set_global(crate::dock::ToolwindowMenuAnchor { x: 120., y: 80. });
+            window.dispatch_action(
+                Box::new(crate::dock::OpenToolwindowMenu(crate::plugin::PanelName(
+                    "project",
+                ))),
+                cx,
+            );
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window.try_find("workspace-action-popup").is_some(),
+                "工具窗口菜单动作应打开根视图动作弹层"
+            );
+        })
+        .unwrap();
+        let _ = base;
     }
 }
