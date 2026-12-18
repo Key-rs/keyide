@@ -1,7 +1,7 @@
 # P8 主窗口 UI 逐像素补齐计划（对标 CLion 2026.3 Islands）
 
 日期：2026-12-17
-状态：P8.1、P8.3、P8.2、P8.4a、P8.4b、P8.4c、P8.5 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2 + P8.4a + P8.4b + P8.4c；gpui-kit 分支提交 `8c959574`，PR longbridge/gpui-kit#4852）；已知性能/局部空白问题留待后续专项处理，其余差异见 §4。
+状态：P8.1、P8.3、P8.2、P8.4a、P8.4b、P8.4c、P8.5 已完成（keyide 提交 `3bfdebd` + `24f489a` + P8.2 + P8.4a + P8.4b + P8.4c；PR longbridge/gpui-kit#4852 已合并为 main `6ae4b255`，本地 gpui-kit main 同步至 `f75c04d7`）；已知性能/局部空白问题留待后续专项处理，其余差异见 §4。
 
 ## 1. 对比取证
 
@@ -28,7 +28,7 @@
 - **终端面板**：`dock/terminal.rs` 改为 JetBrains Mono 13px、状态行 31 高 + `gray-50` 分隔、输出行 20 高、无边框输入行 + `cwd>` 提示，整行点击聚焦；保留 `terminal-status`/`terminal-output`/`terminal-input-row`/`terminal-stop` 测试 id 与全部行为。
 - **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全绿：**平台 151 + 根包 260 = 411 passed**；实机截图 `.scratch/p81c-main.png`（Islands 圆角/缝隙、chip 头、状态栏）、`.scratch/p81d-terminal.png`（终端）。
 
-## 2.1 P8.3 底栏跨列（提交 `24f489a` + gpui-kit `8c959574` / PR #4852）
+## 2.1 P8.3 底栏跨列（提交 `24f489a` + gpui-kit PR #4852，已合并 main `6ae4b255`）
 
 - **上游改动（gpui-kit，PR #4852）**：从 `origin/main`（`b5f92946`，2026-12-17）拉分支 `feat/dock-bottom-spans-sides`，在 `gpui-base` 的 `DockArea` 上新增默认关闭的运行时开关：
   - `bottom_dock_spans_sides(&self) -> bool`（默认 `false`）；
@@ -37,7 +37,7 @@
   - 附带 base 无头测试（默认/开启几何、开关还原、dump 不变；底栏 resize/关闭/重开）、Dock story "Bottom dock spans sides" 选项、EN/zh-CN 文档。
   - 上游验证：`fmt --all -- --check`、`clippy -p gpui-base --features test-support --lib -- -D warnings`、`cargo test -p gpui-base --features test-support --lib dock::` 188 passed、`cargo test -p gpui-component --features test-support --lib dock::` 59 passed、`cargo check -p gpui-component-story --lib`。
 - **keyide 接线**：`Workspace::new` 创建 `DockArea` 后调用 `dock_area.update(cx, |area, cx| area.set_bottom_dock_spans_sides(true, cx))`；`KeyideDock::render_dock` 原有左/右/底 4px 内缩自然让底栏横跨左右面板下方，左/右/中面板位于上方；新增 `src/workspace/tests.rs` 断言开关启用。
-- **依赖说明**：keyide 的 `../../gpui-kit` path 依赖当前指向分支提交 `8c959574`（PR #4852）；上游合并后 pin 到包含该提交的分支/版本号即可。
+- **依赖说明**：keyide 的 `../../gpui-kit` path 依赖指向本地 gpui-kit `main`（已同步至 `f75c04d7`，含 PR #4852 合并提交 `6ae4b255`）。
 - **验证**：keyide `fmt` / `clippy -D warnings` / `check` / `test` 全绿：**平台 151 + 根包 261 = 412 passed**；实机截图 `.scratch/p83-main.png`：底栏横跨 x41..1344（左中右面板下方），三块上方面板高度正常，底部圆角/4px 缝隙保留。
 
 ## 2.2 P8.2 纯视觉壳层补齐
@@ -106,7 +106,7 @@
 
 ## 2.10 撤回 gpui-kit PR #4856（2026-12-18 复核）
 
-评审要求真实 app 能观察到 `cx.notify()` 的一帧约束延迟才保留新的 1.0 公开 API。将 keyide `locator::reveal/hide` 的 `refresh_panels` 换回 `cx.notify()` 后全量测试通过，新增 `revealing_a_hidden_tool_window_repaints_in_the_same_frame` 验证隐藏/恢复 `structure` 拆分面板首帧即重绘出面板头，未复现可见空白或 split flicker；因此撤回 gpui-kit PR #4856 并把 `gpui-kit` 工作分支复位到 PR #4852 头 `8c959574`。门禁全绿 **平台 151 + 根包 286 = 437 passed**。
+评审要求真实 app 能观察到 `cx.notify()` 的一帧约束延迟才保留新的 1.0 公开 API。将 keyide `locator::reveal/hide` 的 `refresh_panels` 换回 `cx.notify()` 后全量测试通过，新增 `revealing_a_hidden_tool_window_repaints_in_the_same_frame` 验证隐藏/恢复 `structure` 拆分面板首帧即重绘出面板头，未复现可见空白或 split flicker；因此撤回 gpui-kit PR #4856 并把 `gpui-kit` 工作分支复位到 PR #4852 头 `8c959574`；随后 PR #4852 合入 main（`6ae4b255`），本地 gpui-kit main 已同步至 `f75c04d7`。门禁全绿 **平台 151 + 根包 286 = 437 passed**。
 
 
 ## 3. 验收口径
