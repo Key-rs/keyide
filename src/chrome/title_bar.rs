@@ -13,15 +13,12 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Styled as _, div,
+    AnyElement, App, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, div,
 };
 use keyide_ui::design::{TitleBarContent, current_ide_theme, current_title_bar_content};
 
-/// 点 ☰：展开/收起顶部菜单面板（由 `Workspace` 消费，改 `ExpandedMenu` 状态）。
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = chrome, no_json)]
-pub struct ToggleMainMenu;
+pub use keyide_ui::actions::builtin::ToggleMainMenu;
 
 /// 标题栏的三态。`project == None` 时强制按 [`TitleBarMode::Home`] 画。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,3 @@
-//! 测试相关产品动作（P6.1）：运行全部测试。
+//! 测试动作类型（F-4 起迁入 `keyide_ui::actions::builtin`；根包保留薄出口）。
 
-use gpui_kit::Action;
-
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = test, no_json)]
-pub struct RunTestsAction;
+pub use keyide_ui::actions::builtin::RunTestsAction;

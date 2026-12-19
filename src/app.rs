@@ -661,7 +661,8 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
         // 产品目录以声明式 DTO 注册（ActionContribution/ActionGroupContribution），
         // 与旧 catalog::entries()/top_level() 同源；动态窗口组仍由视图层现算。
         let core = PluginId("core");
-        for contribution in action::catalog::action_contributions() {
+        let catalog = profile.action_catalog_provider();
+        for contribution in catalog.action_contributions() {
             if let Err(error) = application.extensions().register(
                 &keyide_platform::ui::action::ACTION_EP,
                 core,
@@ -671,7 +672,7 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
                 crate::debug_log::error(format!("产品动作贡献登记失败: {error}"));
             }
         }
-        for contribution in action::catalog::group_contributions(Vec::new()) {
+        for contribution in catalog.group_contributions(Vec::new()) {
             if contribution.id.as_str() == "WindowMenu" {
                 continue;
             }

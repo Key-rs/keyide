@@ -8,8 +8,15 @@ use std::rc::Rc;
 use gpui_kit::{AnyWindowHandle, App, Window};
 use keyide_platform::application::{Application, Project};
 use keyide_platform::commands;
+use keyide_platform::language::TextRange;
+use keyide_platform::search::{SearchResponse, SearchScope};
+use keyide_platform::tasks::CancelToken;
+use keyide_platform::ui::data::{
+    APPLICATION, DataSink, PROJECT, READINESS, ReadinessInfo, SELECTED_PATH, SELECTION,
+};
 use keyide_platform::ui::host::{ActiveFileInfo, HostWindowId};
-use keyide_ui::host::{UiHost, WindowHost};
+use keyide_ui::context::UiContext;
+use keyide_ui::host::{ActionHost, UiHost, WindowHost};
 use keyide_ui::panels::PanelName;
 
 struct RootUiHost;
@@ -116,6 +123,151 @@ impl WindowHost for RootWindowHost {
 /// 安装根组合根 Host Services（bootstrap 阶段调用）。
 pub(crate) fn install(cx: &mut App) {
     keyide_ui::host::install_host_services(cx, Rc::new(RootUiHost));
+    keyide_ui::host::install_action_host(cx, Rc::new(RootActionHost));
+}
+
+struct RootActionHost;
+
+impl RootActionHost {
+    fn runtime(
+        cx: &App,
+        window: Option<AnyWindowHandle>,
+    ) -> Option<gpui_kit::Entity<crate::workspace_runtime::WorkspaceRuntime>> {
+        match window {
+            Some(window) => crate::workspace_runtime::runtime_for_handle(window, cx),
+            None => crate::workspace_runtime::current_runtime(cx),
+        }
+    }
+}
+
+impl ActionHost for RootActionHost {
+    fn application(&self, cx: &App, window: Option<AnyWindowHandle>) -> Option<Application> {
+        Self::runtime(cx, window)
+            .map(|runtime| runtime.read(cx).application())
+            .or_else(|| crate::kernel::application(cx).cloned())
+    }
+
+    fn project(&self, cx: &App, window: Option<AnyWindowHandle>) -> Option<Project> {
+        Self::runtime(cx, window)
+            .map(|runtime| runtime.read(cx).project())
+            .or_else(|| crate::kernel::project(cx).cloned())
+    }
+
+    fn context_data(&self, cx: &App, window: Option<AnyWindowHandle>, key: &str) -> Option<String> {
+        let editor = Self::runtime(cx, window)
+            .map(|runtime| runtime.read(cx).session.editor.clone())
+            .or_else(|| crate::workspace_session::editor(cx));
+        match key {
+            commands::DATA_SELECTED_PATH => editor.and_then(|editor| {
+                editor
+                    .read(cx)
+                    .active_tab()
+                    .map(|tab| tab.path().to_string_lossy().into_owned())
+            }),
+            commands::DATA_EDITOR_SELECTION | commands::DATA_SELECTED_TEXT => {
+                editor.and_then(|editor| {
+                    let session = editor.read(cx);
+                    let tab = session.active_tab()?;
+                    let selection = tab.editor().read(cx);
+                    let text = selection.selected_text().to_string();
+                    (!text.is_empty()).then_some(text)
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn ui_context(&self, cx: &App, window: Option<AnyWindowHandle>) -> UiContext {
+        let mut sink = DataSink::new();
+        if let Some(application) = self.application(cx, window) {
+            sink.put(APPLICATION, application);
+        }
+        if let Some(project) = self.project(cx, window) {
+            sink.put(PROJECT, project.clone());
+            sink.put(
+                READINESS,
+                ReadinessInfo::from_state(project.readiness().state()),
+            );
+        }
+        let editor = Self::runtime(cx, window)
+            .map(|runtime| runtime.read(cx).session.editor.clone())
+            .or_else(|| crate::workspace_session::editor(cx));
+        if let Some(editor) = editor {
+            let session = editor.read(cx);
+            if let Some(tab) = session.active_tab() {
+                sink.put(SELECTED_PATH, tab.path().to_path_buf());
+                let selection = tab.editor().read(cx).selected_text().to_string();
+                if !selection.is_empty() {
+                    sink.put(SELECTION, selection);
+                }
+            }
+        }
+        UiContext::from_snapshot(sink.into_snapshot(), 0)
+    }
+
+    fn log_error(&self, message: &str) {
+        crate::debug_log::error(message);
+    }
+
+    fn open_settings(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        page: Option<&str>,
+        query: Option<&str>,
+    ) {
+        crate::settings::open_at(window, cx, page, query);
+    }
+
+    fn open_file_at(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        path: &std::path::Path,
+        range: Option<TextRange>,
+    ) -> Result<(), String> {
+        let handle = window.window_handle();
+        let runtime = crate::workspace_runtime::runtime_for_handle(handle, cx)
+            .ok_or_else(|| "窗口工作区运行时未装配".to_string())?;
+        let project = runtime.read(cx).project();
+        let editor = runtime.read(cx).session.editor.clone();
+        let vfs = project.vfs().clone();
+        editor
+            .update(cx, |session, cx| {
+                session.jump_to_location(path, range, &vfs, window, cx)
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    fn search_everywhere(
+        &self,
+        cx: &App,
+        application: Application,
+        project: Project,
+        query: &str,
+        limit: usize,
+        cancel: &CancelToken,
+    ) -> Option<SearchResponse> {
+        let host = crate::search_everywhere::ProductSearchHost::for_project(
+            cx,
+            application,
+            Some(project.clone()),
+        );
+        Some(
+            project
+                .search()
+                .search_everywhere(query, &SearchScope::Project, limit, cancel, &host),
+        )
+    }
+
+    fn notify_warning(&self, window: &mut Window, cx: &mut App, message: &str) {
+        let _ = crate::notifications::warning(
+            window,
+            cx,
+            keyide_platform::notifications::WORKSPACE_GROUP,
+            message,
+        );
+    }
 }
 
 #[cfg(test)]

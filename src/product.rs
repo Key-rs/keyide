@@ -83,6 +83,17 @@ impl ProductProfile {
             keyide_product_idea::notification_groups()
         }
     }
+
+    /// 产品动作目录提供者（F-4）：IDEA 完整目录 / minimal 最小目录。
+    pub fn action_catalog_provider(
+        &self,
+    ) -> std::rc::Rc<dyn keyide_ui::actions::kernel::ActionCatalogProvider> {
+        if self.id == MINIMAL.id {
+            keyide_product_minimal::action_catalog::provider()
+        } else {
+            keyide_product_idea::action_catalog::provider()
+        }
+    }
 }
 
 /// 当前启动产品：环境变量 `KEYIDE_PRODUCT=minimal` 选第二产品，否则默认 IDEA。
@@ -106,6 +117,10 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
         cx,
         keyide_ui::host::ProductBrand::new(profile.id, profile.display_name, profile.home_title)
             .with_logo(profile.logo),
+    );
+    keyide_ui::actions::kernel::install_action_catalog_provider(
+        cx,
+        profile.action_catalog_provider(),
     );
     if profile.id == MINIMAL.id {
         keyide_ui::design::install_title_bar_content(

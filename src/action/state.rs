@@ -1,5 +1,6 @@
 //! 动作状态版本源（UIF-7 阶段 3z 起迁入 `keyide_ui::actions::state`；根包保留薄出口与集成测试）。
 
+#[allow(unused_imports)] // 根包过渡期薄出口
 pub use keyide_ui::actions::state::{ActionState, bump, install};
 
 #[cfg(test)]

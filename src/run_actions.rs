@@ -1,11 +1,3 @@
-//! 运行相关产品动作（P5）：标题栏绿色按钮与快捷键共用同一对动作。
+//! 运行动作类型（F-4 起迁入 `keyide_ui::actions::builtin`；根包保留薄出口）。
 
-use gpui_kit::Action;
-
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = run, no_json)]
-pub struct RunActiveConfigAction;
-
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = run, no_json)]
-pub struct StopActiveRunAction;
+pub use keyide_ui::actions::builtin::{RunActiveConfigAction, StopActiveRunAction};

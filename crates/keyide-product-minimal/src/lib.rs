@@ -3,6 +3,7 @@
 //!
 //! 依赖边界：正式依赖只允许 `keyide-ui` + `keyide-platform`；不直接依赖 `gpui-kit`/`gpui`。
 
+pub mod action_catalog;
 pub mod chrome;
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};

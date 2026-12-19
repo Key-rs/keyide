@@ -5,11 +5,21 @@
 //! `ActionGroupContribution` 声明组树；插件声明式动作/组与旧 `COMMAND_EP` 经
 //! `ingest_action_contributions`/`ingest_legacy_commands` 并入同一管理器。
 
+pub mod builtin;
+pub mod carrier;
 pub mod carriers;
+pub mod expanded_menu;
+pub mod kernel;
+pub mod keymap;
 pub mod legacy;
+pub mod palette;
+pub mod rules;
+pub mod search;
 pub mod show_diff;
 pub mod state;
+pub mod tree;
 pub mod update;
+pub mod views;
 
 pub use show_diff::ShowDiffAction;
 

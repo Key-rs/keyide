@@ -4,6 +4,7 @@
 //! 依赖边界：正式依赖只允许 `keyide-ui` + `keyide-platform`；不直接依赖 `gpui-kit`/`gpui`，
 //! 产品所需视图/接口由 `keyide-ui` 暴露（当前数据层不需要视图类型）。
 
+pub mod action_catalog;
 pub mod chrome;
 pub mod gradient;
 pub mod icon_table;

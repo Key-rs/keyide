@@ -9,8 +9,12 @@ use std::rc::Rc;
 
 use gpui_kit::{AnyWindowHandle, App, Global, Window};
 use keyide_platform::application::{Application, Project};
+use keyide_platform::language::TextRange;
+use keyide_platform::search::SearchResponse;
+use keyide_platform::tasks::CancelToken;
 use keyide_platform::ui::host::{ActiveFileInfo, HostWindowId};
 
+use crate::context::UiContext;
 use crate::panels::PanelName;
 
 /// 宿主层总入口：应用/工程/窗口上下文解析与日志。
@@ -67,6 +71,59 @@ pub fn host_window(cx: &App, window: AnyWindowHandle) -> Option<Rc<dyn WindowHos
 /// 当前窗口的宿主标识；无宿主/未解析窗口时返回 `None`。
 pub fn current_window_id(cx: &App, window: AnyWindowHandle) -> Option<HostWindowId> {
     host_window(cx, window).map(|host| host.window_id())
+}
+
+/// 动作系统宿主（F-4）：命令上下文数据、动作呈现上下文、插件命令/面板动作的宿主能力。
+/// 窗口相关方法显式接收 `Option<AnyWindowHandle>`；`None` 仅用于无窗口动作入口的过渡降级。
+pub trait ActionHost: 'static {
+    fn application(&self, cx: &App, window: Option<AnyWindowHandle>) -> Option<Application>;
+    fn project(&self, cx: &App, window: Option<AnyWindowHandle>) -> Option<Project>;
+    fn context_data(&self, cx: &App, window: Option<AnyWindowHandle>, key: &str) -> Option<String>;
+    fn ui_context(&self, cx: &App, window: Option<AnyWindowHandle>) -> UiContext;
+    fn log_error(&self, message: &str);
+    fn open_settings(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        page: Option<&str>,
+        query: Option<&str>,
+    );
+    fn open_file_at(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        path: &Path,
+        range: Option<TextRange>,
+    ) -> Result<(), String>;
+    fn search_everywhere(
+        &self,
+        cx: &App,
+        application: Application,
+        project: Project,
+        query: &str,
+        limit: usize,
+        cancel: &CancelToken,
+    ) -> Option<SearchResponse>;
+    fn notify_warning(&self, window: &mut Window, cx: &mut App, message: &str);
+    fn invoke_handler(&self, id: &str, window: &mut Window, cx: &mut App) -> bool {
+        let _ = (id, window, cx);
+        false
+    }
+}
+
+struct ActionHostState(Option<Rc<dyn ActionHost>>);
+
+impl Global for ActionHostState {}
+
+/// 安装动作宿主（组合根在 bootstrap 阶段调用；覆盖已有实现）。
+pub fn install_action_host(cx: &mut App, host: Rc<dyn ActionHost>) {
+    cx.set_global(ActionHostState(Some(host)));
+}
+
+/// 当前动作宿主；未安装返回 `None`（动作系统显式降级）。
+pub fn action_host(cx: &App) -> Option<Rc<dyn ActionHost>> {
+    cx.try_global::<ActionHostState>()
+        .and_then(|state| state.0.clone())
 }
 
 /// 产品品牌快照（品牌/logo/Home 标题由产品包提供，通用 UI 只读快照）。
@@ -276,6 +333,134 @@ mod tests {
         cx.read(|cx| {
             assert!(host_window(cx, window1).is_none());
             assert!(current_window_id(cx, window2).is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn action_host_missing_degrades_and_installed_host_isolates_windows(cx: &mut TestAppContext) {
+        use keyide_platform::ui::data::{DataSink, SELECTED_PATH};
+
+        struct FakeActionHost {
+            windows: std::collections::HashMap<u64, String>,
+        }
+
+        impl ActionHost for FakeActionHost {
+            fn application(&self, _: &App, _: Option<AnyWindowHandle>) -> Option<Application> {
+                None
+            }
+
+            fn project(&self, _: &App, _: Option<AnyWindowHandle>) -> Option<Project> {
+                None
+            }
+
+            fn context_data(
+                &self,
+                _: &App,
+                window: Option<AnyWindowHandle>,
+                key: &str,
+            ) -> Option<String> {
+                if key != keyide_platform::commands::DATA_SELECTED_PATH {
+                    return None;
+                }
+                let window = window?;
+                self.windows.get(&window.window_id().as_u64()).cloned()
+            }
+
+            fn ui_context(&self, _: &App, window: Option<AnyWindowHandle>) -> UiContext {
+                let mut sink = DataSink::new();
+                if let Some(path) = window
+                    .and_then(|window| self.windows.get(&window.window_id().as_u64()).cloned())
+                {
+                    sink.put(SELECTED_PATH, std::path::PathBuf::from(path));
+                }
+                UiContext::from_snapshot(sink.into_snapshot(), 0)
+            }
+
+            fn log_error(&self, _: &str) {}
+
+            fn open_settings(&self, _: &mut Window, _: &mut App, _: Option<&str>, _: Option<&str>) {
+            }
+
+            fn open_file_at(
+                &self,
+                _: &mut Window,
+                _: &mut App,
+                _: &Path,
+                _: Option<TextRange>,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+
+            fn search_everywhere(
+                &self,
+                _: &App,
+                _: Application,
+                _: Project,
+                _: &str,
+                _: usize,
+                _: &CancelToken,
+            ) -> Option<SearchResponse> {
+                None
+            }
+
+            fn notify_warning(&self, _: &mut Window, _: &mut App, _: &str) {}
+        }
+
+        cx.update(|cx| assert!(action_host(cx).is_none()));
+        let window1: AnyWindowHandle = cx
+            .open_window(size(px(320.), px(240.)), |window, cx| {
+                let view = cx.new(|_| EmptyView);
+                gpui_kit::base::Root::new(view, window, cx)
+            })
+            .into();
+        let window2: AnyWindowHandle = cx
+            .open_window(size(px(320.), px(240.)), |window, cx| {
+                let view = cx.new(|_| EmptyView);
+                gpui_kit::base::Root::new(view, window, cx)
+            })
+            .into();
+        let host = Rc::new(FakeActionHost {
+            windows: std::collections::HashMap::from([
+                (window1.window_id().as_u64(), "/tmp/one.rs".to_string()),
+                (window2.window_id().as_u64(), "/tmp/two.rs".to_string()),
+            ]),
+        });
+        cx.update(|cx| install_action_host(cx, host));
+        cx.read(|cx| {
+            let host = action_host(cx).expect("动作宿主");
+            assert_eq!(
+                host.context_data(
+                    cx,
+                    Some(window1),
+                    keyide_platform::commands::DATA_SELECTED_PATH
+                )
+                .as_deref(),
+                Some("/tmp/one.rs")
+            );
+            assert_eq!(
+                host.context_data(
+                    cx,
+                    Some(window2),
+                    keyide_platform::commands::DATA_SELECTED_PATH
+                )
+                .as_deref(),
+                Some("/tmp/two.rs")
+            );
+            let context1 = host.ui_context(cx, Some(window1));
+            assert_eq!(
+                context1
+                    .data(SELECTED_PATH)
+                    .map(|path| path.to_string_lossy().into_owned()),
+                Some("/tmp/one.rs".to_string())
+            );
+            let context2 = host.ui_context(cx, Some(window2));
+            assert_eq!(
+                context2
+                    .data(SELECTED_PATH)
+                    .map(|path| path.to_string_lossy().into_owned()),
+                Some("/tmp/two.rs".to_string())
+            );
+            assert!(host.ui_context(cx, None).data(SELECTED_PATH).is_none());
         });
     }
 

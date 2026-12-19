@@ -26,14 +26,11 @@ pub(crate) mod test_harness;
 pub mod tool_windows;
 pub mod tree;
 
-use gpui_kit::{Action, Global};
+use gpui_kit::Global;
 
-use crate::plugin::PanelName;
-
-/// 点工具窗口头 `⋮`：在当前指针位置打开该面板的 `Place::ToolwindowPopup` 菜单。
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = dock, no_json)]
-pub struct OpenToolwindowMenu(pub PanelName);
+pub use keyide_ui::actions::builtin::{
+    FocusToolWindow, HideToolWindow, OpenToolwindowMenu, ResetToolWindowLayoutAction,
+};
 
 /// `OpenToolwindowMenu` 的锚点（窗口逻辑坐标）：发出动作前由点击处写入。
 #[derive(Clone, Copy, Debug, Default)]
@@ -43,24 +40,6 @@ pub struct ToolwindowMenuAnchor {
 }
 
 impl Global for ToolwindowMenuAnchor {}
-
-/// 打开并聚焦某一块工具窗口面板；点的正是当前显示的那一块时收起所在侧栏。
-///
-/// 竖条按钮与 `alt-1` / `alt-7` / `alt-f12` 是同一个动作的两个入口，处理逻辑只写在
-/// `Workspace` 一处（CONVENTIONS.md §2）。面板身份按实时布局反查，见 [`locator`]。
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = dock, no_json)]
-pub struct FocusToolWindow(pub PanelName);
-
-/// 面板头 `−`：隐藏当前工具窗口，竖条按钮保留，再点竖条可恢复。
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = dock, no_json)]
-pub struct HideToolWindow(pub PanelName);
-
-/// 恢复默认工具窗口布局（窗口菜单/命令面板）。
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = dock, no_json)]
-pub struct ResetToolWindowLayoutAction;
 
 /// 用户点竖条按钮（或按快捷键）时应当发生的事。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
