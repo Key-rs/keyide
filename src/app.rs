@@ -506,6 +506,46 @@ fn finish_install(cx: &mut App) {
     keyide_ui::panels::install_panel_visibility_provider(cx, |cx, name| {
         crate::dock::tool_windows::is_visible(cx, name)
     });
+    keyide_ui::design::install_file_icon_provider(
+        cx,
+        std::sync::Arc::new(crate::dock::tree::file_icon_for_path),
+    );
+    keyide_ui::panels::install_panel_host(
+        cx,
+        keyide_ui::panels::PanelHostCallbacks {
+            open_file: std::rc::Rc::new(|path, window, cx| {
+                let Some(editor) = crate::workspace_session::editor(cx) else {
+                    return;
+                };
+                let Some(project) = crate::kernel::project(cx).cloned() else {
+                    return;
+                };
+                let vfs = project.vfs().clone();
+                editor.update(cx, |session, cx| {
+                    let _ = session.open_file(path, &vfs, window, cx);
+                });
+            }),
+            notify_info: std::rc::Rc::new(|window, cx, group, message| {
+                let _ = crate::notifications::info(window, cx, group, message);
+            }),
+            confirm: std::rc::Rc::new(
+                |cx, title, description, ok_label, cancel_label, destructive, on_confirm| {
+                    let request = keyide_platform::dialogs::DialogRequest::confirm(
+                        title,
+                        description,
+                        ok_label,
+                        cancel_label,
+                    );
+                    let request = if destructive {
+                        request.destructive()
+                    } else {
+                        request
+                    };
+                    let _ = crate::dialogs::open_confirm(cx, request, on_confirm);
+                },
+            ),
+        },
+    );
     panels::register(cx);
 
     // 动作表在注册表成形之后灌：窗口组那格的成员由面板注册表现算（spec §5.1）；

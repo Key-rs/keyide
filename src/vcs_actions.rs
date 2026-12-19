@@ -1,7 +1,3 @@
-//! VCS 相关产品动作（P5）：提交面板选中文件后请求显示 Diff 面板。
+//! VCS 相关产品动作（UIF-7 阶段 3k 起迁入 `keyide_ui::actions::ShowDiffAction`）。
 
-use gpui_kit::Action;
-
-#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
-#[action(namespace = vcs, no_json)]
-pub struct ShowDiffAction;
+pub use keyide_ui::actions::ShowDiffAction;

@@ -28,6 +28,25 @@ pub fn current_icon(cx: &App, key: &str) -> Arc<[u8]> {
         .unwrap_or_else(|| Arc::from(&b""[..]))
 }
 
+/// 文件图标解析回调（产品注入：按路径解析文件类型图标；未安装时回退 `unknown`）。
+pub type FileIconProvider = Arc<dyn Fn(&App, &std::path::Path) -> Arc<[u8]>>;
+
+struct FileIconProviderState(Option<FileIconProvider>);
+
+impl Global for FileIconProviderState {}
+
+/// 安装文件类型图标解析器。
+pub fn install_file_icon_provider(cx: &mut App, provider: FileIconProvider) {
+    cx.set_global(FileIconProviderState(Some(provider)));
+}
+
+/// 按路径解析当前主题下的文件图标；未安装 provider 时回退 `unknown`。
+pub fn current_file_icon(cx: &App, path: &std::path::Path) -> Arc<[u8]> {
+    cx.try_global::<FileIconProviderState>()
+        .and_then(|state| state.0.as_ref().map(|provider| provider(cx, path)))
+        .unwrap_or_else(|| current_icon(cx, "unknown"))
+}
+
 /// 逻辑图标路径 patcher（主题/图标包按 id 改写来源）。
 pub trait IconPathPatcher {
     fn patch(&self, id: &str, source: &IconSource, dark: bool) -> Option<IconSource>;

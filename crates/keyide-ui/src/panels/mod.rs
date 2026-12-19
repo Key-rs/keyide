@@ -56,6 +56,34 @@ struct PanelServices(RefCell<HashMap<TypeId, Box<dyn Any>>>);
 
 impl Global for PanelServices {}
 
+/// 打开文件回调（产品注入）。
+pub type OpenFileCallback = std::rc::Rc<dyn Fn(&std::path::Path, &mut Window, &mut App)>;
+/// 信息通知回调（产品注入）。
+pub type NotifyInfoCallback = std::rc::Rc<dyn Fn(&mut Window, &mut App, &str, String)>;
+/// 确认对话框回调（产品注入）。
+pub type ConfirmCallback =
+    std::rc::Rc<dyn Fn(&mut App, &str, &str, &str, &str, bool, Box<dyn FnOnce(&mut App)>)>;
+
+/// 面板宿主回调（产品注入：打开文件、通知、确认框等跨层能力，供插件/通用面板调用）。
+pub struct PanelHostCallbacks {
+    pub open_file: OpenFileCallback,
+    pub notify_info: NotifyInfoCallback,
+    pub confirm: ConfirmCallback,
+}
+
+struct PanelHostState(Option<std::rc::Rc<PanelHostCallbacks>>);
+
+impl Global for PanelHostState {}
+
+pub fn install_panel_host(cx: &mut App, callbacks: PanelHostCallbacks) {
+    cx.set_global(PanelHostState(Some(std::rc::Rc::new(callbacks))));
+}
+
+pub fn panel_host(cx: &App) -> Option<std::rc::Rc<PanelHostCallbacks>> {
+    cx.try_global::<PanelHostState>()
+        .and_then(|state| state.0.clone())
+}
+
 /// 注册当前窗口/会话的面板运行时服务（按类型取用；产品会话切换时覆盖）。
 pub fn register_panel_service<T: Clone + 'static>(cx: &mut App, value: T) {
     if cx.try_global::<PanelServices>().is_none() {

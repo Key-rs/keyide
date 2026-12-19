@@ -73,6 +73,28 @@ pub(crate) fn file_type_icon_for(cx: &App, file_type: &FileType) -> std::sync::A
     theme::icons::icon(cx, file_type_icon_key(file_type))
 }
 
+/// 按路径扩展名解析当前图标主题下的文件类型图标（供面板宿主注入文件图标 provider）。
+pub(crate) fn file_icon_for_path(cx: &App, path: &std::path::Path) -> std::sync::Arc<[u8]> {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    let file_type = match extension.as_deref() {
+        Some("rs") => FileType::new("rust"),
+        Some("c") => FileType::new("c"),
+        Some("cpp" | "cc" | "cxx") => FileType::new("cpp"),
+        Some("h" | "hpp" | "hh") => FileType::new("header"),
+        Some("json") => FileType::new("json"),
+        Some("md" | "markdown") => FileType::new("markdown"),
+        Some("toml") => FileType::new("toml"),
+        Some("yaml" | "yml") => FileType::new("yaml"),
+        Some("xml") => FileType::new("xml"),
+        Some("sh" | "bash" | "zsh") => FileType::new("shell"),
+        _ => FileType::unknown(),
+    };
+    file_type_icon_for(cx, &file_type)
+}
+
 #[cfg(test)]
 pub(crate) fn file_type_icon(file_type: &FileType) -> &'static [u8] {
     match file_type_icon_key(file_type) {

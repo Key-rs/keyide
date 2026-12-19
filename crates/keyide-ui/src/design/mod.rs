@@ -14,8 +14,9 @@ pub use editor_colors::{
     EditorColorsManager, EditorColorsScheme, TextAttributes, TextAttributesKey,
 };
 pub use icons::{
-    AllIcons, CurrentColorPatcher, IconLoader, IconPathPatcher, IconRegistry, SvgColorPatcher,
-    current_icon, install_current_icons,
+    AllIcons, CurrentColorPatcher, FileIconProvider, IconLoader, IconPathPatcher, IconRegistry,
+    SvgColorPatcher, current_file_icon, current_icon, install_current_icons,
+    install_file_icon_provider,
 };
 pub use metrics::{CurrentTheme, UiBorders, UiInsets, UiMetrics, UiScale, UiValue};
 pub use theme::{

@@ -19,9 +19,11 @@ use keyide_platform::vcs::{
 };
 use keyide_platform::vfs::LocalFileSystem;
 
+pub mod commit;
 pub mod diff;
 pub mod vcs;
 
+pub use commit::CommitPanel as CommitChangesPanel;
 pub use diff::DiffPanel;
 pub use vcs::*;
 
