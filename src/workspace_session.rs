@@ -53,6 +53,7 @@ pub fn install(cx: &mut App, session: WorkspaceSession) {
     keyide_ui::panels::register_panel_service(cx, session.notifications.clone());
     crate::targets_service::install(cx, session.import.clone(), session.build.clone());
     crate::console_services::install(cx, session.run.clone(), session.build.clone());
+    crate::editor_panel_services::install(cx, session.editor.clone());
     cx.set_global(session);
 }
 

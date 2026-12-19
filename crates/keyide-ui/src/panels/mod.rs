@@ -5,10 +5,14 @@
 
 pub mod console;
 pub mod notifications;
+pub mod problems;
+pub mod structure;
 pub mod terminal;
 
 pub use console::ConsolePanel;
 pub use notifications::NotificationsPanel;
+pub use problems::ProblemsPanel;
+pub use structure::StructurePanel;
 pub use terminal::TerminalPanel;
 
 use std::any::{Any, TypeId};

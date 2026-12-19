@@ -12,6 +12,7 @@ mod dialogs;
 mod diff;
 mod dock;
 mod editor_actions;
+mod editor_panel_services;
 mod editor_session;
 mod extension_host_runtime;
 mod file_tree;
