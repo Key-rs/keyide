@@ -5,6 +5,7 @@
 //! 产品所需视图/接口由 `keyide-ui` 暴露（当前数据层不需要视图类型）。
 
 pub mod gradient;
+pub mod language_pack;
 
 use keyide_platform::i18n::MessageBundle;
 use keyide_platform::ui::notifications::{NotificationDisplayType, NotificationGroupDescriptor};
