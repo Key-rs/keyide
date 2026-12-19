@@ -201,6 +201,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **2026-12-19 进度：UIF-7 阶段 1 已落地（提交 `5d3a033` 品牌统一、`4fbb3b8` 资产迁出、`caa9b26` 产品包骨架）**：全仓旧参考产品字样统一为 IDEA/idea（id `idea`/显示名 `IDEA`/主题 `IDEA Islands Dark/Light`/资产 `crates/keyide-product-idea/assets`）；新建 `crates/keyide-product-idea` 与 `crates/keyide-product-minimal`（正式依赖仅 `keyide-ui`+`keyide-platform`，不直接依赖 gpui-kit/gpui；`keyide-ui::kit` 统一暴露 gpui-kit 公开 API）；产品品牌/logo/内置主题 JSON/默认 `WorkbenchConfig`/欢迎屏 provider/通知分组数据迁入产品包，根 `src/product.rs` 委托产品包、`src/theme/loader.rs` 消费产品包主题常量；边界测试新增产品包依赖/无直接 gpui-kit 检查（7 项）。门禁全绿：根包 445 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-product-idea` 3、`keyide-product-minimal` 1、`keyide-ui` 77 = **936 passed**（5 ignored）。待续：产品专属面板/设置目录/动作目录/主题适配代码迁产品包、通用视图/面板实现迁 keyide-ui、根 `src/` 收口为启动/组合根与 minimal 独立验证。
 
+**2026-12-19 进度：UIF-7 阶段 2 已落地（提交 `f3f3715`）**：Git/CMake/Terminal/GitHub 拆为独立插件 crate（`keyide-plugin-{git,cmake,terminal,vcs-github}`，仅依赖 `keyide-platform`，后续迁 UI 时加 `keyide-ui`，不直接依赖 gpui-kit/gpui）；根 `src/plugins/{git,cmake,terminal,vcs_github}.rs` 保留薄 re-export；CMake 同步 gpui 集成测试留在根包 `src/plugins/cmake_sync_tests.rs`；边界测试扩展覆盖 4 个插件 crate。分类决策：设置目录/专属页/schema、菜单动作、快捷键、设置入口、默认布局、通用设置、通用面板（含 build/search）归通用内容；自定义主题（JSON/解析/渐变/图标资产）与语言包（i18n 内置文案 + language_pack）归产品专属；语言基础设施与非 UI 领域运行时归通用/产品核心。门禁全绿：根包 438 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 3、`keyide-product-minimal` 1、`keyide-ui` 77 = **936 passed**（5 ignored）；下一阶段：插件 UI 面板/通用设置菜单动作布局/主题语言包物理迁移与根 `src/` 收口。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。

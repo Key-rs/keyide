@@ -547,15 +547,23 @@ src/（根包 keyide）                    # 最终只剩 main.rs + app bootstra
 **目标**：完成物理分层：IDEA 产品资产/目录/专属页/面板进 `crates/keyide-product-idea`；通用面板/宿主已在 keyide-ui；根 `src/` 只做启动/组合根；`minimal` 证明复用。
 
 **改动面**
-- 新建 `crates/keyide-product-idea`：
-  - 品牌/产品信息（名称、logo、home title、欢迎屏/onboarding 内容、产品模式）；
-  - 主题值/图标包（IDEA ManyIslandsDark/Light 等主题 JSON 值、expui 图标/提取资产，按现有许可边界）；
-  - 默认布局 profile（IDEA 左/右/底主+split 组、权重、可见面板集合、migration version）；
-  - 动作/菜单目录数据 + 产品动作处理器（从 `src/action/catalog.rs`/`src/workspace.rs` `on_*` 迁入/注册）；
-  - 设置目录数据 + 产品专属设置页实现（从 `src/settings/*` 迁入）；
-  - 产品专属面板（Targets/Commit/Diff/LocalHistory/Database/Python/Rust 占位等）与产品面板工厂；
-  - 产品约定（`product_conventions.rs` UI 部分）、`WorkbenchConfig` 构造/产品 `SettingsDialogFactory`/`WelcomeScreenProvider` 覆盖（如需）。
-- `keyide-product-minimal`（或根内 minimal 包）：独立 `WorkbenchConfig`/主题/面板/设置页，复用 keyide-ui。
+- 新建 `crates/keyide-product-idea`（只保留产品专属内容，通用内容优先归 `keyide-ui`/`keyide-platform`）：
+  - 品牌/产品信息（名称、logo、home title、欢迎屏/onboarding 内容、通知分组数据）；
+  - 自定义主题/视觉资产：IDEA Islands Dark/Light 主题 JSON 值、主题 schema/解析/加载适配、渐变主题算法（`src/theme/gradient.rs`）、expui 图标主题/图标表/图标资产；
+  - 语言包：内置 i18n 消息包（`src/i18n.rs`）+ 内置语言支持包（`src/language_pack.rs`）；
+  - 尚未插件化的产品专属窗口/占位（Database/Python/Rust 占位、LocalHistory 窗口 UI 等；Commit/Diff 归 Git 插件，Targets 归 CMake 插件）；
+  - 产品插件清单（只决定加载哪些插件，不写死插件内部实现）。
+- 产品插件（独立 crate，均只依赖 `keyide-ui` + `keyide-platform`，不直接依赖 `gpui-kit`/`gpui`；视图/接口由 `keyide-ui` 暴露）：
+  - `keyide-plugin-git`：Git VCS 实现/差异内容来源/`diff` 描述符（后续 Commit/Diff 面板 UI 与 Git 动作迁入）；
+  - `keyide-plugin-cmake`：CMake 外部系统导入/`targets` 描述符（后续 Targets 面板 UI 迁入）；
+  - `keyide-plugin-terminal`：`terminal` 描述符（终端面板 UI 属通用面板，插件提供运行能力）；
+  - `keyide-plugin-vcs-github`：`pull-requests` 占位描述符（后续占位/PR UI 由插件贡献）。
+- 通用内容（先归 `keyide-ui`/`keyide-platform`，不迁产品包）：
+  - 通用面板：`editor`、`project`、`structure`、`run`、`debug`、`problems`、`notifications`、`terminal`、`build`、`search`；
+  - 设置全套：设置目录、专属设置页、设置 schema、设置入口菜单、设置窗口/树/搜索/会话（`keyide-ui::settings`）；
+  - 菜单/动作/快捷键/默认布局：动作目录、键位表、动作处理器、默认工具窗布局、通用面板工厂（`keyide-ui::actions`/`workbench`/`tool_windows`）；
+  - 通用主题系统/外观切换机制（`keyide-ui::design`）、通用约定/默认设置、非 UI 领域运行时与服务（语言基础设施等）。
+- `keyide-product-minimal`（或根内 minimal 包）：独立 `WorkbenchConfig`/主题/面板/设置页，复用 keyide-ui；不依赖 IDEA 包与 IDEA 插件。
 - 根 `src/`：
   - 保留 `main.rs`、`app.rs`（bootstrap/组合根：创建 `Application` + `GpuiRuntime`、安装平台服务、声明 EP、加载静态插件/运行时插件、选择产品包、构造 `WorkbenchConfig`、打开启动窗口）、`product.rs`（产品选择/描述符）；
   - 移除/退役 `workspace.rs` 通用 UI、`dock/`、`chrome/`、`action/`、`settings/`、`theme/` 的通用实现（过渡期兼容 re-export/适配器，最终删除）；产品专属模块归产品包/插件；
@@ -881,7 +889,24 @@ pub struct WorkbenchConfig {
   - 根包 `src/product.rs` 委托产品包提供品牌/logo/工作台配置/欢迎屏/通知分组；`src/theme/loader.rs` 消费产品包主题常量；产品 logo 与内置主题 JSON 迁入产品包 `assets/`。
   - 边界测试新增产品包依赖与源码边界检查（`keyide-ui` 边界测试 7 项）：产品包正式/开发依赖只允许 `keyide-ui`+`keyide-platform`、生产源码禁止 `gpui_kit`/`gpui`/`keyide::`；`keyide-ui`/`keyide-platform` 不得依赖产品包。
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 445 + 平台 407（5 ignored）+ 进程集成 3 + keyide-product-idea 3 + keyide-product-minimal 1 + keyide-ui 77 = 936 passed（5 ignored，0 failed）**；产品包独立测试、边界测试、现有主题/产品/最小产品/EP 集成测试保持。
-- 仍待推进（UIF-7 后续阶段）：产品专属面板（Targets/Commit/Diff/LocalHistory/Database/Python/Rust 占位等）与产品面板工厂迁 `keyide-product-idea`；设置目录数据/专属页实现与动作菜单目录/处理器迁产品包；通用面板与 `workspace`/`chrome`/`dock`/`settings`/`theme` 通用宿主/渲染迁 `keyide-ui`（产品包通过 `keyide_ui::kit`/暴露接口实现视图，不直接依赖 gpui-kit）；根 `src/` 收敛为启动/组合根并补根包源码边界白名单；`minimal` 独立验证不依赖 IDEA 包。
+- 仍待推进（UIF-7 后续阶段）：按确认后的分类继续迁移——设置目录/专属设置页/schema、菜单动作/快捷键/设置入口/默认布局迁 `keyide-ui`；Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`、Targets 面板迁 `keyide-plugin-cmake`、PR 占位 UI 迁 `keyide-plugin-vcs-github`、终端面板 UI 迁 `keyide-ui`（通用面板）；自定义主题/渐变/图标资产、语言包、剩余产品专属窗口迁 `keyide-product-idea`；通用面板与 `workspace`/`chrome`/`dock`/`settings`/`theme` 通用宿主/渲染迁 `keyide-ui`（产品包/插件通过 `keyide_ui::kit`/暴露接口实现视图，不直接依赖 gpui-kit）；根 `src/` 收敛为启动/组合根并补根包源码边界白名单；`minimal` 独立验证不依赖 IDEA 包。
+
+#### 2026-12-19 UIF-7 阶段 2：插件化拆分（Git / CMake / Terminal / GitHub）
+
+- 分类决策（用户确认）：
+  - **通用内容**：设置目录/专属设置页/设置 schema、菜单动作、快捷键、设置入口菜单、默认布局、通用设置与约定、通用面板（含 `build` 与 `search`）；通用主题系统与外观切换机制；语言基础设施（`src/language/*` 的 LSP/PSI/高亮等）；非 UI 领域运行时与服务。
+  - **产品专属内容**：品牌/logo/Home 标题/欢迎屏/onboarding/通知分组；自定义主题（IDEA Islands JSON、主题 schema/解析/加载、渐变主题、图标主题/图标资产）；语言包（`src/i18n.rs` 内置文案包 + `src/language_pack.rs` 内置语言支持包）；剩余产品专属窗口/占位；产品插件清单。
+  - **插件形式**：Git、CMake、Terminal、GitHub 都拆成独立插件 crate；插件只依赖 `keyide-ui` + `keyide-platform`，不直接依赖 `gpui-kit`/`gpui`；产品包只决定加载哪些插件，不写死插件内部实现。
+- 代码（提交 `f3f3715`）：
+  - 新建 `crates/keyide-plugin-git`（从 `src/plugins/git.rs` 迁入：Git VCS 实现/差异内容来源/`diff` 工具窗描述符）；
+  - 新建 `crates/keyide-plugin-cmake`（从 `src/plugins/cmake.rs` + `cmake/parser.rs` + `cmake/parser/lexer.rs` + `cmake/tests.rs` 迁入；CMake 同步服务的 gpui 集成测试留在根包 `src/plugins/cmake_sync_tests.rs`）；
+  - 新建 `crates/keyide-plugin-terminal`（从 `src/plugins/terminal.rs` 迁入）；
+  - 新建 `crates/keyide-plugin-vcs-github`（从 `src/plugins/vcs_github.rs` 迁入）；
+  - 根包 `src/plugins/{git,cmake,terminal,vcs_github}.rs` 改为薄 re-export 兼容入口；workspace members/default-members 与根 Cargo 依赖加入 4 个插件 crate；
+  - `keyide-ui` 边界测试扩为扫描产品包 + 4 个插件 crate：正式/开发依赖只允许 `keyide-ui`/`keyide-platform`（不直接依赖 `gpui-kit`/`gpui`）、生产源码禁止 `gpui_kit`/`gpui`/`keyide::`；当前插件 crate 暂只依赖 `keyide-platform`（迁入 UI 面板时再加 `keyide-ui`，走 `keyide_ui::kit`/暴露接口）。
+  - 临时偏差：插件图标 `include_bytes!` 暂指向根包 `src/assets/icons/`（待图标包整体迁入产品包后改为插件/产品资产）。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 438 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 3 + keyide-product-minimal 1 + keyide-ui 77 = 936 passed（5 ignored，0 failed）**（CMake 7 项测试从根包迁到插件 crate，总数不变；Git 相关测试仍在根包 `src/vcs/tests.rs` 通过 re-export 消费插件实现）。
+- 下一步（UIF-7 阶段 3）：Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`、Targets 面板迁 `keyide-plugin-cmake`、PR 占位 UI 迁 `keyide-plugin-vcs-github`、终端面板 UI 迁 `keyide-ui`；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；自定义主题/渐变/图标资产与语言包迁 `keyide-product-idea`；根 `src/` 收口与 minimal 独立验证。
 
 ### 10.2 gpui 例外登记表（模板）
 
