@@ -9,9 +9,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use gpui_kit::component::highlighter::{
-    Diagnostic as EditorDiagnostic, DiagnosticSeverity as EditorDiagnosticSeverity,
-};
+use gpui_kit::component::highlighter::Diagnostic as EditorDiagnostic;
 use gpui_kit::component::input::{
     CodeActionProvider, CompletionProvider, DefinitionProvider,
     DocumentRangeSemanticTokensProvider, EditorState, HoverProvider, InlayHintProvider, Rope,
@@ -19,7 +17,7 @@ use gpui_kit::component::input::{
 use gpui_kit::{App, AppContext, Entity, Task, WeakEntity, Window};
 use keyide_platform::language::{
     CodeAction as PlatformCodeAction, CompletionContext, CompletionItem, CompletionKind,
-    Diagnostic as PlatformDiagnostic, DiagnosticSeverity, InlayHint as PlatformInlayHint,
+    Diagnostic as PlatformDiagnostic, InlayHint as PlatformInlayHint,
     InlayHintKind as PlatformInlayHintKind, LanguageService, LineColumn, PsiService, SemanticToken,
     SemanticTokensLegend, TextRange,
 };
@@ -564,39 +562,9 @@ fn handle_show_document(
 }
 
 /// 把平台中性诊断换算成 gpui-kit `DiagnosticSet` 能接受的条目：
-/// 平台列号是 UTF-16 单元，gpui-kit/Rope 的位置列是 Unicode 标量列，这里做一次换算。
+/// 把平台诊断快照转成 gpui-kit `DiagnosticSet` 能接收的条目（委托通用编辑器层）。
 pub fn editor_diagnostics(text: &str, diagnostics: &[PlatformDiagnostic]) -> Vec<EditorDiagnostic> {
-    diagnostics
-        .iter()
-        .map(|diagnostic| {
-            let start = lsp::Position {
-                line: diagnostic.range.start.line,
-                character: crate::language::line_column_to_char_column(
-                    text,
-                    diagnostic.range.start,
-                ),
-            };
-            let end = lsp::Position {
-                line: diagnostic.range.end.line,
-                character: crate::language::line_column_to_char_column(text, diagnostic.range.end),
-            };
-            let severity = match diagnostic.severity {
-                DiagnosticSeverity::Error => EditorDiagnosticSeverity::Error,
-                DiagnosticSeverity::Warning => EditorDiagnosticSeverity::Warning,
-                DiagnosticSeverity::Information => EditorDiagnosticSeverity::Info,
-                DiagnosticSeverity::Hint => EditorDiagnosticSeverity::Hint,
-            };
-            let mut entry = EditorDiagnostic::new(start..end, diagnostic.message.clone())
-                .with_severity(severity);
-            if let Some(source) = &diagnostic.source {
-                entry = entry.with_source(source.clone());
-            }
-            if let Some(code) = &diagnostic.code {
-                entry = entry.with_code(code.clone());
-            }
-            entry
-        })
-        .collect()
+    keyide_ui::editor::highlighter::editor_diagnostics(text, diagnostics)
 }
 
 /// 把一个编辑器接上 LSP 的补全/hover/定义 provider 与跨文件 `showDocument` 跳转。

@@ -1,6 +1,7 @@
 //! 编辑区框架（UIF-4）：`FileEditorManagerImpl` / `FileEditor` / `TextEditor` /
 //! `FileEditorProvider` / `EditorNotificationProvider` / 标签分屏模型 / 编辑器模型适配。
 
+pub mod highlighter;
 pub mod manager;
 pub mod models;
 pub mod tabs;
