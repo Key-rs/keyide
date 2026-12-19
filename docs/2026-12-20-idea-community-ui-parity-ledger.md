@@ -1,5 +1,9 @@
 # IDEA Community 可见 UI 1:1 对齐总账（2026-12-20）
 
+> **检查点（2026-12-20）**：`HEAD=a3d1f24`（代码；文档同步提交随后）｜已完成=F-8.1(`3de077d`)、F-8.2(`f254d3c`)、F-9(`4ee58a7`)、F-10.1(`a3d1f24`，部分完成)｜下一入口=**F-10 剩余根 `src/` 最终收口与边界白名单升级**（阶段 A 尚未完全收口，阶段 B 暂不启动）｜未完成/阻塞=F-10 剩余项（根 `host.rs`/`appearance.rs`/`i18n.rs`/`theme/`/`workspace_policy.rs`/`settings_schema.rs`/`product_conventions.rs`/`settings_pages.rs`/`local_history.rs`/`language_pack.rs`/`language/{mod,runtime}.rs` 等产品/组合适配与 `action/`/`dock/`/`chrome/`/`settings/` 等薄 re-export/集成测试入口尚未最终迁出；根白名单未到最终 4 项）；阶段 B 全部条目维持基线状态（尚未有阶段 B 生产改动与新的 `.scratch/ui-parity/` 截图证据）。测试基线 984 passed / 5 ignored / 0 failed。
+>
+> 阶段 A 说明：总账条目状态未变；阶段 B 从第一条“未开始/进行中”的 P0 项（`IDEA-THM-04` → `IDEA-SHELL-01`）继续，但须等待 F-10 完全收口。
+
 > 基线：IntelliJ IDEA Community 2026.3 / Islands 外观（仓库既定参考产品基线）。  
 > 原则：仅做**可见外观 + 基础交互**对齐；不改编辑器文本渲染内核、补全/重命名内部、LSP/PSI/调试器/DAP/Diff 算法、VCS/Git/CMake/构建逻辑、索引/搜索后端、Extension Host/进程协议、各语言/领域运行时内部。P2 深耦合项仅做外层适配/空态/禁用态并在本账登记。  
 > 参考源：`D:\Users\ASUS\ZCodeProject\_ref\intellij-community`（Apache-2.0，仅参考/登记，不复制闭源/Ultimate 资产）；`D:\Users\ASUS\ZCodeProject\gpui-kit`（Apache-2.0）。  

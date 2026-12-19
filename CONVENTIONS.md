@@ -99,6 +99,7 @@ crates/keyide-ui/src/（INF-P1.5c 起；UIF-0 起为 IntelliJ 式 UI 框架层�
   ├─ search.rs       Search Everywhere 内置类别（Actions/Files/Symbols/Text/Settings）与 ProductSearchHost
   ├─ host 应用全局：install_application/current_application/host_application/log_warn/log_error；host 缺失显式降级，不 panic
   ├─ language.rs    F-9 通用语言查询辅助：registry/file_types/descriptor_for_path/initial_snapshot 与位置换算/预算重导出（语法引擎不可用/失败降级空快照并告警）
+  ├─ panels/{console_service,targets_service,editor_services,debug_service}.rs F-10.1 承接原根包 Run/Build 控制台、Targets、Problems/Structure、Debug 面板数据投影服务（只依赖通用运行时实体与 PanelDataSignal）
   ├─ data/mod.rs     UIF-1：SimpleDataContext/CustomizedDataContext/DataManager（provider 后写覆盖；UiDataRule 规则非递归且不覆盖已有数据）
   ├─ context/mod.rs  UIF-1：UiContext（不可变 DataSnapshot + revision + 定制上下文）与 UiContextAssembler
   ├─ actions/        UIF-1：mod.rs（ActionRegistration/ActionManagerImpl/ActionToolbarImpl/ActionPopupMenuImpl/ActionPromoterImpl/MenuModel/ToolbarModel/组树与 add-to-group/readiness 门禁/ingest 新 DTO 与旧 COMMAND_EP）、update.rs（ActionUpdateSession 后台更新/代际丢弃/取消 + SendDataContext）、legacy.rs（LegacyCommandAction/DeclarativeAction）、carriers/{mod,menu_bar,popup}.rs（gpui-kit 菜单/弹出项投影）

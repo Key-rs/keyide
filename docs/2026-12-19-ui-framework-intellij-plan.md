@@ -1150,6 +1150,13 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 311 + `keyide-language-pack-core` 21 + 平台 423（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 150 = 983 passed**（5 ignored，0 failed）；新增核心语言包回滚/装配 1 项与平台语言包核心边界门禁 1 项；既有 PSI/PSI-2/PSI-3/PSI-4/语法/provider/索引/重命名/诊断测试随迁移保留。
 - 下片入口：F-10 产品占位（Database/Python/Rust）与最终根收口；阶段 B 总账 `IDEA-THM-04` → `IDEA-SHELL-01`。
 
+#### 2026-12-20 UI 地基 F-10.1：产品占位/面板投影/设置入口菜单外置（进行中，`a3d1f24`）
+
+- 产品占位外置：`keyide_product_idea::placeholders` 提供 `database`/`python-console`/`rust` 描述符（产品文案/图标资产）与占位面板工厂，组合根在插件装载后以 `idea.placeholders` 注册；`PlatformPlugin` 移除这三项并删除重复图标资产；`plugins::register_panel_factories` 按 IDEA 产品注册占位工厂；`full_registry` 夹具同步。
+- 投影服务迁移：`keyide_ui::panels::{console_service,targets_service,editor_services,debug_service}` 承接通用面板数据投影；`keyide_product_idea::tree_panel` 承接项目树图标键/颜色/文件图标；`keyide_product_idea::settings_entry_menu` 承接设置入口菜单产品数据/路由；根 `console_services.rs`/`targets_service.rs`/`editor_panel_services.rs`/`debug_panel_service.rs`/`tree_panel_service.rs` 与 `settings_entry_menu/view.rs` 删除，`workspace_session.rs` 仅薄装配，`dock/tree.rs` 与 `host.rs` 直连产品包。
+- 验证：全量门禁全绿；**根包 311 + `keyide-language-pack-core` 21 + 平台 423（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 64 + `keyide-product-minimal` 5 + `keyide-ui` 150 = 984 passed**（5 ignored，0 failed）；新增产品占位单测 1 项；面板归属/竖条顺序/树面板图标/设置入口菜单/最小产品等既有测试保持。
+- 未完成：根 `src/` 最终白名单收口（剩余产品/组合适配及薄 re-export/集成测试入口）、最终边界断言升级；阶段 B 待 F-10 收口后启动。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

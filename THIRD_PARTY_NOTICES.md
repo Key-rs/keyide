@@ -51,6 +51,16 @@ license texts are distributed with their crates.
   Application/Project/Window/DataContext service-boundary model; no JVM source
   file was copied verbatim in F-1. Future adapted files will be listed here.
 
+## UI foundation slices (F-10.1, 2026-12-20)
+
+F-10.1 moved existing keyide product placeholder descriptors/factories into
+`keyide-product-idea` (`placeholders.rs`) using the product package's already
+present extracted SVG assets (`database_dark.svg`,
+`pythonConsoleToolWindow@20x20_dark.svg`, `rust@20x20_dark.svg`), moved the
+tree-panel icon projection into `keyide-product-idea::tree_panel`, and moved
+generic panel data services into `keyide-ui::panels`; no new third-party source
+or asset was introduced.
+
 ## UI foundation slices (F-9, 2026-12-20)
 
 F-9 moved the existing keyide Tree-sitter/PSI/Markdown language pack and
