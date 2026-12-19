@@ -78,6 +78,139 @@ fn hsla(color: UiColor) -> Hsla {
     color.hsla()
 }
 
+/// 全局组件状态矩阵（IDEA-THM-04）：所有控件共用同一组可见语义状态。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UiState {
+    #[default]
+    Default,
+    Hover,
+    Active,
+    Focus,
+    Disabled,
+    Selected,
+    Loading,
+    Empty,
+    Error,
+}
+
+impl UiState {
+    pub const ALL: [UiState; 9] = [
+        UiState::Default,
+        UiState::Hover,
+        UiState::Active,
+        UiState::Focus,
+        UiState::Disabled,
+        UiState::Selected,
+        UiState::Loading,
+        UiState::Empty,
+        UiState::Error,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UiState::Default => "default",
+            UiState::Hover => "hover",
+            UiState::Active => "active",
+            UiState::Focus => "focus",
+            UiState::Disabled => "disabled",
+            UiState::Selected => "selected",
+            UiState::Loading => "loading",
+            UiState::Empty => "empty",
+            UiState::Error => "error",
+        }
+    }
+}
+
+/// 解析后的状态令牌：背景/前景/描边/不透明度与交互语义。
+#[derive(Clone, Debug, PartialEq)]
+pub struct UiStateStyle {
+    pub background: UiColor,
+    pub foreground: UiColor,
+    pub border: UiColor,
+    pub opacity: f32,
+    pub interactive: bool,
+    pub shows_progress: bool,
+}
+
+impl UiComponentStyle {
+    /// 把全局状态矩阵映射到颜色/不透明度（只使用组件样式令牌，不硬编码色值）。
+    pub fn resolve_state(&self, state: UiState) -> UiStateStyle {
+        let base = UiStateStyle {
+            background: self.input_background,
+            foreground: self.text,
+            border: self.border,
+            opacity: 1.0,
+            interactive: true,
+            shows_progress: false,
+        };
+        match state {
+            UiState::Default => base,
+            UiState::Hover => UiStateStyle {
+                background: self.hover,
+                ..base
+            },
+            UiState::Active => UiStateStyle {
+                background: self.pressed,
+                border: self.accent,
+                ..base
+            },
+            UiState::Focus => UiStateStyle {
+                border: self.accent,
+                ..base
+            },
+            UiState::Disabled => UiStateStyle {
+                background: self.panel_background,
+                foreground: self.text_muted,
+                opacity: 0.55,
+                interactive: false,
+                ..base
+            },
+            UiState::Selected => UiStateStyle {
+                background: self.selected_background,
+                border: self.accent,
+                ..base
+            },
+            UiState::Loading => UiStateStyle {
+                foreground: self.text_muted,
+                opacity: 0.8,
+                interactive: false,
+                shows_progress: true,
+                ..base
+            },
+            UiState::Empty => UiStateStyle {
+                background: self.background,
+                foreground: self.text_muted,
+                interactive: false,
+                ..base
+            },
+            UiState::Error => UiStateStyle {
+                foreground: self.error,
+                border: self.error,
+                ..base
+            },
+        }
+    }
+
+    /// 组合基础状态与 disabled/selected 布尔：disabled 优先，其次显式状态，最后 selected。
+    pub fn resolve_component_state(
+        &self,
+        state: UiState,
+        disabled: bool,
+        selected: bool,
+    ) -> UiStateStyle {
+        let effective = if disabled || state == UiState::Disabled {
+            UiState::Disabled
+        } else if state != UiState::Default {
+            state
+        } else if selected {
+            UiState::Selected
+        } else {
+            UiState::Default
+        };
+        self.resolve_state(effective)
+    }
+}
+
 /// 点击回调（组件不绑定具体产品 Entity，由调用方注入）。
 pub type UiClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -154,7 +287,7 @@ impl SearchTextField {
     }
 }
 
-/// 按钮（薄封装：统一高度/圆角/边框/选中/禁用/无障碍/测试 id）。
+/// 按钮（薄封装：统一高度/圆角/边框/选中/禁用/状态矩阵/无障碍/测试 id）。
 #[derive(Clone)]
 pub struct UiButton {
     pub id: String,
@@ -163,6 +296,7 @@ pub struct UiButton {
     pub test_support: bool,
     pub selected: bool,
     pub disabled: bool,
+    pub state: UiState,
     pub style: UiComponentStyle,
     pub on_click: Option<UiClickHandler>,
 }
@@ -176,9 +310,20 @@ impl UiButton {
             test_support: false,
             selected: false,
             disabled: false,
+            state: UiState::Default,
             style,
             on_click: None,
         }
+    }
+
+    pub fn state(mut self, state: UiState) -> Self {
+        self.state = state;
+        self
+    }
+
+    pub fn resolved_state_style(&self) -> UiStateStyle {
+        self.style
+            .resolve_component_state(self.state, self.disabled, self.selected)
     }
 
     pub fn aria_label(mut self, label: impl Into<String>) -> Self {
@@ -211,6 +356,9 @@ impl UiButton {
 
     pub fn render(&self) -> AnyElement {
         let style = &self.style;
+        let tokens = self.resolved_state_style();
+        let hover = hsla(style.hover);
+        let pressed = hsla(style.pressed);
         let mut element = div()
             .id(SharedString::from(self.id.clone()))
             .aria_label(
@@ -223,28 +371,24 @@ impl UiButton {
             .flex()
             .items_center()
             .justify_center()
+            .gap(px(4.0))
             .rounded(px(style.radius))
             .border_1()
-            .border_color(hsla(if self.selected {
-                style.accent
-            } else {
-                style.border
-            }))
-            .bg(hsla(if self.selected {
-                style.selected_background
-            } else {
-                style.input_background
-            }))
+            .border_color(hsla(tokens.border))
+            .bg(hsla(tokens.background))
             .text_size(px(style.small_font_size))
-            .text_color(hsla(if self.disabled {
-                style.text_muted
-            } else {
-                style.text
-            }))
+            .text_color(hsla(tokens.foreground))
+            .when(tokens.opacity < 1.0, |this| this.opacity(tokens.opacity))
+            .when(tokens.shows_progress, |this| {
+                this.child(div().size(px(6.0)).rounded(px(3.0)).bg(hsla(style.accent)))
+            })
             .child(self.label.clone())
             .test_support();
-        if !self.disabled {
-            element = element.cursor_pointer();
+        if tokens.interactive {
+            element = element
+                .cursor_pointer()
+                .hover(move |this| this.bg(hover))
+                .active(move |this| this.bg(pressed));
             if let Some(handler) = &self.on_click {
                 let handler = Rc::clone(handler);
                 element = element.on_click(move |event, window, cx| handler(event, window, cx));
@@ -262,6 +406,7 @@ pub struct UiCheckBox {
     pub aria_label: Option<String>,
     pub checked: bool,
     pub disabled: bool,
+    pub state: UiState,
     pub style: UiComponentStyle,
     pub on_toggle: Option<UiClickHandler>,
 }
@@ -279,9 +424,20 @@ impl UiCheckBox {
             aria_label: None,
             checked,
             disabled: false,
+            state: UiState::Default,
             style,
             on_toggle: None,
         }
+    }
+
+    pub fn state(mut self, state: UiState) -> Self {
+        self.state = state;
+        self
+    }
+
+    pub fn resolved_state_style(&self) -> UiStateStyle {
+        self.style
+            .resolve_component_state(self.state, self.disabled, self.checked)
     }
 
     pub fn aria_label(mut self, label: impl Into<String>) -> Self {
@@ -304,6 +460,9 @@ impl UiCheckBox {
 
     pub fn render(&self) -> AnyElement {
         let style = &self.style;
+        let tokens = self.resolved_state_style();
+        let hover = hsla(style.hover);
+        let pressed = hsla(style.pressed);
         let mut element = div()
             .id(SharedString::from(self.id.clone()))
             .aria_label(
@@ -319,21 +478,17 @@ impl UiCheckBox {
             .justify_center()
             .rounded(px(style.radius))
             .border_1()
-            .border_color(hsla(if self.checked {
-                style.accent
-            } else {
-                style.border
-            }))
-            .bg(hsla(if self.checked {
-                style.content_background
-            } else {
-                style.input_background
-            }))
+            .border_color(hsla(tokens.border))
+            .bg(hsla(tokens.background))
             .text_size(px(style.small_font_size))
-            .text_color(hsla(style.text))
+            .text_color(hsla(tokens.foreground))
+            .when(tokens.opacity < 1.0, |this| this.opacity(tokens.opacity))
             .child(self.label.clone());
-        if !self.disabled {
-            element = element.cursor_pointer();
+        if tokens.interactive {
+            element = element
+                .cursor_pointer()
+                .hover(move |this| this.bg(hover))
+                .active(move |this| this.bg(pressed));
             if let Some(handler) = &self.on_toggle {
                 let handler = Rc::clone(handler);
                 element = element.on_click(move |event, window, cx| handler(event, window, cx));
@@ -350,6 +505,7 @@ pub struct UiRadio {
     pub label: String,
     pub selected: bool,
     pub disabled: bool,
+    pub state: UiState,
     pub style: UiComponentStyle,
     pub on_select: Option<UiClickHandler>,
 }
@@ -366,9 +522,25 @@ impl UiRadio {
             label: label.into(),
             selected,
             disabled: false,
+            state: UiState::Default,
             style,
             on_select: None,
         }
+    }
+
+    pub fn state(mut self, state: UiState) -> Self {
+        self.state = state;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn resolved_state_style(&self) -> UiStateStyle {
+        self.style
+            .resolve_component_state(self.state, self.disabled, self.selected)
     }
 
     pub fn on_select(
@@ -381,6 +553,9 @@ impl UiRadio {
 
     pub fn render(&self) -> AnyElement {
         let style = &self.style;
+        let tokens = self.resolved_state_style();
+        let hover = hsla(style.hover);
+        let pressed = hsla(style.pressed);
         let mut element = div()
             .id(SharedString::from(self.id.clone()))
             .aria_label(self.label.clone())
@@ -392,18 +567,11 @@ impl UiRadio {
             .gap(px(6.0))
             .rounded(px(style.radius))
             .border_1()
-            .border_color(hsla(if self.selected {
-                style.accent
-            } else {
-                style.border
-            }))
-            .bg(hsla(if self.selected {
-                style.selected_background
-            } else {
-                style.input_background
-            }))
+            .border_color(hsla(tokens.border))
+            .bg(hsla(tokens.background))
             .text_size(px(style.small_font_size))
-            .text_color(hsla(style.text))
+            .text_color(hsla(tokens.foreground))
+            .when(tokens.opacity < 1.0, |this| this.opacity(tokens.opacity))
             .child(
                 div()
                     .size(px(12.0))
@@ -417,8 +585,11 @@ impl UiRadio {
                     .when(self.selected, |this| this.bg(hsla(style.accent))),
             )
             .child(self.label.clone());
-        if !self.disabled {
-            element = element.cursor_pointer();
+        if tokens.interactive {
+            element = element
+                .cursor_pointer()
+                .hover(move |this| this.bg(hover))
+                .active(move |this| this.bg(pressed));
             if let Some(handler) = &self.on_select {
                 let handler = Rc::clone(handler);
                 element = element.on_click(move |event, window, cx| handler(event, window, cx));
@@ -647,6 +818,7 @@ impl UiEmptyState {
 
     pub fn render(&self) -> AnyElement {
         let style = &self.style;
+        let tokens = style.resolve_state(UiState::Empty);
         let mut element = div()
             .flex()
             .flex_col()
@@ -654,8 +826,10 @@ impl UiEmptyState {
             .justify_center()
             .gap_1()
             .p_6()
+            .rounded(px(style.radius))
+            .bg(hsla(tokens.background))
             .text_size(px(style.small_font_size))
-            .text_color(hsla(style.text_muted))
+            .text_color(hsla(tokens.foreground))
             .child(self.title.clone());
         if let Some(description) = &self.description {
             element = element.child(description.clone());
@@ -664,11 +838,12 @@ impl UiEmptyState {
     }
 }
 
-/// 进度显示（0..=1）。
+/// 进度显示（0..=1；loading/error 状态由状态矩阵着色）。
 #[derive(Clone)]
 pub struct UiProgress {
     pub value: f32,
     pub label: Option<String>,
+    pub state: UiState,
     pub style: UiComponentStyle,
 }
 
@@ -677,6 +852,7 @@ impl UiProgress {
         Self {
             value: value.clamp(0.0, 1.0),
             label: None,
+            state: UiState::Loading,
             style,
         }
     }
@@ -686,8 +862,19 @@ impl UiProgress {
         self
     }
 
+    pub fn state(mut self, state: UiState) -> Self {
+        self.state = state;
+        self
+    }
+
     pub fn render(&self) -> AnyElement {
         let style = &self.style;
+        let tokens = style.resolve_state(self.state);
+        let fill = if self.state == UiState::Error {
+            style.error
+        } else {
+            style.accent
+        };
         let mut element = div().flex().flex_col().gap_1().w_full().child(
             div()
                 .h(px(4.0))
@@ -699,14 +886,14 @@ impl UiProgress {
                         .h_full()
                         .w(relative(self.value))
                         .rounded(px(2.0))
-                        .bg(hsla(style.accent)),
+                        .bg(hsla(fill)),
                 ),
         );
         if let Some(label) = &self.label {
             element = element.child(
                 div()
                     .text_size(px(style.small_font_size))
-                    .text_color(hsla(style.text_muted))
+                    .text_color(hsla(tokens.foreground))
                     .child(label.clone()),
             );
         }
@@ -901,6 +1088,9 @@ impl UiList {
         for (index, item) in self.items.iter().enumerate() {
             let style = &self.style;
             let selected = self.selected == Some(index);
+            let tokens = style.resolve_component_state(UiState::Default, false, selected);
+            let hover = hsla(style.hover);
+            let pressed = hsla(style.pressed);
             let mut row = div()
                 .id(SharedString::from(format!("{}-{index}", self.id_prefix)))
                 .aria_label(item.clone())
@@ -911,8 +1101,10 @@ impl UiList {
                 .items_center()
                 .rounded(px(style.radius))
                 .text_size(px(style.small_font_size))
-                .text_color(hsla(style.text))
-                .when(selected, |this| this.bg(hsla(style.selected_background)))
+                .text_color(hsla(tokens.foreground))
+                .bg(hsla(tokens.background))
+                .hover(move |this| this.bg(hover))
+                .active(move |this| this.bg(pressed))
                 .child(item.clone());
             if let Some(handler) = &self.on_select {
                 let handler = Rc::clone(handler);
@@ -1107,6 +1299,7 @@ pub struct UiIconButton {
     pub icon: String,
     pub aria_label: String,
     pub disabled: bool,
+    pub state: UiState,
     pub style: UiComponentStyle,
     pub on_click: Option<UiClickHandler>,
 }
@@ -1123,9 +1316,25 @@ impl UiIconButton {
             icon: icon.into(),
             aria_label: aria_label.into(),
             disabled: false,
+            state: UiState::Default,
             style,
             on_click: None,
         }
+    }
+
+    pub fn state(mut self, state: UiState) -> Self {
+        self.state = state;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn resolved_state_style(&self) -> UiStateStyle {
+        self.style
+            .resolve_component_state(self.state, self.disabled, false)
     }
 
     pub fn on_click(
@@ -1138,6 +1347,9 @@ impl UiIconButton {
 
     pub fn render(&self) -> AnyElement {
         let style = &self.style;
+        let tokens = self.resolved_state_style();
+        let hover = hsla(style.hover);
+        let pressed = hsla(style.pressed);
         let mut element = div()
             .id(SharedString::from(self.id.clone()))
             .aria_label(self.aria_label.clone())
@@ -1148,14 +1360,19 @@ impl UiIconButton {
             .justify_center()
             .rounded(px(style.radius))
             .text_size(px(style.small_font_size))
-            .text_color(hsla(if self.disabled {
-                style.text_muted
+            .text_color(hsla(tokens.foreground))
+            .bg(hsla(tokens.background))
+            .when(tokens.opacity < 1.0, |this| this.opacity(tokens.opacity))
+            .child(if tokens.shows_progress {
+                "…".to_string()
             } else {
-                style.text
-            }))
-            .child(self.icon.clone());
-        if !self.disabled {
-            element = element.cursor_pointer();
+                self.icon.clone()
+            });
+        if tokens.interactive {
+            element = element
+                .cursor_pointer()
+                .hover(move |this| this.bg(hover))
+                .active(move |this| this.bg(pressed));
             if let Some(handler) = &self.on_click {
                 let handler = Rc::clone(handler);
                 element = element.on_click(move |event, window, cx| handler(event, window, cx));
@@ -1209,6 +1426,120 @@ mod tests {
         assert!(style.radius > 0.0);
         assert!(style.control_height > 0.0);
         assert_ne!(style.text, style.background);
+    }
+
+    #[test]
+    fn state_matrix_maps_all_nine_states_to_component_tokens() {
+        let style = UiComponentStyle::default();
+        assert_eq!(UiState::ALL.len(), 9);
+        let labels: Vec<_> = UiState::ALL.iter().map(|state| state.label()).collect();
+        assert_eq!(
+            labels,
+            [
+                "default", "hover", "active", "focus", "disabled", "selected", "loading", "empty",
+                "error"
+            ]
+        );
+        let default = style.resolve_state(UiState::Default);
+        assert_eq!(default.background, style.input_background);
+        assert_eq!(default.border, style.border);
+        assert!(default.interactive);
+        assert_eq!(default.opacity, 1.0);
+
+        let hover = style.resolve_state(UiState::Hover);
+        assert_eq!(hover.background, style.hover);
+        let active = style.resolve_state(UiState::Active);
+        assert_eq!(active.background, style.pressed);
+        assert_eq!(active.border, style.accent);
+        let focus = style.resolve_state(UiState::Focus);
+        assert_eq!(focus.border, style.accent);
+        assert!(focus.interactive);
+
+        let disabled = style.resolve_state(UiState::Disabled);
+        assert!(!disabled.interactive);
+        assert!(disabled.opacity < 1.0);
+        assert_eq!(disabled.foreground, style.text_muted);
+
+        let selected = style.resolve_state(UiState::Selected);
+        assert_eq!(selected.background, style.selected_background);
+        assert_eq!(selected.border, style.accent);
+
+        let loading = style.resolve_state(UiState::Loading);
+        assert!(loading.shows_progress);
+        assert!(!loading.interactive);
+        let empty = style.resolve_state(UiState::Empty);
+        assert_eq!(empty.foreground, style.text_muted);
+        assert!(!empty.interactive);
+        let error = style.resolve_state(UiState::Error);
+        assert_eq!(error.foreground, style.error);
+        assert_eq!(error.border, style.error);
+
+        assert!(
+            !style
+                .resolve_component_state(UiState::Hover, true, true)
+                .interactive
+        );
+        assert_eq!(
+            style
+                .resolve_component_state(UiState::Default, false, true)
+                .background,
+            style.selected_background
+        );
+        assert_eq!(
+            style
+                .resolve_component_state(UiState::Focus, false, true)
+                .border,
+            style.accent
+        );
+    }
+
+    #[test]
+    fn component_state_builders_cover_all_states_headless() {
+        let style = UiComponentStyle::default();
+        for state in UiState::ALL {
+            let button = UiButton::new(
+                format!("state-button-{}", state.label()),
+                "按钮",
+                style.clone(),
+            )
+            .state(state);
+            let _ = button.render();
+            let checkbox = UiCheckBox::new(
+                format!("state-check-{}", state.label()),
+                "勾选",
+                true,
+                style.clone(),
+            )
+            .state(state);
+            let _ = checkbox.render();
+            let radio = UiRadio::new(
+                format!("state-radio-{}", state.label()),
+                "单选",
+                true,
+                style.clone(),
+            )
+            .state(state);
+            let _ = radio.render();
+            let icon = UiIconButton::new(
+                format!("state-icon-{}", state.label()),
+                "x",
+                "图标",
+                style.clone(),
+            )
+            .state(state);
+            let _ = icon.render();
+            let progress = UiProgress::new(0.5, style.clone()).state(state);
+            let _ = progress.render();
+        }
+        let disabled = UiButton::new("disabled-probe", "禁用", style.clone()).disabled(true);
+        assert!(!disabled.resolved_state_style().interactive);
+        let selected = UiButton::new("selected-probe", "选中", style.clone()).selected(true);
+        assert_eq!(
+            selected.resolved_state_style().background,
+            style.selected_background
+        );
+        let loading = UiButton::new("loading-probe", "加载中", style).state(UiState::Loading);
+        assert!(loading.resolved_state_style().shows_progress);
     }
 
     #[test]

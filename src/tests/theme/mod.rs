@@ -57,6 +57,43 @@ mod ui_adapter_tests {
     }
 
     #[gpui_kit::test]
+    fn component_state_matrix_tokens_change_with_dark_and_light_themes(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        let dark = cx.read(ui_component_style);
+        assert_state_matrix_contrast(&dark, "dark");
+        let light = cx.update(|cx| {
+            crate::theme::activate_theme("IDEA Islands Light", cx).expect("切换到亮色主题");
+            ui_component_style(cx)
+        });
+        assert_state_matrix_contrast(&light, "light");
+        assert_ne!(
+            dark.background, light.background,
+            "明暗主题应使用不同背景令牌"
+        );
+        assert_ne!(dark.text, light.text, "明暗主题应使用不同前景令牌");
+
+        cx.update(|cx| {
+            crate::theme::activate_theme("IDEA Islands Dark", cx).expect("切回暗色主题");
+        });
+    }
+
+    fn assert_state_matrix_contrast(style: &keyide_ui::components::UiComponentStyle, theme: &str) {
+        use keyide_ui::components::UiState;
+        for state in UiState::ALL {
+            let tokens = style.resolve_state(state);
+            assert_ne!(
+                tokens.foreground, tokens.background,
+                "{theme}/{state:?} 前景与背景不得相同"
+            );
+            assert!(tokens.opacity > 0.0 && tokens.opacity <= 1.0);
+        }
+        assert!(style.resolve_state(UiState::Focus).interactive);
+        assert!(!style.resolve_state(UiState::Disabled).interactive);
+        assert!(style.resolve_state(UiState::Loading).shows_progress);
+        assert_eq!(style.resolve_state(UiState::Error).border, style.error);
+    }
+
+    #[gpui_kit::test]
     fn product_theme_metadata_is_contributed_to_extension_point(cx: &mut TestAppContext) {
         cx.update(crate::app::init);
         cx.read(|cx| {
