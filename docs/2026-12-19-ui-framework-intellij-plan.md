@@ -1082,6 +1082,14 @@ pub struct WorkbenchConfig {
 - `src/local_history.rs` 的 Local History 窗口 UI（`LocalHistoryView`/`LocalHistoryScope`/窗口槽位/差异预览/标签/还原）迁入 `keyide_product_idea::local_history`，使用 `keyide_ui::kit`、当前主题/图标/字体快照与 `panel_host` 确认框回调；宿主通过 `LocalHistoryHost` 注入工程、VCS 刷新与 DialogService；根 `src/local_history.rs` 保留 `open` 组合根适配与原有集成测试。
 - 验证：全量门禁全绿；**根包 378 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 84 = 940 passed（5 ignored，0 failed）**。
 
+#### 2026-12-20 UI 地基 F-2：工具窗注册表与面板工厂反转（完成）
+
+- `keyide_ui::tool_windows::registry`：`Registry`/`ToolWindowContribution`/`PanelFactoryResolver` Global 迁入通用层；`Registry::from_extensions` 投影平台 `TOOL_WINDOW_EP`，工厂惰性解析优先级固定为 **插件工厂注册表 → 产品解析器 → `keyide_ui::panels` 通用默认工厂 → 占位工厂**；未安装解析器时通用面板走默认工厂、未知面板走占位工厂。
+- `keyide_ui::panels::factories`：`PanelFactoryTable` 与通用面板默认工厂（console/debug/terminal/problems/structure/notifications/tree/search/placeholder）迁入通用层；`general_factory_table()`/`general_panel_factory()` 由 `builtin_general_panels()` 描述符驱动；新增 resolver 优先级/未安装 fallback/插件覆盖测试与通用工厂表测试。
+- 插件工厂：`keyide_plugin_git::{commit_factory,diff_factory}`、`keyide_plugin_cmake::targets_factory`、`keyide_plugin_vcs_github::pull_requests_factory` 由 `src/plugins/mod.rs::register_panel_factories(cx, profile)` 按活动产品插件表注册（minimal 不注册未装载插件工厂）；`product::register_plugin_ui` 传入当前产品。
+- 根包：`src/plugin/mod.rs` 变薄 re-export（纳入 `MIGRATED_THIN_ROOT_FILES` 门禁）；`src/dock/panels.rs` 只保留编辑区工厂（F-7 迁出）与 gpui-kit 注册桥接，`install_factory_resolver` 在 `finish_install` 安装；`product.rs` 测试改为校验通用工厂表 + 产品专属 key 集合；根包薄出口补过渡期 `#[allow(unused_imports)]`，终端会话读取入口保留测试/诊断标注。
+- 验证：全量门禁全绿；**根包 374 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 97 = 951 passed（5 ignored，0 failed）**。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

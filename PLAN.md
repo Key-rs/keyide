@@ -227,6 +227,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **F-0/F-1 已开工（2026-12-20）**：新增 `docs/2026-12-20-ui-foundation-audit.md`（根包模块/耦合矩阵/生态词/Host 调用点/边界基线审计）；新增 `keyide-platform::ui::host`（`HostWindowId`/`ActiveFileInfo` DTO）与 `keyide_ui::host`（`UiHost`/`WindowHost` traits、`HostServices` Global、`ProductBrand` Global、默认/多窗口隔离测试）；根包新增 `src/host.rs` 过渡实现并接入 `app::bootstrap`/`product::install`，标题栏品牌读取改走 `current_product_brand`；测试 **根包 379 + 平台 409 + 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 87 = 946 passed**（5 ignored）。开源复用策略已写入地基计划 §0.2：IntelliJ Community/gpui-kit 等 Apache-2.0 代码可直接适配复用并登记 `THIRD_PARTY_NOTICES.md`。
 
+**F-2 已完成（2026-12-20）**：工具窗注册表 `Registry`/`ToolWindowContribution`/`PanelFactoryResolver` 与通用面板工厂表迁入 `keyide-ui::tool_windows::registry` + `keyide-ui::panels::factories`；工厂解析优先级固定为插件工厂 → 产品解析器 → 通用默认工厂 → 占位工厂；commit/diff/targets/pull-requests 工厂由 Git/CMake/GitHub 插件 crate 提供并按活动产品插件表注册；根 `src/plugin/mod.rs` 变薄、`src/dock/panels.rs` 只保留编辑区过渡工厂与注册桥接；测试 **根包 374 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 97 = 951 passed**（5 ignored）。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。

@@ -23,6 +23,8 @@
 | `src/action/state.rs` | 薄 re-export + 测试 | `keyide-ui::actions::state` |
 | `src/local_history.rs` | `open` 组合根适配 + 测试 | 实现在 `keyide-product-idea::local_history` |
 | `src/product_conventions.rs` | 薄 re-export | `keyide-product-idea::product_conventions` |
+| `src/plugin/mod.rs` | 薄 re-export（F-2，纳入薄出口门禁） | 实现在 `keyide-ui::tool_windows::registry` |
+| `src/dock/panels.rs` | 组合根薄适配：仅编辑区过渡工厂（F-7 迁出）+ gpui-kit 面板注册桥接（F-6 迁出）；其余工厂由通用默认表/插件工厂提供 | `keyide-ui::panels::factories` + 插件 crate + `keyide-ui::chrome` |
 
 ### 1.2 仍需迁移的根包模块（按目标归属）
 

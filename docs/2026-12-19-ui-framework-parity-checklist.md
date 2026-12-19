@@ -227,6 +227,7 @@
 | UI-BND-24 | UIF-7 阶段 3ab Local History 窗口 UI 迁入产品包 | LocalHistoryView/Scope/窗口槽位/差异预览/标签/还原迁 `keyide_product_idea::local_history`，宿主注入工程/VCS/对话框；根包薄组合根 | 完成（UIF-7 阶段 3ab） | UIF-7 | 全量门禁 940 passed（5 ignored）；Local History 集成测试保持 |
 | UI-BND-25 | UI 地基 F-0 审计基线 | 根包模块/耦合矩阵/生态词/Host 调用点/边界基线审计落盘 `docs/2026-12-20-ui-foundation-audit.md` | 完成（F-0） | F-0 | 不改生产行为；全量门禁保持 |
 | UI-BND-26 | UI 地基 F-1 Host Services 核心 | `keyide-platform::ui::host` DTO；`keyide-ui::host` UiHost/WindowHost traits、HostServices/ProductBrand Global、默认/多窗口隔离测试；根 `src/host.rs` 过渡实现；标题栏消费通用品牌快照；开源复用策略登记 | 完成（F-1） | F-1 | 根包 379 + 平台 409（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 59 + `keyide-product-minimal` 2 + `keyide-ui` 87 = 946 passed；Host 缺失/覆盖/多窗口隔离/品牌/根 Host 测试 |
+| UI-BND-27 | UI 地基 F-2 工具窗注册表与面板工厂反转 | `keyide-ui::tool_windows::registry`（Registry/ToolWindowContribution/PanelFactoryResolver）；`keyide-ui::panels::factories`（PanelFactoryTable/通用默认工厂）；插件工厂按活动产品插件表注册；根 `plugin/mod.rs` 薄出口 + `dock/panels.rs` 组合根薄适配 | 完成（F-2） | F-2 | 根包 374 + 平台 409（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 59 + `keyide-product-minimal` 2 + `keyide-ui` 97 = 951 passed；resolver 优先级/未安装 fallback/插件覆盖/通用工厂表/插件工厂按产品表测试 |
 
 ## 4. 维护规则
 
