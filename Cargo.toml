@@ -9,6 +9,7 @@ members = [
     "crates/keyide-plugin-terminal",
     "crates/keyide-plugin-vcs-github",
     "crates/keyide-plugin-platform",
+    "crates/keyide-language-pack-core",
 ]
 default-members = [
     ".",
@@ -21,6 +22,7 @@ default-members = [
     "crates/keyide-plugin-terminal",
     "crates/keyide-plugin-vcs-github",
     "crates/keyide-plugin-platform",
+    "crates/keyide-language-pack-core",
 ]
 resolver = "3"
 
@@ -44,24 +46,14 @@ keyide-plugin-cmake = { path = "crates/keyide-plugin-cmake" }
 keyide-plugin-terminal = { path = "crates/keyide-plugin-terminal" }
 keyide-plugin-vcs-github = { path = "crates/keyide-plugin-vcs-github" }
 keyide-plugin-platform = { path = "crates/keyide-plugin-platform" }
+# 独立核心语言包（F-9）：Tree-sitter 语法/PSI provider、Markdown 注入与 LSP provider seam。
+keyide-language-pack-core = { path = "crates/keyide-language-pack-core" }
 # 路径指向本机 gpui-kit 克隆：读的源码和编出来的二进制是同一份。改回发布版时写成 gpui-kit = "0.13"。
 gpui-kit = { path = "../../gpui-kit/crates/kit" }
 # 布局存取的 JSON 编解码；gpui-kit 没有再导出 serde_json，故自行声明。
 serde_json = "1"
 # 主题 `ide` 段的反序列化派生。版本与 serde_json/gpui-kit 用的那一份由 cargo 统一解析。
 serde = { version = "1", features = ["derive"] }
-# P3 LSP 适配器只在 gpui-kit 的 provider seam 处使用 lsp_types（平台 API 保持中性）。
-lsp-types = "0.97.0"
-# gpui-kit 语言 provider 的返回类型是 anyhow::Result，产品适配器需要构造错误值。
-anyhow = "1"
-# PSI-3 语言特性路由：LSP 优先请求与超时竞速（平台已依赖同一版本）。
-futures = "0.3"
-# 产品内置语法包（原平台语言层迁出）：Tree-sitter 运行时与 Rust/C/C++ grammar；
-# 平台只保留中性 SyntaxEngine 注册表与 SyntaxSnapshot，不依赖任何具体语言 grammar。
-tree-sitter = "0.27.2"
-tree-sitter-rust = "0.24.0"
-tree-sitter-c = "0.24.1"
-tree-sitter-cpp = "0.23.4"
 
 # 渲染契约测试要真的开一个无头窗口画一遍 dock 区，这需要 gpui-kit 的测试后端
 # （`#[gpui_kit::test]` + `TestWindowExt::find`）。只在 dev 依赖上开这个 feature，

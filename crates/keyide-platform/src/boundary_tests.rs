@@ -619,14 +619,126 @@ fn product_static_plugins_respect_contract_boundaries_and_ui_isolated_from_concr
         "缺少语言包静态插件单元: {seen_units:?}"
     );
     assert!(
-        seen_units
-            .iter()
-            .any(|entry| entry.starts_with("src/language/syntax/")),
-        "缺少语法包静态插件单元: {seen_units:?}"
-    );
-    assert!(
         failures.is_empty(),
         "产品静态插件边界违规:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// F-9 独立核心语言包 crate 边界：只允许平台/UI + 经评审的语法/LSP seam 依赖，
+/// 不直接依赖/使用 gpui/gpui-kit（测试 dev-dep 除外）、根包或产品包；资产仅限
+/// `psi/queries/` 下的 locals 查询，且通用层无资产/include_str 泄漏。
+#[test]
+fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets() {
+    let root = product_root();
+    let manifest = fs::read_to_string(root.join("crates/keyide-language-pack-core/Cargo.toml"))
+        .expect("读取 keyide-language-pack-core Cargo.toml");
+    let deps = cargo_dependency_names(&manifest, "dependencies");
+    let allowed = [
+        "keyide-platform",
+        "keyide-ui",
+        "tree-sitter",
+        "tree-sitter-rust",
+        "tree-sitter-c",
+        "tree-sitter-cpp",
+        "lsp-types",
+        "anyhow",
+    ];
+    let unexpected: Vec<&String> = deps
+        .iter()
+        .filter(|dep| !allowed.contains(&dep.as_str()))
+        .collect();
+    assert!(
+        unexpected.is_empty(),
+        "keyide-language-pack-core 依赖超出评审白名单: {unexpected:?}"
+    );
+    for dep in &deps {
+        assert!(
+            !dep.starts_with("keyide-product") && dep != "keyide",
+            "语言包核心 crate 不得依赖根包/产品包: {dep}"
+        );
+    }
+    let dev_deps = cargo_dependency_names(&manifest, "dev-dependencies");
+    for dep in &dev_deps {
+        assert!(
+            !dep.starts_with("keyide-product") && dep != "keyide",
+            "语言包核心 crate 测试不得依赖根包/产品包: {dep}"
+        );
+    }
+
+    let mut files = Vec::new();
+    collect_product_source_files(
+        &root.join("crates/keyide-language-pack-core/src"),
+        &mut files,
+    );
+    let mut failures = Vec::new();
+    let include_str_hits = std::cell::Cell::new(0usize);
+    for file in files {
+        let source = fs::read_to_string(&file).expect("读取语言包核心源码");
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let code = production_code(&source);
+        for token in ["gpui_kit", "gpui", "keyide_product", "keyide::"] {
+            if find_ident(&code, token) || (token.ends_with("::") && code.contains(token)) {
+                failures.push(format!("{relative}: 禁止出现 `{token}`"));
+            }
+        }
+        let text = production_text(&source);
+        if text.contains("include_bytes!") {
+            failures.push(format!("{relative}: 语言包核心不得内嵌二进制资产"));
+        }
+        for line in text.lines() {
+            if line.contains("include_str!") {
+                include_str_hits.set(include_str_hits.get() + 1);
+                if !line.contains("psi/queries/") {
+                    failures.push(format!(
+                        "{relative}: include_str! 仅允许 psi/queries 查询资产"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        include_str_hits.get() >= 3,
+        "语言包核心应保留 psi/queries locals 查询资产 include_str!"
+    );
+
+    for removed in [
+        "src/language/psi.rs",
+        "src/language/markdown_psi.rs",
+        "src/language/providers.rs",
+        "src/language/syntax",
+        "src/language/psi",
+    ] {
+        assert!(
+            !root.join(removed).exists(),
+            "根包语言包实现/资产不得回流: {removed}"
+        );
+    }
+    for query in ["rust.locals.scm", "c.locals.scm", "cpp.locals.scm"] {
+        assert!(
+            root.join("crates/keyide-language-pack-core/src/psi/queries")
+                .join(query)
+                .exists(),
+            "语言包查询资产应位于 keyide-language-pack-core: {query}"
+        );
+    }
+    for file in platform_source_files() {
+        let source = fs::read_to_string(&file).expect("读取平台源码");
+        let text = production_text(&source);
+        if text.contains("include_str!") || text.contains("include_bytes!") {
+            failures.push(format!(
+                "{}: 通用平台生产源码不得内嵌资产",
+                relative_to_src(&file)
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "F-9 语言包核心/通用层边界违规:\n{}",
         failures.join("\n")
     );
 }

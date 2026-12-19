@@ -3977,9 +3977,8 @@ dependencies = [
 name = "keyide"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "futures",
  "gpui-kit",
+ "keyide-language-pack-core",
  "keyide-platform",
  "keyide-plugin-cmake",
  "keyide-plugin-git",
@@ -3989,9 +3988,19 @@ dependencies = [
  "keyide-product-idea",
  "keyide-product-minimal",
  "keyide-ui",
- "lsp-types",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "keyide-language-pack-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "keyide-platform",
+ "keyide-ui",
+ "lsp-types",
  "tree-sitter",
  "tree-sitter-c",
  "tree-sitter-cpp",

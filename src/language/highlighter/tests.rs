@@ -24,7 +24,7 @@ impl HighlightStyleResolver for FixedResolver {
 
 fn test_syntax_registry() -> SyntaxRegistry {
     let registry = SyntaxRegistry::new();
-    for contribution in crate::language::syntax::builtin_syntax_contributions() {
+    for contribution in keyide_language_pack_core::syntax::builtin_syntax_contributions() {
         registry.register_owned(
             PluginId("highlighter-test"),
             contribution.language_id.clone(),

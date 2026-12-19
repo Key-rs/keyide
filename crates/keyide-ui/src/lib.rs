@@ -50,6 +50,7 @@ pub mod dialogs;
 pub mod editor;
 pub mod gpui_ext;
 pub mod host;
+pub mod language;
 pub mod notifications;
 pub mod panels;
 pub mod popups;

@@ -14,8 +14,9 @@ use keyide_platform::language::{
 use keyide_platform::tasks::CancelToken;
 use tree_sitter::{Node, Query, QueryCursor, StreamingIterator};
 
-use crate::language::line_column_to_byte_offset;
-use crate::language::syntax::{BuiltinGrammar, outline_from_tree, parse_tree, snapshot_from_tree};
+use keyide_platform::language::line_column_to_byte_offset;
+
+use crate::syntax::{BuiltinGrammar, outline_from_tree, parse_tree, snapshot_from_tree};
 
 /// provider/query/映射 revision：query 或映射变化时递增，PSI 缓存自动失效。
 const TREE_SITTER_PSI_REVISION: u64 = 1;
@@ -154,9 +155,7 @@ impl PsiLanguageProvider for TreeSitterPsiProvider {
 pub(crate) fn builtin_psi_contributions() -> Vec<PsiContribution> {
     vec![
         PsiContribution::new(Arc::new(TreeSitterPsiProvider::new())),
-        PsiContribution::new(Arc::new(
-            crate::language::markdown_psi::MarkdownPsiProvider::new(),
-        )),
+        PsiContribution::new(Arc::new(crate::markdown_psi::MarkdownPsiProvider::new())),
     ]
 }
 

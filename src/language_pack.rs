@@ -4,52 +4,37 @@
 //! `PluginId("core")` 经统一贡献流水线（FileType/Language/Syntax sinks）贡献产品默认文件类型、
 //! 语言描述与 Tree-sitter 语法包，注册项带 owner 可整体撤回/重装；插件仍可覆盖。
 
+#[allow(unused_imports)]
+pub use keyide_language_pack_core::LANGUAGE_PACK_PLUGIN;
 use keyide_platform::Application;
-use keyide_platform::contribution::{ContributionBatch, ContributionOwner, ContributionReceipt};
 use keyide_platform::file_types::FileTypeDescriptor;
 use keyide_platform::language::LanguageDescriptor;
-use keyide_platform::plugin::PluginId;
 
-pub const LANGUAGE_PACK_PLUGIN: PluginId = PluginId("core");
-
-fn owner() -> ContributionOwner {
-    ContributionOwner::new(LANGUAGE_PACK_PLUGIN, "Core")
-}
-
-/// 产品内置语言包贡献批次：默认文件类型、语言描述与 Tree-sitter 语法提供者。
-pub(crate) fn contribution_batch() -> ContributionBatch {
-    ContributionBatch {
-        file_types: file_type_descriptors(),
-        languages: language_descriptors(),
-        syntax: crate::language::syntax::builtin_syntax_contributions(),
-        psi: crate::language::psi::builtin_psi_contributions(),
-        ..ContributionBatch::new()
-    }
+/// 产品内置语言包贡献批次：默认文件类型/语言描述（产品数据）+ 核心语法/PSI provider。
+#[allow(dead_code)]
+pub(crate) fn contribution_batch() -> keyide_platform::contribution::ContributionBatch {
+    keyide_language_pack_core::contribution_batch(file_type_descriptors(), language_descriptors())
 }
 
 /// 经统一贡献流水线装配产品内置文件类型/语言/语法（owner `core`，可回滚重装）。
+#[allow(dead_code)]
 pub(crate) fn install_contributions(
     application: &Application,
-) -> Result<ContributionReceipt, String> {
-    let receipt = application
-        .contribution_pipeline()
-        .apply(application, &owner(), &contribution_batch())
-        .map_err(|error| error.to_string())?;
-    application.register_builtin_plugin_descriptor(keyide_platform::plugin::PluginDescriptor::new(
-        LANGUAGE_PACK_PLUGIN.0,
-        "Core Language Pack",
-        env!("CARGO_PKG_VERSION"),
-    ));
-    Ok(receipt)
+) -> Result<keyide_platform::contribution::ContributionReceipt, String> {
+    keyide_language_pack_core::install_contributions(
+        application,
+        file_type_descriptors(),
+        language_descriptors(),
+    )
 }
 
 /// 独立测试/嵌入装配入口：写入 Application 服务与语法注册表。
 pub(crate) fn install_registries(application: &Application) {
-    if let Err(error) = install_contributions(application) {
-        let _ = application
-            .logs()
-            .error("language-pack", format!("产品语言包贡献失败: {error}"));
-    }
+    keyide_language_pack_core::install_registries(
+        application,
+        file_type_descriptors(),
+        language_descriptors(),
+    );
 }
 
 pub fn install(application: &Application) {

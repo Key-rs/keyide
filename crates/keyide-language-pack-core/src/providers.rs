@@ -9,12 +9,6 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use gpui_kit::component::highlighter::Diagnostic as EditorDiagnostic;
-use gpui_kit::component::input::{
-    CodeActionProvider, CompletionProvider, DefinitionProvider,
-    DocumentRangeSemanticTokensProvider, EditorState, HoverProvider, InlayHintProvider, Rope,
-};
-use gpui_kit::{App, AppContext, Entity, Task, WeakEntity, Window};
 use keyide_platform::language::{
     CodeAction as PlatformCodeAction, CompletionContext, CompletionItem, CompletionKind,
     Diagnostic as PlatformDiagnostic, InlayHint as PlatformInlayHint,
@@ -22,13 +16,19 @@ use keyide_platform::language::{
     SemanticTokensLegend, TextRange,
 };
 use keyide_platform::tasks::CancelToken;
+use keyide_ui::kit::component::highlighter::Diagnostic as EditorDiagnostic;
+use keyide_ui::kit::component::input::{
+    CodeActionProvider, CompletionProvider, DefinitionProvider,
+    DocumentRangeSemanticTokensProvider, EditorState, HoverProvider, InlayHintProvider, Rope,
+};
+use keyide_ui::kit::{App, AppContext, Entity, Task, WeakEntity, Window};
 use lsp_types as lsp;
 
-use crate::editor_session::EditorSession;
-use crate::language::router::{LanguageFeatureRouter, RoutedLocation};
+use keyide_platform::language::router::{LanguageFeatureRouter, RoutedLocation};
+use keyide_ui::editor::session::EditorSession;
 
 fn neutral_position(rope: &Rope, offset: usize) -> LineColumn {
-    crate::language::byte_offset_to_line_column(&rope.to_string(), offset)
+    keyide_platform::language::byte_offset_to_line_column(&rope.to_string(), offset)
 }
 
 fn lsp_position(position: LineColumn) -> lsp::Position {
@@ -72,7 +72,7 @@ fn completion_item(item: CompletionItem) -> lsp::CompletionItem {
     let data = item
         .data
         .as_deref()
-        .and_then(|text| serde_json::from_str(text).ok());
+        .and_then(|text| keyide_platform::serde_json::from_str(text).ok());
     lsp::CompletionItem {
         label: item.label,
         kind: Some(completion_kind(item.kind)),
@@ -89,7 +89,7 @@ fn completion_item(item: CompletionItem) -> lsp::CompletionItem {
 fn char_position(text: &str, position: LineColumn) -> lsp::Position {
     lsp::Position {
         line: position.line,
-        character: crate::language::line_column_to_char_column(text, position),
+        character: keyide_platform::language::line_column_to_char_column(text, position),
     }
 }
 
@@ -177,8 +177,8 @@ fn encode_semantic_tokens(
         let Some(&token_type) = type_indices.get(token.token_type.as_str()) else {
             continue;
         };
-        let start = crate::language::line_column_to_char_column(text, token.range.start);
-        let end = crate::language::line_column_to_char_column(text, token.range.end);
+        let start = keyide_platform::language::line_column_to_char_column(text, token.range.start);
+        let end = keyide_platform::language::line_column_to_char_column(text, token.range.end);
         let length = end.saturating_sub(start);
         if length == 0 {
             continue;
@@ -221,7 +221,7 @@ pub(crate) struct LspCodeActionProvider {
 }
 
 impl CodeActionProvider for LspCodeActionProvider {
-    fn id(&self) -> gpui_kit::SharedString {
+    fn id(&self) -> keyide_ui::kit::SharedString {
         "keyide.lsp.code_action".into()
     }
 
@@ -233,8 +233,8 @@ impl CodeActionProvider for LspCodeActionProvider {
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<lsp::CodeAction>>> {
         let text = state.read(cx).value().to_string();
-        let start = crate::language::byte_offset_to_line_column(&text, range.start);
-        let end = crate::language::byte_offset_to_line_column(&text, range.end);
+        let start = keyide_platform::language::byte_offset_to_line_column(&text, range.start);
+        let end = keyide_platform::language::byte_offset_to_line_column(&text, range.end);
         let future = self
             .service
             .code_actions(&self.path, TextRange::new(start, end));
@@ -359,22 +359,6 @@ impl DocumentRangeSemanticTokensProvider for LspSemanticTokensProvider {
             Ok(encode_semantic_tokens(&text_string, &legend, &tokens))
         })
     }
-}
-
-#[cfg(test)]
-fn location_link(
-    location: keyide_platform::language::Location,
-) -> anyhow::Result<lsp::LocationLink> {
-    let uri_text = keyide_platform::language::path_to_file_uri(&location.path)
-        .ok_or_else(|| anyhow!("无法转换为 file URI: {}", location.path.display()))?;
-    let target_uri = lsp::Uri::from_str(&uri_text).map_err(|err| anyhow!("URI 无效: {err}"))?;
-    let range = lsp_range(location.range);
-    Ok(lsp::LocationLink {
-        origin_selection_range: None,
-        target_uri,
-        target_range: range,
-        target_selection_range: range,
-    })
 }
 
 /// 补全菜单打开前的 resolve 预取上限：gpui-kit 的 `CompletionProvider` 没有“选中项解析”
@@ -551,7 +535,7 @@ fn handle_show_document(
         session.jump_to_location(&path, range, &vfs, window, cx)
     });
     if let Ok(Err(error)) = result {
-        crate::notifications::warning(
+        keyide_ui::notifications::warning(
             window,
             cx,
             keyide_platform::notifications::LANGUAGE_GROUP,
@@ -649,6 +633,19 @@ mod tests {
     use super::*;
     use keyide_platform::language::{CompletionItem, Location};
 
+    fn location_link(location: Location) -> anyhow::Result<lsp::LocationLink> {
+        let uri_text = keyide_platform::language::path_to_file_uri(&location.path)
+            .ok_or_else(|| anyhow!("无法转换为 file URI: {}", location.path.display()))?;
+        let target_uri = lsp::Uri::from_str(&uri_text).map_err(|err| anyhow!("URI 无效: {err}"))?;
+        let range = lsp_range(location.range);
+        Ok(lsp::LocationLink {
+            origin_selection_range: None,
+            target_uri,
+            target_range: range,
+            target_selection_range: range,
+        })
+    }
+
     #[test]
     fn byte_offsets_convert_to_utf16_line_columns() {
         let text = "fn main() {\n    let 中文 = 1;\n}\n";
@@ -679,18 +676,21 @@ mod tests {
             item.documentation,
             Some(lsp::Documentation::String("doc".into()))
         );
-        assert_eq!(item.data, Some(serde_json::json!({"id": 7})));
+        assert_eq!(
+            item.data,
+            Some(keyide_platform::serde_json::json!({"id": 7}))
+        );
     }
 
     #[gpui_kit::test]
     fn install_wires_code_actions_inlay_hints_and_semantic_tokens(
-        cx: &mut gpui_kit::TestAppContext,
+        cx: &mut keyide_ui::kit::TestAppContext,
     ) {
-        use gpui_kit::{
+        use keyide_platform::language::{LanguageCapabilities, SemanticTokensLegend};
+        use keyide_ui::kit::{
             AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, Render, Window, div,
             px, size,
         };
-        use keyide_platform::language::{LanguageCapabilities, SemanticTokensLegend};
         use std::cell::RefCell;
 
         struct Host;
@@ -849,12 +849,12 @@ mod tests {
 
     #[gpui_kit::test]
     fn completion_provider_prefetches_resolve_documentation_for_items_with_data(
-        cx: &mut gpui_kit::TestAppContext,
+        cx: &mut keyide_ui::kit::TestAppContext,
     ) {
-        use gpui_kit::{
+        use keyide_platform::language::{LanguageCapabilities, LanguageFuture};
+        use keyide_ui::kit::{
             AnyWindowHandle, AppContext as _, Context, IntoElement, Render, Window, div, px, size,
         };
-        use keyide_platform::language::{LanguageCapabilities, LanguageFuture};
         use std::sync::Mutex;
 
         struct Host;
@@ -1010,14 +1010,14 @@ mod tests {
 
     #[gpui_kit::test]
     fn definition_falls_back_to_psi_when_lsp_fails_or_returns_empty(
-        cx: &mut gpui_kit::TestAppContext,
+        cx: &mut keyide_ui::kit::TestAppContext,
     ) {
-        use gpui_kit::{
-            AnyWindowHandle, AppContext as _, Context, IntoElement, Render, Window, div, px, size,
-        };
         use keyide_platform::Application;
         use keyide_platform::language::{
             LanguageCapabilities, LanguageError, LanguageFuture, Location,
+        };
+        use keyide_ui::kit::{
+            AnyWindowHandle, AppContext as _, Context, IntoElement, Render, Window, div, px, size,
         };
         use std::sync::Mutex;
 
@@ -1086,7 +1086,20 @@ mod tests {
         app.extensions()
             .declare(&keyide_platform::language::LANGUAGE_EP)
             .expect("声明语言 EP");
-        let _receipt = crate::language_pack::install_contributions(&app).expect("安装语言包");
+        let file_types = vec![
+            keyide_platform::file_types::FileTypeDescriptor::new("rust", "Rust")
+                .with_extension("rs"),
+        ];
+        let languages = vec![
+            keyide_platform::language::LanguageDescriptor::new(
+                "rust",
+                "Rust",
+                [keyide_platform::vfs::FileType::new("rust")],
+            )
+            .with_syntax("rust"),
+        ];
+        let _receipt =
+            crate::install_contributions(&app, file_types, languages).expect("安装语言包");
         let project = app.open_folder(&project_root).expect("打开工程");
         assert!(project.index().update_file_text(&lib, lib_src));
         assert!(project.index().update_file_text(&main, main_src));
@@ -1099,7 +1112,7 @@ mod tests {
         let lsp_target_uri = keyide_platform::language::path_to_file_uri(&lsp_target).unwrap();
 
         let run_provider = |provider: &dyn DefinitionProvider,
-                            cx: &mut gpui_kit::TestAppContext| {
+                            cx: &mut keyide_ui::kit::TestAppContext| {
             let task = cx
                 .update_window(window, |_, window, cx| {
                     provider.definitions(&rope, helper_offset, window, cx)
@@ -1179,7 +1192,8 @@ mod tests {
             Some(lib.clone())
         );
         let helper_start = lib_src.find("helper").expect("lib helper");
-        let expected_start = crate::language::byte_offset_to_line_column(lib_src, helper_start);
+        let expected_start =
+            keyide_platform::language::byte_offset_to_line_column(lib_src, helper_start);
         assert_eq!(
             psi_links[0].target_selection_range.start.line,
             expected_start.line

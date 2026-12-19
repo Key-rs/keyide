@@ -1,5 +1,5 @@
-//! 产品内置语法包（原平台语言层迁出）：Tree-sitter Rust/C/C++ grammar 经贡献流水线
-//! 注册进 Application `SyntaxRegistry`；平台核心不再依赖具体 grammar crate。
+//! 核心语言包内置语法包：Tree-sitter Rust/C/C++ grammar 经贡献流水线注册进
+//! Application `SyntaxRegistry`。
 
 #[cfg(test)]
 mod tests;

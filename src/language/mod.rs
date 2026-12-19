@@ -1,76 +1,34 @@
-//! 产品侧语言层适配：语言注册表查询、平台语法快照 → gpui-kit 高亮器、LSP 运行时/提供者。
+//! 产品语言适配薄出口（F-9 起通用查询在 `keyide_ui::language`；语法包/PSI/LSP provider
+//! seam 在独立 `keyide-language-pack-core` crate；本文件只保留产品 LSP 身份与集成测试）。
 
-pub(crate) mod edits;
 pub mod highlighter;
-pub(crate) mod markdown_psi;
-pub mod providers;
-pub mod psi;
 pub mod router;
 pub mod runtime;
-pub mod syntax;
 
-use std::path::Path;
-
-use gpui_kit::App;
-use keyide_platform::file_types::FileTypeRegistry;
-use keyide_platform::language::{
-    LanguageClientInfo, LanguageDescriptor, LanguageRegistry, SyntaxEngine, SyntaxError,
-    SyntaxSnapshot,
+#[allow(unused_imports)]
+pub use keyide_platform::language::LanguageDescriptor;
+#[allow(unused_imports)]
+pub use keyide_platform::language::edits::apply_text_edits;
+#[allow(unused_imports)]
+pub use keyide_ui::language::{
+    MAX_SYNTAX_FILE_BYTES, MAX_SYNTAX_LINE_BYTES, byte_offset_to_line_column, descriptor_for_path,
+    file_types, initial_snapshot, line_column_to_byte_offset, line_column_to_char_column, registry,
+    syntax_within_budget, within_syntax_budget,
 };
 
-/// 当前 Application 的语言注册表；内核未装配时退回内置表（独立测试/面板夹具）。
-pub fn registry(cx: &App) -> LanguageRegistry {
-    keyide_ui::host::current_application(cx)
-        .and_then(|application| application.services().get::<LanguageRegistry>())
-        .map(|registry| (*registry).clone())
-        .unwrap_or_default()
-}
-
-pub fn file_types(cx: &App) -> FileTypeRegistry {
-    keyide_ui::host::current_application(cx)
-        .and_then(|application| application.services().get::<FileTypeRegistry>())
-        .map(|registry| (*registry).clone())
-        .unwrap_or_default()
-}
-
-#[allow(dead_code)]
-pub fn descriptor_for_path(cx: &App, path: &Path) -> Option<LanguageDescriptor> {
-    registry(cx).descriptor_for_path_with_file_types(path, &file_types(cx))
-}
+use keyide_platform::language::LanguageClientInfo;
 
 /// 产品 LSP 客户端身份：平台 `clientInfo` 由产品注入，不硬编码在平台层。
 pub(crate) fn language_client_info() -> LanguageClientInfo {
     LanguageClientInfo::new("keyide").with_version(env!("CARGO_PKG_VERSION"))
 }
 
-#[allow(unused_imports)]
-pub use keyide_platform::language::{
-    MAX_SYNTAX_FILE_BYTES, MAX_SYNTAX_LINE_BYTES, syntax_within_budget, within_syntax_budget,
-};
-
-#[allow(dead_code)]
-pub fn initial_snapshot(language_id: Option<&str>, text: &str) -> SyntaxSnapshot {
-    let Some(language_id) = language_id else {
-        return SyntaxSnapshot::empty("");
-    };
-    match SyntaxEngine::parse(language_id, text) {
-        Ok(snapshot) => snapshot,
-        Err(SyntaxError::UnsupportedLanguage(_)) => SyntaxSnapshot::empty(language_id),
-        Err(err) => {
-            keyide_platform::debug_log::warn(format!("语法解析暂不可用（{language_id}）: {err}"));
-            SyntaxSnapshot::empty(language_id)
-        }
-    }
-}
-
-pub use keyide_platform::language::{
-    byte_offset_to_line_column, line_column_to_byte_offset, line_column_to_char_column,
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use keyide_platform::language::LineColumn;
+    use keyide_platform::language::{LanguageDescriptor, LanguageRegistry};
+    use std::path::Path;
 
     #[test]
     fn char_column_conversion_accounts_for_surrogate_pairs() {

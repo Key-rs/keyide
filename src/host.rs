@@ -220,7 +220,15 @@ impl keyide_ui::editor::session::EditorHost for RootEditorHost {
         session: gpui_kit::WeakEntity<keyide_ui::editor::session::EditorSession>,
         cx: &mut App,
     ) {
-        crate::language::providers::install(editor, path, language_id, service, psi, session, cx);
+        keyide_language_pack_core::providers::install(
+            editor,
+            path,
+            language_id,
+            service,
+            psi,
+            session,
+            cx,
+        );
     }
 
     fn install_psi_definition(
@@ -231,7 +239,13 @@ impl keyide_ui::editor::session::EditorHost for RootEditorHost {
         psi: keyide_platform::language::PsiService,
         cx: &mut App,
     ) {
-        crate::language::providers::install_psi_definition(editor, path, language_id, psi, cx);
+        keyide_language_pack_core::providers::install_psi_definition(
+            editor,
+            path,
+            language_id,
+            psi,
+            cx,
+        );
     }
 
     fn notify_warning(
