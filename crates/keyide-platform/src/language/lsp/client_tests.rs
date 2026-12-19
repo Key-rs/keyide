@@ -11,8 +11,8 @@ use crate::language::lsp::client::LspClient;
 use crate::language::lsp::service::LspLanguageService;
 use crate::language::types::{
     CompletionContext, CompletionItem, CompletionKind, DocumentHighlightKind, DocumentSnapshot,
-    InlayHintKind, LanguageError, LanguageEvent, LanguageEventStream, LanguageService,
-    LanguageState, LineColumn, OutlineKind, TextRange, WorkspaceFolder,
+    InlayHintKind, LanguageClientInfo, LanguageError, LanguageEvent, LanguageEventStream,
+    LanguageService, LanguageState, LineColumn, OutlineKind, TextRange, WorkspaceFolder,
 };
 
 struct Harness {
@@ -29,7 +29,12 @@ fn harness(language: &str, root: Option<PathBuf>) -> Harness {
 
 fn harness_with_folders(language: &str, folders: Vec<WorkspaceFolder>) -> Harness {
     let (tx, rx) = channel();
-    let (client, events) = LspClient::new_with_folders(language, folders, tx);
+    let (client, events) = LspClient::new_with_folders(
+        language,
+        folders,
+        tx,
+        LanguageClientInfo::new("test-client").with_version("1.2.3"),
+    );
     let service = LspLanguageService::new(client.clone());
     Harness {
         client,
@@ -115,6 +120,8 @@ fn initialize_negotiates_capabilities_and_flushes_buffered_documents() {
     let params = &init["params"];
     let root_uri = path_to_file_uri(&root).unwrap();
     assert_eq!(params["rootUri"], root_uri);
+    assert_eq!(params["clientInfo"]["name"], "test-client");
+    assert_eq!(params["clientInfo"]["version"], "1.2.3");
     assert_eq!(
         params["capabilities"]["textDocument"]["hover"]["contentFormat"][0],
         "markdown"
@@ -309,7 +316,7 @@ fn server_requests_receive_minimal_responses() {
         "jsonrpc": "2.0",
         "id": 900,
         "method": "workspace/configuration",
-        "params": {"items": [{"section": "rust-analyzer"}, {"section": "cargo"}]},
+        "params": {"items": [{"section": "alpha-section"}, {"section": "beta-section"}]},
     }));
     let response = next_outgoing(&h.outgoing);
     assert_eq!(response["id"], 900);

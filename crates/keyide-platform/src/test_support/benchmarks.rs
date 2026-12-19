@@ -72,7 +72,7 @@ fn critical_path_index_snapshot_search() {
             FileIndexEntry {
                 path: path.clone(),
                 name: format!("file_{id:06}.rs"),
-                file_type: FileType::Rust,
+                file_type: FileType::new("rust"),
                 size: 128,
             },
         );

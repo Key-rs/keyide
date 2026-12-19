@@ -2,12 +2,13 @@
 //!
 //! 这些类型是外部构建系统导入与 Project View 的中性契约，不依赖 GPUI 或任何构建系统。
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// 模块（IDE 的编译/依赖单位；CMake 导入时一个 target 映射为一个 Module）。
+/// 模块（IDE 的编译/依赖单位；外部工程模型中的一个目标映射为一个 Module）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModuleKind {
@@ -410,15 +411,16 @@ impl ToolchainRegistry {
     }
 }
 
-/// 持久化的工作区模型：导入结果 + 编辑后的模型 + 来源/编译数据库/工具链注册表。
+/// 持久化的工作区模型：导入结果 + 编辑后的模型 + 来源/产物/工具链注册表。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceModel {
     #[serde(default)]
     pub snapshot: ProjectModelSnapshot,
     #[serde(default)]
     pub origin: Option<String>,
+    /// 构建系统产出的中性产物路径表（key 由贡献者定义，平台原样保存透传）。
     #[serde(default)]
-    pub compile_commands: Option<PathBuf>,
+    pub artifacts: BTreeMap<String, PathBuf>,
     #[serde(default)]
     pub warnings: Vec<String>,
     /// 构建系统声明的生成目录（持久化，供索引/树/语言运行时消费）。
@@ -451,9 +453,21 @@ impl WorkspaceModel {
         self
     }
 
-    pub fn with_compile_commands(mut self, path: Option<PathBuf>) -> Self {
-        self.compile_commands = path;
+    pub fn with_artifact(mut self, id: impl Into<String>, path: impl Into<PathBuf>) -> Self {
+        let id = id.into();
+        if !id.trim().is_empty() {
+            self.artifacts.insert(id, path.into());
+        }
         self
+    }
+
+    pub fn with_artifacts(mut self, artifacts: BTreeMap<String, PathBuf>) -> Self {
+        self.artifacts = artifacts;
+        self
+    }
+
+    pub fn artifact(&self, id: &str) -> Option<&Path> {
+        self.artifacts.get(id).map(PathBuf::as_path)
     }
 
     pub fn with_warnings(mut self, warnings: Vec<String>) -> Self {

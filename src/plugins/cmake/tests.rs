@@ -223,7 +223,9 @@ fn fake_cmake_runner_yields_compile_commands_and_sdk_from_cache() {
     assert_eq!(result.system_id, "cmake");
     assert_eq!(result.model.modules.len(), 2);
     assert_eq!(
-        result.compile_commands,
+        result
+            .artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID)
+            .map(Path::to_path_buf),
         Some(root.join("out/debug").join("compile_commands.json"))
     );
     assert_eq!(
@@ -278,7 +280,10 @@ fn missing_cmake_tool_degrades_to_parsed_model_with_warning() {
         .import(&request, &CancelToken::new())
         .expect("缺少 cmake 时仍返回解析模型");
     assert_eq!(result.model.modules.len(), 2);
-    assert_eq!(result.compile_commands, None);
+    assert_eq!(
+        result.artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID),
+        None
+    );
     assert!(
         result.warnings.iter().any(|w| w.contains("未找到")),
         "{:?}",
@@ -383,8 +388,9 @@ fn cmake_sync_service_retries_configure_failure_and_applies_directories(
     assert_eq!(done.generated_dirs, vec![root.join("build")]);
     assert_eq!(done.excluded_dirs, vec![root.join("build")]);
     assert_eq!(
-        done.compile_commands,
-        Some(root.join("build/compile_commands.json"))
+        done.artifacts
+            .get(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID),
+        Some(&root.join("build/compile_commands.json"))
     );
     let workspace = project.model().workspace();
     assert_eq!(workspace.origin.as_deref(), Some("CMake"));
@@ -392,8 +398,8 @@ fn cmake_sync_service_retries_configure_failure_and_applies_directories(
     assert_eq!(workspace.generated_dirs, vec![root.join("build")]);
     assert_eq!(workspace.excluded_dirs, vec![root.join("build")]);
     assert_eq!(
-        workspace.compile_commands,
-        Some(root.join("build/compile_commands.json"))
+        workspace.artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID),
+        Some(root.join("build/compile_commands.json").as_path())
     );
     assert_eq!(attempts.load(Ordering::SeqCst), 2);
     std::fs::remove_dir_all(&root).ok();

@@ -1,4 +1,4 @@
-//! 平台语言层：中性语言服务契约、语言注册表、Tree-sitter 语法快照与 LSP 适配器。
+//! 平台语言层：中性语言服务契约、语言注册表、语法快照与 LSP 适配器。
 
 pub mod composite;
 pub mod descriptor;
@@ -16,13 +16,15 @@ pub use descriptor::{
 pub use lsp::{LspClient, LspLanguageService, LspServer, file_uri_to_path, path_to_file_uri};
 pub use registry::{LANGUAGE_EP, LanguageRegistry};
 pub use restart::RestartPolicy;
-pub use syntax::{FoldRange, SyntaxEngine, SyntaxError, SyntaxSnapshot, SyntaxSpan};
+pub use syntax::{
+    FoldRange, SyntaxEngine, SyntaxError, SyntaxLanguage, SyntaxSnapshot, SyntaxSpan,
+};
 pub use types::{
     CodeAction, CompletionContext, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity,
     DocumentHighlight, DocumentHighlightKind, DocumentSnapshot, DocumentSymbol, FileEdit, Hover,
-    InlayHint, InlayHintKind, LanguageCapabilities, LanguageError, LanguageEvent,
-    LanguageEventStream, LanguageFuture, LanguageService, LanguageState, LineColumn, Location,
-    OutlineKind, ParameterInformation, SemanticToken, SemanticTokensLegend, SignatureHelp,
-    SignatureInformation, TextDocumentSyncKind, TextEdit, TextRange, WorkspaceEdit,
+    InlayHint, InlayHintKind, LanguageCapabilities, LanguageClientInfo, LanguageError,
+    LanguageEvent, LanguageEventStream, LanguageFuture, LanguageService, LanguageState, LineColumn,
+    Location, OutlineKind, ParameterInformation, SemanticToken, SemanticTokensLegend,
+    SignatureHelp, SignatureInformation, TextDocumentSyncKind, TextEdit, TextRange, WorkspaceEdit,
     WorkspaceFolder, WorkspaceSymbol,
 };

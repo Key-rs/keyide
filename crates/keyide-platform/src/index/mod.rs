@@ -202,6 +202,7 @@ struct IndexServiceInner {
     settings: RefCell<Option<SettingsService>>,
     model: RefCell<Option<Rc<ProjectModel>>>,
     excluded: RefCell<Vec<PathBuf>>,
+    ignored_dir_names: RefCell<Vec<String>>,
     limits: RefCell<IndexLimits>,
     types: RefCell<IndexPathTypes>,
     state: RefCell<IndexState>,
@@ -236,6 +237,7 @@ impl IndexService {
                 settings: RefCell::new(None),
                 model: RefCell::new(None),
                 excluded: RefCell::new(Vec::new()),
+                ignored_dir_names: RefCell::new(Vec::new()),
                 limits: RefCell::new(IndexLimits::default()),
                 types: RefCell::new(IndexPathTypes::default()),
                 state: RefCell::new(IndexState::new()),
@@ -263,6 +265,26 @@ impl IndexService {
     pub fn with_languages(self, types: IndexPathTypes) -> Self {
         *self.inner.types.borrow_mut() = types;
         self
+    }
+
+    /// 配置全量扫描时跳过的目录名（由应用级 `WorkspaceScanPolicy` 注入；默认空）。
+    pub fn with_ignored_dir_names(
+        self,
+        names: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let mut out = Vec::new();
+        for name in names {
+            let name = name.into().trim().to_ascii_lowercase();
+            if !name.is_empty() && !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        *self.inner.ignored_dir_names.borrow_mut() = out;
+        self
+    }
+
+    pub fn ignored_dir_names(&self) -> Vec<String> {
+        self.inner.ignored_dir_names.borrow().clone()
     }
 
     pub fn with_vfs(self, vfs: VfsService) -> Self {
@@ -667,6 +689,7 @@ impl IndexService {
         let limits = self.inner.limits.borrow().clone();
         let types = self.inner.types.borrow().clone();
         let excluded = self.inner.excluded.borrow().clone();
+        let ignored_dir_names = self.inner.ignored_dir_names.borrow().clone();
         let reporter = ProgressReporter::new();
         reporter.set_stage("准备建立索引");
         let (generation, label) = {
@@ -691,6 +714,7 @@ impl IndexService {
         let request = IndexBuildRequest {
             root,
             excluded,
+            ignored_dir_names,
             limits,
             types,
         };

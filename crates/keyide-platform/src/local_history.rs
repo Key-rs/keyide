@@ -618,6 +618,24 @@ impl LocalHistoryService {
         limits: LocalHistoryLimits,
         vfs: VfsService,
     ) -> Self {
+        Self::open_with_ignored_dirs(root, storage_dir, limits, vfs, Vec::<String>::new())
+    }
+
+    /// 同 [`Self::open`]，但基线扫描跳过调用方提供的目录名（由应用级 `WorkspaceScanPolicy` 注入）。
+    pub fn open_with_ignored_dirs(
+        root: Option<PathBuf>,
+        storage_dir: impl Into<PathBuf>,
+        limits: LocalHistoryLimits,
+        vfs: VfsService,
+        ignored_dir_names: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let mut ignored: Vec<String> = Vec::new();
+        for name in ignored_dir_names {
+            let name = name.into().trim().to_ascii_lowercase();
+            if !name.is_empty() && !ignored.contains(&name) {
+                ignored.push(name);
+            }
+        }
         let storage_path = storage_dir.into().join("history.json");
         let persist = root
             .as_ref()
@@ -635,7 +653,7 @@ impl LocalHistoryService {
             }),
         };
         if let Some(root) = root.as_deref() {
-            service.seed_baseline(root, &vfs);
+            service.seed_baseline(root, &vfs, &ignored);
         }
         let weak = Rc::downgrade(&service.inner);
         let vfs_for_events = vfs.clone();
@@ -765,7 +783,7 @@ impl LocalHistoryService {
         self.emit(LocalHistoryEvent::Cleared);
     }
 
-    fn seed_baseline(&self, root: &Path, vfs: &VfsService) {
+    fn seed_baseline(&self, root: &Path, vfs: &VfsService, ignored_dir_names: &[String]) {
         let limits = &self.inner.store.limits;
         let max_files = limits.max_files.min(BASELINE_SCAN_LIMIT);
         let mut files = Vec::new();
@@ -778,6 +796,7 @@ impl LocalHistoryService {
             limits.max_entry_bytes,
             limits.max_total_bytes,
             &mut total_bytes,
+            ignored_dir_names,
             &mut files,
         );
         if !files.is_empty() {
@@ -883,6 +902,7 @@ fn collect_baseline_files(
     max_entry_bytes: usize,
     max_total_bytes: usize,
     total_bytes: &mut usize,
+    ignored_dir_names: &[String],
     out: &mut Vec<(PathBuf, String, u64)>,
 ) {
     if depth > 16 || out.len() >= max_files || *total_bytes >= max_total_bytes {
@@ -897,17 +917,10 @@ fn collect_baseline_files(
         }
         match entry.kind {
             FileKind::Directory => {
-                if matches!(
-                    entry.name.as_str(),
-                    ".git"
-                        | ".hg"
-                        | ".svn"
-                        | ".idea"
-                        | "node_modules"
-                        | "target"
-                        | "build"
-                        | "dist"
-                ) {
+                if ignored_dir_names
+                    .iter()
+                    .any(|ignored| ignored.eq_ignore_ascii_case(&entry.name))
+                {
                     continue;
                 }
                 collect_baseline_files(
@@ -918,6 +931,7 @@ fn collect_baseline_files(
                     max_entry_bytes,
                     max_total_bytes,
                     total_bytes,
+                    ignored_dir_names,
                     out,
                 );
             }

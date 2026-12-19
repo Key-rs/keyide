@@ -15,6 +15,8 @@ use keyide_platform::tasks::ProgressSnapshot;
 
 /// 工程级导入选项在 Project settings 中的 key。
 pub const IMPORT_OPTIONS_KEY: &str = "external.import.options";
+/// 产品约定：外部系统经 `ImportResult.artifacts` 贡献的编译数据库产物 key。
+pub(crate) const COMPILE_COMMANDS_ARTIFACT_ID: &str = "compile_commands";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ImportStatus {
@@ -166,7 +168,9 @@ impl ProjectImportState {
 
         let workspace = project.model().workspace();
         self.model = workspace.snapshot.clone();
-        self.compile_commands = workspace.compile_commands.clone();
+        self.compile_commands = workspace
+            .artifact(COMPILE_COMMANDS_ARTIFACT_ID)
+            .map(Path::to_path_buf);
         self.generated_dirs = workspace.generated_dirs.clone();
         self.excluded_dirs = workspace.excluded_dirs.clone();
         self.diagnostics = workspace
@@ -223,8 +227,11 @@ impl ProjectImportState {
                         let has_model = !workspace.is_empty();
                         let origin = workspace.origin.clone();
                         let warnings = workspace.warnings.clone();
+                        let compile_commands = workspace
+                            .artifact(COMPILE_COMMANDS_ARTIFACT_ID)
+                            .map(Path::to_path_buf);
                         state.model = workspace.snapshot;
-                        state.compile_commands = workspace.compile_commands;
+                        state.compile_commands = compile_commands;
                         state.generated_dirs = workspace.generated_dirs;
                         state.excluded_dirs = workspace.excluded_dirs;
                         match &state.status {
@@ -372,9 +379,17 @@ impl ProjectImportState {
                 let (model, compile_commands) = match &workspace {
                     Some(workspace) => (
                         workspace.snapshot.clone(),
-                        workspace.compile_commands.clone(),
+                        workspace
+                            .artifact(COMPILE_COMMANDS_ARTIFACT_ID)
+                            .map(Path::to_path_buf),
                     ),
-                    None => (self.model.clone(), snapshot.compile_commands.clone()),
+                    None => (
+                        self.model.clone(),
+                        snapshot
+                            .artifacts
+                            .get(COMPILE_COMMANDS_ARTIFACT_ID)
+                            .cloned(),
+                    ),
                 };
                 self.model = model.clone();
                 self.compile_commands = compile_commands.clone();
@@ -524,7 +539,10 @@ mod tests {
                     modules: vec![module],
                     ..Default::default()
                 },
-                compile_commands: Some(request.build_dir().join("compile_commands.json")),
+                artifacts: std::collections::BTreeMap::from([(
+                    COMPILE_COMMANDS_ARTIFACT_ID.to_string(),
+                    request.build_dir().join("compile_commands.json"),
+                )]),
                 warnings: vec!["fake warning".into()],
                 diagnostics: vec![keyide_platform::external_system::SyncDiagnostic::warning(
                     "fake-import.warning",
@@ -763,8 +781,8 @@ mod tests {
         let workspace = project.model().workspace();
         assert_eq!(workspace.origin.as_deref(), Some("Fake Import"));
         assert_eq!(
-            workspace.compile_commands,
-            Some(root.join("build/compile_commands.json"))
+            workspace.artifact(COMPILE_COMMANDS_ARTIFACT_ID),
+            Some(root.join("build/compile_commands.json").as_path())
         );
         assert_eq!(workspace.warnings, vec!["fake warning".to_string()]);
         assert_eq!(workspace.generated_dirs, vec![root.join("build")]);

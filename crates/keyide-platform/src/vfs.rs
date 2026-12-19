@@ -15,10 +15,11 @@ use std::time::SystemTime;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use serde::{Deserialize, Serialize};
 
 use crate::bus::{MessageBus, Subscription, Topic};
 use crate::file_types::FileTypeRegistry;
+
+pub use crate::file_types::FileType;
 
 /// 目录项的类别；目录不在 `FileType` 中。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,92 +28,7 @@ pub enum FileKind {
     Directory,
 }
 
-/// 文件类型：内置类型 + 插件通过 `FileTypeRegistry` 注册的自定义类型。
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(into = "String", from = "String")]
-pub enum FileType {
-    Rust,
-    C,
-    Cpp,
-    Header,
-    Text,
-    Json,
-    Markdown,
-    Toml,
-    Yaml,
-    Xml,
-    Shell,
-    Unknown,
-    /// 插件注册的非内置文件类型，值为 `FileTypeId` 字符串。
-    Custom(String),
-}
-
-impl FileType {
-    /// 按扩展名小写判断内置文件类型；`FileTypeRegistry` 可扩展/覆盖完整规则。
-    pub fn from_path(path: &Path) -> Self {
-        let Some(extension) = path.extension().and_then(|ext| ext.to_str()) else {
-            return Self::Unknown;
-        };
-        match extension.to_ascii_lowercase().as_str() {
-            "rs" => Self::Rust,
-            "c" => Self::C,
-            "cpp" | "cc" | "cxx" => Self::Cpp,
-            "h" | "hpp" | "hh" | "hxx" => Self::Header,
-            "txt" => Self::Text,
-            "json" => Self::Json,
-            "md" | "markdown" => Self::Markdown,
-            "toml" => Self::Toml,
-            "yaml" | "yml" => Self::Yaml,
-            "xml" => Self::Xml,
-            "sh" | "bash" | "zsh" | "ps1" => Self::Shell,
-            _ => Self::Unknown,
-        }
-    }
-
-    /// 从稳定类型 id 还原内置类型；非内置 id 进入 `Custom`。
-    pub fn from_id(id: &str) -> Self {
-        match id {
-            "rust" => Self::Rust,
-            "c" => Self::C,
-            "cpp" => Self::Cpp,
-            "header" => Self::Header,
-            "text" => Self::Text,
-            "json" => Self::Json,
-            "markdown" => Self::Markdown,
-            "toml" => Self::Toml,
-            "yaml" => Self::Yaml,
-            "xml" => Self::Xml,
-            "shell" => Self::Shell,
-            "unknown" => Self::Unknown,
-            other => Self::Custom(other.to_owned()),
-        }
-    }
-
-    pub fn from_id_owned(id: String) -> Self {
-        Self::from_id(&id)
-    }
-
-    /// 稳定的字符串标识，供图标/资源映射与注册表映射使用。
-    pub fn id(&self) -> &str {
-        match self {
-            Self::Rust => "rust",
-            Self::C => "c",
-            Self::Cpp => "cpp",
-            Self::Header => "header",
-            Self::Text => "text",
-            Self::Json => "json",
-            Self::Markdown => "markdown",
-            Self::Toml => "toml",
-            Self::Yaml => "yaml",
-            Self::Xml => "xml",
-            Self::Shell => "shell",
-            Self::Unknown => "unknown",
-            Self::Custom(id) => id.as_str(),
-        }
-    }
-}
-
-/// 目录项快照；`file_type` 对目录固定为 `Unknown`。
+/// 目录项快照；`file_type` 对目录固定为 `unknown`。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VfsEntry {
     pub path: PathBuf,
@@ -176,17 +92,12 @@ impl From<String> for FileType {
     }
 }
 
-impl From<FileType> for String {
-    fn from(value: FileType) -> Self {
-        value.id().to_owned()
-    }
-}
-
 impl FileMetadata {
     pub fn for_file(path: &Path, size: u64, modified: Option<SystemTime>, readonly: bool) -> Self {
+        let _ = path;
         Self {
             kind: FileKind::File,
-            file_type: FileType::from_path(path),
+            file_type: FileType::unknown(),
             size,
             modified,
             readonly,
@@ -196,7 +107,7 @@ impl FileMetadata {
     pub fn for_directory(modified: Option<SystemTime>, readonly: bool) -> Self {
         Self {
             kind: FileKind::Directory,
-            file_type: FileType::Unknown,
+            file_type: FileType::unknown(),
             size: 0,
             modified,
             readonly,
@@ -309,9 +220,9 @@ impl LocalFileSystem {
                 .file_type()
                 .map_err(|err| io_error(&path, "读取文件类型", &err))?;
             let (kind, file_type) = if raw_type.is_dir() {
-                (FileKind::Directory, FileType::Unknown)
+                (FileKind::Directory, FileType::unknown())
             } else {
-                (FileKind::File, FileType::from_path(&path))
+                (FileKind::File, FileType::unknown())
             };
             entries.push(VfsEntry {
                 path,
@@ -682,12 +593,12 @@ impl VfsService {
         Self::with_file_system_and_file_types(
             bus,
             Rc::new(LocalFileSystem),
-            FileTypeRegistry::builtin(),
+            FileTypeRegistry::new(),
         )
     }
 
     pub fn with_file_system(bus: MessageBus, fs: Rc<dyn VirtualFileSystem>) -> Self {
-        Self::with_file_system_and_file_types(bus, fs, FileTypeRegistry::builtin())
+        Self::with_file_system_and_file_types(bus, fs, FileTypeRegistry::new())
     }
 
     pub fn with_file_types(bus: MessageBus, file_types: FileTypeRegistry) -> Self {
@@ -940,44 +851,57 @@ mod tests {
     }
 
     #[test]
-    fn file_types_map_from_lowercased_extension() {
-        let cases = [
-            ("main.rs", FileType::Rust),
-            ("MAIN.RS", FileType::Rust),
-            ("lib.c", FileType::C),
-            ("a.cpp", FileType::Cpp),
-            ("a.cc", FileType::Cpp),
-            ("a.cxx", FileType::Cpp),
-            ("a.h", FileType::Header),
-            ("a.hpp", FileType::Header),
-            ("a.hh", FileType::Header),
-            ("a.hxx", FileType::Header),
-            ("notes.txt", FileType::Text),
-            ("a.TXT", FileType::Text),
-            ("data.json", FileType::Json),
-            ("README.md", FileType::Markdown),
-            ("doc.markdown", FileType::Markdown),
-            ("Cargo.toml", FileType::Toml),
-            ("ci.yaml", FileType::Yaml),
-            ("ci.yml", FileType::Yaml),
-            ("pom.xml", FileType::Xml),
-            ("run.sh", FileType::Shell),
-            ("run.bash", FileType::Shell),
-            ("run.zsh", FileType::Shell),
-            ("run.ps1", FileType::Shell),
-            ("Makefile", FileType::Unknown),
-            ("archive.tar.gz", FileType::Unknown),
-            ("no_extension", FileType::Unknown),
-        ];
-        for (name, expected) in cases {
-            assert_eq!(
-                FileType::from_path(Path::new(name)),
-                expected,
-                "扩展名映射不符: {name}"
-            );
-        }
-        assert_eq!(FileType::Rust.id(), "rust");
-        assert_eq!(FileType::Unknown.id(), "unknown");
+    fn vfs_registry_classifies_extensions_case_insensitively_and_defaults_unknown() {
+        use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
+
+        let file_types = FileTypeRegistry::new();
+        file_types
+            .register(
+                FileTypeDescriptor::new("alpha", "Alpha")
+                    .with_extension("alpha")
+                    .with_icon("alpha"),
+            )
+            .expect("注册 alpha 类型");
+        file_types
+            .register(FileTypeDescriptor::new("unknown", "Unknown").with_icon("unknown"))
+            .expect("注册兜底");
+        let service = VfsService::with_file_types(MessageBus::new(), file_types);
+        let memory = MemoryFileSystem::new()
+            .with_file("main.alpha", "a")
+            .with_file("MAIN.ALPHA", "b")
+            .with_file("Makefile", "c")
+            .with_file("no_extension", "d");
+        service.set_file_system(Rc::new(memory));
+
+        assert_eq!(
+            service
+                .metadata(Path::new("main.alpha"))
+                .expect("meta")
+                .file_type,
+            FileType::new("alpha")
+        );
+        assert_eq!(
+            service
+                .metadata(Path::new("MAIN.ALPHA"))
+                .expect("meta")
+                .file_type,
+            FileType::new("alpha")
+        );
+        assert_eq!(
+            service
+                .metadata(Path::new("Makefile"))
+                .expect("meta")
+                .file_type,
+            FileType::unknown()
+        );
+        assert_eq!(
+            service
+                .metadata(Path::new("no_extension"))
+                .expect("meta")
+                .file_type,
+            FileType::unknown()
+        );
+        assert_eq!(FileType::new("alpha").id(), "alpha");
     }
 
     #[test]
@@ -990,7 +914,16 @@ mod tests {
             std::fs::write(dir.path.join(name), "x").expect("创建文件");
         }
 
-        let entries = LocalFileSystem.read_dir(&dir.path).expect("读取目录");
+        let file_types = crate::file_types::FileTypeRegistry::new();
+        for (id, extension) in [("text", "txt"), ("rust", "rs"), ("markdown", "md")] {
+            file_types
+                .register(
+                    crate::file_types::FileTypeDescriptor::new(id, id).with_extension(extension),
+                )
+                .expect("注册测试文件类型");
+        }
+        let service = VfsService::with_file_types(MessageBus::new(), file_types);
+        let entries = service.read_dir(&dir.path).expect("读取目录");
         let summary: Vec<(&str, FileKind, FileType)> = entries
             .iter()
             .map(|entry| (entry.name.as_str(), entry.kind, entry.file_type.clone()))
@@ -998,12 +931,12 @@ mod tests {
         assert_eq!(
             summary,
             vec![
-                ("Alpha_Dir", FileKind::Directory, FileType::Unknown),
-                ("zeta_dir", FileKind::Directory, FileType::Unknown),
-                (".hidden", FileKind::File, FileType::Unknown),
-                ("Alpha.txt", FileKind::File, FileType::Text),
-                ("beta.rs", FileKind::File, FileType::Rust),
-                ("gamma.md", FileKind::File, FileType::Markdown),
+                ("Alpha_Dir", FileKind::Directory, FileType::unknown()),
+                ("zeta_dir", FileKind::Directory, FileType::unknown()),
+                (".hidden", FileKind::File, FileType::unknown()),
+                ("Alpha.txt", FileKind::File, FileType::new("text")),
+                ("beta.rs", FileKind::File, FileType::new("rust")),
+                ("gamma.md", FileKind::File, FileType::new("markdown")),
             ]
         );
         for entry in &entries {
@@ -1219,7 +1152,7 @@ mod tests {
         let stat = service.stat(&source).expect("stat");
         assert_eq!(stat.name(), "source.txt");
         assert_eq!(stat.metadata().kind, FileKind::File);
-        assert_eq!(stat.metadata().file_type, FileType::Text);
+        assert_eq!(stat.metadata().file_type, FileType::unknown());
         assert_eq!(stat.metadata().size, 5);
         assert!(matches!(
             service.create_file(&source, "again"),
@@ -1296,7 +1229,7 @@ mod tests {
         use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
 
         let memory = MemoryFileSystem::new();
-        let file_types = FileTypeRegistry::builtin();
+        let file_types = FileTypeRegistry::new();
         file_types
             .register(
                 FileTypeDescriptor::new("zig", "Zig")
@@ -1316,14 +1249,14 @@ mod tests {
             .create_file(&file, "const x = 1;\n")
             .expect("建文件");
         let entries = service.read_dir(root).expect("列目录");
-        assert_eq!(entries[0].file_type, FileType::Custom("zig".to_owned()));
+        assert_eq!(entries[0].file_type, FileType::new("zig"));
         assert_eq!(
             service.stat(&file).expect("stat").metadata().file_type,
-            FileType::Custom("zig".to_owned())
+            FileType::new("zig")
         );
         assert_eq!(
             service.metadata(&file).expect("metadata").file_type,
-            FileType::Custom("zig".to_owned())
+            FileType::new("zig")
         );
     }
 
@@ -1348,7 +1281,7 @@ mod tests {
         assert_eq!(service.read_text(&main).expect("读取"), "fn main() { 1 }\n");
         assert_eq!(
             service.stat(&main).expect("stat").metadata().file_type,
-            FileType::Rust
+            FileType::unknown()
         );
         let copy = root.join("copy.rs");
         service.copy(&main, &copy).expect("复制");

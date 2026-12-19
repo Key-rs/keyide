@@ -47,6 +47,11 @@ pub enum DebugStatus {
     },
 }
 
+/// 产品默认调试适配器配置（GDB DAP；属于 CLion 参考产品，不放在平台默认里）。
+pub(crate) fn default_debug_adapter_config() -> DebugAdapterConfig {
+    DebugAdapterConfig::new("gdb").with_args(["--interpreter=dap"])
+}
+
 pub struct DebugRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
@@ -76,7 +81,7 @@ impl DebugRuntime {
         Self {
             root: None,
             project: None,
-            adapter: DebugAdapterConfig::default(),
+            adapter: default_debug_adapter_config(),
             adapters: Vec::new(),
             breakpoints: DebugBreakpoints::default(),
             status: DebugStatus::Idle,
@@ -172,7 +177,7 @@ impl DebugRuntime {
             Ok(adapter) => adapter,
             Err(error) => {
                 crate::debug_log::warn(format!("读取调试适配器配置失败，使用默认 gdb: {error}"));
-                DebugAdapterConfig::default()
+                default_debug_adapter_config()
             }
         };
         if let Ok(command) = std::env::var("KEYIDE_DAP_SERVER")

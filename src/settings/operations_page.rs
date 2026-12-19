@@ -256,7 +256,7 @@ impl SettingsView {
         if !remote_targets.is_empty() {
             let names = remote_targets
                 .iter()
-                .map(|target| format!("{} ({})", target.name, target.kind.label()))
+                .map(|target| format!("{} ({})", target.name, target.kind.as_str()))
                 .collect::<Vec<_>>()
                 .join("、");
             remote_rows.push(

@@ -161,7 +161,7 @@ impl RemoteDevelopmentProvider for FakeRemoteProvider {
 
     fn targets(&self) -> Vec<RemoteTarget> {
         vec![
-            RemoteTarget::new("ssh.demo", "演示 SSH", RemoteKind::Ssh, "demo.example")
+            RemoteTarget::new("ssh.demo", "演示 SSH", "ssh", "demo.example")
                 .with_workspace_root("/srv/demo")
                 .with_description("运维页测试目标"),
         ]
@@ -179,7 +179,7 @@ impl RemoteDevelopmentProvider for FakeRemoteProvider {
         Ok(RemoteConnection {
             connection_id,
             target_id: "ssh.demo".to_string(),
-            kind: RemoteKind::Ssh,
+            kind: RemoteKind::new("ssh"),
             host: "demo.example".to_string(),
             workspace_root: "/srv/demo".to_string(),
             capabilities: vec!["filesystem".to_string()],

@@ -39,7 +39,7 @@ impl Plugin for PlatformPlugin {
             keyide_platform::debugger::DebugAdapterDescriptor::new(
                 "gdb",
                 "GDB",
-                keyide_platform::debugger::DebugAdapterConfig::gdb(),
+                crate::debug::default_debug_adapter_config(),
             ),
         );
         keyide_platform::test_runner::contribute_provider(

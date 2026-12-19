@@ -76,7 +76,7 @@ pub trait SymbolIndex {
 pub struct IndexSnapshot {
     pub(crate) files: BTreeMap<PathBuf, FileIndexEntry>,
     pub(crate) texts: BTreeMap<PathBuf, TextIndexEntry>,
-    /// Tree-sitter 语法大纲索引。
+    /// 已注册语法提供者的大纲索引。
     pub(crate) symbols: BTreeMap<PathBuf, Vec<SymbolIndexEntry>>,
     /// LSP `workspace/symbol` 覆盖层（不写入磁盘缓存，由语言服务器就绪后重建）。
     pub(crate) lsp_symbols: BTreeMap<PathBuf, Vec<SymbolIndexEntry>>,
@@ -488,7 +488,7 @@ impl IndexPathTypes {
     }
 
     pub fn builtin() -> Self {
-        Self::from_registries(&FileTypeRegistry::builtin(), &LanguageRegistry::builtin())
+        Self::from_registries(&FileTypeRegistry::new(), &LanguageRegistry::new())
     }
 
     pub fn resolve(&self, path: &Path) -> ResolvedPathType {
@@ -498,7 +498,7 @@ impl IndexPathTypes {
             .rfind(|rule| rule.id != "unknown" && rule.matches_path(path));
         let Some(rule) = matched else {
             return ResolvedPathType {
-                file_type: FileType::Unknown,
+                file_type: FileType::unknown(),
                 language_id: None,
                 syntax_language: None,
             };

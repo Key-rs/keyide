@@ -49,11 +49,13 @@ fn recv_value(receiver: &Receiver<Value>) -> Value {
 
 fn temp_root(tag: &str) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    std::env::temp_dir().join(format!(
+    let root = std::env::temp_dir().join(format!(
         "keyide-extension-host-{}-{}-{tag}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
-    ))
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    root
 }
 
 #[test]
@@ -1234,18 +1236,28 @@ fn service_withdraws_contributions_restores_language_and_allows_reapply() {
         .services()
         .get::<crate::language::registry::LanguageRegistry>()
         .expect("LanguageRegistry");
+    // 平台默认注册表为空；模拟产品语言包先注册 text 基础映射，验证贡献覆盖与撤回恢复。
+    languages
+        .register(crate::language::LanguageDescriptor::new(
+            "text",
+            "Plain Text",
+            [crate::vfs::FileType::new("text")],
+        ))
+        .expect("注册基础 text 语言");
     let language_for_txt = |registry: &crate::language::registry::LanguageRegistry| {
         registry
-            .descriptor_for_path(std::path::Path::new("notes.txt"))
-            .expect("txt 语言")
-            .id
+            .descriptor_for_file_type_id("text")
+            .map(|descriptor| descriptor.id)
     };
-    assert_eq!(language_for_txt(&languages), "text");
+    assert_eq!(language_for_txt(&languages).as_deref(), Some("text"));
 
     let applied = service
         .apply_contributions(&application, &descriptor, &client, &result)
         .expect("应用贡献");
-    assert_eq!(language_for_txt(&languages), "fixture-lang");
+    assert_eq!(
+        language_for_txt(&languages).as_deref(),
+        Some("fixture-lang")
+    );
     application
         .settings_service()
         .set_raw(
@@ -1276,14 +1288,17 @@ fn service_withdraws_contributions_restores_language_and_allows_reapply() {
             .settings_service()
             .is_registered("fixture.greeting")
     );
-    assert_eq!(language_for_txt(&languages), "text");
+    assert_eq!(language_for_txt(&languages).as_deref(), Some("text"));
     drop(applied);
 
     // 撤回后重新握手装配不会撞重复 key，并恢复覆盖前语言与磁盘上的既有设置值。
     let applied_again = service
         .apply_contributions(&application, &descriptor, &client, &result)
         .expect("撤回后可重新装配");
-    assert_eq!(language_for_txt(&languages), "fixture-lang");
+    assert_eq!(
+        language_for_txt(&languages).as_deref(),
+        Some("fixture-lang")
+    );
     assert_eq!(
         application
             .settings_service()

@@ -37,7 +37,10 @@ impl VcsProvider for FakeVcs {
         if cancel.is_cancelled() {
             return Err(VcsError::Cancelled);
         }
-        Ok(format!("diff --git a/{} b/{0}\n+changed\n", path.display()))
+        Ok(format!(
+            "--- a/{}\n+++ b/{0}\n@@ -1 +1 @@\n+changed\n",
+            path.display()
+        ))
     }
 }
 

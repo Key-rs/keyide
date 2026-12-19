@@ -17,9 +17,6 @@ pub const DEFAULT_INDEX_MAX_LINE_BYTES: usize = 4096;
 pub const DEFAULT_INDEX_MAX_FILES: usize = 100_000;
 pub const DEFAULT_INDEX_MAX_WORD_OCCURRENCES: usize = 32;
 
-/// 常见 VCS / 依赖目录在扫描时跳过。
-const IGNORED_DIR_NAMES: &[&str] = &[".git", ".hg", ".svn", "node_modules"];
-
 /// 索引规模与文本预算；超限文件仍进入文件索引，但不做文本/符号解析。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexLimits {
@@ -45,6 +42,8 @@ impl Default for IndexLimits {
 pub struct IndexBuildRequest {
     pub root: PathBuf,
     pub excluded: Vec<PathBuf>,
+    /// 全量扫描时跳过的目录名（由 WorkspaceScanPolicy 提供，平台默认空）。
+    pub ignored_dir_names: Vec<String>,
     pub limits: IndexLimits,
     pub types: IndexPathTypes,
 }
@@ -217,7 +216,8 @@ pub(crate) fn build_index(
                         .file_name()
                         .and_then(|name| name.to_str())
                         .unwrap_or_default();
-                    if IGNORED_DIR_NAMES
+                    if request
+                        .ignored_dir_names
                         .iter()
                         .any(|ignored| ignored.eq_ignore_ascii_case(name))
                     {

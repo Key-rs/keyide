@@ -17,6 +17,116 @@ use crate::readiness::ReadinessTracker;
 use crate::tasks::TaskService;
 use crate::vfs::FileType;
 
+fn test_types() -> IndexPathTypes {
+    use std::sync::{Arc, Once};
+
+    use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
+    use crate::language::{
+        DocumentSymbol, LanguageDescriptor, LanguageRegistry, LineColumn, OutlineKind,
+        SyntaxEngine, SyntaxError, SyntaxLanguage, SyntaxSnapshot, TextRange,
+    };
+
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        struct LineFunctionGrammar;
+        impl SyntaxLanguage for LineFunctionGrammar {
+            fn parse(&self, text: &str) -> Result<SyntaxSnapshot, SyntaxError> {
+                let mut snapshot = SyntaxSnapshot::empty("test-syntax");
+                for (line_index, line) in text.lines().enumerate() {
+                    let Some(start) = line.find("fn ") else {
+                        continue;
+                    };
+                    let rest = &line[start + 3..];
+                    let name: String = rest
+                        .chars()
+                        .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                        .collect();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let line_index = line_index as u32;
+                    let start_char = (line[..start].chars().count() + 3) as u32;
+                    let end_char = start_char + name.chars().count() as u32;
+                    let range = TextRange::new(
+                        LineColumn::new(line_index, start_char),
+                        LineColumn::new(line_index, end_char),
+                    );
+                    snapshot.outline.push(DocumentSymbol {
+                        name,
+                        detail: None,
+                        kind: OutlineKind::Function,
+                        range,
+                        selection_range: range,
+                        children: Vec::new(),
+                    });
+                }
+                Ok(snapshot)
+            }
+        }
+        SyntaxEngine::register_grammar("test-syntax", Arc::new(LineFunctionGrammar));
+    });
+
+    let file_types = FileTypeRegistry::new();
+    for (id, extension) in [("rust", "rs"), ("text", "txt")] {
+        file_types
+            .register(FileTypeDescriptor::new(id, id).with_extension(extension))
+            .expect("注册测试文件类型");
+    }
+    file_types
+        .register(FileTypeDescriptor::new("unknown", "Unknown"))
+        .expect("注册兜底类型");
+    let languages = LanguageRegistry::new();
+    languages
+        .register(
+            LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
+                .with_syntax("test-syntax"),
+        )
+        .expect("注册测试语法语言");
+    languages
+        .register(LanguageDescriptor::new(
+            "text",
+            "Plain Text",
+            [FileType::new("text")],
+        ))
+        .expect("注册测试文本语言");
+    IndexPathTypes::from_registries(&file_types, &languages)
+}
+
+fn install_test_types(app: &Application) {
+    use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
+    use crate::language::{LanguageDescriptor, LanguageRegistry};
+
+    let _ = test_types();
+    let file_types = app
+        .services()
+        .get::<FileTypeRegistry>()
+        .expect("FileTypeRegistry");
+    for descriptor in [
+        FileTypeDescriptor::new("rust", "Rust").with_extension("rs"),
+        FileTypeDescriptor::new("text", "Text").with_extension("txt"),
+        FileTypeDescriptor::new("unknown", "Unknown"),
+    ] {
+        file_types.register(descriptor).expect("注册测试文件类型");
+    }
+    let languages = app
+        .services()
+        .get::<LanguageRegistry>()
+        .expect("LanguageRegistry");
+    languages
+        .register(
+            LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
+                .with_syntax("test-syntax"),
+        )
+        .expect("注册测试语言");
+    languages
+        .register(LanguageDescriptor::new(
+            "text",
+            "Plain Text",
+            [FileType::new("text")],
+        ))
+        .expect("注册文本语言");
+}
+
 struct TestDir {
     path: PathBuf,
 }
@@ -61,7 +171,7 @@ fn standalone_service(root: &Path, limits: IndexLimits) -> IndexService {
         ReadinessTracker::new(),
     )
     .with_limits(limits)
-    .with_languages(IndexPathTypes::builtin())
+    .with_languages(test_types())
 }
 
 #[gpui_kit::test]
@@ -98,7 +208,7 @@ fn background_index_populates_file_text_and_symbol_queries(cx: &mut TestAppConte
     let files = service.search_files("main", 10);
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].name, "main.rs");
-    assert_eq!(files[0].file_type, FileType::Rust);
+    assert_eq!(files[0].file_type, FileType::new("rust"));
 
     let text_hits: Vec<TextSearchHit> = service.search_text("hello", 10);
     assert_eq!(text_hits.len(), 2);
@@ -223,7 +333,7 @@ fn cache_round_trips_validates_schema_and_clears() {
         18,
         Some("pub fn cached() {}\n"),
         &IndexLimits::default(),
-        &IndexPathTypes::builtin(),
+        &test_types(),
     );
     snapshot.upsert_parts(parts);
     cache.save(&root, &snapshot).expect("写缓存");
@@ -317,6 +427,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
     write_file(&root, "build/generated.rs", "fn generated() {}\n");
     let config = dir.path.join("config");
     let app = Application::new(&config);
+    install_test_types(&app);
     let project = app.open_folder(&root).expect("打开工程");
     let index = project.index().clone();
     cx.update(|cx| index.start(cx));
@@ -374,7 +485,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
     assert!(
         index
             .file(&moved)
-            .is_some_and(|entry| entry.file_type == FileType::Rust)
+            .is_some_and(|entry| entry.file_type == FileType::new("rust"))
     );
 
     // 删除文件 → 增量移除。
@@ -447,7 +558,7 @@ fn lsp_workspace_symbols_overlay_merges_into_symbol_search_and_clears_on_file_ch
         TaskService::new(),
         ReadinessTracker::new(),
     )
-    .with_languages(IndexPathTypes::builtin());
+    .with_languages(test_types());
     assert!(index.update_file_text(&source, "fn syntax_fn() {}\n"));
     let syntax = index.symbols_for(&source);
     assert_eq!(syntax.len(), 1);
@@ -539,6 +650,91 @@ fn cache_manager_standalone_handles_corruption_and_missing_directory() {
 }
 
 #[gpui_kit::test]
+fn full_build_uses_configured_directory_filter_and_default_is_neutral(cx: &mut TestAppContext) {
+    let dir = TestDir::new("ignored-dirs");
+    let project = dir.path.join("project");
+    std::fs::create_dir_all(&project).expect("建工程根");
+    write_file(&project, "src/main.rs", "fn main() {}\n");
+    write_file(&project, ".cache/hidden.rs", "fn hidden() {}\n");
+    write_file(&project, "node_modules/dep.rs", "fn dep() {}\n");
+
+    let filtered = standalone_service(&project, IndexLimits::default())
+        .with_ignored_dir_names([".cache", "NODE_MODULES"]);
+    cx.update(|cx| filtered.start(cx));
+    cx.run_until_parked();
+    assert_eq!(filtered.file_count(), 1);
+    assert!(filtered.file(&project.join(".cache/hidden.rs")).is_none());
+    assert!(
+        filtered
+            .file(&project.join("node_modules/dep.rs"))
+            .is_none()
+    );
+    assert!(filtered.file(&project.join("src/main.rs")).is_some());
+
+    let neutral_root = dir.path.join("neutral");
+    std::fs::create_dir_all(&neutral_root).expect("建默认工程根");
+    write_file(&neutral_root, "src/main.rs", "fn main() {}\n");
+    write_file(&neutral_root, ".cache/hidden.rs", "fn hidden() {}\n");
+    write_file(&neutral_root, "node_modules/dep.rs", "fn dep() {}\n");
+    let neutral = standalone_service(&neutral_root, IndexLimits::default());
+    assert!(neutral.ignored_dir_names().is_empty());
+    cx.update(|cx| neutral.start(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        neutral.file_count(),
+        3,
+        "平台未配置策略时不内置任何生态目录过滤"
+    );
+}
+
+#[gpui_kit::test]
+fn application_injects_scan_policy_into_index_and_local_history(cx: &mut TestAppContext) {
+    use crate::scan_policy::WorkspaceScanPolicy;
+
+    let dir = TestDir::new("app-policy");
+    let root = dir.path.join("project");
+    std::fs::create_dir_all(&root).expect("建工程根");
+    write_file(&root, "src/main.rs", "fn main() {}\n");
+    write_file(&root, ".cache/hidden.rs", "fn hidden() {}\n");
+    write_file(&root, "node_modules/dep.rs", "fn dep() {}\n");
+
+    let app = Application::new(dir.path.join("config"));
+    app.services().register(
+        WorkspaceScanPolicy::new()
+            .with_index_ignored_dir_names([".cache", "node_modules"])
+            .with_local_history_ignored_dir_names([".cache"]),
+    );
+    install_test_types(&app);
+    let project = app.open_folder(&root).expect("打开工程");
+    let history = project.local_history();
+    assert!(!history.revisions(&root.join("src/main.rs")).is_empty());
+    assert!(history.revisions(&root.join(".cache/hidden.rs")).is_empty());
+    assert!(
+        !history
+            .revisions(&root.join("node_modules/dep.rs"))
+            .is_empty(),
+        "本地历史策略与索引策略相互独立"
+    );
+
+    cx.update(|cx| project.index().start(cx));
+    cx.run_until_parked();
+    assert_eq!(project.index().file_count(), 1);
+    assert!(
+        project
+            .index()
+            .file(&root.join(".cache/hidden.rs"))
+            .is_none()
+    );
+    assert!(
+        project
+            .index()
+            .file(&root.join("node_modules/dep.rs"))
+            .is_none()
+    );
+    assert!(project.index().file(&root.join("src/main.rs")).is_some());
+}
+
+#[gpui_kit::test]
 fn watcher_and_model_changes_keep_index_consistent_with_disk(cx: &mut TestAppContext) {
     let dir = TestDir::new("watcher-consistency");
     let root = dir.path.join("project");
@@ -548,6 +744,7 @@ fn watcher_and_model_changes_keep_index_consistent_with_disk(cx: &mut TestAppCon
     write_file(&root, "ignored/hidden.rs", "fn hidden_symbol() {}\n");
     let config = dir.path.join("config");
     let app = Application::new(&config);
+    install_test_types(&app);
     let project = app.open_folder(&root).expect("打开工程");
     let index = project.index().clone();
     cx.update(|cx| index.start(cx));
@@ -719,7 +916,7 @@ fn scale_benchmark_100k_snapshot_queries_and_cancellation() {
             FileIndexEntry {
                 path: path.clone(),
                 name: format!("file_{id:06}.rs"),
-                file_type: FileType::Rust,
+                file_type: FileType::new("rust"),
                 size: 128,
             },
         );

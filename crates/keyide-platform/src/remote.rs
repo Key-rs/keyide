@@ -1,8 +1,8 @@
 //! 远程开发接口边界（INF-P2.3）：只定义中性提供者扩展点与连接模型，不包含传输实现。
 //!
-//! SSH / WSL / Dev Container 等远程后端由插件或后续产品包经 [`REMOTE_DEVELOPMENT_EP`]
-//! 贡献 [`RemoteDevelopmentProvider`]；本阶段仅做提供者发现、目标枚举与连接委托，
-//! 不建立实际远程通道（PLAN §1.1 边界）。
+//! 远程开发后端由插件或产品包经 [`REMOTE_DEVELOPMENT_EP`] 贡献
+//! [`RemoteDevelopmentProvider`]；目标类型由提供者自定义字符串标识。本阶段仅做提供者发现、
+//! 目标枚举与连接委托，不建立实际远程通道（PLAN §1.1 边界）。
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -14,22 +14,52 @@ use crate::application::Application;
 use crate::extensions::{ExtensionArea, ExtensionEntry, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
 
-/// 远程开发后端类型（中性枚举，不含传输细节）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum RemoteKind {
-    Ssh,
-    Wsl,
-    DevContainer,
-}
+/// 远程开发后端类型：由提供者定义的稳定字符串 id（平台不内置具体生态枚举）。
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RemoteKind(String);
 
 impl RemoteKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Ssh => "SSH",
-            Self::Wsl => "WSL",
-            Self::DevContainer => "Dev Container",
+    pub fn new(id: impl Into<String>) -> Self {
+        let id = id.into();
+        let trimmed = id.trim();
+        if trimmed.is_empty() {
+            Self("unknown".to_owned())
+        } else {
+            Self(trimmed.to_owned())
         }
+    }
+
+    pub fn unknown() -> Self {
+        Self("unknown".to_owned())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for RemoteKind {
+    fn default() -> Self {
+        Self::unknown()
+    }
+}
+
+impl fmt::Display for RemoteKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<&str> for RemoteKind {
+    fn from(value: &str) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<String> for RemoteKind {
+    fn from(value: String) -> Self {
+        Self::new(value)
     }
 }
 
@@ -50,13 +80,13 @@ impl RemoteTarget {
     pub fn new(
         id: impl Into<String>,
         name: impl Into<String>,
-        kind: RemoteKind,
+        kind: impl Into<RemoteKind>,
         host: impl Into<String>,
     ) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
-            kind,
+            kind: kind.into(),
             host: host.into(),
             workspace_root: None,
             description: String::new(),
@@ -227,7 +257,7 @@ mod tests {
             Ok(RemoteConnection {
                 connection_id: format!("conn-{target_id}"),
                 target_id: target.id.clone(),
-                kind: target.kind,
+                kind: target.kind.clone(),
                 host: target.host.clone(),
                 workspace_root: target
                     .workspace_root
@@ -283,10 +313,10 @@ mod tests {
             id: "fake.ssh",
             name: "Fake SSH",
             targets: vec![
-                RemoteTarget::new("ssh.demo", "Demo SSH", RemoteKind::Ssh, "demo.example")
+                RemoteTarget::new("alpha.demo", "Demo Alpha", "alpha", "demo.example")
                     .with_workspace_root("/srv/demo")
                     .with_description("演示远程目标"),
-                RemoteTarget::new("wsl.demo", "Demo WSL", RemoteKind::Wsl, "wsl://demo"),
+                RemoteTarget::new("beta.demo", "Demo Beta", "beta", "beta://demo"),
             ],
             connected: std::sync::Mutex::new(Vec::new()),
         });
@@ -305,22 +335,23 @@ mod tests {
         assert_eq!(entries[0].value.provider.display_name(), "Fake SSH");
         let targets = targets(&application);
         assert_eq!(targets.len(), 2);
-        assert_eq!(targets[0].id, "ssh.demo");
-        assert_eq!(targets[0].kind, RemoteKind::Ssh);
-        assert_eq!(targets[1].kind, RemoteKind::Wsl);
+        assert_eq!(targets[0].id, "alpha.demo");
+        assert_eq!(targets[0].kind, RemoteKind::new("alpha"));
+        assert_eq!(targets[1].kind, RemoteKind::new("beta"));
+        assert_eq!(targets[0].kind.to_string(), "alpha");
 
-        let connection = connect(&application, "ssh.demo").expect("连接远程目标");
-        assert_eq!(connection.connection_id, "conn-ssh.demo");
+        let connection = connect(&application, "alpha.demo").expect("连接远程目标");
+        assert_eq!(connection.connection_id, "conn-alpha.demo");
         assert_eq!(connection.host, "demo.example");
         assert_eq!(connection.workspace_root, "/srv/demo");
         assert_eq!(
             connect(&application, "missing"),
             Err(RemoteError::UnknownTarget("missing".into()))
         );
-        disconnect(&application, "conn-ssh.demo").expect("断开连接");
+        disconnect(&application, "conn-alpha.demo").expect("断开连接");
         assert_eq!(
-            disconnect(&application, "conn-ssh.demo"),
-            Err(RemoteError::UnknownConnection("conn-ssh.demo".into()))
+            disconnect(&application, "conn-alpha.demo"),
+            Err(RemoteError::UnknownConnection("conn-alpha.demo".into()))
         );
     }
 }

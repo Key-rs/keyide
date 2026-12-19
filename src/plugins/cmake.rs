@@ -37,6 +37,13 @@ impl Plugin for CMakePlugin {
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
         external_system::contribute(host, 0, Arc::new(CMakeSystem::new()));
+        keyide_platform::file_types::contribute(
+            host,
+            keyide_platform::file_types::FileTypeDescriptor::new("cmake", "CMake")
+                .with_file_name("CMakeLists.txt")
+                .with_pattern("*.cmake")
+                .with_icon("cmake"),
+        );
 
         plugin::contribute_tool_window(
             host,
@@ -239,10 +246,13 @@ impl CMakeSystem {
                 sdk,
             },
         )
-        .with_compile_commands(compile_commands)
         .with_warnings(warnings)
         .with_diagnostics(diagnostics)
         .with_excluded_dirs(vec![build_dir.clone()]);
+        if let Some(path) = compile_commands {
+            result =
+                result.with_artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID, path);
+        }
         // 构建目录同时作为生成目录：存在产物/生成头文件时由同步服务纳入工作区模型。
         result.generated_dirs = vec![build_dir];
         Ok(result)

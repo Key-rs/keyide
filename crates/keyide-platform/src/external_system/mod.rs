@@ -1,4 +1,4 @@
-//! External System 导入接口（P4）：把外部构建系统（CMake 等）的模型导入成平台工程模型。
+//! External System 导入接口（P4）：把外部构建系统的模型导入成平台工程模型。
 //!
 //! 平台核心只认识本模块的中性类型与 `EXTERNAL_SYSTEM_EP`；具体构建系统由插件贡献
 //! `ExternalProjectSystem` 实现。导入在后台任务中执行，实现须 `Send + Sync`。
@@ -14,6 +14,7 @@ pub use build::{
     BuildRequest, BuildService, BuildSnapshot, BuildStartError, BuildStatus,
 };
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -142,13 +143,13 @@ impl SyncDiagnostic {
     }
 }
 
-/// 导入产出的工程模型与构建数据库位置。
+/// 导入产出的工程模型、中性产物路径表与诊断。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImportResult {
     pub system_id: String,
     pub model: ProjectModelSnapshot,
-    /// `compile_commands.json` 文件路径；未生成（如工具缺失）为 `None`。
-    pub compile_commands: Option<PathBuf>,
+    /// 导入产物：key 由外部系统定义（如构建数据库/索引文件），平台只透传不解释。
+    pub artifacts: BTreeMap<String, PathBuf>,
     pub warnings: Vec<String>,
     /// 结构化诊断（警告/错误/信息）；同步服务会把它并入状态与持久化警告。
     pub diagnostics: Vec<SyncDiagnostic>,
@@ -167,9 +168,22 @@ impl ImportResult {
         }
     }
 
-    pub fn with_compile_commands(mut self, path: Option<PathBuf>) -> Self {
-        self.compile_commands = path;
+    /// 追加/覆盖一个由外部系统命名的产物路径（如 `with_artifact("index", path)`）。
+    pub fn with_artifact(mut self, id: impl Into<String>, path: impl Into<PathBuf>) -> Self {
+        let id = id.into();
+        if !id.trim().is_empty() {
+            self.artifacts.insert(id, path.into());
+        }
         self
+    }
+
+    pub fn with_artifacts(mut self, artifacts: BTreeMap<String, PathBuf>) -> Self {
+        self.artifacts = artifacts;
+        self
+    }
+
+    pub fn artifact(&self, id: &str) -> Option<&Path> {
+        self.artifacts.get(id).map(PathBuf::as_path)
     }
 
     pub fn with_warnings(mut self, warnings: Vec<String>) -> Self {
@@ -217,7 +231,7 @@ impl std::error::Error for ImportError {}
 /// 外部构建系统适配器：检测工程、在后台导入并产出平台工程模型。
 ///
 /// 同步服务调用 [`ExternalProjectSystem::import_with_progress`]；实现可覆盖它以上报阶段
-/// 与进度（例如 CMake 解析/配置各阶段），缺省退回同步的 [`ExternalProjectSystem::import`]。
+/// 与进度，缺省退回同步的 [`ExternalProjectSystem::import`]。
 pub trait ExternalProjectSystem: Send + Sync {
     fn id(&self) -> &'static str;
     fn display_name(&self) -> &'static str;

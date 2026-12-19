@@ -209,8 +209,7 @@ impl LanguageRuntime {
         let folders = workspace_folders_for(self.root.as_deref(), &workspace);
         self.set_workspace_folders(folders, cx);
         let database_dir = workspace
-            .compile_commands
-            .as_deref()
+            .artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID)
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         self.set_compile_commands_dir(database_dir, cx);
@@ -229,8 +228,7 @@ impl LanguageRuntime {
                             cx,
                         );
                         let database_dir = workspace
-                            .compile_commands
-                            .as_deref()
+                            .artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID)
                             .and_then(Path::parent)
                             .map(Path::to_path_buf);
                         runtime.set_compile_commands_dir(database_dir, cx);
@@ -560,6 +558,7 @@ impl LanguageRuntime {
             language_id,
             &config,
             &self.workspace_folders,
+            &crate::language::language_client_info(),
         ) {
             Ok((server, lsp_service, events)) => {
                 let service: Arc<dyn LanguageService> = Arc::new(lsp_service);
@@ -1255,7 +1254,7 @@ mod tests {
             Some(root.clone())
         );
 
-        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::Rust])
+        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
             .with_syntax("rust")
             .with_server(LanguageServerConfig::new("keyide-missing-lsp-server"));
         let first = cx
@@ -1330,7 +1329,7 @@ mod tests {
         assert_eq!(health.next_retry_ms, Some(50));
 
         // 没有 server 配置的语言（如纯文本）永远返回 Ok(None)。
-        let plain = LanguageDescriptor::new("text", "Plain Text", [FileType::Text]);
+        let plain = LanguageDescriptor::new("text", "Plain Text", [FileType::new("text")]);
         let plain_result =
             cx.update(|cx| runtime.update(cx, |runtime, cx| runtime.ensure_server(&plain, cx)));
         assert!(matches!(plain_result, Ok(None)));
@@ -1389,7 +1388,7 @@ mod tests {
         )
         .expect("保存工程层");
 
-        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::Rust])
+        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
             .with_server(LanguageServerConfig::new("rust-analyzer"));
         let result = cx
             .update(|cx| runtime.update(cx, |runtime, cx| runtime.ensure_server(&descriptor, cx)));
@@ -1612,7 +1611,10 @@ mod tests {
             )],
             ..Default::default()
         })
-        .with_compile_commands(Some(root.join("build/compile_commands.json")));
+        .with_artifact(
+            crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID,
+            root.join("build/compile_commands.json"),
+        );
         model.replace_workspace(workspace);
         cx.run_until_parked();
         cx.read(|cx| {
@@ -1629,7 +1631,10 @@ mod tests {
         });
 
         let mut next = model.workspace();
-        next.compile_commands = Some(root.join("out/compile_commands.json"));
+        next.artifacts.insert(
+            crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID.to_string(),
+            root.join("out/compile_commands.json"),
+        );
         model.replace_workspace(next);
         cx.run_until_parked();
         cx.read(|cx| {
@@ -1777,7 +1782,7 @@ mod tests {
         let runtime = cx.update(|cx| cx.new(|cx| LanguageRuntime::new(editor, true, cx)));
         cx.update(|cx| runtime.update(cx, |runtime, cx| runtime.set_root(Some(root.clone()), cx)));
 
-        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::Rust])
+        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
             .with_server(LanguageServerConfig::new("rust-analyzer"))
             .with_extra_server(LanguageServerConfig::new("rust-aux").with_id("rust-aux"));
         cx.update(|cx| {
@@ -1829,7 +1834,7 @@ mod tests {
                 runtime.set_root(Some(root.clone()), cx);
             });
         });
-        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::Rust])
+        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
             .with_server(LanguageServerConfig::new("keyide-missing-lsp-server"));
         cx.update(|cx| {
             runtime.update(cx, |runtime, cx| {

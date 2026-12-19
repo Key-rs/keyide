@@ -348,7 +348,7 @@ fn language_servers_page_saves_both_scopes_reloads_runtime_and_shows_health(
         &initial,
     )
     .expect("预置禁用");
-    let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::Rust])
+    let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::new("rust")])
         .with_server(LanguageServerConfig::new("rust-analyzer"));
     let runtime = cx.update(|cx| crate::workspace_session::language(cx).expect("语言运行时"));
     cx.update(|cx| {

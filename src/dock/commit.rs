@@ -1038,17 +1038,17 @@ fn file_icon_for_path(cx: &App, path: &std::path::Path) -> std::sync::Arc<[u8]> 
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase);
     let file_type = match extension.as_deref() {
-        Some("rs") => FileType::Rust,
-        Some("c") => FileType::C,
-        Some("cpp" | "cc" | "cxx") => FileType::Cpp,
-        Some("h" | "hpp" | "hh") => FileType::Header,
-        Some("json") => FileType::Json,
-        Some("md" | "markdown") => FileType::Markdown,
-        Some("toml") => FileType::Toml,
-        Some("yaml" | "yml") => FileType::Yaml,
-        Some("xml") => FileType::Xml,
-        Some("sh" | "bash" | "zsh") => FileType::Shell,
-        _ => FileType::Unknown,
+        Some("rs") => FileType::new("rust"),
+        Some("c") => FileType::new("c"),
+        Some("cpp" | "cc" | "cxx") => FileType::new("cpp"),
+        Some("h" | "hpp" | "hh") => FileType::new("header"),
+        Some("json") => FileType::new("json"),
+        Some("md" | "markdown") => FileType::new("markdown"),
+        Some("toml") => FileType::new("toml"),
+        Some("yaml" | "yml") => FileType::new("yaml"),
+        Some("xml") => FileType::new("xml"),
+        Some("sh" | "bash" | "zsh") => FileType::new("shell"),
+        _ => FileType::unknown(),
     };
     tree::file_type_icon_for(cx, &file_type)
 }

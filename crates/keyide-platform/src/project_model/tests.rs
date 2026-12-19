@@ -35,7 +35,7 @@ fn sample_model(root: &std::path::Path) -> ProjectModelSnapshot {
             vec![root.join("third_party/fmt/include")],
         )],
         sdk: Some(
-            Sdk::new("CMake toolchain")
+            Sdk::new("Sample toolchain")
                 .with_version("17")
                 .with_path(root.join("toolchain")),
         ),
@@ -95,7 +95,7 @@ fn snapshot_exposes_modules_libraries_and_sdk() {
     assert_eq!(app.kind, ModuleKind::Executable);
     assert_eq!(app.dependencies, vec![OrderEntry::module("lib")]);
     assert_eq!(model.libraries[0].name, "fmt");
-    assert_eq!(model.sdk.as_ref().unwrap().name, "CMake toolchain");
+    assert_eq!(model.sdk.as_ref().unwrap().name, "Sample toolchain");
     assert!(ProjectModelSnapshot::default().is_empty());
     assert_eq!(
         OrderEntry::library("fmt").with_scope(DependencyScope::Test),
@@ -162,20 +162,20 @@ fn project_model_service_replaces_clears_and_publishes_changes() {
 fn workspace_model_round_trips_and_supports_structured_edits() {
     let root = PathBuf::from("D:/demo");
     let mut workspace = WorkspaceModel::new(sample_model(&root))
-        .with_origin("cmake")
-        .with_compile_commands(Some(root.join("build/compile_commands.json")))
+        .with_origin("custom-build")
+        .with_artifact("build-db", root.join("build/build-db.json"))
         .with_warnings(vec!["warning".into()])
         .with_generated_dirs(vec![root.join("build/generated")])
         .with_excluded_dirs(vec![root.join("build")])
         .with_selected_target(Some("app"));
     workspace
         .register_toolchain(Toolchain::from_sdk(
-            "cmake",
+            "custom-build",
             workspace.snapshot.sdk.as_ref().unwrap(),
         ))
         .expect("注册工具链");
     workspace
-        .set_active_toolchain(Some("cmake"))
+        .set_active_toolchain(Some("custom-build"))
         .expect("选择活动工具链");
     workspace
         .add_source_root(
@@ -212,7 +212,7 @@ fn workspace_model_round_trips_and_supports_structured_edits() {
             .toolchains
             .active_toolchain()
             .map(|toolchain| toolchain.id.as_str()),
-        Some("cmake")
+        Some("custom-build")
     );
     assert_eq!(parsed.snapshot.libraries.len(), 2);
     assert_eq!(parsed.selected_target.as_deref(), Some("app"));
@@ -356,8 +356,8 @@ fn workspace_model_persists_edits_and_emits_events_across_reopen() {
         .set_active_toolchain(Some("gcc"))
         .expect("选择活动工具链");
     let mut workspace = WorkspaceModel::new(model.snapshot())
-        .with_origin("cmake")
-        .with_compile_commands(Some(root.join("build/compile_commands.json")))
+        .with_origin("custom-build")
+        .with_artifact("build-db", root.join("build/build-db.json"))
         .with_warnings(vec!["restored warning".into()]);
     workspace.toolchains = model.workspace().toolchains;
     model.replace_workspace(workspace);
@@ -366,7 +366,7 @@ fn workspace_model_persists_edits_and_emits_events_across_reopen() {
         .open_folder(&root)
         .expect("重开工程");
     let restored = reopened.model().workspace();
-    assert_eq!(restored.origin.as_deref(), Some("cmake"));
+    assert_eq!(restored.origin.as_deref(), Some("custom-build"));
     assert_eq!(restored.snapshot.modules.len(), 1);
     assert_eq!(
         restored.snapshot.modules[0].content_roots[0].excluded,
@@ -382,8 +382,8 @@ fn workspace_model_persists_edits_and_emits_events_across_reopen() {
         Some("gcc")
     );
     assert_eq!(
-        restored.compile_commands,
-        Some(root.join("build/compile_commands.json"))
+        restored.artifact("build-db"),
+        Some(root.join("build/build-db.json").as_path())
     );
     assert_eq!(restored.warnings, vec!["restored warning".to_string()]);
     assert_eq!(

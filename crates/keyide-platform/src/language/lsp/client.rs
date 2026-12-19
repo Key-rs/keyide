@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 use crate::language::lsp::convert::path_to_file_uri;
 use crate::language::lsp::documents::DocumentState;
 use crate::language::types::{
-    LanguageCapabilities, LanguageError, LanguageEvent, LanguageEventStream, LanguageFuture,
-    LanguageState, SemanticTokensLegend, WorkspaceFolder,
+    LanguageCapabilities, LanguageClientInfo, LanguageError, LanguageEvent, LanguageEventStream,
+    LanguageFuture, LanguageState, SemanticTokensLegend, WorkspaceFolder,
 };
 
 pub(super) struct PendingRequest {
@@ -27,6 +27,7 @@ pub(super) struct PendingRequest {
 
 pub(super) struct ClientInner {
     pub(super) language_id: String,
+    pub(super) client_info: LanguageClientInfo,
     pub(super) workspace_folders: RwLock<Vec<WorkspaceFolder>>,
     pub(super) next_id: AtomicI64,
     pub(super) outgoing: Mutex<Option<Sender<Value>>>,
@@ -54,11 +55,13 @@ impl LspClient {
         language_id: impl Into<String>,
         workspace_folders: Vec<WorkspaceFolder>,
         outgoing: Sender<Value>,
+        client_info: LanguageClientInfo,
     ) -> (Self, LanguageEventStream) {
         let (event_tx, event_rx) = mpsc::unbounded();
         let client = Self {
             inner: Arc::new(ClientInner {
                 language_id: language_id.into(),
+                client_info,
                 workspace_folders: RwLock::new(workspace_folders),
                 next_id: AtomicI64::new(1),
                 outgoing: Mutex::new(Some(outgoing)),

@@ -2,7 +2,7 @@
 //!
 //! `ProjectModel` 是 Project 级服务：持有当前 `WorkspaceModel`（导入快照 + 来源/编译数据库/
 //! 工具链注册表），`replace`/`edit`/`clear` 递增 revision、落盘到工程设置 `project.model`
-//! 并在 `PROJECT_MODEL_CHANGED` Topic 与事件流广播；外部构建系统（CMake 等）经
+//! 并在 `PROJECT_MODEL_CHANGED` Topic 与事件流广播；外部构建系统经
 //! `external_system` 产出 `ProjectModelSnapshot` 后写入这里，Project View / Index / 语言运行时消费。
 
 mod index;

@@ -133,7 +133,7 @@ pub fn debug_adapter_key() -> SettingKey<DebugAdapterConfig> {
         DEBUG_ADAPTER_KEY,
         SETTINGS_OWNER,
         SettingScope::Project,
-        DebugAdapterConfig::default(),
+        crate::debug::default_debug_adapter_config(),
     )
     .with_validator(|config| {
         if config.command.trim().is_empty() {
@@ -735,7 +735,7 @@ mod tests {
                 .settings_service()
                 .get(&debug_adapter_key())
                 .expect("默认"),
-            DebugAdapterConfig::default()
+            crate::debug::default_debug_adapter_config()
         );
     }
 

@@ -690,7 +690,7 @@ mod tests {
                 severity: Some(lsp::DiagnosticSeverity::WARNING),
                 code: Some(lsp::NumberOrString::String("unused".into())),
                 code_description: None,
-                source: Some("rust-analyzer".into()),
+                source: Some("alpha-lsp".into()),
                 message: "unused variable".into(),
                 related_information: None,
                 tags: None,

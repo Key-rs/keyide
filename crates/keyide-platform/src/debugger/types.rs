@@ -24,21 +24,7 @@ pub struct DebugAdapterConfig {
     pub env: Vec<(String, String)>,
 }
 
-impl Default for DebugAdapterConfig {
-    fn default() -> Self {
-        Self::gdb()
-    }
-}
-
 impl DebugAdapterConfig {
-    pub fn gdb() -> Self {
-        Self {
-            command: "gdb".into(),
-            args: vec!["--interpreter=dap".into()],
-            env: Vec::new(),
-        }
-    }
-
     pub fn new(command: impl Into<String>) -> Self {
         Self {
             command: command.into(),

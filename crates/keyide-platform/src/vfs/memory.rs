@@ -133,10 +133,9 @@ impl VirtualFileSystem for MemoryFileSystem {
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 kind: entry.kind,
-                file_type: if entry.kind == FileKind::File {
-                    FileType::from_path(path)
-                } else {
-                    FileType::Unknown
+                file_type: match entry.kind {
+                    FileKind::File => FileType::unknown(),
+                    FileKind::Directory => FileType::unknown(),
                 },
             })
             .collect();

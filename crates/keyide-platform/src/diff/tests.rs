@@ -6,7 +6,7 @@ use crate::tasks::CancelToken;
 use super::*;
 
 #[test]
-fn parses_git_unified_diff_into_files_hunks_and_lines() {
+fn parses_unified_diff_and_ignores_optional_vcs_metadata_lines() {
     let text = "diff --git a/src/main.py b/src/main.py\n\
 index 111..222 100644\n\
 --- a/src/main.py\n\
@@ -28,8 +28,8 @@ new file mode 100644\n\
     let diff = UnifiedDiff::parse(text);
     assert_eq!(diff.files.len(), 2);
     let first = &diff.files[0];
-    assert_eq!(first.old_path.as_deref(), Some("src/main.py"));
-    assert_eq!(first.new_path.as_deref(), Some("src/main.py"));
+    assert_eq!(first.old_path.as_deref(), Some("a/src/main.py"));
+    assert_eq!(first.new_path.as_deref(), Some("b/src/main.py"));
     assert_eq!(first.hunks.len(), 1);
     let hunk = &first.hunks[0];
     assert_eq!(
@@ -59,11 +59,49 @@ new file mode 100644\n\
 
     let second = &diff.files[1];
     assert_eq!(second.old_path.as_deref(), Some("/dev/null"));
-    assert_eq!(second.new_path.as_deref(), Some("readme.md"));
+    assert_eq!(second.new_path.as_deref(), Some("b/readme.md"));
     assert_eq!(second.hunks[0].old_start, 0);
     assert_eq!(second.hunks[0].new_lines, 2);
     assert_eq!(diff.line_count(), 8);
     assert!(!diff.is_empty());
+}
+
+#[test]
+fn standard_unified_diff_keeps_verbatim_paths_and_uses_hunk_counts_for_boundaries() {
+    let text = "--- old/file.txt\t2026-01-01\n\
++++ new/file.txt\t2026-01-02\n\
+@@ -1,3 +1,3 @@\n\
+ keep\n\
+---- looks like a header but is removed content\n\
+++++ looks like a header but is added content\n\
+ outer metadata\n\
+--- another/file.txt\n\
++++ another/file2.txt\n\
+@@ -1 +1 @@\n\
+-a\n\
++b\n";
+    let diff = UnifiedDiff::parse(text);
+    assert_eq!(diff.files.len(), 2);
+    assert_eq!(diff.files[0].old_path.as_deref(), Some("old/file.txt"));
+    assert_eq!(diff.files[0].new_path.as_deref(), Some("new/file.txt"));
+    assert_eq!(diff.files[0].hunks.len(), 1);
+    let lines = &diff.files[0].hunks[0].lines;
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[0].kind, DiffLineKind::Context);
+    assert_eq!(lines[1].kind, DiffLineKind::Removed);
+    assert_eq!(
+        lines[1].text,
+        "--- looks like a header but is removed content"
+    );
+    assert_eq!(lines[2].kind, DiffLineKind::Added);
+    assert_eq!(
+        lines[2].text,
+        "+++ looks like a header but is added content"
+    );
+    assert_eq!(lines[3].kind, DiffLineKind::Context);
+    assert_eq!(diff.files[1].old_path.as_deref(), Some("another/file.txt"));
+    assert_eq!(diff.files[1].new_path.as_deref(), Some("another/file2.txt"));
+    assert_eq!(diff.files[1].hunks[0].lines.len(), 2);
 }
 
 #[test]

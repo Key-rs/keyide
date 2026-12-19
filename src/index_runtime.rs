@@ -221,6 +221,7 @@ mod tests {
         write_file(&root_b, "b.rs", "fn beta_symbol() {}\n");
         let config = dir.path.join("config");
         let app = keyide_platform::Application::new(&config);
+        crate::language_pack::install_registries(&app);
         let project_a = app.open_folder(&root_a).expect("打开 A");
         let project_b = app.open_folder(&root_b).expect("打开 B");
         let runtime = cx.update(|cx| cx.new(IndexRuntime::new));
@@ -308,7 +309,10 @@ mod tests {
             )],
             ..Default::default()
         })
-        .with_compile_commands(Some(root.join("build/compile_commands.json")));
+        .with_artifact(
+            crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID,
+            root.join("build/compile_commands.json"),
+        );
         project.model().replace_workspace(workspace);
         cx.run_until_parked();
 

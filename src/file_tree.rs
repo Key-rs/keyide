@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Task};
 use keyide_platform::application::Project;
+use keyide_platform::file_types::FileTypeRegistry;
 use keyide_platform::project_model::{ProjectModel, ProjectModelSnapshot, WorkspaceModel};
 use keyide_platform::readiness::ReadinessKind;
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
@@ -48,6 +49,7 @@ pub struct FileTreeState {
     model: ProjectModelSnapshot,
     workspace_excluded: Vec<PathBuf>,
     vfs: Option<VfsService>,
+    file_types: FileTypeRegistry,
     selected: Option<PathBuf>,
     load_error: Option<String>,
     _scan_task: Option<TaskHandle<FolderScan>>,
@@ -75,6 +77,7 @@ impl FileTreeState {
             model: ProjectModelSnapshot::default(),
             workspace_excluded: Vec::new(),
             vfs: None,
+            file_types: FileTypeRegistry::new(),
             selected: None,
             load_error: None,
             _scan_task: None,
@@ -110,6 +113,7 @@ impl FileTreeState {
         self.model = workspace.snapshot.clone();
         self.workspace_excluded = workspace.excluded_dirs.clone();
         self.vfs = Some(project.vfs().clone());
+        self.file_types = project.vfs().file_types();
         self.load_error = None;
         self._scan_task = None;
         self._model_task = None;
@@ -152,7 +156,6 @@ impl FileTreeState {
         let weak = cx.weak_entity();
         let work_root = root.to_path_buf();
         let callback_root = root.to_path_buf();
-        let application_for_completion = self.handle.as_ref().map(|handle| handle.application());
         let handle = tasks.spawn_with_completion(
             cx,
             "扫描文件夹",
@@ -167,32 +170,19 @@ impl FileTreeState {
             },
             move |app, result, outcome| {
                 drop(guard);
-                let classified = result.map(|scan| {
-                    let mut entries = scan.entries.clone();
-                    if let Some(registry) = application_for_completion
-                        .clone()
-                        .or_else(|| crate::kernel::application(app).cloned())
-                        .and_then(|application| {
-                            application
-                                .services()
-                                .get::<keyide_platform::file_types::FileTypeRegistry>()
-                        })
-                    {
-                        for entry in &mut entries {
-                            if entry.kind == FileKind::File {
-                                entry.file_type = registry.file_type(&entry.path);
-                            }
-                        }
-                    }
-                    entries
-                });
                 let failure = match outcome {
                     TaskOutcome::Failed(message) => Some(message.clone()),
                     _ => None,
                 };
                 let _ = weak.update(app, |state: &mut FileTreeState, cx| {
-                    match classified {
-                        Some(entries) => {
+                    match result {
+                        Some(scan) => {
+                            let mut entries = scan.entries.clone();
+                            for entry in &mut entries {
+                                if entry.kind == FileKind::File {
+                                    entry.file_type = state.file_types.file_type(&entry.path);
+                                }
+                            }
                             state.children.insert(callback_root.clone(), entries);
                             state.load_error = None;
                         }
@@ -274,7 +264,7 @@ impl FileTreeState {
             path: root.clone(),
             label,
             kind: FileKind::Directory,
-            file_type: FileType::Unknown,
+            file_type: FileType::unknown(),
             depth: 0,
             branch: if expanded {
                 TreeBranch::Expanded
@@ -312,7 +302,7 @@ impl FileTreeState {
                 path: first_root,
                 label: module.name.clone(),
                 kind: FileKind::Directory,
-                file_type: FileType::Unknown,
+                file_type: FileType::unknown(),
                 depth: 1,
                 branch: if module_expanded {
                     TreeBranch::Expanded
@@ -339,7 +329,7 @@ impl FileTreeState {
                     path: content_path.to_path_buf(),
                     label: relative_label(root, content_path),
                     kind: FileKind::Directory,
-                    file_type: FileType::Unknown,
+                    file_type: FileType::unknown(),
                     depth: 2,
                     branch: if dir_expanded {
                         TreeBranch::Expanded
@@ -600,6 +590,7 @@ mod tests {
         std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写文件");
         std::fs::write(root.join("README.md"), "# demo\n").expect("写文件");
         let app = Application::new(root.join("config"));
+        crate::language_pack::install_registries(&app);
         let project = app.open_folder(&root).expect("打开文件夹");
 
         let tree = cx.update(|cx| {
@@ -632,7 +623,7 @@ mod tests {
             assert_eq!(rows[1].kind, FileKind::Directory);
             assert_eq!(rows[1].branch, TreeBranch::Collapsed);
             assert_eq!(rows[2].label, "README.md");
-            assert_eq!(rows[2].file_type, FileType::Markdown);
+            assert_eq!(rows[2].file_type, FileType::new("markdown"));
             assert_eq!(rows[2].branch, TreeBranch::Leaf);
         });
         std::fs::remove_dir_all(&root).ok();

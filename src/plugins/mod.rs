@@ -36,6 +36,9 @@ pub fn full_registry() -> crate::plugin::Registry {
     );
     declare_extensions(&app).expect("声明工具窗口扩展点");
     app.extensions()
+        .declare(&keyide_platform::file_types::FILE_TYPE_EP)
+        .expect("声明文件类型扩展点");
+    app.extensions()
         .declare(&keyide_platform::external_system::EXTERNAL_SYSTEM_EP)
         .expect("声明外部系统扩展点");
     app.extensions()

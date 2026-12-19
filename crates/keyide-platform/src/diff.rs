@@ -57,87 +57,129 @@ pub struct UnifiedDiff {
     pub files: Vec<FileDiff>,
 }
 
+struct ActiveHunk {
+    hunk: Hunk,
+    old_remaining: u32,
+    new_remaining: u32,
+}
+
+impl ActiveHunk {
+    fn new(hunk: Hunk) -> Self {
+        Self {
+            old_remaining: hunk.old_lines,
+            new_remaining: hunk.new_lines,
+            hunk,
+        }
+    }
+
+    fn complete(&self) -> bool {
+        self.old_remaining == 0 && self.new_remaining == 0
+    }
+
+    fn consume(&mut self, raw: &str) {
+        if raw.starts_with('\\') {
+            return;
+        }
+        let line = match raw.as_bytes().first() {
+            Some(b' ') => {
+                self.old_remaining = self.old_remaining.saturating_sub(1);
+                self.new_remaining = self.new_remaining.saturating_sub(1);
+                DiffLine {
+                    kind: DiffLineKind::Context,
+                    text: raw[1..].to_string(),
+                }
+            }
+            Some(b'+') => {
+                self.new_remaining = self.new_remaining.saturating_sub(1);
+                DiffLine {
+                    kind: DiffLineKind::Added,
+                    text: raw[1..].to_string(),
+                }
+            }
+            Some(b'-') => {
+                self.old_remaining = self.old_remaining.saturating_sub(1);
+                DiffLine {
+                    kind: DiffLineKind::Removed,
+                    text: raw[1..].to_string(),
+                }
+            }
+            _ => {
+                // 统一差异里空行（被裁剪掉行首空格）或非标准前缀按上下文行容错处理。
+                self.old_remaining = self.old_remaining.saturating_sub(1);
+                self.new_remaining = self.new_remaining.saturating_sub(1);
+                DiffLine {
+                    kind: DiffLineKind::Context,
+                    text: raw.to_string(),
+                }
+            }
+        };
+        self.hunk.lines.push(line);
+    }
+}
+
 impl UnifiedDiff {
+    /// 解析标准统一差异（`---`/`+++` 文件头、`@@` hunk 与行前缀）。
+    ///
+    /// 平台不识别任何 VCS 专用元数据行（例如某些工具在文件头前输出的额外行会直接忽略），
+    /// 路径按 diff 文件头原文保留；行数计数用于判断 hunk 何时结束。
     pub fn parse(text: &str) -> Self {
         let mut diff = Self::default();
         let mut current: Option<FileDiff> = None;
-        let mut hunk: Option<Hunk> = None;
+        let mut hunk: Option<ActiveHunk> = None;
+
+        let finish_hunk = |hunk: &mut Option<ActiveHunk>, current: &mut Option<FileDiff>| {
+            if let Some(active) = hunk.take()
+                && let Some(file) = current.as_mut()
+            {
+                file.hunks.push(active.hunk);
+            }
+        };
 
         for raw in text.lines() {
-            if let Some(rest) = raw.strip_prefix("diff --git ") {
-                if let Some(hunk) = hunk.take()
-                    && let Some(file) = current.as_mut()
-                {
-                    file.hunks.push(hunk);
+            if let Some(active) = hunk.as_mut() {
+                if !active.complete() {
+                    active.consume(raw);
                 }
+                if active.complete() {
+                    finish_hunk(&mut hunk, &mut current);
+                }
+                continue;
+            }
+
+            if let Some(rest) = raw.strip_prefix("--- ") {
+                finish_hunk(&mut hunk, &mut current);
                 if let Some(file) = current.take() {
                     diff.files.push(file);
                 }
-                let mut parts = rest.split_whitespace();
-                let old_path = parts.next().map(clean_diff_path);
-                let new_path = parts.next().map(clean_diff_path);
                 current = Some(FileDiff {
-                    old_path,
-                    new_path,
-                    hunks: Vec::new(),
-                });
-            } else if let Some(rest) = raw.strip_prefix("--- ") {
-                if let Some(hunk) = hunk.take()
-                    && let Some(file) = current.as_mut()
-                {
-                    file.hunks.push(hunk);
-                }
-                let file = current.get_or_insert_with(|| FileDiff {
-                    old_path: None,
+                    old_path: Some(clean_diff_path(rest)),
                     new_path: None,
                     hunks: Vec::new(),
                 });
-                file.old_path = Some(clean_diff_path(rest.trim()));
             } else if let Some(rest) = raw.strip_prefix("+++ ") {
                 let file = current.get_or_insert_with(|| FileDiff {
                     old_path: None,
                     new_path: None,
                     hunks: Vec::new(),
                 });
-                file.new_path = Some(clean_diff_path(rest.trim()));
-            } else if raw.starts_with("@@") {
-                if let Some(hunk) = hunk.take()
-                    && let Some(file) = current.as_mut()
-                {
-                    file.hunks.push(hunk);
-                }
-                if let Some(parsed) = parse_hunk_header(raw) {
-                    hunk = Some(parsed);
-                }
-            } else if let Some(active) = hunk.as_mut() {
-                if raw.starts_with('\\') {
-                    continue;
-                }
-                match raw.as_bytes().first() {
-                    Some(b' ') => active.lines.push(DiffLine {
-                        kind: DiffLineKind::Context,
-                        text: raw[1..].to_string(),
-                    }),
-                    Some(b'+') => active.lines.push(DiffLine {
-                        kind: DiffLineKind::Added,
-                        text: raw[1..].to_string(),
-                    }),
-                    Some(b'-') => active.lines.push(DiffLine {
-                        kind: DiffLineKind::Removed,
-                        text: raw[1..].to_string(),
-                    }),
-                    _ => active.lines.push(DiffLine {
-                        kind: DiffLineKind::Context,
-                        text: raw.to_string(),
-                    }),
+                file.new_path = Some(clean_diff_path(rest));
+            } else if raw.starts_with("@@")
+                && let Some(parsed) = parse_hunk_header(raw)
+            {
+                let file = current.get_or_insert_with(|| FileDiff {
+                    old_path: None,
+                    new_path: None,
+                    hunks: Vec::new(),
+                });
+                let active = ActiveHunk::new(parsed);
+                if active.complete() {
+                    file.hunks.push(active.hunk);
+                } else {
+                    hunk = Some(active);
                 }
             }
         }
-        if let Some(hunk) = hunk.take()
-            && let Some(file) = current.as_mut()
-        {
-            file.hunks.push(hunk);
-        }
+        finish_hunk(&mut hunk, &mut current);
         if let Some(file) = current.take() {
             diff.files.push(file);
         }
@@ -158,15 +200,11 @@ impl UnifiedDiff {
 }
 
 fn clean_diff_path(raw: &str) -> String {
-    let path = raw
-        .split('\t')
+    raw.split('\t')
         .next()
         .unwrap_or(raw)
         .trim()
-        .trim_matches('"');
-    path.strip_prefix("a/")
-        .or_else(|| path.strip_prefix("b/"))
-        .unwrap_or(path)
+        .trim_matches('"')
         .to_string()
 }
 

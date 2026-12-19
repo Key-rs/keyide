@@ -286,6 +286,27 @@ pub struct CodeAction {
     pub is_preferred: bool,
 }
 
+/// LSP `clientInfo` 身份：由产品/宿主提供，平台不硬编码产品名或版本。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LanguageClientInfo {
+    pub name: String,
+    pub version: Option<String>,
+}
+
+impl LanguageClientInfo {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            version: None,
+        }
+    }
+
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
+        self
+    }
+}
+
 /// LSP 多根工作区文件夹（`workspaceFolders` / `workspace/didChangeWorkspaceFolders`）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceFolder {
@@ -621,11 +642,11 @@ mod tests {
     fn language_error_display_names_the_failed_capability_or_language() {
         let error = LanguageError::Unavailable {
             language: "rust".into(),
-            reason: "rust-analyzer not found".into(),
+            reason: "alpha-lsp not found".into(),
         };
         let text = error.to_string();
         assert!(text.contains("rust"));
-        assert!(text.contains("rust-analyzer not found"));
+        assert!(text.contains("alpha-lsp not found"));
         assert!(
             LanguageError::Unsupported {
                 feature: "formatting"

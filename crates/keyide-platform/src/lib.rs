@@ -35,6 +35,7 @@ pub mod plugin;
 pub mod project_model;
 pub mod readiness;
 pub mod remote;
+pub mod scan_policy;
 pub mod search;
 pub mod services;
 pub mod settings;
@@ -167,6 +168,7 @@ pub use project_model::{
     SourceRootKind, Toolchain, ToolchainRegistry, WORKSPACE_MODEL_KEY, WorkspaceModel,
     workspace_model_key,
 };
+pub use scan_policy::WorkspaceScanPolicy;
 pub use search::{
     SEARCH_EVERYWHERE_EP, SEARCH_EVERYWHERE_LIMIT, SearchAction, SearchContributor,
     SearchContributorDescriptor, SearchEverywhereContributor, SearchGroup, SearchHighlight,

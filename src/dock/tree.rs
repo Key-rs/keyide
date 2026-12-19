@@ -49,42 +49,44 @@ pub(crate) fn art(hex: &str) -> Hsla {
     try_parse_color(hex).expect("资产自带色必须是合法 hex 字面量")
 }
 
-/// 当前图标主题下的文件类型图标（逻辑名来自内置图标表）。
+/// 产品文件类型 id → 图标主题逻辑名（产品侧映射；平台文件类型层保持中性）。
+pub(crate) fn file_type_icon_key(file_type: &FileType) -> &'static str {
+    match file_type.id() {
+        "rust" => "rustFile",
+        "c" => "c",
+        "cpp" => "cpp",
+        "header" => "h",
+        "text" => "text",
+        "json" => "json",
+        "markdown" => "markdown",
+        "toml" => "toml",
+        "yaml" => "yaml",
+        "xml" => "xml",
+        "shell" => "shell",
+        _ => "unknown",
+    }
+}
+
+/// 当前图标主题下的文件类型图标（逻辑名来自产品图标表）。
 pub(crate) fn file_type_icon_for(cx: &App, file_type: &FileType) -> std::sync::Arc<[u8]> {
-    let key = match file_type {
-        FileType::Rust => "rustFile",
-        FileType::C => "c",
-        FileType::Cpp => "cpp",
-        FileType::Header => "h",
-        FileType::Text => "text",
-        FileType::Json => "json",
-        FileType::Markdown => "markdown",
-        FileType::Toml => "toml",
-        FileType::Yaml => "yaml",
-        FileType::Xml => "xml",
-        FileType::Shell => "shell",
-        FileType::Unknown | FileType::Custom(_) => "unknown",
-    };
-    theme::icons::icon(cx, key)
+    theme::icons::icon(cx, file_type_icon_key(file_type))
 }
 
 #[cfg(test)]
 pub(crate) fn file_type_icon(file_type: &FileType) -> &'static [u8] {
-    match file_type {
-        FileType::Rust => RUST_FILE,
-        FileType::C => include_bytes!("../assets/icons/c_dark.svg"),
-        FileType::Cpp => include_bytes!("../assets/icons/cpp_dark.svg"),
-        FileType::Header => include_bytes!("../assets/icons/h_dark.svg"),
-        FileType::Text => include_bytes!("../assets/icons/text_dark.svg"),
-        FileType::Json => include_bytes!("../assets/icons/json_dark.svg"),
-        FileType::Markdown => include_bytes!("../assets/icons/markdown_dark.svg"),
-        FileType::Toml => include_bytes!("../assets/icons/toml_dark.svg"),
-        FileType::Yaml => include_bytes!("../assets/icons/yaml_dark.svg"),
-        FileType::Xml => include_bytes!("../assets/icons/xml_dark.svg"),
-        FileType::Shell => include_bytes!("../assets/icons/shell_dark.svg"),
-        FileType::Unknown | FileType::Custom(_) => {
-            include_bytes!("../assets/icons/unknown_dark.svg")
-        }
+    match file_type_icon_key(file_type) {
+        "rustFile" => RUST_FILE,
+        "c" => include_bytes!("../assets/icons/c_dark.svg"),
+        "cpp" => include_bytes!("../assets/icons/cpp_dark.svg"),
+        "h" => include_bytes!("../assets/icons/h_dark.svg"),
+        "text" => include_bytes!("../assets/icons/text_dark.svg"),
+        "json" => include_bytes!("../assets/icons/json_dark.svg"),
+        "markdown" => include_bytes!("../assets/icons/markdown_dark.svg"),
+        "toml" => include_bytes!("../assets/icons/toml_dark.svg"),
+        "yaml" => include_bytes!("../assets/icons/yaml_dark.svg"),
+        "xml" => include_bytes!("../assets/icons/xml_dark.svg"),
+        "shell" => include_bytes!("../assets/icons/shell_dark.svg"),
+        _ => include_bytes!("../assets/icons/unknown_dark.svg"),
     }
 }
 
@@ -366,7 +368,7 @@ fn row_element(
                         .top(box_top),
                 );
         }
-        FileKind::File if row.file_type == FileType::Rust => {
+        FileKind::File if row.file_type.id() == "rust" => {
             el = el.child(
                 Icon::default()
                     .data(&theme::icons::icon(cx, "rustFile"))
@@ -488,27 +490,18 @@ mod tests {
     #[test]
     fn every_file_type_maps_to_an_extracted_platform_svg() {
         let types = [
-            FileType::Rust,
-            FileType::C,
-            FileType::Cpp,
-            FileType::Header,
-            FileType::Text,
-            FileType::Json,
-            FileType::Markdown,
-            FileType::Toml,
-            FileType::Yaml,
-            FileType::Xml,
-            FileType::Shell,
-            FileType::Unknown,
+            "rust", "c", "cpp", "header", "text", "json", "markdown", "toml", "yaml", "xml",
+            "shell", "unknown",
         ];
         let mut seen: Vec<&[u8]> = Vec::new();
-        for file_type in types {
+        for id in types {
+            let file_type = FileType::new(id);
             let svg = file_type_icon(&file_type);
             assert!(
                 svg.starts_with(b"<svg") || svg.starts_with(b"<!--"),
-                "{file_type:?} 不是 SVG"
+                "{id} 不是 SVG"
             );
-            assert!(!seen.contains(&svg), "{file_type:?} 复用了别的类型图标");
+            assert!(!seen.contains(&svg), "{id} 复用了别的类型图标");
             seen.push(svg);
         }
         assert_eq!(seen.len(), 12);

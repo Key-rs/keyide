@@ -4,13 +4,15 @@ pub(crate) mod edits;
 pub mod highlighter;
 pub mod providers;
 pub mod runtime;
+pub mod syntax;
 
 use std::path::Path;
 
 use gpui_kit::App;
 use keyide_platform::file_types::FileTypeRegistry;
 use keyide_platform::language::{
-    LanguageDescriptor, LanguageRegistry, LineColumn, SyntaxEngine, SyntaxError, SyntaxSnapshot,
+    LanguageClientInfo, LanguageDescriptor, LanguageRegistry, LineColumn, SyntaxEngine,
+    SyntaxError, SyntaxSnapshot,
 };
 
 /// 当前 Application 的语言注册表；内核未装配时退回内置表（独立测试/面板夹具）。
@@ -18,18 +20,23 @@ pub fn registry(cx: &App) -> LanguageRegistry {
     crate::kernel::application(cx)
         .and_then(|application| application.services().get::<LanguageRegistry>())
         .map(|registry| (*registry).clone())
-        .unwrap_or_else(LanguageRegistry::builtin)
+        .unwrap_or_default()
 }
 
 pub fn file_types(cx: &App) -> FileTypeRegistry {
     crate::kernel::application(cx)
         .and_then(|application| application.services().get::<FileTypeRegistry>())
         .map(|registry| (*registry).clone())
-        .unwrap_or_else(FileTypeRegistry::builtin)
+        .unwrap_or_default()
 }
 
 pub fn descriptor_for_path(cx: &App, path: &Path) -> Option<LanguageDescriptor> {
     registry(cx).descriptor_for_path_with_file_types(path, &file_types(cx))
+}
+
+/// 产品 LSP 客户端身份：平台 `clientInfo` 由产品注入，不硬编码产品名与平台版本。
+pub(crate) fn language_client_info() -> LanguageClientInfo {
+    LanguageClientInfo::new("keyide").with_version(env!("CARGO_PKG_VERSION"))
 }
 
 /// 大文件/长行保护阈值：超过后跳过 Tree-sitter 后台解析，保留纯文本。
@@ -169,6 +176,63 @@ mod tests {
         assert!(!within_syntax_budget(&"a".repeat(65), 64, 1024));
         assert!(!within_syntax_budget("short\n0123456789\n", 64, 8));
         assert!(within_syntax_budget("short\r\nline\r\n", 64, 8));
+    }
+
+    #[test]
+    fn lsp_client_info_uses_product_name_and_package_version() {
+        let info = language_client_info();
+        assert_eq!(info.name, "keyide");
+        assert_eq!(info.version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    }
+
+    #[gpui_kit::test]
+    fn product_bootstrap_registers_builtin_language_pack_and_cmake_file_type(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(|cx| crate::app::init_with_plugins(cx, &[]));
+        cx.update(|cx| {
+            let file_types = file_types(cx);
+            assert_eq!(
+                file_types.classify(Path::new("src/main.rs")).as_str(),
+                "rust"
+            );
+            assert_eq!(
+                file_types.classify(Path::new("include/math.hpp")).as_str(),
+                "header"
+            );
+            assert_eq!(
+                file_types.classify(Path::new("README.md")).as_str(),
+                "markdown"
+            );
+            assert_eq!(
+                file_types.classify(Path::new("CMakeLists.txt")).as_str(),
+                "cmake",
+                "CMake 插件经 FILE_TYPE_EP 贡献 cmake 文件类型"
+            );
+            let rust = descriptor_for_path(cx, Path::new("src/main.rs")).expect("Rust 语言");
+            assert_eq!(rust.id, "rust");
+            assert_eq!(rust.syntax_language.as_deref(), Some("rust"));
+            assert_eq!(
+                rust.server.as_ref().map(|server| server.command.as_str()),
+                Some("rust-analyzer")
+            );
+            let cpp = descriptor_for_path(cx, Path::new("src/a.cpp")).expect("C++ 语言");
+            assert_eq!(cpp.id, "cpp");
+            assert_eq!(cpp.syntax_language.as_deref(), Some("cpp"));
+            assert_eq!(
+                cpp.server.as_ref().map(|server| server.command.as_str()),
+                Some("clangd")
+            );
+            assert!(
+                SyntaxEngine::parse("rust", "fn main() {}\n").is_ok(),
+                "产品语言包应把 Tree-sitter 语法注册进平台 SyntaxEngine"
+            );
+            assert_eq!(
+                crate::debug::default_debug_adapter_config().command,
+                "gdb",
+                "产品默认调试适配器由产品层提供，不放在平台 DebugAdapterConfig 默认值"
+            );
+        });
     }
 
     #[gpui_kit::test]

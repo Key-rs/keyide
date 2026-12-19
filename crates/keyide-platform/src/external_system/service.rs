@@ -7,6 +7,7 @@
 //! 通过 `PROJECT_MODEL_CHANGED` 驱动索引/树/语言；失败经 `ErrorBoundary` 记录日志与通知。
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -69,7 +70,8 @@ pub struct SyncSnapshot {
     pub progress: ProgressSnapshot,
     pub diagnostics: Vec<SyncDiagnostic>,
     pub error: Option<String>,
-    pub compile_commands: Option<PathBuf>,
+    /// 外部系统产出的中性产物路径表（原样透传）。
+    pub artifacts: BTreeMap<String, PathBuf>,
     pub generated_dirs: Vec<PathBuf>,
     pub excluded_dirs: Vec<PathBuf>,
 }
@@ -327,7 +329,7 @@ impl ExternalSystemService {
                 progress: ProgressSnapshot::default(),
                 diagnostics: Vec::new(),
                 error: None,
-                compile_commands: None,
+                artifacts: BTreeMap::new(),
                 generated_dirs: Vec::new(),
                 excluded_dirs: Vec::new(),
             };
@@ -422,7 +424,7 @@ impl ExternalSystemService {
         let progress = self.inner.progress.borrow().clone();
         let logs = self.inner.application.logs();
 
-        let (status, diagnostics, error_message, compile_commands, generated_dirs, excluded_dirs) =
+        let (status, diagnostics, error_message, artifacts, generated_dirs, excluded_dirs) =
             if cancelled {
                 progress.set_stage("已取消");
                 self.inner.model.clear();
@@ -439,7 +441,7 @@ impl ExternalSystemService {
                     SyncStatus::Cancelled,
                     Vec::new(),
                     Some("导入已取消".to_string()),
-                    None,
+                    BTreeMap::new(),
                     Vec::new(),
                     Vec::new(),
                 )
@@ -463,7 +465,7 @@ impl ExternalSystemService {
                 );
                 let mut workspace = WorkspaceModel::new(snapshot)
                     .with_origin(system_name)
-                    .with_compile_commands(import_result.compile_commands.clone())
+                    .with_artifacts(import_result.artifacts.clone())
                     .with_warnings(warnings)
                     .with_generated_dirs(import_result.generated_dirs.clone())
                     .with_excluded_dirs(import_result.excluded_dirs.clone())
@@ -490,7 +492,7 @@ impl ExternalSystemService {
                     SyncStatus::Succeeded,
                     diagnostics,
                     None,
-                    import_result.compile_commands,
+                    import_result.artifacts,
                     import_result.generated_dirs,
                     import_result.excluded_dirs,
                 )
@@ -527,7 +529,7 @@ impl ExternalSystemService {
                     SyncStatus::Failed,
                     vec![diagnostic],
                     Some(message),
-                    None,
+                    BTreeMap::new(),
                     Vec::new(),
                     Vec::new(),
                 )
@@ -541,7 +543,7 @@ impl ExternalSystemService {
             state.progress = progress.snapshot();
             state.diagnostics = diagnostics;
             state.error = error_message;
-            state.compile_commands = compile_commands;
+            state.artifacts = artifacts;
             state.generated_dirs = generated_dirs;
             state.excluded_dirs = excluded_dirs;
         }

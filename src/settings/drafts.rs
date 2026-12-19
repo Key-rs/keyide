@@ -294,7 +294,7 @@ impl DebugDraft {
     ) -> Self {
         let config = project
             .and_then(|project| crate::settings_schema::load_debug_adapter(project).ok())
-            .unwrap_or_default();
+            .unwrap_or_else(crate::debug::default_debug_adapter_config);
         Self {
             command: TextField::new(window, cx, &config.command, "默认 gdb"),
             args: TextField::new(window, cx, &config.args.join(" "), "例如 --interpreter=dap"),

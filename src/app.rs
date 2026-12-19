@@ -429,7 +429,9 @@ fn bootstrap_for(
         crate::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
     }
     crate::operations::install(&application);
+    crate::workspace_policy::install(&application);
     declare_core_extensions(&application);
+    crate::language_pack::install(&application);
     crate::search_everywhere::install_contributors(&application);
     let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
     plugins.extend_from_slice(extra_plugins);

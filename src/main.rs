@@ -18,6 +18,7 @@ mod i18n;
 mod index_runtime;
 mod kernel;
 mod language;
+mod language_pack;
 mod local_history;
 mod notifications;
 mod operations;
@@ -59,6 +60,7 @@ mod vcs_actions;
 mod window_sessions;
 mod workspace;
 mod workspace_actions;
+mod workspace_policy;
 mod workspace_runtime;
 mod workspace_session;
 

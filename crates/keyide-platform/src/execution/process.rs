@@ -2,7 +2,7 @@
 //!
 //! 进程 IO 读取与阻塞等待全部跑在 GPUI dedicated 任务上（D-P3），等待线程阻塞在
 //! `Child::wait`，不再使用 `sleep` 轮询；终止/超时通过共享控制状态向进程树发送平台终止请求。
-//! 同步捕获入口（`run_capture`）用于 Test/CMake 等阻塞 trait，取消与超时同样走共享控制状态。
+//! 同步捕获入口（`run_capture`）用于阻塞 trait，取消与超时同样走共享控制状态。
 
 use std::fmt;
 use std::io::{BufRead, BufReader, ErrorKind, Read as _};
@@ -536,7 +536,7 @@ impl ProcessService {
         Ok(launch)
     }
 
-    /// 阻塞捕获完整 stdout/stderr 与退出码（用于测试 runner / CMake 等后台调用方）。
+    /// 阻塞捕获完整 stdout/stderr 与退出码（用于测试 runner / 构建工具等后台调用方）。
     ///
     /// 取消令牌会在取消时立即终止进程树并返回 [`ProcessError::Cancelled`]；超时按
     /// [`ProcessConfig::timeout`] 终止进程并在 [`ProcessOutput::reason`] 报告 `Timeout`。

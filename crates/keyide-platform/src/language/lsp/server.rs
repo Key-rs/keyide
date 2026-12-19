@@ -15,7 +15,9 @@ use crate::language::descriptor::LanguageServerConfig;
 use crate::language::lsp::client::LspClient;
 use crate::language::lsp::protocol::{read_message, write_message};
 use crate::language::lsp::service::LspLanguageService;
-use crate::language::types::{LanguageError, LanguageEventStream, WorkspaceFolder};
+use crate::language::types::{
+    LanguageClientInfo, LanguageError, LanguageEventStream, WorkspaceFolder,
+};
 
 /// 一个运行中的语言服务器进程及其 IO 任务。Drop 时结束进程并取消 IO 任务。
 pub struct LspServer {
@@ -33,9 +35,10 @@ impl LspServer {
         language_id: &str,
         config: &LanguageServerConfig,
         root: Option<PathBuf>,
+        client_info: &LanguageClientInfo,
     ) -> Result<(Self, LspLanguageService, LanguageEventStream), LanguageError> {
         let folders: Vec<WorkspaceFolder> = root.into_iter().map(WorkspaceFolder::new).collect();
-        Self::spawn_with_folders(executor, language_id, config, &folders)
+        Self::spawn_with_folders(executor, language_id, config, &folders, client_info)
     }
 
     /// 多根启动：`workspaceFolders` 全部下发，工作目录取首个根。
@@ -44,6 +47,7 @@ impl LspServer {
         language_id: &str,
         config: &LanguageServerConfig,
         workspace_folders: &[WorkspaceFolder],
+        client_info: &LanguageClientInfo,
     ) -> Result<(Self, LspLanguageService, LanguageEventStream), LanguageError> {
         let unavailable = |reason: String| LanguageError::Unavailable {
             language: language_id.to_string(),
@@ -85,8 +89,12 @@ impl LspServer {
         let process = launch.handle;
 
         let (outgoing_tx, outgoing_rx) = mpsc::channel();
-        let (client, events) =
-            LspClient::new_with_folders(language_id, workspace_folders.to_vec(), outgoing_tx);
+        let (client, events) = LspClient::new_with_folders(
+            language_id,
+            workspace_folders.to_vec(),
+            outgoing_tx,
+            client_info.clone(),
+        );
         client.start_initialize();
 
         let writer_client = client.clone();
@@ -192,7 +200,13 @@ mod tests {
     fn spawning_a_missing_server_command_reports_unavailable(cx: &mut TestAppContext) {
         let executor = cx.update(|cx| cx.background_executor().clone());
         let config = LanguageServerConfig::new("keyide-definitely-missing-language-server");
-        let result = LspServer::spawn(&executor, "rust", &config, None);
+        let result = LspServer::spawn(
+            &executor,
+            "rust",
+            &config,
+            None,
+            &LanguageClientInfo::new("test-client"),
+        );
         match result {
             Err(LanguageError::Unavailable { language, reason }) => {
                 assert_eq!(language, "rust");

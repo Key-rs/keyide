@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
@@ -24,10 +25,7 @@ impl ExternalProjectSystem for FakeSystem {
     }
 
     fn display_name(&self) -> &'static str {
-        match self.id {
-            "cmake-fake" => "CMake Fake",
-            _ => "Fake External System",
-        }
+        "Fake External System"
     }
 
     fn can_import(&self, project_root: &Path) -> bool {
@@ -58,7 +56,10 @@ impl ExternalProjectSystem for FakeSystem {
                 modules: vec![module],
                 ..Default::default()
             },
-            compile_commands: Some(request.build_dir().join("compile_commands.json")),
+            artifacts: BTreeMap::from([(
+                "build-db".to_string(),
+                request.build_dir().join("build-db.json"),
+            )]),
             warnings: Vec::new(),
             diagnostics: Vec::new(),
             generated_dirs: Vec::new(),
@@ -112,34 +113,36 @@ fn plugin_contributed_external_system_is_detected_and_imports_in_background_shap
         std::fs::remove_dir_all(&root).ok();
     }
     std::fs::create_dir_all(&root).expect("建临时工程");
-    std::fs::write(root.join("CMakeLists.txt"), "project(demo)\n").expect("写标记文件");
+    std::fs::write(root.join("project.marker"), "demo\n").expect("写标记文件");
 
     let app = Application::new(root.join("config"));
     app.extensions()
         .declare(&EXTERNAL_SYSTEM_EP)
         .expect("声明外部系统扩展点");
     let system: Arc<dyn ExternalProjectSystem> = Arc::new(FakeSystem {
-        id: "cmake-fake",
-        marker: "CMakeLists.txt",
+        id: "fake-system",
+        marker: "project.marker",
     });
     let plugin = FakePlugin(system);
     let report = app.load_plugins(&[&plugin]);
     assert!(report.failures.is_empty(), "{:?}", report.failures);
 
     let detected = detect(&app, &root).expect("声明可导入的系统应被检出");
-    assert_eq!(detected.id(), "cmake-fake");
-    assert_eq!(detected.display_name(), "CMake Fake");
+    assert_eq!(detected.id(), "fake-system");
+    assert_eq!(detected.display_name(), "Fake External System");
 
     let request = ImportRequest::new(&root, ImportOptions::default());
     let cancel = CancelToken::new();
     let result = detected.import(&request, &cancel).expect("fake 导入成功");
-    assert_eq!(result.system_id, "cmake-fake");
+    assert_eq!(result.system_id, "fake-system");
     assert_eq!(result.model.modules.len(), 1);
-    assert_eq!(result.model.modules[0].id, "cmake-fake");
+    assert_eq!(result.model.modules[0].id, "fake-system");
+    let expected_artifact = root.join("build").join("build-db.json");
     assert_eq!(
-        result.compile_commands,
-        Some(root.join("build").join("compile_commands.json"))
+        result.artifact("build-db"),
+        Some(expected_artifact.as_path())
     );
+    assert!(result.artifact("missing").is_none());
 
     cancel.cancel();
     assert_eq!(
@@ -151,8 +154,8 @@ fn plugin_contributed_external_system_is_detected_and_imports_in_background_shap
     std::fs::create_dir_all(&other).expect("建其它目录");
     assert!(detect(&app, &other).is_none());
     assert_eq!(
-        ImportError::ToolMissing("cmake".into()).to_string(),
-        "构建工具不可用: cmake"
+        ImportError::ToolMissing("builder".into()).to_string(),
+        "构建工具不可用: builder"
     );
     std::fs::remove_dir_all(&root).ok();
 }
@@ -231,7 +234,10 @@ impl ExternalProjectSystem for RichSystem {
                 sdk: Some(Sdk::new("GCC 15").with_path(root.join("toolchain/gcc"))),
                 ..Default::default()
             },
-            compile_commands: Some(request.build_dir().join("compile_commands.json")),
+            artifacts: BTreeMap::from([(
+                "build-db".to_string(),
+                request.build_dir().join("build-db.json"),
+            )]),
             warnings: vec!["rich warning".into(), "legacy warning".into()],
             diagnostics: vec![SyncDiagnostic::warning("rich.warn", "rich warning")],
             generated_dirs: vec![root.join("src/generated")],
@@ -610,10 +616,8 @@ fn sync_service_tracks_progress_applies_dirs_diagnostics_and_index(cx: &mut Test
     assert_eq!(done.progress.stage.as_deref(), Some("同步完成"));
     assert_eq!(done.progress.done, 1);
     assert_eq!(done.progress.total, Some(1));
-    assert_eq!(
-        done.compile_commands,
-        Some(root.join("build/compile_commands.json"))
-    );
+    let expected_artifact = root.join("build").join("build-db.json");
+    assert_eq!(done.artifacts.get("build-db"), Some(&expected_artifact));
     assert_eq!(done.generated_dirs, vec![root.join("src/generated")]);
     assert_eq!(
         done.excluded_dirs,
@@ -635,7 +639,7 @@ fn sync_service_tracks_progress_applies_dirs_diagnostics_and_index(cx: &mut Test
 
     let workspace = project.model().workspace();
     assert_eq!(workspace.origin.as_deref(), Some("Rich Fake"));
-    assert_eq!(workspace.compile_commands, done.compile_commands);
+    assert_eq!(workspace.artifacts, done.artifacts);
     assert_eq!(workspace.generated_dirs, done.generated_dirs);
     assert_eq!(workspace.excluded_dirs, done.excluded_dirs);
     assert_eq!(workspace.warnings, done.warnings());

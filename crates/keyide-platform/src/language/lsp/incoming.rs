@@ -44,9 +44,13 @@ impl LspClient {
                     .collect(),
             )
         };
+        let client_info_value = match &self.inner.client_info.version {
+            Some(version) => json!({"name": self.inner.client_info.name, "version": version}),
+            None => json!({"name": self.inner.client_info.name}),
+        };
         let params = json!({
             "processId": std::process::id(),
-            "clientInfo": {"name": "keyide", "version": env!("CARGO_PKG_VERSION")},
+            "clientInfo": client_info_value,
             "rootUri": root_uri,
             "rootPath": root_path,
             "workspaceFolders": workspace_folders,

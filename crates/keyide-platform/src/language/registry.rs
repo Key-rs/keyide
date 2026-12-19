@@ -1,7 +1,6 @@
 //! 语言注册表：`FileType` → 语言 → 语法/服务器配置，以及插件贡献扩展点。
 //!
-//! 内置 Rust/C/C++（Tree-sitter 语法 + 默认服务器 `rust-analyzer` / `clangd`）与
-//! 纯文本类语言；插件经 [`LANGUAGE_EP`] 贡献或覆盖 [`LanguageDescriptor`]。
+//! 平台不内置具体语言/服务器；语言描述由产品核心或插件经 [`LANGUAGE_EP`] 注册。
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -11,7 +10,7 @@ use crate::extensions::{ExtensionArea, ExtensionPoint};
 use crate::file_types::{FileTypeId, FileTypeRegistry};
 use crate::vfs::FileType;
 
-use super::descriptor::{LanguageDescriptor, LanguageServerConfig};
+use super::descriptor::LanguageDescriptor;
 use super::types::LanguageError;
 
 /// 插件贡献语言配置的扩展点；应用启动时由 `app` 声明并灌入注册表。
@@ -25,10 +24,10 @@ pub struct LanguageRegistry {
 }
 
 impl LanguageRegistry {
-    /// 内置语言表：Rust / C / C++（含头文件）/ JSON / TOML / Markdown / 纯文本 / Shell。
-    pub fn builtin() -> Self {
+    /// 空注册表：具体语言由产品核心/插件贡献注册。
+    pub fn new() -> Self {
         Self {
-            inner: Rc::new(RefCell::new(builtin_descriptors())),
+            inner: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
@@ -94,11 +93,6 @@ impl LanguageRegistry {
             .unwrap_or_default()
     }
 
-    /// 按路径扩展名解析语言（内置硬编码分类；插件扩展请用 `descriptor_for_path_with_file_types`）。
-    pub fn descriptor_for_path(&self, path: &Path) -> Option<LanguageDescriptor> {
-        self.descriptor_for_file_type(FileType::from_path(path))
-    }
-
     /// 按 `FileTypeRegistry` 的可扩展分类解析路径语言。
     pub fn descriptor_for_path_with_file_types(
         &self,
@@ -123,159 +117,197 @@ impl LanguageRegistry {
 
 impl Default for LanguageRegistry {
     fn default() -> Self {
-        Self::builtin()
+        Self::new()
     }
-}
-
-fn builtin_descriptors() -> Vec<LanguageDescriptor> {
-    vec![
-        LanguageDescriptor::new("rust", "Rust", [FileType::Rust])
-            .with_syntax("rust")
-            .with_server(LanguageServerConfig::new("rust-analyzer")),
-        LanguageDescriptor::new("c", "C", [FileType::C])
-            .with_syntax("c")
-            .with_server(LanguageServerConfig::new("clangd")),
-        LanguageDescriptor::new("cpp", "C++", [FileType::Cpp, FileType::Header])
-            .with_syntax("cpp")
-            .with_server(LanguageServerConfig::new("clangd")),
-        LanguageDescriptor::new("json", "JSON", [FileType::Json]),
-        LanguageDescriptor::new("toml", "TOML", [FileType::Toml]),
-        LanguageDescriptor::new("markdown", "Markdown", [FileType::Markdown]),
-        LanguageDescriptor::new("text", "Plain Text", [FileType::Text]),
-        LanguageDescriptor::new("shell", "Shell", [FileType::Shell]),
-    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
+    use crate::language::descriptor::LanguageServerConfig;
+
+    fn sample_file_types() -> FileTypeRegistry {
+        let registry = FileTypeRegistry::new();
+        registry
+            .register(FileTypeDescriptor::new("unknown", "Unknown").with_icon("unknown"))
+            .expect("兜底类型");
+        registry
+            .register(
+                FileTypeDescriptor::new("alpha", "Alpha")
+                    .with_extension("alpha")
+                    .with_icon("alpha"),
+            )
+            .expect("alpha");
+        registry
+            .register(
+                FileTypeDescriptor::new("beta", "Beta")
+                    .with_extensions(["beta", "b"])
+                    .with_icon("beta"),
+            )
+            .expect("beta");
+        registry
+            .register(
+                FileTypeDescriptor::new("plain", "Plain")
+                    .with_extension("txt")
+                    .with_icon("plain"),
+            )
+            .expect("plain");
+        registry
+    }
+
+    fn sample_languages() -> LanguageRegistry {
+        LanguageRegistry::from_descriptors([
+            LanguageDescriptor::new("alpha", "Alpha", [FileType::new("alpha")])
+                .with_syntax("alpha-syntax")
+                .with_server(LanguageServerConfig::new("alpha-lsp")),
+            LanguageDescriptor::new("beta", "Beta", [FileType::new("beta"), FileType::new("b")])
+                .with_syntax("beta-syntax")
+                .with_server(LanguageServerConfig::new("beta-lsp")),
+            LanguageDescriptor::new("plain", "Plain", [FileType::new("plain")]),
+        ])
+    }
 
     #[test]
-    fn builtin_registry_maps_rust_c_cpp_and_plain_types() {
-        let registry = LanguageRegistry::builtin();
-        let rust = registry
-            .descriptor_for_path(Path::new("src/main.rs"))
-            .expect("Rust 映射");
-        assert_eq!(rust.id, "rust");
-        assert_eq!(rust.syntax_language.as_deref(), Some("rust"));
-        assert_eq!(
-            rust.server.as_ref().map(|s| s.command.as_str()),
-            Some("rust-analyzer")
-        );
-
-        let c = registry
-            .descriptor_for_path(Path::new("src/a.c"))
-            .expect("C 映射");
-        assert_eq!(c.id, "c");
-        assert_eq!(
-            c.server.as_ref().map(|s| s.command.as_str()),
-            Some("clangd")
-        );
-
-        let cpp = registry
-            .descriptor_for_path(Path::new("include/geometry.hpp"))
-            .expect("C++ 映射");
-        assert_eq!(cpp.id, "cpp");
-        assert_eq!(cpp.syntax_language.as_deref(), Some("cpp"));
-        assert_eq!(
-            registry
-                .descriptor_for_path(Path::new("include/plain.h"))
-                .map(|d| d.id),
-            Some("cpp".into())
-        );
-
-        let text = registry
-            .descriptor_for_path(Path::new("notes.txt"))
-            .expect("文本映射");
-        assert_eq!(text.id, "text");
-        assert!(text.syntax_language.is_none());
-        assert!(text.server.is_none());
-
+    fn empty_registry_is_neutral_and_resolves_nothing() {
+        let registry = LanguageRegistry::new();
+        assert!(registry.descriptors().is_empty());
+        assert!(registry.descriptor("anything").is_none());
+        assert!(registry.descriptor_for_file_type_id("anything").is_none());
         assert!(
             registry
-                .descriptor_for_path(Path::new("Makefile"))
+                .descriptor_for_path_with_file_types(
+                    Path::new("src/main.alpha"),
+                    &sample_file_types()
+                )
                 .is_none()
         );
     }
 
     #[test]
+    fn explicit_registry_maps_types_languages_and_paths() {
+        let file_types = sample_file_types();
+        let registry = sample_languages();
+        assert_eq!(registry.descriptors().len(), 3);
+
+        let alpha = registry
+            .descriptor_for_path_with_file_types(Path::new("src/main.alpha"), &file_types)
+            .expect("alpha 映射");
+        assert_eq!(alpha.id, "alpha");
+        assert_eq!(alpha.syntax_language.as_deref(), Some("alpha-syntax"));
+        assert_eq!(
+            alpha.server.as_ref().map(|s| s.command.as_str()),
+            Some("alpha-lsp")
+        );
+
+        let beta = registry
+            .descriptor_for_path_with_file_types(Path::new("src/lib.BETA"), &file_types)
+            .expect("beta 映射");
+        assert_eq!(beta.id, "beta");
+        assert_eq!(beta.syntax_language.as_deref(), Some("beta-syntax"));
+        assert_eq!(
+            beta.server.as_ref().map(|s| s.command.as_str()),
+            Some("beta-lsp")
+        );
+        assert_eq!(
+            registry
+                .descriptor_for_path_with_file_types(Path::new("include/plain.b"), &file_types)
+                .map(|d| d.id),
+            Some("beta".into())
+        );
+
+        let plain = registry
+            .descriptor_for_path_with_file_types(Path::new("notes.txt"), &file_types)
+            .expect("纯文本映射");
+        assert_eq!(plain.id, "plain");
+        assert!(plain.syntax_language.is_none());
+        assert!(plain.server.is_none());
+
+        assert!(
+            registry
+                .descriptor_for_path_with_file_types(Path::new("README.unknown"), &file_types)
+                .is_none()
+        );
+        assert_eq!(
+            registry
+                .descriptor_for_file_type(FileType::new("alpha"))
+                .map(|d| d.id),
+            Some("alpha".into())
+        );
+    }
+
+    #[test]
     fn registering_the_same_id_replaces_in_place_and_new_type_override_wins() {
-        let registry = LanguageRegistry::builtin();
+        let registry = sample_languages();
         let count = registry.descriptors().len();
         registry
             .register(
-                LanguageDescriptor::new("rust", "Rust (custom)", [FileType::Rust])
-                    .with_syntax("rust")
-                    .with_server(LanguageServerConfig::new("rust-analyzer-custom").arg("--log")),
+                LanguageDescriptor::new("alpha", "Alpha (custom)", [FileType::new("alpha")])
+                    .with_syntax("alpha-syntax")
+                    .with_server(LanguageServerConfig::new("alpha-lsp-custom").arg("--log")),
             )
-            .expect("覆盖 rust");
+            .expect("覆盖 alpha");
         assert_eq!(registry.descriptors().len(), count, "同 id 覆盖不增加条目");
-        let rust = registry.descriptor("rust").expect("rust");
-        assert_eq!(rust.name, "Rust (custom)");
+        let alpha = registry.descriptor("alpha").expect("alpha");
+        assert_eq!(alpha.name, "Alpha (custom)");
         assert_eq!(
-            rust.server.as_ref().map(|s| s.command.as_str()),
-            Some("rust-analyzer-custom")
+            alpha.server.as_ref().map(|s| s.command.as_str()),
+            Some("alpha-lsp-custom")
         );
 
         // 新语言抢一个已有 FileType：后注册者胜出，旧语言仍可按 id 找到。
         registry
             .register(LanguageDescriptor::new(
-                "rust-next",
-                "Rust Next",
-                [FileType::Rust],
+                "alpha-next",
+                "Alpha Next",
+                [FileType::new("alpha")],
             ))
             .expect("新语言");
         assert_eq!(
             registry
-                .descriptor_for_file_type(FileType::Rust)
+                .descriptor_for_file_type(FileType::new("alpha"))
                 .map(|d| d.id),
-            Some("rust-next".into())
+            Some("alpha-next".into())
         );
-        assert!(registry.descriptor("rust").is_some());
+        assert!(registry.descriptor("alpha").is_some());
     }
 
     #[test]
     fn custom_file_type_ids_map_both_directions_with_registry() {
-        use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
-
-        let file_types = FileTypeRegistry::builtin();
+        let file_types = FileTypeRegistry::new();
         file_types
             .register(
-                FileTypeDescriptor::new("zig", "Zig")
-                    .with_extension("zig")
-                    .with_icon("zig"),
+                FileTypeDescriptor::new("custom", "Custom")
+                    .with_extension("custom")
+                    .with_icon("custom"),
             )
-            .expect("注册 zig 文件类型");
-        let languages = LanguageRegistry::builtin();
+            .expect("注册 custom 文件类型");
+        let languages = LanguageRegistry::new();
         languages
             .register(
-                LanguageDescriptor::new("zig", "Zig", [])
-                    .with_file_type_ids(["zig"])
-                    .with_syntax("zig"),
+                LanguageDescriptor::new("custom-lang", "Custom Lang", [])
+                    .with_file_type_ids(["custom"])
+                    .with_syntax("custom-syntax"),
             )
-            .expect("注册 zig 语言");
+            .expect("注册 custom 语言");
 
         let descriptor = languages
-            .descriptor_for_path_with_file_types(Path::new("src/main.zig"), &file_types)
-            .expect("按注册表解析 zig");
-        assert_eq!(descriptor.id, "zig");
+            .descriptor_for_path_with_file_types(Path::new("src/main.custom"), &file_types)
+            .expect("按注册表解析 custom");
+        assert_eq!(descriptor.id, "custom-lang");
         assert_eq!(
-            languages.language_id_for_file_type("zig").as_deref(),
-            Some("zig")
+            languages.language_id_for_file_type("custom").as_deref(),
+            Some("custom-lang")
         );
         assert_eq!(
-            languages.file_type_ids_for_language("zig"),
-            vec![FileTypeId::new("zig")]
-        );
-        assert_eq!(
-            languages.file_type_ids_for_language("rust"),
-            vec![FileTypeId::new("rust")]
+            languages.file_type_ids_for_language("custom-lang"),
+            vec![FileTypeId::new("custom")]
         );
         assert_eq!(
             languages
-                .descriptor_for_file_type(FileType::Custom("zig".to_owned()))
+                .descriptor_for_file_type(FileType::new("custom"))
                 .map(|d| d.id),
-            Some("zig".to_owned())
+            Some("custom-lang".to_owned())
         );
         assert!(
             languages
@@ -286,9 +318,13 @@ mod tests {
 
     #[test]
     fn empty_language_id_is_rejected() {
-        let registry = LanguageRegistry::builtin();
+        let registry = LanguageRegistry::new();
         assert!(matches!(
-            registry.register(LanguageDescriptor::new("  ", "bad", [FileType::Text])),
+            registry.register(LanguageDescriptor::new(
+                "  ",
+                "bad",
+                [FileType::new("plain")]
+            )),
             Err(LanguageError::Protocol(_))
         ));
     }
@@ -296,20 +332,20 @@ mod tests {
     #[test]
     fn descriptors_keep_server_args_and_env() {
         let registry = LanguageRegistry::from_descriptors([LanguageDescriptor::new(
-            "cpp",
-            "C++",
-            [FileType::Cpp],
+            "beta",
+            "Beta",
+            [FileType::new("beta")],
         )
-        .with_syntax("cpp")
+        .with_syntax("beta-syntax")
         .with_server(
-            LanguageServerConfig::new("clangd")
+            LanguageServerConfig::new("beta-lsp")
                 .arg("--background-index")
-                .env("CLANGD_TEST", "1"),
+                .env("BETA_TEST", "1"),
         )]);
-        let descriptor = registry.descriptor("cpp").expect("cpp");
+        let descriptor = registry.descriptor("beta").expect("beta");
         let server = descriptor.server.expect("server");
-        assert_eq!(server.command, "clangd");
+        assert_eq!(server.command, "beta-lsp");
         assert_eq!(server.args, ["--background-index"]);
-        assert_eq!(server.env, [("CLANGD_TEST".to_string(), "1".to_string())]);
+        assert_eq!(server.env, [("BETA_TEST".to_string(), "1".to_string())]);
     }
 }

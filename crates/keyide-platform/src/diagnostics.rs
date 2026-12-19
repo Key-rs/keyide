@@ -487,9 +487,9 @@ mod tests {
         logs.set_min_level(LogLevel::Trace);
         let boundary = ErrorBoundary::new(&logs, &notifications, "构建导入")
             .with_group(crate::notifications::BUILD_GROUP);
-        let first = boundary.report("cmake.configure", "未找到 cmake");
-        let second = boundary.report("cmake.configure", "仍未找到 cmake");
-        let third = boundary.report("cmake.parse", "语法错误");
+        let first = boundary.report("tool.configure", "未找到 builder");
+        let second = boundary.report("tool.configure", "仍未找到 builder");
+        let third = boundary.report("tool.parse", "语法错误");
         assert_eq!(first.component, "构建导入");
         assert_eq!(
             first.notification.as_ref().unwrap().id,
@@ -514,7 +514,7 @@ mod tests {
             history[0]
                 .fields
                 .iter()
-                .any(|field| field == &LogField::new("error", "未找到 cmake"))
+                .any(|field| field == &LogField::new("error", "未找到 builder"))
         );
 
         let caught = boundary.catch("parse", || -> u32 { panic!("解析器崩溃") });

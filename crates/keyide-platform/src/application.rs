@@ -30,6 +30,7 @@ use crate::notifications::NotificationService;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
+use crate::scan_policy::WorkspaceScanPolicy;
 use crate::search::SearchService;
 use crate::services::ServiceContainer;
 use crate::settings::{SettingScope, SettingsError, SettingsService, SettingsStore};
@@ -108,8 +109,9 @@ impl Application {
         let services = Rc::new(ServiceContainer::new(disposer.clone()));
         let tasks = Rc::new(TaskService::new());
         services.register_rc(tasks.clone());
-        services.register(crate::language::LanguageRegistry::builtin());
-        services.register(FileTypeRegistry::builtin());
+        services.register(crate::language::LanguageRegistry::new());
+        services.register(FileTypeRegistry::new());
+        services.register(WorkspaceScanPolicy::new());
         services.register(NotificationService::new());
         services.register(LogService::new());
         services.register(KeymapService::new());
@@ -338,13 +340,19 @@ impl Application {
             .services
             .get::<FileTypeRegistry>()
             .map(|registry| (*registry).clone())
-            .unwrap_or_else(FileTypeRegistry::builtin);
+            .unwrap_or_default();
         let languages = self
             .inner
             .services
             .get::<LanguageRegistry>()
             .map(|registry| (*registry).clone())
-            .unwrap_or_else(LanguageRegistry::builtin);
+            .unwrap_or_default();
+        let scan_policy = self
+            .inner
+            .services
+            .get::<WorkspaceScanPolicy>()
+            .map(|policy| (*policy).clone())
+            .unwrap_or_default();
         let vfs = VfsService::with_file_types(bus.clone(), file_types.clone());
         let documents = DocumentService::new(vfs.clone());
         services.register(documents.clone());
@@ -388,15 +396,20 @@ impl Application {
         .with_vfs(vfs.clone())
         .with_settings(settings_service.clone())
         .with_model(model, &bus)
-        .with_languages(IndexPathTypes::from_registries(&file_types, &languages));
+        .with_languages(IndexPathTypes::from_registries(&file_types, &languages))
+        .with_ignored_dir_names(scan_policy.index_ignored_dir_names().iter().cloned());
         services.register(index.clone());
         let search = SearchService::new(index.clone());
         services.register(search.clone());
-        let local_history = crate::local_history::LocalHistoryService::open(
+        let local_history = crate::local_history::LocalHistoryService::open_with_ignored_dirs(
             root.clone(),
             state_dir.join("local-history"),
             crate::local_history::LocalHistoryLimits::default(),
             vfs.clone(),
+            scan_policy
+                .local_history_ignored_dir_names()
+                .iter()
+                .cloned(),
         );
         services.register(local_history.clone());
         let mut diff_sources = crate::diff::content_sources(self);
@@ -707,7 +720,10 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     fn temp_root(tag: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("keyide-platform-app-{}-{tag}", std::process::id()))
+        let root =
+            std::env::temp_dir().join(format!("keyide-platform-app-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        root
     }
 
     #[test]

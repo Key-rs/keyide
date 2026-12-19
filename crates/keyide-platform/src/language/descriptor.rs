@@ -137,7 +137,7 @@ pub struct LanguageDescriptor {
     pub file_types: Vec<FileType>,
     /// 可扩展 FileTypeRegistry 的类型 id（可含插件自定义类型）。
     pub file_type_ids: Vec<FileTypeId>,
-    /// 对应平台 Tree-sitter 语法 id；`None` 表示仅纯文本（无高亮/折叠/大纲）。
+    /// 对应已注册语法提供者的语法 id；`None` 表示仅纯文本（无高亮/折叠/大纲）。
     pub syntax_language: Option<String>,
     /// 主语言服务器（槽位 id 默认取语言 id）。
     pub server: Option<LanguageServerConfig>,
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn server_override_layers_merge_fields_and_environment() {
-        let mut base = LanguageServerConfig::new("rust-analyzer")
+        let mut base = LanguageServerConfig::new("alpha-lsp")
             .arg("--default")
             .env("BASE", "1");
         let app = LanguageServerOverride {
@@ -297,23 +297,23 @@ mod tests {
 
     #[test]
     fn descriptor_lists_primary_and_extra_server_slots_with_stable_ids() {
-        let descriptor = LanguageDescriptor::new("rust", "Rust", [FileType::Rust])
-            .with_server(LanguageServerConfig::new("rust-analyzer"))
+        let descriptor = LanguageDescriptor::new("alpha", "Alpha", [FileType::new("alpha")])
+            .with_server(LanguageServerConfig::new("alpha-lsp"))
             .with_extra_server(
-                LanguageServerConfig::new("rust-aux")
-                    .with_id("rust-aux")
+                LanguageServerConfig::new("alpha-aux")
+                    .with_id("alpha-aux")
                     .arg("--stdio"),
             )
             .with_extra_server(LanguageServerConfig::new("third"));
         let slots = descriptor.server_configs();
         assert_eq!(slots.len(), 3);
-        assert_eq!(slots[0].0, "rust");
-        assert_eq!(slots[0].1.command, "rust-analyzer");
-        assert_eq!(slots[1].0, "rust-aux");
-        assert_eq!(slots[1].1.command, "rust-aux");
-        assert_eq!(slots[2].0, "rust#2");
+        assert_eq!(slots[0].0, "alpha");
+        assert_eq!(slots[0].1.command, "alpha-lsp");
+        assert_eq!(slots[1].0, "alpha-aux");
+        assert_eq!(slots[1].1.command, "alpha-aux");
+        assert_eq!(slots[2].0, "alpha#2");
         assert_eq!(slots[2].1.command, "third");
         assert!(descriptor.has_servers());
-        assert!(!LanguageDescriptor::new("text", "Text", [FileType::Text]).has_servers());
+        assert!(!LanguageDescriptor::new("plain", "Plain", [FileType::new("plain")]).has_servers());
     }
 }

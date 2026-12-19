@@ -325,7 +325,7 @@ fn closing_transport_fails_pending_requests_and_emits_connection_closed() {
 #[gpui_kit::test]
 fn spawning_a_missing_adapter_reports_which_command_failed(cx: &mut gpui_kit::TestAppContext) {
     let executor = cx.update(|cx| cx.background_executor().clone());
-    let config = DebugAdapterConfig::gdb().with_args(["--interpreter=dap"]);
+    let config = DebugAdapterConfig::new("test-dap").with_args(["--interpreter=dap"]);
     let missing = DebugAdapterConfig {
         command: "keyide-definitely-missing-debug-adapter".into(),
         ..config

@@ -276,6 +276,33 @@ fn limits_prune_revisions_files_total_bytes_and_labels_and_corrupt_storage_reset
 }
 
 #[test]
+fn open_with_ignored_dirs_skips_configured_directories_in_baseline() {
+    let temp = TempDir::new("ignored-dirs");
+    let root = temp.path.join("project");
+    std::fs::create_dir_all(root.join("src")).expect("创建源码目录");
+    std::fs::create_dir_all(root.join(".cache")).expect("创建缓存目录");
+    std::fs::create_dir_all(root.join("node_modules")).expect("创建依赖目录");
+    std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("写源码");
+    std::fs::write(root.join(".cache/hidden.rs"), "fn hidden() {}\n").expect("写缓存文件");
+    std::fs::write(root.join("node_modules/dep.rs"), "fn dep() {}\n").expect("写依赖文件");
+
+    let service = LocalHistoryService::open_with_ignored_dirs(
+        Some(root.clone()),
+        temp.path.join("state"),
+        LocalHistoryLimits::default(),
+        vfs(),
+        [".cache", "NODE_MODULES"],
+    );
+    assert!(!service.revisions(&root.join("src/main.rs")).is_empty());
+    assert!(service.revisions(&root.join(".cache/hidden.rs")).is_empty());
+    assert!(
+        service
+            .revisions(&root.join("node_modules/dep.rs"))
+            .is_empty()
+    );
+}
+
+#[test]
 fn project_registers_local_history_service_and_diff_source_reads_snapshots() {
     use std::sync::Arc;
 

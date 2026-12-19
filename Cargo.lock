@@ -3984,6 +3984,10 @@ dependencies = [
  "lsp-types",
  "serde",
  "serde_json",
+ "tree-sitter",
+ "tree-sitter-c",
+ "tree-sitter-cpp",
+ "tree-sitter-rust",
 ]
 
 [[package]]
@@ -3995,10 +3999,6 @@ dependencies = [
  "lsp-types",
  "serde",
  "serde_json",
- "tree-sitter",
- "tree-sitter-c",
- "tree-sitter-cpp",
- "tree-sitter-rust",
  "url",
 ]
 

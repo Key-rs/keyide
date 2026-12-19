@@ -336,7 +336,7 @@ fn chip(
         editor.tab_unselected_alpha
     };
     let icon_bytes = tree::file_type_icon_for(cx, &tab.file_type);
-    let icon = if tab.file_type == FileType::Rust {
+    let icon = if tab.file_type.id() == "rust" {
         let mut color = tree::art(tree::RUST_FILE_COLOR);
         color.a *= icon_alpha;
         Icon::default()

@@ -362,7 +362,10 @@ mod tests {
         let mut vcs = FakeVcs::new("fake-vcs", "Fake VCS")
             .with_branch(Some("dev"))
             .with_change("a.rs", FileStatus::Modified)
-            .with_diff("a.rs", "diff --git a/a.rs b/a.rs\n+changed\n")
+            .with_diff(
+                "a.rs",
+                "--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-old\n+changed\n",
+            )
             .with_file_content("a.rs", "HEAD", "old\n");
         vcs = vcs.with_history(vec![crate::vcs::VcsRevision {
             id: "abc".to_string(),
