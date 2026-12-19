@@ -6,14 +6,8 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::dock::{
-    BasePanel, BasePanelView, Panel, PanelEvent, panel_handle, register_panel,
-};
-use gpui_kit::{
-    App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
-    ParentElement as _, ReadGlobal as _, Render, SharedString, Styled as _, Window, div,
-};
+use gpui_kit::component::dock::{BasePanelView, panel_handle, register_panel};
+use gpui_kit::{App, AppContext as _, ReadGlobal as _, Window};
 
 use crate::dock::build;
 use crate::dock::commit;
@@ -127,13 +121,7 @@ pub fn factory_for(name: &str, facts: PanelFacts) -> PanelFactory {
     })
 }
 
-/// 占位面板工厂。
-///
-/// 面板自己存一份静态事实：`BasePanel::panel_name(&self)` 与 `Panel::title(&mut self, ..)`
-/// 都没有 `cx`，拿不到注册表，所以这四项只能在造工厂时拷给它。
-pub fn placeholder_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| PlaceholderPanel::new(facts, cx))))
-}
+pub use keyide_ui::panels::placeholder_factory;
 
 /// 项目树面板工厂（切片 8b 的真实内容）。
 pub fn project_tree_factory(facts: PanelFacts) -> PanelFactory {
@@ -236,76 +224,6 @@ pub fn handle(
 ) -> Option<Arc<dyn BasePanelView>> {
     let factory = Registry::global(cx).find(name)?.factory.clone();
     Some(create_with_window_context(&factory, window, cx))
-}
-
-/// 还没有真实内容的面板共用的占位实现；Project 已换 [`crate::dock::tree::ProjectTreePanel`]。
-pub struct PlaceholderPanel {
-    facts: PanelFacts,
-    focus_handle: FocusHandle,
-    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
-}
-
-impl PlaceholderPanel {
-    pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
-        let handle = crate::workspace_runtime::current_handle(cx);
-        Self {
-            facts,
-            focus_handle: cx.focus_handle(),
-            handle,
-        }
-    }
-}
-
-impl EventEmitter<PanelEvent> for PlaceholderPanel {}
-
-impl Focusable for PlaceholderPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
-impl BasePanel for PlaceholderPanel {
-    fn panel_name(&self) -> &'static str {
-        self.facts.name.0
-    }
-
-    fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
-    }
-
-    fn closable(&self, _: &App) -> bool {
-        self.facts.closable
-    }
-}
-
-impl Panel for PlaceholderPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        SharedString::from(self.facts.title)
-    }
-}
-
-impl Render for PlaceholderPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .p_4()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(cx.theme().foreground)
-                    .child(self.facts.title),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(self.facts.hint),
-            )
-    }
 }
 
 #[cfg(test)]

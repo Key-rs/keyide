@@ -6,6 +6,7 @@
 pub mod console;
 pub mod debug;
 pub mod notifications;
+pub mod placeholder;
 pub mod problems;
 pub mod structure;
 pub mod terminal;
@@ -13,6 +14,7 @@ pub mod terminal;
 pub use console::ConsolePanel;
 pub use debug::DebugPanel;
 pub use notifications::NotificationsPanel;
+pub use placeholder::{PlaceholderPanel, placeholder_factory};
 pub use problems::ProblemsPanel;
 pub use structure::StructurePanel;
 pub use terminal::TerminalPanel;
