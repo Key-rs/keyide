@@ -1061,6 +1061,22 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 378 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 84 = 940 passed（5 ignored，0 failed）**。
 - 偏差/仍待推进：`src/action/*`、`src/settings/*`（窗口/专属页）、`src/appearance.rs`、`src/dock/{editor,tree,layout,panels,tool_windows,dnd,persistence,locator,skin}.rs`、`src/chrome/*`、`src/workspace*.rs`、`src/local_history.rs`、语言基础设施/运行时仍留根包；根包过渡白名单已锁定现状，后续按同样小步迁移。
 
+#### 2026-12-20 UIF-7 阶段 3y：外观切换运行时迁入 keyide-ui（完成，提交 `a3ba784`）
+
+- 新增 `keyide_ui::design::appearance`（`AppearanceHost` 注入 + 通用外观装配/切换/持久化），使用通用 `keyide_ui::settings::schema` 与平台 i18n；根 `src/appearance.rs` 保留薄适配、产品主题/图标/i18n 提供者注入与原有集成测试。
+- 验证：全量门禁全绿；**根包 378 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 84 = 940 passed（5 ignored，0 failed）**。
+
+#### 2026-12-20 UIF-7 阶段 3z：动作状态版本源迁入 keyide-ui（完成，提交 `cdf990b`）
+
+- `src/action/state.rs` 生产实现（`ActionState`/`install`/`bump`）迁入 `keyide_ui::actions::state`；根 `src/action/state.rs` 薄 re-export + 原有集成测试保留。
+- 验证：全量门禁全绿；测试总数保持 940。
+
+#### 2026-12-20 UIF-7 阶段 3aa：项目树面板迁入 keyide-ui（完成，提交 `6683e13`）
+
+- 新增 `keyide_ui::panels::tree`（`ProjectTreePanelService`/`ProjectTreePanel`/行 DTO/图标视图/行落点几何）；根新增 `src/tree_panel_service.rs` 投影 FileTreeState 行/图标资产/点击与展开回调并注册服务；根 `src/dock/tree.rs` 薄出口 + 测试（`src/dock/tree/tests.rs`）；根边界白名单登记 `tree_panel_service.rs` 与 `dock/tree.rs` 薄出口门禁。
+- 验证：全量门禁全绿；**根包 378 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 84 = 940 passed（5 ignored，0 failed）**。
+- 偏差/仍待推进：动作内核/载体/键位/命令面板（`src/action/*`）、设置窗口与专属页（`src/settings/*`）、编辑器/停靠/壳层宿主（`src/dock/{editor,layout,panels,tool_windows,dnd,persistence,locator,skin}.rs`、`src/chrome/*`、`src/workspace*.rs`）、Local History 窗口与语言基础设施/运行时仍留根包；根包过渡白名单已锁定现状，后续按同样小步迁移。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

@@ -223,6 +223,7 @@
 | UI-BND-20 | UIF-7 阶段 3i–3s 通用/插件面板 UI 迁移 | 终端运行时+面板、Diff/Commit 面板（Git 插件）、Targets 面板（CMake 插件）、PR 占位（vcs-github 插件）、Build/Run 控制台、通知中心、Problems/Structure/Debug/占位面板迁入 keyide-ui/插件；面板宿主回调/文件图标 provider/插件面板工厂注册表/按名服务 | 完成（UIF-7 阶段 3i–3s） | UIF-7 | 全量门禁 938 passed（5 ignored）；各面板集成测试保持，根包对应模块薄出口 |
 | UI-BND-21 | UIF-7 阶段 3n–3v 设置入口/目录/schema/布局/产品约定迁移 | 设置入口菜单组件、默认停靠布局占比/尺寸、设置 schema 迁 keyide-ui；设置分类目录数据、产品约定迁 IDEA 产品包；根包薄出口/适配 | 完成（UIF-7 阶段 3n–3w） | UIF-7 | 全量门禁 938 passed（5 ignored）；设置目录/窗口/schema/产品/最小产品测试保持 |
 | UI-BND-22 | UIF-7 阶段 3x 根包收敛白名单 + minimal 独立性门禁 | `keyide-ui` 边界测试新增根包顶层过渡白名单、已迁模块薄出口禁回流、minimal 不依赖/引用 IDEA 产品包/资产/插件 | 完成（UIF-7 阶段 3x） | UIF-7 | 根包 378 + 平台 407（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 59 + `keyide-product-minimal` 2 + `keyide-ui` 84 = 940 passed；边界测试 9 项 |
+| UI-BND-23 | UIF-7 阶段 3y–3aa 外观运行时/动作状态/项目树面板迁移 | `design::appearance` 通用外观切换 + 宿主提供者；`actions::state`；`panels::tree` 通用项目树面板 + 根包投影服务；根包白名单与薄出口门禁更新 | 完成（UIF-7 阶段 3y–3aa） | UIF-7 | 全量门禁 940 passed（5 ignored）；外观/动作状态/项目树/文件树/编辑器图标测试保持 |
 
 ## 4. 维护规则
 
