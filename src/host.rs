@@ -129,6 +129,91 @@ pub(crate) fn install(cx: &mut App) {
     keyide_ui::host::install_settings_host(cx, Rc::new(RootSettingsHost));
     keyide_ui::chrome::status_bar::install_status_bar_host(cx, Rc::new(RootStatusBarHost));
     keyide_ui::workbench::ide_frame::install_frame_host(cx, Rc::new(RootFrameHost));
+    keyide_ui::editor::session::install_editor_host(cx, Rc::new(RootEditorHost));
+}
+
+struct RootEditorHost;
+
+impl keyide_ui::editor::session::EditorHost for RootEditorHost {
+    fn initial_project(&self, cx: &App) -> Option<Project> {
+        crate::kernel::project(cx).cloned()
+    }
+
+    fn activate_language(&self, cx: &mut App, language_id: &str) {
+        crate::extension_host_runtime::activate_for_language(cx, language_id);
+    }
+
+    fn ensure_language_service(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        descriptor: &keyide_platform::language::LanguageDescriptor,
+    ) -> Result<Option<std::sync::Arc<dyn keyide_platform::language::LanguageService>>, String>
+    {
+        let runtime = crate::workspace_runtime::runtime_for_handle(window.window_handle(), cx)
+            .or_else(|| crate::workspace_runtime::current_runtime(cx));
+        let Some(runtime) = runtime else {
+            return Ok(None);
+        };
+        let language = runtime.read(cx).session.language.clone();
+        language.update(cx, |runtime, cx| runtime.ensure_server(descriptor, cx))
+    }
+
+    fn install_language_providers(
+        &self,
+        editor: &gpui_kit::Entity<gpui_kit::component::input::EditorState>,
+        path: &std::path::Path,
+        language_id: Option<&str>,
+        service: std::sync::Arc<dyn keyide_platform::language::LanguageService>,
+        psi: Option<keyide_platform::language::PsiService>,
+        session: gpui_kit::WeakEntity<keyide_ui::editor::session::EditorSession>,
+        cx: &mut App,
+    ) {
+        crate::language::providers::install(editor, path, language_id, service, psi, session, cx);
+    }
+
+    fn install_psi_definition(
+        &self,
+        editor: &gpui_kit::Entity<gpui_kit::component::input::EditorState>,
+        path: &std::path::Path,
+        language_id: &str,
+        psi: keyide_platform::language::PsiService,
+        cx: &mut App,
+    ) {
+        crate::language::providers::install_psi_definition(editor, path, language_id, psi, cx);
+    }
+
+    fn notify_warning(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+        group: &str,
+        message: &str,
+        dedupe_key: Option<&str>,
+    ) {
+        if let Some(key) = dedupe_key {
+            crate::notifications::warning_with_dedupe(window, cx, group, key, message.to_string());
+        } else {
+            crate::notifications::warning(window, cx, group, message.to_string());
+        }
+    }
+
+    fn log_warn(&self, message: &str, fields: &[(&str, &str)]) {
+        if fields.is_empty() {
+            crate::debug_log::warn(message.to_string());
+        } else {
+            crate::debug_log::warn_with_fields(
+                message.to_string(),
+                fields
+                    .iter()
+                    .map(|(k, v)| ((*k).to_string(), (*v).to_string())),
+            );
+        }
+    }
+
+    fn log_error(&self, message: &str) {
+        crate::debug_log::error(message.to_string());
+    }
 }
 
 struct RootStatusBarHost;

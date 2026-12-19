@@ -40,7 +40,9 @@ pub use syntax::{
     SyntaxSpan,
 };
 pub use text::{
-    byte_offset_to_line_column, line_column_to_byte_offset, line_column_to_char_column,
+    MAX_SYNTAX_FILE_BYTES, MAX_SYNTAX_LINE_BYTES, byte_offset_to_line_column,
+    line_column_to_byte_offset, line_column_to_char_column, syntax_within_budget,
+    within_syntax_budget,
 };
 pub use types::{
     CodeAction, CompletionContext, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity,

@@ -56,6 +56,24 @@ pub fn line_column_to_char_column(text: &str, position: LineColumn) -> u32 {
     chars
 }
 
+/// 大文件 / 长行保护的默认预算。
+pub const MAX_SYNTAX_FILE_BYTES: usize = 1024 * 1024;
+pub const MAX_SYNTAX_LINE_BYTES: usize = 4096;
+
+/// 文本是否在语法解析预算内（总字节与单行字节上限）。
+pub fn within_syntax_budget(text: &str, max_bytes: usize, max_line_bytes: usize) -> bool {
+    if text.len() > max_bytes {
+        return false;
+    }
+    !text
+        .split('\n')
+        .any(|line| line.trim_end_matches('\r').len() > max_line_bytes)
+}
+
+pub fn syntax_within_budget(text: &str) -> bool {
+    within_syntax_budget(text, MAX_SYNTAX_FILE_BYTES, MAX_SYNTAX_LINE_BYTES)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

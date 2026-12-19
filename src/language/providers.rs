@@ -563,6 +563,7 @@ fn handle_show_document(
 
 /// 把平台中性诊断换算成 gpui-kit `DiagnosticSet` 能接受的条目：
 /// 把平台诊断快照转成 gpui-kit `DiagnosticSet` 能接收的条目（委托通用编辑器层）。
+#[allow(dead_code)]
 pub fn editor_diagnostics(text: &str, diagnostics: &[PlatformDiagnostic]) -> Vec<EditorDiagnostic> {
     keyide_ui::editor::highlighter::editor_diagnostics(text, diagnostics)
 }

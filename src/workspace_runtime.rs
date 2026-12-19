@@ -177,7 +177,7 @@ pub fn create_runtime(
     let notifications_service = (*application.notifications()).clone();
     cx.new(|cx| {
         let handle = WorkspaceHandle::new(application.clone(), project.clone());
-        let editor = cx.new(|cx| EditorSession::new_with_handle(Some(handle.clone()), cx));
+        let editor = cx.new(|cx| EditorSession::new_with_project(&project, cx));
         let tree = cx.new(|cx| FileTreeState::new_with_handle(Some(handle.clone()), cx));
         let language = cx.new(|cx| {
             LanguageRuntime::new_with_handle(Some(handle.clone()), editor.clone(), lsp_enabled, cx)
@@ -195,7 +195,6 @@ pub fn create_runtime(
         let terminal = cx.new(TerminalRuntime::new);
         let task_status = cx.new(TaskStatusRuntime::new);
         let notifications = cx.new(|cx| NotificationRuntime::new(notifications_service, cx));
-        editor.update(cx, |editor, _| editor.set_language(language.clone()));
         let session = WorkspaceSession {
             editor,
             tree,

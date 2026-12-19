@@ -33,34 +33,22 @@ pub fn file_types(cx: &App) -> FileTypeRegistry {
         .unwrap_or_default()
 }
 
+#[allow(dead_code)]
 pub fn descriptor_for_path(cx: &App, path: &Path) -> Option<LanguageDescriptor> {
     registry(cx).descriptor_for_path_with_file_types(path, &file_types(cx))
 }
 
-/// 产品 LSP 客户端身份：平台 `clientInfo` 由产品注入，不硬编码产品名与平台版本。
+/// 产品 LSP 客户端身份：平台 `clientInfo` 由产品注入，不硬编码在平台层。
 pub(crate) fn language_client_info() -> LanguageClientInfo {
     LanguageClientInfo::new("keyide").with_version(env!("CARGO_PKG_VERSION"))
 }
 
-/// 大文件/长行保护阈值：超过后跳过 Tree-sitter 后台解析，保留纯文本。
-pub const MAX_SYNTAX_FILE_BYTES: usize = 1024 * 1024;
-pub const MAX_SYNTAX_LINE_BYTES: usize = 4096;
+#[allow(unused_imports)]
+pub use keyide_platform::language::{
+    MAX_SYNTAX_FILE_BYTES, MAX_SYNTAX_LINE_BYTES, syntax_within_budget, within_syntax_budget,
+};
 
-pub fn within_syntax_budget(text: &str, max_bytes: usize, max_line_bytes: usize) -> bool {
-    if text.len() > max_bytes {
-        return false;
-    }
-    !text
-        .split('\n')
-        .any(|line| line.trim_end_matches('\r').len() > max_line_bytes)
-}
-
-pub fn syntax_within_budget(text: &str) -> bool {
-    within_syntax_budget(text, MAX_SYNTAX_FILE_BYTES, MAX_SYNTAX_LINE_BYTES)
-}
-
-/// 解析文档的初始语法快照；无语法语言返回空快照，解析失败也不阻塞打开文件。
-#[allow(dead_code)] // 独立测试/面板夹具辅助；编辑器主路径使用后台解析。
+#[allow(dead_code)]
 pub fn initial_snapshot(language_id: Option<&str>, text: &str) -> SyntaxSnapshot {
     let Some(language_id) = language_id else {
         return SyntaxSnapshot::empty("");

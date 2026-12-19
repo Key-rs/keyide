@@ -1,4 +1,3 @@
-
 use super::*;
 use gpui_kit::HighlightStyle;
 use gpui_kit::Hsla;

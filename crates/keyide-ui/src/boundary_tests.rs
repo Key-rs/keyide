@@ -557,6 +557,7 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "dock",
     "editor_actions.rs",
     "editor_panel_services.rs",
+    "editor_session",
     "editor_session.rs",
     "extension_host_runtime.rs",
     "file_tree.rs",
