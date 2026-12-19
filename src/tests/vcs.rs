@@ -13,4 +13,5 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[cfg(test)]
+#[path = "vcs/tests.rs"]
 mod tests;

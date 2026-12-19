@@ -18,6 +18,10 @@ use keyide_platform::ui::settings::{LanguageServerHealthInfo, LanguageServerTemp
 use crate::context::UiContext;
 use crate::panels::PanelName;
 
+mod hooks;
+pub mod root;
+pub use hooks::*;
+
 /// 宿主层总入口：应用/工程/窗口上下文解析与日志。
 pub trait UiHost: 'static {
     fn application(&self, cx: &App) -> Option<Application>;
@@ -551,6 +555,46 @@ mod tests {
                 Some("/tmp/two.rs".to_string())
             );
             assert!(host.ui_context(cx, None).data(SELECTED_PATH).is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn product_hooks_install_override_and_missing_degrades(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        let first_called = std::rc::Rc::new(Cell::new(false));
+        let second_called = std::rc::Rc::new(Cell::new(false));
+        cx.update(|cx| {
+            assert!(product_hooks(cx).is_none());
+            let first = first_called.clone();
+            install_product_hooks(
+                cx,
+                ProductHooks {
+                    install_panel_services: std::rc::Rc::new(|_, _| {}),
+                    install_settings_entry_menu: std::rc::Rc::new(|_| {}),
+                    register_panel_factories: std::rc::Rc::new(move |_| first.set(true)),
+                    local_history_open: std::rc::Rc::new(|_, _, _| {}),
+                    health_check: std::rc::Rc::new(|_| {}),
+                },
+            );
+            let hooks = product_hooks(cx).expect("产品钩子");
+            (hooks.register_panel_factories)(cx);
+            assert!(first_called.get());
+
+            let second = second_called.clone();
+            install_product_hooks(
+                cx,
+                ProductHooks {
+                    install_panel_services: std::rc::Rc::new(|_, _| {}),
+                    install_settings_entry_menu: std::rc::Rc::new(|_| {}),
+                    register_panel_factories: std::rc::Rc::new(move |_| second.set(true)),
+                    local_history_open: std::rc::Rc::new(|_, _, _| {}),
+                    health_check: std::rc::Rc::new(|_| {}),
+                },
+            );
+            let hooks = product_hooks(cx).expect("覆盖后的产品钩子");
+            (hooks.register_panel_factories)(cx);
+            assert!(second_called.get());
         });
     }
 

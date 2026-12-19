@@ -47,6 +47,25 @@ pub fn current_file_icon(cx: &App, path: &std::path::Path) -> Arc<[u8]> {
         .unwrap_or_else(|| current_icon(cx, "unknown"))
 }
 
+/// 文件图标着色回调（产品注入：某些文件类型按品牌色着色；未安装时不着色）。
+pub type FileIconColorProvider =
+    Arc<dyn Fn(&App, &std::path::Path) -> Option<gpui_kit::Hsla> + Send + Sync>;
+
+struct FileIconColorProviderState(Option<FileIconColorProvider>);
+
+impl Global for FileIconColorProviderState {}
+
+/// 安装文件图标着色解析器。
+pub fn install_file_icon_color_provider(cx: &mut App, provider: FileIconColorProvider) {
+    cx.set_global(FileIconColorProviderState(Some(provider)));
+}
+
+/// 按路径解析文件图标着色；未安装 provider 时返回 `None`。
+pub fn current_file_icon_color(cx: &App, path: &std::path::Path) -> Option<gpui_kit::Hsla> {
+    cx.try_global::<FileIconColorProviderState>()
+        .and_then(|state| state.0.as_ref().and_then(|provider| provider(cx, path)))
+}
+
 /// 逻辑图标路径 patcher（主题/图标包按 id 改写来源）。
 pub trait IconPathPatcher {
     fn patch(&self, id: &str, source: &IconSource, dark: bool) -> Option<IconSource>;

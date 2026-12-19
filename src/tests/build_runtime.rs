@@ -4,4 +4,5 @@
 pub use keyide_ui::runtime::build::*;
 
 #[cfg(test)]
+#[path = "build_runtime/tests.rs"]
 mod tests;

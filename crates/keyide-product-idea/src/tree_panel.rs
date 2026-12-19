@@ -79,6 +79,11 @@ pub fn file_icon_for_path(cx: &App, path: &Path) -> Arc<[u8]> {
     file_type_icon_for(cx, &file_type)
 }
 
+/// 按路径解析文件图标着色（当前仅参考产品的源文件按品牌色渲染）。
+pub fn file_color_for_path(path: &Path) -> Option<Hsla> {
+    (path.extension().and_then(|ext| ext.to_str()) == Some("rs")).then(|| art(RUST_FILE_COLOR))
+}
+
 #[doc(hidden)]
 pub fn file_type_icon(file_type: &FileType) -> &'static [u8] {
     match file_type_icon_key(file_type) {

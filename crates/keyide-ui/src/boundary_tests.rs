@@ -534,14 +534,15 @@ fn root_crate_production_source_uses_gpui_kit_not_direct_gpui() {
     );
 }
 
-/// UIF-7 根包收敛白名单：根 `src/` 只允许启动/组合根、产品适配层与尚未迁出的
-/// 过渡模块；新增顶层模块必须先登记并说明归属。
-const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
+/// F-10 最终白名单：根 `src/` 顶层只允许启动/组合根与产品边界，外加仅 `#[cfg(test)]`
+/// 引用的 `tests/` 测试目录；新增生产顶层模块必须先迁入 keyide-ui/产品包/插件。
+const ROOT_FINAL_ENTRIES: &[&str] = &["app.rs", "main.rs", "plugins", "product.rs", "tests"];
+const ROOT_PRODUCTION_ENTRIES: &[&str] = &["app.rs", "main.rs", "plugins", "product.rs"];
+
+/// F-10 起已迁出根包的旧薄出口/适配模块路径：不得回流（测试入口统一归 `src/tests/`）。
+const MIGRATED_ROOT_PATHS: &[&str] = &[
     "action",
-    "app",
-    "app.rs",
     "appearance.rs",
-    "assets",
     "build_actions.rs",
     "build_runtime",
     "build_runtime.rs",
@@ -564,21 +565,9 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "language_pack.rs",
     "local_history",
     "local_history.rs",
-    "main.rs",
     "notifications.rs",
     "operations.rs",
-    "p1_5c_tests.rs",
-    "p1_6_tests.rs",
-    "p2_1_tests.rs",
-    "p2_1b_tests.rs",
-    "p2_2_tests.rs",
-    "p2_2b_tests.rs",
-    "p2_2c_tests.rs",
-    "p2_2d_tests.rs",
-    "p2_3_tests.rs",
     "plugin",
-    "plugins",
-    "product.rs",
     "product_conventions.rs",
     "project_import.rs",
     "run",
@@ -607,120 +596,112 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "workspace_session.rs",
 ];
 
-/// 已迁入 keyide-ui / 产品包 / 插件 crate 的根包模块必须保持薄出口/适配器，不得回流实现。
-const MIGRATED_THIN_ROOT_FILES: &[&str] = &[
-    "chrome/rail.rs",
-    "chrome/status_bar.rs",
-    "chrome/title_bar.rs",
-    "dock/dnd.rs",
-    "dock/layout.rs",
-    "dock/locator.rs",
-    "dock/persistence.rs",
-    "dock/skin/chrome.rs",
-    "dock/skin/mod.rs",
-    "dock/tool_windows.rs",
-    "dock/panels.rs",
-    "dock/editor.rs",
-    "dock/editor_popups.rs",
-    "build_runtime.rs",
-    "debug/mod.rs",
-    "diff.rs",
-    "editor_session.rs",
-    "extension_host_runtime.rs",
-    "file_tree.rs",
-    "index_runtime.rs",
-    "language/highlighter.rs",
-    "language/mod.rs",
-    "language/router.rs",
-    "language/runtime.rs",
-    "language_pack.rs",
-    "notifications.rs",
-    "project_import.rs",
-    "run.rs",
-    "search_everywhere.rs",
-    "settings_entry_menu/mod.rs",
-    "task_status.rs",
-    "workspace.rs",
-    "action/carrier.rs",
-    "action/catalog.rs",
-    "action/expanded_menu.rs",
-    "action/keymap.rs",
-    "action/mod.rs",
-    "action/palette.rs",
-    "action/rules.rs",
-    "action/search.rs",
-    "action/state.rs",
-    "action/tree.rs",
-    "action/views.rs",
-    "build_actions.rs",
-    "debug_actions.rs",
-    "editor_actions.rs",
-    "run_actions.rs",
-    "settings_actions.rs",
-    "test_actions.rs",
-    "vcs_actions.rs",
-    "workspace_actions.rs",
-    "plugin/mod.rs",
-    "terminal_runtime/mod.rs",
-    "vcs.rs",
-    "product_conventions.rs",
-    "operations.rs",
-    "settings/catalog.rs",
-    "settings/mod.rs",
-    "settings/tree.rs",
-    "dock/build.rs",
-    "dock/commit.rs",
-    "dock/debug.rs",
-    "dock/diff.rs",
-    "dock/notifications.rs",
-    "dock/problems.rs",
-    "dock/run.rs",
-    "dock/structure.rs",
-    "dock/targets.rs",
-    "dock/terminal.rs",
-    "dock/tree.rs",
-];
+fn scan_root_main_module_declarations(main_source: &str) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut test_attr = false;
+    for raw in main_source.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        if line == "#[cfg(test)]" {
+            test_attr = true;
+            continue;
+        }
+        if line.starts_with("#[path = ") {
+            if line.contains("\"tests/") && !test_attr {
+                failures.push(format!("测试模块路径缺少 #[cfg(test)] 守卫: {line}"));
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("mod ")
+            && let Some(name) = rest.strip_suffix(';')
+        {
+            if test_attr {
+                if line.contains("mod app;") || line.contains("mod product;") {
+                    failures.push(format!("生产模块不得标记为测试模块: {line}"));
+                }
+            } else if !ROOT_PRODUCTION_ENTRIES.contains(&format!("{name}.rs").as_str())
+                && !name.starts_with("plugins")
+            {
+                failures.push(format!("根包出现未登记生产模块声明: {line}"));
+            }
+            test_attr = false;
+        }
+    }
+    failures
+}
+
+fn scan_root_production_impls(source: &str) -> Vec<String> {
+    let code = production_code(source);
+    let mut hits = Vec::new();
+    for needle in [
+        "impl Render",
+        "impl BasePanel",
+        "impl Panel for",
+        "impl FrameHost for",
+        "std::fs",
+    ] {
+        if code.contains(needle) {
+            hits.push(needle.to_string());
+        }
+    }
+    hits
+}
 
 #[test]
-fn root_crate_source_stays_within_transitional_whitelist() {
+fn root_crate_source_stays_within_final_whitelist() {
     let root_src = workspace_root().join("src");
-    let mut unexpected = Vec::new();
+    let mut entries = Vec::new();
     for entry in fs::read_dir(&root_src).expect("读取根包 src") {
         let entry = entry.expect("读取根包 src 条目");
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !ROOT_TRANSITIONAL_ENTRIES.contains(&name.as_str()) {
-            unexpected.push(name);
-        }
+        entries.push(entry.file_name().to_string_lossy().to_string());
     }
-    assert!(
-        unexpected.is_empty(),
-        "根包出现未登记顶层模块（请先迁移到 keyide-ui/产品包/插件并更新白名单）: {unexpected:?}"
+    entries.sort();
+    let mut expected: Vec<String> = ROOT_FINAL_ENTRIES
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect();
+    expected.sort();
+    assert_eq!(
+        entries, expected,
+        "根包 src 顶层白名单必须精确等于最终白名单 {ROOT_FINAL_ENTRIES:?}（实现应位于 keyide-ui/产品包/插件，测试入口归 tests/）"
     );
 
-    let mut failures = Vec::new();
-    for relative in MIGRATED_THIN_ROOT_FILES {
-        let path = root_src.join(relative);
-        let source =
-            fs::read_to_string(&path).unwrap_or_else(|_| panic!("读取根包薄出口 {relative}"));
-        let code = production_code(&source);
-        for needle in [
-            "impl Render",
-            "impl BasePanel",
-            "impl Panel for",
-            "gpui_kit::",
-        ] {
-            if code.contains(needle) {
-                failures.push(format!(
-                    "src/{relative}: 已迁出的实现不得回流根包（发现 `{needle}`）"
-                ));
-            }
+    for removed in MIGRATED_ROOT_PATHS {
+        assert!(
+            !root_src.join(removed).exists(),
+            "已迁出的根包路径 src/{removed} 不得回流（实现归 keyide-ui/产品包/插件，测试归 src/tests/）"
+        );
+    }
+
+    let main_source = fs::read_to_string(root_src.join("main.rs")).expect("读取 main.rs");
+    let failures = scan_root_main_module_declarations(&main_source);
+    assert!(
+        failures.is_empty(),
+        "根包 main.rs 模块声明边界违规:\n{}",
+        failures.join("\n")
+    );
+
+    let mut impl_failures = Vec::new();
+    for relative in ["app.rs", "main.rs", "product.rs", "plugins/mod.rs"] {
+        let source = fs::read_to_string(root_src.join(relative)).expect("读取根包生产源码");
+        for hit in scan_root_production_impls(&source) {
+            impl_failures.push(format!(
+                "src/{relative}: 根包生产源码不得包含 UI/运行时实现或文件系统访问（发现 `{hit}`）"
+            ));
         }
     }
     assert!(
-        failures.is_empty(),
-        "根包薄出口边界违规:\n{}",
-        failures.join("\n")
+        impl_failures.is_empty(),
+        "根包最终收口边界违规:\n{}",
+        impl_failures.join("\n")
     );
+
+    // 注入自测：扫描器必须能发现缺失 cfg(test) 的测试模块声明与回流实现。
+    let injected = "mod action;\n#[path = \"tests/foo.rs\"]\nmod foo;\nmod app;\n";
+    assert!(!scan_root_main_module_declarations(injected).is_empty());
+    assert!(!scan_root_production_impls("impl Render for X {}").is_empty());
 }
 
 /// F-8.2 显式窗口运行时收敛门禁：根包不得恢复旧的单窗口兼容镜像/全局

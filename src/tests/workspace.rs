@@ -8,6 +8,8 @@ pub use keyide_ui::workbench::ide_frame::{
 };
 
 #[cfg(test)]
+#[path = "workspace/tests.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "workspace/tool_window_tests.rs"]
 mod tool_window_tests;

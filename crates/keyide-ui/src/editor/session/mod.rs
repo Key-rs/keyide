@@ -254,6 +254,40 @@ fn line_byte_range(text: &str, line: u32) -> Option<Range<usize>> {
     }
 }
 
+/// 语言 provider 安装钩子（由语言包在装配阶段注入；缺失时显式 no-op）。
+pub type LanguageProviderInstaller = fn(
+    &Entity<EditorState>,
+    &Path,
+    Option<&str>,
+    Arc<dyn LanguageService>,
+    Option<PsiService>,
+    WeakEntity<EditorSession>,
+    &mut App,
+);
+/// 无 LSP 时的 PSI 定义提供者安装钩子。
+pub type PsiDefinitionInstaller = fn(&Entity<EditorState>, &Path, &str, PsiService, &mut App);
+
+struct LanguageProviderHooks {
+    install: LanguageProviderInstaller,
+    install_psi_definition: PsiDefinitionInstaller,
+}
+
+struct LanguageProviderHookState(Option<LanguageProviderHooks>);
+
+impl Global for LanguageProviderHookState {}
+
+/// 安装语言 provider 钩子（语言包装配阶段调用；覆盖已有实现）。
+pub fn install_language_provider_hooks(
+    cx: &mut App,
+    install: LanguageProviderInstaller,
+    install_psi_definition: PsiDefinitionInstaller,
+) {
+    cx.set_global(LanguageProviderHookState(Some(LanguageProviderHooks {
+        install,
+        install_psi_definition,
+    })));
+}
+
 /// 编辑器宿主：工程/语言运行时/通知/日志注入点（组合根实现；缺失时显式中性降级）。
 pub trait EditorHost: 'static {
     fn initial_project(&self, cx: &App) -> Option<Project>;
@@ -318,55 +352,95 @@ impl EditorHost for DefaultEditorHost {
         crate::host::host_project(cx)
     }
 
-    fn activate_language(&self, _cx: &mut App, _language_id: &str) {}
+    fn activate_language(&self, cx: &mut App, language_id: &str) {
+        crate::runtime::extension_host::activate_for_language(cx, language_id);
+    }
 
     fn ensure_language_service(
         &self,
-        _window: &mut Window,
-        _cx: &mut App,
-        _descriptor: &LanguageDescriptor,
+        window: &mut Window,
+        cx: &mut App,
+        descriptor: &LanguageDescriptor,
     ) -> Result<Option<Arc<dyn LanguageService>>, String> {
-        Ok(None)
+        let Some(runtime) =
+            crate::runtime::workspace::runtime_for_handle(window.window_handle(), cx)
+        else {
+            return Ok(None);
+        };
+        let language = runtime.read(cx).session.language.clone();
+        language.update(cx, |runtime, cx| runtime.ensure_server(descriptor, cx))
     }
 
     fn install_language_providers(
         &self,
-        _editor: &Entity<EditorState>,
-        _path: &Path,
-        _language_id: Option<&str>,
-        _service: Arc<dyn LanguageService>,
-        _psi: Option<PsiService>,
-        _session: WeakEntity<EditorSession>,
-        _cx: &mut App,
+        editor: &Entity<EditorState>,
+        path: &Path,
+        language_id: Option<&str>,
+        service: Arc<dyn LanguageService>,
+        psi: Option<PsiService>,
+        session: WeakEntity<EditorSession>,
+        cx: &mut App,
     ) {
+        if let Some(hooks) = cx
+            .try_global::<LanguageProviderHookState>()
+            .and_then(|state| {
+                state
+                    .0
+                    .as_ref()
+                    .map(|hooks| (hooks.install, hooks.install_psi_definition))
+            })
+        {
+            (hooks.0)(editor, path, language_id, service, psi, session, cx);
+        }
     }
 
     fn install_psi_definition(
         &self,
-        _editor: &Entity<EditorState>,
-        _path: &Path,
-        _language_id: &str,
-        _psi: PsiService,
-        _cx: &mut App,
+        editor: &Entity<EditorState>,
+        path: &Path,
+        language_id: &str,
+        psi: PsiService,
+        cx: &mut App,
     ) {
+        if let Some(hooks) = cx
+            .try_global::<LanguageProviderHookState>()
+            .and_then(|state| state.0.as_ref().map(|hooks| hooks.install_psi_definition))
+        {
+            hooks(editor, path, language_id, psi, cx);
+        }
     }
 
     fn notify_warning(
         &self,
-        _window: &mut Window,
-        _cx: &mut App,
-        _group: &str,
+        window: &mut Window,
+        cx: &mut App,
+        group: &str,
         message: &str,
-        _dedupe_key: Option<&str>,
+        dedupe_key: Option<&str>,
     ) {
-        if let Some(host) = crate::host::host_services(_cx) {
-            host.log_warn(message);
+        if let Some(key) = dedupe_key {
+            crate::notifications::warning_with_dedupe(window, cx, group, key, message.to_string());
+        } else {
+            crate::notifications::warning(window, cx, group, message.to_string());
         }
     }
 
-    fn log_warn(&self, _message: &str, _fields: &[(&str, &str)]) {}
+    fn log_warn(&self, message: &str, fields: &[(&str, &str)]) {
+        if fields.is_empty() {
+            keyide_platform::debug_log::warn(message.to_string());
+        } else {
+            keyide_platform::debug_log::warn_with_fields(
+                message.to_string(),
+                fields
+                    .iter()
+                    .map(|(key, value)| ((*key).to_string(), (*value).to_string())),
+            );
+        }
+    }
 
-    fn log_error(&self, _message: &str) {}
+    fn log_error(&self, message: &str) {
+        keyide_platform::debug_log::error(message.to_string());
+    }
 }
 
 pub struct EditorSession {

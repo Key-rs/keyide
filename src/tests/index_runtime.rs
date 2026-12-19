@@ -4,4 +4,5 @@
 pub use keyide_ui::runtime::index::{INDEX_SYNC_DEBOUNCE, IndexRuntime};
 
 #[cfg(test)]
+#[path = "index_runtime/tests.rs"]
 mod tests;

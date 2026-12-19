@@ -4,4 +4,5 @@
 pub use keyide_ui::runtime::run::{RUN_CONFIGURATIONS_KEY, RunRuntime, RunStatus};
 
 #[cfg(test)]
+#[path = "run/tests.rs"]
 mod tests;

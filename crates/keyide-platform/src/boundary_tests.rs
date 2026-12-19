@@ -612,11 +612,16 @@ fn product_static_plugins_respect_contract_boundaries_and_ui_isolated_from_concr
             "缺少产品静态插件单元 {unit}: {seen_units:?}"
         );
     }
+    // F-10：根包语言包薄入口迁出后，语言包产品数据单元位于 keyide-product-idea，
+    // 语法/PSI provider 位于独立核心语言包 crate（下方边界用例继续校验）。
     assert!(
-        seen_units
-            .iter()
-            .any(|entry| entry == "src/language_pack.rs"),
-        "缺少语言包静态插件单元: {seen_units:?}"
+        product_root()
+            .join("crates/keyide-product-idea/src/language_pack.rs")
+            .exists()
+            && product_root()
+                .join("crates/keyide-language-pack-core/src/lib.rs")
+                .exists(),
+        "缺少语言包静态插件单元（keyide-product-idea::language_pack + keyide-language-pack-core）: {seen_units:?}"
     );
     assert!(
         failures.is_empty(),

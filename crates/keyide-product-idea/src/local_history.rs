@@ -979,6 +979,52 @@ impl Render for LocalHistoryView {
     }
 }
 
+/// 产品组合根适配：从窗口/活动工作区运行时解析工程与 VCS 上下文并打开本地历史窗口。
+pub fn open(
+    scope: LocalHistoryScope,
+    window: &mut keyide_ui::kit::Window,
+    cx: &mut keyide_ui::kit::App,
+) {
+    use keyide_ui::runtime::window as runtime_registry;
+    use keyide_ui::runtime::workspace::WorkspaceRuntime;
+
+    let runtime = runtime_registry::runtime_for_window::<WorkspaceRuntime>(cx, window)
+        .or_else(|| runtime_registry::active_runtime::<WorkspaceRuntime>(cx));
+    let (project, vcs) = match runtime {
+        Some(runtime) => {
+            let runtime = runtime.read(cx);
+            (Some(runtime.project()), Some(runtime.session.vcs.clone()))
+        }
+        None => {
+            let project = runtime_registry::active_handle::<WorkspaceRuntime>(cx)
+                .map(|handle| handle.project());
+            let vcs = runtime_registry::active_runtime::<WorkspaceRuntime>(cx)
+                .map(|runtime| runtime.read(cx).session.vcs.clone());
+            (project, vcs)
+        }
+    };
+    let dialog_service = keyide_ui::host::current_application(cx)
+        .map(|application| (*application.dialogs()).clone())
+        .unwrap_or_default();
+    let refresh_vcs: Option<RefreshVcsFn> = vcs.map(|vcs| {
+        let refresh: RefreshVcsFn = Rc::new(move |cx: &mut keyide_ui::kit::App| {
+            vcs.update(cx, |vcs, cx| vcs.refresh(cx));
+        });
+        refresh
+    });
+    open_with_host(
+        scope,
+        window,
+        cx,
+        LocalHistoryHost {
+            project,
+            refresh_vcs,
+            dialog_service,
+            outcome_handler: Some(Rc::new(keyide_ui::dialogs::handle_outcome)),
+        },
+    );
+}
+
 pub fn open_with_host(
     scope: LocalHistoryScope,
     window: &mut Window,

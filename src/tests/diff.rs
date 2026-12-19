@@ -24,4 +24,5 @@ pub(crate) fn declare_extensions(application: &Application) {
 }
 
 #[cfg(test)]
+#[path = "diff/tests.rs"]
 mod tests;

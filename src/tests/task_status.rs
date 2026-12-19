@@ -4,4 +4,5 @@
 pub use keyide_ui::runtime::task_status::TaskStatusRuntime;
 
 #[cfg(test)]
+#[path = "task_status/tests.rs"]
 mod tests;

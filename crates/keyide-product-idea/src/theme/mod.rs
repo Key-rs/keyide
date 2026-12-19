@@ -464,6 +464,23 @@ pub fn ui_icon_registry() -> keyide_ui::design::IconRegistry {
     registry
 }
 
+/// 通用主题/图标适配健康检查（只读适配，不改变产品外观；失败写统一日志）。
+pub fn health_check(cx: &App) {
+    let generic_theme = ui_theme(cx);
+    let metadata = keyide_ui::design::ThemeMetadataRegistry::with_metadata(ui_theme_metadata());
+    let report = metadata.validate_theme(&generic_theme);
+    if !report.is_ok() {
+        keyide_platform::debug_log::error(format!(
+            "通用主题元数据校验失败: missing={:?} unknown={:?} deprecated={:?}",
+            report.missing, report.unknown, report.deprecated
+        ));
+    }
+    let icons = ui_icon_registry();
+    if icons.is_empty() {
+        keyide_platform::debug_log::error("通用图标注册表为空");
+    }
+}
+
 /// 当前主题的五组渲染令牌。`IdeTheme` 不保留转发方法，避免与这里的双入口重复。
 #[cfg(test)]
 struct RenderTokens<'a>(&'a IdeTheme);

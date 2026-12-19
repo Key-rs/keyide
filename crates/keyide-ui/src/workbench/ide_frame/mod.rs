@@ -61,6 +61,9 @@ const DOCK_AREA_ID: &str = "keyide-main";
 /// 默认窗口客户区尺寸（宽 × 高）。
 pub const DEFAULT_WORKSPACE_WIDTH: f32 = 1384.;
 pub const DEFAULT_WORKSPACE_HEIGHT: f32 = 992.;
+/// 主窗口最小尺寸（宽 × 高）。
+pub const MIN_WORKSPACE_WIDTH: f32 = 360.;
+pub const MIN_WORKSPACE_HEIGHT: f32 = 240.;
 
 pub fn default_workspace_size() -> Size<Pixels> {
     Size {

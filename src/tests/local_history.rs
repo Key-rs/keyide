@@ -49,4 +49,5 @@ use gpui_kit::AppContext as _;
 use gpui_kit::{Entity, Hsla, px, size};
 
 #[cfg(test)]
+#[path = "local_history/tests.rs"]
 mod tests;

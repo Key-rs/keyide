@@ -26,8 +26,9 @@ pub use gradient::{
     current_title_bar_gradient, install_title_bar_gradient_provider, open_gradient_params,
 };
 pub use icons::{
-    AllIcons, CurrentColorPatcher, FileIconProvider, IconLoader, IconPathPatcher, IconRegistry,
-    SvgColorPatcher, current_file_icon, current_icon, install_current_icons,
+    AllIcons, CurrentColorPatcher, FileIconColorProvider, FileIconProvider, IconLoader,
+    IconPathPatcher, IconRegistry, SvgColorPatcher, current_file_icon, current_file_icon_color,
+    current_icon, install_current_icons, install_file_icon_color_provider,
     install_file_icon_provider,
 };
 pub use metrics::{CurrentTheme, UiBorders, UiInsets, UiMetrics, UiScale, UiValue};

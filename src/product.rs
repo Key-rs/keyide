@@ -118,6 +118,16 @@ impl ProductProfile {
             keyide_product_idea::settings_pages::provider()
         }
     }
+
+    /// 核心扩展点声明式数据（F-10：由组合根交给 `keyide_ui::setup`）。
+    pub(crate) fn extension_data(&self) -> keyide_ui::setup::ProductExtensionData {
+        keyide_ui::setup::ProductExtensionData {
+            action_catalog: self.action_catalog_provider(),
+            theme_metadata: keyide_product_idea::theme::ui_theme_metadata(),
+            notification_groups: self.notification_groups(),
+            welcome_provider: self.welcome_provider(),
+        }
+    }
 }
 
 /// 当前启动产品：环境变量 `KEYIDE_PRODUCT=minimal` 选第二产品，否则默认 IDEA。
@@ -130,6 +140,7 @@ pub fn active() -> &'static ProductProfile {
 
 /// 已安装产品的 GPUI `Global`。标题栏品牌只从这里读，不在控件里硬编码产品名/logo。
 pub struct ProductState {
+    #[allow(dead_code)]
     pub profile: &'static ProductProfile,
 }
 
@@ -178,15 +189,46 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
             keyide_product_idea::chrome::title_bar_gradient_provider(),
         );
     }
-}
-
-/// 产品组合根：把当前产品已装载插件的 UI 面板工厂登记进通用 UI 注册表。
-pub(crate) fn register_plugin_ui(cx: &mut App) {
-    let profile = current(cx);
-    crate::plugins::register_panel_factories(cx, profile);
+    keyide_ui::setup::install_workbench_config(cx, profile.workbench_config());
+    keyide_ui::design::install_file_icon_provider(
+        cx,
+        std::sync::Arc::new(keyide_product_idea::tree_panel::file_icon_for_path),
+    );
+    keyide_ui::design::install_file_icon_color_provider(
+        cx,
+        std::sync::Arc::new(|_cx, path| keyide_product_idea::tree_panel::file_color_for_path(path)),
+    );
+    keyide_ui::runtime::workspace::install_runtime_options_provider(
+        cx,
+        Rc::new(keyide_product_idea::runtime_options::workspace_runtime_options),
+    );
+    keyide_ui::host::install_product_hooks(
+        cx,
+        keyide_ui::host::ProductHooks {
+            install_panel_services: Rc::new(|cx, session| {
+                keyide_product_idea::tree_panel::install(
+                    cx,
+                    session.tree.clone(),
+                    Some(session.editor.clone()),
+                );
+            }),
+            install_settings_entry_menu: Rc::new(keyide_product_idea::settings_entry_menu::install),
+            register_panel_factories: Rc::new(move |cx| {
+                crate::plugins::register_panel_factories(cx, profile);
+            }),
+            local_history_open: Rc::new(|file, window, cx| {
+                let scope = file
+                    .map(keyide_product_idea::local_history::LocalHistoryScope::File)
+                    .unwrap_or(keyide_product_idea::local_history::LocalHistoryScope::Project);
+                keyide_product_idea::local_history::open(scope, window, cx);
+            }),
+            health_check: Rc::new(keyide_product_idea::theme::health_check),
+        },
+    );
 }
 
 /// 当前窗口所属产品；未装配时退回默认 IDEA 描述符，保证测试/孤立渲染不崩。
+#[allow(dead_code)]
 pub fn current(cx: &App) -> &'static ProductProfile {
     cx.try_global::<ProductState>()
         .map(|state| state.profile)

@@ -5,19 +5,25 @@
 //! 产品所需视图/接口由 `keyide-ui` 暴露（当前数据层不需要视图类型）。
 
 pub mod action_catalog;
+pub mod appearance;
 pub mod chrome;
 pub mod gradient;
+pub mod i18n;
 pub mod icon_table;
 pub mod icons;
+pub mod language;
 pub mod language_pack;
 pub mod local_history;
 pub mod placeholders;
 pub mod product_conventions;
+pub mod runtime_options;
 pub mod settings_catalog;
 pub mod settings_entry_menu;
 pub mod settings_pages;
+pub mod settings_schema;
 pub mod theme;
 pub mod tree_panel;
+pub mod workspace_policy;
 
 use keyide_platform::i18n::MessageBundle;
 use keyide_platform::ui::notifications::{NotificationDisplayType, NotificationGroupDescriptor};

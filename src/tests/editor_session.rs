@@ -7,4 +7,5 @@ pub use keyide_ui::editor::session::{
 };
 
 #[cfg(test)]
+#[path = "editor_session/tests.rs"]
 mod tests;
