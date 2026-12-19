@@ -1,0 +1,402 @@
+# keyide 插件模型与语言 PSI 平台计划
+
+日期：2026-12-19
+状态：规划中（尚未开工；代码不变，先定契约与切片边界）
+前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
+参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
+
+## 1. 背景与目标
+
+### 1.1 现状
+
+- keyide 已有可用的基础设施底座：平台/产品分层、`Application`/`Project` 作用域、`ServiceContainer`、typed `ExtensionPoint`、编译期 `Plugin`、进程外 Extension Host（清单/依赖/版本/权限/JSON-RPC/真进程夹具）、LSP/DAP/External System 协议边界、语言包与 Tree-sitter 语法已迁到产品侧。
+- 但插件模型还存在结构性问题：
+  - 内置插件（Rust `Plugin`）与运行时插件（manifest + JSON-RPC）是两套不同的描述/装配路径；运行时贡献直接写各注册表，没有统一 sink、owner 与事务回滚。
+  - `Application` 仍集中知道并构造大多数服务；`PluginHost` 暴露 `Application`，插件可以直接访问整个内核。
+  - 平台公共 API 仍暴露 `gpui_kit::App`/`BackgroundExecutor`，中立执行器/宿主能力接口尚未建立。
+  - 文件类型/语言/动作/设置/语法注册表存在旁路写入与进程级全局静态表（如 `SyntaxEngine` grammar 注册），缺少按插件归属的清理与动态卸载保证。
+  - 缺少可执行的依赖方向/公共 API 边界检查，环境降级与模块循环只能靠人工审查。
+- 语言层仍停留在“**语法快照 + LSP**”：
+  - `SyntaxSnapshot` 只有高亮 span、折叠区间和大纲符号，没有结构化语法树、文件视图、符号/作用域/引用、语义解析、局部改名、注入语言、stub 索引和检查框架。
+  - LSP 服务器缺失/启动失败/未支持某能力时，只剩高亮和折叠；Rust/C/C++ 的本地语义、重命名、查找引用、跨文件符号等能力很弱。
+  - 这与 IntelliJ Platform 的 PSI（Program Structure Interface）机制有本质差距：IntelliJ 以 PSI 树/文件视图/引用解析/Stub Index/检查与重构为语言插件契约核心，LSP 不是唯一语义来源。
+
+### 1.2 本计划目标
+
+1. 落地“**微内核 + 单一插件契约 + 静态/动态双形态 + 统一贡献装配流水线**”（PLG 系列）。
+2. 完成模块边界收口：平台语言中立、执行器/服务能力中性、`Application` 只做最小组合根、产品静态插件不互相侵入内部（PLG-0..PLG-3，覆盖原切片 B/C 的边界目标）。
+3. 在平台内建立中性的 **PSI 风格语言语义层**（PSI 系列）：平台只提供机制与中性数据结构，具体语言解析/语义由静态语言插件提供；PSI 与现有语法快照、LSP、DAP 并存，先保证稳定回退与真实编辑器/索引消费者，再逐步补齐多语言注入与重构/检查。
+4. 所有阶段遵守既有纪律：每个切片有真实消费者、契约测试与集成测试；全量门禁 `cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全绿；代码与文档分开提交；默认 CLion 外观/资产/功能不回退；公共插件 API 不暴露 GPUI 类型。
+
+### 1.3 非目标
+
+- 不做原生 `.dll`/`.so` 动态库插件 ABI；不做 OSGi 式运行中模块热替换。
+- 不在平台内核实现具体语言语法、类型系统或构建系统逻辑。
+- 第一阶段不实现完整 IntelliJ PSI/编译器级语义（完整类型推断、控制流/数据流、跨语言全量重构）；PSI 只定义机制与首批可行能力，语言插件决定语义深度。
+- 不强行替换 LSP；PSI 是本地确定性基线/回退与可编辑语义层，LSP 继续作为富语言智能提供者。
+- 不做自由 UI 插件 API；外部插件先贡献数据/RPC 处理器，UI 仍由宿主经结构化贡献点渲染。
+- 不新增重量级依赖；PSI 核心优先使用现有标准库/workspace 依赖实现。
+
+## 2. 目标架构
+
+### 2.1 分层与依赖方向
+
+```text
+keyide（产品组合根）
+  ├─ CLION 产品外壳：主题/图标/品牌/面板/设置页/产品工作流
+  ├─ 静态产品插件：platform、cmake、git、terminal、vcs-github、language-pack、主题包...
+  └─ ProductProfile 决定装载哪些静态插件
+        │ 产品 → UI/platform，反向禁止
+        ▼
+keyide-ui（GPUI 宿主适配，不依赖根产品）
+  ├─ DialogRuntime / NotificationRuntime / GPUI 执行器适配
+  └─ 通用 UI 宿主协议实现，不含产品主题/图标
+        ▼
+keyide-platform（微内核 + 语言中立服务）
+  ├─ contract：稳定 ID、Plugin/ExtensionPoint、贡献 DTO、语言/PSI/调试/VCS/外部系统 trait、中性执行器能力接口
+  ├─ kernel：Application/Project 生命周期、ServiceContainer/作用域、ExtensionRegistry、PluginCatalog、ContributionPipeline、事件、任务、进程、设置、日志/通知
+  ├─ infrastructure：VFS、Document、Index、Search、Diff、LocalHistory、ExtensionHost、Remote/Updater/Telemetry
+  └─ language：LanguageRegistry、LSP/DAP 协议适配、SyntaxSnapshot、PSI 中性框架
+```
+
+约束：
+
+- 平台不得依赖产品 crate、CLion 资产、主题/图标、具体语言/构建系统/调试器名称与 grammar crate。
+- `contract` 不依赖 GPUI、不依赖具体服务实现；可以先以 `keyide-platform::contract` 模块落地，稳定后再评估物理拆 crate。
+- 平台公共 API 不出现 `gpui_kit::App`、`BackgroundExecutor`、`Window`、`Entity`；GPUI 适配只出现在 `keyide-ui` 或平台边缘适配模块。
+- 静态插件之间只能通过 `ExtensionPoint` 或 `contract` 中的稳定服务 trait 交互，不得引用彼此内部实现。
+- 平台内部依赖只允许从基础设施到契约/生命周期向内收敛；禁止 `vfs ↔ file_types` 这类循环依赖。
+
+### 2.2 插件模型
+
+三类角色：
+
+| 角色 | 示例 | 加载方式 | 隔离/权限 |
+| --- | --- | --- | --- |
+| 微内核服务 | 设置、任务、进程、VFS、索引、ExtensionRegistry、ExtensionHost | 平台内置 | 可信，进程内 |
+| 静态插件 | CMake、Git、terminal、language-pack、GDB 适配器、主题包 | 编译期链接，随产品启动 | 可信，进程内；贡献仍按 `PluginId` 归属并可清理 |
+| 运行时插件 | 第三方语言/调试/主题/命令扩展 | `config/extensions/*.json` 清单 + 独立宿主进程 | 声明权限、宿主裁决；未来可扩展 Wasm 组件强沙箱 |
+
+统一概念：
+
+- **PluginCatalog / PluginManager**：统一登记静态与运行时插件描述符，解析 id 唯一性、必需/可选依赖、版本区间、禁用状态与拓扑顺序；运行时插件可依赖内置插件 id。
+- **PluginContext**：插件只通过上下文声明扩展点、注册贡献、注册服务、登记 cleanup；不向插件暴露裸 `Application`。
+- **PluginScope**：除 Application/Project 服务作用域外，增加插件生命周期作用域，统一持有插件资源（订阅、任务、子进程、设置 schema、注册记录）。
+- **ContributionPipeline**：外部插件贡献走 `校验 → 中性 DTO → 注册 sink → 可回滚记录 → 撤回`；内置插件贡献也通过统一 owner/record 机制登记，消除旁路注册表写入。
+- **信任边界如实区分**：进程外宿主首先是崩溃/版本/生命周期隔离；在未加 OS 级沙箱/能力代理前不能宣称安全沙箱。以后通过宿主代理特权操作、限制进程启动环境，或引入 Wasm 组件提升安全边界。
+
+### 2.3 贡献模型
+
+- 目标形态把贡献分两层：
+  1. **声明式贡献**（manifest/descriptor）：commands、settings、languages、fileTypes、debugAdapters、themes 等静态数据；工作台无需启动插件进程即可展示命令面板、设置页、语言元数据。
+  2. **运行时能力**（宿主 RPC）：命令执行、设置变更推送、语言服务器启动、DAP 场景转换以及后续经宿主裁决的文件/网络/进程能力。
+- 当前 `initialize` 握手返回贡献的路径保留为 v1 兼容；v2 清单逐步接管静态声明，握手补充运行时确认与动态能力。
+- 所有贡献必须声明权限并在应用前校验；任何字段非法/权限缺失/重复冲突都按“整批拒绝”处理，应用失败回滚已应用部分。
+- 现有全局注册表（`FileTypeRegistry`、`LanguageRegistry`、动作表、设置页、`SyntaxEngine` grammar）必须拥有 plugin owner；目标是把它们统一收口为 EP/贡献 sink 的投影或有 owner 的注册接口，禁止无归属全局写入。
+
+### 2.4 PSI 语言语义层
+
+平台提供**中性 PSI 机制**，语言插件提供具体解析与语义：
+
+```text
+VFS/Document（版本化文本）
+        │ DocumentEvent / version / path
+        ▼
+PsiService（Project 级服务：异步解析、缓存、失效、取消、解析错误隔离）
+  ├─ PsiLanguageProvider / Parser（静态语言插件注册）
+  ├─ PsiFileViewProvider（主语言 + 注入语言区域）
+  ├─ PsiFile 快照（不可变 arena 节点树：kind/范围/父子关系/错误）
+  └─ 能力接口（按需实现，窄契约）：
+       PsiSymbolProvider / PsiReferenceProvider / PsiRenameProvider /
+       PsiSemanticHighlightProvider / PsiInjectionProvider /
+       PsiInspectionProvider / PsiStubProvider
+        │
+        ├─ Structure 面板 / 高亮器 / 折叠
+        ├─ 索引服务（符号、stub、定义/引用/工作区符号）
+        ├─ 编辑器动作（定义/引用/重命名/检查/代码修复，按能力路由）
+        └─ LSP（可选富语义层；按能力与 PSI 协作/回退）
+```
+
+设计要点：
+
+- **数据与行为分离**：`PsiFile` 是不可变节点表 + 索引范围，不把 `Arc<dyn PsiElement>` 挂到每个节点上；语言插件通过 `PsiLanguageService`/各能力 trait 接收 `&PsiFile` + `PsiNodeId` 执行解析/引用/改名，避免对象图开销与循环引用。
+- **版本化与缓存**：`PsiService` 以 `(path, document_version, language_id/provider_rev)` 缓存；文档/VFS 变更立即失效旧版本；后台解析用 `TaskService` + 取消令牌，陈旧结果按版本/代际丢弃。
+- **解析错误隔离**：语言插件解析失败返回 `PsiError`/诊断，不 panic 拖垮编辑器；不可信/外部插件不直接注册进程内 parser（PSI provider 本阶段只接受静态受信语言插件，未来若支持 Wasm 再定义 WIT 边界）。
+- **与现有语法层兼容**：现有 `SyntaxSnapshot`（高亮/折叠/大纲）保留并可由 PSI/语法 provider 适配产出，编辑器高亮器先不破坏；PSI 是增量能力，不是一次性删旧层。
+- **与 LSP 协作**：按能力路由且结果带来源（LSP/PSI）：
+  - 语法高亮/折叠/大纲：本地 PSI/语法基线始终可用；LSP semantic tokens 可在协商后叠加或替换；
+  - 定义/引用/重命名：LSP 能力可用时优先 LSP，否则回退 PSI provider；超时/服务器未 Running 时回退本地；
+  - 诊断：LSP 服务器 Running 时使用 LSP，PSI 局部诊断可并行/回退，带 source 区分；
+  - 检查/重构：平台提供 PSI 编辑与检查契约，外部插件通过协议逐步扩展。
+- **插件生命周期一致**：PSI provider、语法提供者、stub index 都通过贡献 sink 注册并记 owner；外部插件停止/撤回或语言插件禁用时，相关 provider、缓存、引用/索引数据一起失效清理。
+
+## 3. 切片路线
+
+| 顺序 | 切片 | 主题 | 主要产物 | 依赖 |
+| --- | --- | --- | --- | --- |
+| 1 | PLG-0 | 契约层、执行器与模块边界 | 中性 contract 模块、执行器抽象、Application 装配拆分、依赖边界检查 | 切片 A 已完成 |
+| 2 | PLG-1 | 统一插件目录与贡献流水线 | PluginCatalog/Context/Scope、ContributionPipeline/sinks、owner 与回滚 | PLG-0 |
+| 3 | PLG-2 | 运行时插件协议 v2 | 静态声明贡献、延迟激活、结构化权限、宿主进程/状态页面升级 | PLG-1 |
+| 4 | PLG-3 | 产品静态插件与组合根 | CMake/Git/terminal/language-pack/主题等静态模块边界；产品 profile 组合；C 边界收口 | PLG-1，可与 PLG-2 并行 |
+| 5 | PSI-1 | PSI 核心与文档视图 | 中性 PSI 树/解析 Provider/PsiService/版本缓存；首个 Rust/C/C++ PSI provider + 大纲/索引真实消费者 | PLG-0，建议 PLG-1 后 |
+| 6 | PSI-2 | 符号、作用域、引用与 Stub 索引 | 符号/引用/解析契约、本地符号索引与 stub 投影、定义/引用/重命名回退 | PSI-1 |
+| 7 | PSI-3 | 文件视图与多语言注入 | FileViewProvider 多语言片段、注入区域映射与聚合消费者 | PSI-2 |
+| 8 | PSI-4 | PSI 编辑、重构与检查框架 | PSI 编辑/重命名/检查/快速修复扩展点与 LSP 协作路由 | PSI-2（可选推进） |
+
+里程碑：M1 = PLG-0 + PLG-1；M2 = PLG-2 + PLG-3（此时语言中立化 B/C 边界完成）；M3 = PSI-1 + PSI-2；M4 = PSI-3/PSI-4 按实际语言需求推进。
+
+## 4. 各切片实施细则
+
+### PLG-0：契约层、执行器与模块边界（原切片 B 的地基）
+
+**目标**：建立可执行的中性边界，让后续插件模型与 PSI 不把 GPUI/具体服务/产品细节焊进公共契约。
+
+**改动面**：
+
+- 平台新增/收敛 `contract` 边界（可先为 `keyide-platform::contract` 模块并保持旧路径 re-export 兼容）：
+  - 稳定 ID 与数据：`PluginId`、`ExtensionPoint`/`ExtensionArea`、`PluginDescriptor` 公共形状、`Version`/`VersionRange`（从 `extension_host/manifest.rs` 提取共享 `version.rs`）、贡献 DTO、能力 trait。
+  - 中性运行时能力：`RuntimeExecutor`/调度接口（后台 spawn、dedicated 线程 spawn、取消/唤醒、前台完成回调派发），替代公共 API 中的 `&App`/`&BackgroundExecutor`。
+  - 中性服务能力：`TaskRuntime`、`ProcessLauncher`、`FileSystem`、`SettingsAccess`、`EventSink` 等窄接口，供插件与服务依赖。
+- GPUI 适配：
+  - 现有 `gpui_kit::{App, BackgroundExecutor}` 使用收进 `keyide-ui`/平台边缘适配器；
+  - 修改 `TaskService`、`ProcessService`、`LspServer`/`DapServer`、`IndexService`、`ExternalSystemService`、`ExtensionHostProcess` 等公开签名，入参改为中性执行器/运行时句柄；
+  - 产品组合根注入 GPUI 适配实现，平台单测使用 Fake/Test 执行器。
+- 拆分 `Application` 装配：
+  - `Application` 只保留生命周期、容器、总线、设置、任务运行时与扩展注册基础；
+  - 抽出平台服务安装器（如 `application/assembly.rs` 或 `assembly/`：`PlatformServices::install(application, runtime)`）与 Project 服务构建器（`ProjectServicesBuilder`），各基础设施模块自行注册安装函数；
+  - `open_project_inner` 只调用构建器编排，不逐个了解所有服务实现细节。
+- 依赖边界检查：
+  - 增加可执行检查（Rust 测试/脚本，纳入 `cargo test`）：Cargo 依赖方向、平台源码公共面不得出现 GPUI 类型名，平台不得出现产品/生态名称（CMake/Git 生态/具体语言名按生产代码范围扫描），模块 `file_types`/`vfs`/`language`/`index` 的依赖方向检查。
+  - 至少加入一个“注入违规会被测试抓到”的自测样例（测试夹具/脚本文本），证明检查不是空转。
+
+**真实消费者**：产品 `app::bootstrap_for` 通过新的运行时适配/装配器启动；现有编辑器、索引、LSP/DAP、Extension Host 使用中性执行器继续工作。
+
+**验收**：
+
+- 平台公共 API 无 `gpui_kit::App`/`BackgroundExecutor`/`Window`/`Entity` 签名；
+- `Application::new/open_project` 装配代码明显收薄，新增服务无需改大量 `application.rs`；
+- 全量门禁与既有测试全绿；`keyide-ui` 与根产品均通过新运行时装配。
+
+**风险**：执行器抽象涉及异步任务/前台回调语义，先保留 GPUI 实现等价行为（spawn order、取消、TestAppContext 的 `run_until_parked` 可驱动），通过现有任务/进程/LSP/扩展宿主测试逐项验证。
+
+### PLG-1：统一插件目录、上下文与贡献流水线
+
+**目标**：让静态内置插件与运行时插件共享一套身份/依赖/贡献所有权模型，所有贡献可校验、可回滚、可清理。
+
+**改动面**：
+
+- `plugin` 模块拆分（如超 400 行拆为 `plugin/{descriptor,catalog,host,context,scope}.rs`）：
+  - `PluginCatalog` 统一收集 `PluginOrigin::{Builtin, Runtime}` 描述符，统一解析重复 id、版本/依赖/optional/cycle/禁用；
+  - 保留 `PluginId` 单一命名空间；运行时插件可声明依赖内置插件 id（如 `keyide.language-pack`），内置插件当前仍按产品 profile 顺序编译期装载；
+  - `PluginContext`（由现有 `PluginHost` 演进）：声明 EP、贡献 EP、注册服务、登记 cleanup；不再向插件代码暴露 `Application` 裸引用（必要内部辅助保留 `pub(crate)`）。
+  - `PluginScope`：插件生命周期内的订阅/任务/进程/设置 schema/注册记录持有者。
+- 新增 `ContributionPipeline` + sink 接口：
+  - 平台模块在应用启动时注册 sink：`CommandSink`、`SettingsSink`、`LanguageSink`、`FileTypeSink`、`SyntaxSink`、`DebugAdapterSink`（后续可扩展 `StatusBarSink`/`ThemeSink`）；
+  - 运行时 `HostContributions` 先校验后再经 sink 应用，返回 `AppliedContributions` 记录；失败/停止按记录逆序撤回；
+  - 移除/收口旁路写入：`app.rs` 的 `apply_file_type_contributions`/`apply_language_contributions`、`extension_host/service.rs::apply_languages` 及任何直接写 `LanguageRegistry`/`FileTypeRegistry`/设置 schema 的路径统一走贡献记录；
+  - `SyntaxEngine` 语法注册改为 Application 级可克隆注册表服务（内部 `Arc<RwLock<...>>`），注册项带 `PluginId` owner，支持按 owner 撤回；后台索引/编辑解析任务持有克隆句柄，不再依赖进程级不可清理静态表；旧 `SyntaxEngine` 便捷入口保留兼容或在过渡期转发。
+- 关键所有权约束：
+  - 扩展点条目、服务实例、设置 schema 键、动作、文件类型、语言、语法 provider、PSI provider（PLG 后）都有 owner；
+  - 撤回必须清理缓存/订阅/任务/进程与注册表记录；动态插件卸载后全局不得保留其对象/闭包（用弱引用/清理钩子/测试验证）。
+
+**真实消费者**：产品 `extension_host_runtime` 的装配/撤回/重启、`plugins::platform`/`language_pack` 的内置贡献、settings `插件` 页的贡献计数与状态。
+
+**验收与测试**：
+
+- 平台契约测试：统一 catalog 混合静态+运行时依赖/optional/cycle/禁用/版本诊断；
+- 贡献流水线测试：权限/重复/非法 schema 整批拒绝、失败回滚、按 owner 撤回与重装、语法/语言/文件类型/命令/设置清理；
+- 产品集成测试：现有 `p2_2*` 测试 + 静态插件/语言包与运行时插件共存；`language_pack` 缩写/重装后 SyntaxEngine 清理可验证；
+- 全量门禁全绿。
+
+### PLG-2：运行时插件协议 v2（声明式贡献、延迟激活、权限）
+
+**目标**：把运行时插件从“启动即握手、贡献全靠协议”升级为“清单声明静态贡献、按需激活、权限可约束”。
+
+**改动面**：
+
+- Manifest/API v2（兼容 v1）：
+  - `schema_version`/`api_version` 版本化；v2 增加 `contributes`（静态贡献：commands/settings/languages/fileTypes/debugAdapters 等）与 `activation`（`onStartup`/`onCommand:<id>`/`onLanguage:<id>`/`onWorkspaceContains:<glob>`）；
+  - 保留 v1 精确行为（旧清单继续按旧协议握手/启动，不强制迁移）；
+  - 清单校验：重复贡献 id、未知字段策略、权限与贡献匹配、依赖版本区间。
+- 延迟激活与宿主生命周期：
+  - 默认不自动启动所有启用宿主；启动/命令调用/语言打开/工作区匹配触发激活；
+  - 命令面板/设置页使用 manifest 静态数据即可展示；宿主启动中显示 `Starting`，失败显示 `Failed` 与错误/重试；
+  - 握手结果与 manifest 声明合并/对账，避免重复或覆盖越权；
+  - 保持单宿主进程隔离、generation 防陈旧事件、崩溃撤回与重启退避（复用并增强现有代际逻辑）。
+- 权限模型增强：
+  - `RuntimePermission` 扩展结构化约束（如 `process.exec { program, args }`、`fs { roots, read/write }`、`network.http { hosts }`、`command { ids }`、`language { ids }`）；先支持向后兼容的枚举写法 + 可选 `constraints`；
+  - 宿主 `HostSandboxPolicy` 扩展为统一能力裁决中心；插件宿主进程启动使用最小环境、明确 cwd/进程组，特权操作优先由宿主 RPC 代理执行；
+  - 明确文档与诊断口径：当前进程隔离是稳定性边界，OS/Wasm 强沙箱另行立项（后续可选方案：OS sandbox 或 Wasm 组件插件）。
+- 夹具与真实进程测试：
+  - `keyide-extension-host-fixture` 扩展 v2 模式：声明静态命令/设置/语言 + 启动激活计数 + 权限探针；
+  - 测试 v1/v2 兼容、无 `onStartup` 不启动进程、命令首次调用激活、缺权限拒绝且不影响宿主健康、清单错误诊断、插件崩溃撤回后静态贡献状态等。
+- 设置「插件」页升级：
+  - 显示静态贡献计数/摘要、激活方式、运行状态（未激活/启动中/运行中/失败/已停止）、权限与最近错误；
+  - 启用/禁用/重启/重试交互沿用并补齐静态元数据展示。
+
+**验收**：真实夹具进程集成覆盖上述路径；旧 v1 插件测试不改语义全部通过；无 UI 阻塞；全量门禁全绿。
+
+### PLG-3：产品静态插件与组合根（原切片 C 边界收口）
+
+**目标**：平台和 UI 层完全独立于产品/生态；产品静态插件按契约隔离并由 profile 组合，避免形成另一个“产品大内核”。
+
+**改动面**：
+
+- 平台/`keyide-ui`：
+  - 清除残余的产品/生态语义、默认 GDB/CMake/语言名称、CLion 主题/图标/品牌依赖；
+  - `keyide-ui` 只保留通用 GPUI 宿主适配。
+- 根产品静态插件边界：
+  - `cmake`、`git`、`vcs-github`、`terminal`、`language-pack`/`language::syntax`、`platform`（GDB/测试 runner 等）各自保持独立模块/插件单元，只能经 `contract`/EP 交互，禁止直接 `use crate::plugins::<other>::内部`；
+  - `ProductProfile` 只做组合声明与产品外观/品牌/面板贡献；构建 `minimal` 时可按 feature/crate 边界排除 CLion 专属插件（先验证模块边界，是否物理拆 crate 按构建收益决定）；
+  - 工程/语言/扫描策略/产物 key 等产品约定留在产品层。
+- 依赖边界测试：
+  - 产品静态插件依赖矩阵检查（如禁止 `cmake` 引用 `git` 内部、禁止 UI 引用具体插件）；
+  - 平台架构测试扩展到产品 crate：根产品插件只能通过 `keyide_platform` 公共契约引用平台；
+  - 真实消费者：`minimal` 产品在排除 CLion 插件组合时仍能构建/运行（编辑器、文件树、命令、设置、搜索、通知等核心能力不回退）。
+
+**验收**：CLion 默认外观/资产/功能不回退；`minimal` 组合测试通过；平台无产品/生态硬编码；架构测试可执行并通过；全量门禁全绿。
+
+### PSI-1：PSI 核心与文档视图
+
+**目标**：在平台内建立中性、版本化、可缓存的 PSI 树基础设施，并让现有 Rust/C/C++ 语法能力成为第一个真实 PSI provider。
+
+**平台新增（建议位置 `crates/keyide-platform/src/language/psi/`）**：
+
+- 核心数据（纯中性、无 GPUI/具体语言）：
+  - `PsiElementId`（文件内局部 id）、`PsiElementKind(String)` 或稳定字符串 id、`PsiRange`/byte range + `TextRange` 转换辅助；
+  - `PsiNode { id, kind, parent, children, range, flags/attributes? }`；
+  - `PsiFile` 不可变快照：language id、document version、根节点、arena 节点表、解析诊断列表、`has_errors`；
+  - `PsiParseInput`（path、version、text、可选语言上下文）与 `PsiError`；
+  - `PsiLanguageProvider` / `PsiParser`：`fn parse(&self, input: &PsiParseInput) -> Result<PsiFile, PsiError>`；由静态语言插件经贡献 sink 注册，带 owner/provider revision。
+- `PsiService`（Project 级服务，通过 `Project::psi()` 暴露）：
+  - `psi_file(path) -> Option<PsiFile>` / `ensure_parsed` / 异步刷新；按 `(path, version, provider_rev)` 缓存旧快照；
+  - 订阅 Document/VFS 变更使旧快照失效；后台解析走 `TaskService` + 取消令牌 + 版本/代际校验；陈旧结果丢弃；
+  - 内存有界（LRU/按项目规模上限），提供确定性失效/清理接口；
+  - `dispose`/plugin withdraw 清理缓存与 provider。
+- 兼容桥：
+  - `SyntaxSnapshot` 继续保留；提供从 PSI/语法 provider 到 `SyntaxSnapshot` 的适配接口（高亮/折叠/大纲），保证编辑器高亮/折叠/Structure 面板不因 PSI 引入而回退。
+- 编辑器/索引接线：
+  - 产品 `src/language/syntax` 的 Rust/C/C++ Tree-sitter provider 改为实现 `PsiLanguageProvider`（节点树由 Tree-sitter 树转换/暴露，保留现有 query 高亮/折叠/大纲）；
+  - `IndexService` 符号提取、`dock/structure.rs` 大纲消费 PSI 符号来源（可通过 PSI→SyntaxSnapshot 适配或直接 PSI outline 助手）；`SyntaxEngine` 旧路径保留兼容过渡；
+  - 打开/编辑/保存文档触发 PSI 刷新（与现有高频输入后台解析节流/版本丢弃策略一致）。
+
+**测试与验收**：
+
+- 平台契约测试：fake `PsiLanguageProvider` 解析简单嵌套语言；版本变更失效、取消/版本丢弃、缓存淘汰、解析 error 不 panic、provider 注销清理；
+- 产品集成：Rust/C/C++ 大纲/结构面板、索引符号搜索当前测试保持通过并切换到 PSI 来源；plugin/语言包卸载后 provider 与缓存清理；
+- 架构测试：`language/psi` 无具体 grammar 依赖、无 GPUI；PSI provider 只能经贡献流程注册；
+- 全量门禁全绿。
+
+### PSI-2：符号、作用域、引用与 Stub 索引
+
+**目标**：从“节点树”升级到“可导航/可引用的语义模型”，为无 LSP 场景提供本地定义/引用/重命名回退，并为工作区符号索引提供轻量 stub。
+
+**平台新增**：
+
+- 中性语义 DTO 与窄能力 trait：
+  - `PsiSymbol { id?, name, kind, range/selection, detail?, parent?, visibility? }`（可与现有 `DocumentSymbol` 复用字段）；
+  - `PsiScope`/`PsiReference { range, target: Option<PsiResolvedTarget>, kind }`、`PsiResolveResult`；
+  - `PsiSymbolProvider`（文件/节点符号）、`PsiReferenceProvider`（引用查找）、`PsiResolveProvider`（声明/定义解析）、`PsiRenameProvider`（准备/执行改名编辑）、`PsiSemanticHighlightProvider`（可选局部语义高亮）。
+  - 语言插件按能力实现；平台不假设语言语义。
+- `PsiService` 扩展：
+  - 文件内外引用/符号查询 API；跨文件解析通过项目内容根/路径服务/语言插件查询；
+  - 解析结果按 PSI 版本缓存；文档变更失效相关文件（或保守失效项目索引层）；
+  - `PsiStub` / `PsiStubProvider`：语言插件从 PSI 产出轻量符号/引用 stub（id/name/kind/range/文件），由工程索引/缓存保存，供全工程符号与引用查找，避免每次解析整棵 PSI 树；持久化可先复用 `IndexService` cache 或先内存实现再落盘。
+- 能力路由：
+  - 定义/引用/重命名等编辑器动作统一经路由：LSP 能力可用优先 LSP；未协商/未运行/超时则回退 PSI provider；结果/诊断带来源，避免双来源重复。
+
+**真实消费者与测试**：
+
+- 产品 Rust/C/C++ 首个 PSI provider 提供基础声明/引用（至少函数、结构体/类、方法、模块/命名空间等已有 Tree-sitter query 能支持的符号）；`Rust/C/C++` 在无 LSP 时：
+  - Structure 大纲/工作区符号搜索继续有结果；
+  - 转到定义/查找引用/重命名至少对同类符号有本地基线回退（无法解析时返回空/降级并记录原因，不误报崩溃）。
+- 平台 fake PSI provider 契约测试覆盖跨文件引用解析、作用域遮蔽、重命名编辑范围、stub 数据生成/失效/清理；
+- 与 LSP 共存集成测试：LSP 可用时优先、LSP 缺失/超时回退 PSI；结果来源标记正确；
+- 全量门禁全绿。
+
+### PSI-3：文件视图与多语言注入
+
+**目标**：支持一个文档按区域属于多个语言/视图（如 Markdown 代码块、嵌入 SQL/JS/模板），并让消费者正确聚合。
+
+**改动面**：
+
+- `PsiFileViewProvider`/`PsiFileView`：
+  - 主 `PsiFile` + 注入片段（language id、host offset 映射、内部 range 映射）；
+  - `PsiInjectionProvider` 能力：宿主语言插件/独立 provider 根据 PSI 节点返回注入区域（如 Markdown fenced code block、模板内脚本）；
+  - UTF-8 字节、UTF-16 行列、编辑器位置映射统一复用 `language::byte_offset_to_line_column` 等工具，提供 region offset 转换。
+- 消费者聚合：
+  - 大纲/结构视图、语义高亮、折叠、索引符号按注入区域聚合，并标记来源语言；
+  - `PsiService` 缓存按片段版本/语言 provider 失效；
+  - 编辑文档时映射编辑操作到注入区域（只读注入先支持展示/导航，写回需显式支持）。
+- 真实消费者：
+  - 产品 Markdown/Markdown 代码块或 Rust 宏/字符串注入的至少一个示例（先以产品侧 Tree-sitter injection query/简单 fenced block 规则实现），让 Structure/高亮/符号搜索在混合文档中生效；
+  - 平台 fake provider 多语言注入契约测试：区域映射、offset 换算、缓存失效、清理。
+
+**验收**：混合语言文档的 schema 解析/局部高亮/大纲可用；无注入文档行为不变；全量门禁全绿。
+
+### PSI-4：PSI 编辑、重构与检查框架（按需推进）
+
+**目标**：提供 IntelliJ 式“本地检查/快速修复/重构”的通用机制，具体规则由语言插件贡献。
+
+**改动面**：
+
+- `PsiEdit`/文档变更应用：
+  - 语言插件输出基于 PSI range 的 `PsiTextEdit`/`PsiFileEdit`；平台校验范围/重叠/版本，通过 `DocumentService` 原子应用；撤销/重做仍由编辑器/Document 层负责；
+  - 重命名动作复用 PSI-2 引用解析 + PSI-4 编辑构建，LSP 可用优先 LSP。
+- 检查框架：
+  - `PsiInspection`/`PsiAnnotator` 扩展点（声明式 id、严重级别、范围/修复建议）；
+  - 后台执行（有预算/取消/缓存），结果汇总到现有诊断/问题面板/编辑器诊断；
+  - 快速修复（`PsiQuickFix`）产生 `PsiFileEdit`；与 LSP code actions 同源展示时带来源字段并去重。
+- 真实消费者：先以 fake PSI provider 契约测试 + 1-2 个 Rust/C/C++ 简单本地检查/修复（如未使用符号/缺失导入或简单替换示例，视语言 provider 能力评估）驱动编辑器诊断/修复 UI；不追求完整静态分析。
+
+**验收**：检查可取消、不会阻塞编辑；快速修复正确映射到 Document 版本；无 LSP 时可用；LSP 存在时行为与来源标记清晰；全量门禁全绿。
+
+## 5. 测试、门禁与治理
+
+### 5.1 每个切片的完成定义
+
+- 有真实消费者（产品面板/编辑器/索引/设置页/运行时宿主/第二产品）。
+- 有平台契约测试（中性 fake/夹具实现覆盖正常、错误、取消、回滚、卸载）与至少一条产品集成路径。
+- 更新 `PLAN.md`、本计划文档施工记录与 `CONVENTIONS.md` 的新增边界说明。
+- 代码与文档分开提交；不提交 `.scratch/`/临时脚本。
+- 全量门禁全绿：
+  - `cargo fmt --all -- --check`
+  - `cargo clippy --all-targets -- -D warnings`
+  - `cargo check`
+  - `cargo test`
+- 记录各切片后的测试计数（当前基线：根包 412 passed、平台 351 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = 766 passed）。
+
+### 5.2 架构边界检查
+
+- 依赖方向：平台不得依赖根产品；平台公共契约不得出现 `gpui_kit` 类型；`keyide-ui` 不依赖根产品；产品静态插件互不引用内部；`vfs`/`file_types`/`language`/`index` 单向依赖。
+- 生态中立：平台生产代码（非测试夹具）不出现 CMake/Git/具体语言 grammar/默认调试器/CLion 资产或主题依赖。
+- 插件所有权：新增注册表/贡献 API 必须要求 owner 或接入 `PluginScope`/贡献记录；测试覆盖撤回/卸载后无残留（通过注册表查询、缓存/任务/子进程状态验证）。
+- 架构检查自测：至少一条故意注入违规的 fixture/文本应使检查失败，证明规则有效。
+
+### 5.3 兼容与回退
+
+- 运行时 manifest v1 保留兼容；v2 通过显式 schema/api 版本识别，不能迫使已有插件立即重写。
+- 现有 `SyntaxSnapshot`/高亮/折叠/Structure 面板与 LSP/DAP 行为保持；PSI 增量接入，任何失败回退到旧语法快照/LSP 路径并可见诊断。
+- 默认 CLion 主题、图标资产（仅从本机 CLion/IntelliJ 只读提取）、面板布局、快捷键与 `minimal` 产品核心能力不回退。
+- 外部插件权限/进程隔离边界在文档和 UI 中如实表述，不把进程隔离冒充安全沙箱。
+
+## 6. 风险与待决事项
+
+| 风险/决策 | 说明 | 应对 |
+| --- | --- | --- |
+| 执行器抽象改动面大 | Task/Process/LSP/DAP/ExtensionHost 都依赖 GPUI executor；异步语义易漂移 | PLG-0 先建立中性接口与 GPUI 适配测试夹具，逐测试迁移；保留取消/前台回调/测试调度语义 |
+| 动态插件卸载泄漏 | 全局注册表、缓存、闭包、语法/PSI provider 可能残留 | 所有贡献记 owner + PluginScope 清理；将 SyntaxEngine 从进程静态表改为应用级可撤回注册表；加入卸载后检查测试 |
+| PSI 范围膨胀/性能问题 | 全量 PSI/类型系统可能变成第二个编译器；内存/解析延迟影响编辑 | 机制与语义分层；PSI 快照不可变 arena + 版本化/取消/有界缓存；先 PSI-1/2，PSI-3/4 按需；语言插件决定语义深度 |
+| LSP 与 PSI 冲突 | 双来源可能结果不一致/重复诊断 | 统一能力路由表，按能力/服务器状态选择优先来源并带 source 标记；LSP 不可用/超时才回退 PSI |
+| 运行时权限不构成 OS 安全边界 | 宿主进程仍有用户权限 | 文档如实说明；特权操作宿主代理 + 进程最小环境；安全沙箱（OS sandbox/Wasm）单独后续评估 |
+| 静态插件物理拆分成本 | 全拆独立 crate 会增加编译/维护成本 | 先以模块边界 + 架构测试收口；当 `minimal` 构建裁剪/独立发布有明确收益时再物理拆 crate/feature |
+| manifest v1/v2 兼容 | 旧扩展测试/清单格式已存在 | v2 增量字段、默认 v1 行为；写兼容集成测试；版本不支持时给出明确诊断 |
+| PSI provider 仅静态受信插件 | 外部插件无法直接注册 Rust PSI parser | 本阶段明确边界：外部语言插件继续经 LSP 提供语义；未来若需 Wasm 本地语言插件再设计 WIT/能力接口 |
+
+## 7. 实施顺序与下一步
+
+1. 从 **PLG-0** 开工：先落中性契约/执行器抽象、依赖边界检查与 `Application` 装配拆分；稳定后再进入 PLG-1。
+2. **PLG-1** 完成后，`SyntaxEngine` owner/注册表服务化是后续 PSI-1 的必要前置，避免重复造一套静态全局表。
+3. **PLG-2 与 PLG-3** 可并行；PLG-3 完成后原“语言中立化切片 C”收口，PLG-2 完成运行时插件模型升级。
+4. **PSI-1/PSI-2** 在 PLG-1 后启动；先交付 Rust/C/C++ 真实消费者（Structure/索引/定义/引用/重命名回退），再评估 PSI-3/PSI-4。
+5. 每个切片单独出施工记录、更新 `PLAN.md`/本文件/`CONVENTIONS.md`，代码与文档分开提交。

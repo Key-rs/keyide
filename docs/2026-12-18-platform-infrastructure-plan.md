@@ -173,3 +173,5 @@
 
 - **切片 B（模块解耦）**：`vfs <-> file_types` 循环依赖、共享 `version`、`Application` 集中装配拆分、中性执行器抽象并移除公共 API 的 GPUI `App`/`BackgroundExecutor`、`extension_host` 贡献应用 sink 化、依赖边界检查。
 - **切片 C（产品边界）**：CMake/Git/CLion 资产与 GDB 默认等继续沉入独立产品包，平台保持语言中立最小内核。
+
+> 上述切片 B/C 已并入 `docs/2026-12-19-plugin-model-and-language-psi-plan.md` 的 PLG-0..PLG-3（接口/贡献/运行时/产品边界）与 PSI-1..PSI-4（语言 PSI 平台化）实施。

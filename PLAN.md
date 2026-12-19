@@ -131,7 +131,24 @@ CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 �
 用户批准的三切片方案：切片 A 平台语言中立基线（已完成，提交 `4ce46bd`），切片 B 模块解耦（待施工），切片 C 产品边界（待施工）。记录见 `docs/2026-12-18-platform-infrastructure-plan.md` §5。
 
 - **切片 A 已完成**：平台 `FileType` 改为中性字符串 id；`FileTypeRegistry`/`LanguageRegistry` 默认空表、移除 `builtin()` 与 `descriptor_for_path`；`SyntaxEngine` 改为可注册 `SyntaxLanguage` 契约，平台移除 `tree-sitter*` 依赖与 `language/syntax/{queries,outline}.rs`；`DebugAdapterConfig` 移除 `Default`/`gdb()`。产品新增 `src/language/syntax/`（Tree-sitter Rust/C/C++ grammar/query/折叠/大纲）、`src/language_pack.rs`（经 `FILE_TYPE_EP`/`LANGUAGE_EP` 贡献默认 12 文件类型/8 语言/默认服务器并注册语法；CMake 插件贡献 `cmake` 文件类型）与 `src/workspace_policy.rs`（默认索引/本地历史忽略目录列表）；产品 GDB 默认改由 `src/debug::default_debug_adapter_config()` 提供；LSP `clientInfo` 改由产品 `language::language_client_info()` 注入 `keyide`+产品版本。平台 `ImportResult`/`SyncSnapshot`/`WorkspaceModel` 将 `compile_commands` 泛化为中性 `artifacts` 表（产品约定 key `compile_commands`）；`RemoteKind` 改为提供者定义字符串；新增 `WorkspaceScanPolicy`（默认空表）注入索引/本地历史扫描；`UnifiedDiff::parse` 改为标准统一差异解析（不识别 `diff --git`、路径原样保留，hunk 行数边界）；平台 fake/测试与注释中性化。门禁全绿：根包 412 passed、平台 351 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = 766 passed。
-- **下一棒**：切片 B 模块解耦（`vfs <-> file_types` 循环、共享 `version`、`Application` 装配拆分、中性执行器抽象去公共 API GPUI `App`/`BackgroundExecutor`、`extension_host` 贡献 sink 化、依赖边界检查），再切片 C 产品边界（CMake/Git/CLion 资产与 GDB 默认继续沉入独立产品包）。
+- **下一棒**：切片 B/C 的模块边界并入 2026-12-19 新计划 PLG 系列（见 §1.4.3），先完成契约/执行器/贡献流水线，再收口产品边界；同时启动语言 PSI 平台化路线。
+
+### 1.4.3 插件模型与语言 PSI 平台化（2026-12-19 起）
+
+详细计划见 `docs/2026-12-19-plugin-model-and-language-psi-plan.md`。总体路线：**微内核 + 单一插件契约 + 静态/动态双形态 + 统一贡献流水线**；语言层在现有语法快照与 LSP 之外，新增中性 **PSI（Program Structure Interface）风格语义层**，平台提供机制与数据契约，具体语言解析/语义由静态语言插件提供，LSP 继续做富语义协作/回退。
+
+| 切片 | 主题 | 依赖 |
+| --- | --- | --- |
+| PLG-0 | 契约层/中性执行器/Application 装配拆分/依赖边界检查（承接原切片 B 地基） | 切片 A 已完成 |
+| PLG-1 | 统一 PluginCatalog/PluginContext/PluginScope、ContributionPipeline + sinks、owner/回滚、SyntaxEngine 注册表服务化 | PLG-0 |
+| PLG-2 | 运行时插件协议 v2：manifest 静态贡献、延迟激活、结构化权限、宿主状态与真实夹具集成 | PLG-1 |
+| PLG-3 | 产品静态插件边界与组合根、minimal 组合裁剪、架构检查收口（承接原切片 C） | PLG-1，可与 PLG-2 并行 |
+| PSI-1 | 中性 PSI 树/`PsiService`/版本缓存/解析 Provider；Rust/C/C++ Tree-sitter PSI provider 与 Structure/索引真实消费者 | PLG-0（建议 PLG-1 后） |
+| PSI-2 | 符号/作用域/引用解析、Stub 索引、定义/引用/重命名回退与 LSP 能力路由 | PSI-1 |
+| PSI-3 | FileViewProvider/多语言注入区域映射与聚合消费者 | PSI-2 |
+| PSI-4 | PSI 编辑/重构/检查与快速修复框架（按需推进） | PSI-2 |
+
+里程碑 M1 = PLG-0 + PLG-1；M2 = PLG-2 + PLG-3；M3 = PSI-1 + PSI-2；M4 = PSI-3/PSI-4。每切片仍需真实消费者、契约测试、产品集成测试、全量门禁绿、代码/文档分开提交。
 
 ### 1.5 与旧计划（CLion 外壳）的关系
 
