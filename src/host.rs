@@ -16,6 +16,7 @@ use keyide_platform::ui::data::{
 };
 use keyide_platform::ui::host::{ActiveFileInfo, HostWindowId};
 use keyide_platform::ui::settings::{LanguageServerHealthInfo, LanguageServerTemplateInfo};
+use keyide_ui::chrome::status_bar::{StatusBarHost, StatusBarLeftContent, StatusBarTaskInfo};
 use keyide_ui::context::UiContext;
 use keyide_ui::host::{ActionHost, SettingsHost, UiHost, WindowHost};
 use keyide_ui::panels::PanelName;
@@ -126,6 +127,133 @@ pub(crate) fn install(cx: &mut App) {
     keyide_ui::host::install_host_services(cx, Rc::new(RootUiHost));
     keyide_ui::host::install_action_host(cx, Rc::new(RootActionHost));
     keyide_ui::host::install_settings_host(cx, Rc::new(RootSettingsHost));
+    keyide_ui::chrome::status_bar::install_status_bar_host(cx, Rc::new(RootStatusBarHost));
+}
+
+struct RootStatusBarHost;
+
+impl RootStatusBarHost {
+    fn runtime(
+        cx: &App,
+        window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<gpui_kit::Entity<crate::workspace_runtime::WorkspaceRuntime>> {
+        crate::workspace_runtime::runtime_for_host_window_id(cx, window)
+    }
+}
+
+impl StatusBarHost for RootStatusBarHost {
+    fn application(
+        &self,
+        cx: &App,
+        window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<Application> {
+        Self::runtime(cx, window).map(|runtime| runtime.read(cx).application())
+    }
+
+    fn project(
+        &self,
+        cx: &App,
+        window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<Project> {
+        Self::runtime(cx, window).map(|runtime| runtime.read(cx).project())
+    }
+
+    fn left_content(
+        &self,
+        cx: &App,
+        window: keyide_platform::ui::host::HostWindowId,
+    ) -> StatusBarLeftContent {
+        let Some(runtime) = Self::runtime(cx, window) else {
+            return StatusBarLeftContent::default();
+        };
+        let runtime = runtime.read(cx);
+        let project = runtime.project();
+        let content = keyide_ui::design::current_status_bar_content(cx);
+        let project_name = Some(project.name().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| content.default_project_name.to_string());
+        let session = &runtime.session;
+        if let Some(tab) = session.editor.read(cx).active_tab() {
+            let path = tab.path().to_path_buf();
+            let relative = project.root().and_then(|root| path.strip_prefix(root).ok());
+            let segments: Vec<String> = match relative {
+                Some(relative) => std::iter::once(project_name)
+                    .chain(relative.components().filter_map(|component| {
+                        component
+                            .as_os_str()
+                            .to_str()
+                            .map(std::string::ToString::to_string)
+                    }))
+                    .collect(),
+                None => vec![tab.name().to_string()],
+            };
+            return StatusBarLeftContent {
+                breadcrumb: Some(segments),
+                label: None,
+                icon: None,
+            };
+        }
+        let branch = session
+            .vcs
+            .read(cx)
+            .branch()
+            .map(str::to_string)
+            .filter(|branch| !branch.is_empty());
+        StatusBarLeftContent {
+            breadcrumb: None,
+            label: Some(branch.unwrap_or(project_name)),
+            icon: Some("vcs"),
+        }
+    }
+
+    fn active_tasks(
+        &self,
+        cx: &App,
+        window: keyide_platform::ui::host::HostWindowId,
+    ) -> Vec<StatusBarTaskInfo> {
+        let Some(runtime) = Self::runtime(cx, window) else {
+            return Vec::new();
+        };
+        let active = runtime.read(cx).session.task_status.read(cx).active_tasks();
+        let Some(first) = active.first() else {
+            return Vec::new();
+        };
+        let progress = &first.progress;
+        let mut label = format!("任务：{}", first.label);
+        if let Some(stage) = &progress.stage
+            && !stage.trim().is_empty()
+            && stage != &first.label
+        {
+            label.push_str(&format!(" · {stage}"));
+        }
+        if let Some(total) = progress.total {
+            label.push_str(&format!(" {}/{}", progress.done, total));
+        } else if progress.done > 0 {
+            label.push_str(&format!(" {}", progress.done));
+        }
+        vec![StatusBarTaskInfo {
+            id: first.id,
+            label,
+            cancellable: progress.cancellable,
+        }]
+    }
+
+    fn cancel_task(
+        &self,
+        cx: &mut App,
+        window: keyide_platform::ui::host::HostWindowId,
+        task_id: keyide_platform::tasks::TaskId,
+    ) {
+        if let Some(runtime) = Self::runtime(cx, window) {
+            runtime
+                .read(cx)
+                .session
+                .task_status
+                .read(cx)
+                .service()
+                .cancel(task_id);
+        }
+    }
 }
 
 struct RootSettingsHost;

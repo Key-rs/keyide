@@ -3,12 +3,12 @@
 use gpui_kit::{IntoElement, ParentElement as _, Styled as _, div, px};
 
 use super::Slot;
-use crate::dock::dnd;
-use crate::theme::{DragPreview, Stripe};
+use crate::design::{DragPreview, Stripe};
+use crate::tool_windows::dock::dnd;
 
 /// 把拖拽占位格插进当前竖条序列：侧边竖条按主组/split 组与分隔线边界定位，
 /// 底部固定分区只插在自身组内；分隔线在拖拽态保留并由 `section` 染成蓝色。
-pub(super) fn with_drop_preview(
+pub fn with_drop_preview(
     mut slots: Vec<Slot>,
     target: dnd::DropTarget,
     fixed_split: Option<bool>,
@@ -59,7 +59,7 @@ pub(super) fn with_drop_preview(
 ///
 /// 居中跟平台算法等价：源码是 `padding.left + (paintAreaWidth - 24) / 2`，而左右 padding 相等，
 /// 所以在整盒里居中得到的仍是 x8.5..32.5（实测 x8..31，PLAN §2.5 第 6 档）。
-pub(super) fn separator(rail: &Stripe, active: bool, drag: &DragPreview) -> impl IntoElement {
+pub fn separator(rail: &Stripe, active: bool, drag: &DragPreview) -> impl IntoElement {
     div()
         .w(rail.width)
         .h(rail.separator_box_height)
@@ -80,11 +80,7 @@ pub(super) fn separator(rail: &Stripe, active: bool, drag: &DragPreview) -> impl
 
 /// 竖条上的图标落点预览：30×30 圆角块填 `buttonDropBackground`；侧边竖条（有分隔线）
 /// 额外画 1px 蓝色虚线框，底部固定分区只画填充，跟 IDEA `AbstractDroppableStripe.paintComponent` 一致。
-pub(super) fn drop_placeholder_cell(
-    rail: &Stripe,
-    drag: &DragPreview,
-    dashed: bool,
-) -> impl IntoElement {
+pub fn drop_placeholder_cell(rail: &Stripe, drag: &DragPreview, dashed: bool) -> impl IntoElement {
     let fill = div()
         .absolute()
         .top(rail.highlight_inset)

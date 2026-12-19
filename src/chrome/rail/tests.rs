@@ -1,12 +1,33 @@
 //! 竖条渲染与拖拽占位序列回归测试。
 
 use super::*;
+use crate::dock::{dnd, locator};
 use crate::plugin::{
-    PanelFacts, ToolWindowAnchor, ToolWindowContribution, ToolWindowDescriptor,
-    ToolWindowExtensions,
+    PanelFacts, PanelName, Registry, ToolWindowAnchor, ToolWindowContribution,
+    ToolWindowDescriptor, ToolWindowExtensions,
 };
+use gpui_kit::component::dock::{DockArea, DockPlacement};
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AnyWindowHandle, Context, Render, TestAppContext, size};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, TestAppContext, Window, div, px, size,
+};
+
+/// 产品注册表按 `order` 排出的竖条格子序列（仅测试辅助）。
+fn slots(registry: &Registry, anchor: DockPlacement) -> Vec<Slot> {
+    let mut entries: Vec<_> = registry
+        .rail(anchor)
+        .into_iter()
+        .map(|contribution| (contribution.name, contribution.split))
+        .collect();
+    entries.sort_by_key(|(name, is_split)| {
+        (
+            *is_split,
+            registry.find(*name).map_or(u32::MAX, |c| c.order),
+        )
+    });
+    slots_from(entries)
+}
 
 /// 只装一条竖条的最小窗口。生产入口是 `Workspace`，但这条契约只要"竖条在窗口里画过一帧"。
 struct RailHarness {

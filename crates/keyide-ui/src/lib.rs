@@ -41,6 +41,7 @@
 pub use gpui_kit as kit;
 
 pub mod actions;
+pub mod chrome;
 pub mod components;
 pub mod context;
 pub mod data;

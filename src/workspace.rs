@@ -584,7 +584,10 @@ impl Render for Workspace {
                     .child(div().flex_1().min_w_0().child(self.dock_area.clone()))
                     .child(chrome::rail::right_rail(&self.dock_area, window, cx)),
             )
-            .child(chrome::status_bar::status_bar_for(&self.runtime, cx))
+            .child(chrome::status_bar::status_bar(
+                cx,
+                crate::workspace_runtime::host_window_id(window),
+            ))
             .child(self.dialog_runtime.clone())
             .child(self.settings_entry_menu.clone())
             .when_some(self.action_popup.as_ref(), |this, popup| {

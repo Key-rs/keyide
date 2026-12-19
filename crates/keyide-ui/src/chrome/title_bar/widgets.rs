@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::design::{TitleBar, TitleBarContent, current_icon};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -12,12 +13,11 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement as _, Styled as _, WindowControlArea, div, img,
     linear_color_stop, linear_gradient,
 };
-use keyide_ui::design::{TitleBar, TitleBarContent, current_icon};
 
 use super::ToggleMainMenu;
-use crate::debug_actions::DebugActiveAction;
-use crate::run_actions::{RunActiveConfigAction, StopActiveRunAction};
-use crate::settings_actions::ToggleSettingsEntryMenuAction;
+use crate::actions::builtin::{
+    DebugActiveAction, RunActiveConfigAction, StopActiveRunAction, ToggleSettingsEntryMenuAction,
+};
 
 /// 单色 SVG 一律经 `Icon::data` 走 alpha 掩模再按令牌染色：GPUI 的 `Icon` 只保留形状，
 /// 烘焙色（`#CED0D6` / `#57965C`）不直接上屏。多色产品 logo 另走 `logo()` 的 `img` 路径。

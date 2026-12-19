@@ -348,6 +348,21 @@ pub fn layout_window_id(handle: &WorkspaceHandle) -> HostWindowId {
         .unwrap_or_else(|| HostWindowId::new(0))
 }
 
+/// 按停靠布局/状态栏使用的显式窗口 id 查找运行时（匹配 GPUI 窗口 id）。
+pub fn runtime_for_host_window_id(
+    cx: &App,
+    window: HostWindowId,
+) -> Option<Entity<WorkspaceRuntime>> {
+    read_runtime_map(cx, |map| {
+        map.by_window
+            .iter()
+            .find(|(handle, _)| handle.window_id().as_u64() == window.value())
+            .map(|(_, runtime)| runtime.clone())
+            .or_else(|| map.primary.clone())
+    })
+    .flatten()
+}
+
 /// 当前窗口对应运行时的共享上下文句柄（面板/竖条读取本窗口布局与会话实体）。
 #[allow(dead_code)]
 pub fn handle_for_window(window: &gpui_kit::Window, cx: &App) -> Option<WorkspaceHandle> {
