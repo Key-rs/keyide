@@ -4,10 +4,12 @@ use super::*;
 use gpui_kit::{AppContext as _, TestAppContext};
 use keyide_platform::Application;
 use keyide_platform::execution::{
-    BeforeRunTask, ConsoleLine, RunConfigurationList, RunContext, RunError,
-    contribute_before_run_task,
+    BeforeRunTask, ConsoleLine, OutputStream, ProcessEvent, ProcessExitReason, RunConfiguration,
+    RunConfigurationList, RunContext, RunError, contribute_before_run_task,
 };
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+use keyide_platform::tasks::CancelToken;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 fn temp_root(tag: &str) -> PathBuf {
@@ -117,7 +119,7 @@ fn process_events_update_console_status_and_stop_state(cx: &mut TestAppContext) 
     cx.update(|cx| {
         runtime.update(cx, |runtime, cx| {
             runtime.test_begin_run("demo", 43, cx);
-            runtime.stop_requested = true;
+            runtime.set_stop_requested_for_test(true);
             runtime.test_process_event(
                 ProcessEvent::Exited {
                     code: None,
