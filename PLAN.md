@@ -205,6 +205,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **2026-12-19 进度：UIF-7 阶段 3a 已落地（提交 `9a68c77`）**：`keyide-ui::panels` 新增 `PanelKind::Build` 与 `build` 通用面板描述符（通用面板 9 项，含 Build/Search）；`MinimalPlugin` 迁入 `keyide-product-minimal`；内置 i18n 语言包迁入 `keyide-product-idea::i18n_bundles()`；122 个图标资产迁入 `keyide-product-idea/assets/icons/`（插件专属图标落各插件 crate assets，根 `icon_table`/`tree`/`platform` 与工具脚本路径同步更新）。门禁全绿：根包 438 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 3、`keyide-product-minimal` 2、`keyide-ui` 77 = **937 passed**（5 ignored）；下一阶段：插件 UI 面板、通用设置/菜单/动作/布局、主题适配/语言包与根 `src/` 收口。
 
+**2026-12-19 进度：UIF-7 阶段 3b 已落地（提交 `48bf6ed`、`fbdfab2`）**：`PlatformPlugin`/命令测试 runner 迁入独立 `keyide-plugin-platform`（本地图标资产，根 `src/plugins/platform.rs` 薄 re-export）；产品插件清单 ID 数据化（`keyide-product-idea::PLUGIN_IDS`/`keyide-product-minimal::PLUGIN_IDS`）；`src/theme/gradient.rs` 渐变主题算法迁入 `keyide-product-idea::gradient`（使用 `keyide_ui::kit`，4 项像素测试随迁）。门禁全绿：根包 434 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 7、`keyide-product-minimal` 2、`keyide-ui` 77 = **937 passed**（5 ignored）；下一阶段：插件 UI 面板、通用设置/菜单/动作/布局、主题解析/语言包与根 `src/` 收口。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。

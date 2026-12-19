@@ -918,6 +918,15 @@ pub struct WorkbenchConfig {
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 438 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 3 + keyide-product-minimal 2 + keyide-ui 77 = 937 passed（5 ignored，0 failed）**。
 - 仍待推进（阶段 3b）：Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`、Targets 面板迁 `keyide-plugin-cmake`、PR 占位 UI 迁 `keyide-plugin-vcs-github`、终端面板 UI 迁 `keyide-ui`；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/渐变与 `language_pack.rs` 迁 `keyide-product-idea`；根 `src/` 收口与 minimal 独立验证。
 
+#### 2026-12-19 UIF-7 阶段 3b：platform 插件独立 + 产品插件 ID 清单 + 渐变主题迁移
+
+- 代码（提交 `48bf6ed`、`fbdfab2`）：
+  - 新建 `crates/keyide-plugin-platform`：从 `src/plugins/platform.rs` + `platform/command_runner.rs` 迁入 `PlatformPlugin`（11 个内置工具窗描述符、GDB 默认调试适配器、命令测试 runner 提供者）；9 个平台插件图标复制到插件本地 `assets/icons/`；根 `src/plugins/platform.rs` 保留薄 re-export；边界测试扫描覆盖 `keyide-plugin-platform`。
+  - 产品插件清单 ID 数据化：`keyide-product-idea::PLUGIN_IDS = ["platform","vcs-github","terminal","cmake","git"]`，`keyide-product-minimal::PLUGIN_IDS = ["minimal"]`；根 `src/plugins/mod.rs` 测试对齐产品包清单。
+  - 自定义主题渐变算法：`src/theme/gradient.rs` 迁入 `crates/keyide-product-idea/src/gradient.rs`（`pub mod gradient`，用 `keyide_ui::kit` 类型，不直接依赖 gpui-kit），根 `src/theme/gradient.rs` 保留薄 re-export；4 项像素/PNG 测试随迁产品包。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 434 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 7 + keyide-product-minimal 2 + keyide-ui 77 = 937 passed（5 ignored，0 failed）**（渐变 4 项测试从根包迁到产品包，总数不变）。
+- 仍待推进（阶段 3c）：Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`、Targets 面板迁 `keyide-plugin-cmake`、PR 占位 UI 迁 `keyide-plugin-vcs-github`、终端面板 UI 迁 `keyide-ui`；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/loader/icons 与 `language_pack.rs` 迁 `keyide-product-idea`；根 `src/` 收口与 minimal 独立验证。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
