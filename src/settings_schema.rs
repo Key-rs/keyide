@@ -14,6 +14,7 @@ use keyide_platform::execution::{
 use keyide_platform::external_system::ImportOptions;
 use keyide_platform::language::{LanguageServerOverride, LanguageServerSettings};
 use keyide_platform::settings::{SettingKey, SettingScope, SettingsError};
+use keyide_platform::updater::UpdateSettings;
 use keyide_platform::{Application, Project};
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,67 @@ pub const SESSION_RECENT_KEY: &str = "session.recent";
 pub const SESSION_SELECTED_KEY: &str = "session.selected";
 pub const KEYMAP_SETTINGS_KEY: &str = "keymap.settings";
 pub const APPEARANCE_SETTINGS_KEY: &str = "appearance.settings";
+pub const SECURITY_SETTINGS_KEY: &str = "security.settings";
+pub const TELEMETRY_SETTINGS_KEY: &str = "telemetry.settings";
+pub const UPDATER_SETTINGS_KEY: &str = "updater.settings";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CredentialBackendKind {
+    #[default]
+    System,
+    EncryptedFile,
+}
+
+impl CredentialBackendKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "系统密钥库",
+            Self::EncryptedFile => "加密文件保险库",
+        }
+    }
+}
+
+/// 安全设置（INF-P2.3）：凭据后端选择；秘密本身仍只经 `CredentialStore` 存取。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecuritySettings {
+    #[serde(default)]
+    pub credential_backend: CredentialBackendKind,
+}
+
+/// 遥测设置（INF-P2.3）：默认关闭，用户显式开启后才会记录事件名。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TelemetrySettings {
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+pub fn security_settings_key() -> SettingKey<SecuritySettings> {
+    SettingKey::new(
+        SECURITY_SETTINGS_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Application,
+        SecuritySettings::default(),
+    )
+}
+
+pub fn telemetry_settings_key() -> SettingKey<TelemetrySettings> {
+    SettingKey::new(
+        TELEMETRY_SETTINGS_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Application,
+        TelemetrySettings::default(),
+    )
+}
+
+pub fn updater_settings_key() -> SettingKey<UpdateSettings> {
+    SettingKey::new(
+        UPDATER_SETTINGS_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Application,
+        UpdateSettings::default(),
+    )
+}
 
 /// 用户外观设置（应用级）：界面主题/语法配色方案/图标主题/界面语言。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,6 +340,15 @@ pub fn register(application: &Application) -> Result<(), SettingsError> {
     }
     if !service.is_registered(APPEARANCE_SETTINGS_KEY) {
         service.register(&appearance_settings_key())?;
+    }
+    if !service.is_registered(SECURITY_SETTINGS_KEY) {
+        service.register(&security_settings_key())?;
+    }
+    if !service.is_registered(TELEMETRY_SETTINGS_KEY) {
+        service.register(&telemetry_settings_key())?;
+    }
+    if !service.is_registered(UPDATER_SETTINGS_KEY) {
+        service.register(&updater_settings_key())?;
     }
     Ok(())
 }

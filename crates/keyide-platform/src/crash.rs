@@ -7,6 +7,7 @@ use std::any::Any;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -16,8 +17,10 @@ use crate::logging::{LogLevel, LogRecord, LogService, now_ms};
 use crate::notifications::{
     GENERAL_GROUP, NotificationRequest, NotificationService, NotificationSeverity,
 };
+use crate::telemetry::TelemetryService;
 
 pub const CRASH_REPORT_SCHEMA_VERSION: u32 = 1;
+pub const DEFAULT_CRASH_FILE_LIMIT: usize = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CrashError {
@@ -117,6 +120,8 @@ pub struct CrashReporter {
     notifications: NotificationService,
     component: String,
     extra_metadata: Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>,
+    max_files: usize,
+    telemetry: Option<TelemetryService>,
 }
 
 impl fmt::Debug for CrashReporter {
@@ -141,6 +146,8 @@ impl CrashReporter {
             notifications: notifications.clone(),
             component: component.into(),
             extra_metadata: Arc::new(Vec::new),
+            max_files: DEFAULT_CRASH_FILE_LIMIT,
+            telemetry: None,
         }
     }
 
@@ -149,6 +156,18 @@ impl CrashReporter {
         source: impl Fn() -> Vec<(String, String)> + Send + Sync + 'static,
     ) -> Self {
         self.extra_metadata = Arc::new(source);
+        self
+    }
+
+    /// 崩溃报告文件保留上限（按文件名时间序删除最旧文件，至少保留 1 份）。
+    pub fn with_max_files(mut self, limit: usize) -> Self {
+        self.max_files = limit.max(1);
+        self
+    }
+
+    /// 接入遥测服务：每次成功写出崩溃报告记录 `crash.reported` 事件（仅事件名，无秘密）。
+    pub fn with_telemetry(mut self, telemetry: TelemetryService) -> Self {
+        self.telemetry = Some(telemetry);
         self
     }
 
@@ -202,6 +221,9 @@ impl CrashReporter {
                 .with_dedupe_key(format!("crash.{}", self.component));
         let _ = self.notifications.publish(request);
         self.write(&report)?;
+        if let Some(telemetry) = &self.telemetry {
+            let _ = telemetry.record("crash.reported");
+        }
         Ok(report)
     }
 
@@ -215,20 +237,34 @@ impl CrashReporter {
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
         );
-        let path = self
-            .directory
-            .join(format!("crash-{stamp}-{}.json", std::process::id()));
+        let sequence = next_crash_sequence();
+        let path = self.directory.join(format!(
+            "crash-{stamp}-{}-{sequence}.json",
+            std::process::id()
+        ));
         let text = report.to_json()?;
         std::fs::write(&path, text).map_err(|error| CrashError::Io {
             path: path.clone(),
             message: error.to_string(),
         })?;
+        let files = crash_files(&self.directory);
+        if files.len() > self.max_files {
+            let remove_count = files.len() - self.max_files;
+            for old in files.into_iter().take(remove_count) {
+                let _ = std::fs::remove_file(old);
+            }
+        }
         Ok(path)
     }
 }
 
-/// 读取目录中最近的崩溃记录（按文件名倒序，最多 `limit` 条）。
-pub fn recent_crashes(directory: &Path, limit: usize) -> Vec<CrashReport> {
+fn next_crash_sequence() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// 列出崩溃目录下 `crash-*.json` 文件（按文件名升序 = 从旧到新）。
+fn crash_files(directory: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -242,6 +278,12 @@ pub fn recent_crashes(directory: &Path, limit: usize) -> Vec<CrashReport> {
         })
         .collect();
     files.sort();
+    files
+}
+
+/// 读取目录中最近的崩溃记录（按文件名倒序，最多 `limit` 条）。
+pub fn recent_crashes(directory: &Path, limit: usize) -> Vec<CrashReport> {
+    let mut files = crash_files(directory);
     files.reverse();
     files
         .into_iter()
@@ -346,6 +388,36 @@ mod tests {
             reporter.report("   ", None),
             Err(CrashError::Invalid(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reporter_retains_bounded_files_and_records_telemetry_event() {
+        let dir = temp_dir("retention");
+        let logs = LogService::new();
+        let notifications = NotificationService::new();
+        let telemetry = TelemetryService::new();
+        telemetry.set_enabled(true);
+        let reporter = CrashReporter::new(dir.join("crashes"), &logs, &notifications, "keyide")
+            .with_max_files(2)
+            .with_telemetry(telemetry.clone());
+        for index in 0..3 {
+            reporter
+                .report(format!("崩溃 {index}"), Some("ops.rs:1:1".to_string()))
+                .expect("写崩溃报告");
+        }
+        let files: Vec<_> = std::fs::read_dir(dir.join("crashes"))
+            .expect("读目录")
+            .flatten()
+            .collect();
+        assert_eq!(files.len(), 2, "保留上限应裁剪最旧崩溃文件");
+        let recent = recent_crashes(&dir.join("crashes"), 5);
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].message, "崩溃 2");
+        assert_eq!(recent[1].message, "崩溃 1");
+        let snapshot = telemetry.snapshot();
+        assert_eq!(snapshot.recorded, 3);
+        assert_eq!(snapshot.by_name["crash.reported"], 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

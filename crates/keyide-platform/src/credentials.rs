@@ -5,7 +5,12 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+const CREDENTIAL_VAULT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CredentialError {
@@ -121,6 +126,329 @@ impl CredentialStore for SystemCredentialStore {
     fn delete(&self, service: &str, account: &str) -> Result<bool, CredentialError> {
         validate_target(service, account)?;
         system_delete(service, account)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct CredentialVaultFile {
+    #[serde(default)]
+    schema_version: u32,
+    #[serde(default)]
+    entries: BTreeMap<String, String>,
+}
+
+/// 仅以密文落盘的凭据保险库（Windows DPAPI 用户作用域加密）。
+///
+/// 服务/账号名可见，秘密字段只保存 DPAPI 密文的十六进制文本；文件损坏/密文被篡改
+/// 时返回错误而不是静默覆盖。非 Windows 平台请使用 [`SystemCredentialStore`]。
+#[derive(Clone, Debug)]
+pub struct EncryptedFileCredentialStore {
+    path: PathBuf,
+}
+
+impl EncryptedFileCredentialStore {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn read_entries(&self) -> Result<BTreeMap<String, String>, CredentialError> {
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(BTreeMap::new());
+            }
+            Err(error) => {
+                return Err(CredentialError::Backend(format!(
+                    "读取凭据保险库失败: {error}"
+                )));
+            }
+        };
+        let file: CredentialVaultFile = serde_json::from_str(&text)
+            .map_err(|error| CredentialError::Backend(format!("凭据保险库 JSON 损坏: {error}")))?;
+        if file.schema_version != CREDENTIAL_VAULT_SCHEMA_VERSION {
+            return Err(CredentialError::Backend(format!(
+                "凭据保险库 schema 版本不符（文件 v{}，支持 v{}）",
+                file.schema_version, CREDENTIAL_VAULT_SCHEMA_VERSION
+            )));
+        }
+        Ok(file.entries)
+    }
+
+    fn write_entries(&self, entries: &BTreeMap<String, String>) -> Result<(), CredentialError> {
+        let file = CredentialVaultFile {
+            schema_version: CREDENTIAL_VAULT_SCHEMA_VERSION,
+            entries: entries.clone(),
+        };
+        let json = serde_json::to_string_pretty(&file)
+            .map_err(|error| CredentialError::Backend(format!("序列化凭据保险库失败: {error}")))?;
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                CredentialError::Backend(format!("创建凭据保险库目录失败: {error}"))
+            })?;
+        }
+        let temp = self.path.with_extension("json.tmp");
+        std::fs::write(&temp, json).map_err(|error| {
+            CredentialError::Backend(format!("写入临时凭据保险库失败: {error}"))
+        })?;
+        std::fs::rename(&temp, &self.path)
+            .map_err(|error| CredentialError::Backend(format!("替换凭据保险库失败: {error}")))
+    }
+}
+
+impl CredentialStore for EncryptedFileCredentialStore {
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, CredentialError> {
+        validate_target(service, account)?;
+        let entries = self.read_entries()?;
+        let Some(cipher_hex) = entries.get(&vault_key(service, account)) else {
+            return Ok(None);
+        };
+        let cipher = decode_hex(cipher_hex)?;
+        let plain = unprotect_secret(&cipher)?;
+        String::from_utf8(plain)
+            .map(Some)
+            .map_err(|error| CredentialError::Backend(format!("凭据明文不是 UTF-8: {error}")))
+    }
+
+    fn set(&self, service: &str, account: &str, secret: &str) -> Result<(), CredentialError> {
+        validate_target(service, account)?;
+        let mut entries = self.read_entries()?;
+        let cipher = protect_secret(secret.as_bytes())?;
+        entries.insert(vault_key(service, account), encode_hex(&cipher));
+        self.write_entries(&entries)
+    }
+
+    fn delete(&self, service: &str, account: &str) -> Result<bool, CredentialError> {
+        validate_target(service, account)?;
+        let mut entries = self.read_entries()?;
+        let removed = entries.remove(&vault_key(service, account)).is_some();
+        if removed {
+            self.write_entries(&entries)?;
+        }
+        Ok(removed)
+    }
+}
+
+fn vault_key(service: &str, account: &str) -> String {
+    format!(
+        "{}|{}",
+        encode_hex(service.as_bytes()),
+        encode_hex(account.as_bytes())
+    )
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        out.push(DIGITS[(byte >> 4) as usize] as char);
+        out.push(DIGITS[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex(text: &str) -> Result<Vec<u8>, CredentialError> {
+    if !text.len().is_multiple_of(2) {
+        return Err(CredentialError::Backend("凭据密文十六进制长度无效".into()));
+    }
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let nibble = |byte: u8| -> Result<u8, CredentialError> {
+        match byte {
+            b'0'..=b'9' => Ok(byte - b'0'),
+            b'a'..=b'f' => Ok(byte - b'a' + 10),
+            b'A'..=b'F' => Ok(byte - b'A' + 10),
+            _ => Err(CredentialError::Backend("凭据密文十六进制字符无效".into())),
+        }
+    };
+    let (pairs, _) = bytes.as_chunks::<2>();
+    for pair in pairs {
+        out.push((nibble(pair[0])? << 4) | nibble(pair[1])?);
+    }
+    Ok(out)
+}
+
+#[cfg(windows)]
+fn protect_secret(plain: &[u8]) -> Result<Vec<u8>, CredentialError> {
+    dpapi::protect(plain)
+}
+
+#[cfg(windows)]
+fn unprotect_secret(cipher: &[u8]) -> Result<Vec<u8>, CredentialError> {
+    dpapi::unprotect(cipher)
+}
+
+#[cfg(not(windows))]
+fn protect_secret(_plain: &[u8]) -> Result<Vec<u8>, CredentialError> {
+    Err(CredentialError::Unavailable(
+        "加密文件凭据保险库仅支持 Windows DPAPI，请使用系统凭据库".into(),
+    ))
+}
+
+#[cfg(not(windows))]
+fn unprotect_secret(_cipher: &[u8]) -> Result<Vec<u8>, CredentialError> {
+    Err(CredentialError::Unavailable(
+        "加密文件凭据保险库仅支持 Windows DPAPI，请使用系统凭据库".into(),
+    ))
+}
+
+#[cfg(windows)]
+mod dpapi {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt as _;
+    use std::ptr;
+
+    use super::CredentialError;
+
+    const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+
+    #[link(name = "crypt32")]
+    unsafe extern "system" {
+        fn CryptProtectData(
+            p_data_in: *const DataBlob,
+            sz_data_descr: *const u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut c_void,
+            p_prompt_struct: *mut c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+        fn CryptUnprotectData(
+            p_data_in: *const DataBlob,
+            ppsz_data_descr: *mut *mut u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *mut c_void,
+            p_prompt_struct: *mut c_void,
+            dw_flags: u32,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(text)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    fn entropy() -> Vec<u8> {
+        b"keyide-credential-vault-v1".to_vec()
+    }
+
+    pub(super) fn protect(plain: &[u8]) -> Result<Vec<u8>, CredentialError> {
+        let mut input_bytes = plain.to_vec();
+        let mut entropy_bytes = entropy();
+        let input = DataBlob {
+            cb_data: u32::try_from(input_bytes.len())
+                .map_err(|_| CredentialError::Backend("凭据长度超出限制".into()))?,
+            pb_data: input_bytes.as_mut_ptr(),
+        };
+        let entropy_blob = DataBlob {
+            cb_data: entropy_bytes.len() as u32,
+            pb_data: entropy_bytes.as_mut_ptr(),
+        };
+        let description = wide("keyide credential");
+        let mut output = DataBlob {
+            cb_data: 0,
+            pb_data: ptr::null_mut(),
+        };
+        let ok = unsafe {
+            CryptProtectData(
+                &input,
+                description.as_ptr(),
+                &entropy_blob,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if ok == 0 {
+            return Err(CredentialError::Backend(format!(
+                "DPAPI 加密失败 (错误 {})",
+                std::io::Error::last_os_error()
+            )));
+        }
+        let bytes = if output.cb_data == 0 || output.pb_data.is_null() {
+            Vec::new()
+        } else {
+            unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize).to_vec() }
+        };
+        if !output.pb_data.is_null() {
+            unsafe {
+                LocalFree(output.pb_data as *mut c_void);
+            }
+        }
+        Ok(bytes)
+    }
+
+    pub(super) fn unprotect(cipher: &[u8]) -> Result<Vec<u8>, CredentialError> {
+        if cipher.is_empty() {
+            return Err(CredentialError::Backend("凭据密文为空".into()));
+        }
+        let mut input_bytes = cipher.to_vec();
+        let mut entropy_bytes = entropy();
+        let input = DataBlob {
+            cb_data: u32::try_from(input_bytes.len())
+                .map_err(|_| CredentialError::Backend("凭据密文长度超出限制".into()))?,
+            pb_data: input_bytes.as_mut_ptr(),
+        };
+        let entropy_blob = DataBlob {
+            cb_data: entropy_bytes.len() as u32,
+            pb_data: entropy_bytes.as_mut_ptr(),
+        };
+        let mut description_ptr: *mut u16 = ptr::null_mut();
+        let mut output = DataBlob {
+            cb_data: 0,
+            pb_data: ptr::null_mut(),
+        };
+        let ok = unsafe {
+            CryptUnprotectData(
+                &input,
+                &mut description_ptr,
+                &entropy_blob,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if ok == 0 {
+            return Err(CredentialError::Backend(format!(
+                "DPAPI 解密失败 (错误 {})",
+                std::io::Error::last_os_error()
+            )));
+        }
+        let bytes = if output.cb_data == 0 || output.pb_data.is_null() {
+            Vec::new()
+        } else {
+            unsafe { std::slice::from_raw_parts(output.pb_data, output.cb_data as usize).to_vec() }
+        };
+        if !output.pb_data.is_null() {
+            unsafe {
+                LocalFree(output.pb_data as *mut c_void);
+            }
+        }
+        if !description_ptr.is_null() {
+            unsafe {
+                LocalFree(description_ptr as *mut c_void);
+            }
+        }
+        Ok(bytes)
     }
 }
 
@@ -482,6 +810,51 @@ mod tests {
             store.get("git", "bob").expect("其它账号"),
             Some("token-b".to_owned())
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn encrypted_file_store_encrypts_at_rest_and_rejects_tampering() {
+        let path = std::env::temp_dir().join(format!(
+            "keyide-credential-vault-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let store = EncryptedFileCredentialStore::new(&path);
+        assert_eq!(store.get("git", "alice").expect("读取"), None);
+        store
+            .set("git", "alice", "super-secret-token")
+            .expect("写入加密凭据");
+        store.set("docker", "bob", "other-secret").expect("写入");
+        let raw = std::fs::read_to_string(&path).expect("读保险库文件");
+        assert!(raw.contains("\"schema_version\": 1"), "{raw}");
+        assert!(!raw.contains("super-secret-token"), "秘密不得明文落盘");
+        assert!(!raw.contains("other-secret"), "秘密不得明文落盘");
+        assert!(!raw.contains("alice"), "账号 key 使用十六进制编码");
+        assert_eq!(
+            store.get("git", "alice").expect("读取"),
+            Some("super-secret-token".to_string())
+        );
+        assert_eq!(
+            store.get("docker", "bob").expect("读取"),
+            Some("other-secret".to_string())
+        );
+        // 重新打开同一路径仍可解密（DPAPI 持久化）。
+        let reopened = EncryptedFileCredentialStore::new(&path);
+        assert_eq!(
+            reopened.get("git", "alice").expect("重启读取"),
+            Some("super-secret-token".to_string())
+        );
+        // 篡改密文必须报错而不是返回垃圾明文。
+        let mut file: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let key = vault_key("git", "alice");
+        file["entries"][key] = serde_json::Value::String("deadbeef".into());
+        std::fs::write(&path, serde_json::to_string(&file).unwrap()).unwrap();
+        assert!(matches!(
+            reopened.get("git", "alice"),
+            Err(CredentialError::Backend(_))
+        ));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

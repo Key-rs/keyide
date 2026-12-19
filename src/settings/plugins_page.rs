@@ -294,7 +294,12 @@ fn plugin_card(
     group_card(&s, &title, description, lines, None)
 }
 
-fn key_value_line(s: &Settings, id: SharedString, label: &str, value: &str) -> AnyElement {
+pub(super) fn key_value_line(
+    s: &Settings,
+    id: SharedString,
+    label: &str,
+    value: &str,
+) -> AnyElement {
     div()
         .id(id)
         .aria_label(format!("{label}: {value}"))

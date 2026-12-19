@@ -183,13 +183,24 @@ pub fn launch_in(
     #[cfg(not(test))]
     {
         let product_id = crate::product::active().id;
+        let update_channel = application.updater().settings().channel.label();
         let reporter = keyide_platform::crash::CrashReporter::new(
             application.config_dir().join("crashes"),
             &application.logs(),
             &application.notifications(),
             "keyide",
         )
-        .with_metadata_source(move || vec![("product".to_string(), product_id.to_string())]);
+        .with_max_files(20)
+        .with_telemetry((*application.telemetry()).clone())
+        .with_metadata_source(move || {
+            vec![
+                ("product".to_string(), product_id.to_string()),
+                ("version".to_string(), env!("CARGO_PKG_VERSION").to_string()),
+                ("os".to_string(), std::env::consts::OS.to_string()),
+                ("arch".to_string(), std::env::consts::ARCH.to_string()),
+                ("update_channel".to_string(), update_channel.to_string()),
+            ]
+        });
         let _ = keyide_platform::crash::install_panic_hook(reporter);
     }
     let explicit = cli_folder
@@ -417,6 +428,7 @@ fn bootstrap_for(
     if let Err(error) = crate::settings_schema::register(&application) {
         crate::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
     }
+    crate::operations::install(&application);
     declare_core_extensions(&application);
     crate::search_everywhere::install_contributors(&application);
     let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
@@ -578,6 +590,9 @@ fn declare_core_extensions(application: &Application) {
     }
     if let Err(error) = keyide_platform::debugger::declare_extensions(application) {
         crate::debug_log::error(format!("调试器扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::remote::declare_extensions(application) {
+        crate::debug_log::error(format!("远程开发扩展点声明失败: {error}"));
     }
 }
 

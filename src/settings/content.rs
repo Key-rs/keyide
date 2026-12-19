@@ -31,6 +31,7 @@ impl SettingsView {
             NodeKind::Keymap => self.keymap_page(s, cx),
             NodeKind::Appearance => self.appearance_page(s, cx),
             NodeKind::Plugins => self.plugins_page(s, node, cx),
+            NodeKind::Operations => self.operations_page(s, node, cx),
             NodeKind::Plugin => self.plugin_page(s, node, cx),
             NodeKind::Placeholder | NodeKind::Group => self.placeholder_page(s, node),
         }

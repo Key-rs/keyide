@@ -34,16 +34,19 @@ pub mod paths;
 pub mod plugin;
 pub mod project_model;
 pub mod readiness;
+pub mod remote;
 pub mod search;
 pub mod services;
 pub mod settings;
 pub mod settings_pages;
 pub mod status_bar;
 pub mod tasks;
+pub mod telemetry;
 pub mod test_runner;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod tool_windows;
+pub mod updater;
 pub mod vcs;
 pub mod vfs;
 pub mod window_sessions;
@@ -64,7 +67,8 @@ pub use crash::{
     install_panic_hook, recent_crashes, report_from_panic,
 };
 pub use credentials::{
-    CredentialError, CredentialStore, MemoryCredentialStore, SystemCredentialStore,
+    CredentialError, CredentialStore, EncryptedFileCredentialStore, MemoryCredentialStore,
+    SystemCredentialStore,
 };
 pub use debugger::{
     Breakpoint, BreakpointEvent, BreakpointEventStream, BreakpointService, DEBUG_ADAPTER_EP,

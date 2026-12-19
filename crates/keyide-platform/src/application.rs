@@ -119,6 +119,10 @@ impl Application {
         services.register(ExtensionHostService::with_state_path(
             config_dir.join(crate::extension_host::EXTENSIONS_STATE_FILE),
         ));
+        services.register(crate::telemetry::TelemetryService::new());
+        services.register(crate::updater::UpdaterService::with_feed_path(
+            config_dir.join(crate::updater::UPDATES_FEED_FILE),
+        ));
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());

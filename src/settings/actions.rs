@@ -33,7 +33,8 @@ impl SettingsView {
             | NodeKind::Placeholder
             | NodeKind::Keymap
             | NodeKind::Appearance
-            | NodeKind::Plugins => false,
+            | NodeKind::Plugins
+            | NodeKind::Operations => false,
         }
     }
 

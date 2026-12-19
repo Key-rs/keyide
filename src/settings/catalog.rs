@@ -59,7 +59,13 @@ pub(super) fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
         super::catalog_tools::tools(),
         leaf("backup-sync", "Backup and Sync")
             .with_description(DESC_BACKUP, "backup sync 备份 同步 设置"),
-        leaf("advanced-settings", "高级设置").with_description(DESC_ADVANCED, "advanced 高级 设置"),
+        live(
+            "advanced-settings",
+            "高级设置",
+            DESC_ADVANCED,
+            NodeKind::Operations,
+            "advanced 高级 安全 凭据 遥测 更新 崩溃 远程",
+        ),
     ];
     let mut plugin_pages = Vec::new();
     if let Some(application) = application {

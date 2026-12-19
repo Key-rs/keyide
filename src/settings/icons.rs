@@ -26,6 +26,7 @@ pub(super) fn page_icon(kind: NodeKind, size: Pixels, color: Hsla, cx: &App) -> 
         | NodeKind::Keymap
         | NodeKind::Appearance
         | NodeKind::Plugins
+        | NodeKind::Operations
         | NodeKind::Group
         | NodeKind::Placeholder
         | NodeKind::Plugin => theme::icons::icon(cx, "settings@20x20").to_vec(),

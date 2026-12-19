@@ -20,6 +20,7 @@ mod kernel;
 mod language;
 mod local_history;
 mod notifications;
+mod operations;
 #[cfg(test)]
 mod p1_5c_tests;
 #[cfg(test)]
@@ -34,6 +35,8 @@ mod p2_2_tests;
 mod p2_2b_tests;
 #[cfg(test)]
 mod p2_2c_tests;
+#[cfg(test)]
+mod p2_3_tests;
 mod plugin;
 mod plugins;
 mod product;

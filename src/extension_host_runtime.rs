@@ -39,6 +39,7 @@ fn host_executor(cx: &App) -> BackgroundExecutor {
 }
 
 struct ManagedHost {
+    instance_id: u64,
     process: ExtensionHostProcess,
     /// 持有设置变更订阅，宿主停止/失败时随记录释放。
     _applied: Option<AppliedContributions>,
@@ -49,6 +50,7 @@ struct ManagedHost {
 #[derive(Default)]
 struct RuntimeState {
     revision: u64,
+    next_instance: u64,
     hosts: BTreeMap<String, ManagedHost>,
 }
 
@@ -71,6 +73,14 @@ impl ExtensionHostRuntime {
 
     pub fn is_managed_in(cx: &App, plugin_id: &str) -> bool {
         Self::global(cx).is_some_and(|runtime| runtime.is_managed(plugin_id))
+    }
+
+    fn is_current_instance(&self, plugin_id: &str, instance_id: u64) -> bool {
+        let state = self.inner.borrow();
+        state
+            .hosts
+            .get(plugin_id)
+            .is_some_and(|host| host.instance_id == instance_id)
     }
 
     #[cfg(test)]
@@ -154,6 +164,9 @@ fn start_host(
         Ok(spawned) => spawned,
         Err(error) => {
             service.mark_host_failed(&plugin_id, error.to_string());
+            application
+                .telemetry()
+                .record("extension_host.start_failed");
             let message = format!("启动扩展宿主 {plugin_id} 失败: {error}");
             crate::debug_log::error(message.clone());
             publish(runtime, cx);
@@ -164,11 +177,17 @@ fn start_host(
     if let Some(policy) = service.sandbox_policy(&descriptor.id) {
         policy.install_on(&client);
     }
+    let instance_id = {
+        let mut state = runtime.inner.borrow_mut();
+        state.next_instance += 1;
+        state.next_instance
+    };
     {
         let mut state = runtime.inner.borrow_mut();
         state.hosts.insert(
             plugin_id.clone(),
             ManagedHost {
+                instance_id,
                 process,
                 _applied: None,
                 handshake_task: None,
@@ -188,6 +207,7 @@ fn start_host(
             on_handshake_response(
                 cx,
                 &handshake_weak,
+                instance_id,
                 &handshake_application,
                 &handshake_descriptor,
                 &handshake_client,
@@ -201,7 +221,9 @@ fn start_host(
         let mut events = events;
         while let Some(event) = events.next().await {
             if let HostEvent::Closed { reason } = event {
-                cx.update(|cx| on_host_closed(cx, &weak, &event_id, reason));
+                cx.update(|cx| {
+                    on_host_closed(cx, &weak, instance_id, &event_id, reason);
+                });
                 break;
             }
         }
@@ -217,6 +239,7 @@ fn start_host(
 fn on_handshake_response(
     cx: &mut App,
     weak: &Weak<RefCell<RuntimeState>>,
+    instance_id: u64,
     application: &Application,
     descriptor: &RuntimePluginDescriptor,
     client: &ExtensionHostClient,
@@ -227,7 +250,7 @@ fn on_handshake_response(
     };
     let runtime = ExtensionHostRuntime { inner };
     let plugin_id = descriptor.id.as_str();
-    if !runtime.is_managed(plugin_id) {
+    if !runtime.is_current_instance(plugin_id, instance_id) {
         return;
     }
     let result = response.and_then(|value| {
@@ -239,7 +262,9 @@ fn on_handshake_response(
             let service = application.extension_hosts();
             match service.apply_contributions(application, descriptor, client, &result) {
                 Ok(applied) => {
-                    if let Some(host) = runtime.inner.borrow_mut().hosts.get_mut(plugin_id) {
+                    if let Some(host) = runtime.inner.borrow_mut().hosts.get_mut(plugin_id)
+                        && host.instance_id == instance_id
+                    {
                         host._applied = Some(applied);
                     }
                     let _ = application.logs().info(
@@ -249,6 +274,7 @@ fn on_handshake_response(
                             result.host_name, result.host_version
                         ),
                     );
+                    application.telemetry().record("extension_host.started");
                     crate::action::refresh_application_actions(cx);
                     publish(&runtime, cx);
                 }
@@ -266,6 +292,7 @@ fn on_handshake_response(
 fn on_host_closed(
     cx: &mut App,
     weak: &Weak<RefCell<RuntimeState>>,
+    instance_id: u64,
     plugin_id: &str,
     reason: String,
 ) {
@@ -273,7 +300,7 @@ fn on_host_closed(
         return;
     };
     let runtime = ExtensionHostRuntime { inner };
-    if !runtime.is_managed(plugin_id) {
+    if !runtime.is_current_instance(plugin_id, instance_id) {
         return;
     }
     let Some(application) = crate::kernel::application(cx).cloned() else {
@@ -301,6 +328,7 @@ fn fail_and_cleanup(
     let service = application.extension_hosts();
     let withdrawn = service.withdraw_contributions(application, plugin_id);
     service.mark_host_failed(plugin_id, reason.clone());
+    application.telemetry().record("extension_host.failed");
     let _ = application.logs().error_with_fields(
         "extension-host",
         "扩展宿主失败，贡献已撤回",
@@ -343,6 +371,7 @@ pub fn stop_host(cx: &mut App, plugin_id: &str) -> bool {
             "extension-host",
             format!("扩展宿主 {plugin_id} 已停止，贡献已撤回"),
         );
+        application.telemetry().record("extension_host.stopped");
     }
     crate::action::refresh_application_actions(cx);
     publish(&runtime, cx);
@@ -409,6 +438,7 @@ pub fn set_enabled(cx: &mut App, plugin_id: &str, enabled: bool) -> bool {
             "extension-host",
             format!("运行时插件 {plugin_id} 已禁用并持久化"),
         );
+        application.telemetry().record("extension_host.disabled");
         return true;
     }
     let disabled: BTreeSet<String> = application
@@ -450,6 +480,7 @@ pub fn set_enabled(cx: &mut App, plugin_id: &str, enabled: bool) -> bool {
                 "extension-host",
                 format!("运行时插件 {plugin_id} 已启用并持久化"),
             );
+            application.telemetry().record("extension_host.enabled");
             true
         }
         Err(error) => {

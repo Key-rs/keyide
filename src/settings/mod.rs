@@ -17,6 +17,7 @@ mod forms;
 mod icons;
 mod keymap;
 mod language_servers;
+mod operations_page;
 mod plugin_page;
 mod plugins_page;
 mod render;
