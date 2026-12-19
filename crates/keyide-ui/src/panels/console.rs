@@ -1,0 +1,185 @@
+//! 控制台通用面板（UIF-7 阶段 3p）：Run/Build 等控制台面板共用同一渲染实现，
+//! 数据由宿主通过 `ConsolePanelService` 注入（状态文本 + 输出行）。
+
+use std::sync::Arc;
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::{
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
+    TestSupportExt as _, Window, div,
+};
+use keyide_platform::execution::ConsoleLine;
+
+use crate::design::current_ide_theme;
+use crate::panels::{PanelDataSignal, PanelFacts, is_panel_visible, named_panel_service};
+
+/// 控制台面板快照（宿主投影）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConsolePanelSnapshot {
+    pub status: String,
+    pub running: bool,
+    pub lines: Vec<ConsoleLine>,
+}
+
+/// 控制台快照回调（宿主注入）。
+pub type ConsoleSnapshotFn = Arc<dyn Fn(&App) -> ConsolePanelSnapshot>;
+
+/// 控制台面板宿主服务。
+#[derive(Clone)]
+pub struct ConsolePanelService {
+    snapshot: ConsoleSnapshotFn,
+    signal: Entity<PanelDataSignal>,
+}
+
+impl ConsolePanelService {
+    pub fn new(
+        snapshot: impl Fn(&App) -> ConsolePanelSnapshot + 'static,
+        signal: Entity<PanelDataSignal>,
+    ) -> Self {
+        Self {
+            snapshot: Arc::new(snapshot),
+            signal,
+        }
+    }
+
+    pub fn snapshot(&self, cx: &App) -> ConsolePanelSnapshot {
+        (self.snapshot)(cx)
+    }
+
+    pub fn signal(&self) -> Entity<PanelDataSignal> {
+        self.signal.clone()
+    }
+}
+
+/// 通用控制台面板（Run/Build 等）。
+pub struct ConsolePanel {
+    facts: PanelFacts,
+    focus_handle: FocusHandle,
+    service: Option<ConsolePanelService>,
+    _observe: Option<Subscription>,
+}
+
+impl ConsolePanel {
+    pub fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
+        let service = named_panel_service::<ConsolePanelService>(cx, facts.name.0);
+        let observe = service.as_ref().map(|service| {
+            let signal = service.signal();
+            cx.observe(&signal, |_, _, cx| cx.notify())
+        });
+        Self {
+            facts,
+            focus_handle: cx.focus_handle(),
+            service,
+            _observe: observe,
+        }
+    }
+
+    fn status_snapshot(&self, cx: &App) -> ConsolePanelSnapshot {
+        self.service
+            .as_ref()
+            .map(|service| service.snapshot(cx))
+            .unwrap_or_default()
+    }
+}
+
+impl EventEmitter<PanelEvent> for ConsolePanel {}
+
+impl Focusable for ConsolePanel {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl BasePanel for ConsolePanel {
+    fn panel_name(&self) -> &'static str {
+        self.facts.name.0
+    }
+
+    fn visible(&self, cx: &App) -> bool {
+        is_panel_visible(cx, self.facts.name)
+    }
+
+    fn closable(&self, _: &App) -> bool {
+        self.facts.closable
+    }
+}
+
+impl Panel for ConsolePanel {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        SharedString::from(self.facts.title)
+    }
+
+    fn inner_padding(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Render for ConsolePanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(theme) = current_ide_theme(cx) else {
+            return div().size_full();
+        };
+        let tree = theme.active.tree.clone();
+        let font_size = theme.active.header.font_size;
+        let snapshot = self.status_snapshot(cx);
+        let total = snapshot.lines.len();
+        let start = total.saturating_sub(300);
+        let stderr_color = cx.theme().warning;
+        let (status_id, line_id) = match self.facts.name.0 {
+            "build" => ("build-status", "build-line"),
+            "run" => ("run-status", "run-line"),
+            _ => ("console-status", "console-line"),
+        };
+
+        let mut children: Vec<gpui_kit::AnyElement> = Vec::new();
+        children.push(
+            div()
+                .id((status_id, 0usize))
+                .test_support()
+                .h(tree.row_height)
+                .flex_none()
+                .px(tree.insets.left)
+                .flex()
+                .items_center()
+                .text_size(font_size)
+                .text_color(if snapshot.running {
+                    tree.foreground
+                } else {
+                    tree.path_foreground
+                })
+                .child(snapshot.status)
+                .into_any_element(),
+        );
+        for (index, line) in snapshot.lines.into_iter().enumerate().skip(start) {
+            let color = match line.stream {
+                keyide_platform::execution::OutputStream::Stdout => tree.foreground,
+                keyide_platform::execution::OutputStream::Stderr => stderr_color,
+                keyide_platform::execution::OutputStream::System => tree.path_foreground,
+            };
+            children.push(
+                div()
+                    .id((line_id, index))
+                    .test_support()
+                    .h(tree.row_height)
+                    .flex_none()
+                    .px(tree.insets.left)
+                    .flex()
+                    .items_center()
+                    .text_size(font_size)
+                    .text_color(color)
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .child(line.text)
+                    .into_any_element(),
+            );
+        }
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .pt(tree.insets.top)
+            .children(children)
+    }
+}

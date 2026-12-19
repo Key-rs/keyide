@@ -3,8 +3,10 @@
 //!
 //! 产品专属面板（构建/提交/目标/差异等）与具体像素渲染继续由产品包提供。
 
+pub mod console;
 pub mod terminal;
 
+pub use console::ConsolePanel;
 pub use terminal::TerminalPanel;
 
 use std::any::{Any, TypeId};
@@ -85,6 +87,12 @@ struct PanelServices(RefCell<HashMap<TypeId, Box<dyn Any>>>);
 
 impl Global for PanelServices {}
 
+type NamedServiceMap = HashMap<(&'static str, TypeId), Box<dyn Any>>;
+
+struct NamedPanelServices(RefCell<NamedServiceMap>);
+
+impl Global for NamedPanelServices {}
+
 /// 打开文件回调（产品注入）。
 pub type OpenFileCallback = std::rc::Rc<dyn Fn(&std::path::Path, &mut Window, &mut App)>;
 /// 信息通知回调（产品注入）。
@@ -133,6 +141,34 @@ pub fn panel_service<T: Clone + 'static>(cx: &App) -> Option<T> {
             .0
             .borrow()
             .get(&TypeId::of::<T>())
+            .and_then(|any| any.downcast_ref::<T>().cloned())
+    })
+}
+
+/// 注册按面板名区分的运行时服务（同类型可服务多块面板，如 build/run 控制台）。
+pub fn register_named_panel_service<T: Clone + 'static>(
+    cx: &mut App,
+    name: &'static str,
+    value: T,
+) {
+    if cx.try_global::<NamedPanelServices>().is_none() {
+        cx.set_global(NamedPanelServices(RefCell::new(HashMap::new())));
+    }
+    cx.update_global::<NamedPanelServices, _>(|services, _| {
+        services
+            .0
+            .borrow_mut()
+            .insert((name, TypeId::of::<T>()), Box::new(value));
+    });
+}
+
+/// 按面板名与类型读取运行时服务。
+pub fn named_panel_service<T: Clone + 'static>(cx: &App, name: &'static str) -> Option<T> {
+    cx.try_global::<NamedPanelServices>().and_then(|services| {
+        services
+            .0
+            .borrow()
+            .get(&(name, TypeId::of::<T>()))
             .and_then(|any| any.downcast_ref::<T>().cloned())
     })
 }

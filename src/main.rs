@@ -4,6 +4,7 @@ mod appearance;
 mod build_actions;
 mod build_runtime;
 mod chrome;
+mod console_services;
 mod debug;
 mod debug_actions;
 mod debug_log;
