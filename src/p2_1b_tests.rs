@@ -475,18 +475,18 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
     cx.read(|cx| {
         let commit = crate::plugin::PanelName("commit");
         let project = crate::plugin::PanelName("project");
-        assert!(!crate::dock::tool_windows::is_visible_in(
-            Some(&handle_a_layout),
+        assert!(!crate::dock::tool_windows::is_visible_for(
+            crate::workspace_runtime::layout_window_id(&handle_a_layout),
             cx,
             commit
         ));
-        assert!(crate::dock::tool_windows::is_visible_in(
-            Some(&handle_a_layout),
+        assert!(crate::dock::tool_windows::is_visible_for(
+            crate::workspace_runtime::layout_window_id(&handle_a_layout),
             cx,
             project
         ));
-        assert!(crate::dock::tool_windows::is_visible_in(
-            Some(&handle_b_layout),
+        assert!(crate::dock::tool_windows::is_visible_for(
+            crate::workspace_runtime::layout_window_id(&handle_b_layout),
             cx,
             project
         ));
@@ -505,22 +505,30 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
     cx.read(|cx| {
         let commit = crate::plugin::PanelName("commit");
         let project = crate::plugin::PanelName("project");
-        assert!(crate::dock::tool_windows::is_visible_in(
-            Some(&handle_a_layout),
+        assert!(crate::dock::tool_windows::is_visible_for(
+            crate::workspace_runtime::layout_window_id(&handle_a_layout),
             cx,
             commit
         ));
-        assert!(!crate::dock::tool_windows::is_visible_in(
-            Some(&handle_a_layout),
+        assert!(!crate::dock::tool_windows::is_visible_for(
+            crate::workspace_runtime::layout_window_id(&handle_a_layout),
             cx,
             project
         ));
         assert!(
-            !crate::dock::tool_windows::is_visible_in(Some(&handle_b_layout), cx, commit),
+            !crate::dock::tool_windows::is_visible_for(
+                crate::workspace_runtime::layout_window_id(&handle_b_layout),
+                cx,
+                commit
+            ),
             "A 显示 commit 不应改变 B 的工具窗口可见性"
         );
         assert!(
-            crate::dock::tool_windows::is_visible_in(Some(&handle_b_layout), cx, project),
+            crate::dock::tool_windows::is_visible_for(
+                crate::workspace_runtime::layout_window_id(&handle_b_layout),
+                cx,
+                project
+            ),
             "B 仍保持默认 project 可见"
         );
     });
@@ -559,8 +567,8 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
         assert_eq!(b_tabs[0].path(), shared);
         assert_eq!(b_tabs[0].document().text(), "from-A\n# shared\n");
         assert!(
-            crate::dock::tool_windows::is_visible_in(
-                Some(&handle_b_layout),
+            crate::dock::tool_windows::is_visible_for(
+                crate::workspace_runtime::layout_window_id(&handle_b_layout),
                 cx,
                 crate::plugin::PanelName("project")
             ),

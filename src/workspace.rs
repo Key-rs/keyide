@@ -102,6 +102,11 @@ impl Workspace {
         self.runtime.read(cx).application()
     }
 
+    /// 本窗口布局真源的显式键（`keyide_ui::tool_windows::dock`）。
+    pub(crate) fn layout_window_id(&self, cx: &App) -> keyide_platform::ui::host::HostWindowId {
+        crate::workspace_runtime::layout_window_id(&self.runtime.read(cx).handle)
+    }
+
     fn state_dir(&self, cx: &App) -> std::path::PathBuf {
         self.runtime.read(cx).project().state_dir().to_path_buf()
     }
@@ -219,8 +224,10 @@ impl Workspace {
                 crate::extension_host_runtime::shutdown_all(cx);
                 crate::window_sessions::persist(&application);
                 let state = dock_area.read(cx).dump(cx);
-                let handle = runtime.read(cx).handle.clone();
-                let layout = tool_windows::saved_snapshot_for(&handle, cx);
+                let layout = tool_windows::saved_snapshot_for(
+                    crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle),
+                    cx,
+                );
                 let config_dir = runtime.read(cx).project().state_dir().to_path_buf();
                 cx.background_executor().spawn(async move {
                     if let Err(err) = persistence::save_in(&config_dir, &state) {
@@ -338,7 +345,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let config_dir = state_dir;
-        let handle = runtime.read(cx).handle.clone();
+        let layout_window_id = crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle);
         let state = match persistence::load_in(&config_dir) {
             persistence::LoadOutcome::Missing => {
                 layout::apply_default(dock_area, content, window, cx);
@@ -370,13 +377,13 @@ impl Workspace {
         }
         let registry = Registry::global(cx).clone();
         if let Some(saved) = persistence::load_tool_window_layout_in(&config_dir) {
-            tool_windows::restore_layout_for(&handle, saved, &registry);
+            tool_windows::restore_layout_for(layout_window_id, saved, &registry, cx);
         } else {
             let entries = {
                 let area = dock_area.read(cx);
                 tool_windows::layout_from_area(&registry, area, cx)
             };
-            tool_windows::install_layout_for(&handle, entries);
+            tool_windows::install_layout_for(layout_window_id, entries, cx);
         }
     }
 
@@ -449,9 +456,9 @@ impl Workspace {
                 if let Some(window_id) = window_id {
                     crate::window_sessions::update_geometry(&application, window_id, window);
                 }
+                let layout_window_id = this.layout_window_id(cx);
                 let state = dock_area.read(cx).dump(cx);
-                let layout_handle = this.runtime.read(cx).handle.clone();
-                let layout = tool_windows::saved_snapshot_for(&layout_handle, cx);
+                let layout = tool_windows::saved_snapshot_for(layout_window_id, cx);
                 if this.last_saved.as_ref() == Some(&state)
                     && this.last_saved_layout.as_ref() == Some(&layout)
                 {

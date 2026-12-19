@@ -10,22 +10,26 @@ use gpui_kit::{App, Bounds, Entity, Global, Pixels, Point, Window, px};
 use crate::dock::layout;
 use crate::dock::tool_windows::{self, ToolWindowState};
 use crate::plugin::PanelName;
-use crate::workspace_runtime::WorkspaceHandle;
+use keyide_platform::ui::host::HostWindowId;
 
-fn current_handle(cx: &App) -> Option<WorkspaceHandle> {
-    crate::workspace_runtime::current_runtime(cx).map(|runtime| runtime.read(cx).handle.clone())
+fn current_layout_id(cx: &App) -> keyide_platform::ui::host::HostWindowId {
+    crate::workspace_runtime::current_runtime(cx)
+        .map(|runtime| crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle))
+        .unwrap_or_else(|| keyide_platform::ui::host::HostWindowId::new(0))
 }
 
 fn group_entries_with(
-    handle: Option<&WorkspaceHandle>,
+    handle: Option<keyide_platform::ui::host::HostWindowId>,
     cx: &App,
     anchor: DockPlacement,
     is_split: bool,
 ) -> Vec<ToolWindowState> {
-    match handle {
-        Some(handle) => tool_windows::group_entries_for(handle, cx, anchor, is_split),
-        None => tool_windows::group_entries(cx, anchor, is_split),
-    }
+    tool_windows::group_entries_for(
+        handle.unwrap_or_else(|| keyide_platform::ui::host::HostWindowId::new(0)),
+        cx,
+        anchor,
+        is_split,
+    )
 }
 
 mod geometry;
@@ -130,12 +134,12 @@ pub fn rail_drop_target(
     bounds: Bounds<Pixels>,
     position: Point<Pixels>,
 ) -> DropTarget {
-    let handle = current_handle(cx);
-    rail_drop_target_with(handle.as_ref(), cx, anchor, bounds, position)
+    let handle = Some(current_layout_id(cx));
+    rail_drop_target_with(handle, cx, anchor, bounds, position)
 }
 
 fn rail_drop_target_with(
-    handle: Option<&WorkspaceHandle>,
+    handle: Option<HostWindowId>,
     cx: &App,
     anchor: DockPlacement,
     bounds: Bounds<Pixels>,
@@ -170,8 +174,8 @@ pub fn pane_drop_target(
     } else {
         position.y >= bounds.origin.y + bounds.size.height / 2.0
     };
-    let handle = current_handle(cx);
-    let order = group_entries_with(handle.as_ref(), cx, anchor, is_split).len() as u32;
+    let handle = Some(current_layout_id(cx));
+    let order = group_entries_with(handle, cx, anchor, is_split).len() as u32;
     DropTarget {
         anchor,
         is_split,
@@ -182,7 +186,7 @@ pub fn pane_drop_target(
 /// 底部主组/split 组在竖条上各有固定分区（左竖条底部 = 主组，右竖条底部 = split 组），
 /// 落在这些分区时不再按上下两半决定 split，顺序仍按格子高度估算。
 fn fixed_rail_drop_target(
-    handle: Option<&WorkspaceHandle>,
+    handle: Option<HostWindowId>,
     cx: &App,
     anchor: DockPlacement,
     is_split: bool,
@@ -214,13 +218,13 @@ pub fn update_rail_section_feedback(
     bounds: Bounds<Pixels>,
     position: Point<Pixels>,
 ) -> Option<DropTarget> {
-    let handle = current_handle(cx);
-    update_rail_section_feedback_with(handle.as_ref(), cx, anchor, fixed_split, bounds, position)
+    let handle = Some(current_layout_id(cx));
+    update_rail_section_feedback_with(handle, cx, anchor, fixed_split, bounds, position)
 }
 
 /// 同上，但按指定窗口句柄的布局算拖拽落点。
 pub fn update_rail_section_feedback_for(
-    handle: Option<&WorkspaceHandle>,
+    handle: Option<HostWindowId>,
     cx: &mut App,
     anchor: DockPlacement,
     fixed_split: Option<bool>,
@@ -231,7 +235,7 @@ pub fn update_rail_section_feedback_for(
 }
 
 fn update_rail_section_feedback_with(
-    handle: Option<&WorkspaceHandle>,
+    handle: Option<HostWindowId>,
     cx: &mut App,
     anchor: DockPlacement,
     fixed_split: Option<bool>,
@@ -252,7 +256,7 @@ fn update_rail_section_feedback_with(
 /// 面板拖拽移动：只有指针真的落在该面板上才更新落点。`group_split` 是当前面板所在组
 /// 在 dock 树里的 split 身份（`None` 表示该侧只有一个组，按指针半区决定）。
 pub fn update_pane_feedback(
-    handle: Option<&WorkspaceHandle>,
+    handle: Option<HostWindowId>,
     cx: &mut App,
     anchor: DockPlacement,
     group_split: Option<bool>,
@@ -297,20 +301,15 @@ pub fn commit_move(
             target
         );
     }
-    let handle = crate::workspace_runtime::handle_for_window(window, cx);
-    let changed = match handle.as_ref() {
-        Some(handle) => tool_windows::move_tool_window_for(
-            handle,
-            name,
-            target.anchor,
-            target.order,
-            target.is_split,
-            cx,
-        ),
-        None => {
-            tool_windows::move_tool_window(name, target.anchor, target.order, target.is_split, cx)
-        }
-    };
+    let window_id = crate::workspace_runtime::host_window_id(window);
+    let changed = tool_windows::move_tool_window_for(
+        window_id,
+        name,
+        target.anchor,
+        target.order,
+        target.is_split,
+        cx,
+    );
     if !changed {
         return;
     }

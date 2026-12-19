@@ -2,6 +2,7 @@
 //! `ContentManager` / 布局 profile 服务 / Stripe/Pane/Header/DnD 模型。
 
 pub mod chrome;
+pub mod dock;
 pub mod layout;
 pub mod manager;
 pub mod registry;

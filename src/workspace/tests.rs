@@ -4,6 +4,14 @@ use super::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{TestAppContext, px, size};
 
+/// 测试查询当前窗口布局真源（显式解析活动运行时的 HostWindowId）。
+pub(super) fn panel_visible(cx: &gpui_kit::App, name: crate::plugin::PanelName) -> bool {
+    let window_id = crate::workspace_runtime::current_runtime(cx)
+        .map(|runtime| crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle))
+        .expect("测试需要已装配的窗口运行时");
+    crate::dock::tool_windows::is_visible_for(window_id, cx, name)
+}
+
 #[gpui_kit::test]
 fn the_workspace_enables_the_spanning_bottom_dock(cx: &mut TestAppContext) {
     let base = std::env::temp_dir().join(format!(
@@ -292,17 +300,34 @@ fn project_tree_rows_keep_fixed_height_when_structure_opens_or_closes(cx: &mut T
 #[gpui_kit::test]
 fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppContext) {
     use crate::dock::locator;
-    use crate::dock::tool_windows::is_visible;
     use crate::plugin::PanelName;
 
     let (handle, view, base) = open_fresh_workspace(cx, "split");
     cx.read(|cx| {
-        assert!(is_visible(cx, PanelName("project")));
-        assert!(is_visible(cx, PanelName("structure")));
-        assert!(is_visible(cx, PanelName("build")));
-        assert!(is_visible(cx, PanelName("targets")));
-        assert!(!is_visible(cx, PanelName("commit")));
-        assert!(!is_visible(cx, PanelName("database")));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("project")
+        ));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("structure")
+        ));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("build")
+        ));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("targets")
+        ));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("commit")
+        ));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("database")
+        ));
         let area = view.read(cx).dock_area.read(cx);
         assert!(locator::is_shown(area, PanelName("project"), cx));
         assert!(locator::is_shown(area, PanelName("structure"), cx));
@@ -326,9 +351,18 @@ fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppC
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(is_visible(cx, PanelName("commit")));
-        assert!(!is_visible(cx, PanelName("project")));
-        assert!(is_visible(cx, PanelName("structure")));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("commit")
+        ));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("project")
+        ));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("structure")
+        ));
         let area = view.read(cx).dock_area.read(cx);
         assert!(locator::is_shown(area, PanelName("commit"), cx));
         assert!(locator::is_shown(area, PanelName("structure"), cx));
@@ -345,9 +379,18 @@ fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppC
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(is_visible(cx, PanelName("project")));
-        assert!(!is_visible(cx, PanelName("commit")));
-        assert!(!is_visible(cx, PanelName("structure")));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("project")
+        ));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("commit")
+        ));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("structure")
+        ));
         let area = view.read(cx).dock_area.read(cx);
         assert!(locator::is_shown(area, PanelName("project"), cx));
         assert!(!locator::is_shown(area, PanelName("structure"), cx));
@@ -383,7 +426,6 @@ fn build_action_without_external_system_reports_notification(cx: &mut TestAppCon
 fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut TestAppContext) {
     use crate::dock::dnd::{DropTarget, commit_move};
     use crate::dock::locator;
-    use crate::dock::tool_windows::is_visible;
     use crate::plugin::PanelName;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -405,9 +447,18 @@ fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(is_visible(cx, PanelName("structure")));
-        assert!(is_visible(cx, PanelName("project")));
-        assert!(!is_visible(cx, PanelName("targets")));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("structure")
+        ));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("project")
+        ));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("targets")
+        ));
         let area = view.read(cx).dock_area.read(cx);
         assert!(locator::is_shown(area, PanelName("structure"), cx));
         assert!(!locator::is_shown(area, PanelName("targets"), cx));
@@ -421,9 +472,18 @@ fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(is_visible(cx, PanelName("structure")));
-        assert!(is_visible(cx, PanelName("project")));
-        assert!(is_visible(cx, PanelName("targets")));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("structure")
+        ));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("project")
+        ));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("targets")
+        ));
         let area = view.read(cx).dock_area.read(cx);
         assert!(locator::is_shown(area, PanelName("structure"), cx));
         assert!(locator::is_shown(area, PanelName("targets"), cx));

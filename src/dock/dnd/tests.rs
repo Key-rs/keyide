@@ -14,7 +14,7 @@ fn bounds() -> Bounds<Pixels> {
 fn rail_drop_halves_map_to_primary_and_split_groups(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
     let registry = crate::plugins::full_registry();
-    cx.update(|cx| tool_windows::install_default_layout(&registry, cx));
+    cx.update(|cx| tool_windows::install_default_layout_for(HostWindowId::new(0), &registry, cx));
     cx.read(|cx| {
         let top = rail_drop_target(
             cx,
@@ -44,7 +44,7 @@ fn rail_drop_halves_map_to_primary_and_split_groups(cx: &mut TestAppContext) {
 fn pane_drop_halves_follow_split_axis(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
     let registry = crate::plugins::full_registry();
-    cx.update(|cx| tool_windows::install_default_layout(&registry, cx));
+    cx.update(|cx| tool_windows::install_default_layout_for(HostWindowId::new(0), &registry, cx));
     cx.read(|cx| {
         let left_top = pane_drop_target(
             cx,
@@ -136,7 +136,7 @@ fn region_bounds_follow_existing_groups_or_split_single_group(cx: &mut TestAppCo
 fn drag_feedback_ignores_regions_not_under_the_pointer(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
     let registry = crate::plugins::full_registry();
-    cx.update(|cx| tool_windows::install_default_layout(&registry, cx));
+    cx.update(|cx| tool_windows::install_default_layout_for(HostWindowId::new(0), &registry, cx));
     let right_rail = Bounds::new(Point::new(px(1343.), px(40.)), size(px(41.), px(920.)));
     let left_target = DropTarget {
         anchor: DockPlacement::Left,

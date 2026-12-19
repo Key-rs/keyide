@@ -508,7 +508,13 @@ fn finish_install(cx: &mut App) {
     crate::dock::panels::install_factory_resolver(cx);
     crate::settings_entry_menu::install(cx);
     keyide_ui::panels::install_panel_visibility_provider(cx, |cx, name| {
-        crate::dock::tool_windows::is_visible(cx, name)
+        crate::workspace_runtime::current_runtime(cx).is_none_or(|runtime| {
+            crate::dock::tool_windows::is_visible_for(
+                crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle),
+                cx,
+                name,
+            )
+        })
     });
     keyide_ui::design::install_file_icon_provider(
         cx,
@@ -854,12 +860,11 @@ pub(crate) fn diagnostic_bundle(
     cx: &App,
 ) -> Option<keyide_platform::diagnostics::DiagnosticBundle> {
     let state = crate::kernel::try_state(cx)?;
-    let layout_entries = if let Some(runtime) = crate::workspace_runtime::current_runtime(cx) {
-        let handle = runtime.read(cx).handle.clone();
-        crate::dock::tool_windows::saved_snapshot_for(&handle, cx)
-    } else {
-        crate::dock::tool_windows::saved_snapshot(cx)
-    };
+    let layout_window_id = crate::workspace_runtime::current_runtime(cx)
+        .and_then(|runtime| runtime.read(cx).handle.host_window_id());
+    let layout_entries = layout_window_id
+        .map(|window_id| crate::dock::tool_windows::saved_snapshot_for(window_id, cx))
+        .unwrap_or_default();
     let disabled_runtime_plugins: std::collections::BTreeSet<String> = state
         .application
         .disabled_plugin_ids()

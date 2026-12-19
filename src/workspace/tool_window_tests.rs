@@ -7,7 +7,6 @@ use gpui_kit::{AppContext as _, TestAppContext};
 #[gpui_kit::test]
 fn rapid_repeated_tool_window_toggles_keep_working(cx: &mut TestAppContext) {
     use crate::dock::locator;
-    use crate::dock::tool_windows::is_visible;
     use crate::plugin::PanelName;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -35,7 +34,7 @@ fn rapid_repeated_tool_window_toggles_keep_working(cx: &mut TestAppContext) {
                 };
                 let shown_now = round % 2 == 1;
                 assert_eq!(
-                    is_visible(cx, name),
+                    crate::workspace::tests::panel_visible(cx, name),
                     shown_now,
                     "round {round} {} 可见性应在反复点击后保持交替",
                     name.0
@@ -64,7 +63,6 @@ fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
     cx: &mut TestAppContext,
 ) {
     use crate::dock::locator;
-    use crate::dock::tool_windows::is_visible;
     use crate::plugin::PanelName;
 
     let (handle, view, base) = open_fresh_workspace(cx, "hide-reveal-refresh");
@@ -119,7 +117,10 @@ fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
                 .is_dock_open(gpui_kit::component::dock::DockPlacement::Left),
             "左栏全部隐藏后应关闭 dock 让中间区域填满"
         );
-        assert!(!is_visible(cx, PanelName("project")));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("project")
+        ));
     });
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -160,7 +161,10 @@ fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
     cx.read(|cx| {
         let area = view.read(cx).dock_area.read(cx);
         assert!(area.is_dock_open(gpui_kit::component::dock::DockPlacement::Left));
-        assert!(is_visible(cx, PanelName("project")));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("project")
+        ));
         assert!(locator::is_shown(area, PanelName("project"), cx));
     });
     let left_restored = content_bounds(cx);
@@ -201,7 +205,6 @@ fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
 fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestAppContext) {
     use crate::dock::dnd::{DropTarget, commit_move};
     use crate::dock::locator;
-    use crate::dock::tool_windows::is_visible;
     use crate::plugin::PanelName;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -252,7 +255,10 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
             "重建停靠区应按名字复用原面板实体"
         );
         assert!(locator::is_shown(area, PanelName("project"), cx));
-        assert!(is_visible(cx, PanelName("build")));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("build")
+        ));
     });
     // 拖拽后竖条动作仍必须能派发：旧实现焦点句柄被销毁后这里会被静默丢弃。
     cx.update_window(handle, |_, window, cx| {
@@ -265,7 +271,10 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
     .unwrap();
     cx.read(|cx| {
         let area = area.read(cx);
-        assert!(!is_visible(cx, PanelName("build")));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("build")
+        ));
         assert!(!area.is_dock_open(DockPlacement::Bottom));
     });
 
@@ -325,7 +334,6 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
 fn drag_onto_a_focused_group_refocuses_when_the_focused_panel_hides(cx: &mut TestAppContext) {
     use crate::dock::dnd::{DropTarget, commit_move};
     use crate::dock::locator;
-    use crate::dock::tool_windows::is_visible;
     use crate::plugin::PanelName;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -366,8 +374,14 @@ fn drag_onto_a_focused_group_refocuses_when_the_focused_panel_hides(cx: &mut Tes
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!is_visible(cx, PanelName("targets")));
-        assert!(is_visible(cx, PanelName("structure")));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("targets")
+        ));
+        assert!(crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("structure")
+        ));
     });
     cx.update_window(handle, |_, window, cx| {
         window.dispatch_action(
@@ -378,7 +392,10 @@ fn drag_onto_a_focused_group_refocuses_when_the_focused_panel_hides(cx: &mut Tes
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!is_visible(cx, PanelName("build")));
+        assert!(!crate::workspace::tests::panel_visible(
+            cx,
+            PanelName("build")
+        ));
         assert!(
             !view
                 .read(cx)

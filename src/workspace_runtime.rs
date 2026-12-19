@@ -18,11 +18,11 @@ use gpui_kit::{
     WindowId as GpuiWindowId,
 };
 use keyide_platform::application::{Application, Project};
+use keyide_platform::ui::host::HostWindowId;
 use keyide_platform::window_sessions::{WindowId, WindowSession};
 
 use crate::build_runtime::BuildRuntime;
 use crate::debug::DebugRuntime;
-use crate::dock::tool_windows::ToolWindowState;
 use crate::editor_session::EditorSession;
 use crate::file_tree::FileTreeState;
 use crate::index_runtime::IndexRuntime;
@@ -40,8 +40,8 @@ struct WorkspaceHandleInner {
     application: Application,
     project: RefCell<Project>,
     window_id: RefCell<Option<WindowId>>,
-    /// 本窗口工具窗口布局状态（可见性/分组/顺序）；未安装前为 `None`（按默认/兼容规则）。
-    tool_layout: RefCell<Option<Vec<ToolWindowState>>>,
+    /// 本窗口在停靠布局真源（`keyide_ui::tool_windows::dock`）里的显式窗口标识。
+    host_window_id: RefCell<Option<HostWindowId>>,
 }
 
 /// 窗口运行时上下文句柄：同一窗口内的会话实体/面板共享，切换工程时原地更新 Project。
@@ -57,7 +57,7 @@ impl WorkspaceHandle {
                 application,
                 project: RefCell::new(project),
                 window_id: RefCell::new(None),
-                tool_layout: RefCell::new(None),
+                host_window_id: RefCell::new(None),
             }),
         }
     }
@@ -82,12 +82,12 @@ impl WorkspaceHandle {
         *self.inner.project.borrow_mut() = project;
     }
 
-    pub fn tool_layout(&self) -> Option<Vec<ToolWindowState>> {
-        self.inner.tool_layout.borrow().clone()
+    pub fn set_host_window_id(&self, host_window_id: HostWindowId) {
+        *self.inner.host_window_id.borrow_mut() = Some(host_window_id);
     }
 
-    pub fn set_tool_layout(&self, entries: Vec<ToolWindowState>) {
-        *self.inner.tool_layout.borrow_mut() = Some(entries);
+    pub fn host_window_id(&self) -> Option<HostWindowId> {
+        *self.inner.host_window_id.borrow()
     }
 }
 
@@ -336,9 +336,24 @@ pub fn runtime_for_window(window: &gpui_kit::Window, cx: &App) -> Option<Entity<
     runtime_for_handle(window.window_handle(), cx)
 }
 
+/// 当前 gpui 窗口在停靠布局真源中的显式窗口标识。
+pub fn host_window_id(window: &gpui_kit::Window) -> HostWindowId {
+    HostWindowId::new(window.window_handle().window_id().as_u64())
+}
+
+/// 窗口运行时的停靠布局键；未绑定窗口句柄的无头夹具落到显式的 0 号槽。
+pub fn layout_window_id(handle: &WorkspaceHandle) -> HostWindowId {
+    handle
+        .host_window_id()
+        .unwrap_or_else(|| HostWindowId::new(0))
+}
+
 /// 当前窗口对应运行时的共享上下文句柄（面板/竖条读取本窗口布局与会话实体）。
+#[allow(dead_code)]
 pub fn handle_for_window(window: &gpui_kit::Window, cx: &App) -> Option<WorkspaceHandle> {
-    runtime_for_window(window, cx).map(|runtime| runtime.read(cx).handle.clone())
+    let handle = runtime_for_window(window, cx).map(|runtime| runtime.read(cx).handle.clone())?;
+    handle.set_host_window_id(host_window_id(window));
+    Some(handle)
 }
 
 /// 当前活动运行时的共享上下文句柄；无运行时映射时从兼容内核全局兜底。
@@ -364,8 +379,19 @@ fn is_runtime_bound(cx: &App, runtime: &Entity<WorkspaceRuntime>) -> bool {
 /// 否则基于当前工程创建新的独立运行时（同工程多窗口共享 Project 文档）。
 pub fn acquire_runtime_for_window(
     cx: &mut App,
-    _window: &gpui_kit::Window,
+    window: &gpui_kit::Window,
 ) -> Entity<WorkspaceRuntime> {
+    let acquired = acquire_runtime_inner(cx);
+    acquired
+        .read(cx)
+        .handle
+        .set_host_window_id(HostWindowId::new(
+            window.window_handle().window_id().as_u64(),
+        ));
+    acquired
+}
+
+fn acquire_runtime_inner(cx: &mut App) -> Entity<WorkspaceRuntime> {
     if let Some(runtime) = take_pending_runtime(cx) {
         return runtime;
     }
@@ -449,6 +475,10 @@ fn handle_window_closed(cx: &mut App, window_id: GpuiWindowId) {
 
 /// 登记窗口 -> 运行时映射并设为当前活动运行时（镜像兼容全局与窗口活动会话）。
 pub fn register_window(cx: &mut App, window: AnyWindowHandle, runtime: &Entity<WorkspaceRuntime>) {
+    runtime
+        .read(cx)
+        .handle
+        .set_host_window_id(HostWindowId::new(window.window_id().as_u64()));
     update_runtime_map(cx, |map| {
         map.by_window.insert(window, runtime.clone());
         map.primary = Some(runtime.clone());
