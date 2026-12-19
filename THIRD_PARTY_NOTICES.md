@@ -9,10 +9,10 @@ The following query files are derived from the `nvim-treesitter` project
 (https://github.com/nvim-treesitter/nvim-treesitter), licensed under the
 Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
 
-- `src/language/psi/queries/rust.locals.scm` — derived from
-  `queries/rust/locals.scm`.
-- `src/language/psi/queries/c.locals.scm` — derived from `queries/c/locals.scm`.
-- `src/language/psi/queries/cpp.locals.scm` — derived from `queries/cpp/locals.scm`.
+- `crates/keyide-language-pack-core/src/psi/queries/rust.locals.scm` — derived from
+  `queries/rust/locals.scm` (moved from `src/language/psi/queries/` in F-9).
+- `crates/keyide-language-pack-core/src/psi/queries/c.locals.scm` — derived from `queries/c/locals.scm`.
+- `crates/keyide-language-pack-core/src/psi/queries/cpp.locals.scm` — derived from `queries/cpp/locals.scm`.
 
 Copyright nvim-treesitter contributors. Local modifications: SPDX license header and
 attribution comments; the C++ query is concatenated with the C query by the PSI
@@ -50,6 +50,22 @@ license texts are distributed with their crates.
   implement host-service DTO/traits/globals following IntelliJ Platform's
   Application/Project/Window/DataContext service-boundary model; no JVM source
   file was copied verbatim in F-1. Future adapted files will be listed here.
+
+## UI foundation slices (F-9, 2026-12-20)
+
+F-9 moved the existing keyide Tree-sitter/PSI/Markdown language pack and
+gpui-kit LSP provider seam into the independent `keyide-language-pack-core`
+crate without copying new third-party source. It uses the same Apache-2.0
+`nvim-treesitter` locals queries listed above (now under
+`crates/keyide-language-pack-core/src/psi/queries/`) and depends on the
+already-declared `tree-sitter`, `tree-sitter-rust`, `tree-sitter-c`,
+`tree-sitter-cpp` (MIT), `lsp-types` (MIT/Apache-2.0) and `anyhow`
+(MIT/Apache-2.0) crates; `lsp-types`/`anyhow` are only used at the
+gpui-kit provider seam, and the test-only dev-dependency uses the existing
+local `gpui-kit` path crate for `#[gpui_kit::test]`. IntelliJ Community
+(Apache-2.0) ParserDefinition/PSI/FileViewProvider/StubIndex concepts remain
+the architecture reference for the platform PSI core and the moved
+providers; no JVM source was copied.
 
 ## UI foundation slices (F-8.2, 2026-12-20)
 

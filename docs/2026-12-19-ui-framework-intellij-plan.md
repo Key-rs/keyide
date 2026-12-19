@@ -1143,6 +1143,13 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 331 + 平台 422（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 150 = 981 passed**（5 ignored，0 failed）；新增窗口注册表 2、确认回调 2、删除门禁 1；`debug_log` 3 随迁平台；多窗口恢复/最小产品/运行时插件/E2E 测试保持。
 - 下片入口：F-9 语言基础设施与语言包边界拆分；F-10 产品占位与最终根收口；阶段 B 总账 `docs/2026-12-20-idea-community-ui-parity-ledger.md`（`IDEA-THM-04` → `IDEA-SHELL-01`）。
 
+#### 2026-12-20 UI 地基 F-9：语言基础设施分层与独立核心语言包（完成，`4ee58a7`）
+
+- 新增独立 crate `crates/keyide-language-pack-core`：`syntax/`（Tree-sitter Rust/C/C++ grammar/query/折叠/大纲）、`psi.rs`（PSI arena/符号/语法诊断 + `SyntaxSnapshot` 兼容桥 + Stub/LightStubBuilder + locals 查询）、`markdown_psi.rs`（围栏注入/标题大纲/折叠）、`providers.rs`（gpui-kit LSP provider seam，经 `keyide_ui::kit` 使用 gpui-kit）；`contribution_batch`/`install_contributions`/`install_registries` 接收 `keyide-product-idea::language_pack` 注入的文件类型/语言描述，owner `core` 可回滚/重装。
+- `keyide_ui::language` 承接语言/文件类型注册表查询、`descriptor_for_path`、`initial_snapshot` 与位置换算重导出；根 `src/language/{psi,markdown_psi,providers,edits}.rs`、`src/language/syntax/`、`src/language/psi/queries/` 删除，`src/language/{mod,highlighter,router,runtime}.rs` 与 `src/language_pack.rs` 纳入薄出口；根 Cargo 移除 tree-sitter/lsp-types/anyhow/futures。
+- 验证：全量门禁全绿；**根包 311 + `keyide-language-pack-core` 21 + 平台 423（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 150 = 983 passed**（5 ignored，0 failed）；新增核心语言包回滚/装配 1 项与平台语言包核心边界门禁 1 项；既有 PSI/PSI-2/PSI-3/PSI-4/语法/provider/索引/重命名/诊断测试随迁移保留。
+- 下片入口：F-10 产品占位（Database/Python/Rust）与最终根收口；阶段 B 总账 `IDEA-THM-04` → `IDEA-SHELL-01`。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
