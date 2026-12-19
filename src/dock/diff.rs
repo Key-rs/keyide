@@ -59,6 +59,7 @@ pub struct DiffPanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
     runtime: Option<Entity<VcsRuntime>>,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     mode: DiffViewMode,
     highlight_words: bool,
     ignore_whitespace: bool,
@@ -73,10 +74,12 @@ pub struct DiffPanel {
 impl DiffPanel {
     pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         let runtime = crate::workspace_session::vcs(cx);
+        let handle = crate::workspace_runtime::current_handle(cx);
         let mut panel = Self {
             facts,
             focus_handle: cx.focus_handle(),
             runtime: runtime.clone(),
+            handle,
             mode: DiffViewMode::SideBySide,
             highlight_words: true,
             ignore_whitespace: false,
@@ -600,7 +603,7 @@ impl BasePanel for DiffPanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {

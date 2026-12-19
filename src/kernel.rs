@@ -20,6 +20,7 @@ pub fn install(cx: &mut App, application: Application, project: Project) {
 }
 
 /// 切换当前工程：替换全局 `project` 并释放旧工程作用域（服务/总线/任务清理回调）。
+#[allow(dead_code)] // 兼容单窗口全局入口；多窗口切换走 WorkspaceRuntime::bind_project
 pub fn replace_project(cx: &mut App, project: Project) {
     use gpui_kit::BorrowAppContext as _;
     cx.update_global::<KernelState, _>(|state, _| {

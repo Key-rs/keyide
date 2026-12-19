@@ -18,6 +18,7 @@ use crate::terminal_runtime::TerminalRuntime;
 use crate::test_runtime::TestRuntime;
 use crate::vcs::VcsRuntime;
 
+#[derive(Clone)]
 pub struct WorkspaceSession {
     pub editor: Entity<EditorSession>,
     pub tree: Entity<FileTreeState>,
@@ -50,6 +51,7 @@ pub fn tree(cx: &App) -> Option<Entity<FileTreeState>> {
         .map(|session| session.tree.clone())
 }
 
+#[allow(dead_code)] // 测试/诊断读取入口
 pub fn index(cx: &App) -> Option<Entity<IndexRuntime>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.index.clone())
@@ -95,6 +97,7 @@ pub fn terminal(cx: &App) -> Option<Entity<TerminalRuntime>> {
         .map(|session| session.terminal.clone())
 }
 
+#[allow(dead_code)] // 测试/诊断读取入口
 pub fn task_status(cx: &App) -> Option<Entity<TaskStatusRuntime>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.task_status.clone())

@@ -107,9 +107,32 @@ pub struct Workspace {
     dialog_runtime: Entity<keyide_ui::dialogs::DialogRuntime>,
     /// 平台窗口会话 id（INF-P2.1a）：绑定工程/几何并随重启恢复。
     window_session_id: Option<keyide_platform::window_sessions::WindowId>,
+    /// 本窗口独立工作区运行时（INF-P2.1b）：工程/会话实体/窗口会话均按窗口隔离。
+    runtime: Entity<crate::workspace_runtime::WorkspaceRuntime>,
 }
 
 impl Workspace {
+    /// 本窗口独立工作区运行时（测试/多窗口诊断入口查询）。
+    #[cfg(test)]
+    pub(crate) fn runtime_entity(&self) -> Entity<crate::workspace_runtime::WorkspaceRuntime> {
+        self.runtime.clone()
+    }
+
+    fn project(&self, cx: &App) -> Option<keyide_platform::Project> {
+        Some(self.runtime.read(cx).project())
+    }
+
+    fn session(&self, cx: &App) -> crate::workspace_session::WorkspaceSession {
+        self.runtime.read(cx).session.clone()
+    }
+
+    fn application(&self, cx: &App) -> keyide_platform::Application {
+        self.runtime.read(cx).application()
+    }
+
+    fn state_dir(&self, cx: &App) -> std::path::PathBuf {
+        self.runtime.read(cx).project().state_dir().to_path_buf()
+    }
     fn remembered_gradient(&mut self, bar: &crate::theme::TitleBar) -> Arc<Image> {
         let cache_hit = self.gradient_cache.as_ref().filter(|cache| {
             cache.background == bar.background
@@ -142,14 +165,31 @@ impl Workspace {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        let window_session = crate::window_sessions::attach_window(window, cx);
+        let runtime = crate::workspace_runtime::acquire_runtime_for_window(cx, window);
+        let window_handle = window.window_handle();
+        crate::workspace_runtime::register_window(cx, window_handle, &runtime);
+        let window_session = crate::window_sessions::attach_window(window, &runtime, cx);
         let window_session_id = window_session.as_ref().map(|binding| binding.window_id);
         let restored_geometry = window_session
             .as_ref()
             .and_then(|binding| binding.restored_geometry);
-        cx.observe_window_bounds(window, move |_, window, cx| {
-            if let Some(window_id) = window_session_id {
-                crate::window_sessions::update_geometry(window_id, window, cx);
+        let application = runtime.read(cx).application();
+        let session = runtime.read(cx).session.clone();
+        cx.observe_window_bounds(window, {
+            let application = application.clone();
+            move |_, window, _cx| {
+                if let Some(window_id) = window_session_id {
+                    crate::window_sessions::update_geometry(&application, window_id, window);
+                }
+            }
+        })
+        .detach();
+        cx.observe_window_activation(window, {
+            let runtime = runtime.clone();
+            move |_, window, cx| {
+                if window.is_window_active() {
+                    crate::workspace_runtime::activate_window_runtime(cx, window_handle, &runtime);
+                }
             }
         })
         .detach();
@@ -207,11 +247,14 @@ impl Workspace {
 
         cx.on_app_quit({
             let dock_area = dock_area.clone();
+            let runtime = runtime.clone();
             move |_, cx| {
-                crate::window_sessions::persist(cx);
+                let application = runtime.read(cx).application();
+                crate::window_sessions::persist(&application);
                 let state = dock_area.read(cx).dump(cx);
-                let layout = tool_windows::saved_snapshot(cx);
-                let config_dir = Self::state_dir(cx);
+                let handle = runtime.read(cx).handle.clone();
+                let layout = tool_windows::saved_snapshot_for(&handle, cx);
+                let config_dir = runtime.read(cx).project().state_dir().to_path_buf();
                 cx.background_executor().spawn(async move {
                     if let Err(err) = persistence::save_in(&config_dir, &state) {
                         crate::debug_log::error(format!("退出前保存布局失败: {err}"));
@@ -238,8 +281,9 @@ impl Workspace {
         // 原生窗口标题按已安装产品显示名（标题栏本身是自绘的，品牌由 ProductState 注入）。
         window.set_window_title(crate::product::current(cx).display_name);
 
-        Self::install_layout(&dock_area, content, window, cx);
-        Self::restore_project_session(window, cx);
+        let state_dir = runtime.read(cx).project().state_dir().to_path_buf();
+        Self::install_layout(&dock_area, content, state_dir, &runtime, window, cx);
+        Self::restore_project_session(&runtime, window, cx);
         // 装载布局时停靠区可能已经把焦点交给某块面板；只有窗口空着才补上根焦点。
         if window.focused(cx).is_none() {
             window.focus(&focus_handle, cx);
@@ -260,26 +304,17 @@ impl Workspace {
         cx.observe(&settings_entry_menu, |_, _, cx| cx.notify())
             .detach();
         // 状态栏左侧读活动文件/VCS 分支：这两个运行时变化时重画根视图。
-        if let Some(editor) = crate::workspace_session::editor(cx) {
-            cx.observe(&editor, |_, _, cx| cx.notify()).detach();
-        }
-        if let Some(vcs) = crate::workspace_session::vcs(cx) {
-            cx.observe(&vcs, |_, _, cx| cx.notify()).detach();
-        }
+        cx.observe(&session.editor, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session.vcs, |_, _, cx| cx.notify()).detach();
         // 标题栏运行态按钮跟随 RunRuntime 状态刷新。
-        if let Some(run) = crate::workspace_session::run(cx) {
-            cx.observe(&run, |_, _, cx| cx.notify()).detach();
-        }
+        cx.observe(&session.run, |_, _, cx| cx.notify()).detach();
         // 状态栏任务区跟随 TaskStatusRuntime 刷新。
-        if let Some(tasks) = crate::workspace_session::task_status(cx) {
-            cx.observe(&tasks, |_, _, cx| cx.notify()).detach();
-        }
+        cx.observe(&session.task_status, |_, _, cx| cx.notify())
+            .detach();
 
         // 命令面板只建不渲染：`Palette::open` 时才作为对话框内容挂上来。
         let palette = cx.new(|cx| palette::Palette::new(window, cx));
-        let dialog_service = crate::kernel::application(cx)
-            .map(|application| (*application.dialogs()).clone())
-            .unwrap_or_default();
+        let dialog_service = (*application.dialogs()).clone();
         let dialog_runtime = cx.new(|cx| {
             keyide_ui::dialogs::DialogRuntime::new(
                 dialog_service,
@@ -302,33 +337,26 @@ impl Workspace {
             _save_task: None,
             dialog_runtime,
             window_session_id,
+            runtime,
         }
-    }
-
-    fn config_dir(cx: &App) -> std::path::PathBuf {
-        crate::kernel::application(cx)
-            .map(|application| application.config_dir().to_path_buf())
-            .unwrap_or_else(keyide_platform::paths::config_dir)
-    }
-
-    /// 工程会话状态目录：有工程时用 `config/projects/<project-id>`；无内核时退回应用配置根。
-    fn state_dir(cx: &App) -> std::path::PathBuf {
-        crate::kernel::project(cx)
-            .map(|project| project.state_dir().to_path_buf())
-            .unwrap_or_else(|| Self::config_dir(cx))
     }
 
     /// 从当前工程会话恢复文件树选中项与编辑器标签/最近文件。
-    fn restore_project_session(window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = crate::kernel::project(cx).cloned() else {
-            return;
+    fn restore_project_session(
+        runtime: &Entity<crate::workspace_runtime::WorkspaceRuntime>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (project, session) = {
+            let runtime = runtime.read(cx);
+            (runtime.project(), runtime.session.clone())
         };
-        if let Some(tree) = crate::workspace_session::tree(cx) {
-            tree.update(cx, |tree, cx| tree.restore_session(&project, cx));
-        }
-        if let Some(editor) = crate::workspace_session::editor(cx) {
-            editor.update(cx, |editor, cx| editor.restore_session(window, cx));
-        }
+        session
+            .tree
+            .update(cx, |tree, cx| tree.restore_session(&project, cx));
+        session
+            .editor
+            .update(cx, |editor, cx| editor.restore_session(window, cx));
     }
 
     /// 有存档就用存档，没有或坏了就退回默认布局，两种降级都要让用户看见。
@@ -337,10 +365,13 @@ impl Workspace {
     fn install_layout(
         dock_area: &Entity<DockArea>,
         content: Size<Pixels>,
+        state_dir: std::path::PathBuf,
+        runtime: &Entity<crate::workspace_runtime::WorkspaceRuntime>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let config_dir = Self::state_dir(cx);
+        let config_dir = state_dir;
+        let handle = runtime.read(cx).handle.clone();
         let state = match persistence::load_in(&config_dir) {
             persistence::LoadOutcome::Missing => {
                 layout::apply_default(dock_area, content, window, cx);
@@ -372,13 +403,13 @@ impl Workspace {
         }
         let registry = Registry::global(cx).clone();
         if let Some(saved) = persistence::load_tool_window_layout_in(&config_dir) {
-            tool_windows::restore_layout(saved, &registry, cx);
+            tool_windows::restore_layout_for(&handle, saved, &registry);
         } else {
             let entries = {
                 let area = dock_area.read(cx);
                 tool_windows::layout_from_area(&registry, area, cx)
             };
-            tool_windows::install_layout(entries, cx);
+            tool_windows::install_layout_for(&handle, entries);
         }
     }
 
@@ -446,7 +477,8 @@ impl Workspace {
         }
         let decision = {
             let area = self.dock_area.read(cx);
-            let shown = locator::is_shown(area, name, cx);
+            let handle = self.runtime.read(cx).handle.clone();
+            let shown = locator::is_shown_for(area, name, Some(&handle), cx);
             crate::debug_log!(
                 "FocusToolWindow name={} shown={} focused={:?}",
                 name.0,
@@ -576,13 +608,13 @@ impl Workspace {
     fn on_invoke_plugin_action(
         &mut self,
         action: &InvokePluginAction,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = ActionId::new(action.0.clone());
         let command = ActionRegistry::global(cx).plugin_command(&id);
         if let Some(command) = command {
-            let mut context = ActionContext::new(cx);
+            let mut context = ActionContext::for_window(window, cx);
             command.execute(&mut context);
         }
     }
@@ -604,9 +636,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(editor) = crate::workspace_session::editor(cx) else {
-            return;
-        };
+        let editor = self.session(cx).editor;
         editor.update(cx, |session, cx| {
             session.begin_rename(window, cx);
         });
@@ -619,9 +649,7 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(editor) = crate::workspace_session::editor(cx) else {
-            return;
-        };
+        let editor = self.session(cx).editor;
         editor.update(cx, |session, cx| session.request_signature_help(cx));
     }
 
@@ -632,9 +660,7 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(editor) = crate::workspace_session::editor(cx) else {
-            return;
-        };
+        let editor = self.session(cx).editor;
         editor.update(cx, |session, cx| session.request_document_highlights(cx));
     }
 
@@ -645,10 +671,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let has_dirty = crate::workspace_session::editor(cx)
-            .map(|editor| editor.read(cx).has_dirty())
-            .unwrap_or(false)
-            || crate::kernel::project(cx)
+        let session = self.session(cx);
+        let has_dirty = session.editor.read(cx).has_dirty()
+            || self
+                .project(cx)
                 .is_some_and(|project| project.documents().has_unsaved_changes());
         if has_dirty {
             crate::notifications::warning(
@@ -693,13 +719,13 @@ impl Workspace {
 
     /// `文件 → 全部保存(S)` / `Ctrl+S`：把所有脏文档写回磁盘，失败逐条通知。
     fn on_save_all(&mut self, _: &SaveAllAction, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone()) else {
+        let Some(vfs) = self.project(cx).map(|project| project.vfs().clone()) else {
             return;
         };
-        let Some(editor) = crate::workspace_session::editor(cx) else {
-            return;
-        };
-        let results = editor.update(cx, |session, cx| session.save_all(&vfs, cx));
+        let session = self.session(cx);
+        let results = session
+            .editor
+            .update(cx, |session, cx| session.save_all(&vfs, cx));
         let saved_any = results.iter().any(Result::is_ok);
         let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
         if !failures.is_empty() {
@@ -710,16 +736,19 @@ impl Workspace {
                 format!("保存失败：{}", failures.join("；")),
             );
         }
-        if saved_any && let Some(vcs) = crate::workspace_session::vcs(cx) {
-            vcs.update(cx, |vcs, cx| vcs.refresh(cx));
+        if saved_any {
+            session.vcs.update(cx, |vcs, cx| vcs.refresh(cx));
         }
     }
 
-    /// 切换到新文件夹工程：建 Project、替换内核全局、旧工程 dispose、持久化 last-folder、重置会话。
-    fn switch_folder(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(application) = crate::kernel::application(cx).cloned() else {
-            return;
-        };
+    /// 切换到新文件夹工程：建 Project、更新本窗口运行时、按需释放旧工程、持久化 last-folder、重置会话。
+    pub(crate) fn switch_folder(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let application = self.application(cx);
         let project = match application.open_folder(path) {
             Ok(project) => project,
             Err(err) => {
@@ -735,67 +764,27 @@ impl Workspace {
         let Some(root) = project.root().map(Path::to_path_buf) else {
             return;
         };
-        if let Some(editor) = crate::workspace_session::editor(cx) {
-            editor.update(cx, |editor, cx| {
-                editor.save_session(cx);
-                editor.clear(cx);
-            });
+        let old_project = self.project(cx);
+        self.runtime.update(cx, |runtime, cx| {
+            runtime.bind_project(Some(root.clone()), project.clone(), cx);
+        });
+        if crate::workspace_runtime::is_primary(cx, &self.runtime) {
+            crate::workspace_runtime::install_compat(cx, &self.runtime);
         }
-        crate::kernel::replace_project(cx, project.clone());
-        crate::window_sessions::rebind_project(self.window_session_id, window, cx);
+        if let Some(old_project) = old_project.as_ref() {
+            crate::workspace_runtime::dispose_project_if_unused(cx, old_project, &self.runtime);
+        }
+        crate::window_sessions::rebind_project(
+            self.window_session_id,
+            &application,
+            &project,
+            window,
+        );
         crate::app::remember_last_folder(&application, &root);
-        if let Some(language) = crate::workspace_session::language(cx) {
-            language.update(cx, |runtime, cx| {
-                runtime.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(index) = crate::workspace_session::index(cx) {
-            index.update(cx, |index, cx| {
-                index.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(tree) = crate::workspace_session::tree(cx) {
-            tree.update(cx, |tree, cx| tree.open_folder(&root, &project, cx));
-        }
-        if let Some(import) = crate::workspace_session::import(cx) {
-            import.update(cx, |import, cx| {
-                import.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(build) = crate::workspace_session::build(cx) {
-            build.update(cx, |build, cx| {
-                build.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(run) = crate::workspace_session::run(cx) {
-            run.update(cx, |run, cx| {
-                run.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(debug) = crate::workspace_session::debug(cx) {
-            debug.update(cx, |debug, cx| {
-                debug.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(vcs) = crate::workspace_session::vcs(cx) {
-            vcs.update(cx, |vcs, cx| {
-                vcs.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(tests) = crate::workspace_session::tests(cx) {
-            tests.update(cx, |tests, cx| {
-                tests.open_project(Some(root.clone()), &project, cx);
-            });
-        }
-        if let Some(terminal) = crate::workspace_session::terminal(cx) {
-            terminal.update(cx, |terminal, cx| {
-                terminal.open_project(Some(root.clone()), cx);
-            });
-        }
         // 旧标签清空后焦点可能落在已丢弃的编辑器上；先把焦点收回工作区根，
         // 再由会话恢复决定是否聚焦新工程的标签。
         window.focus(&self.focus_handle, cx);
-        Self::restore_project_session(window, cx);
+        Self::restore_project_session(&self.runtime, window, cx);
         crate::action::state::bump(cx);
         cx.notify();
     }
@@ -807,8 +796,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let error = crate::workspace_session::run(cx)
-            .and_then(|run| run.update(cx, |run, cx| run.start_active(cx).err()));
+        let error = self
+            .session(cx)
+            .run
+            .update(cx, |run, cx| run.start_active(cx).err());
         if let Some(error) = error {
             crate::notifications::warning(
                 window,
@@ -824,20 +815,17 @@ impl Workspace {
     }
 
     fn on_stop_run(&mut self, _: &StopActiveRunAction, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(run) = crate::workspace_session::run(cx) {
-            run.update(cx, |run, cx| run.stop(cx));
-        }
-        if let Some(tests) = crate::workspace_session::tests(cx) {
-            tests.update(cx, |tests, cx| tests.cancel(cx));
-        }
+        let session = self.session(cx);
+        session.run.update(cx, |run, cx| run.stop(cx));
+        session.tests.update(cx, |tests, cx| tests.cancel(cx));
     }
 
     /// 运行全部测试：结果写入 Run 控制台并显示 Run 面板；无 runner/无套件/已有运行进程时通知原因。
     fn on_run_tests(&mut self, _: &RunTestsAction, window: &mut Window, cx: &mut Context<Self>) {
-        let error = match crate::workspace_session::tests(cx) {
-            Some(tests) => tests.update(cx, |tests, cx| tests.run_tests(cx).err()),
-            None => Some("测试运行时未装配".to_string()),
-        };
+        let error = self
+            .session(cx)
+            .tests
+            .update(cx, |tests, cx| tests.run_tests(cx).err());
         if let Some(error) = error {
             crate::notifications::warning(
                 window,
@@ -886,13 +874,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let project = crate::kernel::project(cx).cloned();
-        let result = match (project, crate::workspace_session::build(cx)) {
-            (Some(project), Some(build)) => {
-                build.update(cx, |runtime, cx| runtime.run_action(&project, action, cx))
-            }
-            (_, None) => Err("构建运行时未装配".to_string()),
-            (None, _) => Err("当前没有打开的工程".to_string()),
+        let project = self.project(cx);
+        let session = self.session(cx);
+        let result = match project {
+            Some(project) => session
+                .build
+                .update(cx, |runtime, cx| runtime.run_action(&project, action, cx)),
+            None => Err("当前没有打开的工程".to_string()),
         };
         if let Some(error) = result.err() {
             crate::notifications::warning(
@@ -915,14 +903,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let config = crate::workspace_session::run(cx)
-            .and_then(|run| run.read(cx).active_configuration().cloned());
-        let error = match (crate::workspace_session::debug(cx), config) {
-            (Some(debug), Some(config)) => {
-                debug.update(cx, |debug, cx| debug.start_debug(&config, cx).err())
-            }
-            (_, None) => Some("当前工程没有可用于调试的运行配置".to_string()),
-            _ => Some("调试运行时未装配".to_string()),
+        let session = self.session(cx);
+        let config = session.run.read(cx).active_configuration().cloned();
+        let error = match config {
+            Some(config) => session
+                .debug
+                .update(cx, |debug, cx| debug.start_debug(&config, cx).err()),
+            None => Some("当前工程没有可用于调试的运行配置".to_string()),
         };
         if let Some(error) = error {
             crate::notifications::warning(
@@ -966,12 +953,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let location = crate::workspace_session::editor(cx)
-            .and_then(|editor| editor.read(cx).active_cursor_location(cx));
-        if let Some((path, line)) = location
-            && let Some(debug) = crate::workspace_session::debug(cx)
-        {
-            debug.update(cx, |debug, cx| debug.toggle_breakpoint(&path, line, cx));
+        let session = self.session(cx);
+        let location = session.editor.read(cx).active_cursor_location(cx);
+        if let Some((path, line)) = location {
+            session
+                .debug
+                .update(cx, |debug, cx| debug.toggle_breakpoint(&path, line, cx));
         }
         self.dock_area.update(cx, |area, cx| {
             locator::reveal(area, crate::plugin::PanelName("debug"), window, cx);
@@ -985,9 +972,9 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(debug) = crate::workspace_session::debug(cx) {
-            debug.update(cx, |debug, cx| debug.resume(cx));
-        }
+        self.session(cx)
+            .debug
+            .update(cx, |debug, cx| debug.resume(cx));
     }
 
     fn on_debug_step_over(
@@ -996,15 +983,15 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(debug) = crate::workspace_session::debug(cx) {
-            debug.update(cx, |debug, cx| debug.step_over(cx));
-        }
+        self.session(cx)
+            .debug
+            .update(cx, |debug, cx| debug.step_over(cx));
     }
 
     fn on_debug_step_in(&mut self, _: &DebugStepInAction, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(debug) = crate::workspace_session::debug(cx) {
-            debug.update(cx, |debug, cx| debug.step_in(cx));
-        }
+        self.session(cx)
+            .debug
+            .update(cx, |debug, cx| debug.step_in(cx));
     }
 
     fn on_debug_step_out(
@@ -1013,9 +1000,9 @@ impl Workspace {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(debug) = crate::workspace_session::debug(cx) {
-            debug.update(cx, |debug, cx| debug.step_out(cx));
-        }
+        self.session(cx)
+            .debug
+            .update(cx, |debug, cx| debug.step_out(cx));
     }
 
     /// 在提交面板选中文件后显示差异面板。
@@ -1034,12 +1021,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let scope = crate::workspace_session::editor(cx)
-            .and_then(|editor| {
-                editor.read(cx).active_tab().map(|tab| {
-                    crate::local_history::LocalHistoryScope::File(tab.path().to_path_buf())
-                })
-            })
+        let scope = self
+            .session(cx)
+            .editor
+            .read(cx)
+            .active_tab()
+            .map(|tab| crate::local_history::LocalHistoryScope::File(tab.path().to_path_buf()))
             .unwrap_or(crate::local_history::LocalHistoryScope::Project);
         crate::local_history::open(scope, window, cx);
     }
@@ -1050,6 +1037,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let application = self.application(cx);
+        let window_id = self.window_session_id;
         let dock_area = dock_area.clone();
         self._save_task = Some(cx.spawn_in(window, async move |this, window| {
             window.background_executor().timer(SAVE_DEBOUNCE).await;
@@ -1057,11 +1046,12 @@ impl Workspace {
             // 写盘放在 update_in 里：失败时手上正好有 `&mut Window`，
             // 能把坏消息直接推到通知层，不用为此多存一份窗口句柄。
             let result = this.update_in(window, |this, window, cx| {
-                if let Some(window_id) = this.window_session_id {
-                    crate::window_sessions::update_geometry(window_id, window, cx);
+                if let Some(window_id) = window_id {
+                    crate::window_sessions::update_geometry(&application, window_id, window);
                 }
                 let state = dock_area.read(cx).dump(cx);
-                let layout = tool_windows::saved_snapshot(cx);
+                let layout_handle = this.runtime.read(cx).handle.clone();
+                let layout = tool_windows::saved_snapshot_for(&layout_handle, cx);
                 if this.last_saved.as_ref() == Some(&state)
                     && this.last_saved_layout.as_ref() == Some(&layout)
                 {
@@ -1069,7 +1059,7 @@ impl Workspace {
                 }
                 this.last_saved = Some(state.clone());
                 this.last_saved_layout = Some(layout.clone());
-                let config_dir = Self::state_dir(cx);
+                let config_dir = this.state_dir(cx);
                 if let Err(err) = persistence::save_in(&config_dir, &state) {
                     crate::debug_log::error(format!("保存布局失败: {err}"));
                     crate::notifications::warning(
@@ -1099,16 +1089,16 @@ impl Render for Workspace {
             .read(cx)
             .is_expanded()
             .then(|| self.expanded_menu.clone().into_any_element());
-        // 展示名取当前工程作用域；无内核时退回真值常量。值仍是 keyide，外观不变。
-        let project_name = crate::kernel::project(cx)
+        // 展示名取本窗口工程作用域；无工程名时退回真值常量。值仍是 keyide，外观不变。
+        let project_name = self
+            .project(cx)
             .map(|project| project.name().to_string())
             .unwrap_or_else(|| TITLE_PROJECT.name.to_string());
         let project = chrome::title_bar::TitleBarProject {
             name: project_name.as_str(),
             ..TITLE_PROJECT
         };
-        let running =
-            crate::workspace_session::run(cx).is_some_and(|run| run.read(cx).is_running());
+        let running = self.session(cx).run.read(cx).is_running();
         // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
         let bar = crate::theme::title_bar(cx);
         let gradient = self.remembered_gradient(bar);
@@ -1181,7 +1171,7 @@ impl Render for Workspace {
                     .child(div().flex_1().min_w_0().child(self.dock_area.clone()))
                     .child(chrome::rail::right_rail(&self.dock_area, window, cx)),
             )
-            .child(chrome::status_bar::status_bar(cx))
+            .child(chrome::status_bar::status_bar_for(&self.runtime, cx))
             .child(self.dialog_runtime.clone())
             .child(self.settings_entry_menu.clone())
             .when_some(self.action_popup.as_ref(), |this, popup| {

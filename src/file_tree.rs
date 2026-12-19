@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{Context, Task};
+use gpui_kit::{App, Context, Task};
 use keyide_platform::application::Project;
 use keyide_platform::project_model::{ProjectModel, ProjectModelSnapshot, WorkspaceModel};
 use keyide_platform::readiness::ReadinessKind;
@@ -40,6 +40,7 @@ struct FolderScan {
 }
 
 pub struct FileTreeState {
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     root: Option<PathBuf>,
     children: HashMap<PathBuf, Vec<VfsEntry>>,
     expanded: HashSet<PathBuf>,
@@ -55,8 +56,18 @@ pub struct FileTreeState {
 }
 
 impl FileTreeState {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    #[cfg(test)]
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let handle = crate::workspace_runtime::current_handle(cx);
+        Self::new_with_handle(handle, cx)
+    }
+
+    pub fn new_with_handle(
+        handle: Option<crate::workspace_runtime::WorkspaceHandle>,
+        _cx: &mut Context<Self>,
+    ) -> Self {
         Self {
+            handle,
             root: None,
             children: HashMap::new(),
             expanded: HashSet::new(),
@@ -70,6 +81,13 @@ impl FileTreeState {
             _model_task: None,
             _vfs_task: None,
         }
+    }
+
+    fn project(&self, cx: &App) -> Option<Project> {
+        self.handle
+            .as_ref()
+            .map(crate::workspace_runtime::WorkspaceHandle::project)
+            .or_else(|| crate::kernel::project(cx).cloned())
     }
 
     /// 当前工程根；未打开文件夹时为 `None`。
@@ -105,7 +123,7 @@ impl FileTreeState {
                 while events.next().await.is_some() {
                     if weak
                         .update(cx, |state, cx| {
-                            if let Some(project) = crate::kernel::project(cx) {
+                            if let Some(project) = state.project(cx) {
                                 let workspace = project.model().workspace();
                                 state.set_workspace_model(&workspace, cx);
                             }
@@ -134,6 +152,7 @@ impl FileTreeState {
         let weak = cx.weak_entity();
         let work_root = root.to_path_buf();
         let callback_root = root.to_path_buf();
+        let application_for_completion = self.handle.as_ref().map(|handle| handle.application());
         let handle = tasks.spawn_with_completion(
             cx,
             "扫描文件夹",
@@ -150,8 +169,10 @@ impl FileTreeState {
                 drop(guard);
                 let classified = result.map(|scan| {
                     let mut entries = scan.entries.clone();
-                    if let Some(registry) =
-                        crate::kernel::application(app).and_then(|application| {
+                    if let Some(registry) = application_for_completion
+                        .clone()
+                        .or_else(|| crate::kernel::application(app).cloned())
+                        .and_then(|application| {
                             application
                                 .services()
                                 .get::<keyide_platform::file_types::FileTypeRegistry>()
@@ -464,8 +485,8 @@ impl FileTreeState {
     pub fn select(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.selected.as_deref() != Some(path) {
             self.selected = Some(path.to_path_buf());
-            if let Some(project) = crate::kernel::project(cx)
-                && let Err(err) = crate::settings_schema::save_selected_path(project, Some(path))
+            if let Some(project) = self.project(cx)
+                && let Err(err) = crate::settings_schema::save_selected_path(&project, Some(path))
             {
                 crate::debug_log::warn(format!("保存文件树选中项失败: {err}"));
             }

@@ -70,6 +70,10 @@ impl BuildRuntime {
             .unwrap_or_default()
     }
 
+    pub fn project(&self) -> Option<&Project> {
+        self.project.as_ref()
+    }
+
     pub fn selected_target(&self) -> Option<String> {
         self.project
             .as_ref()

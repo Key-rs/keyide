@@ -150,7 +150,11 @@ fn group_layout(
     is_split: bool,
     window: &mut Window,
 ) -> Option<DockLayout> {
-    let entries = crate::dock::tool_windows::group_entries(cx, anchor, is_split);
+    let handle = crate::workspace_runtime::handle_for_window(window, cx);
+    let entries = match handle.as_ref() {
+        Some(handle) => crate::dock::tool_windows::group_entries_for(handle, cx, anchor, is_split),
+        None => crate::dock::tool_windows::group_entries(cx, anchor, is_split),
+    };
     if entries.is_empty() {
         return None;
     }
@@ -234,7 +238,10 @@ pub fn apply_default(
 ) {
     let registry = Registry::global(cx).clone();
     let focused = locator::focused_tool_window(dock_area.read(cx), window, cx);
-    crate::dock::tool_windows::install_default_layout(&registry, cx);
+    match crate::workspace_runtime::handle_for_window(window, cx) {
+        Some(handle) => crate::dock::tool_windows::install_default_layout_for(&handle, &registry),
+        None => crate::dock::tool_windows::install_default_layout(&registry, cx),
+    };
     dock_area.update(cx, |area, cx| {
         dnd::clear_group_bounds(cx);
         let existing = collect_views(area, cx);

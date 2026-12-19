@@ -11,6 +11,7 @@ use gpui_kit::{App, Global, ReadGlobal as _};
 use serde::{Deserialize, Serialize};
 
 use crate::plugin::{PanelName, Registry, ToolWindowContribution};
+use crate::workspace_runtime::WorkspaceHandle;
 
 /// 一块工具窗口的当前布局状态。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,21 +40,70 @@ struct ToolWindowLayout {
 
 impl Global for ToolWindowLayout {}
 
-/// 面板是否可见。没有安装布局全局时（无头夹具直接建 DockArea）一律可见。
-pub fn is_visible(cx: &App, name: PanelName) -> bool {
-    cx.try_global::<ToolWindowLayout>()
-        .and_then(|layout| {
-            layout
-                .entries
-                .iter()
+fn current_layout_handle(cx: &App) -> Option<WorkspaceHandle> {
+    crate::workspace_runtime::current_runtime(cx).map(|runtime| runtime.read(cx).handle.clone())
+}
+
+fn entries_for_handle(handle: &WorkspaceHandle, cx: &App) -> Vec<ToolWindowState> {
+    handle
+        .tool_layout()
+        .unwrap_or_else(|| default_states(Registry::global(cx)))
+}
+
+fn install_layout_in(
+    handle: Option<&WorkspaceHandle>,
+    entries: Vec<ToolWindowState>,
+    cx: &mut App,
+) {
+    match handle {
+        Some(handle) => handle.set_tool_layout(entries),
+        None => cx.set_global(ToolWindowLayout { entries }),
+    }
+}
+
+fn ensure_layout_in(handle: Option<&WorkspaceHandle>, cx: &mut App) -> Vec<ToolWindowState> {
+    let entries = match handle {
+        Some(handle) => entries_for_handle(handle, cx),
+        None => entries(cx),
+    };
+    install_layout_in(handle, entries.clone(), cx);
+    entries
+}
+
+/// 面板是否可见：按指定窗口句柄布局读取；未安装布局时一律可见（无头夹具行为不变）。
+pub fn is_visible_in(handle: Option<&WorkspaceHandle>, cx: &App, name: PanelName) -> bool {
+    let entries = match handle {
+        Some(handle) => handle.tool_layout(),
+        None => cx
+            .try_global::<ToolWindowLayout>()
+            .map(|layout| layout.entries.clone()),
+    };
+    entries
+        .and_then(|entries| {
+            entries
+                .into_iter()
                 .find(|entry| entry.name == name)
                 .map(|entry| entry.visible)
         })
         .unwrap_or(true)
 }
 
+/// 面板是否可见。读取当前活动运行时窗口的布局；无运行时映射时退回旧全局/默认可见。
+#[cfg(test)]
+pub fn is_visible(cx: &App, name: PanelName) -> bool {
+    is_visible_in(current_layout_handle(cx).as_ref(), cx, name)
+}
+
 pub fn saved_snapshot(cx: &App) -> Vec<SavedToolWindowState> {
-    entries(cx)
+    saved_snapshot_entries(entries(cx))
+}
+
+pub fn saved_snapshot_for(handle: &WorkspaceHandle, cx: &App) -> Vec<SavedToolWindowState> {
+    saved_snapshot_entries(entries_for_handle(handle, cx))
+}
+
+fn saved_snapshot_entries(entries: Vec<ToolWindowState>) -> Vec<SavedToolWindowState> {
+    entries
         .into_iter()
         .map(|entry| SavedToolWindowState {
             name: entry.name.0.to_string(),
@@ -143,21 +193,33 @@ pub fn default_states(registry: &Registry) -> Vec<ToolWindowState> {
 
 /// 当前布局状态；没有安装全局时按注册表默认现算（无头夹具行为不变）。
 pub fn entries(cx: &App) -> Vec<ToolWindowState> {
+    let handle = current_layout_handle(cx);
+    if let Some(handle) = handle {
+        return entries_for_handle(&handle, cx);
+    }
     cx.try_global::<ToolWindowLayout>()
         .map(|layout| layout.entries.clone())
         .unwrap_or_else(|| default_states(Registry::global(cx)))
 }
 
 pub fn install_layout(entries: Vec<ToolWindowState>, cx: &mut App) {
-    cx.set_global(ToolWindowLayout { entries });
+    let handle = current_layout_handle(cx);
+    install_layout_in(handle.as_ref(), entries, cx);
+}
+
+pub fn install_layout_for(handle: &WorkspaceHandle, entries: Vec<ToolWindowState>) {
+    handle.set_tool_layout(entries);
 }
 
 pub fn install_default_layout(registry: &Registry, cx: &mut App) {
     install_layout(default_states(registry), cx);
 }
 
-/// 从持久化状态恢复；注册表里新增但旧存档没有的工具窗口补在默认位置。
-pub fn restore_layout(saved: Vec<SavedToolWindowState>, registry: &Registry, cx: &mut App) {
+pub fn install_default_layout_for(handle: &WorkspaceHandle, registry: &Registry) {
+    handle.set_tool_layout(default_states(registry));
+}
+
+fn restored_entries(saved: Vec<SavedToolWindowState>, registry: &Registry) -> Vec<ToolWindowState> {
     let mut entries: Vec<ToolWindowState> = saved
         .into_iter()
         .filter_map(|state| {
@@ -182,31 +244,67 @@ pub fn restore_layout(saved: Vec<SavedToolWindowState>, registry: &Registry, cx:
             entries.push(fallback);
         }
     }
-    install_layout(entries, cx);
-}
-
-fn ensure_layout(cx: &mut App) -> Vec<ToolWindowState> {
-    let entries = entries(cx);
-    install_layout(entries.clone(), cx);
     entries
 }
 
-pub fn anchor_of(cx: &App, registry: &Registry, name: PanelName) -> Option<DockPlacement> {
-    if let Some(layout) = cx.try_global::<ToolWindowLayout>() {
-        return layout
-            .entries
-            .iter()
+/// 同上，但恢复进指定窗口句柄的布局状态。
+pub fn restore_layout_for(
+    handle: &WorkspaceHandle,
+    saved: Vec<SavedToolWindowState>,
+    registry: &Registry,
+) {
+    handle.set_tool_layout(restored_entries(saved, registry));
+}
+
+fn anchor_of_in(
+    handle: Option<&WorkspaceHandle>,
+    cx: &App,
+    registry: &Registry,
+    name: PanelName,
+) -> Option<DockPlacement> {
+    let entries = match handle {
+        Some(handle) => handle.tool_layout(),
+        None => cx
+            .try_global::<ToolWindowLayout>()
+            .map(|layout| layout.entries.clone()),
+    };
+    if let Some(entries) = entries {
+        return entries
+            .into_iter()
             .find(|entry| entry.name == name)
             .map(|entry| entry.anchor);
     }
     registry.anchor_of(name)
 }
 
-pub fn is_split(cx: &App, registry: &Registry, name: PanelName) -> bool {
-    if let Some(layout) = cx.try_global::<ToolWindowLayout>() {
-        return layout
-            .entries
-            .iter()
+pub fn anchor_of(cx: &App, registry: &Registry, name: PanelName) -> Option<DockPlacement> {
+    anchor_of_in(current_layout_handle(cx).as_ref(), cx, registry, name)
+}
+
+pub fn anchor_of_for(
+    handle: &WorkspaceHandle,
+    cx: &App,
+    registry: &Registry,
+    name: PanelName,
+) -> Option<DockPlacement> {
+    anchor_of_in(Some(handle), cx, registry, name)
+}
+
+fn is_split_in(
+    handle: Option<&WorkspaceHandle>,
+    cx: &App,
+    registry: &Registry,
+    name: PanelName,
+) -> bool {
+    let entries = match handle {
+        Some(handle) => handle.tool_layout(),
+        None => cx
+            .try_global::<ToolWindowLayout>()
+            .map(|layout| layout.entries.clone()),
+    };
+    if let Some(entries) = entries {
+        return entries
+            .into_iter()
             .find(|entry| entry.name == name)
             .is_some_and(|entry| entry.is_split);
     }
@@ -215,10 +313,45 @@ pub fn is_split(cx: &App, registry: &Registry, name: PanelName) -> bool {
         .is_some_and(|contribution| contribution.split)
 }
 
+pub fn is_split(cx: &App, registry: &Registry, name: PanelName) -> bool {
+    is_split_in(current_layout_handle(cx).as_ref(), cx, registry, name)
+}
+
+pub fn is_split_for(
+    handle: &WorkspaceHandle,
+    cx: &App,
+    registry: &Registry,
+    name: PanelName,
+) -> bool {
+    is_split_in(Some(handle), cx, registry, name)
+}
+
 /// 某条竖条的按钮顺序：主组按 order 在前，split 组在后（分隔线插在 split 组前）。
 pub fn rail_slots(cx: &App, anchor: DockPlacement) -> Vec<(PanelName, bool)> {
+    rail_slots_in(current_layout_handle(cx).as_ref(), cx, anchor)
+}
+
+pub fn rail_slots_for(
+    handle: &WorkspaceHandle,
+    cx: &App,
+    anchor: DockPlacement,
+) -> Vec<(PanelName, bool)> {
+    rail_slots_in(Some(handle), cx, anchor)
+}
+
+fn rail_slots_in(
+    handle: Option<&WorkspaceHandle>,
+    cx: &App,
+    anchor: DockPlacement,
+) -> Vec<(PanelName, bool)> {
     let registry = Registry::global(cx);
-    let Some(layout) = cx.try_global::<ToolWindowLayout>() else {
+    let entries = match handle {
+        Some(handle) => handle.tool_layout(),
+        None => cx
+            .try_global::<ToolWindowLayout>()
+            .map(|layout| layout.entries.clone()),
+    };
+    let Some(entries) = entries else {
         let mut slots: Vec<_> = registry
             .rail(anchor)
             .into_iter()
@@ -229,8 +362,7 @@ pub fn rail_slots(cx: &App, anchor: DockPlacement) -> Vec<(PanelName, bool)> {
         });
         return slots;
     };
-    let mut slots: Vec<(PanelName, bool, u32)> = layout
-        .entries
+    let mut slots: Vec<(PanelName, bool, u32)> = entries
         .iter()
         .filter(|entry| entry.anchor == anchor)
         .filter(|entry| registry.find(entry.name).is_some_and(|c| c.icon.is_some()))
@@ -244,7 +376,29 @@ pub fn rail_slots(cx: &App, anchor: DockPlacement) -> Vec<(PanelName, bool)> {
 }
 
 pub fn group_entries(cx: &App, anchor: DockPlacement, is_split: bool) -> Vec<ToolWindowState> {
-    let mut out: Vec<_> = entries(cx)
+    group_entries_in(current_layout_handle(cx).as_ref(), cx, anchor, is_split)
+}
+
+pub fn group_entries_for(
+    handle: &WorkspaceHandle,
+    cx: &App,
+    anchor: DockPlacement,
+    is_split: bool,
+) -> Vec<ToolWindowState> {
+    group_entries_in(Some(handle), cx, anchor, is_split)
+}
+
+fn group_entries_in(
+    handle: Option<&WorkspaceHandle>,
+    cx: &App,
+    anchor: DockPlacement,
+    is_split: bool,
+) -> Vec<ToolWindowState> {
+    let entries = match handle {
+        Some(handle) => entries_for_handle(handle, cx),
+        None => entries(cx),
+    };
+    let mut out: Vec<ToolWindowState> = entries
         .into_iter()
         .filter(|entry| entry.anchor == anchor && entry.is_split == is_split)
         .collect();
@@ -252,7 +406,7 @@ pub fn group_entries(cx: &App, anchor: DockPlacement, is_split: bool) -> Vec<Too
     out
 }
 
-/// 在 `anchor` 的 `is_split` 组里只显示 `keep`，其余工具窗口隐藏。
+/// 在 `anchor` / `is_split` 组里只显示 `keep`，其余工具窗口隐藏。
 pub fn show_in_group(
     registry: &Registry,
     anchor: DockPlacement,
@@ -260,9 +414,36 @@ pub fn show_in_group(
     keep: PanelName,
     cx: &mut App,
 ) {
-    let mut entries = ensure_layout(cx);
+    let handle = current_layout_handle(cx);
+    show_in_group_in(handle.as_ref(), registry, anchor, is_split, keep, cx);
+}
+
+/// 同上，但作用于指定窗口句柄的布局。
+pub fn show_in_group_for(
+    handle: &WorkspaceHandle,
+    registry: &Registry,
+    anchor: DockPlacement,
+    is_split: bool,
+    keep: PanelName,
+    cx: &mut App,
+) {
+    show_in_group_in(Some(handle), registry, anchor, is_split, keep, cx);
+}
+
+fn show_in_group_in(
+    handle: Option<&WorkspaceHandle>,
+    registry: &Registry,
+    anchor: DockPlacement,
+    is_split: bool,
+    keep: PanelName,
+    cx: &mut App,
+) {
+    let mut entries = ensure_layout_in(handle, cx);
     if !entries.iter().any(|entry| entry.name == keep) {
-        let order = group_entries(cx, anchor, is_split).len() as u32;
+        let order = entries
+            .iter()
+            .filter(|entry| entry.anchor == anchor && entry.is_split == is_split)
+            .count() as u32;
         entries.push(ToolWindowState {
             name: keep,
             anchor,
@@ -292,15 +473,24 @@ pub fn show_in_group(
             });
         }
     }
-    install_layout(entries, cx);
+    install_layout_in(handle, entries, cx);
 }
 
 pub fn set_hidden(name: PanelName, hidden: bool, cx: &mut App) {
-    let mut entries = ensure_layout(cx);
+    let handle = current_layout_handle(cx);
+    set_hidden_in(handle.as_ref(), name, hidden, cx);
+}
+
+pub fn set_hidden_for(handle: &WorkspaceHandle, name: PanelName, hidden: bool, cx: &mut App) {
+    set_hidden_in(Some(handle), name, hidden, cx);
+}
+
+fn set_hidden_in(handle: Option<&WorkspaceHandle>, name: PanelName, hidden: bool, cx: &mut App) {
+    let mut entries = ensure_layout_in(handle, cx);
     if let Some(entry) = entries.iter_mut().find(|entry| entry.name == name) {
         entry.visible = !hidden;
     }
-    install_layout(entries, cx);
+    install_layout_in(handle, entries, cx);
 }
 
 fn normalize_orders(entries: &mut [ToolWindowState], anchor: DockPlacement, is_split: bool) {
@@ -397,7 +587,44 @@ pub fn move_tool_window(
     target_split: bool,
     cx: &mut App,
 ) -> bool {
-    let mut entries = ensure_layout(cx);
+    let handle = current_layout_handle(cx);
+    move_tool_window_in(
+        handle.as_ref(),
+        name,
+        target_anchor,
+        insert_order,
+        target_split,
+        cx,
+    )
+}
+
+pub fn move_tool_window_for(
+    handle: &WorkspaceHandle,
+    name: PanelName,
+    target_anchor: DockPlacement,
+    insert_order: u32,
+    target_split: bool,
+    cx: &mut App,
+) -> bool {
+    move_tool_window_in(
+        Some(handle),
+        name,
+        target_anchor,
+        insert_order,
+        target_split,
+        cx,
+    )
+}
+
+fn move_tool_window_in(
+    handle: Option<&WorkspaceHandle>,
+    name: PanelName,
+    target_anchor: DockPlacement,
+    insert_order: u32,
+    target_split: bool,
+    cx: &mut App,
+) -> bool {
+    let mut entries = ensure_layout_in(handle, cx);
     let changed = apply_move(
         &mut entries,
         name,
@@ -406,7 +633,7 @@ pub fn move_tool_window(
         target_split,
     );
     if changed {
-        install_layout(entries, cx);
+        install_layout_in(handle, entries, cx);
     }
     changed
 }

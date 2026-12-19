@@ -25,6 +25,8 @@ mod p1_5c_tests;
 mod p1_6_tests;
 #[cfg(test)]
 mod p2_1_tests;
+#[cfg(test)]
+mod p2_1b_tests;
 mod plugin;
 mod plugins;
 mod product;
@@ -47,9 +49,10 @@ mod vcs_actions;
 mod window_sessions;
 mod workspace;
 mod workspace_actions;
+mod workspace_runtime;
 mod workspace_session;
 
-use gpui_kit::{AppContext as _, TaskExt as _, application, open_window};
+use gpui_kit::application;
 
 fn main() {
     debug_log::startup();
@@ -63,9 +66,6 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             app::launch(cx, cli_folder);
-            open_window(app::window_options(), cx, |window, cx| {
-                cx.new(|cx| workspace::Workspace::new(window, cx))
-            })
-            .detach_and_log_err(cx);
+            app::open_startup_windows(cx);
         });
 }

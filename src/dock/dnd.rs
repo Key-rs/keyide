@@ -8,8 +8,25 @@ use gpui_kit::component::dock::{DockArea, DockPlacement};
 use gpui_kit::{App, Bounds, Entity, Global, Pixels, Point, Window, px};
 
 use crate::dock::layout;
-use crate::dock::tool_windows;
+use crate::dock::tool_windows::{self, ToolWindowState};
 use crate::plugin::PanelName;
+use crate::workspace_runtime::WorkspaceHandle;
+
+fn current_handle(cx: &App) -> Option<WorkspaceHandle> {
+    crate::workspace_runtime::current_runtime(cx).map(|runtime| runtime.read(cx).handle.clone())
+}
+
+fn group_entries_with(
+    handle: Option<&WorkspaceHandle>,
+    cx: &App,
+    anchor: DockPlacement,
+    is_split: bool,
+) -> Vec<ToolWindowState> {
+    match handle {
+        Some(handle) => tool_windows::group_entries_for(handle, cx, anchor, is_split),
+        None => tool_windows::group_entries(cx, anchor, is_split),
+    }
+}
 
 mod geometry;
 mod preview;
@@ -106,7 +123,19 @@ pub fn drag_offset(cx: &App) -> Point<Pixels> {
 }
 
 /// 落在竖条上：沿竖条方向两半决定主组 / split 组，按行高估算插入顺序。
+#[cfg(test)]
 pub fn rail_drop_target(
+    cx: &App,
+    anchor: DockPlacement,
+    bounds: Bounds<Pixels>,
+    position: Point<Pixels>,
+) -> DropTarget {
+    let handle = current_handle(cx);
+    rail_drop_target_with(handle.as_ref(), cx, anchor, bounds, position)
+}
+
+fn rail_drop_target_with(
+    handle: Option<&WorkspaceHandle>,
     cx: &App,
     anchor: DockPlacement,
     bounds: Bounds<Pixels>,
@@ -114,7 +143,7 @@ pub fn rail_drop_target(
 ) -> DropTarget {
     let mid = bounds.origin.y + bounds.size.height / 2.0;
     let is_split = position.y >= mid;
-    let group = tool_windows::group_entries(cx, anchor, is_split);
+    let group = group_entries_with(handle, cx, anchor, is_split);
     let cell = crate::theme::stripe(cx).cell_height;
     let rel_y = (position.y - bounds.origin.y).max(px(0.));
     let slot = if cell > px(0.) {
@@ -141,7 +170,8 @@ pub fn pane_drop_target(
     } else {
         position.y >= bounds.origin.y + bounds.size.height / 2.0
     };
-    let order = tool_windows::group_entries(cx, anchor, is_split).len() as u32;
+    let handle = current_handle(cx);
+    let order = group_entries_with(handle.as_ref(), cx, anchor, is_split).len() as u32;
     DropTarget {
         anchor,
         is_split,
@@ -152,13 +182,14 @@ pub fn pane_drop_target(
 /// 底部主组/split 组在竖条上各有固定分区（左竖条底部 = 主组，右竖条底部 = split 组），
 /// 落在这些分区时不再按上下两半决定 split，顺序仍按格子高度估算。
 fn fixed_rail_drop_target(
+    handle: Option<&WorkspaceHandle>,
     cx: &App,
     anchor: DockPlacement,
     is_split: bool,
     bounds: Bounds<Pixels>,
     position: Point<Pixels>,
 ) -> DropTarget {
-    let group = tool_windows::group_entries(cx, anchor, is_split);
+    let group = group_entries_with(handle, cx, anchor, is_split);
     let cell = crate::theme::stripe(cx).cell_height;
     let rel_y = (position.y - bounds.origin.y).max(px(0.));
     let slot = if cell > px(0.) {
@@ -175,7 +206,32 @@ fn fixed_rail_drop_target(
 
 /// 竖条拖拽移动：只有指针真的在该竖条范围内才更新落点，避免拖拽源所在竖条
 /// 在指针离开后仍把目标覆盖回自己。`fixed_split` 为 `Some` 时该分区只接受固定组。
+#[cfg(test)]
 pub fn update_rail_section_feedback(
+    cx: &mut App,
+    anchor: DockPlacement,
+    fixed_split: Option<bool>,
+    bounds: Bounds<Pixels>,
+    position: Point<Pixels>,
+) -> Option<DropTarget> {
+    let handle = current_handle(cx);
+    update_rail_section_feedback_with(handle.as_ref(), cx, anchor, fixed_split, bounds, position)
+}
+
+/// 同上，但按指定窗口句柄的布局算拖拽落点。
+pub fn update_rail_section_feedback_for(
+    handle: Option<&WorkspaceHandle>,
+    cx: &mut App,
+    anchor: DockPlacement,
+    fixed_split: Option<bool>,
+    bounds: Bounds<Pixels>,
+    position: Point<Pixels>,
+) -> Option<DropTarget> {
+    update_rail_section_feedback_with(handle, cx, anchor, fixed_split, bounds, position)
+}
+
+fn update_rail_section_feedback_with(
+    handle: Option<&WorkspaceHandle>,
     cx: &mut App,
     anchor: DockPlacement,
     fixed_split: Option<bool>,
@@ -186,8 +242,8 @@ pub fn update_rail_section_feedback(
         return None;
     }
     let target = match fixed_split {
-        Some(is_split) => fixed_rail_drop_target(cx, anchor, is_split, bounds, position),
-        None => rail_drop_target(cx, anchor, bounds, position),
+        Some(is_split) => fixed_rail_drop_target(handle, cx, anchor, is_split, bounds, position),
+        None => rail_drop_target_with(handle, cx, anchor, bounds, position),
     };
     set_feedback(target, position, cx);
     Some(target)
@@ -196,6 +252,7 @@ pub fn update_rail_section_feedback(
 /// 面板拖拽移动：只有指针真的落在该面板上才更新落点。`group_split` 是当前面板所在组
 /// 在 dock 树里的 split 身份（`None` 表示该侧只有一个组，按指针半区决定）。
 pub fn update_pane_feedback(
+    handle: Option<&WorkspaceHandle>,
     cx: &mut App,
     anchor: DockPlacement,
     group_split: Option<bool>,
@@ -209,7 +266,7 @@ pub fn update_pane_feedback(
         Some(split) => split,
         None => pane_drop_target(cx, anchor, bounds, position).is_split,
     };
-    let order = tool_windows::group_entries(cx, anchor, is_split).len() as u32;
+    let order = group_entries_with(handle, cx, anchor, is_split).len() as u32;
     let target = DropTarget {
         anchor,
         is_split,
@@ -240,8 +297,20 @@ pub fn commit_move(
             target
         );
     }
-    let changed =
-        tool_windows::move_tool_window(name, target.anchor, target.order, target.is_split, cx);
+    let handle = crate::workspace_runtime::handle_for_window(window, cx);
+    let changed = match handle.as_ref() {
+        Some(handle) => tool_windows::move_tool_window_for(
+            handle,
+            name,
+            target.anchor,
+            target.order,
+            target.is_split,
+            cx,
+        ),
+        None => {
+            tool_windows::move_tool_window(name, target.anchor, target.order, target.is_split, cx)
+        }
+    };
     if !changed {
         return;
     }

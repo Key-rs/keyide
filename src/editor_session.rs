@@ -221,6 +221,8 @@ fn line_byte_range(text: &str, line: u32) -> Option<Range<usize>> {
 }
 
 pub struct EditorSession {
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
+    language: Option<Entity<crate::language::runtime::LanguageRuntime>>,
     next_id: u64,
     tabs: Vec<EditorTab>,
     active: Option<usize>,
@@ -236,9 +238,23 @@ pub struct EditorSession {
 }
 
 impl EditorSession {
+    #[cfg(test)]
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let documents = crate::kernel::project(cx).map(|project| project.documents().clone());
+        let handle = crate::workspace_runtime::current_handle(cx);
+        Self::new_with_handle(handle, cx)
+    }
+
+    pub fn new_with_handle(
+        handle: Option<crate::workspace_runtime::WorkspaceHandle>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let documents = handle
+            .as_ref()
+            .map(|handle| handle.project().documents().clone())
+            .or_else(|| crate::kernel::project(cx).map(|project| project.documents().clone()));
         let mut session = Self {
+            handle,
+            language: None,
             next_id: 0,
             tabs: Vec::new(),
             active: None,
@@ -254,6 +270,33 @@ impl EditorSession {
         };
         session.ensure_document_events(cx);
         session
+    }
+
+    /// 绑定同窗口的语言运行时（每窗口独立工作区运行时内创建）。
+    pub fn set_language(&mut self, language: Entity<crate::language::runtime::LanguageRuntime>) {
+        self.language = Some(language);
+    }
+
+    fn project(&self, cx: &App) -> Option<keyide_platform::Project> {
+        self.handle
+            .as_ref()
+            .map(crate::workspace_runtime::WorkspaceHandle::project)
+            .or_else(|| crate::kernel::project(cx).cloned())
+    }
+
+    /// 窗口内切换工程时改绑新工程的 DocumentService 并重订阅文档事件。
+    pub fn rebind_project(&mut self, project: &keyide_platform::Project, cx: &mut Context<Self>) {
+        self.documents = Some(project.documents().clone());
+        self._document_events_task = None;
+        self.ensure_document_events(cx);
+    }
+
+    /// 当前编辑器绑定的 VFS（优先共享 DocumentService 的 VFS）。
+    pub fn vfs(&self, cx: &App) -> Option<VfsService> {
+        self.documents
+            .as_ref()
+            .map(|documents| documents.vfs().clone())
+            .or_else(|| self.project(cx).map(|project| project.vfs().clone()))
     }
 
     /// 订阅 DocumentService 异步事件流：编辑器只把文本写入 Document，语法/LSP 由事件驱动。
@@ -478,12 +521,12 @@ impl EditorSession {
         if self.restoring_session {
             return;
         }
-        let Some(project) = crate::kernel::project(cx) else {
+        let Some(project) = self.project(cx) else {
             return;
         };
         let tabs = self.session_tabs();
         if let Err(err) =
-            crate::settings_schema::save_editor_session(project, &tabs, &self.recent_files)
+            crate::settings_schema::save_editor_session(&project, &tabs, &self.recent_files)
         {
             crate::debug_log::error(format!("保存编辑器会话失败: {err}"));
         }
@@ -491,7 +534,7 @@ impl EditorSession {
 
     /// 从当前工程会话状态恢复打开标签与最近文件；缺失文件跳过并保留其它标签。
     pub fn restore_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(project) = crate::kernel::project(cx).cloned() else {
+        let Some(project) = self.project(cx) else {
             return;
         };
         let tabs = match crate::settings_schema::load_session_tabs(&project) {
@@ -612,7 +655,11 @@ impl EditorSession {
             .as_ref()
             .filter(|descriptor| descriptor.has_servers())
         {
-            match crate::workspace_session::language(cx) {
+            match self
+                .language
+                .clone()
+                .or_else(|| crate::workspace_session::language(cx))
+            {
                 Some(runtime) => {
                     match runtime.update(cx, |runtime, cx| runtime.ensure_server(descriptor, cx)) {
                         Ok(service) => service,
@@ -1516,9 +1563,7 @@ impl EditorSession {
             return Ok(0);
         }
         let vfs = self
-            .documents
-            .as_ref()
-            .map(|documents| documents.vfs().clone())
+            .vfs(cx)
             .or_else(|| crate::kernel::project(cx).map(|project| project.vfs().clone()));
         let mut plans = Vec::new();
         for (path, edits) in grouped {

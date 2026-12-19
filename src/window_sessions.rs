@@ -1,12 +1,15 @@
-//! 产品窗口会话适配层（INF-P2.1a）：把 GPUI 窗口绑定到平台 `WindowSessionService`。
+//! 产品窗口会话适配层（INF-P2.1a/P2.1b）：把 GPUI 窗口绑定到平台 `WindowSessionService`。
 //!
 //! 平台服务保存逻辑窗口/工程/几何与恢复快照；本模块负责 GPUI 窗口几何读取、恢复尺寸、
-//! 启动候选根目录与窗口/工程重绑。当前阶段产品仍是单活动工作区窗口，一次只绑定一个
-//! 逻辑窗口（按工程匹配旧会话恢复其 id/几何，否则新建），为后续多窗口运行时保留契约。
+//! 启动候选根目录与窗口/工程重绑。每窗口运行时（`WorkspaceRuntime`）携带自己的工程与
+//! 恢复会话，多个窗口各自绑定独立逻辑窗口（不再清理其它窗口记录）。
 
-use gpui_kit::{App, Pixels, Size, Window, px};
+use gpui_kit::{App, Entity, Pixels, Size, Window, px};
 use keyide_platform::Application;
+use keyide_platform::application::Project;
 use keyide_platform::window_sessions::{WindowGeometry, WindowId};
+
+use crate::workspace_runtime::WorkspaceRuntime;
 
 pub(crate) struct WindowSessionBinding {
     pub window_id: WindowId,
@@ -36,56 +39,64 @@ pub(crate) fn restored_size(geometry: &WindowGeometry) -> Option<Size<Pixels>> {
     })
 }
 
-/// 将当前窗口绑定到平台窗口会话：优先复用同工程/同根的已保存窗口（保留 id 与几何），
-/// 否则新建；产品单窗口阶段同时清理其它旧记录（多窗口运行时改为逐条恢复）。
-pub(crate) fn attach_window(window: &mut Window, cx: &mut App) -> Option<WindowSessionBinding> {
-    let application = crate::kernel::application(cx)?.clone();
-    let project = crate::kernel::project(cx)?.clone();
+/// 将当前窗口绑定到平台窗口会话：启动恢复的已保存会话沿用原逻辑窗口 id 与几何，
+/// 否则新建逻辑窗口并写入当前几何。每个窗口独立绑定，不影响其它窗口记录。
+pub(crate) fn attach_window(
+    window: &mut Window,
+    runtime: &Entity<WorkspaceRuntime>,
+    cx: &mut App,
+) -> Option<WindowSessionBinding> {
+    let (application, project, restored) = {
+        let runtime = runtime.read(cx);
+        (
+            runtime.application(),
+            runtime.project(),
+            runtime.restored_session.clone(),
+        )
+    };
     let sessions = application.window_sessions();
-    let active = sessions.active_window();
-    let project_id = project.id();
-    let project_root = project.root().map(std::path::Path::to_path_buf);
-    let saved = sessions
-        .windows()
-        .into_iter()
-        .filter(|session| {
-            session.project_id == Some(project_id) && session.project_root == project_root
-        })
-        .max_by_key(|session| active == Some(session.window_id));
-    let binding = if let Some(saved) = saved {
-        let restored_geometry = saved.geometry;
-        let window_id = sessions.reopen_window(saved.window_id, &project, None);
-        WindowSessionBinding {
-            window_id,
-            restored_geometry,
+    let (window_id, restored_geometry) = match restored {
+        Some(saved) => {
+            let restored_geometry = saved.geometry;
+            let window_id = sessions.reopen_window(saved.window_id, &project, None);
+            (window_id, restored_geometry)
         }
-    } else {
-        let window_id = sessions.open_window(&project, Some(geometry_of(window)));
-        WindowSessionBinding {
-            window_id,
-            restored_geometry: None,
+        None => {
+            let window_id = sessions.open_window(&project, Some(geometry_of(window)));
+            (window_id, None)
         }
     };
-    sessions.close_other_windows(binding.window_id);
-    Some(binding)
+    runtime.read(cx).handle.set_window_id(window_id);
+    Some(WindowSessionBinding {
+        window_id,
+        restored_geometry,
+    })
 }
 
-pub(crate) fn update_geometry(window_id: WindowId, window: &Window, cx: &mut App) {
-    let Some(application) = crate::kernel::application(cx) else {
-        return;
+pub(crate) fn mark_active(cx: &mut App, runtime: &Entity<WorkspaceRuntime>) {
+    let (application, window_id) = {
+        let runtime = runtime.read(cx);
+        (runtime.application(), runtime.handle.window_id())
     };
+    if let Some(window_id) = window_id {
+        application.window_sessions().set_active(window_id);
+    }
+}
+
+pub(crate) fn update_geometry(application: &Application, window_id: WindowId, window: &Window) {
     application
         .window_sessions()
         .update_geometry(window_id, geometry_of(window));
 }
 
-/// 单窗口内切换工程后重绑当前窗口会话并写入当前几何。
-pub(crate) fn rebind_project(window_id: Option<WindowId>, window: &Window, cx: &mut App) {
-    let (Some(window_id), Some(application), Some(project)) = (
-        window_id,
-        crate::kernel::application(cx),
-        crate::kernel::project(cx),
-    ) else {
+/// 单窗口内切换工程后重绑当前窗口会话并写入当前几何（其它窗口记录保持不变）。
+pub(crate) fn rebind_project(
+    window_id: Option<WindowId>,
+    application: &Application,
+    project: &Project,
+    window: &Window,
+) {
+    let Some(window_id) = window_id else {
         return;
     };
     let sessions = application.window_sessions();
@@ -93,10 +104,7 @@ pub(crate) fn rebind_project(window_id: Option<WindowId>, window: &Window, cx: &
     sessions.update_geometry(window_id, geometry_of(window));
 }
 
-pub(crate) fn persist(cx: &mut App) {
-    let Some(application) = crate::kernel::application(cx) else {
-        return;
-    };
+pub(crate) fn persist(application: &Application) {
     if let Err(error) = application.window_sessions().persist() {
         crate::debug_log::error(format!("保存窗口会话失败: {error}"));
     }

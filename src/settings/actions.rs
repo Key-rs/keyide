@@ -247,8 +247,20 @@ impl SettingsView {
                 return Err((page.to_string(), error.to_string()));
             }
 
+            let session = self
+                .runtime
+                .as_ref()
+                .map(|runtime| runtime.read(cx).session.clone())
+                .or_else(|| {
+                    crate::workspace_runtime::current_runtime(cx)
+                        .map(|runtime| runtime.read(cx).session.clone())
+                });
             if let Some((config, list)) = run_update {
-                if let Some(run) = crate::workspace_session::run(cx) {
+                let run_entity = session
+                    .as_ref()
+                    .map(|session| session.run.clone())
+                    .or_else(|| crate::workspace_session::run(cx));
+                if let Some(run) = run_entity {
                     run.update(cx, |run, cx| {
                         if let Err(message) = run.reload_settings(&project, cx) {
                             crate::debug_log::warn(format!("重新加载运行配置失败: {message}"));
@@ -258,19 +270,31 @@ impl SettingsView {
                 self.run.mark_saved(cx, &config, list);
             }
             if debug_update.is_some() {
-                if let Some(debug) = crate::workspace_session::debug(cx) {
+                let debug_entity = session
+                    .as_ref()
+                    .map(|session| session.debug.clone())
+                    .or_else(|| crate::workspace_session::debug(cx));
+                if let Some(debug) = debug_entity {
                     debug.update(cx, |debug, cx| debug.reload_settings(cx));
                 }
                 self.debug.mark_saved(cx);
             }
             if let Some(config) = test_update {
-                if let Some(tests) = crate::workspace_session::tests(cx) {
+                let tests_entity = session
+                    .as_ref()
+                    .map(|session| session.tests.clone())
+                    .or_else(|| crate::workspace_session::tests(cx));
+                if let Some(tests) = tests_entity {
                     tests.update(cx, |tests, cx| tests.reload_project(cx));
                 }
                 self.test.mark_saved(cx, &config);
             }
             if language_dirty {
-                if let Some(runtime) = crate::workspace_session::language(cx) {
+                let language_entity = session
+                    .as_ref()
+                    .map(|session| session.language.clone())
+                    .or_else(|| crate::workspace_session::language(cx));
+                if let Some(runtime) = language_entity {
                     runtime.update(cx, |runtime, cx| runtime.reload_settings(&project, cx));
                 }
                 self.language_servers.mark_saved(cx);

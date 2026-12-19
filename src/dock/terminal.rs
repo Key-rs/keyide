@@ -20,6 +20,7 @@ pub struct TerminalPanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
     runtime: Option<Entity<TerminalRuntime>>,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     input: Entity<InputState>,
     _observe_runtime: Option<Subscription>,
     _observe_input: Subscription,
@@ -28,6 +29,7 @@ pub struct TerminalPanel {
 impl TerminalPanel {
     pub(crate) fn new(facts: PanelFacts, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let runtime = crate::workspace_session::terminal(cx);
+        let handle = crate::workspace_runtime::current_handle(cx);
         let observe_runtime = runtime
             .as_ref()
             .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
@@ -42,6 +44,7 @@ impl TerminalPanel {
             facts,
             focus_handle: cx.focus_handle(),
             runtime,
+            handle,
             input,
             _observe_runtime: observe_runtime,
             _observe_input: observe_input,
@@ -109,7 +112,7 @@ impl BasePanel for TerminalPanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {

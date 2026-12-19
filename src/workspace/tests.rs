@@ -82,10 +82,10 @@ fn project_session_restores_layout_state_tabs_recent_files_and_selection(cx: &mu
         (handle, slot.expect("Workspace 实体"))
     };
 
-    let (handle, _view) = open_workspace(cx);
+    let (handle, view) = open_workspace(cx);
     let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
     assert_eq!(
-        cx.update(|cx| Workspace::state_dir(cx)),
+        cx.update(|cx| view.read(cx).state_dir(cx)),
         project.state_dir().to_path_buf(),
         "布局/会话应落在工程状态目录"
     );

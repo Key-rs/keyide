@@ -17,21 +17,48 @@ use keyide_platform::search::{
 /// 产品查询宿主：把当前 GPUI `App` 暴露为平台搜索契约。
 pub struct ProductSearchHost<'a> {
     app: &'a App,
+    application: Application,
+    project: Option<Project>,
 }
 
 impl<'a> ProductSearchHost<'a> {
+    #[cfg(test)]
     pub fn new(app: &'a App) -> Self {
-        Self { app }
+        if let Some(runtime) = crate::workspace_runtime::current_runtime(app) {
+            let runtime = runtime.read(app);
+            return Self {
+                app,
+                application: runtime.application(),
+                project: Some(runtime.project()),
+            };
+        }
+        let application = crate::kernel::application(app)
+            .cloned()
+            .unwrap_or_else(|| Application::new(keyide_platform::paths::config_dir()));
+        let project = crate::kernel::project(app).cloned();
+        Self {
+            app,
+            application,
+            project,
+        }
+    }
+
+    pub fn for_project(app: &'a App, application: Application, project: Option<Project>) -> Self {
+        Self {
+            app,
+            application,
+            project,
+        }
     }
 }
 
 impl SearchHost for ProductSearchHost<'_> {
     fn application(&self) -> &Application {
-        crate::kernel::application(self.app).expect("ProductSearchHost 需要已安装的平台内核")
+        &self.application
     }
 
     fn project(&self) -> Option<&Project> {
-        crate::kernel::project(self.app)
+        self.project.as_ref()
     }
 
     fn native_app(&self) -> Option<&dyn Any> {

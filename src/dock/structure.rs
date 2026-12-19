@@ -24,12 +24,14 @@ pub struct StructurePanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
     editor_session: Option<Entity<EditorSession>>,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     _observe: Option<Subscription>,
 }
 
 impl StructurePanel {
     pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         let editor_session = crate::workspace_session::editor(cx);
+        let handle = crate::workspace_runtime::current_handle(cx);
         let observe = editor_session
             .as_ref()
             .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
@@ -37,6 +39,7 @@ impl StructurePanel {
             facts,
             focus_handle: cx.focus_handle(),
             editor_session,
+            handle,
             _observe: observe,
         }
     }
@@ -73,7 +76,7 @@ impl BasePanel for StructurePanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {

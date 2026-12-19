@@ -77,6 +77,8 @@ pub struct CommitPanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
     runtime: Option<Entity<VcsRuntime>>,
+    editor: Option<Entity<crate::editor_session::EditorSession>>,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     message_input: Entity<TextareaState>,
     seen_commit_serial: u64,
     collapsed_lists: BTreeSet<String>,
@@ -89,6 +91,8 @@ pub struct CommitPanel {
 impl CommitPanel {
     pub(crate) fn new(facts: PanelFacts, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let runtime = crate::workspace_session::vcs(cx);
+        let editor = crate::workspace_session::editor(cx);
+        let handle = crate::workspace_runtime::current_handle(cx);
         let seen_commit_serial = runtime
             .as_ref()
             .map(|handle| handle.read(cx).commit_serial())
@@ -148,6 +152,8 @@ impl CommitPanel {
             facts,
             focus_handle: cx.focus_handle(),
             runtime,
+            editor,
+            handle,
             message_input,
             seen_commit_serial,
             collapsed_lists: BTreeSet::new(),
@@ -305,6 +311,8 @@ impl CommitPanel {
             .child(show_diff)
             .child(rollback);
 
+        let editor_for_open = self.editor.clone();
+        let handle_for_open = self.handle.clone();
         let mut rows: Vec<gpui_kit::AnyElement> = Vec::new();
         let mut row_index = 0usize;
         if lists.iter().all(|list| list.changes.is_empty()) {
@@ -477,6 +485,8 @@ impl CommitPanel {
                     let color = status_color(&vcs, change.status);
                     let runtime_for_click = runtime.clone();
                     let path_for_click = change.path.clone();
+                    let editor_for_click = editor_for_open.clone();
+                    let handle_for_click = handle_for_open.clone();
                     let row = div()
                         .id(("commit-row", row_index))
                         .aria_label(relative.clone())
@@ -496,12 +506,13 @@ impl CommitPanel {
                                 runtime_for_click
                                     .update(cx, |runtime, cx| runtime.select_file(&path, cx));
                                 if event.click_count() >= 2 {
-                                    let Some(vfs) = crate::kernel::project(cx)
-                                        .map(|project| project.vfs().clone())
+                                    let Some(vfs) = handle_for_click
+                                        .as_ref()
+                                        .map(|handle| handle.project().vfs().clone())
                                     else {
                                         return;
                                     };
-                                    if let Some(editor) = crate::workspace_session::editor(cx) {
+                                    if let Some(editor) = editor_for_click.clone() {
                                         editor.update(cx, |session, cx| {
                                             let _ = session.open_file(&path, &vfs, window, cx);
                                         });
@@ -922,7 +933,7 @@ impl BasePanel for CommitPanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {

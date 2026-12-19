@@ -89,6 +89,7 @@ struct ServerSlot {
 }
 
 pub struct LanguageRuntime {
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     editor: Entity<EditorSession>,
     root: Option<PathBuf>,
     lsp_enabled: bool,
@@ -114,8 +115,20 @@ pub struct LanguageRuntime {
 }
 
 impl LanguageRuntime {
-    pub fn new(editor: Entity<EditorSession>, lsp_enabled: bool, _cx: &mut Context<Self>) -> Self {
+    #[cfg(test)]
+    pub fn new(editor: Entity<EditorSession>, lsp_enabled: bool, cx: &mut Context<Self>) -> Self {
+        let handle = crate::workspace_runtime::current_handle(cx);
+        Self::new_with_handle(handle, editor, lsp_enabled, cx)
+    }
+
+    pub fn new_with_handle(
+        handle: Option<crate::workspace_runtime::WorkspaceHandle>,
+        editor: Entity<EditorSession>,
+        lsp_enabled: bool,
+        _cx: &mut Context<Self>,
+    ) -> Self {
         Self {
+            handle,
             editor,
             root: None,
             lsp_enabled,
@@ -132,6 +145,13 @@ impl LanguageRuntime {
             workspace_symbol_generation: 0,
             _model_task: None,
         }
+    }
+
+    fn project(&self, cx: &gpui_kit::App) -> Option<Project> {
+        self.handle
+            .as_ref()
+            .map(crate::workspace_runtime::WorkspaceHandle::project)
+            .or_else(|| crate::kernel::project(cx).cloned())
     }
 
     /// 当前工程根（用于诊断/测试）。
@@ -199,7 +219,7 @@ impl LanguageRuntime {
             while events.next().await.is_some() {
                 if weak
                     .update(cx, |runtime, cx| {
-                        let Some(project) = crate::kernel::project(cx).cloned() else {
+                        let Some(project) = runtime.project(cx) else {
                             return;
                         };
                         let workspace = project.model().workspace();
@@ -469,9 +489,9 @@ impl LanguageRuntime {
         cx: &gpui_kit::App,
     ) -> LanguageServerConfig {
         let mut config = base.clone();
-        if let Some(project) = crate::kernel::project(cx) {
+        if let Some(project) = self.project(cx) {
             match crate::settings_schema::load_effective_language_server_override(
-                project, server_id,
+                &project, server_id,
             ) {
                 Ok(Some(overlay)) => overlay.apply_to(&mut config),
                 Ok(None) => {}
@@ -532,7 +552,8 @@ impl LanguageRuntime {
         config: LanguageServerConfig,
         cx: &mut Context<Self>,
     ) -> Result<Arc<dyn LanguageService>, String> {
-        let readiness = crate::kernel::project(cx)
+        let readiness = self
+            .project(cx)
             .map(|project| project.readiness().begin(ReadinessKind::Indexing));
         match LspServer::spawn_with_folders(
             cx.background_executor(),
@@ -851,7 +872,7 @@ impl LanguageRuntime {
                 if runtime.workspace_symbol_generation != generation {
                     return;
                 }
-                let Some(project) = crate::kernel::project(cx) else {
+                let Some(project) = runtime.project(cx) else {
                     return;
                 };
                 if project.index().apply_lsp_workspace_symbols(symbols) > 0 {

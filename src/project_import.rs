@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{Context, Task};
+use gpui_kit::{App, Context, Entity, Task};
 use keyide_platform::application::Project;
 use keyide_platform::external_system::{
     self, ImportOptions, SyncDiagnostic, SyncSnapshot, SyncStatus,
@@ -38,6 +38,9 @@ pub enum ImportStatus {
 }
 
 pub struct ProjectImportState {
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
+    tree: Option<Entity<crate::file_tree::FileTreeState>>,
+    language: Option<Entity<crate::language::runtime::LanguageRuntime>>,
     root: Option<PathBuf>,
     status: ImportStatus,
     model: ProjectModelSnapshot,
@@ -52,8 +55,14 @@ pub struct ProjectImportState {
 }
 
 impl ProjectImportState {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new_with_handle(
+        handle: Option<crate::workspace_runtime::WorkspaceHandle>,
+        _cx: &mut Context<Self>,
+    ) -> Self {
         Self {
+            handle,
+            tree: None,
+            language: None,
             root: None,
             status: ImportStatus::Idle,
             model: ProjectModelSnapshot::default(),
@@ -66,6 +75,38 @@ impl ProjectImportState {
             _sync_task: None,
             _model_task: None,
         }
+    }
+
+    /// 绑定同窗口的树/语言运行时消费者（模型同步结果写回本窗口实体）。
+    pub fn bind_consumers(
+        &mut self,
+        tree: Entity<crate::file_tree::FileTreeState>,
+        language: Entity<crate::language::runtime::LanguageRuntime>,
+    ) {
+        self.tree = Some(tree);
+        self.language = Some(language);
+    }
+
+    fn project(&self, cx: &App) -> Option<Project> {
+        self.handle
+            .as_ref()
+            .map(crate::workspace_runtime::WorkspaceHandle::project)
+            .or_else(|| crate::kernel::project(cx).cloned())
+    }
+
+    fn tree_consumer(&self, cx: &App) -> Option<Entity<crate::file_tree::FileTreeState>> {
+        self.tree
+            .clone()
+            .or_else(|| crate::workspace_session::tree(cx))
+    }
+
+    fn language_consumer(
+        &self,
+        cx: &App,
+    ) -> Option<Entity<crate::language::runtime::LanguageRuntime>> {
+        self.language
+            .clone()
+            .or_else(|| crate::workspace_session::language(cx))
     }
 
     pub fn root(&self) -> Option<&Path> {
@@ -142,10 +183,10 @@ impl ProjectImportState {
                 warnings: workspace.warnings.clone(),
             };
         }
-        if let Some(tree) = crate::workspace_session::tree(cx) {
+        if let Some(tree) = self.tree_consumer(cx) {
             tree.update(cx, |tree, cx| tree.set_workspace_model(&workspace, cx));
         }
-        if let Some(language) = crate::workspace_session::language(cx) {
+        if let Some(language) = self.language_consumer(cx) {
             let database_dir = self
                 .compile_commands
                 .as_deref()
@@ -175,7 +216,7 @@ impl ProjectImportState {
             while model_events.next().await.is_some() {
                 if weak
                     .update(cx, |state, cx| {
-                        let Some(project) = crate::kernel::project(cx) else {
+                        let Some(project) = state.project(cx) else {
                             return;
                         };
                         let workspace = project.model().workspace();
@@ -327,8 +368,7 @@ impl ProjectImportState {
                 self.compile_commands = None;
             }
             SyncStatus::Succeeded => {
-                let workspace =
-                    crate::kernel::project(cx).map(|project| project.model().workspace());
+                let workspace = self.project(cx).map(|project| project.model().workspace());
                 let (model, compile_commands) = match &workspace {
                     Some(workspace) => (
                         workspace.snapshot.clone(),
@@ -342,14 +382,14 @@ impl ProjectImportState {
                     system: system_name,
                     warnings: snapshot.warnings(),
                 };
-                if let Some(tree) = crate::workspace_session::tree(cx) {
+                if let Some(tree) = self.tree_consumer(cx) {
                     if let Some(workspace) = &workspace {
                         tree.update(cx, |tree, cx| tree.set_workspace_model(workspace, cx));
                     } else {
                         tree.update(cx, |tree, cx| tree.set_project_model(model, cx));
                     }
                 }
-                if let Some(language) = crate::workspace_session::language(cx) {
+                if let Some(language) = self.language_consumer(cx) {
                     let database_dir = compile_commands
                         .as_deref()
                         .and_then(Path::parent)
@@ -370,7 +410,7 @@ impl ProjectImportState {
                     system: system_name,
                     message,
                 };
-                clear_model_consumers(cx);
+                self.clear_model_consumers(cx);
             }
             SyncStatus::Cancelled => {
                 let message = snapshot
@@ -383,20 +423,20 @@ impl ProjectImportState {
                     system: system_name,
                     message,
                 };
-                clear_model_consumers(cx);
+                self.clear_model_consumers(cx);
             }
         }
     }
-}
 
-fn clear_model_consumers(cx: &mut Context<ProjectImportState>) {
-    if let Some(tree) = crate::workspace_session::tree(cx) {
-        tree.update(cx, |tree, cx| {
-            tree.set_project_model(ProjectModelSnapshot::default(), cx);
-        });
-    }
-    if let Some(language) = crate::workspace_session::language(cx) {
-        language.update(cx, |runtime, cx| runtime.set_compile_commands_dir(None, cx));
+    fn clear_model_consumers(&self, cx: &mut Context<Self>) {
+        if let Some(tree) = self.tree_consumer(cx) {
+            tree.update(cx, |tree, cx| {
+                tree.set_project_model(ProjectModelSnapshot::default(), cx);
+            });
+        }
+        if let Some(language) = self.language_consumer(cx) {
+            language.update(cx, |runtime, cx| runtime.set_compile_commands_dir(None, cx));
+        }
     }
 }
 

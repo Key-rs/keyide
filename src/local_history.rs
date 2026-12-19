@@ -86,6 +86,7 @@ impl Global for LocalHistoryWindowSlot {}
 
 pub struct LocalHistoryView {
     project: Option<Project>,
+    vcs: Option<Entity<crate::vcs::VcsRuntime>>,
     service: Option<LocalHistoryService>,
     root: Option<PathBuf>,
     scope: LocalHistoryScope,
@@ -107,8 +108,13 @@ pub struct LocalHistoryView {
 }
 
 impl LocalHistoryView {
-    fn new(scope: LocalHistoryScope, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let project = crate::kernel::project(cx).cloned();
+    fn new(
+        scope: LocalHistoryScope,
+        project: Option<Project>,
+        vcs: Option<Entity<crate::vcs::VcsRuntime>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let service = project.as_ref().map(Project::local_history);
         let root = project
             .as_ref()
@@ -137,6 +143,7 @@ impl LocalHistoryView {
         });
         let mut view = Self {
             project,
+            vcs,
             service: service.clone(),
             root,
             scope,
@@ -466,7 +473,7 @@ impl LocalHistoryView {
                 if project.documents().get(&revision.path).is_some() {
                     let _ = project.documents().reload(&revision.path);
                 }
-                if let Some(vcs) = crate::workspace_session::vcs(cx) {
+                if let Some(vcs) = self.vcs.clone() {
                     vcs.update(cx, |vcs, cx| vcs.refresh(cx));
                 }
                 let relative = relative_display(self.root.as_deref(), &revision.path);
@@ -952,13 +959,26 @@ impl Render for LocalHistoryView {
 }
 
 pub(crate) fn open(scope: LocalHistoryScope, window: &mut Window, cx: &mut App) {
-    let root = crate::kernel::project(cx).and_then(|project| project.root().map(Path::to_path_buf));
+    let (project, vcs) = match crate::workspace_runtime::runtime_for_window(window, cx) {
+        Some(runtime) => {
+            let runtime = runtime.read(cx);
+            (Some(runtime.project()), Some(runtime.session.vcs.clone()))
+        }
+        None => (
+            crate::kernel::project(cx).cloned(),
+            crate::workspace_session::vcs(cx),
+        ),
+    };
+    let root = project
+        .as_ref()
+        .and_then(|project| project.root().map(Path::to_path_buf));
     let title = match &scope {
         LocalHistoryScope::File(path) => {
             format!("本地历史记录 - {}", relative_display(root.as_deref(), path))
         }
         LocalHistoryScope::Project => {
-            let name = crate::kernel::project(cx)
+            let name = project
+                .as_ref()
                 .map(|project| project.name().to_string())
                 .unwrap_or_else(|| "工程".to_string());
             format!("本地历史记录 - 最近更改 - {name}")
@@ -969,27 +989,36 @@ pub(crate) fn open(scope: LocalHistoryScope, window: &mut Window, cx: &mut App) 
         if let Some((handle, weak)) = existing
             && cx.windows().contains(&handle)
         {
-            let scope_for_update = scope.clone();
-            let mut updated = false;
-            let _ = handle.update(cx, |_, dialog_window, cx| {
-                updated = weak
-                    .update(cx, |view, cx| {
-                        view.set_scope(scope_for_update, dialog_window, cx);
-                    })
-                    .is_ok();
+            let same_project = weak
+                .update(cx, |view, _| {
+                    view.project.as_ref().map(Project::id) == project.as_ref().map(Project::id)
+                })
+                .unwrap_or(false);
+            if same_project {
+                let scope_for_update = scope.clone();
+                let mut updated = false;
+                let _ = handle.update(cx, |_, dialog_window, cx| {
+                    updated = weak
+                        .update(cx, |view, cx| {
+                            view.set_scope(scope_for_update, dialog_window, cx);
+                        })
+                        .is_ok();
+                    if updated {
+                        dialog_window.set_window_title(&title);
+                        dialog_window.activate_window();
+                    }
+                });
                 if updated {
-                    dialog_window.set_window_title(&title);
-                    dialog_window.activate_window();
+                    return;
                 }
-            });
-            if updated {
-                return;
             }
         }
     }
     let options = local_history_window_options(window.bounds(), title);
     gpui_kit::open_window(options, cx, move |window, cx| {
-        let view = cx.new(|cx| LocalHistoryView::new(scope, window, cx));
+        let view_project = project.clone();
+        let view_vcs = vcs.clone();
+        let view = cx.new(|cx| LocalHistoryView::new(scope, view_project, view_vcs, window, cx));
         cx.set_global(LocalHistoryWindowSlot(RefCell::new(Some((
             window.window_handle(),
             view.downgrade(),

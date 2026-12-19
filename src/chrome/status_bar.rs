@@ -11,15 +11,46 @@ use std::sync::Arc;
 use gpui_kit::component::Icon;
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::{
-    AnyElement, App, Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, img, px,
+    AnyElement, App, Entity, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, div, img, px,
 };
 
 use crate::theme;
+use crate::workspace_runtime::WorkspaceRuntime;
+use crate::workspace_session::WorkspaceSession;
 
+use keyide_platform::application::{Application, Project};
 use keyide_platform::status_bar::StatusBarSide;
 
-pub fn status_bar(cx: &App) -> impl IntoElement {
+/// 兼容入口：按当前活动运行时读取；状态栏单测独立渲染时使用。
+#[cfg(test)]
+pub fn status_bar(cx: &App) -> AnyElement {
+    if let Some(runtime) = crate::workspace_runtime::current_runtime(cx) {
+        return status_bar_for(&runtime, cx);
+    }
+    render_status_bar(cx, None, None, None)
+}
+
+/// 指定窗口运行时渲染状态栏（每窗口独立工程/编辑会话/VCS/任务状态）。
+pub fn status_bar_for(runtime: &Entity<WorkspaceRuntime>, cx: &App) -> AnyElement {
+    let (project, application, session) = {
+        let runtime = runtime.read(cx);
+        (
+            runtime.project(),
+            runtime.application(),
+            runtime.session.clone(),
+        )
+    };
+    render_status_bar(cx, Some(&project), Some(&application), Some(&session))
+}
+
+fn render_status_bar(
+    cx: &App,
+    project: Option<&Project>,
+    application: Option<&Application>,
+    session: Option<&WorkspaceSession>,
+) -> AnyElement {
     let chrome = theme::chrome(cx);
     // 插件贡献的状态栏小组件按侧别追加在内置项之后；无贡献时包装层不改变任何外观。
     // `StatusBar` 没有固定高度，全靠 item 的 `py_1` 撑，空栏会塌成 8 像素；它同样在
@@ -35,21 +66,26 @@ pub fn status_bar(cx: &App) -> impl IntoElement {
                 .h_full()
                 .flex()
                 .items_center()
-                .children(contributed_widgets(cx, StatusBarSide::Left))
-                .child(left_item(cx)),
+                .children(contributed_widgets(cx, application, StatusBarSide::Left))
+                .child(left_item(cx, project, session)),
         )
         .right(
             div()
                 .h_full()
                 .flex()
                 .items_center()
-                .children(contributed_widgets(cx, StatusBarSide::Right))
-                .child(right_item(cx)),
+                .children(contributed_widgets(cx, application, StatusBarSide::Right))
+                .child(right_item(cx, session)),
         )
+        .into_any_element()
 }
 
-fn contributed_widgets(cx: &App, side: StatusBarSide) -> Vec<AnyElement> {
-    let Some(application) = crate::kernel::application(cx) else {
+fn contributed_widgets(
+    cx: &App,
+    application: Option<&Application>,
+    side: StatusBarSide,
+) -> Vec<AnyElement> {
+    let Some(application) = application else {
         return Vec::new();
     };
     let fg = theme::title_bar(cx).icon;
@@ -103,17 +139,20 @@ fn contributed_widgets(cx: &App, side: StatusBarSide) -> Vec<AnyElement> {
         .collect()
 }
 
-fn left_item(cx: &App) -> AnyElement {
+fn left_item(
+    cx: &App,
+    project: Option<&Project>,
+    session: Option<&WorkspaceSession>,
+) -> AnyElement {
     let fg = theme::title_bar(cx).icon;
-    let project_name = crate::kernel::project(cx)
+    let project_name = project
         .map(|project| project.name().to_string())
         .unwrap_or_else(|| "keyide".to_string());
-    let root = crate::kernel::project(cx)
+    let root = project
         .and_then(|project| project.root())
         .map(Path::to_path_buf);
-    let active = crate::workspace_session::editor(cx).and_then(|editor| {
-        let session = editor.read(cx);
-        let tab = session.active_tab()?;
+    let active = session.and_then(|session| {
+        let tab = session.editor.read(cx).active_tab()?;
         Some((tab.name().to_string(), tab.path().to_path_buf()))
     });
 
@@ -141,8 +180,10 @@ fn left_item(cx: &App) -> AnyElement {
         return breadcrumb(segments, fg, cx);
     }
 
-    let branch =
-        crate::workspace_session::vcs(cx).and_then(|vcs| vcs.read(cx).branch().map(str::to_string));
+    let branch = session.and_then(|session| {
+        let vcs = session.vcs.read(cx);
+        vcs.branch().map(str::to_string)
+    });
     let label = branch.unwrap_or_else(|| project_name.clone());
     let icon = Icon::default()
         .data(&theme::icons::icon(cx, "vcs"))
@@ -196,10 +237,10 @@ fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla, cx: &App) -> AnyElement
     row.into_any_element()
 }
 
-fn right_item(cx: &App) -> AnyElement {
+fn right_item(cx: &App, session: Option<&WorkspaceSession>) -> AnyElement {
     let fg = theme::title_bar(cx).icon;
     let cargo = cargo_check(cx, fg);
-    if let Some(tasks) = task_area(cx, fg) {
+    if let Some(tasks) = task_area(cx, fg, session) {
         div()
             .flex()
             .items_center()
@@ -262,8 +303,12 @@ fn cargo_check(cx: &App, fg: gpui_kit::Hsla) -> AnyElement {
 }
 
 /// 状态栏任务区：显示当前活动任务/阶段/确定进度与取消入口；无活动任务时不占位。
-fn task_area(cx: &App, fg: gpui_kit::Hsla) -> Option<AnyElement> {
-    let runtime = crate::workspace_session::task_status(cx)?;
+fn task_area(
+    cx: &App,
+    fg: gpui_kit::Hsla,
+    session: Option<&WorkspaceSession>,
+) -> Option<AnyElement> {
+    let runtime = session.map(|session| session.task_status.clone())?;
     let runtime = runtime.read(cx);
     let active = runtime.active_tasks();
     let first = active.first()?.clone();

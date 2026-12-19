@@ -134,8 +134,20 @@ pub fn register(cx: &mut App) {
         .map(|contribution| (contribution.name, contribution.factory.clone()))
         .collect();
     for (name, factory) in entries {
-        register_panel(cx, name.0, move |_, window, cx| factory(window, cx));
+        register_panel(cx, name.0, move |_, window, cx| {
+            create_with_window_context(&factory, window, cx)
+        });
     }
+}
+
+/// 在目标窗口对应的兼容全局上下文（该窗口自己的会话实体）中调用面板工厂。
+pub(crate) fn create_with_window_context(
+    factory: &PanelFactory,
+    window: &mut Window,
+    cx: &mut App,
+) -> Arc<dyn BasePanelView> {
+    let window_handle = window.window_handle();
+    crate::workspace_runtime::with_window_compat(cx, window_handle, |cx| factory(window, cx))
 }
 
 /// 按名字造一块面板的带外观句柄；名字没注册就返回 `None`。
@@ -145,20 +157,23 @@ pub fn handle(
     cx: &mut App,
 ) -> Option<Arc<dyn BasePanelView>> {
     let factory = Registry::global(cx).find(name)?.factory.clone();
-    Some(factory(window, cx))
+    Some(create_with_window_context(&factory, window, cx))
 }
 
 /// 还没有真实内容的面板共用的占位实现；Project 已换 [`crate::dock::tree::ProjectTreePanel`]。
 pub struct PlaceholderPanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
 }
 
 impl PlaceholderPanel {
     pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
+        let handle = crate::workspace_runtime::current_handle(cx);
         Self {
             facts,
             focus_handle: cx.focus_handle(),
+            handle,
         }
     }
 }
@@ -177,7 +192,7 @@ impl BasePanel for PlaceholderPanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {

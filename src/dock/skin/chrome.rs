@@ -54,8 +54,16 @@ impl TabGroupRenderer for KeyideTabGroup {
             .on_prepaint(move |bounds, _, cx| {
                 dnd::record_group_bounds(cx, placement, split, bounds);
             })
-            .on_drag_move::<ToolWindowDrag>(move |drag, _window, cx| {
-                dnd::update_pane_feedback(cx, placement, split, drag.bounds, drag.event.position);
+            .on_drag_move::<ToolWindowDrag>(move |drag, window, cx| {
+                let handle = crate::workspace_runtime::handle_for_window(window, cx);
+                dnd::update_pane_feedback(
+                    handle.as_ref(),
+                    cx,
+                    placement,
+                    split,
+                    drag.bounds,
+                    drag.event.position,
+                );
             })
             .on_drop::<ToolWindowDrag>(move |drag, window, cx| {
                 let Some(target) = dnd::feedback(cx).map(|(target, _)| target) else {

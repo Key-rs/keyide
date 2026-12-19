@@ -19,7 +19,7 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_kit::{Action, App, Global, ReadGlobal, SharedString};
+use gpui_kit::{Action, App, Entity, Global, ReadGlobal, SharedString, Window};
 use keyide_platform::commands::{
     self, CommandAvailability, CommandContext, CommandContribution, CommandToggle,
 };
@@ -216,27 +216,80 @@ pub struct Presentation {
 }
 
 /// 产品 UI 适配层给平台命令提供执行上下文；GPUI 类型只在这里出现。
+///
+/// 命令数据/工程取自命令派发窗口的运行时（`ActionContext::for_window`），保证多窗口下
+/// 插件命令读到的是本窗口工程与活动编辑器，而不是其它窗口的兼容全局。
 pub struct ActionContext<'a> {
     app: &'a mut App,
+    application: Application,
+    project: Option<Project>,
+    editor: Option<Entity<crate::editor_session::EditorSession>>,
 }
 
 impl<'a> ActionContext<'a> {
-    pub fn new(app: &'a mut App) -> Self {
-        Self { app }
+    pub fn for_window(window: &Window, app: &'a mut App) -> Self {
+        Self::resolve(Some(window), app)
+    }
+
+    fn resolve(window: Option<&Window>, app: &'a mut App) -> Self {
+        let runtime = match window {
+            Some(window) => crate::workspace_runtime::runtime_for_window(window, app),
+            None => crate::workspace_runtime::current_runtime(app),
+        };
+        if let Some(runtime) = runtime {
+            let (application, project, editor) = {
+                let runtime = runtime.read(app);
+                (
+                    runtime.application(),
+                    runtime.project(),
+                    runtime.session.editor.clone(),
+                )
+            };
+            return Self {
+                app,
+                application,
+                project: Some(project),
+                editor: Some(editor),
+            };
+        }
+        let application = crate::kernel::application(app)
+            .cloned()
+            .unwrap_or_else(|| Application::new(keyide_platform::paths::config_dir()));
+        let project = crate::kernel::project(app).cloned();
+        let editor = crate::workspace_session::editor(app);
+        Self {
+            app,
+            application,
+            project,
+            editor,
+        }
+    }
+
+    fn editor(&self) -> Option<&Entity<crate::editor_session::EditorSession>> {
+        self.editor.as_ref()
     }
 }
 
 /// 从产品工作区状态读取平台命令上下文数据（`CommandContext::data`）。
 pub(crate) fn context_data(cx: &App, key: &str) -> Option<String> {
+    let editor = crate::workspace_session::editor(cx);
+    context_data_with(editor.as_ref(), cx, key)
+}
+
+fn context_data_with(
+    editor: Option<&Entity<crate::editor_session::EditorSession>>,
+    cx: &App,
+    key: &str,
+) -> Option<String> {
     match key {
-        commands::DATA_SELECTED_PATH => crate::workspace_session::editor(cx).and_then(|editor| {
+        commands::DATA_SELECTED_PATH => editor.and_then(|editor| {
             editor
                 .read(cx)
                 .active_tab()
                 .map(|tab| tab.path().to_string_lossy().into_owned())
         }),
         commands::DATA_EDITOR_SELECTION | commands::DATA_SELECTED_TEXT => {
-            crate::workspace_session::editor(cx).and_then(|editor| {
+            editor.and_then(|editor| {
                 let session = editor.read(cx);
                 let tab = session.active_tab()?;
                 let selection = tab.editor().read(cx);
@@ -250,15 +303,15 @@ pub(crate) fn context_data(cx: &App, key: &str) -> Option<String> {
 
 impl CommandContext for ActionContext<'_> {
     fn application(&self) -> &Application {
-        crate::kernel::application(self.app).expect("ActionContext 需要已安装的平台内核")
+        &self.application
     }
 
     fn project(&self) -> Option<&Project> {
-        crate::kernel::project(self.app)
+        self.project.as_ref()
     }
 
     fn data(&self, key: &str) -> Option<String> {
-        context_data(self.app, key)
+        context_data_with(self.editor(), self.app, key)
     }
 
     fn native_app_mut(&mut self) -> Option<&mut dyn Any> {

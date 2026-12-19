@@ -1,6 +1,6 @@
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, AppContext as _, Pixels, Size, WindowOptions, px};
+use gpui_kit::{App, AppContext as _, Pixels, Size, TaskExt as _, WindowOptions, px};
 use keyide_platform::Application;
 use keyide_platform::plugin::{Plugin, PluginId};
 
@@ -192,39 +192,165 @@ pub fn launch_in(
         .with_metadata_source(move || vec![("product".to_string(), product_id.to_string())]);
         let _ = keyide_platform::crash::install_panic_hook(reporter);
     }
-    let last_folder = match crate::settings_schema::load_last_folder(&application) {
-        Ok(value) => value,
-        Err(err) => {
-            crate::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
-            None
-        }
-    };
-    let session_root = crate::window_sessions::saved_active_project_root(&application);
-    let cwd = std::env::current_dir().ok();
-    let candidates = startup_candidates(cli_folder, env_folder, session_root, last_folder, cwd);
-    let mut opened = None;
-    for candidate in candidates {
-        match application.open_folder(&candidate) {
+    let explicit = cli_folder
+        .clone()
+        .filter(|path| !path.as_os_str().is_empty())
+        .or_else(|| {
+            env_folder
+                .clone()
+                .filter(|path| !path.as_os_str().is_empty())
+        });
+    let sessions = application.window_sessions();
+    let saved_windows = sessions.windows();
+    let active_saved = sessions.active_window();
+    let mut pending: Vec<gpui_kit::Entity<crate::workspace_runtime::WorkspaceRuntime>> = Vec::new();
+    let mut primary: Option<gpui_kit::Entity<crate::workspace_runtime::WorkspaceRuntime>> = None;
+
+    // CLI/env 显式指定工程：只打开该工程（若匹配已保存窗口则沿用其逻辑窗口 id/几何）。
+    if let Some(path) = explicit {
+        match application.open_folder(&path) {
             Ok(project) => {
-                opened = Some(project);
-                break;
+                let root = project.root().map(Path::to_path_buf);
+                let matching = saved_windows
+                    .iter()
+                    .rev()
+                    .find(|session| {
+                        session.project_root == root || session.project_id == Some(project.id())
+                    })
+                    .cloned();
+                let runtime = crate::workspace_runtime::create_runtime(
+                    cx,
+                    application.clone(),
+                    project,
+                    root.clone(),
+                    true,
+                    matching,
+                );
+                primary = Some(runtime.clone());
+                pending.push(runtime);
+                if let Some(root) = &root {
+                    remember_last_folder(&application, root);
+                }
             }
             Err(err) => {
-                crate::debug_log::error(format!("无法打开文件夹 {}：{err}", candidate.display()));
+                crate::debug_log::error(format!("无法打开文件夹 {}：{err}", path.display()));
             }
         }
     }
-    let (project, root) = match opened {
-        Some(project) => {
-            let root = project.root().map(Path::to_path_buf);
-            (project, root)
+
+    // 无显式工程：按已保存窗口会话逐条恢复多工程多窗口（活动窗口最后打开）。
+    if pending.is_empty() {
+        let mut restored = Vec::new();
+        for session in &saved_windows {
+            let Some(root) = session.project_root.clone() else {
+                continue;
+            };
+            match application.open_folder(&root) {
+                Ok(project) => restored.push((session.clone(), project, root)),
+                Err(err) => {
+                    crate::debug_log::error(format!("无法恢复窗口工程 {}：{err}", root.display()));
+                }
+            }
         }
-        None => (application.open_project("keyide"), None),
-    };
-    if let Some(root) = &root {
-        remember_last_folder(&application, root);
+        if !restored.is_empty() {
+            if let Some(active) = active_saved
+                && let Some(index) = restored
+                    .iter()
+                    .position(|(session, _, _)| session.window_id == active)
+            {
+                let active_entry = restored.remove(index);
+                restored.push(active_entry);
+            }
+            for (session, project, root) in restored {
+                let is_active = Some(session.window_id) == active_saved;
+                let runtime = crate::workspace_runtime::create_runtime(
+                    cx,
+                    application.clone(),
+                    project,
+                    Some(root),
+                    true,
+                    Some(session),
+                );
+                if is_active {
+                    primary = Some(runtime.clone());
+                }
+                pending.push(runtime);
+            }
+            if primary.is_none() {
+                primary = pending.last().cloned();
+            }
+        }
     }
-    install_project(cx, application, project, root.as_deref(), true);
+
+    // 无保存会话（或全部失效）：沿用 CLI > env > last-folder > cwd 候选链。
+    if pending.is_empty() {
+        let last_folder = match crate::settings_schema::load_last_folder(&application) {
+            Ok(value) => value,
+            Err(err) => {
+                crate::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
+                None
+            }
+        };
+        let session_root = crate::window_sessions::saved_active_project_root(&application);
+        let cwd = std::env::current_dir().ok();
+        let candidates = startup_candidates(cli_folder, env_folder, session_root, last_folder, cwd);
+        let mut opened = None;
+        for candidate in candidates {
+            match application.open_folder(&candidate) {
+                Ok(project) => {
+                    opened = Some(project);
+                    break;
+                }
+                Err(err) => {
+                    crate::debug_log::error(format!(
+                        "无法打开文件夹 {}：{err}",
+                        candidate.display()
+                    ));
+                }
+            }
+        }
+        let (project, root) = match opened {
+            Some(project) => {
+                let root = project.root().map(Path::to_path_buf);
+                (project, root)
+            }
+            None => (application.open_project("keyide"), None),
+        };
+        if let Some(root) = &root {
+            remember_last_folder(&application, root);
+        }
+        let runtime = crate::workspace_runtime::create_runtime(
+            cx,
+            application.clone(),
+            project,
+            root,
+            true,
+            None,
+        );
+        primary = Some(runtime.clone());
+        pending.push(runtime);
+    }
+
+    let primary = primary.expect("启动至少产生一个窗口运行时");
+    if let Some(root) = primary.read(cx).project().root().map(Path::to_path_buf) {
+        remember_last_folder(&application, &root);
+    }
+    crate::workspace_runtime::install_launch_runtimes(cx, primary, pending);
+    finish_install(cx);
+}
+
+/// 打开本次启动的全部待恢复窗口（生产入口 `main` 使用；测试可直接按需 open_window）。
+pub fn open_startup_windows(cx: &mut gpui_kit::App) {
+    let mut remaining = crate::workspace_runtime::pending_window_count(cx);
+    if remaining == 0 {
+        remaining = 1;
+    }
+    for _ in 0..remaining {
+        gpui_kit::open_window(window_options(), cx, |window, cx| {
+            cx.new(|cx| crate::workspace::Workspace::new(window, cx))
+        })
+        .detach_and_log_err(cx);
+    }
 }
 
 /// 启动候选目录按优先级拼接并丢弃空值。
@@ -319,6 +445,7 @@ fn bootstrap_for(
     application
 }
 
+#[cfg(test)]
 fn install_project(
     cx: &mut App,
     application: Application,
@@ -326,76 +453,17 @@ fn install_project(
     root_to_scan: Option<&Path>,
     lsp_enabled: bool,
 ) {
-    let scan_project = project.clone();
-    let notifications_service = (*application.notifications()).clone();
-    crate::kernel::install(cx, application, project);
+    let root = root_to_scan
+        .map(Path::to_path_buf)
+        .or_else(|| project.root().map(Path::to_path_buf));
+    let runtime =
+        crate::workspace_runtime::create_runtime(cx, application, project, root, lsp_enabled, None);
+    crate::workspace_runtime::install_launch_runtimes(cx, runtime.clone(), vec![runtime]);
+    finish_install(cx);
+}
 
-    // 工作区会话：编辑器标签、真实文件树、导入状态与语言服务运行时（产品层 Global，面板 observe 它们）。
-    let editor = cx.new(crate::editor_session::EditorSession::new);
-    let tree = cx.new(crate::file_tree::FileTreeState::new);
-    let index = cx.new(crate::index_runtime::IndexRuntime::new);
-    let import = cx.new(crate::project_import::ProjectImportState::new);
-    let build = cx.new(crate::build_runtime::BuildRuntime::new);
-    let run = cx.new(crate::run::RunRuntime::new);
-    let debug = cx.new(crate::debug::DebugRuntime::new);
-    let vcs = cx.new(crate::vcs::VcsRuntime::new);
-    let tests = cx.new(crate::test_runtime::TestRuntime::new);
-    let terminal = cx.new(crate::terminal_runtime::TerminalRuntime::new);
-    let task_status = cx.new(crate::task_status::TaskStatusRuntime::new);
-    let notifications =
-        cx.new(|cx| crate::notifications::NotificationRuntime::new(notifications_service, cx));
-    let language = cx
-        .new(|cx| crate::language::runtime::LanguageRuntime::new(editor.clone(), lsp_enabled, cx));
-    crate::workspace_session::install(
-        cx,
-        crate::workspace_session::WorkspaceSession {
-            editor,
-            tree: tree.clone(),
-            index: index.clone(),
-            language: language.clone(),
-            import: import.clone(),
-            build: build.clone(),
-            run: run.clone(),
-            debug: debug.clone(),
-            vcs: vcs.clone(),
-            tests: tests.clone(),
-            terminal: terminal.clone(),
-            task_status,
-            notifications,
-        },
-    );
-    if let Some(root) = root_to_scan {
-        language.update(cx, |runtime, cx| {
-            runtime.open_project(Some(root.to_path_buf()), &scan_project, cx);
-        });
-        // 索引先启动（Indexing），文件树扫描最后挂 Importing，保证打开工程时最新就绪态是导入。
-        index.update(cx, |index, cx| {
-            index.open_project(Some(root.to_path_buf()), &scan_project, cx);
-        });
-        tree.update(cx, |tree, cx| tree.open_folder(root, &scan_project, cx));
-        import.update(cx, |import, cx| {
-            import.open_project(Some(root.to_path_buf()), &scan_project, cx);
-        });
-        build.update(cx, |build, cx| {
-            build.open_project(Some(root.to_path_buf()), &scan_project, cx);
-        });
-        run.update(cx, |run, cx| {
-            run.open_project(Some(root.to_path_buf()), &scan_project, cx);
-        });
-        debug.update(cx, |debug, cx| {
-            debug.open_project(Some(root.to_path_buf()), &scan_project, cx);
-        });
-        vcs.update(cx, |vcs, cx| {
-            vcs.open_project(Some(root.to_path_buf()), &scan_project, cx);
-        });
-        tests.update(cx, |tests, cx| {
-            tests.open_project(Some(root.to_path_buf()), &scan_project, cx);
-        });
-        terminal.update(cx, |terminal, cx| {
-            terminal.open_project(Some(root.to_path_buf()), cx);
-        });
-    }
-
+/// 装配完成后的全局表：面板注册、动作表、键位表并激活应用。
+fn finish_install(cx: &mut App) {
     panels::register(cx);
 
     // 动作表在注册表成形之后灌：窗口组那格的成员由面板注册表现算（spec §5.1）；
@@ -536,7 +604,13 @@ pub(crate) fn diagnostic_bundle(
     cx: &App,
 ) -> Option<keyide_platform::diagnostics::DiagnosticBundle> {
     let state = crate::kernel::try_state(cx)?;
-    let layout = serde_json::to_value(crate::dock::tool_windows::saved_snapshot(cx))
+    let layout_entries = if let Some(runtime) = crate::workspace_runtime::current_runtime(cx) {
+        let handle = runtime.read(cx).handle.clone();
+        crate::dock::tool_windows::saved_snapshot_for(&handle, cx)
+    } else {
+        crate::dock::tool_windows::saved_snapshot(cx)
+    };
+    let layout = serde_json::to_value(layout_entries)
         .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
     Some(
         state

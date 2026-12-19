@@ -46,13 +46,35 @@ struct PaletteHit {
 
 pub struct Palette {
     state: Entity<CommandState>,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
 }
 
 impl Palette {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let handle = crate::workspace_runtime::runtime_for_window(window, cx)
+            .map(|runtime| runtime.read(cx).handle.clone())
+            .or_else(|| crate::workspace_runtime::current_handle(cx));
         Self {
             state: cx.new(|cx| CommandState::new(window, cx)),
+            handle,
         }
+    }
+
+    fn project(&self, cx: &App) -> Option<keyide_platform::Project> {
+        self.handle
+            .as_ref()
+            .map(crate::workspace_runtime::WorkspaceHandle::project)
+            .or_else(|| crate::kernel::project(cx).cloned())
+    }
+
+    fn application(&self, cx: &App) -> keyide_platform::Application {
+        self.handle
+            .as_ref()
+            .map(crate::workspace_runtime::WorkspaceHandle::application)
+            .or_else(|| crate::kernel::application(cx).cloned())
+            .unwrap_or_else(|| {
+                keyide_platform::Application::new(keyide_platform::paths::config_dir())
+            })
     }
 
     /// 入口。查询与 loading 位都归零：上一次面板的过滤态不留给下一次，每次都是全量起手。
@@ -79,8 +101,9 @@ impl Palette {
         });
     }
 
-    fn project_search_enabled(cx: &App) -> bool {
-        crate::kernel::project(cx).is_some_and(|project| project.root().is_some())
+    fn project_search_enabled(&self, cx: &App) -> bool {
+        self.project(cx)
+            .is_some_and(|project| project.root().is_some())
     }
 
     fn legacy_hits(query: &str, cx: &App) -> Vec<PaletteHit> {
@@ -99,15 +122,18 @@ impl Palette {
     }
 
     fn hits_with_state(&self, query: &str, cx: &App) -> (Vec<PaletteHit>, Option<SearchState>) {
-        let Some(project) = crate::kernel::project(cx).filter(|project| project.root().is_some())
-        else {
+        let Some(project) = self.project(cx).filter(|project| project.root().is_some()) else {
             return (Self::legacy_hits(query, cx), None);
         };
         // `/` 仍是命令前缀（当前没有 TopHit 命令表，交空集以保持既有语义）。
         if query.starts_with(search::COMMAND_PREFIX) {
             return (Self::legacy_hits(query, cx), None);
         }
-        let host = crate::search_everywhere::ProductSearchHost::new(cx);
+        let host = crate::search_everywhere::ProductSearchHost::for_project(
+            cx,
+            self.application(cx),
+            Some(project.clone()),
+        );
         let cancel = CancelToken::new();
         let response = project.search().search_everywhere(
             query,
@@ -182,10 +208,21 @@ impl Palette {
                 column,
                 range,
             } => {
-                let Some(project) = crate::kernel::project(cx).cloned() else {
-                    return;
-                };
-                let Some(editor) = crate::workspace_session::editor(cx) else {
+                let (project, editor) =
+                    match crate::workspace_runtime::runtime_for_window(window, cx) {
+                        Some(runtime) => {
+                            let runtime = runtime.read(cx);
+                            (Some(runtime.project()), runtime.session.editor.clone())
+                        }
+                        None => (
+                            crate::kernel::project(cx).cloned(),
+                            match crate::workspace_session::editor(cx) {
+                                Some(editor) => editor,
+                                None => return,
+                            },
+                        ),
+                    };
+                let Some(project) = project else {
                     return;
                 };
                 let range = range.or_else(|| {
@@ -273,7 +310,7 @@ impl Render for Palette {
         // 每次渲染都重算命中并把行集重灌给库：行内容闭包让库判定"模型变了"，
         // `update_matches` 会拿当前查询对着新行重跑，`matched_count` 始终等于命中数。
         let query = self.state.read(cx).query(cx);
-        let everywhere = Self::project_search_enabled(cx);
+        let everywhere = self.project_search_enabled(cx);
         let (hits, search_state) = self.hits_with_state(&query, cx);
         let placeholder = if everywhere {
             "搜索操作、文件、符号、文本与设置"

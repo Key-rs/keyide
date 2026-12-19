@@ -29,12 +29,16 @@ pub struct DebugPanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
     runtime: Option<Entity<DebugRuntime>>,
+    editor: Option<Entity<crate::editor_session::EditorSession>>,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     _observe: Option<Subscription>,
 }
 
 impl DebugPanel {
     pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         let runtime = crate::workspace_session::debug(cx);
+        let editor = crate::workspace_session::editor(cx);
+        let handle = crate::workspace_runtime::current_handle(cx);
         let observe = runtime
             .as_ref()
             .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
@@ -42,6 +46,8 @@ impl DebugPanel {
             facts,
             focus_handle: cx.focus_handle(),
             runtime,
+            editor,
+            handle,
             _observe: observe,
         }
     }
@@ -155,10 +161,14 @@ impl DebugPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone()) else {
+        let Some(vfs) = self
+            .handle
+            .as_ref()
+            .map(|handle| handle.project().vfs().clone())
+        else {
             return;
         };
-        let Some(editor) = crate::workspace_session::editor(cx) else {
+        let Some(editor) = self.editor.clone() else {
             return;
         };
         let row = line.saturating_sub(1);
@@ -194,7 +204,7 @@ impl BasePanel for DebugPanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {

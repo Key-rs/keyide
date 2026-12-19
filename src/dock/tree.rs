@@ -109,12 +109,16 @@ pub struct ProjectTreePanel {
     facts: PanelFacts,
     focus_handle: FocusHandle,
     tree: Option<Entity<FileTreeState>>,
+    editor: Option<Entity<crate::editor_session::EditorSession>>,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     _observe: Option<Subscription>,
 }
 
 impl ProjectTreePanel {
     pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         let tree = crate::workspace_session::tree(cx);
+        let editor = crate::workspace_session::editor(cx);
+        let handle = crate::workspace_runtime::current_handle(cx);
         let observe = tree
             .as_ref()
             .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
@@ -122,6 +126,8 @@ impl ProjectTreePanel {
             facts,
             focus_handle: cx.focus_handle(),
             tree,
+            editor,
+            handle,
             _observe: observe,
         }
     }
@@ -141,7 +147,7 @@ impl BasePanel for ProjectTreePanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {
@@ -170,23 +176,37 @@ impl Render for ProjectTreePanel {
             .map(|handle| handle.read(cx).visible_rows())
             .unwrap_or_default();
         let tree_handle = self.tree.clone();
+        let editor_handle = self.editor.clone();
+        let project_handle = self.handle.clone();
         div()
             .size_full()
             .flex()
             .flex_col()
             .pt(tree.insets.top)
             .children(rows.iter().enumerate().map(|(index, row)| {
-                row_element(index, row, &tree, font_size, tree_handle.clone(), cx)
+                row_element(
+                    index,
+                    row,
+                    &tree,
+                    font_size,
+                    tree_handle.clone(),
+                    editor_handle.clone(),
+                    project_handle.clone(),
+                    cx,
+                )
             }))
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn row_element(
     index: usize,
     row: &TreeRow,
     tree: &Tree,
     font_size: Pixels,
     tree_handle: Option<Entity<FileTreeState>>,
+    editor_handle: Option<Entity<crate::editor_session::EditorSession>>,
+    project_handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     cx: &App,
 ) -> impl IntoElement {
     let (chevron_x, icon_x, text_x) = row_lefts(
@@ -202,6 +222,8 @@ fn row_element(
     let is_dir = row.kind == FileKind::Directory;
     let module_id = row.module.clone();
     let tree_for_row = tree_handle.clone();
+    let editor_for_row = editor_handle.clone();
+    let project_for_row = project_handle.clone();
     let path_for_row = path.clone();
     let mut el = div()
         .id(("tree-row", index))
@@ -224,20 +246,21 @@ fn row_element(
                 if event.click_count() < 2 {
                     return;
                 }
+                let vfs = project_for_row
+                    .as_ref()
+                    .map(|handle| handle.project().vfs().clone());
                 if is_dir {
-                    let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone())
-                    else {
+                    let Some(vfs) = vfs else {
                         return;
                     };
                     tree_handle.update(cx, |state, cx| {
                         state.toggle_dir(&path_for_row, &vfs, cx);
                     });
                 } else {
-                    let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone())
-                    else {
+                    let Some(vfs) = vfs else {
                         return;
                     };
-                    let Some(editor) = crate::workspace_session::editor(cx) else {
+                    let Some(editor) = editor_for_row.clone() else {
                         return;
                     };
                     let error = editor.update(cx, |session, cx| {
@@ -278,6 +301,7 @@ fn row_element(
             tree.chevron
         };
         let tree_for_chevron = tree_handle;
+        let project_for_chevron = project_handle;
         let path_for_chevron = path.clone();
         let module_for_chevron = row.module.clone();
         el = el.child(
@@ -301,7 +325,9 @@ fn row_element(
                         tree_handle.update(cx, |state, cx| state.toggle_module(module_id, cx));
                         return;
                     }
-                    let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone())
+                    let Some(vfs) = project_for_chevron
+                        .as_ref()
+                        .map(|handle| handle.project().vfs().clone())
                     else {
                         return;
                     };

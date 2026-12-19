@@ -43,6 +43,7 @@ pub struct TargetsPanel {
     focus_handle: FocusHandle,
     import: Option<Entity<ProjectImportState>>,
     build: Option<Entity<BuildRuntime>>,
+    handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     _observe: Option<Subscription>,
     _build_observe: Option<Subscription>,
 }
@@ -50,6 +51,7 @@ pub struct TargetsPanel {
 impl TargetsPanel {
     pub(crate) fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         let import = crate::workspace_session::import(cx);
+        let handle = crate::workspace_runtime::current_handle(cx);
         let observe = import
             .as_ref()
             .map(|handle| cx.observe(handle, |_, _, cx| cx.notify()));
@@ -62,6 +64,7 @@ impl TargetsPanel {
             focus_handle: cx.focus_handle(),
             import,
             build,
+            handle,
             _observe: observe,
             _build_observe: build_observe,
         }
@@ -211,7 +214,7 @@ impl BasePanel for TargetsPanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        crate::dock::tool_windows::is_visible(cx, self.facts.name)
+        crate::dock::tool_windows::is_visible_in(self.handle.as_ref(), cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {
@@ -338,14 +341,14 @@ fn row_element(
     if let Some(target) = row.target {
         element = element.cursor_pointer().on_click(
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                let Some(project) = crate::kernel::project(cx).cloned() else {
-                    return;
-                };
                 let Some(build) = build.clone() else {
                     return;
                 };
                 let target = target.clone();
                 build.update(cx, |runtime, cx| {
+                    let Some(project) = runtime.project().cloned() else {
+                        return;
+                    };
                     let current = runtime.selected_target();
                     let next = if current.as_deref() == Some(target.as_str()) {
                         None

@@ -512,10 +512,10 @@ fn handle_show_document(
             LineColumn::new(range.end.line, range.end.character),
         )
     });
-    let Some(vfs) = crate::kernel::project(cx).map(|project| project.vfs().clone()) else {
-        return false;
-    };
     let result = session.update(cx, |session, cx| {
+        let Some(vfs) = session.vfs(cx) else {
+            return Err("当前工程没有可用的文件系统".to_string());
+        };
         session.jump_to_location(&path, range, &vfs, window, cx)
     });
     if let Ok(Err(error)) = result {

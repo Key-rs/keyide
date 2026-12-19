@@ -87,8 +87,14 @@ pub fn search(
         .collect()
 }
 
+#[derive(Default)]
+struct SettingsTargetRuntime(RefCell<Option<Entity<crate::workspace_runtime::WorkspaceRuntime>>>);
+
+impl Global for SettingsTargetRuntime {}
+
 pub struct SettingsView {
     project: Option<Project>,
+    runtime: Option<Entity<crate::workspace_runtime::WorkspaceRuntime>>,
     #[allow(dead_code)]
     root: Option<PathBuf>,
     search: Entity<InputState>,
@@ -116,8 +122,24 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let application = crate::kernel::application(cx).cloned();
-        let project = crate::kernel::project(cx).cloned();
+        let target_runtime = cx
+            .try_global::<SettingsTargetRuntime>()
+            .and_then(|slot| slot.0.borrow_mut().take())
+            .or_else(|| crate::workspace_runtime::current_runtime(cx));
+        let (application, project, language_runtime) = if let Some(runtime) = &target_runtime {
+            let runtime = runtime.read(cx);
+            (
+                Some(runtime.application()),
+                Some(runtime.project()),
+                Some(runtime.session.language.clone()),
+            )
+        } else {
+            (
+                crate::kernel::application(cx).cloned(),
+                crate::kernel::project(cx).cloned(),
+                crate::workspace_session::language(cx),
+            )
+        };
         let root = project
             .as_ref()
             .and_then(|project| project.root().map(Path::to_path_buf));
@@ -171,7 +193,6 @@ impl SettingsView {
             project.as_ref(),
             settings_service.as_ref(),
         );
-        let language_runtime = crate::workspace_session::language(cx);
         let mut subscriptions = Vec::new();
         subscriptions.push(watch_search(&search, cx));
         subscriptions.push(keymap::watch_input(&keymap.input, cx));
@@ -190,6 +211,7 @@ impl SettingsView {
         let history = vec![selected.clone()];
         Self {
             project,
+            runtime: target_runtime,
             root,
             search,
             tree,
@@ -298,6 +320,9 @@ pub fn open_at(parent: &mut Window, cx: &mut App, page: Option<&str>, query: Opt
         page.map(str::to_string),
         query.map(str::to_string),
     )))));
+    cx.set_global(SettingsTargetRuntime(RefCell::new(
+        crate::workspace_runtime::runtime_for_window(parent, cx),
+    )));
     let settings = crate::theme::settings(cx).clone();
     let title = window_title().to_string();
     let options = settings_window_options(parent.bounds(), title, &settings);

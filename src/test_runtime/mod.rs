@@ -11,7 +11,7 @@ pub use report::TestRunState;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::Context;
+use gpui_kit::{Context, Entity};
 use keyide_platform::application::Project;
 use keyide_platform::tasks::{TaskHandle, TaskOutcome};
 use keyide_platform::test_runner::{
@@ -28,6 +28,7 @@ pub const TEST_COMMAND_KEY: &str = "test.command";
 pub struct TestRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
+    run: Option<Entity<crate::run::RunRuntime>>,
     runners: Vec<Arc<dyn TestRunner>>,
     suites: Vec<RegisteredSuite>,
     state: TestRunState,
@@ -40,10 +41,14 @@ pub struct TestRuntime {
 }
 
 impl TestRuntime {
-    pub fn new(_cx: &mut Context<Self>) -> Self {
+    pub fn new_with_run(
+        run: Option<Entity<crate::run::RunRuntime>>,
+        _cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             root: None,
             project: None,
+            run,
             runners: Vec::new(),
             suites: Vec::new(),
             state: TestRunState::Idle,
@@ -244,7 +249,7 @@ impl TestRuntime {
             return Err("测试运行时未绑定工程".to_string());
         };
         let label = self.suites[0].suite.name.clone();
-        if let Some(run) = crate::workspace_session::run(cx) {
+        if let Some(run) = self.run.clone() {
             run.update(cx, |run, cx| run.begin_external_task(&label, "测试", cx))?;
         }
         let entries = self.suites.clone();
@@ -331,7 +336,7 @@ impl TestRuntime {
                             runtime.state = TestRunState::Finished {
                                 summary: report.summary.clone(),
                             };
-                            if let Some(run) = crate::workspace_session::run(cx) {
+                            if let Some(run) = runtime.run.clone() {
                                 run.update(cx, |run, cx| {
                                     for (stream, text) in lines {
                                         run.append_console(stream, &text, cx);
@@ -354,7 +359,7 @@ impl TestRuntime {
                                     message: message.clone(),
                                 }
                             };
-                            if let Some(run) = crate::workspace_session::run(cx) {
+                            if let Some(run) = runtime.run.clone() {
                                 run.update(cx, |run, cx| {
                                     run.fail_external_task(&format!("测试 {label}"), &message, cx);
                                 });
