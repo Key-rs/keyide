@@ -8,11 +8,11 @@ use super::resolve::{self, Error as ResolveError, IdeTheme};
 use super::schema::{IdeSection, ThemeSet};
 
 /// 内置主题随二进制编译进去：主题目录缺失或被改坏时，界面仍然有唯一一份可信数值可用。
-pub(crate) const BUILTIN_JSON: &str = keyide_product_idea::THEME_DARK_JSON;
-pub(crate) const BUILTIN_LIGHT_JSON: &str = keyide_product_idea::THEME_LIGHT_JSON;
+pub const BUILTIN_JSON: &str = crate::THEME_DARK_JSON;
+pub const BUILTIN_LIGHT_JSON: &str = crate::THEME_LIGHT_JSON;
 
 /// 内置主题在仓库里的路径，只为报错时能指到改得动的文件。
-const BUILTIN_PATH: &str = keyide_product_idea::THEME_DARK_PATH;
+const BUILTIN_PATH: &str = crate::THEME_DARK_PATH;
 
 /// 内置主题的那一段，同时充当所有主题的逐键回退表（§12）。
 ///
@@ -21,7 +21,7 @@ const BUILTIN_PATH: &str = keyide_product_idea::THEME_DARK_PATH;
 /// 把它完整解析并解析成令牌，坏不掉。
 fn builtin_section() -> &'static IdeSection {
     static DEFAULTS: LazyLock<IdeSection> = LazyLock::new(|| {
-        let set: ThemeSet = serde_json::from_str(BUILTIN_JSON)
+        let set: ThemeSet = keyide_platform::serde_json::from_str(BUILTIN_JSON)
             .expect("内置主题 JSON 必须能反序列化，见 tests::the_builtin_theme_resolves");
         set.themes
             .first()
@@ -54,7 +54,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// 内置主题，解析一次全程复用：深色在前（所有主题的逐键回退表），浅色在后。
-pub(crate) fn builtin() -> &'static [std::sync::Arc<IdeTheme>] {
+pub fn builtin() -> &'static [std::sync::Arc<IdeTheme>] {
     static BUILTIN: LazyLock<Vec<std::sync::Arc<IdeTheme>>> = LazyLock::new(|| {
         try_builtin()
             .expect("内置主题必须解析成功，见 tests::the_builtin_theme_resolves")
@@ -66,7 +66,7 @@ pub(crate) fn builtin() -> &'static [std::sync::Arc<IdeTheme>] {
 }
 
 /// 内置主题本身，所有降级路径的底（深色）。
-pub(crate) fn builtin_default() -> std::sync::Arc<IdeTheme> {
+pub fn builtin_default() -> std::sync::Arc<IdeTheme> {
     builtin()
         .first()
         .cloned()
@@ -76,15 +76,12 @@ pub(crate) fn builtin_default() -> std::sync::Arc<IdeTheme> {
 /// 解析内置深/浅两套主题。
 pub(crate) fn try_builtin() -> Result<Vec<IdeTheme>, Error> {
     let mut out = parse_source(BUILTIN_JSON, BUILTIN_PATH)?;
-    out.extend(parse_source(
-        BUILTIN_LIGHT_JSON,
-        keyide_product_idea::THEME_LIGHT_PATH,
-    )?);
+    out.extend(parse_source(BUILTIN_LIGHT_JSON, crate::THEME_LIGHT_PATH)?);
     Ok(out)
 }
 
 /// 解析任意主题 JSON（产品目录文件或插件主题包）。
-pub(crate) fn parse_source(src: &str, label: &str) -> Result<Vec<IdeTheme>, Error> {
+pub fn parse_source(src: &str, label: &str) -> Result<Vec<IdeTheme>, Error> {
     let set = parse(src).map_err(|reason| Error::Malformed {
         path: label.to_string(),
         reason,
@@ -93,12 +90,12 @@ pub(crate) fn parse_source(src: &str, label: &str) -> Result<Vec<IdeTheme>, Erro
 }
 
 pub(crate) fn parse(src: &str) -> Result<ThemeSet, String> {
-    serde_json::from_str(src).map_err(|e| e.to_string())
+    keyide_platform::serde_json::from_str(src).map_err(|e| e.to_string())
 }
 
 /// 读一个目录里的 `*.json`，**逐文件**给结果：一个改坏的主题不该拖垮整个目录，也不该静默消失。
 /// 目录不存在返回空——主题目录是可选的。
-pub(crate) fn discover(dir: &Path) -> Vec<Result<IdeTheme, Error>> {
+pub fn discover(dir: &Path) -> Vec<Result<IdeTheme, Error>> {
     if !dir.is_dir() {
         return Vec::new();
     }
@@ -147,9 +144,9 @@ mod tests {
         let themes = builtin();
         assert_eq!(themes.len(), 2);
         assert_eq!(themes[0].name, "IDEA Islands Dark");
-        assert_eq!(themes[0].mode, gpui_kit::component::ThemeMode::Dark);
+        assert_eq!(themes[0].mode, keyide_ui::kit::component::ThemeMode::Dark);
         assert_eq!(themes[1].name, "IDEA Islands Light");
-        assert_eq!(themes[1].mode, gpui_kit::component::ThemeMode::Light);
+        assert_eq!(themes[1].mode, keyide_ui::kit::component::ThemeMode::Light);
         assert_eq!(builtin_default().name, "IDEA Islands Dark");
     }
 
@@ -157,7 +154,7 @@ mod tests {
     fn every_component_key_in_the_builtin_theme_is_actually_read() {
         // 抄进表却没人读的值最坏：看起来有据可查，实际画面上根本没生效。
         for source in [BUILTIN_JSON, BUILTIN_LIGHT_JSON] {
-            let set: ThemeSet = serde_json::from_str(source).unwrap();
+            let set: ThemeSet = keyide_platform::serde_json::from_str(source).unwrap();
             let unread: Vec<String> = set.themes.iter().flat_map(unread_keys).collect();
             assert!(unread.is_empty(), "内置主题里有没人读的部件键: {unread:?}");
             let unread_syntax: Vec<String> = set

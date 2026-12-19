@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use gpui_kit::component::{ThemeMode, try_parse_color};
-use gpui_kit::{Hsla, Pixels, px};
+use keyide_ui::kit::component::{ThemeMode, try_parse_color};
+use keyide_ui::kit::{Hsla, Pixels, px};
 
 use super::schema::{IdeSection, Theme, ThemeSet, is_note};
 
@@ -1157,7 +1157,7 @@ fn alt_overlay(section: &IdeSection) -> BTreeMap<String, String> {
 }
 
 /// 单份主题 → 常态 + 设置覆盖档两份令牌。`defaults` 是内置主题，负责逐键回退。
-pub(crate) fn resolve(theme: &Theme, defaults: &IdeSection) -> Result<IdeTheme, Error> {
+pub fn resolve(theme: &Theme, defaults: &IdeSection) -> Result<IdeTheme, Error> {
     let section = theme
         .ide
         .as_ref()
@@ -1199,7 +1199,7 @@ pub(crate) fn resolve(theme: &Theme, defaults: &IdeSection) -> Result<IdeTheme, 
 }
 
 /// 整个主题文件里 keyide 能用的主题。没有 `ide` 段的条目属于纯 gpui-kit 主题，跳过。
-pub(crate) fn build(set: &ThemeSet, defaults: &IdeSection) -> Result<Vec<IdeTheme>, Error> {
+pub fn build(set: &ThemeSet, defaults: &IdeSection) -> Result<Vec<IdeTheme>, Error> {
     set.themes
         .iter()
         .filter(|t| t.ide.is_some())
@@ -1209,7 +1209,7 @@ pub(crate) fn build(set: &ThemeSet, defaults: &IdeSection) -> Result<Vec<IdeThem
 
 /// 表里写了却没人读的部件键。非空说明抄了个不生效的值——只在守卫测试里用。
 #[cfg(test)]
-pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
+pub fn unread_keys(theme: &Theme) -> Vec<String> {
     theme
         .ide
         .as_ref()
@@ -1236,7 +1236,7 @@ pub(crate) fn unread_keys(theme: &Theme) -> Vec<String> {
 
 /// 语法映射里写了却没人读的 token。只在守卫测试里用。
 #[cfg(test)]
-pub(crate) fn unread_syntax_keys(theme: &Theme) -> Vec<String> {
+pub fn unread_syntax_keys(theme: &Theme) -> Vec<String> {
     theme
         .ide
         .as_ref()
@@ -1252,9 +1252,8 @@ pub(crate) fn unread_syntax_keys(theme: &Theme) -> Vec<String> {
 
 /// 断言用：把颜色还原成整数比较。HSL↔RGB 往返有位误差，所以按通道 ±1 容差。
 /// `hex` 写成 `0xrrggbbaa`，跟主题 JSON 里的颜色字面量同一个顺序，别写反。
-#[cfg(test)]
-pub(crate) fn close_to(actual: Hsla, hex: u32) -> bool {
-    use gpui_kit::Rgba;
+pub fn close_to(actual: Hsla, hex: u32) -> bool {
+    use keyide_ui::kit::Rgba;
     let actual = Rgba::from(actual);
     let byte = |v: f32| (v * 255.0).round() as i32;
     let want = [
@@ -1277,15 +1276,17 @@ pub(crate) fn close_to(actual: Hsla, hex: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::Rgba;
+    use keyide_ui::kit::Rgba;
 
     fn section(json: &str) -> IdeSection {
-        serde_json::from_str(json).expect("测试夹具必须是合法 ide 段")
+        keyide_platform::serde_json::from_str(json).expect("测试夹具必须是合法 ide 段")
     }
 
     fn theme(ide: &str) -> Theme {
-        serde_json::from_str(&format!(r#"{{"name":"T","mode":"dark","ide":{ide}}}"#))
-            .expect("测试夹具必须是合法 theme")
+        keyide_platform::serde_json::from_str(&format!(
+            r#"{{"name":"T","mode":"dark","ide":{ide}}}"#
+        ))
+        .expect("测试夹具必须是合法 theme")
     }
 
     /// 够跑通全部尺寸键与颜色键的最小默认主题。别名链只留测得到的那条，颜色值与内置主题等价。

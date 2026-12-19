@@ -6,9 +6,7 @@
 
 pub(crate) mod gradient;
 pub mod icons;
-mod loader;
-mod resolve;
-mod schema;
+use keyide_product_idea::theme::loader;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -18,7 +16,7 @@ use gpui_kit::component::highlighter::ThemeStyle;
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, px};
 use keyide_platform::Application;
 
-pub use resolve::{
+pub use keyide_product_idea::theme::resolve::{
     Chrome, DragPreview, Editor, Header, IdeTheme, Insets, Settings, Stripe, Syntax, TitleBar,
     Tree, Vcs,
 };
@@ -496,7 +494,7 @@ impl RenderTokens<'_> {
 mod tests {
     use super::*;
     use gpui_kit::Rgba;
-    use resolve::close_to;
+    use keyide_product_idea::theme::resolve::close_to;
 
     #[test]
     fn the_shipped_theme_lands_on_the_measured_stripe_geometry() {

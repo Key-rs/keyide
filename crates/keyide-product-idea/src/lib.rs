@@ -8,6 +8,7 @@ pub mod gradient;
 pub mod icon_table;
 pub mod icons;
 pub mod language_pack;
+pub mod theme;
 
 use keyide_platform::i18n::MessageBundle;
 use keyide_platform::ui::notifications::{NotificationDisplayType, NotificationGroupDescriptor};

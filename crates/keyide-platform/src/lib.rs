@@ -63,6 +63,9 @@ pub mod window_sessions;
 pub use appearance::{
     ICON_THEME_PACKAGE_EP, IconThemePackage, THEME_PACKAGE_EP, ThemeKind, ThemePackage,
 };
+pub use serde;
+pub use serde_json;
+
 pub use application::{
     Application, PROJECT_CLOSED, PROJECT_OPENED, Project, ProjectError, ProjectEvent, ProjectId,
 };

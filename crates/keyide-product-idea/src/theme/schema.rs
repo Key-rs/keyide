@@ -6,19 +6,19 @@
 
 use std::collections::BTreeMap;
 
-use gpui_kit::component::ThemeMode;
-use serde::Deserialize;
+use keyide_platform::serde::Deserialize;
+use keyide_ui::kit::component::ThemeMode;
 
 /// 一个主题文件：与 `ThemeSet` 同形，`name` 与 `_ref` 之类的说明键由 serde 忽略。
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct ThemeSet {
+#[serde(crate = "keyide_platform::serde", default)]
+pub struct ThemeSet {
     pub themes: Vec<Theme>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct Theme {
+#[serde(crate = "keyide_platform::serde", default)]
+pub struct Theme {
     pub name: String,
     pub mode: ThemeMode,
     pub ide: Option<IdeSection>,
@@ -26,8 +26,8 @@ pub(crate) struct Theme {
 
 /// keyide 的那一段。`_note.` / `_ref` 这类下划线开头的键是给人看的出处说明，解析时跳过。
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct IdeSection {
+#[serde(crate = "keyide_platform::serde", default)]
+pub struct IdeSection {
     /// 逻辑像素倍率，对应 IntelliJ 的 `JBUI.scale`。缺省按 1.0。
     pub scale: Option<f32>,
     /// L0：名字 → 颜色字面量。整个体系里唯一允许出现十六进制的地方。
