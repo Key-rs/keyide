@@ -5,6 +5,8 @@
 //! 对应 IntelliJ `Configurable`/`ConfigurableEP`/`SettingsDialog`/`SettingsTreeView`/
 //! `OptionsEditorContext`/`OptionsEditorColleague`；不出现产品目录数据/页面名。
 
+pub mod entry_menu;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;

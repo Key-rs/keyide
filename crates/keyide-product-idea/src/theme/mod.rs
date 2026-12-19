@@ -118,6 +118,7 @@ fn install_internal(
         cx,
         keyide_ui::design::UiFonts {
             mono: "JetBrains Mono".to_string(),
+            ui: "Microsoft YaHei UI".to_string(),
         },
     );
     failures
