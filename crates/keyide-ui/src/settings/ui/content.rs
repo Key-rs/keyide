@@ -1,20 +1,21 @@
-//! 设置内容区（P7.1）：总览页（说明 + 子页链接）、占位页与内容分发。
+//! 设置内容区（F-5）：总览页、占位页与产品页面提供者分发。
 
 use gpui_kit::{
     AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, div, px, relative,
+    TestSupportExt as _, Window, div, px, relative,
 };
 
 use super::SettingsView;
-use super::tree::{NodeKind, TreeNode};
-use crate::theme::Settings;
+use super::tree::TreeNode;
+use crate::design::Settings;
 
 impl SettingsView {
-    pub(super) fn render_content(
+    pub(crate) fn render_content(
         &mut self,
         s: &Settings,
         node: Option<&TreeNode>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(node) = node else {
@@ -23,18 +24,14 @@ impl SettingsView {
         if node.has_children() {
             return self.overview_page(s, node, cx);
         }
-        match node.kind {
-            NodeKind::Run => self.run_page(s),
-            NodeKind::Debug => self.debug_page(s),
-            NodeKind::Test => self.test_page(s),
-            NodeKind::LanguageServers => self.language_servers_page(s, cx),
-            NodeKind::Keymap => self.keymap_page(s, cx),
-            NodeKind::Appearance => self.appearance_page(s, cx),
-            NodeKind::Plugins => self.plugins_page(s, node, cx),
-            NodeKind::Operations => self.operations_page(s, node, cx),
-            NodeKind::Plugin => self.plugin_page(s, node, cx),
-            NodeKind::Placeholder | NodeKind::Group => self.placeholder_page(s, node),
+        if let Some(page) =
+            self.pages
+                .borrow()
+                .render_page(node.id.as_str(), node.kind, node, s, window, cx)
+        {
+            return page;
         }
+        self.placeholder_page(s, node)
     }
 
     fn overview_page(&self, s: &Settings, node: &TreeNode, cx: &mut Context<Self>) -> AnyElement {
@@ -133,7 +130,7 @@ impl SettingsView {
                             .line_height(relative(1.55))
                             .text_color(s.text_muted)
                             .child(format!(
-                                "IDEA 的“{title}”设置页已在分类树中占位；具体选项将在后续切片实现。"
+                                "“{title}”设置页已在分类树中占位；具体选项将在后续切片实现。"
                             )),
                     ),
             )

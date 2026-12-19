@@ -3,14 +3,14 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::component::input::InputState;
-use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
 use keyide_platform::application::{Application, Project};
+use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 use keyide_platform::settings_pages::{Configurable, SettingsField, SettingsFieldKind};
-use serde_json::Value;
+use keyide_ui::kit::component::input::InputState;
+use keyide_ui::kit::{App, AppContext as _, Context, Entity, SharedString, Window};
 
-use super::SettingsView;
+use super::IdeaSettingsPages;
 
 type PluginUpdate = (String, SettingScope, Value);
 type PluginUpdateResult = Result<Vec<PluginUpdate>, (String, String)>;
@@ -28,7 +28,7 @@ struct FieldDraft {
 impl FieldDraft {
     fn new(
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         field: SettingsField,
         scope: SettingScope,
         settings: Option<&SettingsService>,
@@ -49,7 +49,7 @@ impl FieldDraft {
         draft
     }
 
-    fn reset_from_initial(&mut self, window: &mut Window, cx: &mut Context<SettingsView>) {
+    fn reset_from_initial(&mut self, window: &mut Window, cx: &mut Context<IdeaSettingsPages>) {
         match &self.field.kind {
             SettingsFieldKind::Boolean => {
                 self.boolean = self.initial.as_bool().unwrap_or(false);
@@ -132,7 +132,7 @@ impl FieldDraft {
         }
     }
 
-    fn reset_value(&mut self, window: &mut Window, cx: &mut Context<SettingsView>) {
+    fn reset_value(&mut self, window: &mut Window, cx: &mut Context<IdeaSettingsPages>) {
         self.reset_from_initial(window, cx);
     }
 }
@@ -159,7 +159,7 @@ pub(super) struct PluginPagesDraft {
 impl PluginPagesDraft {
     pub fn new(
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         application: Option<&Application>,
         project: Option<&Project>,
         settings: Option<&SettingsService>,
@@ -207,7 +207,7 @@ impl PluginPagesDraft {
         ))
     }
 
-    #[cfg(test)]
+    #[allow(dead_code)]
     pub fn field_input(&self, id: &str, key: &str) -> Option<Entity<InputState>> {
         self.pages
             .get(id)?
@@ -293,7 +293,7 @@ impl PluginPagesDraft {
         &mut self,
         id: &str,
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         settings: Option<&SettingsService>,
     ) {
         let Some(page) = self.pages.get_mut(id) else {
@@ -311,7 +311,7 @@ impl PluginPagesDraft {
         &mut self,
         id: &str,
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         application: &Application,
         settings: Option<&SettingsService>,
     ) -> Result<(), String> {
@@ -324,7 +324,7 @@ impl PluginPagesDraft {
     }
 }
 
-impl SettingsView {
+impl IdeaSettingsPages {
     pub(super) fn toggle_plugin_bool(
         &mut self,
         page_id: &str,
@@ -352,7 +352,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(application) = crate::kernel::application(cx).cloned() else {
+        let Some(application) = keyide_ui::host::host_application(cx) else {
             return;
         };
         let settings = self
@@ -360,17 +360,21 @@ impl SettingsView {
             .as_ref()
             .map(|project| project.settings_service().clone())
             .unwrap_or_else(|| application.settings_service().clone());
-        match self
-            .plugin_pages
-            .reset_page(page_id, window, cx, &application, Some(&settings))
-        {
+        let result =
+            self.plugin_pages
+                .reset_page(page_id, window, cx, &application, Some(&settings));
+        match result {
             Ok(()) => {
-                self.message = Some(format!("插件设置页 {page_id} 已重置"));
-                self.message_is_error = false;
+                let _ = self.view.update(cx, |view, cx| {
+                    view.set_message(Some(format!("插件设置页 {page_id} 已重置")), false);
+                    cx.notify();
+                });
             }
             Err(error) => {
-                self.message = Some(format!("重置插件设置页失败: {error}"));
-                self.message_is_error = true;
+                let _ = self.view.update(cx, |view, cx| {
+                    view.set_message(Some(format!("重置插件设置页失败: {error}")), true);
+                    cx.notify();
+                });
             }
         }
         cx.notify();

@@ -1,6 +1,7 @@
 //! 外观运行时（UIF-7 阶段 3y 起实现迁入 `keyide_ui::design::appearance`；根包保留薄出口、
 //! 产品提供者注入与集成测试）。
 
+#[allow(unused_imports)]
 pub use keyide_ui::design::appearance::*;
 
 use std::path::Path;

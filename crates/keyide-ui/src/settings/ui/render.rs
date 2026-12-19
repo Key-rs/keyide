@@ -12,7 +12,9 @@ use super::tree;
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.consume_settings_events(window, cx);
-        let s = crate::theme::settings(cx).clone();
+        let Some(s) = crate::design::current_settings(cx) else {
+            return div().size_full().into_any_element();
+        };
         let query = self.query_text(cx);
         let tokens = tree::query_tokens(&query);
         let active = self.active_node(&tokens).cloned();
@@ -20,7 +22,7 @@ impl Render for SettingsView {
         let search_active_id = active_id.as_deref();
         let titlebar = self.render_window_titlebar(&s, cx);
         let header = self.render_header(&s, active.as_ref(), cx);
-        let content = self.render_content(&s, active.as_ref(), cx);
+        let content = self.render_content(&s, active.as_ref(), window, cx);
         let sidebar = self
             .sidebar_visible
             .then(|| self.render_sidebar(&s, &tokens, search_active_id, cx));
@@ -67,5 +69,6 @@ impl Render for SettingsView {
                     ),
             )
             .child(footer)
+            .into_any_element()
     }
 }

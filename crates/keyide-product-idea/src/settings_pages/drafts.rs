@@ -1,125 +1,17 @@
-//! 设置页草稿（P6.2）：把工程设置里的运行配置 / 调试适配器 / 测试命令加载为可编辑表单草稿。
+//! 产品设置草稿（F-5 迁入 keyide_product_idea::settings_pages）：运行配置/调试适配器/测试命令。
 
 use std::path::PathBuf;
 
-use gpui_kit::component::input::InputState;
-use gpui_kit::{AppContext as _, Context, Entity, SharedString, Window};
 use keyide_platform::application::Project;
 use keyide_platform::debugger::DebugAdapterConfig;
 use keyide_platform::execution::{
     DEFAULT_RUN_CONFIGURATION_TYPE, RunConfiguration, RunConfigurationList,
 };
+use keyide_ui::kit::component::input::InputState;
+use keyide_ui::kit::{Context, Entity, Window};
+use keyide_ui::settings::ui::drafts::{TextField, format_env, parse_env, split_args};
 
-use super::SettingsView;
-
-#[derive(Clone)]
-pub(super) struct TextField {
-    pub input: Entity<InputState>,
-    pub initial: SharedString,
-}
-
-impl TextField {
-    pub fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsView>,
-        value: &str,
-        placeholder: &'static str,
-    ) -> Self {
-        let initial: SharedString = value.to_string().into();
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(initial.clone())
-                .placeholder(placeholder)
-        });
-        Self { input, initial }
-    }
-
-    pub fn value(&self, cx: &gpui_kit::App) -> SharedString {
-        self.input.read(cx).value()
-    }
-
-    pub fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
-        self.value(cx) != self.initial
-    }
-
-    pub fn mark_saved(&mut self, cx: &gpui_kit::App) {
-        self.initial = self.value(cx);
-    }
-
-    pub fn set_value(&mut self, window: &mut Window, cx: &mut Context<SettingsView>, value: &str) {
-        let next: SharedString = value.to_string().into();
-        if self.initial == next && self.input.read(cx).value() == next {
-            return;
-        }
-        self.initial = next.clone();
-        self.input.update(cx, |input, cx| {
-            input.set_value(next, window, cx);
-        });
-    }
-}
-
-pub(super) fn split_args(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    let mut has_token = false;
-    for ch in text.chars() {
-        match quote {
-            Some(q) if ch == q => {
-                quote = None;
-                has_token = true;
-            }
-            Some(_) => {
-                current.push(ch);
-                has_token = true;
-            }
-            None if ch == '"' || ch == '\'' => {
-                quote = Some(ch);
-                has_token = true;
-            }
-            None if ch.is_whitespace() => {
-                if has_token {
-                    out.push(std::mem::take(&mut current));
-                    has_token = false;
-                }
-            }
-            None => {
-                current.push(ch);
-                has_token = true;
-            }
-        }
-    }
-    if has_token {
-        out.push(current);
-    }
-    out
-}
-
-pub(super) fn format_env(env: &[(String, String)]) -> String {
-    env.iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect::<Vec<_>>()
-        .join("; ")
-}
-
-pub(super) fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::new();
-    for part in text.split(';') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        let Some((key, value)) = part.split_once('=') else {
-            return Err(format!("环境变量格式应为 KEY=VALUE：{part}"));
-        };
-        let key = key.trim();
-        if key.is_empty() {
-            return Err(format!("环境变量名不能为空：{part}"));
-        }
-        out.push((key.to_string(), value.to_string()));
-    }
-    Ok(out)
-}
+use super::IdeaSettingsPages;
 
 pub(super) struct RunDraft {
     pub id: String,
@@ -136,11 +28,11 @@ pub(super) struct RunDraft {
 impl RunDraft {
     pub fn new(
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         project: Option<&Project>,
     ) -> Self {
         let list = project
-            .and_then(|project| crate::settings_schema::load_run_configurations(project).ok())
+            .and_then(|project| keyide_ui::settings::schema::load_run_configurations(project).ok())
             .unwrap_or_default();
         let active = list.active_configuration().cloned();
         let id = active
@@ -185,14 +77,14 @@ impl RunDraft {
         ]
     }
 
-    pub fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
+    pub fn is_dirty(&self, cx: &keyide_ui::kit::App) -> bool {
         self.name.is_dirty(cx)
             || self.program.is_dirty(cx)
             || self.args.is_dirty(cx)
             || self.workdir.is_dirty(cx)
     }
 
-    pub fn build(&self, cx: &gpui_kit::App) -> Result<RunConfiguration, String> {
+    pub fn build(&self, cx: &keyide_ui::kit::App) -> Result<RunConfiguration, String> {
         let name = self.name.value(cx).trim().to_string();
         if name.is_empty() {
             return Err("运行配置名称不能为空".to_string());
@@ -232,7 +124,7 @@ impl RunDraft {
 
     pub fn mark_saved(
         &mut self,
-        cx: &gpui_kit::App,
+        cx: &keyide_ui::kit::App,
         config: &RunConfiguration,
         list: RunConfigurationList,
     ) {
@@ -248,7 +140,7 @@ impl RunDraft {
     pub fn reload(
         &mut self,
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         list: RunConfigurationList,
     ) {
         let active = list.active_configuration().cloned();
@@ -289,12 +181,12 @@ pub(super) struct DebugDraft {
 impl DebugDraft {
     pub fn new(
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         project: Option<&Project>,
     ) -> Self {
         let config = project
-            .and_then(|project| crate::settings_schema::load_debug_adapter(project).ok())
-            .unwrap_or_else(crate::debug::default_debug_adapter_config);
+            .and_then(|project| keyide_ui::settings::schema::load_debug_adapter(project).ok())
+            .unwrap_or_else(super::default_debug_adapter_config);
         Self {
             command: TextField::new(window, cx, &config.command, "默认 gdb"),
             args: TextField::new(window, cx, &config.args.join(" "), "例如 --interpreter=dap"),
@@ -315,11 +207,11 @@ impl DebugDraft {
         ]
     }
 
-    pub fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
+    pub fn is_dirty(&self, cx: &keyide_ui::kit::App) -> bool {
         self.command.is_dirty(cx) || self.args.is_dirty(cx) || self.env.is_dirty(cx)
     }
 
-    pub fn build(&self, cx: &gpui_kit::App) -> Result<DebugAdapterConfig, String> {
+    pub fn build(&self, cx: &keyide_ui::kit::App) -> Result<DebugAdapterConfig, String> {
         let command = self.command.value(cx).trim().to_string();
         if command.is_empty() {
             return Err("调试适配器命令不能为空".to_string());
@@ -331,7 +223,7 @@ impl DebugDraft {
         })
     }
 
-    pub fn mark_saved(&mut self, cx: &gpui_kit::App) {
+    pub fn mark_saved(&mut self, cx: &keyide_ui::kit::App) {
         self.command.mark_saved(cx);
         self.args.mark_saved(cx);
         self.env.mark_saved(cx);
@@ -340,7 +232,7 @@ impl DebugDraft {
     pub fn reload(
         &mut self,
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         config: &DebugAdapterConfig,
     ) {
         self.command.set_value(window, cx, &config.command);
@@ -363,11 +255,11 @@ pub(super) struct TestDraft {
 impl TestDraft {
     pub fn new(
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         project: Option<&Project>,
     ) -> Self {
         let existing = project.and_then(|project| {
-            crate::settings_schema::load_test_command(project)
+            keyide_ui::settings::schema::load_test_command(project)
                 .ok()
                 .flatten()
         });
@@ -415,14 +307,14 @@ impl TestDraft {
         ]
     }
 
-    pub fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
+    pub fn is_dirty(&self, cx: &keyide_ui::kit::App) -> bool {
         self.name.is_dirty(cx)
             || self.program.is_dirty(cx)
             || self.args.is_dirty(cx)
             || self.workdir.is_dirty(cx)
     }
 
-    pub fn build(&self, cx: &gpui_kit::App) -> Result<RunConfiguration, String> {
+    pub fn build(&self, cx: &keyide_ui::kit::App) -> Result<RunConfiguration, String> {
         let name = self.name.value(cx).trim().to_string();
         if name.is_empty() {
             return Err("测试命令名称不能为空".to_string());
@@ -443,7 +335,7 @@ impl TestDraft {
         })
     }
 
-    pub fn mark_saved(&mut self, cx: &gpui_kit::App, config: &RunConfiguration) {
+    pub fn mark_saved(&mut self, cx: &keyide_ui::kit::App, config: &RunConfiguration) {
         self.name.mark_saved(cx);
         self.program.mark_saved(cx);
         self.args.mark_saved(cx);
@@ -455,7 +347,7 @@ impl TestDraft {
     pub fn reload(
         &mut self,
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         config: Option<&RunConfiguration>,
     ) {
         if let Some(config) = config {

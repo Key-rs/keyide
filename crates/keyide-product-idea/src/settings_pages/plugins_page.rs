@@ -3,20 +3,20 @@
 
 use std::collections::BTreeSet;
 
-use gpui_kit::{
+use keyide_platform::application::Application;
+use keyide_platform::extension_host::{HostStatus, RuntimePluginDescriptor};
+use keyide_ui::kit::{
     AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, div, px, relative,
 };
-use keyide_platform::application::Application;
-use keyide_platform::extension_host::{HostStatus, RuntimePluginDescriptor};
 
-use super::SettingsView;
-use super::forms::{group_card, paragraph};
-use super::tree::TreeNode;
-use crate::theme::Settings;
+use super::IdeaSettingsPages;
+use keyide_ui::design::Settings;
+use keyide_ui::settings::ui::forms::{group_card, paragraph};
+use keyide_ui::settings::ui::tree::TreeNode;
 
-impl SettingsView {
+impl IdeaSettingsPages {
     pub(super) fn plugins_page(
         &self,
         s: &Settings,
@@ -24,10 +24,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(application) = self
-            .runtime
-            .as_ref()
-            .map(|runtime| runtime.read(cx).application())
-            .or_else(|| crate::kernel::application(cx).cloned())
+            .application
+            .clone()
+            .or_else(|| keyide_ui::host::host_application(cx))
         else {
             return div()
                 .flex()
@@ -133,9 +132,11 @@ fn plugin_card(
     application: &Application,
     descriptor: &RuntimePluginDescriptor,
     disabled_by_user: &BTreeSet<String>,
-    cx: &mut Context<SettingsView>,
+    cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
-    let s = crate::theme::settings(cx).clone();
+    let Some(s) = keyide_ui::design::current_settings(cx) else {
+        return div().into_any_element();
+    };
     let service = application.extension_hosts();
     let snapshot = service.host(&descriptor.id);
     let status = snapshot.as_ref().map(|host| host.status.clone());
@@ -148,8 +149,8 @@ fn plugin_card(
     } else {
         status_label(status.as_ref())
     };
-    let managed =
-        crate::extension_host_runtime::ExtensionHostRuntime::is_managed_in(cx, &descriptor.id);
+    let managed = keyide_ui::host::settings_host(cx)
+        .is_some_and(|host| host.plugin_is_managed(cx, &descriptor.id));
     let plugin_id = descriptor.id.clone();
 
     let meta = format!(
@@ -284,7 +285,9 @@ fn plugin_card(
             {
                 let plugin_id = plugin_id.clone();
                 move |cx| {
-                    crate::extension_host_runtime::set_enabled(cx, &plugin_id, user_disabled);
+                    if let Some(host) = keyide_ui::host::settings_host(cx) {
+                        host.set_plugin_enabled(cx, &plugin_id, user_disabled);
+                    }
                 }
             },
             cx,
@@ -304,7 +307,9 @@ fn plugin_card(
             {
                 let plugin_id = plugin_id.clone();
                 move |cx| {
-                    crate::extension_host_runtime::restart_host(cx, &plugin_id);
+                    if let Some(host) = keyide_ui::host::settings_host(cx) {
+                        host.restart_plugin_host(cx, &plugin_id);
+                    }
                 }
             },
             cx,
@@ -317,7 +322,9 @@ fn plugin_card(
                 {
                     let plugin_id = plugin_id.clone();
                     move |cx| {
-                        crate::extension_host_runtime::stop_host(cx, &plugin_id);
+                        if let Some(host) = keyide_ui::host::settings_host(cx) {
+                            host.stop_plugin_host(cx, &plugin_id);
+                        }
                     }
                 },
                 cx,
@@ -383,8 +390,8 @@ fn host_button(
     s: &Settings,
     id: SharedString,
     text: &'static str,
-    action: impl Fn(&mut gpui_kit::App) + 'static,
-    cx: &mut Context<SettingsView>,
+    action: impl Fn(&mut keyide_ui::kit::App) + 'static,
+    cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     div()
         .id(id)

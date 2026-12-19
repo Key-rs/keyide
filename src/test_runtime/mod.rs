@@ -19,6 +19,7 @@ use keyide_platform::test_runner::{
 };
 use keyide_ui::runtime::TaskServiceGpuiExt as _;
 
+#[allow(unused_imports)]
 pub use crate::product_conventions::TEST_COMMAND_KEY;
 use report::{CollectedTestRun, RegisteredSuite, render_report_lines, test_error_to_task};
 

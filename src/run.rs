@@ -14,7 +14,8 @@ use keyide_platform::execution::{
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::test_runner::TestRunSummary;
 
-pub const RUN_CONFIGURATIONS_KEY: &str = "run.configurations";
+#[allow(unused_imports)]
+pub use keyide_platform::execution::RUN_CONFIGURATIONS_KEY;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum RunStatus {

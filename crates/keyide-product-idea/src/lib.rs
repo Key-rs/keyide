@@ -13,6 +13,7 @@ pub mod language_pack;
 pub mod local_history;
 pub mod product_conventions;
 pub mod settings_catalog;
+pub mod settings_pages;
 pub mod theme;
 
 use keyide_platform::i18n::MessageBundle;

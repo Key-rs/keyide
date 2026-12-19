@@ -1,22 +1,21 @@
 //! 已接通的设置页表单（P7.1，自 P6.2 `pages.rs` 拆出）：运行配置 / 调试适配器 /
 //! 测试命令三个可编辑页与 `SETTINGS_PAGE_EP` 插件页，以及表单卡片组件。
 
-use gpui_kit::component::input::Input;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, div, px, relative,
-};
 use keyide_platform::settings::SettingScope;
 use keyide_platform::settings_pages::SettingsFieldKind;
+use keyide_ui::kit::prelude::FluentBuilder as _;
+use keyide_ui::kit::{
+    AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
+    relative,
+};
 
-use super::SettingsView;
-use super::drafts::TextField;
-use super::tree::TreeNode;
-use crate::theme::Settings;
+use super::IdeaSettingsPages;
+use keyide_ui::design::Settings;
+use keyide_ui::settings::ui::forms::{field_row, group_card, input_control, paragraph};
+use keyide_ui::settings::ui::tree::TreeNode;
 
-impl SettingsView {
+impl IdeaSettingsPages {
     pub(super) fn run_page(&self, s: &Settings) -> AnyElement {
         let rows = vec![
             field_row(
@@ -200,17 +199,14 @@ impl SettingsView {
 
         for entry in &self.language_servers.entries {
             let fields = entry.fields(scope);
-            let health = self
-                .language_runtime
+            let host = keyide_ui::host::settings_host(cx);
+            let health = host
                 .as_ref()
-                .and_then(|runtime| runtime.read(cx).server_health(&entry.id));
+                .and_then(|host| host.language_server_health(cx, self.parent_window, &entry.id));
             let health_text = match &health {
                 Some(health) => format!(
                     "{} · 命令 {} · 失败 {} 次 · 重试 {} 次",
-                    health.state_label(),
-                    health.command,
-                    health.failures,
-                    health.retries
+                    health.state_label, health.command, health.failures, health.retries
                 ),
                 None => "未启动（打开对应语言文件后按需启动）".to_string(),
             };
@@ -263,7 +259,7 @@ impl SettingsView {
                 .child(enabled_text.to_string())
                 .into_any_element();
             let restart_id = entry.id.clone();
-            let can_restart = self.language_runtime.is_some() && health.is_some();
+            let can_restart = host.is_some() && health.is_some();
             let restart = div()
                 .id(SharedString::from(format!(
                     "settings-language-restart-{}",
@@ -509,104 +505,13 @@ impl SettingsView {
     }
 }
 
-pub(super) fn group_card(
-    s: &Settings,
-    title: &str,
-    description: Option<&str>,
-    rows: Vec<AnyElement>,
-    footer: Option<&str>,
-) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .w_full()
-        .p_4()
-        .rounded(px(8.))
-        .bg(s.sidebar_bg)
-        .border_1()
-        .border_color(s.border)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(s.text)
-                        .child(title.to_string()),
-                )
-                .when_some(description, |this, text| {
-                    this.child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(relative(1.45))
-                            .text_color(s.text_muted)
-                            .child(text.to_string()),
-                    )
-                }),
-        )
-        .children(rows)
-        .when_some(footer, |this, text| {
-            this.child(
-                div()
-                    .text_size(px(12.))
-                    .line_height(relative(1.45))
-                    .text_color(s.text_muted)
-                    .child(text.to_string()),
-            )
-        })
-        .into_any_element()
-}
-
-pub(super) fn field_row(
-    s: &Settings,
-    label: &str,
-    description: Option<&str>,
-    control: AnyElement,
-) -> AnyElement {
-    div()
-        .flex()
-        .w_full()
-        .items_start()
-        .justify_between()
-        .gap_6()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .text_color(s.text)
-                        .child(label.to_string()),
-                )
-                .when_some(description, |this, text| {
-                    this.child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(relative(1.45))
-                            .text_color(s.text_muted)
-                            .child(text.to_string()),
-                    )
-                }),
-        )
-        .child(div().w(px(360.)).flex_none().child(control))
-        .into_any_element()
-}
-
 fn scope_tab(
     s: &Settings,
     id: &str,
     label: &str,
     selected: bool,
     scope: SettingScope,
-    cx: &mut Context<SettingsView>,
+    cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     div()
         .id(SharedString::from(id.to_string()))
@@ -626,7 +531,7 @@ fn scope_tab(
         .bg(if selected {
             s.accent
         } else {
-            gpui_kit::Hsla::transparent_black()
+            keyide_ui::kit::Hsla::transparent_black()
         })
         .border_1()
         .border_color(if selected { s.accent } else { s.input_border })
@@ -635,27 +540,5 @@ fn scope_tab(
             this.set_language_servers_scope(scope, cx);
         }))
         .child(label.to_string())
-        .into_any_element()
-}
-
-fn input_control(field: &TextField, label: &str, s: &Settings) -> AnyElement {
-    Input::new(&field.input)
-        .aria_label(label.to_string())
-        .focus_bordered(false)
-        .w_full()
-        .text_size(px(13.))
-        .bg(s.input_bg)
-        .border_color(s.input_border)
-        .text_color(s.text)
-        .rounded(px(6.))
-        .into_any_element()
-}
-
-pub(super) fn paragraph(s: &Settings, text: &str) -> AnyElement {
-    div()
-        .text_size(px(12.))
-        .line_height(relative(1.55))
-        .text_color(s.text_muted)
-        .child(text.to_string())
         .into_any_element()
 }

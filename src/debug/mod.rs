@@ -21,6 +21,7 @@ mod session;
 mod tests;
 
 pub use breakpoints::DebugBreakpoints;
+#[allow(unused_imports)]
 pub use keyide_ui::settings::schema::DEBUG_ADAPTER_KEY;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum DebugStatus {

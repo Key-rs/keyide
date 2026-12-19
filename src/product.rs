@@ -4,6 +4,8 @@
 //! 只带自己的独立插件单元（真实项目树 + 通知面板），不装载 IDEA/CMake 专属单元。
 //! 启动时由 `app::bootstrap` 按活动产品选择插件表，并把描述符放进 GPUI `Global` 供标题栏读取。
 
+use std::rc::Rc;
+
 use gpui_kit::{App, Global};
 use keyide_platform::plugin::Plugin;
 
@@ -94,6 +96,28 @@ impl ProductProfile {
             keyide_product_idea::action_catalog::provider()
         }
     }
+
+    /// 产品设置目录提供者（F-5）：IDEA 完整分类树 / minimal 最小分类树。
+    pub fn settings_catalog_provider(
+        &self,
+    ) -> Rc<dyn keyide_ui::settings::ui::SettingsCatalogProvider> {
+        if self.id == MINIMAL.id {
+            keyide_product_minimal::settings_catalog::provider()
+        } else {
+            keyide_product_idea::settings_pages::catalog_provider()
+        }
+    }
+
+    /// 产品设置页提供者（F-5）：IDEA 完整产品页 / minimal 通用空实现。
+    pub fn settings_pages_provider(
+        &self,
+    ) -> Rc<dyn keyide_ui::settings::ui::SettingsPagesProvider> {
+        if self.id == MINIMAL.id {
+            Rc::new(keyide_ui::settings::ui::EmptySettingsPagesProvider)
+        } else {
+            keyide_product_idea::settings_pages::provider()
+        }
+    }
 }
 
 /// 当前启动产品：环境变量 `KEYIDE_PRODUCT=minimal` 选第二产品，否则默认 IDEA。
@@ -121,6 +145,11 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     keyide_ui::actions::kernel::install_action_catalog_provider(
         cx,
         profile.action_catalog_provider(),
+    );
+    keyide_ui::settings::ui::install_settings_pages_provider(cx, profile.settings_pages_provider());
+    keyide_ui::settings::ui::install_settings_catalog_provider(
+        cx,
+        profile.settings_catalog_provider(),
     );
     if profile.id == MINIMAL.id {
         keyide_ui::design::install_title_bar_content(

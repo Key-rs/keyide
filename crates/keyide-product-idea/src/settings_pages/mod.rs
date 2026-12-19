@@ -1,0 +1,669 @@
+//! IDEA 产品设置页（F-5）：运行/调试/测试/语言服务器/键位/外观/插件/运维/插件 schema 页。
+//!
+//! 通过 `keyide_ui::settings::ui::{SettingsPagesProvider, SettingsPagesController}` 接入通用设置壳；
+//! 产品运行时副作用经 `keyide_ui::host::{ActionHost, SettingsHost}` 调用。
+
+mod appearance;
+mod drafts;
+mod forms;
+mod keymap;
+mod language_servers;
+mod operations_page;
+mod plugin_page;
+mod plugins_page;
+
+use std::any::Any;
+use std::rc::Rc;
+
+use keyide_platform::application::{Application, Project};
+use keyide_platform::debugger::DebugAdapterConfig;
+use keyide_platform::settings::SettingScope;
+use keyide_ui::kit::component::input::InputState;
+use keyide_ui::kit::{
+    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, SharedString, Subscription,
+    WeakEntity, Window,
+};
+use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
+use keyide_ui::settings::ui::{
+    SettingsApplyContext, SettingsPageInit, SettingsPagesController, SettingsPagesProvider,
+    SettingsView,
+};
+
+use drafts::{DebugDraft, RunDraft, TestDraft};
+use keymap::KeymapState;
+use language_servers::LanguageServersDraft;
+use plugin_page::PluginPagesDraft;
+
+pub fn tr(cx: &App, key: &str) -> SharedString {
+    keyide_ui::host::host_application(cx)
+        .map(|application| application.i18n().text_or_key(key))
+        .unwrap_or_else(|| key.to_string())
+        .into()
+}
+
+pub(crate) fn default_debug_adapter_config() -> DebugAdapterConfig {
+    crate::product_conventions::gdb_adapter_config()
+}
+
+pub struct IdeaSettingsPages {
+    application: Option<Application>,
+    project: Option<Project>,
+    parent_window: Option<AnyWindowHandle>,
+    view: WeakEntity<SettingsView>,
+    run: RunDraft,
+    debug: DebugDraft,
+    test: TestDraft,
+    language_servers: LanguageServersDraft,
+    keymap: KeymapState,
+    plugin_pages: PluginPagesDraft,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl IdeaSettingsPages {
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &SettingsPageInit) -> Self {
+        let run = RunDraft::new(window, cx, init.project.as_ref());
+        let debug = DebugDraft::new(window, cx, init.project.as_ref());
+        let test = TestDraft::new(window, cx, init.project.as_ref());
+        let language_servers = LanguageServersDraft::new(window, cx, init.project.as_ref());
+        let keymap = KeymapState::new(window, cx);
+        let plugin_pages = PluginPagesDraft::new(
+            window,
+            cx,
+            init.application.as_ref(),
+            init.project.as_ref(),
+            init.settings_service.as_ref(),
+        );
+        let subscriptions = vec![keymap::watch_input(&keymap.input, cx)];
+        Self {
+            application: init.application.clone(),
+            project: init.project.clone(),
+            parent_window: init.parent_window,
+            view: init.view.clone(),
+            run,
+            debug,
+            test,
+            language_servers,
+            keymap,
+            plugin_pages,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// 运行配置页输入框（字段：`name` / `program` / `args` / `workdir`）。
+    pub fn run_input(&self, field: &str) -> Option<Entity<InputState>> {
+        match field {
+            "name" => Some(self.run.name.input.clone()),
+            "program" => Some(self.run.program.input.clone()),
+            "args" => Some(self.run.args.input.clone()),
+            "workdir" => Some(self.run.workdir.input.clone()),
+            _ => None,
+        }
+    }
+
+    /// 调试适配器页输入框（字段：`command` / `args` / `env`）。
+    pub fn debug_input(&self, field: &str) -> Option<Entity<InputState>> {
+        match field {
+            "command" => Some(self.debug.command.input.clone()),
+            "args" => Some(self.debug.args.input.clone()),
+            "env" => Some(self.debug.env.input.clone()),
+            _ => None,
+        }
+    }
+
+    /// 测试命令页输入框（字段：`name` / `program` / `args` / `workdir`）。
+    pub fn test_input(&self, field: &str) -> Option<Entity<InputState>> {
+        match field {
+            "name" => Some(self.test.name.input.clone()),
+            "program" => Some(self.test.program.input.clone()),
+            "args" => Some(self.test.args.input.clone()),
+            "workdir" => Some(self.test.workdir.input.clone()),
+            _ => None,
+        }
+    }
+
+    /// 当前语言服务器页作用域。
+    pub fn language_servers_scope(&self) -> SettingScope {
+        self.language_servers.scope
+    }
+
+    /// 指定语言服务器在给定作用域下是否启用。
+    pub fn language_server_enabled(&self, server_id: &str, scope: SettingScope) -> Option<bool> {
+        self.language_servers
+            .entries
+            .iter()
+            .find(|entry| entry.id == server_id)
+            .map(|entry| entry.fields(scope).enabled)
+    }
+
+    /// 指定语言服务器在给定作用域下的输入框（字段：`command` / `args` / `env`）。
+    pub fn language_server_input(
+        &self,
+        server_id: &str,
+        scope: SettingScope,
+        field: &str,
+    ) -> Option<Entity<InputState>> {
+        let entry = self
+            .language_servers
+            .entries
+            .iter()
+            .find(|entry| entry.id == server_id)?;
+        let fields = entry.fields(scope);
+        match field {
+            "command" => Some(fields.command.input.clone()),
+            "args" => Some(fields.args.input.clone()),
+            "env" => Some(fields.env.input.clone()),
+            _ => None,
+        }
+    }
+
+    /// 插件设置页字段输入框。
+    pub fn plugin_field_input(&self, page_id: &str, key: &str) -> Option<Entity<InputState>> {
+        self.plugin_pages.field_input(page_id, key)
+    }
+
+    /// 键位页输入框。
+    pub fn keymap_input(&self) -> Entity<InputState> {
+        self.keymap.input.clone()
+    }
+
+    /// 预选键位页动作。
+    pub fn set_keymap_selected(&mut self, id: Option<String>) {
+        self.keymap.selected = id;
+    }
+
+    fn inputs(&self) -> Vec<Entity<InputState>> {
+        let mut inputs = Vec::new();
+        inputs.extend(self.run.inputs());
+        inputs.extend(self.debug.inputs());
+        inputs.extend(self.test.inputs());
+        inputs.extend(self.language_servers.inputs());
+        inputs.push(self.keymap.input.clone());
+        inputs.extend(self.plugin_pages.inputs());
+        inputs
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.run.is_dirty(cx)
+            || self.debug.is_dirty(cx)
+            || self.test.is_dirty(cx)
+            || self.language_servers.is_dirty(cx)
+            || self.plugin_pages.is_dirty(cx)
+    }
+
+    fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
+        match page_id {
+            "run" => self.run.is_dirty(cx),
+            "debug" => self.debug.is_dirty(cx),
+            "test" => self.test.is_dirty(cx),
+            "language.servers" => self.language_servers.is_dirty(cx),
+            other => other.strip_prefix("plugin:").map_or_else(
+                || self.plugin_pages.page_dirty(other, cx),
+                |id| self.plugin_pages.page_dirty(id, cx),
+            ),
+        }
+    }
+
+    fn validate_pages(&self, cx: &App) -> Result<(), (String, String)> {
+        if let Some(application) =
+            keyide_ui::host::host_application(cx).or_else(|| self.application.clone())
+        {
+            for entry in keyide_platform::settings_pages::pages(&application) {
+                if let Err(message) = entry.value.validate() {
+                    return Err((
+                        format!("plugin:{}", entry.value.id),
+                        format!("插件设置页 {} 校验失败: {message}", entry.value.title),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_pages(
+        &mut self,
+        cx: &mut Context<Self>,
+        context: &SettingsApplyContext,
+    ) -> Result<(), (String, String)> {
+        let Some(project) = context.project.clone().or_else(|| self.project.clone()) else {
+            return Err((
+                "run".to_string(),
+                "没有打开的工程，无法保存工程级设置".to_string(),
+            ));
+        };
+        self.validate_pages(cx)?;
+        let plugin_updates = self
+            .plugin_pages
+            .build_updates(cx)
+            .map_err(|(page_id, message)| (format!("plugin:{page_id}"), message))?;
+        let run_update = if self.run.is_dirty(cx) {
+            let config = self
+                .run
+                .build(cx)
+                .map_err(|message| ("run".to_string(), message))?;
+            let list = self.run.updated_list(config.clone());
+            Some((config, list))
+        } else {
+            None
+        };
+        let debug_update = if self.debug.is_dirty(cx) {
+            Some(
+                self.debug
+                    .build(cx)
+                    .map_err(|message| ("debug".to_string(), message))?,
+            )
+        } else {
+            None
+        };
+        let test_update = if self.test.is_dirty(cx) {
+            Some(
+                self.test
+                    .build(cx)
+                    .map_err(|message| ("test".to_string(), message))?,
+            )
+        } else {
+            None
+        };
+        let language_application = if self
+            .language_servers
+            .scope_dirty(SettingScope::Application, cx)
+        {
+            Some(
+                self.language_servers
+                    .build_scope(SettingScope::Application, cx)
+                    .map_err(|message| ("language.servers".to_string(), message))?,
+            )
+        } else {
+            None
+        };
+        let language_project = if self.language_servers.scope_dirty(SettingScope::Project, cx) {
+            Some(
+                self.language_servers
+                    .build_scope(SettingScope::Project, cx)
+                    .map_err(|message| ("language.servers".to_string(), message))?,
+            )
+        } else {
+            None
+        };
+        let language_dirty = language_application.is_some() || language_project.is_some();
+
+        if run_update.is_some()
+            || debug_update.is_some()
+            || test_update.is_some()
+            || language_dirty
+            || !plugin_updates.is_empty()
+        {
+            use keyide_ui::settings::schema;
+            schema::register_schema(project.application())
+                .map_err(|error| ("run".to_string(), error.to_string()))?;
+            let transaction = project.settings_service().transaction(|transaction| {
+                if let Some((_, list)) = &run_update {
+                    transaction.set(&schema::run_configurations_key(), list.clone())?;
+                }
+                if let Some(config) = &debug_update {
+                    transaction.set(&schema::debug_adapter_key(), config.clone())?;
+                }
+                if let Some(config) = &test_update {
+                    transaction.set(&schema::test_command_key(), Some(config.clone()))?;
+                }
+                if let Some(settings) = &language_application {
+                    transaction.set_in(
+                        &schema::language_servers_key(),
+                        SettingScope::Application,
+                        settings.clone(),
+                    )?;
+                }
+                if let Some(settings) = &language_project {
+                    transaction.set_in(
+                        &schema::language_servers_key(),
+                        SettingScope::Project,
+                        settings.clone(),
+                    )?;
+                }
+                for (key, scope, value) in &plugin_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                Ok(())
+            });
+            if let Err(error) = transaction {
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && let Some(page_id) = self.plugin_pages.page_for_key(key)
+                {
+                    return Err((format!("plugin:{page_id}"), error.to_string()));
+                }
+                let page = match &error {
+                    keyide_platform::settings::SettingsError::Validation { key, .. }
+                        if key == keyide_platform::execution::RUN_CONFIGURATIONS_KEY =>
+                    {
+                        "run"
+                    }
+                    keyide_platform::settings::SettingsError::Validation { key, .. }
+                        if key == schema::DEBUG_ADAPTER_KEY =>
+                    {
+                        "debug"
+                    }
+                    keyide_platform::settings::SettingsError::Validation { key, .. }
+                        if key == schema::TEST_COMMAND_KEY =>
+                    {
+                        "test"
+                    }
+                    keyide_platform::settings::SettingsError::Validation { key, .. }
+                        if key == schema::LANGUAGE_SERVERS_KEY =>
+                    {
+                        "language.servers"
+                    }
+                    _ if run_update.is_some() => "run",
+                    _ if debug_update.is_some() => "debug",
+                    _ if test_update.is_some() => "test",
+                    _ => "language.servers",
+                };
+                return Err((page.to_string(), error.to_string()));
+            }
+            let host = keyide_ui::host::settings_host(cx);
+            let window = Some(context.window);
+            if let Some((config, list)) = run_update {
+                if let Some(host) = &host {
+                    host.reload_run(cx, window, &project);
+                }
+                self.run.mark_saved(cx, &config, list);
+            }
+            if debug_update.is_some() {
+                if let Some(host) = &host {
+                    host.reload_debug(cx, window);
+                }
+                self.debug.mark_saved(cx);
+            }
+            if let Some(config) = test_update {
+                if let Some(host) = &host {
+                    host.reload_tests(cx, window, &project);
+                }
+                self.test.mark_saved(cx, &config);
+            }
+            if language_dirty {
+                if let Some(host) = &host {
+                    host.reload_language(cx, window, &project);
+                }
+                self.language_servers.mark_saved(cx);
+            }
+        }
+        self.plugin_pages.mark_saved(cx);
+        Ok(())
+    }
+
+    fn consume_events(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        events: &[keyide_platform::settings::SettingsChanged],
+    ) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let mut reload_run = false;
+        let mut reload_debug = false;
+        let mut reload_test = false;
+        for event in events {
+            if event.key == keyide_ui::settings::schema::LANGUAGE_SERVERS_KEY {
+                if matches!(
+                    event.scope,
+                    SettingScope::Application | SettingScope::Project
+                ) && !self.language_servers.scope_dirty(event.scope, cx)
+                {
+                    self.language_servers
+                        .reload_scope(window, cx, &project, event.scope);
+                }
+                continue;
+            }
+            if event.scope != SettingScope::Project {
+                continue;
+            }
+            match event.key.as_str() {
+                keyide_platform::execution::RUN_CONFIGURATIONS_KEY if !self.run.is_dirty(cx) => {
+                    reload_run = true;
+                }
+                keyide_ui::settings::schema::DEBUG_ADAPTER_KEY if !self.debug.is_dirty(cx) => {
+                    reload_debug = true;
+                }
+                keyide_ui::settings::schema::TEST_COMMAND_KEY if !self.test.is_dirty(cx) => {
+                    reload_test = true;
+                }
+                _ => {}
+            }
+        }
+        if reload_run
+            && let Ok(list) = keyide_ui::settings::schema::load_run_configurations(&project)
+        {
+            self.run.reload(window, cx, list);
+        }
+        if reload_debug
+            && let Ok(config) = keyide_ui::settings::schema::load_debug_adapter(&project)
+        {
+            self.debug.reload(window, cx, &config);
+        }
+        if reload_test && let Ok(config) = keyide_ui::settings::schema::load_test_command(&project)
+        {
+            self.test.reload(window, cx, config.as_ref());
+        }
+    }
+
+    fn render_page_inner(
+        &self,
+        page_id: &str,
+        kind: NodeKind,
+        node: &TreeNode,
+        style: &keyide_ui::design::Settings,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        match kind {
+            NodeKind::Run => Some(self.run_page(style)),
+            NodeKind::Debug => Some(self.debug_page(style)),
+            NodeKind::Test => Some(self.test_page(style)),
+            NodeKind::LanguageServers => Some(self.language_servers_page(style, cx)),
+            NodeKind::Keymap => Some(self.keymap_page(style, cx)),
+            NodeKind::Appearance => Some(self.appearance_page(style, cx)),
+            NodeKind::Plugins => Some(self.plugins_page(style, node, cx)),
+            NodeKind::Operations => Some(self.operations_page(style, node, cx)),
+            NodeKind::Plugin => Some(self.plugin_page(style, node, cx)),
+            NodeKind::Group | NodeKind::Placeholder => {
+                let _ = page_id;
+                None
+            }
+        }
+    }
+}
+
+pub struct IdeaSettingsPagesController {
+    pages: Entity<IdeaSettingsPages>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl IdeaSettingsPagesController {
+    /// 产品设置页实体（供宿主/集成测试观察草稿状态；控制器内部持有）。
+    pub fn pages_entity(&self) -> Entity<IdeaSettingsPages> {
+        self.pages.clone()
+    }
+
+    pub fn keymap_input(&self, cx: &App) -> Entity<InputState> {
+        self.pages.read(cx).keymap.input.clone()
+    }
+
+    pub fn set_keymap_selected(&self, id: Option<String>, cx: &mut App) {
+        self.pages.update(cx, |pages, _| pages.keymap.selected = id);
+    }
+
+    pub fn select_keymap_action(&self, id: String, cx: &mut App) {
+        self.pages
+            .update(cx, |pages, cx| pages.select_keymap_action(id, cx));
+    }
+
+    pub fn submit_keymap_shortcut(&self, cx: &mut App) {
+        self.pages
+            .update(cx, |pages, cx| pages.submit_keymap_shortcut(cx));
+    }
+}
+
+impl SettingsPagesController for IdeaSettingsPagesController {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn default_page(&self) -> Option<String> {
+        Some("run".to_string())
+    }
+
+    fn inputs(&self, cx: &App) -> Vec<Entity<InputState>> {
+        self.pages.read(cx).inputs()
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.pages.read(cx).is_dirty(cx)
+    }
+
+    fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
+        self.pages.read(cx).page_dirty(page_id, cx)
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), (String, String)> {
+        self.pages.read(cx).validate_pages(cx)
+    }
+
+    fn apply(
+        &mut self,
+        cx: &mut App,
+        context: &SettingsApplyContext,
+    ) -> Result<(), (String, String)> {
+        self.pages
+            .update(cx, |pages, cx| pages.apply_pages(cx, context))
+    }
+
+    fn mark_saved(&mut self, _: &mut App) {}
+
+    fn consume_settings_events(
+        &mut self,
+        window: &mut Window,
+        cx: &mut App,
+        events: &[keyide_platform::settings::SettingsChanged],
+    ) {
+        self.pages
+            .update(cx, |pages, cx| pages.consume_events(window, cx, events));
+    }
+
+    fn render_page(
+        &self,
+        page_id: &str,
+        kind: NodeKind,
+        node: &TreeNode,
+        style: &keyide_ui::design::Settings,
+        _window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        self.pages.update(cx, |pages, cx| {
+            pages.render_page_inner(page_id, kind, node, style, cx)
+        })
+    }
+}
+
+pub struct IdeaSettingsPagesProvider;
+
+impl SettingsPagesProvider for IdeaSettingsPagesProvider {
+    fn create(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+        init: &SettingsPageInit,
+    ) -> Box<dyn SettingsPagesController> {
+        let init = SettingsPageInit {
+            application: init.application.clone(),
+            project: init.project.clone(),
+            settings_service: init.settings_service.clone(),
+            parent_window: init.parent_window,
+            window: init.window,
+            view: init.view.clone(),
+        };
+        let pages = cx.new(|cx| IdeaSettingsPages::new(window, cx, &init));
+        let subscription = cx.observe(&pages, |_, _, cx| cx.notify());
+        Box::new(IdeaSettingsPagesController {
+            pages,
+            _subscriptions: vec![subscription],
+        })
+    }
+}
+
+pub fn provider() -> Rc<dyn SettingsPagesProvider> {
+    Rc::new(IdeaSettingsPagesProvider)
+}
+
+/// 安装 IDEA 设置页提供者（产品安装时调用）。
+pub fn install(cx: &mut App) {
+    keyide_ui::settings::ui::install_settings_pages_provider(cx, provider());
+}
+
+/// IDEA 设置目录提供者（静态分类树 + 插件页合并）。
+pub struct IdeaSettingsCatalogProvider;
+
+impl keyide_ui::settings::ui::SettingsCatalogProvider for IdeaSettingsCatalogProvider {
+    fn build_tree(&self, application: Option<&Application>) -> Vec<TreeNode> {
+        crate::settings_catalog::build_tree(application)
+    }
+}
+
+pub fn catalog_provider() -> Rc<dyn keyide_ui::settings::ui::SettingsCatalogProvider> {
+    Rc::new(IdeaSettingsCatalogProvider)
+}
+
+pub fn install_catalog(cx: &mut App) {
+    keyide_ui::settings::ui::install_settings_catalog_provider(cx, catalog_provider());
+}
+
+pub fn install_if_missing(cx: &mut App) {
+    if keyide_ui::settings::ui::settings_pages_provider(cx).is_none() {
+        install(cx);
+    }
+    if keyide_ui::settings::ui::settings_catalog_provider(cx).is_none() {
+        install_catalog(cx);
+    }
+}
+
+/// 供测试/产品入口直接读取产品动作目录式设置页贡献（无需 GPUI 上下文）。
+pub fn catalog_tree_for(application: Option<&Application>) -> Vec<TreeNode> {
+    crate::settings_catalog::build_tree(application)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use keyide_ui::settings::ui::tree::NodeKind;
+
+    fn find<'a>(nodes: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
+        for node in nodes {
+            if node.id == id {
+                return Some(node);
+            }
+            if let Some(found) = find(&node.children, id) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn idea_settings_providers_expose_catalog_tree_and_page_providers() {
+        let tree = catalog_tree_for(None);
+        assert!(tree.len() >= 10, "IDEA 顶层设置分组应齐全");
+        assert_eq!(
+            find(&tree, "look-feel").map(|node| node.kind),
+            Some(NodeKind::Appearance)
+        );
+        assert_eq!(
+            find(&tree, "keymap").map(|node| node.kind),
+            Some(NodeKind::Keymap)
+        );
+        assert_eq!(
+            find(&tree, "plugins").map(|node| node.kind),
+            Some(NodeKind::Plugins)
+        );
+        let catalog = catalog_provider();
+        assert_eq!(catalog.build_tree(None).len(), tree.len());
+        let pages = provider();
+        assert!(std::rc::Rc::strong_count(&pages) >= 1);
+    }
+}

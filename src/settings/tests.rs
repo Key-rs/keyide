@@ -2,9 +2,12 @@
 //! 侧栏/pin/帮助、持久化与校验。
 
 use super::*;
+use gpui_kit::AppContext as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, Bounds, TestAppContext, px, size};
+use gpui_kit::{
+    AnyWindowHandle, Bounds, Entity, TestAppContext, Window, WindowBounds, WindowKind, px, size,
+};
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use std::path::PathBuf;
 
@@ -290,7 +293,7 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let search = view.read(cx).search.clone();
+        let search = view.read(cx).search_input();
         let sync = |cx: &mut gpui_kit::App| {
             view.update(cx, |view, cx| view.sync_selection_to_search(cx));
         };

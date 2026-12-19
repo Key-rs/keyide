@@ -73,6 +73,114 @@ fn build_runtime_for_root(
 }
 
 #[gpui_kit::test]
+fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
+    cx: &mut TestAppContext,
+) {
+    let base = std::env::temp_dir().join(format!(
+        "keyide-settings-window-isolation-{}",
+        std::process::id()
+    ));
+    if base.exists() {
+        std::fs::remove_dir_all(&base).ok();
+    }
+    let root_a = base.join("project-a");
+    let root_b = base.join("project-b");
+    let config = base.join("config");
+    std::fs::create_dir_all(&root_a).expect("建工程 A");
+    std::fs::create_dir_all(&root_b).expect("建工程 B");
+
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root_a, config.clone(), &[]).expect("装配工程 A");
+    });
+    cx.run_until_parked();
+    let (handle_a, _view_a) = open_workspace(cx, size(px(1384.), px(992.)));
+    cx.update_window(handle_a, |_, window, cx| window.render_frame(cx))
+        .expect("渲染 A");
+    cx.run_until_parked();
+    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let _runtime_b = build_runtime_for_root(cx, &application, &root_b);
+    let (handle_b, _view_b) = open_workspace(cx, size(px(1384.), px(992.)));
+    cx.update_window(handle_b, |_, window, cx| window.render_frame(cx))
+        .expect("渲染 B");
+    cx.run_until_parked();
+
+    cx.update_window(handle_a, |_, window, cx| {
+        crate::settings::open_at(window, cx, Some("run"), None);
+    })
+    .expect("从 A 打开设置");
+    cx.run_until_parked();
+    let windows = cx.windows();
+    assert_eq!(windows.len(), 3, "两个工作区窗口 + 一个设置窗口");
+    let settings_a = windows
+        .iter()
+        .copied()
+        .find(|handle| *handle != handle_a && *handle != handle_b)
+        .expect("设置窗口句柄");
+    cx.update_window(settings_a, |_, window, cx| {
+        let root = window
+            .root::<gpui_kit::base::Root>()
+            .expect("窗口根")
+            .expect("Root");
+        let view = root
+            .read(cx)
+            .view()
+            .clone()
+            .downcast::<keyide_ui::settings::ui::SettingsView>()
+            .expect("设置视图根");
+        let view = view.read(cx);
+        assert_eq!(
+            view.project()
+                .and_then(|project| project.root().map(Path::to_path_buf)),
+            Some(root_a.clone()),
+            "从窗口 A 打开的设置必须绑定工程 A"
+        );
+        assert_eq!(view.selected_page(), "run");
+    })
+    .expect("检查 A 设置窗口");
+
+    cx.update_window(settings_a, |_, window, cx| {
+        window.click("settings-cancel", cx);
+    })
+    .expect("关闭设置窗口");
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 2, "关闭后只剩两个工作区窗口");
+
+    cx.update_window(handle_b, |_, window, cx| {
+        crate::settings::open_at(window, cx, Some("debug"), None);
+    })
+    .expect("从 B 打开设置");
+    cx.run_until_parked();
+    let windows = cx.windows();
+    let settings_b = windows
+        .iter()
+        .copied()
+        .find(|handle| *handle != handle_a && *handle != handle_b)
+        .expect("B 的设置窗口句柄");
+    cx.update_window(settings_b, |_, window, cx| {
+        let root = window
+            .root::<gpui_kit::base::Root>()
+            .expect("窗口根")
+            .expect("Root");
+        let view = root
+            .read(cx)
+            .view()
+            .clone()
+            .downcast::<keyide_ui::settings::ui::SettingsView>()
+            .expect("设置视图根");
+        let view = view.read(cx);
+        assert_eq!(
+            view.project()
+                .and_then(|project| project.root().map(Path::to_path_buf)),
+            Some(root_b.clone()),
+            "从窗口 B 打开的设置必须绑定工程 B，不得串到 A"
+        );
+        assert_eq!(view.selected_page(), "debug");
+    })
+    .expect("检查 B 设置窗口");
+    std::fs::remove_dir_all(&base).ok();
+}
+
+#[gpui_kit::test]
 fn two_project_windows_keep_isolated_runtimes_documents_trees_and_switch_only_own_project(
     cx: &mut TestAppContext,
 ) {

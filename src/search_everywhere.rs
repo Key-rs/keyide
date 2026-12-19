@@ -272,8 +272,21 @@ impl SearchEverywhereContributor for SettingsContributor {
         if request.query.trim().is_empty() {
             return Vec::new();
         }
-        crate::settings::search(Some(request.application), request.query, request.limit)
-            .into_iter()
+        let hits = request
+            .native_app
+            .and_then(|native| native.downcast_ref::<App>())
+            .map(|app| {
+                keyide_ui::settings::ui::search(
+                    app,
+                    Some(request.application),
+                    request.query,
+                    request.limit,
+                )
+            })
+            .unwrap_or_else(|| {
+                crate::settings::search(Some(request.application), request.query, request.limit)
+            });
+        hits.into_iter()
             .map(|hit| {
                 let subtitle = if hit.path.trim().is_empty() {
                     hit.description

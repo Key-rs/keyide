@@ -7,12 +7,13 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui_kit::{AnyWindowHandle, App, Global, Window};
+use gpui_kit::{AnyWindowHandle, App, Global, Subscription, Window};
 use keyide_platform::application::{Application, Project};
 use keyide_platform::language::TextRange;
 use keyide_platform::search::SearchResponse;
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::ui::host::{ActiveFileInfo, HostWindowId};
+use keyide_platform::ui::settings::{LanguageServerHealthInfo, LanguageServerTemplateInfo};
 
 use crate::context::UiContext;
 use crate::panels::PanelName;
@@ -123,6 +124,58 @@ pub fn install_action_host(cx: &mut App, host: Rc<dyn ActionHost>) {
 /// 当前动作宿主；未安装返回 `None`（动作系统显式降级）。
 pub fn action_host(cx: &App) -> Option<Rc<dyn ActionHost>> {
     cx.try_global::<ActionHostState>()
+        .and_then(|state| state.0.clone())
+}
+
+/// 设置系统宿主（F-5）：产品设置页/通用设置壳所需的应用运行时段能力。
+pub trait SettingsHost: 'static {
+    fn log_warn(&self, message: &str);
+    fn language_server_templates(&self, cx: &App) -> Vec<LanguageServerTemplateInfo>;
+    fn language_server_health(
+        &self,
+        cx: &App,
+        window: Option<AnyWindowHandle>,
+        server_id: &str,
+    ) -> Option<LanguageServerHealthInfo>;
+    fn restart_language_server(
+        &self,
+        cx: &mut App,
+        window: Option<AnyWindowHandle>,
+        server_id: &str,
+    );
+    fn reload_run(&self, cx: &mut App, window: Option<AnyWindowHandle>, project: &Project);
+    fn reload_debug(&self, cx: &mut App, window: Option<AnyWindowHandle>);
+    fn reload_tests(&self, cx: &mut App, window: Option<AnyWindowHandle>, project: &Project);
+    fn reload_language(&self, cx: &mut App, window: Option<AnyWindowHandle>, project: &Project);
+    fn plugin_is_managed(&self, cx: &App, plugin_id: &str) -> bool;
+    fn set_plugin_enabled(&self, cx: &mut App, plugin_id: &str, disabled: bool);
+    fn restart_plugin_host(&self, cx: &mut App, plugin_id: &str);
+    fn stop_plugin_host(&self, cx: &mut App, plugin_id: &str);
+    fn subscribe_language(
+        &self,
+        cx: &mut App,
+        window: Option<AnyWindowHandle>,
+        on_change: Rc<dyn Fn(&mut App)>,
+    ) -> Option<Subscription>;
+    fn subscribe_extension_host(
+        &self,
+        cx: &mut App,
+        on_change: Rc<dyn Fn(&mut App)>,
+    ) -> Option<Subscription>;
+}
+
+struct SettingsHostState(Option<Rc<dyn SettingsHost>>);
+
+impl Global for SettingsHostState {}
+
+/// 安装设置宿主（组合根在 bootstrap 阶段调用；覆盖已有实现）。
+pub fn install_settings_host(cx: &mut App, host: Rc<dyn SettingsHost>) {
+    cx.set_global(SettingsHostState(Some(host)));
+}
+
+/// 当前设置宿主；未安装返回 `None`（设置页显式降级）。
+pub fn settings_host(cx: &App) -> Option<Rc<dyn SettingsHost>> {
+    cx.try_global::<SettingsHostState>()
         .and_then(|state| state.0.clone())
 }
 

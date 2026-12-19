@@ -3,17 +3,17 @@
 //! 选择立即生效并写入应用级 `appearance.settings`；所有文案经 `i18n::tr` 查表，
 //! 默认 zh-CN 与既有中文一致，切到 en-US 时可即时验证。
 
-use gpui_kit::component::ThemeMode;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use keyide_ui::kit::component::ThemeMode;
+use keyide_ui::kit::prelude::FluentBuilder as _;
+use keyide_ui::kit::{
     AnyElement, ClickEvent, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, div, px, relative,
 };
 
-use super::SettingsView;
-use crate::i18n::tr;
-use crate::theme::Settings;
+use super::IdeaSettingsPages;
+use super::tr;
+use keyide_ui::design::Settings;
 
 fn slug(text: &str) -> String {
     let mut out = String::new();
@@ -30,38 +30,31 @@ fn slug(text: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-impl SettingsView {
+impl IdeaSettingsPages {
     fn report_appearance(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
         match result {
             Ok(()) => {
-                let title = crate::i18n::tr(cx, "settings.appearance.title").to_string();
-                let description =
-                    crate::i18n::tr(cx, "settings.appearance.description").to_string();
-                fn walk(nodes: &mut [super::tree::TreeNode], title: &str, description: &str) {
-                    for node in nodes {
-                        if node.id == "look-feel" {
-                            node.title = title.to_string();
-                            node.description = description.to_string();
-                            return;
-                        }
-                        walk(&mut node.children, title, description);
-                    }
-                }
-                walk(&mut self.tree, &title, &description);
-                self.message = Some("外观设置已更新".to_string());
-                self.message_is_error = false;
-                self.error_page = None;
+                let title = super::tr(cx, "settings.appearance.title").to_string();
+                let description = super::tr(cx, "settings.appearance.description").to_string();
+                let _ = self.view.update(cx, |view, cx| {
+                    view.update_page_metadata("look-feel", &title, &description);
+                    view.set_message(Some("外观设置已更新".to_string()), false);
+                    view.set_error_page(None);
+                    cx.notify();
+                });
             }
             Err(error) => {
-                self.message = Some(error);
-                self.message_is_error = true;
+                let _ = self.view.update(cx, |view, cx| {
+                    view.set_message(Some(error), true);
+                    cx.notify();
+                });
             }
         }
         cx.notify();
     }
 
     pub(super) fn appearance_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let Some(application) = crate::kernel::application(cx).cloned() else {
+        let Some(application) = keyide_ui::host::host_application(cx) else {
             return div()
                 .id("settings-appearance-missing")
                 .test_support()
@@ -70,15 +63,15 @@ impl SettingsView {
                 .child("没有应用内核，无法读取外观设置")
                 .into_any_element();
         };
-        let saved = crate::appearance::current_settings(&application);
+        let saved = keyide_ui::design::appearance::current_settings(&application);
         let active_theme = crate::theme::theme(cx).name.clone();
         let active_syntax_theme = crate::theme::active_syntax_theme(cx);
-        let themes = crate::appearance::available_themes(cx);
-        let icon_themes = crate::appearance::available_icon_themes(cx);
-        let languages = crate::appearance::available_languages(&application);
+        let themes = keyide_ui::design::appearance::available_themes(cx);
+        let icon_themes = keyide_ui::design::appearance::available_icon_themes(cx);
+        let languages = keyide_ui::design::appearance::available_languages(&application);
         let active_icon_selection = saved.icon_theme.clone();
-        let active_icon_id = crate::appearance::active_icon_theme(cx);
-        let active_language = crate::appearance::current_language(&application);
+        let active_icon_id = keyide_ui::design::appearance::active_icon_theme(cx);
+        let active_language = keyide_ui::design::appearance::current_language(&application);
 
         let theme_choices: Vec<AnyElement> = themes
             .iter()
@@ -98,7 +91,8 @@ impl SettingsView {
                     detail.to_string(),
                     selected,
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let result = crate::appearance::set_theme(&app_click, &name_click, cx);
+                        let result =
+                            keyide_ui::design::appearance::set_theme(&app_click, &name_click, cx);
                         this.report_appearance(result, cx);
                     }),
                 )
@@ -113,7 +107,8 @@ impl SettingsView {
             tr(cx, "settings.appearance.syntax.follow_detail").to_string(),
             active_syntax_theme.is_none(),
             cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let result = crate::appearance::set_syntax_theme(&app_syntax_follow, None, cx);
+                let result =
+                    keyide_ui::design::appearance::set_syntax_theme(&app_syntax_follow, None, cx);
                 this.report_appearance(result, cx);
             }),
         )];
@@ -135,8 +130,11 @@ impl SettingsView {
                     detail.to_string(),
                     selected,
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let result =
-                            crate::appearance::set_syntax_theme(&app_click, Some(&name_click), cx);
+                        let result = keyide_ui::design::appearance::set_syntax_theme(
+                            &app_click,
+                            Some(&name_click),
+                            cx,
+                        );
                         this.report_appearance(result, cx);
                     }),
                 )
@@ -152,7 +150,8 @@ impl SettingsView {
             format!("当前生效: {active_icon_id}"),
             active_icon_selection.is_none(),
             cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let result = crate::appearance::set_icon_theme(&app_icon_follow, None, cx);
+                let result =
+                    keyide_ui::design::appearance::set_icon_theme(&app_icon_follow, None, cx);
                 this.report_appearance(result, cx);
             }),
         )];
@@ -171,8 +170,11 @@ impl SettingsView {
                     id.clone(),
                     selected,
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let result =
-                            crate::appearance::set_icon_theme(&app_click, Some(&id_click), cx);
+                        let result = keyide_ui::design::appearance::set_icon_theme(
+                            &app_click,
+                            Some(&id_click),
+                            cx,
+                        );
                         this.report_appearance(result, cx);
                     }),
                 )
@@ -205,8 +207,11 @@ impl SettingsView {
                     locale.clone(),
                     selected,
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let result =
-                            crate::appearance::set_language(&app_click, Some(&locale_click), cx);
+                        let result = keyide_ui::design::appearance::set_language(
+                            &app_click,
+                            Some(&locale_click),
+                            cx,
+                        );
                         this.report_appearance(result, cx);
                     }),
                 )
@@ -301,7 +306,7 @@ fn choice_row(
     label: String,
     detail: String,
     selected: bool,
-    listener: impl Fn(&ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    listener: impl Fn(&ClickEvent, &mut keyide_ui::kit::Window, &mut keyide_ui::kit::App) + 'static,
 ) -> AnyElement {
     let border = if selected {
         s.row_selected_border
@@ -365,144 +370,4 @@ fn choice_row(
                 ),
         )
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::appearance::{
-        available_icon_themes, available_themes, current_language, set_language, set_theme,
-    };
-    use gpui_kit::component::ActiveTheme as _;
-    use gpui_kit::component::ThemeMode;
-    use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{AnyWindowHandle, AppContext as _, Render, TestAppContext, Window, px, size};
-
-    struct Harness {
-        view: gpui_kit::Entity<SettingsView>,
-    }
-
-    impl Render for Harness {
-        fn render(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) -> impl IntoElement {
-            div().size_full().child(self.view.clone())
-        }
-    }
-
-    #[gpui_kit::test]
-    fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(
-        cx: &mut TestAppContext,
-    ) {
-        let base =
-            std::env::temp_dir().join(format!("keyide-settings-appearance-{}", std::process::id()));
-        if base.exists() {
-            std::fs::remove_dir_all(&base).ok();
-        }
-        let root = base.join("project");
-        let config = base.join("config");
-        std::fs::create_dir_all(&root).unwrap();
-        cx.update(|cx| {
-            crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配");
-        });
-        cx.run_until_parked();
-        let mut slot = None;
-        let handle: AnyWindowHandle = cx
-            .open_window(size(px(1040.), px(700.)), |window, cx| {
-                let view = cx.new(|cx| SettingsView::new(window, cx));
-                slot = Some(view.clone());
-                Harness { view }
-            })
-            .into();
-        let view = slot.expect("settings view");
-        cx.update_window(handle, |_, window, cx| {
-            view.update(cx, |view, cx| view.select_page("look-feel", true, cx));
-            window.render_frame(cx);
-            assert!(window.try_find("settings-appearance-page").is_some());
-            window.click("settings-appearance-theme-idea-islands-light", cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert_eq!(cx.theme().mode, ThemeMode::Light);
-            assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Light");
-            assert_eq!(crate::appearance::active_icon_theme(cx), "light");
-        });
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("settings-appearance-syntax-idea-islands-dark", cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert_eq!(
-                crate::theme::active_syntax_theme(cx).as_deref(),
-                Some("IDEA Islands Dark")
-            );
-        });
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("settings-appearance-icon-dark", cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert_eq!(crate::appearance::active_icon_theme(cx), "dark");
-        });
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("settings-appearance-icon-follow", cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        cx.read(|cx| {
-            assert_eq!(crate::appearance::active_icon_theme(cx), "light");
-        });
-
-        // 切英文：页面标题/选项文案即时变化（树节点由重新构建的设置窗本地化）。
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("settings-appearance-language-en-us", cx);
-            window.render_frame(cx);
-        })
-        .unwrap();
-        let application = cx.update(|cx| crate::kernel::application(cx).unwrap().clone());
-        assert_eq!(current_language(&application), "en-US");
-        cx.read(|cx| {
-            assert_eq!(
-                crate::i18n::tr(cx, "settings.appearance.theme").as_ref(),
-                "Theme"
-            );
-            assert_eq!(
-                crate::i18n::tr(cx, "settings.appearance.syntax").as_ref(),
-                "Color Scheme"
-            );
-        });
-        // 在新窗口重新构建分类树，look-feel 标题/说明走 en-US。
-        let tree = super::super::catalog::build_tree(Some(&application));
-        let look_feel = super::super::tree::find(&tree, "look-feel").expect("look-feel");
-        assert_eq!(look_feel.title, "Appearance");
-        assert!(look_feel.description.contains("UI theme"));
-
-        // 直接 API 切回中文/深色/跟随语法，确认持久化与 GPUI 状态一致。
-        cx.update(|cx| {
-            set_theme(&application, "IDEA Islands Dark", cx).unwrap();
-            set_language(&application, None, cx).unwrap();
-            crate::appearance::set_syntax_theme(&application, None, cx).unwrap();
-        });
-        cx.read(|cx| {
-            assert_eq!(cx.theme().mode, ThemeMode::Dark);
-            assert_eq!(current_language(&application), "zh-CN");
-            assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Dark");
-            assert!(available_themes(cx).len() >= 2);
-            assert!(
-                available_icon_themes(cx)
-                    .iter()
-                    .any(|(id, _, _)| id == "dark")
-            );
-            assert_eq!(
-                crate::i18n::tr(cx, "settings.appearance.theme").as_ref(),
-                "主题"
-            );
-        });
-        let _ = base;
-    }
 }

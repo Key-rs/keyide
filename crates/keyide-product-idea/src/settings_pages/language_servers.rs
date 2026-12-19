@@ -3,53 +3,29 @@
 
 use std::collections::BTreeMap;
 
-use gpui_kit::component::input::InputState;
-use gpui_kit::{App, Context, Entity, Window};
 use keyide_platform::application::Project;
 use keyide_platform::language::{
     LanguageServerConfig, LanguageServerOverride, LanguageServerSettings,
 };
 use keyide_platform::settings::SettingScope;
+use keyide_ui::kit::component::input::InputState;
+use keyide_ui::kit::{App, Context, Entity, Window};
 
-use super::SettingsView;
-use super::drafts::{TextField, format_env, parse_env, split_args};
+use super::IdeaSettingsPages;
+use keyide_ui::settings::ui::drafts::{TextField, format_env, parse_env, split_args};
 
-#[derive(Clone)]
-pub(super) struct LanguageServerTemplate {
-    pub id: String,
-    pub language_id: String,
-    pub title: String,
-    pub default_config: LanguageServerConfig,
-}
-
-/// 从语言注册表收集全部服务器槽位（主服务器 + 额外服务器 / 插件贡献）。
-pub(super) fn server_templates(cx: &App) -> Vec<LanguageServerTemplate> {
-    let registry = crate::language::registry(cx);
-    let mut templates = Vec::new();
-    for descriptor in registry.descriptors() {
-        let configs = descriptor.server_configs();
-        let multiple = configs.len() > 1;
-        for (id, default_config) in configs {
-            let title = if multiple && id != descriptor.id {
-                format!("{} · {}", descriptor.name, id)
-            } else {
-                descriptor.name.clone()
-            };
-            templates.push(LanguageServerTemplate {
-                id,
-                language_id: descriptor.id.clone(),
-                title,
-                default_config,
-            });
-        }
-    }
-    templates
+pub(super) fn server_templates(
+    cx: &App,
+) -> Vec<keyide_platform::ui::settings::LanguageServerTemplateInfo> {
+    keyide_ui::host::settings_host(cx)
+        .map(|host| host.language_server_templates(cx))
+        .unwrap_or_default()
 }
 
 fn load_scope_settings(project: Option<&Project>, scope: SettingScope) -> LanguageServerSettings {
     project
         .and_then(|project| {
-            crate::settings_schema::load_language_server_settings_in(project, scope).ok()
+            keyide_ui::settings::schema::load_language_server_settings_in(project, scope).ok()
         })
         .unwrap_or_default()
 }
@@ -74,7 +50,7 @@ pub(super) struct ScopeFields {
 impl ScopeFields {
     fn new(
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         overlay: &LanguageServerOverride,
         default_config: &LanguageServerConfig,
     ) -> Self {
@@ -115,7 +91,7 @@ impl ScopeFields {
     fn reload(
         &mut self,
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         overlay: &LanguageServerOverride,
         default_config: &LanguageServerConfig,
     ) {
@@ -209,16 +185,18 @@ pub(super) struct LanguageServersDraft {
 impl LanguageServersDraft {
     pub fn new(
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         project: Option<&Project>,
     ) -> Self {
         let templates = server_templates(cx);
         let application = match project {
             Some(project) => load_scope_settings(Some(project), SettingScope::Application),
-            None => crate::kernel::application(cx)
+            None => keyide_ui::host::host_application(cx)
                 .and_then(|application| {
-                    crate::settings_schema::load_application_language_server_settings(application)
-                        .ok()
+                    keyide_ui::settings::schema::load_application_language_server_settings(
+                        &application,
+                    )
+                    .ok()
                 })
                 .unwrap_or_default(),
         };
@@ -327,7 +305,7 @@ impl LanguageServersDraft {
     pub fn reload_scope(
         &mut self,
         window: &mut Window,
-        cx: &mut Context<SettingsView>,
+        cx: &mut Context<IdeaSettingsPages>,
         project: &Project,
         scope: SettingScope,
     ) {
@@ -342,7 +320,7 @@ impl LanguageServersDraft {
     }
 }
 
-impl SettingsView {
+impl IdeaSettingsPages {
     pub(super) fn set_language_servers_scope(
         &mut self,
         scope: SettingScope,
@@ -352,8 +330,10 @@ impl SettingsView {
             return;
         }
         self.language_servers.scope = scope;
-        self.message = None;
-        self.message_is_error = false;
+        let _ = self.view.update(cx, |view, cx| {
+            view.set_message(None, false);
+            cx.notify();
+        });
         cx.notify();
     }
 
@@ -376,15 +356,13 @@ impl SettingsView {
     }
 
     pub(super) fn restart_language_server(&mut self, server_id: &str, cx: &mut Context<Self>) {
-        if let Some(runtime) = self.language_runtime.clone() {
-            let result = runtime.update(cx, |runtime, cx| runtime.restart_server(server_id, cx));
-            if let Err(error) = result {
-                self.message = Some(format!("重启语言服务器失败：{error}"));
-                self.message_is_error = true;
-            } else {
-                self.message = Some(format!("已请求重启语言服务器 {server_id}"));
-                self.message_is_error = false;
-            }
+        let host = keyide_ui::host::settings_host(cx);
+        if let Some(host) = host {
+            host.restart_language_server(cx, self.parent_window, server_id);
+            let _ = self.view.update(cx, |view, cx| {
+                view.set_message(Some(format!("已请求重启语言服务器 {server_id}")), false);
+                cx.notify();
+            });
         }
         cx.notify();
     }

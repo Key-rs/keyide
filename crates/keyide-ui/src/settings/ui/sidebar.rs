@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use super::SettingsView;
 use super::tree::{self, TreeNode};
-use crate::theme::Settings;
+use crate::design::Settings;
 
 impl SettingsView {
     pub(super) fn render_sidebar(
@@ -117,7 +117,9 @@ impl SettingsView {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let s = crate::theme::settings(cx).clone();
+        let Some(s) = crate::design::current_settings(cx) else {
+            return div().into_any_element();
+        };
         let dirty = self.node_dirty(node, cx);
         let error = self.node_error(node);
         let fg = if selected {

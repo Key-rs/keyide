@@ -7,6 +7,7 @@
 
 pub mod entry_menu;
 pub mod schema;
+pub mod ui;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};

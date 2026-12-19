@@ -1,20 +1,20 @@
 //! 设置「高级设置」页（INF-P2.3）：凭据存储后端、遥测开关、更新器频道/静默更新与检查、
 //! 崩溃上报摘要与远程开发接口边界状态；全部状态实时读平台服务和产品设置。
 
-use gpui_kit::{
+use keyide_platform::updater::UpdateChannel;
+use keyide_ui::kit::{
     AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
 };
-use keyide_platform::updater::UpdateChannel;
 
-use super::SettingsView;
-use super::forms::{group_card, paragraph};
+use super::IdeaSettingsPages;
 use super::plugins_page::key_value_line;
-use super::tree::TreeNode;
-use crate::settings_schema::CredentialBackendKind;
-use crate::theme::Settings;
+use keyide_ui::design::Settings;
+use keyide_ui::settings::schema::CredentialBackendKind;
+use keyide_ui::settings::ui::forms::{group_card, paragraph};
+use keyide_ui::settings::ui::tree::TreeNode;
 
-impl SettingsView {
+impl IdeaSettingsPages {
     pub(super) fn operations_page(
         &self,
         s: &Settings,
@@ -22,10 +22,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(application) = self
-            .runtime
-            .as_ref()
-            .map(|runtime| runtime.read(cx).application())
-            .or_else(|| crate::kernel::application(cx).cloned())
+            .application
+            .clone()
+            .or_else(|| keyide_ui::host::host_application(cx))
         else {
             return div()
                 .flex()
@@ -37,13 +36,16 @@ impl SettingsView {
                 ))
                 .into_any_element();
         };
-        let credential_backend = crate::operations::credential_backend(&application);
+        let credential_backend =
+            keyide_ui::settings::ui::operations::credential_backend(&application);
         let telemetry = application.telemetry().snapshot();
         let updater = application.updater();
         let update_settings = updater.settings();
         let update_state = updater.state();
-        let (crash_count, latest_crash) = crate::operations::recent_crash_summary(&application);
-        let (remote_providers, remote_targets) = crate::operations::remote_summary(&application);
+        let (crash_count, latest_crash) =
+            keyide_ui::settings::ui::operations::recent_crash_summary(&application);
+        let (remote_providers, remote_targets) =
+            keyide_ui::settings::ui::operations::remote_summary(&application);
 
         let credential_rows: Vec<AnyElement> = vec![
             key_value_line(
@@ -64,7 +66,7 @@ impl SettingsView {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = crate::operations::set_credential_backend(
+                            let _ = keyide_ui::settings::ui::operations::set_credential_backend(
                                 &application,
                                 CredentialBackendKind::System,
                             );
@@ -80,7 +82,7 @@ impl SettingsView {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = crate::operations::set_credential_backend(
+                            let _ = keyide_ui::settings::ui::operations::set_credential_backend(
                                 &application,
                                 CredentialBackendKind::EncryptedFile,
                             );
@@ -128,7 +130,7 @@ impl SettingsView {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = crate::operations::set_telemetry_enabled(
+                            let _ = keyide_ui::settings::ui::operations::set_telemetry_enabled(
                                 &application,
                                 !telemetry.enabled,
                             );
@@ -153,7 +155,10 @@ impl SettingsView {
                 {
                     let application = application.clone();
                     move |_| {
-                        let _ = crate::operations::set_update_channel(&application, channel);
+                        let _ = keyide_ui::settings::ui::operations::set_update_channel(
+                            &application,
+                            channel,
+                        );
                     }
                 },
                 cx,
@@ -185,7 +190,7 @@ impl SettingsView {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = crate::operations::set_silent_updates(
+                            let _ = keyide_ui::settings::ui::operations::set_silent_updates(
                                 &application,
                                 !update_settings.silent_updates,
                             );
@@ -201,7 +206,9 @@ impl SettingsView {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = crate::operations::check_for_updates(&application);
+                            let _ = keyide_ui::settings::ui::operations::check_for_updates(
+                                &application,
+                            );
                         }
                     },
                     cx,
@@ -339,7 +346,7 @@ fn group_section(
                 .child(
                     div()
                         .text_size(px(13.))
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .font_weight(keyide_ui::kit::FontWeight::SEMIBOLD)
                         .text_color(s.text)
                         .child(title.to_string()),
                 )
@@ -354,8 +361,8 @@ fn operation_button(
     id: &'static str,
     label: &'static str,
     active: bool,
-    action: impl Fn(&mut gpui_kit::App) + 'static,
-    cx: &mut Context<SettingsView>,
+    action: impl Fn(&mut keyide_ui::kit::App) + 'static,
+    cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     div()
         .id(SharedString::from(id))

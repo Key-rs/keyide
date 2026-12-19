@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{AnyWindowHandle, App, Window};
+use gpui_kit::{AnyWindowHandle, App, Subscription, Window};
 use keyide_platform::application::{Application, Project};
 use keyide_platform::commands;
 use keyide_platform::language::TextRange;
@@ -15,8 +15,9 @@ use keyide_platform::ui::data::{
     APPLICATION, DataSink, PROJECT, READINESS, ReadinessInfo, SELECTED_PATH, SELECTION,
 };
 use keyide_platform::ui::host::{ActiveFileInfo, HostWindowId};
+use keyide_platform::ui::settings::{LanguageServerHealthInfo, LanguageServerTemplateInfo};
 use keyide_ui::context::UiContext;
-use keyide_ui::host::{ActionHost, UiHost, WindowHost};
+use keyide_ui::host::{ActionHost, SettingsHost, UiHost, WindowHost};
 use keyide_ui::panels::PanelName;
 
 struct RootUiHost;
@@ -124,6 +125,163 @@ impl WindowHost for RootWindowHost {
 pub(crate) fn install(cx: &mut App) {
     keyide_ui::host::install_host_services(cx, Rc::new(RootUiHost));
     keyide_ui::host::install_action_host(cx, Rc::new(RootActionHost));
+    keyide_ui::host::install_settings_host(cx, Rc::new(RootSettingsHost));
+}
+
+struct RootSettingsHost;
+
+impl RootSettingsHost {
+    fn language_runtime(
+        cx: &App,
+        window: Option<AnyWindowHandle>,
+    ) -> Option<gpui_kit::Entity<crate::language::runtime::LanguageRuntime>> {
+        RootActionHost::runtime(cx, window)
+            .map(|runtime| runtime.read(cx).session.language.clone())
+            .or_else(|| crate::workspace_session::language(cx))
+    }
+
+    fn session(
+        cx: &App,
+        window: Option<AnyWindowHandle>,
+    ) -> Option<crate::workspace_session::WorkspaceSession> {
+        RootActionHost::runtime(cx, window).map(|runtime| runtime.read(cx).session.clone())
+    }
+}
+
+impl SettingsHost for RootSettingsHost {
+    fn log_warn(&self, message: &str) {
+        crate::debug_log::warn(message);
+    }
+
+    fn language_server_templates(&self, cx: &App) -> Vec<LanguageServerTemplateInfo> {
+        let registry = crate::language::registry(cx);
+        let mut templates = Vec::new();
+        for descriptor in registry.descriptors() {
+            let configs = descriptor.server_configs();
+            let multiple = configs.len() > 1;
+            for (id, default_config) in configs {
+                let title = if multiple && id != descriptor.id {
+                    format!("{} · {}", descriptor.name, id)
+                } else {
+                    descriptor.name.clone()
+                };
+                templates.push(LanguageServerTemplateInfo {
+                    id,
+                    language_id: descriptor.id.clone(),
+                    title,
+                    default_config,
+                });
+            }
+        }
+        templates
+    }
+
+    fn language_server_health(
+        &self,
+        cx: &App,
+        window: Option<AnyWindowHandle>,
+        server_id: &str,
+    ) -> Option<LanguageServerHealthInfo> {
+        let runtime = Self::language_runtime(cx, window)?;
+        runtime
+            .read(cx)
+            .server_health(server_id)
+            .map(|health| LanguageServerHealthInfo {
+                state_label: health.state_label(),
+                command: health.command.clone(),
+                failures: usize::try_from(health.failures).unwrap_or(usize::MAX),
+                retries: usize::try_from(health.retries).unwrap_or(usize::MAX),
+                logs: health.logs.clone(),
+            })
+    }
+
+    fn restart_language_server(
+        &self,
+        cx: &mut App,
+        window: Option<AnyWindowHandle>,
+        server_id: &str,
+    ) {
+        if let Some(runtime) = Self::language_runtime(cx, window) {
+            runtime.update(cx, |runtime, cx| {
+                let _ = runtime.restart_server(server_id, cx);
+            });
+        }
+    }
+
+    fn reload_run(&self, cx: &mut App, window: Option<AnyWindowHandle>, project: &Project) {
+        let run_entity = Self::session(cx, window)
+            .map(|session| session.run)
+            .or_else(|| crate::workspace_session::run(cx));
+        if let Some(run) = run_entity {
+            run.update(cx, |run, cx| {
+                if let Err(message) = run.reload_settings(project, cx) {
+                    crate::debug_log::warn(format!("重新加载运行配置失败: {message}"));
+                }
+            });
+        }
+    }
+
+    fn reload_debug(&self, cx: &mut App, window: Option<AnyWindowHandle>) {
+        let debug_entity = Self::session(cx, window)
+            .map(|session| session.debug)
+            .or_else(|| crate::workspace_session::debug(cx));
+        if let Some(debug) = debug_entity {
+            debug.update(cx, |debug, cx| debug.reload_settings(cx));
+        }
+    }
+
+    fn reload_tests(&self, cx: &mut App, window: Option<AnyWindowHandle>, _project: &Project) {
+        let tests_entity = Self::session(cx, window)
+            .map(|session| session.tests)
+            .or_else(|| crate::workspace_session::tests(cx));
+        if let Some(tests) = tests_entity {
+            tests.update(cx, |tests, cx| tests.reload_project(cx));
+        }
+    }
+
+    fn reload_language(&self, cx: &mut App, window: Option<AnyWindowHandle>, project: &Project) {
+        if let Some(runtime) = Self::language_runtime(cx, window) {
+            runtime.update(cx, |runtime, cx| runtime.reload_settings(project, cx));
+        }
+    }
+
+    fn plugin_is_managed(&self, cx: &App, plugin_id: &str) -> bool {
+        crate::extension_host_runtime::ExtensionHostRuntime::is_managed_in(cx, plugin_id)
+    }
+
+    fn set_plugin_enabled(&self, cx: &mut App, plugin_id: &str, disabled: bool) {
+        crate::extension_host_runtime::set_enabled(cx, plugin_id, disabled);
+    }
+
+    fn restart_plugin_host(&self, cx: &mut App, plugin_id: &str) {
+        crate::extension_host_runtime::restart_host(cx, plugin_id);
+    }
+
+    fn stop_plugin_host(&self, cx: &mut App, plugin_id: &str) {
+        crate::extension_host_runtime::stop_host(cx, plugin_id);
+    }
+
+    fn subscribe_language(
+        &self,
+        cx: &mut App,
+        window: Option<AnyWindowHandle>,
+        on_change: Rc<dyn Fn(&mut App)>,
+    ) -> Option<Subscription> {
+        let runtime = Self::language_runtime(cx, window)?;
+        Some(cx.observe(&runtime, move |_, cx| on_change(cx)))
+    }
+
+    fn subscribe_extension_host(
+        &self,
+        cx: &mut App,
+        on_change: Rc<dyn Fn(&mut App)>,
+    ) -> Option<Subscription> {
+        Some(
+            cx.observe_global::<crate::extension_host_runtime::ExtensionHostRuntime>(move |cx| {
+                on_change(cx);
+            }),
+        )
+    }
 }
 
 struct RootActionHost;

@@ -6,7 +6,7 @@ use crate::run::RUN_CONFIGURATIONS_KEY;
 use crate::test_runtime::TEST_COMMAND_KEY;
 use gpui_kit::component::input::InputState;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{Focusable as _, TestAppContext};
+use gpui_kit::{Entity, Focusable as _, TestAppContext, Window};
 use keyide_platform::debugger::DebugAdapterConfig;
 use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
 use std::cell::RefCell;
@@ -26,6 +26,24 @@ fn temp_base(tag: &str) -> (PathBuf, PathBuf) {
 
 fn set_input(window: &mut Window, cx: &mut gpui_kit::App, input: &Entity<InputState>, text: &str) {
     input.update(cx, |input, cx| input.set_value(text, window, cx));
+}
+
+type IdeaSettingsPages = keyide_product_idea::settings_pages::IdeaSettingsPages;
+type IdeaSettingsPagesController = keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+
+fn idea_pages(view: &SettingsView, _cx: &gpui_kit::App) -> Entity<IdeaSettingsPages> {
+    let controller = view.pages_controller();
+    let controller = controller.borrow();
+    controller
+        .as_any()
+        .downcast_ref::<IdeaSettingsPagesController>()
+        .expect("IDEA settings pages controller")
+        .pages_entity()
+        .clone()
+}
+
+fn input_text(input: &Entity<InputState>, cx: &gpui_kit::App) -> String {
+    input.read(cx).value().to_string()
 }
 
 #[gpui_kit::test]
@@ -93,9 +111,20 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
     cx.update(|window, cx| {
         window.render_frame(cx);
         view.update(cx, |view, cx| {
-            assert_eq!(view.run.name.value(cx), "Demo");
-            assert_eq!(view.debug.command.value(cx), "lldb-dap");
-            assert_eq!(view.test.name.value(cx), "旧测试");
+            let pages = idea_pages(view, cx);
+            let pages = pages.read(cx);
+            assert_eq!(
+                input_text(&pages.run_input("name").expect("run.name"), cx),
+                "Demo"
+            );
+            assert_eq!(
+                input_text(&pages.debug_input("command").expect("debug.command"), cx),
+                "lldb-dap"
+            );
+            assert_eq!(
+                input_text(&pages.test_input("name").expect("test.name"), cx),
+                "旧测试"
+            );
             assert!(!view.is_dirty(cx));
         });
         assert_eq!(
@@ -104,20 +133,27 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
             "应用按钮沿用 IDEA 中文文案"
         );
 
+        let pages = idea_pages(view.read(cx), cx);
         let fields: [(&str, Entity<InputState>); 10] = [
-            ("Renamed Demo", view.read(cx).run.name.input.clone()),
-            ("python", view.read(cx).run.program.input.clone()),
-            ("-u \"main.py\" extra", view.read(cx).run.args.input.clone()),
-            ("", view.read(cx).run.workdir.input.clone()),
-            ("gdb", view.read(cx).debug.command.input.clone()),
+            ("Renamed Demo", pages.read(cx).run_input("name").unwrap()),
+            ("python", pages.read(cx).run_input("program").unwrap()),
+            (
+                "-u \"main.py\" extra",
+                pages.read(cx).run_input("args").unwrap(),
+            ),
+            ("", pages.read(cx).run_input("workdir").unwrap()),
+            ("gdb", pages.read(cx).debug_input("command").unwrap()),
             (
                 "--interpreter=dap --args",
-                view.read(cx).debug.args.input.clone(),
+                pages.read(cx).debug_input("args").unwrap(),
             ),
-            ("DBG=1; MODE=fast", view.read(cx).debug.env.input.clone()),
-            ("Unit Tests", view.read(cx).test.name.input.clone()),
-            ("python3", view.read(cx).test.program.input.clone()),
-            ("-m unittest -v", view.read(cx).test.args.input.clone()),
+            (
+                "DBG=1; MODE=fast",
+                pages.read(cx).debug_input("env").unwrap(),
+            ),
+            ("Unit Tests", pages.read(cx).test_input("name").unwrap()),
+            ("python3", pages.read(cx).test_input("program").unwrap()),
+            ("-m unittest -v", pages.read(cx).test_input("args").unwrap()),
         ];
         for (text, input) in fields {
             set_input(window, cx, &input, text);
@@ -133,8 +169,8 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
             assert!(view.is_dirty(cx));
             assert_eq!(view.apply_all(cx), Ok(()));
             assert!(!view.is_dirty(cx));
-            assert_eq!(view.message.as_deref(), Some("设置已应用"));
-            assert!(!view.message_is_error);
+            assert_eq!(view.message(), Some("设置已应用"));
+            assert!(!view.message_is_error());
         });
         window.render_frame(cx);
         for id in ["run", "debug", "test"] {
@@ -215,9 +251,10 @@ fn settings_validation_switches_to_the_failing_page_and_keeps_the_window_open(
     cx.update(|window, cx| {
         window.render_frame(cx);
         view.update(cx, |view, cx| view.select_page("test", true, cx));
-        let command = view.read(cx).debug.command.input.clone();
+        let pages = idea_pages(view.read(cx), cx);
+        let command = pages.read(cx).debug_input("command").unwrap();
         set_input(window, cx, &command, "   ");
-        let test_program = view.read(cx).test.program.input.clone();
+        let test_program = pages.read(cx).test_input("program").unwrap();
         set_input(window, cx, &test_program, "python");
         window.render_frame(cx);
         window.click("settings-apply", cx);
@@ -235,7 +272,7 @@ fn settings_validation_switches_to_the_failing_page_and_keeps_the_window_open(
             "校验失败页在树中显示错误标记"
         );
         view.update(cx, |view, cx| {
-            assert_eq!(view.error_page.as_deref(), Some("debug"));
+            assert_eq!(view.error_page(), Some("debug"));
             let error = view.apply_all(cx).expect_err("空调试命令应校验失败");
             assert_eq!(error.0, "debug");
             assert!(error.1.contains("调试适配器命令不能为空"), "{}", error.1);
@@ -255,7 +292,11 @@ fn settings_window_consumes_external_change_events_for_clean_drafts(cx: &mut Tes
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert_eq!(view.read(cx).debug.command.value(cx), "gdb");
+        let pages = idea_pages(view.read(cx), cx);
+        assert_eq!(
+            input_text(&pages.read(cx).debug_input("command").unwrap(), cx),
+            "gdb"
+        );
     });
 
     crate::settings_schema::save_debug_adapter(
@@ -266,9 +307,17 @@ fn settings_window_consumes_external_change_events_for_clean_drafts(cx: &mut Tes
 
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert_eq!(view.read(cx).debug.command.value(cx), "external-dap");
-        assert_eq!(view.read(cx).debug.args.value(cx), "--stdio");
-        assert!(!view.read(cx).debug.is_dirty(cx));
+        let pages = idea_pages(view.read(cx), cx);
+        let pages = pages.read(cx);
+        assert_eq!(
+            input_text(&pages.debug_input("command").unwrap(), cx),
+            "external-dap"
+        );
+        assert_eq!(
+            input_text(&pages.debug_input("args").unwrap(), cx),
+            "--stdio"
+        );
+        assert!(!view.read(cx).is_dirty(cx));
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
@@ -380,36 +429,49 @@ fn language_servers_page_saves_both_scopes_reloads_runtime_and_shows_health(
                 .is_some_and(|text| text.contains("已禁用"))
         );
         let view_ref = view.read(cx);
+        let pages = idea_pages(view_ref, cx);
+        let pages = pages.read(cx);
         assert_eq!(
-            view_ref.language_servers.scope,
+            pages.language_servers_scope(),
             keyide_platform::settings::SettingScope::Project
         );
-        let rust = view_ref
-            .language_servers
-            .entries
-            .iter()
-            .find(|entry| entry.id == "rust")
-            .expect("Rust 服务器条目");
-        assert!(!rust.project.enabled);
-        assert!(rust.application.enabled);
+        assert_eq!(
+            pages.language_server_enabled("rust", keyide_platform::settings::SettingScope::Project),
+            Some(false)
+        );
+        assert_eq!(
+            pages.language_server_enabled(
+                "rust",
+                keyide_platform::settings::SettingScope::Application
+            ),
+            Some(true)
+        );
 
         // 切换到应用级页签并写入应用级命令/环境变量。
         window.click("settings-language-scope-application", cx);
         window.render_frame(cx);
+        let pages = idea_pages(view.read(cx), cx);
         assert_eq!(
-            view.read(cx).language_servers.scope,
+            pages.read(cx).language_servers_scope(),
             keyide_platform::settings::SettingScope::Application
         );
-        let app_command = view.read(cx).language_servers.entries[0]
-            .application
-            .command
-            .input
-            .clone();
-        let app_env = view.read(cx).language_servers.entries[0]
-            .application
-            .env
-            .input
-            .clone();
+        let pages = idea_pages(view.read(cx), cx);
+        let app_command = pages
+            .read(cx)
+            .language_server_input(
+                "rust",
+                keyide_platform::settings::SettingScope::Application,
+                "command",
+            )
+            .expect("应用级 command 输入框");
+        let app_env = pages
+            .read(cx)
+            .language_server_input(
+                "rust",
+                keyide_platform::settings::SettingScope::Application,
+                "env",
+            )
+            .expect("应用级 env 输入框");
         set_input(window, cx, &app_command, "keyide-app-missing");
         set_input(window, cx, &app_env, "APP_ONLY=1");
 
@@ -418,16 +480,41 @@ fn language_servers_page_saves_both_scopes_reloads_runtime_and_shows_health(
         window.render_frame(cx);
         window.click("settings-language-enabled-rust", cx);
         window.render_frame(cx);
-        let rust = view.read(cx).language_servers.entries[0].clone();
-        assert!(rust.project.enabled, "点击后应切换启用状态");
-        set_input(
-            window,
-            cx,
-            &rust.project.command.input,
-            "keyide-missing-custom",
+        let pages = idea_pages(view.read(cx), cx);
+        assert_eq!(
+            pages
+                .read(cx)
+                .language_server_enabled("rust", keyide_platform::settings::SettingScope::Project),
+            Some(true),
+            "点击后应切换启用状态"
         );
-        set_input(window, cx, &rust.project.args.input, "--stdio --flag");
-        set_input(window, cx, &rust.project.env.input, "RUST_LOG=debug");
+        let project_command = pages
+            .read(cx)
+            .language_server_input(
+                "rust",
+                keyide_platform::settings::SettingScope::Project,
+                "command",
+            )
+            .expect("工程级 command 输入框");
+        let project_args = pages
+            .read(cx)
+            .language_server_input(
+                "rust",
+                keyide_platform::settings::SettingScope::Project,
+                "args",
+            )
+            .expect("工程级 args 输入框");
+        let project_env = pages
+            .read(cx)
+            .language_server_input(
+                "rust",
+                keyide_platform::settings::SettingScope::Project,
+                "env",
+            )
+            .expect("工程级 env 输入框");
+        set_input(window, cx, &project_command, "keyide-missing-custom");
+        set_input(window, cx, &project_args, "--stdio --flag");
+        set_input(window, cx, &project_env, "RUST_LOG=debug");
         window.render_frame(cx);
         assert!(
             window
@@ -540,9 +627,17 @@ fn language_servers_page_saves_both_scopes_reloads_runtime_and_shows_health(
 
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let rust = view.read(cx).language_servers.entries[0].clone();
+        let pages = idea_pages(view.read(cx), cx);
+        let command = pages
+            .read(cx)
+            .language_server_input(
+                "rust",
+                keyide_platform::settings::SettingScope::Project,
+                "command",
+            )
+            .expect("工程级 command 输入框");
         assert_eq!(
-            rust.project.command.value(cx).as_ref(),
+            input_text(&command, cx),
             "external-custom",
             "未脏草稿应消费外部设置事件"
         );
@@ -559,12 +654,11 @@ fn language_servers_page_saves_both_scopes_reloads_runtime_and_shows_health(
         window.render_frame(cx);
         assert!(
             view.read(cx)
-                .message
-                .as_deref()
+                .message()
                 .is_some_and(|message| message.contains("重启语言服务器失败")
                     || message.contains("已请求重启语言服务器 rust")),
             "重启入口应反馈成功或失败: {:?}",
-            view.read(cx).message
+            view.read(cx).message()
         );
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
@@ -580,19 +674,22 @@ fn settings_escape_clears_search_then_closes_window(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|window, cx| {
         window.render_frame(cx);
-        let focus = view.read(cx).search.read(cx).focus_handle(cx);
+        let focus = view.read(cx).search_input().read(cx).focus_handle(cx);
         window.focus(&focus, cx);
     });
     cx.simulate_input("调试");
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert_eq!(view.read(cx).search.read(cx).value().as_ref(), "调试");
+        assert_eq!(
+            view.read(cx).search_input().read(cx).value().as_ref(),
+            "调试"
+        );
         assert_eq!(window.find("settings-title").label(), Some("调试适配器"));
     });
     cx.simulate_keystrokes("escape");
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert_eq!(view.read(cx).search.read(cx).value().as_ref(), "");
+        assert_eq!(view.read(cx).search_input().read(cx).value().as_ref(), "");
         assert!(
             window.try_find("settings-root").is_some(),
             "第一次 Esc 仅清搜索，不关闭窗口"
@@ -705,7 +802,7 @@ fn plugin_configurable_schema_fields_edit_apply_and_reset(cx: &mut TestAppContex
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
-            let path = tree::path_ids(&view.tree, "plugin:plugin.settings")
+            let path = tree::path_ids(view.tree(), "plugin:plugin.settings")
                 .expect("插件设置页应进入分类树");
             assert_eq!(
                 path.first().map(String::as_str),
@@ -744,10 +841,10 @@ fn plugin_configurable_schema_fields_edit_apply_and_reset(cx: &mut TestAppContex
                 .is_some(),
             "未保存的插件字段应在分类树显示修改标记"
         );
-        let limit = view
+        let pages = idea_pages(view.read(cx), cx);
+        let limit = pages
             .read(cx)
-            .plugin_pages
-            .field_input("plugin.settings", "plugin.file.limit")
+            .plugin_field_input("plugin.settings", "plugin.file.limit")
             .expect("integer 字段输入框");
         limit.update(cx, |input, cx| input.set_value("12", window, cx));
         window.render_frame(cx);
@@ -755,7 +852,7 @@ fn plugin_configurable_schema_fields_edit_apply_and_reset(cx: &mut TestAppContex
 
         window.click("settings-apply", cx);
         window.render_frame(cx);
-        assert_eq!(view.read(cx).message.as_deref(), Some("设置已应用"));
+        assert_eq!(view.read(cx).message(), Some("设置已应用"));
         assert!(
             window
                 .try_find("settings-modified-plugin:plugin.settings")
@@ -798,8 +895,7 @@ fn plugin_configurable_schema_fields_edit_apply_and_reset(cx: &mut TestAppContex
         window.render_frame(cx);
         assert!(
             view.read(cx)
-                .message
-                .as_deref()
+                .message()
                 .is_some_and(|message| message.contains("已重置"))
         );
         assert!(!view.read(cx).is_dirty(cx));
@@ -809,10 +905,10 @@ fn plugin_configurable_schema_fields_edit_apply_and_reset(cx: &mut TestAppContex
                 .label(),
             Some("启用文件钩子：未启用")
         );
-        let limit = view
+        let pages = idea_pages(view.read(cx), cx);
+        let limit = pages
             .read(cx)
-            .plugin_pages
-            .field_input("plugin.settings", "plugin.file.limit")
+            .plugin_field_input("plugin.settings", "plugin.file.limit")
             .expect("integer 字段输入框");
         assert_eq!(limit.read(cx).value().as_ref(), "5");
     });

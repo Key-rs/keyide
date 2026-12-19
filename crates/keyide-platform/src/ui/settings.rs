@@ -6,9 +6,29 @@
 
 use crate::application::Application;
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
+use crate::language::LanguageServerConfig;
 use crate::plugin::PluginHost;
 use crate::settings::SettingScope;
 use crate::settings_pages::{SettingsField, SettingsReset, SettingsValidator};
+
+/// 语言服务器设置页的服务器槽位模板（中性 DTO；由宿主从语言注册表投影）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanguageServerTemplateInfo {
+    pub id: String,
+    pub language_id: String,
+    pub title: String,
+    pub default_config: LanguageServerConfig,
+}
+
+/// 语言服务器健康/日志摘要（设置页展示用中性 DTO）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LanguageServerHealthInfo {
+    pub state_label: String,
+    pub command: String,
+    pub failures: usize,
+    pub retries: usize,
+    pub logs: Vec<String>,
+}
 
 /// 设置页类型：Schema 驱动或自定义组件。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

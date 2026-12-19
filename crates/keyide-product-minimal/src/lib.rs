@@ -5,6 +5,7 @@
 
 pub mod action_catalog;
 pub mod chrome;
+pub mod settings_catalog;
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::tool_windows::{

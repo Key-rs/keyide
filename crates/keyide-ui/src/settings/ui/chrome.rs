@@ -12,7 +12,7 @@ use gpui_kit::{
 use super::SettingsView;
 use super::icons;
 use super::tree::TreeNode;
-use crate::theme::Settings;
+use crate::design::Settings;
 
 impl SettingsView {
     /// 自绘深色窗口标题栏（`设置 - keyide` + 最小化/最大化/关闭），
