@@ -1,7 +1,7 @@
 # keyide 插件模型与语言 PSI 平台计划
 
 日期：2026-12-19
-状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff`、PSI-1 `0e54b83`、PSI-2 `74b59e1`、PSI-3 `f8535e7` 已完成；M2/M3 边界与 PSI-3 路由/诊断目标达成；下一步 PSI-4 文件视图/多语言注入）
+状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff`、PSI-1 `0e54b83`、PSI-2 `74b59e1`、PSI-3 `f8535e7`、PSI-4 `a30ae38` 已完成；M2/M3 边界与 PSI-3/4 路由/诊断/注入目标达成；下一步 PSI-5 编辑/重构/检查按需推进）
 前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
 参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
 
@@ -411,7 +411,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - **真实消费者接线**：`providers.rs` 定义跳转改为 `RoutedDefinitionProvider`（经 router 带超时/回退，转换 `RoutedLocation` 为 `LocationLink`；`install_psi_definition` 复用同一 router 纯 PSI 路径）；`EditorSession` 文档高亮/重命名全部走 router，`RenamePromptView.source` 暴露来源，提示版本随文档版本传递；后台语法解析把 PSI 语法诊断即时写入标签 `psi_diagnostics`，`apply_diagnostics` 维护 `lsp_diagnostics` 并合并刷新编辑器 `DiagnosticSet`（LSP 清空后 PSI 错误仍在），暴露 `diagnostics_for_path`/`all_diagnostics`/`jump_to_text_range`；`LanguageRuntime` 在服务器停止/失败时清空对应 LSP 诊断并保留 PSI 诊断，事件继续走合并入口；新增产品 `src/dock/problems.rs` 真面板（注册 `panels::factory_for("problems")`）显示合并诊断来源/消息并点击跳转，`platform` 工具窗提示同步更新。
 - **测试与验证**：产品新增 4 条 router 契约测试（能力矩阵、定义 LSP 优先/空结果/超时回退与版本戳、引用/重命名/预备/文档高亮 LSP 优先与 PSI 回退、诊断合并 LSP 优先/范围或消息去重/来源保留）、1 条 Problems 面板集成（PSI 语法诊断 + LSP 同范围覆盖/清空恢复/点击跳转）、1 条 `EditorSession` 诊断合并/清空集成、1 条 `LanguageRuntime` 诊断事件合并与服务器停止保留 PSI 集成；既有 providers 定义回退测试改为 router 路径并验证 LSP 优先/错误/空结果/纯 PSI；既有文档高亮/重命名/语言运行时回归保持。门禁全绿：根包 433 passed、平台 383 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **819 passed**（5 ignored）；真实外部 rust-analyzer/clangd 进程验证仍按环境可用性执行（无头门禁以 fake LSP + 真实 Tree-sitter PSI provider 覆盖），下一棒 PSI-4（文件视图与多语言注入）。
 
-### PSI-4：文件视图与多语言注入
+### PSI-4：文件视图与多语言注入（已完成）
 
 **目标**：支持一个文档按区域属于多个语言/视图（如 Markdown 代码块、嵌入 SQL/JS/模板），并让消费者正确聚合。
 
@@ -430,6 +430,14 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
   - 平台 fake provider 多语言注入契约测试：区域映射、offset 换算、缓存失效、清理。
 
 **验收**：混合语言文档的 schema 解析/局部高亮/大纲可用；无注入文档行为不变；全量门禁全绿。
+
+**实施记录（2026-12-19，提交 `a30ae38`）**：
+
+- **平台文件视图（`crates/keyide-platform/src/language/psi/view.rs`）**：新增 `PsiInjectionRegion`（provider 输出：language_id/host_range/container_range/kind）、`PsiInjectedFile`（具体注入片段：宿主范围、`host_start_line`、独立 `PsiFile`/`SyntaxSnapshot`/`provider_revision`，`local_to_host_offset`/`host_to_local_offset`/`local_to_host_range`/`host_to_local_range`/`text`/容器与内容命中判定）、`PsiFileView`（宿主文件 + 注入集合、`injection_at_host_offset`/`injection_content_at_host_offset`、注入索引换算、`aggregate_syntax` 将注入高亮字节范围/折叠行/大纲符号映射到宿主坐标并在大纲 detail 标记 `[language]`、`injected_diagnostics_in_host` 映射注入诊断）、`PsiFileViewProvider::build_view`（校验语言非空/字节范围/字符边界/非重叠/空内容，限制 `MAX_PSI_INJECTIONS=64`，按注册 provider 深度 1 解析注入片段、规范化坐标并记录 revision；非法/不支持语言/解析失败跳过、取消传播）与 `view_is_current`。
+- **Provider/服务接线**：新增窄能力 trait `PsiInjectionProvider` 组合进 `PsiLanguageProvider`（默认空区域）；`PsiProviderRegistry::register_owned_batch` 与 `PsiSink` 批次跨贡献语言去重，支持同一 owner（语言包 `core`）同时注册多个互补语言 provider。`PsiDocument` 增加 `view: Arc<PsiFileView>`，`PsiService` 在解析时构建视图并把聚合 `SyntaxSnapshot` 写回 `document.syntax`，新增 `file_view`；缓存校验同时检查宿主与每个注入片段的 provider revision（变化/撤回使缓存不可见），`parse`/`parse_uncached` 均构建视图；`PsiStub` 增加 `source_language` 字段，`PsiStubTree::from_file_view` 将宿主与注入声明 stub 合并并映射宿主字节范围/`[language]` detail（根 language_id 保持宿主以匹配 provider revision 校验），`build_stub_tree`/`refresh_stubs_from_text` 消费视图 stub。
+- **产品 Markdown 注入示例（`src/language/markdown_psi.rs`）**：新增 `MarkdownPsiProvider`（语言 `markdown`，经语言包 `core` 批次与 Tree-sitter provider 一并注册），简单 CommonMark 围栏规则识别 ` ``` ` / `~~~` 代码块与语言别名（`rs`/`rust`、`c`/`h`、`cpp`/`c++`/`cc`/`cxx`/`hpp` 等），支持未闭合围栏；产出 Markdown 标题大纲与围栏折叠，`PsiInjectionProvider` 返回 `markdown.fenced_code` 注入区域；语言包 Markdown 描述符补 `syntax="markdown"`。产品 `router::psi_view_diagnostics` 将注入诊断映射到宿主坐标后并入 `keyide.psi` 诊断；`EditorSession` 后台解析消费视图诊断；`Structure` 面板显示大纲 detail（如 `[rust]`）并点击映射回宿主代码块位置；`IndexService` 符号搜索经视图 stub 命中 Markdown 代码块中的 Rust 符号并带 `[rust]` 来源详情。
+- **边界与取舍**：注入片段按只读展示/导航/映射处理（不自动写回宿主，写回留待显式编辑 API）；不同语言 provider 对同一宿主同 owner 批量注册必须语言不重叠；无注入文件视图与既有 PSI/高亮/折叠/索引行为等价（`aggregate_syntax` 在无注入时直接返回宿主快照）。
+- **测试与验证**：平台新增 2 条 PSI-4 契约测试（`psi_file_view_maps_offsets_aggregates_syntax_diagnostics_and_stubs`：非法注入过滤、局部↔宿主偏移/范围、容器/内容命中、高亮/折叠/大纲 detail 聚合、注入诊断映射、`source_language` stub；`psi_file_view_cache_invalidates_on_injected_provider_revision_withdraw_and_remove`：注入 provider revision 变化/撤回重建、宿主 revision 失效、`remove_file` 清理）；产品新增 Markdown 扫描单测、`language_pack` Markdown 集成（围栏注入、未知语言跳过、聚合高亮/折叠/大纲/诊断、stub/IndexService 工作区符号搜索与 `[rust]` 标记）与 `Structure` 面板 Markdown 注入大纲点击跳转测试；既有 Rust/C/C++/LSP/诊断/路由测试保持通过。门禁全绿：根包 436 passed、平台 385 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **824 passed**（5 ignored）；下一棒 PSI-5（PSI 编辑、重构与检查框架，按需推进）。
 
 ### PSI-5：PSI 编辑、重构与检查框架（按需推进）
 
@@ -461,7 +469,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
   - `cargo clippy --all-targets -- -D warnings`
   - `cargo check`
   - `cargo test`
-- 记录各切片后的测试计数（当前基线：根包 433 passed、平台 383 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **819 passed**（5 ignored））。
+- 记录各切片后的测试计数（当前基线：根包 436 passed、平台 385 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **824 passed**（5 ignored））。
 
 ### 5.2 架构边界检查
 
