@@ -1,13 +1,13 @@
 //! 设置目录：工具（含“数据库”子组）（P7.1）。
 
-use super::catalog::{group, leaf};
 use super::tree::TreeNode;
+use super::{group, leaf};
 
 const DESC_TOOLS: &str =
     "配置与第三方应用程序的集成，指定 SSH 终端连接设置，管理服务器证书和任务，配置图表布局等";
 const DESC_DATABASE: &str = "指定查询文件行为，配置数据视图和提取选项。在 SQL 查询中添加自定义形参模式，并为文件指定 SQL 方言映射。";
 
-pub(super) fn tools() -> TreeNode {
+pub fn tools() -> TreeNode {
     group(
         "group.tools",
         "工具",

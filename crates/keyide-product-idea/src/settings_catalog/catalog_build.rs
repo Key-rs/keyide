@@ -1,7 +1,7 @@
 //! 设置目录：构建、执行、部署（P7.1）。
 
-use super::catalog::{group, leaf, live};
 use super::tree::{NodeKind, TreeNode};
+use super::{group, leaf, live};
 
 const DESC_BUILD: &str = "配置项目执行设置，设置部署选项并自定义调试器行为";
 const DESC_RUN: &str =
@@ -11,7 +11,7 @@ const DESC_DEBUG: &str =
 const DESC_TEST: &str =
     "配置测试命令的名称、程序、参数与工作目录，保存后写入工程设置并重新发现测试套件。";
 
-pub(super) fn build() -> TreeNode {
+pub fn build() -> TreeNode {
     group(
         "group.build",
         "构建、执行、部署",

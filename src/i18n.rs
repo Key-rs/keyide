@@ -21,9 +21,3 @@ pub fn tr(cx: &App, key: &str) -> SharedString {
         .unwrap_or_else(|| key.to_string())
         .into()
 }
-
-pub fn tr_owned(application: Option<&Application>, key: &str) -> String {
-    application
-        .map(|application| application.i18n().text_or_key(key))
-        .unwrap_or_else(|| key.to_string())
-}

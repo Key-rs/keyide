@@ -6,10 +6,6 @@
 mod actions;
 mod appearance;
 mod catalog;
-mod catalog_build;
-mod catalog_ide;
-mod catalog_language;
-mod catalog_tools;
 mod chrome;
 mod content;
 mod drafts;

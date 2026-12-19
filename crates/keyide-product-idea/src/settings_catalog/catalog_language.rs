@@ -1,7 +1,7 @@
 //! 设置目录：语言和框架（P7.1）。
 
-use super::catalog::{group, leaf, live};
 use super::tree::{NodeKind, TreeNode};
+use super::{group, leaf, live};
 
 const DESC_LANGUAGE: &str = "配置与项目中使用的特定框架和技术相关的设置";
 const DESC_LANGUAGE_SERVERS: &str = "配置语言服务器（LSP）的应用级/工程级覆盖：启用状态、命令、参数与环境变量，并查看健康状态、日志与重启入口。";
@@ -9,7 +9,7 @@ const DESC_PYTHON: &str =
     "配置关键 Python 开发设置以自定义您的编码、调试、数据可视化和文档工作流。";
 const DESC_PYTHON_TOOLS: &str = "配置外部 Python 工具设置。";
 
-pub(super) fn language() -> TreeNode {
+pub fn language() -> TreeNode {
     group(
         "group.language",
         "语言和框架",

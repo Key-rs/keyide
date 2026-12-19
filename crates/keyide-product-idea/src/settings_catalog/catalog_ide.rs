@@ -1,7 +1,7 @@
 //! 设置目录：外观与行为、编辑器、版本控制、MCP 服务器（P7.1）。
 
-use super::catalog::{group, leaf, live};
 use super::tree::{NodeKind, TreeNode};
+use super::{group, leaf, live};
 
 const DESC_APPEARANCE: &str = "自定义 IDE 外观与行为: 更改主题和字体大小，调整按键映射，配置插件和系统设置(例如密码策略、HTTP 代理和更新)。";
 const DESC_EDITOR: &str = "通过更改字体、高亮显示样式、缩进等个性化源代码的外观。自定义编辑器，从行号、文本光标位置和标签页到源代码检查、设置模板和文件编码。";
@@ -9,7 +9,7 @@ const DESC_PROOFREAD: &str = "为在 IDE 中写入的文本配置拼写和语法
 const DESC_VCS: &str = "配置与项目中使用的版本控制相关的设置";
 const DESC_MCP: &str = "配置 AI 智能体及其使用的工具，例如 MCP 服务器和技能";
 
-pub(super) fn appearance() -> TreeNode {
+pub fn appearance() -> TreeNode {
     group(
         "group.appearance",
         "外观与行为",
@@ -53,7 +53,7 @@ pub(super) fn appearance() -> TreeNode {
     )
 }
 
-pub(super) fn editor() -> TreeNode {
+pub fn editor() -> TreeNode {
     group(
         "group.editor",
         "编辑器",
@@ -111,7 +111,7 @@ pub(super) fn editor() -> TreeNode {
     )
 }
 
-pub(super) fn vcs() -> TreeNode {
+pub fn vcs() -> TreeNode {
     group(
         "vcs",
         "版本控制",
@@ -134,7 +134,7 @@ pub(super) fn vcs() -> TreeNode {
     .with_keywords("vcs 版本控制 git github gitlab perforce 提交 搁置 日志 目录映射")
 }
 
-pub(super) fn mcp() -> TreeNode {
+pub fn mcp() -> TreeNode {
     group(
         "group.mcp",
         "MCP 服务器",
