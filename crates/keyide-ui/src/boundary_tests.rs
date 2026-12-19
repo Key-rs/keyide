@@ -534,6 +534,175 @@ fn root_crate_production_source_uses_gpui_kit_not_direct_gpui() {
     );
 }
 
+/// UIF-7 根包收敛白名单：根 `src/` 只允许启动/组合根、产品适配层与尚未迁出的
+/// 过渡模块；新增顶层模块必须先登记并说明归属。
+const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
+    "action",
+    "app",
+    "app.rs",
+    "appearance.rs",
+    "assets",
+    "build_actions.rs",
+    "build_runtime",
+    "build_runtime.rs",
+    "chrome",
+    "console_services.rs",
+    "debug",
+    "debug_actions.rs",
+    "debug_log.rs",
+    "debug_panel_service.rs",
+    "dialogs.rs",
+    "diff",
+    "diff.rs",
+    "dock",
+    "editor_actions.rs",
+    "editor_panel_services.rs",
+    "editor_session.rs",
+    "extension_host_runtime.rs",
+    "file_tree.rs",
+    "i18n.rs",
+    "index_runtime.rs",
+    "kernel.rs",
+    "language",
+    "language_pack.rs",
+    "local_history",
+    "local_history.rs",
+    "main.rs",
+    "notifications.rs",
+    "operations.rs",
+    "p1_5c_tests.rs",
+    "p1_6_tests.rs",
+    "p2_1_tests.rs",
+    "p2_1b_tests.rs",
+    "p2_2_tests.rs",
+    "p2_2b_tests.rs",
+    "p2_2c_tests.rs",
+    "p2_2d_tests.rs",
+    "p2_3_tests.rs",
+    "plugin",
+    "plugins",
+    "product.rs",
+    "product_conventions.rs",
+    "project_import.rs",
+    "run",
+    "run.rs",
+    "run_actions.rs",
+    "search_everywhere.rs",
+    "settings",
+    "settings_actions.rs",
+    "settings_entry_menu",
+    "settings_pages.rs",
+    "settings_schema.rs",
+    "targets_service.rs",
+    "task_status.rs",
+    "terminal_runtime",
+    "test_actions.rs",
+    "test_runtime",
+    "theme",
+    "vcs",
+    "vcs.rs",
+    "vcs_actions.rs",
+    "window_sessions.rs",
+    "workspace",
+    "workspace.rs",
+    "workspace_action_handlers.rs",
+    "workspace_actions.rs",
+    "workspace_policy.rs",
+    "workspace_runtime.rs",
+    "workspace_session.rs",
+];
+
+/// 已迁入 keyide-ui / 产品包 / 插件 crate 的根包模块必须保持薄出口/适配器，不得回流实现。
+const MIGRATED_THIN_ROOT_FILES: &[&str] = &[
+    "terminal_runtime/mod.rs",
+    "vcs.rs",
+    "vcs_actions.rs",
+    "product_conventions.rs",
+    "settings/catalog.rs",
+    "settings/tree.rs",
+    "dock/build.rs",
+    "dock/commit.rs",
+    "dock/debug.rs",
+    "dock/diff.rs",
+    "dock/notifications.rs",
+    "dock/problems.rs",
+    "dock/run.rs",
+    "dock/structure.rs",
+    "dock/targets.rs",
+    "dock/terminal.rs",
+];
+
+#[test]
+fn root_crate_source_stays_within_transitional_whitelist() {
+    let root_src = workspace_root().join("src");
+    let mut unexpected = Vec::new();
+    for entry in fs::read_dir(&root_src).expect("读取根包 src") {
+        let entry = entry.expect("读取根包 src 条目");
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !ROOT_TRANSITIONAL_ENTRIES.contains(&name.as_str()) {
+            unexpected.push(name);
+        }
+    }
+    assert!(
+        unexpected.is_empty(),
+        "根包出现未登记顶层模块（请先迁移到 keyide-ui/产品包/插件并更新白名单）: {unexpected:?}"
+    );
+
+    let mut failures = Vec::new();
+    for relative in MIGRATED_THIN_ROOT_FILES {
+        let path = root_src.join(relative);
+        let source =
+            fs::read_to_string(&path).unwrap_or_else(|_| panic!("读取根包薄出口 {relative}"));
+        let code = production_code(&source);
+        for needle in [
+            "impl Render",
+            "impl BasePanel",
+            "impl Panel for",
+            "gpui_kit::",
+        ] {
+            if code.contains(needle) {
+                failures.push(format!(
+                    "src/{relative}: 已迁出的实现不得回流根包（发现 `{needle}`）"
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "根包薄出口边界违规:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// minimal 第二产品包必须与 IDEA 产品包/资产解耦。
+#[test]
+fn minimal_product_package_is_independent_of_idea_package_and_assets() {
+    let root = workspace_root();
+    let manifest = fs::read_to_string(root.join("crates/keyide-product-minimal/Cargo.toml"))
+        .expect("读取 minimal Cargo.toml");
+    for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        for dep in cargo_dependency_names(&manifest, section) {
+            assert!(
+                !dep.contains("product-idea"),
+                "minimal 产品包不得依赖 IDEA 产品包: {dep}"
+            );
+        }
+    }
+    let mut files = Vec::new();
+    collect_source_files(&root.join("crates/keyide-product-minimal/src"), &mut files);
+    for file in files {
+        let source = fs::read_to_string(&file).expect("读取 minimal 源码");
+        let code = production_code(&source);
+        for needle in ["keyide_product_idea", "idea-islands", "keyide_plugin_"] {
+            assert!(
+                !code.contains(needle),
+                "{}: minimal 产品包不得引用 IDEA 产品包/插件/资产 `{needle}`",
+                file.display()
+            );
+        }
+    }
+}
+
 fn collect_root_source_files(path: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(path) else {
         return;
