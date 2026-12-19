@@ -908,6 +908,16 @@ pub struct WorkbenchConfig {
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 438 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 3 + keyide-product-minimal 1 + keyide-ui 77 = 936 passed（5 ignored，0 failed）**（CMake 7 项测试从根包迁到插件 crate，总数不变；Git 相关测试仍在根包 `src/vcs/tests.rs` 通过 re-export 消费插件实现）。
 - 下一步（UIF-7 阶段 3）：Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`、Targets 面板迁 `keyide-plugin-cmake`、PR 占位 UI 迁 `keyide-plugin-vcs-github`、终端面板 UI 迁 `keyide-ui`；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；自定义主题/渐变/图标资产与语言包迁 `keyide-product-idea`；根 `src/` 收口与 minimal 独立验证。
 
+#### 2026-12-19 UIF-7 阶段 3a：Build 通用面板、minimal 插件/i18n/图标资产迁产品包
+
+- 代码（提交 `9a68c77`）：
+  - `keyide-ui::panels` 新增 `PanelKind::Build` 与 `build` 通用面板描述符（`builtin_general_panels()` 9 项：Run/Debug/Terminal/Problems/Structure/Notifications/ProjectTree/Build/Search）；产品工厂表 `general_panel_factory(Build)` 映射 `build_factory`；`keyide-product-idea::PRODUCT_PANEL_KEYS` 去除重复的 `build`（改为 `editor/commit/targets/diff`）。
+  - `MinimalPlugin`（项目树 + 通知两个工具窗）迁入 `crates/keyide-product-minimal`，新增插件贡献测试；根 `src/plugins/minimal.rs` 改为薄 re-export。
+  - 内置 i18n 语言包（zh-CN/en-US 文案）迁入 `keyide-product-idea::i18n_bundles()`，根 `src/i18n.rs` 只保留装配/查表适配；产品包测试覆盖语言包内容。
+  - 122 个图标资产（`src/assets/icons/` 含 `light/`）迁入 `crates/keyide-product-idea/assets/icons/`；CMake/Terminal/GitHub 三个插件图标复制到各自 `crates/keyide-plugin-*/assets/icons/` 并改为本地 include；根 `src/theme/icon_table.rs`、`src/dock/tree.rs`、`src/plugins/platform.rs` 改为引用产品包图标路径；`tools/extract-platform-icons.py`/`extract-light-icons.py` 输出目录与 include 路径同步更新。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 438 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 3 + keyide-product-minimal 2 + keyide-ui 77 = 937 passed（5 ignored，0 failed）**。
+- 仍待推进（阶段 3b）：Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`、Targets 面板迁 `keyide-plugin-cmake`、PR 占位 UI 迁 `keyide-plugin-vcs-github`、终端面板 UI 迁 `keyide-ui`；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/渐变与 `language_pack.rs` 迁 `keyide-product-idea`；根 `src/` 收口与 minimal 独立验证。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
