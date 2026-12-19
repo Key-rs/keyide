@@ -455,6 +455,7 @@ struct ProjectInner {
     readiness: ReadinessTracker,
     vfs: VfsService,
     documents: DocumentService,
+    psi: crate::language::psi::PsiService,
     index: IndexService,
     search: SearchService,
     run_manager: RunManager,
@@ -501,6 +502,11 @@ impl Project {
     /// 工程级共享文档服务（同一路径在多个编辑器窗口/标签间共享同一 Document）。
     pub fn documents(&self) -> &DocumentService {
         &self.inner.documents
+    }
+
+    /// 工程级 PSI 服务（版本化缓存、provider registry 继承 Application 级静态贡献）。
+    pub fn psi(&self) -> crate::language::psi::PsiService {
+        self.inner.psi.clone()
     }
 
     /// 工程级索引服务（文件/文本/符号索引、缓存与后台构建）。

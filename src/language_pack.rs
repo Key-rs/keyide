@@ -22,6 +22,7 @@ pub(crate) fn contribution_batch() -> ContributionBatch {
         file_types: file_type_descriptors(),
         languages: language_descriptors(),
         syntax: crate::language::syntax::builtin_syntax_contributions(),
+        psi: crate::language::psi::builtin_psi_contributions(),
         ..ContributionBatch::new()
     }
 }
@@ -141,6 +142,7 @@ mod tests {
 
         let receipt = install_contributions(&app).expect("安装语言包贡献");
         let syntax = app.syntax_registry();
+        let psi = app.psi_registry();
         let file_types = app
             .services()
             .get::<FileTypeRegistry>()
@@ -153,6 +155,10 @@ mod tests {
         assert!(syntax.supports("c"));
         assert!(syntax.supports("cpp"));
         assert_eq!(syntax.owner_of("rust"), Some(LANGUAGE_PACK_PLUGIN));
+        assert!(psi.supports("rust"));
+        assert!(psi.supports("c"));
+        assert!(psi.supports("cpp"));
+        assert_eq!(psi.owner_of("rust"), Some(LANGUAGE_PACK_PLUGIN));
         assert_eq!(
             file_types.classify(Path::new("src/main.rs")).as_str(),
             "rust"
@@ -172,6 +178,8 @@ mod tests {
         assert!(removed > 0, "回执应撤回语言包条目");
         assert!(!syntax.supports("rust"));
         assert!(syntax.language_ids().is_empty());
+        assert!(!psi.supports("rust"));
+        assert!(psi.language_ids().is_empty());
         assert_eq!(languages.descriptor("rust"), None);
         assert_eq!(file_types.descriptor("rust"), None);
         assert!(app.extensions().items(&FILE_TYPE_EP).is_empty());
@@ -179,12 +187,81 @@ mod tests {
 
         let reinstall = install_contributions(&app).expect("重装语言包贡献");
         assert!(syntax.supports("rust"));
+        assert!(psi.supports("rust"));
         assert_eq!(
             file_types.classify(Path::new("src/main.rs")).as_str(),
             "rust"
         );
         app.contribution_pipeline().rollback(&app, &reinstall);
         assert!(!syntax.supports("rust"));
+        assert!(!psi.supports("rust"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn language_pack_psi_provider_serves_project_psi_service_and_index_symbols() {
+        let root = std::env::temp_dir().join(format!(
+            "keyide-language-pack-psi-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let project_root = root.join("project");
+        let src = project_root.join("src");
+        std::fs::create_dir_all(&src).expect("建 src");
+        let file = src.join("main.rs");
+        let source = "pub struct Demo { value: i32 }\npub fn demo() -> i32 { 1 }\n";
+        std::fs::write(&file, source).expect("写 main.rs");
+        let app = Application::new(root.join("config"));
+        keyide_platform::file_types::declare_extensions(&app).expect("声明文件类型 EP");
+        app.extensions().declare(&LANGUAGE_EP).expect("声明语言 EP");
+        let _receipt = install_contributions(&app).expect("安装语言包贡献");
+        let project = app.open_folder(&project_root).expect("打开工程");
+
+        let psi = project.psi();
+        assert!(psi.supports("rust"));
+        let document = psi
+            .parse(
+                &file,
+                "rust",
+                1,
+                source,
+                &keyide_platform::tasks::CancelToken::new(),
+            )
+            .expect("通过 Project PsiService 解析 Rust");
+        assert_eq!(document.file.language_id, "rust");
+        assert!(
+            document
+                .file
+                .nodes
+                .iter()
+                .any(|node| node.kind == "function_item")
+        );
+        assert!(
+            document
+                .file
+                .symbols
+                .iter()
+                .any(|symbol| symbol.name == "demo")
+        );
+        let syntax = document.syntax.as_ref().expect("SyntaxSnapshot 兼容桥");
+        assert!(syntax.outline.iter().any(|symbol| symbol.name == "demo"));
+
+        // IndexService 符号索引优先消费 PSI symbols（真实产品消费者接线）。
+        assert!(project.index().update_file_text(&file, source));
+        let indexed = project.index().symbols_for(&file);
+        assert!(
+            indexed.iter().any(|symbol| symbol.name == "demo"),
+            "PSI 符号应进入索引: {indexed:?}"
+        );
+        assert!(
+            indexed.iter().any(|symbol| symbol.name == "Demo"),
+            "PSI 符号应包含结构体: {indexed:?}"
+        );
+        drop(project);
+        drop(app);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

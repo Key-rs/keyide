@@ -778,6 +778,7 @@ impl ExtensionHostService {
             languages: build_language_contributions(&delta),
             file_types: build_file_type_contributions(&delta),
             syntax: Vec::new(),
+            psi: Vec::new(),
             debug_adapters: build_debug_adapter_contributions(&delta),
         };
         let receipt = application
@@ -1643,6 +1644,7 @@ fn build_static_batch(plugin_id: &str, contributions: &HostContributions) -> Con
         languages: build_language_contributions(contributions),
         file_types: build_file_type_contributions(contributions),
         syntax: Vec::new(),
+        psi: Vec::new(),
         debug_adapters: build_debug_adapter_contributions(contributions),
     }
 }

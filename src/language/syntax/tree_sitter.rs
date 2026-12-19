@@ -32,14 +32,27 @@ impl QuerySet {
 }
 
 #[derive(Clone, Copy)]
-enum BuiltinGrammar {
+pub(crate) enum BuiltinGrammar {
     Rust,
     C,
     Cpp,
 }
 
 impl BuiltinGrammar {
-    fn language_id(self) -> &'static str {
+    pub(crate) fn all() -> [Self; 3] {
+        [Self::Rust, Self::C, Self::Cpp]
+    }
+
+    pub(crate) fn from_language_id(language_id: &str) -> Option<Self> {
+        match language_id.trim() {
+            "rust" => Some(Self::Rust),
+            "c" => Some(Self::C),
+            "cpp" => Some(Self::Cpp),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn language_id(self) -> &'static str {
         match self {
             Self::Rust => "rust",
             Self::C => "c",
@@ -47,7 +60,7 @@ impl BuiltinGrammar {
         }
     }
 
-    fn language(self) -> tree_sitter::Language {
+    pub(crate) fn language(self) -> tree_sitter::Language {
         match self {
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
             Self::C => tree_sitter_c::LANGUAGE.into(),
@@ -139,28 +152,41 @@ struct TreeSitterSyntax {
 
 impl SyntaxLanguage for TreeSitterSyntax {
     fn parse(&self, text: &str) -> Result<SyntaxSnapshot, SyntaxError> {
-        let grammar = self.grammar;
-        let language = grammar.language();
-        let query_set = grammar
-            .query_set()
-            .as_ref()
-            .map_err(|message| SyntaxError::Parse(format!("查询编译失败: {message}")))?;
-        let mut parser = Parser::new();
-        parser
-            .set_language(&language)
-            .map_err(|err| SyntaxError::Parse(err.to_string()))?;
-        let tree = parser
-            .parse(text, None)
-            .ok_or_else(|| SyntaxError::Parse("parser 返回空语法树".into()))?;
-        let root = tree.root_node();
-        Ok(SyntaxSnapshot {
-            language_id: grammar.language_id().to_string(),
-            highlights: collect_highlights(&query_set.highlights, root, text),
-            folds: collect_folds(grammar, root),
-            outline: collect_outline(&query_set.tags, root, text),
-            has_error: root.has_error(),
-        })
+        let tree = parse_tree(self.grammar, text)?;
+        snapshot_from_tree(self.grammar, tree.root_node(), text)
     }
+}
+
+pub(crate) fn parse_tree(
+    grammar: BuiltinGrammar,
+    text: &str,
+) -> Result<tree_sitter::Tree, SyntaxError> {
+    let language = grammar.language();
+    let mut parser = Parser::new();
+    parser
+        .set_language(&language)
+        .map_err(|err| SyntaxError::Parse(err.to_string()))?;
+    parser
+        .parse(text, None)
+        .ok_or_else(|| SyntaxError::Parse("parser 返回空语法树".into()))
+}
+
+pub(crate) fn snapshot_from_tree(
+    grammar: BuiltinGrammar,
+    root: Node<'_>,
+    text: &str,
+) -> Result<SyntaxSnapshot, SyntaxError> {
+    let query_set = grammar
+        .query_set()
+        .as_ref()
+        .map_err(|message| SyntaxError::Parse(format!("查询编译失败: {message}")))?;
+    Ok(SyntaxSnapshot {
+        language_id: grammar.language_id().to_string(),
+        highlights: collect_highlights(&query_set.highlights, root, text),
+        folds: collect_folds(grammar, root),
+        outline: collect_outline(&query_set.tags, root, text),
+        has_error: root.has_error(),
+    })
 }
 
 /// 产品内置语法贡献批次：由贡献流水线 `SyntaxSink` 写入 Application 的 `SyntaxRegistry`

@@ -21,6 +21,7 @@ use crate::i18n::I18nService;
 use crate::index::{IndexPathTypes, IndexService};
 use crate::keymap::KeymapService;
 use crate::language::LanguageRegistry;
+use crate::language::psi::{PsiProviderRegistry, PsiService};
 use crate::logging::LogService;
 use crate::notifications::NotificationService;
 use crate::project_model::ProjectModel;
@@ -45,12 +46,14 @@ impl PlatformServices {
         let config_dir = application.config_dir();
         let services = &application.inner.services;
         services.register(crate::language::SyntaxRegistry::new());
+        services.register(PsiProviderRegistry::new());
         let pipeline = ContributionPipeline::new();
         crate::commands::install_contribution_sink(&pipeline);
         crate::settings::contribution::install_contribution_sink(&pipeline);
         crate::language::registry::install_contribution_sink(&pipeline);
         crate::file_types::install_contribution_sink(&pipeline);
         crate::language::syntax::install_contribution_sink(&pipeline);
+        crate::language::psi::install_contribution_sink(&pipeline);
         crate::debugger::install_contribution_sink(&pipeline);
         services.register(pipeline);
         services.register(LanguageRegistry::new());
@@ -169,6 +172,8 @@ impl ProjectServicesBuilder {
             bus.clone(),
         );
         services.register(build_service.clone());
+        let psi = PsiService::new(application.psi_registry());
+        services.register(psi.clone());
         let index = IndexService::new(
             root.clone(),
             state_dir.join("index"),
@@ -180,6 +185,7 @@ impl ProjectServicesBuilder {
         .with_model(model, &bus)
         .with_languages(IndexPathTypes::from_registries(&file_types, &languages))
         .with_syntax_registry(application.syntax_registry())
+        .with_psi(psi.clone())
         .with_ignored_dir_names(scan_policy.index_ignored_dir_names().iter().cloned());
         services.register(index.clone());
         let search = SearchService::new(index.clone());
@@ -208,6 +214,10 @@ impl ProjectServicesBuilder {
         services.register(run_manager.clone());
         let index_for_dispose = index.clone();
         disposer.register(move || index_for_dispose.dispose());
+        let psi_for_dispose = psi.clone();
+        disposer.register(move || {
+            psi_for_dispose.clear();
+        });
         let group_for_dispose = task_group.clone();
         disposer.register(move || {
             group_for_dispose.dispose();
@@ -226,6 +236,7 @@ impl ProjectServicesBuilder {
             readiness,
             vfs,
             documents,
+            psi,
             index,
             search,
             run_manager,

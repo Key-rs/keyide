@@ -1,0 +1,201 @@
+//! PSI provider 契约与注册表（静态受信语言包贡献；owner 覆盖栈可撤回恢复）。
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::Path;
+use std::sync::{Arc, RwLock};
+
+use super::types::PsiFile;
+use crate::language::SyntaxSnapshot;
+use crate::plugin::PluginId;
+use crate::tasks::CancelToken;
+
+/// 一次解析输入：路径、语言、文档版本与当前文本快照。
+#[derive(Clone, Copy, Debug)]
+pub struct PsiParseInput<'a> {
+    pub path: &'a Path,
+    pub language_id: &'a str,
+    pub document_version: u64,
+    pub text: &'a str,
+}
+
+/// provider 解析结果：不可变 PSI 文件 + 可选的旧 `SyntaxSnapshot` 兼容桥。
+#[derive(Clone, Debug)]
+pub struct PsiParseOutcome {
+    pub file: PsiFile,
+    pub syntax: Option<SyntaxSnapshot>,
+}
+
+impl PsiParseOutcome {
+    pub fn new(file: PsiFile) -> Self {
+        Self { file, syntax: None }
+    }
+
+    pub fn with_syntax(mut self, syntax: SyntaxSnapshot) -> Self {
+        self.syntax = Some(syntax);
+        self
+    }
+}
+
+/// PSI 构建/解析错误（解析失败不 panic；取消与不支持语言可区分）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PsiError {
+    UnsupportedLanguage(String),
+    Cancelled,
+    Parse(String),
+}
+
+impl fmt::Display for PsiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedLanguage(language) => write!(f, "没有可用的 PSI 提供者: {language}"),
+            Self::Cancelled => f.write_str("PSI 解析已取消"),
+            Self::Parse(message) => write!(f, "PSI 解析失败: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for PsiError {}
+
+/// 语言 PSI provider（对应 IntelliJ `ParserDefinition` + PSI 构建器；必须 `Send + Sync`）。
+///
+/// provider 只做 CST → 中性 PSI 快照与 side table（symbols/diagnostics）的映射；
+/// 不直接参与 UI/GPUI，也不依赖 LSP 类型。
+pub trait PsiLanguageProvider: Send + Sync {
+    /// provider 稳定 id（日志/诊断用）。
+    fn id(&self) -> &str;
+
+    /// 支持的语言 id 列表（非空）。
+    fn languages(&self) -> Vec<String>;
+
+    /// provider/query/映射 revision；变化时服务缓存自动失效。
+    fn revision(&self) -> u64 {
+        1
+    }
+
+    /// 同步解析；调用方负责在后台任务执行并传入取消令牌。
+    fn parse(
+        &self,
+        input: &PsiParseInput<'_>,
+        cancel: &CancelToken,
+    ) -> Result<PsiParseOutcome, PsiError>;
+}
+
+/// 一条 PSI provider 贡献（由静态语言包经 `ContributionPipeline` 的 `PsiSink` 应用）。
+#[derive(Clone)]
+pub struct PsiContribution {
+    pub provider: Arc<dyn PsiLanguageProvider>,
+}
+
+impl PsiContribution {
+    pub fn new(provider: Arc<dyn PsiLanguageProvider>) -> Self {
+        Self { provider }
+    }
+}
+
+#[derive(Clone)]
+struct OwnedPsiProvider {
+    owner: PluginId,
+    provider: Arc<dyn PsiLanguageProvider>,
+}
+
+/// Application 级 PSI provider 注册表：同一语言支持 owner 覆盖栈，按 owner 撤回时恢复先前 provider。
+#[derive(Clone, Default)]
+pub struct PsiProviderRegistry {
+    inner: Arc<RwLock<BTreeMap<String, Vec<OwnedPsiProvider>>>>,
+}
+
+impl fmt::Debug for PsiProviderRegistry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PsiProviderRegistry")
+            .field("languages", &self.language_ids())
+            .finish()
+    }
+}
+
+impl PsiProviderRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<String, Vec<OwnedPsiProvider>>> {
+        self.inner
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, BTreeMap<String, Vec<OwnedPsiProvider>>> {
+        self.inner
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// 注册某 owner 的 provider；先清除该 owner 在所有语言上的旧条目（重装/覆盖幂等）。
+    pub fn register_owned(&self, owner: PluginId, provider: Arc<dyn PsiLanguageProvider>) -> bool {
+        let languages: Vec<String> = provider
+            .languages()
+            .into_iter()
+            .map(|language| language.trim().to_string())
+            .filter(|language| !language.is_empty())
+            .collect();
+        if languages.is_empty() {
+            return false;
+        }
+        let mut map = self.write();
+        for stack in map.values_mut() {
+            stack.retain(|entry| entry.owner != owner);
+        }
+        map.retain(|_, stack| !stack.is_empty());
+        for language in languages {
+            map.entry(language).or_default().push(OwnedPsiProvider {
+                owner,
+                provider: Arc::clone(&provider),
+            });
+        }
+        true
+    }
+
+    /// 按 owner 撤回其全部 PSI provider 条目，返回移除数量；被覆盖的其他 owner 自动恢复生效。
+    pub fn unregister_owner(&self, owner: PluginId) -> usize {
+        let mut map = self.write();
+        let mut removed = 0usize;
+        for stack in map.values_mut() {
+            let before = stack.len();
+            stack.retain(|entry| entry.owner != owner);
+            removed += before - stack.len();
+        }
+        map.retain(|_, stack| !stack.is_empty());
+        removed
+    }
+
+    pub fn provider_for(&self, language_id: &str) -> Option<Arc<dyn PsiLanguageProvider>> {
+        self.read()
+            .get(language_id.trim())
+            .and_then(|stack| stack.last())
+            .map(|entry| Arc::clone(&entry.provider))
+    }
+
+    pub fn supports(&self, language_id: &str) -> bool {
+        self.read().contains_key(language_id.trim())
+    }
+
+    pub fn owner_of(&self, language_id: &str) -> Option<PluginId> {
+        self.read()
+            .get(language_id.trim())
+            .and_then(|stack| stack.last())
+            .map(|entry| entry.owner)
+    }
+
+    pub fn language_ids(&self) -> Vec<String> {
+        self.read().keys().cloned().collect()
+    }
+}
+
+/// 测试/夹具便捷构造：把 provider 注册到 owner 下。
+pub fn register_provider(
+    registry: &PsiProviderRegistry,
+    owner: PluginId,
+    provider: Arc<dyn PsiLanguageProvider>,
+) -> bool {
+    registry.register_owned(owner, provider)
+}

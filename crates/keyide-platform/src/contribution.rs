@@ -18,6 +18,7 @@ use crate::application::Application;
 use crate::commands::CommandContribution;
 use crate::debugger::DebugAdapterDescriptor;
 use crate::file_types::FileTypeDescriptor;
+use crate::language::psi::PsiContribution;
 use crate::language::{LanguageDescriptor, SyntaxLanguage};
 use crate::plugin::PluginId;
 use crate::settings::SettingScope;
@@ -58,6 +59,7 @@ pub enum ContributionKind {
     Language,
     FileType,
     Syntax,
+    Psi,
     DebugAdapter,
 }
 
@@ -69,6 +71,7 @@ impl fmt::Display for ContributionKind {
             Self::Language => "language",
             Self::FileType => "fileType",
             Self::Syntax => "syntax",
+            Self::Psi => "psi",
             Self::DebugAdapter => "debugAdapter",
         })
     }
@@ -186,6 +189,7 @@ pub struct ContributionBatch {
     pub languages: Vec<LanguageDescriptor>,
     pub file_types: Vec<FileTypeDescriptor>,
     pub syntax: Vec<SyntaxContribution>,
+    pub psi: Vec<PsiContribution>,
     pub debug_adapters: Vec<DebugAdapterDescriptor>,
 }
 
@@ -200,6 +204,7 @@ impl ContributionBatch {
             && self.languages.is_empty()
             && self.file_types.is_empty()
             && self.syntax.is_empty()
+            && self.psi.is_empty()
             && self.debug_adapters.is_empty()
     }
 
@@ -210,6 +215,7 @@ impl ContributionBatch {
             ContributionKind::Language => !self.languages.is_empty(),
             ContributionKind::FileType => !self.file_types.is_empty(),
             ContributionKind::Syntax => !self.syntax.is_empty(),
+            ContributionKind::Psi => !self.psi.is_empty(),
             ContributionKind::DebugAdapter => !self.debug_adapters.is_empty(),
         }
     }
@@ -650,6 +656,7 @@ mod tests {
                 "shared-syntax",
                 Arc::new(FakeGrammar("plugin-syntax")),
             )],
+            psi: Vec::new(),
             debug_adapters: vec![crate::debugger::DebugAdapterDescriptor::new(
                 "pipeline.test.dap",
                 "Pipeline DAP",

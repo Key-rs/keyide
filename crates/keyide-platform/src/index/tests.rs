@@ -350,6 +350,7 @@ fn cache_round_trips_validates_schema_and_clears() {
         &IndexLimits::default(),
         &test_types(),
         &test_syntax(),
+        None,
     );
     snapshot.upsert_parts(parts);
     cache.save(&root, &snapshot).expect("写缓存");

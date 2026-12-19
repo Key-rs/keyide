@@ -3,6 +3,7 @@
 pub mod composite;
 pub mod descriptor;
 pub mod lsp;
+pub mod psi;
 pub mod registry;
 pub mod restart;
 pub mod syntax;
@@ -14,6 +15,11 @@ pub use descriptor::{
     merge_language_server_overrides,
 };
 pub use lsp::{LspClient, LspLanguageService, LspServer, file_uri_to_path, path_to_file_uri};
+pub use psi::{
+    PsiByteRange, PsiContribution, PsiDiagnostic, PsiDocument, PsiElementRef, PsiError, PsiFile,
+    PsiLanguageProvider, PsiNode, PsiNodeId, PsiParseInput, PsiParseOutcome, PsiProviderRegistry,
+    PsiService, PsiSeverity, PsiSymbol,
+};
 pub use registry::{LANGUAGE_EP, LanguageRegistry};
 pub use restart::RestartPolicy;
 pub use syntax::{

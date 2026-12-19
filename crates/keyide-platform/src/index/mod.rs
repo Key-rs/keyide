@@ -20,6 +20,7 @@ use std::rc::Rc;
 use futures::channel::mpsc;
 
 use crate::bus::{MessageBus, Subscription, Topic};
+use crate::language::psi::PsiService;
 use crate::language::{SyntaxRegistry, WorkspaceSymbol};
 use crate::project_model::{PROJECT_MODEL_CHANGED, ProjectModel, ProjectModelChange};
 use crate::readiness::{ReadinessKind, ReadinessTracker};
@@ -206,6 +207,7 @@ struct IndexServiceInner {
     limits: RefCell<IndexLimits>,
     types: RefCell<IndexPathTypes>,
     syntax: RefCell<SyntaxRegistry>,
+    psi: RefCell<Option<PsiService>>,
     state: RefCell<IndexState>,
     streams: RefCell<Vec<mpsc::UnboundedSender<IndexEvent>>>,
     subscriptions: RefCell<Vec<Subscription>>,
@@ -242,6 +244,7 @@ impl IndexService {
                 limits: RefCell::new(IndexLimits::default()),
                 types: RefCell::new(IndexPathTypes::default()),
                 syntax: RefCell::new(SyntaxRegistry::new()),
+                psi: RefCell::new(None),
                 state: RefCell::new(IndexState::new()),
                 streams: RefCell::new(Vec::new()),
                 subscriptions: RefCell::new(Vec::new()),
@@ -272,6 +275,12 @@ impl IndexService {
     /// 注入应用级语法注册表克隆句柄；后台构建/增量同步使用该句柄解析符号大纲。
     pub fn with_syntax_registry(self, syntax: SyntaxRegistry) -> Self {
         *self.inner.syntax.borrow_mut() = syntax;
+        self
+    }
+
+    /// 注入工程级 PSI 服务；符号索引优先消费 PSI 快照/symbols，缺 provider 时回退 SyntaxRegistry。
+    pub fn with_psi(self, psi: PsiService) -> Self {
+        *self.inner.psi.borrow_mut() = Some(psi);
         self
     }
 
@@ -481,6 +490,7 @@ impl IndexService {
         let limits = self.inner.limits.borrow().clone();
         let types = self.inner.types.borrow().clone();
         let syntax = self.inner.syntax.borrow().clone();
+        let psi = self.inner.psi.borrow().clone();
         let parts = index_file_parts(
             path,
             text.len() as u64,
@@ -488,6 +498,7 @@ impl IndexService {
             &limits,
             &types,
             &syntax,
+            psi.as_ref(),
         );
         self.cancel();
         let (revision, files, symbols) = {
@@ -705,6 +716,7 @@ impl IndexService {
         let limits = self.inner.limits.borrow().clone();
         let types = self.inner.types.borrow().clone();
         let syntax = self.inner.syntax.borrow().clone();
+        let psi = self.inner.psi.borrow().clone();
         let excluded = self.inner.excluded.borrow().clone();
         let ignored_dir_names = self.inner.ignored_dir_names.borrow().clone();
         let reporter = ProgressReporter::new();
@@ -735,6 +747,7 @@ impl IndexService {
             limits,
             types,
             syntax,
+            psi,
         };
         let service = self.clone();
         let handle = self.inner.tasks.spawn_with_completion(
@@ -806,6 +819,7 @@ impl IndexService {
         let limits = self.inner.limits.borrow().clone();
         let types = self.inner.types.borrow().clone();
         let syntax = self.inner.syntax.borrow().clone();
+        let psi = self.inner.psi.borrow().clone();
         let reporter = ProgressReporter::new();
         reporter.set_stage("准备同步索引");
         let generation = {
@@ -825,7 +839,14 @@ impl IndexService {
                 reporter.mirror_to(task_progress);
                 async move {
                     let patches = build_incremental_patches(
-                        &upserts, &removals, &limits, &types, &syntax, &cancel, &reporter,
+                        &upserts,
+                        &removals,
+                        &limits,
+                        &types,
+                        &syntax,
+                        psi.as_ref(),
+                        &cancel,
+                        &reporter,
                     )?;
                     reporter.set_stage("完成");
                     Ok(IndexTaskOutput {

@@ -224,6 +224,7 @@ pub struct EditorSession {
     handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     language: Option<Entity<crate::language::runtime::LanguageRuntime>>,
     syntax_registry: keyide_platform::language::SyntaxRegistry,
+    psi: Option<keyide_platform::language::PsiService>,
     next_id: u64,
     tabs: Vec<EditorTab>,
     active: Option<usize>,
@@ -260,10 +261,15 @@ impl EditorSession {
                 crate::kernel::project(cx).map(|project| project.application().syntax_registry())
             })
             .unwrap_or_default();
+        let psi = handle
+            .as_ref()
+            .map(|handle| handle.project().psi())
+            .or_else(|| crate::kernel::project(cx).map(|project| project.psi()));
         let mut session = Self {
             handle,
             language: None,
             syntax_registry,
+            psi,
             next_id: 0,
             tabs: Vec::new(),
             active: None,
@@ -297,6 +303,7 @@ impl EditorSession {
     pub fn rebind_project(&mut self, project: &keyide_platform::Project, cx: &mut Context<Self>) {
         self.documents = Some(project.documents().clone());
         self.syntax_registry = project.application().syntax_registry();
+        self.psi = Some(project.psi());
         self._document_events_task = None;
         self.ensure_document_events(cx);
     }
@@ -366,10 +373,23 @@ impl EditorSession {
         }
         let language_for_task = language.clone();
         let syntax_registry = self.syntax_registry.clone();
+        let psi = self.psi.clone();
+        let path_for_task = self.tabs[index].path.clone();
         let task = cx.spawn(async move |weak, cx| {
-            let parse = cx
-                .background_executor()
-                .spawn(async move { syntax_registry.parse(&language_for_task, &text) });
+            let parse = cx.background_executor().spawn(async move {
+                if let Some(psi) = psi
+                    && psi.supports(&language_for_task)
+                {
+                    let cancel = keyide_platform::tasks::CancelToken::new();
+                    if let Ok(document) =
+                        psi.parse(&path_for_task, &language_for_task, version, &text, &cancel)
+                        && let Some(snapshot) = document.syntax.clone()
+                    {
+                        return Ok(snapshot);
+                    }
+                }
+                syntax_registry.parse(&language_for_task, &text)
+            });
             let result = parse.await;
             let _ = weak.update(cx, |session, cx| {
                 let Some(tab) = session.tabs.iter_mut().find(|tab| tab.id == tab_id) else {

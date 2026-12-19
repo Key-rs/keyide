@@ -3,6 +3,7 @@
 pub(crate) mod edits;
 pub mod highlighter;
 pub mod providers;
+pub mod psi;
 pub mod runtime;
 pub mod syntax;
 

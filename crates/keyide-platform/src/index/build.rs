@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::language::{DocumentSymbol, LineColumn, SyntaxRegistry};
+use crate::language::psi::PsiService;
+use crate::language::{DocumentSymbol, LineColumn, SyntaxRegistry, TextRange};
 use crate::tasks::{CancelToken, ProgressReporter, TaskError};
 use crate::vfs::{FileKind, LocalFileSystem};
 
@@ -48,6 +49,8 @@ pub struct IndexBuildRequest {
     pub types: IndexPathTypes,
     /// 应用注入的语法注册表克隆句柄（后台构建不依赖进程级静态表）。
     pub syntax: SyntaxRegistry,
+    /// 工程级 PSI 服务（可选；provider 可用时符号索引优先走 PSI symbols）。
+    pub psi: Option<PsiService>,
 }
 
 /// 后台构建结果。
@@ -65,6 +68,7 @@ pub(crate) fn index_file_parts(
     limits: &IndexLimits,
     types: &IndexPathTypes,
     syntax: &SyntaxRegistry,
+    psi: Option<&PsiService>,
 ) -> IndexFileParts {
     let resolved = types.resolve(path);
     let name = path
@@ -95,8 +99,10 @@ pub(crate) fn index_file_parts(
     let symbols = resolved
         .syntax_language
         .as_deref()
-        .filter(|language| syntax.supports(language))
-        .map(|language| index_symbols(path, language, text, syntax))
+        .filter(|language| {
+            syntax.supports(language) || psi.is_some_and(|psi| psi.supports(language))
+        })
+        .map(|language| index_symbols(path, language, text, syntax, psi))
         .unwrap_or_default();
     IndexFileParts {
         file,
@@ -169,13 +175,56 @@ fn index_symbols(
     syntax_language: &str,
     text: &str,
     syntax: &SyntaxRegistry,
+    psi: Option<&PsiService>,
 ) -> Vec<SymbolIndexEntry> {
+    if let Some(psi) = psi
+        && psi.supports(syntax_language)
+        && let Ok(document) =
+            psi.parse_uncached(path, syntax_language, 0, text, &CancelToken::new())
+        && (!document.file.symbols.is_empty() || !syntax.supports(syntax_language))
+    {
+        return document
+            .file
+            .symbols
+            .iter()
+            .map(|symbol| SymbolIndexEntry {
+                path: path.to_path_buf(),
+                name: symbol.name.clone(),
+                detail: symbol.detail.clone(),
+                kind: symbol.kind,
+                range: byte_range_to_text_range(symbol.range, text),
+                selection_range: byte_range_to_text_range(symbol.selection_range, text),
+            })
+            .collect();
+    }
     let Ok(snapshot) = syntax.parse(syntax_language, text) else {
         return Vec::new();
     };
     let mut symbols = Vec::new();
     collect_symbols(path, &snapshot.outline, &mut symbols);
     symbols
+}
+
+fn byte_range_to_text_range(range: crate::language::psi::PsiByteRange, text: &str) -> TextRange {
+    TextRange::new(
+        byte_offset_to_line_column(text, range.start),
+        byte_offset_to_line_column(text, range.end),
+    )
+}
+
+pub(crate) fn byte_offset_to_line_column(text: &str, offset: usize) -> LineColumn {
+    let mut offset = offset.min(text.len());
+    while offset > 0 && !text.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let prefix = &text[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() as u32;
+    let line_start = prefix.rfind('\n').map_or(0, |index| index + 1);
+    let character = text[line_start..offset]
+        .chars()
+        .map(|ch| ch.len_utf16() as u32)
+        .sum();
+    LineColumn::new(line, character)
 }
 
 fn collect_symbols(path: &Path, outline: &[DocumentSymbol], out: &mut Vec<SymbolIndexEntry>) {
@@ -268,6 +317,7 @@ pub(crate) fn build_index(
             &request.limits,
             &request.types,
             &request.syntax,
+            request.psi.as_ref(),
         );
         snapshot.upsert_parts(parts);
         progress.set_progress(index as u64 + 1, Some(total));
@@ -276,12 +326,14 @@ pub(crate) fn build_index(
 }
 
 /// 后台增量构建：对脏路径读取磁盘内容，产出可合并的 upsert/remove 补丁。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_incremental_patches(
     upserts: &[PathBuf],
     removals: &[PathBuf],
     limits: &IndexLimits,
     types: &IndexPathTypes,
     syntax: &SyntaxRegistry,
+    psi: Option<&PsiService>,
     cancel: &CancelToken,
     progress: &ProgressReporter,
 ) -> Result<Vec<IndexPatch>, TaskError> {
@@ -315,6 +367,7 @@ pub(crate) fn build_incremental_patches(
                     limits,
                     types,
                     syntax,
+                    psi,
                 ))
             }
             _ => IndexPatch::Remove { path: path.clone() },

@@ -477,6 +477,7 @@ fn allowed_product_plugin_crate_imports(unit: &str, relative: &str) -> Vec<&'sta
     let mut allowed = vec!["crate::product_conventions"];
     if relative == "src/language_pack.rs" || unit == "language-pack" {
         allowed.push("crate::language::syntax");
+        allowed.push("crate::language::psi");
     }
     allowed
 }
@@ -657,6 +658,38 @@ fn product_boundary_checks_catch_injected_plugin_and_ui_violations() {
     assert!(
         scan_product_ui_plugin_imports("src/product.rs", bad_ui).is_empty(),
         "组合根 product.rs 允许引用插件单元"
+    );
+}
+
+#[test]
+fn psi_core_module_has_no_grammar_lsp_or_gpui_dependencies() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/language/psi");
+    let mut files = Vec::new();
+    collect_platform_source_files(&root, &mut files);
+    assert!(!files.is_empty(), "应扫描到 platform language/psi 生产源码");
+    let mut failures = Vec::new();
+    for file in files {
+        let source = fs::read_to_string(&file).expect("读取 PSI 源码");
+        let code = production_code(&source);
+        let relative = file
+            .strip_prefix(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        for token in ["tree_sitter", "lsp_types", "gpui_kit", "gpui"] {
+            if find_ident(&code, token) {
+                failures.push(format!("{relative}: PSI 核心不得依赖 `{token}`"));
+            }
+        }
+        // 平台 PSI 模块只通过 crate::language::types 等中性类型衔接，不得引用产品 crate。
+        if find_ident(&code, "keyide_ui") || code.contains("tree-sitter") {
+            failures.push(format!("{relative}: PSI 核心引用 UI 或 grammar"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "PSI 核心边界违规:\n{}",
+        failures.join("\n")
     );
 }
 
