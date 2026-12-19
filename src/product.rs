@@ -109,9 +109,10 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     );
 }
 
-/// 产品组合根：把内置插件的 UI 面板工厂登记进通用 UI 注册表。
+/// 产品组合根：把当前产品已装载插件的 UI 面板工厂登记进通用 UI 注册表。
 pub(crate) fn register_plugin_ui(cx: &mut App) {
-    crate::plugins::register_panel_factories(cx);
+    let profile = current(cx);
+    crate::plugins::register_panel_factories(cx, profile);
 }
 
 /// 当前窗口所属产品；未装配时退回默认 IDEA 描述符，保证测试/孤立渲染不崩。
@@ -226,10 +227,14 @@ mod tests {
         assert_eq!(IDEA.logo, keyide_product_idea::LOGO_SVG);
         let mut idea_keys = IDEA.workbench_config().panel_factory_keys;
         idea_keys.sort();
-        assert_eq!(
-            idea_keys,
-            crate::dock::panels::default_factory_table().keys()
+        let mut expected = keyide_ui::panels::general_factory_table().keys();
+        expected.extend(
+            keyide_product_idea::PRODUCT_PANEL_KEYS
+                .iter()
+                .map(|key| (*key).to_string()),
         );
+        expected.sort_unstable();
+        assert_eq!(idea_keys, expected);
         assert_eq!(
             plugin_ids(&IDEA),
             plugin_ids(&ProductProfile {

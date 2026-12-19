@@ -1,26 +1,13 @@
-//! 面板注册：把注册表里的每条贡献登记给 gpui-kit，并给出两种面板实现的工厂。
-//!
-//! 面板的静态事实（名字、标题、归属、图标、order）不再住在这里：它们由 [`crate::plugins`]
-//! 的四个内置单元与核心的 [`editor_contribution`] 贡献，运行时一律从
-//! [`crate::plugin::Registry`] 读。接真实内容时替换 `render`，契约与名称不动。
+//! 面板工厂组合根薄适配（F-2）：通用面板工厂在 `keyide_ui::panels`，产品专属面板工厂由
+//! 插件 crate 注册到通用插件工厂表；本文件只保留尚未迁入通用层的编辑区工厂（F-7 删除）
+//! 与 gpui-kit 面板注册桥接。
 
 use std::sync::Arc;
 
 use gpui_kit::component::dock::{BasePanelView, panel_handle, register_panel};
 use gpui_kit::{App, AppContext as _, ReadGlobal as _, Window};
 
-use crate::dock::build;
-use crate::dock::commit;
-use crate::dock::debug;
-use crate::dock::diff;
 use crate::dock::editor;
-use crate::dock::notifications;
-use crate::dock::problems;
-use crate::dock::run;
-use crate::dock::structure;
-use crate::dock::targets;
-use crate::dock::terminal;
-use crate::dock::tree;
 use crate::plugin::{
     PanelFactory, PanelFacts, PanelName, Registry, ToolWindowAnchor, ToolWindowDescriptor,
 };
@@ -32,163 +19,22 @@ pub fn editor_contribution() -> ToolWindowDescriptor {
         .with_closable(false)
 }
 
-/// 产品面板工厂表：按面板名注册产品专属工厂；未知/占位面板走通用占位工厂。
-#[derive(Clone)]
-pub struct PanelFactoryTable {
-    entries: std::collections::HashMap<String, fn(PanelFacts) -> PanelFactory>,
-}
-
-impl Default for PanelFactoryTable {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl PanelFactoryTable {
-    pub fn new() -> Self {
-        Self {
-            entries: std::collections::HashMap::new(),
-        }
-    }
-
-    pub fn register(
-        mut self,
-        name: impl Into<String>,
-        factory: fn(PanelFacts) -> PanelFactory,
-    ) -> Self {
-        self.entries.insert(name.into(), factory);
-        self
-    }
-
-    pub fn factory_for(&self, name: &str, facts: PanelFacts) -> PanelFactory {
-        self.entries
-            .get(name)
-            .map_or_else(|| placeholder_factory(facts), |factory| factory(facts))
-    }
-
-    #[allow(dead_code)] // 测试与产品包 key 校验入口
-    pub fn keys(&self) -> Vec<String> {
-        let mut keys: Vec<String> = self.entries.keys().cloned().collect();
-        keys.sort_unstable();
-        keys
-    }
-}
-
-/// 通用面板类别到产品面板工厂的映射（UIF-6：通用面板描述符由 keyide-ui 提供，
-/// 具体渲染工厂仍由产品包注册）。
-fn general_panel_factory(kind: keyide_ui::panels::PanelKind) -> fn(PanelFacts) -> PanelFactory {
-    use keyide_ui::panels::PanelKind;
-    match kind {
-        PanelKind::Run => run_factory,
-        PanelKind::Debug => debug_factory,
-        PanelKind::Terminal => terminal_factory,
-        PanelKind::Problems => problems_factory,
-        PanelKind::Structure => structure_factory,
-        PanelKind::Notifications => notifications_factory,
-        PanelKind::ProjectTree => project_tree_factory,
-        PanelKind::Build => build_factory,
-        PanelKind::Search => placeholder_factory,
-    }
-}
-
-/// 产品默认面板工厂表（由产品包注册；框架只认 key，不认具体面板名）。
-/// 产品专属面板（editor/commit/targets/build/diff）在此显式注册，通用面板由
-/// `keyide_ui::panels::builtin_general_panels()` 描述符驱动挂接。
-pub fn default_factory_table() -> PanelFactoryTable {
-    let mut table = PanelFactoryTable::new()
-        .register("editor", editor_factory)
-        .register("commit", commit_factory)
-        .register("targets", targets_factory)
-        .register("build", build_factory)
-        .register("diff", diff_factory);
-    for descriptor in keyide_ui::panels::builtin_general_panels() {
-        table = table.register(
-            descriptor.factory_key,
-            general_panel_factory(descriptor.kind),
-        );
-    }
-    table
-}
-
-/// 按面板名解析产品侧面板工厂；插件注册的工厂优先，未知/占位面板使用占位工厂。
-pub fn factory_for(name: &str, facts: PanelFacts) -> PanelFactory {
-    let key = name.to_string();
-    Arc::new(move |window, cx| {
-        if let Some(factory) = keyide_ui::panels::plugin_panel_factory(cx, &key, facts) {
-            return factory(window, cx);
-        }
-        default_factory_table().factory_for(&key, facts)(window, cx)
-    })
-}
-
-pub use keyide_ui::panels::placeholder_factory;
-
-/// 项目树面板工厂（切片 8b 的真实内容）。
-pub fn project_tree_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| tree::ProjectTreePanel::new(facts, cx))))
-}
-
-/// 结构面板工厂（P3 真实大纲内容）。
-pub fn structure_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| structure::StructurePanel::new(facts, cx))))
-}
-
-/// 目标面板工厂（P4 外部构建系统导入状态/目标列表）。
-pub fn targets_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| targets::TargetsPanel::new(facts, cx))))
-}
-
-/// 构建面板工厂（INF-P1.2c 构建状态与输出）。
-pub fn build_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| build::BuildPanel::new(facts, cx))))
-}
-
-/// 运行面板工厂（P5 运行状态与控制台输出）。
-pub fn run_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| run::RunPanel::new(facts, cx))))
-}
-
-/// 调试面板工厂（P5 断点/栈帧/变量/输出）。
-pub fn debug_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| debug::DebugPanel::new(facts, cx))))
-}
-
-/// 问题面板工厂（PSI-3 合并 LSP/PSI 诊断与来源展示）。
-pub fn problems_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| problems::ProblemsPanel::new(facts, cx))))
-}
-
-/// 提交面板工厂（P5 真实 VCS 分支/变更列表；INF-P1.4a IDEA 风格提交工具窗口）。
-pub fn commit_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |window, cx| {
-        panel_handle(cx.new(move |cx| commit::CommitPanel::new(facts, window, cx)))
-    })
-}
-
-/// 差异面板工厂（P5 unified diff 显示）。
-pub fn diff_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| diff::DiffPanel::new(facts, cx))))
-}
-
-/// 编辑区面板工厂（切片 8c 的真实内容）。
+/// 编辑区面板工厂（切片 8c 的真实内容；F-7 迁入 `keyide_ui::panels::editor`）。
 pub fn editor_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |_, cx| panel_handle(cx.new(move |cx| editor::EditorPanel::new(facts, cx))))
 }
 
-/// 通知中心面板工厂（INF-P0.5c 分组历史/动作/静音）。
-pub fn notifications_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |_, cx| {
-        panel_handle(cx.new(move |cx| notifications::NotificationsPanel::new(facts, cx)))
-    })
+/// 安装根组合根的面板工厂解析器：仅兜底尚未迁入通用层的编辑区面板；
+/// 插件工厂优先于本解析器，其余通用面板走 `keyide_ui::panels` 默认工厂。
+pub fn install_factory_resolver(cx: &mut App) {
+    keyide_ui::tool_windows::registry::install_panel_factory_resolver(
+        cx,
+        std::rc::Rc::new(|name, facts| (name == "editor").then(|| editor_factory(facts))),
+    );
 }
 
-/// 终端面板工厂（P6.4 行模式命令会话）。
-pub fn terminal_factory(facts: PanelFacts) -> PanelFactory {
-    Arc::new(move |window, cx| {
-        let runtime = crate::workspace_session::terminal(cx);
-        panel_handle(cx.new(move |cx| terminal::TerminalPanel::new(facts, runtime, window, cx)))
-    })
-}
+#[allow(unused_imports)] // 根包测试兼容出口（F-10 删除）
+pub use keyide_ui::panels::placeholder_factory;
 
 /// 名称注册：恢复存档时按 `panel_name` 找回面板类型。
 ///
@@ -462,20 +308,26 @@ mod tests {
     }
 
     #[test]
-    fn general_panel_descriptors_are_backed_by_product_factories() {
-        let table = default_factory_table();
+    fn general_panel_descriptors_are_backed_by_general_factories() {
+        let table = keyide_ui::panels::general_factory_table();
         let keys = table.keys();
         for descriptor in keyide_ui::panels::builtin_general_panels() {
             assert!(
                 keys.contains(&descriptor.factory_key),
-                "通用面板 {} 缺少产品工厂",
+                "通用面板 {} 缺少通用工厂",
                 descriptor.factory_key
             );
         }
-        for product_key in ["editor", "commit", "targets", "build", "diff", "search"] {
+        let facts = PanelFacts {
+            name: PanelName("probe"),
+            title: "探测",
+            hint: "探测",
+            closable: true,
+        };
+        for key in ["editor", "commit", "targets", "diff"] {
             assert!(
-                keys.contains(&product_key.to_string()),
-                "缺少面板工厂 {product_key}"
+                keyide_ui::panels::general_panel_factory(key, facts).is_none(),
+                "{key} 应由插件/组合根解析器提供，不属于通用默认工厂"
             );
         }
         assert_eq!(

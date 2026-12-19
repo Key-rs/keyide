@@ -24,12 +24,28 @@ pub const BUILTIN_PLUGINS: &[&dyn Plugin] = &[
 ];
 
 /// 注册内置插件的 UI 面板工厂（组合根调用；插件 UI 代码留在各自 crate）。
-pub fn register_panel_factories(cx: &mut gpui_kit::App) {
-    keyide_ui::panels::register_panel_factory(
-        cx,
-        "pull-requests",
-        vcs_github::pull_requests_factory,
-    );
+/// 只注册活动产品实际装载的插件工厂，minimal 等产品不会拿到未装载插件的面板实现。
+pub fn register_panel_factories(cx: &mut gpui_kit::App, profile: &crate::product::ProductProfile) {
+    let loaded = |id: &str| {
+        profile
+            .plugins
+            .iter()
+            .any(|plugin| plugin.descriptor().id.0 == id)
+    };
+    if loaded("vcs-github") {
+        keyide_ui::panels::register_panel_factory(
+            cx,
+            "pull-requests",
+            vcs_github::pull_requests_factory,
+        );
+    }
+    if loaded("git") {
+        keyide_ui::panels::register_panel_factory(cx, "commit", git::commit_factory);
+        keyide_ui::panels::register_panel_factory(cx, "diff", git::diff_factory);
+    }
+    if loaded("cmake") {
+        keyide_ui::panels::register_panel_factory(cx, "targets", cmake::targets_factory);
+    }
 }
 
 /// 测试用：四个内置单元 + 核心编辑区贡献装入平台扩展点后投影出的工具窗口注册表。
@@ -122,5 +138,36 @@ mod tests {
         ];
         expected.sort_unstable();
         assert_eq!(owned, expected, "面板名字的归属单元变了");
+    }
+
+    fn probe_facts(name: &'static str) -> keyide_ui::panels::PanelFacts {
+        keyide_ui::panels::PanelFacts {
+            name: keyide_ui::panels::PanelName(name),
+            title: "探测",
+            hint: "探测",
+            closable: true,
+        }
+    }
+
+    #[gpui_kit::test]
+    fn plugin_panel_factories_follow_the_active_product_plugin_table(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            register_panel_factories(cx, &crate::product::MINIMAL);
+            for key in ["pull-requests", "commit", "diff", "targets"] {
+                assert!(
+                    keyide_ui::panels::plugin_panel_factory(cx, key, probe_facts(key)).is_none(),
+                    "minimal 不应注册未装载插件的面板工厂 {key}"
+                );
+            }
+            register_panel_factories(cx, &crate::product::IDEA);
+            for key in ["pull-requests", "commit", "diff", "targets"] {
+                assert!(
+                    keyide_ui::panels::plugin_panel_factory(cx, key, probe_facts(key)).is_some(),
+                    "IDEA 应注册插件面板工厂 {key}"
+                );
+            }
+        });
     }
 }

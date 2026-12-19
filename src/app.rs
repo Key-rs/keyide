@@ -505,6 +505,7 @@ fn install_project(
 /// 装配完成后的全局表：面板注册、动作表、键位表并激活应用。
 fn finish_install(cx: &mut App) {
     crate::product::register_plugin_ui(cx);
+    crate::dock::panels::install_factory_resolver(cx);
     crate::settings_entry_menu::install(cx);
     keyide_ui::panels::install_panel_visibility_provider(cx, |cx, name| {
         crate::dock::tool_windows::is_visible(cx, name)

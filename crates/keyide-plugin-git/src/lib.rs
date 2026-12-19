@@ -27,6 +27,22 @@ pub use commit::CommitPanel as CommitChangesPanel;
 pub use diff::DiffPanel;
 pub use vcs::*;
 
+use keyide_ui::kit::AppContext as _;
+use keyide_ui::kit::component::dock::panel_handle;
+use keyide_ui::panels::{PanelFactory, PanelFacts};
+
+/// 插件向通用 UI 注册的提交面板工厂。
+pub fn commit_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |window, cx| {
+        panel_handle(cx.new(move |cx| commit::CommitPanel::new(facts, window, cx)))
+    })
+}
+
+/// 插件向通用 UI 注册的差异面板工厂。
+pub fn diff_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| diff::DiffPanel::new(facts, cx))))
+}
+
 pub struct GitPlugin;
 
 impl Plugin for GitPlugin {

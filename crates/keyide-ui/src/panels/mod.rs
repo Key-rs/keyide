@@ -5,6 +5,7 @@
 
 pub mod console;
 pub mod debug;
+pub mod factories;
 pub mod notifications;
 pub mod placeholder;
 pub mod problems;
@@ -14,6 +15,12 @@ pub mod tree;
 
 pub use console::ConsolePanel;
 pub use debug::DebugPanel;
+pub use factories::{
+    PanelFactoryTable, console_factory, debug_factory, default_general_panel_factory,
+    general_factory_table, general_panel_factory, general_panel_factory_builder,
+    notifications_factory, problems_factory, project_tree_factory, structure_factory,
+    terminal_factory,
+};
 pub use notifications::NotificationsPanel;
 pub use placeholder::{PlaceholderPanel, placeholder_factory};
 pub use problems::ProblemsPanel;

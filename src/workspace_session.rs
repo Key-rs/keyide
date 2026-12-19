@@ -112,6 +112,7 @@ pub fn tests(cx: &App) -> Option<Entity<TestRuntime>> {
         .map(|session| session.tests.clone())
 }
 
+#[allow(dead_code)] // 测试/诊断读取入口（通用终端工厂经 panel_service 取实体）
 pub fn terminal(cx: &App) -> Option<Entity<TerminalRuntime>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.terminal.clone())

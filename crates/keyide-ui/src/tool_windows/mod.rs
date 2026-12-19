@@ -4,6 +4,7 @@
 pub mod chrome;
 pub mod layout;
 pub mod manager;
+pub mod registry;
 
 pub use chrome::{
     ContentLayout, Stripe, StripeButton, StripeSide, ToolWindowDragHelper, ToolWindowDropArea,
@@ -16,4 +17,9 @@ pub use layout::{
 pub use manager::{
     ToolWindowContent, ToolWindowEvent, ToolWindowFactory, ToolWindowManagerImpl,
     ToolWindowSubscription,
+};
+pub use registry::{
+    Registry, TOOL_WINDOW_EP, ToolWindowAnchor, ToolWindowContribution, ToolWindowDescriptor,
+    ToolWindowExtensions, contribute_tool_window, declare_extensions,
+    install_panel_factory_resolver, resolve_panel_factory,
 };

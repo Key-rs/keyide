@@ -616,6 +616,7 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
 
 /// 已迁入 keyide-ui / 产品包 / 插件 crate 的根包模块必须保持薄出口/适配器，不得回流实现。
 const MIGRATED_THIN_ROOT_FILES: &[&str] = &[
+    "plugin/mod.rs",
     "terminal_runtime/mod.rs",
     "vcs.rs",
     "vcs_actions.rs",
