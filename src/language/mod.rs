@@ -14,8 +14,8 @@ use std::path::Path;
 use gpui_kit::App;
 use keyide_platform::file_types::FileTypeRegistry;
 use keyide_platform::language::{
-    LanguageClientInfo, LanguageDescriptor, LanguageRegistry, LineColumn, SyntaxEngine,
-    SyntaxError, SyntaxSnapshot,
+    LanguageClientInfo, LanguageDescriptor, LanguageRegistry, SyntaxEngine, SyntaxError,
+    SyntaxSnapshot,
 };
 
 /// 当前 Application 的语言注册表；内核未装配时退回内置表（独立测试/面板夹具）。
@@ -82,6 +82,7 @@ pub use keyide_platform::language::{
 #[cfg(test)]
 mod tests {
     use super::*;
+    use keyide_platform::language::LineColumn;
 
     #[test]
     fn char_column_conversion_accounts_for_surrogate_pairs() {
