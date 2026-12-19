@@ -844,6 +844,15 @@ pub struct WorkbenchConfig {
 - 偏差：CLion 主窗停靠/竖条/面板头/拖拽/持久化仍由根 `src/workspace.rs`/`dock/*`/`chrome/*` 的 gpui-kit 适配器渲染（已通过 `WorkbenchConfig`/`PanelFactoryTable`/布局 profile DTO/`present` 等接入通用模型，但尚未物理迁入 keyide-ui）；`ToolWindowPane`/`Stripe`/`Header`/`DnD` 目前是语义模型与测试，像素渲染保持现状；`WorkspaceHandle.tool_layout` 尚未移除（UIF-7 产品包/根包收口时完成）；完整浮窗/窗口化未实现（仅保留能力标记）；根产品布局 profile 采用 `keyide.toolWindow.framework` EP（旧 `keyide.toolWindow` 兼容并存）。
 - 下一步：UIF-4（Editor 区框架）。
 
+#### 2026-12-19 UIF-4：Editor 区框架基础（完成，提交 `3d0314a`）
+
+- 平台新增 `ui::editor`：`FileEditorProviderDescriptor`（patterns/kind/priority/factory_key + accepts/validate）+ `keyide.fileEditorProvider` EP；`EditorNotificationProviderDescriptor` + `keyide.editorNotificationProvider` EP；`EditorKind`/`EditorTabState`/`EditorWindowState`/`FileEditorState`/`EditorAreaState`/`OpenFileDescriptor` 可序列化 DTO；`TextAttributesKeyMetadata`/`EditorColorsSchemeDescriptor`。
+- `keyide-ui::editor`：`FileEditorManagerImpl`（provider 注册/按 pattern+priority/显式 provider 选择/懒创建/打开-关闭-激活/pin-preview/分屏窗口/关闭窗口/状态快照与恢复/导航历史后退前进/打开请求取消与代际丢弃/事件订阅退订/通知 provider 收集/编辑器状态读写）、`FileEditor`/`TextEditor`/`FileEditorProvider`/`EditorNotificationProvider` trait、`SimpleTextEditor`/`SimpleTextEditorProvider`；`EditorTabbedContainer`/`EditorTabs`/`EditorWindow`/`EditorsSplitters`（选择/关闭/pin/preview/重排/溢出可见范围/拖拽落点/分屏/状态往返）；`Editor`/`EditorEx`/`EditorFactory`/`DefaultEditorFactory` + `CaretModel`/`SelectionModel`/`FoldingModel`/`MarkupModel`/`InlayModel`/`SoftWrapModel`/`ScrollingModel`/`IndentsModel` + `EditorEventMulticaster`/`EditorFactoryListener`/`EditorActionHandler`/`TypedAction`/`EditorHighlighter`/`SimpleHighlighter` + 配色方案校验。
+- 产品侧：`EditorSession` 新增 `editor_area_state()`/`tabbed_container()` 投影（标签/活动项/最近导航）；`dock/editor.rs` 标签模型改由通用 `EditorTabbedContainer` 驱动（保持现有像素/几何/行为）；`app::declare_core_extensions` 声明编辑区 EP 并注册产品 text/diff `FileEditorProviderDescriptor`。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 442 + 平台 403（5 ignored）+ 进程集成 3 + keyide-ui 61 = 909 passed（5 ignored，0 failed）**；现有编辑器/LSP/PSI/断点/标签/多窗口/外观几何测试保持，`keyide-ui` 边界测试保持全绿。
+- 偏差：`editor_session.rs` 的 LSP/PSI/高亮/诊断/断点/文档业务仍留在产品 `EditorSession`，通用 `FileEditorManagerImpl` 目前与产品 `EditorSession` 通过 DTO/标签模型适配而非物理替换（产品 gpui-kit `EditorState` 渲染/输入仍由 `EditorSession`+`dock/editor` 承担）；`Editor`/各 Model 为语义适配层，未逐一包装 gpui-kit 实体内部 API；完整 `FileEditorComposite`（一文件多编辑器）与产品 Diff/LocalHistory 编辑器 provider 接入按后续需求推进；`Workspace`/窗口会话持久化仍使用既有 `SessionTabs` 兼容格式（已提供通用 `EditorAreaState` DTO 可迁移）。
+- 下一步：UIF-5（Settings 框架全 EP 化）。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

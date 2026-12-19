@@ -8,7 +8,7 @@
 //! - [`notifications::NotificationRuntime`]：消费平台通知事件流，供通知中心与测试查询；
 //! - [`gpui_ext`]：唯一允许直接使用 `gpui` 的隔离适配层（默认空，每个例外须登记计划 §10.2）。
 //!
-//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；UIF-2 已落地 `design`/`components`/`dialogs`/`popups`；UIF-3 已落地 `workbench`/`tool_windows`；其余随 UIF-4..6 逐步落地）：
+//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；UIF-2 已落地 `design`/`components`/`dialogs`/`popups`；UIF-3 已落地 `workbench`/`tool_windows`；UIF-4 已落地 `editor`；其余随 UIF-5..6 逐步落地）：
 //! - `data/`：DataContext 实现、UiDataProvider 链、UiDataRule 应用（UIF-1）；
 //! - `context/`：UiContext 快照与组装（UIF-1）；
 //! - `actions/`：ActionManager/Presentation/更新会话/工具栏/弹出菜单/菜单模型与载体（UIF-1）；
@@ -16,8 +16,9 @@
 //!   IdeGlassPane/ContentLayout（UIF-3 基础已落地）；
 //! - `tool_windows/`：ToolWindowManagerImpl/ToolWindowFactory/Content/ToolWindowLayoutProfileService/
 //!   ProjectFrameToolWindowLayout/Stripe/Pane/Header/DnD 模型（UIF-3 基础已落地）；
-//! - `editor/`：FileEditorManager/FileEditor/TextEditor/EditorWindow/EditorsSplitters/TabbedContainer/
-//!   Editor/EditorFactory/各 Model/配色/事件/动作处理器；
+//! - `editor/`：FileEditorManagerImpl/FileEditor/TextEditor/FileEditorProvider/EditorNotificationProvider/
+//!   EditorTabbedContainer/EditorTabs/EditorWindow/EditorsSplitters/Editor/EditorEx/EditorFactory/各 Model/
+//!   事件/动作/高亮器（UIF-4 基础已落地）；
 //! - `settings/`：SettingsDialog/SettingsNonModalDialog/DialogFactory/ConfigurableEditor/
 //!   ConfigurableController/SettingsTreeView/SettingsSearch/OptionsEditorContext/ConfigurableWrapper/
 //!   ShowSettingsUtil/SettingsEditor；
