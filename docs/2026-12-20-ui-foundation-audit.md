@@ -1,0 +1,170 @@
+# keyide UI 框架地基审计（F-0，2026-12-20）
+
+> 审计对象：根包 `src/` 当前生产源码（排除 `tests/`、`*_tests.rs`、`tests.rs` 与 `#[cfg(test)]` 内联测试）。  
+> 目的：为 `docs/2026-12-20-ui-foundation-plan.md` 的 F-1..F-10 提供可追踪的耦合清单、边界清单与迁移验收基线。  
+> 本审计不改变生产行为。
+
+---
+
+## 1. 根包模块现状与目标归属
+
+### 1.1 已迁移/薄出口（无需再迁移实现）
+
+| 根包入口 | 当前内容 | 目标归属 |
+| --- | --- | --- |
+| `src/dock/{build,commit,diff,debug,notifications,problems,run,structure,targets,terminal,tree}.rs` | 薄 re-export + 集成测试 | 实现已在 `keyide-ui::panels::*` 或插件 crate |
+| `src/terminal_runtime/mod.rs` | 薄 re-export | `keyide-ui::terminal` |
+| `src/vcs.rs`、`src/vcs_actions.rs` | 薄 re-export + 测试 | `keyide-plugin-git` / `keyide-ui::actions` |
+| `src/theme/{mod,icons,gradient}.rs` | 薄 re-export + 适配测试 | `keyide-product-idea` |
+| `src/settings_schema.rs` | 薄适配 + 测试 | `keyide-ui::settings::schema` |
+| `src/settings/{tree,catalog}.rs` | 薄 re-export | 通用模型待迁 `keyide-ui::settings`，数据已在 `keyide-product-idea::settings_catalog` |
+| `src/settings_entry_menu/mod.rs` | 产品菜单数据 + 组件注入 | 组件在 `keyide-ui::settings::entry_menu`；数据后续可迁产品包 |
+| `src/appearance.rs` | 产品提供者注入薄适配 + 测试 | 实现在 `keyide-ui::design::appearance` |
+| `src/action/state.rs` | 薄 re-export + 测试 | `keyide-ui::actions::state` |
+| `src/local_history.rs` | `open` 组合根适配 + 测试 | 实现在 `keyide-product-idea::local_history` |
+| `src/product_conventions.rs` | 薄 re-export | `keyide-product-idea::product_conventions` |
+
+### 1.2 仍需迁移的根包模块（按目标归属）
+
+| 根包模块 | 当前职责 | 主要阻塞 | 目标归属 | 计划切片 |
+| --- | --- | --- | --- | --- |
+| `src/action/{mod,carrier,keymap,palette,tree,views,search,rules,expanded_menu}.rs` | 动作内核/载体/键位/命令面板/菜单树 | `kernel`/`workspace_runtime`/`workspace_session`/`plugin::Registry`/`theme`/`settings` | `keyide-ui::actions` | F-4 |
+| `src/action/catalog.rs` | IDEA 菜单/组/占位动作目录数据 | 产品数据 + 引用根 `*_actions` 类型 | `keyide-product-idea::action_catalog` | F-4 |
+| `src/*_actions.rs`（workspace/run/debug/editor/test/build/settings） | 动作结构体 | 依赖 gpui-kit `Action` derive | `keyide-ui::actions::builtin` | F-4 |
+| `src/settings/{mod,actions,appearance,chrome,content,drafts,forms,icons,keymap,language_servers,operations_page,plugin_page,plugins_page,render,sidebar}.rs` | 设置窗口/目录树/搜索/专属页/草稿 | 绑定根运行时；产品文案含生态词；`theme`/`kernel`/`workspace_*` | 通用壳/容器 `keyide-ui::settings::ui`；产品页/数据 `keyide-product-idea::settings_pages` | F-5 |
+| `src/dock/{layout,tool_windows,dnd,persistence,locator,panels,skin}` | 停靠区/工具窗布局/拖拽/持久化/皮肤 | `workspace_runtime`（`WorkspaceHandle.tool_layout`）、`plugin::Registry`、`theme` | `keyide-ui::tool_windows::dock` / `chrome` | F-6 |
+| `src/chrome/{title_bar,rail,status_bar}.rs`、`title_bar/widgets.rs` | 标题栏/竖条/状态栏 | `product`/`theme`/`action::carrier`/`workspace_runtime`/`plugin::Registry`；产品图标/文案 | 通用 `keyide-ui::chrome` + 产品 provider | F-3/F-6 |
+| `src/workspace.rs`、`workspace_action_handlers.rs`、`workspace_actions.rs` | 主窗视图/动作处理器/窗口会话 | `dock`/`chrome`/`action`/`workspace_runtime`/`product`/`theme` | `keyide-ui::workbench::ide_frame` + 产品 handler 注册 | F-6 |
+| `src/dock/{editor,editor_popups}.rs`、`src/editor_session.rs` | 编辑区面板/编辑器会话 | `language`/`vcs`/`file_tree`/`notifications`/`action::carrier` | `keyide-ui::editor` / `panels::editor` | F-7 |
+| `src/language/{runtime,router,providers,highlighter,mod}.rs` | 语言运行时/路由/诊断/高亮 | `kernel`/`workspace_runtime`/`workspace_session`/`settings` | 通用部分 `keyide-ui`/`keyide-platform`；语言包 provider 另定 | F-9 |
+| `src/language/{psi,markdown_psi,syntax/tree_sitter}.rs` | Rust/C/C++/Markdown PSI/Tree-sitter 语法实现 | 含生态标识、`include_str!` 查询资产、tree-sitter 依赖；不能进 keyide-ui/platform | 独立语言包核心 crate（推荐）或产品核心模块 | F-9 |
+| `src/{kernel,workspace_runtime,workspace_session,window_sessions}.rs` | GPUI 内核/每窗口运行时/会话/窗口绑定 | 被上述所有根 UI 直接引用 | `keyide-ui::host`/`runtime`（或先经 Host trait 隔离） | F-1/F-6/F-8 |
+| `src/{run,debug/*,test_runtime/*,build_runtime,project_import,file_tree,index_runtime,task_status,notifications,operations,extension_host_runtime,search_everywhere,diff,debug_log,dialogs}.rs` | 领域运行时/服务 | 根 `kernel`/`settings_schema`/`theme`/`product` 引用；部分产品数据 | 通用运行时 `keyide-ui::host`/`platform`；产品数据/插件逻辑外置 | F-8 |
+| `src/product.rs`、`src/app.rs`、`src/main.rs`、`src/plugins/*` | 产品选择/组合根/启动/插件清单 | 组合根本身 | 保留根包（薄化） | F-10 |
+| `src/settings_entry_menu/mod.rs`、`src/theme/*`、`src/i18n.rs`、`src/language_pack.rs`、`src/appearance.rs` | 产品数据/适配入口 | 产品数据应归产品包 | 根包只留薄入口或删除 | F-3/F-5/F-10 |
+
+---
+
+## 2. 根包耦合矩阵（生产源码引用计数审计）
+
+> 统计符号：`kernel::`、`workspace_runtime::`、`workspace_session::`、`theme::`、`product::`、`plugin::Registry`、`action::`、`settings::`。  
+> 仅列出有直接引用的模块；数字为文本出现次数（含 use/调用），用于排序优先级，不作为代码行数。
+
+| 模块 | 直接耦合（审计实测） |
+| --- | --- |
+| `action/mod.rs` | `kernel` 10、`workspace_session` 3、`workspace_runtime` 2、`plugin::Registry` 1、`action` 5 |
+| `action/carrier.rs` | `action` 28、`kernel` 1、`theme` 1、`workspace_session` 1 |
+| `action/keymap.rs` | `action` 6、`kernel` 2 |
+| `action/palette.rs` | `action` 3、`kernel` 4、`workspace_runtime` 6、`workspace_session` 2、`settings` 1 |
+| `action/expanded_menu.rs` | `theme` 5、`action` 1 |
+| `action/catalog.rs` | `action` 13、`plugin::Registry` 2 |
+| `action/search.rs` | `action` 2、`plugin::Registry` 1 |
+| `action/views.rs` | `action` 3 |
+| `action/tree.rs` / `rules.rs` | 仅 action 类型（相对易迁） |
+| `chrome/title_bar.rs` | `action` 4、`product` 2、`theme` 5 |
+| `chrome/title_bar/widgets.rs` | `theme` 17 |
+| `chrome/rail.rs` | `workspace_runtime` 6、`theme` 5、`plugin::Registry` 1 |
+| `chrome/status_bar.rs` | `theme` 10、`workspace_runtime` 2、`workspace_session` 1、`action` 1、`kernel` 1、`product` 1 |
+| `dock/layout.rs` | `workspace_runtime` 2、`plugin::Registry` 1 |
+| `dock/locator.rs` | `workspace_runtime` 3、`plugin::Registry` 1 |
+| `dock/tool_windows.rs` | `workspace_runtime` 2 |
+| `dock/dnd.rs` | `workspace_runtime` 3、`theme` 2、`action` 1 |
+| `dock/dnd/preview.rs` | `theme` 5 |
+| `dock/skin/chrome.rs` | `theme` 2、`workspace_runtime` 1 |
+| `dock/skin/chrome/header.rs` | `theme` 6 |
+| `dock/editor.rs` | `workspace_session` 21、`theme` 12、`kernel` 9、`action` 2 |
+| `dock/editor_popups.rs` | `theme` 3 |
+| `dock/panels.rs` | `plugin::Registry` 1、`workspace_runtime` 1、`workspace_session` 1 |
+| `settings/mod.rs` | `settings` 7、`workspace_runtime` 4、`theme` 2、`kernel` 2、`workspace_session` 1 |
+| `settings/actions.rs` | `settings` 8、`workspace_session` 4、`kernel` 1、`workspace_runtime` 1 |
+| `settings/keymap.rs` | `action` 5、`kernel` 2、`theme` 1 |
+| `settings/appearance.rs` | `theme` 6、`kernel` 2 |
+| `settings/forms.rs` | `theme` 2、`settings` 1 |
+| `settings/icons.rs` | `theme` 9 |
+| `settings/language_servers.rs` | `kernel` 1、`settings` 1 |
+| `settings/plugins_page.rs` | `kernel` 1、`theme` 2 |
+| `settings/operations_page.rs` | `kernel` 1、`theme` 1 |
+| `settings/plugin_page.rs` | `kernel` 1、`settings` 1 |
+| `workspace.rs` | `action` 8、`workspace_runtime` 7、`theme` 3、`product` 1、`plugin::Registry` 1 |
+| `workspace_action_handlers.rs` | `action` 7、`workspace_runtime` 3、`plugin::Registry` 1、`settings` 1 |
+| `editor_session.rs` | `kernel` 15、`workspace_runtime` 4、`workspace_session` 2、`theme` 1 |
+| `language/runtime.rs` | `workspace_session` 11、`kernel` 7、`workspace_runtime` 4、`settings` 1 |
+| `project_import.rs` | `workspace_session` 18、`kernel` 7、`workspace_runtime` 3 |
+| `kernel.rs` | `workspace_session` 9、`action` 7、`kernel` 3、`plugin::Registry` 1 |
+| `workspace_runtime.rs` | `kernel` 5、`workspace_session` 2、`crate::vcs` 1 |
+| `window_sessions.rs` | `workspace_runtime` 1 |
+| `file_tree.rs` | `workspace_runtime` 4、`kernel` 1 |
+| `search_everywhere.rs` | `action` 3、`kernel` 3、`settings` 1、`workspace_runtime` 1 |
+| `extension_host_runtime.rs` | `kernel` 10、`action` 5 |
+| `product.rs` | `action` 5、`workspace_session` 3、`kernel` 1、`plugin::Registry` 1 |
+| `app.rs` | `workspace_runtime` 10、`action` 10、`theme` 7、`product` 7、`kernel` 3、`plugin::Registry` 3、`settings` 1、`workspace_session` 1 |
+| `appearance.rs` | `theme` 27、`kernel` 2 |
+| `theme/mod.rs` | `theme` 3、`kernel` 1 |
+| `tree_panel_service.rs` | `kernel` 2、`theme` 2、`workspace_runtime` 1 |
+| `debug_panel_service.rs` | `kernel` 1、`workspace_runtime` 1、`workspace_session` 1 |
+| `local_history.rs` | `kernel` 2、`workspace_runtime` 1、`workspace_session` 1 |
+
+**结论**：根包耦合呈“内核/运行时中心辐射”结构：`kernel`/`workspace_runtime`/`workspace_session` 被 UI 各层直接引用，且 `theme`/`product`/`plugin::Registry`/`action` 交叉引用。没有 Host Services 层时，把任一 UI 文件搬入 `keyide-ui` 都会形成反向依赖或需要复制根类型。
+
+---
+
+## 3. 生产源码生态词审计（不含注释/测试）
+
+以下文件在生产源码字符串/标识符中含 `idea/jetbrains/intellij/cmake/gdb/git/rust/cargo/cpp/java/kotlin/python/clangd/...` 等词，**不能原样进入 `keyide-ui`/`keyide-platform`**：
+
+| 文件 | 词示例/原因 | 处理方向 |
+| --- | --- | --- |
+| `src/action/catalog.rs` | IDEA 菜单数据、`CMake`/`Git` 等动作文本 | 迁 `keyide-product-idea::action_catalog`（F-4） |
+| `src/chrome/title_bar/widgets.rs` | 产品工具栏图标 key（`rust@20x20` 等） | 迁产品工具栏 provider/数据（F-3） |
+| `src/dock/editor.rs` | `rust` 文件类型特殊图标分支等 | 文件类型/图标 provider 通用化（F-7） |
+| `src/language/psi.rs`、`src/language/syntax/tree_sitter.rs`、`src/language/markdown_psi.rs` | Rust/C/C++/Python 语法、`include_str!` 查询资产、tree-sitter 依赖 | 独立语言包核心 crate / 产品核心（F-9） |
+| `src/settings/{appearance,content,drafts,forms}.rs` | `IDEA`/`gdb`/`python`/`cargo` 等产品页面文案 | 通用壳迁 keyide-ui，产品页/文案迁 `keyide-product-idea::settings_pages`（F-5） |
+| `src/workspace_policy.rs` | `.git`/`.idea` 忽略目录默认值 | 产品约定迁产品包（F-8/F-10） |
+| `src/plugins/mod.rs`、`src/product.rs`、`src/theme/*`、`src/i18n.rs`、`src/language_pack.rs` | 产品组合根/产品数据/薄入口 | 保留根组合根或产品包（F-3/F-10） |
+
+另：生产源码使用 `std::fs`/`std::process`/`include_*!` 的文件：`src/debug_log.rs`、`src/diff.rs`、`src/language/psi.rs`、`src/settings/tests_apply.rs`（测试辅助模块需在 F-5 处理），迁移时必须走平台服务/日志/产品资产，不得进入 `keyide-ui`。
+
+---
+
+## 4. Host Services 调用点清单（按缺口 G1..G8）
+
+| 缺口 | 调用点/消费模块 | F-1 接口承接 | 后续切片 |
+| --- | --- | --- | --- |
+| G1 窗口/工作区上下文 | `chrome/rail.rs`、`chrome/status_bar.rs`、`dock/layout.rs`、`dock/locator.rs`、`dock/tool_windows.rs`、`dock/dnd.rs`、`dock/skin/chrome.rs`、`workspace.rs`、`workspace_action_handlers.rs` | `UiHost::{application,project,window_host}`、`WindowHost::{window_id,application,project,active_file,context_data,open_file}` | F-6/F-8 |
+| G2 面板/工具窗注册表 | `plugin/mod.rs`、`dock/panels.rs`、`action/mod.rs`、`action/views.rs`、`chrome/rail.rs`、`dock/locator.rs` | `keyide-ui::tool_windows::registry` + `PanelFactoryResolver` | F-2 |
+| G3 动作宿主 | `action/{mod,carrier,keymap,palette,tree,views,search,rules,expanded_menu}.rs`、`*_actions.rs`、`settings/keymap.rs`、`workspace_action_handlers.rs` | `ActionHost` + `ActionCatalogProvider` + `ActionHandlerRegistry` | F-4 |
+| G4 设置页宿主 | `settings/*`、`app.rs`（open settings）、`workspace_action_handlers.rs`、`settings_actions.rs` | `SettingsHost` + `SettingsPageProvider` | F-5 |
+| G5 产品品牌/外观内容 | `chrome/title_bar.rs`、`chrome/title_bar/widgets.rs`、`chrome/status_bar.rs`、`workspace.rs`、`appearance.rs` | `ProductBrand`、`TitleBarGradientProvider`、产品工具栏/状态栏 provider | F-1/F-3/F-6 |
+| G6 停靠布局状态 | `dock/tool_windows.rs`、`dock/layout.rs`、`dock/persistence.rs`、`workspace_runtime.rs`（`tool_layout`） | `ToolWindowManagerImpl` 唯一真源 + `WindowHost` 持久化/恢复 | F-6 |
+| G7 编辑器/语言边界 | `editor_session.rs`、`dock/editor.rs`、`dock/editor_popups.rs`、`language/*` | `LanguageHost`、`WindowHost`、文件类型图标 provider | F-7/F-9 |
+| G8 产品占位/专属窗口 | `dock/panels.rs`（占位/工厂）、`keyide-product-idea` | 产品面板工厂/provider 注册 | F-10 |
+
+---
+
+## 5. 边界门禁现状（F-0 基线）
+
+- `keyide-ui` 边界测试 9 项（`crates/keyide-ui/src/boundary_tests.rs`）：
+  1. 产品/生态词与根包/产品引用扫描；
+  2. gpui-kit 优先/直接 gpui 白名单；
+  3. 资产/`std::fs`/`std::process` 禁止；
+  4. Cargo 依赖方向（keyide-ui 仅 platform+gpui-kit；平台无 gpui/gpui-kit；根包无 gpui）；
+  5. 注入违规自测；
+  6. 根包生产源码无直接 gpui；
+  7. 产品包/插件 crate 依赖只允许 keyide-ui+keyide-platform 且无直接 gpui-kit/gpui；
+  8. 根包过渡顶层白名单 + 已迁模块薄出口禁回流；
+  9. minimal 产品包不依赖/引用 IDEA 产品包/资产/插件。
+- 当前根包顶层白名单（`ROOT_TRANSITIONAL_ENTRIES`）见 `crates/keyide-ui/src/boundary_tests.rs`；F-1 已新增 `host.rs` 登记。
+- 当前已迁薄出口清单见 `MIGRATED_THIN_ROOT_FILES`；后续每片完成后把新迁模块加入该清单并把根包入口变薄。
+
+---
+
+## 6. F-0 验收
+
+- [x] 根包模块按“已迁移/待迁移”分类并标明目标归属；
+- [x] 根包耦合矩阵（直接引用符号统计）落盘；
+- [x] 生产源码生态词/资产/fs 清单落盘，明确不可进 keyide-ui/platform 的文件；
+- [x] Host Services 调用点按 G1..G8 映射到 F-1..F-10；
+- [x] 边界测试基线记录；
+- [x] 不改变生产行为；全量门禁保持全绿。
+
+**下一步**：F-1 Host Services 核心（已同步开始实现：`keyide-platform::ui::host` DTO、`keyide-ui::host` traits/Global/ProductBrand、根 `src/host.rs` 过渡实现与测试）。

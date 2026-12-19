@@ -28,14 +28,25 @@ keyide's own neutral PSI locals collector. Each file retains its SPDX header.
 These are used by the product Tree-sitter PSI provider and syntax layer; their full
 license texts are distributed with their crates.
 
-## Design references (no code copied)
+## Design and code reuse references
 
-- IntelliJ Community PSI APIs/documentation (Apache-2.0) — referenced for
-  `PsiFile`/`FileViewProvider`/`PsiReference`/`StubIndex`/`StubTree`/`LighterAST`/
-  `PsiModificationTracker`/`DumbService`/`MultiHostInjector` concepts only; no JVM
-  implementation was copied.
+- IntelliJ Community (Apache-2.0) — referenced for IntelliJ Platform UI
+  architecture/contracts (DataContext/Action/Presentation/ToolWindow/Settings/
+  Editor/StatusBar/Welcome/PSI/StubIndex concepts). Per user direction
+  (2026-12-20), Apache-2.0-compatible source may be directly adapted/copied in
+  future UI-foundation slices with original copyright/license headers retained;
+  each adapted file/section will be registered here with source paths.
+- gpui-kit (Apache-2.0, local path dependency) — UI components/host/runtime
+  patterns and examples may be directly referenced/adapted.
 - Helix editor queries (MPL-2.0) — reviewed for comparison while selecting PSI-2/3
   query behavior; no Helix files are currently vendored.
 - rust-analyzer / rowan (MIT/Apache-2.0) — architecture ideas only; not a dependency.
 - GitHub stack-graphs (MIT/Apache-2.0, archived upstream) — conceptual reference only;
   not a dependency.
+
+## UI foundation slices (F-0/F-1, 2026-12-20)
+
+- `crates/keyide-platform/src/ui/host.rs` and `crates/keyide-ui/src/host/mod.rs`
+  implement host-service DTO/traits/globals following IntelliJ Platform's
+  Application/Project/Window/DataContext service-boundary model; no JVM source
+  file was copied verbatim in F-1. Future adapted files will be listed here.

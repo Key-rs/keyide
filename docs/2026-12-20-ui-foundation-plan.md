@@ -22,6 +22,13 @@
 
 其余通用 UI、通用运行时/会话服务、语言基础设施进入 `keyide-ui`/`keyide-platform`；产品专属内容进入 `keyide-product-idea`/`keyide-product-minimal`/插件 crate。
 
+### 0.2 开源复用策略（2026-12-20 用户确认：能抄就抄，提高效率）
+
+- **优先复用成熟实现**：IntelliJ Platform Community（Apache-2.0）的接口/职责/生命周期/数据结构/算法，以及 gpui-kit/zed（Apache-2.0）的 GPUI 宿主/组件模式，能直接照搬语义与结构的直接照搬，只做 Rust/gpui-kit 最小翻译；不在已有成熟方案上自创简化版。
+- **许可合规**：仅复用 Apache-2.0/MIT/BSD 等宽松许可代码；不引入 GPL/AGPL。直接复制或改编的源码/资产必须保留原版权与许可证头（或 SPDX/来源说明），并登记到 `THIRD_PARTY_NOTICES.md`；产品专属名称/资产不得进入 `keyide-ui`/`keyide-platform`。
+- **参考源码位置**：IntelliJ Community 本机参考克隆位于 `D:\Users\ASUS\ZCodeProject\_ref\intellij-community`（Apache-2.0）；gpui-kit 位于 `D:\Users\ASUS\ZCodeProject\gpui-kit`（Apache-2.0）。移植前先查对应源码与现有测试，按真实文件/行号登记来源。
+- **效率原则**：优先搬运/适配经过上游验证的接口签名、状态机、扩展点注册/owner 回滚、布局/动作/设置/工具窗数据流与测试用例；不为“看起来原创”重写已有逻辑。适配时保留与上游可对照的命名（如 `AnAction`/`Presentation`/`DataContext`/`Configurable`/`ToolWindowEP`/`FileEditorManager`）。
+
 ### 0.1 不可违反的铁律（每个切片都检查）
 
 1. **gpui-kit 优先**：默认只用 `gpui_kit` 公开 API；直接 `gpui` 仅允许 `keyide-ui::gpui_ext/` 已登记例外（当前为空）。

@@ -225,6 +225,8 @@
 | UI-BND-22 | UIF-7 阶段 3x 根包收敛白名单 + minimal 独立性门禁 | `keyide-ui` 边界测试新增根包顶层过渡白名单、已迁模块薄出口禁回流、minimal 不依赖/引用 IDEA 产品包/资产/插件 | 完成（UIF-7 阶段 3x） | UIF-7 | 根包 378 + 平台 407（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 59 + `keyide-product-minimal` 2 + `keyide-ui` 84 = 940 passed；边界测试 9 项 |
 | UI-BND-23 | UIF-7 阶段 3y–3aa 外观运行时/动作状态/项目树面板迁移 | `design::appearance` 通用外观切换 + 宿主提供者；`actions::state`；`panels::tree` 通用项目树面板 + 根包投影服务；根包白名单与薄出口门禁更新 | 完成（UIF-7 阶段 3y–3aa） | UIF-7 | 全量门禁 940 passed（5 ignored）；外观/动作状态/项目树/文件树/编辑器图标测试保持 |
 | UI-BND-24 | UIF-7 阶段 3ab Local History 窗口 UI 迁入产品包 | LocalHistoryView/Scope/窗口槽位/差异预览/标签/还原迁 `keyide_product_idea::local_history`，宿主注入工程/VCS/对话框；根包薄组合根 | 完成（UIF-7 阶段 3ab） | UIF-7 | 全量门禁 940 passed（5 ignored）；Local History 集成测试保持 |
+| UI-BND-25 | UI 地基 F-0 审计基线 | 根包模块/耦合矩阵/生态词/Host 调用点/边界基线审计落盘 `docs/2026-12-20-ui-foundation-audit.md` | 完成（F-0） | F-0 | 不改生产行为；全量门禁保持 |
+| UI-BND-26 | UI 地基 F-1 Host Services 核心 | `keyide-platform::ui::host` DTO；`keyide-ui::host` UiHost/WindowHost traits、HostServices/ProductBrand Global、默认/多窗口隔离测试；根 `src/host.rs` 过渡实现；标题栏消费通用品牌快照；开源复用策略登记 | 完成（F-1） | F-1 | 根包 379 + 平台 409（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 59 + `keyide-product-minimal` 2 + `keyide-ui` 87 = 946 passed；Host 缺失/覆盖/多窗口隔离/品牌/根 Host 测试 |
 
 ## 4. 维护规则
 
