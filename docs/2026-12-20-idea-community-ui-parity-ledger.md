@@ -1,6 +1,6 @@
 # IDEA Community 可见 UI 1:1 对齐总账（2026-12-20）
 
-> **检查点（2026-12-20）**：`HEAD=8b2715b`（代码；文档同步提交随后）｜已完成=F-8.1(`3de077d`)、F-8.2(`f254d3c`)、F-9(`4ee58a7`)、F-10.1(`a3d1f24`)、F-10.2 根包最终收口(`6f7af1e`)、阶段 B `IDEA-THM-04` 全局组件状态矩阵(`8b2715b`)｜下一入口=**阶段 B `IDEA-SHELL-01` 标题栏汉堡态**｜未完成/阻塞=阶段 A 无剩余未完成项；阶段 B 其余条目维持基线状态（已开始产生生产改动与 `.scratch/ui-parity/IDEA-THM-04/` 本机令牌/几何证据）。测试基线 989 passed / 5 ignored / 0 failed（根包 312、keyide-language-pack-core 21、平台 423 + 5 ignored、进程集成 3、keyide-plugin-cmake 7、keyide-product-idea 64、keyide-product-minimal 5、keyide-ui 154）。
+> **检查点（2026-12-20）**：`HEAD=04b119a`（代码；文档同步提交随后）｜已完成=F-8.1(`3de077d`)、F-8.2(`f254d3c`)、F-9(`4ee58a7`)、F-10.1(`a3d1f24`)、F-10.2 根包最终收口(`6f7af1e`)、阶段 B `IDEA-THM-04` 全局组件状态矩阵(`8b2715b`)、阶段 B `IDEA-SHELL-01` 第一切片(`04b119a`，进行中)｜下一入口=**阶段 B `IDEA-SHELL-01` 剩余（键盘 focus-visible/禁用态/下拉弹层）→ `IDEA-SHELL-02`**｜未完成/阻塞=阶段 A 无剩余未完成项；阶段 B `IDEA-SHELL-01` 进行中（真实动作接线/状态令牌/几何与交互断言已完成，键盘 focus-visible 环与下拉弹层待续），其余条目维持基线状态。测试基线 992 passed / 5 ignored / 0 failed（根包 315、keyide-language-pack-core 21、平台 423 + 5 ignored、进程集成 3、keyide-plugin-cmake 7、keyide-product-idea 64、keyide-product-minimal 5、keyide-ui 154）。
 >
 > 阶段 A 说明：F-10.2 已把根 `src/` 顶层收口为 `main.rs`/`app.rs`/`product.rs`/`plugins/` + 仅测试目录 `tests/`，产品适配迁 `keyide-product-idea`（`appearance`/`i18n`/`language`/`runtime_options`/`settings_schema`/`workspace_policy`/`local_history::open`/`tree_panel::file_color_for_path`/`theme::health_check`），通用宿主实现与启动装配迁 `keyide-ui`（`host::{ProductHooks,root}`、`runtime::workspace`、`setup`），最终白名单/禁回流/声明扫描/实现禁止边界门禁已升级。阶段 B 总账条目状态待随施工逐项更新，从第一条 P0 项（`IDEA-THM-04` → `IDEA-SHELL-01`）开始。
 
@@ -31,7 +31,7 @@
 
 | ID | UI 区域/状态 | IDEA 依据 | 目标层级/文件 | 优先级 | 当前状态 | 验收证据 |
 | --- | --- | --- | --- | --- | --- | --- |
-| IDEA-SHELL-01 | 标题栏 汉堡态：logo/☰/工程头像+名/分支/运行配置/构建/运行/调试/停止/⋮/新建会话分裂/搜索/设置/窗口三键；hover/active/禁用 | IDEA 2026.3 主窗标题栏截图 + `TitleBar`/`MainToolbar` 令牌 | `keyide_ui::chrome::title_bar` + widgets；`keyide_ui::design::content::TitleBarContent` | P0 | 进行中 | `src/chrome/title_bar/tests.rs` 三态几何（1384×40、窗口键 47×40、运行态切换）；待逐按钮截图/禁用态 |
+| IDEA-SHELL-01 | 标题栏 汉堡态：logo/☰/工程头像+名/分支/运行配置/构建/运行/调试/停止/⋮/新建会话分裂/搜索/设置/窗口三键；hover/active/禁用 | IDEA 2026.3 主窗标题栏截图 + `TitleBar`/`MainToolbar` 令牌 | `keyide_ui::chrome::title_bar` + widgets；`keyide_ui::design::content::TitleBarContent` | P0 | 进行中 | `04b119a`：搜索→`GotoAction`、构建→`BuildProjectAction`、更多→`OpenToolwindowMenu`、工程/分支/配置/运行配置/新建会话控件→`TitleBarPlaceholderAction`（宿主显示占位通知，非死按钮）；新增 `TitleBarControlState` 五态令牌映射；单测 `hamburger_controls_cover_all_visible_widgets_with_expected_geometry`（13 个控件 id/几何/顺序/30×30）、`title_bar_control_state_matrix_uses_title_bar_tokens`、`hamburger_controls_dispatch_real_actions_and_placeholder_notices`；既有三态几何（1384×40、窗口键 47×40、运行态切换）保持。本机证据 `.scratch/ui-parity/IDEA-SHELL-01/evidence.md`；剩余：键盘 focus-visible 环（per-control FocusHandle）、真实禁用态渲染、下拉弹层、桌面截图 |
 | IDEA-SHELL-02 | 标题栏 合并态（12 菜单标题） | 同左 `TOOLBAR_WITH_MENU` | `chrome::title_bar` + `actions::carriers::menu_bar` | P0 | 进行中 | 标题栏三态几何测试；待菜单文案/溢出截图 |
 | IDEA-SHELL-03 | 标题栏 Home 态（无工程：logo/☰/房子+Home 标题/搜索/设置/窗口键） | 同左 Home 截图 | `chrome::title_bar` + `ProductBrand.home_title` | P0 | 进行中 | Home 标题/品牌来自已安装产品测试；待截图 |
 | IDEA-SHELL-04 | 标题栏汉堡展开菜单（☰ 点击、悬停切组、外点/Esc 关闭、右簇遮罩） | IDEA ExpandableMenu 截图 | `actions::expanded_menu::ExpandedMenu` + `ide_frame` | P0 | 进行中 | 展开菜单/覆盖层基线测试；待分组/快捷键截图 |
