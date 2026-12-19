@@ -398,6 +398,14 @@ fn bootstrap_for(
     crate::dialogs::install(cx);
     let application = Application::new(config_dir);
     crate::debug_log::install((*application.logs()).clone());
+    let runtime_manifest_report = application.extension_hosts().load_manifests_from_dir(
+        &application
+            .config_dir()
+            .join(keyide_platform::extension_host::EXTENSIONS_DIR),
+    );
+    for failure in &runtime_manifest_report.failures {
+        crate::debug_log::error(format!("运行时插件清单加载失败: {failure}"));
+    }
     if let Err(error) = crate::settings_schema::register(&application) {
         crate::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
     }
@@ -610,13 +618,24 @@ pub(crate) fn diagnostic_bundle(
     } else {
         crate::dock::tool_windows::saved_snapshot(cx)
     };
+    let disabled_runtime_plugins: std::collections::BTreeSet<String> = state
+        .application
+        .disabled_plugin_ids()
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let runtime_plugins = state
+        .application
+        .extension_hosts()
+        .diagnostic_snapshot(&disabled_runtime_plugins);
     let layout = serde_json::to_value(layout_entries)
         .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
     Some(
         state
             .application
             .diagnostic_bundle()
-            .with_state_field("layout", layout),
+            .with_state_field("layout", layout)
+            .with_state_field("runtime_plugins", runtime_plugins),
     )
 }
 

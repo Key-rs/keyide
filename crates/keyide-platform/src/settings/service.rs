@@ -301,6 +301,84 @@ impl SettingsService {
         Ok(())
     }
 
+    /// 注册仅按 JSON 原始值读写的运行时 schema（外部 Extension Host 设置的动态 key）。
+    ///
+    /// 仍受 `SettingsService` 的 key 校验、作用域存储、校验、变更事件、事务/导入导出一致约束；
+    /// 不参与 typed `get`/`set`（那会返回 `TypeMismatch`），消费者统一走 raw API 或设置页表单。
+    pub fn register_raw(
+        &self,
+        key: impl Into<String>,
+        owner: impl Into<String>,
+        scope: SettingScope,
+        default_value: Value,
+        validator: impl Fn(&Value) -> Result<(), String> + 'static,
+    ) -> Result<(), SettingsError> {
+        let key = key.into();
+        validate_key(&key)?;
+        let validator: SettingValidator<Value> = Rc::new(validator);
+        validator(&default_value).map_err(|message| SettingsError::Validation {
+            key: key.clone(),
+            message,
+        })?;
+        let mut registry = self.inner.registry.borrow_mut();
+        if registry.contains_key(&key) {
+            return Err(SettingsError::DuplicateKey { key });
+        }
+        let validate_key_name = key.clone();
+        let raw_validator = Rc::clone(&validator);
+        let validate_raw: Rc<dyn Fn(Value, PathBuf) -> Result<(), SettingsError>> =
+            Rc::new(move |raw, _path| {
+                let (version, value) = split_envelope(raw);
+                if version > 1 {
+                    return Err(SettingsError::FutureVersion {
+                        key: validate_key_name.clone(),
+                        found: version,
+                        supported: 1,
+                    });
+                }
+                raw_validator(&value).map_err(|message| SettingsError::Validation {
+                    key: validate_key_name.clone(),
+                    message,
+                })
+            });
+        let normalize_validator = Rc::clone(&validator);
+        let normalize_key_name = key.clone();
+        let normalize_raw: Rc<dyn Fn(Value, PathBuf) -> Result<Value, SettingsError>> =
+            Rc::new(move |raw, _path| {
+                let (version, value) = split_envelope(raw);
+                if version > 1 {
+                    return Err(SettingsError::FutureVersion {
+                        key: normalize_key_name.clone(),
+                        found: version,
+                        supported: 1,
+                    });
+                }
+                normalize_validator(&value).map_err(|message| SettingsError::Validation {
+                    key: normalize_key_name.clone(),
+                    message,
+                })?;
+                Ok(value)
+            });
+        let metadata = SettingMetadata {
+            key: key.clone(),
+            owner: owner.into(),
+            scope,
+            version: 1,
+            type_name: type_name::<Value>(),
+        };
+        registry.insert(
+            key,
+            RegisteredSetting {
+                metadata,
+                definition: Rc::new(()),
+                validate_raw,
+                normalize_raw,
+                default_value,
+            },
+        );
+        Ok(())
+    }
+
     pub fn registered_settings(&self) -> Vec<SettingMetadata> {
         self.inner
             .registry

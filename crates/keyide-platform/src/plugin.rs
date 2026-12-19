@@ -4,9 +4,10 @@
 //! id / 依赖 / 启用状态，扩展点贡献走 [`crate::extensions`]。
 
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::{Mutex, OnceLock};
 
 use crate::application::{Application, Project};
 use crate::extensions::{ExtensionArea, ExtensionPoint};
@@ -27,6 +28,25 @@ impl PluginId {
 
     pub const fn as_str(self) -> &'static str {
         self.0
+    }
+
+    /// 运行时插件（进程外 Extension Host）的 id 驻留：同一字符串全局复用同一 `'static str`，
+    /// 让既有编译期 `PluginId(&'static str)` 契约与扩展点条目元数据无需改形状即可承载外部插件。
+    pub fn interned(id: &str) -> Self {
+        if id.is_empty() {
+            return Self("");
+        }
+        static INTERNED: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+        let mut set = INTERNED
+            .get_or_init(|| Mutex::new(HashSet::new()))
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(existing) = set.get(id) {
+            return Self(existing);
+        }
+        let leaked: &'static str = Box::leak(id.to_owned().into_boxed_str());
+        set.insert(leaked);
+        Self(leaked)
     }
 }
 

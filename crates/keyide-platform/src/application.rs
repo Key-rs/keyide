@@ -17,6 +17,7 @@ use crate::dialogs::DialogService;
 use crate::disposer::Disposer;
 use crate::document::DocumentService;
 use crate::execution::RunManager;
+use crate::extension_host::ExtensionHostService;
 use crate::extensions::ExtensionRegistry;
 use crate::external_system::{BuildService, ExternalSystemService};
 use crate::file_types::FileTypeRegistry;
@@ -115,6 +116,7 @@ impl Application {
         services.register(I18nService::new());
         services.register(DialogService::new());
         services.register_rc(Rc::new(WindowSessionService::new(&config_dir)));
+        services.register(ExtensionHostService::new());
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());

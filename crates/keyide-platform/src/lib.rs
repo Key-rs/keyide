@@ -18,6 +18,7 @@ pub mod diff;
 pub mod disposer;
 pub mod document;
 pub mod execution;
+pub mod extension_host;
 pub mod extensions;
 pub mod external_system;
 pub mod file_types;
