@@ -62,7 +62,7 @@ pub fn title_bar(
     cx: &App,
 ) -> impl IntoElement {
     let bar = theme::title_bar(cx);
-    let product = crate::product::current(cx);
+    let product = keyide_ui::host::current_product_brand(cx).unwrap_or_default();
     let height = theme::chrome(cx).title_bar_height;
     let home = project.is_none();
     let mode = if home { TitleBarMode::Home } else { mode };
@@ -96,7 +96,7 @@ pub fn title_bar(
                         .test_support()
                         .ml(bar.logo_inset)
                         .flex_none()
-                        .child(widgets::logo(product.logo, bar.logo_size)),
+                        .child(widgets::logo(product.logo.unwrap_or(&[]), bar.logo_size)),
                 )
                 .when(mode == TitleBarMode::Merged, |this| {
                     this.child(
@@ -124,7 +124,11 @@ pub fn title_bar(
                                     .flex()
                                     .items_center()
                                     .when(home, |this| {
-                                        this.child(widgets::home_combo(bar, product.home_title, cx))
+                                        this.child(widgets::home_combo(
+                                            bar,
+                                            &product.home_title,
+                                            cx,
+                                        ))
                                     })
                                     .when(!home, |this| {
                                         this.when_some(project, |this, project| {

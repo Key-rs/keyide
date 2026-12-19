@@ -102,6 +102,11 @@ impl Global for ProductState {}
 
 pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     cx.set_global(ProductState { profile });
+    keyide_ui::host::install_product_brand(
+        cx,
+        keyide_ui::host::ProductBrand::new(profile.id, profile.display_name, profile.home_title)
+            .with_logo(profile.logo),
+    );
 }
 
 /// 产品组合根：把内置插件的 UI 面板工厂登记进通用 UI 注册表。

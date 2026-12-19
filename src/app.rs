@@ -408,6 +408,7 @@ fn bootstrap_for(
     // 产品边界：安装活动产品描述符（标题栏读取 logo/Home 标题），再按该产品的插件表装载；
     // 核心编辑区、命令面板、设置页、动作/键位与通知仍是产品核心共享能力。
     crate::product::install(cx, profile);
+    crate::host::install(cx);
     crate::dialogs::install(cx);
     let application = Application::with_runtime(config_dir, keyide_ui::runtime::runtime(cx));
     crate::debug_log::install((*application.logs()).clone());

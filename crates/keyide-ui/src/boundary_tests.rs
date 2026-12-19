@@ -560,6 +560,7 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "editor_session.rs",
     "extension_host_runtime.rs",
     "file_tree.rs",
+    "host.rs",
     "i18n.rs",
     "index_runtime.rs",
     "kernel.rs",

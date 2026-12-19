@@ -26,6 +26,7 @@ pub mod action;
 pub mod data;
 pub mod dialog;
 pub mod editor;
+pub mod host;
 pub mod notifications;
 pub mod settings;
 pub mod status_bar;

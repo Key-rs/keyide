@@ -17,6 +17,7 @@ mod editor_panel_services;
 mod editor_session;
 mod extension_host_runtime;
 mod file_tree;
+mod host;
 mod i18n;
 mod index_runtime;
 mod kernel;
