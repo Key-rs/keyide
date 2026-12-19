@@ -53,6 +53,7 @@ pub mod test_runner;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod tool_windows;
+pub mod ui;
 pub mod updater;
 pub mod vcs;
 pub mod version;

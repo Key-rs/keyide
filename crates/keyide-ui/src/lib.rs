@@ -1,14 +1,41 @@
-//! keyide UI 平台适配层（INF-P1.5c）。
+//! keyide UI 框架层（UIF-0 起按 IntelliJ Platform UI 架构重建）。
 //!
-//! 本 crate 依赖 `keyide-platform` 与 GPUI，承载与具体产品外观无关的通用 UI 适配器：
-//! - [`runtime`]：把 GPUI 后台/前台/专用线程执行器包装为平台中性 `Runtime`，并提供
-//!   产品侧 GPUI 任务便捷扩展（保持 `&App`/`&mut App` 体验）；
+//! 本 crate 依赖 `keyide-platform` 与 gpui-kit，承载与具体产品外观无关的通用 UI 框架实现：
+//! - [`runtime`]：把 gpui-kit 后台/前台/专用线程执行器包装为平台中性 `Runtime`，并提供
+//!   产品侧 gpui-kit 任务便捷扩展（保持 `&App`/`&mut App` 体验）；
 //! - [`dialogs::DialogRuntime`]：消费平台 [`keyide_platform::dialogs::DialogService`] 的事件流，
-//!   把排队请求交给 GPUI 宿主的 AlertDialog 呈现并回写响应；
-//! - [`notifications::NotificationRuntime`]：消费平台通知事件流，供通知中心与测试查询。
+//!   把排队请求交给 gpui-kit 宿主的 AlertDialog 呈现并回写响应；
+//! - [`notifications::NotificationRuntime`]：消费平台通知事件流，供通知中心与测试查询；
+//! - [`gpui_ext`]：唯一允许直接使用 `gpui` 的隔离适配层（默认空，每个例外须登记计划 §10.2）。
 //!
-//! 产品主题/外观令牌、停靠布局、设置窗口与面板工厂仍在根包 `keyide` 中。
+//! UIF-0 目标模块骨架（后续切片逐步落地，当前仅文档）：
+//! - `data/`：DataContext 实现、UiDataProvider 链、UiDataRule 应用；
+//! - `actions/`：ActionManager/Presentation/更新会话/工具栏/弹出菜单/菜单模型与载体；
+//! - `workbench/`：WindowManager/IdeFrame/ProjectFrameHelper/IdeRootPane/ContentLayout/IdeGlassPane；
+//! - `tool_windows/`：ToolWindowManager/ToolWindow/ContentManager/Content/Factory/Stripe/Pane/DnD/
+//!   LayoutProfile/持久化/监听器；
+//! - `editor/`：FileEditorManager/FileEditor/TextEditor/EditorWindow/EditorsSplitters/TabbedContainer/
+//!   Editor/EditorFactory/各 Model/配色/事件/动作处理器；
+//! - `settings/`：SettingsDialog/SettingsNonModalDialog/DialogFactory/ConfigurableEditor/
+//!   ConfigurableController/SettingsTreeView/SettingsSearch/OptionsEditorContext/ConfigurableWrapper/
+//!   ShowSettingsUtil/SettingsEditor；
+//! - `dialogs/`、`popups/`：DialogWrapper/DialogPanel/DialogValidation/Messages、JBPopupFactory/
+//!   ListPopup/PopupChooserBuilder/Balloon；
+//! - `notifications/`、`status_bar/`、`welcome/`：通知渲染、状态栏宿主/widget 管理、欢迎屏宿主；
+//! - `design/`：UITheme/LafManager/UiColor/UiMetrics/CurrentTheme/IconLoader/AllIcons；
+//! - `components/`：对应 `JB*` 组件、FormBuilder/UI DSL、ComponentValidator（薄封装 gpui-kit）；
+//! - `context/`：UiContext 快照组装/焦点链/Provider 注册/Rule 应用/revision。
+//!
+//! 产品主题/外观令牌、停靠布局、设置窗口与面板工厂在 UIF-7 前仍留在根包 `keyide`，随后迁入
+//! `keyide-product-clion`；本 crate 不出现产品/生态名称、产品资产或 `std::fs`。
+//!
+//! 工具链铁律（计划 §0.3）：默认只用 gpui-kit；直接 `gpui` 仅允许 `gpui_ext/` 已登记例外。
+//! 可执行边界门禁见 [`boundary_tests`]。
 
 pub mod dialogs;
+pub mod gpui_ext;
 pub mod notifications;
 pub mod runtime;
+
+#[cfg(test)]
+mod boundary_tests;
