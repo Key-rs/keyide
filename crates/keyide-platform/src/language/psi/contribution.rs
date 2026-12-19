@@ -21,6 +21,7 @@ impl ContributionSink for PsiSink {
         _owner: &ContributionOwner,
         batch: &ContributionBatch,
     ) -> Result<(), String> {
+        let mut seen = BTreeSet::new();
         for contribution in &batch.psi {
             let provider = &contribution.provider;
             if provider.id().trim().is_empty() {
@@ -30,7 +31,6 @@ impl ContributionSink for PsiSink {
             if languages.is_empty() {
                 return Err(format!("PSI provider {} 未声明任何语言", provider.id()));
             }
-            let mut seen = BTreeSet::new();
             for language in languages {
                 let language = language.trim();
                 if language.is_empty() {
@@ -51,13 +51,16 @@ impl ContributionSink for PsiSink {
         batch: &ContributionBatch,
     ) -> Result<(), String> {
         let registry = application.psi_registry();
-        for contribution in &batch.psi {
-            if !registry.register_owned(owner.plugin, contribution.provider.clone()) {
-                return Err(format!(
-                    "PSI provider {} 注册失败（缺少语言声明）",
-                    contribution.provider.id()
-                ));
-            }
+        let providers: Vec<_> = batch
+            .psi
+            .iter()
+            .map(|contribution| contribution.provider.clone())
+            .collect();
+        if !registry.register_owned_batch(owner.plugin, &providers) {
+            return Err(format!(
+                "PSI provider 注册失败（缺少语言声明）: {} 个贡献",
+                providers.len()
+            ));
         }
         Ok(())
     }

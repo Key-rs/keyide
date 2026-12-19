@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::language::OutlineKind;
 
 use super::types::{PsiByteRange, PsiFile};
+use super::view::PsiFileView;
 
 /// 稳定内容 hash（FNV-1a 64-bit，仅用于缓存/失效标识，不作安全用途）。
 pub fn stable_content_hash(text: &str) -> u64 {
@@ -40,6 +41,9 @@ pub struct PsiStub {
     /// provider 计算的限定名（语言特定分隔符由 provider 决定）。
     #[serde(default)]
     pub qualified_name: Option<String>,
+    /// 注入片段符号的来源语言（宿主 stub 为 `None`，注入 stub 为片段语言如 `"rust"`）。
+    #[serde(default)]
+    pub source_language: Option<String>,
 }
 
 impl PsiStub {
@@ -59,6 +63,7 @@ impl PsiStub {
             detail: None,
             container: None,
             qualified_name: None,
+            source_language: None,
         }
     }
 
@@ -74,6 +79,11 @@ impl PsiStub {
 
     pub fn with_qualified_name(mut self, qualified_name: Option<String>) -> Self {
         self.qualified_name = qualified_name;
+        self
+    }
+
+    pub fn with_source_language(mut self, source_language: Option<String>) -> Self {
+        self.source_language = source_language;
         self
     }
 }
@@ -123,36 +133,7 @@ impl PsiStubTree {
     /// 轻量从已解析 PSI 文件派生 stub 树（provider 未覆盖专用 stub 查询时的默认回退）。
     /// 只保留 `PsiFile::symbols` 中的外部可见声明与容器/限定名。
     pub fn from_psi_file(file: &PsiFile, text: &str) -> Self {
-        let mut qualified: Vec<Option<String>> = Vec::with_capacity(file.symbols.len());
-        let mut stubs = Vec::with_capacity(file.symbols.len());
-        for symbol in &file.symbols {
-            let parent = symbol
-                .parent
-                .and_then(|parent| usize::try_from(parent).ok())
-                .and_then(|parent| file.symbols.get(parent));
-            let container = parent.map(|parent| parent.name.clone());
-            let parent_qualified = symbol
-                .parent
-                .and_then(|parent| usize::try_from(parent).ok())
-                .and_then(|parent| qualified.get(parent).cloned().flatten());
-            let qualified_name = match parent_qualified {
-                Some(prefix) if !prefix.is_empty() => Some(format!("{prefix}::{}", symbol.name)),
-                _ => Some(symbol.name.clone()),
-            };
-            qualified.push(qualified_name.clone());
-            stubs.push(
-                PsiStub::new(
-                    file.language_id.clone(),
-                    symbol.kind,
-                    symbol.name.clone(),
-                    symbol.range,
-                    symbol.selection_range,
-                )
-                .with_detail(symbol.detail.clone())
-                .with_container(container)
-                .with_qualified_name(qualified_name),
-            );
-        }
+        let stubs = stubs_for_file(file, |range| range);
         Self::new(
             file.path.clone(),
             file.language_id.clone(),
@@ -162,9 +143,74 @@ impl PsiStubTree {
         )
     }
 
+    /// 从文件视图派生 stub 树：宿主声明 + 注入片段声明（注入符号范围映射回宿主字节、
+    /// `source_language`/`detail` 标记来源语言，根语言保持宿主以匹配 provider revision 校验）。
+    pub fn from_file_view(view: &PsiFileView, host_text: &str) -> Self {
+        let mut stubs = stubs_for_file(&view.host, |range| range);
+        for injection in &view.injections {
+            let mut injected = stubs_for_file(&injection.file, |range| {
+                injection.local_to_host_range(range)
+            });
+            let prefix = format!("[{}]", injection.language_id);
+            for stub in &mut injected {
+                stub.language_id = view.host_language_id.clone();
+                stub.source_language = Some(injection.language_id.clone());
+                stub.detail = Some(match stub.detail.as_deref() {
+                    Some(detail) if !detail.is_empty() => format!("{prefix} {detail}"),
+                    _ => prefix.clone(),
+                });
+            }
+            stubs.extend(injected);
+        }
+        Self::new(
+            view.path.clone(),
+            view.host_language_id.clone(),
+            host_text,
+            view.host.provider_revision,
+            stubs,
+        )
+    }
+
     pub fn is_empty(&self) -> bool {
         self.stubs.is_empty()
     }
+}
+
+fn stubs_for_file(
+    file: &PsiFile,
+    map_range: impl Fn(PsiByteRange) -> PsiByteRange,
+) -> Vec<PsiStub> {
+    let mut qualified: Vec<Option<String>> = Vec::with_capacity(file.symbols.len());
+    let mut stubs = Vec::with_capacity(file.symbols.len());
+    for symbol in &file.symbols {
+        let parent = symbol
+            .parent
+            .and_then(|parent| usize::try_from(parent).ok())
+            .and_then(|parent| file.symbols.get(parent));
+        let container = parent.map(|parent| parent.name.clone());
+        let parent_qualified = symbol
+            .parent
+            .and_then(|parent| usize::try_from(parent).ok())
+            .and_then(|parent| qualified.get(parent).cloned().flatten());
+        let qualified_name = match parent_qualified {
+            Some(prefix) if !prefix.is_empty() => Some(format!("{prefix}::{}", symbol.name)),
+            _ => Some(symbol.name.clone()),
+        };
+        qualified.push(qualified_name.clone());
+        stubs.push(
+            PsiStub::new(
+                file.language_id.clone(),
+                symbol.kind,
+                symbol.name.clone(),
+                map_range(symbol.range),
+                map_range(symbol.selection_range),
+            )
+            .with_detail(symbol.detail.clone())
+            .with_container(container)
+            .with_qualified_name(qualified_name),
+        );
+    }
+    stubs
 }
 
 /// 索引查询结果：文件路径 + stub 条目。

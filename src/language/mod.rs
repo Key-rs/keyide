@@ -2,6 +2,7 @@
 
 pub(crate) mod edits;
 pub mod highlighter;
+pub(crate) mod markdown_psi;
 pub mod providers;
 pub mod psi;
 pub mod router;

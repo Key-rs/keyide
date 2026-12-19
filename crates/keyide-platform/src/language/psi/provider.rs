@@ -7,6 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use super::stub::PsiStubTree;
 use super::types::{PsiByteRange, PsiFile, PsiResolveResult, PsiSymbol};
+use super::view::PsiInjectionRegion;
 use crate::language::SyntaxSnapshot;
 use crate::plugin::PluginId;
 use crate::tasks::CancelToken;
@@ -115,10 +116,18 @@ pub trait PsiStubProvider: Send + Sync {
     }
 }
 
+/// 注入能力（窄能力 trait，对应 IntelliJ `MultiHostInjector`/`InjectedLanguageManager`）：
+/// 宿主语言 provider 从宿主 PSI/文本产出注入区域（如 Markdown 代码块、模板脚本）。
+pub trait PsiInjectionProvider: Send + Sync {
+    fn injection_regions(&self, _file: &PsiFile, _text: &str) -> Vec<PsiInjectionRegion> {
+        Vec::new()
+    }
+}
+
 /// 语言 PSI provider（对应 IntelliJ `ParserDefinition` + PSI 构建器；必须 `Send + Sync`）。
 ///
 /// provider 只做 CST → 中性 PSI 快照与 side table（symbols/diagnostics/scopes）的映射；
-/// 解析/引用/重命名/Stub 能力拆为窄 trait，语言插件按能力实现默认钩子。
+/// 解析/引用/重命名/Stub/注入能力拆为窄 trait，语言插件按能力实现默认钩子。
 /// 不直接参与 UI/GPUI，也不依赖 LSP 类型。
 pub trait PsiLanguageProvider:
     PsiSymbolProvider
@@ -126,6 +135,7 @@ pub trait PsiLanguageProvider:
     + PsiReferenceProvider
     + PsiRenameProvider
     + PsiStubProvider
+    + PsiInjectionProvider
     + Send
     + Sync
 {
@@ -197,29 +207,49 @@ impl PsiProviderRegistry {
             .unwrap_or_else(|poison| poison.into_inner())
     }
 
-    /// 注册某 owner 的 provider；先清除该 owner 在所有语言上的旧条目（重装/覆盖幂等）。
-    pub fn register_owned(&self, owner: PluginId, provider: Arc<dyn PsiLanguageProvider>) -> bool {
-        let languages: Vec<String> = provider
-            .languages()
-            .into_iter()
-            .map(|language| language.trim().to_string())
-            .filter(|language| !language.is_empty())
-            .collect();
-        if languages.is_empty() {
+    /// 注册同一 owner 的一批 provider（先整体清除该 owner 旧条目，再按贡献顺序压栈；
+    /// 供语言包批量贡献互补语言，避免同 owner 第二个 provider 清掉前一个）。
+    pub fn register_owned_batch(
+        &self,
+        owner: PluginId,
+        providers: &[Arc<dyn PsiLanguageProvider>],
+    ) -> bool {
+        if providers.is_empty() {
             return false;
+        }
+        let mut prepared: Vec<(Arc<dyn PsiLanguageProvider>, Vec<String>)> =
+            Vec::with_capacity(providers.len());
+        for provider in providers {
+            let languages: Vec<String> = provider
+                .languages()
+                .into_iter()
+                .map(|language| language.trim().to_string())
+                .filter(|language| !language.is_empty())
+                .collect();
+            if languages.is_empty() {
+                return false;
+            }
+            prepared.push((Arc::clone(provider), languages));
         }
         let mut map = self.write();
         for stack in map.values_mut() {
             stack.retain(|entry| entry.owner != owner);
         }
         map.retain(|_, stack| !stack.is_empty());
-        for language in languages {
-            map.entry(language).or_default().push(OwnedPsiProvider {
-                owner,
-                provider: Arc::clone(&provider),
-            });
+        for (provider, languages) in prepared {
+            for language in languages {
+                map.entry(language).or_default().push(OwnedPsiProvider {
+                    owner,
+                    provider: Arc::clone(&provider),
+                });
+            }
         }
         true
+    }
+
+    /// 注册某 owner 的单个 provider；先清除该 owner 在所有语言上的旧条目（重装/覆盖幂等）。
+    pub fn register_owned(&self, owner: PluginId, provider: Arc<dyn PsiLanguageProvider>) -> bool {
+        self.register_owned_batch(owner, &[provider])
     }
 
     /// 按 owner 撤回其全部 PSI provider 条目，返回移除数量；被覆盖的其他 owner 自动恢复生效。

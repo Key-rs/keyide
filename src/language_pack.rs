@@ -113,7 +113,8 @@ pub fn language_descriptors() -> Vec<LanguageDescriptor> {
         .with_server(LanguageServerConfig::new("clangd")),
         LanguageDescriptor::new("json", "JSON", [FileType::new("json")]),
         LanguageDescriptor::new("toml", "TOML", [FileType::new("toml")]),
-        LanguageDescriptor::new("markdown", "Markdown", [FileType::new("markdown")]),
+        LanguageDescriptor::new("markdown", "Markdown", [FileType::new("markdown")])
+            .with_syntax("markdown"),
         LanguageDescriptor::new("text", "Plain Text", [FileType::new("text")]),
         LanguageDescriptor::new("shell", "Shell", [FileType::new("shell")]),
     ]
@@ -417,6 +418,200 @@ mod tests {
                 .edits
                 .iter()
                 .any(|edit| edit.path == use_c && edit.range.slice(use_src) == Some("add"))
+        );
+
+        drop(project);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn psi_markdown_fenced_code_view_aggregates_highlight_outline_symbols_and_diagnostics() {
+        use keyide_platform::language::FoldRange;
+        use keyide_platform::tasks::CancelToken;
+
+        let root = std::env::temp_dir().join(format!(
+            "keyide-language-pack-psi-markdown-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let project_root = root.join("project");
+        let docs = project_root.join("docs");
+        std::fs::create_dir_all(&docs).expect("建 docs");
+        let file = docs.join("demo.md");
+        let source = "# Demo Heading\n\nIntro text.\n\n```rust\npub struct Point { x: i32 }\npub fn compute(value: i32) -> i32 {\n    value + 1\n}\n```\n\n```rust\nfn broken( {\n```\n\n```unknown\nignored body\n```\n";
+        std::fs::write(&file, source).expect("写 demo.md");
+
+        let app = Application::new(root.join("config"));
+        keyide_platform::file_types::declare_extensions(&app).expect("声明文件类型 EP");
+        app.extensions().declare(&LANGUAGE_EP).expect("声明语言 EP");
+        let _receipt = install_contributions(&app).expect("安装语言包贡献");
+        let project = app.open_folder(&project_root).expect("打开工程");
+        let psi = project.psi();
+        let cancel = CancelToken::new();
+        let document = psi
+            .parse(&file, "markdown", 1, source, &cancel)
+            .expect("解析 Markdown 文件视图");
+        let view = &document.view;
+        assert_eq!(view.host.language_id, "markdown");
+        assert_eq!(
+            view.injections.len(),
+            2,
+            "两个 rust 围栏被注入，未知语言围栏跳过: {:?}",
+            view.injections
+        );
+        let rust_code_start = source.find("pub struct Point").expect("rust block start");
+        let rust_code_end = source.find("```\n\n```rust").expect("first rust block end");
+        let first = &view.injections[0];
+        assert_eq!(first.language_id, "rust");
+        assert_eq!(first.kind.as_deref(), Some("markdown.fenced_code"));
+        assert_eq!(
+            first.host_range,
+            keyide_platform::language::PsiByteRange::new(rust_code_start, rust_code_end)
+        );
+        assert_eq!(
+            first.host_range.slice(source),
+            Some(
+                "pub struct Point { x: i32 }\npub fn compute(value: i32) -> i32 {\n    value + 1\n}\n"
+            )
+        );
+        assert_eq!(
+            view.injection_content_at_host_offset(source.find("compute").unwrap())
+                .map(|injection| injection.language_id.as_str()),
+            Some("rust")
+        );
+        assert_eq!(
+            view.injection_at_host_offset(source.find("```rust").unwrap())
+                .map(|injection| injection.language_id.as_str()),
+            Some("rust")
+        );
+        let broken_start = source.rfind("fn broken").expect("broken block");
+        let second = &view.injections[1];
+        assert!(
+            second.host_range.contains_offset(broken_start),
+            "第二个代码块应承载语法错误"
+        );
+
+        // 聚合语法快照：高亮来自注入 Rust，折叠包含 Markdown 围栏与注入 Rust 折叠，
+        // 大纲包含 Markdown 标题与注入 Rust 符号（detail 标记 [rust] 且坐标映射到宿主）。
+        let aggregated = document.syntax.as_ref().expect("聚合语法快照");
+        assert_eq!(aggregated.language_id, "markdown");
+        assert!(aggregated.has_error, "第二个 rust 代码块语法错误应聚合");
+        assert!(
+            aggregated.highlights.iter().any(|span| {
+                span.range.start >= first.host_range.start
+                    && span.range.end <= first.host_range.end
+                    && !span.capture.is_empty()
+            }),
+            "注入 Rust 高亮应映射到宿主范围: {:?}",
+            aggregated.highlights
+        );
+        assert!(
+            aggregated
+                .highlights
+                .iter()
+                .all(|span| span.range.start < span.range.end && span.range.end <= source.len())
+        );
+        assert!(
+            aggregated
+                .folds
+                .iter()
+                .any(|fold| { fold.start_line == 4 && fold.end_line >= 9 }),
+            "Markdown 围栏应产生宿主折叠: {:?}",
+            aggregated.folds
+        );
+        assert_eq!(
+            aggregated
+                .folds
+                .iter()
+                .filter(|fold| **fold
+                    == FoldRange {
+                        start_line: 4,
+                        end_line: 9
+                    })
+                .count(),
+            1
+        );
+        let heading = aggregated
+            .outline
+            .iter()
+            .find(|symbol| symbol.name == "Demo Heading")
+            .expect("Markdown 标题大纲");
+        assert!(heading.detail.is_none());
+        let compute_symbol = aggregated
+            .outline
+            .iter()
+            .find(|symbol| symbol.name == "compute")
+            .expect("注入 Rust 函数进入大纲");
+        assert_eq!(compute_symbol.detail.as_deref(), Some("[rust]"));
+        let compute_host = source.find("compute").expect("compute host offset");
+        let expected_start = crate::language::byte_offset_to_line_column(source, compute_host);
+        assert_eq!(compute_symbol.selection_range.start, expected_start);
+        assert_eq!(
+            compute_symbol.selection_range.end,
+            crate::language::byte_offset_to_line_column(source, compute_host + "compute".len())
+        );
+        assert!(
+            aggregated
+                .outline
+                .iter()
+                .any(|symbol| symbol.name == "Point" && symbol.detail.as_deref() == Some("[rust]"))
+        );
+
+        // 注入诊断映射到宿主坐标，来源统一 keyide.psi。
+        let view_diagnostics = crate::language::router::psi_view_diagnostics(view, source);
+        assert!(
+            view_diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.source.as_deref() == Some("keyide.psi")),
+            "{view_diagnostics:?}"
+        );
+        let broken_diag = view_diagnostics
+            .iter()
+            .find(|diagnostic| {
+                diagnostic.message.contains("语法")
+                    || diagnostic
+                        .code
+                        .as_deref()
+                        .is_some_and(|code| code.starts_with("psi.syntax"))
+            })
+            .expect("broken rust block diagnostic");
+        let broken_start_pos = crate::language::byte_offset_to_line_column(source, broken_start);
+        assert!(
+            broken_diag.range.start >= broken_start_pos,
+            "注入语法诊断应落在第二个代码块宿主范围: {broken_diag:?}"
+        );
+
+        // IndexService / StubIndex 消费注入 stub（符号搜索与来源语言标记）。
+        let stubs = psi.lookup_stubs("compute", "markdown");
+        assert_eq!(stubs.len(), 1, "Markdown 宿主 stub 应含注入符号");
+        assert_eq!(stubs[0].stub.source_language.as_deref(), Some("rust"));
+        assert!(
+            stubs[0]
+                .stub
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("[rust]"))
+        );
+        assert_eq!(stubs[0].stub.selection_range.slice(source), Some("compute"));
+        assert!(project.index().update_file_text(&file, source));
+        let matches = project.index().search_symbols("compute", 10);
+        let entry = matches
+            .iter()
+            .find(|entry| entry.path == file && entry.name == "compute")
+            .expect("工作区符号搜索应命中 Markdown 内注入 Rust 符号");
+        assert_eq!(
+            entry.selection_range.start,
+            crate::language::byte_offset_to_line_column(source, compute_host)
+        );
+        assert!(
+            entry
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("[rust]"))
         );
 
         drop(project);

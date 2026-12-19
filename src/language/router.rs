@@ -16,8 +16,8 @@ use std::time::Duration;
 use futures::future::{self, Either};
 use keyide_platform::language::{
     Diagnostic as PlatformDiagnostic, DiagnosticSeverity, DocumentHighlight, DocumentHighlightKind,
-    FileEdit, LanguageCapabilities, LanguageError, LanguageService, Location, PsiFile, PsiService,
-    PsiSeverity, PsiTarget, TextEdit, TextRange, WorkspaceEdit,
+    FileEdit, LanguageCapabilities, LanguageError, LanguageService, Location, PsiFile, PsiFileView,
+    PsiService, PsiSeverity, PsiTarget, TextEdit, TextRange, WorkspaceEdit,
 };
 use keyide_platform::tasks::CancelToken;
 
@@ -951,19 +951,35 @@ fn psi_rename_plan_to_workspace_edit(
 pub fn psi_file_diagnostics(file: &PsiFile, text: &str) -> Vec<PlatformDiagnostic> {
     file.diagnostics
         .iter()
-        .map(|diagnostic| PlatformDiagnostic {
-            range: byte_range_to_text_range(text, diagnostic.range),
-            severity: match diagnostic.severity {
-                PsiSeverity::Error => DiagnosticSeverity::Error,
-                PsiSeverity::Warning => DiagnosticSeverity::Warning,
-                PsiSeverity::Information => DiagnosticSeverity::Information,
-                PsiSeverity::Hint => DiagnosticSeverity::Hint,
-            },
-            message: diagnostic.message.clone(),
-            source: Some(PSI_DIAGNOSTIC_SOURCE.to_string()),
-            code: diagnostic.code.clone(),
-        })
+        .map(|diagnostic| psi_diagnostic_to_platform(diagnostic, text))
         .collect()
+}
+
+/// 把文件视图的宿主 + 注入片段 PSI 诊断统一转换为宿主坐标诊断（来源 `keyide.psi`）。
+pub fn psi_view_diagnostics(view: &PsiFileView, host_text: &str) -> Vec<PlatformDiagnostic> {
+    let mut diagnostics = psi_file_diagnostics(&view.host, host_text);
+    for diagnostic in view.injected_diagnostics_in_host() {
+        diagnostics.push(psi_diagnostic_to_platform(&diagnostic, host_text));
+    }
+    diagnostics
+}
+
+fn psi_diagnostic_to_platform(
+    diagnostic: &keyide_platform::language::PsiDiagnostic,
+    text: &str,
+) -> PlatformDiagnostic {
+    PlatformDiagnostic {
+        range: byte_range_to_text_range(text, diagnostic.range),
+        severity: match diagnostic.severity {
+            PsiSeverity::Error => DiagnosticSeverity::Error,
+            PsiSeverity::Warning => DiagnosticSeverity::Warning,
+            PsiSeverity::Information => DiagnosticSeverity::Information,
+            PsiSeverity::Hint => DiagnosticSeverity::Hint,
+        },
+        message: diagnostic.message.clone(),
+        source: Some(PSI_DIAGNOSTIC_SOURCE.to_string()),
+        code: diagnostic.code.clone(),
+    }
 }
 
 /// 合并 LSP 与 PSI 语法诊断：LSP 优先，按范围/消息去重，保留双方来源字段。
@@ -1119,6 +1135,7 @@ mod tests {
         impl keyide_platform::language::PsiReferenceProvider for MiniProvider {}
         impl keyide_platform::language::PsiRenameProvider for MiniProvider {}
         impl keyide_platform::language::PsiStubProvider for MiniProvider {}
+        impl keyide_platform::language::PsiInjectionProvider for MiniProvider {}
         impl PsiLanguageProvider for MiniProvider {
             fn id(&self) -> &str {
                 "router.mini"

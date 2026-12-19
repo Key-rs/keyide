@@ -400,7 +400,7 @@ impl EditorSession {
                         psi.parse(&path_for_task, &language_for_task, version, &text, &cancel)
                         && let Some(snapshot) = document.syntax.clone()
                     {
-                        let diagnostics = router::psi_file_diagnostics(&document.file, &text);
+                        let diagnostics = router::psi_view_diagnostics(&document.view, &text);
                         return Ok((snapshot, diagnostics));
                     }
                 }

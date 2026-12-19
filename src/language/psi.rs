@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use keyide_platform::language::{
     DocumentSymbol, LineColumn, PsiByteRange, PsiContribution, PsiDiagnostic, PsiError, PsiFile,
-    PsiLanguageProvider, PsiLocalDefinition, PsiLocalReference, PsiNode, PsiNodeId, PsiParseInput,
-    PsiParseOutcome, PsiReferenceProvider, PsiRenameProvider, PsiResolveProvider, PsiScope,
-    PsiSeverity, PsiStub, PsiStubProvider, PsiStubTree, PsiSymbol, PsiSymbolProvider, TextRange,
+    PsiInjectionProvider, PsiLanguageProvider, PsiLocalDefinition, PsiLocalReference, PsiNode,
+    PsiNodeId, PsiParseInput, PsiParseOutcome, PsiReferenceProvider, PsiRenameProvider,
+    PsiResolveProvider, PsiScope, PsiSeverity, PsiStub, PsiStubProvider, PsiStubTree, PsiSymbol,
+    PsiSymbolProvider, TextRange,
 };
 use keyide_platform::tasks::CancelToken;
 use tree_sitter::{Node, Query, QueryCursor, StreamingIterator};
@@ -39,6 +40,7 @@ impl TreeSitterPsiProvider {
 impl PsiSymbolProvider for TreeSitterPsiProvider {}
 impl PsiResolveProvider for TreeSitterPsiProvider {}
 impl PsiReferenceProvider for TreeSitterPsiProvider {}
+impl PsiInjectionProvider for TreeSitterPsiProvider {}
 
 impl PsiRenameProvider for TreeSitterPsiProvider {
     fn validate_new_name(&self, new_name: &str) -> bool {
@@ -150,7 +152,12 @@ impl PsiLanguageProvider for TreeSitterPsiProvider {
 
 /// 产品内置 PSI provider 贡献批次（由语言包统一流水线 owner `core` 注册，可撤回/重装）。
 pub(crate) fn builtin_psi_contributions() -> Vec<PsiContribution> {
-    vec![PsiContribution::new(Arc::new(TreeSitterPsiProvider::new()))]
+    vec![
+        PsiContribution::new(Arc::new(TreeSitterPsiProvider::new())),
+        PsiContribution::new(Arc::new(
+            crate::language::markdown_psi::MarkdownPsiProvider::new(),
+        )),
+    ]
 }
 
 fn build_psi_tree(root: Node<'_>, text_len: usize) -> (Vec<PsiNode>, Vec<PsiDiagnostic>, bool) {

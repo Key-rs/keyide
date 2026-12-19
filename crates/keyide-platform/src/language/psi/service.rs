@@ -21,14 +21,16 @@ use super::types::{
     PsiByteRange, PsiFile, PsiNodeId, PsiReferenceMatch, PsiRenamePlan, PsiResolveResult,
     PsiTarget, PsiTextEdit,
 };
+use super::view::{PsiFileView, PsiFileViewProvider};
 use crate::language::{OutlineKind, SyntaxSnapshot};
 use crate::tasks::CancelToken;
 
-/// 缓存命中/解析返回的 PSI 文档：不可变 PSI 快照 + 兼容语法快照。
+/// 缓存命中/解析返回的 PSI 文档：不可变 PSI 快照 + 兼容语法快照 + 多语言注入视图。
 #[derive(Clone, Debug)]
 pub struct PsiDocument {
     pub file: Arc<PsiFile>,
     pub syntax: Option<SyntaxSnapshot>,
+    pub view: Arc<PsiFileView>,
 }
 
 impl PsiDocument {
@@ -38,6 +40,10 @@ impl PsiDocument {
 
     pub fn syntax(&self) -> Option<&SyntaxSnapshot> {
         self.syntax.as_ref()
+    }
+
+    pub fn view(&self) -> &Arc<PsiFileView> {
+        &self.view
     }
 }
 
@@ -247,12 +253,90 @@ impl PsiService {
             .insert(path.to_path_buf(), language_id.to_string());
     }
 
-    fn record_parsed_document(&self, path: &Path, language_id: &str, text: &str, file: &PsiFile) {
+    fn record_parsed_document(
+        &self,
+        path: &Path,
+        language_id: &str,
+        text: &str,
+        view: &PsiFileView,
+    ) {
         self.record_known_file(path, language_id);
-        let tree = PsiStubTree::from_psi_file(file, text);
+        let tree = PsiStubTree::from_file_view(view, text);
         self.stubs.update(tree);
         self.stamps.bump_index();
         self.stamps.bump_file(path);
+    }
+
+    fn view_provider(&self) -> PsiFileViewProvider {
+        PsiFileViewProvider::new(self.registry.clone())
+    }
+
+    fn view_is_current(&self, document: &PsiDocument) -> bool {
+        self.view_provider().view_is_current(&document.view)
+    }
+
+    fn build_document(
+        &self,
+        provider: &Arc<dyn PsiLanguageProvider>,
+        path: &Path,
+        language_id: &str,
+        document_version: u64,
+        text: &str,
+        cancel: &CancelToken,
+    ) -> Result<PsiDocument, PsiError> {
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        let outcome = provider.parse(
+            &PsiParseInput {
+                path,
+                language_id,
+                document_version,
+                text,
+            },
+            cancel,
+        )?;
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        let outcome = normalize_outcome(
+            outcome,
+            path,
+            language_id,
+            document_version,
+            provider.revision(),
+        )?;
+        let host_file = Arc::new(outcome.file);
+        let view = self.view_provider().build_view(
+            Arc::clone(&host_file),
+            outcome.syntax.clone(),
+            text,
+            cancel,
+        )?;
+        let syntax = if view.injections.is_empty() {
+            outcome.syntax
+        } else {
+            Some(view.aggregate_syntax(text))
+        };
+        Ok(PsiDocument {
+            file: host_file,
+            syntax,
+            view: Arc::new(view),
+        })
+    }
+
+    fn cache_get_current(&self, path: &Path, key: &PsiCacheKey) -> Option<Arc<PsiDocument>> {
+        let mut cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let document = cache.get(path, key)?;
+        if self.view_is_current(&document) {
+            return Some(document);
+        }
+        cache.entries.remove(path);
+        cache.order.retain(|candidate| candidate != path);
+        None
     }
 
     /// 同步解析（应在后台任务调用）：命中缓存直接返回；未命中调用 provider 并写入 LRU 缓存。
@@ -276,42 +360,22 @@ impl PsiService {
             document_version,
             provider_revision,
         };
-        if let Some(hit) = self
-            .cache
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .get(path, &key)
-        {
+        if let Some(hit) = self.cache_get_current(path, &key) {
             return Ok(hit);
         }
-        let outcome = provider.parse(
-            &PsiParseInput {
-                path,
-                language_id,
-                document_version,
-                text,
-            },
-            cancel,
-        )?;
-        if cancel.is_cancelled() {
-            return Err(PsiError::Cancelled);
-        }
-        let outcome = normalize_outcome(
-            outcome,
+        let document = Arc::new(self.build_document(
+            &provider,
             path,
             language_id,
             document_version,
-            provider_revision,
-        )?;
-        let document = Arc::new(PsiDocument {
-            file: Arc::new(outcome.file),
-            syntax: outcome.syntax,
-        });
+            text,
+            cancel,
+        )?);
         self.cache
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .insert(path.to_path_buf(), key, Arc::clone(&document));
-        self.record_parsed_document(path, language_id, text, &document.file);
+        self.record_parsed_document(path, language_id, text, &document.view);
         Ok(document)
     }
 
@@ -329,10 +393,10 @@ impl PsiService {
         }
         let language_id = language_id.trim();
         let provider = self.provider_for(language_id)?;
-        parse_with_provider(&provider, path, language_id, document_version, text, cancel)
+        self.build_document(&provider, path, language_id, document_version, text, cancel)
     }
 
-    /// 只读缓存查询（不触发解析）：仅当语言/版本/provider revision 与缓存一致时命中。
+    /// 只读缓存查询（不触发解析）：仅当语言/版本/provider revision（含注入片段 provider）与缓存一致时命中。
     pub fn cached_document(
         &self,
         path: &Path,
@@ -346,10 +410,7 @@ impl PsiService {
             document_version,
             provider_revision: provider.revision(),
         };
-        self.cache
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .get(path, &key)
+        self.cache_get_current(path, &key)
     }
 
     pub fn document(&self, path: &Path) -> Option<Arc<PsiDocument>> {
@@ -361,6 +422,7 @@ impl PsiService {
             self.registry
                 .provider_for(&entry.key.language_id)
                 .is_some_and(|provider| provider.revision() == entry.key.provider_revision)
+                && self.view_is_current(&entry.document)
         });
         if !valid {
             cache.entries.remove(path);
@@ -376,6 +438,12 @@ impl PsiService {
     pub fn psi_file(&self, path: &Path) -> Option<Arc<PsiFile>> {
         self.document(path)
             .map(|document| Arc::clone(&document.file))
+    }
+
+    /// 缓存中的文件视图（宿主 + 注入片段）；未缓存/已失效返回 `None`。
+    pub fn file_view(&self, path: &Path) -> Option<Arc<PsiFileView>> {
+        self.document(path)
+            .map(|document| Arc::clone(&document.view))
     }
 
     pub fn syntax_snapshot(&self, path: &Path) -> Option<SyntaxSnapshot> {
@@ -413,8 +481,8 @@ impl PsiService {
             tree.content_hash = stable_content_hash(text);
             return Ok(tree);
         }
-        let document = parse_with_provider(&provider, path, language_id, 0, text, cancel)?;
-        Ok(PsiStubTree::from_psi_file(&document.file, text))
+        let document = self.build_document(&provider, path, language_id, 0, text, cancel)?;
+        Ok(PsiStubTree::from_file_view(&document.view, text))
     }
 
     /// 为单文件文本重建 Stub 索引（IndexService 扫描/更新文件时调用，LightStubBuilder 入口）。
@@ -490,7 +558,7 @@ impl PsiService {
         }
         let language_id = language_id.trim();
         let provider = self.provider_for(language_id)?;
-        let document = parse_with_provider(&provider, path, language_id, 0, text, cancel)?;
+        let document = self.build_document(&provider, path, language_id, 0, text, cancel)?;
         if let Some(result) = provider.resolve_reference(&PsiSemanticRequest {
             file: &document.file,
             text,
@@ -517,7 +585,7 @@ impl PsiService {
         }
         let language_id = language_id.trim();
         let provider = self.provider_for(language_id)?;
-        let document = parse_with_provider(&provider, path, language_id, 0, text, cancel)?;
+        let document = self.build_document(&provider, path, language_id, 0, text, cancel)?;
         let analysis = self.analyze(&provider, &document.file, text, offset);
         self.collect_references(
             &provider,
@@ -544,7 +612,7 @@ impl PsiService {
         }
         let language_id = language_id.trim();
         let provider = self.provider_for(language_id)?;
-        let document = parse_with_provider(&provider, path, language_id, 0, text, cancel)?;
+        let document = self.build_document(&provider, path, language_id, 0, text, cancel)?;
         let Some(identifier) = identifier_range_at(text, offset) else {
             return Ok(None);
         };
@@ -572,7 +640,7 @@ impl PsiService {
         }
         let language_id = language_id.trim();
         let provider = self.provider_for(language_id)?;
-        let document = parse_with_provider(&provider, path, language_id, 0, text, cancel)?;
+        let document = self.build_document(&provider, path, language_id, 0, text, cancel)?;
         let analysis = self.analyze(&provider, &document.file, text, offset);
         let Some(old_name) = analysis.name.as_deref() else {
             return Ok(None);
@@ -856,7 +924,7 @@ impl PsiService {
                     if candidate_language != language_id {
                         continue;
                     }
-                    let Ok(document) = parse_with_provider(
+                    let Ok(document) = self.build_document(
                         provider,
                         &candidate,
                         &language_id,
@@ -995,42 +1063,6 @@ enum ReferenceOrigin {
         targets: Vec<PsiTarget>,
     },
     None,
-}
-
-fn parse_with_provider(
-    provider: &Arc<dyn PsiLanguageProvider>,
-    path: &Path,
-    language_id: &str,
-    document_version: u64,
-    text: &str,
-    cancel: &CancelToken,
-) -> Result<PsiDocument, PsiError> {
-    if cancel.is_cancelled() {
-        return Err(PsiError::Cancelled);
-    }
-    let outcome = provider.parse(
-        &PsiParseInput {
-            path,
-            language_id,
-            document_version,
-            text,
-        },
-        cancel,
-    )?;
-    if cancel.is_cancelled() {
-        return Err(PsiError::Cancelled);
-    }
-    let outcome = normalize_outcome(
-        outcome,
-        path,
-        language_id,
-        document_version,
-        provider.revision(),
-    )?;
-    Ok(PsiDocument {
-        file: Arc::new(outcome.file),
-        syntax: outcome.syntax,
-    })
 }
 
 fn target_from_symbol(path: &Path, symbol: &crate::language::psi::PsiSymbol) -> PsiTarget {
@@ -1265,7 +1297,7 @@ fn identifier_range_at(text: &str, offset: usize) -> Option<PsiByteRange> {
     (start < end).then_some(PsiByteRange::new(start, end))
 }
 
-fn normalize_outcome(
+pub(super) fn normalize_outcome(
     mut outcome: PsiParseOutcome,
     path: &Path,
     language_id: &str,

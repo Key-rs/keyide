@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use super::*;
 use crate::application::Application;
 use crate::contribution::{ContributionBatch, ContributionOwner, ContributionPipeline};
-use crate::language::SyntaxSnapshot;
+use crate::language::{
+    DocumentSymbol, FoldRange, LineColumn, OutlineKind, SyntaxSnapshot, SyntaxSpan, TextRange,
+};
 use crate::plugin::PluginId;
 use crate::tasks::CancelToken;
 
@@ -42,6 +44,7 @@ impl PsiResolveProvider for FakePsiProvider {}
 impl PsiReferenceProvider for FakePsiProvider {}
 impl PsiRenameProvider for FakePsiProvider {}
 impl PsiStubProvider for FakePsiProvider {}
+impl PsiInjectionProvider for FakePsiProvider {}
 
 impl PsiLanguageProvider for FakePsiProvider {
     fn id(&self) -> &str {
@@ -133,6 +136,7 @@ impl PsiResolveProvider for EmptyLanguageProvider {}
 impl PsiReferenceProvider for EmptyLanguageProvider {}
 impl PsiRenameProvider for EmptyLanguageProvider {}
 impl PsiStubProvider for EmptyLanguageProvider {}
+impl PsiInjectionProvider for EmptyLanguageProvider {}
 
 impl PsiLanguageProvider for EmptyLanguageProvider {
     fn id(&self) -> &str {
@@ -246,6 +250,7 @@ impl PsiResolveProvider for MiniPsiProvider {}
 impl PsiReferenceProvider for MiniPsiProvider {}
 impl PsiRenameProvider for MiniPsiProvider {}
 impl PsiStubProvider for MiniPsiProvider {}
+impl PsiInjectionProvider for MiniPsiProvider {}
 
 impl PsiLanguageProvider for MiniPsiProvider {
     fn id(&self) -> &str {
@@ -446,6 +451,7 @@ impl PsiSymbolProvider for LightStubProvider {}
 impl PsiResolveProvider for LightStubProvider {}
 impl PsiReferenceProvider for LightStubProvider {}
 impl PsiRenameProvider for LightStubProvider {}
+impl PsiInjectionProvider for LightStubProvider {}
 
 impl PsiStubProvider for LightStubProvider {
     fn stub_tree(
@@ -1128,5 +1134,557 @@ fn psi_service_cross_file_stub_resolution_references_rename_and_poly_variant() {
     assert!(service.remove_file(&a));
     assert!(service.stub_index().tree_for(&a).is_none());
     assert!(service.source_text(&a).as_deref() != Some(updated));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn test_byte_line_column(text: &str, offset: usize) -> LineColumn {
+    let mut offset = offset.min(text.len());
+    while offset > 0 && !text.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let prefix = &text[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() as u32;
+    let line_start = prefix.rfind('\n').map_or(0, |index| index + 1);
+    let character = text[line_start..offset]
+        .chars()
+        .map(|ch| ch.len_utf16() as u32)
+        .sum();
+    LineColumn::new(line, character)
+}
+
+/// 注入片段语言 provider：为 "target" 生成符号/高亮/折叠/大纲，并为 "syntax error" 生成诊断。
+struct CodeBlockProvider {
+    revision: Arc<AtomicU64>,
+    parse_calls: AtomicUsize,
+}
+
+impl CodeBlockProvider {
+    fn new(revision: Arc<AtomicU64>) -> Self {
+        Self {
+            revision,
+            parse_calls: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl PsiSymbolProvider for CodeBlockProvider {}
+impl PsiResolveProvider for CodeBlockProvider {}
+impl PsiReferenceProvider for CodeBlockProvider {}
+impl PsiRenameProvider for CodeBlockProvider {}
+impl PsiStubProvider for CodeBlockProvider {}
+impl PsiInjectionProvider for CodeBlockProvider {}
+
+impl PsiLanguageProvider for CodeBlockProvider {
+    fn id(&self) -> &str {
+        "test.code.psi"
+    }
+
+    fn languages(&self) -> Vec<String> {
+        vec!["code".to_string()]
+    }
+
+    fn revision(&self) -> u64 {
+        self.revision.load(Ordering::SeqCst)
+    }
+
+    fn parse(
+        &self,
+        input: &PsiParseInput<'_>,
+        cancel: &CancelToken,
+    ) -> Result<PsiParseOutcome, PsiError> {
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        self.parse_calls.fetch_add(1, Ordering::SeqCst);
+        let text = input.text;
+        let len = text.len();
+        let root = make_node(
+            PsiNodeId::ROOT,
+            "file",
+            None,
+            Vec::new(),
+            PsiByteRange::new(0, len),
+            true,
+        );
+        let mut file = PsiFile::new(
+            input.path,
+            input.language_id,
+            input.document_version,
+            self.revision(),
+            len,
+            root.clone(),
+            vec![root],
+        );
+        let mut highlights = Vec::new();
+        let mut folds = Vec::new();
+        let mut outline = Vec::new();
+        if let Some(start) = text.find("target") {
+            let selection = PsiByteRange::new(start, start + 6);
+            file.symbols.push(PsiSymbol {
+                name: "target".to_string(),
+                kind: OutlineKind::Function,
+                range: PsiByteRange::new(0, len),
+                selection_range: selection,
+                detail: None,
+                parent: None,
+                node: None,
+            });
+            highlights.push(SyntaxSpan {
+                range: start..start + 6,
+                capture: "function".to_string(),
+            });
+            outline.push(DocumentSymbol {
+                name: "target".to_string(),
+                detail: None,
+                kind: OutlineKind::Function,
+                range: TextRange::new(LineColumn::new(0, 0), test_byte_line_column(text, len)),
+                selection_range: TextRange::new(
+                    test_byte_line_column(text, start),
+                    test_byte_line_column(text, start + 6),
+                ),
+                children: Vec::new(),
+            });
+        }
+        if let Some(start) = text.find("return") {
+            highlights.push(SyntaxSpan {
+                range: start..start + 6,
+                capture: "keyword".to_string(),
+            });
+        }
+        let line_count = text.lines().count() as u32;
+        if line_count > 1 {
+            folds.push(FoldRange {
+                start_line: 0,
+                end_line: line_count - 1,
+            });
+        }
+        let has_errors = text.contains("syntax error");
+        if has_errors {
+            let range = PsiByteRange::new(0, 6.min(len));
+            file.diagnostics.push(PsiDiagnostic {
+                range,
+                severity: PsiSeverity::Error,
+                message: "code syntax error".to_string(),
+                code: Some("code.syntax".to_string()),
+            });
+        }
+        file.has_errors = has_errors;
+        let snapshot = SyntaxSnapshot {
+            language_id: input.language_id.to_string(),
+            highlights,
+            folds,
+            outline,
+            has_error: has_errors,
+        };
+        Ok(PsiParseOutcome {
+            file,
+            syntax: Some(snapshot),
+        })
+    }
+}
+
+/// 注入宿主 provider：用 `<<< lang` / `>>>` 围栏切出注入区域，并附带一条越界非法区域验证过滤。
+struct InjectionHostProvider {
+    revision: Arc<AtomicU64>,
+    parse_calls: AtomicUsize,
+    injection_calls: AtomicUsize,
+}
+
+impl InjectionHostProvider {
+    fn new(revision: Arc<AtomicU64>) -> Self {
+        Self {
+            revision,
+            parse_calls: AtomicUsize::new(0),
+            injection_calls: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl PsiSymbolProvider for InjectionHostProvider {}
+impl PsiResolveProvider for InjectionHostProvider {}
+impl PsiReferenceProvider for InjectionHostProvider {}
+impl PsiRenameProvider for InjectionHostProvider {}
+impl PsiStubProvider for InjectionHostProvider {}
+
+impl PsiInjectionProvider for InjectionHostProvider {
+    fn injection_regions(&self, _file: &PsiFile, text: &str) -> Vec<PsiInjectionRegion> {
+        self.injection_calls.fetch_add(1, Ordering::SeqCst);
+        let mut regions = scan_host_fences(text);
+        regions.push(PsiInjectionRegion::new(
+            "code",
+            PsiByteRange::new(text.len() + 5, text.len() + 9),
+            PsiByteRange::new(0, 1),
+        ));
+        regions
+    }
+}
+
+impl PsiLanguageProvider for InjectionHostProvider {
+    fn id(&self) -> &str {
+        "test.host.psi"
+    }
+
+    fn languages(&self) -> Vec<String> {
+        vec!["host".to_string()]
+    }
+
+    fn revision(&self) -> u64 {
+        self.revision.load(Ordering::SeqCst)
+    }
+
+    fn parse(
+        &self,
+        input: &PsiParseInput<'_>,
+        cancel: &CancelToken,
+    ) -> Result<PsiParseOutcome, PsiError> {
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        self.parse_calls.fetch_add(1, Ordering::SeqCst);
+        let text = input.text;
+        let len = text.len();
+        let root = make_node(
+            PsiNodeId::ROOT,
+            "file",
+            None,
+            Vec::new(),
+            PsiByteRange::new(0, len),
+            true,
+        );
+        let host_line_end = text.find('\n').unwrap_or(len).min(len);
+        let selection_end = host_line_end.min(4);
+        let selection = PsiByteRange::new(0, selection_end);
+        let mut file = PsiFile::new(
+            input.path,
+            input.language_id,
+            input.document_version,
+            self.revision(),
+            len,
+            root.clone(),
+            vec![root],
+        );
+        file.symbols.push(PsiSymbol {
+            name: "host_symbol".to_string(),
+            kind: OutlineKind::Other,
+            range: PsiByteRange::new(0, host_line_end),
+            selection_range: selection,
+            detail: None,
+            parent: None,
+            node: None,
+        });
+        let snapshot = SyntaxSnapshot {
+            language_id: input.language_id.to_string(),
+            highlights: vec![SyntaxSpan {
+                range: 0..selection_end,
+                capture: "keyword".to_string(),
+            }],
+            folds: Vec::new(),
+            outline: vec![DocumentSymbol {
+                name: "host_symbol".to_string(),
+                detail: None,
+                kind: OutlineKind::Other,
+                range: TextRange::new(
+                    LineColumn::new(0, 0),
+                    test_byte_line_column(text, host_line_end),
+                ),
+                selection_range: TextRange::new(
+                    LineColumn::new(0, 0),
+                    test_byte_line_column(text, selection_end),
+                ),
+                children: Vec::new(),
+            }],
+            has_error: false,
+        };
+        Ok(PsiParseOutcome {
+            file,
+            syntax: Some(snapshot),
+        })
+    }
+}
+
+fn scan_host_fences(text: &str) -> Vec<PsiInjectionRegion> {
+    let mut lines = Vec::new();
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let end = offset + line.len();
+        lines.push((offset, end, line));
+        offset = end;
+    }
+    if offset < text.len() {
+        lines.push((offset, text.len(), &text[offset..]));
+    }
+    let mut regions = Vec::new();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let (line_start, line_end, line) = lines[index];
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        let Some(language) = trimmed.trim_start().strip_prefix("<<< ") else {
+            index += 1;
+            continue;
+        };
+        let language = language.trim().to_string();
+        let mut closing = None;
+        for (candidate_index, (candidate_start, candidate_end, candidate_line)) in
+            lines.iter().enumerate().skip(index + 1)
+        {
+            let candidate = candidate_line.trim_end_matches(['\r', '\n']);
+            if candidate.trim() == ">>>" {
+                closing = Some((candidate_index, *candidate_start, *candidate_end));
+                break;
+            }
+        }
+        let (next_index, content_end, container_end) = match closing {
+            Some((closing_index, closing_start, closing_end)) => {
+                (closing_index + 1, closing_start, closing_end)
+            }
+            None => (lines.len(), text.len(), text.len()),
+        };
+        let content_start = line_end.min(content_end);
+        if !language.is_empty() && content_start < content_end {
+            regions.push(
+                PsiInjectionRegion::new(
+                    language,
+                    PsiByteRange::new(content_start, content_end),
+                    PsiByteRange::new(line_start, container_end),
+                )
+                .with_kind("test.fence"),
+            );
+        }
+        index = next_index;
+    }
+    regions
+}
+
+#[test]
+fn psi_file_view_maps_offsets_aggregates_syntax_diagnostics_and_stubs() {
+    let root = temp_root("file-view");
+    let application = Application::new(root.join("config"));
+    let project = application.open_project("file-view");
+    let service = project.psi();
+    let host_revision = Arc::new(AtomicU64::new(1));
+    let code_revision = Arc::new(AtomicU64::new(1));
+    let host_provider = Arc::new(InjectionHostProvider::new(Arc::clone(&host_revision)));
+    let code_provider = Arc::new(CodeBlockProvider::new(Arc::clone(&code_revision)));
+    assert!(register_provider(
+        &application.psi_registry(),
+        PluginId("psi.host"),
+        Arc::clone(&host_provider) as Arc<dyn PsiLanguageProvider>
+    ));
+    assert!(register_provider(
+        &application.psi_registry(),
+        PluginId("psi.code"),
+        Arc::clone(&code_provider) as Arc<dyn PsiLanguageProvider>
+    ));
+    let text = "host line\n<<< code\nfn target() {\n  return 1;\n}\n>>>\ntext\n<<< code\nsyntax error\n>>>\n";
+    let path = Path::new("docs/demo.host");
+    let cancel = CancelToken::new();
+    let document = service
+        .parse(path, "host", 1, text, &cancel)
+        .expect("解析宿主视图");
+    assert_eq!(host_provider.parse_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(host_provider.injection_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(code_provider.parse_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        document.view.injections.len(),
+        2,
+        "越界非法注入区域应被过滤"
+    );
+
+    let view = &document.view;
+    let first = &view.injections[0];
+    let first_text = "fn target() {\n  return 1;\n}\n";
+    assert_eq!(first.language_id, "code");
+    assert_eq!(
+        first.kind.as_deref(),
+        Some("test.fence"),
+        "应保留注入类型标记"
+    );
+    assert_eq!(first.text(text), Some(first_text));
+    assert_eq!(
+        first.container_range.slice(text),
+        Some("<<< code\nfn target() {\n  return 1;\n}\n>>>\n")
+    );
+    assert_eq!(first.host_start_line, 2);
+    let target_host_start = text.find("fn target()").expect("target 行") + 3;
+    assert_eq!(
+        first.local_to_host_range(PsiByteRange::new(3, 9)),
+        PsiByteRange::new(target_host_start, target_host_start + 6)
+    );
+    assert_eq!(first.host_to_local_offset(target_host_start), Some(3));
+    assert_eq!(
+        first.host_to_local_range(PsiByteRange::new(target_host_start, target_host_start + 6)),
+        Some(PsiByteRange::new(3, 9))
+    );
+    assert_eq!(first.local_to_host_offset(9999), first.host_range.end);
+    assert!(
+        first
+            .host_to_local_range(PsiByteRange::new(
+                first.host_range.start - 1,
+                first.host_range.start
+            ))
+            .is_none()
+    );
+    assert_eq!(first.local_to_host_offset(0), first.host_range.start);
+    let opening_offset = text.find("<<< code").expect("opening fence");
+    assert!(view.injection_at_host_offset(opening_offset).is_some());
+    assert!(
+        view.injection_content_at_host_offset(opening_offset)
+            .is_none()
+    );
+    assert!(
+        view.injection_content_at_host_offset(target_host_start)
+            .is_some()
+    );
+    assert!(view.injection_at_host_offset(0).is_none());
+
+    assert_eq!(view.local_to_host_offset(0, 3), Some(target_host_start));
+    assert_eq!(view.host_to_local_offset(0, target_host_start), Some(3));
+    assert!(
+        view.local_to_host_range(99, PsiByteRange::new(0, 1))
+            .is_none()
+    );
+
+    let aggregated = document.syntax.as_ref().expect("聚合语法快照");
+    assert_eq!(aggregated.language_id, "host");
+    assert!(aggregated.has_error, "注入片段语法错误应聚合到宿主");
+    assert!(aggregated.highlights.iter().any(|span| {
+        span.capture == "function" && span.range == (target_host_start..target_host_start + 6)
+    }));
+    assert!(aggregated.highlights.iter().any(|span| {
+        span.capture == "keyword" && span.range.start == text.find("return").unwrap()
+    }));
+    assert!(aggregated.folds.contains(&FoldRange {
+        start_line: 2,
+        end_line: 4,
+    }));
+    assert!(
+        aggregated
+            .outline
+            .iter()
+            .any(|symbol| { symbol.name == "host_symbol" && symbol.detail.is_none() })
+    );
+    let target_symbol = aggregated
+        .outline
+        .iter()
+        .find(|symbol| symbol.name == "target")
+        .expect("注入符号进入聚合大纲");
+    assert_eq!(target_symbol.detail.as_deref(), Some("[code]"));
+    assert_eq!(target_symbol.selection_range.start, LineColumn::new(2, 3));
+    assert_eq!(target_symbol.selection_range.end, LineColumn::new(2, 9));
+    assert_eq!(
+        aggregated
+            .outline
+            .iter()
+            .map(|symbol| symbol.name.as_str())
+            .collect::<Vec<_>>(),
+        ["host_symbol", "target"],
+        "宿主与注入大纲应按宿主位置排序"
+    );
+
+    let injected_diagnostics = view.injected_diagnostics_in_host();
+    assert_eq!(injected_diagnostics.len(), 1);
+    assert_eq!(injected_diagnostics[0].message, "code syntax error");
+    let second_start = text.rfind("<<< code").unwrap() + "<<< code\n".len();
+    assert_eq!(
+        injected_diagnostics[0].range,
+        PsiByteRange::new(second_start, second_start + 6)
+    );
+
+    let stubs = service.lookup_stubs("target", "host");
+    assert_eq!(stubs.len(), 1);
+    assert_eq!(stubs[0].stub.source_language.as_deref(), Some("code"));
+    assert_eq!(
+        stubs[0].stub.selection_range,
+        PsiByteRange::new(target_host_start, target_host_start + 6)
+    );
+    assert!(
+        stubs[0]
+            .stub
+            .detail
+            .as_deref()
+            .is_some_and(|detail| detail.contains("[code]"))
+    );
+    assert_eq!(service.lookup_stubs("host_symbol", "host").len(), 1);
+    assert_eq!(service.search_stubs("target", Some("host"), 10).len(), 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn psi_file_view_cache_invalidates_on_injected_provider_revision_withdraw_and_remove() {
+    let root = temp_root("view-cache");
+    let application = Application::new(root.join("config"));
+    let project = application.open_project("view-cache");
+    let service = project.psi();
+    let host_revision = Arc::new(AtomicU64::new(1));
+    let code_revision = Arc::new(AtomicU64::new(1));
+    let host_provider = Arc::new(InjectionHostProvider::new(Arc::clone(&host_revision)));
+    let code_provider = Arc::new(CodeBlockProvider::new(Arc::clone(&code_revision)));
+    assert!(register_provider(
+        &application.psi_registry(),
+        PluginId("psi.host"),
+        Arc::clone(&host_provider) as Arc<dyn PsiLanguageProvider>
+    ));
+    assert!(register_provider(
+        &application.psi_registry(),
+        PluginId("psi.code"),
+        Arc::clone(&code_provider) as Arc<dyn PsiLanguageProvider>
+    ));
+    let text = "host line\n<<< code\nfn target() {\n  return 1;\n}\n>>>\n";
+    let path = Path::new("docs/cache.host");
+    let cancel = CancelToken::new();
+    let first = service
+        .parse(path, "host", 1, text, &cancel)
+        .expect("首次解析视图");
+    assert_eq!(host_provider.parse_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(code_provider.parse_calls.load(Ordering::SeqCst), 1);
+    let same = service
+        .parse(path, "host", 1, text, &cancel)
+        .expect("缓存命中");
+    assert!(Arc::ptr_eq(&first, &same));
+    assert_eq!(host_provider.parse_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(code_provider.parse_calls.load(Ordering::SeqCst), 1);
+    assert!(service.file_view(path).is_some());
+    assert_eq!(service.lookup_stubs("target", "host").len(), 1);
+
+    // 注入片段 provider revision 变化：宿主 provider 未变也必须让旧视图失效并重建。
+    code_revision.store(2, Ordering::SeqCst);
+    assert!(service.file_view(path).is_none());
+    assert!(service.cached_document(path, "host", 1).is_none());
+    let second = service
+        .parse(path, "host", 1, text, &cancel)
+        .expect("注入 provider revision 变化后重建");
+    assert!(!Arc::ptr_eq(&first, &second));
+    assert!(
+        second
+            .view
+            .injections
+            .iter()
+            .all(|injection| injection.provider_revision == 2)
+    );
+    assert!(code_provider.parse_calls.load(Ordering::SeqCst) >= 2);
+    assert_eq!(service.lookup_stubs("target", "host").len(), 1);
+
+    // 撤回注入语言 provider：旧视图缓存失效，重建后不再有注入片段/注入 stub。
+    assert_eq!(
+        application
+            .psi_registry()
+            .unregister_owner(PluginId("psi.code")),
+        1
+    );
+    assert!(service.file_view(path).is_none());
+    let withdrawn = service
+        .parse(path, "host", 1, text, &cancel)
+        .expect("撤回注入 provider 后仅宿主视图");
+    assert!(withdrawn.view.injections.is_empty());
+    assert_eq!(withdrawn.view.host.language_id, "host");
+    assert!(service.lookup_stubs("target", "host").is_empty());
+    assert_eq!(service.lookup_stubs("host_symbol", "host").len(), 1);
+
+    // 宿主 provider revision 变化同样失效；remove_file 清理视图与 stub。
+    host_revision.store(2, Ordering::SeqCst);
+    assert!(service.document(path).is_none());
+    assert!(service.remove_file(path));
+    assert!(service.file_view(path).is_none());
+    assert!(service.stub_index().tree_for(path).is_none());
     let _ = std::fs::remove_dir_all(&root);
 }

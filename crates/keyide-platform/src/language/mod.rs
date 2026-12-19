@@ -16,12 +16,14 @@ pub use descriptor::{
 };
 pub use lsp::{LspClient, LspLanguageService, LspServer, file_uri_to_path, path_to_file_uri};
 pub use psi::{
-    PsiByteRange, PsiContribution, PsiDiagnostic, PsiDocument, PsiElementRef, PsiError, PsiFile,
-    PsiLanguageProvider, PsiLocalDefinition, PsiLocalReference, PsiNode, PsiNodeId, PsiParseInput,
-    PsiParseOutcome, PsiProviderRegistry, PsiReferenceMatch, PsiReferenceProvider, PsiRenamePlan,
-    PsiRenameProvider, PsiResolveProvider, PsiResolveResult, PsiScope, PsiSemanticRequest,
-    PsiService, PsiSeverity, PsiStampSnapshot, PsiStamps, PsiStub, PsiStubIndex, PsiStubProvider,
-    PsiStubRef, PsiStubTree, PsiSymbol, PsiSymbolProvider, PsiTarget, PsiTextEdit,
+    MAX_PSI_INJECTIONS, PsiByteRange, PsiContribution, PsiDiagnostic, PsiDocument, PsiElementRef,
+    PsiError, PsiFile, PsiFileView, PsiFileViewProvider, PsiInjectedFile, PsiInjectionProvider,
+    PsiInjectionRegion, PsiLanguageProvider, PsiLocalDefinition, PsiLocalReference, PsiNode,
+    PsiNodeId, PsiParseInput, PsiParseOutcome, PsiProviderRegistry, PsiReferenceMatch,
+    PsiReferenceProvider, PsiRenamePlan, PsiRenameProvider, PsiResolveProvider, PsiResolveResult,
+    PsiScope, PsiSemanticRequest, PsiService, PsiSeverity, PsiStampSnapshot, PsiStamps, PsiStub,
+    PsiStubIndex, PsiStubProvider, PsiStubRef, PsiStubTree, PsiSymbol, PsiSymbolProvider,
+    PsiTarget, PsiTextEdit,
 };
 pub use registry::{LANGUAGE_EP, LanguageRegistry};
 pub use restart::RestartPolicy;
