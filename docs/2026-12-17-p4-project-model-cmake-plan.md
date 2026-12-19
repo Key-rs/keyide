@@ -29,7 +29,7 @@
 - **产品导入编排**：`src/project_import.rs` 的 `ProjectImportState` Entity 放进 `WorkspaceSession`（与 editor/tree/language 并列）。`open_project(root, project, cx)` 先清空状态与模型，读取 `ImportOptions`，通过 `external_system::detect` 选系统；无系统直接 Idle。有系统时取 `ReadinessKind::Importing` guard，`TaskService::spawn_with_completion` 后台调用 `system.import(&request, &cancel)`；完成回调在前台 drop guard、写入 `ProjectModel` 服务、更新自身 `status/model/compile_commands`、调用 `FileTreeState::set_project_model`、`LanguageRuntime::set_compile_commands_dir`（并重启 `c`/`cpp` 会话）、`cx.notify()`；失败时清空模型、状态记 Failed、树退回文件夹视图。
 - **Project 树按模型组织**：`TreeRow` 增加 `module: Option<String>`。模型为空时 `visible_rows()` 完全走 P2 文件夹树；模型非空时根下先列 Module 行（可折叠，按 `expanded_modules` 记录），展开后列每个内容根目录（相对工程根的路径标签），目录内继续复用 VFS 懒加载缓存与现有行几何/图标/点击语义；`dock/tree.rs` 对模块行点击切换模块展开而非 VFS 目录。Targets 面板（`src/dock/targets.rs`）观察 `ProjectImportState`：Running / Failed / Ready（模块列表 + 依赖 + 编译数据库路径）/ 无系统 四态，沿用 Tree 令牌不新增外观资产。
 - **clangd 编译数据库**：`LanguageRuntime` 保存 `compile_commands_dir: Option<PathBuf>`；`ensure_server` 组装配置时对 `c`/`cpp` 追加 `--compile-commands-dir=<dir>`（已有同参数不重复）；`set_compile_commands_dir` 清除/重启 `c`/`cpp` 槽位，使后续打开的文件使用新数据库；切换工程时 `set_root` 重置该目录。
-- **验证**：平台单测（模型/索引/服务事件、External System EP 与 fake 导入）；CMake 插件单测（解析 fixtures、变量/子目录/目标依赖、配置命令参数、fake runner 写 compile_commands、缺失 cmake 降级、配置失败）；产品无头测试（fake external system → Importing→Ready、模型入服务/树模块分组/Targets 面板观察、设置持久化、失败降级、clangd 参数装配、切换工程清空）；实机用真实 CMake 工程（PATH 有 cmake，clangd 用 `KEYIDE_LANGUAGE_SERVER_CPP` 指向本机 CLion 自带）验证生成 `compile_commands.json`、树分组、Targets 面板与 clangd 命令行参数并抓图。
+- **验证**：平台单测（模型/索引/服务事件、External System EP 与 fake 导入）；CMake 插件单测（解析 fixtures、变量/子目录/目标依赖、配置命令参数、fake runner 写 compile_commands、缺失 cmake 降级、配置失败）；产品无头测试（fake external system → Importing→Ready、模型入服务/树模块分组/Targets 面板观察、设置持久化、失败降级、clangd 参数装配、切换工程清空）；实机用真实 CMake 工程（PATH 有 cmake，clangd 用 `KEYIDE_LANGUAGE_SERVER_CPP` 指向本机 IDEA 自带）验证生成 `compile_commands.json`、树分组、Targets 面板与 clangd 命令行参数并抓图。
 
 ## 3. 子切片
 
@@ -46,7 +46,7 @@
 - **配置期间取消**：`TaskService` 的取消令牌在调用前后检查；无法中断正在阻塞的 cmake 子进程（取消后丢弃结果）。阻塞调用跑在 `background_spawn` 后台线程，不占前台；如需强取消后续可把 cmake 进程纳入专用 IO 管理。
 - **`--compile-commands-dir` 依赖 clangd**：只对 `c`/`cpp` 描述符追加；非 clangd 的语言服务器不会被加该参数（当前默认 c/cpp→clangd）。导入前已打开的 C++ 标签保留旧服务实例，新打开/重启后的文件使用新库；导入完成时 `LanguageRuntime` 会重启后续槽位。
 - **项目树分组只在导入出模型后启用**：非 CMake/导入失败仍使用 P2 文件夹树，避免回归。
-- **工程设置编辑 UI 不在 P4.4**：本轮落盘 API + 默认 `<root>/build`，CLion 风格 CMake 设置页留给后续设置 UI 切片。
+- **工程设置编辑 UI 不在 P4.4**：本轮落盘 API + 默认 `<root>/build`，IDEA 风格 CMake 设置页留给后续设置 UI 切片。
 
 ## 5. 完成记录（2026-12-17）
 

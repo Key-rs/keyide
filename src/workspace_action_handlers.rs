@@ -513,7 +513,7 @@ impl Workspace {
         crate::settings::open(window, cx);
     }
 
-    /// 点标题栏齿轮：先弹出 CLion 式设置入口菜单（`设置…` 再打开设置窗口）。
+    /// 点标题栏齿轮：先弹出 IDEA 式设置入口菜单（`设置…` 再打开设置窗口）。
     pub(crate) fn on_toggle_settings_entry_menu(
         &mut self,
         _: &ToggleSettingsEntryMenuAction,

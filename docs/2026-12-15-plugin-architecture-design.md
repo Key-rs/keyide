@@ -6,7 +6,7 @@
 
 用户指令（2026-12-15 原文）：
 
-> 继续做 8C 吧，可以加一个插件机制，哪些是通过插件来引入的，我们后面就通过插件机制来把它加进来，然后我们现在做的其实是一个框架，设计目标是在这个框架上先完成 CLion 的功能，我们现在做的这个框架是要通用一点。
+> 继续做 8C 吧，可以加一个插件机制，哪些是通过插件来引入的，我们后面就通过插件机制来把它加进来，然后我们现在做的其实是一个框架，设计目标是在这个框架上先完成 IDEA 的功能，我们现在做的这个框架是要通用一点。
 
 现状的三处硬耦合，全部在 keyide 应用层：
 
@@ -16,7 +16,7 @@
 
 而 gpui-kit 底层**已经**支持按名注册：`register_panel(cx, panel_name: &str, builder)`（`gpui-kit/crates/base/src/dock/registry.rs:111-119`），未注册的名字由 `DockArea` 用占位面板承接并原样透传 `PanelState`（同文件 54-58 的设计说明）。也就是说：**插件面板在库层无需任何改动即可存活，阻塞全在 keyide 自己。**
 
-目标：核心只认扩展点；CLion 的功能作为内置插件注册；OpenIDEA / Wasm 生态作为后续适配层接同一套扩展点。
+目标：核心只认扩展点；IDEA 的功能作为内置插件注册；OpenIDEA / Wasm 生态作为后续适配层接同一套扩展点。
 
 第一层**不做**：动态库加载、Wasm 宿主、插件市场、热加载、能力授权系统、插件间依赖图、事件总线、命令/菜单/键位贡献点。这些各自是独立里程碑，见 §8。
 
@@ -28,7 +28,7 @@
 | 隔离手段 | 每插件一个 ClassLoader | Wasm 沙箱 + 能力授权 | 编译期模块边界（不造运行时隔离） |
 | 面板契约 | `ToolWindowFactory` 扩展点 | `views` + `view-provider` | `ToolWindowContribution` + 工厂闭包 |
 | 竖条顺序 | `ToolWindowDescriptor.order` | `location` / `secondary` | 显式 `order` 字段 |
-| 图标来源 | `AllIcons.*` | 插件自带 | 从 CLion 安装包逐字节提取的 `&'static [u8]` |
+| 图标来源 | `AllIcons.*` | 插件自带 | 从 IDEA 安装包逐字节提取的 `&'static [u8]` |
 
 证据：IntelliJ 侧见 `_ref/intellij-community` 的 `platform/platform-api/src/com/intellij/openapi/wm/ToolWindowFactory.kt:17`（扩展点接口，注释写明 registered in plugin.xml）、`platform/extensions/src/com/intellij/openapi/extensions/PluginDescriptor.java:16-21`、`platform/core-impl/src/com/intellij/ide/plugins/cl/PluginClassLoader.kt:76-86`、`platform/extensions/src/com/intellij/util/messages/Topic.java:16-43`；keyide 侧对 `order` 的既有判断见 `src/dock/panels.rs:42-45`。
 
@@ -40,7 +40,7 @@
 
 ```
 核心（框架）      theme 令牌 · dock 停靠 · 竖条 · 布局持久化 · 编辑区表面骨架 · 插件注册表
-内置插件（CLion）  platform / vcs-github / terminal / cmake 四个来源单元
+内置插件（IDEA）  platform / vcs-github / terminal / cmake 四个来源单元
 外部插件宿主       OpenIDEA 清单 + Wasm + Web 视图（后续里程碑，不在本层）
 ```
 
@@ -62,9 +62,9 @@
 
 ### 3.2 为什么必须显式 `order`
 
-现有决定是"声明顺序就是格子序"（`src/dock/panels.rs:42-45`）。按出处分组之后这个前提失效：`platform` 贡献 Project / Commit / Structure，`vcs-github` 贡献 PullRequests，而 CLion 实测左竖条是 Project、Commit、PullRequests、Structure——PullRequests 插在中间（`src/dock/panels.rs:354-377` 的测试锁着这条序列）。跨单元的注册顺序不可控，所以顺序必须显式。
+现有决定是"声明顺序就是格子序"（`src/dock/panels.rs:42-45`）。按出处分组之后这个前提失效：`platform` 贡献 Project / Commit / Structure，`vcs-github` 贡献 PullRequests，而 IDEA 实测左竖条是 Project、Commit、PullRequests、Structure——PullRequests 插在中间（`src/dock/panels.rs:354-377` 的测试锁着这条序列）。跨单元的注册顺序不可控，所以顺序必须显式。
 
-`order` 不是新概念：平台侧 `ToolWindowDescriptor` 本来就有 `order`，keyide 早先只是因为单表所以省略。第一层把它补回来，取值是 CLion 实测竖条格序，测试继续对拍同一条序列。
+`order` 不是新概念：平台侧 `ToolWindowDescriptor` 本来就有 `order`，keyide 早先只是因为单表所以省略。第一层把它补回来，取值是 IDEA 实测竖条格序，测试继续对拍同一条序列。
 
 ## 4. 扩展点定义
 
@@ -169,7 +169,7 @@ main.rs
 
 - 编辑区底色**不需要单独令牌**，与工具窗口体同为 `ToolWindow.background`（PLAN §2.5 第 13 档）。
 - `#1F2024` 是**光标行高亮**而不是编辑区底色：无损图里它横向 x498..1342 连续、纵向只有 y392..413 共 22 行，正是一行文本的行高（PLAN §2.5 第 13 档）。
-- 面包屑在 CLion 里位于**状态栏左侧**（`keyide > src > main.rs`），不是编辑器层；gpui-kit 有现成 `Breadcrumb` 组件，先做空态，不做假路径（PLAN §2.5 第 2 档）。
+- 面包屑在 IDEA 里位于**状态栏左侧**（`keyide > src > main.rs`），不是编辑器层；gpui-kit 有现成 `Breadcrumb` 组件，先做空态，不做假路径（PLAN §2.5 第 2 档）。
 
 其余几何（行号槽宽度、槽与文本的间隙、标签条高度）**在实现前必须按 PLAN §2.5 的取数流程实测**，本规格不写未取证的数值。
 
@@ -208,7 +208,7 @@ main.rs
 
 纯逻辑单测（CONVENTIONS §8）：
 
-- 注册表按 `(anchor, order)` 给出竖条格序，对拍 CLion 实测序列（左：Project、Commit、PullRequests、Structure；下：Build、Terminal、Problems；右：Notifications、Targets）。
+- 注册表按 `(anchor, order)` 给出竖条格序，对拍 IDEA 实测序列（左：Project、Commit、PullRequests、Structure；下：Build、Terminal、Problems；右：Notifications、Targets）。
 - 重复名字被拒绝并进失败清单；同一 `anchor` 内 `order` 重复同样被拒绝。
 - 十条贡献（九条插件 + 一条核心）的名字与今天的磁盘契约逐字相同（防止重构顺手改名）。
 - 只有 `Structure` 带 `split`；编辑区不上竖条且不可关闭；其余面板都有图标。
@@ -224,7 +224,7 @@ main.rs
 | 切片 | 内容 | 验收 |
 | --- | --- | --- |
 | 10 | 插件注册缝：`plugin` 核心 + 注册表 + `PanelName` + 四个内置单元 + §6 那七个文件去枚举化 | 87 项测试迁移后全绿；运行时与 8b 参照图逐像素一致 |
-| 8c | 编辑区表面：行号槽、标签条、代码文本区、光标行、空文档态 + `editor` 令牌组 | 新增令牌有出处；运行时对拍 CLion |
+| 8c | 编辑区表面：行号槽、标签条、代码文本区、光标行、空文档态 + `editor` 令牌组 | 新增令牌有出处；运行时对拍 IDEA |
 
 实现计划只覆盖切片 10。8c 的几何尚未取证（§7），等切片 10 落地后再按 PLAN §2.5 取数，单独出一份计划。
 

@@ -5,9 +5,9 @@
 
 ## 1. 目标与验收
 
-P0–P5 已完成平台内核、真实文件、语言服务、工程模型/CMake 导入、运行/调试/Test Runner/VCS 与第二产品边界（平台 151 + 根包 239 = 390 passed）。P5 收尾时已补做真实 GDB DAP 验证（MinGW GCC DWARF 可执行文件 + CLion 自带 GDB 17.2 默认 `gdb --interpreter=dap`，见 P5 计划 §5）。
+P0–P5 已完成平台内核、真实文件、语言服务、工程模型/CMake 导入、运行/调试/Test Runner/VCS 与第二产品边界（平台 151 + 根包 239 = 390 passed）。P5 收尾时已补做真实 GDB DAP 验证（MinGW GCC DWARF 可执行文件 + IDEA 自带 GDB 17.2 默认 `gdb --interpreter=dap`，见 P5 计划 §5）。
 
-P6 的目标是把已打通的平台能力收成日常可用的产品主路径，**继续冻结 CLion 默认外观**（去 CLion 化/品牌替换/发布打包仍另立发布前阶段）：
+P6 的目标是把已打通的平台能力收成日常可用的产品主路径，**继续冻结 IDEA 默认外观**（去 IDEA 化/品牌替换/发布打包仍另立发布前阶段）：
 
 1. **P6.1 Test Runner 产品化**：产品 `TestRuntime`（`WorkspaceSession` 实体）消费 `TEST_RUNNER_EP` + 内置可配置命令 runner（项目设置 key `test.command`，复用 `RunConfiguration` JSON 形状：name/program/args/working_directory/env）；后台执行真实测试命令、收集 `TestEvent`/结果/汇总，并把结果输出到 Run 控制台；新增 `RunTestsAction` 动作与键位；无 runner/无配置/失败路径可见降级。
 2. **P6.2 设置 UI**：用 gpui-kit `Sheet` 实现设置抽屉（标题栏设置按钮 + 菜单/命令面板 `ShowSettings` 接线），消费 `SETTINGS_PAGE_EP` 列出现有页面（含假插件页），并内置运行配置、调试适配器、测试命令三个可编辑页面；写回走各自 Runtime/Project settings，不直接碰文件；默认外观与已有布局不变。
@@ -15,7 +15,7 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
 4. **P6.4 终端真进程**：Terminal 面板接真实 shell/进程输出，复用平台执行/控制台管线（不新增 PTY 依赖时先做行缓冲命令会话，记录边界）。
 5. **P6.5 验收与文档**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿；P6 实机截图 `.scratch/p6-*.png`；更新 PLAN §1.4/§5、CONVENTIONS 模块树/边界/决策记录；按切片提交。
 
-**P6 不做**：插件市场/热加载、远程开发/协作、完整 Git 历史与 merge 编辑器、发布打包/安装器、去 CLion 品牌资产（发布前阶段）；不引入新 crate（除已验证必要且说明理由）；不破坏默认 CLion 布局/标题栏/主题尺寸。
+**P6 不做**：插件市场/热加载、远程开发/协作、完整 Git 历史与 merge 编辑器、发布打包/安装器、去 IDEA 品牌资产（发布前阶段）；不引入新 crate（除已验证必要且说明理由）；不破坏默认 IDEA 布局/标题栏/主题尺寸。
 
 ## 2. 技术裁定
 
@@ -50,7 +50,7 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
 ### P6.0（2026-12-17）
 
 - 新增本计划；PLAN §1.4 增加 P6 行。
-- 回写 P5 真实 GDB DAP 验证：本机 CLion 自带 MinGW GCC 15.2 编译 `-g -O0` DWARF `demo.exe`，CLion GDB 17.2（PATH 注入，未设 `KEYIDE_DAP_SERVER`，产品默认 `gdb --interpreter=dap`）命中 `demo.c:12` 断点，Debug 面板显示 `C Demo 已暂停 · breakpoint · 线程 1`、帧 `main demo.c:12`、Locals `x=2 y=3 result=5`；`F8` 单步到 `demo.c:13`（`step`）；`F5` 继续结束 `调试结束：C Demo`（`.scratch/p6-gdb-*.png`）。
+- 回写 P5 真实 GDB DAP 验证：本机 IDEA 自带 MinGW GCC 15.2 编译 `-g -O0` DWARF `demo.exe`，IDEA GDB 17.2（PATH 注入，未设 `KEYIDE_DAP_SERVER`，产品默认 `gdb --interpreter=dap`）命中 `demo.c:12` 断点，Debug 面板显示 `C Demo 已暂停 · breakpoint · 线程 1`、帧 `main demo.c:12`、Locals `x=2 y=3 result=5`；`F8` 单步到 `demo.c:13`（`step`）；`F5` 继续结束 `调试结束：C Demo`（`.scratch/p6-gdb-*.png`）。
 
 ### P6.1（2026-12-17 完成）
 
@@ -67,14 +67,14 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
 
 ### P6.2 设置 UI（2026-12-17 完成）
 
-提交 `c3bc288` `feat(keyide): 新增 CLion 风格设置对话框并接入运行/调试/测试配置编辑`：
+提交 `c3bc288` `feat(keyide): 新增 IDEA 风格设置对话框并接入运行/调试/测试配置编辑`：
 
 - **入口**：新增 `src/settings_actions.rs`（`ShowSettingsAction`），`Workspace::on_show_settings` 调 `settings::open(window, cx)`；标题栏齿轮按钮改为派发 `ShowSettingsAction`（`pressable_action` 增加 `test_support` 以便无头点击）；catalog 的 `ShowSettings` 从 Stub 升为 Live（文件菜单与命令面板可用），键位新增 `ctrl-alt-s` -> `ShowSettings`（18 条绑定，快捷键显示 `Ctrl+Alt+S`）。
-- **外观与 CLion 一致性**：新增 `theme::settings(cx)` / `Settings` 令牌（`clion-islands-dark.json` `keyide.settings.*` 20 项：1040×700 模态、260 侧栏、8px 圆角、`sidebar-bg=gray-10`、`content-bg=gray-20`、`footer-bg=gray-10`、`border=gray-30`、控件 `input-bg=gray-10` / `input-border=gray-50`、选中行 `blue-40`/`blue-60`、hover `#FFFFFF10`、强调 `blue-80`/hover `blue-90`、文本 `gray-130`/`gray-100`/`gray-120`、错误 `red-100`；值来源 ManyIslandsDark `dialog-bg`/`dialog-bg-inline`/`control-bg`/`control-border`/`blue-*`/`red-100` 等叶子；`unread_keys` 守卫覆盖新增键）。对话框用 gpui-kit `Dialog`（居中等尺寸、遮罩、Esc 关、不可点遮罩误关、禁默认关闭按钮）承载自定义 `SettingsView`：左侧栏（"设置"标题 + 搜索框 + 分组页列表 + 蓝色选中行）、右侧内容（小节/页标题 20px + 分组卡片 + 字段行左标签右输入框）、底部页脚（左消息、右 取消/应用/确定，应用无改动时禁用）。kit `Input` 用 `theme::settings` 覆盖背景/边框/文字并关闭刺眼 focus ring。
+- **外观与 IDEA 一致性**：新增 `theme::settings(cx)` / `Settings` 令牌（`idea-islands-dark.json` `keyide.settings.*` 20 项：1040×700 模态、260 侧栏、8px 圆角、`sidebar-bg=gray-10`、`content-bg=gray-20`、`footer-bg=gray-10`、`border=gray-30`、控件 `input-bg=gray-10` / `input-border=gray-50`、选中行 `blue-40`/`blue-60`、hover `#FFFFFF10`、强调 `blue-80`/hover `blue-90`、文本 `gray-130`/`gray-100`/`gray-120`、错误 `red-100`；值来源 ManyIslandsDark `dialog-bg`/`dialog-bg-inline`/`control-bg`/`control-border`/`blue-*`/`red-100` 等叶子；`unread_keys` 守卫覆盖新增键）。对话框用 gpui-kit `Dialog`（居中等尺寸、遮罩、Esc 关、不可点遮罩误关、禁默认关闭按钮）承载自定义 `SettingsView`：左侧栏（"设置"标题 + 搜索框 + 分组页列表 + 蓝色选中行）、右侧内容（小节/页标题 20px + 分组卡片 + 字段行左标签右输入框）、底部页脚（左消息、右 取消/应用/确定，应用无改动时禁用）。kit `Input` 用 `theme::settings` 覆盖背景/边框/文字并关闭刺眼 focus ring。
 - **页面**：内置「运行配置 / 调试适配器 / 测试命令」三页（分组在「构建、执行与部署」）可编辑；动态消费 `SETTINGS_PAGE_EP`，插件页列在「插件设置」分组并展示插件 id/页面 id 元数据（测试用假插件页 `假插件设置`）。搜索框按标题/id/keywords 过滤页面，无匹配显示空态。
 - **保存与校验**：`RunDraft`/`DebugDraft`/`TestDraft` 初始化自 Project settings（`run.configurations` / `debug.adapter` / `test.command`），字段用 `InputState` + `TextField` 基线比较脏状态；参数解析支持空格与单/双引号，环境变量解析 `KEY=VALUE; ...`。Apply 应用到全部脏页：运行配置经 `RunRuntime::save_configurations`（无 Runtime 时直接写工程设置），调试适配器写 `debug.adapter` 后 `DebugRuntime::reload_settings`，测试命令写 `test.command` 后 `TestRuntime::reload_project`；成功后消息「设置已应用」并重置基线。校验失败（如空名称/空程序/空调试命令/非法环境变量）切到出错页、页脚显示红色错误、保留对话框。确定 = Apply 成功后关 Dialog；取消/右上角 X/Esc 丢弃草稿；模块不出现 `std::fs`。
 - **验证**：无头测试覆盖对话框几何（1040×700/侧栏 260/页脚 56）、标题栏齿轮打开与取消关闭、三内置页+插件页切换、Apply 持久化并 reload `RunRuntime`/`DebugRuntime`/`TestRuntime`、校验错误返回页面 id、搜索过滤与空态、`ShowSettings` Live + `Ctrl+Alt+S`。实机以 `settings-demo` 工程（预置运行/调试/测试配置）从标题栏齿轮打开对话框，验证默认外观与主题未变，页面渲染见 `.scratch/p6-settings-final.png`、`p6-settings-debug.png`、`p6-settings-test.png`。`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**平台 151 + 根包 246 = 397 passed**。
-- **边界**：本轮只做文本输入类设置与只读插件页；不做下拉/开关类控件、配置列表多选、主题编辑器与设置的即时预览；深色主题令牌对齐参考 CLion，浅色主题仍落默认（后续主题）。
+- **边界**：本轮只做文本输入类设置与只读插件页；不做下拉/开关类控件、配置列表多选、主题编辑器与设置的即时预览；深色主题令牌对齐参考 IDEA，浅色主题仍落默认（后续主题）。
 
 ### P6.3 工作流联动（2026-12-17 完成）
 
@@ -94,14 +94,14 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
   - 无 cwd 或启动失败写可见系统行并落 `Failed`；测试辅助 `test_begin_command`/`test_process_event` 注入状态，不在 `#[gpui_kit::test]` 里等待真实阻塞进程/管道 IO。
 - **Terminal 面板**：新增 `src/dock/terminal.rs`（272 行）与 `tests.rs`（132 行），`Terminal` 插件改用 `terminal_factory` 并更新提示文案。面板观察 `TerminalRuntime`：顶部状态行（`terminal-status`，显示就绪 cwd / 运行中命令与 PID / 已结束退出码 / 已停止 / 失败），运行中右侧显示 `terminal-stop` 停止按钮；中部输出区显示最近 200 行并按 stdout/stderr/system 分色；底部 `terminal-input-row` 用 gpui-kit `InputState` 承载命令输入，回调和回车 `InputEvent::PressEnter` 提交，成功后清空并重聚焦、失败（运行中/cd 失败/启动失败）保留输入；根布局沿用现有 Tree 行高/内缩/前景色与面板默认布局，不新增主题令牌。
 - **工厂签名**：`plugin::PanelFactory` 改为 `Fn(&mut Window, &mut App)`（与 gpui-kit `register_panel` 已有 `window` 参数对齐），`panels::handle`/`layout::group`/`locator::reveal`/测试夹具同步传入窗口；其他既有面板工厂闭包忽略窗口，行为不变。
-- **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**平台 151 + 根包 255 = 406 passed**（新增 6 条终端单测：平台 shell 封装与 cwd；内建 cd/clear/空行；忙态拒绝与缺失 cwd；进程事件分色与 Exited/Stopped/重开工程；面板状态与停止按钮点击；点击输入框回车驱动内建 `cd` 并清空输入，连续 `cd sub`/`cd ..` 验证 Enter 接线）。默认 CLion 外观/布局/面板计数不变。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿：**平台 151 + 根包 255 = 406 passed**（新增 6 条终端单测：平台 shell 封装与 cwd；内建 cd/clear/空行；忙态拒绝与缺失 cwd；进程事件分色与 Exited/Stopped/重开工程；面板状态与停止按钮点击；点击输入框回车驱动内建 `cd` 并清空输入，连续 `cd sub`/`cd ..` 验证 Enter 接线）。默认 IDEA 外观/布局/面板计数不变。
 - **实机验证**（`terminal-demo` 工程）：`Alt+F12` 显示终端面板；输入 `echo hello-terminal` 回车，输出 `hello-terminal`、状态 `echo hello-terminal 已结束 · 退出码 0`、`命令结束 · 退出码 0`；`exit /b 3` 显示退出码 3；`echo oops 1>&2` 的 `oops` 走 stderr 警告色；`cd sub` 更新 cwd 与提示符；`for /l %i in (1,1,999999999) do @rem` 运行中显示状态 `正在运行 …（PID …）` 与“停止”按钮，点击后状态 `… 已停止`、输出 `正在停止命令…`/`命令已停止`，系统进程已退出。截图：`.scratch/p6-terminal-output.png`、`p6-terminal-exit3.png`、`p6-terminal-running.png`、`p6-terminal-stopped.png`。
 - **边界**：行模式终端不是完整交互式终端——不解析 ANSI/VT 转义，不提供交互 stdin，同一时间只运行一条命令，无历史/补全/多标签；shell 自身不保持跨命令状态（仅内建 `cd` 维护 cwd）；`stop` 只 kill 直接子 shell，Windows 孙进程树与 Job Object/真正 PTY 留后续。
 
 ### P6.5 验收与文档（2026-12-17 完成）
 
 - **最终门禁**：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo check`、`cargo test` 全部通过；**平台 151 + 根包 255 = 406 passed**，0 failed。无头覆盖补齐 P6 各切片（Test Runner/设置 UI/工作流联动/终端），新增终端 6 条后各切片计数：P6.1 393 → P6.2 397 → P6.3 400 → P6.4/6.5 406。
-- **产品边界与外观**：静态 catalog 35、装配 47、键位 18（`Ctrl+Alt+S` 第 18 条、`Ctrl+Shift+F10` shortcut_only）、命令面板候选 32、窗口组 12；默认 13 面板、minimal 产品 3 面板；默认 CLion 标题栏/首屏/主题/布局保持冻结，`ProductState`/minimal 品牌边界不变。新增全局 `WorkspaceSession.terminal` 与 `plugin::PanelFactory(&mut Window, &mut App)`（P6.4），未引入新 crate，未在 `#[gpui_kit::test]` 中等待真实阻塞进程/管道/DAP IO。
+- **产品边界与外观**：静态 catalog 35、装配 47、键位 18（`Ctrl+Alt+S` 第 18 条、`Ctrl+Shift+F10` shortcut_only）、命令面板候选 32、窗口组 12；默认 13 面板、minimal 产品 3 面板；默认 IDEA 标题栏/首屏/主题/布局保持冻结，`ProductState`/minimal 品牌边界不变。新增全局 `WorkspaceSession.terminal` 与 `plugin::PanelFactory(&mut Window, &mut App)`（P6.4），未引入新 crate，未在 `#[gpui_kit::test]` 中等待真实阻塞进程/管道/DAP IO。
 - **P6 交付清单**：
   - P6.0：本计划、PLAN §1.4 P6 行、真实 GDB DAP 实机回写（`demo.c:12` 断点 + Locals + F8/F5）。
   - P6.1：`src/test_runtime/`（`TestRuntime`/`CommandTestRunner`/报告）与 `RunRuntime` 外部任务控制台接口、`RunTestsAction`；真实 `python -m unittest -v` 结果进 Run 控制台。
@@ -109,5 +109,5 @@ P6 的目标是把已打通的平台能力收成日常可用的产品主路径�
   - P6.3：保存成功触发 `VcsRuntime::refresh` 并重读选中 diff；Debug 断点行点击跳转 + 行尾 × 移除持久化；编辑器 6px 红色 gutter 断点标记（`GutterDecorationCollection`），点击 gutter 切换断点缺口登记并保留 `Ctrl+F8` 主路径。
   - P6.4：`src/terminal_runtime/` 行模式真实终端 + `src/dock/terminal.rs` 面板；系统 shell 启动真实进程，stdout/stderr/退出码回显、内建 `cd`/`clear`/`cls`、忙态拒绝、停止按钮与 PID 状态；真实 `echo`/`exit /b 3`/`stderr`/`cd`/长命令停止实机验证。
 - **实机截图（`.scratch/p6-*.png`，不入库）**：`p6-gdb-stopped2.png`、`p6-tests-output3.png`、`p6-settings-final.png`、`p6-gutter-before.png`、`p6-gutter-debug.png`、`p6-terminal-output.png`、`p6-terminal-exit3.png`、`p6-terminal-running.png`、`p6-terminal-stopped.png`。
-- **已知边界**：测试命令 runner 以整条命令为单用例（子用例明细保留在输出）；设置 UI 仅文本输入 + 只读插件页，不做下拉/开关/配置多选/主题编辑器/即时预览；编辑器 gutter 左键回调未由 gpui-kit 暴露；终端为行模式而非 PTY/VT（无 ANSI 解析、交互 stdin、历史/补全/多标签，`stop` 只 kill 直接子 shell，Windows 孙进程树/Job Object 留后续）。发布前阶段（去 CLion 化/品牌替换/安装包分发与配置迁移）及 P6 不做项另排期。
+- **已知边界**：测试命令 runner 以整条命令为单用例（子用例明细保留在输出）；设置 UI 仅文本输入 + 只读插件页，不做下拉/开关/配置多选/主题编辑器/即时预览；编辑器 gutter 左键回调未由 gpui-kit 暴露；终端为行模式而非 PTY/VT（无 ANSI 解析、交互 stdin、历史/补全/多标签，`stop` 只 kill 直接子 shell，Windows 孙进程树/Job Object 留后续）。发布前阶段（去 IDEA 化/品牌替换/安装包分发与配置迁移）及 P6 不做项另排期。
 - **仓库状态**：P6 各切片已按代码/文档分开提交，工作树干净；本文件、PLAN §1.4/§5 与 CONVENTIONS 已同步 P6 完成状态。

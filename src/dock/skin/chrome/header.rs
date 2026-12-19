@@ -103,14 +103,14 @@ pub(super) fn render_tab_bar(
 ///
 /// **不画下划线**：新 UI 的标签绘制器是 `IslandsTabPainter`，它的 `paintUnderline` 是空函数
 /// （`IslandsTabPainter.kt:152-153`），选中标签只画圆角矩形填充加描边（`:170-201`）；会画线的
-/// `JBDefaultTabPainter.paintUnderline`（`:73-86`）只有旧 UI 走得到。实测印证：CLion 无损图里
+/// `JBDefaultTabPainter.paintUnderline`（`:73-86`）只有旧 UI 走得到。实测印证：IDEA 无损图里
 /// `#4A88C7` 在面板头带零命中。所以 `ToolWindow.HeaderTab.underlineColor` /
 /// `.inactiveUnderlineColor` / `.underlineHeight` / `.underlineArc` 四个键在本主题一个像素都不画，
 /// 出处与判据见 PLAN 缺口 15。
 ///
 /// 拖拽照库的接线重新接一遍（`is_draggable` 这道守卫在 `TabGroupContext::drag_panel` 之外，
 /// 忘了问就会把"无处可去"的组画成可拖），但**不接**库的 drag-over 描边：那条蓝色 2 像素边框
-/// 读的是 `cx.theme().drag_border`，CLion 悬停时是什么样子还没取证，宁可没有反馈也不造。
+/// 读的是 `cx.theme().drag_border`，IDEA 悬停时是什么样子还没取证，宁可没有反馈也不造。
 pub(super) fn tab(
     group: &Rc<TabGroupContext>,
     ix: usize,
@@ -193,7 +193,7 @@ pub(super) fn tab(
         .into_any_element()
 }
 
-/// 面板头右侧动作：`⋮` 与 `−`（隐藏当前面板）。布局按 CLion 2026.3 截图实测：
+/// 面板头右侧动作：`⋮` 与 `−`（隐藏当前面板）。布局按 IDEA 2026.3 截图实测：
 /// 两个 24×24 的图标盒、间距 4、右侧留 8（均复用 `tab-*` 令牌）。
 pub(super) fn header_actions(
     group: &Rc<TabGroupContext>,
@@ -303,7 +303,7 @@ pub(super) fn tab_label(
 /// 拖标签时跟着光标的那块牌子。
 ///
 /// 库在这条接缝上留了自己的 `DragPanelPreview`，但它的字段私有、没有公开构造器，接管之后
-/// 拿不到——而那块牌子本身（96×30 + 圆角 + 0.75 透明度）是 gpui-kit 的发明，不是 CLion 的
+/// 拿不到——而那块牌子本身（96×30 + 圆角 + 0.75 透明度）是 gpui-kit 的发明，不是 IDEA 的
 /// 样子。这里按 IntelliJ 的做法画：拖曳图像就是标签本来的样子（`JBTabs` 拖的是 tab rect 的
 /// 快照），所以用面板头同款字号、同款底色、同款左右内缩，宽度由文字定。
 /// 圆角与描边没有出处，一律不加（PLAN §2.5 缺口清单已记这条）。
@@ -354,7 +354,7 @@ pub(super) fn bottom_line(tokens: &Header) -> impl IntoElement {
 ///
 /// M4 对应得上的只有前两条：`hasTopToolbar()` 与 `SCROLLED_STATE` 是"内容自带工具条 / 内容已滚动"
 /// 这两个我们还没有的概念，按不成立处理；`HideHeaderBottomLine` 只能把真改成假，不接它不会多出线条。
-/// 中心区**不走**这道门：`ToolWindowHeader` 只管工具窗口，而编辑区那条带的下沿在 CLion 无损图里
+/// 中心区**不走**这道门：`ToolWindowHeader` 只管工具窗口，而编辑区那条带的下沿在 IDEA 无损图里
 /// 量得到线（PLAN §2.5 切片 6b 对旧实测的那处更正正是靠这条线认出来的）。查不到归属（`None`）
 /// 同样维持画线，也就是改动前的行为——宁可保留一处存疑的描边，也不要未经取证的删除。
 pub(super) fn draws_bottom_line(anchor: Option<DockPlacement>, visible: usize) -> bool {

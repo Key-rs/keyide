@@ -6,7 +6,7 @@
 
 匹配串同时试窗口标题与进程映像路径（不区分大小写），命中必须恰好一个。
 抓 keyide 自己请用路径片段（例如 `debug\\keyide.exe`）而不是 `keyide`：
-CLion 打开本工程时窗口标题里也带 keyide，两个窗口会一起命中。
+IDEA 打开本工程时窗口标题里也带 keyide，两个窗口会一起命中。
 
 为什么不用整屏截图，也不用 Computer Use 那张：
 * Computer Use 给的是 JPEG，色度抽样会把窗口边缘几像素染上强调色残影——同一根竖条

@@ -79,7 +79,7 @@ pub(super) fn separator(rail: &Stripe, active: bool, drag: &DragPreview) -> impl
 }
 
 /// 竖条上的图标落点预览：30×30 圆角块填 `buttonDropBackground`；侧边竖条（有分隔线）
-/// 额外画 1px 蓝色虚线框，底部固定分区只画填充，跟 CLion `AbstractDroppableStripe.paintComponent` 一致。
+/// 额外画 1px 蓝色虚线框，底部固定分区只画填充，跟 IDEA `AbstractDroppableStripe.paintComponent` 一致。
 pub(super) fn drop_placeholder_cell(
     rail: &Stripe,
     drag: &DragPreview,
@@ -105,7 +105,7 @@ pub(super) fn drop_placeholder_cell(
     }
 }
 
-/// CLion 用 `BasicStroke(1f, CAP_SQUARE, ..., floatArrayOf(4f, 4f))` 画 30×30 方框：
+/// IDEA 用 `BasicStroke(1f, CAP_SQUARE, ..., floatArrayOf(4f, 4f))` 画 30×30 方框：
 /// 方头让每段虚线实际占 5px、间隔 3px，框线从填充块左上各偏移 1px 起笔。
 /// GPUI 的 `border_dashed` 在当前窗口后端不落像素，所以这里按实测像素手工铺 1px 段。
 fn dashed_outline(rail: &Stripe, drag: &DragPreview) -> impl IntoElement {
@@ -155,7 +155,7 @@ fn dashed_outline(rail: &Stripe, drag: &DragPreview) -> impl IntoElement {
             );
         offset += step_f;
     }
-    // 底边与 CLion 一样从右往左落笔：最后一段贴住右边线，左侧空出半拍。
+    // 底边与 IDEA 一样从右往左落笔：最后一段贴住右边线，左侧空出半拍。
     let mut bottom = step_f / 4.0;
     while bottom < span_f {
         frame = frame.child(

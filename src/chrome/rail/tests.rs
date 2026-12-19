@@ -81,7 +81,7 @@ fn fake_contribution() -> ToolWindowContribution {
 #[gpui_kit::test]
 fn the_rail_box_is_exactly_the_stripe_width(cx: &mut TestAppContext) {
     // 盒宽必须等于令牌宽度：外沿加一条 border 就把它撑成 42，整块停靠区跟着右移 1 像素，
-    // 而 CLion 的竖条与工具窗口是直接相邻的（无损图 x41 = 面板底色，没有亮线）。
+    // 而 IDEA 的竖条与工具窗口是直接相邻的（无损图 x41 = 面板底色，没有亮线）。
     let handle = open_rails(cx);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);

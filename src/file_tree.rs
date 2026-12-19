@@ -1,6 +1,6 @@
 //! 真实文件树状态（P2）：根目录扫描走 `TaskService` + 工程级 `Readiness`，子目录按需懒加载。
 //!
-//! 纯状态与 VFS 调用在 `FileTreeState`；`dock/tree.rs` 只把 `visible_rows()` 按 CLion `Tree`
+//! 纯状态与 VFS 调用在 `FileTreeState`；`dock/tree.rs` 只把 `visible_rows()` 按 IDEA `Tree`
 //! 令牌摆到画面上。扫描完成回调运行在前台（`TaskService::spawn_with_completion`），释放
 //! `ReadinessGuard` 并通知观察者重绘。
 

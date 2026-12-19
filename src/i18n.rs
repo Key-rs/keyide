@@ -45,7 +45,7 @@ fn builtin_bundles() -> Vec<MessageBundle> {
         pair("settings.appearance.theme", "主题"),
         pair(
             "settings.appearance.theme.description",
-            "切换深色/浅色 CLion Islands 主题令牌（默认外观保持 CLion Islands Dark）。",
+            "切换深色/浅色 IDEA Islands 主题令牌（默认外观保持 IDEA Islands Dark）。",
         ),
         pair("settings.appearance.syntax", "语法配色方案"),
         pair(
@@ -117,7 +117,7 @@ fn builtin_bundles() -> Vec<MessageBundle> {
         pair("settings.appearance.theme", "Theme"),
         pair(
             "settings.appearance.theme.description",
-            "Switch between dark/light CLion Islands design tokens.",
+            "Switch between dark/light IDEA Islands design tokens.",
         ),
         pair("settings.appearance.syntax", "Color Scheme"),
         pair(

@@ -91,7 +91,7 @@ pub fn dock_size_for(placement: DockPlacement, content: Size<Pixels>) -> Pixels 
 }
 
 /// 默认布局在某区域**打开**的面板。注意这跟"某区域竖条上有几格"不是一回事——后者读
-/// [`crate::plugin::Registry::rail`]，CLion 的竖条格子比打开的面板多（实测下组 7 枚，见 PLAN §2.5 第 4 档）。
+/// [`crate::plugin::Registry::rail`]，IDEA 的竖条格子比打开的面板多（实测下组 7 枚，见 PLAN §2.5 第 4 档）。
 #[cfg(test)]
 pub fn panels_of(placement: DockPlacement) -> &'static [PanelName] {
     match placement {
@@ -194,7 +194,7 @@ fn dock_layout(
     let split = group_layout(cx, existing, placement, true, window);
     match (primary, split) {
         (Some(primary), Some(split)) => {
-            // CLion 的左右边主组/split 组上下分栏；底部主组/split 组左右分栏。
+            // IDEA 的左右边主组/split 组上下分栏；底部主组/split 组左右分栏。
             let layout = if placement == DockPlacement::Bottom {
                 DockLayout::h_split()
             } else {

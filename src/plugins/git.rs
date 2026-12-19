@@ -1,6 +1,6 @@
 //! Git 版本控制插件（P5 → INF-P1.4a）：通过本机 `git` CLI 读取状态/差异、提交、
 //! 暂存/取消暂存、回滚、历史与行注解（`KEYIDE_GIT` 可覆盖命令），并贡献 `vcs.revision`
-//! 内容来源（读取 `git show {revision}:{relative}`）与 CLion 风格「差异」工具窗口
+//! 内容来源（读取 `git show {revision}:{relative}`）与 IDEA 风格「差异」工具窗口
 //! （icon None，按需 reveal，不占竖条与默认布局）。
 
 use std::path::{Path, PathBuf};
@@ -40,7 +40,7 @@ impl Plugin for GitPlugin {
         contribute_tool_window(
             host,
             ToolWindowDescriptor::new("diff", "差异", ToolWindowAnchor::Bottom, 5)
-                .with_hint("CLion 风格差异查看器：选中变更文件对比 HEAD 与工作区（Git 插件）。"),
+                .with_hint("IDEA 风格差异查看器：选中变更文件对比 HEAD 与工作区（Git 插件）。"),
         );
     }
 }

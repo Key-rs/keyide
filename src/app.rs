@@ -12,14 +12,14 @@ use crate::plugin;
 use crate::product::ProductProfile;
 use std::path::{Path, PathBuf};
 
-/// 窗口最小尺寸。CLion 这边**没有可抄的常量**：整层 `openapi/wm` 里找不到任何
+/// 窗口最小尺寸。IDEA 这边**没有可抄的常量**：整层 `openapi/wm` 里找不到任何
 /// `setMinimumSize`/`MINIMUM_*`，IDE 窗口的下限是各组件最小尺寸算出来的自然结果，不是声明值。
 /// 所以取宿主框架自家同类窗口的数——Zed 的主项目窗口（同样是自绘标题栏的 gpui 窗口）
 /// 用的就是 360×240（`Zed/crates/zed/src/zed.rs:412-415`），比"看着差不多"的 900×560 有出处。
 pub(crate) const MIN_WIDTH: f32 = 360.;
 pub(crate) const MIN_HEIGHT: f32 = 240.;
 
-/// 默认窗口尺寸，取用户当下那个 CLion 窗口的**客户区**实测值。
+/// 默认窗口尺寸，取用户当下那个 IDEA 窗口的**客户区**实测值。
 ///
 /// 为什么不是 `WindowOptions` 里的字段：Windows 侧建窗走的是
 /// `CreateWindowExW(..., CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, ...)`
@@ -514,7 +514,7 @@ fn finish_install(cx: &mut App) {
     for failure in action::keymap::install(cx) {
         crate::debug_log::error(format!("键位登记失败: {failure}"));
     }
-    // UIF-2：通用主题/图标适配健康检查（只读适配，不改变 CLion 外观）。
+    // UIF-2：通用主题/图标适配健康检查（只读适配，不改变 IDEA 外观）。
     let generic_theme = crate::theme::ui_theme(cx);
     let metadata =
         keyide_ui::design::ThemeMetadataRegistry::with_metadata(crate::theme::ui_theme_metadata());

@@ -1,6 +1,6 @@
 //! 设置窗口图标（P7.1）：页面种类图标与顶栏/页脚小图标。
 //!
-//! 小图标从本机 CLion 2026.3.1 `intellij.platform.icons.jar` 逐字节提取
+//! 小图标从本机 IDEA 2026.3.1 `intellij.platform.icons.jar` 逐字节提取
 //! （`actions/back_dark.svg`、`actions/forward_dark.svg`、`expui/general/help_dark.svg`、
 //! `expui/general/pin_dark.svg`、`expui/general/pinSelected_dark.svg`）；chevron 与
 //! 侧栏切换用 gpui-kit 默认图标集。

@@ -12,7 +12,7 @@ pub struct OpenFolderAction;
 #[action(namespace = workspace, no_json)]
 pub struct SaveAllAction;
 
-/// `File > 本地历史记录(U)`：打开 CLion 风格本地历史窗口（有活动文件时显示该文件历史，
+/// `File > 本地历史记录(U)`：打开 IDEA 风格本地历史窗口（有活动文件时显示该文件历史，
 /// 否则显示工程最近更改与标签时间线）。
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = workspace, no_json)]

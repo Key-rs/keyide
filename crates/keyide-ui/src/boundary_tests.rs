@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const ECOSYSTEM_TERMS: &[&str] = &[
-    "clion",
+    "idea",
     "jetbrains",
     "intellij",
     "cmake",
@@ -29,7 +29,7 @@ const ECOSYSTEM_TERMS: &[&str] = &[
     "vscode",
 ];
 
-const FORBIDDEN_IMPORTS: &[&str] = &["keyide::", "keyide_product", "keyide_product_clion"];
+const FORBIDDEN_IMPORTS: &[&str] = &["keyide::", "keyide_product", "keyide_product_idea"];
 
 const FORBIDDEN_ASSET_OR_FS: &[&str] =
     &["include_bytes!", "include_str!", "std::fs", "std::process"];
@@ -406,15 +406,15 @@ fn ui_boundary_scanner_catches_injected_violations() {
     let injected = r#"
         use keyide::ProductState;
         use gpui::App;
-        use keyide_product_clion::Theme;
+        use keyide_product_idea::Theme;
         fn bad() {
-            let _ = include_bytes!("clion.svg");
+            let _ = include_bytes!("idea.svg");
             let _ = std::fs::read("x");
-            let _ = "CLion";
+            let _ = "IDEA";
         }
     "#;
     assert!(scan_root_crate_imports(injected).contains(&"keyide::".to_string()));
-    assert!(scan_root_crate_imports(injected).contains(&"keyide_product_clion".to_string()));
+    assert!(scan_root_crate_imports(injected).contains(&"keyide_product_idea".to_string()));
     assert!(!scan_direct_gpui("runtime.rs", injected).is_empty());
     assert!(!scan_asset_and_fs(injected).is_empty());
     assert!(!scan_ecosystem_terms(injected).is_empty());

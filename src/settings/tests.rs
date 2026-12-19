@@ -68,7 +68,7 @@ fn open_settings_window(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWi
 }
 
 #[gpui_kit::test]
-fn settings_window_opens_from_gear_with_clion_tree_overview_navigation_and_sidebar(
+fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sidebar(
     cx: &mut TestAppContext,
 ) {
     let (root, config) = temp_base("window");

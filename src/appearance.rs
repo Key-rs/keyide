@@ -157,7 +157,7 @@ pub fn current_settings(application: &Application) -> AppearanceSettings {
     load_settings(application)
 }
 
-/// 切换界面主题（CLion Islands Dark/Light 或插件主题），立即应用并持久化。
+/// 切换界面主题（IDEA Islands Dark/Light 或插件主题），立即应用并持久化。
 pub fn set_theme(application: &Application, name: &str, cx: &mut App) -> Result<(), String> {
     if !crate::theme::available(cx)
         .iter()
@@ -260,7 +260,7 @@ mod tests {
         });
         let app = cx.update(|cx| crate::kernel::application(cx).unwrap().clone());
         cx.read(|cx| {
-            assert_eq!(crate::theme::theme(cx).name, "CLion Islands Dark");
+            assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Dark");
             assert_eq!(cx.theme().mode, ThemeMode::Dark);
             assert_eq!(active_icon_theme(cx), "dark");
             assert_eq!(current_language(&app), DEFAULT_LOCALE);
@@ -277,10 +277,10 @@ mod tests {
         let dark_icon = cx.read(|cx| crate::theme::icons::icon(cx, "settings"));
 
         cx.update(|cx| {
-            set_theme(&app, "CLion Islands Light", cx).expect("切换浅色主题");
+            set_theme(&app, "IDEA Islands Light", cx).expect("切换浅色主题");
         });
         cx.read(|cx| {
-            assert_eq!(crate::theme::theme(cx).name, "CLion Islands Light");
+            assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Light");
             assert_eq!(cx.theme().mode, ThemeMode::Light);
             assert_eq!(
                 active_icon_theme(cx),
@@ -305,14 +305,14 @@ mod tests {
             assert_ne!(dark_icon.as_ref(), light_icon.as_ref());
         });
         let saved = load_appearance_settings(&app).unwrap();
-        assert_eq!(saved.theme.as_deref(), Some("CLion Islands Light"));
+        assert_eq!(saved.theme.as_deref(), Some("IDEA Islands Light"));
 
         // 语法配色可独立于界面主题：浅色界面 + 深色语法。
         cx.update(|cx| {
-            set_syntax_theme(&app, Some("CLion Islands Dark"), cx).expect("独立语法配色");
+            set_syntax_theme(&app, Some("IDEA Islands Dark"), cx).expect("独立语法配色");
         });
         cx.read(|cx| {
-            assert_eq!(crate::theme::theme(cx).name, "CLion Islands Light");
+            assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Light");
             let keyword = Rgba::from(crate::theme::syntax(cx).keyword);
             assert!((keyword.r * 255.0 - 207.0).abs() <= 1.0);
             // 高亮主题也已按独立语法方案重写。
@@ -335,7 +335,7 @@ mod tests {
             assert!(keyword.r * 255.0 <= 1.0, "跟随浅色主题回到 #0033B3");
         });
         cx.update(|cx| {
-            set_theme(&app, "CLion Islands Dark", cx).expect("切回深色");
+            set_theme(&app, "IDEA Islands Dark", cx).expect("切回深色");
             set_icon_theme(&app, None, cx).expect("图标跟随主题");
         });
         cx.read(|cx| {
@@ -343,7 +343,7 @@ mod tests {
             assert_eq!(active_icon_theme(cx), "dark");
         });
         cx.update(|cx| {
-            set_theme(&app, "CLion Islands Light", cx).unwrap();
+            set_theme(&app, "IDEA Islands Light", cx).unwrap();
             set_icon_theme(&app, None, cx).unwrap();
         });
         cx.read(|cx| {

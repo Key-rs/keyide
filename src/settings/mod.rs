@@ -1,4 +1,4 @@
-//! 设置窗口（P7.1）：CLion 式独立模态窗口，左侧分类树 + 右侧总览/占位/已接通页面。
+//! 设置窗口（P7.1）：IDEA 式独立模态窗口，左侧分类树 + 右侧总览/占位/已接通页面。
 //!
 //! 保存仍只走 `RunRuntime` / Project settings / `DebugRuntime` / `TestRuntime`；
 //! 本模块不碰文件系统。
@@ -71,7 +71,7 @@ pub struct SettingsSearchHit {
     pub path: String,
 }
 
-/// UIF-5：把 CLion 目录树与插件/EP 页投影为通用 `keyide_ui::settings::SettingsCatalog`。
+/// UIF-5：把 IDEA 目录树与插件/EP 页投影为通用 `keyide_ui::settings::SettingsCatalog`。
 pub fn generic_catalog(application: Option<&Application>) -> keyide_ui::settings::SettingsCatalog {
     use keyide_platform::ui::settings::{ConfigurableEP, ConfigurableGroupDescriptor};
     let mut catalog = match application {
@@ -325,7 +325,7 @@ fn watch_input(input: &Entity<InputState>, cx: &mut Context<SettingsView>) -> Su
     })
 }
 
-/// 设置窗口标题（目标截图口径 `设置 - keyide`）；主窗口 CLion 参考品牌保持冻结。
+/// 设置窗口标题（目标截图口径 `设置 - keyide`）；主窗口 IDEA 参考品牌保持冻结。
 pub(super) fn window_title() -> &'static str {
     "设置 - keyide"
 }
@@ -399,7 +399,7 @@ mod ep_bridge_tests {
     #[test]
     fn generic_catalog_projects_builtin_tree_and_search() {
         let catalog = generic_catalog(None);
-        assert!(catalog.roots().len() >= 10, "CLion 顶层分组应进入通用目录");
+        assert!(catalog.roots().len() >= 10, "IDEA 顶层分组应进入通用目录");
         assert!(catalog.page_count() > 100, "213 节点目录应投影为通用设置页");
         assert!(catalog.page("keymap").is_some());
         assert!(catalog.find("keymap").is_some());

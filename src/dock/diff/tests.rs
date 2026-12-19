@@ -1,4 +1,4 @@
-//! INF-P1.4b Diff 面板契约/集成测试：CLion 布局几何与令牌、并排/统一视图、
+//! INF-P1.4b Diff 面板契约/集成测试：IDEA 布局几何与令牌、并排/统一视图、
 //! 差异导航、还原、选项弹层与空态。
 
 use std::path::{Path, PathBuf};
@@ -103,7 +103,7 @@ fn hex(hsla: Hsla) -> u32 {
 }
 
 #[gpui_kit::test]
-fn diff_panel_renders_clion_toolbar_island_side_by_side_rows_and_tokens(cx: &mut TestAppContext) {
+fn diff_panel_renders_idea_toolbar_island_side_by_side_rows_and_tokens(cx: &mut TestAppContext) {
     if !has_git() {
         return;
     }
@@ -146,7 +146,7 @@ fn diff_panel_renders_clion_toolbar_island_side_by_side_rows_and_tokens(cx: &mut
             "diff-title-right",
             "diff-viewer-body",
         ] {
-            assert!(window.try_find(id).is_some(), "缺少 CLion Diff 节点 {id}");
+            assert!(window.try_find(id).is_some(), "缺少 IDEA Diff 节点 {id}");
         }
         assert_eq!(window.find("diff-status").label(), Some("1个差异"));
         assert_eq!(
@@ -161,7 +161,7 @@ fn diff_panel_renders_clion_toolbar_island_side_by_side_rows_and_tokens(cx: &mut
         let wrap = window.find("diff-header-wrap").bounds();
         assert!(
             (f32::from(toolbar.size.height) - 40.).abs() <= 0.5,
-            "CLion Diff 工具栏岛高 40，实测 {}",
+            "IDEA Diff 工具栏岛高 40，实测 {}",
             f32::from(toolbar.size.height)
         );
         assert!(

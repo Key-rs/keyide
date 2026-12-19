@@ -26,7 +26,7 @@ fn the_title_starts_at_the_header_label_inset(cx: &mut TestAppContext) {
         let want = f32::from(crate::theme::header(cx).label_insets.left);
         let band = window.find(HEADER_ID).bounds();
         let title = window.find(HEADER_TITLE_ID).bounds();
-        // 实测锚点：CLion 的「项目」文字起点 x53 = 竖条 41 + 12，也就是带内 12。
+        // 实测锚点：IDEA 的「项目」文字起点 x53 = 竖条 41 + 12，也就是带内 12。
         assert_eq!(
             f32::from(title.origin.x - band.origin.x),
             want,
@@ -41,7 +41,7 @@ fn two_panels_turn_the_band_into_tabs_without_any_underline(cx: &mut TestAppCont
     // 新 UI 的标签绘制器是 `IslandsTabPainter`，它的 `paintUnderline` 是空函数
     // （IslandsTabPainter.kt:152-153），选中标签只画圆角矩形填充加描边（:170-201）。
     // 会画线的是旧 UI 的 `JBDefaultTabPainter.paintUnderline`（:73-86），本主题走不到。
-    // 实测印证：CLion 无损图里 `#4A88C7` 在面板头带零命中，只散在文件树与编辑区文字上。
+    // 实测印证：IDEA 无损图里 `#4A88C7` 在面板头带零命中，只散在文件树与编辑区文字上。
     let handle = open(cx, &[PanelName("project"), PanelName("commit")]);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -54,7 +54,7 @@ fn two_panels_turn_the_band_into_tabs_without_any_underline(cx: &mut TestAppCont
             "新 UI 不画下划线，选中的标签格里冒出了下划线元素"
         );
         assert!(window.try_find((HEADER_UNDERLINE_ID, 1usize)).is_none());
-        // 两格是 CLion 2026.3 的圆角 chip：首格距面板左缘 tab_left、高 tab_height，
+        // 两格是 IDEA 2026.3 的圆角 chip：首格距面板左缘 tab_left、高 tab_height，
         // 第二格排在第一格右侧 tab_gap 处；右侧有 more/hide 动作。
         let tokens = crate::theme::header(cx);
         assert_eq!(
@@ -117,7 +117,7 @@ fn assert_line_hugs_the_band_bottom(window: &gpui_kit::Window) {
 fn a_single_panel_in_a_side_dock_draws_no_bottom_line(cx: &mut TestAppContext) {
     // 平台把 `drawBottomLine` 收成四条 OR（`ToolWindowHeader.paintComponent:342-353`）：
     // 右栏这一块既不是 BOTTOM、组里又只有一块内容，另两条 M4 还没有概念 ⇒ 一条都不成立。
-    // CLion 无损图同结论：带下沿连续多列零墨迹（PLAN §2.5「CLion 无损复核」那张表的
+    // IDEA 无损图同结论：带下沿连续多列零墨迹（PLAN §2.5「IDEA 无损复核」那张表的
     // "头部下沿有无描边"行）。关掉线只换掉最后一行的颜色，带高必须不动。
     let handle = open_in(cx, DockPlacement::Right, &[PanelName("targets")]);
     cx.update_window(handle, |_, window, cx| {
@@ -204,7 +204,7 @@ fn a_dropped_in_theme_moves_the_band_without_recompiling(cx: &mut TestAppContext
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("taller.json"),
-        r#"{"name":"CLion Islands","themes":[{"name":"CLion Islands Dark","mode":"dark",
+        r#"{"name":"IDEA Islands","themes":[{"name":"IDEA Islands Dark","mode":"dark",
              "ide":{"components":{"ToolWindow.Header.height":"64"}}}]}"#,
     )
     .unwrap();

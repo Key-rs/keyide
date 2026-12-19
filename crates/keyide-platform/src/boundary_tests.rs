@@ -18,7 +18,7 @@ const FORBIDDEN_API_TOKENS: &[&str] = &[
 ];
 
 const ECOSYSTEM_TERMS: &[&str] = &[
-    "clion",
+    "idea",
     "cmake",
     "gdb",
     "git",

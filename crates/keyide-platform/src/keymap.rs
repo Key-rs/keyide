@@ -633,12 +633,12 @@ mod tests {
         );
         service
             .register_scheme(
-                KeymapScheme::new("clion", "CLion")
+                KeymapScheme::new("idea", "IDEA")
                     .with_parent(DEFAULT_KEYMAP_SCHEME_ID)
                     .with_bindings([KeymapBinding::new("SaveAll", "ctrl-shift-s")]),
             )
             .unwrap();
-        service.set_active_scheme("clion").unwrap();
+        service.set_active_scheme("idea").unwrap();
         let bindings = service.effective_bindings();
         assert_eq!(
             bindings

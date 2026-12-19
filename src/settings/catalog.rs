@@ -1,7 +1,7 @@
-//! CLion 2026.3 设置分类目录（P7.1）：根列表装配、插件页合并与节点头构建助手。
+//! IDEA 2026.3 设置分类目录（P7.1）：根列表装配、插件页合并与节点头构建助手。
 //!
 //! 各区域数据拆在 `catalog_ide` / `catalog_build` / `catalog_language` /
-//! `catalog_tools`；标题/说明取自 CLion 2026.3 安装包注册与 `localization-zh`
+//! `catalog_tools`；标题/说明取自 IDEA 2026.3 安装包注册与 `localization-zh`
 //! 中文资源。截图口径的根列表把 `ai` 组显示为“MCP 服务器”，页内保留
 //! Air / MCP 服务器 / 技能三页。
 

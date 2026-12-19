@@ -306,7 +306,7 @@ def main():
                 lines += [f"  {x}" for x in r.problems]
 
     target = build(args.theme, providers, {})
-    our = load_keyide(Path(__file__).resolve().parents[1] / "src/theme/clion-islands-dark.json")
+    our = load_keyide(Path(__file__).resolve().parents[1] / "src/theme/idea-islands-dark.json")
 
     # keyide 的 alias/components 各自解到最终色值（照同一套两遍+链式规则）
     ours = {}

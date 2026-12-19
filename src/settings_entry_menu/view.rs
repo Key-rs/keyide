@@ -1,7 +1,7 @@
-//! 设置入口菜单渲染（P7.4）：CLion 2026.3 新 UI 列表弹窗的逐像素复刻。
+//! 设置入口菜单渲染（P7.4）：IDEA 2026.3 新 UI 列表弹窗的逐像素复刻。
 //!
 //! 尺寸/排版来自 IntelliJ `PopupListElementRenderer` / `PopupUtil` / `JBUI.CurrentTheme.Popup`
-//! 与 CLion 2026.3.1 `ManyIslandsDark.theme.json`：
+//! 与 IDEA 2026.3.1 `ManyIslandsDark.theme.json`：
 //! - 字体：中文环境回退 `Microsoft YaHei UI` 12px（`win.messagebox.font`，非 Inter 13px）；
 //! - 行高 `List.rowHeight = 24`；列表上下 `Popup.Body.*InsetNo* = 8`；
 //! - 选中条：左右内缩 `Popup.Selection.leftRightInset = 8`、圆角 `arc = 8`（直径→半径 4）；

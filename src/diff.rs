@@ -1,7 +1,7 @@
 //! 产品侧 Diff 内容来源（INF-P1.4b）：工作区文件与版本库修订。
 //!
 //! 通过平台 `DIFF_CONTENT_SOURCE_EP` 贡献，供 `Project::diff()` 的 `DiffService`
-//! 组合左侧（如 `HEAD`）与右侧（工作区）内容，生成 CLion 风格并排/统一差异视图。
+//! 组合左侧（如 `HEAD`）与右侧（工作区）内容，生成 IDEA 风格并排/统一差异视图。
 
 use std::path::Path;
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! INF-P1.4c 本地历史窗口契约/集成测试：CLion 风格布局令牌、历史/标签时间线、
+//! INF-P1.4c 本地历史窗口契约/集成测试：IDEA 风格布局令牌、历史/标签时间线、
 //! 差异预览、内容过滤、标签创建、确认还原与单实例复用。
 
 use std::path::{Path, PathBuf};
@@ -102,7 +102,7 @@ fn hex(hsla: Hsla) -> u32 {
 }
 
 #[gpui_kit::test]
-fn local_history_dialog_file_scope_renders_clion_layout_diff_preview_and_filters(
+fn local_history_dialog_file_scope_renders_idea_layout_diff_preview_and_filters(
     cx: &mut TestAppContext,
 ) {
     let (base, root, config) = temp_project("layout");
@@ -176,7 +176,7 @@ fn local_history_dialog_file_scope_renders_clion_layout_diff_preview_and_filters
         let ratio = f32::from(sidebar.size.width) / f32::from(root_bounds.size.width);
         assert!(
             (0.26..=0.34).contains(&ratio),
-            "CLion 历史对话左侧版本列表约占 30%，实测 {ratio}"
+            "IDEA 历史对话左侧版本列表约占 30%，实测 {ratio}"
         );
         assert!(
             (f32::from(window.find("local-history-toolbar").bounds().size.height) - 36.).abs()
@@ -311,7 +311,7 @@ fn local_history_dialog_file_scope_renders_clion_layout_diff_preview_and_filters
     .expect("检查空过滤态");
     set_filter(dialog, &view, "", cx);
 
-    // 精确锁 CLion 主题令牌。
+    // 精确锁 IDEA 主题令牌。
     cx.read(|cx| {
         let vcs = theme::vcs(cx);
         assert_eq!(hex(vcs.diff_header_bg), 0x212326);

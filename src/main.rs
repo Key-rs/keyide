@@ -74,7 +74,7 @@ fn main() {
     debug_log::startup();
     // 首个 CLI 参数作为初始文件夹；不传时由 app::launch 依次回退 env / 上次文件夹 / 当前目录。
     let cli_folder = std::env::args_os().nth(1).map(std::path::PathBuf::from);
-    // 竖条图标不再走组件的 Lucide 资产目录：它们是从 CLion 安装包逐字节提取的 SVG，
+    // 竖条图标不再走组件的 Lucide 资产目录：它们是从 IDEA 安装包逐字节提取的 SVG，
     // 由 `src/plugins/` 的四个内置单元直接 `include_bytes!` 内嵌（出处见
     // `tools/extract-platform-icons.py`）。组件默认资产只剩 workspace 状态条那枚
     // CircleAlert 还在用，直接喂 `gpui_kit::assets::Assets` 即可。

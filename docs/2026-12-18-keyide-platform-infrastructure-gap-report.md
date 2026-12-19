@@ -15,7 +15,7 @@
   - `SettingsStore` 是“一键一 JSON”的裸存储；没有 schema/version/migration/defaults/scope 合并/变更通知，工程设置目录按显示名清洗后生成，没有稳定 ProjectId/工程注册表。
   - 平台的数据模型（VFS/Document/ProjectModel/LanguageService/Run/Debug/VCS）大多只覆盖单工程最小闭环，缺少 watcher、文件操作、编码/换行、文档监听/版本/撤销协调、目录级索引、可插拔配置类型/执行器、断点服务等。
 
-- **建议优先级**：先把 P0 的 5 类“契约 + 数据主干 + 横切服务”补齐，再扩 P1 的功能框架；不要先补更多 CLion 视觉占位页或某个语言/工具细节。
+- **建议优先级**：先把 P0 的 5 类“契约 + 数据主干 + 横切服务”补齐，再扩 P1 的功能框架；不要先补更多 IDEA 视觉占位页或某个语言/工具细节。
 
 | 优先级 | 基础设施 | 现在不补的后果 |
 | --- | --- | --- |
@@ -46,7 +46,7 @@
 ### 1.2 产品侧已有的运行时与界面
 
 - 工作区：`Workspace`、`WorkspaceSession` 九个 Entity（editor/tree/language/import/run/debug/vcs/tests/terminal）、真实文件树、多标签编辑/保存、CMake 导入与 `compile_commands`、clangd/rust-analyzer 接入、Run 控制台、DAP GDB 调试、Git 状态/差异、测试命令运行、终端行模式。
-- 表现层：CLion 风格标题栏/竖条/停靠区/面板头、主题 JSON 令牌、动作注册表/菜单/命令面板、设置窗口（独立模态窗）与 `SETTINGS_PAGE_EP`。
+- 表现层：IDEA 风格标题栏/竖条/停靠区/面板头、主题 JSON 令牌、动作注册表/菜单/命令面板、设置窗口（独立模态窗）与 `SETTINGS_PAGE_EP`。
 - 测试：当前全量 **平台 151 + 根包 286 = 437 passed**，`fmt`/`clippy -D warnings`/`check` 全绿。
 
 ## 2. 缺口清单（按优先级）
@@ -68,7 +68,7 @@
 4. **去 GPUI 的插件契约**：动作贡献改为平台层命令描述 + 宿主回调（例如 `Command`/`ActionContext` + UI 宿主适配器），不让插件 API 直接持有 `Window`/`App`；UI 组件放平台 UI 层（未来 `keyide-ui` 或产品壳适配器）。保留现有外观与动作系统行为不变。
 5. **假产品/假插件验收**：一个第二个最小产品不改核心即可装配文件树/编辑/命令面板/设置页；假插件能贡献工程级 EP、工程服务、动作、设置页、后台任务、VCS/语言/Run 类型。
 
-**验收信号**：插件贡献不进入产品核心代码；`cargo test` 中 fake plugin/fake product 用例覆盖 project-scoped EP/services 与禁用状态；`src/` 中不再出现平台通用契约对 CLion/GPUI 的隐式依赖。
+**验收信号**：插件贡献不进入产品核心代码；`cargo test` 中 fake plugin/fake product 用例覆盖 project-scoped EP/services 与禁用状态；`src/` 中不再出现平台通用契约对 IDEA/GPUI 的隐式依赖。
 
 ### P0-2 配置/状态持久化 v2 与工程身份
 
@@ -152,7 +152,7 @@
 
 **现状证据**：ProjectModelSnapshot 为内存值，无持久化/增量编辑/多模块 API；ExternalSystem 只有一个 trait + detect/import 调用，导入流程（任务、进度、取消、状态、失败、重试、compile_commands 路径）由产品 `project_import.rs` 直接编排；SDK/工具链是松散字段；无构建目标/构建动作模型。
 
-**要补**：WorkspaceModel 持久化与模型变更事件；Module/ContentRoot/SourceRoot/Library/SDK 完整可编辑 API；SDK/Toolchain 注册表与探测（CLion 的编译器/调试器配置属于插件）；ExternalSystem 同步服务（同步状态机、任务组、进度/取消、缓存/脏检查、生成文件/排除目录、错误诊断、重导入触发）；构建目标列表/构建动作/运行配置关联；ProjectModel 与 VFS/Index/Project View 事件一致。
+**要补**：WorkspaceModel 持久化与模型变更事件；Module/ContentRoot/SourceRoot/Library/SDK 完整可编辑 API；SDK/Toolchain 注册表与探测（IDEA 的编译器/调试器配置属于插件）；ExternalSystem 同步服务（同步状态机、任务组、进度/取消、缓存/脏检查、生成文件/排除目录、错误诊断、重导入触发）；构建目标列表/构建动作/运行配置关联；ProjectModel 与 VFS/Index/Project View 事件一致。
 
 ### P1-3 Language / LSP 能力补齐
 
@@ -214,7 +214,7 @@
 - **先冻结接口再扩功能**：P0 的 `Service`/`ExtensionPoint`/`Document`/`Index`/`Task`/`Process` 契约一旦被多个插件依赖，改造成本会指数上升；建议每类接口配 fake 实现和契约测试。
 - **不要把 GPUI 类型带进平台插件 API**：UI 层走宿主适配器；平台 crate 继续以 `Send + Sync` 数据/服务/异步流为主，GPUI 只留在 UI 适配层。
 - **避免继续把产品运行态塞进 `/src` 全局**：`WorkspaceSession`/`KernelState`/多组 Global 目前适合单窗口，但每加一个功能就多一个特例；新能力优先定义平台服务接口，产品只做接线/视图。
-- **保留现有外观纪律**：P0/P1 是内部基础设施改造，不改 CLion 参考产品外观；每个切片继续用现有 437 项测试 + 外观截图/几何断言守护。
+- **保留现有外观纪律**：P0/P1 是内部基础设施改造，不改 IDEA 参考产品外观；每个切片继续用现有 437 项测试 + 外观截图/几何断言守护。
 - **先小闭环验收，不为拆而拆**：每个基础设施切片必须有一个真实消费者（现有面板、编辑器、语言服务、设置窗口或 fake plugin），避免做成未被使用的 API。
 
 ## 5. 证据索引

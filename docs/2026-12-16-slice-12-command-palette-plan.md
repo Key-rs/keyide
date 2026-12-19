@@ -18,7 +18,7 @@
 - 依赖库 `D:/Users/ASUS/ZCodeProject/gpui-kit` **一行都不许改**；库缺旋钮就停下报告，不许静默自绘、不许绕过。
 - 永不 `push`、永不 `--amend`、永不 rebase；每个任务一次本地提交，消息 `<type>(keyide): <中文摘要>（切片 12·N）`。
 - 所有 gpui 类型走 `gpui_kit::` 透传，零裸 `gpui::`；不许调用 `cx.clear_key_bindings()`。
-- 标题 / 动作名 / 键串一律带出处，零自创词；出处写在本机 CLion 安装的中文 bundle（`plugins/localization-zh/lib/localization-zh.jar`）或 `_ref/intellij-community` 克隆时，锚点格式与既有注释一致。
+- 标题 / 动作名 / 键串一律带出处，零自创词；出处写在本机 IDEA 安装的中文 bundle（`plugins/localization-zh/lib/localization-zh.jar`）或 `_ref/intellij-community` 克隆时，锚点格式与既有注释一致。
 - 注释纪律：默认不写注释；只在「为什么不是另一种写法」处写，且行号锚点必须自己开文件核到。
 - **锚点中性**：任何带 `:NNN` 锚点引用的文件（`src/action/*.rs`、`src/app.rs`、`src/workspace.rs`、`src/plugin/mod.rs`、`src/dock/mod.rs`），改完之后必须全仓 grep 锚点并逐条修正到新的真实行号（含跨文件引用，如 `catalog.rs:102` 指 `mod.rs:125-131`）。改完跑：`grep -rn "现居 :\|\.rs:[0-9]" src docs CONVENTIONS.md PLAN.md` 逐条核。
 - `_ref/intellij-community` 是 partial clone（`D:/Users/ASUS/ZCodeProject/_ref/`，仓库外）：禁止 `git grep`/`git log -S`/`git checkout`/`git sparse-checkout`/任何改动 index-HEAD-worktree 的操作；只准 `git ls-tree`（限定目录）定位 + `git show HEAD:<path>` 读取，不得往克隆里写。凡标 `gpui-0.3.0` 的锚点以 registry 副本为准：`D:/DevTools/rust/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gpui-0.3.0`。
@@ -61,23 +61,23 @@
 - 行式（`GotoActionListCellRenderer` `:710-810`）：图标 + `appendWithColoredMatches(name)` + `" " + shortcutText`（`STYLE_SMALLER | STYLE_BOLD`，颜色 = `groupFg`）+ 右侧组名 JLabel（`inactiveTextColor`）。快捷键串来自 `KeymapUtil.getPreferredShortcutText(...)`。
 - 高亮差形：`appendWithColoredMatches` `:947-973` **只对当前选中行**、且**只高亮第 1 次出现**。
 
-### 本机 CLion 中文 bundle（`plugins/localization-zh/lib/localization-zh.jar`，键名逐字）
+### 本机 IDEA 中文 bundle（`plugins/localization-zh/lib/localization-zh.jar`，键名逐字）
 
 - `messages/ActionsBundle.properties`：`action.GotoAction.text=查找操作(_F)…`、`action.GotoAction.description=通过名称快速导航到操作`、`action.ExportToHTML.text=将文件或选区导出到 HTML(_H)…`、`action.ExportToHTML.MainMenu.text=将文件或选区导出到 HTML(_H)…`。
 - `messages/LocalHistoryBundle.properties`：`group.LocalHistory.text=本地历史记录(_H)`。
-- `messages/CMakeCLionBundle.properties`：`action.CMake.CreateLists.text=创建 CMakeLists.txt`。
+- `messages/CMakeIDEABundle.properties`：`action.CMake.CreateLists.text=创建 CMakeLists.txt`。
 - 全 jar 无任何键的值是「本地历史记录(U)」——实测串与 bundle 助记符不一致，见裁定 R9。
 
 ### 平台 XML 里钉到的真实 id（切片 12·4 用）
 
 | 现 id | 真 id | 出处 |
 |---|---|---|
-| `unverified:新建(N)` | `NewElementMenu` | `intellij.clion.ide.core.jar::intellij.clion.ide.core.xml:48-51`：`<group id="NewElementMenu" class="com.intellij.ide.actions.NewActionGroup" popup="true"/>` + `<add-to-group group-id="FileOpenGroup" anchor="first"/>`；文本键 `group.NewElementMenu.text=新建(_N)` |
+| `unverified:新建(N)` | `NewElementMenu` | `intellij.idea.ide.core.jar::intellij.idea.ide.core.xml:48-51`：`<group id="NewElementMenu" class="com.intellij.ide.actions.NewActionGroup" popup="true"/>` + `<add-to-group group-id="FileOpenGroup" anchor="first"/>`；文本键 `group.NewElementMenu.text=新建(_N)` |
 | `unverified:创建 CMakeLists.txt` | `CMake.CreateLists` | `cmake.jar::META-INF/plugin.xml:682-684` 声明，`:358-379` 经 `CMake.GeneralProjectActionsGroup` → `CMake.FileMenu` 挂 `FileMenu`（`anchor=after relative-to-action=FileMainSettingsGroup`） |
-| `unverified:本地历史记录(U)` | `LocalHistory` | `CLionPlugin.xml:536-570`：`<group id="LocalHistory" popup="true">` :556，`LocalHistory.MainMenuGroup` :565-570 经 `<add-to-group group-id="FileMenu" relative-to-action="SaveAll" anchor="before"/>` :569 挂入 |
+| `unverified:本地历史记录(U)` | `LocalHistory` | `IDEAPlugin.xml:536-570`：`<group id="LocalHistory" popup="true">` :556，`LocalHistory.MainMenuGroup` :565-570 经 `<add-to-group group-id="FileMenu" relative-to-action="SaveAll" anchor="before"/>` :569 挂入 |
 | `unverified:将文件另存为模板(L)…` | `SaveFileAsTemplate` | `intellij.platform.lang.impl.jar::intellij.platform.lang.impl.actions.xml:27` 声明；`idea/LangActions.xml:70-72` `<reference ref="SaveFileAsTemplate">` add-to-group `FileMenu anchor=after relative-to-action=FileOtherSettingsGroup`。**该 action 无 `searchable="false"`** ⇒ 位集从 `MENU_ONLY` 改 `MENU_SEARCH` |
 | `unverified:整组待抄` | 无真 id | 10 个占位顶层组共用的**自有**占位行「（成员待抄）」，不是平台行 ⇒ 前缀保留，缺口照记 |
-| 2A 子项 | `ExportToHTML` | `intellij.platform.lang.impl.jar::intellij.platform.lang.impl.actions.xml:341`、`CLionPlugin.xml:4658-4660`（带 `<override-text place="MainMenu"/>`）；容器 `idea/PlatformActions.xml:423-433` `PrintExportGroup` = `<separator/>` + `FileExportGroup`(popup, 唯一子项 `ExportToHTML`) + `Print` |
+| 2A 子项 | `ExportToHTML` | `intellij.platform.lang.impl.jar::intellij.platform.lang.impl.actions.xml:341`、`IDEAPlugin.xml:4658-4660`（带 `<override-text place="MainMenu"/>`）；容器 `idea/PlatformActions.xml:423-433` `PrintExportGroup` = `<separator/>` + `FileExportGroup`(popup, 唯一子项 `ExportToHTML`) + `Print` |
 
 ### kit 侧（`crates/component/src/`，只读；已开文件核过）
 

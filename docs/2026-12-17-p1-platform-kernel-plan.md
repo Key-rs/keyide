@@ -6,7 +6,7 @@
 
 ## 1. 目标与验收
 
-把现有单二进制 CLion 参考外壳内里的「平台内核」拆出来：新增可被产品依赖的库 crate `keyide-platform`，提供 Application/Project 作用域、Service/Disposable、通用 Extension Point 与编译期插件描述符/加载、轻量 MessageBus、Settings/State 持久化、GPUI 后台 TaskService（取消/generation/进度/工程级 Readiness）；产品侧把插件（工具窗口）、动作、设置页注册接到新内核，并用假插件验证「不改核心即可贡献工具窗口、动作、设置页、后台任务」。
+把现有单二进制 IDEA 参考外壳内里的「平台内核」拆出来：新增可被产品依赖的库 crate `keyide-platform`，提供 Application/Project 作用域、Service/Disposable、通用 Extension Point 与编译期插件描述符/加载、轻量 MessageBus、Settings/State 持久化、GPUI 后台 TaskService（取消/generation/进度/工程级 Readiness）；产品侧把插件（工具窗口）、动作、设置页注册接到新内核，并用假插件验证「不改核心即可贡献工具窗口、动作、设置页、后台任务」。
 
 **验收**：
 
@@ -19,7 +19,7 @@
 
 ## 2. 边界与原则
 
-- 平台库 `crates/keyide-platform`（包名 `keyide-platform`，lib 名 `keyide_platform`）不得依赖产品 crate 的模块、CLion 资产、主题/图标。产品 crate `keyide` 依赖平台库，反向禁止。
+- 平台库 `crates/keyide-platform`（包名 `keyide-platform`，lib 名 `keyide_platform`）不得依赖产品 crate 的模块、IDEA 资产、主题/图标。产品 crate `keyide` 依赖平台库，反向禁止。
 - 平台库只依赖现有 `gpui-kit`（任务/执行器需要）与已获批的 `serde`/`serde_json`；不新增第三方依赖（不引 tokio/rayon/wasmtime）。
 - 插件公开契约不暴露 `App`/`Window`/GPUI `Entity`/渲染组件：本轮 `Plugin`/`PluginHost`/EP 均为纯数据与窄接口；产品侧动作回调（`&mut Window, &mut App`）只存在产品层 EP 值里，平台内核不知道。
 - 状态只在前台（GPUI 主线程）；后台任务只收 `Send` 数据/快照并返回数据；不照搬 IntelliJ EDT/读写锁。

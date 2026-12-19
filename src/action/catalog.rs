@@ -55,7 +55,7 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
     // （12·4 重判 `SaveFileAsTemplate` 的口径见 `MENU_ONLY` 的文档注释），其余用 `MENU_SEARCH`。
     let stubs: &[(&str, &str, &[Place])] = &[
         // —— File / FileOpenGroup（非 popup 组，摊平进文件菜单）
-        // 12·4 钉：`intellij.clion.ide.core.jar::intellij.clion.ide.core.xml:48-51`——
+        // 12·4 钉：`intellij.idea.ide.core.jar::intellij.idea.ide.core.xml:48-51`——
         // `<group id="NewElementMenu" class="com.intellij.ide.actions.NewActionGroup"
         // popup="true"/>` + `<add-to-group group-id="FileOpenGroup" anchor="first"/>`；
         // 文本键 `group.NewElementMenu.text=新建(_N)`（`_N` 按本仓库惯例写作 `(N)`）。
@@ -72,19 +72,19 @@ pub fn entries() -> Vec<(ActionId, Entry)> {
         // —— File / FileMainSettingsGroup（非 popup 组）
         ("ShowSettings", "设置(I)…", MENU_SEARCH),
         ("ShowPlugins", "插件…", MENU_SEARCH),
-        // —— File / 其余行（三行的 id 都不在描述符的 `FileMenu` 直接子项里，是 CLion 侧
+        // —— File / 其余行（三行的 id 都不在描述符的 `FileMenu` 直接子项里，是 IDEA 侧
         // 别处 add-to-group 挂进来的；12·4 已逐行钉出真 id，出处见各自行内注释）
         // 12·4 钉：`cmake.jar::META-INF/plugin.xml:682-684` 声明，`:358-379` 经
         // `CMake.GeneralProjectActionsGroup` → `CMake.FileMenu` 挂 `FileMenu`
         // （`anchor="after" relative-to-action="FileMainSettingsGroup"`）。
         ("CMake.CreateLists", "创建 CMakeLists.txt", MENU_SEARCH),
         ("FilePropertiesGroup", "文件属性", MENU_SEARCH),
-        // 12·4 钉：`CLionPlugin.xml:536-570`——组本体 `:556`（`popup="true"`），
+        // 12·4 钉：`IDEAPlugin.xml:536-570`——组本体 `:556`（`popup="true"`），
         // `LocalHistory.MainMenuGroup` `:565-570` 经 `<add-to-group group-id="FileMenu"
         // relative-to-action="SaveAll" anchor="before"/>`（`:569`）挂入。标题沿用 spec §8.1
         // 实测串「本地历史记录(U)」；bundle 键 `group.LocalHistory.text=本地历史记录(_H)`
         // 与实测不符，取实测（裁定 R9）。INF-P1.4c 已升为 Live：保持文件菜单行位不变，
-        // 点击直接打开 CLion 风格本地历史窗口（活动文件历史 / 工程最近更改）。
+        // 点击直接打开 IDEA 风格本地历史窗口（活动文件历史 / 工程最近更改）。
         ("LocalHistory", "本地历史记录(U)", MENU_SEARCH),
         ("SaveAll", "全部保存(S)", MENU_SEARCH),
         ("Synchronize", "从磁盘全部重新加载", MENU_SEARCH),
@@ -319,7 +319,7 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
                 ],
             )),
             // 这里三条、`Print` 之后一条，共四条分隔线是照 spec:148 的实测串补的（该串共 10 条
-            // `|` / 11 段）：描述符的 `FileMenu` 里只有 6 条，差额是 CLion 侧 add-to-group 自带的线。
+            // `|` / 11 段）：描述符的 `FileMenu` 里只有 6 条，差额是 IDEA 侧 add-to-group 自带的线。
             Member::Separator,
             Member::Action(id("CMake.CreateLists")),
             Member::Separator,
@@ -789,7 +789,7 @@ mod tests {
             "文件菜单的可见行数就该是 spec §8.1 的 20 行，少一行即红"
         );
         // 分隔线取**界面实测**的 10 条（spec:148 那条串里 10 个 `|`、11 段），
-        // 描述符的 `FileMenu` 直接子项只有 6 条——差的 4 条由 CLion 侧 add-to-group 带进来，
+        // 描述符的 `FileMenu` 直接子项只有 6 条——差的 4 条由 IDEA 侧 add-to-group 带进来，
         // 位置在实测串里已经是观测值，故本表照画面钉，不照描述符钉。
         assert_eq!(
             visible_rows.len() - visible,

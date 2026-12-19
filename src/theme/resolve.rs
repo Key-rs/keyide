@@ -29,7 +29,7 @@ pub struct Stripe {
     pub separator_box_height: Pixels,
     /// 选中块的正方形边长。gpui-kit 的 `ghost + selected` 是铺满整格，这块要靠它改形状。
     pub highlight_size: Pixels,
-    /// 选中块在格内的左上偏移。横向 CLion 留 5/6，纵向 5/5，取的是同一份 `leftStripeIcon.padding`。
+    /// 选中块在格内的左上偏移。横向 IDEA 留 5/6，纵向 5/5，取的是同一份 `leftStripeIcon.padding`。
     pub highlight_inset: Pixels,
     /// 选中块的圆角**半径**。IntelliJ 的 `stripeButtonArc = 12` 是当直径用的，进表前先除二。
     pub highlight_radius: Pixels,
@@ -550,7 +550,7 @@ impl Settings {
     ];
 }
 
-/// 工具窗拖拽预览令牌（CLion `ToolWindow.DragAndDrop` / `ToolWindow.Button.DragAndDrop` / `ToolTip`）。
+/// 工具窗拖拽预览令牌（IDEA `ToolWindow.DragAndDrop` / `ToolWindow.Button.DragAndDrop` / `ToolTip`）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct DragPreview {
     /// 目标区域高亮：`ToolWindow.DragAndDrop.areaBackground` #366ACF4D。

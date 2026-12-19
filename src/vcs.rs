@@ -357,7 +357,7 @@ impl VcsRuntime {
         self._status_task = Some(handle);
     }
 
-    /// 切换某个变更是否包含在本次提交中（CLion 变更树复选框）。
+    /// 切换某个变更是否包含在本次提交中（IDEA 变更树复选框）。
     #[allow(dead_code)] // 交互式切换入口，Commit 面板当前用 set_included；测试覆盖两者
     pub fn toggle_included(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<bool> {
         let next = self.change_lists.toggle_included(path)?;
@@ -373,7 +373,7 @@ impl VcsRuntime {
         changed
     }
 
-    #[allow(dead_code)] // 全局批量包含入口，CLion 当前按变更列表根复选框逐列表切换；测试覆盖
+    #[allow(dead_code)] // 全局批量包含入口，IDEA 当前按变更列表根复选框逐列表切换；测试覆盖
     pub fn set_all_included(&mut self, included: bool, cx: &mut Context<Self>) -> usize {
         let changed = self.change_lists.set_all_included(included);
         if changed > 0 {
@@ -534,7 +534,7 @@ impl VcsRuntime {
         self.start_commit(message, false, cx)
     }
 
-    /// 提交后立即推送（CLion 提交面板的「提交并推送…」）。
+    /// 提交后立即推送（IDEA 提交面板的「提交并推送…」）。
     pub fn commit_and_push(&mut self, message: String, cx: &mut Context<Self>) -> bool {
         self.start_commit(message, true, cx)
     }

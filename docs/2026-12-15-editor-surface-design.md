@@ -6,7 +6,7 @@
 
 把中心编辑区从占位面板换成与无损参考图逐区域对得上的表面：**编辑区标签条、行号 gutter、代码文本、光标行高亮**四块。
 
-参考图：`programs/keyide/.scratch/clion-lossless-2026-12-15.png`（1384×992，失焦态被动抓图，`tools/grab_window.py` PrintWindow）。
+参考图：`programs/keyide/.scratch/idea-lossless-2026-12-15.png`（1384×992，失焦态被动抓图，`tools/grab_window.py` PrintWindow）。
 
 验收四门：
 
@@ -40,7 +40,7 @@
 
 ### 2.2 更正记录
 
-- 取证第三轮的探针窗口开在 x497..510，漏在行号数字（实际 x504..523）左边，得出"参考图没有行号"的错结论；第四轮裁图放大证实**行号在**。"CLion 默认 vs 参考图"的 A/B 分叉因此不成立：参考图就是行号开着的 CLion，与用户日常一致。
+- 取证第三轮的探针窗口开在 x497..510，漏在行号数字（实际 x504..523）左边，得出"参考图没有行号"的错结论；第四轮裁图放大证实**行号在**。"IDEA 默认 vs 参考图"的 A/B 分叉因此不成立：参考图就是行号开着的 IDEA，与用户日常一致。
 - 左缘棕块 `#291F1C`（x440..491，y≈326..351）是项目树选中节点（workspace.rs），不在编辑区。
 - `.scratch/theme-table/` 真值表没有 "Editor" 区域、只有 `EditorTabs`；`#1F2024` 在 palette / ui / ManyIslandsDark 均无键 ⇒ 光标行色只能走测量-only 令牌。
 
@@ -54,7 +54,7 @@
 - **编辑区内容**：用 gpui-kit `Editor` + `EditorState`（`gpui_kit::component::input`）。行号开（`EditorState::line_number(true)`），gutter 几何按实测调（宽 63、分隔线、行号色、行距 22），mono 字体取 `cx.theme().mono_font_family` / `mono_font_size`；参照 `gpui-kit/examples/editor/src/main.rs`。改动只落 keyide 侧，不动库。
 - **编辑区标签条**：自绘圆角 chip div，**不用** gpui-kit `TabBar`——库的标签形态对不上实测的"浮起 chip + 1px 描边 + 上下留白"。选型 1 选 B（优先库组件）在内容区成立，在标签条不成立，自绘理由登记在此。
 - **面板落点**：新增 `src/dock/editor.rs` 提供 `editor_factory`；`dock::panels::editor_contribution` 的 factory 从 `placeholder_factory` 换成它。名字 `editor`、plugin `core`、order 0 不变，`plugins/mod.rs` 的 `("editor","core")` 归属断言不动。
-- **令牌落点**：`src/theme/resolve.rs` 新增 `Editor` 结构挂到 `Parts`；`src/theme/clion-islands-dark.json` 的 `ide.components` 加一档：平台键（`EditorTabs.*`）+ 测量-only 键（`keyide.editor.*`）；`loader` / `schema` 与已消费键守卫列表同步。
+- **令牌落点**：`src/theme/resolve.rs` 新增 `Editor` 结构挂到 `Parts`；`src/theme/idea-islands-dark.json` 的 `ide.components` 加一档：平台键（`EditorTabs.*`）+ 测量-only 键（`keyide.editor.*`）；`loader` / `schema` 与已消费键守卫列表同步。
 
 ## 4. 令牌清单
 
@@ -102,7 +102,7 @@
 | D4 | 标签 chip 不做焦点两态，固定 inactive 集 |
 | D5 | code-vision 提示行不画 |
 | D6 | `underlineHeight` / `underlineArc` / `tabInsets` / `unselectedAlpha` 不实现（缺口 15 precedent） |
-| D7 | mono 字族可能与 CLion 的 JetBrains Mono 不同 ⇒ 字形级不进门槛，门槛比表面几何与颜色 |
+| D7 | mono 字族可能与 IDEA 的 JetBrains Mono 不同 ⇒ 字形级不进门槛，门槛比表面几何与颜色 |
 | D8 | 光标行行号色 `#9A9FA7` 置信度低 |
 
 ## 7. 测试与验收

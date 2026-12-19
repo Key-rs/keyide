@@ -1,5 +1,5 @@
 //! 工具窗口拖拽：竖条图标/header 拖动，落到竖条或面板两半决定 anchor、主组/split 组与顺序。
-//! 预览完全照 CLion `ToolWindowDragHelper` / `AbstractDroppableStripe`：
+//! 预览完全照 IDEA `ToolWindowDragHelper` / `AbstractDroppableStripe`：
 //! 目标区域半透明蓝填充、竖条 24×1 蓝色分隔线 + 30×30 虚线占位块、图标缩略图与 HelpTooltip。
 
 use std::cell::RefCell;
@@ -158,7 +158,7 @@ fn rail_drop_target_with(
     }
 }
 
-/// 落在工具窗面板上：按 CLion `ToolWindowDropArea` 的两半判定主组 / split 组。
+/// 落在工具窗面板上：按 IDEA `ToolWindowDropArea` 的两半判定主组 / split 组。
 pub fn pane_drop_target(
     cx: &App,
     anchor: DockPlacement,

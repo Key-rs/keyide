@@ -79,7 +79,7 @@ fn pane_drop_halves_follow_split_axis(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn drop_labels_match_clion_move_targets() {
+fn drop_labels_match_idea_move_targets() {
     let label = |anchor, is_split| {
         drop_label(DropTarget {
             anchor,

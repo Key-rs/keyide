@@ -14,7 +14,7 @@
 
 **验收**：
 - 打开真实 Rust 与 C++ 文件：无服务器时仍有 Tree-sitter 高亮（关键字/类型/函数/字符串/注释/数字等）、可折叠、Structure 面板显示符号大纲。
-- 配置 rust-analyzer（本机 PATH 已有）与 clangd（本机 CLion 自带，放 PATH 或设置覆盖）后：initialize 成功、`publishDiagnostics` 显示诊断、补全菜单出现候选、F12/点击跳转定义可用（跨文件打开目标文件并定位）。
+- 配置 rust-analyzer（本机 PATH 已有）与 clangd（本机 IDEA 自带，放 PATH 或设置覆盖）后：initialize 成功、`publishDiagnostics` 显示诊断、补全菜单出现候选、F12/点击跳转定义可用（跨文件打开目标文件并定位）。
 - 移除/改坏服务器命令：状态为 Failed/Unavailable，编辑器与语法高亮照常，通知提示一次，不 panic。
 - 模型层单测 + 无头用例 + 实机抓图；`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿。
 
@@ -28,7 +28,7 @@
 - **LSP 客户端**：`crates/keyide-platform/src/language/lsp/`；`lsp-types = 0.97.0` 仅作私有实现依赖（与 gpui-kit 同版本），转换层负责 `lsp_types` ↔ 中性类型；JSON-RPC framing 自实现（Content-Length + `\r\n\r\n`）；stdin/stdout/stderr 阻塞 IO 全部跑在 GPUI `BackgroundExecutor::dedicated()` 上（遵守 D-P3，不建线程池/不引 tokio/rayon）；标准输出 reader 把消息投递给 `LspClient` 状态机并唤醒 `futures::channel::oneshot` 等待者，事件（诊断/状态/日志）经 `futures::channel::mpsc::unbounded` 暴露为 `LanguageEventStream`；请求 Future 被 drop 时回发 `$/cancelRequest`。
 - **生命周期**：每个（工程，语言）一个服务器会话；启动即 `initialize`（`ReadinessKind::Indexing` guard 到初始化完成/失败）；`initialized` 后补发已缓存文档的 `didOpen`；文档变更发 full `didChange`；服务器缺失（spawn 失败）或崩溃（stdout EOF/exit）→ `LanguageState::Failed(reason)`，保留诊断缓存/日志，挂起请求失败但 UI 不 panic；下一次需要该语言时允许重启。`shutdown()` 发 `shutdown` + `exit` 并等待/terminate；Drop 取消 dedicated 任务并 kill 子进程。
 - **产品接线**：`src/language/`：`LanguageRuntime`（GPUI Global/Entity，持有 `LanguageRegistry`、每语言 `LspSession`、事件消费任务、失败记忆）；`highlighter.rs`（平台快照→`InputHighlighter`）；`providers.rs`（Jupyter 无关：gpui-kit `CompletionProvider`/`HoverProvider`/`DefinitionProvider`/`CodeActionProvider` 适配中性服务，UTF-16 ↔ byte 偏移换算）；`dock/structure.rs`（Structure 面板读活动标签大纲，点击跳到对应字节）；`EditorSession` 为每个标签配置语言/高亮/折叠/LSP provider + show_document 跨文件跳转，诊断事件写回 `EditorState::diagnostics_mut()`；`keymap` 增 `F12` → `GoToDefinition`；语言服务器启动失败用 `Notification::warning` 提示一次。
-- **验证**：平台单测（语言注册表/EP、语法高亮/折叠/大纲、LSP framing、JSON-RPC 路由与生命周期、lsp_types↔中性转换、fake `LanguageService`）；产品无头测试（高亮器探针、大纲面板、LSP 事件写诊断/降级、跨文件跳转）；实机用 rust-analyzer 与 CLion 自带 clangd 验证诊断/补全/跳转并抓图。
+- **验证**：平台单测（语言注册表/EP、语法高亮/折叠/大纲、LSP framing、JSON-RPC 路由与生命周期、lsp_types↔中性转换、fake `LanguageService`）；产品无头测试（高亮器探针、大纲面板、LSP 事件写诊断/降级、跨文件跳转）；实机用 rust-analyzer 与 IDEA 自带 clangd 验证诊断/补全/跳转并抓图。
 
 ## 3. 子切片
 

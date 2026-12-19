@@ -1,9 +1,9 @@
-//! 边缘竖条：CLion 的工具窗口按钮条（主题里叫 stripe）。
+//! 边缘竖条：IDEA 的工具窗口按钮条（主题里叫 stripe）。
 //!
-//! gpui-kit 没有这个部件——`Sidebar` 是"整条侧栏收成图标宽"的应用导航，而 CLion 的竖条
+//! gpui-kit 没有这个部件——`Sidebar` 是"整条侧栏收成图标宽"的应用导航，而 IDEA 的竖条
 //! 永远在，收起的是它旁边那块工具窗口，归 `DockArea` 管（PLAN §2.2）。尺寸与配色全部取自
 //! `theme::stripe`，点击一律发 [`FocusToolWindow`]，与快捷键共用同一个处理函数。
-//! 格子内容读**注册表** `plugin::Registry::rail`，不是"当前打开了哪些面板"——CLion 下组摆了 7 枚
+//! 格子内容读**注册表** `plugin::Registry::rail`，不是"当前打开了哪些面板"——IDEA 下组摆了 7 枚
 //! 按钮，底下同时打开的工具窗口并没有 7 块。
 //!
 //! 竖条**只有左右两条**，不是一条独立横条：底部工具窗口主组的按钮排在左竖条末端，
@@ -276,7 +276,7 @@ fn section(
 /// `custom` 变体的 normal/hover/pressed 三档底色默认全是透明，形状才轮得到我们说话。
 ///
 /// 图标落点靠内缩 padding 对齐：内容盒就是那块 30×30，`Button` 把图标在内容盒居中，
-/// 于是字形中心落在格内 (20, 20)，与 CLion 实测的 x10..29 一致。
+/// 于是字形中心落在格内 (20, 20)，与 IDEA 实测的 x10..29 一致。
 fn cell(
     name: PanelName,
     rail: &Stripe,
@@ -285,7 +285,7 @@ fn cell(
     cx: &App,
 ) -> Option<impl IntoElement> {
     let contribution = Registry::global(cx).find(name)?;
-    // 图标是 CLion 安装包里逐字节提出的 SVG（出处见各插件单元的 `icon` 字段）。GPUI 只取
+    // 图标是 IDEA 安装包里逐字节提出的 SVG（出处见各插件单元的 `icon` 字段）。GPUI 只取
     // alpha 掩模再按 text_color 单色染——竖条字形正好是单色资产，染色即原效果；
     // 前景色仍走按钮的 foreground/text_color，selected 与 hover 不变。
     let icon = Icon::default().data(contribution.icon?);

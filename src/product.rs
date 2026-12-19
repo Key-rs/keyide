@@ -1,7 +1,7 @@
 //! 产品边界（P5.5）：产品描述符（id/显示名/Home 标题/logo/内置插件表）与标题栏品牌注入。
 //!
-//! 默认产品是 CLion 参考产品，logo 字节、Home 标题与插件表保持原样；第二产品 `minimal`
-//! 只带自己的独立插件单元（真实项目树 + 通知面板），不装载 CLion/CMake 专属单元。
+//! 默认产品是 IDEA 参考产品，logo 字节、Home 标题与插件表保持原样；第二产品 `minimal`
+//! 只带自己的独立插件单元（真实项目树 + 通知面板），不装载 IDEA/CMake 专属单元。
 //! 启动时由 `app::bootstrap` 按活动产品选择插件表，并把描述符放进 GPUI `Global` 供标题栏读取。
 
 use gpui_kit::{App, Global};
@@ -23,15 +23,15 @@ pub struct ProductProfile {
 /// 最小产品自绘 logo：非 JetBrains 资产，蓝色圆角方块 + 白色折线（`product.rs` 内联 SVG）。
 pub const MINIMAL_LOGO: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="3" fill="#2F6FED"/><path d="M4.5 11.5V4.5l7 7v-7" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
-/// 最小产品独立插件表：不加载 platform/cmake/git/terminal/vcs-github 等 CLion 专属单元。
+/// 最小产品独立插件表：不加载 platform/cmake/git/terminal/vcs-github 等 IDEA 专属单元。
 pub const MINIMAL_PLUGINS: &[&dyn Plugin] = &[&MinimalPlugin];
 
-/// 默认 CLion 参考产品：logo、Home 标题与内置插件表与 P1–P4 完全一致。
-pub const CLION: ProductProfile = ProductProfile {
-    id: "clion",
-    display_name: "CLion",
+/// 默认 IDEA 参考产品：logo、Home 标题与内置插件表与 P1–P4 完全一致。
+pub const IDEA: ProductProfile = ProductProfile {
+    id: "idea",
+    display_name: "IDEA",
     home_title: "IntelliJ IDEA Home",
-    logo: include_bytes!("assets/icons/clion_16.svg"),
+    logo: include_bytes!("assets/icons/idea_16.svg"),
     plugins: plugins::BUILTIN_PLUGINS,
 };
 
@@ -47,14 +47,14 @@ pub const MINIMAL: ProductProfile = ProductProfile {
 /// 按 id 查产品描述符（测试与显式装配用）。
 pub fn by_id(id: &str) -> Option<&'static ProductProfile> {
     match id.trim().to_ascii_lowercase().as_str() {
-        "clion" => Some(&CLION),
+        "idea" => Some(&IDEA),
         "minimal" => Some(&MINIMAL),
         _ => None,
     }
 }
 
 impl ProductProfile {
-    /// 产品工作台配置（UIF-3）：CLion/minimal 复用同一 `Workbench` 框架，只提供自己的
+    /// 产品工作台配置（UIF-3）：IDEA/minimal 复用同一 `Workbench` 框架，只提供自己的
     /// 品牌/标题/logo 与面板工厂 key 子集。
     pub fn workbench_config(&self) -> keyide_ui::workbench::WorkbenchConfig {
         let mut config =
@@ -75,7 +75,7 @@ impl ProductProfile {
         config
     }
 
-    /// 产品欢迎屏 provider（UIF-6）：CLion/minimal 各自贡献品牌标题、动作与 onboarding 步骤，
+    /// 产品欢迎屏 provider（UIF-6）：IDEA/minimal 各自贡献品牌标题、动作与 onboarding 步骤，
     /// 由 `keyide.welcomeScreen` EP 进入通用 `WelcomeScreenManager`。
     pub fn welcome_provider(
         &self,
@@ -148,12 +148,12 @@ impl ProductProfile {
     }
 }
 
-/// 当前启动产品：环境变量 `KEYIDE_PRODUCT=minimal` 选第二产品，否则默认 CLion。
+/// 当前启动产品：环境变量 `KEYIDE_PRODUCT=minimal` 选第二产品，否则默认 IDEA。
 pub fn active() -> &'static ProductProfile {
     std::env::var("KEYIDE_PRODUCT")
         .ok()
         .and_then(|value| by_id(&value))
-        .unwrap_or(&CLION)
+        .unwrap_or(&IDEA)
 }
 
 /// 已安装产品的 GPUI `Global`。标题栏品牌只从这里读，不在控件里硬编码产品名/logo。
@@ -167,11 +167,11 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     cx.set_global(ProductState { profile });
 }
 
-/// 当前窗口所属产品；未装配时退回默认 CLion 描述符，保证测试/孤立渲染不崩。
+/// 当前窗口所属产品；未装配时退回默认 IDEA 描述符，保证测试/孤立渲染不崩。
 pub fn current(cx: &App) -> &'static ProductProfile {
     cx.try_global::<ProductState>()
         .map(|state| state.profile)
-        .unwrap_or(&CLION)
+        .unwrap_or(&IDEA)
 }
 
 #[cfg(test)]
@@ -196,11 +196,11 @@ mod tests {
 
     #[test]
     fn product_workbench_configs_are_valid_and_minimal_uses_subset_of_factories() {
-        let clion = CLION.workbench_config();
-        assert!(clion.validate().is_ok());
-        assert_eq!(clion.product_id, "clion");
-        assert!(clion.panel_factory_keys.contains(&"terminal".to_string()));
-        assert!(clion.panel_factory_keys.contains(&"editor".to_string()));
+        let idea = IDEA.workbench_config();
+        assert!(idea.validate().is_ok());
+        assert_eq!(idea.product_id, "idea");
+        assert!(idea.panel_factory_keys.contains(&"terminal".to_string()));
+        assert!(idea.panel_factory_keys.contains(&"editor".to_string()));
         let minimal = MINIMAL.workbench_config();
         assert!(minimal.validate().is_ok());
         assert_eq!(minimal.product_id, "minimal");
@@ -213,32 +213,32 @@ mod tests {
             ]
         );
         assert!(!minimal.panel_factory_keys.contains(&"terminal".to_string()));
-        let clion_workbench =
-            keyide_ui::workbench::Workbench::new(clion.clone()).expect("CLion 工作台");
+        let idea_workbench =
+            keyide_ui::workbench::Workbench::new(idea.clone()).expect("IDEA 工作台");
         let minimal_workbench =
             keyide_ui::workbench::Workbench::new(minimal.clone()).expect("minimal 工作台");
-        assert_eq!(clion_workbench.config().product_id, "clion");
+        assert_eq!(idea_workbench.config().product_id, "idea");
         assert_eq!(minimal_workbench.config().product_id, "minimal");
-        let _ = clion_workbench.open_frame("CLion", None);
+        let _ = idea_workbench.open_frame("IDEA", None);
         let _ = minimal_workbench.open_frame("Minimal", None);
     }
 
     #[test]
     fn product_welcome_provider_and_notification_groups_are_product_specific_and_valid() {
-        let clion_welcome = CLION.welcome_provider();
+        let idea_welcome = IDEA.welcome_provider();
         let minimal_welcome = MINIMAL.welcome_provider();
-        assert!(clion_welcome.validate().is_ok());
+        assert!(idea_welcome.validate().is_ok());
         assert!(minimal_welcome.validate().is_ok());
-        assert_eq!(clion_welcome.id, "clion.welcome");
+        assert_eq!(idea_welcome.id, "idea.welcome");
         assert_eq!(minimal_welcome.id, "minimal.welcome");
-        assert_ne!(clion_welcome.display_name, minimal_welcome.display_name);
-        assert!(clion_welcome.priority > minimal_welcome.priority);
-        assert_eq!(clion_welcome.actions.len(), 2);
-        assert!(clion_welcome.actions.iter().any(|action| action.primary));
-        assert_eq!(clion_welcome.onboarding_steps.len(), 3);
+        assert_ne!(idea_welcome.display_name, minimal_welcome.display_name);
+        assert!(idea_welcome.priority > minimal_welcome.priority);
+        assert_eq!(idea_welcome.actions.len(), 2);
+        assert!(idea_welcome.actions.iter().any(|action| action.primary));
+        assert_eq!(idea_welcome.onboarding_steps.len(), 3);
         assert_eq!(minimal_welcome.onboarding_steps.len(), 3);
         assert!(
-            clion_welcome
+            idea_welcome
                 .onboarding_steps
                 .iter()
                 .all(|step| step.command.is_some())
@@ -248,20 +248,20 @@ mod tests {
         let mut manager = keyide_ui::welcome::WelcomeScreenManager::new();
         assert!(
             manager
-                .register_descriptor(clion_welcome.clone())
+                .register_descriptor(idea_welcome.clone())
                 .expect("注册产品欢迎屏")
         );
         let context =
-            keyide_ui::welcome::WelcomeContext::new(CLION.id, CLION.display_name, CLION.home_title)
+            keyide_ui::welcome::WelcomeContext::new(IDEA.id, IDEA.display_name, IDEA.home_title)
                 .with_recent_projects(["demo"]);
         let screen = manager.open(&context).expect("打开产品欢迎屏");
         assert!(screen.is_open());
         assert!(screen.is_non_modal());
-        assert_eq!(screen.title, CLION.home_title);
+        assert_eq!(screen.title, IDEA.home_title);
         assert_eq!(screen.total_steps(), 3);
-        assert_eq!(screen.factory_key.as_deref(), Some("clion.welcome"));
+        assert_eq!(screen.factory_key.as_deref(), Some("idea.welcome"));
 
-        for group in CLION
+        for group in IDEA
             .notification_groups()
             .into_iter()
             .chain(MINIMAL.notification_groups())
@@ -272,32 +272,32 @@ mod tests {
     }
 
     #[test]
-    fn default_product_is_the_clion_reference_and_keeps_its_brand_assets_unchanged() {
-        assert_eq!(CLION.id, "clion");
-        assert_eq!(CLION.display_name, "CLion");
-        assert_eq!(CLION.home_title, "IntelliJ IDEA Home");
-        assert_eq!(CLION.logo, include_bytes!("assets/icons/clion_16.svg"));
+    fn default_product_is_the_idea_reference_and_keeps_its_brand_assets_unchanged() {
+        assert_eq!(IDEA.id, "idea");
+        assert_eq!(IDEA.display_name, "IDEA");
+        assert_eq!(IDEA.home_title, "IntelliJ IDEA Home");
+        assert_eq!(IDEA.logo, include_bytes!("assets/icons/idea_16.svg"));
         assert_eq!(
-            plugin_ids(&CLION),
+            plugin_ids(&IDEA),
             plugin_ids(&ProductProfile {
                 plugins: crate::plugins::BUILTIN_PLUGINS,
-                ..CLION
+                ..IDEA
             })
         );
         assert_eq!(
-            plugin_ids(&CLION),
+            plugin_ids(&IDEA),
             ["platform", "vcs-github", "terminal", "cmake", "git"]
         );
-        assert_eq!(by_id("clion").map(|profile| profile.id), Some("clion"));
+        assert_eq!(by_id("idea").map(|profile| profile.id), Some("idea"));
         assert_eq!(by_id("unknown").map(|profile| profile.id), None);
     }
 
     #[test]
     fn minimal_product_has_its_own_inline_logo_and_independent_plugin_table() {
         assert_eq!(MINIMAL.id, "minimal");
-        assert_ne!(MINIMAL.display_name, CLION.display_name);
-        assert_ne!(MINIMAL.home_title, CLION.home_title);
-        assert_ne!(MINIMAL.logo, CLION.logo);
+        assert_ne!(MINIMAL.display_name, IDEA.display_name);
+        assert_ne!(MINIMAL.home_title, IDEA.home_title);
+        assert_ne!(MINIMAL.logo, IDEA.logo);
         let logo = std::str::from_utf8(MINIMAL.logo).expect("内联 logo 是 UTF-8 SVG");
         assert!(logo.starts_with("<svg"));
         assert!(logo.contains("</svg>"));
@@ -317,14 +317,14 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn product_state_global_defaults_to_clion_and_reads_installed_profile(cx: &mut TestAppContext) {
+    fn product_state_global_defaults_to_idea_and_reads_installed_profile(cx: &mut TestAppContext) {
         cx.update(|cx| {
-            assert_eq!(current(cx).id, "clion");
+            assert_eq!(current(cx).id, "idea");
             install(cx, &MINIMAL);
             assert_eq!(current(cx).id, "minimal");
             assert_eq!(current(cx).home_title, "Keyide Minimal Home");
-            install(cx, &CLION);
-            assert_eq!(current(cx).id, "clion");
+            install(cx, &IDEA);
+            assert_eq!(current(cx).id, "idea");
         });
     }
 
@@ -350,7 +350,7 @@ mod tests {
     fn minimal_product_assembles_only_minimal_panels_and_keeps_the_default_registry(
         cx: &mut TestAppContext,
     ) {
-        // 默认参考产品仍是完整 13 块面板（含 CLion/CMake 专属单元与核心编辑区）。
+        // 默认参考产品仍是完整 13 块面板（含 IDEA/CMake 专属单元与核心编辑区）。
         let default_names = crate::plugins::full_registry()
             .tool_windows()
             .iter()
@@ -405,7 +405,7 @@ mod tests {
                 registry.anchor_of(PanelName("notifications")),
                 Some(DockPlacement::Right)
             );
-            // 命令面板与设置入口仍由产品核心共享提供，不依赖 CLion 单元。
+            // 命令面板与设置入口仍由产品核心共享提供，不依赖 IDEA 单元。
             let show_settings = crate::action::present(
                 crate::action::ActionId::new("ShowSettings"),
                 crate::action::Place::ActionSearch,
@@ -417,8 +417,8 @@ mod tests {
                 !crate::action::tree::tree(crate::action::Place::ActionSearch, cx).is_empty(),
                 "命令面板应有共享动作候选"
             );
-            // minimal 组合不加载 CLion/CMake/Git/platform 静态插件，因此不出现 GDB/CMake/VCS/命令测试
-            // 等 CLion 专属能力；核心语言包、设置页、编辑器、文件树与通知仍由共享核心提供。
+            // minimal 组合不加载 IDEA/CMake/Git/platform 静态插件，因此不出现 GDB/CMake/VCS/命令测试
+            // 等 IDEA 专属能力；核心语言包、设置页、编辑器、文件树与通知仍由共享核心提供。
             let application = crate::kernel::application(cx).expect("Application");
             assert!(
                 keyide_platform::debugger::adapters(application).is_empty(),

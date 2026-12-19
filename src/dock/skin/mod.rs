@@ -1,6 +1,6 @@
 //! 停靠区皮肤：把库的 `DockSkin` 包一层，只换面板头那一条带的画法。
 //!
-//! 为什么必须接管：CLion 的面板头是 41 高的一条带（`ToolWindow.Header.height`），库里
+//! 为什么必须接管：IDEA 的面板头是 41 高的一条带（`ToolWindow.Header.height`），库里
 //! `tab_panel.rs:473` 的标题行写死 `.h(px(30.))`，`refine_style` 顶不到它——那是组件
 //! `render` 内部构的 div，不经过调用点的样式链。而标签下划线（3 高 × arcWidth 4）在库的
 //! `Tab` 组件里是 `rems(...)` 的硬编码，同样接不住令牌。所以走库留的公开接缝

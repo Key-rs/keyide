@@ -1,6 +1,6 @@
-//! 设置入口弹出菜单（P7.4）：点击标题栏齿轮先出现 CLion 式菜单，`设置…` 项再打开设置窗口。
+//! 设置入口弹出菜单（P7.4）：点击标题栏齿轮先出现 IDEA 式菜单，`设置…` 项再打开设置窗口。
 //!
-//! 菜单项/顺序/分组/图标/快捷键取自 CLion 2026.3.1：
+//! 菜单项/顺序/分组/图标/快捷键取自 IDEA 2026.3.1：
 //! - `intellij.platform.ide.impl.jar!idea/PlatformActions.xml` 的 `SettingsEntryPointGroup`
 //!   （`RunAnything` / sep / `ShowSettings` / `ShowPlugins` / sep / `ChangeLaf` / `ChangeKeymap` / `ChangeView`）；
 //! - `intellij.settingsSync.core.jar!intellij.settingsSync.core.xml` 在 `ShowPlugins` 后插入

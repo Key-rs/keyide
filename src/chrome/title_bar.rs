@@ -31,7 +31,7 @@ pub struct ToggleMainMenu;
 /// 标题栏的三态。`project == None` 时强制按 [`TitleBarMode::Home`] 画。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TitleBarMode {
-    /// 设置项「主菜单 = 隐藏至汉堡按钮」（CLion 默认）；工程/分支 widget 跟在汉堡右侧。
+    /// 设置项「主菜单 = 隐藏至汉堡按钮」（IDEA 默认）；工程/分支 widget 跟在汉堡右侧。
     Hamburger,
     /// 设置项「主菜单 = 显示合并到主工具栏」；12 个菜单标题占左簇，工程/分支 widget 不画。
     Merged,

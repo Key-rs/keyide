@@ -69,7 +69,7 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "f12",
             action: "GoToDefinition",
         },
-        // INF-P1.3c：编辑器 LSP 交互（CLion 默认键位：Shift+F6 / Ctrl+P / Ctrl+Shift+F7）。
+        // INF-P1.3c：编辑器 LSP 交互（IDEA 默认键位：Shift+F6 / Ctrl+P / Ctrl+Shift+F7）。
         Binding {
             keystrokes: "shift-f6",
             action: "RenameSymbolAction",
@@ -121,12 +121,12 @@ pub const fn bindings() -> &'static [Binding] {
             keystrokes: "ctrl-shift-f10",
             action: "RunTestsAction",
         },
-        // 设置（P6.2）：CLion 默认 $default.xml:21 control alt S，指向 Live 的 ShowSettings。
+        // 设置（P6.2）：IDEA 默认 $default.xml:21 control alt S，指向 Live 的 ShowSettings。
         Binding {
             keystrokes: "ctrl-alt-s",
             action: "ShowSettings",
         },
-        // 构建/重新构建（INF-P1.2c）：CLion 构建快捷键；清理入口在命令面板。
+        // 构建/重新构建（INF-P1.2c）：IDEA 构建快捷键；清理入口在命令面板。
         Binding {
             keystrokes: "ctrl-f9",
             action: "BuildProjectAction",

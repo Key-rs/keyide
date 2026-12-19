@@ -1,4 +1,4 @@
-"""从本机 CLion / IntelliJ IDEA 安装包里逐字节抽取图标，落盘到 src/assets/icons/。
+"""从本机 IDEA / IntelliJ IDEA 安装包里逐字节抽取图标，落盘到 src/assets/icons/。
 
 出处（安装目录 + jar 相对路径 + jar 内 entry 路径）逐条写在 TABLE / INSTALL_FILES / IDEA_JAR_FILES 里；
 文件内容不做任何改写（含 Apache-2.0 版权注释头），保证与安装包里的一模一样。
@@ -11,7 +11,7 @@ import os
 import sys
 import zipfile
 
-CLION = r"D:\Program Files\JetBrains\CLion"
+IDEA = r"D:\Program Files\JetBrains\IDEA"
 IDEA = r"D:\Program Files\JetBrains\IntelliJ IDEA"
 OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "assets", "icons")
 
@@ -38,7 +38,7 @@ TABLE = [
      "AllIcons.Toolwindows.ToolWindowNotifications（平台默认表 RIGHT 第 1 枚）"),
     ("targets", r"plugins\cmake\lib\modules\intellij.cmake.core.jar",
      "icons/expui/CMakeToolWindow@20x20_dark.svg",
-     "CMakePlainProjectFlavor.getToolwindowIcon() -> CLionCMakeIcons.CMakeToolWindow"
+     "CMakePlainProjectFlavor.getToolwindowIcon() -> IDEACMakeIcons.CMakeToolWindow"
      "（expui/CMakeToolWindow.svg 双路径加载）"),
     # 树区图标（切片 8b）：展开箭头、文件夹、Rust 文件。注册出处暂只记 jar 内 entry 路径
     # （已逐字节核对）；AllIcons 字段名待参照源码（_ref/intellij-community，当前不在本机）核实后再补。
@@ -114,7 +114,7 @@ TABLE = [
      "文件类型图标（未知类型兜底，AllIcons.FileTypes.Unknown 新 UI 变体）；entry 路径已核对"),
     ("closeSmall", r"lib\intellij.platform.icons.jar", "expui/general/closeSmall_dark.svg",
      "编辑器标签关闭图标（AllIcons.Actions.Close 新 UI 变体，墨迹 8px 吻合真值）；entry 路径已核对"),
-    # VCS 提交工具窗口图标（INF-P1.4a）：逐字节取 CLion 图标 jar 的 expui 原件。
+    # VCS 提交工具窗口图标（INF-P1.4a）：逐字节取 IDEA 图标 jar 的 expui 原件。
     ("refresh", r"lib\intellij.platform.icons.jar", "expui/general/refresh_dark.svg",
      "ChangesView.Refresh 刷新按钮（AllIcons.Actions.Refresh 新 UI 变体）"),
     ("history", r"lib\intellij.platform.icons.jar", "expui/general/history_dark.svg",
@@ -129,7 +129,7 @@ TABLE = [
      "ChangesView Rollback（AllIcons.Actions.Rollback）"),
     ("checked", r"lib\intellij.platform.icons.jar", "expui/actions/checked_dark.svg",
      "ChangesView 复选框选中勾号（expui 16x16）"),
-    # Diff 查看器图标（INF-P1.4b）：CLion 图标 jar 原件；差异工具栏/分段切换/gutter 箭头。
+    # Diff 查看器图标（INF-P1.4b）：IDEA 图标 jar 原件；差异工具栏/分段切换/gutter 箭头。
     ("previousOccurrence", r"lib\intellij.platform.icons.jar", "actions/previousOccurence_dark.svg",
      "Diff 工具栏 PreviousDiff 上一个差异（AllIcons.Actions.PreviousOccurence）"),
     ("nextOccurrence", r"lib\intellij.platform.icons.jar", "actions/nextOccurence_dark.svg",
@@ -145,10 +145,10 @@ TABLE = [
 # 产品小图标（16×16）：100% 缩放时 `AppUIUtil.loadSmallApplicationIcon(size=16)` 取的就是
 # `svg-small` 这一版（upscale = 16*scale >= 20 才换 64×64 完整版）。真值图里是黑底彩框 + CL/IJ，
 # 不是 bin/ 下 64×64 的彩色新标。产品 logo 是 JetBrains 注册商标，仅作占位，对外发布前必须换掉。
-# CLion 的 jar 相对 CLion 安装目录；第二张表相对 IDEA 安装目录。
+# IDEA 的 jar 相对 IDEA 安装目录；第二张表相对 IDEA 安装目录。
 INSTALL_FILES = [
-    ("clionLogo16", CLION, r"lib\intellij.clion.main.nolang.jar", "artwork/clion_16.svg",
-     "CLion 16×16 小产品图标（#21D789 框 + 黑底 CL_）；打开工程态占位 logo，对外发布前必须换掉"),
+    ("ideaLogo16", IDEA, r"lib\intellij.idea.main.nolang.jar", "artwork/idea_16.svg",
+     "IDEA 16×16 小产品图标（#21D789 框 + 黑底 CL_）；打开工程态占位 logo，对外发布前必须换掉"),
 ]
 
 IDEA_JAR_FILES = [
@@ -160,7 +160,7 @@ IDEA_JAR_FILES = [
 def main() -> int:
     os.makedirs(OUT_DIR, exist_ok=True)
     for _key, jar_rel, entry, _provenance in TABLE:
-        jar = os.path.join(CLION, jar_rel)
+        jar = os.path.join(IDEA, jar_rel)
         with zipfile.ZipFile(jar) as zf:
             data = zf.read(entry)
         # 落盘用 jar 内的原始文件名，目录名即出处；@ 与 _dark 都保留。

@@ -1,4 +1,4 @@
-//! 图标主题（INF-P1.5b）：内置深/浅两套 CLion expui 图标 + 插件 `ICON_THEME_PACKAGE_EP` 包。
+//! 图标主题（INF-P1.5b）：内置深/浅两套 IDEA expui 图标 + 插件 `ICON_THEME_PACKAGE_EP` 包。
 //!
 //! 渲染点通过 [`icon`] 按逻辑名取 SVG 字节（`Icon::data` 会复制进共享存储）；`None` 表示
 //! 跟随界面主题的明暗，显式设置 `"light"` / `"dark"` / 插件主题 id 时独立生效。

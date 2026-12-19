@@ -1,7 +1,7 @@
-//! 项目面板树区：真实 VFS 行（P2）沿用 CLion `Tree` 令牌与几何。
+//! 项目面板树区：真实 VFS 行（P2）沿用 IDEA `Tree` 令牌与几何。
 //!
 //! 行内容由 [`crate::file_tree::FileTreeState`] 提供；本模块只负责把 `visible_rows()` 摆到
-//! 画面上、处理选中/展开/双击打开。图标全部来自本机 CLion 的 `intellij.platform.icons.jar`
+//! 画面上、处理选中/展开/双击打开。图标全部来自本机 IDEA 的 `intellij.platform.icons.jar`
 //! （逐字节提取，出处见 `tools/extract-platform-icons.py`）：文件夹与 rust 是单色掩模资产，
 //! 走双层/单层 `Icon` 染色；其余文件类型是多色 SVG，走 `img(ImageFormat::Svg)` 原色绘制。
 
@@ -35,7 +35,7 @@ const FOLDER_OUTLINE: &[u8] = br##"<!-- Copyright 2000-2022 JetBrains s.r.o. and
 <path d="M8.10584 4.34613L8.25344 4.5H8.46667H13C13.8284 4.5 14.5 5.17157 14.5 6V12.1333C14.5 12.9529 13.932 13.5 13.3667 13.5H2.63333C2.06804 13.5 1.5 12.9529 1.5 12.1333V3.86667C1.5 3.04707 2.06804 2.5 2.63333 2.5H6.1217C6.25792 2.5 6.38824 2.55557 6.48253 2.65387L8.10584 4.34613Z" stroke="currentColor"/>
 </svg>"##;
 
-/// Rust 文件图标：逐字节取自 CLion `plugins/intellij-rust/lib/intellij.rustrover.light.base.jar`
+/// Rust 文件图标：逐字节取自 IDEA `plugins/intellij-rust/lib/intellij.rustrover.light.base.jar`
 /// 的 `icons/expui/rustFile_dark.svg`（单色资产 fill #C77D55，掩模染色）。
 #[cfg(test)]
 pub(crate) const RUST_FILE: &[u8] = include_bytes!("../assets/icons/rustFile_dark.svg");
@@ -163,7 +163,7 @@ impl Panel for ProjectTreePanel {
     }
 
     fn inner_padding(&self, _: &App) -> bool {
-        // 皮肤层默认给内容加 `.pt_2()`（8 像素），CLion 的树只有 `Tree.border` 的 4 像素上内缩。
+        // 皮肤层默认给内容加 `.pt_2()`（8 像素），IDEA 的树只有 `Tree.border` 的 4 像素上内缩。
         false
     }
 }

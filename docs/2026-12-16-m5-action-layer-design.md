@@ -7,7 +7,7 @@
 
 ## 1. 目标与验收
 
-给 keyide 装一个**动作系统内核**（id 主键 + 呈现纯函数 + 集中键位表），并在它上面挂入口：**常驻菜单栏**（§3 裁定 B；汉堡态推到后续切片）与**命令面板**（整节推切片 12，见 §7 注记）。参照物是 CLion 263 New UI。
+给 keyide 装一个**动作系统内核**（id 主键 + 呈现纯函数 + 集中键位表），并在它上面挂入口：**常驻菜单栏**（§3 裁定 B；汉堡态推到后续切片）与**命令面板**（整节推切片 12，见 §7 注记）。参照物是 IDEA 263 New UI。
 
 验收四门：
 
@@ -16,7 +16,7 @@
 3. `cargo test` 全绿（切片 11 开工前 107 项 → 11·5 收官 **156 项**）。
 4. 运行时无损对拍：**File 菜单展开态已于 2026-12-16 到手**（几何结案见 §2 第 10 条，色值因该图有损另记缺口 5）；**keyide 侧常驻条首灌后的真窗口图也已抓过**（11·5 复审官独立取色：15 行可见条目 RGB 和恒 489 vs 可交互文字 637/750 ⇒ **叶子行确实灰、组那一格没灰**——差形由此实证、不是推断；用户裁定 C 接受组不灰，验收口径据此改为"空组保留但不置灰"（11·7，§12））。**仍缺**二级弹层的相对位移与命令面板参考图（见 §8 缺口 2）。**门 4 只压载体片（11·5）与后续面板片**：11·1..11·4 是内核与表，靠单元测试验收，不等截图。
 
-**"全列 + 未实现置灰"是本切片的核心形态**：CLion 出厂主菜单顶层组 12 个、`$default.xml` 421 个动作、CLion 主描述符 1217 个 `<action>`（全安装 4681 个），而 keyide 在本片之前只有 **1 个**自定义动作（`src/dock/mod.rs:24` `FocusToolWindow`；本片另建的 `Unimplemented` 是"永不被派发"的占位动作，不进动作表）。差出来的那些项**照样画出来、恒灰**，不 fake、不隐藏——这正是平台自己的语义（空组 disable 而非消失，`Presentation.java:90,755-779`——**该文件已于 11·6 在 partial clone HEAD `7f5226889` 上取到并逐行复核**：`platform/editor-ui-api/src/com/intellij/openapi/actionSystem/Presentation.java` 共 1095 行，两处行号属实，见 §11 末条；早先"取不到"的结论是当时的取证路径写错（克隆在 keyide 仓库之外），不是上游缺文件，已撤回）；**本项目按用户裁定 C 只译"不消失"这一半——空组保留但不置灰（11·7，§12）**；平台侧行为的替代证据是同片取证的 `ToolWindowsGroup` / `Utils.kt` 与本机 CLion 画面）。
+**"全列 + 未实现置灰"是本切片的核心形态**：IDEA 出厂主菜单顶层组 12 个、`$default.xml` 421 个动作、IDEA 主描述符 1217 个 `<action>`（全安装 4681 个），而 keyide 在本片之前只有 **1 个**自定义动作（`src/dock/mod.rs:24` `FocusToolWindow`；本片另建的 `Unimplemented` 是"永不被派发"的占位动作，不进动作表）。差出来的那些项**照样画出来、恒灰**，不 fake、不隐藏——这正是平台自己的语义（空组 disable 而非消失，`Presentation.java:90,755-779`——**该文件已于 11·6 在 partial clone HEAD `7f5226889` 上取到并逐行复核**：`platform/editor-ui-api/src/com/intellij/openapi/actionSystem/Presentation.java` 共 1095 行，两处行号属实，见 §11 末条；早先"取不到"的结论是当时的取证路径写错（克隆在 keyide 仓库之外），不是上游缺文件，已撤回）；**本项目按用户裁定 C 只译"不消失"这一半——空组保留但不置灰（11·7，§12）**；平台侧行为的替代证据是同片取证的 `ToolWindowsGroup` / `Utils.kt` 与本机 IDEA 画面）。
 
 ## 2. 证据与更正
 
@@ -26,16 +26,16 @@
 | 2 | **`OwnedMenu` 里没有快捷键文本字段**：`OwnedMenuItem::Action` 只有 `name/action/os_action/checked/disabled`（gpui 0.3.0 `src/platform/app_menu.rs:261-277`）。但 `PopupMenu` 会沿触发路径的 key context 从 gpui keymap **自行反查并渲染**快捷键串（`crates/component/src/menu/popup_menu.rs:353,490`，测试 `an_element_item_shows_its_action_shortcut`）⇒ 用户裁定"文本全显示"不需要自绘。 | 实测读库 |
 | 3 | **Search Everywhere 没有 `#` / `:` / `` ` `` 前缀切 tab**，唯一真实前缀是 `/`（命令，`SearchTopHitProvider.kt:18`）；切 tab 靠 Tab/Ctrl+Tab/点击。之前按坊间印象写的"符号 `#`、文件 `:`"作废，不做。 | 考古报告 §234 |
 | 4 | **Actions 行的快捷键是"行内尾部小号粗体"，不是右对齐列**（`GotoActionModel.java:796-799`）；菜单侧才是每行贴右（`BegMenuItemUI.java:393`，且平台不做"最长快捷键列"对齐）。两处形态不同，别抄串。 | 考古报告 §5、§12 |
-| 5 | **`PLAN.md` §2.1「标题栏左」漏记汉堡**。今日 5× 裁图实测：CLion 图标 x≈12..40，**汉堡 x≈48..66、y≈9..27、图标 18×18、四横线**（不是三横线），其后才是工程图标与 `keyide ▾`。`title_bar_height` 已实测 43（`src/theme/resolve.rs:954`），就是那条带 ⇒ **不新增行**，在现有标题栏里插一格。 | 本档实测 |
+| 5 | **`PLAN.md` §2.1「标题栏左」漏记汉堡**。今日 5× 裁图实测：IDEA 图标 x≈12..40，**汉堡 x≈48..66、y≈9..27、图标 18×18、四横线**（不是三横线），其后才是工程图标与 `keyide ▾`。`title_bar_height` 已实测 43（`src/theme/resolve.rs:954`），就是那条带 ⇒ **不新增行**，在现有标题栏里插一格。 | 本档实测 |
 | 6 | **现有 `shift-escape → ToggleZoom` 与平台撞键**：`$default.xml` 里 `HideActiveWindow` = shift ESCAPE。11·2 建键位表时逐条核，冲突就改绑或登记偏差，不许留悬空。 | 考古报告 §305 摘录 |
-| 7 | **载体裁定的前提被推翻**：CLion New UI 的"主菜单"是**设置项**（用户 2026-12-16 截图给出对话框原文）——`显示合并到主工具栏` / `隐藏至汉堡按钮` 两态。用户本机是**合并态**：12 个中文标题就常驻在那条 43px 带里（团块 x 段见 §8 缺口 4 结案数据）。当初"截图里没有菜单条 ⇒ 载体选汉堡"的推理，输入只是用户当时恰好切在汉堡态。**载体需重新裁定，见 §3。** | 实测读图 |
-| 8 | **汉堡展开态仍无参考图**：用户回传的 `clion-hamburger-popup-1440.png` 经像素定位，弹层左缘在 x≈82，而汉堡字形在 x≈51..66、工程部件 `K keyide ▾` 在 x≈93..151 ⇒ 那张是**工程部件的下拉**（新建项目…/打开…/克隆仓库…/最近的项目），不是主菜单。`MainMenuButton.ShowMenu` 展开态依旧没图。 | 实测读图 |
-| 9 | **这批截图是有损的**：平坦区 `clion-menubar-file-open-1920.png` 40000 px 内出现 211 种颜色，而 2026-12-15 的无损基线 90000 px 内只有 2 种；且 43px 带左半被暖色污染（x=200 y=20 实测 `(85,63,48)`，x≥800 才回到 `#26282C`）。⇒ **只用几何结论**（±1..2px 可信）与三个和无损基线一致的主色（`#26282C` 面板底 / `#33353B` 边框与分隔线 / `#D1D3D9` 正文）；快捷键灰 `(115,118,124)` 待无损复核。 | 实测读图 |
+| 7 | **载体裁定的前提被推翻**：IDEA New UI 的"主菜单"是**设置项**（用户 2026-12-16 截图给出对话框原文）——`显示合并到主工具栏` / `隐藏至汉堡按钮` 两态。用户本机是**合并态**：12 个中文标题就常驻在那条 43px 带里（团块 x 段见 §8 缺口 4 结案数据）。当初"截图里没有菜单条 ⇒ 载体选汉堡"的推理，输入只是用户当时恰好切在汉堡态。**载体需重新裁定，见 §3。** | 实测读图 |
+| 8 | **汉堡展开态仍无参考图**：用户回传的 `idea-hamburger-popup-1440.png` 经像素定位，弹层左缘在 x≈82，而汉堡字形在 x≈51..66、工程部件 `K keyide ▾` 在 x≈93..151 ⇒ 那张是**工程部件的下拉**（新建项目…/打开…/克隆仓库…/最近的项目），不是主菜单。`MainMenuButton.ShowMenu` 展开态依旧没图。 | 实测读图 |
+| 9 | **这批截图是有损的**：平坦区 `idea-menubar-file-open-1920.png` 40000 px 内出现 211 种颜色，而 2026-12-15 的无损基线 90000 px 内只有 2 种；且 43px 带左半被暖色污染（x=200 y=20 实测 `(85,63,48)`，x≥800 才回到 `#26282C`）。⇒ **只用几何结论**（±1..2px 可信）与三个和无损基线一致的主色（`#26282C` 面板底 / `#33353B` 边框与分隔线 / `#D1D3D9` 正文）；快捷键灰 `(115,118,124)` 待无损复核。 | 实测读图 |
 | 10 | **File 菜单几何已实测**（合并态，像素空间与无损基线同一档——两图带高都是 43）：弹窗 257×588，边框 1px `#33353B`，圆角 ≈8（顶行 257 px 里有 16 px 不是边框色），面板底 `#26282C`；**行高 26**、**分隔线块 3**（1px 线 + 上下各 1px）、上下留白 ≈5；左内缩 12、**图标槽 18**（x 12..29，字形实测 14..16 宽）、**文本列 x≈32**（无图标行同样缩到 32，图标列是预留的）；右侧子菜单箭头与快捷键文本右界 x≈237..239、内右缘 255 ⇒ 右内缩 ≈16。拟合依据：相邻分隔线间距 29/55/29/29/29/107/81/55/29 对应 1/2/1/1/1/4/3/2/1 项，解得 `h=26, s=3` 整组零残差。 | 实测读图 |
 
 ## 3. 分层落点（三条已裁事项）
 
-> **载体裁定已结（B，2026-12-16）**：第一期做**常驻菜单栏**，汉堡退到后续切片。依据不是"截图里没有常驻条"（§2 第 7 条已证明那只是设置态），而是"对齐 CLion 出厂默认 + 已量到 43px 带几何"。
+> **载体裁定已结（B，2026-12-16）**：第一期做**常驻菜单栏**，汉堡退到后续切片。依据不是"截图里没有常驻条"（§2 第 7 条已证明那只是设置态），而是"对齐 IDEA 出厂默认 + 已量到 43px 带几何"。
 >
 > 落地形态与本案草图有一处关键差异：**载体不是点开现算，而是状态变更即重算**。kit 的
 > `AppMenuBar` 是静态快照（`reload` 从 `GlobalState::app_menus()` 整棵 clone，
@@ -67,7 +67,7 @@ pub struct Group {
 
 pub enum Entry {                         // "id 已知、实例还没有"——平台用 ActionStub 表达同一件事
     Live { text: &'static str, icon: Option<IconKey>, make: fn() -> Box<dyn Action> },
-    Stub { text: &'static str },         // CLion 有、keyide 未实现：画出来，恒 disabled
+    Stub { text: &'static str },         // IDEA 有、keyide 未实现：画出来，恒 disabled
 }
 
 pub struct Presentation { pub text: SharedString, pub enabled: bool, pub visible: bool }
@@ -86,7 +86,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 要点：
 
 - `Place` 第一期只开四个。`ActionPlaces.java:252-262` 用反射收集 public static String 字段来枚举 place，说明它是**开放字符串集合**、不受枚举约束；弹出型还会加 `popup@` 前缀（`:283-318`）。等真需要别的 place 再加变体。
-- 组树两个来源：**核心静态表**（抄 CLion 顶层 12 组与子项顺序）+ **视图组现算**——照平台规则 `"Activate" + toolWindowId去空格 + "ToolWindow"`（`platform/platform-impl/src/com/intellij/ide/actions/ActivateToolWindowAction.kt:80`），动作对象不在 XML 注册、由工具窗口出现时动态注册（同文件 `:52-64`），排序 mnemonic 优先、其余按 id 大小写不敏感字母序（`platform/platform-impl/src/com/intellij/ide/actions/ToolWindowsGroup.java:51` 取窗口、`:75` `sort`、`:79-80` comparator、`:83-86` 把 `-1` 折成 `Integer.MAX_VALUE`）。**这两个文件在 clone HEAD `7f5226889` 已从旧布局 `openapi/wm/ex/impl/…` 迁到 `platform/platform-impl/…`**（11·4 复审按旧路径核不到，故此处写全路径）。这正好对上切片 10 的注册表（`src/plugin/mod.rs:92 Registry`、`:103 tool_windows()`、`:119 rail(anchor)`）：**视图菜单项由 `plugin::Registry` 生成，不写死**。
+- 组树两个来源：**核心静态表**（抄 IDEA 顶层 12 组与子项顺序）+ **视图组现算**——照平台规则 `"Activate" + toolWindowId去空格 + "ToolWindow"`（`platform/platform-impl/src/com/intellij/ide/actions/ActivateToolWindowAction.kt:80`），动作对象不在 XML 注册、由工具窗口出现时动态注册（同文件 `:52-64`），排序 mnemonic 优先、其余按 id 大小写不敏感字母序（`platform/platform-impl/src/com/intellij/ide/actions/ToolWindowsGroup.java:51` 取窗口、`:75` `sort`、`:79-80` comparator、`:83-86` 把 `-1` 折成 `Integer.MAX_VALUE`）。**这两个文件在 clone HEAD `7f5226889` 已从旧布局 `openapi/wm/ex/impl/…` 迁到 `platform/platform-impl/…`**（11·4 复审按旧路径核不到，故此处写全路径）。这正好对上切片 10 的注册表（`src/plugin/mod.rs:92 Registry`、`:103 tool_windows()`、`:119 rail(anchor)`）：**视图菜单项由 `plugin::Registry` 生成，不写死**。
 - **不译** XML registrar 与 FIRST/LAST/BEFORE/AFTER 四锚点 pending 机制（`DefaultActionGroup.java:235-314`、`ActionPluginRegistrar.kt:824-829`）：第一期没有第三方 `add-to-group`。留的缝是注册入口写成"核心表 + 插件贡献"两个来源，与 `plugin::install` / `plugin::contribute`（`src/plugin/mod.rs:171,181`）同形。
 
 ### 4.1 顶层 12 组（11·2 的抄表清单，顺序已按锚点规则算出）
@@ -103,7 +103,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 | 6 | `RefactoringMenu` | after CodeMenu | 是 | 重构(R) |
 | 7 | `BuildMenu` | before RunMenu | 是 | 构建(B) |
 | 8 | `RunMenu` | after RefactoringMenu | 是 | 运行(U) |
-| 9 | `ToolsMenu` | 平台直接子项（`<reference ref="ToolsMenu"/>`，克隆 `:614`/jar `:634`） | **true**（本体 `intellij.clion.main.nolang.jar::META-INF/CLionPlugin.xml:6892`，另带 `compact="true"`） | 工具(T) |
+| 9 | `ToolsMenu` | 平台直接子项（`<reference ref="ToolsMenu"/>`，克隆 `:614`/jar `:634`） | **true**（本体 `intellij.idea.main.nolang.jar::META-INF/IDEAPlugin.xml:6892`，另带 `compact="true"`） | 工具(T) |
 | 10 | **`VcsGroups`**（11·6 实测更正；先前推导的 `Vcs.Import` 是其内部深组） | after ToolsMenu（`intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:122`） | **true**（声明在 `:90`） | Git(G)（**声明不带 `text=`**，名来自代码） |
 | 11 | `WindowMenu` | 平台直接子项 | true | 窗口(W) |
 | 12 | `HelpMenu` | 平台直接子项 | true | 帮助(H) |
@@ -154,7 +154,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 | 平台规则 | 出处 | 第一期 |
 |---|---|---|
-| 搜索域优先级：名字 → 同义词 → 描述 → 组名 | `GotoActionModel.java:521-561` | 抄；`synonyms` 先留空表（CLion 描述符有 51 条 `<synonym>`，之后补） |
+| 搜索域优先级：名字 → 同义词 → 描述 → 组名 | `GotoActionModel.java:521-561` | 抄；`synonyms` 先留空表（IDEA 描述符有 51 条 `<synonym>`，之后补） |
 | 打分：全等（忽略尾部 `...`）=3 / 前缀=2 / 包含=1；非组动作 +1 | `:315-329` | 抄，纯函数好测 |
 | 权重：可用动作 0 / BooleanOption 1 / 不可用动作 2 / 其它 3 | `:355-367` | 只做 0 与 2 |
 | 行 = 图标 + 命中高亮名 + 行内尾部小号粗体快捷键 + 右侧组名 | `:761-799` | 照抄，**不是**右对齐列 |
@@ -178,7 +178,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 ## 8. 缺口登记（进 `PLAN.md` §4）
 
-1. **汉堡图标的 jar entry 名未查**——按 §2.3 从本机 CLion 安装包逐字节提取，不许自绘、不许拿 Lucide 顶。**几何已实测可当校验**：字形是 **4 条横线**（不是三横线），bbox x 51..66 / y 12..27（16×16，图标框 ≈18×18），线粗 2px、间距 ≈4.6px，色 ≈`#C3C5CB`。
+1. **汉堡图标的 jar entry 名未查**——按 §2.3 从本机 IDEA 安装包逐字节提取，不许自绘、不许拿 Lucide 顶。**几何已实测可当校验**：字形是 **4 条横线**（不是三横线），bbox x 51..66 / y 12..27（16×16，图标框 ≈18×18），线粗 2px、间距 ≈4.6px，色 ≈`#C3C5CB`。
 2. **~~菜单行高 / 内边距 / 圆角无实测~~ 部分结案**：File 菜单一套数值到手（见 §2 第 10 条与 §8.1）。**仍缺**：汉堡展开态（§2 第 8 条：那张图是工程部件下拉）、子菜单二级弹层的相对位移、SE 面板、以及**无损**色值档（§2 第 9 条）。
 3. **~~顶层 12 组的中文标题~~ 结案**：见 §4.1，全部有本机截图出处。**~~遗留两项（第 10 槽真实组 id、`ToolsMenu`/`Vcs` 的 `popup`）~~ 也已于 11·6 结案**：第 10 槽 = `VcsGroups`（`popup="true"`）、`ToolsMenu` `popup="true"`，取证见 §11 末三条与 §4.1 表第 9/10 行。
 4. **43px 带里的精确间距——结案**：合并态 12 标题团块 x 段见 §4.1（相邻团块起点的间距 ≈52..53，文字团块宽 ≈38 ⇒ 标题间净空 ≈14）；CL 图标 x 15..23（无损基线）；汉堡态实测 CL 图标 x 15..23、汉堡字形 x 51..66、工程部件 x 93..151、分支部件 x 224..249。两态带高均为 **43**。
@@ -186,7 +186,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 ### 8.1 File 菜单实测内容清单（11·2 抄表的第一个样板组）
 
-21 项 / 10 条分隔线 / 11 个组，顺序与分组按分隔线位置反推（间距 29/55/29/29/29/107/81/55/29 ⇒ 各项数）。**这里的 21 是像素行数，不是动作数**：11·6 用 PIL 重测 `.scratch/clion-file-menu-crop.png`（257×588）数到 21 条亮字文本带、带间距 25..30px 均匀，其中 `InvalidateCaches`（画面文案"修复 IDE 使缓存失效…"）因文案过长**换行占了两个带** ⇒ **逻辑动作 20 个**，与下面转录串逐行数得 20、`catalog.rs` 的"11 段共 20 行"注记、以及 `the_projection_keeps_every_stub_disabled` 断的 `rows == 20 / greyed == 20` 三处一致。转录：
+21 项 / 10 条分隔线 / 11 个组，顺序与分组按分隔线位置反推（间距 29/55/29/29/29/107/81/55/29 ⇒ 各项数）。**这里的 21 是像素行数，不是动作数**：11·6 用 PIL 重测 `.scratch/idea-file-menu-crop.png`（257×588）数到 21 条亮字文本带、带间距 25..30px 均匀，其中 `InvalidateCaches`（画面文案"修复 IDE 使缓存失效…"）因文案过长**换行占了两个带** ⇒ **逻辑动作 20 个**，与下面转录串逐行数得 20、`catalog.rs` 的"11 段共 20 行"注记、以及 `the_projection_keeps_every_stub_disabled` 断的 `rows == 20 / greyed == 20` 三处一致。转录：
 
 `[新建(N)› 打开(O)… 最近的项目(R)› 关闭项目(U)] | [连接到远程…] | [设置(I)… Ctrl+Alt+S 插件…] | [创建 CMakeLists.txt] | [文件属性›] | [本地历史记录(U)›] | [全部保存(S) Ctrl+S 从磁盘全部重新加载 Ctrl+Alt+Y 修复 IDE 使缓存失效…] | [管理 IDE 设置› 新建项目设置› 将文件另存为模板(L)…›] | [导出› 打印(P)…] | [省电模式] | [退出(X)]`
 
@@ -223,7 +223,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 - **本切片不做**：`Place::EditorPopup` / `ToolwindowPopup` 的真载体。表里今天没有任何条目声明这两位，11·4 只断言它们算得出空树（`tree.rs` 的 `the_popup_places_compute_empty_this_slice`），变体本身靠 `#[allow(dead_code)]` 留着并署名切片 12。
 - **本切片不做（一）**：12 个顶层组里只有 **2 个**有真内容——`FileMenu`（§8.1 那张实测清单）与 `WindowMenu`（由 `plugin::Registry` 现算，11·3/11·4）。其余 **10 组**全是 `catalog.rs:229-239` 的 `placeholder(...)`（12·4 表体下移后重核），子项只有一格 `unverified:整组待抄`（stub 表里在 `catalog.rs:108`；`catalog.rs:217-226` 是把它统一挂进每个占位组的 `placeholder` 工厂本体，十次调用在 `:229-237,239`）。抄表是后续切片逐组补的活，不是本期漏洞；但**别看表里有 12 组就以为内容齐了**。
 - **本切片不做（二）**：组可用态**没有**译平台的"子项全灰 ⇒ 组也灰"。形状要先说准（`ActionUpdater.kt:470-500` 实测）：`:493-495` 的 disable 条件其实是 `!hasVisible`（且 `disableEmpty` 还要 `isPopup && !skipChecks && presentation.isDisableGroupIfEmpty`，`:470`）；"子项全不可用"那个 `!hasEnabled` 命中的是 **hide** 分支（`:500` 的 `!hasEnabled && hideDisabled || !hasVisible && hideEmpty`），不是 disable。我们的 `group_enabled` 只看"有没有可见子项"，等价 `!hasVisible` 那一半；`hideDisabled` 那一半故意不译（第一期没有可隐藏的工程相关组）。完整理由见 `src/action/rules.rs` 文档注释；届时补这条要换签名接上 `place` 与 `cx`。
-- SE 全量（多 contributor、tab 体系、双击 Shift 手势）→ 之后。SE contributor 出厂 26 条注册 / 15 个去重，**CLion 自有 0 个**，第一期没有对拍对象。
+- SE 全量（多 contributor、tab 体系、双击 Shift 手势）→ 之后。SE contributor 出厂 26 条注册 / 15 个去重，**IDEA 自有 0 个**，第一期没有对拍对象。
 - 可编辑键位方案与差量持久化、`use-shortcut-of` 孪生消歧、`<abbreviation>`、鼠标/手势快捷键。
 - 工具栏（`ActionToolbar` 的 500ms tick + `ActivityTracker` 刷新）→ 属于 M4 视觉与运行配置那条线。
 - 平台 `UpdateSession` / fast track 预算 / 激进取消（理由见 §3）。
@@ -234,7 +234,7 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 - `src` 里 **`unverified:`** 前缀共 **14 处**（2026-12-16 实测 `grep -o "unverified:" -r src | wc -l`；11·6 记的 28 到切片 12·3 收官时已随注释增量涨到 38，12·4 改表后重数为 14）。其中四处已在切片 12·4 逐条对着描述符/jar 复核并钉到真 id——`NewElementMenu`、`CMake.CreateLists`、`LocalHistory`、`SaveFileAsTemplate`（后者顺带把位集从 `MENU_ONLY` 重判回 `MENU_SEARCH`，该 action 无 `searchable="false"`）。**剩余带前缀的动作 id 只剩一个**：`unverified:整组待抄`——它不是平台行，是 10 个占位顶层组共用的自有合成行「（成员待抄）」，平台上没有这个 action，无 id 可钉，缺口照记；14 处里其余 9 处是注释里对前缀机制本身的说明。这批行一律建成 `Stub`（恒灰、不派发），所以错一个 id 的代价是"将来实现时对不上"，不是"现在崩"。
 - `searchable` 子项清单仍是**推测**，但**理由要更正**：先前记的"`Presentation.java` 在 partial clone 上取不到该文件"是**我的路径写错**（克隆真实位置 `D:/Users/ASUS/ZCodeProject/_ref/intellij-community`，在 keyide 仓库之外），不是上游缺文件。该文件在 `platform/editor-ui-api/src/com/intellij/openapi/actionSystem/Presentation.java`，1095 行，可读。spec 原先引的两处**已逐行验真**：`:80` = `IS_POPUP_GROUP = 0x10`、`:90` = 默认 `myFlags` 含 `IS_DISABLE_GROUP_IF_EMPTY`、`:727-737` 罩住 `isPopupGroup`/`setPopupGroup`、`:755-779` 罩住 hide/disable 两组访问器（详见 §9 待决项 2 第三条）。⇒ `searchable` 之所以还是推测，是因为"哪些动作进 SE 候选"这件事本身没有从描述符里逐条读出来，与 `Presentation.java` 可得性无关。
 - 第 10 槽（界面写 `Git(G)`）的真实组 id **已钉死**：**`VcsGroups`**，不是先前推的 `Vcs.Import`。证据：`plugins/platform-vcs-plugin/lib/modules/intellij.platform.vcs.impl.jar::META-INF/VcsActions.xml:90` 声明 `<group id="VcsGroups" class="...VcsGroupsActionGroup" popup="true">`，其内部 `:122` 写 `<add-to-group group-id="MainMenu" anchor="after" relative-to-action="ToolsMenu"/>`（缩进 6 空格，属 `VcsGroups` 之子，故被挂进菜单栏的是 `VcsGroups` 本体）；`Vcs.Import` 只是它内部 `:119` 的深子组，先前把"表里出现过的 Vcs.* 组"当成了 MainMenu 成员。同内容副本另见 `platform-vcs-plugin.jar::META-INF/plugin.xml:511,538`。抄表那一格已按实测 id 改名（`catalog.rs:237` 与 §4.1 表同步为 `VcsGroups`，12·4 表体下移后重核），它仍是 `placeholder`——**组名对了不等于内容抄了**，子项照旧待后续切片逐组补。
-- 顺带把顶层栏的装配机制钉清了（先前只钉了子项清单）：平台 `MainMenu` 直接子项 **7** 个，其中 `Tools` 那一格是 `<reference ref="ToolsMenu"/>`（克隆 `:614` / jar `:634`），本体声明在 `lib/intellij.clion.main.nolang.jar::META-INF/CLionPlugin.xml:6892`（`popup="true" compact="true"` class `IdeDependentActionGroup`）；而 `Run`/`Build`/`Code`/`Refactor` **不是** MainMenu 的子项，全靠带锚点的插入进来（`intellij.platform.ide.impl.jar`：`idea/ExecutionActions.xml:106` after `RefactoringMenu`、`:114` before `RunMenu`；`idea/LangActions.xml:334` after `GoToMenu`、`:394` after `CodeMenu`）。⇒ 我们这套"每个 place 一份静态子项表"缺 `anchor`/`relative-to` 这条插入缝，插件往别人菜单里挂东西依赖它；新出现的未译旋钮是 `compact`（`ViewMenu` 与 `ToolsMenu` 带）。取证全文与踩坑记录见 `.scratch/m5-research/slot10-and-popup-evidence.md`（不入库）。
+- 顺带把顶层栏的装配机制钉清了（先前只钉了子项清单）：平台 `MainMenu` 直接子项 **7** 个，其中 `Tools` 那一格是 `<reference ref="ToolsMenu"/>`（克隆 `:614` / jar `:634`），本体声明在 `lib/intellij.idea.main.nolang.jar::META-INF/IDEAPlugin.xml:6892`（`popup="true" compact="true"` class `IdeDependentActionGroup`）；而 `Run`/`Build`/`Code`/`Refactor` **不是** MainMenu 的子项，全靠带锚点的插入进来（`intellij.platform.ide.impl.jar`：`idea/ExecutionActions.xml:106` after `RefactoringMenu`、`:114` before `RunMenu`；`idea/LangActions.xml:334` after `GoToMenu`、`:394` after `CodeMenu`）。⇒ 我们这套"每个 place 一份静态子项表"缺 `anchor`/`relative-to` 这条插入缝，插件往别人菜单里挂东西依赖它；新出现的未译旋钮是 `compact`（`ViewMenu` 与 `ToolsMenu` 带）。取证全文与踩坑记录见 `.scratch/m5-research/slot10-and-popup-evidence.md`（不入库）。
 
 ## 12. 11·7 收官：三裁定落地（2026-12-16）
 
@@ -263,9 +263,9 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation;   // 纯�
 
 1. **图标位**（R2）：面板行首图标不渲染；平台行有图标、`OwnedMenuItem::Action` 无 icon 字段——做汉堡/工具栏载体或换面板组件时一并补。
 2. **TopHitProvider 命令表**（R3）：`/` 前缀=命令域，平台 `SearchTopHitProvider.kt:18` 只有一张命令表；keyide 没有命令域，带 `/` 的查询恒空集。等有第一批"可执行命令"（如 dock 开合）时接。
-3. **SE 全量**：多 contributor、tab 体系、双击 Shift 手势、100ms 防抖（R5）、多 contributor 上限 15。CLion 自有 contributor 为 0，无对拍对象（§10）。
+3. **SE 全量**：多 contributor、tab 体系、双击 Shift 手势、100ms 防抖（R5）、多 contributor 上限 15。IDEA 自有 contributor 为 0，无对拍对象（§10）。
 4. **可编辑键位**：`keymap.rs` 的用户差量表（平台 `<config>/keymaps/<名>.xml` 差量语义）+ `use-shortcut-of` 孪生消歧（§10）。
-5. **组名同义词**（`synonyms` 空表）：CLion 描述符 51 条 `<synonym>`，抄表顺手补。
+5. **组名同义词**（`synonyms` 空表）：IDEA 描述符 51 条 `<synonym>`，抄表顺手补。
 6. **10 个占位顶层组的子项抄表**：逐组进行时顺手摘 `unverified:` 前缀（§10 不做一）；`searchable` 子项清单仍属推测（§11）。
 7. **二级弹层的相对位移**（§8 缺口 2）：汉堡载体与子菜单弹层共用。
 8. **端到端钉缺口（测试覆盖，非功能缺口）**：R1 确认链（键击 → 弹层 → 确认 → 先关窗再派发全链）与 `Palette::open` 的 `open_dialog` 路径暂无 headless 覆盖——面板测试走 `add_window_view(Palette::new)` 夹具，绕开了生产入口；on_query notify 闭环的真输入路径钉（`ScopedWindow::input` 需 Root/聚焦夹具）同缺。12·2 复审裁定记档，接 SE 全量或真窗口验收时一并补。

@@ -101,7 +101,7 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
         assert_eq!(
             window.find("settings-apply").label(),
             Some("应用(A)"),
-            "应用按钮沿用 CLion 中文文案"
+            "应用按钮沿用 IDEA 中文文案"
         );
 
         let fields: [(&str, Entity<InputState>); 10] = [

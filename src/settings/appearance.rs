@@ -85,8 +85,8 @@ impl SettingsView {
             .map(|(name, mode)| {
                 let id = SharedString::from(format!("settings-appearance-theme-{}", slug(name)));
                 let detail = match mode {
-                    ThemeMode::Dark => "Dark · CLion Islands 令牌",
-                    ThemeMode::Light => "Light · CLion Islands 令牌",
+                    ThemeMode::Dark => "Dark · IDEA Islands 令牌",
+                    ThemeMode::Light => "Light · IDEA Islands 令牌",
                 };
                 let selected = *name == active_theme;
                 let name_click = name.clone();
@@ -417,25 +417,25 @@ mod tests {
             view.update(cx, |view, cx| view.select_page("look-feel", true, cx));
             window.render_frame(cx);
             assert!(window.try_find("settings-appearance-page").is_some());
-            window.click("settings-appearance-theme-clion-islands-light", cx);
+            window.click("settings-appearance-theme-idea-islands-light", cx);
             window.render_frame(cx);
         })
         .unwrap();
         cx.read(|cx| {
             assert_eq!(cx.theme().mode, ThemeMode::Light);
-            assert_eq!(crate::theme::theme(cx).name, "CLion Islands Light");
+            assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Light");
             assert_eq!(crate::appearance::active_icon_theme(cx), "light");
         });
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            window.click("settings-appearance-syntax-clion-islands-dark", cx);
+            window.click("settings-appearance-syntax-idea-islands-dark", cx);
             window.render_frame(cx);
         })
         .unwrap();
         cx.read(|cx| {
             assert_eq!(
                 crate::theme::active_syntax_theme(cx).as_deref(),
-                Some("CLion Islands Dark")
+                Some("IDEA Islands Dark")
             );
         });
         cx.update_window(handle, |_, window, cx| {
@@ -484,14 +484,14 @@ mod tests {
 
         // 直接 API 切回中文/深色/跟随语法，确认持久化与 GPUI 状态一致。
         cx.update(|cx| {
-            set_theme(&application, "CLion Islands Dark", cx).unwrap();
+            set_theme(&application, "IDEA Islands Dark", cx).unwrap();
             set_language(&application, None, cx).unwrap();
             crate::appearance::set_syntax_theme(&application, None, cx).unwrap();
         });
         cx.read(|cx| {
             assert_eq!(cx.theme().mode, ThemeMode::Dark);
             assert_eq!(current_language(&application), "zh-CN");
-            assert_eq!(crate::theme::theme(cx).name, "CLion Islands Dark");
+            assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Dark");
             assert!(available_themes(cx).len() >= 2);
             assert!(
                 available_icon_themes(cx)

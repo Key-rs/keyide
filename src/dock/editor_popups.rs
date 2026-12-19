@@ -1,6 +1,6 @@
 //! 编辑器 LSP 交互弹层（INF-P1.3c）：重命名与参数信息。
 //!
-//! 视觉对齐 CLion Islands 弹出面令牌：`Popup.background = gray-30 (#26282C)`、
+//! 视觉对齐 IDEA Islands 弹出面令牌：`Popup.background = gray-30 (#26282C)`、
 //! `Popup.borderColor = gray-40 (#33353B)`、圆角 8、`Microsoft YaHei UI` 12px 文本、
 //! 选中/高亮蓝 `blue-100/blue-50`。弹层通过自定义 `Element` 锚定在编辑器当前帧光标
 //! 下方，放不下时翻到光标上方。
@@ -170,7 +170,7 @@ fn popup_button(
         .into_any_element()
 }
 
-/// 重命名弹层：CLion 深色小弹层，锚定光标，Enter 应用 / Esc 取消。
+/// 重命名弹层：IDEA 深色小弹层，锚定光标，Enter 应用 / Esc 取消。
 pub(crate) fn rename_popup(
     editor: Entity<EditorState>,
     session: Entity<EditorSession>,
@@ -328,7 +328,7 @@ pub(crate) fn signature_parameter_ranges(signature: &SignatureInformation) -> Ve
     ranges
 }
 
-/// 活动参数在签名行中的高亮范围与样式（CLion `Parameter Info`：当前参数蓝色加粗）。
+/// 活动参数在签名行中的高亮范围与样式（IDEA `Parameter Info`：当前参数蓝色加粗）。
 fn signature_active_highlight(
     signature: &SignatureInformation,
     active_parameter: Option<usize>,
@@ -438,7 +438,7 @@ fn signature_content(s: &Settings, mono_font: SharedString, help: &SignatureHelp
         .into_any_element()
 }
 
-/// 参数信息弹层：CLion `Parameter Info` 风格（签名主行 + 活动参数蓝字 + 文档）。
+/// 参数信息弹层：IDEA `Parameter Info` 风格（签名主行 + 活动参数蓝字 + 文档）。
 pub(crate) fn signature_help_popup(
     editor: Entity<EditorState>,
     view: SignatureHelpView,
@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn active_parameter_highlight_uses_clion_link_color_and_semibold_weight() {
+    fn active_parameter_highlight_uses_idea_link_color_and_semibold_weight() {
         let signature = SignatureInformation {
             label: "fn add(left: i32, right: i32) -> i32".into(),
             documentation: None,

@@ -1,9 +1,9 @@
-//! 状态栏：槽位按 CLion 2026.3 摆，内容取真实工程/分支/编辑器数据。
+//! 状态栏：槽位按 IDEA 2026.3 摆，内容取真实工程/分支/编辑器数据。
 //!
 //! 左：有活动文件时显示 `工程 > 相对路径` 面包屑；无活动文件时显示当前 VCS 分支（未就绪回退工程名）。
-//! 右：`Cargo Check` 检查 widget（齿轮图标 + 文案），最右预留 CLion 状态图标槽位。
+//! 右：`Cargo Check` 检查 widget（齿轮图标 + 文案），最右预留 IDEA 状态图标槽位。
 //! 尺寸：高 32（`keyide.chrome.status-bar-height`）、底色 `main-window-bg`、无顶描边；文字/图标
-//! gray-120 (#C3C5CB，实测 CLion 状态栏文字最亮像素 195,197,203)，字号 12，图标 16、图文间距 4。
+//! gray-120 (#C3C5CB，实测 IDEA 状态栏文字最亮像素 195,197,203)，字号 12，图标 16、图文间距 4。
 
 use std::path::Path;
 use std::sync::Arc;
@@ -55,7 +55,7 @@ fn render_status_bar(
     // 插件贡献的状态栏小组件按侧别追加在内置项之后；无贡献时包装层不改变任何外观。
     // `StatusBar` 没有固定高度，全靠 item 的 `py_1` 撑，空栏会塌成 8 像素；它同样在
     // `render` 末尾调 `refine_style`，所以这两个调用点给的尺寸说多少就是多少。
-    // 顶描边必须显式给：库里写死 `.border_t_1()`，而 CLion 的 `StatusBar.topBorderWidth = 0`，
+    // 顶描边必须显式给：库里写死 `.border_t_1()`，而 IDEA 的 `StatusBar.topBorderWidth = 0`，
     // 不写这一条状态栏上沿就多一条线（PLAN §2.5 第 4 档）。
     StatusBar::new()
         .h(chrome.status_bar_height)
@@ -287,7 +287,7 @@ fn cargo_check(cx: &App, fg: gpui_kit::Hsla) -> AnyElement {
                         .child(text),
                 ),
         )
-        // CLion 最右状态图标（expui/status/success_dark.svg，16px）：多色 SVG 走 img 保留绿底白勾。
+        // IDEA 最右状态图标（expui/status/success_dark.svg，16px）：多色 SVG 走 img 保留绿底白勾。
         .child(
             div()
                 .id("status-bar-status-icon")

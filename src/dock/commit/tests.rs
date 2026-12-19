@@ -1,4 +1,4 @@
-//! INF-P1.4a 提交面板契约/集成测试：CLion 布局几何、CLion 令牌、变更树复选框、
+//! INF-P1.4a 提交面板契约/集成测试：IDEA 布局几何、IDEA 令牌、变更树复选框、
 //! 提交消息 + Ctrl+Enter、提交/推送按钮、选项弹层、回滚与真实 Git 闭环。
 
 use std::path::{Path, PathBuf};
@@ -79,7 +79,7 @@ fn render(handle: gpui_kit::AnyWindowHandle, cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn commit_panel_renders_clion_tree_editor_legend_and_actions(cx: &mut TestAppContext) {
+fn commit_panel_renders_idea_tree_editor_legend_and_actions(cx: &mut TestAppContext) {
     if !has_git() {
         return;
     }
@@ -106,10 +106,7 @@ fn commit_panel_renders_clion_tree_editor_legend_and_actions(cx: &mut TestAppCon
             PUSH_BUTTON_ID,
             "commit-options-button",
         ] {
-            assert!(
-                window.try_find(id).is_some(),
-                "缺少 CLion 提交面板节点 {id}"
-            );
+            assert!(window.try_find(id).is_some(), "缺少 IDEA 提交面板节点 {id}");
         }
         assert_eq!(
             window.find(("commit-list-row", 0usize)).label(),
@@ -132,10 +129,10 @@ fn commit_panel_renders_clion_tree_editor_legend_and_actions(cx: &mut TestAppCon
         assert_eq!(
             window.find("commit-legend").label(),
             Some("1 已新增 1 已修改"),
-            "图例按 CLion CommitLegend 的 新增→修改 顺序显示已包含变更"
+            "图例按 IDEA CommitLegend 的 新增→修改 顺序显示已包含变更"
         );
 
-        // 上方变更树 / 下方提交区按 CLion 默认 0.6 : 0.4 分割。
+        // 上方变更树 / 下方提交区按 IDEA 默认 0.6 : 0.4 分割。
         let top = window.find("commit-tree-pane").bounds();
         let bottom = window.find("commit-compose-pane").bounds();
         assert!(
@@ -148,13 +145,13 @@ fn commit_panel_renders_clion_tree_editor_legend_and_actions(cx: &mut TestAppCon
             / (f32::from(top.size.height) + f32::from(bottom.size.height));
         assert!(
             (0.52..=0.7).contains(&ratio),
-            "CLion 提交工具窗口默认分割比约 0.6，实测 {ratio}"
+            "IDEA 提交工具窗口默认分割比约 0.6，实测 {ratio}"
         );
 
         let commit_button = window.find(COMMIT_BUTTON_ID).bounds();
         assert!(
             (f32::from(commit_button.size.height) - 28.).abs() <= 1.5,
-            "主提交按钮高度应取 CLion Button 高度 28，实测 {}",
+            "主提交按钮高度应取 IDEA Button 高度 28，实测 {}",
             f32::from(commit_button.size.height)
         );
         assert!(
@@ -167,7 +164,7 @@ fn commit_panel_renders_clion_tree_editor_legend_and_actions(cx: &mut TestAppCon
     })
     .unwrap();
 
-    // CLion 文件状态色、差异行色与提交编辑区底色精确来自 IslandSchemeDark 令牌。
+    // IDEA 文件状态色、差异行色与提交编辑区底色精确来自 IslandSchemeDark 令牌。
     cx.read(|cx| {
         let vcs = theme::vcs(cx);
         assert_eq!(hex(vcs.modified), 0x70AEFF);
@@ -359,7 +356,7 @@ fn commit_panel_toggles_inclusion_commits_with_click_and_ctrl_enter(cx: &mut Tes
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click(MESSAGE_ID, cx);
-        window.input("feat: clion commit", cx);
+        window.input("feat: idea commit", cx);
         window.render_frame(cx);
         assert!(window.try_find("commit-error").is_none());
         window.click(COMMIT_BUTTON_ID, cx);
@@ -373,7 +370,7 @@ fn commit_panel_toggles_inclusion_commits_with_click_and_ctrl_enter(cx: &mut Tes
         let log = git(&root, &["log", "--format=%s", "-1"]);
         assert_eq!(
             String::from_utf8_lossy(&log.stdout).trim(),
-            "feat: clion commit"
+            "feat: idea commit"
         );
         let status = git(&root, &["status", "--porcelain"]);
         let status = String::from_utf8_lossy(&status.stdout);
@@ -384,7 +381,7 @@ fn commit_panel_toggles_inclusion_commits_with_click_and_ctrl_enter(cx: &mut Tes
         assert_eq!(runtime.commit_serial(), 1);
         assert_eq!(
             runtime.last_commit().map(|commit| commit.summary.as_str()),
-            Some("feat: clion commit")
+            Some("feat: idea commit")
         );
         assert_eq!(runtime.changes().len(), 1);
         assert_eq!(runtime.changes()[0].path, new_file);
@@ -415,7 +412,7 @@ fn commit_panel_toggles_inclusion_commits_with_click_and_ctrl_enter(cx: &mut Tes
         let log = git(&root, &["log", "--format=%s", "-1"]);
         assert_eq!(
             String::from_utf8_lossy(&log.stdout).trim(),
-            "feat: clion commit"
+            "feat: idea commit"
         );
         assert_eq!(runtime.read(cx).commit_serial(), 1);
     });
@@ -444,7 +441,7 @@ fn commit_panel_toggles_inclusion_commits_with_click_and_ctrl_enter(cx: &mut Tes
         assert_eq!(runtime.read(cx).commit_serial(), 2);
     });
 
-    // 选项齿轮弹层包含 CLion 的「修正提交」开关，并真实写回运行时。
+    // 选项齿轮弹层包含 IDEA 的「修正提交」开关，并真实写回运行时。
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("commit-options-button", cx);
@@ -511,7 +508,7 @@ fn commit_panel_rollback_asks_for_confirmation_and_restores_file(cx: &mut TestAp
         });
     });
 
-    // 选中变更后回滚按钮可用；点击先弹出 CLion 风格确认框。
+    // 选中变更后回滚按钮可用；点击先弹出 IDEA 风格确认框。
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click(("commit-row", 0usize), cx);

@@ -162,7 +162,7 @@ pub fn problems_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |_, cx| panel_handle(cx.new(move |cx| problems::ProblemsPanel::new(facts, cx))))
 }
 
-/// 提交面板工厂（P5 真实 VCS 分支/变更列表；INF-P1.4a CLion 风格提交工具窗口）。
+/// 提交面板工厂（P5 真实 VCS 分支/变更列表；INF-P1.4a IDEA 风格提交工具窗口）。
 pub fn commit_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |window, cx| {
         panel_handle(cx.new(move |cx| commit::CommitPanel::new(facts, window, cx)))
@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn the_rail_groups_come_from_the_registry_in_measured_order() {
-        // 竖条内容不等于"默认打开了哪些面板"：格子序按 2026-12-14 实测的 CLion 竖条，
+        // 竖条内容不等于"默认打开了哪些面板"：格子序按 2026-12-14 实测的 IDEA 竖条，
         // 左组前两枚与平台默认表 `defaultToolWindowlayoutProvider.kt:277-288` 逐个对上，
         // 第 3 枚 `Pull Requests` 不在默认表里——它由 `vcs-github` 的 `<toolWindow anchor="left">`
         // 直接注册上条（`ToolWindowManagerImpl.kt:789-805`），且本机 `programs` 仓库的 remote 是 GitHub。
@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn the_editor_never_takes_a_rail_slot() {
-        // 编辑区是中心区，CLion 的竖条上没有它；`icon` 为 None 就是这一格画不出东西。
+        // 编辑区是中心区，IDEA 的竖条上没有它；`icon` 为 None 就是这一格画不出东西。
         let registry = registry();
         assert_eq!(
             registry
@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn the_rail_icons_are_verbatim_platform_svgs() {
-        // 用户指令（2026-12-15）：所有图标从 CLion 安装包里逐字节提取，不许自绘或拿别的目录顶替。
+        // 用户指令（2026-12-15）：所有图标从 IDEA 安装包里逐字节提取，不许自绘或拿别的目录顶替。
         // GPUI 把 SVG 栅格化后只留 alpha 掩模、再单色填充（见 dock/tree.rs 的运行时对拍），
         // 多彩图标会被压成一种颜色——所以这里断言每枚图标只用 `#CED0D6`/`none`/`currentColor`。
         // 将来换进多彩资产，这条必须先红，逼着把掩模分层叠色做出来。

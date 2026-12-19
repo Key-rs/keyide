@@ -1,4 +1,4 @@
-//! 设置入口菜单测试（P7.4）：CLion 菜单项/顺序/图标/快捷键、键盘与外部点击关闭、占位项通知。
+//! 设置入口菜单测试（P7.4）：IDEA 菜单项/顺序/图标/快捷键、键盘与外部点击关闭、占位项通知。
 
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -67,7 +67,7 @@ fn toggle_menu(view: &Entity<Harness>, window: &mut Window, cx: &mut App) {
 }
 
 #[gpui_kit::test]
-fn settings_entry_menu_copies_clion_entries_icons_shortcuts_and_dismisses(cx: &mut TestAppContext) {
+fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mut TestAppContext) {
     let (view, cx) = open_harness(cx);
     cx.update(|window, cx| {
         let menu = view.read(cx).menu.clone();
@@ -93,7 +93,7 @@ fn settings_entry_menu_copies_clion_entries_icons_shortcuts_and_dismisses(cx: &m
         assert!((f32::from(panel.size.width) - 200.).abs() <= 1.);
         assert!(
             (f32::from(panel.size.height) - 246.).abs() <= 1.,
-            "CLion 新 UI 弹出菜单高应为 246（2 边框 + 16 上下内边距 + 8×24 行 + 4×9 分隔线），实测 {}",
+            "IDEA 新 UI 弹出菜单高应为 246（2 边框 + 16 上下内边距 + 8×24 行 + 4×9 分隔线），实测 {}",
             f32::from(panel.size.height)
         );
         for (id, label) in expected {
@@ -101,7 +101,7 @@ fn settings_entry_menu_copies_clion_entries_icons_shortcuts_and_dismisses(cx: &m
             assert!(f32::from(bounds.origin.y) > last_y, "{id} 应排在上一项下方");
             assert!(
                 (f32::from(bounds.size.height) - 24.).abs() <= 1.,
-                "CLion 新 UI 列表行高应为 24，{id} 实测 {}",
+                "IDEA 新 UI 列表行高应为 24，{id} 实测 {}",
                 f32::from(bounds.size.height)
             );
             last_y = f32::from(bounds.origin.y);

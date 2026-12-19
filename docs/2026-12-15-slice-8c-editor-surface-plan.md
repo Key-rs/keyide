@@ -36,7 +36,7 @@
 
 | 文件 | 动作 | 职责 | 任务 |
 |---|---|---|---|
-| `src/theme/clion-islands-dark.json` | 改 | 新增 3 条 palette、5 条 alias、24 条 EditorTabs.*/keyide.editor.* 部件键（带 `_note.`） | T1 |
+| `src/theme/idea-islands-dark.json` | 改 | 新增 3 条 palette、5 条 alias、24 条 EditorTabs.*/keyide.editor.* 部件键（带 `_note.`） | T1 |
 | `src/theme/resolve.rs` | 改 | 新增 `Editor` 结构 + `KEYS` + `Parts.editor` + `parts()` 读键 + `unread_keys` 放行 + 两份夹具同步 | T1 |
 | `src/theme/mod.rs` | 改 | 再导出 `Editor`、`editor(cx)` 访问器、`RenderTokens.editor()`、两条 shipped/alt 对拍测试、`apply_editor_surface` | T1/T2 |
 | `src/dock/editor.rs` | **建** | `EditorPanel`：41 高标签条（自绘 chip + 下沿线）、gutter 分隔竖线、gpui-kit `Editor` 内容、样例源常量、几何与注入测试 | T2/T3 |
@@ -54,7 +54,7 @@
 ## Task 1: 主题层 Editor 令牌组
 
 **Files:**
-- Modify: `src/theme/mod.rs`（测试先行）、`src/theme/resolve.rs`、`src/theme/clion-islands-dark.json`
+- Modify: `src/theme/mod.rs`（测试先行）、`src/theme/resolve.rs`、`src/theme/idea-islands-dark.json`
 
 **Interfaces:**
 - Consumes: 既有 `Env::size/number/color_of`、`close_to`、`RenderTokens`、`loader::builtin_default()`。
@@ -67,7 +67,7 @@
 ```rust
     #[test]
     fn the_shipped_theme_lands_on_the_measured_editor_tokens() {
-        // 对拍 spec §2.1/§4 两张表（无损图 `clion-lossless-2026-12-15.png` 实测 +
+        // 对拍 spec §2.1/§4 两张表（无损图 `idea-lossless-2026-12-15.png` 实测 +
         // `.scratch/theme-table/islands-dark-ui.csv` 的 EditorTabs 行）。动数值必须同时动取证记录。
         let theme = RenderTokens(&loader::builtin_default());
         let editor = theme.editor();
@@ -281,7 +281,7 @@ impl Editor {
 
 - [ ] **Step 4: 内置主题 JSON 加键**
 
-`src/theme/clion-islands-dark.json`：
+`src/theme/idea-islands-dark.json`：
 
 4a. `palette` 末尾（`"transparent-white-40": "#FFFFFF29"` 之后）加：
 
@@ -375,7 +375,7 @@ Run: `rustup run 1.100.0 cargo fmt --all -- --check`、`rustup run 1.100.0 cargo
 - [ ] **Step 7: 提交**
 
 ```bash
-git add src/theme/clion-islands-dark.json src/theme/resolve.rs src/theme/mod.rs
+git add src/theme/idea-islands-dark.json src/theme/resolve.rs src/theme/mod.rs
 git commit -m "feat(keyide): 主题层新增编辑区 Editor 令牌组（切片 8c·1）"
 ```
 
@@ -580,7 +580,7 @@ impl Panel for EditorPanel {
     }
 
     fn title_bar(&self, _: &App) -> bool {
-        // 编辑区顶掉皮肤层的 41 高面板头带：CLion 的编辑区第一带就是标签条本身
+        // 编辑区顶掉皮肤层的 41 高面板头带：IDEA 的编辑区第一带就是标签条本身
         // （实测 y43..82 底色 #191A1C ≠ 面板头 #26282C）。skin.rs:194 据此跳过标题带。
         false
     }
@@ -798,7 +798,7 @@ git commit -m "feat(keyide): 编辑区落地标签条与行号内容面板骨架
 ## Task 3: 几何契约测试、高亮注入测试与标定
 
 **Files:**
-- Modify: `src/dock/editor.rs`（只加测试 + 标定允许的写法调整）、必要时 `src/theme/clion-islands-dark.json`（只动 `keyide.editor.gutter-gap` 的值与 `_note`）
+- Modify: `src/dock/editor.rs`（只加测试 + 标定允许的写法调整）、必要时 `src/theme/idea-islands-dark.json`（只动 `keyide.editor.gutter-gap` 的值与 `_note`）
 
 **Interfaces:**
 - Consumes: Task 2 的 `EditorPanel`、五个 id 常量、`dock::test_harness::open`、`theme::apply_editor_surface`（已由 `app::init` 跑进夹具）。
@@ -942,11 +942,11 @@ Expected: 前两条（chip/separator）大概率直接绿（纯令牌驱动）�
 Run: `rustup run 1.100.0 cargo fmt --all -- --check`、`rustup run 1.100.0 cargo clippy --all-targets -- -D warnings`、`rustup run 1.100.0 cargo test` → 期望 86 项全绿。
 
 ```bash
-git add src/dock/editor.rs src/theme/clion-islands-dark.json
+git add src/dock/editor.rs src/theme/idea-islands-dark.json
 git commit -m "test(keyide): 编辑区几何与高亮注入契约测试及行距标定（切片 8c·3）"
 ```
 
-（`clion-islands-dark.json` 没被改动时从 `git add` 里去掉。）
+（`idea-islands-dark.json` 没被改动时从 `git add` 里去掉。）
 
 ---
 
@@ -958,7 +958,7 @@ git commit -m "test(keyide): 编辑区几何与高亮注入契约测试及行距
 - 产物（不入库）：`keyide/.scratch/cfg-8c/`、`keyide/.scratch/editor-8c.png`
 
 **Interfaces:**
-- Consumes: Task 2/3 后的绿树；`tools/grab_window.py`（工作区根，PrintWindow 被动抓图）；参考图 `programs/keyide/.scratch/clion-lossless-2026-12-15.png`。
+- Consumes: Task 2/3 后的绿树；`tools/grab_window.py`（工作区根，PrintWindow 被动抓图）；参考图 `programs/keyide/.scratch/idea-lossless-2026-12-15.png`。
 - Produces: 对拍证据（PASS 行 + 截图）；PLAN §5 的切片 8c 段落——本切片的第四门。
 
 - [ ] **Step 1: 干净配置起进程、失焦抓图**
@@ -984,7 +984,7 @@ python tools/grab_window.py 'debug\\keyide.exe' "programs/keyide/.scratch/editor
 import sys
 from PIL import Image
 
-REF = r"D:\Users\ASUS\ZCodeProject\programs\keyide\.scratch\clion-lossless-2026-12-15.png"
+REF = r"D:\Users\ASUS\ZCodeProject\programs\keyide\.scratch\idea-lossless-2026-12-15.png"
 OUR = r"D:\Users\ASUS\ZCodeProject\programs\keyide\.scratch\editor-8c.png"
 TOL = 2
 

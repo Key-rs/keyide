@@ -31,7 +31,7 @@
 //! - `components/`：对应 `JB*` 组件、FormBuilder/UI DSL、ComponentValidator（UIF-2 已落地）。
 //!
 //! 产品主题/外观令牌、停靠布局、设置窗口与面板工厂在 UIF-7 前仍留在根包 `keyide`，随后迁入
-//! `keyide-product-clion`；本 crate 不出现产品/生态名称、产品资产或 `std::fs`。
+//! `keyide-product-idea`；本 crate 不出现产品/生态名称、产品资产或 `std::fs`。
 //!
 //! 工具链铁律（计划 §0.3）：默认只用 gpui-kit；直接 `gpui` 仅允许 `gpui_ext/` 已登记例外。
 //! 可执行边界门禁见 [`boundary_tests`]。

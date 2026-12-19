@@ -1,4 +1,4 @@
-//! 拖拽预览渲染：CLion 风格图标缩略图、目标区域蓝色填充与“移至 …”HelpTooltip。
+//! 拖拽预览渲染：IDEA 风格图标缩略图、目标区域蓝色填充与“移至 …”HelpTooltip。
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::Icon;
@@ -24,7 +24,7 @@ pub fn drop_label(target: DropTarget) -> &'static str {
     }
 }
 
-/// 拖动时跟着光标的图标缩略图：CLion 画面是 30×30 圆角块 + 图标，整体 0.85 透明度。
+/// 拖动时跟着光标的图标缩略图：IDEA 画面是 30×30 圆角块 + 图标，整体 0.85 透明度。
 pub struct ToolWindowDragPreview {
     name: PanelName,
 }
@@ -74,7 +74,7 @@ impl Render for ToolWindowDragPreview {
     }
 }
 
-/// 目标区域半透明蓝覆盖层（CLion `ToolWindow.DragAndDrop.areaBackground`）。
+/// 目标区域半透明蓝覆盖层（IDEA `ToolWindow.DragAndDrop.areaBackground`）。
 pub fn region_highlight(cx: &App) -> Option<AnyElement> {
     let (target, _) = feedback(cx)?;
     let bounds = target_bounds(cx, target)?;
@@ -91,7 +91,7 @@ pub fn region_highlight(cx: &App) -> Option<AnyElement> {
     )
 }
 
-/// 光标旁的“移至 …”HelpTooltip（CLion `getDropTooltipTitle` 文案 + ToolTip 配色/尺寸）。
+/// 光标旁的“移至 …”HelpTooltip（IDEA `getDropTooltipTitle` 文案 + ToolTip 配色/尺寸）。
 pub fn tooltip(cx: &App) -> Option<AnyElement> {
     let (target, position) = feedback(cx)?;
     let drag = crate::theme::drag(cx);

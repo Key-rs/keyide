@@ -31,7 +31,7 @@ const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 /// 主停靠区的标识与版本。版本改动见 CONVENTIONS.md §5。
 const DOCK_AREA_ID: &str = "keyide-main";
 
-/// 标题栏占位数据：工程模型（CLion 工程名、git 分支、运行配置）还没有数据源，
+/// 标题栏占位数据：工程模型（IDEA 工程名、git 分支、运行配置）还没有数据源，
 /// 先按真值图 `user-9c8b5e67.png` 的文字常量做视觉对齐（PLAN §2.1）。
 const TITLE_PROJECT: chrome::title_bar::TitleBarProject<'static> =
     chrome::title_bar::TitleBarProject {
@@ -72,7 +72,7 @@ pub struct Workspace {
     /// 汉堡展开的顶部菜单（`ExpandableMenu`）：点 ☰ 后盖在标题栏 headerContent 上，
     /// 自动打开第一组菜单，关闭后通知 `Workspace` 重画回汉堡态。
     pub(crate) expanded_menu: Entity<ExpandedMenu>,
-    /// 设置入口弹出菜单（P7.4）：点标题栏齿轮先弹出 CLion 式菜单（`设置…` 等），
+    /// 设置入口弹出菜单（P7.4）：点标题栏齿轮先弹出 IDEA 式菜单（`设置…` 等），
     /// 面板由 `deferred(anchored)` 挂在本窗口最上层。
     pub(crate) settings_entry_menu: Entity<SettingsEntryMenu>,
     /// 命令面板宿主（12·2）。平时不出现在树上，`GotoAction` 落下来才以对话框内容挂上。
@@ -183,7 +183,7 @@ impl Workspace {
         // `tab_panel.rs:651`，`toggle_button_visible` 的读点是 `dock_toggle_button`，只被
         // `render_title`（:451）和 `render_tabs`（:562）调——全在接管后不再走的那条路径里。
         // 也就是说自绘的这条带本来就不画 ×，也不画 gpui-kit 自加的"收起相邻停靠区"箭头
-        // （CLion 没有这个东西，开合一律走边缘竖条，PLAN §2.1）。× 要不要按 hover 补回来，
+        // （IDEA 没有这个东西，开合一律走边缘竖条，PLAN §2.1）。× 要不要按 hover 补回来，
         // 记在 PLAN 的缺口里，等有出处再做。
         let mut dock_skin = None;
         let dock_area = cx.new(|cx| {
@@ -199,7 +199,7 @@ impl Workspace {
         if let Some(skin) = dock_skin {
             skin.set_collapsed_tab_bar_visible(false, cx);
         }
-        // P8.3：CLion 2026.3 的底栏横跨左右工具窗下方；开关为运行时布局选项，不进入持久化。
+        // P8.3：IDEA 2026.3 的底栏横跨左右工具窗下方；开关为运行时布局选项，不进入持久化。
         dock_area.update(cx, |area, cx| area.set_bottom_dock_spans_sides(true, cx));
 
         cx.subscribe_in(
@@ -515,7 +515,7 @@ impl Render for Workspace {
             ..TITLE_PROJECT
         };
         let running = self.session(cx).run.read(cx).is_running();
-        // 竖条贴在窗口边缘、停靠区之外，这才对得上 CLion：竖条永远在，收起的是它旁边的工具窗口。
+        // 竖条贴在窗口边缘、停靠区之外，这才对得上 IDEA：竖条永远在，收起的是它旁边的工具窗口。
         let bar = crate::theme::title_bar(cx);
         let gradient = self.remembered_gradient(bar);
         div()

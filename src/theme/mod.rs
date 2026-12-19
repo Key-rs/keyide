@@ -300,7 +300,7 @@ pub fn apply_editor_surface(cx: &mut App) {
         colors.punctuation = Some(style(syntax.punctuation));
         colors.punctuation_bracket = Some(style(syntax.punctuation));
         colors.punctuation_delimiter = Some(style(syntax.punctuation));
-        // 把编辑区补全/悬停/代码动作弹层对齐 CLion Islands 弹出面：
+        // 把编辑区补全/悬停/代码动作弹层对齐 IDEA Islands 弹出面：
         // Popup.background = gray-30、Popup.borderColor = gray-40、选中条 blue-50、链接 blue-100。
         theme.colors.popover = surface.menu_bg;
         theme.colors.popover_foreground = surface.text;
@@ -662,9 +662,9 @@ mod tests {
 
     #[test]
     fn the_shipped_theme_leaves_the_status_bar_top_edge_flat() {
-        // 对拍 PLAN §2.5 第 4 档与 CLion 的 `ui.StatusBar.topBorderWidth = 0`：状态栏顶上那条
+        // 对拍 PLAN §2.5 第 4 档与 IDEA 的 `ui.StatusBar.topBorderWidth = 0`：状态栏顶上那条
         // 1 像素描边是 gpui-kit 自己加的（`StatusBar::render` 里写死 `.border_t_1()`），
-        // CLion 没有。设置开关也不得把这条线带回来，所以 alt 档同样必须是 0。
+        // IDEA 没有。设置开关也不得把这条线带回来，所以 alt 档同样必须是 0。
         let shipped = RenderTokens(&loader::builtin_default());
         assert_eq!(f32::from(shipped.chrome().status_bar_top_border_width), 0.);
         assert_eq!(
@@ -705,7 +705,7 @@ mod tests {
 
     #[test]
     fn the_shipped_theme_lands_on_the_sourced_header_geometry() {
-        // 对拍 PLAN §2.5 第 10 档：41 高在 CLion 画面上量到 y43..83 整 41 行；标题左内缩 12 命中
+        // 对拍 PLAN §2.5 第 10 档：41 高在 IDEA 画面上量到 y43..83 整 41 行；标题左内缩 12 命中
         // 实测文字起点 x53 = 竖条 41 + 12；标签内缩 12 是平台叶子键/代码默认。
         // 下划线几何不在这张表里：新 UI 的 `IslandsTabPainter.paintUnderline` 是空函数，
         // 那两个键一个像素都不画，出处记在 PLAN 缺口 15。
@@ -743,7 +743,7 @@ mod tests {
 
     #[test]
     fn the_shipped_theme_lands_on_the_measured_editor_tokens() {
-        // 对拍 spec §2.1/§4 两张表（无损图 `clion-lossless-2026-12-15.png` 实测 +
+        // 对拍 spec §2.1/§4 两张表（无损图 `idea-lossless-2026-12-15.png` 实测 +
         // `.scratch/theme-table/islands-dark-ui.csv` 的 EditorTabs 行）。动数值必须同时动取证记录。
         let theme = RenderTokens(&loader::builtin_default());
         let editor = theme.editor();
@@ -783,7 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_theme_lands_on_the_clion_drag_preview_tokens() {
+    fn the_shipped_theme_lands_on_the_idea_drag_preview_tokens() {
         let shipped = RenderTokens(&loader::builtin_default());
         let drag = shipped.drag();
         assert!(close_to(drag.area_background, 0x36_6a_cf_4d));
@@ -892,7 +892,7 @@ mod tests {
             &loader::discover(&dir)
                 .into_iter()
                 .map(|loaded| loaded.expect("写进去的应当是一份合法主题"))
-                .find(|t| t.name == "CLion Islands Dark")
+                .find(|t| t.name == "IDEA Islands Dark")
                 .expect("主题名必须和内置那份一致"),
         );
         assert_eq!(f32::from(wider.stripe().width), 64.);

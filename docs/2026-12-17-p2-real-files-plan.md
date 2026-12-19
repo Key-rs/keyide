@@ -9,18 +9,18 @@
 
 **验收**：
 
-- 启动或通过 `文件 → 打开(O)…`（原生文件夹选择器）可打开真实文件夹；Project 面板显示真实目录/文件（懒加载子目录），行几何/颜色/图标仍与 CLion `Tree` 规范一致。
-- 双击（或回车/调用会话 API）真实文本文件在编辑区打开为一个标签；编辑内容 → 标签显示脏标记（CLion 新 UI 蓝色圆点，替换关闭 ×）；`Ctrl+S` / `文件 → 全部保存(S)` 写回磁盘并清脏；可同时打开多个文件、切换标签保留各自内容/光标，关闭标签干净关闭，脏标签先确认。
+- 启动或通过 `文件 → 打开(O)…`（原生文件夹选择器）可打开真实文件夹；Project 面板显示真实目录/文件（懒加载子目录），行几何/颜色/图标仍与 IDEA `Tree` 规范一致。
+- 双击（或回车/调用会话 API）真实文本文件在编辑区打开为一个标签；编辑内容 → 标签显示脏标记（IDEA 新 UI 蓝色圆点，替换关闭 ×）；`Ctrl+S` / `文件 → 全部保存(S)` 写回磁盘并清脏；可同时打开多个文件、切换标签保留各自内容/光标，关闭标签干净关闭，脏标签先确认。
 - 重启后恢复上次打开的文件夹（应用设置 key `workspace.last-folder`）；布局 JSON 持久化保持；关闭工程释放扫描任务/服务无泄漏（测试验证）。
 - 文件夹扫描任务在后台执行，`project.readiness()` 在扫描期间为 `Importing`、完成后回 `Ready`；取消/过期仍按 P1 TaskService 契约。
 - 既有外观风格不漂移：项目树/编辑器标签沿用第 15 档/8c 档已有令牌与几何，新增令牌逐条写 `_note` 出处；启动与关键状态做无损抓图核对。
 - 门槛：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿。
 
-**P2 不做**：Tree-sitter/LSP、Git、CMake、运行/调试、符号索引、外部文件 watcher、标签压缩/溢出菜单/拖拽重排、二进制文件编辑、多窗口/多工程、CLion 视觉重做/去品牌化。
+**P2 不做**：Tree-sitter/LSP、Git、CMake、运行/调试、符号索引、外部文件 watcher、标签压缩/溢出菜单/拖拽重排、二进制文件编辑、多窗口/多工程、IDEA 视觉重做/去品牌化。
 
-## 2. 参照与 UI 保真约束（用户 2026-12-17：UI 要和 CLion / IntelliJ Platform 一样）
+## 2. 参照与 UI 保真约束（用户 2026-12-17：UI 要和 IDEA / IntelliJ Platform 一样）
 
-- Project 树沿用 PLAN §2.5 第 15 档：行高 24、`Tree.border` 4,12,4,12、缩进 19、箭头 16@C+19d、图标 16@C+21+19d、文字 C+40+19d、选中块圆角 4；文件夹沿用 `folder_dark.svg` 双层渲染 + rust 沿用 `rustFile_dark.svg`；其余文件图标从本机 CLion `lib/intellij.platform.icons.jar` 的 `expui/fileTypes/*_dark.svg` 逐字节提取（text/c/cpp/h/json/markdown/toml/yaml/xml/shell/unknown），脚本 `tools/extract-platform-icons.py` 登记出处。真实行仅增加：真实排序（目录在前、同类大小写不敏感按名）、懒加载、展开/选中状态、根节点灰色完整路径。
+- Project 树沿用 PLAN §2.5 第 15 档：行高 24、`Tree.border` 4,12,4,12、缩进 19、箭头 16@C+19d、图标 16@C+21+19d、文字 C+40+19d、选中块圆角 4；文件夹沿用 `folder_dark.svg` 双层渲染 + rust 沿用 `rustFile_dark.svg`；其余文件图标从本机 IDEA `lib/intellij.platform.icons.jar` 的 `expui/fileTypes/*_dark.svg` 逐字节提取（text/c/cpp/h/json/markdown/toml/yaml/xml/shell/unknown），脚本 `tools/extract-platform-icons.py` 登记出处。真实行仅增加：真实排序（目录在前、同类大小写不敏感按名）、懒加载、展开/选中状态、根节点灰色完整路径。
 - 编辑器标签条沿用 8c 档：带高 41（40 + 1 hairline）、chip 高 28、上下留 6、首个 chip 左 5、圆角 3、1px 描边、图标 16、文字 13、文字起点相对 chip 左 29。多标签按 `IslandsTabPainter.paintTab`（`hOffset=4` 两侧内缩 → 相邻 chip 间距 8）排；选中 chip 根据窗口激活态用已有 `EditorTabs.underlinedTabBackground/Border`（激活）或 `inactiveUnderlinedTab*`（非激活）；未选中 chip 透明底无边框，文字/图标按 `unselectedBlend=0.7` / `unselectedAlpha=0.75` 变淡（`EditorTabbedContainer.kt:1001-1013`）。
 - 脏标记：按 `CloseTab.kt:187-228` 的 `DotIcon`（`IconBadge.INFORMATION` 色、直径 6、13×13 盒内缩 3.5）与 `JBUI.java:948` 的暗档默认 `#548AF7`；脏时在右侧动作位显示蓝点（替换关闭 ×），干净时显示 `expando general/closeSmall_dark.svg` 关闭图标（`closeSmall_dark.svg` 墨迹约 7.4px，吻合真值图 x581..588 的 8px 墨迹）；已知 GPUI 字体 advance 偏宽（D1）会让标签宽多 3~6px。
 - 新建文件类型图标/关闭图标/`IconBadge.infoBackground` 数值、新尺寸逐条写主题 JSON `_note` 与 PLAN 新一档（第 17 档）。
@@ -98,7 +98,7 @@
 
 ## 6. 已知取舍（P2 记录）
 
-- 标签过宽/过多时暂不做 CLion 的压缩/滚动算法（先裁剪溢出），留后续切片。
+- 标签过宽/过多时暂不做 IDEA 的压缩/滚动算法（先裁剪溢出），留后续切片。
 - 子目录展开同步读取（本地目录快；已记风险）；外部文件变更无 watcher，手动刷新/重新打开目录后生效。
 - 关闭脏文件有确认；退出应用/切换文件夹暂无全局未保存提示（后续切片）。
 - 文件系统写入直接覆盖（保留文件权限），不走原子替换（源码文件不适合 rename 换 inode）。

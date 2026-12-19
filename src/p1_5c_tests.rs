@@ -186,7 +186,7 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
             .iter()
             .any(|group| group.id.as_str() == "plugin.status")
     );
-    // UIF-6：新通知组描述符 EP 写入服务，产品分组数据（CLion）随核心 EP 注册。
+    // UIF-6：新通知组描述符 EP 写入服务，产品分组数据（IDEA）随核心 EP 注册。
     let log_descriptor = application
         .notifications()
         .group_descriptor(&keyide_platform::notifications::NotificationGroupId::new(
@@ -201,7 +201,7 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
         application
             .notifications()
             .group_descriptor(&keyide_platform::notifications::NotificationGroupId::new(
-                "clion.product"
+                "idea.product"
             ))
             .is_some(),
         "产品通知分组应经 EP 注册"
@@ -211,15 +211,12 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
         keyide_ui::welcome::WelcomeScreenManager::from_application(&application);
     assert!(welcome_failures.is_empty(), "{welcome_failures:?}");
     assert!(
-        welcome
-            .provider_ids()
-            .iter()
-            .any(|id| id == "clion.welcome"),
+        welcome.provider_ids().iter().any(|id| id == "idea.welcome"),
         "产品欢迎屏 provider 应可被通用管理器发现"
     );
     let screen = welcome.select_provider().expect("选择产品欢迎屏 provider");
     let mut welcome = welcome;
-    let context = keyide_ui::welcome::WelcomeContext::new("clion", "CLion", "IntelliJ IDEA Home");
+    let context = keyide_ui::welcome::WelcomeContext::new("idea", "IDEA", "IntelliJ IDEA Home");
     assert_eq!(welcome.open(&context).expect("打开欢迎屏").total_steps(), 3);
     let _ = screen;
     let notice = application

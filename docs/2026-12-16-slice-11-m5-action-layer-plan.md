@@ -27,7 +27,7 @@
 
 ## 载体裁定（待用户追认）
 
-spec §3 顶部注记给了 A/B/C 三个载体选项，用户把裁定权交给了我（"你先出计划吧"）。**本计划按 B 起草：常驻菜单栏优先，汉堡推到切片 12。** 理由三条：① CLion 出厂默认与用户本机都是合并态（spec §2 第 7 条），常驻条有刚量到的几何可直接对拍（§8.1 全套：行高 26、分隔线块 3、图标槽 18、文本列 x≈32）；② kit 的 `AppMenuBar` 已经在库里把 12 条标题的横排、左右键移动、悬停切菜单都做完了，选 B 是复用，选 A 是自绘；③ 汉堡态缺参考图（§8 缺口 2 未结案，02-16-11 那张已证伪为工程部件下拉）。**执行 11·5 之前若用户改判 A，内核 11·1..11·4 与 `tree()` 一行都不用改**——这正是本计划的结构验收点。
+spec §3 顶部注记给了 A/B/C 三个载体选项，用户把裁定权交给了我（"你先出计划吧"）。**本计划按 B 起草：常驻菜单栏优先，汉堡推到切片 12。** 理由三条：① IDEA 出厂默认与用户本机都是合并态（spec §2 第 7 条），常驻条有刚量到的几何可直接对拍（§8.1 全套：行高 26、分隔线块 3、图标槽 18、文本列 x≈32）；② kit 的 `AppMenuBar` 已经在库里把 12 条标题的横排、左右键移动、悬停切菜单都做完了，选 B 是复用，选 A 是自绘；③ 汉堡态缺参考图（§8 缺口 2 未结案，02-16-11 那张已证伪为工程部件下拉）。**执行 11·5 之前若用户改判 A，内核 11·1..11·4 与 `tree()` 一行都不用改**——这正是本计划的结构验收点。
 
 ## 后期施工的四个接口（留缝清单）
 
@@ -584,7 +584,7 @@ git show HEAD:platform/platform-impl/resources/idea/PlatformActions.xml | sed -n
 
 **行序与行数以 spec §8.1 的界面实测为准（20 行 / 11 组），id 以描述符为出处。** 描述符里那些界面上没展开的行（`AttachProject`、`CloseAllProjects`、`CloseOtherProjects`、`CacheRecovery`、子菜单内部的 `ImportSettings`/`ExportSettings`/`RestoreDefaultSettings`/`ConvertTo*LineSeparators`/`ChangeFileEncodingAction` 等）**本期不抄**，11·6 统一登进"待抄"清单——照 §1 的口径，看得见的才该画出来。三点对不上，按下面的规则处置而不是猜：
 
-- §8.1 第一组有 `新建(N)›`，描述符的 `FileMenu` 里没有 `NewGroup` 引用（它由 CLion 侧别处 `add-to-group`）。→ 用 `ActionId::new("unverified:新建(N)")`。
+- §8.1 第一组有 `新建(N)›`，描述符的 `FileMenu` 里没有 `NewGroup` 引用（它由 IDEA 侧别处 `add-to-group`）。→ 用 `ActionId::new("unverified:新建(N)")`。
 
 - 任何在描述符里找不到 id 的行，一律同一前缀。前缀 `unverified:` 是自造的，但**可 grep、可整批替换**，Step 4 有一条测试专门守住它。
 
@@ -2200,7 +2200,7 @@ pub fn title_bar(
             .text_sm()
             .child(div().font_weight(FontWeight::SEMIBOLD).child("keyide"))
             .child(div().child(SharedString::from(project.unwrap_or("未打开工程"))))
-            // 常驻菜单栏：CLion 合并态就是 12 个中文标题排在这条 43px 带里（spec §2 第 7 条）。
+            // 常驻菜单栏：IDEA 合并态就是 12 个中文标题排在这条 43px 带里（spec §2 第 7 条）。
             // kit 自己管横排、左右键移动与悬停切换，这里只给位置。
             .child(div().flex_1().size_full().child(menu_bar)),
     )
@@ -2256,7 +2256,7 @@ Expected: 输出若干行，逐条抄进 spec §8.1 的"待钉"注记（当前�
 
 - [ ] **Step 3: 改 PLAN.md**
 
-§2.1「标题栏左」行补落地状态（常驻条已进 43px 带、汉堡待切片 12）；§4 缺口表把"载体展开态取证"标为**门 4 未结**，并写清 `tools/grab_window.py 'clion64.exe'` 是下一步（缺口 5 的色值同批）。
+§2.1「标题栏左」行补落地状态（常驻条已进 43px 带、汉堡待切片 12）；§4 缺口表把"载体展开态取证"标为**门 4 未结**，并写清 `tools/grab_window.py 'idea64.exe'` 是下一步（缺口 5 的色值同批）。
 
 - [ ] **Step 4: 跑三门禁**
 

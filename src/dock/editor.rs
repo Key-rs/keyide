@@ -39,7 +39,7 @@ pub const EMPTY_HINT_ID: &str = "editor-empty-hint";
 
 /// 平台 `EditorEmptyTextPainter.heightRatio()`：首行基线落在内容区高度的 37.5%。
 const EMPTY_HINT_HEIGHT_RATIO: f32 = 0.375;
-/// `DefaultEditorEmptyTextProvider.appendEmptyText` 的六行文案（中文 CLion 2026.3）。
+/// `DefaultEditorEmptyTextProvider.appendEmptyText` 的六行文案（中文 IDEA 2026.3）。
 const EMPTY_HINT_LINES: &[(&str, Option<&str>)] = &[
     ("随处搜索", Some("Shift Shift")),
     ("项目视图", Some("Alt+1")),
@@ -193,7 +193,7 @@ impl Panel for EditorPanel {
     }
 
     fn title_bar(&self, _: &App) -> bool {
-        // 编辑区顶不带面板头：CLion 的编辑区第一带就是标签条本身。
+        // 编辑区顶不带面板头：IDEA 的编辑区第一带就是标签条本身。
         false
     }
 
@@ -930,12 +930,12 @@ mod tests {
             assert_eq!(
                 Rgba::from(theme.popover),
                 Rgba::from(settings.menu_bg),
-                "补全/悬停弹层底色必须对齐 CLion Popup.background"
+                "补全/悬停弹层底色必须对齐 IDEA Popup.background"
             );
             assert_eq!(
                 Rgba::from(theme.border),
                 Rgba::from(settings.menu_border),
-                "弹层描边必须对齐 CLion Popup.borderColor"
+                "弹层描边必须对齐 IDEA Popup.borderColor"
             );
             assert_eq!(
                 Rgba::from(theme.list_active),
@@ -945,14 +945,14 @@ mod tests {
             assert_eq!(
                 Rgba::from(theme.blue),
                 Rgba::from(settings.link),
-                "补全匹配高亮应使用 CLion text-link"
+                "补全匹配高亮应使用 IDEA text-link"
             );
         })
         .unwrap();
     }
 
     #[gpui_kit::test]
-    fn parameter_info_popup_renders_clion_style_tokens_and_escape_closes(cx: &mut TestAppContext) {
+    fn parameter_info_popup_renders_idea_style_tokens_and_escape_closes(cx: &mut TestAppContext) {
         use gpui_kit::Focusable as _;
         use keyide_platform::language::{
             LanguageCapabilities, LanguageFuture, LineColumn, ParameterInformation, SignatureHelp,
@@ -1153,7 +1153,7 @@ mod tests {
             let bounds = popup.bounds();
             assert!(
                 (f32::from(bounds.size.width) - 320.).abs() <= 2.,
-                "重命名弹层应使用钉死的 CLion 弹层宽度，实测 {}",
+                "重命名弹层应使用钉死的 IDEA 弹层宽度，实测 {}",
                 f32::from(bounds.size.width)
             );
             let content = window.find(CONTENT_ID).bounds();

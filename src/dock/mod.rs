@@ -71,7 +71,7 @@ pub enum Click {
     Show,
 }
 
-/// CLion 的语义：已经正看着这块工具窗口 → 隐藏；否则显示并聚焦。
+/// IDEA 的语义：已经正看着这块工具窗口 → 隐藏；否则显示并聚焦。
 ///
 /// 竖条只负责画和发 [`FocusToolWindow`]，判定放在这一层，快捷键入口才能共用同一条规则。
 pub const fn click_semantics(shown: bool) -> Click {

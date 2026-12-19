@@ -1,9 +1,9 @@
 {
-  "name": "CLion Islands Light",
-  "_ref": "浅色 CLion Islands 令牌：L0 调色板取自 platform/platform-resources/src/themes/islands/ManyIslandsLight.theme.json；语法与 VCS/差异色取自 expUI_lightScheme.xml。几何尺寸未覆写，逐键回退内置深色主题（同一 Islands 几何）。",
+  "name": "IDEA Islands Light",
+  "_ref": "浅色 IDEA Islands 令牌：L0 调色板取自 platform/platform-resources/src/themes/islands/ManyIslandsLight.theme.json；语法与 VCS/差异色取自 expUI_lightScheme.xml。几何尺寸未覆写，逐键回退内置深色主题（同一 Islands 几何）。",
   "themes": [
     {
-      "name": "CLion Islands Light",
+      "name": "IDEA Islands Light",
       "mode": "light",
       "ide": {
         "scale": 1.0,

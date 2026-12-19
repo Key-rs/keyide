@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 把 keyide 的面板注册从封闭枚举 `PanelKind` 换成开放注册表，CLion 的九块面板改由四个按 jar 出处划分的内置插件单元贡献，核心只认"一块工具窗口贡献"。
+**Goal:** 把 keyide 的面板注册从封闭枚举 `PanelKind` 换成开放注册表，IDEA 的九块面板改由四个按 jar 出处划分的内置插件单元贡献，核心只认"一块工具窗口贡献"。
 
 **Architecture:** 新增 `src/plugin/`（扩展点核心：`PanelName` / `PanelFacts` / `ToolWindowContribution` / `Plugin` / `Host` / `Registry`）与 `src/plugins/`（四个内置单元 + `BUILTIN_PLUGINS`）；`dock::panels` 删掉 `PanelKind` 与 `SPECS`，`register` / `handle` 改读注册表；竖条、默认布局、定位器、动作负载全部去枚举化。运行时像素必须与切片 8b 完全一致（差异像素 0）。
 
@@ -22,7 +22,7 @@
 - 不推送远端。
 - `keyide/.scratch/` 不入库；抓图与对比脚本一律落 `D:/Users/ASUS/ZCodeProject/_scratch/`。
 - 十个 `panel_name` 是磁盘契约，一个字都不许改：`project` `commit` `pull-requests` `structure` `build` `terminal` `problems` `notifications` `targets` `editor`（CONVENTIONS.md §5）。
-- 图标字节逐字照搬今天的 `SPECS`（从 CLion 安装包逐字节提取的 SVG），不自绘、不换目录、不改名。
+- 图标字节逐字照搬今天的 `SPECS`（从 IDEA 安装包逐字节提取的 SVG），不自绘、不换目录、不改名。
 - 禁止 `dbg!` / `todo!` / `unimplemented!`；禁止为"将来可能需要"加抽象、配置项、feature flag（CONVENTIONS §10）。本切片只有"工具窗口"一种扩展点。
 - 不得修改 `gpui-base`；形状约束按现状适配。
 - 单文件目标 250 行以内，超过 400 行必须先拆再提交（CONVENTIONS §2）。
@@ -771,7 +771,7 @@ impl Panel for ProjectTreePanel {
     }
 
     fn inner_padding(&self, _: &App) -> bool {
-        // 皮肤层默认给内容加 `.pt_2()`（8 像素），CLion 的树只有 `Tree.border` 的 4 像素
+        // 皮肤层默认给内容加 `.pt_2()`（8 像素），IDEA 的树只有 `Tree.border` 的 4 像素
         // 上内缩；实测（2026-12-15 对拍）不关掉会整体下移 4 像素。缩进由本面板自己画。
         false
     }
@@ -785,7 +785,7 @@ impl Panel for ProjectTreePanel {
 创建 `src/plugins/mod.rs`：
 
 ```rust
-//! 内置插件：CLion 的功能按 jar 出处分成四个来源单元。
+//! 内置插件：IDEA 的功能按 jar 出处分成四个来源单元。
 //!
 //! 单元边界就是"图标出自哪个 jar"——`src/dock/panels.rs` 的 `SPECS` 每一行注释里都记着这个
 //! 出处，切片 10 把它升格成插件边界。编辑区是框架自己的中心表面，不在这里。
@@ -824,7 +824,7 @@ pub fn full_registry() -> Registry {
 创建 `src/plugins/platform.rs`：
 
 ```rust
-//! `platform` 单元：图标全部出自 CLion 的 `lib/intellij.platform.icons.jar`。
+//! `platform` 单元：图标全部出自 IDEA 的 `lib/intellij.platform.icons.jar`。
 //!
 //! 每一行的出处注释从 `src/dock/panels.rs` 的 `SPECS` 逐字搬过来（切片 10·3 删除那张表）。
 
@@ -937,7 +937,7 @@ fn build() -> ToolWindowContribution {
         name: facts.name,
         title: facts.title,
         hint: facts.hint,
-        // 实测在左竖条下组第 3 格；平台默认表里没有 CLion 的 Build，出处只有截图。
+        // 实测在左竖条下组第 3 格；平台默认表里没有 IDEA 的 Build，出处只有截图。
         anchor: DockPlacement::Bottom,
         // AllIcons.Toolwindows.ToolWindowBuild → expui/toolwindows/build@20x20_dark.svg
         icon: Some(include_bytes!("../assets/icons/build@20x20_dark.svg")),
@@ -983,7 +983,7 @@ fn notifications() -> ToolWindowContribution {
         name: facts.name,
         title: facts.title,
         hint: facts.hint,
-        // 平台默认表 RIGHT stripe 第 1 枚，也在 CLion 自己的 `CLionPlugin.xml` 里声明过。
+        // 平台默认表 RIGHT stripe 第 1 枚，也在 IDEA 自己的 `IDEAPlugin.xml` 里声明过。
         anchor: DockPlacement::Right,
         // AllIcons.Toolwindows.ToolWindowNotifications → expui/toolwindows/notifications@20x20_dark.svg
         icon: Some(include_bytes!(
@@ -1120,7 +1120,7 @@ impl Plugin for CMakePlugin {
             // 没有一枚明显是目标管理的按钮。核实之前先按现状留在 RIGHT，不改名也不挪。
             anchor: DockPlacement::Right,
             // 归口未定，图标先取 CMake 工程 flavor 的工具窗字形：
-            // CMakePlainProjectFlavor.getToolwindowIcon() → CLionCMakeIcons.CMakeToolWindow
+            // CMakePlainProjectFlavor.getToolwindowIcon() → IDEACMakeIcons.CMakeToolWindow
             // → icons/expui/CMakeToolWindow@20x20_dark.svg（cmake core jar）
             icon: Some(include_bytes!(
                 "../assets/icons/CMakeToolWindow@20x20_dark.svg"
@@ -1506,7 +1506,7 @@ mod tests {
 
     #[test]
     fn the_rail_groups_come_from_the_registry_in_measured_order() {
-        // 竖条内容不等于"默认打开了哪些面板"：格子序按 2026-12-14 实测的 CLion 竖条，
+        // 竖条内容不等于"默认打开了哪些面板"：格子序按 2026-12-14 实测的 IDEA 竖条，
         // 左组前两枚与平台默认表 `defaultToolWindowlayoutProvider.kt:277-288` 逐个对上，
         // 第 3 枚 `Pull Requests` 不在默认表里——它由 `vcs-github` 的 `<toolWindow anchor="left">`
         // 直接注册上条（`ToolWindowManagerImpl.kt:789-805`），且本机 `programs` 仓库的 remote 是 GitHub。
@@ -1550,7 +1550,7 @@ mod tests {
 
     #[test]
     fn the_editor_never_takes_a_rail_slot() {
-        // 编辑区是中心区，CLion 的竖条上没有它；`icon` 为 None 就是这一格画不出东西。
+        // 编辑区是中心区，IDEA 的竖条上没有它；`icon` 为 None 就是这一格画不出东西。
         let registry = registry();
         assert_eq!(
             registry
@@ -1653,7 +1653,7 @@ mod tests {
 
     #[test]
     fn the_rail_icons_are_verbatim_platform_svgs() {
-        // 用户指令（2026-12-15）：所有图标从 CLion 安装包里逐字节提取，不许自绘或拿别的目录顶替。
+        // 用户指令（2026-12-15）：所有图标从 IDEA 安装包里逐字节提取，不许自绘或拿别的目录顶替。
         // GPUI 把 SVG 栅格化后只留 alpha 掩模、再单色填充（见 dock/tree.rs 的运行时对拍），
         // 多彩图标会被压成一种颜色——所以这里断言每枚图标只用 `#CED0D6`/`none`/`currentColor`。
         // 将来换进多彩资产，这条必须先红，逼着把掩模分层叠色做出来。
@@ -1854,7 +1854,7 @@ fn column(
     let rail = theme::stripe(cx);
     let state = area.read(cx);
     let registry = Registry::global(cx);
-    // 竖条外沿**不描边**：CLion 的竖条与工具窗口直接相邻——无损抓图里 x41 就是面板底色
+    // 竖条外沿**不描边**：IDEA 的竖条与工具窗口直接相邻——无损抓图里 x41 就是面板底色
     // #191A1C，从 y52 连续 570 行没有一条亮线。先前这里借 `ToolWindow.Stripe.separatorColor`
     // 描了一像素外沿，那把键的出处只覆盖格与格之间 24×1 的横线；而且这一格上边框画在盒外，
     // 竖条实测被撑成 42 宽、整块停靠区跟着右移 1 像素（见 `the_rail_box_is_exactly_the_stripe_width`；
@@ -1863,7 +1863,7 @@ fn column(
 
     let strip = render(strip, slots(registry, top), rail, state, cx);
     let strip = match bottom {
-        // 中间那根弹簧把下组顶到竖条末端，CLion 的底部按钮贴着状态栏上沿排。
+        // 中间那根弹簧把下组顶到竖条末端，IDEA 的底部按钮贴着状态栏上沿排。
         Some(bottom) => render(
             strip.child(div().flex_1()),
             slots(registry, bottom),
@@ -1941,10 +1941,10 @@ fn render(
 /// `custom` 变体的 normal/hover/pressed 三档底色默认全是透明，形状才轮得到我们说话。
 ///
 /// 图标落点靠内缩 padding 对齐：内容盒就是那块 30×30，`Button` 把图标在内容盒居中，
-/// 于是字形中心落在格内 (20, 20)，与 CLion 实测的 x10..29 一致。
+/// 于是字形中心落在格内 (20, 20)，与 IDEA 实测的 x10..29 一致。
 fn cell(name: PanelName, rail: &Stripe, area: &DockArea, cx: &App) -> Option<impl IntoElement> {
     let contribution = Registry::global(cx).find(name)?;
-    // 图标是 CLion 安装包里逐字节提出的 SVG（出处见各插件单元的 `icon` 字段）。GPUI 只取
+    // 图标是 IDEA 安装包里逐字节提出的 SVG（出处见各插件单元的 `icon` 字段）。GPUI 只取
     // alpha 掩模再按 text_color 单色染——竖条字形正好是单色资产，染色即原效果；
     // 前景色仍走按钮的 foreground/text_color，selected 与 hover 不变。
     let icon = Icon::default().data(contribution.icon?);
@@ -2046,7 +2046,7 @@ use crate::plugins;
 `src/workspace.rs`：加 import `use crate::plugin::Registry;`（只这一项——`PanelName` 在本文件只出现在 `action.0` 的类型推断里，写进来会被 clippy 判未使用），并把 `on_focus_tool_window` 换成：
 
 ```rust
-    /// 竖条按钮与快捷键走的是同一件事：按 CLion 的语义展开/收起并聚焦这一块面板。
+    /// 竖条按钮与快捷键走的是同一件事：按 IDEA 的语义展开/收起并聚焦这一块面板。
     fn on_focus_tool_window(
         &mut self,
         action: &dock::FocusToolWindow,
@@ -2102,7 +2102,7 @@ use crate::plugins;
 `src/main.rs` 顶部注释第 10-13 行改成：
 
 ```rust
-    // 竖条图标不再走组件的 Lucide 资产目录：它们是从 CLion 安装包逐字节提取的 SVG，
+    // 竖条图标不再走组件的 Lucide 资产目录：它们是从 IDEA 安装包逐字节提取的 SVG，
     // 由 `src/plugins/` 的四个内置单元直接 `include_bytes!` 内嵌（出处见
     // `tools/extract-platform-icons.py`）。组件默认资产只剩 workspace 状态条那枚
     // CircleAlert 还在用，直接喂 `gpui_kit::assets::Assets` 即可。

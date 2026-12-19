@@ -1,6 +1,6 @@
 //! 产品默认工作区扫描策略：跳过 VCS 元数据、依赖/构建/IDE 目录。
 //!
-//! 平台 `WorkspaceScanPolicy` 默认空表；本产品在这里提供 CLion 参考产品的目录忽略列表，
+//! 平台 `WorkspaceScanPolicy` 默认空表；本产品在这里提供 IDEA 参考产品的目录忽略列表，
 //! 经 Application 服务注入索引全量扫描与本地历史基线扫描。
 
 use keyide_platform::Application;

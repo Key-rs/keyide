@@ -3,8 +3,8 @@
 use super::*;
 
 #[test]
-fn the_default_window_size_is_the_measured_clion_client_area() {
-    // 出处：2026-12-14 用只读枚举量到的、用户当下开着的 CLion 窗口（hwnd 1114236，
+fn the_default_window_size_is_the_measured_idea_client_area() {
+    // 出处：2026-12-14 用只读枚举量到的、用户当下开着的 IDEA 窗口（hwnd 1114236，
     // 标题 `keyide – main.rs`）：外框 1400×1000，**客户区 1384×992**，`GetDpiForWindow` = 96
     // 即 scale 1.0，`IsZoomed` 为假（不是最大化态，量到的就是用户说的那个尺寸）。
     // 取客户区而不是外框：gpui 的 `Window::resize` 设的是内容尺寸，Windows 侧

@@ -1,6 +1,6 @@
-//! 差异（Diff）面板（P5 → INF-P1.4b）：CLion Islands 风格 Diff/Merge 查看器。
+//! 差异（Diff）面板（P5 → INF-P1.4b）：IDEA Islands 风格 Diff/Merge 查看器。
 //!
-//! 对齐 CLion `DiffRequestProcessor` + `SimpleDiffViewer`：
+//! 对齐 IDEA `DiffRequestProcessor` + `SimpleDiffViewer`：
 //! - 顶部 40px 圆角工具栏岛（上边距 2、左右 6、圆角 6、`Editor.SearchField` 底色/描边）：
 //!   上一个/下一个差异（F7 / Shift+F7）、`N个差异` 状态、并排/统一分段切换、设置齿轮；
 //! - 内容标题行（左/右来源与相对路径）；并排 / 统一视图（`uniform_list` 虚拟化）；
@@ -1242,7 +1242,7 @@ fn render_row(
         return row_div.into_any_element();
     }
 
-    // 对齐 CLion `isAlignedChangeColored`：纯插入/删除块在空白侧的填充行使用变更色的
+    // 对齐 IDEA `isAlignedChangeColored`：纯插入/删除块在空白侧的填充行使用变更色的
     // 78% alpha（`ColorUtil.toAlpha(..., 200)`），整块仍保持同一变更色语义。
     let padding_bg = match row.kind {
         SideRowKind::Inserted | SideRowKind::Deleted => kind_bg.opacity(200.0 / 255.0),

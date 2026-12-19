@@ -1,6 +1,6 @@
-//! 提交（Commit）工具窗口（P5 → INF-P1.4a）：CLion Islands 风格提交面板。
+//! 提交（Commit）工具窗口（P5 → INF-P1.4a）：IDEA Islands 风格提交面板。
 //!
-//! 布局对齐 CLion NonModalCommitPanel + ChangesViewCommitPanel：
+//! 布局对齐 IDEA NonModalCommitPanel + ChangesViewCommitPanel：
 //! - 上方 60%：变更树（刷新/显示差异/回滚工具栏 + 变更列表根节点 + 带复选框的文件行；
 //!   单击选中并刷新差异，双击在编辑器打开文件）；
 //! - 下方 40%：提交消息编辑区（等宽字体、#2B2D30 底、焦点蓝框、Ctrl+Enter 提交）、

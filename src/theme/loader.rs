@@ -8,11 +8,11 @@ use super::resolve::{self, Error as ResolveError, IdeTheme};
 use super::schema::{IdeSection, ThemeSet};
 
 /// 内置主题随二进制编译进去：主题目录缺失或被改坏时，界面仍然有唯一一份可信数值可用。
-pub(crate) const BUILTIN_JSON: &str = include_str!("./clion-islands-dark.json");
-pub(crate) const BUILTIN_LIGHT_JSON: &str = include_str!("./clion-islands-light.json");
+pub(crate) const BUILTIN_JSON: &str = include_str!("./idea-islands-dark.json");
+pub(crate) const BUILTIN_LIGHT_JSON: &str = include_str!("./idea-islands-light.json");
 
 /// 内置主题在仓库里的路径，只为报错时能指到改得动的文件。
-const BUILTIN_PATH: &str = "src/theme/clion-islands-dark.json";
+const BUILTIN_PATH: &str = "src/theme/idea-islands-dark.json";
 
 /// 内置主题的那一段，同时充当所有主题的逐键回退表（§12）。
 ///
@@ -78,7 +78,7 @@ pub(crate) fn try_builtin() -> Result<Vec<IdeTheme>, Error> {
     let mut out = parse_source(BUILTIN_JSON, BUILTIN_PATH)?;
     out.extend(parse_source(
         BUILTIN_LIGHT_JSON,
-        "src/theme/clion-islands-light.json",
+        "src/theme/idea-islands-light.json",
     )?);
     Ok(out)
 }
@@ -146,11 +146,11 @@ mod tests {
     fn the_builtin_theme_resolves() {
         let themes = builtin();
         assert_eq!(themes.len(), 2);
-        assert_eq!(themes[0].name, "CLion Islands Dark");
+        assert_eq!(themes[0].name, "IDEA Islands Dark");
         assert_eq!(themes[0].mode, gpui_kit::component::ThemeMode::Dark);
-        assert_eq!(themes[1].name, "CLion Islands Light");
+        assert_eq!(themes[1].name, "IDEA Islands Light");
         assert_eq!(themes[1].mode, gpui_kit::component::ThemeMode::Light);
-        assert_eq!(builtin_default().name, "CLion Islands Dark");
+        assert_eq!(builtin_default().name, "IDEA Islands Dark");
     }
 
     #[test]

@@ -133,7 +133,7 @@ impl SettingsView {
                             .line_height(relative(1.55))
                             .text_color(s.text_muted)
                             .child(format!(
-                                "CLion 的“{title}”设置页已在分类树中占位；具体选项将在后续切片实现。"
+                                "IDEA 的“{title}”设置页已在分类树中占位；具体选项将在后续切片实现。"
                             )),
                     ),
             )
