@@ -25,7 +25,7 @@
 - **`crates/keyide-product-idea/`**（lib `keyide_product_idea`，UIF-7 起）：IDEA 产品包；品牌/logo/内置主题 JSON/默认工作台配置/欢迎屏 provider/通知分组与产品面板 key 数据。正式依赖只允许 `keyide-ui` + `keyide-platform`，不直接依赖 `gpui-kit`/`gpui`，视图/窗口/实体/工厂接口统一走 `keyide_ui::kit` 或 `keyide-ui` 暴露接口。
 - **`crates/keyide-product-minimal/`**（lib `keyide_product_minimal`，UIF-7 起）：minimal 第二产品包；独立品牌/logo/工作台配置/欢迎屏/通知分组数据，不依赖 IDEA 产品包；依赖边界同产品包规则。
 - **`crates/keyide-plugin-{platform,git,cmake,terminal,vcs-github}/`**（UIF-7 阶段 2/3b 起）：平台/Git/CMake/Terminal/GitHub 产品插件；插件负责自身工具窗描述符/VCS/外部系统/命令测试 runner/后续面板 UI，产品包只通过 `PLUGIN_IDS` 决定加载哪些插件；正式依赖只允许 `keyide-ui` + `keyide-platform`（当前逻辑层仅用 `keyide-platform`，迁 UI 面板时加 `keyide-ui` 并使用 `keyide_ui::kit`/暴露接口），不直接依赖 `gpui-kit`/`gpui`。
-- **根 `keyide`**（bin）：产品选择/启动组合根，依赖 `keyide-platform`、`keyide-ui`、产品包与插件 crate；产品侧平台 Global 适配放在 `src/kernel.rs`。
+- **根 `keyide`**（bin）：产品选择/启动组合根，依赖 `keyide-platform`、`keyide-ui`、产品包与插件 crate；F-8.2 起应用全局由 `keyide_ui::host::{install_application,current_application}` 提供、窗口运行时映射由 `keyide_ui::runtime::window` 显式注册表维护（根 `kernel.rs`/`window_sessions.rs` 已删除，禁止恢复 `current_runtime`/`current_handle`/`install_compat`/`WorkspaceHandle.tool_layout` 兼容镜像，边界测试 `root_crate_has_no_legacy_window_compat_mirror` 守护）。
 
 ```
 crates/keyide-platform/src/
@@ -94,6 +94,9 @@ crates/keyide-platform/src/
 
 crates/keyide-ui/src/（INF-P1.5c 起；UIF-0 起为 IntelliJ 式 UI 框架层，gpui-kit 优先、gpui 仅 gpui_ext/ 例外）
   ├─ runtime.rs      GpuiRuntime（PLG-0）：把 gpui-kit 后台/前台/专用线程执行器适配为平台中性 Runtime；TaskServiceGpuiExt 保持 spawn_gpui/spawn_with_completion_gpui 的 &App/&mut App 产品体验
+  ├─ runtime/        通用领域/会话运行时（F-8.1/F-8.2 自根包迁入）：index、task_status、run、build、debug（默认适配器/命令环境变量注入）、file_tree（存储当前工程，无根句柄）、project_import（编译数据库产物 key 与目录消费者注入）、test_runtime、extension_host（平台 LocalFileSystem + WorkspaceScanPolicy 扫描）、language（LanguageRuntimeOptions 注入编译数据库产物/语言策略/参数与 LSP clientInfo）、vcs（通用 VCS 运行时，Git 插件薄 re-export）、window（显式 WindowHandle/WindowRuntimeRegistry）、window_sessions（窗口会话几何/恢复/重绑）、workspace（WorkspaceSession/WorkspaceRuntime/bind_project，经 WorkspaceRuntimeOptions 注入产品选项）；面板数据服务（console/targets/editor/debug/tree）仍由根组合根装配
+  ├─ search.rs       Search Everywhere 内置类别（Actions/Files/Symbols/Text/Settings）与 ProductSearchHost
+  ├─ host 应用全局：install_application/current_application/host_application/log_warn/log_error；host 缺失显式降级，不 panic
   ├─ data/mod.rs     UIF-1：SimpleDataContext/CustomizedDataContext/DataManager（provider 后写覆盖；UiDataRule 规则非递归且不覆盖已有数据）
   ├─ context/mod.rs  UIF-1：UiContext（不可变 DataSnapshot + revision + 定制上下文）与 UiContextAssembler
   ├─ actions/        UIF-1：mod.rs（ActionRegistration/ActionManagerImpl/ActionToolbarImpl/ActionPopupMenuImpl/ActionPromoterImpl/MenuModel/ToolbarModel/组树与 add-to-group/readiness 门禁/ingest 新 DTO 与旧 COMMAND_EP）、update.rs（ActionUpdateSession 后台更新/代际丢弃/取消 + SendDataContext）、legacy.rs（LegacyCommandAction/DeclarativeAction）、carriers/{mod,menu_bar,popup}.rs（gpui-kit 菜单/弹出项投影）
@@ -110,8 +113,9 @@ crates/keyide-ui/src/（INF-P1.5c 起；UIF-0 起为 IntelliJ 式 UI 框架层�
   ├─ status_bar/{mod,manager}.rs UIF-6：StatusBar/StatusBarWidgetsManager/StatusBarWidgetFactory/StatusBarWidgetInstance/StatusBarWidgetModel/StatusBarContext/DescriptorStatusBarWidgetFactory/LegacyStatusBarWidgetFactory/StatusBarWidgetPersistence
   ├─ welcome/mod.rs   UIF-6：WelcomeScreen/WelcomeScreenProvider/DescriptorWelcomeScreenProvider/WelcomeScreenManager/WelcomeContext/OnboardingStepState
   ├─ panels/         UIF-6/7：mod.rs（GeneralPanelDescriptor/GeneralPanelRegistry/GeneralPanelModel/PanelKind/PanelState/PanelListItem/PanelToolbarAction/PanelName/PanelFacts/PanelFactory/面板可见性 provider/面板服务注册表/插件面板工厂注册表/PanelDataSignal/TargetsPanelService）、terminal.rs、console.rs（Run/Build 通用控制台）、notifications.rs、problems.rs、structure.rs、debug.rs、placeholder.rs
-  ├─ dialogs.rs       DialogRuntime：订阅平台 DialogService 事件流，在本窗口以 gpui-kit AlertDialog 呈现并回写响应；可注入产品响应回调（UIF-2 起经 Messages::present_alert 呈现）
-  ├─ notifications.rs NotificationRuntime：消费平台 NotificationService 事件流供通知中心/测试查询（自产品迁入，构造接收服务实例）
+  ├─ dialogs.rs       DialogRuntime：订阅平台 DialogService 事件流，在本窗口以 gpui-kit AlertDialog 呈现并回写响应；可注入产品响应回调（UIF-2 起经 Messages::present_alert 呈现）；dialogs/pending.rs 提供确认回调表（open_confirm/handle_outcome 经 Platform DialogService 与 host_application）
+  ├─ notifications.rs NotificationRuntime：消费平台 NotificationService 事件流供通知中心/测试查询（自产品迁入，构造接收服务实例）；notifications/toast.rs 提供 push_request/warning/warning_with_dedupe/info 统一发布与静音抑制
+  ├─ （F-8.2）keyide-platform/src/debug_log.rs 承接统一日志 sink（KEYIDE_DEBUG/KEYIDE_DEBUG_LOG，根包薄出口删除）；keyide-platform::diff::WorkspaceContentSource 承接工作区 Diff 来源
   ├─ gpui_ext/mod.rs  唯一允许直接使用 gpui 的隔离适配层（UIF-0 建骨架，当前无例外；每个例外须登记计划 §10.2 并同步 boundary_tests.rs::REGISTERED_GPUI_EXT_FILES）
   ├─ boundary_tests.rs UIF-0/7 可执行边界检查（cfg(test)）：产品/生态名、根包/产品引用、资产/fs 禁止、Cargo 依赖方向、gpui-kit 优先/直接 gpui 白名单、产品包只依赖 keyide-ui/keyide-platform 且无直接 gpui-kit、注入违规自测、根包生产源码无直接 gpui
   ├─ lib.rs          `pub use gpui_kit as kit`：产品包唯一 gpui-kit 公开 API 出口（视图/窗口/实体/组件类型）

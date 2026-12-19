@@ -200,5 +200,11 @@
 ## 9. F-8 部分进度与阶段 B 总账（2026-12-20）
 
 - F-8.1 已完成（`3de077d`）：`index_runtime`/`task_status`/`run` 迁入 `keyide_ui::runtime::{index,task_status,run}`，根文件薄出口；`task_status` 改 `host_application`，`run` 告警改 `host_services`，运行测试辅助接口公开。薄出口门禁登记 `index_runtime.rs`/`task_status.rs`/`run.rs`，顶层白名单补测试目录 `index_runtime`/`task_status`。
-- F-8 剩余：`kernel`/`window_sessions`/`workspace_session`/`workspace_runtime`（显式窗口运行时收敛）与 `file_tree`/`debug`/`test_runtime`/`build_runtime`/`project_import`/`notifications`/`extension_host_runtime`/`search_everywhere`/`diff`/`debug_log`/`dialogs`/`operations` 等；`src/host.rs` 过渡适配仍保留。
-- 阶段 B 总账已建立：`docs/2026-12-20-idea-community-ui-parity-ledger.md`（P0/P1/P2 全量条目 + 213 静态设置节点逐页逐项 + 动态插件页）；阶段 B 尚未改生产 UI，下一片唯一入口 `IDEA-THM-04` → `IDEA-SHELL-01`（或按用户指示在阶段 A 收口后开始）。
+- F-8.2 已完成（`f254d3c`）：
+  - `kernel`/`window_sessions` 实现删除：`WindowHandle` + 显式 `WindowRuntimeRegistry`（`keyide_ui::runtime::window`）按 `AnyWindowHandle`/`HostWindowId` 查询，支持主/活动运行时、待开队列、关闭清理、`with_active_window`；应用全局改由 `keyide_ui::host::{install_application,current_application}` 提供；旧 `current_runtime`/`current_handle`/`install_compat`/`with_window_compat`/`WorkspaceHandle.tool_layout` 删除并加边界门禁。
+  - 窗口会话适配迁 `keyide_ui::runtime::window_sessions`；`WorkspaceSession`/`WorkspaceRuntime`/`bind_project` 与 `build`/`debug`/`file_tree`/`project_import`/`test_runtime`/`extension_host`/`language`/`vcs` 迁 `keyide_ui::runtime::*`；`debug_log` 迁 `keyide_platform`，`diff` 工作区来源迁 `keyide_platform::diff`，Search Everywhere 迁 `keyide_ui::search`，通知/确认回调辅助迁 `keyide_ui`。
+  - 产品约定（编译数据库产物/参数、C/C++ 语言策略、默认调试适配器与 DAP 环境变量、LSP `clientInfo`）经 `LanguageRuntimeOptions`/`WorkspaceRuntimeOptions`/`DebugRuntime::with_default_adapter` 注入；`extension_host` 扫描走平台 `LocalFileSystem`+`WorkspaceScanPolicy`。
+  - 根 `src/` 顶层白名单移除 `kernel.rs`/`window_sessions.rs`/`debug_log.rs`/`dialogs.rs`；薄出口门禁登记 `build_runtime.rs`/`debug/mod.rs`/`diff.rs`/`extension_host_runtime.rs`/`file_tree.rs`/`language/runtime.rs`/`notifications.rs`/`project_import.rs`/`search_everywhere.rs`；`workspace_session.rs`/`workspace_runtime.rs` 仅保留组合根与面板数据服务装配。
+  - 测试：根包 331 + 平台 422（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 150 = **981 passed**（5 ignored，0 failed）；新增 `window` 2、`dialogs::pending` 2、删除门禁 1；`debug_log` 3 随迁平台。
+- F-9 待做：语言包（Tree-sitter/PSI/Markdown、queries 资产、`language_pack` 装配）拆独立边界；F-10 待做：产品占位（Database/Python/Rust）与最终根收口（`host.rs` 过渡实现、`tree_panel_service` 产品图标、`product_conventions`/`settings_schema` 薄出口等）。
+- 阶段 B 总账已建立：`docs/2026-12-20-idea-community-ui-parity-ledger.md`（P0/P1/P2 全量条目 + 213 静态设置节点逐页逐项 + 动态插件页）；阶段 B 尚未改生产 UI，阶段 A 收口后下一片唯一入口 `IDEA-THM-04` → `IDEA-SHELL-01`。

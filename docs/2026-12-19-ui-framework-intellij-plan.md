@@ -1130,10 +1130,18 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 337 + 平台 419（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 145 = 979 passed**（5 ignored，0 failed）；提交 `48c9594`、`f1d71e0`、`38b27b3`、`0e633ff`。
 - 偏差/下片入口：`src/language/{runtime,providers}.rs` 仍留根包（F-9），领域运行时与组合根适配仍待 F-8。
 
-#### 2026-12-20 UI 地基 F-8.1：索引/任务状态/运行运行时迁移（进行中，`3de077d`）
+#### 2026-12-20 UI 地基 F-8.1：索引/任务状态/运行运行时迁移（完成，`3de077d`）
 
 - `keyide_ui::runtime::{index,task_status,run}` 承接 `IndexRuntime`、`TaskStatusRuntime`、`RunRuntime`/`RunStatus`；根 `src/{index_runtime,task_status,run}.rs` 变薄并纳入薄出口门禁；`task_status` 改走 `host_application`，`run` 日志走 `host_services`。
-- 验证：索引/任务状态/运行集成测试保持；F-8 剩余 `kernel/window_sessions/workspace_session/workspace_runtime` 与领域运行时、F-9、F-10 及阶段 B 见总账；阶段 B 总账已落盘 `docs/2026-12-20-idea-community-ui-parity-ledger.md`（下一片唯一入口 `IDEA-THM-04` → `IDEA-SHELL-01`；阶段 A 侧下一棒 F-8.2 显式窗口运行时收敛）。
+- 验证：索引/任务状态/运行集成测试保持。
+
+#### 2026-12-20 UI 地基 F-8.2：显式窗口运行时收敛与剩余领域运行时迁移（完成，`f254d3c`）
+
+- `keyide_ui::host` 新增应用全局 `install_application`/`current_application` 与日志辅助；`keyide_ui::runtime::window` 提供 `WindowHandle` + 显式 `WindowRuntimeRegistry`（按 `AnyWindowHandle`/`HostWindowId` 严格查询、主/活动运行时、待开队列、关闭清理、`with_active_window`），根 `src/kernel.rs`/`src/window_sessions.rs` 删除，旧 `current_runtime`/`current_handle`/`install_compat`/`with_window_compat`/`WorkspaceHandle.tool_layout` 删除并加门禁 `root_crate_has_no_legacy_window_compat_mirror`。
+- `keyide_ui::runtime::{window_sessions,build,debug,file_tree,project_import,test_runtime,extension_host,language,vcs,workspace}`：窗口会话、构建/调试/文件树/导入/测试/扩展宿主/语言服务/VCS 运行时与每窗口 `WorkspaceSession`/`WorkspaceRuntime`（含 `bind_project`）迁入通用层；产品约定经 `LanguageRuntimeOptions`/`WorkspaceRuntimeOptions`/`DebugRuntime::with_default_adapter` 注入（C/C++ 编译数据库参数策略留在根产品适配），`extension_host` 工作区扫描走平台 `LocalFileSystem`+`WorkspaceScanPolicy`。
+- `keyide_platform::debug_log`、`keyide_platform::diff::WorkspaceContentSource`、`keyide_ui::search`、`keyide_ui::notifications::toast`、`keyide_ui::dialogs::pending`；`keyide_plugin_git::vcs` 变薄 re-export 通用 VCS 运行时；根 `src/{debug_log,dialogs,kernel,window_sessions}.rs` 删除，`build_runtime.rs`/`debug/mod.rs`/`diff.rs`/`extension_host_runtime.rs`/`file_tree.rs`/`language/runtime.rs`/`notifications.rs`/`project_import.rs`/`search_everywhere.rs` 纳入薄出口门禁；`workspace_session.rs`/`workspace_runtime.rs` 仅作组合根与面板数据服务装配。
+- 验证：全量门禁全绿；**根包 331 + 平台 422（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 150 = 981 passed**（5 ignored，0 failed）；新增窗口注册表 2、确认回调 2、删除门禁 1；`debug_log` 3 随迁平台；多窗口恢复/最小产品/运行时插件/E2E 测试保持。
+- 下片入口：F-9 语言基础设施与语言包边界拆分；F-10 产品占位与最终根收口；阶段 B 总账 `docs/2026-12-20-idea-community-ui-parity-ledger.md`（`IDEA-THM-04` → `IDEA-SHELL-01`）。
 
 ### 10.2 gpui 例外登记表（模板）
 

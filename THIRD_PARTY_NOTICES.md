@@ -51,6 +51,32 @@ license texts are distributed with their crates.
   Application/Project/Window/DataContext service-boundary model; no JVM source
   file was copied verbatim in F-1. Future adapted files will be listed here.
 
+## UI foundation slices (F-8.2, 2026-12-20)
+
+F-8.2 migrated existing keyide runtime/window-session code into `keyide-ui`
+and `keyide-platform` without copying JVM source; the following IntelliJ
+Community (Apache-2.0) sources are recorded as architecture/behavior
+references for the generic pieces:
+
+- `platform/ide-core/src/com/intellij/openapi/wm/WindowManager.kt` /
+  `window/WindowInfo` concepts (window-scoped runtime identity, active window
+  vs per-window state) referenced by
+  `crates/keyide-ui/src/runtime/window.rs`,
+  `crates/keyide-ui/src/runtime/window_sessions.rs` and
+  `crates/keyide-ui/src/runtime/workspace.rs`.
+- `platform/platform-impl/src/com/intellij/openapi/wm/impl/IdeFrameImpl.kt`
+  and `ProjectFrameHelper.kt` (per-frame project/session binding and
+  project-switch rebinding semantics) referenced by
+  `crates/keyide-ui/src/runtime/workspace.rs`.
+- `platform/platform-impl/src/com/intellij/ide/plugins/PluginManager.kt` /
+  `DynamicPluginManager` lifecycle boundaries (host activation, stop/restart,
+  failure withdrawal) referenced by
+  `crates/keyide-ui/src/runtime/extension_host.rs`.
+
+No Kotlin/Java source was copied verbatim; only architecture, sizing and
+interaction semantics were translated into Rust + gpui-kit. Existing keyide
+code moved between crates retains its original repository authorship.
+
 ## UI foundation slices (F-6, 2026-12-20)
 
 F-6 migrated existing keyide dock/chrome/workspace code into `keyide-ui`
