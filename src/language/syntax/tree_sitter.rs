@@ -189,6 +189,19 @@ pub(crate) fn snapshot_from_tree(
     })
 }
 
+/// 只运行 tags 查询产出文档符号大纲（PSI-2 `LightStubBuilder` 复用；不构建高亮/折叠/PSI arena）。
+pub(crate) fn outline_from_tree(
+    grammar: BuiltinGrammar,
+    root: Node<'_>,
+    text: &str,
+) -> Result<Vec<DocumentSymbol>, SyntaxError> {
+    let query_set = grammar
+        .query_set()
+        .as_ref()
+        .map_err(|message| SyntaxError::Parse(format!("查询编译失败: {message}")))?;
+    Ok(collect_outline(&query_set.tags, root, text))
+}
+
 /// 产品内置语法贡献批次：由贡献流水线 `SyntaxSink` 写入 Application 的 `SyntaxRegistry`
 /// （owner 为产品语言包 `PluginId("core")`），支持按 owner 清理与重装。
 pub fn builtin_syntax_contributions() -> Vec<SyntaxContribution> {

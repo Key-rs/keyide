@@ -6,24 +6,86 @@ use std::sync::Arc;
 
 use keyide_platform::language::{
     DocumentSymbol, LineColumn, PsiByteRange, PsiContribution, PsiDiagnostic, PsiError, PsiFile,
-    PsiLanguageProvider, PsiNode, PsiNodeId, PsiParseInput, PsiParseOutcome, PsiSeverity,
-    PsiSymbol, TextRange,
+    PsiLanguageProvider, PsiLocalDefinition, PsiLocalReference, PsiNode, PsiNodeId, PsiParseInput,
+    PsiParseOutcome, PsiReferenceProvider, PsiRenameProvider, PsiResolveProvider, PsiScope,
+    PsiSeverity, PsiStub, PsiStubProvider, PsiStubTree, PsiSymbol, PsiSymbolProvider, TextRange,
 };
 use keyide_platform::tasks::CancelToken;
-use tree_sitter::Node;
+use tree_sitter::{Node, Query, QueryCursor, StreamingIterator};
 
 use crate::language::line_column_to_byte_offset;
-use crate::language::syntax::{BuiltinGrammar, parse_tree, snapshot_from_tree};
+use crate::language::syntax::{BuiltinGrammar, outline_from_tree, parse_tree, snapshot_from_tree};
 
 /// provider/query/映射 revision：query 或映射变化时递增，PSI 缓存自动失效。
 const TREE_SITTER_PSI_REVISION: u64 = 1;
 const MAX_PSI_DIAGNOSTICS: usize = 64;
+
+const RUST_LOCALS_QUERY: &str = include_str!("psi/queries/rust.locals.scm");
+const C_LOCALS_QUERY: &str = include_str!("psi/queries/c.locals.scm");
+const CPP_LOCALS_QUERY: &str = concat!(
+    include_str!("psi/queries/c.locals.scm"),
+    "\n",
+    include_str!("psi/queries/cpp.locals.scm")
+);
 
 pub(crate) struct TreeSitterPsiProvider;
 
 impl TreeSitterPsiProvider {
     pub(crate) fn new() -> Self {
         Self
+    }
+}
+
+impl PsiSymbolProvider for TreeSitterPsiProvider {}
+impl PsiResolveProvider for TreeSitterPsiProvider {}
+impl PsiReferenceProvider for TreeSitterPsiProvider {}
+
+impl PsiRenameProvider for TreeSitterPsiProvider {
+    fn validate_new_name(&self, new_name: &str) -> bool {
+        let mut chars = new_name.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        let is_ident_start = |ch: char| ch == '_' || ch.is_alphabetic();
+        let is_ident_continue = |ch: char| ch == '_' || ch.is_alphanumeric();
+        is_ident_start(first) && chars.all(is_ident_continue)
+    }
+}
+
+impl PsiStubProvider for TreeSitterPsiProvider {
+    fn stub_tree(
+        &self,
+        input: &PsiParseInput<'_>,
+        cancel: &CancelToken,
+    ) -> Result<Option<PsiStubTree>, PsiError> {
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        let grammar = BuiltinGrammar::from_language_id(input.language_id)
+            .ok_or_else(|| PsiError::UnsupportedLanguage(input.language_id.to_string()))?;
+        let tree =
+            parse_tree(grammar, input.text).map_err(|error| PsiError::Parse(error.to_string()))?;
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        let outline = outline_from_tree(grammar, tree.root_node(), input.text)
+            .map_err(|error| PsiError::Parse(error.to_string()))?;
+        let mut stubs = Vec::new();
+        collect_outline_stubs(
+            &outline,
+            input.text,
+            input.language_id,
+            None,
+            None,
+            &mut stubs,
+        );
+        Ok(Some(PsiStubTree::new(
+            input.path,
+            input.language_id,
+            input.text,
+            TREE_SITTER_PSI_REVISION,
+            stubs,
+        )))
     }
 }
 
@@ -60,6 +122,8 @@ impl PsiLanguageProvider for TreeSitterPsiProvider {
         }
         let root = tree.root_node();
         let (nodes, diagnostics, has_errors) = build_psi_tree(root, input.text.len());
+        let (scopes, local_definitions, local_references) =
+            collect_locals(grammar, root, input.text, &nodes, cancel)?;
         let syntax = snapshot_from_tree(grammar, root, input.text)
             .map_err(|error| PsiError::Parse(error.to_string()))?;
         let mut file = PsiFile::new(
@@ -72,6 +136,9 @@ impl PsiLanguageProvider for TreeSitterPsiProvider {
             nodes,
         );
         file.symbols = collect_psi_symbols(&syntax.outline, input.text);
+        file.scopes = scopes;
+        file.local_definitions = local_definitions;
+        file.local_references = local_references;
         file.diagnostics = diagnostics;
         file.has_errors = has_errors;
         Ok(PsiParseOutcome {
@@ -93,6 +160,227 @@ fn build_psi_tree(root: Node<'_>, text_len: usize) -> (Vec<PsiNode>, Vec<PsiDiag
     let root_id = add_psi_node(root, None, text_len, &mut nodes, &mut diagnostics);
     debug_assert_eq!(root_id, PsiNodeId::ROOT);
     (nodes, diagnostics, has_errors)
+}
+
+fn locals_query(grammar: BuiltinGrammar) -> &'static Result<Query, String> {
+    static RUST: std::sync::OnceLock<Result<Query, String>> = std::sync::OnceLock::new();
+    static C: std::sync::OnceLock<Result<Query, String>> = std::sync::OnceLock::new();
+    static CPP: std::sync::OnceLock<Result<Query, String>> = std::sync::OnceLock::new();
+    let compile = |source: &str| {
+        Query::new(&grammar.language(), source).map_err(|error| format!("{error:?}"))
+    };
+    match grammar {
+        BuiltinGrammar::Rust => RUST.get_or_init(|| compile(RUST_LOCALS_QUERY)),
+        BuiltinGrammar::C => C.get_or_init(|| compile(C_LOCALS_QUERY)),
+        BuiltinGrammar::Cpp => CPP.get_or_init(|| compile(CPP_LOCALS_QUERY)),
+    }
+}
+
+fn normalize_local_kind(suffix: &str) -> String {
+    match suffix {
+        "" => "label".to_string(),
+        "var" | "variable" => "variable".to_string(),
+        "parameter" => "variable.parameter".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn scope_at(scopes: &[PsiScope], offset: usize) -> Option<u32> {
+    scopes
+        .iter()
+        .enumerate()
+        .filter(|(_, scope)| {
+            offset >= scope.range.start
+                && offset < scope.range.end.max(scope.range.start.saturating_add(1))
+        })
+        .min_by_key(|(_, scope)| scope.range.len())
+        .and_then(|(index, _)| u32::try_from(index).ok())
+}
+
+fn node_id_for_range(nodes: &[PsiNode], range: PsiByteRange) -> Option<PsiNodeId> {
+    nodes
+        .iter()
+        .find(|node| node.range == range)
+        .map(|node| node.id)
+}
+
+type CollectedLocals = (
+    Vec<PsiScope>,
+    Vec<PsiLocalDefinition>,
+    Vec<PsiLocalReference>,
+);
+
+fn collect_locals(
+    grammar: BuiltinGrammar,
+    root: Node<'_>,
+    text: &str,
+    nodes: &[PsiNode],
+    cancel: &CancelToken,
+) -> Result<CollectedLocals, PsiError> {
+    let query = locals_query(grammar)
+        .as_ref()
+        .map_err(|message| PsiError::Parse(format!("locals 查询编译失败: {message}")))?;
+    let capture_names = query.capture_names();
+    let mut raw_scopes: Vec<PsiByteRange> = Vec::new();
+    let mut raw_definitions: Vec<(String, String, PsiByteRange)> = Vec::new();
+    let mut raw_references: Vec<(String, PsiByteRange)> = Vec::new();
+    let mut cursor = QueryCursor::new();
+    let mut matches = cursor.matches(query, root, text.as_bytes());
+    while let Some(matched) = matches.next() {
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        for capture in matched.captures() {
+            let Some(capture_name) = capture_names.get(capture.index as usize).copied() else {
+                continue;
+            };
+            if capture_name.starts_with('_') {
+                continue;
+            }
+            let start = capture.node.start_byte().min(text.len());
+            let end = capture.node.end_byte().min(text.len()).max(start);
+            let range = PsiByteRange::new(start, end);
+            if range.is_empty() {
+                continue;
+            }
+            if capture_name == "local.scope" {
+                raw_scopes.push(range);
+            } else if let Some(suffix) = capture_name.strip_prefix("local.definition") {
+                let Ok(name) = capture.node.utf8_text(text.as_bytes()) else {
+                    continue;
+                };
+                let name = name.trim();
+                if name.is_empty() || name.chars().any(char::is_whitespace) {
+                    continue;
+                }
+                raw_definitions.push((
+                    normalize_local_kind(suffix.trim_start_matches('.')),
+                    name.to_string(),
+                    range,
+                ));
+            } else if capture_name == "local.reference" {
+                let Ok(name) = capture.node.utf8_text(text.as_bytes()) else {
+                    continue;
+                };
+                let name = name.trim();
+                if name.is_empty() || name.chars().any(char::is_whitespace) {
+                    continue;
+                }
+                raw_references.push((name.to_string(), range));
+            }
+        }
+    }
+    raw_scopes.sort_by(|left, right| {
+        left.start
+            .cmp(&right.start)
+            .then_with(|| right.end.cmp(&left.end))
+    });
+    raw_scopes.dedup();
+    let mut scopes: Vec<PsiScope> = raw_scopes
+        .into_iter()
+        .map(|range| PsiScope {
+            range,
+            parent: None,
+        })
+        .collect();
+    let parents: Vec<Option<u32>> = scopes
+        .iter()
+        .enumerate()
+        .map(|(index, scope)| {
+            scopes
+                .iter()
+                .enumerate()
+                .filter(|(candidate, candidate_scope)| {
+                    *candidate != index
+                        && candidate_scope.range.len() > scope.range.len()
+                        && candidate_scope.range.start <= scope.range.start
+                        && candidate_scope.range.end >= scope.range.end
+                })
+                .min_by_key(|(candidate, candidate_scope)| {
+                    (candidate_scope.range.len(), *candidate)
+                })
+                .and_then(|(candidate, _)| u32::try_from(candidate).ok())
+        })
+        .collect();
+    for (scope, parent) in scopes.iter_mut().zip(parents) {
+        scope.parent = parent;
+    }
+    let mut definitions: Vec<PsiLocalDefinition> = raw_definitions
+        .into_iter()
+        .map(|(kind, name, range)| PsiLocalDefinition {
+            name,
+            kind,
+            range,
+            scope: scope_at(&scopes, range.start),
+            node: node_id_for_range(nodes, range),
+        })
+        .collect();
+    definitions.sort_by(|left, right| {
+        left.range
+            .start
+            .cmp(&right.range.start)
+            .then_with(|| left.range.end.cmp(&right.range.end))
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    definitions.dedup_by(|left, right| left.name == right.name && left.range == right.range);
+    let definition_ranges: std::collections::BTreeSet<(usize, usize)> = definitions
+        .iter()
+        .map(|definition| (definition.range.start, definition.range.end))
+        .collect();
+    let mut references: Vec<PsiLocalReference> = raw_references
+        .into_iter()
+        .filter(|(_, range)| !definition_ranges.contains(&(range.start, range.end)))
+        .map(|(name, range)| PsiLocalReference {
+            name,
+            range,
+            scope: scope_at(&scopes, range.start),
+            node: node_id_for_range(nodes, range),
+        })
+        .collect();
+    references.sort_by(|left, right| {
+        left.range
+            .start
+            .cmp(&right.range.start)
+            .then_with(|| left.range.end.cmp(&right.range.end))
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    references.dedup_by(|left, right| left.name == right.name && left.range == right.range);
+    Ok((scopes, definitions, references))
+}
+
+fn collect_outline_stubs(
+    outline: &[DocumentSymbol],
+    text: &str,
+    language_id: &str,
+    container: Option<&str>,
+    qualified_parent: Option<&str>,
+    out: &mut Vec<PsiStub>,
+) {
+    for symbol in outline {
+        let qualified_name = match qualified_parent {
+            Some(parent) if !parent.is_empty() => format!("{parent}::{}", symbol.name),
+            _ => symbol.name.clone(),
+        };
+        let stub = PsiStub::new(
+            language_id,
+            symbol.kind,
+            symbol.name.clone(),
+            text_range_to_bytes(symbol.range, text),
+            text_range_to_bytes(symbol.selection_range, text),
+        )
+        .with_detail(symbol.detail.clone())
+        .with_container(container.map(str::to_string))
+        .with_qualified_name(Some(qualified_name.clone()));
+        out.push(stub);
+        collect_outline_stubs(
+            &symbol.children,
+            text,
+            language_id,
+            Some(&symbol.name),
+            Some(&qualified_name),
+            out,
+        );
+    }
 }
 
 fn add_psi_node(
@@ -321,5 +609,107 @@ mod tests {
             parse_for_test("unknown", Path::new("x.unknown"), 1, "x"),
             Err(PsiError::UnsupportedLanguage(_))
         ));
+    }
+
+    #[test]
+    fn rust_locals_scopes_and_light_stub_tree_build_without_psi_arena() {
+        let source = "fn compute(a: i32) -> i32 {\n    let value = a + 1;\n    {\n        let value = a + 2;\n        value\n    }\n}\n";
+        let outcome =
+            parse_for_test("rust", Path::new("src/calc.rs"), 1, source).expect("解析 Rust");
+        let file = &outcome.file;
+        assert!(!file.scopes.is_empty(), "应收集 Rust 作用域");
+        assert!(
+            file.local_definitions
+                .iter()
+                .any(|definition| definition.name == "a" && definition.kind == "variable"),
+            "应包含参数定义: {:?}",
+            file.local_definitions
+        );
+        assert!(
+            file.local_definitions
+                .iter()
+                .filter(|definition| definition.name == "value")
+                .count()
+                >= 2,
+            "内外层 let value 都应成为局部定义"
+        );
+        assert!(
+            file.local_references
+                .iter()
+                .any(|reference| reference.name == "value"),
+            "应包含局部引用"
+        );
+
+        let stub_tree = TreeSitterPsiProvider::new()
+            .stub_tree(
+                &PsiParseInput {
+                    path: Path::new("src/calc.rs"),
+                    language_id: "rust",
+                    document_version: 1,
+                    text: source,
+                },
+                &CancelToken::new(),
+            )
+            .expect("构建 stub 树")
+            .expect("产品 provider 应支持轻量 stub");
+        let compute = stub_tree
+            .stubs
+            .iter()
+            .find(|stub| stub.name == "compute")
+            .expect("compute stub");
+        assert_eq!(compute.selection_range.slice(source), Some("compute"));
+        assert_eq!(
+            compute.qualified_name.as_deref(),
+            Some("compute"),
+            "顶层声明限定名应稳定"
+        );
+        assert!(!stub_tree.is_empty());
+    }
+
+    #[test]
+    fn c_and_cpp_locals_queries_collect_parameters_and_variables() {
+        let c_source = "int add(int a, int b) { int sum = a + b; return sum; }\n";
+        let c = parse_for_test("c", Path::new("a.c"), 1, c_source).expect("解析 C");
+        assert!(
+            c.file
+                .local_definitions
+                .iter()
+                .any(|definition| definition.name == "a")
+                && c.file
+                    .local_definitions
+                    .iter()
+                    .any(|definition| definition.name == "sum"),
+            "C 局部定义: {:?}",
+            c.file.local_definitions
+        );
+        assert!(
+            c.file
+                .local_references
+                .iter()
+                .any(|reference| reference.name == "sum")
+        );
+
+        let cpp_source = "int add_cpp(int x) { auto sum = x + 1; return sum; }\n";
+        let cpp = parse_for_test("cpp", Path::new("a.cpp"), 1, cpp_source).expect("解析 C++");
+        assert!(
+            cpp.file
+                .local_definitions
+                .iter()
+                .any(|definition| definition.name == "sum"),
+            "C++ 局部定义: {:?}",
+            cpp.file.local_definitions
+        );
+        assert!(
+            cpp.file
+                .local_definitions
+                .iter()
+                .any(|definition| definition.name == "x")
+        );
+        assert!(
+            cpp.file
+                .local_references
+                .iter()
+                .any(|reference| reference.name == "x")
+        );
     }
 }

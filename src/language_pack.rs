@@ -264,4 +264,163 @@ mod tests {
         drop(app);
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn psi_semantic_definition_references_and_rename_work_without_lsp_for_rust_and_c() {
+        use keyide_platform::language::OutlineKind;
+        use keyide_platform::tasks::CancelToken;
+
+        let root = std::env::temp_dir().join(format!(
+            "keyide-language-pack-psi-semantic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let project_root = root.join("project");
+        let src = project_root.join("src");
+        std::fs::create_dir_all(&src).expect("建 src");
+        let lib = src.join("lib.rs");
+        let main = src.join("main.rs");
+        let util = src.join("util.c");
+        let use_c = src.join("use.c");
+        let lib_src = "pub fn helper(x: i32) -> i32 {\n    x + 1\n}\n";
+        let main_src = "fn main() {\n    let result = helper(1);\n    let local = result;\n}\n";
+        let util_src = "int add(int a, int b) {\n    int sum = a + b;\n    return sum;\n}\n";
+        let use_src = "int main(void) {\n    int result = add(1, 2);\n    return result;\n}\n";
+        std::fs::write(&lib, lib_src).expect("写 lib.rs");
+        std::fs::write(&main, main_src).expect("写 main.rs");
+        std::fs::write(&util, util_src).expect("写 util.c");
+        std::fs::write(&use_c, use_src).expect("写 use.c");
+
+        let app = Application::new(root.join("config"));
+        keyide_platform::file_types::declare_extensions(&app).expect("声明文件类型 EP");
+        app.extensions().declare(&LANGUAGE_EP).expect("声明语言 EP");
+        let _receipt = install_contributions(&app).expect("安装语言包贡献");
+        let project = app.open_folder(&project_root).expect("打开工程");
+        let psi = project.psi();
+        let cancel = CancelToken::new();
+        // 真实消费者：IndexService 增量构建通过 LightStubBuilder 刷新 PSI Stub 索引。
+        assert!(project.index().update_file_text(&lib, lib_src));
+        assert!(project.index().update_file_text(&main, main_src));
+        assert!(project.index().update_file_text(&util, util_src));
+        assert!(project.index().update_file_text(&use_c, use_src));
+        assert_eq!(psi.stub_index().file_count(), 4);
+        assert_eq!(psi.lookup_stubs("helper", "rust").len(), 1);
+        assert_eq!(psi.lookup_stubs("add", "c").len(), 1);
+        assert_eq!(psi.search_stubs("helper", Some("rust"), 10).len(), 1);
+
+        // Rust：跨文件定义/引用/重命名回退（无 LSP）。
+        let helper_in_lib = lib_src.find("helper").expect("lib helper");
+        let helper_in_main = main_src.find("helper").expect("main helper");
+        let definition = psi
+            .definition_at(&main, "rust", main_src, helper_in_main, &cancel)
+            .expect("Rust 跨文件定义");
+        assert_eq!(definition.targets.len(), 1, "{definition:?}");
+        assert_eq!(definition.targets[0].path, lib);
+        assert_eq!(
+            definition.targets[0].selection_range.slice(lib_src),
+            Some("helper")
+        );
+        assert_eq!(definition.targets[0].kind, OutlineKind::Function);
+
+        let result_def = main_src.find("result").expect("result def");
+        let result_ref = main_src.rfind("result").expect("result ref");
+        let local_definition = psi
+            .definition_at(&main, "rust", main_src, result_ref, &cancel)
+            .expect("Rust 局部定义");
+        assert_eq!(local_definition.targets.len(), 1);
+        assert_eq!(
+            local_definition.targets[0].selection_range,
+            keyide_platform::language::PsiByteRange::new(result_def, result_def + 6)
+        );
+        assert_eq!(local_definition.targets[0].kind, OutlineKind::Variable);
+
+        let references = psi
+            .references_at(&lib, "rust", lib_src, helper_in_lib, true, &cancel)
+            .expect("Rust 跨文件引用");
+        assert_eq!(references.len(), 2, "{references:?}");
+        assert_eq!(references[0].path, lib);
+        assert_eq!(references[1].path, main);
+        assert_eq!(references[1].range.slice(main_src), Some("helper"));
+
+        let rename = psi
+            .rename_at(
+                &main,
+                "rust",
+                main_src,
+                helper_in_main,
+                "renamed_helper",
+                &cancel,
+            )
+            .expect("Rust 跨文件重命名")
+            .expect("Rust 重命名计划");
+        assert_eq!(rename.edits.len(), 2, "{:?}", rename.edits);
+        let rust_lib_edit = rename
+            .edits
+            .iter()
+            .find(|edit| edit.path == lib)
+            .expect("lib 编辑");
+        let rust_main_edit = rename
+            .edits
+            .iter()
+            .find(|edit| edit.path == main)
+            .expect("main 编辑");
+        assert_eq!(rust_lib_edit.range.slice(lib_src), Some("helper"));
+        assert_eq!(rust_main_edit.range.slice(main_src), Some("helper"));
+        assert!(
+            psi.prepare_rename_at(&main, "rust", main_src, result_ref, &cancel)
+                .expect("局部重命名预备")
+                .is_some()
+        );
+
+        // C：跨文件定义/局部变量解析/引用/重命名回退。
+        let add_in_util = util_src.find("add").expect("util add");
+        let add_in_use = use_src.find("add").expect("use add");
+        let c_definition = psi
+            .definition_at(&use_c, "c", use_src, add_in_use, &cancel)
+            .expect("C 跨文件定义");
+        assert_eq!(c_definition.targets.len(), 1, "{c_definition:?}");
+        assert_eq!(c_definition.targets[0].path, util);
+        assert_eq!(
+            c_definition.targets[0].selection_range.slice(util_src),
+            Some("add")
+        );
+        let c_result_def = use_src.find("result").expect("C result def");
+        let c_result_ref = use_src.rfind("result").expect("C result ref");
+        let c_local = psi
+            .definition_at(&use_c, "c", use_src, c_result_ref, &cancel)
+            .expect("C 局部定义");
+        assert_eq!(c_local.targets.len(), 1, "{c_local:?}");
+        assert_eq!(
+            c_local.targets[0].selection_range,
+            keyide_platform::language::PsiByteRange::new(c_result_def, c_result_def + 6)
+        );
+        let c_references = psi
+            .references_at(&util, "c", util_src, add_in_util, true, &cancel)
+            .expect("C 跨文件引用");
+        assert_eq!(c_references.len(), 2, "{c_references:?}");
+        let c_rename = psi
+            .rename_at(&use_c, "c", use_src, add_in_use, "add_two", &cancel)
+            .expect("C 跨文件重命名")
+            .expect("C 重命名计划");
+        assert_eq!(c_rename.edits.len(), 2, "{:?}", c_rename.edits);
+        assert!(
+            c_rename
+                .edits
+                .iter()
+                .any(|edit| edit.path == util && edit.range.slice(util_src) == Some("add"))
+        );
+        assert!(
+            c_rename
+                .edits
+                .iter()
+                .any(|edit| edit.path == use_c && edit.range.slice(use_src) == Some("add"))
+        );
+
+        drop(project);
+        drop(app);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

@@ -179,21 +179,20 @@ fn index_symbols(
 ) -> Vec<SymbolIndexEntry> {
     if let Some(psi) = psi
         && psi.supports(syntax_language)
-        && let Ok(document) =
-            psi.parse_uncached(path, syntax_language, 0, text, &CancelToken::new())
-        && (!document.file.symbols.is_empty() || !syntax.supports(syntax_language))
+        && let Ok(stub_tree) =
+            psi.refresh_stubs_from_text(path, syntax_language, text, &CancelToken::new())
+        && (!stub_tree.stubs.is_empty() || !syntax.supports(syntax_language))
     {
-        return document
-            .file
-            .symbols
+        return stub_tree
+            .stubs
             .iter()
-            .map(|symbol| SymbolIndexEntry {
+            .map(|stub| SymbolIndexEntry {
                 path: path.to_path_buf(),
-                name: symbol.name.clone(),
-                detail: symbol.detail.clone(),
-                kind: symbol.kind,
-                range: byte_range_to_text_range(symbol.range, text),
-                selection_range: byte_range_to_text_range(symbol.selection_range, text),
+                name: stub.name.clone(),
+                detail: stub.detail.clone(),
+                kind: stub.kind,
+                range: byte_range_to_text_range(stub.range, text),
+                selection_range: byte_range_to_text_range(stub.selection_range, text),
             })
             .collect();
     }

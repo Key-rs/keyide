@@ -21,9 +21,11 @@ use keyide_platform::document::{
     DocumentEvent, DocumentEventKind, DocumentHandle, DocumentService, SavePolicy,
 };
 use keyide_platform::language::{
-    Diagnostic as PlatformDiagnostic, DocumentHighlightKind, DocumentSnapshot, LanguageError,
-    LanguageService, LineColumn, SignatureHelp, SyntaxSnapshot, TextEdit, TextRange, WorkspaceEdit,
+    Diagnostic as PlatformDiagnostic, DocumentHighlightKind, DocumentSnapshot, FileEdit,
+    LanguageError, LanguageService, LineColumn, PsiRenamePlan, PsiService, SignatureHelp,
+    SyntaxSnapshot, TextEdit, TextRange, WorkspaceEdit,
 };
+use keyide_platform::tasks::CancelToken;
 use keyide_platform::vfs::VfsService;
 
 use crate::language;
@@ -52,12 +54,19 @@ pub struct RenamePromptView {
     pub error: Option<String>,
 }
 
+#[derive(Clone)]
+enum RenameBackend {
+    Lsp(Arc<dyn LanguageService>),
+    Psi(PsiService),
+}
+
 struct RenamePrompt {
     tab_id: u64,
     path: PathBuf,
     position: LineColumn,
     original_name: String,
-    service: Arc<dyn LanguageService>,
+    backend: RenameBackend,
+    language_id: Option<String>,
     input: Entity<InputState>,
     pending: bool,
     error: Option<String>,
@@ -218,6 +227,49 @@ fn line_byte_range(text: &str, line: u32) -> Option<Range<usize>> {
     } else {
         None
     }
+}
+
+/// 把 PSI 重命名计划（字节范围）转换为编辑器/文档层可应用的字符行列 `WorkspaceEdit`。
+fn psi_rename_plan_to_workspace_edit(
+    psi: &PsiService,
+    plan: &PsiRenamePlan,
+    current_path: &Path,
+    current_text: &str,
+) -> Result<WorkspaceEdit, String> {
+    use std::collections::BTreeMap;
+
+    let mut grouped: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
+    let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
+    for edit in &plan.edits {
+        let text = if edit.path == current_path {
+            current_text.to_string()
+        } else if let Some(cached) = texts.get(&edit.path) {
+            cached.clone()
+        } else {
+            let text = psi
+                .source_text(&edit.path)
+                .ok_or_else(|| format!("无法读取 {}", edit.path.display()))?;
+            texts.insert(edit.path.clone(), text.clone());
+            text
+        };
+        let range = TextRange::new(
+            language::byte_offset_to_line_column(&text, edit.range.start),
+            language::byte_offset_to_line_column(&text, edit.range.end),
+        );
+        grouped
+            .entry(edit.path.clone())
+            .or_default()
+            .push(TextEdit {
+                range,
+                new_text: edit.new_text.clone(),
+            });
+    }
+    Ok(WorkspaceEdit {
+        changes: grouped
+            .into_iter()
+            .map(|(path, edits)| FileEdit { path, edits })
+            .collect(),
+    })
 }
 
 pub struct EditorSession {
@@ -480,19 +532,33 @@ impl EditorSession {
         let Some(index) = self.open_index(path) else {
             return false;
         };
-        let (language_id, text, version, editor) = {
+        let (language_id, syntax_language, text, version, editor) = {
             let tab = &self.tabs[index];
             (
                 tab.language_id.clone().unwrap_or_default(),
+                tab.syntax_language.clone(),
                 tab.text(),
                 i64::try_from(tab.document.borrow().version()).unwrap_or(i64::MAX),
                 tab.editor.clone(),
             )
         };
+        let psi = self.psi.clone().filter(|psi| {
+            syntax_language
+                .as_deref()
+                .is_some_and(|lang| psi.supports(lang))
+        });
         self.tabs[index].language_service = Some(service.clone());
         service.open_document(DocumentSnapshot::new(path, language_id, version, text));
         let weak = cx.weak_entity();
-        language::providers::install(&editor, path, service, weak, cx);
+        language::providers::install(
+            &editor,
+            path,
+            syntax_language.as_deref(),
+            service,
+            psi,
+            weak,
+            cx,
+        );
         if self
             .signature_help
             .as_ref()
@@ -731,15 +797,31 @@ impl EditorSession {
         if let Some(language_id) = syntax_language.as_deref() {
             language::highlighter::install(&editor, language_id, syntax.clone(), cx);
         }
+        let psi_for_definition = self.psi.clone().filter(|psi| {
+            syntax_language
+                .as_deref()
+                .is_some_and(|lang| psi.supports(lang))
+        });
         if let Some(service) = language_service.clone() {
             let weak_session = cx.weak_entity();
-            language::providers::install(&editor, path, service.clone(), weak_session, cx);
+            language::providers::install(
+                &editor,
+                path,
+                syntax_language.as_deref(),
+                service.clone(),
+                psi_for_definition,
+                weak_session,
+                cx,
+            );
             service.open_document(DocumentSnapshot::new(
                 path,
                 language_id.clone().unwrap_or_default(),
                 initial_version,
                 initial_text,
             ));
+        } else if let (Some(psi), Some(language)) = (psi_for_definition, syntax_language.as_deref())
+        {
+            language::providers::install_psi_definition(&editor, path, language, psi, cx);
         }
         let id = self.next_id;
         self.next_id += 1;
@@ -1073,13 +1155,17 @@ impl EditorSession {
         if let Some(existing) = tab.highlight_task.take() {
             drop(existing);
         }
-        let Some(service) = tab.language_service.clone() else {
-            if let Some(collection) = tab.highlight_collection.take() {
-                collection.dispose(cx);
-            }
-            return;
-        };
-        if !service.capabilities().document_highlights {
+        let service = tab.language_service.clone();
+        let lsp_highlights = service
+            .as_ref()
+            .is_some_and(|service| service.capabilities().document_highlights);
+        let psi = self.psi.clone().filter(|psi| {
+            tab.syntax_language
+                .as_deref()
+                .is_some_and(|language| psi.supports(language))
+        });
+        let lsp_available = service.is_some() && lsp_highlights;
+        if !lsp_available && psi.is_none() {
             if let Some(collection) = tab.highlight_collection.take() {
                 collection.dispose(cx);
             }
@@ -1090,21 +1176,76 @@ impl EditorSession {
         let version = tab.document.borrow().version();
         let text = tab.text();
         let cursor = tab.editor.read(cx).cursor().min(text.len());
-        let position = language::byte_offset_to_line_column(&text, cursor);
         let settings = crate::theme::settings(cx);
         let fill = settings.row_selected_bg;
         let frame = settings.row_selected_border;
-        let task = cx.spawn(async move |weak, cx| {
-            if !delay.is_zero() {
-                cx.background_executor().timer(delay).await;
-            }
-            let result = service.document_highlights(&path, position).await;
-            let _ = weak.update(cx, |session, cx| {
-                session.apply_document_highlights(
-                    tab_id, generation, version, result, fill, frame, cx,
-                );
-            });
-        });
+        let task = if lsp_available {
+            let service = service.expect("LSP 高亮服务存在");
+            let position = language::byte_offset_to_line_column(&text, cursor);
+            cx.spawn(async move |weak, cx| {
+                if !delay.is_zero() {
+                    cx.background_executor().timer(delay).await;
+                }
+                let result = service.document_highlights(&path, position).await;
+                let _ = weak.update(cx, |session, cx| {
+                    session.apply_document_highlights(
+                        tab_id, generation, version, result, fill, frame, cx,
+                    );
+                });
+            })
+        } else {
+            let psi = psi.expect("PSI 高亮服务存在");
+            let language_id = tab.syntax_language.clone().unwrap_or_default();
+            cx.spawn(async move |weak, cx| {
+                if !delay.is_zero() {
+                    cx.background_executor().timer(delay).await;
+                }
+                let psi_task = psi.clone();
+                let path_task = path.clone();
+                let language_task = language_id.clone();
+                let text_task = text.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let references = psi_task
+                            .references_at(
+                                &path_task,
+                                &language_task,
+                                &text_task,
+                                cursor,
+                                true,
+                                &CancelToken::new(),
+                            )
+                            .map_err(|error| LanguageError::Unavailable {
+                                language: language_task.clone(),
+                                reason: error.to_string(),
+                            })?;
+                        Ok(references
+                            .into_iter()
+                            .filter(|reference| reference.path == path_task)
+                            .map(|reference| keyide_platform::language::DocumentHighlight {
+                                range: TextRange::new(
+                                    language::byte_offset_to_line_column(
+                                        &text_task,
+                                        reference.range.start,
+                                    ),
+                                    language::byte_offset_to_line_column(
+                                        &text_task,
+                                        reference.range.end,
+                                    ),
+                                ),
+                                kind: DocumentHighlightKind::Read,
+                            })
+                            .collect())
+                    })
+                    .await;
+                let _ = weak.update(cx, |session, cx| {
+                    session.apply_document_highlights(
+                        tab_id, generation, version, result, fill, frame, cx,
+                    );
+                });
+            })
+        };
         if let Some(tab) = self.tabs.get_mut(index) {
             tab.highlight_task = Some(task);
         }
@@ -1308,8 +1449,8 @@ impl EditorSession {
         })
     }
 
-    /// `Shift+F6`：对光标处符号发起 `prepareRename`（能力未声明时用本地标识符范围），
-    /// 成功后打开 CLion 风格锚定重命名弹层。
+    /// `Shift+F6`：对光标处符号发起重命名。LSP 声明 rename 能力时优先 LSP；无 LSP/不支持时
+    /// 回退 PSI 本地/Stub 解析（Rust/C/C++ 基线）。
     pub fn begin_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.active else {
             crate::notifications::warning(
@@ -1323,25 +1464,6 @@ impl EditorSession {
         let Some(tab) = self.tabs.get(index) else {
             return false;
         };
-        let Some(service) = tab.language_service.clone() else {
-            crate::notifications::warning(
-                window,
-                cx,
-                keyide_platform::notifications::LANGUAGE_GROUP,
-                "当前文件没有可用的语言服务器，无法重命名",
-            );
-            return false;
-        };
-        let capabilities = service.capabilities();
-        if !capabilities.rename {
-            crate::notifications::warning(
-                window,
-                cx,
-                keyide_platform::notifications::LANGUAGE_GROUP,
-                "当前语言服务器不支持重命名",
-            );
-            return false;
-        }
         let text = tab.text();
         let cursor = tab.editor.read(cx).cursor().min(text.len());
         let Some(word_range) = identifier_range_at(&text, cursor) else {
@@ -1364,42 +1486,136 @@ impl EditorSession {
         let word_text_range = TextRange::new(word_start, word_end);
         let tab_id = tab.id;
         let path = tab.path.clone();
-        let prepare = capabilities.rename_prepare;
+        let syntax_language = tab.syntax_language.clone();
+        let service = tab.language_service.clone();
+        let psi = self.psi.clone().filter(|psi| {
+            syntax_language
+                .as_deref()
+                .is_some_and(|language| psi.supports(language))
+        });
+        let lsp_can_rename = service
+            .as_ref()
+            .is_some_and(|service| service.capabilities().rename);
 
-        let task = cx.spawn_in(window, async move |weak, cx| {
-            let range = if prepare {
-                match service.prepare_rename(&path, position).await {
-                    Ok(Some(range)) => range,
-                    Ok(None) => {
-                        let _ = weak.update_in(cx, |_session, window, cx| {
-                            crate::notifications::warning(
-                                window,
-                                cx,
-                                keyide_platform::notifications::LANGUAGE_GROUP,
-                                "当前位置没有可重命名的符号",
-                            );
-                        });
-                        return;
+        if lsp_can_rename {
+            let service = service.expect("LSP 重命名服务存在");
+            let prepare = service.capabilities().rename_prepare;
+            let task = cx.spawn_in(window, async move |weak, cx| {
+                let range = if prepare {
+                    match service.prepare_rename(&path, position).await {
+                        Ok(Some(range)) => range,
+                        Ok(None) => {
+                            let _ = weak.update_in(cx, |_session, window, cx| {
+                                crate::notifications::warning(
+                                    window,
+                                    cx,
+                                    keyide_platform::notifications::LANGUAGE_GROUP,
+                                    "当前位置没有可重命名的符号",
+                                );
+                            });
+                            return;
+                        }
+                        Err(LanguageError::Unsupported { .. }) => word_text_range,
+                        Err(error) => {
+                            let _ = weak.update_in(cx, |_session, window, cx| {
+                                crate::notifications::warning(
+                                    window,
+                                    cx,
+                                    keyide_platform::notifications::LANGUAGE_GROUP,
+                                    format!("重命名准备失败：{error}"),
+                                );
+                            });
+                            return;
+                        }
                     }
-                    Err(LanguageError::Unsupported { .. }) => word_text_range,
-                    Err(error) => {
-                        let _ = weak.update_in(cx, |_session, window, cx| {
-                            crate::notifications::warning(
-                                window,
-                                cx,
-                                keyide_platform::notifications::LANGUAGE_GROUP,
-                                format!("重命名准备失败：{error}"),
-                            );
-                        });
-                        return;
-                    }
-                }
-            } else {
-                word_text_range
-            };
-            let _ = weak.update_in(cx, |session, window, cx| {
-                session.open_rename_prompt(tab_id, path, position, range, service, window, cx);
+                } else {
+                    word_text_range
+                };
+                let _ = weak.update_in(cx, |session, window, cx| {
+                    let backend = RenameBackend::Lsp(service);
+                    session.open_rename_prompt(
+                        tab_id,
+                        path,
+                        position,
+                        range,
+                        backend,
+                        syntax_language,
+                        window,
+                        cx,
+                    );
+                });
             });
+            self.rename_prepare_task = Some(task);
+            return true;
+        }
+
+        let (Some(psi), Some(language_id)) = (psi, syntax_language.clone()) else {
+            let message = if service.is_some() {
+                "当前语言服务器不支持重命名"
+            } else {
+                "当前文件没有可用的语言服务器，无法重命名"
+            };
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::LANGUAGE_GROUP,
+                message,
+            );
+            return false;
+        };
+        let psi_for_prepare = psi.clone();
+        let path_for_prepare = path.clone();
+        let language_for_prepare = language_id.clone();
+        let text_for_prepare = text.clone();
+        let task = cx.spawn_in(window, async move |weak, cx| {
+            // 重命名预备只解析当前单文件，直接在窗口任务内计算后更新会话状态。
+            let prepared = psi_for_prepare.prepare_rename_at(
+                &path_for_prepare,
+                &language_for_prepare,
+                &text_for_prepare,
+                target_offset,
+                &CancelToken::new(),
+            );
+            match prepared {
+                Ok(Some(byte_range)) => {
+                    let range = TextRange::new(
+                        language::byte_offset_to_line_column(&text, byte_range.start),
+                        language::byte_offset_to_line_column(&text, byte_range.end),
+                    );
+                    let _ = weak.update_in(cx, |session, window, cx| {
+                        session.open_rename_prompt(
+                            tab_id,
+                            path,
+                            position,
+                            range,
+                            RenameBackend::Psi(psi),
+                            Some(language_id),
+                            window,
+                            cx,
+                        );
+                    });
+                }
+                Ok(None) => {
+                    let _ = weak.update_in(cx, |_session, window, cx| {
+                        crate::notifications::warning(
+                            window,
+                            cx,
+                            keyide_platform::notifications::LANGUAGE_GROUP,
+                            "当前位置没有可重命名的符号",
+                        );
+                    });
+                }
+                Err(error) => {
+                    let _ = weak.update_in(cx, |_session, window, cx| {
+                        crate::notifications::warning(
+                            window,
+                            cx,
+                            keyide_platform::notifications::LANGUAGE_GROUP,
+                            format!("重命名准备失败：{error}"),
+                        );
+                    });
+                }
+            }
         });
         self.rename_prepare_task = Some(task);
         true
@@ -1412,7 +1628,8 @@ impl EditorSession {
         path: PathBuf,
         position: LineColumn,
         range: TextRange,
-        service: Arc<dyn LanguageService>,
+        backend: RenameBackend,
+        language_id: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1458,7 +1675,8 @@ impl EditorSession {
             path,
             position,
             original_name,
-            service,
+            backend,
+            language_id,
             input,
             pending: false,
             error: None,
@@ -1468,7 +1686,7 @@ impl EditorSession {
         cx.notify();
     }
 
-    /// 确认重命名：调用 `textDocument/rename` 并应用返回的跨文件 `WorkspaceEdit`。
+    /// 确认重命名：LSP 调用 `textDocument/rename`；本地回退用 PSI 解析计划生成跨文件编辑。
     pub fn confirm_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(prompt) = self.rename.as_ref() else {
             return;
@@ -1491,14 +1709,48 @@ impl EditorSession {
         let tab_id = prompt.tab_id;
         let path = prompt.path.clone();
         let position = prompt.position;
-        let service = prompt.service.clone();
+        let backend = prompt.backend.clone();
+        let language_id = prompt.language_id.clone();
+        let source_text = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .map(EditorTab::text)
+            .unwrap_or_default();
         if let Some(prompt) = self.rename.as_mut() {
             prompt.pending = true;
             prompt.error = None;
         }
         cx.notify();
         let task = cx.spawn_in(window, async move |weak, cx| {
-            let result = service.rename(&path, position, &new_name).await;
+            let result: Result<WorkspaceEdit, LanguageError> = match backend {
+                RenameBackend::Lsp(service) => service.rename(&path, position, &new_name).await,
+                RenameBackend::Psi(psi) => {
+                    let language = language_id.unwrap_or_default();
+                    let offset = language::line_column_to_byte_offset(&source_text, position);
+                    match psi.rename_at(
+                        &path,
+                        &language,
+                        &source_text,
+                        offset,
+                        &new_name,
+                        &CancelToken::new(),
+                    ) {
+                        Ok(Some(plan)) => {
+                            psi_rename_plan_to_workspace_edit(&psi, &plan, &path, &source_text)
+                                .map_err(|reason| LanguageError::Unavailable {
+                                    language: "psi".to_string(),
+                                    reason,
+                                })
+                        }
+                        Ok(None) => Ok(WorkspaceEdit::default()),
+                        Err(error) => Err(LanguageError::Unavailable {
+                            language,
+                            reason: error.to_string(),
+                        }),
+                    }
+                }
+            };
             let _ = weak.update_in(cx, |session, window, cx| {
                 session.finish_rename(tab_id, result, window, cx);
             });
@@ -2747,6 +2999,152 @@ mod tests {
             });
         })
         .expect("窗口更新");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn psi_rename_fallback_edits_open_and_workspace_files_without_lsp(cx: &mut TestAppContext) {
+        let root = temp_root("psi-rename");
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).expect("建 src");
+        let lib = src.join("lib.rs");
+        let main = src.join("main.rs");
+        let lib_src = "pub fn helper(x: i32) -> i32 {\n    x + 1\n}\n";
+        let main_src = "fn main() {\n    let value = helper(1);\n}\n";
+        std::fs::write(&lib, lib_src).expect("写 lib.rs");
+        std::fs::write(&main, main_src).expect("写 main.rs");
+        let config = root.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        assert!(project.index().update_file_text(&lib, lib_src));
+        assert!(project.index().update_file_text(&main, main_src));
+        assert_eq!(
+            project.psi().lookup_stubs("helper", "rust").len(),
+            1,
+            "索引构建应填充 PSI stub 索引"
+        );
+        let helper_probe = main_src.find("helper").expect("helper probe");
+        assert!(
+            project
+                .psi()
+                .prepare_rename_at(&main, "rust", main_src, helper_probe, &CancelToken::new())
+                .expect("prepare_rename_at 应成功")
+                .is_some(),
+            "PSI 应能在 helper 处预备重命名"
+        );
+        let vfs = project.vfs().clone();
+        let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+        let session = cx
+            .update_window(window, |_, _, cx| cx.new(EditorSession::new))
+            .expect("在窗口中创建会话");
+        let helper_offset = main_src.find("helper").expect("helper 偏移");
+
+        cx.update_window(window, |_, window, cx| {
+            session.update(cx, |session, cx| {
+                assert_eq!(
+                    session
+                        .psi
+                        .as_ref()
+                        .map(|psi| psi.lookup_stubs("helper", "rust").len()),
+                    Some(1),
+                    "会话 PSI 服务应与工程共享 Stub 索引"
+                );
+                session
+                    .open_file(&main, &vfs, window, cx)
+                    .expect("打开 main.rs");
+                let editor = session.active_tab().expect("活动标签").editor().clone();
+                assert!(
+                    editor.read(cx).lsp().definition_provider.is_some(),
+                    "无 LSP 时也应安装 PSI 定义跳转 provider"
+                );
+                editor.update(cx, |state, cx| {
+                    state.set_selected_range(helper_offset..helper_offset + 6, cx);
+                });
+                assert!(session.begin_rename(window, cx));
+            });
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.render_frame(cx))
+            .expect("刷新窗口");
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            let view = session
+                .read(cx)
+                .rename_prompt_view()
+                .expect("PSI 重命名弹层");
+            assert_eq!(view.original_name, "helper");
+            let input = view.input.clone();
+            input.update(cx, |input, cx| input.set_value("renamed", window, cx));
+            session.update(cx, |session, cx| session.confirm_rename(window, cx));
+        })
+        .expect("确认重命名");
+        cx.run_until_parked();
+
+        cx.read(|cx| {
+            assert!(
+                session.read(cx).rename_prompt_view().is_none(),
+                "PSI 重命名后弹层应关闭"
+            );
+            let tab = session.read(cx).active_tab().expect("活动标签");
+            assert!(tab.text().contains("renamed(1)"), "{}", tab.text());
+            assert!(!tab.text().contains("helper"));
+            assert!(tab.is_dirty());
+        });
+        let disk_lib = std::fs::read_to_string(&lib).expect("读回 lib.rs");
+        assert!(disk_lib.contains("pub fn renamed("), "{disk_lib}");
+        assert!(!disk_lib.contains("helper"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn psi_highlight_usages_fallback_when_lsp_unavailable(cx: &mut TestAppContext) {
+        let root = temp_root("psi-highlight");
+        let path = root.join("main.rs");
+        let source = "fn helper() {}\nfn main() {\n    helper();\n}\n";
+        std::fs::write(&path, source).expect("写 main.rs");
+        let config = root.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let vfs = project.vfs().clone();
+        let window = open_window(cx);
+        let session = cx.update(|cx| cx.new(EditorSession::new));
+        let declaration_offset = source.find("helper").expect("声明偏移");
+        let call_offset = source.rfind("helper").expect("调用偏移");
+        cx.update_window(window, |_, window, cx| {
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&path, &vfs, window, cx)
+                    .expect("打开 main.rs");
+                let editor = session.active_tab().expect("活动标签").editor().clone();
+                editor.update(cx, |state, cx| {
+                    state.set_selected_range(call_offset..call_offset + 6, cx);
+                });
+                session.request_document_highlights(cx);
+            });
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+        let ranges = cx.read(|cx| session.read(cx).document_highlight_ranges(&path, cx));
+        assert!(
+            ranges
+                .iter()
+                .any(|range| range.start == declaration_offset
+                    && range.end == declaration_offset + 6),
+            "PSI 引用回退应包含声明高亮: {ranges:?}"
+        );
+        assert!(
+            ranges
+                .iter()
+                .any(|range| range.start == call_offset && range.end == call_offset + 6),
+            "PSI 引用回退应包含调用高亮: {ranges:?}"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 }

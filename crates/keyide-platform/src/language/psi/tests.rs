@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -35,6 +36,12 @@ impl FakePsiProvider {
         self.calls.load(Ordering::SeqCst)
     }
 }
+
+impl PsiSymbolProvider for FakePsiProvider {}
+impl PsiResolveProvider for FakePsiProvider {}
+impl PsiReferenceProvider for FakePsiProvider {}
+impl PsiRenameProvider for FakePsiProvider {}
+impl PsiStubProvider for FakePsiProvider {}
 
 impl PsiLanguageProvider for FakePsiProvider {
     fn id(&self) -> &str {
@@ -121,6 +128,12 @@ impl PsiLanguageProvider for FakePsiProvider {
 
 struct EmptyLanguageProvider;
 
+impl PsiSymbolProvider for EmptyLanguageProvider {}
+impl PsiResolveProvider for EmptyLanguageProvider {}
+impl PsiReferenceProvider for EmptyLanguageProvider {}
+impl PsiRenameProvider for EmptyLanguageProvider {}
+impl PsiStubProvider for EmptyLanguageProvider {}
+
 impl PsiLanguageProvider for EmptyLanguageProvider {
     fn id(&self) -> &str {
         "empty.languages"
@@ -136,6 +149,346 @@ impl PsiLanguageProvider for EmptyLanguageProvider {
         _cancel: &CancelToken,
     ) -> Result<PsiParseOutcome, PsiError> {
         Err(PsiError::UnsupportedLanguage("none".to_string()))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MiniTokenKind {
+    Identifier,
+    Keyword,
+    Literal,
+    Punctuation,
+}
+
+#[derive(Clone, Copy)]
+struct MiniToken {
+    start: usize,
+    end: usize,
+    kind: MiniTokenKind,
+}
+
+fn lex_mini(text: &str) -> Vec<MiniToken> {
+    const KEYWORDS: &[&str] = &["fn", "let", "struct", "return", "use"];
+    let mut tokens = Vec::new();
+    let mut offset = 0usize;
+    while offset < text.len() {
+        let ch = text[offset..].chars().next().expect("文本非空");
+        if ch.is_whitespace() {
+            offset += ch.len_utf8();
+            continue;
+        }
+        let start = offset;
+        if ch.is_alphabetic() || ch == '_' {
+            offset += ch.len_utf8();
+            while offset < text.len() {
+                let next = text[offset..].chars().next().expect("字符边界");
+                if next.is_alphanumeric() || next == '_' {
+                    offset += next.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            let word = &text[start..offset];
+            let kind = if KEYWORDS.contains(&word) {
+                MiniTokenKind::Keyword
+            } else {
+                MiniTokenKind::Identifier
+            };
+            tokens.push(MiniToken {
+                start,
+                end: offset,
+                kind,
+            });
+        } else if ch.is_numeric() {
+            offset += ch.len_utf8();
+            while offset < text.len() {
+                let next = text[offset..].chars().next().expect("字符边界");
+                if next.is_numeric() {
+                    offset += next.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            tokens.push(MiniToken {
+                start,
+                end: offset,
+                kind: MiniTokenKind::Literal,
+            });
+        } else {
+            offset += ch.len_utf8();
+            tokens.push(MiniToken {
+                start,
+                end: offset,
+                kind: MiniTokenKind::Punctuation,
+            });
+        }
+    }
+    tokens
+}
+
+fn mini_scope_at(scopes: &[PsiScope], offset: usize) -> Option<u32> {
+    scopes
+        .iter()
+        .enumerate()
+        .filter(|(_, scope)| {
+            offset >= scope.range.start
+                && offset < scope.range.end.max(scope.range.start.saturating_add(1))
+        })
+        .min_by_key(|(_, scope)| scope.range.len())
+        .and_then(|(index, _)| u32::try_from(index).ok())
+}
+
+/// 契约测试用极简语义 provider：`fn`/`struct` 声明、`let` 局部变量、`{}` 作用域。
+struct MiniPsiProvider;
+
+impl PsiSymbolProvider for MiniPsiProvider {}
+impl PsiResolveProvider for MiniPsiProvider {}
+impl PsiReferenceProvider for MiniPsiProvider {}
+impl PsiRenameProvider for MiniPsiProvider {}
+impl PsiStubProvider for MiniPsiProvider {}
+
+impl PsiLanguageProvider for MiniPsiProvider {
+    fn id(&self) -> &str {
+        "mini.psi"
+    }
+
+    fn languages(&self) -> Vec<String> {
+        vec!["mini".to_string()]
+    }
+
+    fn parse(
+        &self,
+        input: &PsiParseInput<'_>,
+        cancel: &CancelToken,
+    ) -> Result<PsiParseOutcome, PsiError> {
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        let text = input.text;
+        let tokens = lex_mini(text);
+        let root = make_node(
+            PsiNodeId::ROOT,
+            "file",
+            None,
+            Vec::new(),
+            PsiByteRange::new(0, text.len()),
+            true,
+        );
+        let mut nodes = vec![root];
+        let mut children = Vec::new();
+        for (index, token) in tokens.iter().enumerate() {
+            let id = PsiNodeId(u32::try_from(index + 1).unwrap_or(u32::MAX));
+            let kind = match token.kind {
+                MiniTokenKind::Identifier => "identifier",
+                MiniTokenKind::Keyword => "keyword",
+                MiniTokenKind::Literal => "number",
+                MiniTokenKind::Punctuation => "punctuation",
+            };
+            nodes.push(make_node(
+                id,
+                kind,
+                Some(PsiNodeId::ROOT),
+                Vec::new(),
+                PsiByteRange::new(token.start, token.end),
+                true,
+            ));
+            children.push(id);
+        }
+        nodes[0].children = children;
+
+        let token_text = |token: &MiniToken| &text[token.start..token.end];
+        let mut raw_scopes = Vec::new();
+        let mut brace_stack = Vec::new();
+        for token in &tokens {
+            match token_text(token) {
+                "{" => brace_stack.push(token.start),
+                "}" => {
+                    if let Some(start) = brace_stack.pop() {
+                        raw_scopes.push(PsiByteRange::new(start, token.end));
+                    }
+                }
+                _ => {}
+            }
+        }
+        raw_scopes.sort_by(|left, right| {
+            left.start
+                .cmp(&right.start)
+                .then_with(|| right.end.cmp(&left.end))
+        });
+        let mut scopes: Vec<PsiScope> = raw_scopes
+            .into_iter()
+            .map(|range| PsiScope {
+                range,
+                parent: None,
+            })
+            .collect();
+        let parents: Vec<Option<u32>> = scopes
+            .iter()
+            .enumerate()
+            .map(|(index, scope)| {
+                scopes
+                    .iter()
+                    .enumerate()
+                    .filter(|(candidate, candidate_scope)| {
+                        *candidate != index
+                            && candidate_scope.range.len() > scope.range.len()
+                            && candidate_scope.range.start <= scope.range.start
+                            && candidate_scope.range.end >= scope.range.end
+                    })
+                    .min_by_key(|(candidate, candidate_scope)| {
+                        (candidate_scope.range.len(), *candidate)
+                    })
+                    .and_then(|(candidate, _)| u32::try_from(candidate).ok())
+            })
+            .collect();
+        for (scope, parent) in scopes.iter_mut().zip(parents) {
+            scope.parent = parent;
+        }
+
+        let mut symbols = Vec::new();
+        let mut definitions = Vec::new();
+        let mut definition_tokens = BTreeSet::new();
+        for (index, token) in tokens.iter().enumerate() {
+            let word = token_text(token);
+            if matches!(word, "fn" | "struct")
+                && let Some(name_token) = tokens.get(index + 1)
+                && name_token.kind == MiniTokenKind::Identifier
+            {
+                let mut depth = 0usize;
+                let mut end = name_token.end;
+                for candidate in tokens.iter().skip(index + 2) {
+                    end = candidate.end;
+                    match token_text(candidate) {
+                        "{" => depth += 1,
+                        "}" => {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        ";" if depth == 0 => break,
+                        _ => {}
+                    }
+                }
+                let name = token_text(name_token).to_string();
+                symbols.push(PsiSymbol {
+                    name,
+                    kind: if word == "fn" {
+                        crate::language::OutlineKind::Function
+                    } else {
+                        crate::language::OutlineKind::Struct
+                    },
+                    range: PsiByteRange::new(token.start, end),
+                    selection_range: PsiByteRange::new(name_token.start, name_token.end),
+                    detail: None,
+                    parent: None,
+                    node: None,
+                });
+                definition_tokens.insert(index + 1);
+            } else if word == "let"
+                && let Some(name_token) = tokens.get(index + 1)
+                && name_token.kind == MiniTokenKind::Identifier
+            {
+                let range = PsiByteRange::new(name_token.start, name_token.end);
+                definitions.push(PsiLocalDefinition {
+                    name: token_text(name_token).to_string(),
+                    kind: "variable".to_string(),
+                    range,
+                    scope: mini_scope_at(&scopes, range.start),
+                    node: None,
+                });
+                definition_tokens.insert(index + 1);
+            }
+        }
+        let references: Vec<PsiLocalReference> = tokens
+            .iter()
+            .enumerate()
+            .filter(|(index, token)| {
+                token.kind == MiniTokenKind::Identifier && !definition_tokens.contains(index)
+            })
+            .map(|(_, token)| {
+                let range = PsiByteRange::new(token.start, token.end);
+                PsiLocalReference {
+                    name: token_text(token).to_string(),
+                    range,
+                    scope: mini_scope_at(&scopes, range.start),
+                    node: None,
+                }
+            })
+            .collect();
+        let mut file = PsiFile::new(
+            input.path,
+            input.language_id,
+            input.document_version,
+            self.revision(),
+            text.len(),
+            nodes[0].clone(),
+            nodes,
+        );
+        file.symbols = symbols;
+        file.scopes = scopes;
+        file.local_definitions = definitions;
+        file.local_references = references;
+        Ok(PsiParseOutcome {
+            file,
+            syntax: Some(SyntaxSnapshot::empty(input.language_id)),
+        })
+    }
+}
+
+/// 轻量 stub provider：`stub_tree` 直接返回声明；`parse` 调用会失败以证明走 LightStubBuilder 路径。
+struct LightStubProvider {
+    parse_calls: AtomicUsize,
+    stub_calls: AtomicUsize,
+}
+
+impl PsiSymbolProvider for LightStubProvider {}
+impl PsiResolveProvider for LightStubProvider {}
+impl PsiReferenceProvider for LightStubProvider {}
+impl PsiRenameProvider for LightStubProvider {}
+
+impl PsiStubProvider for LightStubProvider {
+    fn stub_tree(
+        &self,
+        input: &PsiParseInput<'_>,
+        cancel: &CancelToken,
+    ) -> Result<Option<PsiStubTree>, PsiError> {
+        if cancel.is_cancelled() {
+            return Err(PsiError::Cancelled);
+        }
+        self.stub_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(PsiStubTree::new(
+            input.path,
+            input.language_id,
+            input.text,
+            7,
+            vec![PsiStub::new(
+                input.language_id,
+                crate::language::OutlineKind::Function,
+                "light_fn",
+                PsiByteRange::new(0, input.text.len()),
+                PsiByteRange::new(0, 8),
+            )],
+        )))
+    }
+}
+
+impl PsiLanguageProvider for LightStubProvider {
+    fn id(&self) -> &str {
+        "light.stub"
+    }
+
+    fn languages(&self) -> Vec<String> {
+        vec!["light".to_string()]
+    }
+
+    fn parse(
+        &self,
+        _input: &PsiParseInput<'_>,
+        _cancel: &CancelToken,
+    ) -> Result<PsiParseOutcome, PsiError> {
+        self.parse_calls.fetch_add(1, Ordering::SeqCst);
+        Err(PsiError::Parse("不应调用完整 parse".to_string()))
     }
 }
 
@@ -231,6 +584,7 @@ fn psi_service_caches_by_version_and_provider_revision_with_lru_and_invalidation
     assert_eq!(service.cache_len(), 1);
     assert_eq!(service.psi_file(path).unwrap().path, path);
     assert!(service.syntax_snapshot(path).is_some());
+    assert_eq!(service.lookup_stubs("hello", "demo").len(), 1);
 
     // 相同 key 命中缓存，不重复调用 provider。
     let hit = service
@@ -257,13 +611,18 @@ fn psi_service_caches_by_version_and_provider_revision_with_lru_and_invalidation
     assert!(service.cached_document(path, "demo", 1).is_none());
     assert_eq!(service.cache_len(), 1);
 
-    // provider revision 变化时即使文档版本相同也重新解析。
+    // provider revision 变化时即使文档版本相同也重新解析；旧 revision 的 Stub 条目先失效。
     provider.revision.store(2, Ordering::SeqCst);
+    assert!(
+        service.lookup_stubs("hello", "demo").is_empty(),
+        "provider revision 变化后旧 stub 不应可见"
+    );
     let v2_again = service
         .parse(path, "demo", 2, "error text", &cancel)
         .expect("revision 变化重算");
     assert_eq!(provider.calls(), 3);
     assert_eq!(v2_again.file.provider_revision, 2);
+    assert_eq!(service.lookup_stubs("error", "demo").len(), 1);
 
     // 显式失效与清空。
     assert!(service.invalidate(path));
@@ -374,4 +733,400 @@ fn element_ref_exposes_parent_children_text_and_node_at_offset() {
     assert_eq!(file.node_at_offset(0), Some(PsiNodeId(1)));
     assert_eq!(file.node_at_offset(7), Some(PsiNodeId(0)));
     assert_eq!(file.node_at_offset(99), None);
+}
+
+#[test]
+fn stub_index_tracks_files_languages_search_generation_and_removal() {
+    let index = PsiStubIndex::new();
+    let mut tree_a = PsiStubTree::new(
+        "a.mini",
+        "mini",
+        "fn helper() {}\nfn main() {}\n",
+        1,
+        vec![
+            PsiStub::new(
+                "mini",
+                crate::language::OutlineKind::Function,
+                "helper",
+                PsiByteRange::new(0, 15),
+                PsiByteRange::new(3, 9),
+            ),
+            PsiStub::new(
+                "mini",
+                crate::language::OutlineKind::Function,
+                "main",
+                PsiByteRange::new(16, 30),
+                PsiByteRange::new(19, 23),
+            ),
+        ],
+    );
+    tree_a.stubs[0].container = Some("mod".into());
+    tree_a.stubs[0].qualified_name = Some("mod::helper".into());
+    let tree_b = PsiStubTree::new(
+        "b.other",
+        "other",
+        "fn helper() {}\n",
+        1,
+        vec![PsiStub::new(
+            "other",
+            crate::language::OutlineKind::Function,
+            "helper",
+            PsiByteRange::new(0, 15),
+            PsiByteRange::new(3, 9),
+        )],
+    );
+    assert_eq!(index.update(tree_a.clone()), 1);
+    assert_eq!(index.file_count(), 1);
+    assert_eq!(index.stub_count(), 2);
+    assert_eq!(index.lookup_exact("helper").len(), 1);
+    assert!(
+        index
+            .lookup_exact_for_language("helper", "other")
+            .is_empty()
+    );
+    assert_eq!(index.lookup_exact_for_language("helper", "mini").len(), 1);
+    assert_eq!(index.search_for_language("HELP", "mini", 10).len(), 1);
+    assert!(index.search_for_language("main", "other", 10).is_empty());
+    assert_eq!(index.search_for_language("main", "mini", 1).len(), 1);
+
+    let generation = index.update(tree_b);
+    assert!(generation > 1);
+    assert_eq!(index.file_count(), 2);
+    assert_eq!(index.lookup_exact("helper").len(), 2);
+    assert_eq!(index.search("helper").len(), 2);
+    assert_eq!(
+        index.file_paths_for_language("other"),
+        vec![PathBuf::from("b.other")]
+    );
+
+    // 替换单文件 stub 时应清理旧名字路由。
+    tree_a.stubs.remove(0);
+    index.update(tree_a);
+    assert_eq!(index.lookup_exact("helper").len(), 1);
+    assert_eq!(index.lookup_exact("main").len(), 1);
+    assert!(index.remove_file(Path::new("b.other")));
+    assert!(!index.remove_file(Path::new("b.other")));
+    assert!(index.lookup_exact("helper").is_empty());
+    assert_eq!(index.clear(), 1);
+    assert_eq!(index.file_count(), 0);
+    assert_eq!(index.stub_count(), 0);
+}
+
+#[test]
+fn psi_service_light_stub_builder_uses_provider_stub_tree_without_full_parse() {
+    let root = temp_root("light-stubs");
+    let application = Application::new(root.join("config"));
+    let project = application.open_project("light-stubs");
+    let service = project.psi();
+    let provider = Arc::new(LightStubProvider {
+        parse_calls: AtomicUsize::new(0),
+        stub_calls: AtomicUsize::new(0),
+    });
+    assert!(register_provider(
+        &application.psi_registry(),
+        PluginId("psi.light"),
+        Arc::clone(&provider) as Arc<dyn PsiLanguageProvider>
+    ));
+    let cancel = CancelToken::new();
+    let tree = service
+        .refresh_stubs_from_text(
+            Path::new("src/light.light"),
+            "light",
+            "light_fn body",
+            &cancel,
+        )
+        .expect("轻量 stub 构建");
+    assert_eq!(provider.stub_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        provider.parse_calls.load(Ordering::SeqCst),
+        0,
+        "provider 提供 stub_tree 时不得回退完整 parse"
+    );
+    assert_eq!(tree.language_id, "light");
+    assert_eq!(tree.stubs.len(), 1);
+    assert_eq!(tree.stubs[0].name, "light_fn");
+    assert_eq!(service.lookup_stubs("light_fn", "light").len(), 1);
+    assert_eq!(service.search_stubs("light", Some("light"), 4).len(), 1);
+    assert!(service.stamps().index_stamp() >= 1);
+    assert!(service.stamps().file_stamp(Path::new("src/light.light")) >= 1);
+    let snapshot = service.stamps().snapshot();
+    assert!(snapshot.index >= 1 && snapshot.project >= 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn psi_service_local_scope_shadowing_references_and_rename() {
+    use crate::language::OutlineKind;
+
+    let root = temp_root("local-scope");
+    let application = Application::new(root.join("config"));
+    let project = application.open_project("local-scope");
+    let service = project.psi();
+    assert!(register_provider(
+        &application.psi_registry(),
+        PluginId("psi.mini"),
+        Arc::new(MiniPsiProvider) as Arc<dyn PsiLanguageProvider>
+    ));
+    let path = Path::new("src/main.mini");
+    let text = "fn main() {\n  let x = 1;\n  {\n    let x = 2;\n    use_value(x);\n  }\n  use_value(x);\n}\n";
+    let cancel = CancelToken::new();
+    // 先走公开 parse: 缓存 PSI 并从符号 side table 建 stub 索引。
+    service
+        .parse(path, "mini", 1, text, &cancel)
+        .expect("解析 mini 文件");
+    assert_eq!(service.lookup_stubs("main", "mini").len(), 1);
+    assert_eq!(
+        service
+            .stub_index()
+            .tree_for(path)
+            .expect("stub tree")
+            .stubs
+            .len(),
+        1
+    );
+
+    let outer_let = text.find("let x").expect("outer let");
+    let inner_let = text[outer_let + 5..].find("let x").expect("inner let") + outer_let + 5;
+    let outer_def_range = PsiByteRange::new(outer_let + 4, outer_let + 5);
+    let inner_def_range = PsiByteRange::new(inner_let + 4, inner_let + 5);
+    let first_use = text.find("use_value(x)").expect("inner use");
+    let inner_ref = first_use + "use_value(".len();
+    let second_use = text[first_use + 1..]
+        .find("use_value(x)")
+        .expect("outer use")
+        + first_use
+        + 1;
+    let outer_ref = second_use + "use_value(".len();
+
+    let inner = service
+        .definition_at(path, "mini", text, inner_ref, &cancel)
+        .expect("解析内层引用");
+    assert_eq!(inner.targets.len(), 1);
+    assert!(!inner.is_poly_variant);
+    assert_eq!(inner.targets[0].selection_range, inner_def_range);
+    assert_eq!(inner.targets[0].kind, OutlineKind::Variable);
+    assert_eq!(
+        inner.targets[0].definition_kind.as_deref(),
+        Some("variable")
+    );
+
+    let outer = service
+        .definition_at(path, "mini", text, outer_ref, &cancel)
+        .expect("解析外层引用");
+    assert_eq!(outer.targets.len(), 1);
+    assert_eq!(outer.targets[0].selection_range, outer_def_range);
+
+    let with_declaration = service
+        .references_at(path, "mini", text, inner_ref, true, &cancel)
+        .expect("局部引用（含声明）");
+    assert_eq!(with_declaration.len(), 2);
+    assert!(
+        with_declaration
+            .iter()
+            .all(|reference| reference.path == path)
+    );
+    let references_only = service
+        .references_at(path, "mini", text, inner_ref, false, &cancel)
+        .expect("局部引用（不含声明）");
+    assert_eq!(references_only.len(), 1);
+    assert_eq!(
+        references_only[0].range,
+        PsiByteRange::new(inner_ref, inner_ref + 1)
+    );
+
+    assert_eq!(
+        service
+            .prepare_rename_at(path, "mini", text, inner_ref, &cancel)
+            .expect("重命名预备"),
+        Some(PsiByteRange::new(inner_ref, inner_ref + 1))
+    );
+    let plan = service
+        .rename_at(path, "mini", text, inner_ref, "renamed", &cancel)
+        .expect("局部重命名")
+        .expect("重命名计划");
+    assert!(plan.is_local_only);
+    assert_eq!(plan.target.selection_range, inner_def_range);
+    assert_eq!(plan.edits.len(), 2);
+    let mut edited = text.to_string();
+    let mut edits = plan.edits.clone();
+    edits.sort_by_key(|edit| std::cmp::Reverse(edit.range.start));
+    for edit in edits {
+        assert_eq!(edit.path, path);
+        assert_eq!(edit.range.slice(text), Some("x"));
+        edited.replace_range(edit.range.start..edit.range.end, &edit.new_text);
+    }
+    assert!(edited.contains("let renamed = 2;"));
+    assert!(edited.contains("use_value(renamed);"));
+    assert!(edited.contains("let x = 1;"));
+
+    assert!(
+        service
+            .rename_at(path, "mini", text, inner_ref, "bad name", &cancel)
+            .expect("非法新名")
+            .is_none()
+    );
+    assert!(
+        service
+            .rename_at(path, "mini", text, inner_ref, "x", &cancel)
+            .expect("同名重命名")
+            .is_none()
+    );
+    let unknown_text = "fn main() { unknown(); }";
+    let unknown = service
+        .definition_at(path, "mini", unknown_text, 13, &cancel)
+        .expect("未解析符号仍返回软结果");
+    assert!(unknown.targets.is_empty());
+    assert!(unknown.is_soft);
+
+    let cancelled = CancelToken::new();
+    cancelled.cancel();
+    assert_eq!(
+        service
+            .definition_at(path, "mini", text, inner_ref, &cancelled)
+            .expect_err("取消应短路"),
+        PsiError::Cancelled
+    );
+    assert!(matches!(
+        service.definition_at(path, "missing", text, inner_ref, &cancel),
+        Err(PsiError::UnsupportedLanguage(_))
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn psi_service_cross_file_stub_resolution_references_rename_and_poly_variant() {
+    let root = temp_root("cross-file");
+    let app_dir = root.join("config");
+    let src = root.join("src");
+    std::fs::create_dir_all(&src).expect("建 src");
+    let a = src.join("a.mini");
+    let b = src.join("b.mini");
+    let c = src.join("c.mini");
+    let d = src.join("d.mini");
+    let a_text = "fn helper() { return 1; }\n";
+    let b_text = "fn main() { helper(); }\n";
+    let c_text = "fn duplicated() { return 1; }\n";
+    let d_text = "fn other() { duplicated(); }\n";
+    let f = src.join("f.mini");
+    let f_text = "fn consumer() {\n  let helper = 1;\n  use_value(helper);\n}\n";
+    std::fs::write(&a, a_text).expect("写 a");
+    std::fs::write(&b, b_text).expect("写 b");
+    std::fs::write(&c, c_text).expect("写 c");
+    std::fs::write(&d, d_text).expect("写 d");
+    std::fs::write(&f, f_text).expect("写 f");
+
+    let application = Application::new(app_dir);
+    let project = application.open_project("cross-file");
+    let service = project.psi();
+    assert!(register_provider(
+        &application.psi_registry(),
+        PluginId("psi.mini"),
+        Arc::new(MiniPsiProvider) as Arc<dyn PsiLanguageProvider>
+    ));
+    let cancel = CancelToken::new();
+    for (path, text) in [
+        (&a, a_text),
+        (&b, b_text),
+        (&c, c_text),
+        (&d, d_text),
+        (&f, f_text),
+    ] {
+        service
+            .refresh_stubs_from_text(path, "mini", text, &cancel)
+            .expect("刷新 stub");
+    }
+    assert_eq!(service.stub_index().file_count(), 5);
+    assert_eq!(service.lookup_stubs("helper", "mini").len(), 1);
+
+    let helper_in_a = a_text.find("helper").expect("a helper");
+    let helper_in_b = b_text.find("helper").expect("b helper");
+    let resolved = service
+        .definition_at(&b, "mini", b_text, helper_in_b, &cancel)
+        .expect("跨文件定义");
+    assert_eq!(resolved.targets.len(), 1);
+    assert!(!resolved.is_soft);
+    assert_eq!(resolved.targets[0].path, a);
+    assert_eq!(
+        resolved.targets[0].selection_range,
+        PsiByteRange::new(helper_in_a, helper_in_a + "helper".len())
+    );
+    assert_eq!(
+        resolved.targets[0].kind,
+        crate::language::OutlineKind::Function
+    );
+
+    let refs = service
+        .references_at(&a, "mini", a_text, helper_in_a, true, &cancel)
+        .expect("跨文件引用");
+    assert_eq!(refs.len(), 2);
+    assert_eq!(refs[0].path, a);
+    assert_eq!(refs[1].path, b);
+    assert_eq!(
+        refs[1].range,
+        PsiByteRange::new(helper_in_b, helper_in_b + "helper".len())
+    );
+    let refs_without_decl = service
+        .references_at(&a, "mini", a_text, helper_in_a, false, &cancel)
+        .expect("跨文件引用不含声明");
+    assert_eq!(refs_without_decl.len(), 1);
+    assert_eq!(refs_without_decl[0].path, b);
+
+    let plan = service
+        .rename_at(&b, "mini", b_text, helper_in_b, "renamed", &cancel)
+        .expect("跨文件重命名")
+        .expect("重命名计划");
+    assert!(!plan.is_local_only);
+    assert_eq!(plan.target.path, a);
+    assert_eq!(plan.edits.len(), 2);
+    let edit_a = plan
+        .edits
+        .iter()
+        .find(|edit| edit.path == a)
+        .expect("a 编辑");
+    let edit_b = plan
+        .edits
+        .iter()
+        .find(|edit| edit.path == b)
+        .expect("b 编辑");
+    assert_eq!(edit_a.range.slice(a_text), Some("helper"));
+    assert_eq!(edit_b.range.slice(b_text), Some("helper"));
+    assert_eq!(edit_a.new_text, "renamed");
+    assert_eq!(edit_b.new_text, "renamed");
+
+    // 多个 stub 同名声明：C 调用处解析为 poly variant，重命名覆盖两处声明与调用。
+    let duplicated_in_d = d_text.find("duplicated").expect("d duplicated");
+    let duplicated = service
+        .definition_at(&d, "mini", d_text, duplicated_in_d, &cancel)
+        .expect("单候选解析");
+    assert!(!duplicated.is_poly_variant);
+    assert_eq!(duplicated.targets.len(), 1, "当前只有 c 声明 duplicated");
+    let extra = src.join("e.mini");
+    let extra_text = "fn duplicated() { return 2; }\n";
+    std::fs::write(&extra, extra_text).expect("写 e");
+    service
+        .refresh_stubs_from_text(&extra, "mini", extra_text, &cancel)
+        .expect("刷新 e stub");
+    let ambiguous = service
+        .definition_at(&d, "mini", d_text, duplicated_in_d, &cancel)
+        .expect("多候选解析");
+    assert!(ambiguous.is_poly_variant);
+    assert_eq!(ambiguous.targets.len(), 2);
+    let ambiguous_plan = service
+        .rename_at(&d, "mini", d_text, duplicated_in_d, "renamed_dup", &cancel)
+        .expect("多候选重命名")
+        .expect("重命名计划");
+    assert_eq!(ambiguous_plan.edits.len(), 3);
+
+    // 打开文档 overlay：parse 提供未保存文本后，source_text 与 Stub 索引都反映 overlay。
+    let updated = "fn fresh_helper() { return 2; }\n";
+    service
+        .parse(&a, "mini", 2, updated, &cancel)
+        .expect("解析 overlay");
+    assert_eq!(service.source_text(&a).as_deref(), Some(updated));
+    assert!(service.lookup_stubs("helper", "mini").is_empty());
+    assert_eq!(service.lookup_stubs("fresh_helper", "mini").len(), 1);
+    assert!(service.remove_file(&a));
+    assert!(service.stub_index().tree_for(&a).is_none());
+    assert!(service.source_text(&a).as_deref() != Some(updated));
+    let _ = std::fs::remove_dir_all(&root);
 }

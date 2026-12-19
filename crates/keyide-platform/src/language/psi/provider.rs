@@ -5,7 +5,8 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-use super::types::PsiFile;
+use super::stub::PsiStubTree;
+use super::types::{PsiByteRange, PsiFile, PsiResolveResult, PsiSymbol};
 use crate::language::SyntaxSnapshot;
 use crate::plugin::PluginId;
 use crate::tasks::CancelToken;
@@ -57,11 +58,77 @@ impl fmt::Display for PsiError {
 
 impl std::error::Error for PsiError {}
 
+/// 解析请求上下文（provider 自定义解析/引用能力时使用；默认由 `PsiService` 基于 PSI side table
+/// 与 StubIndex 统一解析，provider 只需覆盖确有语言特殊语义的部分）。
+pub struct PsiSemanticRequest<'a> {
+    pub file: &'a PsiFile,
+    pub text: &'a str,
+    pub offset: usize,
+}
+
+/// 符号能力（窄能力 trait，对应 IntelliJ 符号声明/大纲；默认投影 `PsiFile::symbols`）。
+pub trait PsiSymbolProvider: Send + Sync {
+    fn symbols(&self, file: &PsiFile) -> Vec<PsiSymbol> {
+        file.symbols.clone()
+    }
+}
+
+/// 解析能力（窄能力 trait）；返回 `Ok(None)` 表示走服务默认的作用域/StubIndex 解析。
+pub trait PsiResolveProvider: Send + Sync {
+    fn resolve_reference(
+        &self,
+        _request: &PsiSemanticRequest<'_>,
+    ) -> Result<Option<PsiResolveResult>, PsiError> {
+        Ok(None)
+    }
+}
+
+/// 文件内引用候选能力（窄能力 trait）；返回 `None` 时由服务基于 PSI 标识符叶节点 + 局部引用兜底。
+pub trait PsiReferenceProvider: Send + Sync {
+    fn reference_ranges_in_file(
+        &self,
+        _file: &PsiFile,
+        _text: &str,
+        _name: &str,
+    ) -> Option<Vec<PsiByteRange>> {
+        None
+    }
+}
+
+/// 重命名能力（窄能力 trait）：语言插件可校验新名称合法性。
+pub trait PsiRenameProvider: Send + Sync {
+    fn validate_new_name(&self, new_name: &str) -> bool {
+        let trimmed = new_name.trim();
+        !trimmed.is_empty() && trimmed == new_name && !new_name.chars().any(char::is_whitespace)
+    }
+}
+
+/// Stub 构建能力（窄能力 trait，对应 IntelliJ `LightStubBuilder`）：
+/// 产品 provider 可直接从 CST/查询构建外部可见声明 stub，不构建完整 PSI arena。
+pub trait PsiStubProvider: Send + Sync {
+    fn stub_tree(
+        &self,
+        _input: &PsiParseInput<'_>,
+        _cancel: &CancelToken,
+    ) -> Result<Option<PsiStubTree>, PsiError> {
+        Ok(None)
+    }
+}
+
 /// 语言 PSI provider（对应 IntelliJ `ParserDefinition` + PSI 构建器；必须 `Send + Sync`）。
 ///
-/// provider 只做 CST → 中性 PSI 快照与 side table（symbols/diagnostics）的映射；
+/// provider 只做 CST → 中性 PSI 快照与 side table（symbols/diagnostics/scopes）的映射；
+/// 解析/引用/重命名/Stub 能力拆为窄 trait，语言插件按能力实现默认钩子。
 /// 不直接参与 UI/GPUI，也不依赖 LSP 类型。
-pub trait PsiLanguageProvider: Send + Sync {
+pub trait PsiLanguageProvider:
+    PsiSymbolProvider
+    + PsiResolveProvider
+    + PsiReferenceProvider
+    + PsiRenameProvider
+    + PsiStubProvider
+    + Send
+    + Sync
+{
     /// provider 稳定 id（日志/诊断用）。
     fn id(&self) -> &str;
 

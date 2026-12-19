@@ -7,6 +7,7 @@
 pub mod contribution;
 pub mod provider;
 pub mod service;
+pub mod stub;
 pub mod types;
 
 #[cfg(test)]
@@ -14,11 +15,18 @@ mod tests;
 
 pub use provider::{
     PsiContribution, PsiError, PsiLanguageProvider, PsiParseInput, PsiParseOutcome,
-    PsiProviderRegistry, register_provider,
+    PsiProviderRegistry, PsiReferenceProvider, PsiRenameProvider, PsiResolveProvider,
+    PsiSemanticRequest, PsiStubProvider, PsiSymbolProvider, register_provider,
 };
 pub use service::{PsiDocument, PsiService, make_node, parse_direct};
+pub use stub::{
+    PsiStampSnapshot, PsiStamps, PsiStub, PsiStubIndex, PsiStubRef, PsiStubTree,
+    stable_content_hash,
+};
 pub use types::{
-    PsiByteRange, PsiDiagnostic, PsiElementRef, PsiFile, PsiNode, PsiNodeId, PsiSeverity, PsiSymbol,
+    PsiByteRange, PsiDiagnostic, PsiElementRef, PsiFile, PsiLocalDefinition, PsiLocalReference,
+    PsiNode, PsiNodeId, PsiReferenceMatch, PsiRenamePlan, PsiResolveResult, PsiScope, PsiSeverity,
+    PsiSymbol, PsiTarget, PsiTextEdit,
 };
 
 pub(crate) use contribution::install_contribution_sink;

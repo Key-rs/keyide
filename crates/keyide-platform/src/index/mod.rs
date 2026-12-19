@@ -527,6 +527,9 @@ impl IndexService {
         if !self.inner.state.borrow().snapshot.files.contains_key(path) {
             return false;
         }
+        if let Some(psi) = self.inner.psi.borrow().clone() {
+            psi.remove_file(path);
+        }
         self.cancel();
         let (revision, files, symbols) = {
             let mut state = self.inner.state.borrow_mut();
@@ -923,6 +926,9 @@ impl IndexService {
                                         changed = true;
                                     }
                                     IndexPatch::Remove { path } => {
+                                        if let Some(psi) = self.inner.psi.borrow().clone() {
+                                            psi.remove_file(&path);
+                                        }
                                         if state.snapshot.remove_path(&path) {
                                             changed = true;
                                         }

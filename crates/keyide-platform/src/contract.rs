@@ -17,8 +17,11 @@ pub use crate::extensions::{ExtensionArea, ExtensionEntry, ExtensionPoint};
 pub use crate::file_types::FileTypeId;
 pub use crate::language::{
     PsiByteRange, PsiContribution, PsiDiagnostic, PsiDocument, PsiElementRef, PsiError, PsiFile,
-    PsiLanguageProvider, PsiNode, PsiNodeId, PsiParseInput, PsiParseOutcome, PsiProviderRegistry,
-    PsiService, PsiSeverity, PsiSymbol,
+    PsiLanguageProvider, PsiLocalDefinition, PsiLocalReference, PsiNode, PsiNodeId, PsiParseInput,
+    PsiParseOutcome, PsiProviderRegistry, PsiReferenceMatch, PsiReferenceProvider, PsiRenamePlan,
+    PsiRenameProvider, PsiResolveProvider, PsiResolveResult, PsiScope, PsiSemanticRequest,
+    PsiService, PsiSeverity, PsiStampSnapshot, PsiStamps, PsiStub, PsiStubIndex, PsiStubProvider,
+    PsiStubRef, PsiStubTree, PsiSymbol, PsiSymbolProvider, PsiTarget, PsiTextEdit,
 };
 pub use crate::plugin::{
     CatalogDependency, CatalogDescriptor, CatalogResolution, Plugin, PluginCatalog, PluginContext,
