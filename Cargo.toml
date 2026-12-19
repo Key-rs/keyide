@@ -24,6 +24,8 @@ serde = { version = "1", features = ["derive"] }
 lsp-types = "0.97.0"
 # gpui-kit 语言 provider 的返回类型是 anyhow::Result，产品适配器需要构造错误值。
 anyhow = "1"
+# PSI-3 语言特性路由：LSP 优先请求与超时竞速（平台已依赖同一版本）。
+futures = "0.3"
 # 产品内置语法包（原平台语言层迁出）：Tree-sitter 运行时与 Rust/C/C++ grammar；
 # 平台只保留中性 SyntaxEngine 注册表与 SyntaxSnapshot，不依赖任何具体语言 grammar。
 tree-sitter = "0.27.2"

@@ -21,6 +21,7 @@ use crate::dock::debug;
 use crate::dock::diff;
 use crate::dock::editor;
 use crate::dock::notifications;
+use crate::dock::problems;
 use crate::dock::run;
 use crate::dock::structure;
 use crate::dock::targets;
@@ -48,6 +49,7 @@ pub fn factory_for(name: &str, facts: PanelFacts) -> PanelFactory {
         "build" => build_factory(facts),
         "run" => run_factory(facts),
         "debug" => debug_factory(facts),
+        "problems" => problems_factory(facts),
         "diff" => diff_factory(facts),
         "notifications" => notifications_factory(facts),
         "terminal" => terminal_factory(facts),
@@ -91,6 +93,11 @@ pub fn run_factory(facts: PanelFacts) -> PanelFactory {
 /// 调试面板工厂（P5 断点/栈帧/变量/输出）。
 pub fn debug_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |_, cx| panel_handle(cx.new(move |cx| debug::DebugPanel::new(facts, cx))))
+}
+
+/// 问题面板工厂（PSI-3 合并 LSP/PSI 诊断与来源展示）。
+pub fn problems_factory(facts: PanelFacts) -> PanelFactory {
+    Arc::new(move |_, cx| panel_handle(cx.new(move |cx| problems::ProblemsPanel::new(facts, cx))))
 }
 
 /// 提交面板工厂（P5 真实 VCS 分支/变更列表；INF-P1.4a CLion 风格提交工具窗口）。

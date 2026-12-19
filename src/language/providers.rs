@@ -20,13 +20,14 @@ use gpui_kit::{App, AppContext, Entity, Task, WeakEntity, Window};
 use keyide_platform::language::{
     CodeAction as PlatformCodeAction, CompletionContext, CompletionItem, CompletionKind,
     Diagnostic as PlatformDiagnostic, DiagnosticSeverity, InlayHint as PlatformInlayHint,
-    InlayHintKind as PlatformInlayHintKind, LanguageService, LineColumn, Location, PsiService,
-    PsiTarget, SemanticToken, SemanticTokensLegend, TextRange,
+    InlayHintKind as PlatformInlayHintKind, LanguageService, LineColumn, PsiService, SemanticToken,
+    SemanticTokensLegend, TextRange,
 };
 use keyide_platform::tasks::CancelToken;
 use lsp_types as lsp;
 
 use crate::editor_session::EditorSession;
+use crate::language::router::{LanguageFeatureRouter, RoutedLocation};
 
 fn neutral_position(rope: &Rope, offset: usize) -> LineColumn {
     crate::language::byte_offset_to_line_column(&rope.to_string(), offset)
@@ -362,7 +363,10 @@ impl DocumentRangeSemanticTokensProvider for LspSemanticTokensProvider {
     }
 }
 
-fn location_link(location: Location) -> anyhow::Result<lsp::LocationLink> {
+#[cfg(test)]
+fn location_link(
+    location: keyide_platform::language::Location,
+) -> anyhow::Result<lsp::LocationLink> {
     let uri_text = keyide_platform::language::path_to_file_uri(&location.path)
         .ok_or_else(|| anyhow!("无法转换为 file URI: {}", location.path.display()))?;
     let target_uri = lsp::Uri::from_str(&uri_text).map_err(|err| anyhow!("URI 无效: {err}"))?;
@@ -473,102 +477,25 @@ impl HoverProvider for LspHoverProvider {
     }
 }
 
-pub(crate) struct LspDefinitionProvider {
-    service: Arc<dyn LanguageService>,
-    path: PathBuf,
-}
-
-impl DefinitionProvider for LspDefinitionProvider {
-    fn definitions(
-        &self,
-        text: &Rope,
-        offset: usize,
-        _window: &mut Window,
-        cx: &mut App,
-    ) -> Task<anyhow::Result<Vec<lsp::LocationLink>>> {
-        let position = neutral_position(text, offset);
-        let future = self.service.definition(&self.path, position);
-        cx.foreground_executor().spawn(async move {
-            let locations = future.await.map_err(|err| anyhow!("{err}"))?;
-            locations
-                .into_iter()
-                .map(location_link)
-                .collect::<anyhow::Result<Vec<_>>>()
-        })
-    }
-}
-
-fn psi_target_link(
-    target: &PsiTarget,
-    target_text: &str,
-    range: keyide_platform::language::PsiByteRange,
-    selection_range: keyide_platform::language::PsiByteRange,
-) -> anyhow::Result<lsp::LocationLink> {
-    let uri_text = keyide_platform::language::path_to_file_uri(&target.path)
-        .ok_or_else(|| anyhow!("无法转换为 file URI: {}", target.path.display()))?;
+fn routed_location_link(location: RoutedLocation) -> anyhow::Result<lsp::LocationLink> {
+    let uri_text = keyide_platform::language::path_to_file_uri(&location.path)
+        .ok_or_else(|| anyhow!("无法转换为 file URI: {}", location.path.display()))?;
     let target_uri = lsp::Uri::from_str(&uri_text).map_err(|err| anyhow!("URI 无效: {err}"))?;
-    let target_range = lsp_range(TextRange::new(
-        crate::language::byte_offset_to_line_column(target_text, range.start),
-        crate::language::byte_offset_to_line_column(target_text, range.end),
-    ));
-    let target_selection_range = lsp_range(TextRange::new(
-        crate::language::byte_offset_to_line_column(target_text, selection_range.start),
-        crate::language::byte_offset_to_line_column(target_text, selection_range.end),
-    ));
     Ok(lsp::LocationLink {
         origin_selection_range: None,
         target_uri,
-        target_range,
-        target_selection_range,
+        target_range: lsp_range(location.range),
+        target_selection_range: lsp_range(location.selection_range),
     })
 }
 
-fn psi_resolve_links(
-    psi: &PsiService,
-    current_path: &Path,
-    current_text: &str,
-    result: keyide_platform::language::PsiResolveResult,
-) -> anyhow::Result<Vec<lsp::LocationLink>> {
-    let mut links = Vec::new();
-    for target in &result.targets {
-        let target_text = if target.path == current_path {
-            current_text.to_string()
-        } else {
-            let Some(text) = psi.source_text(&target.path) else {
-                continue;
-            };
-            text
-        };
-        links.push(psi_target_link(
-            target,
-            &target_text,
-            target.range,
-            target.selection_range,
-        )?);
-    }
-    Ok(links)
-}
-
-fn psi_definition_links(
-    psi: &PsiService,
-    path: &Path,
-    language_id: &str,
-    text: &str,
-    offset: usize,
-) -> anyhow::Result<Vec<lsp::LocationLink>> {
-    let result = psi
-        .definition_at(path, language_id, text, offset, &CancelToken::new())
-        .map_err(|err| anyhow!("{err}"))?;
-    psi_resolve_links(psi, path, text, result)
-}
-
-pub(crate) struct PsiDefinitionProvider {
-    psi: PsiService,
+/// 定义跳转 provider：经统一 `LanguageFeatureRouter`，LSP 优先并带超时/失败回退 PSI。
+pub(crate) struct RoutedDefinitionProvider {
+    router: LanguageFeatureRouter,
     path: PathBuf,
-    language_id: String,
 }
 
-impl DefinitionProvider for PsiDefinitionProvider {
+impl DefinitionProvider for RoutedDefinitionProvider {
     fn definitions(
         &self,
         text: &Rope,
@@ -576,55 +503,30 @@ impl DefinitionProvider for PsiDefinitionProvider {
         _window: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<lsp::LocationLink>>> {
-        let psi = self.psi.clone();
+        let router = self.router.clone();
         let path = self.path.clone();
-        let language_id = self.language_id.clone();
         let source = text.to_string();
-        cx.background_executor()
-            .spawn(async move { psi_definition_links(&psi, &path, &language_id, &source, offset) })
-    }
-}
-
-pub(crate) struct FallbackDefinitionProvider {
-    service: Arc<dyn LanguageService>,
-    psi: Option<PsiService>,
-    path: PathBuf,
-    language_id: Option<String>,
-}
-
-impl DefinitionProvider for FallbackDefinitionProvider {
-    fn definitions(
-        &self,
-        text: &Rope,
-        offset: usize,
-        _window: &mut Window,
-        cx: &mut App,
-    ) -> Task<anyhow::Result<Vec<lsp::LocationLink>>> {
-        let has_lsp_definition = self.service.capabilities().definition;
-        let lsp_future = has_lsp_definition.then(|| {
-            let position = neutral_position(text, offset);
-            self.service.definition(&self.path, position)
-        });
-        let psi = self.psi.clone();
-        let path = self.path.clone();
-        let language_id = self.language_id.clone();
-        let source = text.to_string();
+        let background = cx.background_executor().clone();
         cx.background_executor().spawn(async move {
-            if let Some(future) = lsp_future {
-                match future.await {
-                    Ok(locations) if !locations.is_empty() => {
-                        return locations
-                            .into_iter()
-                            .map(location_link)
-                            .collect::<anyhow::Result<Vec<_>>>();
-                    }
-                    _ => {}
-                }
+            let timeout = background.timer(router.timeout());
+            let routed = router
+                .definition(&path, &source, offset, 0, timeout, &CancelToken::new())
+                .await;
+            if let Some(reason) = routed.meta.failure_reason() {
+                crate::debug_log::warn_with_fields(
+                    "定义跳转路由降级",
+                    [
+                        ("feature", routed.meta.feature.as_str()),
+                        ("source", routed.source().as_str()),
+                        ("reason", reason),
+                    ],
+                );
             }
-            let (Some(psi), Some(language_id)) = (psi, language_id) else {
-                return Ok(Vec::new());
-            };
-            psi_definition_links(&psi, &path, &language_id, &source, offset)
+            routed
+                .value
+                .into_iter()
+                .map(routed_location_link)
+                .collect::<anyhow::Result<Vec<_>>>()
         })
     }
 }
@@ -718,18 +620,14 @@ pub fn install(
         service: service.clone(),
         path: path.to_path_buf(),
     });
-    let definition: Rc<dyn DefinitionProvider> = match (psi.clone(), language_id) {
-        (Some(psi), Some(language_id)) => Rc::new(FallbackDefinitionProvider {
-            service: service.clone(),
-            psi: Some(psi),
-            path: path.to_path_buf(),
-            language_id: Some(language_id.to_string()),
-        }),
-        _ => Rc::new(LspDefinitionProvider {
-            service: service.clone(),
-            path: path.to_path_buf(),
-        }),
-    };
+    let definition: Rc<dyn DefinitionProvider> = Rc::new(RoutedDefinitionProvider {
+        router: LanguageFeatureRouter::new(
+            Some(service.clone()),
+            psi,
+            language_id.unwrap_or_default(),
+        ),
+        path: path.to_path_buf(),
+    });
     let code_actions = Rc::new(LspCodeActionProvider {
         service: service.clone(),
         path: path.to_path_buf(),
@@ -766,10 +664,9 @@ pub fn install_psi_definition(
     psi: PsiService,
     cx: &mut impl AppContext,
 ) {
-    let definition: Rc<dyn DefinitionProvider> = Rc::new(PsiDefinitionProvider {
-        psi,
+    let definition: Rc<dyn DefinitionProvider> = Rc::new(RoutedDefinitionProvider {
+        router: LanguageFeatureRouter::new(None, Some(psi), language_id),
         path: path.to_path_buf(),
-        language_id: language_id.to_string(),
     });
     editor.update(cx, |state, cx| {
         state.lsp_mut().definition_provider = Some(definition);
@@ -781,7 +678,7 @@ pub fn install_psi_definition(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_platform::language::CompletionItem;
+    use keyide_platform::language::{CompletionItem, Location};
 
     #[test]
     fn byte_offsets_convert_to_utf16_line_columns() {
@@ -1244,10 +1141,17 @@ mod tests {
                 .expect("定义请求完成")
         };
 
+        let provider_for = |service: Arc<dyn LanguageService>, fallback: Option<PsiService>| {
+            RoutedDefinitionProvider {
+                router: LanguageFeatureRouter::new(Some(service), fallback, "rust"),
+                path: main.clone(),
+            }
+        };
+
         // LSP 返回结果时优先使用 LSP 来源。
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let lsp_priority = FallbackDefinitionProvider {
-            service: Arc::new(FakeDefinitionService {
+        let lsp_priority = provider_for(
+            Arc::new(FakeDefinitionService {
                 locations: vec![Location {
                     path: lsp_target.clone(),
                     range: TextRange::new(LineColumn::new(0, 1), LineColumn::new(0, 5)),
@@ -1255,26 +1159,22 @@ mod tests {
                 fail: false,
                 calls: Arc::clone(&calls),
             }),
-            psi: Some(psi.clone()),
-            path: main.clone(),
-            language_id: Some("rust".into()),
-        };
+            Some(psi.clone()),
+        );
         let priority_links = run_provider(&lsp_priority, cx);
         assert_eq!(priority_links.len(), 1);
         assert_eq!(priority_links[0].target_uri.as_str(), lsp_target_uri);
         assert_eq!(calls.lock().unwrap().len(), 1);
 
         // LSP 不可用（错误）时回退 PSI 跨文件解析。
-        let failing = FallbackDefinitionProvider {
-            service: Arc::new(FakeDefinitionService {
+        let failing = provider_for(
+            Arc::new(FakeDefinitionService {
                 locations: Vec::new(),
                 fail: true,
                 calls: Arc::new(Mutex::new(Vec::new())),
             }),
-            psi: Some(psi.clone()),
-            path: main.clone(),
-            language_id: Some("rust".into()),
-        };
+            Some(psi.clone()),
+        );
         let fallback_links = run_provider(&failing, cx);
         assert_eq!(fallback_links.len(), 1, "LSP 失败应回退 PSI");
         assert_eq!(
@@ -1283,16 +1183,14 @@ mod tests {
         );
 
         // LSP 返回空结果时也回退 PSI（本地定义基线）。
-        let empty = FallbackDefinitionProvider {
-            service: Arc::new(FakeDefinitionService {
+        let empty = provider_for(
+            Arc::new(FakeDefinitionService {
                 locations: Vec::new(),
                 fail: false,
                 calls: Arc::new(Mutex::new(Vec::new())),
             }),
-            psi: Some(psi.clone()),
-            path: main.clone(),
-            language_id: Some("rust".into()),
-        };
+            Some(psi.clone()),
+        );
         let empty_fallback = run_provider(&empty, cx);
         assert_eq!(empty_fallback.len(), 1);
         assert_eq!(
@@ -1300,11 +1198,10 @@ mod tests {
             Some(lib.clone())
         );
 
-        // 完全无 LSP 的 PsiDefinitionProvider 也可用。
-        let psi_only = PsiDefinitionProvider {
-            psi: psi.clone(),
+        // 完全无 LSP 的 router PSI 路径也可用。
+        let psi_only = RoutedDefinitionProvider {
+            router: LanguageFeatureRouter::new(None, Some(psi.clone()), "rust"),
             path: main.clone(),
-            language_id: "rust".into(),
         };
         let psi_links = run_provider(&psi_only, cx);
         assert_eq!(psi_links.len(), 1);

@@ -21,14 +21,14 @@ use keyide_platform::document::{
     DocumentEvent, DocumentEventKind, DocumentHandle, DocumentService, SavePolicy,
 };
 use keyide_platform::language::{
-    Diagnostic as PlatformDiagnostic, DocumentHighlightKind, DocumentSnapshot, FileEdit,
-    LanguageError, LanguageService, LineColumn, PsiRenamePlan, PsiService, SignatureHelp,
-    SyntaxSnapshot, TextEdit, TextRange, WorkspaceEdit,
+    Diagnostic as PlatformDiagnostic, DocumentHighlightKind, DocumentSnapshot, LanguageError,
+    LanguageService, LineColumn, SignatureHelp, SyntaxSnapshot, TextEdit, TextRange, WorkspaceEdit,
 };
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::vfs::VfsService;
 
 use crate::language;
+use crate::language::router::{self, FeatureSource, LanguageFeature, LanguageFeatureRouter};
 
 /// 编辑输入到 LSP didChange 的节流窗口（实际同步进一步由 LSP 端协商的 full/incremental 决定）。
 const LANGUAGE_SYNC_DEBOUNCE: Duration = Duration::from_millis(120);
@@ -52,12 +52,9 @@ pub struct RenamePromptView {
     pub input: Entity<InputState>,
     pub pending: bool,
     pub error: Option<String>,
-}
-
-#[derive(Clone)]
-enum RenameBackend {
-    Lsp(Arc<dyn LanguageService>),
-    Psi(PsiService),
+    /// 当前重命名后端来源（LSP 优先 / PSI 回退），供测试与诊断展示。
+    #[allow(dead_code)]
+    pub source: FeatureSource,
 }
 
 struct RenamePrompt {
@@ -65,8 +62,9 @@ struct RenamePrompt {
     path: PathBuf,
     position: LineColumn,
     original_name: String,
-    backend: RenameBackend,
-    language_id: Option<String>,
+    router: LanguageFeatureRouter,
+    source: FeatureSource,
+    document_version: u64,
     input: Entity<InputState>,
     pending: bool,
     error: Option<String>,
@@ -96,6 +94,12 @@ pub struct EditorTab {
     highlight_collection: Option<RangeDecorationCollection>,
     highlight_task: Option<Task<()>>,
     highlight_generation: u64,
+    /// LSP 诊断快照（由 LanguageRuntime/拉取诊断写入）。
+    lsp_diagnostics: Vec<PlatformDiagnostic>,
+    /// PSI 语法诊断快照（后台解析即时写入）。
+    psi_diagnostics: Vec<PlatformDiagnostic>,
+    /// 合并去重后的诊断（LSP 优先，PSI 语法诊断保留独立条目），供编辑器与 Problems 面板消费。
+    merged_diagnostics: Vec<PlatformDiagnostic>,
     /// 编辑器 gutter 断点标记集合（P6.3）；drop 前必须 `dispose`/`clear`，否则标记残留。
     gutter_marks: Option<GutterDecorationCollection>,
     _subscription: Subscription,
@@ -229,49 +233,6 @@ fn line_byte_range(text: &str, line: u32) -> Option<Range<usize>> {
     }
 }
 
-/// 把 PSI 重命名计划（字节范围）转换为编辑器/文档层可应用的字符行列 `WorkspaceEdit`。
-fn psi_rename_plan_to_workspace_edit(
-    psi: &PsiService,
-    plan: &PsiRenamePlan,
-    current_path: &Path,
-    current_text: &str,
-) -> Result<WorkspaceEdit, String> {
-    use std::collections::BTreeMap;
-
-    let mut grouped: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
-    let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
-    for edit in &plan.edits {
-        let text = if edit.path == current_path {
-            current_text.to_string()
-        } else if let Some(cached) = texts.get(&edit.path) {
-            cached.clone()
-        } else {
-            let text = psi
-                .source_text(&edit.path)
-                .ok_or_else(|| format!("无法读取 {}", edit.path.display()))?;
-            texts.insert(edit.path.clone(), text.clone());
-            text
-        };
-        let range = TextRange::new(
-            language::byte_offset_to_line_column(&text, edit.range.start),
-            language::byte_offset_to_line_column(&text, edit.range.end),
-        );
-        grouped
-            .entry(edit.path.clone())
-            .or_default()
-            .push(TextEdit {
-                range,
-                new_text: edit.new_text.clone(),
-            });
-    }
-    Ok(WorkspaceEdit {
-        changes: grouped
-            .into_iter()
-            .map(|(path, edits)| FileEdit { path, edits })
-            .collect(),
-    })
-}
-
 pub struct EditorSession {
     handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     language: Option<Entity<crate::language::runtime::LanguageRuntime>>,
@@ -403,7 +364,7 @@ impl EditorSession {
         self.schedule_language_sync(index, cx);
     }
 
-    /// 后台解析 Tree-sitter 快照：大文件/长行跳过；任务可取消，结果按文档版本丢弃陈旧项。
+    /// 后台解析 Tree-sitter 快照与 PSI 语法诊断：大文件/长行跳过；任务可取消，结果按文档版本丢弃陈旧项。
     fn schedule_syntax_parse(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(index) else {
             return;
@@ -419,6 +380,8 @@ impl EditorSession {
         if !language::syntax_within_budget(&text) {
             *syntax.borrow_mut() = SyntaxSnapshot::empty(&language);
             self.tabs[index].syntax_task = None;
+            self.tabs[index].psi_diagnostics.clear();
+            self.refresh_diagnostics(index, cx);
             editor.update(cx, |state, cx| state.refresh(cx));
             cx.notify();
             return;
@@ -437,32 +400,41 @@ impl EditorSession {
                         psi.parse(&path_for_task, &language_for_task, version, &text, &cancel)
                         && let Some(snapshot) = document.syntax.clone()
                     {
-                        return Ok(snapshot);
+                        let diagnostics = router::psi_file_diagnostics(&document.file, &text);
+                        return Ok((snapshot, diagnostics));
                     }
                 }
-                syntax_registry.parse(&language_for_task, &text)
+                syntax_registry
+                    .parse(&language_for_task, &text)
+                    .map(|snapshot| (snapshot, Vec::new()))
             });
             let result = parse.await;
             let _ = weak.update(cx, |session, cx| {
-                let Some(tab) = session.tabs.iter_mut().find(|tab| tab.id == tab_id) else {
+                let Some(index) = session.tabs.iter().position(|tab| tab.id == tab_id) else {
                     return;
                 };
-                if tab.document.borrow().version() != version {
+                if session.tabs[index].document.borrow().version() != version {
                     return;
                 }
                 match result {
-                    Ok(snapshot) => {
+                    Ok((snapshot, diagnostics)) => {
+                        let tab = &mut session.tabs[index];
                         *tab.syntax.borrow_mut() = snapshot;
+                        tab.psi_diagnostics = diagnostics;
                     }
                     Err(keyide_platform::language::SyntaxError::UnsupportedLanguage(_)) => {}
                     Err(err) => {
                         crate::debug_log::warn_with_fields(
                             "后台语法解析失败",
-                            [("file", tab.name.as_str()), ("error", &err.to_string())],
+                            [
+                                ("file", session.tabs[index].name.as_str()),
+                                ("error", &err.to_string()),
+                            ],
                         );
                     }
                 }
-                let editor = tab.editor.clone();
+                session.refresh_diagnostics(index, cx);
+                let editor = session.tabs[index].editor.clone();
                 editor.update(cx, |state, cx| state.refresh(cx));
                 cx.notify();
             });
@@ -868,6 +840,9 @@ impl EditorSession {
             highlight_collection: None,
             highlight_task: None,
             highlight_generation: 0,
+            lsp_diagnostics: Vec::new(),
+            psi_diagnostics: Vec::new(),
+            merged_diagnostics: Vec::new(),
             gutter_marks: None,
             _subscription: subscription,
         });
@@ -1114,27 +1089,62 @@ impl EditorSession {
         cx.notify();
     }
 
-    /// 把 LSP `publishDiagnostics` 的结果写进对应标签的 `EditorState` 诊断集。
+    /// 写入 LSP 诊断快照（publish/pull 均走此入口），与已有 PSI 语法诊断合并去重后刷新编辑器。
     pub fn apply_diagnostics(
         &mut self,
         path: &Path,
         diagnostics: &[PlatformDiagnostic],
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.tabs.iter().find(|tab| tab.path == path) else {
+        let Some(index) = self.tabs.iter().position(|tab| tab.path == path) else {
             return;
         };
-        let text = tab.text();
-        let editor = tab.editor.clone();
+        self.tabs[index].lsp_diagnostics = diagnostics.to_vec();
+        self.refresh_diagnostics(index, cx);
+    }
+
+    /// 当前标签的合并诊断快照（LSP 优先 + PSI 语法诊断）。
+    #[allow(dead_code)] // 测试/诊断查询入口（Problems 面板走 all_diagnostics）
+    pub fn diagnostics_for_path(&self, path: &Path) -> Vec<PlatformDiagnostic> {
+        self.tabs
+            .iter()
+            .find(|tab| tab.path == path)
+            .map(|tab| tab.merged_diagnostics.clone())
+            .unwrap_or_default()
+    }
+
+    /// 全标签合并诊断（Problems 面板与诊断导出消费），保持标签打开顺序。
+    pub fn all_diagnostics(&self) -> Vec<(PathBuf, PlatformDiagnostic)> {
+        let mut out = Vec::new();
+        for tab in &self.tabs {
+            for diagnostic in &tab.merged_diagnostics {
+                out.push((tab.path.clone(), diagnostic.clone()));
+            }
+        }
+        out
+    }
+
+    pub(crate) fn refresh_diagnostics(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else {
+            return;
+        };
+        let merged = router::merge_diagnostics(&tab.lsp_diagnostics, &tab.psi_diagnostics);
+        let changed = merged != tab.merged_diagnostics;
+        self.tabs[index].merged_diagnostics = merged.clone();
+        let text = self.tabs[index].text();
+        let editor = self.tabs[index].editor.clone();
         editor.update(cx, |state, cx| {
             let rope = Rope::from(text.as_str());
             let Some(set) = state.diagnostics_mut() else {
                 return;
             };
             set.reset(&rope);
-            set.extend(language::providers::editor_diagnostics(&text, diagnostics));
+            set.extend(language::providers::editor_diagnostics(&text, &merged));
             cx.notify();
         });
+        if changed {
+            cx.notify();
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -1156,16 +1166,18 @@ impl EditorSession {
             drop(existing);
         }
         let service = tab.language_service.clone();
-        let lsp_highlights = service
-            .as_ref()
-            .is_some_and(|service| service.capabilities().document_highlights);
         let psi = self.psi.clone().filter(|psi| {
             tab.syntax_language
                 .as_deref()
                 .is_some_and(|language| psi.supports(language))
         });
-        let lsp_available = service.is_some() && lsp_highlights;
-        if !lsp_available && psi.is_none() {
+        let language_id = tab.syntax_language.clone().unwrap_or_default();
+        let router = LanguageFeatureRouter::new(service, psi, language_id);
+        if router
+            .decision(LanguageFeature::DocumentHighlights)
+            .primary
+            .is_none()
+        {
             if let Some(collection) = tab.highlight_collection.take() {
                 collection.dispose(cx);
             }
@@ -1179,73 +1191,47 @@ impl EditorSession {
         let settings = crate::theme::settings(cx);
         let fill = settings.row_selected_bg;
         let frame = settings.row_selected_border;
-        let task = if lsp_available {
-            let service = service.expect("LSP 高亮服务存在");
-            let position = language::byte_offset_to_line_column(&text, cursor);
-            cx.spawn(async move |weak, cx| {
-                if !delay.is_zero() {
-                    cx.background_executor().timer(delay).await;
-                }
-                let result = service.document_highlights(&path, position).await;
-                let _ = weak.update(cx, |session, cx| {
-                    session.apply_document_highlights(
-                        tab_id, generation, version, result, fill, frame, cx,
-                    );
-                });
-            })
-        } else {
-            let psi = psi.expect("PSI 高亮服务存在");
-            let language_id = tab.syntax_language.clone().unwrap_or_default();
-            cx.spawn(async move |weak, cx| {
-                if !delay.is_zero() {
-                    cx.background_executor().timer(delay).await;
-                }
-                let psi_task = psi.clone();
-                let path_task = path.clone();
-                let language_task = language_id.clone();
-                let text_task = text.clone();
-                let result = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let references = psi_task
-                            .references_at(
-                                &path_task,
-                                &language_task,
-                                &text_task,
-                                cursor,
-                                true,
-                                &CancelToken::new(),
-                            )
-                            .map_err(|error| LanguageError::Unavailable {
-                                language: language_task.clone(),
-                                reason: error.to_string(),
-                            })?;
-                        Ok(references
-                            .into_iter()
-                            .filter(|reference| reference.path == path_task)
-                            .map(|reference| keyide_platform::language::DocumentHighlight {
-                                range: TextRange::new(
-                                    language::byte_offset_to_line_column(
-                                        &text_task,
-                                        reference.range.start,
-                                    ),
-                                    language::byte_offset_to_line_column(
-                                        &text_task,
-                                        reference.range.end,
-                                    ),
-                                ),
-                                kind: DocumentHighlightKind::Read,
-                            })
-                            .collect())
-                    })
-                    .await;
-                let _ = weak.update(cx, |session, cx| {
-                    session.apply_document_highlights(
-                        tab_id, generation, version, result, fill, frame, cx,
-                    );
-                });
-            })
-        };
+        let task = cx.spawn(async move |weak, cx| {
+            if !delay.is_zero() {
+                cx.background_executor().timer(delay).await;
+            }
+            let timeout = cx.background_executor().timer(router.timeout());
+            let spawned_router = router.clone();
+            let path_task = path.clone();
+            let text_task = text.clone();
+            let routed = cx
+                .background_executor()
+                .spawn(async move {
+                    spawned_router
+                        .document_highlights(
+                            &path_task,
+                            &text_task,
+                            cursor,
+                            version,
+                            timeout,
+                            &CancelToken::new(),
+                        )
+                        .await
+                })
+                .await;
+            if let Some(reason) = routed.meta.failure_reason() {
+                crate::debug_log::warn_with_fields(
+                    "文档高亮路由降级",
+                    [
+                        ("feature", routed.meta.feature.as_str()),
+                        ("source", routed.source().as_str()),
+                        ("reason", reason),
+                    ],
+                );
+            }
+            let result: Result<Vec<keyide_platform::language::DocumentHighlight>, LanguageError> =
+                Ok(routed.value);
+            let _ = weak.update(cx, |session, cx| {
+                session.apply_document_highlights(
+                    tab_id, generation, version, result, fill, frame, cx,
+                );
+            });
+        });
         if let Some(tab) = self.tabs.get_mut(index) {
             tab.highlight_task = Some(task);
         }
@@ -1446,11 +1432,12 @@ impl EditorSession {
             input: prompt.input.clone(),
             pending: prompt.pending,
             error: prompt.error.clone(),
+            source: prompt.source,
         })
     }
 
-    /// `Shift+F6`：对光标处符号发起重命名。LSP 声明 rename 能力时优先 LSP；无 LSP/不支持时
-    /// 回退 PSI 本地/Stub 解析（Rust/C/C++ 基线）。
+    /// `Shift+F6`：对光标处符号发起重命名。经统一 `LanguageFeatureRouter`：LSP 优先，
+    /// 未运行/不支持/失败/超时回退 PSI 本地/Stub 解析（Rust/C/C++ 基线）。
     pub fn begin_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.active else {
             crate::notifications::warning(
@@ -1481,75 +1468,17 @@ impl EditorSession {
             word_range.start
         };
         let position = language::byte_offset_to_line_column(&text, target_offset);
-        let word_start = language::byte_offset_to_line_column(&text, word_range.start);
-        let word_end = language::byte_offset_to_line_column(&text, word_range.end);
-        let word_text_range = TextRange::new(word_start, word_end);
+        let document_version = tab.document.borrow().version();
         let tab_id = tab.id;
         let path = tab.path.clone();
-        let syntax_language = tab.syntax_language.clone();
+        let syntax_language = tab.syntax_language.clone().unwrap_or_default();
         let service = tab.language_service.clone();
-        let psi = self.psi.clone().filter(|psi| {
-            syntax_language
-                .as_deref()
-                .is_some_and(|language| psi.supports(language))
-        });
-        let lsp_can_rename = service
-            .as_ref()
-            .is_some_and(|service| service.capabilities().rename);
-
-        if lsp_can_rename {
-            let service = service.expect("LSP 重命名服务存在");
-            let prepare = service.capabilities().rename_prepare;
-            let task = cx.spawn_in(window, async move |weak, cx| {
-                let range = if prepare {
-                    match service.prepare_rename(&path, position).await {
-                        Ok(Some(range)) => range,
-                        Ok(None) => {
-                            let _ = weak.update_in(cx, |_session, window, cx| {
-                                crate::notifications::warning(
-                                    window,
-                                    cx,
-                                    keyide_platform::notifications::LANGUAGE_GROUP,
-                                    "当前位置没有可重命名的符号",
-                                );
-                            });
-                            return;
-                        }
-                        Err(LanguageError::Unsupported { .. }) => word_text_range,
-                        Err(error) => {
-                            let _ = weak.update_in(cx, |_session, window, cx| {
-                                crate::notifications::warning(
-                                    window,
-                                    cx,
-                                    keyide_platform::notifications::LANGUAGE_GROUP,
-                                    format!("重命名准备失败：{error}"),
-                                );
-                            });
-                            return;
-                        }
-                    }
-                } else {
-                    word_text_range
-                };
-                let _ = weak.update_in(cx, |session, window, cx| {
-                    let backend = RenameBackend::Lsp(service);
-                    session.open_rename_prompt(
-                        tab_id,
-                        path,
-                        position,
-                        range,
-                        backend,
-                        syntax_language,
-                        window,
-                        cx,
-                    );
-                });
-            });
-            self.rename_prepare_task = Some(task);
-            return true;
-        }
-
-        let (Some(psi), Some(language_id)) = (psi, syntax_language.clone()) else {
+        let psi = self
+            .psi
+            .clone()
+            .filter(|psi| psi.supports(&syntax_language));
+        let router = LanguageFeatureRouter::new(service.clone(), psi, syntax_language);
+        if router.decision(LanguageFeature::Rename).primary.is_none() {
             let message = if service.is_some() {
                 "当前语言服务器不支持重命名"
             } else {
@@ -1562,56 +1491,62 @@ impl EditorSession {
                 message,
             );
             return false;
-        };
-        let psi_for_prepare = psi.clone();
+        }
+        let router_for_prepare = router.clone();
+        let router_for_prompt = router;
         let path_for_prepare = path.clone();
-        let language_for_prepare = language_id.clone();
         let text_for_prepare = text.clone();
+        let timeout = router_for_prepare.timeout();
         let task = cx.spawn_in(window, async move |weak, cx| {
-            // 重命名预备只解析当前单文件，直接在窗口任务内计算后更新会话状态。
-            let prepared = psi_for_prepare.prepare_rename_at(
-                &path_for_prepare,
-                &language_for_prepare,
-                &text_for_prepare,
-                target_offset,
-                &CancelToken::new(),
-            );
-            match prepared {
-                Ok(Some(byte_range)) => {
-                    let range = TextRange::new(
-                        language::byte_offset_to_line_column(&text, byte_range.start),
-                        language::byte_offset_to_line_column(&text, byte_range.end),
-                    );
+            let timer = cx.background_executor().timer(timeout);
+            let routed = router_for_prepare
+                .prepare_rename(
+                    &path_for_prepare,
+                    &text_for_prepare,
+                    target_offset,
+                    document_version,
+                    timer,
+                    &CancelToken::new(),
+                )
+                .await;
+            if let Some(reason) = routed.meta.failure_reason() {
+                crate::debug_log::warn_with_fields(
+                    "重命名预备路由降级",
+                    [
+                        ("feature", routed.meta.feature.as_str()),
+                        ("source", routed.source().as_str()),
+                        ("reason", reason),
+                    ],
+                );
+            }
+            match routed.value {
+                Some(range) => {
+                    let source = routed.meta.source;
                     let _ = weak.update_in(cx, |session, window, cx| {
                         session.open_rename_prompt(
                             tab_id,
                             path,
                             position,
                             range,
-                            RenameBackend::Psi(psi),
-                            Some(language_id),
+                            router_for_prompt,
+                            source,
+                            document_version,
                             window,
                             cx,
                         );
                     });
                 }
-                Ok(None) => {
+                None => {
+                    let message = match (routed.meta.source, routed.meta.degraded_reason) {
+                        (FeatureSource::Lsp, Some(reason)) => format!("重命名准备失败：{reason}"),
+                        _ => "当前位置没有可重命名的符号".to_string(),
+                    };
                     let _ = weak.update_in(cx, |_session, window, cx| {
                         crate::notifications::warning(
                             window,
                             cx,
                             keyide_platform::notifications::LANGUAGE_GROUP,
-                            "当前位置没有可重命名的符号",
-                        );
-                    });
-                }
-                Err(error) => {
-                    let _ = weak.update_in(cx, |_session, window, cx| {
-                        crate::notifications::warning(
-                            window,
-                            cx,
-                            keyide_platform::notifications::LANGUAGE_GROUP,
-                            format!("重命名准备失败：{error}"),
+                            message,
                         );
                     });
                 }
@@ -1628,8 +1563,9 @@ impl EditorSession {
         path: PathBuf,
         position: LineColumn,
         range: TextRange,
-        backend: RenameBackend,
-        language_id: Option<String>,
+        router: LanguageFeatureRouter,
+        source: FeatureSource,
+        document_version: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1675,8 +1611,9 @@ impl EditorSession {
             path,
             position,
             original_name,
-            backend,
-            language_id,
+            router,
+            source,
+            document_version,
             input,
             pending: false,
             error: None,
@@ -1686,7 +1623,7 @@ impl EditorSession {
         cx.notify();
     }
 
-    /// 确认重命名：LSP 调用 `textDocument/rename`；本地回退用 PSI 解析计划生成跨文件编辑。
+    /// 确认重命名：经统一路由先尝试 LSP，失败/超时回退 PSI 计划并转跨文件 `WorkspaceEdit`。
     pub fn confirm_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(prompt) = self.rename.as_ref() else {
             return;
@@ -1709,8 +1646,8 @@ impl EditorSession {
         let tab_id = prompt.tab_id;
         let path = prompt.path.clone();
         let position = prompt.position;
-        let backend = prompt.backend.clone();
-        let language_id = prompt.language_id.clone();
+        let router = prompt.router.clone();
+        let document_version = prompt.document_version;
         let source_text = self
             .tabs
             .iter()
@@ -1722,34 +1659,40 @@ impl EditorSession {
             prompt.error = None;
         }
         cx.notify();
+        let timeout = router.timeout();
         let task = cx.spawn_in(window, async move |weak, cx| {
-            let result: Result<WorkspaceEdit, LanguageError> = match backend {
-                RenameBackend::Lsp(service) => service.rename(&path, position, &new_name).await,
-                RenameBackend::Psi(psi) => {
-                    let language = language_id.unwrap_or_default();
-                    let offset = language::line_column_to_byte_offset(&source_text, position);
-                    match psi.rename_at(
-                        &path,
-                        &language,
-                        &source_text,
-                        offset,
-                        &new_name,
-                        &CancelToken::new(),
-                    ) {
-                        Ok(Some(plan)) => {
-                            psi_rename_plan_to_workspace_edit(&psi, &plan, &path, &source_text)
-                                .map_err(|reason| LanguageError::Unavailable {
-                                    language: "psi".to_string(),
-                                    reason,
-                                })
-                        }
-                        Ok(None) => Ok(WorkspaceEdit::default()),
-                        Err(error) => Err(LanguageError::Unavailable {
-                            language,
-                            reason: error.to_string(),
-                        }),
-                    }
-                }
+            let offset = language::line_column_to_byte_offset(&source_text, position);
+            let timer = cx.background_executor().timer(timeout);
+            let routed = router
+                .rename(
+                    &path,
+                    &source_text,
+                    offset,
+                    &new_name,
+                    document_version,
+                    timer,
+                    &CancelToken::new(),
+                )
+                .await;
+            if let Some(reason) = routed.meta.failure_reason() {
+                crate::debug_log::warn_with_fields(
+                    "重命名路由降级",
+                    [
+                        ("feature", routed.meta.feature.as_str()),
+                        ("source", routed.source().as_str()),
+                        ("reason", reason),
+                    ],
+                );
+            }
+            let result: Result<WorkspaceEdit, LanguageError> = match routed.value {
+                Some(edit) => Ok(edit),
+                None => Err(LanguageError::Unavailable {
+                    language: router.language_id().to_string(),
+                    reason: routed
+                        .meta
+                        .degraded_reason
+                        .unwrap_or_else(|| "未找到可重命名的符号".to_string()),
+                }),
             };
             let _ = weak.update_in(cx, |session, window, cx| {
                 session.finish_rename(tab_id, result, window, cx);
@@ -1980,6 +1923,33 @@ impl EditorSession {
         }
         cx.notify();
         Ok(applied)
+    }
+
+    /// 跳转到指定文件的字符范围：已打开标签直接定位，否则经 VFS 打开后定位（Problems 面板消费）。
+    pub fn jump_to_text_range(
+        &mut self,
+        path: &Path,
+        range: TextRange,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Some(index) = self.open_index(path) {
+            let text = self.tabs[index].text();
+            let start = language::line_column_to_byte_offset(&text, range.start);
+            let end = language::line_column_to_byte_offset(&text, range.end).max(start);
+            self.active = Some(index);
+            let editor = self.tabs[index].editor.clone();
+            editor.update(cx, |state, cx| {
+                state.set_selected_range(start..end, cx);
+                state.focus(window, cx);
+            });
+            cx.notify();
+            return Ok(());
+        }
+        let Some(vfs) = self.vfs(cx) else {
+            return Err("当前工程没有可用的文件系统".to_string());
+        };
+        self.jump_to_location(path, Some(range), &vfs, window, cx)
     }
 
     /// 打开另一个文件并把光标/选区定位到 `range`（跨文件 go-to-definition 落地）。
@@ -2890,6 +2860,7 @@ mod tests {
             let prompt = session.read(cx).rename_prompt_view().expect("重命名弹层");
             assert_eq!(prompt.original_name, "old_name");
             assert_eq!(prompt.input.read(cx).value().as_ref(), "old_name");
+            assert_eq!(prompt.source, FeatureSource::Lsp);
             prompt
         });
         assert_eq!(prepare_calls.lock().unwrap().len(), 1);
@@ -3077,6 +3048,7 @@ mod tests {
                 .rename_prompt_view()
                 .expect("PSI 重命名弹层");
             assert_eq!(view.original_name, "helper");
+            assert_eq!(view.source, FeatureSource::Psi);
             let input = view.input.clone();
             input.update(cx, |input, cx| input.set_value("renamed", window, cx));
             session.update(cx, |session, cx| session.confirm_rename(window, cx));
@@ -3145,6 +3117,131 @@ mod tests {
                 .any(|range| range.start == call_offset && range.end == call_offset + 6),
             "PSI 引用回退应包含调用高亮: {ranges:?}"
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn psi_syntax_diagnostics_merge_with_lsp_and_survive_lsp_clear(cx: &mut TestAppContext) {
+        use keyide_platform::language::{Diagnostic as PlatformDiagnostic, DiagnosticSeverity};
+
+        let root = temp_root("psi-diagnostics-merge");
+        let path = root.join("main.rs");
+        let source = "fn main( {\n    let x = 1;\n}\n// line four\n// line five\n// line six\n";
+        std::fs::write(&path, source).expect("写 broken Rust");
+        let config = root.join("config");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        cx.run_until_parked();
+        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let vfs = project.vfs().clone();
+        let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+        let session = cx
+            .update_window(window, |_, window, cx| {
+                let session = cx.new(EditorSession::new);
+                session.update(cx, |session, cx| {
+                    session
+                        .open_file(&path, &vfs, window, cx)
+                        .expect("打开 broken main.rs");
+                });
+                session
+            })
+            .expect("窗口更新");
+        cx.run_until_parked();
+
+        let psi_diags = cx.read(|cx| session.read(cx).diagnostics_for_path(&path));
+        assert!(!psi_diags.is_empty(), "PSI 语法错误应即时可见");
+        assert!(
+            psi_diags
+                .iter()
+                .all(|diagnostic| diagnostic.source.as_deref() == Some("keyide.psi"))
+        );
+        cx.read(|cx| {
+            let editor_diags = session.read(cx).tabs()[0]
+                .editor()
+                .read(cx)
+                .diagnostics()
+                .expect("编辑器诊断集");
+            assert_eq!(editor_diags.len(), psi_diags.len());
+        });
+
+        let colliding_range = psi_diags[0].range;
+        let mut extra_range =
+            keyide_platform::language::TextRange::new(LineColumn::new(1, 0), LineColumn::new(1, 1));
+        for line in (1..source.lines().count() as u32).rev() {
+            let candidate = keyide_platform::language::TextRange::new(
+                LineColumn::new(line, 0),
+                LineColumn::new(line, 1),
+            );
+            if !psi_diags
+                .iter()
+                .any(|diagnostic| diagnostic.range == candidate)
+            {
+                extra_range = candidate;
+                break;
+            }
+        }
+        let lsp = vec![
+            PlatformDiagnostic {
+                range: colliding_range,
+                severity: DiagnosticSeverity::Error,
+                message: "lsp duplicate".into(),
+                source: Some("rust-analyzer".into()),
+                code: Some("E0001".into()),
+            },
+            PlatformDiagnostic {
+                range: extra_range,
+                severity: DiagnosticSeverity::Warning,
+                message: "lsp extra".into(),
+                source: Some("rust-analyzer".into()),
+                code: None,
+            },
+        ];
+        cx.update(|cx| {
+            session.update(cx, |session, cx| {
+                session.apply_diagnostics(&path, &lsp, cx);
+            });
+        });
+        cx.run_until_parked();
+        let merged = cx.read(|cx| session.read(cx).diagnostics_for_path(&path));
+        assert_eq!(
+            merged.len(),
+            psi_diags.len() + 1,
+            "同范围 PSI 诊断被 LSP 覆盖且保留 LSP 额外诊断: {merged:?}"
+        );
+        assert!(
+            !merged
+                .iter()
+                .any(|diagnostic| diagnostic.range == colliding_range
+                    && diagnostic.source.as_deref() == Some("keyide.psi"))
+        );
+        assert!(merged.iter().any(|diagnostic| {
+            diagnostic.message == "lsp duplicate"
+                && diagnostic.source.as_deref() == Some("rust-analyzer")
+        }));
+        assert!(merged.iter().any(|diagnostic| {
+            diagnostic.message == "lsp extra"
+                && diagnostic.source.as_deref() == Some("rust-analyzer")
+        }));
+        cx.read(|cx| {
+            assert_eq!(session.read(cx).all_diagnostics().len(), merged.len());
+            let editor_diags = session.read(cx).tabs()[0]
+                .editor()
+                .read(cx)
+                .diagnostics()
+                .expect("编辑器诊断集");
+            assert_eq!(editor_diags.len(), merged.len());
+        });
+
+        // LSP 清空诊断后，PSI 语法诊断立即恢复可见。
+        cx.update(|cx| {
+            session.update(cx, |session, cx| {
+                session.apply_diagnostics(&path, &[], cx);
+            });
+        });
+        cx.run_until_parked();
+        let restored = cx.read(|cx| session.read(cx).diagnostics_for_path(&path));
+        assert_eq!(restored, psi_diags, "LSP 清空不应丢失 PSI 诊断");
         std::fs::remove_dir_all(&root).ok();
     }
 }

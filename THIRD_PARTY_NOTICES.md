@@ -23,6 +23,7 @@ keyide's own neutral PSI locals collector. Each file retains its SPDX header.
 
 - `tree-sitter` — MIT License.
 - `tree-sitter-rust`, `tree-sitter-c`, `tree-sitter-cpp` — MIT License.
+- `futures` — MIT/Apache-2.0 (used for LSP request/timeout racing in the language feature router).
 
 These are used by the product Tree-sitter PSI provider and syntax layer; their full
 license texts are distributed with their crates.

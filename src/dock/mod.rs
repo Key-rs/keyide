@@ -15,6 +15,7 @@ pub mod locator;
 pub mod notifications;
 pub mod panels;
 pub mod persistence;
+pub mod problems;
 pub mod run;
 pub mod skin;
 pub mod structure;

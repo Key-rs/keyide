@@ -725,7 +725,21 @@ impl LanguageRuntime {
             .entry(server_id.to_string())
             .or_insert(0);
         *generation = generation.wrapping_add(1);
-        let had_slot = self.servers.remove(server_id).is_some();
+        let removed_slot = self.servers.remove(server_id);
+        let cleared_paths: Vec<PathBuf> = removed_slot
+            .as_ref()
+            .map(|slot| slot.diagnostics.keys().cloned().collect())
+            .unwrap_or_default();
+        if !cleared_paths.is_empty() {
+            let editor = self.editor.clone();
+            editor.update(cx, |session, cx| {
+                for path in &cleared_paths {
+                    // 只清空 LSP 诊断，编辑器会保留即时 PSI 语法诊断并回退到本地基线。
+                    session.apply_diagnostics(path, &[], cx);
+                }
+            });
+        }
+        let had_slot = removed_slot.is_some();
         let Some(mut health) = self.health.get(server_id).cloned() else {
             return;
         };
@@ -939,6 +953,19 @@ impl LanguageRuntime {
                     slot.state = state.clone();
                     if !matches!(state, LanguageState::Starting) {
                         slot.readiness = None;
+                    }
+                    if matches!(state, LanguageState::Failed(_) | LanguageState::Stopped)
+                        && !slot.diagnostics.is_empty()
+                    {
+                        let cleared_paths: Vec<PathBuf> =
+                            slot.diagnostics.keys().cloned().collect();
+                        slot.diagnostics.clear();
+                        let editor = self.editor.clone();
+                        editor.update(cx, |session, cx| {
+                            for path in &cleared_paths {
+                                session.apply_diagnostics(path, &[], cx);
+                            }
+                        });
                     }
                 }
                 if let Some(health) = self.health.get_mut(server_id) {
@@ -2029,6 +2056,92 @@ mod tests {
             assert_eq!(diagnostics.len(), 1, "LSP 诊断事件应写进对应标签");
             let logs = runtime.read(cx).server_logs("rust");
             assert!(logs.iter().any(|line| line == "stderr: indexing"));
+        });
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn lsp_diagnostics_merge_with_psi_and_clear_on_server_stop(cx: &mut TestAppContext) {
+        use keyide_platform::language::{Diagnostic as PlatformDiagnostic, DiagnosticSeverity};
+
+        cx.update(crate::app::init);
+        let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
+        let root = temp_root("lsp-psi-merge");
+        let file = root.join("main.rs");
+        let source = "fn main( {\n    let x = 1;\n}\n// line four\n// line five\n// line six\n";
+        std::fs::write(&file, source).expect("写 broken Rust");
+        let app = keyide_platform::Application::new(root.join("config"));
+        let project = app.open_folder(&root).expect("打开文件夹");
+        let vfs = project.vfs().clone();
+        let window: AnyWindowHandle = cx.open_window(size(px(600.), px(400.)), |_, _| Host).into();
+        cx.update_window(window, |_, window, cx| {
+            editor.update(cx, |session, cx| {
+                session
+                    .open_file(&file, &vfs, window, cx)
+                    .expect("打开 main.rs");
+            });
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+        let psi_diagnostics = cx.read(|cx| editor.read(cx).diagnostics_for_path(&file));
+        assert!(!psi_diagnostics.is_empty(), "PSI 语法诊断应即时产生");
+        assert!(
+            psi_diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.source.as_deref() == Some("keyide.psi"))
+        );
+        let colliding_range = psi_diagnostics[0].range;
+        let lsp_diagnostic = PlatformDiagnostic {
+            range: colliding_range,
+            severity: DiagnosticSeverity::Error,
+            message: "lsp merged".into(),
+            source: Some("fake-lsp".into()),
+            code: Some("E0001".into()),
+        };
+
+        let runtime = cx.update(|cx| cx.new(|cx| LanguageRuntime::new(editor.clone(), true, cx)));
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| {
+                runtime.install_test_server("rust", Arc::new(PullServiceForLog));
+                runtime.on_event(
+                    "rust",
+                    "rust",
+                    LanguageEvent::Diagnostics {
+                        path: file.clone(),
+                        version: Some(1),
+                        diagnostics: vec![lsp_diagnostic],
+                    },
+                    cx,
+                );
+            });
+        });
+        cx.read(|cx| {
+            let merged = editor.read(cx).diagnostics_for_path(&file);
+            assert_eq!(merged.len(), psi_diagnostics.len());
+            assert!(merged.iter().any(|diagnostic| {
+                diagnostic.message == "lsp merged"
+                    && diagnostic.source.as_deref() == Some("fake-lsp")
+            }));
+            assert!(!merged.iter().any(|diagnostic| {
+                diagnostic.range == colliding_range
+                    && diagnostic.source.as_deref() == Some("keyide.psi")
+            }));
+            let editor_diags = editor.read(cx).tabs()[0]
+                .editor()
+                .read(cx)
+                .diagnostics()
+                .expect("编辑器诊断集");
+            assert_eq!(editor_diags.len(), merged.len());
+        });
+
+        // 服务器停止后清空 LSP 诊断，但 PSI 语法诊断保留可见。
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| {
+                runtime.stop_server("rust", "test stop", cx);
+            });
+        });
+        cx.read(|cx| {
+            assert_eq!(editor.read(cx).diagnostics_for_path(&file), psi_diagnostics);
         });
         std::fs::remove_dir_all(root).ok();
     }

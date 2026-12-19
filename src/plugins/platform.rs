@@ -90,7 +90,7 @@ fn debug() -> ToolWindowDescriptor {
 
 fn problems() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("problems", "问题", ToolWindowAnchor::Bottom, 2)
-        .with_hint("编译与分析诊断占位。")
+        .with_hint("合并 LSP 与 PSI 语法诊断，显示来源并支持点击跳转。")
         .with_icon(include_bytes!("../assets/icons/problems@20x20_dark.svg"))
 }
 
