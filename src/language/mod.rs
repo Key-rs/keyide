@@ -75,58 +75,9 @@ pub fn initial_snapshot(language_id: Option<&str>, text: &str) -> SyntaxSnapshot
     }
 }
 
-/// UTF-8 字节偏移 → 零基 `LineColumn`（UTF-16 码元列，供 LSP/平台位置）。
-pub fn byte_offset_to_line_column(text: &str, offset: usize) -> LineColumn {
-    let mut offset = offset.min(text.len());
-    while offset > 0 && !text.is_char_boundary(offset) {
-        offset -= 1;
-    }
-    let prefix = &text[..offset];
-    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() as u32;
-    let line_start = prefix.rfind('\n').map_or(0, |index| index + 1);
-    let character = text[line_start..offset]
-        .chars()
-        .map(|ch| ch.len_utf16() as u32)
-        .sum();
-    LineColumn::new(line, character)
-}
-
-/// 零基 `LineColumn`（UTF-16 码元列）→ UTF-8 字节偏移；越界夹到行尾/文本尾。
-pub fn line_column_to_byte_offset(text: &str, position: LineColumn) -> usize {
-    let mut line_start = 0usize;
-    for (line_index, line) in text.split_inclusive('\n').enumerate() {
-        if line_index == position.line as usize {
-            let content = line.strip_suffix('\n').unwrap_or(line);
-            let mut utf16 = 0u32;
-            for (byte_index, ch) in content.char_indices() {
-                if utf16 >= position.character {
-                    return line_start + byte_index;
-                }
-                utf16 += ch.len_utf16() as u32;
-            }
-            return line_start + content.len();
-        }
-        line_start += line.len();
-    }
-    text.len()
-}
-
-/// 把 UTF-16 码元列换算成 gpui 诊断用的 Unicode 标量列（gpui `RopeExt::position_to_offset` 口径）。
-pub fn line_column_to_char_column(text: &str, position: LineColumn) -> u32 {
-    let Some(line) = text.split('\n').nth(position.line as usize) else {
-        return 0;
-    };
-    let mut utf16 = 0u32;
-    let mut chars = 0u32;
-    for ch in line.chars() {
-        if utf16 >= position.character {
-            break;
-        }
-        utf16 += ch.len_utf16() as u32;
-        chars += 1;
-    }
-    chars
-}
+pub use keyide_platform::language::{
+    byte_offset_to_line_column, line_column_to_byte_offset, line_column_to_char_column,
+};
 
 #[cfg(test)]
 mod tests {

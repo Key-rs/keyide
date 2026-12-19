@@ -2,11 +2,14 @@
 
 pub mod composite;
 pub mod descriptor;
+pub mod edits;
 pub mod lsp;
 pub mod psi;
 pub mod registry;
 pub mod restart;
+pub mod router;
 pub mod syntax;
+pub mod text;
 pub mod types;
 
 pub use composite::{CompositeLanguageService, merge_language_services};
@@ -14,6 +17,7 @@ pub use descriptor::{
     LanguageDescriptor, LanguageServerConfig, LanguageServerOverride, LanguageServerSettings,
     merge_language_server_overrides,
 };
+pub use edits::apply_text_edits;
 pub use lsp::{LspClient, LspLanguageService, LspServer, file_uri_to_path, path_to_file_uri};
 pub use psi::{
     MAX_PSI_INJECTIONS, PsiByteRange, PsiContribution, PsiDiagnostic, PsiDocument, PsiElementRef,
@@ -27,9 +31,16 @@ pub use psi::{
 };
 pub use registry::{LANGUAGE_EP, LanguageRegistry};
 pub use restart::RestartPolicy;
+pub use router::{
+    DEFAULT_LSP_FEATURE_TIMEOUT, FeatureSource, LanguageFeature, LanguageFeatureRouter,
+    PSI_DIAGNOSTIC_SOURCE, RouteMeta, Routed, RoutedLocation,
+};
 pub use syntax::{
     FoldRange, SyntaxEngine, SyntaxError, SyntaxLanguage, SyntaxRegistry, SyntaxSnapshot,
     SyntaxSpan,
+};
+pub use text::{
+    byte_offset_to_line_column, line_column_to_byte_offset, line_column_to_char_column,
 };
 pub use types::{
     CodeAction, CompletionContext, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity,
