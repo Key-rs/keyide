@@ -226,7 +226,10 @@ fn saving_a_dirty_document_refreshes_git_status_and_selected_diff(cx: &mut TestA
     let window: AnyWindowHandle = window.into();
     cx.update_window(window, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("editor session");
-        let vfs = crate::kernel::project(cx).expect("project").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("project")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session
                 .open_file(&readme, &vfs, window, cx)
@@ -835,7 +838,11 @@ fn revert_change_restores_single_hunk_preserves_crlf_and_refreshes(cx: &mut Test
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("init project");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("project").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("project")
+            .clone()
+    });
     let document = project.documents().open(&readme).expect("打开 README 文档");
     assert_eq!(document.borrow().text(), modified.replace("\r\n", "\n"));
     let vcs = cx.update(|cx| crate::workspace_session::vcs(cx).expect("VcsRuntime"));

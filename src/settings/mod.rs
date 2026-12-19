@@ -30,6 +30,7 @@ pub fn generic_catalog(application: Option<&Application>) -> keyide_ui::settings
 }
 
 /// 搜索设置分类树（标题/关键词/描述/路径），空查询不返回结果。
+#[allow(dead_code)]
 pub fn search(
     application: Option<&Application>,
     query: &str,

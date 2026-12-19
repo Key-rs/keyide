@@ -79,7 +79,7 @@ mod tests {
         cx.update(|cx| {
             crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配");
         });
-        let app = cx.update(|cx| crate::kernel::application(cx).unwrap().clone());
+        let app = cx.update(|cx| keyide_ui::host::current_application(cx).expect("应用"));
         cx.read(|cx| {
             assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Dark");
             assert_eq!(cx.theme().mode, ThemeMode::Dark);
@@ -248,7 +248,7 @@ mod tests {
             crate::app::init_with_folder_in(cx, &root, config.clone(), &[&AppearancePlugin])
                 .expect("装配");
         });
-        let app = cx.update(|cx| crate::kernel::application(cx).unwrap().clone());
+        let app = cx.update(|cx| keyide_ui::host::current_application(cx).expect("应用"));
         cx.read(|cx| {
             assert_eq!(
                 crate::i18n::tr(cx, "settings.appearance.title").as_ref(),

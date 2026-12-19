@@ -7,9 +7,7 @@ mod chrome;
 mod console_services;
 mod debug;
 mod debug_actions;
-mod debug_log;
 mod debug_panel_service;
-mod dialogs;
 mod diff;
 mod dock;
 mod editor_actions;
@@ -20,7 +18,6 @@ mod file_tree;
 mod host;
 mod i18n;
 mod index_runtime;
-mod kernel;
 mod language;
 mod language_pack;
 mod local_history;
@@ -66,7 +63,6 @@ mod theme;
 mod tree_panel_service;
 mod vcs;
 mod vcs_actions;
-mod window_sessions;
 mod workspace;
 mod workspace_actions;
 mod workspace_policy;
@@ -76,7 +72,7 @@ mod workspace_session;
 use gpui_kit::application;
 
 fn main() {
-    debug_log::startup();
+    keyide_platform::debug_log::startup();
     // 首个 CLI 参数作为初始文件夹；不传时由 app::launch 依次回退 env / 上次文件夹 / 当前目录。
     let cli_folder = std::env::args_os().nth(1).map(std::path::PathBuf::from);
     // 竖条图标不再走组件的 Lucide 资产目录：它们是从 IDEA 安装包逐字节提取的 SVG，

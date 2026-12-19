@@ -6,10 +6,12 @@
 pub mod balloon;
 pub mod center;
 pub mod group_manager;
+pub mod toast;
 
 pub use balloon::{BalloonNotification, severity_tone};
 pub use center::{NotificationCenter, NotificationGroupSection};
 pub use group_manager::{NotificationGroupRegistry, apply_application_groups};
+pub use toast::{info, push_request, warning, warning_with_dedupe};
 
 use gpui_kit::{Context, Task};
 use keyide_platform::notifications::{

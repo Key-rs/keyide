@@ -1,8 +1,19 @@
 //! GPUI 运行时适配（PLG-0）：把 GPUI 后台/前台/专用线程执行器包装为平台中性 `Runtime`。
 
+pub mod build;
+pub mod debug;
+pub mod extension_host;
+pub mod file_tree;
 pub mod index;
+pub mod language;
+pub mod project_import;
 pub mod run;
 pub mod task_status;
+pub mod test_runtime;
+pub mod vcs;
+pub mod window;
+pub mod window_sessions;
+pub mod workspace;
 
 use gpui_kit::{App, AsyncApp, BackgroundExecutor, ForegroundExecutor};
 use keyide_platform::runtime::{

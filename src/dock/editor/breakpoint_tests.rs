@@ -31,7 +31,12 @@ fn gutter_breakpoint_marks_follow_breakpoints_tabs_and_removal(cx: &mut TestAppC
     cx.run_until_parked();
     let session = cx.update(|cx| crate::workspace_session::editor(cx).expect("EditorSession"));
     let debug = cx.update(|cx| crate::workspace_session::debug(cx).expect("DebugRuntime"));
-    let vfs = cx.update(|cx| crate::kernel::project(cx).expect("工程").vfs().clone());
+    let vfs = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .vfs()
+            .clone()
+    });
     // 断点在打开文件前已存在：打开文件触发活动标签变化后应自动同步标记。
     cx.update(|cx| {
         debug.update(cx, |debug, cx| {

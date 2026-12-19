@@ -5,7 +5,11 @@ use keyide_ui::runtime::TaskServiceGpuiExt as _;
 #[gpui_kit::test]
 fn task_events_update_runtime_snapshot_and_cancel_reaches_project_tasks(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let runtime = cx.update(|cx| crate::workspace_session::task_status(cx).expect("任务状态中心"));
     let handle = cx.update(|cx| {
         project

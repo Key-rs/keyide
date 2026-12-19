@@ -15,11 +15,11 @@ pub fn open(scope: LocalHistoryScope, window: &mut Window, cx: &mut App) {
             (Some(runtime.project()), Some(runtime.session.vcs.clone()))
         }
         None => (
-            crate::kernel::project(cx).cloned(),
+            crate::workspace_runtime::active_project(cx),
             crate::workspace_session::vcs(cx),
         ),
     };
-    let dialog_service = crate::kernel::application(cx)
+    let dialog_service = keyide_ui::host::current_application(cx)
         .map(|application| (*application.dialogs()).clone())
         .unwrap_or_default();
     let refresh_vcs: Option<RefreshVcsFn> = vcs.map(|vcs| {
@@ -36,7 +36,7 @@ pub fn open(scope: LocalHistoryScope, window: &mut Window, cx: &mut App) {
             project,
             refresh_vcs,
             dialog_service,
-            outcome_handler: Some(Rc::new(crate::dialogs::handle_outcome)),
+            outcome_handler: Some(Rc::new(keyide_ui::dialogs::handle_outcome)),
         },
     );
 }

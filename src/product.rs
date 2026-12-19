@@ -474,9 +474,9 @@ mod tests {
             );
             // minimal 组合不加载 IDEA/CMake/Git/platform 静态插件，因此不出现 GDB/CMake/VCS/命令测试
             // 等 IDEA 专属能力；核心语言包、设置页、编辑器、文件树与通知仍由共享核心提供。
-            let application = crate::kernel::application(cx).expect("Application");
+            let application = keyide_ui::host::current_application(cx).expect("Application");
             assert!(
-                keyide_platform::debugger::adapters(application).is_empty(),
+                keyide_platform::debugger::adapters(&application).is_empty(),
                 "minimal 不应贡献平台默认 GDB 适配器"
             );
             assert!(

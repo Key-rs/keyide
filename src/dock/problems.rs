@@ -40,7 +40,10 @@ mod tests {
         let session = cx
             .update_window(handle, |_, window, cx| {
                 let session = crate::workspace_session::editor(cx).expect("编辑器会话");
-                let vfs = crate::kernel::project(cx).expect("工程").vfs().clone();
+                let vfs = crate::workspace_runtime::active_project(cx)
+                    .expect("工程")
+                    .vfs()
+                    .clone();
                 session.update(cx, |session, cx| {
                     session
                         .open_file(&file, &vfs, window, cx)

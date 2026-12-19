@@ -549,9 +549,7 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "console_services.rs",
     "debug",
     "debug_actions.rs",
-    "debug_log.rs",
     "debug_panel_service.rs",
-    "dialogs.rs",
     "diff",
     "diff.rs",
     "dock",
@@ -565,7 +563,6 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "i18n.rs",
     "index_runtime",
     "index_runtime.rs",
-    "kernel.rs",
     "language",
     "language_pack.rs",
     "local_history",
@@ -607,7 +604,6 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "vcs",
     "vcs.rs",
     "vcs_actions.rs",
-    "window_sessions.rs",
     "workspace",
     "workspace.rs",
     "workspace_actions.rs",
@@ -631,9 +627,18 @@ const MIGRATED_THIN_ROOT_FILES: &[&str] = &[
     "dock/panels.rs",
     "dock/editor.rs",
     "dock/editor_popups.rs",
+    "build_runtime.rs",
+    "debug/mod.rs",
+    "diff.rs",
     "editor_session.rs",
+    "extension_host_runtime.rs",
+    "file_tree.rs",
     "index_runtime.rs",
+    "language/runtime.rs",
+    "notifications.rs",
+    "project_import.rs",
     "run.rs",
+    "search_everywhere.rs",
     "task_status.rs",
     "workspace.rs",
     "action/carrier.rs",
@@ -714,6 +719,53 @@ fn root_crate_source_stays_within_transitional_whitelist() {
     assert!(
         failures.is_empty(),
         "根包薄出口边界违规:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// F-8.2 显式窗口运行时收敛门禁：根包不得恢复旧的单窗口兼容镜像/全局
+/// （`current_runtime`/`current_handle`/`install_compat`/`WorkspaceHandle.tool_layout`），
+/// 也不得重新引入已迁出的内核/窗口会话模块文件。
+#[test]
+fn root_crate_has_no_legacy_window_compat_mirror() {
+    let root_src = workspace_root().join("src");
+    for removed in [
+        "kernel.rs",
+        "window_sessions.rs",
+        "debug_log.rs",
+        "dialogs.rs",
+    ] {
+        assert!(
+            !root_src.join(removed).exists(),
+            "已迁出的根包文件 src/{removed} 不得回流（实现应位于 keyide-ui/keyide-platform）"
+        );
+    }
+    let mut files = Vec::new();
+    collect_root_source_files(&root_src, &mut files);
+    let mut failures = Vec::new();
+    for file in files {
+        let relative = file
+            .strip_prefix(&root_src)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let source = fs::read_to_string(&file).expect("读取根包源码");
+        let code = production_code(&source);
+        for token in [
+            "current_runtime",
+            "current_handle",
+            "install_compat",
+            "with_window_compat",
+            ".tool_layout",
+        ] {
+            if code.contains(token) {
+                failures.push(format!("src/{relative}: 出现旧窗口兼容镜像 `{token}`"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "F-8.2 显式窗口运行时收敛违规:\n{}",
         failures.join("\n")
     );
 }

@@ -33,13 +33,13 @@ impl Render for Harness {
 }
 
 fn dialog_runtime(cx: &mut gpui_kit::App) -> Entity<DialogRuntime> {
-    let dialog_service = crate::kernel::application(cx)
+    let dialog_service = keyide_ui::host::current_application(cx)
         .map(|application| (*application.dialogs()).clone())
         .unwrap_or_default();
     cx.new(|cx| {
         DialogRuntime::new(
             dialog_service,
-            Some(std::rc::Rc::new(crate::dialogs::handle_outcome)),
+            Some(std::rc::Rc::new(keyide_ui::dialogs::handle_outcome)),
             cx,
         )
     })

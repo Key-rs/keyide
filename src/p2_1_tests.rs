@@ -36,7 +36,11 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
     cx.simulate_window_resize(handle, size(px(1111.), px(777.)));
     cx.run_until_parked();
 
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
     let sessions = application.window_sessions();
     let saved = sessions.active_session().expect("应记录活动窗口会话");
     assert_eq!(saved.project_root.as_deref(), Some(root_a.as_path()));
@@ -51,7 +55,7 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
         .advance_clock(std::time::Duration::from_millis(700));
     cx.run_until_parked();
     let state_dir = cx.update(|cx| {
-        crate::kernel::project(cx)
+        crate::workspace_runtime::active_project(cx)
             .expect("工程")
             .state_dir()
             .to_path_buf()
@@ -80,7 +84,11 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
         crate::app::launch_in(cx, None, None, config.clone(), &[]);
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     assert_eq!(
         project.root().map(std::path::Path::to_path_buf),
         Some(root_a.clone()),
@@ -105,8 +113,11 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
     .expect("渲染恢复窗口");
     cx.run_until_parked();
 
-    let restored_application =
-        cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let restored_application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
     let restored = restored_application.window_sessions();
     assert_eq!(restored.window_count(), 1);
     let restored_session = restored.active_session().expect("恢复后的活动窗口");

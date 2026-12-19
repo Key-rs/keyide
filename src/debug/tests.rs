@@ -3,41 +3,9 @@
 use super::*;
 use gpui_kit::{AppContext as _, TestAppContext};
 use keyide_platform::Application;
-use keyide_platform::debugger::{
-    DebugAdapterConfig, DebugAdapterDescriptor, DebugAttachConfig, Scope, StackFrame, Variable,
-};
-use keyide_platform::execution::{OutputStream, RunConfiguration};
-
-impl DebugRuntime {
-    pub(crate) fn test_set_stopped(&mut self, cx: &mut Context<Self>) {
-        self.config_name = Some("调试 demo".into());
-        self.status = DebugStatus::Stopped {
-            config_name: "调试 demo".into(),
-            reason: "breakpoint".into(),
-            thread_id: Some(1),
-        };
-        self.frames = vec![StackFrame {
-            id: 11,
-            name: "add".into(),
-            path: Some(std::path::PathBuf::from("demo.py")),
-            line: 3,
-            column: 1,
-        }];
-        self.scopes = vec![Scope {
-            name: "Locals".into(),
-            variables_reference: 100,
-            expensive: false,
-        }];
-        self.variables = vec![Variable {
-            name: "total".into(),
-            value: "5".into(),
-            type_name: Some("int".into()),
-            variables_reference: 0,
-        }];
-        self.output.push_line(OutputStream::Stdout, "hello debug\n");
-        cx.notify();
-    }
-}
+use keyide_platform::debugger::{DebugAdapterConfig, DebugAdapterDescriptor, DebugAttachConfig};
+use keyide_platform::execution::RunConfiguration;
+use std::path::PathBuf;
 
 fn temp_root(tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("keyide-debug-{}-{tag}", std::process::id()));
@@ -209,7 +177,11 @@ fn plugin_debug_adapters_are_visible_to_debug_runtime(cx: &mut TestAppContext) {
         crate::app::init_with_folder_in(cx, &root, config_dir, &[&AdapterPlugin]).expect("初始化");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let runtime = cx.update(|cx| cx.new(DebugRuntime::new));
     cx.update(|cx| {
         runtime.update(cx, |runtime, cx| {

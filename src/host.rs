@@ -38,11 +38,11 @@ impl RootUiHost {
 
 impl UiHost for RootUiHost {
     fn application(&self, cx: &App) -> Option<Application> {
-        crate::kernel::application(cx).cloned()
+        keyide_ui::host::current_application(cx)
     }
 
     fn project(&self, cx: &App) -> Option<Project> {
-        crate::kernel::project(cx).cloned()
+        crate::workspace_runtime::active_project(cx)
     }
 
     fn window_host(&self, cx: &App, window: AnyWindowHandle) -> Option<Rc<dyn WindowHost>> {
@@ -50,15 +50,15 @@ impl UiHost for RootUiHost {
     }
 
     fn log_error(&self, message: &str) {
-        crate::debug_log::error(message);
+        keyide_platform::debug_log::error(message);
     }
 
     fn log_warn(&self, message: &str) {
-        crate::debug_log::warn(message);
+        keyide_platform::debug_log::warn(message);
     }
 
     fn debug_enabled(&self) -> bool {
-        crate::debug_log::enabled()
+        keyide_platform::debug_log::enabled()
     }
 }
 
@@ -187,7 +187,7 @@ struct RootEditorHost;
 
 impl keyide_ui::editor::session::EditorHost for RootEditorHost {
     fn initial_project(&self, cx: &App) -> Option<Project> {
-        crate::kernel::project(cx).cloned()
+        crate::workspace_runtime::active_project(cx)
     }
 
     fn activate_language(&self, cx: &mut App, language_id: &str) {
@@ -201,9 +201,9 @@ impl keyide_ui::editor::session::EditorHost for RootEditorHost {
         descriptor: &keyide_platform::language::LanguageDescriptor,
     ) -> Result<Option<std::sync::Arc<dyn keyide_platform::language::LanguageService>>, String>
     {
-        let runtime = crate::workspace_runtime::runtime_for_handle(window.window_handle(), cx)
-            .or_else(|| crate::workspace_runtime::current_runtime(cx));
-        let Some(runtime) = runtime else {
+        let Some(runtime) =
+            crate::workspace_runtime::runtime_for_handle(window.window_handle(), cx)
+        else {
             return Ok(None);
         };
         let language = runtime.read(cx).session.language.clone();
@@ -251,9 +251,9 @@ impl keyide_ui::editor::session::EditorHost for RootEditorHost {
 
     fn log_warn(&self, message: &str, fields: &[(&str, &str)]) {
         if fields.is_empty() {
-            crate::debug_log::warn(message.to_string());
+            keyide_platform::debug_log::warn(message.to_string());
         } else {
-            crate::debug_log::warn_with_fields(
+            keyide_platform::debug_log::warn_with_fields(
                 message.to_string(),
                 fields
                     .iter()
@@ -263,7 +263,7 @@ impl keyide_ui::editor::session::EditorHost for RootEditorHost {
     }
 
     fn log_error(&self, message: &str) {
-        crate::debug_log::error(message.to_string());
+        keyide_platform::debug_log::error(message.to_string());
     }
 }
 
@@ -415,7 +415,7 @@ impl RootSettingsHost {
 
 impl SettingsHost for RootSettingsHost {
     fn log_warn(&self, message: &str) {
-        crate::debug_log::warn(message);
+        keyide_platform::debug_log::warn(message);
     }
 
     fn language_server_templates(&self, cx: &App) -> Vec<LanguageServerTemplateInfo> {
@@ -480,7 +480,7 @@ impl SettingsHost for RootSettingsHost {
         if let Some(run) = run_entity {
             run.update(cx, |run, cx| {
                 if let Err(message) = run.reload_settings(project, cx) {
-                    crate::debug_log::warn(format!("重新加载运行配置失败: {message}"));
+                    keyide_platform::debug_log::warn(format!("重新加载运行配置失败: {message}"));
                 }
             });
         }
@@ -558,7 +558,7 @@ impl RootActionHost {
     ) -> Option<gpui_kit::Entity<crate::workspace_runtime::WorkspaceRuntime>> {
         match window {
             Some(window) => crate::workspace_runtime::runtime_for_handle(window, cx),
-            None => crate::workspace_runtime::current_runtime(cx),
+            None => crate::workspace_runtime::active_runtime(cx),
         }
     }
 }
@@ -567,13 +567,13 @@ impl ActionHost for RootActionHost {
     fn application(&self, cx: &App, window: Option<AnyWindowHandle>) -> Option<Application> {
         Self::runtime(cx, window)
             .map(|runtime| runtime.read(cx).application())
-            .or_else(|| crate::kernel::application(cx).cloned())
+            .or_else(|| keyide_ui::host::current_application(cx))
     }
 
     fn project(&self, cx: &App, window: Option<AnyWindowHandle>) -> Option<Project> {
         Self::runtime(cx, window)
             .map(|runtime| runtime.read(cx).project())
-            .or_else(|| crate::kernel::project(cx).cloned())
+            .or_else(|| crate::workspace_runtime::active_project(cx))
     }
 
     fn context_data(&self, cx: &App, window: Option<AnyWindowHandle>, key: &str) -> Option<String> {
@@ -629,7 +629,7 @@ impl ActionHost for RootActionHost {
     }
 
     fn log_error(&self, message: &str) {
-        crate::debug_log::error(message);
+        keyide_platform::debug_log::error(message);
     }
 
     fn open_settings(
@@ -754,13 +754,34 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
         let runtime = crate::workspace_runtime::acquire_runtime_for_window(cx, window);
         let window_handle = window.window_handle();
         crate::workspace_runtime::register_window(cx, window_handle, &runtime);
-        let binding = crate::window_sessions::attach_window(window, &runtime, cx);
+        let (application, project, restored, handle) = {
+            let runtime = runtime.read(cx);
+            (
+                runtime.application(),
+                runtime.project(),
+                runtime.restored_session.clone(),
+                runtime.handle.clone(),
+            )
+        };
+        let binding = keyide_ui::runtime::window_sessions::attach_window(
+            &application,
+            window,
+            &handle,
+            &project,
+            restored,
+        );
         keyide_ui::workbench::ide_frame::FrameWindowInit {
             window_session_id: binding.as_ref().map(|binding| binding.window_id),
             restored_size: binding
                 .as_ref()
                 .and_then(|binding| binding.restored_geometry.as_ref())
-                .and_then(crate::window_sessions::restored_size),
+                .and_then(|geometry| {
+                    keyide_ui::runtime::window_sessions::restored_size(
+                        geometry,
+                        crate::app::MIN_WIDTH,
+                        crate::app::MIN_HEIGHT,
+                    )
+                }),
         }
     }
 
@@ -835,9 +856,9 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
         };
         let application = Self::runtime(cx, host_window)
             .map(|runtime| runtime.read(cx).application())
-            .or_else(|| crate::kernel::application(cx).cloned());
+            .or_else(|| keyide_ui::host::current_application(cx));
         if let Some(application) = application {
-            crate::window_sessions::update_geometry(&application, window_id, window);
+            keyide_ui::runtime::window_sessions::update_geometry(&application, window_id, window);
         }
     }
 
@@ -856,10 +877,12 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
     fn before_quit(&self, cx: &mut App, host_window: keyide_platform::ui::host::HostWindowId) {
         let application = Self::runtime(cx, host_window)
             .map(|runtime| runtime.read(cx).application())
-            .or_else(|| crate::kernel::application(cx).cloned());
+            .or_else(|| keyide_ui::host::current_application(cx));
         crate::extension_host_runtime::shutdown_all(cx);
-        if let Some(application) = application {
-            crate::window_sessions::persist(&application);
+        if let Some(application) = application
+            && let Err(error) = keyide_ui::runtime::window_sessions::try_persist(&application)
+        {
+            keyide_platform::debug_log::error(format!("保存窗口会话失败: {error}"));
         }
     }
 
@@ -873,7 +896,7 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
     }
 
     fn log_error(&self, message: &str) {
-        crate::debug_log::error(message);
+        keyide_platform::debug_log::error(message);
     }
 
     fn dialog_runtime(
@@ -887,7 +910,7 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
         cx.new(|cx| {
             keyide_ui::dialogs::DialogRuntime::new(
                 service,
-                Some(Rc::new(crate::dialogs::handle_outcome)),
+                Some(Rc::new(keyide_ui::dialogs::handle_outcome)),
                 cx,
             )
         })
@@ -924,13 +947,10 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
         runtime.update(cx, |runtime, cx| {
             runtime.bind_project(Some(root.clone()), project.clone(), cx);
         });
-        if crate::workspace_runtime::is_primary(cx, &runtime) {
-            crate::workspace_runtime::install_compat(cx, &runtime);
-        }
         if let Some(old_project) = old_project.as_ref() {
             crate::workspace_runtime::dispose_project_if_unused(cx, old_project, &runtime);
         }
-        crate::window_sessions::rebind_project(
+        keyide_ui::runtime::window_sessions::rebind_project(
             frame.window_session_id(),
             &application,
             &project,

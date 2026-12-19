@@ -7,10 +7,12 @@
 
 pub mod messages;
 pub mod panel;
+pub mod pending;
 pub mod wrapper;
 
 pub use messages::{AlertSpec, Messages};
 pub use panel::DialogPanel;
+pub use pending::{handle_outcome, install, open_confirm};
 pub use wrapper::{DialogResult, DialogWrapper, DialogWrapperPeer};
 
 use std::rc::Rc;

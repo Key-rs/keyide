@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 /// 测试解析活动运行时的显式停靠布局窗口 id。
 pub(super) fn layout_window_id(cx: &gpui_kit::App) -> keyide_platform::ui::host::HostWindowId {
-    crate::workspace_runtime::current_runtime(cx)
+    crate::workspace_runtime::active_runtime(cx)
         .map(|runtime| crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle))
         .expect("测试需要已装配的窗口运行时")
 }
@@ -106,7 +106,11 @@ fn project_session_restores_layout_state_tabs_recent_files_and_selection(cx: &mu
     };
 
     let (handle, view) = open_workspace(cx);
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     assert_eq!(
         cx.update(|cx| view.read(cx).state_dir(cx)),
         project.state_dir().to_path_buf(),
@@ -166,7 +170,11 @@ fn switching_folder_rebinds_window_session_and_keeps_project_state_dirs_isolated
     let root_b = base.join("other-project");
     std::fs::create_dir_all(&root_b).expect("建第二个工程");
     std::fs::write(root_b.join("README.md"), "# other\n").expect("写第二个工程文件");
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
     let sessions = application.window_sessions();
     let before = sessions.active_session().expect("初始窗口会话");
     assert_eq!(before.project_root.as_deref(), Some(root_a.as_path()));
@@ -188,7 +196,11 @@ fn switching_folder_rebinds_window_session_and_keeps_project_state_dirs_isolated
     .expect("切换工程 B");
     cx.run_until_parked();
 
-    let project_b = cx.update(|cx| crate::kernel::project(cx).expect("工程 B").clone());
+    let project_b = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程 B")
+            .clone()
+    });
     assert_eq!(
         project_b.root().map(std::path::Path::to_path_buf),
         Some(root_b.clone())
@@ -452,7 +464,7 @@ fn build_action_without_external_system_reports_notification(cx: &mut TestAppCon
     })
     .unwrap();
     cx.read(|cx| {
-        let notifications = crate::kernel::application(cx)
+        let notifications = keyide_ui::host::current_application(cx)
             .expect("应用")
             .notifications();
         assert!(
@@ -637,7 +649,12 @@ fn editor_lsp_actions_dispatch_through_workspace(cx: &mut TestAppContext) {
     let file = root.join("main.rs");
     let text = "fn add(left: i32, right: i32) -> i32 { left + right }\nfn main() { add(1, 2); }\n";
     std::fs::write(&file, text).expect("写 main.rs");
-    let vfs = cx.update(|cx| crate::kernel::project(cx).expect("工程").vfs().clone());
+    let vfs = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .vfs()
+            .clone()
+    });
     let session = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
     let signature_calls = Arc::new(AtomicUsize::new(0));
     let highlight_calls = Arc::new(AtomicUsize::new(0));

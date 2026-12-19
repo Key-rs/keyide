@@ -7,7 +7,11 @@ use keyide_platform::notifications::{
 #[gpui_kit::test]
 fn panel_renders_groups_actions_mute_and_clear(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
     let notice = application
         .notifications()
         .publish(

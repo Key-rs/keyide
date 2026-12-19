@@ -15,7 +15,11 @@ fn selected_target_is_marked_and_clickable_target_rows_expose_ids(cx: &mut TestA
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     project.model().replace(ProjectModelSnapshot {
         modules: vec![Module::new(
             "app",

@@ -57,16 +57,53 @@ pub fn host_services(cx: &App) -> Option<Rc<dyn UiHost>> {
         .and_then(|state| state.0.clone())
 }
 
+struct ApplicationState(Option<Application>);
+
+impl Global for ApplicationState {}
+
+/// 安装当前 `Application`（组合根 bootstrap 阶段调用；应用级服务跨窗口共享）。
+pub fn install_application(cx: &mut App, application: Application) {
+    cx.set_global(ApplicationState(Some(application)));
+}
+
+/// 当前 `Application` 服务句柄；未安装时返回 `None`。
+pub fn current_application(cx: &App) -> Option<Application> {
+    cx.try_global::<ApplicationState>()
+        .and_then(|state| state.0.clone())
+}
+
 pub fn host_application(cx: &App) -> Option<Application> {
-    host_services(cx)?.application(cx)
+    host_services(cx)
+        .and_then(|host| host.application(cx))
+        .or_else(|| current_application(cx))
 }
 
 pub fn host_project(cx: &App) -> Option<Project> {
-    host_services(cx)?.project(cx)
+    host_services(cx).and_then(|host| host.project(cx))
 }
 
 pub fn host_window(cx: &App, window: AnyWindowHandle) -> Option<Rc<dyn WindowHost>> {
     host_services(cx)?.window_host(cx, window)
+}
+
+/// 记录告警：优先走已安装宿主，缺失宿主时退回当前 `Application` 日志服务。
+pub fn log_warn(cx: &App, message: impl Into<String>) {
+    let message = message.into();
+    if let Some(host) = host_services(cx) {
+        host.log_warn(&message);
+    } else if let Some(application) = current_application(cx) {
+        let _ = application.logs().warn("ui", message);
+    }
+}
+
+/// 记录错误：优先走已安装宿主，缺失宿主时退回当前 `Application` 日志服务。
+pub fn log_error(cx: &App, message: impl Into<String>) {
+    let message = message.into();
+    if let Some(host) = host_services(cx) {
+        host.log_error(&message);
+    } else if let Some(application) = current_application(cx) {
+        let _ = application.logs().error("ui", message);
+    }
 }
 
 /// 当前窗口的宿主标识；无宿主/未解析窗口时返回 `None`。

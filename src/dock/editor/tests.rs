@@ -80,7 +80,10 @@ fn the_empty_editor_shows_the_six_centered_shortcut_hints(cx: &mut TestAppContex
     let (root, file) = temp_file("empty-hint-hidden", "main.rs", "fn main() {}\n");
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session
                 .open_file(&file, &vfs, window, cx)
@@ -102,7 +105,7 @@ fn a_single_tab_lands_on_the_measured_chip_geometry(cx: &mut TestAppContext) {
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("WorkspaceSession 应已装配");
-        let project = crate::kernel::project(cx).expect("内核应已装配");
+        let project = crate::workspace_runtime::active_project(cx).expect("内核应已装配");
         let vfs = project.vfs().clone();
         session.update(cx, |session, cx| {
             session
@@ -147,7 +150,10 @@ fn multiple_tabs_sit_side_by_side_with_the_token_gap(cx: &mut TestAppContext) {
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session.open_file(&a, &vfs, window, cx).expect("打开 a");
             session.open_file(&b, &vfs, window, cx).expect("打开 b");
@@ -170,7 +176,10 @@ fn the_gutter_separator_marks_the_token_column(cx: &mut TestAppContext) {
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session
                 .open_file(&file, &vfs, window, cx)
@@ -194,7 +203,10 @@ fn the_editor_line_pitch_comes_from_the_token(cx: &mut TestAppContext) {
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session
                 .open_file(&file, &vfs, window, cx)
@@ -223,7 +235,10 @@ fn editing_a_tab_marks_it_dirty_without_losing_the_document(cx: &mut TestAppCont
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session
                 .open_file(&file, &vfs, window, cx)
@@ -255,7 +270,10 @@ fn clicking_close_on_a_clean_tab_closes_it(cx: &mut TestAppContext) {
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session
                 .open_file(&file, &vfs, window, cx)
@@ -374,7 +392,10 @@ fn parameter_info_popup_renders_idea_style_tokens_and_escape_closes(cx: &mut Tes
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session
                 .open_file(&file, &vfs, window, cx)
@@ -499,7 +520,10 @@ fn rename_popup_applies_via_button_and_escape_cancels(cx: &mut TestAppContext) {
     let handle = open(cx, &[PanelName("editor")]);
     cx.update_window(handle, |_, window, cx| {
         let session = crate::workspace_session::editor(cx).expect("会话");
-        let vfs = crate::kernel::project(cx).expect("项目").vfs().clone();
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
         session.update(cx, |session, cx| {
             session
                 .open_file(&file, &vfs, window, cx)

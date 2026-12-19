@@ -60,7 +60,7 @@ mod ui_adapter_tests {
     fn product_theme_metadata_is_contributed_to_extension_point(cx: &mut TestAppContext) {
         cx.update(crate::app::init);
         cx.read(|cx| {
-            let application = crate::kernel::application(cx).expect("应用");
+            let application = keyide_ui::host::current_application(cx).expect("应用");
             let entries = application
                 .extensions()
                 .items(&keyide_platform::ui::theme::THEME_TOKEN_METADATA_EP);

@@ -558,7 +558,9 @@ fn plugin_actions_reach_toolbar_context_menu_and_toolwindow_menu(cx: &mut TestAp
         .into();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
-        let project = crate::kernel::project(cx).expect("工程").clone();
+        let project = crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone();
         let vfs = project.vfs().clone();
         let editor = crate::workspace_session::editor(cx).expect("编辑器会话");
         editor

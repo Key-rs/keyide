@@ -241,7 +241,10 @@ pub fn launch_in(
                 }
             }
             Err(err) => {
-                crate::debug_log::error(format!("无法打开文件夹 {}：{err}", path.display()));
+                keyide_platform::debug_log::error(format!(
+                    "无法打开文件夹 {}：{err}",
+                    path.display()
+                ));
             }
         }
     }
@@ -256,7 +259,10 @@ pub fn launch_in(
             match application.open_folder(&root) {
                 Ok(project) => restored.push((session.clone(), project, root)),
                 Err(err) => {
-                    crate::debug_log::error(format!("无法恢复窗口工程 {}：{err}", root.display()));
+                    keyide_platform::debug_log::error(format!(
+                        "无法恢复窗口工程 {}：{err}",
+                        root.display()
+                    ));
                 }
             }
         }
@@ -295,11 +301,12 @@ pub fn launch_in(
         let last_folder = match crate::settings_schema::load_last_folder(&application) {
             Ok(value) => value,
             Err(err) => {
-                crate::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
+                keyide_platform::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
                 None
             }
         };
-        let session_root = crate::window_sessions::saved_active_project_root(&application);
+        let session_root =
+            keyide_ui::runtime::window_sessions::saved_active_project_root(&application);
         let cwd = std::env::current_dir().ok();
         let candidates = startup_candidates(cli_folder, env_folder, session_root, last_folder, cwd);
         let mut opened = None;
@@ -310,7 +317,7 @@ pub fn launch_in(
                     break;
                 }
                 Err(err) => {
-                    crate::debug_log::error(format!(
+                    keyide_platform::debug_log::error(format!(
                         "无法打开文件夹 {}：{err}",
                         candidate.display()
                     ));
@@ -379,7 +386,7 @@ fn startup_candidates(
 /// 把上次打开的文件夹写进应用设置（schema key `workspace.last-folder`）。
 pub(crate) fn remember_last_folder(application: &Application, root: &Path) {
     if let Err(err) = crate::settings_schema::save_last_folder(application, root) {
-        crate::debug_log::error(format!("保存上次文件夹失败: {err}"));
+        keyide_platform::debug_log::error(format!("保存上次文件夹失败: {err}"));
     }
 }
 
@@ -404,16 +411,16 @@ fn bootstrap_for(
     // 核心编辑区、命令面板、设置页、动作/键位与通知仍是产品核心共享能力。
     crate::product::install(cx, profile);
     crate::host::install(cx);
-    crate::dialogs::install(cx);
+    keyide_ui::dialogs::install(cx);
     let application = Application::with_runtime(config_dir, keyide_ui::runtime::runtime(cx));
-    crate::debug_log::install((*application.logs()).clone());
+    keyide_platform::debug_log::install((*application.logs()).clone());
     let runtime_manifest_report = application.extension_hosts().load_manifests_from_dir(
         &application
             .config_dir()
             .join(keyide_platform::extension_host::EXTENSIONS_DIR),
     );
     for failure in &runtime_manifest_report.failures {
-        crate::debug_log::error(format!("运行时插件清单加载失败: {failure}"));
+        keyide_platform::debug_log::error(format!("运行时插件清单加载失败: {failure}"));
     }
     for update in &runtime_manifest_report.updates {
         let _ = application
@@ -421,10 +428,10 @@ fn bootstrap_for(
             .info("extension-host", format!("运行时插件版本变化: {update}"));
     }
     if let Some(error) = application.extension_hosts().state_error() {
-        crate::debug_log::error(format!("运行时插件状态恢复失败: {error}"));
+        keyide_platform::debug_log::error(format!("运行时插件状态恢复失败: {error}"));
     }
     if let Err(error) = crate::settings_schema::register(&application) {
-        crate::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
+        keyide_platform::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
     }
     crate::operations::install(&application);
     crate::workspace_policy::install(&application);
@@ -435,7 +442,7 @@ fn bootstrap_for(
     plugins.extend_from_slice(extra_plugins);
     let report = application.load_plugins(&plugins);
     for failure in report.failures {
-        crate::debug_log::error_with_fields(
+        keyide_platform::debug_log::error_with_fields(
             "插件装载失败",
             [
                 ("product", profile.id),
@@ -445,22 +452,22 @@ fn bootstrap_for(
         );
     }
     for failure in keyide_platform::notifications::apply_contributions(&application) {
-        crate::debug_log::error(format!("通知贡献装载失败: {failure}"));
+        keyide_platform::debug_log::error(format!("通知贡献装载失败: {failure}"));
     }
     for failure in keyide_platform::contribution::materialize_extension_points(&application) {
-        crate::debug_log::error(format!("声明式贡献投影失败: {failure}"));
+        keyide_platform::debug_log::error(format!("声明式贡献投影失败: {failure}"));
     }
     for failure in application
         .extension_hosts()
         .materialize_static_contributions(&application)
     {
-        crate::debug_log::error(failure);
+        keyide_platform::debug_log::error(failure);
     }
     for failure in action::keymap::install_application_keymap(&application) {
-        crate::debug_log::error(format!("键位方案装载失败: {failure}"));
+        keyide_platform::debug_log::error(format!("键位方案装载失败: {failure}"));
     }
     for failure in crate::appearance::install(&application, &themes_dir(), cx) {
-        crate::debug_log::error(format!("外观装载失败，该项已退回默认值: {failure}"));
+        keyide_platform::debug_log::error(format!("外观装载失败，该项已退回默认值: {failure}"));
     }
     // 编辑区是框架自己的中心表面：核心直接写扩展点，不经 Plugin trait。
     let core_editor = panels::editor_contribution();
@@ -470,11 +477,11 @@ fn bootstrap_for(
         i32::try_from(core_editor.order).unwrap_or(i32::MAX),
         core_editor,
     ) {
-        crate::debug_log::error(format!("核心面板注册失败: {error}"));
+        keyide_platform::debug_log::error(format!("核心面板注册失败: {error}"));
     }
     let (registry, registry_failures) = plugin::Registry::from_extensions(&application);
     for failure in registry_failures {
-        crate::debug_log::error(format!("插件注册失败，该面板未加入: {failure}"));
+        keyide_platform::debug_log::error(format!("插件注册失败，该面板未加入: {failure}"));
     }
     cx.set_global(registry);
     application
@@ -504,7 +511,7 @@ fn finish_install(cx: &mut App) {
     crate::dock::panels::install_panel_factory_invoker(cx);
     crate::settings_entry_menu::install(cx);
     keyide_ui::panels::install_panel_visibility_provider(cx, |cx, name| {
-        crate::workspace_runtime::current_runtime(cx).is_none_or(|runtime| {
+        crate::workspace_runtime::active_runtime(cx).is_none_or(|runtime| {
             crate::dock::tool_windows::is_visible_for(
                 crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle),
                 cx,
@@ -523,7 +530,7 @@ fn finish_install(cx: &mut App) {
                 let Some(editor) = crate::workspace_session::editor(cx) else {
                     return;
                 };
-                let Some(project) = crate::kernel::project(cx).cloned() else {
+                let Some(project) = crate::workspace_runtime::active_project(cx) else {
                     return;
                 };
                 let vfs = project.vfs().clone();
@@ -547,7 +554,7 @@ fn finish_install(cx: &mut App) {
                     } else {
                         request
                     };
-                    let _ = crate::dialogs::open_confirm(cx, request, on_confirm);
+                    let _ = keyide_ui::dialogs::open_confirm(cx, request, on_confirm);
                 },
             ),
         },
@@ -561,7 +568,7 @@ fn finish_install(cx: &mut App) {
 
     // 键位表接管派发（切片 11·3）。顺序要求：必须在插件装载与动作表装配之后。
     for failure in action::keymap::install(cx) {
-        crate::debug_log::error(format!("键位登记失败: {failure}"));
+        keyide_platform::debug_log::error(format!("键位登记失败: {failure}"));
     }
     // UIF-2：通用主题/图标适配健康检查（只读适配，不改变 IDEA 外观）。
     let generic_theme = crate::theme::ui_theme(cx);
@@ -569,30 +576,30 @@ fn finish_install(cx: &mut App) {
         keyide_ui::design::ThemeMetadataRegistry::with_metadata(crate::theme::ui_theme_metadata());
     let report = metadata.validate_theme(&generic_theme);
     if !report.is_ok() {
-        crate::debug_log::error(format!(
+        keyide_platform::debug_log::error(format!(
             "通用主题元数据校验失败: missing={:?} unknown={:?} deprecated={:?}",
             report.missing, report.unknown, report.deprecated
         ));
     }
     let icons = crate::theme::ui_icon_registry();
     if icons.is_empty() {
-        crate::debug_log::error("通用图标注册表为空");
+        keyide_platform::debug_log::error("通用图标注册表为空");
     }
     // UIF-3：产品工作台配置校验 + 默认布局 profile 以声明式 DTO 注册（框架可消费）。
     let product = crate::product::current(cx);
     let workbench_config = product.workbench_config();
     if let Err(error) = workbench_config.validate() {
-        crate::debug_log::error(format!("产品 WorkbenchConfig 校验失败: {error}"));
+        keyide_platform::debug_log::error(format!("产品 WorkbenchConfig 校验失败: {error}"));
     }
-    if let Some(application) = crate::kernel::application(cx) {
+    if let Some(application) = keyide_ui::host::current_application(cx) {
         // UIF-6：产品欢迎屏 provider 健康检查（EP -> 通用 WelcomeScreenManager）。
         let (welcome, welcome_failures) =
-            keyide_ui::welcome::WelcomeScreenManager::from_application(application);
+            keyide_ui::welcome::WelcomeScreenManager::from_application(&application);
         for failure in welcome_failures {
-            crate::debug_log::error(format!("欢迎屏 provider 装载失败: {failure}"));
+            keyide_platform::debug_log::error(format!("欢迎屏 provider 装载失败: {failure}"));
         }
         if welcome.select_provider().is_none() {
-            crate::debug_log::error("欢迎屏 provider 为空");
+            keyide_platform::debug_log::error("欢迎屏 provider 为空");
         }
         let panels = crate::plugin::Registry::global(cx);
         let states = crate::dock::tool_windows::default_states(panels);
@@ -641,7 +648,9 @@ fn finish_install(cx: &mut App) {
             0,
             profile,
         ) {
-            crate::debug_log::error(format!("产品工具窗口布局 profile 登记失败: {error}"));
+            keyide_platform::debug_log::error(format!(
+                "产品工具窗口布局 profile 登记失败: {error}"
+            ));
         }
     }
     cx.activate(true);
@@ -652,13 +661,13 @@ fn finish_install(cx: &mut App) {
 
 fn declare_core_extensions(application: &Application, profile: &'static ProductProfile) {
     if let Err(error) = plugin::declare_extensions(application) {
-        crate::debug_log::error(format!("工具窗口扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("工具窗口扩展点声明失败: {error}"));
     }
     if let Err(error) = action::declare_extensions(application) {
-        crate::debug_log::error(format!("动作扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("动作扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::ui::action::declare_extensions(application) {
-        crate::debug_log::error(format!("UI 动作扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("UI 动作扩展点声明失败: {error}"));
     } else {
         // 产品目录以声明式 DTO 注册（ActionContribution/ActionGroupContribution），
         // 与旧 catalog::entries()/top_level() 同源；动态窗口组仍由视图层现算。
@@ -671,7 +680,7 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
                 0,
                 contribution,
             ) {
-                crate::debug_log::error(format!("产品动作贡献登记失败: {error}"));
+                keyide_platform::debug_log::error(format!("产品动作贡献登记失败: {error}"));
             }
         }
         for contribution in catalog.group_contributions(Vec::new()) {
@@ -684,21 +693,21 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
                 0,
                 contribution,
             ) {
-                crate::debug_log::error(format!("产品动作组贡献登记失败: {error}"));
+                keyide_platform::debug_log::error(format!("产品动作组贡献登记失败: {error}"));
             }
         }
     }
     if let Err(error) = keyide_platform::ui::data::declare_extensions(application) {
-        crate::debug_log::error(format!("UI 数据规则扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("UI 数据规则扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::keymap::declare_extensions(application) {
-        crate::debug_log::error(format!("键位扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("键位扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::appearance::declare_extensions(application) {
-        crate::debug_log::error(format!("外观扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("外观扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::ui::theme::declare_extensions(application) {
-        crate::debug_log::error(format!("主题元数据扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("主题元数据扩展点声明失败: {error}"));
     } else {
         let core = PluginId("core");
         for metadata in crate::theme::ui_theme_metadata() {
@@ -708,15 +717,15 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
                 0,
                 metadata,
             ) {
-                crate::debug_log::error(format!("产品主题令牌元数据登记失败: {error}"));
+                keyide_platform::debug_log::error(format!("产品主题令牌元数据登记失败: {error}"));
             }
         }
     }
     if let Err(error) = keyide_platform::ui::toolwindow::declare_extensions(application) {
-        crate::debug_log::error(format!("工具窗口框架扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("工具窗口框架扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::ui::editor::declare_extensions(application) {
-        crate::debug_log::error(format!("编辑区框架扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("编辑区框架扩展点声明失败: {error}"));
     } else {
         let core = PluginId("core");
         for descriptor in [
@@ -738,33 +747,35 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
                 0,
                 descriptor,
             ) {
-                crate::debug_log::error(format!("产品文件编辑器 provider 登记失败: {error}"));
+                keyide_platform::debug_log::error(format!(
+                    "产品文件编辑器 provider 登记失败: {error}"
+                ));
             }
         }
     }
     if let Err(error) = keyide_platform::ui::settings::declare_extensions(application) {
-        crate::debug_log::error(format!("设置框架扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("设置框架扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::i18n::declare_extensions(application) {
-        crate::debug_log::error(format!("i18n 扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("i18n 扩展点声明失败: {error}"));
     }
     if let Err(error) = crate::settings_pages::declare_extensions(application) {
-        crate::debug_log::error(format!("设置页扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("设置页扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::dialogs::declare_extensions(application) {
-        crate::debug_log::error(format!("对话框扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("对话框扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::status_bar::declare_extensions(application) {
-        crate::debug_log::error(format!("状态栏扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("状态栏扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::notifications::declare_extensions(application) {
-        crate::debug_log::error(format!("通知扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("通知扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::ui::status_bar::declare_extensions(application) {
-        crate::debug_log::error(format!("状态栏工厂扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("状态栏工厂扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::ui::notifications::declare_extensions(application) {
-        crate::debug_log::error(format!("通知组描述符扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("通知组描述符扩展点声明失败: {error}"));
     } else {
         let core = PluginId("core");
         for descriptor in profile.notification_groups() {
@@ -774,12 +785,12 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
                 0,
                 descriptor,
             ) {
-                crate::debug_log::error(format!("产品通知分组登记失败: {error}"));
+                keyide_platform::debug_log::error(format!("产品通知分组登记失败: {error}"));
             }
         }
     }
     if let Err(error) = keyide_platform::ui::welcome::declare_extensions(application) {
-        crate::debug_log::error(format!("欢迎屏扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("欢迎屏扩展点声明失败: {error}"));
     } else {
         let core = PluginId("core");
         if let Err(error) = application.extensions().register(
@@ -788,39 +799,39 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
             0,
             profile.welcome_provider(),
         ) {
-            crate::debug_log::error(format!("产品欢迎屏 provider 登记失败: {error}"));
+            keyide_platform::debug_log::error(format!("产品欢迎屏 provider 登记失败: {error}"));
         }
     }
     if let Err(error) = keyide_platform::file_types::declare_extensions(application) {
-        crate::debug_log::error(format!("文件类型扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("文件类型扩展点声明失败: {error}"));
     }
     if let Err(error) = application
         .extensions()
         .declare(&keyide_platform::language::LANGUAGE_EP)
     {
-        crate::debug_log::error(format!("语言配置扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("语言配置扩展点声明失败: {error}"));
     }
     if let Err(error) = application
         .extensions()
         .declare(&keyide_platform::external_system::EXTERNAL_SYSTEM_EP)
     {
-        crate::debug_log::error(format!("外部系统扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("外部系统扩展点声明失败: {error}"));
     }
     if let Err(error) = application
         .extensions()
         .declare(&keyide_platform::vcs::VCS_EP)
     {
-        crate::debug_log::error(format!("VCS 扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("VCS 扩展点声明失败: {error}"));
     }
     crate::diff::declare_extensions(application);
     if let Err(error) = keyide_platform::test_runner::declare_extensions(application) {
-        crate::debug_log::error(format!("Test Runner 扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("Test Runner 扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::search::declare_extensions(application) {
-        crate::debug_log::error(format!("Search Everywhere 扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("Search Everywhere 扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::execution::declare_extensions(application) {
-        crate::debug_log::error(format!("运行框架扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("运行框架扩展点声明失败: {error}"));
     } else {
         let core = PluginId("core");
         if let Err(error) = application.extensions().register(
@@ -829,7 +840,7 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
             0,
             keyide_platform::execution::ConfigurationType::program(),
         ) {
-            crate::debug_log::error(format!("内置运行配置类型注册失败: {error}"));
+            keyide_platform::debug_log::error(format!("内置运行配置类型注册失败: {error}"));
         }
         if let Err(error) = application.extensions().register(
             &keyide_platform::execution::PROGRAM_RUNNER_EP,
@@ -839,14 +850,14 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
                 keyide_platform::execution::LocalProgramRunner,
             )),
         ) {
-            crate::debug_log::error(format!("内置程序执行器注册失败: {error}"));
+            keyide_platform::debug_log::error(format!("内置程序执行器注册失败: {error}"));
         }
     }
     if let Err(error) = keyide_platform::debugger::declare_extensions(application) {
-        crate::debug_log::error(format!("调试器扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("调试器扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::remote::declare_extensions(application) {
-        crate::debug_log::error(format!("远程开发扩展点声明失败: {error}"));
+        keyide_platform::debug_log::error(format!("远程开发扩展点声明失败: {error}"));
     }
 }
 
@@ -855,27 +866,24 @@ fn declare_core_extensions(application: &Application, profile: &'static ProductP
 pub(crate) fn diagnostic_bundle(
     cx: &App,
 ) -> Option<keyide_platform::diagnostics::DiagnosticBundle> {
-    let state = crate::kernel::try_state(cx)?;
-    let layout_window_id = crate::workspace_runtime::current_runtime(cx)
+    let application = keyide_ui::host::current_application(cx)?;
+    let layout_window_id = crate::workspace_runtime::active_runtime(cx)
         .and_then(|runtime| runtime.read(cx).handle.host_window_id());
     let layout_entries = layout_window_id
         .map(|window_id| crate::dock::tool_windows::saved_snapshot_for(window_id, cx))
         .unwrap_or_default();
-    let disabled_runtime_plugins: std::collections::BTreeSet<String> = state
-        .application
+    let disabled_runtime_plugins: std::collections::BTreeSet<String> = application
         .disabled_plugin_ids()
         .unwrap_or_default()
         .into_iter()
         .collect();
-    let runtime_plugins = state
-        .application
+    let runtime_plugins = application
         .extension_hosts()
-        .diagnostic_snapshot_with_application(&state.application, &disabled_runtime_plugins);
+        .diagnostic_snapshot_with_application(&application, &disabled_runtime_plugins);
     let layout = serde_json::to_value(layout_entries)
         .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
     Some(
-        state
-            .application
+        application
             .diagnostic_bundle()
             .with_state_field("layout", layout)
             .with_state_field("runtime_plugins", runtime_plugins),

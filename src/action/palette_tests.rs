@@ -142,7 +142,11 @@ fn folder_palette_aggregates_contributors_and_opens_text_symbol_file_and_setting
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入文件夹工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let canonical_root = project.root().expect("工程根").to_path_buf();
     let main_path = canonical_root.join("src/main.rs");
     let (palette, cx) = cx.add_window_view(Palette::new);

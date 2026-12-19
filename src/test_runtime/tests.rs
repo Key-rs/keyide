@@ -7,10 +7,11 @@ use keyide_platform::execution::RunConfiguration;
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use keyide_platform::test_runner::{
-    TestCase, TestRunError, TestRunnerCapabilities, TestStatus, TestSuite,
+    TestCase, TestEvent, TestEventSink, TestResult, TestRunError, TestRunSummary, TestRunner,
+    TestRunnerCapabilities, TestStatus, TestSuite,
 };
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 fn temp_root(tag: &str) -> (PathBuf, PathBuf) {
     let base =
@@ -274,7 +275,9 @@ fn test_runtime_merges_ep_and_command_runners_and_writes_run_console(cx: &mut Te
 
     // 配置项目命令 runner：重新打开工程后两个 runner 的套件都进入发现结果。
     cx.update(|cx| {
-        let project = crate::kernel::project(cx).expect("工程").clone();
+        let project = crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone();
         project
             .settings()
             .save_json(

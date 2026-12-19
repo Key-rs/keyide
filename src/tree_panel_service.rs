@@ -116,7 +116,7 @@ pub(crate) fn install(
     let tree_for_snapshot = tree.clone();
     let tree_for_row = tree.clone();
     let tree_for_chevron = tree.clone();
-    let project_handle = crate::workspace_runtime::current_handle(cx);
+    let project_handle = crate::workspace_runtime::active_handle(cx);
     let project_for_row = project_handle.clone();
     let editor_for_row = editor;
     register_named_panel_service(
@@ -136,7 +136,10 @@ pub(crate) fn install(
                 let vfs = project_for_row
                     .as_ref()
                     .map(|handle| handle.project().vfs().clone())
-                    .or_else(|| crate::kernel::project(cx).map(|project| project.vfs().clone()));
+                    .or_else(|| {
+                        crate::workspace_runtime::active_project(cx)
+                            .map(|project| project.vfs().clone())
+                    });
                 if row.is_dir {
                     let Some(vfs) = vfs else {
                         return;
@@ -167,7 +170,10 @@ pub(crate) fn install(
                 let vfs = project_handle
                     .as_ref()
                     .map(|handle| handle.project().vfs().clone())
-                    .or_else(|| crate::kernel::project(cx).map(|project| project.vfs().clone()));
+                    .or_else(|| {
+                        crate::workspace_runtime::active_project(cx)
+                            .map(|project| project.vfs().clone())
+                    });
                 let Some(vfs) = vfs else {
                     return;
                 };

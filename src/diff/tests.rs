@@ -73,7 +73,11 @@ fn workspace_and_vcs_revision_sources_resolve_through_real_app_assembly(
     cx.update(|cx| {
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装入工作区");
     });
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let service = project.diff();
     assert_eq!(
         service

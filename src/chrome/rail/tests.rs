@@ -320,7 +320,9 @@ fn a_plugin_contribution_takes_a_rail_slot_without_touching_the_core() {
 fn a_runtime_plugin_panel_can_be_revealed(cx: &mut TestAppContext) {
     let (handle, area) = open_rails_with_area(cx);
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("内核已装配").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("内核已装配")
+            .clone();
         let contribution = fake_descriptor();
         let order = i32::try_from(contribution.order).unwrap_or(i32::MAX);
         application

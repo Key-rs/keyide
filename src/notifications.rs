@@ -1,102 +1,8 @@
-//! 产品通知运行时与 UI 入口（INF-P0.5c）。
-//!
-//! 平台 `NotificationService` 负责分组/去重/历史/静音；本模块用 GPUI 实体消费事件流供通知
-//! 中心面板渲染，并把产品警告/提示统一写入服务后再推到 gpui-kit toast（静音分组不弹 toast）。
+//! 通知运行时薄出口（F-8.2 起通知发布辅助位于 `keyide_ui::notifications`）。
 
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification as ToastNotification;
-use gpui_kit::{App, Entity, Window};
-use keyide_platform::notifications::{
-    Notification as PlatformNotification, NotificationRequest, NotificationSeverity,
-};
-
-use crate::kernel;
-
+#[allow(unused_imports)]
 pub use keyide_ui::notifications::NotificationRuntime;
-
-/// 统一入队通知并推 gpui-kit toast；静音分组只入服务策略（被抑制），不弹气泡。
-pub(crate) fn push_request(
-    window: &mut Window,
-    cx: &mut App,
-    request: NotificationRequest,
-    toast: ToastNotification,
-) -> Option<PlatformNotification> {
-    let service = kernel::application(cx).map(|application| (*application.notifications()).clone());
-    let logs = kernel::application(cx).map(|application| (*application.logs()).clone());
-    match service {
-        Some(service) => match service.publish(request) {
-            Ok(Some(notification)) => {
-                // UIF-6：按通知组显示类型决定是否弹气泡（LogOnly/None/ToolWindow 只入历史）。
-                let show_balloon = service
-                    .group_descriptor(&notification.group)
-                    .is_none_or(|descriptor| descriptor.display_type.allows_balloon());
-                if show_balloon {
-                    window.push_notification(toast, cx);
-                }
-                Some(notification)
-            }
-            Ok(None) => None,
-            Err(error) => {
-                if let Some(logs) = logs {
-                    let _ = logs.warn_with_fields(
-                        "notifications",
-                        "发布通知失败",
-                        [("error", error.to_string())],
-                    );
-                }
-                window.push_notification(toast, cx);
-                None
-            }
-        },
-        None => {
-            window.push_notification(toast, cx);
-            None
-        }
-    }
-}
-
-pub(crate) fn warning(
-    window: &mut Window,
-    cx: &mut App,
-    group: &str,
-    message: impl Into<String>,
-) -> Option<PlatformNotification> {
-    let message = message.into();
-    let request = NotificationRequest::new(group, "警告", message.clone())
-        .with_severity(NotificationSeverity::Warning);
-    push_request(window, cx, request, ToastNotification::warning(message))
-}
-
-pub(crate) fn warning_with_dedupe(
-    window: &mut Window,
-    cx: &mut App,
-    group: &str,
-    dedupe_key: &str,
-    message: impl Into<String>,
-) -> Option<PlatformNotification> {
-    let message = message.into();
-    let request = NotificationRequest::new(group, "警告", message.clone())
-        .with_severity(NotificationSeverity::Warning)
-        .with_dedupe_key(dedupe_key);
-    push_request(window, cx, request, ToastNotification::warning(message))
-}
-
-pub(crate) fn info(
-    window: &mut Window,
-    cx: &mut App,
-    group: &str,
-    message: impl Into<String>,
-) -> Option<PlatformNotification> {
-    let message = message.into();
-    let request = NotificationRequest::new(group, "提示", message.clone())
-        .with_severity(NotificationSeverity::Info);
-    push_request(window, cx, request, ToastNotification::info(message))
-}
-
-#[allow(dead_code)] // 通知中心/动作测试与插件可复用的实体入口
-pub(crate) fn runtime(cx: &App) -> Option<Entity<NotificationRuntime>> {
-    crate::workspace_session::notifications(cx)
-}
+pub use keyide_ui::notifications::{info, warning, warning_with_dedupe};
 
 #[cfg(test)]
 mod tests {
@@ -105,7 +11,10 @@ mod tests {
         AppContext as _, Context, IntoElement, Render, Styled as _, TestAppContext, Window, div,
         px, size,
     };
-    use keyide_platform::notifications::{LANGUAGE_GROUP, NotificationGroupId, WORKSPACE_GROUP};
+    use keyide_platform::notifications::{
+        LANGUAGE_GROUP, NotificationGroupId, NotificationSeverity, WORKSPACE_GROUP,
+    };
+    use keyide_ui::host::host_application;
 
     struct Harness;
 
@@ -118,7 +27,7 @@ mod tests {
     #[gpui_kit::test]
     fn helper_publishes_notifications_and_respects_muted_groups(cx: &mut TestAppContext) {
         cx.update(crate::app::init);
-        let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+        let application = cx.update(|cx| host_application(cx).expect("应用"));
         let window: gpui_kit::AnyWindowHandle = cx
             .open_window(size(px(400.), px(300.)), |window, cx| {
                 let view = cx.new(|_| Harness);

@@ -111,7 +111,7 @@ fn pump_until(
 
 fn host_status(cx: &mut TestAppContext) -> Option<HostStatus> {
     cx.update(|cx| {
-        crate::kernel::application(cx)
+        keyide_ui::host::current_application(cx)
             .and_then(|application| application.extension_hosts().host("fixture.host"))
             .map(|snapshot| snapshot.status)
     })
@@ -259,7 +259,9 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
     })
     .expect("切换凭据后端");
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone();
         assert_eq!(
             crate::operations::credential_backend(&application),
             CredentialBackendKind::EncryptedFile
@@ -303,7 +305,7 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
     })
     .expect("切换遥测与更新器选项");
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert!(application.telemetry().is_enabled());
         let settings = application.updater().settings();
         assert_eq!(settings.channel, UpdateChannel::Beta);
@@ -345,7 +347,7 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
     })
     .expect("静默检查更新");
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert!(
             application
                 .notifications()
@@ -376,7 +378,7 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
     })
     .expect("非静默检查更新");
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert!(
             application
                 .notifications()
@@ -395,7 +397,9 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
 
     // 崩溃上报：偏远保留 + 遥测事件 + 诊断包与设置页摘要。
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone();
         let reporter = CrashReporter::new(
             application.config_dir().join("crashes"),
             &application.logs(),
@@ -422,7 +426,9 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
 
     // 远程开发边界：注册提供者、连接/断开委托，设置页显示提供者与目标。
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone();
         application
             .extensions()
             .register(
@@ -502,7 +508,7 @@ fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext)
         host_status(cx) == Some(HostStatus::Running)
     });
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         let telemetry = application.telemetry().snapshot();
         assert!(!telemetry.enabled);
         assert_eq!(telemetry.recorded, 0, "默认关闭时不得采集事件");
@@ -526,7 +532,7 @@ fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext)
     .expect("开启遥测");
     cx.update(|cx| {
         assert!(
-            crate::kernel::application(cx)
+            keyide_ui::host::current_application(cx)
                 .expect("Application")
                 .telemetry()
                 .is_enabled()
@@ -540,7 +546,9 @@ fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext)
         host_status(cx) == Some(HostStatus::Running)
     });
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone();
         let telemetry = application.telemetry().snapshot();
         assert!(telemetry.enabled);
         assert!(
@@ -596,7 +604,7 @@ fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext)
     })
     .expect("关闭遥测");
     let before = cx.update(|cx| {
-        crate::kernel::application(cx)
+        keyide_ui::host::current_application(cx)
             .expect("Application")
             .telemetry()
             .snapshot()
@@ -605,7 +613,7 @@ fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext)
         assert!(crate::extension_host_runtime::stop_host(cx, "fixture.host"));
     });
     let after = cx.update(|cx| {
-        crate::kernel::application(cx)
+        keyide_ui::host::current_application(cx)
             .expect("Application")
             .telemetry()
             .snapshot()

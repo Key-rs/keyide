@@ -10,7 +10,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 
-use keyide_platform::logging::{LogLevel, LogRecord, LogService, LogSink};
+use crate::logging::{LogLevel, LogRecord, LogService, LogSink};
 
 pub fn enabled() -> bool {
     match std::env::var_os("KEYIDE_DEBUG") {
@@ -28,7 +28,7 @@ fn resolve_log_path(config_dir: PathBuf, override_path: Option<OsString>) -> Pat
 
 pub fn log_path() -> PathBuf {
     resolve_log_path(
-        keyide_platform::paths::config_dir(),
+        crate::paths::config_dir(),
         std::env::var_os("KEYIDE_DEBUG_LOG"),
     )
 }
@@ -205,24 +205,17 @@ pub fn startup() {
         log(format_args!(
             "start pid={} config={} log={}",
             std::process::id(),
-            keyide_platform::paths::config_dir().display(),
+            crate::paths::config_dir().display(),
             log_path().display()
         ));
     }
 }
 
-#[macro_export]
-macro_rules! debug_log {
-    ($($arg:tt)*) => {
-        $crate::debug_log::log(format_args!($($arg)*))
-    };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_platform::logging::{LogField, LogLevel, LogSpanContext};
-    use keyide_platform::notifications::NotificationRequest;
+    use crate::logging::{LogField, LogLevel, LogSpanContext};
+    use crate::notifications::NotificationRequest;
 
     #[test]
     fn log_path_defaults_to_config_dir_and_honors_override() {
@@ -264,7 +257,7 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("keyide-debug-log-unified-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let app = keyide_platform::Application::new(root.join("config"));
+        let app = crate::Application::new(root.join("config"));
         let logs = (*app.logs()).clone();
         logs.set_min_level(LogLevel::Trace);
         install(logs);

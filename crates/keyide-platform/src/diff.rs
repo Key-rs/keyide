@@ -7,6 +7,7 @@ mod merge;
 mod service;
 mod text;
 mod vcs;
+mod workspace;
 
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,7 @@ pub use text::{
     TextDiffOptions,
 };
 pub use vcs::VcsRevisionContentSource;
+pub use workspace::{WorkspaceContentSource, read_workspace_file};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffLineKind {

@@ -100,7 +100,11 @@ mod tests {
             crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配产品工程");
         });
         cx.run_until_parked();
-        let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+        let project = cx.update(|cx| {
+            crate::workspace_runtime::active_project(cx)
+                .expect("工程")
+                .clone()
+        });
         let index = project.index();
         assert!(index.file(&root.join("src/main.rs")).is_some());
         assert!(

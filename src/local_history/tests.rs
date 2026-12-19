@@ -109,7 +109,11 @@ fn local_history_dialog_file_scope_renders_idea_layout_diff_preview_and_filters(
     let readme = root.join("README.md");
     std::fs::write(&readme, "one\n").expect("写 README");
     let main = open_workspace(cx, &root, &config);
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     project
         .vfs()
         .write_text(&readme, "two\n")
@@ -333,7 +337,11 @@ fn local_history_dialog_reverts_selected_revision_after_confirmation_reloads_doc
     let readme = root.join("README.md");
     std::fs::write(&readme, "one\n").expect("写 README");
     let main = open_workspace(cx, &root, &config);
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     project
         .vfs()
         .write_text(&readme, "two\n")
@@ -437,7 +445,11 @@ fn local_history_dialog_project_scope_lists_recent_revisions_labels_put_label_an
     std::fs::write(&a, "a1\n").expect("写 a");
     std::fs::write(&b, "b1\n").expect("写 b");
     let main = open_workspace(cx, &root, &config);
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let service = project.local_history();
     service.record_snapshot_at(&a, "a2\n", HistoryChangeKind::Modified, 1_000);
     service.put_label_at(

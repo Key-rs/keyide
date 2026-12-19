@@ -25,7 +25,11 @@ impl Render for Harness {
 #[gpui_kit::test]
 fn active_task_shows_progress_and_cancel_button_cancels_it(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let handle = cx.update(|cx| {
         project
             .tasks()

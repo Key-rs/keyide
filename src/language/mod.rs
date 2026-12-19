@@ -20,14 +20,14 @@ use keyide_platform::language::{
 
 /// 当前 Application 的语言注册表；内核未装配时退回内置表（独立测试/面板夹具）。
 pub fn registry(cx: &App) -> LanguageRegistry {
-    crate::kernel::application(cx)
+    keyide_ui::host::current_application(cx)
         .and_then(|application| application.services().get::<LanguageRegistry>())
         .map(|registry| (*registry).clone())
         .unwrap_or_default()
 }
 
 pub fn file_types(cx: &App) -> FileTypeRegistry {
-    crate::kernel::application(cx)
+    keyide_ui::host::current_application(cx)
         .and_then(|application| application.services().get::<FileTypeRegistry>())
         .map(|registry| (*registry).clone())
         .unwrap_or_default()
@@ -57,7 +57,7 @@ pub fn initial_snapshot(language_id: Option<&str>, text: &str) -> SyntaxSnapshot
         Ok(snapshot) => snapshot,
         Err(SyntaxError::UnsupportedLanguage(_)) => SyntaxSnapshot::empty(language_id),
         Err(err) => {
-            crate::debug_log::warn(format!("语法解析暂不可用（{language_id}）: {err}"));
+            keyide_platform::debug_log::warn(format!("语法解析暂不可用（{language_id}）: {err}"));
             SyntaxSnapshot::empty(language_id)
         }
     }
@@ -166,7 +166,9 @@ mod tests {
                 cpp.server.as_ref().map(|server| server.command.as_str()),
                 Some("clangd")
             );
-            let application = crate::kernel::application(cx).expect("应用").clone();
+            let application = keyide_ui::host::current_application(cx)
+                .expect("应用")
+                .clone();
             assert!(
                 application
                     .syntax_registry()
@@ -222,7 +224,7 @@ mod tests {
             Some("zig")
         );
         let languages = cx.update(|cx| {
-            crate::kernel::application(cx)
+            keyide_ui::host::current_application(cx)
                 .expect("应用")
                 .services()
                 .get::<LanguageRegistry>()

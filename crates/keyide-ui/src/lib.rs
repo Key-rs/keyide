@@ -54,6 +54,7 @@ pub mod notifications;
 pub mod panels;
 pub mod popups;
 pub mod runtime;
+pub mod search;
 pub mod settings;
 pub mod status_bar;
 pub mod terminal;

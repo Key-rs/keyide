@@ -15,7 +15,7 @@ pub fn install_panel_factory_invoker(cx: &mut App) {
         cx,
         std::rc::Rc::new(|factory, window: &mut Window, cx| {
             let window_handle = window.window_handle();
-            crate::workspace_runtime::with_window_compat(cx, window_handle, |cx| {
+            crate::workspace_runtime::with_window_context(cx, window_handle, |cx| {
                 factory(window, cx)
             })
         }),

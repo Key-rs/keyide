@@ -95,7 +95,7 @@ fn pump_until(
 
 fn host_status(cx: &mut TestAppContext, plugin_id: &str) -> Option<HostStatus> {
     cx.update(|cx| {
-        crate::kernel::application(cx)
+        keyide_ui::host::current_application(cx)
             .and_then(|application| application.extension_hosts().host(plugin_id))
             .map(|snapshot| snapshot.status)
     })
@@ -131,7 +131,7 @@ fn open_plugins_settings(cx: &mut TestAppContext) -> (AnyWindowHandle, AnyWindow
 }
 
 fn fixture_has_command(cx: &gpui_kit::App, id: &str) -> bool {
-    let Some(application) = crate::kernel::application(cx) else {
+    let Some(application) = keyide_ui::host::current_application(cx) else {
         return false;
     };
     application
@@ -166,7 +166,9 @@ impl CommandContext for AppCommandContext<'_> {
 
 fn execute_plugin_command(cx: &mut TestAppContext, command_id: &str) {
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("应用").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone();
         let command = application
             .extensions()
             .items(&COMMAND_EP)
@@ -271,7 +273,9 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
 
     // 未匹配 onStartup：进程不得启动，静态命令/设置/语言/文件类型/调试适配器立即可见。
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone();
         let service = application.extension_hosts();
         let snapshot = service.host("fixture.v2.host").expect("未激活快照");
         assert_eq!(snapshot.status, HostStatus::Inactive);
@@ -384,7 +388,9 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
         },
     );
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone();
         let service = application.extension_hosts();
         let snapshot = service.host("fixture.v2.host").expect("运行快照");
         assert_eq!(snapshot.status, HostStatus::Running);
@@ -543,7 +549,11 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
     .expect("运行态插件页检查");
 
     // 自定义静态设置值，再模拟宿主崩溃：动态贡献撤回，静态贡献与磁盘值保留。
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("Application").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone()
+    });
     application
         .settings_service()
         .set_raw(
@@ -561,7 +571,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
         host_status(cx, "fixture.v2.host") == Some(HostStatus::Failed)
     });
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         let service = application.extension_hosts();
         let snapshot = service.host("fixture.v2.host").expect("失败快照");
         assert!(
@@ -614,7 +624,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
                 .settings_service()
                 .is_registered("fixture.v2.dynamicSetting")
         );
-        let pages: Vec<_> = crate::settings_pages::pages(application)
+        let pages: Vec<_> = crate::settings_pages::pages(&application)
             .into_iter()
             .filter(|entry| entry.value.id == "runtime.fixture.v2.host.settings")
             .collect();
@@ -624,7 +634,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
             crate::language::descriptor_for_path(cx, Path::new("notes.txt")).expect("静态语言保留");
         assert_eq!(language.id, "fixture-v2-lang");
         assert!(
-            keyide_platform::debugger::adapters(application)
+            keyide_platform::debugger::adapters(&application)
                 .iter()
                 .any(|adapter| adapter.id == "fixture-v2-dap")
         );
@@ -670,7 +680,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
     cx.update(|cx| {
         assert!(fixture_has_command(cx, "fixture.v2.hello"));
         assert!(fixture_has_command(cx, "fixture.v2.dynamic"));
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert_eq!(
             application
                 .settings_service()
@@ -727,7 +737,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert!(!application.is_plugin_enabled("fixture.v2.host").unwrap());
         assert!(!fixture_has_command(cx, "fixture.v2.hello"));
         assert!(
@@ -761,7 +771,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert!(application.is_plugin_enabled("fixture.v2.host").unwrap());
         assert_eq!(
             host_status_unchecked(cx, "fixture.v2.host"),
@@ -800,7 +810,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
 }
 
 fn host_status_unchecked(cx: &gpui_kit::App, plugin_id: &str) -> Option<HostStatus> {
-    crate::kernel::application(cx)
+    keyide_ui::host::current_application(cx)
         .and_then(|application| application.extension_hosts().host(plugin_id))
         .map(|snapshot| snapshot.status)
 }
@@ -891,7 +901,9 @@ fn v2_startup_workspace_and_language_triggers_activate_real_hosts_with_backoff_r
     let notes = project.join("notes.txt");
     cx.update_window(main_window, |_, window, cx| {
         let session = cx.new(crate::editor_session::EditorSession::new);
-        let project = crate::kernel::project(cx).expect("当前工程").clone();
+        let project = crate::workspace_runtime::active_project(cx)
+            .expect("当前工程")
+            .clone();
         let vfs = project.vfs().clone();
         session.update(cx, |session, cx| {
             session

@@ -53,7 +53,11 @@ fn settings_apply_persists_all_pages_and_reloads_runtimes(cx: &mut TestAppContex
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     project
         .settings()
         .save_json(
@@ -288,7 +292,11 @@ fn settings_window_consumes_external_change_events_for_clean_drafts(cx: &mut Tes
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|window, cx| {
         window.render_frame(cx);
@@ -380,7 +388,11 @@ fn language_servers_page_saves_both_scopes_reloads_runtime_and_shows_health(
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     // 预置工程级禁用，随后让运行时注册描述符（禁用时不会真的 spawn 进程）。
     let initial = LanguageServerSettings {
         servers: BTreeMap::from([(
@@ -796,8 +808,16 @@ fn plugin_configurable_schema_fields_edit_apply_and_reset(cx: &mut TestAppContex
             .expect("装配工程");
     });
     cx.run_until_parked();
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
 
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|window, cx| {

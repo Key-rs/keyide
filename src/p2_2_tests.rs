@@ -120,7 +120,9 @@ fn language_pack_contributions_withdraw_and_reinstall_clean_syntax_and_registrie
 ) {
     cx.update(|cx| crate::app::init_with_plugins(cx, &[]));
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("应用").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone();
         let pipeline = application.contribution_pipeline();
         let receipt =
             crate::language_pack::install_contributions(&application).expect("取得语言包回执");
@@ -170,7 +172,11 @@ fn extension_manifest_directory_is_consumed_by_product_bootstrap_and_diagnostics
     });
     cx.run_until_parked();
 
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
     let descriptors = application.extension_hosts().descriptors();
     assert_eq!(descriptors.len(), 1);
     assert_eq!(descriptors[0].id, "product.fixture.host");
@@ -236,7 +242,9 @@ fn external_host_contributions_reach_product_settings_language_commands_and_diag
     let (client, _events) = ExtensionHostClient::new(sender);
     let client_for_apply = client.clone();
     let (applied, application) = cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("应用").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone();
         let service = application.extension_hosts();
         let descriptor = service
             .descriptor("product.fixture.host")

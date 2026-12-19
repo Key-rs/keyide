@@ -335,7 +335,9 @@ fn user_override_rebinds_the_live_gpui_keymap_and_unbinds_the_old_key(cx: &mut T
     assert_eq!(calls.get(), 1, "插件经 KEYMAP_EP 绑定的默认键应可派发");
 
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("内核").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("内核")
+            .clone();
         application
             .keymap()
             .set_override(

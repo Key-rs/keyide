@@ -47,7 +47,9 @@ fn opening_a_folder_starts_index_and_debounced_sync_tracks_vfs_changes(cx: &mut 
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     let project = cx.update(|cx| {
-        let project = crate::kernel::project(cx).expect("工程").clone();
+        let project = crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone();
         let index = crate::workspace_session::index(cx).expect("索引运行时");
         assert!(index.read(cx).service().is_some(), "运行时持有工程索引服务");
         assert!(index.read(cx).root().is_some());
@@ -191,7 +193,11 @@ fn model_edits_drive_tree_index_and_language_consistently(cx: &mut TestAppContex
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     assert!(
         project.index().file(&generated).is_some(),
         "模型排除前生成文件在索引内"

@@ -17,7 +17,7 @@ pub fn install(application: &Application) {
 
 #[allow(dead_code)]
 pub fn tr(cx: &App, key: &str) -> SharedString {
-    crate::kernel::application(cx)
+    keyide_ui::host::current_application(cx)
         .map(|application| application.i18n().text_or_key(key))
         .unwrap_or_else(|| key.to_string())
         .into()

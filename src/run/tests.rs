@@ -253,7 +253,11 @@ fn before_run_tasks_and_macros_are_applied_before_process_launch(cx: &mut TestAp
     });
     cx.run_until_parked();
 
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let manager = project.run_manager();
     let templates = manager.templates();
     assert!(

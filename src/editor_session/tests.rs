@@ -164,7 +164,11 @@ fn editor_session_shares_project_document_service_and_publishes_unsaved_state(
     cx.update(|cx| {
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
     let session = cx.update(|cx| cx.new(EditorSession::new));
@@ -326,7 +330,11 @@ fn valid_edits_schedule_background_syntax_refresh(cx: &mut TestAppContext) {
     cx.update(|cx| {
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
     let session = cx.update(|cx| cx.new(EditorSession::new));
@@ -389,7 +397,11 @@ fn document_events_drive_throttled_language_sync(cx: &mut TestAppContext) {
     cx.update(|cx| {
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
     let session = cx.update(|cx| cx.new(EditorSession::new));
@@ -495,7 +507,11 @@ fn pull_diagnostics_fill_open_editor_when_server_supports_pull(cx: &mut TestAppC
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let calls = Arc::new(Mutex::new(Vec::new()));
     cx.update(|cx| {
@@ -606,7 +622,11 @@ fn document_highlights_request_on_demand_and_after_edits(cx: &mut TestAppContext
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let window = open_window(cx);
     let session = cx.update(|cx| cx.new(EditorSession::new));
@@ -700,7 +720,11 @@ fn signature_help_requests_on_demand_and_after_edit_debounce(cx: &mut TestAppCon
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let window = open_window(cx);
     let session = cx.update(|cx| cx.new(EditorSession::new));
@@ -852,7 +876,11 @@ fn rename_prompt_validates_and_applies_cross_file_workspace_edit(cx: &mut TestAp
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let window = open_window(cx);
     let session = cx
@@ -1069,7 +1097,11 @@ fn psi_rename_fallback_edits_open_and_workspace_files_without_lsp(cx: &mut TestA
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     assert!(project.index().update_file_text(&lib, lib_src));
     assert!(project.index().update_file_text(&main, main_src));
     assert_eq!(
@@ -1162,7 +1194,11 @@ fn psi_highlight_usages_fallback_when_lsp_unavailable(cx: &mut TestAppContext) {
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let window = open_window(cx);
     let session = cx.update(|cx| cx.new(EditorSession::new));
@@ -1211,7 +1247,11 @@ fn psi_syntax_diagnostics_merge_with_lsp_and_survive_lsp_clear(cx: &mut TestAppC
         crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
     });
     cx.run_until_parked();
-    let project = cx.update(|cx| crate::kernel::project(cx).expect("工程").clone());
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone()
+    });
     let vfs = project.vfs().clone();
     let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
     let session = cx

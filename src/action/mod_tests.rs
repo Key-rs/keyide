@@ -23,7 +23,7 @@ fn product_catalog_dtos_are_registered_and_presented_through_action_manager(
 ) {
     cx.update(crate::app::init);
     cx.read(|cx| {
-        let application = crate::kernel::application(cx).expect("application");
+        let application = keyide_ui::host::current_application(cx).expect("application");
         let action_entries = application
             .extensions()
             .items(&keyide_platform::ui::action::ACTION_EP);
@@ -61,7 +61,9 @@ fn product_catalog_dtos_are_registered_and_presented_through_action_manager(
 fn readiness_gate_disables_run_and_test_actions_until_ready(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
     cx.update(|cx| {
-        let project = crate::kernel::project(cx).expect("工程").clone();
+        let project = crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone();
         let guard = project
             .readiness()
             .begin(keyide_platform::readiness::ReadinessKind::Importing);

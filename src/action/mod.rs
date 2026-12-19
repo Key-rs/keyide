@@ -28,6 +28,7 @@ pub fn install(cx: &mut App) {
 }
 
 /// 运行时插件启停/崩溃后重建动作表。
+#[allow(dead_code)]
 pub fn refresh_application_actions(cx: &mut App) {
     keyide_product_idea::action_catalog::install_if_missing(cx);
     keyide_ui::actions::kernel::refresh_application_actions(cx);

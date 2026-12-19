@@ -116,7 +116,7 @@ fn pump_until(
 
 fn host_status(cx: &mut TestAppContext, plugin_id: &str) -> Option<HostStatus> {
     cx.update(|cx| {
-        crate::kernel::application(cx)
+        keyide_ui::host::current_application(cx)
             .and_then(|application| application.extension_hosts().host(plugin_id))
             .map(|snapshot| snapshot.status)
     })
@@ -144,7 +144,7 @@ fn open_plugins_settings(cx: &mut TestAppContext) -> (AnyWindowHandle, AnyWindow
 }
 
 fn fixture_has_command(cx: &gpui_kit::App, id: &str) -> bool {
-    let Some(application) = crate::kernel::application(cx) else {
+    let Some(application) = keyide_ui::host::current_application(cx) else {
         return false;
     };
     application
@@ -189,7 +189,7 @@ fn persisted_disabled_runtime_plugin_is_skipped_on_boot_and_toggle_starts_and_st
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert!(!application.is_plugin_enabled("fixture.host").unwrap());
         assert!(
             application
@@ -237,7 +237,9 @@ fn persisted_disabled_runtime_plugin_is_skipped_on_boot_and_toggle_starts_and_st
         host_status(cx, "fixture.host") == Some(HostStatus::Running)
     });
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone();
         assert!(application.is_plugin_enabled("fixture.host").unwrap());
         assert!(
             application
@@ -274,7 +276,7 @@ fn persisted_disabled_runtime_plugin_is_skipped_on_boot_and_toggle_starts_and_st
     cx.run_until_parked();
     assert_eq!(host_status(cx, "fixture.host"), Some(HostStatus::Stopped));
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert!(!application.is_plugin_enabled("fixture.host").unwrap());
         assert!(
             application
@@ -373,7 +375,9 @@ fn manifest_update_is_recorded_persisted_and_displayed_in_plugins_page(cx: &mut 
         host_status(cx, "fixture.host") == Some(HostStatus::Running)
     });
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application").clone();
+        let application = keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone();
         let service = application.extension_hosts();
         let update = service
             .plugin_update("fixture.host")
@@ -498,7 +502,7 @@ fn permission_broker_grants_declared_and_denies_undeclared_capabilities_on_real_
     // 权限拒绝只影响对应能力请求，宿主仍健康且贡献仍在。
     cx.update(|cx| {
         assert!(fixture_has_command(cx, "fixture.hello"));
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert_eq!(
             application
                 .extension_hosts()
@@ -513,7 +517,7 @@ fn permission_broker_grants_declared_and_denies_undeclared_capabilities_on_real_
     });
     let plugin_id = PluginId::interned("fixture.host");
     cx.update(|cx| {
-        let application = crate::kernel::application(cx).expect("Application");
+        let application = keyide_ui::host::current_application(cx).expect("Application");
         assert!(
             application
                 .extensions()

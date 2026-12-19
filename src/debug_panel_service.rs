@@ -28,9 +28,12 @@ pub(crate) fn install(cx: &mut App, debug: Entity<DebugRuntime>) {
                 let Some(editor) = crate::workspace_session::editor(cx) else {
                     return;
                 };
-                let Some(vfs) = crate::workspace_runtime::current_handle(cx)
+                let Some(vfs) = crate::workspace_runtime::active_handle(cx)
                     .map(|handle| handle.project().vfs().clone())
-                    .or_else(|| crate::kernel::project(cx).map(|project| project.vfs().clone()))
+                    .or_else(|| {
+                        crate::workspace_runtime::active_project(cx)
+                            .map(|project| project.vfs().clone())
+                    })
                 else {
                     return;
                 };

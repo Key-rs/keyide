@@ -178,7 +178,11 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
     cx.run_until_parked();
 
     // 通知分组与动作处理器经平台扩展点装配进应用级通知服务。
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
     assert!(
         application
             .notifications()
@@ -349,7 +353,7 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
     let confirmed = Rc::new(Cell::new(0u32));
     let hit = Rc::clone(&confirmed);
     cx.update(|cx| {
-        crate::dialogs::open_confirm(
+        keyide_ui::dialogs::open_confirm(
             cx,
             DialogRequest::confirm("直接确认", "确认执行动作？", "执行", "取消"),
             move |_| hit.set(hit.get() + 1),
@@ -370,7 +374,7 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
 
     let hit = Rc::clone(&confirmed);
     cx.update(|cx| {
-        crate::dialogs::open_confirm(
+        keyide_ui::dialogs::open_confirm(
             cx,
             DialogRequest::confirm("直接取消", "取消不应执行动作？", "执行", "取消"),
             move |_| hit.set(hit.get() + 10),

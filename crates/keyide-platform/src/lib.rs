@@ -16,6 +16,7 @@ pub mod contract;
 pub mod contribution;
 pub mod crash;
 pub mod credentials;
+pub mod debug_log;
 pub mod debugger;
 pub mod diagnostics;
 pub mod dialogs;

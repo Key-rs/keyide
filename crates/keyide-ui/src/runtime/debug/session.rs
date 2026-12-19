@@ -69,7 +69,7 @@ impl DebugRuntime {
         let adapter = self.adapter.clone();
         let root = self.root.clone();
         match DapServer::spawn(
-            &keyide_ui::runtime::dedicated_runtime(cx.background_executor()),
+            &crate::runtime::dedicated_runtime(cx.background_executor()),
             &adapter,
             root,
         ) {

@@ -18,7 +18,11 @@ fn product_diagnostic_bundle_includes_layout_extensions_settings_errors_and_cras
             .expect("装配工程");
     });
     cx.run_until_parked();
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
 
     let handle: AnyWindowHandle = cx
         .open_window(size(px(1384.), px(992.)), |window, cx| {

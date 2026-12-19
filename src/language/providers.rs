@@ -511,7 +511,7 @@ impl DefinitionProvider for RoutedDefinitionProvider {
                 .definition(&path, &source, offset, 0, timeout, &CancelToken::new())
                 .await;
             if let Some(reason) = routed.meta.failure_reason() {
-                crate::debug_log::warn_with_fields(
+                keyide_platform::debug_log::warn_with_fields(
                     "定义跳转路由降级",
                     [
                         ("feature", routed.meta.feature.as_str()),

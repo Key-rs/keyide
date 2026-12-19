@@ -98,7 +98,11 @@ fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
     cx.update_window(handle_a, |_, window, cx| window.render_frame(cx))
         .expect("渲染 A");
     cx.run_until_parked();
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
     let _runtime_b = build_runtime_for_root(cx, &application, &root_b);
     let (handle_b, _view_b) = open_workspace(cx, size(px(1384.), px(992.)));
     cx.update_window(handle_b, |_, window, cx| window.render_frame(cx))
@@ -209,7 +213,11 @@ fn two_project_windows_keep_isolated_runtimes_documents_trees_and_switch_only_ow
         .expect("渲染 A");
     cx.run_until_parked();
     let runtime_a = cx.read(|cx| runtime_of(&view_a, cx));
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
 
     // 第二工程窗口：独立运行时排队后由 Workspace 消费。
     let runtime_b = build_runtime_for_root(cx, &application, &root_b);
@@ -591,7 +599,7 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
         let project_b = runtime_b.read(cx).project();
         assert_eq!(project_a.id(), project_b.id(), "两个窗口现在共享 C");
         assert!(!project_a.is_disposed());
-        let sessions = crate::kernel::application(cx)
+        let sessions = keyide_ui::host::current_application(cx)
             .expect("应用")
             .window_sessions();
         assert_eq!(sessions.window_count(), 2);
@@ -646,7 +654,11 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
         .expect("渲染 A");
     cx.run_until_parked();
     let runtime_a = cx.read(|cx| runtime_of(&view_a, cx));
-    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("应用")
+            .clone()
+    });
     let runtime_b = build_runtime_for_root(cx, &application, &root_b);
     let (handle_b, view_b) = open_workspace(cx, size(px(1384.), px(992.)));
     cx.update_window(handle_b, |_, window, cx| window.render_frame(cx))
@@ -735,7 +747,7 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
     cx.run_until_parked();
 
     cx.update(|cx| {
-        let project = crate::kernel::project(cx).expect("启动主工程");
+        let project = crate::workspace_runtime::active_project(cx).expect("启动主工程");
         assert_eq!(
             project.root(),
             Some(root_a.as_path()),
@@ -812,8 +824,11 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
         "B 窗口恢复 B 标签"
     );
 
-    let restored_application =
-        cx.update(|cx| crate::kernel::application(cx).expect("重启应用").clone());
+    let restored_application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("重启应用")
+            .clone()
+    });
     cx.read(|_| {
         let sessions = restored_application.window_sessions();
         assert_eq!(sessions.window_count(), 2, "重启后仍记录两个逻辑窗口");
