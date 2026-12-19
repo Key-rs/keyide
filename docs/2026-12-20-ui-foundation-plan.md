@@ -393,3 +393,19 @@ F-0 审计基线
 ```
 
 > 每片完成后先提交代码、再提交文档；任何一片失败即回滚该片，不带半成品进入下一片。
+
+---
+
+## 8. 施工记录（F-6..F-10）
+
+### 2026-12-20 F-6：停靠/工具窗/壳层/工作区宿主迁移（完成）
+
+- **F-6.1（`d07e65a`）**：`crates/keyide-ui/src/tool_windows/dock/{layout_state,persistence}.rs`：
+  - 工具窗口布局状态（`ToolWindowState`/`SavedToolWindowState`/`default_states`/`apply_move`/`restore_layout_for`/`rail_slots_for` 等）迁入通用层，`ToolWindowLayoutStore` 按显式 `HostWindowId` 隔离；`layout_from_area` 保留旧存档降级。
+  - 持久化继续走平台 `SettingsStore`（`dock-layout`/`tool-window-layout`，`LAYOUT_VERSION=2`，损坏/旧版/缺省分流，原子写测试随迁）；`keyide-ui` 无 `std::fs`。
+  - 根 `WorkspaceHandle.tool_layout`/`set_tool_layout` 删除，改为 `host_window_id` 标记（`register_window`/`acquire_runtime_for_window` 写入），`layout_window_id` 显式解析到布局真源；根 `dock/{tool_windows,persistence}.rs` 变薄 re-export（门禁登记）。
+- **F-6.2（`c8223ed`）**：`keyide_ui::tool_windows::dock::{dnd,locator,layout,skin,panels}` 承接拖拽落点/预览/反馈、面板实时身份 `reveal/hide/focus`、默认布局应用/重建、`KeyideDock` 皮肤与面板头（单面板标题、多内容 chip、更多/隐藏、底线条件）、面板工厂解析与 `PanelFactoryInvoker` 多窗口上下文注入；`keyide_ui::design` 补 `button_icon_token`/`blend_colors_in_rgb` 与 `current_{header,editor,tree,drag,vcs}` 快照访问器。根 `dock/{dnd,layout,locator,skin}.rs` 与子文件删除/薄化；根 `dock/panels.rs` 只保留编辑区工厂（F-7）与解析器/注入装配。
+- **F-6.3（`7b7e0ad`）**：`keyide_ui::chrome::{title_bar,rail,status_bar}` 承接标题栏三态/控件、左右竖条（含 drop 预览）、状态栏；`StatusBarHost` 显式按 `HostWindowId` 注入应用/工程、左侧面包屑/分支与活动任务区（取消回调），缺失宿主回退中性默认名/产品项；根 `RootStatusBarHost` 适配 `WorkspaceSession` 与 `TaskService`。根 `src/chrome/*` 变薄并有独立测试模块。
+- **F-6.4（`52e465d`）**：`keyide_ui::workbench::ide_frame` 承接 `Workspace`（`DockArea` 构建/皮肤/底栏跨侧 opt-in、布局存档安装与旧版确认框、500ms 保存防抖、退出刷盘、窗口会话几何/激活/切换工程回调、`DialogRuntime`、`ExpandedMenu`/`SettingsEntryMenu`/`Palette`、动作弹层与菜单锚点）。`FrameHost` 提供显式 `HostWindowId` 的会话/标题/运行态/状态目录/动作/对话框注入；通用工具窗/菜单/插件动作/命令面板处理器内聚到 frame，产品领域动作经 `FrameAction` 交组合根。根 `src/workspace.rs` 变薄 re-export，`src/workspace_action_handlers.rs` 删除，逻辑进入 `src/host.rs::RootFrameHost`；根 `RootUiHost` 等仍为 F-8 过渡适配。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets`、`cargo test --workspace` 全绿；**根包 348 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 63 + keyide-product-minimal 5 + keyide-ui 141 = 976 passed**（5 ignored，0 failed）。新增 `keyide_ui` 布局/DnD/落点/边框几何测试；既有标题栏三态/竖条/状态栏/拖拽/持久化/多窗口恢复/最小产品测试保持。
+- **偏差/下片入口**：`src/dock/panels.rs` 仍保留编辑区过渡工厂与 `gpui_kit` 面板句柄桥（F-7 删除）；根 `src/dock/editor*.rs`、`src/editor_session.rs` 与领域运行时仍留根包；F-7 从 EditorSession/EditorPanel/editor_popups 边界迁移开始。

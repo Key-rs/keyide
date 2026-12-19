@@ -1115,6 +1115,14 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 363 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 63 + keyide-product-minimal 5 + keyide-ui 118 = 968 passed（5 ignored，0 failed）**；设置窗口/搜索/Apply/Reset/插件页/运行时插件设置/键位/外观/语言服务器测试保持；新增 provider 缺失降级/安装覆盖/控制器委托 Apply、IDEA 目录 provider、minimal 设置目录、父窗口工程绑定与重开重绑（多窗口设置隔离）测试。
 - 偏差/仍待推进：目录/页面 provider 以 `keyide_ui::settings::ui` Global 注册（与 F-2/F-4 provider 模式一致），未按早期草案放进 `SettingsHost` 方法；`NodeKind` 保留为通用页面类别分发枚举，具体页面映射在产品包；旧 `SettingsDialog`/`SettingsSession` 框架与 `SettingsView` 新壳并存（插件 Configurable 页由产品 `plugin_page` 渲染）；根 `settings::generic_catalog` 仅保留测试/兼容入口。
 
+#### 2026-12-20 UI 地基 F-6：Dock/ToolWindow/Chrome/Workspace 迁移（完成）
+
+- `keyide_ui::tool_windows::dock` 承接工具窗口布局真源（`layout_state`/`persistence`，按 `HostWindowId` 隔离，删除 `WorkspaceHandle.tool_layout`）、拖拽（`dnd`）、定位（`locator`）、默认布局（`layout`）、面板工厂桥接（`panels`）与停靠皮肤（`skin`，单面板标题/多标签/更多/隐藏/底线条件）。
+- `keyide_ui::chrome` 承接标题栏三态/控件、左右竖条与状态栏；`StatusBarHost` 按显式窗口注入工程/文件/分支数据与活动任务区（缺失宿主回退中性默认，产品项/渐变/图标走设计快照）。
+- `keyide_ui::workbench::ide_frame` 承接 `Workspace` 与通用动作处理器（布局恢复/旧版确认、保存防抖、退出刷盘、`FrameHost` 注入会话/窗口绑定/产品领域动作/对话框宿主）；根 `src/workspace.rs` 变薄，`src/workspace_action_handlers.rs` 删除，产品处理器进 `src/host.rs::RootFrameHost`。
+- 验证：全量门禁全绿；**根包 348 + 平台 409（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 141 = 976 passed**（5 ignored，0 failed）；提交 `d07e65a`、`c8223ed`、`7b7e0ad`、`52e465d`。
+- 偏差/下片入口：`src/dock/panels.rs` 仍留编辑区工厂（F-7）；`src/dock/editor*.rs`、`src/editor_session.rs` 与领域运行时仍留根包，下一棒 F-7。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

@@ -235,6 +235,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **F-5 已完成（2026-12-20）**：`keyide_ui::host::SettingsHost` 扩展语言服务器/运行/调试/测试/语言热重载/插件宿主管理/订阅（根 `RootSettingsHost` 过渡实现）；通用设置壳迁入 `keyide_ui::settings::ui`（`SettingsView` 窗口/单实例/父窗口绑定、render/sidebar/chrome/icons/content/actions/forms/drafts/tree/operations + `SettingsCatalogProvider`/`SettingsPagesProvider`/`SettingsPagesController`，缺失 provider 降级为空树/空控制器/占位页）；IDEA 设置页与文案/草稿迁入 `keyide_product_idea::settings_pages`，minimal 独立最小设置目录；根 `src/settings/*` 仅剩薄组合根/适配与测试（旧实现文件删除），`src/operations.rs` 薄 re-export，均纳入薄出口门禁；测试 **根包 363 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 63 + keyide-product-minimal 5 + keyide-ui 118 = 968 passed**（5 ignored）。
 
+**F-6 已完成（2026-12-20，`d07e65a`/`c8223ed`/`7b7e0ad`/`52e465d`）**：工具窗口布局真源迁入 `keyide_ui::tool_windows::dock`（`layout_state`/`persistence`/`dnd`/`locator`/`layout`/`panels`/`skin`），状态按显式 `HostWindowId` 隔离并删除 `WorkspaceHandle.tool_layout`；`keyide_ui::chrome` 承接标题栏/工具栏控件、边缘竖条与状态栏（`StatusBarHost` 按窗口注入左侧工程/文件/分支与活动任务区，产品项/渐变/图标经设计快照）；`keyide_ui::workbench::ide_frame` 承接 `Workspace` 与通用动作处理器（`FrameHost` 注入工程会话、窗口会话/几何、产品领域动作、对话框宿主与持久化目录，缺失宿主显式中性降级）；根 `src/dock/{layout,tool_windows,dnd,persistence,locator,skin,panels}`、`src/chrome/{title_bar,rail,status_bar}`、`src/workspace.rs` 变薄 re-export，删除 `src/workspace_action_handlers.rs`（产品动作处理器进入根 `RootActionHost`/`FrameHost` 薄适配）；IDE 默认外观/布局/多窗口/设置/动作测试保持；测试 **根包 348 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 63 + keyide-product-minimal 5 + keyide-ui 141 = 976 passed**（5 ignored）。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。

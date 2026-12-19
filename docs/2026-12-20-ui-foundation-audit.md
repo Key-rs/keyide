@@ -174,3 +174,15 @@
 - [x] 不改变生产行为；全量门禁保持全绿。
 
 **下一步**：F-1 Host Services 核心（已同步开始实现：`keyide-platform::ui::host` DTO、`keyide-ui::host` traits/Global/ProductBrand、根 `src/host.rs` 过渡实现与测试）。
+
+---
+
+## 7. F-6 施工后状态（2026-12-20）
+
+- G1 窗口/工作区上下文：`keyide_ui::workbench::ide_frame::{Workspace, FrameHost}` + `keyide_ui::chrome::status_bar::StatusBarHost` 已按显式 `HostWindowId` 注入；根 `host.rs` 为过渡实现（F-8 收敛）。
+- G2 面板/工具窗注册表：`keyide_ui::tool_windows::dock::panels` 完成工厂桥接与上下文注入钩子；根 `dock/panels.rs` 仅保留编辑区过渡工厂（F-7）。
+- G5 产品品牌/外观内容：`keyide_ui::design` 新增通用令牌/字体/图标与渐变访问器；`chrome/*` 与 `ide_frame` 只消费快照/provider。
+- G6 停靠布局状态：`keyide_ui::tool_windows::dock::layout_state::ToolWindowLayoutStore` 成为唯一真源（`HostWindowId` 键）；`WorkspaceHandle.tool_layout` 已删除。
+- G7 编辑器/语言边界、G8 占位：仍待 F-7/F-9/F-10。
+- 薄出口门禁新增：`chrome/{rail,status_bar,title_bar}.rs`、`dock/{dnd,layout,locator,persistence,tool_windows}.rs`、`dock/skin/{mod,chrome}.rs`、`workspace.rs`；顶层白名单移除 `workspace_action_handlers.rs`。
+- 测试：根包 348 + 平台 409（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 141 = 976 passed（5 ignored）。

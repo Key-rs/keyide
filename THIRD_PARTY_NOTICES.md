@@ -50,3 +50,32 @@ license texts are distributed with their crates.
   implement host-service DTO/traits/globals following IntelliJ Platform's
   Application/Project/Window/DataContext service-boundary model; no JVM source
   file was copied verbatim in F-1. Future adapted files will be listed here.
+
+## UI foundation slices (F-6, 2026-12-20)
+
+F-6 migrated existing keyide dock/chrome/workspace code into `keyide-ui`
+without copying JVM source; the following IntelliJ Community (Apache-2.0)
+sources are recorded as architecture/behavior references for the migrated
+generic pieces:
+
+- `platform/platform-impl/src/com/intellij/openapi/wm/impl/ToolWindowManagerImpl.kt`
+  and `ToolWindowPane.kt` — window-scoped tool-window layout/state and
+  primary/split stripe grouping referenced by
+  `crates/keyide-ui/src/tool_windows/dock/{layout_state,locator,layout}.rs`.
+- `platform/platform-impl/src/com/intellij/openapi/wm/impl/status/ToolWindowDragHelper.kt`
+  and `AbstractDroppableStripe` — drop-target halves/rail preview and drag
+  feedback referenced by `crates/keyide-ui/src/tool_windows/dock/dnd/`.
+- `ToolWindowHeader` / `IslandsTabPainter` / `SquareStripeButtonLook` —
+  panel-header band, tab selection, and stripe cell geometry referenced by
+  `crates/keyide-ui/src/tool_windows/dock/skin/` and
+  `crates/keyide-ui/src/chrome/rail/`.
+- `platform/platform-impl/src/com/intellij/openapi/wm/impl/ToolWindowStripeButton.kt`
+  and `ToolWindowPaneNewButtonManager.kt` — stripe slot ordering/placement
+  semantics referenced by `crates/keyide-ui/src/chrome/rail/`.
+- IntelliJ Platform `DataContext` / action-system / `ToolWindowManager` service
+  boundaries referenced by `crates/keyide-ui/src/workbench/ide_frame/` and the
+  `FrameHost` / `StatusBarHost` provider seams.
+
+No Kotlin/Java source was copied verbatim; only architecture, sizing and
+interaction semantics were translated into Rust + gpui-kit. Existing keyide
+geometry/pixel tests remain the visual acceptance evidence.
