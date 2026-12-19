@@ -19,8 +19,10 @@ use keyide_platform::vcs::{
 };
 use keyide_platform::vfs::LocalFileSystem;
 
+pub mod diff;
 pub mod vcs;
 
+pub use diff::DiffPanel;
 pub use vcs::*;
 
 pub struct GitPlugin;
