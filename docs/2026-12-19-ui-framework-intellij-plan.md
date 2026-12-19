@@ -853,6 +853,15 @@ pub struct WorkbenchConfig {
 - 偏差：`editor_session.rs` 的 LSP/PSI/高亮/诊断/断点/文档业务仍留在产品 `EditorSession`，通用 `FileEditorManagerImpl` 目前与产品 `EditorSession` 通过 DTO/标签模型适配而非物理替换（产品 gpui-kit `EditorState` 渲染/输入仍由 `EditorSession`+`dock/editor` 承担）；`Editor`/各 Model 为语义适配层，未逐一包装 gpui-kit 实体内部 API；完整 `FileEditorComposite`（一文件多编辑器）与产品 Diff/LocalHistory 编辑器 provider 接入按后续需求推进；`Workspace`/窗口会话持久化仍使用既有 `SessionTabs` 兼容格式（已提供通用 `EditorAreaState` DTO 可迁移）。
 - 下一步：UIF-5（Settings 框架全 EP 化）。
 
+#### 2026-12-19 UIF-5：Settings 框架契约与目录会话基础（完成，提交 `50a32ed`）
+
+- 平台新增 `ui::settings`：`ConfigurableEP` 全属性（id/group_id/parent_id/group_weight/display_name/key/bundle/instance/provider/non_default_project/dynamic/children_ep_name/children/tree_renderer/searchable_in_actions/description/keywords/scope/lazy/kind/fields/validate/reset）+ `ConfigurablePageKind`；`ConfigurableGroupDescriptor`、`SearchableOptionContribution`、`SettingsEditorDescriptor`；EP：`keyide.applicationConfigurable`/`keyide.projectConfigurable`/`keyide.settingsGroup`/`keyide.search.optionContributor`/`keyide.settingsEditor`；旧 `settings_pages::Configurable` 兼容保留。
+- `keyide-ui::settings`：`SettingsCatalog`（EP/旧页/分组/父子树/路径/搜索/搜索选项/编辑器描述符合并）、`SettingsTreeNode`/`SettingsPageDescriptor`/`SettingsSearchHit`；`Configurable` trait + `SchemaConfigurable`（字段值/整数校验/apply/reset/modified）；`ConfigurableWrapper`；`OptionsEditorContext`/`OptionsEditorColleague`（当前页/修改集合/错误集合/父子映射/事件）；`SettingsSession`（apply_all 事务失败切页并保留脏状态/取消重置/单页重置）；`SettingsDialog`（导航历史/搜索/侧栏/固定/应用/取消）；`SettingsNonModalDialog`/`SettingsDialogFactory`/`SettingsNonModalDialogFactory`/`ShowSettingsUtil`（单实例复用/工厂覆盖）；`SettingsEditor` + `SettingsEditorRegistry`。
+- 产品侧：`settings::generic_catalog` 把 CLion 目录树 + 插件页 + 新 EP 页投影为通用 `SettingsCatalog`（`SettingsView::new` 消费，旧渲染/搜索/草稿保持兼容）；`app::declare_core_extensions` 声明设置框架 5 个 EP。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 443 + 平台 404（5 ignored）+ 进程集成 3 + keyide-ui 65 = 915 passed（5 ignored，0 failed）**；现有设置窗口/搜索/Apply/Reset/插件页/运行时插件设置测试保持，`keyide-ui` 边界测试保持全绿。
+- 偏差：产品 `SettingsView` 仍保留 `run`/`debug`/`test`/`language_servers`/`keymap`/`plugin_pages` 草稿与 `NodeKind` 分发（已投影到通用目录但尚未物理迁为 EP/Custom 页实现）；`SettingsDialog`/树/搜索/会话为通用模型，产品设置窗口仍由旧 `SettingsView` 渲染（含像素/几何基线），尚未替换为 keyide-ui 渲染器；内置 213 节点目录仍由产品 `catalog*.rs` 生成后投影（尚未改为 EP 贡献数据）；`ConfigurableProvider` 延迟实例注册、自定义页 `SettingsEditor` 真实接入（Keymap 等）、运行时 `SettingsSink` 直接写新 EP 页随后续真实页面迁移收口。
+- 下一步：UIF-6（Notification / StatusBar / Welcome + 通用面板）。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
