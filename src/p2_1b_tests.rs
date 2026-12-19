@@ -27,7 +27,8 @@ fn open_workspace(
 }
 
 fn runtime_of(view: &Entity<Workspace>, cx: &gpui_kit::App) -> Entity<WorkspaceRuntime> {
-    view.read(cx).runtime_entity()
+    workspace_runtime::runtime_for_host_window_id(cx, view.read(cx).host_window_id())
+        .expect("窗口运行时")
 }
 
 fn open_in_window(

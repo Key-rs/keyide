@@ -3,7 +3,8 @@
 use super::*;
 use crate::dock::locator;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{TestAppContext, px, size};
+use gpui_kit::{AppContext as _, Entity, TestAppContext, px, size};
+use std::sync::Arc;
 
 /// 测试解析活动运行时的显式停靠布局窗口 id。
 pub(super) fn layout_window_id(cx: &gpui_kit::App) -> keyide_platform::ui::host::HostWindowId {

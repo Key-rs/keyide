@@ -1,0 +1,1048 @@
+//! 工作区 IDE Frame（F-6）：把标题栏、边缘竖条、停靠区、状态栏拼成一个窗口，
+//! 负责布局默认/恢复/保存时机、会话持久化触发与窗口内动作派发。
+//!
+//! 具体工程/运行时数据由组合根安装的 [`FrameHost`] 提供；本模块不引用根产品或领域运行时。
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::dock::{DockArea, DockAreaState, DockEvent, DockSkin};
+use gpui_kit::component::menu::{AppMenuBar, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme, Icon, IconName, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
+    Focusable as _, Global, Hsla, Image, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Pixels, Point, ReadGlobal as _, Render, Size, Styled as _,
+    StyledImage as _, Subscription, Task, Window, anchored, deferred, div, img, px,
+};
+use keyide_platform::commands::CommandPlace as Place;
+use keyide_platform::ui::host::HostWindowId;
+use keyide_platform::window_sessions::WindowId;
+
+use crate::actions::ShowDiffAction;
+use crate::actions::builtin::{
+    BuildProjectAction, CleanProjectAction, DebugActiveAction, DebugContinueAction,
+    DebugStepInAction, DebugStepOutAction, DebugStepOverAction, FocusToolWindow, GotoAction,
+    HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction, OpenToolwindowMenu,
+    RebuildProjectAction, RenameSymbolAction, ResetToolWindowLayoutAction, RunActiveConfigAction,
+    RunTestsAction, SaveAllAction, ShowLocalHistoryAction, ShowParameterInfoAction,
+    ShowSettingsAction, StopActiveRunAction, ToggleLineBreakpointAction, ToggleMainMenu,
+    ToggleSettingsEntryMenuAction,
+};
+use crate::actions::carrier;
+use crate::actions::expanded_menu::ExpandedMenu;
+use crate::actions::kernel::{ActionContext, ActionId, ActionRegistry, InvokePluginAction};
+use crate::actions::palette::Palette;
+use crate::chrome::{rail, status_bar, title_bar};
+use crate::design::{current_ide_theme, current_title_bar_content};
+use crate::dialogs::DialogRuntime;
+use crate::host::{current_product_brand, host_services};
+use crate::panels::PanelName;
+use crate::settings::entry_menu::SettingsEntryMenu;
+use crate::tool_windows::dock;
+use crate::tool_windows::dock::dnd;
+use crate::tool_windows::dock::layout;
+use crate::tool_windows::dock::layout_state as tool_windows;
+use crate::tool_windows::dock::locator;
+use crate::tool_windows::dock::persistence;
+use crate::tool_windows::dock::skin::KeyideDock;
+use crate::tool_windows::dock::window_id;
+use crate::tool_windows::registry::Registry;
+
+/// 布局变化后等多久落盘：拖拽过程中会连续触发，没必要每次写文件。
+const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
+/// 主停靠区的标识与版本。
+const DOCK_AREA_ID: &str = "keyide-main";
+/// 默认窗口客户区尺寸（宽 × 高）。
+pub const DEFAULT_WORKSPACE_WIDTH: f32 = 1384.;
+pub const DEFAULT_WORKSPACE_HEIGHT: f32 = 992.;
+
+pub fn default_workspace_size() -> Size<Pixels> {
+    Size {
+        width: px(DEFAULT_WORKSPACE_WIDTH),
+        height: px(DEFAULT_WORKSPACE_HEIGHT),
+    }
+}
+
+/// 宿主在窗口构造阶段返回的会话绑定信息。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FrameWindowInit {
+    pub window_session_id: Option<WindowId>,
+    pub restored_size: Option<Size<Pixels>>,
+}
+
+/// 需要交还组合根处理的产品领域动作。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameAction {
+    RenameSymbol,
+    ShowParameterInfo,
+    HighlightUsages,
+    OpenFolder,
+    SaveAll,
+    RunActive,
+    StopRun,
+    RunTests,
+    Build,
+    Rebuild,
+    Clean,
+    DebugActive,
+    ToggleBreakpoint,
+    DebugContinue,
+    DebugStepOver,
+    DebugStepIn,
+    DebugStepOut,
+    ShowDiff,
+    ShowLocalHistory,
+    ShowSettings,
+}
+
+/// 工作区宿主：工程会话、领域动作、窗口会话、持久化目录与对话框宿主。
+pub trait FrameHost: 'static {
+    fn init_window(
+        &self,
+        cx: &mut App,
+        window: &mut Window,
+        host_window: HostWindowId,
+    ) -> FrameWindowInit;
+    fn observe_frame(&self, _cx: &mut Context<Workspace>, _host_window: HostWindowId) {}
+    fn project_name(&self, cx: &App, host_window: HostWindowId) -> Option<String> {
+        let _ = (cx, host_window);
+        None
+    }
+    fn is_running(&self, cx: &App, host_window: HostWindowId) -> bool {
+        let _ = (cx, host_window);
+        false
+    }
+    fn state_dir(&self, cx: &App, host_window: HostWindowId) -> Option<PathBuf> {
+        let _ = (cx, host_window);
+        None
+    }
+    fn restore_project_session(
+        &self,
+        _cx: &mut App,
+        _window: &mut Window,
+        _host_window: HostWindowId,
+    ) {
+    }
+    fn update_window_geometry(
+        &self,
+        cx: &App,
+        window: &Window,
+        host_window: HostWindowId,
+        session: Option<WindowId>,
+    ) {
+        let _ = (cx, window, host_window, session);
+    }
+    fn activate_window(
+        &self,
+        cx: &mut App,
+        window: AnyWindowHandle,
+        host_window: HostWindowId,
+        session: Option<WindowId>,
+    ) {
+        let _ = (cx, window, host_window, session);
+    }
+    fn before_quit(&self, cx: &mut App, host_window: HostWindowId) {
+        let _ = (cx, host_window);
+    }
+    fn notify_workspace_warning(&self, window: &mut Window, cx: &mut App, message: String) {
+        let _ = (window, cx, message);
+    }
+    fn log_error(&self, message: &str);
+    fn window_title(&self, cx: &App) -> String {
+        current_product_brand(cx)
+            .map(|brand| brand.display_name)
+            .unwrap_or_else(|| "IDE".to_string())
+    }
+    fn dialog_runtime(
+        &self,
+        cx: &mut Context<Workspace>,
+        host_window: HostWindowId,
+    ) -> Entity<DialogRuntime>;
+    fn switch_folder(
+        &self,
+        frame: &mut Workspace,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    );
+    fn invoke_action(
+        &self,
+        frame: &mut Workspace,
+        action: FrameAction,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    );
+}
+
+struct FrameHostState(Option<Rc<dyn FrameHost>>);
+
+impl Global for FrameHostState {}
+
+/// 安装工作区宿主（组合根 bootstrap 阶段调用；覆盖已有实现）。
+pub fn install_frame_host(cx: &mut App, host: Rc<dyn FrameHost>) {
+    cx.set_global(FrameHostState(Some(host)));
+}
+
+/// 当前工作区宿主；未安装返回 `None`。
+pub fn frame_host(cx: &App) -> Option<Rc<dyn FrameHost>> {
+    cx.try_global::<FrameHostState>()
+        .and_then(|state| state.0.clone())
+}
+
+struct DefaultFrameHost;
+
+impl FrameHost for DefaultFrameHost {
+    fn init_window(
+        &self,
+        _cx: &mut App,
+        _window: &mut Window,
+        _host_window: HostWindowId,
+    ) -> FrameWindowInit {
+        FrameWindowInit::default()
+    }
+
+    fn log_error(&self, _message: &str) {}
+
+    fn dialog_runtime(
+        &self,
+        cx: &mut Context<Workspace>,
+        _host_window: HostWindowId,
+    ) -> Entity<DialogRuntime> {
+        cx.new(|cx| DialogRuntime::new(Default::default(), None, cx))
+    }
+
+    fn switch_folder(
+        &self,
+        _frame: &mut Workspace,
+        _path: &Path,
+        _window: &mut Window,
+        _cx: &mut Context<Workspace>,
+    ) {
+    }
+
+    fn invoke_action(
+        &self,
+        _frame: &mut Workspace,
+        _action: FrameAction,
+        _window: &mut Window,
+        _cx: &mut Context<Workspace>,
+    ) {
+    }
+}
+
+struct CachedGradient {
+    background: Hsla,
+    center: Hsla,
+    right_width: Pixels,
+    fade_height: Pixels,
+    left_width: Pixels,
+    image: Arc<Image>,
+}
+
+/// 通用动作弹层（工具窗口 `⋮` / 插件菜单载体）：一个隶属于根视图的 PopupMenu + 锚点。
+pub struct ActionPopup {
+    pub popup: Entity<gpui_kit::component::menu::PopupMenu>,
+    pub origin: Point<Pixels>,
+    pub previous_focus: Option<FocusHandle>,
+    pub _dismiss: Subscription,
+}
+
+pub struct Workspace {
+    focus_handle: FocusHandle,
+    /// 主停靠区（公开给宿主与组合根的布局持久化/恢复使用）。
+    pub dock_area: Entity<DockArea>,
+    app_menu_bar: Entity<AppMenuBar>,
+    expanded_menu: Entity<ExpandedMenu>,
+    settings_entry_menu: Entity<SettingsEntryMenu>,
+    palette: Entity<Palette>,
+    last_saved: Option<DockAreaState>,
+    last_saved_layout: Option<Vec<tool_windows::SavedToolWindowState>>,
+    gradient_cache: Option<CachedGradient>,
+    action_popup: Option<ActionPopup>,
+    _save_task: Option<Task<()>>,
+    dialog_runtime: Entity<DialogRuntime>,
+    window_session_id: Option<WindowId>,
+    host_window: HostWindowId,
+    host: Rc<dyn FrameHost>,
+}
+
+impl Workspace {
+    pub fn host_window_id(&self) -> HostWindowId {
+        self.host_window
+    }
+
+    pub fn window_session_id(&self) -> Option<WindowId> {
+        self.window_session_id
+    }
+
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+
+    /// 本窗口布局真源的显式键。
+    pub fn layout_window_id(&self) -> HostWindowId {
+        self.host_window
+    }
+
+    pub fn state_dir(&self, cx: &App) -> PathBuf {
+        self.host
+            .state_dir(cx, self.host_window)
+            .unwrap_or_default()
+    }
+
+    fn remembered_gradient(&mut self, bar: &crate::design::TitleBar, cx: &App) -> Arc<Image> {
+        let cache_hit = self.gradient_cache.as_ref().filter(|cache| {
+            cache.background == bar.background
+                && cache.center == bar.open_gradient
+                && cache.right_width == bar.gradient_width
+                && cache.fade_height == bar.gradient_height
+                && cache.left_width == bar.open_gradient_left
+        });
+        if let Some(cache) = cache_hit {
+            return cache.image.clone();
+        }
+        let params = crate::design::open_gradient_params(bar, bar.gradient_height);
+        let image = Arc::new(crate::design::current_title_bar_gradient(cx, params));
+        self.gradient_cache = Some(CachedGradient {
+            background: bar.background,
+            center: bar.open_gradient,
+            right_width: bar.gradient_width,
+            fade_height: bar.gradient_height,
+            left_width: bar.open_gradient_left,
+            image: image.clone(),
+        });
+        image
+    }
+
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus_handle = cx.focus_handle();
+        let host_window = window_id(window);
+        let host = frame_host(cx).unwrap_or_else(|| Rc::new(DefaultFrameHost));
+        let init = host.init_window(cx, window, host_window);
+        let window_session_id = init.window_session_id;
+
+        cx.observe_window_bounds(window, {
+            let host = host.clone();
+            move |_, window, cx| {
+                host.update_window_geometry(cx, window, host_window, window_session_id);
+            }
+        })
+        .detach();
+        cx.observe_window_activation(window, {
+            let host = host.clone();
+            move |_, window, cx| {
+                if window.is_window_active() {
+                    host.activate_window(
+                        cx,
+                        window.window_handle(),
+                        host_window,
+                        window_session_id,
+                    );
+                }
+            }
+        })
+        .detach();
+
+        let mut dock_skin = None;
+        let dock_area = cx.new(|cx| {
+            let skin = DockSkin::new(cx);
+            dock_skin = Some(skin.clone());
+            let weak = cx.weak_entity();
+            DockArea::new(DOCK_AREA_ID, Some(persistence::LAYOUT_VERSION), window, cx)
+                .with_renderer(Rc::new(KeyideDock::new(skin, weak)))
+        });
+        if let Some(skin) = dock_skin {
+            skin.set_collapsed_tab_bar_visible(false, cx);
+        }
+        dock_area.update(cx, |area, cx| area.set_bottom_dock_spans_sides(true, cx));
+
+        cx.subscribe_in(
+            &dock_area,
+            window,
+            |this, dock_area, event: &DockEvent, window, cx| {
+                if matches!(event, DockEvent::LayoutChanged) {
+                    this.schedule_save(dock_area, window, cx);
+                    cx.notify();
+                    crate::actions::state::bump(cx);
+                }
+            },
+        )
+        .detach();
+
+        cx.on_app_quit({
+            let dock_area = dock_area.clone();
+            let host = host.clone();
+            move |_window, cx| {
+                let state_dir = host.state_dir(cx, host_window);
+                host.before_quit(cx, host_window);
+                let state = dock_area.read(cx).dump(cx);
+                let layout = tool_windows::saved_snapshot_for(host_window, cx);
+                let flush = state_dir.map(|config_dir| {
+                    cx.background_executor().spawn(async move {
+                        if let Err(err) = persistence::save_in(&config_dir, &state) {
+                            eprintln!("退出前保存布局失败: {err}");
+                        }
+                        if let Err(err) =
+                            persistence::save_tool_window_layout_in(&config_dir, &layout)
+                        {
+                            eprintln!("退出前保存工具窗口布局失败: {err}");
+                        }
+                    })
+                });
+                async move {
+                    if let Some(flush) = flush {
+                        flush.await;
+                    }
+                }
+            }
+        })
+        .detach();
+
+        let content = init.restored_size.unwrap_or_else(default_workspace_size);
+        if window.bounds().size != content {
+            window.resize(content);
+        }
+        window.set_window_title(&host.window_title(cx));
+
+        let state_dir = host.state_dir(cx, host_window);
+        Self::install_layout(&dock_area, content, state_dir, window, cx);
+        host.restore_project_session(cx, window, host_window);
+        if window.focused(cx).is_none() {
+            window.focus(&focus_handle, cx);
+        }
+
+        let app_menu_bar = carrier::install_bar(cx);
+        carrier::watch(cx, &app_menu_bar).detach();
+
+        let expanded_menu = ExpandedMenu::new(cx);
+        cx.observe(&expanded_menu, |_, _, cx| cx.notify()).detach();
+        let settings_entry_menu = cx.new(SettingsEntryMenu::new);
+        cx.observe(&settings_entry_menu, |_, _, cx| cx.notify())
+            .detach();
+        host.observe_frame(cx, host_window);
+
+        let palette = cx.new(|cx| Palette::new(window, cx));
+        let dialog_runtime = host.dialog_runtime(cx, host_window);
+
+        Self {
+            focus_handle,
+            dock_area,
+            app_menu_bar,
+            expanded_menu,
+            settings_entry_menu,
+            palette,
+            last_saved: None,
+            last_saved_layout: None,
+            gradient_cache: None,
+            action_popup: None,
+            _save_task: None,
+            dialog_runtime,
+            window_session_id,
+            host_window,
+            host,
+        }
+    }
+
+    /// 有存档就用存档，没有或坏了就退回默认布局，两种降级都要让用户看见。
+    fn install_layout(
+        dock_area: &Entity<DockArea>,
+        content: Size<Pixels>,
+        state_dir: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(config_dir) = state_dir else {
+            layout::apply_default(dock_area, content, window, cx);
+            return;
+        };
+        let host_window = window_id(window);
+        let state = match persistence::load_in(&config_dir) {
+            persistence::LoadOutcome::Missing => {
+                layout::apply_default(dock_area, content, window, cx);
+                return;
+            }
+            persistence::LoadOutcome::Corrupt(reason) => {
+                Self::notify_later(
+                    format!("布局存档不可用，已退回默认布局（{reason}）"),
+                    window,
+                    cx,
+                );
+                layout::apply_default(dock_area, content, window, cx);
+                return;
+            }
+            persistence::LoadOutcome::Current(state) => state,
+            persistence::LoadOutcome::Stale(state) => {
+                Self::ask_reset_or_keep(dock_area, window, cx);
+                state
+            }
+        };
+
+        let result = dock_area.update(cx, |area, cx| area.load(state, window, cx));
+        if result.is_err() {
+            Self::notify_later("恢复布局失败，已退回默认布局".to_string(), window, cx);
+            layout::apply_default(dock_area, content, window, cx);
+            return;
+        }
+        let registry = Registry::global(cx).clone();
+        if let Some(saved) = persistence::load_tool_window_layout_in(&config_dir) {
+            tool_windows::restore_layout_for(host_window, saved, &registry, cx);
+        } else {
+            let entries = {
+                let area = dock_area.read(cx);
+                tool_windows::layout_from_area(&registry, area, cx)
+            };
+            tool_windows::install_layout_for(host_window, entries, cx);
+        }
+    }
+
+    fn ask_reset_or_keep(
+        dock_area: &Entity<DockArea>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dock_area = dock_area.clone();
+        window.defer(cx, move |window, cx| {
+            window.open_alert_dialog(cx, move |alert, _, cx| {
+                let dock_area = dock_area.clone();
+                alert
+                    .icon(Icon::new(IconName::CircleAlert).text_color(cx.theme().warning))
+                    .title("默认布局已经更新")
+                    .description("存档的布局版本比当前程序旧。\n重置会丢弃现有布局改动，保留则继续用旧存档。")
+                    .confirm()
+                    .ok_text("重置为默认布局")
+                    .ok_variant(ButtonVariant::Danger)
+                    .cancel_text("保留旧布局")
+                    .on_ok(move |_, window, cx| {
+                        layout::apply_default(&dock_area, window.bounds().size, window, cx);
+                        true
+                    })
+            });
+        });
+    }
+
+    fn notify_later(message: String, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self_host_from_ctx(cx);
+        host.log_error(&message);
+        window.defer(cx, move |window, cx| {
+            if let Some(host) = frame_host(cx) {
+                host.notify_workspace_warning(window, cx, message);
+            } else if let Some(services) = host_services(cx) {
+                services.log_warn(&message);
+            }
+        });
+    }
+
+    pub fn schedule_save(
+        &mut self,
+        dock_area: &Entity<DockArea>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let host = self.host.clone();
+        let window_id = self.window_session_id;
+        let host_window = self.host_window;
+        let dock_area = dock_area.clone();
+        self._save_task = Some(cx.spawn_in(window, async move |this, window| {
+            window.background_executor().timer(SAVE_DEBOUNCE).await;
+
+            let result = this.update_in(window, |this, window, cx| {
+                host.update_window_geometry(cx, window, host_window, window_id);
+                let state = dock_area.read(cx).dump(cx);
+                let layout = tool_windows::saved_snapshot_for(host_window, cx);
+                if this.last_saved.as_ref() == Some(&state)
+                    && this.last_saved_layout.as_ref() == Some(&layout)
+                {
+                    return;
+                }
+                this.last_saved = Some(state.clone());
+                this.last_saved_layout = Some(layout.clone());
+                let Some(config_dir) = host.state_dir(cx, host_window) else {
+                    return;
+                };
+                if let Err(err) = persistence::save_in(&config_dir, &state) {
+                    host.log_error(&format!("保存布局失败: {err}"));
+                    host.notify_workspace_warning(window, cx, format!("布局存档写入失败：{err}"));
+                }
+                if let Err(err) = persistence::save_tool_window_layout_in(&config_dir, &layout) {
+                    host.log_error(&format!("保存工具窗口布局失败: {err}"));
+                }
+            });
+
+            if let Err(err) = result {
+                host.log_error(&format!("布局落盘任务未能执行: {err}"));
+            }
+        }));
+    }
+
+    pub fn switch_folder(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let host = self.host.clone();
+        host.switch_folder(self, path, window, cx);
+    }
+
+    fn dispatch_host_action(
+        &mut self,
+        action: FrameAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let host = self.host.clone();
+        host.invoke_action(self, action, window, cx);
+    }
+
+    /// 竖条按钮与快捷键走同一件事：隐藏/显示对应工具窗口；同一组里的其他工具窗口自动隐藏。
+    pub fn on_focus_tool_window(
+        &mut self,
+        action: &FocusToolWindow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = action.0;
+        if layout::placement_of(Registry::global(cx), name).is_none() {
+            return;
+        }
+        let decision = {
+            let area = self.dock_area.read(cx);
+            let shown = locator::is_shown_for(area, name, self.host_window, cx);
+            dock::click_semantics(shown)
+        };
+        self.dock_area.update(cx, |area, cx| match decision {
+            dock::Click::Hide => locator::hide(area, name, window, cx),
+            dock::Click::Show => locator::reveal(area, name, window, cx),
+        });
+        crate::actions::state::bump(cx);
+        let dock_area = self.dock_area.clone();
+        self.schedule_save(&dock_area, window, cx);
+        cx.notify();
+    }
+
+    /// 打开通用动作弹层（工具窗口 `⋮` 菜单）：挂到根视图焦点上下文并按 Esc/外点关闭。
+    pub fn open_action_popup(
+        &mut self,
+        place: Place,
+        panel: Option<PanelName>,
+        origin: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut extra = Vec::new();
+        if let Some(panel) = panel
+            && place == Place::ToolwindowPopup
+        {
+            extra.push(PopupMenuItem::new("隐藏").action(Box::new(HideToolWindow(panel))));
+        }
+        let popup =
+            carrier::build_place_popup(place, extra, Some(self.focus_handle.clone()), window, cx);
+        let previous_focus = window.focused(cx);
+        let focus_handle = popup.read(cx).focus_handle(cx);
+        let dismiss = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| {
+            this.close_action_popup(window, cx);
+            cx.notify();
+        });
+        focus_handle.focus(window, cx);
+        self.action_popup = Some(ActionPopup {
+            popup,
+            origin,
+            previous_focus,
+            _dismiss: dismiss,
+        });
+    }
+
+    pub fn close_action_popup(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(popup) = self.action_popup.take()
+            && let Some(focus) = popup.previous_focus
+            && !focus.contains_focused(window, cx)
+        {
+            window.focus(&focus, cx);
+        }
+    }
+
+    pub fn on_open_toolwindow_menu(
+        &mut self,
+        action: &OpenToolwindowMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let anchor = cx
+            .try_global::<dock::ToolwindowMenuAnchor>()
+            .copied()
+            .unwrap_or(dock::ToolwindowMenuAnchor { x: 320., y: 72. });
+        self.open_action_popup(
+            Place::ToolwindowPopup,
+            Some(action.0),
+            Point::new(px(anchor.x), px(anchor.y)),
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub fn on_hide_tool_window(
+        &mut self,
+        action: &HideToolWindow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dock_area.update(cx, |area, cx| {
+            locator::hide(area, action.0, window, cx);
+        });
+        crate::actions::state::bump(cx);
+        let dock_area = self.dock_area.clone();
+        self.schedule_save(&dock_area, window, cx);
+        cx.notify();
+    }
+
+    pub fn on_reset_tool_window_layout(
+        &mut self,
+        _: &ResetToolWindowLayoutAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dock_area = self.dock_area.clone();
+        layout::apply_default(&dock_area, window.bounds().size, window, cx);
+        crate::actions::state::bump(cx);
+        self.schedule_save(&dock_area, window, cx);
+        cx.notify();
+    }
+
+    pub fn on_toggle_main_menu(
+        &mut self,
+        _: &ToggleMainMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.expanded_menu
+            .update(cx, |menu, cx| menu.toggle(window, cx));
+        cx.notify();
+    }
+
+    pub fn on_toggle_settings_entry_menu(
+        &mut self,
+        _: &ToggleSettingsEntryMenuAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_entry_menu
+            .update(cx, |menu, cx| menu.toggle(window, cx));
+    }
+
+    pub fn on_invoke_plugin_action(
+        &mut self,
+        action: &InvokePluginAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = ActionId::new(action.0.clone());
+        let command = ActionRegistry::global(cx).plugin_command(&id);
+        if let Some(command) = command {
+            let mut context = ActionContext::for_window(window, cx);
+            command.execute(&mut context);
+        }
+    }
+
+    pub fn on_goto_action(&mut self, _: &GotoAction, window: &mut Window, cx: &mut Context<Self>) {
+        Palette::open(&self.palette, window, cx);
+    }
+
+    pub fn on_rename_symbol(
+        &mut self,
+        _: &RenameSymbolAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::RenameSymbol, window, cx);
+    }
+
+    pub fn on_show_parameter_info(
+        &mut self,
+        _: &ShowParameterInfoAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::ShowParameterInfo, window, cx);
+    }
+
+    pub fn on_highlight_usages(
+        &mut self,
+        _: &HighlightUsagesInFileAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::HighlightUsages, window, cx);
+    }
+
+    pub fn on_open_folder(
+        &mut self,
+        _: &OpenFolderAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::OpenFolder, window, cx);
+    }
+
+    pub fn on_save_all(&mut self, _: &SaveAllAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.dispatch_host_action(FrameAction::SaveAll, window, cx);
+    }
+
+    pub fn on_run_active(
+        &mut self,
+        _: &RunActiveConfigAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::RunActive, window, cx);
+    }
+
+    pub fn on_stop_run(
+        &mut self,
+        _: &StopActiveRunAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::StopRun, window, cx);
+    }
+
+    pub fn on_run_tests(
+        &mut self,
+        _: &RunTestsAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::RunTests, window, cx);
+    }
+
+    pub fn on_build_project(
+        &mut self,
+        _: &BuildProjectAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::Build, window, cx);
+    }
+
+    pub fn on_rebuild_project(
+        &mut self,
+        _: &RebuildProjectAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::Rebuild, window, cx);
+    }
+
+    pub fn on_clean_project(
+        &mut self,
+        _: &CleanProjectAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::Clean, window, cx);
+    }
+
+    pub fn on_debug_active(
+        &mut self,
+        _: &DebugActiveAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::DebugActive, window, cx);
+    }
+
+    pub fn on_show_settings(
+        &mut self,
+        _: &ShowSettingsAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::ShowSettings, window, cx);
+    }
+
+    pub fn on_toggle_breakpoint(
+        &mut self,
+        _: &ToggleLineBreakpointAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::ToggleBreakpoint, window, cx);
+    }
+
+    pub fn on_debug_continue(
+        &mut self,
+        _: &DebugContinueAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::DebugContinue, window, cx);
+    }
+
+    pub fn on_debug_step_over(
+        &mut self,
+        _: &DebugStepOverAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::DebugStepOver, window, cx);
+    }
+
+    pub fn on_debug_step_in(
+        &mut self,
+        _: &DebugStepInAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::DebugStepIn, window, cx);
+    }
+
+    pub fn on_debug_step_out(
+        &mut self,
+        _: &DebugStepOutAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::DebugStepOut, window, cx);
+    }
+
+    pub fn on_show_diff(
+        &mut self,
+        _: &ShowDiffAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::ShowDiff, window, cx);
+    }
+
+    pub fn on_show_local_history(
+        &mut self,
+        _: &ShowLocalHistoryAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dispatch_host_action(FrameAction::ShowLocalHistory, window, cx);
+    }
+}
+
+fn self_host_from_ctx(cx: &mut Context<Workspace>) -> Rc<dyn FrameHost> {
+    frame_host(cx).unwrap_or_else(|| Rc::new(DefaultFrameHost))
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(theme) = current_ide_theme(cx) else {
+            return div().size_full().into_any_element();
+        };
+        let menu_overlay = self
+            .expanded_menu
+            .read(cx)
+            .is_expanded()
+            .then(|| self.expanded_menu.clone().into_any_element());
+        let content = current_title_bar_content(cx);
+        let project_name = self
+            .host
+            .project_name(cx, self.host_window)
+            .unwrap_or_else(|| content.default_project_name.to_string());
+        let project = title_bar::TitleBarProject {
+            name: project_name.as_str(),
+            branch: content.default_branch,
+            profile: content.default_profile,
+            run_configuration: content.default_run_configuration,
+        };
+        let running = self.host.is_running(cx, self.host_window);
+        let bar = theme.active.title_bar.clone();
+        let gradient = self.remembered_gradient(&bar, cx);
+        div()
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::on_focus_tool_window))
+            .on_action(cx.listener(Self::on_open_toolwindow_menu))
+            .on_action(cx.listener(Self::on_hide_tool_window))
+            .on_action(cx.listener(Self::on_reset_tool_window_layout))
+            .on_action(cx.listener(Self::on_goto_action))
+            .on_action(cx.listener(Self::on_rename_symbol))
+            .on_action(cx.listener(Self::on_show_parameter_info))
+            .on_action(cx.listener(Self::on_highlight_usages))
+            .on_action(cx.listener(Self::on_open_folder))
+            .on_action(cx.listener(Self::on_save_all))
+            .on_action(cx.listener(Self::on_run_active))
+            .on_action(cx.listener(Self::on_stop_run))
+            .on_action(cx.listener(Self::on_run_tests))
+            .on_action(cx.listener(Self::on_build_project))
+            .on_action(cx.listener(Self::on_rebuild_project))
+            .on_action(cx.listener(Self::on_clean_project))
+            .on_action(cx.listener(Self::on_debug_active))
+            .on_action(cx.listener(Self::on_show_settings))
+            .on_action(cx.listener(Self::on_toggle_settings_entry_menu))
+            .on_action(cx.listener(Self::on_toggle_breakpoint))
+            .on_action(cx.listener(Self::on_debug_continue))
+            .on_action(cx.listener(Self::on_debug_step_over))
+            .on_action(cx.listener(Self::on_debug_step_in))
+            .on_action(cx.listener(Self::on_debug_step_out))
+            .on_action(cx.listener(Self::on_show_diff))
+            .on_action(cx.listener(Self::on_show_local_history))
+            .on_action(cx.listener(Self::on_toggle_main_menu))
+            .on_action(cx.listener(Self::on_invoke_plugin_action))
+            .on_drag_move::<dnd::ToolWindowDrag>(move |event, _, cx| {
+                dnd::clear_stale_feedback(cx, event.event.position);
+            })
+            .on_drop::<dnd::ToolWindowDrag>(move |_, _, cx| {
+                dnd::clear_feedback(cx);
+            })
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(bar.background)
+            .child(
+                img(gradient)
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w(bar.open_gradient_left + bar.gradient_width)
+                    .h(bar.gradient_height)
+                    .object_fit(ObjectFit::Fill),
+            )
+            .child(title_bar::title_bar(
+                Some(project),
+                title_bar::TitleBarMode::Hamburger,
+                self.app_menu_bar.clone(),
+                menu_overlay,
+                window.is_maximized(),
+                running,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_row()
+                    .child(rail::left_rail(&self.dock_area, window, cx))
+                    .child(div().flex_1().min_w_0().child(self.dock_area.clone()))
+                    .child(rail::right_rail(&self.dock_area, window, cx)),
+            )
+            .child(status_bar::status_bar(cx, self.host_window))
+            .child(self.dialog_runtime.clone())
+            .child(self.settings_entry_menu.clone())
+            .when_some(self.action_popup.as_ref(), |this, popup| {
+                this.child(deferred(
+                    anchored()
+                        .position(popup.origin)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(
+                            div()
+                                .id("workspace-action-popup")
+                                .test_support()
+                                .occlude()
+                                .child(popup.popup.clone()),
+                        ),
+                ))
+            })
+            .when_some(dnd::region_highlight(cx), |this, highlight| {
+                this.child(highlight)
+            })
+            .when_some(dnd::tooltip(cx), |this, tooltip| this.child(tooltip))
+            .into_any_element()
+    }
+}

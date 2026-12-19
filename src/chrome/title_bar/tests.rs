@@ -1,4 +1,3 @@
-
 use super::*;
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::test::TestWindowExt;

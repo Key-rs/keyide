@@ -3,6 +3,8 @@
 //!
 //! 产品只提供 `WorkbenchConfig`、布局 profile、工具窗工厂与专属面板；本模块不出现产品名称/资产。
 
+pub mod ide_frame;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

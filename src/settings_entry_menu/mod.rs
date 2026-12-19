@@ -1,6 +1,7 @@
 //! 设置入口弹出菜单（UIF-7 阶段 3n 起通用组件迁入 `keyide_ui::settings::entry_menu`；
 //! 根包保留产品菜单数据与命令路由注入 + 集成测试）。
 
+#[allow(unused_imports)]
 pub use keyide_ui::settings::entry_menu::*;
 
 use keyide_ui::settings::entry_menu::{

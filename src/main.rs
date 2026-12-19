@@ -68,7 +68,6 @@ mod vcs;
 mod vcs_actions;
 mod window_sessions;
 mod workspace;
-mod workspace_action_handlers;
 mod workspace_actions;
 mod workspace_policy;
 mod workspace_runtime;

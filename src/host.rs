@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{AnyWindowHandle, App, Subscription, Window};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Subscription, Window};
 use keyide_platform::application::{Application, Project};
 use keyide_platform::commands;
 use keyide_platform::language::TextRange;
@@ -128,6 +128,7 @@ pub(crate) fn install(cx: &mut App) {
     keyide_ui::host::install_action_host(cx, Rc::new(RootActionHost));
     keyide_ui::host::install_settings_host(cx, Rc::new(RootSettingsHost));
     keyide_ui::chrome::status_bar::install_status_bar_host(cx, Rc::new(RootStatusBarHost));
+    keyide_ui::workbench::ide_frame::install_frame_host(cx, Rc::new(RootFrameHost));
 }
 
 struct RootStatusBarHost;
@@ -556,10 +557,488 @@ impl ActionHost for RootActionHost {
     }
 }
 
+struct RootFrameHost;
+
+impl RootFrameHost {
+    fn runtime(
+        cx: &App,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<gpui_kit::Entity<crate::workspace_runtime::WorkspaceRuntime>> {
+        crate::workspace_runtime::runtime_for_host_window_id(cx, host_window)
+    }
+
+    fn reveal(
+        frame: &mut keyide_ui::workbench::ide_frame::Workspace,
+        name: keyide_ui::panels::PanelName,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+    ) {
+        frame.dock_area.update(cx, |area, cx| {
+            keyide_ui::tool_windows::dock::locator::reveal(area, name, window, cx)
+        });
+        cx.notify();
+    }
+
+    fn run_build_action(
+        &self,
+        frame: &mut keyide_ui::workbench::ide_frame::Workspace,
+        action: keyide_platform::external_system::BuildAction,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+    ) {
+        let Some(runtime) = Self::runtime(cx, frame.host_window_id()) else {
+            return;
+        };
+        let (project, session) = {
+            let runtime = runtime.read(cx);
+            (runtime.project(), runtime.session.clone())
+        };
+        let result = session
+            .build
+            .update(cx, |runtime, cx| runtime.run_action(&project, action, cx));
+        if let Some(error) = result.err() {
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::BUILD_GROUP,
+                error,
+            );
+        }
+        Self::reveal(frame, keyide_ui::panels::PanelName("build"), window, cx);
+    }
+}
+
+impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
+    fn init_window(
+        &self,
+        cx: &mut App,
+        window: &mut Window,
+        _host_window: keyide_platform::ui::host::HostWindowId,
+    ) -> keyide_ui::workbench::ide_frame::FrameWindowInit {
+        let runtime = crate::workspace_runtime::acquire_runtime_for_window(cx, window);
+        let window_handle = window.window_handle();
+        crate::workspace_runtime::register_window(cx, window_handle, &runtime);
+        let binding = crate::window_sessions::attach_window(window, &runtime, cx);
+        keyide_ui::workbench::ide_frame::FrameWindowInit {
+            window_session_id: binding.as_ref().map(|binding| binding.window_id),
+            restored_size: binding
+                .as_ref()
+                .and_then(|binding| binding.restored_geometry.as_ref())
+                .and_then(crate::window_sessions::restored_size),
+        }
+    }
+
+    fn observe_frame(
+        &self,
+        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) {
+        let Some(runtime) = Self::runtime(cx, host_window) else {
+            return;
+        };
+        let session = runtime.read(cx).session.clone();
+        cx.observe(&session.editor, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session.vcs, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session.run, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session.task_status, |_, _, cx| cx.notify())
+            .detach();
+    }
+
+    fn project_name(
+        &self,
+        cx: &App,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<String> {
+        Self::runtime(cx, host_window).map(|runtime| runtime.read(cx).project().name().to_string())
+    }
+
+    fn is_running(&self, cx: &App, host_window: keyide_platform::ui::host::HostWindowId) -> bool {
+        Self::runtime(cx, host_window)
+            .is_some_and(|runtime| runtime.read(cx).session.run.read(cx).is_running())
+    }
+
+    fn state_dir(
+        &self,
+        cx: &App,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<std::path::PathBuf> {
+        Self::runtime(cx, host_window)
+            .map(|runtime| runtime.read(cx).project().state_dir().to_path_buf())
+    }
+
+    fn restore_project_session(
+        &self,
+        cx: &mut App,
+        window: &mut Window,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) {
+        let Some(runtime) = Self::runtime(cx, host_window) else {
+            return;
+        };
+        let (project, session) = {
+            let runtime = runtime.read(cx);
+            (runtime.project(), runtime.session.clone())
+        };
+        session
+            .tree
+            .update(cx, |tree, cx| tree.restore_session(&project, cx));
+        session
+            .editor
+            .update(cx, |editor, cx| editor.restore_session(window, cx));
+    }
+
+    fn update_window_geometry(
+        &self,
+        cx: &App,
+        window: &Window,
+        host_window: keyide_platform::ui::host::HostWindowId,
+        session: Option<keyide_platform::window_sessions::WindowId>,
+    ) {
+        let Some(window_id) = session else {
+            return;
+        };
+        let application = Self::runtime(cx, host_window)
+            .map(|runtime| runtime.read(cx).application())
+            .or_else(|| crate::kernel::application(cx).cloned());
+        if let Some(application) = application {
+            crate::window_sessions::update_geometry(&application, window_id, window);
+        }
+    }
+
+    fn activate_window(
+        &self,
+        cx: &mut App,
+        window: gpui_kit::AnyWindowHandle,
+        host_window: keyide_platform::ui::host::HostWindowId,
+        _session: Option<keyide_platform::window_sessions::WindowId>,
+    ) {
+        if let Some(runtime) = Self::runtime(cx, host_window) {
+            crate::workspace_runtime::activate_window_runtime(cx, window, &runtime);
+        }
+    }
+
+    fn before_quit(&self, cx: &mut App, host_window: keyide_platform::ui::host::HostWindowId) {
+        let application = Self::runtime(cx, host_window)
+            .map(|runtime| runtime.read(cx).application())
+            .or_else(|| crate::kernel::application(cx).cloned());
+        crate::extension_host_runtime::shutdown_all(cx);
+        if let Some(application) = application {
+            crate::window_sessions::persist(&application);
+        }
+    }
+
+    fn notify_workspace_warning(&self, window: &mut Window, cx: &mut App, message: String) {
+        crate::notifications::warning(
+            window,
+            cx,
+            keyide_platform::notifications::WORKSPACE_GROUP,
+            message,
+        );
+    }
+
+    fn log_error(&self, message: &str) {
+        crate::debug_log::error(message);
+    }
+
+    fn dialog_runtime(
+        &self,
+        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) -> gpui_kit::Entity<keyide_ui::dialogs::DialogRuntime> {
+        let service = Self::runtime(cx, host_window)
+            .map(|runtime| (*runtime.read(cx).application().dialogs()).clone())
+            .unwrap_or_default();
+        cx.new(|cx| {
+            keyide_ui::dialogs::DialogRuntime::new(
+                service,
+                Some(Rc::new(crate::dialogs::handle_outcome)),
+                cx,
+            )
+        })
+    }
+
+    fn switch_folder(
+        &self,
+        frame: &mut keyide_ui::workbench::ide_frame::Workspace,
+        path: &std::path::Path,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+    ) {
+        let host_window = frame.host_window_id();
+        let Some(runtime) = Self::runtime(cx, host_window) else {
+            return;
+        };
+        let application = runtime.read(cx).application();
+        let project = match application.open_folder(path) {
+            Ok(project) => project,
+            Err(err) => {
+                crate::notifications::warning(
+                    window,
+                    cx,
+                    keyide_platform::notifications::WORKSPACE_GROUP,
+                    format!("打开文件夹失败：{err}"),
+                );
+                return;
+            }
+        };
+        let Some(root) = project.root().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        let old_project = Some(runtime.read(cx).project());
+        runtime.update(cx, |runtime, cx| {
+            runtime.bind_project(Some(root.clone()), project.clone(), cx);
+        });
+        if crate::workspace_runtime::is_primary(cx, &runtime) {
+            crate::workspace_runtime::install_compat(cx, &runtime);
+        }
+        if let Some(old_project) = old_project.as_ref() {
+            crate::workspace_runtime::dispose_project_if_unused(cx, old_project, &runtime);
+        }
+        crate::window_sessions::rebind_project(
+            frame.window_session_id(),
+            &application,
+            &project,
+            window,
+        );
+        crate::app::remember_last_folder(&application, &root);
+        window.focus(&frame.focus_handle(), cx);
+        self.restore_project_session(cx, window, host_window);
+        crate::action::state::bump(cx);
+        cx.notify();
+    }
+
+    fn invoke_action(
+        &self,
+        frame: &mut keyide_ui::workbench::ide_frame::Workspace,
+        action: keyide_ui::workbench::ide_frame::FrameAction,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+    ) {
+        use keyide_ui::workbench::ide_frame::FrameAction;
+        let host_window = frame.host_window_id();
+        let runtime = Self::runtime(cx, host_window);
+        let session = runtime
+            .as_ref()
+            .map(|runtime| runtime.read(cx).session.clone());
+        match action {
+            FrameAction::RenameSymbol => {
+                if let Some(editor) = session.map(|session| session.editor) {
+                    editor.update(cx, |session, cx| session.begin_rename(window, cx));
+                }
+            }
+            FrameAction::ShowParameterInfo => {
+                if let Some(editor) = session.map(|session| session.editor) {
+                    editor.update(cx, |session, cx| session.request_signature_help(cx));
+                }
+            }
+            FrameAction::HighlightUsages => {
+                if let Some(editor) = session.map(|session| session.editor) {
+                    editor.update(cx, |session, cx| session.request_document_highlights(cx));
+                }
+            }
+            FrameAction::OpenFolder => {
+                let has_dirty = session.as_ref().is_some_and(|session| {
+                    session.editor.read(cx).has_dirty()
+                        || runtime.as_ref().is_some_and(|runtime| {
+                            runtime.read(cx).project().documents().has_unsaved_changes()
+                        })
+                });
+                if has_dirty {
+                    crate::notifications::warning(
+                        window,
+                        cx,
+                        keyide_platform::notifications::WORKSPACE_GROUP,
+                        "有未保存的更改，请先保存后再打开其他文件夹",
+                    );
+                    return;
+                }
+                let receiver = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some("打开".into()),
+                });
+                cx.spawn_in(window, async move |this, cx| {
+                    let result = receiver.await;
+                    match result {
+                        Ok(Ok(Some(paths))) => {
+                            if let Some(path) = paths.into_iter().next() {
+                                let _ = this.update_in(cx, |this, window, cx| {
+                                    this.switch_folder(&path, window, cx);
+                                });
+                            }
+                        }
+                        Ok(Err(err)) => {
+                            let _ = this.update_in(cx, |_, window, cx| {
+                                crate::notifications::warning(
+                                    window,
+                                    cx,
+                                    keyide_platform::notifications::WORKSPACE_GROUP,
+                                    format!("无法打开文件夹选择器：{err}"),
+                                );
+                            });
+                        }
+                        _ => {}
+                    }
+                })
+                .detach();
+            }
+            FrameAction::SaveAll => {
+                let Some(runtime) = runtime else { return };
+                let vfs = runtime.read(cx).project().vfs().clone();
+                let session = runtime.read(cx).session.clone();
+                let results = session
+                    .editor
+                    .update(cx, |session, cx| session.save_all(&vfs, cx));
+                let saved_any = results.iter().any(Result::is_ok);
+                let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
+                if !failures.is_empty() {
+                    crate::notifications::warning(
+                        window,
+                        cx,
+                        keyide_platform::notifications::WORKSPACE_GROUP,
+                        format!("保存失败：{}", failures.join("；")),
+                    );
+                }
+                if saved_any {
+                    session.vcs.update(cx, |vcs, cx| vcs.refresh(cx));
+                }
+            }
+            FrameAction::RunActive => {
+                let error = session.as_ref().and_then(|session| {
+                    session.run.update(cx, |run, cx| run.start_active(cx).err())
+                });
+                if let Some(error) = error {
+                    crate::notifications::warning(
+                        window,
+                        cx,
+                        keyide_platform::notifications::RUN_GROUP,
+                        error,
+                    );
+                }
+                Self::reveal(frame, keyide_ui::panels::PanelName("run"), window, cx);
+            }
+            FrameAction::StopRun => {
+                if let Some(session) = session {
+                    session.run.update(cx, |run, cx| run.stop(cx));
+                    session.tests.update(cx, |tests, cx| tests.cancel(cx));
+                }
+            }
+            FrameAction::RunTests => {
+                let error = session.as_ref().and_then(|session| {
+                    session
+                        .tests
+                        .update(cx, |tests, cx| tests.run_tests(cx).err())
+                });
+                if let Some(error) = error {
+                    crate::notifications::warning(
+                        window,
+                        cx,
+                        keyide_platform::notifications::TEST_GROUP,
+                        error,
+                    );
+                }
+                Self::reveal(frame, keyide_ui::panels::PanelName("run"), window, cx);
+            }
+            FrameAction::Build => self.run_build_action(
+                frame,
+                keyide_platform::external_system::BuildAction::Build,
+                window,
+                cx,
+            ),
+            FrameAction::Rebuild => self.run_build_action(
+                frame,
+                keyide_platform::external_system::BuildAction::Rebuild,
+                window,
+                cx,
+            ),
+            FrameAction::Clean => self.run_build_action(
+                frame,
+                keyide_platform::external_system::BuildAction::Clean,
+                window,
+                cx,
+            ),
+            FrameAction::DebugActive => {
+                let error = match session.as_ref() {
+                    Some(session) => {
+                        let config = session.run.read(cx).active_configuration().cloned();
+                        match config {
+                            Some(config) => session
+                                .debug
+                                .update(cx, |debug, cx| debug.start_debug(&config, cx).err()),
+                            None => Some("当前工程没有可用于调试的运行配置".to_string()),
+                        }
+                    }
+                    None => Some("当前工程没有可用于调试的运行配置".to_string()),
+                };
+                if let Some(error) = error {
+                    crate::notifications::warning(
+                        window,
+                        cx,
+                        keyide_platform::notifications::DEBUG_GROUP,
+                        error,
+                    );
+                }
+                Self::reveal(frame, keyide_ui::panels::PanelName("debug"), window, cx);
+            }
+            FrameAction::ShowSettings => {
+                crate::settings::open(window, cx);
+            }
+            FrameAction::ToggleBreakpoint => {
+                if let Some(session) = session {
+                    let location = session.editor.read(cx).active_cursor_location(cx);
+                    if let Some((path, line)) = location {
+                        session
+                            .debug
+                            .update(cx, |debug, cx| debug.toggle_breakpoint(&path, line, cx));
+                    }
+                }
+                Self::reveal(frame, keyide_ui::panels::PanelName("debug"), window, cx);
+            }
+            FrameAction::DebugContinue => {
+                if let Some(session) = session {
+                    session.debug.update(cx, |debug, cx| debug.resume(cx));
+                }
+            }
+            FrameAction::DebugStepOver => {
+                if let Some(session) = session {
+                    session.debug.update(cx, |debug, cx| debug.step_over(cx));
+                }
+            }
+            FrameAction::DebugStepIn => {
+                if let Some(session) = session {
+                    session.debug.update(cx, |debug, cx| debug.step_in(cx));
+                }
+            }
+            FrameAction::DebugStepOut => {
+                if let Some(session) = session {
+                    session.debug.update(cx, |debug, cx| debug.step_out(cx));
+                }
+            }
+            FrameAction::ShowDiff => {
+                Self::reveal(frame, keyide_ui::panels::PanelName("diff"), window, cx);
+            }
+            FrameAction::ShowLocalHistory => {
+                let scope = session
+                    .and_then(|session| {
+                        session
+                            .editor
+                            .read(cx)
+                            .active_tab()
+                            .map(|tab| tab.path().to_path_buf())
+                    })
+                    .map(crate::local_history::LocalHistoryScope::File)
+                    .unwrap_or(crate::local_history::LocalHistoryScope::Project);
+                crate::local_history::open(scope, window, cx);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{AppContext as _, TestAppContext, px, size};
+    use gpui_kit::{TestAppContext, px, size};
     use keyide_ui::host::{current_product_brand, host_application, host_project, host_window};
 
     #[gpui_kit::test]

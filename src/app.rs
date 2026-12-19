@@ -26,15 +26,10 @@ pub(crate) const MIN_HEIGHT: f32 = 240.;
 /// （`gpui_platform_windows-0.3.0/src/window.rs:558-566`），`window_bounds` 只在往外**报**尺寸时被读，
 /// 传进去不影响初值；给了也是死配置。所以这个尺寸只能在窗口建好之后用 `Window::resize` 落，
 /// 调用点在 `Workspace::new`。
-const DEFAULT_WIDTH: f32 = 1384.;
-const DEFAULT_HEIGHT: f32 = 992.;
-
 /// 首帧该把窗口设成多大，同时是停靠区算尺寸时用的那份内容尺寸。
+#[allow(dead_code)]
 pub fn default_size() -> Size<Pixels> {
-    Size {
-        width: px(DEFAULT_WIDTH),
-        height: px(DEFAULT_HEIGHT),
-    }
+    keyide_ui::workbench::ide_frame::default_workspace_size()
 }
 
 /// 主题目录：环境变量优先，没给就沿用 gpui-kit 自己的默认相对路径。

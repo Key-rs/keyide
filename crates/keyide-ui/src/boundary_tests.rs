@@ -607,7 +607,6 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "window_sessions.rs",
     "workspace",
     "workspace.rs",
-    "workspace_action_handlers.rs",
     "workspace_actions.rs",
     "workspace_policy.rs",
     "workspace_runtime.rs",
@@ -616,6 +615,17 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
 
 /// 已迁入 keyide-ui / 产品包 / 插件 crate 的根包模块必须保持薄出口/适配器，不得回流实现。
 const MIGRATED_THIN_ROOT_FILES: &[&str] = &[
+    "chrome/rail.rs",
+    "chrome/status_bar.rs",
+    "chrome/title_bar.rs",
+    "dock/dnd.rs",
+    "dock/layout.rs",
+    "dock/locator.rs",
+    "dock/persistence.rs",
+    "dock/skin/chrome.rs",
+    "dock/skin/mod.rs",
+    "dock/tool_windows.rs",
+    "workspace.rs",
     "action/carrier.rs",
     "action/catalog.rs",
     "action/expanded_menu.rs",
