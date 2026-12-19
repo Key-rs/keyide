@@ -43,7 +43,7 @@ crates/keyide-platform/src/
   ├─ tool_windows.rs  工具窗口扩展（中性 ToolWindowDescriptor/Anchor/Extensions/Mode/TOOL_WINDOW_EP，P1.5c）
   ├─ crash.rs         崩溃上报骨架（CrashReport/CrashReporter 写 crashes/crash-*.json + 日志/通知、recent_crashes、install_panic_hook，P1.6）
   ├─ test_support/    测试支持（feature test-support 或 cfg(test)：fixtures.rs TempProject/TempSettings/Deferred/EventRecorder/PluginHarness、fakes.rs FakeLanguageService/FakeVcs/FakeTestRunner/FakeProcessService/FakeProcess、benchmarks.rs 关键路径基准，P1.6）
-  ├─ window_sessions.rs 多工程窗口会话注册表（WindowSessionService 注册为应用服务、WindowId/WindowGeometry/WindowSession、`window-sessions.json` 原子持久化与损坏降级、`Application::window_sessions()`、P2.1a）
+  ├─ window_sessions.rs 多工程窗口会话注册表（WindowSessionService 注册为应用服务、WindowId/WindowGeometry/WindowSession、`window-sessions.json` 原子持久化与损坏降级、`Application::window_sessions()`、P2.1a；P2.1b 多窗口运行时按 `windows()` 逐窗口恢复）
   ├─ vfs.rs           FileKind/FileType、LocalFileSystem（read_dir 排序/文本校验/写入）、VFS_EVENTS 事件、VfsService（目录读取/刷新/写回发布事件）；平台唯一文件系统边界
   ├─ document.rs      Document（path/name/text/saved_text；脏标记、VFS 保存、重载）与 DocumentError
   ├─ readiness.rs     ReadinessKind/ReadinessState/ReadinessTracker/ReadinessGuard（工程级就绪栈）
@@ -74,13 +74,14 @@ crates/keyide-ui/src/（INF-P1.5c：与产品外观无关的 UI 宿主适配层�
   └─ notifications.rs NotificationRuntime：消费平台 NotificationService 事件流供通知中心/测试查询（自产品迁入，构造接收服务实例）
 
 main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文件夹、application().with_assets(gpui_kit::assets::Assets)、调 app::launch、开窗口。不写业务。
-  └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、按活动产品 `profile.plugins` 装载内置+额外插件、Registry 投影）、ProductState 安装、action 注册、keymap、生命周期钩子。生产入口 launch（CLI > KEYIDE_PROJECT_DIR > 上次文件夹 > cwd）；测试/假插件入口 init / init_with_plugins / init_with_folder_in / init_with_folder_in_product（显式配置目录与产品隔离）。
-      ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问 + replace_project 切换并 dispose 旧工程；平台库不依赖 GPUI Global）。
+  └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、按活动产品 `profile.plugins` 装载内置+额外插件、Registry 投影）、ProductState 安装、action 注册、keymap、生命周期钩子。生产入口 launch（候选 CLI > KEYIDE_PROJECT_DIR > 已保存窗口会话 > 上次文件夹 > cwd；`open_startup_windows` 按 WindowSessionService 逐窗口恢复多工程多窗口）；测试/假插件入口 init / init_with_plugins / init_with_folder_in / init_with_folder_in_product（显式配置目录与产品隔离）。
+      ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配；P2.1b 起为活动窗口运行时（workspace_runtime）的兼容镜像，供辅助窗口/旧入口读取（平台库不依赖 GPUI Global）。
+      ├─ workspace_runtime.rs 每窗口独立工作区运行时（P2.1b）：`WorkspaceHandle`（共享 Application/当前 Project/窗口会话 id/本窗口 ToolWindowLayout）、`WorkspaceRuntime` Entity（每窗口一套 WorkspaceSession 实体：编辑器/树/索引/语言/导入/构建/运行/调试/VCS/测试/终端/任务状态/通知）、`RuntimeMap` Global（窗口句柄→运行时、待恢复队列、主/活动运行时兼容镜像）、`acquire_runtime_for_window`/`register_window`/`activate_window_runtime`/`queue_pending_runtime`/`install_compat`/`with_window_compat`/`dispose_project_if_unused`；`WorkspaceRuntime::bind_project` 切换窗口工程时保存清空旧编辑器并按新工程重绑各实体。
       ├─ dialogs.rs    产品确认对话框入口：open_confirm 打开平台 DialogService 并登记按 DialogId 索引的业务回调，由 keyide-ui DialogRuntime 在 GPUI 上下文执行（仅确认触发）；Workspace/本地历史窗口挂载 DialogRuntime。
-      ├─ window_sessions.rs 窗口会话产品适配（P2.1a）：Workspace 构造绑定/恢复平台 WindowSessionService（同工程旧窗口沿用 id/几何，新窗口写当前几何）、恢复尺寸夹取、observe_window_bounds/退出落盘、切换工程重绑、启动候选读取已保存活动窗口工程根；当前单活动窗口，多窗口运行时留 P2.1b。
+      ├─ window_sessions.rs 窗口会话产品适配（P2.1a/P2.1b）：按窗口运行时提供的恢复会话 `reopen_window`（沿用逻辑窗口 id/几何）或新建逻辑窗口写当前几何；每窗口独立绑定（不再 `close_other_windows`）、恢复尺寸夹取、bounds 观察/退出落盘、窗口内切换工程重绑并写几何；启动候选读取已保存活动窗口工程根。
       ├─ notifications.rs 通知入队辅助（push_request/warning/info）与 gpui-kit toast，静音分组抑制；NotificationRuntime 重导出自 keyide-ui。
       ├─ product.rs    P5 产品边界：`ProductProfile { id, display_name, home_title, logo, plugins }`、`CLION`/`MINIMAL` 描述符与 `KEYIDE_PRODUCT=minimal` 选择、`MINIMAL_LOGO` 自绘内联 SVG、`ProductState` Global + `install/current`。
-      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>`、`Entity<LanguageRuntime>`、`Entity<ProjectImportState>` 与 P5 的 `Entity<RunRuntime>`/`Entity<DebugRuntime>`/`Entity<VcsRuntime>`、P6 的 `Entity<TestRuntime>`/`Entity<TerminalRuntime>`，面板 observe 重绘。
+      ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>`、`Entity<LanguageRuntime>`、`Entity<ProjectImportState>` 与 P5 的 `Entity<RunRuntime>`/`Entity<DebugRuntime>`/`Entity<VcsRuntime>`、P6 的 `Entity<TestRuntime>`/`Entity<TerminalRuntime>`，面板 observe 重绘；P2.1b 起为活动窗口运行时（`WorkspaceRuntime.session`）的兼容镜像，每窗口实体由 `workspace_runtime.rs` 持有；面板工厂经 `with_window_compat`/捕获 handle 绑定本窗口会话与工具窗口布局。
       ├─ editor_session.rs 编辑区多标签会话：每标签平台 `Document` + `Entity<EditorState>` + 语言描述符/语法快照/全文版本 + 可选 `Arc<dyn LanguageService>`；`InputEvent::Change` 同步文本/脏/语法快照并触发 didChange；打开时装高亮器、provider 并缓存 didOpen；关闭发 didClose；`apply_diagnostics` 写 `DiagnosticSet`，`jump_to_location` 跨文件定位选区；P6.3 增加 `gutter_marks: Option<GutterDecorationCollection>`、`active_tab_id` 与 `apply_breakpoint_marks`（按 1 基行号映射行内字节范围，移除/清空时 `dispose` 集合）。
       ├─ project_import.rs 外部构建导入编排（P4）：`ProjectImportState` Entity；检测 `EXTERNAL_SYSTEM_EP`、读工程级 `ImportOptions`（key `external.import.options`）、`TaskService` 后台导入 + Readiness `Importing` guard、写 `ProjectModel` 服务/刷新树/通知 `LanguageRuntime`、失败降级回文件夹树。
       ├─ run.rs        P5 运行运行时：`RunRuntime` Entity；读 Project settings `run.configurations`、`start_active` 按配置 spawn 真实进程、消费 `ProcessEvent` 写 `ConsoleBuffer`/更新 `RunStatus`（含退出码）、`stop`、`save_configurations`/`activate_configuration`；P6.1 增加外部任务控制台接口（`begin_external_task`/`append_console`/`finish_external_task`/`fail_external_task`，`pid = 0` 表示非真实进程），测试拆入 `run/tests.rs`。
