@@ -1106,6 +1106,15 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 362 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 62 + keyide-product-minimal 4 + keyide-ui 115 = 962 passed（5 ignored，0 failed）**；动作表/菜单/占位/快捷键/命令面板/展开菜单/插件动作/动态刷新测试保持；新增 ActionHost 多窗口隔离、目录提供者缺失降级/安装覆盖/贡献 DTO、minimal 目录独立性测试。
 - 偏差/仍待推进：`src/workspace_action_handlers.rs` 仍是 `Workspace` 的方法适配器（通用动作处理器需随 Workspace 在 F-6 迁入 `keyide_ui::workbench`；`ActionHost::invoke_handler` 钩子已预留）；`settings/keymap` 仍经根 `settings_schema` 薄出口读写（F-5 接 SettingsHost）。
 
+#### 2026-12-20 UI 地基 F-5：设置窗口与专属页迁移（SettingsHost + 产品页面 provider）（完成）
+
+- `keyide_ui::host::SettingsHost` 扩展：语言服务器模板/健康/重启、运行/调试/测试/语言热重载、插件宿主管理（managed/enabled/restart/stop）与语言/Extension Host 订阅；根 `src/host.rs` 新增 `RootSettingsHost` 适配 `kernel`/`workspace_runtime`/`workspace_session`/`extension_host_runtime`。
+- `keyide_ui::settings::ui`：通用设置窗口壳迁入（`SettingsView` 单实例/初始请求/父窗口绑定、`render`/`sidebar`/`chrome`/`icons`/`content`/`actions`/`forms`/`drafts`/`tree`/`operations`）；`SettingsCatalogProvider`/`SettingsPagesProvider`/`SettingsPagesController`/`SettingsPageInit`/`SettingsApplyContext` 注入目录与产品页状态机；未安装 provider 显式降级为空树/空控制器/占位页；`SettingsView` 提供 `tree/message/error_page/search_input/selected_page` 等只读访问器。
+- `keyide_product_idea::settings_pages`：IDEA 设置页（appearance/keymap/run-debug-test/language_servers/plugins/operations/plugin schema）与产品文案/草稿迁入，使用 `keyide_ui::kit`、通用表单/草稿与 `SettingsHost`；`settings_catalog::tree` 改为薄 re-export 通用树模型；`IdeaSettingsPagesProvider`/`IdeaSettingsCatalogProvider` 由产品包安装。`keyide_product_minimal::settings_catalog` 独立最小目录；minimal 使用 `EmptySettingsPagesProvider`。
+- 根包：`src/settings/*` 仅保留 `mod.rs`（组合根入口、当前产品目录搜索/通用目录投影适配、集成测试）与 `catalog.rs`/`tree.rs` 薄出口，旧设置实现文件删除；`src/operations.rs` 变薄 re-export；`src/settings/{mod,catalog,tree}.rs` 与 `operations.rs` 纳入 `MIGRATED_THIN_ROOT_FILES` 门禁；`search_everywhere` 设置类别优先经 native App + 已安装目录 provider 搜索。
+- 验证：全量门禁全绿；**根包 363 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 63 + keyide-product-minimal 5 + keyide-ui 118 = 968 passed（5 ignored，0 failed）**；设置窗口/搜索/Apply/Reset/插件页/运行时插件设置/键位/外观/语言服务器测试保持；新增 provider 缺失降级/安装覆盖/控制器委托 Apply、IDEA 目录 provider、minimal 设置目录、父窗口工程绑定与重开重绑（多窗口设置隔离）测试。
+- 偏差/仍待推进：目录/页面 provider 以 `keyide_ui::settings::ui` Global 注册（与 F-2/F-4 provider 模式一致），未按早期草案放进 `SettingsHost` 方法；`NodeKind` 保留为通用页面类别分发枚举，具体页面映射在产品包；旧 `SettingsDialog`/`SettingsSession` 框架与 `SettingsView` 新壳并存（插件 Configurable 页由产品 `plugin_page` 渲染）；根 `settings::generic_catalog` 仅保留测试/兼容入口。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

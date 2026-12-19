@@ -233,6 +233,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **F-4 已完成（2026-12-20）**：新增 `keyide_ui::host::ActionHost`（根 `RootActionHost` 过渡实现，多窗口上下文/动作副作用/搜索宿主）；动作内核/载体/键位/命令面板/展开菜单/动作产出树迁入 `keyide_ui::actions::{kernel,builtin,rules,tree,search,views,keymap,carrier,palette,expanded_menu}`，`ActionCatalogProvider` 由产品包注入；IDEA 动作目录迁 `keyide_product_idea::action_catalog`，minimal 拥有独立最小目录；根 `src/action/*` 与 `*_actions.rs` 全部变薄并纳入薄出口门禁；测试 **根包 362 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 62 + keyide-product-minimal 4 + keyide-ui 115 = 962 passed**（5 ignored）。
 
+**F-5 已完成（2026-12-20）**：`keyide_ui::host::SettingsHost` 扩展语言服务器/运行/调试/测试/语言热重载/插件宿主管理/订阅（根 `RootSettingsHost` 过渡实现）；通用设置壳迁入 `keyide_ui::settings::ui`（`SettingsView` 窗口/单实例/父窗口绑定、render/sidebar/chrome/icons/content/actions/forms/drafts/tree/operations + `SettingsCatalogProvider`/`SettingsPagesProvider`/`SettingsPagesController`，缺失 provider 降级为空树/空控制器/占位页）；IDEA 设置页与文案/草稿迁入 `keyide_product_idea::settings_pages`，minimal 独立最小设置目录；根 `src/settings/*` 仅剩薄组合根/适配与测试（旧实现文件删除），`src/operations.rs` 薄 re-export，均纳入薄出口门禁；测试 **根包 363 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 63 + keyide-product-minimal 5 + keyide-ui 118 = 968 passed**（5 ignored）。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。
