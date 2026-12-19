@@ -4045,6 +4045,7 @@ name = "keyide-plugin-vcs-github"
 version = "0.1.0"
 dependencies = [
  "keyide-platform",
+ "keyide-ui",
 ]
 
 [[package]]

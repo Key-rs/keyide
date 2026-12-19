@@ -23,6 +23,15 @@ pub const BUILTIN_PLUGINS: &[&dyn Plugin] = &[
     &git::GitPlugin,
 ];
 
+/// 注册内置插件的 UI 面板工厂（组合根调用；插件 UI 代码留在各自 crate）。
+pub fn register_panel_factories(cx: &mut gpui_kit::App) {
+    keyide_ui::panels::register_panel_factory(
+        cx,
+        "pull-requests",
+        vcs_github::pull_requests_factory,
+    );
+}
+
 /// 测试用：四个内置单元 + 核心编辑区贡献装入平台扩展点后投影出的工具窗口注册表。
 #[cfg(test)]
 pub fn full_registry() -> crate::plugin::Registry {

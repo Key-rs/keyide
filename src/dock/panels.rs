@@ -116,9 +116,15 @@ pub fn default_factory_table() -> PanelFactoryTable {
     table
 }
 
-/// 按面板名解析产品侧面板工厂；插件贡献只给平台中性描述，未知/占位面板使用占位工厂。
+/// 按面板名解析产品侧面板工厂；插件注册的工厂优先，未知/占位面板使用占位工厂。
 pub fn factory_for(name: &str, facts: PanelFacts) -> PanelFactory {
-    default_factory_table().factory_for(name, facts)
+    let key = name.to_string();
+    Arc::new(move |window, cx| {
+        if let Some(factory) = keyide_ui::panels::plugin_panel_factory(cx, &key, facts) {
+            return factory(window, cx);
+        }
+        default_factory_table().factory_for(&key, facts)(window, cx)
+    })
 }
 
 /// 占位面板工厂。

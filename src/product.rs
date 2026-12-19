@@ -104,6 +104,11 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     cx.set_global(ProductState { profile });
 }
 
+/// 产品组合根：把内置插件的 UI 面板工厂登记进通用 UI 注册表。
+pub(crate) fn register_plugin_ui(cx: &mut App) {
+    crate::plugins::register_panel_factories(cx);
+}
+
 /// 当前窗口所属产品；未装配时退回默认 IDEA 描述符，保证测试/孤立渲染不崩。
 pub fn current(cx: &App) -> &'static ProductProfile {
     cx.try_global::<ProductState>()

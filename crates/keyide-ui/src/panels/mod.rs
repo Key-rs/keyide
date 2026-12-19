@@ -30,6 +30,35 @@ pub struct PanelFacts {
 
 /// 造一块面板的带外观句柄。
 pub type PanelFactory = Arc<dyn Fn(&mut Window, &mut App) -> Arc<dyn BasePanelView>>;
+/// 按静态事实构造面板工厂的插件 UI 注册回调。
+pub type PanelFactoryBuilder = fn(PanelFacts) -> PanelFactory;
+
+struct PluginPanelFactories(RefCell<HashMap<String, PanelFactoryBuilder>>);
+
+impl Global for PluginPanelFactories {}
+
+/// 注册插件提供的面板工厂（产品组合根在启动时调用；按面板名优先于产品默认表）。
+pub fn register_panel_factory(cx: &mut App, key: impl Into<String>, builder: PanelFactoryBuilder) {
+    if cx.try_global::<PluginPanelFactories>().is_none() {
+        cx.set_global(PluginPanelFactories(RefCell::new(HashMap::new())));
+    }
+    cx.update_global::<PluginPanelFactories, _>(|registry, _| {
+        registry.0.borrow_mut().insert(key.into(), builder);
+    });
+}
+
+/// 按面板名取插件注册的面板工厂。
+pub fn plugin_panel_factory(cx: &App, key: &str, facts: PanelFacts) -> Option<PanelFactory> {
+    cx.try_global::<PluginPanelFactories>()
+        .and_then(|registry| {
+            registry
+                .0
+                .borrow()
+                .get(key)
+                .copied()
+                .map(|builder| builder(facts))
+        })
+}
 
 type PanelVisibilityFn = std::rc::Rc<dyn Fn(&App, PanelName) -> bool>;
 

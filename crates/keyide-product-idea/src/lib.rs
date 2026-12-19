@@ -33,7 +33,7 @@ pub const THEME_DARK_PATH: &str = "crates/keyide-product-idea/assets/themes/idea
 pub const THEME_LIGHT_PATH: &str =
     "crates/keyide-product-idea/assets/themes/idea-islands-light.json";
 
-/// 产品默认启用的专属/插件面板工厂 key（`build` 已归通用面板描述符，不在此重复）。
+/// 产品默认启用的专属面板工厂 key（`build` 已归通用面板描述符，不在此重复）。
 pub const PRODUCT_PANEL_KEYS: &[&str] = &["editor", "commit", "targets", "diff"];
 
 /// 默认工作台配置：品牌/标题/logo + 通用面板与产品专属面板工厂 key。
