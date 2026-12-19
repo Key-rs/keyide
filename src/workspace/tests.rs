@@ -134,6 +134,60 @@ fn project_session_restores_layout_state_tabs_recent_files_and_selection(cx: &mu
     std::fs::remove_dir_all(&base).ok();
 }
 
+#[gpui_kit::test]
+fn switching_folder_rebinds_window_session_and_keeps_project_state_dirs_isolated(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view, base) = open_fresh_workspace(cx, "window-rebind");
+    let root_a = base.join("project");
+    let root_b = base.join("other-project");
+    std::fs::create_dir_all(&root_b).expect("建第二个工程");
+    std::fs::write(root_b.join("README.md"), "# other\n").expect("写第二个工程文件");
+    let application = cx.update(|cx| crate::kernel::application(cx).expect("应用").clone());
+    let sessions = application.window_sessions();
+    let before = sessions.active_session().expect("初始窗口会话");
+    assert_eq!(before.project_root.as_deref(), Some(root_a.as_path()));
+    let window_id = before.window_id;
+    let project_a_id = before.project_id.expect("工程 A id");
+    let project_a_state = application
+        .projects()
+        .into_iter()
+        .find(|project| project.id() == project_a_id)
+        .expect("工程 A")
+        .state_dir()
+        .to_path_buf();
+
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |workspace, cx| {
+            workspace.switch_folder(&root_b, window, cx);
+        });
+    })
+    .expect("切换工程 B");
+    cx.run_until_parked();
+
+    let project_b = cx.update(|cx| crate::kernel::project(cx).expect("工程 B").clone());
+    assert_eq!(
+        project_b.root().map(std::path::Path::to_path_buf),
+        Some(root_b.clone())
+    );
+    assert_ne!(project_b.id(), project_a_id);
+    assert_ne!(project_b.state_dir(), project_a_state);
+    let after = sessions.active_session().expect("切换后的窗口会话");
+    assert_eq!(
+        after.window_id, window_id,
+        "同一窗口切换工程保持逻辑窗口 id"
+    );
+    assert_eq!(after.project_id, Some(project_b.id()));
+    assert_eq!(after.project_root.as_deref(), Some(root_b.as_path()));
+    assert_eq!(sessions.windows().len(), 1);
+    assert!(root_a.exists() && root_b.exists());
+
+    cx.update_window(handle, |_, window, _| window.remove_window())
+        .expect("关闭窗口");
+    cx.run_until_parked();
+    std::fs::remove_dir_all(&base).ok();
+}
+
 pub(super) fn open_fresh_workspace(
     cx: &mut TestAppContext,
     tag: &str,

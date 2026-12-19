@@ -23,10 +23,11 @@ fn the_default_window_size_clears_the_minimum() {
 }
 
 #[test]
-fn startup_candidates_prefer_cli_then_env_then_last_folder_then_cwd() {
+fn startup_candidates_prefer_cli_then_env_then_session_then_last_folder_then_cwd() {
     let candidates = startup_candidates(
         Some(PathBuf::from(r"D:\cli")),
         Some(PathBuf::from(r"D:\env")),
+        Some(PathBuf::from(r"D:\session")),
         Some(PathBuf::from(r"D:\last")),
         Some(PathBuf::from(r"D:\cwd")),
     );
@@ -35,6 +36,7 @@ fn startup_candidates_prefer_cli_then_env_then_last_folder_then_cwd() {
         vec![
             PathBuf::from(r"D:\cli"),
             PathBuf::from(r"D:\env"),
+            PathBuf::from(r"D:\session"),
             PathBuf::from(r"D:\last"),
             PathBuf::from(r"D:\cwd"),
         ]
@@ -43,6 +45,7 @@ fn startup_candidates_prefer_cli_then_env_then_last_folder_then_cwd() {
     let candidates = startup_candidates(
         None,
         Some(PathBuf::new()),
+        None,
         Some(PathBuf::from(r"D:\last")),
         None,
     );

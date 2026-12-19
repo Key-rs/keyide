@@ -45,6 +45,7 @@ pub mod test_support;
 pub mod tool_windows;
 pub mod vcs;
 pub mod vfs;
+pub mod window_sessions;
 
 pub use appearance::{
     ICON_THEME_PACKAGE_EP, IconThemePackage, THEME_PACKAGE_EP, ThemeKind, ThemePackage,
@@ -203,4 +204,8 @@ pub use vfs::{
     FileKind, FileMetadata, FileType, LocalFileSystem, MemoryFileSystem, VFS_EVENTS, VfsEntry,
     VfsError, VfsEvent, VfsEventStream, VfsService, VfsWatcher, VirtualFile, VirtualFilePointer,
     VirtualFileSystem,
+};
+pub use window_sessions::{
+    WINDOW_SESSIONS_FILE, WINDOW_SESSIONS_SCHEMA_VERSION, WindowGeometry, WindowId, WindowSession,
+    WindowSessionError, WindowSessionService, session_timestamp_ms,
 };

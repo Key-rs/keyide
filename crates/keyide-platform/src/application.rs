@@ -34,9 +34,13 @@ use crate::services::ServiceContainer;
 use crate::settings::{SettingScope, SettingsError, SettingsService, SettingsStore};
 use crate::tasks::{TaskGroup, TaskGroupOptions, TaskService};
 use crate::vfs::VfsService;
+use crate::window_sessions::WindowSessionService;
 
 /// 稳定的工程身份：同一配置根下，规范化工程根路径映射到固定 id；与显示名和目录名解耦。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
 pub struct ProjectId(u64);
 
 impl ProjectId {
@@ -110,6 +114,7 @@ impl Application {
         services.register(KeymapService::new());
         services.register(I18nService::new());
         services.register(DialogService::new());
+        services.register_rc(Rc::new(WindowSessionService::new(&config_dir)));
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());
@@ -283,9 +288,20 @@ impl Application {
         self.open_project_inner(name.into(), None)
     }
 
+    /// 按规范化根路径查找已打开的工程作用域（多窗口共享同一工程时复用同一 Project）。
+    pub fn project_for_root(&self, path: &Path) -> Option<Project> {
+        let root = normalize_folder(path).ok()?;
+        self.project(stable_project_id(&root))
+    }
+
     /// 打开一个真实文件夹作为单文件夹工程（P2 最小工程模型：一个内容根 = 文件夹）。
+    /// 同一规范化根目录若已打开则复用原工程作用域，避免多窗口/重复打开产生两份状态。
     pub fn open_folder(&self, path: &Path) -> Result<Project, ProjectError> {
         let root = normalize_folder(path)?;
+        let id = stable_project_id(&root);
+        if let Some(existing) = self.project(id) {
+            return Ok(existing);
+        }
         let name = root
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())

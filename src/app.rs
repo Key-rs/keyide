@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 /// `setMinimumSize`/`MINIMUM_*`，IDE 窗口的下限是各组件最小尺寸算出来的自然结果，不是声明值。
 /// 所以取宿主框架自家同类窗口的数——Zed 的主项目窗口（同样是自绘标题栏的 gpui 窗口）
 /// 用的就是 360×240（`Zed/crates/zed/src/zed.rs:412-415`），比"看着差不多"的 900×560 有出处。
-const MIN_WIDTH: f32 = 360.;
-const MIN_HEIGHT: f32 = 240.;
+pub(crate) const MIN_WIDTH: f32 = 360.;
+pub(crate) const MIN_HEIGHT: f32 = 240.;
 
 /// 默认窗口尺寸，取用户当下那个 CLion 窗口的**客户区**实测值。
 ///
@@ -199,8 +199,9 @@ pub fn launch_in(
             None
         }
     };
+    let session_root = crate::window_sessions::saved_active_project_root(&application);
     let cwd = std::env::current_dir().ok();
-    let candidates = startup_candidates(cli_folder, env_folder, last_folder, cwd);
+    let candidates = startup_candidates(cli_folder, env_folder, session_root, last_folder, cwd);
     let mut opened = None;
     for candidate in candidates {
         match application.open_folder(&candidate) {
@@ -230,10 +231,11 @@ pub fn launch_in(
 fn startup_candidates(
     cli_folder: Option<PathBuf>,
     env_folder: Option<PathBuf>,
+    session_folder: Option<PathBuf>,
     last_folder: Option<PathBuf>,
     cwd: Option<PathBuf>,
 ) -> Vec<PathBuf> {
-    [cli_folder, env_folder, last_folder, cwd]
+    [cli_folder, env_folder, session_folder, last_folder, cwd]
         .into_iter()
         .flatten()
         .filter(|path| !path.as_os_str().is_empty())

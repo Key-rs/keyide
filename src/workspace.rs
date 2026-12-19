@@ -105,6 +105,8 @@ pub struct Workspace {
     _save_task: Option<Task<()>>,
     /// 通用对话框宿主（INF-P1.5c）：消费平台 DialogService 并在本窗口呈现 AlertDialog。
     dialog_runtime: Entity<keyide_ui::dialogs::DialogRuntime>,
+    /// 平台窗口会话 id（INF-P2.1a）：绑定工程/几何并随重启恢复。
+    window_session_id: Option<keyide_platform::window_sessions::WindowId>,
 }
 
 impl Workspace {
@@ -140,6 +142,17 @@ impl Workspace {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
+        let window_session = crate::window_sessions::attach_window(window, cx);
+        let window_session_id = window_session.as_ref().map(|binding| binding.window_id);
+        let restored_geometry = window_session
+            .as_ref()
+            .and_then(|binding| binding.restored_geometry);
+        cx.observe_window_bounds(window, move |_, window, cx| {
+            if let Some(window_id) = window_session_id {
+                crate::window_sessions::update_geometry(window_id, window, cx);
+            }
+        })
+        .detach();
         // 皮肤手工装配而不用 `DockSkin::dock_area`：那个便捷入口把库自己的 `DockSkin` 直接当
         // 渲染器装上，没留包一层的位置，而面板头那条带必须换掉（见 `dock::skin`）。
         // `DockSkin::new` 要 `DockArea` 自己的弱句柄，所以这圈舞只能在这一步跳。
@@ -195,6 +208,7 @@ impl Workspace {
         cx.on_app_quit({
             let dock_area = dock_area.clone();
             move |_, cx| {
+                crate::window_sessions::persist(cx);
                 let state = dock_area.read(cx).dump(cx);
                 let layout = tool_windows::saved_snapshot(cx);
                 let config_dir = Self::state_dir(cx);
@@ -212,8 +226,12 @@ impl Workspace {
         .detach();
 
         // 默认窗口尺寸只能在建窗之后落：Windows 建窗时 `window_bounds` 不参与（见 `app::default_size`）。
-        // 已经一样就不重复请求，免得每次启动都发一次多余的 `SetWindowPos`。
-        let content = crate::app::default_size();
+        // 已有窗口会话几何时先恢复其尺寸与布局分数，否则用默认客户区；已经一样就不重复 resize。
+        let default_content = crate::app::default_size();
+        let content = restored_geometry
+            .as_ref()
+            .and_then(crate::window_sessions::restored_size)
+            .unwrap_or(default_content);
         if window.bounds().size != content {
             window.resize(content);
         }
@@ -283,6 +301,7 @@ impl Workspace {
             action_popup: None,
             _save_task: None,
             dialog_runtime,
+            window_session_id,
         }
     }
 
@@ -723,6 +742,7 @@ impl Workspace {
             });
         }
         crate::kernel::replace_project(cx, project.clone());
+        crate::window_sessions::rebind_project(self.window_session_id, window, cx);
         crate::app::remember_last_folder(&application, &root);
         if let Some(language) = crate::workspace_session::language(cx) {
             language.update(cx, |runtime, cx| {
@@ -1037,6 +1057,9 @@ impl Workspace {
             // 写盘放在 update_in 里：失败时手上正好有 `&mut Window`，
             // 能把坏消息直接推到通知层，不用为此多存一份窗口句柄。
             let result = this.update_in(window, |this, window, cx| {
+                if let Some(window_id) = this.window_session_id {
+                    crate::window_sessions::update_geometry(window_id, window, cx);
+                }
                 let state = dock_area.read(cx).dump(cx);
                 let layout = tool_windows::saved_snapshot(cx);
                 if this.last_saved.as_ref() == Some(&state)

@@ -23,6 +23,8 @@ mod notifications;
 mod p1_5c_tests;
 #[cfg(test)]
 mod p1_6_tests;
+#[cfg(test)]
+mod p2_1_tests;
 mod plugin;
 mod plugins;
 mod product;
@@ -42,6 +44,7 @@ mod test_runtime;
 mod theme;
 mod vcs;
 mod vcs_actions;
+mod window_sessions;
 mod workspace;
 mod workspace_actions;
 mod workspace_session;
