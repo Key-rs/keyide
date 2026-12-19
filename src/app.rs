@@ -1,6 +1,8 @@
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, AppContext as _, Pixels, Size, TaskExt as _, WindowOptions, px};
+use gpui_kit::{
+    App, AppContext as _, Pixels, ReadGlobal as _, Size, TaskExt as _, WindowOptions, px,
+};
 use keyide_platform::Application;
 use keyide_platform::plugin::{Plugin, PluginId};
 
@@ -527,6 +529,63 @@ fn finish_install(cx: &mut App) {
     if icons.is_empty() {
         crate::debug_log::error("通用图标注册表为空");
     }
+    // UIF-3：产品工作台配置校验 + 默认布局 profile 以声明式 DTO 注册（框架可消费）。
+    let product = crate::product::current(cx);
+    let workbench_config = product.workbench_config();
+    if let Err(error) = workbench_config.validate() {
+        crate::debug_log::error(format!("产品 WorkbenchConfig 校验失败: {error}"));
+    }
+    if let Some(application) = crate::kernel::application(cx) {
+        let panels = crate::plugin::Registry::global(cx);
+        let states = crate::dock::tool_windows::default_states(panels);
+        let anchor = |placement: gpui_kit::component::dock::DockPlacement| match placement {
+            gpui_kit::component::dock::DockPlacement::Left => {
+                keyide_platform::tool_windows::ToolWindowAnchor::Left
+            }
+            gpui_kit::component::dock::DockPlacement::Right => {
+                keyide_platform::tool_windows::ToolWindowAnchor::Right
+            }
+            gpui_kit::component::dock::DockPlacement::Bottom => {
+                keyide_platform::tool_windows::ToolWindowAnchor::Bottom
+            }
+            gpui_kit::component::dock::DockPlacement::Center => {
+                keyide_platform::tool_windows::ToolWindowAnchor::Center
+            }
+        };
+        let layout = keyide_platform::ui::toolwindow::DesktopLayout {
+            version: 1,
+            tool_windows: states
+                .iter()
+                .map(|state| {
+                    let mut window_state = keyide_platform::ui::toolwindow::ToolWindowState::new(
+                        state.name.0,
+                        anchor(state.anchor),
+                        i32::try_from(state.order).unwrap_or(i32::MAX),
+                    )
+                    .visible(state.visible)
+                    .split(state.is_split);
+                    window_state.maximized = false;
+                    window_state
+                })
+                .collect(),
+            contents: Default::default(),
+        };
+        let profile = keyide_platform::ui::toolwindow::LayoutProfileDescriptor::new(
+            format!("{}-default", product.id),
+            layout,
+            keyide_platform::ui::toolwindow::LayoutApplyMode::SeedOnly,
+        )
+        .with_migration_version(1)
+        .with_new_ui(true);
+        if let Err(error) = application.extensions().register(
+            &keyide_platform::ui::toolwindow::TOOL_WINDOW_LAYOUT_PROFILE_EP,
+            PluginId("core"),
+            0,
+            profile,
+        ) {
+            crate::debug_log::error(format!("产品工具窗口布局 profile 登记失败: {error}"));
+        }
+    }
     cx.activate(true);
     // 运行时 Extension Host 自动启动（INF-P2.2b）：在动作表/键位/全局启用之后按清单
     // 依赖序拉起启用的宿主，握手完成后异步装配贡献并刷新动作表与设置页。
@@ -593,6 +652,9 @@ fn declare_core_extensions(application: &Application) {
                 crate::debug_log::error(format!("产品主题令牌元数据登记失败: {error}"));
             }
         }
+    }
+    if let Err(error) = keyide_platform::ui::toolwindow::declare_extensions(application) {
+        crate::debug_log::error(format!("工具窗口框架扩展点声明失败: {error}"));
     }
     if let Err(error) = keyide_platform::i18n::declare_extensions(application) {
         crate::debug_log::error(format!("i18n 扩展点声明失败: {error}"));

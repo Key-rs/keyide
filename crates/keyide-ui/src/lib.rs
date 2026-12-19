@@ -42,6 +42,8 @@ pub mod gpui_ext;
 pub mod notifications;
 pub mod popups;
 pub mod runtime;
+pub mod tool_windows;
+pub mod workbench;
 
 #[cfg(test)]
 mod boundary_tests;

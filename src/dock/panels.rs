@@ -38,23 +38,63 @@ pub fn editor_contribution() -> ToolWindowDescriptor {
         .with_closable(false)
 }
 
+/// 产品面板工厂表：按面板名注册产品专属工厂；未知/占位面板走通用占位工厂。
+#[derive(Clone)]
+pub struct PanelFactoryTable {
+    entries: std::collections::HashMap<&'static str, fn(PanelFacts) -> PanelFactory>,
+}
+
+impl Default for PanelFactoryTable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PanelFactoryTable {
+    pub fn new() -> Self {
+        Self {
+            entries: std::collections::HashMap::new(),
+        }
+    }
+
+    pub fn register(mut self, name: &'static str, factory: fn(PanelFacts) -> PanelFactory) -> Self {
+        self.entries.insert(name, factory);
+        self
+    }
+
+    pub fn factory_for(&self, name: &str, facts: PanelFacts) -> PanelFactory {
+        self.entries
+            .get(name)
+            .map_or_else(|| placeholder_factory(facts), |factory| factory(facts))
+    }
+
+    pub fn keys(&self) -> Vec<&'static str> {
+        let mut keys: Vec<&'static str> = self.entries.keys().copied().collect();
+        keys.sort_unstable();
+        keys
+    }
+}
+
+/// 产品默认面板工厂表（由产品包注册；框架只认 key，不认具体面板名）。
+pub fn default_factory_table() -> PanelFactoryTable {
+    PanelFactoryTable::new()
+        .register("editor", editor_factory)
+        .register("project", project_tree_factory)
+        .register("commit", commit_factory)
+        .register("structure", structure_factory)
+        .register("targets", targets_factory)
+        .register("build", build_factory)
+        .register("run", run_factory)
+        .register("debug", debug_factory)
+        .register("problems", problems_factory)
+        .register("diff", diff_factory)
+        .register("notifications", notifications_factory)
+        .register("terminal", terminal_factory)
+}
+
 /// 按面板名解析产品侧面板工厂；插件贡献只给平台中性描述，未知/占位面板使用占位工厂。
 pub fn factory_for(name: &str, facts: PanelFacts) -> PanelFactory {
-    match name {
-        "editor" => editor_factory(facts),
-        "project" => project_tree_factory(facts),
-        "commit" => commit_factory(facts),
-        "structure" => structure_factory(facts),
-        "targets" => targets_factory(facts),
-        "build" => build_factory(facts),
-        "run" => run_factory(facts),
-        "debug" => debug_factory(facts),
-        "problems" => problems_factory(facts),
-        "diff" => diff_factory(facts),
-        "notifications" => notifications_factory(facts),
-        "terminal" => terminal_factory(facts),
-        _ => placeholder_factory(facts),
-    }
+    default_factory_table().factory_for(name, facts)
 }
 
 /// 占位面板工厂。

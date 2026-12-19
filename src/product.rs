@@ -53,6 +53,29 @@ pub fn by_id(id: &str) -> Option<&'static ProductProfile> {
     }
 }
 
+impl ProductProfile {
+    /// 产品工作台配置（UIF-3）：CLion/minimal 复用同一 `Workbench` 框架，只提供自己的
+    /// 品牌/标题/logo 与面板工厂 key 子集。
+    pub fn workbench_config(&self) -> keyide_ui::workbench::WorkbenchConfig {
+        let mut config =
+            keyide_ui::workbench::WorkbenchConfig::new(self.id, self.display_name, self.home_title)
+                .with_logo(keyide_platform::ui::theme::IconSource::bytes(
+                    self.logo.to_vec(),
+                ));
+        let all_keys = crate::dock::panels::default_factory_table().keys();
+        if self.id == MINIMAL.id {
+            for key in ["editor", "project", "notifications"] {
+                config = config.with_panel_factory_key(key);
+            }
+        } else {
+            for key in all_keys {
+                config = config.with_panel_factory_key(key);
+            }
+        }
+        config
+    }
+}
+
 /// 当前启动产品：环境变量 `KEYIDE_PRODUCT=minimal` 选第二产品，否则默认 CLion。
 pub fn active() -> &'static ProductProfile {
     std::env::var("KEYIDE_PRODUCT")
@@ -97,6 +120,35 @@ mod tests {
             .iter()
             .map(|plugin| plugin.descriptor().id.0)
             .collect()
+    }
+
+    #[test]
+    fn product_workbench_configs_are_valid_and_minimal_uses_subset_of_factories() {
+        let clion = CLION.workbench_config();
+        assert!(clion.validate().is_ok());
+        assert_eq!(clion.product_id, "clion");
+        assert!(clion.panel_factory_keys.contains(&"terminal".to_string()));
+        assert!(clion.panel_factory_keys.contains(&"editor".to_string()));
+        let minimal = MINIMAL.workbench_config();
+        assert!(minimal.validate().is_ok());
+        assert_eq!(minimal.product_id, "minimal");
+        assert_eq!(
+            minimal.panel_factory_keys,
+            vec![
+                "editor".to_string(),
+                "project".to_string(),
+                "notifications".to_string()
+            ]
+        );
+        assert!(!minimal.panel_factory_keys.contains(&"terminal".to_string()));
+        let clion_workbench =
+            keyide_ui::workbench::Workbench::new(clion.clone()).expect("CLion 工作台");
+        let minimal_workbench =
+            keyide_ui::workbench::Workbench::new(minimal.clone()).expect("minimal 工作台");
+        assert_eq!(clion_workbench.config().product_id, "clion");
+        assert_eq!(minimal_workbench.config().product_id, "minimal");
+        let _ = clion_workbench.open_frame("CLion", None);
+        let _ = minimal_workbench.open_frame("Minimal", None);
     }
 
     #[test]

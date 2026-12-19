@@ -7,8 +7,12 @@ use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
 
 /// 工具窗口停靠锚点；产品 UI 映射到自己的 DockPlacement。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolWindowAnchor {
+    #[default]
     Left,
     Right,
     Bottom,
@@ -16,7 +20,8 @@ pub enum ToolWindowAnchor {
 }
 
 /// 工具窗口呈现模式；宿主可实现的扩展能力由 [`ToolWindowExtensions`] 声明。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ToolWindowMode {
     Docked,
     Floating,
@@ -25,7 +30,9 @@ pub enum ToolWindowMode {
 }
 
 /// 该工具窗口支持的可选宿主呈现扩展（默认仅停靠）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ToolWindowExtensions {
     pub floating: bool,
     pub maximizable: bool,
