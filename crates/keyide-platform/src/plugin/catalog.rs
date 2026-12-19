@@ -222,6 +222,15 @@ impl PluginCatalog {
         disabled_by_user: &BTreeSet<String>,
         host_api_version: u32,
     ) -> CatalogResolution {
+        self.resolve_supported(disabled_by_user, &[host_api_version])
+    }
+
+    /// 同 [`Self::resolve`]，但宿主支持一组 API 版本（PLG-2：v1 兼容 + v2）。
+    pub fn resolve_supported(
+        &self,
+        disabled_by_user: &BTreeSet<String>,
+        supported_api_versions: &[u32],
+    ) -> CatalogResolution {
         let descriptors = &self.descriptions;
         let mut by_id: HashMap<PluginId, usize> = HashMap::new();
         let mut states = vec![VisitState::Unvisited; descriptors.len()];
@@ -256,7 +265,7 @@ impl PluginCatalog {
             disabled: Vec::new(),
             loaded_order: Vec::new(),
             disabled_by_user,
-            host_api_version,
+            supported_api_versions,
         };
         let mut stack = Vec::new();
         for index in 0..descriptors.len() {
@@ -302,7 +311,7 @@ struct Resolver<'a> {
     disabled: Vec<DisabledPlugin>,
     loaded_order: Vec<usize>,
     disabled_by_user: &'a BTreeSet<String>,
-    host_api_version: u32,
+    supported_api_versions: &'a [u32],
 }
 
 impl<'a> Resolver<'a> {
@@ -347,15 +356,18 @@ impl<'a> Resolver<'a> {
             return VisitOutcome::Failed;
         }
         if let Some(actual) = descriptor.api_version
-            && actual != self.host_api_version
+            && !self.supported_api_versions.contains(&actual)
         {
             stack.pop();
+            let supported = self
+                .supported_api_versions
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join("/");
             self.fail(
                 index,
-                format!(
-                    "不支持的 Extension Host API 版本 {actual}（宿主支持 {}）",
-                    self.host_api_version
-                ),
+                format!("不支持的 Extension Host API 版本 {actual}（宿主支持 {supported}）"),
             );
             return VisitOutcome::Failed;
         }

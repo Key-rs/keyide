@@ -47,11 +47,19 @@ impl SettingsView {
             .collect();
         let resolution = service.resolve_default_with_application(&application, &disabled);
         let count = |status: HostStatus| hosts.iter().filter(|host| host.status == status).count();
+        let inactive = count(HostStatus::Inactive)
+            + descriptors
+                .iter()
+                .filter(|descriptor| {
+                    service.host(&descriptor.id).is_none() && !disabled.contains(&descriptor.id)
+                })
+                .count();
         let summary_text = format!(
-            "已登记 {} 个运行时插件：运行中 {}，启动中 {}，失败 {}，已停止 {}，已禁用 {}；清单加载失败 {} 条。",
+            "已登记 {} 个运行时插件：运行中 {}，启动中 {}，未激活 {}，失败 {}，已停止 {}，已禁用 {}；清单加载失败 {} 条。",
             descriptors.len(),
             count(HostStatus::Running),
             count(HostStatus::Starting),
+            inactive,
             count(HostStatus::Failed),
             count(HostStatus::Stopped),
             resolution.disabled.len(),
@@ -145,11 +153,27 @@ fn plugin_card(
     let plugin_id = descriptor.id.clone();
 
     let meta = format!(
-        "{} · API v{} · 启动: {} {}",
+        "{} · schema v{} · API v{} · 启动: {} {}",
         descriptor.version,
+        descriptor.schema_version,
         descriptor.api_version,
         descriptor.entry.program,
         descriptor.entry.args.join(" ")
+    );
+    let activation = descriptor
+        .effective_activation()
+        .iter()
+        .map(|rule| rule.display_label())
+        .collect::<Vec<_>>()
+        .join("；");
+    let static_counts = descriptor.static_contribution_counts();
+    let static_summary = format!(
+        "命令 {} · 设置 {} · 语言 {} · 文件类型 {} · 调试适配器 {}",
+        static_counts.commands,
+        static_counts.settings,
+        static_counts.languages,
+        static_counts.file_types,
+        static_counts.debug_adapters
     );
     let mut lines: Vec<AnyElement> = vec![
         key_value_line(
@@ -165,6 +189,20 @@ fn plugin_card(
             meta.trim_end(),
         ),
     ];
+    if descriptor.is_v2() {
+        lines.push(key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-activation-{}", descriptor.id)),
+            "激活方式",
+            activation.as_str(),
+        ));
+        lines.push(key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-static-{}", descriptor.id)),
+            "静态贡献",
+            &static_summary,
+        ));
+    }
     if let Some(update) = service.plugin_update(&descriptor.id) {
         lines.push(key_value_line(
             &s,
@@ -195,6 +233,9 @@ fn plugin_card(
             snapshot.language_count,
             snapshot.debug_adapter_count
         );
+        if snapshot.file_type_count > 0 {
+            details = format!("{details} · 文件类型 {}", snapshot.file_type_count);
+        }
         if let (Some(name), Some(version)) = (&snapshot.host_name, &snapshot.host_version) {
             details = format!("宿主 {name} {version} · {details}");
         }
@@ -204,6 +245,14 @@ fn plugin_card(
             "贡献",
             &details,
         ));
+        if let Some(last_activation) = &snapshot.last_activation {
+            lines.push(key_value_line(
+                &s,
+                SharedString::from(format!("settings-plugin-last-activation-{}", descriptor.id)),
+                "最近激活",
+                last_activation,
+            ));
+        }
     }
     if status == Some(HostStatus::Failed)
         && let Some(error) = snapshot
@@ -245,10 +294,12 @@ fn plugin_card(
         actions.push(host_button(
             &s,
             SharedString::from(format!("settings-plugin-restart-{}", descriptor.id)),
-            if managed || status == Some(HostStatus::Running) {
+            if status == Some(HostStatus::Failed) {
+                "重试"
+            } else if managed || status == Some(HostStatus::Running) {
                 "重启"
             } else {
-                "启动/重启"
+                "启动"
             },
             {
                 let plugin_id = plugin_id.clone();
@@ -360,10 +411,10 @@ fn host_button(
 
 fn status_label(status: Option<&HostStatus>) -> &'static str {
     match status {
+        Some(HostStatus::Inactive) | None => "未激活",
         Some(HostStatus::Starting) => "启动中",
         Some(HostStatus::Running) => "运行中",
         Some(HostStatus::Failed) => "失败",
         Some(HostStatus::Stopped) => "已停止",
-        None => "未启动",
     }
 }

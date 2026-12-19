@@ -1518,3 +1518,782 @@ fn persisted_update_state_tracks_upgrade_downgrade_and_recovers_corrupt_state() 
     assert!(report.updates.is_empty());
     std::fs::remove_dir_all(&root).ok();
 }
+
+fn declare_all_extension_points(application: &crate::application::Application) {
+    declare_extension_points(application);
+    crate::file_types::declare_extensions(application).expect("文件类型 EP");
+}
+
+fn sample_v2_descriptor() -> RuntimePluginDescriptor {
+    let contributes: HostContributions = serde_json::from_value(json!({
+        "commands": [{
+            "id": "v2.static.cmd",
+            "text": "V2 Static Command",
+            "icon": "v2",
+            "places": ["actionSearch", "mainMenu"],
+            "toggle": "checkbox"
+        }],
+        "settings": [{
+            "key": "v2.static.setting",
+            "title": "V2 静态设置",
+            "description": "清单静态设置",
+            "kind": {"type": "string"},
+            "default": "static-default"
+        }],
+        "languages": [{
+            "id": "v2-static-lang",
+            "name": "V2 Static Lang",
+            "file_types": ["text"],
+            "file_type_ids": ["v2.static.file"],
+            "server": {"command": "v2-lsp", "args": ["--stdio"]}
+        }],
+        "file_types": [{
+            "id": "v2.static.file",
+            "name": "V2 Static File",
+            "extensions": ["v2f"],
+            "fileNames": ["V2FILE"],
+            "patterns": ["*.v2f"],
+            "priority": 5,
+            "icon": "v2-file"
+        }],
+        "debug_adapters": [{
+            "id": "v2.static.dap",
+            "display_name": "V2 Static DAP",
+            "command": "v2-dap",
+            "args": ["--dap"]
+        }]
+    }))
+    .expect("v2 静态贡献夹具");
+    RuntimePluginDescriptor::new("v2.reconciled", "V2 Reconciled", "1.0.0", "v2-host")
+        .with_v2()
+        .with_description("v2 对账夹具")
+        .with_permission_grant(super::manifest::RuntimePermissionGrant::constrained(
+            RuntimePermission::Command,
+            super::manifest::PermissionConstraints {
+                ids: Some(vec![
+                    "v2.static.cmd".to_string(),
+                    "v2.dynamic.cmd".to_string(),
+                ]),
+                ..Default::default()
+            },
+        ))
+        .with_permission(RuntimePermission::Settings)
+        .with_permission(RuntimePermission::Language)
+        .with_permission(RuntimePermission::DebugAdapter)
+        .with_contributes(contributes)
+        .with_activation(super::manifest::ActivationRule::Command(
+            "v2.static.cmd".to_string(),
+        ))
+}
+
+#[test]
+fn v2_manifest_parses_static_contributions_constraints_activation_and_rejects_bad_shapes() {
+    use super::manifest::{
+        ActivationRule, EXTENSION_HOST_API_VERSION_V2, EXTENSION_HOST_SCHEMA_VERSION_V2,
+        PermissionConstraints, RuntimePermissionGrant, is_supported_host_api_version,
+    };
+
+    let text = r#"{
+        "id": "dev.v2",
+        "name": "V2 Fixture",
+        "version": "1.0.0",
+        "schema_version": 2,
+        "api_version": 2,
+        "description": "v2 manifest",
+        "entry": {"program": "v2-host", "args": ["--v2"]},
+        "permissions": [
+            "settings",
+            {"permission": "command", "constraints": {"ids": ["v2.cmd"]}},
+            {"permission": "language", "constraints": {"ids": ["v2-lang"]}},
+            {"permission": "debugAdapter"},
+            {"permission": "process.exec", "constraints": {"program": "git", "args": ["status"]}},
+            {"permission": "fs", "constraints": {"roots": ["/workspace"], "read": true, "write": false}},
+            {"permission": "network.http", "constraints": {"hosts": ["api.example.com", "*.internal"]}}
+        ],
+        "contributes": {
+            "commands": [{"id": "v2.cmd", "text": "V2 Cmd", "places": ["actionSearch"]}],
+            "settings": [{"key": "v2.setting", "title": "V2 Setting", "kind": {"type": "string"}, "default": "x"}],
+            "languages": [{"id": "v2-lang", "name": "V2 Lang", "file_types": ["text"]}],
+            "fileTypes": [{"id": "v2.file", "name": "V2 File", "extensions": ["v2"], "fileNames": ["V2File"], "priority": 7}],
+            "debugAdapters": [{"id": "v2.dap", "display_name": "V2 DAP", "command": "v2-dap"}]
+        },
+        "activation": ["onStartup", "onCommand:v2.cmd", "onLanguage:v2-lang", "onWorkspaceContains:**/*.v2"]
+    }"#;
+    let descriptor = parse_runtime_manifest(text, None).expect("合法 v2 清单");
+    assert!(descriptor.is_v2());
+    assert_eq!(descriptor.schema_version, EXTENSION_HOST_SCHEMA_VERSION_V2);
+    assert_eq!(descriptor.api_version, EXTENSION_HOST_API_VERSION_V2);
+    assert!(is_supported_host_api_version(descriptor.api_version));
+    assert_eq!(
+        descriptor.activation,
+        vec![
+            ActivationRule::Startup,
+            ActivationRule::Command("v2.cmd".to_string()),
+            ActivationRule::Language("v2-lang".to_string()),
+            ActivationRule::WorkspaceContains("**/*.v2".to_string()),
+        ]
+    );
+    let counts = descriptor.static_contribution_counts();
+    assert_eq!(
+        (
+            counts.commands,
+            counts.settings,
+            counts.languages,
+            counts.file_types,
+            counts.debug_adapters
+        ),
+        (1, 1, 1, 1, 1)
+    );
+    assert_eq!(descriptor.contributes.file_types[0].priority, 7);
+    assert_eq!(
+        descriptor.contributes.file_types[0].file_names,
+        vec!["V2File".to_string()]
+    );
+    let process = descriptor
+        .permissions
+        .iter()
+        .find(|grant| grant.permission == RuntimePermission::ProcessSpawn)
+        .expect("结构化 process.exec 权限");
+    assert_eq!(
+        process.constraints,
+        Some(PermissionConstraints {
+            program: Some("git".to_string()),
+            args: Some(vec!["status".to_string()]),
+            ..Default::default()
+        })
+    );
+    assert_eq!(process.capability_name(), "process.exec");
+    let fs = descriptor
+        .permissions
+        .iter()
+        .find(|grant| grant.permission == RuntimePermission::FileSystem)
+        .unwrap();
+    assert!(
+        fs.constraints
+            .as_ref()
+            .is_some_and(|c| c.read == Some(true) && c.write == Some(false))
+    );
+    let serialized_grant =
+        serde_json::to_value(RuntimePermissionGrant::simple(RuntimePermission::Settings)).unwrap();
+    assert_eq!(serialized_grant, json!("settings"));
+    let serialized_fs = serde_json::to_value(fs).unwrap();
+    assert_eq!(serialized_fs["permission"], json!("fs"));
+    assert_eq!(
+        serialized_fs["constraints"]["roots"][0],
+        json!("/workspace")
+    );
+
+    // 往返序列化保持一致（v1 简单权限保持字符串）。
+    let round_trip: RuntimePluginDescriptor =
+        serde_json::from_str(&serde_json::to_string(&descriptor).unwrap()).unwrap();
+    assert_eq!(round_trip, descriptor);
+
+    // v1 缺省行为保持：无 schema_version、无 activation 时默认 onStartup。
+    let v1 = parse_runtime_manifest(
+        r#"{"id":"dev.v1","name":"V1","version":"1.0.0","entry":{"program":"v1-host"}}"#,
+        None,
+    )
+    .expect("v1 清单");
+    assert!(!v1.is_v2());
+    assert_eq!(v1.effective_activation(), vec![ActivationRule::Startup]);
+    assert!(validate_runtime_descriptor(&v1).is_ok());
+
+    // v2 未知字段严格拒绝并形成清单错误诊断。
+    let unknown = parse_runtime_manifest(
+        r#"{"id":"dev.bad","name":"Bad","version":"1.0.0","schema_version":2,"api_version":2,
+            "entry":{"program":"host"},"unknown_field":true}"#,
+        None,
+    )
+    .expect_err("v2 未知字段应报错");
+    assert!(matches!(unknown, ManifestError::Json { .. }));
+    assert!(unknown.to_string().contains("未知字段"), "{unknown}");
+
+    // v1 清单不允许夹带 v2 字段。
+    let v1_with_v2_field = parse_runtime_manifest(
+        r#"{"id":"dev.bad","name":"Bad","version":"1.0.0","entry":{"program":"host"},
+            "activation":["onStartup"]}"#,
+        None,
+    )
+    .expect_err("v1 清单不应接受 activation");
+    assert!(matches!(v1_with_v2_field, ManifestError::Invalid { .. }));
+
+    // 重复静态贡献 id。
+    let duplicate = parse_runtime_manifest(
+        r#"{"id":"dev.dup","name":"Dup","version":"1.0.0","schema_version":2,"api_version":2,
+            "entry":{"program":"host"},"permissions":["command"],
+            "contributes":{"commands":[
+                {"id":"dup.cmd","text":"A"},{"id":"dup.cmd","text":"B"}
+            ]}}"#,
+        None,
+    )
+    .expect_err("重复静态命令应拒绝");
+    assert!(duplicate.to_string().contains("重复"), "{duplicate}");
+
+    // 静态贡献缺权限。
+    let missing_permission = parse_runtime_manifest(
+        r#"{"id":"dev.perm","name":"Perm","version":"1.0.0","schema_version":2,"api_version":2,
+            "entry":{"program":"host"},
+            "contributes":{"commands":[{"id":"perm.cmd","text":"Perm"}]}}"#,
+        None,
+    )
+    .expect_err("静态命令缺 command 权限应拒绝");
+    assert!(
+        missing_permission.to_string().contains("权限"),
+        "{missing_permission}"
+    );
+
+    // 结构化 command 权限 ids 约束与静态贡献不匹配。
+    let constrained = parse_runtime_manifest(
+        r#"{"id":"dev.ids","name":"Ids","version":"1.0.0","schema_version":2,"api_version":2,
+            "entry":{"program":"host"},
+            "permissions":[{"permission":"command","constraints":{"ids":["allowed.cmd"]}}],
+            "contributes":{"commands":[{"id":"other.cmd","text":"Other"}]}}"#,
+        None,
+    )
+    .expect_err("静态命令超出权限 ids 约束应拒绝");
+    assert!(constrained.to_string().contains("约束"), "{constrained}");
+
+    // 无效权限约束与激活规则。
+    let bad_constraints = parse_runtime_manifest(
+        r#"{"id":"dev.fs","name":"Fs","version":"1.0.0","schema_version":2,"api_version":2,
+            "entry":{"program":"host"},
+            "permissions":[{"permission":"fs","constraints":{"roots":[],"read":false,"write":false}}]}"#,
+        None,
+    )
+    .expect_err("非法 fs 约束应拒绝");
+    assert!(
+        bad_constraints.to_string().contains("roots"),
+        "{bad_constraints}"
+    );
+    let bad_activation = parse_runtime_manifest(
+        r#"{"id":"dev.act","name":"Act","version":"1.0.0","schema_version":2,"api_version":2,
+            "entry":{"program":"host"},"activation":["onCommand:"]}"#,
+        None,
+    )
+    .expect_err("空 onCommand 应拒绝");
+    assert!(matches!(bad_activation, ManifestError::Json { .. }));
+    let unsupported_api = parse_runtime_manifest(
+        r#"{"id":"dev.api","name":"Api","version":"1.0.0","schema_version":2,"api_version":3,
+            "entry":{"program":"host"}}"#,
+        None,
+    )
+    .expect_err("不支持的 API 版本应拒绝");
+    assert!(
+        unsupported_api.to_string().contains("API 版本"),
+        "{unsupported_api}"
+    );
+}
+
+#[test]
+fn service_default_resolution_supports_v1_and_v2_while_explicit_v1_stays_exact() {
+    let application = crate::application::Application::new(temp_root("v2-resolve"));
+    let service = application.extension_hosts();
+    let v1 = RuntimePluginDescriptor::new("resolve.v1", "V1", "1.0.0", "h1");
+    let v2 = RuntimePluginDescriptor::new("resolve.v2", "V2", "1.0.0", "h2")
+        .with_v2()
+        .with_activation(super::manifest::ActivationRule::Command(
+            "v2.cmd".to_string(),
+        ));
+    service.register_descriptor(v1).unwrap();
+    service.register_descriptor(v2).unwrap();
+    let default = service.resolve_default(&BTreeSet::new());
+    assert!(default.failures.is_empty(), "{:?}", default.failures);
+    assert_eq!(default.loaded_ids(), vec!["resolve.v1", "resolve.v2"]);
+    assert_eq!(default.loaded[0].effective_activation().len(), 1);
+    assert_eq!(default.loaded[1].effective_activation().len(), 1);
+
+    let exact_v1 = service.resolve(&BTreeSet::new(), EXTENSION_HOST_API_VERSION);
+    assert_eq!(exact_v1.loaded_ids(), vec!["resolve.v1"]);
+    assert!(
+        exact_v1
+            .failures
+            .iter()
+            .any(|failure| failure.plugin == "resolve.v2" && failure.message.contains("API 版本")),
+        "{:?}",
+        exact_v1.failures
+    );
+}
+
+#[test]
+fn v2_static_contributions_materialize_reconcile_with_handshake_and_survive_dynamic_withdrawal() {
+    use super::manifest::ActivationTrigger;
+    use crate::commands::{COMMAND_EP, CommandPlace};
+    use crate::settings::SettingScope;
+    use crate::settings_pages::pages;
+
+    let root = temp_root("v2-reconcile");
+    let application = crate::application::Application::new(&root);
+    declare_all_extension_points(&application);
+    let service = application.extension_hosts();
+    let descriptor = sample_v2_descriptor();
+    service.register_descriptor(descriptor.clone()).unwrap();
+
+    let failures = service.materialize_static_contributions(&application);
+    assert!(failures.is_empty(), "{failures:?}");
+    let snapshot = service.host(&descriptor.id).expect("静态物化后宿主快照");
+    assert_eq!(snapshot.status, HostStatus::Inactive);
+    assert_eq!(snapshot.static_counts.commands, 1);
+    assert_eq!(snapshot.static_counts.settings, 1);
+    assert_eq!(snapshot.static_counts.languages, 1);
+    assert_eq!(snapshot.static_counts.file_types, 1);
+    assert_eq!(snapshot.static_counts.debug_adapters, 1);
+    assert_eq!(
+        snapshot.activation_rules,
+        vec![super::manifest::ActivationRule::Command(
+            "v2.static.cmd".to_string()
+        )]
+    );
+    assert!(
+        service
+            .materialize_static_contributions(&application)
+            .is_empty()
+    );
+    assert!(
+        application
+            .settings_service()
+            .is_registered("v2.static.setting")
+    );
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("v2.static.setting")
+            .unwrap(),
+        json!("static-default")
+    );
+    assert!(
+        application
+            .extensions()
+            .items(&COMMAND_EP)
+            .iter()
+            .any(|entry| entry.value.id == "v2.static.cmd"
+                && entry.plugin == crate::plugin::PluginId::interned("v2.reconciled"))
+    );
+    let languages = application
+        .services()
+        .get::<crate::language::LanguageRegistry>()
+        .expect("LanguageRegistry")
+        .clone();
+    let file_types = application
+        .services()
+        .get::<crate::file_types::FileTypeRegistry>()
+        .expect("FileTypeRegistry")
+        .clone();
+    assert!(
+        languages
+            .descriptor_for_path_with_file_types(std::path::Path::new("demo.v2f"), &file_types)
+            .is_some(),
+        "静态文件类型/语言应进入注册表"
+    );
+    assert!(
+        crate::debugger::adapters(&application)
+            .iter()
+            .any(|adapter| adapter.id == "v2.static.dap")
+    );
+
+    // 静态命令 handler 触发激活回调并排队命令参数（真实产品运行时负责启动并冲刷）。
+    let triggers = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let captured = triggers.clone();
+    service.set_activation_hook(std::rc::Rc::new(
+        move |_app, plugin_id, trigger, _native| {
+            assert_eq!(plugin_id, "v2.reconciled");
+            captured.borrow_mut().push(trigger);
+            Ok(())
+        },
+    ));
+    let command = application
+        .extensions()
+        .items(&COMMAND_EP)
+        .into_iter()
+        .find(|entry| entry.value.id == "v2.static.cmd")
+        .expect("静态命令")
+        .value
+        .clone();
+    let mut context = TestCommandContext {
+        application: &application,
+        project: None,
+        place: Some(CommandPlace::ActionSearch),
+        data: BTreeMap::from([(
+            crate::commands::DATA_SELECTED_PATH.to_string(),
+            "C:/demo/a.v2f".to_string(),
+        )]),
+    };
+    command.execute(&mut context);
+    assert_eq!(
+        triggers.borrow().as_slice(),
+        &[ActivationTrigger::Command("v2.static.cmd".to_string())]
+    );
+    assert_eq!(service.pending_command_count("v2.reconciled"), 1);
+    let pending = service.take_pending_commands("v2.reconciled");
+    assert_eq!(pending[0].command, "v2.static.cmd");
+    assert_eq!(pending[0].plugin, "v2.reconciled");
+    assert_eq!(
+        pending[0]
+            .data
+            .get(crate::commands::DATA_SELECTED_PATH)
+            .map(String::as_str),
+        Some("C:/demo/a.v2f")
+    );
+
+    // 握手结果 = 静态声明精确重复 + 动态新增贡献；对账后只应用动态增量。
+    let mut runtime_contributions = descriptor.contributes.clone();
+    runtime_contributions.commands.push(
+        serde_json::from_value(json!({
+            "id": "v2.dynamic.cmd",
+            "text": "V2 Dynamic Command",
+            "places": ["actionSearch"]
+        }))
+        .unwrap(),
+    );
+    runtime_contributions.settings.push(
+        serde_json::from_value(json!({
+            "key": "v2.dynamic.setting",
+            "title": "V2 动态设置",
+            "kind": {"type": "string"},
+            "default": "dynamic-default"
+        }))
+        .unwrap(),
+    );
+    runtime_contributions.languages.push(
+        serde_json::from_value(json!({
+            "id": "v2-dynamic-lang",
+            "name": "V2 Dynamic Lang",
+            "file_types": ["text"]
+        }))
+        .unwrap(),
+    );
+    runtime_contributions.file_types.push(
+        serde_json::from_value(json!({
+            "id": "v2.dynamic.file",
+            "name": "V2 Dynamic File",
+            "extensions": ["v2d"]
+        }))
+        .unwrap(),
+    );
+    let result = InitializeResult {
+        host_name: "v2-host".to_string(),
+        host_version: "1.0.0".to_string(),
+        api_version: super::manifest::EXTENSION_HOST_API_VERSION_V2,
+        contributions: runtime_contributions,
+    };
+    let TransportFixture {
+        client, outgoing, ..
+    } = fake_transport();
+    application
+        .settings_service()
+        .set_raw(
+            "v2.static.setting",
+            SettingScope::Application,
+            json!("custom"),
+        )
+        .unwrap();
+    let applied = service
+        .apply_contributions(&application, &descriptor, &client, &result)
+        .expect("对账并应用动态贡献");
+    assert_eq!(applied.command_ids.len(), 2);
+    assert!(applied.command_ids.contains(&"v2.static.cmd".to_string()));
+    assert!(applied.command_ids.contains(&"v2.dynamic.cmd".to_string()));
+    assert_eq!(
+        applied.setting_keys,
+        vec![
+            "v2.dynamic.setting".to_string(),
+            "v2.static.setting".to_string()
+        ]
+    );
+    assert_eq!(applied.language_ids.len(), 2);
+    assert_eq!(applied.file_type_ids.len(), 2);
+    assert_eq!(applied.debug_adapter_ids, vec!["v2.static.dap".to_string()]);
+    let config_sync = recv_value(&outgoing);
+    assert_eq!(config_sync["method"], METHOD_DID_CHANGE_CONFIGURATION);
+    assert_eq!(
+        config_sync["params"]["settings"]["v2.static.setting"],
+        json!("custom")
+    );
+    assert_eq!(
+        config_sync["params"]["settings"]["v2.dynamic.setting"],
+        json!("dynamic-default")
+    );
+
+    // 静态命令只有一条、动态命令进入；设置页同一 owner 合并成一张页、两个字段。
+    let commands = application.extensions().items(&COMMAND_EP);
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|entry| entry.value.id == "v2.static.cmd")
+            .count(),
+        1
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|entry| entry.value.id == "v2.dynamic.cmd")
+            .count(),
+        1
+    );
+    let plugin_pages: Vec<_> = pages(&application)
+        .into_iter()
+        .filter(|entry| entry.value.id == "runtime.v2.reconciled.settings")
+        .collect();
+    assert_eq!(plugin_pages.len(), 1, "静态+动态设置应合并为单页");
+    assert_eq!(plugin_pages[0].value.fields.len(), 2);
+    assert!(
+        application
+            .settings_service()
+            .is_registered("v2.dynamic.setting")
+    );
+
+    let snapshot = service.host("v2.reconciled").unwrap();
+    assert_eq!(snapshot.status, HostStatus::Running);
+    assert_eq!(snapshot.host_name.as_deref(), Some("v2-host"));
+    assert_eq!(snapshot.api_version, Some(2));
+    assert_eq!(snapshot.command_count, 2);
+    assert_eq!(snapshot.setting_count, 2);
+    assert_eq!(snapshot.language_count, 2);
+    assert_eq!(snapshot.file_type_count, 2);
+    assert_eq!(snapshot.debug_adapter_count, 1);
+
+    // 撤回动态贡献：静态命令/设置/语言/文件类型/调试适配器保留，且覆盖恢复语义不回退。
+    assert!(service.withdraw_contributions(&application, "v2.reconciled"));
+    assert!(!service.withdraw_contributions(&application, "v2.reconciled"));
+    let commands = application.extensions().items(&COMMAND_EP);
+    assert!(
+        commands
+            .iter()
+            .any(|entry| entry.value.id == "v2.static.cmd")
+    );
+    assert!(
+        commands
+            .iter()
+            .all(|entry| entry.value.id != "v2.dynamic.cmd")
+    );
+    assert!(
+        application
+            .settings_service()
+            .is_registered("v2.static.setting")
+    );
+    assert!(
+        !application
+            .settings_service()
+            .is_registered("v2.dynamic.setting")
+    );
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("v2.static.setting")
+            .unwrap(),
+        json!("custom"),
+        "静态设置磁盘值在动态回滚/重新物化后保留"
+    );
+    let plugin_pages: Vec<_> = pages(&application)
+        .into_iter()
+        .filter(|entry| entry.value.id == "runtime.v2.reconciled.settings")
+        .collect();
+    assert_eq!(plugin_pages.len(), 1);
+    assert_eq!(plugin_pages[0].value.fields.len(), 1);
+    assert!(languages.descriptor("v2-static-lang").is_some());
+    assert!(languages.descriptor("v2-dynamic-lang").is_none());
+    assert!(
+        crate::debugger::adapters(&application)
+            .iter()
+            .any(|adapter| adapter.id == "v2.static.dap")
+    );
+
+    // 握手指纹冲突：同 id 不同内容整批拒绝，静态声明不被覆盖。
+    let mut conflicting = descriptor.contributes.clone();
+    conflicting.commands[0].text = "被篡改的命令".to_string();
+    let conflicting_result = InitializeResult {
+        host_name: "v2-host".to_string(),
+        host_version: "1.0.0".to_string(),
+        api_version: super::manifest::EXTENSION_HOST_API_VERSION_V2,
+        contributions: conflicting,
+    };
+    let error = service
+        .apply_contributions(&application, &descriptor, &client, &conflicting_result)
+        .err()
+        .expect("冲突握手应被拒绝");
+    assert!(
+        matches!(error, HostError::InvalidContribution(_)),
+        "{error:?}"
+    );
+    let static_command = application
+        .extensions()
+        .items(&COMMAND_EP)
+        .into_iter()
+        .find(|entry| entry.value.id == "v2.static.cmd")
+        .expect("静态命令仍在");
+    assert_eq!(static_command.value.text, "V2 Static Command");
+
+    // 动态新增命令超出 command 权限 ids 约束：拒绝且不污染注册表。
+    let mut denied = HostContributions::default();
+    denied.commands.push(HostCommandContribution {
+        id: "evil.cmd".to_string(),
+        text: "Evil".to_string(),
+        icon: None,
+        places: vec![HostCommandPlace::ActionSearch],
+        toggle: HostCommandToggle::None,
+    });
+    let denied_result = InitializeResult {
+        host_name: "v2-host".to_string(),
+        host_version: "1.0.0".to_string(),
+        api_version: super::manifest::EXTENSION_HOST_API_VERSION_V2,
+        contributions: denied,
+    };
+    let error = service
+        .apply_contributions(&application, &descriptor, &client, &denied_result)
+        .err()
+        .expect("越权命令应被拒绝");
+    assert!(matches!(error, HostError::PermissionDenied(_)), "{error:?}");
+    assert!(
+        application
+            .extensions()
+            .items(&COMMAND_EP)
+            .iter()
+            .all(|entry| entry.value.id != "evil.cmd")
+    );
+
+    // 撤回静态贡献（禁用路径）后全部清空。
+    assert!(service.withdraw_static_contributions(&application, "v2.reconciled"));
+    assert!(
+        application
+            .extensions()
+            .items(&COMMAND_EP)
+            .iter()
+            .all(|entry| entry.value.id != "v2.static.cmd")
+    );
+    assert!(
+        !application
+            .settings_service()
+            .is_registered("v2.static.setting")
+    );
+    assert!(application.extensions().items(&COMMAND_EP).is_empty());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn sandbox_policy_enforces_structured_constraints_for_process_fs_and_network() {
+    use super::manifest::{PermissionConstraints, RuntimePermissionGrant};
+    use super::protocol::{INVALID_PARAMS, METHOD_HOST_REQUEST_PERMISSION, PERMISSION_DENIED};
+    use super::sandbox::{HostCapability, HostSandboxPolicy};
+
+    let policy = HostSandboxPolicy::new(
+        "constrained.host",
+        [
+            RuntimePermissionGrant::constrained(
+                RuntimePermission::ProcessSpawn,
+                PermissionConstraints {
+                    program: Some("git".to_string()),
+                    args: Some(vec!["status".to_string()]),
+                    ..Default::default()
+                },
+            ),
+            RuntimePermissionGrant::constrained(
+                RuntimePermission::FileSystem,
+                PermissionConstraints {
+                    roots: Some(vec!["/workspace".to_string()]),
+                    read: Some(true),
+                    write: Some(false),
+                    ..Default::default()
+                },
+            ),
+            RuntimePermissionGrant::constrained(
+                RuntimePermission::Network,
+                PermissionConstraints {
+                    hosts: Some(vec![
+                        "api.example.com".to_string(),
+                        "*.internal".to_string(),
+                    ]),
+                    ..Default::default()
+                },
+            ),
+        ],
+    );
+    assert!(policy.allows_capability(HostCapability::ProcessSpawn));
+    assert!(policy.allows_capability(HostCapability::FileSystem));
+    assert!(policy.allows_capability(HostCapability::Network));
+
+    let granted = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "fileSystem", "operation": "read", "resource": "/workspace/src/main.rs"}),
+        )
+        .expect("约束内读取应放行");
+    assert_eq!(granted["granted"], true);
+    assert_eq!(granted["constrained"], true);
+    let denied = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "fileSystem", "operation": "read", "resource": "/etc/passwd"}),
+        )
+        .expect_err("根目录外读取应拒绝");
+    assert_eq!(denied.code, PERMISSION_DENIED);
+    assert!(denied.message.contains("约束"), "{}", denied.message);
+    let write_denied = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "fileSystem", "operation": "write", "resource": "/workspace/src/main.rs"}),
+        )
+        .expect_err("只读约束下写入应拒绝");
+    assert_eq!(write_denied.code, PERMISSION_DENIED);
+
+    let process_ok = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "process.exec", "program": "git", "args": ["status"]}),
+        )
+        .expect("命中 program/args 约束应放行");
+    assert_eq!(process_ok["permission"], "processSpawn");
+    let process_bad_program = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "processSpawn", "program": "rm", "args": ["-rf", "/"]}),
+        )
+        .expect_err("不同程序应拒绝");
+    assert_eq!(process_bad_program.code, PERMISSION_DENIED);
+    let process_bad_args = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "processSpawn", "program": "git", "args": ["push"]}),
+        )
+        .expect_err("不同参数应拒绝");
+    assert_eq!(process_bad_args.code, PERMISSION_DENIED);
+
+    let network_ok = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "network.http", "operation": "connect", "resource": "https://api.example.com/v1"}),
+        )
+        .expect("允许主机应放行");
+    assert_eq!(network_ok["permission"], "network");
+    let wildcard_ok = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "network", "operation": "connect", "host": "svc.internal"}),
+        )
+        .expect("通配子域应放行");
+    assert_eq!(wildcard_ok["granted"], true);
+    let network_denied = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "network", "operation": "connect", "resource": "https://evil.example.net"}),
+        )
+        .expect_err("未允许主机应拒绝");
+    assert_eq!(network_denied.code, PERMISSION_DENIED);
+    let unknown = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "bogus"}),
+        )
+        .expect_err("未知权限应参数错误");
+    assert_eq!(unknown.code, INVALID_PARAMS);
+
+    // 未约束的旧式简单权限仍保持旧行为（任意请求放行）。
+    let legacy = HostSandboxPolicy::new("legacy.host", [RuntimePermission::FileSystem]);
+    assert_eq!(
+        legacy
+            .handle_request(
+                METHOD_HOST_REQUEST_PERMISSION,
+                &json!({"permission": "fileSystem", "operation": "write", "resource": "anything.txt"}),
+            )
+            .unwrap()["constrained"],
+        false
+    );
+}

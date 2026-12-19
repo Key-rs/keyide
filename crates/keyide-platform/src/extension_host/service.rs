@@ -1,12 +1,11 @@
-//! 运行时插件服务与贡献装配（INF-P2.2a）。
+//! 运行时插件服务与贡献装配（INF-P2.2a / PLG-2）。
 //!
 //! [`ExtensionHostService`] 注册为 [`Application`] 服务：登记外部插件清单、解析依赖/版本、
-//! 记录宿主运行状态，并把握手得到的贡献落实到平台扩展点/注册表：
-//! 命令 → `COMMAND_EP`（handler 转发 `command/execute` 给宿主进程）、
-//! 设置 → `SettingsService::register_raw` + `SETTINGS_PAGE_EP` 设置页（变更推送
-//! `workspace/didChangeConfiguration`）、语言 → `LanguageRegistry` + `LANGUAGE_EP`、
-//! 调试适配器 → `DEBUG_ADAPTER_EP`。所有注册在写入前先校验，失败不会留下半套贡献。
+//! 维护宿主生命周期状态（未激活/启动中/运行中/失败/已停止）、物化 v2 清单静态贡献、对账
+//! 握手动态贡献并驱动统一 [`ContributionPipeline`]。所有贡献先整批校验，经 owner 回执应用与
+//! 撤回；静态贡献在宿主崩溃/停止后仍保留（可重试激活），禁用插件或卸载时才撤回。
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -23,16 +22,18 @@ use crate::contribution::{
 use crate::debugger::{DebugAdapterConfig, DebugAdapterDescriptor};
 use crate::extension_host::client::{ExtensionHostClient, HostError};
 use crate::extension_host::manifest::{
-    self, EXTENSION_HOST_API_VERSION, ManifestLoadFailure, ManifestLoadReport, RuntimePermission,
-    RuntimePluginDescriptor, RuntimePluginResolution, RuntimePluginUpdate, RuntimePluginUpdateKind,
-    Version,
+    self, ActivationRule, ActivationTrigger, EXTENSION_HOST_API_VERSION_V2, ManifestLoadFailure,
+    ManifestLoadReport, RuntimeContributionCounts, RuntimePermission, RuntimePluginDescriptor,
+    RuntimePluginResolution, RuntimePluginUpdate, RuntimePluginUpdateKind,
+    SUPPORTED_EXTENSION_HOST_API_VERSIONS, Version,
 };
 use crate::extension_host::protocol::{
-    CommandExecuteParams, DidChangeConfigurationParams, HostContributions, HostSettingKind,
-    InitializeParams, InitializeResult, METHOD_COMMAND_EXECUTE, METHOD_DID_CHANGE_CONFIGURATION,
+    CommandExecuteParams, DidChangeConfigurationParams, HostContributions,
+    HostFileTypeContribution, HostSettingKind, InitializeParams, InitializeResult,
+    METHOD_COMMAND_EXECUTE, METHOD_DID_CHANGE_CONFIGURATION,
 };
 use crate::extension_host::sandbox::HostSandboxPolicy;
-use crate::file_types::FileTypeId;
+use crate::file_types::{FileTypeDescriptor, FileTypeId};
 use crate::language::{LanguageDescriptor, LanguageServerConfig};
 use crate::plugin::{CatalogDescriptor, PluginId};
 use crate::settings::SettingsSubscription;
@@ -40,6 +41,8 @@ use crate::vfs::FileType;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HostStatus {
+    /// v2 延迟激活插件已物化静态清单但尚未启动宿主进程。
+    Inactive,
     Starting,
     Running,
     Failed,
@@ -47,7 +50,7 @@ pub enum HostStatus {
 }
 
 /// 一个运行时插件宿主的可观测快照（诊断包/设置/测试消费）。
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HostSnapshot {
     pub plugin_id: String,
     pub status: HostStatus,
@@ -58,6 +61,14 @@ pub struct HostSnapshot {
     pub setting_count: usize,
     pub language_count: usize,
     pub debug_adapter_count: usize,
+    #[serde(default)]
+    pub file_type_count: usize,
+    #[serde(default)]
+    pub activation_rules: Vec<ActivationRule>,
+    #[serde(default)]
+    pub static_counts: RuntimeContributionCounts,
+    #[serde(default)]
+    pub last_activation: Option<String>,
     pub last_error: Option<String>,
 }
 
@@ -73,20 +84,37 @@ impl HostSnapshot {
             setting_count: 0,
             language_count: 0,
             debug_adapter_count: 0,
+            file_type_count: 0,
+            activation_rules: Vec::new(),
+            static_counts: RuntimeContributionCounts::default(),
+            last_activation: None,
             last_error: None,
         }
     }
+
+    fn for_descriptor(descriptor: &RuntimePluginDescriptor, status: HostStatus) -> Self {
+        let mut snapshot = Self::empty(&descriptor.id, status);
+        snapshot.activation_rules = descriptor.effective_activation();
+        snapshot.static_counts = descriptor.static_contribution_counts();
+        snapshot
+    }
 }
 
-/// 一次成功握手后实际注册的贡献摘要；持有的设置订阅在 Drop 时解除。
+/// 一次成功握手后实际生效的贡献摘要；持有的设置订阅在 Drop 时解除。
 pub struct AppliedContributions {
     pub plugin_id: String,
     pub command_ids: Vec<String>,
     pub setting_keys: Vec<String>,
     pub language_ids: Vec<String>,
+    pub file_type_ids: Vec<String>,
     pub debug_adapter_ids: Vec<String>,
     _subscriptions: Vec<SettingsSubscription>,
 }
+
+/// 宿主激活回调（由产品 Extension Host Runtime 安装；平台自身不依赖 GPUI）。
+/// 参数：应用、插件 id、触发器、宿主产品侧不透明上下文（通常为 GPUI `App`）。
+pub type ActivationHook =
+    Rc<dyn Fn(&Application, &str, ActivationTrigger, Option<&mut dyn Any>) -> Result<(), String>>;
 
 pub const EXTENSIONS_STATE_FILE: &str = "extensions-state.json";
 pub const EXTENSIONS_STATE_VERSION: u32 = 1;
@@ -107,10 +135,11 @@ struct RuntimePluginsStateFile {
     installed: BTreeMap<String, InstalledRuntimeVersion>,
 }
 
-/// 已装配贡献的撤回记录：保留贡献流水线回执，宿主失败/停止/重启时按回执逆序撤回
-/// 全部 sink 贡献（恢复被覆盖的状态）。
+/// 已装配动态贡献的撤回记录：保留贡献流水线回执，宿主失败/停止/重启时按回执逆序撤回
+/// 动态 sink 贡献；静态清单贡献随后重新物化，避免同 owner 回滚误删静态贡献。
 struct AppliedHostRecord {
     receipt: ContributionReceipt,
+    dynamic: bool,
 }
 
 #[derive(Default)]
@@ -119,6 +148,9 @@ struct ServiceState {
     manifest_failures: Vec<ManifestLoadFailure>,
     hosts: BTreeMap<String, HostSnapshot>,
     applied: BTreeMap<String, AppliedHostRecord>,
+    static_receipts: BTreeMap<String, ContributionReceipt>,
+    pending_commands: BTreeMap<String, Vec<CommandExecuteParams>>,
+    activation_hook: Option<ActivationHook>,
     installed: BTreeMap<String, InstalledRuntimeVersion>,
     updates: Vec<manifest::RuntimePluginUpdate>,
     state_path: Option<PathBuf>,
@@ -324,6 +356,7 @@ impl ExtensionHostService {
         self.inner.state.borrow().manifest_failures.clone()
     }
 
+    /// 精确 API 版本解析（旧调用方兼容）。
     pub fn resolve(
         &self,
         disabled_by_user: &BTreeSet<String>,
@@ -333,12 +366,17 @@ impl ExtensionHostService {
         manifest::resolve_runtime_plugins(&descriptors, disabled_by_user, host_api_version)
     }
 
+    /// 默认解析：宿主支持 v1 兼容 + v2。
     pub fn resolve_default(&self, disabled_by_user: &BTreeSet<String>) -> RuntimePluginResolution {
-        self.resolve(disabled_by_user, EXTENSION_HOST_API_VERSION)
+        let descriptors = self.descriptors();
+        manifest::resolve_runtime_plugins_supported(
+            &descriptors,
+            disabled_by_user,
+            SUPPORTED_EXTENSION_HOST_API_VERSIONS,
+        )
     }
 
-    /// 混合解析：把 Application 已装载的内置插件描述符与运行时插件放进统一 `PluginCatalog`，
-    /// 运行时插件可声明依赖内置插件 id/版本区间，诊断仍只返回运行时插件视角。
+    /// 精确 API 版本的混合解析（Application 内置目录 + 运行时描述符）。
     pub fn resolve_with_application(
         &self,
         application: &Application,
@@ -353,58 +391,35 @@ impl ExtensionHostService {
                 .map(CatalogDescriptor::from)
                 .collect::<Vec<_>>(),
         );
-        let resolution = catalog.resolve(disabled_by_user, host_api_version);
-        let runtime_ids: BTreeSet<PluginId> = runtime_descriptors
-            .iter()
-            .map(|descriptor| PluginId::interned(&descriptor.id))
-            .collect();
-        let loaded = resolution
-            .loaded
-            .iter()
-            .filter(|descriptor| runtime_ids.contains(&descriptor.id))
-            .filter_map(|catalog_descriptor| {
-                runtime_descriptors
-                    .iter()
-                    .find(|descriptor| PluginId::interned(&descriptor.id) == catalog_descriptor.id)
-                    .cloned()
-            })
-            .collect();
-        let disabled = resolution
-            .disabled
-            .into_iter()
-            .filter(|disabled| runtime_ids.contains(&disabled.id))
-            .map(|disabled| manifest::DisabledRuntimePlugin {
-                id: disabled.id.0.to_string(),
-                reason: match disabled.reason {
-                    crate::plugin::DisabledReason::Descriptor => {
-                        manifest::RuntimeDisabledReason::Descriptor
-                    }
-                    crate::plugin::DisabledReason::User => manifest::RuntimeDisabledReason::User,
-                },
-            })
-            .collect();
-        let failures = resolution
-            .failures
-            .into_iter()
-            .filter(|failure| runtime_ids.contains(&failure.plugin))
-            .map(|failure| manifest::RuntimePluginFailure {
-                plugin: failure.plugin.0.to_string(),
-                message: failure.message,
-            })
-            .collect();
-        RuntimePluginResolution {
-            loaded,
-            disabled,
-            failures,
-        }
+        manifest::resolve_runtime_with_catalog(
+            &catalog,
+            &runtime_descriptors,
+            disabled_by_user,
+            &[host_api_version],
+        )
     }
 
+    /// 混合解析（默认支持 v1 + v2）：把 Application 已装载的内置插件描述符与运行时插件放进
+    /// 统一 `PluginCatalog`，运行时插件可声明依赖内置插件 id/版本区间，诊断仍只返回运行时视角。
     pub fn resolve_default_with_application(
         &self,
         application: &Application,
         disabled_by_user: &BTreeSet<String>,
     ) -> RuntimePluginResolution {
-        self.resolve_with_application(application, disabled_by_user, EXTENSION_HOST_API_VERSION)
+        let runtime_descriptors = self.descriptors();
+        let mut catalog = application.plugin_catalog();
+        catalog.add_runtime(
+            runtime_descriptors
+                .iter()
+                .map(CatalogDescriptor::from)
+                .collect::<Vec<_>>(),
+        );
+        manifest::resolve_runtime_with_catalog(
+            &catalog,
+            &runtime_descriptors,
+            disabled_by_user,
+            SUPPORTED_EXTENSION_HOST_API_VERSIONS,
+        )
     }
 
     pub fn initialize_params(&self, descriptor: &RuntimePluginDescriptor) -> InitializeParams {
@@ -413,10 +428,250 @@ impl ExtensionHostService {
             descriptor.permissions.clone(),
             BTreeMap::new(),
         )
+        .with_api_version(descriptor.api_version)
     }
 
-    /// 校验并落实握手贡献；先完成权限/重复/schema 校验，再经统一贡献流水线应用到 sinks。
-    /// 任何校验或应用失败都整批拒绝/回滚，不留半套贡献。
+    /// 安装宿主激活回调（由产品 Extension Host Runtime 调用）。
+    pub fn set_activation_hook(&self, hook: ActivationHook) {
+        self.inner.state.borrow_mut().activation_hook = Some(hook);
+    }
+
+    pub fn has_activation_hook(&self) -> bool {
+        self.inner.state.borrow().activation_hook.is_some()
+    }
+
+    /// 请求激活某个插件（命令/语言/工作区/手动触发由产品运行时经回调拉起进程）。
+    pub fn request_activation(
+        &self,
+        application: &Application,
+        plugin_id: &str,
+        trigger: ActivationTrigger,
+        native_context: Option<&mut dyn Any>,
+    ) -> Result<(), String> {
+        let hook = self.inner.state.borrow().activation_hook.clone();
+        let Some(hook) = hook else {
+            return Err("Extension Host 激活器未安装".to_string());
+        };
+        hook(application, plugin_id, trigger, native_context)
+    }
+
+    /// 静态命令 handler 入口：先排队命令参数，再触发插件激活/重试；宿主就绪后由运行时冲刷。
+    pub fn dispatch_plugin_command(
+        &self,
+        application: &Application,
+        plugin_id: &str,
+        params: CommandExecuteParams,
+        native_context: Option<&mut dyn Any>,
+    ) -> Result<(), String> {
+        let command = params.command.clone();
+        self.inner
+            .state
+            .borrow_mut()
+            .pending_commands
+            .entry(plugin_id.to_string())
+            .or_default()
+            .push(params);
+        let result = self.request_activation(
+            application,
+            plugin_id,
+            ActivationTrigger::Command(command),
+            native_context,
+        );
+        if result.is_err() {
+            let mut state = self.inner.state.borrow_mut();
+            if let Some(queue) = state.pending_commands.get_mut(plugin_id) {
+                queue.pop();
+                if queue.is_empty() {
+                    state.pending_commands.remove(plugin_id);
+                }
+            }
+        }
+        result
+    }
+
+    pub fn take_pending_commands(&self, plugin_id: &str) -> Vec<CommandExecuteParams> {
+        self.inner
+            .state
+            .borrow_mut()
+            .pending_commands
+            .remove(plugin_id)
+            .unwrap_or_default()
+    }
+
+    pub fn pending_command_count(&self, plugin_id: &str) -> usize {
+        self.inner
+            .state
+            .borrow()
+            .pending_commands
+            .get(plugin_id)
+            .map_or(0, Vec::len)
+    }
+
+    pub fn clear_pending_commands(&self, plugin_id: &str) {
+        self.inner
+            .state
+            .borrow_mut()
+            .pending_commands
+            .remove(plugin_id);
+    }
+
+    /// 物化所有启用 v2 插件的清单静态贡献并建立“未激活”宿主快照；返回失败诊断文本。
+    pub fn materialize_static_contributions(&self, application: &Application) -> Vec<String> {
+        let disabled: BTreeSet<String> = application
+            .disabled_plugin_ids()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let descriptors = self.descriptors();
+        let mut failures = Vec::new();
+        for descriptor in descriptors {
+            if !descriptor.is_v2() || !descriptor.enabled || disabled.contains(&descriptor.id) {
+                continue;
+            }
+            if let Err(error) = self.materialize_static_for(application, &descriptor) {
+                let message = format!("插件 {} 静态贡献装配失败: {error}", descriptor.id);
+                self.mark_host_failed(&descriptor.id, message.clone());
+                failures.push(message);
+            }
+        }
+        failures
+    }
+
+    /// 单独物化/恢复某个 v2 插件的静态贡献（重新启用/崩溃恢复使用）。
+    pub fn materialize_static_contributions_for(
+        &self,
+        application: &Application,
+        plugin_id: &str,
+    ) -> Result<bool, HostError> {
+        let Some(descriptor) = self.descriptor(plugin_id) else {
+            return Err(HostError::UnknownPlugin(plugin_id.to_string()));
+        };
+        if !descriptor.is_v2() {
+            return Ok(false);
+        }
+        let disabled: BTreeSet<String> = application
+            .disabled_plugin_ids()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        if !descriptor.enabled || disabled.contains(plugin_id) {
+            return Ok(false);
+        }
+        if self
+            .inner
+            .state
+            .borrow()
+            .static_receipts
+            .contains_key(plugin_id)
+        {
+            return Ok(false);
+        }
+        self.materialize_static_for(application, &descriptor)?;
+        Ok(true)
+    }
+
+    fn materialize_static_for(
+        &self,
+        application: &Application,
+        descriptor: &RuntimePluginDescriptor,
+    ) -> Result<(), HostError> {
+        let already = {
+            let mut state = self.inner.state.borrow_mut();
+            if state.static_receipts.contains_key(&descriptor.id) {
+                true
+            } else {
+                state.hosts.entry(descriptor.id.clone()).or_insert_with(|| {
+                    HostSnapshot::for_descriptor(descriptor, HostStatus::Inactive)
+                });
+                false
+            }
+        };
+        if already {
+            return Ok(());
+        }
+        let owner =
+            ContributionOwner::new(PluginId::interned(&descriptor.id), descriptor.name.clone())
+                .with_description(descriptor.description.clone());
+        let batch = build_static_batch(&descriptor.id, &descriptor.contributes);
+        let receipt = application
+            .contribution_pipeline()
+            .apply(application, &owner, &batch)
+            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
+        self.inner
+            .state
+            .borrow_mut()
+            .static_receipts
+            .insert(descriptor.id.clone(), receipt);
+        Ok(())
+    }
+
+    fn reapply_static_after_rollback(
+        &self,
+        application: &Application,
+        plugin_id: &str,
+    ) -> Result<(), HostError> {
+        let Some(descriptor) = self.descriptor(plugin_id) else {
+            return Ok(());
+        };
+        if !descriptor.is_v2() {
+            return Ok(());
+        }
+        let disabled: BTreeSet<String> = application
+            .disabled_plugin_ids()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        if !descriptor.enabled || disabled.contains(plugin_id) {
+            return Ok(());
+        }
+        let had_static = self
+            .inner
+            .state
+            .borrow()
+            .static_receipts
+            .contains_key(plugin_id);
+        if !had_static {
+            return Ok(());
+        }
+        let owner =
+            ContributionOwner::new(PluginId::interned(&descriptor.id), descriptor.name.clone())
+                .with_description(descriptor.description.clone());
+        let batch = build_static_batch(&descriptor.id, &descriptor.contributes);
+        let receipt = application
+            .contribution_pipeline()
+            .apply(application, &owner, &batch)
+            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
+        self.inner
+            .state
+            .borrow_mut()
+            .static_receipts
+            .insert(plugin_id.to_string(), receipt);
+        Ok(())
+    }
+
+    /// 撤回某插件全部静态清单贡献（禁用/卸载时由产品运行时调用）。
+    pub fn withdraw_static_contributions(
+        &self,
+        application: &Application,
+        plugin_id: &str,
+    ) -> bool {
+        let receipt = self
+            .inner
+            .state
+            .borrow_mut()
+            .static_receipts
+            .remove(plugin_id);
+        let Some(receipt) = receipt else {
+            return false;
+        };
+        application
+            .contribution_pipeline()
+            .rollback(application, &receipt);
+        true
+    }
+
+    /// 校验并落实握手贡献；先对账清单静态声明，再完成权限/重复/schema 校验并只把新增贡献经
+    /// 统一流水线应用到 sinks。任何校验或应用失败都整批拒绝/回滚，不留半套贡献。
     pub fn apply_contributions(
         &self,
         application: &Application,
@@ -426,29 +681,33 @@ impl ExtensionHostService {
     ) -> Result<AppliedContributions, HostError> {
         match self.apply_inner(application, descriptor, client, result) {
             Ok((applied, record)) => {
-                self.record_running(descriptor, result, &result.contributions, record);
+                self.record_running(descriptor, result, &applied, record);
                 Ok(applied)
             }
             Err(error) => {
+                self.clear_pending_commands(&descriptor.id);
                 self.mark_host_failed(&descriptor.id, error.to_string());
                 Err(error)
             }
         }
     }
 
-    /// 撤回某个运行时插件已装配的全部贡献：按贡献流水线回执逆序撤回各 sink（命令/设置页与
-    /// 动态设置 schema/语言与语言注册表覆盖/调试适配器）。返回是否确有已装配记录。
-    ///
-    /// 宿主失败、停止或被重启前调用；撤回后可重新 `apply_contributions` 而不撞重复 key，
-    /// 语言覆盖也会恢复为贡献前的描述符。
+    /// 撤回某个运行时插件已装配的动态贡献（按回执逆序撤回），并重新物化仍应保留的静态清单贡献。
+    /// 宿主失败、停止或被重启前调用；撤回后可重新 `apply_contributions` 而不撞重复 key。
     pub fn withdraw_contributions(&self, application: &Application, plugin_id: &str) -> bool {
         let record = self.inner.state.borrow_mut().applied.remove(plugin_id);
         let Some(record) = record else {
             return false;
         };
-        application
-            .contribution_pipeline()
-            .rollback(application, &record.receipt);
+        if record.dynamic {
+            application
+                .contribution_pipeline()
+                .rollback(application, &record.receipt);
+            if let Err(error) = self.reapply_static_after_rollback(application, plugin_id) {
+                self.mark_host_failed(plugin_id, format!("静态贡献恢复失败: {}", error));
+            }
+        }
+        self.clear_pending_commands(plugin_id);
         true
     }
 
@@ -462,16 +721,16 @@ impl ExtensionHostService {
         let registered = self
             .descriptor(&descriptor.id)
             .ok_or_else(|| HostError::UnknownPlugin(descriptor.id.clone()))?;
-        if registered.api_version != EXTENSION_HOST_API_VERSION {
+        if registered.api_version != result.api_version {
             return Err(HostError::UnsupportedApiVersion {
-                expected: EXTENSION_HOST_API_VERSION,
-                actual: registered.api_version,
+                expected: registered.api_version,
+                actual: result.api_version,
             });
         }
-        if result.api_version != EXTENSION_HOST_API_VERSION {
+        if !manifest::is_supported_host_api_version(registered.api_version) {
             return Err(HostError::UnsupportedApiVersion {
-                expected: EXTENSION_HOST_API_VERSION,
-                actual: result.api_version,
+                expected: EXTENSION_HOST_API_VERSION_V2,
+                actual: registered.api_version,
             });
         }
         if result.host_name.trim().is_empty() {
@@ -482,48 +741,122 @@ impl ExtensionHostService {
                 "初始化响应缺少 host_version".to_string(),
             ));
         }
-        let contributions = &result.contributions;
-        check_permissions(&registered, contributions)?;
-        let command_ids = validate_commands(contributions)?;
-        let setting_keys = validate_settings(application, contributions)?;
-        let language_ids = validate_languages(contributions)?;
-        let debug_ids = validate_debug_adapters(contributions)?;
+        if registered.is_v2() {
+            let has_static = self
+                .inner
+                .state
+                .borrow()
+                .static_receipts
+                .contains_key(&registered.id);
+            if !has_static {
+                self.materialize_static_for(application, &registered)?;
+            }
+        }
+
+        let empty_contributions = HostContributions::default();
+        let static_contributions = if registered.is_v2() {
+            &registered.contributes
+        } else {
+            &empty_contributions
+        };
+        let delta =
+            reconcile_contributions(&registered, static_contributions, &result.contributions)?;
+        check_permissions(&registered, &delta)?;
+        let delta_command_ids = validate_commands(&delta)?;
+        let delta_setting_keys = validate_settings(application, &delta)?;
+        let delta_language_ids = validate_languages(&delta)?;
+        let delta_file_type_ids = validate_file_types(&delta)?;
+        let delta_debug_ids = validate_debug_adapters(&delta)?;
 
         let plugin = PluginId::interned(&registered.id);
         let owner = ContributionOwner::new(plugin, registered.name.clone())
             .with_description(registered.description.clone());
 
         let batch = ContributionBatch {
-            commands: build_command_contributions(&registered.id, client, contributions),
-            settings: build_setting_contributions(contributions),
-            languages: build_language_contributions(contributions),
-            file_types: Vec::new(),
+            commands: build_command_contributions(&registered.id, client, &delta),
+            settings: build_setting_contributions(&delta),
+            languages: build_language_contributions(&delta),
+            file_types: build_file_type_contributions(&delta),
             syntax: Vec::new(),
-            debug_adapters: build_debug_adapter_contributions(contributions),
+            debug_adapters: build_debug_adapter_contributions(&delta),
         };
         let receipt = application
             .contribution_pipeline()
             .apply(application, &owner, &batch)
             .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
+        let dynamic = !batch.is_empty();
 
-        let setting_keys_sorted: Vec<String> = setting_keys.iter().cloned().collect();
+        // 合并语义：静态声明 + 握手新增（静态精确重复已在对账阶段去重）。
+        let command_ids: Vec<String> = union_ids(
+            static_contributions
+                .commands
+                .iter()
+                .map(|command| command.id.as_str()),
+            delta.commands.iter().map(|command| command.id.as_str()),
+        );
+        let setting_keys_sorted: Vec<String> = union_ids(
+            static_contributions
+                .settings
+                .iter()
+                .map(|setting| setting.key.as_str()),
+            delta.settings.iter().map(|setting| setting.key.as_str()),
+        );
+        let language_ids: Vec<String> = union_ids(
+            static_contributions
+                .languages
+                .iter()
+                .map(|language| language.id.as_str()),
+            delta.languages.iter().map(|language| language.id.as_str()),
+        );
+        let file_type_ids: Vec<String> = union_ids(
+            static_contributions
+                .file_types
+                .iter()
+                .map(|file_type| file_type.id.as_str()),
+            delta
+                .file_types
+                .iter()
+                .map(|file_type| file_type.id.as_str()),
+        );
+        let debug_ids: Vec<String> = union_ids(
+            static_contributions
+                .debug_adapters
+                .iter()
+                .map(|adapter| adapter.id.as_str()),
+            delta
+                .debug_adapters
+                .iter()
+                .map(|adapter| adapter.id.as_str()),
+        );
+        let _ = (
+            delta_command_ids,
+            delta_setting_keys,
+            delta_language_ids,
+            delta_file_type_ids,
+            delta_debug_ids,
+        );
+
         match apply_settings_sync(application, client, &setting_keys_sorted) {
             Ok(subscriptions) => {
                 let applied = AppliedContributions {
                     plugin_id: registered.id.clone(),
-                    command_ids: command_ids.into_iter().collect(),
-                    setting_keys: setting_keys_sorted.clone(),
-                    language_ids: language_ids.into_iter().collect(),
-                    debug_adapter_ids: debug_ids.into_iter().collect(),
+                    command_ids,
+                    setting_keys: setting_keys_sorted,
+                    language_ids,
+                    file_type_ids,
+                    debug_adapter_ids: debug_ids,
                     _subscriptions: subscriptions,
                 };
-                let record = AppliedHostRecord { receipt };
+                let record = AppliedHostRecord { receipt, dynamic };
                 Ok((applied, record))
             }
             Err(error) => {
                 application
                     .contribution_pipeline()
                     .rollback(application, &receipt);
+                if dynamic {
+                    let _ = self.reapply_static_after_rollback(application, &registered.id);
+                }
                 Err(error)
             }
         }
@@ -533,21 +866,27 @@ impl ExtensionHostService {
         &self,
         descriptor: &RuntimePluginDescriptor,
         result: &InitializeResult,
-        contributions: &HostContributions,
+        applied: &AppliedContributions,
         record: AppliedHostRecord,
     ) {
-        let snapshot = HostSnapshot {
-            plugin_id: descriptor.id.clone(),
-            status: HostStatus::Running,
-            host_name: Some(result.host_name.clone()),
-            host_version: Some(result.host_version.clone()),
-            api_version: Some(result.api_version),
-            command_count: contributions.commands.len(),
-            setting_count: contributions.settings.len(),
-            language_count: contributions.languages.len(),
-            debug_adapter_count: contributions.debug_adapters.len(),
-            last_error: None,
-        };
+        let previous_activation = self
+            .inner
+            .state
+            .borrow()
+            .hosts
+            .get(&descriptor.id)
+            .and_then(|snapshot| snapshot.last_activation.clone());
+        let mut snapshot = HostSnapshot::for_descriptor(descriptor, HostStatus::Running);
+        snapshot.host_name = Some(result.host_name.clone());
+        snapshot.host_version = Some(result.host_version.clone());
+        snapshot.api_version = Some(result.api_version);
+        snapshot.command_count = applied.command_ids.len();
+        snapshot.setting_count = applied.setting_keys.len();
+        snapshot.language_count = applied.language_ids.len();
+        snapshot.file_type_count = applied.file_type_ids.len();
+        snapshot.debug_adapter_count = applied.debug_adapter_ids.len();
+        snapshot.last_activation = previous_activation;
+        snapshot.last_error = None;
         let mut state = self.inner.state.borrow_mut();
         state.applied.insert(descriptor.id.clone(), record);
         state.hosts.insert(descriptor.id.clone(), snapshot);
@@ -562,18 +901,54 @@ impl ExtensionHostService {
     }
 
     pub fn mark_host_starting(&self, plugin_id: &str) {
-        self.inner.state.borrow_mut().hosts.insert(
-            plugin_id.to_string(),
-            HostSnapshot::empty(plugin_id, HostStatus::Starting),
-        );
+        self.mark_host_starting_for(plugin_id, None);
+    }
+
+    pub fn mark_host_starting_for(&self, plugin_id: &str, trigger: Option<&ActivationTrigger>) {
+        let descriptor = self.descriptor(plugin_id);
+        let mut snapshot = descriptor
+            .as_ref()
+            .map(|descriptor| HostSnapshot::for_descriptor(descriptor, HostStatus::Starting))
+            .unwrap_or_else(|| HostSnapshot::empty(plugin_id, HostStatus::Starting));
+        if let Some(trigger) = trigger {
+            snapshot.last_activation = Some(trigger.label());
+        }
+        let mut state = self.inner.state.borrow_mut();
+        state.hosts.insert(plugin_id.to_string(), snapshot);
+    }
+
+    pub fn mark_host_inactive(&self, plugin_id: &str) {
+        let Some(descriptor) = self.descriptor(plugin_id) else {
+            return;
+        };
+        let mut state = self.inner.state.borrow_mut();
+        let entry = state
+            .hosts
+            .entry(plugin_id.to_string())
+            .or_insert_with(|| HostSnapshot::for_descriptor(&descriptor, HostStatus::Inactive));
+        entry.status = HostStatus::Inactive;
+        entry.activation_rules = descriptor.effective_activation();
+        entry.static_counts = descriptor.static_contribution_counts();
+        entry.last_error = None;
     }
 
     pub fn mark_host_failed(&self, plugin_id: &str, reason: impl Into<String>) {
         let mut state = self.inner.state.borrow_mut();
+        let descriptor = state
+            .descriptors
+            .iter()
+            .find(|descriptor| descriptor.id == plugin_id)
+            .cloned();
         let snapshot = state
             .hosts
             .entry(plugin_id.to_string())
             .or_insert_with(|| HostSnapshot::empty(plugin_id, HostStatus::Failed));
+        if snapshot.activation_rules.is_empty()
+            && let Some(descriptor) = descriptor
+        {
+            snapshot.activation_rules = descriptor.effective_activation();
+            snapshot.static_counts = descriptor.static_contribution_counts();
+        }
         snapshot.status = HostStatus::Failed;
         snapshot.last_error = Some(reason.into());
     }
@@ -586,7 +961,7 @@ impl ExtensionHostService {
 
     /// 诊断包附加的运行时插件摘要（清单、解析结果、宿主状态）。
     pub fn diagnostic_snapshot(&self, disabled_by_user: &BTreeSet<String>) -> Value {
-        let resolution = self.resolve(disabled_by_user, EXTENSION_HOST_API_VERSION);
+        let resolution = self.resolve_default(disabled_by_user);
         self.diagnostic_snapshot_for(resolution)
     }
 
@@ -607,6 +982,7 @@ impl ExtensionHostService {
             let state = self.inner.state.borrow();
             state.installed.clone()
         };
+        let static_applied = self.inner.state.borrow().static_receipts.len();
         json!({
             "descriptors": descriptors,
             "manifest_failures": self.manifest_failures(),
@@ -616,6 +992,12 @@ impl ExtensionHostService {
             "hosts": self.hosts(),
             "updates": self.updates(),
             "installed": installed,
+            "static_applied": static_applied,
+            "isolation": {
+                "kind": "process",
+                "strong_sandbox": false,
+                "note": "进程隔离是稳定性边界；权限策略为能力裁决，不等同于 OS/Wasm 强安全沙箱"
+            },
             "state_error": self.state_error(),
         })
     }
@@ -699,6 +1081,106 @@ fn record_loaded_version(
     }
 }
 
+fn union_ids<'a>(
+    static_ids: impl Iterator<Item = &'a str>,
+    delta_ids: impl Iterator<Item = &'a str>,
+) -> Vec<String> {
+    let mut ids: BTreeSet<String> = BTreeSet::new();
+    for id in static_ids.chain(delta_ids) {
+        ids.insert(id.to_string());
+    }
+    ids.into_iter().collect()
+}
+
+fn reconcile_contributions(
+    descriptor: &RuntimePluginDescriptor,
+    static_contributions: &HostContributions,
+    runtime: &HostContributions,
+) -> Result<HostContributions, HostError> {
+    let mut delta = HostContributions::default();
+    for command in &runtime.commands {
+        if let Some(static_command) = static_contributions
+            .commands
+            .iter()
+            .find(|candidate| candidate.id == command.id)
+        {
+            if static_command != command {
+                return Err(HostError::InvalidContribution(format!(
+                    "插件 {} 握手命令 {} 与清单静态声明冲突",
+                    descriptor.id, command.id
+                )));
+            }
+            continue;
+        }
+        delta.commands.push(command.clone());
+    }
+    for setting in &runtime.settings {
+        if let Some(static_setting) = static_contributions
+            .settings
+            .iter()
+            .find(|candidate| candidate.key == setting.key)
+        {
+            if static_setting != setting {
+                return Err(HostError::InvalidContribution(format!(
+                    "插件 {} 握手设置 {} 与清单静态声明冲突",
+                    descriptor.id, setting.key
+                )));
+            }
+            continue;
+        }
+        delta.settings.push(setting.clone());
+    }
+    for language in &runtime.languages {
+        if let Some(static_language) = static_contributions
+            .languages
+            .iter()
+            .find(|candidate| candidate.id == language.id)
+        {
+            if static_language != language {
+                return Err(HostError::InvalidContribution(format!(
+                    "插件 {} 握手语言 {} 与清单静态声明冲突",
+                    descriptor.id, language.id
+                )));
+            }
+            continue;
+        }
+        delta.languages.push(language.clone());
+    }
+    for file_type in &runtime.file_types {
+        if let Some(static_file_type) = static_contributions
+            .file_types
+            .iter()
+            .find(|candidate| candidate.id == file_type.id)
+        {
+            if static_file_type != file_type {
+                return Err(HostError::InvalidContribution(format!(
+                    "插件 {} 握手文件类型 {} 与清单静态声明冲突",
+                    descriptor.id, file_type.id
+                )));
+            }
+            continue;
+        }
+        delta.file_types.push(file_type.clone());
+    }
+    for adapter in &runtime.debug_adapters {
+        if let Some(static_adapter) = static_contributions
+            .debug_adapters
+            .iter()
+            .find(|candidate| candidate.id == adapter.id)
+        {
+            if static_adapter != adapter {
+                return Err(HostError::InvalidContribution(format!(
+                    "插件 {} 握手调试适配器 {} 与清单静态声明冲突",
+                    descriptor.id, adapter.id
+                )));
+            }
+            continue;
+        }
+        delta.debug_adapters.push(adapter.clone());
+    }
+    Ok(delta)
+}
+
 fn check_permissions(
     descriptor: &RuntimePluginDescriptor,
     contributions: &HostContributions,
@@ -722,13 +1204,33 @@ fn check_permissions(
         RuntimePermission::Settings,
     )?;
     require(
-        !contributions.languages.is_empty(),
+        !contributions.languages.is_empty() || !contributions.file_types.is_empty(),
         RuntimePermission::Language,
     )?;
     require(
         !contributions.debug_adapters.is_empty(),
         RuntimePermission::DebugAdapter,
     )?;
+    for command in &contributions.commands {
+        if descriptor.has_permission(RuntimePermission::Command)
+            && !descriptor.allows_command_id(&command.id)
+        {
+            return Err(HostError::PermissionDenied(format!(
+                "命令 {} 超出插件 {} 的 command 权限 ids 约束",
+                command.id, descriptor.id
+            )));
+        }
+    }
+    for language in &contributions.languages {
+        if descriptor.has_permission(RuntimePermission::Language)
+            && !descriptor.allows_language_id(&language.id)
+        {
+            return Err(HostError::PermissionDenied(format!(
+                "语言 {} 超出插件 {} 的 language 权限 ids 约束",
+                language.id, descriptor.id
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -831,6 +1333,30 @@ fn validate_languages(contributions: &HostContributions) -> Result<BTreeSet<Stri
     Ok(ids)
 }
 
+fn validate_file_types(contributions: &HostContributions) -> Result<BTreeSet<String>, HostError> {
+    let mut ids = BTreeSet::new();
+    for file_type in &contributions.file_types {
+        if file_type.id.trim().is_empty() {
+            return Err(HostError::InvalidContribution(
+                "文件类型 id 不能为空".into(),
+            ));
+        }
+        if file_type.name.trim().is_empty() {
+            return Err(HostError::InvalidContribution(format!(
+                "文件类型 {} 的名称不能为空",
+                file_type.id
+            )));
+        }
+        if !ids.insert(file_type.id.clone()) {
+            return Err(HostError::InvalidContribution(format!(
+                "文件类型 id 重复: {}",
+                file_type.id
+            )));
+        }
+    }
+    Ok(ids)
+}
+
 fn validate_debug_adapters(
     contributions: &HostContributions,
 ) -> Result<BTreeSet<String>, HostError> {
@@ -863,6 +1389,92 @@ fn validate_debug_adapters(
     Ok(ids)
 }
 
+fn command_places(
+    command: &crate::extension_host::protocol::HostCommandContribution,
+) -> Vec<CommandPlace> {
+    if command.places.is_empty() {
+        vec![CommandPlace::ActionSearch]
+    } else {
+        command
+            .places
+            .iter()
+            .map(|place| place.to_platform())
+            .collect()
+    }
+}
+
+fn collect_command_params(
+    command_id: &str,
+    plugin_id: &str,
+    context: &mut dyn CommandContext,
+) -> CommandExecuteParams {
+    let mut data = BTreeMap::new();
+    for key in [
+        commands::DATA_SELECTED_PATH,
+        commands::DATA_EDITOR_SELECTION,
+        commands::DATA_SELECTED_TEXT,
+        commands::DATA_TOOL_WINDOW,
+    ] {
+        if let Some(value) = context.data(key) {
+            data.insert(key.to_string(), value);
+        }
+    }
+    CommandExecuteParams {
+        command: command_id.to_string(),
+        plugin: plugin_id.to_string(),
+        project: context.project().map(|project| project.id().to_string()),
+        place: context.place().map(|place| format!("{place:?}")),
+        data,
+    }
+}
+
+fn build_static_command_contributions(
+    plugin_id: &str,
+    contributions: &HostContributions,
+) -> Vec<CommandContribution> {
+    contributions
+        .commands
+        .iter()
+        .map(|command| {
+            let places: Vec<CommandPlace> = command_places(command);
+            let places: &'static [CommandPlace] = Box::leak(places.into_boxed_slice());
+            let command_id = command.id.clone();
+            let plugin_name = plugin_id.to_string();
+            let mut contribution = CommandContribution::new(
+                command.id.clone(),
+                command.text.clone(),
+                places,
+                move |context: &mut dyn CommandContext| {
+                    let params = collect_command_params(&command_id, &plugin_name, context);
+                    let application = context.application().clone();
+                    let native = context.native_app_mut();
+                    if let Err(error) = application.extension_hosts().dispatch_plugin_command(
+                        &application,
+                        &plugin_name,
+                        params,
+                        native,
+                    ) {
+                        let _ = application.logs().error_with_fields(
+                            "extension-host",
+                            "激活/转发插件静态命令失败",
+                            [
+                                ("plugin", plugin_name.clone()),
+                                ("command", command_id.clone()),
+                                ("error", error),
+                            ],
+                        );
+                    }
+                },
+            );
+            if let Some(icon) = &command.icon {
+                contribution = contribution.with_icon(icon.clone());
+            }
+            contribution = contribution.with_toggle(command.toggle.to_platform());
+            contribution
+        })
+        .collect()
+}
+
 fn build_command_contributions(
     plugin_id: &str,
     client: &ExtensionHostClient,
@@ -872,15 +1484,7 @@ fn build_command_contributions(
         .commands
         .iter()
         .map(|command| {
-            let places: Vec<CommandPlace> = if command.places.is_empty() {
-                vec![CommandPlace::ActionSearch]
-            } else {
-                command
-                    .places
-                    .iter()
-                    .map(|place| place.to_platform())
-                    .collect()
-            };
+            let places: Vec<CommandPlace> = command_places(command);
             let places: &'static [CommandPlace] = Box::leak(places.into_boxed_slice());
             let client = client.clone();
             let command_id = command.id.clone();
@@ -890,24 +1494,7 @@ fn build_command_contributions(
                 command.text.clone(),
                 places,
                 move |context: &mut dyn CommandContext| {
-                    let mut data = BTreeMap::new();
-                    for key in [
-                        commands::DATA_SELECTED_PATH,
-                        commands::DATA_EDITOR_SELECTION,
-                        commands::DATA_SELECTED_TEXT,
-                        commands::DATA_TOOL_WINDOW,
-                    ] {
-                        if let Some(value) = context.data(key) {
-                            data.insert(key.to_string(), value);
-                        }
-                    }
-                    let params = CommandExecuteParams {
-                        command: command_id.clone(),
-                        plugin: plugin_name.clone(),
-                        project: context.project().map(|project| project.id().to_string()),
-                        place: context.place().map(|place| format!("{place:?}")),
-                        data,
-                    };
+                    let params = collect_command_params(&command_id, &plugin_name, context);
                     let params = match serde_json::to_value(params) {
                         Ok(params) => params,
                         Err(error) => {
@@ -1003,6 +1590,32 @@ fn build_language_contributions(contributions: &HostContributions) -> Vec<Langua
         .collect()
 }
 
+fn build_file_type_contributions(contributions: &HostContributions) -> Vec<FileTypeDescriptor> {
+    contributions
+        .file_types
+        .iter()
+        .map(file_type_descriptor_from_host)
+        .collect()
+}
+
+fn file_type_descriptor_from_host(file_type: &HostFileTypeContribution) -> FileTypeDescriptor {
+    let mut descriptor = FileTypeDescriptor::new(file_type.id.clone(), file_type.name.clone())
+        .with_priority(file_type.priority);
+    for extension in &file_type.extensions {
+        descriptor = descriptor.with_extension(extension);
+    }
+    for file_name in &file_type.file_names {
+        descriptor = descriptor.with_file_name(file_name);
+    }
+    for pattern in &file_type.patterns {
+        descriptor = descriptor.with_pattern(pattern);
+    }
+    if let Some(icon) = &file_type.icon {
+        descriptor = descriptor.with_icon(icon);
+    }
+    descriptor
+}
+
 fn build_debug_adapter_contributions(
     contributions: &HostContributions,
 ) -> Vec<DebugAdapterDescriptor> {
@@ -1021,6 +1634,17 @@ fn build_debug_adapter_contributions(
             DebugAdapterDescriptor::new(adapter.id.clone(), adapter.display_name.clone(), config)
         })
         .collect()
+}
+
+fn build_static_batch(plugin_id: &str, contributions: &HostContributions) -> ContributionBatch {
+    ContributionBatch {
+        commands: build_static_command_contributions(plugin_id, contributions),
+        settings: build_setting_contributions(contributions),
+        languages: build_language_contributions(contributions),
+        file_types: build_file_type_contributions(contributions),
+        syntax: Vec::new(),
+        debug_adapters: build_debug_adapter_contributions(contributions),
+    }
 }
 
 fn apply_settings_sync(

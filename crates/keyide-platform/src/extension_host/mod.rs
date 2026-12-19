@@ -15,22 +15,28 @@ mod tests;
 
 pub use client::{ExtensionHostClient, HostError, HostEvent, HostEventStream, HostFuture};
 pub use manifest::{
-    DisabledRuntimePlugin, EXTENSION_HOST_API_VERSION, EXTENSIONS_DIR, ManifestError,
-    ManifestLoadFailure, ManifestLoadReport, RuntimeDependency, RuntimeDisabledReason,
-    RuntimeHostEntry, RuntimePermission, RuntimePluginDescriptor, RuntimePluginFailure,
-    RuntimePluginResolution, RuntimePluginUpdate, RuntimePluginUpdateKind, Version, VersionRange,
-    load_manifest_dir, load_runtime_manifest, parse_runtime_manifest, resolve_runtime_plugins,
-    validate_runtime_descriptor,
+    ActivationRule, ActivationTrigger, DisabledRuntimePlugin, EXTENSION_HOST_API_VERSION,
+    EXTENSION_HOST_API_VERSION_V2, EXTENSION_HOST_SCHEMA_VERSION, EXTENSION_HOST_SCHEMA_VERSION_V2,
+    EXTENSIONS_DIR, LATEST_EXTENSION_HOST_API_VERSION, ManifestError, ManifestLoadFailure,
+    ManifestLoadReport, PermissionConstraints, RuntimeContributionCounts, RuntimeDependency,
+    RuntimeDisabledReason, RuntimeHostEntry, RuntimePermission, RuntimePermissionGrant,
+    RuntimePluginDescriptor, RuntimePluginFailure, RuntimePluginResolution, RuntimePluginUpdate,
+    RuntimePluginUpdateKind, SUPPORTED_EXTENSION_HOST_API_VERSIONS,
+    SUPPORTED_EXTENSION_HOST_SCHEMA_VERSIONS, Version, VersionRange, is_supported_host_api_version,
+    is_supported_schema_version, load_manifest_dir, load_runtime_manifest, parse_runtime_manifest,
+    resolve_runtime_plugins, resolve_runtime_plugins_supported, validate_runtime_descriptor,
+    workspace_glob_matches,
 };
 pub use process::ExtensionHostProcess;
 pub use protocol::{
     HostClientInfo, HostCommandContribution, HostCommandPlace, HostCommandToggle,
-    HostContributions, HostDebugAdapterContribution, HostLanguageContribution, HostLanguageServer,
-    HostLogLevel, HostLogParams, HostSettingContribution, HostSettingKind, HostSettingScope,
-    InitializeParams, InitializeResult, JsonRpcMessage, RpcError, RpcId,
+    HostContributions, HostDebugAdapterContribution, HostFileTypeContribution,
+    HostLanguageContribution, HostLanguageServer, HostLogLevel, HostLogParams,
+    HostSettingContribution, HostSettingKind, HostSettingScope, InitializeParams, InitializeResult,
+    JsonRpcMessage, RpcError, RpcId,
 };
 pub use sandbox::{HostCapability, HostSandboxPolicy};
 pub use service::{
-    AppliedContributions, EXTENSIONS_STATE_FILE, EXTENSIONS_STATE_VERSION, ExtensionHostService,
-    HostSnapshot, HostStatus, InstalledRuntimeVersion,
+    ActivationHook, AppliedContributions, EXTENSIONS_STATE_FILE, EXTENSIONS_STATE_VERSION,
+    ExtensionHostService, HostSnapshot, HostStatus, InstalledRuntimeVersion,
 };

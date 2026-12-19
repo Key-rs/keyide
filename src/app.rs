@@ -452,6 +452,12 @@ fn bootstrap_for(
     for failure in keyide_platform::contribution::materialize_extension_points(&application) {
         crate::debug_log::error(format!("声明式贡献投影失败: {failure}"));
     }
+    for failure in application
+        .extension_hosts()
+        .materialize_static_contributions(&application)
+    {
+        crate::debug_log::error(failure);
+    }
     for failure in action::keymap::install_application_keymap(&application) {
         crate::debug_log::error(format!("键位方案装载失败: {failure}"));
     }

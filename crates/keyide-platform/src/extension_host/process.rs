@@ -28,8 +28,47 @@ pub struct ExtensionHostProcess {
     _process_events: Option<RuntimeTask>,
 }
 
+/// 宿主进程最小环境白名单：只传递运行系统/动态库与基础终端所需变量，
+/// 不透传用户凭据/密钥等父进程环境；清单 `entry.env` 可在其上显式补充。
+const HOST_ENV_ALLOWLIST: &[&str] = &[
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+];
+
+fn minimal_host_env(entry: &RuntimeHostEntry) -> Vec<(String, String)> {
+    let mut env: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for key in HOST_ENV_ALLOWLIST {
+        let Some(value) = std::env::var_os(key) else {
+            continue;
+        };
+        if let Some(value) = value.to_str() {
+            env.insert((*key).to_string(), value.to_string());
+        }
+    }
+    for (key, value) in &entry.env {
+        env.insert(key.clone(), value.clone());
+    }
+    env.into_iter().collect()
+}
+
 impl ExtensionHostProcess {
     /// 启动宿主进程并接通 JSON-RPC stdio framing。`working_directory` 覆盖清单条目里的目录。
+    ///
+    /// 进程使用最小环境白名单 + 清单显式 `env`、显式工作目录与独立进程组/进程树管理；
+    /// 这是稳定性隔离边界，不等同于 OS 级/Wasm 强沙箱。
     pub fn spawn(
         runtime: &Runtime,
         entry: &RuntimeHostEntry,
@@ -37,12 +76,8 @@ impl ExtensionHostProcess {
     ) -> Result<(Self, HostEventStream), HostError> {
         let mut config = ProcessConfig::new(entry.program.clone())
             .with_args(entry.args.clone())
-            .with_env(
-                entry
-                    .env
-                    .iter()
-                    .map(|(key, value)| (key.clone(), value.clone())),
-            )
+            .with_clear_env()
+            .with_env(minimal_host_env(entry))
             .with_stdin(ProcessStdio::Piped)
             .with_stdout(ProcessStdio::Piped)
             .with_stderr(ProcessStdio::Piped)
@@ -51,6 +86,8 @@ impl ExtensionHostProcess {
             config = config.with_working_directory(directory.to_path_buf());
         } else if let Some(directory) = &entry.working_directory {
             config = config.with_working_directory(directory.clone());
+        } else if let Ok(directory) = std::env::current_dir() {
+            config = config.with_working_directory(directory);
         }
         let mut launch = ProcessService::new()
             .spawn(runtime, &config)

@@ -658,6 +658,9 @@ impl EditorSession {
         let initial_text = document.borrow().text().to_owned();
         let initial_version = i64::try_from(document.borrow().version()).unwrap_or(i64::MAX);
         let descriptor = language::descriptor_for_path(cx, path);
+        if let Some(descriptor) = &descriptor {
+            crate::extension_host_runtime::activate_for_language(cx, &descriptor.id);
+        }
         let language_id = descriptor.as_ref().map(|descriptor| descriptor.id.clone());
         let syntax_language = descriptor
             .as_ref()

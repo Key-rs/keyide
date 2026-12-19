@@ -54,6 +54,8 @@ pub struct ProcessConfig {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub working_directory: Option<PathBuf>,
+    /// true 时清空继承环境，只保留 `env` 中显式提供的变量（用于外部插件宿主最小环境）。
+    pub env_clear: bool,
     pub stdin: ProcessStdio,
     pub stdout: ProcessStdio,
     pub stderr: ProcessStdio,
@@ -70,6 +72,7 @@ impl ProcessConfig {
             args: Vec::new(),
             env: Vec::new(),
             working_directory: None,
+            env_clear: false,
             stdin: ProcessStdio::Null,
             stdout: ProcessStdio::Piped,
             stderr: ProcessStdio::Piped,
@@ -92,6 +95,11 @@ impl ProcessConfig {
             .into_iter()
             .map(|(key, value)| (key.into(), value.into()))
             .collect();
+        self
+    }
+
+    pub fn with_clear_env(mut self) -> Self {
+        self.env_clear = true;
         self
     }
 
@@ -634,6 +642,9 @@ fn spawn_child(
     } else {
         config.stderr
     };
+    if config.env_clear {
+        command.env_clear();
+    }
     command
         .args(&config.args)
         .envs(

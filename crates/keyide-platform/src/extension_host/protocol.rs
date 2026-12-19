@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::commands::{CommandPlace, CommandToggle};
-use crate::extension_host::manifest::{EXTENSION_HOST_API_VERSION, RuntimePermission};
+use crate::extension_host::manifest::{EXTENSION_HOST_API_VERSION, RuntimePermissionGrant};
 use crate::settings::SettingScope;
 
 pub const JSONRPC_VERSION: &str = "2.0";
@@ -245,7 +245,7 @@ pub struct InitializeParams {
     pub client: HostClientInfo,
     pub plugin_id: String,
     #[serde(default)]
-    pub permissions: Vec<RuntimePermission>,
+    pub permissions: Vec<RuntimePermissionGrant>,
     #[serde(default)]
     pub settings: BTreeMap<String, Value>,
 }
@@ -253,7 +253,7 @@ pub struct InitializeParams {
 impl InitializeParams {
     pub fn for_plugin(
         plugin_id: impl Into<String>,
-        permissions: Vec<RuntimePermission>,
+        permissions: impl IntoIterator<Item = impl Into<RuntimePermissionGrant>>,
         settings: BTreeMap<String, Value>,
     ) -> Self {
         Self {
@@ -263,9 +263,14 @@ impl InitializeParams {
                 version: env!("CARGO_PKG_VERSION").to_string(),
             },
             plugin_id: plugin_id.into(),
-            permissions,
+            permissions: permissions.into_iter().map(Into::into).collect(),
             settings,
         }
+    }
+
+    pub fn with_api_version(mut self, api_version: u32) -> Self {
+        self.api_version = api_version;
+        self
     }
 }
 
@@ -286,8 +291,27 @@ pub struct HostContributions {
     pub settings: Vec<HostSettingContribution>,
     #[serde(default)]
     pub languages: Vec<HostLanguageContribution>,
-    #[serde(default)]
+    #[serde(default, alias = "fileTypes")]
+    pub file_types: Vec<HostFileTypeContribution>,
+    #[serde(default, alias = "debugAdapters")]
     pub debug_adapters: Vec<HostDebugAdapterContribution>,
+}
+
+/// 运行时插件声明的文件类型（清单静态贡献与握手动态贡献共用）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostFileTypeContribution {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default, alias = "fileNames", alias = "fileName", alias = "filenames")]
+    pub file_names: Vec<String>,
+    #[serde(default, alias = "globPatterns")]
+    pub patterns: Vec<String>,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

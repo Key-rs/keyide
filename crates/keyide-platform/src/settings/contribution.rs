@@ -93,6 +93,18 @@ impl ContributionSink for SettingsSink {
     ) -> Result<(), String> {
         let settings_service = application.settings_service();
         let mut fields_by_scope: BTreeMap<SettingScope, Vec<SettingsField>> = BTreeMap::new();
+        // 同一 owner 的静态清单设置页与握手新增设置页合并到一张页（避免重复页 id）。
+        for entry in application
+            .extensions()
+            .items(&settings_pages::SETTINGS_PAGE_EP)
+        {
+            if entry.plugin == owner.plugin {
+                fields_by_scope
+                    .entry(entry.value.scope)
+                    .or_default()
+                    .extend(entry.value.fields.iter().cloned());
+            }
+        }
         for setting in &batch.settings {
             let kind = setting.kind.clone();
             settings_service
@@ -104,10 +116,20 @@ impl ContributionSink for SettingsSink {
                     move |value| kind.validate(value),
                 )
                 .map_err(|error| error.to_string())?;
-            fields_by_scope
-                .entry(setting.scope)
-                .or_default()
-                .push(setting_field(setting));
+            let fields = fields_by_scope.entry(setting.scope).or_default();
+            if !fields.iter().any(|field| field.key == setting.key) {
+                fields.push(setting_field(setting));
+            }
+        }
+        let had_existing_pages = application
+            .extensions()
+            .items(&settings_pages::SETTINGS_PAGE_EP)
+            .iter()
+            .any(|entry| entry.plugin == owner.plugin);
+        if had_existing_pages {
+            application
+                .extensions()
+                .remove_plugin_from(&settings_pages::SETTINGS_PAGE_EP, owner.plugin);
         }
         for (scope, fields) in fields_by_scope {
             let (page_id, title) = match scope {

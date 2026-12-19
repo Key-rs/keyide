@@ -28,11 +28,13 @@ pub use crate::version::{Version, VersionRange};
 pub use crate::execution::{ProcessConfig, ProcessError, ProcessLaunch, ProcessService};
 /// 运行时插件贡献的声明式 DTO（v1/v2 兼容形状；PLG-1 起并入统一贡献流水线）。
 pub use crate::extension_host::{
-    HostCommandContribution, HostContributions, HostDebugAdapterContribution,
-    HostLanguageContribution, HostSettingContribution,
+    ActivationRule, HostCommandContribution, HostContributions, HostDebugAdapterContribution,
+    HostFileTypeContribution, HostLanguageContribution, HostSettingContribution,
 };
 /// 外部系统/运行时插件权限与描述符的公共形状。
-pub use crate::extension_host::{RuntimePermission, RuntimePluginDescriptor};
+pub use crate::extension_host::{
+    PermissionConstraints, RuntimePermission, RuntimePermissionGrant, RuntimePluginDescriptor,
+};
 pub use crate::language::{LanguageDescriptor, LanguageRegistry, SyntaxLanguage, SyntaxRegistry};
 
 use crate::application::{Application, Project};
