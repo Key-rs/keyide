@@ -1,7 +1,7 @@
 # keyide 插件模型与语言 PSI 平台计划
 
 日期：2026-12-19
-状态：进行中（PLG-0 已完成，提交 `342f34a`；下一步 PLG-1 统一插件目录与贡献流水线）
+状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e` 已完成；下一步 PLG-2 运行时插件协议 v2 或 PLG-3 产品静态插件边界）
 前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
 参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
 
@@ -188,7 +188,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - **可执行边界检查**：`boundary_tests.rs`（4 条测试纳入 `cargo test`）扫描平台生产源码（剥离注释与 `#[cfg(test)]` 内联测试）禁止 GPUI 公共类型/标识符与产品/生态硬编码（CLion/CMake/GDB/Git/Rust/C++/Tree-sitter 等），检查 `file_types → vfs → language → index` 模块单向依赖、Cargo 依赖方向（平台正式依赖禁 GPUI/UI/根产品，UI 不依赖根产品），并用合成违规源串自测扫描器确实能抓到注入违规。
 - **验证**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets`、`cargo test --workspace` 全绿；根包 412 passed、平台 360 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **775 passed**。下一棒 PLG-1（统一 `PluginCatalog`/`PluginContext`/`PluginScope`、`ContributionPipeline` + sinks、owner/回滚与 `SyntaxEngine` 注册表服务化）。
 
-### PLG-1：统一插件目录、上下文与贡献流水线
+### PLG-1：统一插件目录、上下文与贡献流水线（已完成）
 
 **目标**：让静态内置插件与运行时插件共享一套身份/依赖/贡献所有权模型，所有贡献可校验、可回滚、可清理。
 
@@ -216,6 +216,15 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - 贡献流水线测试：权限/重复/非法 schema 整批拒绝、失败回滚、按 owner 撤回与重装、语法/语言/文件类型/命令/设置清理；
 - 产品集成测试：现有 `p2_2*` 测试 + 静态插件/语言包与运行时插件共存；`language_pack` 缩写/重装后 SyntaxEngine 清理可验证；
 - 全量门禁全绿。
+
+**实施记录（2026-12-19，提交 `233672e`）**：
+
+- **插件模块拆分与统一目录**：`plugin.rs` 拆为 `plugin/{descriptor,catalog,context,scope,mod,tests}.rs`。`PluginCatalog`/`CatalogDescriptor`/`CatalogDependency`/`PluginOrigin::{Builtin,Runtime}` 统一解析重复 id、禁用（描述符/用户）、运行时 API 版本、依赖缺失/禁用/失败、optional、版本区间与循环；`load_plugins_for` 与 `extension_host::manifest::resolve_runtime_plugins` 均委托统一解析器。`Application` 维护内置目录（`plugin_catalog()`/`register_builtin_plugin_descriptor`），`ExtensionHostService::resolve_with_application`/`resolve_default_with_application` 合并内置与运行时描述符，产品 runtime/设置插件页/诊断包改用该混合解析；产品语言包登记内置 `core` 描述符，运行时清单可声明依赖 `core` 并做版本区间校验（`p2_2` 产品集成覆盖）。
+- **PluginContext / PluginScope**：`PluginContext` 取代 `PluginHost` 主名（`PluginHost` 为兼容别名），移除公开 `application()`/`project()` 裸访问，只保留 `declare_extension_point`/`register_extension`/`register_service`/`settings_service`/`register_setting`/`register_cleanup` 与 `scope()`；`PluginScope` 以 `Disposer` 持有清理回调与任意资源（`hold`），`PluginContext` 自动登记扩展点 owner 清理、服务 `remove_if_ptr` 清理、typed 设置 schema 注销；`Application`/`Project` 持有插件 scope，重装同 id 前先释放旧 scope 防止旧清理误删新贡献。新增 `ServiceContainer::{remove,remove_if_ptr}`、`ExtensionRegistry::remove_plugin_from`、`SettingsService::unregister_owner`、`LanguageRegistry`/`FileTypeRegistry` owner 覆盖栈。
+- **ContributionPipeline 与六类 sink**：新增 `contribution.rs`（`ContributionOwner`/`ContributionKind`/`SettingContribution`/`SettingValueKind`/`SyntaxContribution`/`ContributionBatch`/`ContributionSink`/`ContributionReceipt`/`ContributionPipeline`）并作为应用服务安装；`PlatformServices::install` 经各模块安装函数注册 `CommandSink`（`commands`）、`SettingsSink`（`settings/contribution`，设置 schema + `SETTINGS_PAGE_EP`）、`LanguageSink`（`language/registry`，`LanguageRegistry` + `LANGUAGE_EP`）、`FileTypeSink`（`file_types`，`FileTypeRegistry` + `FILE_TYPE_EP`）、`SyntaxSink`（`language/syntax`，`SyntaxRegistry`）与 `DebugAdapterSink`（`debugger/adapters`）；流水线先跑全部 sink 校验再按注册顺序应用，任一应用失败按已应用 sink 逆序回滚并返回种类化错误。
+- **运行时贡献与旁路收口**：`ExtensionHostService::apply_contributions` 保留权限/重复/schema 预校验后构造中性 `ContributionBatch` 交流水线，成功返回 `AppliedContributions` 并在内部保存 `ContributionReceipt`；`withdraw_contributions` 改为按回执逆序回滚各 sink（命令、设置页与动态 schema、语言覆盖恢复、调试适配器），失败时同样回滚。删除 `app.rs` 的 `apply_file_type_contributions`/`apply_language_contributions` 与 `extension_host/service.rs::apply_languages`/`apply_commands`/`apply_settings` 直接写入，产品 bootstrap 改调 `contribution::materialize_extension_points`；`src/language_pack.rs` 改为构造 batch 经流水线装配（owner `core`），`file_types::apply_contributions` 旁路入口移除。
+- **SyntaxRegistry 服务化**：`language/syntax.rs` 新增可克隆 `SyntaxRegistry`（`Arc<RwLock<BTreeMap<language_id, Vec<owned_grammar>>>>`），注册项带 `PluginId` owner 并支持 owner 覆盖栈/`unregister_owner` 恢复先前 grammar；旧 `SyntaxEngine` 保留为 legacy facade 仅兼容旧测试/嵌入。`PlatformServices::install` 注册 `SyntaxRegistry` 服务（`Application::syntax_registry()`）；`IndexService` 持有克隆句柄并随 `IndexBuildRequest`/增量补丁传入后台构建（`.with_syntax_registry`）；产品 `EditorSession` 保存注册表克隆并传给后台语法解析任务；产品 `language_pack` 的 Tree-sitter 贡献经 `SyntaxSink` 注册，`language_pack::install_contributions` 返回回执可撤回/重装。
+- **测试与验证**：平台新增目录混合解析（内置+运行时依赖/版本/禁用/循环/API）、`PluginScope`/重装清理、六 sink 全量应用+回滚恢复覆盖+重装、运行时依赖内置插件等契约测试；产品新增 `language_pack` 撤回/重装清理测试与 bootstrap 后语言包撤回/重装及运行时依赖 `core` 的集成测试，既有 `p2_2*`/真实进程测试保持通过。全量门禁全绿：根包 414 passed、平台 368 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **785 passed**；下一棒 PLG-2（运行时插件协议 v2：manifest 静态贡献、延迟激活、结构化权限与夹具/状态页）或 PLG-3。
 
 ### PLG-2：运行时插件协议 v2（声明式贡献、延迟激活、权限）
 
