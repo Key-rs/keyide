@@ -825,6 +825,15 @@ pub struct WorkbenchConfig {
 - 偏差：焦点链 provider 目前由产品 `product_ui_context` 组装基础键（Application/Project/Readiness/SelectedPath/Selection），各面板/组件逐层 `UiDataProvider` 随 UIF-3/5 接入；Presentation 按需计算未加跨 revision 缓存（根载体由 `ActionState` 驱动重算）；`views.rs` 视图组生成仍由根产品适配器按面板注册表现算，待 UIF-3 工具窗描述符落地后迁入 `keyide-ui`；Workspace 处理器已拆出主文件但仍是产品适配层 `impl Workspace`，完全动作处理器注册化随 UIF-3 收口。
 - 下一步：UIF-2（设计系统 + 组件/UI DSL + Dialog/Popup 基础）。
 
+#### 2026-12-19 UIF-2：设计系统 + 组件/UI DSL + Dialog/Popup 基础（完成，提交 `1bc3482`）
+
+- 平台新增 `ui::theme`（`ThemeTokenMetadata`/`TokenKind`/`TokenScope`/`IconDescriptor`/`IconSource` + `THEME_TOKEN_METADATA_EP`/`ICON_DESCRIPTOR_EP`）与 `ui::dialog`（`ValidationInfo`/`Modality`）；`appearance.rs` 的 `ThemePackage`/`IconThemePackage` 增 parent/version/metadata/descriptors（兼容旧构造）。
+- `keyide-ui` 新增 `design`：`UITheme`/`UIThemeBean`/`UIThemeLookAndFeelInfo`/`LafManager`（父主题继承/监听/失败清单）/`UIThemeProviderListManager`/`ThemeMetadataRegistry`、`UiColor`/`NamedColor`/`ColorUtil`/`UiUtil`、`UiMetrics`/`UiScale`/`UiValue`/`UiInsets`/`UiBorders`/`CurrentTheme`、`IconRegistry`/`IconLoader`/`IconPathPatcher`/`SvgColorPatcher`/`CurrentColorPatcher`/`AllIcons`、`EditorColorsScheme`/`EditorColorsManager`/`TextAttributesKey`（独立于 UI 主题）；`components`（`UiComponentStyle` + 21 个 `Ui*` 薄封装组件：TextField/SearchTextField/CheckBox/Radio/ComboBox/Button/IconButton/SplitButton/Tabs/Table/List/Tree/ScrollPane/Panel/Tooltip/Banner/EmptyState/Progress/Badge/Toast/Splitter）；`components::forms`（`FormBuilder`/`UiDsl`/`ComponentValidator`/`DialogValidation`/`ValidationInfo`）；`dialogs`（`DialogWrapper`/`DialogWrapperPeer`/`DialogPanel`/`DialogResult`/`Messages`/`AlertSpec`）；`popups`（`JBPopupFactory`/`PopupFactory`/`ListPopup`/`PopupChooserBuilder`/`Balloon`/`BalloonBuilder`）。
+- 产品侧：`theme::ui_theme`/`ui_theme_metadata`/`ui_component_style`/`ui_icon_registry` 适配当前 CLion 主题/图标表（不改变渲染与资产），产品元数据注册到 `THEME_TOKEN_METADATA_EP` 并在 `finish_install` 做元数据覆盖/图标健康检查；设置插件页迁到 `FormBuilder` + `UiTextField`/`UiCheckBox`/`UiComboBox`/`UiButton`；`DialogRuntime` 呈现迁到 `Messages::present_alert`（旧平台 `DialogService` 队列/响应兼容）。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 440 + 平台 399（5 ignored）+ 进程集成 3 + keyide-ui 42 = 884 passed（5 ignored，0 failed）**；CLion 默认外观/资产/既有主题/设置/对话框/动作测试保持，`keyide-ui` 边界测试保持全绿。
+- 偏差：`DialogWrapperPeer` 自定义内容使用 gpui-kit AlertDialog 呈现、校验失败保留对话框并刷新窗口（完整模态栈/GlassPane 随 UIF-3）；`SettingsEntryMenu` 像素级自定义菜单仍为产品适配器（通用 `ListPopup`/组件已提供，迁移随 UIF-3 载体收口）；组件焦点/键盘/DPI 细节在 UIF-3/4 真实消费者中继续补齐；`src/theme` 仍保留产品主题 JSON 解析/令牌结构，通用层通过适配器消费。
+- 下一步：UIF-3（Workbench + ToolWindow 框架）。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

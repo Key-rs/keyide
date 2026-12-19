@@ -8,7 +8,7 @@
 //! - [`notifications::NotificationRuntime`]：消费平台通知事件流，供通知中心与测试查询；
 //! - [`gpui_ext`]：唯一允许直接使用 `gpui` 的隔离适配层（默认空，每个例外须登记计划 §10.2）。
 //!
-//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；其余随 UIF-2..6 逐步落地）：
+//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；UIF-2 已落地 `design`/`components`/`dialogs`/`popups`；其余随 UIF-3..6 逐步落地）：
 //! - `data/`：DataContext 实现、UiDataProvider 链、UiDataRule 应用（UIF-1）；
 //! - `context/`：UiContext 快照与组装（UIF-1）；
 //! - `actions/`：ActionManager/Presentation/更新会话/工具栏/弹出菜单/菜单模型与载体（UIF-1）；
@@ -21,11 +21,10 @@
 //!   ConfigurableController/SettingsTreeView/SettingsSearch/OptionsEditorContext/ConfigurableWrapper/
 //!   ShowSettingsUtil/SettingsEditor；
 //! - `dialogs/`、`popups/`：DialogWrapper/DialogPanel/DialogValidation/Messages、JBPopupFactory/
-//!   ListPopup/PopupChooserBuilder/Balloon；
+//!   ListPopup/PopupChooserBuilder/Balloon（UIF-2 基础已落地）；
 //! - `notifications/`、`status_bar/`、`welcome/`：通知渲染、状态栏宿主/widget 管理、欢迎屏宿主；
-//! - `design/`：UITheme/LafManager/UiColor/UiMetrics/CurrentTheme/IconLoader/AllIcons；
-//! - `components/`：对应 `JB*` 组件、FormBuilder/UI DSL、ComponentValidator（薄封装 gpui-kit）；
-//! - `context/`：UiContext 快照组装/焦点链/Provider 注册/Rule 应用/revision。
+//! - `design/`：UITheme/LafManager/UiColor/UiMetrics/CurrentTheme/IconLoader/AllIcons（UIF-2 已落地）；
+//! - `components/`：对应 `JB*` 组件、FormBuilder/UI DSL、ComponentValidator（UIF-2 已落地）。
 //!
 //! 产品主题/外观令牌、停靠布局、设置窗口与面板工厂在 UIF-7 前仍留在根包 `keyide`，随后迁入
 //! `keyide-product-clion`；本 crate 不出现产品/生态名称、产品资产或 `std::fs`。
