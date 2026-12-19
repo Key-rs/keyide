@@ -21,9 +21,7 @@ mod session;
 mod tests;
 
 pub use breakpoints::DebugBreakpoints;
-
-pub const DEBUG_ADAPTER_KEY: &str = "debug.adapter";
-pub const DEBUG_BREAKPOINTS_KEY: &str = "debug.breakpoints";
+pub use keyide_ui::settings::schema::DEBUG_ADAPTER_KEY;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum DebugStatus {
     #[default]

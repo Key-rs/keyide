@@ -13,8 +13,6 @@ use keyide_platform::external_system::{
 use keyide_platform::project_model::ProjectModelSnapshot;
 use keyide_platform::tasks::ProgressSnapshot;
 
-/// 工程级导入选项在 Project settings 中的 key。
-pub const IMPORT_OPTIONS_KEY: &str = "external.import.options";
 /// 产品约定：外部系统经 `ImportResult.artifacts` 贡献的编译数据库产物 key。
 pub(crate) use crate::product_conventions::COMPILE_COMMANDS_ARTIFACT_ID;
 
