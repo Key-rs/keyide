@@ -77,16 +77,16 @@
 
 | ID | IntelliJ 类型/机制 | 关键语义 | keyide 目标归属 | 状态 | 切片 | 验证/备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| UI-ACT-01 | `DataKey<T>` | 类型安全 key，静态注册/按名查找 | `platform::ui::data::DataKey<T>`；兼容旧字符串 key 常量 | 未开始（旧 `CommandContext` 字符串 data 为兼容层） | UIF-1 | 类型安全/按名查找/兼容测试 |
-| UI-ACT-02 | `DataContext` / `DataProvider` | 上下文链取数据；动作/组件只读 | `platform::ui::data::{DataContext, DataProvider}`；`ui::data::{SimpleDataContext, CustomizedDataContext}` | 未开始 | UIF-1 | 链式查找/缺失/优先级 |
-| UI-ACT-03 | `UiDataProvider` / `DataSink` / `DataSnapshot` / `UiDataRule` | 组件链提供 UI 快照；规则 EP 补充；后台规则；不覆盖已有数据 | `platform::ui::data` trait/EP `keyide.uiDataRule`；`ui::data` 组装焦点链快照/应用规则 | 未开始 | UIF-1 | 焦点链/规则 EP/不覆盖/owner 撤回 |
-| UI-ACT-04 | `ActionUpdateThread` / `UpdateSession` | BGT 优先，EDT 仅 UI；后台更新有读访问保证 | `ActionUpdateThread::{Background, Ui}` + 更新会话；后台 `Runtime` 持不可变 `UiContext` 快照，结果按代际回 UI | 未开始 | UIF-1 | 后台更新/代际丢弃/UI 只读 |
-| UI-ACT-05 | `AnAction` / `AnActionEvent` / `Presentation` | 模板 Presentation + 每 place 副本；`update`/`actionPerformed`/`getActionUpdateThread`/`isDumbAware`/图标/文本/描述/enabled/visible/checked/toggle/popup | `platform::ui::action::{AnAction, ActionGroup, AnActionEvent, Presentation, ActionUpdateThread, ActionPlaces, ActionPromoter, ActionUpdateThreadAware, AnActionWrapper}`；`ui::actions` 实现计算/缓存/更新会话 | 未开始（旧 `commands.rs` + `src/action` 双模型为兼容层） | UIF-1 | Presentation 副本/动态 supplier/更新会话 |
-| UI-ACT-06 | `ActionGroup` / `DefaultActionGroup` / `ActionRef` / `add-to-group` | 动作树/菜单组/占位/引用/相对排序/可搜索 | 平台动作/组贡献 DTO + `ui::actions::{MenuModel, ToolbarModel}`；产品/插件声明组树 | 未开始 | UIF-1 | 相对排序/占位/引用/搜索 |
-| UI-ACT-07 | `ActionManager` / `ActionToolbar` / `ActionPopupMenu` | 注册/替换/按 id 查找；由 group+place 创建工具栏/弹出菜单；`ActionPlaces` 区分载体 | `platform::ui::action::{ActionManager, ActionToolbar, ActionPopupMenu}` trait；`ui::actions::{ActionManagerImpl, ActionToolbarImpl, ActionPopupMenuImpl}` | 未开始 | UIF-1 | 多载体共用/替换/清理 |
-| UI-ACT-08 | `ActionPromoter` / `ActionPlaces` / `ActionUpdateThreadAware` | 动作提升/排序/位置/更新线程 | 平台 trait + EP；`ui::actions` 实现 | 未开始 | UIF-1 | 提升/排序/EP |
-| UI-ACT-09 | `AnAction` 图标/文本 i18n/快捷键 | `Presentation` 动态 supplier、`ShortcutSet`、keymap 绑定 | 平台 `IconSource`/i18n key；`KeymapService`/`KEYMAP_EP` 绑 action id；`ui::actions` 渲染 | 迁移中（平台 `keymap`/`i18n`/`IconThemePackage` 已有） | UIF-1 | action id 与键位解耦/快捷键显示 |
-| UI-ACT-10 | `plugin.xml` `<actions>/<action>/<group>/<add-to-group>` | 动作/组声明式注册、排序、挂载点 | 平台 `ActionContribution`/`ActionGroupContribution` DTO + `ContributionPipeline` sink；静态插件 builder 与运行时 manifest 同 DTO | 未开始 | UIF-1 | 静态/运行时同语义/owner 撤回 |
+| UI-ACT-01 | `DataKey<T>` | 类型安全 key，静态注册/按名查找 | `platform::ui::data::DataKey<T>`；兼容旧字符串 key 常量 | 完成（UIF-1；旧 `CommandContext` 字符串 data 兼容保留） | UIF-1 | `keyide-platform::ui::data` 单测 + `keyide-ui::data` 上下文测试 |
+| UI-ACT-02 | `DataContext` / `DataProvider` | 上下文链取数据；动作/组件只读 | `platform::ui::data::{DataContext, DataProvider}`；`ui::data::{SimpleDataContext, CustomizedDataContext}` | 完成（UIF-1；焦点链 provider 由产品/组件逐步实现） | UIF-1 | 链式查找/缺失/优先级/显式空值阻断 |
+| UI-ACT-03 | `UiDataProvider` / `DataSink` / `DataSnapshot` / `UiDataRule` | 组件链提供 UI 快照；规则 EP 补充；后台规则；不覆盖已有数据 | `platform::ui::data` trait/EP `keyide.uiDataRule`；`ui::data` 组装焦点链快照/应用规则 | 完成（UIF-1） | UIF-1 | 规则只补缺失/非递归/EP 撤回/懒值求值 |
+| UI-ACT-04 | `ActionUpdateThread` / `UpdateSession` | BGT 优先，EDT 仅 UI；后台更新有读访问保证 | `ActionUpdateThread::{Background, Ui}` + 更新会话；后台 `Runtime` 持不可变 `UiContext` 快照，结果按代际回 UI | 完成（UIF-1；`SendDataContext` 后台快照 + `ActionUpdateSession` 代际/取消；旧命令适配器走 Ui） | UIF-1 | 后台更新回主线程/旧代际丢弃/取消测试 |
+| UI-ACT-05 | `AnAction` / `AnActionEvent` / `Presentation` | 模板 Presentation + 每 place 副本；`update`/`actionPerformed`/`getActionUpdateThread`/`isDumbAware`/图标/文本/描述/enabled/visible/checked/toggle/popup | `platform::ui::action::{AnAction, ActionGroup, AnActionEvent, Presentation, ActionUpdateThread, ActionPlaces, ActionPromoter, ActionUpdateThreadAware, AnActionWrapper}`；`ui::actions` 实现计算/缓存/更新会话 | 完成（UIF-1；根产品 `present`/`tree` 经 `ActionManagerImpl` 计算） | UIF-1 | Presentation 副本/动态 update/`EntryAction` 宿主桥/多载体一致性 |
+| UI-ACT-06 | `ActionGroup` / `DefaultActionGroup` / `ActionRef` / `add-to-group` | 动作树/菜单组/占位/引用/相对排序/可搜索 | 平台动作/组贡献 DTO + `ui::actions::{MenuModel, ToolbarModel}`；产品/插件声明组树 | 完成（UIF-1） | UIF-1 | 内联/弹出组、空槽、分隔线整理、Before/After/First/Last 锚点 |
+| UI-ACT-07 | `ActionManager` / `ActionToolbar` / `ActionPopupMenu` | 注册/替换/按 id 查找；由 group+place 创建工具栏/弹出菜单；`ActionPlaces` 区分载体 | `platform::ui::action::{ActionManager, ActionToolbar, ActionPopupMenu}` trait；`ui::actions::{ActionManagerImpl, ActionToolbarImpl, ActionPopupMenuImpl}` | 完成（UIF-1） | UIF-1 | 多载体共用/替换/清理/工具栏与弹出菜单共享组模型 |
+| UI-ACT-08 | `ActionPromoter` / `ActionPlaces` / `ActionUpdateThreadAware` | 动作提升/排序/位置/更新线程 | 平台 trait + EP；`ui::actions` 实现 | 完成（UIF-1） | UIF-1 | 提升器排序/EP 并入/位置常量往返 |
+| UI-ACT-09 | `AnAction` 图标/文本 i18n/快捷键 | `Presentation` 动态 supplier、`ShortcutSet`、keymap 绑定 | 平台 `IconSource`/i18n key；`KeymapService`/`KEYMAP_EP` 绑 action id；`ui::actions` 渲染 | 迁移中（UIF-1 已入 `ShortcutSet`/icon/text 模型；根 keymap/i18n 桥接保留，完整 i18n 统一随 UIF-2） | UIF-1 | action id 与键位解耦/快捷键显示/既有 keymap 测试 |
+| UI-ACT-10 | `plugin.xml` `<actions>/<action>/<group>/<add-to-group>` | 动作/组声明式注册、排序、挂载点 | 平台 `ActionContribution`/`ActionGroupContribution` DTO + `ContributionPipeline` sink；静态插件 builder 与运行时 manifest 同 DTO | 完成（UIF-1；Action sink + `keyide.action`/`keyide.actionGroup`/`keyide.actionPromoter` EP；产品目录已注册 DTO） | UIF-1 | 流水线应用/重复拒绝/按 owner 撤回/产品 EP 注册测试 |
 
 ### 3.2 Workbench / Window / ToolWindow
 
@@ -172,25 +172,25 @@
 | UI-EP-06 | `com.intellij.welcomeScreen` | `keyide.welcomeScreen` / `WelcomeScreenProviderDescriptor` | 未开始 | UIF-6 | 产品欢迎屏 |
 | UI-EP-07 | `com.intellij.fileEditorProvider` | `keyide.fileEditorProvider` / `FileEditorProviderDescriptor`（文件条件/kind/priority/factory key） | 未开始 | UIF-4 | provider 选择 |
 | UI-EP-08 | `com.intellij.editorNotificationProvider` | `keyide.editorNotificationProvider` / `EditorNotificationProviderDescriptor`（条件/通知内容/动作） | 未开始 | UIF-4 | 通知收集 |
-| UI-EP-09 | `com.intellij.uiDataRule` | `keyide.uiDataRule` / `UiDataRule` | 未开始 | UIF-1 | 上下文快照规则 |
+| UI-EP-09 | `com.intellij.uiDataRule` | `keyide.uiDataRule` / `UiDataRule` | 完成（UIF-1） | UIF-1 | 规则 EP 声明/贡献/owner 撤回 |
 | UI-EP-10 | `com.intellij.search.optionContributor` | `keyide.search.optionContributor` / `SearchableOptionContributor` | 未开始 | UIF-5 | 设置搜索贡献 |
 | UI-EP-11 | `com.intellij.toolWindowLayoutProfileProvider` | `keyide.toolWindowLayoutProfileProvider` / `LayoutProfileDescriptor`（profile/layout/applyMode/migrationVersion） | 未开始 | UIF-3 | 布局 profile |
-| UI-EP-12 | `<actions>/<action>/<group>/<add-to-group>` | `ActionContribution` / `ActionGroupContribution` DTO + `keyide.action` / `keyide.actionGroup` sink | 未开始 | UIF-1 | 声明式注册/排序/挂载 |
+| UI-EP-12 | `<actions>/<action>/<group>/<add-to-group>` | `ActionContribution` / `ActionGroupContribution` DTO + `keyide.action` / `keyide.actionGroup` sink | 完成（UIF-1） | UIF-1 | 声明式注册/排序/挂载/Action sink 回滚 |
 | UI-EP-13 | `themeMetadata` / 主题包 / `iconTheme` | 现有 `THEME_PACKAGE_EP` / `ICON_THEME_PACKAGE_EP` 扩展 metadata/icon 描述 | 迁移中（平台 `appearance.rs` 旧 EP 已有） | UIF-2 | 主题/图标元数据 |
 | UI-EP-14 | `keymap` 方案/绑定 | 现有 `KEYMAP_EP` 扩展 `KeymapScheme`/绑定；动作 id 与键位解耦 | 迁移中（平台 `keymap.rs` 已有） | UIF-1 | 动作 id 解耦 |
-| UI-EP-15 | 静态插件与运行时插件同语义 | 静态插件经 `PluginContext`/typed builder/`ContributionBatch`；运行时经 manifest v2/v3 JSON + `ContributionPipeline` sink 校验/应用/回执/撤回；owner/禁用/卸载清理一致 | 迁移中（平台 `ContributionPipeline`/manifest v2 已有；UI sink 待补） | UIF-1..UIF-6 | 同 DTO/回滚/owner 清理 |
+| UI-EP-15 | 静态插件与运行时插件同语义 | 静态插件经 `PluginContext`/typed builder/`ContributionBatch`；运行时经 manifest v2/v3 JSON + `ContributionPipeline` sink 校验/应用/回执/撤回；owner/禁用/卸载清理一致 | 迁移中（UIF-1 已补 Action sink/`ACTION_EP`/`ACTION_GROUP_EP` 与旧 `COMMAND_EP` 兼容适配；其余 UI sink 随切片补齐） | UIF-1..UIF-6 | 同 DTO/回滚/owner 清理 |
 
 ### 3.8 线程 / 生命周期 / 数据流
 
 | ID | IntelliJ | keyide 映射 | 状态 | 切片 | 验证/备注 |
 | --- | --- | --- | --- | --- | --- |
 | UI-RT-01 | EDT（UI 线程） | gpui-kit 主线程；所有 UI 状态/`Entity`/`Window` 只在主线程读写 | 迁移中（现有产品即 gpui-kit 主线程模型） | 全程 | 线程断言/无后台 UI 写入 |
-| UI-RT-02 | BGT / 后台更新 | `Runtime`/`TaskService` 后台任务；`ActionUpdateThread::Background` 更新会话在后台读取不可变 `UiContext` 快照，结果按 generation/version 回主线程应用 | 迁移中（平台 `Runtime`/`TaskService` 已有） | UIF-1 | 后台更新/代际 |
+| UI-RT-02 | BGT / 后台更新 | `Runtime`/`TaskService` 后台任务；`ActionUpdateThread::Background` 更新会话在后台读取不可变 `UiContext` 快照，结果按 generation/version 回主线程应用 | 完成（UIF-1：`ActionUpdateSession` 后台更新 + 代际丢弃 + 取消；`SendDataContext` 只含 `Send + Sync` 值） | UIF-1 | 后台更新/代际/取消测试 |
 | UI-RT-03 | ReadAction / WriteAction | 不复制锁；模型用不可变快照（`DocumentSnapshot`/`PsiFile`/`IndexSnapshot`）+ 版本/代际；后台读快照，UI 提交经平台服务/`DocumentService` 串行化 | 迁移中（平台快照/文档服务已有） | 全程 | 快照一致性/无锁 |
 | UI-RT-04 | `ModalityState` / `TransactionGuard` | `Workbench`/`DialogWrapper` 模态栈与输入拦截；文档/UI 事务校验（按需） | 未开始 | UIF-2/UIF-3 | 模态栈/输入拦截 |
 | UI-RT-05 | `Disposer` 父子释放 | 平台 `Disposer`/`PluginScope`/窗口/工程作用域；UI 组件/订阅/任务/进程挂 scope，关闭/卸载级联释放 | 迁移中（平台 `Disposer`/`PluginScope` 已有） | 全程 | 级联释放/幂等 |
 | UI-RT-06 | `MessageBus`/监听器/协程 `StateFlow` | 平台 `MessageBus`/`Topic` + gpui-kit `Entity`/`observe`/`Task` + `futures` 通道；UI 事件按 owner 清理 | 迁移中（平台 `MessageBus` 已有） | 全程 | 事件顺序/owner 清理 |
-| UI-RT-07 | `DumbService`/`IndexNotReadyException` | 平台 `Readiness`；动作 `Presentation`/页面/工具窗按 Readiness 禁用/排队/降级；`DumbAware` 等价能力标记 | 迁移中（平台 `Readiness` 已有） | UIF-1..UIF-3 | 就绪门禁/降级 |
+| UI-RT-07 | `DumbService`/`IndexNotReadyException` | 平台 `Readiness`；动作 `Presentation`/页面/工具窗按 Readiness 禁用/排队/降级；`DumbAware` 等价能力标记 | 完成（UIF-1 动作 readiness 门禁由 `ActionManagerImpl` 按 `READINESS`/`PROJECT` 快照应用；页面/工具窗随 UIF-3/5） | UIF-1..UIF-3 | 就绪门禁/降级/既有测试 |
 
 ### 3.9 产品分层 / 边界 / 第二产品
 
@@ -202,6 +202,7 @@
 | UI-BND-01 | `keyide-ui` 边界测试（产品/生态名、根包引用、资产/`std::fs`、Cargo 依赖方向、gpui-kit 优先/例外登记、注入违规自测、根包生产源码无直接 gpui） | `cargo test -p keyide-ui` 全绿；注入违规会红；未登记 `gpui_ext` 报红 | 完成（UIF-0） | UIF-0 | `crates/keyide-ui/src/boundary_tests.rs`（6 tests） |
 | UI-BND-02 | 命名/API/impl 规则、UI 现状→目标归属表、parity checklist 落盘 | 本文档与基线文档可追踪每个 IntelliJ 类型/EP | 完成（UIF-0） | UIF-0 | 本文件 + `uif0-baseline.md` |
 | UI-BND-03 | 目标模块骨架文档（`keyide-platform/src/ui/`、`keyide-ui/src/`、`gpui_ext/`） | 仅文档/空模块，无死代码；边界测试通过 | 完成（UIF-0） | UIF-0 | `platform/src/ui/mod.rs`、`keyide-ui/src/lib.rs`、`gpui_ext/mod.rs` |
+| UI-BND-04 | UIF-1 Core UI API + DataContext + Action/Presentation/载体落地 | 平台/实现契约与测试；产品目录 DTO 注册；CLion 菜单/动作表/占位/快捷键/命令面板既有测试保持；Workspace 动作处理器拆出主文件；`keyide-ui` 无产品名/资产 | 完成（UIF-1） | UIF-1 | 根包 437 + 平台 397（5 ignored）+ 进程集成 3 + `keyide-ui` 22 = 859 passed；`ActionManagerImpl`/`ActionUpdateSession`/`ActionSink`/载体投影测试 |
 
 ## 4. 维护规则
 

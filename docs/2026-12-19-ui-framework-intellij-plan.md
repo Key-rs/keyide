@@ -816,6 +816,15 @@ pub struct WorkbenchConfig {
 - 偏差：`keyide-platform/src/ui/` 当前只有 `mod.rs` 文档骨架，未声明未实现子模块（避免死代码）；后续 UIF-1 起按切片落文件。
 - 下一步：UIF-1（Core UI API + DataContext + Action/Presentation/多载体）。
 
+#### 2026-12-19 UIF-1：Core UI API + DataContext + Action/Presentation/载体（完成，提交 `5ed9564`）
+
+- 平台新增 `ui::data`：`DataKey<T>`/`DataSink`/`DataSnapshot`/`DataProvider`/`DataContext`/`DataContextExt`/`UiDataProvider`/`DataSnapshotProvider`/`UiDataRule`/`UI_DATA_RULE_EP`、常用 typed keys（`APPLICATION`/`PROJECT`/`WINDOW`/`ACTIVE_EDITOR`/`SELECTION`/`SELECTED_PATH`/`TOOL_WINDOW`/`READINESS`/`ACTION_PLACE`）、显式空值/懒值/规则只合入缺失 key；新增 `ui::action`：`ActionId`/`AnAction`/`ActionGroup`/`DefaultActionGroup`/`ActionRef`/`AnActionEvent`/`Presentation`/`ShortcutSet`/`ActionUpdateThread`/`ActionUpdateThreadAware`/`AnActionWrapper`/`ActionManager`/`ActionToolbar`/`ActionPopupMenu`/`ActionPlaces`/`ActionPromoter`/`ActionContribution`/`ActionGroupContribution`/`ActionMember`/`ActionPlacement`(`AddToGroup`)/`ACTION_EP`/`ACTION_GROUP_EP`/`ACTION_PROMOTER_EP`/`ActionSink`；`ContributionKind::Action` + `ContributionBatch.{actions,action_groups}` + 流水线 sink。
+- `keyide-ui` 新增 `data`（`SimpleDataContext`/`CustomizedDataContext`/`DataManager`：provider 后写覆盖、规则非递归且不覆盖已有数据）、`context`（`UiContext`/`UiContextAssembler`）、`actions`（`ActionManagerImpl` 呈现/组树/内联/空槽/分隔线/未挂组动作/`add-to-group` 锚点；`ActionToolbarImpl`/`ActionPopupMenuImpl`/`ActionPromoterImpl`；`ActionUpdateSession` + `SendDataContext` 后台更新/代际丢弃/取消；`LegacyCommandAction`/`DeclarativeAction`；`carriers::{menu_bar,popup}` gpui-kit 投影）。
+- 产品侧：根 `ActionRegistry` 持 `ActionManagerImpl` 并同步 `register`/`contribute`；`present` 经 `UiContext` + manager 计算（`EntryAction` 读 `App` 宿主上旧 availability/enabled 闭包）；CLion 目录新增 `action_contributions()`/`group_contributions()` DTO 并在 `app` 声明阶段注册到 `ACTION_EP`/`ACTION_GROUP_EP`；根载体菜单/弹出项投影改走 `keyide-ui::actions::carriers`；`Workspace` 的 30+ 动作处理器拆到 `src/workspace_action_handlers.rs`（`workspace.rs` 缩 600+ 行，产品适配层 `impl Workspace`）；旧 `COMMAND_EP` 仍经 `LegacyCommandAction` 兼容。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 437 + 平台 397（5 ignored）+ 进程集成 3 + keyide-ui 22 = 859 passed（5 ignored，0 failed）**；CLion 默认外观/资产/动作表/菜单/键位/命令面板既有测试保持，`keyide-ui` 边界测试保持全绿。
+- 偏差：焦点链 provider 目前由产品 `product_ui_context` 组装基础键（Application/Project/Readiness/SelectedPath/Selection），各面板/组件逐层 `UiDataProvider` 随 UIF-3/5 接入；Presentation 按需计算未加跨 revision 缓存（根载体由 `ActionState` 驱动重算）；`views.rs` 视图组生成仍由根产品适配器按面板注册表现算，待 UIF-3 工具窗描述符落地后迁入 `keyide-ui`；Workspace 处理器已拆出主文件但仍是产品适配层 `impl Workspace`，完全动作处理器注册化随 UIF-3 收口。
+- 下一步：UIF-2（设计系统 + 组件/UI DSL + Dialog/Popup 基础）。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

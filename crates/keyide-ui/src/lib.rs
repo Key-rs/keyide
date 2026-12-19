@@ -8,9 +8,10 @@
 //! - [`notifications::NotificationRuntime`]：消费平台通知事件流，供通知中心与测试查询；
 //! - [`gpui_ext`]：唯一允许直接使用 `gpui` 的隔离适配层（默认空，每个例外须登记计划 §10.2）。
 //!
-//! UIF-0 目标模块骨架（后续切片逐步落地，当前仅文档）：
-//! - `data/`：DataContext 实现、UiDataProvider 链、UiDataRule 应用；
-//! - `actions/`：ActionManager/Presentation/更新会话/工具栏/弹出菜单/菜单模型与载体；
+//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；其余随 UIF-2..6 逐步落地）：
+//! - `data/`：DataContext 实现、UiDataProvider 链、UiDataRule 应用（UIF-1）；
+//! - `context/`：UiContext 快照与组装（UIF-1）；
+//! - `actions/`：ActionManager/Presentation/更新会话/工具栏/弹出菜单/菜单模型与载体（UIF-1）；
 //! - `workbench/`：WindowManager/IdeFrame/ProjectFrameHelper/IdeRootPane/ContentLayout/IdeGlassPane；
 //! - `tool_windows/`：ToolWindowManager/ToolWindow/ContentManager/Content/Factory/Stripe/Pane/DnD/
 //!   LayoutProfile/持久化/监听器；
