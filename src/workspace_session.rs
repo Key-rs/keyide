@@ -38,6 +38,19 @@ pub struct WorkspaceSession {
 impl Global for WorkspaceSession {}
 
 pub fn install(cx: &mut App, session: WorkspaceSession) {
+    keyide_ui::panels::register_panel_service(cx, session.editor.clone());
+    keyide_ui::panels::register_panel_service(cx, session.tree.clone());
+    keyide_ui::panels::register_panel_service(cx, session.index.clone());
+    keyide_ui::panels::register_panel_service(cx, session.language.clone());
+    keyide_ui::panels::register_panel_service(cx, session.import.clone());
+    keyide_ui::panels::register_panel_service(cx, session.build.clone());
+    keyide_ui::panels::register_panel_service(cx, session.run.clone());
+    keyide_ui::panels::register_panel_service(cx, session.debug.clone());
+    keyide_ui::panels::register_panel_service(cx, session.vcs.clone());
+    keyide_ui::panels::register_panel_service(cx, session.tests.clone());
+    keyide_ui::panels::register_panel_service(cx, session.terminal.clone());
+    keyide_ui::panels::register_panel_service(cx, session.task_status.clone());
+    keyide_ui::panels::register_panel_service(cx, session.notifications.clone());
     cx.set_global(session);
 }
 

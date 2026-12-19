@@ -3,11 +3,13 @@
 //!
 //! 产品专属面板（构建/提交/目标/差异等）与具体像素渲染继续由产品包提供。
 
-use std::collections::BTreeMap;
+use std::any::{Any, TypeId};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use gpui_kit::component::dock::BasePanelView;
-use gpui_kit::{App, Window};
+use gpui_kit::{App, BorrowAppContext as _, Global, Window};
 
 /// 一块面板的身份（UIF-7 阶段 3h 起由通用 UI 框架提供，供产品/插件面板共用）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -24,6 +26,55 @@ pub struct PanelFacts {
 
 /// 造一块面板的带外观句柄。
 pub type PanelFactory = Arc<dyn Fn(&mut Window, &mut App) -> Arc<dyn BasePanelView>>;
+
+type PanelVisibilityFn = std::rc::Rc<dyn Fn(&App, PanelName) -> bool>;
+
+struct PanelVisibilityProvider(Option<PanelVisibilityFn>);
+
+impl Global for PanelVisibilityProvider {}
+
+/// 安装面板可见性查询回调（产品宿主注入；未安装时默认可见）。
+pub fn install_panel_visibility_provider(
+    cx: &mut App,
+    provider: impl Fn(&App, PanelName) -> bool + 'static,
+) {
+    cx.set_global(PanelVisibilityProvider(Some(std::rc::Rc::new(provider))));
+}
+
+/// 查询面板在宿主当前布局下是否可见。
+pub fn is_panel_visible(cx: &App, name: PanelName) -> bool {
+    cx.try_global::<PanelVisibilityProvider>()
+        .and_then(|provider| provider.0.as_ref().map(|f| f(cx, name)))
+        .unwrap_or(true)
+}
+
+struct PanelServices(RefCell<HashMap<TypeId, Box<dyn Any>>>);
+
+impl Global for PanelServices {}
+
+/// 注册当前窗口/会话的面板运行时服务（按类型取用；产品会话切换时覆盖）。
+pub fn register_panel_service<T: Clone + 'static>(cx: &mut App, value: T) {
+    if cx.try_global::<PanelServices>().is_none() {
+        cx.set_global(PanelServices(RefCell::new(HashMap::new())));
+    }
+    cx.update_global::<PanelServices, _>(|services, _| {
+        services
+            .0
+            .borrow_mut()
+            .insert(TypeId::of::<T>(), Box::new(value));
+    });
+}
+
+/// 按类型读取当前面板运行时服务。
+pub fn panel_service<T: Clone + 'static>(cx: &App) -> Option<T> {
+    cx.try_global::<PanelServices>().and_then(|services| {
+        services
+            .0
+            .borrow()
+            .get(&TypeId::of::<T>())
+            .and_then(|any| any.downcast_ref::<T>().cloned())
+    })
+}
 
 /// 通用面板类别（不绑定具体产品名称）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

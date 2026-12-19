@@ -111,7 +111,9 @@ fn install_internal(
         current.active = matching.clone();
     }
     let failures = current.failures.clone();
+    let active = current.active.clone();
     cx.set_global(current);
+    keyide_ui::design::install_current_ide_theme(cx, active);
     failures
 }
 
@@ -152,12 +154,16 @@ pub fn activate_theme(
     name: &str,
     cx: &mut App,
 ) -> Result<keyide_ui::kit::component::ThemeMode, String> {
-    let current = cx.global_mut::<CurrentTheme>();
-    let Some(found) = current.all.iter().find(|theme| theme.name == name).cloned() else {
-        return Err(format!("找不到主题: {name}"));
+    let (mode, active) = {
+        let current = cx.global_mut::<CurrentTheme>();
+        let Some(found) = current.all.iter().find(|theme| theme.name == name).cloned() else {
+            return Err(format!("找不到主题: {name}"));
+        };
+        let mode = found.mode;
+        current.active = found.clone();
+        (mode, found)
     };
-    let mode = found.mode;
-    current.active = found;
+    keyide_ui::design::install_current_ide_theme(cx, active);
     Ok(mode)
 }
 

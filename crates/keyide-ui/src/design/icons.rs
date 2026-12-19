@@ -3,10 +3,30 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use gpui_kit::{App, Global};
 use keyide_platform::ui::theme::{IconDescriptor, IconSource};
 
 use super::color::UiColor;
+
+struct CurrentIconSnapshot {
+    icons: BTreeMap<String, Arc<[u8]>>,
+}
+
+impl Global for CurrentIconSnapshot {}
+
+/// 安装当前图标快照（逻辑图标名 → SVG/图片字节），供通用/插件面板读取。
+pub fn install_current_icons(cx: &mut App, icons: BTreeMap<String, Arc<[u8]>>) {
+    cx.set_global(CurrentIconSnapshot { icons });
+}
+
+/// 当前图标快照中某逻辑图标的字节；缺失返回空字节。
+pub fn current_icon(cx: &App, key: &str) -> Arc<[u8]> {
+    cx.try_global::<CurrentIconSnapshot>()
+        .and_then(|state| state.icons.get(key).cloned())
+        .unwrap_or_else(|| Arc::from(&b""[..]))
+}
 
 /// 逻辑图标路径 patcher（主题/图标包按 id 改写来源）。
 pub trait IconPathPatcher {

@@ -7,6 +7,7 @@ pub mod editor_colors;
 pub mod icons;
 pub mod metrics;
 pub mod theme;
+pub mod tokens;
 
 pub use color::{ColorUtil, NamedColor, UiColor, UiUtil};
 pub use editor_colors::{
@@ -14,9 +15,11 @@ pub use editor_colors::{
 };
 pub use icons::{
     AllIcons, CurrentColorPatcher, IconLoader, IconPathPatcher, IconRegistry, SvgColorPatcher,
+    current_icon, install_current_icons,
 };
 pub use metrics::{CurrentTheme, UiBorders, UiInsets, UiMetrics, UiScale, UiValue};
 pub use theme::{
     LafManager, ThemeError, ThemeMetadataRegistry, ThemeMetadataReport, ThemeSubscription, UITheme,
     UIThemeBean, UIThemeLookAndFeelInfo, UIThemeProviderListManager, UiThemeProvider,
 };
+pub use tokens::*;

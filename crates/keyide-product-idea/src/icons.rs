@@ -100,7 +100,24 @@ pub fn install(application: &Application, cx: &mut App) -> Vec<String> {
         selection: None,
         active,
     });
+    mirror_active_icons(cx);
     failures
+}
+
+/// 把当前激活图标主题 + 内置回退表镜像到 keyide-ui 通用快照（供插件/通用面板读取）。
+fn mirror_active_icons(cx: &mut App) {
+    let mut icons: BTreeMap<String, Arc<[u8]>> = ICON_TABLE
+        .iter()
+        .map(|asset| (asset.key.to_string(), Arc::from(asset.dark)))
+        .collect();
+    if let Some(state) = cx.try_global::<IconState>()
+        && let Some(theme) = state.themes.iter().find(|theme| theme.id == state.active)
+    {
+        for (key, bytes) in &theme.icons {
+            icons.insert(key.clone(), bytes.clone());
+        }
+    }
+    keyide_ui::design::install_current_icons(cx, icons);
 }
 
 fn default_icon_theme_id(themes: &[IconTheme], mode: ThemeMode) -> String {
@@ -120,34 +137,40 @@ fn default_icon_theme_id(themes: &[IconTheme], mode: ThemeMode) -> String {
 /// 切换用户图标主题选择；`None` 跟随当前界面主题。返回错误说明（未知 id 不生效）。
 pub fn set_selection(selection: Option<&str>, cx: &mut App) -> Result<(), String> {
     let mode = cx.theme().mode;
-    let state = cx.global_mut::<IconState>();
-    if let Some(id) = selection {
-        if !state.themes.iter().any(|theme| theme.id == id) {
-            return Err(format!("找不到图标主题: {id}"));
+    {
+        let state = cx.global_mut::<IconState>();
+        if let Some(id) = selection {
+            if !state.themes.iter().any(|theme| theme.id == id) {
+                return Err(format!("找不到图标主题: {id}"));
+            }
+            state.selection = Some(id.to_string());
+            state.active = id.to_string();
+        } else {
+            state.selection = None;
+            state.active = default_icon_theme_id(&state.themes, mode);
         }
-        state.selection = Some(id.to_string());
-        state.active = id.to_string();
-    } else {
-        state.selection = None;
-        state.active = default_icon_theme_id(&state.themes, mode);
     }
+    mirror_active_icons(cx);
     Ok(())
 }
 
 /// 界面明暗主题切换后同步跟随态；显式选择保持不变。
 pub fn sync_to_theme_mode(cx: &mut App) {
     let mode = cx.theme().mode;
-    let state = cx.global_mut::<IconState>();
-    if state.selection.is_none() {
-        let wanted = if mode == ThemeMode::Dark {
-            DARK_ICON_THEME_ID
-        } else {
-            LIGHT_ICON_THEME_ID
-        };
-        if state.themes.iter().any(|theme| theme.id == wanted) {
-            state.active = wanted.to_string();
+    {
+        let state = cx.global_mut::<IconState>();
+        if state.selection.is_none() {
+            let wanted = if mode == ThemeMode::Dark {
+                DARK_ICON_THEME_ID
+            } else {
+                LIGHT_ICON_THEME_ID
+            };
+            if state.themes.iter().any(|theme| theme.id == wanted) {
+                state.active = wanted.to_string();
+            }
         }
     }
+    mirror_active_icons(cx);
 }
 
 /// 当前生效图标主题 id（`dark` / `light` / 插件 id）。

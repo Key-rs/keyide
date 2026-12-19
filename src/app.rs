@@ -503,6 +503,9 @@ fn install_project(
 
 /// 装配完成后的全局表：面板注册、动作表、键位表并激活应用。
 fn finish_install(cx: &mut App) {
+    keyide_ui::panels::install_panel_visibility_provider(cx, |cx, name| {
+        crate::dock::tool_windows::is_visible(cx, name)
+    });
     panels::register(cx);
 
     // 动作表在注册表成形之后灌：窗口组那格的成员由面板注册表现算（spec §5.1）；

@@ -89,7 +89,6 @@ pub fn is_visible_in(handle: Option<&WorkspaceHandle>, cx: &App, name: PanelName
 }
 
 /// 面板是否可见。读取当前活动运行时窗口的布局；无运行时映射时退回旧全局/默认可见。
-#[cfg(test)]
 pub fn is_visible(cx: &App, name: PanelName) -> bool {
     is_visible_in(current_layout_handle(cx).as_ref(), cx, name)
 }
