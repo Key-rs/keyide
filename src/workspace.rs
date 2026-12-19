@@ -31,16 +31,6 @@ const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 /// 主停靠区的标识与版本。版本改动见 CONVENTIONS.md §5。
 const DOCK_AREA_ID: &str = "keyide-main";
 
-/// 标题栏占位数据：工程模型（IDEA 工程名、git 分支、运行配置）还没有数据源，
-/// 先按真值图 `user-9c8b5e67.png` 的文字常量做视觉对齐（PLAN §2.1）。
-const TITLE_PROJECT: chrome::title_bar::TitleBarProject<'static> =
-    chrome::title_bar::TitleBarProject {
-        name: "keyide",
-        branch: "main",
-        profile: "dev",
-        run_configuration: "Run keyide",
-    };
-
 struct CachedGradient {
     background: Hsla,
     center: Hsla,
@@ -115,7 +105,7 @@ impl Workspace {
     fn state_dir(&self, cx: &App) -> std::path::PathBuf {
         self.runtime.read(cx).project().state_dir().to_path_buf()
     }
-    fn remembered_gradient(&mut self, bar: &crate::theme::TitleBar) -> Arc<Image> {
+    fn remembered_gradient(&mut self, bar: &keyide_ui::design::TitleBar, cx: &App) -> Arc<Image> {
         let cache_hit = self.gradient_cache.as_ref().filter(|cache| {
             cache.background == bar.background
                 && cache.center == bar.open_gradient
@@ -126,14 +116,8 @@ impl Workspace {
         if let Some(cache) = cache_hit {
             return cache.image.clone();
         }
-        let image = Arc::new(crate::theme::gradient::image(
-            bar.background,
-            bar.open_gradient,
-            bar.gradient_width,
-            bar.gradient_height,
-            bar.gradient_height,
-            bar.open_gradient_left,
-        ));
+        let params = keyide_ui::design::open_gradient_params(bar, bar.gradient_height);
+        let image = Arc::new(keyide_ui::design::current_title_bar_gradient(cx, params));
         self.gradient_cache = Some(CachedGradient {
             background: bar.background,
             center: bar.open_gradient,
@@ -500,24 +484,30 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(theme) = keyide_ui::design::current_ide_theme(cx) else {
+            return div().size_full().into_any_element();
+        };
         let menu_overlay = self
             .expanded_menu
             .read(cx)
             .is_expanded()
             .then(|| self.expanded_menu.clone().into_any_element());
-        // 展示名取本窗口工程作用域；无工程名时退回真值常量。值仍是 keyide，外观不变。
+        let content = keyide_ui::design::current_title_bar_content(cx);
+        // 展示名取本窗口工程作用域；无工程名时退回产品提供的占位默认值。
         let project_name = self
             .project(cx)
             .map(|project| project.name().to_string())
-            .unwrap_or_else(|| TITLE_PROJECT.name.to_string());
+            .unwrap_or_else(|| content.default_project_name.to_string());
         let project = chrome::title_bar::TitleBarProject {
             name: project_name.as_str(),
-            ..TITLE_PROJECT
+            branch: content.default_branch,
+            profile: content.default_profile,
+            run_configuration: content.default_run_configuration,
         };
         let running = self.session(cx).run.read(cx).is_running();
         // 竖条贴在窗口边缘、停靠区之外，这才对得上 IDEA：竖条永远在，收起的是它旁边的工具窗口。
-        let bar = crate::theme::title_bar(cx);
-        let gradient = self.remembered_gradient(bar);
+        let bar = theme.active.title_bar.clone();
+        let gradient = self.remembered_gradient(&bar, cx);
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_focus_tool_window))
@@ -610,6 +600,7 @@ impl Render for Workspace {
             .when_some(crate::dock::dnd::tooltip(cx), |this, tooltip| {
                 this.child(tooltip)
             })
+            .into_any_element()
     }
 }
 

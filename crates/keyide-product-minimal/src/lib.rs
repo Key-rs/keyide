@@ -3,6 +3,8 @@
 //!
 //! 依赖边界：正式依赖只允许 `keyide-ui` + `keyide-platform`；不直接依赖 `gpui-kit`/`gpui`。
 
+pub mod chrome;
+
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::tool_windows::{
     ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,

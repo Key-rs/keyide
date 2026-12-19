@@ -107,6 +107,33 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
         keyide_ui::host::ProductBrand::new(profile.id, profile.display_name, profile.home_title)
             .with_logo(profile.logo),
     );
+    if profile.id == MINIMAL.id {
+        keyide_ui::design::install_title_bar_content(
+            cx,
+            keyide_product_minimal::chrome::title_bar_content(),
+        );
+        keyide_ui::design::install_status_bar_content(
+            cx,
+            keyide_product_minimal::chrome::status_bar_content(),
+        );
+        keyide_ui::design::install_title_bar_gradient_provider(
+            cx,
+            std::rc::Rc::new(keyide_ui::design::SolidTitleBarGradientProvider),
+        );
+    } else {
+        keyide_ui::design::install_title_bar_content(
+            cx,
+            keyide_product_idea::chrome::title_bar_content(),
+        );
+        keyide_ui::design::install_status_bar_content(
+            cx,
+            keyide_product_idea::chrome::status_bar_content(),
+        );
+        keyide_ui::design::install_title_bar_gradient_provider(
+            cx,
+            keyide_product_idea::chrome::title_bar_gradient_provider(),
+        );
+    }
 }
 
 /// 产品组合根：把当前产品已装载插件的 UI 面板工厂登记进通用 UI 注册表。
@@ -283,6 +310,32 @@ mod tests {
             assert_eq!(current(cx).home_title, "Keyide Minimal Home");
             install(cx, &IDEA);
             assert_eq!(current(cx).id, "idea");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn product_install_mirrors_chrome_content_and_minimal_stays_independent(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| crate::product::install(cx, &IDEA));
+        cx.read(|cx| {
+            let title = keyide_ui::design::current_title_bar_content(cx);
+            assert_eq!(title.new_chat_title, "新建会话");
+            assert_eq!(title.default_project_name, "keyide");
+            assert_eq!(title.icons.run_configuration, "rust@20x20");
+            let status = keyide_ui::design::current_status_bar_content(cx);
+            assert_eq!(status.default_project_name, "keyide");
+            assert_eq!(status.product_items.len(), 1);
+            assert_eq!(status.product_items[0].text, "Cargo Check");
+        });
+        cx.update(|cx| crate::product::install(cx, &MINIMAL));
+        cx.read(|cx| {
+            let title = keyide_ui::design::current_title_bar_content(cx);
+            assert_eq!(title.default_project_name, "Minimal");
+            assert_ne!(title.icons.run_configuration, "rust@20x20");
+            let status = keyide_ui::design::current_status_bar_content(cx);
+            assert_eq!(status.default_project_name, "Minimal");
+            assert!(status.product_items.is_empty());
         });
     }
 

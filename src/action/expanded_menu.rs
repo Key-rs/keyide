@@ -25,7 +25,9 @@ use gpui_kit::{
     Styled as _, StyledImage as _, Subscription, Window, anchored, deferred, div, img, point, px,
 };
 
-use crate::theme;
+use keyide_ui::design::{
+    current_chrome, current_title_bar, current_title_bar_gradient, open_gradient_params,
+};
 
 /// 遮罩不透明度：`ExpandableMenu.ALPHA = (255 * 0.6).toInt()`，用 header 底色叠 60%。
 const SHADOW_ALPHA: f32 = 0.6;
@@ -116,8 +118,13 @@ impl ExpandedMenu {
         if self.action_context.is_none() {
             self.action_context = window.focused(cx);
         }
-        let bar = theme::title_bar(cx);
-        let height = theme::chrome(cx).title_bar_height;
+        let Some(bar) = current_title_bar(cx) else {
+            return;
+        };
+        let Some(chrome) = current_chrome(cx) else {
+            return;
+        };
+        let height = chrome.title_bar_height;
         let panel_left = bar.logo_inset + bar.logo_size + bar.header_gap;
         let x = self
             .item_lefts
@@ -207,23 +214,22 @@ impl Render for ExpandedMenu {
         if !self.expanded {
             return div().size_full().into_any_element();
         }
-        let bar = theme::title_bar(cx);
-        let height = theme::chrome(cx).title_bar_height;
+        let Some(bar) = current_title_bar(cx) else {
+            return div().size_full().into_any_element();
+        };
+        let Some(chrome) = current_chrome(cx) else {
+            return div().size_full().into_any_element();
+        };
+        let height = chrome.title_bar_height;
         let overlay_left = bar.logo_inset + bar.logo_size + bar.header_gap;
-        let backdrop = img(Arc::new(theme::gradient::image(
-            bar.background,
-            bar.open_gradient,
-            bar.gradient_width,
-            bar.gradient_height,
-            height,
-            bar.open_gradient_left,
-        )))
-        .absolute()
-        .top_0()
-        .left(-overlay_left)
-        .w(bar.open_gradient_left + bar.gradient_width)
-        .h(height)
-        .object_fit(ObjectFit::Fill);
+        let params = open_gradient_params(&bar, height);
+        let backdrop = img(Arc::new(current_title_bar_gradient(cx, params)))
+            .absolute()
+            .top_0()
+            .left(-overlay_left)
+            .w(bar.open_gradient_left + bar.gradient_width)
+            .h(height)
+            .object_fit(ObjectFit::Fill);
         let titles: Vec<SharedString> = GlobalState::global(cx)
             .app_menus()
             .iter()

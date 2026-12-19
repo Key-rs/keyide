@@ -1,10 +1,8 @@
 //! 标题栏：三态（汉堡 `ShowMode.TOOLBAR` / 合并 `TOOLBAR_WITH_MENU` / Home 无工程）+ 左端
 //! Islands 渐变 + 自绘窗口按钮。窗口装饰，不参与停靠布局（PLAN §2.1、§2.5 第 16 档）。
 //!
-//! 所有尺寸、颜色与渐变参数都来自 `theme::title_bar` / `theme::chrome`；图标是
-//! `tools/extract-platform-icons.py` 从本机安装包逐字节提取的 SVG（产品 logo 仅占位，
-//! 对外发布前必须换成自绘资产）。高度在调用点给：gpui-kit 的 `TitleBar` 写死 34，但末尾
-//! `refine_style` 盖得住，左边距同理置 0（左边距由 `logo-inset` 令牌自己算）。
+//! 尺寸、颜色与渐变参数来自通用主题令牌快照；品牌/图标 key/文案来自产品安装的
+//! `ProductBrand`/`TitleBarContent`，本文件不硬编码产品数据。
 //! ☰ 的点击派发 [`ToggleMainMenu`]，由 `Workspace` 消费并切换 `action::expanded_menu`
 //! 的展开菜单覆盖层；`menu_overlay` 挂上时左簇隐藏、右簇留在 60% 遮罩下（平台 ExpandableMenu）。
 
@@ -18,10 +16,7 @@ use gpui_kit::{
     Action, AnyElement, App, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, div,
 };
-
-use crate::theme;
-
-const NEW_CHAT_TITLE: &str = "新建会话";
+use keyide_ui::design::{TitleBarContent, current_ide_theme, current_title_bar_content};
 
 /// 点 ☰：展开/收起顶部菜单面板（由 `Workspace` 消费，改 `ExpandedMenu` 状态）。
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,10 +55,15 @@ pub fn title_bar(
     maximized: bool,
     running: bool,
     cx: &App,
-) -> impl IntoElement {
-    let bar = theme::title_bar(cx);
+) -> AnyElement {
+    let Some(theme) = current_ide_theme(cx) else {
+        return div().size_full().into_any_element();
+    };
+    let bar = &theme.active.title_bar;
+    let chrome = &theme.active.chrome;
     let product = keyide_ui::host::current_product_brand(cx).unwrap_or_default();
-    let height = theme::chrome(cx).title_bar_height;
+    let content = current_title_bar_content(cx);
+    let height = chrome.title_bar_height;
     let home = project.is_none();
     let mode = if home { TitleBarMode::Home } else { mode };
     let expanded = menu_overlay.is_some();
@@ -111,43 +111,56 @@ pub fn title_bar(
                             .h_full()
                             .child(menu_bar),
                     )
-                    .child(right_cluster(bar, project, home, maximized, running, cx))
+                    .child(right_cluster(
+                        bar, project, home, maximized, running, &content, cx,
+                    ))
                 })
                 .when(mode != TitleBarMode::Merged, |this| {
                     this.when(!expanded, |this| {
-                        this.child(div().ml(bar.header_gap).child(widgets::hamburger(bar, cx)))
-                            .child(
-                                div()
-                                    .ml(bar.toolbar_inset_left)
-                                    .h_full()
-                                    .pt(bar.toolbar_top_pad)
-                                    .flex()
-                                    .items_center()
-                                    .when(home, |this| {
-                                        this.child(widgets::home_combo(
+                        this.child(
+                            div()
+                                .ml(bar.header_gap)
+                                .child(widgets::hamburger(bar, &content, cx)),
+                        )
+                        .child(
+                            div()
+                                .ml(bar.toolbar_inset_left)
+                                .h_full()
+                                .pt(bar.toolbar_top_pad)
+                                .flex()
+                                .items_center()
+                                .when(home, |this| {
+                                    this.child(widgets::home_combo(
+                                        bar,
+                                        &product.home_title,
+                                        &content,
+                                        cx,
+                                    ))
+                                })
+                                .when(!home, |this| {
+                                    this.when_some(project, |this, project| {
+                                        this.child(widgets::project_combo(
                                             bar,
-                                            &product.home_title,
+                                            project.name,
+                                            &content,
                                             cx,
                                         ))
-                                    })
-                                    .when(!home, |this| {
-                                        this.when_some(project, |this, project| {
-                                            this.child(widgets::project_combo(
+                                        .child(
+                                            div().ml(bar.combo_gap).child(widgets::branch_combo(
                                                 bar,
-                                                project.name,
+                                                project.branch,
+                                                &content,
                                                 cx,
-                                            ))
-                                            .child(
-                                                div().ml(bar.combo_gap).child(
-                                                    widgets::branch_combo(bar, project.branch, cx),
-                                                ),
-                                            )
-                                        })
-                                    }),
-                            )
+                                            )),
+                                        )
+                                    })
+                                }),
+                        )
                     })
                     .child(div().flex_1())
-                    .child(right_cluster(bar, project, home, maximized, running, cx))
+                    .child(right_cluster(
+                        bar, project, home, maximized, running, &content, cx,
+                    ))
                 })
                 .when_some(menu_overlay, |this, overlay| {
                     this.child(
@@ -161,16 +174,19 @@ pub fn title_bar(
                     )
                 }),
         )
+        .into_any_element()
 }
 
 /// 右侧工具组。打开工程：`dev ▾` → 运行配置 ▾ → 构建/运行/调试/⋮ → 新建会话分裂按钮 →
 /// 搜索 → 设置 → 窗口按钮；Home：只有搜索/设置/窗口按钮（AI 图标按用户裁定暂缓）。
+#[allow(clippy::too_many_arguments)]
 fn right_cluster(
-    bar: &theme::TitleBar,
+    bar: &keyide_ui::design::TitleBar,
     project: Option<TitleBarProject<'_>>,
     home: bool,
     maximized: bool,
     running: bool,
+    content: &TitleBarContent,
     cx: &App,
 ) -> impl IntoElement {
     let plugin_toolbar: Vec<_> = crate::action::carrier::toolbar_items(cx)
@@ -192,64 +208,72 @@ fn right_cluster(
                 .items_center()
                 .when(!home, |this| {
                     this.when_some(project, |this, project| {
-                        this.child(widgets::profile_combo(bar, project.profile, cx))
+                        this.child(widgets::profile_combo(bar, project.profile, content, cx))
                             .child(div().ml(bar.profile_gap).child(widgets::run_config_combo(
                                 bar,
                                 project.run_configuration,
+                                content,
                                 cx,
                             )))
                     })
                     .child(
                         div()
                             .ml(bar.button_gap)
-                            .child(widgets::build_button(bar, cx)),
+                            .child(widgets::build_button(bar, content, cx)),
                     )
                     .child(
                         div()
                             .ml(bar.button_gap)
-                            .child(widgets::run_button(bar, running, cx)),
+                            .child(widgets::run_button(bar, running, content, cx)),
                     )
                     .when(running, |this| {
                         this.child(
                             div()
                                 .ml(bar.button_gap)
-                                .child(widgets::debug_button(bar, cx)),
+                                .child(widgets::debug_button(bar, content, cx)),
                         )
                         .child(
                             div()
                                 .ml(bar.button_gap)
-                                .child(widgets::stop_button(bar, cx)),
+                                .child(widgets::stop_button(bar, content, cx)),
                         )
                     })
                     .when(!running, |this| {
                         this.child(
                             div()
                                 .ml(bar.button_gap)
-                                .child(widgets::debug_button(bar, cx)),
+                                .child(widgets::debug_button(bar, content, cx)),
                         )
                     })
                     .child(
                         div()
                             .ml(bar.button_gap)
-                            .child(widgets::more_button(bar, cx)),
+                            .child(widgets::more_button(bar, content, cx)),
                     )
                     .children(plugin_toolbar)
                     .child(
                         div()
                             .ml(bar.run_newchat_gap)
-                            .child(widgets::new_chat_button(bar, NEW_CHAT_TITLE, cx)),
+                            .child(widgets::new_chat_button(
+                                bar,
+                                content.new_chat_title,
+                                content,
+                                cx,
+                            )),
                     )
                     .child(
                         div()
                             .ml(bar.newchat_search_gap)
-                            .child(widgets::search_button(bar, cx)),
+                            .child(widgets::search_button(bar, content, cx)),
                     )
                 })
-                .when(home, |this| this.child(widgets::search_button(bar, cx)))
+                .when(home, |this| {
+                    this.child(widgets::search_button(bar, content, cx))
+                })
                 .child(
                     div()
                         .ml(bar.toolbar_gap)
-                        .child(widgets::settings_button(bar, cx)),
+                        .child(widgets::settings_button(bar, content, cx)),
                 ),
         )
         .child(
@@ -257,7 +281,7 @@ fn right_cluster(
                 .ml(bar.controls_gap)
                 .h_full()
                 .flex()
-                .child(widgets::window_controls(bar, maximized, cx)),
+                .child(widgets::window_controls(bar, maximized, content, cx)),
         )
 }
 

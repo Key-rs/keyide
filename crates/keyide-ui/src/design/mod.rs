@@ -4,15 +4,26 @@
 
 pub mod appearance;
 pub mod color;
+pub mod content;
 pub mod editor_colors;
+pub mod gradient;
 pub mod icons;
 pub mod metrics;
 pub mod theme;
 pub mod tokens;
 
 pub use color::{ColorUtil, NamedColor, UiColor, UiUtil};
+pub use content::{
+    StatusBarContent, StatusBarProductItem, TitleBarContent, TitleBarIcons,
+    current_status_bar_content, current_title_bar_content, install_status_bar_content,
+    install_title_bar_content,
+};
 pub use editor_colors::{
     EditorColorsManager, EditorColorsScheme, TextAttributes, TextAttributesKey,
+};
+pub use gradient::{
+    SolidTitleBarGradientProvider, TitleBarGradientParams, TitleBarGradientProvider,
+    current_title_bar_gradient, install_title_bar_gradient_provider, open_gradient_params,
 };
 pub use icons::{
     AllIcons, CurrentColorPatcher, FileIconProvider, IconLoader, IconPathPatcher, IconRegistry,

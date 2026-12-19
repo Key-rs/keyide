@@ -1,9 +1,8 @@
 //! 状态栏：槽位按 IDEA 2026.3 摆，内容取真实工程/分支/编辑器数据。
 //!
 //! 左：有活动文件时显示 `工程 > 相对路径` 面包屑；无活动文件时显示当前 VCS 分支（未就绪回退工程名）。
-//! 右：`Cargo Check` 检查 widget（齿轮图标 + 文案），最右预留 IDEA 状态图标槽位。
-//! 尺寸：高 32（`keyide.chrome.status-bar-height`）、底色 `main-window-bg`、无顶描边；文字/图标
-//! gray-120 (#C3C5CB，实测 IDEA 状态栏文字最亮像素 195,197,203)，字号 12，图标 16、图文间距 4。
+//! 右：产品状态栏项（由产品包通过 `StatusBarContent` 注入，如检查 widget）+ 任务区；
+//! 尺寸/底色/文字颜色来自通用主题令牌快照，图标字节由当前图标快照解析。
 
 use std::path::Path;
 use std::sync::Arc;
@@ -11,12 +10,15 @@ use std::sync::Arc;
 use gpui_kit::component::Icon;
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::{
-    AnyElement, App, Entity, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    AnyElement, App, Entity, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, div, img, px,
 };
+use keyide_ui::design::{
+    StatusBarProductItem, current_icon, current_ide_theme, current_status_bar_content,
+};
+use keyide_ui::host::current_product_brand;
 
-use crate::theme;
 use crate::workspace_runtime::WorkspaceRuntime;
 use crate::workspace_session::WorkspaceSession;
 
@@ -51,7 +53,12 @@ fn render_status_bar(
     application: Option<&Application>,
     session: Option<&WorkspaceSession>,
 ) -> AnyElement {
-    let chrome = theme::chrome(cx);
+    let Some(theme) = current_ide_theme(cx) else {
+        return div().size_full().into_any_element();
+    };
+    let chrome = &theme.active.chrome;
+    let fg = theme.active.title_bar.icon;
+    let hover_bg = theme.active.settings.row_hover_bg;
     // 插件贡献的状态栏小组件按侧别追加在内置项之后；无贡献时包装层不改变任何外观。
     // `StatusBar` 没有固定高度，全靠 item 的 `py_1` 撑，空栏会塌成 8 像素；它同样在
     // `render` 末尾调 `refine_style`，所以这两个调用点给的尺寸说多少就是多少。
@@ -66,16 +73,28 @@ fn render_status_bar(
                 .h_full()
                 .flex()
                 .items_center()
-                .children(contributed_widgets(cx, application, StatusBarSide::Left))
-                .child(left_item(cx, project, session)),
+                .children(contributed_widgets(
+                    cx,
+                    application,
+                    StatusBarSide::Left,
+                    fg,
+                    hover_bg,
+                ))
+                .child(left_item(cx, project, session, fg)),
         )
         .right(
             div()
                 .h_full()
                 .flex()
                 .items_center()
-                .children(contributed_widgets(cx, application, StatusBarSide::Right))
-                .child(right_item(cx, session)),
+                .children(contributed_widgets(
+                    cx,
+                    application,
+                    StatusBarSide::Right,
+                    fg,
+                    hover_bg,
+                ))
+                .child(right_item(cx, session, fg)),
         )
         .into_any_element()
 }
@@ -84,14 +103,17 @@ fn contributed_widgets(
     cx: &App,
     application: Option<&Application>,
     side: StatusBarSide,
+    fg: Hsla,
+    hover_bg: Hsla,
 ) -> Vec<AnyElement> {
     let Some(application) = application else {
         return Vec::new();
     };
-    let fg = theme::title_bar(cx).icon;
-    let hover_bg = theme::settings(cx).row_hover_bg;
     // UIF-6：状态栏 widget 由通用宿主模型统一排序/过滤（新工厂 EP + 旧 widget EP 兼容）。
-    let context = keyide_ui::status_bar::StatusBarContext::new(crate::product::current(cx).id);
+    let product_id = current_product_brand(cx)
+        .map(|brand| brand.id)
+        .unwrap_or_default();
+    let context = keyide_ui::status_bar::StatusBarContext::new(product_id);
     let status_bar = keyide_ui::status_bar::StatusBar::from_application(application, context);
     status_bar
         .widgets(side)
@@ -118,7 +140,7 @@ fn contributed_widgets(
             if let Some(icon) = &widget.icon {
                 row = row.child(
                     Icon::default()
-                        .data(&theme::icons::icon(cx, icon))
+                        .data(&current_icon(cx, icon))
                         .size(px(16.))
                         .text_color(fg),
                 );
@@ -146,11 +168,12 @@ fn left_item(
     cx: &App,
     project: Option<&Project>,
     session: Option<&WorkspaceSession>,
+    fg: Hsla,
 ) -> AnyElement {
-    let fg = theme::title_bar(cx).icon;
+    let content = current_status_bar_content(cx);
     let project_name = project
         .map(|project| project.name().to_string())
-        .unwrap_or_else(|| "keyide".to_string());
+        .unwrap_or_else(|| content.default_project_name.to_string());
     let root = project
         .and_then(|project| project.root())
         .map(Path::to_path_buf);
@@ -189,7 +212,7 @@ fn left_item(
     });
     let label = branch.unwrap_or_else(|| project_name.clone());
     let icon = Icon::default()
-        .data(&theme::icons::icon(cx, "vcs"))
+        .data(&current_icon(cx, "vcs"))
         .size(px(16.))
         .text_color(fg);
     div()
@@ -212,7 +235,7 @@ fn left_item(
         .into_any_element()
 }
 
-fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla, cx: &App) -> AnyElement {
+fn breadcrumb(segments: Vec<String>, fg: Hsla, cx: &App) -> AnyElement {
     let aria = segments.join(" > ");
     let mut row = div()
         .id("status-bar-left")
@@ -231,7 +254,7 @@ fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla, cx: &App) -> AnyElement
         if index < last {
             row = row.child(
                 Icon::default()
-                    .data(&theme::icons::icon(cx, "chevronRight"))
+                    .data(&current_icon(cx, "chevronRight"))
                     .size(px(16.))
                     .text_color(fg),
             );
@@ -240,28 +263,37 @@ fn breadcrumb(segments: Vec<String>, fg: gpui_kit::Hsla, cx: &App) -> AnyElement
     row.into_any_element()
 }
 
-fn right_item(cx: &App, session: Option<&WorkspaceSession>) -> AnyElement {
-    let fg = theme::title_bar(cx).icon;
-    let cargo = cargo_check(cx, fg);
-    if let Some(tasks) = task_area(cx, fg, session) {
-        div()
+fn right_item(cx: &App, session: Option<&WorkspaceSession>, fg: Hsla) -> AnyElement {
+    let content = current_status_bar_content(cx);
+    let mut product_items: Vec<AnyElement> = content
+        .product_items
+        .iter()
+        .map(|item| product_item(cx, fg, item))
+        .collect();
+    let tasks = task_area(cx, fg, session);
+    match (tasks, product_items.len()) {
+        (None, 0) => div().into_any_element(),
+        (None, 1) => product_items.remove(0),
+        (Some(tasks), 0) => tasks,
+        (Some(tasks), _) => div()
             .flex()
             .items_center()
             .gap(px(8.))
             .child(tasks)
-            .child(cargo)
-            .into_any_element()
-    } else {
-        cargo
+            .children(product_items)
+            .into_any_element(),
+        (None, _) => div()
+            .flex()
+            .items_center()
+            .children(product_items)
+            .into_any_element(),
     }
 }
 
-fn cargo_check(cx: &App, fg: gpui_kit::Hsla) -> AnyElement {
-    let _ = cx;
-    let text = SharedString::from("Cargo Check");
-    div()
-        .id("status-bar-cargo-check")
-        .aria_label("Cargo Check")
+fn product_item(cx: &App, fg: Hsla, item: &StatusBarProductItem) -> AnyElement {
+    let mut row = div()
+        .id(SharedString::from(item.id))
+        .aria_label(SharedString::from(item.aria_label))
         .test_support()
         .h_full()
         .pr(px(12.))
@@ -275,7 +307,7 @@ fn cargo_check(cx: &App, fg: gpui_kit::Hsla) -> AnyElement {
                 .gap(px(4.))
                 .child(
                     Icon::default()
-                        .data(&theme::icons::icon(cx, "settings"))
+                        .data(&current_icon(cx, item.icon))
                         .size(px(16.))
                         .text_color(fg),
                 )
@@ -284,33 +316,30 @@ fn cargo_check(cx: &App, fg: gpui_kit::Hsla) -> AnyElement {
                         .text_size(px(12.))
                         .text_color(fg)
                         .whitespace_nowrap()
-                        .child(text),
+                        .child(SharedString::from(item.text)),
                 ),
-        )
-        // IDEA 最右状态图标（expui/status/success_dark.svg，16px）：多色 SVG 走 img 保留绿底白勾。
-        .child(
+        );
+    if let Some(status_icon) = item.status_icon {
+        row = row.child(
             div()
-                .id("status-bar-status-icon")
+                .id(SharedString::from(item.status_icon_id))
                 .test_support()
                 .size(px(16.))
                 .flex_none()
                 .child(
                     img(Arc::new(Image::from_bytes(
                         ImageFormat::Svg,
-                        theme::icons::icon(cx, "success").to_vec(),
+                        current_icon(cx, status_icon).to_vec(),
                     )))
                     .size_full(),
                 ),
-        )
-        .into_any_element()
+        );
+    }
+    row.into_any_element()
 }
 
 /// 状态栏任务区：显示当前活动任务/阶段/确定进度与取消入口；无活动任务时不占位。
-fn task_area(
-    cx: &App,
-    fg: gpui_kit::Hsla,
-    session: Option<&WorkspaceSession>,
-) -> Option<AnyElement> {
+fn task_area(cx: &App, fg: Hsla, session: Option<&WorkspaceSession>) -> Option<AnyElement> {
     let runtime = session.map(|session| session.task_status.clone())?;
     let runtime = runtime.read(cx);
     let active = runtime.active_tasks();

@@ -58,6 +58,31 @@ pub fn current_ide_theme(cx: &App) -> Option<Arc<IdeTheme>> {
         .map(|state| state.0.clone())
 }
 
+/// 当前标题栏令牌快照（供通用壳层/插件读取；未安装时为 `None`）。
+pub fn current_title_bar(cx: &App) -> Option<TitleBar> {
+    current_ide_theme(cx).map(|theme| theme.active.title_bar.clone())
+}
+
+/// 当前窗口壳层令牌快照（标题栏/状态栏尺寸与底色）。
+pub fn current_chrome(cx: &App) -> Option<Chrome> {
+    current_ide_theme(cx).map(|theme| theme.active.chrome.clone())
+}
+
+/// 当前竖条令牌快照。
+pub fn current_stripe(cx: &App) -> Option<Stripe> {
+    current_ide_theme(cx).map(|theme| theme.active.stripe.clone())
+}
+
+/// 当前设置对话框令牌快照。
+pub fn current_settings(cx: &App) -> Option<Settings> {
+    current_ide_theme(cx).map(|theme| theme.active.settings.clone())
+}
+
+/// 当前语法配色快照。
+pub fn current_syntax(cx: &App) -> Option<Syntax> {
+    current_ide_theme(cx).map(|theme| theme.syntax.clone())
+}
+
 /// 工具窗口竖条（主题里叫 stripe）。每个键的出处写在内置主题的 `_note.` 里。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stripe {
