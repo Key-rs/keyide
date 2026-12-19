@@ -1,230 +1,50 @@
-//! 外观运行时（INF-P1.5b）：主题切换/语法配色/图标主题/i18n 的装配与持久化。
-//!
-//! 启动顺序：插件装载完成后安装 i18n 消息包 → 主题文件/插件主题包 → 图标主题 →
-//! 读取 `appearance.settings` 并应用。所有切换立即刷新所有窗口，并把选择写入应用级设置。
+//! 外观运行时（UIF-7 阶段 3y 起实现迁入 `keyide_ui::design::appearance`；根包保留薄出口、
+//! 产品提供者注入与集成测试）。
+
+pub use keyide_ui::design::appearance::*;
 
 use std::path::Path;
+use std::rc::Rc;
 
 use gpui_kit::App;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::Theme as KitTheme;
 use keyide_platform::Application;
-use keyide_platform::i18n::DEFAULT_LOCALE;
+use keyide_ui::design::appearance::AppearanceHost;
 
-use crate::settings_schema::{
-    AppearanceSettings, load_appearance_settings, save_appearance_settings,
-};
+fn install_host(cx: &mut App) {
+    keyide_ui::design::appearance::install_appearance_host(
+        cx,
+        AppearanceHost {
+            install_i18n: Rc::new(crate::i18n::install),
+            install_theme: Rc::new(|dir, application, cx| {
+                crate::theme::install_with_application(dir, application, cx)
+            }),
+            install_icons: Rc::new(crate::theme::icons::install),
+            available_themes: Rc::new(crate::theme::available),
+            current_theme_name: Rc::new(|cx| crate::theme::theme(cx).name.clone()),
+            activate_theme: Rc::new(crate::theme::activate_theme),
+            set_syntax_theme: Rc::new(crate::theme::set_syntax_theme),
+            available_icon_themes: Rc::new(crate::theme::icons::available),
+            active_icon_theme: Rc::new(crate::theme::icons::active_id),
+            set_icon_theme: Rc::new(crate::theme::icons::set_selection),
+            apply_editor_surface: Rc::new(crate::theme::apply_editor_surface),
+            sync_overlay_offsets: Rc::new(crate::app::sync_overlay_offsets),
+            sync_icons_to_theme_mode: Rc::new(crate::theme::icons::sync_to_theme_mode),
+        },
+    );
+}
 
-/// 启动装配外观：返回所有可报告的降级失败（坏主题文件、无效持久化值等）。
+/// 启动装配外观（安装产品提供者后委托通用外观运行时）。
 pub fn install(application: &Application, themes_dir: &Path, cx: &mut App) -> Vec<String> {
-    crate::i18n::install(application);
-    let mut failures = crate::theme::install_with_application(themes_dir, application, cx);
-    failures.extend(crate::theme::icons::install(application, cx));
-    let settings = match load_appearance_settings(application) {
-        Ok(settings) => settings,
-        Err(error) => {
-            failures.push(format!("读取外观设置失败: {error}"));
-            AppearanceSettings::default()
-        }
-    };
-    failures.extend(apply_settings(application, &settings, cx));
-    failures
+    install_host(cx);
+    keyide_ui::design::appearance::install(application, themes_dir, cx)
 }
 
-/// 应用一组已校验/可能含失效项的外观设置；失效项回退默认并记入失败清单。
-fn apply_settings(
-    application: &Application,
-    settings: &AppearanceSettings,
-    cx: &mut App,
-) -> Vec<String> {
-    let mut failures = Vec::new();
-    let themes = crate::theme::available(cx);
-    let theme_name = match settings.theme.as_deref() {
-        Some(requested) => {
-            if themes.iter().any(|(name, _)| name == requested) {
-                Some(requested.to_string())
-            } else {
-                failures.push(format!("外观设置中的主题不存在: {requested}"));
-                None
-            }
-        }
-        None => Some(crate::theme::theme(cx).name.clone()),
-    };
-    let theme_name = theme_name
-        .or_else(|| themes.first().map(|(name, _)| name.clone()))
-        .unwrap_or_else(|| crate::theme::theme(cx).name.clone());
-    let target_mode = match crate::theme::activate_theme(&theme_name, cx) {
-        Ok(mode) => Some(mode),
-        Err(error) => {
-            failures.push(error);
-            None
-        }
-    };
-    if let Some(mode) = target_mode
-        && cx.theme().mode != mode
-    {
-        KitTheme::change(mode, None, cx);
-    }
-    match settings.syntax_theme.as_deref() {
-        Some(name) => {
-            if let Err(error) = crate::theme::set_syntax_theme(Some(name), cx) {
-                failures.push(error);
-                let _ = crate::theme::set_syntax_theme(None, cx);
-            }
-        }
-        None => {
-            let _ = crate::theme::set_syntax_theme(None, cx);
-        }
-    }
-    if let Err(error) = crate::theme::icons::set_selection(settings.icon_theme.as_deref(), cx) {
-        failures.push(error);
-        let _ = crate::theme::icons::set_selection(None, cx);
-    }
-    let locale = settings
-        .language
-        .clone()
-        .unwrap_or_else(|| DEFAULT_LOCALE.to_string());
-    if application
-        .i18n()
-        .locales()
-        .iter()
-        .any(|available| available == &locale)
-    {
-        application.i18n().set_locale(locale);
-    } else {
-        failures.push(format!("外观设置中的界面语言不存在: {locale}"));
-        application.i18n().set_locale(DEFAULT_LOCALE);
-    }
-    crate::app::sync_overlay_offsets(cx);
-    crate::theme::apply_editor_surface(cx);
-    crate::theme::icons::sync_to_theme_mode(cx);
-    cx.refresh_windows();
-    failures
-}
-
-fn load_settings(application: &Application) -> AppearanceSettings {
-    match load_appearance_settings(application) {
-        Ok(settings) => settings,
-        Err(error) => {
-            crate::debug_log::error(format!("读取外观设置失败，使用默认值: {error}"));
-            AppearanceSettings::default()
-        }
-    }
-}
-
-fn persist_and_apply(
-    application: &Application,
-    settings: AppearanceSettings,
-    cx: &mut App,
-) -> Result<(), String> {
-    save_appearance_settings(application, &settings)
-        .map_err(|error| format!("保存外观设置失败: {error}"))?;
-    let failures = apply_settings(application, &settings, cx);
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(failures.join("；"))
-    }
-}
-
-/// 可选界面主题（名称、明暗模式）。
-pub fn available_themes(cx: &App) -> Vec<(String, gpui_kit::component::ThemeMode)> {
-    crate::theme::available(cx)
-}
-
-/// 可选图标主题（id、显示名、明暗倾向）。
-pub fn available_icon_themes(cx: &App) -> Vec<(String, String, keyide_platform::ThemeKind)> {
-    crate::theme::icons::available(cx)
-}
-
-/// 当前生效图标主题 id。
-pub fn active_icon_theme(cx: &App) -> String {
-    crate::theme::icons::active_id(cx)
-}
-
-/// 可选界面语言（当前已装载 locale 列表）。
-pub fn available_languages(application: &Application) -> Vec<String> {
-    application.i18n().locales()
-}
-
-/// 当前界面语言。
-pub fn current_language(application: &Application) -> String {
-    application.i18n().locale()
-}
-
-/// 当前持久化的主题/语法/图标/语言设置快照（供设置页高亮当前选择）。
-pub fn current_settings(application: &Application) -> AppearanceSettings {
-    load_settings(application)
-}
-
-/// 切换界面主题（IDEA Islands Dark/Light 或插件主题），立即应用并持久化。
-pub fn set_theme(application: &Application, name: &str, cx: &mut App) -> Result<(), String> {
-    if !crate::theme::available(cx)
-        .iter()
-        .any(|(available, _)| available == name)
-    {
-        return Err(format!("找不到主题: {name}"));
-    }
-    let mut settings = load_settings(application);
-    settings.theme = Some(name.to_string());
-    persist_and_apply(application, settings, cx)
-}
-
-/// 切换独立语法配色方案；`None` 跟随界面主题。
-pub fn set_syntax_theme(
-    application: &Application,
-    name: Option<&str>,
-    cx: &mut App,
-) -> Result<(), String> {
-    if let Some(name) = name
-        && !crate::theme::available(cx)
-            .iter()
-            .any(|(available, _)| available == name)
-    {
-        return Err(format!("找不到语法配色方案: {name}"));
-    }
-    let mut settings = load_settings(application);
-    settings.syntax_theme = name.map(str::to_string);
-    persist_and_apply(application, settings, cx)
-}
-
-/// 切换图标主题；`None` 跟随界面明暗，`"dark"`/`"light"`/插件图标主题 id 为显式选择。
-pub fn set_icon_theme(
-    application: &Application,
-    selection: Option<&str>,
-    cx: &mut App,
-) -> Result<(), String> {
-    if let Some(id) = selection
-        && !crate::theme::icons::available(cx)
-            .iter()
-            .any(|(available, _, _)| available == id)
-    {
-        return Err(format!("找不到图标主题: {id}"));
-    }
-    let mut settings = load_settings(application);
-    settings.icon_theme = selection.map(str::to_string);
-    persist_and_apply(application, settings, cx)
-}
-
-/// 切换界面语言；`None` 回到默认 `zh-CN`（内置文案默认语言）。
-pub fn set_language(
-    application: &Application,
-    locale: Option<&str>,
-    cx: &mut App,
-) -> Result<(), String> {
-    let target = locale.unwrap_or(DEFAULT_LOCALE);
-    if !application
-        .i18n()
-        .locales()
-        .iter()
-        .any(|available| available == target)
-    {
-        return Err(format!("找不到界面语言: {target}"));
-    }
-    let mut settings = load_settings(application);
-    settings.language = locale.map(str::to_string);
-    persist_and_apply(application, settings, cx)
-}
+#[cfg(test)]
+use crate::settings_schema::load_appearance_settings;
+#[cfg(test)]
+use gpui_kit::component::ActiveTheme as _;
+#[cfg(test)]
+use keyide_platform::i18n::DEFAULT_LOCALE;
 
 #[cfg(test)]
 mod tests {

@@ -2,6 +2,7 @@
 //!
 //! 不含产品名称、主题 JSON 值或图标资产；产品通过 `UITheme`/`IconDescriptor`/EP 提供数据。
 
+pub mod appearance;
 pub mod color;
 pub mod editor_colors;
 pub mod icons;
