@@ -18,12 +18,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use futures::channel::mpsc;
-use gpui_kit::App;
 
 use crate::bus::{MessageBus, Subscription, Topic};
 use crate::language::WorkspaceSymbol;
 use crate::project_model::{PROJECT_MODEL_CHANGED, ProjectModel, ProjectModelChange};
 use crate::readiness::{ReadinessKind, ReadinessTracker};
+use crate::runtime::Runtime;
 use crate::settings::{SettingKey, SettingScope, SettingsChanged, SettingsService};
 use crate::tasks::{ProgressReporter, ProgressSnapshot, TaskHandle, TaskOutcome, TaskService};
 use crate::vfs::{FileKind, VfsEvent, VfsService};
@@ -348,25 +348,25 @@ impl IndexService {
     }
 
     /// 启动索引：优先读取与当前 schema/工程根匹配的缓存，缺失或失效时后台全量构建。
-    pub fn start(&self, cx: &App) {
+    pub fn start(&self, runtime: &Runtime) {
         let Some(root) = self.inner.root.clone() else {
             return;
         };
-        self.start_full_task(cx, root, true);
+        self.start_full_task(runtime, root, true);
     }
 
     /// 强制后台全量重建（跳过并清理旧缓存）。
-    pub fn rebuild(&self, cx: &App) {
+    pub fn rebuild(&self, runtime: &Runtime) {
         let Some(root) = self.inner.root.clone() else {
             return;
         };
         let _ = self.inner.cache.clear();
-        self.start_full_task(cx, root, false);
+        self.start_full_task(runtime, root, false);
     }
 
     /// 应用待处理的失效变更：全量失效触发重建，否则后台增量同步脏路径。
     /// 返回是否真的启动了任务。
-    pub fn flush(&self, cx: &App) -> bool {
+    pub fn flush(&self, runtime: &Runtime) -> bool {
         let Some(root) = self.inner.root.clone() else {
             return false;
         };
@@ -389,11 +389,11 @@ impl IndexService {
         };
         match pending {
             Some((true, _, _)) => {
-                self.start_full_task(cx, root, false);
+                self.start_full_task(runtime, root, false);
                 true
             }
             Some((false, upserts, removals)) => {
-                self.start_incremental_task(cx, upserts, removals);
+                self.start_incremental_task(runtime, upserts, removals);
                 true
             }
             None => false,
@@ -681,7 +681,7 @@ impl IndexService {
         self.inner.emit_event(event);
     }
 
-    fn start_full_task(&self, cx: &App, root: PathBuf, allow_cache: bool) {
+    fn start_full_task(&self, runtime: &Runtime, root: PathBuf, allow_cache: bool) {
         if self.inner.disposed.get() {
             return;
         }
@@ -720,7 +720,7 @@ impl IndexService {
         };
         let service = self.clone();
         let handle = self.inner.tasks.spawn_with_completion(
-            cx,
+            runtime,
             label,
             move |cancel, task_progress| {
                 let reporter = reporter.clone();
@@ -775,7 +775,12 @@ impl IndexService {
         });
     }
 
-    fn start_incremental_task(&self, cx: &App, upserts: Vec<PathBuf>, removals: Vec<PathBuf>) {
+    fn start_incremental_task(
+        &self,
+        runtime: &Runtime,
+        upserts: Vec<PathBuf>,
+        removals: Vec<PathBuf>,
+    ) {
         if self.inner.disposed.get() {
             return;
         }
@@ -794,7 +799,7 @@ impl IndexService {
         let guard = self.inner.readiness.begin(ReadinessKind::Indexing);
         let service = self.clone();
         let handle = self.inner.tasks.spawn_with_completion(
-            cx,
+            runtime,
             "同步工程索引",
             move |cancel, task_progress| {
                 let reporter = reporter.clone();

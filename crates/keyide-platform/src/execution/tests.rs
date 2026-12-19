@@ -8,6 +8,7 @@ use gpui_kit::TestAppContext;
 
 use super::*;
 use crate::tasks::{CancelToken, TaskError, TaskService};
+use crate::test_support::gpui_runtime as test_rt;
 
 fn shell_config(script: &str) -> ProcessConfig {
     #[cfg(windows)]
@@ -158,7 +159,10 @@ fn process_service_streams_lines_env_cwd_and_exit_code(cx: &mut TestAppContext) 
         .with_working_directory(temp.clone());
     let (handle, events) = cx.update(|cx| {
         let launch = ProcessService::new()
-            .spawn(cx.background_executor(), &config)
+            .spawn(
+                &test_rt::dedicated_runtime(cx.background_executor()),
+                &config,
+            )
             .expect("启动进程");
         (launch.handle, launch.events)
     });
@@ -223,7 +227,10 @@ fn process_service_raw_pipes_round_trip_for_protocol_adapters(cx: &mut TestAppCo
         .with_line_events(false);
     let (handle, stdout, stderr) = cx.update(|cx| {
         let mut launch = ProcessService::new()
-            .spawn(cx.background_executor(), &config)
+            .spawn(
+                &test_rt::dedicated_runtime(cx.background_executor()),
+                &config,
+            )
             .expect("启动原始管道进程");
         let mut stdin = launch.io.stdin.take().expect("stdin 管道");
         stdin.write_all(b"raw-hello\n").expect("写入 raw stdin");
@@ -261,7 +268,10 @@ fn process_service_raw_pipes_round_trip_for_protocol_adapters(cx: &mut TestAppCo
 fn process_service_stop_kill_and_timeout_report_exit_reasons(cx: &mut TestAppContext) {
     let stopped_handle = cx.update(|cx| {
         ProcessService::new()
-            .spawn(cx.background_executor(), &long_running_config())
+            .spawn(
+                &test_rt::dedicated_runtime(cx.background_executor()),
+                &long_running_config(),
+            )
             .expect("启动长进程")
             .handle
     });
@@ -277,7 +287,10 @@ fn process_service_stop_kill_and_timeout_report_exit_reasons(cx: &mut TestAppCon
 
     let killed_handle = cx.update(|cx| {
         ProcessService::new()
-            .spawn(cx.background_executor(), &long_running_config())
+            .spawn(
+                &test_rt::dedicated_runtime(cx.background_executor()),
+                &long_running_config(),
+            )
             .expect("启动长进程")
             .handle
     });
@@ -294,7 +307,10 @@ fn process_service_stop_kill_and_timeout_report_exit_reasons(cx: &mut TestAppCon
     let timeout_config = long_running_config().with_timeout(Duration::from_millis(50));
     let timeout_handle = cx.update(|cx| {
         ProcessService::new()
-            .spawn(cx.background_executor(), &timeout_config)
+            .spawn(
+                &test_rt::dedicated_runtime(cx.background_executor()),
+                &timeout_config,
+            )
             .expect("启动超时进程")
             .handle
     });
@@ -311,7 +327,11 @@ fn process_service_cancel_token_terminates_running_process(cx: &mut TestAppConte
     let cancel = CancelToken::new();
     let (handle, events) = cx.update(|cx| {
         let launch = ProcessService::new()
-            .spawn_with_cancel(cx.background_executor(), &long_running_config(), &cancel)
+            .spawn_with_cancel(
+                &test_rt::dedicated_runtime(cx.background_executor()),
+                &long_running_config(),
+                &cancel,
+            )
             .expect("启动可取消进程");
         (launch.handle, launch.events)
     });
@@ -340,7 +360,7 @@ fn process_service_cancel_token_terminates_running_process(cx: &mut TestAppConte
     let result = cx.update(|cx| {
         ProcessService::new()
             .spawn_with_cancel(
-                cx.background_executor(),
+                &test_rt::dedicated_runtime(cx.background_executor()),
                 &long_running_config(),
                 &pre_cancelled,
             )
@@ -414,7 +434,10 @@ fn process_service_streams_large_output_in_order_before_exit(cx: &mut TestAppCon
     let script = "i=1; while [ $i -le 200 ]; do echo line-$i; i=$((i+1)); done";
     let (handle, events) = cx.update(|cx| {
         let launch = ProcessService::new()
-            .spawn(cx.background_executor(), &shell_config(script))
+            .spawn(
+                &test_rt::dedicated_runtime(cx.background_executor()),
+                &shell_config(script),
+            )
             .expect("启动大输出进程");
         (launch.handle, launch.events)
     });
@@ -451,7 +474,10 @@ fn process_service_streams_large_output_in_order_before_exit(cx: &mut TestAppCon
 fn dropping_process_handle_terminates_running_process(cx: &mut TestAppContext) {
     let handle = cx.update(|cx| {
         ProcessService::new()
-            .spawn(cx.background_executor(), &long_running_config())
+            .spawn(
+                &test_rt::dedicated_runtime(cx.background_executor()),
+                &long_running_config(),
+            )
             .expect("启动长进程")
             .handle
     });
@@ -469,17 +495,25 @@ fn process_service_integrates_with_task_service_cancel_token(cx: &mut TestAppCon
     let service = TaskService::new();
     let handle = cx.update(|cx| {
         let executor = cx.background_executor().clone();
-        service.spawn(cx, "长进程任务", move |cancel, _progress| {
-            let executor = executor.clone();
-            async move {
-                let _process = ProcessService::new()
-                    .spawn_with_cancel(&executor, &long_running_config(), &cancel)
-                    .map_err(|error| TaskError::Failed(error.to_string()))?;
-                cancel.cancel();
-                cancel.wait().await;
-                Err::<(), TaskError>(TaskError::Cancelled)
-            }
-        })
+        service.spawn(
+            &test_rt::runtime(cx),
+            "长进程任务",
+            move |cancel, _progress| {
+                let executor = executor.clone();
+                async move {
+                    let _process = ProcessService::new()
+                        .spawn_with_cancel(
+                            &test_rt::dedicated_runtime(&executor),
+                            &long_running_config(),
+                            &cancel,
+                        )
+                        .map_err(|error| TaskError::Failed(error.to_string()))?;
+                    cancel.cancel();
+                    cancel.wait().await;
+                    Err::<(), TaskError>(TaskError::Cancelled)
+                }
+            },
+        )
     });
     cx.run_until_parked();
     assert_eq!(handle.outcome(), Some(crate::tasks::TaskOutcome::Cancelled));
@@ -493,7 +527,7 @@ fn spawning_a_missing_program_reports_which_program_failed(cx: &mut gpui_kit::Te
         "缺失程序",
         "keyide-definitely-missing-run-program",
     );
-    match spawn_process(&executor, &config) {
+    match spawn_process(&test_rt::dedicated_runtime(&executor), &config) {
         Err(ProcessError::NotFound { program }) => {
             assert_eq!(program, "keyide-definitely-missing-run-program");
         }

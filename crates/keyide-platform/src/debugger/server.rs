@@ -1,29 +1,28 @@
-//! DAP 适配器进程：统一走 ProcessService 启动/等待/终止，协议 stdio 走 GPUI dedicated 任务。
+//! DAP 适配器进程：统一走 ProcessService 启动/等待/终止，协议 stdio 走注入运行时的 dedicated 任务。
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use gpui_kit::{BackgroundExecutor, Task};
-use serde_json::Value;
-
 use super::client::{DapClient, DebugEventStream};
 use super::types::{DebugAdapterConfig, DebugError};
 use crate::execution::{ProcessConfig, ProcessHandle, ProcessService, ProcessStdio};
 use crate::json_transport::{read_message, write_message};
+use crate::runtime::{Runtime, RuntimeTask};
+use serde_json::Value;
 
 pub struct DapServer {
     process: Option<ProcessHandle>,
     client: DapClient,
-    _writer: Task<()>,
-    _reader: Task<()>,
-    _stderr: Task<()>,
+    _writer: RuntimeTask,
+    _reader: RuntimeTask,
+    _stderr: RuntimeTask,
 }
 
 impl DapServer {
     pub fn spawn(
-        executor: &BackgroundExecutor,
+        executor: &Runtime,
         config: &DebugAdapterConfig,
         root: Option<PathBuf>,
     ) -> Result<(Self, DapClient, DebugEventStream), DebugError> {
@@ -66,7 +65,7 @@ impl DapServer {
         let (client, events) = DapClient::new(outgoing_tx);
 
         let writer_client = client.clone();
-        let writer = spawn_dedicated(executor, move || async move {
+        let writer = executor.spawn_dedicated(move || async move {
             let mut stdin = stdin;
             while let Ok(message) = outgoing_rx.recv() {
                 if write_message(&mut stdin, &message).is_err() {
@@ -76,7 +75,7 @@ impl DapServer {
             }
         });
         let reader_client = client.clone();
-        let reader = spawn_dedicated(executor, move || async move {
+        let reader = executor.spawn_dedicated(move || async move {
             let mut reader = BufReader::new(stdout);
             loop {
                 match read_message(&mut reader) {
@@ -92,7 +91,7 @@ impl DapServer {
                 }
             }
         });
-        let stderr_reader = spawn_dedicated(executor, move || async move {
+        let stderr_reader = executor.spawn_dedicated(move || async move {
             let reader = BufReader::new(stderr);
             for line in reader.lines() {
                 match line {
@@ -131,15 +130,4 @@ impl Drop for DapServer {
     fn drop(&mut self) {
         self.kill();
     }
-}
-
-fn spawn_dedicated<F, Fut>(executor: &BackgroundExecutor, make: F) -> Task<Fut::Output>
-where
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future + 'static,
-    Fut::Output: Send + Sync + 'static,
-{
-    executor
-        .scheduler_executor()
-        .spawn_dedicated(move |_| make())
 }

@@ -1,8 +1,8 @@
-//! 平台后台任务：GPUI 执行器之上的 TaskService（作用域分组 / 取消 / 优先级 / 并发 / 进度 / 结果）。
+//! 平台后台任务：经中性 `Runtime` 调度的 TaskService（作用域分组 / 取消 / 优先级 / 并发 / 进度 / 结果）。
 //!
-//! 所有权约定：前台持有 Entity/状态；后台只拿 `Send` 数据/快照并返回数据。`spawn` 用
-//! `App::background_spawn` 跑工作，再用前台任务把结果写回任务表和 `TaskHandle`；
-//! 取消是协作式的（`CancelToken` + drop `Task` + 取消唤醒）。
+//! 所有权约定：前台持有状态；后台只拿 `Send` 数据/快照并返回数据。`spawn` 经
+//! `Runtime` 在后台执行工作，再用前台任务把结果写回任务表和 `TaskHandle`；
+//! 取消是协作式的（`CancelToken` + drop 运行时任务 + 取消唤醒）。
 
 mod cancel;
 mod progress;
@@ -18,9 +18,10 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt as _;
-use futures::channel::mpsc;
+use futures::channel::{mpsc, oneshot};
 use futures::future::FutureExt as _;
-use gpui_kit::{App, AppContext as _, Task};
+
+use crate::runtime::{Runtime, RuntimeContext, RuntimeTask};
 
 /// 任务优先级：进入分组队列时高优先级先启动；同优先级按提交顺序。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -229,7 +230,7 @@ struct QueuedJob {
     task_id: TaskId,
     priority: TaskPriority,
     sequence: u64,
-    start: Box<dyn FnOnce(&App)>,
+    start: Box<dyn FnOnce()>,
     cancel_unstarted: Option<Box<dyn FnOnce()>>,
 }
 
@@ -260,7 +261,7 @@ struct TaskServiceInner {
     records: RefCell<HashMap<TaskId, TaskRecord>>,
     tokens: RefCell<HashMap<TaskId, CancelToken>>,
     groups: RefCell<HashMap<TaskGroupId, GroupState>>,
-    completions: RefCell<HashMap<TaskId, Task<()>>>,
+    completions: RefCell<HashMap<TaskId, RuntimeTask>>,
     subscribers: RefCell<Vec<TaskSubscriberEntry>>,
     event_streams: RefCell<Vec<mpsc::UnboundedSender<TaskEvent>>>,
     progress_throttle: Cell<Duration>,
@@ -465,7 +466,6 @@ impl TaskServiceInner {
         status: TaskStatus,
         outcome: TaskOutcome,
         progress: ProgressSnapshot,
-        app: &App,
     ) {
         self.tokens.borrow_mut().remove(&id);
         let (label, group, cleanup) = match self.records.borrow().get(&id) {
@@ -525,7 +525,7 @@ impl TaskServiceInner {
             );
             self.emit_event(event);
         }
-        self.pump_group(group_id, app);
+        self.pump_group(group_id);
     }
 
     fn apply_cleanup(&self, id: TaskId, group: Option<TaskGroupId>, cleanup: &TaskCleanupPolicy) {
@@ -558,7 +558,7 @@ impl TaskServiceInner {
         }
     }
 
-    fn pump_group(&self, group_id: TaskGroupId, app: &App) {
+    fn pump_group(&self, group_id: TaskGroupId) {
         loop {
             let next_job = {
                 let mut groups = self.groups.borrow_mut();
@@ -586,7 +586,7 @@ impl TaskServiceInner {
                     if let Some(cancel) = job.cancel_unstarted.take() {
                         cancel();
                     }
-                    self.finish_cancel_queued_record(job.task_id, app);
+                    self.finish_cancel_queued_record(job.task_id);
                     continue;
                 }
                 let mut groups = self.groups.borrow_mut();
@@ -597,11 +597,11 @@ impl TaskServiceInner {
                 job.cancel_unstarted.take();
                 job.start
             };
-            next_job(app);
+            next_job();
         }
     }
 
-    fn finish_cancel_queued_record(&self, id: TaskId, _app: &App) {
+    fn finish_cancel_queued_record(&self, id: TaskId) {
         self.tokens.borrow_mut().remove(&id);
         let (label, group, cleanup, already_finished) = match self.records.borrow().get(&id) {
             Some(record) => (
@@ -769,7 +769,8 @@ impl TaskServiceInner {
     }
 }
 
-/// 平台任务服务。句柄可克隆（内部共享主线程状态）；`spawn` 需要 GPUI `App`。
+/// 平台任务服务。句柄可克隆（内部共享主线程状态）；`spawn` 传入中性 `Runtime`，
+/// 前台完成回调经 [`RuntimeContext`] 取宿主上下文。
 #[derive(Clone)]
 pub struct TaskService {
     inner: Rc<TaskServiceInner>,
@@ -855,19 +856,24 @@ impl TaskService {
     /// 提交一个后台任务。`work` 在前台被调用以创建 `Send` future，再交给后台执行器。
     ///
     /// `TaskHandle` 被 drop 时取消任务（协作式 + 唤醒取消等待）并把未完成记录标为 `Cancelled`。
-    pub fn spawn<T, F, Fut>(&self, cx: &App, label: impl Into<String>, work: F) -> TaskHandle<T>
+    pub fn spawn<T, F, Fut>(
+        &self,
+        runtime: &Runtime,
+        label: impl Into<String>,
+        work: F,
+    ) -> TaskHandle<T>
     where
         T: Send + 'static,
         F: FnOnce(CancelToken, ProgressReporter) -> Fut,
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
     {
-        self.spawn_with_completion(cx, label, work, |_, _, _| {})
+        self.spawn_with_completion(runtime, label, work, |_, _, _| {})
     }
 
     /// 带显式优先级提交任务（覆盖分组默认优先级）。
     pub fn spawn_with_priority<T, F, Fut>(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         label: impl Into<String>,
         priority: TaskPriority,
         work: F,
@@ -878,7 +884,7 @@ impl TaskService {
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
     {
         self.spawn_internal(
-            cx,
+            runtime,
             label.into(),
             self.default_group,
             Some(priority),
@@ -890,10 +896,10 @@ impl TaskService {
     /// 同 [`TaskService::spawn`]，但完成时在前台调用 `on_complete`。
     ///
     /// 回调在结果槽取出前执行，`result` 为 `Some(&T)` 当且仅当任务成功；`outcome` 给出终态。
-    /// 回调可用来更新实体、释放工程 `ReadinessGuard` 等（运行在 GPUI 主线程）。
+    /// 回调运行在运行时前台线程，经 [`RuntimeContext`] 可向下转型取得宿主上下文。
     pub fn spawn_with_completion<T, F, Fut, C>(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         label: impl Into<String>,
         work: F,
         on_complete: C,
@@ -902,10 +908,10 @@ impl TaskService {
         T: Send + 'static,
         F: FnOnce(CancelToken, ProgressReporter) -> Fut,
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
-        C: FnOnce(&mut App, Option<&T>, &TaskOutcome) + 'static,
+        C: FnOnce(&mut RuntimeContext<'_>, Option<&T>, &TaskOutcome) + 'static,
     {
         self.spawn_internal(
-            cx,
+            runtime,
             label.into(),
             self.default_group,
             None,
@@ -917,7 +923,7 @@ impl TaskService {
     /// 带优先级与完成回调的提交入口。
     pub fn spawn_with_completion_and_priority<T, F, Fut, C>(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         label: impl Into<String>,
         priority: TaskPriority,
         work: F,
@@ -927,10 +933,10 @@ impl TaskService {
         T: Send + 'static,
         F: FnOnce(CancelToken, ProgressReporter) -> Fut,
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
-        C: FnOnce(&mut App, Option<&T>, &TaskOutcome) + 'static,
+        C: FnOnce(&mut RuntimeContext<'_>, Option<&T>, &TaskOutcome) + 'static,
     {
         self.spawn_internal(
-            cx,
+            runtime,
             label.into(),
             self.default_group,
             Some(priority),
@@ -941,7 +947,7 @@ impl TaskService {
 
     fn spawn_internal<T, F, Fut, C>(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         label: String,
         group: Option<TaskGroupId>,
         priority_override: Option<TaskPriority>,
@@ -952,7 +958,7 @@ impl TaskService {
         T: Send + 'static,
         F: FnOnce(CancelToken, ProgressReporter) -> Fut,
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
-        C: FnOnce(&mut App, Option<&T>, &TaskOutcome) + 'static,
+        C: FnOnce(&mut RuntimeContext<'_>, Option<&T>, &TaskOutcome) + 'static,
     {
         let cancel = CancelToken::new();
         let progress = ProgressReporter::new();
@@ -1036,7 +1042,8 @@ impl TaskService {
         let progress_for_start = progress.clone();
         let result_for_start = Rc::clone(&result);
         let shared_for_start = Rc::clone(&shared);
-        let start: Box<dyn FnOnce(&App)> = Box::new(move |app: &App| {
+        let runtime_for_start = runtime.clone();
+        let start: Box<dyn FnOnce()> = Box::new(move || {
             let inner = inner_for_start;
             if cancel_for_start.is_cancelled() {
                 if result_for_start.borrow().is_none() {
@@ -1048,23 +1055,31 @@ impl TaskService {
                 return;
             }
             inner.transition_running(id);
-            let background = app.background_spawn(future);
+            let (result_tx, result_rx) = oneshot::channel();
+            let background_task = runtime_for_start.spawn_background(async move {
+                let result = future.await;
+                let _ = result_tx.send(result);
+            });
             let mut updates = progress_for_start.subscribe();
             let cancel = cancel_for_start.clone();
             let progress = progress_for_start.clone();
             let result_slot = result_for_start;
             let shared = shared_for_start;
             let inner_for_completion = Rc::clone(&inner);
-            let async_app = app.to_async();
+            let completion_runtime = runtime_for_start.clone();
             let throttle = inner.progress_throttle();
-            let completion = app.foreground_executor().spawn(async move {
-                let mut background = Box::pin(background);
+            let completion = runtime_for_start.spawn_foreground(async move {
+                let _background_task = background_task;
+                let mut result_rx = Box::pin(result_rx).fuse();
                 let mut cancel_wait = Box::pin(cancel.wait());
                 let mut last_progress_at: Option<Instant> = None;
                 let mut last_emitted_progress: Option<ProgressSnapshot> = None;
                 let result = loop {
                     futures::select! {
-                        result = background.as_mut().fuse() => break result,
+                        result = result_rx => break match result {
+                            Ok(result) => result,
+                            Err(_) => Err(TaskError::Cancelled),
+                        },
                         _ = cancel_wait.as_mut().fuse() => break Err(TaskError::Cancelled),
                         update = updates.next().fuse() => {
                             if let Some(snapshot) = update {
@@ -1113,21 +1128,27 @@ impl TaskService {
                 if shared.outcome.borrow().is_none() {
                     *shared.outcome.borrow_mut() = Some(outcome.clone());
                 }
-                async_app.update(|app| {
+                let mut stored_result = Some(stored_result);
+                let mut on_complete = Some(on_complete);
+                completion_runtime.with_foreground_context(&mut |ctx| {
                     inner_for_completion.finish_running_task(
                         id,
                         status.clone(),
                         outcome.clone(),
                         final_progress.clone(),
-                        app,
                     );
                     if shared.dropped.get() {
                         if result_slot.borrow().is_none() {
-                            *result_slot.borrow_mut() = Some(stored_result);
+                            *result_slot.borrow_mut() = stored_result.take();
                         }
                     } else {
-                        on_complete(app, stored_result.as_ref().ok(), &outcome);
-                        *result_slot.borrow_mut() = Some(stored_result);
+                        let result_ref = stored_result
+                            .as_ref()
+                            .and_then(|result| result.as_ref().ok());
+                        if let Some(callback) = on_complete.take() {
+                            callback(ctx, result_ref, &outcome);
+                        }
+                        *result_slot.borrow_mut() = stored_result.take();
                     }
                     inner_for_completion.completions.borrow_mut().remove(&id);
                 });
@@ -1171,15 +1192,15 @@ impl TaskService {
                     }
                 }
                 if let Some(start) = immediate {
-                    start(cx);
+                    start();
                 } else if needs_pump {
-                    self.inner.pump_group(group_id, cx);
+                    self.inner.pump_group(group_id);
                 }
             }
             None => {
                 // 无分组任务直接启动（cancel_unstarted 丢弃即可）。
                 drop(cancel_unstarted);
-                start(cx);
+                start();
             }
         }
         handle
@@ -1317,13 +1338,18 @@ impl TaskGroup {
             .is_some_and(|group| group.disposed)
     }
 
-    pub fn spawn<T, F, Fut>(&self, cx: &App, label: impl Into<String>, work: F) -> TaskHandle<T>
+    pub fn spawn<T, F, Fut>(
+        &self,
+        runtime: &Runtime,
+        label: impl Into<String>,
+        work: F,
+    ) -> TaskHandle<T>
     where
         T: Send + 'static,
         F: FnOnce(CancelToken, ProgressReporter) -> Fut,
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
     {
-        self.spawn_with_completion(cx, label, work, |_, _, _| {})
+        self.spawn_with_completion(runtime, label, work, |_, _, _| {})
     }
 
     fn service_for_spawn(&self) -> TaskService {
@@ -1335,7 +1361,7 @@ impl TaskGroup {
 
     pub fn spawn_with_completion<T, F, Fut, C>(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         label: impl Into<String>,
         work: F,
         on_complete: C,
@@ -1344,10 +1370,10 @@ impl TaskGroup {
         T: Send + 'static,
         F: FnOnce(CancelToken, ProgressReporter) -> Fut,
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
-        C: FnOnce(&mut App, Option<&T>, &TaskOutcome) + 'static,
+        C: FnOnce(&mut RuntimeContext<'_>, Option<&T>, &TaskOutcome) + 'static,
     {
         self.service_for_spawn().spawn_internal(
-            cx,
+            runtime,
             label.into(),
             Some(self.id),
             None,
@@ -1358,7 +1384,7 @@ impl TaskGroup {
 
     pub fn spawn_with_priority<T, F, Fut>(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         label: impl Into<String>,
         priority: TaskPriority,
         work: F,
@@ -1369,7 +1395,7 @@ impl TaskGroup {
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
     {
         self.service_for_spawn().spawn_internal(
-            cx,
+            runtime,
             label.into(),
             Some(self.id),
             Some(priority),
@@ -1380,7 +1406,7 @@ impl TaskGroup {
 
     pub fn spawn_with_completion_and_priority<T, F, Fut, C>(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         label: impl Into<String>,
         priority: TaskPriority,
         work: F,
@@ -1390,10 +1416,10 @@ impl TaskGroup {
         T: Send + 'static,
         F: FnOnce(CancelToken, ProgressReporter) -> Fut,
         Fut: Future<Output = Result<T, TaskError>> + Send + 'static,
-        C: FnOnce(&mut App, Option<&T>, &TaskOutcome) + 'static,
+        C: FnOnce(&mut RuntimeContext<'_>, Option<&T>, &TaskOutcome) + 'static,
     {
         self.service_for_spawn().spawn_internal(
-            cx,
+            runtime,
             label.into(),
             Some(self.id),
             Some(priority),
@@ -1604,19 +1630,24 @@ impl TaskServiceInner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::gpui_runtime as test_rt;
     use gpui_kit::TestAppContext;
 
     #[gpui_kit::test]
     fn a_background_task_completes_and_exposes_its_result(cx: &mut TestAppContext) {
         let (service, handle) = cx.update(|cx| {
             let service = TaskService::new();
-            let handle = service.spawn(cx, "demo", |cancel, progress| async move {
-                progress.set_stage("计算");
-                progress.set_progress(1, Some(2));
-                cancel.check()?;
-                progress.set_progress(2, Some(2));
-                Ok::<u32, TaskError>(42)
-            });
+            let handle = service.spawn(
+                &test_rt::runtime(cx),
+                "demo",
+                |cancel, progress| async move {
+                    progress.set_stage("计算");
+                    progress.set_progress(1, Some(2));
+                    cancel.check()?;
+                    progress.set_progress(2, Some(2));
+                    Ok::<u32, TaskError>(42)
+                },
+            );
             (service, handle)
         });
         assert!(!handle.is_finished());
@@ -1637,7 +1668,7 @@ mod tests {
     fn cancelling_before_the_task_runs_marks_it_cancelled(cx: &mut TestAppContext) {
         let handle = cx.update(|cx| {
             let service = TaskService::new();
-            let handle = service.spawn(cx, "cancel", |cancel, _| async move {
+            let handle = service.spawn(&test_rt::runtime(cx), "cancel", |cancel, _| async move {
                 cancel.check()?;
                 Ok::<u32, TaskError>(1)
             });
@@ -1653,11 +1684,9 @@ mod tests {
     fn dropping_the_handle_cancels_an_unfinished_task(cx: &mut TestAppContext) {
         let (service, id) = cx.update(|cx| {
             let service = TaskService::new();
-            let handle = service.spawn(
-                cx,
-                "drop",
-                |_cancel, _| async move { Ok::<u32, TaskError>(9) },
-            );
+            let handle = service.spawn(&test_rt::runtime(cx), "drop", |_cancel, _| async move {
+                Ok::<u32, TaskError>(9)
+            });
             let id = handle.id();
             drop(handle);
             (service, id)
@@ -1674,7 +1703,7 @@ mod tests {
     fn a_failed_task_keeps_its_error_message(cx: &mut TestAppContext) {
         let (service, handle) = cx.update(|cx| {
             let service = TaskService::new();
-            let handle = service.spawn(cx, "fail", |_, _| async move {
+            let handle = service.spawn(&test_rt::runtime(cx), "fail", |_, _| async move {
                 Err::<u32, TaskError>(TaskError::Failed("磁盘不可读".to_string()))
             });
             (service, handle)
@@ -1705,7 +1734,7 @@ mod tests {
         let handle = cx.update(|cx| {
             let service = TaskService::new();
             service.spawn_with_completion(
-                cx,
+                &test_rt::runtime(cx),
                 "callback",
                 |_, _| async { Ok::<u32, TaskError>(42) },
                 move |_app, result, outcome| {
@@ -1726,8 +1755,12 @@ mod tests {
     fn tasks_lists_records_in_id_order(cx: &mut TestAppContext) {
         let (service, first, second) = cx.update(|cx| {
             let service = TaskService::new();
-            let first = service.spawn(cx, "first", |_, _| async { Ok::<u32, TaskError>(1) });
-            let second = service.spawn(cx, "second", |_, _| async { Ok::<u32, TaskError>(2) });
+            let first = service.spawn(&test_rt::runtime(cx), "first", |_, _| async {
+                Ok::<u32, TaskError>(1)
+            });
+            let second = service.spawn(&test_rt::runtime(cx), "second", |_, _| async {
+                Ok::<u32, TaskError>(2)
+            });
             (service, first, second)
         });
         cx.run_until_parked();
@@ -1761,7 +1794,7 @@ mod tests {
                 }
             };
             let low = group.spawn_with_priority(
-                cx,
+                &test_rt::runtime(cx),
                 "low",
                 TaskPriority::Low,
                 make_work(
@@ -1772,7 +1805,7 @@ mod tests {
                 ),
             );
             let high = group.spawn_with_priority(
-                cx,
+                &test_rt::runtime(cx),
                 "high",
                 TaskPriority::High,
                 make_work(
@@ -1783,7 +1816,7 @@ mod tests {
                 ),
             );
             let normal = group.spawn_with_priority(
-                cx,
+                &test_rt::runtime(cx),
                 "normal",
                 TaskPriority::Normal,
                 make_work(
@@ -1832,14 +1865,16 @@ mod tests {
             (parent, child)
         });
         let (parent_handle, child_handle) = cx.update(|cx| {
-            let parent_handle = parent.spawn(cx, "父任务", |cancel, _| async move {
-                cancel.wait().await;
-                Err::<(), TaskError>(TaskError::Cancelled)
-            });
-            let child_handle = child.spawn(cx, "子任务", |cancel, _| async move {
-                cancel.wait().await;
-                Err::<(), TaskError>(TaskError::Cancelled)
-            });
+            let parent_handle =
+                parent.spawn(&test_rt::runtime(cx), "父任务", |cancel, _| async move {
+                    cancel.wait().await;
+                    Err::<(), TaskError>(TaskError::Cancelled)
+                });
+            let child_handle =
+                child.spawn(&test_rt::runtime(cx), "子任务", |cancel, _| async move {
+                    cancel.wait().await;
+                    Err::<(), TaskError>(TaskError::Cancelled)
+                });
             (parent_handle, child_handle)
         });
         cx.run_until_parked();
@@ -1852,8 +1887,11 @@ mod tests {
 
         assert_eq!(child.dispose(), 0);
         assert!(child.is_disposed());
-        let late =
-            cx.update(|cx| child.spawn(cx, "迟到", |_, _| async { Ok::<(), TaskError>(()) }));
+        let late = cx.update(|cx| {
+            child.spawn(&test_rt::runtime(cx), "迟到", |_, _| async {
+                Ok::<(), TaskError>(())
+            })
+        });
         assert_eq!(late.outcome(), Some(TaskOutcome::Cancelled));
         assert_eq!(late.take_result(), Some(Err(TaskError::Cancelled)));
     }
@@ -1876,16 +1914,24 @@ mod tests {
             );
             (service, retain, remove, keep_last)
         });
-        let retain_handle =
-            cx.update(|cx| retain.spawn(cx, "r", |_, _| async { Ok::<u32, TaskError>(1) }));
-        let remove_handle =
-            cx.update(|cx| remove.spawn(cx, "rm", |_, _| async { Ok::<u32, TaskError>(2) }));
+        let retain_handle = cx.update(|cx| {
+            retain.spawn(&test_rt::runtime(cx), "r", |_, _| async {
+                Ok::<u32, TaskError>(1)
+            })
+        });
+        let remove_handle = cx.update(|cx| {
+            remove.spawn(&test_rt::runtime(cx), "rm", |_, _| async {
+                Ok::<u32, TaskError>(2)
+            })
+        });
         let keep_handles: Vec<_> = cx.update(|cx| {
             (0..3)
                 .map(|index| {
-                    keep_last.spawn(cx, format!("k{index}"), move |_, _| async move {
-                        Ok::<u32, TaskError>(index)
-                    })
+                    keep_last.spawn(
+                        &test_rt::runtime(cx),
+                        format!("k{index}"),
+                        move |_, _| async move { Ok::<u32, TaskError>(index) },
+                    )
                 })
                 .collect()
         });
@@ -1929,12 +1975,12 @@ mod tests {
         let _subscription =
             scoped.subscribe(move |event| seen.borrow_mut().push(event.label.clone()));
         let scoped_handle = cx.update(|cx| {
-            scoped.spawn(cx, "工程 A 任务", |_, _| async {
+            scoped.spawn(&test_rt::runtime(cx), "工程 A 任务", |_, _| async {
                 Ok::<u32, TaskError>(1)
             })
         });
         let other_handle = cx.update(|cx| {
-            other.spawn(cx, "工程 B 任务", |_, _| async {
+            other.spawn(&test_rt::runtime(cx), "工程 B 任务", |_, _| async {
                 Ok::<u32, TaskError>(2)
             })
         });
@@ -1961,13 +2007,17 @@ mod tests {
             let seen = Rc::clone(&seen);
             let _subscription =
                 service.subscribe(move |event| seen.borrow_mut().push(event.clone()));
-            let handle = service.spawn(cx, "进度任务", |_, progress| async move {
-                progress.set_stage("阶段一");
-                progress.set_progress(1, Some(3));
-                progress.set_message("处理中");
-                progress.set_progress(3, Some(3));
-                Ok::<u32, TaskError>(7)
-            });
+            let handle = service.spawn(
+                &test_rt::runtime(cx),
+                "进度任务",
+                |_, progress| async move {
+                    progress.set_stage("阶段一");
+                    progress.set_progress(1, Some(3));
+                    progress.set_message("处理中");
+                    progress.set_progress(3, Some(3));
+                    Ok::<u32, TaskError>(7)
+                },
+            );
             // 订阅句柄需跟随 service 存活；保存在 service 内部订阅表，drop TaskSubscription 才退订。
             std::mem::forget(_subscription);
             (handle, service)
@@ -2005,7 +2055,7 @@ mod tests {
         let (service, id) = cx.update(|cx| {
             let service = TaskService::new();
             let handle = service.spawn_with_completion(
-                cx,
+                &test_rt::runtime(cx),
                 "长任务",
                 |cancel, _| async move {
                     cancel.wait().await;

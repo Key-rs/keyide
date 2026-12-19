@@ -84,7 +84,7 @@ pub struct ProjectModelChange {
 
 pub const PROJECT_MODEL_CHANGED: Topic<ProjectModelChange> = Topic::new("project-model.changed");
 
-/// 工程模型异步事件流（产品 Tree/运行时消费，不依赖 App/GPUI）。
+/// 工程模型异步事件流（产品 Tree/运行时消费，不依赖宿主 UI 类型）。
 pub struct ProjectModelEventStream {
     receiver: mpsc::UnboundedReceiver<ProjectModelChange>,
 }

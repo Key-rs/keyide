@@ -7,6 +7,8 @@
 mod benchmarks;
 mod fakes;
 mod fixtures;
+#[cfg(test)]
+pub(crate) mod gpui_runtime;
 
 pub use fakes::{FakeLanguageService, FakeProcess, FakeProcessService, FakeTestRunner, FakeVcs};
 pub use fixtures::{

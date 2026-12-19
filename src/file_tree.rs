@@ -14,6 +14,7 @@ use keyide_platform::project_model::{ProjectModel, ProjectModelSnapshot, Workspa
 use keyide_platform::readiness::ReadinessKind;
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
 use keyide_platform::vfs::{FileKind, FileType, LocalFileSystem, VfsEntry, VfsEvent, VfsService};
+use keyide_ui::runtime::TaskServiceGpuiExt as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeBranch {
@@ -156,7 +157,7 @@ impl FileTreeState {
         let weak = cx.weak_entity();
         let work_root = root.to_path_buf();
         let callback_root = root.to_path_buf();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             "扫描文件夹",
             move |cancel, progress| async move {

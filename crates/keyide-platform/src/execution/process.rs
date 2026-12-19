@@ -1,6 +1,6 @@
 //! 统一进程服务（INF-P0.5b）：启动/停止/强杀/超时/环境/工作目录/stdio/编码/事件流/退出原因。
 //!
-//! 进程 IO 读取与阻塞等待全部跑在 GPUI dedicated 任务上（D-P3），等待线程阻塞在
+//! 进程 IO 读取与阻塞等待全部跑在运行时专用线程任务上（D-P3），等待线程阻塞在
 //! `Child::wait`，不再使用 `sleep` 轮询；终止/超时通过共享控制状态向进程树发送平台终止请求。
 //! 同步捕获入口（`run_capture`）用于阻塞 trait，取消与超时同样走共享控制状态。
 
@@ -11,9 +11,9 @@ use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio a
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
+use crate::runtime::{Runtime, RuntimeTask};
 use futures::StreamExt as _;
 use futures::channel::mpsc as futures_mpsc;
-use gpui_kit::{BackgroundExecutor, Task};
 
 use super::config::RunConfiguration;
 use crate::tasks::{CancelRegistration, CancelToken};
@@ -371,7 +371,7 @@ impl ProcessControl {
 /// 运行中的子进程句柄；Drop 时终止进程树并等待回收。
 pub struct ProcessHandle {
     control: Arc<ProcessControl>,
-    _tasks: Vec<Task<()>>,
+    _tasks: Vec<RuntimeTask>,
     _cancel: Option<CancelRegistration>,
 }
 
@@ -439,7 +439,7 @@ impl ProcessService {
     /// 启动进程并返回句柄、事件流与（line_events=false 时）原始管道。
     pub fn spawn(
         &self,
-        executor: &BackgroundExecutor,
+        runtime: &Runtime,
         config: &ProcessConfig,
     ) -> Result<ProcessLaunch, ProcessError> {
         let (mut child, control) = spawn_child(config, false)?;
@@ -454,7 +454,7 @@ impl ProcessService {
             if let Some(stdout) = child.stdout.take() {
                 let tx = tx.clone();
                 let encoding = config.encoding;
-                tasks.push(spawn_dedicated(executor, move || async move {
+                tasks.push(runtime.spawn_dedicated(move || async move {
                     read_lines(stdout, tx, encoding, false);
                     let _ = stdout_done_tx.send(());
                 }));
@@ -464,7 +464,7 @@ impl ProcessService {
             if let Some(stderr) = child.stderr.take() {
                 let tx = tx.clone();
                 let encoding = config.encoding;
-                tasks.push(spawn_dedicated(executor, move || async move {
+                tasks.push(runtime.spawn_dedicated(move || async move {
                     read_lines(stderr, tx, encoding, true);
                     let _ = stderr_done_tx.send(());
                 }));
@@ -482,7 +482,7 @@ impl ProcessService {
 
         let wait_control = Arc::clone(&control);
         let line_events = config.line_events;
-        tasks.push(spawn_dedicated(executor, move || async move {
+        tasks.push(runtime.spawn_dedicated(move || async move {
             let mut child = child;
             let status = child.wait();
             let code = status.ok().and_then(|status| status.code());
@@ -524,14 +524,14 @@ impl ProcessService {
     /// 启动并挂接取消令牌；预取消直接返回 `Cancelled`，运行中取消立即终止进程树。
     pub fn spawn_with_cancel(
         &self,
-        executor: &BackgroundExecutor,
+        runtime: &Runtime,
         config: &ProcessConfig,
         cancel: &CancelToken,
     ) -> Result<ProcessLaunch, ProcessError> {
         if cancel.is_cancelled() {
             return Err(ProcessError::Cancelled);
         }
-        let mut launch = self.spawn(executor, config)?;
+        let mut launch = self.spawn(runtime, config)?;
         launch.handle.cancel_on(cancel);
         Ok(launch)
     }
@@ -606,10 +606,10 @@ impl ProcessService {
 
 /// 兼容旧入口：按行事件模式启动进程。
 pub fn spawn_process(
-    executor: &BackgroundExecutor,
+    runtime: &Runtime,
     config: &RunConfiguration,
 ) -> Result<(ProcessHandle, ProcessEventStream), ProcessError> {
-    let launch = ProcessService::new().spawn(executor, &ProcessConfig::from(config))?;
+    let launch = ProcessService::new().spawn(runtime, &ProcessConfig::from(config))?;
     let ProcessLaunch { handle, events, .. } = launch;
     Ok((handle, events))
 }
@@ -747,17 +747,6 @@ fn apply_no_window(command: &mut Command) {
     {
         let _ = command;
     }
-}
-
-fn spawn_dedicated<F, Fut>(executor: &BackgroundExecutor, make: F) -> Task<Fut::Output>
-where
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future + 'static,
-    Fut::Output: Send + Sync + 'static,
-{
-    executor
-        .scheduler_executor()
-        .spawn_dedicated(move |_| make())
 }
 
 /// 进程树控制：Windows 用 Job Object 连同子进程一起终止；Unix 用进程组信号。

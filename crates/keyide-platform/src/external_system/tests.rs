@@ -13,6 +13,7 @@ use crate::notifications::{BUILD_GROUP, NotificationSeverity};
 use crate::plugin::{Plugin, PluginDescriptor};
 use crate::project_model::{Module, ModuleKind, ProjectModelSnapshot, Sdk, SourceRoot};
 use crate::readiness::ReadinessKind;
+use crate::test_support::gpui_runtime as test_rt;
 
 struct FakeSystem {
     id: &'static str,
@@ -377,7 +378,7 @@ fn build_service_runs_action_emits_output_and_updates_state(cx: &mut TestAppCont
     cx.update(|cx| {
         let generation = service
             .start(
-                cx,
+                &test_rt::runtime(cx),
                 ImportOptions::default(),
                 BuildAction::Build,
                 Some("app".into()),
@@ -398,7 +399,7 @@ fn build_service_runs_action_emits_output_and_updates_state(cx: &mut TestAppCont
         assert_eq!(project.readiness().state().kind, ReadinessKind::Building);
         assert_eq!(
             service.start(
-                cx,
+                &test_rt::runtime(cx),
                 ImportOptions::default(),
                 BuildAction::Build,
                 Some("app".into())
@@ -482,7 +483,7 @@ fn build_service_reports_nonzero_exit_and_validates_targets_and_support(cx: &mut
     cx.update(|cx| {
         assert_eq!(
             service.start(
-                cx,
+                &test_rt::runtime(cx),
                 ImportOptions::default(),
                 BuildAction::Build,
                 Some("missing".into())
@@ -490,7 +491,12 @@ fn build_service_reports_nonzero_exit_and_validates_targets_and_support(cx: &mut
             Err(BuildStartError::UnknownTarget("missing".into()))
         );
         service
-            .start(cx, ImportOptions::default(), BuildAction::Clean, None)
+            .start(
+                &test_rt::runtime(cx),
+                ImportOptions::default(),
+                BuildAction::Clean,
+                None,
+            )
             .expect("启动清理");
     });
     cx.run_until_parked();
@@ -519,7 +525,12 @@ fn build_service_reports_nonzero_exit_and_validates_targets_and_support(cx: &mut
     assert!(!service.can_build());
     cx.update(|cx| {
         assert_eq!(
-            service.start(cx, ImportOptions::default(), BuildAction::Build, None),
+            service.start(
+                &test_rt::runtime(cx),
+                ImportOptions::default(),
+                BuildAction::Build,
+                None
+            ),
             Err(BuildStartError::Unsupported)
         );
     });
@@ -530,9 +541,12 @@ fn build_service_reports_nonzero_exit_and_validates_targets_and_support(cx: &mut
     let project2 = app2.open_folder(&root).expect("打开第二个工程");
     cx.update(|cx| {
         assert_eq!(
-            project2
-                .build_service()
-                .start(cx, ImportOptions::default(), BuildAction::Build, None),
+            project2.build_service().start(
+                &test_rt::runtime(cx),
+                ImportOptions::default(),
+                BuildAction::Build,
+                None
+            ),
             Err(BuildStartError::NoSystem)
         );
     });
@@ -550,7 +564,12 @@ fn build_service_cancel_transitions_to_cancelled_and_releases_readiness(cx: &mut
 
     cx.update(|cx| {
         service
-            .start(cx, ImportOptions::default(), BuildAction::Rebuild, None)
+            .start(
+                &test_rt::runtime(cx),
+                ImportOptions::default(),
+                BuildAction::Rebuild,
+                None,
+            )
             .expect("启动重新构建");
         assert!(service.cancel());
         let cancelling = service.state();
@@ -595,7 +614,7 @@ fn sync_service_tracks_progress_applies_dirs_diagnostics_and_index(cx: &mut Test
 
     cx.update(|cx| {
         let generation = service
-            .start(cx, ImportOptions::default())
+            .start(&test_rt::runtime(cx), ImportOptions::default())
             .expect("启动同步");
         assert_eq!(generation, 1);
         let running = service.state();
@@ -690,7 +709,7 @@ fn sync_service_tracks_progress_applies_dirs_diagnostics_and_index(cx: &mut Test
     );
 
     // 同步产出的排除目录驱动工程索引过滤（真实消费者 IndexService）。
-    cx.update(|cx| project.index().start(cx));
+    cx.update(|cx| project.index().start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     assert!(
         project.index().search_files("auto", 10).is_empty(),
@@ -704,7 +723,7 @@ fn sync_service_tracks_progress_applies_dirs_diagnostics_and_index(cx: &mut Test
 
     cx.update(|cx| {
         assert_eq!(
-            service.retry(cx),
+            service.retry(&test_rt::runtime(cx)),
             Err(SyncError::NotRetryable(SyncStatus::Succeeded))
         );
     });
@@ -723,7 +742,7 @@ fn sync_service_failure_records_diagnostic_notifies_and_retry_succeeds(cx: &mut 
 
     cx.update(|cx| {
         service
-            .start(cx, ImportOptions::default())
+            .start(&test_rt::runtime(cx), ImportOptions::default())
             .expect("启动同步");
     });
     cx.run_until_parked();
@@ -758,7 +777,7 @@ fn sync_service_failure_records_diagnostic_notifies_and_retry_succeeds(cx: &mut 
     );
 
     cx.update(|cx| {
-        let generation = service.retry(cx).expect("失败后重试");
+        let generation = service.retry(&test_rt::runtime(cx)).expect("失败后重试");
         assert_eq!(generation, 2);
         let running = service.state();
         assert_eq!(running.status, SyncStatus::Running);
@@ -777,7 +796,7 @@ fn sync_service_failure_records_diagnostic_notifies_and_retry_succeeds(cx: &mut 
     assert!(!service.can_retry());
     cx.update(|cx| {
         assert_eq!(
-            service.retry(cx),
+            service.retry(&test_rt::runtime(cx)),
             Err(SyncError::NotRetryable(SyncStatus::Succeeded))
         );
     });
@@ -796,7 +815,7 @@ fn sync_service_cancel_transitions_and_allows_retry(cx: &mut TestAppContext) {
 
     cx.update(|cx| {
         service
-            .start(cx, ImportOptions::default())
+            .start(&test_rt::runtime(cx), ImportOptions::default())
             .expect("启动同步");
         assert_eq!(service.state().status, SyncStatus::Running);
         assert!(service.cancel());
@@ -821,7 +840,7 @@ fn sync_service_cancel_transitions_and_allows_retry(cx: &mut TestAppContext) {
     );
 
     cx.update(|cx| {
-        let generation = service.retry(cx).expect("取消后重试");
+        let generation = service.retry(&test_rt::runtime(cx)).expect("取消后重试");
         assert_eq!(generation, 2);
         let running = service.state();
         assert_eq!(running.status, SyncStatus::Running);

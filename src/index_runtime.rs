@@ -10,6 +10,7 @@ use std::time::Duration;
 use gpui_kit::{Context, Task};
 use keyide_platform::application::Project;
 use keyide_platform::index::{IndexEvent, IndexService};
+use keyide_platform::runtime::Runtime;
 
 /// 失效事件合并窗口：窗口内多次 VFS 事件只触发一次同步。
 pub const INDEX_SYNC_DEBOUNCE: Duration = Duration::from_millis(120);
@@ -17,6 +18,7 @@ pub const INDEX_SYNC_DEBOUNCE: Duration = Duration::from_millis(120);
 pub struct IndexRuntime {
     root: Option<PathBuf>,
     service: Option<IndexService>,
+    runtime: Option<Runtime>,
     events_task: Option<Task<()>>,
     debounce_task: Option<Task<()>>,
 }
@@ -26,6 +28,7 @@ impl IndexRuntime {
         Self {
             root: None,
             service: None,
+            runtime: None,
             events_task: None,
             debounce_task: None,
         }
@@ -57,10 +60,16 @@ impl IndexRuntime {
         let service = project.index().clone();
         self.service = Some(service.clone());
         if self.root.is_none() {
+            self.runtime = None;
             cx.notify();
             return;
         }
-        service.start(cx);
+        let runtime = project
+            .application()
+            .runtime()
+            .unwrap_or_else(|| keyide_ui::runtime::runtime(cx));
+        self.runtime = Some(runtime.clone());
+        service.start(&runtime);
         let mut events = service.event_stream();
         self.events_task = Some(cx.spawn(async move |weak, cx| {
             while let Some(event) = events.next().await {
@@ -86,10 +95,13 @@ impl IndexRuntime {
         let Some(service) = self.service.clone() else {
             return;
         };
+        let Some(runtime) = self.runtime.clone() else {
+            return;
+        };
         self.debounce_task = Some(cx.spawn(async move |weak, cx| {
             cx.background_executor().timer(INDEX_SYNC_DEBOUNCE).await;
-            let _ = weak.update(cx, |_runtime, cx| {
-                service.flush(cx);
+            let _ = weak.update(cx, |_runtime, _cx| {
+                service.flush(&runtime);
             });
         }));
     }

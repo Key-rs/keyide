@@ -293,7 +293,11 @@ impl ProjectImportState {
     #[allow(dead_code)]
     pub fn retry(&mut self, project: &Project, cx: &mut Context<Self>) -> Result<(), String> {
         let service = project.external_sync();
-        match service.retry(cx) {
+        let runtime = project
+            .application()
+            .runtime()
+            .unwrap_or_else(|| keyide_ui::runtime::runtime(cx));
+        match service.retry(&runtime) {
             Ok(_) => {
                 self.apply_sync_snapshot(service.state(), cx);
                 cx.notify();
@@ -333,7 +337,11 @@ impl ProjectImportState {
     fn start_sync(&mut self, project: &Project, cx: &mut Context<Self>) {
         let service = project.external_sync();
         let options = load_import_options(project);
-        match service.start(cx, options) {
+        let runtime = project
+            .application()
+            .runtime()
+            .unwrap_or_else(|| keyide_ui::runtime::runtime(cx));
+        match service.start(&runtime, options) {
             Ok(_) => {
                 self.apply_sync_snapshot(service.state(), cx);
                 cx.notify();

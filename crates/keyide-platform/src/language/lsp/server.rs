@@ -1,14 +1,12 @@
-//! 语言服务器进程生命周期：spawn 子进程、GPUI dedicated 线程做 stdin/stdout/stderr 阻塞 IO。
+//! 语言服务器进程生命周期：spawn 子进程、运行时 dedicated 线程做 stdin/stdout/stderr 阻塞 IO。
 //!
-//! 不创建自管线程池：三条 IO 任务全部跑在 `BackgroundExecutor::dedicated()` 上（D-P3）；
+//! 不创建自管线程池：三条 IO 任务全部跑在注入运行时的 dedicated 线程上（D-P3）；
 //! writer/reader 阻塞在管道上是有意的——它们独占各自的专用线程。
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
-
-use gpui_kit::{BackgroundExecutor, Task};
 
 use crate::execution::{ProcessConfig, ProcessHandle, ProcessService, ProcessStdio};
 use crate::language::descriptor::LanguageServerConfig;
@@ -18,20 +16,21 @@ use crate::language::lsp::service::LspLanguageService;
 use crate::language::types::{
     LanguageClientInfo, LanguageError, LanguageEventStream, WorkspaceFolder,
 };
+use crate::runtime::{Runtime, RuntimeTask};
 
 /// 一个运行中的语言服务器进程及其 IO 任务。Drop 时结束进程并取消 IO 任务。
 pub struct LspServer {
     client: LspClient,
     process: Option<ProcessHandle>,
-    _reader: Option<Task<()>>,
-    _writer: Option<Task<()>>,
-    _stderr: Option<Task<()>>,
+    _reader: Option<RuntimeTask>,
+    _writer: Option<RuntimeTask>,
+    _stderr: Option<RuntimeTask>,
 }
 
 impl LspServer {
     /// 启动子进程并发送 `initialize`。返回进程句柄、中性语言服务与事件流。
     pub fn spawn(
-        executor: &BackgroundExecutor,
+        executor: &Runtime,
         language_id: &str,
         config: &LanguageServerConfig,
         root: Option<PathBuf>,
@@ -43,7 +42,7 @@ impl LspServer {
 
     /// 多根启动：`workspaceFolders` 全部下发，工作目录取首个根。
     pub fn spawn_with_folders(
-        executor: &BackgroundExecutor,
+        executor: &Runtime,
         language_id: &str,
         config: &LanguageServerConfig,
         workspace_folders: &[WorkspaceFolder],
@@ -98,7 +97,7 @@ impl LspServer {
         client.start_initialize();
 
         let writer_client = client.clone();
-        let writer = spawn_dedicated(executor, move || async move {
+        let writer = executor.spawn_dedicated(move || async move {
             let mut stdin = stdin;
             while let Ok(value) = outgoing_rx.recv() {
                 if write_message(&mut stdin, &value).is_err() {
@@ -109,7 +108,7 @@ impl LspServer {
         });
 
         let reader_client = client.clone();
-        let reader = spawn_dedicated(executor, move || async move {
+        let reader = executor.spawn_dedicated(move || async move {
             let mut stdout = BufReader::new(stdout);
             loop {
                 match read_message(&mut stdout) {
@@ -127,7 +126,7 @@ impl LspServer {
         });
 
         let stderr_client = client.clone();
-        let stderr_task = spawn_dedicated(executor, move || async move {
+        let stderr_task = executor.spawn_dedicated(move || async move {
             let mut stderr = BufReader::new(stderr);
             let mut line = String::new();
             while stderr.read_line(&mut line).unwrap_or(0) > 0 {
@@ -178,19 +177,6 @@ impl Drop for LspServer {
     }
 }
 
-/// gpui 0.3.0 的 `BackgroundExecutor` 通过 `scheduler_executor().spawn_dedicated` 暴露
-/// GPUI 的专用执行会话（每会话一条 OS 线程，测试后端用确定性调度循环）。
-fn spawn_dedicated<F, Fut>(executor: &BackgroundExecutor, make: F) -> Task<Fut::Output>
-where
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future + 'static,
-    Fut::Output: Send + Sync + 'static,
-{
-    executor
-        .scheduler_executor()
-        .spawn_dedicated(move |_| make())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,10 +184,10 @@ mod tests {
 
     #[gpui_kit::test]
     fn spawning_a_missing_server_command_reports_unavailable(cx: &mut TestAppContext) {
-        let executor = cx.update(|cx| cx.background_executor().clone());
+        let runtime = cx.update(|cx| crate::test_support::gpui_runtime::runtime(cx));
         let config = LanguageServerConfig::new("keyide-definitely-missing-language-server");
         let result = LspServer::spawn(
-            &executor,
+            &runtime,
             "rust",
             &config,
             None,

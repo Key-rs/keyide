@@ -128,7 +128,10 @@ impl TerminalRuntime {
         };
         let config = shell_command(line, &cwd);
         let process_config = ProcessConfig::from(&config);
-        match ProcessService::new().spawn(cx.background_executor(), &process_config) {
+        match ProcessService::new().spawn(
+            &keyide_ui::runtime::dedicated_runtime(cx.background_executor()),
+            &process_config,
+        ) {
             Ok(launch) => {
                 let pid = launch.handle.pid();
                 self.status = TerminalStatus::Running {

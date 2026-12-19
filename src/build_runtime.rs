@@ -141,7 +141,11 @@ impl BuildRuntime {
         self.service = Some(service.clone());
         let options = crate::project_import::load_import_options(project);
         let target = project.model().selected_target();
-        match service.start(cx, options, action, target) {
+        let runtime = project
+            .application()
+            .runtime()
+            .unwrap_or_else(|| keyide_ui::runtime::runtime(cx));
+        match service.start(&runtime, options, action, target) {
             Ok(_) => {
                 self.apply_snapshot(service.state(), cx);
                 cx.notify();

@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::test_support::gpui_runtime as test_rt;
 use gpui_kit::TestAppContext;
 
 use crate::application::Application;
@@ -186,7 +187,7 @@ fn background_index_populates_file_text_and_symbol_queries(cx: &mut TestAppConte
     let readiness = {
         let service = service.clone();
         cx.update(|cx| {
-            service.start(cx);
+            service.start(&test_rt::runtime(cx));
             assert_eq!(service.status(), IndexStatus::Building);
             let stats = service.stats();
             assert_eq!(stats.files, 0, "构建完成前快照为空");
@@ -274,7 +275,7 @@ fn background_build_respects_limits_and_cancel_discards_results(cx: &mut TestApp
         max_word_occurrences: 4,
     };
     let service = standalone_service(&root, limits);
-    cx.update(|cx| service.start(cx));
+    cx.update(|cx| service.start(&test_rt::runtime(cx)));
     cx.run_until_parked();
 
     assert_eq!(service.status(), IndexStatus::Ready);
@@ -309,7 +310,7 @@ fn background_build_respects_limits_and_cancel_discards_results(cx: &mut TestApp
 
     // 启动后立即取消：任务结果不允许写回快照。
     let cancelled = standalone_service(&root, IndexLimits::default());
-    cx.update(|cx| cancelled.start(cx));
+    cx.update(|cx| cancelled.start(&test_rt::runtime(cx)));
     cancelled.cancel();
     cx.run_until_parked();
     assert_eq!(cancelled.status(), IndexStatus::Idle);
@@ -375,7 +376,7 @@ fn cache_is_reused_on_restart_and_incompatible_schema_forces_rebuild(cx: &mut Te
 
     let first_app = Application::new(&config);
     let first_project = first_app.open_folder(&root).expect("打开工程");
-    cx.update(|cx| first_project.index().start(cx));
+    cx.update(|cx| first_project.index().start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     assert_eq!(first_project.index().origin(), Some(IndexOrigin::Disk));
     assert!(first_project.index().cache().cache_path().is_file());
@@ -387,7 +388,7 @@ fn cache_is_reused_on_restart_and_incompatible_schema_forces_rebuild(cx: &mut Te
     std::fs::remove_file(&source).expect("删除源文件");
     let second_app = Application::new(&config);
     let second_project = second_app.open_folder(&root).expect("重开工程");
-    cx.update(|cx| second_project.index().start(cx));
+    cx.update(|cx| second_project.index().start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     assert_eq!(second_project.index().origin(), Some(IndexOrigin::Cache));
     assert_eq!(second_project.index().file_count(), 1);
@@ -403,7 +404,7 @@ fn cache_is_reused_on_restart_and_incompatible_schema_forces_rebuild(cx: &mut Te
 
     let third_app = Application::new(&config);
     let third_project = third_app.open_folder(&root).expect("再次打开工程");
-    cx.update(|cx| third_project.index().start(cx));
+    cx.update(|cx| third_project.index().start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     assert_eq!(third_project.index().origin(), Some(IndexOrigin::Disk));
     assert_eq!(third_project.index().file_count(), 0);
@@ -430,7 +431,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
     install_test_types(&app);
     let project = app.open_folder(&root).expect("打开工程");
     let index = project.index().clone();
-    cx.update(|cx| index.start(cx));
+    cx.update(|cx| index.start(&test_rt::runtime(cx)));
     assert_eq!(
         project.readiness().state().kind,
         crate::readiness::ReadinessKind::Indexing,
@@ -449,7 +450,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
         .vfs()
         .create_file(&added, "fn added_symbol() {}\n")
         .expect("创建文件");
-    assert!(cx.update(|cx| index.flush(cx)));
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
     cx.run_until_parked();
     assert_eq!(index.origin(), Some(IndexOrigin::Incremental));
     assert_eq!(index.file_count(), 3);
@@ -465,7 +466,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
         .vfs()
         .write_text(&added, "fn renamed_symbol() {}\n")
         .expect("改写文件");
-    assert!(cx.update(|cx| index.flush(cx)));
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
     cx.run_until_parked();
     assert!(
         index
@@ -478,7 +479,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
     // 重命名文件 → 旧路径移除、新路径加入。
     let moved = root.join("src/moved.rs");
     project.vfs().rename(&added, &moved).expect("重命名");
-    assert!(cx.update(|cx| index.flush(cx)));
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
     cx.run_until_parked();
     assert!(index.file(&added).is_none());
     assert!(index.file(&moved).is_some());
@@ -490,7 +491,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
 
     // 删除文件 → 增量移除。
     project.vfs().delete(&moved).expect("删除");
-    assert!(cx.update(|cx| index.flush(cx)));
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
     cx.run_until_parked();
     assert!(index.file(&moved).is_none());
     assert!(index.search_symbols("renamed_symbol", 5).is_empty());
@@ -525,7 +526,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
             .any(|event| matches!(event, IndexEvent::Invalidated { full: true, .. })),
         "模型变更应发出全量失效事件"
     );
-    assert!(cx.update(|cx| index.flush(cx)));
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
     cx.run_until_parked();
     assert!(index.file(&build_file).is_none());
     assert_eq!(index.file_count(), 1);
@@ -534,7 +535,7 @@ fn vfs_project_model_and_settings_events_invalidate_and_flush_incrementally(
     let key = index_max_file_bytes_key();
     assert!(project.settings_service().set(&key, 0).is_err());
     project.settings_service().set(&key, 8).expect("设置小阈值");
-    assert!(cx.update(|cx| index.flush(cx)));
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
     cx.run_until_parked();
     assert_eq!(key.key(), INDEX_MAX_FILE_BYTES_KEY);
     assert!(
@@ -660,7 +661,7 @@ fn full_build_uses_configured_directory_filter_and_default_is_neutral(cx: &mut T
 
     let filtered = standalone_service(&project, IndexLimits::default())
         .with_ignored_dir_names([".cache", "NODE_MODULES"]);
-    cx.update(|cx| filtered.start(cx));
+    cx.update(|cx| filtered.start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     assert_eq!(filtered.file_count(), 1);
     assert!(filtered.file(&project.join(".cache/hidden.rs")).is_none());
@@ -678,7 +679,7 @@ fn full_build_uses_configured_directory_filter_and_default_is_neutral(cx: &mut T
     write_file(&neutral_root, "node_modules/dep.rs", "fn dep() {}\n");
     let neutral = standalone_service(&neutral_root, IndexLimits::default());
     assert!(neutral.ignored_dir_names().is_empty());
-    cx.update(|cx| neutral.start(cx));
+    cx.update(|cx| neutral.start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     assert_eq!(
         neutral.file_count(),
@@ -716,7 +717,7 @@ fn application_injects_scan_policy_into_index_and_local_history(cx: &mut TestApp
         "本地历史策略与索引策略相互独立"
     );
 
-    cx.update(|cx| project.index().start(cx));
+    cx.update(|cx| project.index().start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     assert_eq!(project.index().file_count(), 1);
     assert!(
@@ -747,7 +748,7 @@ fn watcher_and_model_changes_keep_index_consistent_with_disk(cx: &mut TestAppCon
     install_test_types(&app);
     let project = app.open_folder(&root).expect("打开工程");
     let index = project.index().clone();
-    cx.update(|cx| index.start(cx));
+    cx.update(|cx| index.start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     let root = project.root().expect("工程根").to_path_buf();
     assert_eq!(index.file_count(), 3);
@@ -775,7 +776,7 @@ fn watcher_and_model_changes_keep_index_consistent_with_disk(cx: &mut TestAppCon
             .iter()
             .any(|event| matches!(event, crate::vfs::VfsEvent::Deleted { .. }))
     );
-    assert!(cx.update(|cx| index.flush(cx)));
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
     cx.run_until_parked();
     assert!(
         index
@@ -810,7 +811,7 @@ fn watcher_and_model_changes_keep_index_consistent_with_disk(cx: &mut TestAppCon
         )],
         ..ProjectModelSnapshot::default()
     });
-    assert!(cx.update(|cx| index.flush(cx)));
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
     cx.run_until_parked();
     let tracked: std::collections::BTreeSet<PathBuf> = index
         .snapshot()
@@ -871,7 +872,7 @@ fn scale_benchmark_10k_disk_files(cx: &mut TestAppContext) {
     let create_ms = create_start.elapsed().as_millis();
     let index = standalone_service(&root, IndexLimits::default());
     let build_start = Instant::now();
-    cx.update(|cx| index.start(cx));
+    cx.update(|cx| index.start(&test_rt::runtime(cx)));
     cx.run_until_parked();
     let build_ms = build_start.elapsed().as_millis();
     assert_eq!(index.file_count(), 10_000);

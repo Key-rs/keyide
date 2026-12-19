@@ -5,11 +5,15 @@
 //! Disposer、自己的 services / bus / settings / readiness / 工程级扩展注册表，
 //! 并随 Application 关闭级联释放。
 
+mod assembly;
+
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+
+use assembly::{PlatformServices, ProjectServicesBuilder};
 
 use crate::bus::{MessageBus, Topic};
 use crate::credentials::{CredentialStore, SystemCredentialStore};
@@ -17,26 +21,22 @@ use crate::dialogs::DialogService;
 use crate::disposer::Disposer;
 use crate::document::DocumentService;
 use crate::execution::RunManager;
-use crate::extension_host::ExtensionHostService;
 use crate::extensions::ExtensionRegistry;
 use crate::external_system::{BuildService, ExternalSystemService};
-use crate::file_types::FileTypeRegistry;
 use crate::i18n::I18nService;
-use crate::index::{IndexPathTypes, IndexService};
+use crate::index::IndexService;
 use crate::keymap::KeymapService;
-use crate::language::LanguageRegistry;
 use crate::logging::LogService;
 use crate::notifications::NotificationService;
 use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
-use crate::scan_policy::WorkspaceScanPolicy;
+use crate::runtime::Runtime;
 use crate::search::SearchService;
 use crate::services::ServiceContainer;
 use crate::settings::{SettingScope, SettingsError, SettingsService, SettingsStore};
-use crate::tasks::{TaskGroup, TaskGroupOptions, TaskService};
+use crate::tasks::{TaskGroup, TaskService};
 use crate::vfs::VfsService;
-use crate::window_sessions::WindowSessionService;
 
 /// 稳定的工程身份：同一配置根下，规范化工程根路径映射到固定 id；与显示名和目录名解耦。
 #[derive(
@@ -82,6 +82,7 @@ struct ApplicationInner {
     settings: SettingsStore,
     settings_service: SettingsService,
     tasks: Rc<TaskService>,
+    runtime: RefCell<Option<Runtime>>,
     credentials: RefCell<Arc<dyn CredentialStore>>,
     next_project_id: Cell<u64>,
     projects: RefCell<Vec<(ProjectId, Weak<ProjectInner>)>>,
@@ -101,34 +102,27 @@ fn stable_project_id(root: &Path) -> ProjectId {
 }
 
 impl Application {
-    /// 创建应用作用域。`config_dir` 是产品配置根（settings 在其 `settings/` 子目录）。
+    /// 创建不含宿主运行时的应用作用域（平台单测/无头嵌入；需要调度时由调用方显式传运行时）。
+    /// `config_dir` 是产品配置根（settings 在其 `settings/` 子目录）。
     /// 本调用不创建磁盘目录；首次保存设置时才落盘。
     pub fn new(config_dir: impl Into<PathBuf>) -> Self {
-        let config_dir = config_dir.into();
+        Self::build(config_dir.into(), None)
+    }
+
+    /// 创建应用作用域并注入宿主运行时（产品组合根调用：GPUI 适配器或测试执行器）。
+    pub fn with_runtime(config_dir: impl Into<PathBuf>, runtime: Runtime) -> Self {
+        Self::build(config_dir.into(), Some(runtime))
+    }
+
+    fn build(config_dir: PathBuf, runtime: Option<Runtime>) -> Self {
         let disposer = Disposer::new();
-        let services = Rc::new(ServiceContainer::new(disposer.clone()));
+        let services = Rc::new(ServiceContainer::new(Rc::clone(&disposer)));
         let tasks = Rc::new(TaskService::new());
-        services.register_rc(tasks.clone());
-        services.register(crate::language::LanguageRegistry::new());
-        services.register(FileTypeRegistry::new());
-        services.register(WorkspaceScanPolicy::new());
-        services.register(NotificationService::new());
-        services.register(LogService::new());
-        services.register(KeymapService::new());
-        services.register(I18nService::new());
-        services.register(DialogService::new());
-        services.register_rc(Rc::new(WindowSessionService::new(&config_dir)));
-        services.register(ExtensionHostService::with_state_path(
-            config_dir.join(crate::extension_host::EXTENSIONS_STATE_FILE),
-        ));
-        services.register(crate::telemetry::TelemetryService::new());
-        services.register(crate::updater::UpdaterService::with_feed_path(
-            config_dir.join(crate::updater::UPDATES_FEED_FILE),
-        ));
+        services.register_rc(Rc::clone(&tasks));
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());
-        Self {
+        let application = Self {
             inner: Rc::new(ApplicationInner {
                 config_dir,
                 disposer,
@@ -138,12 +132,20 @@ impl Application {
                 settings,
                 settings_service,
                 tasks,
+                runtime: RefCell::new(None),
                 credentials: RefCell::new(Arc::new(SystemCredentialStore::new())),
                 next_project_id: Cell::new(1),
                 projects: RefCell::new(Vec::new()),
                 plugin_report: RefCell::new(None),
             }),
-        }
+        };
+        PlatformServices::install(&application, runtime);
+        application
+    }
+
+    /// 宿主注入的中性运行时（未注入时为 `None`）。
+    pub fn runtime(&self) -> Option<Runtime> {
+        self.inner.runtime.borrow().clone()
     }
 
     pub fn config_dir(&self) -> &Path {
@@ -331,132 +333,19 @@ impl Application {
         };
         let state_dir = self.inner.config_dir.join("projects").join(id.to_string());
         let disposer = self.inner.disposer.create_child();
-        let services =
-            ServiceContainer::new_child(Rc::clone(&self.inner.services), Rc::clone(&disposer));
-        let settings = SettingsStore::new(state_dir.join("settings"));
-        let bus = MessageBus::new();
-        let file_types = self
-            .inner
-            .services
-            .get::<FileTypeRegistry>()
-            .map(|registry| (*registry).clone())
-            .unwrap_or_default();
-        let languages = self
-            .inner
-            .services
-            .get::<LanguageRegistry>()
-            .map(|registry| (*registry).clone())
-            .unwrap_or_default();
-        let scan_policy = self
-            .inner
-            .services
-            .get::<WorkspaceScanPolicy>()
-            .map(|policy| (*policy).clone())
-            .unwrap_or_default();
-        let vfs = VfsService::with_file_types(bus.clone(), file_types.clone());
-        let documents = DocumentService::new(vfs.clone());
-        services.register(documents.clone());
-        let extensions = self.inner.extensions.fork_project();
-        let settings_service = self
-            .inner
-            .settings_service
-            .child_with_store(SettingScope::Project, settings.clone());
-        let model = services.register(ProjectModel::with_persistence(
-            bus.clone(),
-            settings_service.clone(),
-        ));
-        let readiness = ReadinessTracker::new();
-        let application_tasks = (*self.tasks()).clone();
-        let task_group = application_tasks.create_group("project", TaskGroupOptions::default());
-        let tasks = task_group.service();
-        let external_sync = ExternalSystemService::new(
+        let builder = ProjectServicesBuilder::new(
             self.clone(),
-            root.clone(),
-            tasks.clone(),
-            readiness.clone(),
-            Rc::clone(&model),
-            bus.clone(),
-        );
-        services.register(external_sync.clone());
-        let build_service = BuildService::new(
-            self.clone(),
-            root.clone(),
-            tasks.clone(),
-            readiness.clone(),
-            Rc::clone(&model),
-            bus.clone(),
-        );
-        services.register(build_service.clone());
-        let index = IndexService::new(
-            root.clone(),
-            state_dir.join("index"),
-            tasks.clone(),
-            readiness.clone(),
-        )
-        .with_vfs(vfs.clone())
-        .with_settings(settings_service.clone())
-        .with_model(model, &bus)
-        .with_languages(IndexPathTypes::from_registries(&file_types, &languages))
-        .with_ignored_dir_names(scan_policy.index_ignored_dir_names().iter().cloned());
-        services.register(index.clone());
-        let search = SearchService::new(index.clone());
-        services.register(search.clone());
-        let local_history = crate::local_history::LocalHistoryService::open_with_ignored_dirs(
-            root.clone(),
-            state_dir.join("local-history"),
-            crate::local_history::LocalHistoryLimits::default(),
-            vfs.clone(),
-            scan_policy
-                .local_history_ignored_dir_names()
-                .iter()
-                .cloned(),
-        );
-        services.register(local_history.clone());
-        let mut diff_sources = crate::diff::content_sources(self);
-        diff_sources.push(local_history.content_source());
-        let diff_service = crate::diff::DiffService::from_sources(diff_sources);
-        services.register(diff_service);
-        let run_manager = RunManager::new(
-            self.clone(),
-            root.clone(),
-            name.clone(),
-            settings_service.clone(),
-        );
-        services.register(run_manager.clone());
-        let index_for_dispose = index.clone();
-        disposer.register(move || index_for_dispose.dispose());
-        let group_for_dispose = task_group.clone();
-        disposer.register(move || {
-            group_for_dispose.dispose();
-        });
-        let project_inner = Rc::new(ProjectInner {
             id,
+            name.clone(),
+            root.clone(),
             state_dir,
-            application: self.clone(),
-            name: name.clone(),
-            root: root.clone(),
-            disposer: Rc::clone(&disposer),
-            services,
-            bus,
-            settings,
-            settings_service,
-            readiness,
-            vfs,
-            documents,
-            index,
-            search,
-            run_manager,
-            external_sync,
-            build_service,
-            tasks,
-            task_group,
-            extensions,
-            plugin_report: RefCell::new(None),
-        });
+            disposer,
+        );
+        let project_inner = Rc::new(builder.build());
         let project = Project {
             inner: Rc::clone(&project_inner),
         };
-        if !disposer.is_disposed() {
+        if !project_inner.disposer.is_disposed() {
             self.inner
                 .projects
                 .borrow_mut()
@@ -464,7 +353,7 @@ impl Application {
             let application = Rc::downgrade(&self.inner);
             let opened = ProjectEvent { id, name, root };
             let closed = opened.clone();
-            disposer.register(move || {
+            project_inner.disposer.register(move || {
                 if let Some(inner) = application.upgrade() {
                     inner
                         .projects
@@ -896,12 +785,14 @@ mod tests {
         let app = Application::new(base.join("config"));
         let project = app.open_folder(&folder).expect("打开文件夹");
         let handle = cx.update(|cx| {
-            project
-                .tasks()
-                .spawn(cx, "工程长任务", |cancel, _| async move {
+            project.tasks().spawn(
+                &crate::test_support::gpui_runtime::runtime(cx),
+                "工程长任务",
+                |cancel, _| async move {
                     cancel.wait().await;
                     Err::<(), TaskError>(TaskError::Cancelled)
-                })
+                },
+            )
         });
         cx.run_until_parked();
         assert_eq!(project.tasks().active_count(), 1);
@@ -915,9 +806,11 @@ mod tests {
         );
         assert_eq!(project.tasks().active_count(), 0);
         let late = cx.update(|cx| {
-            project
-                .tasks()
-                .spawn(cx, "迟到任务", |_, _| async { Ok::<(), TaskError>(()) })
+            project.tasks().spawn(
+                &crate::test_support::gpui_runtime::runtime(cx),
+                "迟到任务",
+                |_, _| async { Ok::<(), TaskError>(()) },
+            )
         });
         assert_eq!(late.outcome(), Some(TaskOutcome::Cancelled));
         assert_eq!(late.take_result(), Some(Err(TaskError::Cancelled)));

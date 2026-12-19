@@ -91,6 +91,7 @@ impl TaskStatusRuntime {
 mod tests {
     use gpui_kit::TestAppContext;
     use keyide_platform::tasks::{TaskError, TaskOutcome};
+    use keyide_ui::runtime::TaskServiceGpuiExt as _;
 
     #[gpui_kit::test]
     fn task_events_update_runtime_snapshot_and_cancel_reaches_project_tasks(
@@ -103,7 +104,7 @@ mod tests {
         let handle = cx.update(|cx| {
             project
                 .tasks()
-                .spawn(cx, "长任务", |cancel, progress| async move {
+                .spawn_gpui(cx, "长任务", |cancel, progress| async move {
                     progress.set_stage("处理中");
                     progress.set_progress(1, Some(4));
                     cancel.wait().await;

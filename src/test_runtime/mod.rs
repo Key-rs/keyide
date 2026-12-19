@@ -18,6 +18,7 @@ use keyide_platform::test_runner::{
     self, TestEvent, TestEventSink, TestResult, TestRunReport as PlatformTestRunReport,
     TestRunSummary, TestRunner, TestRunnerCapabilities,
 };
+use keyide_ui::runtime::TaskServiceGpuiExt as _;
 
 #[allow(unused_imports)] // 测试/嵌入入口；生产 runner 经插件提供者创建
 pub use command::{CommandTestRunner, CommandTestRunnerProvider};
@@ -175,7 +176,7 @@ impl TestRuntime {
         let generation = self.generation;
         let tasks = project.tasks();
         let weak = cx.weak_entity();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             "发现测试",
             move |cancel, progress| async move {
@@ -261,7 +262,7 @@ impl TestRuntime {
         self.state = TestRunState::Running { name: label };
         let tasks = project.tasks();
         let weak = cx.weak_entity();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             "运行测试",
             move |cancel, progress| async move {

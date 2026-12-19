@@ -213,7 +213,10 @@ impl RunRuntime {
             OutputStream::System,
             format!("运行 {}：{command}", config.name),
         );
-        match ProcessService::new().spawn(cx.background_executor(), &plan.process) {
+        match ProcessService::new().spawn(
+            &keyide_ui::runtime::dedicated_runtime(cx.background_executor()),
+            &plan.process,
+        ) {
             Ok(launch) => {
                 self.status = RunStatus::Running {
                     config_name: config.name.clone(),

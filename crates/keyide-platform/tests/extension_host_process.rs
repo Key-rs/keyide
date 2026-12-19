@@ -15,6 +15,9 @@ use keyide_platform::extension_host::{
     ExtensionHostClient, ExtensionHostProcess, HostError, HostEventStream, HostStatus,
     InitializeResult, RuntimeHostEntry, RuntimePermission, RuntimePluginDescriptor,
 };
+use keyide_platform::runtime::{
+    BoxFuture, LocalBoxFuture, Runtime, RuntimeContext, RuntimeExecutor, RuntimeTask,
+};
 use keyide_platform::settings::SettingScope;
 use serde_json::{Value, json};
 
@@ -29,6 +32,42 @@ fn platform_executor() -> gpui_kit::BackgroundExecutor {
     let executor = platform.background_executor();
     Box::leak(Box::new(platform));
     executor
+}
+
+struct PlatformRuntime {
+    background: gpui_kit::BackgroundExecutor,
+}
+
+impl RuntimeExecutor for PlatformRuntime {
+    fn spawn_background(&self, future: BoxFuture<'static, ()>) -> RuntimeTask {
+        RuntimeTask::new(self.background.spawn(future))
+    }
+
+    fn spawn_dedicated(
+        &self,
+        make: Box<dyn FnOnce() -> LocalBoxFuture<'static, ()> + Send + 'static>,
+    ) -> RuntimeTask {
+        let task = self
+            .background
+            .scheduler_executor()
+            .spawn_dedicated(move |_| make());
+        RuntimeTask::new(task)
+    }
+
+    fn spawn_foreground(&self, _future: LocalBoxFuture<'static, ()>) -> RuntimeTask {
+        panic!("集成测试运行时只承载专用线程任务")
+    }
+
+    fn with_foreground_context(&self, _callback: &mut dyn FnMut(&mut RuntimeContext<'_>)) {
+        panic!("集成测试运行时没有前台上下文")
+    }
+}
+
+/// 本测试的最小中性运行时适配：桥接真实平台执行器。
+fn platform_runtime() -> Runtime {
+    Runtime::new(PlatformRuntime {
+        background: platform_executor(),
+    })
 }
 
 fn temp_root(tag: &str) -> std::path::PathBuf {
@@ -70,9 +109,9 @@ struct FixtureHost {
 impl FixtureHost {
     fn spawn(args: &[&str]) -> Self {
         let entry = RuntimeHostEntry::new(FIXTURE_BIN).with_args(args.iter().copied());
-        let executor = platform_executor();
+        let runtime = platform_runtime();
         let (process, events) =
-            ExtensionHostProcess::spawn(&executor, &entry, None).expect("启动夹具宿主");
+            ExtensionHostProcess::spawn(&runtime, &entry, None).expect("启动夹具宿主");
         let client = process.client();
         Self {
             _process: process,
@@ -298,9 +337,9 @@ fn fixture_extension_host_crash_during_initialize_fails_handshake() {
 
 #[test]
 fn spawning_a_missing_extension_host_reports_spawn_error() {
-    let executor = platform_executor();
+    let runtime = platform_runtime();
     let missing = RuntimeHostEntry::new("keyide-definitely-missing-extension-host");
-    match ExtensionHostProcess::spawn(&executor, &missing, None) {
+    match ExtensionHostProcess::spawn(&runtime, &missing, None) {
         Err(HostError::Spawn(message)) => {
             assert!(message.contains("keyide-definitely-missing-extension-host"));
         }

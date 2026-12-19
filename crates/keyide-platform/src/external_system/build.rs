@@ -11,7 +11,6 @@ use std::rc::Rc;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_kit::App;
 use serde::{Deserialize, Serialize};
 
 use crate::application::Application;
@@ -22,6 +21,7 @@ use crate::execution::{
 use crate::logging::LogLevel;
 use crate::project_model::ProjectModel;
 use crate::readiness::{ReadinessKind, ReadinessTracker};
+use crate::runtime::Runtime;
 use crate::tasks::{
     ProgressReporter, ProgressSnapshot, TaskError, TaskHandle, TaskOutcome, TaskService,
 };
@@ -328,7 +328,7 @@ impl BuildService {
     /// 启动一次构建动作。已有构建进行中时返回 `AlreadyRunning`。
     pub fn start(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         options: ImportOptions,
         action: BuildAction,
         target: Option<String>,
@@ -394,7 +394,7 @@ impl BuildService {
         let progress_work = progress.clone();
         let task_label = format!("{}项目", action.label());
         let handle = tasks.spawn_with_completion(
-            cx,
+            runtime,
             task_label,
             move |cancel, task_progress| {
                 progress_work.mirror_to(task_progress);

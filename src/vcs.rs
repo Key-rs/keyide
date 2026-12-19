@@ -12,6 +12,7 @@ use keyide_platform::vcs::{
     self, ChangeListManager, CommitRequest, CommitResult, FileStatus, LocalChangeList,
     VcsCapabilities, VcsChange, VcsChangeList, VcsError, VcsProvider, VcsRootMap,
 };
+use keyide_ui::runtime::TaskServiceGpuiExt as _;
 
 const DEFAULT_CHANGE_LIST_NAME: &str = "更改";
 
@@ -303,7 +304,7 @@ impl VcsRuntime {
         let generation = self.generation;
         let tasks = project.tasks();
         let weak = cx.weak_entity();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             "读取版本控制状态",
             move |cancel, progress| async move {
@@ -415,7 +416,7 @@ impl VcsRuntime {
         let requested = selected_path.clone();
         let tasks = project.tasks();
         let weak = cx.weak_entity();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             "读取文件差异",
             move |cancel, progress| {
@@ -587,7 +588,7 @@ impl VcsRuntime {
         cx.notify();
         let tasks = project.tasks();
         let weak = cx.weak_entity();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             label,
             move |cancel, progress| {
@@ -661,7 +662,7 @@ impl VcsRuntime {
         cx.notify();
         let tasks = project.tasks();
         let weak = cx.weak_entity();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             label,
             move |cancel, progress| {
@@ -720,7 +721,7 @@ impl VcsRuntime {
         cx.notify();
         let tasks = project.tasks();
         let weak = cx.weak_entity();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             label,
             move |cancel, progress| {
@@ -779,7 +780,7 @@ impl VcsRuntime {
         cx.notify();
         let tasks = project.tasks();
         let weak = cx.weak_entity();
-        let handle = tasks.spawn_with_completion(
+        let handle = tasks.spawn_with_completion_gpui(
             cx,
             label,
             move |cancel, progress| {

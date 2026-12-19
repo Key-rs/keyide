@@ -58,6 +58,7 @@ mod tests {
     use keyide_platform::commands::{CommandAvailability, CommandContext, CommandContribution};
     use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
     use keyide_platform::{TaskError, TaskHandle, TaskOutcome};
+    use keyide_ui::runtime::TaskServiceGpuiExt as _;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
@@ -135,14 +136,17 @@ mod tests {
                         let Some(app) = host.downcast_mut::<gpui_kit::App>() else {
                             return;
                         };
-                        let handle =
-                            tasks.spawn(app, "fake-plugin-task", |cancel, progress| async move {
+                        let handle = tasks.spawn_gpui(
+                            app,
+                            "fake-plugin-task",
+                            |cancel, progress| async move {
                                 progress.set_stage("假插件后台任务");
                                 progress.set_progress(1, Some(2));
                                 cancel.check()?;
                                 progress.set_progress(2, Some(2));
                                 Ok(77u32)
-                            });
+                            },
+                        );
                         *state.task_handle.borrow_mut() = Some(handle);
                     },
                 ),
@@ -173,8 +177,10 @@ mod tests {
                         let Some(app) = host.downcast_mut::<gpui_kit::App>() else {
                             return;
                         };
-                        let handle =
-                            tasks.spawn(app, "统计文件行数", move |cancel, progress| async move {
+                        let handle = tasks.spawn_gpui(
+                            app,
+                            "统计文件行数",
+                            move |cancel, progress| async move {
                                 use keyide_platform::vfs::{FileKind, LocalFileSystem};
                                 progress.set_stage("统计文件行数");
                                 let mut stack = vec![root];
@@ -203,7 +209,8 @@ mod tests {
                                 }
                                 progress.set_progress(u64::from(files), Some(u64::from(files)));
                                 Ok(CountLines { files, lines })
-                            });
+                            },
+                        );
                         *count_state.count_handle.borrow_mut() = Some(handle);
                     },
                 ),

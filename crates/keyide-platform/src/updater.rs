@@ -12,7 +12,7 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 
 use crate::application::Application;
-use crate::extension_host::Version;
+use crate::version::Version;
 
 pub const UPDATES_FEED_FILE: &str = "updates/feed.json";
 

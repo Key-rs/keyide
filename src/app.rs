@@ -407,7 +407,7 @@ fn bootstrap_for(
     // 核心编辑区、命令面板、设置页、动作/键位与通知仍是产品核心共享能力。
     crate::product::install(cx, profile);
     crate::dialogs::install(cx);
-    let application = Application::new(config_dir);
+    let application = Application::with_runtime(config_dir, keyide_ui::runtime::runtime(cx));
     crate::debug_log::install((*application.logs()).clone());
     let runtime_manifest_report = application.extension_hosts().load_manifests_from_dir(
         &application

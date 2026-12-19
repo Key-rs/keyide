@@ -1,14 +1,18 @@
 //! keyide-platform：keyide 的通用 IDE 平台内核。
 //!
-//! 本 crate 不认识 CLion 外壳、主题 JSON、图标资产或具体面板实现；产品 crate 依赖它，
+//! 本 crate 不认识参考产品外壳、主题 JSON、图标资产、具体语言或面板实现；产品 crate 依赖它，
 //! 反向禁止。P1 提供：Application/Project 作用域与生命周期、Disposer、ServiceContainer、
-//! 通用 ExtensionPoint 与编译期插件装载、MessageBus、SettingsStore、paths、Readiness、
-//! GPUI TaskService。
+//! 通用 ExtensionPoint 与编译期插件装载、MessageBus、SettingsStore、paths、Readiness。
+//! PLG-0 起平台生产代码不依赖 GPUI：插件稳定形状经 [`contract`] 导出，异步/专用线程与
+//! 前台完成回调经 [`runtime`] 的中性 `Runtime`/`RuntimeExecutor` 调度。
 
 pub mod appearance;
 pub mod application;
+#[cfg(test)]
+mod boundary_tests;
 pub mod bus;
 pub mod commands;
+pub mod contract;
 pub mod crash;
 pub mod credentials;
 pub mod debugger;
@@ -35,6 +39,7 @@ pub mod plugin;
 pub mod project_model;
 pub mod readiness;
 pub mod remote;
+pub mod runtime;
 pub mod scan_policy;
 pub mod search;
 pub mod services;
@@ -49,6 +54,7 @@ pub mod test_support;
 pub mod tool_windows;
 pub mod updater;
 pub mod vcs;
+pub mod version;
 pub mod vfs;
 pub mod window_sessions;
 
@@ -168,6 +174,7 @@ pub use project_model::{
     SourceRootKind, Toolchain, ToolchainRegistry, WORKSPACE_MODEL_KEY, WorkspaceModel,
     workspace_model_key,
 };
+pub use runtime::{Runtime, RuntimeContext, RuntimeExecutor, RuntimeTask};
 pub use scan_policy::WorkspaceScanPolicy;
 pub use search::{
     SEARCH_EVERYWHERE_EP, SEARCH_EVERYWHERE_LIMIT, SearchAction, SearchContributor,
@@ -207,6 +214,7 @@ pub use vcs::{
     VcsCapabilities, VcsChange, VcsChangeList, VcsContribution, VcsDirectoryMapping, VcsError,
     VcsProvider, VcsRevision, VcsRoot, VcsRootMap,
 };
+pub use version::{Version, VersionRange};
 pub use vfs::{
     FileKind, FileMetadata, FileType, LocalFileSystem, MemoryFileSystem, VFS_EVENTS, VfsEntry,
     VfsError, VfsEvent, VfsEventStream, VfsService, VfsWatcher, VirtualFile, VirtualFilePointer,

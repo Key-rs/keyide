@@ -554,7 +554,7 @@ impl LanguageRuntime {
             .project(cx)
             .map(|project| project.readiness().begin(ReadinessKind::Indexing));
         match LspServer::spawn_with_folders(
-            cx.background_executor(),
+            &keyide_ui::runtime::dedicated_runtime(cx.background_executor()),
             language_id,
             &config,
             &self.workspace_folders,

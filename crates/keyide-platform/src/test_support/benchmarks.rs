@@ -137,7 +137,7 @@ fn critical_path_task_queue_spawn_and_complete(cx: &mut gpui_kit::TestAppContext
         (0..TASKS)
             .map(|index| {
                 service.spawn(
-                    cx,
+                    &crate::test_support::gpui_runtime::runtime(cx),
                     format!("bench-task-{index}"),
                     move |cancel, progress| async move {
                         cancel.check()?;

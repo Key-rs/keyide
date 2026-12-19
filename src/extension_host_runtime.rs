@@ -10,32 +10,36 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
 
-use gpui_kit::{App, BackgroundExecutor, Global, Task};
+use gpui_kit::{App, Global, Task};
 use keyide_platform::application::Application;
 use keyide_platform::extension_host::protocol::METHOD_INITIALIZE;
 use keyide_platform::extension_host::{
     AppliedContributions, ExtensionHostClient, ExtensionHostProcess, HostError, HostEvent,
     InitializeResult, RuntimePluginDescriptor,
 };
+use keyide_platform::runtime::Runtime;
 use serde_json::Value;
 
 #[cfg(test)]
 thread_local! {
-    static TEST_IO_EXECUTOR: RefCell<Option<BackgroundExecutor>> = const { RefCell::new(None) };
+    static TEST_IO_EXECUTOR: RefCell<Option<gpui_kit::BackgroundExecutor>> =
+        const { RefCell::new(None) };
 }
 
 /// 测试注入真实平台执行器（`TestAppContext` 的协作式 dedicated 任务无法承载阻塞管道 IO）。
 #[cfg(test)]
-pub(crate) fn set_test_io_executor(executor: Option<BackgroundExecutor>) {
+pub(crate) fn set_test_io_executor(executor: Option<gpui_kit::BackgroundExecutor>) {
     TEST_IO_EXECUTOR.with(|slot| *slot.borrow_mut() = executor);
 }
 
-fn host_executor(cx: &App) -> BackgroundExecutor {
+fn host_runtime(cx: &App, application: &Application) -> Runtime {
     #[cfg(test)]
     if let Some(executor) = TEST_IO_EXECUTOR.with(|slot| slot.borrow().clone()) {
-        return executor;
+        return keyide_ui::runtime::dedicated_runtime(&executor);
     }
-    cx.background_executor().clone()
+    application
+        .runtime()
+        .unwrap_or_else(|| keyide_ui::runtime::runtime(cx))
 }
 
 struct ManagedHost {
@@ -159,8 +163,9 @@ fn start_host(
         }
     };
     service.mark_host_starting(&plugin_id);
-    let executor = host_executor(cx);
-    let (process, events) = match ExtensionHostProcess::spawn(&executor, &descriptor.entry, None) {
+    let io_runtime = host_runtime(cx, application);
+    let (process, events) = match ExtensionHostProcess::spawn(&io_runtime, &descriptor.entry, None)
+    {
         Ok(spawned) => spawned,
         Err(error) => {
             service.mark_host_failed(&plugin_id, error.to_string());

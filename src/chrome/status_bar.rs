@@ -371,6 +371,7 @@ mod tests {
     use gpui_kit::{
         AppContext as _, Context, IntoElement, Render, TestAppContext, Window, div, size,
     };
+    use keyide_ui::runtime::TaskServiceGpuiExt as _;
 
     struct Harness;
 
@@ -392,7 +393,7 @@ mod tests {
         let handle = cx.update(|cx| {
             project
                 .tasks()
-                .spawn(cx, "慢任务", |cancel, progress| async move {
+                .spawn_gpui(cx, "慢任务", |cancel, progress| async move {
                     progress.set_stage("处理中");
                     progress.set_progress(1, Some(4));
                     cancel.wait().await;

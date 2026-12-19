@@ -358,7 +358,11 @@ fn cmake_sync_service_retries_configure_failure_and_applies_directories(
 
     cx.update(|cx| {
         service
-            .start_with(cx, system.clone(), ImportOptions::default())
+            .start_with(
+                &keyide_ui::runtime::runtime(cx),
+                system.clone(),
+                ImportOptions::default(),
+            )
             .expect("启动 CMake 同步");
     });
     cx.run_until_parked();
@@ -378,7 +382,9 @@ fn cmake_sync_service_retries_configure_failure_and_applies_directories(
     assert!(service.can_retry());
 
     cx.update(|cx| {
-        service.retry(cx).expect("重试 CMake 同步");
+        service
+            .retry(&keyide_ui::runtime::runtime(cx))
+            .expect("重试 CMake 同步");
     });
     cx.run_until_parked();
     let done = service.state();

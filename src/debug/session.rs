@@ -68,7 +68,11 @@ impl DebugRuntime {
     fn spawn_session(&mut self, description: String, cx: &mut Context<Self>) -> Result<(), String> {
         let adapter = self.adapter.clone();
         let root = self.root.clone();
-        match DapServer::spawn(cx.background_executor(), &adapter, root) {
+        match DapServer::spawn(
+            &keyide_ui::runtime::dedicated_runtime(cx.background_executor()),
+            &adapter,
+            root,
+        ) {
             Ok((server, client, events)) => {
                 self.output.push_line(OutputStream::System, description);
                 self.client = Some(client);

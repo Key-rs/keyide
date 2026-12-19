@@ -330,7 +330,11 @@ fn spawning_a_missing_adapter_reports_which_command_failed(cx: &mut gpui_kit::Te
         command: "keyide-definitely-missing-debug-adapter".into(),
         ..config
     };
-    match DapServer::spawn(&executor, &missing, None) {
+    match DapServer::spawn(
+        &crate::test_support::gpui_runtime::dedicated_runtime(&executor),
+        &missing,
+        None,
+    ) {
         Err(DebugError::Spawn { command, message }) => {
             assert_eq!(command, "keyide-definitely-missing-debug-adapter");
             assert!(!message.is_empty());

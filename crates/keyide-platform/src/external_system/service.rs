@@ -15,7 +15,6 @@ use std::sync::{Arc, Mutex};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_kit::App;
 
 use crate::application::Application;
 use crate::bus::{MessageBus, Subscription, Topic};
@@ -26,6 +25,7 @@ use crate::project_model::{
     ProjectModel, ProjectModelSnapshot, SourceRoot, Toolchain, WorkspaceModel,
 };
 use crate::readiness::{ReadinessKind, ReadinessTracker};
+use crate::runtime::Runtime;
 use crate::tasks::{
     ProgressReporter, ProgressSnapshot, TaskError, TaskHandle, TaskOutcome, TaskService,
 };
@@ -114,7 +114,7 @@ impl fmt::Display for SyncError {
 
 impl std::error::Error for SyncError {}
 
-/// 同步状态异步事件流（产品 Targets/状态栏消费，不依赖 App/GPUI）。
+/// 同步状态异步事件流（产品 Targets/状态栏消费，不依赖宿主 UI 类型）。
 pub struct SyncEventStream {
     receiver: mpsc::UnboundedReceiver<SyncSnapshot>,
 }
@@ -224,28 +224,28 @@ impl ExternalSystemService {
     }
 
     /// 检测并同步当前工程：选取第一个声明可导入的外部系统，以新 generation 启动后台任务。
-    pub fn start(&self, cx: &App, options: ImportOptions) -> Result<u64, SyncError> {
+    pub fn start(&self, runtime: &Runtime, options: ImportOptions) -> Result<u64, SyncError> {
         let root = self
             .inner
             .project_root
             .clone()
             .ok_or(SyncError::NoProjectRoot)?;
         let system = detect(&self.inner.application, &root).ok_or(SyncError::NoSystem)?;
-        self.start_with(cx, system, options)
+        self.start_with(runtime, system, options)
     }
 
     /// 指定外部系统启动同步（调用方负责选择系统；仍要求工程有根目录）。
     pub fn start_with(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         system: Arc<dyn ExternalProjectSystem>,
         options: ImportOptions,
     ) -> Result<u64, SyncError> {
-        self.begin_sync(cx, system, options, 1)
+        self.begin_sync(runtime, system, options, 1)
     }
 
     /// 重试上次失败/取消的同步：沿用上次的系统与选项，attempt 递增。
-    pub fn retry(&self, cx: &App) -> Result<u64, SyncError> {
+    pub fn retry(&self, runtime: &Runtime) -> Result<u64, SyncError> {
         let status = self.status();
         if status.is_running() {
             return Err(SyncError::AlreadyRunning);
@@ -259,7 +259,7 @@ impl ExternalSystemService {
             (last.system.clone(), last.options.clone())
         };
         let attempt = self.inner.state.borrow().attempt.saturating_add(1).max(1);
-        self.begin_sync(cx, system, options, attempt)
+        self.begin_sync(runtime, system, options, attempt)
     }
 
     /// 请求取消进行中的同步：`Running -> Cancelling`，任务协作取消/进程树清理后进入 `Cancelled`。
@@ -288,7 +288,7 @@ impl ExternalSystemService {
 
     fn begin_sync(
         &self,
-        cx: &App,
+        runtime: &Runtime,
         system: Arc<dyn ExternalProjectSystem>,
         options: ImportOptions,
         attempt: u32,
@@ -349,7 +349,7 @@ impl ExternalSystemService {
         let system_name_done = system_name.clone();
 
         let handle = tasks.spawn_with_completion(
-            cx,
+            runtime,
             "导入构建工程",
             move |cancel, task_progress| {
                 progress_work.mirror_to(task_progress);
