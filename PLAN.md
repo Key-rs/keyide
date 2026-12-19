@@ -221,6 +221,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **2026-12-20 进度：UIF-7 阶段 3y–3aa 已落地**：3y 外观切换运行时迁入 `keyide_ui::design::appearance`（`a3ba784`，根包保留产品提供者注入与薄适配）；3z 动作状态版本源迁入 `keyide_ui::actions::state`（`cdf990b`）；3aa 项目树面板迁入 `keyide_ui::panels::tree`，根包新增 `src/tree_panel_service.rs` 投影行/图标/回调并注册面板服务（`6683e13`）。门禁全绿：根包 378 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 59、`keyide-product-minimal` 2、`keyide-ui` 84 = **940 passed**（5 ignored，0 failed）；剩余动作内核/设置窗口/编辑器/壳层宿主等继续按根包白名单迁移。
 
+**2026-12-20 进度：UIF-7 阶段 3ab 已落地（提交 `11471aa`）**：Local History 窗口 UI 迁入 `keyide_product_idea::local_history`（`LocalHistoryHost` 注入工程/VCS 刷新/DialogService/对话框响应回调，使用 `keyide_ui::kit` 与当前主题/图标快照）；根 `src/local_history.rs` 保留 `open` 组合根适配与原有集成测试。门禁全绿：**940 passed**（5 ignored，0 failed）；待续：动作内核/设置窗口/停靠壳层/语言运行时等继续按根包白名单迁移。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。

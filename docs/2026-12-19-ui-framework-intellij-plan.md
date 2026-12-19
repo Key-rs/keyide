@@ -1077,6 +1077,11 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 378 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 84 = 940 passed（5 ignored，0 failed）**。
 - 偏差/仍待推进：动作内核/载体/键位/命令面板（`src/action/*`）、设置窗口与专属页（`src/settings/*`）、编辑器/停靠/壳层宿主（`src/dock/{editor,layout,panels,tool_windows,dnd,persistence,locator,skin}.rs`、`src/chrome/*`、`src/workspace*.rs`）、Local History 窗口与语言基础设施/运行时仍留根包；根包过渡白名单已锁定现状，后续按同样小步迁移。
 
+#### 2026-12-20 UIF-7 阶段 3ab：本地历史窗口 UI 迁入 IDEA 产品包（完成，提交 `11471aa`）
+
+- `src/local_history.rs` 的 Local History 窗口 UI（`LocalHistoryView`/`LocalHistoryScope`/窗口槽位/差异预览/标签/还原）迁入 `keyide_product_idea::local_history`，使用 `keyide_ui::kit`、当前主题/图标/字体快照与 `panel_host` 确认框回调；宿主通过 `LocalHistoryHost` 注入工程、VCS 刷新与 DialogService；根 `src/local_history.rs` 保留 `open` 组合根适配与原有集成测试。
+- 验证：全量门禁全绿；**根包 378 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 84 = 940 passed（5 ignored，0 failed）**。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
