@@ -14,10 +14,14 @@ use keyide_platform::tool_windows::{
 
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::vcs::{
-    self, CommitRequest, CommitResult, FileStatus, VcsAnnotationLine, VcsCapabilities, VcsChange,
-    VcsChangeList, VcsError, VcsProvider, VcsRevision,
+    self as platform_vcs, CommitRequest, CommitResult, FileStatus, VcsAnnotationLine,
+    VcsCapabilities, VcsChange, VcsChangeList, VcsError, VcsProvider, VcsRevision,
 };
 use keyide_platform::vfs::LocalFileSystem;
+
+pub mod vcs;
+
+pub use vcs::*;
 
 pub struct GitPlugin;
 
@@ -28,7 +32,7 @@ impl Plugin for GitPlugin {
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
         let git: Arc<dyn VcsProvider> = Arc::new(GitVcs::new());
-        vcs::contribute(host, 0, git.clone());
+        platform_vcs::contribute(host, 0, git.clone());
         keyide_platform::diff::contribute_content_source(
             host,
             10,
