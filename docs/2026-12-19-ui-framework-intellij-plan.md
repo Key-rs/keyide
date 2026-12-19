@@ -1,0 +1,825 @@
+# keyide UI 框架计划：1:1 对标 IntelliJ Platform（重做版·gpui-kit 优先）
+
+日期：2026-12-19
+状态：计划中（待评审，未开工；未改生产代码）
+本版为 1:1 对标 IntelliJ Platform 的重做版：按 2026-12-19 用户指示，**UI 框架直接照搬 IntelliJ Platform 的架构、接口、职责、生命周期、扩展点和插件贡献方式**，不做“只挑当前需要的简化版”；同时明确工具链铁律：**gpui-kit 优先，gpui 仅受限兜底**。
+前置：`PLAN.md` §1（平台目标/D-P1–D-P4）、`CONVENTIONS.md`、`docs/2026-12-19-plugin-model-and-language-psi-plan.md`（PLG-0..3、PSI-1 已完成）
+参考源码：`D:\idea\intellij-community`（`platform/platform-impl`、`platform/platform-api`、`platform/ide-core`、`platform/editor-ui-api`、`platform/core-ui`、`platform/platform-resources`、`platform/analysis-api` 等）
+
+## 0. 目标与口径
+
+### 0.1 目标
+
+把 keyide 的 UI 做成 **IntelliJ Platform UI 框架的 Rust + gpui-kit 对应实现**（gpui 仅受限兜底）：
+
+- **接口/职责 1:1**：IntelliJ UI 框架有的机制，keyide 都有对应模块/类型/接口/EP/生命周期；不允许 AI 自创“简化版 UI 框架”替代。
+- **扩展性 1:1**：IntelliJ 用 `plugin.xml` + EP 声明的 UI 扩展（工具窗、动作/菜单组、设置页、状态栏 widget、通知组、欢迎屏、文件编辑器提供者、编辑器通知、DataRule、主题/图标等），keyide 用同结构的 `PluginDescriptor`/贡献 DTO/EP/贡献流水线实现；静态插件与运行时插件共享同一套声明语义（运行时通过 manifest/JSON-RPC）。
+- **产品定制方式 1:1**：产品（CLion 参考产品）只通过主题/图标/logo、默认布局 profile、动作/菜单目录、设置目录、产品专属页面/面板/工厂、欢迎屏/onboarding、产品配置来定制；**UI 框架代码中不出现任何具体产品/语言/构建系统分支**。
+- **数据流/生命周期/线程语义对齐**：`DataContext`/`UiDataProvider`、`ActionUpdateThread` 的 UI/后台更新分离、`Disposer`、`MessageBus`、`ModalityState`、`Settings` 的 selected/modified/errors 会话、工具窗懒创建/可用性/布局 profile/迁移版本、编辑器区 `FileEditorManager` 等全部照 IntelliJ 的语义实现。
+- **外观不回退**：迁移期间 CLion 默认外观/资产/几何/测试保持现状；每片先搬代码/接配置，再改行为。
+
+### 0.2 “照搬”的技术口径
+
+- **照搬的是架构与契约**：模块划分、接口职责、类型关系、扩展点结构、生命周期、数据流、插件贡献模型、产品定制缝。接口/类型名尽量保留 IntelliJ 原名（Rust 命名习惯可调整大小写；`JB*` 品牌前缀在通用层改为 `Ui*`，如 `JBColor`→`UiColor`、`JBUI`→`UiMetrics`，对照表保留原名）。
+- **不是复制 Java/Swing 代码**：实现用 Rust + **gpui-kit** 重写；gpui 仅在 gpui-kit 无法实现目标功能/效果时，在 `keyide-ui` 的隔离适配层内使用（见 0.3）。不引入 Swing/AWT/EDT/ReadWriteLock/旧新 UI 双路径；IntelliJ 中依赖 Swing 的接口在 keyide 中对应为 gpui-kit 视图/实体，但接口职责、方法语义、调用时机保持一致。
+- **线程/并发映射**：IntelliJ EDT（UI 线程）+ BGT（后台更新）+ ReadAction/WriteAction 的语义，映射为 keyide 的 gpui-kit/gpui 主线程（UI）+ `Runtime`/`TaskService` 后台/专用线程 + 不可变快照/版本/代际丢弃 + `Disposer` 作用域；不复制读写锁。
+- **范围**：只覆盖 UI 框架；语言/PSI/LSP、索引、调试/运行/VCS 等仍按既有平台计划推进。UI 框架与它们通过 `DataContext`/服务/EP 交互。
+
+### 0.3 工具链铁律：gpui-kit 优先，gpui 仅受限兜底
+
+> 用户 2026-12-19 明确：**我们要用的是 gpui-kit，不是 gpui。gpui 还在发展、API 不稳定；能用 gpui-kit 的就用 gpui-kit；如果 gpui-kit 没有办法实现我们的功能、效果与目标不一样，才用 gpui 写。** 这是本计划的硬约束，不是建议。
+
+**铁律 1（默认）**：所有 UI 代码默认只使用 `gpui_kit` 的公开 API、组件、主题、事件、实体/窗口/执行器、测试支持（`#[gpui_kit::test]` 等）。能用 gpui-kit 完成的功能、交互、视觉效果、性能预算，一律用 gpui-kit；不得因为“自己写更顺手/少绕一层”而直接改用 gpui。
+
+**铁律 2（例外条件）**：只有满足以下之一才允许使用 gpui：
+- gpui-kit 公开 API 没有对应能力，无法实现目标功能；
+- gpui-kit 的实现效果/交互/性能/可访问性达不到与 IntelliJ 对齐的目标，且无法通过 gpui-kit 组合/配置解决；
+- gpui-kit 存在明确缺陷/阻塞，上游修复排期不可接受。
+
+**铁律 3（隔离）**：直接使用 gpui 的代码**只允许**集中在 `crates/keyide-ui/src/gpui_ext/`（或经评审登记的极少数适配文件，如 `editor/gpui_impl.rs`），由 `keyide-ui` 封装为稳定、可测试的对外 API。`keyide-platform`、`keyide-product-*`、根包 `src/`、插件/运行时宿主**不得直接依赖/导入 `gpui`**；根包启动入口继续只使用 gpui-kit（现有 `main.rs` 的 `gpui_kit::application()` 不变）。`keyide-ui` 对外/对插件尽量暴露自己的类型与句柄（如 `UiView`/`AnyView` 封装、`WorkbenchHandle`）；直接来自 `gpui` crate 的类型只留在 `gpui_ext` 内部（`gpui_kit` 公开重导出的类型按 gpui-kit 公开 API 使用）。
+
+**铁律 4（上游优先）**：缺的若是通用能力（组件、overlay/glass pane、拖拽、文本/编辑器装饰、可访问性、DPI、主题等），先评估**补 gpui-kit**（keyide 通过本机 path 依赖消费；遵守 CONVENTIONS：不 fork、不绕库）；只有上游不可行/排期不允许时才在 `gpui_ext` 写 gpui 兜底。
+
+**铁律 5（登记与评审）**：每个 gpui 兜底必须登记到“gpui 例外登记表”（见 §10.2）：位置、缺失能力/效果差异、为何 gpui-kit 不可行、所需最小 gpui API 面、是否有上游 gpui-kit 方案、影响范围、测试与验证、计划上游化/移除条件。新增例外需在切片评审中确认；禁止无登记的直接 `use gpui::`。
+
+**铁律 6（依赖与边界检查）**：`Cargo.toml` 中只有 `keyide-ui` 可以按需声明 `gpui` 依赖（如确需；版本跟随 gpui-kit 锁定）；`keyide-platform` 正式依赖不含 `gpui-kit`/`gpui`；`keyide-product-*`/根包不直接依赖 `gpui`。边界测试扫描 `use gpui::`/`gpui::` 路径，只允许 `gpui_ext/` 白名单文件；`use gpui_kit::` 在 `keyide-ui`/产品包允许（但产品/插件契约不泄漏 gpui-kit 类型到 `keyide-platform`）。现有基线（根 `Cargo.toml` 与 `keyide-ui` 均无 `gpui` 直接依赖）保持；任何新增直接 `gpui` 依赖都必须对应例外登记。
+
+**铁律 7（测试）**：UI 测试优先 `#[gpui_kit::test]`/gpui-kit 测试后端；`gpui_ext` 的兜底实现必须有针对性的行为/视觉/边界测试，证明它与 gpui-kit 路径组合后满足目标效果，并尽量保持可替换性（上游支持后可删除）。
+
+**决策流程（每次要做新 UI 能力时按顺序）**：
+1. 先查 gpui-kit 是否已有公开组件/API/扩展点（本机 gpui-kit 源码为准）；
+2. 能用 gpui-kit 组合/配置/主题/事件实现 → 直接用 gpui-kit；
+3. 不能或效果不符 → 评估给 gpui-kit 补能力（上游方案）；
+4. 上游不可行/排期不允许 → 在 `gpui_ext` 写最小 gpui 适配，登记例外、测试、封装；
+5. 禁止：在产品/平台/根包直接 `use gpui::`；把 gpui 类型放进 `keyide-platform::ui`/插件契约；为了省事绕开 gpui-kit 重写控件/渲染。
+
+### 0.4 目标 crate/模块结构
+
+```text
+crates/keyide-platform/                # 对应 IntelliJ core-api/core-ui/editor-ui-api/platform-api/ide-core 的 UI 公共 API（无 gpui-kit/gpui 类型）
+  src/ui/                              # 新增：UI 公共 API（只含中性类型/描述符/EP/trait，不出现 gpui_kit/gpui）
+    data.rs                            # DataKey<T>/DataContext/DataProvider/UiDataProvider/DataSink/DataSnapshot/UiDataRule
+    action.rs                          # AnAction/ActionGroup/Presentation/ActionUpdateThread/ActionManager/ActionToolbar/ActionPopupMenu/ActionPlaces/ActionPromoter/AnActionEvent
+    toolwindow.rs                      # ToolWindowEP 描述符/LayoutProfileDescriptor/LayoutApplyMode/布局与状态 DTO/ToolWindowManager 服务契约
+    settings.rs                        # ConfigurableEP 元数据/ConfigurableGroup/SearchableConfigurable/SettingsPageDescriptor/SettingsEditor 描述符/search.optionContributor EP
+    editor.rs                          # FileEditorProviderDescriptor/EditorNotificationProviderDescriptor/EditorAreaState/EditorTabState/EditorColorsScheme 元数据
+    dialog.rs                          # DialogRequest/DialogPanel 数据契约/ValidationInfo/Modality 描述
+    status_bar.rs / notification.rs / welcome.rs   # 扩展已有 EP/描述符
+    theme.rs                           # ThemeTokenMetadata/IconDescriptor/IconSource/ThemePackage 元数据
+  src/{commands,tool_windows,settings_pages,dialogs,status_bar,notifications,appearance,keymap,window_sessions,extensions,plugin,contribution}.rs  # 既有契约保留并增量扩展
+
+crates/keyide-ui/                      # 对应 IntelliJ platform-impl/editor-ui-ex/platform-resources 的 gpui-kit 实现（gpui 仅 gpui_ext/ 受限兜底）
+  src/
+    runtime.rs                         # 已有 gpui-kit Runtime 适配（保留）
+    gpui_ext/                          # 唯一允许直接使用 gpui 的隔离适配层（每个例外登记；优先上游 gpui-kit；封装成稳定 API）
+    data/                              # DataContext 实现：SimpleDataContext/CustomizedDataContext/DataManager/UiDataProvider 链/UiDataRule 应用
+    actions/                           # ActionManagerImpl/Presentation 计算/更新会话/ActionToolbarImpl/ActionPopupMenuImpl/ActionPromoterImpl/菜单模型/载体
+      carriers/                        # 菜单栏、主工具栏、右键菜单、命令面板、工具窗菜单、状态栏动作
+    workbench/                         # WindowManager/IdeFrame/IdeFrameEx/ProjectFrameHelper/IdeRootPane/ContentLayout/IdeGlassPane/WorkbenchConfig/启动 gate/焦点恢复/窗口会话
+    tool_windows/                      # ToolWindowManagerImpl/ToolWindow/ContentManager/Content/ToolWindowFactory/Stripe/StripeButton/ToolWindowPane/ToolWindowHeader/ButtonManager/DnD/ContentLayout/布局 profile seed+migration/持久化/事件
+    editor/                            # FileEditorManagerImpl/FileEditorComposite/FileEditor/TextEditor/FileEditorProvider/EditorWindow/EditorsSplitters/EditorTabbedContainer/EditorNotification/FileEditorManagerListener/Editor/EditorEx/EditorFactory/CaretModel/SelectionModel/FoldingModel/MarkupModel/InlayModel/SoftWrapModel/ScrollingModel/IndentsModel/EditorColorsScheme/EditorColorsManager/EditorHighlighter/EditorEventMulticaster/EditorActionHandler/TypedAction
+    settings/                          # SettingsDialog/SettingsNonModalDialog/SettingsDialogFactory/SettingsNonModalDialogFactory/ConfigurableEditor/ConfigurableController/SettingsTreeView/SettingsSearch/SettingsFilter/ConfigurablesListPanel/SettingsFrameMembers/Projects/Tabs/OptionsEditorContext/OptionsEditorColleague/ConfigurableWrapper/ShowSettingsUtil/SettingsEditor/schema+custom 页宿主
+    dialogs/                           # DialogWrapper/DialogWrapperPeer/DialogPanel/DialogValidation/ComponentValidator/Messages/validation/button 语义
+    popups/                            # JBPopupFactory 对应实现/ListPopup/PopupChooserBuilder/Balloon/BalloonBuilder
+    notifications/                     # NotificationService 渲染：balloon/通知中心/通知组/动作
+    status_bar/                        # StatusBar 实现/StatusBarWidgetsManager/StatusBarWidgetFactory 消费/显隐/持久化
+    welcome/                           # WelcomeScreen 实现/WelcomeScreenProvider 消费/NonModalWelcomeScreen/onboarding
+    design/                            # UITheme/UIThemeMetadata/UIThemeBean/LafManager/UIThemeLookAndFeelInfo/UiThemeProviderListManager/UiColor/UiMetrics/UiScale/CurrentTheme/UiUtil/ColorUtil/IconLoader/IconDescriptor/IconPathPatcher/Svg 颜色 patcher/AllIcons 注册表
+    components/                        # 对应 JB* 组件与 UI DSL：FormBuilder/UiDsl(panel/row/cell/titledSeparator/collapsibleRow/grid)/UiTextField/UiCheckBox/UiComboBox/UiTable/UiList/UiScrollPane/UiTabs/SearchTextField/ComponentValidator/Banner/EmptyState/Progress/Toast 等（薄封装 gpui-kit，不 fork；缺能力先上游/再 gpui_ext）
+    context/                           # UiContext 快照组装/焦点链/Provider 注册/Rule 应用/revision
+
+crates/keyide-product-clion/           # 对应 IntelliJ 产品层：CLion 产品包（新 crate）
+  ├─ product 配置/品牌：名称、logo、home title、欢迎屏/onboarding、产品模式
+  ├─ 主题值/图标包：ManyIslandsDark/Light 等主题 JSON 值、expui 图标/提取资产（按现有许可边界）
+  ├─ 默认布局 profile：ToolWindowLayoutProfileProvider 数据（apply_mode/migration_version）
+  ├─ 动作/菜单目录：CLion 顶层 12 组、FileMenu、占位动作/动作处理器
+  ├─ 设置目录/页面：213 节点目录数据、CLion 专属 Configurable/SettingsEditor 页实现
+  ├─ 产品专属面板：Targets/Commit/Diff/LocalHistory/Database/Python/Rust 占位等（通用面板不在产品包）
+  └─ 产品约定：product_conventions 的 UI 部分、产品工厂（WorkbenchConfig/PanelFactoryTable 等）
+
+crates/keyide-product-minimal/（或根内 minimal 包）   # 第二产品验证：复用同一 UI 框架，独立配置/面板/主题
+
+src/（根包 keyide）                    # 最终只剩 main.rs + app bootstrap + 产品选择/组合根
+```
+
+依赖方向：`keyide-product-* → keyide-ui → keyide-platform`；`keyide-platform` 正式依赖不含 `gpui-kit`/`gpui`；`keyide-ui` 不依赖根包/产品包；产品包不被框架反向依赖；`gpui` 直接依赖只允许 `keyide-ui` 且仅用于 `gpui_ext/` 例外（默认不新增，优先 gpui-kit/上游）。
+
+---
+
+## 1. IntelliJ Platform UI 框架拆解（照搬对象）
+
+### 1.1 分层
+
+1. **公共 UI API 层**（IntelliJ：`core-ui`、`editor-ui-api`、`platform-api`、`ide-core` 的公共接口）
+   - `DataKey`/`DataContext`/`DataProvider`/`UiDataProvider`/`DataSink`/`DataSnapshot`/`UiDataRule`；
+   - `AnAction`/`ActionGroup`/`Presentation`/`ActionManager`/`ActionToolbar`/`ActionPopupMenu`/`ActionPlaces`/`ActionPromoter`/`ActionUpdateThread`；
+   - `ToolWindowManager`/`ToolWindow`/`ContentManager`/`Content`/`ToolWindowEP`/`ToolWindowFactory`；
+   - `FileEditorManager`/`FileEditor`/`TextEditor`/`Editor`/`EditorFactory`/`FileEditorProvider`；
+   - `Configurable`/`ConfigurableGroup`/`ConfigurableEP`/`SearchableConfigurable`/`SettingsEditor`/`ShowSettingsUtil`；
+   - `DialogWrapper`/`DialogPanel`/`JBPopupFactory`/`Messages`；
+   - `NotificationGroup`/`NotificationService`/`StatusBarWidgetFactory`/`StatusBarWidget`/`WelcomeScreenProvider`；
+   - `UIThemeMetadata`/`IconDescriptor`/`IconLoader`。
+2. **实现层**（IntelliJ：`platform-impl`、`editor-ui-ex`、`platform-resources` 等）
+   - `ProjectFrameHelper`/`IdeRootPane`/`ContentLayout`/`IdeGlassPane`/`WindowManagerImpl`；
+   - `ToolWindowManagerImpl`/`ToolWindowPane`/`Stripe`/`ToolWindowStripeManagerImpl`/`ToolWindowPaneNewButtonManager`/`ToolWindowHeader`/`ToolWindowDragHelper`/`ToolWindowDropArea`/`ToolWindowDefaultLayoutManager`/`ToolWindowLayoutProfileProvider`；
+   - `ActionManagerImpl`/`ActionToolbarImpl`/`ActionPopupMenuImpl`/`ActionPromoter`；
+   - `FileEditorManagerImpl`/`EditorsSplitters`/`EditorWindow`/`EditorTabbedContainer`/`EditorImpl`/`EditorComponentImpl`/`EditorGutterComponentImpl`/`CaretModel`/`SelectionModel`/`MarkupModel`/`InlayModel`/`FoldingModel`/`EditorHighlighter`；
+   - `SettingsDialog`/`SettingsNonModalDialog`/`SettingsDialogFactory`/`ConfigurableEditor`/`ConfigurableController`/`SettingsTreeView`/`SettingsSearch`/`OptionsEditorContext`/`OptionsEditorColleague`；
+   - `DialogWrapper` 实现/`DialogPanel`/`JBPopupFactory`/`Balloon`；
+   - `UITheme`/`UIThemeMetadata`/`LafManager`/`JBColor`/`JBUI`/`IconLoader`/`IconPathPatcher`/`AllIcons`；
+   - `JB*` 组件、`FormBuilder`、Kotlin UI DSL、`ComponentValidator`。
+3. **产品层**（IntelliJ：`idea/`、产品描述/打包配置、bundled plugins）
+   - 品牌/logo/欢迎屏/onboarding、主题 JSON/图标包、默认布局 profile、菜单/动作目录、设置目录/页面、产品专属工具窗/编辑器/状态栏 widget、产品约定、产品插件集合。
+4. **扩展点/插件声明层**
+   - `plugin.xml`：`<actions>/<group>/<add-to-group>`、`<toolWindow>`、`<applicationConfigurable>/<projectConfigurable>`、`<statusBarWidgetFactory>`、`<notificationGroup>`、`<welcomeScreen>`、`<fileEditorProvider>`、`<editorNotificationProvider>`、`<uiDataRule>`、`<search.optionContributor>`、`<toolWindowLayoutProfileProvider>`、主题/图标/键位等；平台通过 `ExtensionPointName` 懒加载、按 owner 清理。
+5. **运行时/线程/生命周期**
+   - UI 线程（EDT）与 BGT；`ActionUpdateThread`（BGT 优先，EDT 仅 UI 状态）；`ReadAction`/`WriteAction`；`ModalityState`；`Disposer` 父子释放；`MessageBus`/监听器；`TransactionGuard`；协程/`StateFlow`。
+   - keyide 映射：UI 线程 = gpui-kit 主线程；BGT = `Runtime`/`TaskService` 后台/专用线程；Read/WriteAction = 不可变快照 + 版本/代际 + 后台任务；`ModalityState` = 窗口模态栈/`Workbench`；`Disposer`/`MessageBus` 已有平台实现；协程/`StateFlow` = gpui-kit `Entity`/订阅/`Task`/`futures`。
+
+### 1.2 核心设计原则（照搬）
+
+1. **一切 UI 入口都是 EP/声明式贡献**，框架不写死产品页面/面板/动作/菜单/目录。
+2. **Action + DataContext 是交互核心**：一个动作同时服务所有载体，状态由上下文/Presentation 更新决定。
+3. **模型/服务与视图分离**：组件不拥有业务状态；`Editor`/`ToolWindow`/`Configurable` 都是模型+生命周期+UI 适配。
+4. **产品定制有正式缝**：`SettingsDialogFactory`（open service）、`ToolWindowLayoutProfileProvider`、`WelcomeScreenProvider`、主题/图标 patcher、产品插件集合等。
+5. **生命周期/线程/数据流规则明确**：`Disposer`、UI/BGT、上下文快照/规则、设置会话（selected/modified/errors）、工具窗懒创建/可用性/布局 profile/迁移版本。
+6. **设计令牌/主题元数据**：UI 主题 JSON + metadata（key 描述/source/since/deprecated）+ 命名色/缩放/CurrentTheme；编辑器配色方案独立。
+7. **可测试/可扩展**：EP 贡献/撤回、上下文、Presentation、Configurable 生命周期、布局 profile、编辑器 provider、主题 token 覆盖都有契约测试；插件可贡献同一套 UI 扩展。
+
+---
+
+## 2. keyide 现状与差距（照搬视角）
+
+### 2.1 现状
+
+- 根包 `src/` 持有几乎全部 UI：`workspace.rs`（1138 行，根视图 + 30+ 动作处理器 + 布局保存 + 弹层/对话框宿主）、`dock/*`（停靠/工具窗/拖拽/持久化/皮肤/面板，约 7000+ 行）、`chrome/*`（标题栏/竖条/状态栏，约 1800 行）、`action/*`（动作/载体/CLion 菜单抄表/键位/命令面板，约 5000 行）、`settings/*`（设置窗口 + 静态 213 节点目录 + 写死内置页，约 6000 行）、`theme/*`（CLion 主题 JSON/令牌/图标/渐变，约 3900 行）、`editor_session.rs`（3102 行）等。
+- `crates/keyide-ui` 只有 `runtime.rs`/`dialogs.rs`/`notifications.rs`（约 530 行）：gpui-kit Runtime 适配、AlertDialog 宿主、通知事件流。
+- 平台已有种子契约：`contract.rs`、`commands.rs`（`CommandContribution/CommandAvailability/CommandPlace/CommandContext`，但只有 4 个字符串 data key + `native_app_mut`）、`tool_windows.rs`（`ToolWindowDescriptor`，无工厂/可用性/布局 profile）、`settings_pages.rs`（`Configurable` 仅 4 种字段、无 group/自定义页/搜索贡献者）、`dialogs.rs`、`status_bar.rs`、`notifications.rs`、`appearance.rs`（`THEME_PACKAGE_EP`/`ICON_THEME_PACKAGE_EP`）、`keymap.rs`、`window_sessions.rs`。
+- 现有结构是“按 CLion 截图逐块做出来的纵向切片”，不是 UI 框架：`Workspace` 是 god view；`dock/panels.rs::factory_for(name)` 按名字 match 产品面板；`dock/tool_windows.rs` 把布局状态挂在 `WorkspaceHandle`；`action` 两套模型 + `catalog.rs` 写死 CLion 菜单；`settings` 的 `NodeKind` + `content.rs` match 写死所有内置页，`SettingsView` 持有 run/debug/test/language_servers/keymap/plugin_pages 业务草稿；`theme` 是 CLion 专用结构且视图直接 `crate::theme::*`；`editor_session.rs` 混合视图与会话/LSP/PSI；`plugin/mod.rs` 把 `TOOL_WINDOW_EP` 投影成带产品工厂的 `Registry`。
+
+### 2.2 对照 IntelliJ 的关键缺口
+
+| IntelliJ 机制 | keyide 现状 | 需要照搬补齐 |
+| --- | --- | --- |
+| `DataContext`/`UiDataProvider`/`DataKey`/`UiDataRule` | 无通用 UiContext；`CommandContext` 只有 application/project/place/4 个字符串 data/native_app_mut | 类型安全 `DataKey`/`UiContext`/`UiDataProvider`/`DataSink`/`DataSnapshot`/`UiDataRule` EP；焦点链快照；动作/设置/工具窗/编辑器都用它 |
+| `AnAction`/`ActionGroup`/`Presentation`/`ActionManager`/`ActionToolbar`/`ActionPopupMenu`/`ActionUpdateThread`/`ActionPromoter` | 平台 `commands.rs` + 产品 `src/action` 两套；`Entry::Live` 持 gpui `Box<dyn Action>`；CLion 菜单写死；无 Presentation 更新模型 | 1:1 动作接口与实现；所有载体共用；`plugin.xml` 风格动作/组声明；BGT/UI 更新会话映射 |
+| `ToolWindowEP`/`ToolWindowFactory`/`ToolWindowManager`/`ToolWindow`/`ContentManager`/`Content`/`ToolWindowPane`/Stripe/Header/DnD/`ToolWindowLayoutProfileProvider` | 基于 gpui-kit 自建 `dock/*`；`ToolWindowDescriptor` 无工厂/可用性/layout profile；面板工厂按名 match；布局状态在 `WorkspaceHandle` | keyide-ui 完整 ToolWindow 框架（懒创建/可用性/内容 tabs/锚点/split/浮窗/最大化/拖拽/布局 profile/迁移/持久化/事件）；产品只给描述/工厂/布局 profile/专属面板 |
+| `FileEditorManager`/`FileEditor`/`TextEditor`/`Editor`/`EditorFactory`/`EditorsSplitters`/`EditorWindow`/`FileEditorProvider`/`EditorNotificationProvider` | `editor_session.rs` 3102 行混合会话/视图；`dock/editor.rs` 手写标签/编辑区；无 FileEditorProvider/通用 EditorArea | keyide-ui 完整 Editor 区框架（模型/标签/分屏/自定义编辑器/通知/导航历史/状态恢复）；`EditorSession` 退为 host/适配器 |
+| `Configurable`/`ConfigurableEP`（id/groupId/parentId/groupWeight/displayName/key/bundle/instance/provider/nonDefaultProject/dynamic/children/treeRenderer…）/`ConfigurableGroup`/`SettingsDialog`/`SettingsNonModalDialog`/`SettingsDialogFactory`/`ConfigurableEditor`/`SettingsTreeView`/`SettingsSearch`/`OptionsEditorContext`/`OptionsEditorColleague`/`SettingsEditor`/`ShowSettingsUtil` | 平台 `Configurable` 只有 4 字段；产品 `NodeKind` 写死页面；静态 213 节点目录；`SettingsView` 持业务字段 | 1:1 设置框架；所有页（含 Appearance/Keymap/Plugins/Run/Debug/Test 等）EP/产品数据；通用设置窗口/会话/搜索/校验/Apply；产品只提供目录数据/页面实现 |
+| `DialogWrapper`/`DialogPanel`/`DialogValidation`/`ComponentValidator`/`JBPopupFactory`/`ListPopup`/`PopupChooserBuilder`/`Messages` | 平台 `DialogService`/AlertDialog 适配；无 DialogPanel/通用校验/弹层工厂 | 1:1 对话框/弹层/校验语义；宿主 gpui-kit 实现（必要时 gpui_ext 兜底）；产品自定义对话框走同一模型 |
+| `NotificationGroup`/`NotificationService`/`StatusBarWidgetFactory`/`StatusBarWidget`/`WelcomeScreenProvider` | 平台有 EP/服务；keyide-ui 只有通知事件流；无通用状态栏/欢迎屏宿主 | 通用通知 balloon/中心、状态栏宿主/widget 生命周期、欢迎屏宿主/provider |
+| `UITheme`/`UIThemeMetadata`/`LafManager`/`JBColor`/`JBUI`/`CurrentTheme`/`IconLoader`/`IconDescriptor`/`IconPathPatcher`/`AllIcons`/`EditorColorsScheme` | `src/theme` CLion 专用结构；无 token metadata/通用主题服务；视图直接 `theme::*`；图标字节分散 | keyide-ui 通用设计系统/主题/Laf/图标/缩放；产品只提供主题值/图标资产；编辑器配色独立 |
+| `JB*` 组件、`FormBuilder`、Kotlin UI DSL、`ComponentValidator` | 各视图手写 `div()`+魔法 `px()`；无通用表单/校验/组件层 | keyide-ui 组件/表单/DSL（薄封装 gpui-kit，不 fork）；统一 token/焦点/键盘/无障碍/i18n |
+| `plugin.xml` 声明式 UI 扩展 | 平台 `Plugin`/`PluginContext` + 运行时 manifest 已有，但 UI 贡献 DTO/EP 不完整 | 补齐 UI 贡献 DTO/EP/sink：actions/groups/toolwindow/configurable/statusbar/notification/welcome/fileEditor/editorNotification/uiDataRule/search.optionContributor/themeMetadata/iconTheme 等；静态/运行时同语义 |
+
+---
+
+## 3. 照搬对照表（IntelliJ → keyide）
+
+> 说明：表内 keyide 目标位置为最终归属；切片施工时可按依赖先后逐步迁入。`keyide-platform::ui` 只放无 gpui-kit/gpui 类型；返回 gpui-kit 视图/组件的 trait 与实现放 `keyide-ui`（默认 gpui-kit，gpui 仅 `gpui_ext/` 受限兜底）；运行时插件只能声明中性 DTO/Schema 页/RPC 内容，不能直接实现 gpui-kit 工厂（可信编译期插件/产品包可以）。
+>
+> UIF-0 起施工 parity checklist（含状态/切片/验证、命名/API/impl 规则、UI 现状→目标归属表）见 `docs/2026-12-19-ui-framework-parity-checklist.md`；基线记录见 `docs/2026-12-19-ui-framework-uif0-baseline.md`。
+
+### 3.1 DataContext / UiDataProvider / 动作系统
+
+| IntelliJ 类型/机制 | 关键语义 | keyide 目标 |
+| --- | --- | --- |
+| `DataKey<T>` | 类型安全 key，静态注册/按名查找 | `keyide-platform::ui::data::DataKey<T>`（`const fn new(id)`；兼容旧字符串 key 常量） |
+| `DataContext` / `DataProvider` | 按上下文链取数据；动作/组件只读 | `keyide-platform::ui::data::{DataContext, DataProvider}` trait；`SimpleDataContext`/`CustomizedDataContext` 在 `keyide-ui::data` |
+| `UiDataProvider` / `DataSink` / `DataSnapshot` / `UiDataRule` | UI 快照由组件链提供；规则 EP 补充；后台规则；不可覆盖已有数据 | `keyide-platform::ui::data` 定义 trait/EP（`keyide.uiDataRule`）；`keyide-ui::data` 组装焦点链快照/应用规则 |
+| `ActionUpdateThread` / `UpdateSession` | BGT 优先，EDT 仅 UI；后台更新有读访问保证 | `ActionUpdateThread::{Background, Ui}` + 更新会话；gpui-kit 映射：后台 `Runtime` 会话持不可变 `UiContext` 快照，结果按代际回到 UI；UI 线程只读 UI 状态 |
+| `AnAction` / `AnActionEvent` / `Presentation` | 模板 Presentation + 每 place 副本；`update` 改状态；`actionPerformed` 执行；`getActionUpdateThread`；`isDumbAware`；图标/文本/描述/enabled/visible/checked/toggle/popup | `keyide-platform::ui::action::{AnAction, ActionGroup, AnActionEvent, Presentation, ActionUpdateThread, ActionPlaces, ActionPromoter, ActionUpdateThreadAware, AnActionWrapper}`；`keyide-ui::actions` 实现计算/缓存/更新会话 |
+| `ActionGroup` / `DefaultActionGroup` / `ActionRef` / `add-to-group` | 动作树/菜单组/占位/引用/相对排序；可搜索 | 平台动作/组贡献 DTO + `keyide-ui::actions::MenuModel/ToolbarModel`；组树数据由插件/产品声明 |
+| `ActionManager` / `ActionToolbar` / `ActionPopupMenu` | 注册/替换/按 id 查找动作；由 group+place 创建工具栏/弹出菜单；`ActionPlaces` 区分载体 | `keyide-platform::ui::action::{ActionManager, ActionToolbar, ActionPopupMenu}` trait；`keyide-ui::actions` 实现（`ActionManagerImpl`/`ActionToolbarImpl`/`ActionPopupMenuImpl`） |
+| `ActionPromoter` / `ActionPlaces` / `ActionUpdateThreadAware` | 动作提升/排序/位置/更新线程 | 平台 trait + EP；keyide-ui 实现 |
+| `AnAction` 图标/文本 i18n/快捷键 | `Presentation` 动态 supplier、`ShortcutSet`、keymap 绑定 | 平台 `IconSource`/i18n key；`KeymapService`/`KEYMAP_EP` 绑定 action id；keyide-ui 渲染 |
+| `plugin.xml` `<actions>/<action>/<group>/<add-to-group>` | 动作/组声明式注册、排序、挂载点 | 平台 UI 贡献 DTO（`ActionContribution`/`ActionGroupContribution`）+ `ContributionPipeline` sink；静态插件 builder，运行时 manifest v2/v3 同 DTO |
+
+### 3.2 Workbench / Window / ToolWindow
+
+| IntelliJ 类型/机制 | 关键语义 | keyide 目标 |
+| --- | --- | --- |
+| `WindowManager` / `WindowManagerImpl` / `IdeFrame` / `IdeFrameEx` | 按工程/窗口管理 frame；窗口标题/状态/图标；多窗口 | `keyide-platform::ui` 窗口/会话 DTO；`keyide-ui::workbench::{WindowManager, IdeFrame, WindowSession}` |
+| `ProjectFrameHelper` / `IdeFrameImpl` / `IdeRootPane` / `ContentLayout` / `IdeGlassPane` | Frame 组合根：标题栏/项目标签/工具栏/工具窗区/编辑区/状态栏/glass pane；实现 `UiDataProvider` | `keyide-ui::workbench::{ProjectFrameHelper, IdeRootPane, ContentLayout, IdeGlassPane, Workbench, WorkbenchConfig}` |
+| `ToolWindowEP`（EP `com.intellij.toolWindow`） | `id`/`anchor`/`icon`/`factoryClass`/`secondary`/`canCloseContents`/`doNotActivateOnStart`/`conditionClass` | `keyide-platform::ui::toolwindow::ToolWindowEP` 描述符 + EP `keyide.toolWindow`（扩展既有 `TOOL_WINDOW_EP`；保留旧 `ToolWindowDescriptor` 兼容） |
+| `ToolWindowFactory` | 懒初始化 `createToolWindowContent(project, toolWindow)`；`isApplicableAsync`/`shouldBeAvailable`/`anchor`/`icon` | `keyide-ui::tool_windows::ToolWindowFactory`（gpui-kit 面向，可信编译期插件/产品包实现；必要时 gpui_ext 兜底）；可用性/条件描述符在中性层 |
+| `ToolWindowManager`（Project 服务） | 注册/查询/激活/显示/隐藏/最大化/浮窗/类型/锚点/split/auto-hide/balloon/监听器 | `keyide-platform::ui::toolwindow` 服务契约；`keyide-ui::tool_windows::ToolWindowManager` 按窗口/工程实现（替代 `WorkspaceHandle.tool_layout`/Global） |
+| `ToolWindow` | `id`/`isActive`/`activate`/`isVisible`/`show`/`hide`/`anchor`/`split`/`autoHide`/`type`/`icon`/`title`/`isAvailable`/`setAvailable`/`getContentManager`/`getDecorator` | `keyide-ui::tool_windows::ToolWindow`；内部持状态/内容管理器/事件 |
+| `ContentManager` / `Content` / `ContentFactory` | 工具窗内多标签页；内容显示名/图标/组件/焦点/释放/关闭；选择/历史 | `keyide-ui::tool_windows::{ContentManager, Content, ContentFactory}`；gpui-kit 视图句柄/实体 |
+| `ToolWindowPane` / `Stripe` / `StripeButton` / `ToolWindowStripeManagerImpl` / `ToolWindowPaneNewButtonManager` / `ToolWindowHeader` / `ToolWindowDragHelper` / `ToolWindowDropArea` / `ContentLayout` | 工具窗 UI 实现：竖条按钮/更多按钮/主副组/头部/标签/拖拽/停靠/按钮管理 | `keyide-ui::tool_windows` 对应组件/管理器；gpui-kit 提供底层 dock/拖拽，keyide-ui 实现 IntelliJ 语义 |
+| `ToolWindowLayoutProfileProvider`（EP `com.intellij.toolWindowLayoutProfileProvider`） | 按 `profileId`/newUI 提供 `DesktopLayout`；`applyMode`（`SEED_ONLY`/`FORCE_ONCE`）+ `migrationVersion` | `keyide-platform::ui::toolwindow::{LayoutProfileDescriptor, LayoutApplyMode}` + EP `keyide.toolWindowLayoutProfileProvider`；`keyide-ui::tool_windows::ToolWindowLayoutProfileService`；CLion profile 数据在产品包 |
+| `ToolWindowDefaultLayoutManager` / `ProjectFrameToolWindowLayout` / `ToolWindowStateProjectService` / `WindowState` | 默认布局/每工程布局持久化/恢复/迁移 | `keyide-ui::tool_windows::layout`/`persistence`；持久化经平台 `SettingsStore`/`WindowSessionService`（不直接 `std::fs`） |
+| `ToolWindowManagerListener` / 事件 | 工具窗注册/显示/隐藏/选择/布局变化 | 平台 `Topic`/`MessageBus` 或 keyide-ui 事件流；owner 释放 |
+
+### 3.3 Editor 区
+
+| IntelliJ 类型/机制 | 关键语义 | keyide 目标 |
+| --- | --- | --- |
+| `FileEditorManager` / `FileEditorManagerEx`（Project 服务） | 打开/关闭文件；`FileEditorComposite`（一文件多编辑器）；异步 `requestOpenFile`；导航历史；分屏/窗口；`FileEditorManagerListener` | `keyide-platform::ui::editor` 服务契约/DTO；`keyide-ui::editor::FileEditorManager` 实现（按窗口/工程）；替代 `editor_session.rs` 的通用标签/打开逻辑 |
+| `FileEditor` / `TextEditor` | `getComponent`/`getName`/`getState`/`setState`/`isModified`/`isValid`/`selectNotify`/`deselectNotify`/`getActions`/`dispose` | `keyide-ui::editor::{FileEditor, TextEditor}` trait（gpui-kit 视图/实体） |
+| `FileEditorProvider`（EP `com.intellij.fileEditorProvider`） | 按文件选择/创建 `FileEditor`；`accept`/`createEditor`/`getPolicy`/`disposeEditor` | `keyide-platform::ui::editor::FileEditorProviderDescriptor` + EP `keyide.fileEditorProvider`；`keyide-ui::editor` 工厂注册/选择/释放；产品专属编辑器（Diff 等）产品包贡献 |
+| `EditorNotificationProvider`（EP `com.intellij.editorNotificationProvider`） | 文件顶部通知/Banner；条件/动作/收集 | 平台描述符 + EP `keyide.editorNotificationProvider`；`keyide-ui::editor::EditorNotification` 渲染 |
+| `EditorWindow` / `EditorsSplitters` / `EditorTabbedContainer` / `EditorTabs` | 分屏/标签组/标签条/拖拽/激活/历史/空态 | `keyide-ui::editor::{EditorWindow, EditorsSplitters, EditorTabbedContainer, EditorTabs}` |
+| `Editor` / `EditorEx` / `EditorFactory` | 数据源（Document/Project/VirtualFile/EditorKind）；状态（Settings/Caret/Selection/viewer/insert/column/oneLine/disposed）；外观（ColorsScheme/Scrolling/SoftWrap/Folding/Highlighter/Markup/Indents/Inlay）；可视部分（component/contentComponent/gutter/header/border/insets）；鼠标/坐标转换/事件 | `keyide-ui::editor::{Editor, EditorEx, EditorFactory}` 作为 gpui-kit 编辑器的适配/宿主：暴露同语义模型/组件/监听；底层文本渲染继续用 gpui-kit，不重写文本引擎 |
+| `CaretModel` / `SelectionModel` / `FoldingModel` / `MarkupModel` / `InlayModel` / `SoftWrapModel` / `ScrollingModel` / `IndentsModel` | 光标/选区/折叠/标记/Inlay/软换行/滚动/缩进模型 | `keyide-ui::editor` 对应 trait/实现（桥接 gpui-kit 的选区、装饰、折叠、inlay、gutter 能力；缺的能力补 gpui-kit 或薄适配） |
+| `EditorColorsScheme` / `EditorColorsManager` / `EditorHighlighter` / `TextAttributesKey` | 编辑器配色方案独立于 UI 主题；高亮层；文本属性 key | `keyide-platform::ui::editor` 元数据/DTO；`keyide-ui::editor::colors`；语法配色由语言/产品提供 |
+| `EditorEventMulticaster` / `EditorFactoryListener` / `EditorActionHandler` / `TypedAction` | 编辑器事件广播；动作处理器；键入动作 | `keyide-ui::editor::events/actions`；与 UIF-1 动作/上下文打通 |
+| `FileEditorState` / `EditorAreaState` / `OpenFileDescriptor` | 编辑器状态保存/恢复；打开定位 | `keyide-platform::ui::editor` DTO；`keyide-ui::editor::state`；窗口会话/项目状态持久化 |
+
+### 3.4 Settings 框架
+
+| IntelliJ 类型/机制 | 关键语义 | keyide 目标 |
+| --- | --- | --- |
+| `Configurable` / `UnnamedConfigurable` | `createComponent`/`isModified`/`apply`/`reset`/`disposeUIResources`/`getDisplayName`/`getPreferredFocusedComponent`/`validate` | `keyide-ui::settings::Configurable` trait（gpui-kit 视图创建/生命周期）；中性元数据 `ConfigurableEP` 在平台 |
+| `ConfigurableEP` | `id`/`groupId`/`parentId`/`groupWeight`/`displayName`/`key`/`bundle`/`instance`/`provider`/`nonDefaultProject`/`dynamic`/`childrenEPName`/内嵌 `children`/`treeRenderer`/`searchableInActions` | `keyide-platform::ui::settings::ConfigurableEP` 描述符 + EP `keyide.applicationConfigurable`/`keyide.projectConfigurable`；`ContributionPipeline` sink；运行时插件投影到同描述符（Schema 页） |
+| `ConfigurableProvider` | 延迟创建 `Configurable`（`createConfigurable`） | `keyide-ui::settings::ConfigurableProvider` trait；平台 provider 描述符 |
+| `ConfigurableGroup` / `Configurable.Composite` | 设置树分组/复合页/子页 | `keyide-platform::ui::settings::ConfigurableGroup` 描述符/EP `keyide.settingsGroup`；`keyide-ui::settings` 构建树 |
+| `SearchableConfigurable` / `search.optionContributor` | 设置页 id/关键词/可搜索选项贡献 | `keyide-platform::ui::settings::SearchableConfigurable` 元数据 + `SearchableOptionContributor` EP `keyide.search.optionContributor`；`keyide-ui::settings::search` |
+| `SettingsDialog` / `SettingsNonModalDialog` / `SettingsDialogFactory` / `SettingsNonModalDialogFactory` | 模态/非模态设置窗口、单实例复用、open service 可被产品覆盖、`ShowSettingsUtil` 入口 | `keyide-ui::settings::{SettingsDialog, SettingsNonModalDialog, SettingsDialogFactory, SettingsNonModalDialogFactory, ShowSettingsUtil}`；产品包可覆盖 factory |
+| `ConfigurableEditor` / `ConfigurableController` / `SettingsTreeView` / `SettingsSearch` / `SettingsFilter` / `ConfigurablesListPanel` / `SettingsFrameMembers` / `SettingsFrameProjects` / `SettingsProjectTabs` | 设置窗口布局/树/搜索/过滤/历史/导航/页脚/项目作用域/校验/Apply | `keyide-ui::settings` 对应模块；gpui-kit 实现（必要时 gpui_ext 兜底）；树/搜索/历史/页脚/校验/Apply 事务完整语义 |
+| `OptionsEditorContext` / `OptionsEditorColleague` | 当前页/修改集合/错误集合/父子映射；选中/变脏/错误变化通知（异步） | `keyide-ui::settings::{SettingsSession/OptionsEditorContext, OptionsEditorColleague}`；修改/错误/选中事件；异步任务可取消 |
+| `SettingsEditor` / `SettingsEditorProvider`（自定义页编辑器） | 某些页替换为自定义编辑器（如 Keymap） | `keyide-ui::settings::SettingsEditor` trait + 注册表；平台描述符；产品 Keymap 页实现 |
+| `ConfigurableWrapper` | 包装 EP 页面/动态子页 | `keyide-ui::settings::ConfigurableWrapper` |
+| 平台内置设置页（Appearance/Keymap/Plugins/Notifications/General/Date/Language…） | 全部通过 `applicationConfigurable`/`projectConfigurable` 注册 | keyide 内置页全部改为 EP/产品数据贡献；CLion 213 节点目录变产品数据；删除 `NodeKind` 硬编码 |
+
+### 3.5 Dialog / Popup / Notification / StatusBar / Welcome
+
+| IntelliJ 类型/机制 | 关键语义 | keyide 目标 |
+| --- | --- | --- |
+| `DialogWrapper` / `DialogWrapperPeer` | 对话框生命周期：center/south panel、`createActions`、`init`、`doValidate`、`doOKAction`/`doCancelAction`、错误文本、preferred focus、帮助、modality、`show`/`showAndGet`、Disposer | `keyide-ui::dialogs::{DialogWrapper, DialogWrapperPeer}`（gpui-kit 窗口/模态栈；必要时 gpui_ext 兜底）；平台 `DialogService`/`DialogRequest` 兼容 |
+| `DialogPanel` | `registerValidators`、`validationsOnInput`/`validationsOnApply`、`apply`/`reset`/`isModified` 回调、集成子面板、`preferredFocusedComponent` | `keyide-ui::dialogs::DialogPanel` + `DialogValidation`/`ValidationInfo`/`ComponentValidator`；通用表单/设置页复用 |
+| `Messages` / `JBPopupFactory` / `ListPopup` / `PopupChooserBuilder` / `Balloon` / `BalloonBuilder` | 标准消息框、popup 工厂、列表弹层、选择器、气泡通知 | `keyide-ui::dialogs::Messages`；`keyide-ui::popups::{JBPopupFactory, ListPopup, PopupChooserBuilder, Balloon, BalloonBuilder}`（gpui-kit 实现；必要时 gpui_ext 兜底） |
+| `NotificationGroup`（EP）/`NotificationGroupManager`/`Notification`/`Notifications`/`NotificationService` | 通知组声明、通知发送/动作/监听、balloon/中心/状态栏入口 | 平台现有 `NotificationGroup`/`NotificationService`/EP 扩展；`keyide-ui::notifications` 实现 balloon/通知中心；产品数据（CLion 通知组）产品包贡献 |
+| `StatusBarWidgetFactory`（EP `com.intellij.statusBarWidgetFactory`）/`StatusBarWidget`/`StatusBar`/`StatusBarManager` | widget 工厂：`id`/`getDisplayName`/`isAvailable`/`createWidget`/`disposeWidget`/`canBeEnabledOn`；状态栏宿主/显隐/持久化 | 平台 `StatusBarWidgetFactory` 描述符 + EP `keyide.statusBarWidgetFactory`；`keyide-ui::status_bar::{StatusBar, StatusBarWidgetsManager}`；产品状态项由产品包贡献 |
+| `WelcomeScreenProvider`（EP `com.intellij.welcomeScreen`）/`WelcomeScreen` | 欢迎屏提供者/实现；产品欢迎屏内容；非模态欢迎屏/onboarding | 平台描述符 + EP `keyide.welcomeScreen`；`keyide-ui::welcome::{WelcomeScreen, WelcomeScreenProvider}`；CLion 欢迎屏/onboarding 产品包贡献 |
+
+### 3.6 Theme / Icons / Components / UI DSL
+
+| IntelliJ 类型/机制 | 关键语义 | keyide 目标 |
+| --- | --- | --- |
+| `UIThemeMetadata` / `UIKeyMetadata` | 主题 key 元数据：`key`/`description`/`source`/`since`/`deprecated` | `keyide-platform::ui::theme::{ThemeTokenMetadata, TokenKind}` + EP/主题包 metadata；`keyide-ui::design` 校验/查询/覆盖测试 |
+| `UITheme` / `UIThemeBean` / `UIThemeLookAndFeelInfo` / `LafManager` / `UIThemeProviderListManager` | theme JSON（palette/UI colors/background/icon patcher）加载/应用/切换/监听；Laf 管理 | `keyide-ui::design::{UITheme, UIThemeBean, LafManager, UIThemeLookAndFeelInfo, UiThemeProviderListManager}`；产品主题 JSON 值在产品包 |
+| `JBColor` / `NamedColorUtil` / `UIUtil` / `ColorUtil` | 命名色随主题解析；颜色工具 | `keyide-ui::design::{UiColor, NamedColor, ColorUtil, UiUtil}`；组件只用 token/命名色 |
+| `JBUI` / `JBUIScale` / `JBValue` / `JBInsets` / `JBUI.Borders` / `JBUI.CurrentTheme` | DPI 缩放/insets/border/当前主题 typed 访问器 | `keyide-ui::design::{UiMetrics, UiScale, UiValue, UiInsets, UiBorders, CurrentTheme}` |
+| `IconLoader` / `IconDescriptor` / `IconPathPatcher` / `SvgElementColorPatcherProvider` / `AllIcons` | 逻辑图标描述符/加载/主题颜色 patch/产品图标包/生成图标表 | `keyide-platform::ui::theme::{IconDescriptor, IconSource}`；`keyide-ui::design::{IconLoader, IconRegistry, IconPathPatcher, SvgColorPatcher, AllIcons}`；产品 icon pack 产品包贡献 |
+| `JB*` 组件（`JBTextField`/`JBCheckBox`/`JBComboBox`/`JBTable`/`JBList`/`JBScrollPane`/`JBTabs`/`SearchTextField`/`JBPanel`…） | 统一主题/缩放/键盘/无障碍的组件 | `keyide-ui::components::{UiTextField, UiCheckBox, UiComboBox, UiTable, UiList, UiScrollPane, UiTabs, SearchTextField, …}`（薄封装 gpui-kit；不 fork） |
+| `FormBuilder` / Kotlin UI DSL（`panel`/`row`/`cell`/`titledSeparator`/`collapsibleRow`/`grid`/validation） | 声明式表单布局/校验/状态 | `keyide-ui::components::forms::{FormBuilder, UiDsl}`（Rust builder/macro 等价）；`ComponentValidator` |
+| `@Nls` / `DynamicBundle` / `BundleBase` | 本地化/占位符/消息包 | 平台 `i18n.rs` 已有 `I18N_BUNDLE_EP`/`I18nService`；UI API 统一 `NlsString`/`DynamicBundle` 等价；产品文案产品包 |
+| `Disposer` / `@RequiresEdt` / `ClientProperty` / `AccessibleContextAccessor` | 生命周期/线程标注/组件属性/无障碍 | 平台 `Disposer`/`Runtime` 已有；keyide-ui 组件集成 `Disposable` scope、线程断言、组件属性、无障碍角色/标签 |
+
+### 3.7 扩展点 / 插件声明目录（目标）
+
+| IntelliJ EP / plugin.xml 元素 | keyide EP / 贡献 DTO（目标） | 说明 |
+| --- | --- | --- |
+| `com.intellij.toolWindow` / `<toolWindow>` | `keyide.toolWindow` / `ToolWindowEP` | id/anchor/icon/factory/condition/secondary/canCloseContents/doNotActivateOnStart |
+| `com.intellij.applicationConfigurable` / `projectConfigurable` / `<applicationConfigurable>`/`<projectConfigurable>` | `keyide.applicationConfigurable` / `keyide.projectConfigurable` / `ConfigurableEP` | 全部属性见 §3.4；运行时插件 Schema 页走同一投影 |
+| `com.intellij.settingsGroup`（若有，按 ConfigurableGroup 实现） | `keyide.settingsGroup` / `ConfigurableGroupDescriptor` | 分组数据/顺序/父组/图标/关键词 |
+| `com.intellij.statusBarWidgetFactory` | `keyide.statusBarWidgetFactory` / `StatusBarWidgetFactoryDescriptor` | id/displayName/availability/order/side |
+| `com.intellij.notificationGroup` | `keyide.notificationGroup` / `NotificationGroupDescriptor` | id/displayType/bundle/key/actions |
+| `com.intellij.welcomeScreen` | `keyide.welcomeScreen` / `WelcomeScreenProviderDescriptor` | 产品欢迎屏/onboarding |
+| `com.intellij.fileEditorProvider` | `keyide.fileEditorProvider` / `FileEditorProviderDescriptor` | 文件条件/kind/priority/factory key |
+| `com.intellij.editorNotificationProvider` | `keyide.editorNotificationProvider` / `EditorNotificationProviderDescriptor` | 条件/通知内容/动作 |
+| `com.intellij.uiDataRule` | `keyide.uiDataRule` / `UiDataRule` | 上下文快照规则 |
+| `com.intellij.search.optionContributor` | `keyide.search.optionContributor` / `SearchableOptionContributor` | 设置搜索贡献 |
+| `com.intellij.toolWindowLayoutProfileProvider` | `keyide.toolWindowLayoutProfileProvider` / `LayoutProfileDescriptor` | profile/layout/applyMode/migrationVersion |
+| `<actions>/<action>/<group>/<add-to-group>` | `ActionContribution`/`ActionGroupContribution` DTO + `keyide.action`/`keyide.actionGroup` sink | 动作/组声明式注册、排序、挂载点 |
+| `themeMetadata` / 主题包 / `iconTheme` | 现有 `THEME_PACKAGE_EP`/`ICON_THEME_PACKAGE_EP` 扩展 metadata/icon 描述 | 产品主题/图标包贡献；主题 key 元数据 |
+| `keymap` 方案/绑定 | 现有 `KEYMAP_EP` 扩展 `KeymapScheme`/绑定 | 动作 id 与键位解耦，载体共用 |
+
+> 实现要求：静态插件（编译期 Rust）通过 `PluginContext`/typed builder/`ContributionBatch` 填同一套 DTO；运行时插件通过 manifest v2/v3 JSON 填同一套 DTO，经 `ContributionPipeline` sink 校验/应用/回执/撤回；owner/禁用/卸载清理一致。
+
+### 3.8 线程 / 生命周期 / 数据流映射
+
+| IntelliJ | keyide 映射 |
+| --- | --- |
+| EDT（UI 线程） | gpui-kit 主线程；所有 UI 状态/`Entity`/`Window` 只在主线程读写 |
+| BGT / 后台更新 | `Runtime`/`TaskService` 后台任务；`ActionUpdateThread::Background` 更新会话在后台读取不可变 `UiContext` 快照，结果按 generation/version 回主线程应用 |
+| ReadAction / WriteAction | 不复制锁；模型用不可变快照（`DocumentSnapshot`/`PsiFile`/`IndexSnapshot`）+ 版本/代际；后台读快照，UI 提交经平台服务/`DocumentService` 串行化 |
+| `ModalityState` / `TransactionGuard` | `Workbench`/`DialogWrapper` 模态栈与输入拦截；文档/UI 事务校验（按需） |
+| `Disposer` 父子释放 | 平台 `Disposer`/`PluginScope`/窗口/工程作用域；UI 组件/订阅/任务/进程挂 scope，关闭/卸载级联释放 |
+| `MessageBus`/监听器/协程 `StateFlow` | 平台 `MessageBus`/`Topic` + gpui-kit `Entity`/`observe`/`Task` + `futures` 通道；UI 事件按 owner 清理 |
+| `DumbService`/`IndexNotReadyException` | 平台 `Readiness`；动作 `Presentation`/页面/工具窗按 Readiness 禁用/排队/降级；`DumbAware` 等价能力标记 |
+
+---
+
+## 4. 切片路线（重做版）
+
+| 顺序 | 切片 | 主题 | 主要产物 | 依赖 | 里程碑 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **UIF-0** | 基线与照搬清单 | 本文档对照表/parity checklist、UI 现状→目标归属表、keyide-ui 边界测试、CLion/minimal 视觉基线、命名/API/impl 规则 | — | M1 |
+| 2 | **UIF-1** | Core UI API + DataContext + Action/Presentation/载体 | `keyide-platform::ui::{data,action}`；`keyide-ui::data/actions`；`ActionManagerImpl`/`ActionToolbarImpl`/`ActionPopupMenuImpl`/`ActionPromoter`/更新会话；菜单栏/主工具栏/右键/命令面板/工具窗菜单载体；`plugin.xml` 风格动作/组 DTO/sink；CLion 菜单目录/动作处理器迁为贡献；旧 `src/action` 兼容适配 | UIF-0 | M1 |
+| 3 | **UIF-2** | 设计系统 + 组件/UI DSL + Dialog/Popup 基础 | `keyide-platform::ui::theme` metadata/icon 描述；`keyide-ui::design`（UITheme/LafManager/UiColor/UiMetrics/CurrentTheme/IconLoader/IconPathPatcher/AllIcons）；`components`（Ui* 组件/FormBuilder/UiDsl/ComponentValidator）；`dialogs`（DialogWrapper/DialogPanel/DialogValidation/Messages）；`popups`（JBPopupFactory/ListPopup/PopupChooserBuilder/Balloon）；CLion 主题值/图标适配产品包；真实消费者：设置插件页/对话框 | UIF-0/1 | M1 |
+| 4 | **UIF-3** | Workbench + ToolWindow 框架 | `keyide-platform::ui::toolwindow`（ToolWindowEP/LayoutProfileDescriptor/状态 DTO）；`keyide-ui::workbench`（WindowManager/IdeFrame/ProjectFrameHelper/IdeRootPane/ContentLayout/IdeGlassPane/WorkbenchConfig）；`tool_windows`（ToolWindowManager/ToolWindow/ContentManager/Content/ToolWindowFactory/Stripe/Pane/Header/ButtonManager/DnD/LayoutProfile/DefaultLayout/Persistence/Listeners）；CLion 壳/停靠迁入；`minimal` 第二消费者 | UIF-1/2 | M2 |
+| 5 | **UIF-4** | Editor 区框架 | `keyide-platform::ui::editor`（FileEditorProvider/EditorNotificationProvider/状态 DTO）；`keyide-ui::editor`（FileEditorManager/FileEditorComposite/FileEditor/TextEditor/EditorWindow/EditorsSplitters/EditorTabbedContainer/FileEditorManagerListener/导航历史/分屏；Editor/EditorEx/EditorFactory + Caret/Selection/Folding/Markup/Inlay/SoftWrap/Scrolling/Indents/EditorColorsScheme/EditorColorsManager/EditorHighlighter/EditorEventMulticaster/EditorActionHandler/TypedAction 适配 gpui-kit 编辑器）；`editor_session.rs`/`dock/editor.rs` 拆分适配 | UIF-3 | M2 |
+| 6 | **UIF-5** | Settings 框架全 EP 化 | `keyide-platform::ui::settings`（ConfigurableEP 全属性/ConfigurableGroup/SearchableConfigurable/SettingsEditor 描述符/search.optionContributor EP）；`keyide-ui::settings`（SettingsDialog/SettingsNonModalDialog/SettingsDialogFactory/ConfigurableEditor/ConfigurableController/SettingsTreeView/SettingsSearch/ConfigurableWrapper/ShowSettingsUtil/OptionsEditorContext/OptionsEditorColleague/SettingsEditor/表单/Custom 页宿主）；CLion 213 节点目录变产品数据、内置页全部 EP 化；删 `NodeKind` | UIF-2/3 | M2 |
+| 7 | **UIF-6** | Notification / StatusBar / Welcome + 通用面板 | 平台 `notificationGroup`/`statusBarWidgetFactory`/`welcomeScreen` 描述符/EP；`keyide-ui::notifications`（balloon/中心）、`status_bar`（宿主/widget 管理）、`welcome`（WelcomeScreen/Provider/onboarding）；通用面板（Run/Debug/Terminal/Problems/Structure/Notifications/Project Tree/Search）迁入 keyide-ui；产品专属面板留产品包 | UIF-3/5 | M3 |
+| 8 | **UIF-7** | CLion 产品包 + 根包收口 + minimal | 新建 `crates/keyide-product-clion`（品牌/主题值/图标包/默认布局 profile/菜单与设置目录数据/产品专属页面与面板/onboarding/产品约定/WorkbenchConfig）；根 `src/` 只留 `main.rs` + app bootstrap + 产品选择；`keyide-product-minimal`（或根内 minimal 包）复用同一框架 | UIF-3..6 | M3 |
+| 9 | **UIF-8**（后续） | AI/插件 UI 扩展与生态 | 编辑器 inline edit/overlay 槽位、AI 聊天/agent 工具窗、上下文提供者、运行时插件声明式/RPC UI 内容与权限、无障碍/性能/UI 插件 SDK/示例 | UIF-7 | 后续 |
+
+里程碑：
+- **M1 = UIF-0..UIF-2**：UI API/DataContext/Action 框架 + 设计系统/组件/对话框基础落地；CLion 外观不变；keyide-ui 边界/契约测试建立。
+- **M2 = UIF-3..UIF-5**：Workbench/工具窗、编辑区、设置全部跑在 keyide-ui 上；`minimal` 产品用同一框架；根 `src/` 大幅收薄。
+- **M3 = UIF-6..UIF-7**：通知/状态栏/欢迎屏/通用面板完成；CLion 产品包独立、根 `src/` 只做组合根、minimal 验证。
+- **UIF-8** 在 M3 后按 AI/插件需求推进。
+
+---
+
+## 5. 各切片细则
+
+### UIF-0：基线与照搬清单
+
+**目标**：把“照搬对象/目标归属/验收基线”固化，防止迁移漂移和 AI 自创简化框架。
+
+**改动面**
+- 本文档对照表补全为施工 parity checklist（每个 IntelliJ 类型/EP 对应 keyide 类型/模块/状态：未开始/迁移中/完成/兼容层）。
+- `crates/keyide-ui` 边界测试：
+  - 生产源码不得出现 `crate::`（根包）、`keyide_product`、CLion/JetBrains/产品/生态名称、产品资产 `include_bytes!`、`std::fs`（按 CONVENTIONS 白名单例外）；
+  - Cargo 依赖：`keyide-ui` 仅 `keyide-platform` + `gpui-kit`（及批准的通用库）；`keyide-platform` 正式依赖无 `gpui-kit`/`gpui`；产品包不被框架反向依赖；`gpui` 直接依赖只允许 `keyide-ui` 且仅限 `gpui_ext/` 例外并登记，根包/产品包/平台不得直接依赖 `gpui`；
+  - gpui-kit 优先规则：扫描 `use gpui::`/`gpui::` 路径只允许 `gpui_ext/` 白名单文件；扫描所有 UI 代码不得绕过 gpui-kit 直接引入 gpui；`gpui_ext` 每个文件/例外必须在“gpui 例外登记表”登记（§10.2），未登记即红；
+  - 注入违规源串自测，证明扫描器有效。
+- 建立视觉/几何基线：CLion 主窗/标题栏/竖条/停靠/设置窗/面板头/状态栏现有测试与截图；`minimal` 基线；记录当前测试计数。
+- 定义命名/API/impl 规则：IntelliJ 原名→keyide 名映射（`JB*`→`Ui*`）；`keyide-platform::ui` 无 gpui-kit/gpui 类型；gpui-kit 面向 trait/实现放 `keyide-ui`（gpui 仅 `gpui_ext/` 受限兜底）；运行时插件仅 DTO/Schema/RPC。
+- 在 `keyide-platform/src/ui/` 与 `keyide-ui/src/` 写好目标模块骨架文档（空模块或仅文档，不引入死代码）。
+
+**真实消费者**：现有全量测试/截图基线（无行为改动）。
+
+**验收**：边界测试通过且注入违规会红；现有全量测试全绿；CLion 默认外观/资产无变化；parity checklist/映射表落盘。
+
+**不做**：不迁移 UI 代码；不改主题/设置/动作。
+
+---
+
+### UIF-1：Core UI API + DataContext + Action/Presentation/载体
+
+**目标**：照搬 IntelliJ 的 `DataContext/UiDataProvider/DataKey/UiDataRule` 与 `AnAction/ActionGroup/Presentation/ActionManager/ActionToolbar/ActionPopupMenu/ActionPlaces/ActionPromoter/ActionUpdateThread`，统一平台命令与产品动作；菜单栏/主工具栏/右键/命令面板/工具窗菜单/快捷键共用同一模型。
+
+**改动面**
+- `keyide-platform/src/ui/data.rs`：
+  - `DataKey<T>`、`DataSink`、`DataSnapshot`、`DataProvider`、`UiDataProvider`、`UiDataRule` EP（`keyide.uiDataRule`）、`DataContext` trait；常用 key（`PROJECT`/`WINDOW`/`ACTIVE_EDITOR`/`SELECTION`/`SELECTED_PATH`/`TOOL_WINDOW`/`READINESS` 等）typed 常量；旧 `commands::DATA_*` 常量保留兼容；
+- `keyide-platform/src/ui/action.rs`：
+  - `AnAction`/`ActionGroup`/`Presentation`/`AnActionEvent`/`ActionUpdateThread`/`ActionManager`/`ActionToolbar`/`ActionPopupMenu`/`ActionPlaces`/`ActionPromoter`/`ActionUpdateThreadAware`/`AnActionWrapper`/`ShortcutSet`/`ActionRef` 等 trait/DTO（语义对齐 IntelliJ：模板 Presentation、每 place 副本、update、actionPerformed、组树、action id、add-to-group/相对排序、可搜索、toggle/checked/visible/enabled/icon/text/description）；
+  - 扩展 `commands.rs` 的 `CommandContribution`/`CommandAvailability`/`CommandPlace` 为同一套动作贡献（旧 API 保留兼容/转换）；新增动作/组声明 DTO（`ActionContribution`/`ActionGroupContribution`/`ActionPlacement`/`AddToGroup`）；
+  - `ActionUpdateThread` 语义：`Background`（默认/优先）与 `Ui`；后台更新会话持 `UiContext` 不可变快照；不照搬 EDT，映射 gpui-kit 主线程 + `Runtime`。
+- `keyide-ui/src/context/` + `data/`：
+  - `UiContext` 快照组装：焦点链（focused view → panel/toolwindow → editor → window → project → app）逐层 `UiDataProvider.ui_data(sink)`；`UiDataRule` EP 应用；revision/失效；`SimpleDataContext`/`CustomizedDataContext`/`DataManager` 实现；`DataSink` 类型擦除存储（`TypeId`/`DataKey`）。
+  - `ActionManagerImpl`/`ActionToolbarImpl`/`ActionPopupMenuImpl`/`ActionPromoterImpl`；Presentation 计算/缓存（按 context/revision/place；render 中不做重活）；`ActionUpdateThread::Background` 更新会话经 `Runtime` 后台执行、代际丢弃旧结果；`Ui` 在主线程；`Readiness` 禁用/可见性参与。
+  - 载体（`keyide-ui::actions::carriers`）：菜单栏（替代 `action/carrier.rs`）、汉堡/展开菜单（替代 `expanded_menu.rs`）、主工具栏、右键菜单、命令面板（替代 `palette.rs` 的 gpui-kit 载体，保留搜索/打分内核）、工具窗 `⋮` 菜单、状态栏动作；统一用 `keyide-ui::components` 菜单/弹出原语（UIF-2 未完成前可先用现有 gpui-kit 组件，UIF-2 再换主题化组件）；
+  - Keymap 桥：`KeymapService`/`KEYMAP_EP` 的 `KeymapBinding` 绑定 action id；快捷键、菜单、命令面板、工具栏共用 id/状态；`ActionPromoter` 排序/提升。
+- 产品侧：
+  - `src/action/catalog.rs` 的 CLion 菜单/占位动作目录改为产品包数据/EP 贡献（`ActionGroupContribution`/`ActionContribution`/`AddToGroup`）；`views.rs` 的视图组生成逻辑迁入 keyide-ui 动作模型（由工具窗注册/描述生成动作组）；`src/action/mod.rs`/`tree.rs`/`carrier.rs` 等过渡期保留 re-export/适配；
+  - `Workspace::on_*` 的 30+ 动作处理器迁为产品命令/动作处理器（按领域拆到产品包/产品模块），`Workspace` 只做 Workbench 组合；`ActionState::bump` 由 `UiContext`/状态 revision 自动驱动（选择、工程、活动 tab、工具窗、Readiness、插件贡献变化）；
+  - 静态插件（`PlatformPlugin` 等）与运行时插件（`extension_host`）的 `COMMAND_EP` 贡献统一到动作模型（menu/toolbar/palette/context menu 可见可执行）。
+- 真实消费者：CLion 主菜单/汉堡/命令面板/右键/工具窗菜单/快捷键；插件命令；`minimal` 命令面板。
+
+**验收**
+- 同一 action id 在不同载体的 enabled/visible/checked/文本/图标一致（无头/契约测试）；`AnAction::update` 后台会话/代际丢弃/取消测试；
+- CLion 菜单结构/动作表/占位灰显/快捷键/命令面板既有测试保持；
+- `keyide-ui` 无 CLion 目录/名称/产品处理器；`Workspace` 不再承载 30+ 动作处理器；
+- `plugin.xml` 风格动作/组 DTO 经 `ContributionPipeline` 应用/回滚/按 owner 撤回；旧 `COMMAND_EP` 兼容。
+
+**不做**：不复制 EDT/ActionUpdateThread Java 实现；不一次性删除旧 `src/action` 兼容层；不做全部 `CustomComponentAction` 变体（按需扩展）。
+
+---
+
+### UIF-2：设计系统 + 组件/UI DSL + Dialog/Popup 基础
+
+**目标**：照搬 IntelliJ 的主题/令牌/图标体系与组件/表单/Dialog 基础；建立 `keyide-ui::design`、`components`、`dialogs`、`popups`；产品主题值/图标资产留产品包。
+
+**改动面**
+- `keyide-platform/src/ui/theme.rs`：
+  - `ThemeTokenMetadata`（key/kind/description/source/since/deprecated/scope）、`IconDescriptor`/`IconSource`、主题包 metadata/版本/父主题/继承；扩展 `appearance.rs` 的 `THEME_PACKAGE_EP`/`ICON_THEME_PACKAGE_EP`（兼容现有字段）。
+- `keyide-ui::design`：
+  - `UITheme`/`UIThemeBean`/`UIThemeLookAndFeelInfo`/`LafManager`/`UIThemeProviderListManager`/`UiThemeProvider`：主题 JSON 加载、应用、切换、失败清单/可见降级、监听器；`UIThemeMetadata` 注册/校验（key 必须存在、废弃 key 检测、coverage 测试）；
+  - `UiColor`/`NamedColor`/`ColorUtil`/`UiUtil`（命名色随主题解析）；`UiMetrics`/`UiScale`/`UiValue`/`UiInsets`/`UiBorders`/`CurrentTheme`（DPI 缩放/typed 访问器）；
+  - `IconLoader`/`IconRegistry`/`IconDescriptor`/`IconPathPatcher`/`SvgColorPatcher`/`AllIcons`（逻辑图标名→资源；产品 icon pack 覆盖；按 token 尺寸/主题颜色渲染）。
+  - 编辑器配色独立：`EditorColorsScheme`/`EditorColorsManager`/`TextAttributesKey`（与 UI 主题分开；UIF-4 接入）。
+- `keyide-ui::components`（薄封装 gpui-kit，遵守 CONVENTIONS：不 fork/不重造底层控件）：
+  - 对应 `JB*` 组件：`UiTextField`/`SearchTextField`/`UiCheckBox`/`UiRadio`/`UiComboBox`/`UiButton`/`UiIconButton`/`UiSplitButton`/`UiTabs`/`UiTable`/`UiList`/`UiTree`/`UiScrollPane`/`UiPanel`/`UiTooltip`/`UiBanner`/`UiEmptyState`/`UiProgress`/`UiBadge`/`UiToast`/`UiSplitter`；
+  - 统一 token/焦点/键盘/无障碍/i18n/DPI；缺的通用控件先评估补 gpui-kit 或薄组合；若 gpui-kit 确实无法实现目标效果/交互，才在 `keyide-ui::gpui_ext` 写最小 gpui 适配并登记 §10.2 例外（上游优先）。
+- `keyide-ui::components::forms`：
+  - `FormBuilder`/`UiDsl`（`panel`/`row`/`cell`/`titledSeparator`/`collapsibleRow`/`grid`/`validation` 的 Rust builder/macro 等价）、`FormRow`/`FormSection`/`ComponentValidator`/`ValidationInfo`/`DialogValidation`；字段 label/description/error/onInput/onApply/dirty/reset 语义对齐。
+- `keyide-ui::dialogs`：
+  - `DialogWrapper`/`DialogWrapperPeer`（gpui-kit 窗口/模态栈实现（必要时 gpui_ext 兜底）：center/south panel、`createActions`、`init`、`doValidate`、`doOKAction`/`doCancelAction`、错误文本、preferred focus、help、modality、`show`/`showAndGet`、`Disposable`）；平台 `DialogService`/`DialogRequest` 兼容；
+  - `DialogPanel`（`registerValidators`/`validationsOnInput`/`validationsOnApply`/`apply`/`reset`/`isModified`/集成子面板/`preferredFocusedComponent`）；`Messages` 标准消息框。
+- `keyide-ui::popups`：`JBPopupFactory`（popup/balloon/list popup 工厂）、`ListPopup`、`PopupChooserBuilder`、`Balloon`/`BalloonBuilder`；gpui-kit 实现（复用 gpui-kit popup/overlay 能力；缺能力先上游/再 gpui_ext 兜底）。
+- 产品侧：
+  - CLion `src/theme` 的 `IdeTheme`/`resolve`/`loader` 作为产品主题包实现保留（后续迁 `keyide-product-clion`），通过 `ThemeProvider` 适配到通用 `UITheme`/token；CLion token metadata 补齐；`theme::*` 兼容函数转发；图标 `include_bytes!` 逐步改走 `IconRegistry`/产品 icon pack；
+  - 真实消费者：设置插件页 `plugin_page.rs` 迁到通用 `FormBuilder`/组件 + 一个现有对话框迁到 `DialogWrapper`/`DialogPanel`；`SettingsEntryMenu`/菜单载体用通用 popup/组件。
+
+**真实消费者**：插件设置页（静态/运行时）、设置窗口搜索框/按钮/表单、一个通用对话框/确认框、CLion 主题切换/加载失败测试。
+
+**验收**
+- 组件/表单/DialogWrapper/DialogPanel/Popup headless 测试（禁用/焦点/键盘/校验/Apply/Reset/Modified/错误显示/模态栈）；
+- 主题 metadata 覆盖/废弃检测/浅色深色切换/加载失败可见；CLion 截图/几何基线不变；
+- `keyide-ui` 无 CLion token 结构/资产/名称；不新增不允许依赖/不 fork 库；gpui-kit 封装层薄且可测。
+
+**不做**：不重写 gpui-kit 底层控件/文本渲染；不做主题市场/在线下载；不一次性替换所有 `theme::*` 调用点。
+
+---
+
+### UIF-3：Workbench + ToolWindow 框架
+
+**目标**：照搬 IntelliJ 的 `WindowManager`/`IdeFrame`/`ProjectFrameHelper`/`IdeRootPane`/`ContentLayout`/`IdeGlassPane` 与 `ToolWindowEP`/`ToolWindowFactory`/`ToolWindowManager`/`ToolWindow`/`ContentManager`/`Content`/`ToolWindowPane`/Stripe/Header/DnD/布局 profile/持久化；产品只提供 `WorkbenchConfig`、布局 profile、工厂、专属面板。
+
+**改动面**
+- `keyide-platform/src/ui/toolwindow.rs`：
+  - `ToolWindowEP`（id/anchor/icon/factory key/condition/availability/secondary/canCloseContents/doNotActivateOnStart…）+ EP `keyide.toolWindow`（兼容旧 `TOOL_WINDOW_EP`/`ToolWindowDescriptor`）；
+  - `LayoutProfileDescriptor`（id/layout/apply_mode/migration_version/new-ui 维度）+ EP `keyide.toolWindowLayoutProfileProvider`；`ToolWindowState`/`DesktopLayout`/`ContentState` 可序列化 DTO/版本；`ToolWindowManager` 服务契约（不出现 gpui-kit/gpui 类型）。
+- `keyide-ui::workbench`：
+  - `WindowManager`/`WindowManagerImpl`/`IdeFrame`/`IdeFrameEx`/`ProjectFrameHelper`/`IdeRootPane`/`ContentLayout`/`IdeGlassPane`；`Workbench`/`WorkbenchConfig`（product id/title/logo/theme provider/icon provider/layout profiles/menu model/panel factories/welcome/status bar 配置）；窗口标题/图标/状态/会话绑定/多窗口；启动 gate/焦点恢复/overlay/glass pane/模态层；
+  - 标题栏槽/主工具栏槽/工具窗区/中心编辑区槽/状态栏槽/overlay 组合；产品可提供自定义标题栏组件/三态/品牌（CLion 外观由产品配置/组件/令牌保持）。
+- `keyide-ui::tool_windows`：
+  - `ToolWindowManager`（按窗口/工程绑定，替代 `WorkspaceHandle.tool_layout`/Global）：注册/查询/激活/显示/隐藏/切换/锚点/split/auto-hide/type/floating/maximized/事件监听；
+  - `ToolWindowFactory`（gpui-kit 面向，可信编译期插件/产品包实现；必要时 gpui_ext 兜底；`create_tool_window_content` 懒创建；`is_applicable`/`should_be_available`/anchor/icon）；`ToolWindow`/`ContentManager`/`Content`/`ContentFactory`（多标签页/内容选择/关闭/焦点/Disposer）；
+  - `ToolWindowPane`/`ToolWindowHeader`/`Stripe`/`StripeButton`/`ToolWindowStripeManager`/`ToolWindowPaneNewButtonManager`/`ToolWindowDragHelper`/`ToolWindowDropArea`/`ContentLayout`/`ToolWindowDefaultLayoutManager`/`ProjectFrameToolWindowLayout`；基于 gpui-kit dock/拖拽能力实现 IntelliJ 语义；
+  - `ToolWindowLayoutProfileService`（按 profileId/newUI 选择 provider、`SEED_ONLY`/`FORCE_ONCE`、migration version）；默认布局 seed/持久化/恢复/迁移；持久化经平台 `SettingsStore`/`WindowSessionService`；
+  - 事件/监听器（注册/显示/隐藏/选择/布局变化）；owner 清理；`minimal` 产品配置验证。
+- 产品侧：
+  - `src/workspace.rs` 缩为 Workbench + 产品配置；`src/dock/{layout,tool_windows,locator,dnd,persistence,skin}` 通用逻辑迁入 keyide-ui；CLion 皮肤数值/渐变/字体/图标/标题栏三态通过 token/配置/产品组件保持；
+  - `src/dock/panels.rs::factory_for` 按名匹配改为产品 `PanelFactoryTable` 注册；`src/plugin/mod.rs` 不再构造带产品工厂的 `Registry`，keyide-ui 直接消费 `keyide.toolWindow` EP + 工厂注册；未知/占位面板走通用占位；
+  - `WorkspaceHandle.tool_layout` 移除；`workspace_runtime` 只保留工程/会话实体；多窗口各自 `Workbench`/`ToolWindowManager` 状态隔离；
+  - `minimal` 产品提供自己的 `WorkbenchConfig`/布局 profile/面板集合。
+
+**真实消费者**：CLion 主窗（标题栏/竖条/停靠/工具窗/状态栏槽）、`minimal` 主窗、插件工具窗 EP 贡献。
+
+**验收**
+- CLion 默认布局/尺寸/竖条/面板头/拖拽/布局持久化/多窗口恢复测试与截图基线不变；
+- 工具窗懒创建/可用性/多内容 tabs/状态持久化/EP 贡献/owner 撤回；布局 profile seed/force-once/migration version 测试；
+- `keyide-ui` 无产品面板名/工厂/资产；根包 `workspace.rs` 不再持有停靠/工具窗通用实现；`minimal` 用同一 Workbench 启动/打开真实文件夹/面板。
+
+**不做**：不做浮窗/窗口化全部形态（先保留能力标记按需实现）；不复制 Swing 停靠实现。
+
+---
+
+### UIF-4：Editor 区框架
+
+**目标**：照搬 IntelliJ `FileEditorManager`/`FileEditor`/`TextEditor`/`Editor`/`EditorFactory`/`EditorWindow`/`EditorsSplitters`/`EditorTabbedContainer`/`FileEditorProvider`/`EditorNotificationProvider`；文本引擎继续用 gpui-kit，外层模型/事件/扩展点/标签分屏按 IntelliJ 设计。
+
+**改动面**
+- `keyide-platform/src/ui/editor.rs`：
+  - `FileEditorProviderDescriptor` + EP `keyide.fileEditorProvider`；`EditorNotificationProviderDescriptor` + EP `keyide.editorNotificationProvider`；`EditorAreaState`/`EditorTabState`/`FileEditorState`/`OpenFileDescriptor` DTO；`EditorColorsScheme`/`TextAttributesKey` 元数据；与 `WindowSessionService`/项目状态持久化。
+- `keyide-ui::editor`：
+  - `FileEditorManager`/`FileEditorManagerEx`（按窗口/工程；打开/关闭/激活；`FileEditorComposite` 一文件多编辑器；异步打开/取消/代际；`FileEditorManagerListener`；导航历史；分屏窗口；状态恢复）；
+  - `FileEditor`/`TextEditor` traits（视图/名称/state/is_modified/is_valid/select_notify/deselect_notify/actions/dispose）；`FileEditorProvider` 工厂注册/选择/释放；`EditorNotification`（Banner）与 `EditorNotificationProvider` 消费；
+  - `EditorWindow`/`EditorsSplitters`/`EditorTabbedContainer`/`EditorTabs`（标签条：标题/图标/modified/文件状态色/pin/preview/关闭/溢出滚动/拖拽重排/拆分/空态）；
+  - `Editor`/`EditorEx`/`EditorFactory`：包装 gpui-kit 编辑器实体，暴露 IntelliJ 语义的模型/组件/坐标/事件（`Document`/`Project`/`VirtualFile`/`EditorKind`、`Settings`/`viewer`/`insert`/`column`/`oneLine`、`CaretModel`/`SelectionModel`/`FoldingModel`/`MarkupModel`/`InlayModel`/`SoftWrapModel`/`ScrollingModel`/`IndentsModel`、`EditorColorsScheme`/`EditorColorsManager`/`EditorHighlighter`、`EditorEventMulticaster`/`EditorFactoryListener`/`EditorActionHandler`/`TypedAction`）；缺的底层能力补 gpui-kit 或薄适配（不 fork）；
+  - 编辑区动作/右键/快捷键走 UIF-1 动作模型；编辑区颜色/字体走 UIF-2 设计系统（编辑器配色独立于 UI 主题）。
+- 产品侧：
+  - `src/editor_session.rs` 拆分：会话/文档/LSP/PSI/高亮/诊断/断点/语言运行时等业务逻辑保留产品 `EditorSession`（实现 keyide-ui 的 host trait / 提供视图模型/服务）；标签/分屏/空态/标签呈现/导航历史迁入 keyide-ui；`src/dock/editor.rs` 只保留产品适配/工厂；
+  - `dock/editor_popups.rs`/编辑器右键动作走 UIF-1；自定义编辑器 provider 示例/契约测试（只读/占位或 Diff host）；产品专属编辑器（Diff/LocalHistory 预览等）按需接 `FileEditorProvider`。
+
+**真实消费者**：CLion 多标签编辑区、分屏、空态、断点 gutter/诊断/高亮/LSP 会话、`minimal` 编辑区。
+
+**验收**
+- 现有编辑器/LSP/PSI/断点/标签/多窗口测试不回退；截图/几何基线不变；
+- EditorArea 契约测试：打开/关闭/激活/分屏/状态恢复/导航历史/自定义 `FileEditorProvider`/通知 provider/空态/异步取消/代际；
+- `keyide-ui` 不依赖产品 `EditorSession`；`editor_session.rs` 视图框架代码移出、职责/体量明显下降。
+
+**不做**：不重写 gpui-kit 文本引擎；不一次性实现完整 `FileEditorComposite` 所有形态（按 provider 模型逐步支持）。
+
+---
+
+### UIF-5：Settings 框架全 EP 化
+
+**目标**：照搬 IntelliJ `Configurable`/`ConfigurableEP`/`ConfigurableGroup`/`SearchableConfigurable`/`SettingsDialog`/`SettingsNonModalDialog`/`SettingsDialogFactory`/`ConfigurableEditor`/`SettingsTreeView`/`SettingsSearch`/`OptionsEditorContext`/`OptionsEditorColleague`/`SettingsEditor`/`ShowSettingsUtil`；所有页面（含内置页）EP/产品数据化，删除 `NodeKind` 硬编码和 `SettingsView` 业务字段。
+
+**改动面**
+- `keyide-platform/src/ui/settings.rs`：
+  - `ConfigurableEP` 全属性（id/groupId/parentId/groupWeight/displayName/key/bundle/instance/provider/nonDefaultProject/dynamic/childrenEPName/children/treeRenderer/searchableInActions）；EP `keyide.applicationConfigurable`/`keyide.projectConfigurable`（兼容 `SETTINGS_PAGE_EP`）；
+  - `ConfigurableGroupDescriptor` + EP `keyide.settingsGroup`；`SearchableConfigurable` 元数据；`SearchableOptionContributor` + EP `keyide.search.optionContributor`；`SettingsEditor` 描述符；`SettingsPageDescriptor`（Schema/Custom，兼容 `Configurable` 字段）；运行时插件 Schema 页投影到同一描述符（`SettingsSink`/`ContributionPipeline` owner/回滚）。
+- `keyide-ui::settings`：
+  - `SettingsDialog`/`SettingsNonModalDialog`/`SettingsDialogFactory`（open service，产品包可覆盖）/`SettingsNonModalDialogFactory`/`ShowSettingsUtil`；模态/非模态单实例复用；窗口标题栏/尺寸/布局；
+  - `ConfigurableEditor`/`ConfigurableController`/`SettingsTreeView`/`SettingsSearch`/`SettingsFilter`/`ConfigurablesListPanel`/`SettingsFrameMembers`/`SettingsFrameProjects`/`SettingsProjectTabs`；分类树（分组/页面/占位/图标/展开折叠）、侧栏搜索（标题/关键词/描述/路径 + 搜索贡献者）、历史后退前进、pin、侧栏开关、页脚 `确定/取消/应用`、脏检查、校验错误定位、Apply 事务（全部脏页，失败切页/保留）、Cancel 丢弃、重置/恢复默认、lazy 页创建/关闭释放；
+  - `OptionsEditorContext`/`OptionsEditorColleague`（当前页、modified 集合、errors、父子映射；选中/变脏/错误变化事件；异步任务可取消）；`ConfigurableWrapper`；`SettingsEditor` + 注册表（自定义页编辑器，如 Keymap）；
+  - `Configurable` trait（gpui-kit 视图创建/生命周期：`create_component`/`is_modified`/`apply`/`reset`/`dispose_ui_resources`/`get_display_name`/`get_preferred_focused_component`/`validate`）；Schema 页通用表单渲染（字段类型：Text/Boolean/Integer/Choice/Path/Multiline/List/KeyValue/File/Number/Slider 按需扩展）；Custom 页工厂注册（`SettingsPageViewFactory`，产品/编译期插件）；搜索/校验/Apply 复用 UIF-2 组件/表单。
+- 产品/CLion：
+  - `catalog*.rs` 的 213 节点改为产品数据（分组/页面/占位/顺序/标题/描述/关键词/图标；产品包 `settings_catalog` 数据或 EP 贡献）；占位页走通用占位渲染；
+  - 内置页全部迁为 EP/产品数据贡献（按归属拆，`SettingsView` 不再持业务草稿字段）：
+    - Run / Debug / Test → 产品包/对应产品插件贡献（Schema 或 Custom 页，草稿/校验/Apply 走通用会话，保存仍调现有 runtime/设置服务）；
+    - Language Servers → 语言包/产品包贡献（读写 `language.servers`）；
+    - Appearance → 外观/主题插件贡献 Custom 页（主题/图标/语言切换）；
+    - Keymap → 键位模块贡献 Custom 页（`SettingsEditor`，复用 `KeymapService`）；
+    - Plugins → 平台/产品服务贡献 Custom 页（消费 `ExtensionHostService`/运行时状态）；
+    - Operations/高级设置 → 产品包/运维服务贡献 Custom 页（凭据/遥测/更新/崩溃/远程摘要）；
+    - 插件设置页：静态/运行时统一走 `ConfigurableEP`（Schema/Custom，运行时仅 Schema/声明式）；
+  - `src/settings/` 缩减为产品页面实现/数据 + keyide-ui 适配；删除 `tree.rs::NodeKind` 硬编码分发、`SettingsView` 的 run/debug/test/language_servers/keymap/plugin_pages 字段；`plugin_page.rs` 通用表单迁入 keyide-ui。
+  - `minimal` 产品验证：同一设置框架贡献自己的设置页/目录。
+
+**真实消费者**：CLion 设置窗口（树/搜索/全部内置页/插件页/Apply/Cancel/Esc/单实例）、`minimal` 设置页、静态+运行时插件设置页。
+
+**验收**
+- 现有设置测试（`src/settings/tests*.rs`、`p2_2*` 插件设置页测试）迁移/保持通过；CLion 目录/搜索/布局/截图基线不变；
+- 新增契约测试：分组/页面 EP 贡献/撤回、Schema/Custom 页、搜索贡献者、Apply 校验失败保留/回滚、运行时插件 Schema 页、owner 卸载清理、`SettingsDialogFactory` 产品覆盖；
+- `keyide-ui::settings` 无 `NodeKind`/CLion 目录/产品页面名；`SettingsView` 不再含业务草稿字段；新增内置页只改产品数据/EP。
+
+**不做**：不实现 CLion 全部 176 个占位页；不实现完整设置导入导出/同步；不把运行时插件自定义 gpui-kit 页引入（仅 Schema 页 + 后续声明式/RPC 内容）。
+
+---
+
+### UIF-6：Notification / StatusBar / Welcome + 通用面板
+
+**目标**：补齐 IntelliJ 的通知/状态栏/欢迎屏宿主与通用面板；产品专属面板留产品包。
+
+**改动面**
+- 平台：
+  - `StatusBarWidgetFactoryDescriptor` + EP `keyide.statusBarWidgetFactory`（id/displayName/isAvailable/order/side/canBeEnabledOn 语义）；扩展 `status_bar.rs` 现有 `STATUS_BAR_WIDGET_EP` 兼容；
+  - `NotificationGroupDescriptor`/`NotificationGroupManager`/`NotificationService` 扩展（组/动作/监听/balloon/中心）；`WelcomeScreenProviderDescriptor` + EP `keyide.welcomeScreen`；扩展既有 `notifications.rs`/`welcome` 描述符。
+- `keyide-ui`：
+  - `notifications`：balloon/通知中心/通知组/动作/静音/历史（复用平台 `NotificationService` 事件流；gpui-kit 实现，必要时 gpui_ext 兜底）；
+  - `status_bar`：`StatusBar`/`StatusBarWidgetsManager`/widget 宿主/显隐/用户开关/持久化/编辑器相关 widget 支持；
+  - `welcome`：`WelcomeScreen`/`WelcomeScreenProvider` 消费/非模态欢迎屏/onboarding 宿主；产品提供内容/组件；
+  - 通用面板（迁入 keyide-ui，按平台服务/视图模型适配）：`Run`、`Debug`、`Terminal`、`Problems`、`Structure`、`Notifications`、`Project Tree`、`Search` 等；产品专属面板（`Targets`、`Commit`、`Diff`、`LocalHistory`、`Database`/`Python`/`Rust` 占位等）留产品包。
+- 产品侧：
+  - CLion 状态栏项/通知组/欢迎屏/onboarding 内容产品包贡献；CLion 通知中心/通用面板用 keyide-ui 通用视图 + 产品配置/令牌；产品专属面板迁产品包（UIF-7 一并收口）。
+- 真实消费者：CLion 通知 balloon/中心、状态栏（分支/编码/行列/任务区/通知等）、欢迎屏、Run/Debug/Terminal/Problems/Structure/Notifications/项目树面板；`minimal` 通知/面板。
+
+**验收**
+- 通知发送/动作/静音/中心/历史、状态栏 widget 注册/可用性/显隐/持久化/EP 贡献、欢迎屏 provider/产品内容测试；
+- 通用面板与产品面板分离；CLion 现有面板/通知/状态栏测试与截图基线不变；`minimal` 面板/通知正常；
+- `keyide-ui` 不出现产品面板名/资产。
+
+**不做**：不实现完整 Remote Dev 前端 UI；不实现全部 CLion 占位面板；不做通知中心云同步。
+
+---
+
+### UIF-7：CLion 产品包 + 根包收口 + minimal
+
+**目标**：完成物理分层：CLion 产品资产/目录/专属页/面板进 `crates/keyide-product-clion`；通用面板/宿主已在 keyide-ui；根 `src/` 只做启动/组合根；`minimal` 证明复用。
+
+**改动面**
+- 新建 `crates/keyide-product-clion`：
+  - 品牌/产品信息（名称、logo、home title、欢迎屏/onboarding 内容、产品模式）；
+  - 主题值/图标包（CLion ManyIslandsDark/Light 等主题 JSON 值、expui 图标/提取资产，按现有许可边界）；
+  - 默认布局 profile（CLion 左/右/底主+split 组、权重、可见面板集合、migration version）；
+  - 动作/菜单目录数据 + 产品动作处理器（从 `src/action/catalog.rs`/`src/workspace.rs` `on_*` 迁入/注册）；
+  - 设置目录数据 + 产品专属设置页实现（从 `src/settings/*` 迁入）；
+  - 产品专属面板（Targets/Commit/Diff/LocalHistory/Database/Python/Rust 占位等）与产品面板工厂；
+  - 产品约定（`product_conventions.rs` UI 部分）、`WorkbenchConfig` 构造/产品 `SettingsDialogFactory`/`WelcomeScreenProvider` 覆盖（如需）。
+- `keyide-product-minimal`（或根内 minimal 包）：独立 `WorkbenchConfig`/主题/面板/设置页，复用 keyide-ui。
+- 根 `src/`：
+  - 保留 `main.rs`、`app.rs`（bootstrap/组合根：创建 `Application` + `GpuiRuntime`、安装平台服务、声明 EP、加载静态插件/运行时插件、选择产品包、构造 `WorkbenchConfig`、打开启动窗口）、`product.rs`（产品选择/描述符）；
+  - 移除/退役 `workspace.rs` 通用 UI、`dock/`、`chrome/`、`action/`、`settings/`、`theme/` 的通用实现（过渡期兼容 re-export/适配器，最终删除）；产品专属模块归产品包/插件；
+  - `ProductProfile` 扩展或由产品包提供 `WorkbenchConfig`；`minimal` 不依赖 CLion 包。
+- 边界测试扩展：根包不得含通用 UI 实现（或按过渡白名单收敛）；`keyide-product-clion` 不被 `keyide-ui`/`keyide-platform` 依赖；`keyide-ui` 无产品资产/名称；`keyide-platform` 无 gpui-kit/gpui 类型；`gpui` 直接依赖/导入只允许 `keyide-ui::gpui_ext` 且已登记例外。
+
+**真实消费者**：CLion 全量功能/外观/测试；`minimal` 产品（真实文件夹、编辑、命令面板、设置、通知、面板）；插件工具窗/设置/状态栏贡献。
+
+**验收**
+- 根 `src/` 只剩启动/组合根（UI 框架代码行数显著下降，目标无 `dock/`/`chrome/`/`settings/`/`theme/` 通用实现）；
+- `keyide-product-clion` 独立编译/测试；`minimal` 不依赖 CLion 包仍可启动/编辑/设置/命令面板/通知；
+- CLion 外观/资产/测试/截图基线不回退；边界测试全绿；全量门禁全绿；无产品名/资产泄漏到 keyide-ui/platform。
+
+**不做**：不把 `minimal` 拆成独立二进制（可后续）；不做产品安装包/品牌替换（发布前另排期）；不实现全部 AI 功能。
+
+---
+
+### UIF-8（后续）：AI/插件 UI 扩展与生态
+
+**目标**：在稳定的 IntelliJ 式 UI 框架上开放 AI/插件 UI 扩展面。
+
+**改动面（待 UIF-7 后细化）**
+- UI 扩展槽位/EP：编辑器 inline edit/overlay/装饰层 provider、AI 聊天/agent 工具窗（`toolWindow` EP + 运行时声明式/RPC 内容）、上下文提供者（`UiDataProvider`/`DataKey` 扩展）、命令/动作调用入口、流式/进行中/来源（AI/LSP/PSI）呈现状态；
+- 运行时插件 UI 内容：声明式/RPC 渲染（宿主组件目录、schema 表单、列表/文本/按钮/进度）与权限校验；自定义 gpui-kit 页仍只对可信编译期插件开放；
+- 无障碍/性能/遥测/文档：焦点/键盘/aria、启动/渲染预算基准、UI 插件 SDK 文档/示例；
+- 不在前 8 片范围内，避免过早抽象。
+
+---
+
+## 6. 关键接口草案（Rust 示意，最终以切片设计为准）
+
+### 6.1 DataContext / UiDataProvider / DataKey（平台，无 gpui-kit/gpui 类型）
+
+```rust
+// keyide-platform::ui::data
+pub struct DataKey<T: 'static> { id: &'static str, _marker: std::marker::PhantomData<T> }
+impl<T: 'static> DataKey<T> {
+    pub const fn new(id: &'static str) -> Self { Self { id, _marker: std::marker::PhantomData } }
+    pub const fn id(&self) -> &'static str { self.id }
+}
+
+pub trait DataProvider { fn get_data(&self, key: &str) -> Option<&(dyn std::any::Any + 'static)>; }
+pub trait UiDataProvider { fn ui_data(&self, sink: &mut DataSink); }
+pub trait DataSink {
+    fn put<T: 'static>(&mut self, key: DataKey<T>, value: T);
+    fn get<T: 'static>(&self, key: DataKey<T>) -> Option<&T>;
+}
+pub trait DataSnapshot { fn get<T: 'static>(&self, key: DataKey<T>) -> Option<&T>; }
+pub trait UiDataRule: Send + Sync { fn ui_data_snapshot(&self, sink: &mut DataSink, snapshot: &dyn DataSnapshot); }
+pub trait DataContext { fn get_data<T: 'static>(&self, key: DataKey<T>) -> Option<&T>; }
+```
+
+### 6.2 Action / Presentation（平台 API + keyide-ui 实现）
+
+```rust
+// keyide-platform::ui::action
+pub enum ActionUpdateThread { Background, Ui }
+pub struct Presentation { /* text, text_with_mnemonic, description, icon, disabled_icon, visible, enabled, popup_group, perform_group, hide_group_if_empty, searchable, toggle, checked ... */ }
+pub trait AnAction: Send + Sync {
+    fn template_presentation(&self) -> &Presentation;
+    fn update(&self, event: &mut AnActionEvent);
+    fn action_performed(&self, event: &AnActionEvent);
+    fn action_update_thread(&self) -> ActionUpdateThread { ActionUpdateThread::Background }
+    fn is_dumb_aware(&self) -> bool { false }
+}
+pub trait ActionGroup: AnAction { fn get_children(&self, event: Option<&AnActionEvent>) -> Vec<ActionRef>; }
+pub trait ActionManager {
+    fn register_action(&self, id: &str, action: Arc<dyn AnAction>);
+    fn unregister_action(&self, id: &str);
+    fn get_action(&self, id: &str) -> Option<Arc<dyn AnAction>>;
+    fn create_action_toolbar(&self, place: &str, group: Arc<dyn ActionGroup>, horizontal: bool) -> Arc<dyn ActionToolbar>;
+    fn create_action_popup_menu(&self, place: &str, group: Arc<dyn ActionGroup>) -> Arc<dyn ActionPopupMenu>;
+}
+```
+
+### 6.3 ToolWindow / LayoutProfile
+
+```rust
+// keyide-platform::ui::toolwindow（无 gpui-kit/gpui 类型）
+pub struct ToolWindowEP { pub id: String, pub anchor: ToolWindowAnchor, pub icon: Option<IconDescriptor>, pub factory: String, pub secondary: bool, pub can_close_contents: bool, pub do_not_activate_on_start: bool, pub condition: Option<String> }
+pub struct LayoutProfileDescriptor { pub id: String, pub layout: DesktopLayout, pub apply_mode: LayoutApplyMode, pub migration_version: u32 }
+pub enum LayoutApplyMode { SeedOnly, ForceOnce }
+
+// keyide-ui::tool_windows（gpui-kit 面向；必要时 gpui_ext 兜底）
+pub trait ToolWindowFactory: Send + Sync {
+    fn is_applicable(&self, project: &Project) -> bool { true }
+    fn should_be_available(&self, project: &Project) -> bool { true }
+    fn create_tool_window_content(&self, project: &Project, tool_window: ToolWindowHandle);
+}
+pub trait ToolWindowManager { /* register/get/activate/show/hide/... */ }
+pub trait ToolWindow { /* id/is_active/show/hide/anchor/split/auto_hide/type/icon/title/content_manager/set_available... */ }
+pub trait ContentManager { /* contents/add/remove/selected/... */ }
+```
+
+### 6.4 Editor / FileEditor
+
+```rust
+// keyide-platform::ui::editor
+pub struct FileEditorProviderDescriptor { pub id: String, pub file_types: Vec<FileTypeId>, pub editor_kind: String, pub priority: i32, pub factory: String }
+pub struct EditorAreaState { pub tabs: Vec<EditorTabState>, pub active: Option<usize>, pub splits: Vec<SplitState> }
+
+// keyide-ui::editor
+pub trait FileEditor: Disposable {
+    fn component(&self) -> AnyView;
+    fn name(&self) -> String;
+    fn state(&self) -> FileEditorState;
+    fn set_state(&self, state: FileEditorState);
+    fn is_modified(&self) -> bool;
+    fn is_valid(&self) -> bool;
+    fn select_notify(&self) {}
+    fn deselect_notify(&self) {}
+}
+pub trait FileEditorManager { /* open/close/request_open/get_composite/editors/add_listener/... */ }
+pub trait FileEditorProvider: Send + Sync {
+    fn accept(&self, project: &Project, file: &VirtualFile) -> bool;
+    fn create_editor(&self, project: &Project, file: &VirtualFile) -> Arc<dyn FileEditor>;
+}
+```
+
+### 6.5 Settings
+
+```rust
+// keyide-platform::ui::settings（无 gpui-kit/gpui 类型）
+pub struct ConfigurableEP {
+    pub id: String, pub group_id: Option<String>, pub parent_id: Option<String>,
+    pub group_weight: i32, pub display_name: Option<String>, pub key: Option<String>, pub bundle: Option<String>,
+    pub instance: Option<String>, pub provider: Option<String>, pub non_default_project: bool,
+    pub dynamic: bool, pub children_ep_name: Option<String>, pub tree_renderer: Option<String>,
+    pub searchable_in_actions: bool,
+    pub page: SettingsPageKind,
+}
+pub enum SettingsPageKind { Schema { fields: Vec<SettingsField> }, Custom { page_kind: String } }
+pub trait ConfigurableGroup { /* id/title/description/parent/order/icon/keywords */ }
+pub trait SearchableOptionContributor { fn process_options(&self, collector: &mut OptionCollector); }
+
+// keyide-ui::settings（gpui-kit 面向；必要时 gpui_ext 兜底）
+pub trait Configurable: Disposable {
+    fn create_component(&self) -> AnyView;
+    fn is_modified(&self) -> bool;
+    fn apply(&self) -> Result<(), ConfigurationError>;
+    fn reset(&self);
+    fn dispose_ui_resources(&self);
+    fn display_name(&self) -> String;
+    fn preferred_focused_component(&self) -> Option<FocusHandle>;
+    fn validate(&self) -> Result<(), ConfigurationError> { Ok(()) }
+}
+pub trait SettingsDialogFactory { fn create(&self, project: Option<&Project>, groups: Vec<Arc<dyn ConfigurableGroup>>, configurable: Option<Arc<dyn Configurable>>, filter: Option<&str>) -> DialogWrapper; }
+```
+
+### 6.6 DialogWrapper / DialogPanel
+
+```rust
+// keyide-ui::dialogs
+pub trait DialogWrapper: Disposable {
+    fn create_center_panel(&self) -> AnyView;
+    fn create_south_panel(&self) -> Option<AnyView>;
+    fn init(&self) {}
+    fn do_validate(&self) -> Result<(), ValidationInfo> { Ok(()) }
+    fn do_ok_action(&self) -> Result<(), ValidationInfo> { Ok(()) }
+    fn do_cancel_action(&self) {}
+    fn preferred_focused_component(&self) -> Option<FocusHandle>;
+    fn show(&self) -> DialogResult;
+}
+pub struct DialogPanel { /* validations_on_input/apply, apply/reset/is_modified callbacks, integrated panels, preferred_focused_component */ }
+```
+
+### 6.7 Theme / Icons / WorkbenchConfig
+
+```rust
+// keyide-platform::ui::theme
+pub struct ThemeTokenMetadata { pub key: String, pub kind: TokenKind, pub description: String, pub source: Option<String>, pub since: Option<String>, pub deprecated: bool, pub scope: TokenScope }
+pub struct IconDescriptor { pub id: String, pub source: IconSource, pub scale: f32 }
+// keyide-ui::design
+pub trait ThemeProvider: Send + Sync { fn theme_bean(&self, id: &str) -> Option<UIThemeBean>; fn default_id(&self) -> String; }
+pub struct UITheme { /* palette, ui colors, background, icon patcher, metadata */ }
+pub struct UiColor; pub struct UiMetrics; pub struct IconLoader;
+
+// keyide-ui::workbench
+pub struct WorkbenchConfig {
+    pub product_id: String, pub home_title: String, pub logo: IconDescriptor,
+    pub theme: Arc<dyn ThemeProvider>, pub icons: Arc<dyn IconProvider>,
+    pub layout_profiles: Vec<LayoutProfileDescriptor>,
+    pub menu_model: MenuModel, pub settings_catalog: SettingsCatalog,
+    pub panel_factories: PanelFactoryTable, pub welcome: Option<Arc<dyn WelcomeScreenProvider>>,
+}
+```
+
+---
+
+## 7. 迁移与兼容策略
+
+1. **先搬后改**：每片先把通用代码从 `src/` 搬到 `keyide-ui`（或产品包），用兼容 re-export/适配器保持现有调用点，跑通全量测试/截图基线后再改行为/删旧代码。
+2. **兼容层**：
+   - 平台现有 `CommandContribution`/`ToolWindowDescriptor`/`Configurable`/`THEME_PACKAGE_EP`/`KEYMAP_EP` 等字段不破坏；新增字段用默认值/新类型/`#[deprecated]` 迁移；
+   - 旧 `src/action`、`src/theme`、`src/plugin` 过渡期保留兼容入口并标注迁移路径；每片完成后删除该片已迁走的实现，不留双份逻辑；
+   - 旧 `SETTINGS_PAGE_EP` 插件页继续工作并映射到 `ConfigurableEP` 新描述符；运行时 Extension Host 现有 v1/v2 清单兼容，新 UI 贡献 DTO 通过 manifest 版本扩展。
+3. **外观冻结**：CLion 默认主题/资产/布局/几何/文案不变；每片跑现有几何/像素测试 + 截图基线；发现差异先修再合。
+4. **真实消费者驱动**：每片必须有产品/插件真实使用点；不提前实现无消费者的空抽象；不一次性引入所有字段类型/布局模式/IntelliJ EP（按对照表分批实现并逐项打勾）。
+5. **提交拆分**：代码与文档分开提交；每片更新 `PLAN.md`/`CONVENTIONS.md`/本文施工记录与 parity checklist。
+6. **多窗口/多产品**：`Workbench`/`ToolWindowManager`/`FileEditorManager`/`SettingsDialog` 按窗口/工程作用域隔离；`minimal` 产品作为第二消费者贯穿 UIF-3/5/6/7；产品包不得反向依赖根包。
+7. **运行时插件边界**：可信编译期插件/产品包可实现 gpui-kit 面向工厂（`ToolWindowFactory`/`FileEditorProvider`/`Configurable` 等）；运行时 Extension Host 插件只能贡献中性描述符/Schema 页/RPC 内容（后续声明式 UI），不能直接实现 gpui-kit trait；owner/权限/回滚沿用 `ContributionPipeline`/`HostSandboxPolicy`。
+
+---
+
+## 8. 测试与门禁
+
+### 8.1 每片完成定义（DoD）
+
+- 有真实消费者（产品面板/设置窗口/编辑区/插件页/第二产品）。
+- 平台/框架契约测试 + 产品集成测试；至少一个注入违规的边界测试；无头 UI 测试/截图基线按需更新。
+- **工具链**：遵守 §0.3 gpui-kit 优先；新增代码默认只用 gpui-kit；直接 gpui 仅允许 `keyide-ui::gpui_ext` 已登记例外（无例外时零新增 gpui 依赖/导入）；每个例外有上游评估、最小 API 面、测试与上游化/移除条件。
+- `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets`、`cargo test --workspace` 全绿。
+- CLion 默认外观/资产/功能测试不回退；`minimal` 产品不回退。
+- 更新 `PLAN.md`、`CONVENTIONS.md`、本文施工记录、parity checklist、gpui 例外登记表（如有新增）。
+
+### 8.2 必测项
+
+- **边界测试**：`keyide-ui` 无根包/产品/CLion/JetBrains/生态名/资产/`std::fs`；Cargo 依赖方向；注入违规自测；`keyide-platform` 生产源码无 gpui-kit/gpui 类型；`gpui` 直接依赖/`use gpui::` 只允许 `keyide-ui::gpui_ext` 白名单且已登记例外（`gpui_kit` 使用不受此限）；产品包/根包不得直接依赖 `gpui`。
+- **契约测试**：EP 贡献/撤回/owner/回滚（工具窗、设置分组/页、动作/菜单组、状态栏 widget、欢迎屏、文件编辑器 provider、编辑器通知、UiDataRule、search.optionContributor、布局 profile）；UiContext 提供者/规则；Presentation enabled/visible/checked/readiness；动作后台更新会话/代际/取消；设置 Apply/Reset/校验失败/自定义页/SettingsEditor；自定义 FileEditorProvider；主题 token metadata/覆盖/废弃/加载失败；DialogWrapper/DialogPanel 校验/Apply/Reset/Modified。
+- **无头 UI 测试**：组件/表单/DialogPanel 键盘焦点；设置窗口树/搜索/历史/页脚/单实例；工具窗懒创建/显示隐藏/拖拽/多内容 tabs；编辑区标签/分屏/状态恢复/空态；`#[gpui_kit::test]`。
+- **视觉/几何基线**：CLion 主窗/标题栏/竖条/停靠/设置窗/面板头/状态栏现有测试与截图；`minimal` 启动/面板。
+- **插件/运行时**：静态插件动作/工具窗/设置页/状态栏/通知/欢迎屏贡献；运行时插件 Schema 设置页/命令/声明式贡献 + 权限/回滚；v1/v2 兼容。
+- **性能**：启动/插件装载、工作台首帧、工具窗/设置页懒创建、大列表/树、主题切换、动作更新会话；沿用/扩展现有基准（`#[ignore]` 手动跑）。
+- **文档/示例**：插件 UI SDK 示例（UIF-8）、`minimal` 产品示例。
+
+---
+
+## 9. 风险与应对
+
+| 风险 | 影响 | 应对 |
+| --- | --- | --- |
+| “照搬”变成过度设计/比 IntelliJ 还重 | 开发变慢、AI 更难理解 | 按对照表逐项实现；每片有真实消费者；不复制 Swing/EDT/读写锁；接口/数据薄而明确 |
+| 大重构导致 CLion 外观/行为回退 | 违反外观冻结与既有验收 | 先搬后改、兼容 re-export、每片跑几何/截图/全量测试；差异先修再合 |
+| `keyide-ui` 变成新 monolith / 反向依赖产品 | 失去复用性 | 边界测试/Cargo 依赖检查；产品专属进产品包；通用面板/产品面板分开 |
+| 平台契约破坏现有插件/运行时宿主 | 插件兼容/测试红 | 增量字段/默认实现/兼容层；manifest 版本化；`CONVENTIONS` 记录 |
+| 主题 token 迁移视觉漂移 | CLion 截图/像素测试失败 | `ThemeProvider` 适配 + 兼容转发；先覆盖被 UI 使用的 token；截图基线 |
+| 多窗口/运行时耦合（`WorkspaceHandle`/Global） | 迁移后多窗口状态串/泄漏 | 新 `Workbench`/`ToolWindowManager`/`FileEditorManager`/`SettingsSession` 按窗口/工程作用域持有；过渡期只读兼容镜像；多窗口测试 |
+| 设置页迁移丢功能（run/debug/test/keymap 草稿/校验） | 设置行为回退 | 逐页迁移，保留旧测试；先框架 + 页面测试，再删旧 `NodeKind` |
+| 编辑器框架范围膨胀（完整 Editor 模型/高亮/Inlay） | 拖长 M2 | 先 FileEditorManager/FileEditor/EditorArea/Editor 外壳 + 核心模型适配；Inlay/Markup/折叠/高亮按现有消费者逐步补；底层文本引擎不重写 |
+| 时间/范围膨胀 | 切片拖长 | M1/M2/M3 里程碑；UIF-8 后置；每片可独立交付/回滚 |
+| gpui-kit 能力不足或 API 演进 | 目标功能/效果受限，或未来升级阻塞 | 优先上游补 gpui-kit（本机 path 依赖）；确需 gpui 时只在 `gpui_ext` 写最小适配并登记例外/测试，保持可替换；版本跟随 gpui-kit 锁定 |
+| 直接使用 gpui 蔓延，绕开 gpui-kit | 破坏工具链铁律、增加不稳定 API 暴露面、未来迁移成本高 | 边界测试扫描 `gpui` 依赖/`use gpui::` 仅允许 `gpui_ext` 白名单；每个例外登记/评审；code review 检查“是否先查 gpui-kit/上游”；DoD 纳入工具链检查 |
+| gpui-kit 封装过厚/自造控件 | 违反 CONVENTIONS、增加维护面 | 组件只做薄组合/主题/行为封装；缺通用控件先上游 gpui-kit；不在 `keyide-ui` 重写渲染/布局引擎 |
+
+---
+
+## 10. 施工记录与 gpui 例外登记
+
+### 10.1 施工记录
+
+#### 2026-12-19 UIF-0：基线与照搬清单（完成）
+
+- 基线提交 `0e9faf6`；**未改生产行为/主题/资产/布局**，只新增边界测试、模块骨架文档与基线/清单文档。
+- 新增 `crates/keyide-ui/src/boundary_tests.rs`（6 tests）：产品/生态硬编码与根包引用扫描、gpui-kit 优先/直接 `gpui` 仅限已登记 `gpui_ext/` 白名单、`include_bytes!`/`include_str!`/`std::fs`/`std::process` 禁止、Cargo 依赖方向（`keyide-ui` 仅 `keyide-platform` + `gpui-kit`；平台无 `gpui`/`gpui-kit`；根包无 `gpui`）、注入违规自测、根包生产源码无直接 `gpui`。`REGISTERED_GPUI_EXT_FILES` 当前为空（无例外）。
+- 新增模块骨架文档：`crates/keyide-platform/src/ui/mod.rs`（`lib.rs` 导出 `pub mod ui;`，仅文档、无 gpui/gpui-kit 类型）；`crates/keyide-ui/src/lib.rs` 模块骨架文档；`crates/keyide-ui/src/gpui_ext/mod.rs` 隔离层骨架（仅文档）。
+- 落盘文档：`docs/2026-12-19-ui-framework-parity-checklist.md`（命名/API/impl 规则、UI 现状→目标归属表、全部 parity 行与状态、维护规则）与 `docs/2026-12-19-ui-framework-uif0-baseline.md`（测试计数、边界门禁、CLion/minimal 视觉几何基线锚点、截图证据、冻结规则）。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 436 + 平台 385（5 ignored）+ 进程集成 3 + keyide-ui 6 = 830 passed（5 ignored，0 failed）**。CLion 默认外观/资产/测试未回退。
+- 偏差：`keyide-platform/src/ui/` 当前只有 `mod.rs` 文档骨架，未声明未实现子模块（避免死代码）；后续 UIF-1 起按切片落文件。
+- 下一步：UIF-1（Core UI API + DataContext + Action/Presentation/多载体）。
+
+### 10.2 gpui 例外登记表（模板）
+
+> 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
+
+| 编号 | 切片/位置（文件/函数） | 缺失能力或效果差异 | 为何 gpui-kit 无法实现（已核对版本/源码） | 上游 gpui-kit 方案/结论 | 使用的最小 gpui API 面 | 影响范围/封装出口 | 测试与验证 | 上游化/移除条件 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| （示例，待填） | `keyide-ui/src/gpui_ext/...` | 例如：overlay/glass pane 的命中测试/绘制效果与目标不一致 | gpui-kit 当前无对应公开 API/配置 | 已评估：可向 gpui-kit 补 xxx / 上游排期不允许 | 仅 `gpui::...` 最小集合 | 仅 `Workbench`/`Dialog` 内部；对外暴露 `WorkbenchHandle`/`DialogResult` | headless/截图/交互测试 | gpui-kit 提供 xxx 后删除本适配 | 未开始/已登记/已上游化 |

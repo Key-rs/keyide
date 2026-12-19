@@ -167,6 +167,26 @@ CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 �
 
 **2026-12-19 进度：PSI-4 已完成（提交 `a30ae38`）**：平台新增 `language/psi/view.rs`：`PsiInjectionRegion`、`PsiInjectedFile`（host_range/container_range/host_start_line/独立 `PsiFile`+`SyntaxSnapshot`+provider_revision、局部↔宿主偏移与范围映射/容器与内容命中）、`PsiFileView`（注入集合、`aggregate_syntax` 映射注入高亮/折叠/大纲并以 `[language]` detail 标记来源、`injected_diagnostics_in_host`）与 `PsiFileViewProvider::build_view`（范围/字符边界/非重叠/空内容校验、`MAX_PSI_INJECTIONS=64`、深度 1 注入解析、取消传播、`view_is_current`）；`PsiInjectionProvider` 纳入 `PsiLanguageProvider` 窄能力；`register_owned_batch`+`PsiSink` 批次跨贡献语言去重支持同 owner 多 provider；`PsiDocument` 增 `view: Arc<PsiFileView>`，`PsiService` 构建视图并把聚合快照写回 `syntax`、缓存校验宿主+注入 provider revision、`file_view` 入口；`PsiStub.source_language` 与 `from_file_view` 合并注入声明 stub（宿主字节范围、`[language]` detail），`build_stub_tree`/`refresh_stubs_from_text` 消费视图 stub。产品新增 `src/language/markdown_psi.rs`（CommonMark 围栏/别名/未闭合围栏扫描、Markdown 标题大纲与围栏折叠、`markdown.fenced_code` 注入、语言包 `core` 批次与 Tree-sitter provider 并行注册；Markdown 描述符补 `syntax="markdown"`）；`router::psi_view_diagnostics` 映射注入诊断至宿主并并入 `keyide.psi`，`EditorSession` 后台解析消费；`Structure` 显示注入 detail `[rust]` 并点击映射回宿主代码块位置；`IndexService` 符号搜索命中 Markdown 内注入 Rust 符号并带 `[rust]` 详情。注入片段为只读展示/导航/映射，写回留待显式编辑 API。测试：平台 2 条视图契约（偏移/命中/聚合高亮折叠大纲/诊断/stub、注入 provider revision/撤回/宿主 revision/remove_file 缓存失效与清理）；产品 Markdown 扫描单测、`language_pack` Markdown 集成与 Structure 面板注入大纲点击测试。门禁全绿：根包 436 passed、平台 385 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **824 passed**（5 ignored）；PSI-4 达成，下一棒 PSI-5（PSI 编辑、重构与检查框架，按需推进）。
 
+### 1.4.4 UI 框架 IntelliJ 对标（2026-12-19 起）
+
+详细计划见 `docs/2026-12-19-ui-framework-intellij-plan.md`（1:1 照搬 IntelliJ Platform UI 框架架构/接口/职责/生命周期/扩展点/数据流；**gpui-kit 优先，gpui 仅 `keyide-ui::gpui_ext/` 受限兜底并登记例外**）。目标分层：`keyide-platform::ui`（无 gpui-kit/gpui 类型）→ `keyide-ui`（gpui-kit 实现）→ `keyide-product-clion`（产品包）；根 `src/` 最终只留启动/组合根；`minimal` 作为第二产品验证复用。
+
+| 切片 | 主题 | 依赖 | 里程碑 |
+| --- | --- | --- | --- |
+| UIF-0 | 基线与照搬清单（边界测试、parity checklist、视觉/几何基线、命名/API 规则、模块骨架文档） | — | M1 |
+| UIF-1 | Core UI API + DataContext + Action/Presentation/多载体 | UIF-0 | M1 |
+| UIF-2 | 设计系统 + 组件/UI DSL + Dialog/Popup 基础 | UIF-0/1 | M1 |
+| UIF-3 | Workbench + ToolWindow 框架 | UIF-1/2 | M2 |
+| UIF-4 | Editor 区框架 | UIF-3 | M2 |
+| UIF-5 | Settings 框架全 EP 化 | UIF-2/3 | M2 |
+| UIF-6 | Notification / StatusBar / Welcome + 通用面板 | UIF-3/5 | M3 |
+| UIF-7 | CLion 产品包 + 根包收口 + minimal | UIF-3..6 | M3 |
+| UIF-8 | AI/插件 UI 扩展与生态（后续） | UIF-7 | 后续 |
+
+里程碑 M1 = UIF-0..UIF-2；M2 = UIF-3..UIF-5；M3 = UIF-6..UIF-7。每切片要求真实消费者、契约/产品集成测试、注入违规边界测试、CLion 默认外观/资产不回退、全量门禁绿、代码/文档分开提交，并同步 `CONVENTIONS.md`、计划 §10.1 施工记录、`docs/2026-12-19-ui-framework-parity-checklist.md` 与（如有新增）计划 §10.2 gpui 例外登记表。
+
+**2026-12-19 进度：UIF-0 已完成**：基线 `0e9faf6`，未改生产行为/主题/资产/布局；新增 `crates/keyide-ui/src/boundary_tests.rs` 6 项边界测试（产品/生态/根包引用扫描、gpui-kit 优先/`gpui` 仅已登记 `gpui_ext/` 白名单、资产/`std::fs` 禁止、Cargo 依赖方向、注入违规自测、根包生产源码无直接 `gpui`），`REGISTERED_GPUI_EXT_FILES` 当前为空；新增 `crates/keyide-platform/src/ui/mod.rs` 文档骨架（`lib.rs` 导出 `pub mod ui;`）、`keyide-ui/src/lib.rs` 模块骨架文档、`keyide-ui/src/gpui_ext/mod.rs` 隔离层骨架；落盘 `docs/2026-12-19-ui-framework-parity-checklist.md`（命名/API/impl 规则、UI 现状→目标归属表、全部 parity 行与状态）与 `docs/2026-12-19-ui-framework-uif0-baseline.md`（测试/视觉/几何基线、`.scratch` 截图证据与冻结规则）。门禁全绿：根包 436 passed、平台 385 passed + 5 ignored、真实进程集成 3、`keyide-ui` 6 = **830 passed**（5 ignored）；下一棒 UIF-1（Core UI API + DataContext + Action/Presentation/载体）。
+
 ### 1.5 与旧计划（CLion 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。
