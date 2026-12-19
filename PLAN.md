@@ -171,6 +171,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 详细计划见 `docs/2026-12-19-ui-framework-intellij-plan.md`（1:1 照搬 IntelliJ Platform UI 框架架构/接口/职责/生命周期/扩展点/数据流；**gpui-kit 优先，gpui 仅 `keyide-ui::gpui_ext/` 受限兜底并登记例外**）。目标分层：`keyide-platform::ui`（无 gpui-kit/gpui 类型）→ `keyide-ui`（gpui-kit 实现）→ `keyide-product-idea`（产品包）；根 `src/` 最终只留启动/组合根；`minimal` 作为第二产品验证复用。
 
+**地基补齐计划**见 `docs/2026-12-20-ui-foundation-plan.md`：先补 Host Services（`keyide_ui::host` + platform DTO）、工具窗注册表/面板工厂反转、产品品牌/外观/工具栏内容外置，再依次迁移 ActionHost/动作框架、SettingsHost/设置窗口、Dock/ToolWindow/Chrome/Workspace、EditorSession/编辑器面板、领域运行时、语言基础设施，最后完成剩余产品占位与根包最终收口（F-0..F-10，每片独立门禁/回滚）。
+
 | 切片 | 主题 | 依赖 | 里程碑 |
 | --- | --- | --- | --- |
 | UIF-0 | 基线与照搬清单（边界测试、parity checklist、视觉/几何基线、命名/API 规则、模块骨架文档） | — | M1 |
