@@ -927,6 +927,14 @@ pub struct WorkbenchConfig {
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 434 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 7 + keyide-product-minimal 2 + keyide-ui 77 = 937 passed（5 ignored，0 failed）**（渐变 4 项测试从根包迁到产品包，总数不变）。
 - 仍待推进（阶段 3c）：Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`、Targets 面板迁 `keyide-plugin-cmake`、PR 占位 UI 迁 `keyide-plugin-vcs-github`、终端面板 UI 迁 `keyide-ui`；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/loader/icons 与 `language_pack.rs` 迁 `keyide-product-idea`；根 `src/` 收口与 minimal 独立验证。
 
+#### 2026-12-19 UIF-7 阶段 3c：语言包数据层迁入 IDEA 产品包
+
+- 代码（提交 `a99fc2a`）：
+  - 新增 `crates/keyide-product-idea/src/language_pack.rs`：`file_type_descriptors()`（12 个默认文件类型）与 `language_descriptors()`（8 个默认语言/语法/LSP 配置）从根包 `src/language_pack.rs` 迁入产品包；产品包测试覆盖核心语言/文件类型/LSP 配置。
+  - 根 `src/language_pack.rs` 保留 `LANGUAGE_PACK_PLUGIN`/贡献批次/安装与回滚装配逻辑，数据函数委托 `keyide_product_idea::language_pack`；Tree-sitter 语法/PSI 贡献仍在产品核心语言模块（通用基础设施）。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 434 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 8 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**。
+- 仍待推进（阶段 3d）：插件 UI 面板迁移（Commit/Diff→Git 插件、Targets→CMake 插件、PR 占位→GitHub 插件、终端面板→keyide-ui）；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/loader/icons 迁产品包；根 `src/` 收口与 minimal 独立验证。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
