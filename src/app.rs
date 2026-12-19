@@ -484,6 +484,9 @@ fn finish_install(cx: &mut App) {
         crate::debug_log::error(format!("键位登记失败: {failure}"));
     }
     cx.activate(true);
+    // 运行时 Extension Host 自动启动（INF-P2.2b）：在动作表/键位/全局启用之后按清单
+    // 依赖序拉起启用的宿主，握手完成后异步装配贡献并刷新动作表与设置页。
+    crate::extension_host_runtime::install(cx);
 }
 
 fn declare_core_extensions(application: &Application) {

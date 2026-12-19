@@ -29,9 +29,11 @@ impl SettingsView {
             NodeKind::Plugin => self
                 .plugin_pages
                 .page_dirty(node.id.trim_start_matches("plugin:"), cx),
-            NodeKind::Group | NodeKind::Placeholder | NodeKind::Keymap | NodeKind::Appearance => {
-                false
-            }
+            NodeKind::Group
+            | NodeKind::Placeholder
+            | NodeKind::Keymap
+            | NodeKind::Appearance
+            | NodeKind::Plugins => false,
         }
     }
 

@@ -12,6 +12,7 @@ mod diff;
 mod dock;
 mod editor_actions;
 mod editor_session;
+mod extension_host_runtime;
 mod file_tree;
 mod i18n;
 mod index_runtime;
@@ -29,6 +30,8 @@ mod p2_1_tests;
 mod p2_1b_tests;
 #[cfg(test)]
 mod p2_2_tests;
+#[cfg(test)]
+mod p2_2b_tests;
 mod plugin;
 mod plugins;
 mod product;

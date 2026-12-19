@@ -1,0 +1,327 @@
+//! 设置「插件」页（INF-P2.2b）：列出运行时插件清单与 Extension Host 生命周期状态，
+//! 提供停止/重启宿主入口；数据实时读平台 `ExtensionHostService` 与产品运行时全局。
+
+use std::collections::BTreeSet;
+
+use gpui_kit::{
+    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, div, px, relative,
+};
+use keyide_platform::application::Application;
+use keyide_platform::extension_host::{HostStatus, RuntimePluginDescriptor};
+
+use super::SettingsView;
+use super::forms::{group_card, paragraph};
+use super::tree::TreeNode;
+use crate::theme::Settings;
+
+impl SettingsView {
+    pub(super) fn plugins_page(
+        &self,
+        s: &Settings,
+        node: &TreeNode,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(application) = self
+            .runtime
+            .as_ref()
+            .map(|runtime| runtime.read(cx).application())
+            .or_else(|| crate::kernel::application(cx).cloned())
+        else {
+            return div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .child(paragraph(s, "Application 尚未装配，无法查看运行时插件。"))
+                .into_any_element();
+        };
+        let service = application.extension_hosts();
+        let descriptors = service.descriptors();
+        let hosts = service.hosts();
+        let manifest_failures = service.manifest_failures();
+        let disabled: BTreeSet<String> = application
+            .disabled_plugin_ids()
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let resolution = service.resolve_default(&disabled);
+        let count = |status: HostStatus| hosts.iter().filter(|host| host.status == status).count();
+        let summary_text = format!(
+            "已登记 {} 个运行时插件：运行中 {}，启动中 {}，失败 {}，已停止 {}；清单加载失败 {} 条。",
+            descriptors.len(),
+            count(HostStatus::Running),
+            count(HostStatus::Starting),
+            count(HostStatus::Failed),
+            count(HostStatus::Stopped),
+            manifest_failures.len()
+        );
+        let mut rows = vec![
+            div()
+                .id("settings-plugins-summary")
+                .aria_label(summary_text.clone())
+                .test_support()
+                .text_size(px(13.))
+                .line_height(relative(1.55))
+                .text_color(s.text)
+                .child(summary_text)
+                .into_any_element(),
+        ];
+        if descriptors.is_empty() {
+            rows.push(paragraph(
+                s,
+                "尚未在 <config>/extensions/*.json 发现运行时插件清单。",
+            ));
+        }
+        for descriptor in &descriptors {
+            rows.push(plugin_card(&application, descriptor, cx));
+        }
+        if !manifest_failures.is_empty() {
+            let text = format!(
+                "清单加载失败：{}",
+                manifest_failures
+                    .iter()
+                    .map(|failure| failure.to_string())
+                    .collect::<Vec<_>>()
+                    .join("；")
+            );
+            rows.push(paragraph(s, &text));
+        }
+        let mut resolution_notes: Vec<String> = resolution
+            .disabled
+            .iter()
+            .map(|disabled| format!("{} 已禁用（{:?}）", disabled.id, disabled.reason))
+            .collect();
+        resolution_notes.extend(
+            resolution
+                .failures
+                .iter()
+                .map(|failure| format!("{} 解析失败: {}", failure.plugin, failure.message)),
+        );
+        if !resolution_notes.is_empty() {
+            rows.push(paragraph(
+                s,
+                &format!("依赖/清单解析：{}", resolution_notes.join("；")),
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .w_full()
+            .child(group_card(
+                s,
+                &node.title,
+                Some(node.description.as_str()),
+                rows,
+                None,
+            ))
+            .into_any_element()
+    }
+}
+
+fn plugin_card(
+    application: &Application,
+    descriptor: &RuntimePluginDescriptor,
+    cx: &mut Context<SettingsView>,
+) -> AnyElement {
+    let s = crate::theme::settings(cx).clone();
+    let service = application.extension_hosts();
+    let snapshot = service.host(&descriptor.id);
+    let status = snapshot.as_ref().map(|host| host.status.clone());
+    let status_label = status_label(status.as_ref());
+    let managed =
+        crate::extension_host_runtime::ExtensionHostRuntime::is_managed_in(cx, &descriptor.id);
+    let plugin_id = descriptor.id.clone();
+
+    let meta = format!(
+        "{} · API v{} · 启动: {} {}",
+        descriptor.version,
+        descriptor.api_version,
+        descriptor.entry.program,
+        descriptor.entry.args.join(" ")
+    );
+    let mut lines: Vec<AnyElement> = vec![
+        key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-status-{}", descriptor.id)),
+            "状态",
+            status_label,
+        ),
+        key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-meta-{}", descriptor.id)),
+            "版本",
+            meta.trim_end(),
+        ),
+    ];
+    if !descriptor.permissions.is_empty() {
+        let permissions = descriptor
+            .permissions
+            .iter()
+            .map(|permission| permission.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        lines.push(key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-permissions-{}", descriptor.id)),
+            "权限",
+            &permissions,
+        ));
+    }
+    if let Some(snapshot) = &snapshot {
+        let mut details = format!(
+            "命令 {} · 设置 {} · 语言 {} · 调试适配器 {}",
+            snapshot.command_count,
+            snapshot.setting_count,
+            snapshot.language_count,
+            snapshot.debug_adapter_count
+        );
+        if let (Some(name), Some(version)) = (&snapshot.host_name, &snapshot.host_version) {
+            details = format!("宿主 {name} {version} · {details}");
+        }
+        lines.push(key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-contributions-{}", descriptor.id)),
+            "贡献",
+            &details,
+        ));
+    }
+    if status == Some(HostStatus::Failed)
+        && let Some(error) = snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.last_error.clone())
+    {
+        lines.push(
+            div()
+                .id(SharedString::from(format!(
+                    "settings-plugin-error-{}",
+                    descriptor.id
+                )))
+                .aria_label(format!("最近错误：{error}"))
+                .test_support()
+                .text_size(px(12.))
+                .line_height(relative(1.5))
+                .text_color(s.text_muted)
+                .child(format!("最近错误：{error}"))
+                .into_any_element(),
+        );
+    }
+
+    let mut actions: Vec<AnyElement> = vec![host_button(
+        &s,
+        SharedString::from(format!("settings-plugin-restart-{}", descriptor.id)),
+        if managed || status == Some(HostStatus::Running) {
+            "重启"
+        } else {
+            "启动/重启"
+        },
+        {
+            let plugin_id = plugin_id.clone();
+            move |cx| {
+                crate::extension_host_runtime::restart_host(cx, &plugin_id);
+            }
+        },
+        cx,
+    )];
+    if managed {
+        actions.push(host_button(
+            &s,
+            SharedString::from(format!("settings-plugin-stop-{}", descriptor.id)),
+            "停止",
+            {
+                let plugin_id = plugin_id.clone();
+                move |cx| {
+                    crate::extension_host_runtime::stop_host(cx, &plugin_id);
+                }
+            },
+            cx,
+        ));
+    }
+    lines.push(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(div().flex().flex_row().gap_2().children(actions))
+            .into_any_element(),
+    );
+
+    let title = format!("{} ({})", descriptor.name, descriptor.id);
+    let description = if descriptor.description.trim().is_empty() {
+        None
+    } else {
+        Some(descriptor.description.as_str())
+    };
+    group_card(&s, &title, description, lines, None)
+}
+
+fn key_value_line(s: &Settings, id: SharedString, label: &str, value: &str) -> AnyElement {
+    div()
+        .id(id)
+        .aria_label(format!("{label}: {value}"))
+        .test_support()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap_2()
+        .text_size(px(12.))
+        .line_height(relative(1.5))
+        .child(
+            div()
+                .w(px(96.))
+                .flex_none()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(s.text_muted)
+                .child(label.to_string()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(s.text)
+                .child(value.to_string()),
+        )
+        .into_any_element()
+}
+
+fn host_button(
+    s: &Settings,
+    id: SharedString,
+    text: &'static str,
+    action: impl Fn(&mut gpui_kit::App) + 'static,
+    cx: &mut Context<SettingsView>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .aria_label(text)
+        .test_support()
+        .h(px(24.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(s.border)
+        .bg(s.input_bg)
+        .text_size(px(12.))
+        .text_color(s.text)
+        .cursor_pointer()
+        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+            action(cx);
+            cx.notify();
+        }))
+        .child(text)
+        .into_any_element()
+}
+
+fn status_label(status: Option<&HostStatus>) -> &'static str {
+    match status {
+        Some(HostStatus::Starting) => "启动中",
+        Some(HostStatus::Running) => "运行中",
+        Some(HostStatus::Failed) => "失败",
+        Some(HostStatus::Stopped) => "已停止",
+        None => "未启动",
+    }
+}

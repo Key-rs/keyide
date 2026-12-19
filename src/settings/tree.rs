@@ -15,6 +15,7 @@ pub(super) enum NodeKind {
     LanguageServers,
     Keymap,
     Appearance,
+    Plugins,
     Plugin,
 }
 

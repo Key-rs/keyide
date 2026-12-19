@@ -250,6 +250,7 @@ impl Workspace {
             let runtime = runtime.clone();
             move |_, cx| {
                 let application = runtime.read(cx).application();
+                crate::extension_host_runtime::shutdown_all(cx);
                 crate::window_sessions::persist(&application);
                 let state = dock_area.read(cx).dump(cx);
                 let handle = runtime.read(cx).handle.clone();

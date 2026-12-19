@@ -489,6 +489,56 @@ pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation {
 /// 面板注册表（见 `src/app.rs:78-86` 的既有顺序注释，spec §5.1）。失败逐条
 /// `eprintln!` 出声，不许静默吞掉（CONVENTIONS §4）。
 pub fn install(cx: &mut App) {
+    let (registry, failures, missing_panel_registry) = build_registry(cx);
+    if missing_panel_registry {
+        log_missing_panel_registry();
+    }
+    // `entry_count()` 的生产读点：条目全没登记上时，`contribute` 会逐棵被打回（子项 id 查不到），
+    // `failures` 非空而表却是空的。这种半成品表挂上去，画面是"12 个灰壳、一行都点不动"，
+    // 与"抄表还没抄完"长得一样，看不出是装配炸了。故在挂全局前用绝对条数兜一道：
+    // 零条目就是装配失败，不许静默降级成空表。阈值只取"一条都没有"这个下限——
+    // 具体条数由 `catalog::ids_are_unique_across_the_whole_table` 断绝对值，不在生产里写死。
+    if registry.entry_count() == 0 {
+        crate::debug_log::error("动作表装配失败: 注册表里一条动作都没登记上，菜单栏将是空表");
+    }
+    cx.set_global(registry);
+    for failure in failures {
+        crate::debug_log::error(format!("动作表登记失败: {failure}"));
+    }
+}
+
+/// 运行时插件启停/崩溃后重建动作表（INF-P2.2b）：重新从 `COMMAND_EP` 投影插件命令，
+/// 通知 `ActionState` 让菜单载体重算并重绘窗口（命令面板/设置按键映射页读取新表）。
+pub fn refresh_application_actions(cx: &mut App) {
+    let (registry, failures, missing_panel_registry) = build_registry(cx);
+    if missing_panel_registry {
+        log_missing_panel_registry();
+    }
+    if registry.entry_count() == 0 {
+        crate::debug_log::error("动作表重建失败: 注册表里一条动作都没登记上，菜单栏将是空表");
+    }
+    cx.set_global(registry);
+    state::bump(cx);
+    cx.refresh_windows();
+    for failure in failures {
+        crate::debug_log::error(format!("动作表登记失败: {failure}"));
+    }
+}
+
+fn log_missing_panel_registry() {
+    // 这条降级不许静默（CONVENTIONS §4）：空槽和"注册表里一块面板都没有"在画面上长得一样，
+    // 而装配顺序一旦被改，整条窗口菜单会变空却不报错。
+    // 不 panic：单独建动作表是内核测试有意支持的路径（catalog 里三条单调 install 的用例）。
+    // 也不走 failures：调用方只记"动作表登记失败"前缀，会把装配顺序问题误标成登记失败。
+    // 不许用 `#[cfg(not(test))]` 收窄这条出声：`catalog.rs` 的
+    // `stubs_are_visible_in_the_bar_and_the_search_but_grey`（`:396-400` 那条断言）依赖的正是
+    // "单独 install 时窗口组退化为空槽"这条路径，收窄它等于把那条断言的落点抽掉。
+    crate::debug_log::error(
+        "动作表装配顺序: 动作表先于面板注册表装配，窗口组已退化为空槽；顺序要求见 src/app.rs:79→:90",
+    );
+}
+
+fn build_registry(cx: &App) -> (ActionRegistry, Vec<String>, bool) {
     let mut registry = ActionRegistry::default();
     let mut failures = Vec::new();
     for (entry_id, entry) in catalog::entries() {
@@ -532,6 +582,7 @@ pub fn install(cx: &mut App) {
     // 本机 gpui 克隆那份已挪到 `:2812`）：
     // 生产装配里 `plugin::install` 一定先跑（src/app.rs:79），
     // 但内核测试允许单独建动作表，此时窗口组退化成空槽，与 11·2 那条"空组照画不消失"吻合。
+    let mut missing_panel_registry = false;
     let window_members = if let Some(panels) = cx.try_global::<crate::plugin::Registry>() {
         failures.extend(views::entries(panels, &mut registry));
         let mut members = views::members(panels);
@@ -539,17 +590,7 @@ pub fn install(cx: &mut App) {
         members.push(Member::Action(catalog::id("ResetToolWindowLayout")));
         members
     } else {
-        // 这条降级不许静默（CONVENTIONS §4）：空槽和"注册表里一块面板都没有"在画面上长得一样，
-        // 而装配顺序一旦被改，整条窗口菜单会变空却不报错。
-        // 不 panic：单独建动作表是内核测试有意支持的路径（catalog 里三条单调 install 的用例）。
-        // 也不记进 `failures`：下面那个循环的前缀是"动作表登记失败"，而装配顺序不是登记失败，
-        // 按那个前缀判红的人会误报。
-        // 不许用 `#[cfg(not(test))]` 收窄这条出声：`catalog.rs` 的
-        // `stubs_are_visible_in_the_bar_and_the_search_but_grey`（`:396-400` 那条断言）依赖的正是
-        // "单独 install 时窗口组退化为空槽"这条路径，收窄它等于把那条断言的落点抽掉。
-        crate::debug_log::error(
-            "动作表装配顺序: 动作表先于面板注册表装配，窗口组已退化为空槽；顺序要求见 src/app.rs:79→:90",
-        );
+        missing_panel_registry = true;
         Vec::new()
     };
     for group in catalog::top_level(window_members) {
@@ -557,18 +598,7 @@ pub fn install(cx: &mut App) {
             failures.push(failure);
         }
     }
-    // `entry_count()` 的生产读点：条目全没登记上时，`contribute` 会逐棵被打回（子项 id 查不到），
-    // `failures` 非空而表却是空的。这种半成品表挂上去，画面是"12 个灰壳、一行都点不动"，
-    // 与"抄表还没抄完"长得一样，看不出是装配炸了。故在挂全局前用绝对条数兜一道：
-    // 零条目就是装配失败，不许静默降级成空表。阈值只取"一条都没有"这个下限——
-    // 具体条数由 `catalog::ids_are_unique_across_the_whole_table` 断绝对值，不在生产里写死。
-    if registry.entry_count() == 0 {
-        crate::debug_log::error("动作表装配失败: 注册表里一条动作都没登记上，菜单栏将是空表");
-    }
-    cx.set_global(registry);
-    for failure in failures {
-        crate::debug_log::error(format!("动作表登记失败: {failure}"));
-    }
+    (registry, failures, missing_panel_registry)
 }
 
 #[cfg(test)]

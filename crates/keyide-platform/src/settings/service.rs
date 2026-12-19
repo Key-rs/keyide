@@ -379,6 +379,11 @@ impl SettingsService {
         Ok(())
     }
 
+    /// 注销一个已注册 schema（运行时插件撤下动态设置/重启时使用）；不删除磁盘上已存值。
+    pub fn unregister(&self, key: &str) -> bool {
+        self.inner.registry.borrow_mut().remove(key).is_some()
+    }
+
     pub fn registered_settings(&self) -> Vec<SettingMetadata> {
         self.inner
             .registry

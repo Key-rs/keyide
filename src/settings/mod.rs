@@ -18,6 +18,7 @@ mod icons;
 mod keymap;
 mod language_servers;
 mod plugin_page;
+mod plugins_page;
 mod render;
 mod sidebar;
 #[cfg(test)]
@@ -196,6 +197,12 @@ impl SettingsView {
         let mut subscriptions = Vec::new();
         subscriptions.push(watch_search(&search, cx));
         subscriptions.push(keymap::watch_input(&keymap.input, cx));
+        // 运行时插件启停/崩溃后刷新设置页（插件页状态、动态插件设置页）。
+        subscriptions.push(
+            cx.observe_global::<crate::extension_host_runtime::ExtensionHostRuntime>(|_, cx| {
+                cx.notify()
+            }),
+        );
         if let Some(runtime) = language_runtime.clone() {
             subscriptions.push(cx.observe(&runtime, |_, _, cx| cx.notify()));
         }

@@ -1214,3 +1214,85 @@ fn runtime_plugin_descriptor_helpers_and_plugin_id_intern_are_stable() {
     assert_eq!(interned.as_str(), "runtime.plugin");
     assert!(crate::plugin::PluginId::interned("").as_str().is_empty());
 }
+
+#[test]
+fn service_withdraws_contributions_restores_language_and_allows_reapply() {
+    let application = crate::application::Application::new(temp_root("service-withdraw"));
+    declare_extension_points(&application);
+    let service = application.extension_hosts();
+    let descriptor = RuntimePluginDescriptor::new("fixture.host", "Fixture", "0.1.0", "host")
+        .with_permission(RuntimePermission::Command)
+        .with_permission(RuntimePermission::Settings)
+        .with_permission(RuntimePermission::Language)
+        .with_permission(RuntimePermission::DebugAdapter);
+    service.register_descriptor(descriptor.clone()).unwrap();
+    let TransportFixture {
+        client, outgoing, ..
+    } = fake_transport();
+    let result = fixture_result();
+    let languages = application
+        .services()
+        .get::<crate::language::registry::LanguageRegistry>()
+        .expect("LanguageRegistry");
+    let language_for_txt = |registry: &crate::language::registry::LanguageRegistry| {
+        registry
+            .descriptor_for_path(std::path::Path::new("notes.txt"))
+            .expect("txt 语言")
+            .id
+    };
+    assert_eq!(language_for_txt(&languages), "text");
+
+    let applied = service
+        .apply_contributions(&application, &descriptor, &client, &result)
+        .expect("应用贡献");
+    assert_eq!(language_for_txt(&languages), "fixture-lang");
+    application
+        .settings_service()
+        .set_raw(
+            "fixture.greeting",
+            crate::settings::SettingScope::Application,
+            json!("custom"),
+        )
+        .expect("写入外部设置");
+    // 清掉初始与变更通知，便于重新装配后检查配置同步。
+    while outgoing.try_recv().is_ok() {}
+
+    assert!(service.withdraw_contributions(&application, "fixture.host"));
+    assert!(!service.withdraw_contributions(&application, "fixture.host"));
+    assert!(
+        application
+            .extensions()
+            .items(&crate::commands::COMMAND_EP)
+            .is_empty()
+    );
+    assert!(crate::settings_pages::pages(&application).is_empty());
+    assert!(
+        crate::debugger::adapters(&application)
+            .iter()
+            .all(|adapter| adapter.id != "fixture-debug")
+    );
+    assert!(
+        !application
+            .settings_service()
+            .is_registered("fixture.greeting")
+    );
+    assert_eq!(language_for_txt(&languages), "text");
+    drop(applied);
+
+    // 撤回后重新握手装配不会撞重复 key，并恢复覆盖前语言与磁盘上的既有设置值。
+    let applied_again = service
+        .apply_contributions(&application, &descriptor, &client, &result)
+        .expect("撤回后可重新装配");
+    assert_eq!(language_for_txt(&languages), "fixture-lang");
+    assert_eq!(
+        application
+            .settings_service()
+            .get_raw("fixture.greeting")
+            .unwrap(),
+        json!("custom")
+    );
+    let sync = recv_value(&outgoing);
+    assert_eq!(sync["method"], METHOD_DID_CHANGE_CONFIGURATION);
+    assert_eq!(sync["params"]["settings"]["fixture.greeting"], "custom");
+    drop(applied_again);
+}

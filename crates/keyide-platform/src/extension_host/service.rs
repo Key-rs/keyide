@@ -84,11 +84,19 @@ pub struct AppliedContributions {
     _subscriptions: Vec<SettingsSubscription>,
 }
 
+/// 已装配贡献的撤回记录：记录本宿主注册过的设置 key 与其覆盖前的语言描述符，
+/// 宿主失败/停止/重启时据此完整撤回且不留半套贡献。
+struct AppliedHostRecord {
+    setting_keys: Vec<String>,
+    languages: Vec<(String, Option<LanguageDescriptor>)>,
+}
+
 #[derive(Default)]
 struct ServiceState {
     descriptors: Vec<RuntimePluginDescriptor>,
     manifest_failures: Vec<ManifestLoadFailure>,
     hosts: BTreeMap<String, HostSnapshot>,
+    applied: BTreeMap<String, AppliedHostRecord>,
 }
 
 struct ServiceInner {
@@ -217,8 +225,8 @@ impl ExtensionHostService {
         result: &InitializeResult,
     ) -> Result<AppliedContributions, HostError> {
         match self.apply_inner(application, descriptor, client, result) {
-            Ok(applied) => {
-                self.record_running(descriptor, result, &result.contributions);
+            Ok((applied, record)) => {
+                self.record_running(descriptor, result, &result.contributions, record);
                 Ok(applied)
             }
             Err(error) => {
@@ -228,13 +236,45 @@ impl ExtensionHostService {
         }
     }
 
+    /// 撤回某个运行时插件已装配的全部贡献：扩展点注册（命令/设置页/语言/调试适配器）、
+    /// 动态设置 schema（磁盘已存值保留）与语言注册表覆盖。返回是否确有已装配记录。
+    ///
+    /// 宿主失败、停止或被重启前调用；撤回后可重新 `apply_contributions` 而不撞重复 key，
+    /// 语言覆盖也会恢复为贡献前的描述符。
+    pub fn withdraw_contributions(&self, application: &Application, plugin_id: &str) -> bool {
+        let record = self.inner.state.borrow_mut().applied.remove(plugin_id);
+        let Some(record) = record else {
+            return false;
+        };
+        application
+            .extensions()
+            .remove_plugin(PluginId::interned(plugin_id));
+        let settings = application.settings_service();
+        for key in &record.setting_keys {
+            settings.unregister(key);
+        }
+        if let Some(registry) = application.services().get::<LanguageRegistry>() {
+            for (id, previous) in record.languages {
+                match previous {
+                    Some(descriptor) => {
+                        let _ = registry.register(descriptor);
+                    }
+                    None => {
+                        registry.unregister(&id);
+                    }
+                }
+            }
+        }
+        true
+    }
+
     fn apply_inner(
         &self,
         application: &Application,
         descriptor: &RuntimePluginDescriptor,
         client: &ExtensionHostClient,
         result: &InitializeResult,
-    ) -> Result<AppliedContributions, HostError> {
+    ) -> Result<(AppliedContributions, AppliedHostRecord), HostError> {
         let registered = self
             .descriptor(&descriptor.id)
             .ok_or_else(|| HostError::UnknownPlugin(descriptor.id.clone()))?;
@@ -275,17 +315,24 @@ impl ExtensionHostService {
             contributions,
             setting_keys,
         )?;
-        apply_languages(application, plugin, contributions)?;
+        let languages_before = apply_languages(application, plugin, contributions)?;
         apply_debug_adapters(application, plugin, contributions)?;
 
-        Ok(AppliedContributions {
-            plugin_id: registered.id,
-            command_ids: command_ids.into_iter().collect(),
-            setting_keys: setting_keys_sorted,
-            language_ids: language_ids.into_iter().collect(),
-            debug_adapter_ids: debug_ids.into_iter().collect(),
-            _subscriptions: subscriptions,
-        })
+        let record = AppliedHostRecord {
+            setting_keys: setting_keys_sorted.clone(),
+            languages: languages_before,
+        };
+        Ok((
+            AppliedContributions {
+                plugin_id: registered.id,
+                command_ids: command_ids.into_iter().collect(),
+                setting_keys: setting_keys_sorted,
+                language_ids: language_ids.into_iter().collect(),
+                debug_adapter_ids: debug_ids.into_iter().collect(),
+                _subscriptions: subscriptions,
+            },
+            record,
+        ))
     }
 
     fn record_running(
@@ -293,6 +340,7 @@ impl ExtensionHostService {
         descriptor: &RuntimePluginDescriptor,
         result: &InitializeResult,
         contributions: &HostContributions,
+        record: AppliedHostRecord,
     ) {
         let snapshot = HostSnapshot {
             plugin_id: descriptor.id.clone(),
@@ -306,11 +354,9 @@ impl ExtensionHostService {
             debug_adapter_count: contributions.debug_adapters.len(),
             last_error: None,
         };
-        self.inner
-            .state
-            .borrow_mut()
-            .hosts
-            .insert(descriptor.id.clone(), snapshot);
+        let mut state = self.inner.state.borrow_mut();
+        state.applied.insert(descriptor.id.clone(), record);
+        state.hosts.insert(descriptor.id.clone(), snapshot);
     }
 
     pub fn hosts(&self) -> Vec<HostSnapshot> {
@@ -728,8 +774,14 @@ fn apply_languages(
     application: &Application,
     plugin: PluginId,
     contributions: &HostContributions,
-) -> Result<(), HostError> {
+) -> Result<Vec<(String, Option<LanguageDescriptor>)>, HostError> {
+    let registry = application
+        .services()
+        .get::<LanguageRegistry>()
+        .ok_or_else(|| HostError::InvalidContribution("语言注册表服务未装配".into()))?;
+    let mut previous = Vec::new();
     for language in &contributions.languages {
+        let prior = registry.descriptor(&language.id);
         let mut descriptor = LanguageDescriptor::new(
             language.id.clone(),
             language.name.clone(),
@@ -755,10 +807,6 @@ fn apply_languages(
                 .collect();
             descriptor.server = Some(config);
         }
-        let registry = application
-            .services()
-            .get::<LanguageRegistry>()
-            .ok_or_else(|| HostError::InvalidContribution("语言注册表服务未装配".into()))?;
         registry
             .register(descriptor.clone())
             .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
@@ -766,8 +814,9 @@ fn apply_languages(
             .extensions()
             .register(&LANGUAGE_EP, plugin, 100, descriptor)
             .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
+        previous.push((language.id.clone(), prior));
     }
-    Ok(())
+    Ok(previous)
 }
 
 fn apply_debug_adapters(

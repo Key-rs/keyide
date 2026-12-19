@@ -57,6 +57,15 @@ impl LanguageRegistry {
         Ok(())
     }
 
+    /// 移除指定 id 的语言描述符（运行时插件撤回/重启时恢复原槽位）。
+    pub fn unregister(&self, id: &str) -> Option<LanguageDescriptor> {
+        let mut descriptors = self.inner.borrow_mut();
+        let index = descriptors
+            .iter()
+            .position(|descriptor| descriptor.id == id)?;
+        Some(descriptors.remove(index))
+    }
+
     /// 按文件类型查语言；同一类型被多条描述符覆盖时取最后注册者。
     pub fn descriptor_for_file_type(&self, file_type: FileType) -> Option<LanguageDescriptor> {
         self.descriptor_for_file_type_id(file_type.id())
