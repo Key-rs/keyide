@@ -1097,6 +1097,15 @@ pub struct WorkbenchConfig {
 - 根 `chrome/title_bar.rs` + `widgets.rs` 改读 `current_ide_theme`/`current_icon`/`current_title_bar_content`/`ProductBrand`，移除产品图标 key/文案硬编码与 `crate::theme` 直接引用；`chrome/status_bar.rs` 改读 `current_status_bar_content`/`current_product_brand`/`current_icon`，产品项渲染保持原几何/像素；`workspace.rs` 与 `action/expanded_menu.rs` 渐变改走 `current_title_bar_gradient`，标题栏占位事实来自产品内容快照。
 - 验证：全量门禁全绿；**根包 375 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 62 + keyide-product-minimal 3 + keyide-ui 100 = 959 passed（5 ignored，0 failed）**；标题栏三态/窗口按钮/Home 品牌/运行态、状态栏任务区/几何/`Cargo Check`、渐变像素测试保持；新增内容快照安装/覆盖、渐变提供者覆盖/降级、产品内容与 minimal 独立性测试。
 
+#### 2026-12-20 UI 地基 F-4：动作框架迁移（ActionHost + 动作目录外置）（完成）
+
+- `keyide_ui::host` 新增 `ActionHost` trait/Global（`application/project/context_data/ui_context/log_error/open_settings/open_file_at/search_everywhere/notify_warning/invoke_handler`），根 `src/host.rs` 新增 `RootActionHost` 适配 kernel/workspace_runtime/workspace_session/settings/search_everywhere；`host` 测试覆盖未安装降级与多窗口上下文隔离。
+- `keyide_ui::actions` 新增：`builtin`（所有 `*_actions` 动作结构体、`Focus/Hide/OpenToolwindowMenu`/`ResetToolWindowLayoutAction`/`ToggleMainMenu`/`GotoAction`、`MENU_SEARCH/MENU_ONLY`）、`kernel`（`ActionId`/`Kind`/`Entry`/`Member`/`Group`/`Presentation`/`ActionRegistry`/`ActionContext`/`present`/`install`/`refresh_application_actions`/`ActionCatalogProvider` 与目录 DTO 贡献）、`rules`/`tree`/`search`/`views`/`keymap`/`carrier`/`palette`/`expanded_menu`；动作目录通过 `ActionCatalogProvider` 注入，`present`/`install` 经 `ActionHost` 取上下文与日志；未安装目录提供者显式降级并记录失败。
+- `keyide_product_idea::action_catalog`：IDEA 动作目录/菜单标题/占位动作/贡献 DTO 迁入产品包并实现 `ActionCatalogProvider`；`keyide_product_minimal::action_catalog`：minimal 独立最小动作目录（File/Window 组 + 核心动作，不含 IDEA 目录）；`product::install` 安装当前产品目录提供者，`app::declare_core_extensions` 按产品目录注册 `ACTION_EP`/`ACTION_GROUP_EP`。
+- 根包：`src/action/{mod,rules,tree,search,views,keymap,carrier,palette,expanded_menu,catalog}.rs` 与 `*_actions.rs` 变薄 re-export 并纳入 `MIGRATED_THIN_ROOT_FILES` 门禁；根集成测试保留在 `src/action/*_tests.rs`；`dock/mod.rs`/`chrome/title_bar.rs` 改从通用 builtin 重导出动作类型。
+- 验证：全量门禁全绿；**根包 362 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 62 + keyide-product-minimal 4 + keyide-ui 115 = 962 passed（5 ignored，0 failed）**；动作表/菜单/占位/快捷键/命令面板/展开菜单/插件动作/动态刷新测试保持；新增 ActionHost 多窗口隔离、目录提供者缺失降级/安装覆盖/贡献 DTO、minimal 目录独立性测试。
+- 偏差/仍待推进：`src/workspace_action_handlers.rs` 仍是 `Workspace` 的方法适配器（通用动作处理器需随 Workspace 在 F-6 迁入 `keyide_ui::workbench`；`ActionHost::invoke_handler` 钩子已预留）；`settings/keymap` 仍经根 `settings_schema` 薄出口读写（F-5 接 SettingsHost）。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

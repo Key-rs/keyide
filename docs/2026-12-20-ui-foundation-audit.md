@@ -23,6 +23,10 @@
 | `src/action/state.rs` | 薄 re-export + 测试 | `keyide-ui::actions::state` |
 | `src/local_history.rs` | `open` 组合根适配 + 测试 | 实现在 `keyide-product-idea::local_history` |
 | `src/product_conventions.rs` | 薄 re-export | `keyide-product-idea::product_conventions` |
+| `src/action/{mod,carrier,keymap,palette,tree,views,search,rules,expanded_menu,state}.rs` | 薄 re-export + 集成测试（F-4 起纳入薄出口门禁） | 实现在 `keyide-ui::actions::*` |
+| `src/action/catalog.rs` | 薄 re-export + 集成测试 | 数据在 `keyide-product-idea::action_catalog`；minimal 独立最小目录 |
+| `src/*_actions.rs` | 薄 re-export（F-4） | `keyide-ui::actions::builtin` |
+| `src/workspace_action_handlers.rs` | `Workspace` 方法适配器（过渡） | F-6 随 Workspace 迁入 `keyide_ui::workbench`；`ActionHost::invoke_handler` 钩子已预留 |
 | `src/plugin/mod.rs` | 薄 re-export（F-2，纳入薄出口门禁） | 实现在 `keyide-ui::tool_windows::registry` |
 | `src/dock/panels.rs` | 组合根薄适配：仅编辑区过渡工厂（F-7 迁出）+ gpui-kit 面板注册桥接（F-6 迁出）；其余工厂由通用默认表/插件工厂提供 | `keyide-ui::panels::factories` + 插件 crate + `keyide-ui::chrome` |
 
