@@ -11,10 +11,13 @@ pub mod icon_table;
 pub mod icons;
 pub mod language_pack;
 pub mod local_history;
+pub mod placeholders;
 pub mod product_conventions;
 pub mod settings_catalog;
+pub mod settings_entry_menu;
 pub mod settings_pages;
 pub mod theme;
+pub mod tree_panel;
 
 use keyide_platform::i18n::MessageBundle;
 use keyide_platform::ui::notifications::{NotificationDisplayType, NotificationGroupDescriptor};

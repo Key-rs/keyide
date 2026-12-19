@@ -4,13 +4,17 @@
 //! 产品专属面板（构建/提交/目标/差异等）与具体像素渲染继续由产品包提供。
 
 pub mod console;
+pub mod console_service;
 pub mod debug;
+pub mod debug_service;
 pub mod editor;
+pub mod editor_services;
 pub mod factories;
 pub mod notifications;
 pub mod placeholder;
 pub mod problems;
 pub mod structure;
+pub mod targets_service;
 pub mod terminal;
 pub mod tree;
 

@@ -1,15 +1,15 @@
 //! 控制台面板数据投影服务（UIF-7 阶段 3p）：把根包 Run/Build 运行时投影为
 //! `keyide_ui::panels::console::ConsolePanelService` 快照，供通用控制台面板渲染。
 
+use crate::panels::console::{ConsolePanelService, ConsolePanelSnapshot};
+use crate::panels::{PanelDataSignal, register_named_panel_service};
 use gpui_kit::{App, AppContext as _, Entity};
 use keyide_platform::external_system::{BuildAction, BuildStatus};
-use keyide_ui::panels::console::{ConsolePanelService, ConsolePanelSnapshot};
-use keyide_ui::panels::{PanelDataSignal, register_named_panel_service};
 
-use crate::build_runtime::BuildRuntime;
-use crate::run::{RunRuntime, RunStatus};
+use crate::runtime::build::BuildRuntime;
+use crate::runtime::run::{RunRuntime, RunStatus};
 
-pub(crate) fn install(cx: &mut App, run: Entity<RunRuntime>, build: Entity<BuildRuntime>) {
+pub fn install(cx: &mut App, run: Entity<RunRuntime>, build: Entity<BuildRuntime>) {
     install_run(cx, run);
     install_build(cx, build);
 }

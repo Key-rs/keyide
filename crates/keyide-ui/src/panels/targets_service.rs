@@ -1,23 +1,19 @@
 //! 目标面板数据投影服务（UIF-7 阶段 3l）：把根包构建导入/构建运行时投影为
 //! `keyide_ui::panels::TargetsPanelService` 中性 DTO，供 CMake 插件目标面板消费。
 
+use crate::panels::{
+    PanelDataSignal, TargetRowView, TargetsPanelService, TargetsPanelSnapshot,
+    register_panel_service,
+};
 use gpui_kit::{App, AppContext as _, Entity};
 use keyide_platform::external_system::{
     BuildAction, BuildStatus, SyncDiagnostic, SyncDiagnosticSeverity,
 };
-use keyide_ui::panels::{
-    PanelDataSignal, TargetRowView, TargetsPanelService, TargetsPanelSnapshot,
-    register_panel_service,
-};
 
-use crate::build_runtime::BuildRuntime;
-use crate::project_import::{ImportStatus, ProjectImportState};
+use crate::runtime::build::BuildRuntime;
+use crate::runtime::project_import::{ImportStatus, ProjectImportState};
 
-pub(crate) fn install(
-    cx: &mut App,
-    import: Entity<ProjectImportState>,
-    build: Entity<BuildRuntime>,
-) {
+pub fn install(cx: &mut App, import: Entity<ProjectImportState>, build: Entity<BuildRuntime>) {
     let signal = cx.new(|cx| {
         let mut signal = PanelDataSignal::new();
         let import_subscription = cx.observe(&import, |signal: &mut PanelDataSignal, _, cx| {
@@ -140,7 +136,7 @@ fn snapshot(
             let database = state
                 .compile_commands()
                 .map(|path| short_path(state.root(), path))
-                .unwrap_or_else(|| "未生成（clangd 退回单文件分析）".to_string());
+                .unwrap_or_else(|| "未生成（语言服务退回单文件分析）".to_string());
             rows.push(plain_row("构建系统", Some(system.clone())));
             rows.push(plain_row("编译数据库", Some(database)));
             if let Some(row) = build_status_row(cx, build) {

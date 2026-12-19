@@ -1,14 +1,14 @@
 //! 调试面板数据投影服务（UIF-7 阶段 3s）：把根包 DebugRuntime/EditorSession 投影为
 //! `keyide_ui::panels::debug::DebugPanelService` 快照与跳转/移除断点回调。
 
+use crate::panels::debug::{DebugPanelService, DebugPanelSnapshot, DebugRowView};
+use crate::panels::{PanelDataSignal, register_named_panel_service};
 use gpui_kit::{App, AppContext as _, Entity};
 use keyide_platform::language::{LineColumn, TextRange};
-use keyide_ui::panels::debug::{DebugPanelService, DebugPanelSnapshot, DebugRowView};
-use keyide_ui::panels::{PanelDataSignal, register_named_panel_service};
 
-use crate::debug::{DebugRuntime, DebugStatus};
+use crate::runtime::debug::{DebugRuntime, DebugStatus};
 
-pub(crate) fn install(cx: &mut App, debug: Entity<DebugRuntime>) {
+pub fn install(cx: &mut App, debug: Entity<DebugRuntime>) {
     let signal = cx.new(|cx| {
         let mut signal = PanelDataSignal::new();
         let subscription = cx.observe(&debug, |signal: &mut PanelDataSignal, _, cx| {
@@ -25,16 +25,13 @@ pub(crate) fn install(cx: &mut App, debug: Entity<DebugRuntime>) {
         DebugPanelService::new(
             move |cx| snapshot(cx, &debug_for_snapshot),
             |window, cx, path, line| {
-                let Some(editor) = crate::workspace_session::editor(cx) else {
+                let Some(editor) = crate::runtime::workspace::editor(cx) else {
                     return;
                 };
-                let Some(vfs) = crate::workspace_runtime::active_handle(cx)
-                    .map(|handle| handle.project().vfs().clone())
-                    .or_else(|| {
-                        crate::workspace_runtime::active_project(cx)
-                            .map(|project| project.vfs().clone())
-                    })
-                else {
+                let Some(vfs) = crate::runtime::window::active_runtime::<
+                    crate::runtime::workspace::WorkspaceRuntime,
+                >(cx)
+                .map(|runtime| runtime.read(cx).project().vfs().clone()) else {
                     return;
                 };
                 let row = line.saturating_sub(1);

@@ -451,6 +451,11 @@ fn bootstrap_for(
             ],
         );
     }
+    if profile.id == keyide_product_idea::ID
+        && let Err(error) = keyide_product_idea::placeholders::install(&application)
+    {
+        keyide_platform::debug_log::error(format!("产品占位工具窗注册失败: {error}"));
+    }
     for failure in keyide_platform::notifications::apply_contributions(&application) {
         keyide_platform::debug_log::error(format!("通知贡献装载失败: {failure}"));
     }

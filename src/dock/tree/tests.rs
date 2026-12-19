@@ -1,11 +1,11 @@
 use crate::theme::Insets;
-use crate::tree_panel_service::{
-    FOLDER_BODY, FOLDER_BODY_COLOR, FOLDER_OUTLINE, FOLDER_OUTLINE_COLOR, RUST_FILE,
-    RUST_FILE_COLOR, file_type_icon,
-};
 use gpui_kit::component::try_parse_color;
 use gpui_kit::px;
 use keyide_platform::vfs::FileType;
+use keyide_product_idea::tree_panel::{
+    FOLDER_BODY, FOLDER_BODY_COLOR, FOLDER_OUTLINE, FOLDER_OUTLINE_COLOR, RUST_FILE,
+    RUST_FILE_COLOR, file_type_icon,
+};
 use keyide_ui::panels::tree::row_lefts;
 
 #[test]

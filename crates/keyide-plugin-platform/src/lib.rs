@@ -42,9 +42,6 @@ impl Plugin for PlatformPlugin {
             debug(),
             problems(),
             notifications(),
-            database(),
-            python_console(),
-            rust_tool_window(),
         ] {
             contribute_tool_window(host, contribution);
         }
@@ -105,29 +102,4 @@ fn notifications() -> ToolWindowDescriptor {
         .with_icon(include_bytes!(
             "../assets/icons/notifications@20x20_dark.svg"
         ))
-}
-
-fn database() -> ToolWindowDescriptor {
-    ToolWindowDescriptor::new("database", "数据库", ToolWindowAnchor::Right, 1)
-        .with_hint("数据库工具窗口尚未接入（占位）。")
-        .with_icon(include_bytes!("../assets/icons/database_dark.svg"))
-}
-
-fn python_console() -> ToolWindowDescriptor {
-    ToolWindowDescriptor::new(
-        "python-console",
-        "Python 控制台",
-        ToolWindowAnchor::Right,
-        2,
-    )
-    .with_hint("Python 控制台工具窗口尚未接入（占位）。")
-    .with_icon(include_bytes!(
-        "../assets/icons/pythonConsoleToolWindow@20x20_dark.svg"
-    ))
-}
-
-fn rust_tool_window() -> ToolWindowDescriptor {
-    ToolWindowDescriptor::new("rust", "Rust", ToolWindowAnchor::Right, 3)
-        .with_hint("Rust/Cargo 工具窗口尚未接入（占位）。")
-        .with_icon(include_bytes!("../assets/icons/rust@20x20_dark.svg"))
 }

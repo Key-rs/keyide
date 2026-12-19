@@ -1,14 +1,14 @@
 //! 编辑器面板数据投影服务（UIF-7 阶段 3r）：把根包 EditorSession/语言快照投影为
 //! Problems / Structure 通用面板的中性 DTO 与跳转回调。
 
+use crate::panels::problems::{ProblemRowView, ProblemsPanelService};
+use crate::panels::structure::{OutlineRowView, StructurePanelService};
+use crate::panels::{PanelDataSignal, register_named_panel_service};
 use gpui_kit::{App, AppContext as _, Entity};
-use keyide_ui::panels::problems::{ProblemRowView, ProblemsPanelService};
-use keyide_ui::panels::structure::{OutlineRowView, StructurePanelService};
-use keyide_ui::panels::{PanelDataSignal, register_named_panel_service};
 
-use crate::editor_session::EditorSession;
+use crate::editor::session::EditorSession;
 
-pub(crate) fn install(cx: &mut App, editor: Entity<EditorSession>) {
+pub fn install(cx: &mut App, editor: Entity<EditorSession>) {
     install_problems(cx, editor.clone());
     install_structure(cx, editor);
 }
@@ -86,7 +86,7 @@ fn install_structure(cx: &mut App, editor: Entity<EditorSession>) {
                             Some(detail) => format!("{}  {}", symbol.name, detail),
                             None => symbol.name.clone(),
                         },
-                        offset: crate::language::line_column_to_byte_offset(
+                        offset: keyide_platform::language::line_column_to_byte_offset(
                             &text,
                             symbol.selection_range.start,
                         ),

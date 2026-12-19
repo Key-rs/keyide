@@ -46,6 +46,15 @@ pub fn register_panel_factories(cx: &mut gpui_kit::App, profile: &crate::product
     if loaded("cmake") {
         keyide_ui::panels::register_panel_factory(cx, "targets", cmake::targets_factory);
     }
+    if profile.id == keyide_product_idea::ID {
+        for key in ["database", "python-console", "rust"] {
+            keyide_ui::panels::register_panel_factory(
+                cx,
+                key,
+                keyide_product_idea::placeholders::panel_factory,
+            );
+        }
+    }
 }
 
 /// 测试用：四个内置单元 + 核心编辑区贡献装入平台扩展点后投影出的工具窗口注册表。
@@ -77,6 +86,7 @@ pub fn full_registry() -> crate::plugin::Registry {
         .expect("声明测试运行器提供者扩展点");
     crate::diff::declare_extensions(&app);
     let report = app.load_plugins(BUILTIN_PLUGINS);
+    keyide_product_idea::placeholders::install(&app).expect("产品占位工具窗描述符应由产品包注册");
     assert!(
         report.failures.is_empty(),
         "内置插件不该有装载失败：{:?}",
@@ -121,7 +131,7 @@ mod tests {
         let mut expected = [
             ("build", "platform"),
             ("commit", "platform"),
-            ("database", "platform"),
+            ("database", "idea.placeholders"),
             ("debug", "platform"),
             ("diff", "git"),
             ("editor", "core"),
@@ -129,9 +139,9 @@ mod tests {
             ("problems", "platform"),
             ("project", "platform"),
             ("pull-requests", "vcs-github"),
-            ("python-console", "platform"),
+            ("python-console", "idea.placeholders"),
             ("run", "platform"),
-            ("rust", "platform"),
+            ("rust", "idea.placeholders"),
             ("structure", "platform"),
             ("targets", "cmake"),
             ("terminal", "terminal"),

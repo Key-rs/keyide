@@ -1,5 +1,6 @@
 //! 文件树运行时薄出口（F-8.2 起实现位于 `keyide_ui::runtime::file_tree`）。
 
+#[allow(unused_imports)]
 pub use keyide_ui::runtime::file_tree::*;
 
 #[cfg(test)]

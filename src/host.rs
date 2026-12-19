@@ -174,8 +174,9 @@ impl keyide_ui::panels::editor::EditorPanelHost for RootEditorPanelHost {
         cx: &App,
         path: &std::path::Path,
     ) -> keyide_ui::panels::editor::EditorFileIcon {
-        let color = (path.extension().and_then(|ext| ext.to_str()) == Some("rs"))
-            .then(|| crate::tree_panel_service::art(crate::tree_panel_service::RUST_FILE_COLOR));
+        let color = (path.extension().and_then(|ext| ext.to_str()) == Some("rs")).then(|| {
+            keyide_product_idea::tree_panel::art(keyide_product_idea::tree_panel::RUST_FILE_COLOR)
+        });
         keyide_ui::panels::editor::EditorFileIcon {
             bytes: keyide_ui::design::current_file_icon(cx, path),
             color,
