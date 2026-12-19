@@ -1,7 +1,7 @@
 # keyide 插件模型与语言 PSI 平台计划
 
 日期：2026-12-19
-状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e` 已完成；下一步 PLG-2 运行时插件协议 v2 或 PLG-3 产品静态插件边界）
+状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df` 已完成；下一步 PLG-3 产品静态插件边界或 PSI-1 PSI 核心）
 前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
 参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
 
@@ -226,7 +226,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - **SyntaxRegistry 服务化**：`language/syntax.rs` 新增可克隆 `SyntaxRegistry`（`Arc<RwLock<BTreeMap<language_id, Vec<owned_grammar>>>>`），注册项带 `PluginId` owner 并支持 owner 覆盖栈/`unregister_owner` 恢复先前 grammar；旧 `SyntaxEngine` 保留为 legacy facade 仅兼容旧测试/嵌入。`PlatformServices::install` 注册 `SyntaxRegistry` 服务（`Application::syntax_registry()`）；`IndexService` 持有克隆句柄并随 `IndexBuildRequest`/增量补丁传入后台构建（`.with_syntax_registry`）；产品 `EditorSession` 保存注册表克隆并传给后台语法解析任务；产品 `language_pack` 的 Tree-sitter 贡献经 `SyntaxSink` 注册，`language_pack::install_contributions` 返回回执可撤回/重装。
 - **测试与验证**：平台新增目录混合解析（内置+运行时依赖/版本/禁用/循环/API）、`PluginScope`/重装清理、六 sink 全量应用+回滚恢复覆盖+重装、运行时依赖内置插件等契约测试；产品新增 `language_pack` 撤回/重装清理测试与 bootstrap 后语言包撤回/重装及运行时依赖 `core` 的集成测试，既有 `p2_2*`/真实进程测试保持通过。全量门禁全绿：根包 414 passed、平台 368 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **785 passed**；下一棒 PLG-2（运行时插件协议 v2：manifest 静态贡献、延迟激活、结构化权限与夹具/状态页）或 PLG-3。
 
-### PLG-2：运行时插件协议 v2（声明式贡献、延迟激活、权限）
+### PLG-2：运行时插件协议 v2（声明式贡献、延迟激活、权限）（已完成）
 
 **目标**：把运行时插件从“启动即握手、贡献全靠协议”升级为“清单声明静态贡献、按需激活、权限可约束”。
 
@@ -253,6 +253,17 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
   - 启用/禁用/重启/重试交互沿用并补齐静态元数据展示。
 
 **验收**：真实夹具进程集成覆盖上述路径；旧 v1 插件测试不改语义全部通过；无 UI 阻塞；全量门禁全绿。
+
+**实施记录（2026-12-19，提交 `355f8df`）**：
+
+- **Manifest/API v2（v1 兼容）**：`extension_host/manifest.rs` 新增 `schema_version`/`api_version` 双版本（v1 缺省保持 1，v2 为 2；`EXTENSION_HOST_API_VERSION_V2`/`LATEST_EXTENSION_HOST_API_VERSION`/`SUPPORTED_*`，缺省一侧随 v2 归一），`contributes`（`HostContributions` 统一 DTO，含 `commands`/`settings`/`languages`/`fileTypes`/`debugAdapters`）与 `activation`（`onStartup`/`onCommand:<id>`/`onLanguage:<id>`/`onWorkspaceContains:<glob>` 字符串规则 `ActivationRule`/`ActivationTrigger` + 通配匹配）；`RuntimePermission` 保持旧字符串枚举兼容，新增 `RuntimePermissionGrant`/`PermissionConstraints` 支持 `process.exec { program, args }`、`fs { roots, read, write }`、`network.http { hosts }`、`command { ids }`、`language { ids }`；v2 顶层未知字段与权限约束未知字段严格拒绝并进入清单错误诊断，静态贡献重复 id/key、缺权限、约束 ids 不匹配、激活规则空值/重复与非法约束均在 `validate_runtime_descriptor` 拒绝；v1 精确保持 `onStartup` 隐式激活且不允许 `contributes`/`activation`。
+- **目录解析兼容多 API**：`PluginCatalog::resolve_supported` 接受一组 API 版本（`resolve` 保持精确单版本）；`ExtensionHostService::resolve_default`/`resolve_default_with_application` 支持 v1+v2，显式 `resolve_with_application(..., host_api_version)` 保持精确语义；运行时服务 `initialize_params` 按清单 API 版本握手。
+- **静态贡献物化与握手对账**：`ExtensionHostService::materialize_static_contributions[_for]` 用统一 `ContributionPipeline`（owner=插件 id）应用清单静态贡献并建立 `HostStatus::Inactive` 快照；产品 `bootstrap_for` 在核心扩展点/扩展点投影后调用，平台 `apply_contributions` 亦自动补物化。v2 握手先按类别对账：精确重复静态项去重跳过、同 id/key 内容冲突拒绝、新增项（含文件类型）校验权限/约束后只以动态增量应用流水线；`AppliedContributions` 返回合并后的有效命令/设置/语言/文件类型/调试适配器；同 owner 静态+动态设置页在 `SettingsSink` 合并为单页。
+- **同 owner 回滚与静态保留**：动态回执撤回（崩溃/停止）时按回执逆序回滚后重新物化静态贡献，保留静态命令/设置/语言/文件类型/调试适配器与设置磁盘值；`withdraw_static_contributions` 仅在禁用/卸载时撤回静态贡献；设置页 v1 卡片保持紧凑（额外激活/静态行仅 v2 显示），避免回退既有交互。
+- **延迟激活与生命周期**：`ExtensionHostRuntime` 安装平台 `ActivationHook`；v1 与 v2 `onStartup` 启动、`onCommand` 静态命令 handler 先排队 `CommandExecuteParams` 再激活并在握手后冲刷 `command/execute`、`EditorSession::open_file` 解析语言后调用 `activate_for_language` 触发 `onLanguage`、启动时对 `onWorkspaceContains` 做有界工作区扫描匹配；v2 无匹配规则不拉起进程且显示 `Inactive/未激活`；依赖宿主递归激活、语言/工作区自动触发失败后退避（250ms 起指数退避至 30s，命令/设置页手动重试绕过并在成功后清零）、保留实例 generation 防陈旧事件与崩溃隔离。
+- **结构化权限与进程边界**：`HostSandboxPolicy` 成为 `processSpawn`/`network`/`fileSystem` 反向能力请求的统一能力裁决中心（声明集合 + 约束逐项校验，越权 `-32003`，支持程序/参数、根目录+读写、主机/通配子域及 command/language id 约束）；`ProcessConfig` 增 `env_clear`，`ExtensionHostProcess::spawn` 用最小环境白名单（基础系统/临时目录/终端变量）+ 清单 `entry.env`，工作目录优先清单 `working_directory`，否则产品项目根/当前目录，沿用独立进程组/进程树隔离；诊断快照写入口径 `isolation.kind=process`、`strong_sandbox=false`（进程隔离是稳定性边界，不等同 OS/Wasm 强安全沙箱）。`contract`/`extension_host` 导出 PLG-2 新类型；夹具 `keyide-extension-host-fixture` 增 `--v2`（API v2、空协议贡献、启动激活计数日志）、`--emit-dynamic`（动态握手贡献用于对账）、`fixture/info`（API/cwd）与 `fixture/env`（最小环境探针）。
+- **设置「插件」页**：v2 显示激活方式、静态贡献计数摘要、结构化权限、状态（未激活/启动中/运行中/失败/已停止/已禁用）、最近错误/最近激活与重试/启动/重启/停止/启用禁用入口；禁用撤回静态贡献、启用恢复静态贡献且无启动/工作区规则时保持未激活；汇总计数加入未激活。
+- **测试与验证**：平台新增 v2 清单解析/校验（含未知字段、约束 ids、非法激活/权限）、多 API 目录解析、静态物化+握手对账/冲突/越权/回滚保留静态+合并设置页、结构化沙箱约束契约测试；产品新增 `p2_2d_tests.rs` 真实夹具进程集成覆盖无 onStartup 不启动、命令首次激活并转发、v2 动态贡献对账、结构化权限探针拒绝不影响健康、最小环境/cwd、崩溃后静态贡献保留与重试、停止/禁用/启用、设置页元数据，以及 `onStartup`/工作区 glob/编辑器打开语言触发/失败退避/手动重试。全量门禁全绿：`fmt`、`clippy -D warnings`、`check --all-targets`、根包 416 passed、平台 372 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **791 passed**（5 ignored）；下一棒 PLG-3（产品静态插件与组合根）或 PSI-1（PSI 核心与文档视图）。
 
 ### PLG-3：产品静态插件与组合根（原切片 C 边界收口）
 
