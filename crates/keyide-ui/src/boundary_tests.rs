@@ -599,6 +599,7 @@ const ROOT_TRANSITIONAL_ENTRIES: &[&str] = &[
     "test_actions.rs",
     "test_runtime",
     "theme",
+    "tree_panel_service.rs",
     "vcs",
     "vcs.rs",
     "vcs_actions.rs",
@@ -630,6 +631,7 @@ const MIGRATED_THIN_ROOT_FILES: &[&str] = &[
     "dock/structure.rs",
     "dock/targets.rs",
     "dock/terminal.rs",
+    "dock/tree.rs",
 ];
 
 #[test]

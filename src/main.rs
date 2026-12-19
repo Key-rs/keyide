@@ -62,6 +62,7 @@ mod terminal_runtime;
 mod test_actions;
 mod test_runtime;
 mod theme;
+mod tree_panel_service;
 mod vcs;
 mod vcs_actions;
 mod window_sessions;

@@ -10,6 +10,7 @@ pub mod placeholder;
 pub mod problems;
 pub mod structure;
 pub mod terminal;
+pub mod tree;
 
 pub use console::ConsolePanel;
 pub use debug::DebugPanel;
@@ -18,6 +19,7 @@ pub use placeholder::{PlaceholderPanel, placeholder_factory};
 pub use problems::ProblemsPanel;
 pub use structure::StructurePanel;
 pub use terminal::TerminalPanel;
+pub use tree::ProjectTreePanel;
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
