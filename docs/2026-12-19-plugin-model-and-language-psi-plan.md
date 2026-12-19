@@ -1,7 +1,7 @@
 # keyide 插件模型与语言 PSI 平台计划
 
 日期：2026-12-19
-状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff` 已完成；M2 边界目标达成；下一步 PSI-1 PSI 核心与文档视图）
+状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff`、PSI-1 `0e54b83` 已完成；M2 边界目标达成；下一步 PSI-2 Stub 索引/引用解析与 LSP 路由）
 前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
 参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
 
@@ -293,7 +293,26 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - **真实消费者（`minimal`）**：`ProductProfile`/`MINIMAL` 组合声明保持不变（仅装载 `minimal` 独立单元 + 核心编辑区，不加载 `platform`/`cmake`/`git`/`terminal`/`vcs-github`），`src/product.rs` 集成测试扩展断言 minimal 下无 GDB 调试适配器、无命令测试 runner 提供者、无 Git VCS 提供器、无 CMake 外部系统贡献，同时核心语言包/设置/命令面板/文件树/编辑器/通知仍可用；物理拆 crate/feature 按构建收益留待后续，本轮以模块边界与可执行架构测试收口。
 - **验证与计数**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 根包 416 passed、平台 374 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **793 passed**（5 ignored）。默认 CLion 外观、图标/主题资产与全部既有功能测试不回退；下一棒 PSI-1（PSI 核心与文档视图）。
 
-### PSI-1：PSI 核心与文档视图
+### PSI 调研与开源复用原则（2026-12-19 修订）
+
+**IntelliJ Community PSI 深度参考（只借设计/API 分层，不移植 JVM 实现）：** PSI 是 AST/CST 之上的语义树（`PsiElement`/`PsiFile`）；PSI 文件属于 project 作用域、按需创建弱引用/可回收；`FileViewProvider` 让一个文件拥有多棵语言 PSI 树（语言注入）；`PsiReference`/`PsiPolyVariantReference`/`ResolveResult` 把“使用点 → 声明”与解析解耦，允许失败、soft 与多候选；`PsiScopeProcessor` 沿作用域解析声明；`PsiReferenceContributor` 可按 element pattern 为既有节点贡献引用；`StubTree`/`StubIndex` 只保存可序列化的外部可见声明，完整 PSI/AST 按需加载；`LighterAST`/`LightStubBuilder` 用于索引期避免重型 AST；`PsiModificationTracker`/`CachedValue` 驱动版本化缓存；`DumbService`/索引状态隔离后台索引与编辑；`PsiDocumentManager` 负责 PSI/Document 同步与修改事务；`MultiHostInjector`/`InjectedLanguageManager` 管理注入片段与宿主偏移映射。我们保留这些核心语义，但以不可变 PSI arena 快照 + side table + DocumentService 原子编辑实现，不做 Java 式 PSI 类继承树。
+
+**开源复用清单：**
+
+| 来源 | 许可证 | 用途 |
+| --- | --- | --- |
+| IntelliJ Community PSI 文档/接口 | Apache-2.0 | 只参考 `PsiElement/PsiFile/FileViewProvider/PsiReference/StubIndex/PsiModificationTracker/MultiHostInjector/DumbService` 设计，不复制代码 |
+| Tree-sitter + `tree-sitter-{rust,c,cpp}` | MIT | 现有 CST/增量解析/Query/QueryCursor；PSI-1 已复用 |
+| Helix `runtime/queries/{rust,c,cpp,markdown}` | MPL-2.0（保留文件级声明） | PSI-2 移植 `locals.scm`（`@local.scope`/`@local.definition.*`/`@local.reference`/discard `@_`）、`tags.scm`、`folds.scm`、`highlights.scm`、`injections.scm`；标记等查询可直接用 `tags.scm` |
+| nvim-treesitter `runtime/queries/{rust,c,cpp,markdown}` | Apache-2.0 | 与 Helix 查询比对择优/备份，优先 Apache-2.0 来源；按文件头登记来源与许可证 |
+| tree-sitter-tags / tree-sitter-highlight crates | MIT | 评估直接依赖（需兼容项目 tree-sitter 0.27）；不兼容则移植其 MIT 算法或用 Query 直接实现 |
+| rust-analyzer / rowan | MIT/Apache-2.0 | 借鉴不可变 green/red tree、错误恢复、作用域收集、版本戳缓存思路；不把 Rust 专用 rowan/salsa 引入平台 |
+| stack-graphs（GitHub） | MIT/Apache-2.0 | 已归档不再维护：只借鉴 file-incremental name resolution 概念，不作为核心依赖 |
+| 现有 `language::lsp` + `lsp-types` | 项目现有 | LSP 增强主引擎继续复用，不引入 `tower-lsp` 重写客户端 |
+
+**许可证纪律：** 复制的 `.scm`/算法片段在文件头与 `THIRD_PARTY_NOTICES` 登记来源、许可证、grammar 版本；不引入 GPL/AGPL；MPL-2.0 仅按文件保留声明。
+
+### PSI-1：轻量 PSI 核心与 Tree-sitter Provider（已完成）
 
 **目标**：在平台内建立中性、版本化、可缓存的 PSI 树基础设施，并让现有 Rust/C/C++ 语法能力成为第一个真实 PSI provider。
 
@@ -324,7 +343,15 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - 架构测试：`language/psi` 无具体 grammar 依赖、无 GPUI；PSI provider 只能经贡献流程注册；
 - 全量门禁全绿。
 
-### PSI-2：符号、作用域、引用与 Stub 索引
+**实施记录（2026-12-19，提交 `0e54b83`）**：
+
+- **平台 `language/psi` 核心**：新增 `types.rs`（`PsiNodeId` arena、`PsiByteRange`、`PsiNode`、`PsiSymbol`、`PsiDiagnostic`/`PsiSeverity`、不可变 `PsiFile`、`PsiElementRef` parent/children/text/containing_file 视图、`node_at_offset`）、`provider.rs`（`PsiLanguageProvider`/`PsiParseInput`/`PsiParseOutcome`/`PsiError`/`PsiContribution`、`PsiProviderRegistry` owner 覆盖栈 + 撤回恢复）、`service.rs`（Project 级 `PsiService`、`PsiDocument`、缓存键 `(path, language_id, document_version, provider_revision)`、LRU 上限、`cached_document`/`psi_file`/`syntax_snapshot`/`parse_uncached`/`invalidate`/`clear`、取消与 provider revision 失效）与 `contribution.rs`（`PsiSink`，新增 `ContributionKind::Psi`、`ContributionBatch.psi`，校验空语言/重复语言、owner 应用与回滚）。
+- **服务/贡献接线**：`PlatformServices::install` 注册 `PsiProviderRegistry` 与 `PsiSink`；`ProjectServicesBuilder` 创建并注册 `PsiService`（`Project::psi()`），Project 释放挂钩清缓存；`Application::psi_registry()` 导出 provider 注册表；`contract.rs`/`lib.rs` re-export PSI 公共类型；`ExtensionHostService` 批次构造补 `psi: Vec::new()`。
+- **产品 Tree-sitter provider**：新增 `src/language/psi.rs`，`TreeSitterPsiProvider` 支持 Rust/C/C++：单次 tree-sitter 解析生成 PSI arena（named/error/missing 节点、字节范围、文本边界钳制）、`ERROR`/missing 语法诊断、由 tags 查询大纲生成 `PsiSymbol`、复用同一语法树产出 `SyntaxSnapshot` 高亮/折叠/大纲兼容桥；provider revision 固定 `1`；`builtin_psi_contributions()` 经语言包流水线（owner `core`）注册；`language::syntax` 暴露 `parse_tree`/`snapshot_from_tree`/`BuiltinGrammar` 供共享。
+- **真实消费者接入与回退**：`EditorSession` 持有 `Project::psi()` 句柄，后台语法解析优先调用 `PsiService::parse` 并消费其 `syntax` 兼容快照，PSI 不支持/失败/无桥时回退旧 `SyntaxRegistry.parse`；`ProjectServicesBuilder` 将 `PsiService` 注入 `IndexService::with_psi`，全量/增量/单文件索引优先消费 `PsiDocument.file.symbols`（`parse_uncached` 不污染文档缓存），缺 provider 或无符号时回退 `SyntaxRegistry`；`dock/structure.rs` 通过 `EditorTab::syntax_snapshot` 消费同一桥接快照，默认高亮/折叠/Structure 行为不变。
+- **测试与验证**：平台新增 4 条 PSI 契约测试（provider owner 覆盖/恢复/空语言拒绝、Service 缓存/版本/revision 失效/LRU/取消/撤回清理/元素视图、PsiSink 校验与回滚）和 1 条架构测试（`language/psi` 不得依赖 tree_sitter/lsp_types/gpui）；产品新增 3 条 Tree-sitter provider 测试（Rust arena/符号/SyntaxSnapshot、C/C++ 与错误恢复、Unicode 边界与取消）与 1 条 `language_pack` 集成测试（Project PsiService、SyntaxSnapshot 桥、IndexService 符号索引）；更新语言包贡献/撤回断言 PSI provider 清理。门禁全绿：根包 420 passed、平台 379 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **802 passed**（5 ignored）；下一棒 PSI-2（Stub 索引、符号/作用域/引用解析与本地回退）。
+
+### PSI-2：Stub 索引、符号/作用域/引用解析与本地回退（已按调研修订）
 
 **目标**：从“节点树”升级到“可导航/可引用的语义模型”，为无 LSP 场景提供本地定义/引用/重命名回退，并为工作区符号索引提供轻量 stub。
 
@@ -351,7 +378,22 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - 与 LSP 共存集成测试：LSP 可用时优先、LSP 缺失/超时回退 PSI；结果来源标记正确；
 - 全量门禁全绿。
 
-### PSI-3：文件视图与多语言注入
+**修订要点**：以 IntelliJ `PsiReference`/`PsiPolyVariantReference`/`ResolveResult`/`PsiScopeProcessor`/`StubTree`/`StubIndex` 为蓝本；`PsiStubTree` 只存外部可见声明，`LightStubBuilder` 对非打开文件直接 tree-sitter + `tags.scm` 生成 stub（不建完整 PSI）；`PsiStubIndex` 按 `(language, kind, name)` 索引并支持 unsaved overlay；`PsiResolveService` 合并局部作用域（Helix/nvim-treesitter `locals.scm` 捕获）与 stub 跨文件符号，解析失败/多候选/soft 如实表达；引用搜索先查 stub 候选文件再解析，重命名产出 `PsiFileEdit` 校验 Document version 后经 `DocumentService` 原子应用。缓存依赖 `PsiStamps`（文件版本/provider revision/index generation）。
+
+### PSI-3：LSP 统一增强路由与诊断合并
+
+**目标**：LSP 作为高级语言能力主引擎，PSI 作为即时结构与本地回退；统一能力路由、超时/不可用降级、来源标记与诊断去重。
+
+**改动面**：
+
+- 产品 `LanguageFeatureRouter`：按能力矩阵决策（补全/hover/签名/格式化/code action/类型诊断仅 LSP；大纲/折叠/高亮/语法诊断 PSI 即时；定义/引用/重命名 LSP 优先，LSP 未运行/未声明能力/失败/超时回退 PSI；工作区符号 PSI stub 优先并可合并 LSP）；结果带 `Lsp|Psi|Builtin` 来源与文档/provider/index 版本。
+- 诊断合并：PSI 语法错误即时可见，LSP 诊断到达后按范围/消息去重并优先 LSP；诊断来源字段透传 Problems/编辑器。
+- 真实消费者接线：`language/providers.rs`、`LanguageRuntime`、编辑器动作与 Problems/Structure 面板；不把 LSP 类型泄漏到平台/UI。
+- 测试：fake LSP + fake PSI 覆盖优先/回退/超时/来源/去重；真实 rust-analyzer/clangd 可用时验证；LSP 缺失时本地定义/引用/重命名基线仍工作。
+
+**验收**：矩阵行为一致、双来源不重复、失败降级可见且不阻塞编辑；全量门禁全绿。
+
+### PSI-4：文件视图与多语言注入
 
 **目标**：支持一个文档按区域属于多个语言/视图（如 Markdown 代码块、嵌入 SQL/JS/模板），并让消费者正确聚合。
 
@@ -371,7 +413,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 
 **验收**：混合语言文档的 schema 解析/局部高亮/大纲可用；无注入文档行为不变；全量门禁全绿。
 
-### PSI-4：PSI 编辑、重构与检查框架（按需推进）
+### PSI-5：PSI 编辑、重构与检查框架（按需推进）
 
 **目标**：提供 IntelliJ 式“本地检查/快速修复/重构”的通用机制，具体规则由语言插件贡献。
 
@@ -401,7 +443,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
   - `cargo clippy --all-targets -- -D warnings`
   - `cargo check`
   - `cargo test`
-- 记录各切片后的测试计数（当前基线：根包 412 passed、平台 351 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = 766 passed）。
+- 记录各切片后的测试计数（当前基线：根包 420 passed、平台 379 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = 802 passed）。
 
 ### 5.2 架构边界检查
 
