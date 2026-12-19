@@ -1,6 +1,6 @@
 # IDEA Community 可见 UI 1:1 对齐总账（2026-12-20）
 
-> **检查点（2026-12-20）**：`HEAD=6f7af1e`（代码；文档同步提交随后）｜已完成=F-8.1(`3de077d`)、F-8.2(`f254d3c`)、F-9(`4ee58a7`)、F-10.1(`a3d1f24`)、F-10.2 根包最终收口(`6f7af1e`)｜下一入口=**阶段 B `IDEA-THM-04` 全局组件状态矩阵 → `IDEA-SHELL-01` 标题栏汉堡态**（阶段 A F-10 已完成收口）｜未完成/阻塞=阶段 A 无剩余未完成项；阶段 B 全部条目维持基线状态（尚未有阶段 B 生产改动与新的 `.scratch/ui-parity/` 截图证据）。测试基线 986 passed / 5 ignored / 0 failed（根包 311、keyide-language-pack-core 21、平台 423 + 5 ignored、进程集成 3、keyide-plugin-cmake 7、keyide-product-idea 64、keyide-product-minimal 5、keyide-ui 152）。
+> **检查点（2026-12-20）**：`HEAD=8b2715b`（代码；文档同步提交随后）｜已完成=F-8.1(`3de077d`)、F-8.2(`f254d3c`)、F-9(`4ee58a7`)、F-10.1(`a3d1f24`)、F-10.2 根包最终收口(`6f7af1e`)、阶段 B `IDEA-THM-04` 全局组件状态矩阵(`8b2715b`)｜下一入口=**阶段 B `IDEA-SHELL-01` 标题栏汉堡态**｜未完成/阻塞=阶段 A 无剩余未完成项；阶段 B 其余条目维持基线状态（已开始产生生产改动与 `.scratch/ui-parity/IDEA-THM-04/` 本机令牌/几何证据）。测试基线 989 passed / 5 ignored / 0 failed（根包 312、keyide-language-pack-core 21、平台 423 + 5 ignored、进程集成 3、keyide-plugin-cmake 7、keyide-product-idea 64、keyide-product-minimal 5、keyide-ui 154）。
 >
 > 阶段 A 说明：F-10.2 已把根 `src/` 顶层收口为 `main.rs`/`app.rs`/`product.rs`/`plugins/` + 仅测试目录 `tests/`，产品适配迁 `keyide-product-idea`（`appearance`/`i18n`/`language`/`runtime_options`/`settings_schema`/`workspace_policy`/`local_history::open`/`tree_panel::file_color_for_path`/`theme::health_check`），通用宿主实现与启动装配迁 `keyide-ui`（`host::{ProductHooks,root}`、`runtime::workspace`、`setup`），最终白名单/禁回流/声明扫描/实现禁止边界门禁已升级。阶段 B 总账条目状态待随施工逐项更新，从第一条 P0 项（`IDEA-THM-04` → `IDEA-SHELL-01`）开始。
 
@@ -24,7 +24,7 @@
 | IDEA-THM-01 | 暗色主题 Islands Dark 全部令牌 | IDEA 2026.3 Islands Dark 主题 JSON/截图 | `keyide-product-idea/assets/themes/idea-islands-dark.json`；`keyide_ui::design` 快照 | P0 | 进行中 | 主题解析/令牌覆盖测试（基线保持）；待逐区截图 |
 | IDEA-THM-02 | 亮色主题 Islands Light 全部令牌 | IDEA 2026.3 Islands Light | `idea-islands-light.json`；`keyide_ui::design` | P0 | 进行中 | 主题切换测试；待亮色逐区截图 |
 | IDEA-THM-03 | 图标主题 dark/light + 产品图标覆盖 | expui SVG 资产表 | `keyide-product-idea::icons/icon_table`；`keyide_ui::design::current_icon` | P0 | 进行中 | 图标主题/切换测试（基线保持） |
-| IDEA-THM-04 | 组件状态矩阵：default / hover / active / focus / disabled / selected / loading / empty / error | IDEA UI 组件状态与 Islands 配色 | `keyide_ui::components`、`design`、各面板/设置控件 | P0 | 未开始 | 待补每种状态几何/像素证据 |
+| IDEA-THM-04 | 组件状态矩阵：default / hover / active / focus / disabled / selected / loading / empty / error | IDEA UI 组件状态与 Islands 配色 | `keyide_ui::components`、`design`、各面板/设置控件 | P0 | 完成 | `8b2715b`：`UiState` 九态 + `UiComponentStyle::resolve_state`/`resolve_component_state` 只用现有令牌解析背景/前景/描边/不透明度/交互/进度语义；UiButton/UiCheckBox/UiRadio/UiIconButton/UiList/UiEmptyState/UiProgress 接入 hover/active/disabled/selected/loading/empty/error。单测：`state_matrix_maps_all_nine_states_to_component_tokens`、`component_state_builders_cover_all_states_headless`；暗/亮主题断言：`component_state_matrix_tokens_change_with_dark_and_light_themes`。本机证据：`.scratch/ui-parity/IDEA-THM-04/evidence.md`（令牌/几何断言；桌面截图未采集，不虚报） |
 | IDEA-THM-05 | 字体/字号/行高（UI 微软雅黑 12px、编辑器 JetBrains Mono 13px 等） | IDEA 2026.3 实机/主题 | `keyide_ui::design::UiFonts/current_ui_font/current_mono_font` | P0 | 进行中 | 既有字号/几何断言保持；待逐区截图 |
 
 ## 2. P0 主窗口可见壳层
