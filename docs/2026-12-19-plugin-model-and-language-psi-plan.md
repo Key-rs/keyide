@@ -1,7 +1,7 @@
 # keyide 插件模型与语言 PSI 平台计划
 
 日期：2026-12-19
-状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff`、PSI-1 `0e54b83`、PSI-2 `74b59e1` 已完成；M2/M3 边界目标达成；下一步 PSI-3 LSP 统一增强路由与诊断合并/PSI-4 文件视图注入）
+状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff`、PSI-1 `0e54b83`、PSI-2 `74b59e1`、PSI-3 `f8535e7` 已完成；M2/M3 边界与 PSI-3 路由/诊断目标达成；下一步 PSI-4 文件视图/多语言注入）
 前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
 参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
 
@@ -390,7 +390,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - **真实消费者接线**：`IndexService::index_symbols` 改消费 `PsiService::refresh_stubs_from_text`（LightStubBuilder 真实入口；provider 缺省/空结果回退 `SyntaxRegistry` 大纲），文件移除同步 `PsiService::remove_file`；`language/providers.rs` 新增 `PsiDefinitionProvider` 与 `FallbackDefinitionProvider`：LSP 声明 definition 能力时优先，LSP 失败/返回空时回退 PSI，`EditorSession::open_file` 在无 LSP 时直接安装 PSI 定义 provider，`rebind_language_service` 保持回退；`EditorSession` 文档高亮（`Ctrl+Shift+F7`）无 LSP/未声明能力时回退 PSI `references_at`，`Shift+F6` 重命名无 LSP/不支持时回退 PSI `prepare_rename_at`/`rename_at` 并转成 `WorkspaceEdit` 经既有 `apply_workspace_edit` 跨文件写回；Structure 大纲与语言包撤回/重装行为不回退。
 - **测试与验证**：平台新增 4 条 PSI-2 契约测试（StubIndex 路由/语言/搜索/generation/清理；LightStubBuilder 不触发完整 parse；局部作用域遮蔽/引用/重命名/非法名/取消/软失败；跨文件 Stub 解析/引用/重命名/poly variant/局部遮蔽跳过/overlay/单文件移除），并在既有缓存/revision 测试补充 Stub 版本失效断言；产品新增 2 条 provider 测试（Rust locals/作用域/stub_tree、C/C++ locals 捕获）、1 条 `language_pack` 集成（IndexService 增量构建填充 Stub 索引 + Rust/C 无 LSP 跨文件定义/局部解析/引用/重命名）、1 条 providers 路由测试（LSP 优先/失败/空结果回退 PSI + 纯 PSI provider）与 2 条 `EditorSession` 集成（无 LSP PSI 跨文件重命名/定义 provider 安装、无 LSP PSI 用法高亮）。门禁全绿：根包 426 passed、平台 383 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **812 passed**（5 ignored）；下一棒 PSI-3（LSP 统一增强路由与诊断合并）与 PSI-4（文件视图/多语言注入）。
 
-### PSI-3：LSP 统一增强路由与诊断合并
+### PSI-3：LSP 统一增强路由与诊断合并（已完成）
 
 **目标**：LSP 作为高级语言能力主引擎，PSI 作为即时结构与本地回退；统一能力路由、超时/不可用降级、来源标记与诊断去重。
 
@@ -402,6 +402,14 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - 测试：fake LSP + fake PSI 覆盖优先/回退/超时/来源/去重；真实 rust-analyzer/clangd 可用时验证；LSP 缺失时本地定义/引用/重命名基线仍工作。
 
 **验收**：矩阵行为一致、双来源不重复、失败降级可见且不阻塞编辑；全量门禁全绿。
+
+**实施记录（2026-12-19，提交 `f8535e7`）**：
+
+- **产品 `LanguageFeatureRouter`（`src/language/router.rs`）**：定义 `FeatureSource::{Lsp,Psi,Builtin}`、`LanguageFeature`、`RoutePolicy`/`policy_for` 与 `LanguageFeatureRouter`；能力矩阵固定：补全/hover/签名/格式化/code action/语义诊断仅 LSP，大纲/折叠/高亮/语法诊断仅 PSI/内置，定义/引用/重命名/文档高亮 LSP 优先并回退 PSI，工作区符号 PSI stub 优先且保留 LSP 覆盖层（IndexService 既有合并）；`RouteDecision` 明确 primary/fallback/degraded 原因，`RouteMeta` 携带来源与 `FeatureStamp { document_version, provider_revision, index_generation }`；`run_lsp_request` 用 `futures::future::select` 与调用方超时 future 竞速（产品新增直接依赖 `futures`，登记 `THIRD_PARTY_NOTICES.md`）。
+- **异步路由方法**：`definition`/`references`/`document_highlights`/`prepare_rename`/`rename` 统一 LSP 优先、超时/失败/未声明能力回退 PSI，并以 `Routed<T>` 返回来源与降级原因；定义/引用/文档高亮 LSP 权威空结果不误触发 PSI（文档高亮保持既有“LSP 清空即清空”行为，定义空结果按 PSI-2 约定回退本地）；重命名 LSP 返回 None 视为权威不可重命名，LSP 失败/超时则回退 PSI 跨文件计划并转换为 `WorkspaceEdit`。
+- **诊断合并**：`psi_file_diagnostics` 将 PSI 语法诊断转为中性 `Diagnostic`（来源 `keyide.psi`、保留错误码）；`merge_diagnostics(lsp, psi)` 以 LSP 优先，去重规则为同范围或归一化消息相等/包含，独立 PSI 语法诊断保留并排序，LSP 原始 `source`（如 `rust-analyzer`）透传；`RouteMeta::failure_reason` 仅在失败/超时/异常降级时输出警告日志，正常无 LSP 的 PSI 回退不刷噪声。
+- **真实消费者接线**：`providers.rs` 定义跳转改为 `RoutedDefinitionProvider`（经 router 带超时/回退，转换 `RoutedLocation` 为 `LocationLink`；`install_psi_definition` 复用同一 router 纯 PSI 路径）；`EditorSession` 文档高亮/重命名全部走 router，`RenamePromptView.source` 暴露来源，提示版本随文档版本传递；后台语法解析把 PSI 语法诊断即时写入标签 `psi_diagnostics`，`apply_diagnostics` 维护 `lsp_diagnostics` 并合并刷新编辑器 `DiagnosticSet`（LSP 清空后 PSI 错误仍在），暴露 `diagnostics_for_path`/`all_diagnostics`/`jump_to_text_range`；`LanguageRuntime` 在服务器停止/失败时清空对应 LSP 诊断并保留 PSI 诊断，事件继续走合并入口；新增产品 `src/dock/problems.rs` 真面板（注册 `panels::factory_for("problems")`）显示合并诊断来源/消息并点击跳转，`platform` 工具窗提示同步更新。
+- **测试与验证**：产品新增 4 条 router 契约测试（能力矩阵、定义 LSP 优先/空结果/超时回退与版本戳、引用/重命名/预备/文档高亮 LSP 优先与 PSI 回退、诊断合并 LSP 优先/范围或消息去重/来源保留）、1 条 Problems 面板集成（PSI 语法诊断 + LSP 同范围覆盖/清空恢复/点击跳转）、1 条 `EditorSession` 诊断合并/清空集成、1 条 `LanguageRuntime` 诊断事件合并与服务器停止保留 PSI 集成；既有 providers 定义回退测试改为 router 路径并验证 LSP 优先/错误/空结果/纯 PSI；既有文档高亮/重命名/语言运行时回归保持。门禁全绿：根包 433 passed、平台 383 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **819 passed**（5 ignored）；真实外部 rust-analyzer/clangd 进程验证仍按环境可用性执行（无头门禁以 fake LSP + 真实 Tree-sitter PSI provider 覆盖），下一棒 PSI-4（文件视图与多语言注入）。
 
 ### PSI-4：文件视图与多语言注入
 
@@ -453,7 +461,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
   - `cargo clippy --all-targets -- -D warnings`
   - `cargo check`
   - `cargo test`
-- 记录各切片后的测试计数（当前基线：根包 426 passed、平台 383 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = 812 passed（5 ignored））。
+- 记录各切片后的测试计数（当前基线：根包 433 passed、平台 383 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **819 passed**（5 ignored））。
 
 ### 5.2 架构边界检查
 
