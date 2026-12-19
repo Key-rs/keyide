@@ -5,7 +5,6 @@
 //! 都不必动 `src/` 里的任何一行**。装载入口是 `install`，取值入口是 `theme`。
 
 pub(crate) mod gradient;
-mod icon_table;
 pub mod icons;
 mod loader;
 mod resolve;
@@ -444,7 +443,7 @@ pub fn ui_component_style(cx: &App) -> keyide_ui::components::UiComponentStyle {
 pub fn ui_icon_registry() -> keyide_ui::design::IconRegistry {
     use keyide_platform::ui::theme::{IconDescriptor, IconSource};
     let mut registry = keyide_ui::design::IconRegistry::new();
-    for asset in icon_table::ICON_TABLE {
+    for asset in keyide_product_idea::icon_table::ICON_TABLE {
         let light = asset.light.unwrap_or(asset.dark);
         let descriptor = IconDescriptor::new(asset.key, IconSource::bytes(light.to_vec()))
             .with_dark_variant(IconSource::bytes(asset.dark.to_vec()))

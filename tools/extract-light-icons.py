@@ -2,7 +2,7 @@
 
 输出：
 - `crates/keyide-product-idea/assets/icons/light/<逻辑名>.svg`（逻辑名去 `_dark.svg` 后缀）；
-- `src/theme/icon_table.rs`（逻辑名 → 深/浅两份 include_bytes!，指向产品包图标资产）。
+- `crates/keyide-product-idea/src/icon_table.rs`（逻辑名 → 深/浅两份 include_bytes!，指向产品包图标资产）。
 找不到浅色对应件的图标保留浅色槽为 None，运行时回退深色。
 """
 
@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = r"D:\idea\intellij-community\platform\icons\src"
 DARK_DIR = os.path.join(ROOT, "crates", "keyide-product-idea", "assets", "icons")
 LIGHT_DIR = os.path.join(DARK_DIR, "light")
-OUT_RS = os.path.join(ROOT, "src", "theme", "icon_table.rs")
+OUT_RS = os.path.join(ROOT, "crates", "keyide-product-idea", "src", "icon_table.rs")
 
 
 def load_sources():
@@ -92,23 +92,23 @@ def main() -> int:
         "//! 由 `tools/extract-light-icons.py` 生成：逻辑图标名 → 深/浅字节。",
         "//! 不要手改；重新提取时更新源图标并重跑脚本。",
         "",
-        "pub(crate) struct IconAsset {",
-        "    pub(crate) key: &'static str,",
-        "    pub(crate) dark: &'static [u8],",
-        "    pub(crate) light: Option<&'static [u8]>,",
+        "pub struct IconAsset {",
+        "    pub key: &'static str,",
+        "    pub dark: &'static [u8],",
+        "    pub light: Option<&'static [u8]>,",
         "}",
         "",
-        "pub(crate) const ICON_TABLE: &[IconAsset] = &[",
+        "pub const ICON_TABLE: &[IconAsset] = &[",
     ]
     for key, dark_name, has_light in table:
         if has_light:
             lines.append(
-                f'    IconAsset {{ key: "{key}", dark: include_bytes!("../../crates/keyide-product-idea/assets/icons/{dark_name}"), '
-                f'light: Some(include_bytes!("../../crates/keyide-product-idea/assets/icons/light/{key}.svg")) }},'
+                f'    IconAsset {{ key: "{key}", dark: include_bytes!("../assets/icons/{dark_name}"), '
+                f'light: Some(include_bytes!("../assets/icons/light/{key}.svg")) }},'
             )
         else:
             lines.append(
-                f'    IconAsset {{ key: "{key}", dark: include_bytes!("../../crates/keyide-product-idea/assets/icons/{dark_name}"), light: None }},'
+                f'    IconAsset {{ key: "{key}", dark: include_bytes!("../assets/icons/{dark_name}"), light: None }},'
             )
     lines.append("];")
     lines.append("")
