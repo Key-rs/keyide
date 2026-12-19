@@ -45,6 +45,7 @@ pub mod gpui_ext;
 pub mod notifications;
 pub mod popups;
 pub mod runtime;
+pub mod settings;
 pub mod tool_windows;
 pub mod workbench;
 

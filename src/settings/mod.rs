@@ -71,6 +71,54 @@ pub struct SettingsSearchHit {
     pub path: String,
 }
 
+/// UIF-5：把 CLion 目录树与插件/EP 页投影为通用 `keyide_ui::settings::SettingsCatalog`。
+pub fn generic_catalog(application: Option<&Application>) -> keyide_ui::settings::SettingsCatalog {
+    use keyide_platform::ui::settings::{ConfigurableEP, ConfigurableGroupDescriptor};
+    let mut catalog = match application {
+        Some(application) => keyide_ui::settings::SettingsCatalog::from_application(application),
+        None => keyide_ui::settings::SettingsCatalog::new(),
+    };
+    fn add_nodes(
+        nodes: &[TreeNode],
+        parent: Option<&str>,
+        catalog: &mut keyide_ui::settings::SettingsCatalog,
+    ) {
+        for node in nodes {
+            if node.has_children() {
+                let mut group =
+                    ConfigurableGroupDescriptor::new(node.id.clone(), node.title.clone())
+                        .with_keywords(node.keywords.iter().cloned());
+                if let Some(parent) = parent {
+                    group = group.with_parent(parent);
+                }
+                if catalog.find(&node.id).is_none() {
+                    catalog.add_group(group);
+                }
+                add_nodes(&node.children, Some(&node.id), catalog);
+            } else {
+                let page_id = node
+                    .id
+                    .strip_prefix("plugin:")
+                    .map(str::to_string)
+                    .unwrap_or_else(|| node.id.clone());
+                if catalog.page(&page_id).is_some() {
+                    continue;
+                }
+                let mut ep = ConfigurableEP::new(page_id.clone(), node.title.clone())
+                    .with_description(node.description.clone())
+                    .with_keywords(node.keywords.iter().cloned())
+                    .as_custom();
+                if let Some(parent) = parent {
+                    ep = ep.with_parent(parent).with_group(parent);
+                }
+                catalog.add_page(&ep, node.plugin.clone());
+            }
+        }
+    }
+    add_nodes(&catalog::build_tree(application), None, &mut catalog);
+    catalog
+}
+
 /// 搜索设置分类树（标题/关键词/描述/路径），空查询不返回结果。
 pub fn search(
     application: Option<&Application>,
@@ -149,6 +197,8 @@ impl SettingsView {
             .try_global::<SettingsInitialRequest>()
             .and_then(|slot| slot.0.borrow_mut().take());
         let tree = catalog::build_tree(application.as_ref());
+        // UIF-5：通用设置目录投影（新设置框架/插件 EP 消费者；旧目录渲染保持兼容）。
+        let _generic_catalog = generic_catalog(application.as_ref());
         let requested_page = pending
             .as_ref()
             .and_then(|(page, _)| page.as_deref())
@@ -340,4 +390,21 @@ pub fn open_at(parent: &mut Window, cx: &mut App, page: Option<&str>, query: Opt
         cx.new(|cx| SettingsView::new(window, cx))
     })
     .detach_and_log_err(cx);
+}
+
+#[cfg(test)]
+mod ep_bridge_tests {
+    use super::*;
+
+    #[test]
+    fn generic_catalog_projects_builtin_tree_and_search() {
+        let catalog = generic_catalog(None);
+        assert!(catalog.roots().len() >= 10, "CLion 顶层分组应进入通用目录");
+        assert!(catalog.page_count() > 100, "213 节点目录应投影为通用设置页");
+        assert!(catalog.page("keymap").is_some());
+        assert!(catalog.find("keymap").is_some());
+        assert!(catalog.path_of("keymap").is_some());
+        let hits = catalog.search("按键映射", 5);
+        assert!(hits.iter().any(|hit| hit.page_id == "keymap"));
+    }
 }

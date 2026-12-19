@@ -683,6 +683,9 @@ fn declare_core_extensions(application: &Application) {
             }
         }
     }
+    if let Err(error) = keyide_platform::ui::settings::declare_extensions(application) {
+        crate::debug_log::error(format!("设置框架扩展点声明失败: {error}"));
+    }
     if let Err(error) = keyide_platform::i18n::declare_extensions(application) {
         crate::debug_log::error(format!("i18n 扩展点声明失败: {error}"));
     }
