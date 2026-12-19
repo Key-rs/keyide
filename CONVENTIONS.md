@@ -43,6 +43,7 @@ crates/keyide-platform/src/
   ├─ tool_windows.rs  工具窗口扩展（中性 ToolWindowDescriptor/Anchor/Extensions/Mode/TOOL_WINDOW_EP，P1.5c）
   ├─ crash.rs         崩溃上报骨架（CrashReport/CrashReporter 写 crashes/crash-*.json + 日志/通知、recent_crashes、install_panic_hook，P1.6）
   ├─ test_support/    测试支持（feature test-support 或 cfg(test)：fixtures.rs TempProject/TempSettings/Deferred/EventRecorder/PluginHarness、fakes.rs FakeLanguageService/FakeVcs/FakeTestRunner/FakeProcessService/FakeProcess、benchmarks.rs 关键路径基准，P1.6）
+  ├─ window_sessions.rs 多工程窗口会话注册表（WindowSessionService 注册为应用服务、WindowId/WindowGeometry/WindowSession、`window-sessions.json` 原子持久化与损坏降级、`Application::window_sessions()`、P2.1a）
   ├─ vfs.rs           FileKind/FileType、LocalFileSystem（read_dir 排序/文本校验/写入）、VFS_EVENTS 事件、VfsService（目录读取/刷新/写回发布事件）；平台唯一文件系统边界
   ├─ document.rs      Document（path/name/text/saved_text；脏标记、VFS 保存、重载）与 DocumentError
   ├─ readiness.rs     ReadinessKind/ReadinessState/ReadinessTracker/ReadinessGuard（工程级就绪栈）
@@ -76,6 +77,7 @@ main.rs          仅 bootstrap：模块声明、CLI 首个参数作为初始文�
   └─ app.rs      全局装配：主题、平台内核（Application/Project、扩展点声明、按活动产品 `profile.plugins` 装载内置+额外插件、Registry 投影）、ProductState 安装、action 注册、keymap、生命周期钩子。生产入口 launch（CLI > KEYIDE_PROJECT_DIR > 上次文件夹 > cwd）；测试/假插件入口 init / init_with_plugins / init_with_folder_in / init_with_folder_in_product（显式配置目录与产品隔离）。
       ├─ kernel.rs     产品侧平台内核 Global：Application + 当前 Project 的 GPUI 适配（只读访问 + replace_project 切换并 dispose 旧工程；平台库不依赖 GPUI Global）。
       ├─ dialogs.rs    产品确认对话框入口：open_confirm 打开平台 DialogService 并登记按 DialogId 索引的业务回调，由 keyide-ui DialogRuntime 在 GPUI 上下文执行（仅确认触发）；Workspace/本地历史窗口挂载 DialogRuntime。
+      ├─ window_sessions.rs 窗口会话产品适配（P2.1a）：Workspace 构造绑定/恢复平台 WindowSessionService（同工程旧窗口沿用 id/几何，新窗口写当前几何）、恢复尺寸夹取、observe_window_bounds/退出落盘、切换工程重绑、启动候选读取已保存活动窗口工程根；当前单活动窗口，多窗口运行时留 P2.1b。
       ├─ notifications.rs 通知入队辅助（push_request/warning/info）与 gpui-kit toast，静音分组抑制；NotificationRuntime 重导出自 keyide-ui。
       ├─ product.rs    P5 产品边界：`ProductProfile { id, display_name, home_title, logo, plugins }`、`CLION`/`MINIMAL` 描述符与 `KEYIDE_PRODUCT=minimal` 选择、`MINIMAL_LOGO` 自绘内联 SVG、`ProductState` Global + `install/current`。
       ├─ workspace_session.rs 产品侧工作区会话 Global：持 `Entity<EditorSession>`、`Entity<FileTreeState>`、`Entity<LanguageRuntime>`、`Entity<ProjectImportState>` 与 P5 的 `Entity<RunRuntime>`/`Entity<DebugRuntime>`/`Entity<VcsRuntime>`、P6 的 `Entity<TestRuntime>`/`Entity<TerminalRuntime>`，面板 observe 重绘。
