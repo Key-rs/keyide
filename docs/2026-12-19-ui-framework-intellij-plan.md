@@ -973,6 +973,94 @@ pub struct WorkbenchConfig {
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 383 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**（VCS 集成测试保留根包，测试总数不变）。
 - 仍待推进（阶段 3h）：Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`；Targets 面板迁 `keyide-plugin-cmake`；PR 占位 UI 迁 `keyide-plugin-vcs-github`；终端面板 UI 迁 `keyide-ui`；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；根 `src/` 收口与 minimal 独立验证。
 
+#### 2026-12-19 UIF-7 阶段 3h：通用面板框架/令牌/主题与图标快照基础设施（完成，提交 `729b7a3`、`6993c7f`）
+
+- `PanelName`/`PanelFacts`/`PanelFactory` 迁入 `keyide-ui::panels`；令牌结构（Stripe/Chrome/TitleBar/Insets/Header/Tree/Editor/Settings/DragPreview/Vcs/Syntax/Parts/IdeTheme）迁入 `keyide-ui::design::tokens`，产品主题 `resolve.rs` 复用；`keyide_ui::design` 新增当前主题令牌/字体/图标快照全局（`install_current_ide_theme/current_ide_theme`、`install_current_icons/current_icon`、`install_current_fonts/current_mono_font/current_ui_font`），产品 `theme`/`icons` 切换时镜像更新；
+- `keyide-ui::panels` 新增面板可见性 provider、面板服务注册表（按类型与按面板名）、面板数据信号 `PanelDataSignal`；根 `app::finish_install` 安装可见性 provider，根 `workspace_session::install` 注册全部会话实体服务。
+- 验证：全量门禁全绿；**根包 383 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**。
+
+#### 2026-12-19 UIF-7 阶段 3i：终端运行时与终端面板迁入 keyide-ui（完成，提交 `5962809`）
+
+- `src/terminal_runtime/{mod,tests}.rs` 迁入 `crates/keyide-ui/src/terminal/{mod,tests}.rs`（5 项运行时测试随迁；`test_begin_command`/`test_process_event` 公开供根包集成测试）；根 `src/terminal_runtime/mod.rs` 改薄 re-export；
+- `src/dock/terminal.rs` 迁入 `keyide-ui::panels::terminal::TerminalPanel`：构造器接收 `Option<Entity<TerminalRuntime>>`，主题改用 `current_ide_theme`/`current_mono_font`，可见性走 `is_panel_visible`，去掉产品字体硬编码；根 `src/dock/terminal.rs` 薄出口 + 集成测试，`terminal_factory` 传入会话终端服务。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3j：差异面板迁入 Git 插件 crate（完成，提交 `679a05f`）
+
+- `src/dock/diff.rs` 迁入 `crates/keyide-plugin-git/src/diff.rs`（`DiffPanel`），改用 `keyide_ui::kit`、`keyide_ui::design::{current_ide_theme,current_icon,ColorUtil}`、`keyide_ui::panels::{PanelFacts,panel_service,is_panel_visible}` 与 `Entity<VcsRuntime>` 面板服务；根 `src/dock/diff.rs` 薄出口 + 集成测试保留；`keyide-plugin-git` 的 UI 依赖仍仅 `keyide-ui`+`keyide-platform`。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3k：提交面板迁入 Git 插件 + 面板宿主回调/文件图标 provider（完成，提交 `472067e`）
+
+- `src/dock/commit.rs` 迁入 `crates/keyide-plugin-git/src/commit.rs`（`CommitPanel`），主题/图标改用通用快照，`ShowDiffAction` 走 `keyide_ui::actions`；`keyide-ui::panels` 新增 `PanelHostCallbacks`（打开文件/信息通知/确认对话框，产品注入）、`keyide_ui::design` 新增 `FileIconProvider`/`current_file_icon`（根 `app` 注入 `tree::file_icon_for_path`）；根 `src/dock/commit.rs` 薄出口 + 集成测试保留。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3l：目标面板迁入 CMake 插件（完成，提交 `9eb9602`）
+
+- `src/dock/targets.rs` 迁入 `crates/keyide-plugin-cmake/src/targets.rs`（`TargetsPanel`），依赖 `keyide_ui::panels::TargetsPanelService` 中性 DTO/回调；`keyide-ui::panels` 新增 `PanelDataSignal`、`TargetRowView`、`TargetsPanelSnapshot`、`TargetsPanelService`；根新增 `src/targets_service.rs` 投影导入/构建运行时并注册服务；根 `src/dock/targets.rs` 薄出口 + 集成测试。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3m：拉取请求占位面板迁入 vcs-github 插件（完成，提交 `5442e88`）
+
+- 新增 `crates/keyide-plugin-vcs-github/src/pull_requests.rs`（`PullRequestsPanel`），`keyide-plugin-vcs-github` 新增 `keyide-ui` 依赖；`keyide-ui::panels` 新增插件面板工厂注册表 `register_panel_factory/plugin_panel_factory`，`factory_for` 优先解析插件工厂；根 `src/plugins/mod.rs` 注册 `pull-requests` 工厂，`product.rs` 暴露 `register_plugin_ui` 由 `finish_install` 调用。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3n：设置入口菜单组件迁入 keyide-ui（完成，提交 `9decbe4`）
+
+- 新增 `keyide_ui::settings::entry_menu`：中性菜单 DTO、`SettingsEntryMenuConfig`/`install_settings_entry_menu` 注入、通用弹窗渲染/键盘/外部点击/选择；根 `src/settings_entry_menu/mod.rs` 保留产品菜单数据与命令路由注入；`keyide_ui::design::UiFonts` 增加 UI 字体并新增 `current_ui_font`，产品主题安装 `mono`/`ui` 字体。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3o：默认停靠布局占比/尺寸计算迁入 keyide-ui（完成，提交 `586afa8`）
+
+- `dock_weight`/`dock_size_for`/`DOCK_PLACEMENTS` 及对应单测迁入 `keyide_ui::tool_windows::layout`，根 `src/dock/layout.rs` 复用通用实现并保留停靠区装配/重建适配。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3p：构建/运行控制台面板迁入 keyide-ui（完成，提交 `c9d3f3f`）
+
+- 新增 `keyide_ui::panels::console`（`ConsolePanelService`/`ConsolePanel` 通用控制台面板）；`keyide-ui::panels` 新增按面板名注册的 `register_named_panel_service/named_panel_service`；根新增 `src/console_services.rs` 投影 Run/Build 状态与输出并注册服务；根 `src/dock/{build,run}.rs` 薄出口。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3q：通知中心面板迁入 keyide-ui（完成，提交 `8a4bced`）
+
+- `src/dock/notifications.rs` 迁入 `keyide_ui::panels::notifications::NotificationsPanel`，通过面板服务取 `Entity<NotificationRuntime>`，主题走 `current_ide_theme`；根 `src/dock/notifications.rs` 薄出口 + 集成测试（`src/dock/notifications/tests.rs`）。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3r：问题/结构面板迁入 keyide-ui（完成，提交 `4f6a28e`）
+
+- 新增 `keyide_ui::panels::{problems,structure}`（`ProblemsPanelService`/`StructurePanelService` 中性 DTO/跳转回调）；根新增 `src/editor_panel_services.rs` 投影 EditorSession 诊断与大纲并注册服务；根 `src/dock/{problems,structure}.rs` 薄出口 + 集成测试保留。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3s：调试面板迁入 keyide-ui（完成，提交 `8ed1ab1`）
+
+- 新增 `keyide_ui::panels::debug`（`DebugPanelService`/`DebugPanel` 快照与跳转/移除断点回调）；根新增 `src/debug_panel_service.rs` 投影 DebugRuntime 状态/断点/栈帧/变量/输出；根 `src/dock/debug.rs` 薄出口 + 集成测试保留。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3t：设置分类目录数据迁入 IDEA 产品包（完成，提交 `0c881d9`）
+
+- `src/settings/{tree,catalog,catalog_ide,catalog_build,catalog_language,catalog_tools}.rs` 迁入 `keyide_product_idea::settings_catalog`（使用平台 `settings_pages` 与 `Application::i18n()`，不依赖根包）；根 `src/settings/{tree,catalog}.rs` 薄 re-export。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3u：通用占位面板迁入 keyide-ui（完成，提交 `174a164`）
+
+- `PlaceholderPanel` 与 `placeholder_factory` 迁入 `keyide_ui::panels::placeholder`，可见性走 `is_panel_visible`；根 `src/dock/panels.rs` 薄调用通用工厂。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3v：设置 schema 实现迁入 keyide-ui（完成，提交 `5ae1bf0`）
+
+- `src/settings_schema.rs` 生产实现迁入 `keyide_ui::settings::schema`（类型/键/校验/注册/读写入口，使用 `keyide_platform::serde` 重导出保持产品包/UI 边界）；默认调试适配器通过 `install_default_debug_adapter` 由宿主注入；根 `src/settings_schema.rs` 保留 `register` 薄适配与原有 4 项测试。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3w：产品约定数据迁入 IDEA 产品包（完成，提交 `943e4b4`）
+
+- `src/product_conventions.rs` 迁入 `keyide_product_idea::product_conventions`（编译数据库产物 key、测试命令 key、默认 GDB DAP 配置）；根 `src/product_conventions.rs` 薄 re-export。
+- 验证：全量门禁全绿；测试总数保持 938。
+
+#### 2026-12-19 UIF-7 阶段 3x：根包收敛白名单与 minimal 独立性边界门禁（完成，提交 `17c84f9`）
+
+- `crates/keyide-ui/src/boundary_tests.rs` 新增 2 项门禁：`root_crate_source_stays_within_transitional_whitelist`（根 `src/` 顶层过渡白名单 + 已迁模块必须保持薄出口、禁止 `impl Render`/`impl BasePanel`/`impl Panel for`/`gpui_kit::` 回流）与 `minimal_product_package_is_independent_of_idea_package_and_assets`（minimal 不得依赖/引用 IDEA 产品包、主题资产或 IDEA 插件）。
+- 验证：全量门禁全绿；**根包 378 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 84 = 940 passed（5 ignored，0 failed）**。
+- 偏差/仍待推进：`src/action/*`、`src/settings/*`（窗口/专属页）、`src/appearance.rs`、`src/dock/{editor,tree,layout,panels,tool_windows,dnd,persistence,locator,skin}.rs`、`src/chrome/*`、`src/workspace*.rs`、`src/local_history.rs`、语言基础设施/运行时仍留根包；根包过渡白名单已锁定现状，后续按同样小步迁移。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

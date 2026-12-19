@@ -217,6 +217,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **2026-12-19 进度：UIF-7 阶段 3g 已落地（提交 `3f813aa`）**：VCS 运行时 `VcsRuntime`（状态/差异/暂存/提交/回滚/推送）迁入 `keyide-plugin-git::vcs`（使用 `keyide_ui::kit` 与 `TaskServiceGpuiExt`，不直接依赖 gpui-kit）；根 `src/vcs.rs` 保留薄 re-export 与根包集成测试。门禁全绿：根包 383 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 59、`keyide-product-minimal` 2、`keyide-ui` 77 = **938 passed**（5 ignored）；下一阶段：Commit/Diff/Targets 面板与通用设置/动作/布局收口。
 
+**2026-12-19 进度：UIF-7 阶段 3h–3x 已落地**：3h 通用面板框架/令牌/主题·字体·图标快照/面板服务与数据信号（`729b7a3`、`6993c7f`）；3i 终端运行时与终端面板迁入 `keyide-ui`（`5962809`）；3j/3k Diff/Commit 面板迁入 `keyide-plugin-git`，补面板宿主回调与文件图标 provider（`679a05f`、`472067e`）；3l Targets 面板迁入 `keyide-plugin-cmake`（`9eb9602`）；3m 拉取请求占位面板迁入 `keyide-plugin-vcs-github`，补插件面板工厂注册（`5442e88`）；3n 设置入口菜单组件迁入 `keyide-ui`（`9decbe4`）；3o 默认停靠布局占比/尺寸计算迁入 `keyide-ui::tool_windows::layout`（`586afa8`）；3p 构建/运行控制台面板迁入 `keyide-ui::panels::console`，补按面板名服务注册（`c9d3f3f`）；3q 通知中心面板迁入 `keyide-ui`（`8a4bced`）；3r 问题/结构面板迁入 `keyide-ui`（`4f6a28e`）；3s 调试面板迁入 `keyide-ui`（`8ed1ab1`）；3t 设置分类目录数据迁入 `keyide-product-idea::settings_catalog`（`0c881d9`）；3u 通用占位面板迁入 `keyide-ui`（`174a164`）；3v 设置 schema 实现迁入 `keyide-ui::settings::schema`（`5ae1bf0`）；3w 产品约定数据迁入 `keyide-product-idea`（`943e4b4`）；3x 新增根包收敛白名单与 minimal 独立性边界门禁（`17c84f9`）。门禁全绿：根包 378 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 59、`keyide-product-minimal` 2、`keyide-ui` 84 = **940 passed**（5 ignored，0 failed）；待续：动作/快捷键内核、设置窗口与专属页、外观切换、剩余通用面板（editor/tree）与停靠/壳层宿主迁入通用层，继续按根包白名单收敛。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。
