@@ -4,11 +4,13 @@
 //! 启动命令/环境/工作目录、声明权限与依赖区间。解析只产出纯数据，不启动进程；
 //! [`resolve_runtime_plugins`] 负责重复 id、启用/禁用、版本区间、依赖拓扑与循环诊断。
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::plugin::{CatalogDependency, CatalogDescriptor, PluginCatalog, PluginId, PluginOrigin};
 
 /// 当前扩展宿主协议版本；清单 `api_version` 必须等于它。
 pub const EXTENSION_HOST_API_VERSION: u32 = 1;
@@ -480,251 +482,77 @@ impl RuntimePluginResolution {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum VisitState {
-    Unvisited,
-    Visiting,
-    Done,
-    Disabled,
-    Failed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum VisitOutcome {
-    Done,
-    Disabled,
-    Failed,
-}
-
-struct Resolver<'a> {
-    descriptors: &'a [RuntimePluginDescriptor],
-    by_id: HashMap<&'a str, usize>,
-    states: Vec<VisitState>,
-    reported_failed: BTreeSet<usize>,
-    loaded_order: Vec<usize>,
-    disabled: Vec<DisabledRuntimePlugin>,
-    failures: Vec<RuntimePluginFailure>,
-    disabled_by_user: &'a BTreeSet<String>,
-    host_api_version: u32,
-}
-
-impl<'a> Resolver<'a> {
-    fn fail(&mut self, index: usize, message: impl Into<String>) {
-        self.states[index] = VisitState::Failed;
-        if self.reported_failed.insert(index) {
-            self.failures.push(RuntimePluginFailure {
-                plugin: self.descriptors[index].id.clone(),
-                message: message.into(),
-            });
+impl From<&RuntimePluginDescriptor> for CatalogDescriptor {
+    fn from(descriptor: &RuntimePluginDescriptor) -> Self {
+        Self {
+            id: PluginId::interned(&descriptor.id),
+            name: descriptor.name.clone(),
+            version: descriptor.version.clone(),
+            origin: PluginOrigin::Runtime,
+            enabled: descriptor.enabled,
+            dependencies: descriptor
+                .dependencies
+                .iter()
+                .map(|dependency| CatalogDependency {
+                    id: PluginId::interned(&dependency.id),
+                    optional: dependency.optional,
+                    min_version: dependency.min_version.clone(),
+                    max_version: dependency.max_version.clone(),
+                })
+                .collect(),
+            api_version: Some(descriptor.api_version),
+            validation_error: validate_runtime_descriptor(descriptor).err(),
         }
     }
-
-    fn descriptor_version(&self, index: usize) -> Option<Version> {
-        self.descriptors[index].parsed_version().ok()
-    }
-
-    fn visit(&mut self, index: usize, stack: &mut Vec<usize>) -> VisitOutcome {
-        match self.states[index] {
-            VisitState::Done => return VisitOutcome::Done,
-            VisitState::Disabled => return VisitOutcome::Disabled,
-            VisitState::Failed => return VisitOutcome::Failed,
-            VisitState::Visiting => {
-                // 环：把栈上从目标节点起的全部成员标记失败（含当前正在访问的 index）。
-                let cycle_start = stack.iter().position(|item| *item == index).unwrap_or(0);
-                let cycle: Vec<usize> = stack[cycle_start..].to_vec();
-                let names = cycle
-                    .iter()
-                    .map(|item| self.descriptors[*item].id.as_str())
-                    .collect::<Vec<_>>();
-                let mut message = format!("依赖循环: {}", names.join(" -> "));
-                if let Some(first) = names.first() {
-                    message.push_str(&format!(" -> {first}"));
-                }
-                for member in cycle {
-                    self.fail(member, message.clone());
-                }
-                return VisitOutcome::Failed;
-            }
-            VisitState::Unvisited => {}
-        }
-
-        let descriptor = &self.descriptors[index];
-        self.states[index] = VisitState::Visiting;
-        stack.push(index);
-
-        if let Err(error) = validate_runtime_descriptor(descriptor) {
-            stack.pop();
-            self.fail(index, error);
-            return VisitOutcome::Failed;
-        }
-        if descriptor.api_version != self.host_api_version {
-            let expected = self.host_api_version;
-            let actual = descriptor.api_version;
-            stack.pop();
-            self.fail(
-                index,
-                format!("不支持的 Extension Host API 版本 {actual}（宿主支持 {expected}）"),
-            );
-            return VisitOutcome::Failed;
-        }
-        if !descriptor.enabled {
-            stack.pop();
-            self.states[index] = VisitState::Disabled;
-            self.disabled.push(DisabledRuntimePlugin {
-                id: descriptor.id.clone(),
-                reason: RuntimeDisabledReason::Descriptor,
-            });
-            return VisitOutcome::Disabled;
-        }
-        if self.disabled_by_user.contains(&descriptor.id) {
-            stack.pop();
-            self.states[index] = VisitState::Disabled;
-            self.disabled.push(DisabledRuntimePlugin {
-                id: descriptor.id.clone(),
-                reason: RuntimeDisabledReason::User,
-            });
-            return VisitOutcome::Disabled;
-        }
-
-        let dependencies = descriptor.dependencies.clone();
-        let version = self.descriptor_version(index);
-        for dependency in &dependencies {
-            let optional = dependency.optional;
-            let Some(&dependency_index) = self.by_id.get(dependency.id.as_str()) else {
-                if !optional {
-                    stack.pop();
-                    self.fail(index, format!("缺少必需依赖 {}", dependency.id));
-                    return VisitOutcome::Failed;
-                }
-                continue;
-            };
-            if dependency_index == index {
-                stack.pop();
-                self.fail(
-                    index,
-                    format!("依赖循环: {} -> {}", descriptor.id, descriptor.id),
-                );
-                return VisitOutcome::Failed;
-            }
-            match self.visit(dependency_index, stack) {
-                VisitOutcome::Done => {
-                    let range = match dependency.version_range() {
-                        Ok(range) => range,
-                        Err(error) => {
-                            if optional {
-                                continue;
-                            }
-                            stack.pop();
-                            self.fail(index, error);
-                            return VisitOutcome::Failed;
-                        }
-                    };
-                    if range.is_unbounded() {
-                        continue;
-                    }
-                    let Some(dependency_version) = self.descriptor_version(dependency_index) else {
-                        if optional {
-                            continue;
-                        }
-                        stack.pop();
-                        self.fail(index, format!("依赖 {} 的版本无法解析", dependency.id));
-                        return VisitOutcome::Failed;
-                    };
-                    if !range.contains(dependency_version) {
-                        if optional {
-                            continue;
-                        }
-                        stack.pop();
-                        self.fail(
-                            index,
-                            format!(
-                                "依赖 {} 的版本 {} 不满足要求 {}",
-                                dependency.id,
-                                dependency_version,
-                                range.describe()
-                            ),
-                        );
-                        return VisitOutcome::Failed;
-                    }
-                }
-                VisitOutcome::Disabled => {
-                    if !optional {
-                        stack.pop();
-                        self.fail(index, format!("依赖的插件 {} 已禁用", dependency.id));
-                        return VisitOutcome::Failed;
-                    }
-                }
-                VisitOutcome::Failed => {
-                    if !optional {
-                        stack.pop();
-                        self.fail(index, format!("依赖的插件 {} 未装载", dependency.id));
-                        return VisitOutcome::Failed;
-                    }
-                }
-            }
-        }
-
-        stack.pop();
-        if version.is_none() {
-            self.fail(index, "版本无法解析");
-            return VisitOutcome::Failed;
-        }
-        self.states[index] = VisitState::Done;
-        self.loaded_order.push(index);
-        VisitOutcome::Done
-    }
 }
 
-/// 解析运行时插件清单集合：重复 id（首个生效/其余失败）、禁用（用户/描述符）、API 版本、
-/// 依赖缺失/禁用/失败、闭区间版本、循环依赖；产出依赖优先的装载顺序。
+/// 解析运行时插件清单集合：委托统一 `PluginCatalog`（只含 Runtime 条目），
+/// 保留旧返回形状以兼容 Extension Host 服务与既有调用方。
 pub fn resolve_runtime_plugins(
     descriptors: &[RuntimePluginDescriptor],
     disabled_by_user: &BTreeSet<String>,
     host_api_version: u32,
 ) -> RuntimePluginResolution {
-    let mut by_id: HashMap<&str, usize> = HashMap::new();
-    let mut duplicate_failures = Vec::new();
-    let mut duplicate_states = BTreeMap::new();
-    for (index, descriptor) in descriptors.iter().enumerate() {
-        if by_id.contains_key(descriptor.id.as_str()) {
-            duplicate_states.insert(index, VisitState::Failed);
-            duplicate_failures.push(RuntimePluginFailure {
-                plugin: descriptor.id.clone(),
-                message: "运行时插件 id 重复声明（同一 id 仅首次声明生效）".to_string(),
-            });
-        } else {
-            by_id.insert(descriptor.id.as_str(), index);
-        }
-    }
-    let mut resolver = Resolver {
-        descriptors,
-        by_id,
-        states: vec![VisitState::Unvisited; descriptors.len()],
-        reported_failed: BTreeSet::new(),
-        loaded_order: Vec::new(),
-        disabled: Vec::new(),
-        failures: duplicate_failures,
-        disabled_by_user,
-        host_api_version,
-    };
-    for (index, state) in duplicate_states {
-        resolver.states[index] = state;
-        resolver.reported_failed.insert(index);
-    }
-    let mut stack = Vec::new();
-    for index in 0..descriptors.len() {
-        if resolver.states[index] == VisitState::Unvisited {
-            resolver.visit(index, &mut stack);
-        }
-    }
-    let loaded = resolver
-        .loaded_order
+    let mut catalog = PluginCatalog::new();
+    catalog.add_runtime(
+        descriptors
+            .iter()
+            .map(CatalogDescriptor::from)
+            .collect::<Vec<_>>(),
+    );
+    let resolution = catalog.resolve(disabled_by_user, host_api_version);
+    let loaded = resolution
+        .loaded
         .iter()
-        .map(|index| descriptors[*index].clone())
+        .filter_map(|catalog_descriptor| {
+            descriptors
+                .iter()
+                .find(|descriptor| PluginId::interned(&descriptor.id) == catalog_descriptor.id)
+                .cloned()
+        })
+        .collect();
+    let disabled = resolution
+        .disabled
+        .into_iter()
+        .map(|disabled| DisabledRuntimePlugin {
+            id: disabled.id.0.to_string(),
+            reason: match disabled.reason {
+                crate::plugin::DisabledReason::Descriptor => RuntimeDisabledReason::Descriptor,
+                crate::plugin::DisabledReason::User => RuntimeDisabledReason::User,
+            },
+        })
+        .collect();
+    let failures = resolution
+        .failures
+        .into_iter()
+        .map(|failure| RuntimePluginFailure {
+            plugin: failure.plugin.0.to_string(),
+            message: failure.message,
+        })
         .collect();
     RuntimePluginResolution {
         loaded,
-        disabled: resolver.disabled,
-        failures: resolver.failures,
+        disabled,
+        failures,
     }
 }

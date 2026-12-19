@@ -34,7 +34,8 @@ fn prepare_config_with_manifest(tag: &str) -> (std::path::PathBuf, std::path::Pa
         "api_version": 1,
         "description": "产品夹具外部插件",
         "entry": {"program": "keyide-missing-product-fixture-host"},
-        "permissions": ["command", "settings", "language", "debugAdapter"]
+        "permissions": ["command", "settings", "language", "debugAdapter"],
+        "dependencies": [{"id": "core", "min_version": "0.1.0"}]
     });
     std::fs::write(
         extensions.join("product-fixture.json"),
@@ -114,6 +115,50 @@ fn fixture_result() -> InitializeResult {
 }
 
 #[gpui_kit::test]
+fn language_pack_contributions_withdraw_and_reinstall_clean_syntax_and_registries(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| crate::app::init_with_plugins(cx, &[]));
+    cx.update(|cx| {
+        let application = crate::kernel::application(cx).expect("应用").clone();
+        let pipeline = application.contribution_pipeline();
+        let receipt =
+            crate::language_pack::install_contributions(&application).expect("取得语言包回执");
+        assert!(application.syntax_registry().supports("rust"));
+        pipeline.rollback(&application, &receipt);
+        assert!(!application.syntax_registry().supports("rust"));
+        assert!(
+            application.syntax_registry().language_ids().is_empty(),
+            "撤回语言包后不应遗留任何语法提供者"
+        );
+        assert_eq!(
+            crate::language::descriptor_for_path(cx, std::path::Path::new("src/main.rs")),
+            None
+        );
+        assert_eq!(
+            crate::language::file_types(cx)
+                .classify(std::path::Path::new("src/main.rs"))
+                .as_str(),
+            "unknown"
+        );
+        let reinstall =
+            crate::language_pack::install_contributions(&application).expect("重装语言包");
+        assert!(application.syntax_registry().supports("rust"));
+        let descriptor =
+            crate::language::descriptor_for_path(cx, std::path::Path::new("src/main.rs"))
+                .expect("重装后可解析 Rust");
+        assert_eq!(descriptor.id, "rust");
+        assert_eq!(
+            crate::language::file_types(cx)
+                .classify(std::path::Path::new("src/main.rs"))
+                .as_str(),
+            "rust"
+        );
+        pipeline.rollback(&application, &reinstall);
+    });
+}
+
+#[gpui_kit::test]
 fn extension_manifest_directory_is_consumed_by_product_bootstrap_and_diagnostics(
     cx: &mut TestAppContext,
 ) {
@@ -136,8 +181,16 @@ fn extension_manifest_directory_is_consumed_by_product_bootstrap_and_diagnostics
     assert!(manifest_failures[0].path.ends_with("broken.json"));
     let resolution = application
         .extension_hosts()
-        .resolve_default(&std::collections::BTreeSet::new());
+        .resolve_default_with_application(&application, &std::collections::BTreeSet::new());
     assert_eq!(resolution.loaded_ids(), vec!["product.fixture.host"]);
+    assert!(
+        application.syntax_registry().supports("rust"),
+        "静态语言包应与运行时插件共存于独立 SyntaxRegistry"
+    );
+    assert_eq!(
+        application.syntax_registry().owner_of("rust"),
+        Some(crate::language_pack::LANGUAGE_PACK_PLUGIN)
+    );
 
     let bundle = cx
         .update(|cx| crate::app::diagnostic_bundle(cx))

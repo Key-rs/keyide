@@ -16,7 +16,11 @@ use serde_json::{Value, json};
 
 use crate::application::Application;
 use crate::commands::{self, CommandContext, CommandContribution, CommandPlace};
-use crate::debugger::{self, DebugAdapterConfig, DebugAdapterDescriptor};
+use crate::contribution::{
+    ContributionBatch, ContributionOwner, ContributionReceipt, SettingContribution,
+    SettingValueKind,
+};
+use crate::debugger::{DebugAdapterConfig, DebugAdapterDescriptor};
 use crate::extension_host::client::{ExtensionHostClient, HostError};
 use crate::extension_host::manifest::{
     self, EXTENSION_HOST_API_VERSION, ManifestLoadFailure, ManifestLoadReport, RuntimePermission,
@@ -29,11 +33,9 @@ use crate::extension_host::protocol::{
 };
 use crate::extension_host::sandbox::HostSandboxPolicy;
 use crate::file_types::FileTypeId;
-use crate::language::registry::LanguageRegistry;
-use crate::language::{LANGUAGE_EP, LanguageDescriptor, LanguageServerConfig};
-use crate::plugin::PluginId;
-use crate::settings::{SettingScope, SettingsSubscription};
-use crate::settings_pages::{self, Configurable, SettingsField, SettingsFieldKind};
+use crate::language::{LanguageDescriptor, LanguageServerConfig};
+use crate::plugin::{CatalogDescriptor, PluginId};
+use crate::settings::SettingsSubscription;
 use crate::vfs::FileType;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -105,11 +107,10 @@ struct RuntimePluginsStateFile {
     installed: BTreeMap<String, InstalledRuntimeVersion>,
 }
 
-/// 已装配贡献的撤回记录：记录本宿主注册过的设置 key 与其覆盖前的语言描述符，
-/// 宿主失败/停止/重启时据此完整撤回且不留半套贡献。
+/// 已装配贡献的撤回记录：保留贡献流水线回执，宿主失败/停止/重启时按回执逆序撤回
+/// 全部 sink 贡献（恢复被覆盖的状态）。
 struct AppliedHostRecord {
-    setting_keys: Vec<String>,
-    languages: Vec<(String, Option<LanguageDescriptor>)>,
+    receipt: ContributionReceipt,
 }
 
 #[derive(Default)]
@@ -336,6 +337,76 @@ impl ExtensionHostService {
         self.resolve(disabled_by_user, EXTENSION_HOST_API_VERSION)
     }
 
+    /// 混合解析：把 Application 已装载的内置插件描述符与运行时插件放进统一 `PluginCatalog`，
+    /// 运行时插件可声明依赖内置插件 id/版本区间，诊断仍只返回运行时插件视角。
+    pub fn resolve_with_application(
+        &self,
+        application: &Application,
+        disabled_by_user: &BTreeSet<String>,
+        host_api_version: u32,
+    ) -> RuntimePluginResolution {
+        let runtime_descriptors = self.descriptors();
+        let mut catalog = application.plugin_catalog();
+        catalog.add_runtime(
+            runtime_descriptors
+                .iter()
+                .map(CatalogDescriptor::from)
+                .collect::<Vec<_>>(),
+        );
+        let resolution = catalog.resolve(disabled_by_user, host_api_version);
+        let runtime_ids: BTreeSet<PluginId> = runtime_descriptors
+            .iter()
+            .map(|descriptor| PluginId::interned(&descriptor.id))
+            .collect();
+        let loaded = resolution
+            .loaded
+            .iter()
+            .filter(|descriptor| runtime_ids.contains(&descriptor.id))
+            .filter_map(|catalog_descriptor| {
+                runtime_descriptors
+                    .iter()
+                    .find(|descriptor| PluginId::interned(&descriptor.id) == catalog_descriptor.id)
+                    .cloned()
+            })
+            .collect();
+        let disabled = resolution
+            .disabled
+            .into_iter()
+            .filter(|disabled| runtime_ids.contains(&disabled.id))
+            .map(|disabled| manifest::DisabledRuntimePlugin {
+                id: disabled.id.0.to_string(),
+                reason: match disabled.reason {
+                    crate::plugin::DisabledReason::Descriptor => {
+                        manifest::RuntimeDisabledReason::Descriptor
+                    }
+                    crate::plugin::DisabledReason::User => manifest::RuntimeDisabledReason::User,
+                },
+            })
+            .collect();
+        let failures = resolution
+            .failures
+            .into_iter()
+            .filter(|failure| runtime_ids.contains(&failure.plugin))
+            .map(|failure| manifest::RuntimePluginFailure {
+                plugin: failure.plugin.0.to_string(),
+                message: failure.message,
+            })
+            .collect();
+        RuntimePluginResolution {
+            loaded,
+            disabled,
+            failures,
+        }
+    }
+
+    pub fn resolve_default_with_application(
+        &self,
+        application: &Application,
+        disabled_by_user: &BTreeSet<String>,
+    ) -> RuntimePluginResolution {
+        self.resolve_with_application(application, disabled_by_user, EXTENSION_HOST_API_VERSION)
+    }
+
     pub fn initialize_params(&self, descriptor: &RuntimePluginDescriptor) -> InitializeParams {
         InitializeParams::for_plugin(
             descriptor.id.clone(),
@@ -344,7 +415,8 @@ impl ExtensionHostService {
         )
     }
 
-    /// 校验并落实握手贡献；任何校验失败都返回错误且不注册半套贡献。
+    /// 校验并落实握手贡献；先完成权限/重复/schema 校验，再经统一贡献流水线应用到 sinks。
+    /// 任何校验或应用失败都整批拒绝/回滚，不留半套贡献。
     pub fn apply_contributions(
         &self,
         application: &Application,
@@ -364,8 +436,8 @@ impl ExtensionHostService {
         }
     }
 
-    /// 撤回某个运行时插件已装配的全部贡献：扩展点注册（命令/设置页/语言/调试适配器）、
-    /// 动态设置 schema（磁盘已存值保留）与语言注册表覆盖。返回是否确有已装配记录。
+    /// 撤回某个运行时插件已装配的全部贡献：按贡献流水线回执逆序撤回各 sink（命令/设置页与
+    /// 动态设置 schema/语言与语言注册表覆盖/调试适配器）。返回是否确有已装配记录。
     ///
     /// 宿主失败、停止或被重启前调用；撤回后可重新 `apply_contributions` 而不撞重复 key，
     /// 语言覆盖也会恢复为贡献前的描述符。
@@ -375,24 +447,8 @@ impl ExtensionHostService {
             return false;
         };
         application
-            .extensions()
-            .remove_plugin(PluginId::interned(plugin_id));
-        let settings = application.settings_service();
-        for key in &record.setting_keys {
-            settings.unregister(key);
-        }
-        if let Some(registry) = application.services().get::<LanguageRegistry>() {
-            for (id, previous) in record.languages {
-                match previous {
-                    Some(descriptor) => {
-                        let _ = registry.register(descriptor);
-                    }
-                    None => {
-                        registry.unregister(&id);
-                    }
-                }
-            }
-        }
+            .contribution_pipeline()
+            .rollback(application, &record.receipt);
         true
     }
 
@@ -434,33 +490,43 @@ impl ExtensionHostService {
         let debug_ids = validate_debug_adapters(contributions)?;
 
         let plugin = PluginId::interned(&registered.id);
-        apply_commands(application, plugin, &registered.id, client, contributions)?;
-        let (subscriptions, setting_keys_sorted) = apply_settings(
-            application,
-            plugin,
-            &registered,
-            client,
-            contributions,
-            setting_keys,
-        )?;
-        let languages_before = apply_languages(application, plugin, contributions)?;
-        apply_debug_adapters(application, plugin, contributions)?;
+        let owner = ContributionOwner::new(plugin, registered.name.clone())
+            .with_description(registered.description.clone());
 
-        let record = AppliedHostRecord {
-            setting_keys: setting_keys_sorted.clone(),
-            languages: languages_before,
+        let batch = ContributionBatch {
+            commands: build_command_contributions(&registered.id, client, contributions),
+            settings: build_setting_contributions(contributions),
+            languages: build_language_contributions(contributions),
+            file_types: Vec::new(),
+            syntax: Vec::new(),
+            debug_adapters: build_debug_adapter_contributions(contributions),
         };
-        Ok((
-            AppliedContributions {
-                plugin_id: registered.id,
-                command_ids: command_ids.into_iter().collect(),
-                setting_keys: setting_keys_sorted,
-                language_ids: language_ids.into_iter().collect(),
-                debug_adapter_ids: debug_ids.into_iter().collect(),
-                _subscriptions: subscriptions,
-            },
-            record,
-        ))
+        let receipt = application
+            .contribution_pipeline()
+            .apply(application, &owner, &batch)
+            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
+
+        let setting_keys_sorted: Vec<String> = setting_keys.iter().cloned().collect();
+        match apply_settings_sync(application, client, &setting_keys_sorted) {
+            Ok(subscriptions) => {
+                let applied = AppliedContributions {
+                    plugin_id: registered.id.clone(),
+                    command_ids: command_ids.into_iter().collect(),
+                    setting_keys: setting_keys_sorted.clone(),
+                    language_ids: language_ids.into_iter().collect(),
+                    debug_adapter_ids: debug_ids.into_iter().collect(),
+                    _subscriptions: subscriptions,
+                };
+                let record = AppliedHostRecord { receipt };
+                Ok((applied, record))
+            }
+            Err(error) => {
+                application
+                    .contribution_pipeline()
+                    .rollback(application, &receipt);
+                Err(error)
+            }
+        }
     }
 
     fn record_running(
@@ -520,8 +586,23 @@ impl ExtensionHostService {
 
     /// 诊断包附加的运行时插件摘要（清单、解析结果、宿主状态）。
     pub fn diagnostic_snapshot(&self, disabled_by_user: &BTreeSet<String>) -> Value {
-        let descriptors = self.descriptors();
         let resolution = self.resolve(disabled_by_user, EXTENSION_HOST_API_VERSION);
+        self.diagnostic_snapshot_for(resolution)
+    }
+
+    /// 含内置插件目录的混合解析诊断（产品组合根使用，使依赖内置插件的运行时插件在诊断中
+    /// 与真实启动/设置页解析结果一致）。
+    pub fn diagnostic_snapshot_with_application(
+        &self,
+        application: &Application,
+        disabled_by_user: &BTreeSet<String>,
+    ) -> Value {
+        let resolution = self.resolve_default_with_application(application, disabled_by_user);
+        self.diagnostic_snapshot_for(resolution)
+    }
+
+    fn diagnostic_snapshot_for(&self, resolution: RuntimePluginResolution) -> Value {
+        let descriptors = self.descriptors();
         let installed: BTreeMap<String, InstalledRuntimeVersion> = {
             let state = self.inner.state.borrow();
             state.installed.clone()
@@ -782,164 +863,174 @@ fn validate_debug_adapters(
     Ok(ids)
 }
 
-fn apply_commands(
-    application: &Application,
-    plugin: PluginId,
+fn build_command_contributions(
     plugin_id: &str,
     client: &ExtensionHostClient,
     contributions: &HostContributions,
-) -> Result<(), HostError> {
-    for command in &contributions.commands {
-        let places: Vec<CommandPlace> = if command.places.is_empty() {
-            vec![CommandPlace::ActionSearch]
-        } else {
-            command
-                .places
-                .iter()
-                .map(|place| place.to_platform())
-                .collect()
-        };
-        let places: &'static [CommandPlace] = Box::leak(places.into_boxed_slice());
-        let client = client.clone();
-        let command_id = command.id.clone();
-        let plugin_name = plugin_id.to_string();
-        let mut contribution = CommandContribution::new(
-            command.id.clone(),
-            command.text.clone(),
-            places,
-            move |context: &mut dyn CommandContext| {
-                let mut data = BTreeMap::new();
-                for key in [
-                    commands::DATA_SELECTED_PATH,
-                    commands::DATA_EDITOR_SELECTION,
-                    commands::DATA_SELECTED_TEXT,
-                    commands::DATA_TOOL_WINDOW,
-                ] {
-                    if let Some(value) = context.data(key) {
-                        data.insert(key.to_string(), value);
+) -> Vec<CommandContribution> {
+    contributions
+        .commands
+        .iter()
+        .map(|command| {
+            let places: Vec<CommandPlace> = if command.places.is_empty() {
+                vec![CommandPlace::ActionSearch]
+            } else {
+                command
+                    .places
+                    .iter()
+                    .map(|place| place.to_platform())
+                    .collect()
+            };
+            let places: &'static [CommandPlace] = Box::leak(places.into_boxed_slice());
+            let client = client.clone();
+            let command_id = command.id.clone();
+            let plugin_name = plugin_id.to_string();
+            let mut contribution = CommandContribution::new(
+                command.id.clone(),
+                command.text.clone(),
+                places,
+                move |context: &mut dyn CommandContext| {
+                    let mut data = BTreeMap::new();
+                    for key in [
+                        commands::DATA_SELECTED_PATH,
+                        commands::DATA_EDITOR_SELECTION,
+                        commands::DATA_SELECTED_TEXT,
+                        commands::DATA_TOOL_WINDOW,
+                    ] {
+                        if let Some(value) = context.data(key) {
+                            data.insert(key.to_string(), value);
+                        }
                     }
-                }
-                let params = CommandExecuteParams {
-                    command: command_id.clone(),
-                    plugin: plugin_name.clone(),
-                    project: context.project().map(|project| project.id().to_string()),
-                    place: context.place().map(|place| format!("{place:?}")),
-                    data,
-                };
-                let params = match serde_json::to_value(params) {
-                    Ok(params) => params,
-                    Err(error) => {
+                    let params = CommandExecuteParams {
+                        command: command_id.clone(),
+                        plugin: plugin_name.clone(),
+                        project: context.project().map(|project| project.id().to_string()),
+                        place: context.place().map(|place| format!("{place:?}")),
+                        data,
+                    };
+                    let params = match serde_json::to_value(params) {
+                        Ok(params) => params,
+                        Err(error) => {
+                            let _ = context.application().logs().error_with_fields(
+                                "extension-host",
+                                "序列化插件命令参数失败",
+                                [
+                                    ("plugin", plugin_name.clone()),
+                                    ("command", command_id.clone()),
+                                    ("error", error.to_string()),
+                                ],
+                            );
+                            return;
+                        }
+                    };
+                    if let Err(error) = client.notify(METHOD_COMMAND_EXECUTE, params) {
                         let _ = context.application().logs().error_with_fields(
                             "extension-host",
-                            "序列化插件命令参数失败",
+                            "转发插件命令到扩展宿主失败",
                             [
                                 ("plugin", plugin_name.clone()),
                                 ("command", command_id.clone()),
                                 ("error", error.to_string()),
                             ],
                         );
-                        return;
                     }
-                };
-                if let Err(error) = client.notify(METHOD_COMMAND_EXECUTE, params) {
-                    let _ = context.application().logs().error_with_fields(
-                        "extension-host",
-                        "转发插件命令到扩展宿主失败",
-                        [
-                            ("plugin", plugin_name.clone()),
-                            ("command", command_id.clone()),
-                            ("error", error.to_string()),
-                        ],
-                    );
-                }
-            },
-        );
-        if let Some(icon) = &command.icon {
-            contribution = contribution.with_icon(icon.clone());
-        }
-        contribution = contribution.with_toggle(command.toggle.to_platform());
-        application
-            .extensions()
-            .register(&commands::COMMAND_EP, plugin, 100, contribution)
-            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
-    }
-    Ok(())
-}
-
-fn intern_static(text: &str) -> &'static str {
-    Box::leak(text.to_owned().into_boxed_str())
-}
-
-fn apply_settings(
-    application: &Application,
-    plugin: PluginId,
-    descriptor: &RuntimePluginDescriptor,
-    client: &ExtensionHostClient,
-    contributions: &HostContributions,
-    keys: BTreeSet<String>,
-) -> Result<(Vec<SettingsSubscription>, Vec<String>), HostError> {
-    let settings_service = application.settings_service();
-    let mut fields_by_scope: BTreeMap<SettingScope, Vec<SettingsField>> = BTreeMap::new();
-    for setting in &contributions.settings {
-        let scope = setting.scope.to_platform();
-        let default = setting.effective_default();
-        let kind = setting.kind.clone();
-        settings_service
-            .register_raw(
-                setting.key.clone(),
-                descriptor.id.clone(),
-                scope,
-                default,
-                move |value| kind.validate(value),
-            )
-            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
-        let field_kind = match &setting.kind {
-            HostSettingKind::String => SettingsFieldKind::Text,
-            HostSettingKind::Boolean => SettingsFieldKind::Boolean,
-            HostSettingKind::Integer => SettingsFieldKind::Integer,
-            HostSettingKind::Choice { values } => {
-                let interned: Vec<&'static str> = values
-                    .iter()
-                    .map(|value| intern_static(value.as_str()))
-                    .collect();
-                SettingsFieldKind::Choice(Box::leak(interned.into_boxed_slice()))
+                },
+            );
+            if let Some(icon) = &command.icon {
+                contribution = contribution.with_icon(icon.clone());
             }
-        };
-        let mut field = SettingsField::new(setting.key.clone(), setting.title.clone(), field_kind);
-        if !setting.description.is_empty() {
-            field = field.with_description(setting.description.clone());
-        }
-        fields_by_scope.entry(scope).or_default().push(field);
-    }
-    for (scope, fields) in fields_by_scope {
-        let (page_id, title) = match scope {
-            SettingScope::Project => (
-                format!("runtime.{}.project.settings", descriptor.id),
-                format!("{} 工程设置", descriptor.name),
-            ),
-            SettingScope::Application | SettingScope::Workspace => (
-                format!("runtime.{}.settings", descriptor.id),
-                format!("{} 设置", descriptor.name),
-            ),
-        };
-        let description = if descriptor.description.trim().is_empty() {
-            format!("由外部扩展宿主 {} 贡献的设置", descriptor.id)
-        } else {
-            descriptor.description.clone()
-        };
-        let page = Configurable::new(page_id, title)
-            .with_description(description)
-            .in_scope(scope)
-            .with_fields(fields);
-        application
-            .extensions()
-            .register(&settings_pages::SETTINGS_PAGE_EP, plugin, 100, page)
-            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
-    }
+            contribution = contribution.with_toggle(command.toggle.to_platform());
+            contribution
+        })
+        .collect()
+}
 
-    let keys_sorted: Vec<String> = keys.into_iter().collect();
+fn build_setting_contributions(contributions: &HostContributions) -> Vec<SettingContribution> {
+    contributions
+        .settings
+        .iter()
+        .map(|setting| {
+            let kind = match &setting.kind {
+                HostSettingKind::String => SettingValueKind::String,
+                HostSettingKind::Boolean => SettingValueKind::Boolean,
+                HostSettingKind::Integer => SettingValueKind::Integer,
+                HostSettingKind::Choice { values } => SettingValueKind::Choice(values.clone()),
+            };
+            SettingContribution::new(
+                setting.key.clone(),
+                setting.title.clone(),
+                setting.scope.to_platform(),
+                kind,
+                setting.effective_default(),
+            )
+            .with_description(setting.description.clone())
+        })
+        .collect()
+}
+
+fn build_language_contributions(contributions: &HostContributions) -> Vec<LanguageDescriptor> {
+    contributions
+        .languages
+        .iter()
+        .map(|language| {
+            let mut descriptor = LanguageDescriptor::new(
+                language.id.clone(),
+                language.name.clone(),
+                language.file_types.iter().map(|id| FileType::from_id(id)),
+            );
+            descriptor.file_type_ids = language
+                .file_type_ids
+                .iter()
+                .map(|id| FileTypeId::new(id.clone()))
+                .collect();
+            descriptor.syntax_language = language.syntax_language.clone();
+            if let Some(server) = &language.server {
+                let mut config =
+                    LanguageServerConfig::new(server.command.trim()).with_enabled(server.enabled);
+                if !server.id.trim().is_empty() {
+                    config = config.with_id(server.id.clone());
+                }
+                config.args = server.args.clone();
+                config.env = server
+                    .env
+                    .iter()
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect();
+                descriptor.server = Some(config);
+            }
+            descriptor
+        })
+        .collect()
+}
+
+fn build_debug_adapter_contributions(
+    contributions: &HostContributions,
+) -> Vec<DebugAdapterDescriptor> {
+    contributions
+        .debug_adapters
+        .iter()
+        .map(|adapter| {
+            let config = DebugAdapterConfig::new(adapter.command.trim())
+                .with_args(adapter.args.clone())
+                .with_env(
+                    adapter
+                        .env
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone())),
+                );
+            DebugAdapterDescriptor::new(adapter.id.clone(), adapter.display_name.clone(), config)
+        })
+        .collect()
+}
+
+fn apply_settings_sync(
+    application: &Application,
+    client: &ExtensionHostClient,
+    keys_sorted: &[String],
+) -> Result<Vec<SettingsSubscription>, HostError> {
+    let settings_service = application.settings_service();
     let mut current_settings = BTreeMap::new();
-    for key in &keys_sorted {
+    for key in keys_sorted {
         if let Ok(value) = settings_service.get_raw(key) {
             current_settings.insert(key.clone(), value);
         }
@@ -971,78 +1062,5 @@ fn apply_settings(
         });
         subscriptions.push(subscription);
     }
-    Ok((subscriptions, keys_sorted))
-}
-
-fn apply_languages(
-    application: &Application,
-    plugin: PluginId,
-    contributions: &HostContributions,
-) -> Result<Vec<(String, Option<LanguageDescriptor>)>, HostError> {
-    let registry = application
-        .services()
-        .get::<LanguageRegistry>()
-        .ok_or_else(|| HostError::InvalidContribution("语言注册表服务未装配".into()))?;
-    let mut previous = Vec::new();
-    for language in &contributions.languages {
-        let prior = registry.descriptor(&language.id);
-        let mut descriptor = LanguageDescriptor::new(
-            language.id.clone(),
-            language.name.clone(),
-            language.file_types.iter().map(|id| FileType::from_id(id)),
-        );
-        descriptor.file_type_ids = language
-            .file_type_ids
-            .iter()
-            .map(|id| FileTypeId::new(id.clone()))
-            .collect();
-        descriptor.syntax_language = language.syntax_language.clone();
-        if let Some(server) = &language.server {
-            let mut config =
-                LanguageServerConfig::new(server.command.trim()).with_enabled(server.enabled);
-            if !server.id.trim().is_empty() {
-                config = config.with_id(server.id.clone());
-            }
-            config.args = server.args.clone();
-            config.env = server
-                .env
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect();
-            descriptor.server = Some(config);
-        }
-        registry
-            .register(descriptor.clone())
-            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
-        application
-            .extensions()
-            .register(&LANGUAGE_EP, plugin, 100, descriptor)
-            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
-        previous.push((language.id.clone(), prior));
-    }
-    Ok(previous)
-}
-
-fn apply_debug_adapters(
-    application: &Application,
-    plugin: PluginId,
-    contributions: &HostContributions,
-) -> Result<(), HostError> {
-    for adapter in &contributions.debug_adapters {
-        let config = DebugAdapterConfig::new(adapter.command.trim())
-            .with_args(adapter.args.clone())
-            .with_env(
-                adapter
-                    .env
-                    .iter()
-                    .map(|(key, value)| (key.clone(), value.clone())),
-            );
-        let descriptor =
-            DebugAdapterDescriptor::new(adapter.id.clone(), adapter.display_name.clone(), config);
-        application
-            .extensions()
-            .register(&debugger::DEBUG_ADAPTER_EP, plugin, 100, descriptor)
-            .map_err(|error| HostError::InvalidContribution(error.to_string()))?;
-    }
-    Ok(())
+    Ok(subscriptions)
 }

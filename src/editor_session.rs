@@ -223,6 +223,7 @@ fn line_byte_range(text: &str, line: u32) -> Option<Range<usize>> {
 pub struct EditorSession {
     handle: Option<crate::workspace_runtime::WorkspaceHandle>,
     language: Option<Entity<crate::language::runtime::LanguageRuntime>>,
+    syntax_registry: keyide_platform::language::SyntaxRegistry,
     next_id: u64,
     tabs: Vec<EditorTab>,
     active: Option<usize>,
@@ -252,9 +253,17 @@ impl EditorSession {
             .as_ref()
             .map(|handle| handle.project().documents().clone())
             .or_else(|| crate::kernel::project(cx).map(|project| project.documents().clone()));
+        let syntax_registry = handle
+            .as_ref()
+            .map(|handle| handle.project().application().syntax_registry())
+            .or_else(|| {
+                crate::kernel::project(cx).map(|project| project.application().syntax_registry())
+            })
+            .unwrap_or_default();
         let mut session = Self {
             handle,
             language: None,
+            syntax_registry,
             next_id: 0,
             tabs: Vec::new(),
             active: None,
@@ -287,6 +296,7 @@ impl EditorSession {
     /// 窗口内切换工程时改绑新工程的 DocumentService 并重订阅文档事件。
     pub fn rebind_project(&mut self, project: &keyide_platform::Project, cx: &mut Context<Self>) {
         self.documents = Some(project.documents().clone());
+        self.syntax_registry = project.application().syntax_registry();
         self._document_events_task = None;
         self.ensure_document_events(cx);
     }
@@ -355,10 +365,11 @@ impl EditorSession {
             return;
         }
         let language_for_task = language.clone();
+        let syntax_registry = self.syntax_registry.clone();
         let task = cx.spawn(async move |weak, cx| {
-            let parse = cx.background_executor().spawn(async move {
-                keyide_platform::language::SyntaxEngine::parse(&language_for_task, &text)
-            });
+            let parse = cx
+                .background_executor()
+                .spawn(async move { syntax_registry.parse(&language_for_task, &text) });
             let result = parse.await;
             let _ = weak.update(cx, |session, cx| {
                 let Some(tab) = session.tabs.iter_mut().find(|tab| tab.id == tab_id) else {

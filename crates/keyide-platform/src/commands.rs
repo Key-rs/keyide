@@ -7,6 +7,9 @@ use std::any::Any;
 use std::rc::Rc;
 
 use crate::application::{Application, Project};
+use crate::contribution::{
+    ContributionBatch, ContributionKind, ContributionOwner, ContributionPipeline, ContributionSink,
+};
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
 
@@ -194,6 +197,74 @@ pub fn declare_extensions(application: &Application) -> Result<(), ExtensionErro
 
 pub fn contribute(host: &mut PluginHost<'_>, contribution: CommandContribution) {
     host.register_extension(&COMMAND_EP, 0, contribution);
+}
+
+const COMMAND_CONTRIBUTION_ORDER: i32 = 100;
+
+struct CommandSink;
+
+impl ContributionSink for CommandSink {
+    fn kind(&self) -> ContributionKind {
+        ContributionKind::Command
+    }
+
+    fn validate(
+        &self,
+        application: &Application,
+        owner: &ContributionOwner,
+        batch: &ContributionBatch,
+    ) -> Result<(), String> {
+        let existing = application.extensions().items(&COMMAND_EP);
+        let mut ids = std::collections::BTreeSet::new();
+        for command in &batch.commands {
+            if command.id.trim().is_empty() {
+                return Err("命令 id 不能为空".to_string());
+            }
+            if command.text.trim().is_empty() {
+                return Err(format!("命令 {} 的文本不能为空", command.id));
+            }
+            if !ids.insert(command.id.as_str()) {
+                return Err(format!("命令 id 重复: {}", command.id));
+            }
+            if existing
+                .iter()
+                .any(|entry| entry.value.id == command.id && entry.plugin != owner.plugin)
+            {
+                return Err(format!("命令 id 已存在: {}", command.id));
+            }
+        }
+        Ok(())
+    }
+
+    fn apply(
+        &self,
+        application: &Application,
+        owner: &ContributionOwner,
+        batch: &ContributionBatch,
+    ) -> Result<(), String> {
+        for command in &batch.commands {
+            application
+                .extensions()
+                .register(
+                    &COMMAND_EP,
+                    owner.plugin,
+                    COMMAND_CONTRIBUTION_ORDER,
+                    command.clone(),
+                )
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn rollback(&self, application: &Application, owner: &ContributionOwner) -> usize {
+        application
+            .extensions()
+            .remove_plugin_from(&COMMAND_EP, owner.plugin)
+    }
+}
+
+pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
+    pipeline.register_sink(std::rc::Rc::new(CommandSink));
 }
 
 #[cfg(test)]

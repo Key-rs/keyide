@@ -8,9 +8,17 @@ use std::path::Path;
 
 use serde_json::Value;
 
+pub use crate::contribution::{
+    ContributionBatch, ContributionError, ContributionKind, ContributionOwner,
+    ContributionPipeline, ContributionReceipt, ContributionSink, SettingContribution,
+    SettingValueKind, SyntaxContribution,
+};
 pub use crate::extensions::{ExtensionArea, ExtensionEntry, ExtensionPoint};
 pub use crate::file_types::FileTypeId;
-pub use crate::plugin::{Plugin, PluginDescriptor, PluginId};
+pub use crate::plugin::{
+    CatalogDependency, CatalogDescriptor, CatalogResolution, Plugin, PluginCatalog, PluginContext,
+    PluginDescriptor, PluginId, PluginOrigin, PluginScope,
+};
 pub use crate::runtime::{
     BoxFuture, LocalBoxFuture, Runtime, RuntimeContext, RuntimeExecutor, RuntimeTask,
 };
@@ -18,14 +26,14 @@ pub use crate::version::{Version, VersionRange};
 
 /// 进程启动能力使用的协议 DTO 与错误。
 pub use crate::execution::{ProcessConfig, ProcessError, ProcessLaunch, ProcessService};
-/// 运行时插件贡献的声明式 DTO（v1 形状；PLG-1/PLG-2 在其上收敛统一贡献模型）。
+/// 运行时插件贡献的声明式 DTO（v1/v2 兼容形状；PLG-1 起并入统一贡献流水线）。
 pub use crate::extension_host::{
     HostCommandContribution, HostContributions, HostDebugAdapterContribution,
     HostLanguageContribution, HostSettingContribution,
 };
 /// 外部系统/运行时插件权限与描述符的公共形状。
 pub use crate::extension_host::{RuntimePermission, RuntimePluginDescriptor};
-pub use crate::language::LanguageDescriptor;
+pub use crate::language::{LanguageDescriptor, LanguageRegistry, SyntaxLanguage, SyntaxRegistry};
 
 use crate::application::{Application, Project};
 use crate::bus::{MessageBus, Topic};

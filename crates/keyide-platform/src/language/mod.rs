@@ -17,7 +17,8 @@ pub use lsp::{LspClient, LspLanguageService, LspServer, file_uri_to_path, path_t
 pub use registry::{LANGUAGE_EP, LanguageRegistry};
 pub use restart::RestartPolicy;
 pub use syntax::{
-    FoldRange, SyntaxEngine, SyntaxError, SyntaxLanguage, SyntaxSnapshot, SyntaxSpan,
+    FoldRange, SyntaxEngine, SyntaxError, SyntaxLanguage, SyntaxRegistry, SyntaxSnapshot,
+    SyntaxSpan,
 };
 pub use types::{
     CodeAction, CompletionContext, CompletionItem, CompletionKind, Diagnostic, DiagnosticSeverity,

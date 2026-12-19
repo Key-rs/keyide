@@ -49,15 +49,13 @@ mod tests {
         }
 
         fn contribute(&self, host: &mut PluginHost<'_>) {
-            let service = host.application().settings_service();
-            service
-                .register(&SettingKey::new(
-                    "test.support.enabled",
-                    "test-support",
-                    SettingScope::Application,
-                    false,
-                ))
-                .expect("注册测试设置");
+            host.register_setting(&SettingKey::new(
+                "test.support.enabled",
+                "test-support",
+                SettingScope::Application,
+                false,
+            ))
+            .expect("注册测试设置");
             host.register_service(NotificationService::new());
             host.register_extension(&TEST_POINT, 1, "contributed".to_string());
         }

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::language::{DocumentSymbol, LineColumn, SyntaxEngine};
+use crate::language::{DocumentSymbol, LineColumn, SyntaxRegistry};
 use crate::tasks::{CancelToken, ProgressReporter, TaskError};
 use crate::vfs::{FileKind, LocalFileSystem};
 
@@ -46,6 +46,8 @@ pub struct IndexBuildRequest {
     pub ignored_dir_names: Vec<String>,
     pub limits: IndexLimits,
     pub types: IndexPathTypes,
+    /// 应用注入的语法注册表克隆句柄（后台构建不依赖进程级静态表）。
+    pub syntax: SyntaxRegistry,
 }
 
 /// 后台构建结果。
@@ -62,6 +64,7 @@ pub(crate) fn index_file_parts(
     text: Option<&str>,
     limits: &IndexLimits,
     types: &IndexPathTypes,
+    syntax: &SyntaxRegistry,
 ) -> IndexFileParts {
     let resolved = types.resolve(path);
     let name = path
@@ -92,8 +95,8 @@ pub(crate) fn index_file_parts(
     let symbols = resolved
         .syntax_language
         .as_deref()
-        .filter(|language| SyntaxEngine::supports(language))
-        .map(|language| index_symbols(path, language, text))
+        .filter(|language| syntax.supports(language))
+        .map(|language| index_symbols(path, language, text, syntax))
         .unwrap_or_default();
     IndexFileParts {
         file,
@@ -161,8 +164,13 @@ fn commit_word(
     }
 }
 
-fn index_symbols(path: &Path, syntax_language: &str, text: &str) -> Vec<SymbolIndexEntry> {
-    let Ok(snapshot) = SyntaxEngine::parse(syntax_language, text) else {
+fn index_symbols(
+    path: &Path,
+    syntax_language: &str,
+    text: &str,
+    syntax: &SyntaxRegistry,
+) -> Vec<SymbolIndexEntry> {
+    let Ok(snapshot) = syntax.parse(syntax_language, text) else {
         return Vec::new();
     };
     let mut symbols = Vec::new();
@@ -259,6 +267,7 @@ pub(crate) fn build_index(
             text.as_deref(),
             &request.limits,
             &request.types,
+            &request.syntax,
         );
         snapshot.upsert_parts(parts);
         progress.set_progress(index as u64 + 1, Some(total));
@@ -272,6 +281,7 @@ pub(crate) fn build_incremental_patches(
     removals: &[PathBuf],
     limits: &IndexLimits,
     types: &IndexPathTypes,
+    syntax: &SyntaxRegistry,
     cancel: &CancelToken,
     progress: &ProgressReporter,
 ) -> Result<Vec<IndexPatch>, TaskError> {
@@ -304,6 +314,7 @@ pub(crate) fn build_incremental_patches(
                     text.as_deref(),
                     limits,
                     types,
+                    syntax,
                 ))
             }
             _ => IndexPatch::Remove { path: path.clone() },

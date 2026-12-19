@@ -45,7 +45,7 @@ impl SettingsView {
             .unwrap_or_default()
             .into_iter()
             .collect();
-        let resolution = service.resolve_default(&disabled);
+        let resolution = service.resolve_default_with_application(&application, &disabled);
         let count = |status: HostStatus| hosts.iter().filter(|host| host.status == status).count();
         let summary_text = format!(
             "已登记 {} 个运行时插件：运行中 {}，启动中 {}，失败 {}，已停止 {}，已禁用 {}；清单加载失败 {} 条。",

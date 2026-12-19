@@ -26,15 +26,12 @@ impl Plugin for BenchPlugin {
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
         host.register_service(7u32);
-        let _ = host
-            .application()
-            .settings_service()
-            .register(&SettingKey::new(
-                "bench.enabled",
-                "bench",
-                SettingScope::Application,
-                true,
-            ));
+        let _ = host.register_setting(&SettingKey::new(
+            "bench.enabled",
+            "bench",
+            SettingScope::Application,
+            true,
+        ));
     }
 }
 

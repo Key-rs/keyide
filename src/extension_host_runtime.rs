@@ -115,7 +115,9 @@ fn start_enabled_hosts(cx: &mut App, application: &Application, runtime: &Extens
         .unwrap_or_default()
         .into_iter()
         .collect();
-    let resolution = application.extension_hosts().resolve_default(&disabled);
+    let resolution = application
+        .extension_hosts()
+        .resolve_default_with_application(application, &disabled);
     for failure in &resolution.failures {
         crate::debug_log::error(format!("运行时插件解析失败: {failure}"));
     }
@@ -451,7 +453,7 @@ pub fn set_enabled(cx: &mut App, plugin_id: &str, enabled: bool) -> bool {
         .unwrap_or_default()
         .into_iter()
         .collect();
-    let resolution = service.resolve_default(&disabled);
+    let resolution = service.resolve_default_with_application(&application, &disabled);
     if !resolution.is_loaded(plugin_id) {
         let reason = resolution
             .failures

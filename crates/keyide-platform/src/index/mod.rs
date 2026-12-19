@@ -20,7 +20,7 @@ use std::rc::Rc;
 use futures::channel::mpsc;
 
 use crate::bus::{MessageBus, Subscription, Topic};
-use crate::language::WorkspaceSymbol;
+use crate::language::{SyntaxRegistry, WorkspaceSymbol};
 use crate::project_model::{PROJECT_MODEL_CHANGED, ProjectModel, ProjectModelChange};
 use crate::readiness::{ReadinessKind, ReadinessTracker};
 use crate::runtime::Runtime;
@@ -205,6 +205,7 @@ struct IndexServiceInner {
     ignored_dir_names: RefCell<Vec<String>>,
     limits: RefCell<IndexLimits>,
     types: RefCell<IndexPathTypes>,
+    syntax: RefCell<SyntaxRegistry>,
     state: RefCell<IndexState>,
     streams: RefCell<Vec<mpsc::UnboundedSender<IndexEvent>>>,
     subscriptions: RefCell<Vec<Subscription>>,
@@ -240,6 +241,7 @@ impl IndexService {
                 ignored_dir_names: RefCell::new(Vec::new()),
                 limits: RefCell::new(IndexLimits::default()),
                 types: RefCell::new(IndexPathTypes::default()),
+                syntax: RefCell::new(SyntaxRegistry::new()),
                 state: RefCell::new(IndexState::new()),
                 streams: RefCell::new(Vec::new()),
                 subscriptions: RefCell::new(Vec::new()),
@@ -264,6 +266,12 @@ impl IndexService {
 
     pub fn with_languages(self, types: IndexPathTypes) -> Self {
         *self.inner.types.borrow_mut() = types;
+        self
+    }
+
+    /// 注入应用级语法注册表克隆句柄；后台构建/增量同步使用该句柄解析符号大纲。
+    pub fn with_syntax_registry(self, syntax: SyntaxRegistry) -> Self {
+        *self.inner.syntax.borrow_mut() = syntax;
         self
     }
 
@@ -472,7 +480,15 @@ impl IndexService {
         }
         let limits = self.inner.limits.borrow().clone();
         let types = self.inner.types.borrow().clone();
-        let parts = index_file_parts(path, text.len() as u64, Some(text), &limits, &types);
+        let syntax = self.inner.syntax.borrow().clone();
+        let parts = index_file_parts(
+            path,
+            text.len() as u64,
+            Some(text),
+            &limits,
+            &types,
+            &syntax,
+        );
         self.cancel();
         let (revision, files, symbols) = {
             let mut state = self.inner.state.borrow_mut();
@@ -688,6 +704,7 @@ impl IndexService {
         self.inner.active_handle.borrow_mut().take();
         let limits = self.inner.limits.borrow().clone();
         let types = self.inner.types.borrow().clone();
+        let syntax = self.inner.syntax.borrow().clone();
         let excluded = self.inner.excluded.borrow().clone();
         let ignored_dir_names = self.inner.ignored_dir_names.borrow().clone();
         let reporter = ProgressReporter::new();
@@ -717,6 +734,7 @@ impl IndexService {
             ignored_dir_names,
             limits,
             types,
+            syntax,
         };
         let service = self.clone();
         let handle = self.inner.tasks.spawn_with_completion(
@@ -787,6 +805,7 @@ impl IndexService {
         self.inner.active_handle.borrow_mut().take();
         let limits = self.inner.limits.borrow().clone();
         let types = self.inner.types.borrow().clone();
+        let syntax = self.inner.syntax.borrow().clone();
         let reporter = ProgressReporter::new();
         reporter.set_stage("准备同步索引");
         let generation = {
@@ -806,7 +825,7 @@ impl IndexService {
                 reporter.mirror_to(task_progress);
                 async move {
                     let patches = build_incremental_patches(
-                        &upserts, &removals, &limits, &types, &cancel, &reporter,
+                        &upserts, &removals, &limits, &types, &syntax, &cancel, &reporter,
                     )?;
                     reporter.set_stage("完成");
                     Ok(IndexTaskOutput {

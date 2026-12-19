@@ -223,9 +223,13 @@ mod tests {
                 cpp.server.as_ref().map(|server| server.command.as_str()),
                 Some("clangd")
             );
+            let application = crate::kernel::application(cx).expect("应用").clone();
             assert!(
-                SyntaxEngine::parse("rust", "fn main() {}\n").is_ok(),
-                "产品语言包应把 Tree-sitter 语法注册进平台 SyntaxEngine"
+                application
+                    .syntax_registry()
+                    .parse("rust", "fn main() {}\n")
+                    .is_ok(),
+                "产品语言包应把 Tree-sitter 语法注册进 Application SyntaxRegistry"
             );
             assert_eq!(
                 crate::debug::default_debug_adapter_config().command,

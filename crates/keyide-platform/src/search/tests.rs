@@ -4,64 +4,71 @@ use std::cell::{Cell, RefCell};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 use crate::application::Application;
 use crate::index::{IndexLimits, IndexPathTypes, IndexService};
-use crate::plugin::{Plugin, PluginDescriptor, PluginHost};
+use crate::language::{
+    DocumentSymbol, LineColumn, OutlineKind, SyntaxError, SyntaxLanguage, SyntaxRegistry,
+    SyntaxSnapshot, TextRange,
+};
+use crate::plugin::{Plugin, PluginDescriptor, PluginHost, PluginId};
 use crate::readiness::ReadinessTracker;
 use crate::tasks::TaskService;
 
-fn test_types() -> IndexPathTypes {
-    use std::sync::{Arc, Once};
+struct LineFunctionGrammar;
 
-    use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
-    use crate::language::{
-        DocumentSymbol, LanguageDescriptor, LanguageRegistry, LineColumn, OutlineKind,
-        SyntaxEngine, SyntaxError, SyntaxLanguage, SyntaxSnapshot, TextRange,
-    };
-    use crate::vfs::FileType;
-
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
-        struct LineFunctionGrammar;
-        impl SyntaxLanguage for LineFunctionGrammar {
-            fn parse(&self, text: &str) -> Result<SyntaxSnapshot, SyntaxError> {
-                let mut snapshot = SyntaxSnapshot::empty("test-syntax");
-                for (line_index, line) in text.lines().enumerate() {
-                    let Some(start) = line.find("fn ") else {
-                        continue;
-                    };
-                    let rest = &line[start + 3..];
-                    let name: String = rest
-                        .chars()
-                        .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
-                        .collect();
-                    if name.is_empty() {
-                        continue;
-                    }
-                    let line_index = line_index as u32;
-                    let start_char = (line[..start].chars().count() + 3) as u32;
-                    let end_char = start_char + name.chars().count() as u32;
-                    let range = TextRange::new(
-                        LineColumn::new(line_index, start_char),
-                        LineColumn::new(line_index, end_char),
-                    );
-                    snapshot.outline.push(DocumentSymbol {
-                        name,
-                        detail: None,
-                        kind: OutlineKind::Function,
-                        range,
-                        selection_range: range,
-                        children: Vec::new(),
-                    });
-                }
-                Ok(snapshot)
+impl SyntaxLanguage for LineFunctionGrammar {
+    fn parse(&self, text: &str) -> Result<SyntaxSnapshot, SyntaxError> {
+        let mut snapshot = SyntaxSnapshot::empty("test-syntax");
+        for (line_index, line) in text.lines().enumerate() {
+            let Some(start) = line.find("fn ") else {
+                continue;
+            };
+            let rest = &line[start + 3..];
+            let name: String = rest
+                .chars()
+                .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                .collect();
+            if name.is_empty() {
+                continue;
             }
+            let line_index = line_index as u32;
+            let start_char = (line[..start].chars().count() + 3) as u32;
+            let end_char = start_char + name.chars().count() as u32;
+            let range = TextRange::new(
+                LineColumn::new(line_index, start_char),
+                LineColumn::new(line_index, end_char),
+            );
+            snapshot.outline.push(DocumentSymbol {
+                name,
+                detail: None,
+                kind: OutlineKind::Function,
+                range,
+                selection_range: range,
+                children: Vec::new(),
+            });
         }
-        SyntaxEngine::register_grammar("test-syntax", Arc::new(LineFunctionGrammar));
-    });
+        Ok(snapshot)
+    }
+}
+
+fn test_syntax() -> SyntaxRegistry {
+    let registry = SyntaxRegistry::new();
+    registry.register_owned(
+        PluginId("test-search"),
+        "test-syntax",
+        Arc::new(LineFunctionGrammar),
+    );
+    registry
+}
+
+fn test_types() -> IndexPathTypes {
+    use crate::file_types::{FileTypeDescriptor, FileTypeRegistry};
+    use crate::language::{LanguageDescriptor, LanguageRegistry};
+    use crate::vfs::FileType;
 
     let file_types = FileTypeRegistry::new();
     for (id, extension) in [("rust", "rs"), ("text", "txt")] {
@@ -222,7 +229,8 @@ fn file_text_and_symbol_apis_honor_scope_limit_and_cancellation() {
         ReadinessTracker::new(),
     )
     .with_limits(IndexLimits::default())
-    .with_languages(test_types());
+    .with_languages(test_types())
+    .with_syntax_registry(test_syntax());
     let main = root.join("src/main.rs");
     let lib = root.join("src/lib.rs");
     let notes = root.join("notes.txt");

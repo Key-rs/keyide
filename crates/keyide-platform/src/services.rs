@@ -43,6 +43,27 @@ impl ServiceContainer {
         service
     }
 
+    /// 移除本容器中某类型的服务（不影响父容器回退解析），返回被移除的句柄。
+    pub fn remove<T: 'static>(&self) -> Option<Rc<T>> {
+        self.services
+            .borrow_mut()
+            .remove(&TypeId::of::<T>())
+            .and_then(|service| service.downcast::<T>().ok())
+    }
+
+    /// 仅当本容器当前登记的实例与 `expected` 为同一句柄时移除，避免误删后来覆盖者。
+    pub fn remove_if_ptr<T: 'static>(&self, expected: &Rc<T>) -> bool {
+        let mut services = self.services.borrow_mut();
+        let same = services
+            .get(&TypeId::of::<T>())
+            .and_then(|service| service.clone().downcast::<T>().ok())
+            .is_some_and(|current| Rc::ptr_eq(&current, expected));
+        if same {
+            services.remove(&TypeId::of::<T>());
+        }
+        same
+    }
+
     pub fn get<T: 'static>(&self) -> Option<Rc<T>> {
         let mut current = Some(self);
         while let Some(container) = current {

@@ -384,6 +384,20 @@ impl SettingsService {
         self.inner.registry.borrow_mut().remove(key).is_some()
     }
 
+    /// 按 owner 撤回该插件注册的全部设置 schema key（磁盘值保留），返回被移除的 key 列表。
+    pub fn unregister_owner(&self, owner: &str) -> Vec<String> {
+        let mut registry = self.inner.registry.borrow_mut();
+        let keys: Vec<String> = registry
+            .iter()
+            .filter(|(_, registered)| registered.metadata.owner == owner)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in &keys {
+            registry.remove(key);
+        }
+        keys
+    }
+
     pub fn registered_settings(&self) -> Vec<SettingMetadata> {
         self.inner
             .registry

@@ -1,6 +1,9 @@
 //! 调试适配器扩展点（INF-P1.1b）：插件可贡献 DAP 适配器描述符。
 
 use crate::application::Application;
+use crate::contribution::{
+    ContributionBatch, ContributionKind, ContributionOwner, ContributionPipeline, ContributionSink,
+};
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
 
@@ -49,6 +52,80 @@ pub fn adapters(application: &Application) -> Vec<DebugAdapterDescriptor> {
         .into_iter()
         .map(|entry| entry.value.as_ref().clone())
         .collect()
+}
+
+const DEBUG_ADAPTER_CONTRIBUTION_ORDER: i32 = 100;
+
+struct DebugAdapterSink;
+
+impl ContributionSink for DebugAdapterSink {
+    fn kind(&self) -> ContributionKind {
+        ContributionKind::DebugAdapter
+    }
+
+    fn validate(
+        &self,
+        application: &Application,
+        owner: &ContributionOwner,
+        batch: &ContributionBatch,
+    ) -> Result<(), String> {
+        let existing = application.extensions().items(&DEBUG_ADAPTER_EP);
+        let mut ids = std::collections::BTreeSet::new();
+        for adapter in &batch.debug_adapters {
+            if adapter.id.trim().is_empty() {
+                return Err("调试适配器 id 不能为空".to_string());
+            }
+            if adapter.display_name.trim().is_empty() {
+                return Err(format!(
+                    "调试适配器 {} 的 display_name 不能为空",
+                    adapter.id
+                ));
+            }
+            if adapter.config.command.trim().is_empty() {
+                return Err(format!("调试适配器 {} 的 command 不能为空", adapter.id));
+            }
+            if !ids.insert(adapter.id.as_str()) {
+                return Err(format!("调试适配器 id 重复: {}", adapter.id));
+            }
+            if existing
+                .iter()
+                .any(|entry| entry.value.id == adapter.id && entry.plugin != owner.plugin)
+            {
+                return Err(format!("调试适配器 id 已存在: {}", adapter.id));
+            }
+        }
+        Ok(())
+    }
+
+    fn apply(
+        &self,
+        application: &Application,
+        owner: &ContributionOwner,
+        batch: &ContributionBatch,
+    ) -> Result<(), String> {
+        for descriptor in &batch.debug_adapters {
+            application
+                .extensions()
+                .register(
+                    &DEBUG_ADAPTER_EP,
+                    owner.plugin,
+                    DEBUG_ADAPTER_CONTRIBUTION_ORDER,
+                    descriptor.clone(),
+                )
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn rollback(&self, application: &Application, owner: &ContributionOwner) -> usize {
+        application
+            .extensions()
+            .remove_plugin_from(&DEBUG_ADAPTER_EP, owner.plugin)
+    }
+}
+
+pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
+    pipeline.register_sink(std::rc::Rc::new(DebugAdapterSink));
 }
 
 #[cfg(test)]

@@ -316,6 +316,27 @@ impl ExtensionRegistry {
         }
     }
 
+    /// 撤销某个插件在指定扩展点上的全部贡献，返回移除条目数（其它扩展点不受影响）。
+    pub fn remove_plugin_from<T: 'static>(
+        &self,
+        point: &ExtensionPoint<T>,
+        plugin: PluginId,
+    ) -> usize {
+        let storage = self.area(point.area);
+        let stored = storage
+            .points
+            .borrow()
+            .get(point.id)
+            .map(|slot| Rc::clone(&slot.value));
+        let Some(stored) = stored else {
+            return 0;
+        };
+        let Ok(typed) = stored.downcast::<TypedPoint<T>>() else {
+            return 0;
+        };
+        typed.remove_plugin(plugin)
+    }
+
     /// 撤销某个插件的全部扩展贡献（应用级与工程级 area 都清），返回移除的条目数。
     /// 扩展点声明保留；其它插件的贡献保持原顺序。
     pub fn remove_plugin(&self, plugin: PluginId) -> usize {

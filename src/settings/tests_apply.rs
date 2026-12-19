@@ -635,7 +635,7 @@ impl keyide_platform::plugin::Plugin for SchemaSettingsPlugin {
 
     fn contribute(&self, host: &mut keyide_platform::plugin::PluginHost<'_>) {
         use keyide_platform::settings::{SettingKey, SettingScope};
-        let service = host.application().settings_service();
+        let service = host.settings_service();
         service
             .register(&SettingKey::new(
                 "plugin.file.enabled",

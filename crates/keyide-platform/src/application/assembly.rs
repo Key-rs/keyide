@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::{Application, ProjectId, ProjectInner};
+use crate::contribution::ContributionPipeline;
 use crate::dialogs::DialogService;
 use crate::disposer::Disposer;
 use crate::document::DocumentService;
@@ -43,6 +44,15 @@ impl PlatformServices {
         *application.inner.runtime.borrow_mut() = runtime;
         let config_dir = application.config_dir();
         let services = &application.inner.services;
+        services.register(crate::language::SyntaxRegistry::new());
+        let pipeline = ContributionPipeline::new();
+        crate::commands::install_contribution_sink(&pipeline);
+        crate::settings::contribution::install_contribution_sink(&pipeline);
+        crate::language::registry::install_contribution_sink(&pipeline);
+        crate::file_types::install_contribution_sink(&pipeline);
+        crate::language::syntax::install_contribution_sink(&pipeline);
+        crate::debugger::install_contribution_sink(&pipeline);
+        services.register(pipeline);
         services.register(LanguageRegistry::new());
         services.register(FileTypeRegistry::new());
         services.register(WorkspaceScanPolicy::new());
@@ -101,10 +111,10 @@ impl ProjectServicesBuilder {
             state_dir,
             disposer,
         } = self;
-        let services = ServiceContainer::new_child(
+        let services = Rc::new(ServiceContainer::new_child(
             Rc::clone(&application.inner.services),
             Rc::clone(&disposer),
-        );
+        ));
         let settings = SettingsStore::new(state_dir.join("settings"));
         let bus = crate::bus::MessageBus::new();
         let file_types = application
@@ -128,7 +138,7 @@ impl ProjectServicesBuilder {
         let vfs = VfsService::with_file_types(bus.clone(), file_types.clone());
         let documents = DocumentService::new(vfs.clone());
         services.register(documents.clone());
-        let extensions = application.inner.extensions.fork_project();
+        let extensions = Rc::new(application.inner.extensions.fork_project());
         let settings_service = application
             .inner
             .settings_service
@@ -169,6 +179,7 @@ impl ProjectServicesBuilder {
         .with_settings(settings_service.clone())
         .with_model(model, &bus)
         .with_languages(IndexPathTypes::from_registries(&file_types, &languages))
+        .with_syntax_registry(application.syntax_registry())
         .with_ignored_dir_names(scan_policy.index_ignored_dir_names().iter().cloned());
         services.register(index.clone());
         let search = SearchService::new(index.clone());
@@ -224,6 +235,7 @@ impl ProjectServicesBuilder {
             task_group,
             extensions,
             plugin_report: std::cell::RefCell::new(None),
+            plugin_scopes: Default::default(),
         }
     }
 }

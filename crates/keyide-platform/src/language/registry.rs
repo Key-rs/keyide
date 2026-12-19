@@ -6,8 +6,13 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
+use crate::application::Application;
+use crate::contribution::{
+    ContributionBatch, ContributionKind, ContributionOwner, ContributionPipeline, ContributionSink,
+};
 use crate::extensions::{ExtensionArea, ExtensionPoint};
 use crate::file_types::{FileTypeId, FileTypeRegistry};
+use crate::plugin::PluginId;
 use crate::vfs::FileType;
 
 use super::descriptor::LanguageDescriptor;
@@ -17,10 +22,17 @@ use super::types::LanguageError;
 pub const LANGUAGE_EP: ExtensionPoint<LanguageDescriptor> =
     ExtensionPoint::new("keyide.language", ExtensionArea::Application);
 
+/// 一条带 owner 的语言注册条目；同一语言 id 可保留多个 owner 的覆盖栈。
+#[derive(Clone, Debug)]
+struct RegisteredLanguage {
+    owner: Option<PluginId>,
+    descriptor: LanguageDescriptor,
+}
+
 /// 应用级语言注册表服务（`Application::services()` 中持有）。
 #[derive(Clone)]
 pub struct LanguageRegistry {
-    inner: Rc<RefCell<Vec<LanguageDescriptor>>>,
+    inner: Rc<RefCell<Vec<RegisteredLanguage>>>,
 }
 
 impl LanguageRegistry {
@@ -33,36 +45,99 @@ impl LanguageRegistry {
 
     /// 用给定描述符表建注册表（测试/嵌入式）。id 重复时后者覆盖前者。
     pub fn from_descriptors(descriptors: impl IntoIterator<Item = LanguageDescriptor>) -> Self {
-        let registry = Self {
-            inner: Rc::new(RefCell::new(Vec::new())),
-        };
+        let registry = Self::new();
         for descriptor in descriptors {
             let _ = registry.register(descriptor);
         }
         registry
     }
 
-    /// 注册/覆盖一条语言描述符。同一 id 整体替换（保留原槽位）；新 id 追加。
+    /// 注册/覆盖一条无 owner 的语言描述符（兼容入口）。同一 id 替换槽位并保留顺序。
     pub fn register(&self, descriptor: LanguageDescriptor) -> Result<(), LanguageError> {
         if descriptor.id.trim().is_empty() {
             return Err(LanguageError::Protocol("语言 id 不能为空".into()));
         }
-        let mut descriptors = self.inner.borrow_mut();
-        if let Some(slot) = descriptors.iter_mut().find(|d| d.id == descriptor.id) {
-            *slot = descriptor;
+        let mut entries = self.inner.borrow_mut();
+        if let Some(position) = entries
+            .iter()
+            .position(|entry| entry.descriptor.id == descriptor.id)
+        {
+            entries.retain(|entry| entry.descriptor.id != descriptor.id);
+            entries.insert(
+                position,
+                RegisteredLanguage {
+                    owner: None,
+                    descriptor,
+                },
+            );
         } else {
-            descriptors.push(descriptor);
+            entries.push(RegisteredLanguage {
+                owner: None,
+                descriptor,
+            });
         }
         Ok(())
     }
 
-    /// 移除指定 id 的语言描述符（运行时插件撤回/重启时恢复原槽位）。
+    /// 注册/覆盖某 owner 贡献的语言描述符；保留其它 owner 的先前条目以便按 owner 撤回后恢复。
+    pub fn register_owned(
+        &self,
+        owner: PluginId,
+        descriptor: LanguageDescriptor,
+    ) -> Result<(), LanguageError> {
+        if descriptor.id.trim().is_empty() {
+            return Err(LanguageError::Protocol("语言 id 不能为空".into()));
+        }
+        let mut entries = self.inner.borrow_mut();
+        entries
+            .retain(|entry| !(entry.descriptor.id == descriptor.id && entry.owner == Some(owner)));
+        entries.push(RegisteredLanguage {
+            owner: Some(owner),
+            descriptor,
+        });
+        Ok(())
+    }
+
+    /// 移除指定 id 的全部语言描述符（含覆盖栈）；返回原先生效的描述符。
     pub fn unregister(&self, id: &str) -> Option<LanguageDescriptor> {
-        let mut descriptors = self.inner.borrow_mut();
-        let index = descriptors
+        let mut entries = self.inner.borrow_mut();
+        let last = entries
             .iter()
-            .position(|descriptor| descriptor.id == id)?;
-        Some(descriptors.remove(index))
+            .rev()
+            .find(|entry| entry.descriptor.id == id)
+            .map(|entry| entry.descriptor.clone())?;
+        entries.retain(|entry| entry.descriptor.id != id);
+        Some(last)
+    }
+
+    /// 按 owner 撤回该插件注册的全部语言条目，返回移除条目数；若曾覆盖其它 owner 则自动恢复。
+    pub fn unregister_owner(&self, owner: PluginId) -> usize {
+        let mut entries = self.inner.borrow_mut();
+        let before = entries.len();
+        entries.retain(|entry| entry.owner != Some(owner));
+        before - entries.len()
+    }
+
+    /// 当前生效条目的 owner（无 owner 的兼容注册返回 None）。
+    pub fn owner_of(&self, id: &str) -> Option<PluginId> {
+        self.inner
+            .borrow()
+            .iter()
+            .rev()
+            .find(|entry| entry.descriptor.id == id)
+            .and_then(|entry| entry.owner)
+    }
+
+    fn active_last_first(&self) -> Vec<LanguageDescriptor> {
+        let entries = self.inner.borrow();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut active = Vec::new();
+        for entry in entries.iter().rev() {
+            if seen.insert(entry.descriptor.id.clone()) {
+                active.push(entry.descriptor.clone());
+            }
+        }
+        active
     }
 
     /// 按文件类型查语言；同一类型被多条描述符覆盖时取最后注册者。
@@ -70,14 +145,11 @@ impl LanguageRegistry {
         self.descriptor_for_file_type_id(file_type.id())
     }
 
-    /// 按可扩展文件类型 id 查语言（含插件自定义 FileTypeId）。
+    /// 按可扩展文件类型 id 查语言（含插件自定义 FileTypeId）；只在各语言 id 当前生效条目中查找。
     pub fn descriptor_for_file_type_id(&self, file_type_id: &str) -> Option<LanguageDescriptor> {
-        self.inner
-            .borrow()
-            .iter()
-            .rev()
+        self.active_last_first()
+            .into_iter()
             .find(|descriptor| descriptor.matches_file_type_id(file_type_id))
-            .cloned()
     }
 
     /// 文件类型 id → 语言 id（双向映射的查询方向）。
@@ -106,12 +178,29 @@ impl LanguageRegistry {
         self.inner
             .borrow()
             .iter()
-            .find(|descriptor| descriptor.id == id)
-            .cloned()
+            .rev()
+            .find(|entry| entry.descriptor.id == id)
+            .map(|entry| entry.descriptor.clone())
     }
 
     pub fn descriptors(&self) -> Vec<LanguageDescriptor> {
-        self.inner.borrow().clone()
+        let entries = self.inner.borrow();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut ids = Vec::new();
+        for entry in entries.iter() {
+            if seen.insert(entry.descriptor.id.clone()) {
+                ids.push(entry.descriptor.id.clone());
+            }
+        }
+        ids.into_iter()
+            .filter_map(|id| {
+                entries
+                    .iter()
+                    .rev()
+                    .find(|entry| entry.descriptor.id == id)
+                    .map(|entry| entry.descriptor.clone())
+            })
+            .collect()
     }
 }
 
@@ -119,6 +208,92 @@ impl Default for LanguageRegistry {
     fn default() -> Self {
         Self::new()
     }
+}
+
+const LANGUAGE_CONTRIBUTION_ORDER: i32 = 100;
+
+struct LanguageSink;
+
+impl ContributionSink for LanguageSink {
+    fn kind(&self) -> ContributionKind {
+        ContributionKind::Language
+    }
+
+    fn validate(
+        &self,
+        _application: &Application,
+        _owner: &ContributionOwner,
+        batch: &ContributionBatch,
+    ) -> Result<(), String> {
+        let mut ids = std::collections::BTreeSet::new();
+        for language in &batch.languages {
+            if language.id.trim().is_empty() {
+                return Err("语言 id 不能为空".to_string());
+            }
+            if language.name.trim().is_empty() {
+                return Err(format!("语言 {} 的名称不能为空", language.id));
+            }
+            if let Some(server) = &language.server
+                && server.command.trim().is_empty()
+            {
+                return Err(format!("语言 {} 的 server.command 不能为空", language.id));
+            }
+            if !ids.insert(language.id.as_str()) {
+                return Err(format!("语言 id 重复: {}", language.id));
+            }
+        }
+        Ok(())
+    }
+
+    fn apply(
+        &self,
+        application: &Application,
+        owner: &ContributionOwner,
+        batch: &ContributionBatch,
+    ) -> Result<(), String> {
+        let registry = application
+            .services()
+            .get::<LanguageRegistry>()
+            .ok_or_else(|| "语言注册表服务未装配".to_string())?;
+        for descriptor in &batch.languages {
+            registry
+                .register_owned(owner.plugin, descriptor.clone())
+                .map_err(|error| error.to_string())?;
+            let already_declared = application
+                .extensions()
+                .items(&LANGUAGE_EP)
+                .iter()
+                .any(|entry| entry.plugin == owner.plugin && entry.value.id == descriptor.id);
+            if application.extensions().is_declared(LANGUAGE_EP.id()) && !already_declared {
+                application
+                    .extensions()
+                    .register(
+                        &LANGUAGE_EP,
+                        owner.plugin,
+                        LANGUAGE_CONTRIBUTION_ORDER,
+                        descriptor.clone(),
+                    )
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    fn rollback(&self, application: &Application, owner: &ContributionOwner) -> usize {
+        let registry_removed = application
+            .services()
+            .get::<LanguageRegistry>()
+            .map(|registry| registry.unregister_owner(owner.plugin))
+            .unwrap_or(0);
+        let extension_removed = application
+            .extensions()
+            .remove_plugin_from(&LANGUAGE_EP, owner.plugin);
+        registry_removed + extension_removed
+    }
+}
+
+pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
+    pipeline.register_sink(std::rc::Rc::new(LanguageSink));
 }
 
 #[cfg(test)]

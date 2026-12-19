@@ -12,6 +12,7 @@ mod types;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use adapters::install_contribution_sink;
 pub use adapters::{
     DEBUG_ADAPTER_EP, DebugAdapterDescriptor, adapters, contribute_adapter, declare_extensions,
 };

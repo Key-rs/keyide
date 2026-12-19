@@ -1,62 +1,56 @@
 //! 产品核心语言包（INF-P2.3 语言中立化）：原平台内置文件类型/语言/语法 grammar 迁到产品层。
 //!
-//! 平台 `FileTypeRegistry` / `LanguageRegistry` / `SyntaxEngine` 默认全空；本模块以
-//! `PluginId("core")` 贡献产品默认文件类型、语言描述与 Tree-sitter 语法包，插件仍可覆盖。
+//! 平台 `FileTypeRegistry` / `LanguageRegistry` / `SyntaxRegistry` 默认全空；本模块以
+//! `PluginId("core")` 经统一贡献流水线（FileType/Language/Syntax sinks）贡献产品默认文件类型、
+//! 语言描述与 Tree-sitter 语法包，注册项带 owner 可整体撤回/重装；插件仍可覆盖。
 
 use keyide_platform::Application;
-use keyide_platform::file_types::{self, FileTypeDescriptor};
-use keyide_platform::language::{LANGUAGE_EP, LanguageDescriptor, LanguageServerConfig};
+use keyide_platform::contribution::{ContributionBatch, ContributionOwner, ContributionReceipt};
+use keyide_platform::file_types::FileTypeDescriptor;
+use keyide_platform::language::{LanguageDescriptor, LanguageServerConfig};
 use keyide_platform::plugin::PluginId;
 
 pub const LANGUAGE_PACK_PLUGIN: PluginId = PluginId("core");
 
-/// 直接把默认文件类型/语言注册进 Application 服务与语法引擎（独立测试/嵌入装配）。
+fn owner() -> ContributionOwner {
+    ContributionOwner::new(LANGUAGE_PACK_PLUGIN, "Core")
+}
+
+/// 产品内置语言包贡献批次：默认文件类型、语言描述与 Tree-sitter 语法提供者。
+pub(crate) fn contribution_batch() -> ContributionBatch {
+    ContributionBatch {
+        file_types: file_type_descriptors(),
+        languages: language_descriptors(),
+        syntax: crate::language::syntax::builtin_syntax_contributions(),
+        ..ContributionBatch::new()
+    }
+}
+
+/// 经统一贡献流水线装配产品内置文件类型/语言/语法（owner `core`，可回滚重装）。
+pub(crate) fn install_contributions(
+    application: &Application,
+) -> Result<ContributionReceipt, String> {
+    let receipt = application
+        .contribution_pipeline()
+        .apply(application, &owner(), &contribution_batch())
+        .map_err(|error| error.to_string())?;
+    application.register_builtin_plugin_descriptor(keyide_platform::plugin::PluginDescriptor::new(
+        LANGUAGE_PACK_PLUGIN.0,
+        "Core Language Pack",
+        env!("CARGO_PKG_VERSION"),
+    ));
+    Ok(receipt)
+}
+
+/// 独立测试/嵌入装配入口：写入 Application 服务与语法注册表。
 pub(crate) fn install_registries(application: &Application) {
-    if let Some(registry) = application
-        .services()
-        .get::<keyide_platform::file_types::FileTypeRegistry>()
-    {
-        for descriptor in file_type_descriptors() {
-            if let Err(error) = registry.register(descriptor) {
-                crate::debug_log::error(format!("产品文件类型注册失败: {error}"));
-            }
-        }
+    if let Err(error) = install_contributions(application) {
+        crate::debug_log::error(format!("产品语言包贡献失败: {error}"));
     }
-    if let Some(registry) = application
-        .services()
-        .get::<keyide_platform::language::LanguageRegistry>()
-    {
-        for descriptor in language_descriptors() {
-            if let Err(error) = registry.register(descriptor) {
-                crate::debug_log::error(format!("产品语言注册失败: {error}"));
-            }
-        }
-    }
-    crate::language::syntax::install_builtin_grammars();
 }
 
 pub fn install(application: &Application) {
     install_registries(application);
-    for descriptor in file_type_descriptors() {
-        let order = descriptor.priority;
-        if let Err(error) = application.extensions().register(
-            &file_types::FILE_TYPE_EP,
-            LANGUAGE_PACK_PLUGIN,
-            order,
-            descriptor,
-        ) {
-            crate::debug_log::error(format!("产品文件类型贡献失败: {error}"));
-        }
-    }
-    for descriptor in language_descriptors() {
-        if let Err(error) =
-            application
-                .extensions()
-                .register(&LANGUAGE_EP, LANGUAGE_PACK_PLUGIN, 0, descriptor)
-        {
-            crate::debug_log::error(format!("产品语言描述贡献失败: {error}"));
-        }
-    }
 }
 
 pub fn file_type_descriptors() -> Vec<FileTypeDescriptor> {
@@ -120,4 +114,75 @@ pub fn language_descriptors() -> Vec<LanguageDescriptor> {
         LanguageDescriptor::new("text", "Plain Text", [FileType::new("text")]),
         LanguageDescriptor::new("shell", "Shell", [FileType::new("shell")]),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use keyide_platform::file_types::{FILE_TYPE_EP, FileTypeRegistry};
+    use keyide_platform::language::{LANGUAGE_EP, LanguageRegistry};
+    use std::path::Path;
+
+    #[test]
+    fn language_pack_contributions_rollback_clears_registries_and_syntax_and_can_reinstall() {
+        let root = std::env::temp_dir().join(format!(
+            "keyide-language-pack-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let app = Application::new(&root);
+        keyide_platform::file_types::declare_extensions(&app).expect("声明文件类型 EP");
+        app.extensions().declare(&LANGUAGE_EP).expect("声明语言 EP");
+
+        let receipt = install_contributions(&app).expect("安装语言包贡献");
+        let syntax = app.syntax_registry();
+        let file_types = app
+            .services()
+            .get::<FileTypeRegistry>()
+            .expect("FileTypeRegistry");
+        let languages = app
+            .services()
+            .get::<LanguageRegistry>()
+            .expect("LanguageRegistry");
+        assert!(syntax.supports("rust"));
+        assert!(syntax.supports("c"));
+        assert!(syntax.supports("cpp"));
+        assert_eq!(syntax.owner_of("rust"), Some(LANGUAGE_PACK_PLUGIN));
+        assert_eq!(
+            file_types.classify(Path::new("src/main.rs")).as_str(),
+            "rust"
+        );
+        assert_eq!(file_types.owner_of("rust"), Some(LANGUAGE_PACK_PLUGIN));
+        assert!(languages.descriptor("rust").is_some());
+        assert_eq!(languages.owner_of("rust"), Some(LANGUAGE_PACK_PLUGIN));
+        assert!(
+            app.plugin_catalog()
+                .descriptors()
+                .iter()
+                .any(|descriptor| descriptor.id == LANGUAGE_PACK_PLUGIN),
+            "语言包应登记为内置插件目录描述符供运行时插件依赖"
+        );
+
+        let removed = app.contribution_pipeline().rollback(&app, &receipt);
+        assert!(removed > 0, "回执应撤回语言包条目");
+        assert!(!syntax.supports("rust"));
+        assert!(syntax.language_ids().is_empty());
+        assert_eq!(languages.descriptor("rust"), None);
+        assert_eq!(file_types.descriptor("rust"), None);
+        assert!(app.extensions().items(&FILE_TYPE_EP).is_empty());
+        assert!(app.extensions().items(&LANGUAGE_EP).is_empty());
+
+        let reinstall = install_contributions(&app).expect("重装语言包贡献");
+        assert!(syntax.supports("rust"));
+        assert_eq!(
+            file_types.classify(Path::new("src/main.rs")).as_str(),
+            "rust"
+        );
+        app.contribution_pipeline().rollback(&app, &reinstall);
+        assert!(!syntax.supports("rust"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

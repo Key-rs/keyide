@@ -1,10 +1,12 @@
 //! 产品内置 Tree-sitter 语法包：Rust / C / C++ grammar、query、折叠与大纲。
 //!
-//! 这些语言定义属于产品/语言插件层；平台只保留中性的 `SyntaxEngine` 注册表。
+//! 这些语言定义属于产品/语言插件层；平台只保留中性 `SyntaxRegistry` 服务契约，
+//! 产品装配经统一贡献流水线（owner `PluginId("core")`）注册，可撤回/重装。
 
 use std::cmp::Reverse;
 use std::sync::{Arc, OnceLock};
 
+use keyide_platform::contribution::SyntaxContribution;
 use keyide_platform::language::{
     DocumentSymbol, FoldRange, LineColumn, OutlineKind, SyntaxEngine, SyntaxError, SyntaxLanguage,
     SyntaxSnapshot, SyntaxSpan, TextRange,
@@ -161,7 +163,23 @@ impl SyntaxLanguage for TreeSitterSyntax {
     }
 }
 
-/// 把产品内置语法注册进平台 `SyntaxEngine`（幂等覆盖，可重复调用）。
+/// 产品内置语法贡献批次：由贡献流水线 `SyntaxSink` 写入 Application 的 `SyntaxRegistry`
+/// （owner 为产品语言包 `PluginId("core")`），支持按 owner 清理与重装。
+pub fn builtin_syntax_contributions() -> Vec<SyntaxContribution> {
+    [BuiltinGrammar::Rust, BuiltinGrammar::C, BuiltinGrammar::Cpp]
+        .into_iter()
+        .map(|grammar| {
+            SyntaxContribution::new(
+                grammar.language_id(),
+                Arc::new(TreeSitterSyntax { grammar }),
+            )
+        })
+        .collect()
+}
+
+/// 兼容旧调用的进程级静态注册（仅语法单测/旧嵌入使用）；产品装配走
+/// [`builtin_syntax_contributions`] + Application `SyntaxRegistry`。
+#[allow(dead_code)] // 兼容旧语法单测/嵌入；生产装配走 Application SyntaxRegistry
 pub fn install_builtin_grammars() {
     for grammar in [BuiltinGrammar::Rust, BuiltinGrammar::C, BuiltinGrammar::Cpp] {
         SyntaxEngine::register_grammar(

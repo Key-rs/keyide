@@ -121,7 +121,8 @@ mod tests {
     use super::*;
     use gpui_kit::Hsla;
     use gpui_kit::component::input::HighlightStyleResolver;
-    use keyide_platform::language::SyntaxEngine;
+    use keyide_platform::language::{SyntaxRegistry, SyntaxSnapshot};
+    use keyide_platform::plugin::PluginId;
 
     struct FixedResolver;
     impl HighlightStyleResolver for FixedResolver {
@@ -137,9 +138,23 @@ mod tests {
         }
     }
 
+    fn test_syntax_registry() -> SyntaxRegistry {
+        let registry = SyntaxRegistry::new();
+        for contribution in crate::language::syntax::builtin_syntax_contributions() {
+            registry.register_owned(
+                PluginId("highlighter-test"),
+                contribution.language_id.clone(),
+                contribution.grammar,
+            );
+        }
+        registry
+    }
+
     fn ready_snapshot(language: &str, text: &str) -> Rc<RefCell<SyntaxSnapshot>> {
         Rc::new(RefCell::new(
-            SyntaxEngine::parse(language, text).expect("解析测试样例"),
+            test_syntax_registry()
+                .parse(language, text)
+                .expect("解析测试样例"),
         ))
     }
 
@@ -175,7 +190,7 @@ mod tests {
         let shared = ready_snapshot("rust", text);
         let highlighter = PlatformHighlighter::new("rust", shared);
         let folds = highlighter.fold_ranges(&Rope::from(text));
-        let expected = SyntaxEngine::parse("rust", text).unwrap().folds;
+        let expected = test_syntax_registry().parse("rust", text).unwrap().folds;
         assert_eq!(folds.len(), expected.len());
         assert!(
             folds

@@ -1218,6 +1218,42 @@ fn runtime_plugin_descriptor_helpers_and_plugin_id_intern_are_stable() {
 }
 
 #[test]
+fn runtime_resolution_uses_unified_plugin_catalog_with_builtin_plugins() {
+    struct BasePlugin;
+    impl crate::plugin::Plugin for BasePlugin {
+        fn descriptor(&self) -> crate::plugin::PluginDescriptor {
+            crate::plugin::PluginDescriptor::new("base.builtin", "Base Builtin", "1.2.0")
+        }
+        fn contribute(&self, _context: &mut crate::plugin::PluginContext<'_>) {}
+    }
+    let application = crate::application::Application::new(temp_root("mixed-catalog"));
+    let report = application.load_plugins(&[&BasePlugin]);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let service = application.extension_hosts();
+    service
+        .register_descriptor(
+            RuntimePluginDescriptor::new("runtime.ext", "Runtime Ext", "0.1.0", "host")
+                .with_dependency(
+                    RuntimeDependency::required("base.builtin").with_min_version("1.0.0"),
+                ),
+        )
+        .expect("登记依赖内置的运行时插件");
+    service
+        .register_descriptor(
+            RuntimePluginDescriptor::new("runtime.too.new", "Too New", "0.1.0", "host")
+                .with_dependency(
+                    RuntimeDependency::required("base.builtin").with_min_version("2.0.0"),
+                ),
+        )
+        .expect("登记版本不满足的运行时插件");
+    let resolution = service.resolve_default_with_application(&application, &BTreeSet::new());
+    assert_eq!(resolution.loaded_ids(), vec!["runtime.ext"]);
+    assert!(resolution.failures.iter().any(|failure| {
+        failure.plugin == "runtime.too.new" && failure.message.contains("2.0.0")
+    }));
+}
+
+#[test]
 fn service_withdraws_contributions_restores_language_and_allows_reapply() {
     let application = crate::application::Application::new(temp_root("service-withdraw"));
     declare_extension_points(&application);

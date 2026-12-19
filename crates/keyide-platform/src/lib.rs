@@ -13,6 +13,7 @@ mod boundary_tests;
 pub mod bus;
 pub mod commands;
 pub mod contract;
+pub mod contribution;
 pub mod crash;
 pub mod credentials;
 pub mod debugger;
@@ -68,6 +69,11 @@ pub use commands::{
     COMMAND_EP, CommandAvailability, CommandAvailabilityProvider, CommandContext,
     CommandContribution, CommandHandler, CommandPlace, CommandToggle, DATA_EDITOR_SELECTION,
     DATA_SELECTED_PATH, DATA_SELECTED_TEXT, DATA_TOOL_WINDOW,
+};
+pub use contribution::{
+    ContributionBatch, ContributionError, ContributionKind, ContributionOwner,
+    ContributionPipeline, ContributionReceipt, ContributionSink, SettingContribution,
+    SettingValueKind, SyntaxContribution,
 };
 pub use crash::{
     CRASH_REPORT_SCHEMA_VERSION, CrashError, CrashReport, CrashReporter, crash_summary,
@@ -163,9 +169,11 @@ pub use notifications::{
     TEST_GROUP, VCS_GROUP, WORKSPACE_GROUP, builtin_groups,
 };
 pub use plugin::{
-    DisabledPlugin, DisabledReason, PLUGIN_DISABLED_SETTING_KEY, Plugin, PluginDependency,
-    PluginDescriptor, PluginFailure, PluginHost, PluginId, PluginLoadReport, disabled_plugin_ids,
-    is_plugin_enabled, load_plugins, load_project_plugins, set_plugin_enabled,
+    CatalogDependency, CatalogDescriptor, CatalogResolution, DisabledPlugin, DisabledReason,
+    PLUGIN_DISABLED_SETTING_KEY, Plugin, PluginCatalog, PluginContext, PluginDependency,
+    PluginDescriptor, PluginFailure, PluginHost, PluginId, PluginLoadReport, PluginOrigin,
+    PluginScope, disabled_plugin_ids, is_plugin_enabled, load_plugins, load_project_plugins,
+    set_plugin_enabled,
 };
 pub use project_model::{
     BuildTarget, ContentRoot, DependencyScope, FileLocation, Library, Module, ModuleKind,

@@ -8,6 +8,7 @@
 mod assembly;
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
@@ -28,7 +29,7 @@ use crate::index::IndexService;
 use crate::keymap::KeymapService;
 use crate::logging::LogService;
 use crate::notifications::NotificationService;
-use crate::plugin::{Plugin, PluginLoadReport, load_plugins};
+use crate::plugin::{Plugin, PluginCatalog, PluginId, PluginLoadReport, PluginScope, load_plugins};
 use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
 use crate::runtime::Runtime;
@@ -78,7 +79,7 @@ struct ApplicationInner {
     disposer: Rc<Disposer>,
     services: Rc<ServiceContainer>,
     bus: MessageBus,
-    extensions: ExtensionRegistry,
+    extensions: Rc<ExtensionRegistry>,
     settings: SettingsStore,
     settings_service: SettingsService,
     tasks: Rc<TaskService>,
@@ -87,6 +88,8 @@ struct ApplicationInner {
     next_project_id: Cell<u64>,
     projects: RefCell<Vec<(ProjectId, Weak<ProjectInner>)>>,
     plugin_report: RefCell<Option<PluginLoadReport>>,
+    plugin_catalog: RefCell<PluginCatalog>,
+    plugin_scopes: RefCell<BTreeMap<PluginId, PluginScope>>,
 }
 
 /// 规范化根路径的稳定工程身份：FNV-1a 64 位并置最高位，避免与占位工程顺序 id 冲突。
@@ -128,7 +131,7 @@ impl Application {
                 disposer,
                 services,
                 bus: MessageBus::new(),
-                extensions: ExtensionRegistry::new(),
+                extensions: Rc::new(ExtensionRegistry::new()),
                 settings,
                 settings_service,
                 tasks,
@@ -137,6 +140,8 @@ impl Application {
                 next_project_id: Cell::new(1),
                 projects: RefCell::new(Vec::new()),
                 plugin_report: RefCell::new(None),
+                plugin_catalog: RefCell::new(PluginCatalog::new()),
+                plugin_scopes: RefCell::new(BTreeMap::new()),
             }),
         };
         PlatformServices::install(&application, runtime);
@@ -232,10 +237,64 @@ impl Application {
     }
 
     /// 装载应用插件并保存最近一次装载报告（供诊断/插件管理查询）。
+    /// 同时把本批内置插件描述符同步进统一 `PluginCatalog` 供运行时依赖解析。
     pub fn load_plugins(&self, plugins: &[&dyn Plugin]) -> PluginLoadReport {
         let report = load_plugins(self, plugins);
         *self.inner.plugin_report.borrow_mut() = Some(report.clone());
+        self.inner
+            .plugin_catalog
+            .borrow_mut()
+            .update_builtins(plugins.iter().map(|plugin| plugin.descriptor()));
         report
+    }
+
+    /// 当前内置插件目录快照（运行时解析时由 ExtensionHostService 合并运行时描述符）。
+    pub fn plugin_catalog(&self) -> PluginCatalog {
+        self.inner.plugin_catalog.borrow().clone()
+    }
+
+    /// 登记/更新一个内置插件描述符（供非 `Plugin` trait 的产品核心子系统声明稳定 id，
+    /// 例如产品语言包，使运行时插件可声明依赖它并做版本区间校验）。
+    pub fn register_builtin_plugin_descriptor(&self, descriptor: crate::plugin::PluginDescriptor) {
+        self.inner
+            .plugin_catalog
+            .borrow_mut()
+            .update_builtins([descriptor]);
+    }
+
+    /// 取某插件的生命周期作用域（装载成功后的内置插件/已登记运行时插件）。
+    pub fn plugin_scope(&self, plugin: PluginId) -> Option<PluginScope> {
+        self.inner.plugin_scopes.borrow().get(&plugin).cloned()
+    }
+
+    /// 移除并释放某插件作用域（按逆序清理其服务/设置/扩展贡献）；返回是否存在。
+    pub fn dispose_plugin_scope(&self, plugin: PluginId) -> bool {
+        let Some(scope) = self.inner.plugin_scopes.borrow_mut().remove(&plugin) else {
+            return false;
+        };
+        scope.dispose();
+        true
+    }
+
+    pub(crate) fn store_plugin_scope(&self, scope: PluginScope) {
+        let plugin = scope.plugin_id();
+        let previous = self
+            .inner
+            .plugin_scopes
+            .borrow_mut()
+            .insert(plugin, scope.clone());
+        self.inner.disposer.register(move || scope.dispose());
+        if let Some(previous) = previous {
+            previous.dispose();
+        }
+    }
+
+    pub(crate) fn extensions_handle(&self) -> &Rc<ExtensionRegistry> {
+        &self.inner.extensions
+    }
+
+    pub(crate) fn services_handle(&self) -> &Rc<ServiceContainer> {
+        &self.inner.services
     }
 
     /// 最近一次应用插件装载报告；尚未装载过插件时为 `None`。
@@ -389,7 +448,7 @@ struct ProjectInner {
     name: String,
     root: Option<PathBuf>,
     disposer: Rc<Disposer>,
-    services: ServiceContainer,
+    services: Rc<ServiceContainer>,
     bus: MessageBus,
     settings: SettingsStore,
     settings_service: SettingsService,
@@ -403,8 +462,9 @@ struct ProjectInner {
     build_service: BuildService,
     tasks: TaskService,
     task_group: TaskGroup,
-    extensions: ExtensionRegistry,
+    extensions: Rc<ExtensionRegistry>,
     plugin_report: RefCell<Option<PluginLoadReport>>,
+    plugin_scopes: RefCell<BTreeMap<PluginId, PluginScope>>,
 }
 
 impl Project {
@@ -534,6 +594,41 @@ impl Project {
     /// 最近一次本工程插件装载报告；尚未装载过时为 `None`。
     pub fn plugin_report(&self) -> Option<PluginLoadReport> {
         self.inner.plugin_report.borrow().clone()
+    }
+
+    /// 取本工程某插件的作用域。
+    pub fn plugin_scope(&self, plugin: PluginId) -> Option<PluginScope> {
+        self.inner.plugin_scopes.borrow().get(&plugin).cloned()
+    }
+
+    /// 移除并释放本工程某插件作用域。
+    pub fn dispose_plugin_scope(&self, plugin: PluginId) -> bool {
+        let Some(scope) = self.inner.plugin_scopes.borrow_mut().remove(&plugin) else {
+            return false;
+        };
+        scope.dispose();
+        true
+    }
+
+    pub(crate) fn store_plugin_scope(&self, scope: PluginScope) {
+        let plugin = scope.plugin_id();
+        let previous = self
+            .inner
+            .plugin_scopes
+            .borrow_mut()
+            .insert(plugin, scope.clone());
+        self.inner.disposer.register(move || scope.dispose());
+        if let Some(previous) = previous {
+            previous.dispose();
+        }
+    }
+
+    pub(crate) fn extensions_handle(&self) -> &Rc<ExtensionRegistry> {
+        &self.inner.extensions
+    }
+
+    pub(crate) fn services_handle(&self) -> &Rc<ServiceContainer> {
+        &self.inner.services
     }
 
     pub fn settings(&self) -> &SettingsStore {

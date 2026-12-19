@@ -8,8 +8,11 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 
 use crate::application::Application;
+use crate::contribution::{
+    ContributionBatch, ContributionKind, ContributionOwner, ContributionPipeline, ContributionSink,
+};
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
-use crate::plugin::PluginHost;
+use crate::plugin::{PluginHost, PluginId};
 
 /// 中性文件类型标识：不内置任何语言/生态枚举，由 `FileTypeRegistry` 与插件贡献决定。
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -213,9 +216,12 @@ impl FileTypeDescriptor {
 struct RegisteredFileType {
     descriptor: FileTypeDescriptor,
     seq: u64,
+    owner: Option<PluginId>,
+    /// 被 owner 覆盖前的槽位快照（按注册顺序压栈，owner 撤回时恢复）。
+    previous: Vec<(Option<PluginId>, FileTypeDescriptor, u64)>,
 }
 
-/// 文件类型注册表：内置类型 + 插件贡献；查询现算，支持注册覆盖。
+/// 文件类型注册表：内置类型 + 插件贡献；查询现算，支持注册覆盖与 owner 撤回。
 #[derive(Clone)]
 pub struct FileTypeRegistry {
     inner: Rc<RefCell<RegistryInner>>,
@@ -243,8 +249,9 @@ impl FileTypeRegistry {
         }
     }
 
-    /// 注册/覆盖一条文件类型描述；同 id 原地替换（保留槽位顺序，按新注册序参与同级竞争）。
-    pub fn register(&self, mut descriptor: FileTypeDescriptor) -> Result<(), FileTypeError> {
+    fn normalize_descriptor(
+        mut descriptor: FileTypeDescriptor,
+    ) -> Result<FileTypeDescriptor, FileTypeError> {
         descriptor.id = descriptor.id.trim().to_owned();
         if descriptor.id.is_empty() {
             return Err(FileTypeError::InvalidDescriptor(
@@ -257,6 +264,12 @@ impl FileTypeRegistry {
             ));
         }
         descriptor.name = descriptor.name.trim().to_owned();
+        Ok(descriptor)
+    }
+
+    /// 注册/覆盖一条无 owner 的文件类型描述；同 id 原地替换（保留槽位顺序）。
+    pub fn register(&self, descriptor: FileTypeDescriptor) -> Result<(), FileTypeError> {
+        let descriptor = Self::normalize_descriptor(descriptor)?;
         let mut inner = self.inner.borrow_mut();
         let seq = inner.next_seq;
         inner.next_seq += 1;
@@ -265,11 +278,105 @@ impl FileTypeRegistry {
             .iter_mut()
             .find(|entry| entry.descriptor.id == descriptor.id)
         {
-            *slot = RegisteredFileType { descriptor, seq };
+            slot.descriptor = descriptor;
+            slot.seq = seq;
+            slot.owner = None;
+            slot.previous.clear();
         } else {
-            inner.entries.push(RegisteredFileType { descriptor, seq });
+            inner.entries.push(RegisteredFileType {
+                descriptor,
+                seq,
+                owner: None,
+                previous: Vec::new(),
+            });
         }
         Ok(())
+    }
+
+    /// 注册/覆盖一条带 owner 的描述符；保留被覆盖槽位，按 owner 撤回时自动恢复。
+    pub fn register_owned(
+        &self,
+        owner: PluginId,
+        descriptor: FileTypeDescriptor,
+    ) -> Result<(), FileTypeError> {
+        let descriptor = Self::normalize_descriptor(descriptor)?;
+        let mut inner = self.inner.borrow_mut();
+        let seq = inner.next_seq;
+        inner.next_seq += 1;
+        if let Some(slot) = inner
+            .entries
+            .iter_mut()
+            .find(|entry| entry.descriptor.id == descriptor.id)
+        {
+            if slot.owner == Some(owner) {
+                slot.descriptor = descriptor;
+                slot.seq = seq;
+            } else {
+                slot.previous
+                    .push((slot.owner, slot.descriptor.clone(), slot.seq));
+                slot.descriptor = descriptor;
+                slot.owner = Some(owner);
+                slot.seq = seq;
+            }
+        } else {
+            inner.entries.push(RegisteredFileType {
+                descriptor,
+                seq,
+                owner: Some(owner),
+                previous: Vec::new(),
+            });
+        }
+        Ok(())
+    }
+
+    /// 移除指定 id 的当前槽位，返回被移除的描述符。
+    pub fn unregister(&self, id: &str) -> Option<FileTypeDescriptor> {
+        let mut inner = self.inner.borrow_mut();
+        let index = inner
+            .entries
+            .iter()
+            .position(|entry| entry.descriptor.id == id)?;
+        Some(inner.entries.remove(index).descriptor)
+    }
+
+    /// 按 owner 撤回该插件当前生效的全部描述符并恢复被覆盖的先前槽位，返回撤回条目数。
+    /// 即使该 owner 的条目正被另一插件覆盖（藏在覆盖栈中）也一并移除，避免后续恢复幽灵条目。
+    pub fn unregister_owner(&self, owner: PluginId) -> usize {
+        let mut inner = self.inner.borrow_mut();
+        let mut removed = 0usize;
+        let mut index = 0usize;
+        while index < inner.entries.len() {
+            let entry = &mut inner.entries[index];
+            let before = entry.previous.len();
+            entry
+                .previous
+                .retain(|(previous_owner, _, _)| *previous_owner != Some(owner));
+            removed += before - entry.previous.len();
+            if entry.owner == Some(owner) {
+                removed += 1;
+                if let Some((previous_owner, previous_descriptor, previous_seq)) =
+                    entry.previous.pop()
+                {
+                    entry.owner = previous_owner;
+                    entry.descriptor = previous_descriptor;
+                    entry.seq = previous_seq;
+                } else {
+                    inner.entries.remove(index);
+                    continue;
+                }
+            }
+            index += 1;
+        }
+        removed
+    }
+
+    pub fn owner_of(&self, id: &str) -> Option<PluginId> {
+        self.inner
+            .borrow()
+            .entries
+            .iter()
+            .find(|entry| entry.descriptor.id == id)
+            .and_then(|entry| entry.owner)
     }
 
     pub fn descriptors(&self) -> Vec<FileTypeDescriptor> {
@@ -354,15 +461,82 @@ pub fn contribute(host: &mut PluginHost<'_>, descriptor: FileTypeDescriptor) {
     host.register_extension(&FILE_TYPE_EP, order, descriptor);
 }
 
-pub fn apply_contributions(registry: &FileTypeRegistry, application: &Application) -> Vec<String> {
-    let mut failures = Vec::new();
-    for entry in application.extensions().items(&FILE_TYPE_EP) {
-        let descriptor = (*entry.value).clone();
-        if let Err(error) = registry.register(descriptor) {
-            failures.push(format!("插件 {} 贡献文件类型失败: {error}", entry.plugin));
-        }
+struct FileTypeSink;
+
+impl ContributionSink for FileTypeSink {
+    fn kind(&self) -> ContributionKind {
+        ContributionKind::FileType
     }
-    failures
+
+    fn validate(
+        &self,
+        _application: &Application,
+        _owner: &ContributionOwner,
+        batch: &ContributionBatch,
+    ) -> Result<(), String> {
+        let mut ids = std::collections::BTreeSet::new();
+        for descriptor in &batch.file_types {
+            FileTypeRegistry::normalize_descriptor(descriptor.clone())
+                .map_err(|error| error.to_string())?;
+            if !ids.insert(descriptor.id.trim()) {
+                return Err(format!("文件类型 id 重复: {}", descriptor.id.trim()));
+            }
+        }
+        Ok(())
+    }
+
+    fn apply(
+        &self,
+        application: &Application,
+        owner: &ContributionOwner,
+        batch: &ContributionBatch,
+    ) -> Result<(), String> {
+        let registry = application
+            .services()
+            .get::<FileTypeRegistry>()
+            .ok_or_else(|| "FileTypeRegistry 服务未装配".to_string())?;
+        for descriptor in &batch.file_types {
+            registry
+                .register_owned(owner.plugin, descriptor.clone())
+                .map_err(|error| error.to_string())?;
+            let already_declared =
+                application
+                    .extensions()
+                    .items(&FILE_TYPE_EP)
+                    .iter()
+                    .any(|entry| {
+                        entry.plugin == owner.plugin && entry.value.id == descriptor.id.trim()
+                    });
+            if application.extensions().is_declared(FILE_TYPE_EP.id()) && !already_declared {
+                application
+                    .extensions()
+                    .register(
+                        &FILE_TYPE_EP,
+                        owner.plugin,
+                        descriptor.priority,
+                        descriptor.clone(),
+                    )
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    fn rollback(&self, application: &Application, owner: &ContributionOwner) -> usize {
+        let registry_removed = application
+            .services()
+            .get::<FileTypeRegistry>()
+            .map(|registry| registry.unregister_owner(owner.plugin))
+            .unwrap_or(0);
+        let extension_removed = application
+            .extensions()
+            .remove_plugin_from(&FILE_TYPE_EP, owner.plugin);
+        registry_removed + extension_removed
+    }
+}
+
+pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
+    pipeline.register_sink(std::rc::Rc::new(FileTypeSink));
 }
 
 /// 支持 `*`（任意串）与 `?`（单字符）的通配符匹配，忽略 ASCII 大小写。
@@ -512,14 +686,18 @@ mod tests {
         declare_extensions(&app).expect("声明");
         let report = app.load_plugins(&[&ZigPlugin]);
         assert!(report.failures.is_empty(), "{:?}", report.failures);
-        let registry = FileTypeRegistry::new();
-        let failures = apply_contributions(&registry, &app);
+        let failures = crate::contribution::materialize_extension_points(&app);
         assert!(failures.is_empty(), "{failures:?}");
+        let registry = app
+            .services()
+            .get::<FileTypeRegistry>()
+            .expect("FileTypeRegistry");
         assert_eq!(registry.classify(Path::new("src/main.zig")).as_str(), "zig");
         assert_eq!(
             registry.file_type(Path::new("src/main.zig")),
             FileType::new("zig")
         );
+        assert_eq!(registry.owner_of("zig"), Some(PluginId("zig")));
     }
 
     #[test]

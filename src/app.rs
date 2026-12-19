@@ -449,8 +449,9 @@ fn bootstrap_for(
     for failure in keyide_platform::notifications::apply_contributions(&application) {
         crate::debug_log::error(format!("通知贡献装载失败: {failure}"));
     }
-    apply_file_type_contributions(&application);
-    apply_language_contributions(&application);
+    for failure in keyide_platform::contribution::materialize_extension_points(&application) {
+        crate::debug_log::error(format!("声明式贡献投影失败: {failure}"));
+    }
     for failure in action::keymap::install_application_keymap(&application) {
         crate::debug_log::error(format!("键位方案装载失败: {failure}"));
     }
@@ -598,42 +599,6 @@ fn declare_core_extensions(application: &Application) {
     }
 }
 
-/// 把插件经 `FILE_TYPE_EP` 贡献的文件类型描述符灌进 Application 的 `FileTypeRegistry`。
-fn apply_file_type_contributions(application: &Application) {
-    let Some(registry) = application
-        .services()
-        .get::<keyide_platform::file_types::FileTypeRegistry>()
-    else {
-        crate::debug_log::error("FileTypeRegistry 服务缺失");
-        return;
-    };
-    for failure in keyide_platform::file_types::apply_contributions(&registry, application) {
-        crate::debug_log::error(failure.to_string());
-    }
-}
-
-/// 把插件经 `LANGUAGE_EP` 贡献的语言描述符灌进 Application 的 `LanguageRegistry`。
-fn apply_language_contributions(application: &Application) {
-    let Some(registry) = application
-        .services()
-        .get::<keyide_platform::language::LanguageRegistry>()
-    else {
-        crate::debug_log::error("LanguageRegistry 服务缺失");
-        return;
-    };
-    for entry in application
-        .extensions()
-        .items(&keyide_platform::language::LANGUAGE_EP)
-    {
-        if let Err(error) = registry.register((*entry.value).clone()) {
-            crate::debug_log::error_with_fields(
-                "语言配置贡献失败",
-                [("plugin", entry.plugin.0), ("error", &error.to_string())],
-            );
-        }
-    }
-}
-
 /// 产品诊断包：在平台诊断状态上补充真实停靠布局摘要（供导出/测试/诊断动作使用）。
 #[allow(dead_code)]
 pub(crate) fn diagnostic_bundle(
@@ -655,7 +620,7 @@ pub(crate) fn diagnostic_bundle(
     let runtime_plugins = state
         .application
         .extension_hosts()
-        .diagnostic_snapshot(&disabled_runtime_plugins);
+        .diagnostic_snapshot_with_application(&state.application, &disabled_runtime_plugins);
     let layout = serde_json::to_value(layout_entries)
         .unwrap_or_else(|_| serde_json::Value::Array(Vec::new()));
     Some(
