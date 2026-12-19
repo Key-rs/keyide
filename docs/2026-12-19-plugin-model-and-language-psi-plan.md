@@ -1,7 +1,7 @@
 # keyide 插件模型与语言 PSI 平台计划
 
 日期：2026-12-19
-状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff`、PSI-1 `0e54b83` 已完成；M2 边界目标达成；下一步 PSI-2 Stub 索引/引用解析与 LSP 路由）
+状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff`、PSI-1 `0e54b83`、PSI-2 `74b59e1` 已完成；M2/M3 边界目标达成；下一步 PSI-3 LSP 统一增强路由与诊断合并/PSI-4 文件视图注入）
 前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
 参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
 
@@ -140,8 +140,9 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 | 4 | PLG-3 | 产品静态插件与组合根 | CMake/Git/terminal/language-pack/主题等静态模块边界；产品 profile 组合；C 边界收口 | PLG-1，可与 PLG-2 并行 |
 | 5 | PSI-1 | PSI 核心与文档视图 | 中性 PSI 树/解析 Provider/PsiService/版本缓存；首个 Rust/C/C++ PSI provider + 大纲/索引真实消费者 | PLG-0，建议 PLG-1 后 |
 | 6 | PSI-2 | 符号、作用域、引用与 Stub 索引 | 符号/引用/解析契约、本地符号索引与 stub 投影、定义/引用/重命名回退 | PSI-1 |
-| 7 | PSI-3 | 文件视图与多语言注入 | FileViewProvider 多语言片段、注入区域映射与聚合消费者 | PSI-2 |
-| 8 | PSI-4 | PSI 编辑、重构与检查框架 | PSI 编辑/重命名/检查/快速修复扩展点与 LSP 协作路由 | PSI-2（可选推进） |
+| 7 | PSI-3 | LSP 统一增强路由与诊断合并 | LSP 优先/失败回退 PSI 能力路由、来源标记、诊断去重合并 | PSI-2 |
+| 8 | PSI-4 | 文件视图与多语言注入 | FileViewProvider 多语言片段、注入区域映射与聚合消费者 | PSI-2/PSI-3 |
+| 9 | PSI-5 | PSI 编辑、重构与检查框架 | PSI 编辑/重命名/检查/快速修复扩展点与按需规则（可选推进） | PSI-2 |
 
 里程碑：M1 = PLG-0 + PLG-1；M2 = PLG-2 + PLG-3（此时语言中立化 B/C 边界完成）；M3 = PSI-1 + PSI-2；M4 = PSI-3/PSI-4 按实际语言需求推进。
 
@@ -351,7 +352,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - **真实消费者接入与回退**：`EditorSession` 持有 `Project::psi()` 句柄，后台语法解析优先调用 `PsiService::parse` 并消费其 `syntax` 兼容快照，PSI 不支持/失败/无桥时回退旧 `SyntaxRegistry.parse`；`ProjectServicesBuilder` 将 `PsiService` 注入 `IndexService::with_psi`，全量/增量/单文件索引优先消费 `PsiDocument.file.symbols`（`parse_uncached` 不污染文档缓存），缺 provider 或无符号时回退 `SyntaxRegistry`；`dock/structure.rs` 通过 `EditorTab::syntax_snapshot` 消费同一桥接快照，默认高亮/折叠/Structure 行为不变。
 - **测试与验证**：平台新增 4 条 PSI 契约测试（provider owner 覆盖/恢复/空语言拒绝、Service 缓存/版本/revision 失效/LRU/取消/撤回清理/元素视图、PsiSink 校验与回滚）和 1 条架构测试（`language/psi` 不得依赖 tree_sitter/lsp_types/gpui）；产品新增 3 条 Tree-sitter provider 测试（Rust arena/符号/SyntaxSnapshot、C/C++ 与错误恢复、Unicode 边界与取消）与 1 条 `language_pack` 集成测试（Project PsiService、SyntaxSnapshot 桥、IndexService 符号索引）；更新语言包贡献/撤回断言 PSI provider 清理。门禁全绿：根包 420 passed、平台 379 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **802 passed**（5 ignored）；下一棒 PSI-2（Stub 索引、符号/作用域/引用解析与本地回退）。
 
-### PSI-2：Stub 索引、符号/作用域/引用解析与本地回退（已按调研修订）
+### PSI-2：Stub 索引、符号/作用域/引用解析与本地回退（已完成）
 
 **目标**：从“节点树”升级到“可导航/可引用的语义模型”，为无 LSP 场景提供本地定义/引用/重命名回退，并为工作区符号索引提供轻量 stub。
 
@@ -379,6 +380,15 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - 全量门禁全绿。
 
 **修订要点**：以 IntelliJ `PsiReference`/`PsiPolyVariantReference`/`ResolveResult`/`PsiScopeProcessor`/`StubTree`/`StubIndex` 为蓝本；`PsiStubTree` 只存外部可见声明，`LightStubBuilder` 对非打开文件直接 tree-sitter + `tags.scm` 生成 stub（不建完整 PSI）；`PsiStubIndex` 按 `(language, kind, name)` 索引并支持 unsaved overlay；`PsiResolveService` 合并局部作用域（Helix/nvim-treesitter `locals.scm` 捕获）与 stub 跨文件符号，解析失败/多候选/soft 如实表达；引用搜索先查 stub 候选文件再解析，重命名产出 `PsiFileEdit` 校验 Document version 后经 `DocumentService` 原子应用。缓存依赖 `PsiStamps`（文件版本/provider revision/index generation）。
+
+**实施记录（2026-12-19，提交 `74b59e1`）**：
+
+- **平台语义 DTO 与窄能力 trait**：`types.rs` 扩展 `PsiScope`/`PsiLocalDefinition`/`PsiLocalReference`/`PsiTarget`/`PsiResolveResult`/`PsiReferenceMatch`/`PsiTextEdit`/`PsiRenamePlan`，`PsiFile` 增作用域/局部定义/局部引用 side table；`provider.rs` 新增 `PsiSymbolProvider`/`PsiResolveProvider`/`PsiReferenceProvider`/`PsiRenameProvider`/`PsiStubProvider` 窄能力 trait（`PsiLanguageProvider` 组合 supertrait，默认实现保留语言中立解析）与 `PsiSemanticRequest`。
+- **Stub 索引与版本戳**：新增 `language/psi/stub.rs`（`PsiStub`/`PsiStubTree`/`PsiStubRef`/`PsiStubIndex`/`PsiStamps`/`PsiStampSnapshot`）：索引按名字→候选文件路由、支持语言过滤/查询/上限、替换/删除/清空与 generation；`PsiStubTree::from_psi_file` 由符号 side table 兜底派生并推导容器/限定名；`PsiService` 增 stub index/stamps/known_files/overlay、`with_file_reader`、`source_text`（overlay 优先）、`build_stub_tree`（优先 provider 轻量 `stub_tree`，否则回退解析 PSI）、`refresh_stubs_from_text`、`lookup_stubs`/`search_stubs`（剔除 provider revision 变化/撤回的陈旧条目）、`remove_file`，`parse` 记录 overlay 与 Stub 索引，`clear` 同步清理。
+- **本地解析/引用/重命名**：`PsiService::{definition_at,references_at,prepare_rename_at,rename_at}` 合并局部作用域链遮蔽（同作用域最近声明、沿 parent 回溯）与 StubIndex/当前文件符号全局回退；返回 `PsiResolveResult` 的 soft/多候选 poly variant；全局引用/重命名扫描已知同语言文件（可按 overlay 读未保存文本）并跳过局部绑定与其他声明，输出字节范围 `PsiRenamePlan`（`is_local_only` 标记局部重命名）；取消令牌与 provider 不支持/解析失败均返回错误或软结果不 panic。
+- **产品 provider 与查询移植**：`src/language/psi.rs` 新增 Rust/C/C++ locals 查询（`src/language/psi/queries/{rust,c,cpp}.locals.scm`，源自 nvim-treesitter，Apache-2.0 SPDX/来源声明并登记于 `THIRD_PARTY_NOTICES.md`）提取作用域/局部定义/引用；实现 `PsiStubProvider::stub_tree`：直接 tree-sitter 解析 + tags 查询（`outline_from_tree`）构建 stub 树而不建 PSI arena；`validate_new_name` 校验 Rust/C/C++ 标识符；单次解析仍同时产出 `PsiFile` 与 `SyntaxSnapshot` 兼容桥。
+- **真实消费者接线**：`IndexService::index_symbols` 改消费 `PsiService::refresh_stubs_from_text`（LightStubBuilder 真实入口；provider 缺省/空结果回退 `SyntaxRegistry` 大纲），文件移除同步 `PsiService::remove_file`；`language/providers.rs` 新增 `PsiDefinitionProvider` 与 `FallbackDefinitionProvider`：LSP 声明 definition 能力时优先，LSP 失败/返回空时回退 PSI，`EditorSession::open_file` 在无 LSP 时直接安装 PSI 定义 provider，`rebind_language_service` 保持回退；`EditorSession` 文档高亮（`Ctrl+Shift+F7`）无 LSP/未声明能力时回退 PSI `references_at`，`Shift+F6` 重命名无 LSP/不支持时回退 PSI `prepare_rename_at`/`rename_at` 并转成 `WorkspaceEdit` 经既有 `apply_workspace_edit` 跨文件写回；Structure 大纲与语言包撤回/重装行为不回退。
+- **测试与验证**：平台新增 4 条 PSI-2 契约测试（StubIndex 路由/语言/搜索/generation/清理；LightStubBuilder 不触发完整 parse；局部作用域遮蔽/引用/重命名/非法名/取消/软失败；跨文件 Stub 解析/引用/重命名/poly variant/局部遮蔽跳过/overlay/单文件移除），并在既有缓存/revision 测试补充 Stub 版本失效断言；产品新增 2 条 provider 测试（Rust locals/作用域/stub_tree、C/C++ locals 捕获）、1 条 `language_pack` 集成（IndexService 增量构建填充 Stub 索引 + Rust/C 无 LSP 跨文件定义/局部解析/引用/重命名）、1 条 providers 路由测试（LSP 优先/失败/空结果回退 PSI + 纯 PSI provider）与 2 条 `EditorSession` 集成（无 LSP PSI 跨文件重命名/定义 provider 安装、无 LSP PSI 用法高亮）。门禁全绿：根包 426 passed、平台 383 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **812 passed**（5 ignored）；下一棒 PSI-3（LSP 统一增强路由与诊断合并）与 PSI-4（文件视图/多语言注入）。
 
 ### PSI-3：LSP 统一增强路由与诊断合并
 
@@ -443,7 +453,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
   - `cargo clippy --all-targets -- -D warnings`
   - `cargo check`
   - `cargo test`
-- 记录各切片后的测试计数（当前基线：根包 420 passed、平台 379 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = 802 passed）。
+- 记录各切片后的测试计数（当前基线：根包 426 passed、平台 383 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = 812 passed（5 ignored））。
 
 ### 5.2 架构边界检查
 
