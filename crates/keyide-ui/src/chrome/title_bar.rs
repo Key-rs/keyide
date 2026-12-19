@@ -31,6 +31,70 @@ pub enum TitleBarMode {
     Home,
 }
 
+/// 标题栏工具按钮/组合框的统一状态矩阵（IDEA-SHELL-01）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TitleBarControlState {
+    Default,
+    Hover,
+    Active,
+    Focus,
+    Disabled,
+}
+
+/// 状态解析结果：背景/前景/焦点描边/不透明度与可交互语义（全部取标题栏令牌）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TitleBarControlStyle {
+    pub background: Option<Hsla>,
+    pub foreground: Hsla,
+    pub border: Option<Hsla>,
+    pub opacity: f32,
+    pub interactive: bool,
+}
+
+/// 把标题栏控件状态映射到标题栏令牌；不硬编码颜色。
+pub fn control_state_style(
+    bar: &crate::design::TitleBar,
+    state: TitleBarControlState,
+) -> TitleBarControlStyle {
+    match state {
+        TitleBarControlState::Default => TitleBarControlStyle {
+            background: None,
+            foreground: bar.icon,
+            border: None,
+            opacity: 1.0,
+            interactive: true,
+        },
+        TitleBarControlState::Hover => TitleBarControlStyle {
+            background: Some(bar.hover),
+            foreground: bar.icon,
+            border: None,
+            opacity: 1.0,
+            interactive: true,
+        },
+        TitleBarControlState::Active => TitleBarControlStyle {
+            background: Some(bar.pressed),
+            foreground: bar.foreground,
+            border: Some(bar.pressed),
+            opacity: 1.0,
+            interactive: true,
+        },
+        TitleBarControlState::Focus => TitleBarControlStyle {
+            background: None,
+            foreground: bar.foreground,
+            border: Some(bar.foreground),
+            opacity: 1.0,
+            interactive: true,
+        },
+        TitleBarControlState::Disabled => TitleBarControlStyle {
+            background: None,
+            foreground: bar.icon,
+            border: None,
+            opacity: 0.4,
+            interactive: false,
+        },
+    }
+}
+
 /// 标题栏需要的工程事实。当前没有工程模型，调用方按真值截图给占位常量
 /// （`keyide` / `main` / `dev` / `Run keyide`）；接真实数据源时只换这里。
 #[derive(Clone, Copy, Debug)]

@@ -1,7 +1,7 @@
 //! 通用内置动作类型（F-4）：动作结构体/命名空间从产品代码抽离到通用层，
 //! 产品包、插件与通用动作目录共享同一组动作 id 类型。
 
-use gpui_kit::Action;
+use gpui_kit::{Action, SharedString};
 use keyide_platform::commands::CommandPlace as Place;
 
 use crate::panels::PanelName;
@@ -98,6 +98,11 @@ pub struct GotoAction;
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = chrome, no_json)]
 pub struct ToggleMainMenu;
+
+/// 标题栏尚未接入下拉/功能的控件占位动作：由宿主显示 IDEA 风格占位说明（不静默吞点击）。
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = chrome, no_json)]
+pub struct TitleBarPlaceholderAction(pub SharedString);
 
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = dock, no_json)]

@@ -3,7 +3,7 @@ use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, Window,
-    px, size,
+    div, px, size,
 };
 
 struct Harness {
@@ -137,4 +137,179 @@ fn running_state_swaps_the_run_button_for_rerun_and_stop(cx: &mut TestAppContext
         assert!(stop.origin.x > run.origin.x);
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn hamburger_controls_cover_all_visible_widgets_with_expected_geometry(cx: &mut TestAppContext) {
+    let handle = open(TitleBarMode::Hamburger, cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let root = window.find("keyide-title-bar").bounds();
+        for id in [
+            "titlebar-menu",
+            "titlebar-project",
+            "titlebar-branch",
+            "titlebar-profile",
+            "titlebar-run-config",
+            "titlebar-build",
+            "titlebar-run",
+            "titlebar-debug",
+            "titlebar-more",
+            "titlebar-new-chat",
+            "titlebar-new-chat-menu",
+            "titlebar-search",
+            "titlebar-settings",
+        ] {
+            let bounds = window.find(id).bounds();
+            assert!(f32::from(bounds.size.width) > 0.0, "{id} 宽度必须为正");
+            assert!(f32::from(bounds.size.height) > 0.0, "{id} 高度必须为正");
+            assert!(
+                bounds.origin.x >= root.origin.x && bounds.right() <= root.right(),
+                "{id} 必须位于标题栏内"
+            );
+        }
+        let menu = window.find("titlebar-menu").bounds();
+        let project = window.find("titlebar-project").bounds();
+        let search = window.find("titlebar-search").bounds();
+        let settings = window.find("titlebar-settings").bounds();
+        assert!(menu.right() <= project.origin.x, "汉堡在工程控件左侧");
+        assert!(project.right() <= search.origin.x, "工程控件在右簇左侧");
+        assert!(search.right() <= settings.origin.x, "搜索在设置左侧");
+        assert_eq!(f32::from(menu.size.width), 30.);
+        assert_eq!(f32::from(menu.size.height), 30.);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn title_bar_control_state_matrix_uses_title_bar_tokens(cx: &mut TestAppContext) {
+    use keyide_ui::chrome::title_bar::{
+        TitleBarControlState, TitleBarControlStyle, control_state_style,
+    };
+
+    cx.update(crate::app::init);
+    cx.read(|cx| {
+        let bar = crate::theme::title_bar(cx);
+        let default = control_state_style(bar, TitleBarControlState::Default);
+        assert_eq!(default.background, None);
+        assert_eq!(default.foreground, bar.icon);
+        assert!(default.interactive);
+        let hover = control_state_style(bar, TitleBarControlState::Hover);
+        assert_eq!(hover.background, Some(bar.hover));
+        let active = control_state_style(bar, TitleBarControlState::Active);
+        assert_eq!(active.background, Some(bar.pressed));
+        let focus = control_state_style(bar, TitleBarControlState::Focus);
+        assert_eq!(focus.border, Some(bar.foreground));
+        let disabled = control_state_style(bar, TitleBarControlState::Disabled);
+        assert!(!disabled.interactive);
+        assert!(disabled.opacity < default.opacity);
+        assert_eq!(
+            disabled,
+            TitleBarControlStyle {
+                background: None,
+                foreground: bar.icon,
+                border: None,
+                opacity: 0.4,
+                interactive: false,
+            }
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut TestAppContext) {
+    use gpui_kit::{FocusHandle, InteractiveElement as _, ParentElement as _, Styled as _};
+    use keyide_ui::actions::builtin::{
+        BuildProjectAction, GotoAction, OpenToolwindowMenu, TitleBarPlaceholderAction,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct LogHarness {
+        menu: Entity<AppMenuBar>,
+        focus: FocusHandle,
+        log: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl LogHarness {
+        fn log(&mut self, entry: impl Into<String>, cx: &mut Context<Self>) {
+            self.log.borrow_mut().push(entry.into());
+            cx.notify();
+        }
+    }
+
+    impl Render for LogHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|this, _: &BuildProjectAction, _, cx| {
+                    this.log("build", cx);
+                }))
+                .on_action(cx.listener(|this, _: &GotoAction, _, cx| {
+                    this.log("search", cx);
+                }))
+                .on_action(cx.listener(|this, _: &OpenToolwindowMenu, _, cx| {
+                    this.log("more", cx);
+                }))
+                .on_action(
+                    cx.listener(|this, action: &TitleBarPlaceholderAction, _, cx| {
+                        this.log(format!("placeholder:{}", action.0), cx);
+                    }),
+                )
+                .child(title_bar(
+                    Some(TitleBarProject {
+                        name: "keyide",
+                        branch: "main",
+                        profile: "dev",
+                        run_configuration: "Run keyide",
+                    }),
+                    TitleBarMode::Hamburger,
+                    self.menu.clone(),
+                    None,
+                    false,
+                    false,
+                    cx,
+                ))
+        }
+    }
+
+    cx.update(crate::app::init);
+    let menu = cx.update(crate::action::carrier::install_bar);
+    let focus = cx.update(|cx| cx.focus_handle());
+    let focus_for_harness = focus.clone();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let log_for_harness = log.clone();
+    let window: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(120.)), move |_, _| LogHarness {
+            menu,
+            focus: focus_for_harness,
+            log: log_for_harness,
+        })
+        .into();
+    cx.update_window(window, |_, window, cx| {
+        focus.focus(window, cx);
+        window.render_frame(cx);
+        window.click("titlebar-build", cx);
+        window.click("titlebar-search", cx);
+        window.click("titlebar-more", cx);
+        window.click("titlebar-new-chat", cx);
+        window.click("titlebar-project", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let entries = log.borrow().clone();
+    assert!(entries.contains(&"build".to_string()), "{entries:?}");
+    assert!(entries.contains(&"search".to_string()), "{entries:?}");
+    assert!(entries.contains(&"more".to_string()), "{entries:?}");
+    assert!(
+        entries.iter().any(|entry| entry == "placeholder:新建会话"),
+        "{entries:?}"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry == "placeholder:工程选择器"),
+        "{entries:?}"
+    );
 }

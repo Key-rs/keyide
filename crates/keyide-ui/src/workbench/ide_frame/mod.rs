@@ -31,8 +31,8 @@ use crate::actions::builtin::{
     HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction, OpenToolwindowMenu,
     RebuildProjectAction, RenameSymbolAction, ResetToolWindowLayoutAction, RunActiveConfigAction,
     RunTestsAction, SaveAllAction, ShowLocalHistoryAction, ShowParameterInfoAction,
-    ShowSettingsAction, StopActiveRunAction, ToggleLineBreakpointAction, ToggleMainMenu,
-    ToggleSettingsEntryMenuAction,
+    ShowSettingsAction, StopActiveRunAction, TitleBarPlaceholderAction, ToggleLineBreakpointAction,
+    ToggleMainMenu, ToggleSettingsEntryMenuAction,
 };
 use crate::actions::carrier;
 use crate::actions::expanded_menu::ExpandedMenu;
@@ -734,6 +734,20 @@ impl Workspace {
             .update(cx, |menu, cx| menu.toggle(window, cx));
     }
 
+    pub fn on_titlebar_placeholder(
+        &mut self,
+        action: &TitleBarPlaceholderAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = crate::notifications::info(
+            window,
+            cx,
+            keyide_platform::notifications::GENERAL_GROUP,
+            format!("{}尚未接入（占位）", action.0),
+        );
+    }
+
     pub fn on_invoke_plugin_action(
         &mut self,
         action: &InvokePluginAction,
@@ -985,6 +999,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_show_diff))
             .on_action(cx.listener(Self::on_show_local_history))
             .on_action(cx.listener(Self::on_toggle_main_menu))
+            .on_action(cx.listener(Self::on_titlebar_placeholder))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
             .on_drag_move::<dnd::ToolWindowDrag>(move |event, _, cx| {
                 dnd::clear_stale_feedback(cx, event.event.position);

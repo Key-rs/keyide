@@ -16,8 +16,10 @@ use gpui_kit::{
 
 use super::ToggleMainMenu;
 use crate::actions::builtin::{
-    DebugActiveAction, RunActiveConfigAction, StopActiveRunAction, ToggleSettingsEntryMenuAction,
+    BuildProjectAction, DebugActiveAction, GotoAction, OpenToolwindowMenu, RunActiveConfigAction,
+    StopActiveRunAction, TitleBarPlaceholderAction, ToggleSettingsEntryMenuAction,
 };
+use crate::panels::PanelName;
 
 /// 单色 SVG 一律经 `Icon::data` 走 alpha 掩模再按令牌染色：GPUI 的 `Icon` 只保留形状，
 /// 烘焙色（`#CED0D6` / `#57965C`）不直接上屏。多色产品 logo 另走 `logo()` 的 `img` 路径。
@@ -25,32 +27,16 @@ fn icon(data: &[u8], size: Pixels, color: Hsla) -> Icon {
     Icon::default().data(data).size(size).text_color(color)
 }
 
-/// 标题栏按钮的公共骨架：30 高、圆角 8、hover/pressed 半透明底；按下先吃掉事件，
-/// 否则 kit `TitleBar` 的拖动处理会把点击变成移动窗口。
-fn pressable(id: impl Into<ElementId>, bar: &TitleBar) -> Stateful<Div> {
+fn combo(
+    id: &'static str,
+    bar: &TitleBar,
+    placeholder: &'static str,
+) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
     let hover = bar.hover;
     let pressed = bar.pressed;
     div()
         .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .h(bar.button_size)
-        .rounded(bar.button_radius)
-        .hover(|style| style.bg(hover))
-        .active(|style| style.bg(pressed))
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-        })
-}
-
-fn combo(id: &'static str, bar: &TitleBar) -> Stateful<Div> {
-    let hover = bar.hover;
-    let pressed = bar.pressed;
-    div()
-        .id(id)
+        .test_support()
         .flex()
         .flex_none()
         .items_center()
@@ -60,9 +46,10 @@ fn combo(id: &'static str, bar: &TitleBar) -> Stateful<Div> {
         .rounded(bar.button_radius)
         .hover(|style| style.bg(hover))
         .active(|style| style.bg(pressed))
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
+            window.dispatch_action(Box::new(TitleBarPlaceholderAction(placeholder.into())), cx);
         })
 }
 
@@ -172,7 +159,7 @@ pub(super) fn project_combo(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    combo("titlebar-project", bar)
+    combo("titlebar-project", bar, "工程选择器")
         .child(avatar(bar, name))
         .child(div().ml(bar.combo_icon_gap).child(label(name, bar)))
         .child(
@@ -188,7 +175,7 @@ pub(super) fn branch_combo(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    combo("titlebar-branch", bar)
+    combo("titlebar-branch", bar, "分支选择器")
         .child(icon(
             &current_icon(cx, content.icons.branch),
             bar.icon_small,
@@ -208,8 +195,7 @@ pub(super) fn home_combo(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    combo("titlebar-home", bar)
-        .test_support()
+    combo("titlebar-home", bar, "主页菜单")
         .aria_label(title.to_string())
         .child(icon(
             &current_icon(cx, content.icons.home),
@@ -230,7 +216,7 @@ pub(super) fn profile_combo(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    combo("titlebar-profile", bar)
+    combo("titlebar-profile", bar, "配置选择器")
         .child(label(profile, bar))
         .child(
             div()
@@ -245,7 +231,7 @@ pub(super) fn run_config_combo(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    combo("titlebar-run-config", bar)
+    combo("titlebar-run-config", bar, "运行配置选择器")
         .child(icon(
             &current_icon(cx, content.icons.run_configuration),
             bar.icon_small,
@@ -264,7 +250,7 @@ pub(super) fn search_button(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    pressable("titlebar-search", bar)
+    pressable_action("titlebar-search", bar, GotoAction)
         .w(bar.button_size)
         .child(icon(
             &current_icon(cx, content.icons.search),
@@ -318,7 +304,7 @@ pub(super) fn build_button(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    pressable("titlebar-build", bar)
+    pressable_action("titlebar-build", bar, BuildProjectAction)
         .w(bar.button_size)
         .child(icon(
             &current_icon(cx, content.icons.build),
@@ -421,30 +407,40 @@ pub(super) fn more_button(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    pressable("titlebar-more", bar)
-        .w(bar.button_size)
-        .child(icon(
-            &current_icon(cx, content.icons.more),
-            bar.icon_small,
-            bar.icon,
-        ))
+    pressable_action(
+        "titlebar-more",
+        bar,
+        OpenToolwindowMenu(PanelName("project")),
+    )
+    .w(bar.button_size)
+    .child(icon(
+        &current_icon(cx, content.icons.more),
+        bar.icon_small,
+        bar.icon,
+    ))
 }
 
 /// 新建会话分裂按钮：左段 [图标 + 文字]｜1×20 竖线｜右段 [▾]。
-fn segment(id: &'static str, bar: &TitleBar) -> Stateful<Div> {
+fn segment(
+    id: &'static str,
+    bar: &TitleBar,
+    placeholder: &'static str,
+) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
     let hover = bar.hover;
     let pressed = bar.pressed;
     div()
         .id(id)
+        .test_support()
         .flex()
         .flex_none()
         .items_center()
         .h(bar.button_size)
         .hover(|style| style.bg(hover))
         .active(|style| style.bg(pressed))
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
+            window.dispatch_action(Box::new(TitleBarPlaceholderAction(placeholder.into())), cx);
         })
 }
 
@@ -460,7 +456,7 @@ pub(super) fn new_chat_button(
         .items_center()
         .h(bar.button_size)
         .child(
-            segment("titlebar-new-chat", bar)
+            segment("titlebar-new-chat", bar, "新建会话")
                 .pl(bar.combo_padding)
                 .pr(bar.newchat_divider_gap)
                 .rounded_tl(bar.button_radius)
@@ -480,7 +476,7 @@ pub(super) fn new_chat_button(
                 .bg(bar.separator),
         )
         .child(
-            segment("titlebar-new-chat-menu", bar)
+            segment("titlebar-new-chat-menu", bar, "新建会话选项")
                 .pl(bar.newchat_divider_gap)
                 .pr(bar.combo_padding)
                 .rounded_tr(bar.button_radius)
