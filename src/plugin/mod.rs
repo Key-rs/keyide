@@ -2,34 +2,13 @@
 //! 插件只贡献中性的 `ToolWindowDescriptor`（无 GPUI 类型）。本模块把平台扩展点投影成
 //! 产品内部 [`Registry`]，并按面板名补齐产品面板工厂（不认识具体插件）。
 
-use std::sync::Arc;
-
-use gpui_kit::component::dock::{BasePanelView, DockPlacement};
+use gpui_kit::component::dock::DockPlacement;
 use keyide_platform::Application;
 use keyide_platform::extensions::ExtensionError;
 pub use keyide_platform::tool_windows::{
     TOOL_WINDOW_EP, ToolWindowAnchor, ToolWindowDescriptor, ToolWindowExtensions,
 };
-
-/// 一块面板的身份。磁盘契约：存档里写的就是这个字符串，改名等于让已有布局找回不到面板
-/// （CONVENTIONS.md §5）。
-///
-/// `'static` 不是装饰：gpui-base 的 `Panel::panel_name(&self) -> &'static str` 要的是它。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PanelName(pub &'static str);
-
-/// 面板自己必须随身带着的静态事实。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PanelFacts {
-    pub name: PanelName,
-    pub title: &'static str,
-    pub hint: &'static str,
-    pub closable: bool,
-}
-
-/// 造一块面板的带外观句柄。`Arc` 是因为注册表要在 `register_panel` 的 `'static` 闭包里留住它。
-pub type PanelFactory =
-    Arc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App) -> Arc<dyn BasePanelView>>;
+pub use keyide_ui::panels::{PanelFactory, PanelFacts, PanelName};
 
 /// 产品侧投影出的工具窗口条目：平台描述 + 产品面板工厂 + 宿主记录的插件 id。
 #[derive(Clone)]

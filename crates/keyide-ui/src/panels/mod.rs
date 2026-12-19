@@ -4,6 +4,26 @@
 //! 产品专属面板（构建/提交/目标/差异等）与具体像素渲染继续由产品包提供。
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use gpui_kit::component::dock::BasePanelView;
+use gpui_kit::{App, Window};
+
+/// 一块面板的身份（UIF-7 阶段 3h 起由通用 UI 框架提供，供产品/插件面板共用）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PanelName(pub &'static str);
+
+/// 面板自己必须随身带着的静态事实。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PanelFacts {
+    pub name: PanelName,
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub closable: bool,
+}
+
+/// 造一块面板的带外观句柄。
+pub type PanelFactory = Arc<dyn Fn(&mut Window, &mut App) -> Arc<dyn BasePanelView>>;
 
 /// 通用面板类别（不绑定具体产品名称）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
