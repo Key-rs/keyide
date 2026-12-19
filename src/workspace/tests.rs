@@ -1,15 +1,29 @@
 //! P8.3：Workspace 启用底栏跨左右工具窗的 opt-in 布局。
 
 use super::*;
+use crate::dock::locator;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{TestAppContext, px, size};
 
-/// 测试查询当前窗口布局真源（显式解析活动运行时的 HostWindowId）。
-pub(super) fn panel_visible(cx: &gpui_kit::App, name: crate::plugin::PanelName) -> bool {
-    let window_id = crate::workspace_runtime::current_runtime(cx)
+/// 测试解析活动运行时的显式停靠布局窗口 id。
+pub(super) fn layout_window_id(cx: &gpui_kit::App) -> keyide_platform::ui::host::HostWindowId {
+    crate::workspace_runtime::current_runtime(cx)
         .map(|runtime| crate::workspace_runtime::layout_window_id(&runtime.read(cx).handle))
-        .expect("测试需要已装配的窗口运行时");
-    crate::dock::tool_windows::is_visible_for(window_id, cx, name)
+        .expect("测试需要已装配的窗口运行时")
+}
+
+/// 测试查询当前窗口布局真源。
+pub(super) fn panel_visible(cx: &gpui_kit::App, name: crate::plugin::PanelName) -> bool {
+    crate::dock::tool_windows::is_visible_for(layout_window_id(cx), cx, name)
+}
+
+/// 测试查询面板是否当前显示。
+pub(super) fn shown(
+    cx: &gpui_kit::App,
+    area: &gpui_kit::component::dock::DockArea,
+    name: crate::plugin::PanelName,
+) -> bool {
+    crate::dock::locator::is_shown_for(area, name, layout_window_id(cx), cx)
 }
 
 #[gpui_kit::test]
@@ -234,7 +248,6 @@ pub(super) fn open_fresh_workspace(
 
 #[gpui_kit::test]
 fn project_tree_rows_keep_fixed_height_when_structure_opens_or_closes(cx: &mut TestAppContext) {
-    use crate::dock::locator;
     use crate::plugin::PanelName;
 
     let base =
@@ -299,7 +312,6 @@ fn project_tree_rows_keep_fixed_height_when_structure_opens_or_closes(cx: &mut T
 
 #[gpui_kit::test]
 fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppContext) {
-    use crate::dock::locator;
     use crate::plugin::PanelName;
 
     let (handle, view, base) = open_fresh_workspace(cx, "split");
@@ -329,9 +341,21 @@ fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppC
             PanelName("database")
         ));
         let area = view.read(cx).dock_area.read(cx);
-        assert!(locator::is_shown(area, PanelName("project"), cx));
-        assert!(locator::is_shown(area, PanelName("structure"), cx));
-        assert!(!locator::is_shown(area, PanelName("commit"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("project")
+        ));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("structure")
+        ));
+        assert!(!crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("commit")
+        ));
         let tree = area.layout(gpui_kit::component::dock::DockPlacement::Left);
         let tree = tree.expect("左 dock 布局");
         assert!(
@@ -364,9 +388,21 @@ fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppC
             PanelName("structure")
         ));
         let area = view.read(cx).dock_area.read(cx);
-        assert!(locator::is_shown(area, PanelName("commit"), cx));
-        assert!(locator::is_shown(area, PanelName("structure"), cx));
-        assert!(!locator::is_shown(area, PanelName("project"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("commit")
+        ));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("structure")
+        ));
+        assert!(!crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("project")
+        ));
     });
     cx.update_window(handle, |_, window, cx| {
         let area = view.read(cx).dock_area.clone();
@@ -392,8 +428,16 @@ fn fresh_layout_shows_project_and_structure_as_two_left_groups(cx: &mut TestAppC
             PanelName("structure")
         ));
         let area = view.read(cx).dock_area.read(cx);
-        assert!(locator::is_shown(area, PanelName("project"), cx));
-        assert!(!locator::is_shown(area, PanelName("structure"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("project")
+        ));
+        assert!(!crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("structure")
+        ));
     });
     std::fs::remove_dir_all(&base).ok();
 }
@@ -425,7 +469,6 @@ fn build_action_without_external_system_reports_notification(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut TestAppContext) {
     use crate::dock::dnd::{DropTarget, commit_move};
-    use crate::dock::locator;
     use crate::plugin::PanelName;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -460,8 +503,16 @@ fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut
             PanelName("targets")
         ));
         let area = view.read(cx).dock_area.read(cx);
-        assert!(locator::is_shown(area, PanelName("structure"), cx));
-        assert!(!locator::is_shown(area, PanelName("targets"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("structure")
+        ));
+        assert!(!crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("targets")
+        ));
         assert!(area.layout(DockPlacement::Right).is_some());
         assert!(area.layout(DockPlacement::Left).is_some());
     });
@@ -485,8 +536,16 @@ fn dragging_structure_to_the_right_rail_rebuilds_anchors_and_visibility(cx: &mut
             PanelName("targets")
         ));
         let area = view.read(cx).dock_area.read(cx);
-        assert!(locator::is_shown(area, PanelName("structure"), cx));
-        assert!(locator::is_shown(area, PanelName("targets"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("structure")
+        ));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("targets")
+        ));
         let left = area.layout(DockPlacement::Left).expect("左 dock");
         assert!(matches!(
             left.root().kind(),

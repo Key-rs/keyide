@@ -1,12 +1,12 @@
 //! 工具窗口交互回归：隐藏/恢复/快速连点与空 dock 释放空间。
 
 use super::tests::open_fresh_workspace;
+use crate::dock::locator;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, TestAppContext};
 
 #[gpui_kit::test]
 fn rapid_repeated_tool_window_toggles_keep_working(cx: &mut TestAppContext) {
-    use crate::dock::locator;
     use crate::plugin::PanelName;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -40,7 +40,7 @@ fn rapid_repeated_tool_window_toggles_keep_working(cx: &mut TestAppContext) {
                     name.0
                 );
                 assert_eq!(
-                    locator::is_shown(area, name, cx),
+                    crate::workspace::tests::shown(cx, area, name),
                     shown_now,
                     "round {round} {} shown 应保持交替",
                     name.0
@@ -62,7 +62,6 @@ fn rapid_repeated_tool_window_toggles_keep_working(cx: &mut TestAppContext) {
 fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
     cx: &mut TestAppContext,
 ) {
-    use crate::dock::locator;
     use crate::plugin::PanelName;
 
     let (handle, view, base) = open_fresh_workspace(cx, "hide-reveal-refresh");
@@ -165,7 +164,11 @@ fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
             cx,
             PanelName("project")
         ));
-        assert!(locator::is_shown(area, PanelName("project"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("project")
+        ));
     });
     let left_restored = content_bounds(cx);
     assert!(
@@ -204,7 +207,6 @@ fn hiding_and_revealing_panels_repaints_groups_and_empty_dock_releases_space(
 #[gpui_kit::test]
 fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestAppContext) {
     use crate::dock::dnd::{DropTarget, commit_move};
-    use crate::dock::locator;
     use crate::plugin::PanelName;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -213,8 +215,13 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
     let project_id = cx
         .update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            let id =
-                locator::panel_id(area.read(cx), PanelName("project"), cx).expect("project 面板");
+            let id = locator::panel_id_for(
+                area.read(cx),
+                PanelName("project"),
+                crate::workspace::tests::layout_window_id(cx),
+                cx,
+            )
+            .expect("project 面板");
             let focus = area
                 .read(cx)
                 .panel(id)
@@ -250,11 +257,20 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
     cx.read(|cx| {
         let area = area.read(cx);
         assert_eq!(
-            locator::panel_id(area, PanelName("project"), cx),
+            locator::panel_id_for(
+                area,
+                PanelName("project"),
+                crate::workspace::tests::layout_window_id(cx),
+                cx
+            ),
             Some(project_id),
             "重建停靠区应按名字复用原面板实体"
         );
-        assert!(locator::is_shown(area, PanelName("project"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("project")
+        ));
         assert!(crate::workspace::tests::panel_visible(
             cx,
             PanelName("build")
@@ -300,7 +316,11 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
             !area.is_dock_open(DockPlacement::Left),
             "左栏全部工具窗被拖走后应关闭 dock 释放空间"
         );
-        assert!(locator::is_shown(area, PanelName("project"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("project")
+        ));
     });
 
     // 再把面板拖回收起（空）的左栏时，左栏必须重新展开显示它。
@@ -325,7 +345,11 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
             area.is_dock_open(DockPlacement::Left),
             "向原本收起的侧栏拖入面板后应重新展开"
         );
-        assert!(locator::is_shown(area, PanelName("structure"), cx));
+        assert!(crate::workspace::tests::shown(
+            cx,
+            area,
+            PanelName("structure")
+        ));
     });
     std::fs::remove_dir_all(&base).ok();
 }
@@ -333,7 +357,6 @@ fn drag_rebuild_reuses_panels_and_keeps_focus_and_actions_alive(cx: &mut TestApp
 #[gpui_kit::test]
 fn drag_onto_a_focused_group_refocuses_when_the_focused_panel_hides(cx: &mut TestAppContext) {
     use crate::dock::dnd::{DropTarget, commit_move};
-    use crate::dock::locator;
     use crate::plugin::PanelName;
     use gpui_kit::component::dock::DockPlacement;
 
@@ -341,7 +364,13 @@ fn drag_onto_a_focused_group_refocuses_when_the_focused_panel_hides(cx: &mut Tes
     let area = cx.read(|cx| view.read(cx).dock_area.clone());
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let targets = locator::panel_id(area.read(cx), PanelName("targets"), cx).expect("targets");
+        let targets = locator::panel_id_for(
+            area.read(cx),
+            PanelName("targets"),
+            crate::workspace::tests::layout_window_id(cx),
+            cx,
+        )
+        .expect("targets");
         let focus = area
             .read(cx)
             .panel(targets)
@@ -409,7 +438,6 @@ fn drag_onto_a_focused_group_refocuses_when_the_focused_panel_hides(cx: &mut Tes
 
 #[gpui_kit::test]
 fn revealing_a_hidden_tool_window_repaints_in_the_same_frame(cx: &mut TestAppContext) {
-    use crate::dock::locator;
     use crate::plugin::PanelName;
 
     let (handle, view, base) = open_fresh_workspace(cx, "reveal-first-frame");

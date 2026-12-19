@@ -506,6 +506,7 @@ fn install_project(
 fn finish_install(cx: &mut App) {
     crate::product::register_plugin_ui(cx);
     crate::dock::panels::install_factory_resolver(cx);
+    crate::dock::panels::install_panel_factory_invoker(cx);
     crate::settings_entry_menu::install(cx);
     keyide_ui::panels::install_panel_visibility_provider(cx, |cx, name| {
         crate::workspace_runtime::current_runtime(cx).is_none_or(|runtime| {

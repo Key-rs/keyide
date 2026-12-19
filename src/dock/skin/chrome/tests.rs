@@ -1,5 +1,4 @@
 use super::header::*;
-use super::*;
 use crate::dock::test_harness::{open, open_in};
 use crate::plugin::PanelName;
 use gpui_kit::component::dock::DockPlacement;
@@ -11,7 +10,11 @@ fn the_header_band_takes_the_theme_height_not_the_library_thirty(cx: &mut TestAp
     let handle = open(cx, &[PanelName("project")]);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let want = f32::from(crate::theme::header(cx).height);
+        let want = f32::from(
+            keyide_ui::design::current_header(cx)
+                .expect("header tokens")
+                .height,
+        );
         let band = f32::from(window.find(HEADER_ID).bounds().size.height);
         assert_eq!(band, want, "面板头高度该来自令牌，而不是库内写死的 30");
     })
@@ -23,7 +26,12 @@ fn the_title_starts_at_the_header_label_inset(cx: &mut TestAppContext) {
     let handle = open(cx, &[PanelName("project")]);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let want = f32::from(crate::theme::header(cx).label_insets.left);
+        let want = f32::from(
+            keyide_ui::design::current_header(cx)
+                .expect("header tokens")
+                .label_insets
+                .left,
+        );
         let band = window.find(HEADER_ID).bounds();
         let title = window.find(HEADER_TITLE_ID).bounds();
         // 实测锚点：IDEA 的「项目」文字起点 x53 = 竖条 41 + 12，也就是带内 12。
@@ -56,7 +64,7 @@ fn two_panels_turn_the_band_into_tabs_without_any_underline(cx: &mut TestAppCont
         assert!(window.try_find((HEADER_UNDERLINE_ID, 1usize)).is_none());
         // 两格是 IDEA 2026.3 的圆角 chip：首格距面板左缘 tab_left、高 tab_height，
         // 第二格排在第一格右侧 tab_gap 处；右侧有 more/hide 动作。
-        let tokens = crate::theme::header(cx);
+        let tokens = keyide_ui::design::current_header(cx).expect("header tokens");
         assert_eq!(
             f32::from(first.origin.x),
             f32::from(band.origin.x) + f32::from(tokens.tab_left)
@@ -122,7 +130,11 @@ fn a_single_panel_in_a_side_dock_draws_no_bottom_line(cx: &mut TestAppContext) {
     let handle = open_in(cx, DockPlacement::Right, &[PanelName("targets")]);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        let want = f32::from(crate::theme::header(cx).height);
+        let want = f32::from(
+            keyide_ui::design::current_header(cx)
+                .expect("header tokens")
+                .height,
+        );
         let band = f32::from(window.find(HEADER_ID).bounds().size.height);
         assert_eq!(band, want, "少画一条线不该把带子撑矮或长高");
         assert!(
@@ -148,7 +160,7 @@ fn a_tabbed_group_in_a_side_dock_draws_the_bottom_line(cx: &mut TestAppContext) 
         // 这条带子的下划线锚点才与切片 6 逐像素验过的 y80..82 保持同一个口径。
         let band = window.find(HEADER_ID).bounds();
         let tab = window.find((TAB_ID, 0usize)).bounds();
-        let tokens = crate::theme::header(cx);
+        let tokens = keyide_ui::design::current_header(cx).expect("header tokens");
         assert_eq!(f32::from(tab.size.height), f32::from(tokens.tab_height));
         assert_eq!(
             f32::from(tab.origin.y - band.origin.y),

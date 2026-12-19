@@ -69,7 +69,7 @@ fn column(
     let rail = theme::stripe(cx);
     let state = area.read(cx);
     let strip = div().h_full().flex().flex_col();
-    let handle = Some(crate::workspace_runtime::host_window_id(window));
+    let handle = crate::workspace_runtime::host_window_id(window);
 
     let top_section = section(
         area,
@@ -147,29 +147,21 @@ fn slots(registry: &Registry, anchor: DockPlacement) -> Vec<Slot> {
 }
 
 fn slots_in(
-    handle: Option<keyide_platform::ui::host::HostWindowId>,
+    handle: keyide_platform::ui::host::HostWindowId,
     cx: &App,
     anchor: DockPlacement,
 ) -> Vec<Slot> {
-    let entries = tool_windows::rail_slots_for(
-        handle.unwrap_or_else(|| keyide_platform::ui::host::HostWindowId::new(0)),
-        cx,
-        anchor,
-    );
+    let entries = tool_windows::rail_slots_for(handle, cx, anchor);
     slots_from(entries)
 }
 
 fn slots_in_group(
-    handle: Option<keyide_platform::ui::host::HostWindowId>,
+    handle: keyide_platform::ui::host::HostWindowId,
     cx: &App,
     anchor: DockPlacement,
     is_split: bool,
 ) -> Vec<Slot> {
-    let entries = tool_windows::rail_slots_for(
-        handle.unwrap_or_else(|| keyide_platform::ui::host::HostWindowId::new(0)),
-        cx,
-        anchor,
-    );
+    let entries = tool_windows::rail_slots_for(handle, cx, anchor);
     slots_in_group_from(entries, is_split)
 }
 
@@ -230,8 +222,8 @@ fn section(
     let drop_area = area.clone();
     section
         .on_drag_move::<ToolWindowDrag>(move |drag, window, cx| {
-            let handle = Some(crate::workspace_runtime::host_window_id(window));
-            dnd::update_rail_section_feedback_for(
+            let handle = crate::workspace_runtime::host_window_id(window);
+            dnd::update_rail_section_feedback(
                 handle,
                 cx,
                 anchor,
@@ -247,14 +239,8 @@ fn section(
                 .unwrap_or_else(|| {
                     let is_split = fixed_split.unwrap_or(false);
                     let order = if fixed_split.is_some() {
-                        let handle = Some(crate::workspace_runtime::host_window_id(window));
-                        let count = match handle {
-                            Some(handle) => {
-                                tool_windows::group_entries_for(handle, cx, anchor, is_split).len()
-                            }
-                            None => 0,
-                        };
-                        count as u32
+                        let handle = crate::workspace_runtime::host_window_id(window);
+                        tool_windows::group_entries_for(handle, cx, anchor, is_split).len() as u32
                     } else {
                         0
                     };
@@ -291,7 +277,7 @@ fn cell(
     // alpha 掩模再按 text_color 单色染——竖条字形正好是单色资产，染色即原效果；
     // 前景色仍走按钮的 foreground/text_color，selected 与 hover 不变。
     let icon = Icon::default().data(contribution.icon?);
-    let handle = Some(crate::workspace_runtime::host_window_id(window));
+    let handle = crate::workspace_runtime::host_window_id(window);
     let shown = locator::is_shown_for(area, name, handle, cx);
     let focused = shown && locator::is_focused(area, name, window, cx);
     let group = SharedString::from(format!("rail-{}", name.0));

@@ -1,4 +1,4 @@
-//! 拖拽预览渲染：IDEA 风格图标缩略图、目标区域蓝色填充与“移至 …”HelpTooltip。
+//! 拖拽预览渲染：图标缩略图、目标区域填充与“移至 …”提示框。
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::Icon;
@@ -10,7 +10,8 @@ use gpui_kit::{
 };
 
 use super::{DropTarget, drag_offset, feedback, target_bounds};
-use crate::plugin::{PanelName, Registry};
+use crate::panels::PanelName;
+use crate::tool_windows::registry::Registry;
 
 pub fn drop_label(target: DropTarget) -> &'static str {
     match (target.anchor, target.is_split) {
@@ -24,7 +25,7 @@ pub fn drop_label(target: DropTarget) -> &'static str {
     }
 }
 
-/// 拖动时跟着光标的图标缩略图：IDEA 画面是 30×30 圆角块 + 图标，整体 0.85 透明度。
+/// 拖动时跟着光标的图标缩略图。
 pub struct ToolWindowDragPreview {
     name: PanelName,
 }
@@ -37,8 +38,12 @@ impl ToolWindowDragPreview {
 
 impl Render for ToolWindowDragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let drag = crate::theme::drag(cx);
-        let stripe = crate::theme::stripe(cx);
+        let (Some(drag), Some(stripe)) = (
+            crate::design::current_drag(cx),
+            crate::design::current_stripe(cx),
+        ) else {
+            return div().into_any_element();
+        };
         let contribution = Registry::global(cx).find(self.name).cloned();
         let title = contribution
             .as_ref()
@@ -61,7 +66,7 @@ impl Render for ToolWindowDragPreview {
             .bg(drag.thumbnail_background)
             .opacity(drag.thumbnail_opacity);
         if let Some(icon) = icon {
-            card.child(icon)
+            card.child(icon).into_any_element()
         } else {
             card.child(
                 div()
@@ -70,15 +75,16 @@ impl Render for ToolWindowDragPreview {
                     .text_color(drag.thumbnail_foreground)
                     .child(title),
             )
+            .into_any_element()
         }
     }
 }
 
-/// 目标区域半透明蓝覆盖层（IDEA `ToolWindow.DragAndDrop.areaBackground`）。
+/// 目标区域半透明覆盖层。
 pub fn region_highlight(cx: &App) -> Option<AnyElement> {
     let (target, _) = feedback(cx)?;
     let bounds = target_bounds(cx, target)?;
-    let drag = crate::theme::drag(cx);
+    let drag = crate::design::current_drag(cx)?;
     Some(
         div()
             .absolute()
@@ -91,11 +97,11 @@ pub fn region_highlight(cx: &App) -> Option<AnyElement> {
     )
 }
 
-/// 光标旁的“移至 …”HelpTooltip（IDEA `getDropTooltipTitle` 文案 + ToolTip 配色/尺寸）。
+/// 光标旁的“移至 …”提示框。
 pub fn tooltip(cx: &App) -> Option<AnyElement> {
     let (target, position) = feedback(cx)?;
-    let drag = crate::theme::drag(cx);
-    let stripe = crate::theme::stripe(cx);
+    let drag = crate::design::current_drag(cx)?;
+    let stripe = crate::design::current_stripe(cx)?;
     let offset = drag_offset(cx);
     let preview = Bounds::new(
         Point::new(position.x - offset.x, position.y - offset.y),
@@ -128,7 +134,7 @@ pub fn tooltip(cx: &App) -> Option<AnyElement> {
             .justify_center()
             .rounded(drag.tooltip_radius)
             .bg(drag.tooltip_background)
-            .font_family("Microsoft YaHei UI")
+            .font_family(crate::design::current_ui_font(cx))
             .text_size(drag.tooltip_font_size)
             .text_color(drag.tooltip_foreground)
             .child(label)

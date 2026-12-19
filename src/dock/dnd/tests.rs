@@ -1,10 +1,11 @@
 //! dnd 落点计算与反馈回归测试。
 
-use super::preview::drop_label;
+use super::drop_label;
 use super::*;
-use gpui_kit::TestAppContext;
-use gpui_kit::px;
-use gpui_kit::size;
+use gpui_kit::component::dock::DockPlacement;
+use gpui_kit::{Bounds, Pixels, Point, TestAppContext, px, size};
+use keyide_platform::ui::host::HostWindowId;
+use keyide_ui::tool_windows::dock::layout_state as tool_windows;
 
 fn bounds() -> Bounds<Pixels> {
     Bounds::new(Point::new(px(0.), px(0.)), size(px(41.), px(400.)))
@@ -17,6 +18,7 @@ fn rail_drop_halves_map_to_primary_and_split_groups(cx: &mut TestAppContext) {
     cx.update(|cx| tool_windows::install_default_layout_for(HostWindowId::new(0), &registry, cx));
     cx.read(|cx| {
         let top = rail_drop_target(
+            HostWindowId::new(0),
             cx,
             DockPlacement::Left,
             bounds(),
@@ -26,6 +28,7 @@ fn rail_drop_halves_map_to_primary_and_split_groups(cx: &mut TestAppContext) {
         assert!(!top.is_split);
         assert_eq!(top.order, 0);
         let bottom = rail_drop_target(
+            HostWindowId::new(0),
             cx,
             DockPlacement::Left,
             bounds(),
@@ -47,6 +50,7 @@ fn pane_drop_halves_follow_split_axis(cx: &mut TestAppContext) {
     cx.update(|cx| tool_windows::install_default_layout_for(HostWindowId::new(0), &registry, cx));
     cx.read(|cx| {
         let left_top = pane_drop_target(
+            HostWindowId::new(0),
             cx,
             DockPlacement::Left,
             bounds(),
@@ -54,6 +58,7 @@ fn pane_drop_halves_follow_split_axis(cx: &mut TestAppContext) {
         );
         assert!(!left_top.is_split);
         let left_bottom = pane_drop_target(
+            HostWindowId::new(0),
             cx,
             DockPlacement::Left,
             bounds(),
@@ -62,6 +67,7 @@ fn pane_drop_halves_follow_split_axis(cx: &mut TestAppContext) {
         assert!(left_bottom.is_split);
         let bottom_bounds = Bounds::new(Point::new(px(0.), px(0.)), size(px(400.), px(200.)));
         let bottom_left = pane_drop_target(
+            HostWindowId::new(0),
             cx,
             DockPlacement::Bottom,
             bottom_bounds,
@@ -69,6 +75,7 @@ fn pane_drop_halves_follow_split_axis(cx: &mut TestAppContext) {
         );
         assert!(!bottom_left.is_split);
         let bottom_right = pane_drop_target(
+            HostWindowId::new(0),
             cx,
             DockPlacement::Bottom,
             bottom_bounds,
@@ -151,6 +158,7 @@ fn drag_feedback_ignores_regions_not_under_the_pointer(cx: &mut TestAppContext) 
     cx.update(|cx| {
         assert_eq!(
             update_rail_section_feedback(
+                HostWindowId::new(0),
                 cx,
                 DockPlacement::Right,
                 None,
@@ -165,6 +173,7 @@ fn drag_feedback_ignores_regions_not_under_the_pointer(cx: &mut TestAppContext) 
             "源竖条不能覆盖指针下左侧目标"
         );
         let hit = update_rail_section_feedback(
+            HostWindowId::new(0),
             cx,
             DockPlacement::Right,
             None,

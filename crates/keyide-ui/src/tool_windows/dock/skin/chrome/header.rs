@@ -14,10 +14,11 @@ use gpui_kit::{
 };
 
 use super::anchor_of;
-use crate::dock::HideToolWindow;
-use crate::dock::dnd::{self, ToolWindowDrag, ToolWindowDragPreview};
-use crate::plugin::PanelName;
-use crate::theme::Header;
+use crate::actions::builtin::{HideToolWindow, OpenToolwindowMenu};
+use crate::design::{Header, current_header, current_icon, current_stripe};
+use crate::panels::PanelName;
+use crate::tool_windows::dock::ToolwindowMenuAnchor;
+use crate::tool_windows::dock::dnd::{self, ToolWindowDrag, ToolWindowDragPreview};
 
 // 面板头右侧 `⋮`（更多）与 `−`（隐藏）：按图标主题取 `moreVertical` / `minimize`。
 
@@ -27,8 +28,12 @@ pub(super) fn render_tab_bar(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let tokens = crate::theme::header(cx).clone();
-    let action_fg = crate::theme::stripe(cx).icon;
+    let Some(tokens) = current_header(cx) else {
+        return Empty.into_any_element();
+    };
+    let action_fg = current_stripe(cx)
+        .map(|stripe| stripe.icon)
+        .unwrap_or(tokens.foreground);
     let visible: Vec<usize> = group
         .panels()
         .iter()
@@ -225,7 +230,7 @@ pub(super) fn header_actions(
         })
         .child(
             Icon::default()
-                .data(&crate::theme::icons::icon(cx, "minimize"))
+                .data(&current_icon(cx, "minimize"))
                 .size(px(16.))
                 .text_color(foreground),
         )
@@ -247,15 +252,15 @@ pub(super) fn header_actions(
                 return;
             };
             let name = PanelName(panel.panel_name(cx));
-            cx.set_global(crate::dock::ToolwindowMenuAnchor {
+            cx.set_global(ToolwindowMenuAnchor {
                 x: f32::from(event.position.x),
                 y: f32::from(event.position.y),
             });
-            window.dispatch_action(Box::new(crate::dock::OpenToolwindowMenu(name)), cx);
+            window.dispatch_action(Box::new(OpenToolwindowMenu(name)), cx);
         })
         .child(
             Icon::default()
-                .data(&crate::theme::icons::icon(cx, "moreVertical"))
+                .data(&current_icon(cx, "moreVertical"))
                 .size(px(16.))
                 .text_color(foreground),
         )
@@ -315,7 +320,9 @@ impl Render for TabDragPreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 先取文字再读令牌：`header` 借 `cx`，而 `tab_label` 要 `&mut cx`，顺序反过来编译不过。
         let label = tab_label(&self.panel, window, cx);
-        let tokens = crate::theme::header(cx).clone();
+        let Some(tokens) = current_header(cx) else {
+            return div().into_any_element();
+        };
         div()
             .id("panel-header-drag")
             .flex()
@@ -327,6 +334,7 @@ impl Render for TabDragPreview {
             .text_size(tokens.font_size)
             .text_color(tokens.foreground)
             .child(label)
+            .into_any_element()
     }
 }
 
@@ -357,7 +365,7 @@ pub(super) fn bottom_line(tokens: &Header) -> impl IntoElement {
 /// 中心区**不走**这道门：`ToolWindowHeader` 只管工具窗口，而编辑区那条带的下沿在 IDEA 无损图里
 /// 量得到线（PLAN §2.5 切片 6b 对旧实测的那处更正正是靠这条线认出来的）。查不到归属（`None`）
 /// 同样维持画线，也就是改动前的行为——宁可保留一处存疑的描边，也不要未经取证的删除。
-pub(super) fn draws_bottom_line(anchor: Option<DockPlacement>, visible: usize) -> bool {
+pub fn draws_bottom_line(anchor: Option<DockPlacement>, visible: usize) -> bool {
     match anchor {
         Some(DockPlacement::Bottom) => true,
         Some(DockPlacement::Left) | Some(DockPlacement::Right) => visible > 1,
@@ -377,7 +385,6 @@ pub const HEADER_TITLE_ID: &str = "panel-header-title";
 /// 下划线的 id。新 UI 不画下划线（`IslandsTabPainter.paintUnderline` 是空函数），生产代码
 /// 不再挂这个元素；id 留着是给测试断言"选中格里没有冒出一条线"用的挂钩，别当成活键。
 /// 只给测试用，所以 `cfg(test)` 门起来——生产构建里它没有出处，留着就是死码。
-#[cfg(test)]
 pub const HEADER_UNDERLINE_ID: &str = "panel-header-underline";
 /// 标签格子：第 `ix` 格是 `(TAB_ID, ix)`。
 pub const TAB_ID: &str = "panel-header-tab";

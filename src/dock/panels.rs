@@ -4,13 +4,27 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::dock::{BasePanelView, panel_handle, register_panel};
-use gpui_kit::{App, AppContext as _, ReadGlobal as _, Window};
+use gpui_kit::component::dock::panel_handle;
+use gpui_kit::{App, AppContext as _};
 
 use crate::dock::editor;
-use crate::plugin::{
-    PanelFactory, PanelFacts, PanelName, Registry, ToolWindowAnchor, ToolWindowDescriptor,
-};
+use crate::plugin::{PanelFactory, PanelFacts, ToolWindowAnchor, ToolWindowDescriptor};
+
+#[allow(unused_imports)]
+pub use keyide_ui::tool_windows::dock::panels::handle;
+
+/// 安装多窗口面板工厂上下文注入：面板工厂在本窗口会话全局上下文里执行。
+pub fn install_panel_factory_invoker(cx: &mut App) {
+    keyide_ui::tool_windows::dock::panels::install_panel_factory_invoker(
+        cx,
+        std::rc::Rc::new(|factory, window, cx| {
+            let window_handle = window.window_handle();
+            crate::workspace_runtime::with_window_compat(cx, window_handle, |cx| {
+                factory(window, cx)
+            })
+        }),
+    );
+}
 
 /// 核心自己的中心表面贡献：编辑区不经 `Plugin` trait，由 `app::init` 直接写平台扩展点。
 pub fn editor_contribution() -> ToolWindowDescriptor {
@@ -36,45 +50,15 @@ pub fn install_factory_resolver(cx: &mut App) {
 #[allow(unused_imports)] // 根包测试兼容出口（F-10 删除）
 pub use keyide_ui::panels::placeholder_factory;
 
-/// 名称注册：恢复存档时按 `panel_name` 找回面板类型。
-///
-/// 先把工厂拷出来再逐条登记：`Registry::global` 借的是 `&App`，而 `register_panel` 要 `&mut App`。
+/// 名称注册：恢复存档时按 `panel_name` 找回面板类型（委托通用停靠面板桥接）。
 pub fn register(cx: &mut App) {
-    let entries: Vec<(PanelName, PanelFactory)> = Registry::global(cx)
-        .tool_windows()
-        .iter()
-        .map(|contribution| (contribution.name, contribution.factory.clone()))
-        .collect();
-    for (name, factory) in entries {
-        register_panel(cx, name.0, move |_, window, cx| {
-            create_with_window_context(&factory, window, cx)
-        });
-    }
-}
-
-/// 在目标窗口对应的兼容全局上下文（该窗口自己的会话实体）中调用面板工厂。
-pub(crate) fn create_with_window_context(
-    factory: &PanelFactory,
-    window: &mut Window,
-    cx: &mut App,
-) -> Arc<dyn BasePanelView> {
-    let window_handle = window.window_handle();
-    crate::workspace_runtime::with_window_compat(cx, window_handle, |cx| factory(window, cx))
-}
-
-/// 按名字造一块面板的带外观句柄；名字没注册就返回 `None`。
-pub fn handle(
-    name: PanelName,
-    window: &mut Window,
-    cx: &mut App,
-) -> Option<Arc<dyn BasePanelView>> {
-    let factory = Registry::global(cx).find(name)?.factory.clone();
-    Some(create_with_window_context(&factory, window, cx))
+    keyide_ui::tool_windows::dock::panels::register(cx);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::{PanelName, Registry};
     use gpui_kit::component::dock::DockPlacement;
 
     fn registry() -> Registry {

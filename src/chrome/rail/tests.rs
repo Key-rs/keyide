@@ -318,12 +318,24 @@ fn a_runtime_plugin_panel_can_be_revealed(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         let name = PanelName("fake");
         assert!(
-            locator::panel_id(area.read(cx), name, cx).is_none(),
+            locator::panel_id_for(
+                area.read(cx),
+                name,
+                crate::workspace_runtime::host_window_id(window),
+                cx
+            )
+            .is_none(),
             "假面板不该凭空出现在布局里"
         );
         area.update(cx, |area, cx| locator::reveal(area, name, window, cx));
         assert!(
-            locator::panel_id(area.read(cx), name, cx).is_some(),
+            locator::panel_id_for(
+                area.read(cx),
+                name,
+                crate::workspace_runtime::host_window_id(window),
+                cx
+            )
+            .is_some(),
             "reveal 之后假面板应当落进左栏"
         );
     })

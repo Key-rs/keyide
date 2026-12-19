@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use gpui_kit::component::ThemeMode;
-use gpui_kit::{App, Global, Hsla, Pixels};
+use gpui_kit::{App, Global, Hsla, Pixels, Rgba, px};
 
 struct CurrentIdeTheme(Arc<IdeTheme>);
 
@@ -81,6 +81,51 @@ pub fn current_settings(cx: &App) -> Option<Settings> {
 /// 当前语法配色快照。
 pub fn current_syntax(cx: &App) -> Option<Syntax> {
     current_ide_theme(cx).map(|theme| theme.syntax.clone())
+}
+
+/// 当前面板头令牌快照。
+pub fn current_header(cx: &App) -> Option<Header> {
+    current_ide_theme(cx).map(|theme| theme.active.header.clone())
+}
+
+/// 当前编辑区表面令牌快照。
+pub fn current_editor(cx: &App) -> Option<Editor> {
+    current_ide_theme(cx).map(|theme| theme.active.editor.clone())
+}
+
+/// 当前文件树行令牌快照。
+pub fn current_tree(cx: &App) -> Option<Tree> {
+    current_ide_theme(cx).map(|theme| theme.active.tree.clone())
+}
+
+/// 当前拖拽预览令牌快照。
+pub fn current_drag(cx: &App) -> Option<DragPreview> {
+    current_ide_theme(cx).map(|theme| theme.active.drag.clone())
+}
+
+/// 当前 VCS/差异令牌快照。
+pub fn current_vcs(cx: &App) -> Option<Vcs> {
+    current_ide_theme(cx).map(|theme| theme.active.vcs.clone())
+}
+
+/// 图标本体边长 → gpui-kit `Button::with_size` 折算值（组件按 `size × 0.75` 反推图标）。
+pub fn button_icon_token(glyph: Pixels) -> Pixels {
+    px(f32::from(glyph) / 0.75)
+}
+
+/// RGB 空间按平方插值混合两色（`ColorUtil.blendColorsInRgb` 同式）。
+pub fn blend_colors_in_rgb(background: Hsla, foreground: Hsla, value: f32) -> Hsla {
+    let bg = Rgba::from(background);
+    let fg = Rgba::from(foreground);
+    let blend = |b: f32, f: f32| -> f32 {
+        ((b * b * (1.0 - value) + f * f * value).max(0.0).sqrt()).clamp(0.0, 1.0)
+    };
+    Hsla::from(Rgba {
+        r: blend(bg.r, fg.r),
+        g: blend(bg.g, fg.g),
+        b: blend(bg.b, fg.b),
+        a: bg.a + (fg.a - bg.a) * value,
+    })
 }
 
 /// 工具窗口竖条（主题里叫 stripe）。每个键的出处写在内置主题的 `_note.` 里。

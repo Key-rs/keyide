@@ -42,7 +42,7 @@ impl Workspace {
             let area = self.dock_area.read(cx);
             let handle = self.runtime.read(cx).handle.clone();
             let window_id = crate::workspace_runtime::layout_window_id(&handle);
-            let shown = locator::is_shown_for(area, name, Some(window_id), cx);
+            let shown = locator::is_shown_for(area, name, window_id, cx);
             crate::debug_log!(
                 "FocusToolWindow name={} shown={} focused={:?}",
                 name.0,
