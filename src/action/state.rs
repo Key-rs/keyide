@@ -1,31 +1,6 @@
-//! 状态版本源：谁的状态变了谁 `bump`，载体经 `carrier::watch` 订阅重算（spec §5 第 4 步）。
-//!
-//! 选 gpui `Global` 而不是自建监听表：`global_mut` 会推 `NotifyGlobalObservers`
-//! （`gpui-0.3.0/src/app.rs:2818`），同一次效果冲刷里同类型的多次修改按类型去重合并成一次通知
-//! （`app.rs:2379` 的 `push_effect` + `app.rs:1039` 的 `pending_global_notifications`），
-//! 观察者（`app.rs:2865`、`app/context.rs:163`）因此每轮至多回调一次，不会为连发的 bump 重算多遍。
+//! 动作状态版本源（UIF-7 阶段 3z 起迁入 `keyide_ui::actions::state`；根包保留薄出口与集成测试）。
 
-use gpui_kit::{App, Global};
-
-/// 动作系统所依赖状态的版本号。载体不关心**什么**变了，只关心"变了"。
-#[derive(Default)]
-pub struct ActionState {
-    revision: u64,
-}
-
-impl Global for ActionState {}
-
-/// 装初值。用 `set_global` 而不是 `default_global`：漏装要炸在明处（CONVENTIONS 决策记录）。
-pub fn install(cx: &mut App) {
-    cx.set_global(ActionState::default());
-}
-
-/// 状态变了，发一声。返回新版本号——生产里返回值可丢，测试拿它断递增。
-pub fn bump(cx: &mut App) -> u64 {
-    let state = cx.global_mut::<ActionState>();
-    state.revision += 1;
-    state.revision
-}
+pub use keyide_ui::actions::state::{ActionState, bump, install};
 
 #[cfg(test)]
 mod tests {
