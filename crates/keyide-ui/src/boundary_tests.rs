@@ -459,6 +459,7 @@ fn product_crates_depend_only_on_ui_and_platform_without_direct_gpui_kit() {
         "keyide-plugin-cmake",
         "keyide-plugin-terminal",
         "keyide-plugin-vcs-github",
+        "keyide-plugin-platform",
     ] {
         let manifest_path = root.join("crates").join(crate_name).join("Cargo.toml");
         let manifest = fs::read_to_string(&manifest_path)

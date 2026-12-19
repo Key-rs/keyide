@@ -15,6 +15,8 @@ use keyide_ui::workbench::WorkbenchConfig;
 pub const ID: &str = "idea";
 pub const DISPLAY_NAME: &str = "IDEA";
 pub const HOME_TITLE: &str = "IntelliJ IDEA Home";
+/// IDEA 产品装载的插件 ID 清单（产品只决定加载哪些插件，不写死插件内部实现）。
+pub const PLUGIN_IDS: &[&str] = &["platform", "vcs-github", "terminal", "cmake", "git"];
 
 /// 16×16 产品 logo（随产品包编译）。
 pub const LOGO_SVG: &[u8] = include_bytes!("../assets/icons/idea_16.svg");
@@ -245,6 +247,10 @@ mod tests {
         assert_eq!(ID, "idea");
         assert_eq!(DISPLAY_NAME, "IDEA");
         assert_eq!(HOME_TITLE, "IntelliJ IDEA Home");
+        assert_eq!(
+            PLUGIN_IDS,
+            ["platform", "vcs-github", "terminal", "cmake", "git"]
+        );
         let logo = std::str::from_utf8(LOGO_SVG).expect("logo 是 UTF-8 SVG");
         assert!(logo.starts_with("<svg"));
         assert!(logo.contains("</svg>"));

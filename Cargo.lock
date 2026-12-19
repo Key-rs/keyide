@@ -3983,6 +3983,7 @@ dependencies = [
  "keyide-platform",
  "keyide-plugin-cmake",
  "keyide-plugin-git",
+ "keyide-plugin-platform",
  "keyide-plugin-terminal",
  "keyide-plugin-vcs-github",
  "keyide-product-idea",
@@ -4018,6 +4019,13 @@ dependencies = [
 
 [[package]]
 name = "keyide-plugin-git"
+version = "0.1.0"
+dependencies = [
+ "keyide-platform",
+]
+
+[[package]]
+name = "keyide-plugin-platform"
 version = "0.1.0"
 dependencies = [
  "keyide-platform",

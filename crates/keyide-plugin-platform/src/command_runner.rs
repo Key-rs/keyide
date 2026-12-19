@@ -16,7 +16,7 @@ use keyide_platform::test_runner::{
     TestRunnerCapabilities, TestRunnerProvider, TestStatus, TestSuite,
 };
 
-use crate::product_conventions::TEST_COMMAND_KEY;
+use crate::TEST_COMMAND_KEY;
 
 #[derive(Clone, Debug)]
 pub struct CommandTestRunner {

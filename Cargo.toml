@@ -8,6 +8,7 @@ members = [
     "crates/keyide-plugin-cmake",
     "crates/keyide-plugin-terminal",
     "crates/keyide-plugin-vcs-github",
+    "crates/keyide-plugin-platform",
 ]
 default-members = [
     ".",
@@ -19,6 +20,7 @@ default-members = [
     "crates/keyide-plugin-cmake",
     "crates/keyide-plugin-terminal",
     "crates/keyide-plugin-vcs-github",
+    "crates/keyide-plugin-platform",
 ]
 resolver = "3"
 
@@ -41,6 +43,7 @@ keyide-plugin-git = { path = "crates/keyide-plugin-git" }
 keyide-plugin-cmake = { path = "crates/keyide-plugin-cmake" }
 keyide-plugin-terminal = { path = "crates/keyide-plugin-terminal" }
 keyide-plugin-vcs-github = { path = "crates/keyide-plugin-vcs-github" }
+keyide-plugin-platform = { path = "crates/keyide-plugin-platform" }
 # 路径指向本机 gpui-kit 克隆：读的源码和编出来的二进制是同一份。改回发布版时写成 gpui-kit = "0.13"。
 gpui-kit = { path = "../../gpui-kit/crates/kit" }
 # 布局存取的 JSON 编解码；gpui-kit 没有再导出 serde_json，故自行声明。

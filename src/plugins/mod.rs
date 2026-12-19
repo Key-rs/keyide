@@ -78,7 +78,8 @@ mod tests {
             .iter()
             .map(|plugin| plugin.descriptor().id.0)
             .collect();
-        assert_eq!(ids, ["platform", "vcs-github", "terminal", "cmake", "git"]);
+        assert_eq!(ids, keyide_product_idea::PLUGIN_IDS);
+        assert_eq!(keyide_product_idea::PLUGIN_IDS.len(), 5);
     }
 
     #[test]

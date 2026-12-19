@@ -17,6 +17,8 @@ use keyide_ui::workbench::WorkbenchConfig;
 pub const ID: &str = "minimal";
 pub const DISPLAY_NAME: &str = "Keyide Minimal";
 pub const HOME_TITLE: &str = "Keyide Minimal Home";
+/// minimal 产品装载的插件 ID 清单（不加载 IDEA 插件）。
+pub const PLUGIN_IDS: &[&str] = &["minimal"];
 pub const LOGO_SVG: &[u8] = include_bytes!("../assets/icons/minimal_16.svg");
 
 /// minimal 产品启用的面板工厂 key 子集（共享核心编辑区/项目树/通知）。
@@ -109,6 +111,7 @@ mod tests {
         assert_eq!(ID, "minimal");
         assert_eq!(DISPLAY_NAME, "Keyide Minimal");
         assert_eq!(HOME_TITLE, "Keyide Minimal Home");
+        assert_eq!(PLUGIN_IDS, ["minimal"]);
         let logo = std::str::from_utf8(LOGO_SVG).expect("logo 是 UTF-8 SVG");
         assert!(logo.starts_with("<svg"));
         assert!(logo.contains("#2F6FED"));
