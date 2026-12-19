@@ -943,7 +943,17 @@ pub struct WorkbenchConfig {
   - 根 `src/theme/icons.rs` 保留薄 re-export + 2 项 gpui 图标主题测试适配；根 `src/theme/mod.rs` 的 `ui_icon_registry` 改用产品包 `icon_table::ICON_TABLE`；
   - `tools/extract-light-icons.py` 输出路径更新为产品包 `src/icon_table.rs` 与 `../assets/icons/...`。
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 434 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 8 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**。
-- 仍待推进（阶段 3e）：插件 UI 面板迁移（Commit/Diff→Git 插件、Targets→CMake 插件、PR 占位→GitHub 插件、终端面板→keyide-ui）；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/loader 迁产品包；根 `src/` 收口与 minimal 独立验证。
+- 仍待推进（阶段 3e）：插件 UI 面板迁移（Commit/Diff→Git 插件、Targets→CMake 插件、PR 占位→GitHub 插件、终端面板→keyide-ui）；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/loader/icons 迁产品包；根 `src/` 收口与 minimal 独立验证。
+
+#### 2026-12-19 UIF-7 阶段 3e：主题 schema/解析/loader 迁入 IDEA 产品包
+
+- 代码（提交 `f4d6fa9`）：
+  - 新增 `crates/keyide-product-idea/src/theme/{mod,schema,resolve,loader}.rs`：主题 JSON schema（`ThemeSet`/`Theme`/`IdeSection`）、令牌解析（`IdeTheme`/`Chrome`/`Editor`/`Tree`/`Settings`/`Vcs`/`Syntax` 等全部令牌结构、`resolve`/`build`/`unread_*`/`close_to`）与内置/目录主题加载（`builtin`/`builtin_default`/`discover`/`parse_source`）迁入产品包；
+  - 使用 `keyide_ui::kit` 类型与 `keyide_platform::{serde, serde_json}` 重导出（`#[serde(crate = "keyide_platform::serde", default)]`），产品包仍只依赖 `keyide-ui` + `keyide-platform`，不直接依赖 gpui-kit/serde crate；
+  - 根 `src/theme/mod.rs` 保留主题当前态/切换/外观适配与测试，引用 `keyide_product_idea::theme::{loader, resolve}`；`src/theme/{schema,resolve,loader}.rs` 删除（已迁）；
+  - 主题 schema/解析/loader 的 32 项测试随迁产品包（`keyide-product-idea` 40 tests）。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 402 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 40 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**（主题解析测试从根包迁到产品包，总数不变）。
+- 仍待推进（阶段 3f）：插件 UI 面板迁移（Commit/Diff→Git 插件、Targets→CMake 插件、PR 占位→GitHub 插件、终端面板→keyide-ui）；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；根 `src/` 收口与 minimal 独立验证。
 
 ### 10.2 gpui 例外登记表（模板）
 
