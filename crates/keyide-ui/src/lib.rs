@@ -8,7 +8,7 @@
 //! - [`notifications::NotificationRuntime`]：消费平台通知事件流，供通知中心与测试查询；
 //! - [`gpui_ext`]：唯一允许直接使用 `gpui` 的隔离适配层（默认空，每个例外须登记计划 §10.2）。
 //!
-//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；UIF-2 已落地 `design`/`components`/`dialogs`/`popups`；UIF-3 已落地 `workbench`/`tool_windows`；UIF-4 已落地 `editor`；UIF-5 已落地 `settings`；其余随 UIF-6 逐步落地）：
+//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；UIF-2 已落地 `design`/`components`/`dialogs`/`popups`；UIF-3 已落地 `workbench`/`tool_windows`；UIF-4 已落地 `editor`；UIF-5 已落地 `settings`；UIF-6 已落地 `notifications`/`status_bar`/`welcome`/`panels`）：
 //! - `data/`：DataContext 实现、UiDataProvider 链、UiDataRule 应用（UIF-1）；
 //! - `context/`：UiContext 快照与组装（UIF-1）；
 //! - `actions/`：ActionManager/Presentation/更新会话/工具栏/弹出菜单/菜单模型与载体（UIF-1）；
@@ -24,7 +24,9 @@
 //!   （UIF-5 基础已落地）；
 //! - `dialogs/`、`popups/`：DialogWrapper/DialogPanel/DialogValidation/Messages、JBPopupFactory/
 //!   ListPopup/PopupChooserBuilder/Balloon（UIF-2 基础已落地）；
-//! - `notifications/`、`status_bar/`、`welcome/`：通知渲染、状态栏宿主/widget 管理、欢迎屏宿主；
+//! - `notifications/`、`status_bar/`、`welcome/`：通知中心/气泡/分组注册表、状态栏宿主/widget 管理/持久化、
+//!   欢迎屏 provider/onboarding（UIF-6 基础已落地）；
+//! - `panels/`：通用面板描述符/注册表/状态模型（UIF-6 基础已落地）；
 //! - `design/`：UITheme/LafManager/UiColor/UiMetrics/CurrentTheme/IconLoader/AllIcons（UIF-2 已落地）；
 //! - `components/`：对应 `JB*` 组件、FormBuilder/UI DSL、ComponentValidator（UIF-2 已落地）。
 //!
