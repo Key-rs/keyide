@@ -1,7 +1,7 @@
 # keyide 插件模型与语言 PSI 平台计划
 
 日期：2026-12-19
-状态：规划中（尚未开工；代码不变，先定契约与切片边界）
+状态：进行中（PLG-0 已完成，提交 `342f34a`；下一步 PLG-1 统一插件目录与贡献流水线）
 前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
 参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
 
@@ -147,7 +147,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 
 ## 4. 各切片实施细则
 
-### PLG-0：契约层、执行器与模块边界（原切片 B 的地基）
+### PLG-0：契约层、执行器与模块边界（原切片 B 的地基，已完成）
 
 **目标**：建立可执行的中性边界，让后续插件模型与 PSI 不把 GPUI/具体服务/产品细节焊进公共契约。
 
@@ -178,6 +178,15 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - 全量门禁与既有测试全绿；`keyide-ui` 与根产品均通过新运行时装配。
 
 **风险**：执行器抽象涉及异步任务/前台回调语义，先保留 GPUI 实现等价行为（spawn order、取消、TestAppContext 的 `run_until_parked` 可驱动），通过现有任务/进程/LSP/扩展宿主测试逐项验证。
+
+**实施记录（2026-12-19，提交 `342f34a`）**：
+
+- **contract / version / runtime**：新增 `keyide_platform::contract` 汇总稳定形状（`PluginId`、`PluginDescriptor`、`Plugin`、`ExtensionPoint`/`ExtensionArea`、`FileTypeId`、`LanguageDescriptor`、运行时贡献 DTO、`Runtime*`、`Version`/`VersionRange`）并定义窄能力 trait（`TaskRuntime`、`ProcessLauncher`、`FileSystem`、`SettingsAccess`、`EventSink`）；`Version`/`VersionRange` 提取到 `version.rs`（`extension_host::manifest` 保持 re-export 兼容），能力 trait 已落实到 `Application`/`Project`/`ProcessService`/`VirtualFileSystem` 实现类/`SettingsService`/`MessageBus`。新增 `runtime.rs`：`RuntimeExecutor`、`Runtime`（Rc 句柄）、`RuntimeContext`（宿主上下文向下转型）、`RuntimeTask`（`Any + Send` 保存底层任务资源，Drop 取消/释放）。
+- **中性执行器迁移**：`TaskService`（`spawn`/优先级/完成回调含 `TaskGroup`）、`ProcessService`（`spawn`/`spawn_with_cancel`/`spawn_process`）、`LspServer`、`DapServer`、`ExtensionHostProcess`、`IndexService::{start,rebuild,flush}`、`ExternalSystemService::{start,start_with,retry}`、`BuildService::start` 公共签名全部改为中性 `&Runtime`，平台生产代码与正式依赖移除 `gpui-kit`（平台 `Cargo.toml` 仅在 dev-dependencies 保留 gpui-kit 供既有 `#[gpui_kit::test]` 单测夹具）；平台单测经 cfg(test) 的 `test_support::gpui_runtime` 适配 `TestAppContext`，真实进程集成用测试侧 `PlatformRuntime` 桥接真实平台 executor。
+- **GPUI 适配与产品消费**：`keyide-ui::runtime` 新增 `GpuiRuntime`（`from_app`/`with_background`/`dedicated_runtime`）与 `TaskServiceGpuiExt`（`spawn_gpui`/`spawn_with_completion_gpui`/优先级变体，回调仍给 `&mut App`）；产品 `app::bootstrap_for` 经 `Application::with_runtime(config_dir, runtime)` 注入 GPUI 运行时，`Application::runtime()` 暴露给 Build/Index/ProjectImport/ExtensionHost 运行时优先消费（无注入时回退到按调用点构造的适配器）；`Application::new` 保持无运行时核心构造供平台单测/无头嵌入。
+- **Application 装配拆分**：新增 `application/assembly.rs`：`PlatformServices::install(application, runtime)` 安装应用级默认服务并记录运行时；`ProjectServicesBuilder` 构建工程服务容器/设置/VFS/Document/模型/外部系统/构建/索引/搜索/本地历史/Diff/Run 与释放挂钩；`open_project_inner` 收敛为工程身份、Disposer、构建器调用与项目生命周期事件登记。`application.rs` 只保留生命周期、容器、总线、设置、任务服务与扩展注册等内核职责。
+- **可执行边界检查**：`boundary_tests.rs`（4 条测试纳入 `cargo test`）扫描平台生产源码（剥离注释与 `#[cfg(test)]` 内联测试）禁止 GPUI 公共类型/标识符与产品/生态硬编码（CLion/CMake/GDB/Git/Rust/C++/Tree-sitter 等），检查 `file_types → vfs → language → index` 模块单向依赖、Cargo 依赖方向（平台正式依赖禁 GPUI/UI/根产品，UI 不依赖根产品），并用合成违规源串自测扫描器确实能抓到注入违规。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets`、`cargo test --workspace` 全绿；根包 412 passed、平台 360 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **775 passed**。下一棒 PLG-1（统一 `PluginCatalog`/`PluginContext`/`PluginScope`、`ContributionPipeline` + sinks、owner/回滚与 `SyntaxEngine` 注册表服务化）。
 
 ### PLG-1：统一插件目录、上下文与贡献流水线
 

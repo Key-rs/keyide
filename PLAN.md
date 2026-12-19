@@ -150,6 +150,8 @@ CLion 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 �
 
 里程碑 M1 = PLG-0 + PLG-1；M2 = PLG-2 + PLG-3；M3 = PSI-1 + PSI-2；M4 = PSI-3/PSI-4。每切片仍需真实消费者、契约测试、产品集成测试、全量门禁绿、代码/文档分开提交。
 
+**2026-12-19 进度：PLG-0 已完成（提交 `342f34a`）**：平台新增 `contract`（稳定插件形状 + `TaskRuntime`/`ProcessLauncher`/`FileSystem`/`SettingsAccess`/`EventSink` 窄能力 trait 及实现）、`runtime`（`RuntimeExecutor`/`Runtime`/`RuntimeContext`/`RuntimeTask`）与共享 `version.rs`；`TaskService`/`ProcessService`/`LspServer`/`DapServer`/`ExtensionHostProcess`/`IndexService`/`ExternalSystemService`/`BuildService` 公开签名改收中性 `&Runtime`，平台正式依赖移除 `gpui-kit`（仅 dev-dependency 服务既有 GPUI 单测夹具）；`keyide-ui::runtime` 提供 `GpuiRuntime` 与 `TaskServiceGpuiExt`，产品 `bootstrap_for` 通过 `Application::with_runtime` 注入并由 Build/Index/ProjectImport/ExtensionHost 运行时消费；`application.rs` 拆出 `application/assembly.rs`（`PlatformServices::install` + `ProjectServicesBuilder`），`open_project_inner` 只做身份/生命周期编排；新增 `boundary_tests.rs` 执行公共 API 无 GPUI 类型、平台无产品/生态硬编码、模块单向依赖与 Cargo 依赖方向检查（含注入违规自测）。门禁全绿：根包 412 passed、平台 360 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **775 passed**；下一棒 PLG-1（统一 PluginCatalog/PluginContext/PluginScope 与 ContributionPipeline/sinks、owner/回滚、SyntaxEngine 注册表服务化）。
+
 ### 1.5 与旧计划（CLion 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。
