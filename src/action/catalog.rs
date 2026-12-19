@@ -23,7 +23,10 @@
 //! 这些行一律建成 `Member::Action` 而不是 `Member::Group`，所以 11·5 的 `tree()`
 //! 不会为它们展开二级弹层，读者不要当它们是能展开的 Submenu。二级弹层随各组子项的抄表在切片 12 落。其中 `导出`(`FileExportGroup`) 已按描述符结案（切片 11·7 抉择二 A）：`PlatformActions.xml:423-429` 的 `PrintExportGroup`（非 popup 容器）里是 `<separator/>` + `FileExportGroup`（`popup="true"`，唯一子项 `ExportToHTML`）+ `Print` ⇒「导出」「打印」同组相邻两行；切片 12·3 已把 `FileExportGroup` 由 `Member::Action` 升成 `Member::Group`（子项 `ExportToHTML`，popup），与 `Print` 平级——上面"建成 `Member::Action`"那句话从此只对其余 7 条成立。
 
-use crate::action::{ActionId, Entry, Group, Member, Place};
+use crate::action::{ActionId, Entry, Group, Kind, Member, Place};
+use keyide_platform::ui::action::{
+    ActionContribution, ActionGroupContribution, ActionMember, ActionUpdateThread,
+};
 
 /// 平台 `searchable` 默认为真 ⇒ 菜单里看得见的行，命令面板也该看得见（spec §7）。
 /// 只占键位的库动作不建常量——`Entry::shortcut_only` 内部就是空位集（`src/action/mod.rs`）。
@@ -372,6 +375,58 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
         Group::new(id("WindowMenu"), "窗口(W)", true, window_members),
         placeholder("HelpMenu", "帮助(H)"),
     ]
+}
+
+/// 产品目录的声明式动作贡献（`ActionContribution` DTO）：与旧 `entries()` 同源，
+/// 经 `ACTION_EP` 注册后可被通用动作模型消费。
+pub fn action_contributions() -> Vec<ActionContribution> {
+    entries()
+        .into_iter()
+        .map(|(entry_id, entry)| {
+            let mut contribution =
+                ActionContribution::new(entry_id.as_str(), entry.text.to_string())
+                    .with_places(
+                        entry
+                            .places
+                            .iter()
+                            .map(|place| place.action_place().to_string()),
+                    )
+                    .with_toggle(entry.toggle);
+            if let Some(icon) = &entry.icon {
+                contribution = contribution.with_icon(icon.to_string());
+            }
+            if matches!(entry.kind, Kind::Stub) {
+                contribution = contribution.as_stub();
+            } else {
+                contribution = contribution.with_update_thread(ActionUpdateThread::Ui);
+            }
+            contribution
+        })
+        .collect()
+}
+
+/// 产品目录的声明式组贡献（`ActionGroupContribution` DTO）。
+pub fn group_contributions(window_members: Vec<Member>) -> Vec<ActionGroupContribution> {
+    top_level(window_members)
+        .iter()
+        .map(group_to_contribution)
+        .collect()
+}
+
+fn group_to_contribution(group: &Group) -> ActionGroupContribution {
+    ActionGroupContribution::new(group.id.as_str(), group.title.to_string())
+        .with_popup(group.popup)
+        .with_children(group.children.iter().map(member_to_contribution))
+}
+
+fn member_to_contribution(member: &Member) -> ActionMember {
+    match member {
+        Member::Action(id) => {
+            ActionMember::Action(keyide_platform::ui::action::ActionId::new(id.as_str()))
+        }
+        Member::Group(group) => ActionMember::Group(Box::new(group_to_contribution(group))),
+        Member::Separator => ActionMember::Separator,
+    }
 }
 
 #[cfg(test)]

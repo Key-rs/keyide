@@ -7,3 +7,6 @@ publish = false
 [dependencies]
 keyide-platform = { path = "../keyide-platform" }
 gpui-kit = { path = "../../../../gpui-kit/crates/kit" }
+
+[dev-dependencies]
+gpui-kit = { path = "../../../../gpui-kit/crates/kit", features = ["test-support"] }

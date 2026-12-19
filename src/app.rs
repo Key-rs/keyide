@@ -525,6 +525,39 @@ fn declare_core_extensions(application: &Application) {
     if let Err(error) = action::declare_extensions(application) {
         crate::debug_log::error(format!("动作扩展点声明失败: {error}"));
     }
+    if let Err(error) = keyide_platform::ui::action::declare_extensions(application) {
+        crate::debug_log::error(format!("UI 动作扩展点声明失败: {error}"));
+    } else {
+        // 产品目录以声明式 DTO 注册（ActionContribution/ActionGroupContribution），
+        // 与旧 catalog::entries()/top_level() 同源；动态窗口组仍由视图层现算。
+        let core = PluginId("core");
+        for contribution in action::catalog::action_contributions() {
+            if let Err(error) = application.extensions().register(
+                &keyide_platform::ui::action::ACTION_EP,
+                core,
+                0,
+                contribution,
+            ) {
+                crate::debug_log::error(format!("产品动作贡献登记失败: {error}"));
+            }
+        }
+        for contribution in action::catalog::group_contributions(Vec::new()) {
+            if contribution.id.as_str() == "WindowMenu" {
+                continue;
+            }
+            if let Err(error) = application.extensions().register(
+                &keyide_platform::ui::action::ACTION_GROUP_EP,
+                core,
+                0,
+                contribution,
+            ) {
+                crate::debug_log::error(format!("产品动作组贡献登记失败: {error}"));
+            }
+        }
+    }
+    if let Err(error) = keyide_platform::ui::data::declare_extensions(application) {
+        crate::debug_log::error(format!("UI 数据规则扩展点声明失败: {error}"));
+    }
     if let Err(error) = keyide_platform::keymap::declare_extensions(application) {
         crate::debug_log::error(format!("键位扩展点声明失败: {error}"));
     }

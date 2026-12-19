@@ -25,7 +25,16 @@ use keyide_platform::commands::{
 };
 use keyide_platform::extensions::{ExtensionError, ExtensionPoint};
 use keyide_platform::plugin::PluginHost;
+use keyide_platform::ui::action::{
+    ActionGroupContribution, ActionId as PlatformActionId, ActionMember, AnAction, AnActionEvent,
+    Presentation as PlatformPresentation,
+};
+use keyide_platform::ui::data::{
+    APPLICATION, PROJECT, READINESS, ReadinessInfo, SELECTED_PATH, SELECTION,
+};
 use keyide_platform::{Application, Project};
+use keyide_ui::actions::{ActionManagerImpl, ActionRegistration};
+use keyide_ui::context::UiContext;
 
 pub mod carrier;
 pub mod catalog;
@@ -378,6 +387,8 @@ pub struct ActionRegistry {
     entries: HashMap<ActionId, Entry>,
     top_level: Vec<Group>,
     plugin_commands: HashMap<ActionId, CommandContribution>,
+    /// UIF-1 通用动作管理器：登记与呈现由 keyide-ui 实现，旧表字段保留兼容。
+    manager: ActionManagerImpl,
 }
 
 impl Global for ActionRegistry {}
@@ -416,6 +427,25 @@ impl ActionRegistry {
         if self.entries.contains_key(&id) {
             return Some(format!("动作 id 重复登记: {}", id.as_str()));
         }
+        let registration = ActionRegistration::new(Rc::new(EntryAction {
+            entry: entry.clone(),
+        }))
+        .with_command_places(entry.places)
+        .with_toggle(entry.toggle)
+        .with_text(entry.text.to_string());
+        let registration = if let Some(icon) = &entry.icon {
+            registration.with_icon(icon.to_string())
+        } else {
+            registration
+        };
+        let registration = if let Some(readiness) = entry.readiness {
+            registration.with_readiness(readiness)
+        } else {
+            registration
+        };
+        if let Err(error) = self.manager.add_action(platform_id(&id), registration) {
+            return Some(error);
+        }
         self.entries.insert(id, entry);
         None
     }
@@ -429,9 +459,101 @@ impl ActionRegistry {
                 unknown.as_str()
             ));
         }
+        let contribution = group_contribution(&group);
+        if let Err(error) = self.manager.add_group(contribution) {
+            return Some(error);
+        }
         self.top_level.push(group);
         None
     }
+}
+
+fn platform_id(id: &ActionId) -> PlatformActionId {
+    PlatformActionId::new(id.as_str())
+}
+
+fn group_contribution(group: &Group) -> ActionGroupContribution {
+    let mut contribution = ActionGroupContribution::new(group.id.as_str(), group.title.to_string())
+        .with_popup(group.popup);
+    for member in &group.children {
+        contribution.children.push(member_to_contribution(member));
+    }
+    contribution
+}
+
+fn member_to_contribution(member: &Member) -> ActionMember {
+    match member {
+        Member::Action(id) => ActionMember::Action(platform_id(id)),
+        Member::Group(group) => ActionMember::Group(Box::new(group_contribution(group))),
+        Member::Separator => ActionMember::Separator,
+    }
+}
+
+/// 旧产品动作表条目适配为 UIF-1 `AnAction`：呈现由 `keyide-ui::actions::ActionManagerImpl`
+/// 计算，`update` 读取 gpui-kit `App` 宿主上的旧 availability/enabled 闭包。
+struct EntryAction {
+    entry: Entry,
+}
+
+impl AnAction for EntryAction {
+    fn template_presentation(&self) -> PlatformPresentation {
+        let mut presentation = PlatformPresentation::default()
+            .with_text(self.entry.text.to_string())
+            .with_toggle(self.entry.toggle)
+            .with_enabled(matches!(self.entry.kind, Kind::Live { .. }));
+        if let Some(icon) = &self.entry.icon {
+            presentation = presentation.with_icon(icon.to_string());
+        }
+        presentation
+    }
+
+    fn update(&self, event: &mut AnActionEvent<'_>) {
+        let place = Place::from_action_place(event.place()).unwrap_or(Place::MainMenu);
+        let Some(app) = event.native_host::<App>() else {
+            let live = matches!(self.entry.kind, Kind::Live { .. });
+            let presentation = event.presentation_mut();
+            presentation.enabled = live && presentation.enabled;
+            presentation.toggle = self.entry.toggle;
+            return;
+        };
+        let availability = self.entry.availability(app, place);
+        let live = matches!(self.entry.kind, Kind::Live { .. });
+        let live_enabled = self.entry.enabled(app);
+        let presentation = event.presentation_mut();
+        presentation.visible = availability.visible;
+        presentation.enabled = live && live_enabled && availability.enabled;
+        presentation.checked = availability.checked;
+        presentation.toggle = self.entry.toggle;
+    }
+
+    fn action_update_thread(&self) -> keyide_platform::ui::action::ActionUpdateThread {
+        keyide_platform::ui::action::ActionUpdateThread::Ui
+    }
+}
+
+fn product_ui_context(cx: &App) -> UiContext {
+    let mut sink = keyide_platform::ui::data::DataSink::new();
+    if let Some(application) = crate::kernel::application(cx) {
+        sink.put(APPLICATION, application.clone());
+    }
+    if let Some(project) = crate::kernel::project(cx) {
+        sink.put(PROJECT, project.clone());
+        sink.put(
+            READINESS,
+            ReadinessInfo::from_state(project.readiness().state()),
+        );
+    }
+    if let Some(editor) = crate::workspace_session::editor(cx) {
+        let session = editor.read(cx);
+        if let Some(tab) = session.active_tab() {
+            sink.put(SELECTED_PATH, tab.path().to_path_buf());
+            let selection = tab.editor().read(cx).selected_text().to_string();
+            if !selection.is_empty() {
+                sink.put(SELECTION, selection);
+            }
+        }
+    }
+    UiContext::from_snapshot(sink.into_snapshot(), 0)
 }
 
 /// 只服务 `ActionRegistry::contribute`：11·2 的 `install` 挂每组时逐棵走它。
@@ -455,31 +577,34 @@ fn first_unknown(group: &Group, entries: &HashMap<ActionId, Entry>) -> Option<Ac
 }
 
 /// 呈现：纯函数、O(1)。未登记 id 一律不可见且置灰，但文本回得去，方便载体出声定位抄漏的行。
-/// 消费点在 11·5 的投影。
+/// 消费点在 11·5 的投影。UIF-1 起委托 `keyide-ui::actions::ActionManagerImpl` 计算。
 pub fn present(id: ActionId, place: Place, cx: &App) -> Presentation {
-    // `entry` 按值吃 id（表就是按 id 索引的），这里克隆一份把原名留给未登记的兜底分支。
-    match ActionRegistry::global(cx).entry(id.clone()) {
-        None => Presentation {
+    let registry = ActionRegistry::global(cx);
+    if registry.entry(id.clone()).is_none() {
+        return Presentation {
             text: SharedString::from(id.as_str()),
             enabled: false,
             visible: false,
             checked: false,
             toggle: CommandToggle::None,
-        },
-        Some(entry) => {
-            let availability = entry.availability(cx, place);
-            let readiness_ok = entry.readiness.is_none_or(|required| {
-                crate::kernel::project(cx)
-                    .is_none_or(|project| project.readiness().allows(required))
-            });
-            Presentation {
-                text: entry.text.clone(),
-                enabled: entry.enabled(cx) && availability.enabled && readiness_ok,
-                visible: entry.places.contains(&place) && availability.visible,
-                checked: availability.checked,
-                toggle: entry.toggle,
-            }
-        }
+        };
+    }
+    let context = product_ui_context(cx);
+    let platform = registry.manager.presentation(
+        &platform_id(&id),
+        place.action_place(),
+        &context,
+        Some(cx as &dyn Any),
+    );
+    Presentation {
+        text: platform
+            .text
+            .map(SharedString::from)
+            .unwrap_or_else(|| SharedString::from(id.as_str())),
+        enabled: platform.enabled,
+        visible: platform.visible,
+        checked: platform.checked,
+        toggle: platform.toggle,
     }
 }
 
@@ -598,6 +723,10 @@ fn build_registry(cx: &App) -> (ActionRegistry, Vec<String>, bool) {
             failures.push(failure);
         }
     }
+    if let Some(application) = crate::kernel::application(cx) {
+        failures.extend(registry.manager.ingest_action_contributions(application));
+        failures.extend(registry.manager.ingest_legacy_commands(application));
+    }
     (registry, failures, missing_panel_registry)
 }
 
@@ -615,6 +744,46 @@ mod tests {
             let mut registry = ActionRegistry::default();
             build(&mut registry);
             cx.set_global(registry);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn product_catalog_dtos_are_registered_and_presented_through_action_manager(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(crate::app::init);
+        cx.read(|cx| {
+            let application = crate::kernel::application(cx).expect("application");
+            let action_entries = application
+                .extensions()
+                .items(&keyide_platform::ui::action::ACTION_EP);
+            assert!(
+                action_entries
+                    .iter()
+                    .any(|entry| entry.value.id.as_str() == "Exit"),
+                "产品目录动作应注册到 ACTION_EP"
+            );
+            let group_entries = application
+                .extensions()
+                .items(&keyide_platform::ui::action::ACTION_GROUP_EP);
+            assert!(
+                group_entries
+                    .iter()
+                    .any(|entry| entry.value.id.as_str() == "FileMenu"),
+                "产品目录组应注册到 ACTION_GROUP_EP"
+            );
+            let registry = ActionRegistry::global(cx);
+            assert!(registry.manager.contains(&PlatformActionId::new("Exit")));
+            assert!(
+                registry
+                    .manager
+                    .contains_group(&PlatformActionId::new("FileMenu"))
+            );
+            let menu = present(ActionId::new("Exit"), Place::MainMenu, cx);
+            let search = present(ActionId::new("Exit"), Place::ActionSearch, cx);
+            assert!(menu.visible && !menu.enabled, "占位动作可见且恒灰");
+            assert_eq!(search.text, menu.text);
+            assert!(search.visible);
         });
     }
 

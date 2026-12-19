@@ -774,6 +774,8 @@ impl ExtensionHostService {
 
         let batch = ContributionBatch {
             commands: build_command_contributions(&registered.id, client, &delta),
+            actions: Vec::new(),
+            action_groups: Vec::new(),
             settings: build_setting_contributions(&delta),
             languages: build_language_contributions(&delta),
             file_types: build_file_type_contributions(&delta),
@@ -1640,6 +1642,8 @@ fn build_debug_adapter_contributions(
 fn build_static_batch(plugin_id: &str, contributions: &HostContributions) -> ContributionBatch {
     ContributionBatch {
         commands: build_static_command_contributions(plugin_id, contributions),
+        actions: Vec::new(),
+        action_groups: Vec::new(),
         settings: build_setting_contributions(contributions),
         languages: build_language_contributions(contributions),
         file_types: build_file_type_contributions(contributions),

@@ -20,7 +20,7 @@ use gpui_kit::component::GlobalState;
 use gpui_kit::component::menu::{AppMenuBar, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Menu, MenuItem,
+    App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Menu,
     ParentElement as _, ReadGlobal as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, TestSupportExt as _, Window,
 };
@@ -31,46 +31,58 @@ use crate::action::{ActionRegistry, Kind, Place, Unimplemented};
 use keyide_platform::commands::CommandToggle;
 
 pub fn to_menus(nodes: &[Node], cx: &App) -> Vec<Menu> {
-    nodes
-        .iter()
-        .filter_map(|node| match node {
-            Node::Submenu {
-                title, children, ..
-            } => Some(Menu {
-                name: title.clone(),
-                items: children.iter().map(|child| to_item(child, cx)).collect(),
-                // 组不置灰：裁定 C（spec §9 待决项 2）。库只接叶子 disabled，写 !enabled 也不画。
-                disabled: false,
-            }),
-            _ => None,
-        })
-        .collect()
+    let action_nodes: Vec<keyide_platform::ui::action::ActionNode> =
+        nodes.iter().map(to_action_node).collect();
+    keyide_ui::actions::carriers::menu_bar::to_menus(&action_nodes, &|id| {
+        let root_id = crate::action::ActionId::new(id.as_str());
+        real_action(&root_id, cx)
+    })
 }
 
-fn to_item(node: &Node, cx: &App) -> MenuItem {
+fn to_action_node(node: &Node) -> keyide_platform::ui::action::ActionNode {
+    use keyide_platform::ui::action::{ActionId as PlatformActionId, ActionNode, Presentation};
     match node {
-        Node::Separator => MenuItem::Separator,
+        Node::Separator => ActionNode::Separator,
         Node::Submenu {
-            title, children, ..
-        } => MenuItem::Submenu(Menu {
-            name: title.clone(),
-            items: children.iter().map(|child| to_item(child, cx)).collect(),
-            // 同 to_menus：组这一格不写 !enabled（裁定 C）。
-            disabled: false,
-        }),
+            id,
+            title,
+            icon,
+            enabled,
+            children,
+        } => {
+            let mut presentation = Presentation::default()
+                .with_text(title.to_string())
+                .with_enabled(*enabled);
+            if let Some(icon) = icon {
+                presentation = presentation.with_icon(icon.to_string());
+            }
+            ActionNode::Submenu {
+                id: PlatformActionId::new(id.as_str()),
+                presentation,
+                children: children.iter().map(to_action_node).collect(),
+            }
+        }
         Node::Item {
             id,
             title,
+            icon,
             enabled,
             checked,
-            ..
-        } => MenuItem::Action {
-            name: title.clone(),
-            action: real_action(id, cx),
-            os_action: None,
-            checked: *checked,
-            disabled: !enabled,
-        },
+            toggle,
+        } => {
+            let mut presentation = Presentation::default()
+                .with_text(title.to_string())
+                .with_enabled(*enabled)
+                .with_checked(*checked)
+                .with_toggle(*toggle);
+            if let Some(icon) = icon {
+                presentation = presentation.with_icon(icon.to_string());
+            }
+            ActionNode::Action {
+                id: PlatformActionId::new(id.as_str()),
+                presentation,
+            }
+        }
     }
 }
 
@@ -291,104 +303,17 @@ pub fn populate_native_menu(
 }
 
 fn popup_items(nodes: &[Node], window: &mut Window, cx: &mut App) -> Vec<PopupMenuItem> {
-    nodes
-        .iter()
-        .map(|node| popup_item(node, window, cx))
-        .collect()
-}
-
-fn popup_item(node: &Node, window: &mut Window, cx: &mut App) -> PopupMenuItem {
-    match node {
-        Node::Separator => PopupMenuItem::separator(),
-        Node::Submenu {
-            title,
-            children,
-            enabled,
-            ..
-        } => {
-            let label = title.clone();
-            let child_nodes = children.clone();
-            let submenu = build_submenu(label.clone(), &child_nodes, window, cx);
-            PopupMenuItem::submenu(title.clone(), submenu).disabled(!enabled)
-        }
-        Node::Item {
-            id,
-            title,
-            enabled,
-            checked,
-            toggle,
-            ..
-        } => {
-            let action = real_action(id, cx);
-            if *toggle == CommandToggle::Radio {
-                return radio_popup_item(title.to_string(), *checked, !enabled, action);
-            }
-            PopupMenuItem::new(title.clone())
-                .action(action)
-                .checked(*checked && *toggle != CommandToggle::None)
-                .disabled(!enabled)
-        }
-    }
-}
-
-fn build_submenu(
-    label: SharedString,
-    children: &[Node],
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<PopupMenu> {
-    let items = popup_items(children, window, cx);
-    PopupMenu::build(window, cx, move |popup, _, _| {
-        let mut popup = popup.accessibility_label(label.clone());
-        for item in items {
-            popup = popup.item(item);
-        }
-        popup
-    })
-}
-
-fn radio_popup_item(
-    label: String,
-    checked: bool,
-    disabled: bool,
-    action: Box<dyn gpui_kit::Action>,
-) -> PopupMenuItem {
-    use gpui_kit::component::ActiveTheme as _;
-    use gpui_kit::{IntoElement, ParentElement as _, Styled as _, div, px};
-    let text = label.clone();
-    PopupMenuItem::element(move |_, cx| {
-        let theme = cx.theme();
-        let border = if checked {
-            theme.accent
-        } else {
-            theme.muted_foreground
-        };
-        let dot = if checked {
-            theme.accent
-        } else {
-            gpui_kit::Hsla::transparent_black()
-        };
-        div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(
-                div()
-                    .size(px(14.))
-                    .rounded(px(7.))
-                    .border_1()
-                    .border_color(border)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().size(px(7.)).rounded(px(3.5)).bg(dot)),
-            )
-            .child(text.clone())
-            .into_any_element()
-    })
-    .accessibility_label(label)
-    .action(action)
-    .disabled(disabled)
+    let action_nodes: Vec<keyide_platform::ui::action::ActionNode> =
+        nodes.iter().map(to_action_node).collect();
+    keyide_ui::actions::carriers::popup::to_popup_items(
+        &action_nodes,
+        &|id, cx| {
+            let root_id = crate::action::ActionId::new(id.as_str());
+            real_action(&root_id, cx)
+        },
+        window,
+        cx,
+    )
 }
 
 /// 建条 + 首灌。`Workspace::new` 拿它建字段。
@@ -433,7 +358,7 @@ mod tests {
     // `MenuItem`、`GlobalState`、`Node` 随 `super::*` 从文件头进来。
     use crate::action::tree::tree;
     use crate::action::{ActionId, Group, Place};
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::{AppContext as _, MenuItem, TestAppContext};
     use keyide_platform::commands::CommandToggle;
 
     #[gpui_kit::test]

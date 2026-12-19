@@ -49,6 +49,7 @@ impl PlatformServices {
         services.register(PsiProviderRegistry::new());
         let pipeline = ContributionPipeline::new();
         crate::commands::install_contribution_sink(&pipeline);
+        crate::ui::action::install_contribution_sink(&pipeline);
         crate::settings::contribution::install_contribution_sink(&pipeline);
         crate::language::registry::install_contribution_sink(&pipeline);
         crate::file_types::install_contribution_sink(&pipeline);

@@ -32,6 +32,9 @@
 //! 工具链铁律（计划 §0.3）：默认只用 gpui-kit；直接 `gpui` 仅允许 `gpui_ext/` 已登记例外。
 //! 可执行边界门禁见 [`boundary_tests`]。
 
+pub mod actions;
+pub mod context;
+pub mod data;
 pub mod dialogs;
 pub mod gpui_ext;
 pub mod notifications;

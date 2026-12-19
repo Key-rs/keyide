@@ -55,6 +55,7 @@ impl ContributionOwner {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ContributionKind {
     Command,
+    Action,
     Settings,
     Language,
     FileType,
@@ -67,6 +68,7 @@ impl fmt::Display for ContributionKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Command => "command",
+            Self::Action => "action",
             Self::Settings => "settings",
             Self::Language => "language",
             Self::FileType => "fileType",
@@ -185,6 +187,8 @@ impl SyntaxContribution {
 #[derive(Default)]
 pub struct ContributionBatch {
     pub commands: Vec<CommandContribution>,
+    pub actions: Vec<crate::ui::action::ActionContribution>,
+    pub action_groups: Vec<crate::ui::action::ActionGroupContribution>,
     pub settings: Vec<SettingContribution>,
     pub languages: Vec<LanguageDescriptor>,
     pub file_types: Vec<FileTypeDescriptor>,
@@ -200,6 +204,8 @@ impl ContributionBatch {
 
     pub fn is_empty(&self) -> bool {
         self.commands.is_empty()
+            && self.actions.is_empty()
+            && self.action_groups.is_empty()
             && self.settings.is_empty()
             && self.languages.is_empty()
             && self.file_types.is_empty()
@@ -211,6 +217,7 @@ impl ContributionBatch {
     pub fn has_kind(&self, kind: ContributionKind) -> bool {
         match kind {
             ContributionKind::Command => !self.commands.is_empty(),
+            ContributionKind::Action => !self.actions.is_empty() || !self.action_groups.is_empty(),
             ContributionKind::Settings => !self.settings.is_empty(),
             ContributionKind::Language => !self.languages.is_empty(),
             ContributionKind::FileType => !self.file_types.is_empty(),
@@ -630,6 +637,8 @@ mod tests {
                 &[],
                 |_| {},
             )],
+            actions: Vec::new(),
+            action_groups: Vec::new(),
             settings: vec![
                 SettingContribution::new(
                     "pipeline.test.mode",

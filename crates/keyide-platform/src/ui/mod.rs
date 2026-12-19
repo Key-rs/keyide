@@ -21,3 +21,6 @@
 //!
 //! 可执行边界门禁：`crates/keyide-platform/src/boundary_tests.rs` 与
 //! `crates/keyide-ui/src/boundary_tests.rs`。
+
+pub mod action;
+pub mod data;
