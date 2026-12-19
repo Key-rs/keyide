@@ -1,6 +1,17 @@
 [workspace]
-members = ["crates/keyide-platform", "crates/keyide-ui"]
-default-members = [".", "crates/keyide-platform", "crates/keyide-ui"]
+members = [
+    "crates/keyide-platform",
+    "crates/keyide-ui",
+    "crates/keyide-product-idea",
+    "crates/keyide-product-minimal",
+]
+default-members = [
+    ".",
+    "crates/keyide-platform",
+    "crates/keyide-ui",
+    "crates/keyide-product-idea",
+    "crates/keyide-product-minimal",
+]
 resolver = "3"
 
 [package]
@@ -14,6 +25,9 @@ publish = false
 keyide-platform = { path = "crates/keyide-platform" }
 # UI 平台适配层（INF-P1.5c 起）：通用 Dialog/Notification GPUI 运行时，保持与 IDEA 壳分离。
 keyide-ui = { path = "crates/keyide-ui" }
+# 产品包（UIF-7）：IDEA / minimal 品牌、资产与产品数据；只依赖 keyide-ui/keyide-platform。
+keyide-product-idea = { path = "crates/keyide-product-idea" }
+keyide-product-minimal = { path = "crates/keyide-product-minimal" }
 # 路径指向本机 gpui-kit 克隆：读的源码和编出来的二进制是同一份。改回发布版时写成 gpui-kit = "0.13"。
 gpui-kit = { path = "../../gpui-kit/crates/kit" }
 # 布局存取的 JSON 编解码；gpui-kit 没有再导出 serde_json，故自行声明。

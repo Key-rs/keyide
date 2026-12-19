@@ -1,0 +1,9 @@
+[package]
+name = "keyide-product-minimal"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+keyide-platform = { path = "../keyide-platform" }
+keyide-ui = { path = "../keyide-ui" }

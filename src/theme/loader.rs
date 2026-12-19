@@ -8,11 +8,11 @@ use super::resolve::{self, Error as ResolveError, IdeTheme};
 use super::schema::{IdeSection, ThemeSet};
 
 /// 内置主题随二进制编译进去：主题目录缺失或被改坏时，界面仍然有唯一一份可信数值可用。
-pub(crate) const BUILTIN_JSON: &str = include_str!("./idea-islands-dark.json");
-pub(crate) const BUILTIN_LIGHT_JSON: &str = include_str!("./idea-islands-light.json");
+pub(crate) const BUILTIN_JSON: &str = keyide_product_idea::THEME_DARK_JSON;
+pub(crate) const BUILTIN_LIGHT_JSON: &str = keyide_product_idea::THEME_LIGHT_JSON;
 
 /// 内置主题在仓库里的路径，只为报错时能指到改得动的文件。
-const BUILTIN_PATH: &str = "src/theme/idea-islands-dark.json";
+const BUILTIN_PATH: &str = keyide_product_idea::THEME_DARK_PATH;
 
 /// 内置主题的那一段，同时充当所有主题的逐键回退表（§12）。
 ///
@@ -78,7 +78,7 @@ pub(crate) fn try_builtin() -> Result<Vec<IdeTheme>, Error> {
     let mut out = parse_source(BUILTIN_JSON, BUILTIN_PATH)?;
     out.extend(parse_source(
         BUILTIN_LIGHT_JSON,
-        "src/theme/idea-islands-light.json",
+        keyide_product_idea::THEME_LIGHT_PATH,
     )?);
     Ok(out)
 }

@@ -8,7 +8,7 @@
 //! - [`notifications::NotificationRuntime`]：消费平台通知事件流，供通知中心与测试查询；
 //! - [`gpui_ext`]：唯一允许直接使用 `gpui` 的隔离适配层（默认空，每个例外须登记计划 §10.2）。
 //!
-//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；UIF-2 已落地 `design`/`components`/`dialogs`/`popups`；UIF-3 已落地 `workbench`/`tool_windows`；UIF-4 已落地 `editor`；UIF-5 已落地 `settings`；UIF-6 已落地 `notifications`/`status_bar`/`welcome`/`panels`）：
+//! 模块骨架（UIF-1 已落地 `data`/`context`/`actions`；UIF-2 已落地 `design`/`components`/`dialogs`/`popups`；UIF-3 已落地 `workbench`/`tool_windows`；UIF-4 已落地 `editor`；UIF-5 已落地 `settings`；UIF-6 已落地 `notifications`/`status_bar`/`welcome`/`panels`；UIF-7 起 `kit` 作为产品包唯一 gpui-kit 公开 API 出口）：
 //! - `data/`：DataContext 实现、UiDataProvider 链、UiDataRule 应用（UIF-1）；
 //! - `context/`：UiContext 快照与组装（UIF-1）；
 //! - `actions/`：ActionManager/Presentation/更新会话/工具栏/弹出菜单/菜单模型与载体（UIF-1）；
@@ -35,6 +35,10 @@
 //!
 //! 工具链铁律（计划 §0.3）：默认只用 gpui-kit；直接 `gpui` 仅允许 `gpui_ext/` 已登记例外。
 //! 可执行边界门禁见 [`boundary_tests`]。
+
+/// 产品包统一通过 `keyide_ui::kit` 使用 gpui-kit 公开 API（视图/窗口/实体/组件类型）；
+/// `keyide-product-*` 不得在 Cargo.toml 直接依赖 `gpui-kit`/`gpui`，也不得直接 `use gpui_kit::`。
+pub use gpui_kit as kit;
 
 pub mod actions;
 pub mod components;

@@ -72,6 +72,7 @@ impl PanelFactoryTable {
             .map_or_else(|| placeholder_factory(facts), |factory| factory(facts))
     }
 
+    #[allow(dead_code)] // 测试与产品包 key 校验入口
     pub fn keys(&self) -> Vec<String> {
         let mut keys: Vec<String> = self.entries.keys().cloned().collect();
         keys.sort_unstable();

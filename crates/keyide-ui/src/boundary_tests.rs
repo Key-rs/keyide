@@ -35,6 +35,7 @@ const FORBIDDEN_ASSET_OR_FS: &[&str] =
     &["include_bytes!", "include_str!", "std::fs", "std::process"];
 
 const ALLOWED_UI_DEPENDENCIES: &[&str] = &["keyide-platform", "gpui-kit"];
+const ALLOWED_PRODUCT_DEPENDENCIES: &[&str] = &["keyide-ui", "keyide-platform"];
 
 /// 与计划 §10.2「gpui 例外登记表」同步：只有列在这里的 `gpui_ext/` 文件才允许直接使用 `gpui`。
 /// 当前没有例外；新增例外必须先登记计划表格，再改这里与对应边界测试。
@@ -388,6 +389,18 @@ fn ui_crate_dependencies_stay_platform_and_gpui_kit_only() {
             .any(|dep| dep == "gpui" || dep == "gpui-kit"),
         "keyide-platform 正式依赖不得出现 gpui/gpui-kit: {platform_deps:?}"
     );
+    for dep in &ui_deps {
+        assert!(
+            !dep.starts_with("keyide-product"),
+            "keyide-ui 不得依赖产品包: {dep}"
+        );
+    }
+    for dep in &platform_deps {
+        assert!(
+            !dep.starts_with("keyide-product"),
+            "keyide-platform 不得依赖产品包: {dep}"
+        );
+    }
 
     let root_manifest = fs::read_to_string(root.join("Cargo.toml")).expect("读取根 Cargo.toml");
     let root_deps = cargo_dependency_names(&root_manifest, "dependencies");
@@ -431,6 +444,58 @@ fn ui_boundary_scanner_catches_injected_violations() {
     assert!(scan_ecosystem_terms(clean).is_empty());
     assert!(!scan_direct_gpui("gpui_ext/overlay.rs", "use gpui::App;").is_empty());
     assert!(REGISTERED_GPUI_EXT_FILES.is_empty());
+}
+
+/// UIF-7 产品包边界：正式/开发依赖只允许 `keyide-ui` + `keyide-platform`（不直接依赖
+/// gpui-kit/gpui）；生产源码不得 `use gpui_kit::`/`gpui::` 或引用根包 `keyide::`。
+#[test]
+fn product_crates_depend_only_on_ui_and_platform_without_direct_gpui_kit() {
+    let root = workspace_root();
+    let mut failures = Vec::new();
+    for crate_name in ["keyide-product-idea", "keyide-product-minimal"] {
+        let manifest_path = root.join("crates").join(crate_name).join("Cargo.toml");
+        let manifest = fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|_| panic!("读取 {crate_name} Cargo.toml"));
+        for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            for dep in cargo_dependency_names(&manifest, section) {
+                if !ALLOWED_PRODUCT_DEPENDENCIES.contains(&dep.as_str()) {
+                    failures.push(format!(
+                        "{crate_name} [{section}] 出现不允许依赖 `{dep}`；产品包只允许 {ALLOWED_PRODUCT_DEPENDENCIES:?}（不得直接依赖 gpui-kit/gpui）"
+                    ));
+                }
+            }
+        }
+        let mut files = Vec::new();
+        collect_source_files(
+            &root.join("crates").join(crate_name).join("src"),
+            &mut files,
+        );
+        for file in files {
+            let source = fs::read_to_string(&file).expect("读取产品包源码");
+            let code = production_code(&source);
+            let rel = file
+                .strip_prefix(&root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if find_ident(&code, "gpui_kit") || code.contains("gpui_kit") {
+                failures.push(format!(
+                    "{rel}: 产品包不得直接使用 gpui_kit；请通过 keyide_ui::kit/暴露接口使用"
+                ));
+            }
+            if find_ident(&code, "gpui") {
+                failures.push(format!("{rel}: 产品包不得直接使用 gpui"));
+            }
+            if code.contains("keyide::") {
+                failures.push(format!("{rel}: 产品包不得引用根包 keyide::"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "UIF-7 产品包依赖/视图边界违规:\n{}",
+        failures.join("\n")
+    );
 }
 
 /// 根包生产源码同样遵守 gpui-kit 优先：只能 `use gpui_kit::`，不得直接 `use gpui::`。

@@ -20,27 +20,24 @@ pub struct ProductProfile {
     pub plugins: &'static [&'static dyn Plugin],
 }
 
-/// 最小产品自绘 logo：非 JetBrains 资产，蓝色圆角方块 + 白色折线（`product.rs` 内联 SVG）。
-pub const MINIMAL_LOGO: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="3" fill="#2F6FED"/><path d="M4.5 11.5V4.5l7 7v-7" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
-
 /// 最小产品独立插件表：不加载 platform/cmake/git/terminal/vcs-github 等 IDEA 专属单元。
 pub const MINIMAL_PLUGINS: &[&dyn Plugin] = &[&MinimalPlugin];
 
 /// 默认 IDEA 参考产品：logo、Home 标题与内置插件表与 P1–P4 完全一致。
 pub const IDEA: ProductProfile = ProductProfile {
-    id: "idea",
-    display_name: "IDEA",
-    home_title: "IntelliJ IDEA Home",
-    logo: include_bytes!("assets/icons/idea_16.svg"),
+    id: keyide_product_idea::ID,
+    display_name: keyide_product_idea::DISPLAY_NAME,
+    home_title: keyide_product_idea::HOME_TITLE,
+    logo: keyide_product_idea::LOGO_SVG,
     plugins: plugins::BUILTIN_PLUGINS,
 };
 
 /// 第二产品：最小 IDE（真实文件树 + 多标签编辑器 + 核心命令面板/设置/通知/工具窗口）。
 pub const MINIMAL: ProductProfile = ProductProfile {
-    id: "minimal",
-    display_name: "Keyide Minimal",
-    home_title: "Keyide Minimal Home",
-    logo: MINIMAL_LOGO,
+    id: keyide_product_minimal::ID,
+    display_name: keyide_product_minimal::DISPLAY_NAME,
+    home_title: keyide_product_minimal::HOME_TITLE,
+    logo: keyide_product_minimal::LOGO_SVG,
     plugins: MINIMAL_PLUGINS,
 };
 
@@ -54,97 +51,37 @@ pub fn by_id(id: &str) -> Option<&'static ProductProfile> {
 }
 
 impl ProductProfile {
-    /// 产品工作台配置（UIF-3）：IDEA/minimal 复用同一 `Workbench` 框架，只提供自己的
-    /// 品牌/标题/logo 与面板工厂 key 子集。
+    /// 产品工作台配置（UIF-3/UIF-7）：委托产品包构造 `WorkbenchConfig`（品牌/标题/logo/
+    /// 面板工厂 key），IDEA 与 minimal 复用同一 `Workbench` 框架。
     pub fn workbench_config(&self) -> keyide_ui::workbench::WorkbenchConfig {
-        let mut config =
-            keyide_ui::workbench::WorkbenchConfig::new(self.id, self.display_name, self.home_title)
-                .with_logo(keyide_platform::ui::theme::IconSource::bytes(
-                    self.logo.to_vec(),
-                ));
-        let all_keys = crate::dock::panels::default_factory_table().keys();
         if self.id == MINIMAL.id {
-            for key in ["editor", "project", "notifications"] {
-                config = config.with_panel_factory_key(key);
-            }
+            keyide_product_minimal::workbench_config()
         } else {
-            for key in all_keys {
-                config = config.with_panel_factory_key(key);
-            }
+            keyide_product_idea::workbench_config()
         }
-        config
     }
 
-    /// 产品欢迎屏 provider（UIF-6）：IDEA/minimal 各自贡献品牌标题、动作与 onboarding 步骤，
-    /// 由 `keyide.welcomeScreen` EP 进入通用 `WelcomeScreenManager`。
+    /// 产品欢迎屏 provider（UIF-6/UIF-7）：由产品包提供数据，经 `keyide.welcomeScreen` EP
+    /// 进入通用 `WelcomeScreenManager`。
     pub fn welcome_provider(
         &self,
     ) -> keyide_platform::ui::welcome::WelcomeScreenProviderDescriptor {
-        use keyide_platform::ui::welcome::{
-            OnboardingStepDescriptor, WelcomeActionDescriptor, WelcomeScreenProviderDescriptor,
-        };
-        let steps = if self.id == MINIMAL.id {
-            vec![
-                OnboardingStepDescriptor::new("minimal.open", "打开文件夹")
-                    .with_description("选择一个本地文件夹开始编辑。")
-                    .with_command("OpenFolder")
-                    .with_weight(1),
-                OnboardingStepDescriptor::new("minimal.edit", "编辑文件")
-                    .with_description("在项目树双击文件打开多标签编辑器。")
-                    .with_command("File.Open")
-                    .with_weight(2),
-                OnboardingStepDescriptor::new("minimal.settings", "调整设置")
-                    .with_description("通过设置窗口配置编辑器与通知。")
-                    .with_command("ShowSettings")
-                    .with_weight(3),
-            ]
+        if self.id == MINIMAL.id {
+            keyide_product_minimal::welcome_provider()
         } else {
-            vec![
-                OnboardingStepDescriptor::new("product.open", "打开或创建项目")
-                    .with_description("从本地目录或版本控制开始。")
-                    .with_command("OpenFolder")
-                    .with_weight(1),
-                OnboardingStepDescriptor::new("product.toolchain", "配置工具链")
-                    .with_description("确认构建工具链与运行配置。")
-                    .with_command("Build.Configure")
-                    .with_weight(2),
-                OnboardingStepDescriptor::new("product.run", "构建并运行")
-                    .with_description("使用运行配置启动并查看输出。")
-                    .with_command("Run")
-                    .with_weight(3),
-            ]
-        };
-        WelcomeScreenProviderDescriptor::new(format!("{}.welcome", self.id), self.home_title)
-            .with_priority(if self.id == MINIMAL.id { 50 } else { 100 })
-            .with_factory_key(format!("{}.welcome", self.id))
-            .with_recent_projects_limit(if self.id == MINIMAL.id { 5 } else { 10 })
-            .with_actions([
-                WelcomeActionDescriptor::new("open", "打开")
-                    .with_command("OpenFolder")
-                    .primary()
-                    .with_weight(1),
-                WelcomeActionDescriptor::new("new", "新建")
-                    .with_command("NewProject")
-                    .with_weight(2),
-            ])
-            .with_onboarding_steps(steps)
+            keyide_product_idea::welcome_provider()
+        }
     }
 
-    /// 产品通知分组数据（UIF-6）：经 `keyide.notificationGroup` EP 贡献到通知服务。
+    /// 产品通知分组数据（UIF-6/UIF-7）：由产品包提供，经 `keyide.notificationGroup` EP 贡献。
     pub fn notification_groups(
         &self,
     ) -> Vec<keyide_platform::ui::notifications::NotificationGroupDescriptor> {
-        use keyide_platform::ui::notifications::{
-            NotificationDisplayType, NotificationGroupDescriptor,
-        };
-        vec![
-            NotificationGroupDescriptor::new(
-                format!("{}.product", self.id),
-                format!("{} 产品", self.display_name),
-            )
-            .with_display_type(NotificationDisplayType::Balloon)
-            .with_weight(200),
-        ]
+        if self.id == MINIMAL.id {
+            keyide_product_minimal::notification_groups()
+        } else {
+            keyide_product_idea::notification_groups()
+        }
     }
 }
 
@@ -276,7 +213,13 @@ mod tests {
         assert_eq!(IDEA.id, "idea");
         assert_eq!(IDEA.display_name, "IDEA");
         assert_eq!(IDEA.home_title, "IntelliJ IDEA Home");
-        assert_eq!(IDEA.logo, include_bytes!("assets/icons/idea_16.svg"));
+        assert_eq!(IDEA.logo, keyide_product_idea::LOGO_SVG);
+        let mut idea_keys = IDEA.workbench_config().panel_factory_keys;
+        idea_keys.sort();
+        assert_eq!(
+            idea_keys,
+            crate::dock::panels::default_factory_table().keys()
+        );
         assert_eq!(
             plugin_ids(&IDEA),
             plugin_ids(&ProductProfile {
