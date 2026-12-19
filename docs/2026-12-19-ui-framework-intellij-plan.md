@@ -834,6 +834,16 @@ pub struct WorkbenchConfig {
 - 偏差：`DialogWrapperPeer` 自定义内容使用 gpui-kit AlertDialog 呈现、校验失败保留对话框并刷新窗口（完整模态栈/GlassPane 随 UIF-3）；`SettingsEntryMenu` 像素级自定义菜单仍为产品适配器（通用 `ListPopup`/组件已提供，迁移随 UIF-3 载体收口）；组件焦点/键盘/DPI 细节在 UIF-3/4 真实消费者中继续补齐；`src/theme` 仍保留产品主题 JSON 解析/令牌结构，通用层通过适配器消费。
 - 下一步：UIF-3（Workbench + ToolWindow 框架）。
 
+#### 2026-12-19 UIF-3：Workbench + ToolWindow 框架基础（完成，提交 `22f827e`）
+
+- 平台新增 `ui::toolwindow`：`ToolWindowEP`（id/title/hint/anchor/icon/factory_key/condition/secondary/can_close_contents/do_not_activate_on_start/order/split/extensions + 校验）、`LayoutProfileDescriptor`/`LayoutApplyMode::{SeedOnly,ForceOnce}`、`ContentState`/`ToolWindowState`/`DesktopLayout`（serde 往返）、`ToolWindowManager` 服务契约、`keyide.toolWindow.framework`/`keyide.toolWindowLayoutProfileProvider` EP；旧 `keyide.toolWindow`/`ToolWindowDescriptor` 兼容保留，旧 anchor/mode/extensions 增 serde 派生。
+- `keyide-ui::tool_windows`：`ToolWindowManagerImpl`（注册/owner 清理/显示/隐藏/激活/toggle/锚点/split/maximized/事件订阅退订/快照/apply/懒创建/多内容 tabs/选择/添加/关闭/释放）、`ToolWindowFactory`/`ToolWindowContent`、`ToolWindowLayoutProfileService`（profile 注册/选择/newUI/SeedOnly/ForceOnce/migrationVersion/失败清单）、`ToolWindowDefaultLayoutManager`、`ProjectFrameToolWindowLayout` + `LayoutStorage` 抽象（无 fs）、`Stripe`/`StripeButton`/`ToolWindowStripeManager`/`ToolWindowPaneNewButtonManager`/`ToolWindowHeader`/`ToolWindowPane`/`ContentLayout`/`ToolWindowDragHelper`/`ToolWindowDropArea` 语义模型与命中测试。
+- `keyide-ui::workbench`：`WorkbenchConfig`（product id/title/home/logo/theme/icon theme/layout profiles/panel factory keys/welcome/status bar + 校验）、`WindowManager`/`WindowManagerImpl`、`IdeFrame`/`IdeFrameEx`/`IdeFrameImpl`、`ProjectFrameHelper`（每 frame 独立 ToolWindowManager/root pane/glass pane/布局 profile）、`IdeRootPane`、`IdeGlassPane`（模态栈/overlay）、`Workbench`（多 frame 创建/激活/关闭/布局 profile 服务）。
+- 产品侧：`ProductProfile::workbench_config()` 为 CLion/minimal 生成共享框架配置（minimal 只保留 editor/project/notifications 工厂 key）；`dock/panels.rs` 新增 `PanelFactoryTable` 注册式工厂表（`factory_for` 兼容委托）；`app::declare_core_extensions` 声明工具窗口框架 EP，`finish_install` 校验产品 WorkbenchConfig 并以 `LayoutProfileDescriptor` DTO 注册产品默认布局 profile（由当前面板注册表 default_states 生成）。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 441 + 平台 401（5 ignored）+ 进程集成 3 + keyide-ui 51 = 896 passed（5 ignored，0 failed）**；CLion 默认布局/尺寸/竖条/面板头/拖拽/持久化/多窗口恢复既有测试保持，`keyide-ui` 边界测试保持全绿。
+- 偏差：CLion 主窗停靠/竖条/面板头/拖拽/持久化仍由根 `src/workspace.rs`/`dock/*`/`chrome/*` 的 gpui-kit 适配器渲染（已通过 `WorkbenchConfig`/`PanelFactoryTable`/布局 profile DTO/`present` 等接入通用模型，但尚未物理迁入 keyide-ui）；`ToolWindowPane`/`Stripe`/`Header`/`DnD` 目前是语义模型与测试，像素渲染保持现状；`WorkspaceHandle.tool_layout` 尚未移除（UIF-7 产品包/根包收口时完成）；完整浮窗/窗口化未实现（仅保留能力标记）；根产品布局 profile 采用 `keyide.toolWindow.framework` EP（旧 `keyide.toolWindow` 兼容并存）。
+- 下一步：UIF-4（Editor 区框架）。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
