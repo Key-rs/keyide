@@ -30,10 +30,15 @@ fn respond(client: &DapClient, request: &Value, body: Value) {
 #[test]
 fn initialize_launch_and_breakpoints_convert_requests_and_responses() {
     let (client, outgoing, _events) = harness();
+    assert_eq!(client.client_info().id, "debug-client");
+    assert_eq!(client.client_info().adapter_id, "debug-adapter");
 
     let initialize = client.initialize();
     let request = outgoing.recv().expect("initialize 请求");
     assert_eq!(request["command"], "initialize");
+    assert_eq!(request["arguments"]["clientID"], "debug-client");
+    assert_eq!(request["arguments"]["clientName"], "Debug Client");
+    assert_eq!(request["arguments"]["adapterID"], "debug-adapter");
     assert_eq!(request["arguments"]["linesStartAt1"], true);
     respond(
         &client,

@@ -95,7 +95,7 @@ impl DapServer {
             let reader = BufReader::new(stderr);
             for line in reader.lines() {
                 match line {
-                    Ok(line) => eprintln!("keyide: DAP stderr: {line}"),
+                    Ok(line) => eprintln!("DAP stderr: {line}"),
                     Err(_) => break,
                 }
             }

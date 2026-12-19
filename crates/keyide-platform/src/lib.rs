@@ -86,7 +86,7 @@ pub use credentials::{
 pub use debugger::{
     Breakpoint, BreakpointEvent, BreakpointEventStream, BreakpointService, DEBUG_ADAPTER_EP,
     DapClient, DapServer, DebugAdapterConfig, DebugAdapterDescriptor, DebugAttachConfig,
-    DebugError, DebugEvent, DebugEventStream, DebugFuture, DebugLaunchConfig,
+    DebugClientInfo, DebugError, DebugEvent, DebugEventStream, DebugFuture, DebugLaunchConfig,
     DebugReverseRequestHandler, EvaluateResult, Scope, SourceBreakpoint, StackFrame, StoppedEvent,
     ThreadInfo, Variable,
 };
@@ -105,8 +105,8 @@ pub use diff::{
     DiffRequest, DiffResult, DiffService, DiffSide, EMPTY_CONTENT_SOURCE, FileDiff, Hunk,
     LOCAL_HISTORY_CONTENT_SOURCE, MergeConflict, MergeError, MergeResolution, SideBySideRow,
     SideRowKind, TextDiff, TextDiffOptions, UnifiedDiff, VCS_REVISION_CONTENT_SOURCE,
-    WORKSPACE_CONTENT_SOURCE, content_sources, contribute_content_source, parse_merge_conflicts,
-    resolve_conflict, resolve_conflicts,
+    VcsRevisionContentSource, WORKSPACE_CONTENT_SOURCE, content_sources, contribute_content_source,
+    parse_merge_conflicts, resolve_conflict, resolve_conflicts,
 };
 pub use disposer::{Disposable, Disposer};
 pub use document::{

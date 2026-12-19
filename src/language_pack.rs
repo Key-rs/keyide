@@ -45,7 +45,9 @@ pub(crate) fn install_contributions(
 /// 独立测试/嵌入装配入口：写入 Application 服务与语法注册表。
 pub(crate) fn install_registries(application: &Application) {
     if let Err(error) = install_contributions(application) {
-        crate::debug_log::error(format!("产品语言包贡献失败: {error}"));
+        let _ = application
+            .logs()
+            .error("language-pack", format!("产品语言包贡献失败: {error}"));
     }
 }
 

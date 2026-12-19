@@ -6,6 +6,7 @@
 mod merge;
 mod service;
 mod text;
+mod vcs;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ pub use text::{
     DiffCell, DiffChange, DiffChangeKind, DiffSide, SideBySideRow, SideRowKind, TextDiff,
     TextDiffOptions,
 };
+pub use vcs::VcsRevisionContentSource;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffLineKind {

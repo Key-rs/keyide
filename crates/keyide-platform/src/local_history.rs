@@ -47,7 +47,7 @@ pub enum HistoryChangeKind {
     Deleted,
 }
 
-/// 标签类型（对齐 IntelliJ LocalHistory 的用户/事件/系统三类标签）。
+/// 标签类型（用户/事件/系统三类标签）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HistoryLabelKind {

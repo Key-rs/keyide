@@ -5,8 +5,9 @@
 //! 与通知能力全部由产品核心共享提供。
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
-
-use crate::plugin::{self, ToolWindowAnchor, ToolWindowDescriptor};
+use keyide_platform::tool_windows::{
+    ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
+};
 
 const PROJECT_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path fill="#CED0D6" d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.6l1.6 2h5.8A1.5 1.5 0 0 1 17 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z"/></svg>"##;
 
@@ -21,7 +22,7 @@ impl Plugin for MinimalPlugin {
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
         for contribution in [project(), notifications()] {
-            plugin::contribute_tool_window(host, contribution);
+            contribute_tool_window(host, contribution);
         }
     }
 }

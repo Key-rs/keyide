@@ -1,8 +1,9 @@
 //! `terminal` 单元：图标出自 `plugins/terminal/lib/terminal.jar`。
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
-
-use crate::plugin::{self, ToolWindowAnchor, ToolWindowDescriptor};
+use keyide_platform::tool_windows::{
+    ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
+};
 
 pub struct TerminalPlugin;
 
@@ -12,7 +13,7 @@ impl Plugin for TerminalPlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
-        plugin::contribute_tool_window(
+        contribute_tool_window(
             host,
             ToolWindowDescriptor::new("terminal", "终端", ToolWindowAnchor::Bottom, 1)
                 .with_hint("行模式终端：逐行执行真实命令并回显 stdout/stderr 与退出码。")

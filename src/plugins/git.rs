@@ -8,6 +8,9 @@ use std::process::{Command, Output};
 use std::sync::Arc;
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+use keyide_platform::tool_windows::{
+    ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
+};
 
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::vcs::{
@@ -15,8 +18,6 @@ use keyide_platform::vcs::{
     VcsChangeList, VcsError, VcsProvider, VcsRevision,
 };
 use keyide_platform::vfs::LocalFileSystem;
-
-use crate::plugin::{self, ToolWindowAnchor, ToolWindowDescriptor};
 
 pub struct GitPlugin;
 
@@ -31,10 +32,12 @@ impl Plugin for GitPlugin {
         keyide_platform::diff::contribute_content_source(
             host,
             10,
-            Arc::new(crate::diff::VcsRevisionContentSource::new(vec![git])),
+            Arc::new(keyide_platform::diff::VcsRevisionContentSource::new(vec![
+                git,
+            ])),
         );
 
-        plugin::contribute_tool_window(
+        contribute_tool_window(
             host,
             ToolWindowDescriptor::new("diff", "差异", ToolWindowAnchor::Bottom, 5)
                 .with_hint("CLion 风格差异查看器：选中变更文件对比 HEAD 与工作区（Git 插件）。"),

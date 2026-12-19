@@ -1,6 +1,7 @@
 //! 产品测试运行时测试：命令 runner 真实执行、EP runner 合并、Run 控制台输出与降级。
 
 use super::*;
+use crate::plugins::platform::CommandTestRunner;
 use gpui_kit::TestAppContext;
 use keyide_platform::execution::RunConfiguration;
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};

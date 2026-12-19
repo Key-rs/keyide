@@ -20,7 +20,7 @@ pub use breakpoints::{BreakpointEvent, BreakpointEventStream, BreakpointService}
 pub use client::{DapClient, DebugEventStream};
 pub use server::DapServer;
 pub use types::{
-    Breakpoint, DebugAdapterConfig, DebugAttachConfig, DebugError, DebugEvent, DebugFuture,
-    DebugLaunchConfig, DebugReverseRequestHandler, EvaluateResult, Scope, SourceBreakpoint,
-    StackFrame, StoppedEvent, ThreadInfo, Variable,
+    Breakpoint, DebugAdapterConfig, DebugAttachConfig, DebugClientInfo, DebugError, DebugEvent,
+    DebugFuture, DebugLaunchConfig, DebugReverseRequestHandler, EvaluateResult, Scope,
+    SourceBreakpoint, StackFrame, StoppedEvent, ThreadInfo, Variable,
 };

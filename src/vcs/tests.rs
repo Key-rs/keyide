@@ -19,7 +19,7 @@ impl Plugin for TestVcsPlugin {
         keyide_platform::diff::contribute_content_source(
             host,
             10,
-            Arc::new(crate::diff::VcsRevisionContentSource::new(vec![
+            Arc::new(keyide_platform::diff::VcsRevisionContentSource::new(vec![
                 self.0.clone(),
             ])),
         );

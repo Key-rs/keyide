@@ -81,7 +81,7 @@ impl ContentRoot {
     }
 }
 
-/// 依赖作用域（对齐 IntelliJ OrderEntry 的 scope 概念）。
+/// 依赖作用域（入口依赖的 scope 概念）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DependencyScope {

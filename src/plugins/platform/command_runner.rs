@@ -1,19 +1,22 @@
-//! 可配置的命令测试 runner（P6.1）：真实启动项目设置 `test.command` 指定的测试命令。
+//! 平台插件单元内置的命令测试 runner：按工程 `test.command` 约定创建命令 runner 并通过
+//! `TEST_RUNNER_PROVIDER_EP` 贡献；只依赖 `keyide_platform` 公共契约与产品约定常量。
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
-
 use std::sync::Arc;
+use std::time::Instant;
 
 use keyide_platform::application::Project;
 use keyide_platform::execution::{
     ProcessConfig, ProcessEncoding, ProcessError, ProcessService, ProcessStdio, RunConfiguration,
 };
+use keyide_platform::settings::{SettingKey, SettingScope, SettingsError};
 use keyide_platform::tasks::{CancelToken, ProgressReporter};
 use keyide_platform::test_runner::{
     TestCase, TestEvent, TestEventSink, TestResult, TestRunError, TestRunSummary, TestRunner,
     TestRunnerCapabilities, TestRunnerProvider, TestStatus, TestSuite,
 };
+
+use crate::product_conventions::TEST_COMMAND_KEY;
 
 #[derive(Clone, Debug)]
 pub struct CommandTestRunner {
@@ -22,6 +25,16 @@ pub struct CommandTestRunner {
 
 /// 插件贡献的命令测试提供者：按工程 `test.command` 设置创建命令 runner。
 pub struct CommandTestRunnerProvider;
+
+fn load_test_command(project: &Project) -> Result<Option<RunConfiguration>, SettingsError> {
+    let key = SettingKey::<Option<RunConfiguration>>::new(
+        TEST_COMMAND_KEY,
+        "core",
+        SettingScope::Project,
+        None,
+    );
+    project.settings_service().get(&key)
+}
 
 impl TestRunnerProvider for CommandTestRunnerProvider {
     fn id(&self) -> &'static str {
@@ -33,11 +46,14 @@ impl TestRunnerProvider for CommandTestRunnerProvider {
     }
 
     fn runners(&self, project: &Project) -> Vec<Arc<dyn TestRunner>> {
-        match crate::settings_schema::load_test_command(project) {
+        match load_test_command(project) {
             Ok(Some(config)) => vec![Arc::new(CommandTestRunner::new(config))],
             Ok(None) => Vec::new(),
             Err(error) => {
-                crate::debug_log::warn(format!("读取测试命令配置失败，忽略: {error}"));
+                let _ = project.application().logs().warn(
+                    "test-runtime",
+                    format!("读取测试命令配置失败，忽略: {error}"),
+                );
                 Vec::new()
             }
         }

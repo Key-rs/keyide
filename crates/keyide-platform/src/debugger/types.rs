@@ -15,6 +15,42 @@ pub type DebugFuture<T> = Pin<Box<dyn Future<Output = Result<T, DebugError>> + S
 pub type DebugReverseRequestHandler =
     Arc<dyn Fn(&str, &Value) -> Result<Value, String> + Send + Sync>;
 
+/// DAP `initialize` 请求里的客户端身份（由产品/调用方注入，平台只给中性默认值）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DebugClientInfo {
+    pub id: String,
+    pub name: String,
+    pub adapter_id: String,
+    pub locale: String,
+}
+
+impl DebugClientInfo {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            adapter_id: "debug-adapter".to_string(),
+            locale: "en-US".to_string(),
+        }
+    }
+
+    pub fn with_adapter_id(mut self, adapter_id: impl Into<String>) -> Self {
+        self.adapter_id = adapter_id.into();
+        self
+    }
+
+    pub fn with_locale(mut self, locale: impl Into<String>) -> Self {
+        self.locale = locale.into();
+        self
+    }
+}
+
+impl Default for DebugClientInfo {
+    fn default() -> Self {
+        Self::new("debug-client", "Debug Client")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DebugAdapterConfig {
     pub command: String,

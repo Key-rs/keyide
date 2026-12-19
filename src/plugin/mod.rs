@@ -7,7 +7,6 @@ use std::sync::Arc;
 use gpui_kit::component::dock::{BasePanelView, DockPlacement};
 use keyide_platform::Application;
 use keyide_platform::extensions::ExtensionError;
-use keyide_platform::plugin::PluginHost;
 pub use keyide_platform::tool_windows::{
     TOOL_WINDOW_EP, ToolWindowAnchor, ToolWindowDescriptor, ToolWindowExtensions,
 };
@@ -58,7 +57,11 @@ pub fn declare_extensions(application: &Application) -> Result<(), ExtensionErro
 }
 
 /// 插件宿主写工具窗口贡献的入口：只接受平台中性描述。
-pub fn contribute_tool_window(host: &mut PluginHost<'_>, descriptor: ToolWindowDescriptor) {
+#[cfg(test)]
+pub fn contribute_tool_window(
+    host: &mut keyide_platform::plugin::PluginHost<'_>,
+    descriptor: ToolWindowDescriptor,
+) {
     keyide_platform::tool_windows::contribute(host, descriptor);
 }
 
@@ -173,7 +176,7 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_platform::plugin::{Plugin, PluginDescriptor};
+    use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 
     fn application() -> Application {
         let app = Application::new(std::path::PathBuf::from(

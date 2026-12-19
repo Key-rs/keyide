@@ -74,6 +74,14 @@ impl DebugRuntime {
             root,
         ) {
             Ok((server, client, events)) => {
+                client.set_client_info(
+                    keyide_platform::debugger::DebugClientInfo::new(
+                        env!("CARGO_PKG_NAME"),
+                        env!("CARGO_PKG_NAME"),
+                    )
+                    .with_adapter_id(env!("CARGO_PKG_NAME"))
+                    .with_locale("zh-CN"),
+                );
                 self.output.push_line(OutputStream::System, description);
                 self.client = Some(client);
                 self.server = Some(server);

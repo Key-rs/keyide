@@ -17,7 +17,8 @@ use futures::channel::{mpsc, oneshot};
 use serde_json::{Value, json};
 
 use super::types::{
-    Breakpoint, DebugError, DebugEvent, DebugFuture, DebugReverseRequestHandler, StoppedEvent,
+    Breakpoint, DebugClientInfo, DebugError, DebugEvent, DebugFuture, DebugReverseRequestHandler,
+    StoppedEvent,
 };
 
 struct ClientInner {
@@ -26,6 +27,7 @@ struct ClientInner {
     pending: Mutex<HashMap<i64, oneshot::Sender<Result<Value, DebugError>>>>,
     events: Mutex<Option<mpsc::UnboundedSender<DebugEvent>>>,
     reverse_handler: Mutex<Option<DebugReverseRequestHandler>>,
+    client_info: Mutex<DebugClientInfo>,
     closed: AtomicBool,
 }
 
@@ -55,10 +57,24 @@ impl DapClient {
                 pending: Mutex::new(HashMap::new()),
                 events: Mutex::new(Some(event_tx)),
                 reverse_handler: Mutex::new(None),
+                client_info: Mutex::new(DebugClientInfo::default()),
                 closed: AtomicBool::new(false),
             }),
         };
         (client, DebugEventStream { receiver: event_rx })
+    }
+
+    /// 由产品/调用方注入 DAP 客户端身份；平台默认保持中性。
+    pub fn set_client_info(&self, info: DebugClientInfo) {
+        *self.inner.client_info.lock().expect("client info lock") = info;
+    }
+
+    pub fn client_info(&self) -> DebugClientInfo {
+        self.inner
+            .client_info
+            .lock()
+            .expect("client info lock")
+            .clone()
     }
 
     fn next_seq(&self) -> i64 {

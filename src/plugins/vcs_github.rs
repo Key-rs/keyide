@@ -5,8 +5,9 @@
 //! 它排在 `Structure` 之前，这正是"格序必须显式给 order"的来由。
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
-
-use crate::plugin::{self, ToolWindowAnchor, ToolWindowDescriptor};
+use keyide_platform::tool_windows::{
+    ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
+};
 
 pub struct VcsGithubPlugin;
 
@@ -16,7 +17,7 @@ impl Plugin for VcsGithubPlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
-        plugin::contribute_tool_window(
+        contribute_tool_window(
             host,
             ToolWindowDescriptor::new("pull-requests", "拉取请求", ToolWindowAnchor::Left, 2)
                 .with_hint("GitHub 拉取请求占位：M5 接版本控制。")

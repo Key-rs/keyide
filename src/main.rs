@@ -43,6 +43,7 @@ mod p2_3_tests;
 mod plugin;
 mod plugins;
 mod product;
+mod product_conventions;
 mod project_import;
 mod run;
 mod run_actions;

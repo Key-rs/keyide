@@ -21,9 +21,10 @@ use keyide_platform::external_system::{
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::project_model::{ProjectModelSnapshot, Sdk};
 use keyide_platform::tasks::{CancelToken, ProgressReporter};
+use keyide_platform::tool_windows::{
+    ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
+};
 use keyide_platform::vfs::LocalFileSystem;
-
-use crate::plugin::{self, ToolWindowAnchor, ToolWindowDescriptor};
 
 type ConfigureRunner =
     Arc<dyn Fn(&ImportRequest, &CancelToken, &str) -> Result<(), ImportError> + Send + Sync>;
@@ -45,7 +46,7 @@ impl Plugin for CMakePlugin {
                 .with_icon("cmake"),
         );
 
-        plugin::contribute_tool_window(
+        contribute_tool_window(
             host,
             ToolWindowDescriptor::new("targets", "目标", ToolWindowAnchor::Right, 4)
                 .with_hint("CMake 目标与工具链占位。")
@@ -250,8 +251,10 @@ impl CMakeSystem {
         .with_diagnostics(diagnostics)
         .with_excluded_dirs(vec![build_dir.clone()]);
         if let Some(path) = compile_commands {
-            result =
-                result.with_artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID, path);
+            result = result.with_artifact(
+                crate::product_conventions::COMPILE_COMMANDS_ARTIFACT_ID,
+                path,
+            );
         }
         // 构建目录同时作为生成目录：存在产物/生成头文件时由同步服务纳入工作区模型。
         result.generated_dirs = vec![build_dir];

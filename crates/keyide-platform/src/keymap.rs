@@ -10,7 +10,7 @@ use crate::application::Application;
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
 
-/// 内置默认键位方案 id（对应 IntelliJ 的 `$default`）。
+/// 内置默认键位方案 id（对应 `$default`）。
 pub const DEFAULT_KEYMAP_SCHEME_ID: &str = "$default";
 /// 默认方案显示名。
 pub const DEFAULT_KEYMAP_SCHEME_NAME: &str = "默认";
@@ -411,7 +411,7 @@ impl KeymapService {
                 }
             }
         }
-        // 用户覆盖只作用于当前活动方案（与 IntelliJ 用户键位复制当前方案一致）。
+        // 用户覆盖只作用于当前活动方案（用户键位复制当前方案）。
         if scheme_id == data.active_scheme {
             for (action, user) in &data.overrides {
                 if let Some(existing) = merged.iter_mut().find(|item| &item.action == action) {

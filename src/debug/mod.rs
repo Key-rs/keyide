@@ -49,7 +49,7 @@ pub enum DebugStatus {
 
 /// 产品默认调试适配器配置（GDB DAP；属于 CLion 参考产品，不放在平台默认里）。
 pub(crate) fn default_debug_adapter_config() -> DebugAdapterConfig {
-    DebugAdapterConfig::new("gdb").with_args(["--interpreter=dap"])
+    crate::product_conventions::gdb_adapter_config()
 }
 
 pub struct DebugRuntime {

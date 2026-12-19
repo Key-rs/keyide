@@ -1,7 +1,6 @@
 //! 产品测试运行时（P6.1）：合并 `TEST_RUNNER_EP` runner 与项目命令 runner，后台发现/运行测试，
 //! 把用例结果与汇总写入 Run 控制台（复用 RunRuntime 控制台输出）。
 
-mod command;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -20,11 +19,8 @@ use keyide_platform::test_runner::{
 };
 use keyide_ui::runtime::TaskServiceGpuiExt as _;
 
-#[allow(unused_imports)] // 测试/嵌入入口；生产 runner 经插件提供者创建
-pub use command::{CommandTestRunner, CommandTestRunnerProvider};
+pub use crate::product_conventions::TEST_COMMAND_KEY;
 use report::{CollectedTestRun, RegisteredSuite, render_report_lines, test_error_to_task};
-
-pub const TEST_COMMAND_KEY: &str = "test.command";
 
 pub struct TestRuntime {
     root: Option<PathBuf>,

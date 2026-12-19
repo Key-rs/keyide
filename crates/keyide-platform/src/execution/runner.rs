@@ -166,7 +166,7 @@ impl ConfigurationFactory for ProgramConfigurationFactory {
             ConfigurationTemplate::new(
                 "program",
                 "运行程序",
-                RunConfiguration::new("run", "运行程序", "python"),
+                RunConfiguration::new("run", "运行程序", "program"),
             )
             .with_description("运行本地可执行程序或解释器"),
         ]

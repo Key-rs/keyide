@@ -1,7 +1,6 @@
 //! 通用扩展点注册表：插件声明扩展点，别的插件贡献带类型的值。
 //!
-//! 语义参照 IntelliJ Platform 的 extension point（应用级 / 工程级 area、排序、动态读取），
-//! 实现用 Rust 类型句柄 + `Rc<dyn Any>` 存储。不缓存消费者结果：每次 `items` 现算并返回
+//! 语义：应用级 / 工程级 area、排序、动态读取；实现用 Rust 类型句柄 + `Rc<dyn Any>` 存储。不缓存消费者结果：每次 `items` 现算并返回
 //! 当前快照，贡献顺序按 `(order, 注册序号)` 升序。
 
 use std::any::{Any, type_name};

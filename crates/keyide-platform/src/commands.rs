@@ -24,8 +24,7 @@ pub enum CommandPlace {
     ToolwindowPopup,
 }
 
-/// 动作的勾选形态，对应 IntelliJ `Presentation` + `Toggleable` / 单选组语义：
-/// 普通命令、复选命令（显示勾）与单选命令（一组中恰选一项，由状态提供器保证互斥）。
+/// 动作的勾选形态：普通命令、复选命令（显示勾）与单选命令（一组中恰选一项，由状态提供器保证互斥）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CommandToggle {
     #[default]
@@ -74,7 +73,7 @@ impl Default for CommandAvailability {
     }
 }
 
-/// 动作上下文数据键（IntelliJ `DataKey` 的最小中性对应）。
+/// 动作执行/状态求值时的最小上下文数据键。
 pub const DATA_SELECTED_PATH: &str = "editor.selectedPath";
 pub const DATA_EDITOR_SELECTION: &str = "editor.selectedText";
 pub const DATA_TOOL_WINDOW: &str = "toolwindow.id";
@@ -149,8 +148,7 @@ impl CommandContribution {
         self
     }
 
-    /// IntelliJ `update()` 的等价入口：按当前上下文（含 [`CommandContext::place`] 与数据键）
-    /// 重新求可见、可用、勾选状态。与 [`Self::with_availability`] 同一存储，语义更贴近动作用法。
+    /// 按当前上下文（含 [`CommandContext::place`] 与数据键）重新求可见、可用、勾选状态的更新入口。
     pub fn with_update(
         self,
         provider: impl Fn(&dyn CommandContext) -> CommandAvailability + 'static,

@@ -13,11 +13,12 @@ use super::{DapClient, parse_breakpoint, string_field};
 
 impl DapClient {
     pub fn initialize(&self) -> DebugFuture<()> {
+        let info = self.client_info();
         let arguments = json!({
-            "clientID": "keyide",
-            "clientName": "keyide",
-            "adapterID": "keyide",
-            "locale": "zh-CN",
+            "clientID": info.id,
+            "clientName": info.name,
+            "adapterID": info.adapter_id,
+            "locale": info.locale,
             "linesStartAt1": true,
             "columnsStartAt1": true,
             "pathFormat": "path",

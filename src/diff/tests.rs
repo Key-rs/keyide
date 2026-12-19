@@ -12,7 +12,8 @@ use keyide_platform::diff::{
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::vcs::{VcsChangeList, VcsError, VcsProvider};
 
-use super::{VcsRevisionContentSource, WorkspaceContentSource};
+use super::WorkspaceContentSource;
+use keyide_platform::diff::VcsRevisionContentSource;
 
 fn has_git() -> bool {
     std::process::Command::new("git")

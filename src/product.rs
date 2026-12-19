@@ -245,6 +245,39 @@ mod tests {
                 !crate::action::tree::tree(crate::action::Place::ActionSearch, cx).is_empty(),
                 "命令面板应有共享动作候选"
             );
+            // minimal 组合不加载 CLion/CMake/Git/platform 静态插件，因此不出现 GDB/CMake/VCS/命令测试
+            // 等 CLion 专属能力；核心语言包、设置页、编辑器、文件树与通知仍由共享核心提供。
+            let application = crate::kernel::application(cx).expect("Application");
+            assert!(
+                keyide_platform::debugger::adapters(application).is_empty(),
+                "minimal 不应贡献平台默认 GDB 适配器"
+            );
+            assert!(
+                application
+                    .extensions()
+                    .items(&keyide_platform::test_runner::TEST_RUNNER_PROVIDER_EP)
+                    .is_empty(),
+                "minimal 不应贡献命令测试 runner 提供者"
+            );
+            assert!(
+                application
+                    .extensions()
+                    .items(&keyide_platform::vcs::VCS_EP)
+                    .is_empty(),
+                "minimal 不应贡献 Git VCS 提供者"
+            );
+            assert!(
+                application
+                    .extensions()
+                    .items(&keyide_platform::external_system::EXTERNAL_SYSTEM_EP)
+                    .is_empty(),
+                "minimal 不应贡献 CMake 外部系统"
+            );
+            assert!(
+                crate::language::descriptor_for_path(cx, std::path::Path::new("src/main.rs"))
+                    .is_some(),
+                "核心语言包随共享核心可用"
+            );
         });
 
         // 真实文件夹可打开并进入多标签编辑器：真实项目树双击 README 打开标签，再编辑。

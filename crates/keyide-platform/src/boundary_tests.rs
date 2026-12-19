@@ -18,7 +18,22 @@ const FORBIDDEN_API_TOKENS: &[&str] = &[
 ];
 
 const ECOSYSTEM_TERMS: &[&str] = &[
-    "clion", "cmake", "gdb", "git", "rust", "cargo", "cpp", "java", "kotlin", "intellij", "vscode",
+    "clion",
+    "cmake",
+    "gdb",
+    "git",
+    "rust",
+    "cargo",
+    "cpp",
+    "java",
+    "kotlin",
+    "intellij",
+    "vscode",
+    "python",
+    "clangd",
+    "rust-analyzer",
+    "xcode",
+    "eclipse",
 ];
 
 const FILE_TYPES_FORBIDDEN: &[&str] = &["vfs", "language", "index"];
@@ -389,6 +404,260 @@ fn cargo_dependencies_keep_platform_neutral() {
     let root_deps = cargo_dependency_names(&root_manifest, "dependencies");
     assert!(root_deps.iter().any(|dep| dep == "keyide-platform"));
     assert!(root_deps.iter().any(|dep| dep == "keyide-ui"));
+}
+
+fn product_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn collect_product_source_files(path: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let entry_path = entry.path();
+        if entry_path.is_dir() {
+            if entry_path.file_name().is_some_and(|name| name == "tests") {
+                continue;
+            }
+            collect_product_source_files(&entry_path, out);
+        } else if entry_path.extension().is_some_and(|ext| ext == "rs") {
+            let name = entry_path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if name.ends_with("_tests.rs") || name == "tests.rs" {
+                continue;
+            }
+            out.push(entry_path);
+        }
+    }
+}
+
+fn product_source_files() -> Vec<PathBuf> {
+    let root = product_root().join("src");
+    let mut files = Vec::new();
+    collect_product_source_files(&root, &mut files);
+    files.sort();
+    files
+}
+
+fn product_relative(path: &Path) -> String {
+    path.strip_prefix(product_root())
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// 产品静态插件单元边界（PLG-3）：返回文件所属单元名（`src/plugins/mod.rs` 是组合表，不在此列）。
+fn product_plugin_unit(relative: &str) -> Option<&'static str> {
+    let plugin_file = relative.strip_prefix("src/plugins/")?;
+    if plugin_file == "mod.rs" {
+        return None;
+    }
+    if plugin_file == "cmake.rs" || plugin_file.starts_with("cmake/") {
+        Some("cmake")
+    } else if plugin_file == "git.rs" {
+        Some("git")
+    } else if plugin_file == "vcs_github.rs" {
+        Some("vcs-github")
+    } else if plugin_file == "terminal.rs" {
+        Some("terminal")
+    } else if plugin_file == "platform.rs" || plugin_file.starts_with("platform/") {
+        Some("platform")
+    } else if plugin_file == "minimal.rs" {
+        Some("minimal")
+    } else {
+        None
+    }
+}
+
+/// 插件单元允许引用的产品共享接缝（产品约定与同属语言包单元的语法包）。
+fn allowed_product_plugin_crate_imports(unit: &str, relative: &str) -> Vec<&'static str> {
+    let mut allowed = vec!["crate::product_conventions"];
+    if relative == "src/language_pack.rs" || unit == "language-pack" {
+        allowed.push("crate::language::syntax");
+    }
+    allowed
+}
+
+fn scan_plugin_unit_boundaries(relative: &str, source: &str) -> Vec<String> {
+    let code = production_code(source);
+    let unit = if relative == "src/language_pack.rs" {
+        Some("language-pack")
+    } else if relative.starts_with("src/language/syntax/") {
+        Some("syntax")
+    } else {
+        product_plugin_unit(relative)
+    };
+    let Some(unit) = unit else {
+        return Vec::new();
+    };
+    let mut violations = Vec::new();
+    if find_module_import(&code, "plugins") {
+        // `crate::plugins::<other>` 是插件间直接引用内部；静态插件单元只能经 contract/EP。
+        violations.push(format!(
+            "{relative}: 插件单元 `{unit}` 不得引用 crate::plugins 内部"
+        ));
+    }
+    for other in [
+        "cmake",
+        "git",
+        "platform",
+        "terminal",
+        "vcs_github",
+        "minimal",
+    ] {
+        if other != unit && code.contains(&format!("super::{other}")) {
+            violations.push(format!(
+                "{relative}: 插件单元 `{unit}` 不得通过 super 直接引用兄弟插件 `{other}`"
+            ));
+        }
+    }
+    if find_ident(&code, "gpui_kit") || find_ident(&code, "gpui") {
+        violations.push(format!(
+            "{relative}: 插件单元 `{unit}` 不得依赖 GPUI/UI 宿主"
+        ));
+    }
+    // 插件单元只允许产品约定/同单元语法包作为 crate 接缝，其余应走 keyide_platform 公共契约。
+    let allowed = allowed_product_plugin_crate_imports(unit, relative);
+    let mut offset = 0;
+    while let Some(pos) = code[offset..].find("crate::") {
+        let start = offset + pos;
+        let rest = &code[start..];
+        let mut matched = false;
+        for prefix in &allowed {
+            if rest.starts_with(prefix) {
+                matched = true;
+                break;
+            }
+        }
+        if matched {
+            offset = start + "crate::".len();
+            continue;
+        }
+        if rest.starts_with("crate::self") || rest.starts_with("crate::super") {
+            offset = start + "crate::".len();
+            continue;
+        }
+        let end = rest
+            .find(|ch: char| !(is_ident_char(ch) || ch == ':'))
+            .unwrap_or(rest.len());
+        violations.push(format!(
+            "{relative}: 插件单元 `{unit}` 绕过公共契约引用产品内部 `{}`",
+            &rest[..end]
+        ));
+        offset = start + end.max(1);
+    }
+    violations
+}
+
+fn scan_product_ui_plugin_imports(relative: &str, source: &str) -> Vec<String> {
+    if relative.starts_with("src/plugins/") || relative == "src/product.rs" {
+        return Vec::new();
+    }
+    let code = production_code(source);
+    let mut violations = Vec::new();
+    let mut offset = 0;
+    while let Some(pos) = code[offset..].find("crate::plugins::") {
+        let start = offset + pos + "crate::plugins::".len();
+        let rest = &code[start..];
+        let end = rest
+            .find(|ch: char| !is_ident_char(ch))
+            .unwrap_or(rest.len());
+        let target = &rest[..end];
+        if !target.is_empty() {
+            violations.push(format!(
+                "{relative}: 产品核心/UI 不得直接引用具体插件模块 `crate::plugins::{target}`"
+            ));
+        }
+        offset = start + end.max(1);
+    }
+    if violations.is_empty() && find_module_import(&code, "plugins") {
+        violations.push(format!(
+            "{relative}: 产品核心/UI 不得直接引用 `crate::plugins` 静态插件模块"
+        ));
+    }
+    violations
+}
+
+#[test]
+fn product_static_plugins_respect_contract_boundaries_and_ui_isolated_from_concrete_plugins() {
+    let mut failures = Vec::new();
+    let mut seen_units = Vec::new();
+    for file in product_source_files() {
+        let relative = product_relative(&file);
+        let source = fs::read_to_string(&file).expect("读取产品源码");
+        if relative == "src/language_pack.rs" || relative.starts_with("src/language/syntax/") {
+            seen_units.push(relative.clone());
+        } else if let Some(unit) = product_plugin_unit(&relative) {
+            seen_units.push(format!("{unit}:{relative}"));
+        }
+        failures.extend(scan_plugin_unit_boundaries(&relative, &source));
+        failures.extend(scan_product_ui_plugin_imports(&relative, &source));
+    }
+    for unit in [
+        "cmake",
+        "git",
+        "vcs-github",
+        "terminal",
+        "platform",
+        "minimal",
+    ] {
+        assert!(
+            seen_units
+                .iter()
+                .any(|entry| entry == unit || entry.starts_with(&format!("{unit}:"))),
+            "缺少产品静态插件单元 {unit}: {seen_units:?}"
+        );
+    }
+    assert!(
+        seen_units
+            .iter()
+            .any(|entry| entry == "src/language_pack.rs"),
+        "缺少语言包静态插件单元: {seen_units:?}"
+    );
+    assert!(
+        seen_units
+            .iter()
+            .any(|entry| entry.starts_with("src/language/syntax/")),
+        "缺少语法包静态插件单元: {seen_units:?}"
+    );
+    assert!(
+        failures.is_empty(),
+        "产品静态插件边界违规:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn product_boundary_checks_catch_injected_plugin_and_ui_violations() {
+    let bad_plugin = r#"
+        use crate::plugins::git::GitVcs;
+        use crate::debug::default_debug_adapter_config;
+        use gpui_kit::App;
+    "#;
+    let hits = scan_plugin_unit_boundaries("src/plugins/cmake.rs", bad_plugin);
+    assert!(
+        hits.iter().any(|hit| hit.contains("crate::plugins")),
+        "{hits:?}"
+    );
+    assert!(
+        hits.iter().any(|hit| hit.contains("crate::debug")),
+        "{hits:?}"
+    );
+    assert!(hits.iter().any(|hit| hit.contains("GPUI")), "{hits:?}");
+
+    let bad_ui = "use crate::plugins::cmake::CMakePlugin;\n";
+    let hits = scan_product_ui_plugin_imports("src/dock/panels.rs", bad_ui);
+    assert!(
+        hits.iter().any(|hit| hit.contains("crate::plugins::cmake")),
+        "{hits:?}"
+    );
+    assert!(
+        scan_product_ui_plugin_imports("src/product.rs", bad_ui).is_empty(),
+        "组合根 product.rs 允许引用插件单元"
+    );
 }
 
 #[test]
