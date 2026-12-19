@@ -53,6 +53,7 @@ mod settings_actions;
 mod settings_entry_menu;
 mod settings_pages;
 mod settings_schema;
+mod targets_service;
 mod task_status;
 mod terminal_runtime;
 mod test_actions;

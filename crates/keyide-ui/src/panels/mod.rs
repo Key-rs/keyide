@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use gpui_kit::component::dock::BasePanelView;
-use gpui_kit::{App, BorrowAppContext as _, Global, Window};
+use gpui_kit::{App, BorrowAppContext as _, Context, Entity, Global, Subscription, Window};
 
 /// 一块面板的身份（UIF-7 阶段 3h 起由通用 UI 框架提供，供产品/插件面板共用）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -106,6 +106,95 @@ pub fn panel_service<T: Clone + 'static>(cx: &App) -> Option<T> {
             .get(&TypeId::of::<T>())
             .and_then(|any| any.downcast_ref::<T>().cloned())
     })
+}
+
+/// 通用面板数据变更信号：宿主持有底层订阅并在数据变化时 `notify`，插件面板 `observe` 后重绘。
+pub struct PanelDataSignal {
+    revision: u64,
+    subscriptions: Vec<Subscription>,
+}
+
+impl Default for PanelDataSignal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PanelDataSignal {
+    pub fn new() -> Self {
+        Self {
+            revision: 0,
+            subscriptions: Vec::new(),
+        }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// 宿主持有底层实体观察订阅，保持信号与运行时同步。
+    pub fn hold(&mut self, subscription: Subscription) {
+        self.subscriptions.push(subscription);
+    }
+
+    pub fn notify(&mut self, cx: &mut Context<Self>) {
+        self.revision = self.revision.wrapping_add(1);
+        cx.notify();
+    }
+}
+
+/// 目标面板单行（宿主投影给目标面板插件的中性视图数据）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TargetRowView {
+    pub label: String,
+    pub detail: Option<String>,
+    pub target: Option<String>,
+}
+
+/// 目标面板数据快照。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TargetsPanelSnapshot {
+    pub notice: Option<String>,
+    pub rows: Vec<TargetRowView>,
+}
+
+/// 目标面板快照提供回调（宿主注入）。
+pub type TargetsSnapshotFn = Arc<dyn Fn(&App) -> TargetsPanelSnapshot>;
+/// 目标选择回调（宿主注入）。
+pub type SelectTargetFn = Arc<dyn Fn(&mut App, Option<&str>)>;
+
+/// 目标面板宿主服务：宿主提供数据快照/目标选择/变更信号，面板插件只负责渲染。
+#[derive(Clone)]
+pub struct TargetsPanelService {
+    snapshot: TargetsSnapshotFn,
+    select_target: SelectTargetFn,
+    signal: Entity<PanelDataSignal>,
+}
+
+impl TargetsPanelService {
+    pub fn new(
+        snapshot: impl Fn(&App) -> TargetsPanelSnapshot + 'static,
+        select_target: impl Fn(&mut App, Option<&str>) + 'static,
+        signal: Entity<PanelDataSignal>,
+    ) -> Self {
+        Self {
+            snapshot: Arc::new(snapshot),
+            select_target: Arc::new(select_target),
+            signal,
+        }
+    }
+
+    pub fn snapshot(&self, cx: &App) -> TargetsPanelSnapshot {
+        (self.snapshot)(cx)
+    }
+
+    pub fn select_target(&self, cx: &mut App, target: Option<&str>) {
+        (self.select_target)(cx, target);
+    }
+
+    pub fn signal(&self) -> Entity<PanelDataSignal> {
+        self.signal.clone()
+    }
 }
 
 /// 通用面板类别（不绑定具体产品名称）。

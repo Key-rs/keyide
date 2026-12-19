@@ -1,0 +1,232 @@
+//! 目标面板数据投影服务（UIF-7 阶段 3l）：把根包构建导入/构建运行时投影为
+//! `keyide_ui::panels::TargetsPanelService` 中性 DTO，供 CMake 插件目标面板消费。
+
+use gpui_kit::{App, AppContext as _, Entity};
+use keyide_platform::external_system::{
+    BuildAction, BuildStatus, SyncDiagnostic, SyncDiagnosticSeverity,
+};
+use keyide_ui::panels::{
+    PanelDataSignal, TargetRowView, TargetsPanelService, TargetsPanelSnapshot,
+    register_panel_service,
+};
+
+use crate::build_runtime::BuildRuntime;
+use crate::project_import::{ImportStatus, ProjectImportState};
+
+pub(crate) fn install(
+    cx: &mut App,
+    import: Entity<ProjectImportState>,
+    build: Entity<BuildRuntime>,
+) {
+    let signal = cx.new(|cx| {
+        let mut signal = PanelDataSignal::new();
+        let import_subscription = cx.observe(&import, |signal: &mut PanelDataSignal, _, cx| {
+            signal.notify(cx)
+        });
+        let build_subscription = cx.observe(&build, |signal: &mut PanelDataSignal, _, cx| {
+            signal.notify(cx)
+        });
+        signal.hold(import_subscription);
+        signal.hold(build_subscription);
+        signal
+    });
+    let import_for_snapshot = import.clone();
+    let build_for_snapshot = build.clone();
+    let build_for_select = build.clone();
+    register_panel_service(
+        cx,
+        TargetsPanelService::new(
+            move |cx| snapshot(cx, &import_for_snapshot, &build_for_snapshot),
+            move |cx, target| {
+                build_for_select.update(cx, |runtime, cx| {
+                    let Some(project) = runtime.project().cloned() else {
+                        return;
+                    };
+                    let current = runtime.selected_target();
+                    let next = if current.as_deref() == target {
+                        None
+                    } else {
+                        target
+                    };
+                    let _ = runtime.select_target(&project, next, cx);
+                });
+            },
+            signal,
+        ),
+    );
+}
+
+fn plain_row(label: impl Into<String>, detail: Option<String>) -> TargetRowView {
+    TargetRowView {
+        label: label.into(),
+        detail,
+        target: None,
+    }
+}
+
+fn build_status_row(cx: &App, build: &Entity<BuildRuntime>) -> Option<TargetRowView> {
+    let snapshot = build.read(cx).snapshot();
+    let action = snapshot.action.map(BuildAction::label).unwrap_or("构建");
+    let target = snapshot.target.as_deref().unwrap_or("全部目标");
+    let detail = match snapshot.status {
+        BuildStatus::Idle => return None,
+        BuildStatus::Running => format!("正在{action} {target}"),
+        BuildStatus::Cancelling => format!("正在取消{action} {target}"),
+        BuildStatus::Succeeded => format!("{action}完成"),
+        BuildStatus::Failed => snapshot
+            .error
+            .clone()
+            .unwrap_or_else(|| format!("{action}失败")),
+        BuildStatus::Cancelled => format!("{action}已取消"),
+    };
+    Some(plain_row("构建状态", Some(detail)))
+}
+
+fn snapshot(
+    cx: &App,
+    import: &Entity<ProjectImportState>,
+    build: &Entity<BuildRuntime>,
+) -> TargetsPanelSnapshot {
+    let state = import.read(cx);
+    match state.status() {
+        ImportStatus::Idle => TargetsPanelSnapshot {
+            notice: Some("当前工程没有可导入的外部构建系统".to_string()),
+            rows: Vec::new(),
+        },
+        ImportStatus::Running { system } => {
+            let progress = state.progress();
+            let detail = progress.message.clone().or_else(|| progress.stage.clone());
+            let mut rows = Vec::new();
+            if let Some(detail) = detail {
+                rows.push(plain_row("进度", Some(detail)));
+            }
+            TargetsPanelSnapshot {
+                notice: Some(format!("正在导入 {system} 工程…")),
+                rows,
+            }
+        }
+        ImportStatus::Failed { system, message } => {
+            let mut rows = diagnostic_rows(state, state.root());
+            if rows.is_empty() {
+                rows.push(plain_row(message.clone(), None));
+            }
+            let notice = if state.can_retry() {
+                format!("导入失败（{system}），可重试")
+            } else {
+                format!("导入失败（{system}）")
+            };
+            TargetsPanelSnapshot {
+                notice: Some(notice),
+                rows,
+            }
+        }
+        ImportStatus::Cancelled { system, message } => {
+            let mut rows = diagnostic_rows(state, state.root());
+            if rows.is_empty() {
+                rows.push(plain_row(message.clone(), None));
+            }
+            let notice = if state.can_retry() {
+                format!("导入已取消（{system}），可重试")
+            } else {
+                format!("导入已取消（{system}）")
+            };
+            TargetsPanelSnapshot {
+                notice: Some(notice),
+                rows,
+            }
+        }
+        ImportStatus::Ready { system, .. } => {
+            let mut rows = Vec::new();
+            let database = state
+                .compile_commands()
+                .map(|path| short_path(state.root(), path))
+                .unwrap_or_else(|| "未生成（clangd 退回单文件分析）".to_string());
+            rows.push(plain_row("构建系统", Some(system.clone())));
+            rows.push(plain_row("编译数据库", Some(database)));
+            if let Some(row) = build_status_row(cx, build) {
+                rows.push(row);
+            }
+            rows.extend(diagnostic_rows(state, state.root()));
+            for dir in state.generated_dirs() {
+                rows.push(plain_row("生成目录", Some(short_path(state.root(), dir))));
+            }
+            for dir in state.excluded_dirs() {
+                rows.push(plain_row("排除目录", Some(short_path(state.root(), dir))));
+            }
+            let selected_target = build.read(cx).selected_target();
+            for module in &state.model().modules {
+                let kind = match module.kind {
+                    keyide_platform::project_model::ModuleKind::Executable => "可执行",
+                    keyide_platform::project_model::ModuleKind::Library => "库",
+                    keyide_platform::project_model::ModuleKind::Unknown => "模块",
+                };
+                let dependencies: Vec<&str> = module
+                    .dependencies
+                    .iter()
+                    .filter_map(|entry| match entry {
+                        keyide_platform::project_model::OrderEntry::Module { id, .. } => {
+                            Some(id.as_str())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let is_selected = selected_target.as_deref() == Some(module.id.as_str());
+                let mut detail = if dependencies.is_empty() {
+                    kind.to_string()
+                } else {
+                    format!("{kind} → {}", dependencies.join(", "))
+                };
+                if is_selected {
+                    detail = format!("当前目标 · {detail}");
+                }
+                rows.push(TargetRowView {
+                    label: module.name.clone(),
+                    detail: Some(detail),
+                    target: Some(module.id.clone()),
+                });
+            }
+            if state.model().modules.is_empty() {
+                rows.push(plain_row("未解析到构建目标", None));
+            }
+            TargetsPanelSnapshot { notice: None, rows }
+        }
+    }
+}
+
+fn diagnostic_rows(
+    state: &ProjectImportState,
+    root: Option<&std::path::Path>,
+) -> Vec<TargetRowView> {
+    state
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic_row(diagnostic, root))
+        .collect()
+}
+
+fn diagnostic_row(diagnostic: &SyncDiagnostic, root: Option<&std::path::Path>) -> TargetRowView {
+    let label = match diagnostic.severity {
+        SyncDiagnosticSeverity::Error => "错误",
+        SyncDiagnosticSeverity::Warning => "警告",
+        SyncDiagnosticSeverity::Info => "信息",
+    };
+    let detail = match &diagnostic.path {
+        Some(path) => format!("{}（{}）", diagnostic.message, short_path(root, path)),
+        None => diagnostic.message.clone(),
+    };
+    plain_row(label, Some(detail))
+}
+
+fn short_path(root: Option<&std::path::Path>, path: &std::path::Path) -> String {
+    let Some(root) = root else {
+        return path.display().to_string();
+    };
+    let Ok(relative) = path.strip_prefix(root) else {
+        return path.display().to_string();
+    };
+    relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}

@@ -4015,6 +4015,7 @@ name = "keyide-plugin-cmake"
 version = "0.1.0"
 dependencies = [
  "keyide-platform",
+ "keyide-ui",
 ]
 
 [[package]]

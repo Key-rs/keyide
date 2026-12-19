@@ -4,6 +4,9 @@
 //! `compile_commands.json` 供 clangd 使用；命令可用 `KEYIDE_CMAKE` 覆盖。
 
 pub(crate) mod parser;
+pub mod targets;
+
+pub use targets::TargetsPanel;
 
 #[cfg(test)]
 mod tests;

@@ -51,6 +51,7 @@ pub fn install(cx: &mut App, session: WorkspaceSession) {
     keyide_ui::panels::register_panel_service(cx, session.terminal.clone());
     keyide_ui::panels::register_panel_service(cx, session.task_status.clone());
     keyide_ui::panels::register_panel_service(cx, session.notifications.clone());
+    crate::targets_service::install(cx, session.import.clone(), session.build.clone());
     cx.set_global(session);
 }
 
@@ -75,6 +76,7 @@ pub fn language(cx: &App) -> Option<Entity<LanguageRuntime>> {
         .map(|session| session.language.clone())
 }
 
+#[allow(dead_code)] // 测试/诊断读取入口
 pub fn import(cx: &App) -> Option<Entity<ProjectImportState>> {
     cx.try_global::<WorkspaceSession>()
         .map(|session| session.import.clone())
