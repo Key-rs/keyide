@@ -964,6 +964,15 @@ pub struct WorkbenchConfig {
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 383 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**（19 项主题测试从根包迁到产品包，总数不变）。
 - 仍待推进（阶段 3g）：插件 UI 面板迁移（Commit/Diff→Git 插件、Targets→CMake 插件、PR 占位→GitHub 插件、终端面板→keyide-ui）；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；根 `src/` 收口与 minimal 独立验证。
 
+#### 2026-12-19 UIF-7 阶段 3g：VCS 运行时迁入 Git 插件 crate
+
+- 代码（提交 `3f813aa`）：
+  - `src/vcs.rs`（`VcsRuntime`/`VcsStatus`/`VcsOperation`/`relative_display`/`diff_request_for` 及状态刷新、差异读取、暂存/取消暂存/提交/回滚/推送逻辑）迁入 `crates/keyide-plugin-git/src/vcs.rs`，通过 `keyide_ui::kit::Context` 与 `keyide_ui::runtime::TaskServiceGpuiExt` 使用 UI 框架能力；
+  - `keyide-plugin-git` 新增 `keyide-ui` 依赖（正式依赖仍只有 `keyide-ui` + `keyide-platform`）；`lib.rs` 暴露 `vcs` 模块与运行时类型；
+  - 根 `src/vcs.rs` 改为薄 re-export + 根包 VCS 集成测试入口（`src/vcs/tests.rs` 保留）；`relative_display`/`diff_request_for` 改公开供根包与测试消费。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 383 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**（VCS 集成测试保留根包，测试总数不变）。
+- 仍待推进（阶段 3h）：Commit/Diff 面板与 Git 动作迁 `keyide-plugin-git`；Targets 面板迁 `keyide-plugin-cmake`；PR 占位 UI 迁 `keyide-plugin-vcs-github`；终端面板 UI 迁 `keyide-ui`；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；根 `src/` 收口与 minimal 独立验证。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
