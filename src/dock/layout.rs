@@ -6,7 +6,11 @@
 use std::sync::Arc;
 
 use gpui_kit::component::dock::{BasePanelView, DockArea, DockLayout, DockPlacement};
-use gpui_kit::{App, Context, Entity, Pixels, ReadGlobal as _, Size, Window, px};
+use gpui_kit::{App, Context, Entity, Pixels, ReadGlobal as _, Size, Window};
+
+#[cfg(test)]
+use keyide_ui::tool_windows::layout::dock_weight;
+use keyide_ui::tool_windows::layout::{DOCK_PLACEMENTS, dock_size_for};
 
 use crate::dock::{dnd, locator, panels};
 use crate::plugin::{PanelName, Registry};
@@ -63,33 +67,6 @@ pub const RIGHT: [PanelName; 1] = [PanelName("targets")];
 #[cfg(test)]
 pub const BOTTOM: [PanelName; 1] = [PanelName("build")];
 
-/// 停靠区的默认**占比**，不是像素。
-///
-/// 平台侧从来没存过"左栏 240 像素"这类常量：`ToolWindowPane.setWeight` 拿
-/// `rootPane.width`（LEFT/RIGHT）或 `rootPane.height`（TOP/BOTTOM）乘 weight 当 splitter
-/// 首尺寸（`ToolWindowPane.kt:364-369`），weight 本身来自 V2 默认表的 `weight = 0.25f`
-/// 与 `WindowInfoImpl.DEFAULT_WEIGHT = 0.33f`。用户拖动后 weight 会被实测比例覆盖并存档，
-/// 那是运行态，本表只取默认那一档。
-pub fn dock_weight(placement: DockPlacement) -> f32 {
-    match placement {
-        DockPlacement::Left | DockPlacement::Right => 0.25,
-        DockPlacement::Bottom => 0.33,
-        DockPlacement::Center => 0.,
-    }
-}
-
-/// 按窗口内容尺寸把占比换算成该区域的默认尺寸。中心区没有独立尺寸，取零。
-///
-/// 截断而不是四舍五入，跟平台那句 `.toInt()` 保持一致。
-pub fn dock_size_for(placement: DockPlacement, content: Size<Pixels>) -> Pixels {
-    let axis = match placement {
-        DockPlacement::Left | DockPlacement::Right => content.width,
-        DockPlacement::Bottom => content.height,
-        DockPlacement::Center => return px(0.),
-    };
-    px((f32::from(axis) * dock_weight(placement)).floor())
-}
-
 /// 默认布局在某区域**打开**的面板。注意这跟"某区域竖条上有几格"不是一回事——后者读
 /// [`crate::plugin::Registry::rail`]，IDEA 的竖条格子比打开的面板多（实测下组 7 枚，见 PLAN §2.5 第 4 档）。
 #[cfg(test)]
@@ -101,13 +78,6 @@ pub fn panels_of(placement: DockPlacement) -> &'static [PanelName] {
         DockPlacement::Bottom => &BOTTOM,
     }
 }
-
-/// 侧边停靠区按左、下、右铺开，中心区不在此列。
-pub const DOCK_PLACEMENTS: [DockPlacement; 3] = [
-    DockPlacement::Left,
-    DockPlacement::Bottom,
-    DockPlacement::Right,
-];
 
 /// 面板归属的竖条/中心区。出处只有注册表一处，这里只是转发，免得布局与注册表各存一份。
 ///
@@ -290,6 +260,7 @@ pub fn rebuild(area: &mut DockArea, window: &mut Window, cx: &mut Context<DockAr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::px;
 
     #[test]
     fn every_default_open_panel_lands_in_exactly_one_region() {

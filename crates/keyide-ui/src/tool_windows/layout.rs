@@ -9,6 +9,37 @@ use keyide_platform::ui::toolwindow::{
     DesktopLayout, LayoutApplyMode, LayoutProfileDescriptor, ToolWindowManager,
 };
 
+use gpui_kit::component::dock::DockPlacement;
+use gpui_kit::{Pixels, Size, px};
+
+/// 侧边停靠区按左、下、右铺开，中心区不在此列。
+pub const DOCK_PLACEMENTS: [DockPlacement; 3] = [
+    DockPlacement::Left,
+    DockPlacement::Bottom,
+    DockPlacement::Right,
+];
+
+/// 停靠区的默认**占比**，不是像素（对应平台 `weight` / `DEFAULT_WEIGHT`）。
+pub fn dock_weight(placement: DockPlacement) -> f32 {
+    match placement {
+        DockPlacement::Left | DockPlacement::Right => 0.25,
+        DockPlacement::Bottom => 0.33,
+        DockPlacement::Center => 0.,
+    }
+}
+
+/// 按窗口内容尺寸把占比换算成该区域的默认尺寸。中心区没有独立尺寸，取零。
+///
+/// 截断而不是四舍五入，跟平台 `.toInt()` 语义一致。
+pub fn dock_size_for(placement: DockPlacement, content: Size<Pixels>) -> Pixels {
+    let axis = match placement {
+        DockPlacement::Left | DockPlacement::Right => content.width,
+        DockPlacement::Bottom => content.height,
+        DockPlacement::Center => return px(0.),
+    };
+    px((f32::from(axis) * dock_weight(placement)).floor())
+}
+
 /// 布局 profile 应用结果。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LayoutApplyOutcome {
