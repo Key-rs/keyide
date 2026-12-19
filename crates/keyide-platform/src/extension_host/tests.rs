@@ -1296,3 +1296,174 @@ fn service_withdraws_contributions_restores_language_and_allows_reapply() {
     assert_eq!(sync["params"]["settings"]["fixture.greeting"], "custom");
     drop(applied_again);
 }
+
+#[test]
+fn sandbox_policy_grants_declared_capabilities_and_rejects_undeclared_reverse_requests() {
+    use super::protocol::{
+        INVALID_PARAMS, METHOD_HOST_REQUEST_PERMISSION, METHOD_NOT_FOUND, PERMISSION_DENIED,
+    };
+    use super::sandbox::{HostCapability, HostSandboxPolicy};
+
+    let policy = HostSandboxPolicy::new("fixture.host", [RuntimePermission::FileSystem]);
+    assert!(policy.allows_capability(HostCapability::FileSystem));
+    assert!(!policy.allows_capability(HostCapability::Network));
+    assert!(!policy.allows_capability(HostCapability::ProcessSpawn));
+    let granted = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "fileSystem", "operation": "write", "resource": "notes.txt"}),
+        )
+        .expect("已声明能力应放行");
+    assert_eq!(granted["granted"], true);
+    assert_eq!(granted["permission"], "fileSystem");
+    assert_eq!(granted["plugin"], "fixture.host");
+    let denied = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "network", "operation": "connect"}),
+        )
+        .expect_err("未声明 network 应拒绝");
+    assert_eq!(denied.code, PERMISSION_DENIED);
+    assert!(denied.message.contains("network"), "{}", denied.message);
+    assert!(denied.message.contains("未声明"), "{}", denied.message);
+    let process_denied = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "processSpawn", "operation": "spawn"}),
+        )
+        .expect_err("未声明 processSpawn 应拒绝");
+    assert_eq!(process_denied.code, PERMISSION_DENIED);
+    let unknown_permission = policy
+        .handle_request(
+            METHOD_HOST_REQUEST_PERMISSION,
+            &json!({"permission": "bogus"}),
+        )
+        .expect_err("未知能力应参数错误");
+    assert_eq!(unknown_permission.code, INVALID_PARAMS);
+    let unknown_method = policy
+        .handle_request("host/other", &json!({}))
+        .expect_err("未知方法应拒绝");
+    assert_eq!(unknown_method.code, METHOD_NOT_FOUND);
+
+    let TransportFixture {
+        client, outgoing, ..
+    } = fake_transport();
+    policy.install_on(&client);
+    client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": "cap-1",
+        "method": METHOD_HOST_REQUEST_PERMISSION,
+        "params": {"permission": "network", "operation": "connect"}
+    }));
+    let response = recv_value(&outgoing);
+    assert_eq!(response["id"], "cap-1");
+    assert_eq!(response["error"]["code"], PERMISSION_DENIED);
+    client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": METHOD_HOST_REQUEST_PERMISSION,
+        "params": {"permission": "fileSystem", "operation": "write"}
+    }));
+    let response = recv_value(&outgoing);
+    assert_eq!(response["id"], 7);
+    assert_eq!(response["result"]["granted"], true);
+
+    // 未安装处理器时保持 P2.2a 契约：反向请求统一 method not found。
+    let TransportFixture {
+        client: bare,
+        outgoing: bare_outgoing,
+        ..
+    } = fake_transport();
+    bare.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": "cap-2",
+        "method": METHOD_HOST_REQUEST_PERMISSION,
+        "params": {"permission": "fileSystem"}
+    }));
+    let response = recv_value(&bare_outgoing);
+    assert_eq!(response["error"]["code"], METHOD_NOT_FOUND);
+}
+
+#[test]
+fn persisted_update_state_tracks_upgrade_downgrade_and_recovers_corrupt_state() {
+    use super::manifest::RuntimePluginUpdateKind;
+    use super::service::{EXTENSIONS_STATE_FILE, ExtensionHostService};
+
+    let root = temp_root("updates");
+    let dir = root.join("extensions");
+    std::fs::create_dir_all(&dir).unwrap();
+    let state_path = root.join(EXTENSIONS_STATE_FILE);
+    let write_manifest = |version: &str| {
+        let descriptor = RuntimePluginDescriptor::new("update.host", "Update Host", version, "h");
+        std::fs::write(
+            dir.join("update.json"),
+            serde_json::to_string_pretty(&descriptor).unwrap(),
+        )
+        .unwrap();
+    };
+
+    write_manifest("1.0.0");
+    let first = ExtensionHostService::with_state_path(&state_path);
+    let report = first.load_manifests_from_dir(&dir);
+    assert!(report.updates.is_empty(), "首次登记不算更新");
+    assert_eq!(
+        first.installed_version("update.host").unwrap().last_version,
+        "1.0.0"
+    );
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+    assert_eq!(state["schema_version"], 1);
+    assert_eq!(state["installed"]["update.host"]["last_version"], "1.0.0");
+    assert!(
+        state["installed"]["update.host"]
+            .get("previous_version")
+            .is_none()
+    );
+
+    write_manifest("2.0.0");
+    let second = ExtensionHostService::with_state_path(&state_path);
+    let report = second.load_manifests_from_dir(&dir);
+    assert_eq!(report.updates.len(), 1);
+    let update = &report.updates[0];
+    assert_eq!(update.plugin_id, "update.host");
+    assert_eq!(update.from_version, "1.0.0");
+    assert_eq!(update.to_version, "2.0.0");
+    assert_eq!(update.kind, RuntimePluginUpdateKind::Upgrade);
+    let recorded = second.plugin_update("update.host").expect("更新记录");
+    assert_eq!(recorded.from_version, "1.0.0");
+    assert_eq!(
+        second
+            .installed_version("update.host")
+            .unwrap()
+            .previous_version
+            .as_deref(),
+        Some("1.0.0")
+    );
+    let diagnostic = second.diagnostic_snapshot(&BTreeSet::new());
+    assert_eq!(diagnostic["updates"][0]["to_version"], "2.0.0");
+
+    write_manifest("1.5.0");
+    let third = ExtensionHostService::with_state_path(&state_path);
+    let report = third.load_manifests_from_dir(&dir);
+    assert_eq!(report.updates[0].kind, RuntimePluginUpdateKind::Downgrade);
+    assert_eq!(report.updates[0].from_version, "2.0.0");
+    assert_eq!(report.updates[0].to_version, "1.5.0");
+
+    // 损坏的状态文件退回空状态并保留错误可见，登记后可自动写回健康文件。
+    std::fs::write(&state_path, "{").unwrap();
+    let fourth = ExtensionHostService::with_state_path(&state_path);
+    assert!(fourth.state_error().is_some());
+    let report = fourth.load_manifests_from_dir(&dir);
+    assert!(report.updates.is_empty(), "损坏状态退回空记录后无更新对比");
+    let repaired: Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+    assert_eq!(
+        repaired["installed"]["update.host"]["last_version"],
+        "1.5.0"
+    );
+    let fifth = ExtensionHostService::with_state_path(&state_path);
+    assert!(fifth.state_error().is_none());
+    let report = fifth.load_manifests_from_dir(&dir);
+    assert!(report.updates.is_empty());
+    std::fs::remove_dir_all(&root).ok();
+}

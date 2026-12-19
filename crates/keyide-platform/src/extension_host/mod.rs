@@ -7,6 +7,7 @@ pub mod client;
 pub mod manifest;
 pub mod process;
 pub mod protocol;
+pub mod sandbox;
 pub mod service;
 
 #[cfg(test)]
@@ -17,8 +18,9 @@ pub use manifest::{
     DisabledRuntimePlugin, EXTENSION_HOST_API_VERSION, EXTENSIONS_DIR, ManifestError,
     ManifestLoadFailure, ManifestLoadReport, RuntimeDependency, RuntimeDisabledReason,
     RuntimeHostEntry, RuntimePermission, RuntimePluginDescriptor, RuntimePluginFailure,
-    RuntimePluginResolution, Version, VersionRange, load_manifest_dir, load_runtime_manifest,
-    parse_runtime_manifest, resolve_runtime_plugins, validate_runtime_descriptor,
+    RuntimePluginResolution, RuntimePluginUpdate, RuntimePluginUpdateKind, Version, VersionRange,
+    load_manifest_dir, load_runtime_manifest, parse_runtime_manifest, resolve_runtime_plugins,
+    validate_runtime_descriptor,
 };
 pub use process::ExtensionHostProcess;
 pub use protocol::{
@@ -27,4 +29,8 @@ pub use protocol::{
     HostLogLevel, HostLogParams, HostSettingContribution, HostSettingKind, HostSettingScope,
     InitializeParams, InitializeResult, JsonRpcMessage, RpcError, RpcId,
 };
-pub use service::{AppliedContributions, ExtensionHostService, HostSnapshot, HostStatus};
+pub use sandbox::{HostCapability, HostSandboxPolicy};
+pub use service::{
+    AppliedContributions, EXTENSIONS_STATE_FILE, EXTENSIONS_STATE_VERSION, ExtensionHostService,
+    HostSnapshot, HostStatus, InstalledRuntimeVersion,
+};

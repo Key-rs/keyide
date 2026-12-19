@@ -48,12 +48,13 @@ impl SettingsView {
         let resolution = service.resolve_default(&disabled);
         let count = |status: HostStatus| hosts.iter().filter(|host| host.status == status).count();
         let summary_text = format!(
-            "已登记 {} 个运行时插件：运行中 {}，启动中 {}，失败 {}，已停止 {}；清单加载失败 {} 条。",
+            "已登记 {} 个运行时插件：运行中 {}，启动中 {}，失败 {}，已停止 {}，已禁用 {}；清单加载失败 {} 条。",
             descriptors.len(),
             count(HostStatus::Running),
             count(HostStatus::Starting),
             count(HostStatus::Failed),
             count(HostStatus::Stopped),
+            resolution.disabled.len(),
             manifest_failures.len()
         );
         let mut rows = vec![
@@ -74,7 +75,7 @@ impl SettingsView {
             ));
         }
         for descriptor in &descriptors {
-            rows.push(plugin_card(&application, descriptor, cx));
+            rows.push(plugin_card(&application, descriptor, &disabled, cx));
         }
         if !manifest_failures.is_empty() {
             let text = format!(
@@ -123,13 +124,22 @@ impl SettingsView {
 fn plugin_card(
     application: &Application,
     descriptor: &RuntimePluginDescriptor,
+    disabled_by_user: &BTreeSet<String>,
     cx: &mut Context<SettingsView>,
 ) -> AnyElement {
     let s = crate::theme::settings(cx).clone();
     let service = application.extension_hosts();
     let snapshot = service.host(&descriptor.id);
     let status = snapshot.as_ref().map(|host| host.status.clone());
-    let status_label = status_label(status.as_ref());
+    let manifest_disabled = !descriptor.enabled;
+    let user_disabled = disabled_by_user.contains(&descriptor.id);
+    let status_label = if manifest_disabled {
+        "已禁用（清单）"
+    } else if user_disabled {
+        "已禁用"
+    } else {
+        status_label(status.as_ref())
+    };
     let managed =
         crate::extension_host_runtime::ExtensionHostRuntime::is_managed_in(cx, &descriptor.id);
     let plugin_id = descriptor.id.clone();
@@ -155,6 +165,14 @@ fn plugin_card(
             meta.trim_end(),
         ),
     ];
+    if let Some(update) = service.plugin_update(&descriptor.id) {
+        lines.push(key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-update-{}", descriptor.id)),
+            "更新",
+            &format!("{} → {}", update.from_version, update.to_version),
+        ));
+    }
     if !descriptor.permissions.is_empty() {
         let permissions = descriptor
             .permissions
@@ -208,45 +226,64 @@ fn plugin_card(
         );
     }
 
-    let mut actions: Vec<AnyElement> = vec![host_button(
-        &s,
-        SharedString::from(format!("settings-plugin-restart-{}", descriptor.id)),
-        if managed || status == Some(HostStatus::Running) {
-            "重启"
-        } else {
-            "启动/重启"
-        },
-        {
-            let plugin_id = plugin_id.clone();
-            move |cx| {
-                crate::extension_host_runtime::restart_host(cx, &plugin_id);
-            }
-        },
-        cx,
-    )];
-    if managed {
+    let mut actions: Vec<AnyElement> = Vec::new();
+    if !manifest_disabled {
         actions.push(host_button(
             &s,
-            SharedString::from(format!("settings-plugin-stop-{}", descriptor.id)),
-            "停止",
+            SharedString::from(format!("settings-plugin-toggle-{}", descriptor.id)),
+            if user_disabled { "启用" } else { "禁用" },
             {
                 let plugin_id = plugin_id.clone();
                 move |cx| {
-                    crate::extension_host_runtime::stop_host(cx, &plugin_id);
+                    crate::extension_host_runtime::set_enabled(cx, &plugin_id, user_disabled);
                 }
             },
             cx,
         ));
     }
-    lines.push(
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .child(div().flex().flex_row().gap_2().children(actions))
-            .into_any_element(),
-    );
+    if !user_disabled && !manifest_disabled {
+        actions.push(host_button(
+            &s,
+            SharedString::from(format!("settings-plugin-restart-{}", descriptor.id)),
+            if managed || status == Some(HostStatus::Running) {
+                "重启"
+            } else {
+                "启动/重启"
+            },
+            {
+                let plugin_id = plugin_id.clone();
+                move |cx| {
+                    crate::extension_host_runtime::restart_host(cx, &plugin_id);
+                }
+            },
+            cx,
+        ));
+        if managed {
+            actions.push(host_button(
+                &s,
+                SharedString::from(format!("settings-plugin-stop-{}", descriptor.id)),
+                "停止",
+                {
+                    let plugin_id = plugin_id.clone();
+                    move |cx| {
+                        crate::extension_host_runtime::stop_host(cx, &plugin_id);
+                    }
+                },
+                cx,
+            ));
+        }
+    }
+    if !actions.is_empty() {
+        lines.push(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(div().flex().flex_row().gap_2().children(actions))
+                .into_any_element(),
+        );
+    }
 
     let title = format!("{} ({})", descriptor.name, descriptor.id);
     let description = if descriptor.description.trim().is_empty() {

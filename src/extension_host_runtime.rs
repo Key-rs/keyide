@@ -161,6 +161,9 @@ fn start_host(
         }
     };
     let client = process.client();
+    if let Some(policy) = service.sandbox_policy(&descriptor.id) {
+        policy.install_on(&client);
+    }
     {
         let mut state = runtime.inner.borrow_mut();
         state.hosts.insert(
@@ -346,7 +349,7 @@ pub fn stop_host(cx: &mut App, plugin_id: &str) -> bool {
     true
 }
 
-/// 手动重启指定宿主（失败后重试或重载贡献）；需要清单已登记。
+/// 手动重启指定宿主（失败后重试或重载贡献）；需要清单已登记且未被用户禁用。
 pub fn restart_host(cx: &mut App, plugin_id: &str) -> bool {
     let Some(application) = crate::kernel::application(cx).cloned() else {
         return false;
@@ -355,6 +358,15 @@ pub fn restart_host(cx: &mut App, plugin_id: &str) -> bool {
         crate::debug_log::error(format!("重启扩展宿主失败: 未登记 {plugin_id}"));
         return false;
     };
+    if application
+        .disabled_plugin_ids()
+        .unwrap_or_default()
+        .iter()
+        .any(|id| id == plugin_id)
+    {
+        crate::debug_log::error(format!("扩展宿主 {plugin_id} 已被用户禁用，忽略重启"));
+        return false;
+    }
     let Some(runtime) = ExtensionHostRuntime::global(cx) else {
         return false;
     };
@@ -365,6 +377,83 @@ pub fn restart_host(cx: &mut App, plugin_id: &str) -> bool {
         Ok(()) => true,
         Err(error) => {
             crate::debug_log::error(format!("重启扩展宿主失败: {error}"));
+            false
+        }
+    }
+}
+
+/// 持久化启用/禁用运行时插件并同步宿主生命周期（设置「插件」页与后续管理入口共用）。
+/// 禁用会停掉宿主并撤回全部贡献；启用会按当前依赖解析结果重新启动宿主。
+pub fn set_enabled(cx: &mut App, plugin_id: &str, enabled: bool) -> bool {
+    let Some(application) = crate::kernel::application(cx).cloned() else {
+        return false;
+    };
+    let service = application.extension_hosts();
+    let Some(descriptor) = service.descriptor(plugin_id) else {
+        crate::debug_log::error(format!("切换运行时插件状态失败: 未登记 {plugin_id}"));
+        return false;
+    };
+    if let Err(error) = application.set_plugin_enabled(plugin_id, enabled) {
+        crate::debug_log::error(format!(
+            "持久化运行时插件 {plugin_id} 启用状态失败: {error}"
+        ));
+        return false;
+    }
+    if !enabled {
+        if !stop_host(cx, plugin_id)
+            && let Some(runtime) = ExtensionHostRuntime::global(cx)
+        {
+            publish(&runtime, cx);
+        }
+        let _ = application.logs().info(
+            "extension-host",
+            format!("运行时插件 {plugin_id} 已禁用并持久化"),
+        );
+        return true;
+    }
+    let disabled: BTreeSet<String> = application
+        .disabled_plugin_ids()
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let resolution = service.resolve_default(&disabled);
+    if !resolution.is_loaded(plugin_id) {
+        let reason = resolution
+            .failures
+            .iter()
+            .find(|failure| failure.plugin == plugin_id)
+            .map(|failure| failure.message.clone())
+            .or_else(|| {
+                resolution
+                    .disabled
+                    .iter()
+                    .find(|disabled| disabled.id == plugin_id)
+                    .map(|disabled| format!("清单禁用原因: {:?}", disabled.reason))
+            })
+            .unwrap_or_else(|| "依赖或清单版本不满足".to_string());
+        service.mark_host_failed(plugin_id, format!("无法启用: {reason}"));
+        if let Some(runtime) = ExtensionHostRuntime::global(cx) {
+            publish(&runtime, cx);
+        }
+        crate::debug_log::error(format!("启用运行时插件 {plugin_id} 失败: {reason}"));
+        return false;
+    }
+    let Some(runtime) = ExtensionHostRuntime::global(cx) else {
+        return false;
+    };
+    if runtime.is_managed(plugin_id) {
+        return true;
+    }
+    match start_host(cx, &application, &runtime, &descriptor) {
+        Ok(()) => {
+            let _ = application.logs().info(
+                "extension-host",
+                format!("运行时插件 {plugin_id} 已启用并持久化"),
+            );
+            true
+        }
+        Err(error) => {
+            crate::debug_log::error(format!("启用运行时插件失败: {error}"));
             false
         }
     }

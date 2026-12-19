@@ -124,7 +124,12 @@ struct ClientInner {
     logs: Mutex<VecDeque<String>>,
     closed: AtomicBool,
     closed_reason: Mutex<Option<String>>,
+    request_handler: Mutex<Option<HostRequestHandler>>,
 }
+
+/// 宿主→客户端反向请求处理器（读线程调用，必须 Send + Sync；用于权限沙箱等同步能力裁决）。
+pub type HostRequestHandler =
+    Arc<dyn Fn(&str, &Value) -> Result<Value, RpcError> + Send + Sync + 'static>;
 
 /// 可克隆的 Extension Host JSON-RPC 客户端；克隆共享同一连接/待响应表。
 #[derive(Clone)]
@@ -145,9 +150,24 @@ impl ExtensionHostClient {
                 logs: Mutex::new(VecDeque::new()),
                 closed: AtomicBool::new(false),
                 closed_reason: Mutex::new(None),
+                request_handler: Mutex::new(None),
             }),
         };
         (client, HostEventStream { receiver: event_rx })
+    }
+
+    /// 安装宿主→客户端反向请求处理器（未安装时统一回复 method not found）。
+    pub fn set_request_handler<
+        F: Fn(&str, &Value) -> Result<Value, RpcError> + Send + Sync + 'static,
+    >(
+        &self,
+        handler: F,
+    ) {
+        *self
+            .inner
+            .request_handler
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = Some(Arc::new(handler));
     }
 
     pub fn is_closed(&self) -> bool {
@@ -350,12 +370,33 @@ impl ExtensionHostClient {
                 }
             }
             JsonRpcMessage::Request { id, method, params } => {
-                // P2.2a：宿主→客户端反向请求统一按 JSON-RPC 规范回复 method not found，
-                // 后续切片再按权限注册具体反向能力（例如读取工作区配置）。
-                let _ = params;
-                let error = RpcError::method_not_found(&method);
-                let _ = self.send_value(protocol::error_response_value(Some(id), &error));
-                self.record_log(format!("拒绝宿主反向请求 {method}: {}", error.message));
+                let handler = self
+                    .inner
+                    .request_handler
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .clone();
+                let (response, log) = match handler {
+                    Some(handler) => match handler(&method, &params) {
+                        Ok(result) => (
+                            protocol::success_response_value(id.clone(), result),
+                            format!("响应宿主反向请求 {method}: 已允许"),
+                        ),
+                        Err(error) => (
+                            protocol::error_response_value(Some(id), &error),
+                            format!("拒绝宿主反向请求 {method}: {}", error.message),
+                        ),
+                    },
+                    None => {
+                        let error = RpcError::method_not_found(&method);
+                        (
+                            protocol::error_response_value(Some(id), &error),
+                            format!("拒绝宿主反向请求 {method}: {}", error.message),
+                        )
+                    }
+                };
+                let _ = self.send_value(response);
+                self.record_log(log);
             }
         }
     }

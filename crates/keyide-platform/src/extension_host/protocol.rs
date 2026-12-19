@@ -20,6 +20,7 @@ pub const METHOD_LOG: &str = "extensionHost/log";
 pub const METHOD_COMMAND_EXECUTE: &str = "command/execute";
 pub const METHOD_DID_CHANGE_CONFIGURATION: &str = "workspace/didChangeConfiguration";
 pub const METHOD_CANCEL_REQUEST: &str = "$/cancelRequest";
+pub const METHOD_HOST_REQUEST_PERMISSION: &str = "host/requestPermission";
 
 pub const PARSE_ERROR: i64 = -32700;
 pub const INVALID_REQUEST: i64 = -32600;
@@ -27,6 +28,7 @@ pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
 pub const INTERNAL_ERROR: i64 = -32603;
 pub const SERVER_ERROR: i64 = -32000;
+pub const PERMISSION_DENIED: i64 = -32003;
 
 /// JSON-RPC 请求/响应 id：数字或字符串（与规范一致）。
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

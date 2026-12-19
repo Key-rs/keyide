@@ -406,6 +406,14 @@ fn bootstrap_for(
     for failure in &runtime_manifest_report.failures {
         crate::debug_log::error(format!("运行时插件清单加载失败: {failure}"));
     }
+    for update in &runtime_manifest_report.updates {
+        let _ = application
+            .logs()
+            .info("extension-host", format!("运行时插件版本变化: {update}"));
+    }
+    if let Some(error) = application.extension_hosts().state_error() {
+        crate::debug_log::error(format!("运行时插件状态恢复失败: {error}"));
+    }
     if let Err(error) = crate::settings_schema::register(&application) {
         crate::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
     }

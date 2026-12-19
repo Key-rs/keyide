@@ -454,10 +454,42 @@ impl fmt::Display for ManifestLoadFailure {
     }
 }
 
+/// 运行时插件版本变化方向（更新管理：本地清单版本升级/降级记录）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RuntimePluginUpdateKind {
+    Upgrade,
+    Downgrade,
+}
+
+/// 一次已持久化记录的运行时插件版本变化。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimePluginUpdate {
+    pub plugin_id: String,
+    pub from_version: String,
+    pub to_version: String,
+    pub kind: RuntimePluginUpdateKind,
+}
+
+impl fmt::Display for RuntimePluginUpdate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let direction = match self.kind {
+            RuntimePluginUpdateKind::Upgrade => "升级",
+            RuntimePluginUpdateKind::Downgrade => "降级",
+        };
+        write!(
+            f,
+            "{}: {} {} → {}",
+            self.plugin_id, direction, self.from_version, self.to_version
+        )
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ManifestLoadReport {
     pub descriptors: Vec<RuntimePluginDescriptor>,
     pub failures: Vec<ManifestLoadFailure>,
+    pub updates: Vec<RuntimePluginUpdate>,
 }
 
 /// 扫描目录下 `*.json` 清单（按文件名排序；目录不存在视为空，不报错）。

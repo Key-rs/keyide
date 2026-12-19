@@ -9,7 +9,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use serde_json::{Value, json};
@@ -20,12 +20,14 @@ use crate::debugger::{self, DebugAdapterConfig, DebugAdapterDescriptor};
 use crate::extension_host::client::{ExtensionHostClient, HostError};
 use crate::extension_host::manifest::{
     self, EXTENSION_HOST_API_VERSION, ManifestLoadFailure, ManifestLoadReport, RuntimePermission,
-    RuntimePluginDescriptor, RuntimePluginResolution,
+    RuntimePluginDescriptor, RuntimePluginResolution, RuntimePluginUpdate, RuntimePluginUpdateKind,
+    Version,
 };
 use crate::extension_host::protocol::{
     CommandExecuteParams, DidChangeConfigurationParams, HostContributions, HostSettingKind,
     InitializeParams, InitializeResult, METHOD_COMMAND_EXECUTE, METHOD_DID_CHANGE_CONFIGURATION,
 };
+use crate::extension_host::sandbox::HostSandboxPolicy;
 use crate::file_types::FileTypeId;
 use crate::language::registry::LanguageRegistry;
 use crate::language::{LANGUAGE_EP, LanguageDescriptor, LanguageServerConfig};
@@ -84,6 +86,25 @@ pub struct AppliedContributions {
     _subscriptions: Vec<SettingsSubscription>,
 }
 
+pub const EXTENSIONS_STATE_FILE: &str = "extensions-state.json";
+pub const EXTENSIONS_STATE_VERSION: u32 = 1;
+
+/// 单个运行时插件已登记版本（更新管理持久化记录）。
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InstalledRuntimeVersion {
+    pub last_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_version: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct RuntimePluginsStateFile {
+    #[serde(default)]
+    schema_version: u32,
+    #[serde(default)]
+    installed: BTreeMap<String, InstalledRuntimeVersion>,
+}
+
 /// 已装配贡献的撤回记录：记录本宿主注册过的设置 key 与其覆盖前的语言描述符，
 /// 宿主失败/停止/重启时据此完整撤回且不留半套贡献。
 struct AppliedHostRecord {
@@ -97,6 +118,10 @@ struct ServiceState {
     manifest_failures: Vec<ManifestLoadFailure>,
     hosts: BTreeMap<String, HostSnapshot>,
     applied: BTreeMap<String, AppliedHostRecord>,
+    installed: BTreeMap<String, InstalledRuntimeVersion>,
+    updates: Vec<manifest::RuntimePluginUpdate>,
+    state_path: Option<PathBuf>,
+    state_error: Option<String>,
 }
 
 struct ServiceInner {
@@ -117,18 +142,40 @@ impl Default for ExtensionHostService {
 
 impl ExtensionHostService {
     pub fn new() -> Self {
+        Self::with_optional_state_path(None)
+    }
+
+    /// 带持久化状态文件的运行时插件服务（`<config>/extensions-state.json`）。
+    /// 文件损坏/版本不符/读取失败时退回空状态并保留 `state_error` 可观测。
+    pub fn with_state_path(path: impl Into<PathBuf>) -> Self {
+        Self::with_optional_state_path(Some(path.into()))
+    }
+
+    fn with_optional_state_path(state_path: Option<PathBuf>) -> Self {
+        let (installed, state_error) = match &state_path {
+            Some(path) => load_installed_state(path),
+            None => (BTreeMap::new(), None),
+        };
         Self {
             inner: Rc::new(ServiceInner {
-                state: RefCell::new(ServiceState::default()),
+                state: RefCell::new(ServiceState {
+                    installed,
+                    state_path,
+                    state_error,
+                    ..ServiceState::default()
+                }),
             }),
         }
     }
 
     /// 扫描并登记清单目录（`*.json`）；目录不存在视为无运行时插件。
+    /// 同时按持久化版本记录升级/降级并写回状态文件，返回本次检测到的 `updates`。
     pub fn load_manifests_from_dir(&self, dir: &Path) -> ManifestLoadReport {
         let mut report = manifest::load_manifest_dir(dir);
         let mut accepted = Vec::new();
         let mut duplicate_failures = Vec::new();
+        let mut updates = Vec::new();
+        let mut installed_changed = false;
         {
             let mut state = self.inner.state.borrow_mut();
             for descriptor in report.descriptors.drain(..) {
@@ -142,6 +189,11 @@ impl ExtensionHostService {
                         message: format!("运行时插件 id 重复: {}", descriptor.id),
                     });
                 } else {
+                    let (changed, update) = record_loaded_version(&mut state, &descriptor);
+                    installed_changed |= changed;
+                    if let Some(update) = update {
+                        updates.push(update);
+                    }
                     state.descriptors.push(descriptor.clone());
                     accepted.push(descriptor);
                 }
@@ -153,9 +205,85 @@ impl ExtensionHostService {
                 .manifest_failures
                 .extend(duplicate_failures.iter().cloned());
         }
+        if installed_changed {
+            self.persist_state();
+        }
         report.descriptors = accepted;
         report.failures.extend(duplicate_failures);
+        report.updates = updates;
         report
+    }
+
+    /// 本次进程内观测到的运行时插件版本变更（升级/降级）列表。
+    pub fn updates(&self) -> Vec<RuntimePluginUpdate> {
+        self.inner.state.borrow().updates.clone()
+    }
+
+    /// 某个运行时插件本次登记的版本变化记录。
+    pub fn plugin_update(&self, plugin_id: &str) -> Option<RuntimePluginUpdate> {
+        self.inner
+            .state
+            .borrow()
+            .updates
+            .iter()
+            .rev()
+            .find(|update| update.plugin_id == plugin_id)
+            .cloned()
+    }
+
+    pub fn installed_version(&self, plugin_id: &str) -> Option<InstalledRuntimeVersion> {
+        self.inner.state.borrow().installed.get(plugin_id).cloned()
+    }
+
+    /// 状态文件读写/解析错误（损坏退化为空状态时可见）。
+    pub fn state_error(&self) -> Option<String> {
+        self.inner.state.borrow().state_error.clone()
+    }
+
+    /// 构建某宿主的能力权限策略（未登记描述符返回 None）。
+    pub fn sandbox_policy(&self, plugin_id: &str) -> Option<HostSandboxPolicy> {
+        let descriptor = self.descriptor(plugin_id)?;
+        Some(HostSandboxPolicy::new(
+            descriptor.id,
+            descriptor.permissions,
+        ))
+    }
+
+    fn persist_state(&self) {
+        let (path, installed) = {
+            let state = self.inner.state.borrow();
+            let Some(path) = state.state_path.clone() else {
+                return;
+            };
+            (path, state.installed.clone())
+        };
+        let file = RuntimePluginsStateFile {
+            schema_version: EXTENSIONS_STATE_VERSION,
+            installed,
+        };
+        let json = match serde_json::to_string_pretty(&file) {
+            Ok(json) => json,
+            Err(error) => {
+                self.inner.state.borrow_mut().state_error =
+                    Some(format!("序列化运行时插件状态失败: {error}"));
+                return;
+            }
+        };
+        let result = (|| -> std::io::Result<()> {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let temp = path.with_extension("json.tmp");
+            std::fs::write(&temp, json)?;
+            std::fs::rename(&temp, &path)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.inner.state.borrow_mut().state_error = Some(format!(
+                "写入运行时插件状态 {} 失败: {error}",
+                path.display()
+            ));
+        }
     }
 
     /// 直接登记一份已解析清单（校验并拒绝重复 id）。
@@ -394,6 +522,10 @@ impl ExtensionHostService {
     pub fn diagnostic_snapshot(&self, disabled_by_user: &BTreeSet<String>) -> Value {
         let descriptors = self.descriptors();
         let resolution = self.resolve(disabled_by_user, EXTENSION_HOST_API_VERSION);
+        let installed: BTreeMap<String, InstalledRuntimeVersion> = {
+            let state = self.inner.state.borrow();
+            state.installed.clone()
+        };
         json!({
             "descriptors": descriptors,
             "manifest_failures": self.manifest_failures(),
@@ -401,6 +533,9 @@ impl ExtensionHostService {
             "disabled": resolution.disabled,
             "failures": resolution.failures,
             "hosts": self.hosts(),
+            "updates": self.updates(),
+            "installed": installed,
+            "state_error": self.state_error(),
         })
     }
 }
@@ -411,6 +546,75 @@ impl Application {
         self.services()
             .get::<ExtensionHostService>()
             .expect("ExtensionHostService 在 Application::new 中注册")
+    }
+}
+
+fn load_installed_state(
+    path: &Path,
+) -> (BTreeMap<String, InstalledRuntimeVersion>, Option<String>) {
+    match std::fs::read_to_string(path) {
+        Ok(text) => match serde_json::from_str::<RuntimePluginsStateFile>(&text) {
+            Ok(file) if file.schema_version == EXTENSIONS_STATE_VERSION => (file.installed, None),
+            Ok(file) => (
+                BTreeMap::new(),
+                Some(format!(
+                    "运行时插件状态 schema 版本不符（文件 v{}，支持 v{}），已忽略状态",
+                    file.schema_version, EXTENSIONS_STATE_VERSION
+                )),
+            ),
+            Err(error) => (
+                BTreeMap::new(),
+                Some(format!("运行时插件状态文件损坏，已忽略状态: {error}")),
+            ),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (BTreeMap::new(), None),
+        Err(error) => (
+            BTreeMap::new(),
+            Some(format!("读取运行时插件状态失败，已忽略状态: {error}")),
+        ),
+    }
+}
+
+/// 记录一次清单登记：首次登记或版本变化时返回更新事件并标记状态需要写盘。
+fn record_loaded_version(
+    state: &mut ServiceState,
+    descriptor: &RuntimePluginDescriptor,
+) -> (bool, Option<RuntimePluginUpdate>) {
+    let new_version = descriptor.version.clone();
+    match state.installed.get(&descriptor.id) {
+        Some(existing) if existing.last_version == new_version => (false, None),
+        Some(existing) => {
+            let previous = existing.last_version.clone();
+            let kind = match (Version::parse(&previous), Version::parse(&new_version)) {
+                (Ok(old), Ok(new)) if new < old => RuntimePluginUpdateKind::Downgrade,
+                _ => RuntimePluginUpdateKind::Upgrade,
+            };
+            state.installed.insert(
+                descriptor.id.clone(),
+                InstalledRuntimeVersion {
+                    last_version: new_version.clone(),
+                    previous_version: Some(previous.clone()),
+                },
+            );
+            let update = RuntimePluginUpdate {
+                plugin_id: descriptor.id.clone(),
+                from_version: previous,
+                to_version: new_version,
+                kind,
+            };
+            state.updates.push(update.clone());
+            (true, Some(update))
+        }
+        None => {
+            state.installed.insert(
+                descriptor.id.clone(),
+                InstalledRuntimeVersion {
+                    last_version: new_version,
+                    previous_version: None,
+                },
+            );
+            (true, None)
+        }
     }
 }
 

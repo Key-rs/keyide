@@ -7,8 +7,8 @@
 use std::io::{BufReader, Write as _};
 
 use keyide_platform::extension_host::protocol::{
-    JsonRpcMessage, METHOD_COMMAND_EXECUTE, METHOD_DID_CHANGE_CONFIGURATION, METHOD_INITIALIZE,
-    METHOD_LOG, METHOD_SHUTDOWN,
+    JsonRpcMessage, METHOD_COMMAND_EXECUTE, METHOD_DID_CHANGE_CONFIGURATION,
+    METHOD_HOST_REQUEST_PERMISSION, METHOD_INITIALIZE, METHOD_LOG, METHOD_SHUTDOWN,
 };
 use keyide_platform::json_transport::{read_message, write_message};
 use serde_json::{Value, json};
@@ -18,6 +18,7 @@ fn main() {
     let crash_on_initialize = args.iter().any(|arg| arg == "--crash-on-initialize");
     let mut input = BufReader::new(std::io::stdin());
     let mut output = std::io::stdout();
+    let mut pending_permission: Option<Value> = None;
     loop {
         let message = match read_message(&mut input) {
             Ok(Some(message)) => message,
@@ -34,6 +35,21 @@ fn main() {
                         &json!({"jsonrpc":"2.0","id": id.to_value(),"result": Value::Null}),
                     );
                     break;
+                }
+                if method == "fixture/checkPermission" {
+                    // 向客户端发反向能力请求；收到响应后在 Success/Failure 分支回复原请求。
+                    pending_permission = Some(id.to_value());
+                    let _ = write_message(
+                        &mut output,
+                        &json!({
+                            "jsonrpc": "2.0",
+                            "id": "perm-1",
+                            "method": METHOD_HOST_REQUEST_PERMISSION,
+                            "params": params,
+                        }),
+                    );
+                    let _ = output.flush();
+                    continue;
                 }
                 if method == METHOD_INITIALIZE {
                     let result = initialize_result();
@@ -59,7 +75,30 @@ fn main() {
                     break;
                 }
             }
-            JsonRpcMessage::Success { .. } | JsonRpcMessage::Failure { .. } => {}
+            JsonRpcMessage::Success { id, result } => {
+                if id.to_value() == json!("perm-1")
+                    && let Some(original) = pending_permission.take()
+                {
+                    let _ = write_message(
+                        &mut output,
+                        &json!({"jsonrpc":"2.0","id": original,"result": result}),
+                    );
+                    let _ = output.flush();
+                }
+            }
+            JsonRpcMessage::Failure { id, error } => {
+                if id
+                    .as_ref()
+                    .is_some_and(|id| id.to_value() == json!("perm-1"))
+                    && let Some(original) = pending_permission.take()
+                {
+                    let _ = write_message(
+                        &mut output,
+                        &json!({"jsonrpc":"2.0","id": original,"error": error}),
+                    );
+                    let _ = output.flush();
+                }
+            }
         }
     }
 }

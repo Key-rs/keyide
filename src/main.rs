@@ -32,6 +32,8 @@ mod p2_1b_tests;
 mod p2_2_tests;
 #[cfg(test)]
 mod p2_2b_tests;
+#[cfg(test)]
+mod p2_2c_tests;
 mod plugin;
 mod plugins;
 mod product;

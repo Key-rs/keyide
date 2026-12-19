@@ -116,7 +116,9 @@ impl Application {
         services.register(I18nService::new());
         services.register(DialogService::new());
         services.register_rc(Rc::new(WindowSessionService::new(&config_dir)));
-        services.register(ExtensionHostService::new());
+        services.register(ExtensionHostService::with_state_path(
+            config_dir.join(crate::extension_host::EXTENSIONS_STATE_FILE),
+        ));
         let settings = SettingsStore::new(config_dir.join("settings"));
         let settings_service = SettingsService::new();
         settings_service.attach_store(SettingScope::Application, settings.clone());
