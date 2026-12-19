@@ -3,6 +3,7 @@
 #[allow(unused_imports)] // 根包过渡期薄出口（F-10 删除）
 pub use keyide_ui::panels::tree::ProjectTreePanel;
 
+#[allow(unused_imports)]
 pub(crate) use crate::tree_panel_service::{
     RUST_FILE_COLOR, art, file_icon_for_path, file_type_icon_for,
 };

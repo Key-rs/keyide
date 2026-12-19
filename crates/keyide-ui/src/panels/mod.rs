@@ -5,6 +5,7 @@
 
 pub mod console;
 pub mod debug;
+pub mod editor;
 pub mod factories;
 pub mod notifications;
 pub mod placeholder;

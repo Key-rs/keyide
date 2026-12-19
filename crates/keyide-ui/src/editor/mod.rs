@@ -4,6 +4,7 @@
 pub mod highlighter;
 pub mod manager;
 pub mod models;
+pub mod popups;
 pub mod session;
 pub mod tabs;
 

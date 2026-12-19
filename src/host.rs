@@ -130,6 +130,57 @@ pub(crate) fn install(cx: &mut App) {
     keyide_ui::chrome::status_bar::install_status_bar_host(cx, Rc::new(RootStatusBarHost));
     keyide_ui::workbench::ide_frame::install_frame_host(cx, Rc::new(RootFrameHost));
     keyide_ui::editor::session::install_editor_host(cx, Rc::new(RootEditorHost));
+    keyide_ui::panels::editor::install_editor_panel_host(
+        cx,
+        std::sync::Arc::new(RootEditorPanelHost),
+    );
+}
+
+struct RootEditorPanelHost;
+
+impl keyide_ui::panels::editor::EditorPanelHost for RootEditorPanelHost {
+    fn session(
+        &self,
+        cx: &App,
+    ) -> Option<gpui_kit::Entity<keyide_ui::editor::session::EditorSession>> {
+        crate::workspace_session::editor(cx)
+    }
+
+    fn breakpoints(&self, cx: &App) -> Vec<(std::path::PathBuf, Vec<u32>)> {
+        crate::workspace_session::debug(cx)
+            .map(|debug| debug.read(cx).breakpoints().grouped())
+            .unwrap_or_default()
+    }
+
+    fn observe_breakpoints(
+        &self,
+        cx: &mut gpui_kit::Context<keyide_ui::panels::editor::EditorPanel>,
+        on_change: fn(
+            &mut keyide_ui::panels::editor::EditorPanel,
+            &mut gpui_kit::Context<keyide_ui::panels::editor::EditorPanel>,
+        ),
+    ) {
+        if let Some(debug) = crate::workspace_session::debug(cx) {
+            cx.observe(&debug, move |this, _, cx| {
+                on_change(this, cx);
+                cx.notify();
+            })
+            .detach();
+        }
+    }
+
+    fn file_icon(
+        &self,
+        cx: &App,
+        path: &std::path::Path,
+    ) -> keyide_ui::panels::editor::EditorFileIcon {
+        let color = (path.extension().and_then(|ext| ext.to_str()) == Some("rs"))
+            .then(|| crate::tree_panel_service::art(crate::tree_panel_service::RUST_FILE_COLOR));
+        keyide_ui::panels::editor::EditorFileIcon {
+            bytes: keyide_ui::design::current_file_icon(cx, path),
+            color,
+        }
+    }
 }
 
 struct RootEditorHost;
