@@ -1,7 +1,7 @@
 # keyide 插件模型与语言 PSI 平台计划
 
 日期：2026-12-19
-状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df` 已完成；下一步 PLG-3 产品静态插件边界或 PSI-1 PSI 核心）
+状态：进行中（PLG-0 `342f34a`、PLG-1 `233672e`、PLG-2 `355f8df`、PLG-3 `eb2c8ff` 已完成；M2 边界目标达成；下一步 PSI-1 PSI 核心与文档视图）
 前置：`docs/2026-12-18-platform-infrastructure-plan.md` §5（语言中立化切片 A 已完成；切片 B/C 的模块边界并入本计划的 PLG 系列）
 参考结论：`docs/2026-12-18-keyide-platform-infrastructure-gap-report.md` 与 2026-12-19 插件模型调研（IntelliJ / VS Code / Eclipse / Zed / Visual Studio）
 
@@ -265,7 +265,7 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
 - **设置「插件」页**：v2 显示激活方式、静态贡献计数摘要、结构化权限、状态（未激活/启动中/运行中/失败/已停止/已禁用）、最近错误/最近激活与重试/启动/重启/停止/启用禁用入口；禁用撤回静态贡献、启用恢复静态贡献且无启动/工作区规则时保持未激活；汇总计数加入未激活。
 - **测试与验证**：平台新增 v2 清单解析/校验（含未知字段、约束 ids、非法激活/权限）、多 API 目录解析、静态物化+握手对账/冲突/越权/回滚保留静态+合并设置页、结构化沙箱约束契约测试；产品新增 `p2_2d_tests.rs` 真实夹具进程集成覆盖无 onStartup 不启动、命令首次激活并转发、v2 动态贡献对账、结构化权限探针拒绝不影响健康、最小环境/cwd、崩溃后静态贡献保留与重试、停止/禁用/启用、设置页元数据，以及 `onStartup`/工作区 glob/编辑器打开语言触发/失败退避/手动重试。全量门禁全绿：`fmt`、`clippy -D warnings`、`check --all-targets`、根包 416 passed、平台 372 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **791 passed**（5 ignored）；下一棒 PLG-3（产品静态插件与组合根）或 PSI-1（PSI 核心与文档视图）。
 
-### PLG-3：产品静态插件与组合根（原切片 C 边界收口）
+### PLG-3：产品静态插件与组合根（原切片 C 边界收口）（已完成）
 
 **目标**：平台和 UI 层完全独立于产品/生态；产品静态插件按契约隔离并由 profile 组合，避免形成另一个“产品大内核”。
 
@@ -284,6 +284,14 @@ PsiService（Project 级服务：异步解析、缓存、失效、取消、解�
   - 真实消费者：`minimal` 产品在排除 CLion 插件组合时仍能构建/运行（编辑器、文件树、命令、设置、搜索、通知等核心能力不回退）。
 
 **验收**：CLion 默认外观/资产/功能不回退；`minimal` 组合测试通过；平台无产品/生态硬编码；架构测试可执行并通过；全量门禁全绿。
+
+**实施记录（2026-12-19，提交 `eb2c8ff`）**：
+
+- **平台/`keyide-ui` 中性收口**：平台 `ProgramConfigurationFactory` 默认运行模板不再内置 `"python"`（改为中性占位程序）；`DapClient` 增 `DebugClientInfo`（默认 `debug-client`/`Debug Client`/`debug-adapter`/`en-US`）并允许 `set_client_info` 注入，`initialize` 不再硬编码产品名/适配器 id，`DapServer` stderr 前缀去品牌；产品 `debug/session.rs` 在启动调试会话时注入产品 DAP 身份（`CARGO_PKG_NAME`/`zh-CN`）保持既有行为。平台生产源码中残留的 CLion/IntelliJ/JetBrains 注释与外观文档改为中性表述；`boundary_tests.rs` 的生态词表加入 `python`/`clangd`/`rust-analyzer`/`xcode`/`eclipse`；`keyide-ui` 保持仅通用 GPUI 运行时/对话框/通知适配。
+- **静态插件依赖收口（只经公共契约/EP）**：产品新增 `src/product_conventions.rs` 作为产品约定共享层（`compile_commands` 产物 key、`test.command` 设置 key、默认产品 GDB 适配器配置）；`project_import` 重导出产物 key、`test_runtime` 重导出 `TEST_COMMAND_KEY`（`settings_schema`/`debug` 继续经产品约定读取默认适配器，实际 GDB 配置只在产品约定/`platform` 单元）。`VcsRevisionContentSource` 迁入平台 `diff::VcsRevisionContentSource`，产品 `diff.rs` 只保留工作区内容来源与扩展点声明，`plugins/git.rs` 直接经平台契约复用；`platform` 单元自包含 `platform/command_runner.rs`（`CommandTestRunner`/`CommandTestRunnerProvider` 经 `TEST_RUNNER_PROVIDER_EP` 贡献，读取 `test.command` 约定），原 `test_runtime/command.rs` 删除，`test_runtime` 只保留运行时状态/报告。所有静态插件（`platform`/`cmake`/`git`/`terminal`/`vcs_github`/`minimal`）改为直接调用 `keyide_platform::tool_windows::contribute` 等平台公共契约，不再引用 `crate::plugin`/`crate::debug`/`crate::test_runtime`/`crate::diff` 等产品核心内部；`language_pack.rs` 改用 `Application::logs()`，只与同属语言包单元的 `crate::language::syntax` 及 `product_conventions` 交互。
+- **可执行架构边界测试**：平台 `boundary_tests.rs` 新增产品静态插件扫描：识别 `cmake`/`git`/`vcs-github`/`terminal`/`platform`/`minimal`/`language_pack`/`language/syntax` 单元，禁止插件间直接引用（`crate::plugins::*` / 兄弟 `super::*`）、禁止插件单元依赖 GPUI/UI 宿主、禁止绕过契约引用未允许的产品内部模块；扫描产品核心/UI 生产源码禁止引用具体插件模块（组合根 `src/product.rs` 与 `src/plugins/mod.rs` 例外）；含注入违规自测（跨插件引用、内部模块引用、GPUI 依赖、UI 引用具体插件均能被抓出）；校验全部静态插件单元存在避免空扫描。
+- **真实消费者（`minimal`）**：`ProductProfile`/`MINIMAL` 组合声明保持不变（仅装载 `minimal` 独立单元 + 核心编辑区，不加载 `platform`/`cmake`/`git`/`terminal`/`vcs-github`），`src/product.rs` 集成测试扩展断言 minimal 下无 GDB 调试适配器、无命令测试 runner 提供者、无 Git VCS 提供器、无 CMake 外部系统贡献，同时核心语言包/设置/命令面板/文件树/编辑器/通知仍可用；物理拆 crate/feature 按构建收益留待后续，本轮以模块边界与可执行架构测试收口。
+- **验证与计数**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 根包 416 passed、平台 374 passed + 5 ignored、真实进程集成 3、`keyide-ui` 0 = **793 passed**（5 ignored）。默认 CLion 外观、图标/主题资产与全部既有功能测试不回退；下一棒 PSI-1（PSI 核心与文档视图）。
 
 ### PSI-1：PSI 核心与文档视图
 
