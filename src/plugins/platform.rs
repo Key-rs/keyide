@@ -56,26 +56,34 @@ impl Plugin for PlatformPlugin {
 fn project() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("project", "项目", ToolWindowAnchor::Left, 0)
         .with_hint("工程树占位：M4 接 LSP 与文件系统。")
-        .with_icon(include_bytes!("../assets/icons/project@20x20_dark.svg"))
+        .with_icon(include_bytes!(
+            "../../crates/keyide-product-idea/assets/icons/project@20x20_dark.svg"
+        ))
 }
 
 fn commit() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("commit", "提交", ToolWindowAnchor::Left, 1)
         .with_hint("版本控制变更列表（Git 插件）。")
-        .with_icon(include_bytes!("../assets/icons/commit@20x20_dark.svg"))
+        .with_icon(include_bytes!(
+            "../../crates/keyide-product-idea/assets/icons/commit@20x20_dark.svg"
+        ))
 }
 
 fn structure() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("structure", "结构", ToolWindowAnchor::Left, 3)
         .with_hint("当前文件符号大纲（Tree-sitter / LSP）。")
-        .with_icon(include_bytes!("../assets/icons/structure@20x20_dark.svg"))
+        .with_icon(include_bytes!(
+            "../../crates/keyide-product-idea/assets/icons/structure@20x20_dark.svg"
+        ))
         .with_split(true)
 }
 
 fn build() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("build", "构建", ToolWindowAnchor::Bottom, 0)
         .with_hint("构建状态与输出。")
-        .with_icon(include_bytes!("../assets/icons/build@20x20_dark.svg"))
+        .with_icon(include_bytes!(
+            "../../crates/keyide-product-idea/assets/icons/build@20x20_dark.svg"
+        ))
 }
 
 fn run() -> ToolWindowDescriptor {
@@ -91,21 +99,25 @@ fn debug() -> ToolWindowDescriptor {
 fn problems() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("problems", "问题", ToolWindowAnchor::Bottom, 2)
         .with_hint("合并 LSP 与 PSI 语法诊断，显示来源并支持点击跳转。")
-        .with_icon(include_bytes!("../assets/icons/problems@20x20_dark.svg"))
+        .with_icon(include_bytes!(
+            "../../crates/keyide-product-idea/assets/icons/problems@20x20_dark.svg"
+        ))
 }
 
 fn notifications() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("notifications", "通知", ToolWindowAnchor::Right, 0)
         .with_hint("通知中心：分组查看历史、静音与动作。")
         .with_icon(include_bytes!(
-            "../assets/icons/notifications@20x20_dark.svg"
+            "../../crates/keyide-product-idea/assets/icons/notifications@20x20_dark.svg"
         ))
 }
 
 fn database() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("database", "数据库", ToolWindowAnchor::Right, 1)
         .with_hint("数据库工具窗口尚未接入（占位）。")
-        .with_icon(include_bytes!("../assets/icons/database_dark.svg"))
+        .with_icon(include_bytes!(
+            "../../crates/keyide-product-idea/assets/icons/database_dark.svg"
+        ))
 }
 
 fn python_console() -> ToolWindowDescriptor {
@@ -117,12 +129,14 @@ fn python_console() -> ToolWindowDescriptor {
     )
     .with_hint("Python 控制台工具窗口尚未接入（占位）。")
     .with_icon(include_bytes!(
-        "../assets/icons/pythonConsoleToolWindow@20x20_dark.svg"
+        "../../crates/keyide-product-idea/assets/icons/pythonConsoleToolWindow@20x20_dark.svg"
     ))
 }
 
 fn rust_tool_window() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("rust", "Rust", ToolWindowAnchor::Right, 3)
         .with_hint("Rust/Cargo 工具窗口尚未接入（占位）。")
-        .with_icon(include_bytes!("../assets/icons/rust@20x20_dark.svg"))
+        .with_icon(include_bytes!(
+            "../../crates/keyide-product-idea/assets/icons/rust@20x20_dark.svg"
+        ))
 }

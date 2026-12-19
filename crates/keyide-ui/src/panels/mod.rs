@@ -15,6 +15,7 @@ pub enum PanelKind {
     Structure,
     Notifications,
     ProjectTree,
+    Build,
     Search,
 }
 
@@ -28,6 +29,7 @@ impl PanelKind {
             Self::Structure => "structure",
             Self::Notifications => "notifications",
             Self::ProjectTree => "project",
+            Self::Build => "build",
             Self::Search => "search",
         }
     }
@@ -41,6 +43,7 @@ impl PanelKind {
             Self::Structure => "结构",
             Self::Notifications => "通知",
             Self::ProjectTree => "项目",
+            Self::Build => "构建",
             Self::Search => "搜索",
         }
     }
@@ -118,6 +121,7 @@ pub fn builtin_general_panels() -> Vec<GeneralPanelDescriptor> {
         GeneralPanelDescriptor::new("notifications", "通知", PanelKind::Notifications)
             .with_weight(60),
         GeneralPanelDescriptor::new("project", "项目", PanelKind::ProjectTree).with_weight(70),
+        GeneralPanelDescriptor::new("build", "构建", PanelKind::Build).with_weight(75),
         GeneralPanelDescriptor::new("search", "搜索", PanelKind::Search).with_weight(80),
     ]
 }
@@ -427,14 +431,16 @@ mod tests {
     #[test]
     fn builtin_general_panels_validate_and_registry_dedupes() {
         let builtin = builtin_general_panels();
-        assert_eq!(builtin.len(), 8);
+        assert_eq!(builtin.len(), 9);
         for descriptor in &builtin {
             assert!(descriptor.validate().is_ok(), "{descriptor:?}");
         }
         let mut registry = GeneralPanelRegistry::builtin();
-        assert_eq!(registry.len(), 8);
+        assert_eq!(registry.len(), 9);
         assert!(registry.contains("run"));
         assert!(registry.contains("project"));
+        assert!(registry.contains("build"));
+        assert!(registry.contains("search"));
         assert_eq!(
             registry
                 .descriptors()
@@ -449,6 +455,7 @@ mod tests {
                 "structure",
                 "notifications",
                 "project",
+                "build",
                 "search"
             ]
         );
@@ -484,7 +491,7 @@ mod tests {
         );
         assert!(registry.unregister("custom"));
         assert!(!registry.unregister("custom"));
-        assert_eq!(registry.len(), 8);
+        assert_eq!(registry.len(), 9);
         assert!(GeneralPanelRegistry::new().is_empty());
     }
 

@@ -20,9 +20,7 @@ impl Plugin for TerminalPlugin {
                 // 平台默认表 BOTTOM stripe；实测在下组第 5 格。
                 // TerminalIcons.OpenTerminal_13x13 是 load(expuiPath, path) 双路径加载，expui 优先
                 // → icons/expui/toolwindow/terminal@20x20_dark.svg
-                .with_icon(include_bytes!(
-                    "../../../src/assets/icons/terminal@20x20_dark.svg"
-                )),
+                .with_icon(include_bytes!("../assets/icons/terminal@20x20_dark.svg")),
         );
     }
 }

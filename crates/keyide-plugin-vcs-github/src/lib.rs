@@ -24,9 +24,7 @@ impl Plugin for VcsGithubPlugin {
                 // 不在平台默认表里；实测在左竖条上组第 3 枚，本机 `programs` 仓库 remote 是 GitHub。
                 // GithubIcons.PullRequestsToolWindow 是 load(expuiPath, path) 双路径加载，expui 优先
                 // → org/jetbrains/plugins/github/expui/pullRequests_dark.svg
-                .with_icon(include_bytes!(
-                    "../../../src/assets/icons/pullRequests_dark.svg"
-                )),
+                .with_icon(include_bytes!("../assets/icons/pullRequests_dark.svg")),
         );
     }
 }

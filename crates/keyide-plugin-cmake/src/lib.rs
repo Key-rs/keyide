@@ -58,7 +58,7 @@ impl Plugin for CMakePlugin {
                 // CMakePlainProjectFlavor.getToolwindowIcon() → IDEACMakeIcons.CMakeToolWindow
                 // → icons/expui/CMakeToolWindow@20x20_dark.svg（cmake core jar）
                 .with_icon(include_bytes!(
-                    "../../../src/assets/icons/CMakeToolWindow@20x20_dark.svg"
+                    "../assets/icons/CMakeToolWindow@20x20_dark.svg"
                 )),
         );
     }

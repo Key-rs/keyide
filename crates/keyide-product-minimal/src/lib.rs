@@ -3,6 +3,10 @@
 //!
 //! 依赖边界：正式依赖只允许 `keyide-ui` + `keyide-platform`；不直接依赖 `gpui-kit`/`gpui`。
 
+use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+use keyide_platform::tool_windows::{
+    ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
+};
 use keyide_platform::ui::notifications::{NotificationDisplayType, NotificationGroupDescriptor};
 use keyide_platform::ui::theme::IconSource;
 use keyide_platform::ui::welcome::{
@@ -65,6 +69,37 @@ pub fn notification_groups() -> Vec<NotificationGroupDescriptor> {
     ]
 }
 
+const PROJECT_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path fill="#CED0D6" d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.6l1.6 2h5.8A1.5 1.5 0 0 1 17 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5z"/></svg>"##;
+
+const NOTIFICATIONS_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path fill="#CED0D6" d="M10 3a4 4 0 0 0-4 4v3l-1.5 2h11L14 10V7a4 4 0 0 0-4-4zm0 14a2 2 0 0 0 2-2H8a2 2 0 0 0 2 2z"/></svg>"##;
+
+/// minimal 产品插件（UIF-7 阶段 3 起迁入 minimal 产品包）：只贡献项目树与通知两个最小工具窗。
+pub struct MinimalPlugin;
+
+impl Plugin for MinimalPlugin {
+    fn descriptor(&self) -> PluginDescriptor {
+        PluginDescriptor::new("minimal", "Minimal", "0.1.0")
+    }
+
+    fn contribute(&self, host: &mut PluginHost<'_>) {
+        for contribution in [project(), notifications()] {
+            contribute_tool_window(host, contribution);
+        }
+    }
+}
+
+fn project() -> ToolWindowDescriptor {
+    ToolWindowDescriptor::new("project", "项目", ToolWindowAnchor::Left, 0)
+        .with_hint("真实工程文件树。")
+        .with_icon(PROJECT_ICON)
+}
+
+fn notifications() -> ToolWindowDescriptor {
+    ToolWindowDescriptor::new("notifications", "通知", ToolWindowAnchor::Right, 0)
+        .with_hint("通知中心：共享通知能力的最小工具窗口。")
+        .with_icon(NOTIFICATIONS_ICON)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,5 +134,25 @@ mod tests {
         let groups = notification_groups();
         assert!(groups[0].validate().is_ok());
         assert_eq!(groups[0].id.as_str(), "minimal.product");
+    }
+
+    #[test]
+    fn minimal_plugin_contributes_only_project_and_notifications_tool_windows() {
+        let application = keyide_platform::Application::new(std::env::temp_dir().join(format!(
+            "keyide-product-minimal-plugin-{}",
+            std::process::id()
+        )));
+        keyide_platform::tool_windows::declare_extensions(&application).expect("声明工具窗 EP");
+        let report = application.load_plugins(&[&MinimalPlugin]);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        let entries = application
+            .extensions()
+            .items(&keyide_platform::tool_windows::TOOL_WINDOW_EP);
+        let mut ids: Vec<_> = entries
+            .iter()
+            .map(|entry| entry.value.id.to_string())
+            .collect();
+        ids.sort();
+        assert_eq!(ids, ["notifications", "project"]);
     }
 }

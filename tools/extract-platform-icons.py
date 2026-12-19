@@ -1,4 +1,4 @@
-"""从本机 IDEA / IntelliJ IDEA 安装包里逐字节抽取图标，落盘到 src/assets/icons/。
+"""从本机 IDEA / IntelliJ IDEA 安装包里逐字节抽取图标，落盘到产品包 `crates/keyide-product-idea/assets/icons/`。
 
 出处（安装目录 + jar 相对路径 + jar 内 entry 路径）逐条写在 TABLE / INSTALL_FILES / IDEA_JAR_FILES 里；
 文件内容不做任何改写（含 Apache-2.0 版权注释头），保证与安装包里的一模一样。
@@ -13,7 +13,13 @@ import zipfile
 
 IDEA = r"D:\Program Files\JetBrains\IDEA"
 IDEA = r"D:\Program Files\JetBrains\IntelliJ IDEA"
-OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "assets", "icons")
+OUT_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "crates",
+    "keyide-product-idea",
+    "assets",
+    "icons",
+)
 
 # (键, jar 相对安装目录, jar 内 entry, 注册出处)
 TABLE = [

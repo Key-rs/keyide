@@ -92,6 +92,7 @@ fn general_panel_factory(kind: keyide_ui::panels::PanelKind) -> fn(PanelFacts) -
         PanelKind::Structure => structure_factory,
         PanelKind::Notifications => notifications_factory,
         PanelKind::ProjectTree => project_tree_factory,
+        PanelKind::Build => build_factory,
         PanelKind::Search => placeholder_factory,
     }
 }

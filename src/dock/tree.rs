@@ -38,7 +38,8 @@ const FOLDER_OUTLINE: &[u8] = br##"<!-- Copyright 2000-2022 JetBrains s.r.o. and
 /// Rust 文件图标：逐字节取自 IDEA `plugins/intellij-rust/lib/intellij.rustrover.light.base.jar`
 /// 的 `icons/expui/rustFile_dark.svg`（单色资产 fill #C77D55，掩模染色）。
 #[cfg(test)]
-pub(crate) const RUST_FILE: &[u8] = include_bytes!("../assets/icons/rustFile_dark.svg");
+pub(crate) const RUST_FILE: &[u8] =
+    include_bytes!("../../crates/keyide-product-idea/assets/icons/rustFile_dark.svg");
 
 /// 资产自带色：文件夹原图的 fill #43454A / stroke #CED0D6，rust 文件原图的 fill #C77D55。
 const FOLDER_BODY_COLOR: &str = "#43454A";
@@ -76,17 +77,19 @@ pub(crate) fn file_type_icon_for(cx: &App, file_type: &FileType) -> std::sync::A
 pub(crate) fn file_type_icon(file_type: &FileType) -> &'static [u8] {
     match file_type_icon_key(file_type) {
         "rustFile" => RUST_FILE,
-        "c" => include_bytes!("../assets/icons/c_dark.svg"),
-        "cpp" => include_bytes!("../assets/icons/cpp_dark.svg"),
-        "h" => include_bytes!("../assets/icons/h_dark.svg"),
-        "text" => include_bytes!("../assets/icons/text_dark.svg"),
-        "json" => include_bytes!("../assets/icons/json_dark.svg"),
-        "markdown" => include_bytes!("../assets/icons/markdown_dark.svg"),
-        "toml" => include_bytes!("../assets/icons/toml_dark.svg"),
-        "yaml" => include_bytes!("../assets/icons/yaml_dark.svg"),
-        "xml" => include_bytes!("../assets/icons/xml_dark.svg"),
-        "shell" => include_bytes!("../assets/icons/shell_dark.svg"),
-        _ => include_bytes!("../assets/icons/unknown_dark.svg"),
+        "c" => include_bytes!("../../crates/keyide-product-idea/assets/icons/c_dark.svg"),
+        "cpp" => include_bytes!("../../crates/keyide-product-idea/assets/icons/cpp_dark.svg"),
+        "h" => include_bytes!("../../crates/keyide-product-idea/assets/icons/h_dark.svg"),
+        "text" => include_bytes!("../../crates/keyide-product-idea/assets/icons/text_dark.svg"),
+        "json" => include_bytes!("../../crates/keyide-product-idea/assets/icons/json_dark.svg"),
+        "markdown" => {
+            include_bytes!("../../crates/keyide-product-idea/assets/icons/markdown_dark.svg")
+        }
+        "toml" => include_bytes!("../../crates/keyide-product-idea/assets/icons/toml_dark.svg"),
+        "yaml" => include_bytes!("../../crates/keyide-product-idea/assets/icons/yaml_dark.svg"),
+        "xml" => include_bytes!("../../crates/keyide-product-idea/assets/icons/xml_dark.svg"),
+        "shell" => include_bytes!("../../crates/keyide-product-idea/assets/icons/shell_dark.svg"),
+        _ => include_bytes!("../../crates/keyide-product-idea/assets/icons/unknown_dark.svg"),
     }
 }
 
@@ -454,7 +457,8 @@ mod tests {
             let end = start + text[start..].find('"')?;
             Some(&text[start..end])
         }
-        let folder = include_bytes!("../assets/icons/folder_dark.svg");
+        let folder =
+            include_bytes!("../../crates/keyide-product-idea/assets/icons/folder_dark.svg");
         let body = path_d(FOLDER_BODY).expect("填充层要有 path");
         let outline = path_d(FOLDER_OUTLINE).expect("描边层要有 path");
         let folder_d = path_d(folder).expect("提取文件要有 path");

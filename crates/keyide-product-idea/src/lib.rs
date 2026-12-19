@@ -4,6 +4,7 @@
 //! 依赖边界：正式依赖只允许 `keyide-ui` + `keyide-platform`；不直接依赖 `gpui-kit`/`gpui`，
 //! 产品所需视图/接口由 `keyide-ui` 暴露（当前数据层不需要视图类型）。
 
+use keyide_platform::i18n::MessageBundle;
 use keyide_platform::ui::notifications::{NotificationDisplayType, NotificationGroupDescriptor};
 use keyide_platform::ui::theme::IconSource;
 use keyide_platform::ui::welcome::{
@@ -24,8 +25,8 @@ pub const THEME_DARK_PATH: &str = "crates/keyide-product-idea/assets/themes/idea
 pub const THEME_LIGHT_PATH: &str =
     "crates/keyide-product-idea/assets/themes/idea-islands-light.json";
 
-/// 产品专属面板工厂 key（与根包产品面板工厂表对应）。
-pub const PRODUCT_PANEL_KEYS: &[&str] = &["editor", "commit", "targets", "build", "diff"];
+/// 产品默认启用的专属/插件面板工厂 key（`build` 已归通用面板描述符，不在此重复）。
+pub const PRODUCT_PANEL_KEYS: &[&str] = &["editor", "commit", "targets", "diff"];
 
 /// 默认工作台配置：品牌/标题/logo + 通用面板与产品专属面板工厂 key。
 pub fn workbench_config() -> WorkbenchConfig {
@@ -80,6 +81,161 @@ pub fn notification_groups() -> Vec<NotificationGroupDescriptor> {
     ]
 }
 
+/// 内置界面语言包（zh-CN/en-US）：产品专属本地化文案；通用 i18n 服务/EP 契约在平台。
+pub fn i18n_bundles() -> Vec<MessageBundle> {
+    fn pair(key: &str, text: &str) -> (String, String) {
+        (key.to_string(), text.to_string())
+    }
+    let zh = MessageBundle::new("zh-CN").with_messages([
+        pair("settings.appearance.title", "外观"),
+        pair(
+            "settings.appearance.description",
+            "自定义界面主题、编辑器语法配色方案、图标主题与界面语言。",
+        ),
+        pair("settings.appearance.group", "界面外观"),
+        pair("settings.appearance.theme", "主题"),
+        pair(
+            "settings.appearance.theme.description",
+            "切换深色/浅色 IDEA Islands 主题令牌（默认外观保持 IDEA Islands Dark）。",
+        ),
+        pair("settings.appearance.syntax", "语法配色方案"),
+        pair(
+            "settings.appearance.syntax.description",
+            "编辑器关键字/字符串/注释/数字/函数/类型配色；可独立于界面主题。",
+        ),
+        pair("settings.appearance.syntax.follow", "跟随界面主题"),
+        pair(
+            "settings.appearance.syntax.follow_detail",
+            "使用当前界面主题自带的语法配色",
+        ),
+        pair("settings.appearance.icon_theme", "图标主题"),
+        pair(
+            "settings.appearance.icon_theme.description",
+            "工具栏/状态栏/设置窗口等图标集；可跟随界面明暗或选独立图标主题。",
+        ),
+        pair("settings.appearance.icon_theme.follow", "跟随界面主题"),
+        pair("settings.appearance.icon_theme.dark", "深色图标"),
+        pair("settings.appearance.icon_theme.light", "浅色图标"),
+        pair("settings.appearance.language", "界面语言"),
+        pair(
+            "settings.appearance.language.description",
+            "切换内置界面文案语言；插件可通过 I18N_BUNDLE_EP 补充译文。",
+        ),
+        pair("settings.appearance.language.zh", "简体中文"),
+        pair("settings.appearance.language.en", "English"),
+        pair("settings.keymap.title", "按键映射方案"),
+        pair("settings.keymap.actions", "动作"),
+        pair("settings.keymap.shortcut", "快捷键"),
+        pair("settings.keymap.status", "状态"),
+        pair("settings.keymap.conflict", "冲突"),
+        pair("settings.keymap.unbound", "未绑定"),
+        pair(
+            "settings.keymap.hint",
+            "在列表中选择一个动作以查看或编辑快捷键。",
+        ),
+        pair("settings.keymap.add", "添加键盘快捷键"),
+        pair("settings.keymap.remove", "移除快捷键"),
+        pair("settings.keymap.reset", "重置"),
+        pair("settings.keymap.confirm", "确定"),
+        pair("settings.keymap.cancel", "取消"),
+        pair(
+            "settings.keymap.input_placeholder",
+            "按下组合键或输入（如 Ctrl+Alt+K）",
+        ),
+        pair("settings.keymap.updated", "快捷键已更新"),
+        pair("settings.keymap.cancelled", "已取消修改"),
+        pair("settings.keymap.conflict_remove", "移除冲突快捷键"),
+        pair("settings.keymap.conflict_keep", "保留"),
+        pair("settings.keymap.default", "默认"),
+        pair("settings.keymap.current", "当前"),
+        pair("settings.keymap.none", "无"),
+        pair(
+            "settings.keymap.selected_missing",
+            "选中的动作已不在注册表中。",
+        ),
+        pair(
+            "settings.keymap.no_kernel",
+            "没有应用内核，无法读取键位设置",
+        ),
+    ]);
+    let en = MessageBundle::new("en-US").with_messages([
+        pair("settings.appearance.title", "Appearance"),
+        pair(
+            "settings.appearance.description",
+            "Customize the UI theme, editor color scheme, icon theme and interface language.",
+        ),
+        pair("settings.appearance.group", "UI Appearance"),
+        pair("settings.appearance.theme", "Theme"),
+        pair(
+            "settings.appearance.theme.description",
+            "Switch between dark/light IDEA Islands design tokens.",
+        ),
+        pair("settings.appearance.syntax", "Color Scheme"),
+        pair(
+            "settings.appearance.syntax.description",
+            "Editor colors for keywords, strings, comments, numbers, functions and types.",
+        ),
+        pair("settings.appearance.syntax.follow", "Follow UI Theme"),
+        pair(
+            "settings.appearance.syntax.follow_detail",
+            "Use the syntax palette bundled with the active UI theme",
+        ),
+        pair("settings.appearance.icon_theme", "Icon Theme"),
+        pair(
+            "settings.appearance.icon_theme.description",
+            "Icon set for toolbars, status bar and settings; follow the UI theme or pick one.",
+        ),
+        pair("settings.appearance.icon_theme.follow", "Follow UI Theme"),
+        pair("settings.appearance.icon_theme.dark", "Dark Icons"),
+        pair("settings.appearance.icon_theme.light", "Light Icons"),
+        pair("settings.appearance.language", "Language"),
+        pair(
+            "settings.appearance.language.description",
+            "Switch the built-in UI language; plugins can add translations via I18N_BUNDLE_EP.",
+        ),
+        pair("settings.appearance.language.zh", "简体中文"),
+        pair("settings.appearance.language.en", "English"),
+        pair("settings.keymap.title", "Keymap"),
+        pair("settings.keymap.actions", "Action"),
+        pair("settings.keymap.shortcut", "Shortcut"),
+        pair("settings.keymap.status", "Status"),
+        pair("settings.keymap.conflict", "Conflict"),
+        pair("settings.keymap.unbound", "Unbound"),
+        pair(
+            "settings.keymap.hint",
+            "Select an action in the list to view or edit its shortcut.",
+        ),
+        pair("settings.keymap.add", "Add Keyboard Shortcut"),
+        pair("settings.keymap.remove", "Remove Shortcut"),
+        pair("settings.keymap.reset", "Reset"),
+        pair("settings.keymap.confirm", "OK"),
+        pair("settings.keymap.cancel", "Cancel"),
+        pair(
+            "settings.keymap.input_placeholder",
+            "Press a shortcut or type one (e.g. Ctrl+Alt+K)",
+        ),
+        pair("settings.keymap.updated", "Shortcut updated"),
+        pair("settings.keymap.cancelled", "Changes cancelled"),
+        pair(
+            "settings.keymap.conflict_remove",
+            "Remove Conflicting Shortcuts",
+        ),
+        pair("settings.keymap.conflict_keep", "Keep"),
+        pair("settings.keymap.default", "Default"),
+        pair("settings.keymap.current", "Current"),
+        pair("settings.keymap.none", "None"),
+        pair(
+            "settings.keymap.selected_missing",
+            "The selected action is no longer registered.",
+        ),
+        pair(
+            "settings.keymap.no_kernel",
+            "Application kernel is unavailable; keymap cannot be loaded.",
+        ),
+    ]);
+    vec![zh, en]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +280,24 @@ mod tests {
         assert!(groups[0].validate().is_ok());
         assert_eq!(groups[0].id.as_str(), "idea.product");
         assert!(groups[0].display_name.contains("产品"));
+
+        let bundles = i18n_bundles();
+        assert_eq!(bundles.len(), 2);
+        assert_eq!(bundles[0].locale, "zh-CN");
+        assert_eq!(bundles[1].locale, "en-US");
+        assert_eq!(
+            bundles[0]
+                .messages
+                .get("settings.appearance.title")
+                .map(String::as_str),
+            Some("外观")
+        );
+        assert_eq!(
+            bundles[1]
+                .messages
+                .get("settings.appearance.title")
+                .map(String::as_str),
+            Some("Appearance")
+        );
     }
 }

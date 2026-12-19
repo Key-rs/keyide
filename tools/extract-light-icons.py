@@ -1,8 +1,8 @@
 """从 IntelliJ Community 源码 `platform/icons/src` 提取与 keyide 现有 `*_dark.svg` 对应的浅色图标。
 
 输出：
-- `src/assets/icons/light/<逻辑名>.svg`（逻辑名去 `_dark.svg` 后缀）；
-- `src/theme/icon_table.rs`（逻辑名 → 深/浅两份 include_bytes!）。
+- `crates/keyide-product-idea/assets/icons/light/<逻辑名>.svg`（逻辑名去 `_dark.svg` 后缀）；
+- `src/theme/icon_table.rs`（逻辑名 → 深/浅两份 include_bytes!，指向产品包图标资产）。
 找不到浅色对应件的图标保留浅色槽为 None，运行时回退深色。
 """
 
@@ -14,7 +14,7 @@ from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = r"D:\idea\intellij-community\platform\icons\src"
-DARK_DIR = os.path.join(ROOT, "src", "assets", "icons")
+DARK_DIR = os.path.join(ROOT, "crates", "keyide-product-idea", "assets", "icons")
 LIGHT_DIR = os.path.join(DARK_DIR, "light")
 OUT_RS = os.path.join(ROOT, "src", "theme", "icon_table.rs")
 
@@ -103,12 +103,12 @@ def main() -> int:
     for key, dark_name, has_light in table:
         if has_light:
             lines.append(
-                f'    IconAsset {{ key: "{key}", dark: include_bytes!("../assets/icons/{dark_name}"), '
-                f'light: Some(include_bytes!("../assets/icons/light/{key}.svg")) }},'
+                f'    IconAsset {{ key: "{key}", dark: include_bytes!("../../crates/keyide-product-idea/assets/icons/{dark_name}"), '
+                f'light: Some(include_bytes!("../../crates/keyide-product-idea/assets/icons/light/{key}.svg")) }},'
             )
         else:
             lines.append(
-                f'    IconAsset {{ key: "{key}", dark: include_bytes!("../assets/icons/{dark_name}"), light: None }},'
+                f'    IconAsset {{ key: "{key}", dark: include_bytes!("../../crates/keyide-product-idea/assets/icons/{dark_name}"), light: None }},'
             )
     lines.append("];")
     lines.append("")
