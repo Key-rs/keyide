@@ -26,7 +26,13 @@ pub(crate) fn push_request(
     match service {
         Some(service) => match service.publish(request) {
             Ok(Some(notification)) => {
-                window.push_notification(toast, cx);
+                // UIF-6：按通知组显示类型决定是否弹气泡（LogOnly/None/ToolWindow 只入历史）。
+                let show_balloon = service
+                    .group_descriptor(&notification.group)
+                    .is_none_or(|descriptor| descriptor.display_type.allows_balloon());
+                if show_balloon {
+                    window.push_notification(toast, cx);
+                }
                 Some(notification)
             }
             Ok(None) => None,

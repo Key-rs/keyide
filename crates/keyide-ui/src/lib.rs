@@ -43,10 +43,13 @@ pub mod dialogs;
 pub mod editor;
 pub mod gpui_ext;
 pub mod notifications;
+pub mod panels;
 pub mod popups;
 pub mod runtime;
 pub mod settings;
+pub mod status_bar;
 pub mod tool_windows;
+pub mod welcome;
 pub mod workbench;
 
 #[cfg(test)]

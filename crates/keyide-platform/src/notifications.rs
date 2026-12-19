@@ -3,7 +3,7 @@
 //! `NotificationService` 是 Application 级服务，纯内存状态，不依赖 GPUI 或平台 UI；
 //! 产品通知中心和测试可直接读取快照或订阅事件流，测试中可替换为另一实例。
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 use crate::application::Application;
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
+use crate::ui::notifications::{
+    NOTIFICATION_GROUP_DESCRIPTOR_EP, NotificationGroupDescriptor, builtin_group_descriptors,
+};
 
 /// 平台内置通知分组 id（分组显示名由 [`builtin_groups`] 提供）。
 pub const GENERAL_GROUP: &str = "general";
@@ -289,12 +292,27 @@ pub fn contribute_action(host: &mut PluginHost<'_>, handler: NotificationActionH
 pub fn apply_contributions(application: &Application) -> Vec<String> {
     let service = application.notifications();
     let mut failures = Vec::new();
-    for entry in application.extensions().items(&NOTIFICATION_GROUP_EP) {
-        if let Err(error) = service.register_group((*entry.value).clone()) {
+    for entry in application
+        .extensions()
+        .items(&NOTIFICATION_GROUP_DESCRIPTOR_EP)
+    {
+        if let Err(error) = service.register_group_descriptor((*entry.value).clone()) {
             failures.push(format!(
-                "插件 {} 通知分组 {} 注册失败: {error}",
+                "插件 {} 通知分组描述符 {} 注册失败: {error}",
                 entry.plugin.0, entry.value.id
             ));
+        }
+    }
+    for entry in application.extensions().items(&NOTIFICATION_GROUP_EP) {
+        let id = entry.value.id.clone();
+        match service.register_group((*entry.value).clone()) {
+            Ok(()) => {}
+            Err(NotificationError::GroupAlreadyExists(_))
+                if service.group_descriptor(&id).is_some() => {}
+            Err(error) => failures.push(format!(
+                "插件 {} 通知分组 {} 注册失败: {error}",
+                entry.plugin.0, entry.value.id
+            )),
         }
     }
     for entry in application.extensions().items(&NOTIFICATION_ACTION_EP) {
@@ -362,6 +380,7 @@ impl std::error::Error for NotificationError {}
 
 struct NotificationState {
     groups: Vec<NotificationGroup>,
+    descriptors: BTreeMap<NotificationGroupId, NotificationGroupDescriptor>,
     history: VecDeque<NotificationRecord>,
     history_limit: usize,
     muted: BTreeSet<NotificationGroupId>,
@@ -372,8 +391,13 @@ struct NotificationState {
 
 impl NotificationState {
     fn new(history_limit: usize) -> Self {
+        let descriptors = builtin_group_descriptors()
+            .into_iter()
+            .map(|descriptor| (descriptor.id.clone(), descriptor))
+            .collect();
         Self {
             groups: builtin_groups(),
+            descriptors,
             history: VecDeque::new(),
             history_limit: history_limit.max(1),
             muted: BTreeSet::new(),
@@ -454,8 +478,56 @@ impl NotificationService {
         if state.groups.iter().any(|entry| entry.id == group.id) {
             return Err(NotificationError::GroupAlreadyExists(group.id));
         }
+        if !state.descriptors.contains_key(&group.id) {
+            state.descriptors.insert(
+                group.id.clone(),
+                NotificationGroupDescriptor::new(group.id.clone(), group.display_name.clone()),
+            );
+        }
         state.groups.push(group);
         Ok(())
+    }
+
+    /// 注册/更新通知分组描述符：同步分组列表与显示类型/动作/权重元数据。
+    pub fn register_group_descriptor(
+        &self,
+        descriptor: NotificationGroupDescriptor,
+    ) -> Result<bool, NotificationError> {
+        descriptor.validate().map_err(NotificationError::Invalid)?;
+        let mut state = self.lock();
+        let is_new = !state.groups.iter().any(|group| group.id == descriptor.id);
+        if is_new {
+            state.groups.push(descriptor.to_group());
+        } else if let Some(group) = state
+            .groups
+            .iter_mut()
+            .find(|group| group.id == descriptor.id)
+        {
+            group.display_name = descriptor.display_name.clone();
+        }
+        if is_new && descriptor.muted_by_default {
+            state.muted.insert(descriptor.id.clone());
+        }
+        let changed = state.descriptors.get(&descriptor.id) != Some(&descriptor);
+        state.descriptors.insert(descriptor.id.clone(), descriptor);
+        Ok(changed)
+    }
+
+    pub fn group_descriptor(
+        &self,
+        id: &NotificationGroupId,
+    ) -> Option<NotificationGroupDescriptor> {
+        self.lock().descriptors.get(id).cloned()
+    }
+
+    pub fn group_descriptors(&self) -> Vec<NotificationGroupDescriptor> {
+        let mut descriptors: Vec<_> = self.lock().descriptors.values().cloned().collect();
+        descriptors.sort_by(|a, b| {
+            a.weight
+                .cmp(&b.weight)
+                .then_with(|| a.id.as_str().cmp(b.id.as_str()))
+        });
+        descriptors
     }
 
     /// 注册通知动作处理器；同组同动作 id 的重复处理器会被拒绝。

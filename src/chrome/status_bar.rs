@@ -90,10 +90,13 @@ fn contributed_widgets(
     };
     let fg = theme::title_bar(cx).icon;
     let hover_bg = theme::settings(cx).row_hover_bg;
-    keyide_platform::status_bar::widgets(application, side)
+    // UIF-6：状态栏 widget 由通用宿主模型统一排序/过滤（新工厂 EP + 旧 widget EP 兼容）。
+    let context = keyide_ui::status_bar::StatusBarContext::new(crate::product::current(cx).id);
+    let status_bar = keyide_ui::status_bar::StatusBar::from_application(application, context);
+    status_bar
+        .widgets(side)
         .into_iter()
-        .map(|entry| {
-            let widget = entry.value;
+        .map(|widget| {
             let aria = widget
                 .tooltip
                 .clone()

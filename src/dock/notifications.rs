@@ -116,11 +116,13 @@ impl Render for NotificationsPanel {
         };
         let (active_count, history, groups, muted) = {
             let runtime = runtime_handle.read(cx);
+            // UIF-6：通知中心数据由通用 `NotificationCenter` 投影（含分组描述符/静音快照）。
+            let center = runtime.center();
             (
-                runtime.active_count(),
-                runtime.history().to_vec(),
-                runtime.groups().to_vec(),
-                runtime.muted_groups().to_vec(),
+                center.active_count(),
+                center.history().to_vec(),
+                center.groups().to_vec(),
+                center.muted_groups(),
             )
         };
 

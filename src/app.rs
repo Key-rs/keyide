@@ -432,7 +432,7 @@ fn bootstrap_for(
     }
     crate::operations::install(&application);
     crate::workspace_policy::install(&application);
-    declare_core_extensions(&application);
+    declare_core_extensions(&application, profile);
     crate::language_pack::install(&application);
     crate::search_everywhere::install_contributors(&application);
     let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
@@ -536,6 +536,15 @@ fn finish_install(cx: &mut App) {
         crate::debug_log::error(format!("产品 WorkbenchConfig 校验失败: {error}"));
     }
     if let Some(application) = crate::kernel::application(cx) {
+        // UIF-6：产品欢迎屏 provider 健康检查（EP -> 通用 WelcomeScreenManager）。
+        let (welcome, welcome_failures) =
+            keyide_ui::welcome::WelcomeScreenManager::from_application(application);
+        for failure in welcome_failures {
+            crate::debug_log::error(format!("欢迎屏 provider 装载失败: {failure}"));
+        }
+        if welcome.select_provider().is_none() {
+            crate::debug_log::error("欢迎屏 provider 为空");
+        }
         let panels = crate::plugin::Registry::global(cx);
         let states = crate::dock::tool_windows::default_states(panels);
         let anchor = |placement: gpui_kit::component::dock::DockPlacement| match placement {
@@ -592,7 +601,7 @@ fn finish_install(cx: &mut App) {
     crate::extension_host_runtime::install(cx);
 }
 
-fn declare_core_extensions(application: &Application) {
+fn declare_core_extensions(application: &Application, profile: &'static ProductProfile) {
     if let Err(error) = plugin::declare_extensions(application) {
         crate::debug_log::error(format!("工具窗口扩展点声明失败: {error}"));
     }
@@ -700,6 +709,37 @@ fn declare_core_extensions(application: &Application) {
     }
     if let Err(error) = keyide_platform::notifications::declare_extensions(application) {
         crate::debug_log::error(format!("通知扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::ui::status_bar::declare_extensions(application) {
+        crate::debug_log::error(format!("状态栏工厂扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::ui::notifications::declare_extensions(application) {
+        crate::debug_log::error(format!("通知组描述符扩展点声明失败: {error}"));
+    } else {
+        let core = PluginId("core");
+        for descriptor in profile.notification_groups() {
+            if let Err(error) = application.extensions().register(
+                &keyide_platform::ui::notifications::NOTIFICATION_GROUP_DESCRIPTOR_EP,
+                core,
+                0,
+                descriptor,
+            ) {
+                crate::debug_log::error(format!("产品通知分组登记失败: {error}"));
+            }
+        }
+    }
+    if let Err(error) = keyide_platform::ui::welcome::declare_extensions(application) {
+        crate::debug_log::error(format!("欢迎屏扩展点声明失败: {error}"));
+    } else {
+        let core = PluginId("core");
+        if let Err(error) = application.extensions().register(
+            &keyide_platform::ui::welcome::WELCOME_SCREEN_PROVIDER_EP,
+            core,
+            0,
+            profile.welcome_provider(),
+        ) {
+            crate::debug_log::error(format!("产品欢迎屏 provider 登记失败: {error}"));
+        }
     }
     if let Err(error) = keyide_platform::file_types::declare_extensions(application) {
         crate::debug_log::error(format!("文件类型扩展点声明失败: {error}"));

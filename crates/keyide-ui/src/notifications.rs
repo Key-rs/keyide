@@ -3,6 +3,14 @@
 //! 运行时只读平台 [`NotificationService`](keyide_platform::notifications::NotificationService)：
 //! 订阅事件流、缓存活动/历史/分组/静音快照，供产品通知中心面板与测试读取。
 
+pub mod balloon;
+pub mod center;
+pub mod group_manager;
+
+pub use balloon::{BalloonNotification, severity_tone};
+pub use center::{NotificationCenter, NotificationGroupSection};
+pub use group_manager::{NotificationGroupRegistry, apply_application_groups};
+
 use gpui_kit::{Context, Task};
 use keyide_platform::notifications::{
     Notification as PlatformNotification, NotificationActionInvocation, NotificationError,
@@ -72,9 +80,14 @@ impl NotificationRuntime {
         cx.notify();
     }
 
-    #[allow(dead_code)] // 通知中心/诊断查询入口
+    #[allow(dead_code)] // 通知中心/测试查询入口
     pub fn service(&self) -> &NotificationService {
         &self.service
+    }
+
+    /// UIF-6：从当前服务快照构建通用通知中心模型（分组描述符/balloon 策略/历史）。
+    pub fn center(&self) -> NotificationCenter {
+        NotificationCenter::from_service(&self.service)
     }
 
     #[allow(dead_code)] // 通知中心/测试查询入口

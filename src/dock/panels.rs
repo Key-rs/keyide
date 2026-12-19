@@ -41,7 +41,7 @@ pub fn editor_contribution() -> ToolWindowDescriptor {
 /// 产品面板工厂表：按面板名注册产品专属工厂；未知/占位面板走通用占位工厂。
 #[derive(Clone)]
 pub struct PanelFactoryTable {
-    entries: std::collections::HashMap<&'static str, fn(PanelFacts) -> PanelFactory>,
+    entries: std::collections::HashMap<String, fn(PanelFacts) -> PanelFactory>,
 }
 
 impl Default for PanelFactoryTable {
@@ -57,8 +57,12 @@ impl PanelFactoryTable {
         }
     }
 
-    pub fn register(mut self, name: &'static str, factory: fn(PanelFacts) -> PanelFactory) -> Self {
-        self.entries.insert(name, factory);
+    pub fn register(
+        mut self,
+        name: impl Into<String>,
+        factory: fn(PanelFacts) -> PanelFactory,
+    ) -> Self {
+        self.entries.insert(name.into(), factory);
         self
     }
 
@@ -68,28 +72,46 @@ impl PanelFactoryTable {
             .map_or_else(|| placeholder_factory(facts), |factory| factory(facts))
     }
 
-    pub fn keys(&self) -> Vec<&'static str> {
-        let mut keys: Vec<&'static str> = self.entries.keys().copied().collect();
+    pub fn keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = self.entries.keys().cloned().collect();
         keys.sort_unstable();
         keys
     }
 }
 
+/// 通用面板类别到产品面板工厂的映射（UIF-6：通用面板描述符由 keyide-ui 提供，
+/// 具体渲染工厂仍由产品包注册）。
+fn general_panel_factory(kind: keyide_ui::panels::PanelKind) -> fn(PanelFacts) -> PanelFactory {
+    use keyide_ui::panels::PanelKind;
+    match kind {
+        PanelKind::Run => run_factory,
+        PanelKind::Debug => debug_factory,
+        PanelKind::Terminal => terminal_factory,
+        PanelKind::Problems => problems_factory,
+        PanelKind::Structure => structure_factory,
+        PanelKind::Notifications => notifications_factory,
+        PanelKind::ProjectTree => project_tree_factory,
+        PanelKind::Search => placeholder_factory,
+    }
+}
+
 /// 产品默认面板工厂表（由产品包注册；框架只认 key，不认具体面板名）。
+/// 产品专属面板（editor/commit/targets/build/diff）在此显式注册，通用面板由
+/// `keyide_ui::panels::builtin_general_panels()` 描述符驱动挂接。
 pub fn default_factory_table() -> PanelFactoryTable {
-    PanelFactoryTable::new()
+    let mut table = PanelFactoryTable::new()
         .register("editor", editor_factory)
-        .register("project", project_tree_factory)
         .register("commit", commit_factory)
-        .register("structure", structure_factory)
         .register("targets", targets_factory)
         .register("build", build_factory)
-        .register("run", run_factory)
-        .register("debug", debug_factory)
-        .register("problems", problems_factory)
-        .register("diff", diff_factory)
-        .register("notifications", notifications_factory)
-        .register("terminal", terminal_factory)
+        .register("diff", diff_factory);
+    for descriptor in keyide_ui::panels::builtin_general_panels() {
+        table = table.register(
+            descriptor.factory_key,
+            general_panel_factory(descriptor.kind),
+        );
+    }
+    table
 }
 
 /// 按面板名解析产品侧面板工厂；插件贡献只给平台中性描述，未知/占位面板使用占位工厂。
@@ -510,5 +532,28 @@ mod tests {
             assert_ne!(contribution.title, contribution.name.0);
             assert!(!contribution.title.is_empty() && !contribution.hint.is_empty());
         }
+    }
+
+    #[test]
+    fn general_panel_descriptors_are_backed_by_product_factories() {
+        let table = default_factory_table();
+        let keys = table.keys();
+        for descriptor in keyide_ui::panels::builtin_general_panels() {
+            assert!(
+                keys.contains(&descriptor.factory_key),
+                "通用面板 {} 缺少产品工厂",
+                descriptor.factory_key
+            );
+        }
+        for product_key in ["editor", "commit", "targets", "build", "diff", "search"] {
+            assert!(
+                keys.contains(&product_key.to_string()),
+                "缺少面板工厂 {product_key}"
+            );
+        }
+        assert_eq!(
+            keyide_ui::panels::GeneralPanelRegistry::builtin().len(),
+            keyide_ui::panels::builtin_general_panels().len()
+        );
     }
 }

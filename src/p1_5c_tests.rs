@@ -65,6 +65,17 @@ impl Plugin for PlatformUiPlugin {
                 .hidden()
                 .with_order(-20),
         );
+        keyide_platform::ui::status_bar::contribute_factory(
+            host,
+            keyide_platform::ui::status_bar::StatusBarWidgetFactoryDescriptor::new(
+                "plugin.factory",
+                "工厂状态",
+            )
+            .with_text("工厂")
+            .with_tooltip("工厂状态栏")
+            .on_side(keyide_platform::status_bar::StatusBarSide::Left)
+            .with_order(-5),
+        );
 
         keyide_platform::dialogs::contribute(
             host,
@@ -80,6 +91,16 @@ impl Plugin for PlatformUiPlugin {
         keyide_platform::notifications::contribute_group(
             host,
             keyide_platform::notifications::NotificationGroup::new("plugin.status", "插件通知"),
+        );
+        keyide_platform::ui::notifications::contribute_group_descriptor(
+            host,
+            keyide_platform::ui::notifications::NotificationGroupDescriptor::new(
+                "plugin.log",
+                "插件日志",
+            )
+            .with_display_type(
+                keyide_platform::ui::notifications::NotificationDisplayType::LogOnly,
+            ),
         );
         let notification_calls = Arc::clone(&self.notification_handler_calls);
         keyide_platform::notifications::contribute_action(
@@ -165,6 +186,42 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
             .iter()
             .any(|group| group.id.as_str() == "plugin.status")
     );
+    // UIF-6：新通知组描述符 EP 写入服务，产品分组数据（CLion）随核心 EP 注册。
+    let log_descriptor = application
+        .notifications()
+        .group_descriptor(&keyide_platform::notifications::NotificationGroupId::new(
+            "plugin.log",
+        ))
+        .expect("插件通知组描述符");
+    assert_eq!(
+        log_descriptor.display_type,
+        keyide_platform::ui::notifications::NotificationDisplayType::LogOnly
+    );
+    assert!(
+        application
+            .notifications()
+            .group_descriptor(&keyide_platform::notifications::NotificationGroupId::new(
+                "clion.product"
+            ))
+            .is_some(),
+        "产品通知分组应经 EP 注册"
+    );
+    // UIF-6：产品欢迎屏 provider 经 EP 进入通用管理器。
+    let (welcome, welcome_failures) =
+        keyide_ui::welcome::WelcomeScreenManager::from_application(&application);
+    assert!(welcome_failures.is_empty(), "{welcome_failures:?}");
+    assert!(
+        welcome
+            .provider_ids()
+            .iter()
+            .any(|id| id == "clion.welcome"),
+        "产品欢迎屏 provider 应可被通用管理器发现"
+    );
+    let screen = welcome.select_provider().expect("选择产品欢迎屏 provider");
+    let mut welcome = welcome;
+    let context = keyide_ui::welcome::WelcomeContext::new("clion", "CLion", "IntelliJ IDEA Home");
+    assert_eq!(welcome.open(&context).expect("打开欢迎屏").total_steps(), 3);
+    let _ = screen;
     let notice = application
         .notifications()
         .publish(
@@ -217,6 +274,10 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
         assert!(
             window.try_find("status-bar-widget-plugin-hidden").is_none(),
             "hidden 状态栏组件不应渲染"
+        );
+        assert_eq!(
+            window.find("status-bar-widget-plugin.factory").label(),
+            Some("工厂状态栏")
         );
         window.click("status-bar-widget-plugin-status", cx);
     })

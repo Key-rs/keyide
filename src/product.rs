@@ -74,6 +74,78 @@ impl ProductProfile {
         }
         config
     }
+
+    /// 产品欢迎屏 provider（UIF-6）：CLion/minimal 各自贡献品牌标题、动作与 onboarding 步骤，
+    /// 由 `keyide.welcomeScreen` EP 进入通用 `WelcomeScreenManager`。
+    pub fn welcome_provider(
+        &self,
+    ) -> keyide_platform::ui::welcome::WelcomeScreenProviderDescriptor {
+        use keyide_platform::ui::welcome::{
+            OnboardingStepDescriptor, WelcomeActionDescriptor, WelcomeScreenProviderDescriptor,
+        };
+        let steps = if self.id == MINIMAL.id {
+            vec![
+                OnboardingStepDescriptor::new("minimal.open", "打开文件夹")
+                    .with_description("选择一个本地文件夹开始编辑。")
+                    .with_command("OpenFolder")
+                    .with_weight(1),
+                OnboardingStepDescriptor::new("minimal.edit", "编辑文件")
+                    .with_description("在项目树双击文件打开多标签编辑器。")
+                    .with_command("File.Open")
+                    .with_weight(2),
+                OnboardingStepDescriptor::new("minimal.settings", "调整设置")
+                    .with_description("通过设置窗口配置编辑器与通知。")
+                    .with_command("ShowSettings")
+                    .with_weight(3),
+            ]
+        } else {
+            vec![
+                OnboardingStepDescriptor::new("product.open", "打开或创建项目")
+                    .with_description("从本地目录或版本控制开始。")
+                    .with_command("OpenFolder")
+                    .with_weight(1),
+                OnboardingStepDescriptor::new("product.toolchain", "配置工具链")
+                    .with_description("确认构建工具链与运行配置。")
+                    .with_command("Build.Configure")
+                    .with_weight(2),
+                OnboardingStepDescriptor::new("product.run", "构建并运行")
+                    .with_description("使用运行配置启动并查看输出。")
+                    .with_command("Run")
+                    .with_weight(3),
+            ]
+        };
+        WelcomeScreenProviderDescriptor::new(format!("{}.welcome", self.id), self.home_title)
+            .with_priority(if self.id == MINIMAL.id { 50 } else { 100 })
+            .with_factory_key(format!("{}.welcome", self.id))
+            .with_recent_projects_limit(if self.id == MINIMAL.id { 5 } else { 10 })
+            .with_actions([
+                WelcomeActionDescriptor::new("open", "打开")
+                    .with_command("OpenFolder")
+                    .primary()
+                    .with_weight(1),
+                WelcomeActionDescriptor::new("new", "新建")
+                    .with_command("NewProject")
+                    .with_weight(2),
+            ])
+            .with_onboarding_steps(steps)
+    }
+
+    /// 产品通知分组数据（UIF-6）：经 `keyide.notificationGroup` EP 贡献到通知服务。
+    pub fn notification_groups(
+        &self,
+    ) -> Vec<keyide_platform::ui::notifications::NotificationGroupDescriptor> {
+        use keyide_platform::ui::notifications::{
+            NotificationDisplayType, NotificationGroupDescriptor,
+        };
+        vec![
+            NotificationGroupDescriptor::new(
+                format!("{}.product", self.id),
+                format!("{} 产品", self.display_name),
+            )
+            .with_display_type(NotificationDisplayType::Balloon)
+            .with_weight(200),
+        ]
+    }
 }
 
 /// 当前启动产品：环境变量 `KEYIDE_PRODUCT=minimal` 选第二产品，否则默认 CLion。
@@ -149,6 +221,54 @@ mod tests {
         assert_eq!(minimal_workbench.config().product_id, "minimal");
         let _ = clion_workbench.open_frame("CLion", None);
         let _ = minimal_workbench.open_frame("Minimal", None);
+    }
+
+    #[test]
+    fn product_welcome_provider_and_notification_groups_are_product_specific_and_valid() {
+        let clion_welcome = CLION.welcome_provider();
+        let minimal_welcome = MINIMAL.welcome_provider();
+        assert!(clion_welcome.validate().is_ok());
+        assert!(minimal_welcome.validate().is_ok());
+        assert_eq!(clion_welcome.id, "clion.welcome");
+        assert_eq!(minimal_welcome.id, "minimal.welcome");
+        assert_ne!(clion_welcome.display_name, minimal_welcome.display_name);
+        assert!(clion_welcome.priority > minimal_welcome.priority);
+        assert_eq!(clion_welcome.actions.len(), 2);
+        assert!(clion_welcome.actions.iter().any(|action| action.primary));
+        assert_eq!(clion_welcome.onboarding_steps.len(), 3);
+        assert_eq!(minimal_welcome.onboarding_steps.len(), 3);
+        assert!(
+            clion_welcome
+                .onboarding_steps
+                .iter()
+                .all(|step| step.command.is_some())
+        );
+
+        // 通用 WelcomeScreenManager 消费产品 provider 描述符。
+        let mut manager = keyide_ui::welcome::WelcomeScreenManager::new();
+        assert!(
+            manager
+                .register_descriptor(clion_welcome.clone())
+                .expect("注册产品欢迎屏")
+        );
+        let context =
+            keyide_ui::welcome::WelcomeContext::new(CLION.id, CLION.display_name, CLION.home_title)
+                .with_recent_projects(["demo"]);
+        let screen = manager.open(&context).expect("打开产品欢迎屏");
+        assert!(screen.is_open());
+        assert!(screen.is_non_modal());
+        assert_eq!(screen.title, CLION.home_title);
+        assert_eq!(screen.total_steps(), 3);
+        assert_eq!(screen.factory_key.as_deref(), Some("clion.welcome"));
+
+        for group in CLION
+            .notification_groups()
+            .into_iter()
+            .chain(MINIMAL.notification_groups())
+        {
+            assert!(group.validate().is_ok(), "{group:?}");
+            assert!(group.display_name.contains("产品"));
+        }
     }
 
     #[test]
