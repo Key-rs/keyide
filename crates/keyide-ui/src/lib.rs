@@ -34,11 +34,14 @@
 //! 可执行边界门禁见 [`boundary_tests`]。
 
 pub mod actions;
+pub mod components;
 pub mod context;
 pub mod data;
+pub mod design;
 pub mod dialogs;
 pub mod gpui_ext;
 pub mod notifications;
+pub mod popups;
 pub mod runtime;
 
 #[cfg(test)]

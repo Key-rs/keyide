@@ -512,6 +512,21 @@ fn finish_install(cx: &mut App) {
     for failure in action::keymap::install(cx) {
         crate::debug_log::error(format!("键位登记失败: {failure}"));
     }
+    // UIF-2：通用主题/图标适配健康检查（只读适配，不改变 CLion 外观）。
+    let generic_theme = crate::theme::ui_theme(cx);
+    let metadata =
+        keyide_ui::design::ThemeMetadataRegistry::with_metadata(crate::theme::ui_theme_metadata());
+    let report = metadata.validate_theme(&generic_theme);
+    if !report.is_ok() {
+        crate::debug_log::error(format!(
+            "通用主题元数据校验失败: missing={:?} unknown={:?} deprecated={:?}",
+            report.missing, report.unknown, report.deprecated
+        ));
+    }
+    let icons = crate::theme::ui_icon_registry();
+    if icons.is_empty() {
+        crate::debug_log::error("通用图标注册表为空");
+    }
     cx.activate(true);
     // 运行时 Extension Host 自动启动（INF-P2.2b）：在动作表/键位/全局启用之后按清单
     // 依赖序拉起启用的宿主，握手完成后异步装配贡献并刷新动作表与设置页。
@@ -563,6 +578,21 @@ fn declare_core_extensions(application: &Application) {
     }
     if let Err(error) = keyide_platform::appearance::declare_extensions(application) {
         crate::debug_log::error(format!("外观扩展点声明失败: {error}"));
+    }
+    if let Err(error) = keyide_platform::ui::theme::declare_extensions(application) {
+        crate::debug_log::error(format!("主题元数据扩展点声明失败: {error}"));
+    } else {
+        let core = PluginId("core");
+        for metadata in crate::theme::ui_theme_metadata() {
+            if let Err(error) = application.extensions().register(
+                &keyide_platform::ui::theme::THEME_TOKEN_METADATA_EP,
+                core,
+                0,
+                metadata,
+            ) {
+                crate::debug_log::error(format!("产品主题令牌元数据登记失败: {error}"));
+            }
+        }
     }
     if let Err(error) = keyide_platform::i18n::declare_extensions(application) {
         crate::debug_log::error(format!("i18n 扩展点声明失败: {error}"));

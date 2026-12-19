@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use crate::application::Application;
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::PluginHost;
+use crate::ui::theme::{IconDescriptor, ThemeTokenMetadata};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ThemeKind {
@@ -23,6 +24,12 @@ pub struct ThemePackage {
     pub kind: ThemeKind,
     /// 完整主题 JSON 文本（与 `themes/*.json` 同构）。
     pub source: String,
+    /// 父主题 id（继承/覆盖链；无则为空）。
+    pub parent: Option<String>,
+    /// 主题包版本（元数据/迁移用）。
+    pub version: String,
+    /// 主题令牌元数据（key/类型/描述/废弃说明）。
+    pub metadata: Vec<ThemeTokenMetadata>,
 }
 
 impl ThemePackage {
@@ -37,7 +44,25 @@ impl ThemePackage {
             name: name.into(),
             kind,
             source: source.into(),
+            parent: None,
+            version: "1.0".to_string(),
+            metadata: Vec::new(),
         }
+    }
+
+    pub fn with_parent(mut self, parent: impl Into<String>) -> Self {
+        self.parent = Some(parent.into());
+        self
+    }
+
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        self.version = version.into();
+        self
+    }
+
+    pub fn with_metadata(mut self, metadata: impl IntoIterator<Item = ThemeTokenMetadata>) -> Self {
+        self.metadata = metadata.into_iter().collect();
+        self
     }
 }
 
@@ -48,6 +73,9 @@ pub struct IconThemePackage {
     pub name: String,
     pub kind: ThemeKind,
     pub icons: BTreeMap<String, Vec<u8>>,
+    pub parent: Option<String>,
+    pub version: String,
+    pub descriptors: BTreeMap<String, IconDescriptor>,
 }
 
 impl IconThemePackage {
@@ -57,11 +85,24 @@ impl IconThemePackage {
             name: name.into(),
             kind,
             icons: BTreeMap::new(),
+            parent: None,
+            version: "1.0".to_string(),
+            descriptors: BTreeMap::new(),
         }
     }
 
     pub fn with_icon(mut self, key: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
         self.icons.insert(key.into(), bytes.into());
+        self
+    }
+
+    pub fn with_descriptor(mut self, descriptor: IconDescriptor) -> Self {
+        self.descriptors.insert(descriptor.id.clone(), descriptor);
+        self
+    }
+
+    pub fn with_parent(mut self, parent: impl Into<String>) -> Self {
+        self.parent = Some(parent.into());
         self
     }
 }

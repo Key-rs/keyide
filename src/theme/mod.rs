@@ -320,6 +320,140 @@ pub fn apply_editor_surface(cx: &mut App) {
     });
 }
 
+/// UIF-2 通用主题适配：把当前产品主题的解析结果投影为 `keyide_ui::design::UITheme`。
+/// 产品主题 JSON/渲染路径保持不变，通用层用同一份令牌做元数据/校验/组件样式。
+pub fn ui_theme(cx: &App) -> keyide_ui::design::UITheme {
+    use keyide_platform::appearance::ThemeKind;
+    use keyide_platform::ui::theme::ThemeTokenMetadata;
+    let theme = theme(cx);
+    let kind = match theme.mode {
+        gpui_kit::component::ThemeMode::Dark => ThemeKind::Dark,
+        _ => ThemeKind::Light,
+    };
+    let settings = &theme.active.settings;
+    let title_bar = &theme.active.title_bar;
+    let chrome = &theme.active.chrome;
+    let color = |hsla: Hsla| keyide_ui::design::UiColor::new(hsla);
+    let metadata: Vec<ThemeTokenMetadata> = ui_theme_metadata();
+    keyide_ui::design::UITheme::new(theme.name.clone(), theme.name.clone(), kind)
+        .with_metadata(metadata)
+        .with_color("named.text", color(settings.text))
+        .with_color("named.textMuted", color(settings.text_muted))
+        .with_color("named.accent", color(settings.accent))
+        .with_color("named.background", color(settings.content_bg))
+        .with_color("named.panel", color(settings.sidebar_bg))
+        .with_color("named.border", color(settings.border))
+        .with_color("named.error", color(settings.error))
+        .with_color("named.info", color(settings.link))
+        .with_color("named.warning", color(settings.accent_hover))
+        .with_color("Popup.background", color(settings.menu_bg))
+        .with_color("Popup.borderColor", color(settings.menu_border))
+        .with_color("Settings.sidebarBackground", color(settings.sidebar_bg))
+        .with_color("Settings.contentBackground", color(settings.content_bg))
+        .with_color("Settings.inputBackground", color(settings.input_bg))
+        .with_color("Settings.inputBorder", color(settings.input_border))
+        .with_color("Settings.border", color(settings.border))
+        .with_color("Settings.accent", color(settings.accent))
+        .with_color("Settings.text", color(settings.text))
+        .with_color("Settings.textMuted", color(settings.text_muted))
+        .with_color("MainToolbar.background", color(title_bar.background))
+        .with_color("StatusBar.background", color(chrome.status_bar_background))
+        .with_color("Window.foreground", color(title_bar.foreground))
+        .with_color("Editor.background", color(settings.content_bg))
+        .with_color("Selection.background", color(settings.row_selected_bg))
+        .with_color("Hover.background", color(settings.row_hover_bg))
+        .with_color("Pressed.background", color(title_bar.pressed))
+        .with_value("keyide.ui.font-size", "13")
+        .with_value("keyide.ui.small-font-size", "12")
+        .with_value("keyide.ui.radius", "4")
+}
+
+/// 产品主题令牌元数据（覆盖 `ui_theme` 暴露的全部 key；注册到 `keyide.themeTokenMetadata` EP）。
+pub fn ui_theme_metadata() -> Vec<keyide_platform::ui::theme::ThemeTokenMetadata> {
+    use keyide_platform::ui::theme::{ThemeTokenMetadata, TokenKind};
+    let color = |key: &str, desc: &str| {
+        ThemeTokenMetadata::new(key, TokenKind::Color, desc)
+            .with_source("product-theme")
+            .with_since("2026.3")
+    };
+    vec![
+        color("named.text", "命名色：默认文字"),
+        color("named.textMuted", "命名色：弱化文字"),
+        color("named.accent", "命名色：强调色"),
+        color("named.background", "命名色：内容背景"),
+        color("named.panel", "命名色：面板背景"),
+        color("named.border", "命名色：边框"),
+        color("named.error", "命名色：错误"),
+        color("named.info", "命名色：信息/链接"),
+        color("named.warning", "命名色：警告"),
+        color("Popup.background", "弹出菜单背景"),
+        color("Popup.borderColor", "弹出菜单描边"),
+        color("Settings.sidebarBackground", "设置侧栏背景"),
+        color("Settings.contentBackground", "设置内容背景"),
+        color("Settings.inputBackground", "输入框背景"),
+        color("Settings.inputBorder", "输入框边框"),
+        color("Settings.border", "设置边框"),
+        color("Settings.accent", "设置强调色"),
+        color("Settings.text", "设置正文色"),
+        color("Settings.textMuted", "设置弱化文字"),
+        color("MainToolbar.background", "主工具栏/标题栏背景"),
+        color("StatusBar.background", "状态栏背景"),
+        color("Window.foreground", "窗口前景"),
+        color("Editor.background", "编辑器背景"),
+        color("Selection.background", "选中行背景"),
+        color("Hover.background", "悬停行背景"),
+        color("Pressed.background", "按下态背景"),
+        ThemeTokenMetadata::new("keyide.ui.font-size", TokenKind::String, "UI 基准字号")
+            .with_source("product-theme"),
+        ThemeTokenMetadata::new("keyide.ui.small-font-size", TokenKind::String, "UI 小字号")
+            .with_source("product-theme"),
+        ThemeTokenMetadata::new("keyide.ui.radius", TokenKind::String, "控件圆角")
+            .with_source("product-theme"),
+    ]
+}
+
+/// 通用组件样式适配：从当前产品主题 `Settings` 令牌映射到 `UiComponentStyle`。
+pub fn ui_component_style(cx: &App) -> keyide_ui::components::UiComponentStyle {
+    let settings = settings(cx);
+    let color = |hsla: Hsla| keyide_ui::design::UiColor::new(hsla);
+    keyide_ui::components::UiComponentStyle {
+        text: color(settings.text),
+        text_muted: color(settings.text_muted),
+        background: color(settings.content_bg),
+        panel_background: color(settings.sidebar_bg),
+        content_background: color(settings.content_bg),
+        input_background: color(settings.input_bg),
+        input_border: color(settings.input_border),
+        border: color(settings.border),
+        accent: color(settings.link),
+        selected_background: color(settings.content_bg),
+        hover: color(settings.row_hover_bg),
+        pressed: color(settings.row_selected_bg),
+        error: color(settings.error),
+        warning: color(settings.accent_hover),
+        info: color(settings.link),
+        radius: 4.0,
+        font_size: 13.0,
+        small_font_size: 12.0,
+        control_height: 24.0,
+        control_padding_x: 8.0,
+    }
+}
+
+/// 产品图标表适配为通用 `IconRegistry`（逻辑图标名 → 深/浅字节；不直接读取文件）。
+pub fn ui_icon_registry() -> keyide_ui::design::IconRegistry {
+    use keyide_platform::ui::theme::{IconDescriptor, IconSource};
+    let mut registry = keyide_ui::design::IconRegistry::new();
+    for asset in icon_table::ICON_TABLE {
+        let light = asset.light.unwrap_or(asset.dark);
+        let descriptor = IconDescriptor::new(asset.key, IconSource::bytes(light.to_vec()))
+            .with_dark_variant(IconSource::bytes(asset.dark.to_vec()))
+            .with_size(16);
+        let _ = registry.register(descriptor);
+    }
+    registry
+}
+
 /// 当前主题的五组渲染令牌。`IdeTheme` 不保留转发方法，避免与这里的双入口重复。
 #[cfg(test)]
 struct RenderTokens<'a>(&'a IdeTheme);
@@ -764,5 +898,75 @@ mod tests {
         assert_eq!(f32::from(wider.stripe().width), 64.);
 
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod ui_adapter_tests {
+    use super::*;
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn generic_theme_adapter_matches_product_tokens_and_metadata_coverage(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        cx.read(|cx| {
+            let generic = ui_theme(cx);
+            assert!(!generic.colors.is_empty());
+            assert!(generic.is_dark());
+            let registry =
+                keyide_ui::design::ThemeMetadataRegistry::with_metadata(ui_theme_metadata());
+            let report = registry.validate_theme(&generic);
+            assert!(
+                report.is_ok(),
+                "通用主题适配与元数据必须一一覆盖: {report:?}"
+            );
+            assert!(registry.validate_theme_kinds(&generic).is_empty());
+            let style = ui_component_style(cx);
+            assert_eq!(
+                style.text,
+                generic.color("Settings.text").expect("文字令牌")
+            );
+            assert_eq!(style.accent, generic.color("named.info").expect("强调色"));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn generic_icon_registry_covers_core_icons(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        cx.read(|cx| {
+            let registry = ui_icon_registry();
+            assert!(!registry.is_empty());
+            for icon in [
+                keyide_ui::design::AllIcons::SETTINGS,
+                keyide_ui::design::AllIcons::RUN,
+                keyide_ui::design::AllIcons::STOP,
+                keyide_ui::design::AllIcons::CLOSE,
+                keyide_ui::design::AllIcons::CHEVRON_RIGHT,
+            ] {
+                assert!(
+                    registry.resolve(icon, true).is_some(),
+                    "产品图标包应覆盖核心图标 {icon}"
+                );
+            }
+            let product = crate::theme::icons::icon(cx, keyide_ui::design::AllIcons::SETTINGS);
+            assert!(!product.is_empty());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn product_theme_metadata_is_contributed_to_extension_point(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        cx.read(|cx| {
+            let application = crate::kernel::application(cx).expect("应用");
+            let entries = application
+                .extensions()
+                .items(&keyide_platform::ui::theme::THEME_TOKEN_METADATA_EP);
+            assert!(entries.len() >= ui_theme_metadata().len());
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| entry.value.key == "Settings.accent")
+            );
+        });
     }
 }

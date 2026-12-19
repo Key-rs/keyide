@@ -1,0 +1,22 @@
+//! 通用设计系统（UIF-2）：主题/Laf/颜色/缩放/图标/编辑器配色元数据。
+//!
+//! 不含产品名称、主题 JSON 值或图标资产；产品通过 `UITheme`/`IconDescriptor`/EP 提供数据。
+
+pub mod color;
+pub mod editor_colors;
+pub mod icons;
+pub mod metrics;
+pub mod theme;
+
+pub use color::{ColorUtil, NamedColor, UiColor, UiUtil};
+pub use editor_colors::{
+    EditorColorsManager, EditorColorsScheme, TextAttributes, TextAttributesKey,
+};
+pub use icons::{
+    AllIcons, CurrentColorPatcher, IconLoader, IconPathPatcher, IconRegistry, SvgColorPatcher,
+};
+pub use metrics::{CurrentTheme, UiBorders, UiInsets, UiMetrics, UiScale, UiValue};
+pub use theme::{
+    LafManager, ThemeError, ThemeMetadataRegistry, ThemeMetadataReport, ThemeSubscription, UITheme,
+    UIThemeBean, UIThemeLookAndFeelInfo, UIThemeProviderListManager, UiThemeProvider,
+};

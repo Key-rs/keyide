@@ -1,19 +1,26 @@
-//! 通用对话框宿主（INF-P1.5c）：消费平台 [`DialogService`] 的排队请求，在本窗口用
-//! gpui-kit `AlertDialog` 呈现，并把确认/取消写回服务。
+//! 通用对话框宿主（INF-P1.5c；UIF-2 增加 DialogWrapper/DialogPanel/Messages）：
+//! 消费平台 [`DialogService`] 的排队请求，在本窗口用 gpui-kit `AlertDialog` 呈现，
+//! 并把确认/取消写回服务。
 //!
 //! 产品只需把 [`DialogRuntime`] 作为根视图的子元素挂上（零尺寸、绝对定位、不改布局）；
 //! 任意调用点经平台服务打开请求即可，不直接依赖 gpui-kit 对话框 API。
 
+pub mod messages;
+pub mod panel;
+pub mod wrapper;
+
+pub use messages::{AlertSpec, Messages};
+pub use panel::DialogPanel;
+pub use wrapper::{DialogResult, DialogWrapper, DialogWrapperPeer};
+
 use std::rc::Rc;
 
 use gpui_kit::component::dialog::DialogId as KitDialogId;
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, WindowExt as _};
 use gpui_kit::{
     App, Context, InteractiveElement as _, IntoElement, Render, Styled as _, Task, Window, div, px,
 };
 use keyide_platform::dialogs::{
-    DialogIcon, DialogId, DialogInstance, DialogOutcome, DialogRequest, DialogResponse,
-    DialogService,
+    DialogId, DialogInstance, DialogOutcome, DialogRequest, DialogResponse, DialogService,
 };
 
 /// 对话框响应后的产品侧回调：在 GPUI 应用上下文内执行（可更新产品 Entity/Global）。
@@ -136,52 +143,27 @@ fn present_alert(
     } else {
         DialogResponse::Dismissed
     };
-    window.open_alert_dialog(cx, move |alert, _, cx| {
-        let mut alert = alert
-            .title(request.title.clone())
-            .description(request.description.clone());
-        if let Some(label) = &request.confirm_label {
-            alert = alert.ok_text(label.clone());
-        } else {
-            alert = alert.ok_text("OK");
-        }
-        if request.destructive {
-            alert = alert.ok_variant(gpui_kit::component::button::ButtonVariant::Danger);
-        }
-        if let Some(label) = &request.cancel_label {
-            alert = alert.confirm().cancel_text(label.clone());
-        } else {
-            alert = alert.show_cancel(false);
-        }
-        if request.icon != DialogIcon::None {
-            let color = match request.icon {
-                DialogIcon::Info => cx.theme().info,
-                DialogIcon::Warning => cx.theme().warning,
-                DialogIcon::Error => cx.theme().danger,
-                DialogIcon::None => cx.theme().foreground,
-            };
-            alert = alert.icon(Icon::new(IconName::CircleAlert).text_color(color));
-        }
-        let ok_service = service.clone();
-        let cancel_service = service.clone();
-        let ok_handler = outcome_handler.clone();
-        let cancel_handler = outcome_handler.clone();
-        alert
-            .on_ok(move |_, _, cx| {
-                if let Ok(outcome) = ok_service.respond(id, DialogResponse::Confirmed)
-                    && let Some(handler) = &ok_handler
-                {
-                    handler(&outcome, cx);
-                }
-                true
-            })
-            .on_cancel(move |_, _, cx| {
-                if let Ok(outcome) = cancel_service.respond(id, cancel_response)
-                    && let Some(handler) = &cancel_handler
-                {
-                    handler(&outcome, cx);
-                }
-                true
-            })
-    })
+    let ok_service = service.clone();
+    let cancel_service = service.clone();
+    let ok_handler = outcome_handler.clone();
+    let cancel_handler = outcome_handler;
+    Messages::present_alert(
+        window,
+        cx,
+        AlertSpec::from(&request),
+        move |_, cx| {
+            if let Ok(outcome) = ok_service.respond(id, DialogResponse::Confirmed)
+                && let Some(handler) = &ok_handler
+            {
+                handler(&outcome, cx);
+            }
+        },
+        move |_, cx| {
+            if let Ok(outcome) = cancel_service.respond(id, cancel_response)
+                && let Some(handler) = &cancel_handler
+            {
+                handler(&outcome, cx);
+            }
+        },
+    )
 }
