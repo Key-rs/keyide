@@ -51,6 +51,18 @@ license texts are distributed with their crates.
   Application/Project/Window/DataContext service-boundary model; no JVM source
   file was copied verbatim in F-1. Future adapted files will be listed here.
 
+## UI foundation slices (F-10.2, 2026-12-20)
+
+F-10.2 finalized the root crate consolidation (`src/` top level only
+`main.rs`/`app.rs`/`product.rs`/`plugins/` plus test-only `tests/`): existing
+keyide product adapters moved to `keyide-product-idea` and existing generic
+host/startup wiring moved to `keyide-ui` (`host::{ProductHooks,root}`,
+`runtime::workspace`, `setup`), with tests relocated to `src/tests/`. No new
+third-party source, dependency, or asset was introduced. IntelliJ Community
+(Apache-2.0) remains the architecture reference for the IntelliJ Platform UI
+service boundaries (DataContext/Action/ToolWindow/Settings/Editor/Host
+Services) already registered above; no Kotlin/Java source was copied.
+
 ## UI foundation slices (F-10.1, 2026-12-20)
 
 F-10.1 moved existing keyide product placeholder descriptors/factories into

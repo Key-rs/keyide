@@ -1157,6 +1157,13 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 311 + `keyide-language-pack-core` 21 + 平台 423（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 64 + `keyide-product-minimal` 5 + `keyide-ui` 150 = 984 passed**（5 ignored，0 failed）；新增产品占位单测 1 项；面板归属/竖条顺序/树面板图标/设置入口菜单/最小产品等既有测试保持。
 - 未完成：根 `src/` 最终白名单收口（剩余产品/组合适配及薄 re-export/集成测试入口）、最终边界断言升级；阶段 B 待 F-10 收口后启动。
 
+#### 2026-12-20 UI 地基 F-10.2：根包最终收口与最终白名单门禁（完成，`6f7af1e`）
+
+- 根 `src/` 顶层精确收口为 `main.rs`/`app.rs`/`product.rs`/`plugins/` 生产组合根 + 仅 `#[cfg(test)]` 引用的 `tests/` 测试目录；边界门禁升级为最终白名单精确断言、旧薄出口路径禁回流、`main.rs` 生产/测试模块声明扫描（含注入自测）与根生产源码禁止 UI/运行时实现/`std::fs`。
+- 产品适配迁 `keyide-product-idea`：`appearance`/`i18n`/`language`/`runtime_options`/`settings_schema`/`workspace_policy`、`local_history::open`、`tree_panel::file_color_for_path`、`theme::health_check`；通用宿主实现与启动装配迁 `keyide-ui`：`host::{ProductHooks,root}`、`runtime::workspace` 运行时包装/面板服务钩子、`setup::{declare_core_extensions,finish_install}`、`design::FileIconColorProvider`、`editor::session` 语言 provider 钩子；核心语言包新增 `install_ui_provider_hooks`。
+- `app.rs` 只做 bootstrap/launch/测试入口/诊断/窗口选项；`product.rs` 只做产品选择/描述符与钩子安装；`plugins/` 只做插件组合表/面板工厂注册/re-export；原根测试入口全部归位 `src/tests/` 并通过 `#[cfg(test)]` 模块声明。
+- 验证：全量门禁全绿；**根包 311 + `keyide-language-pack-core` 21 + 平台 423（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 64 + `keyide-product-minimal` 5 + `keyide-ui` 152 = 986 passed**（5 ignored，0 failed）；阶段 A 收口完成，下一入口阶段 B 总账 `IDEA-THM-04` → `IDEA-SHELL-01`。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
