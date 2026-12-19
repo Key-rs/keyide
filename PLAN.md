@@ -229,6 +229,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **F-2 已完成（2026-12-20）**：工具窗注册表 `Registry`/`ToolWindowContribution`/`PanelFactoryResolver` 与通用面板工厂表迁入 `keyide-ui::tool_windows::registry` + `keyide-ui::panels::factories`；工厂解析优先级固定为插件工厂 → 产品解析器 → 通用默认工厂 → 占位工厂；commit/diff/targets/pull-requests 工厂由 Git/CMake/GitHub 插件 crate 提供并按活动产品插件表注册；根 `src/plugin/mod.rs` 变薄、`src/dock/panels.rs` 只保留编辑区过渡工厂与注册桥接；测试 **根包 374 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 97 = 951 passed**（5 ignored）。
 
+**F-3 已完成（2026-12-20）**：`keyide-ui::design` 新增 `TitleBarContent`/`StatusBarContent` 内容快照与 `TitleBarGradientProvider`（含纯色 PNG 降级）及 `current_title_bar/current_chrome/...` 令牌访问器；IDEA/minimal 产品包各自提供标题栏图标 key/文案/默认工程占位/状态栏产品项与渐变提供者；根 `chrome/title_bar.rs`/`widgets.rs`/`chrome/status_bar.rs` 与 `workspace.rs`/`expanded_menu.rs` 改走通用快照/提供者，产品图标 key（`rust@20x20`）与 `Cargo Check` 等文案离开根通用代码；测试 **根包 375 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 62 + keyide-product-minimal 3 + keyide-ui 100 = 959 passed**（5 ignored）。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。

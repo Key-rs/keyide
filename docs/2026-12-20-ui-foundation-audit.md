@@ -15,7 +15,7 @@
 | `src/dock/{build,commit,diff,debug,notifications,problems,run,structure,targets,terminal,tree}.rs` | 薄 re-export + 集成测试 | 实现已在 `keyide-ui::panels::*` 或插件 crate |
 | `src/terminal_runtime/mod.rs` | 薄 re-export | `keyide-ui::terminal` |
 | `src/vcs.rs`、`src/vcs_actions.rs` | 薄 re-export + 测试 | `keyide-plugin-git` / `keyide-ui::actions` |
-| `src/theme/{mod,icons,gradient}.rs` | 薄 re-export + 适配测试 | `keyide-product-idea` |
+| `src/theme/{mod,icons,gradient}.rs` | 薄 re-export + 适配测试 | `keyide-product-idea`（F-3 起渐变经 `keyide_ui::design::TitleBarGradientProvider` 消费） |
 | `src/settings_schema.rs` | 薄适配 + 测试 | `keyide-ui::settings::schema` |
 | `src/settings/{tree,catalog}.rs` | 薄 re-export | 通用模型待迁 `keyide-ui::settings`，数据已在 `keyide-product-idea::settings_catalog` |
 | `src/settings_entry_menu/mod.rs` | 产品菜单数据 + 组件注入 | 组件在 `keyide-ui::settings::entry_menu`；数据后续可迁产品包 |

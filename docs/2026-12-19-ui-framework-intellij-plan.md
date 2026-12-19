@@ -1090,6 +1090,13 @@ pub struct WorkbenchConfig {
 - 根包：`src/plugin/mod.rs` 变薄 re-export（纳入 `MIGRATED_THIN_ROOT_FILES` 门禁）；`src/dock/panels.rs` 只保留编辑区工厂（F-7 迁出）与 gpui-kit 注册桥接，`install_factory_resolver` 在 `finish_install` 安装；`product.rs` 测试改为校验通用工厂表 + 产品专属 key 集合；根包薄出口补过渡期 `#[allow(unused_imports)]`，终端会话读取入口保留测试/诊断标注。
 - 验证：全量门禁全绿；**根包 374 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 59 + keyide-product-minimal 2 + keyide-ui 97 = 951 passed（5 ignored，0 failed）**。
 
+#### 2026-12-20 UI 地基 F-3：产品品牌/外观/标题栏渐变/工具栏与状态栏内容外置（完成）
+
+- `keyide_ui::design` 新增 `content`（`TitleBarContent`/`TitleBarIcons`/`StatusBarContent`/`StatusBarProductItem` 快照 + `install_*/current_*`，未安装回退中性默认值）与 `gradient`（`TitleBarGradientParams`/`TitleBarGradientProvider`/`current_title_bar_gradient` + 纯色 PNG 降级 `SolidTitleBarGradientProvider`）；`tokens` 补 `current_title_bar/current_chrome/current_stripe/current_settings/current_syntax` 通用令牌访问器。
+- `keyide-product-idea::chrome` 提供产品内容：标题栏图标 key（含 `rust@20x20`）/文案（`新建会话`）/默认工程占位（`keyide/main/dev/Run keyide`）、状态栏 `Cargo Check` 产品项与 `IdeaTitleBarGradientProvider`（委托 `gradient::image`）；`keyide-product-minimal::chrome` 提供最小产品中性内容（无 IDEA 产品项/图标 key）；`product::install` 按产品安装品牌 + 标题栏/状态栏内容 + 渐变提供者（minimal 安装纯色降级提供者）。
+- 根 `chrome/title_bar.rs` + `widgets.rs` 改读 `current_ide_theme`/`current_icon`/`current_title_bar_content`/`ProductBrand`，移除产品图标 key/文案硬编码与 `crate::theme` 直接引用；`chrome/status_bar.rs` 改读 `current_status_bar_content`/`current_product_brand`/`current_icon`，产品项渲染保持原几何/像素；`workspace.rs` 与 `action/expanded_menu.rs` 渐变改走 `current_title_bar_gradient`，标题栏占位事实来自产品内容快照。
+- 验证：全量门禁全绿；**根包 375 + 平台 409（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 62 + keyide-product-minimal 3 + keyide-ui 100 = 959 passed（5 ignored，0 failed）**；标题栏三态/窗口按钮/Home 品牌/运行态、状态栏任务区/几何/`Cargo Check`、渐变像素测试保持；新增内容快照安装/覆盖、渐变提供者覆盖/降级、产品内容与 minimal 独立性测试。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。
