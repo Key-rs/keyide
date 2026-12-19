@@ -501,3 +501,9 @@ cargo test
 - `keyide-ui::chrome` 是标题栏/竖条/状态栏唯一实现层：标题栏与状态栏产品数据只读 `design` 快照；工程/文件/分支/任务区数据经 `StatusBarHost` 按显式窗口注入，缺失宿主降级为中性默认；`keyide-ui` 不得出现产品/生态词、`include_*!`、`std::fs`、`std::process`。
 - `keyide-ui::workbench::ide_frame` 拥有窗口级 `Workspace` 状态与通用动作（工具窗聚焦/隐藏/重置、标题栏菜单、设置入口菜单、命令面板、动作弹层、插件动作）；领域行为通过 `FrameHost`（初始化/观察/项目名/运行态/状态目录/恢复会话/几何/激活/退出/切换工程/`FrameAction`/对话框宿主）注入。组合根 `src/host.rs::RootFrameHost` 目前承接产品运行时适配，F-8 收敛时不得回流 UI 实现。
 - 根包 `src/dock/{layout,tool_windows,dnd,persistence,locator,skin}.rs`、`src/chrome/{title_bar,rail,status_bar}.rs`、`src/workspace.rs` 只能保持薄 re-export 或显式注册薄适配（纳入 `boundary_tests.rs::MIGRATED_THIN_ROOT_FILES` 门禁），禁止 `impl Render`/`impl Panel for`/`gpui_kit::` 回流；`workspace_action_handlers.rs` 已删除。
+
+## 9. UI 地基迁移增量（F-7，2026-12-20）
+
+- 语言纯算法位置：`keyide_platform::language::{text,edits,router}`（UTF-16 位置换算/语法预算、`apply_text_edits`、`LanguageFeatureRouter` 与诊断合并）；根 `src/language/{mod,edits,router,highlighter}.rs` 仅薄 re-export 或产品语言适配，产品语言运行时/provider 仍不进入 `keyide-ui`/`keyide-platform`。
+- 编辑器通用层：`keyide_ui::editor::{highlighter,session,popups}` 与 `keyide_ui::panels::editor`。`EditorSession` 通过 `EditorHost` 取初始工程、语言服务启动、LSP/PSI provider 安装、语言激活、警告通知与结构化日志；运行时创建必须用 `EditorSession::new_with_project(&project, cx)` 或 `rebind_project`，不得读“当前工程”兼容镜像；`EditorPanel` 通过 `EditorPanelHost` 取会话、断点与文件图标，上下文菜单必须走通用 `actions::carrier::populate_native_menu`。
+- `keyide-ui` 不依赖 `lsp_types`/`anyhow`/`futures` 新库；gpui-kit 的位置类型经 `gpui_kit::component::input::Position` 使用。根 `src/editor_session.rs`、`src/dock/{editor,editor_popups,panels}.rs` 保持薄出口并登记在 `MIGRATED_THIN_ROOT_FILES`（`dock/panels.rs` 仅保留窗口上下文工厂注入薄适配，F-8 删除）。

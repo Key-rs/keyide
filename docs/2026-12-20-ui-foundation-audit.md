@@ -186,3 +186,11 @@
 - G7 编辑器/语言边界、G8 占位：仍待 F-7/F-9/F-10。
 - 薄出口门禁新增：`chrome/{rail,status_bar,title_bar}.rs`、`dock/{dnd,layout,locator,persistence,tool_windows}.rs`、`dock/skin/{mod,chrome}.rs`、`workspace.rs`；顶层白名单移除 `workspace_action_handlers.rs`。
 - 测试：根包 348 + 平台 409（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 141 = 976 passed（5 ignored）。
+
+---
+
+## 8. F-7 施工后状态（2026-12-20）
+
+- G7 编辑器/语言边界：`EditorSession` 泛化为 `keyide_ui::editor::session` + `EditorHost`；`EditorPanel`/`editor_popups` 迁 `keyide_ui::panels::editor`/`keyide_ui::editor::popups`；语言位置换算/编辑/路由器迁平台，高亮器与诊断转换迁 `keyide_ui::editor`。`src/language/{runtime,providers}.rs` 与语言包仍待 F-9。
+- 薄出口门禁新增：`dock/editor.rs`、`dock/editor_popups.rs`、`dock/panels.rs`、`editor_session.rs`；根 `editor_session` 目录为测试模块（白名单登记）。
+- 测试：根包 337 + 平台 419（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 145 = 979 passed（5 ignored）。

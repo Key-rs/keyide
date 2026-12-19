@@ -1123,6 +1123,13 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 348 + 平台 409（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 141 = 976 passed**（5 ignored，0 failed）；提交 `d07e65a`、`c8223ed`、`7b7e0ad`、`52e465d`。
 - 偏差/下片入口：`src/dock/panels.rs` 仍留编辑区工厂（F-7）；`src/dock/editor*.rs`、`src/editor_session.rs` 与领域运行时仍留根包，下一棒 F-7。
 
+#### 2026-12-20 UI 地基 F-7：EditorSession / EditorPanel / editor_popups 迁移（完成）
+
+- 语言纯算法（文本位置换算/语法预算/`apply_text_edits`/`LanguageFeatureRouter` 与诊断合并）迁 `keyide_platform::language::{text,edits,router}`；高亮器与诊断转换迁 `keyide_ui::editor::highlighter`。
+- `EditorSession` 迁 `keyide_ui::editor::session`（`EditorHost` 注入工程/语言服务/provider 安装/通知/日志；`new_with_project` 显式绑定窗口工程）；属性浮层迁 `keyide_ui::editor::popups`；`EditorPanel` 与工厂迁 `keyide_ui::panels::editor`（`EditorPanelHost` 注入会话/断点/文件图标）；根 `editor_session.rs`、`dock/{editor,editor_popups,panels}.rs` 变薄并纳入薄出口门禁，根 `host.rs::RootEditorHost`/`RootEditorPanelHost` 为产品适配。
+- 验证：全量门禁全绿；**根包 337 + 平台 419（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 145 = 979 passed**（5 ignored，0 failed）；提交 `48c9594`、`f1d71e0`、`38b27b3`、`0e633ff`。
+- 偏差/下片入口：`src/language/{runtime,providers}.rs` 仍留根包（F-9），领域运行时与组合根适配仍待 F-8。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

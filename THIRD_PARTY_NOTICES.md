@@ -79,3 +79,14 @@ generic pieces:
 No Kotlin/Java source was copied verbatim; only architecture, sizing and
 interaction semantics were translated into Rust + gpui-kit. Existing keyide
 geometry/pixel tests remain the visual acceptance evidence.
+
+## UI foundation slices (F-7, 2026-12-20)
+
+- `crates/keyide-platform/src/language/{text,edits,router}.rs` and
+  `crates/keyide-ui/src/editor/{highlighter,session,popups}.rs`,
+  `crates/keyide-ui/src/panels/editor/mod.rs` are adaptations of existing
+  keyide product-core code (F-7 boundary migration). Telemetry-free generic
+  layering follows IntelliJ Platform's Editor/FileEditorManager/LanguageService
+  seams; `com.intellij.openapi.fileEditor.FileEditorManager` and
+  `com.intellij.openapi.editor.Editor` concepts are referenced for the
+  `EditorHost`/`EditorPanelHost` provider split. No JVM source was copied.
