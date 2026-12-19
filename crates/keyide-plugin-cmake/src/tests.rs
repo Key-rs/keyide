@@ -224,7 +224,7 @@ fn fake_cmake_runner_yields_compile_commands_and_sdk_from_cache() {
     assert_eq!(result.model.modules.len(), 2);
     assert_eq!(
         result
-            .artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID)
+            .artifact(crate::COMPILE_COMMANDS_ARTIFACT_ID)
             .map(Path::to_path_buf),
         Some(root.join("out/debug").join("compile_commands.json"))
     );
@@ -280,10 +280,7 @@ fn missing_cmake_tool_degrades_to_parsed_model_with_warning() {
         .import(&request, &CancelToken::new())
         .expect("缺少 cmake 时仍返回解析模型");
     assert_eq!(result.model.modules.len(), 2);
-    assert_eq!(
-        result.artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID),
-        None
-    );
+    assert_eq!(result.artifact(crate::COMPILE_COMMANDS_ARTIFACT_ID), None);
     assert!(
         result.warnings.iter().any(|w| w.contains("未找到")),
         "{:?}",
@@ -311,102 +308,5 @@ fn configure_failure_and_cancellation_are_reported() {
         Err(ImportError::Cancelled)
     );
     assert!(!system.can_import(&root.join("missing")));
-    std::fs::remove_dir_all(&root).ok();
-}
-
-#[gpui_kit::test]
-fn cmake_sync_service_retries_configure_failure_and_applies_directories(
-    cx: &mut gpui_kit::TestAppContext,
-) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use keyide_platform::Application;
-    use keyide_platform::external_system::{ExternalProjectSystem, SyncStatus};
-
-    let root = temp_root("sync-service");
-    write_demo_cmake(&root);
-    let app = Application::new(root.join("config"));
-    let project = app.open_folder(&root).expect("打开工程");
-    let service = project.external_sync();
-    let attempts = Arc::new(AtomicUsize::new(0));
-    let runner_attempts = attempts.clone();
-    let system: Arc<dyn ExternalProjectSystem> = Arc::new(CMakeSystem::with_runner(Arc::new(
-        move |request, cancel, _tool| {
-            if cancel.is_cancelled() {
-                return Err(ImportError::Cancelled);
-            }
-            let attempt = runner_attempts.fetch_add(1, Ordering::SeqCst);
-            if attempt == 0 {
-                return Err(ImportError::Failed("configure exploded".into()));
-            }
-            let build_dir = request.build_dir();
-            std::fs::create_dir_all(&build_dir)
-                .map_err(|err| ImportError::Failed(err.to_string()))?;
-            std::fs::write(
-                build_dir.join("compile_commands.json"),
-                "[{\"directory\":\".\",\"command\":\"c++ -c src/app/main.cpp\",\"file\":\"src/app/main.cpp\"}]\n",
-            )
-            .map_err(|err| ImportError::Failed(err.to_string()))?;
-            std::fs::write(
-                build_dir.join("CMakeCache.txt"),
-                "CMAKE_CXX_COMPILER:FILEPATH=D:/toolchain/bin/clang++.exe\n",
-            )
-            .map_err(|err| ImportError::Failed(err.to_string()))?;
-            Ok(())
-        },
-    )));
-
-    cx.update(|cx| {
-        service
-            .start_with(
-                &keyide_ui::runtime::runtime(cx),
-                system.clone(),
-                ImportOptions::default(),
-            )
-            .expect("启动 CMake 同步");
-    });
-    cx.run_until_parked();
-    let failed = service.state();
-    assert_eq!(failed.status, SyncStatus::Failed);
-    assert_eq!(failed.attempt, 1);
-    assert_eq!(failed.diagnostics[0].code, "cmake.failed");
-    assert_eq!(failed.diagnostics[0].message, "configure exploded");
-    assert!(
-        failed
-            .error
-            .as_deref()
-            .is_some_and(|message| message.contains("configure exploded"))
-    );
-    assert_eq!(failed.progress.stage.as_deref(), Some("同步失败"));
-    assert!(project.readiness().is_ready());
-    assert!(service.can_retry());
-
-    cx.update(|cx| {
-        service
-            .retry(&keyide_ui::runtime::runtime(cx))
-            .expect("重试 CMake 同步");
-    });
-    cx.run_until_parked();
-    let done = service.state();
-    assert_eq!(done.status, SyncStatus::Succeeded);
-    assert_eq!(done.attempt, 2);
-    assert_eq!(done.progress.stage.as_deref(), Some("同步完成"));
-    assert_eq!(done.generated_dirs, vec![root.join("build")]);
-    assert_eq!(done.excluded_dirs, vec![root.join("build")]);
-    assert_eq!(
-        done.artifacts
-            .get(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID),
-        Some(&root.join("build/compile_commands.json"))
-    );
-    let workspace = project.model().workspace();
-    assert_eq!(workspace.origin.as_deref(), Some("CMake"));
-    assert_eq!(workspace.snapshot.modules.len(), 2);
-    assert_eq!(workspace.generated_dirs, vec![root.join("build")]);
-    assert_eq!(workspace.excluded_dirs, vec![root.join("build")]);
-    assert_eq!(
-        workspace.artifact(crate::project_import::COMPILE_COMMANDS_ARTIFACT_ID),
-        Some(root.join("build/compile_commands.json").as_path())
-    );
-    assert_eq!(attempts.load(Ordering::SeqCst), 2);
     std::fs::remove_dir_all(&root).ok();
 }

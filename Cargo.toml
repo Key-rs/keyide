@@ -4,6 +4,10 @@ members = [
     "crates/keyide-ui",
     "crates/keyide-product-idea",
     "crates/keyide-product-minimal",
+    "crates/keyide-plugin-git",
+    "crates/keyide-plugin-cmake",
+    "crates/keyide-plugin-terminal",
+    "crates/keyide-plugin-vcs-github",
 ]
 default-members = [
     ".",
@@ -11,6 +15,10 @@ default-members = [
     "crates/keyide-ui",
     "crates/keyide-product-idea",
     "crates/keyide-product-minimal",
+    "crates/keyide-plugin-git",
+    "crates/keyide-plugin-cmake",
+    "crates/keyide-plugin-terminal",
+    "crates/keyide-plugin-vcs-github",
 ]
 resolver = "3"
 
@@ -28,6 +36,11 @@ keyide-ui = { path = "crates/keyide-ui" }
 # 产品包（UIF-7）：IDEA / minimal 品牌、资产与产品数据；只依赖 keyide-ui/keyide-platform。
 keyide-product-idea = { path = "crates/keyide-product-idea" }
 keyide-product-minimal = { path = "crates/keyide-product-minimal" }
+# 产品插件（UIF-7）：Git/CMake/Terminal/GitHub 以插件形式接入；只依赖 keyide-ui/keyide-platform。
+keyide-plugin-git = { path = "crates/keyide-plugin-git" }
+keyide-plugin-cmake = { path = "crates/keyide-plugin-cmake" }
+keyide-plugin-terminal = { path = "crates/keyide-plugin-terminal" }
+keyide-plugin-vcs-github = { path = "crates/keyide-plugin-vcs-github" }
 # 路径指向本机 gpui-kit 克隆：读的源码和编出来的二进制是同一份。改回发布版时写成 gpui-kit = "0.13"。
 gpui-kit = { path = "../../gpui-kit/crates/kit" }
 # 布局存取的 JSON 编解码；gpui-kit 没有再导出 serde_json，故自行声明。

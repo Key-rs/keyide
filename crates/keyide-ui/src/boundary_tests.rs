@@ -452,7 +452,14 @@ fn ui_boundary_scanner_catches_injected_violations() {
 fn product_crates_depend_only_on_ui_and_platform_without_direct_gpui_kit() {
     let root = workspace_root();
     let mut failures = Vec::new();
-    for crate_name in ["keyide-product-idea", "keyide-product-minimal"] {
+    for crate_name in [
+        "keyide-product-idea",
+        "keyide-product-minimal",
+        "keyide-plugin-git",
+        "keyide-plugin-cmake",
+        "keyide-plugin-terminal",
+        "keyide-plugin-vcs-github",
+    ] {
         let manifest_path = root.join("crates").join(crate_name).join("Cargo.toml");
         let manifest = fs::read_to_string(&manifest_path)
             .unwrap_or_else(|_| panic!("读取 {crate_name} Cargo.toml"));

@@ -3981,6 +3981,10 @@ dependencies = [
  "futures",
  "gpui-kit",
  "keyide-platform",
+ "keyide-plugin-cmake",
+ "keyide-plugin-git",
+ "keyide-plugin-terminal",
+ "keyide-plugin-vcs-github",
  "keyide-product-idea",
  "keyide-product-minimal",
  "keyide-ui",
@@ -4003,6 +4007,34 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "keyide-plugin-cmake"
+version = "0.1.0"
+dependencies = [
+ "keyide-platform",
+]
+
+[[package]]
+name = "keyide-plugin-git"
+version = "0.1.0"
+dependencies = [
+ "keyide-platform",
+]
+
+[[package]]
+name = "keyide-plugin-terminal"
+version = "0.1.0"
+dependencies = [
+ "keyide-platform",
+]
+
+[[package]]
+name = "keyide-plugin-vcs-github"
+version = "0.1.0"
+dependencies = [
+ "keyide-platform",
 ]
 
 [[package]]
