@@ -35,7 +35,7 @@
 5. **扩展点/插件**：EP id 使用 `keyide.<camelCase>`（如 `keyide.toolWindow`、`keyide.applicationConfigurable`）；静态插件（编译期 Rust，经 `PluginContext`/typed builder/`ContributionBatch`）与运行时插件（manifest v2/v3 JSON，经 `ContributionPipeline` sink）填同一套中性 DTO。运行时插件只能贡献中性 DTO/Schema 页/RPC 内容，不能直接实现 gpui-kit 工厂 trait；可信编译期插件/产品包可以。
 6. **兼容**：既有平台契约（`commands.rs`、`tool_windows.rs`、`settings_pages.rs`、`dialogs.rs`、`status_bar.rs`、`notifications.rs`、`appearance.rs`、`keymap.rs`、`window_sessions.rs`）字段不破坏；新增字段用默认值/新类型/`#[deprecated]` 迁移，旧入口映射到新框架，不保留双份逻辑。既有动作 id/设置 key/主题 key 保持兼容。
 7. **边界**：`keyide-ui` 生产源码不得出现产品/生态名称（IDEA/JetBrains/IntelliJ/CMake/GDB/Git/Rust/Cargo/C++/Java/Kotlin/Python/clangd/rust-analyzer/Xcode/Eclipse/VSCode 等）、根包/产品 crate 引用、`include_bytes!`/`include_str!`、`std::fs`/`std::process`；持久化走平台 `SettingsStore`/`WindowSessionService`，资产由主题/图标包/产品包提供。
-8. **模块依赖方向**：`keyide-product-* → keyide-ui → keyide-platform`；`keyide-ui` 不依赖根包/产品包；产品包不被框架反向依赖；`keyide-platform` 正式依赖不含 `gpui-kit`/`gpui`；`keyide-ui` 正式依赖仅 `keyide-platform` + `gpui-kit`（新增通用库需先评审并登记）。
+8. **模块依赖方向**：`keyide-product-* → keyide-ui → keyide-platform`；`keyide-ui` 不依赖根包/产品包；产品包不被框架反向依赖；`keyide-platform` 正式依赖不含 `gpui-kit`/`gpui`；`keyide-product-*` 正式依赖只允许 `keyide-ui` + `keyide-platform`，不得直接依赖 `gpui-kit`/`gpui` 或 `use gpui_kit::`（产品包所需视图/窗口/实体/工厂接口由 `keyide-ui` 暴露）；`keyide-ui` 正式依赖仅 `keyide-platform` + `gpui-kit`（新增通用库需先评审并登记）。
 
 ## 2. UI 现状 → 目标归属表
 
@@ -197,10 +197,10 @@
 
 | ID | 目标 | 验收 | 状态 | 切片 | 验证/备注 |
 | --- | --- | --- | --- | --- | --- |
-| UI-PROD-01 | 新建 `crates/keyide-product-idea`：品牌/主题值/图标包/默认布局 profile/动作菜单目录/设置目录与专属页/专属面板/onboarding/产品约定/`WorkbenchConfig` | 产品包只依赖 `keyide-ui`/`keyide-platform`；框架无 IDEA 名称/资产；IDEA 默认外观不回退 | 未开始 | UIF-7 | 依赖边界/外观回归/产品集成测试 |
-| UI-PROD-02 | `minimal` 第二产品复用同一 UI 框架（当前在根包 `src/product.rs` + `src/plugins/minimal.rs`） | 独立配置/面板/主题；核心框架不回退；IDEA 资产不泄漏 | 迁移中（现有 `minimal` 产品与测试） | UIF-3..UIF-7 | minimal 集成测试/外观基线 |
+| UI-PROD-01 | 新建 `crates/keyide-product-idea`：品牌/主题值/图标包/默认布局 profile/动作菜单目录/设置目录与专属页/专属面板/onboarding/产品约定/`WorkbenchConfig` | 产品包正式依赖只允许 `keyide-ui`/`keyide-platform`（不直接依赖 `gpui-kit`/`gpui`，视图/接口由 `keyide-ui` 暴露）；框架无 IDEA 名称/资产；IDEA 默认外观不回退 | 迁移中（UIF-7 阶段 1：产品包骨架/品牌/logo/主题 JSON/工作台配置/欢迎屏/通知分组已迁入；专属面板/设置目录/动作目录/主题适配代码待迁） | UIF-7 | 依赖边界/外观回归/产品集成测试 |
+| UI-PROD-02 | `minimal` 第二产品复用同一 UI 框架（当前在根包 `src/product.rs` + `src/plugins/minimal.rs`） | 独立配置/面板/主题；核心框架不回退；IDEA 资产不泄漏 | 迁移中（UIF-7 阶段 1：`keyide-product-minimal` 独立品牌/logo/工作台配置/欢迎屏/通知分组数据落地，不依赖 IDEA 包；minimal 插件/面板/主题代码仍待迁） | UIF-3..UIF-7 | minimal 集成测试/外观基线 |
 | UI-PROD-03 | 根包 `src/` 最终只留 `main.rs` + app bootstrap + 产品选择/组合根 | 根包不含通用 UI 实现（按过渡白名单收敛） | 未开始 | UIF-7 | 根包源码边界测试 |
-| UI-BND-01 | `keyide-ui` 边界测试（产品/生态名、根包引用、资产/`std::fs`、Cargo 依赖方向、gpui-kit 优先/例外登记、注入违规自测、根包生产源码无直接 gpui） | `cargo test -p keyide-ui` 全绿；注入违规会红；未登记 `gpui_ext` 报红 | 完成（UIF-0） | UIF-0 | `crates/keyide-ui/src/boundary_tests.rs`（6 tests） |
+| UI-BND-01 | `keyide-ui` 边界测试（产品/生态名、根包引用、资产/`std::fs`、Cargo 依赖方向、gpui-kit 优先/例外登记、注入违规自测、根包生产源码无直接 gpui、产品包只依赖 keyide-ui/keyide-platform 且无直接 gpui-kit） | `cargo test -p keyide-ui` 全绿；注入违规会红；未登记 `gpui_ext` 报红 | 完成（UIF-0；UIF-7 阶段 1 扩为 7 tests） | UIF-0 / UIF-7 | `crates/keyide-ui/src/boundary_tests.rs`（7 tests） |
 | UI-BND-02 | 命名/API/impl 规则、UI 现状→目标归属表、parity checklist 落盘 | 本文档与基线文档可追踪每个 IntelliJ 类型/EP | 完成（UIF-0） | UIF-0 | 本文件 + `uif0-baseline.md` |
 | UI-BND-03 | 目标模块骨架文档（`keyide-platform/src/ui/`、`keyide-ui/src/`、`gpui_ext/`） | 仅文档/空模块，无死代码；边界测试通过 | 完成（UIF-0） | UIF-0 | `platform/src/ui/mod.rs`、`keyide-ui/src/lib.rs`、`gpui_ext/mod.rs` |
 | UI-BND-04 | UIF-1 Core UI API + DataContext + Action/Presentation/载体落地 | 平台/实现契约与测试；产品目录 DTO 注册；IDEA 菜单/动作表/占位/快捷键/命令面板既有测试保持；Workspace 动作处理器拆出主文件；`keyide-ui` 无产品名/资产 | 完成（UIF-1） | UIF-1 | 根包 437 + 平台 397（5 ignored）+ 进程集成 3 + `keyide-ui` 22 = 859 passed；`ActionManagerImpl`/`ActionUpdateSession`/`ActionSink`/载体投影测试 |
@@ -209,6 +209,7 @@
 | UI-BND-07 | UIF-4 编辑区框架基础落地 | 平台 `ui::editor` DTO/EP；`keyide-ui::editor` FileEditorManager/Provider/Notification/标签分屏/编辑器模型/事件/动作/高亮器；产品 `EditorSession::editor_area_state`/`tabbed_container` 与 `dock/editor` 接入通用标签模型；`FILE_EDITOR_PROVIDER_EP`/`EDITOR_NOTIFICATION_PROVIDER_EP` 声明与产品 text/diff descriptor 注册；现有 LSP/PSI/断点/标签/多窗口测试保持 | 完成（UIF-4 基础） | UIF-4 | 根包 442 + 平台 403（5 ignored）+ 进程集成 3 + `keyide-ui` 61 = 909 passed；provider 选择/懒创建/多标签/分屏/状态往返/导航/取消与代际/通知/模型/事件/动作/高亮测试 |
 | UI-BND-08 | UIF-5 Settings 框架契约与目录会话基础落地 | 平台 `ui::settings` ConfigurableEP 全属性/Group/SearchableOption/SettingsEditor + 5 个 EP；`keyide-ui::settings` SettingsCatalog/Configurable trait/SchemaConfigurable/OptionsEditorContext/SettingsSession/SettingsDialog/NonModal/Factory/ShowSettingsUtil/SettingsEditorRegistry/ConfigurableWrapper；产品 `generic_catalog` 投影 IDEA 目录树 + 插件/EP 页并接入 `SettingsView` 装配；旧设置测试保持 | 完成（UIF-5 基础） | UIF-5 | 根包 443 + 平台 404（5 ignored）+ 进程集成 3 + `keyide-ui` 65 = 915 passed；EP 全属性/分组/搜索/会话 Apply 失败保留/取消重置/导航/侧栏/单实例/工厂覆盖/目录投影测试 |
 | UI-BND-09 | UIF-6 Notification / StatusBar / Welcome + 通用面板框架基础落地 | 平台 `ui::{notifications,status_bar,welcome}` 描述符/EP + `NotificationService` 描述符扩展；`keyide-ui::{notifications,status_bar,welcome,panels}` 通知中心/气泡/分组注册表、状态栏宿主/widget 管理/持久化、欢迎屏 provider/onboarding、通用面板描述符/注册表/状态模型；产品新 EP 声明、产品通知组/欢迎屏数据、状态栏消费通用宿主、通知面板消费 `NotificationCenter`、面板工厂表由通用面板描述符派生；IDEA 通知/状态栏/面板/欢迎屏数据与测试保持 | 完成（UIF-6 基础） | UIF-6 | 根包 445 + 平台 407（5 ignored）+ 进程集成 3 + `keyide-ui` 76 = 931 passed；通知组/显示类型/balloon/中心/静音/历史/过滤、状态栏工厂生命周期/可用性/编辑器类/显隐持久化、欢迎屏 provider 选择/非模态/onboarding/产品数据、通用面板描述符/注册表/过滤选择动作、产品 EP 集成测试 |
+| UI-BND-10 | UIF-7 阶段 1 品牌统一 + 产品包骨架 | 全仓品牌统一 IDEA/idea（主题 JSON/logo 资产迁产品包）；新建 `keyide-product-idea`/`keyide-product-minimal`（正式依赖仅 `keyide-ui`+`keyide-platform`）；`keyide-ui::kit` 统一 gpui-kit 公开 API 出口；产品数据委托产品包、主题常量消费产品包；边界测试新增产品包依赖/无直接 gpui-kit 检查 | 完成（UIF-7 阶段 1） | UIF-7 | 根包 445 + 平台 407（5 ignored）+ 进程集成 3 + `keyide-product-idea` 3 + `keyide-product-minimal` 1 + `keyide-ui` 77 = 936 passed；产品包独立测试/边界测试（7 项）/主题/产品/最小产品/EP 集成测试 |
 
 ## 4. 维护规则
 

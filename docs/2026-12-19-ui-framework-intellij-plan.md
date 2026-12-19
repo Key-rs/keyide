@@ -42,7 +42,7 @@
 
 **铁律 5（登记与评审）**：每个 gpui 兜底必须登记到“gpui 例外登记表”（见 §10.2）：位置、缺失能力/效果差异、为何 gpui-kit 不可行、所需最小 gpui API 面、是否有上游 gpui-kit 方案、影响范围、测试与验证、计划上游化/移除条件。新增例外需在切片评审中确认；禁止无登记的直接 `use gpui::`。
 
-**铁律 6（依赖与边界检查）**：`Cargo.toml` 中只有 `keyide-ui` 可以按需声明 `gpui` 依赖（如确需；版本跟随 gpui-kit 锁定）；`keyide-platform` 正式依赖不含 `gpui-kit`/`gpui`；`keyide-product-*`/根包不直接依赖 `gpui`。边界测试扫描 `use gpui::`/`gpui::` 路径，只允许 `gpui_ext/` 白名单文件；`use gpui_kit::` 在 `keyide-ui`/产品包允许（但产品/插件契约不泄漏 gpui-kit 类型到 `keyide-platform`）。现有基线（根 `Cargo.toml` 与 `keyide-ui` 均无 `gpui` 直接依赖）保持；任何新增直接 `gpui` 依赖都必须对应例外登记。
+**铁律 6（依赖与边界检查）**：`Cargo.toml` 中只有 `keyide-ui` 可以按需声明 `gpui` 依赖（如确需；版本跟随 gpui-kit 锁定）；`keyide-platform` 正式依赖不含 `gpui-kit`/`gpui`；`keyide-product-*` 正式依赖**只允许** `keyide-ui` + `keyide-platform`（不直接依赖 `gpui-kit`/`gpui`，产品包所需视图/组件/窗口/实体类型与工厂 trait 由 `keyide-ui` 对外暴露/重导出）；根包不直接依赖 `gpui`。边界测试扫描 `use gpui::`/`gpui::` 路径，只允许 `gpui_ext/` 白名单文件；`use gpui_kit::` 只允许出现在 `keyide-ui` 与根启动入口，产品包不得直接 `use gpui_kit::`（产品/插件契约不泄漏 gpui-kit 类型到 `keyide-platform`）。现有基线（根 `Cargo.toml` 与 `keyide-ui` 均无 `gpui` 直接依赖）保持；任何新增直接 `gpui` 依赖都必须对应例外登记。
 
 **铁律 7（测试）**：UI 测试优先 `#[gpui_kit::test]`/gpui-kit 测试后端；`gpui_ext` 的兜底实现必须有针对性的行为/视觉/边界测试，证明它与 gpui-kit 路径组合后满足目标效果，并尽量保持可替换性（上游支持后可删除）。
 
@@ -102,7 +102,7 @@ crates/keyide-product-minimal/（或根内 minimal 包）   # 第二产品验证
 src/（根包 keyide）                    # 最终只剩 main.rs + app bootstrap + 产品选择/组合根
 ```
 
-依赖方向：`keyide-product-* → keyide-ui → keyide-platform`；`keyide-platform` 正式依赖不含 `gpui-kit`/`gpui`；`keyide-ui` 不依赖根包/产品包；产品包不被框架反向依赖；`gpui` 直接依赖只允许 `keyide-ui` 且仅用于 `gpui_ext/` 例外（默认不新增，优先 gpui-kit/上游）。
+依赖方向：`keyide-product-* → keyide-ui → keyide-platform`；`keyide-platform` 正式依赖不含 `gpui-kit`/`gpui`；`keyide-product-*` 正式依赖只允许 `keyide-ui` + `keyide-platform`（不直接依赖 `gpui-kit`/`gpui`，所需视图/窗口/实体/工厂接口由 `keyide-ui` 暴露）；`keyide-ui` 不依赖根包/产品包；产品包不被框架反向依赖；`gpui` 直接依赖只允许 `keyide-ui` 且仅用于 `gpui_ext/` 例外（默认不新增，优先 gpui-kit/上游）。
 
 ---
 
@@ -560,7 +560,7 @@ src/（根包 keyide）                    # 最终只剩 main.rs + app bootstra
   - 保留 `main.rs`、`app.rs`（bootstrap/组合根：创建 `Application` + `GpuiRuntime`、安装平台服务、声明 EP、加载静态插件/运行时插件、选择产品包、构造 `WorkbenchConfig`、打开启动窗口）、`product.rs`（产品选择/描述符）；
   - 移除/退役 `workspace.rs` 通用 UI、`dock/`、`chrome/`、`action/`、`settings/`、`theme/` 的通用实现（过渡期兼容 re-export/适配器，最终删除）；产品专属模块归产品包/插件；
   - `ProductProfile` 扩展或由产品包提供 `WorkbenchConfig`；`minimal` 不依赖 IDEA 包。
-- 边界测试扩展：根包不得含通用 UI 实现（或按过渡白名单收敛）；`keyide-product-idea` 不被 `keyide-ui`/`keyide-platform` 依赖；`keyide-ui` 无产品资产/名称；`keyide-platform` 无 gpui-kit/gpui 类型；`gpui` 直接依赖/导入只允许 `keyide-ui::gpui_ext` 且已登记例外。
+- 边界测试扩展：根包不得含通用 UI 实现（或按过渡白名单收敛）；`keyide-product-idea`/`keyide-product-minimal` 正式依赖只允许 `keyide-ui` + `keyide-platform`（禁止直接 `gpui-kit`/`gpui` 依赖与 `use gpui_kit::`，产品包所需视图/接口由 `keyide-ui` 暴露）；`keyide-product-idea` 不被 `keyide-ui`/`keyide-platform` 依赖；`keyide-ui` 无产品资产/名称；`keyide-platform` 无 gpui-kit/gpui 类型；`gpui` 直接依赖/导入只允许 `keyide-ui::gpui_ext` 且已登记例外。
 
 **真实消费者**：IDEA 全量功能/外观/测试；`minimal` 产品（真实文件夹、编辑、命令面板、设置、通知、面板）；插件工具窗/设置/状态栏贡献。
 
@@ -870,6 +870,18 @@ pub struct WorkbenchConfig {
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 445 + 平台 407（5 ignored）+ 进程集成 3 + keyide-ui 76 = 931 passed（5 ignored，0 failed）**；现有通知/状态栏/面板/欢迎屏/最小产品/外观几何测试保持，`keyide-ui` 边界测试保持全绿。
 - 偏差：产品通知中心面板仍由产品 `src/dock/notifications.rs` 渲染（数据已走 `NotificationCenter`，通用通知中心视图/状态栏入口未物理替换）；状态栏仍由 `src/chrome/status_bar.rs` 以 gpui-kit `StatusBar` 渲染（通用 `StatusBar` 宿主输出快照，用户显隐持久化 trait 已提供但产品设置页开关尚未接线）；欢迎屏当前以数据/provider/onboarding 状态模型与 EP 注册落地，产品尚未有独立欢迎窗口/首次运行 UI 载体；通用面板（Run/Debug/Terminal/Problems/Structure/Notifications/Project Tree/Search）目前落地框架描述符/注册表/状态模型并由产品工厂表挂接，面板实现物理迁入 `keyide-ui` 与产品专属面板迁 `keyide-product-idea` 随 UIF-7 收口；`NotificationDisplayType::StickyBalloon` 在 gpui-kit toast 侧仍为普通通知（sticky 标记由模型保留）。
 - 下一步：UIF-7（IDEA 产品包 + 根包收口 + minimal）。
+
+#### 2026-12-19 UIF-7 阶段 1：品牌统一 + IDEA/minimal 产品包骨架（进行中）
+
+- 品牌统一（提交 `5d3a033`）：全仓产品字样/文案/主题名/资产由旧参考产品名统一为 IDEA/idea（产品 id `idea`、显示名 `IDEA`、主题 `IDEA Islands Dark/Light`、主题 JSON 重命名为 `idea-islands-*.json`、产品 logo 资产迁至产品包并移除旧 logo）；`git grep -i` 无旧字样。
+- 产品包骨架（提交 `4fbb3b8`、`caa9b26`）：
+  - 新建 `crates/keyide-product-idea`：`ID`/`DISPLAY_NAME`/`HOME_TITLE`/`LOGO_SVG`/`THEME_DARK_JSON`/`THEME_LIGHT_JSON`/`THEME_*_PATH`、`workbench_config()`（通用面板描述符 key + 产品专属面板 key）、`welcome_provider()`、`notification_groups()`；正式依赖仅 `keyide-ui` + `keyide-platform`。
+  - 新建 `crates/keyide-product-minimal`：独立品牌/logo/`workbench_config()`（editor/project/notifications）/`welcome_provider()`/`notification_groups()`，不依赖 IDEA 产品包；正式依赖仅 `keyide-ui` + `keyide-platform`。
+  - `keyide-ui` 暴露 `pub use gpui_kit as kit` 作为产品包唯一 gpui-kit 公开 API 出口（视图/窗口/实体/组件类型），产品包不得直接依赖 `gpui-kit`/`gpui` 或 `use gpui_kit::`。
+  - 根包 `src/product.rs` 委托产品包提供品牌/logo/工作台配置/欢迎屏/通知分组；`src/theme/loader.rs` 消费产品包主题常量；产品 logo 与内置主题 JSON 迁入产品包 `assets/`。
+  - 边界测试新增产品包依赖与源码边界检查（`keyide-ui` 边界测试 7 项）：产品包正式/开发依赖只允许 `keyide-ui`+`keyide-platform`、生产源码禁止 `gpui_kit`/`gpui`/`keyide::`；`keyide-ui`/`keyide-platform` 不得依赖产品包。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 445 + 平台 407（5 ignored）+ 进程集成 3 + keyide-product-idea 3 + keyide-product-minimal 1 + keyide-ui 77 = 936 passed（5 ignored，0 failed）**；产品包独立测试、边界测试、现有主题/产品/最小产品/EP 集成测试保持。
+- 仍待推进（UIF-7 后续阶段）：产品专属面板（Targets/Commit/Diff/LocalHistory/Database/Python/Rust 占位等）与产品面板工厂迁 `keyide-product-idea`；设置目录数据/专属页实现与动作菜单目录/处理器迁产品包；通用面板与 `workspace`/`chrome`/`dock`/`settings`/`theme` 通用宿主/渲染迁 `keyide-ui`（产品包通过 `keyide_ui::kit`/暴露接口实现视图，不直接依赖 gpui-kit）；根 `src/` 收敛为启动/组合根并补根包源码边界白名单；`minimal` 独立验证不依赖 IDEA 包。
 
 ### 10.2 gpui 例外登记表（模板）
 
