@@ -935,6 +935,16 @@ pub struct WorkbenchConfig {
 - 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 434 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 8 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**。
 - 仍待推进（阶段 3d）：插件 UI 面板迁移（Commit/Diff→Git 插件、Targets→CMake 插件、PR 占位→GitHub 插件、终端面板→keyide-ui）；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/loader/icons 迁产品包；根 `src/` 收口与 minimal 独立验证。
 
+#### 2026-12-19 UIF-7 阶段 3d：图标主题/图标表实现迁入 IDEA 产品包
+
+- 代码（提交 `955db3a`）：
+  - `src/theme/icons.rs` 迁入 `crates/keyide-product-idea/src/icons.rs`（`IconTheme`/`install`/`set_selection`/`sync_to_theme_mode`/`active_id`/`available`/`icon`），使用 `keyide_ui::kit::{App, Global}` 与 `keyide_ui::kit::component::ActiveTheme/ThemeMode`，不直接依赖 gpui-kit；
+  - `src/theme/icon_table.rs` 迁入 `crates/keyide-product-idea/src/icon_table.rs`（公开 `IconAsset`/`ICON_TABLE`，图标路径相对产品包 `../assets/icons/`）；
+  - 根 `src/theme/icons.rs` 保留薄 re-export + 2 项 gpui 图标主题测试适配；根 `src/theme/mod.rs` 的 `ui_icon_registry` 改用产品包 `icon_table::ICON_TABLE`；
+  - `tools/extract-light-icons.py` 输出路径更新为产品包 `src/icon_table.rs` 与 `../assets/icons/...`。
+- 验证：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿；`cargo test --workspace` 全绿：**根包 434 + 平台 407（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 8 + keyide-product-minimal 2 + keyide-ui 77 = 938 passed（5 ignored，0 failed）**。
+- 仍待推进（阶段 3e）：插件 UI 面板迁移（Commit/Diff→Git 插件、Targets→CMake 插件、PR 占位→GitHub 插件、终端面板→keyide-ui）；通用设置/菜单/动作/快捷键/默认布局迁 `keyide-ui`；`src/theme/*` 解析/schema/loader 迁产品包；根 `src/` 收口与 minimal 独立验证。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

@@ -209,6 +209,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **2026-12-19 进度：UIF-7 阶段 3c 已落地（提交 `a99fc2a`）**：新增 `keyide-product-idea::language_pack`（默认文件类型与语言/语法/LSP 描述数据），根 `src/language_pack.rs` 委托产品包数据并保留贡献装配/回滚逻辑。门禁全绿：根包 434 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 8、`keyide-product-minimal` 2、`keyide-ui` 77 = **938 passed**（5 ignored）；下一阶段：插件 UI 面板、通用设置/菜单/动作/布局、主题解析与根 `src/` 收口。
 
+**2026-12-19 进度：UIF-7 阶段 3d 已落地（提交 `955db3a`）**：图标主题实现与图标表迁入 `keyide-product-idea::{icons,icon_table}`（使用 `keyide_ui::kit` 类型，不直接依赖 gpui-kit；图标路径相对产品包 assets）；根 `src/theme/icons.rs` 薄 re-export + 2 项图标主题测试适配；`ui_icon_registry` 消费产品包 `ICON_TABLE`；`tools/extract-light-icons.py` 路径同步。门禁全绿：根包 434 passed、平台 407 passed + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 8、`keyide-product-minimal` 2、`keyide-ui` 77 = **938 passed**（5 ignored）；下一阶段：插件 UI 面板、通用设置/菜单/动作/布局、主题解析/loader 与根 `src/` 收口。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。
