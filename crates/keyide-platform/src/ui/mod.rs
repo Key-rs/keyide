@@ -25,5 +25,6 @@
 pub mod action;
 pub mod data;
 pub mod dialog;
+pub mod editor;
 pub mod theme;
 pub mod toolwindow;

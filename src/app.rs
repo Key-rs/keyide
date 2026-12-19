@@ -656,6 +656,33 @@ fn declare_core_extensions(application: &Application) {
     if let Err(error) = keyide_platform::ui::toolwindow::declare_extensions(application) {
         crate::debug_log::error(format!("工具窗口框架扩展点声明失败: {error}"));
     }
+    if let Err(error) = keyide_platform::ui::editor::declare_extensions(application) {
+        crate::debug_log::error(format!("编辑区框架扩展点声明失败: {error}"));
+    } else {
+        let core = PluginId("core");
+        for descriptor in [
+            keyide_platform::ui::editor::FileEditorProviderDescriptor::new(
+                "text",
+                "text",
+                keyide_platform::ui::editor::EditorKind::Text,
+            ),
+            keyide_platform::ui::editor::FileEditorProviderDescriptor::new(
+                "diff",
+                "diff",
+                keyide_platform::ui::editor::EditorKind::Diff,
+            )
+            .with_pattern("*.diff"),
+        ] {
+            if let Err(error) = application.extensions().register(
+                &keyide_platform::ui::editor::FILE_EDITOR_PROVIDER_EP,
+                core,
+                0,
+                descriptor,
+            ) {
+                crate::debug_log::error(format!("产品文件编辑器 provider 登记失败: {error}"));
+            }
+        }
+    }
     if let Err(error) = keyide_platform::i18n::declare_extensions(application) {
         crate::debug_log::error(format!("i18n 扩展点声明失败: {error}"));
     }

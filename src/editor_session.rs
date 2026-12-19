@@ -655,6 +655,46 @@ impl EditorSession {
         self.tabs.iter().any(EditorTab::is_dirty)
     }
 
+    /// UIF-4：把当前会话标签/活动项/最近导航投影为通用 `EditorAreaState`（供 keyide-ui 编辑区框架消费）。
+    pub fn editor_area_state(&self) -> keyide_ui::editor::EditorAreaState {
+        let tabs: Vec<keyide_platform::ui::editor::EditorTabState> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                keyide_platform::ui::editor::EditorTabState::new(
+                    format!("tab-{}", tab.id),
+                    tab.path.clone(),
+                    tab.name().to_owned(),
+                )
+                .modified(tab.is_dirty())
+                .active(self.active_index() == Some(index))
+            })
+            .collect();
+        let window_tabs: Vec<String> = tabs.iter().map(|tab| tab.id.clone()).collect();
+        let active_tab = self
+            .active_index()
+            .and_then(|index| self.tabs.get(index))
+            .map(|tab| format!("tab-{}", tab.id));
+        let navigation_index = self.recent_files.len().saturating_sub(1);
+        keyide_platform::ui::editor::EditorAreaState {
+            version: 1,
+            windows: vec![keyide_platform::ui::editor::EditorWindowState {
+                id: "main".to_string(),
+                tabs: window_tabs,
+                active_tab,
+            }],
+            tabs,
+            active_window: Some("main".to_string()),
+            navigation_history: self.recent_files.clone(),
+            navigation_index,
+        }
+    }
+
+    pub fn tabbed_container(&self) -> keyide_ui::editor::EditorTabbedContainer {
+        keyide_ui::editor::EditorTabbedContainer::from_state(&self.editor_area_state())
+    }
+
     /// 活动标签光标所在文件与 1 基行号（断点切换用）。
     pub fn active_cursor_location(&self, cx: &App) -> Option<(PathBuf, u32)> {
         let tab = self.active_tab()?;
@@ -2068,6 +2108,58 @@ mod tests {
         );
         cx.read(|cx| assert!(!session.read(cx).tabs()[0].is_dirty()));
 
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn editor_area_state_projects_tabs_into_generic_editor_container(cx: &mut TestAppContext) {
+        let root = temp_root("editor-area-state");
+        let first = root.join("first.txt");
+        let second = root.join("second.txt");
+        std::fs::write(&first, "first\n").expect("写第一个文件");
+        std::fs::write(&second, "second\n").expect("写第二个文件");
+        let app = Application::new(root.join("config"));
+        let project = app.open_folder(&root).expect("打开文件夹");
+        let vfs = project.vfs().clone();
+        let window = open_window(cx);
+        let session = cx.update(|cx| cx.new(EditorSession::new));
+        cx.update_window(window, |_, window, cx| {
+            session.update(cx, |session, cx| {
+                session
+                    .open_file(&first, &vfs, window, cx)
+                    .expect("打开第一个");
+                session
+                    .open_file(&second, &vfs, window, cx)
+                    .expect("打开第二个");
+            });
+        })
+        .expect("窗口更新");
+        cx.read(|cx| {
+            let session = session.read(cx);
+            let area = session.editor_area_state();
+            assert_eq!(area.tabs.len(), 2);
+            assert_eq!(area.tabs[1].title, "second.txt");
+            assert!(area.tabs[1].active);
+            assert!(!area.tabs[0].active);
+            assert_eq!(area.windows.len(), 1);
+            assert_eq!(area.windows[0].tabs.len(), 2);
+            assert_eq!(
+                area.active_tab().map(|tab| tab.title.as_str()),
+                Some("second.txt")
+            );
+            let mut container = session.tabbed_container();
+            assert_eq!(container.len(), 2);
+            assert_eq!(
+                container.active_tab().map(|tab| tab.title.as_str()),
+                Some("second.txt")
+            );
+            let first_id = container.tabs[0].id.clone();
+            assert!(container.select(&first_id));
+            assert_eq!(
+                container.active_tab().map(|tab| tab.title.as_str()),
+                Some("first.txt")
+            );
+        });
         std::fs::remove_dir_all(&root).ok();
     }
 

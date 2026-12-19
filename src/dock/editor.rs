@@ -211,17 +211,25 @@ impl Render for EditorPanel {
         let (tabs, active_editor) = match &self.session {
             Some(handle) => {
                 let session = handle.read(cx);
+                let container = session.tabbed_container();
                 let tabs: Vec<TabView> = session
                     .tabs()
                     .iter()
                     .enumerate()
-                    .map(|(index, tab)| TabView {
-                        index,
-                        name: SharedString::from(tab.name().to_owned()),
-                        dirty: tab.is_dirty(),
-                        file_type: crate::language::file_types(cx).file_type(tab.path()),
-                        active: session.active_index() == Some(index),
-                        editor: tab.editor().clone(),
+                    .map(|(index, tab)| {
+                        let state = container.tabs.get(index);
+                        TabView {
+                            index,
+                            name: SharedString::from(
+                                state
+                                    .map(|state| state.title.clone())
+                                    .unwrap_or_else(|| tab.name().to_owned()),
+                            ),
+                            dirty: state.map_or_else(|| tab.is_dirty(), |state| state.modified),
+                            file_type: crate::language::file_types(cx).file_type(tab.path()),
+                            active: state.is_some_and(|state| state.active),
+                            editor: tab.editor().clone(),
+                        }
                     })
                     .collect();
                 let active_editor = session.active_tab().map(|tab| tab.editor().clone());

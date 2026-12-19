@@ -39,6 +39,7 @@ pub mod context;
 pub mod data;
 pub mod design;
 pub mod dialogs;
+pub mod editor;
 pub mod gpui_ext;
 pub mod notifications;
 pub mod popups;
