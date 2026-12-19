@@ -4,9 +4,11 @@
 //! 产品专属面板（构建/提交/目标/差异等）与具体像素渲染继续由产品包提供。
 
 pub mod console;
+pub mod notifications;
 pub mod terminal;
 
 pub use console::ConsolePanel;
+pub use notifications::NotificationsPanel;
 pub use terminal::TerminalPanel;
 
 use std::any::{Any, TypeId};
