@@ -4,12 +4,14 @@
 //! 产品专属面板（构建/提交/目标/差异等）与具体像素渲染继续由产品包提供。
 
 pub mod console;
+pub mod debug;
 pub mod notifications;
 pub mod problems;
 pub mod structure;
 pub mod terminal;
 
 pub use console::ConsolePanel;
+pub use debug::DebugPanel;
 pub use notifications::NotificationsPanel;
 pub use problems::ProblemsPanel;
 pub use structure::StructurePanel;

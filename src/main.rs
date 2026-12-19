@@ -8,6 +8,7 @@ mod console_services;
 mod debug;
 mod debug_actions;
 mod debug_log;
+mod debug_panel_service;
 mod dialogs;
 mod diff;
 mod dock;

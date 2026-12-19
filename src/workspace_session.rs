@@ -54,6 +54,7 @@ pub fn install(cx: &mut App, session: WorkspaceSession) {
     crate::targets_service::install(cx, session.import.clone(), session.build.clone());
     crate::console_services::install(cx, session.run.clone(), session.build.clone());
     crate::editor_panel_services::install(cx, session.editor.clone());
+    crate::debug_panel_service::install(cx, session.debug.clone());
     cx.set_global(session);
 }
 
