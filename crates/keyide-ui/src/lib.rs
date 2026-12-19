@@ -54,6 +54,7 @@ pub mod popups;
 pub mod runtime;
 pub mod settings;
 pub mod status_bar;
+pub mod terminal;
 pub mod tool_windows;
 pub mod welcome;
 pub mod workbench;

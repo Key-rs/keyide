@@ -11,6 +11,34 @@ struct CurrentIdeTheme(Arc<IdeTheme>);
 
 impl Global for CurrentIdeTheme {}
 
+/// 当前字体快照（产品主题提供；缺省 monospace）。
+#[derive(Clone, Debug)]
+pub struct UiFonts {
+    pub mono: String,
+}
+
+impl Default for UiFonts {
+    fn default() -> Self {
+        Self {
+            mono: "monospace".to_string(),
+        }
+    }
+}
+
+struct CurrentUiFonts(UiFonts);
+
+impl Global for CurrentUiFonts {}
+
+pub fn install_current_fonts(cx: &mut App, fonts: UiFonts) {
+    cx.set_global(CurrentUiFonts(fonts));
+}
+
+pub fn current_mono_font(cx: &App) -> String {
+    cx.try_global::<CurrentUiFonts>()
+        .map(|state| state.0.mono.clone())
+        .unwrap_or_else(|| UiFonts::default().mono)
+}
+
 /// 安装当前产品主题令牌快照，供插件/通用面板读取（由产品主题层调用）。
 pub fn install_current_ide_theme(cx: &mut App, theme: Arc<IdeTheme>) {
     cx.set_global(CurrentIdeTheme(theme));

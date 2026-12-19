@@ -114,6 +114,12 @@ fn install_internal(
     let active = current.active.clone();
     cx.set_global(current);
     keyide_ui::design::install_current_ide_theme(cx, active);
+    keyide_ui::design::install_current_fonts(
+        cx,
+        keyide_ui::design::UiFonts {
+            mono: "JetBrains Mono".to_string(),
+        },
+    );
     failures
 }
 

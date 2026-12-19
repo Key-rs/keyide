@@ -3,6 +3,10 @@
 //!
 //! 产品专属面板（构建/提交/目标/差异等）与具体像素渲染继续由产品包提供。
 
+pub mod terminal;
+
+pub use terminal::TerminalPanel;
+
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};

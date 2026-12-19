@@ -191,7 +191,8 @@ pub fn notifications_factory(facts: PanelFacts) -> PanelFactory {
 /// 终端面板工厂（P6.4 行模式命令会话）。
 pub fn terminal_factory(facts: PanelFacts) -> PanelFactory {
     Arc::new(move |window, cx| {
-        panel_handle(cx.new(move |cx| terminal::TerminalPanel::new(facts, window, cx)))
+        let runtime = crate::workspace_session::terminal(cx);
+        panel_handle(cx.new(move |cx| terminal::TerminalPanel::new(facts, runtime, window, cx)))
     })
 }
 
