@@ -507,3 +507,9 @@ cargo test
 - 语言纯算法位置：`keyide_platform::language::{text,edits,router}`（UTF-16 位置换算/语法预算、`apply_text_edits`、`LanguageFeatureRouter` 与诊断合并）；根 `src/language/{mod,edits,router,highlighter}.rs` 仅薄 re-export 或产品语言适配，产品语言运行时/provider 仍不进入 `keyide-ui`/`keyide-platform`。
 - 编辑器通用层：`keyide_ui::editor::{highlighter,session,popups}` 与 `keyide_ui::panels::editor`。`EditorSession` 通过 `EditorHost` 取初始工程、语言服务启动、LSP/PSI provider 安装、语言激活、警告通知与结构化日志；运行时创建必须用 `EditorSession::new_with_project(&project, cx)` 或 `rebind_project`，不得读“当前工程”兼容镜像；`EditorPanel` 通过 `EditorPanelHost` 取会话、断点与文件图标，上下文菜单必须走通用 `actions::carrier::populate_native_menu`。
 - `keyide-ui` 不依赖 `lsp_types`/`anyhow`/`futures` 新库；gpui-kit 的位置类型经 `gpui_kit::component::input::Position` 使用。根 `src/editor_session.rs`、`src/dock/{editor,editor_popups,panels}.rs` 保持薄出口并登记在 `MIGRATED_THIN_ROOT_FILES`（`dock/panels.rs` 仅保留窗口上下文工厂注入薄适配，F-8 删除）。
+
+## 10. UI 地基迁移增量（F-8.1，2026-12-20）
+
+- 通用运行时入口位于 `keyide_ui::runtime::{index,task_status,run}`：`IndexRuntime` 只消费平台 `IndexService` 事件流/防抖 flush；`TaskStatusRuntime` 通过 `host_application` 取 `TaskService`；`RunRuntime` 只消费平台 `execution` 服务，告警经 `host_services`。
+- 根 `src/{index_runtime,task_status,run}.rs` 必须保持薄 re-export 并登记 `MIGRATED_THIN_ROOT_FILES`；根测试放独立 `tests.rs` 且不删除断言。F-8.2 继续迁移 `kernel/window_sessions/workspace_session/workspace_runtime` 时，禁止新增对 `current_runtime`/`current_handle` 的调用，窗口/布局/面板一律显式传 `HostWindowId`/`AnyWindowHandle`。
+- 阶段 B 可见 UI 对齐总账：`docs/2026-12-20-idea-community-ui-parity-ledger.md`；每项实现/验收/提交后必须同步更新该账状态与证据。

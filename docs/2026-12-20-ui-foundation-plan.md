@@ -418,3 +418,16 @@ F-0 审计基线
 - **F-7.4（`0e633ff`）**：`keyide_ui::editor::popups` 承接重命名/参数信息锚定浮层（主题令牌取 `current_settings`）；`keyide_ui::panels::editor` 承接 `EditorPanel`、`editor_contribution`/`editor_factory`/`install_factory_resolver`，新增 `EditorPanelHost`（会话、断点 `grouped` 数据与观察回调、文件图标字节/颜色）；上下文菜单走通用 `actions::carrier::populate_native_menu(CommandPlace::EditorPopup)`；根 `dock/{editor,editor_popups,panels}.rs` 变薄 re-export，测试保留根集成；`dock/panels.rs` 仅保留窗口上下文工厂注入薄适配，纳入薄出口门禁。
 - **验证**：全量门禁全绿；**根包 337 + 平台 419（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 63 + keyide-product-minimal 5 + keyide-ui 145 = 979 passed**（5 ignored，0 failed）。新增平台文本/编辑测试 2 项与编辑器诊断转换测试 1 项；既有编辑会话/补全/悬停/签名/重命名/断点/多窗口/PSI 回退/图标/几何测试保持。
 - **偏差/下片入口**：`src/language/{runtime,providers}.rs` 仍留根包作为产品语言运行时/LSP provider 适配（F-9 继续拆通用/语言包）；`src/host.rs` 与领域运行时（`kernel`/`file_tree`/`run`/`debug`/`test_runtime`/`project_import`/`extension_host_runtime` 等）仍留根包，下一棒 F-8。
+
+### 2026-12-20 F-8：领域运行时与会话服务迁移（进行中）
+
+- **F-8.1（`3de077d`）**：
+  - `keyide_ui::runtime::index`（`IndexRuntime`/`INDEX_SYNC_DEBOUNCE`）：订阅 `IndexService::event_stream`，失效事件按 120ms 防抖合并 `flush`，工程切换取消旧事件/防抖任务并重新订阅；`open_project` 无根时清空运行时。
+  - `keyide_ui::runtime::task_status`（`TaskStatusRuntime`）：消费 `TaskService::event_stream` 生成活动任务快照，取消入口经 `TaskService::cancel`；构造改用 `host::host_application(cx)`，不再直接引用根 `kernel`。
+  - `keyide_ui::runtime::run`（`RunRuntime`/`RunStatus`/`RUN_CONFIGURATIONS_KEY`）：工程运行配置加载/持久化/活动配置切换/真实进程启动与事件任务/停止与强杀/控制台/外部任务读写/测试结果摘要；测试辅助入口改为稳定公开方法（`stop_requested`/`set_stop_requested_for_test`/`test_begin_run`/`test_process_event`），日志经 `host_services` 输出；根 `src/run/tests.rs` 与 `test_runtime` 集成保持。
+  - 根 `src/{index_runtime,task_status,run}.rs` 变薄 re-export（纳入 `MIGRATED_THIN_ROOT_FILES`）；根测试拆到 `src/index_runtime/tests.rs`、`src/task_status/tests.rs`、`src/run/tests.rs` 并保留原断言。
+- **F-8 剩余（下一步唯一入口）**：
+  1. `kernel.rs`/`window_sessions.rs`/`workspace_session.rs`/`workspace_runtime.rs`：把当前窗口兼容镜像收敛为显式 `HostWindowId` 运行时注册表（`WindowHost`/服务），迁移到 `keyide_ui::runtime` 或平台；删除 `current_runtime`/`current_handle` 旧兼容路径（测试同步）。
+  2. 领域运行时：`file_tree`、`debug/*`、`test_runtime/*`、`build_runtime`、`project_import`、`notifications`、`extension_host_runtime`、`search_everywhere`、`diff`、`debug_log`、`dialogs`、`operations`；逐项用轻量 Host/provider 注入替换根 `kernel`/`language`/`product_conventions`/`settings_schema` 直接引用，产品数据/适配回产品包或插件。
+  3. 根 `src/` 顶层白名单进一步收紧，清理 `src/host.rs` 过渡实现为薄组合根适配；随后 F-9（语言包分层）与 F-10（占位/根收口）。
+- **检查点（2026-12-20）**：F-8.1 已提交代码；文档同步后全量门禁重跑并提交；下一片从 `kernel/window_sessions/workspace_session/workspace_runtime` 显式窗口运行时迁移继续，不要重做 F-6/F-7。

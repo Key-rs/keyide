@@ -1,4 +1,3 @@
-
 use super::*;
 use gpui_kit::{AppContext as _, TestAppContext};
 use std::path::PathBuf;

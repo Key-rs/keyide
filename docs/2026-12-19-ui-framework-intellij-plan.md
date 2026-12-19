@@ -1130,6 +1130,11 @@ pub struct WorkbenchConfig {
 - 验证：全量门禁全绿；**根包 337 + 平台 419（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 145 = 979 passed**（5 ignored，0 failed）；提交 `48c9594`、`f1d71e0`、`38b27b3`、`0e633ff`。
 - 偏差/下片入口：`src/language/{runtime,providers}.rs` 仍留根包（F-9），领域运行时与组合根适配仍待 F-8。
 
+#### 2026-12-20 UI 地基 F-8.1：索引/任务状态/运行运行时迁移（进行中，`3de077d`）
+
+- `keyide_ui::runtime::{index,task_status,run}` 承接 `IndexRuntime`、`TaskStatusRuntime`、`RunRuntime`/`RunStatus`；根 `src/{index_runtime,task_status,run}.rs` 变薄并纳入薄出口门禁；`task_status` 改走 `host_application`，`run` 日志走 `host_services`。
+- 验证：索引/任务状态/运行集成测试保持；F-8 剩余 `kernel/window_sessions/workspace_session/workspace_runtime` 与领域运行时、F-9、F-10 及阶段 B 见总账；阶段 B 总账已落盘 `docs/2026-12-20-idea-community-ui-parity-ledger.md`（下一片唯一入口 `IDEA-THM-04` → `IDEA-SHELL-01`；阶段 A 侧下一棒 F-8.2 显式窗口运行时收敛）。
+
 ### 10.2 gpui 例外登记表（模板）
 
 > 每个 `keyide-ui::gpui_ext` 兜底/直接 gpui 使用都必须有一行；未登记不允许合入。默认值：无例外（优先 gpui-kit/上游）。

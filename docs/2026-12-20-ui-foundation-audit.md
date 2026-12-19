@@ -194,3 +194,11 @@
 - G7 编辑器/语言边界：`EditorSession` 泛化为 `keyide_ui::editor::session` + `EditorHost`；`EditorPanel`/`editor_popups` 迁 `keyide_ui::panels::editor`/`keyide_ui::editor::popups`；语言位置换算/编辑/路由器迁平台，高亮器与诊断转换迁 `keyide_ui::editor`。`src/language/{runtime,providers}.rs` 与语言包仍待 F-9。
 - 薄出口门禁新增：`dock/editor.rs`、`dock/editor_popups.rs`、`dock/panels.rs`、`editor_session.rs`；根 `editor_session` 目录为测试模块（白名单登记）。
 - 测试：根包 337 + 平台 419（5 ignored）+ 进程集成 3 + `keyide-plugin-cmake` 7 + `keyide-product-idea` 63 + `keyide-product-minimal` 5 + `keyide-ui` 145 = 979 passed（5 ignored）。
+
+---
+
+## 9. F-8 部分进度与阶段 B 总账（2026-12-20）
+
+- F-8.1 已完成（`3de077d`）：`index_runtime`/`task_status`/`run` 迁入 `keyide_ui::runtime::{index,task_status,run}`，根文件薄出口；`task_status` 改 `host_application`，`run` 告警改 `host_services`，运行测试辅助接口公开。薄出口门禁登记 `index_runtime.rs`/`task_status.rs`/`run.rs`，顶层白名单补测试目录 `index_runtime`/`task_status`。
+- F-8 剩余：`kernel`/`window_sessions`/`workspace_session`/`workspace_runtime`（显式窗口运行时收敛）与 `file_tree`/`debug`/`test_runtime`/`build_runtime`/`project_import`/`notifications`/`extension_host_runtime`/`search_everywhere`/`diff`/`debug_log`/`dialogs`/`operations` 等；`src/host.rs` 过渡适配仍保留。
+- 阶段 B 总账已建立：`docs/2026-12-20-idea-community-ui-parity-ledger.md`（P0/P1/P2 全量条目 + 213 静态设置节点逐页逐项 + 动态插件页）；阶段 B 尚未改生产 UI，下一片唯一入口 `IDEA-THM-04` → `IDEA-SHELL-01`（或按用户指示在阶段 A 收口后开始）。

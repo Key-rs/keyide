@@ -239,6 +239,8 @@ IDEA 外壳的布局真值、历史里程碑 M1–M5 与逐日进度保留在 §
 
 **F-7 已完成（2026-12-20，`48c9594`/`f1d71e0`/`38b27b3`/`0e633ff`）**：语言位置换算/预算/`apply_text_edits`/`LanguageFeatureRouter`（含 LSP 优先 + PSI 回退与诊断合并）迁入 `keyide_platform::language::{text,edits,router}`；`PlatformHighlighter` 与诊断转换迁入 `keyide_ui::editor::highlighter`；`EditorSession` 迁入 `keyide_ui::editor::session`（`EditorHost` 注入初始工程/语言服务启动与 provider 安装/语言激活/通知/结构化日志；`new_with_project` 显式绑定窗口工程，删除 `WorkspaceHandle` 字段与无用语言字段；会话恢复/重命名/补全/诊断/PSI 回退行为保持）；编辑器浮层迁 `keyide_ui::editor::popups`；`EditorPanel` 与编辑区面板工厂/描述符迁 `keyide_ui::panels::editor`（`EditorPanelHost` 注入会话/断点/文件图标，上下文菜单走通用 action carrier，缺失主题/宿主显式降级）；根 `src/editor_session.rs`、`src/dock/{editor,editor_popups,panels}.rs` 变薄 re-export，测试保留根集成并新增通用单测；测试 **根包 337 + 平台 419（5 ignored）+ 进程集成 3 + keyide-plugin-cmake 7 + keyide-product-idea 63 + keyide-product-minimal 5 + keyide-ui 145 = 979 passed**（5 ignored，0 failed）。
 
+**F-8 进行中（2026-12-20，`3de077d` F-8.1）**：`index_runtime`（IndexService 事件流/120ms 失效合并防抖/切换工程取消旧任务）、`task_status`（TaskService 事件流快照/取消入口；改用 `host_application`）、`run`（RunRuntime 配置加载/持久化/启动/停止/控制台/外部任务接口；改用 `host_services` 告警）迁入 `keyide_ui::runtime::{index,task_status,run}`；根 `src/{index_runtime,task_status,run}.rs` 变薄 re-export，测试保留根集成并纳入薄出口/顶层白名单门禁。下一棒：F-8.2 继续迁移 `kernel`/`window_sessions`/`workspace_session`/`workspace_runtime` 与剩余领域运行时（`file_tree`/`debug`/`test_runtime`/`build_runtime`/`project_import`/`notifications`/`extension_host_runtime`/`search_everywhere`/`diff`/`debug_log`/`dialogs` 等）；当前测试计数在 F-8 完工后统一复核。阶段 B 总账已落盘：`docs/2026-12-20-idea-community-ui-parity-ledger.md`。
+
 ### 1.5 与旧计划（IDEA 外壳）的关系
 
 - 2026-12-14～12-17 的 M1–M5（§2.5 之后的里程碑与 §5 进度）是**参考产品外壳的已完成底座**：停靠区/面板头/竖条/标题栏/主题令牌/动作层/命令面板/插件缝。它们不是废案，P1/P2 直接在这些资产上泛化，不重写外观。

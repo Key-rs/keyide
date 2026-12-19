@@ -1,4 +1,3 @@
-
 use gpui_kit::TestAppContext;
 use keyide_platform::tasks::{TaskError, TaskOutcome};
 use keyide_ui::runtime::TaskServiceGpuiExt as _;
