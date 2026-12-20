@@ -37,6 +37,45 @@ pub struct StatusBarTaskInfo {
     pub cancellable: bool,
 }
 
+/// 状态栏右侧编辑器位置/格式信息（来自活动标签真实文档与光标）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusBarEditorInfo {
+    pub line: u32,
+    pub column: u32,
+    pub line_ending: String,
+    pub encoding: String,
+    pub indent: String,
+}
+
+/// 状态栏构建态语义（IDLE 不显示；进行中/成功/失败/取消区分）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusBarBuildState {
+    Running,
+    Cancelling,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+impl StatusBarBuildState {
+    pub fn label(self) -> &'static str {
+        match self {
+            StatusBarBuildState::Running => "正在构建…",
+            StatusBarBuildState::Cancelling => "正在取消构建…",
+            StatusBarBuildState::Succeeded => "构建成功",
+            StatusBarBuildState::Failed => "构建失败",
+            StatusBarBuildState::Cancelled => "构建已取消",
+        }
+    }
+}
+
+/// 状态栏构建态视图数据。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusBarBuildInfo {
+    pub state: StatusBarBuildState,
+    pub label: String,
+}
+
 /// 状态栏宿主数据注入（按显式窗口隔离）。
 pub trait StatusBarHost: 'static {
     fn application(&self, cx: &App, window: HostWindowId) -> Option<Application>;
@@ -49,6 +88,14 @@ pub trait StatusBarHost: 'static {
         window: HostWindowId,
         task_id: keyide_platform::tasks::TaskId,
     );
+    /// 活动编辑器的行:列/换行/编码/缩进信息；无打开文件时返回 `None`（不画空项）。
+    fn editor_info(&self, _cx: &App, _window: HostWindowId) -> Option<StatusBarEditorInfo> {
+        None
+    }
+    /// 当前构建态；空闲或未接入构建服务时返回 `None`（不显示构建项）。
+    fn build_info(&self, _cx: &App, _window: HostWindowId) -> Option<StatusBarBuildInfo> {
+        None
+    }
 }
 
 struct StatusBarHostState(Option<Rc<dyn StatusBarHost>>);
@@ -255,29 +302,94 @@ fn right_item(
     fg: Hsla,
 ) -> AnyElement {
     let content = current_status_bar_content(cx);
-    let mut product_items: Vec<AnyElement> = content
+    let product_items: Vec<AnyElement> = content
         .product_items
         .iter()
         .map(|item| product_item(cx, fg, item))
         .collect();
     let tasks = task_area(cx, host, window, fg);
-    match (tasks, product_items.len()) {
-        (None, 0) => div().into_any_element(),
-        (None, 1) => product_items.remove(0),
-        (Some(tasks), 0) => tasks,
-        (Some(tasks), _) => div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(tasks)
-            .children(product_items)
-            .into_any_element(),
-        (None, _) => div()
-            .flex()
-            .items_center()
-            .children(product_items)
-            .into_any_element(),
+    let build = build_item(cx, host, window, fg);
+    let editor_info = editor_info_items(cx, host, window, fg);
+    let mut children: Vec<AnyElement> = Vec::new();
+    if let Some(tasks) = tasks {
+        children.push(tasks);
     }
+    if let Some(build) = build {
+        children.push(build);
+    }
+    children.extend(editor_info);
+    children.extend(product_items);
+    if children.is_empty() {
+        return div().into_any_element();
+    }
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .children(children)
+        .into_any_element()
+}
+
+fn build_item(
+    cx: &App,
+    host: Option<&dyn StatusBarHost>,
+    window: HostWindowId,
+    fg: Hsla,
+) -> Option<AnyElement> {
+    let info = host?.build_info(cx, window)?;
+    Some(
+        div()
+            .id("status-bar-build")
+            .aria_label(info.label.clone())
+            .test_support()
+            .h_full()
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .text_size(px(12.))
+            .text_color(fg)
+            .whitespace_nowrap()
+            .child(info.label)
+            .into_any_element(),
+    )
+}
+
+fn editor_info_items(
+    cx: &App,
+    host: Option<&dyn StatusBarHost>,
+    window: HostWindowId,
+    fg: Hsla,
+) -> Vec<AnyElement> {
+    let Some(info) = host.and_then(|host| host.editor_info(cx, window)) else {
+        return Vec::new();
+    };
+    let entries = [
+        (
+            "status-bar-position",
+            format!("{}:{}", info.line, info.column),
+        ),
+        ("status-bar-line-ending", info.line_ending),
+        ("status-bar-encoding", info.encoding),
+        ("status-bar-indent", info.indent),
+    ];
+    entries
+        .into_iter()
+        .map(|(id, label)| {
+            div()
+                .id(id)
+                .aria_label(label.clone())
+                .test_support()
+                .h_full()
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .text_size(px(12.))
+                .text_color(fg)
+                .whitespace_nowrap()
+                .child(label)
+                .into_any_element()
+        })
+        .collect()
 }
 
 fn product_item(cx: &App, fg: Hsla, item: &StatusBarProductItem) -> AnyElement {
@@ -374,4 +486,28 @@ fn task_area(
         row = row.child(cancel);
     }
     Some(row.into_any_element())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_state_labels_are_distinct_and_non_empty() {
+        let labels: Vec<_> = [
+            StatusBarBuildState::Running,
+            StatusBarBuildState::Cancelling,
+            StatusBarBuildState::Succeeded,
+            StatusBarBuildState::Failed,
+            StatusBarBuildState::Cancelled,
+        ]
+        .into_iter()
+        .map(StatusBarBuildState::label)
+        .collect();
+        assert!(labels.iter().all(|label| !label.is_empty()));
+        let mut unique = labels.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), labels.len());
+    }
 }

@@ -114,3 +114,114 @@ fn the_status_bar_fills_both_slots_at_the_measured_height(cx: &mut TestAppContex
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn status_bar_shows_editor_position_line_ending_encoding_and_indent(cx: &mut TestAppContext) {
+    let base =
+        std::env::temp_dir().join(format!("keyide-status-bar-editor-{}", std::process::id()));
+    let root = base.join("project");
+    let config = base.join("config");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&root).expect("建工程目录");
+    let file = root.join("demo.txt");
+    std::fs::write(&file, "    fn main() {}\r\nnext\r\n").expect("写测试文件");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装配工程");
+    });
+    cx.run_until_parked();
+    let handle: gpui_kit::AnyWindowHandle = cx
+        .open_window(size(px(900.), px(300.)), |window, cx| {
+            let view = cx.new(|_| Harness);
+            gpui_kit::base::Root::new(view, window, cx)
+        })
+        .into();
+    cx.update_window(handle, |_, window, cx| {
+        let editor = crate::workspace_session::editor(cx).expect("编辑器会话");
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .vfs()
+            .clone();
+        editor.update(cx, |session, cx| {
+            session
+                .open_file(&file, &vfs, window, cx)
+                .expect("打开文件")
+        });
+        window.render_frame(cx);
+        assert_eq!(window.find("status-bar-position").label(), Some("1:1"));
+        assert_eq!(window.find("status-bar-line-ending").label(), Some("CRLF"));
+        assert_eq!(window.find("status-bar-encoding").label(), Some("UTF-8"));
+        assert_eq!(window.find("status-bar-indent").label(), Some("4 个空格"));
+        assert!(window.try_find("status-bar-build").is_none());
+        // 编辑器信息在右侧产品项之前；右端产品项仍贴状态栏右内距。
+        let position = window.find("status-bar-position").bounds();
+        let cargo = window.find("status-bar-cargo-check").bounds();
+        assert!(
+            position.right() <= cargo.origin.x,
+            "编辑器信息应在产品项左侧"
+        );
+        assert!(
+            (f32::from(cargo.origin.x + cargo.size.width) - (900. - 8.)).abs() <= 1.,
+            "右端产品项仍贴状态栏右内距"
+        );
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[gpui_kit::test]
+fn status_bar_renders_build_state_item_when_build_is_active(cx: &mut TestAppContext) {
+    use keyide_platform::application::Application;
+    use keyide_platform::ui::host::HostWindowId;
+    use keyide_ui::chrome::status_bar::{
+        StatusBarBuildInfo, StatusBarBuildState, StatusBarHost, StatusBarLeftContent,
+        StatusBarTaskInfo, install_status_bar_host,
+    };
+
+    struct BuildHost;
+    impl StatusBarHost for BuildHost {
+        fn application(&self, _: &gpui_kit::App, _: HostWindowId) -> Option<Application> {
+            None
+        }
+        fn project(
+            &self,
+            _: &gpui_kit::App,
+            _: HostWindowId,
+        ) -> Option<keyide_platform::application::Project> {
+            None
+        }
+        fn left_content(&self, _: &gpui_kit::App, _: HostWindowId) -> StatusBarLeftContent {
+            StatusBarLeftContent::default()
+        }
+        fn active_tasks(&self, _: &gpui_kit::App, _: HostWindowId) -> Vec<StatusBarTaskInfo> {
+            Vec::new()
+        }
+        fn cancel_task(
+            &self,
+            _: &mut gpui_kit::App,
+            _: HostWindowId,
+            _: keyide_platform::tasks::TaskId,
+        ) {
+        }
+        fn build_info(&self, _: &gpui_kit::App, _: HostWindowId) -> Option<StatusBarBuildInfo> {
+            Some(StatusBarBuildInfo {
+                state: StatusBarBuildState::Failed,
+                label: StatusBarBuildState::Failed.label().to_string(),
+            })
+        }
+    }
+
+    cx.update(crate::app::init);
+    cx.update(|cx| install_status_bar_host(cx, std::rc::Rc::new(BuildHost)));
+    let handle: gpui_kit::AnyWindowHandle = cx
+        .open_window(size(px(900.), px(300.)), |window, cx| {
+            let view = cx.new(|_| Harness);
+            gpui_kit::base::Root::new(view, window, cx)
+        })
+        .into();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("status-bar-build").is_some());
+        assert_eq!(window.find("status-bar-build").label(), Some("构建失败"));
+    })
+    .unwrap();
+}

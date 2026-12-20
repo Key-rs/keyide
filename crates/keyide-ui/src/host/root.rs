@@ -3,7 +3,10 @@
 
 use std::rc::Rc;
 
-use crate::chrome::status_bar::{StatusBarHost, StatusBarLeftContent, StatusBarTaskInfo};
+use crate::chrome::status_bar::{
+    StatusBarBuildInfo, StatusBarBuildState, StatusBarEditorInfo, StatusBarHost,
+    StatusBarLeftContent, StatusBarTaskInfo,
+};
 use crate::context::UiContext;
 use crate::host::{ActionHost, SettingsHost, UiHost, WindowHost};
 use crate::panels::PanelName;
@@ -291,6 +294,73 @@ impl StatusBarHost for RootStatusBarHost {
                 .service()
                 .cancel(task_id);
         }
+    }
+
+    fn editor_info(
+        &self,
+        cx: &App,
+        window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<StatusBarEditorInfo> {
+        let runtime = Self::runtime(cx, window)?;
+        let editor = runtime.read(cx).session.editor.clone();
+        let editor = editor.read(cx);
+        let tab = editor.active_tab()?;
+        let text = tab.text();
+        let cursor = tab.editor().read(cx).cursor().min(text.len());
+        let position = keyide_platform::language::byte_offset_to_line_column(&text, cursor);
+        let line_index = usize::try_from(position.line).unwrap_or(usize::MAX);
+        let line_text = text.split('\n').nth(line_index).unwrap_or("");
+        let leading = line_text
+            .chars()
+            .take_while(|ch| *ch == ' ' || *ch == '\t')
+            .collect::<String>();
+        let indent = if leading.starts_with('\t') {
+            "Tab".to_string()
+        } else if !leading.is_empty() {
+            format!("{} 个空格", leading.len())
+        } else {
+            "4 个空格".to_string()
+        };
+        let document = tab.document();
+        let line_ending = match document.line_ending() {
+            keyide_platform::document::LineEnding::CrLf => "CRLF",
+            keyide_platform::document::LineEnding::Cr => "CR",
+            keyide_platform::document::LineEnding::Lf => "LF",
+        };
+        let encoding = match document.encoding() {
+            keyide_platform::document::TextEncoding::Utf8Bom => "UTF-8 with BOM",
+            keyide_platform::document::TextEncoding::Utf8 => "UTF-8",
+        };
+        Some(StatusBarEditorInfo {
+            line: position.line.saturating_add(1),
+            column: position.character.saturating_add(1),
+            line_ending: line_ending.to_string(),
+            encoding: encoding.to_string(),
+            indent,
+        })
+    }
+
+    fn build_info(
+        &self,
+        cx: &App,
+        window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<StatusBarBuildInfo> {
+        use keyide_platform::external_system::BuildStatus;
+        let runtime = Self::runtime(cx, window)?;
+        let build = runtime.read(cx).session.build.clone();
+        let status = build.read(cx).status();
+        let state = match status {
+            BuildStatus::Idle => return None,
+            BuildStatus::Running => StatusBarBuildState::Running,
+            BuildStatus::Cancelling => StatusBarBuildState::Cancelling,
+            BuildStatus::Succeeded => StatusBarBuildState::Succeeded,
+            BuildStatus::Failed => StatusBarBuildState::Failed,
+            BuildStatus::Cancelled => StatusBarBuildState::Cancelled,
+        };
+        Some(StatusBarBuildInfo {
+            state,
+            label: state.label().to_string(),
+        })
     }
 }
 
