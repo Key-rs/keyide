@@ -261,7 +261,58 @@ mod tests {
             ids.iter().any(|id| id == "language.default-xml-schemas"),
             "实机 HTTP 搜索树可见的 Default XML Schemas 页应登记"
         );
+        // R3-02 补齐 Community 捆绑的 Java/Kotlin/Groovy/Maven/Gradle/HTML/XML/JSON/YAML/TOML、
+        // Editor General 与 Editor Code 子页及项目作用域标记。
+        for expected in [
+            "language.java",
+            "language.java.jvm-logging",
+            "language.kotlin",
+            "language.kotlin.scripting",
+            "language.groovy",
+            "language.html",
+            "language.xml",
+            "language.xml.catalog",
+            "language.json",
+            "language.yaml",
+            "language.toml",
+            "build.maven",
+            "build.maven.importing",
+            "build.maven.test-running",
+            "build.gradle",
+            "build.gradle.xdl",
+            "build.compiler",
+            "build.compiler.annotation-processors",
+            "build.compiler.kotlin",
+            "build.remote-jar-repositories",
+            "editor.general.tabs",
+            "editor.general.tabs.appearance",
+            "editor.code.smart-keys",
+            "editor.code.soft-wraps",
+            "editor.code.folding",
+        ] {
+            assert!(
+                ids.iter().any(|id| id == expected),
+                "缺少 Community 页面 {expected}"
+            );
+        }
+        let scoped = |id: &str| {
+            fn find<'a>(nodes: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
+                for node in nodes {
+                    if node.id == id {
+                        return Some(node);
+                    }
+                    if let Some(found) = find(&node.children, id) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            find(&tree, id).is_some_and(|node| node.project_scoped)
+        };
+        assert!(scoped("run") && scoped("debug") && scoped("test"));
+        assert!(scoped("vcs.git") && scoped("language.kotlin"));
+        assert!(!scoped("look-feel") && !scoped("vcs.log"));
         let (total, leaves, groups) = count(&tree);
-        assert_eq!((total, leaves, groups), (106, 93, 13));
+        assert_eq!((total, leaves, groups), (144, 124, 20));
     }
 }

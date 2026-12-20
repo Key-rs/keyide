@@ -52,6 +52,9 @@ mod tests_apply;
 mod appearance_tests;
 
 #[cfg(test)]
+mod r3_05_tests;
+
+#[cfg(test)]
 mod keymap_tests;
 
 #[cfg(test)]
@@ -64,8 +67,8 @@ mod ep_bridge_tests {
         assert!(catalog.roots().len() >= 10, "IDEA 顶层分组应进入通用目录");
         assert_eq!(
             catalog.page_count(),
-            93,
-            "IDEA Community 2026.3 裁剪后目录投影为 93 个设置页（85 通用 + 8 已接通）"
+            124,
+            "IDEA Community 2026.3 裁剪并补齐捆绑语言/构建页面后投影为 124 个设置页"
         );
         assert!(catalog.page("keymap").is_some());
         assert!(catalog.find("keymap").is_some());

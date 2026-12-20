@@ -25,7 +25,28 @@ pub fn language() -> TreeNode {
                 DESC_LANGUAGE_SERVERS,
                 NodeKind::LanguageServers,
                 "language server lsp rust analyzer clangd 语言服务器 服务器 命令 参数 环境变量 健康 日志 重启",
-            ),
+            )
+            .project_scoped(),
+            group(
+                "language.java",
+                "Java",
+                "配置 Java 语言与 JVM 相关选项。",
+                vec![leaf("language.java.jvm-logging", "JVM 日志记录")],
+            )
+            .project_scoped(),
+            group(
+                "language.kotlin",
+                "Kotlin",
+                "配置 Kotlin 语言选项与脚本支持。",
+                vec![leaf("language.kotlin.scripting", "Kotlin 脚本")],
+            )
+            .project_scoped(),
+            leaf("language.groovy", "Groovy"),
+            leaf("language.html", "HTML"),
+            leaf("language.xml", "XML"),
+            leaf("language.json", "JSON"),
+            leaf("language.yaml", "YAML"),
+            leaf("language.toml", "TOML"),
             leaf("language.markdown", "Markdown"),
             leaf("language.mermaid", "Mermaid"),
             group(
@@ -36,6 +57,7 @@ pub fn language() -> TreeNode {
                     leaf("language.json-schema", "JSON 架构映射"),
                     leaf("language.json-schema.remote", "远程 JSON 架构"),
                     leaf("language.default-xml-schemas", "默认 XML 架构"),
+                    leaf("language.xml.catalog", "XML 目录"),
                 ],
             ),
         ],

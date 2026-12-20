@@ -221,6 +221,23 @@ impl SettingsView {
                     .overflow_hidden()
                     .child(node.title.clone()),
             )
+            .when(node.project_scoped, |this| {
+                this.child(
+                    div()
+                        .id(SharedString::from(format!("settings-scope-{}", node.id)))
+                        .aria_label("工程级设置")
+                        .test_support()
+                        .size(px(12.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(2.))
+                        .border_1()
+                        .border_color(s.icon)
+                        .child(div().size(px(4.)).rounded(px(1.)).bg(s.icon)),
+                )
+            })
             .when(dirty || error, |this| {
                 this.child(
                     div()

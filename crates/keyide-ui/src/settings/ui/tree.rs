@@ -29,6 +29,8 @@ pub struct TreeNode {
     pub kind: NodeKind,
     pub plugin: Option<String>,
     pub children: Vec<TreeNode>,
+    /// 工程级作用域页面标记（设置树行右显示项目范围图标）。
+    pub project_scoped: bool,
 }
 
 impl TreeNode {
@@ -41,6 +43,7 @@ impl TreeNode {
             kind: NodeKind::Group,
             plugin: None,
             children,
+            project_scoped: false,
         }
     }
 
@@ -75,7 +78,13 @@ impl TreeNode {
             kind,
             plugin: None,
             children: Vec::new(),
+            project_scoped: false,
         }
+    }
+
+    pub fn project_scoped(mut self) -> Self {
+        self.project_scoped = true;
+        self
     }
 
     pub fn with_keywords(mut self, keywords: &str) -> Self {

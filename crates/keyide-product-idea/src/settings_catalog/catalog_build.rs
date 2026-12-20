@@ -28,21 +28,58 @@ pub fn build() -> TreeNode {
                 DESC_RUN,
                 NodeKind::Run,
                 "run 运行 配置 程序 python 执行",
-            ),
+            )
+            .project_scoped(),
             live(
                 "debug",
                 "调试适配器",
                 DESC_DEBUG,
                 NodeKind::Debug,
                 "debug 调试 调试器 dap gdb lldb 适配器",
-            ),
+            )
+            .project_scoped(),
             live(
                 "test",
                 "测试命令",
                 DESC_TEST,
                 NodeKind::Test,
                 "test 测试 unittest 命令",
-            ),
+            )
+            .project_scoped(),
+            group(
+                "build.maven",
+                "Maven",
+                "配置 Maven 项目导入、忽略文件、运行程序与测试运行。",
+                vec![
+                    leaf("build.maven.importing", "导入"),
+                    leaf("build.maven.ignored-files", "已忽略的文件"),
+                    leaf("build.maven.runner", "运行程序"),
+                    leaf("build.maven.test-running", "运行测试"),
+                ],
+            )
+            .project_scoped(),
+            group(
+                "build.gradle",
+                "Gradle",
+                "配置 Gradle 构建工具与 XDL 支持。",
+                vec![leaf("build.gradle.xdl", "XDL")],
+            )
+            .project_scoped(),
+            group(
+                "build.compiler",
+                "编译器",
+                "配置 Java/Kotlin 编译器、注解处理器、验证与 RMI 编译。",
+                vec![
+                    leaf("build.compiler.java", "Java 编译器"),
+                    leaf("build.compiler.excludes", "排除"),
+                    leaf("build.compiler.annotation-processors", "注解处理器"),
+                    leaf("build.compiler.validation", "验证"),
+                    leaf("build.compiler.rmi", "RMI 编译器"),
+                    leaf("build.compiler.kotlin", "Kotlin 编译器"),
+                ],
+            )
+            .project_scoped(),
+            leaf("build.remote-jar-repositories", "远程 Jar 仓库").project_scoped(),
             group(
                 "build.debugger",
                 "调试器",

@@ -382,8 +382,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     });
     assert_eq!(
         generic_ids.len(),
-        85,
-        "IDEA Community 2026.3 裁剪后 85 个目录叶页都应有真实通用控件页"
+        116,
+        "IDEA Community 2026.3 裁剪并补齐捆绑语言/构建页后 116 个目录叶页都应有真实通用控件页"
     );
     for (id, sections, options) in &generic_stats {
         assert!(*sections >= 1, "{id} 至少一个设置分组");
@@ -394,8 +394,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
         option_total += keys.len();
     }
     assert_eq!(
-        option_total, 256,
-        "IDEA Community 2026.3 裁剪后 85 个通用叶页共 256 个持久化选项"
+        option_total, 355,
+        "IDEA Community 2026.3 裁剪并补齐页面后 116 个通用叶页共 355 个持久化选项"
     );
 
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
@@ -412,8 +412,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     collect(&tree, &mut leaves);
     assert_eq!(
         leaves.len(),
-        85,
-        "IDEA Community 2026.3 裁剪后目录 85 个 Placeholder 叶页（实际 {}）",
+        116,
+        "IDEA Community 2026.3 目录 116 个 Placeholder 叶页（实际 {}）",
         leaves.len()
     );
     assert_eq!(
