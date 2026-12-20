@@ -404,3 +404,30 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 测试：`updates_page_controls_defaults_apply_persist_and_reset`（14 控件/默认值/开关/检查更新/链接/Apply 落盘/放弃/重开）、`updates_page_matches_measured_layout_geometry`（页宽 596 与 9 处相对坐标：6 复选行、按钮、分隔线、推荐图标）；移除旧的通用 fixture 测试，通用页更新为 113 页/339 选项 + 3 个专用占位页（可访问性/菜单与工具栏/更新）。
 - 未接线：频道选择（EAP 锁定态）、忽略更新管理（`ignoredBuildNumbers`）、JDK 自动清理执行仅持久化/提示，未驱动真实更新网络策略与 JDK 清理。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1196 passed / 5 ignored / 0 failed**（根 454）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 19. 设置页逐页像素对齐 #5：`system-settings.privacy` 数据共享（2026-12-21，提交 `301a692`）
+
+### 19.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/system-settings.privacy.png`（884×692，Islands Dark，English UI，侧栏分隔线 x255）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/system-settings.privacy/{after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-cfg` + 临时工程，884×692，zh-CN）。
+- 源码真值：`ConsentConfigurable.java` / `ConsentSettingsBody.kt` / `ConsentSettingsUi.java` / `UsageStatisticsConsentUi.kt` / `AiDataCollectionConsentUi.kt`（`_ref/intellij-community`）；同意项名称/正文取自本机 IDEA OSS `lib/intellij.platform.resources.jar!/consents.json`（`ai.data.collection.and.use.policy`、`eap`、`rsch.send.usage.stat`，无官方 localization-zh 翻译）；说明/分组标题与 AI 额外提示取自 `IdeBundle.properties` 中文资源。
+
+### 19.2 逐项坐标（IDEA 参考 vs keyide 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide `301a692` 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面宽度 | 内容区 x272..867（宽 596） | 页宽 596、原点 (272,85) | 0 |
+| 顶部说明 | 2 行 x272，行盒 y91/106（字形 y94..104、y109..119），链接 here #71A1FE + ↗ | 2 行槽位高 30（相对 0,6,596,30），中文说明 + 蓝色可点击“此处 ↗”；点击显示 `product_data_collection` URL | 槽位 0；行内 `here` 与中文宽度差 |
+| 分组标题 | 文本 y158..170 x272..514；分隔线 y164 x521..867 #33353B | 标题块相对 (0,69,596,21)，文本 y158..169；分隔线 y164 右至 x867（中文标题较短使线起点 x484） | 竖线 y 0；线起点随中文标题宽度 |
+| AI 详细数据收集 | 复选框 (296,184) 16×16 未选；标签 x320（13px 宽 259） | 复选框相对 (24,99,16,16) 即绝对 (296,184)；标签 x320 宽 255（Segoe UI 13px） | 盒 0；标签字宽 4px |
+| AI 注释 3 段 | x320 宽 420：段1 4 行 y210/225/242/257（含链接行 +2px 行盒）、段2 2 行 y285/301、段3 4 行 y328/343/358/373；段间距 13 | 段1 4 行 y210/225/242/257（`collect`、`non-anonymous information ↗` 两段可点击策略链接），段2 固定 30px 槽 y285，段3 固定 60px 槽 y328/343/358/373；段间距 13 | 行位 0；中文/英文墨迹 1px |
+| EAP 反馈 | 复选框 (296,399) 未选；标签 x320；注释 3 行 y425/440/457（Privacy Policy ↗ 链接行 +2px） | 复选框相对 (24,314,16,16) 即 (296,399)；标签齐全；注释 3 行 y425/440/457，`Privacy Policy ↗` 可点击显示 company/privacy URL | 0 |
+| EAP 匿名统计 | 复选框 (296,483) 16×16 已勾选 #3574F0；标签 x320；注释段1 3 行 y509/524/539、段2 2 行 y567/582（here ↗） | 复选框相对 (24,398,16,16) 即 (296,483) 已勾选；段1 3 行 y509/524/539、段2 y567/582（`here ↗` 链接） | 0 |
+| 颜色/字体 | 背景 #191A1C；次要文字 #73767C；链接 #71A1FE；复选已选 #3574F0/未选 #2B2D30 边 #5A5D63；正文 Segoe UI（13px 标签/12px 注释） | 同令牌同色；consents.json 英文正文用 Segoe UI（13/12px）匹配参考字宽，IdeBundle 中文说明沿用 YaHei | 英文标签/注释字宽差 ≤13px；颜色 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | after vs ref：48672/339160 = 14.35%（sidebar 17.87%、header 15.09%、footer 2.63%）；亮度差 11.78%。差值来自 24 行正文的逐字形栅格（IDEA ClearType 子像素 AA 彩色边缘 vs keyide 灰度 AA；单行包围盒内约 38–42% 像素为 AA 差异）与中文说明/英文原文差异；控件/段落/行位坐标 0 偏移 | 记录 |
+
+### 19.3 选项/行为/测试
+- 真实控件与 3 个 `idea.settings.system-settings.privacy.*` raw key（App 作用域）：`ai_data_collection=false`、`eap_feedback=false`、`eap_usage_statistics=true`（参考 EAP 实拍已勾选）。
+- 行为：三复选切换与脏标记；4 个链接（顶部此处、AI collect/non-anonymous information、Privacy Policy、使用统计此处）点击显示真实 URL；Apply 事务写回 3 键并清脏；放弃恢复已保存值；重开读回。
+- 测试：`privacy_page_controls_defaults_links_apply_persist_and_reset`（12 控件/默认值/4 链接/切换/Apply/放弃/重开）、`privacy_page_matches_measured_layout_geometry`（页宽 596 + 5 处相对坐标：顶部说明、分组标题、3 个复选框）；移除旧通用 fixture 测试，通用页更新为 112 页/336 选项 + 4 个专用页（可访问性/菜单与工具栏/更新/数据共享）。
+- 未接线：同意项仅持久化，未接入 JetBrains 遥测/反馈订阅/崩溃上报运行时；链接仅弹消息展示 URL（未打开系统浏览器）。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1197 passed / 5 ignored / 0 failed**（根 455）；可见占位扫描 `TOTAL 5`（可见 0）。

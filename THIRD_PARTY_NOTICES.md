@@ -200,6 +200,13 @@ geometry/pixel tests remain the visual acceptance evidence.
   IntelliJ IDEA Community (OSS) 安装包 `lib/intellij.platform.icons.jar!/nodes/toolbox.svg`
   逐字节抽取（Apache-2.0，JetBrains），用于设置页推荐区 40×40 彩色图标。
 
+- 设置页「数据共享」专用页（`crates/keyide-product-idea/src/settings_pages/privacy_page.rs`）布局/行为参考
+  IntelliJ Community (Apache-2.0) `ConsentConfigurable.java`、`ConsentSettingsBody.kt`、
+  `ConsentSettingsUi.java`、`UsageStatisticsConsentUi.kt`、`AiDataCollectionConsentUi.kt`；
+  三项同意的名称与正文取自本机 IDEA Community (OSS) 安装包
+  `lib/intellij.platform.resources.jar!/consents.json`（Apache-2.0，JetBrains），中文说明/标题参考
+  `IdeBundle.properties` 与本机 localization-zh 资源。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（`docs/2026-12-21-ui-framework-hardening-plan.md`）参考 IntelliJ Community
