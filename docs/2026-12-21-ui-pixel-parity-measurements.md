@@ -431,3 +431,12 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 测试：`privacy_page_controls_defaults_links_apply_persist_and_reset`（12 控件/默认值/4 链接/切换/Apply/放弃/重开）、`privacy_page_matches_measured_layout_geometry`（页宽 596 + 5 处相对坐标：顶部说明、分组标题、3 个复选框）；移除旧通用 fixture 测试，通用页更新为 112 页/336 选项 + 4 个专用页（可访问性/菜单与工具栏/更新/数据共享）。
 - 未接线：同意项仅持久化，未接入 JetBrains 遥测/反馈订阅/崩溃上报运行时；链接仅弹消息展示 URL（未打开系统浏览器）。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1197 passed / 5 ignored / 0 failed**（根 455）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 20. 设置页逐页像素对齐 #6：`system-settings.date-format` 日期格式（2026-12-21，提交 `8725bee`）
+
+- 参考：`.scratch/idea-ref/settings/system-settings.date-format.png`（884×692，Islands Dark）；keyide 实拍/证据：`.scratch/ui-parity-rework/settings/system-settings.date-format/{after,compare}.png`、`diff.json`。
+- 源码真值：`DateTimeFormatConfigurable.kt`（覆盖/缩进组/16 列文本框/校验/预览/美化组）、`DateTimeFormatManager.java`（默认 override=false、use24Hour=true、pattern=`dd MMM yyyy`、pretty=true）、`DateFormatUtil.java`（示例日期 2100-12-31 23:59、`HH:mm`/`h:mm a`）、`IdeBundle.properties` 中文键。
+- 几何对照：覆盖复选框 (272,85) 16×16；日期文本框 (375,114) 176×28（禁用态背景 #191A1C、边 #33353B、文字 #4C4F56）；24 小时复选框 (296,154) 16×16 禁用已选（#393B40 底/#6F737A 勾）标签 x320 #4C4F56；预览 x296 y183 行高 15（`31 12月 2100 23:59`，禁用 #4C4F56）；美化复选框 (272,218) 16×16 #3574F0、标签 x296 #D1D3D9；说明 x296 y241 行高 15（“今天/昨天/10 分钟前”斜体）；键位与描述均通过几何断言（页宽 596）。
+- 行为：覆盖切换启用/禁用缩进组；日期模式输入框实时更新预览；校验非法模式字母/未闭合引号/含时间模式字母（引号内除外），错误实时显示并阻止 Apply 落盘；24 小时切换 12/24 小时预览（`11:59 下午`/`23:59`）；美化格式切换；`idea.settings.system-settings.date-format.{override_system_date_format,use_24_hour_time,date_format_pattern,pretty_formatting}` Apply/放弃/重开读回。测试：`date_format_page_controls_defaults_linkage_validation_apply_persist_and_reset`、`date_format_page_matches_measured_layout_geometry`。
+- 自动 diff（阈值 8）：content 8100/339160 = 2.39%（mean delta 1.43；sidebar 17.84%、header 14.95%、footer 2.63%）；剩余为中文标签/提示与英文参考文案及字体栅格差，控件/文本框/复选框/预览/说明位置 0 偏移。
+- 通用页更新为 111 页/332 选项 + 5 个专用占位页；门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1198 passed / 5 ignored / 0 failed**（根 456）；可见占位扫描 `TOTAL 5`（可见 0）。
