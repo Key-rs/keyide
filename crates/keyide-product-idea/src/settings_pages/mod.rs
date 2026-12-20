@@ -16,6 +16,7 @@ mod operations_page;
 mod plugin_page;
 mod plugins_page;
 mod spec;
+mod updates_page;
 
 pub use generic::GenericPagesDraft;
 
@@ -66,6 +67,7 @@ pub struct IdeaSettingsPages {
     leaf_pages: GenericPagesDraft,
     appearance_ui: appearance::AppearanceUiState,
     accessibility_ui: accessibility::AccessibilityUiState,
+    updates_ui: updates_page::UpdatesUiState,
     menus_ui: menus_toolbars::MenusToolbarsUiState,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -112,6 +114,8 @@ impl IdeaSettingsPages {
         );
         let accessibility_ui =
             IdeaSettingsPages::accessibility_init(init.application.as_ref(), settings.as_ref());
+        let updates_ui =
+            IdeaSettingsPages::updates_init(init.application.as_ref(), settings.as_ref());
         let menus_ui = IdeaSettingsPages::menus_toolbars_init(
             window,
             cx,
@@ -133,6 +137,7 @@ impl IdeaSettingsPages {
             leaf_pages,
             appearance_ui,
             accessibility_ui,
+            updates_ui,
             menus_ui,
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -252,6 +257,7 @@ impl IdeaSettingsPages {
             || self.leaf_pages.is_dirty(cx)
             || self.appearance_ui.is_dirty()
             || self.accessibility_ui.is_dirty()
+            || self.updates_ui.is_dirty()
             || self.menus_ui.is_dirty()
     }
 
@@ -263,6 +269,7 @@ impl IdeaSettingsPages {
             "language.servers" => self.language_servers.is_dirty(cx),
             "look-feel" => self.appearance_ui.is_dirty(),
             "accessibility" => self.accessibility_ui.is_dirty(),
+            "system-settings.updates" => self.updates_ui.is_dirty(),
             "menus-toolbars" => self.menus_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
@@ -307,6 +314,7 @@ impl IdeaSettingsPages {
         let leaf_updates = self.leaf_pages.build_updates(cx)?;
         let appearance_updates = self.appearance_ui.build_updates();
         let accessibility_updates = self.accessibility_ui.build_updates();
+        let updates_page_updates = self.updates_ui.build_updates();
         let menus_updates = self.menus_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
             let config = self
@@ -367,6 +375,7 @@ impl IdeaSettingsPages {
             || !leaf_updates.is_empty()
             || !appearance_updates.is_empty()
             || !accessibility_updates.is_empty()
+            || !updates_page_updates.is_empty()
             || !menus_updates.is_empty()
         {
             use keyide_ui::settings::schema;
@@ -406,6 +415,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &accessibility_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &updates_page_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &menus_updates {
@@ -491,6 +503,7 @@ impl IdeaSettingsPages {
         }
         self.appearance_ui.mark_saved();
         self.accessibility_ui.mark_saved();
+        self.updates_ui.mark_saved();
         self.menus_ui.mark_saved();
         Ok(())
     }
@@ -505,6 +518,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "accessibility" {
             self.accessibility_discard(cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "system-settings.updates" {
+            self.updates_discard(cx);
             cx.notify();
             return;
         }
@@ -654,6 +672,9 @@ impl IdeaSettingsPages {
             NodeKind::Plugin => Some(self.plugin_page(style, node, cx)),
             NodeKind::Placeholder if page_id == "accessibility" => {
                 Some(self.accessibility_page(style, cx))
+            }
+            NodeKind::Placeholder if page_id == "system-settings.updates" => {
+                Some(self.updates_page(style, cx))
             }
             NodeKind::Placeholder if page_id == "menus-toolbars" => {
                 Some(self.menus_toolbars_page(style, cx))

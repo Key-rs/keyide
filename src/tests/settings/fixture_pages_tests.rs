@@ -979,23 +979,6 @@ fn fixture_page_system_settings_trusted_hosts_defaults_match_spec(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn fixture_page_system_settings_updates_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("updates_settings_checkbox", "false"),
-        ("updates_settings_checkbox_for", "false"),
-        ("updates_plugins_settings_checkbox", "false"),
-        ("updates_plugins_autoupdate_settings_checkbox", "false"),
-        ("updates_settings_show_editor", "false"),
-    ];
-    run_fixture_page_case(
-        cx,
-        "system-settings.updates",
-        expected,
-        Some(("updates_settings_checkbox", false)),
-    );
-}
-
-#[gpui_kit::test]
 fn fixture_page_tools_actions_on_save_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("optimize_imports", "false"),

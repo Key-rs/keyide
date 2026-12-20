@@ -1967,42 +1967,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "system-settings.updates" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "updates_settings_checkbox",
-                    label: "检查 IDE 更新",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "updates_settings_checkbox_for",
-                    label: "为之检查 IDE 更新:",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "updates_plugins_settings_checkbox",
-                    label: "检查插件更新",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "updates_plugins_autoupdate_settings_checkbox",
-                    label: "自动更新插件",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "updates_settings_show_editor",
-                    label: "IDE 更新后在编辑器中显示新功能",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "tools.actions-on-save" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

@@ -67,6 +67,9 @@ mod menus_toolbars_tests;
 mod keymap_tests;
 
 #[cfg(test)]
+mod updates_tests;
+
+#[cfg(test)]
 mod ep_bridge_tests {
     use super::*;
 
