@@ -1754,40 +1754,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "system-settings.date-format" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "date_format_override_system_date_and_time_format",
-                    label: "重写系统日期和时间格式",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "date_format_24_hours",
-                    label: "使用 24 小时时间",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "date_format_pretty",
-                    label: "使用美化的格式",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "field_51",
-                    label: "field_51",
-                    help: "",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "",
-                        required: false,
-                    },
-                },
-            ],
-        }]),
         "system-settings.elevation" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

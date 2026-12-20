@@ -5,6 +5,7 @@
 
 mod accessibility;
 mod appearance;
+mod date_format_page;
 mod drafts;
 mod fixture_specs;
 mod forms;
@@ -70,6 +71,7 @@ pub struct IdeaSettingsPages {
     accessibility_ui: accessibility::AccessibilityUiState,
     updates_ui: updates_page::UpdatesUiState,
     privacy_ui: privacy_page::PrivacyUiState,
+    date_format_ui: date_format_page::DateFormatUiState,
     menus_ui: menus_toolbars::MenusToolbarsUiState,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -120,13 +122,22 @@ impl IdeaSettingsPages {
             IdeaSettingsPages::updates_init(init.application.as_ref(), settings.as_ref());
         let privacy_ui =
             IdeaSettingsPages::privacy_init(init.application.as_ref(), settings.as_ref());
+        let date_format_ui = IdeaSettingsPages::date_format_init(
+            window,
+            cx,
+            init.application.as_ref(),
+            settings.as_ref(),
+        );
         let menus_ui = IdeaSettingsPages::menus_toolbars_init(
             window,
             cx,
             init.application.as_ref(),
             settings.as_ref(),
         );
-        let subscriptions = vec![keymap::watch_input(&keymap.input, cx)];
+        let subscriptions = vec![
+            keymap::watch_input(&keymap.input, cx),
+            date_format_page::watch_input(&date_format_ui.input, cx),
+        ];
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -143,6 +154,7 @@ impl IdeaSettingsPages {
             accessibility_ui,
             updates_ui,
             privacy_ui,
+            date_format_ui,
             menus_ui,
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -250,6 +262,7 @@ impl IdeaSettingsPages {
         }
         inputs.push(self.menus_ui.search.clone());
         inputs.push(self.menus_ui.edit_input.clone());
+        inputs.push(self.date_format_ui.input.clone());
         inputs
     }
 
@@ -264,6 +277,7 @@ impl IdeaSettingsPages {
             || self.accessibility_ui.is_dirty()
             || self.updates_ui.is_dirty()
             || self.privacy_ui.is_dirty()
+            || self.date_format_is_dirty(cx)
             || self.menus_ui.is_dirty()
     }
 
@@ -277,6 +291,7 @@ impl IdeaSettingsPages {
             "accessibility" => self.accessibility_ui.is_dirty(),
             "system-settings.updates" => self.updates_ui.is_dirty(),
             "system-settings.privacy" => self.privacy_ui.is_dirty(),
+            "system-settings.date-format" => self.date_format_is_dirty(cx),
             "menus-toolbars" => self.menus_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
@@ -297,6 +312,9 @@ impl IdeaSettingsPages {
                     ));
                 }
             }
+        }
+        if let Err(error) = self.validate_date_format(cx) {
+            return Err(("system-settings.date-format".to_string(), error));
         }
         Ok(())
     }
@@ -323,6 +341,7 @@ impl IdeaSettingsPages {
         let accessibility_updates = self.accessibility_ui.build_updates();
         let updates_page_updates = self.updates_ui.build_updates();
         let privacy_updates = self.privacy_ui.build_updates();
+        let date_format_updates = self.date_format_updates(cx);
         let menus_updates = self.menus_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
             let config = self
@@ -385,6 +404,7 @@ impl IdeaSettingsPages {
             || !accessibility_updates.is_empty()
             || !updates_page_updates.is_empty()
             || !privacy_updates.is_empty()
+            || !date_format_updates.is_empty()
             || !menus_updates.is_empty()
         {
             use keyide_ui::settings::schema;
@@ -430,6 +450,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &privacy_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &date_format_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &menus_updates {
@@ -517,6 +540,7 @@ impl IdeaSettingsPages {
         self.accessibility_ui.mark_saved();
         self.updates_ui.mark_saved();
         self.privacy_ui.mark_saved();
+        self.date_format_mark_saved(cx);
         self.menus_ui.mark_saved();
         Ok(())
     }
@@ -541,6 +565,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "system-settings.privacy" {
             self.privacy_discard(cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "system-settings.date-format" {
+            self.date_format_discard(window, cx);
             cx.notify();
             return;
         }
@@ -696,6 +725,9 @@ impl IdeaSettingsPages {
             }
             NodeKind::Placeholder if page_id == "system-settings.privacy" => {
                 Some(self.privacy_page(style, cx))
+            }
+            NodeKind::Placeholder if page_id == "system-settings.date-format" => {
+                Some(self.date_format_page(style, cx))
             }
             NodeKind::Placeholder if page_id == "menus-toolbars" => {
                 Some(self.menus_toolbars_page(style, cx))

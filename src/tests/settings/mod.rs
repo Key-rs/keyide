@@ -73,6 +73,9 @@ mod updates_tests;
 mod privacy_tests;
 
 #[cfg(test)]
+mod date_format_tests;
+
+#[cfg(test)]
 mod ep_bridge_tests {
     use super::*;
 

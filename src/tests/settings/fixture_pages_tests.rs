@@ -878,22 +878,6 @@ fn fixture_page_system_settings_certificates_defaults_match_spec(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn fixture_page_system_settings_date_format_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("date_format_override_system_date_and_time_format", "false"),
-        ("date_format_24_hours", "false"),
-        ("date_format_pretty", "false"),
-        ("field_51", ""),
-    ];
-    run_fixture_page_case(
-        cx,
-        "system-settings.date-format",
-        expected,
-        Some(("date_format_override_system_date_and_time_format", false)),
-    );
-}
-
-#[gpui_kit::test]
 fn fixture_page_system_settings_elevation_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("confirm", "true"),
