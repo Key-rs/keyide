@@ -237,3 +237,28 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 ## 11. R3 参考截屏与设置页线索（2026-12-21 采集，供 R3-02/R3-03/R3-04）
 - Appearance & Behavior 实机根树：Appearance（选中）、Accessibility、Menus and Toolbars、System Settings▸（Updates、Notifications? …）、File Colors、Scopes、Notifications、Data Editor and Viewer、Quick Lists、Required Plugins、Trusted Locations、Path Variables、Presentation Assistant；顶层 Keymap、Editor▸、Plugins、Version Control▸（Git、GitHub、GitLab、Commit…）、Build, Execution, Deployment▸、Languages & Frameworks▸（Schemas and DTDs…）、Tools▸（Features Trainer、Terminal…）、**Advanced Settings**（顶层，位于 Version Control 之后/Tools 附近，Git 搜索截图可见）、Backup and Sync。搜索 CMake 返回 “Nothing to show”（本机 IDEA Community 无 CMake 设置页）。
 - 页面真实选项线索：HTTP Proxy 页为 No proxy / Auto-detect（Automatic proxy configuration URL）/ Manual（HTTP/SOCKS、Host name、Port 80、No proxy for、Proxy authentication、Login/Password/Remember、Check Connection）；Editor > General 含 Mouse Control / Soft Wraps / Virtual Space / Scroll Offset；Git 页含 Path to Git executable / Commit 告警 / Push / Protected branches；Advanced Settings 含 Appearance（Enable Islands UI for custom themes, Requires restart）/ Bookmarks / Code Review Tools / Compiler；Notifications 含 balloon/system/location/list/Popup type/Show in tool window/Play sound/Don't ask again；Keymap 页含 Windows 方案下拉、Get more keymaps 链接、搜索框、动作树（Main Menu/Editor Actions/…）；Plugins 页含 Bundled/Suggested 区与详情面板。上述与现有 `catalog_*` 中大量 Ultimate/CLion 页（C/C++、Rust、Python、Docker、CMake、Database、AI、JavaScript/TypeScript 等）不符，R3-02/R3-03 需按 OSS 实机树逐项裁剪/纠正。
+
+## 12. R3-02 设置分类树裁剪首片（2026-12-21，提交 `029c072`）
+
+### 12.1 IDEA Community 2026.3 实机依据
+- 根顺序（`idea-settings-overview.png` 实拍 y88..632，22 行）：外观与行为▾（Appearance、Accessibility、Menus and Toolbars、System Settings▸、File Colors、Scopes、Notifications、Data Editor and Viewer、Quick Lists、Required Plugins、Trusted Locations、Path Variables、Presentation Assistant）、Keymap、Editor▸、Plugins、Version Control▸、Build, Execution, Deployment▸、Languages & Frameworks▸、Tools▸、Backup and Sync（Advanced Settings 由 Git 搜索树确认在 Version Control 之后）。
+- 外观与行为子页实测顺序：Appearance、Accessibility、Menus and Toolbars、System Settings、File Colors、Scopes、Notifications、Data Editor and Viewer、Quick Lists、Required Plugins、Trusted Locations、Path Variables、Presentation Assistant（旧目录把 Quick Lists 放在 Required Plugins 之后、Trusted Locations 之前，已纠正）。
+- Version Control 搜索树（`probe-git.png`）：Git、GitHub、GitLab（本机 OSS 插件目录无 Perforce 插件）。
+- 语言和框架 HTTP 搜索树（`idea-settings-search-http.png`）：`Languages & Frameworks > Schemas and DTDs > Default XML Schemas`（旧目录缺此页，已补 `language.default-xml-schemas`）。
+- CMake 搜索（`idea-settings-cmake.png`）：树 “Nothing to show” + 内容 “Select configuration element in the tree to edit its settings”，本机 OSS 无 CMake 设置页；OSS `plugins/` 列表无 python/rust/cli(JavaScript/TypeScript)/database/AI Assistant/Docker/Make/Cargo/XSLT/CSS 等插件；`platform-tasks`、`platform-coverage`、`execution-serviceView`、`mcpserver`（仅插件市场 Bundled，无设置页）、`featuresTrainer`、`terminal`、`vcs-git/github/gitlab`、`grazie`、`markdown`、`mermaid`、`json`、`yaml`、`toml`、`java`/`Kotlin`/`Groovy`/`Maven`/`Gradle` 等存在。
+- OSS 提取脚本 `extract_settings_tree.py` + `resolve_settings_tree.py`（不入库）：239 个 Configurable 标签，含 10 个 groupConfigurable（appearance/editor/proofread/project/build/profiler/language/ai/tools/other）；`ai` 组因无子页在实机隐藏。
+
+### 12.2 keyide 裁剪结果
+| 项 | 裁剪前 | 裁剪后（`029c072`） |
+| --- | --- | --- |
+| 目录节点（含分组） | 213 | **106**（93 叶页 + 13 分组） |
+| Placeholder 叶页（通用真实控件页） | 172 | **85** |
+| 已接通/活页 | 8 | 8（look-feel、keymap、plugins、run、debug、test、language.servers、advanced-settings） |
+| 通用目录投影页数 | 180 | **93** |
+| 通用页持久化选项总数 | 500 | **256** |
+
+- 删除：`group.mcp`（Air 13 页 + MCP 服务器工具 + 技能）、`vcs.perforce`、`build.toolchains/build.cmake/build.meson/build.compiledb/build.makefile/build.custom-targets/build.python-interpreter/build.docker/build.python-console/build.cloud/build.dynamic-analysis/build.embedded/build.tools/build.env-dashboard/build.debugger.python/build.deploy`、`language.cpp/language.qml/language.rust/language.devicetree/language.javascript/language.js-runtime/language.nodejs/language.platformio/language.sql-dialects/language.sql-scopes/language.typescript/language.xslt/language.xslt-assoc/language.stylesheets/language.python`、`tools.ai-assistant/group.tools.database`；共 87 叶页 + 20 分组。
+- 保留产品已接通页（run/debug/test/language.servers/advanced-settings）与实机可见页（Features Trainer、Terminal、Markdown、Mermaid 等）。
+- keyide 实拍：`.scratch/ui-parity-rework/R3-02-settings-tree-after.png`（884×692）：根列表止于 `Backup and Sync`、`高级设置`；构建组展开为 运行配置/调试适配器/测试命令/调试器▸/覆盖率/运行目标。
+- 测试：`crates/keyide-product-idea/src/settings_catalog/mod.rs::community_tree_prunes_unbundled_pages_and_keeps_observed_order`（根顺序/外观子页顺序/VCS 11 子页/禁留 id/默认 XML 架构/106-93-13 计数）；`src/tests/settings/tests.rs` 改钉 85 通用页/256 选项/11 VCS 子页；`src/tests/settings/mod.rs` 改钉投影 93 页；全量门禁绿 **1031 passed / 5 ignored**（product-idea 66）。
+- 余项（未完成，R3-02 保持“进行中”）：补齐 Community 实机其余分组/页面（Java/Kotlin/Groovy/Maven/Gradle/JSON/YAML/TOML/HTML/XML/Editor General 子页/System Settings 子页等）、行右项目范围图标与标题/搜索关键词逐项复核；`spec.rs` 中已裁剪页的选项定义待 R3-03 清理。
