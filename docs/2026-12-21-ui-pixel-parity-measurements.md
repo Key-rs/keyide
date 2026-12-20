@@ -149,3 +149,39 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 标题栏新建会话：无会话后端 → 0.4 弱化 + a11y_disabled + 不进 Tab、不派发动作（`R2-05-main.png`）。
 - 右竖条 5 枚图标（notifications/database/python-console/rust/targets）在 `R2-rail-right-zoom.png` 3× 放大下均完整、无裁剪（旧审计误判裁剪源于缩略显示）。
 - 占位扫描：26 → 24 → 9（剩 4 处非可见 + 5 处设置 UI，R3 处理）。
+
+## 8. R2-07 菜单层级返工测量与实拍（2026-12-21，提交 `179731d`）
+
+### 8.1 参考对照
+| 项 | 参考（实拍/XML） | keyide 实拍（客户区 1368×984 @20,20，隔离 cfg `%TEMP%\\keyide-r207b-cfg`） | 差异/结论 |
+| --- | --- | --- | --- |
+| Git 菜单一级行 | CLion `.scratch/idea-ref/git-menu-clion.png`：22 行（提交/推送/更新项目/拉取/提取/合并/变基/分支/新建分支/新建标记/重置HEAD/新建工作树/工作树/显示Git日志/补丁文件▸/未提交的更改▸/选定文件▸/GitLab▸/GitHub▸/管理远程/克隆/VCS操作弹出窗口） | `R2-07-git.png`：23 行 = 同参考顺序 + 必需保留的「浏览 VCS 仓库 ▸」；合并/变基/分支按用户要求为带 › 的二级子菜单 | 行序/分组一致；+1 行（+26px）；宽 257（IDEA native 实测）vs CLion 图 225 |
+| Git popup 几何 | x517..741（225 宽含 1px 边框）、y39..640（高 602）、圆角 8、bg `#26282C`、border `#33353B`、行高 26、分隔条 3 | x514..770（**257 宽**）、y39..666（**628 高**）、圆角 8、bg `#26282C`、border `#33353B`、行高 26、分隔条 3 | 宽/高公式一致；分隔 y：keyide `176,231,338,393,500,633` vs CLion `176,231,338,393,500,607`（前 5 条逐像素一致，末条 +26 = 多 1 行） |
+| Git 二级子菜单锚点 | CLion 参考仅一级；IDEA 规则：右缘贴父弹层右侧、纵向对齐父行内容顶 | `R2-07-git-github-sub.png`：x769..1025（257 宽）、y528（=39+1+5+row_offset(23)=483 → 528）；`branches` y233；`patch` y421；`selected` y473、10 行全列（7 行动作+2 分隔+…含提交文件/添加/从仓库移除/注解/比较/历史） | 与 `ActionMenu.kt` 右缘-2/行偏移一致；右边缘不足时翻到父弹层左侧，底部不足上移（单测 `nested_submenus_flip_left_and_shift_up_near_window_edges`） |
+| View 一级 | IDEA Community 2026.3 Home 参考（`view-menu-idea-vs-keyide.png` 右）：Tool Windows▸/Appearance▸/Quick Definition/Show Siblings/Quick Type Definition/Recent Locations/Recent Files/Recently Changed Files/Recent Changes/Quick Switch Scheme…/Reset Font Size in All Editors/Bidi Text Base Direction▸（12 行，无 Java 编辑器动作） | `R2-07-view.png`：16 行可选 = 参考 12 项（含用户点名的 Quick Documentation）+ 有效编辑器▸/编辑器比较▸/编辑器操作▸；5 条分隔线位置 98/283/390/419/448；popup x146..402（257 宽）/y39..481（443 高 = 16×26+5×3+12） | 对齐参考并满足“有效编辑器/编辑器比较等入子菜单”；不再把外观/工具窗/编辑器动作平铺一级 |
+| View 工具窗口子菜单 | IDEA `ToolWindowsGroup` 运行期生成 | `R2-07-view-toolwindows-sub.png`：x401..657（257 宽）/y45..475（431 高），16 行 = 项目/结构/构建/提交/数据库/调试/差异/通知/问题/拉取请求/Python 控制台/运行/Rust/目标/终端 + 分隔 + 恢复默认布局（与窗口(W) 运行期成员同源） | 动态组有真实可点成员（14 工具窗 + 恢复默认布局 live） |
+| View 外观子菜单 | IDEA `ViewAppearanceGroup` | `R2-07-view-appearance-sub.png`：x401..657，21 行（演示/免打扰/全屏/Zen/紧凑/缩放/Presentation Assistant/主菜单/主菜单模式/工具栏…导航栏▸/状态栏▸），含三级「导航栏」「状态栏微件」「主菜单模式」 | 嵌套真实子项，无空壳 > |
+| 合并态 | 与展开态共用同一套菜单树/渲染（R2-06 结构） | `R2-07-merged.png`、`R2-07-merged-git.png`（23 行 Git 弹层）、`R2-07-merged-edit.png`、`R2-07-merged-navigate.png`（在文件中导航 ›）、`R2-07-merged-code.png` | 合并态与展开态同树同几何，无第二套实现 |
+
+### 8.2 12 组菜单树统计（`menu_data.rs`，`179731d`）
+| 菜单 | 顶层节点（含分隔） | item 出现 | 子菜单 | 备注 |
+| --- | --- | --- | --- | --- |
+| FileMenu 文件(F) | 30 | 39 | 9 | 原 20 行实测不变；新建/最近项目/新建项目设置/另存为模板/行分隔符/导出等子菜单非空 |
+| EditMenu 编辑(E) | 35 | 60 | 5 | 容器已拍平，无空壳 |
+| ViewMenu 视图(V) | 21（16 行+5 分隔） | 58 | 9 | 紧凑一级；工具窗动态；导航栏/状态栏微件/主菜单模式/有效编辑器/编辑器比较/编辑器操作/双向文本为子菜单 |
+| GoToMenu 导航(N) | 33 | 34 | 1 | 在文件中导航子菜单 |
+| CodeMenu 代码(C) | 38 | 65 | 6 | 代码补全/分析代码/折叠/转换为 Kotlin 子菜单 |
+| RefactoringMenu 重构(R) | 28 | 42 | 2 | 提取/引入、迁移子菜单 |
+| BuildMenu 构建(B) | 9 | 8 | 1 | Groovy 资源子菜单 |
+| RunMenu 运行(U) | 10 | 34 | 2 | 调试操作/切换断点子菜单 |
+| ToolsMenu 工具(T) | 11 | 19 | 3 | 剔除 Internal/PSI Viewer 内部操作 |
+| VcsGroups Git(G) | 29（23 行+6 分隔） | 54 | 9 | 合并/变基/分支/补丁文件/未提交的更改/选定文件/GitLab/GitHub/浏览 VCS 仓库 |
+| WindowMenu 窗口(W) | 13 | 69 | 6 | 静态表仅用于注册/搜索；运行时由面板注册表现算 15 成员 |
+| HelpMenu 帮助(H) | 28 | 30 | 1 | 诊断工具子菜单 |
+| **合计** | **314 节点** | **512 item 出现 / 507 唯一** | **54** | 分隔 107；静态表条目 526（507 菜单叶子 + 19 非菜单）；命令面板候选 526 |
+
+### 8.3 自动化验收（新增 13 条，全量 1028 passed / 5 ignored）
+- `src/tests/action/menu_tree_tests.rs`（5）：View 紧凑结构与子菜单/快捷键/反面平铺断言；Git 标准顺序与 9 个子菜单逐项、图标/快捷键/反面平铺断言；12 组递归无空静态子菜单、无内部 group id 标题泄漏、首尾/相邻分隔线规整、计数钉死；负向 fixture 必须失败；运行期 `ToolWindowsGroup` 填充 15 成员。
+- `src/tests/action/expanded_menu_tests.rs`（+4）：三级 fixture 鼠标 hover 逐级展开（[0,0,0,0]）、禁用行点击不关闭不派发、Live 叶子点击派发并关闭全部层级、外点关闭；键盘 Down/Right/Up/Enter/Space/Esc/Left 逐级返回（0→1→2→3→2→1→0→关闭）；40 行长菜单在 700 高窗口限高 653 并保留滚动项；关闭后归还焦点可再次点汉堡展开。
+- `crates/keyide-ui/src/actions/expanded_menu.rs` 单测（+3）：根弹层横向夹紧 + 限高；子菜单右侧越界翻左、底部越界上移、高度受限；三级子菜单按父弹层逐级锚定。
+- 既有文件菜单 30 节点/20 可见行/分隔线 y=150..593/native 几何测试保持通过；搜索候选/静态条目计数按新真值改钉 526（507 菜单叶子+19），工具窗动作 group 链因 View ▸ 工具窗口先出现而更新为 `视图(V) | 工具窗口(T)`。
