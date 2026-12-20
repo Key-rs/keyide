@@ -7,19 +7,21 @@ use std::sync::Arc;
 use gpui_kit::component::Icon;
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::{
-    AnyElement, App, Global, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    AnyElement, App, ClickEvent, Global, Hsla, Image, ImageFormat, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, div, img, px,
 };
 use keyide_platform::application::{Application, Project};
 use keyide_platform::status_bar::StatusBarSide;
 use keyide_platform::ui::host::HostWindowId;
 
+use crate::actions::builtin::{FocusToolWindow, TitleBarPlaceholderAction};
 use crate::actions::kernel::InvokePluginAction;
 use crate::design::{
     StatusBarProductItem, current_icon, current_ide_theme, current_status_bar_content,
 };
 use crate::host::{current_product_brand, host_application};
+use crate::panels::PanelName;
 
 /// 左侧状态栏内容：优先面包屑，其次带图标的单标签；都空时使用中性/产品默认名。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -142,7 +144,14 @@ pub fn status_bar(cx: &App, window: HostWindowId) -> AnyElement {
                     fg,
                     hover_bg,
                 ))
-                .child(left_item(cx, window, host.as_deref(), project.as_ref(), fg)),
+                .child(left_item(
+                    cx,
+                    window,
+                    host.as_deref(),
+                    project.as_ref(),
+                    fg,
+                    hover_bg,
+                )),
         )
         .right(
             div()
@@ -156,7 +165,7 @@ pub fn status_bar(cx: &App, window: HostWindowId) -> AnyElement {
                     fg,
                     hover_bg,
                 ))
-                .child(right_item(cx, window, host.as_deref(), fg)),
+                .child(right_item(cx, window, host.as_deref(), fg, hover_bg)),
         )
         .into_any_element()
 }
@@ -228,6 +237,7 @@ fn left_item(
     host: Option<&dyn StatusBarHost>,
     project: Option<&Project>,
     fg: Hsla,
+    hover_bg: Hsla,
 ) -> AnyElement {
     let content = current_status_bar_content(cx);
     let injected = host
@@ -236,7 +246,7 @@ fn left_item(
     if let Some(segments) = injected.breadcrumb
         && !segments.is_empty()
     {
-        return breadcrumb(segments, fg, cx);
+        return breadcrumb(segments, fg, hover_bg, cx);
     }
     let project_name = project
         .map(|project| project.name().to_string())
@@ -253,9 +263,21 @@ fn left_item(
         .test_support()
         .h_full()
         .pl(px(4.))
+        .pr(px(4.))
+        .rounded(px(4.))
         .flex()
         .items_center()
         .gap(px(5.))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover_bg))
+        .on_click(move |_: &ClickEvent, window, cx| {
+            window.dispatch_action(
+                Box::new(TitleBarPlaceholderAction(SharedString::from(
+                    "分支/工程选择器",
+                ))),
+                cx,
+            );
+        })
         .child(icon)
         .child(
             div()
@@ -267,7 +289,7 @@ fn left_item(
         .into_any_element()
 }
 
-fn breadcrumb(segments: Vec<String>, fg: Hsla, cx: &App) -> AnyElement {
+fn breadcrumb(segments: Vec<String>, fg: Hsla, hover_bg: Hsla, cx: &App) -> AnyElement {
     let aria = segments.join(" > ");
     let mut row = div()
         .id("status-bar-left")
@@ -275,11 +297,18 @@ fn breadcrumb(segments: Vec<String>, fg: Hsla, cx: &App) -> AnyElement {
         .test_support()
         .h_full()
         .pl(px(6.))
+        .pr(px(4.))
+        .rounded(px(4.))
         .flex()
         .items_center()
         .gap(px(2.))
         .text_size(px(12.))
-        .text_color(fg);
+        .text_color(fg)
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover_bg))
+        .on_click(move |_: &ClickEvent, window, cx| {
+            window.dispatch_action(Box::new(FocusToolWindow(PanelName("project"))), cx);
+        });
     let last = segments.len().saturating_sub(1);
     for (index, segment) in segments.into_iter().enumerate() {
         row = row.child(div().whitespace_nowrap().child(segment));
@@ -300,16 +329,17 @@ fn right_item(
     window: HostWindowId,
     host: Option<&dyn StatusBarHost>,
     fg: Hsla,
+    hover_bg: Hsla,
 ) -> AnyElement {
     let content = current_status_bar_content(cx);
     let product_items: Vec<AnyElement> = content
         .product_items
         .iter()
-        .map(|item| product_item(cx, fg, item))
+        .map(|item| product_item(cx, fg, hover_bg, item))
         .collect();
     let tasks = task_area(cx, host, window, fg);
-    let build = build_item(cx, host, window, fg);
-    let editor_info = editor_info_items(cx, host, window, fg);
+    let build = build_item(cx, host, window, fg, hover_bg);
+    let editor_info = editor_info_items(cx, host, window, fg, hover_bg);
     let mut children: Vec<AnyElement> = Vec::new();
     if let Some(tasks) = tasks {
         children.push(tasks);
@@ -335,6 +365,7 @@ fn build_item(
     host: Option<&dyn StatusBarHost>,
     window: HostWindowId,
     fg: Hsla,
+    hover_bg: Hsla,
 ) -> Option<AnyElement> {
     let info = host?.build_info(cx, window)?;
     Some(
@@ -344,11 +375,17 @@ fn build_item(
             .test_support()
             .h_full()
             .px(px(6.))
+            .rounded(px(4.))
             .flex()
             .items_center()
             .text_size(px(12.))
             .text_color(fg)
             .whitespace_nowrap()
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover_bg))
+            .on_click(move |_: &ClickEvent, window, cx| {
+                window.dispatch_action(Box::new(FocusToolWindow(PanelName("build"))), cx);
+            })
             .child(info.label)
             .into_any_element(),
     )
@@ -359,6 +396,7 @@ fn editor_info_items(
     host: Option<&dyn StatusBarHost>,
     window: HostWindowId,
     fg: Hsla,
+    hover_bg: Hsla,
 ) -> Vec<AnyElement> {
     let Some(info) = host.and_then(|host| host.editor_info(cx, window)) else {
         return Vec::new();
@@ -367,41 +405,60 @@ fn editor_info_items(
         (
             "status-bar-position",
             format!("{}:{}", info.line, info.column),
+            "转到行/列",
         ),
-        ("status-bar-line-ending", info.line_ending),
-        ("status-bar-encoding", info.encoding),
-        ("status-bar-indent", info.indent),
+        ("status-bar-line-ending", info.line_ending, "更改行尾序列"),
+        ("status-bar-encoding", info.encoding, "更改文件编码"),
+        ("status-bar-indent", info.indent, "更改缩进"),
     ];
     entries
         .into_iter()
-        .map(|(id, label)| {
+        .map(|(id, label, placeholder)| {
+            let action = SharedString::from(placeholder);
             div()
                 .id(id)
                 .aria_label(label.clone())
                 .test_support()
                 .h_full()
                 .px(px(6.))
+                .rounded(px(4.))
                 .flex()
                 .items_center()
                 .text_size(px(12.))
                 .text_color(fg)
                 .whitespace_nowrap()
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover_bg))
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    window.dispatch_action(Box::new(TitleBarPlaceholderAction(action.clone())), cx);
+                })
                 .child(label)
                 .into_any_element()
         })
         .collect()
 }
 
-fn product_item(cx: &App, fg: Hsla, item: &StatusBarProductItem) -> AnyElement {
+fn product_item(cx: &App, fg: Hsla, hover_bg: Hsla, item: &StatusBarProductItem) -> AnyElement {
+    let action_label = SharedString::from(item.text);
     let mut row = div()
         .id(SharedString::from(item.id))
         .aria_label(SharedString::from(item.aria_label))
         .test_support()
         .h_full()
+        .pl(px(4.))
         .pr(px(12.))
+        .rounded(px(4.))
         .flex()
         .items_center()
         .gap(px(15.))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover_bg))
+        .on_click(move |_: &ClickEvent, window, cx| {
+            window.dispatch_action(
+                Box::new(TitleBarPlaceholderAction(action_label.clone())),
+                cx,
+            );
+        })
         .child(
             div()
                 .flex()

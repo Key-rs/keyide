@@ -125,6 +125,8 @@ pub struct EditorTab {
     /// 编辑器 gutter 断点标记集合（P6.3）；drop 前必须 `dispose`/`clear`，否则标记残留。
     gutter_marks: Option<GutterDecorationCollection>,
     _subscription: Subscription,
+    /// 编辑器状态变化（光标移动/滚动）时通知会话观察者，状态栏行:列等实时刷新。
+    _cursor_subscription: Subscription,
 }
 
 impl EditorTab {
@@ -1043,6 +1045,10 @@ impl EditorSession {
         self.next_id += 1;
         let documents_for_change = documents.clone();
         let path_for_change = path.to_path_buf();
+        let cursor_subscription =
+            cx.observe(&editor, |_session: &mut EditorSession, _editor, cx| {
+                cx.notify();
+            });
         let subscription = cx.subscribe(
             &editor,
             move |session: &mut EditorSession,
@@ -1089,6 +1095,7 @@ impl EditorSession {
             merged_diagnostics: Vec::new(),
             gutter_marks: None,
             _subscription: subscription,
+            _cursor_subscription: cursor_subscription,
         });
         self.active = Some(self.tabs.len() - 1);
         self.remember_recent(path);
