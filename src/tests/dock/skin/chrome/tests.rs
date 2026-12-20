@@ -208,6 +208,110 @@ fn the_islands_gap_and_radius_follow_theme_tokens(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn tool_window_header_tabs_hide_and_more_dispatch_real_actions(cx: &mut TestAppContext) {
+    use gpui_kit::base::TestSupportExt as _;
+    use gpui_kit::component::dock::DockArea;
+    use gpui_kit::{
+        Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
+        Render, Styled as _, Window, div, px, size,
+    };
+    use keyide_ui::actions::builtin::{HideToolWindow, OpenToolwindowMenu};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct HeaderHarness {
+        area: Entity<DockArea>,
+        focus: FocusHandle,
+        log: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl Render for HeaderHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("header-harness")
+                .test_support()
+                .size_full()
+                .tab_group()
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|this, action: &HideToolWindow, _, cx| {
+                    this.log.borrow_mut().push(format!("hide:{}", action.0.0));
+                    cx.notify();
+                }))
+                .on_action(cx.listener(|this, action: &OpenToolwindowMenu, _, cx| {
+                    this.log.borrow_mut().push(format!("menu:{}", action.0.0));
+                    cx.notify();
+                }))
+                .child(self.area.clone())
+        }
+    }
+
+    cx.update(crate::app::init);
+    let focus = cx.update(|cx| cx.focus_handle());
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let focus_for_window = focus.clone();
+    let log_for_window = log.clone();
+    let handle: gpui_kit::AnyWindowHandle = cx
+        .open_window(size(px(900.), px(600.)), move |window, cx| {
+            let area = cx.new(|cx| {
+                let skin = gpui_kit::component::dock::DockSkin::new(cx);
+                let weak = cx.weak_entity();
+                DockArea::new(
+                    "header-test",
+                    Some(crate::dock::persistence::LAYOUT_VERSION),
+                    window,
+                    cx,
+                )
+                .with_renderer(std::rc::Rc::new(
+                    crate::dock::skin::KeyideDock::new(skin, weak),
+                ))
+            });
+            let layout = [PanelName("project"), PanelName("commit")]
+                .into_iter()
+                .fold(
+                    gpui_kit::component::dock::DockLayout::tabs(),
+                    |layout, name| {
+                        let view = crate::dock::panels::handle(name, window, cx).expect("面板");
+                        layout.panel_view(view, cx)
+                    },
+                );
+            area.update(cx, |area, cx| {
+                area.set_dock(DockPlacement::Center, layout, window, cx);
+            });
+            HeaderHarness {
+                area,
+                focus: focus_for_window,
+                log: log_for_window,
+            }
+        })
+        .into();
+
+    cx.update_window(handle, |_, window, cx| {
+        focus.focus(window, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find(HEADER_MORE_ID).label(), Some("更多"));
+        assert_eq!(window.find(HEADER_HIDE_ID).label(), Some("隐藏面板"));
+        assert!(window.try_find((TAB_ID, 0usize)).is_some());
+        assert!(window.try_find((TAB_ID, 1usize)).is_some());
+        // 点击第二个标签切换到 commit（激活标签切换）。
+        window.click((TAB_ID, 1usize), cx);
+        window.render_frame(cx);
+        window.click(HEADER_MORE_ID, cx);
+        window.click(HEADER_HIDE_ID, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let entries = log.borrow().clone();
+    assert!(
+        entries.contains(&"menu:commit".to_string()),
+        "更多按钮派发当前激活标签的 OpenToolwindowMenu：{entries:?}"
+    );
+    assert!(
+        entries.contains(&"hide:commit".to_string()),
+        "隐藏按钮派发当前激活标签的 HideToolWindow：{entries:?}"
+    );
+}
+
+#[gpui_kit::test]
 fn a_dropped_in_theme_moves_the_band_without_recompiling(cx: &mut TestAppContext) {
     // PLAN §5 的验收点：41 这条线归数据不归代码。同名主题的 `components` 会盖在内置那份
     // 之上解析（`loader::load_file` 传 `builtin_section()` 当回退作用域），所以这里只写
