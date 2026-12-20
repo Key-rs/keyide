@@ -802,6 +802,10 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
         if !run.is_running() {
             disabled = disabled.with(TitleBarControl::Stop);
         }
+        // AI 会话后端未接入：新建会话分裂按钮整组按 IDEA 禁用态（不进 Tab、不派发假动作）。
+        disabled = disabled
+            .with(TitleBarControl::NewChat)
+            .with(TitleBarControl::NewChatMenu);
         disabled
     }
 
@@ -866,36 +870,19 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                     })
                     .filter(|branch| !branch.is_empty())
                     .unwrap_or_else(|| content.default_branch.to_string());
-                vec![
-                    TitleBarDropdownItem::new("current-branch", branch).checked(true),
-                    TitleBarDropdownItem::new("create-branch", "创建新分支…")
-                        .disabled(true)
-                        .hint("尚未接入（占位）"),
-                ]
+                vec![TitleBarDropdownItem::new("current-branch", branch).checked(true)]
             }
-            TitleBarDropdownKind::Project => vec![
-                TitleBarDropdownItem::new("current-project", project_name).checked(true),
-                TitleBarDropdownItem::new("open-recent", "打开最近工程…")
-                    .disabled(true)
-                    .hint("尚未接入（占位）"),
-            ],
+            TitleBarDropdownKind::Project => {
+                vec![TitleBarDropdownItem::new("current-project", project_name).checked(true)]
+            }
             TitleBarDropdownKind::Profile => vec![
                 TitleBarDropdownItem::new("current-profile", content.default_profile).checked(true),
-                TitleBarDropdownItem::new("manage-profile", "管理配置…")
-                    .disabled(true)
-                    .hint("尚未接入（占位）"),
             ],
-            TitleBarDropdownKind::Home => vec![
-                TitleBarDropdownItem::new("current-project", project_name).checked(true),
-                TitleBarDropdownItem::new("home-placeholder", "主页操作…")
-                    .disabled(true)
-                    .hint("尚未接入（占位）"),
-            ],
-            TitleBarDropdownKind::NewChat | TitleBarDropdownKind::NewChatMenu => vec![
-                TitleBarDropdownItem::new("new-chat-placeholder", content.new_chat_title)
-                    .disabled(true)
-                    .hint("尚未接入（占位）"),
-            ],
+            TitleBarDropdownKind::Home => {
+                vec![TitleBarDropdownItem::new("current-project", project_name).checked(true)]
+            }
+            // 新建会话整组在无会话后端时为禁用态，不弹占位下拉。
+            TitleBarDropdownKind::NewChat | TitleBarDropdownKind::NewChatMenu => Vec::new(),
         }
     }
 

@@ -745,3 +745,66 @@ fn editor_lsp_actions_dispatch_through_workspace(cx: &mut TestAppContext) {
     cx.read(|cx| assert!(session.read(cx).rename_prompt_view().is_none()));
     std::fs::remove_dir_all(&base).ok();
 }
+
+#[gpui_kit::test]
+fn view_mode_toggles_between_hamburger_and_merged_and_persists(cx: &mut TestAppContext) {
+    use keyide_ui::actions::builtin::ToggleViewModeAction;
+    use keyide_ui::chrome::title_bar::TitleBarMode;
+    let base =
+        std::env::temp_dir().join(format!("keyide-workspace-view-mode-{}", std::process::id()));
+    if base.exists() {
+        std::fs::remove_dir_all(&base).ok();
+    }
+    let root = base.join("project");
+    let config = base.join("config");
+    std::fs::create_dir_all(&root).expect("创建临时工程");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装入工作区");
+    });
+    cx.run_until_parked();
+    let mut slot = None;
+    let handle: gpui_kit::AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(992.)), |window, cx| {
+            let view = cx.new(|cx| Workspace::new(window, cx));
+            slot = Some(view.clone());
+            gpui_kit::base::Root::new(view, window, cx)
+        })
+        .into();
+    let view = slot.expect("Workspace 实体");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("keyide-title-bar-menu").is_none());
+        view.update(cx, |view, cx| {
+            assert_eq!(view.view_mode(), TitleBarMode::Hamburger);
+            view.on_toggle_view_mode(&ToggleViewModeAction, window, cx);
+            assert_eq!(view.view_mode(), TitleBarMode::Merged);
+        });
+        window.render_frame(cx);
+        assert!(
+            window.try_find("keyide-title-bar-menu").is_some(),
+            "合并态标题栏挂出 12 菜单标题条"
+        );
+    })
+    .expect("渲染合并态");
+    let view_dir = cx.read(|cx| view.read(cx).state_dir(cx));
+    let stored = keyide_platform::settings::SettingsStore::new(&view_dir)
+        .load_json::<String>("view-mode")
+        .expect("读取 view-mode 设置")
+        .expect("view-mode 已持久化");
+    assert_eq!(stored, "merged");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.on_toggle_view_mode(&ToggleViewModeAction, window, cx);
+            assert_eq!(view.view_mode(), TitleBarMode::Hamburger);
+        });
+        window.render_frame(cx);
+    })
+    .expect("切回汉堡态");
+    let stored = keyide_platform::settings::SettingsStore::new(&view_dir)
+        .load_json::<String>("view-mode")
+        .expect("读取 view-mode 设置")
+        .expect("view-mode 已持久化");
+    assert_eq!(stored, "hamburger");
+    std::fs::remove_dir_all(&base).ok();
+}

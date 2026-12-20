@@ -22,8 +22,7 @@ use super::dropdown::TitleBarDropdownKind;
 use super::{TitleBarControl, TitleBarDisabled, TitleBarFocus, ToggleMainMenu};
 use crate::actions::builtin::{
     BuildProjectAction, DebugActiveAction, GotoAction, OpenTitleBarDropdown, OpenToolwindowMenu,
-    RunActiveConfigAction, StopActiveRunAction, TitleBarPlaceholderAction,
-    ToggleSettingsEntryMenuAction,
+    RunActiveConfigAction, StopActiveRunAction, ToggleSettingsEntryMenuAction,
 };
 use crate::panels::PanelName;
 
@@ -562,33 +561,35 @@ pub(super) fn more_button(ctx: WidgetCtx<'_>) -> impl IntoElement {
 }
 
 /// 新建会话分裂按钮：左段 [图标 + 文字]｜1×20 竖线｜右段 [▾]。
-/// 左段保留占位动作（宿主提示尚未接入），右段展开下拉弹层。
+/// AI 会话后端未接入：整组按 IDEA 禁用态渲染（0.4 弱化、a11y 禁用、不进 Tab 顺序、
+/// 不派发假动作/占位通知）；会话能力接线后再转可用。尺寸/圆角/分隔线照实测。
 pub(super) fn new_chat_button(ctx: WidgetCtx<'_>, title: &str) -> impl IntoElement {
     let bar = ctx.bar;
-    let left_disabled = ctx.is_disabled(TitleBarControl::NewChat);
-    let right_disabled = ctx.is_disabled(TitleBarControl::NewChatMenu);
     div()
         .flex()
         .flex_none()
         .items_center()
         .h(bar.button_size)
+        .opacity(0.4)
         .child(
-            pressable_action(
-                ctx,
-                TitleBarControl::NewChat,
-                TitleBarPlaceholderAction(SharedString::from("新建会话")),
-            )
-            .pl(bar.combo_padding)
-            .pr(bar.newchat_divider_gap)
-            .rounded_tl(bar.button_radius)
-            .rounded_bl(bar.button_radius)
-            .child(icon(
-                &current_icon(ctx.cx, ctx.content.icons.new_chat),
-                bar.icon_small,
-                bar.icon,
-            ))
-            .child(div().ml(bar.combo_icon_gap).child(label(title, bar)))
-            .a11y_disabled(left_disabled),
+            div()
+                .id(TitleBarControl::NewChat.id())
+                .test_support()
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(bar.button_size)
+                .pl(bar.combo_padding)
+                .pr(bar.newchat_divider_gap)
+                .rounded_tl(bar.button_radius)
+                .rounded_bl(bar.button_radius)
+                .child(icon(
+                    &current_icon(ctx.cx, ctx.content.icons.new_chat),
+                    bar.icon_small,
+                    bar.icon,
+                ))
+                .child(div().ml(bar.combo_icon_gap).child(label(title, bar)))
+                .a11y_disabled(true),
         )
         .child(
             div()
@@ -598,17 +599,20 @@ pub(super) fn new_chat_button(ctx: WidgetCtx<'_>, title: &str) -> impl IntoEleme
                 .bg(bar.separator),
         )
         .child(
-            combo(
-                ctx,
-                TitleBarControl::NewChatMenu,
-                TitleBarDropdownKind::NewChatMenu.key(),
-            )
-            .pl(bar.newchat_divider_gap)
-            .pr(bar.combo_padding)
-            .rounded_tr(bar.button_radius)
-            .rounded_br(bar.button_radius)
-            .child(chevron(ctx))
-            .a11y_disabled(right_disabled),
+            div()
+                .id(TitleBarControl::NewChatMenu.id())
+                .test_support()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .h(bar.button_size)
+                .pl(bar.newchat_divider_gap)
+                .pr(bar.combo_padding)
+                .rounded_tr(bar.button_radius)
+                .rounded_br(bar.button_radius)
+                .child(chevron(ctx))
+                .a11y_disabled(true),
         )
 }
 

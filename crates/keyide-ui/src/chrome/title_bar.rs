@@ -288,6 +288,7 @@ pub fn title_bar(
         project,
         mode,
         menu_bar,
+        None,
         menu_overlay,
         TitleBarState {
             maximized,
@@ -300,10 +301,13 @@ pub fn title_bar(
 
 /// 带显式状态（焦点句柄集 + 禁用位集）绘制标题栏；Workspace 持有 `TitleBarFocus`
 /// 以保证焦点身份跨帧稳定，未提供时按次创建中性句柄（点击路径仍可用）。
+/// `merged_menu` 为 `Some` 时合并态使用自绘像素菜单条（12 组标题 + 自绘弹出菜单），
+/// 为 `None` 时退回 gpui-kit `AppMenuBar`（兼容不带合并菜单实体的纯标题栏测试）。
 pub fn title_bar_with_state(
     project: Option<TitleBarProject<'_>>,
     mode: TitleBarMode,
     menu_bar: Entity<AppMenuBar>,
+    merged_menu: Option<Entity<crate::actions::expanded_menu::ExpandedMenu>>,
     menu_overlay: Option<AnyElement>,
     state: TitleBarState<'_>,
     cx: &App,
@@ -373,7 +377,10 @@ pub fn title_bar_with_state(
                             .min_w_0()
                             .overflow_hidden()
                             .h_full()
-                            .child(menu_bar),
+                            .child(match merged_menu {
+                                Some(merged) => merged.into_any_element(),
+                                None => menu_bar.into_any_element(),
+                            }),
                     )
                     .child(right_cluster(
                         ctx,
@@ -381,7 +388,7 @@ pub fn title_bar_with_state(
                         home,
                         state.maximized,
                         state.running,
-                        expanded,
+                        expanded || mode == TitleBarMode::Merged,
                     ))
                 })
                 .when(mode != TitleBarMode::Merged, |this| {

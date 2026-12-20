@@ -77,17 +77,8 @@ const ITEM_VIEW_MODE: SettingsEntryMenuItem = SettingsEntryMenuItem {
     command: "view-mode",
 };
 
-const ITEM_CUSTOMIZE_TOOLBAR: SettingsEntryMenuItem = SettingsEntryMenuItem {
-    id: "settings-menu-customize-toolbar",
-    label: "自定义主工具栏",
-    shortcut: None,
-    status: None,
-    icon: None,
-    submenu: true,
-    command: "customize-toolbar",
-};
-
-/// 与截图逐项一致：8 个菜单项 + 4 条分隔线；首项 `运行任何内容…` 打开即预选。
+/// 与 IDEA 2026.3 实测截图一致：可真实执行的 7 个菜单项 + 3 条分隔线；
+/// 「自定义主工具栏」对话框无后端（从菜单移除，不渲染点不动的假项/占位通知）。
 fn menu_entries() -> Vec<SettingsEntryMenuEntry> {
     use SettingsEntryMenuEntry::{Item, Separator};
     vec![
@@ -101,41 +92,36 @@ fn menu_entries() -> Vec<SettingsEntryMenuEntry> {
         Item(ITEM_THEME),
         Item(ITEM_KEYMAP),
         Item(ITEM_VIEW_MODE),
-        Separator,
-        Item(ITEM_CUSTOMIZE_TOOLBAR),
     ]
 }
 
-fn command_label(command: &str) -> &'static str {
-    match command {
-        "run-anything" => "运行任何内容",
-        "open-settings" => "设置",
-        "plugins" => "插件",
-        "backup-and-sync" => "Backup and Sync",
-        "theme" => "主题",
-        "keymap" => "按键映射",
-        "view-mode" => "视图模式",
-        "customize-toolbar" => "自定义主工具栏",
-        _ => "该功能",
-    }
-}
-
-/// 产品组合根注入设置入口菜单数据与命令路由。
+/// 产品组合根注入设置入口菜单数据与命令路由：每一项都落到真实动作或真实设置页。
 pub fn install(cx: &mut App) {
     install_settings_entry_menu(
         cx,
         SettingsEntryMenuConfig {
             entries: menu_entries(),
             on_activate: std::rc::Rc::new(|window, cx, command| match command {
+                "run-anything" => {
+                    window.dispatch_action(Box::new(keyide_ui::actions::builtin::GotoAction), cx);
+                }
                 "open-settings" => keyide_ui::settings::ui::open(window, cx),
+                "plugins" => keyide_ui::settings::ui::open_at(window, cx, Some("plugins"), None),
+                "backup-and-sync" => {
+                    keyide_ui::settings::ui::open_at(window, cx, Some("backup-sync"), None)
+                }
                 "theme" => keyide_ui::settings::ui::open_at(window, cx, Some("look-feel"), None),
                 "keymap" => keyide_ui::settings::ui::open_at(window, cx, Some("keymap"), None),
-                other => {
-                    keyide_ui::notifications::info(
-                        window,
+                "view-mode" => {
+                    window.dispatch_action(
+                        Box::new(keyide_ui::actions::builtin::ToggleViewModeAction),
                         cx,
-                        keyide_platform::notifications::GENERAL_GROUP,
-                        format!("{}尚未接入（占位）", command_label(other)),
+                    );
+                }
+                other => {
+                    keyide_ui::host::log_warn(
+                        cx,
+                        format!("设置入口菜单命令没有已接线处理器: {other}"),
                     );
                 }
             }),

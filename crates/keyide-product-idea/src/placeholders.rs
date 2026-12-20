@@ -1,5 +1,5 @@
-//! IDEA 产品专属占位工具窗口（F-10）：数据库 / Python 控制台 / Rust 工具窗的
-//! 占位文案、图标与面板工厂由产品包提供；平台插件不再携带这些产品内容。
+//! IDEA 产品专属外层工具窗口（F-10 起；2026-12-21 返工：数据库 / Python 控制台 / Rust 工具窗）。
+//! 图标与停靠顺序沿用原产品数据；文案改为 IDEA 原生空态说明，不再出现“占位”字样。
 
 use keyide_platform::Application;
 use keyide_platform::plugin::PluginId;
@@ -11,7 +11,7 @@ pub const PLACEHOLDER_PLUGIN_ID: PluginId = PluginId("idea.placeholders");
 pub fn tool_windows() -> [ToolWindowDescriptor; 3] {
     [
         ToolWindowDescriptor::new("database", "数据库", ToolWindowAnchor::Right, 1)
-            .with_hint("数据库工具窗口尚未接入（占位）。")
+            .with_hint("未配置数据源")
             .with_icon(include_bytes!("../assets/icons/database_dark.svg")),
         ToolWindowDescriptor::new(
             "python-console",
@@ -19,17 +19,17 @@ pub fn tool_windows() -> [ToolWindowDescriptor; 3] {
             ToolWindowAnchor::Right,
             2,
         )
-        .with_hint("Python 控制台工具窗口尚未接入（占位）。")
+        .with_hint("未配置 Python 解释器")
         .with_icon(include_bytes!(
             "../assets/icons/pythonConsoleToolWindow@20x20_dark.svg"
         )),
         ToolWindowDescriptor::new("rust", "Rust", ToolWindowAnchor::Right, 3)
-            .with_hint("Rust/Cargo 工具窗口尚未接入（占位）。")
+            .with_hint("未找到 Cargo 项目")
             .with_icon(include_bytes!("../assets/icons/rust@20x20_dark.svg")),
     ]
 }
 
-/// 向应用扩展点注册产品占位工具窗描述符（组合根在插件装载后调用）。
+/// 向应用扩展点注册产品外层工具窗描述符（组合根在插件装载后调用）。
 pub fn install(application: &Application) -> Result<(), String> {
     for descriptor in tool_windows() {
         let order = i32::try_from(descriptor.order).unwrap_or(i32::MAX);
@@ -41,7 +41,7 @@ pub fn install(application: &Application) -> Result<(), String> {
     Ok(())
 }
 
-/// 产品占位面板工厂（由组合根按当前产品注册到插件面板工厂表）。
+/// 产品工具窗面板工厂（由组合根按当前产品注册到插件面板工厂表）。
 pub fn panel_factory(facts: PanelFacts) -> PanelFactory {
     placeholder_factory(facts)
 }
@@ -51,7 +51,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn product_placeholders_keep_idea_copy_icons_and_right_rail_orders() {
+    fn product_placeholder_tool_windows_keep_idea_copy_icons_and_right_rail_orders() {
         let windows = tool_windows();
         assert_eq!(
             windows.map(|window| window.id),
@@ -66,7 +66,15 @@ mod tests {
         assert_eq!(windows[0].order, 1);
         assert_eq!(windows[1].order, 2);
         assert_eq!(windows[2].order, 3);
-        assert!(windows[0].hint.contains("占位"));
+        assert_eq!(windows[0].hint, "未配置数据源");
+        assert_eq!(windows[1].hint, "未配置 Python 解释器");
+        assert_eq!(windows[2].hint, "未找到 Cargo 项目");
+        assert!(
+            windows
+                .iter()
+                .all(|window| !window.hint.contains("占位") && !window.hint.contains("尚未接入")),
+            "外层空态不得再出现占位/尚未接入文案"
+        );
         assert!(windows[1].title.contains("Python"));
         assert!(windows[2].title.contains("Rust"));
     }

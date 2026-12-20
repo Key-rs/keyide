@@ -15,7 +15,7 @@ use keyide_platform::application::{Application, Project};
 use keyide_platform::status_bar::StatusBarSide;
 use keyide_platform::ui::host::HostWindowId;
 
-use crate::actions::builtin::{FocusToolWindow, TitleBarPlaceholderAction};
+use crate::actions::builtin::FocusToolWindow;
 use crate::actions::kernel::InvokePluginAction;
 use crate::design::{
     StatusBarProductItem, current_icon, current_ide_theme, current_status_bar_content,
@@ -268,16 +268,6 @@ fn left_item(
         .flex()
         .items_center()
         .gap(px(5.))
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover_bg))
-        .on_click(move |_: &ClickEvent, window, cx| {
-            window.dispatch_action(
-                Box::new(TitleBarPlaceholderAction(SharedString::from(
-                    "分支/工程选择器",
-                ))),
-                cx,
-            );
-        })
         .child(icon)
         .child(
             div()
@@ -391,12 +381,13 @@ fn build_item(
     )
 }
 
+/// 行:列 / 行尾序列 / 编码 / 缩进：纯状态读数（当前没有弹层编辑入口，不伪装可点控件）。
 fn editor_info_items(
     cx: &App,
     host: Option<&dyn StatusBarHost>,
     window: HostWindowId,
     fg: Hsla,
-    hover_bg: Hsla,
+    _hover_bg: Hsla,
 ) -> Vec<AnyElement> {
     let Some(info) = host.and_then(|host| host.editor_info(cx, window)) else {
         return Vec::new();
@@ -405,16 +396,14 @@ fn editor_info_items(
         (
             "status-bar-position",
             format!("{}:{}", info.line, info.column),
-            "转到行/列",
         ),
-        ("status-bar-line-ending", info.line_ending, "更改行尾序列"),
-        ("status-bar-encoding", info.encoding, "更改文件编码"),
-        ("status-bar-indent", info.indent, "更改缩进"),
+        ("status-bar-line-ending", info.line_ending),
+        ("status-bar-encoding", info.encoding),
+        ("status-bar-indent", info.indent),
     ];
     entries
         .into_iter()
-        .map(|(id, label, placeholder)| {
-            let action = SharedString::from(placeholder);
+        .map(|(id, label)| {
             div()
                 .id(id)
                 .aria_label(label.clone())
@@ -427,19 +416,14 @@ fn editor_info_items(
                 .text_size(px(12.))
                 .text_color(fg)
                 .whitespace_nowrap()
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover_bg))
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    window.dispatch_action(Box::new(TitleBarPlaceholderAction(action.clone())), cx);
-                })
                 .child(label)
                 .into_any_element()
         })
         .collect()
 }
 
+/// 产品状态栏项（如 `Cargo Check`）：点击聚焦 Build 工具窗查看构建输出（真实动作）。
 fn product_item(cx: &App, fg: Hsla, hover_bg: Hsla, item: &StatusBarProductItem) -> AnyElement {
-    let action_label = SharedString::from(item.text);
     let mut row = div()
         .id(SharedString::from(item.id))
         .aria_label(SharedString::from(item.aria_label))
@@ -454,10 +438,7 @@ fn product_item(cx: &App, fg: Hsla, hover_bg: Hsla, item: &StatusBarProductItem)
         .cursor_pointer()
         .hover(move |style| style.bg(hover_bg))
         .on_click(move |_: &ClickEvent, window, cx| {
-            window.dispatch_action(
-                Box::new(TitleBarPlaceholderAction(action_label.clone())),
-                cx,
-            );
+            window.dispatch_action(Box::new(FocusToolWindow(PanelName("build"))), cx);
         })
         .child(
             div()

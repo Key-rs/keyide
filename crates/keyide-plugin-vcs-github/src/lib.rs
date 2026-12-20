@@ -35,7 +35,7 @@ impl Plugin for VcsGithubPlugin {
         contribute_tool_window(
             host,
             ToolWindowDescriptor::new("pull-requests", "拉取请求", ToolWindowAnchor::Left, 2)
-                .with_hint("GitHub 拉取请求占位：M5 接版本控制。")
+                .with_hint("未找到拉取请求")
                 // 不在平台默认表里；实测在左竖条上组第 3 枚，本机 `programs` 仓库 remote 是 GitHub。
                 // GithubIcons.PullRequestsToolWindow 是 load(expuiPath, path) 双路径加载，expui 优先
                 // → org/jetbrains/plugins/github/expui/pullRequests_dark.svg

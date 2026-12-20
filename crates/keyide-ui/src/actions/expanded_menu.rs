@@ -153,7 +153,16 @@ fn row_offset(rows: &[Row], target: usize) -> f32 {
     rows.iter().take(target).map(row_height).sum::<f32>()
 }
 
+/// 同一个菜单组件两种形态：`Overlay` = 点 ☰ 展开的临时菜单条；`Merged` = 直接嵌在标题栏里的
+/// 合并主菜单条（常驻显示 12 组标题；点击标题弹菜单；点外/Esc 只关弹层不收起菜单条）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuBarVariant {
+    Overlay,
+    Merged,
+}
+
 pub struct ExpandedMenu {
+    variant: MenuBarVariant,
     expanded: bool,
     selected: Option<usize>,
     hover: Option<usize>,
@@ -171,6 +180,7 @@ pub struct ExpandedMenu {
 impl ExpandedMenu {
     pub fn new(cx: &mut App) -> Entity<Self> {
         cx.new(|cx| Self {
+            variant: MenuBarVariant::Overlay,
             expanded: false,
             selected: None,
             hover: None,
@@ -183,6 +193,33 @@ impl ExpandedMenu {
             item_lefts: Rc::new(RefCell::new(Vec::new())),
             _subscription: None,
         })
+    }
+
+    /// 合并主菜单条实体（`TitleBarMode::Merged` 用）：常驻显示标题，弹层状态与展开态共用。
+    pub fn new_merged(cx: &mut App) -> Entity<Self> {
+        let initial = if cx.try_global::<super::kernel::ActionRegistry>().is_some() {
+            snapshot(cx)
+        } else {
+            Vec::new()
+        };
+        cx.new(move |cx| Self {
+            variant: MenuBarVariant::Merged,
+            expanded: true,
+            selected: None,
+            hover: None,
+            sub_open: None,
+            sub_hover: None,
+            in_submenu: false,
+            snapshot: initial,
+            focus_handle: cx.focus_handle(),
+            action_context: None,
+            item_lefts: Rc::new(RefCell::new(Vec::new())),
+            _subscription: None,
+        })
+    }
+
+    pub fn is_merged(&self) -> bool {
+        self.variant == MenuBarVariant::Merged
     }
 
     pub fn is_expanded(&self) -> bool {
@@ -201,6 +238,23 @@ impl ExpandedMenu {
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.variant == MenuBarVariant::Merged {
+            if self.selected.is_none() && self.hover.is_none() {
+                return;
+            }
+            self.selected = None;
+            self.hover = None;
+            self.sub_open = None;
+            self.sub_hover = None;
+            self.in_submenu = false;
+            if let Some(context) = self.action_context.take()
+                && !self.focus_handle.contains_focused(window, cx)
+            {
+                window.focus(&context, cx);
+            }
+            cx.notify();
+            return;
+        }
         if !self.expanded && self.selected.is_none() {
             return;
         }
@@ -235,7 +289,9 @@ impl ExpandedMenu {
     }
 
     fn open(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.snapshot = snapshot(cx);
+        if self.variant == MenuBarVariant::Overlay || self.snapshot.is_empty() {
+            self.snapshot = snapshot(cx);
+        }
         if index >= self.snapshot.len() {
             self.close(window, cx);
             return;
@@ -774,7 +830,8 @@ fn render_title(title: &str, color: gpui_kit::Hsla) -> AnyElement {
 
 impl Render for ExpandedMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.expanded {
+        let merged = self.variant == MenuBarVariant::Merged;
+        if !merged && !self.expanded {
             return div().size_full().into_any_element();
         }
         let Some(bar) = current_title_bar(cx) else {
@@ -803,19 +860,25 @@ impl Render for ExpandedMenu {
         let window_height = f32::from(window.viewport_size().height);
 
         let menu_strip = div()
-            .id("keyide-expanded-menu")
+            .id(if merged {
+                "keyide-merged-menu-items"
+            } else {
+                "keyide-expanded-menu"
+            })
             .test_support()
             .relative()
             .flex()
             .flex_none()
             .items_center()
             .h_full()
-            .overflow_hidden()
-            .pr(bar.menu_panel_extra)
-            .border_r(bar.separator_width)
-            .border_color(bar.background)
-            .bg(bar.background)
-            .child(backdrop)
+            .when(!merged, |this| {
+                this.overflow_hidden()
+                    .pr(bar.menu_panel_extra)
+                    .border_r(bar.separator_width)
+                    .border_color(bar.background)
+                    .bg(bar.background)
+                    .child(backdrop)
+            })
             .children(titles.into_iter().enumerate().map(|(ix, title)| {
                 let lefts = item_lefts.clone();
                 let is_selected = selected == Some(ix);
@@ -959,6 +1022,21 @@ impl Render for ExpandedMenu {
             }
         }
 
+        if merged {
+            return div()
+                .id("keyide-merged-menu")
+                .test_support()
+                .relative()
+                .flex()
+                .items_center()
+                .h_full()
+                .track_focus(&self.focus_handle)
+                .on_key_down(cx.listener(Self::on_key_down))
+                .on_mouse_down_out(cx.listener(Self::on_mouse_down_out))
+                .child(menu_strip)
+                .children(popup_layers)
+                .into_any_element();
+        }
         div()
             .id("keyide-expanded-overlay")
             .test_support()

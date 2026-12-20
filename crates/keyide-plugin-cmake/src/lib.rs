@@ -63,7 +63,7 @@ impl Plugin for CMakePlugin {
         contribute_tool_window(
             host,
             ToolWindowDescriptor::new("targets", "目标", ToolWindowAnchor::Right, 4)
-                .with_hint("CMake 目标与工具链占位。")
+                .with_hint("未找到 CMake 目标")
                 // 归口未定（PLAN §2.5 缺口 4）：平台默认表把 `Services` 放在 BOTTOM，而实测右竖条
                 // 没有一枚明显是目标管理的按钮。核实之前先按现状留在 RIGHT，不改名也不挪。
                 // 归口未定，图标先取 CMake 工程 flavor 的工具窗字形：

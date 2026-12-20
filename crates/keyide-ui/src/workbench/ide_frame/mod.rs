@@ -21,6 +21,7 @@ use gpui_kit::{
     StyledImage as _, Subscription, Task, Window, anchored, deferred, div, img, px,
 };
 use keyide_platform::commands::CommandPlace as Place;
+use keyide_platform::settings::SettingsStore;
 use keyide_platform::ui::host::HostWindowId;
 use keyide_platform::window_sessions::WindowId;
 
@@ -31,8 +32,8 @@ use crate::actions::builtin::{
     HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction, OpenTitleBarDropdown,
     OpenToolwindowMenu, RebuildProjectAction, RenameSymbolAction, ResetToolWindowLayoutAction,
     RunActiveConfigAction, RunTestsAction, SaveAllAction, ShowLocalHistoryAction,
-    ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction, TitleBarPlaceholderAction,
-    ToggleLineBreakpointAction, ToggleMainMenu, ToggleSettingsEntryMenuAction,
+    ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction, ToggleLineBreakpointAction,
+    ToggleMainMenu, ToggleSettingsEntryMenuAction, ToggleViewModeAction,
 };
 use crate::actions::carrier;
 use crate::actions::expanded_menu::ExpandedMenu;
@@ -58,6 +59,8 @@ use crate::tool_windows::registry::Registry;
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 /// 主停靠区的标识与版本。
 const DOCK_AREA_ID: &str = "keyide-main";
+/// 主菜单显示模式持久化 key（`hamburger` / `merged`，IDEA `ShowMode`）。
+const VIEW_MODE_KEY: &str = "view-mode";
 /// 默认窗口客户区尺寸（宽 × 高）。
 pub const DEFAULT_WORKSPACE_WIDTH: f32 = 1384.;
 pub const DEFAULT_WORKSPACE_HEIGHT: f32 = 992.;
@@ -292,6 +295,7 @@ pub struct Workspace {
     pub dock_area: Entity<DockArea>,
     app_menu_bar: Entity<AppMenuBar>,
     expanded_menu: Entity<ExpandedMenu>,
+    merged_menu_bar: Entity<ExpandedMenu>,
     settings_entry_menu: Entity<SettingsEntryMenu>,
     titlebar_focus: title_bar::TitleBarFocus,
     titlebar_dropdown: Entity<title_bar::TitleBarDropdown>,
@@ -306,6 +310,8 @@ pub struct Workspace {
     window_session_id: Option<WindowId>,
     host_window: HostWindowId,
     host: Rc<dyn FrameHost>,
+    /// 主菜单显示模式（IDEA `ShowMode`）：汉堡态（默认）或合并到主工具栏，持久化在 `view-mode`。
+    view_mode: title_bar::TitleBarMode,
 }
 
 impl Workspace {
@@ -447,6 +453,22 @@ impl Workspace {
         window.set_window_title(&host.window_title(cx));
 
         let state_dir = host.state_dir(cx, host_window);
+        let persisted_view_mode = state_dir
+            .as_ref()
+            .and_then(|dir| {
+                SettingsStore::new(dir)
+                    .load_json::<String>(VIEW_MODE_KEY)
+                    .ok()
+                    .flatten()
+            })
+            .map(|value| {
+                if value == "merged" {
+                    title_bar::TitleBarMode::Merged
+                } else {
+                    title_bar::TitleBarMode::Hamburger
+                }
+            })
+            .unwrap_or(title_bar::TitleBarMode::Hamburger);
         Self::install_layout(&dock_area, content, state_dir, window, cx);
         host.restore_project_session(cx, window, host_window);
         if window.focused(cx).is_none() {
@@ -458,6 +480,9 @@ impl Workspace {
 
         let expanded_menu = ExpandedMenu::new(cx);
         cx.observe(&expanded_menu, |_, _, cx| cx.notify()).detach();
+        let merged_menu_bar = ExpandedMenu::new_merged(cx);
+        cx.observe(&merged_menu_bar, |_, _, cx| cx.notify())
+            .detach();
         let settings_entry_menu = cx.new(SettingsEntryMenu::new);
         cx.observe(&settings_entry_menu, |_, _, cx| cx.notify())
             .detach();
@@ -489,6 +514,7 @@ impl Workspace {
             dock_area,
             app_menu_bar,
             expanded_menu,
+            merged_menu_bar,
             settings_entry_menu,
             titlebar_focus,
             titlebar_dropdown,
@@ -503,6 +529,7 @@ impl Workspace {
             window_session_id,
             host_window,
             host,
+            view_mode: persisted_view_mode,
         }
     }
 
@@ -788,18 +815,33 @@ impl Workspace {
             .update(cx, |menu, cx| menu.toggle(window, cx));
     }
 
-    pub fn on_titlebar_placeholder(
+    /// 切换主菜单显示模式（☰ 汉堡态 ↔ 合并到主工具栏）并落盘 `view-mode`。
+    pub fn on_toggle_view_mode(
         &mut self,
-        action: &TitleBarPlaceholderAction,
-        window: &mut Window,
+        _: &ToggleViewModeAction,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let _ = crate::notifications::info(
-            window,
-            cx,
-            keyide_platform::notifications::GENERAL_GROUP,
-            format!("{}尚未接入（占位）", action.0),
-        );
+        self.view_mode = match self.view_mode {
+            title_bar::TitleBarMode::Merged => title_bar::TitleBarMode::Hamburger,
+            _ => title_bar::TitleBarMode::Merged,
+        };
+        if let Some(dir) = self.host.state_dir(cx, self.host_window) {
+            let value = if self.view_mode == title_bar::TitleBarMode::Merged {
+                "merged"
+            } else {
+                "hamburger"
+            };
+            if let Err(error) = SettingsStore::new(dir).save_json(VIEW_MODE_KEY, &value.to_string())
+            {
+                crate::host::log_warn(cx, format!("保存视图模式失败: {error}"));
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn view_mode(&self) -> title_bar::TitleBarMode {
+        self.view_mode
     }
 
     /// 打开标题栏下拉弹层：条目优先取宿主真实数据，缺失时回退中性默认模型。
@@ -822,6 +864,9 @@ impl Workspace {
             .title_bar_dropdown_items(cx, self.host_window, kind);
         if items.is_empty() {
             items = title_bar::default_title_bar_dropdown_items(kind, &content, &project_name);
+        }
+        if items.is_empty() {
+            return;
         }
         self.titlebar_dropdown.update(cx, |dropdown, cx| {
             dropdown.open(kind, px(action.anchor_x), items, window, cx);
@@ -1080,7 +1125,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_show_diff))
             .on_action(cx.listener(Self::on_show_local_history))
             .on_action(cx.listener(Self::on_toggle_main_menu))
-            .on_action(cx.listener(Self::on_titlebar_placeholder))
+            .on_action(cx.listener(Self::on_toggle_view_mode))
             .on_action(cx.listener(Self::on_open_titlebar_dropdown))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
             .on_drag_move::<dnd::ToolWindowDrag>(move |event, _, cx| {
@@ -1105,8 +1150,9 @@ impl Render for Workspace {
             )
             .child(title_bar::title_bar_with_state(
                 Some(project),
-                title_bar::TitleBarMode::Hamburger,
+                self.view_mode,
                 self.app_menu_bar.clone(),
+                Some(self.merged_menu_bar.clone()),
                 menu_overlay,
                 title_bar::TitleBarState {
                     maximized: window.is_maximized(),

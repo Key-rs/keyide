@@ -99,10 +99,10 @@ pub struct GotoAction;
 #[action(namespace = chrome, no_json)]
 pub struct ToggleMainMenu;
 
-/// 标题栏尚未接入下拉/功能的控件占位动作：由宿主显示 IDEA 风格占位说明（不静默吞点击）。
-#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+/// 切换主菜单显示模式：汉堡态（☰ 展开）↔ 合并到主工具栏（IDEA `ShowMode.TOOLBAR_WITH_MENU`）。
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = chrome, no_json)]
-pub struct TitleBarPlaceholderAction(pub SharedString);
+pub struct ToggleViewModeAction;
 
 /// 标题栏组合框展开下拉弹层：`menu` 为稳定菜单键，`anchor_x` 为触发点窗口坐标。
 #[derive(Clone, Debug, PartialEq, gpui_kit::Action)]

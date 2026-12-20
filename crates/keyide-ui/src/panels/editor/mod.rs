@@ -1203,7 +1203,7 @@ pub fn editor_contribution() -> keyide_platform::tool_windows::ToolWindowDescrip
         keyide_platform::tool_windows::ToolWindowAnchor::Center,
         0,
     )
-    .with_hint("编辑器占位：拖拽标签可以把它拆成两栏。")
+    .with_hint("编辑文件")
     .with_closable(false)
 }
 

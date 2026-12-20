@@ -76,19 +76,6 @@ impl TitleBarDropdownKind {
             TitleBarDropdownKind::NewChatMenu => "新建会话选项菜单",
         }
     }
-
-    /// 未接入下拉内容时的占位提示文案。
-    fn placeholder_label(self) -> &'static str {
-        match self {
-            TitleBarDropdownKind::Project => "打开最近工程…",
-            TitleBarDropdownKind::Branch => "创建新分支…",
-            TitleBarDropdownKind::Home => "主页操作…",
-            TitleBarDropdownKind::Profile => "管理配置…",
-            TitleBarDropdownKind::RunConfig => "编辑运行配置…",
-            TitleBarDropdownKind::NewChat => "新建会话",
-            TitleBarDropdownKind::NewChatMenu => "其他会话选项…",
-        }
-    }
 }
 
 /// 标题栏下拉弹层条目（中性 DTO）。
@@ -136,7 +123,8 @@ impl TitleBarDropdownItem {
     }
 }
 
-/// 宿主未提供条目时的中性占位模型：当前值打勾 + 一个禁用占位项并写明原因。
+/// 宿主未提供条目时的中性降级模型：只列当前值（打勾）；新建会话整组在无会话后端时
+/// 是禁用态（不再渲染任何“尚未接入”占位条目）。
 pub fn default_title_bar_dropdown_items(
     kind: TitleBarDropdownKind,
     content: &TitleBarContent,
@@ -151,20 +139,9 @@ pub fn default_title_bar_dropdown_items(
             "current-run-config",
             content.default_run_configuration.to_string(),
         ),
-        TitleBarDropdownKind::NewChat | TitleBarDropdownKind::NewChatMenu => {
-            return vec![
-                TitleBarDropdownItem::new("placeholder", kind.placeholder_label())
-                    .disabled(true)
-                    .hint("尚未接入（占位）"),
-            ];
-        }
+        TitleBarDropdownKind::NewChat | TitleBarDropdownKind::NewChatMenu => return Vec::new(),
     };
-    vec![
-        TitleBarDropdownItem::new(current_id, current_label).checked(true),
-        TitleBarDropdownItem::new("placeholder", kind.placeholder_label())
-            .disabled(true)
-            .hint("尚未接入（占位）"),
-    ]
+    vec![TitleBarDropdownItem::new(current_id, current_label).checked(true)]
 }
 
 /// 下拉弹层选中/关闭事件。

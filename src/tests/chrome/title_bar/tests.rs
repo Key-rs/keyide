@@ -220,11 +220,9 @@ fn title_bar_control_state_matrix_uses_title_bar_tokens(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut TestAppContext) {
+fn hamburger_controls_dispatch_real_actions_and_new_chat_is_inert(cx: &mut TestAppContext) {
     use gpui_kit::{FocusHandle, InteractiveElement as _, ParentElement as _, Styled as _};
-    use keyide_ui::actions::builtin::{
-        BuildProjectAction, GotoAction, OpenToolwindowMenu, TitleBarPlaceholderAction,
-    };
+    use keyide_ui::actions::builtin::{BuildProjectAction, GotoAction, OpenToolwindowMenu};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -255,11 +253,6 @@ fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut Tes
                 .on_action(cx.listener(|this, _: &OpenToolwindowMenu, _, cx| {
                     this.log("more", cx);
                 }))
-                .on_action(
-                    cx.listener(|this, action: &TitleBarPlaceholderAction, _, cx| {
-                        this.log(format!("placeholder:{}", action.0), cx);
-                    }),
-                )
                 .on_action(cx.listener(
                     |this, action: &keyide_ui::actions::builtin::OpenTitleBarDropdown, _, cx| {
                         this.log(format!("dropdown:{}", action.menu), cx);
@@ -302,6 +295,11 @@ fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut Tes
         window.click("titlebar-search", cx);
         window.click("titlebar-more", cx);
         window.click("titlebar-new-chat", cx);
+        assert_eq!(
+            window.find("titlebar-new-chat").disabled(),
+            Some(true),
+            "无会话后端时新建会话按 IDEA 禁用态（不派发占位通知）"
+        );
         window.click("titlebar-project", cx);
     })
     .unwrap();
@@ -311,8 +309,10 @@ fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut Tes
     assert!(entries.contains(&"search".to_string()), "{entries:?}");
     assert!(entries.contains(&"more".to_string()), "{entries:?}");
     assert!(
-        entries.iter().any(|entry| entry == "placeholder:新建会话"),
-        "{entries:?}"
+        entries
+            .iter()
+            .all(|entry| !entry.starts_with("placeholder:")),
+        "不再派发占位通知：{entries:?}"
     );
     assert!(
         entries.iter().any(|entry| entry == "dropdown:project"),
@@ -372,6 +372,7 @@ fn title_bar_controls_are_tab_focusable_and_keyboard_activated(cx: &mut TestAppC
                     }),
                     TitleBarMode::Hamburger,
                     self.menu.clone(),
+                    None,
                     None,
                     TitleBarState {
                         focus: Some(&self.focus),
@@ -522,6 +523,7 @@ fn title_bar_dropdown_renders_items_keyboard_selection_and_dismiss(cx: &mut Test
                     TitleBarMode::Hamburger,
                     self.menu.clone(),
                     None,
+                    None,
                     TitleBarState {
                         focus: Some(&self.focus),
                         ..TitleBarState::default()
@@ -542,7 +544,7 @@ fn title_bar_dropdown_renders_items_keyboard_selection_and_dismiss(cx: &mut Test
         TitleBarDropdownItem::new("release", "Release"),
         TitleBarDropdownItem::new("placeholder", "编辑运行配置…")
             .disabled(true)
-            .hint("尚未接入（占位）"),
+            .hint("禁用示例"),
     ];
     let log = Rc::new(RefCell::new(Vec::new()));
     let log_for_window = log.clone();

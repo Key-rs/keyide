@@ -57,7 +57,7 @@ impl Plugin for PlatformPlugin {
 
 fn project() -> ToolWindowDescriptor {
     ToolWindowDescriptor::new("project", "项目", ToolWindowAnchor::Left, 0)
-        .with_hint("工程树占位：M4 接 LSP 与文件系统。")
+        .with_hint("项目文件树")
         .with_icon(include_bytes!("../assets/icons/project@20x20_dark.svg"))
 }
 

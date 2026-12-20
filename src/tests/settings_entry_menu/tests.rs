@@ -78,7 +78,7 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
         assert!(window.try_find("settings-entry-menu").is_some());
         assert_eq!(menu.read(cx).selected_index(), Some(0));
 
-        let expected: [(&str, &str); 8] = [
+        let expected: [(&str, &str); 7] = [
             ("settings-menu-run-anything", "运行任何内容…"),
             ("settings-menu-open-settings", "设置…"),
             ("settings-menu-plugins", "插件…"),
@@ -86,14 +86,13 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
             ("settings-menu-theme", "主题…"),
             ("settings-menu-keymap", "按键映射…"),
             ("settings-menu-view-mode", "视图模式…"),
-            ("settings-menu-customize-toolbar", "自定义主工具栏"),
         ];
         let mut last_y = f32::MIN;
         let panel = window.find("settings-entry-menu").bounds();
         assert!((f32::from(panel.size.width) - 200.).abs() <= 1.);
         assert!(
-            (f32::from(panel.size.height) - 246.).abs() <= 1.,
-            "IDEA 新 UI 弹出菜单高应为 246（2 边框 + 16 上下内边距 + 8×24 行 + 4×9 分隔线），实测 {}",
+            (f32::from(panel.size.height) - 213.).abs() <= 1.,
+            "IDEA 新 UI 弹出菜单高应为 213（2 边框 + 16 上下内边距 + 7×24 行 + 3×9 分隔线；无后端的自定义主工具栏项已移除），实测 {}",
             f32::from(panel.size.height)
         );
         for (id, label) in expected {
@@ -107,7 +106,7 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
             last_y = f32::from(bounds.origin.y);
             assert_eq!(window.find(id).label(), Some(label));
         }
-        for index in 0..4 {
+        for index in 0..3 {
             assert!(
                 window
                     .try_find(format!("settings-menu-separator-{index}"))
@@ -135,9 +134,9 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
         );
         assert!(
             window
-                .try_find("settings-menu-arrow-settings-menu-customize-toolbar")
-                .is_some(),
-            "自定义主工具栏应有子菜单箭头"
+                .try_find("settings-menu-customize-toolbar")
+                .is_none(),
+            "无后端且会弹占位通知的「自定义主工具栏」不再渲染"
         );
 
         // ↓ 跳过分隔线落到“设置…”（MENU_ENTRIES 下标 2）；Esc 关闭。
@@ -160,14 +159,14 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
 }
 
 #[gpui_kit::test]
-fn settings_entry_menu_placeholder_item_closes_menu_and_notifies(cx: &mut TestAppContext) {
+fn settings_entry_menu_view_mode_item_dispatches_and_closes_menu(cx: &mut TestAppContext) {
     let (view, cx) = open_harness(cx);
     cx.update(|window, cx| {
         let menu = view.read(cx).menu.clone();
         window.render_frame(cx);
         toggle_menu(&view, window, cx);
         window.render_frame(cx);
-        window.click("settings-menu-plugins", cx);
+        window.click("settings-menu-view-mode", cx);
         window.render_frame(cx);
         assert!(window.try_find("settings-entry-menu").is_none());
         assert_eq!(menu.read(cx).selected_index(), None);

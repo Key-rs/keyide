@@ -5,7 +5,7 @@ use keyide_ui::kit::component::dock::{BasePanel, Panel, PanelEvent};
 use keyide_ui::kit::prelude::FluentBuilder as _;
 use keyide_ui::kit::{
     App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
 use keyide_ui::panels::{PanelFacts, is_panel_visible};
 
@@ -56,22 +56,25 @@ impl Render for PullRequestsPanel {
         let theme = current_ide_theme(cx);
         let title_color = theme.as_ref().map(|theme| theme.active.settings.text);
         let hint_color = theme.as_ref().map(|theme| theme.active.settings.text_muted);
+        // IDEA Pull Requests 工具窗空态：居中标题（13 半粗）+ 说明（12 弱化）。
         div()
             .size_full()
-            .p_4()
+            .px(px(24.))
             .flex()
             .flex_col()
+            .items_center()
+            .justify_center()
             .gap_1()
             .child(
                 div()
-                    .text_base()
+                    .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .when_some(title_color, |this, color| this.text_color(color))
                     .child(self.facts.title),
             )
             .child(
                 div()
-                    .text_sm()
+                    .text_size(px(12.))
                     .when_some(hint_color, |this, color| this.text_color(color))
                     .child(self.facts.hint),
             )

@@ -297,14 +297,14 @@ fn status_bar_cursor_move_refreshes_position_live(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn status_bar_items_dispatch_toolwindow_and_placeholder_actions(cx: &mut TestAppContext) {
+fn status_bar_items_dispatch_real_toolwindow_and_build_actions(cx: &mut TestAppContext) {
     use gpui_kit::{
         FocusHandle, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
         Styled as _,
     };
     use keyide_platform::application::Application;
     use keyide_platform::ui::host::HostWindowId;
-    use keyide_ui::actions::builtin::{FocusToolWindow, TitleBarPlaceholderAction};
+    use keyide_ui::actions::builtin::FocusToolWindow;
     use keyide_ui::chrome::status_bar::{
         StatusBarBuildInfo, StatusBarBuildState, StatusBarEditorInfo, StatusBarHost,
         StatusBarLeftContent, StatusBarTaskInfo, install_status_bar_host, status_bar,
@@ -375,14 +375,6 @@ fn status_bar_items_dispatch_toolwindow_and_placeholder_actions(cx: &mut TestApp
                     this.log.borrow_mut().push(format!("focus:{}", action.0.0));
                     cx.notify();
                 }))
-                .on_action(
-                    cx.listener(|this, action: &TitleBarPlaceholderAction, _, cx| {
-                        this.log
-                            .borrow_mut()
-                            .push(format!("placeholder:{}", action.0));
-                        cx.notify();
-                    }),
-                )
                 .child(div().flex_1())
                 .child(status_bar(
                     cx,
@@ -426,16 +418,18 @@ fn status_bar_items_dispatch_toolwindow_and_placeholder_actions(cx: &mut TestApp
         "{entries:?}"
     );
     assert!(entries.contains(&"focus:build".to_string()), "{entries:?}");
-    assert!(
-        entries.contains(&"placeholder:转到行/列".to_string()),
-        "{entries:?}"
+    let build_focus = entries
+        .iter()
+        .filter(|entry| entry.as_str() == "focus:build")
+        .count();
+    assert_eq!(
+        build_focus, 2,
+        "构建状态与 Cargo Check 都走真实 FocusToolWindow(build)：{entries:?}"
     );
     assert!(
-        entries.contains(&"placeholder:更改文件编码".to_string()),
-        "{entries:?}"
-    );
-    assert!(
-        entries.contains(&"placeholder:Cargo Check".to_string()),
-        "{entries:?}"
+        entries
+            .iter()
+            .all(|entry| !entry.starts_with("placeholder:")),
+        "不再派发占位通知：{entries:?}"
     );
 }
