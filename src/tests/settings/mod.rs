@@ -70,6 +70,9 @@ mod keymap_tests;
 mod updates_tests;
 
 #[cfg(test)]
+mod privacy_tests;
+
+#[cfg(test)]
 mod ep_bridge_tests {
     use super::*;
 

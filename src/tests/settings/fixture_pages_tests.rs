@@ -949,21 +949,6 @@ fn fixture_page_system_settings_passwords_defaults_match_spec(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn fixture_page_system_settings_privacy_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("usage_stats", "false"),
-        ("crash_reports", "false"),
-        ("consent", "仅错误"),
-    ];
-    run_fixture_page_case(
-        cx,
-        "system-settings.privacy",
-        expected,
-        Some(("usage_stats", false)),
-    );
-}
-
-#[gpui_kit::test]
 fn fixture_page_system_settings_trusted_hosts_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("hosts", "localhost,127.0.0.1"),

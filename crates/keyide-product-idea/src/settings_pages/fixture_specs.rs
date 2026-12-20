@@ -1912,33 +1912,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "system-settings.privacy" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "usage_stats",
-                    label: "发送匿名使用统计",
-                    help: "默认关闭，不收集个人数据。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "crash_reports",
-                    label: "发送崩溃报告",
-                    help: "崩溃时附带堆栈与诊断信息。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "consent",
-                    label: "数据共享级别",
-                    help: "控制诊断数据范围。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "仅错误",
-                        choices: &["不共享", "仅错误", "完整诊断"],
-                    },
-                },
-            ],
-        }]),
         "system-settings.trusted-hosts" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

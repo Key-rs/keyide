@@ -314,6 +314,7 @@ impl GenericPagesDraft {
                     && node.id != "accessibility"
                     && node.id != "menus-toolbars"
                     && node.id != "system-settings.updates"
+                    && node.id != "system-settings.privacy"
                 {
                     out.push((
                         node.id.clone(),
