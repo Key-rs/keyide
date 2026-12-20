@@ -348,3 +348,30 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 行为：23 个菜单/工具栏根组与可展开子项；Add 对话框 9 个真实动作；自定义项编辑/上移/下移/删除；内置组隐藏与还原选定组/恢复所有默认设置；搜索实时过滤；`idea.settings.menus-toolbars.{hidden_groups,custom_entries}` 草稿 Apply/Reset/重开读回。测试：`menus_toolbars_page_tree_customize_apply_persist_and_restore`、`menus_toolbars_page_matches_measured_layout_geometry`。
 - 运行时未接线：自定义条目/隐藏组尚未驱动主窗菜单与竖条；通用页计数更新为 114 页/347 选项；全量 **1096 passed / 5 ignored / 0 failed**（根 354）。
 - 新流程：已按用户要求建立源码规格 fixture 批量抽取脚本 `.scratch/ui-parity-rework/_tools/build_settings_specs.py` → `.scratch/settings-spec/<page-id>.json`（109 非 Java 页：103 有选项，91 使用现有 spec.rs 作为显式 fallback，12 由源码直接抽取选项，48 页映射到 IDEA 源码类），自动截图 diff 脚本 `.scratch/ui-parity-rework/_tools/settings_page_diff.py` 输出 `diff.json`/`compare.png`。
+
+## 17. 设置页批量自动验收进度（2026-12-21，源码 fixture 流程）
+
+- 工具：`.scratch/ui-parity-rework/_tools/build_settings_specs.py`（109 非 Java 页 fixture：68 页映射 ConfigurableEP；48 页映射 IDEA 源码类；12 页源码直抽选项；91 页回退现有规格；`title_en` 82+22 补齐）、`settings_page_diff.py`（自动 diff JSON + compare.png）、`capture_batch.py`（IDEA 搜索导航截参考 + keyide 搜索导航截 after + diff）。
+- 通用实现：`fixture_specs.rs`（99 页/294 选项生成规格，其余 15 页回退旧规格）+ IDEA 式通用表单（单组不画标题线、16px 复选框、28px 输入、恢复按钮）+ 99 个逐页 fixture 行为测试。
+- 本轮自动采集页（#4–#21）content 区域 diff（阈值 8，区域 x256..866/y76..632，详细 JSON 见 `.scratch/ui-parity-rework/settings/<id>/diff.json`）：
+
+| 页面 id | content diff | 状态 | 说明 |
+| --- | --- | --- | --- |
+| `system-settings.updates` | 7.30% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.privacy` | 13.54% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.date-format` | 5.37% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.language-region` | 5.97% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.certificates` | 5.54% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.http-proxy` | 11.96% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.passwords` | 9.27% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.elevation` | 4.84% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.trusted-hosts` | 4.71% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `file-colors` | 7.66% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `scopes` | 11.65% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `notifications` | 12.83% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `data-editors` | 22.03% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `quick-lists` | 8.54% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `required-plugins` | 6.10% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `trusted-locations` | 6.02% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `path-variables` | 6.28% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `presentation-assistant` | 8.25% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
