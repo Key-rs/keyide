@@ -6,11 +6,15 @@
 mod appearance;
 mod drafts;
 mod forms;
+mod generic;
 mod keymap;
 mod language_servers;
 mod operations_page;
 mod plugin_page;
 mod plugins_page;
+mod spec;
+
+pub use generic::GenericPagesDraft;
 
 use std::any::Any;
 use std::rc::Rc;
@@ -56,6 +60,7 @@ pub struct IdeaSettingsPages {
     language_servers: LanguageServersDraft,
     keymap: KeymapState,
     plugin_pages: PluginPagesDraft,
+    leaf_pages: GenericPagesDraft,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -73,6 +78,23 @@ impl IdeaSettingsPages {
             init.project.as_ref(),
             init.settings_service.as_ref(),
         );
+        let settings = init.settings_service.clone().or_else(|| {
+            init.project
+                .as_ref()
+                .map(|project| project.settings_service().clone())
+                .or_else(|| {
+                    init.application
+                        .as_ref()
+                        .map(|application| application.settings_service().clone())
+                })
+        });
+        let leaf_pages = GenericPagesDraft::new(
+            window,
+            cx,
+            init.application.as_ref(),
+            init.project.as_ref(),
+            settings.as_ref(),
+        );
         let subscriptions = vec![keymap::watch_input(&keymap.input, cx)];
         Self {
             application: init.application.clone(),
@@ -85,6 +107,7 @@ impl IdeaSettingsPages {
             language_servers,
             keymap,
             plugin_pages,
+            leaf_pages,
             _subscriptions: subscriptions,
         }
     }
@@ -179,6 +202,7 @@ impl IdeaSettingsPages {
         inputs.extend(self.language_servers.inputs());
         inputs.push(self.keymap.input.clone());
         inputs.extend(self.plugin_pages.inputs());
+        inputs.extend(self.leaf_pages.inputs());
         inputs
     }
 
@@ -188,6 +212,7 @@ impl IdeaSettingsPages {
             || self.test.is_dirty(cx)
             || self.language_servers.is_dirty(cx)
             || self.plugin_pages.is_dirty(cx)
+            || self.leaf_pages.is_dirty(cx)
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -197,7 +222,7 @@ impl IdeaSettingsPages {
             "test" => self.test.is_dirty(cx),
             "language.servers" => self.language_servers.is_dirty(cx),
             other => other.strip_prefix("plugin:").map_or_else(
-                || self.plugin_pages.page_dirty(other, cx),
+                || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
             ),
         }
@@ -231,10 +256,12 @@ impl IdeaSettingsPages {
             ));
         };
         self.validate_pages(cx)?;
+        self.validate_generic_pages(cx)?;
         let plugin_updates = self
             .plugin_pages
             .build_updates(cx)
             .map_err(|(page_id, message)| (format!("plugin:{page_id}"), message))?;
+        let leaf_updates = self.leaf_pages.build_updates(cx)?;
         let run_update = if self.run.is_dirty(cx) {
             let config = self
                 .run
@@ -291,6 +318,7 @@ impl IdeaSettingsPages {
             || test_update.is_some()
             || language_dirty
             || !plugin_updates.is_empty()
+            || !leaf_updates.is_empty()
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -322,6 +350,9 @@ impl IdeaSettingsPages {
                 for (key, scope, value) in &plugin_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
+                for (key, scope, value) in &leaf_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
                 Ok(())
             });
             if let Err(error) = transaction {
@@ -329,6 +360,11 @@ impl IdeaSettingsPages {
                     && let Some(page_id) = self.plugin_pages.page_for_key(key)
                 {
                     return Err((format!("plugin:{page_id}"), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && let Some(page_id) = self.leaf_pages.page_for_key(key)
+                {
+                    return Err((page_id.to_string(), error.to_string()));
                 }
                 let page = match &error {
                     keyide_platform::settings::SettingsError::Validation { key, .. }
@@ -386,12 +422,28 @@ impl IdeaSettingsPages {
             }
         }
         self.plugin_pages.mark_saved(cx);
+        self.leaf_pages.mark_saved(cx);
         Ok(())
     }
 
     /// 放弃指定页面的未保存草稿并重新从持久化设置加载（BHV-06）。
     fn discard_page(&mut self, page_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         use keyide_ui::settings::schema;
+        if self.leaf_pages.has_page(page_id) {
+            let settings = self
+                .project
+                .as_ref()
+                .map(|project| project.settings_service().clone())
+                .or_else(|| {
+                    self.application
+                        .as_ref()
+                        .map(|application| application.settings_service().clone())
+                });
+            self.leaf_pages
+                .reload_page(page_id, window, cx, settings.as_ref());
+            cx.notify();
+            return;
+        }
         match page_id {
             "run" => {
                 if let Some(project) = self.project.clone()
@@ -493,6 +545,9 @@ impl IdeaSettingsPages {
         {
             self.test.reload(window, cx, config.as_ref());
         }
+        let settings = Some(project.settings_service().clone());
+        self.leaf_pages
+            .consume_events(window, cx, settings.as_ref(), events);
     }
 
     fn render_page_inner(
@@ -513,10 +568,8 @@ impl IdeaSettingsPages {
             NodeKind::Plugins => Some(self.plugins_page(style, node, cx)),
             NodeKind::Operations => Some(self.operations_page(style, node, cx)),
             NodeKind::Plugin => Some(self.plugin_page(style, node, cx)),
-            NodeKind::Group | NodeKind::Placeholder => {
-                let _ = page_id;
-                None
-            }
+            NodeKind::Placeholder => self.generic_page(page_id, node, style, cx),
+            NodeKind::Group => None,
         }
     }
 }

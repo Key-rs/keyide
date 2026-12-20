@@ -293,7 +293,14 @@ impl SettingsView {
     }
 
     pub(crate) fn on_help(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.message = Some("帮助：设置文档尚未接入（占位）".to_string());
+        let message = self
+            .tree
+            .iter()
+            .find(|node| node.id == self.selected)
+            .or_else(|| self.active_node(&[]))
+            .map(|node| format!("帮助：{} — {}", node.title, node.description))
+            .unwrap_or_else(|| "帮助：在左侧分类树选择设置页以查看该页说明。".to_string());
+        self.message = Some(message);
         self.message_is_error = false;
         cx.notify();
     }

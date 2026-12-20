@@ -31,7 +31,7 @@ impl SettingsView {
         {
             return page;
         }
-        self.placeholder_page(s, node)
+        self.missing_provider_page(s, node)
     }
 
     fn overview_page(&self, s: &Settings, node: &TreeNode, cx: &mut Context<Self>) -> AnyElement {
@@ -84,24 +84,20 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn placeholder_page(&self, s: &Settings, node: &TreeNode) -> AnyElement {
-        let title = node.title.clone();
-        let description = node.description.clone();
+    /// 当前产品没有为叶页提供页面实现时的空态（带分类路径与说明，不含占位按钮）。
+    fn missing_provider_page(&self, s: &Settings, node: &TreeNode) -> AnyElement {
         let path = self.placeholder_path(&node.id);
         div()
-            .id(SharedString::from(format!(
-                "settings-placeholder-{}",
-                node.id
-            )))
+            .id(SharedString::from(format!("settings-missing-{}", node.id)))
             .test_support()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_3()
             .w_full()
             .max_w(px(760.))
             .child(
                 div()
-                    .id("settings-placeholder-path")
+                    .id("settings-missing-path")
                     .aria_label(path.clone())
                     .test_support()
                     .text_size(px(12.))
@@ -112,70 +108,28 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .id("settings-placeholder-title")
-                    .aria_label(title.clone())
+                    .id("settings-missing-title")
+                    .aria_label(node.title.clone())
                     .test_support()
                     .text_size(px(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(s.text)
-                    .child(title.clone()),
+                    .child(node.title.clone()),
             )
             .child(
                 div()
-                    .id("settings-placeholder-description")
-                    .aria_label(description.clone())
+                    .id("settings-missing-description")
                     .test_support()
                     .text_size(px(13.))
                     .line_height(relative(1.55))
                     .text_color(s.text)
-                    .child(description),
+                    .child(node.description.clone()),
             )
             .child(
                 div()
-                    .id("settings-placeholder-card")
-                    .test_support()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .p_4()
-                    .rounded(px(8.))
-                    .bg(s.sidebar_bg)
-                    .border_1()
-                    .border_color(s.border)
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(s.text)
-                            .child("此页面尚未实现"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(relative(1.55))
-                            .text_color(s.text_muted)
-                            .child(format!(
-                                "“{title}”设置页已在分类树中占位；具体选项将在后续切片实现。"
-                            )),
-                    )
-                    .child(
-                        div()
-                            .id("settings-placeholder-actions")
-                            .test_support()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .children(["添加", "编辑", "移除"].into_iter().enumerate().map(
-                                |(index, action)| {
-                                    let id = match index {
-                                        0 => "settings-placeholder-action-add",
-                                        1 => "settings-placeholder-action-edit",
-                                        _ => "settings-placeholder-action-remove",
-                                    };
-                                    disabled_placeholder_action(id, action, s)
-                                },
-                            )),
-                    ),
+                    .text_size(px(12.))
+                    .text_color(s.text_muted)
+                    .child("当前产品未注册该设置页的页面提供者。"),
             )
             .into_any_element()
     }
@@ -195,30 +149,6 @@ impl SettingsView {
             titles.join(" › ")
         }
     }
-}
-
-/// 占位页里的禁用操作按钮：按 IDEA 列表页通用操作位展示，明确禁用且给出可读原因。
-fn disabled_placeholder_action(id: &'static str, label: &'static str, s: &Settings) -> AnyElement {
-    use gpui_kit::base::A11yDisabledExt as _;
-
-    div()
-        .id(id)
-        .aria_label(format!("{label}（尚未实现）"))
-        .test_support()
-        .h(px(24.))
-        .px(px(10.))
-        .rounded(px(4.))
-        .border_1()
-        .border_color(s.border)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(12.))
-        .text_color(s.text_muted)
-        .opacity(0.5)
-        .child(label)
-        .a11y_disabled(true)
-        .into_any_element()
 }
 
 fn empty_state(s: &Settings) -> AnyElement {

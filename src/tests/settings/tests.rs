@@ -229,8 +229,13 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
         window.click("settings-link-vcs.log", cx);
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("日志"));
-        assert!(window.try_find("settings-placeholder-vcs.log").is_some());
-        assert!(window.try_find("settings-placeholder-card").is_some());
+        assert!(window.try_find("settings-generic-page-vcs.log").is_some());
+        assert!(
+            window
+                .try_find("settings-generic-vcs.log-bool-show_timestamps")
+                .is_some()
+        );
+        assert!(window.try_find("settings-placeholder-card").is_none());
 
         // 侧栏切换、pin 占位、帮助占位。
         window.click("settings-sidebar-toggle", cx);
@@ -338,18 +343,62 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn all_placeholder_leaf_pages_render_framework_with_title_empty_state_and_disabled_controls(
-    cx: &mut TestAppContext,
-) {
+fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut TestAppContext) {
     use keyide_ui::settings::ui::SettingsView;
     use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
 
-    let (root, config) = temp_base("placeholders");
+    let (root, config) = temp_base("generic-pages");
     cx.update(|cx| {
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);
+    let controller = view.read_with(cx, |view, _| view.pages_controller());
+    let pages_entity = {
+        let controller = controller.borrow();
+        let idea = controller
+            .as_any()
+            .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+            .expect("IDEA 设置页控制器");
+        idea.pages_entity()
+    };
+    let (generic_ids, generic_stats, generic_keys) = pages_entity.read_with(cx, |pages, _| {
+        let generic = pages.generic_pages();
+        let ids: Vec<String> = generic.page_ids().into_iter().map(str::to_string).collect();
+        let stats: Vec<(String, usize, usize)> = ids
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    generic.page_section_count(id),
+                    generic.page_option_count(id),
+                )
+            })
+            .collect();
+        let keys: Vec<(String, Vec<&'static str>)> = ids
+            .iter()
+            .map(|id| (id.clone(), generic.option_keys(id)))
+            .collect();
+        (ids, stats, keys)
+    });
+    assert!(
+        generic_ids.len() >= 171,
+        "172 个目录叶页都应有真实通用控件页（实际 {}）",
+        generic_ids.len()
+    );
+    for (id, sections, options) in &generic_stats {
+        assert!(*sections >= 1, "{id} 至少一个设置分组");
+        assert!(*options >= 2, "{id} 至少两个真实选项（实际 {options}）");
+    }
+    let mut option_total = 0usize;
+    for (_, keys) in &generic_keys {
+        option_total += keys.len();
+    }
+    assert!(
+        option_total >= 500,
+        "171+ 叶页应有 500+ 个持久化选项（实际 {option_total}）"
+    );
+
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
     let mut leaves: Vec<(String, String)> = Vec::new();
     fn collect(nodes: &[TreeNode], out: &mut Vec<(String, String)>) {
@@ -357,9 +406,6 @@ fn all_placeholder_leaf_pages_render_framework_with_title_empty_state_and_disabl
             if node.has_children() {
                 collect(&node.children, out);
             } else if node.kind == NodeKind::Placeholder {
-                assert!(!node.title.trim().is_empty(), "{} 缺少标题", node.id);
-                assert!(!node.description.trim().is_empty(), "{} 缺少说明", node.id);
-                assert!(!node.keywords.is_empty(), "{} 缺少关键词", node.id);
                 out.push((node.id.clone(), node.title.clone()));
             }
         }
@@ -367,10 +413,16 @@ fn all_placeholder_leaf_pages_render_framework_with_title_empty_state_and_disabl
     collect(&tree, &mut leaves);
     assert!(
         leaves.len() >= 150,
-        "IDEA 目录占位叶页数量应保持（实际 {}）",
+        "目录叶页数量应保持（实际 {}）",
         leaves.len()
     );
-    // 每个占位叶页按标题与 id 关键词可检索。
+    assert_eq!(
+        leaves.len(),
+        generic_ids.len(),
+        "每个 Placeholder 叶页都有通用真实页（不允许残留占位页）"
+    );
+
+    // 每个占位叶页按标题与 id 关键词仍可检索。
     for (id, title) in &leaves {
         let hits = keyide_ui::settings::ui::search_tree(&tree, title, 512);
         assert!(
@@ -384,61 +436,238 @@ fn all_placeholder_leaf_pages_render_framework_with_title_empty_state_and_disabl
             "搜索关键词 {id_tail} 未命中 {id}"
         );
     }
-    // 逐页渲染全部占位叶页：分类路径/标题/说明/空态卡片/禁用操作按钮。
-    let mut rendered = 0usize;
+
+    // 逐页渲染：不再有占位卡片/禁用占位按钮；每个选项都渲染成真实控件之一。
+    let key_map: std::collections::HashMap<String, Vec<&'static str>> =
+        generic_keys.into_iter().collect();
     for (id, title) in &leaves {
-        view.update(cx, |view, cx| {
-            view.select_page(id, false, cx);
-        });
+        view.update(cx, |view, cx| view.select_page(id, false, cx));
         cx.update(|window, cx| {
             window.render_frame(cx);
-            let page_id = format!("settings-placeholder-{id}");
             assert!(
                 window
-                    .try_find(gpui_kit::SharedString::from(page_id))
+                    .try_find(gpui_kit::SharedString::from(format!(
+                        "settings-generic-page-{id}"
+                    )))
                     .is_some(),
-                "占位页 {id} 未渲染"
+                "通用真实设置页 {id} 未渲染"
             );
             assert_eq!(
-                window.find("settings-placeholder-title").label(),
+                window.find("settings-generic-title").label(),
                 Some(title.as_str())
             );
             assert!(
                 window
-                    .find("settings-placeholder-path")
+                    .find("settings-generic-description")
+                    .label()
+                    .is_some_and(|text| !text.is_empty()),
+                "{id} 缺少说明"
+            );
+            assert!(
+                window
+                    .find("settings-generic-path")
                     .label()
                     .is_some_and(|path| path.contains(title.as_str())),
                 "{id} 缺少分类路径"
             );
-            assert!(
-                window
-                    .find("settings-placeholder-description")
-                    .label()
-                    .is_some_and(|description| !description.is_empty())
-            );
-            assert!(window.try_find("settings-placeholder-card").is_some());
-            for action in [
-                "settings-placeholder-action-add",
-                "settings-placeholder-action-edit",
-                "settings-placeholder-action-remove",
-            ] {
-                let snapshot = window.find(action);
-                assert_eq!(snapshot.disabled(), Some(true), "{id} {action} 应为禁用态");
-                let bounds = snapshot.bounds();
-                assert!(
-                    f32::from(bounds.size.width) > 0.0 && f32::from(bounds.size.height) > 0.0,
-                    "{id} {action} 应有几何尺寸"
-                );
-                assert!(
-                    snapshot
-                        .label()
-                        .is_some_and(|label| label.contains("尚未实现")),
-                    "{id} {action} 应给出禁用原因"
-                );
+            assert!(window.try_find("settings-placeholder-card").is_none());
+            assert!(window.try_find("settings-placeholder-actions").is_none());
+            let keys = key_map.get(id).expect("keys");
+            for key in keys {
+                let bool_id = format!("settings-generic-{id}-bool-{key}");
+                let choice_id = format!("settings-generic-{id}-choice-{key}");
+                let input_id = format!("settings-generic-{id}-input-{key}");
+                let rendered = window
+                    .try_find(gpui_kit::SharedString::from(bool_id))
+                    .is_some()
+                    || window
+                        .try_find(gpui_kit::SharedString::from(choice_id))
+                        .is_some()
+                    || window
+                        .try_find(gpui_kit::SharedString::from(input_id))
+                        .is_some();
+                assert!(rendered, "{id} 的选项 {key} 未渲染真实控件");
             }
         });
-        rendered += 1;
     }
-    assert_eq!(rendered, leaves.len());
+
+    // 帮助按钮给出当前页真实说明（不再是占位 toast）。
+    view.update(cx, |view, cx| view.select_page("vcs.log", false, cx));
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click("settings-help", cx);
+        window.render_frame(cx);
+        let help = window
+            .find("settings-message")
+            .label()
+            .unwrap_or_default()
+            .to_string();
+        assert!(help.starts_with("帮助：日志"), "帮助应来自页面说明：{help}");
+        assert!(
+            help.contains("配置“日志”相关选项"),
+            "帮助应含页面描述：{help}"
+        );
+    });
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}
+
+#[gpui_kit::test]
+fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut TestAppContext) {
+    use keyide_platform::serde_json::Value;
+    use keyide_ui::settings::ui::SettingsView;
+
+    let (root, config) = temp_base("generic-edit");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+    });
+    cx.run_until_parked();
+    let (view, cx) = cx.add_window_view(SettingsView::new);
+    let controller = view.read_with(cx, |view, _| view.pages_controller());
+    let pages_entity = {
+        let controller = controller.borrow();
+        let idea = controller
+            .as_any()
+            .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+            .expect("IDEA 设置页控制器");
+        idea.pages_entity()
+    };
+    let project = view.read_with(cx, |view, _| view.project().cloned().expect("工程"));
+    let settings = project.settings_service().clone();
+    let interval_input = pages_entity.read_with(cx, |pages, _| {
+        pages
+            .generic_pages()
+            .input_for("system-settings.updates", "interval_hours")
+            .expect("更新间隔输入框")
+    });
+
+    // 1) 文本/数字输入校验：越界值在应用时拒绝并定位到页，不写入持久化。
+    view.update(cx, |view, cx| {
+        view.select_page("system-settings.updates", false, cx)
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        set_input(window, cx, &interval_input, "9999");
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        let message = window
+            .find("settings-message")
+            .label()
+            .unwrap_or_default()
+            .to_string();
+        assert!(
+            message.contains("1–720") || message.contains("720"),
+            "越界校验错误应显示：{message}"
+        );
+        assert_eq!(view.read(cx).error_page(), Some("system-settings.updates"));
+        let persisted = settings
+            .get_raw("idea.settings.system-settings.updates.interval_hours")
+            .expect("读取持久化值");
+        assert_ne!(persisted, Value::from(9999i64), "非法值不得落盘");
+        assert_eq!(view.read(cx).selected_page(), "system-settings.updates");
+    });
+
+    // 2) 修正数字、切换单选与复选框后应用：全部持久化并清脏。
+    cx.update(|window, cx| {
+        set_input(window, cx, &interval_input, "48");
+        window.render_frame(cx);
+        window.click(
+            "settings-generic-system-settings.updates-choice-channel-抢先体验版",
+            cx,
+        );
+        window.click(
+            "settings-generic-system-settings.updates-bool-check_automatically",
+            cx,
+        );
+        window.render_frame(cx);
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        let message = window
+            .find("settings-message")
+            .label()
+            .unwrap_or_default()
+            .to_string();
+        assert!(
+            !view.read(cx).message_is_error(),
+            "应用应成功而非错误：{message}"
+        );
+    });
+    assert_eq!(
+        settings
+            .get_raw("idea.settings.system-settings.updates.interval_hours")
+            .expect("读取间隔"),
+        Value::from(48i64)
+    );
+    assert_eq!(
+        settings
+            .get_raw("idea.settings.system-settings.updates.channel")
+            .expect("读取渠道"),
+        Value::String("抢先体验版".to_string())
+    );
+    assert_eq!(
+        settings
+            .get_raw("idea.settings.system-settings.updates.check_automatically")
+            .expect("读取自动检查"),
+        Value::Bool(false)
+    );
+    cx.update(|_, cx| {
+        assert!(
+            !pages_entity.read(cx).generic_pages().is_dirty(cx),
+            "应用后通用页应清脏"
+        );
+    });
+
+    // 3) 修改后点“恢复已保存的值”：草稿回到已持久化值（不写盘）且清脏。
+    cx.update(|window, cx| {
+        window.click(
+            "settings-generic-system-settings.updates-bool-check_automatically",
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(pages_entity.read(cx).generic_pages().is_dirty(cx));
+        window.click("settings-generic-reset-system-settings.updates", cx);
+        window.render_frame(cx);
+        assert!(
+            !pages_entity.read(cx).generic_pages().is_dirty(cx),
+            "恢复已保存值后草稿清脏"
+        );
+    });
+    assert_eq!(
+        settings
+            .get_raw("idea.settings.system-settings.updates.check_automatically")
+            .expect("读取自动检查"),
+        Value::Bool(false)
+    );
+
+    // 4) 重新打开设置窗：从 SettingsService 读回已持久化草稿值（非默认值）。
+    cx.update(|_, cx| {
+        view.update(cx, |view, _| {
+            view.set_message(None, false);
+        });
+    });
+    let (view2, cx2) = cx.add_window_view(SettingsView::new);
+    let controller2 = view2.read_with(cx2, |view, _| view.pages_controller());
+    let pages2 = {
+        let controller = controller2.borrow();
+        let idea = controller
+            .as_any()
+            .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+            .expect("IDEA 设置页控制器");
+        idea.pages_entity()
+    };
+    let persisted_text = pages2.read_with(cx2, |pages, cx| {
+        let input = pages
+            .generic_pages()
+            .input_for("system-settings.updates", "interval_hours")
+            .expect("新窗口输入框");
+        input.read(cx).value().to_string()
+    });
+    assert_eq!(persisted_text, "48", "重新打开设置窗应读回已持久化值");
+    let persisted_choice = pages2.read_with(cx2, |pages, _| {
+        pages
+            .generic_pages()
+            .choice_value("system-settings.updates", "channel")
+            .map(str::to_string)
+    });
+    assert_eq!(persisted_choice.as_deref(), Some("抢先体验版"));
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
