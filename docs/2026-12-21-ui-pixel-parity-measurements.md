@@ -282,3 +282,35 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 ### 13.3 门禁
 - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿。
 - `cargo test --workspace -j 2`：**1091 passed / 5 ignored / 0 failed**（根 349、language-pack 21、platform 429+5、进程集成 3、cmake 7、product-idea 66、product-minimal 5、keyide-ui 211）。
+
+## 14. 设置页逐页像素对齐 #1：`look-feel` 外观（2026-12-21，提交 `ed1724a`）
+
+### 14.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/look-feel.png`（IDEA Community 2026.3，Settings – IntelliJ IDEA Home，客户区 884×692，Islands Dark，English UI；只读导航到 Appearance & Behavior › Appearance）。
+- keyide 实拍：`.scratch/ui-parity-rework/settings/look-feel/after.png`（884×692，隔离配置 `%TEMP%\keyide-parity-cfg` + 临时工程 `%TEMP%\keyide-parity-project`，Islands Dark，zh-CN），`before.png`（重做前卡片式旧页），`compare.png`（左 IDEA / 右 keyide），`after-light.png`（切 Islands Light 后实拍）。
+- 语义/默认值来源：`_ref/intellij-community/platform/platform-impl/src/com/intellij/ide/ui/AppearanceConfigurable.kt`、`UISettingsState.kt`、`MainMenuDisplayMode.kt`、`AntialiasingType.java`、`IdeBundle.properties`（中文标签参考本机 `localization-zh.jar` 文本数据，未入库）。
+
+### 14.2 外壳与内容逐项坐标（客户区 884×692，expected ID vs actual keyide）
+| 区域 | IDEA 实测 | keyide `ed1724a` 实拍/几何断言 | 差值/结论 |
+| --- | --- | --- | --- |
+| 页头作用域图标 | 面包屑 Appearance 后 9×9 窗口图标 @ (527,51)-(535,59) | 同位置 9×9 `settings-header-scope`，#6F737A | 一致 |
+| 内容视口/滚动条 | 纵向滑块 x875..881、y77..378（长 302，#3D3E3F）；横向滑块 y632..638、x259..841（长 583） | 纵向 x875..881、y78..379（长 302）；横向 y632..638、x258..840（长 583） | 长度/粗细/颜色一致；整体 1px 偏移（滚动视口原点取整） |
+| 主题行 | 标签 x272；下拉盒 (320,85) 180×28、#26282C/边 #40434A/圆角 4；同步复选框 (516,91) 16×16；齿轮 16×16 | 标签 x272；下拉盒 (320,85) 180×28、同色同圆角；同步复选框 x516；齿轮图标受中文标签宽度右移（English 641 vs zh 654） | 下拉盒 0 差；齿轮位置差为 CJK 文案宽度 |
+| 编辑器配色方案 | 标签 x296；下拉盒 (429,122) 194×28；后缀“Theme default”#73767C；齿轮 x636..651 | 标签 x296；下拉盒 (429,122) 194×28；后缀“主题默认”#73767C；齿轮 x635..650 | 0–1px（字形） |
+| 不同工具窗口背景 | 复选框 (296,167) 16×16；说明 x320、两行 y193..218（英文 2 行） | 复选框 (296,167) 16×16；说明 x320、首行 y193..204（中文 1 行，容器高 35 保持后续行位） | 几何一致；行数差异为 CJK 文案宽度 |
+| 自定义字体 | 复选框 (272,248) 16×16（行高 28）；字体下拉 (400,242) 266×28 禁用边 #33353B/字 #4C4F56；大小标签 x682；字号组合框 (714,242) 86×28（58+1+27 分隔） | 同坐标同尺寸同色；下拉盒几何断言 (400,242,266,28)/(714,242,86,28) | 0 |
+| 分组标题 UI 选项 | 文本 x272 y306..318；横线 y312 #33353B x341..874 | 文本 x272 y306..317；横线 y312 x341..874 | 横线逐像素；文本 1px 字形差 |
+| 双列复选框（左） | x296：紧凑模式 y332、始终显示完整路径 y384、项目颜色 y413、保持弹窗 y495；说明 x320 y358/439.. | 同行位 y332/384/413/495；说明 x320 y358/440（中文 1 行，固定高度保持 45px 槽位） | 行位 0 差；说明行数/宽度为 CJK 差异 |
+| 双列复选框（右） | x611：Alt 拖放 y332、平滑滚动 y361（问号图标）、控件助记符 y390、菜单助记符 y419、菜单图标 y448 | 同行位 y332/361/390/419/448；x611 | 0 |
+| 主菜单 | 标签 x296；下拉盒 (370,532) 221×28（“Hide under Hamburger Button”） | 标签 x296；下拉盒 (370,532) 221×28（“隐藏在汉堡按钮下方”） | 几何 0；文案本地化 |
+| 背景图像按钮 | (296,580) 150×28、边 #40434A、圆角 4 | (296,580) 150×28、同边色 | 0 |
+| 颜色令牌 | 内容底 #191A1C；下拉底 #26282C 边 #40434A；说明 #73767C；复选未选 #2B2D30/边 #5A5D63；选中 #3574F0；禁用字 #4C4F56；分隔线 #33353B；滚动条 #80808059 叠底 #3D3E3F | 主题令牌 `text-secondary/control-bg/control-border/checkbox-checked` 与实拍逐值一致；`the_shipped_theme_lands_on_the_measured_settings_window` 钉死 | 0 |
+| 内容像素差统计（阈值 8，x256..866/y76..632） | — | 重做前 78903 px（23.26%）→ 重做后 31834 px（9.39%），剩余集中在中文/英文字形与 CJK 宽度差、隐藏下方分组的 1px 文字差 | 记录 |
+
+### 14.3 选项/行为/未接线
+- 已实现真实控件与草稿：主题下拉（Islands Dark/Light → Apply 调 `set_theme` 并同步图标主题）、编辑器配色方案下拉（主题默认/显式主题）、与操作系统同步（勾选禁用主题与配色下拉）、不同工具窗口背景、使用自定义字体（勾选启用字体/字号下拉，字体 4 项、字号 12/13/14/16/18/20）、紧凑模式、窗口标题完整路径、项目颜色、保持弹窗、主菜单 3 模式、仅按 Alt 拖放、平滑滚动、控件/菜单助记符、菜单图标、背景图像对话框（路径输入+确定/取消，写 `background_image_path`）、树视图 3 项、工具窗口 7 项 + 动态预览、演示模式缩放 5 项、抗锯齿 IDE/编辑器各 3 项（Subpixel/Greyscale/No antialiasing）。
+- 持久化：UI 选项经 `idea.settings.look-feel.*`（29 个 App 作用域 raw key，`register_raw` 校验 bool/string）在 Apply 事务提交；取消/放弃页面恢复已保存草稿；主题/配色经 `appearance.settings` 随 Apply 提交。测试 `appearance_page_switches_theme_icon_syntax_language_and_reflows_text` 覆盖默认值、主题/配色切换、字号字体选择、菜单模式、背景对话框、Apply 落盘、放弃恢复、重开读回。
+- 运行时未接线（总账登记）：同步系统、工具窗口背景色、自定义字体、紧凑模式、标题完整路径、项目颜色、保持弹窗、主菜单模式、Alt 拖放、平滑滚动、助记符/菜单图标、树视图/工具窗口/演示缩放/抗锯齿设置、背景图像渲染目前仅持久化真实控件值，尚未驱动对应运行时；图标主题/界面语言从本页移至既有外观 API（后续在系统设置页提供入口）。
+- 测试：`appearance_page_switches_theme_icon_syntax_language_and_reflows_text`（重写覆盖 23 个控件/默认值/Apply/落盘/放弃/直接 API 图标与语言/树本地化）；新增 `appearance_page_matches_measured_layout_geometry`（主题/配色/字体/字号/主菜单/按钮盒与复选行位、页宽 640）。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1092 passed / 5 ignored / 0 failed**（根 350）；可见占位扫描 `TOTAL 5`（可见 0）。
+- 实拍 Islands Light：`after-light.png`（主题与配色显示 Islands Light/主题默认、浅色控件/滚动条正常）。
