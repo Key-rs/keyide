@@ -3,7 +3,10 @@
 //! 不 fork/不重造底层控件；样式通过 [`UiComponentStyle`] 注入，产品把主题令牌映射进来。
 //! 组件只做薄组合与统一语义，缺失能力优先补 gpui-kit，再按计划 §10.2 在 `gpui_ext` 兜底。
 
+pub mod controls;
 pub mod forms;
+pub mod gallery;
+pub mod models;
 
 use std::rc::Rc;
 
@@ -15,10 +18,23 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, px, relative,
 };
 
-use crate::design::UiColor;
+use crate::design::{NamedColor, Settings, UITheme, UiColor, UiMetrics, UiUtil};
 
+pub use controls::{
+    KeymapRecordingState, UiCollapsibleRow, UiColorField, UiDetailsComponent, UiKeymapRecorder,
+    UiPathField, UiSegmentedButton, UiSlider, UiSpinner, UiValidationState, normalize_keystroke,
+    parse_hex_color,
+};
 pub use forms::{
-    ComponentValidator, DialogValidation, FormBuilder, FormRow, FormSection, UiDsl, ValidationInfo,
+    ComponentValidator, DialogValidation, FormBuilder, FormLinkRule, FormLinkage, FormRow,
+    FormSection, UiDsl, ValidationInfo,
+};
+pub use gallery::{
+    DiffMetrics, GalleryEntry, GalleryTheme, GalleryThemeKind, RgbaImage, diff_rgba,
+};
+pub use models::{
+    UiColumn, UiListItem, UiListModel, UiRow, UiTableModel, UiTreeItem, UiTreeModel,
+    UiTreeVisibleRow, UiVirtualWindow,
 };
 
 /// 组件统一样式（产品把设计令牌映射为颜色/尺寸）。
@@ -133,6 +149,90 @@ pub struct UiStateStyle {
 }
 
 impl UiComponentStyle {
+    /// 从当前设置窗口令牌构造组件样式（使用设计令牌 + DPI 度量，不硬编码颜色）。
+    pub fn from_settings(settings: &Settings, metrics: &UiMetrics) -> Self {
+        Self {
+            text: UiColor::from(settings.text),
+            text_muted: UiColor::from(settings.text_muted),
+            background: UiColor::from(settings.content_bg),
+            panel_background: UiColor::from(settings.sidebar_bg),
+            content_background: UiColor::from(settings.content_bg),
+            input_background: UiColor::from(settings.input_bg),
+            input_border: UiColor::from(settings.input_border),
+            border: UiColor::from(settings.border),
+            accent: UiColor::from(settings.accent),
+            selected_background: UiColor::from(settings.row_selected_bg),
+            hover: UiColor::from(settings.row_hover_bg),
+            pressed: UiColor::from(settings.row_selected_border),
+            error: UiColor::from(settings.error),
+            warning: UiColor::from(settings.link),
+            info: UiColor::from(settings.link),
+            radius: f32::from(settings.radius).max(0.0),
+            font_size: metrics.font_size(13.0),
+            small_font_size: metrics.font_size(12.0),
+            control_height: metrics.scaled(24.0),
+            control_padding_x: metrics.scaled(8.0),
+        }
+    }
+
+    /// 从通用主题命名色令牌构造组件样式；缺省键由其它主题令牌派生，不引入字面量颜色。
+    pub fn from_theme(theme: &UITheme, metrics: &UiMetrics) -> Self {
+        let get = |name: NamedColor| UiUtil::named(theme, &name);
+        let text = get(NamedColor::Text).unwrap_or_else(UiColor::transparent);
+        let muted = get(NamedColor::TextMuted).unwrap_or(text);
+        let background = get(NamedColor::Background).unwrap_or_else(UiColor::transparent);
+        let panel = get(NamedColor::Panel).unwrap_or(background);
+        let border = get(NamedColor::Border).unwrap_or(muted);
+        let accent = get(NamedColor::Accent).unwrap_or(text);
+        let error = get(NamedColor::Error).unwrap_or(accent);
+        let hover = theme
+            .color("named.hover")
+            .unwrap_or_else(|| crate::design::color::ColorUtil::blend(panel, text, 0.08));
+        let pressed = theme
+            .color("named.pressed")
+            .unwrap_or_else(|| crate::design::color::ColorUtil::blend(panel, text, 0.16));
+        let selected = theme
+            .color("named.selected")
+            .unwrap_or_else(|| crate::design::color::ColorUtil::blend(panel, accent, 0.35));
+        let input_background = theme
+            .color("named.input")
+            .unwrap_or_else(|| crate::design::color::ColorUtil::blend(panel, background, 0.5));
+        Self {
+            text,
+            text_muted: muted,
+            background,
+            panel_background: panel,
+            content_background: background,
+            input_background,
+            input_border: border,
+            border,
+            accent,
+            selected_background: selected,
+            hover,
+            pressed,
+            error,
+            warning: get(NamedColor::Warning).unwrap_or(accent),
+            info: get(NamedColor::Info).unwrap_or(accent),
+            radius: metrics.scaled(4.0),
+            font_size: metrics.font_size(13.0),
+            small_font_size: metrics.font_size(12.0),
+            control_height: metrics.scaled(24.0),
+            control_padding_x: metrics.scaled(8.0),
+        }
+    }
+
+    /// 按 DPI 度量缩放尺寸字段（颜色保持不变）。
+    pub fn with_metrics(&self, metrics: &UiMetrics) -> Self {
+        Self {
+            radius: metrics.scaled(self.radius),
+            font_size: metrics.font_size(self.font_size),
+            small_font_size: metrics.font_size(self.small_font_size),
+            control_height: metrics.scaled(self.control_height),
+            control_padding_x: metrics.scaled(self.control_padding_x),
+            ..self.clone()
+        }
+    }
+
     /// 把全局状态矩阵映射到颜色/不透明度（只使用组件样式令牌，不硬编码色值）。
     pub fn resolve_state(&self, state: UiState) -> UiStateStyle {
         let base = UiStateStyle {
