@@ -154,6 +154,8 @@ pub struct Group {
     pub title: SharedString,
     pub popup: bool,
     pub children: Vec<Member>,
+    /// 分组图标键（`MenuNode::Submenu.icon`，如 GitHub / GitLab 子菜单）。
+    pub icon: Option<SharedString>,
 }
 
 impl Group {
@@ -168,7 +170,13 @@ impl Group {
             title: title.into(),
             popup,
             children,
+            icon: None,
         }
+    }
+
+    pub fn with_icon(mut self, icon: impl Into<SharedString>) -> Self {
+        self.icon = Some(icon.into());
+        self
     }
 }
 

@@ -46,6 +46,11 @@ const SEPARATOR_HEIGHT: f32 = 3.;
 const ICON_SLOT: f32 = 16.;
 const ICON_GAP: f32 = 5.;
 const MENU_TEXT_SIZE: f32 = 12.;
+/// 弹层离窗口边缘的最小留白（防裁剪；子菜单右侧/底部放不下时翻转/上移）。
+const WINDOW_MARGIN: f32 = 8.;
+/// `path` 中“该级子菜单已打开但没有任何可选/悬停行”的占位（例如子菜单子项全是
+/// IDEA 一致的禁用 Stub 行时仍要展开子菜单）。
+const NO_HOVER: usize = usize::MAX;
 
 #[derive(Clone, Debug)]
 struct RowItem {
@@ -161,14 +166,118 @@ pub enum MenuBarVariant {
     Merged,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PopupRect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    max_h: f32,
+}
+
+/// 主弹层 + 已展开子菜单的矩形（窗口坐标）。`path` = 从主弹层到当前悬停行的行号路径：
+/// `path.len() >= 2` 表示 `path[0]` 行的子菜单已打开并悬停 `path[1]`，依此类推支持任意层级。
+fn popup_layout(
+    rows: &[Row],
+    path: &[usize],
+    root_x: f32,
+    window_w: f32,
+    window_h: f32,
+) -> Vec<PopupRect> {
+    let mut out = Vec::new();
+    let w = POPUP_WIDTH;
+    let max_root_h = (window_h - POPUP_TOP - WINDOW_MARGIN).max(120.);
+    let root_x_clamped = root_x
+        .min((window_w - WINDOW_MARGIN - w).max(WINDOW_MARGIN))
+        .max(WINDOW_MARGIN);
+    let natural = natural_popup_height(rows);
+    out.push(PopupRect {
+        x: root_x_clamped,
+        y: POPUP_TOP,
+        w,
+        h: natural.min(max_root_h),
+        max_h: max_root_h,
+    });
+    let mut cur_rows: &[Row] = rows;
+    for depth in 1..path.len() {
+        let Some(ix) = path.get(depth - 1).copied() else {
+            break;
+        };
+        let Some(row) = cur_rows.get(ix) else {
+            break;
+        };
+        let RowKind::Submenu { children, .. } = &row.kind else {
+            break;
+        };
+        if children.is_empty() {
+            break;
+        }
+        let parent = *out.last().expect("root popup rect pushed above");
+        // 右缘贴父弹层右侧；右侧越界则翻到父弹层左侧；仍越界则夹在窗口内。
+        let mut nx = parent.x + w - 2.;
+        if nx + w > window_w - WINDOW_MARGIN {
+            nx = parent.x - w + 2.;
+        }
+        let nx = nx
+            .max(WINDOW_MARGIN)
+            .min((window_w - WINDOW_MARGIN - w).max(WINDOW_MARGIN));
+        let mut ny = parent.y + 1. + POPUP_PAD_Y + row_offset(cur_rows, ix);
+        let natural = natural_popup_height(children);
+        let avail = (window_h - WINDOW_MARGIN - ny).max(120.);
+        let nh = natural.min(avail);
+        if ny + nh > window_h - WINDOW_MARGIN {
+            ny = (window_h - WINDOW_MARGIN - nh).max(WINDOW_MARGIN);
+        }
+        let max_h = (window_h - WINDOW_MARGIN - ny).max(120.);
+        out.push(PopupRect {
+            x: nx,
+            y: ny,
+            w,
+            h: nh,
+            max_h,
+        });
+        cur_rows = children;
+    }
+    out
+}
+
+fn natural_popup_height(rows: &[Row]) -> f32 {
+    2. + 2. * POPUP_PAD_Y + rows.iter().map(row_height).sum::<f32>()
+}
+
+/// 当前 `path` 指向层级的行；`level = 0` 是主弹层，`level = 1` 是第一级子菜单。
+fn rows_at_level<'a>(
+    snapshot: &'a [MenuSnapshot],
+    selected: Option<usize>,
+    path: &[usize],
+    level: usize,
+) -> Option<&'a [Row]> {
+    let menu = snapshot.get(selected?)?;
+    let mut rows: &[Row] = &menu.rows;
+    for depth in 0..level {
+        let row = rows.get(*path.get(depth)?)?;
+        match &row.kind {
+            RowKind::Submenu { children, .. } if !children.is_empty() => rows = children,
+            _ => return None,
+        }
+    }
+    Some(rows)
+}
+
+fn row_element_id(level: usize, ix: usize) -> String {
+    match level {
+        0 => format!("keyide-menu-row-main-{ix}"),
+        1 => format!("keyide-menu-row-sub-{ix}"),
+        n => format!("keyide-menu-row-sub{n}-{ix}"),
+    }
+}
+
 pub struct ExpandedMenu {
     variant: MenuBarVariant,
     expanded: bool,
     selected: Option<usize>,
-    hover: Option<usize>,
-    sub_open: Option<usize>,
-    sub_hover: Option<usize>,
-    in_submenu: bool,
+    /// 悬停/键盘选中路径：`path[0]` 是主弹层行号，`path[1]` 是已打开子菜单的行号……
+    path: Vec<usize>,
     snapshot: Vec<MenuSnapshot>,
     focus_handle: FocusHandle,
     action_context: Option<FocusHandle>,
@@ -183,10 +292,7 @@ impl ExpandedMenu {
             variant: MenuBarVariant::Overlay,
             expanded: false,
             selected: None,
-            hover: None,
-            sub_open: None,
-            sub_hover: None,
-            in_submenu: false,
+            path: Vec::new(),
             snapshot: Vec::new(),
             focus_handle: cx.focus_handle(),
             action_context: None,
@@ -206,10 +312,7 @@ impl ExpandedMenu {
             variant: MenuBarVariant::Merged,
             expanded: true,
             selected: None,
-            hover: None,
-            sub_open: None,
-            sub_hover: None,
-            in_submenu: false,
+            path: Vec::new(),
             snapshot: initial,
             focus_handle: cx.focus_handle(),
             action_context: None,
@@ -239,19 +342,12 @@ impl ExpandedMenu {
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.variant == MenuBarVariant::Merged {
-            if self.selected.is_none() && self.hover.is_none() {
+            if self.selected.is_none() && self.path.is_empty() {
                 return;
             }
             self.selected = None;
-            self.hover = None;
-            self.sub_open = None;
-            self.sub_hover = None;
-            self.in_submenu = false;
-            if let Some(context) = self.action_context.take()
-                && !self.focus_handle.contains_focused(window, cx)
-            {
-                window.focus(&context, cx);
-            }
+            self.path.clear();
+            self.restore_focus(window, cx);
             cx.notify();
             return;
         }
@@ -260,16 +356,23 @@ impl ExpandedMenu {
         }
         self.expanded = false;
         self.selected = None;
-        self.hover = None;
-        self.sub_open = None;
-        self.sub_hover = None;
-        self.in_submenu = false;
-        if let Some(context) = self.action_context.take()
-            && !self.focus_handle.contains_focused(window, cx)
-        {
-            window.focus(&context, cx);
-        }
+        self.path.clear();
+        self.restore_focus(window, cx);
         cx.notify();
+    }
+
+    /// 关闭菜单时把焦点还给打开前的焦点元素；若打开时没有记录到焦点（或焦点已失效），
+    /// 显式 `blur` 清掉已卸载弹层的 focus handle，避免后续标题栏/快捷键派发无接收者。
+    fn restore_focus(&mut self, window: &mut Window, cx: &mut gpui_kit::App) {
+        if self.focus_handle.contains_focused(window, cx) {
+            if let Some(context) = self.action_context.take() {
+                window.focus(&context, cx);
+            } else {
+                window.blur(cx);
+            }
+        } else {
+            self.action_context = None;
+        }
     }
 
     fn toggle_menu(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -300,36 +403,45 @@ impl ExpandedMenu {
             self.action_context = window.focused(cx);
         }
         self.selected = Some(index);
-        self.hover = None;
-        self.sub_open = None;
-        self.sub_hover = None;
-        self.in_submenu = false;
+        self.path.clear();
         self.focus_handle.focus(window, cx);
     }
 
-    fn set_hover(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.hover != Some(index) || self.sub_open.is_some() || self.in_submenu {
-            self.hover = Some(index);
-            self.sub_open = None;
-            self.sub_hover = None;
-            self.in_submenu = false;
-            cx.notify();
-        }
+    fn first_selectable(rows: &[Row]) -> Option<usize> {
+        (0..rows.len()).find(|ix| selectable(rows, *ix))
     }
 
-    fn set_sub_hover(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.sub_hover != Some(index) {
-            self.sub_hover = Some(index);
-            self.in_submenu = true;
-            cx.notify();
+    /// 鼠标移入第 `level` 层第 `row_ix` 行：截断更深的子菜单；若该行是可展开子菜单，
+    /// 自动展开并把路径推进到其首个可选子项。任意层级同一逻辑。
+    fn hover_row(&mut self, level: usize, row_ix: usize, cx: &mut Context<Self>) {
+        if self.path.len() < level {
+            return;
         }
-    }
-
-    fn open_submenu(&mut self, row_ix: usize, cx: &mut Context<Self>) -> bool {
-        let Some(sel) = self.selected else {
-            return false;
+        let Some(rows) = rows_at_level(&self.snapshot, self.selected, &self.path, level) else {
+            return;
         };
-        let Some(rows) = self.snapshot.get(sel).map(|m| &m.rows) else {
+        let Some(row) = rows.get(row_ix) else {
+            return;
+        };
+        let mut next: Vec<usize> = self.path[..level].to_vec();
+        next.push(row_ix);
+        if let RowKind::Submenu { children, .. } = &row.kind
+            && !children.is_empty()
+        {
+            next.push(Self::first_selectable(children).unwrap_or(NO_HOVER));
+        }
+        if next != self.path {
+            self.path = next;
+            cx.notify();
+        }
+    }
+
+    /// 打开第 `level` 层第 `row_ix` 行的子菜单：路径推进到其首个可选子项。
+    fn open_submenu_at(&mut self, level: usize, row_ix: usize, cx: &mut Context<Self>) -> bool {
+        if self.path.len() < level {
+            return false;
+        }
+        let Some(rows) = rows_at_level(&self.snapshot, self.selected, &self.path, level) else {
             return false;
         };
         let Some(RowKind::Submenu { children, .. }) = rows.get(row_ix).map(|r| &r.kind) else {
@@ -338,23 +450,35 @@ impl ExpandedMenu {
         if children.is_empty() {
             return false;
         }
-        let first = (0..children.len()).find(|ix| selectable(children, *ix));
-        self.hover = Some(row_ix);
-        self.sub_open = Some(row_ix);
-        self.sub_hover = first;
-        self.in_submenu = first.is_some();
-        cx.notify();
+        let first = Self::first_selectable(children).unwrap_or(NO_HOVER);
+        if self.path.len() > level + 1 && self.path.get(level) == Some(&row_ix) {
+            return true;
+        }
+        let mut next: Vec<usize> = self.path[..level.min(self.path.len())].to_vec();
+        next.truncate(level);
+        next.push(row_ix);
+        next.push(first);
+        if next != self.path {
+            self.path = next;
+            cx.notify();
+        }
         true
     }
 
-    fn activate_row(&mut self, row_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(sel) = self.selected else {
+    /// 激活第 `level` 层第 `row_ix` 行：启用动作派发并关闭全部层级；禁用行不关闭；
+    /// 子菜单则展开（已展开时保持）。
+    fn activate_row_at(
+        &mut self,
+        level: usize,
+        row_ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.path.len() < level {
             return;
-        };
-        let Some(row) = self
-            .snapshot
-            .get(sel)
-            .and_then(|m| m.rows.get(row_ix))
+        }
+        let Some(row) = rows_at_level(&self.snapshot, self.selected, &self.path, level)
+            .and_then(|rows| rows.get(row_ix))
             .cloned()
         else {
             return;
@@ -368,54 +492,28 @@ impl ExpandedMenu {
                 self.dispatch_leaf(&item.id, window, cx);
             }
             RowKind::Submenu { .. } => {
-                if !self.open_submenu(row_ix, cx) {
-                    self.hover = Some(row_ix);
-                    cx.notify();
-                }
+                self.open_submenu_at(level, row_ix, cx);
             }
         }
     }
 
-    fn popup_height(rows: &[Row], window_height: f32, top: f32) -> f32 {
-        let natural = 2. + 2. * POPUP_PAD_Y + rows.iter().map(row_height).sum::<f32>();
-        natural.min((window_height - top - 8.).max(120.))
-    }
-
-    /// 主弹层矩形（窗口坐标）：点外面才关闭，点弹层内的灰行/空白不关闭。
-    fn popup_x(&self) -> f32 {
-        self.selected
-            .and_then(|sel| self.item_lefts.borrow().get(sel).copied())
-            .map(f32::from)
-            .unwrap_or(44.)
-    }
-
-    fn inside_popup(&self, x: f32, y: f32, window_height: f32) -> bool {
+    fn inside_popup(&self, x: f32, y: f32, window_w: f32, window_h: f32) -> bool {
         let Some(sel) = self.selected else {
             return false;
         };
-        let Some(rows) = self.snapshot.get(sel).map(|m| &m.rows) else {
+        let Some(menu) = self.snapshot.get(sel) else {
             return false;
         };
-        let px0 = self.popup_x();
-        let h = Self::popup_height(rows, window_height, POPUP_TOP);
-        if x >= px0 && x <= px0 + POPUP_WIDTH && y >= POPUP_TOP && y <= POPUP_TOP + h {
-            return true;
-        }
-        if let Some(open_ix) = self.sub_open
-            && let Some(Row {
-                kind: RowKind::Submenu { children, .. },
-                ..
-            }) = rows.get(open_ix)
-            && !children.is_empty()
-        {
-            let sx0 = px0 + POPUP_WIDTH - 2.;
-            let sy0 = POPUP_TOP + 1. + POPUP_PAD_Y + row_offset(rows, open_ix);
-            let sh = Self::popup_height(children, window_height, sy0);
-            if x >= sx0 && x <= sx0 + POPUP_WIDTH && y >= sy0 && y <= sy0 + sh {
-                return true;
-            }
-        }
-        false
+        let root_x = self
+            .item_lefts
+            .borrow()
+            .get(sel)
+            .copied()
+            .map(f32::from)
+            .unwrap_or(44.);
+        popup_layout(&menu.rows, &self.path, root_x, window_w, window_h)
+            .iter()
+            .any(|r| x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
     }
 
     fn on_mouse_down_out(
@@ -424,46 +522,15 @@ impl ExpandedMenu {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let wh = f32::from(window.viewport_size().height);
+        let viewport = window.viewport_size();
+        let ww = f32::from(viewport.width);
+        let wh = f32::from(viewport.height);
         let x = f32::from(event.position.x);
         let y = f32::from(event.position.y);
-        if self.inside_popup(x, y, wh) {
+        if self.inside_popup(x, y, ww, wh) {
             return;
         }
         self.close(window, cx);
-    }
-
-    fn activate_sub_row(&mut self, child_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(sel) = self.selected else {
-            return;
-        };
-        let Some(open_ix) = self.sub_open else {
-            return;
-        };
-        let Some(row) = self
-            .snapshot
-            .get(sel)
-            .and_then(|m| m.rows.get(open_ix))
-            .cloned()
-        else {
-            return;
-        };
-        let RowKind::Submenu { children, .. } = row.kind else {
-            return;
-        };
-        let Some(child) = children.get(child_ix).cloned() else {
-            return;
-        };
-        match child.kind {
-            RowKind::Item(item) if item.enabled => {
-                self.dispatch_leaf(&item.id, window, cx);
-            }
-            RowKind::Submenu { .. } => {
-                self.sub_hover = Some(child_ix);
-                cx.notify();
-            }
-            _ => {}
-        }
     }
 
     fn dispatch_leaf(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -472,56 +539,53 @@ impl ExpandedMenu {
         self.close(window, cx);
     }
 
+    fn deepest_level(&self) -> usize {
+        self.path.len().saturating_sub(1)
+    }
+
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(sel) = self.selected else {
+        let level = self.deepest_level();
+        let Some(rows) = rows_at_level(&self.snapshot, self.selected, &self.path, level) else {
             return;
         };
-        let Some(rows) = self.snapshot.get(sel).map(|m| &m.rows) else {
+        let current = self.path.get(level).copied().filter(|ix| *ix != NO_HOVER);
+        let Some(next) = step_index(rows, current, delta) else {
             return;
         };
-        let len = rows.len();
-        if len == 0 {
-            return;
-        }
-        let current = if self.in_submenu {
-            self.sub_hover
-        } else {
-            self.hover
-        };
-        if self.in_submenu {
-            let Some(open_ix) = self.sub_open else {
-                return;
-            };
-            let Some(RowKind::Submenu { children, .. }) = rows.get(open_ix).map(|r| &r.kind) else {
-                return;
-            };
-            let next = step_index(children, current, delta);
-            if next.is_some() {
-                self.sub_hover = next;
-                cx.notify();
-            }
-            return;
-        }
-        let next = step_index(rows, current, delta);
-        if let Some(ix) = next {
-            self.hover = Some(ix);
-            self.sub_open = None;
-            self.sub_hover = None;
+        let mut next_path: Vec<usize> = self.path[..level.min(self.path.len())].to_vec();
+        next_path.truncate(level);
+        next_path.push(next);
+        if next_path != self.path {
+            self.path = next_path;
             cx.notify();
+        }
+    }
+
+    fn open_deepest_submenu(&mut self, cx: &mut Context<Self>) {
+        if self.path.is_empty() {
+            return;
+        }
+        let level = self.deepest_level();
+        let Some(row_ix) = self.path.get(level).copied().filter(|ix| *ix != NO_HOVER) else {
+            return;
+        };
+        self.open_submenu_at(level, row_ix, cx);
+    }
+
+    /// Left/Esc：有子菜单先退一级（关闭最深的子菜单并回到父行），主弹层再退则关闭整条菜单。
+    fn back_one_level(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.path.len() >= 2 {
+            self.path.pop();
+            cx.notify();
+        } else {
+            self.close(window, cx);
         }
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
-            "escape" => {
-                if self.in_submenu {
-                    self.in_submenu = false;
-                    self.sub_open = None;
-                    self.sub_hover = None;
-                    cx.notify();
-                } else {
-                    self.close(window, cx);
-                }
+            "escape" | "left" => {
+                self.back_one_level(window, cx);
                 cx.stop_propagation();
             }
             "down" => {
@@ -533,29 +597,15 @@ impl ExpandedMenu {
                 cx.stop_propagation();
             }
             "right" => {
-                if !self.in_submenu
-                    && let Some(ix) = self.hover
-                {
-                    self.open_submenu(ix, cx);
-                }
+                self.open_deepest_submenu(cx);
                 cx.stop_propagation();
             }
-            "left" => {
-                if self.in_submenu {
-                    self.in_submenu = false;
-                    self.sub_open = None;
-                    self.sub_hover = None;
-                    cx.notify();
-                }
-                cx.stop_propagation();
-            }
-            "enter" => {
-                if self.in_submenu {
-                    if let Some(ix) = self.sub_hover {
-                        self.activate_sub_row(ix, window, cx);
+            "enter" | "space" => {
+                if !self.path.is_empty() {
+                    let level = self.deepest_level();
+                    if let Some(ix) = self.path.get(level).copied().filter(|ix| *ix != NO_HOVER) {
+                        self.activate_row_at(level, ix, window, cx);
                     }
-                } else if let Some(ix) = self.hover {
-                    self.activate_row(ix, window, cx);
                 }
                 cx.stop_propagation();
             }
@@ -585,11 +635,12 @@ fn step_index(rows: &[Row], current: Option<usize>, delta: isize) -> Option<usiz
     None
 }
 
-/// 菜单行的渲染结果（主弹层与子菜单共用）。
+/// 菜单行的渲染结果（主弹层与任意层级子菜单共用同一套行渲染）。
+/// `level = 0` 是主弹层，`level >= 1` 是第 level 级子菜单。
 fn render_rows(
     rows: &[Row],
+    level: usize,
     hover: Option<usize>,
-    enabled_scope: bool,
     cx: &mut Context<ExpandedMenu>,
 ) -> Vec<AnyElement> {
     let Some(theme) = current_ide_theme(cx) else {
@@ -603,7 +654,9 @@ fn render_rows(
             RowKind::Separator => {
                 out.push(
                     div()
-                        .id(SharedString::from(format!("keyide-menu-sep-{sep_ix}")))
+                        .id(SharedString::from(format!(
+                            "keyide-menu-sep-{level}-{sep_ix}"
+                        )))
                         .test_support()
                         .h(px(SEPARATOR_HEIGHT))
                         .w_full()
@@ -615,7 +668,7 @@ fn render_rows(
                 sep_ix += 1;
             }
             RowKind::Item(item) => {
-                let selected = enabled_scope && hover == Some(ix) && item.enabled;
+                let selected = hover == Some(ix) && item.enabled;
                 let text_color = if item.enabled {
                     s.text
                 } else {
@@ -639,11 +692,7 @@ fn render_rows(
                 };
                 let title_el = render_title(&item.title, text_color);
                 let row_el = div()
-                    .id(SharedString::from(format!(
-                        "keyide-menu-row-{}-{}",
-                        if enabled_scope { "main" } else { "sub" },
-                        ix
-                    )))
+                    .id(SharedString::from(row_element_id(level, ix)))
                     .aria_label(item.title.clone())
                     .test_support()
                     .h(px(ROW_HEIGHT * lines_of(&item.title) as f32))
@@ -682,19 +731,11 @@ fn render_rows(
                 let row_el = if item.enabled {
                     let on_hover = cx.listener(move |this, hovered: &bool, _window, cx| {
                         if *hovered {
-                            if enabled_scope {
-                                this.set_hover(ix, cx);
-                            } else {
-                                this.set_sub_hover(ix, cx);
-                            }
+                            this.hover_row(level, ix, cx);
                         }
                     });
                     let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        if enabled_scope {
-                            this.activate_row(ix, window, cx);
-                        } else {
-                            this.activate_sub_row(ix, window, cx);
-                        }
+                        this.activate_row_at(level, ix, window, cx);
                     });
                     row_el
                         .cursor_pointer()
@@ -711,7 +752,7 @@ fn render_rows(
                 children,
                 ..
             } => {
-                let selected = enabled_scope && hover == Some(ix);
+                let selected = hover == Some(ix);
                 let icon_el: AnyElement = match icon {
                     Some(key) if !key.is_empty() => {
                         let bytes = current_icon(cx, key);
@@ -730,11 +771,7 @@ fn render_rows(
                     .text_color(s.menu_secondary);
                 let dynamic = children.is_empty();
                 let row_el = div()
-                    .id(SharedString::from(format!(
-                        "keyide-menu-row-{}-{}",
-                        if enabled_scope { "main" } else { "sub" },
-                        ix
-                    )))
+                    .id(SharedString::from(row_element_id(level, ix)))
                     .aria_label(title.clone())
                     .test_support()
                     .h(px(ROW_HEIGHT * lines_of(title) as f32))
@@ -762,34 +799,15 @@ fn render_rows(
                     .child(render_title(title, s.text))
                     .child(div().ml_auto().flex_none().child(arrow));
                 let row_el = if dynamic {
-                    row_el.on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
-                        if *hovered {
-                            if enabled_scope {
-                                this.set_hover(ix, cx);
-                            } else {
-                                this.set_sub_hover(ix, cx);
-                            }
-                        }
-                    }))
+                    row_el
                 } else {
                     let on_hover = cx.listener(move |this, hovered: &bool, _window, cx| {
                         if *hovered {
-                            if enabled_scope {
-                                this.set_hover(ix, cx);
-                                this.open_submenu(ix, cx);
-                            } else {
-                                this.set_sub_hover(ix, cx);
-                            }
+                            this.hover_row(level, ix, cx);
                         }
                     });
                     let on_click = cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        if enabled_scope {
-                            this.activate_row(ix, window, cx);
-                        } else if let Some(open_ix) = this.sub_open {
-                            let _ = open_ix;
-                            this.set_sub_hover(ix, cx);
-                            window.prevent_default();
-                        }
+                        this.activate_row_at(level, ix, window, cx);
                     });
                     row_el
                         .cursor_pointer()
@@ -933,68 +951,46 @@ impl Render for ExpandedMenu {
         if let Some(sel) = selected
             && let Some(menu) = self.snapshot.get(sel).cloned()
         {
-            let popup_x = self
+            let root_x = self
                 .item_lefts
                 .borrow()
                 .get(sel)
                 .copied()
                 .map(f32::from)
                 .unwrap_or(f32::from(overlay_left));
-            let max_h = (window_height - POPUP_TOP - 8.).max(120.);
-            let rows = render_rows(&menu.rows, self.hover, true, cx);
-            let popup = div()
-                .id("keyide-menu-popup")
-                .test_support()
-                .aria_label(menu.title.clone())
-                .w(px(POPUP_WIDTH))
-                .max_h(px(max_h))
-                .flex()
-                .flex_col()
-                .py(px(POPUP_PAD_Y))
-                .bg(s.menu_bg)
-                .border_1()
-                .border_color(s.menu_border)
-                .rounded(px(8.))
-                .overflow_y_scroll()
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                })
-                .children(rows)
-                .into_any_element();
-            popup_layers.push(
-                deferred(
-                    anchored()
-                        .position(point(px(popup_x), px(POPUP_TOP)))
-                        .snap_to_window_with_margin(px(8.))
-                        .child(popup),
-                )
-                .into_any_element(),
-            );
-
-            // 第二级子菜单：右缘贴主弹层右侧，纵向对齐触发行的内容顶部。
-            if let Some(open_ix) = self.sub_open
-                && let Some(Row {
-                    kind:
-                        RowKind::Submenu {
-                            children,
-                            title: sub_title,
-                            ..
-                        },
-                }) = menu.rows.get(open_ix).cloned()
-                && !children.is_empty()
-            {
-                let sub_x = popup_x + POPUP_WIDTH - 2.;
-                let sub_y = POPUP_TOP + 1. + POPUP_PAD_Y + row_offset(&menu.rows, open_ix);
-                let sub_max_h = (window_height - sub_y - 8.).max(120.);
-                let sub_rows = render_rows(&children, self.sub_hover, false, cx);
-                let sub_popup = div()
-                    .id("keyide-menu-submenu-popup")
+            let window_width = f32::from(window.viewport_size().width);
+            let layout = popup_layout(&menu.rows, &self.path, root_x, window_width, window_height);
+            // 主弹层 + 每一级已展开子菜单：同一套行渲染/测量，按 path 逐层锚定。
+            for (level, rect) in layout.iter().enumerate() {
+                let Some(rows) =
+                    rows_at_level(&self.snapshot, selected, &self.path, level).map(|r| r.to_vec())
+                else {
+                    break;
+                };
+                let title = if level == 0 {
+                    menu.title.clone()
+                } else {
+                    match rows_at_level(&self.snapshot, selected, &self.path, level - 1)
+                        .and_then(|parent_rows| parent_rows.get(self.path[level - 1]))
+                        .map(|row| &row.kind)
+                    {
+                        Some(RowKind::Submenu { title, .. }) => SharedString::from(title.clone()),
+                        _ => menu.title.clone(),
+                    }
+                };
+                let hovered = self.path.get(level).copied().filter(|ix| *ix != NO_HOVER);
+                let rendered = render_rows(&rows, level, hovered, cx);
+                let popup_id = match level {
+                    0 => "keyide-menu-popup".to_string(),
+                    1 => "keyide-menu-submenu-popup".to_string(),
+                    n => format!("keyide-menu-submenu-popup-{n}"),
+                };
+                let popup = div()
+                    .id(SharedString::from(popup_id))
                     .test_support()
-                    .aria_label(sub_title)
-                    .w(px(POPUP_WIDTH))
-                    .max_h(px(sub_max_h))
+                    .aria_label(title)
+                    .w(px(rect.w))
+                    .max_h(px(rect.max_h))
                     .flex()
                     .flex_col()
                     .py(px(POPUP_PAD_Y))
@@ -1008,14 +1004,14 @@ impl Render for ExpandedMenu {
                         window.prevent_default();
                         cx.stop_propagation();
                     })
-                    .children(sub_rows)
+                    .children(rendered)
                     .into_any_element();
                 popup_layers.push(
                     deferred(
                         anchored()
-                            .position(point(px(sub_x), px(sub_y)))
-                            .snap_to_window_with_margin(px(8.))
-                            .child(sub_popup),
+                            .position(point(px(rect.x), px(rect.y)))
+                            .snap_to_window_with_margin(px(WINDOW_MARGIN))
+                            .child(popup),
                     )
                     .into_any_element(),
                 );
@@ -1071,14 +1067,142 @@ impl ExpandedMenu {
     }
 
     pub fn hovered_index(&self) -> Option<usize> {
-        self.hover
+        self.path.first().copied().filter(|ix| *ix != NO_HOVER)
     }
 
     pub fn open_submenu_index(&self) -> Option<usize> {
-        self.sub_open
+        if self.path.len() >= 2 {
+            Some(self.path[0])
+        } else {
+            None
+        }
     }
 
     pub fn submenu_hovered_index(&self) -> Option<usize> {
-        self.sub_hover
+        if self.path.len() >= 2 {
+            self.path[1..].first().copied().filter(|ix| *ix != NO_HOVER)
+        } else {
+            None
+        }
+    }
+
+    /// 已展开子菜单层数（0 = 只开主弹层，1 = 一级子菜单，2 = 三级菜单…）。
+    pub fn open_submenu_depth(&self) -> usize {
+        self.path.len().saturating_sub(1)
+    }
+
+    /// 当前悬停/选中路径（供多级子菜单测试逐层断言）。
+    pub fn hover_path(&self) -> &[usize] {
+        &self.path
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    fn leaf(n: usize) -> Row {
+        Row {
+            kind: RowKind::Item(RowItem {
+                id: format!("item-{n}"),
+                title: format!("项 {n}"),
+                shortcut: None,
+                icon: None,
+                enabled: true,
+            }),
+        }
+    }
+
+    fn submenu(children: Vec<Row>) -> Row {
+        Row {
+            kind: RowKind::Submenu {
+                title: "子菜单".into(),
+                icon: None,
+                children,
+            },
+        }
+    }
+
+    #[test]
+    fn root_popup_is_clamped_inside_window_and_long_menu_is_height_capped() {
+        let rows: Vec<Row> = (0..40).map(leaf).collect();
+        // 靠右且窗口较矮：x 夹到 ww - 8 - 257，高度被 39 顶边 + 8 底边距限制并保留滚动余量。
+        let rects = popup_layout(&rows, &[], 1300., 1384., 420.);
+        assert_eq!(rects.len(), 1);
+        assert_eq!(rects[0].x, 1384. - 8. - 257.);
+        assert_eq!(rects[0].y, 39.);
+        assert_eq!(rects[0].max_h, 420. - 39. - 8.);
+        assert_eq!(rects[0].h, rects[0].max_h);
+        assert!(rects[0].y + rects[0].h <= 420. - 8.);
+    }
+
+    #[test]
+    fn nested_submenus_flip_left_and_shift_up_near_window_edges() {
+        let mut rows: Vec<Row> = (0..18).map(leaf).collect();
+        rows.push(submenu((0..8).map(leaf).collect()));
+        let path = [18usize, 0];
+        let ww = 800.;
+        let wh = 560.;
+        // root_x 在 500：右侧放不下 257 子菜单 → 翻到父弹层左侧；子菜单触发行靠下 → 上移夹在窗口内。
+        let rects = popup_layout(&rows, &path, 500., ww, wh);
+        assert_eq!(rects.len(), 2);
+        assert_eq!(rects[0].x, 500.);
+        assert_eq!(
+            rects[1].x,
+            500. - 257. + 2.,
+            "二级子菜单右缘越界时翻到父弹层左侧"
+        );
+        for rect in &rects[1..] {
+            assert!(rect.x >= 8., "子菜单不得越过左安全边距");
+            assert!(rect.x + rect.w <= ww - 8., "子菜单不得越过右安全边距");
+            assert!(rect.y >= 8., "子菜单不得越过顶安全边距");
+            assert!(rect.y + rect.h <= wh - 8., "子菜单不得越过底安全边距");
+        }
+        // 触发子菜单的行靠下时，子菜单整体上移而不是被窗口底部截断；高度受限并保留滚动。
+        let natural_child_h = natural_popup_height(&rects_children(&rows, 18));
+        assert!(natural_child_h < wh - 8.);
+        assert_eq!(rects[1].max_h, wh - 8. - rects[1].y);
+        assert!(
+            rects[1].y < 39. + 1. + 5. + row_offset(&rows, 18),
+            "底部放不下时纵坐标应上移"
+        );
+        assert!(rects[1].y + rects[1].h <= wh - 8.);
+    }
+
+    fn rects_children(rows: &[Row], ix: usize) -> Vec<Row> {
+        match &rows[ix].kind {
+            RowKind::Submenu { children, .. } => children.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn three_level_submenu_geometry_anchors_to_each_parent_popup() {
+        let leaf_rows = (0..3).map(leaf).collect();
+        let level2 = vec![submenu(leaf_rows), leaf(9)];
+        let level1 = vec![leaf(0), submenu(level2)];
+        let mut root = vec![leaf(1), leaf(2), submenu(level1)];
+        root.push(leaf(3));
+        // path = [2 (root 子菜单), 1 (level1 的子菜单), 0 (level2 子菜单首行 => 打开第三级)]
+        let path = [2usize, 1, 0];
+        let rects = popup_layout(&root, &path, 44., 1384., 984.);
+        assert_eq!(rects.len(), 3, "主弹层 + 两级子菜单共 3 个弹层");
+        assert_eq!(rects[0].x, 44.);
+        assert_eq!(rects[1].x, 44. + 257. - 2.);
+        assert_eq!(rects[2].x, rects[1].x + 257. - 2.);
+        assert_eq!(
+            rects[1].y,
+            39. + 1. + 5. + row_offset(&root, 2),
+            "二级子菜单纵向对齐 root 第 2 行"
+        );
+        assert_eq!(
+            rects[2].y,
+            rects[1].y + 1. + 5. + row_offset(&rects_children(&root, 2), 1),
+            "三级子菜单纵向对齐二级子菜单第 1 行"
+        );
+        assert_eq!(
+            rects[2].h,
+            natural_popup_height(&rects_children(&rects_children(&root, 2), 1))
+        );
     }
 }

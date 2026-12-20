@@ -1,9 +1,11 @@
 //! IDEA Community 2026.3 主菜单 12 组数据（由 `.scratch/ui-parity-rework/_tools/gen_menu_data.py` 生成）。
 //!
 //! 出处：`_ref/intellij-community` 的 `PlatformActions.xml` / `LangActions.xml` / `VcsActions.xml` 等
-//! 以及本机 IntelliJ IDEA Community (OSS) 安装包里的 action XML 与 `keymaps/$default.xml`；
-//! 中文标题取自 IDEA 2026.3 中文语言包（参考数据，不随包分发）。文件菜单按
+//! 以及本机 IntelliJ IDEA Community (OSS) 安装包里的 action XML、`vcs-git.jar` 的 `Git.MainMenu` 与
+//! `keymaps/$default.xml`；中文标题取自 IDEA 2026.3 中文语言包（参考数据，不随包分发）。文件菜单按
 //! `.scratch/user-exp-native.png` 实测截图逐行核对（含两行 `修复 IDE\n使缓存失效…`）。
+//! 视图与 Git 菜单按 `.scratch/idea-ref/view-menu-idea-vs-keyide.png`、`git-menu-clion.png` 逐行核对；
+//! 只有显式 `popup="true"` 的组才是子菜单，`dynamic = true` 的 `ToolWindowsGroup` 由运行期工具窗注册表填充。
 //!
 //! `shortcut` 为 IDEA 默认键位表里的菜单快捷键显示文本（仅展示，不抢平台键位）。
 
@@ -21,6 +23,8 @@ pub enum MenuNode {
     Submenu {
         id: &'static str,
         title: &'static str,
+        icon: Option<&'static str>,
+        dynamic: bool,
         children: &'static [MenuNode],
     },
     Separator,
@@ -41,7 +45,28 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "NewElementMenu",
                 title: "新建(N)",
-                children: &[],
+                icon: None,
+                dynamic: false,
+                children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "NewProject",
+                        title: "新建项目…",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "NewFile",
+                        title: "新建文件…",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "NewScratchFile",
+                        title: "新建临时文件…",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                ],
             },
             MenuNode::Item(MenuItem {
                 id: "OpenFile",
@@ -52,7 +77,23 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "RecentProjectListGroup",
                 title: "最近的项目(R)",
-                children: &[],
+                icon: None,
+                dynamic: false,
+                children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "OpenFile",
+                        title: "打开(O)…",
+                        shortcut: None,
+                        icon: Some("folder"),
+                    }),
+                    MenuNode::Separator,
+                    MenuNode::Item(MenuItem {
+                        id: "ManageRecentProjects",
+                        title: "管理项目…",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                ],
             },
             MenuNode::Item(MenuItem {
                 id: "CloseProject",
@@ -91,6 +132,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "FilePropertiesGroup",
                 title: "文件属性",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ChangeFileEncodingAction",
@@ -113,7 +156,28 @@ pub const MENUS: &[TopMenu] = &[
                     MenuNode::Submenu {
                         id: "ChangeLineSeparators",
                         title: "行分隔符",
-                        children: &[],
+                        icon: None,
+                        dynamic: false,
+                        children: &[
+                            MenuNode::Item(MenuItem {
+                                id: "ChangeLineSeparators.CRLF",
+                                title: "Windows (CRLF)",
+                                shortcut: None,
+                                icon: None,
+                            }),
+                            MenuNode::Item(MenuItem {
+                                id: "ChangeLineSeparators.LF",
+                                title: "Unix (LF)",
+                                shortcut: None,
+                                icon: None,
+                            }),
+                            MenuNode::Item(MenuItem {
+                                id: "ChangeLineSeparators.CR",
+                                title: "Mac (CR)",
+                                shortcut: None,
+                                icon: None,
+                            }),
+                        ],
                     },
                 ],
             },
@@ -121,6 +185,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "LocalHistory",
                 title: "本地历史记录(H)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "LocalHistory.ShowHistory",
@@ -178,6 +244,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "ExportImportGroup",
                 title: "管理 IDE 设置",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ImportSettings",
@@ -215,17 +283,50 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "TemplateProjectProperties",
                 title: "新建项目设置",
-                children: &[],
+                icon: None,
+                dynamic: false,
+                children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "ShowProjectStructureSettings",
+                        title: "项目结构…",
+                        shortcut: Some("Ctrl+Alt+Shift+S"),
+                        icon: Some("project@20x20"),
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "DefaultProjectStructure",
+                        title: "默认项目结构…",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                ],
             },
             MenuNode::Submenu {
                 id: "SaveFileAsTemplate",
                 title: "将文件另存为模板(L)…",
-                children: &[],
+                icon: None,
+                dynamic: false,
+                children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "SaveFileAsTemplateAction",
+                        title: "将文件另存为模板…",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Separator,
+                    MenuNode::Item(MenuItem {
+                        id: "ManageProjectTemplates",
+                        title: "管理项目模板…",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                ],
             },
             MenuNode::Separator,
             MenuNode::Submenu {
                 id: "FileExportGroup",
                 title: "导出",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ExportToHTML",
@@ -301,6 +402,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "CopyReferencePopupGroup",
                 title: "复制路径/引用…",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "CopyAbsolutePath",
@@ -351,6 +454,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "PasteGroup",
                 title: "粘贴",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "$Paste",
@@ -394,6 +499,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "FindMenuGroup",
                 title: "查找(F)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "Find",
@@ -579,6 +686,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "ConvertIndentsGroup",
                 title: "转换缩进",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ConvertIndentsToSpaces",
@@ -596,7 +705,7 @@ pub const MENUS: &[TopMenu] = &[
             },
             MenuNode::Separator,
             MenuNode::Item(MenuItem {
-                id: "EmojiPicker.Open",
+                id: "EmojiAndSymbols",
                 title: "表情和符号",
                 shortcut: None,
                 icon: None,
@@ -604,43 +713,39 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "EditBookmarksGroup",
                 title: "书签(K)",
+                icon: None,
+                dynamic: false,
                 children: &[
-                    MenuNode::Submenu {
-                        id: "popup@BookmarkContextMenu",
-                        title: "popup@BookmarkContextMenu",
-                        children: &[
-                            MenuNode::Item(MenuItem {
-                                id: "AddAnotherBookmark",
-                                title: "将书签添加到另一个列表",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "EditBookmark",
-                                title: "重命名书签…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "ToggleBookmark",
-                                title: "切换书签(B)",
-                                shortcut: Some("F11"),
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "DeleteMnemonicFromBookmark",
-                                title: "移除助记键",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "ToggleBookmarkWithMnemonic",
-                                title: "切换书签助记符…",
-                                shortcut: Some("Ctrl+F11"),
-                                icon: None,
-                            }),
-                        ],
-                    },
+                    MenuNode::Item(MenuItem {
+                        id: "AddAnotherBookmark",
+                        title: "将书签添加到另一个列表",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "EditBookmark",
+                        title: "重命名书签…",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ToggleBookmark",
+                        title: "切换书签(B)",
+                        shortcut: Some("F11"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "DeleteMnemonicFromBookmark",
+                        title: "移除助记键",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ToggleBookmarkWithMnemonic",
+                        title: "切换书签助记符…",
+                        shortcut: Some("Ctrl+F11"),
+                        icon: None,
+                    }),
                     MenuNode::Separator,
                     MenuNode::Item(MenuItem {
                         id: "GotoPreviousBookmark",
@@ -684,11 +789,15 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "ToolWindowsGroup",
                 title: "工具窗口(T)",
+                icon: None,
+                dynamic: true,
                 children: &[],
             },
             MenuNode::Submenu {
                 id: "ViewAppearanceGroup",
                 title: "外观(A)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "TogglePresentationMode",
@@ -743,8 +852,15 @@ pub const MENUS: &[TopMenu] = &[
                     }),
                     MenuNode::Submenu {
                         id: "ChangeMainMenuModeActionGroup",
-                        title: "主菜单",
-                        children: &[],
+                        title: "主菜单模式(M)",
+                        icon: None,
+                        dynamic: false,
+                        children: &[MenuNode::Item(MenuItem {
+                            id: "ToggleViewMode",
+                            title: "切换主菜单视图模式",
+                            shortcut: None,
+                            icon: None,
+                        })],
                     },
                     MenuNode::Item(MenuItem {
                         id: "ViewNewToolbarAction",
@@ -764,53 +880,49 @@ pub const MENUS: &[TopMenu] = &[
                         shortcut: None,
                         icon: None,
                     }),
+                    MenuNode::Item(MenuItem {
+                        id: "ViewToolBar",
+                        title: "工具栏(T)",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ViewNavigationBar",
+                        title: "导航栏(V)",
+                        shortcut: None,
+                        icon: None,
+                    }),
                     MenuNode::Submenu {
-                        id: "ViewToolbarActionsGroup",
-                        title: "ViewToolbarActionsGroup",
+                        id: "NavbarLocationGroup",
+                        title: "导航栏",
+                        icon: None,
+                        dynamic: false,
                         children: &[
                             MenuNode::Item(MenuItem {
-                                id: "ViewToolBar",
-                                title: "工具栏(T)",
+                                id: "NavBarLocationTop",
+                                title: "顶部",
                                 shortcut: None,
                                 icon: None,
                             }),
                             MenuNode::Item(MenuItem {
-                                id: "ViewNavigationBar",
-                                title: "导航栏(V)",
+                                id: "NavBarLocationBottom",
+                                title: "在状态栏中",
                                 shortcut: None,
                                 icon: None,
                             }),
-                            MenuNode::Submenu {
-                                id: "NavbarLocationGroup",
-                                title: "导航栏",
-                                children: &[
-                                    MenuNode::Item(MenuItem {
-                                        id: "NavBarLocationTop",
-                                        title: "顶部",
-                                        shortcut: None,
-                                        icon: None,
-                                    }),
-                                    MenuNode::Item(MenuItem {
-                                        id: "NavBarLocationBottom",
-                                        title: "在状态栏中",
-                                        shortcut: None,
-                                        icon: None,
-                                    }),
-                                    MenuNode::Item(MenuItem {
-                                        id: "NavBarLocationHide",
-                                        title: "不显示",
-                                        shortcut: None,
-                                        icon: None,
-                                    }),
-                                    MenuNode::Separator,
-                                    MenuNode::Item(MenuItem {
-                                        id: "ShowMembersInNavigationBar",
-                                        title: "显示成员",
-                                        shortcut: None,
-                                        icon: None,
-                                    }),
-                                ],
-                            },
+                            MenuNode::Item(MenuItem {
+                                id: "NavBarLocationHide",
+                                title: "不显示",
+                                shortcut: None,
+                                icon: None,
+                            }),
+                            MenuNode::Separator,
+                            MenuNode::Item(MenuItem {
+                                id: "ShowMembersInNavigationBar",
+                                title: "显示成员",
+                                shortcut: None,
+                                icon: None,
+                            }),
                         ],
                     },
                     MenuNode::Item(MenuItem {
@@ -828,6 +940,8 @@ pub const MENUS: &[TopMenu] = &[
                     MenuNode::Submenu {
                         id: "ViewStatusBarWidgetsGroup",
                         title: "状态栏微件(W)",
+                        icon: None,
+                        dynamic: false,
                         children: &[MenuNode::Item(MenuItem {
                             id: "StatusTextModeAction",
                             title: "状态文本",
@@ -843,6 +957,7 @@ pub const MENUS: &[TopMenu] = &[
                     }),
                 ],
             },
+            MenuNode::Separator,
             MenuNode::Item(MenuItem {
                 id: "QuickImplementations",
                 title: "快速定义(K)",
@@ -867,132 +982,11 @@ pub const MENUS: &[TopMenu] = &[
                 shortcut: Some("Ctrl+Q"),
                 icon: None,
             }),
-            MenuNode::Item(MenuItem {
-                id: "ByteCodeDecompiler",
-                title: "显示反编译的类",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "BytecodeViewer",
-                title: "显示字节码",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ExternalJavaDoc",
-                title: "外部文档(X)",
-                shortcut: Some("Shift+F1"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ParameterInfo",
-                title: "形参信息(P)",
-                shortcut: Some("Ctrl+P"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ExpressionTypeInfo",
-                title: "类型信息(E)",
-                shortcut: Some("Ctrl+Shift+P"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "EditorContextInfo",
-                title: "上下文信息(C)",
-                shortcut: Some("Alt+Q"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ShowErrorDescription",
-                title: "错误描述(R)",
-                shortcut: Some("Ctrl+F1"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "EditSource",
-                title: "跳转到源(J)",
-                shortcut: Some("F4"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "OpenInRightSplit",
-                title: "在右侧拆分部分打开",
-                shortcut: Some("Shift+Enter"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ViewSource",
-                title: "显示源(W)",
-                shortcut: Some("Ctrl+Enter"),
-                icon: None,
-            }),
-            MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "RecentFilesFallback",
-                title: "最近的文件(N)",
-                shortcut: Some("Ctrl+E"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "SwitcherRecentEditedChangedToggleCheckBoxFallback",
-                title: "切换仅更改的文件",
-                shortcut: Some("Ctrl+E"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "SwitcherIterateItemsFallback",
-                title: "迭代最近的文件",
-                shortcut: Some("Ctrl+E"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "RecentChangedFilesFallback",
-                title: "最近更改的文件",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "RecentLocations",
-                title: "最近的位置",
-                shortcut: Some("Ctrl+Shift+E"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "RecentChanges",
-                title: "最近的更改(E)",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "CompareTwoFiles",
-                title: "比较文件(F)",
-                shortcut: Some("Ctrl+D"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "CompareFileWithEditor",
-                title: "与编辑器比较文件(M)",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "CompareClipboardWithSelection",
-                title: "与剪贴板比较(B)",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "QuickChangeScheme",
-                title: "快速切换方案(Q)…",
-                shortcut: Some("Ctrl+`"),
-                icon: None,
-            }),
             MenuNode::Submenu {
                 id: "EditorToggleActions",
                 title: "有效编辑器",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "EditorToggleUseSoftWraps",
@@ -1040,28 +1034,156 @@ pub const MENUS: &[TopMenu] = &[
                     }),
                 ],
             },
+            MenuNode::Submenu {
+                id: "CompareActions",
+                title: "编辑器比较",
+                icon: None,
+                dynamic: false,
+                children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "CompareTwoFiles",
+                        title: "比较文件(F)",
+                        shortcut: Some("Ctrl+D"),
+                        icon: Some("diff"),
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "CompareFileWithEditor",
+                        title: "与编辑器比较文件(M)",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "CompareClipboardWithSelection",
+                        title: "与剪贴板比较(B)",
+                        shortcut: None,
+                        icon: Some("diff"),
+                    }),
+                ],
+            },
+            MenuNode::Submenu {
+                id: "EditorAssistGroup",
+                title: "编辑器操作(A)",
+                icon: None,
+                dynamic: false,
+                children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "ByteCodeDecompiler",
+                        title: "显示反编译的类",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "BytecodeViewer",
+                        title: "显示字节码",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ExternalJavaDoc",
+                        title: "外部文档(X)",
+                        shortcut: Some("Shift+F1"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ParameterInfo",
+                        title: "形参信息(P)",
+                        shortcut: Some("Ctrl+P"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ExpressionTypeInfo",
+                        title: "类型信息(E)",
+                        shortcut: Some("Ctrl+Shift+P"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "EditorContextInfo",
+                        title: "上下文信息(C)",
+                        shortcut: Some("Alt+Q"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ShowErrorDescription",
+                        title: "错误描述(R)",
+                        shortcut: Some("Ctrl+F1"),
+                        icon: None,
+                    }),
+                    MenuNode::Separator,
+                    MenuNode::Item(MenuItem {
+                        id: "EditSource",
+                        title: "跳转到源(J)",
+                        shortcut: Some("F4"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "OpenInRightSplit",
+                        title: "在右侧拆分部分打开",
+                        shortcut: Some("Shift+Enter"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ViewSource",
+                        title: "显示源(W)",
+                        shortcut: Some("Ctrl+Enter"),
+                        icon: None,
+                    }),
+                    MenuNode::Separator,
+                    MenuNode::Item(MenuItem {
+                        id: "EditorIncreaseFontSizeGlobal",
+                        title: "在所有编辑器中增加字体大小",
+                        shortcut: Some("Alt+Shift+."),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "EditorDecreaseFontSizeGlobal",
+                        title: "在所有编辑器中减小字体大小",
+                        shortcut: Some("Alt+Shift+,"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "ToggleFocusMode",
+                        title: "仅高亮显示当前声明",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                ],
+            },
             MenuNode::Separator,
             MenuNode::Item(MenuItem {
-                id: "EditorIncreaseFontSizeGlobal",
-                title: "在所有编辑器中增加字体大小",
-                shortcut: Some("Alt+Shift+."),
+                id: "RecentLocations",
+                title: "最近的位置",
+                shortcut: Some("Ctrl+Shift+E"),
                 icon: None,
             }),
             MenuNode::Item(MenuItem {
-                id: "EditorDecreaseFontSizeGlobal",
-                title: "在所有编辑器中减小字体大小",
-                shortcut: Some("Alt+Shift+,"),
+                id: "RecentFiles",
+                title: "最近的文件(N)",
+                shortcut: Some("Ctrl+E"),
                 icon: None,
             }),
             MenuNode::Item(MenuItem {
-                id: "EditorResetFontSizeGlobal",
-                title: "在所有编辑器中重置字体大小",
+                id: "RecentChangedFiles",
+                title: "最近更改的文件",
                 shortcut: None,
                 icon: None,
             }),
             MenuNode::Item(MenuItem {
-                id: "ToggleFocusMode",
-                title: "仅高亮显示当前声明",
+                id: "RecentChanges",
+                title: "最近的更改(E)",
+                shortcut: Some("Alt+Shift+C"),
+                icon: None,
+            }),
+            MenuNode::Separator,
+            MenuNode::Item(MenuItem {
+                id: "QuickChangeScheme",
+                title: "快速切换方案(Q)…",
+                shortcut: Some("Ctrl+`"),
+                icon: None,
+            }),
+            MenuNode::Separator,
+            MenuNode::Item(MenuItem {
+                id: "EditorResetFontSizeGlobal",
+                title: "在所有编辑器中重置字体大小",
                 shortcut: None,
                 icon: None,
             }),
@@ -1069,6 +1191,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "EditorBidiTextDirection",
                 title: "双向文本基础方向",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "EditorSetContentBasedBidiTextDirection",
@@ -1123,12 +1247,6 @@ pub const MENUS: &[TopMenu] = &[
                 icon: None,
             }),
             MenuNode::Item(MenuItem {
-                id: "GotoRow",
-                title: "行…",
-                shortcut: Some("Ctrl+G"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
                 id: "GotoLine",
                 title: "行\\:列(L)…",
                 shortcut: Some("Ctrl+G"),
@@ -1175,6 +1293,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "NavigateInFileGroup",
                 title: "在文件中导航",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "MethodDown",
@@ -1289,30 +1409,24 @@ pub const MENUS: &[TopMenu] = &[
                 shortcut: Some("Ctrl+Alt+F12"),
                 icon: None,
             }),
-            MenuNode::Submenu {
-                id: "HierarchyGroup",
-                title: "层次结构操作",
-                children: &[
-                    MenuNode::Item(MenuItem {
-                        id: "TypeHierarchy",
-                        title: "类型层次结构(H)",
-                        shortcut: Some("Ctrl+H"),
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
-                        id: "MethodHierarchy",
-                        title: "方法层次结构(M)",
-                        shortcut: Some("Ctrl+Shift+H"),
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
-                        id: "CallHierarchy",
-                        title: "调用层次结构(Y)",
-                        shortcut: Some("Ctrl+Alt+H"),
-                        icon: None,
-                    }),
-                ],
-            },
+            MenuNode::Item(MenuItem {
+                id: "TypeHierarchy",
+                title: "类型层次结构(H)",
+                shortcut: Some("Ctrl+H"),
+                icon: None,
+            }),
+            MenuNode::Item(MenuItem {
+                id: "MethodHierarchy",
+                title: "方法层次结构(M)",
+                shortcut: Some("Ctrl+Shift+H"),
+                icon: None,
+            }),
+            MenuNode::Item(MenuItem {
+                id: "CallHierarchy",
+                title: "调用层次结构(Y)",
+                shortcut: Some("Ctrl+Alt+H"),
+                icon: None,
+            }),
             MenuNode::Item(MenuItem {
                 id: "PreviousOccurence",
                 title: "上一个匹配项(O)",
@@ -1353,6 +1467,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "CodeCompletionGroup",
                 title: "代码补全(C)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "CodeCompletion",
@@ -1434,6 +1550,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "AnalyzeActionsPopup",
                 title: "分析代码",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "SilentCodeCleanup",
@@ -1510,6 +1628,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "FoldingGroup",
                 title: "折叠",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ExpandRegion",
@@ -1552,6 +1672,8 @@ pub const MENUS: &[TopMenu] = &[
                     MenuNode::Submenu {
                         id: "ExpandToLevel",
                         title: "展开到级别(E)",
+                        icon: None,
+                        dynamic: false,
                         children: &[
                             MenuNode::Item(MenuItem {
                                 id: "ExpandToLevel1",
@@ -1588,6 +1710,8 @@ pub const MENUS: &[TopMenu] = &[
                     MenuNode::Submenu {
                         id: "ExpandAllToLevel",
                         title: "全部展开到级别(L)",
+                        icon: None,
+                        dynamic: false,
                         children: &[
                             MenuNode::Item(MenuItem {
                                 id: "ExpandAllToLevel1",
@@ -1749,6 +1873,18 @@ pub const MENUS: &[TopMenu] = &[
                 shortcut: None,
                 icon: None,
             }),
+            MenuNode::Submenu {
+                id: "ConvertJavaToKotlinGroup",
+                title: "将 Java 转换为 Kotlin",
+                icon: None,
+                dynamic: false,
+                children: &[MenuNode::Item(MenuItem {
+                    id: "ConvertJavaToKotlinInGroup",
+                    title: "静态分析",
+                    shortcut: None,
+                    icon: None,
+                })],
+            },
             MenuNode::Item(MenuItem {
                 id: "UpdateCopyright",
                 title: "更新版权…",
@@ -1795,6 +1931,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "IntroduceActionsGroup",
                 title: "提取/引入(X)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "IntroduceVariable",
@@ -1965,30 +2103,24 @@ pub const MENUS: &[TopMenu] = &[
                 shortcut: None,
                 icon: None,
             }),
-            MenuNode::Submenu {
-                id: "RefactoringMenu1",
-                title: "重构操作(1)",
-                children: &[
-                    MenuNode::Item(MenuItem {
-                        id: "ChangeTypeSignature",
-                        title: "类型迁移(Y)…",
-                        shortcut: Some("Ctrl+Shift+F6"),
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
-                        id: "MakeStatic",
-                        title: "设为 static(T)…",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
-                        id: "ConvertToInstanceMethod",
-                        title: "转换为实例方法(O)…",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                ],
-            },
+            MenuNode::Item(MenuItem {
+                id: "ChangeTypeSignature",
+                title: "类型迁移(Y)…",
+                shortcut: Some("Ctrl+Shift+F6"),
+                icon: None,
+            }),
+            MenuNode::Item(MenuItem {
+                id: "MakeStatic",
+                title: "设为 static(T)…",
+                shortcut: None,
+                icon: None,
+            }),
+            MenuNode::Item(MenuItem {
+                id: "ConvertToInstanceMethod",
+                title: "转换为实例方法(O)…",
+                shortcut: None,
+                icon: None,
+            }),
             MenuNode::Separator,
             MenuNode::Item(MenuItem {
                 id: "TurnRefsToSuper",
@@ -2012,6 +2144,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "MigrationMenu",
                 title: "迁移软件包和类",
+                icon: None,
+                dynamic: false,
                 children: &[MenuNode::Item(MenuItem {
                     id: "NewMigration",
                     title: "创建新迁移…",
@@ -2052,6 +2186,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "Groovy.CheckResources",
                 title: "Groovy 资源(O)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "Groovy.CheckResources.Make",
@@ -2151,36 +2287,28 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "DebuggingActionsGroup",
                 title: "调试操作",
+                icon: None,
+                dynamic: false,
                 children: &[
-                    MenuNode::Submenu {
-                        id: "DebugReloadGroup",
-                        title: "DebugReloadGroup",
-                        children: &[
-                            MenuNode::Item(MenuItem {
-                                id: "XDebugger.Hotswap.Modified.Files",
-                                title: "编译并重新加载修改后的文件",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "UpdateRunningApplication",
-                                title: "更新正在运行的应用程序",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                        ],
-                    },
+                    MenuNode::Item(MenuItem {
+                        id: "XDebugger.Hotswap.Modified.Files",
+                        title: "编译并重新加载修改后的文件",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "UpdateRunningApplication",
+                        title: "更新正在运行的应用程序",
+                        shortcut: None,
+                        icon: None,
+                    }),
                     MenuNode::Separator,
-                    MenuNode::Submenu {
-                        id: "StepOver.Ref",
-                        title: "StepOver.Ref",
-                        children: &[MenuNode::Item(MenuItem {
-                            id: "StepOver",
-                            title: "步过(O)",
-                            shortcut: Some("F8"),
-                            icon: None,
-                        })],
-                    },
+                    MenuNode::Item(MenuItem {
+                        id: "StepOver",
+                        title: "步过(O)",
+                        shortcut: Some("F8"),
+                        icon: None,
+                    }),
                     MenuNode::Item(MenuItem {
                         id: "ForceStepOver",
                         title: "强制步过(V)",
@@ -2247,26 +2375,18 @@ pub const MENUS: &[TopMenu] = &[
                         shortcut: None,
                         icon: None,
                     }),
-                    MenuNode::Submenu {
-                        id: "Pause.Ref",
-                        title: "Pause.Ref",
-                        children: &[MenuNode::Item(MenuItem {
-                            id: "Pause",
-                            title: "暂停程序(P)",
-                            shortcut: None,
-                            icon: None,
-                        })],
-                    },
-                    MenuNode::Submenu {
-                        id: "Resume.Ref",
-                        title: "Resume.Ref",
-                        children: &[MenuNode::Item(MenuItem {
-                            id: "Resume",
-                            title: "恢复程序(G)",
-                            shortcut: Some("F9"),
-                            icon: None,
-                        })],
-                    },
+                    MenuNode::Item(MenuItem {
+                        id: "Pause",
+                        title: "暂停程序(P)",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "Resume",
+                        title: "恢复程序(G)",
+                        shortcut: Some("F9"),
+                        icon: None,
+                    }),
                     MenuNode::Separator,
                     MenuNode::Item(MenuItem {
                         id: "EvaluateExpression",
@@ -2304,6 +2424,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "BreakpointActionsGroup",
                 title: "切换断点",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "Debugger.RestoreBreakpoint",
@@ -2356,18 +2478,6 @@ pub const MENUS: &[TopMenu] = &[
         title: "工具(T)",
         children: &[
             MenuNode::Item(MenuItem {
-                id: "PsiViewer",
-                title: "查看 PSI 结构(V)…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "PsiViewerForContext",
-                title: "查看当前文件的 PSI 结构(R)…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
                 id: "GenerateJavadoc",
                 title: "生成 Javadoc(D)…",
                 shortcut: None,
@@ -2387,13 +2497,10 @@ pub const MENUS: &[TopMenu] = &[
             }),
             MenuNode::Separator,
             MenuNode::Submenu {
-                id: "ToolsMenu.Services",
-                title: "服务",
-                children: &[],
-            },
-            MenuNode::Submenu {
                 id: "KotlinToolsGroup",
                 title: "Kotlin",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "DecompileKotlinToJava",
@@ -2442,6 +2549,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "Markdown.Tools",
                 title: "Markdown",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "Markdown.ImportFromDocx",
@@ -2472,6 +2581,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "ToolsXmlGroup",
                 title: "XML 操作",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ValidateXml",
@@ -2512,342 +2623,22 @@ pub const MENUS: &[TopMenu] = &[
         title: "Git(G)",
         children: &[
             MenuNode::Item(MenuItem {
-                id: "Start.Use.Vcs",
-                title: "启用版本控制集成(E)…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "Vcs.QuickListPopupAction",
-                title: "VCS 操作弹出窗口…",
-                shortcut: Some("Alt+`"),
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
                 id: "CheckinProject",
-                title: "提交(I)…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ChangesView.ToggleCommitUi",
-                title: "切换提交 UI…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "Vcs.UpdateProject",
-                title: "更新项目(U)",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "Vcs.IntegrateProject",
-                title: "集成项目(G)",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ChangesView.Refresh",
-                title: "刷新 VCS 更改",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Separator,
-            MenuNode::Submenu {
-                id: "Git.Menu",
-                title: "Git(G)",
-                children: &[
-                    MenuNode::Submenu {
-                        id: "Git.FileActions",
-                        title: "Git.FileActions",
-                        children: &[
-                            MenuNode::Item(MenuItem {
-                                id: "CheckinFiles",
-                                title: "提交文件(I)",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Add",
-                                title: "添加",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.RemoveFromVcs",
-                                title: "Remove from Repository",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Separator,
-                            MenuNode::Item(MenuItem {
-                                id: "Annotate",
-                                title: "注解(N)",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Compare.SameVersion",
-                                title: "与同一个仓库版本进行比较(Y)",
-                                shortcut: Some("Ctrl+D"),
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Compare.Selected",
-                                title: "与修订比较(C)…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.CompareWithBranch",
-                                title: "与分支或标签比较…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Vcs.ShowTabbedFileHistory",
-                                title: "显示历史记录(H)",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Vcs.ShowHistoryForBlock",
-                                title: "显示选区的历史记录(F)…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                        ],
-                    },
-                    MenuNode::Separator,
-                    MenuNode::Item(MenuItem {
-                        id: "ChangesView.Revert",
-                        title: "回滚(R)…",
-                        shortcut: Some("Ctrl+Alt+Z"),
-                        icon: None,
-                    }),
-                    MenuNode::Separator,
-                    MenuNode::Submenu {
-                        id: "GitRepositoryActions",
-                        title: "GitRepositoryActions",
-                        children: &[
-                            MenuNode::Item(MenuItem {
-                                id: "Vcs.Push",
-                                title: "推送…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Pull",
-                                title: "拉取…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Fetch",
-                                title: "提取",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Separator,
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Merge",
-                                title: "合并…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Submenu {
-                                id: "Git.MainMenu.MergeActions",
-                                title: "合并(M)",
-                                children: &[],
-                            },
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Rebase",
-                                title: "变基…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Submenu {
-                                id: "Git.MainMenu.RebaseActions",
-                                title: "变基(R)",
-                                children: &[],
-                            },
-                            MenuNode::Separator,
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Branches",
-                                title: "分支(B)…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.CreateNewBranch",
-                                title: "新建分支…",
-                                shortcut: Some("Ctrl+Alt+N"),
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Tag",
-                                title: "新建标记…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Reset",
-                                title: "重置 HEAD…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Separator,
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Stash",
-                                title: "隐藏更改…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Unstash",
-                                title: "取消隐藏更改…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Separator,
-                            MenuNode::Submenu {
-                                id: "GitHub.MainMenu",
-                                title: "GitHub",
-                                children: &[],
-                            },
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Configure.Remotes",
-                                title: "管理远程…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Clone",
-                                title: "克隆…",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Separator,
-                            MenuNode::Item(MenuItem {
-                                id: "Git.Revert.Abort",
-                                title: "中止还原",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.CherryPick.Abort",
-                                title: "中止优选",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                            MenuNode::Item(MenuItem {
-                                id: "Git.CherryPick.Continue",
-                                title: "继续优选",
-                                shortcut: None,
-                                icon: None,
-                            }),
-                        ],
-                    },
-                    MenuNode::Item(MenuItem {
-                        id: "Github.Sync.Fork",
-                        title: "同步复刻",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
-                        id: "Github.Create.Pull.Request",
-                        title: "创建拉取请求…",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
-                        id: "Github.View.Pull.Request",
-                        title: "查看拉取请求",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
-                        id: "GitLab.Merge.Request.Create",
-                        title: "创建合并请求…",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                ],
-            },
-            MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "ChangesView.CreatePatch",
-                title: "从本地更改创建补丁…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ChangesView.ApplyPatch",
-                title: "应用补丁…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ChangesView.ApplyPatchFromClipboard",
-                title: "从剪贴板应用补丁…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "ChangesView.Shelve",
-                title: "搁置更改…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "Vcs.VcsClone",
-                title: "从版本控制中获取…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Submenu {
-                id: "Vcs.Browse",
-                title: "浏览 VCS 仓库",
-                children: &[MenuNode::Item(MenuItem {
-                    id: "Git.Log",
-                    title: "打开外部 Git 仓库日志…",
-                    shortcut: None,
-                    icon: None,
-                })],
-            },
-            MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "Git.Init",
-                title: "创建 Git 仓库…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "Github.Share",
-                title: "在 GitHub 上共享项目",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "GitLab.Share",
-                title: "在 GitLab 上共享项目",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "Git.Commit.Stage",
-                title: "提交…",
-                shortcut: None,
-                icon: None,
+                title: "提交(U)…",
+                shortcut: Some("Ctrl+K"),
+                icon: Some("gitCommit"),
             }),
             MenuNode::Item(MenuItem {
                 id: "Vcs.Push",
                 title: "推送…",
-                shortcut: None,
-                icon: None,
+                shortcut: Some("Ctrl+Shift+K"),
+                icon: Some("gitPush"),
+            }),
+            MenuNode::Item(MenuItem {
+                id: "Vcs.UpdateProject",
+                title: "更新项目(U)…",
+                shortcut: Some("Ctrl+T"),
+                icon: Some("gitUpdate"),
             }),
             MenuNode::Item(MenuItem {
                 id: "Git.Pull",
@@ -2859,25 +2650,21 @@ pub const MENUS: &[TopMenu] = &[
                 id: "Git.Fetch",
                 title: "提取",
                 shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "Git.Unshallow",
-                title: "取消浅层化仓库",
-                shortcut: None,
-                icon: None,
+                icon: Some("gitFetch"),
             }),
             MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "Git.Merge",
-                title: "合并…",
-                shortcut: None,
-                icon: None,
-            }),
             MenuNode::Submenu {
                 id: "Git.MainMenu.MergeActions",
                 title: "合并(M)",
+                icon: Some("gitMerge"),
+                dynamic: false,
                 children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "Git.Merge",
+                        title: "合并…",
+                        shortcut: None,
+                        icon: Some("gitMerge"),
+                    }),
                     MenuNode::Item(MenuItem {
                         id: "Git.Merge.Commit",
                         title: "提交合并",
@@ -2892,19 +2679,15 @@ pub const MENUS: &[TopMenu] = &[
                     }),
                 ],
             },
-            MenuNode::Item(MenuItem {
-                id: "Git.Rebase",
-                title: "变基…",
-                shortcut: None,
-                icon: None,
-            }),
             MenuNode::Submenu {
                 id: "Git.MainMenu.RebaseActions",
                 title: "变基(R)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
-                        id: "Git.Rebase.Abort",
-                        title: "中止变基",
+                        id: "Git.Rebase",
+                        title: "变基…",
                         shortcut: None,
                         icon: None,
                     }),
@@ -2920,98 +2703,102 @@ pub const MENUS: &[TopMenu] = &[
                         shortcut: None,
                         icon: None,
                     }),
+                    MenuNode::Item(MenuItem {
+                        id: "Git.Rebase.Abort",
+                        title: "中止变基",
+                        shortcut: None,
+                        icon: None,
+                    }),
                 ],
             },
-            MenuNode::Item(MenuItem {
-                id: "Git.ResolveConflicts",
-                title: "解决冲突…",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "Git.RevertResolved",
-                title: "还原已解决",
-                shortcut: None,
-                icon: None,
-            }),
             MenuNode::Separator,
-            MenuNode::Item(MenuItem {
-                id: "Git.Branches",
-                title: "分支(B)…",
-                shortcut: None,
-                icon: None,
-            }),
+            MenuNode::Submenu {
+                id: "Git.BranchesGroup",
+                title: "分支(B)",
+                icon: Some("gitBranch"),
+                dynamic: false,
+                children: &[MenuNode::Item(MenuItem {
+                    id: "Git.Branches",
+                    title: "管理分支(B)…",
+                    shortcut: Some("Ctrl+Shift+`"),
+                    icon: Some("gitBranch"),
+                })],
+            },
             MenuNode::Item(MenuItem {
                 id: "Git.CreateNewBranch",
                 title: "新建分支…",
                 shortcut: Some("Ctrl+Alt+N"),
-                icon: None,
+                icon: Some("gitAdd"),
             }),
             MenuNode::Item(MenuItem {
                 id: "Git.Tag",
                 title: "新建标记…",
                 shortcut: None,
-                icon: None,
+                icon: Some("gitTag"),
             }),
             MenuNode::Item(MenuItem {
                 id: "Git.Reset",
                 title: "重置 HEAD…",
                 shortcut: None,
-                icon: None,
+                icon: Some("gitRollback"),
             }),
             MenuNode::Separator,
             MenuNode::Item(MenuItem {
                 id: "Git.CreateNewWorkingTree",
                 title: "新建工作树…",
                 shortcut: None,
-                icon: None,
+                icon: Some("gitWorktree"),
             }),
             MenuNode::Item(MenuItem {
                 id: "Git.Show.WorkingTrees",
                 title: "工作树…",
                 shortcut: None,
-                icon: None,
+                icon: Some("gitWorktree"),
             }),
             MenuNode::Separator,
             MenuNode::Item(MenuItem {
                 id: "Vcs.Show.Log",
-                title: "显示 VCS 日志",
+                title: "显示 Git 日志",
                 shortcut: None,
-                icon: None,
+                icon: Some("gitLog"),
             }),
             MenuNode::Submenu {
                 id: "Patch.MainMenu",
                 title: "补丁文件",
+                icon: Some("gitPatch"),
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ChangesView.CreatePatch",
                         title: "从本地更改创建补丁…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitPatch"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "ChangesView.ApplyPatch",
                         title: "应用补丁…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitPatch"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "ChangesView.ApplyPatchFromClipboard",
                         title: "从剪贴板应用补丁…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitPatch"),
                     }),
                 ],
             },
             MenuNode::Submenu {
                 id: "Git.MainMenu.LocalChanges",
                 title: "未提交的更改(U)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ChangesView.Shelve",
                         title: "搁置更改…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitStash"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "Vcs.Show.Shelf",
@@ -3023,185 +2810,188 @@ pub const MENUS: &[TopMenu] = &[
                         id: "Git.Show.Stash",
                         title: "显示 Git 隐藏",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitStash"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "Git.Stash",
                         title: "隐藏更改…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitStash"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "Git.Unstash",
                         title: "取消隐藏更改…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitStash"),
                     }),
+                    MenuNode::Separator,
                     MenuNode::Item(MenuItem {
                         id: "ChangesView.Revert",
                         title: "回滚(R)…",
                         shortcut: Some("Ctrl+Alt+Z"),
-                        icon: None,
+                        icon: Some("gitRollback"),
                     }),
                 ],
             },
             MenuNode::Submenu {
                 id: "Git.MainMenu.FileActions",
-                title: "Git.MainMenu.FileActions",
-                children: &[MenuNode::Submenu {
-                    id: "Git.FileActions",
-                    title: "Git.FileActions",
-                    children: &[
-                        MenuNode::Item(MenuItem {
-                            id: "CheckinFiles",
-                            title: "提交文件(I)",
-                            shortcut: None,
-                            icon: None,
-                        }),
-                        MenuNode::Item(MenuItem {
-                            id: "Git.Add",
-                            title: "添加",
-                            shortcut: None,
-                            icon: None,
-                        }),
-                        MenuNode::Item(MenuItem {
-                            id: "Git.RemoveFromVcs",
-                            title: "Remove from Repository",
-                            shortcut: None,
-                            icon: None,
-                        }),
-                        MenuNode::Separator,
-                        MenuNode::Item(MenuItem {
-                            id: "Annotate",
-                            title: "注解(N)",
-                            shortcut: None,
-                            icon: None,
-                        }),
-                        MenuNode::Item(MenuItem {
-                            id: "Compare.SameVersion",
-                            title: "与同一个仓库版本进行比较(Y)",
-                            shortcut: Some("Ctrl+D"),
-                            icon: None,
-                        }),
-                        MenuNode::Item(MenuItem {
-                            id: "Compare.Selected",
-                            title: "与修订比较(C)…",
-                            shortcut: None,
-                            icon: None,
-                        }),
-                        MenuNode::Item(MenuItem {
-                            id: "Git.CompareWithBranch",
-                            title: "与分支或标签比较…",
-                            shortcut: None,
-                            icon: None,
-                        }),
-                        MenuNode::Item(MenuItem {
-                            id: "Vcs.ShowTabbedFileHistory",
-                            title: "显示历史记录(H)",
-                            shortcut: None,
-                            icon: None,
-                        }),
-                        MenuNode::Item(MenuItem {
-                            id: "Vcs.ShowHistoryForBlock",
-                            title: "显示选区的历史记录(F)…",
-                            shortcut: None,
-                            icon: None,
-                        }),
-                    ],
-                }],
-            },
-            MenuNode::Separator,
-            MenuNode::Submenu {
-                id: "GitHub.MainMenu",
-                title: "GitHub",
+                title: "选定文件",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
-                        id: "Github.Create.Pull.Request",
-                        title: "创建拉取请求…",
+                        id: "CheckinFiles",
+                        title: "提交文件(I)…",
                         shortcut: None,
                         icon: None,
                     }),
                     MenuNode::Item(MenuItem {
-                        id: "Github.View.Pull.Request",
-                        title: "查看拉取请求",
+                        id: "Git.Add",
+                        title: "添加",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitAdd"),
                     }),
                     MenuNode::Item(MenuItem {
-                        id: "Github.Sync.Fork",
-                        title: "同步复刻",
+                        id: "Git.RemoveFromVcs",
+                        title: "从仓库移除",
                         shortcut: None,
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
-                        id: "Github.Create.Gist",
-                        title: "创建 Gist…",
-                        shortcut: None,
-                        icon: None,
+                        icon: Some("gitRemove"),
                     }),
                     MenuNode::Separator,
                     MenuNode::Item(MenuItem {
-                        id: "Github.Share",
-                        title: "在 GitHub 上共享项目",
+                        id: "Annotate",
+                        title: "注解(N)",
+                        shortcut: None,
+                        icon: Some("gitAnnotate"),
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "Compare.SameVersion",
+                        title: "与同一仓库版本进行比较(Y)",
+                        shortcut: Some("Ctrl+D"),
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "Compare.Selected",
+                        title: "与修订比较(C)…",
                         shortcut: None,
                         icon: None,
                     }),
                     MenuNode::Item(MenuItem {
-                        id: "Github.Clone",
-                        title: "克隆仓库…",
+                        id: "Git.CompareWithBranch",
+                        title: "与分支或标签比较…",
                         shortcut: None,
                         icon: None,
                     }),
-                    MenuNode::Separator,
                     MenuNode::Item(MenuItem {
-                        id: "Github.Open.Settings",
-                        title: "管理帐户…",
+                        id: "Vcs.ShowTabbedFileHistory",
+                        title: "显示历史记录(H)",
+                        shortcut: None,
+                        icon: None,
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "Vcs.ShowHistoryForBlock",
+                        title: "显示选区的历史记录(F)…",
                         shortcut: None,
                         icon: None,
                     }),
                 ],
             },
+            MenuNode::Separator,
             MenuNode::Submenu {
                 id: "GitLab.Main.Group",
                 title: "GitLab",
+                icon: Some("gitGitlab"),
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "GitLab.Merge.Request.Create",
                         title: "创建合并请求…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitAdd"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "GitLab.Merge.Request.Show.List",
                         title: "查看合并请求",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitGitlab"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "GitLab.Create.Snippet",
-                        title: "创建代码段…",
+                        title: "创建代码片段…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitGitlab"),
                     }),
                     MenuNode::Separator,
                     MenuNode::Item(MenuItem {
                         id: "GitLab.Share",
                         title: "在 GitLab 上共享项目",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitGitlab"),
                     }),
                     MenuNode::Item(MenuItem {
                         id: "GitLab.Clone",
                         title: "克隆仓库…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitGitlab"),
                     }),
                     MenuNode::Separator,
                     MenuNode::Item(MenuItem {
                         id: "GitLab.Open.Settings",
                         title: "管理帐户…",
                         shortcut: None,
-                        icon: None,
+                        icon: Some("gitGitlab"),
+                    }),
+                ],
+            },
+            MenuNode::Submenu {
+                id: "GitHub.MainMenu",
+                title: "GitHub",
+                icon: Some("gitGithub"),
+                dynamic: false,
+                children: &[
+                    MenuNode::Item(MenuItem {
+                        id: "Github.Create.Pull.Request",
+                        title: "创建拉取请求…",
+                        shortcut: None,
+                        icon: Some("gitAdd"),
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "Github.View.Pull.Request",
+                        title: "查看拉取请求",
+                        shortcut: None,
+                        icon: Some("gitGithub"),
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "Github.Sync.Fork",
+                        title: "同步复刻",
+                        shortcut: None,
+                        icon: Some("gitGithub"),
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "Github.Create.Gist",
+                        title: "创建 Gist…",
+                        shortcut: None,
+                        icon: Some("gitGithub"),
+                    }),
+                    MenuNode::Separator,
+                    MenuNode::Item(MenuItem {
+                        id: "Github.Share",
+                        title: "在 GitHub 上共享项目",
+                        shortcut: None,
+                        icon: Some("gitGithub"),
+                    }),
+                    MenuNode::Item(MenuItem {
+                        id: "Github.Clone",
+                        title: "克隆仓库…",
+                        shortcut: None,
+                        icon: Some("gitGithub"),
+                    }),
+                    MenuNode::Separator,
+                    MenuNode::Item(MenuItem {
+                        id: "Github.Open.Settings",
+                        title: "管理帐户…",
+                        shortcut: None,
+                        icon: Some("gitGithub"),
                     }),
                 ],
             },
@@ -3215,25 +3005,25 @@ pub const MENUS: &[TopMenu] = &[
                 id: "Git.Clone",
                 title: "克隆…",
                 shortcut: None,
-                icon: None,
+                icon: Some("gitClone"),
             }),
+            MenuNode::Submenu {
+                id: "Vcs.Browse",
+                title: "浏览 VCS 仓库",
+                icon: Some("vcs"),
+                dynamic: false,
+                children: &[MenuNode::Item(MenuItem {
+                    id: "Git.Log",
+                    title: "打开外部 Git 仓库日志…",
+                    shortcut: None,
+                    icon: None,
+                })],
+            },
             MenuNode::Separator,
             MenuNode::Item(MenuItem {
-                id: "Git.Revert.Abort",
-                title: "中止还原",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "Git.CherryPick.Continue",
-                title: "继续优选",
-                shortcut: None,
-                icon: None,
-            }),
-            MenuNode::Item(MenuItem {
-                id: "Git.CherryPick.Abort",
-                title: "中止优选",
-                shortcut: None,
+                id: "Vcs.QuickListPopupAction",
+                title: "VCS 操作弹出窗口…",
+                shortcut: Some("Alt+`"),
                 icon: None,
             }),
         ],
@@ -3263,6 +3053,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "LayoutsGroup",
                 title: "布局(L)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "RestoreFactoryDefaultLayout",
@@ -3270,12 +3062,6 @@ pub const MENUS: &[TopMenu] = &[
                         shortcut: None,
                         icon: None,
                     }),
-                    MenuNode::Separator,
-                    MenuNode::Submenu {
-                        id: "CustomLayoutsGroup",
-                        title: "工具窗口布局列表",
-                        children: &[],
-                    },
                     MenuNode::Separator,
                     MenuNode::Item(MenuItem {
                         id: "RestoreDefaultLayout",
@@ -3301,6 +3087,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "ActiveToolwindowGroup",
                 title: "有效工具窗口",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "HideActiveWindow",
@@ -3419,11 +3207,6 @@ pub const MENUS: &[TopMenu] = &[
                         icon: None,
                     }),
                     MenuNode::Separator,
-                    MenuNode::Submenu {
-                        id: "TW.ViewModeGroup",
-                        title: "视图模式",
-                        children: &[],
-                    },
                     MenuNode::Item(MenuItem {
                         id: "ToggleContentUiTypeMode",
                         title: "标签页分组",
@@ -3439,6 +3222,8 @@ pub const MENUS: &[TopMenu] = &[
                     MenuNode::Submenu {
                         id: "ResizeToolWindowGroup",
                         title: "调整大小",
+                        icon: None,
+                        dynamic: false,
                         children: &[
                             MenuNode::Item(MenuItem {
                                 id: "ResizeToolWindowLeft",
@@ -3471,6 +3256,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "EditorTabsGroup",
                 title: "编辑器标签页(T)",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "NextTab",
@@ -3661,6 +3448,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "Notifications",
                 title: "通知",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "CloseFirstNotification",
@@ -3679,6 +3468,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "BackgroundTasks",
                 title: "进程",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "ShowProcessWindow",
@@ -3812,6 +3603,8 @@ pub const MENUS: &[TopMenu] = &[
             MenuNode::Submenu {
                 id: "HelpDiagnosticTools",
                 title: "诊断工具",
+                icon: None,
+                dynamic: false,
                 children: &[
                     MenuNode::Item(MenuItem {
                         id: "Performance.ActivityMonitor",

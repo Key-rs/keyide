@@ -228,3 +228,395 @@ fn expanded_menu_popup_matches_idea_geometry_rows_and_dismisses(cx: &mut TestApp
     click(&mut cx, ox, oy);
     cx.update(|_, cx| assert!(!menu.read(cx).is_expanded(), "点 Live 行后收起"));
 }
+
+// ---------------- R2-07：递归多级子菜单 / 键盘 / 裁切 / 禁用态 ----------------
+
+use gpui_kit::ReadGlobal as _;
+use keyide_ui::actions::builtin::{MENU_SEARCH, SaveAllAction};
+use keyide_ui::actions::kernel::{
+    ActionCatalogProvider, ActionId, Entry, Group, Member, install_action_catalog_provider,
+};
+use std::rc::Rc;
+
+fn center_of(bounds: gpui_kit::Bounds<gpui_kit::Pixels>) -> (f32, f32) {
+    (
+        f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.,
+        f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.,
+    )
+}
+
+fn find_bounds(cx: &mut VisualTestContext, id: &'static str) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    cx.update(|window, _| window.find(id).bounds())
+}
+
+fn hover_at(cx: &mut VisualTestContext, x: f32, y: f32) {
+    cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+    });
+}
+
+fn hover_id(cx: &mut VisualTestContext, id: &'static str) {
+    let b = find_bounds(cx, id);
+    let (x, y) = center_of(b);
+    hover_at(cx, x, y);
+}
+
+struct FixtureCatalog;
+
+impl ActionCatalogProvider for FixtureCatalog {
+    fn entries(&self) -> Vec<(ActionId, Entry)> {
+        vec![
+            (
+                ActionId::new("FixtureLeaf"),
+                Entry::live("叶子动作", MENU_SEARCH, || Box::new(SaveAllAction)),
+            ),
+            (
+                ActionId::new("FixtureDisabled"),
+                Entry::stub("禁用动作", MENU_SEARCH),
+            ),
+            (
+                ActionId::new("Level2Leaf"),
+                Entry::stub("二级动作", MENU_SEARCH),
+            ),
+            (
+                ActionId::new("Level1Leaf"),
+                Entry::live("一级动作", MENU_SEARCH, || Box::new(SaveAllAction)),
+            ),
+            (
+                ActionId::new("SecondItem"),
+                Entry::live("第二项", MENU_SEARCH, || Box::new(SaveAllAction)),
+            ),
+        ]
+    }
+
+    fn top_level(&self, _window_members: Vec<Member>) -> Vec<Group> {
+        vec![Group::new(
+            ActionId::new("FixtureMenu"),
+            "测试(X)",
+            true,
+            vec![
+                Member::Group(Group::new(
+                    ActionId::new("Level1"),
+                    "一级",
+                    true,
+                    vec![
+                        Member::Group(Group::new(
+                            ActionId::new("Level2"),
+                            "二级",
+                            true,
+                            vec![
+                                Member::Group(Group::new(
+                                    ActionId::new("Level3"),
+                                    "三级",
+                                    true,
+                                    vec![
+                                        Member::Action(ActionId::new("FixtureLeaf")),
+                                        Member::Separator,
+                                        Member::Action(ActionId::new("FixtureDisabled")),
+                                    ],
+                                )),
+                                Member::Action(ActionId::new("Level2Leaf")),
+                            ],
+                        )),
+                        Member::Action(ActionId::new("Level1Leaf")),
+                    ],
+                )),
+                Member::Separator,
+                Member::Action(ActionId::new("SecondItem")),
+            ],
+        )]
+    }
+}
+
+struct LongCatalog;
+
+impl ActionCatalogProvider for LongCatalog {
+    fn entries(&self) -> Vec<(ActionId, Entry)> {
+        (0..40)
+            .map(|ix| {
+                (
+                    ActionId::new(format!("LongItem{ix}")),
+                    Entry::stub(format!("长菜单项 {ix}"), MENU_SEARCH),
+                )
+            })
+            .collect()
+    }
+
+    fn top_level(&self, _window_members: Vec<Member>) -> Vec<Group> {
+        let children = (0..40)
+            .map(|ix| Member::Action(ActionId::new(format!("LongItem{ix}"))))
+            .collect();
+        vec![Group::new(
+            ActionId::new("LongMenu"),
+            "长菜单(L)",
+            true,
+            children,
+        )]
+    }
+}
+
+fn open_fixture(
+    cx: &mut TestAppContext,
+    provider: Rc<dyn ActionCatalogProvider>,
+) -> (VisualTestContext, Entity<ExpandedMenu>) {
+    cx.update(crate::app::init);
+    cx.update(|cx| {
+        install_action_catalog_provider(cx, provider);
+        keyide_ui::actions::kernel::install(cx);
+    });
+    let menu = cx.update(ExpandedMenu::new);
+    let app_bar = cx.update(crate::action::carrier::install_bar);
+    let focus = cx.update(|cx| cx.focus_handle());
+    let focus_for_harness = focus.clone();
+    let menu_for_harness = menu.clone();
+    let window = cx.open_window(size(px(1384.), px(700.)), move |_, _| Harness {
+        menu: menu_for_harness,
+        app_bar,
+        focus: focus_for_harness,
+    });
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.update(|window, cx| {
+        focus.focus(window, cx);
+        window.draw(cx).clear(cx);
+    });
+    (vcx, menu)
+}
+
+#[gpui_kit::test]
+fn fixture_multi_level_hover_click_disabled_and_outside_close(cx: &mut TestAppContext) {
+    let (mut cx, menu) = open_fixture(cx, Rc::new(FixtureCatalog));
+    click(&mut cx, 59., 20.);
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).selected_index(), Some(0));
+        assert!(menu.read(cx).hover_path().is_empty());
+    });
+    let root = find_bounds(&mut cx, "keyide-menu-popup");
+    assert_eq!(f32::from(root.origin.y), 39.);
+    assert_eq!(f32::from(root.size.width), 257.);
+
+    // 一级子菜单：锚在父项右侧、纵向对齐触发行。
+    hover_id(&mut cx, "keyide-menu-row-main-0");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0]);
+        assert_eq!(menu.read(cx).open_submenu_index(), Some(0));
+        assert_eq!(menu.read(cx).open_submenu_depth(), 1);
+        assert_eq!(menu.read(cx).submenu_hovered_index(), Some(0));
+    });
+    let sub1 = find_bounds(&mut cx, "keyide-menu-submenu-popup");
+    assert_eq!(
+        f32::from(sub1.origin.x),
+        f32::from(root.origin.x) + 257. - 2.
+    );
+    assert_eq!(f32::from(sub1.origin.y), 39. + 1. + 5.);
+    cx.update(|window, _| {
+        assert_eq!(
+            window.find("keyide-menu-submenu-popup").label(),
+            Some("一级")
+        );
+        assert_eq!(window.find("keyide-menu-row-sub-0").label(), Some("二级"));
+    });
+
+    // 二级 -> 三级子菜单：同一套锚定/行渲染递归下去。
+    hover_id(&mut cx, "keyide-menu-row-sub-0");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0, 0]);
+        assert_eq!(menu.read(cx).open_submenu_depth(), 2);
+    });
+    let sub2 = find_bounds(&mut cx, "keyide-menu-submenu-popup-2");
+    assert_eq!(
+        f32::from(sub2.origin.x),
+        f32::from(sub1.origin.x) + 257. - 2.
+    );
+    assert_eq!(f32::from(sub2.origin.y), f32::from(sub1.origin.y) + 1. + 5.);
+    cx.update(|window, _| {
+        assert_eq!(
+            window.find("keyide-menu-submenu-popup-2").label(),
+            Some("二级")
+        );
+        assert_eq!(window.find("keyide-menu-row-sub2-0").label(), Some("三级"));
+    });
+
+    hover_id(&mut cx, "keyide-menu-row-sub2-0");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0, 0, 0]);
+        assert_eq!(menu.read(cx).open_submenu_depth(), 3);
+    });
+    let sub3 = find_bounds(&mut cx, "keyide-menu-submenu-popup-3");
+    assert_eq!(
+        f32::from(sub3.origin.x),
+        f32::from(sub2.origin.x) + 257. - 2.
+    );
+    cx.update(|window, _| {
+        assert_eq!(
+            window.find("keyide-menu-submenu-popup-3").label(),
+            Some("三级")
+        );
+        assert_eq!(
+            window.find("keyide-menu-row-sub3-0").label(),
+            Some("叶子动作")
+        );
+        // Level3 行序：[叶子 idx0, 分隔线 idx1, 禁用动作 idx2]；禁用行仍带稳定 id 渲染。
+        assert_eq!(
+            window.find("keyide-menu-row-sub3-2").label(),
+            Some("禁用动作")
+        );
+    });
+
+    // 点禁用行：不派发、不关闭、所有层级保留。
+    let (dx, dy) = center_of(find_bounds(&mut cx, "keyide-menu-row-sub3-2"));
+    click(&mut cx, dx, dy);
+    cx.update(|_, cx| {
+        assert!(menu.read(cx).is_expanded(), "点禁用行不关闭菜单");
+        assert_eq!(menu.read(cx).open_submenu_depth(), 3);
+    });
+
+    // 点启用叶子：派发真实动作并收起全部层级。
+    let (ex, ey) = center_of(find_bounds(&mut cx, "keyide-menu-row-sub3-0"));
+    click(&mut cx, ex, ey);
+    cx.update(|window, cx| {
+        assert!(!menu.read(cx).is_expanded(), "点 Live 叶子后关闭整条菜单");
+        for id in [
+            "keyide-menu-popup",
+            "keyide-menu-submenu-popup",
+            "keyide-menu-submenu-popup-2",
+            "keyide-menu-submenu-popup-3",
+        ] {
+            assert!(window.try_find(id).is_none(), "{id} 应随菜单一起消失");
+        }
+    });
+
+    // 外点关闭（即使三级子菜单全开）。
+    click(&mut cx, 59., 20.);
+    hover_id(&mut cx, "keyide-menu-row-main-0");
+    hover_id(&mut cx, "keyide-menu-row-sub-0");
+    hover_id(&mut cx, "keyide-menu-row-sub2-0");
+    cx.update(|_, cx| assert_eq!(menu.read(cx).open_submenu_depth(), 3));
+    click(&mut cx, 1100., 300.);
+    cx.update(|_, cx| assert!(!menu.read(cx).is_expanded(), "外点关闭全部层级"));
+}
+
+#[gpui_kit::test]
+fn fixture_keyboard_traverses_levels_escape_backs_out_and_space_activates(cx: &mut TestAppContext) {
+    let (mut cx, menu) = open_fixture(cx, Rc::new(FixtureCatalog));
+    click(&mut cx, 59., 20.);
+
+    // Down → 一级行；Right 展开一级（二级子菜单行）→ Down 到一级动作 → Up 回来。
+    cx.simulate_keystrokes("down");
+    cx.update(|_, cx| assert_eq!(menu.read(cx).hover_path(), &[0]));
+    cx.simulate_keystrokes("right");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0]);
+        assert_eq!(menu.read(cx).open_submenu_depth(), 1);
+    });
+    cx.simulate_keystrokes("down");
+    cx.update(|_, cx| assert_eq!(menu.read(cx).hover_path(), &[0, 1]));
+    cx.simulate_keystrokes("up");
+    cx.update(|_, cx| assert_eq!(menu.read(cx).hover_path(), &[0, 0]));
+
+    // 逐级 Right 打开二级、三级菜单，Enter 激活启用叶子并关闭。
+    cx.simulate_keystrokes("right");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0, 0]);
+        assert_eq!(menu.read(cx).open_submenu_depth(), 2);
+    });
+    cx.simulate_keystrokes("right");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0, 0, 0]);
+        assert_eq!(menu.read(cx).open_submenu_depth(), 3);
+    });
+    cx.simulate_keystrokes("down");
+    cx.update(|_, cx| {
+        // 禁用的第二行被跳过（仍停在唯一可选叶子）。
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0, 0, 0]);
+    });
+    cx.simulate_keystrokes("enter");
+    cx.update(|_, cx| assert!(!menu.read(cx).is_expanded(), "Enter 激活后关闭"));
+
+    // Space 同样激活启用行（跳过分隔线到第二项）。
+    click(&mut cx, 59., 20.);
+    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("down");
+    cx.update(|_, cx| assert_eq!(menu.read(cx).hover_path(), &[2]));
+    cx.simulate_keystrokes("space");
+    cx.update(|_, cx| assert!(!menu.read(cx).is_expanded(), "Space 激活后关闭"));
+
+    // Esc / Left 逐级返回上级并最终关闭。
+    click(&mut cx, 59., 20.);
+    hover_id(&mut cx, "keyide-menu-row-main-0");
+    hover_id(&mut cx, "keyide-menu-row-sub-0");
+    hover_id(&mut cx, "keyide-menu-row-sub2-0");
+    cx.update(|_, cx| assert_eq!(menu.read(cx).open_submenu_depth(), 3));
+    cx.simulate_keystrokes("escape");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0, 0]);
+        assert_eq!(menu.read(cx).open_submenu_depth(), 2);
+    });
+    cx.simulate_keystrokes("left");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0, 0]);
+        assert_eq!(menu.read(cx).open_submenu_depth(), 1);
+    });
+    cx.simulate_keystrokes("escape");
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).hover_path(), &[0]);
+        assert_eq!(menu.read(cx).open_submenu_index(), None);
+        assert_eq!(menu.read(cx).open_submenu_depth(), 0);
+        assert!(menu.read(cx).is_expanded(), "回到主弹层仍开着");
+    });
+    cx.simulate_keystrokes("left");
+    cx.update(|_, cx| assert!(!menu.read(cx).is_expanded(), "再 Left 关闭主弹层"));
+}
+
+#[gpui_kit::test]
+fn long_menu_is_clamped_to_the_viewport_instead_of_overflowing(cx: &mut TestAppContext) {
+    let (mut cx, menu) = open_fixture(cx, Rc::new(LongCatalog));
+    click(&mut cx, 59., 20.);
+    let popup = find_bounds(&mut cx, "keyide-menu-popup");
+    let top = f32::from(popup.origin.y);
+    let height = f32::from(popup.size.height);
+    let bottom = top + height;
+    // 700 高窗口：顶 y=39，离底留 8 ⇒ 最大高度 653；40 行自然高度 1064 必须被限高并滚动。
+    assert_eq!(top, 39.);
+    assert_eq!(height, 653.);
+    assert!(bottom <= 700. - 8., "弹层底边不得越过窗口安全边距");
+    assert!(
+        cx.update(|window, _| window.try_find("keyide-menu-row-main-39").is_some()),
+        "超长菜单 40 行都保留在可滚动弹层里，不截断数据"
+    );
+    cx.update(|_, cx| {
+        assert_eq!(menu.read(cx).selected_index(), Some(0));
+    });
+}
+
+#[gpui_kit::test]
+fn closing_expanded_menu_restores_focus_so_hamburger_reopens(cx: &mut TestAppContext) {
+    let (mut cx, menu) = open(cx);
+    click(&mut cx, 59., 20.);
+    cx.update(|_, cx| assert!(menu.read(cx).is_expanded()));
+    cx.simulate_keystrokes("escape");
+    cx.update(|_, cx| assert!(!menu.read(cx).is_expanded()));
+    click(&mut cx, 59., 20.);
+    cx.update(|window, cx| {
+        assert!(
+            menu.read(cx).is_expanded(),
+            "Esc 关闭后焦点归还，点汉堡能再次展开"
+        );
+        assert!(window.try_find("keyide-expanded-overlay").is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn debug_click_other_title(cx: &mut TestAppContext) {
+    let (mut cx, menu) = open(cx);
+    click(&mut cx, 59., 20.);
+    click(&mut cx, 120., 20.);
+    cx.update(|window, cx| {
+        eprintln!(
+            "selected={:?} expanded={} popup={:?}",
+            menu.read(cx).selected_index(),
+            menu.read(cx).is_expanded(),
+            window.try_find("keyide-menu-popup").is_some()
+        );
+    });
+}

@@ -3,15 +3,15 @@ use gpui_kit::TestAppContext;
 
 #[gpui_kit::test]
 fn candidates_flatten_the_action_search_tree_with_first_wins_dedup(cx: &mut TestAppContext) {
-    // 全装配后命令面板候选 = 531 条：12 组 IDEA Community 真实菜单里 512 个可搜索叶子动作
-    // （全部 MENU_SEARCH，去重后 512）+ 非菜单动作（编辑器/构建/重置布局等）+ 窗口组成员。
+    // 全装配后命令面板候选 = 526 条：12 组 IDEA Community 递归菜单里 507 个可搜索叶子动作
+    // （全部 MENU_SEARCH，去重后 507）+ 非菜单动作（编辑器/构建/重置布局等）+ 窗口组成员。
     cx.update(crate::app::init);
     cx.read(|cx| {
         let all = candidates(cx);
         assert_eq!(
             all.len(),
-            531,
-            "候选总数 531（512 菜单叶子 + 其余可搜索入口 + 窗口组成员），实测 {} 条",
+            526,
+            "候选总数 526（507 菜单叶子 + 其余可搜索入口 + 窗口组成员），实测 {} 条",
             all.len()
         );
         assert!(
@@ -56,7 +56,9 @@ fn candidates_flatten_the_action_search_tree_with_first_wins_dedup(cx: &mut Test
             .find(|cand| cand.id.as_str() == "ActivateTerminalToolWindow")
             .expect("终端该在候选里");
         assert_eq!(terminal.title, "终端");
-        assert_eq!(terminal.group, "窗口(W)");
+        // R2-07：View ▸ 工具窗口(T) 与 窗口(W) 共享同一批工具窗动作，first-wins 归到先出现的
+        // 「视图(V) | 工具窗口(T)」；窗口菜单仍保留同一成员（见 catalog 窗口组断言）。
+        assert_eq!(terminal.group, "视图(V) | 工具窗口(T)");
         assert!(terminal.enabled, "Live 行在候选里是可用的");
     });
 }

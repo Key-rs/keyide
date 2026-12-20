@@ -19,7 +19,7 @@ use keyide_ui::actions::builtin::{
     HighlightUsagesInFileAction, OpenFolderAction, RebuildProjectAction, RenameSymbolAction,
     ResetToolWindowLayoutAction, RunActiveConfigAction, RunTestsAction, SaveAllAction,
     ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction,
-    ToggleLineBreakpointAction,
+    ToggleLineBreakpointAction, ToggleViewModeAction,
 };
 pub use keyide_ui::actions::builtin::{MENU_ONLY, MENU_SEARCH};
 use keyide_ui::actions::kernel::{
@@ -77,6 +77,7 @@ fn live_action(entry_id: &str) -> Option<fn() -> Box<dyn keyide_ui::kit::Action>
         "CompileProject" => || Box::new(RebuildProjectAction),
         "SearchEverywhere" => || Box::new(GotoAction),
         "GotoAction" => || Box::new(GotoAction),
+        "ToggleViewMode" => || Box::new(ToggleViewModeAction),
         _ => return None,
     };
     Some(build)
@@ -229,16 +230,19 @@ pub fn top_level(window_members: Vec<Member>) -> Vec<Group> {
             let children = if menu.id == "WindowMenu" {
                 window_members.clone()
             } else {
-                convert_children(menu.children, &mut used_group_ids)
+                convert_children(menu.children, &mut used_group_ids, &window_members)
             };
             Group::new(id(menu.id), menu.title, true, children)
         })
         .collect()
 }
 
+/// 递归转成内核 `Member`：子菜单保留 group id / 标题 / 图标；`dynamic = true` 的
+/// `ToolWindowsGroup` 用运行期工具窗注册表现算的 `window_members` 填充（与窗口菜单同源）。
 fn convert_children(
     nodes: &'static [MenuNode],
     used_group_ids: &mut HashSet<String>,
+    window_members: &[Member],
 ) -> Vec<Member> {
     nodes
         .iter()
@@ -248,6 +252,8 @@ fn convert_children(
             MenuNode::Submenu {
                 id: submenu_id,
                 title,
+                icon,
+                dynamic,
                 children,
             } => {
                 let mut gid = (*submenu_id).to_string();
@@ -256,12 +262,16 @@ fn convert_children(
                     gid = format!("{submenu_id}#{suffix}");
                     suffix += 1;
                 }
-                Member::Group(Group::new(
-                    ActionId::new(gid),
-                    *title,
-                    true,
-                    convert_children(children, used_group_ids),
-                ))
+                let kids = if *dynamic && *submenu_id == "ToolWindowsGroup" {
+                    window_members.to_vec()
+                } else {
+                    convert_children(children, used_group_ids, window_members)
+                };
+                let mut group = Group::new(ActionId::new(gid), *title, true, kids);
+                if let Some(icon) = icon {
+                    group = group.with_icon(*icon);
+                }
+                Member::Group(group)
             }
         })
         .collect()

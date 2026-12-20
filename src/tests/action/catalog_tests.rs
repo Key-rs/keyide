@@ -22,8 +22,8 @@ fn ids_are_unique_across_the_whole_table(cx: &mut TestAppContext) {
         total
     });
     assert_eq!(
-        count, 531,
-        "静态表条目总数 = 512 个菜单叶子动作（12 组菜单去重后的真实 IDEA 目录）+ 19 条非菜单入口（kit/编辑器/调试运行/构建快捷动作等）"
+        count, 526,
+        "静态表条目总数 = 507 个菜单叶子动作（R2-07：12 组菜单按 popup=\"true\" 递归树去重后的 IDEA 目录；剔除内部/重复 fallback 项）+ 19 条非菜单入口（kit/编辑器/调试运行/构建快捷动作等）"
     );
     // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
     // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -58,8 +58,8 @@ fn ids_are_unique_across_the_whole_table(cx: &mut TestAppContext) {
         registry.entry_count()
     });
     assert_eq!(
-        assembled, 546,
-        "装配后该有 531 条静态 + 15 条按面板注册表现算的窗口组成员（14 条 Activate* + 恢复默认布局）"
+        assembled, 541,
+        "装配后该有 526 条静态 + 15 条按面板注册表现算的窗口组成员（14 条 Activate* + 恢复默认布局）"
     );
     cx.read(|cx| {
         assert!(

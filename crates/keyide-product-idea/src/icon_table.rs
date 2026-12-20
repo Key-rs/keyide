@@ -1,4 +1,4 @@
-//! 由 `tools/extract-light-icons.py` 生成：逻辑图标名 → 深/浅字节。
+//! 由 `tools/extract-light-icons.py` / `tools/rebuild-icon-table.py` 生成：逻辑图标名 → 深/浅字节。
 //! 不要手改；重新提取时更新源图标并重跑脚本。
 
 pub struct IconAsset {
@@ -79,9 +79,19 @@ pub const ICON_TABLE: &[IconAsset] = &[
         light: Some(include_bytes!("../assets/icons/light/commit@20x20.svg")),
     },
     IconAsset {
+        key: "copy",
+        dark: include_bytes!("../assets/icons/copy_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/copy.svg")),
+    },
+    IconAsset {
         key: "cpp",
         dark: include_bytes!("../assets/icons/cpp_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/cpp.svg")),
+    },
+    IconAsset {
+        key: "cut",
+        dark: include_bytes!("../assets/icons/cut_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/cut.svg")),
     },
     IconAsset {
         key: "database",
@@ -94,9 +104,19 @@ pub const ICON_TABLE: &[IconAsset] = &[
         light: Some(include_bytes!("../assets/icons/light/debug.svg")),
     },
     IconAsset {
+        key: "delete",
+        dark: include_bytes!("../assets/icons/delete_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/delete.svg")),
+    },
+    IconAsset {
         key: "diff",
         dark: include_bytes!("../assets/icons/diff_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/diff.svg")),
+    },
+    IconAsset {
+        key: "export",
+        dark: include_bytes!("../assets/icons/export_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/export.svg")),
     },
     IconAsset {
         key: "folder",
@@ -107,6 +127,96 @@ pub const ICON_TABLE: &[IconAsset] = &[
         key: "forward",
         dark: include_bytes!("../assets/icons/forward_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/forward.svg")),
+    },
+    IconAsset {
+        key: "gitAdd",
+        dark: include_bytes!("../assets/icons/gitAdd_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitAdd.svg")),
+    },
+    IconAsset {
+        key: "gitAnnotate",
+        dark: include_bytes!("../assets/icons/gitAnnotate_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitAnnotate.svg")),
+    },
+    IconAsset {
+        key: "gitBranch",
+        dark: include_bytes!("../assets/icons/gitBranch_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitBranch.svg")),
+    },
+    IconAsset {
+        key: "gitClone",
+        dark: include_bytes!("../assets/icons/gitClone_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitClone.svg")),
+    },
+    IconAsset {
+        key: "gitCommit",
+        dark: include_bytes!("../assets/icons/gitCommit_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitCommit.svg")),
+    },
+    IconAsset {
+        key: "gitFetch",
+        dark: include_bytes!("../assets/icons/gitFetch_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitFetch.svg")),
+    },
+    IconAsset {
+        key: "gitGithub",
+        dark: include_bytes!("../assets/icons/gitGithub_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitGithub.svg")),
+    },
+    IconAsset {
+        key: "gitGitlab",
+        dark: include_bytes!("../assets/icons/gitGitlab_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitGitlab.svg")),
+    },
+    IconAsset {
+        key: "gitLog",
+        dark: include_bytes!("../assets/icons/gitLog_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitLog.svg")),
+    },
+    IconAsset {
+        key: "gitMerge",
+        dark: include_bytes!("../assets/icons/gitMerge_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitMerge.svg")),
+    },
+    IconAsset {
+        key: "gitPatch",
+        dark: include_bytes!("../assets/icons/gitPatch_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitPatch.svg")),
+    },
+    IconAsset {
+        key: "gitPush",
+        dark: include_bytes!("../assets/icons/gitPush_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitPush.svg")),
+    },
+    IconAsset {
+        key: "gitRemove",
+        dark: include_bytes!("../assets/icons/gitRemove_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitRemove.svg")),
+    },
+    IconAsset {
+        key: "gitRollback",
+        dark: include_bytes!("../assets/icons/gitRollback_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitRollback.svg")),
+    },
+    IconAsset {
+        key: "gitStash",
+        dark: include_bytes!("../assets/icons/gitStash_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitStash.svg")),
+    },
+    IconAsset {
+        key: "gitTag",
+        dark: include_bytes!("../assets/icons/gitTag_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitTag.svg")),
+    },
+    IconAsset {
+        key: "gitUpdate",
+        dark: include_bytes!("../assets/icons/gitUpdate_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitUpdate.svg")),
+    },
+    IconAsset {
+        key: "gitWorktree",
+        dark: include_bytes!("../assets/icons/gitWorktree_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/gitWorktree.svg")),
     },
     IconAsset {
         key: "h",
@@ -144,6 +254,21 @@ pub const ICON_TABLE: &[IconAsset] = &[
         light: Some(include_bytes!("../assets/icons/light/maximize.svg")),
     },
     IconAsset {
+        key: "menuSaveAll",
+        dark: include_bytes!("../assets/icons/menuSaveAll_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/menuSaveAll.svg")),
+    },
+    IconAsset {
+        key: "menuSearch",
+        dark: include_bytes!("../assets/icons/menuSearch_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/menuSearch.svg")),
+    },
+    IconAsset {
+        key: "menuSettings",
+        dark: include_bytes!("../assets/icons/menuSettings_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/menuSettings.svg")),
+    },
+    IconAsset {
         key: "minimize",
         dark: include_bytes!("../assets/icons/minimize_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/minimize.svg")),
@@ -171,6 +296,11 @@ pub const ICON_TABLE: &[IconAsset] = &[
         )),
     },
     IconAsset {
+        key: "paste",
+        dark: include_bytes!("../assets/icons/paste_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/paste.svg")),
+    },
+    IconAsset {
         key: "pinSelected",
         dark: include_bytes!("../assets/icons/pinSelected_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/pinSelected.svg")),
@@ -186,6 +316,11 @@ pub const ICON_TABLE: &[IconAsset] = &[
         light: Some(include_bytes!(
             "../assets/icons/light/previousOccurence.svg"
         )),
+    },
+    IconAsset {
+        key: "print",
+        dark: include_bytes!("../assets/icons/print_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/print.svg")),
     },
     IconAsset {
         key: "problems@20x20",
@@ -206,6 +341,11 @@ pub const ICON_TABLE: &[IconAsset] = &[
         key: "pythonConsoleToolWindow@20x20",
         dark: include_bytes!("../assets/icons/pythonConsoleToolWindow@20x20_dark.svg"),
         light: None,
+    },
+    IconAsset {
+        key: "redo",
+        dark: include_bytes!("../assets/icons/redo_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/redo.svg")),
     },
     IconAsset {
         key: "refresh",
@@ -308,6 +448,11 @@ pub const ICON_TABLE: &[IconAsset] = &[
         light: Some(include_bytes!("../assets/icons/light/toml.svg")),
     },
     IconAsset {
+        key: "undo",
+        dark: include_bytes!("../assets/icons/undo_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/undo.svg")),
+    },
+    IconAsset {
         key: "unified",
         dark: include_bytes!("../assets/icons/unified_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/unified.svg")),
@@ -338,65 +483,5 @@ pub const ICON_TABLE: &[IconAsset] = &[
         key: "yaml",
         dark: include_bytes!("../assets/icons/yaml_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/yaml.svg")),
-    },
-    IconAsset {
-        key: "copy",
-        dark: include_bytes!("../assets/icons/copy_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/copy.svg")),
-    },
-    IconAsset {
-        key: "cut",
-        dark: include_bytes!("../assets/icons/cut_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/cut.svg")),
-    },
-    IconAsset {
-        key: "delete",
-        dark: include_bytes!("../assets/icons/delete_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/delete.svg")),
-    },
-    IconAsset {
-        key: "export",
-        dark: include_bytes!("../assets/icons/export_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/export.svg")),
-    },
-    IconAsset {
-        key: "menuSaveAll",
-        dark: include_bytes!("../assets/icons/menuSaveAll_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/menuSaveAll.svg")),
-    },
-    IconAsset {
-        key: "menuSearch",
-        dark: include_bytes!("../assets/icons/menuSearch_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/menuSearch.svg")),
-    },
-    IconAsset {
-        key: "menuSettings",
-        dark: include_bytes!("../assets/icons/menuSettings_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/menuSettings.svg")),
-    },
-    IconAsset {
-        key: "paste",
-        dark: include_bytes!("../assets/icons/paste_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/paste.svg")),
-    },
-    IconAsset {
-        key: "print",
-        dark: include_bytes!("../assets/icons/print_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/print.svg")),
-    },
-    IconAsset {
-        key: "redo",
-        dark: include_bytes!("../assets/icons/redo_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/redo.svg")),
-    },
-    IconAsset {
-        key: "refresh",
-        dark: include_bytes!("../assets/icons/refresh_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/refresh.svg")),
-    },
-    IconAsset {
-        key: "undo",
-        dark: include_bytes!("../assets/icons/undo_dark.svg"),
-        light: Some(include_bytes!("../assets/icons/light/undo.svg")),
     },
 ];

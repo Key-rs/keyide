@@ -86,7 +86,7 @@ fn build_group(group: &Group, children: Vec<Node>) -> Node {
     Node::Submenu {
         id: group.id.clone(),
         title: group.title.clone(),
-        icon: None,
+        icon: group.icon.clone(),
         enabled: rules::group_enabled(group),
         children,
     }

@@ -5,6 +5,7 @@ pub mod carrier;
 pub mod catalog;
 pub mod expanded_menu;
 pub mod keymap;
+pub mod menu_tree;
 pub mod palette;
 pub mod rules;
 pub mod search;

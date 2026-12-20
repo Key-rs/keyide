@@ -172,3 +172,24 @@ geometry/pixel tests remain the visual acceptance evidence.
   Rust + gpui-kit，未复制 JVM 源码。
 - Home 标题栏渐变中心色 `#48314A` 取自用户本机 IDEA Community 2026.3 Home 实拍截图逐像素拟合
   （算法仍为 `_ref` `IslandsGradientPainter.kt` 的 Apache-2.0 语义）。
+
+## 像素级 UI 返工（2026-12-21，R2-07 菜单层级/多级子菜单）
+
+- `crates/keyide-product-idea/assets/icons/` 新增 18 个 Git/VCS 菜单 expui 图标
+  （`gitCommit/gitPush/gitUpdate/gitFetch/gitMerge/gitBranch/gitPatch/gitStash/gitClone/gitGithub/gitGitlab/gitWorktree/gitLog/gitAdd/gitRemove/gitTag/gitRollback/gitAnnotate`），
+  由 `tools/extract-menu-icons.py` 从本机 IntelliJ IDEA Community (OSS) 安装包
+  `lib/intellij.platform.icons.jar`、`vcs-git.jar` 相关 `intellij.vcs.*.jar` 逐字节抽取
+  （Apache-2.0，JetBrains；GitHub/GitLab logo 来自 OSS 安装包 `vcs/vendors/github*.svg`、
+  `gitLabLogo.svg`）；`icon_table.rs` 由 `tools/rebuild-icon-table.py` 重建并登记。
+- `crates/keyide-product-idea/src/menu_data.rs` 12 组主菜单树由
+  `.scratch/ui-parity-rework/_tools/extract_menus.py`（只把显式 `popup="true"` 的组保留为子菜单，
+  其余 `<group>` 容器按 IDEA 语义拍平并入父级）与 `gen_menu_data.py` 生成：
+  View 菜单对照 `.scratch/idea-ref/view-menu-idea-vs-keyide.png`（IDEA Community 2026.3）
+  与 `_ref/intellij-community` `PlatformActions.xml`；Git 菜单的
+  `Git.MainMenu` / `Git.MainMenu.MergeActions` / `Git.MainMenu.RebaseActions` /
+  `Patch.MainMenu` / `Git.MainMenu.LocalChanges` / `Git.MainMenu.FileActions` /
+  `GitHub.MainMenu` / `GitLab.Main.Group` 组结构取自 IDEA Community (OSS) `vcs-git.jar`
+  的 `META-INF/plugin.xml` 与其他 OSS vcs 插件 XML（Apache-2.0），中文标题参考
+  IDEA 2026.3 中文语言包；CLion Git 菜单实拍仅作结构对照。
+  `crates/keyide-ui/src/actions/expanded_menu.rs` 递归多级子菜单/翻转/滚动裁切按
+  IDEA `ActionMenu.kt`、`ExpandableMenu.kt` 语义重写为 Rust + gpui-kit，未复制 JVM 源码。
