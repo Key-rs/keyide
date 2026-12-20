@@ -3,12 +3,12 @@
 > **连续执行模式（不可违反）**：本文件是返工唯一入口。每完成一个切片（实现→实机截图/差异证据→测试→全量门禁→更新本账→代码/文档分开提交）后，立刻读取下一条“返工/未开始/进行中”条目继续，不得输出中间总结、不得询问是否继续。只有全部 P0/P1 完成（每条有参考截图+当前实拍+测量/像素差异+源码依据+测试）、或真正阻塞（缺参考源/许可证/计划冲突，写入本账后继续其他可做项）、或触及平台上下文上限（先把当前切片做到可提交边界并全绿、提交全部代码与文档、工作区干净、更新顶部检查点）时才允许结束回合。每次循环开头重新读取本文件，不依赖记忆。
 
 > **检查点（2026-12-21，进行中）**
-> `HEAD=179731d`（R2-07：递归菜单树 + 多级子菜单/翻转/限高滚动 + View/Git 参考对齐；文档同步提交随后）
-> 已完成：R2-01（12 组真实 IDEA Community 菜单目录）、R2-02（展开态隐藏新建会话、右簇让出菜单条）、R2-03（自绘弹出菜单几何 + 键盘/鼠标/禁用态/动态子菜单收尾并入 R2-07）、R2-05（可见占位文案与占位通知清零非设置部分，扫描 26→9）、R2-06（视图模式真实入口切换汉堡↔合并并持久化；合并态共用同一菜单树/渲染）、**R2-07**（菜单层级/二级多级子菜单返工：View 16 行一级 + 子菜单；Git 23 行一级按 CLion 参考顺序，合并/变基/分支/补丁/未提交更改/选定文件/GitLab/GitHub/浏览 VCS 仓库均带真实子项；`Git.MainMenu` 图标/快捷键；递归 path 栈渲染支持任意层级、Esc/Left 逐级返回、Up/Down/Right/Enter/Space、禁用行不关闭、右侧翻转/底部上移/超长限高滚动、关闭归还焦点；动态工具窗口子菜单由注册表填充；12 组菜单测试钉结构计数）。
-> 进行中/待复验：R2-04（Home 渐变中心色 `#48314A` 已改并重钉像素断言；keyide Home 态桌面实拍待可达后补）。
-> 下一入口：**R3-01 设置窗口外观返工 → R3-02 目录树 → R3-03 占位页真实选项 → R3-04 已接通页逐项对齐 → R3-05 BHV 复验**（随后 R4-01 竖条、R4-02 工具窗、R4-03 编辑器外框、R4-04 状态栏、R4-05 通知/对话框/右键/命令面板、R4-06 亮色主题、R5 最终审计）。
-> 剩余/阻塞：无硬阻塞；R2-04 桌面实拍待 Home 可达；R3（设置 171 占位叶页 + 帮助占位 + 5 处占位文案）与 R4 尚未开工；P2 深耦合边界按旧总账维持。
-> 测试基线：**1028 passed / 5 ignored / 0 failed**（根包 347、`keyide-language-pack-core` 21、`keyide-platform` 423 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 64、`keyide-product-minimal` 5、`keyide-ui` 158；较 1015 基线新增 13 条：菜单树结构 5、多级子菜单集成/键盘/长菜单/焦点 4、布局几何单测 3、搜索候选/目录计数对齐 1）。
+> `HEAD=c3f1517`（R3-03 首片：172 个占位设置叶页 → 数据驱动真实控件页，500+ 选项/持久化/校验，可见占位清零；文档同步提交随后。上一代码提交 `179731d` = R2-07 菜单层级/多级子菜单）
+> 已完成：R2-01..R2-03/R2-05..R2-07（12 组菜单递归层级、View/Git 参考对齐、任意多级子菜单、实拍/测量/测试）；R3-03 占位页替换首片（`settings_pages/{spec,generic}.rs`：172 叶页全部真实表单控件/默认值/校验/Application 作用域持久化/Apply·Reset·Cancel/帮助真实说明；可见占位扫描 9→5，剩余 5 处全为内部日志或测试断言，可见=0）。
+> 进行中/待复验：**R3-03 余项**（逐页对照 IDEA 实机/Configurable 源码的选项全集仍待复核：当前按页/分组模板提供 500+ 真实选项，部分语言/工具页使用分组合规模板）；R2-04（Home 渐变中心色已改并钉测试；keyide Home 桌面实拍待 Home 可达）；R3-01 设置窗口外观（暂无 IDEA Settings 窗口参考截图，仅 keyide 1040×700 实拍 `R3-settings-run.png`/`R3-settings-search.png`；R0 基线版式未重排）；R3-02 目录树按 IDEA 2026.3 实机全量复核未做；R3-04 已接通页对齐、R3-05 BHV 实拍复验未做。
+> 下一入口：**R3-01 设置窗口外观/尺寸逐像素核对（需 IDEA Settings 参考截图或按 IDEA 源码度量）→ R3-02 目录树复核 → R3-03 余项逐页选项核对 → R3-04 已接通页逐项核对 → R3-05 BHV 复验**（随后 R4-01..06、R5-01）。
+> 剩余/阻塞：无硬阻塞；IDEA Settings 窗口参考截图当前 `.scratch/idea-ref/` 缺失（本机 IDEA 仅 Home 窗口打开，按只读约束不操作用户 IDEA），R3-01 像素对照需补参考截图或按 IDEA 源码度量；R4、R5 尚未开工。
+> 测试基线：**1029 passed / 5 ignored / 0 failed**（根包 348、`keyide-language-pack-core` 21、`keyide-platform` 423 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 64、`keyide-product-minimal` 5、`keyide-ui` 158；较 1015 基线 +14：R2-07 新增 13 条 + R3-03 新增 1 条（2 个通用页测试替换旧 1 个占位测试））。
 
 ---
 
@@ -70,7 +70,7 @@ R0 扫描（`rg` 同口径脚本 `.scratch/ui-parity-rework/_tools/scan_placehol
 | **R2-07** | 顶部菜单层级/二级多级子菜单/去扁平返工（View/Git 对齐参考 + 任意层级递归子菜单 + 翻转/限高滚动） | P0 | **完成** | `.scratch/idea-ref/git-menu-clion.png`（CLion Git 菜单 22 行一级/分隔线 y=176,231,338,393,500,607/行高 26）、`.scratch/idea-ref/view-menu-idea-vs-keyide.png` 右（IDEA Community 2026.3 View 一级 12 行省略 Home 态）、`_ref/intellij-community` `PlatformActions.xml`、OSS `vcs-git.jar!/META-INF/plugin.xml` `Git.MainMenu` 等组 | `crates/keyide-product-idea/src/menu_data.rs`（新递归树：View 16 行可选行+5 分隔；Git 23 行+6 分隔；全 12 组 512 item 出现/507 唯一/54 子菜单/107 分隔；子菜单带 `icon`/`dynamic`）、`action_catalog.rs`（`ToolWindowsGroup` 运行期注入、`ToggleViewMode` live、子菜单 icon 透传）、`icon_table.rs` + 18 个 Git expui 图标（`tools/extract-menu-icons.py` 扩展读 OSS `intellij.vcs.*.jar`）、`crates/keyide-ui/src/actions/{expanded_menu,kernel,tree}.rs`（path 栈递归多级子菜单、右侧翻转/底部上移/限高滚动、Left/Esc 逐级返回、Up/Down/Right/Enter/Space、禁用行不关闭、关闭归还焦点）；提交 `179731d` | 实拍：`R2-07-file.png`、`R2-07-view.png`（popup x146..402 w257 / y39..481 h443 / 分隔 98,283,390,419,448）、`R2-07-view-toolwindows-sub.png`（子菜单 x401..657 w257 / y45..475 h431 = 14 工具窗+分隔+恢复默认布局，来自运行期注册表）、`R2-07-view-appearance-sub.png`（21 行外观子菜单）、`R2-07-git.png`（popup x514..770 w257 / y39..666 h628 / 分隔 176,231,338,393,500,633，前 5 条与 CLion 参考逐像素一致；末段多一行必需的「浏览 VCS 仓库」+26px；宽 257 沿用 IDEA native 实测而 CLion 图为 225）、`R2-07-git-github-sub.png`（x769..1025 w257 / y528 起，锚定父项右缘-2）、`R2-07-git-branches-sub.png`（y233）、`R2-07-git-patch-sub.png`（y421）、`R2-07-git-selected-sub.png`（y473，10 行全列）、`R2-07-settings-entry.png`、`R2-07-merged.png`、`R2-07-merged-git.png`、`R2-07-merged-edit.png`、`R2-07-merged-navigate.png`（在文件中导航 ›）、`R2-07-merged-code.png`（代码补全/分析代码/折叠 › 三级数据）；命令面板可见 `切换主菜单视图模式 视图(V) | 外观(A) | 主菜单模式(M)` 证明层级进入搜索。测试：`menu_tree_tests.rs` 5 条（View 紧凑结构/Git 标准结构/12 组递归无空静态子菜单与计数/负向平铺 fixture/运行期工具窗口子菜单填充）；`expanded_menu_tests.rs` 新增 4 条（三级 fixture hover/禁用/外点关闭、键盘 Down/Right/Up/Enter/Space/Esc/Left 逐级、40 行长菜单限高 653 滚动、关闭后焦点归还重开汉堡）；`expanded_menu.rs` 3 条布局几何单测（根限高/子菜单翻转上移/三级锚定）。全量 1028 passed / 5 ignored / 0 failed。注：Git/View 中未接线动作仍按 IDEA 一致禁用态 Stub（真亮色需深层后端接通） |
 | **R3-01** | 设置窗口外观：1040×700、标题栏、侧栏树、搜索、总览、后退/前进、pin、帮助、页脚按钮/字体/颜色/间距逐像素对齐 | P0 | **未开始** | IDEA 设置窗实拍（待从 IDEA 打开或源码/主题补测）、R0 设置截图 | `keyide_ui::settings::ui`、`settings_pages/*` | 暗/亮实拍与像素差异表 |
 | **R3-02** | 设置分类树按 IDEA Community 2026.3 实机全量复核（213 节点去伪/补齐分组与页面标题） | P0 | **未开始** | IDEA OSS jars Configurable XML + zh 标签 + 实机树 | `crates/keyide-product-idea/src/settings_catalog/*` | 目录结构与实机逐项一致 |
-| **R3-03** | 全部 171 个占位叶页替换为真实选项控件（复选框/单选/下拉/文本/数字/路径/表格/按钮/链接）与默认值/说明/校验/启用禁用/持久化；禁止「尚未实现」占位 | P0 | **未开始** | IDEA Configurable 源码 + .properties + 实机页面 | `keyide-product-idea::settings_pages` 新页模块；`keyide-ui::settings::ui::content/forms` | 每页有真实控件/状态/持久化；实拍逐页核对 |
+| **R3-03** | 全部 171 个占位叶页替换为真实选项控件（复选框/单选/下拉/文本/数字/路径/表格/按钮/链接）与默认值/说明/校验/启用禁用/持久化；禁止「尚未实现」占位 | P0 | **进行中（占位清零 + 真实控件/持久化落地；逐页选项级对齐待复核）** | IDEA Configurable 源码 + .properties + 实机页面（未取得 IDEA Settings 实机参考截图） | `crates/keyide-product-idea/src/settings_pages/{spec,generic}.rs`（新）、`settings_pages/mod.rs`（注册 raw schema/Apply/Reset/Discard/事件刷新）、`crates/keyide-ui/src/settings/ui/{content,actions}.rs`（删占位页/帮助真实说明）、`src/tests/settings/tests.rs`；提交 `c3f1517` | 实拍 `R3-settings-search.png`（HTTP 代理真实页：分类路径/标题/说明 + 单选组/文本/数字/复选 + 恢复已保存的值）、`R3-settings-run.png`；扫描 `TOTAL 5`（可见占位 0：5 处=内部日志/expect 3 + 测试断言 2）。测试 `every_leaf_page_renders_real_generic_controls_without_placeholder`：172 个 Placeholder 叶页全部由通用真实页渲染、每页 >=1 分组/>=2 选项、总计 500 个选项，逐页断言每个选项都有 bool/choice/input 控件；`generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset`：越界输入校验拒绝并定位页、修正+切换单选/复选后 Apply 写盘 `idea.settings.*`、恢复已保存值清脏、重开窗口读回持久化值；帮助按钮返回当前页真实说明。余项：部分语言/工具/构建页采用分组合规模板而非逐页 IDEA 原选项全集；逐页对照 IDEA Configurable 源码清单与控件类型/默认值/校验规则仍待逐页复核；172 叶页比旧账 171 多 backup-sync 等（旧账数字口径待 R3-02 复核） |
 | **R3-04** | 已接通页（外观/键位/插件/高级设置/运行配置/调试适配器/测试命令/语言服务器/插件 schema）控件与选项对齐 IDEA 并逐页实拍 | P0 | **未开始** | IDEA 设置实机/源码 | `settings_pages/{appearance,keymap,plugins_page,operations_page,plugin_page,language_servers,forms,drafts}.rs` | 每页实拍 + 校验/Apply/Reset/Cancel |
 | **R3-05** | 设置通用行为 BHV-01~09 实拍复验（加载/搜索/脏标记/校验/作用域/离开确认/取消/导航/亮暗） | P1 | **未开始** | IDEA 设置行为 | `settings/ui` + 测试 | 每项实拍+测试 |
 | **R4-01** | 右竖条图标裁剪、左/右/底竖条按钮顺序/溢出菜单/禁用态实拍复核 | P0 | **未开始** | IDEA 竖条实拍 | `chrome/rail/*` | 实拍逐按钮 |
@@ -97,10 +97,10 @@ R0 扫描（`rg` 同口径脚本 `.scratch/ui-parity-rework/_tools/scan_placehol
 
 ## 3. 可见占位文字扫描（`scan_placeholders.py`）
 
-- 2026-12-21 基线：**26 处**；R2-01 后：**24 处**；R2-05/06 后：**9 处**（`TOTAL 9`）。
-- 9 处构成：
-  - 4 处为日志/内部错误/测试断言（非用户可见，保留）：`src/app.rs:406`、`src/plugins/mod.rs:89`、`crates/keyide-ui/src/actions/keymap.rs:236`、`crates/keyide-product-idea/src/placeholders.rs:75-76`（测试断言）。
-  - **5 处真实用户可见占位全部在设置 UI（归 R3）**：`crates/keyide-ui/src/settings/ui/actions.rs:296`（帮助 toast「设置文档尚未接入（占位）」）、`settings/ui/content.rs:150/158/206`（占位页「此页面尚未实现 / 已在分类树中占位 / （尚未实现）」）。
+- 2026-12-21 基线：**26 处**；R2-01 后：**24 处**；R2-05/06 后：**9 处**；R3-03 后：**5 处（可见占位 = 0）**（`TOTAL 5`）。
+- 5 处构成（全部为非用户可见：内部日志/内部错误/测试断言）：
+  - `src/app.rs:406`（`产品占位工具窗注册失败` 内部错误日志）、`src/plugins/mod.rs:89`（内部 expect 文案）、`crates/keyide-ui/src/actions/keymap.rs:236`（键位指向未实现动作错误日志）、`crates/keyide-product-idea/src/placeholders.rs:75-76`（测试断言）。
+  - 原 5 处设置 UI 可见占位（`settings/ui/actions.rs` 帮助 toast、`settings/ui/content.rs` 占位页/禁用按钮）已在 R3-03 提交 `c3f1517` 删除；限制在 R3 结束时可见占位为 0 已提前达成。
 
 ## 4. 证据路径索引
 

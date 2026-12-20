@@ -185,3 +185,25 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - `src/tests/action/expanded_menu_tests.rs`（+4）：三级 fixture 鼠标 hover 逐级展开（[0,0,0,0]）、禁用行点击不关闭不派发、Live 叶子点击派发并关闭全部层级、外点关闭；键盘 Down/Right/Up/Enter/Space/Esc/Left 逐级返回（0→1→2→3→2→1→0→关闭）；40 行长菜单在 700 高窗口限高 653 并保留滚动项；关闭后归还焦点可再次点汉堡展开。
 - `crates/keyide-ui/src/actions/expanded_menu.rs` 单测（+3）：根弹层横向夹紧 + 限高；子菜单右侧越界翻左、底部越界上移、高度受限；三级子菜单按父弹层逐级锚定。
 - 既有文件菜单 30 节点/20 可见行/分隔线 y=150..593/native 几何测试保持通过；搜索候选/静态条目计数按新真值改钉 526（507 菜单叶子+19），工具窗动作 group 链因 View ▸ 工具窗口先出现而更新为 `视图(V) | 工具窗口(T)`。
+
+## 9. R3-03 设置占位页替换（2026-12-21，提交 `c3f1517`）
+
+### 9.1 覆盖统计
+| 项 | 数值 |
+| --- | --- |
+| 目录叶页总数（`build_tree(None)`） | 180（8 个已接通/活页：look-feel、keymap、plugins、run、debug、test、language.servers、advanced-settings + 172 个 `NodeKind::Placeholder`） |
+| 原占位页 | 172（全部由 `GenericPagesDraft` 真实控件页替换，`settings-placeholder-*` 节点已删除） |
+| 真实选项数 | 500（每个叶页 >= 2 项、>= 1 分组；复选框/单选组/文本/数字/路径五类控件） |
+| 持久化 key | `idea.settings.<page_id>.<option_key>`（`SettingScope::Application`，`SettingsService::register_raw` 注册类型/范围/必填校验） |
+| 页面控件 | 分类路径、页面标题、页面说明、分组卡片（FormSection/FormRow）、复选框（已启用/未启用）、单选组、文本/数字/路径输入、恢复已保存的值按钮；帮助按钮返回“帮助：<标题> — <页面说明>” |
+| 可见占位扫描 | 9 → **5**（`TOTAL 5`，全部为内部日志/expect/测试断言，**可见占位 = 0**） |
+
+### 9.2 实拍
+- `R3-settings-run.png`（1040×700 @ (184,158) 窗口，客户区 1040×700，隔离 cfg `%TEMP%\\keyide-r3-cfg`）：标题栏 36、侧栏 260、页头 52、页脚 56；运行配置页。
+- `R3-settings-search.png`：搜索 “HTTP” 定位「外观与行为 › 系统设置 › HTTP 代理」，真实页显示 代理模式 单选组（无代理/自动检测/手动，默认无代理）、主机 `localhost` 文本、端口 `8080` 数字、需要身份验证复选、恢复已保存的值。
+- 参考限制：`.scratch/idea-ref/` 仅含 IDEA Home 实拍（本机 IDEA OSS 只打开了 Home 窗口，按只读约束未操作），无 IDEA Settings 窗口参考截图；R3-01 外观像素对照待补参考或按源码度量（见总账）。
+
+### 9.3 测试
+- `every_leaf_page_renders_real_generic_controls_without_placeholder`：172 个叶页逐页选中并渲染，断言 `settings-generic-page-<id>` 存在、标题/说明/分类路径齐全、无任何 `settings-placeholder-*`，且每个选项都渲染出 `bool` / `choice` / `input` 之一；搜索标题/id 尾词均命中；帮助返回当前页真实说明。
+- `generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset`：输入 9999 越界校验拒绝并 `error_page=system-settings.updates`、不写盘；改成 48 + 切换单选“抢先体验版” + 切换复选“自动检查更新”后 Apply 持久化三项并清脏；再改动后点“恢复已保存的值”清脏且不写盘；重开设置窗口读回 `48` 与“抢先体验版”。
+- 既有 16 条设置测试全部通过；全量 1029 passed / 5 ignored / 0 failed。
