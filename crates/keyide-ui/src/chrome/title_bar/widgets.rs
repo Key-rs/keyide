@@ -504,6 +504,7 @@ pub(super) fn window_button(
     bar: &TitleBar,
     icon_key: &str,
     action: WindowAction,
+    aria_label: &'static str,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let (id, area) = match action {
@@ -515,6 +516,7 @@ pub(super) fn window_button(
     let pressed = bar.pressed;
     div()
         .id(id)
+        .aria_label(aria_label)
         .test_support()
         .flex()
         .flex_none()
@@ -554,10 +556,10 @@ pub(super) fn window_controls(
     content: &TitleBarContent,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    let maximize_icon = if maximized {
-        content.icons.restore
+    let (maximize_icon, maximize_label) = if maximized {
+        (content.icons.restore, "还原")
     } else {
-        content.icons.maximize
+        (content.icons.maximize, "最大化")
     };
     div()
         .flex()
@@ -568,18 +570,21 @@ pub(super) fn window_controls(
             bar,
             content.icons.minimize,
             WindowAction::Minimize,
+            "最小化",
             cx,
         ))
         .child(window_button(
             bar,
             maximize_icon,
             WindowAction::Maximize,
+            maximize_label,
             cx,
         ))
         .child(window_button(
             bar,
             content.icons.close,
             WindowAction::Close,
+            "关闭",
             cx,
         ))
 }

@@ -10,6 +10,7 @@ struct Harness {
     menu: Entity<AppMenuBar>,
     mode: TitleBarMode,
     running: bool,
+    maximized: bool,
 }
 
 impl Render for Harness {
@@ -25,7 +26,7 @@ impl Render for Harness {
             self.mode,
             self.menu.clone(),
             None,
-            false,
+            self.maximized,
             self.running,
             cx,
         )
@@ -43,6 +44,7 @@ fn open_running(mode: TitleBarMode, running: bool, cx: &mut TestAppContext) -> A
         menu,
         mode,
         running,
+        maximized: false,
     })
     .into()
 }
@@ -98,6 +100,7 @@ fn home_title_and_logo_follow_the_installed_product_profile(cx: &mut TestAppCont
             menu,
             mode: TitleBarMode::Home,
             running: false,
+            maximized: false,
         })
         .into();
     cx.update_window(handle, |_, window, cx| {
@@ -315,6 +318,47 @@ fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn window_controls_expose_accessible_labels_and_restore_state(cx: &mut TestAppContext) {
+    cx.update(crate::app::init);
+    let menu = cx.update(crate::action::carrier::install_bar);
+    let normal: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(120.)), move |_, _| Harness {
+            menu: menu.clone(),
+            mode: TitleBarMode::Hamburger,
+            running: false,
+            maximized: false,
+        })
+        .into();
+    cx.update_window(normal, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("titlebar-minimize").label(), Some("最小化"));
+        assert_eq!(window.find("titlebar-maximize").label(), Some("最大化"));
+        assert_eq!(window.find("titlebar-close").label(), Some("关闭"));
+    })
+    .unwrap();
+
+    let menu = cx.update(crate::action::carrier::install_bar);
+    let maximized: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(120.)), move |_, _| Harness {
+            menu,
+            mode: TitleBarMode::Hamburger,
+            running: false,
+            maximized: true,
+        })
+        .into();
+    cx.update_window(maximized, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("titlebar-maximize").label(), Some("还原"));
+        for id in ["titlebar-minimize", "titlebar-maximize", "titlebar-close"] {
+            let bounds = window.find(id).bounds();
+            assert_eq!(f32::from(bounds.size.width), 47.0);
+            assert_eq!(f32::from(bounds.size.height), 40.0);
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn merged_mode_renders_twelve_menu_titles_and_keeps_right_cluster_at_edge(cx: &mut TestAppContext) {
     use gpui_kit::component::GlobalState;
 
@@ -335,6 +379,7 @@ fn merged_mode_renders_twelve_menu_titles_and_keeps_right_cluster_at_edge(cx: &m
             menu,
             mode: TitleBarMode::Merged,
             running: false,
+            maximized: false,
         })
         .into();
     cx.update_window(handle, |_, window, cx| {
