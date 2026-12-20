@@ -144,6 +144,20 @@ impl SettingsView {
                     .child(node.title.clone())
                     .into_any_element(),
             );
+            if node.project_scoped || node.id == "look-feel" {
+                crumbs.push(
+                    div()
+                        .id("settings-header-scope")
+                        .aria_label("页面作用域")
+                        .test_support()
+                        .flex_none()
+                        .pl(px(8.))
+                        .flex()
+                        .items_center()
+                        .child(super::controls::scope_icon(s))
+                        .into_any_element(),
+                );
+            }
         }
         div()
             .id("settings-header")

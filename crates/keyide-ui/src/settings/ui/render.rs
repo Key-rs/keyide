@@ -1,8 +1,9 @@
 //! 设置窗口根渲染（P7.1）：侧栏 + 右侧标题栏/内容滚动区 + 页脚。
 
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 
@@ -23,6 +24,10 @@ impl Render for SettingsView {
         let titlebar = self.render_window_titlebar(&s, cx);
         let header = self.render_header(&s, active.as_ref(), cx);
         let content = self.render_content(&s, active.as_ref(), window, cx);
+        let content_width = self
+            .pages
+            .borrow()
+            .page_content_width(active_id.as_deref().unwrap_or(""));
         let sidebar = self
             .sidebar_visible
             .then(|| self.render_sidebar(&s, &tokens, search_active_id, cx));
@@ -57,15 +62,101 @@ impl Render for SettingsView {
                             .child(header)
                             .child(
                                 div()
-                                    .id("settings-scroll")
+                                    .relative()
                                     .flex_1()
                                     .min_h_0()
-                                    .overflow_y_scroll()
-                                    .px(px(16.))
-                                    .pt(px(10.))
-                                    .pb(px(16.))
+                                    .w_full()
                                     .child(
-                                        div().flex().flex_col().w_full().h_full().child(content),
+                                        div()
+                                            .id("settings-scroll")
+                                            .test_support()
+                                            .absolute()
+                                            .top_0()
+                                            .left_0()
+                                            .right_0()
+                                            .bottom(px(9.))
+                                            .overflow_scroll()
+                                            .track_scroll(&self.content_scroll)
+                                            .px(px(16.))
+                                            .pt(px(9.))
+                                            .pb(px(16.))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .when_some(content_width, |this, width| {
+                                                        this.w(px(width))
+                                                    })
+                                                    .child(content),
+                                            ),
+                                    )
+                                    .child(
+                                        Scrollbar::vertical(&self.content_scroll)
+                                            .mode(ScrollbarMode::Always)
+                                            .viewport_from_layout()
+                                            .styles(|styles| {
+                                                styles
+                                                    .track(|track| {
+                                                        track
+                                                            .bg(Hsla::transparent_black())
+                                                            .width(px(9.))
+                                                    })
+                                                    .thumb(|thumb| {
+                                                        thumb
+                                                            .bg(s.scrollbar_thumb)
+                                                            .width(px(7.))
+                                                            .inset(px(2.))
+                                                            .radius(px(3.5))
+                                                    })
+                                                    .thumb_hover(|thumb| {
+                                                        thumb
+                                                            .bg(s.scrollbar_thumb)
+                                                            .width(px(7.))
+                                                            .inset(px(2.))
+                                                            .radius(px(3.5))
+                                                    })
+                                                    .thumb_active(|thumb| {
+                                                        thumb
+                                                            .bg(s.scrollbar_thumb)
+                                                            .width(px(7.))
+                                                            .inset(px(2.))
+                                                            .radius(px(3.5))
+                                                    })
+                                            }),
+                                    )
+                                    .child(
+                                        Scrollbar::horizontal(&self.content_scroll)
+                                            .mode(ScrollbarMode::Always)
+                                            .viewport_from_layout()
+                                            .styles(|styles| {
+                                                styles
+                                                    .track(|track| {
+                                                        track
+                                                            .bg(Hsla::transparent_black())
+                                                            .width(px(9.))
+                                                    })
+                                                    .thumb(|thumb| {
+                                                        thumb
+                                                            .bg(s.scrollbar_thumb)
+                                                            .width(px(7.))
+                                                            .inset(px(2.))
+                                                            .radius(px(3.5))
+                                                    })
+                                                    .thumb_hover(|thumb| {
+                                                        thumb
+                                                            .bg(s.scrollbar_thumb)
+                                                            .width(px(7.))
+                                                            .inset(px(2.))
+                                                            .radius(px(3.5))
+                                                    })
+                                                    .thumb_active(|thumb| {
+                                                        thumb
+                                                            .bg(s.scrollbar_thumb)
+                                                            .width(px(7.))
+                                                            .inset(px(2.))
+                                                            .radius(px(3.5))
+                                                    })
+                                            }),
                                     ),
                             ),
                     ),

@@ -629,6 +629,14 @@ pub struct Settings {
     /// 设置侧栏滚动条滑块（ManyIslandsDark `ScrollBar.thumbColor` = `#80808059`，
     /// 叠 `#191A1C` 实测 `#3D3E3F`）。
     pub scrollbar_thumb: Hsla,
+    /// 设置页说明/次要文本（ManyIslandsDark gray-80 `#73767C`）。
+    pub text_secondary: Hsla,
+    /// 复选框未选中底色（Islands Dark 实拍 `#2B2D30`）。
+    pub control_bg: Hsla,
+    /// 复选框未选中描边（Islands Dark 实拍 `#5A5D63`）。
+    pub control_border: Hsla,
+    /// 复选框选中底色（Islands Dark 实拍 `#3574F0`）。
+    pub checkbox_checked: Hsla,
     pub error: Hsla,
 }
 
@@ -662,6 +670,10 @@ impl Settings {
         "keyide.settings.icon",
         "keyide.settings.scope-icon",
         "keyide.settings.scrollbar-thumb",
+        "keyide.settings.text-secondary",
+        "keyide.settings.control-bg",
+        "keyide.settings.control-border",
+        "keyide.settings.checkbox-checked",
         "keyide.settings.error",
     ];
 }

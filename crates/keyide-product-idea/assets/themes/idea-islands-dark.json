@@ -394,6 +394,10 @@
           "keyide.settings.icon": "gray-120",
           "keyide.settings.scope-icon": "#6F737A",
           "keyide.settings.scrollbar-thumb": "#80808059",
+          "keyide.settings.text-secondary": "gray-80",
+          "keyide.settings.control-bg": "#2B2D30",
+          "keyide.settings.control-border": "#5A5D63",
+          "keyide.settings.checkbox-checked": "#3574F0",
           "keyide.settings.error": "red-100",
           "_note.settings.p7": "P7 设置窗口：titlebar-bg = gray-30 (#26282C，同 MainToolbar.background) 作自绘标题栏底色；menu-bg = gray-30 / menu-border = gray-40 (#33353B) 对齐 ManyIslandsDark Popup.background -> popup-bg -> gray-30 与 Popup.borderColor -> popup-border -> gray-40，供标题栏齿轮的设置入口菜单；menu-secondary = gray-80 (#73767C) 对齐 *.acceleratorForeground = text-secondary（菜单快捷键/内联状态）；link = blue-100 (#71A1FE，ManyIslandsDark ui.Link.activeForeground -> text-link) 用于总览页子页链接与修改标记（Tree.modifiedItemForeground 同源），link-hover = blue-90 (#538AF9)；row-selected-bg 由 P6.2 的 blue-40 改 blue-50 (#2A4371)：SettingsTreeView 以 ALWAYS_PAINT_SELECTION_AS_FOCUSED 画宽选中条，Tree 默认 selectionBackground = selection-bg-active = blue-50；row-selected-border 仍 blue-60；其余沿用 P6.2 来源。"
         },

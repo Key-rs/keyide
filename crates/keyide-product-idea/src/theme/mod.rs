@@ -583,6 +583,12 @@ mod tests {
         // ManyIslandsDark ScrollBar.thumbColor #80808059（叠 #191A1C 实测 #3D3E3F）。
         assert!(close_to(settings.scope_icon, 0x6f_73_7a_ff));
         assert!(close_to(settings.scrollbar_thumb, 0x80_80_80_59));
+        // R3-03 逐页像素：外观页说明次要文本 #73767C、复选框未选中 #2B2D30/#5A5D63、
+        // 选中底 #3574F0（`.scratch/idea-ref/settings/look-feel.png` 实测）。
+        assert!(close_to(settings.text_secondary, 0x73_76_7c_ff));
+        assert!(close_to(settings.control_bg, 0x2b_2d_30_ff));
+        assert!(close_to(settings.control_border, 0x5a_5d_63_ff));
+        assert!(close_to(settings.checkbox_checked, 0x35_74_f0_ff));
     }
 
     #[test]

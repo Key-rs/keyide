@@ -61,6 +61,7 @@ pub struct IdeaSettingsPages {
     keymap: KeymapState,
     plugin_pages: PluginPagesDraft,
     leaf_pages: GenericPagesDraft,
+    appearance_ui: appearance::AppearanceUiState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -95,6 +96,14 @@ impl IdeaSettingsPages {
             init.project.as_ref(),
             settings.as_ref(),
         );
+        let current_theme = crate::theme::theme(cx).name.clone();
+        let appearance_ui = appearance::AppearanceUiState::new(
+            window,
+            cx,
+            init.application.as_ref(),
+            settings.as_ref(),
+            current_theme,
+        );
         let subscriptions = vec![keymap::watch_input(&keymap.input, cx)];
         Self {
             application: init.application.clone(),
@@ -108,6 +117,7 @@ impl IdeaSettingsPages {
             keymap,
             plugin_pages,
             leaf_pages,
+            appearance_ui,
             _subscriptions: subscriptions,
         }
     }
@@ -179,6 +189,11 @@ impl IdeaSettingsPages {
         }
     }
 
+    /// 外观页背景图像路径输入框（测试/宿主驱动）。
+    pub fn appearance_background_input(&self) -> Option<Entity<InputState>> {
+        self.appearance_ui.background_input_for_settings()
+    }
+
     /// 插件设置页字段输入框。
     pub fn plugin_field_input(&self, page_id: &str, key: &str) -> Option<Entity<InputState>> {
         self.plugin_pages.field_input(page_id, key)
@@ -203,6 +218,9 @@ impl IdeaSettingsPages {
         inputs.push(self.keymap.input.clone());
         inputs.extend(self.plugin_pages.inputs());
         inputs.extend(self.leaf_pages.inputs());
+        if let Some(input) = self.appearance_ui.background_input_for_settings() {
+            inputs.push(input);
+        }
         inputs
     }
 
@@ -213,6 +231,7 @@ impl IdeaSettingsPages {
             || self.language_servers.is_dirty(cx)
             || self.plugin_pages.is_dirty(cx)
             || self.leaf_pages.is_dirty(cx)
+            || self.appearance_ui.is_dirty()
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -221,6 +240,7 @@ impl IdeaSettingsPages {
             "debug" => self.debug.is_dirty(cx),
             "test" => self.test.is_dirty(cx),
             "language.servers" => self.language_servers.is_dirty(cx),
+            "look-feel" => self.appearance_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -262,6 +282,7 @@ impl IdeaSettingsPages {
             .build_updates(cx)
             .map_err(|(page_id, message)| (format!("plugin:{page_id}"), message))?;
         let leaf_updates = self.leaf_pages.build_updates(cx)?;
+        let appearance_updates = self.appearance_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
             let config = self
                 .run
@@ -319,6 +340,7 @@ impl IdeaSettingsPages {
             || language_dirty
             || !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
+            || !appearance_updates.is_empty()
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -351,6 +373,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &leaf_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &appearance_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 Ok(())
@@ -423,12 +448,26 @@ impl IdeaSettingsPages {
         }
         self.plugin_pages.mark_saved(cx);
         self.leaf_pages.mark_saved(cx);
+        if let Some(application) = context
+            .application
+            .clone()
+            .or_else(|| self.application.clone())
+            && let Err(error) = self.appearance_apply_theme(&application, cx)
+        {
+            return Err(("look-feel".to_string(), error));
+        }
+        self.appearance_ui.mark_saved();
         Ok(())
     }
 
     /// 放弃指定页面的未保存草稿并重新从持久化设置加载（BHV-06）。
     fn discard_page(&mut self, page_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         use keyide_ui::settings::schema;
+        if page_id == "look-feel" {
+            self.appearance_discard(window, cx);
+            cx.notify();
+            return;
+        }
         if self.leaf_pages.has_page(page_id) {
             let settings = self
                 .project
@@ -623,6 +662,13 @@ impl SettingsPagesController for IdeaSettingsPagesController {
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
         self.pages.read(cx).page_dirty(page_id, cx)
+    }
+
+    fn page_content_width(&self, page_id: &str) -> Option<f32> {
+        match page_id {
+            "look-feel" => Some(640.),
+            _ => None,
+        }
     }
 
     fn validate(&self, cx: &App) -> Result<(), (String, String)> {

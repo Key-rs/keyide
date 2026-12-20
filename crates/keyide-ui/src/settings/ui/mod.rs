@@ -26,6 +26,7 @@ use crate::settings::ui::tree::{NodeKind, TreeNode};
 pub mod actions;
 pub mod chrome;
 pub mod content;
+pub mod controls;
 pub mod drafts;
 pub mod forms;
 pub mod icons;
@@ -172,6 +173,11 @@ pub trait SettingsPagesController: 'static {
     fn is_dirty(&self, cx: &App) -> bool;
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool;
 
+    /// 页面内容最小宽度（px）：内容超过视口时内容区显示横向 7px 滚动条。
+    fn page_content_width(&self, _page_id: &str) -> Option<f32> {
+        None
+    }
+
     fn validate(&self, cx: &App) -> Result<(), (String, String)> {
         let _ = cx;
         Ok(())
@@ -315,6 +321,8 @@ pub struct SettingsView {
     pub(crate) sidebar_visible: bool,
     /// 分类树滚动句柄（R3-02 余项：新增页后树可滚动并显示 7px 滑块）。
     pub(crate) sidebar_scroll: gpui_kit::ScrollHandle,
+    /// 内容区双向滚动句柄（逐页像素：纵向/横向 7px 滑块叠在内容区右/下缘）。
+    pub(crate) content_scroll: gpui_kit::ScrollHandle,
     pub(crate) pinned: bool,
     pub(crate) pages: Rc<RefCell<Box<dyn SettingsPagesController>>>,
     pub(crate) message: Option<String>,
@@ -436,6 +444,7 @@ impl SettingsView {
             history_index: 0,
             sidebar_visible: true,
             sidebar_scroll: gpui_kit::ScrollHandle::new(),
+            content_scroll: gpui_kit::ScrollHandle::new(),
             pinned: false,
             pages,
             message: None,
