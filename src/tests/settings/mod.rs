@@ -79,6 +79,9 @@ mod date_format_tests;
 mod language_region_tests;
 
 #[cfg(test)]
+mod certificates_tests;
+
+#[cfg(test)]
 mod ep_bridge_tests {
     use super::*;
 

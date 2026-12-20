@@ -1726,34 +1726,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "system-settings.certificates" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "trust_custom",
-                    label: "信任自定义证书",
-                    help: "允许导入自签名证书。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "store_path",
-                    label: "证书存储路径",
-                    help: "留空使用系统证书库。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "例如 C:\\certs\\ca.pem",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "check_revocation",
-                    label: "检查证书吊销状态",
-                    help: "连接时校验证书吊销列表。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "system-settings.elevation" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

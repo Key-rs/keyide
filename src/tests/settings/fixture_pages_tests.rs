@@ -863,21 +863,6 @@ fn fixture_page_scopes_defaults_match_spec(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn fixture_page_system_settings_certificates_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("trust_custom", "false"),
-        ("store_path", ""),
-        ("check_revocation", "true"),
-    ];
-    run_fixture_page_case(
-        cx,
-        "system-settings.certificates",
-        expected,
-        Some(("trust_custom", false)),
-    );
-}
-
-#[gpui_kit::test]
 fn fixture_page_system_settings_elevation_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("confirm", "true"),

@@ -5,6 +5,7 @@
 
 mod accessibility;
 mod appearance;
+mod certificates_page;
 mod date_format_page;
 mod drafts;
 mod fixture_specs;
@@ -73,6 +74,7 @@ pub struct IdeaSettingsPages {
     updates_ui: updates_page::UpdatesUiState,
     privacy_ui: privacy_page::PrivacyUiState,
     date_format_ui: date_format_page::DateFormatUiState,
+    certificates_ui: certificates_page::CertificatesUiState,
     language_region_ui: language_region_page::LanguageRegionUiState,
     menus_ui: menus_toolbars::MenusToolbarsUiState,
     menus_scroll: keyide_ui::kit::ScrollHandle,
@@ -130,6 +132,12 @@ impl IdeaSettingsPages {
             init.application.as_ref(),
             settings.as_ref(),
         );
+        let certificates_ui = IdeaSettingsPages::certificates_init(
+            window,
+            cx,
+            init.application.as_ref(),
+            settings.as_ref(),
+        );
         let language_region_ui = IdeaSettingsPages::language_region_init(
             init.application.as_ref(),
             settings.as_ref(),
@@ -145,6 +153,7 @@ impl IdeaSettingsPages {
         let subscriptions = vec![
             keymap::watch_input(&keymap.input, cx),
             date_format_page::watch_input(&date_format_ui.input, cx),
+            certificates_page::watch_input(&certificates_ui.add_input, cx),
         ];
         Self {
             application: init.application.clone(),
@@ -163,6 +172,7 @@ impl IdeaSettingsPages {
             updates_ui,
             privacy_ui,
             date_format_ui,
+            certificates_ui,
             language_region_ui,
             menus_ui,
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
@@ -272,6 +282,7 @@ impl IdeaSettingsPages {
         inputs.push(self.menus_ui.search.clone());
         inputs.push(self.menus_ui.edit_input.clone());
         inputs.push(self.date_format_ui.input.clone());
+        inputs.push(self.certificates_ui.add_input.clone());
         inputs
     }
 
@@ -287,6 +298,7 @@ impl IdeaSettingsPages {
             || self.updates_ui.is_dirty()
             || self.privacy_ui.is_dirty()
             || self.date_format_is_dirty(cx)
+            || self.certificates_ui.is_dirty()
             || self.language_region_ui.is_dirty()
             || self.menus_ui.is_dirty()
     }
@@ -302,6 +314,7 @@ impl IdeaSettingsPages {
             "system-settings.updates" => self.updates_ui.is_dirty(),
             "system-settings.privacy" => self.privacy_ui.is_dirty(),
             "system-settings.date-format" => self.date_format_is_dirty(cx),
+            "system-settings.certificates" => self.certificates_ui.is_dirty(),
             "system-settings.language-region" => self.language_region_ui.is_dirty(),
             "menus-toolbars" => self.menus_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
@@ -353,6 +366,7 @@ impl IdeaSettingsPages {
         let updates_page_updates = self.updates_ui.build_updates();
         let privacy_updates = self.privacy_ui.build_updates();
         let date_format_updates = self.date_format_updates(cx);
+        let certificates_updates = self.certificates_updates();
         let language_region_updates = self.language_region_updates();
         let menus_updates = self.menus_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
@@ -417,6 +431,7 @@ impl IdeaSettingsPages {
             || !updates_page_updates.is_empty()
             || !privacy_updates.is_empty()
             || !date_format_updates.is_empty()
+            || !certificates_updates.is_empty()
             || !language_region_updates.is_empty()
             || !menus_updates.is_empty()
         {
@@ -466,6 +481,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &date_format_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &certificates_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &language_region_updates {
@@ -557,6 +575,7 @@ impl IdeaSettingsPages {
         self.updates_ui.mark_saved();
         self.privacy_ui.mark_saved();
         self.date_format_mark_saved(cx);
+        self.certificates_mark_saved();
         if let Some(application) = context
             .application
             .clone()
@@ -596,6 +615,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "system-settings.date-format" {
             self.date_format_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "system-settings.certificates" {
+            self.certificates_discard(window, cx);
             cx.notify();
             return;
         }
@@ -759,6 +783,9 @@ impl IdeaSettingsPages {
             }
             NodeKind::Placeholder if page_id == "system-settings.date-format" => {
                 Some(self.date_format_page(style, cx))
+            }
+            NodeKind::Placeholder if page_id == "system-settings.certificates" => {
+                Some(self.certificates_page(style, cx))
             }
             NodeKind::Placeholder if page_id == "system-settings.language-region" => {
                 Some(self.language_region_page(style, cx))
