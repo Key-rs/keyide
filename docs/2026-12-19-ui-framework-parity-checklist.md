@@ -273,3 +273,12 @@
 本轮已修复并实拍取证：12 组 IDEA Community 真实主菜单目录（零「成员待抄」）、展开态右簇/新建会话布局、
 自绘像素弹出菜单（与 native 分隔线 y 逐像素一致）；Home 渐变中心色 `#48314A`（单元像素断言，待桌面实拍复验）。
 设置 171 占位页/20 处可见占位文案/竖条裁剪等仍列返工总账待办。
+
+## G 系列补齐进展（2026-12-21）
+
+- UI-ACT-09：`ShortcutSet` 归一化/冲突、`shortcuts` 助记符/录制校验/与 `KeymapService` 冲突检测、`NlsString`/`DynamicBundle` 已补；状态：迁移中（平台/UI API 已统一，产品文案继续按 key 迁移）。
+- UI-SET-03：`ConfigurableProvider` trait + `ConfigurableProviderRegistry`（懒创建/缓存/释放/重建/生命周期计数）+ `Composite/Bound/Bean/Tabbed/SettingsEditorGroup` + `SettingsOptionsModel`（选项级校验/联动/作用域/持久化/重置/搜索）已落地，产品通用设置页真实消费；状态：完成（keyide-ui `settings/providers.rs`、`settings/options.rs`，提交 `b106269`）。
+- UI-I18N-01：`keyide-ui::i18n::{NlsString, DynamicBundle}` 统一延迟解析/fallback/参数；状态：迁移中（核心 API 完成，UI 文案迁移继续）。
+- UI-LIFE-01：`ClientProperties`、`UiThreadGuard`、`UiDisposeScope`（包装平台 Disposer 级联/LIFO）、`AccessibilityTree` 角色/名称/焦点遍历/校验已补；状态：迁移中（组件层 API 完成，继续接入面板渲染）。
+- UI-RT-04：`ModalityState`/`TransactionTracker`/`TransactionGuard`（平台）+ `ModalityStack`/`ModalGuard` 模态栈/输入拦截/焦点归还 + `PopupStack` 堆叠/外点/模态路由 + `DialogWrapper` 默认按钮/Esc/帮助/焦点已补；状态：完成（提交 `0b13f8e`，真实消费者：设置/对话框/弹层模型与测试）。
+- 详见 `docs/2026-12-21-ui-framework-hardening-plan.md`；全量 1091 passed / 5 ignored。

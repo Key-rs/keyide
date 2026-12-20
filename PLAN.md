@@ -1806,3 +1806,7 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 - 随后 `e91e302` 完成 R2-05/R2-06：清除非设置类可见占位文案与占位通知（扫描 24→9，剩 5 处在设置 UI 归 R3）、
   新建会话真实禁用态、设置入口菜单全真实路由、视图模式切换（汉堡态↔合并态）与 `view-mode` 持久化、合并态自绘 12 组菜单条；
   测试基线 1015 passed / 5 ignored / 0 failed（+1 合并视图模式用例）。下一入口：R3-01 设置窗口全面返工 → R4 → R5。
+
+### G 系列 UI 框架补齐（2026-12-21，已完成）
+
+按 `docs/2026-12-21-ui-framework-hardening-plan.md` 完成 G-1..G-6：组件/UI DSL/Table-List-Tree 虚拟化模型与 gallery/像素差异基建（`99faf7f`）、Settings 选项级模型与 ConfigurableProvider 生命周期/组合页（`b106269`）、Action/Menu hidden/override/动态组/工具栏溢出/快捷键冲突/搜索索引共用与负向菜单 fixture（`f3ca072`）、主题颜色合成/对比度/DarculaUIUtil/DPI/SystemAppearanceProvider/元数据校验（`9ef7fe5`）、ModalityState/TransactionGuard/模态栈/对话框/弹层/通知气泡堆叠（`0b13f8e`）、工具窗窗口状态/WindowFrameState 多显示器恢复/编辑器可见契约/NlsString/ClientProperties/无障碍树（`76be6ca`）。R3-02/03/05：补齐 Community 语言/构建/Editor 子页与范围徽标、清理 `spec.rs` 88 个残留页臂、新增 33 页真实选项规格，目录 144 节点/124 叶/20 组、通用页 116/选项 355（`e4fd18e`）。全量门禁绿：1091 passed / 5 ignored / 0 failed（根包 349、language-pack 21、平台 429+5、真实进程 3、cmake 7、product-idea 66、product-minimal 5、keyide-ui 211）；可见占位扫描 5 处全为内部日志/测试断言（可见=0）。后续仍待桌面实拍复验（R3 余项/R2-04/R4/R5）。

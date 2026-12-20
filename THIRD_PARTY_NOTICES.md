@@ -193,3 +193,14 @@ geometry/pixel tests remain the visual acceptance evidence.
   IDEA 2026.3 中文语言包；CLion Git 菜单实拍仅作结构对照。
   `crates/keyide-ui/src/actions/expanded_menu.rs` 递归多级子菜单/翻转/滚动裁切按
   IDEA `ActionMenu.kt`、`ExpandableMenu.kt` 语义重写为 Rust + gpui-kit，未复制 JVM 源码。
+
+## G 系列 UI 框架补齐（2026-12-21）
+
+G-1..G-6（`docs/2026-12-21-ui-framework-hardening-plan.md`）参考 IntelliJ Community
+（Apache-2.0）公开的 UI 框架概念/行为契约（ActionGroup/Presentation/ShortcutSet/
+ConfigurableProvider/Configurable/OptionsEditorContext/ModalityState/TransactionGuard/
+Inspections/FindReplace/DialogWrapper/Popup/Balloon/NlsString/DynamicBundle 等）并以
+Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产。R3-02 设置目录分类与
+中文名称参考本机 IDEA Community 2026.3 安装包的公开插件描述符与 localization-zh 资源
+（标签/名称数据），未复制 Ultimate 或闭源内容；`spec.rs` 新增页面选项为独立编写的通用
+设置模型。
