@@ -58,6 +58,9 @@ mod appearance_tests;
 mod r3_05_tests;
 
 #[cfg(test)]
+mod fixture_pages_tests;
+
+#[cfg(test)]
 mod menus_toolbars_tests;
 
 #[cfg(test)]

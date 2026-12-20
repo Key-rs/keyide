@@ -396,8 +396,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
         option_total += keys.len();
     }
     assert_eq!(
-        option_total, 347,
-        "可访问性与菜单/工具栏共 8 个旧通用选项随专用页移除，剩余 114 个通用叶页共 347 个持久化选项"
+        option_total, 344,
+        "源码规格 fixture（.scratch/settings-spec）合并后 114 个通用叶页共 344 个持久化选项"
     );
 
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
@@ -465,24 +465,15 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
                     .is_some(),
                 "通用真实设置页 {id} 未渲染"
             );
-            assert_eq!(
-                window.find("settings-generic-title").label(),
-                Some(title.as_str())
-            );
             assert!(
                 window
-                    .find("settings-generic-description")
-                    .label()
-                    .is_some_and(|text| !text.is_empty()),
-                "{id} 缺少说明"
+                    .try_find(gpui_kit::SharedString::from(format!(
+                        "settings-generic-reset-{id}"
+                    )))
+                    .is_some(),
+                "{id} 缺少恢复已保存的值按钮"
             );
-            assert!(
-                window
-                    .find("settings-generic-path")
-                    .label()
-                    .is_some_and(|path| path.contains(title.as_str())),
-                "{id} 缺少分类路径"
-            );
+            let _ = title;
             assert!(window.try_find("settings-placeholder-card").is_none());
             assert!(window.try_find("settings-placeholder-actions").is_none());
             let keys = key_map.get(id).expect("keys");
@@ -549,17 +540,17 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
     let interval_input = pages_entity.read_with(cx, |pages, _| {
         pages
             .generic_pages()
-            .input_for("system-settings.updates", "interval_hours")
-            .expect("更新间隔输入框")
+            .input_for("system-settings.http-proxy", "port")
+            .expect("端口输入框")
     });
 
-    // 1) 文本/数字输入校验：越界值在应用时拒绝并定位到页，不写入持久化。
+    // 1) 数字输入校验：越界值在应用时拒绝并定位到页，不写入持久化。
     view.update(cx, |view, cx| {
-        view.select_page("system-settings.updates", false, cx)
+        view.select_page("system-settings.http-proxy", false, cx)
     });
     cx.update(|window, cx| {
         window.render_frame(cx);
-        set_input(window, cx, &interval_input, "9999");
+        set_input(window, cx, &interval_input, "99999");
         window.click("settings-apply", cx);
         window.render_frame(cx);
         let message = window
@@ -568,29 +559,29 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
             .unwrap_or_default()
             .to_string();
         assert!(
-            message.contains("1–720") || message.contains("720"),
+            message.contains("1–65535") || message.contains("65535"),
             "越界校验错误应显示：{message}"
         );
-        assert_eq!(view.read(cx).error_page(), Some("system-settings.updates"));
+        assert_eq!(
+            view.read(cx).error_page(),
+            Some("system-settings.http-proxy")
+        );
         let persisted = settings
-            .get_raw("idea.settings.system-settings.updates.interval_hours")
+            .get_raw("idea.settings.system-settings.http-proxy.port")
             .expect("读取持久化值");
-        assert_ne!(persisted, Value::from(9999i64), "非法值不得落盘");
-        assert_eq!(view.read(cx).selected_page(), "system-settings.updates");
+        assert_ne!(persisted, Value::from(99999i64), "非法值不得落盘");
+        assert_eq!(view.read(cx).selected_page(), "system-settings.http-proxy");
     });
 
     // 2) 修正数字、切换单选与复选框后应用：全部持久化并清脏。
     cx.update(|window, cx| {
-        set_input(window, cx, &interval_input, "48");
+        set_input(window, cx, &interval_input, "8443");
         window.render_frame(cx);
         window.click(
-            "settings-generic-system-settings.updates-choice-channel-抢先体验版",
+            "settings-generic-system-settings.http-proxy-choice-mode-手动",
             cx,
         );
-        window.click(
-            "settings-generic-system-settings.updates-bool-check_automatically",
-            cx,
-        );
+        window.click("settings-generic-system-settings.http-proxy-bool-auth", cx);
         window.render_frame(cx);
         window.click("settings-apply", cx);
         window.render_frame(cx);
@@ -606,21 +597,21 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
     });
     assert_eq!(
         settings
-            .get_raw("idea.settings.system-settings.updates.interval_hours")
-            .expect("读取间隔"),
-        Value::from(48i64)
+            .get_raw("idea.settings.system-settings.http-proxy.port")
+            .expect("读取端口"),
+        Value::from(8443i64)
     );
     assert_eq!(
         settings
-            .get_raw("idea.settings.system-settings.updates.channel")
-            .expect("读取渠道"),
-        Value::String("抢先体验版".to_string())
+            .get_raw("idea.settings.system-settings.http-proxy.mode")
+            .expect("读取模式"),
+        Value::String("手动".to_string())
     );
     assert_eq!(
         settings
-            .get_raw("idea.settings.system-settings.updates.check_automatically")
-            .expect("读取自动检查"),
-        Value::Bool(false)
+            .get_raw("idea.settings.system-settings.http-proxy.auth")
+            .expect("读取身份验证"),
+        Value::Bool(true)
     );
     cx.update(|_, cx| {
         assert!(
@@ -631,13 +622,10 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
 
     // 3) 修改后点“恢复已保存的值”：草稿回到已持久化值（不写盘）且清脏。
     cx.update(|window, cx| {
-        window.click(
-            "settings-generic-system-settings.updates-bool-check_automatically",
-            cx,
-        );
+        window.click("settings-generic-system-settings.http-proxy-bool-auth", cx);
         window.render_frame(cx);
         assert!(pages_entity.read(cx).generic_pages().is_dirty(cx));
-        window.click("settings-generic-reset-system-settings.updates", cx);
+        window.click("settings-generic-reset-system-settings.http-proxy", cx);
         window.render_frame(cx);
         assert!(
             !pages_entity.read(cx).generic_pages().is_dirty(cx),
@@ -646,9 +634,9 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
     });
     assert_eq!(
         settings
-            .get_raw("idea.settings.system-settings.updates.check_automatically")
-            .expect("读取自动检查"),
-        Value::Bool(false)
+            .get_raw("idea.settings.system-settings.http-proxy.auth")
+            .expect("读取身份验证"),
+        Value::Bool(true)
     );
 
     // 4) 重新打开设置窗：从 SettingsService 读回已持久化草稿值（非默认值）。
@@ -670,17 +658,17 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
     let persisted_text = pages2.read_with(cx2, |pages, cx| {
         let input = pages
             .generic_pages()
-            .input_for("system-settings.updates", "interval_hours")
+            .input_for("system-settings.http-proxy", "port")
             .expect("新窗口输入框");
         input.read(cx).value().to_string()
     });
-    assert_eq!(persisted_text, "48", "重新打开设置窗应读回已持久化值");
+    assert_eq!(persisted_text, "8443", "重新打开设置窗应读回已持久化值");
     let persisted_choice = pages2.read_with(cx2, |pages, _| {
         pages
             .generic_pages()
-            .choice_value("system-settings.updates", "channel")
+            .choice_value("system-settings.http-proxy", "mode")
             .map(str::to_string)
     });
-    assert_eq!(persisted_choice.as_deref(), Some("抢先体验版"));
+    assert_eq!(persisted_choice.as_deref(), Some("手动"));
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }

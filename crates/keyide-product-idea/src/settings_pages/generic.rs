@@ -257,7 +257,6 @@ fn option_descriptor(page_id: &str, spec: &OptionSpec) -> SettingsOptionDescript
 }
 
 struct GenericPageDraft {
-    path: String,
     sections: Vec<SectionSpec>,
     drafts: Vec<OptionDraft>,
     /// 选项级模型（G-2 真实消费者）：持有同一批选项的描述/schema/脏态/校验。
@@ -347,14 +346,10 @@ impl GenericPagesDraft {
                     drafts.push(draft);
                 }
             }
+            let _ = (&parent, &root, &title);
             pages.insert(
                 page_id,
                 GenericPageDraft {
-                    path: if parent.is_empty() {
-                        format!("{root} › {title}")
-                    } else {
-                        format!("{root} › {parent} › {title}")
-                    },
                     sections: sections.clone(),
                     drafts,
                     option_model: RefCell::new(option_model),
@@ -384,6 +379,25 @@ impl GenericPagesDraft {
         self.page(page_id)
             .map(|page| page.drafts.iter().map(|draft| draft.spec.key).collect())
             .unwrap_or_default()
+    }
+
+    /// 某选项的初始（已持久化或默认）值字符串（测试对照 fixture 默认值）。
+    pub fn option_initial(&self, page_id: &str, key: &str) -> Option<String> {
+        let draft = self
+            .page(page_id)?
+            .drafts
+            .iter()
+            .find(|draft| draft.spec.key == key)?;
+        Some(match draft.spec.kind {
+            OptionKind::Bool { .. } | OptionKind::Choice { .. } => match &draft.initial {
+                Value::Bool(value) => value.to_string(),
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            },
+            OptionKind::Int { .. } | OptionKind::Text { .. } | OptionKind::Path { .. } => {
+                draft.initial_text.clone()
+            }
+        })
     }
 
     /// 某页的选项级模型（只读借用；测试/宿主选项搜索与状态查询使用）。
@@ -666,17 +680,34 @@ impl IdeaSettingsPages {
         s: &Settings,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        use keyide_ui::components::{FormBuilder, FormRow, FormSection, UiCheckBox, UiTextField};
+        use keyide_ui::settings::ui::controls;
 
         let page = self.leaf_pages.page(page_id)?;
-        let style = crate::theme::ui_component_style(cx);
-        let s_owned = s.clone();
         let weak = cx.weak_entity();
-        let mut builders = Vec::new();
+        let mut body = div()
+            .id(SharedString::from(format!(
+                "settings-generic-page-{}",
+                node.id
+            )))
+            .test_support()
+            .aria_label(node.title.clone())
+            .flex()
+            .flex_col()
+            .w(px(582.))
+            .pt(px(2.));
         let mut option_index = 0usize;
-        for section in &page.sections {
-            let mut form_section = FormSection::new(section.title.to_string())
-                .description(section.description.to_string());
+        for (section_index, section) in page.sections.iter().enumerate() {
+            if !section.title.is_empty() {
+                if section_index > 0 {
+                    body = body.child(div().pt(px(24.)));
+                }
+                body = body.child(controls::section_header(section.title, s));
+            }
+            let mut rows = if section.title.is_empty() {
+                div().pt(px(6.)).pl(px(24.)).flex().flex_col().gap(px(14.))
+            } else {
+                div().pt(px(12.)).pl(px(24.)).flex().flex_col().gap(px(14.))
+            };
             for draft in page
                 .drafts
                 .iter()
@@ -690,8 +721,6 @@ impl IdeaSettingsPages {
                 let label = spec.label.to_string();
                 let help = spec.help.to_string();
                 let page_owned = page_id.to_string();
-                let page_for_reset = page_id.to_string();
-                let weak_for_control = weak.clone();
                 let label_for_aria = label.clone();
                 let key_for_aria = key.clone();
                 let control_kind = spec.kind;
@@ -702,51 +731,75 @@ impl IdeaSettingsPages {
                     other => other.to_string(),
                 };
                 let weak = weak.clone();
-                let page_id_owned = page_owned.clone();
-                let option_key = key.clone();
-                let row_id = key.clone();
-                let row_label = label.clone();
-                let radio_theme = s_owned.clone();
-                let mut row = FormRow::new(row_id, row_label, move |style| match control_kind {
+                let mut control_row = div().flex().flex_col().gap(px(5.)).w_full();
+                match control_kind {
                     OptionKind::Bool { .. } => {
                         let checked = selected_value == "true";
-                        let state_label = if checked { "已启用" } else { "未启用" };
-                        let page_click = page_id_owned.clone();
-                        let weak_click = weak_for_control.clone();
-                        UiCheckBox::new(
-                            format!("settings-generic-{page_click}-bool-{option_key}"),
-                            state_label,
-                            checked,
-                            style.clone(),
-                        )
-                        .aria_label(format!("{label_for_aria}：{state_label}"))
-                        .on_toggle(move |_: &ClickEvent, _window, cx| {
-                            let _ = weak_click.update(cx, |this, cx| {
-                                this.toggle_generic_bool(&page_click, index, cx);
+                        let page_click = page_owned.clone();
+                        let weak_click = weak.clone();
+                        let checkbox_id = SharedString::from(format!(
+                            "settings-generic-{}-bool-{}",
+                            page_owned, key
+                        ));
+                        control_row = control_row
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(controls::checkbox_box(
+                                        checkbox_id,
+                                        checked,
+                                        true,
+                                        s,
+                                        move |_: &ClickEvent, _window, cx| {
+                                            let _ = weak_click.update(cx, |this, cx| {
+                                                this.toggle_generic_bool(&page_click, index, cx);
+                                            });
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .line_height(px(16.))
+                                            .text_color(s.text)
+                                            .child(label),
+                                    ),
+                            )
+                            .when(!help.is_empty(), |this| {
+                                this.child(div().pl(px(24.)).child(controls::secondary_text(
+                                    SharedString::from(format!(
+                                        "settings-generic-{}-boolhelp-{}",
+                                        page_owned, key_for_aria
+                                    )),
+                                    help.clone(),
+                                    s,
+                                )))
                             });
-                        })
-                        .render()
                     }
                     OptionKind::Choice { choices, .. } => {
+                        control_row = control_row.child(controls::label(label_for_aria.clone(), s));
                         let mut column = div()
                             .id(SharedString::from(format!(
-                                "settings-generic-{page_id_owned}-choice-{option_key}"
+                                "settings-generic-{}-choice-{}",
+                                page_owned, key
                             )))
                             .test_support()
                             .flex()
                             .flex_col()
-                            .gap_1()
+                            .gap(px(6.))
                             .w_full();
                         for choice in choices {
                             let selected = *choice == selected_value;
                             let choice_id = format!(
-                                "settings-generic-{page_id_owned}-choice-{option_key}-{choice}"
+                                "settings-generic-{}-choice-{}-{}",
+                                page_owned, key, choice
                             );
-                            let page_click = page_id_owned.clone();
+                            let page_click = page_owned.clone();
                             let weak_click = weak.clone();
                             let choice_click = choice.to_string();
                             column = column.child(generic_radio_row(
-                                &radio_theme,
+                                s,
                                 choice_id,
                                 choice.to_string(),
                                 selected,
@@ -762,116 +815,86 @@ impl IdeaSettingsPages {
                                 },
                             ));
                         }
-                        column.into_any_element()
+                        control_row = control_row.child(column);
+                        if !help.is_empty() {
+                            control_row = control_row.child(div().pl(px(22.)).child(
+                                controls::secondary_text(
+                                    SharedString::from(format!(
+                                        "settings-generic-{}-choicehelp-{}",
+                                        page_owned, key_for_aria
+                                    )),
+                                    help.clone(),
+                                    s,
+                                ),
+                            ));
+                        }
                     }
                     OptionKind::Int { .. } | OptionKind::Text { .. } | OptionKind::Path { .. } => {
-                        if let Some(input) = input.clone() {
+                        let field: AnyElement = if let Some(input) = input.clone() {
                             div()
                                 .id(SharedString::from(format!(
-                                    "settings-generic-{page_id_owned}-input-{option_key}"
+                                    "settings-generic-{}-input-{}",
+                                    page_owned, key
                                 )))
                                 .test_support()
                                 .w_full()
-                                .child(
-                                    UiTextField::new(
-                                        input,
-                                        format!("{label_for_aria}（{key_for_aria}）"),
-                                        style.clone(),
-                                    )
-                                    .render(),
-                                )
+                                .child(styled_input_28(
+                                    &input,
+                                    &format!("{label_for_aria}（{key_for_aria}）"),
+                                    s,
+                                ))
                                 .into_any_element()
                         } else {
                             div().child("（缺少输入控件）").into_any_element()
-                        }
+                        };
+                        control_row = control_row
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_start()
+                                    .gap(px(12.))
+                                    .child(
+                                        div()
+                                            .w(px(232.))
+                                            .flex_none()
+                                            .child(controls::label(label_for_aria.clone(), s)),
+                                    )
+                                    .child(div().flex_1().min_w_0().child(field)),
+                            )
+                            .when(!help.is_empty(), |this| {
+                                this.child(div().pl(px(244.)).child(controls::secondary_text(
+                                    SharedString::from(format!(
+                                        "settings-generic-{}-inputhelp-{}",
+                                        page_owned, key_for_aria
+                                    )),
+                                    help.clone(),
+                                    s,
+                                )))
+                            });
                     }
-                });
-                row = row.description(help);
-                form_section = form_section.row(row);
-                let _ = page_for_reset;
+                }
+                rows = rows.child(control_row);
             }
-            builders.push(form_section);
-        }
-        let mut form_builder = FormBuilder::new();
-        for section in builders {
-            form_builder = form_builder.section(section);
+            body = body.child(rows);
         }
         let page_id_click = page_id.to_string();
-        let path = page.path.clone();
-        let path_for_label = path.clone();
-        let title_for_label = node.title.clone();
-        let description_for_label = node.description.clone();
-        let page = div()
-            .id(SharedString::from(format!(
-                "settings-generic-page-{}",
-                node.id
-            )))
-            .test_support()
-            .aria_label(node.title.clone())
-            .flex()
-            .flex_col()
-            .gap_4()
-            .w_full()
-            .max_w(px(760.))
-            .child(
-                div()
-                    .id("settings-generic-path")
-                    .aria_label(path_for_label)
-                    .test_support()
-                    .text_size(px(12.))
-                    .text_color(s.text_muted)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .child(path),
-            )
-            .child(
-                div()
-                    .id("settings-generic-title")
-                    .aria_label(title_for_label)
-                    .test_support()
-                    .text_size(px(14.))
-                    .font_weight(keyide_ui::kit::FontWeight::SEMIBOLD)
-                    .text_color(s.text)
-                    .child(node.title.clone()),
-            )
-            .child(
-                div()
-                    .id("settings-generic-description")
-                    .aria_label(description_for_label)
-                    .test_support()
-                    .text_size(px(13.))
-                    .line_height(keyide_ui::kit::relative(1.55))
-                    .text_color(s.text)
-                    .child(node.description.clone()),
-            )
-            .child(form_builder.render(&style))
-            .child(
-                div().flex().justify_end().child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "settings-generic-reset-{page_id}"
-                        )))
-                        .aria_label("恢复默认")
-                        .test_support()
-                        .h(px(28.))
-                        .px_3()
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(s.border)
-                        .bg(s.sidebar_bg)
-                        .flex()
-                        .items_center()
-                        .text_size(px(12.))
-                        .text_color(s.text)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(s.row_hover_bg))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.reset_generic_page(&page_id_click, window, cx);
-                        }))
-                        .child("恢复已保存的值"),
-                ),
-            );
-        Some(page.into_any_element())
+        body = body.child(
+            div()
+                .pt(px(20.))
+                .flex()
+                .justify_end()
+                .child(controls::outline_button(
+                    SharedString::from(format!("settings-generic-reset-{page_id_click}")),
+                    "恢复已保存的值",
+                    136.,
+                    true,
+                    s,
+                    cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.reset_generic_page(&page_id_click, window, cx);
+                    }),
+                )),
+        );
+        Some(body.into_any_element())
     }
 
     pub(super) fn validate_generic_pages(&self, cx: &App) -> Result<(), (String, String)> {
@@ -893,34 +916,55 @@ fn generic_radio_row(
         .id(SharedString::from(id))
         .aria_label(label.clone())
         .test_support()
-        .h(px(26.))
+        .h(px(20.))
         .w_full()
         .flex()
         .items_center()
-        .gap_2()
-        .px_2()
-        .rounded(px(6.))
-        .when(selected, |this| this.bg(s.row_selected_bg))
-        .when(!selected, |this| {
-            this.cursor_pointer()
-                .hover(|style| style.bg(s.row_hover_bg))
-        })
+        .gap(px(8.))
+        .cursor_pointer()
         .on_click(listener)
         .child(
             div()
                 .size(px(14.))
-                .rounded(px(7.))
+                .rounded_full()
                 .border_1()
-                .border_color(if selected { s.accent } else { s.input_border })
+                .border_color(if selected {
+                    s.checkbox_checked
+                } else {
+                    s.control_border
+                })
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(div().size(px(7.)).rounded(px(3.5)).bg(if selected {
-                    s.accent
+                .child(div().size(px(8.)).rounded_full().bg(if selected {
+                    s.checkbox_checked
                 } else {
                     Hsla::transparent_black()
                 })),
         )
-        .child(div().text_size(px(12.)).text_color(s.text).child(label))
+        .child(
+            div()
+                .text_size(px(13.))
+                .line_height(px(16.))
+                .text_color(s.text)
+                .child(label),
+        )
+        .into_any_element()
+}
+
+fn styled_input_28(input: &Entity<InputState>, aria_label: &str, s: &Settings) -> AnyElement {
+    let input_element = keyide_ui::kit::component::input::Input::new(input)
+        .aria_label(aria_label.to_string())
+        .cleanable(false)
+        .focus_bordered(false)
+        .w_full()
+        .bg(s.menu_bg)
+        .border_color(s.input_border)
+        .text_color(s.text)
+        .text_size(px(13.))
+        .rounded(px(4.));
+    div()
+        .w_full()
+        .child(keyide_ui::kit::Styled::h(input_element, px(28.)))
         .into_any_element()
 }

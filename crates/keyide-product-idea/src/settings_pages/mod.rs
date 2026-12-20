@@ -6,6 +6,7 @@
 mod accessibility;
 mod appearance;
 mod drafts;
+mod fixture_specs;
 mod forms;
 mod generic;
 mod keymap;

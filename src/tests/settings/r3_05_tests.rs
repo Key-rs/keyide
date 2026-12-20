@@ -121,25 +121,22 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
 
     // BHV-03/07：脏标记与重置恢复
     view.update(cx, |view, cx| {
-        view.select_page("system-settings.updates", false, cx)
+        view.select_page("system-settings.http-proxy", false, cx)
     });
     cx.update(|window, cx| {
         window.render_frame(cx);
-        window.click(
-            "settings-generic-system-settings.updates-bool-check_automatically",
-            cx,
-        );
+        window.click("settings-generic-system-settings.http-proxy-bool-auth", cx);
         window.render_frame(cx);
         assert!(
             window
-                .try_find("settings-modified-system-settings.updates")
+                .try_find("settings-modified-system-settings.http-proxy")
                 .is_some()
         );
-        window.click("settings-generic-reset-system-settings.updates", cx);
+        window.click("settings-generic-reset-system-settings.http-proxy", cx);
         window.render_frame(cx);
         assert!(
             window
-                .try_find("settings-modified-system-settings.updates")
+                .try_find("settings-modified-system-settings.http-proxy")
                 .is_none()
         );
     });
@@ -147,16 +144,13 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
 
     // BHV-06：未保存修改离开页面需确认，取消留在当前页
     cx.update(|window, cx| {
-        window.click(
-            "settings-generic-system-settings.updates-bool-check_automatically",
-            cx,
-        );
+        window.click("settings-generic-system-settings.http-proxy-bool-auth", cx);
         window.render_frame(cx);
     });
     view.update(cx, |view, cx| view.select_page("run", false, cx));
     assert_eq!(
         view.read_with(cx, |view, _| view.selected_page().to_string()),
-        "system-settings.updates"
+        "system-settings.http-proxy"
     );
     assert_eq!(
         view.read_with(cx, |view, _| view
@@ -171,7 +165,7 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     });
     assert_eq!(
         view.read_with(cx, |view, _| view.selected_page().to_string()),
-        "system-settings.updates"
+        "system-settings.http-proxy"
     );
     assert_eq!(
         view.read_with(cx, |view, _| view

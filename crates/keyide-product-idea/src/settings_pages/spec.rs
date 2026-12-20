@@ -41,6 +41,7 @@ pub struct OptionSpec {
 #[derive(Clone, Debug)]
 pub struct SectionSpec {
     pub title: &'static str,
+    #[allow(dead_code)]
     pub description: &'static str,
     pub options: Vec<OptionSpec>,
 }
@@ -138,6 +139,9 @@ const LOG_LEVELS: &[&str] = &["错误", "警告", "信息", "调试"];
 
 /// 一页的选项分组；按 id 精确/前缀匹配，未知页走通用模板（仍为真实控件）。
 pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<SectionSpec> {
+    if let Some(sections) = super::fixture_specs::fixture_spec(id) {
+        return sections;
+    }
     match id {
         // ---------------------------------------------------------- 外观与行为
         "accessibility" => vec![sec(
