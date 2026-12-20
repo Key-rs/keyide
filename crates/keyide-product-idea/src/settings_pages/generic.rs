@@ -5,11 +5,15 @@
 //! `idea.settings.<page_id>.<key>`（应用作用域），草稿改动进入统一 Apply/Reset/Cancel
 //! 生命周期，并有类型/范围/必填校验。
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use keyide_platform::application::{Application, Project};
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
+use keyide_platform::ui::settings::{
+    SettingsOptionControl, SettingsOptionDescriptor, SettingsOptionValue,
+};
 use keyide_ui::design::Settings;
 use keyide_ui::kit::component::input::InputState;
 use keyide_ui::kit::prelude::FluentBuilder as _;
@@ -18,6 +22,7 @@ use keyide_ui::kit::{
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window, div, px,
 };
+use keyide_ui::settings::options::{OptionSearchHit, SettingsOptionsModel};
 
 use super::IdeaSettingsPages;
 use super::spec::{self, OptionKind, OptionSpec, SectionSpec};
@@ -217,10 +222,46 @@ impl OptionDraft {
     }
 }
 
+/// 把产品选项规格映射为选项级模型描述（schema/校验/持久化 key 由 `SettingsOptionsModel` 注册）。
+fn option_descriptor(page_id: &str, spec: &OptionSpec) -> SettingsOptionDescriptor {
+    let key = storage_key(page_id, spec.key);
+    let (control, default) = match spec.kind {
+        OptionKind::Bool { default } => (
+            SettingsOptionControl::CheckBox,
+            SettingsOptionValue::Bool(default),
+        ),
+        OptionKind::Int { default, min, max } => (
+            SettingsOptionControl::Integer { min, max },
+            SettingsOptionValue::Int(default),
+        ),
+        OptionKind::Text { default, .. } => (
+            SettingsOptionControl::Text,
+            SettingsOptionValue::Text(default.to_string()),
+        ),
+        OptionKind::Path { default, .. } => (
+            SettingsOptionControl::Path,
+            SettingsOptionValue::Text(default.to_string()),
+        ),
+        OptionKind::Choice { default, choices } => (
+            SettingsOptionControl::RadioGroup(
+                choices.iter().map(|choice| (*choice).to_string()).collect(),
+            ),
+            SettingsOptionValue::Text(default.to_string()),
+        ),
+    };
+    SettingsOptionDescriptor::new(spec.key, spec.label, control, default)
+        .with_description(spec.help)
+        .with_help(spec.help)
+        .with_scope(SettingScope::Application)
+        .with_persist_key(key)
+}
+
 struct GenericPageDraft {
     path: String,
     sections: Vec<SectionSpec>,
     drafts: Vec<OptionDraft>,
+    /// 选项级模型（G-2 真实消费者）：持有同一批选项的描述/schema/脏态/校验。
+    option_model: RefCell<SettingsOptionsModel>,
 }
 
 impl GenericPageDraft {
@@ -285,20 +326,19 @@ impl GenericPagesDraft {
         let mut pages = HashMap::new();
         for (page_id, title, parent, root) in leaves {
             let sections = spec::page_spec(&page_id, &title, &parent, &root);
+            let descriptors: Vec<SettingsOptionDescriptor> = sections
+                .iter()
+                .flat_map(|section| section.options.iter())
+                .map(|option| option_descriptor(&page_id, option))
+                .collect();
+            let mut option_model = SettingsOptionsModel::new(page_id.clone(), descriptors);
+            // 重复打开设置窗时 schema 已注册；模型注册对 DuplicateKey 幂等。
+            let _ = option_model.register_schema(settings);
+            option_model.load_from(settings);
             let mut drafts = Vec::new();
             for section in &sections {
                 for option in &section.options {
                     let key = storage_key(&page_id, option.key);
-                    let default = default_value(option.kind);
-                    let kind = option.kind;
-                    // 重复打开设置窗时 schema 已注册；忽略 DuplicateKey。
-                    let _ = settings.register_raw(
-                        key.clone(),
-                        "idea.settings.pages",
-                        SettingScope::Application,
-                        default.clone(),
-                        move |value| validate_value(kind, value),
-                    );
                     let persisted = settings.get_raw(&key).ok().filter(|value| !value.is_null());
                     let draft = OptionDraft::new(&page_id, *option, persisted, window, cx);
                     drafts.push(draft);
@@ -314,6 +354,7 @@ impl GenericPagesDraft {
                     },
                     sections: sections.clone(),
                     drafts,
+                    option_model: RefCell::new(option_model),
                 },
             );
         }
@@ -340,6 +381,25 @@ impl GenericPagesDraft {
         self.page(page_id)
             .map(|page| page.drafts.iter().map(|draft| draft.spec.key).collect())
             .unwrap_or_default()
+    }
+
+    /// 某页的选项级模型（只读借用；测试/宿主选项搜索与状态查询使用）。
+    pub fn option_model(&self, page_id: &str) -> Option<std::cell::Ref<'_, SettingsOptionsModel>> {
+        self.page(page_id).map(|page| page.option_model.borrow())
+    }
+
+    /// 对全部通用页执行选项级搜索（标签/描述/帮助/关键词/当前值）。
+    pub fn option_search(&self, query: &str) -> Vec<OptionSearchHit> {
+        let mut hits = Vec::new();
+        for page in self.pages.values() {
+            hits.extend(page.option_model.borrow().search(query));
+        }
+        hits.sort_by(|a, b| {
+            a.page_id
+                .cmp(&b.page_id)
+                .then_with(|| a.option_id.cmp(&b.option_id))
+        });
+        hits
     }
 
     pub fn choice_value(&self, page_id: &str, key: &str) -> Option<&str> {
@@ -400,6 +460,12 @@ impl GenericPagesDraft {
                     .dirty_value(cx)
                     .map_err(|message| (page_id.clone(), message))?;
                 if let Some(value) = value {
+                    if let Some(parsed) = SettingsOptionValue::from_json(&value) {
+                        let _ = page
+                            .option_model
+                            .borrow_mut()
+                            .set_value(draft.spec.key, parsed);
+                    }
                     updates.push((
                         storage_key(page_id, draft.spec.key),
                         SettingScope::Application,
@@ -425,37 +491,62 @@ impl GenericPagesDraft {
             for draft in &mut page.drafts {
                 draft.mark_saved(cx);
             }
+            page.option_model.get_mut().mark_saved();
         }
-    }
-
-    fn draft_mut(&mut self, page_id: &str, index: usize) -> Option<&mut OptionDraft> {
-        self.pages.get_mut(page_id)?.drafts.get_mut(index)
     }
 
     pub fn toggle_bool(&mut self, page_id: &str, index: usize) -> bool {
-        let Some(draft) = self.draft_mut(page_id, index) else {
+        let Some(page) = self.pages.get_mut(page_id) else {
             return false;
         };
-        if let OptionKind::Bool { .. } = draft.spec.kind
-            && let Value::Bool(value) = &mut draft.value
-        {
-            *value = !*value;
-            return true;
-        }
-        false
+        let update = {
+            let Some(draft) = page.drafts.get_mut(index) else {
+                return false;
+            };
+            if let OptionKind::Bool { .. } = draft.spec.kind
+                && let Value::Bool(value) = &mut draft.value
+            {
+                *value = !*value;
+                Some((draft.spec.key, *value))
+            } else {
+                None
+            }
+        };
+        let Some((key, next)) = update else {
+            return false;
+        };
+        let _ = page
+            .option_model
+            .borrow_mut()
+            .set_value(key, SettingsOptionValue::Bool(next));
+        true
     }
 
     pub fn set_choice(&mut self, page_id: &str, index: usize, choice: &str) -> bool {
-        let Some(draft) = self.draft_mut(page_id, index) else {
+        let Some(page) = self.pages.get_mut(page_id) else {
             return false;
         };
-        if let OptionKind::Choice { choices, .. } = draft.spec.kind
-            && choices.contains(&choice)
-        {
-            draft.value = Value::String(choice.to_string());
-            return true;
-        }
-        false
+        let update = {
+            let Some(draft) = page.drafts.get_mut(index) else {
+                return false;
+            };
+            if let OptionKind::Choice { choices, .. } = draft.spec.kind
+                && choices.contains(&choice)
+            {
+                draft.value = Value::String(choice.to_string());
+                Some((draft.spec.key, choice.to_string()))
+            } else {
+                None
+            }
+        };
+        let Some((key, choice)) = update else {
+            return false;
+        };
+        let _ = page
+            .option_model
+            .borrow_mut()
+            .set_value(key, SettingsOptionValue::Text(choice));
+        true
     }
 
     pub fn reload_page(
@@ -473,6 +564,9 @@ impl GenericPagesDraft {
                 .and_then(|service| service.get_raw(&storage_key(page_id, draft.spec.key)).ok())
                 .filter(|value| !value.is_null());
             draft.reload(persisted, window, cx);
+        }
+        if let Some(settings) = settings {
+            page.option_model.borrow_mut().load_from(settings);
         }
     }
 

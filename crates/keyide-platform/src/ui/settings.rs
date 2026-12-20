@@ -38,6 +38,246 @@ pub enum ConfigurablePageKind {
     Custom,
 }
 
+/// 设置项值（选项级模型：复选框/单选/下拉/文本/数字统一值域）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsOptionValue {
+    Bool(bool),
+    Int(i64),
+    Text(String),
+}
+
+impl SettingsOptionValue {
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_int(&self) -> Option<i64> {
+        match self {
+            Self::Int(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::Text(value) => Some(value.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn display_text(&self) -> String {
+        match self {
+            Self::Bool(value) => value.to_string(),
+            Self::Int(value) => value.to_string(),
+            Self::Text(value) => value.clone(),
+        }
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        match self {
+            Self::Bool(value) => serde_json::Value::Bool(*value),
+            Self::Int(value) => serde_json::Value::from(*value),
+            Self::Text(value) => serde_json::Value::String(value.clone()),
+        }
+    }
+
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        match value {
+            serde_json::Value::Bool(flag) => Some(Self::Bool(*flag)),
+            serde_json::Value::Number(number) => number.as_i64().map(Self::Int),
+            serde_json::Value::String(text) => Some(Self::Text(text.clone())),
+            _ => None,
+        }
+    }
+}
+
+/// 设置项控件类型（对应选项级 Configurable 的控件声明）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsOptionControl {
+    CheckBox,
+    RadioGroup(Vec<String>),
+    ComboBox(Vec<String>),
+    Text,
+    Password,
+    Integer { min: i64, max: i64 },
+    Path,
+}
+
+impl SettingsOptionControl {
+    pub fn choices(&self) -> &[String] {
+        match self {
+            Self::RadioGroup(choices) | Self::ComboBox(choices) => choices,
+            _ => &[],
+        }
+    }
+
+    pub fn kind_label(&self) -> &'static str {
+        match self {
+            Self::CheckBox => "checkbox",
+            Self::RadioGroup(_) => "radio",
+            Self::ComboBox(_) => "combo",
+            Self::Text => "text",
+            Self::Password => "password",
+            Self::Integer { .. } => "integer",
+            Self::Path => "path",
+        }
+    }
+
+    pub fn accepts(&self, value: &SettingsOptionValue) -> Result<(), String> {
+        match (self, value) {
+            (Self::CheckBox, SettingsOptionValue::Bool(_)) => Ok(()),
+            (Self::CheckBox, _) => Err("需要布尔值".to_string()),
+            (
+                Self::RadioGroup(choices) | Self::ComboBox(choices),
+                SettingsOptionValue::Text(text),
+            ) => {
+                if choices.iter().any(|choice| choice == text) {
+                    Ok(())
+                } else {
+                    Err(format!("无效选项 {text:?}"))
+                }
+            }
+            (Self::RadioGroup(_) | Self::ComboBox(_), _) => Err("需要选项字符串".to_string()),
+            (Self::Text | Self::Password | Self::Path, SettingsOptionValue::Text(_)) => Ok(()),
+            (Self::Text | Self::Password | Self::Path, _) => Err("需要字符串".to_string()),
+            (Self::Integer { min, max }, SettingsOptionValue::Int(number)) => {
+                if number < min || number > max {
+                    Err(format!("需要 {min}–{max} 之间的整数"))
+                } else {
+                    Ok(())
+                }
+            }
+            (Self::Integer { .. }, _) => Err("需要整数".to_string()),
+        }
+    }
+}
+
+/// 选项级设置声明（对应 `Configurable` 内的单个可编辑选项：标签/控件/默认值/作用域/
+/// 持久化 key/校验/关键词/联动/帮助）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsOptionDescriptor {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub help: String,
+    pub control: SettingsOptionControl,
+    pub default: SettingsOptionValue,
+    pub scope: SettingScope,
+    pub persist_key: Option<String>,
+    pub keywords: Vec<String>,
+    pub enabled: bool,
+    pub visible: bool,
+    /// 联动源选项 id：源为 false/空/0 时本选项禁用。
+    pub linked_to: Option<String>,
+}
+
+impl SettingsOptionDescriptor {
+    pub fn new(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        control: SettingsOptionControl,
+        default: SettingsOptionValue,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            description: String::new(),
+            help: String::new(),
+            control,
+            default,
+            scope: SettingScope::Application,
+            persist_key: None,
+            keywords: Vec::new(),
+            enabled: true,
+            visible: true,
+            linked_to: None,
+        }
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = description.into();
+        self
+    }
+
+    pub fn with_help(mut self, help: impl Into<String>) -> Self {
+        self.help = help.into();
+        self
+    }
+
+    pub fn with_scope(mut self, scope: SettingScope) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    pub fn with_persist_key(mut self, key: impl Into<String>) -> Self {
+        self.persist_key = Some(key.into());
+        self
+    }
+
+    pub fn with_keywords(mut self, keywords: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.keywords = keywords.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub fn visible(mut self, visible: bool) -> Self {
+        self.visible = visible;
+        self
+    }
+
+    pub fn linked_to(mut self, source_option_id: impl Into<String>) -> Self {
+        self.linked_to = Some(source_option_id.into());
+        self
+    }
+
+    /// 持久化 key：显式 `persist_key` 优先，否则 `<page_id>.<option_id>`。
+    pub fn storage_key(&self, page_id: &str) -> String {
+        self.persist_key
+            .clone()
+            .unwrap_or_else(|| format!("{page_id}.{}", self.id))
+    }
+
+    pub fn validate_definition(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err("设置选项 id 不能为空".to_string());
+        }
+        if self.label.trim().is_empty() {
+            return Err(format!("设置选项 {} 的标签不能为空", self.id));
+        }
+        if self.control.accepts(&self.default).is_err() {
+            return Err(format!("设置选项 {} 的默认值不符合控件类型", self.id));
+        }
+        if let Some(key) = &self.persist_key
+            && key.trim().is_empty()
+        {
+            return Err(format!("设置选项 {} 的持久化 key 不能为空", self.id));
+        }
+        Ok(())
+    }
+
+    pub fn validate_value(&self, value: &SettingsOptionValue) -> Result<(), String> {
+        self.control.accepts(value)
+    }
+
+    pub fn search_text(&self) -> String {
+        format!(
+            "{} {} {} {} {}",
+            self.id,
+            self.label,
+            self.description,
+            self.help,
+            self.keywords.join(" ")
+        )
+    }
+}
+
 /// Configurable 声明（`plugin.xml <applicationConfigurable>/<projectConfigurable>` 等价）。
 #[derive(Clone)]
 pub struct ConfigurableEP {
@@ -58,10 +298,12 @@ pub struct ConfigurableEP {
     pub searchable_in_actions: bool,
     pub description: String,
     pub keywords: Vec<String>,
+    pub help_link: Option<String>,
     pub scope: SettingScope,
     pub lazy: bool,
     pub kind: ConfigurablePageKind,
     pub fields: Vec<SettingsField>,
+    pub options: Vec<SettingsOptionDescriptor>,
     pub validate: Option<SettingsValidator>,
     pub reset: Option<SettingsReset>,
 }
@@ -86,10 +328,12 @@ impl ConfigurableEP {
             searchable_in_actions: true,
             description: String::new(),
             keywords: Vec::new(),
+            help_link: None,
             scope: SettingScope::Application,
             lazy: false,
             kind: ConfigurablePageKind::Schema,
             fields: Vec::new(),
+            options: Vec::new(),
             validate: None,
             reset: None,
         }
@@ -170,6 +414,24 @@ impl ConfigurableEP {
         self
     }
 
+    pub fn with_help_link(mut self, help_link: impl Into<String>) -> Self {
+        self.help_link = Some(help_link.into());
+        self
+    }
+
+    pub fn with_option(mut self, option: SettingsOptionDescriptor) -> Self {
+        self.options.push(option);
+        self
+    }
+
+    pub fn with_options(
+        mut self,
+        options: impl IntoIterator<Item = SettingsOptionDescriptor>,
+    ) -> Self {
+        self.options.extend(options);
+        self
+    }
+
     pub fn in_scope(mut self, scope: SettingScope) -> Self {
         self.scope = scope;
         self
@@ -214,6 +476,26 @@ impl ConfigurableEP {
                 "ConfigurableEP {} 的 displayName 不能为空",
                 self.id
             ));
+        }
+        let mut option_ids = std::collections::BTreeSet::new();
+        for option in &self.options {
+            option.validate_definition()?;
+            if !option_ids.insert(option.id.as_str()) {
+                return Err(format!(
+                    "ConfigurableEP {} 的选项 id 重复: {}",
+                    self.id, option.id
+                ));
+            }
+        }
+        for option in &self.options {
+            if let Some(source) = &option.linked_to
+                && !option_ids.contains(source.as_str())
+            {
+                return Err(format!(
+                    "ConfigurableEP {} 的选项 {} 联动了不存在的选项 {source}",
+                    self.id, option.id
+                ));
+            }
         }
         for child in &self.children {
             child.validate()?;
@@ -506,5 +788,102 @@ mod tests {
         );
         assert!(ConfigurableEP::new("", "x").validate().is_err());
         assert!(ConfigurableEP::new("x", " ").validate().is_err());
+    }
+
+    #[test]
+    fn option_descriptors_validate_control_types_defaults_linkage_and_search_text() {
+        let checkbox = SettingsOptionDescriptor::new(
+            "enabled",
+            "启用",
+            SettingsOptionControl::CheckBox,
+            SettingsOptionValue::Bool(false),
+        )
+        .with_help("总开关")
+        .with_persist_key("page.enabled");
+        let text = SettingsOptionDescriptor::new(
+            "host",
+            "主机",
+            SettingsOptionControl::Text,
+            SettingsOptionValue::Text("localhost".into()),
+        )
+        .with_description("代理主机")
+        .with_keywords(["proxy", "hostname"])
+        .linked_to("enabled");
+        let integer = SettingsOptionDescriptor::new(
+            "port",
+            "端口",
+            SettingsOptionControl::Integer { min: 1, max: 65535 },
+            SettingsOptionValue::Int(8080),
+        )
+        .with_scope(SettingScope::Project);
+        let choice = SettingsOptionDescriptor::new(
+            "mode",
+            "模式",
+            SettingsOptionControl::ComboBox(vec!["auto".into(), "manual".into()]),
+            SettingsOptionValue::Text("auto".into()),
+        );
+        assert_eq!(checkbox.storage_key("page"), "page.enabled");
+        assert_eq!(integer.storage_key("page"), "page.port");
+        assert_eq!(checkbox.control.kind_label(), "checkbox");
+        assert_eq!(choice.control.choices().len(), 2);
+        assert!(checkbox.validate_definition().is_ok());
+        assert!(
+            checkbox
+                .validate_value(&SettingsOptionValue::Bool(true))
+                .is_ok()
+        );
+        assert!(
+            checkbox
+                .validate_value(&SettingsOptionValue::Int(1))
+                .is_err()
+        );
+        assert!(
+            integer
+                .validate_value(&SettingsOptionValue::Int(0))
+                .is_err()
+        );
+        assert!(
+            integer
+                .validate_value(&SettingsOptionValue::Int(65535))
+                .is_ok()
+        );
+        assert!(
+            choice
+                .validate_value(&SettingsOptionValue::Text("manual".into()))
+                .is_ok()
+        );
+        assert!(
+            choice
+                .validate_value(&SettingsOptionValue::Text("x".into()))
+                .is_err()
+        );
+        assert!(text.search_text().contains("proxy"));
+        assert_eq!(
+            SettingsOptionValue::from_json(&SettingsOptionValue::Int(42).to_json()),
+            Some(SettingsOptionValue::Int(42))
+        );
+        assert_eq!(SettingsOptionValue::Bool(true).display_text(), "true");
+
+        // 选项级 EP：默认值类型不匹配、重复 id、联动指向不存在选项都必须拒绝
+        let bad_default =
+            ConfigurableEP::new("p", "页").with_option(SettingsOptionDescriptor::new(
+                "flag",
+                "开关",
+                SettingsOptionControl::CheckBox,
+                SettingsOptionValue::Text("yes".into()),
+            ));
+        assert!(bad_default.validate().is_err());
+        let duplicate =
+            ConfigurableEP::new("p", "页").with_options([checkbox.clone(), checkbox.clone()]);
+        assert!(duplicate.validate().is_err());
+        let dangling_link =
+            ConfigurableEP::new("p", "页").with_option(text.clone().linked_to("missing"));
+        assert!(dangling_link.validate().is_err());
+        let good = ConfigurableEP::new("p", "页")
+            .with_help_link("settings://proxy")
+            .with_options([checkbox, text, integer, choice]);
+        assert!(good.validate().is_ok());
+        assert_eq!(good.options.len(), 4);
+        assert_eq!(good.help_link.as_deref(), Some("settings://proxy"));
     }
 }

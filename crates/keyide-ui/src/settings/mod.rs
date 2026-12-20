@@ -6,6 +6,8 @@
 //! `OptionsEditorContext`/`OptionsEditorColleague`；不出现产品目录数据/页面名。
 
 pub mod entry_menu;
+pub mod options;
+pub mod providers;
 pub mod schema;
 pub mod ui;
 
@@ -22,7 +24,7 @@ use keyide_platform::ui::dialog::ValidationInfo;
 use keyide_platform::ui::settings::{
     APPLICATION_CONFIGURABLE_EP, ConfigurableEP, ConfigurableGroupDescriptor, ConfigurablePageKind,
     PROJECT_CONFIGURABLE_EP, SEARCHABLE_OPTION_CONTRIBUTOR_EP, SETTINGS_EDITOR_EP,
-    SETTINGS_GROUP_EP, SettingsEditorDescriptor,
+    SETTINGS_GROUP_EP, SettingsEditorDescriptor, SettingsOptionDescriptor,
 };
 
 /// 设置页节点种类（仅描述，不绑定产品页面实现）。
@@ -45,7 +47,10 @@ pub struct SettingsTreeNode {
     pub kind: SettingsNodeKind,
     pub scope: Option<SettingScope>,
     pub lazy: bool,
+    pub icon: Option<String>,
+    pub help_link: Option<String>,
     pub fields: Vec<SettingsField>,
+    pub options: Vec<SettingsOptionDescriptor>,
     pub children: Vec<SettingsTreeNode>,
 }
 
@@ -67,6 +72,9 @@ pub struct SettingsPageDescriptor {
     pub scope: SettingScope,
     pub lazy: bool,
     pub fields: Vec<SettingsField>,
+    pub options: Vec<SettingsOptionDescriptor>,
+    pub icon: Option<String>,
+    pub help_link: Option<String>,
     pub plugin: Option<String>,
     pub editor_id: Option<String>,
 }
@@ -78,6 +86,8 @@ pub struct SettingsSearchHit {
     pub title: String,
     pub description: String,
     pub path: String,
+    /// 命中选项 id（选项级搜索命中时给出）。
+    pub option_id: Option<String>,
 }
 
 /// 设置目录（由 EP/旧设置页/产品树构建；可搜索/查询）。
@@ -88,6 +98,7 @@ pub struct SettingsCatalog {
     parents: BTreeMap<String, String>,
     search_options: BTreeMap<String, Vec<String>>,
     editors: Vec<SettingsEditorDescriptor>,
+    icons: BTreeMap<String, Option<String>>,
 }
 
 impl SettingsCatalog {
@@ -115,7 +126,10 @@ impl SettingsCatalog {
                 kind: SettingsNodeKind::Group,
                 scope: None,
                 lazy: false,
+                icon: group.icon.clone(),
+                help_link: None,
                 fields: Vec::new(),
+                options: Vec::new(),
                 children: Vec::new(),
             });
         }
@@ -153,7 +167,10 @@ impl SettingsCatalog {
                 kind: SettingsNodeKind::Legacy,
                 scope: Some(page.scope),
                 lazy: page.lazy,
+                icon: None,
+                help_link: None,
                 fields: page.fields.clone(),
+                options: Vec::new(),
                 children: Vec::new(),
             };
             self.insert_page_node(
@@ -169,6 +186,7 @@ impl SettingsCatalog {
         if let Some(parent) = &group.parent_id {
             self.parents.insert(group.id.clone(), parent.clone());
         }
+        self.icons.insert(group.id.clone(), group.icon.clone());
         self.roots.push(SettingsTreeNode {
             id: group.id,
             title: group.title,
@@ -178,7 +196,10 @@ impl SettingsCatalog {
             kind: SettingsNodeKind::Group,
             scope: None,
             lazy: false,
+            icon: group.icon,
+            help_link: None,
             fields: Vec::new(),
+            options: Vec::new(),
             children: Vec::new(),
         });
         self.rebuild_paths_and_sort();
@@ -199,19 +220,22 @@ impl SettingsCatalog {
             kind: SettingsNodeKind::Legacy,
             scope: Some(page.scope),
             lazy: page.lazy,
+            icon: None,
+            help_link: None,
             fields: page.fields.clone(),
+            options: Vec::new(),
             children: Vec::new(),
         };
         self.insert_page_node(node, plugin, page.parent.as_deref());
         self.rebuild_paths_and_sort();
     }
 
-    fn add_ep_page(&mut self, ep: &ConfigurableEP, plugin: Option<String>) {
+    fn ep_to_node(ep: &ConfigurableEP) -> SettingsTreeNode {
         let kind = match ep.kind {
             ConfigurablePageKind::Schema => SettingsNodeKind::Schema,
             ConfigurablePageKind::Custom => SettingsNodeKind::Custom,
         };
-        let mut node = SettingsTreeNode {
+        SettingsTreeNode {
             id: ep.id.clone(),
             title: ep.display_name.clone(),
             description: ep.description.clone(),
@@ -220,26 +244,17 @@ impl SettingsCatalog {
             kind,
             scope: Some(ep.scope),
             lazy: ep.lazy,
+            icon: None,
+            help_link: ep.help_link.clone(),
             fields: ep.fields.clone(),
-            children: Vec::new(),
-        };
-        for child in &ep.children {
-            node.children.push(SettingsTreeNode {
-                id: child.id.clone(),
-                title: child.display_name.clone(),
-                description: child.description.clone(),
-                keywords: child.keywords.clone(),
-                path: String::new(),
-                kind: match child.kind {
-                    ConfigurablePageKind::Schema => SettingsNodeKind::Schema,
-                    ConfigurablePageKind::Custom => SettingsNodeKind::Custom,
-                },
-                scope: Some(child.scope),
-                lazy: child.lazy,
-                fields: child.fields.clone(),
-                children: Vec::new(),
-            });
+            options: ep.options.clone(),
+            children: ep.children.iter().map(Self::ep_to_node).collect(),
         }
+    }
+
+    fn add_ep_page(&mut self, ep: &ConfigurableEP, plugin: Option<String>) {
+        // 动态 EP 子页可多层嵌套；一次性递归转换后交给插入栈逐节点登记。
+        let node = Self::ep_to_node(ep);
         let parent = ep.parent_id.as_deref().or(ep.group_id.as_deref());
         self.insert_page_node(node, plugin, parent);
     }
@@ -272,6 +287,9 @@ impl SettingsCatalog {
                     scope: current.scope.unwrap_or(SettingScope::Application),
                     lazy: current.lazy,
                     fields: current.fields.clone(),
+                    options: current.options.clone(),
+                    icon: current.icon.clone(),
+                    help_link: current.help_link.clone(),
                     plugin: plugin.clone(),
                     editor_id,
                 },
@@ -308,7 +326,10 @@ impl SettingsCatalog {
                     kind: page.kind,
                     scope: Some(page.scope),
                     lazy: page.lazy,
+                    icon: page.icon.clone(),
+                    help_link: page.help_link.clone(),
                     fields: page.fields.clone(),
+                    options: page.options.clone(),
                     children: Vec::new(),
                 },
             );
@@ -360,6 +381,19 @@ impl SettingsCatalog {
             .filter_map(|id| finalize(id, &mut nodes, &children_map, ""))
             .collect();
         roots.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.id.cmp(&b.id)));
+        fn collect_paths(nodes: &[SettingsTreeNode], out: &mut BTreeMap<String, String>) {
+            for node in nodes {
+                out.insert(node.id.clone(), node.path.clone());
+                collect_paths(&node.children, out);
+            }
+        }
+        let mut paths = BTreeMap::new();
+        collect_paths(&roots, &mut paths);
+        for (id, path) in paths {
+            if let Some(page) = self.pages.get_mut(&id) {
+                page.path = path;
+            }
+        }
         self.roots = roots;
     }
 
@@ -383,6 +417,30 @@ impl SettingsCatalog {
         self.editors
             .iter()
             .find(|editor| editor.configurable_id == page_id)
+    }
+
+    /// 页面的选项级描述（来自 `ConfigurableEP.options`）。
+    pub fn options_for(&self, page_id: &str) -> &[SettingsOptionDescriptor] {
+        self.pages
+            .get(page_id)
+            .map(|page| page.options.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// 节点/分组图标标识（`ConfigurableGroupDescriptor.icon`）。
+    pub fn icon_for(&self, id: &str) -> Option<&str> {
+        self.find(id)
+            .and_then(|node| node.icon.as_deref())
+            .or_else(|| self.icons.get(id).and_then(|icon| icon.as_deref()))
+    }
+
+    /// 作用域标记（设置树行右图标语义：应用级/工程级）。
+    pub fn scope_badge(scope: SettingScope) -> &'static str {
+        match scope {
+            SettingScope::Application => "application",
+            SettingScope::Project => "project",
+            SettingScope::Workspace => "workspace",
+        }
     }
 
     pub fn find(&self, id: &str) -> Option<&SettingsTreeNode> {
@@ -449,13 +507,29 @@ impl SettingsCatalog {
             .values()
             .filter_map(|page| {
                 let path = self.path_of(&page.id).unwrap_or_else(|| page.title.clone());
+                let mut option_hit = None;
+                let mut option_text = String::new();
+                for option in &page.options {
+                    let text = option.search_text();
+                    if option_hit.is_none()
+                        && !tokens.is_empty()
+                        && tokens
+                            .iter()
+                            .all(|token| text.to_lowercase().contains(token))
+                    {
+                        option_hit = Some(option.id.clone());
+                    }
+                    option_text.push(' ');
+                    option_text.push_str(&text);
+                }
                 let mut haystack = format!(
-                    "{} {} {} {} {}",
+                    "{} {} {} {} {}{}",
                     page.id,
                     page.title,
                     page.description,
                     page.keywords.join(" "),
-                    path
+                    path,
+                    option_text
                 );
                 if let Some(options) = self.search_options.get(&page.id) {
                     haystack.push(' ');
@@ -468,6 +542,7 @@ impl SettingsCatalog {
                         title: page.title.clone(),
                         description: page.description.clone(),
                         path,
+                        option_id: option_hit,
                     })
                 } else {
                     None
@@ -1370,5 +1445,110 @@ mod tests {
         assert!(registry.is_empty());
         let _ = gpui_kit::div();
         let _: Option<AnyElement> = None;
+    }
+
+    struct OptionTreePlugin;
+    impl Plugin for OptionTreePlugin {
+        fn descriptor(&self) -> PluginDescriptor {
+            PluginDescriptor::new("option-tree-plugin", "Option Tree Plugin", "1.0")
+        }
+        fn contribute(&self, host: &mut PluginHost<'_>) {
+            use keyide_platform::ui::settings::{
+                SettingsOptionControl, SettingsOptionDescriptor, SettingsOptionValue,
+            };
+            contribute_settings_group(
+                host,
+                ConfigurableGroupDescriptor::new("group.tree", "树分组")
+                    .with_icon("settings.general"),
+            );
+            contribute_application_configurable(
+                host,
+                ConfigurableEP::new("tree.page", "树设置页")
+                    .with_group("group.tree")
+                    .with_help_link("settings://tree")
+                    .with_keywords(["tree-root"])
+                    .with_option(
+                        SettingsOptionDescriptor::new(
+                            "proxy",
+                            "代理开关",
+                            SettingsOptionControl::CheckBox,
+                            SettingsOptionValue::Bool(false),
+                        )
+                        .with_keywords(["network"]),
+                    )
+                    .with_option(
+                        SettingsOptionDescriptor::new(
+                            "proxy.host",
+                            "代理主机",
+                            SettingsOptionControl::Text,
+                            SettingsOptionValue::Text(String::new()),
+                        )
+                        .with_description("上游代理地址")
+                        .with_keywords(["upstream", "endpoint"])
+                        .linked_to("proxy"),
+                    )
+                    .with_child(
+                        ConfigurableEP::new("tree.page.editor", "编辑器子页")
+                            .with_option(SettingsOptionDescriptor::new(
+                                "soft_wrap",
+                                "自动换行",
+                                SettingsOptionControl::CheckBox,
+                                SettingsOptionValue::Bool(true),
+                            ))
+                            .with_child(
+                                ConfigurableEP::new("tree.page.editor.advanced", "高级子页")
+                                    .with_help_link("settings://tree/editor/advanced"),
+                            ),
+                    ),
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_option_level_search_dynamic_nested_subpages_icons_and_help_links() {
+        let app = Application::new(
+            std::env::temp_dir().join(format!("keyide-ui-settings-tree-{}", std::process::id())),
+        );
+        declare_extensions(&app).expect("声明设置 EP");
+        let report = app.load_plugins(&[&OptionTreePlugin]);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        let catalog = SettingsCatalog::from_application(&app);
+        // 动态 EP 子页多层递归投影
+        assert!(catalog.page("tree.page").is_some());
+        assert!(catalog.page("tree.page.editor").is_some());
+        let advanced = catalog.page("tree.page.editor.advanced").expect("三级子页");
+        assert_eq!(advanced.path, "树分组 / 树设置页 / 编辑器子页 / 高级子页");
+        assert_eq!(
+            advanced.help_link.as_deref(),
+            Some("settings://tree/editor/advanced")
+        );
+        assert_eq!(
+            catalog.page("tree.page").unwrap().help_link.as_deref(),
+            Some("settings://tree")
+        );
+        // 分组图标与范围标记
+        assert_eq!(catalog.icon_for("group.tree"), Some("settings.general"));
+        assert_eq!(catalog.icon_for("tree.page"), None);
+        assert_eq!(
+            SettingsCatalog::scope_badge(SettingScope::Project),
+            "project"
+        );
+        assert_eq!(
+            SettingsCatalog::scope_badge(SettingScope::Application),
+            "application"
+        );
+        // 选项级搜索命中并返回 option_id
+        assert_eq!(catalog.options_for("tree.page").len(), 2);
+        let hits = catalog.search("upstream endpoint", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].page_id, "tree.page");
+        assert_eq!(hits[0].option_id.as_deref(), Some("proxy.host"));
+        let page_hits = catalog.search("tree-root", 10);
+        assert_eq!(page_hits.len(), 1);
+        assert_eq!(page_hits[0].option_id, None);
+        let child_hits = catalog.search("自动换行", 10);
+        assert_eq!(child_hits.len(), 1);
+        assert_eq!(child_hits[0].page_id, "tree.page.editor");
+        assert_eq!(child_hits[0].option_id.as_deref(), Some("soft_wrap"));
     }
 }
