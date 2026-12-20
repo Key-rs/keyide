@@ -336,3 +336,109 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
+
+#[gpui_kit::test]
+fn all_placeholder_leaf_pages_render_framework_with_title_empty_state_and_disabled_controls(
+    cx: &mut TestAppContext,
+) {
+    use keyide_ui::settings::ui::SettingsView;
+    use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
+
+    let (root, config) = temp_base("placeholders");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+    });
+    cx.run_until_parked();
+    let (view, cx) = cx.add_window_view(SettingsView::new);
+    let tree = view.read_with(cx, |view, _| view.tree().to_vec());
+    let mut leaves: Vec<(String, String)> = Vec::new();
+    fn collect(nodes: &[TreeNode], out: &mut Vec<(String, String)>) {
+        for node in nodes {
+            if node.has_children() {
+                collect(&node.children, out);
+            } else if node.kind == NodeKind::Placeholder {
+                assert!(!node.title.trim().is_empty(), "{} 缺少标题", node.id);
+                assert!(!node.description.trim().is_empty(), "{} 缺少说明", node.id);
+                assert!(!node.keywords.is_empty(), "{} 缺少关键词", node.id);
+                out.push((node.id.clone(), node.title.clone()));
+            }
+        }
+    }
+    collect(&tree, &mut leaves);
+    assert!(
+        leaves.len() >= 150,
+        "IDEA 目录占位叶页数量应保持（实际 {}）",
+        leaves.len()
+    );
+    // 每个占位叶页按标题与 id 关键词可检索。
+    for (id, title) in &leaves {
+        let hits = keyide_ui::settings::ui::search_tree(&tree, title, 512);
+        assert!(
+            hits.iter().any(|hit| &hit.page_id == id),
+            "搜索标题未命中 {id}"
+        );
+        let id_tail = id.rsplit('.').next().unwrap_or(id);
+        let hits = keyide_ui::settings::ui::search_tree(&tree, id_tail, 512);
+        assert!(
+            hits.iter().any(|hit| &hit.page_id == id),
+            "搜索关键词 {id_tail} 未命中 {id}"
+        );
+    }
+    // 逐页渲染全部占位叶页：分类路径/标题/说明/空态卡片/禁用操作按钮。
+    let mut rendered = 0usize;
+    for (id, title) in &leaves {
+        view.update(cx, |view, cx| {
+            view.select_page(id, false, cx);
+        });
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let page_id = format!("settings-placeholder-{id}");
+            assert!(
+                window
+                    .try_find(gpui_kit::SharedString::from(page_id))
+                    .is_some(),
+                "占位页 {id} 未渲染"
+            );
+            assert_eq!(
+                window.find("settings-placeholder-title").label(),
+                Some(title.as_str())
+            );
+            assert!(
+                window
+                    .find("settings-placeholder-path")
+                    .label()
+                    .is_some_and(|path| path.contains(title.as_str())),
+                "{id} 缺少分类路径"
+            );
+            assert!(
+                window
+                    .find("settings-placeholder-description")
+                    .label()
+                    .is_some_and(|description| !description.is_empty())
+            );
+            assert!(window.try_find("settings-placeholder-card").is_some());
+            for action in [
+                "settings-placeholder-action-add",
+                "settings-placeholder-action-edit",
+                "settings-placeholder-action-remove",
+            ] {
+                let snapshot = window.find(action);
+                assert_eq!(snapshot.disabled(), Some(true), "{id} {action} 应为禁用态");
+                let bounds = snapshot.bounds();
+                assert!(
+                    f32::from(bounds.size.width) > 0.0 && f32::from(bounds.size.height) > 0.0,
+                    "{id} {action} 应有几何尺寸"
+                );
+                assert!(
+                    snapshot
+                        .label()
+                        .is_some_and(|label| label.contains("尚未实现")),
+                    "{id} {action} 应给出禁用原因"
+                );
+            }
+        });
+        rendered += 1;
+    }
+    assert_eq!(rendered, leaves.len());
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}

@@ -45,12 +45,25 @@ impl TreeNode {
     }
 
     pub fn leaf(id: &str, title: &str) -> Self {
-        Self::leaf_with(
+        let mut node = Self::leaf_with(
             id,
             title,
             &format!("配置“{title}”相关选项。"),
             NodeKind::Placeholder,
-        )
+        );
+        // 占位叶页也带可搜索关键词：id 各段（如 build.custom-compiler → build/custom/compiler）
+        // + 标题，保证设置搜索能按页面标识段命中。
+        let mut keywords = Vec::new();
+        for part in id.split(['.', '-', '_']).filter(|part| !part.is_empty()) {
+            if !keywords.iter().any(|keyword| keyword == part) {
+                keywords.push(part.to_string());
+            }
+        }
+        if !keywords.iter().any(|keyword| keyword == title) {
+            keywords.push(title.to_string());
+        }
+        node.keywords = keywords;
+        node
     }
 
     pub fn leaf_with(id: &str, title: &str, description: &str, kind: NodeKind) -> Self {
