@@ -94,6 +94,75 @@ mod ui_adapter_tests {
     }
 
     #[gpui_kit::test]
+    fn dark_and_light_themes_cover_island_tokens_fonts_and_icon_theme(cx: &mut TestAppContext) {
+        use gpui_kit::px;
+
+        cx.update(crate::app::init);
+        let dark = cx.read(|cx| {
+            assert_eq!(keyide_ui::design::current_ui_font(cx), "Microsoft YaHei UI");
+            assert_eq!(keyide_ui::design::current_mono_font(cx), "JetBrains Mono");
+            let theme = keyide_ui::design::current_ide_theme(cx).expect("暗色主题");
+            // 字体/字号/行高与 Islands 几何令牌固定：UI 13、标题栏 40、面板头 41、标签 chip 28、行距 22。
+            assert_eq!(theme.active.title_bar.font_size, px(13.));
+            assert_eq!(theme.active.chrome.title_bar_height, px(40.));
+            assert_eq!(theme.active.header.height, px(41.));
+            assert_eq!(theme.active.editor.chip_height, px(28.));
+            assert_eq!(theme.active.editor.line_pitch, px(22.));
+            (
+                theme.active.title_bar.background,
+                theme.active.chrome.status_bar_background,
+                theme.active.stripe.background,
+                theme.active.settings.menu_bg,
+                theme.active.header.background,
+                theme.active.editor.chip_bg_active,
+                theme.active.editor.chip_foreground,
+            )
+        });
+        let dark_icon = cx.read(|cx| crate::theme::icons::icon(cx, "settings"));
+        cx.update(|cx| {
+            crate::theme::icons::set_selection(Some("light"), cx).expect("切换浅色图标主题");
+        });
+        let light_icon = cx.read(|cx| crate::theme::icons::icon(cx, "settings"));
+        cx.update(|cx| {
+            crate::theme::icons::set_selection(None, cx).expect("图标主题恢复跟随");
+            crate::theme::activate_theme("IDEA Islands Light", cx).expect("切换到亮色主题");
+        });
+        let light = cx.read(|cx| {
+            let theme = keyide_ui::design::current_ide_theme(cx).expect("亮色主题");
+            assert_eq!(theme.active.title_bar.font_size, px(13.));
+            assert_eq!(theme.active.chrome.title_bar_height, px(40.));
+            assert_eq!(theme.active.header.height, px(41.));
+            assert_eq!(theme.active.editor.chip_height, px(28.));
+            assert_eq!(theme.active.editor.line_pitch, px(22.));
+            (
+                theme.active.title_bar.background,
+                theme.active.chrome.status_bar_background,
+                theme.active.stripe.background,
+                theme.active.settings.menu_bg,
+                theme.active.header.background,
+                theme.active.editor.chip_bg_active,
+                theme.active.editor.chip_foreground,
+            )
+        });
+        assert_ne!(dark.0, light.0, "标题栏背景随明暗主题变化");
+        assert_ne!(dark.1, light.1, "状态栏底色随明暗主题变化");
+        assert_ne!(dark.2, light.2, "竖条底色随明暗主题变化");
+        assert_ne!(dark.3, light.3, "设置菜单底色随明暗主题变化");
+        assert_ne!(dark.4, light.4, "面板头底色随明暗主题变化");
+        assert_ne!(dark.5, light.5, "编辑器标签底色随明暗主题变化");
+        assert_ne!(dark.6, light.6, "编辑器标签前景随明暗主题变化");
+        assert_ne!(
+            dark_icon.as_ref(),
+            light_icon.as_ref(),
+            "暗/亮图标主题提供不同的产品图标资产"
+        );
+
+        cx.update(|cx| {
+            crate::theme::activate_theme("IDEA Islands Dark", cx).expect("切回暗色主题");
+        });
+    }
+
+    #[gpui_kit::test]
     fn product_theme_metadata_is_contributed_to_extension_point(cx: &mut TestAppContext) {
         cx.update(crate::app::init);
         cx.read(|cx| {
