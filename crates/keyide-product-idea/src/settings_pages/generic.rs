@@ -313,6 +313,7 @@ impl GenericPagesDraft {
                     walk(&node.children, &node.title, &root, out);
                 } else if node.kind == keyide_ui::settings::ui::tree::NodeKind::Placeholder
                     && node.id != "accessibility"
+                    && node.id != "menus-toolbars"
                 {
                     out.push((
                         node.id.clone(),

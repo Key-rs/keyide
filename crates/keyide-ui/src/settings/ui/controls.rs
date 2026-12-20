@@ -293,6 +293,33 @@ pub fn section_header(title: impl Into<SharedString>, s: &Settings) -> AnyElemen
         .into_any_element()
 }
 
+/// 28px 搜索输入框（左侧 16px 放大镜、`input_border` 描边、4px 圆角、宽 294px）。
+pub fn search_input(
+    id: impl Into<SharedString>,
+    input: &gpui_kit::Entity<gpui_kit::component::input::InputState>,
+    aria_label: &str,
+    s: &Settings,
+) -> AnyElement {
+    let input_element = gpui_kit::component::input::Input::new(input)
+        .aria_label(aria_label.to_string())
+        .cleanable(false)
+        .focus_bordered(false)
+        .w_full()
+        .bg(s.input_bg)
+        .border_color(s.input_border)
+        .text_color(s.text)
+        .text_size(px(13.))
+        .rounded(px(4.))
+        .prefix(Icon::new(IconName::Search).size(px(16.)).text_color(s.icon));
+    div()
+        .id(id.into())
+        .test_support()
+        .w(px(294.))
+        .h(px(28.))
+        .child(gpui_kit::Styled::h(input_element, px(28.)))
+        .into_any_element()
+}
+
 /// 28px 可编辑下拉框的只读外观（左侧文本宽 57px + 1px 分隔 + 右侧箭头），用于缩放/字号等。
 pub fn split_combo_box(
     id: impl Into<SharedString>,

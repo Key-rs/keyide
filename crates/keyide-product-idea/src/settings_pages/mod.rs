@@ -10,6 +10,7 @@ mod forms;
 mod generic;
 mod keymap;
 mod language_servers;
+mod menus_toolbars;
 mod operations_page;
 mod plugin_page;
 mod plugins_page;
@@ -64,6 +65,8 @@ pub struct IdeaSettingsPages {
     leaf_pages: GenericPagesDraft,
     appearance_ui: appearance::AppearanceUiState,
     accessibility_ui: accessibility::AccessibilityUiState,
+    menus_ui: menus_toolbars::MenusToolbarsUiState,
+    menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -108,6 +111,12 @@ impl IdeaSettingsPages {
         );
         let accessibility_ui =
             IdeaSettingsPages::accessibility_init(init.application.as_ref(), settings.as_ref());
+        let menus_ui = IdeaSettingsPages::menus_toolbars_init(
+            window,
+            cx,
+            init.application.as_ref(),
+            settings.as_ref(),
+        );
         let subscriptions = vec![keymap::watch_input(&keymap.input, cx)];
         Self {
             application: init.application.clone(),
@@ -123,6 +132,8 @@ impl IdeaSettingsPages {
             leaf_pages,
             appearance_ui,
             accessibility_ui,
+            menus_ui,
+            menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -226,6 +237,8 @@ impl IdeaSettingsPages {
         if let Some(input) = self.appearance_ui.background_input_for_settings() {
             inputs.push(input);
         }
+        inputs.push(self.menus_ui.search.clone());
+        inputs.push(self.menus_ui.edit_input.clone());
         inputs
     }
 
@@ -238,6 +251,7 @@ impl IdeaSettingsPages {
             || self.leaf_pages.is_dirty(cx)
             || self.appearance_ui.is_dirty()
             || self.accessibility_ui.is_dirty()
+            || self.menus_ui.is_dirty()
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -248,6 +262,7 @@ impl IdeaSettingsPages {
             "language.servers" => self.language_servers.is_dirty(cx),
             "look-feel" => self.appearance_ui.is_dirty(),
             "accessibility" => self.accessibility_ui.is_dirty(),
+            "menus-toolbars" => self.menus_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -291,6 +306,7 @@ impl IdeaSettingsPages {
         let leaf_updates = self.leaf_pages.build_updates(cx)?;
         let appearance_updates = self.appearance_ui.build_updates();
         let accessibility_updates = self.accessibility_ui.build_updates();
+        let menus_updates = self.menus_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
             let config = self
                 .run
@@ -350,6 +366,7 @@ impl IdeaSettingsPages {
             || !leaf_updates.is_empty()
             || !appearance_updates.is_empty()
             || !accessibility_updates.is_empty()
+            || !menus_updates.is_empty()
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -388,6 +405,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &accessibility_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &menus_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 Ok(())
@@ -470,6 +490,7 @@ impl IdeaSettingsPages {
         }
         self.appearance_ui.mark_saved();
         self.accessibility_ui.mark_saved();
+        self.menus_ui.mark_saved();
         Ok(())
     }
 
@@ -483,6 +504,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "accessibility" {
             self.accessibility_discard(cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "menus-toolbars" {
+            self.menus_discard(window, cx);
             cx.notify();
             return;
         }
@@ -627,6 +653,9 @@ impl IdeaSettingsPages {
             NodeKind::Plugin => Some(self.plugin_page(style, node, cx)),
             NodeKind::Placeholder if page_id == "accessibility" => {
                 Some(self.accessibility_page(style, cx))
+            }
+            NodeKind::Placeholder if page_id == "menus-toolbars" => {
+                Some(self.menus_toolbars_page(style, cx))
             }
             NodeKind::Placeholder => self.generic_page(page_id, node, style, cx),
             NodeKind::Group => None,
