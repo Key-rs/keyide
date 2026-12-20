@@ -339,3 +339,12 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 测试：`accessibility_page_controls_defaults_linkage_apply_persist_and_reset`（28 控件存在/默认值/联动/链接说明/缩放重置/三态组/预览/Apply 落盘/放弃恢复/重开读回）、`accessibility_page_matches_measured_layout_geometry`（页宽 582 与 11 个控件相对坐标）；`every_leaf_page_renders_real_generic_controls_without_placeholder` 改为 115 通用页/351 选项 + 可访问性专用页断言。
 - 运行时未接线：缩放 UI、对比度滚动条、色觉校准配色、屏幕阅读器支持/播报、公告模式与各声音信号触发目前仅持久化真实控件值；声音预览按钮在 Windows 上调用 `MessageBeep` 播放系统提示音。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1094 passed / 5 ignored / 0 failed**（根 352）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 16. 设置页逐页像素对齐 #3：`menus-toolbars` 菜单与工具栏（2026-12-21，提交 `b58f536`）
+
+- 参考：`.scratch/idea-ref/settings/menus-toolbars.png`（首屏）、`menus-toolbars-bottom.png`（滚动到底部）。keyide 实拍/证据：`.scratch/ui-parity-rework/settings/menus-toolbars/{after,compare}.png`、`diff.json`（自动 diff：content 26778/339160=7.90%，sidebar 10.64%，header 12.35%，footer 2.63%）。
+- 源码规格：`CustomizationConfigurable` / `CustomizableActionsPanel`（`_ref`），fixture `.scratch/settings-spec/menus-toolbars.json`。
+- 几何对照：Add 按钮 (275,88) 72×28（边框 #40434A 圆角 4）；编辑/上移/下移/删除/还原图标按钮中心 x369/399/429/482/515，分隔线 x447；搜索框 (571,88) 294×28；列表盒 (272,124) 596×501 边框 #26282C；23 个根组行高 24（首行选中盒 (285,129) 570×24 #33353B 圆角 4），文本 x307/308、chevron x292..295；内部滑块 x858..864 y128..546（长 419，#80808059 叠底 #3D3E3F，与参考 y128..547 长 420 差 1px）。
+- 行为：23 个菜单/工具栏根组与可展开子项；Add 对话框 9 个真实动作；自定义项编辑/上移/下移/删除；内置组隐藏与还原选定组/恢复所有默认设置；搜索实时过滤；`idea.settings.menus-toolbars.{hidden_groups,custom_entries}` 草稿 Apply/Reset/重开读回。测试：`menus_toolbars_page_tree_customize_apply_persist_and_restore`、`menus_toolbars_page_matches_measured_layout_geometry`。
+- 运行时未接线：自定义条目/隐藏组尚未驱动主窗菜单与竖条；通用页计数更新为 114 页/347 选项；全量 **1096 passed / 5 ignored / 0 failed**（根 354）。
+- 新流程：已按用户要求建立源码规格 fixture 批量抽取脚本 `.scratch/ui-parity-rework/_tools/build_settings_specs.py` → `.scratch/settings-spec/<page-id>.json`（109 非 Java 页：103 有选项，91 使用现有 spec.rs 作为显式 fallback，12 由源码直接抽取选项，48 页映射到 IDEA 源码类），自动截图 diff 脚本 `.scratch/ui-parity-rework/_tools/settings_page_diff.py` 输出 `diff.json`/`compare.png`。
