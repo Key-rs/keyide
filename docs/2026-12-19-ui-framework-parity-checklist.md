@@ -212,6 +212,11 @@
 | IDEA-SHELL-05 竖条溢出更多菜单/禁用态 | 完成 | `8618172`；证据 `.scratch/ui-parity/IDEA-SHELL-05/evidence.md` |
 | IDEA-SHELL-06/07 工具窗外框与标题/标签/隐藏/更多 | 完成 | `40fddad`；证据 `.scratch/ui-parity/IDEA-SHELL-06/evidence.md`、`.scratch/ui-parity/IDEA-SHELL-07/evidence.md` |
 | 设置目录分组 33 节点 + 171 占位叶页统一框架 | 完成 | `191e73a`；证据 `.scratch/ui-parity/IDEA-SET-placeholders/evidence.md` |
+| IDEA-THM-01/02/03/05 明暗主题令牌/字体/图标主题 | 完成 | `232b8e5`；证据 `.scratch/ui-parity/IDEA-THM-01-05/evidence.md` |
+| 设置已接通页 10 项 + BHV-01..09（含离开未保存页确认/草稿恢复） | 完成 | `20d0e5d`；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md` |
+| IDEA-SHELL-11..15 对话框/通知/右键菜单/命令面板/设置窗口外观 | 完成（测试核对，截图未采集） | 证据 `.scratch/ui-parity/IDEA-SHELL-11-15-INT/evidence.md` |
+| IDEA-INT-01..06 P1 基础交互（标题栏/竖条/编辑器标签/设置/通知状态栏/布局持久化） | 完成（测试核对） | 证据 `.scratch/ui-parity/IDEA-SHELL-11-15-INT/evidence.md` |
+| IDEA-SHELL-08 编辑器区外框 | 进行中 | 已覆盖标签条/激活非激活/脏点/关闭/行距/空态提示/断点 gutter/重命名与参数弹层；待可见固定/预览/溢出菜单/通知横幅 |
 | IDEA-SHELL-09 状态栏编辑器信息/构建态/实时刷新/悬停点击 | 完成 | `df5c404`、`375d9e7`；证据 `.scratch/ui-parity/IDEA-SHELL-09/evidence.md` |
 | IDEA-SHELL-10 窗口控制按钮标签/还原态 | 完成 | `99a7cc0`；证据 `.scratch/ui-parity/IDEA-SHELL-10/evidence.md` |
 | UI-PLUGIN-01 | 产品插件 crate：`keyide-plugin-platform`（11 个内置工具窗描述符/GDB 适配器/命令测试 runner）、`keyide-plugin-git`（Git VCS/差异内容来源/diff 描述符/Commit·Diff 面板）、`keyide-plugin-cmake`（CMake 外部系统导入/targets 描述符/Targets 面板）、`keyide-plugin-terminal`（terminal 描述符，终端面板 UI 属通用）、`keyide-plugin-vcs-github`（pull-requests 占位描述符/占位面板） | 插件只依赖 `keyide-ui`/`keyide-platform`（不直接依赖 gpui-kit/gpui，视图/接口由 keyide-ui 暴露）；产品包只通过 `PLUGIN_IDS` 决定加载哪些插件；插件内部实现与 UI 面板随阶段 3 迁移 | 迁移中（UIF-7 阶段 2/3b/3i-3m：5 个插件 crate 逻辑/描述符/本地图标资产已迁；终端面板→keyide-ui；Diff/Commit→git；Targets→cmake；PR 占位→vcs-github；插件面板工厂注册表已接入） | UIF-7 | 插件独立测试/边界测试/根包插件注册与 VCS/CMake 集成测试保持 |
