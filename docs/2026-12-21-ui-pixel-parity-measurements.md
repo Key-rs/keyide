@@ -375,3 +375,32 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `trusted-locations` | 6.02% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `path-variables` | 6.28% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `presentation-assistant` | 8.25% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+
+## 18. 设置页逐页像素对齐 #4：`system-settings.updates` 更新（2026-12-21，提交 `39088a3`）
+
+### 18.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/system-settings.updates.png`（884×692，Islands Dark，English UI，侧栏分隔线 x255）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/system-settings.updates/{after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-cfg` + 临时工程，884×692，zh-CN）。
+- 源码真值：`_ref/intellij-community/.../UpdateSettingsConfigurable.kt`（版本行/复选行 DSL 顺序与缩进/按钮/分隔组/推荐行/Toolbox 图标 40×40 与 12px 上间距/左间距 10）、`UpdateOptions.kt`（`isCheckNeeded`/`isPluginsCheckNeeded` 默认 true）、`IdeBundle/JavaBundle` 中文键、`UpdateSettingsUIProvider` 扩展的 JDK 两项；`toolbox.svg` 逐字节取自本机 IDEA OSS `lib/intellij.platform.icons.jar!/nodes/toolbox.svg`（Apache-2.0，已登记 THIRD_PARTY_NOTICES）。
+
+### 18.2 逐项坐标（IDEA 参考 vs keyide 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide `39088a3` 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面宽度/原点 | 内容区 x272..867（宽 596），纵向滚动条 x875..881 | 页宽 596，原点 (272,85)，滚动条 x875..881 | 0 |
+| 当前版本行 | 文本 y88..99 x272..706；主文 13px + 构建号 12px #73767C 同行 | 文本 y87..100（13px 中文墨迹），主文 + `Community 快照 · 2026-12-21` #73767C 同行 | 行位 0；墨迹/动态版本文案差 |
+| 检查 IDE 更新 | 复选框 (272,122) 16×16 #3574F0；标签 x296..426；右侧 EAP 锁定提示 x444 起 #73767C | 复选框 (272,122) 16×16；标签 x296..376；提示 x393 起 #73767C（`EAP 版本只能通过 EAP 通道更新`）；标签与提示间距同为 17px | 盒 0；提示列左移来自中文标签较窄 |
+| 检查插件更新 / 自动更新插件 | 复用 (272,151)、(296,180)；说明 x320，英文两行 y206..216 / y221..231 | (272,151)、(296,180)；说明 x320 中文 1 行 y206..217，固定两行槽位 39px 保持后续行位 | 控件 0；说明行数为 CJK 差异 |
+| 检查更新按钮 + 上次检查 | 按钮 (272,255) 147×28 边 #40434A 圆角 4；文字居中；上次检查 x436 起 #73767C（`Last checked: …`） | 同坐标同尺寸同色；`检查更新(&C)…`；`上次检查: 从不` x436 起；点击调 `UpdaterService::check_now` 并刷新为“刚刚”+ 真实结果提示 | 0 |
+| 显示新功能 / 检查 JDK 更新 | 复选框 (272,303)、(272,332) 16×16 | 同坐标同尺寸；默认均勾选 | 0 |
+| 更新后自动删除旧 JDK | 子项缩进：复选框 (296,361) 16×16（未选 #2B2D30/边 #5A5D63），标签 x320 | 同坐标同尺寸同色；默认未勾选，点击可切换并持久化 | 0 |
+| 分隔线 | y404，x272..867，1px #33353B | 几何断言相对页面 (0,319,596,1)，绝对 y404 #33353B | 0 |
+| Toolbox 推荐 | 40×40 图标元素 (272,417)（彩色内容 x277..306 y420..453）+ 文字列 x322：标题 y420..432（白色半粗体 + 蓝色 Toolbox App #71A1FE + ↗）、说明两行 y440..452 / y457..469（行高 17，标题后 3px） | 图标元素 (272,417) 40×40（彩色 SVG 渐变/明暗与参考一致，内容 x277..306 y420..453）+ 标题 y420..433 + 说明 y440..451 / y457..468；链接点击显示真实 Toolbox App 地址 | 盒 0；CJK 字形墨迹 1px/宽度差 |
+| 颜色令牌 | 内容底 #191A1C；选中复选 #3574F0；未选盒 #2B2D30/边 #5A5D63；按钮边 #40434A；分隔线 #33353B；次要文字 #73767C；链接 #71A1FE | 全部复用主题令牌并实拍逐值一致；toolbox.svg 彩色图不经单色 Icon 染色（用 `img(ImageFormat::Svg)` 保留渐变） | 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | after vs ref：24723/339160 = 7.29%（sidebar 18.16%、header 13.86%、footer 2.63%）；remaining 全为英文参考 vs 中文文案字形/宽度与版本/日期/上次检查动态文本，控件/分隔线/图标像素位置 0 偏移 | 记录 |
+
+### 18.3 选项/行为/测试
+- 真实控件与 6 个 `idea.settings.system-settings.updates.*` raw key（App 作用域）：check_ide_updates=true、check_plugin_updates=true、plugins_auto_update=true、show_whats_new=true、check_jdk_updates=true、remove_outdated_jdks=false；16px 复选框 + 28px 描边按钮 + 彩色 Toolbox SVG + 分隔线。
+- 行为：勾选切换实时脏标记；检查更新按钮调用真实 `UpdaterService::check_now()` 并刷新上次检查文案与消息；推荐链接显示真实 URL；Apply 事务写回 6 个键并清脏；放弃恢复已保存值；重开窗口读回持久化值；频道采用 EAP 锁定提示（参考实拍无频道下拉）。
+- 测试：`updates_page_controls_defaults_apply_persist_and_reset`（14 控件/默认值/开关/检查更新/链接/Apply 落盘/放弃/重开）、`updates_page_matches_measured_layout_geometry`（页宽 596 与 9 处相对坐标：6 复选行、按钮、分隔线、推荐图标）；移除旧的通用 fixture 测试，通用页更新为 113 页/339 选项 + 3 个专用占位页（可访问性/菜单与工具栏/更新）。
+- 未接线：频道选择（EAP 锁定态）、忽略更新管理（`ignoredBuildNumbers`）、JDK 自动清理执行仅持久化/提示，未驱动真实更新网络策略与 JDK 清理。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1196 passed / 5 ignored / 0 failed**（根 454）；可见占位扫描 `TOTAL 5`（可见 0）。

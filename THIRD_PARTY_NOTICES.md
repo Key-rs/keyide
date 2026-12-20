@@ -194,6 +194,12 @@ geometry/pixel tests remain the visual acceptance evidence.
   `crates/keyide-ui/src/actions/expanded_menu.rs` 递归多级子菜单/翻转/滚动裁切按
   IDEA `ActionMenu.kt`、`ExpandableMenu.kt` 语义重写为 Rust + gpui-kit，未复制 JVM 源码。
 
+- 设置页「更新」专用页（`crates/keyide-product-idea/src/settings_pages/updates_page.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `UpdateSettingsConfigurable.kt`、`UpdateOptions.kt` 与
+  `UpdateSettingsUIProvider` 扩展；`crates/keyide-product-idea/assets/icons/toolbox.svg` 由本机
+  IntelliJ IDEA Community (OSS) 安装包 `lib/intellij.platform.icons.jar!/nodes/toolbox.svg`
+  逐字节抽取（Apache-2.0，JetBrains），用于设置页推荐区 40×40 彩色图标。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（`docs/2026-12-21-ui-framework-hardening-plan.md`）参考 IntelliJ Community
