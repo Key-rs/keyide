@@ -199,7 +199,17 @@
 | --- | --- | --- | --- | --- | --- |
 | UI-PROD-01 | 新建 `crates/keyide-product-idea`：品牌/主题值/图标包/自定义主题与渐变/语言包/onboarding/剩余专属窗口/插件清单（设置目录/专属页/schema、菜单动作、快捷键、入口、默认布局、通用面板已按用户确认归通用内容） | 产品包正式依赖只允许 `keyide-ui`/`keyide-platform`（不直接依赖 `gpui-kit`/`gpui`，视图/接口由 `keyide-ui` 暴露）；框架无 IDEA 名称/资产；IDEA 默认外观不回退 | 迁移中（UIF-7 阶段 1-3w：产品包骨架/品牌/logo/主题 JSON/欢迎屏/通知分组/内置 i18n 语言包/122 个图标资产/渐变主题算法/插件 ID 清单/语言包默认描述/图标主题与图标表/主题 schema·解析·loader·当前态与外观适配/设置分类目录数据/产品约定已迁；剩余专属窗口待迁） | UIF-7 | 依赖边界/外观回归/产品集成测试 |
 | UI-PROD-02 | `minimal` 第二产品复用同一 UI 框架（当前在根包 `src/product.rs` + `src/plugins/minimal.rs`） | 独立配置/面板/主题；核心框架不回退；IDEA 资产不泄漏 | 迁移中（UIF-7 阶段 1-3a：`keyide-product-minimal` 独立品牌/logo/工作台配置/欢迎屏/通知分组数据与 `MinimalPlugin` 已迁入，不依赖 IDEA 包；3x 新增 minimal 独立性边界门禁；minimal 面板 UI/主题代码仍待迁） | UIF-3..UIF-7 | minimal 集成测试/外观基线/边界门禁 |
-| UI-PROD-03 | 根包 `src/` 最终只留 `main.rs` + app bootstrap + 产品选择/组合根 | 根包不含通用 UI 实现（按过渡白名单收敛） | 迁移中（3x 新增 `root_crate_source_stays_within_transitional_whitelist` 白名单 + 已迁模块薄出口门禁；3h-3v 已迁终端/Diff/Commit/Targets/PR/控制台/通知/问题/结构/调试/占位面板、设置入口/目录/schema、默认布局计算等） | UIF-7 | 根包源码边界测试 |
+| UI-PROD-03 | 根包 `src/` 最终只留 `main.rs` + app bootstrap + 产品选择/组合根 | 根包不含通用 UI 实现（按过渡白名单收敛） | 完成（F-10.2 `6f7af1e`：根 `src/` 顶层仅 `main.rs`/`app.rs`/`product.rs`/`plugins/` 与测试 `tests/`，最终白名单/禁回流/声明扫描门禁生效） | UIF-7 | 根包源码边界测试 |
+
+## 4. 阶段 B：IDEA Community 可见 UI 1:1 对齐（唯一真源见 `docs/2026-12-20-idea-community-ui-parity-ledger.md`）
+
+| 条目 | 状态 | 提交/证据 |
+| --- | --- | --- |
+| IDEA-THM-04 全局组件状态矩阵 | 完成 | `8b2715b`；证据 `.scratch/ui-parity/IDEA-THM-04/evidence.md` |
+| IDEA-SHELL-01 标题栏汉堡态（焦点环/禁用态/下拉弹层） | 完成 | `04b119a`、`28abeb3`；证据 `.scratch/ui-parity/IDEA-SHELL-01/evidence.md` |
+| IDEA-SHELL-02/03 标题栏合并态/Home 态 | 完成 | `ace2cda`；证据 `.scratch/ui-parity/IDEA-SHELL-02/evidence.md`、`.scratch/ui-parity/IDEA-SHELL-03/evidence.md` |
+| IDEA-SHELL-04 汉堡展开菜单遮罩/Esc | 完成 | `bfcd4d0`；证据 `.scratch/ui-parity/IDEA-SHELL-04/evidence.md` |
+| IDEA-SHELL-10 窗口控制按钮标签/还原态 | 完成 | `99a7cc0`；证据 `.scratch/ui-parity/IDEA-SHELL-10/evidence.md` |
 | UI-PLUGIN-01 | 产品插件 crate：`keyide-plugin-platform`（11 个内置工具窗描述符/GDB 适配器/命令测试 runner）、`keyide-plugin-git`（Git VCS/差异内容来源/diff 描述符/Commit·Diff 面板）、`keyide-plugin-cmake`（CMake 外部系统导入/targets 描述符/Targets 面板）、`keyide-plugin-terminal`（terminal 描述符，终端面板 UI 属通用）、`keyide-plugin-vcs-github`（pull-requests 占位描述符/占位面板） | 插件只依赖 `keyide-ui`/`keyide-platform`（不直接依赖 gpui-kit/gpui，视图/接口由 keyide-ui 暴露）；产品包只通过 `PLUGIN_IDS` 决定加载哪些插件；插件内部实现与 UI 面板随阶段 3 迁移 | 迁移中（UIF-7 阶段 2/3b/3i-3m：5 个插件 crate 逻辑/描述符/本地图标资产已迁；终端面板→keyide-ui；Diff/Commit→git；Targets→cmake；PR 占位→vcs-github；插件面板工厂注册表已接入） | UIF-7 | 插件独立测试/边界测试/根包插件注册与 VCS/CMake 集成测试保持 |
 | UI-BND-01 | `keyide-ui` 边界测试（产品/生态名、根包引用、资产/`std::fs`、Cargo 依赖方向、gpui-kit 优先/例外登记、注入违规自测、根包生产源码无直接 gpui、产品包只依赖 keyide-ui/keyide-platform 且无直接 gpui-kit、根包过渡白名单与 minimal 独立性） | `cargo test -p keyide-ui` 全绿；注入违规会红；未登记 `gpui_ext` 报红 | 完成（UIF-0；UIF-7 阶段 1 扩为 7 tests；3x 扩为 9 tests） | UIF-0 / UIF-7 | `crates/keyide-ui/src/boundary_tests.rs`（9 tests） |
 | UI-BND-02 | 命名/API/impl 规则、UI 现状→目标归属表、parity checklist 落盘 | 本文档与基线文档可追踪每个 IntelliJ 类型/EP | 完成（UIF-0） | UIF-0 | 本文件 + `uif0-baseline.md` |
