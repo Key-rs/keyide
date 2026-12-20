@@ -311,7 +311,9 @@ impl GenericPagesDraft {
                 };
                 if node.has_children() {
                     walk(&node.children, &node.title, &root, out);
-                } else if node.kind == keyide_ui::settings::ui::tree::NodeKind::Placeholder {
+                } else if node.kind == keyide_ui::settings::ui::tree::NodeKind::Placeholder
+                    && node.id != "accessibility"
+                {
                     out.push((
                         node.id.clone(),
                         node.title.clone(),

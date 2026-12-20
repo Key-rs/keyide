@@ -49,6 +49,9 @@ mod tests;
 mod tests_apply;
 
 #[cfg(test)]
+mod accessibility_tests;
+
+#[cfg(test)]
 mod appearance_tests;
 
 #[cfg(test)]

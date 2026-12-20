@@ -200,6 +200,7 @@
           "keyide.settings.control-bg": "#FFFFFF",
           "keyide.settings.control-border": "#9EA2A8",
           "keyide.settings.checkbox-checked": "#3574F0",
+          "keyide.settings.control-disabled-bg": "#E9EAEE",
           "keyide.settings.error": "red-80",
           "keyide.vcs.modified": "vcs-modified",
           "keyide.vcs.added": "vcs-added",

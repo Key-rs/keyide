@@ -637,6 +637,8 @@ pub struct Settings {
     pub control_border: Hsla,
     /// 复选框选中底色（Islands Dark 实拍 `#3574F0`）。
     pub checkbox_checked: Hsla,
+    /// 禁用态已勾选复选框底色（实拍 `#393B40`）。
+    pub control_disabled_bg: Hsla,
     pub error: Hsla,
 }
 
@@ -674,6 +676,7 @@ impl Settings {
         "keyide.settings.control-bg",
         "keyide.settings.control-border",
         "keyide.settings.checkbox-checked",
+        "keyide.settings.control-disabled-bg",
         "keyide.settings.error",
     ];
 }

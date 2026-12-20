@@ -38,6 +38,7 @@ pub fn scope_icon(s: &Settings) -> AnyElement {
 pub fn label(text: impl Into<SharedString>, s: &Settings) -> AnyElement {
     div()
         .text_size(px(13.))
+        .line_height(px(16.))
         .text_color(s.text)
         .whitespace_nowrap()
         .child(text.into())
@@ -67,9 +68,50 @@ pub fn checkbox_box(
     s: &Settings,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    checkbox_box_state(
+        id,
+        if checked {
+            CheckState::On
+        } else {
+            CheckState::Off
+        },
+        enabled,
+        s,
+        on_toggle,
+    )
+}
+
+/// 复选框三态（组复选框：未选/部分/全选）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckState {
+    Off,
+    Partial,
+    On,
+}
+
+/// 16×16 三态复选框本体。禁用态已勾选使用 `control_disabled_bg` + 灰色勾（实拍 #393B40/#6F737A）。
+pub fn checkbox_box_state(
+    id: impl Into<SharedString>,
+    state: CheckState,
+    enabled: bool,
+    s: &Settings,
+    on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let active = state != CheckState::Off;
+    let aria = match state {
+        CheckState::On => "已勾选",
+        CheckState::Partial => "部分选中",
+        CheckState::Off => "未勾选",
+    };
+    let fill = if enabled {
+        s.checkbox_checked
+    } else {
+        s.control_disabled_bg
+    };
+    let mark = if enabled { Hsla::white() } else { s.scope_icon };
     div()
         .id(id.into())
-        .aria_label(if checked { "已勾选" } else { "未勾选" })
+        .aria_label(aria)
         .test_support()
         .size(px(16.))
         .flex_none()
@@ -77,25 +119,29 @@ pub fn checkbox_box(
         .flex()
         .items_center()
         .justify_center()
-        .when(checked, |this| this.bg(s.checkbox_checked))
-        .when(!checked, |this| {
+        .when(active, |this| this.bg(fill))
+        .when(!active, |this| {
             this.bg(s.control_bg)
                 .border_1()
                 .border_color(s.control_border)
         })
         .when(enabled, |this| this.cursor_pointer().on_click(on_toggle))
-        .child(
-            div()
-                .when(checked, |this| {
-                    this.child(
-                        Icon::default()
-                            .data(CHECK_SVG)
-                            .size(px(12.))
-                            .text_color(Hsla::white()),
-                    )
-                })
-                .into_any_element(),
-        )
+        .when(active, |this| {
+            this.child(match state {
+                CheckState::On => Icon::default()
+                    .data(CHECK_SVG)
+                    .size(px(12.))
+                    .text_color(mark)
+                    .into_any_element(),
+                CheckState::Partial => div()
+                    .w(px(9.))
+                    .h(px(2.))
+                    .rounded(px(1.))
+                    .bg(mark)
+                    .into_any_element(),
+                CheckState::Off => div().into_any_element(),
+            })
+        })
         .into_any_element()
 }
 
@@ -244,6 +290,67 @@ pub fn section_header(title: impl Into<SharedString>, s: &Settings) -> AnyElemen
                 .child(title.into()),
         )
         .child(div().flex_1().h(px(1.)).bg(s.menu_border))
+        .into_any_element()
+}
+
+/// 28px 可编辑下拉框的只读外观（左侧文本宽 57px + 1px 分隔 + 右侧箭头），用于缩放/字号等。
+pub fn split_combo_box(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    width: f32,
+    enabled: bool,
+    s: &Settings,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let text = text.into();
+    let border = if enabled {
+        s.input_border
+    } else {
+        s.menu_border
+    };
+    let fg = if enabled { s.text } else { s.text_disabled };
+    div()
+        .id(id.into())
+        .aria_label(text.clone())
+        .test_support()
+        .h(px(28.))
+        .w(px(width))
+        .flex_none()
+        .flex()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(border)
+        .when(enabled, |this| this.bg(s.menu_bg).cursor_pointer())
+        .when(enabled, |this| this.on_click(on_click))
+        .child(
+            div()
+                .w(px(width - 29.))
+                .h_full()
+                .flex()
+                .items_center()
+                .pl(px(11.))
+                .text_size(px(13.))
+                .text_color(fg)
+                .child(text),
+        )
+        .child(div().w(px(1.)).h_full().bg(border))
+        .child(
+            div()
+                .flex_1()
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::ChevronDown)
+                        .size(px(12.))
+                        .text_color(if enabled {
+                            s.text_secondary
+                        } else {
+                            s.text_disabled
+                        }),
+                ),
+        )
         .into_any_element()
 }
 

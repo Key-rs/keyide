@@ -589,6 +589,8 @@ mod tests {
         assert!(close_to(settings.control_bg, 0x2b_2d_30_ff));
         assert!(close_to(settings.control_border, 0x5a_5d_63_ff));
         assert!(close_to(settings.checkbox_checked, 0x35_74_f0_ff));
+        // 可访问性页禁用态已勾选复选框实拍 #393B40。
+        assert!(close_to(settings.control_disabled_bg, 0x39_3b_40_ff));
     }
 
     #[test]

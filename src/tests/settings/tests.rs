@@ -382,9 +382,10 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     });
     assert_eq!(
         generic_ids.len(),
-        116,
-        "IDEA Community 2026.3 裁剪并补齐捆绑语言/构建页后 116 个目录叶页都应有真实通用控件页"
+        115,
+        "IDEA Community 2026.3 116 个 Placeholder 叶页中可访问性已升为专用页，其余 115 页由通用真实控件页渲染"
     );
+    assert!(!generic_ids.iter().any(|id| id == "accessibility"));
     for (id, sections, options) in &generic_stats {
         assert!(*sections >= 1, "{id} 至少一个设置分组");
         assert!(*options >= 2, "{id} 至少两个真实选项（实际 {options}）");
@@ -394,8 +395,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
         option_total += keys.len();
     }
     assert_eq!(
-        option_total, 355,
-        "IDEA Community 2026.3 裁剪并补齐页面后 116 个通用叶页共 355 个持久化选项"
+        option_total, 351,
+        "可访问性页 4 个旧通用选项随专用页移除，剩余 115 个通用叶页共 351 个持久化选项"
     );
 
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
@@ -418,8 +419,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     );
     assert_eq!(
         leaves.len(),
-        generic_ids.len(),
-        "每个 Placeholder 叶页都有通用真实页（不允许残留占位页）"
+        generic_ids.len() + 1,
+        "116 个 Placeholder 叶页 = 115 个通用真实页 + 可访问性专用页（不允许残留占位页）"
     );
 
     // 每个占位叶页按标题与 id 关键词仍可检索。
@@ -444,6 +445,15 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
         view.update(cx, |view, cx| view.select_page(id, false, cx));
         cx.update(|window, cx| {
             window.render_frame(cx);
+            if id == "accessibility" {
+                assert!(
+                    window.try_find("settings-accessibility-page").is_some(),
+                    "可访问性专用页未渲染"
+                );
+                assert!(window.try_find("settings-placeholder-card").is_none());
+                assert!(window.try_find("settings-placeholder-actions").is_none());
+                return;
+            }
             assert!(
                 window
                     .try_find(gpui_kit::SharedString::from(format!(

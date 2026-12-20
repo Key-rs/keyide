@@ -3,6 +3,7 @@
 //! 通过 `keyide_ui::settings::ui::{SettingsPagesProvider, SettingsPagesController}` 接入通用设置壳；
 //! 产品运行时副作用经 `keyide_ui::host::{ActionHost, SettingsHost}` 调用。
 
+mod accessibility;
 mod appearance;
 mod drafts;
 mod forms;
@@ -62,6 +63,7 @@ pub struct IdeaSettingsPages {
     plugin_pages: PluginPagesDraft,
     leaf_pages: GenericPagesDraft,
     appearance_ui: appearance::AppearanceUiState,
+    accessibility_ui: accessibility::AccessibilityUiState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -104,6 +106,8 @@ impl IdeaSettingsPages {
             settings.as_ref(),
             current_theme,
         );
+        let accessibility_ui =
+            IdeaSettingsPages::accessibility_init(init.application.as_ref(), settings.as_ref());
         let subscriptions = vec![keymap::watch_input(&keymap.input, cx)];
         Self {
             application: init.application.clone(),
@@ -118,6 +122,7 @@ impl IdeaSettingsPages {
             plugin_pages,
             leaf_pages,
             appearance_ui,
+            accessibility_ui,
             _subscriptions: subscriptions,
         }
     }
@@ -232,6 +237,7 @@ impl IdeaSettingsPages {
             || self.plugin_pages.is_dirty(cx)
             || self.leaf_pages.is_dirty(cx)
             || self.appearance_ui.is_dirty()
+            || self.accessibility_ui.is_dirty()
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -241,6 +247,7 @@ impl IdeaSettingsPages {
             "test" => self.test.is_dirty(cx),
             "language.servers" => self.language_servers.is_dirty(cx),
             "look-feel" => self.appearance_ui.is_dirty(),
+            "accessibility" => self.accessibility_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -283,6 +290,7 @@ impl IdeaSettingsPages {
             .map_err(|(page_id, message)| (format!("plugin:{page_id}"), message))?;
         let leaf_updates = self.leaf_pages.build_updates(cx)?;
         let appearance_updates = self.appearance_ui.build_updates();
+        let accessibility_updates = self.accessibility_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
             let config = self
                 .run
@@ -341,6 +349,7 @@ impl IdeaSettingsPages {
             || !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
             || !appearance_updates.is_empty()
+            || !accessibility_updates.is_empty()
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -376,6 +385,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &appearance_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &accessibility_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 Ok(())
@@ -457,6 +469,7 @@ impl IdeaSettingsPages {
             return Err(("look-feel".to_string(), error));
         }
         self.appearance_ui.mark_saved();
+        self.accessibility_ui.mark_saved();
         Ok(())
     }
 
@@ -465,6 +478,11 @@ impl IdeaSettingsPages {
         use keyide_ui::settings::schema;
         if page_id == "look-feel" {
             self.appearance_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "accessibility" {
+            self.accessibility_discard(cx);
             cx.notify();
             return;
         }
@@ -607,6 +625,9 @@ impl IdeaSettingsPages {
             NodeKind::Plugins => Some(self.plugins_page(style, node, cx)),
             NodeKind::Operations => Some(self.operations_page(style, node, cx)),
             NodeKind::Plugin => Some(self.plugin_page(style, node, cx)),
+            NodeKind::Placeholder if page_id == "accessibility" => {
+                Some(self.accessibility_page(style, cx))
+            }
             NodeKind::Placeholder => self.generic_page(page_id, node, style, cx),
             NodeKind::Group => None,
         }
