@@ -626,7 +626,7 @@ mod tests {
                 "RecentProject.MainToolbarGradient.width": "600",
                 "RecentProject.MainToolbarGradient.height": "300",
                 "RecentProject.Color1.MainToolbarGradientStart": "#664832",
-                "RecentProject.Color9.MainToolbarGradientStart": "#365439",
+                "RecentProject.Color9.MainToolbarGradientStart": "#48314A",
                 "RecentProject.Color1.Avatar.Start": "#E08855",
                 "RecentProject.Color1.Avatar.End": "#E9806F",
                 "keyide.title-bar.open-gradient-left": "97",
@@ -780,7 +780,7 @@ mod tests {
 
     const FULL: &str = r##"{
       "scale": 1.0,
-      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-100": "#9FA2A8", "gray-120": "#C3C5CB", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "green-90": "#4E9D6C", "green-80": "#338555", "red-80": "#C54E58", "transparent-white-20": "#FFFFFF17", "transparent-white-30": "#FFFFFF21", "transparent-white-40": "#FFFFFF29", "gradient-1": "#664832", "gradient-9": "#365439", "avatar-1-start": "#E08855", "avatar-1-end": "#E9806F" },
+      "palette": { "gray-30": "#26282C", "gray-10": "#191A1C", "gray-20": "#212326", "gray-40": "#33353B", "gray-80": "#73767C", "gray-100": "#9FA2A8", "gray-120": "#C3C5CB", "gray-130": "#D1D3D9", "white": "#FFFFFF", "blue-40": "#233558", "blue-60": "#2E4D89", "gray-50": "#40434A", "editor-text": "#BCBEC4", "blue-80": "#3871E1", "green-90": "#4E9D6C", "green-80": "#338555", "red-80": "#C54E58", "transparent-white-20": "#FFFFFF17", "transparent-white-30": "#FFFFFF21", "transparent-white-40": "#FFFFFF29", "gradient-1": "#664832", "gradient-9": "#48314A", "avatar-1-start": "#E08855", "avatar-1-end": "#E9806F" },
       "alias": { "layer-1-bg": "gray-30", "main-window-bg": "layer-1-bg", "main-window-bg-alt": "gray-40", "layer-0-bg": "gray-10", "tool-window-bg": "layer-0-bg", "tool-window-bg-alt": "gray-20", "layer-0-border": "gray-30", "tool-window-border": "layer-0-border", "editor-border-alt": "gray-40", "editor-border": "layer-0-border", "tab-selected-bg-active": "blue-40", "tab-selected-border-active": "blue-60", "tab-selected-bg-inactive": "gray-30", "tab-selected-border-inactive": "gray-50", "accent-brand-bg": "blue-80", "core-bg-transparent-hovered": "transparent-white-20", "tab-bg-hovered": "core-bg-transparent-hovered", "toolbar-bg-hovered": "transparent-white-20", "toolbar-bg-pressed": "transparent-white-40", "toolbar-border": "transparent-white-30", "icon-default-stroke": "gray-120", "icon-green-stroke": "green-90", "icon-over-accent": "white", "text-default": "gray-130", "selection-bg-inactive": "gray-40", "text-secondary": "gray-80", "text-muted": "gray-100" },
       "components": {
         "keyide.stripe.width": "41",
@@ -1105,7 +1105,7 @@ mod tests {
         assert_eq!(f32::from(bar.gradient_width), 600.0);
         assert_eq!(f32::from(bar.gradient_height), 300.0);
         assert!(close_to(bar.open_gradient, 0x66_48_32_ff));
-        assert!(close_to(bar.home_gradient, 0x36_54_39_ff));
+        assert!(close_to(bar.home_gradient, 0x48_31_4a_ff));
         assert!(close_to(bar.avatar_start, 0xe0_88_55_ff));
         assert!(close_to(bar.avatar_end, 0xe9_80_6f_ff));
         assert_eq!(f32::from(bar.open_gradient_left), 97.0);

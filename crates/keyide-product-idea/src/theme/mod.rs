@@ -577,7 +577,7 @@ mod tests {
         assert_eq!(f32::from(bar.gradient_width), 600.);
         assert_eq!(f32::from(bar.gradient_height), 300.);
         assert!(close_to(bar.open_gradient, 0x66_48_32_ff));
-        assert!(close_to(bar.home_gradient, 0x36_54_39_ff));
+        assert!(close_to(bar.home_gradient, 0x48_31_4a_ff));
         assert!(close_to(bar.avatar_start, 0xe0_88_55_ff));
         assert!(close_to(bar.avatar_end, 0xe9_80_6f_ff));
         assert_eq!(f32::from(bar.open_gradient_left), 97.);

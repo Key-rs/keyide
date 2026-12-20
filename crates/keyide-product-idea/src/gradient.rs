@@ -272,28 +272,34 @@ mod tests {
 
     #[test]
     fn the_home_gradient_lands_on_the_measured_pixels() {
+        // 真值：2026-12-20 用户本机 IDEA Community 2026.3 Home 实机截图
+        // （.scratch/idea-ref/user-idea-home-20261220.png，1379×992，100% 缩放，Islands Dark）。
+        // row0 逐点取色；center #48314A 为反解并逐像素核对后的中心色。
         let main = [0x26, 0x28, 0x2c];
-        let center = [0x36, 0x54, 0x39];
+        let center = [0x48, 0x31, 0x4a];
         let pixels = render_rgb(main, center, px(96.), px(600.), px(300.), 40);
         let w = 696;
         for (x, want) in [
-            (0, 0x26_28_2c),
-            (20, 0x29_30_2e),
-            (40, 0x2c_38_31),
-            (50, 0x2D3D32),
-            (70, 0x30_45_34),
-            (95, 0x34_4f_37),
-            (100, 0x34_4f_37),
-            (200, 0x31_48_35),
-            (300, 0x2f_42_33),
-            (400, 0x2D3B32),
-            (500, 0x2a_35_2f),
-            (600, 0x28_2e_2e),
-            (650, 0x27_2b_2d),
-            (695, 0x26_28_2c),
+            (0, 0x26282C),
+            (20, 0x2C2A32),
+            (40, 0x332C37),
+            (60, 0x392D3C),
+            (80, 0x3F2F42),
+            (100, 0x443046),
+            (120, 0x433045),
+            (140, 0x423044),
+            (200, 0x3F2F42),
+            (300, 0x3A2D3D),
+            (400, 0x352C39),
+            (500, 0x302B34),
+            (600, 0x2B2A30),
+            (650, 0x28292E),
+            (695, 0x26282C),
         ] {
             assert_near(&pixels, w, x, 0, want);
         }
+        // 纵向淡出：y=10 x=100 实测 #433045。
+        assert_near(&pixels, w, 100, 10, 0x433045);
     }
 
     #[test]
