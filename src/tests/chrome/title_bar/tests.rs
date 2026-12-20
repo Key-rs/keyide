@@ -313,3 +313,105 @@ fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut Tes
         "{entries:?}"
     );
 }
+
+#[gpui_kit::test]
+fn merged_mode_renders_twelve_menu_titles_and_keeps_right_cluster_at_edge(cx: &mut TestAppContext) {
+    use gpui_kit::component::GlobalState;
+
+    cx.update(crate::app::init);
+    let menu = cx.update(crate::action::carrier::install_bar);
+    cx.read(|cx| {
+        let names: Vec<String> = GlobalState::global(cx)
+            .app_menus()
+            .iter()
+            .map(|menu| menu.name.to_string())
+            .collect();
+        assert_eq!(names.len(), 12, "合并态应渲染 12 个顶层菜单标题: {names:?}");
+        assert!(names.iter().all(|name| !name.is_empty()));
+        assert_eq!(names[0], "文件(F)");
+    });
+    let handle: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(120.)), move |_, _| Harness {
+            menu,
+            mode: TitleBarMode::Merged,
+            running: false,
+        })
+        .into();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let root = window.find("keyide-title-bar").bounds();
+        let menu = window.find("keyide-title-bar-menu").bounds();
+        let right = window.find("keyide-title-bar-right").bounds();
+        assert!(f32::from(menu.size.width) > 0.0, "菜单栏应有宽度");
+        assert_eq!(f32::from(menu.size.height), 40.0);
+        assert!(
+            f32::from(menu.right()) <= f32::from(right.origin.x) + 1.0,
+            "菜单栏不得挤压/覆盖右侧工具簇"
+        );
+        assert_eq!(f32::from(right.right()), 1384.0);
+        assert_eq!(f32::from(root.size.height), 40.0);
+        for hidden in ["titlebar-menu", "titlebar-project", "titlebar-branch"] {
+            assert!(window.try_find(hidden).is_none(), "合并态不应出现 {hidden}");
+        }
+        let close = window.find("titlebar-close").bounds();
+        assert_eq!(f32::from(close.size.width), 47.0);
+        assert_eq!(f32::from(close.right()), 1384.0);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn home_mode_shows_brand_hamburger_and_only_global_controls(cx: &mut TestAppContext) {
+    let handle = open(TitleBarMode::Home, cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let root = window.find("keyide-title-bar").bounds();
+        assert_eq!(f32::from(root.size.height), 40.0);
+        for visible in [
+            "titlebar-logo",
+            "titlebar-menu",
+            "titlebar-home",
+            "titlebar-search",
+            "titlebar-settings",
+            "titlebar-minimize",
+            "titlebar-maximize",
+            "titlebar-close",
+        ] {
+            assert!(
+                window.try_find(visible).is_some(),
+                "Home 态应显示 {visible}"
+            );
+        }
+        for hidden in [
+            "titlebar-project",
+            "titlebar-branch",
+            "titlebar-profile",
+            "titlebar-run-config",
+            "titlebar-build",
+            "titlebar-run",
+            "titlebar-debug",
+            "titlebar-more",
+            "titlebar-new-chat",
+            "titlebar-new-chat-menu",
+        ] {
+            assert!(
+                window.try_find(hidden).is_none(),
+                "Home 态无工程时应隐藏 {hidden}"
+            );
+        }
+        let hamburger = window.find("titlebar-menu").bounds();
+        let home = window.find("titlebar-home").bounds();
+        let search = window.find("titlebar-search").bounds();
+        let settings = window.find("titlebar-settings").bounds();
+        assert!(hamburger.right() <= home.origin.x, "汉堡在 Home 标题左侧");
+        assert!(home.right() <= search.origin.x, "Home 标题在搜索左侧");
+        assert!(search.right() <= settings.origin.x, "搜索在设置左侧");
+        let controls_gap = f32::from(crate::theme::title_bar(cx).controls_gap);
+        assert_eq!(
+            f32::from(settings.right()),
+            1384.0 - 47.0 * 3.0 - controls_gap
+        );
+        assert!(settings.right() <= window.find("titlebar-minimize").bounds().origin.x);
+    })
+    .unwrap();
+}
