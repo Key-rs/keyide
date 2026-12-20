@@ -909,15 +909,6 @@ fn fixture_page_system_settings_http_proxy_defaults_match_spec(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn fixture_page_system_settings_language_region_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("combobox_language", "combobox.language"),
-        ("combobox_region", "combobox.region"),
-    ];
-    run_fixture_page_case(cx, "system-settings.language-region", expected, None);
-}
-
-#[gpui_kit::test]
 fn fixture_page_system_settings_passwords_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("storage", "系统密钥链"),

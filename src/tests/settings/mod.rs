@@ -76,6 +76,9 @@ mod privacy_tests;
 mod date_format_tests;
 
 #[cfg(test)]
+mod language_region_tests;
+
+#[cfg(test)]
 mod ep_bridge_tests {
     use super::*;
 

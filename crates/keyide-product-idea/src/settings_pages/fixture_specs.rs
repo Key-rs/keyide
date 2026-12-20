@@ -1823,30 +1823,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "system-settings.language-region" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "combobox_language",
-                    label: "语言:",
-                    help: "",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "combobox.language",
-                        choices: &["combobox.language", "ide.restart.required.comment"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "combobox_region",
-                    label: "区域:",
-                    help: "",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "combobox.region",
-                        choices: &["combobox.region"],
-                    },
-                },
-            ],
-        }]),
         "system-settings.passwords" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

@@ -316,6 +316,7 @@ impl GenericPagesDraft {
                     && node.id != "system-settings.updates"
                     && node.id != "system-settings.privacy"
                     && node.id != "system-settings.date-format"
+                    && node.id != "system-settings.language-region"
                 {
                     out.push((
                         node.id.clone(),

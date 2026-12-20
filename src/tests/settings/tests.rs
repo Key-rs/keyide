@@ -382,8 +382,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     });
     assert_eq!(
         generic_ids.len(),
-        111,
-        "IDEA Community 2026.3 116 个 Placeholder 叶页中可访问性、菜单和工具栏、更新、数据共享、日期格式已升为专用页，其余 111 页由通用真实控件页渲染"
+        110,
+        "IDEA Community 2026.3 116 个 Placeholder 叶页中可访问性、菜单和工具栏、更新、数据共享、日期格式、语言和区域已升为专用页，其余 110 页由通用真实控件页渲染"
     );
     assert!(!generic_ids.iter().any(|id| id == "accessibility"));
     assert!(!generic_ids.iter().any(|id| id == "menus-toolbars"));
@@ -394,6 +394,11 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
             .iter()
             .any(|id| id == "system-settings.date-format")
     );
+    assert!(
+        !generic_ids
+            .iter()
+            .any(|id| id == "system-settings.language-region")
+    );
     for (id, sections, options) in &generic_stats {
         assert!(*sections >= 1, "{id} 至少一个设置分组");
         assert!(*options >= 2, "{id} 至少两个真实选项（实际 {options}）");
@@ -403,8 +408,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
         option_total += keys.len();
     }
     assert_eq!(
-        option_total, 332,
-        "源码规格 fixture（.scratch/settings-spec）合并后 111 个通用叶页共 332 个持久化选项"
+        option_total, 330,
+        "源码规格 fixture（.scratch/settings-spec）合并后 110 个通用叶页共 330 个持久化选项"
     );
 
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
@@ -427,8 +432,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     );
     assert_eq!(
         leaves.len(),
-        generic_ids.len() + 5,
-        "116 个 Placeholder 叶页 = 111 个通用真实页 + 可访问性/菜单和工具栏/更新/数据共享/日期格式专用页（不允许残留占位页）"
+        generic_ids.len() + 6,
+        "116 个 Placeholder 叶页 = 110 个通用真实页 + 可访问性/菜单和工具栏/更新/数据共享/日期格式/语言和区域专用页（不允许残留占位页）"
     );
 
     // 每个占位叶页按标题与 id 关键词仍可检索。
@@ -460,13 +465,15 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
                     | "system-settings.updates"
                     | "system-settings.privacy"
                     | "system-settings.date-format"
+                    | "system-settings.language-region"
             ) {
                 let page_id = match id.as_str() {
                     "accessibility" => "settings-accessibility-page",
                     "menus-toolbars" => "settings-menus-toolbars-page",
                     "system-settings.updates" => "settings-updates-page",
                     "system-settings.privacy" => "settings-privacy-page",
-                    _ => "settings-date-format-page",
+                    "system-settings.date-format" => "settings-date-format-page",
+                    _ => "settings-language-region-page",
                 };
                 assert!(window.try_find(page_id).is_some(), "{id} 专用页未渲染");
                 assert!(window.try_find("settings-placeholder-card").is_none());

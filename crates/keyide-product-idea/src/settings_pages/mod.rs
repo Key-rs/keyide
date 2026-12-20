@@ -11,6 +11,7 @@ mod fixture_specs;
 mod forms;
 mod generic;
 mod keymap;
+mod language_region_page;
 mod language_servers;
 mod menus_toolbars;
 mod operations_page;
@@ -72,6 +73,7 @@ pub struct IdeaSettingsPages {
     updates_ui: updates_page::UpdatesUiState,
     privacy_ui: privacy_page::PrivacyUiState,
     date_format_ui: date_format_page::DateFormatUiState,
+    language_region_ui: language_region_page::LanguageRegionUiState,
     menus_ui: menus_toolbars::MenusToolbarsUiState,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -128,6 +130,12 @@ impl IdeaSettingsPages {
             init.application.as_ref(),
             settings.as_ref(),
         );
+        let language_region_ui = IdeaSettingsPages::language_region_init(
+            init.application.as_ref(),
+            settings.as_ref(),
+            window,
+            cx,
+        );
         let menus_ui = IdeaSettingsPages::menus_toolbars_init(
             window,
             cx,
@@ -155,6 +163,7 @@ impl IdeaSettingsPages {
             updates_ui,
             privacy_ui,
             date_format_ui,
+            language_region_ui,
             menus_ui,
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -278,6 +287,7 @@ impl IdeaSettingsPages {
             || self.updates_ui.is_dirty()
             || self.privacy_ui.is_dirty()
             || self.date_format_is_dirty(cx)
+            || self.language_region_ui.is_dirty()
             || self.menus_ui.is_dirty()
     }
 
@@ -292,6 +302,7 @@ impl IdeaSettingsPages {
             "system-settings.updates" => self.updates_ui.is_dirty(),
             "system-settings.privacy" => self.privacy_ui.is_dirty(),
             "system-settings.date-format" => self.date_format_is_dirty(cx),
+            "system-settings.language-region" => self.language_region_ui.is_dirty(),
             "menus-toolbars" => self.menus_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
@@ -342,6 +353,7 @@ impl IdeaSettingsPages {
         let updates_page_updates = self.updates_ui.build_updates();
         let privacy_updates = self.privacy_ui.build_updates();
         let date_format_updates = self.date_format_updates(cx);
+        let language_region_updates = self.language_region_updates();
         let menus_updates = self.menus_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
             let config = self
@@ -405,6 +417,7 @@ impl IdeaSettingsPages {
             || !updates_page_updates.is_empty()
             || !privacy_updates.is_empty()
             || !date_format_updates.is_empty()
+            || !language_region_updates.is_empty()
             || !menus_updates.is_empty()
         {
             use keyide_ui::settings::schema;
@@ -453,6 +466,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &date_format_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &language_region_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &menus_updates {
@@ -541,6 +557,16 @@ impl IdeaSettingsPages {
         self.updates_ui.mark_saved();
         self.privacy_ui.mark_saved();
         self.date_format_mark_saved(cx);
+        if let Some(application) = context
+            .application
+            .clone()
+            .or_else(|| self.application.clone())
+        {
+            let _ = self
+                .language_region_apply_language(&application, cx)
+                .map_err(|error| ("system-settings.language-region".to_string(), error))?;
+        }
+        self.language_region_mark_saved();
         self.menus_ui.mark_saved();
         Ok(())
     }
@@ -570,6 +596,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "system-settings.date-format" {
             self.date_format_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "system-settings.language-region" {
+            self.language_region_discard(cx);
             cx.notify();
             return;
         }
@@ -728,6 +759,9 @@ impl IdeaSettingsPages {
             }
             NodeKind::Placeholder if page_id == "system-settings.date-format" => {
                 Some(self.date_format_page(style, cx))
+            }
+            NodeKind::Placeholder if page_id == "system-settings.language-region" => {
+                Some(self.language_region_page(style, cx))
             }
             NodeKind::Placeholder if page_id == "menus-toolbars" => {
                 Some(self.menus_toolbars_page(style, cx))
