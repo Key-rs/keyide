@@ -72,6 +72,46 @@ impl UITheme {
         self.kind == ThemeKind::Dark
     }
 
+    /// 主题自身元数据完整性校验：id/name 非空、每条令牌元数据合法且 key 不重复。
+    pub fn validate_metadata(&self) -> Result<(), ThemeError> {
+        if self.id.trim().is_empty() || self.name.trim().is_empty() {
+            return Err(ThemeError::InvalidMetadata(
+                "主题 id/name 不能为空".to_string(),
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        for metadata in &self.metadata {
+            metadata.validate().map_err(ThemeError::InvalidMetadata)?;
+            if !seen.insert(metadata.key.as_str()) {
+                return Err(ThemeError::DuplicateToken(metadata.key.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// 结合全局令牌元数据注册表做完整校验（缺键/未知键/废弃键/类型不符）。
+    pub fn validate_with_registry(
+        &self,
+        registry: &ThemeMetadataRegistry,
+    ) -> Result<(), ThemeError> {
+        self.validate_metadata()?;
+        let report = registry.validate_theme(self);
+        if !report.is_ok() {
+            return Err(ThemeError::InvalidMetadata(format!(
+                "主题 {} 元数据覆盖不完整: missing={:?} unknown={:?} deprecated={:?}",
+                self.id, report.missing, report.unknown, report.deprecated
+            )));
+        }
+        let kinds = registry.validate_theme_kinds(self);
+        if !kinds.is_empty() {
+            return Err(ThemeError::InvalidMetadata(format!(
+                "主题 {} 令牌类型不符: {:?}",
+                self.id, kinds
+            )));
+        }
+        Ok(())
+    }
+
     fn merge_missing_from(&mut self, parent: &UITheme) {
         for (key, color) in &parent.colors {
             self.colors.entry(key.clone()).or_insert(*color);
@@ -568,6 +608,49 @@ mod tests {
         assert!(!report.is_ok());
         let kinds = registry.validate_theme_kinds(&theme);
         assert!(kinds.is_empty());
+    }
+
+    #[test]
+    fn theme_validate_metadata_and_registry_coverage() {
+        let mut registry = ThemeMetadataRegistry::new();
+        registry
+            .register(ThemeTokenMetadata::new("panel", TokenKind::Color, "底色"))
+            .unwrap();
+        registry
+            .register(ThemeTokenMetadata::new("radius", TokenKind::Float, "圆角"))
+            .unwrap();
+        let theme = UITheme::new("t", "T", ThemeKind::Dark)
+            .with_color("panel", UiColor::transparent())
+            .with_value("radius", "4")
+            .with_metadata([ThemeTokenMetadata::new("panel", TokenKind::Color, "底色")]);
+        assert!(theme.validate_metadata().is_ok());
+        // 主题缺键 + 未知键均拒绝
+        let incomplete = UITheme::new("t", "T", ThemeKind::Dark)
+            .with_color("panel", UiColor::transparent())
+            .with_color("extra", UiColor::transparent());
+        assert!(incomplete.validate_with_registry(&registry).is_err());
+        // 类型不符：radius 放在 colors 而非 values
+        let wrong_kind = UITheme::new("t", "T", ThemeKind::Dark)
+            .with_color("panel", UiColor::transparent())
+            .with_color("radius", UiColor::transparent());
+        assert!(wrong_kind.validate_with_registry(&registry).is_err());
+        // 主题内元数据重复 key 拒绝
+        let duplicate = UITheme::new("t", "T", ThemeKind::Dark).with_metadata([
+            ThemeTokenMetadata::new("panel", TokenKind::Color, "a"),
+            ThemeTokenMetadata::new("panel", TokenKind::Color, "b"),
+        ]);
+        assert!(matches!(
+            duplicate.validate_metadata(),
+            Err(ThemeError::DuplicateToken(_))
+        ));
+        assert!(
+            UITheme::new(" ", "T", ThemeKind::Dark)
+                .validate_metadata()
+                .is_err()
+        );
+        let complete = theme.clone();
+        assert!(complete.validate_with_registry(&registry).is_ok());
+        let _ = theme;
     }
 
     #[test]

@@ -26,6 +26,11 @@ impl UiScale {
         })
     }
 
+    /// 由 DPI 推导（96 DPI = 1.0）。
+    pub fn from_dpi(dpi: f32) -> Self {
+        Self::new(dpi / 96.0)
+    }
+
     pub fn factor(self) -> f32 {
         self.0
     }
@@ -50,6 +55,11 @@ impl UiMetrics {
         Self { scale }
     }
 
+    /// 由系统 DPI 推导缩放（96 DPI = 1.0；非法值退化为 1.0）。
+    pub fn from_dpi(dpi: f32) -> Self {
+        Self::new(UiScale::new(dpi / 96.0))
+    }
+
     pub fn scale_factor(&self) -> f32 {
         self.scale.factor()
     }
@@ -64,6 +74,11 @@ impl UiMetrics {
 
     pub fn font_size(&self, value: f32) -> f32 {
         self.scale.scale_font(value)
+    }
+
+    /// 行高：按字号缩放换算（相对行高倍数）。
+    pub fn line_height(&self, font_size: f32, ratio: f32) -> f32 {
+        self.font_size(font_size) * ratio.max(0.0)
     }
 
     pub fn insets(&self, top: f32, right: f32, bottom: f32, left: f32) -> UiInsets {

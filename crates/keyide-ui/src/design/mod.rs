@@ -9,10 +9,13 @@ pub mod editor_colors;
 pub mod gradient;
 pub mod icons;
 pub mod metrics;
+pub mod system;
 pub mod theme;
 pub mod tokens;
 
-pub use color::{ColorUtil, NamedColor, UiColor, UiUtil};
+pub use color::{
+    ColorUtil, DarculaUIUtil, NamedColor, UiColor, UiFocusRing, UiGradient, UiShadow, UiUtil,
+};
 pub use content::{
     StatusBarContent, StatusBarProductItem, TitleBarContent, TitleBarIcons,
     current_status_bar_content, current_title_bar_content, install_status_bar_content,
@@ -27,11 +30,15 @@ pub use gradient::{
 };
 pub use icons::{
     AllIcons, CurrentColorPatcher, FileIconColorProvider, FileIconProvider, IconLoader,
-    IconPathPatcher, IconRegistry, SvgColorPatcher, current_file_icon, current_file_icon_color,
-    current_icon, install_current_icons, install_file_icon_color_provider,
+    IconPathPatcher, IconRegistry, IconThemeMetadata, SvgColorPatcher, current_file_icon,
+    current_file_icon_color, current_icon, install_current_icons, install_file_icon_color_provider,
     install_file_icon_provider,
 };
 pub use metrics::{CurrentTheme, UiBorders, UiInsets, UiMetrics, UiScale, UiValue};
+pub use system::{
+    ColorSchemePreference, SystemAccent, SystemAppearanceProvider, SystemAppearanceSnapshot,
+    current_system_appearance, effective_theme_kind, install_system_appearance_provider,
+};
 pub use theme::{
     LafManager, ThemeError, ThemeMetadataRegistry, ThemeMetadataReport, ThemeSubscription, UITheme,
     UIThemeBean, UIThemeLookAndFeelInfo, UIThemeProviderListManager, UiThemeProvider,

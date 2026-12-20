@@ -177,23 +177,16 @@ impl UiComponentStyle {
 
     /// 从通用主题命名色令牌构造组件样式；缺省键由其它主题令牌派生，不引入字面量颜色。
     pub fn from_theme(theme: &UITheme, metrics: &UiMetrics) -> Self {
-        let get = |name: NamedColor| UiUtil::named(theme, &name);
-        let text = get(NamedColor::Text).unwrap_or_else(UiColor::transparent);
-        let muted = get(NamedColor::TextMuted).unwrap_or(text);
-        let background = get(NamedColor::Background).unwrap_or_else(UiColor::transparent);
-        let panel = get(NamedColor::Panel).unwrap_or(background);
-        let border = get(NamedColor::Border).unwrap_or(muted);
-        let accent = get(NamedColor::Accent).unwrap_or(text);
-        let error = get(NamedColor::Error).unwrap_or(accent);
-        let hover = theme
-            .color("named.hover")
-            .unwrap_or_else(|| crate::design::color::ColorUtil::blend(panel, text, 0.08));
-        let pressed = theme
-            .color("named.pressed")
-            .unwrap_or_else(|| crate::design::color::ColorUtil::blend(panel, text, 0.16));
-        let selected = theme
-            .color("named.selected")
-            .unwrap_or_else(|| crate::design::color::ColorUtil::blend(panel, accent, 0.35));
+        let text = UiUtil::text(theme);
+        let muted = UiUtil::muted_text(theme);
+        let background = UiUtil::surface(theme);
+        let panel = UiUtil::panel(theme);
+        let border = UiUtil::border(theme);
+        let accent = UiUtil::accent(theme);
+        let error = theme
+            .color("named.error")
+            .or_else(|| theme.color("named.accent"))
+            .unwrap_or(accent);
         let input_background = theme
             .color("named.input")
             .unwrap_or_else(|| crate::design::color::ColorUtil::blend(panel, background, 0.5));
@@ -207,12 +200,12 @@ impl UiComponentStyle {
             input_border: border,
             border,
             accent,
-            selected_background: selected,
-            hover,
-            pressed,
+            selected_background: UiUtil::selection(theme),
+            hover: UiUtil::hover(theme),
+            pressed: UiUtil::pressed(theme),
             error,
-            warning: get(NamedColor::Warning).unwrap_or(accent),
-            info: get(NamedColor::Info).unwrap_or(accent),
+            warning: UiUtil::named(theme, &NamedColor::Warning).unwrap_or(accent),
+            info: UiUtil::named(theme, &NamedColor::Info).unwrap_or(accent),
             radius: metrics.scaled(4.0),
             font_size: metrics.font_size(13.0),
             small_font_size: metrics.font_size(12.0),

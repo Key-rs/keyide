@@ -92,6 +92,68 @@ impl SvgColorPatcher for CurrentColorPatcher {
     }
 }
 
+/// 图标主题元数据（逻辑 id/显示名/暗色倾向/描述符全集）；完整校验后可供主题包装载。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IconThemeMetadata {
+    pub id: String,
+    pub name: String,
+    pub dark: bool,
+    pub descriptors: BTreeMap<String, IconDescriptor>,
+}
+
+impl IconThemeMetadata {
+    pub fn new(id: impl Into<String>, name: impl Into<String>, dark: bool) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            dark,
+            descriptors: BTreeMap::new(),
+        }
+    }
+
+    pub fn insert(&mut self, descriptor: IconDescriptor) -> Result<(), String> {
+        descriptor.validate()?;
+        self.descriptors.insert(descriptor.id.clone(), descriptor);
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err("图标主题 id 不能为空".to_string());
+        }
+        if self.name.trim().is_empty() {
+            return Err("图标主题显示名不能为空".to_string());
+        }
+        if self.descriptors.is_empty() {
+            return Err(format!("图标主题 {} 不包含任何图标", self.id));
+        }
+        for (id, descriptor) in &self.descriptors {
+            if id != &descriptor.id {
+                return Err(format!(
+                    "图标主题键 {id} 与描述符 id {} 不一致",
+                    descriptor.id
+                ));
+            }
+            descriptor.validate()?;
+        }
+        Ok(())
+    }
+
+    /// 与 `IconRegistry` 交叉校验：主题内每个描述符必须已在注册表登记且来源一致。
+    pub fn validate_against_registry(&self, registry: &IconRegistry) -> Result<(), String> {
+        self.validate()?;
+        for (id, descriptor) in &self.descriptors {
+            let Some(registered) = registry.descriptor(id) else {
+                return Err(format!("图标 {id} 未在图标注册表登记"));
+            };
+            if registered != descriptor {
+                return Err(format!("图标 {id} 与注册表描述符不一致"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// 逻辑图标注册表（`IconLoader`/`IconRegistry`/`AllIcons` 的核心）。
 #[derive(Default)]
 pub struct IconRegistry {
@@ -333,5 +395,41 @@ mod tests {
         let loader = IconLoader::new(Rc::new(registry));
         assert!(loader.load("missing", false).is_none());
         assert!(loader.load(AllIcons::SETTINGS, true).is_some());
+    }
+
+    #[test]
+    fn icon_theme_metadata_validates_descriptors_and_registry_consistency() {
+        let mut registry = IconRegistry::new();
+        let descriptor = IconDescriptor::new("settings", IconSource::path("settings.svg"))
+            .with_dark_variant(IconSource::path("settings_dark.svg"))
+            .with_size(16);
+        registry.register(descriptor.clone()).unwrap();
+        let mut metadata = IconThemeMetadata::new("theme", "Icon Theme", true);
+        assert!(metadata.validate().is_err(), "空图标主题应校验失败");
+        metadata.insert(descriptor).unwrap();
+        assert!(metadata.validate().is_ok());
+        assert!(metadata.validate_against_registry(&registry).is_ok());
+        assert!(
+            metadata
+                .insert(IconDescriptor::new("", IconSource::path("x.svg")))
+                .is_err()
+        );
+        let mut mismatched = metadata.clone();
+        mismatched
+            .insert(IconDescriptor::new("extra", IconSource::path("extra.svg")))
+            .unwrap();
+        assert!(mismatched.validate_against_registry(&registry).is_err());
+        let unnamed = IconThemeMetadata::new("id", " ", true);
+        assert!(unnamed.validate().is_err());
+        let wrong_key = IconThemeMetadata {
+            id: "t".into(),
+            name: "T".into(),
+            dark: false,
+            descriptors: BTreeMap::from([(
+                "alias".to_string(),
+                IconDescriptor::new("real", IconSource::symbol("x")),
+            )]),
+        };
+        assert!(wrong_key.validate().is_err());
     }
 }
