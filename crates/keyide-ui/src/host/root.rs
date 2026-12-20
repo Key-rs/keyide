@@ -782,6 +782,152 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             .is_some_and(|runtime| runtime.read(cx).session.run.read(cx).is_running())
     }
 
+    fn title_bar_disabled(
+        &self,
+        cx: &App,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) -> crate::chrome::title_bar::TitleBarDisabled {
+        use crate::chrome::title_bar::{TitleBarControl, TitleBarDisabled};
+        let mut disabled = TitleBarDisabled::none();
+        let Some(runtime) = Self::runtime(cx, host_window) else {
+            return disabled;
+        };
+        let session = runtime.read(cx).session.clone();
+        let run = session.run.read(cx);
+        if run.configurations().configurations.is_empty() {
+            disabled = disabled
+                .with(TitleBarControl::Run)
+                .with(TitleBarControl::Debug);
+        }
+        if !run.is_running() {
+            disabled = disabled.with(TitleBarControl::Stop);
+        }
+        disabled
+    }
+
+    fn title_bar_dropdown_items(
+        &self,
+        cx: &App,
+        host_window: keyide_platform::ui::host::HostWindowId,
+        kind: crate::chrome::title_bar::TitleBarDropdownKind,
+    ) -> Vec<crate::chrome::title_bar::TitleBarDropdownItem> {
+        use crate::chrome::title_bar::{TitleBarDropdownItem, TitleBarDropdownKind};
+        let runtime = Self::runtime(cx, host_window);
+        let content = crate::design::current_title_bar_content(cx);
+        let project_name = runtime
+            .as_ref()
+            .map(|runtime| runtime.read(cx).project().name().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| content.default_project_name.to_string());
+        match kind {
+            TitleBarDropdownKind::RunConfig => {
+                let Some(runtime) = runtime else {
+                    return vec![
+                        TitleBarDropdownItem::new("run-config-empty", "没有运行配置")
+                            .disabled(true)
+                            .hint("在 设置 › 运行配置 中添加"),
+                    ];
+                };
+                let run = runtime.read(cx).session.run.clone();
+                let run = run.read(cx);
+                let list = run.configurations();
+                if list.configurations.is_empty() {
+                    return vec![
+                        TitleBarDropdownItem::new("run-config-empty", "没有运行配置")
+                            .disabled(true)
+                            .hint("在 设置 › 运行配置 中添加"),
+                    ];
+                }
+                let active = list
+                    .active_configuration()
+                    .map(|configuration| configuration.id.clone());
+                list.configurations
+                    .iter()
+                    .map(|configuration| {
+                        TitleBarDropdownItem::new(
+                            configuration.id.clone(),
+                            configuration.name.clone(),
+                        )
+                        .checked(active.as_deref() == Some(configuration.id.as_str()))
+                    })
+                    .collect()
+            }
+            TitleBarDropdownKind::Branch => {
+                let branch = runtime
+                    .as_ref()
+                    .and_then(|runtime| {
+                        runtime
+                            .read(cx)
+                            .session
+                            .vcs
+                            .read(cx)
+                            .branch()
+                            .map(str::to_string)
+                    })
+                    .filter(|branch| !branch.is_empty())
+                    .unwrap_or_else(|| content.default_branch.to_string());
+                vec![
+                    TitleBarDropdownItem::new("current-branch", branch).checked(true),
+                    TitleBarDropdownItem::new("create-branch", "创建新分支…")
+                        .disabled(true)
+                        .hint("尚未接入（占位）"),
+                ]
+            }
+            TitleBarDropdownKind::Project => vec![
+                TitleBarDropdownItem::new("current-project", project_name).checked(true),
+                TitleBarDropdownItem::new("open-recent", "打开最近工程…")
+                    .disabled(true)
+                    .hint("尚未接入（占位）"),
+            ],
+            TitleBarDropdownKind::Profile => vec![
+                TitleBarDropdownItem::new("current-profile", content.default_profile).checked(true),
+                TitleBarDropdownItem::new("manage-profile", "管理配置…")
+                    .disabled(true)
+                    .hint("尚未接入（占位）"),
+            ],
+            TitleBarDropdownKind::Home => vec![
+                TitleBarDropdownItem::new("current-project", project_name).checked(true),
+                TitleBarDropdownItem::new("home-placeholder", "主页操作…")
+                    .disabled(true)
+                    .hint("尚未接入（占位）"),
+            ],
+            TitleBarDropdownKind::NewChat | TitleBarDropdownKind::NewChatMenu => vec![
+                TitleBarDropdownItem::new("new-chat-placeholder", content.new_chat_title)
+                    .disabled(true)
+                    .hint("尚未接入（占位）"),
+            ],
+        }
+    }
+
+    fn on_title_bar_dropdown_select(
+        &self,
+        frame: &mut crate::workbench::ide_frame::Workspace,
+        kind: crate::chrome::title_bar::TitleBarDropdownKind,
+        id: &str,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<crate::workbench::ide_frame::Workspace>,
+    ) {
+        use crate::chrome::title_bar::TitleBarDropdownKind;
+        if kind != TitleBarDropdownKind::RunConfig || id == "run-config-empty" {
+            return;
+        }
+        let host_window = frame.host_window_id();
+        let Some(runtime) = Self::runtime(cx, host_window) else {
+            return;
+        };
+        let project = runtime.read(cx).project();
+        let run = runtime.read(cx).session.run.clone();
+        let result = run.update(cx, |run, cx| run.activate_configuration(&project, id, cx));
+        if let Err(message) = result {
+            crate::notifications::warning(
+                window,
+                cx,
+                keyide_platform::notifications::WORKSPACE_GROUP,
+                format!("切换运行配置失败：{message}"),
+            );
+        }
+    }
+
     fn state_dir(
         &self,
         cx: &App,

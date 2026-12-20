@@ -104,6 +104,14 @@ pub struct ToggleMainMenu;
 #[action(namespace = chrome, no_json)]
 pub struct TitleBarPlaceholderAction(pub SharedString);
 
+/// 标题栏组合框展开下拉弹层：`menu` 为稳定菜单键，`anchor_x` 为触发点窗口坐标。
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = chrome, no_json)]
+pub struct OpenTitleBarDropdown {
+    pub menu: SharedString,
+    pub anchor_x: f32,
+}
+
 #[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
 #[action(namespace = dock, no_json)]
 pub struct FocusToolWindow(pub PanelName);

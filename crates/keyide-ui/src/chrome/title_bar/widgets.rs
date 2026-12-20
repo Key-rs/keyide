@@ -1,25 +1,53 @@
 //! 顶栏控件的小积木。所有尺寸、圆角、间距与颜色都读 `TitleBar` 令牌，
 //! 这里只做摆放；图标 key 来自产品安装的 `TitleBarContent`，字节由当前图标主题快照解析。
+//!
+//! 每个可见控件都由 `TitleBarFocus` 提供独立 `FocusHandle`（Tab 可达 + 键盘
+//! Enter/Space 激活 + `focus_visible` 焦点环），禁用态走 `TitleBarDisabled` 令牌映射：
+//! 阻断点击、退出 Tab 顺序并标记 `a11y_disabled`。
 
 use std::sync::Arc;
 
 use crate::design::{TitleBar, TitleBarContent, current_icon};
-use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::base::{A11yDisabledExt as _, TestSupportExt as _};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Div, ElementId, FontWeight, Hsla, Image, ImageFormat,
+    AnyElement, App, ClickEvent, Div, FocusHandle, FontWeight, Hsla, Image, ImageFormat,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, WindowControlArea, div, img,
     linear_color_stop, linear_gradient,
 };
 
-use super::ToggleMainMenu;
+use super::dropdown::TitleBarDropdownKind;
+use super::{TitleBarControl, TitleBarDisabled, TitleBarFocus, ToggleMainMenu};
 use crate::actions::builtin::{
-    BuildProjectAction, DebugActiveAction, GotoAction, OpenToolwindowMenu, RunActiveConfigAction,
-    StopActiveRunAction, TitleBarPlaceholderAction, ToggleSettingsEntryMenuAction,
+    BuildProjectAction, DebugActiveAction, GotoAction, OpenTitleBarDropdown, OpenToolwindowMenu,
+    RunActiveConfigAction, StopActiveRunAction, TitleBarPlaceholderAction,
+    ToggleSettingsEntryMenuAction,
 };
 use crate::panels::PanelName;
+
+/// 标题栏控件渲染上下文：令牌 + 产品图标/文案 + 每控件焦点句柄 + 禁用位集。
+#[derive(Clone, Copy)]
+pub(super) struct WidgetCtx<'a> {
+    pub bar: &'a TitleBar,
+    pub content: &'a TitleBarContent,
+    pub focus: &'a TitleBarFocus,
+    pub disabled: TitleBarDisabled,
+    pub cx: &'a App,
+}
+
+impl WidgetCtx<'_> {
+    fn is_disabled(self, control: TitleBarControl) -> bool {
+        self.disabled.contains(control)
+    }
+
+    fn handle(self, control: TitleBarControl) -> FocusHandle {
+        self.focus
+            .handle(control)
+            .tab_stop(!self.is_disabled(control))
+    }
+}
 
 /// 单色 SVG 一律经 `Icon::data` 走 alpha 掩模再按令牌染色：GPUI 的 `Icon` 只保留形状，
 /// 烘焙色（`#CED0D6` / `#57965C`）不直接上屏。多色产品 logo 另走 `logo()` 的 `img` 路径。
@@ -28,14 +56,30 @@ fn icon(data: &[u8], size: Pixels, color: Hsla) -> Icon {
 }
 
 fn combo(
-    id: &'static str,
-    bar: &TitleBar,
-    placeholder: &'static str,
+    ctx: WidgetCtx<'_>,
+    control: TitleBarControl,
+    menu: &'static str,
 ) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
-    let hover = bar.hover;
-    let pressed = bar.pressed;
+    let bar = ctx.bar;
+    let disabled = ctx.is_disabled(control);
+    let hover = if disabled {
+        Hsla::transparent_black()
+    } else {
+        bar.hover
+    };
+    let pressed = if disabled {
+        Hsla::transparent_black()
+    } else {
+        bar.pressed
+    };
+    let ring = bar.foreground;
+    let handle = ctx.handle(control);
+    let menu_key = SharedString::from(menu);
+    let menu_key_mouse = menu_key.clone();
+    let menu_key_keyboard = menu_key;
     div()
-        .id(id)
+        .id(control.id())
+        .aria_label(control.label())
         .test_support()
         .flex()
         .flex_none()
@@ -44,12 +88,43 @@ fn combo(
         .pl(bar.combo_padding)
         .pr(bar.combo_padding)
         .rounded(bar.button_radius)
-        .hover(|style| style.bg(hover))
-        .active(|style| style.bg(pressed))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        .opacity(if disabled { 0.4 } else { 1.0 })
+        .track_focus(&handle)
+        .focus_visible(move |style| style.border_1().border_color(ring))
+        .hover(move |style| style.bg(hover))
+        .active(move |style| style.bg(pressed))
+        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+            if disabled {
+                cx.stop_propagation();
+                return;
+            }
             window.prevent_default();
             cx.stop_propagation();
-            window.dispatch_action(Box::new(TitleBarPlaceholderAction(placeholder.into())), cx);
+            window.dispatch_action(
+                Box::new(OpenTitleBarDropdown {
+                    menu: menu_key_mouse.clone(),
+                    anchor_x: f32::from(event.position.x),
+                }),
+                cx,
+            );
+        })
+        .on_click(move |event: &ClickEvent, window, cx| {
+            if disabled {
+                cx.stop_propagation();
+                return;
+            }
+            if !matches!(event, ClickEvent::Keyboard(_)) {
+                return;
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            window.dispatch_action(
+                Box::new(OpenTitleBarDropdown {
+                    menu: menu_key_keyboard.clone(),
+                    anchor_x: f32::from(event.position().x),
+                }),
+                cx,
+            );
         })
 }
 
@@ -62,11 +137,11 @@ fn label(text: impl Into<SharedString>, bar: &TitleBar) -> Div {
         .child(text.into())
 }
 
-fn chevron(bar: &TitleBar, content: &TitleBarContent, cx: &gpui_kit::App) -> impl IntoElement {
+fn chevron(ctx: WidgetCtx<'_>) -> impl IntoElement {
     icon(
-        &current_icon(cx, content.icons.chevron),
-        bar.icon_small,
-        bar.icon,
+        &current_icon(ctx.cx, ctx.content.icons.chevron),
+        ctx.bar.icon_small,
+        ctx.bar.icon,
     )
 }
 
@@ -122,15 +197,24 @@ fn initial(project: &str) -> String {
     out
 }
 
-pub(super) fn hamburger(
-    bar: &TitleBar,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    let hover = bar.hover;
-    let pressed = bar.pressed;
+pub(super) fn hamburger(ctx: WidgetCtx<'_>) -> impl IntoElement {
+    let bar = ctx.bar;
+    let disabled = ctx.is_disabled(TitleBarControl::Menu);
+    let hover = if disabled {
+        Hsla::transparent_black()
+    } else {
+        bar.hover
+    };
+    let pressed = if disabled {
+        Hsla::transparent_black()
+    } else {
+        bar.pressed
+    };
+    let ring = bar.foreground;
+    let handle = ctx.handle(TitleBarControl::Menu);
     div()
         .id("titlebar-menu")
+        .aria_label("主菜单")
         .test_support()
         .flex()
         .flex_none()
@@ -139,150 +223,169 @@ pub(super) fn hamburger(
         .w(bar.button_size)
         .h(bar.button_size)
         .rounded(bar.button_radius)
-        .hover(|style| style.bg(hover))
-        .active(|style| style.bg(pressed))
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+        .opacity(if disabled { 0.4 } else { 1.0 })
+        .track_focus(&handle)
+        .focus_visible(move |style| style.border_1().border_color(ring))
+        .hover(move |style| style.bg(hover))
+        .active(move |style| style.bg(pressed))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            if disabled {
+                cx.stop_propagation();
+                return;
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(ToggleMainMenu), cx);
+        })
+        .on_click(move |event: &ClickEvent, window, cx| {
+            if disabled {
+                cx.stop_propagation();
+                return;
+            }
+            if !matches!(event, ClickEvent::Keyboard(_)) {
+                return;
+            }
             window.prevent_default();
             cx.stop_propagation();
             window.dispatch_action(Box::new(ToggleMainMenu), cx);
         })
         .child(icon(
-            &current_icon(cx, content.icons.menu),
+            &current_icon(ctx.cx, ctx.content.icons.menu),
             bar.icon_large,
             bar.icon,
         ))
+        .a11y_disabled(disabled)
 }
 
-pub(super) fn project_combo(
-    bar: &TitleBar,
-    name: &str,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    combo("titlebar-project", bar, "工程选择器")
-        .child(avatar(bar, name))
-        .child(div().ml(bar.combo_icon_gap).child(label(name, bar)))
-        .child(
-            div()
-                .ml(bar.combo_chevron_gap)
-                .child(chevron(bar, content, cx)),
-        )
+pub(super) fn project_combo(ctx: WidgetCtx<'_>, name: &str) -> impl IntoElement {
+    let disabled = ctx.is_disabled(TitleBarControl::Project);
+    combo(
+        ctx,
+        TitleBarControl::Project,
+        TitleBarDropdownKind::Project.key(),
+    )
+    .child(avatar(ctx.bar, name))
+    .child(div().ml(ctx.bar.combo_icon_gap).child(label(name, ctx.bar)))
+    .child(div().ml(ctx.bar.combo_chevron_gap).child(chevron(ctx)))
+    .a11y_disabled(disabled)
 }
 
-pub(super) fn branch_combo(
-    bar: &TitleBar,
-    branch: &str,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    combo("titlebar-branch", bar, "分支选择器")
-        .child(icon(
-            &current_icon(cx, content.icons.branch),
-            bar.icon_small,
-            bar.icon,
-        ))
-        .child(div().ml(bar.combo_icon_gap).child(label(branch, bar)))
-        .child(
-            div()
-                .ml(bar.combo_chevron_gap)
-                .child(chevron(bar, content, cx)),
-        )
+pub(super) fn branch_combo(ctx: WidgetCtx<'_>, branch: &str) -> impl IntoElement {
+    let disabled = ctx.is_disabled(TitleBarControl::Branch);
+    combo(
+        ctx,
+        TitleBarControl::Branch,
+        TitleBarDropdownKind::Branch.key(),
+    )
+    .child(icon(
+        &current_icon(ctx.cx, ctx.content.icons.branch),
+        ctx.bar.icon_small,
+        ctx.bar.icon,
+    ))
+    .child(
+        div()
+            .ml(ctx.bar.combo_icon_gap)
+            .child(label(branch, ctx.bar)),
+    )
+    .child(div().ml(ctx.bar.combo_chevron_gap).child(chevron(ctx)))
+    .a11y_disabled(disabled)
 }
 
-pub(super) fn home_combo(
-    bar: &TitleBar,
-    title: &str,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    combo("titlebar-home", bar, "主页菜单")
+pub(super) fn home_combo(ctx: WidgetCtx<'_>, title: &str) -> impl IntoElement {
+    let disabled = ctx.is_disabled(TitleBarControl::Home);
+    combo(ctx, TitleBarControl::Home, TitleBarDropdownKind::Home.key())
         .aria_label(title.to_string())
         .child(icon(
-            &current_icon(cx, content.icons.home),
-            bar.icon_small,
-            bar.icon,
+            &current_icon(ctx.cx, ctx.content.icons.home),
+            ctx.bar.icon_small,
+            ctx.bar.icon,
         ))
-        .child(div().ml(bar.home_icon_gap).child(label(title, bar)))
-        .child(
-            div()
-                .ml(bar.combo_chevron_gap)
-                .child(chevron(bar, content, cx)),
-        )
+        .child(div().ml(ctx.bar.home_icon_gap).child(label(title, ctx.bar)))
+        .child(div().ml(ctx.bar.combo_chevron_gap).child(chevron(ctx)))
+        .a11y_disabled(disabled)
 }
 
-pub(super) fn profile_combo(
-    bar: &TitleBar,
-    profile: &str,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    combo("titlebar-profile", bar, "配置选择器")
-        .child(label(profile, bar))
-        .child(
-            div()
-                .ml(bar.combo_chevron_gap)
-                .child(chevron(bar, content, cx)),
-        )
+pub(super) fn profile_combo(ctx: WidgetCtx<'_>, profile: &str) -> impl IntoElement {
+    let disabled = ctx.is_disabled(TitleBarControl::Profile);
+    combo(
+        ctx,
+        TitleBarControl::Profile,
+        TitleBarDropdownKind::Profile.key(),
+    )
+    .child(label(profile, ctx.bar))
+    .child(div().ml(ctx.bar.combo_chevron_gap).child(chevron(ctx)))
+    .a11y_disabled(disabled)
 }
 
-pub(super) fn run_config_combo(
-    bar: &TitleBar,
-    name: &str,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    combo("titlebar-run-config", bar, "运行配置选择器")
+pub(super) fn run_config_combo(ctx: WidgetCtx<'_>, name: &str) -> impl IntoElement {
+    let disabled = ctx.is_disabled(TitleBarControl::RunConfig);
+    combo(
+        ctx,
+        TitleBarControl::RunConfig,
+        TitleBarDropdownKind::RunConfig.key(),
+    )
+    .child(icon(
+        &current_icon(ctx.cx, ctx.content.icons.run_configuration),
+        ctx.bar.icon_small,
+        ctx.bar.icon,
+    ))
+    .child(div().ml(ctx.bar.combo_icon_gap).child(label(name, ctx.bar)))
+    .child(div().ml(ctx.bar.combo_chevron_gap).child(chevron(ctx)))
+    .a11y_disabled(disabled)
+}
+
+pub(super) fn search_button(ctx: WidgetCtx<'_>) -> impl IntoElement {
+    pressable_action(ctx, TitleBarControl::Search, GotoAction)
+        .w(ctx.bar.button_size)
         .child(icon(
-            &current_icon(cx, content.icons.run_configuration),
-            bar.icon_small,
-            bar.icon,
+            &current_icon(ctx.cx, ctx.content.icons.search),
+            ctx.bar.icon_large,
+            ctx.bar.icon,
         ))
-        .child(div().ml(bar.combo_icon_gap).child(label(name, bar)))
-        .child(
-            div()
-                .ml(bar.combo_chevron_gap)
-                .child(chevron(bar, content, cx)),
-        )
+        .a11y_disabled(ctx.is_disabled(TitleBarControl::Search))
 }
 
-pub(super) fn search_button(
-    bar: &TitleBar,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    pressable_action("titlebar-search", bar, GotoAction)
-        .w(bar.button_size)
-        .child(icon(
-            &current_icon(cx, content.icons.search),
-            bar.icon_large,
-            bar.icon,
-        ))
+pub(super) fn settings_button(ctx: WidgetCtx<'_>) -> impl IntoElement {
+    pressable_action(
+        ctx,
+        TitleBarControl::Settings,
+        ToggleSettingsEntryMenuAction,
+    )
+    .w(ctx.bar.button_size)
+    .child(icon(
+        &current_icon(ctx.cx, ctx.content.icons.settings),
+        ctx.bar.icon_large,
+        ctx.bar.icon,
+    ))
+    .a11y_disabled(ctx.is_disabled(TitleBarControl::Settings))
 }
 
-pub(super) fn settings_button(
-    bar: &TitleBar,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    pressable_action("titlebar-settings", bar, ToggleSettingsEntryMenuAction)
-        .w(bar.button_size)
-        .child(icon(
-            &current_icon(cx, content.icons.settings),
-            bar.icon_large,
-            bar.icon,
-        ))
-}
-
-/// 带动作的标题栏按钮：与 [`pressable`] 同样的 hover/pressed 形状，点击派发动作。
+/// 带动作的标题栏按钮：统一 hover/pressed/focus-visible/disabled 形状，点击或键盘
+/// Enter/Space 派发动作（禁用时阻断并退出 Tab 顺序）。
 fn pressable_action<A: gpui_kit::Action + Clone + 'static>(
-    id: impl Into<ElementId>,
-    bar: &TitleBar,
+    ctx: WidgetCtx<'_>,
+    control: TitleBarControl,
     action: A,
 ) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
-    let hover = bar.hover;
-    let pressed = bar.pressed;
+    let bar = ctx.bar;
+    let disabled = ctx.is_disabled(control);
+    let hover = if disabled {
+        Hsla::transparent_black()
+    } else {
+        bar.hover
+    };
+    let pressed = if disabled {
+        Hsla::transparent_black()
+    } else {
+        bar.pressed
+    };
+    let ring = bar.foreground;
+    let handle = ctx.handle(control);
+    let mouse_action = action.clone();
+    let keyboard_action = action;
     div()
-        .id(id)
+        .id(control.id())
+        .aria_label(control.label())
         .test_support()
         .flex()
         .flex_none()
@@ -290,38 +393,61 @@ fn pressable_action<A: gpui_kit::Action + Clone + 'static>(
         .justify_center()
         .h(bar.button_size)
         .rounded(bar.button_radius)
-        .hover(|style| style.bg(hover))
-        .active(|style| style.bg(pressed))
+        .opacity(if disabled { 0.4 } else { 1.0 })
+        .track_focus(&handle)
+        .focus_visible(move |style| style.border_1().border_color(ring))
+        .hover(move |style| style.bg(hover))
+        .active(move |style| style.bg(pressed))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            if disabled {
+                cx.stop_propagation();
+                return;
+            }
             window.prevent_default();
             cx.stop_propagation();
-            window.dispatch_action(Box::new(action.clone()), cx);
+            window.dispatch_action(Box::new(mouse_action.clone()), cx);
+        })
+        .on_click(move |event: &ClickEvent, window, cx| {
+            if disabled {
+                cx.stop_propagation();
+                return;
+            }
+            if !matches!(event, ClickEvent::Keyboard(_)) {
+                return;
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(keyboard_action.clone()), cx);
         })
 }
 
-pub(super) fn build_button(
-    bar: &TitleBar,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    pressable_action("titlebar-build", bar, BuildProjectAction)
-        .w(bar.button_size)
+pub(super) fn build_button(ctx: WidgetCtx<'_>) -> impl IntoElement {
+    pressable_action(ctx, TitleBarControl::Build, BuildProjectAction)
+        .w(ctx.bar.button_size)
         .child(icon(
-            &current_icon(cx, content.icons.build),
-            bar.icon_small,
-            bar.icon,
+            &current_icon(ctx.cx, ctx.content.icons.build),
+            ctx.bar.icon_small,
+            ctx.bar.icon,
         ))
+        .a11y_disabled(ctx.is_disabled(TitleBarControl::Build))
 }
 
 /// 运行中态的主按钮和停止按钮要有实心背景（绿色重跑 / 红色停止），hover/pressed 不再顶掉底色。
 fn solid_action<A: gpui_kit::Action + Clone + 'static>(
-    id: impl Into<ElementId>,
-    bar: &TitleBar,
+    ctx: WidgetCtx<'_>,
+    control: TitleBarControl,
     action: A,
     background: Hsla,
 ) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
+    let bar = ctx.bar;
+    let disabled = ctx.is_disabled(control);
+    let ring = bar.foreground;
+    let handle = ctx.handle(control);
+    let mouse_action = action.clone();
+    let keyboard_action = action;
     div()
-        .id(id)
+        .id(control.id())
+        .aria_label(control.label())
         .test_support()
         .flex()
         .flex_none()
@@ -330,143 +456,139 @@ fn solid_action<A: gpui_kit::Action + Clone + 'static>(
         .w(bar.button_size)
         .h(bar.button_size)
         .rounded(bar.button_radius)
-        .bg(background)
+        .bg(if disabled {
+            background.opacity(0.4)
+        } else {
+            background
+        })
+        .opacity(if disabled { 0.5 } else { 1.0 })
+        .track_focus(&handle)
+        .focus_visible(move |style| style.border_1().border_color(ring))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            if disabled {
+                cx.stop_propagation();
+                return;
+            }
             window.prevent_default();
             cx.stop_propagation();
-            window.dispatch_action(Box::new(action.clone()), cx);
+            window.dispatch_action(Box::new(mouse_action.clone()), cx);
+        })
+        .on_click(move |event: &ClickEvent, window, cx| {
+            if disabled {
+                cx.stop_propagation();
+                return;
+            }
+            if !matches!(event, ClickEvent::Keyboard(_)) {
+                return;
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(keyboard_action.clone()), cx);
         })
 }
 
-pub(super) fn run_button(
-    bar: &TitleBar,
-    running: bool,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> AnyElement {
+pub(super) fn run_button(ctx: WidgetCtx<'_>, running: bool) -> AnyElement {
+    let bar = ctx.bar;
+    let disabled = ctx.is_disabled(TitleBarControl::Run);
     if running {
         solid_action(
-            "titlebar-run",
-            bar,
+            ctx,
+            TitleBarControl::Run,
             RunActiveConfigAction,
             bar.running_background,
         )
         .child(icon(
-            &current_icon(cx, content.icons.rerun),
+            &current_icon(ctx.cx, ctx.content.icons.rerun),
             bar.icon_small,
             bar.running_foreground,
         ))
+        .a11y_disabled(disabled)
         .into_any_element()
     } else {
-        pressable_action("titlebar-run", bar, RunActiveConfigAction)
+        pressable_action(ctx, TitleBarControl::Run, RunActiveConfigAction)
             .w(bar.button_size)
             .child(icon(
-                &current_icon(cx, content.icons.run),
+                &current_icon(ctx.cx, ctx.content.icons.run),
                 bar.icon_small,
                 bar.run_green,
             ))
+            .a11y_disabled(disabled)
             .into_any_element()
     }
 }
 
-pub(super) fn stop_button(
-    bar: &TitleBar,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> AnyElement {
+pub(super) fn stop_button(ctx: WidgetCtx<'_>) -> AnyElement {
+    let bar = ctx.bar;
+    let disabled = ctx.is_disabled(TitleBarControl::Stop);
     solid_action(
-        "titlebar-stop",
-        bar,
+        ctx,
+        TitleBarControl::Stop,
         StopActiveRunAction,
         bar.stop_background,
     )
     .child(icon(
-        &current_icon(cx, content.icons.stop),
+        &current_icon(ctx.cx, ctx.content.icons.stop),
         bar.icon_small,
         bar.running_foreground,
     ))
+    .a11y_disabled(disabled)
     .into_any_element()
 }
 
-pub(super) fn debug_button(
-    bar: &TitleBar,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    pressable_action("titlebar-debug", bar, DebugActiveAction)
-        .w(bar.button_size)
+pub(super) fn debug_button(ctx: WidgetCtx<'_>) -> impl IntoElement {
+    pressable_action(ctx, TitleBarControl::Debug, DebugActiveAction)
+        .w(ctx.bar.button_size)
         .child(icon(
-            &current_icon(cx, content.icons.debug),
-            bar.icon_small,
-            bar.run_green,
+            &current_icon(ctx.cx, ctx.content.icons.debug),
+            ctx.bar.icon_small,
+            ctx.bar.run_green,
         ))
+        .a11y_disabled(ctx.is_disabled(TitleBarControl::Debug))
 }
 
-pub(super) fn more_button(
-    bar: &TitleBar,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
+pub(super) fn more_button(ctx: WidgetCtx<'_>) -> impl IntoElement {
     pressable_action(
-        "titlebar-more",
-        bar,
+        ctx,
+        TitleBarControl::More,
         OpenToolwindowMenu(PanelName("project")),
     )
-    .w(bar.button_size)
+    .w(ctx.bar.button_size)
     .child(icon(
-        &current_icon(cx, content.icons.more),
-        bar.icon_small,
-        bar.icon,
+        &current_icon(ctx.cx, ctx.content.icons.more),
+        ctx.bar.icon_small,
+        ctx.bar.icon,
     ))
+    .a11y_disabled(ctx.is_disabled(TitleBarControl::More))
 }
 
 /// 新建会话分裂按钮：左段 [图标 + 文字]｜1×20 竖线｜右段 [▾]。
-fn segment(
-    id: &'static str,
-    bar: &TitleBar,
-    placeholder: &'static str,
-) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
-    let hover = bar.hover;
-    let pressed = bar.pressed;
-    div()
-        .id(id)
-        .test_support()
-        .flex()
-        .flex_none()
-        .items_center()
-        .h(bar.button_size)
-        .hover(|style| style.bg(hover))
-        .active(|style| style.bg(pressed))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-            window.dispatch_action(Box::new(TitleBarPlaceholderAction(placeholder.into())), cx);
-        })
-}
-
-pub(super) fn new_chat_button(
-    bar: &TitleBar,
-    title: &str,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
+/// 左段保留占位动作（宿主提示尚未接入），右段展开下拉弹层。
+pub(super) fn new_chat_button(ctx: WidgetCtx<'_>, title: &str) -> impl IntoElement {
+    let bar = ctx.bar;
+    let left_disabled = ctx.is_disabled(TitleBarControl::NewChat);
+    let right_disabled = ctx.is_disabled(TitleBarControl::NewChatMenu);
     div()
         .flex()
         .flex_none()
         .items_center()
         .h(bar.button_size)
         .child(
-            segment("titlebar-new-chat", bar, "新建会话")
-                .pl(bar.combo_padding)
-                .pr(bar.newchat_divider_gap)
-                .rounded_tl(bar.button_radius)
-                .rounded_bl(bar.button_radius)
-                .child(icon(
-                    &current_icon(cx, content.icons.new_chat),
-                    bar.icon_small,
-                    bar.icon,
-                ))
-                .child(div().ml(bar.combo_icon_gap).child(label(title, bar))),
+            pressable_action(
+                ctx,
+                TitleBarControl::NewChat,
+                TitleBarPlaceholderAction(SharedString::from("新建会话")),
+            )
+            .pl(bar.combo_padding)
+            .pr(bar.newchat_divider_gap)
+            .rounded_tl(bar.button_radius)
+            .rounded_bl(bar.button_radius)
+            .child(icon(
+                &current_icon(ctx.cx, ctx.content.icons.new_chat),
+                bar.icon_small,
+                bar.icon,
+            ))
+            .child(div().ml(bar.combo_icon_gap).child(label(title, bar)))
+            .a11y_disabled(left_disabled),
         )
         .child(
             div()
@@ -476,12 +598,17 @@ pub(super) fn new_chat_button(
                 .bg(bar.separator),
         )
         .child(
-            segment("titlebar-new-chat-menu", bar, "新建会话选项")
-                .pl(bar.newchat_divider_gap)
-                .pr(bar.combo_padding)
-                .rounded_tr(bar.button_radius)
-                .rounded_br(bar.button_radius)
-                .child(chevron(bar, content, cx)),
+            combo(
+                ctx,
+                TitleBarControl::NewChatMenu,
+                TitleBarDropdownKind::NewChatMenu.key(),
+            )
+            .pl(bar.newchat_divider_gap)
+            .pr(bar.combo_padding)
+            .rounded_tr(bar.button_radius)
+            .rounded_br(bar.button_radius)
+            .child(chevron(ctx))
+            .a11y_disabled(right_disabled),
         )
 }
 
@@ -550,12 +677,9 @@ pub(super) fn window_button(
         ))
 }
 
-pub(super) fn window_controls(
-    bar: &TitleBar,
-    maximized: bool,
-    content: &TitleBarContent,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
+pub(super) fn window_controls(ctx: WidgetCtx<'_>, maximized: bool) -> impl IntoElement {
+    let bar = ctx.bar;
+    let content = ctx.content;
     let (maximize_icon, maximize_label) = if maximized {
         (content.icons.restore, "还原")
     } else {
@@ -571,21 +695,21 @@ pub(super) fn window_controls(
             content.icons.minimize,
             WindowAction::Minimize,
             "最小化",
-            cx,
+            ctx.cx,
         ))
         .child(window_button(
             bar,
             maximize_icon,
             WindowAction::Maximize,
             maximize_label,
-            cx,
+            ctx.cx,
         ))
         .child(window_button(
             bar,
             content.icons.close,
             WindowAction::Close,
             "关闭",
-            cx,
+            ctx.cx,
         ))
 }
 

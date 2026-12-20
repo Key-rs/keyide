@@ -260,6 +260,11 @@ fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut Tes
                         this.log(format!("placeholder:{}", action.0), cx);
                     }),
                 )
+                .on_action(cx.listener(
+                    |this, action: &keyide_ui::actions::builtin::OpenTitleBarDropdown, _, cx| {
+                        this.log(format!("dropdown:{}", action.menu), cx);
+                    },
+                ))
                 .child(title_bar(
                     Some(TitleBarProject {
                         name: "keyide",
@@ -310,11 +315,449 @@ fn hamburger_controls_dispatch_real_actions_and_placeholder_notices(cx: &mut Tes
         "{entries:?}"
     );
     assert!(
-        entries
-            .iter()
-            .any(|entry| entry == "placeholder:工程选择器"),
-        "{entries:?}"
+        entries.iter().any(|entry| entry == "dropdown:project"),
+        "工程组合框点击应打开下拉弹层：{entries:?}"
     );
+}
+
+#[gpui_kit::test]
+fn title_bar_controls_are_tab_focusable_and_keyboard_activated(cx: &mut TestAppContext) {
+    use gpui_kit::{
+        FocusHandle, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
+        Styled as _,
+    };
+    use keyide_ui::actions::builtin::BuildProjectAction;
+    use keyide_ui::chrome::title_bar::{
+        TitleBarControl, TitleBarDisabled, TitleBarFocus, TitleBarState, title_bar_with_state,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct FocusHarness {
+        menu: Entity<AppMenuBar>,
+        root: FocusHandle,
+        focus: TitleBarFocus,
+        disabled: TitleBarDisabled,
+        log: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl Render for FocusHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .tab_group()
+                .track_focus(&self.root)
+                .on_action(cx.listener(|this, _: &ToggleMainMenu, _, cx| {
+                    this.log.borrow_mut().push("menu".into());
+                    cx.notify();
+                }))
+                .on_action(cx.listener(|this, _: &BuildProjectAction, _, cx| {
+                    this.log.borrow_mut().push("build".into());
+                    cx.notify();
+                }))
+                .on_action(cx.listener(
+                    |this, action: &keyide_ui::actions::builtin::OpenTitleBarDropdown, _, cx| {
+                        this.log
+                            .borrow_mut()
+                            .push(format!("dropdown:{}", action.menu));
+                        cx.notify();
+                    },
+                ))
+                .child(title_bar_with_state(
+                    Some(TitleBarProject {
+                        name: "keyide",
+                        branch: "main",
+                        profile: "dev",
+                        run_configuration: "Run keyide",
+                    }),
+                    TitleBarMode::Hamburger,
+                    self.menu.clone(),
+                    None,
+                    TitleBarState {
+                        focus: Some(&self.focus),
+                        disabled: self.disabled,
+                        ..TitleBarState::default()
+                    },
+                    cx,
+                ))
+        }
+    }
+
+    cx.update(crate::app::init);
+    let menu = cx.update(crate::action::carrier::install_bar);
+    let root = cx.update(|cx| cx.focus_handle());
+    let focus = cx.update(|cx| TitleBarFocus::new(cx));
+    let build_handle = focus.handle(TitleBarControl::Build);
+    let run_handle = focus.handle(TitleBarControl::Run);
+    let focus_for_window = focus;
+    let root_for_window = root.clone();
+    let disabled = TitleBarDisabled::none()
+        .with(TitleBarControl::Menu)
+        .with(TitleBarControl::Run);
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let log_for_window = log.clone();
+    let handle: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(160.)), move |window, cx| {
+            let view = cx.new(|_| FocusHarness {
+                menu,
+                root: root_for_window,
+                focus: focus_for_window,
+                disabled,
+                log: log_for_window,
+            });
+            gpui_kit::base::Root::new(view, window, cx)
+        })
+        .into();
+    cx.update_window(handle, |_, window, cx| {
+        window.activate_window();
+        root.focus(window, cx);
+        window.render_frame(cx);
+        // Tab 跳过禁用控件（Menu），首个可聚焦控件是工程选择器。
+        window.press("tab", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("titlebar-project").focused(),
+            Some(true),
+            "Tab 应跳过禁用控件落到工程选择器"
+        );
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            log.borrow().iter().any(|entry| entry == "dropdown:project"),
+            "Enter 应激活组合框下拉：{:?}",
+            log.borrow()
+        );
+
+        // 直接聚焦构建按钮：Enter 与 Space 都派发真实 BuildProjectAction。
+        build_handle.focus(window, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("titlebar-build").focused(), Some(true));
+        window.press("enter", cx);
+        window.press("space", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let builds = log
+            .borrow()
+            .iter()
+            .filter(|entry| entry.as_str() == "build")
+            .count();
+        assert_eq!(builds, 2, "Enter/Space 各派发一次构建：{:?}", log.borrow());
+
+        // 禁用的运行按钮：即使被聚焦/点击也不派发动作，且暴露 disabled 语义。
+        assert_eq!(window.find("titlebar-run").disabled(), Some(true));
+        assert_ne!(window.find("titlebar-build").disabled(), Some(true));
+        window.click("titlebar-run", cx);
+        run_handle.focus(window, cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        !log.borrow()
+            .iter()
+            .any(|entry| entry == "dropdown:run-config"),
+        "禁用运行控件不应触发点击/键盘动作"
+    );
+}
+
+#[gpui_kit::test]
+fn title_bar_dropdown_renders_items_keyboard_selection_and_dismiss(cx: &mut TestAppContext) {
+    use gpui_kit::{
+        Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
+        StatefulInteractiveElement as _, Styled as _, div,
+    };
+    use keyide_ui::chrome::title_bar::{
+        TitleBarControl, TitleBarDropdown, TitleBarDropdownEvent, TitleBarDropdownItem,
+        TitleBarDropdownKind, TitleBarFocus, TitleBarState, title_bar_with_state,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct DropdownHarness {
+        menu: Entity<AppMenuBar>,
+        root: FocusHandle,
+        focus: TitleBarFocus,
+        dropdown: Entity<TitleBarDropdown>,
+        items: Vec<TitleBarDropdownItem>,
+    }
+
+    impl Render for DropdownHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            use gpui_kit::base::TestSupportExt as _;
+            let items = self.items.clone();
+            div()
+                .id("dropdown-outside")
+                .test_support()
+                .size_full()
+                .tab_group()
+                .track_focus(&self.root)
+                .on_action(cx.listener(
+                    move |this,
+                          action: &keyide_ui::actions::builtin::OpenTitleBarDropdown,
+                          window,
+                          cx| {
+                        let Some(kind) = TitleBarDropdownKind::from_key(&action.menu) else {
+                            return;
+                        };
+                        this.dropdown.update(cx, |dropdown, cx| {
+                            dropdown.open(kind, px(action.anchor_x), items.clone(), window, cx);
+                        });
+                        cx.notify();
+                    },
+                ))
+                .child(title_bar_with_state(
+                    Some(TitleBarProject {
+                        name: "keyide",
+                        branch: "main",
+                        profile: "dev",
+                        run_configuration: "Run keyide",
+                    }),
+                    TitleBarMode::Hamburger,
+                    self.menu.clone(),
+                    None,
+                    TitleBarState {
+                        focus: Some(&self.focus),
+                        ..TitleBarState::default()
+                    },
+                    cx,
+                ))
+                .child(self.dropdown.clone())
+        }
+    }
+
+    cx.update(crate::app::init);
+    let menu = cx.update(crate::action::carrier::install_bar);
+    let root_focus = cx.update(|cx| cx.focus_handle());
+    let focus = cx.update(|cx| TitleBarFocus::new(cx));
+    let root_for_window = root_focus.clone();
+    let items = vec![
+        TitleBarDropdownItem::new("current", "Dev").checked(true),
+        TitleBarDropdownItem::new("release", "Release"),
+        TitleBarDropdownItem::new("placeholder", "编辑运行配置…")
+            .disabled(true)
+            .hint("尚未接入（占位）"),
+    ];
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let log_for_window = log.clone();
+    let handle: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(300.)), move |_, cx| {
+            let dropdown = cx.new(TitleBarDropdown::new);
+            let log_sub = log_for_window.clone();
+            cx.subscribe(
+                &dropdown,
+                move |_, _, event: &TitleBarDropdownEvent, _| match event {
+                    TitleBarDropdownEvent::Selected { kind, id } => log_sub
+                        .borrow_mut()
+                        .push(format!("selected:{}:{}", kind.key(), id)),
+                    TitleBarDropdownEvent::Closed => log_sub.borrow_mut().push("closed".into()),
+                },
+            )
+            .detach();
+            DropdownHarness {
+                menu,
+                root: root_for_window,
+                focus,
+                dropdown,
+                items,
+            }
+        })
+        .into();
+    cx.update_window(handle, |_, window, cx| {
+        root_focus.focus(window, cx);
+        window.render_frame(cx);
+        window.click("titlebar-run-config", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let panel = window.find("titlebar-dropdown").bounds();
+        let run_config = window.find("titlebar-run-config").bounds();
+        assert_eq!(f32::from(panel.origin.y), 42.0, "弹层贴标题栏下缘 2px");
+        let click_x = f32::from(run_config.origin.x) + f32::from(run_config.size.width) / 2.0;
+        assert!(
+            (f32::from(panel.origin.x) - click_x).abs() <= 2.0,
+            "弹层锚定到触发点击位置（panel x={}, click x={click_x}）",
+            f32::from(panel.origin.x)
+        );
+        assert_eq!(f32::from(panel.size.width), 260.0);
+        assert_eq!(
+            window.find("titlebar-dropdown-item-current").label(),
+            Some("Dev")
+        );
+        assert_eq!(
+            window.find("titlebar-dropdown-item-placeholder").disabled(),
+            Some(true),
+            "禁用占位项暴露 disabled 语义"
+        );
+        // 初始选中首项；Down 跳过禁用项落到 Release；Enter 选择并关闭。
+        window.press("down", cx);
+        window.render_frame(cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-dropdown").is_none(), "选择后关闭");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        log.borrow()
+            .iter()
+            .any(|entry| entry == "selected:run-config:release"),
+        "{:?}",
+        log.borrow()
+    );
+
+    // 再次打开：Esc 关闭并恢复焦点。
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("titlebar-run-config", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-dropdown").is_some());
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("titlebar-dropdown").is_none(),
+            "Esc 关闭弹层"
+        );
+
+        // 再次打开：点击外部关闭。
+        window.click("titlebar-run-config", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-dropdown").is_some());
+        window.click("dropdown-outside", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("titlebar-dropdown").is_none(),
+            "外点关闭弹层"
+        );
+    })
+    .unwrap();
+    let _ = log;
+}
+
+#[gpui_kit::test]
+fn workspace_title_bar_disables_run_without_configuration_and_uses_real_run_configs(
+    cx: &mut TestAppContext,
+) {
+    use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
+
+    let base = std::env::temp_dir().join(format!("keyide-titlebar-host-{}", std::process::id()));
+    let root = base.join("project");
+    let config = base.join("config");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&root).expect("建工程目录");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装配工程");
+    });
+    cx.run_until_parked();
+    let handle: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(700.)), |window, cx| {
+            let view = cx.new(|cx| crate::workspace::Workspace::new(window, cx));
+            gpui_kit::base::Root::new(view, window, cx)
+        })
+        .into();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("titlebar-run").disabled(),
+            Some(true),
+            "无运行配置时运行按钮真实禁用"
+        );
+        assert_eq!(window.find("titlebar-debug").disabled(), Some(true));
+        assert_ne!(window.find("titlebar-build").disabled(), Some(true));
+        window.click("titlebar-run-config", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-dropdown").is_some());
+        assert_eq!(
+            window
+                .find("titlebar-dropdown-item-run-config-empty")
+                .disabled(),
+            Some(true)
+        );
+        assert!(
+            window
+                .find("titlebar-dropdown-item-run-config-empty")
+                .label()
+                .is_some_and(|label| label.contains("没有运行配置"))
+        );
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-dropdown").is_none());
+    })
+    .unwrap();
+
+    // 写入真实运行配置 → 刷新后运行/调试启用，下拉列出配置并可切换活动配置并持久化。
+    cx.update(|cx| {
+        let project = crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone();
+        let run = crate::workspace_session::run(cx).expect("运行运行时");
+        let list = RunConfigurationList {
+            configurations: vec![
+                RunConfiguration::new("dev", "Dev Run", "echo"),
+                RunConfiguration::new("release", "Release Run", "echo"),
+            ],
+            active: None,
+        };
+        run.update(cx, |run, cx| {
+            run.save_configurations(&project, list, cx)
+                .expect("保存运行配置")
+        });
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_ne!(window.find("titlebar-run").disabled(), Some(true));
+        assert_ne!(window.find("titlebar-debug").disabled(), Some(true));
+        window.click("titlebar-run-config", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("titlebar-dropdown-item-dev").label(),
+            Some("Dev Run")
+        );
+        assert_eq!(
+            window.find("titlebar-dropdown-item-release").label(),
+            Some("Release Run")
+        );
+        window.click("titlebar-dropdown-item-release", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("titlebar-dropdown").is_none());
+    })
+    .unwrap();
+    cx.update(|cx| {
+        let project = crate::workspace_runtime::active_project(cx)
+            .expect("工程")
+            .clone();
+        let run = crate::workspace_session::run(cx).expect("运行运行时");
+        let active = run.read(cx).active_configuration().map(|c| c.id.clone());
+        assert_eq!(active.as_deref(), Some("release"), "选择下拉项切换活动配置");
+        let saved = project.run_manager().reload().expect("重读运行配置");
+        assert_eq!(saved.active.as_deref(), Some("release"), "活动配置已持久化");
+    });
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[gpui_kit::test]

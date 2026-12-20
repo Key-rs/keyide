@@ -28,11 +28,11 @@ use crate::actions::ShowDiffAction;
 use crate::actions::builtin::{
     BuildProjectAction, CleanProjectAction, DebugActiveAction, DebugContinueAction,
     DebugStepInAction, DebugStepOutAction, DebugStepOverAction, FocusToolWindow, GotoAction,
-    HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction, OpenToolwindowMenu,
-    RebuildProjectAction, RenameSymbolAction, ResetToolWindowLayoutAction, RunActiveConfigAction,
-    RunTestsAction, SaveAllAction, ShowLocalHistoryAction, ShowParameterInfoAction,
-    ShowSettingsAction, StopActiveRunAction, TitleBarPlaceholderAction, ToggleLineBreakpointAction,
-    ToggleMainMenu, ToggleSettingsEntryMenuAction,
+    HideToolWindow, HighlightUsagesInFileAction, OpenFolderAction, OpenTitleBarDropdown,
+    OpenToolwindowMenu, RebuildProjectAction, RenameSymbolAction, ResetToolWindowLayoutAction,
+    RunActiveConfigAction, RunTestsAction, SaveAllAction, ShowLocalHistoryAction,
+    ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction, TitleBarPlaceholderAction,
+    ToggleLineBreakpointAction, ToggleMainMenu, ToggleSettingsEntryMenuAction,
 };
 use crate::actions::carrier;
 use crate::actions::expanded_menu::ExpandedMenu;
@@ -120,6 +120,36 @@ pub trait FrameHost: 'static {
     fn is_running(&self, cx: &App, host_window: HostWindowId) -> bool {
         let _ = (cx, host_window);
         false
+    }
+    /// 标题栏真实禁用位集（例如无运行配置时禁用运行/调试）；默认无禁用。
+    fn title_bar_disabled(
+        &self,
+        cx: &App,
+        host_window: HostWindowId,
+    ) -> title_bar::TitleBarDisabled {
+        let _ = (cx, host_window);
+        title_bar::TitleBarDisabled::none()
+    }
+    /// 标题栏下拉弹层条目；返回空时由 Workspace 回退到中性默认模型。
+    fn title_bar_dropdown_items(
+        &self,
+        cx: &App,
+        host_window: HostWindowId,
+        kind: title_bar::TitleBarDropdownKind,
+    ) -> Vec<title_bar::TitleBarDropdownItem> {
+        let _ = (cx, host_window, kind);
+        Vec::new()
+    }
+    /// 下拉弹层选中条目后的宿主路由（真实动作/持久化）。
+    fn on_title_bar_dropdown_select(
+        &self,
+        frame: &mut Workspace,
+        kind: title_bar::TitleBarDropdownKind,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let _ = (frame, kind, id, window, cx);
     }
     fn state_dir(&self, cx: &App, host_window: HostWindowId) -> Option<PathBuf> {
         let _ = (cx, host_window);
@@ -263,6 +293,8 @@ pub struct Workspace {
     app_menu_bar: Entity<AppMenuBar>,
     expanded_menu: Entity<ExpandedMenu>,
     settings_entry_menu: Entity<SettingsEntryMenu>,
+    titlebar_focus: title_bar::TitleBarFocus,
+    titlebar_dropdown: Entity<title_bar::TitleBarDropdown>,
     palette: Entity<Palette>,
     last_saved: Option<DockAreaState>,
     last_saved_layout: Option<Vec<tool_windows::SavedToolWindowState>>,
@@ -428,6 +460,22 @@ impl Workspace {
         let settings_entry_menu = cx.new(SettingsEntryMenu::new);
         cx.observe(&settings_entry_menu, |_, _, cx| cx.notify())
             .detach();
+        let titlebar_focus = title_bar::TitleBarFocus::new(cx);
+        let titlebar_dropdown = cx.new(title_bar::TitleBarDropdown::new);
+        cx.observe(&titlebar_dropdown, |_, _, cx| cx.notify())
+            .detach();
+        cx.subscribe_in(
+            &titlebar_dropdown,
+            window,
+            |this, _, event: &title_bar::TitleBarDropdownEvent, window, cx| {
+                if let title_bar::TitleBarDropdownEvent::Selected { kind, id } = event {
+                    let host = this.host.clone();
+                    host.on_title_bar_dropdown_select(this, *kind, id, window, cx);
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         host.observe_frame(cx, host_window);
 
         let palette = cx.new(|cx| Palette::new(window, cx));
@@ -439,6 +487,8 @@ impl Workspace {
             app_menu_bar,
             expanded_menu,
             settings_entry_menu,
+            titlebar_focus,
+            titlebar_dropdown,
             palette,
             last_saved: None,
             last_saved_layout: None,
@@ -748,6 +798,33 @@ impl Workspace {
         );
     }
 
+    /// 打开标题栏下拉弹层：条目优先取宿主真实数据，缺失时回退中性默认模型。
+    pub fn on_open_titlebar_dropdown(
+        &mut self,
+        action: &OpenTitleBarDropdown,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(kind) = title_bar::TitleBarDropdownKind::from_key(&action.menu) else {
+            return;
+        };
+        let content = current_title_bar_content(cx);
+        let project_name = self
+            .host
+            .project_name(cx, self.host_window)
+            .unwrap_or_else(|| content.default_project_name.to_string());
+        let mut items = self
+            .host
+            .title_bar_dropdown_items(cx, self.host_window, kind);
+        if items.is_empty() {
+            items = title_bar::default_title_bar_dropdown_items(kind, &content, &project_name);
+        }
+        self.titlebar_dropdown.update(cx, |dropdown, cx| {
+            dropdown.open(kind, px(action.anchor_x), items, window, cx);
+        });
+        cx.notify();
+    }
+
     pub fn on_invoke_plugin_action(
         &mut self,
         action: &InvokePluginAction,
@@ -1000,6 +1077,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_show_local_history))
             .on_action(cx.listener(Self::on_toggle_main_menu))
             .on_action(cx.listener(Self::on_titlebar_placeholder))
+            .on_action(cx.listener(Self::on_open_titlebar_dropdown))
             .on_action(cx.listener(Self::on_invoke_plugin_action))
             .on_drag_move::<dnd::ToolWindowDrag>(move |event, _, cx| {
                 dnd::clear_stale_feedback(cx, event.event.position);
@@ -1021,13 +1099,17 @@ impl Render for Workspace {
                     .h(bar.gradient_height)
                     .object_fit(ObjectFit::Fill),
             )
-            .child(title_bar::title_bar(
+            .child(title_bar::title_bar_with_state(
                 Some(project),
                 title_bar::TitleBarMode::Hamburger,
                 self.app_menu_bar.clone(),
                 menu_overlay,
-                window.is_maximized(),
-                running,
+                title_bar::TitleBarState {
+                    maximized: window.is_maximized(),
+                    running,
+                    focus: Some(&self.titlebar_focus),
+                    disabled: self.host.title_bar_disabled(cx, self.host_window),
+                },
                 cx,
             ))
             .child(
@@ -1043,6 +1125,7 @@ impl Render for Workspace {
             .child(status_bar::status_bar(cx, self.host_window))
             .child(self.dialog_runtime.clone())
             .child(self.settings_entry_menu.clone())
+            .child(self.titlebar_dropdown.clone())
             .when_some(self.action_popup.as_ref(), |this, popup| {
                 this.child(deferred(
                     anchored()
