@@ -449,3 +449,13 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 行为：语言下拉列出 `available_languages`（zh-CN/en-US）与“获取更多语言…”（点击提示插件页 Language Pack）；区域下拉列出 6 区域 + 分隔线 + “未指定”；两者选择进入草稿脏态；Apply 时语言经 `appearance::set_language` 立即生效并持久化（测试切 en-US → 恢复 zh-CN），区域写 `idea.settings.system-settings.language-region.region`（默认 china）；放弃草稿/重开读回；文档链接显示真实 URL。测试：`language_region_page_controls_dropdowns_apply_persist_and_reset`、`language_region_page_matches_measured_layout_geometry`。
 - 自动 diff（阈值 8）：content 9615/339160 = 2.83%（mean delta 1.79；sidebar 11.83%、header 16.70%、footer 2.63%）；剩余为中文选中项（简体中文/中国大陆）与英文参考（English/China Mainland）、中文提示宽度及字体栅格差，下拉盒/标签/提示/注释位置 0 偏移。
 - 通用页更新为 110 页/330 选项 + 6 个专用占位页；门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1199 passed / 5 ignored / 0 failed**（根 457）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 22. 设置页逐页像素对齐 #8：`system-settings.certificates` 服务器证书（2026-12-21，提交 `a8c6e34`）
+
+- 参考：`.scratch/idea-ref/settings/system-settings.certificates.png`（884×692，Islands Dark）；keyide 实拍/证据：`.scratch/ui-parity-rework/settings/system-settings.certificates/{after,compare}.png`、`diff.json`。
+- 源码真值：`CertificateConfigurable.java`（树空态、ToolbarDecorator 添加/移除、文件过滤 .crt/.cer/.pem/.der、Apply 写入 trust manager）、`CertificateConfigurableUi.kt`（复选框 + 占比 0.3 的分割器/标签 TOP + 无证书详情占位）、`IdeBundle` 中文（自动接受非可信证书(&A)/接受的证书:/无证书/未选择任何证书/选择证书/证书文件/格式错误/证书已存在/无法添加/无法移除）。
+- 几何对照：复选框 (272,85) 16×16；标签「接受的证书:」x272 字形 y117..128；边框盒 (272,137) 596×120、1px #26282C、工具栏分隔线 y162；+ 图标横竖各 13px 中心 (285,149)、颜色 #C3C5CB（实拍 bbox 279..291×143..155 完全一致）；− 图标中心 (311,149)、13×1px #5A5A5A（bbox 305..317×149 一致）；空态「无证书」12px #73767C 居中 x≈570 字形 y192..202（参考 y192..201）；详情空态「未选择任何证书」13px #D1D3D9 居中 y445..455（参考 445..454）；几何断言覆盖页宽 596、复选框 (0,0,16,16)、边框盒 (0,52,596,120)、+ 按钮 (1,53,24,24)、− 按钮 (27,53,24,24)、详情区 (0,358,596,*)。
+- 行为：接受非可信证书草稿切换；添加按钮打开「选择证书」页内对话框（证书文件过滤 .crt/.cer/.pem/.der，路径输入 + 确定/取消），校验空路径/扩展名/文件存在可读/非空/重复；成功加入列表并选中，列表项显示文件名、详情区显示真实文件名/绝对路径/字节数，移除按钮在有选中项时可用并可删除；`idea.settings.system-settings.certificates.{accept_non_trusted,accepted}`（bool + 路径数组）Apply/放弃/重开读回。测试：`certificates_page_controls_dialog_add_remove_apply_persist_and_reset`（含空路径/坏扩展名/缺失文件/有效文件/移除重加/Apply/放弃/重开）、`certificates_page_matches_measured_layout_geometry`。
+- 运行时未接线：添加对话框以路径输入替代原生文件选择器；未解析 X.509 证书 CN/有效期/指纹，未写入 JVM/系统信任库（仅持久化路径列表）；列表/详情截图非空态无 IDEA 参考（总账登记）。
+- 自动 diff（阈值 8）：content 4240/339160 = 1.25%（mean delta 1.18；sidebar 17.67%、header 15.95%、footer 2.63%）；剩余为中文文案与英文参考、字体栅格差；边框/图标/空态/详情文字位置 0 偏移。
+- 通用页更新为 109 页/327 选项 + 7 个专用占位页；门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1200 passed / 5 ignored / 0 failed**（根 458）；可见占位扫描 `TOTAL 5`（可见 0）。
