@@ -102,6 +102,20 @@ impl SettingsView {
         if tree::find(&self.tree, id).is_none() {
             return;
         }
+        // BHV-06：当前页有未保存修改且切到别的页 → 先进入确认态，不直接丢弃草稿。
+        if self.selected != id && self.pages.borrow().page_dirty(&self.selected, cx) {
+            self.pending_switch = Some(id.to_string());
+            cx.notify();
+            return;
+        }
+        self.select_page_now(id, push_history, cx);
+    }
+
+    fn select_page_now(&mut self, id: &str, push_history: bool, cx: &mut Context<Self>) {
+        if tree::find(&self.tree, id).is_none() {
+            return;
+        }
+        self.pending_switch = None;
         if push_history && self.selected != id {
             self.history.truncate(self.history_index + 1);
             self.history.push(id.to_string());
@@ -112,6 +126,48 @@ impl SettingsView {
         self.message = None;
         self.message_is_error = false;
         cx.notify();
+    }
+
+    /// 离开未保存页确认：`discard=true` 放弃草稿并切到目标页；`false` 取消并留在当前页。
+    pub fn resolve_pending_switch(
+        &mut self,
+        discard: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.pending_switch.take() else {
+            return;
+        };
+        if discard {
+            let leaving = self.selected.clone();
+            self.pages.borrow_mut().discard_page(&leaving, window, cx);
+            self.select_page_now(&target, true, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// 待确认切换的目标页 id（BHV-06）。
+    pub fn pending_switch_target(&self) -> Option<&str> {
+        self.pending_switch.as_deref()
+    }
+
+    pub(crate) fn on_leave_discard(
+        &mut self,
+        _: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.resolve_pending_switch(true, window, cx);
+    }
+
+    pub(crate) fn on_leave_cancel(
+        &mut self,
+        _: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.resolve_pending_switch(false, window, cx);
     }
 
     /// 历史回退/前进/错误跳转：展开目标祖先但不写历史。
@@ -184,7 +240,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         self.clear_search(window, cx);
-        self.select_page(&page, true, cx);
+        self.select_page_now(&page, true, cx);
         self.error_page = Some(page);
         self.message = Some(message);
         self.message_is_error = true;

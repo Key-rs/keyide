@@ -389,6 +389,56 @@ impl IdeaSettingsPages {
         Ok(())
     }
 
+    /// 放弃指定页面的未保存草稿并重新从持久化设置加载（BHV-06）。
+    fn discard_page(&mut self, page_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        use keyide_ui::settings::schema;
+        match page_id {
+            "run" => {
+                if let Some(project) = self.project.clone()
+                    && let Ok(list) = schema::load_run_configurations(&project)
+                {
+                    self.run.reload(window, cx, list);
+                }
+            }
+            "debug" => {
+                if let Some(project) = self.project.clone()
+                    && let Ok(config) = schema::load_debug_adapter(&project)
+                {
+                    self.debug.reload(window, cx, &config);
+                }
+            }
+            "test" => {
+                if let Some(project) = self.project.clone()
+                    && let Ok(config) = schema::load_test_command(&project)
+                {
+                    self.test.reload(window, cx, config.as_ref());
+                }
+            }
+            "language.servers" => {
+                let scope = self.language_servers.scope;
+                if let Some(project) = self.project.clone() {
+                    self.language_servers
+                        .reload_scope(window, cx, &project, scope);
+                }
+            }
+            other => {
+                let id = other.strip_prefix("plugin:").unwrap_or(other);
+                let settings = self
+                    .project
+                    .as_ref()
+                    .map(|project| project.settings_service().clone())
+                    .or_else(|| {
+                        self.application
+                            .as_ref()
+                            .map(|application| application.settings_service().clone())
+                    });
+                self.plugin_pages
+                    .reload_page(id, window, cx, settings.as_ref());
+            }
+        }
+        cx.notify();
+    }
+
     fn consume_events(
         &mut self,
         window: &mut Window,
@@ -536,6 +586,11 @@ impl SettingsPagesController for IdeaSettingsPagesController {
     }
 
     fn mark_saved(&mut self, _: &mut App) {}
+
+    fn discard_page(&mut self, page_id: &str, window: &mut Window, cx: &mut App) {
+        self.pages
+            .update(cx, |pages, cx| pages.discard_page(page_id, window, cx));
+    }
 
     fn consume_settings_events(
         &mut self,

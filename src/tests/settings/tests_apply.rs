@@ -955,3 +955,115 @@ fn plugin_configurable_schema_fields_edit_apply_and_reset(cx: &mut TestAppContex
     );
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
+
+#[gpui_kit::test]
+fn unsaved_changes_prompt_before_switching_pages_and_restore_drafts_on_discard(
+    cx: &mut TestAppContext,
+) {
+    let (root, config) = temp_base("leave-confirm");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+    });
+    cx.run_until_parked();
+    let (view, cx) = cx.add_window_view(SettingsView::new);
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        view.update(cx, |view, cx| view.select_page("run", true, cx));
+        let pages = idea_pages(view.read(cx), cx);
+        let name = pages.read(cx).run_input("name").unwrap();
+        let original = input_text(&name, cx);
+        set_input(window, cx, &name, "Dirty Run");
+        window.render_frame(cx);
+        assert!(view.read(cx).is_dirty(cx));
+
+        // 点击分类树里的“调试适配器”→ 进入确认态而不直接切页。
+        window.click("settings-page-debug", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("运行配置"));
+        assert_eq!(view.read(cx).pending_switch_target(), Some("debug"));
+        assert!(window.try_find("settings-leave-confirm").is_some());
+        assert!(
+            window
+                .find("settings-leave-message")
+                .label()
+                .is_some_and(|text| text.contains("调试适配器")),
+            "确认框说明目标页与放弃后果"
+        );
+        assert!(window.find("settings-leave-discard").label() == Some("放弃更改"));
+        assert!(window.find("settings-leave-cancel").label() == Some("取消"));
+
+        // 取消：留在当前页、草稿保留。
+        window.click("settings-leave-cancel", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-leave-confirm").is_none());
+        assert_eq!(view.read(cx).pending_switch_target(), None);
+        assert_eq!(window.find("settings-title").label(), Some("运行配置"));
+        assert!(view.read(cx).is_dirty(cx));
+
+        // 再次切页并放弃：切到调试适配器，运行配置草稿恢复为原值。
+        window.click("settings-page-debug", cx);
+        window.render_frame(cx);
+        window.click("settings-leave-discard", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-title").label(), Some("调试适配器"));
+        assert!(window.try_find("settings-leave-confirm").is_none());
+        assert!(!view.read(cx).is_dirty(cx));
+        view.update(cx, |view, cx| view.select_page("run", true, cx));
+        window.render_frame(cx);
+        let pages = idea_pages(view.read(cx), cx);
+        let name = pages.read(cx).run_input("name").unwrap();
+        assert_eq!(input_text(&name, cx), original, "放弃更改后草稿恢复原值");
+    });
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}
+
+#[gpui_kit::test]
+fn settings_controls_keep_dark_and_light_theme_tokens_consistent(cx: &mut TestAppContext) {
+    let (root, config) = temp_base("theme-tokens");
+    cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+    });
+    cx.run_until_parked();
+    let (view, cx) = cx.add_window_view(SettingsView::new);
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        view.update(cx, |view, cx| view.select_page("debug", true, cx));
+        let pages = idea_pages(view.read(cx), cx);
+        let command = pages.read(cx).debug_input("command").unwrap();
+        set_input(window, cx, &command, "   ");
+        window.render_frame(cx);
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("settings-modified-debug").label(),
+            Some("错误"),
+            "暗色主题校验失败页显示错误标记"
+        );
+    });
+
+    cx.update(|_, cx| {
+        crate::theme::activate_theme("IDEA Islands Light", cx).expect("切换亮色主题");
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("settings-root").is_some());
+        assert_eq!(
+            window.find("settings-modified-debug").label(),
+            Some("错误"),
+            "亮色主题校验失败页显示错误标记"
+        );
+        assert!(
+            window
+                .find("settings-message")
+                .label()
+                .is_some_and(|text| text.contains("调试适配器命令不能为空"))
+        );
+        let light = crate::theme::settings(cx);
+        assert_ne!(light.error, light.text, "亮色错误色区别于正文色");
+        assert_ne!(light.sidebar_bg, light.text, "亮色设置背景区别于正文色");
+    });
+    cx.update(|_, cx| {
+        crate::theme::activate_theme("IDEA Islands Dark", cx).expect("切回暗色主题");
+    });
+    std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
+}

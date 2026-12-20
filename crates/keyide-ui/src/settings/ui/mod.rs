@@ -185,6 +185,9 @@ pub trait SettingsPagesController: 'static {
 
     fn mark_saved(&mut self, cx: &mut App);
 
+    /// 放弃某页未保存草稿并恢复为已持久化的值（BHV-06 离开未保存页确认）。
+    fn discard_page(&mut self, _page_id: &str, _window: &mut Window, _cx: &mut App) {}
+
     fn consume_settings_events(
         &mut self,
         window: &mut Window,
@@ -315,6 +318,8 @@ pub struct SettingsView {
     pub(crate) message: Option<String>,
     pub(crate) message_is_error: bool,
     pub(crate) error_page: Option<String>,
+    /// 离开未保存页面时待确认切换的目标页 id（BHV-06）。
+    pub(crate) pending_switch: Option<String>,
     pub(crate) settings_events: Rc<RefCell<Vec<SettingsChanged>>>,
     _settings_subscription: Option<SettingsSubscription>,
     _subscriptions: Vec<Subscription>,
@@ -433,6 +438,7 @@ impl SettingsView {
             message: None,
             message_is_error: false,
             error_page: None,
+            pending_switch: None,
             settings_events,
             _settings_subscription: settings_subscription,
             _subscriptions: subscriptions,

@@ -28,9 +28,11 @@ impl Render for SettingsView {
             .then(|| self.render_sidebar(&s, &tokens, search_active_id, cx));
         let dirty = self.is_dirty(cx);
         let footer = self.render_footer(&s, dirty, cx);
+        let leave_confirm = self.render_pending_switch_confirm(&s, cx);
         div()
             .id("settings-root")
             .test_support()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -69,6 +71,7 @@ impl Render for SettingsView {
                     ),
             )
             .child(footer)
+            .when_some(leave_confirm, |this, confirm| this.child(confirm))
             .into_any_element()
     }
 }

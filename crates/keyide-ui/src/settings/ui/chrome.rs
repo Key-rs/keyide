@@ -142,6 +142,86 @@ impl SettingsView {
             .into_any_element()
     }
 
+    /// 离开未保存页确认浮层（BHV-06）：放弃更改 / 取消。
+    pub(super) fn render_pending_switch_confirm(
+        &self,
+        s: &Settings,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let target = self.pending_switch.as_deref()?;
+        let target_title = super::tree::find(&self.tree, target)
+            .map(|node| node.title.clone())
+            .unwrap_or_else(|| target.to_string());
+        let message = format!("当前页面有未保存的更改。切换到“{target_title}”将放弃这些更改。");
+        Some(
+            div()
+                .id("settings-leave-confirm")
+                .test_support()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(s.titlebar_bg.opacity(0.55))
+                .occlude()
+                .child(
+                    div()
+                        .id("settings-leave-dialog")
+                        .test_support()
+                        .w(px(420.))
+                        .max_w(px(460.))
+                        .p_4()
+                        .rounded(px(8.))
+                        .bg(s.menu_bg)
+                        .border_1()
+                        .border_color(s.menu_border)
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(s.text)
+                                .child("放弃未保存的更改？"),
+                        )
+                        .child(
+                            div()
+                                .id("settings-leave-message")
+                                .aria_label(message.clone())
+                                .test_support()
+                                .text_size(px(12.))
+                                .line_height(gpui_kit::relative(1.55))
+                                .text_color(s.text_muted)
+                                .child(message),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(settings_button(
+                                    "settings-leave-discard",
+                                    "放弃更改",
+                                    true,
+                                    true,
+                                    s,
+                                    cx.listener(Self::on_leave_discard),
+                                ))
+                                .child(settings_button(
+                                    "settings-leave-cancel",
+                                    "取消",
+                                    false,
+                                    true,
+                                    s,
+                                    cx.listener(Self::on_leave_cancel),
+                                )),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn render_footer(
         &self,
         s: &Settings,
