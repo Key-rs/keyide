@@ -209,6 +209,7 @@
 | IDEA-SHELL-01 标题栏汉堡态（焦点环/禁用态/下拉弹层） | 完成 | `04b119a`、`28abeb3`；证据 `.scratch/ui-parity/IDEA-SHELL-01/evidence.md` |
 | IDEA-SHELL-02/03 标题栏合并态/Home 态 | 完成 | `ace2cda`；证据 `.scratch/ui-parity/IDEA-SHELL-02/evidence.md`、`.scratch/ui-parity/IDEA-SHELL-03/evidence.md` |
 | IDEA-SHELL-04 汉堡展开菜单遮罩/Esc | 完成 | `bfcd4d0`；证据 `.scratch/ui-parity/IDEA-SHELL-04/evidence.md` |
+| IDEA-SHELL-09 状态栏编辑器信息/构建态/实时刷新/悬停点击 | 完成 | `df5c404`、`375d9e7`；证据 `.scratch/ui-parity/IDEA-SHELL-09/evidence.md` |
 | IDEA-SHELL-10 窗口控制按钮标签/还原态 | 完成 | `99a7cc0`；证据 `.scratch/ui-parity/IDEA-SHELL-10/evidence.md` |
 | UI-PLUGIN-01 | 产品插件 crate：`keyide-plugin-platform`（11 个内置工具窗描述符/GDB 适配器/命令测试 runner）、`keyide-plugin-git`（Git VCS/差异内容来源/diff 描述符/Commit·Diff 面板）、`keyide-plugin-cmake`（CMake 外部系统导入/targets 描述符/Targets 面板）、`keyide-plugin-terminal`（terminal 描述符，终端面板 UI 属通用）、`keyide-plugin-vcs-github`（pull-requests 占位描述符/占位面板） | 插件只依赖 `keyide-ui`/`keyide-platform`（不直接依赖 gpui-kit/gpui，视图/接口由 keyide-ui 暴露）；产品包只通过 `PLUGIN_IDS` 决定加载哪些插件；插件内部实现与 UI 面板随阶段 3 迁移 | 迁移中（UIF-7 阶段 2/3b/3i-3m：5 个插件 crate 逻辑/描述符/本地图标资产已迁；终端面板→keyide-ui；Diff/Commit→git；Targets→cmake；PR 占位→vcs-github；插件面板工厂注册表已接入） | UIF-7 | 插件独立测试/边界测试/根包插件注册与 VCS/CMake 集成测试保持 |
 | UI-BND-01 | `keyide-ui` 边界测试（产品/生态名、根包引用、资产/`std::fs`、Cargo 依赖方向、gpui-kit 优先/例外登记、注入违规自测、根包生产源码无直接 gpui、产品包只依赖 keyide-ui/keyide-platform 且无直接 gpui-kit、根包过渡白名单与 minimal 独立性） | `cargo test -p keyide-ui` 全绿；注入违规会红；未登记 `gpui_ext` 报红 | 完成（UIF-0；UIF-7 阶段 1 扩为 7 tests；3x 扩为 9 tests） | UIF-0 / UIF-7 | `crates/keyide-ui/src/boundary_tests.rs`（9 tests） |
