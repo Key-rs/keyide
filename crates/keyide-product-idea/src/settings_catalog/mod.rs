@@ -61,7 +61,6 @@ pub fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
         catalog_ide::vcs(),
         catalog_build::build(),
         catalog_language::language(),
-        catalog_ide::mcp(),
         catalog_tools::tools(),
         leaf("backup-sync", "Backup and Sync")
             .with_description(DESC_BACKUP, "backup sync 备份 同步 设置"),
@@ -130,4 +129,139 @@ fn localize_appearance(roots: &mut [TreeNode], application: Option<&Application>
         }
     }
     visit(roots, application);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(nodes: &[TreeNode]) -> (usize, usize, usize) {
+        let mut total = 0;
+        let mut leaves = 0;
+        let mut groups = 0;
+        for node in nodes {
+            total += 1;
+            if node.has_children() {
+                groups += 1;
+                let (t, l, g) = count(&node.children);
+                total += t;
+                leaves += l;
+                groups += g;
+            } else {
+                leaves += 1;
+            }
+        }
+        (total, leaves, groups)
+    }
+
+    fn flat_ids(nodes: &[TreeNode], out: &mut Vec<String>) {
+        for node in nodes {
+            out.push(node.id.clone());
+            flat_ids(&node.children, out);
+        }
+    }
+
+    #[test]
+    fn community_tree_prunes_unbundled_pages_and_keeps_observed_order() {
+        // R3-02：对拍 `.scratch/idea-ref/settings/` 的 IDEA Community 2026.3 实机截图与
+        // 本机 OSS 插件目录（无 CMake/Python/Rust/C++/Docker/Database/AI Assistant 等插件）。
+        let tree = build_tree(None);
+        let roots: Vec<&str> = tree.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(
+            roots,
+            vec![
+                "group.appearance",
+                "keymap",
+                "group.editor",
+                "plugins",
+                "vcs",
+                "group.build",
+                "group.language",
+                "group.tools",
+                "backup-sync",
+                "advanced-settings",
+            ]
+        );
+        let appearance: Vec<&str> = tree[0]
+            .children
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect();
+        assert_eq!(
+            appearance,
+            vec![
+                "look-feel",
+                "accessibility",
+                "menus-toolbars",
+                "system-settings",
+                "file-colors",
+                "scopes",
+                "notifications",
+                "data-editors",
+                "quick-lists",
+                "required-plugins",
+                "trusted-locations",
+                "path-variables",
+                "presentation-assistant",
+            ]
+        );
+        let vcs = tree.iter().find(|node| node.id == "vcs").expect("vcs 组");
+        let vcs_children: Vec<&str> = vcs.children.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(vcs_children.len(), 11);
+        assert_eq!(vcs_children.last(), Some(&"vcs.gitlab"));
+        assert!(!vcs_children.contains(&"vcs.perforce"));
+
+        let mut ids = Vec::new();
+        flat_ids(&tree, &mut ids);
+        for forbidden in [
+            "group.mcp",
+            "ai.air",
+            "ai.mcp-server",
+            "ai.skills",
+            "vcs.perforce",
+            "build.cmake",
+            "build.docker",
+            "build.dynamic-analysis",
+            "build.embedded",
+            "build.tools",
+            "build.toolchains",
+            "build.deploy",
+            "build.mesonic",
+            "build.meson",
+            "build.compiledb",
+            "build.makefile",
+            "build.custom-targets",
+            "build.python-interpreter",
+            "build.python-console",
+            "build.toolchains",
+            "tools.ai-assistant",
+            "group.tools.database",
+            "language.cpp",
+            "language.rust",
+            "language.python",
+            "language.devicetree",
+            "language.qml",
+            "language.javascript",
+            "language.typescript",
+            "language.js-runtime",
+            "language.nodejs",
+            "language.platformio",
+            "language.sql-dialects",
+            "language.sql-scopes",
+            "language.xslt",
+            "language.xslt-assoc",
+            "language.stylesheets",
+        ] {
+            assert!(
+                !ids.iter().any(|id| id == forbidden),
+                "非 IDEA Community 页面 {forbidden} 不应留在目录"
+            );
+        }
+        assert!(
+            ids.iter().any(|id| id == "language.default-xml-schemas"),
+            "实机 HTTP 搜索树可见的 Default XML Schemas 页应登记"
+        );
+        let (total, leaves, groups) = count(&tree);
+        assert_eq!((total, leaves, groups), (106, 93, 13));
+    }
 }

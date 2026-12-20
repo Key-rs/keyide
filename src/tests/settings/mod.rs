@@ -62,7 +62,11 @@ mod ep_bridge_tests {
     fn generic_catalog_projects_builtin_tree_and_search() {
         let catalog = generic_catalog(None);
         assert!(catalog.roots().len() >= 10, "IDEA 顶层分组应进入通用目录");
-        assert!(catalog.page_count() > 100, "213 节点目录应投影为通用设置页");
+        assert_eq!(
+            catalog.page_count(),
+            93,
+            "IDEA Community 2026.3 裁剪后目录投影为 93 个设置页（85 通用 + 8 已接通）"
+        );
         assert!(catalog.page("keymap").is_some());
         assert!(catalog.find("keymap").is_some());
         assert!(catalog.path_of("keymap").is_some());

@@ -157,7 +157,6 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
             "vcs",
             "group.build",
             "group.language",
-            "group.mcp",
             "group.tools",
             "backup-sync",
             "advanced-settings",
@@ -200,7 +199,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("外观"));
 
-        // 展开箭头不改变当前页；版本控制总览列出 12 个子页链接。
+        // 展开箭头不改变当前页；版本控制总览列出 11 个子页链接（Perforce 非 Community 插件已剔除）。
         window.click("settings-toggle-vcs", cx);
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("外观"));
@@ -224,7 +223,6 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
             ("vcs.git", "Git"),
             ("vcs.github", "GitHub"),
             ("vcs.gitlab", "GitLab"),
-            ("vcs.perforce", "Perforce"),
         ] {
             assert_eq!(
                 window.find(format!("settings-link-{id}")).label(),
@@ -382,10 +380,10 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
             .collect();
         (ids, stats, keys)
     });
-    assert!(
-        generic_ids.len() >= 171,
-        "172 个目录叶页都应有真实通用控件页（实际 {}）",
-        generic_ids.len()
+    assert_eq!(
+        generic_ids.len(),
+        85,
+        "IDEA Community 2026.3 裁剪后 85 个目录叶页都应有真实通用控件页"
     );
     for (id, sections, options) in &generic_stats {
         assert!(*sections >= 1, "{id} 至少一个设置分组");
@@ -395,9 +393,9 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     for (_, keys) in &generic_keys {
         option_total += keys.len();
     }
-    assert!(
-        option_total >= 500,
-        "171+ 叶页应有 500+ 个持久化选项（实际 {option_total}）"
+    assert_eq!(
+        option_total, 256,
+        "IDEA Community 2026.3 裁剪后 85 个通用叶页共 256 个持久化选项"
     );
 
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
@@ -412,9 +410,10 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
         }
     }
     collect(&tree, &mut leaves);
-    assert!(
-        leaves.len() >= 150,
-        "目录叶页数量应保持（实际 {}）",
+    assert_eq!(
+        leaves.len(),
+        85,
+        "IDEA Community 2026.3 裁剪后目录 85 个 Placeholder 叶页（实际 {}）",
         leaves.len()
     );
     assert_eq!(
