@@ -192,6 +192,7 @@
           "keyide.settings.link-hover": "blue-80",
           "keyide.settings.text": "black",
           "keyide.settings.text-muted": "gray-70",
+          "keyide.settings.text-disabled": "gray-60",
           "keyide.settings.icon": "gray-80",
           "keyide.settings.error": "red-80",
           "keyide.vcs.modified": "vcs-modified",

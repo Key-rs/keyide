@@ -1,5 +1,13 @@
-//! 设置侧栏（P7.1/P7.2）：搜索框 + 分类树（根分组粗体、chevron 折叠、蓝色整行选中、
-//! 修改蓝点/错误红点），对标 IntelliJ `SettingsTreeView` 的渲染。
+//! 设置侧栏（P7.1/P7.2 → R3-01 对齐 IDEA 2026.3 Settings 实拍）：
+//! 256px 侧栏（含 1px 右分隔线 `#26282C`）+ 28px 搜索框（左距 8、上距 10、圆角 4、
+//! 描边 `#40434A`、无占位文字）+ 25px 行高的分类树。
+//!
+//! 树行几何来自 `.scratch/idea-ref/settings/idea-settings-overview.png`：
+//! - 选中行整行铺满（无圆角/无缩进留白），底色 `#2A4371`，文字 `#D1D3D9`；
+//! - 根分组 13px 半粗、文本布局左缘 40px；子页 13px 常规、文本左缘 50px（每级缩进 10px）；
+//! - 展开箭头 16px 盒（根行 x14 起、子行 x24 起），文字与箭头间距 10px。
+//!
+//! 修改蓝点/错误红点保留在行右端。
 
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{Icon, IconName};
@@ -13,6 +21,14 @@ use gpui_kit::{
 use super::SettingsView;
 use super::tree::{self, TreeNode};
 use crate::design::Settings;
+
+/// 树行高：IDEA 实拍相邻文本墨迹中心距 25px（y=100,125,150…），选中条 y112..136 = 25px。
+const ROW_HEIGHT: f32 = 25.;
+/// 根行左内边距：14 + 箭头 16 + 间距 10 = 文本 x40。
+const ROW_BASE_PADDING: f32 = 14.;
+const ROW_INDENT_STEP: f32 = 10.;
+const ROW_CHEVRON_SIZE: f32 = 16.;
+const ROW_CHEVRON_GAP: f32 = 10.;
 
 impl SettingsView {
     pub(super) fn render_sidebar(
@@ -30,7 +46,7 @@ impl SettingsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .py_2();
+            .pt(px(10.));
         if rows.is_empty() {
             list = list.child(
                 div()
@@ -57,17 +73,23 @@ impl SettingsView {
             .border_r_1()
             .border_color(s.border)
             .child(
-                div().flex_none().px_2().pt_2().pb_1().child(
-                    Input::new(&self.search)
-                        .aria_label("搜索设置")
-                        .cleanable(false)
-                        .focus_bordered(false)
-                        .w_full()
-                        .bg(s.input_bg)
-                        .border_color(s.input_border)
-                        .text_color(s.text)
-                        .rounded(px(6.))
-                        .prefix(Icon::new(IconName::Search).size(px(14.)).text_color(s.icon)),
+                div().flex_none().px(px(8.)).pt(px(10.)).child(
+                    // 单行 Input 的内建 `h` 只作用于多行；用 `Styled::h` 把搜索框压到 IDEA 实测 28px
+                    // （默认 Medium 32px）。边框盒 y50..77 = 28px。
+                    gpui_kit::Styled::h(
+                        Input::new(&self.search)
+                            .aria_label("搜索设置")
+                            .cleanable(false)
+                            .focus_bordered(true)
+                            .w_full()
+                            .bg(s.input_bg)
+                            .border_color(s.input_border)
+                            .text_color(s.text)
+                            .text_size(px(13.))
+                            .rounded(px(4.))
+                            .prefix(Icon::new(IconName::Search).size(px(16.)).text_color(s.icon)),
+                        px(28.),
+                    ),
                 ),
             )
             .child(list)
@@ -122,10 +144,11 @@ impl SettingsView {
         };
         let dirty = self.node_dirty(node, cx);
         let error = self.node_error(node);
-        let fg = if selected {
-            s.accent_foreground
-        } else if error {
+        let fg = if error {
             s.error
+        } else if selected {
+            // IDEA 选中行文字仍是 text-default `#D1D3D9`（实测非白色）。
+            s.text
         } else if dirty {
             s.link
         } else {
@@ -137,16 +160,12 @@ impl SettingsView {
                 .id(SharedString::from(format!("settings-toggle-{}", node.id)))
                 .aria_label(if expanded { "折叠" } else { "展开" })
                 .test_support()
-                .size(px(16.))
+                .size(px(ROW_CHEVRON_SIZE))
                 .flex_none()
-                .rounded(px(4.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .when(!selected, |this| {
-                    this.hover(|style| style.bg(s.row_hover_bg))
-                })
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.toggle_expanded(&toggle_id, cx);
@@ -158,29 +177,27 @@ impl SettingsView {
                         IconName::ChevronRight
                     })
                     .size(px(14.))
-                    .text_color(if selected {
-                        s.accent_foreground
-                    } else {
-                        s.icon
-                    }),
+                    .text_color(if selected { s.text } else { s.icon }),
                 )
                 .into_any_element()
         } else {
-            div().size(px(16.)).flex_none().into_any_element()
+            div()
+                .size(px(ROW_CHEVRON_SIZE))
+                .flex_none()
+                .into_any_element()
         };
         let row_id = node.id.clone();
         div()
             .id(SharedString::from(format!("settings-page-{}", node.id)))
             .aria_label(node.title.clone())
             .test_support()
-            .h(px(28.))
-            .mx_1()
-            .pr_2()
-            .rounded(px(4.))
+            .h(px(ROW_HEIGHT))
+            .w_full()
+            .pr(px(8.))
             .flex()
             .items_center()
-            .gap_1()
-            .pl(px(4. + depth as f32 * 16.))
+            .gap(px(ROW_CHEVRON_GAP))
+            .pl(px(ROW_BASE_PADDING + depth as f32 * ROW_INDENT_STEP))
             .cursor_pointer()
             .text_size(px(13.))
             .font_weight(if depth == 0 {

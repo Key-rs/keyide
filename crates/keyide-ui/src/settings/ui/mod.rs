@@ -360,7 +360,7 @@ impl SettingsView {
                     .as_ref()
                     .map(|application| application.settings_service().clone())
             });
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索设置"));
+        let search = cx.new(|cx| InputState::new(window, cx));
         if let Some(query) = pending_query.clone() {
             search.update(cx, |input, cx| input.set_value(query, window, cx));
         }
@@ -549,8 +549,9 @@ pub fn window_title() -> &'static str {
     "设置 - keyide"
 }
 
-/// 独立设置窗口：自绘深色标题栏、`WindowKind::Dialog` 挂在主窗、默认 1040×700 并居中，
-/// 最小 900×700（对齐 SettingsDialog 的 900×700 下限）。
+/// 独立设置窗口：自绘深色标题栏、`WindowKind::Dialog` 挂在主窗，默认内容区 884×692
+/// （对齐 IDEA 2026.3 Settings 实拍：外框 900×700、Windows 8px 透明边后客户区 884×692），
+/// 最小 884×692。
 pub fn settings_window_options(
     parent: Bounds<Pixels>,
     title: String,
@@ -571,7 +572,7 @@ pub fn settings_window_options(
         traffic_light_position: Some(point(px(9.), px(9.))),
     });
     options.kind = WindowKind::Dialog;
-    options.window_min_size = Some(size(px(900.), px(700.)));
+    options.window_min_size = Some(size(px(884.), px(692.)));
     options
 }
 

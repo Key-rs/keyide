@@ -1,32 +1,42 @@
-//! 设置窗口框架部件（P7.1/P7.2）：顶栏标题 + 历史/固定/侧栏按钮，页脚帮助 +
-//! 消息 + `确定 / 取消 / 应用(A)`。
+//! 设置窗口框架部件（P7.1/P7.2 → R3-01 对齐 IDEA 2026.3 Settings 实拍）：
+//! 40px 自绘标题栏（图标 + 标题 + 仅关闭键）、36px 面包屑页头（路径 + 后退/前进/pin）、
+//! 50px 页脚（帮助 + 消息 + `确定 / 取消 / 应用(A)`）。
+//!
+//! 几何与配色来自 `.scratch/idea-ref/settings/idea-settings-overview.png`（客户区 884×692）：
+//! 标题栏无底部分隔线、背景 `#191A1C`；标题图标 16×16 @ (12,12)；关闭键 32×40 贴右缘；
+//! 页头面包屑左距 16、13px 半粗 `#D1D3D9`；右侧三枚 24×24 图标钮（pin 按钮底 `#40434A` 系
+//! 近 measured `#3E3F40`）；页脚顶线 1px `#26282C`，按钮 72×28、圆角 4、间距 12、右距 15，
+//! 主按钮底 `#3871E1`、次按钮边 `#40434A`、禁用按钮边 `#33353B` + 文字 `#4C4F56`。
 
-use gpui_kit::component::{Icon, TitleBar};
+use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
-    div, px,
+    WindowControlArea, div, px, relative,
 };
 
 use super::SettingsView;
 use super::icons;
-use super::tree::TreeNode;
+use super::tree::{self, TreeNode};
 use crate::design::Settings;
 
 impl SettingsView {
-    /// 自绘深色窗口标题栏（`设置 - keyide` + 最小化/最大化/关闭），
-    /// 避免 Windows 标题栏强调色把独立设置窗口染成蓝色。
+    /// 自绘深色窗口标题栏（`设置 - keyide` + 右侧关闭键，对齐 IDEA 设置窗 pinned 态）。
+    ///
+    /// 40px 高、背景 `titlebar_bg`；不画底部分隔线（IDEA 实拍标题栏与侧栏同底色连续）。
     pub(super) fn render_window_titlebar(
         &self,
         s: &Settings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         TitleBar::new()
-            .h(px(36.))
+            .window_controls(false)
+            .h(px(40.))
             .pl_0()
+            .pr_0()
             .border_b_1()
-            .border_color(s.border)
+            .border_color(s.titlebar_bg)
             .bg(s.titlebar_bg)
             .text_color(s.text)
             .child(
@@ -34,14 +44,49 @@ impl SettingsView {
                     .id("settings-window-title")
                     .aria_label(super::window_title())
                     .test_support()
+                    .flex_1()
+                    .min_w_0()
                     .h_full()
-                    .pl_4()
+                    .pl(px(12.))
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(12.))
                     .child(icons::title_icon(s.icon, cx))
-                    .child(div().text_size(px(13.)).child(super::window_title())),
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(s.text)
+                            .child(super::window_title()),
+                    ),
             )
+            .child(self.render_close_button(s, cx))
+            .into_any_element()
+    }
+
+    fn render_close_button(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let hover = s.row_hover_bg;
+        let icon = icons::close_icon(s.icon, cx);
+        div()
+            .id("settings-window-close")
+            .aria_label("关闭")
+            .test_support()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(32.))
+            .h_full()
+            .hover(move |style| style.bg(hover))
+            .when(cfg!(target_os = "windows"), |this| {
+                this.occlude().window_control_area(WindowControlArea::Close)
+            })
+            .when(!cfg!(target_os = "windows"), |this| {
+                this.on_click(|_: &ClickEvent, window, cx| {
+                    window.remove_window();
+                    cx.stop_propagation();
+                })
+            })
+            .child(icon)
             .into_any_element()
     }
 
@@ -59,53 +104,76 @@ impl SettingsView {
         } else {
             "固定设置窗口"
         };
-        let sidebar_label = if self.sidebar_visible {
-            "隐藏侧栏"
-        } else {
-            "显示侧栏"
-        };
+        let mut crumbs: Vec<AnyElement> = Vec::new();
+        if let Some(node) = active {
+            let path = tree::path_ids(&self.tree, &node.id).unwrap_or_default();
+            let ancestors: Vec<&TreeNode> = path
+                .iter()
+                .filter(|id| id.as_str() != node.id.as_str())
+                .filter_map(|id| tree::find(&self.tree, id))
+                .collect();
+            for ancestor in ancestors {
+                crumbs.push(
+                    div()
+                        .flex_none()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(s.text)
+                        .child(ancestor.title.clone())
+                        .into_any_element(),
+                );
+                crumbs.push(
+                    div()
+                        .flex_none()
+                        .px(px(5.))
+                        .text_size(px(12.))
+                        .text_color(s.text_muted)
+                        .child("›")
+                        .into_any_element(),
+                );
+            }
+            crumbs.push(
+                div()
+                    .id("settings-title")
+                    .aria_label(node.title.clone())
+                    .test_support()
+                    .flex_none()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(s.text)
+                    .child(node.title.clone())
+                    .into_any_element(),
+            );
+        }
         div()
             .id("settings-header")
             .test_support()
-            .h(px(52.))
+            .h(px(36.))
             .flex_none()
-            .px_4()
+            .pl(px(16.))
+            .pr(px(9.))
             .flex()
             .items_center()
             .justify_between()
             .gap_4()
-            .border_b_1()
-            .border_color(s.border)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
                     .min_w_0()
-                    .when_some(active, |this, node| {
-                        this.child(icons::page_icon(node.kind, px(18.), s.icon, cx))
-                            .child(
-                                div()
-                                    .id("settings-title")
-                                    .aria_label(node.title.clone())
-                                    .test_support()
-                                    .text_size(px(14.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(s.text)
-                                    .child(node.title.clone()),
-                            )
-                    }),
+                    .overflow_hidden()
+                    .children(crumbs),
             )
             .child(
                 div()
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap_1()
+                    .gap(px(2.))
                     .child(icon_button(
                         "settings-back",
                         "后退",
-                        icons::back_icon(s.icon, cx),
+                        icons::back_icon(s.icon, cx).into_any_element(),
                         can_back,
                         false,
                         s,
@@ -114,7 +182,7 @@ impl SettingsView {
                     .child(icon_button(
                         "settings-forward",
                         "前进",
-                        icons::forward_icon(s.icon, cx),
+                        icons::forward_icon(s.icon, cx).into_any_element(),
                         can_forward,
                         false,
                         s,
@@ -123,20 +191,11 @@ impl SettingsView {
                     .child(icon_button(
                         "settings-pin",
                         pin_label,
-                        icons::pin_icon(pinned, s.icon, cx),
+                        icons::pin_icon(pinned, s.icon, cx).into_any_element(),
                         true,
                         pinned,
                         s,
                         cx.listener(Self::on_pin),
-                    ))
-                    .child(icon_button(
-                        "settings-sidebar-toggle",
-                        sidebar_label,
-                        icons::sidebar_icon(self.sidebar_visible, s.icon),
-                        true,
-                        false,
-                        s,
-                        cx.listener(Self::on_toggle_sidebar),
                     )),
             )
             .into_any_element()
@@ -191,7 +250,7 @@ impl SettingsView {
                                 .aria_label(message.clone())
                                 .test_support()
                                 .text_size(px(12.))
-                                .line_height(gpui_kit::relative(1.55))
+                                .line_height(relative(1.55))
                                 .text_color(s.text_muted)
                                 .child(message),
                         )
@@ -233,9 +292,11 @@ impl SettingsView {
         div()
             .id("settings-footer")
             .test_support()
-            .h(px(56.))
+            // 1px 顶部分隔线 + 50px 内容区（IDEA 实拍分隔线 y=641、按钮 y=653..680、底 692）。
+            .h(px(51.))
             .flex_none()
-            .px_4()
+            .pl(px(14.))
+            .pr(px(15.))
             .flex()
             .items_center()
             .justify_between()
@@ -253,7 +314,7 @@ impl SettingsView {
                     .child(icon_button(
                         "settings-help",
                         "帮助",
-                        icons::help_icon(s.icon, cx),
+                        help_glyph(s),
                         true,
                         false,
                         s,
@@ -277,7 +338,7 @@ impl SettingsView {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(12.))
                     .child(settings_button(
                         "settings-ok",
                         "确定",
@@ -307,10 +368,12 @@ impl SettingsView {
     }
 }
 
+/// 页头/页脚图标钮：24×24、圆角 4；pin 按下态底色取 `input_border`（IDEA 实拍 `#3E3F40` 近似）。
+/// 帮助图标按 IDEA 实拍 20px 绘制（页脚 `?` 圆环 20×20 @ x=16）。
 fn icon_button(
     id: &'static str,
     label: &str,
-    icon: Icon,
+    icon: AnyElement,
     enabled: bool,
     active: bool,
     s: &Settings,
@@ -320,13 +383,13 @@ fn icon_button(
         .id(id)
         .aria_label(label.to_string())
         .test_support()
-        .size(px(28.))
+        .size(px(24.))
         .flex_none()
-        .rounded(px(6.))
+        .rounded(px(4.))
         .flex()
         .items_center()
         .justify_center()
-        .when(active, |this| this.bg(s.row_selected_bg))
+        .when(active, |this| this.bg(s.input_border))
         .when(enabled, |this| {
             this.cursor_pointer()
                 .when(!active, |this| this.hover(|style| style.bg(s.row_hover_bg)))
@@ -336,11 +399,30 @@ fn icon_button(
                     },
                 )
         })
-        .when(!enabled, |this| this.opacity(0.35))
+        .when(!enabled, |this| this.opacity(0.45))
         .child(icon)
         .into_any_element()
 }
 
+/// 页脚帮助圆环 `?`（IDEA 实拍 22×22 圆环、1px 描边、13px 问号，中心 x26/y667）。
+fn help_glyph(s: &Settings) -> AnyElement {
+    div()
+        .size(px(22.))
+        .rounded_full()
+        .border_1()
+        .border_color(s.icon)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(s.icon)
+        .child("?")
+        .into_any_element()
+}
+
+/// 页脚按钮：72×28、圆角 4、13px；主按钮蓝底白字（`#3871E1`），次按钮描边 `#40434A`，
+/// 禁用态描边 `#33353B` + 文字 `text_disabled`（`#4C4F56`），不使用整体透明度弱化。
 fn settings_button(
     id: &'static str,
     label: &str,
@@ -354,22 +436,34 @@ fn settings_button(
     } else {
         s.row_hover_bg
     };
-    let fg = if primary { s.accent_foreground } else { s.text };
+    let fg = if primary {
+        s.accent_foreground
+    } else if enabled {
+        s.text
+    } else {
+        s.text_disabled
+    };
+    let border = if primary {
+        s.accent
+    } else if enabled {
+        s.input_border
+    } else {
+        s.menu_border
+    };
     div()
         .id(id)
         .aria_label(label.to_string())
         .test_support()
-        .h(px(30.))
-        .min_w(px(72.))
-        .px_4()
-        .rounded(px(6.))
+        .h(px(28.))
+        .w(px(72.))
+        .rounded(px(4.))
         .flex()
         .items_center()
         .justify_center()
         .text_size(px(13.))
         .text_color(fg)
         .border_1()
-        .border_color(if primary { s.accent } else { s.input_border })
+        .border_color(border)
         .bg(if primary {
             s.accent
         } else {
@@ -384,7 +478,6 @@ fn settings_button(
                     },
                 )
         })
-        .when(!enabled, |this| this.opacity(0.45))
         .child(label.to_string())
         .into_any_element()
 }

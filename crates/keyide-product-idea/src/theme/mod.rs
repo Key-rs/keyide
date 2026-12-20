@@ -518,6 +518,10 @@ impl RenderTokens<'_> {
     fn drag(&self) -> &DragPreview {
         &self.0.active.drag
     }
+
+    fn settings(&self) -> &Settings {
+        &self.0.active.settings
+    }
 }
 
 #[cfg(test)]
@@ -554,6 +558,27 @@ mod tests {
             close_to(chrome.status_bar_background, 0x26_28_2c_ff),
             "状态栏底色必须来自 StatusBar.background = main-window-bg"
         );
+    }
+
+    #[test]
+    fn the_shipped_theme_lands_on_the_measured_settings_window() {
+        // R3-01：对拍 `.scratch/idea-ref/settings/idea-settings-overview.png`（IDEA 2026.3
+        // Settings 客户区 884×692；全窗底 #191A1C、侧栏 256 含 1px 分隔线、选中条 #2A4371、
+        // 主按钮 #3871E1、禁用文字 #4C4F56、正文 #D1D3D9）。改数必须同步测量表。
+        let shipped = RenderTokens(&loader::builtin_default());
+        let settings = shipped.settings();
+        assert_eq!(f32::from(settings.width), 884.);
+        assert_eq!(f32::from(settings.height), 692.);
+        assert_eq!(f32::from(settings.sidebar_width), 256.);
+        assert!(close_to(settings.sidebar_bg, 0x19_1a_1c_ff));
+        assert!(close_to(settings.content_bg, 0x19_1a_1c_ff));
+        assert!(close_to(settings.footer_bg, 0x19_1a_1c_ff));
+        assert!(close_to(settings.titlebar_bg, 0x19_1a_1c_ff));
+        assert!(close_to(settings.border, 0x26_28_2c_ff));
+        assert!(close_to(settings.row_selected_bg, 0x2a_43_71_ff));
+        assert!(close_to(settings.accent, 0x38_71_e1_ff));
+        assert!(close_to(settings.text, 0xd1_d3_d9_ff));
+        assert!(close_to(settings.text_disabled, 0x4c_4f_56_ff));
     }
 
     #[test]

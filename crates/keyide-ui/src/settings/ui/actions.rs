@@ -277,16 +277,6 @@ impl SettingsView {
         cx.notify();
     }
 
-    pub(crate) fn on_toggle_sidebar(
-        &mut self,
-        _: &ClickEvent,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.sidebar_visible = !self.sidebar_visible;
-        cx.notify();
-    }
-
     pub(crate) fn on_pin(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pinned = !self.pinned;
         cx.notify();

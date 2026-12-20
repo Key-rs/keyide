@@ -61,9 +61,9 @@ impl Render for SettingsView {
                                     .flex_1()
                                     .min_h_0()
                                     .overflow_y_scroll()
-                                    .px(px(24.))
-                                    .pt(px(18.))
-                                    .pb(px(24.))
+                                    .px(px(16.))
+                                    .pt(px(10.))
+                                    .pb(px(16.))
                                     .child(
                                         div().flex().flex_col().w_full().h_full().child(content),
                                     ),

@@ -621,6 +621,8 @@ pub struct Settings {
     pub link_hover: Hsla,
     pub text: Hsla,
     pub text_muted: Hsla,
+    /// 禁用按钮文字：IDEA 设置页 Apply 禁用态实测 `#4C4F56`（ManyIslandsDark gray-60）。
+    pub text_disabled: Hsla,
     pub icon: Hsla,
     pub error: Hsla,
 }
@@ -651,6 +653,7 @@ impl Settings {
         "keyide.settings.link-hover",
         "keyide.settings.text",
         "keyide.settings.text-muted",
+        "keyide.settings.text-disabled",
         "keyide.settings.icon",
         "keyide.settings.error",
     ];

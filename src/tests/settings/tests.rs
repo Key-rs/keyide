@@ -107,11 +107,11 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
         assert!(titlebar.appears_transparent, "自绘标题栏并隐藏原生标题栏");
         assert!(options.app_owns_titlebar_drag, "标题栏自持拖动");
         assert_eq!(options.kind, WindowKind::Dialog);
-        assert_eq!(options.window_min_size, Some(size(px(900.), px(700.))));
+        assert_eq!(options.window_min_size, Some(size(px(884.), px(692.))));
         let Some(WindowBounds::Windowed(bounds)) = options.window_bounds else {
             panic!("窗口应为 Windowed 边界");
         };
-        assert_eq!(bounds.size, size(px(1040.), px(700.)));
+        assert_eq!(bounds.size, size(px(884.), px(692.)));
     });
 
     let main: AnyWindowHandle = cx
@@ -126,19 +126,24 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
         window.render_frame(cx);
         let root_bounds = window.find("settings-root").bounds();
         assert!(
-            (f32::from(root_bounds.size.width) - 1040.).abs() <= 2.,
-            "设置窗口宽 1040，实测 {}",
+            (f32::from(root_bounds.size.width) - 884.).abs() <= 2.,
+            "设置窗口宽 884（IDEA 设置实拍客户区），实测 {}",
             f32::from(root_bounds.size.width)
         );
         assert!(
-            (f32::from(root_bounds.size.height) - 700.).abs() <= 2.,
-            "设置窗口高 700，实测 {}",
+            (f32::from(root_bounds.size.height) - 692.).abs() <= 2.,
+            "设置窗口高 692，实测 {}",
             f32::from(root_bounds.size.height)
         );
         assert!(
-            (f32::from(window.find("settings-sidebar").bounds().size.width) - 260.).abs() <= 1.
+            (f32::from(window.find("settings-sidebar").bounds().size.width) - 256.).abs() <= 1.
         );
-        assert!((f32::from(window.find("settings-footer").bounds().size.height) - 56.).abs() <= 1.);
+        assert!((f32::from(window.find("settings-footer").bounds().size.height) - 51.).abs() <= 1.);
+        assert!((f32::from(window.find("settings-header").bounds().size.height) - 36.).abs() <= 1.);
+        assert!(
+            (f32::from(window.find("settings-window-title").bounds().size.height) - 40.).abs()
+                <= 1.
+        );
         assert_eq!(
             window.find("settings-window-title").label(),
             Some("设置 - keyide")
@@ -237,13 +242,9 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
         );
         assert!(window.try_find("settings-placeholder-card").is_none());
 
-        // 侧栏切换、pin 占位、帮助占位。
-        window.click("settings-sidebar-toggle", cx);
-        window.render_frame(cx);
-        assert!(window.try_find("settings-sidebar").is_none());
-        window.click("settings-sidebar-toggle", cx);
-        window.render_frame(cx);
-        assert!(window.try_find("settings-sidebar").is_some());
+        // R3-01：页头只保留后退/前进/pin 与关闭键（IDEA 设置窗实拍无侧栏切换钮、无最小化/最大化）。
+        assert!(window.try_find("settings-sidebar-toggle").is_none());
+        assert!(window.try_find("settings-window-close").is_some());
         assert_eq!(window.find("settings-pin").label(), Some("固定设置窗口"));
         window.click("settings-pin", cx);
         window.render_frame(cx);
