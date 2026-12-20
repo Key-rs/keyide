@@ -6,25 +6,31 @@
 //! 未选中态无底无框，文字用 `ColorUtil.blendColorsInRgb` 变淡、图标 alpha = 0.75。
 //! 右侧动作位干净时显示 `closeSmall_dark.svg`，脏时按 `CloseTab.DotIcon` 画蓝色圆点。
 
+use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Editor as KitEditor, EditorState, GutterStyle};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    Global, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent,
-    KeyUpEvent, MouseButton, MouseUpEvent, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    img, px, relative,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, Global, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _,
+    Pixels, Point, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, TestSupportExt as _, Window, anchored, deferred, div, img, point, px, relative,
 };
 use keyide_platform::commands::CommandPlace;
 
 use crate::actions::carrier::populate_native_menu;
+use crate::components::UiTone;
 use crate::design::{
     Editor, blend_colors_in_rgb, current_editor, current_file_icon, current_header, current_icon,
+    current_settings,
 };
+use crate::editor::manager::EditorNotification;
 use crate::editor::popups::{rename_popup, signature_help_popup};
 use crate::editor::session::EditorSession;
 use crate::panels::PanelFacts;
@@ -39,6 +45,12 @@ pub const CONTENT_ID: &str = "editor-content";
 pub const SEPARATOR_ID: &str = "editor-gutter-separator";
 /// 没有打开标签时居中的快捷键提示块（`EditorEmptyTextPainter`）。
 pub const EMPTY_HINT_ID: &str = "editor-empty-hint";
+/// 标签条右侧“所有标签页”溢出菜单按钮（IDEA-SHELL-08）。
+pub const OVERFLOW_TOGGLE_ID: &str = "editor-tab-overflow";
+/// 标签溢出/右键菜单浮层。
+pub const OVERFLOW_MENU_ID: &str = "editor-overflow-menu";
+/// 编辑器通知横幅容器 id 前缀（`editor-banner-<notification.id>`）。
+pub const BANNER_ID_PREFIX: &str = "editor-banner-";
 
 /// 平台 `EditorEmptyTextPainter.heightRatio()`：首行基线落在内容区高度的 37.5%。
 const EMPTY_HINT_HEIGHT_RATIO: f32 = 0.375;
@@ -75,6 +87,39 @@ pub trait EditorPanelHost: 'static {
         on_change: fn(&mut EditorPanel, &mut Context<EditorPanel>),
     );
     fn file_icon(&self, cx: &App, path: &std::path::Path) -> EditorFileIcon;
+    /// 当前文件的编辑器通知横幅（`EditorNotificationProvider`，默认取通用通知源注册表）。
+    fn notifications(&self, cx: &App, path: &Path) -> Vec<EditorNotification> {
+        editor_notifications(cx, path)
+    }
+    /// 通知横幅动作按钮回调（例如“知道了”/“重新加载”）；默认空实现。
+    fn on_notification_action(&self, _cx: &mut App, _notification_id: &str, _action: &str) {}
+}
+
+/// 编辑器通知来源：产品/插件可安装一个通知源给所有编辑器面板提供横幅。
+pub trait EditorNotificationSource: 'static {
+    fn collect(&self, cx: &App, path: &Path) -> Vec<EditorNotification>;
+}
+
+struct EditorNotificationSourceState(Option<Arc<dyn EditorNotificationSource>>);
+
+impl Global for EditorNotificationSourceState {}
+
+/// 安装通用编辑器通知源（覆盖已有）。
+pub fn install_editor_notification_source(cx: &mut App, source: Arc<dyn EditorNotificationSource>) {
+    cx.set_global(EditorNotificationSourceState(Some(source)));
+}
+
+/// 清除通用编辑器通知源。
+pub fn clear_editor_notification_source(cx: &mut App) {
+    cx.set_global(EditorNotificationSourceState(None));
+}
+
+/// 当前文件的通知横幅列表；未安装通知源时为空（不伪造数据）。
+pub fn editor_notifications(cx: &App, path: &Path) -> Vec<EditorNotification> {
+    cx.try_global::<EditorNotificationSourceState>()
+        .and_then(|state| state.0.clone())
+        .map(|source| source.collect(cx, path))
+        .unwrap_or_default()
 }
 
 struct EditorPanelHostState(Option<std::sync::Arc<dyn EditorPanelHost>>);
@@ -121,6 +166,8 @@ struct TabView {
     index: usize,
     name: SharedString,
     dirty: bool,
+    pinned: bool,
+    preview: bool,
     icon: Arc<[u8]>,
     icon_color: Option<Hsla>,
     active: bool,
@@ -133,6 +180,11 @@ pub struct EditorPanel {
     host: std::sync::Arc<dyn EditorPanelHost>,
     session: Option<Entity<EditorSession>>,
     last_active_tab: Option<u64>,
+    /// 标签溢出/右键菜单是否展开（IDEA-SHELL-08）。
+    overflow_open: bool,
+    overflow_origin: Point<Pixels>,
+    /// 已关闭的编辑器通知横幅 id（仅当前面板生命周期内记忆）。
+    dismissed_notifications: HashSet<String>,
     _observe: Option<Subscription>,
 }
 
@@ -162,6 +214,9 @@ impl EditorPanel {
             host,
             session,
             last_active_tab,
+            overflow_open: false,
+            overflow_origin: Point::default(),
+            dismissed_notifications: HashSet::new(),
             _observe: observe,
         };
         panel
@@ -186,6 +241,12 @@ impl EditorPanel {
     /// Esc 优先关闭编辑器 LSP 弹层（重命名 / 参数信息），否则交回编辑器处理。
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key != "escape" {
+            return;
+        }
+        if self.overflow_open {
+            self.overflow_open = false;
+            cx.notify();
+            cx.stop_propagation();
             return;
         }
         let Some(session) = self.session.clone() else {
@@ -266,7 +327,7 @@ impl Render for EditorPanel {
         };
         let kit = cx.theme().clone();
         let window_active = window.is_window_active();
-        let (tabs, active_editor) = match &self.session {
+        let (tabs, active_editor, active_path) = match &self.session {
             Some(handle) => {
                 let session = handle.read(cx);
                 let container = session.tabbed_container();
@@ -284,6 +345,8 @@ impl Render for EditorPanel {
                                     .unwrap_or_else(|| tab.name().to_owned()),
                             ),
                             dirty: state.map_or_else(|| tab.is_dirty(), |state| state.modified),
+                            pinned: state.is_some_and(|state| state.pinned),
+                            preview: state.is_some_and(|state| state.preview),
                             icon: self.host.file_icon(cx, tab.path()).bytes,
                             icon_color: self.host.file_icon(cx, tab.path()).color,
                             active: state.is_some_and(|state| state.active),
@@ -291,11 +354,28 @@ impl Render for EditorPanel {
                         }
                     })
                     .collect();
-                let active_editor = session.active_tab().map(|tab| tab.editor().clone());
-                (tabs, active_editor)
+                let active_tab = session.active_tab();
+                let active_editor = active_tab.map(|tab| tab.editor().clone());
+                let active_path = active_tab.map(|tab| tab.path().to_path_buf());
+                (tabs, active_editor, active_path)
             }
-            None => (Vec::new(), None),
+            None => (Vec::new(), None, None),
         };
+        let notifications: Vec<EditorNotification> = active_path
+            .as_deref()
+            .map(|path| self.host.notifications(cx, path))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|notification| !self.dismissed_notifications.contains(&notification.id))
+            .collect();
+        let banners: Vec<AnyElement> = notifications
+            .iter()
+            .map(|notification| notification_banner(notification, &kit, self.host.clone(), cx))
+            .collect();
+        let panel = cx.entity();
+        let overflow_menu = self
+            .overflow_open
+            .then(|| overflow_menu(&editor, &tabs, self.overflow_origin, &panel, cx));
         div()
             .size_full()
             .flex()
@@ -309,8 +389,10 @@ impl Render for EditorPanel {
                 window_active,
                 &tabs,
                 self.session.clone(),
+                &panel,
                 cx,
             ))
+            .children(banners)
             .child(content(
                 &editor,
                 &kit,
@@ -318,10 +400,149 @@ impl Render for EditorPanel {
                 self.session.clone(),
                 cx,
             ))
+            .when_some(overflow_menu, |this, menu| this.child(menu))
     }
 }
 
+fn tone_color(theme: &gpui_kit::component::Theme, tone: UiTone) -> Hsla {
+    match tone {
+        UiTone::Info => theme.info,
+        UiTone::Success => theme.success,
+        UiTone::Warning => theme.warning,
+        UiTone::Error => theme.danger,
+    }
+}
+
+/// 编辑器通知横幅：图标 + 标题/消息 + 动作按钮 + 关闭按钮（IDEA-SHELL-08）。
+fn notification_banner(
+    notification: &EditorNotification,
+    kit: &gpui_kit::component::Theme,
+    host: Arc<dyn EditorPanelHost>,
+    cx: &Context<EditorPanel>,
+) -> AnyElement {
+    let Some(settings) = current_settings(cx) else {
+        return div().into_any_element();
+    };
+    let accent = tone_color(kit, notification.tone);
+    let tone_label = match notification.tone {
+        UiTone::Info => "信息",
+        UiTone::Success => "成功",
+        UiTone::Warning => "警告",
+        UiTone::Error => "错误",
+    };
+    let panel = cx.entity();
+    let id = notification.id.clone();
+    let close_id = SharedString::from(format!("editor-banner-close-{}", notification.id));
+    let banner_id = SharedString::from(format!("{BANNER_ID_PREFIX}{}", notification.id));
+    let aria = format!(
+        "{tone_label}：{} {}",
+        notification.title, notification.message
+    );
+    let mut row = div()
+        .id(banner_id)
+        .aria_label(aria)
+        .test_support()
+        .w_full()
+        .min_h(px(34.))
+        .px(px(12.))
+        .py(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .bg(settings.sidebar_bg)
+        .border_b(px(1.))
+        .border_color(settings.border)
+        .child(
+            Icon::default()
+                .data(&current_icon(cx, "notifications@20x20"))
+                .size(px(16.))
+                .text_color(accent),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(12.))
+                .text_color(settings.text)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .child(SharedString::from(notification.title.clone()))
+                .child(
+                    div()
+                        .text_color(settings.text_muted)
+                        .child(SharedString::from(notification.message.clone())),
+                ),
+        );
+    for (action_index, action) in notification.actions.iter().enumerate() {
+        let action_label = action.clone();
+        let host_for_action = host.clone();
+        let id_for_action = notification.id.clone();
+        row = row.child(
+            div()
+                .id(SharedString::from(format!(
+                    "editor-banner-action-{}-{}",
+                    notification.id, action_index
+                )))
+                .aria_label(action.clone())
+                .test_support()
+                .h(px(22.))
+                .px(px(8.))
+                .rounded(px(4.))
+                .flex()
+                .items_center()
+                .text_size(px(12.))
+                .text_color(settings.link)
+                .cursor_pointer()
+                .hover({
+                    let hover = settings.row_hover_bg;
+                    move |style| style.bg(hover)
+                })
+                .on_click(move |_: &ClickEvent, _window, cx| {
+                    host_for_action.on_notification_action(cx, &id_for_action, &action_label);
+                    cx.stop_propagation();
+                })
+                .child(SharedString::from(action.clone())),
+        );
+    }
+    row = row.child(
+        div()
+            .id(close_id)
+            .aria_label("关闭通知")
+            .test_support()
+            .size(px(22.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover({
+                let hover = settings.row_hover_bg;
+                move |style| style.bg(hover)
+            })
+            .on_click(move |_: &ClickEvent, _window, cx| {
+                panel.update(cx, |panel, cx| {
+                    panel.dismissed_notifications.insert(id.clone());
+                    cx.notify();
+                });
+                cx.stop_propagation();
+            })
+            .child(
+                img(Arc::new(Image::from_bytes(
+                    ImageFormat::Svg,
+                    current_icon(cx, "closeSmall").to_vec(),
+                )))
+                .w(px(14.))
+                .h(px(14.)),
+            ),
+    );
+    row.into_any_element()
+}
+
 /// 标签条：41 高（40 行带底 + 1 行下沿线），chip 横排。
+#[allow(clippy::too_many_arguments)]
 fn strip(
     editor: &Editor,
     panel_bg: Hsla,
@@ -329,6 +550,7 @@ fn strip(
     window_active: bool,
     tabs: &[TabView],
     session: Option<Entity<EditorSession>>,
+    panel: &Entity<EditorPanel>,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let chips: Vec<_> = tabs
@@ -341,10 +563,50 @@ fn strip(
                 window_active,
                 tab,
                 session.clone(),
+                panel.clone(),
                 cx,
             )
         })
         .collect();
+    let overflow = (!tabs.is_empty()).then(|| {
+        let panel = panel.clone();
+        div()
+            .id(OVERFLOW_TOGGLE_ID)
+            .aria_label("所有打开的标签页")
+            .test_support()
+            .absolute()
+            .right(px(8.))
+            .top(px(6.))
+            .w(px(26.))
+            .h(px(26.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover({
+                let hover = editor.chip_hover;
+                move |style| style.bg(hover)
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                move |event: &MouseDownEvent, _window, cx| {
+                    cx.stop_propagation();
+                    let origin = point(event.position.x - px(280.), event.position.y + px(4.));
+                    panel.update(cx, |panel, cx| {
+                        panel.overflow_open = true;
+                        panel.overflow_origin = origin;
+                        cx.notify();
+                    });
+                },
+            )
+            .child(
+                Icon::default()
+                    .data(&current_icon(cx, "moreVertical"))
+                    .size(px(16.))
+                    .text_color(editor.chip_foreground),
+            )
+    });
     div()
         .id(STRIP_ID)
         .relative()
@@ -376,8 +638,10 @@ fn strip(
                 .gap(editor.tab_gap)
                 .children(chips),
         )
+        .when_some(overflow, |this, overflow| this.child(overflow))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn chip(
     editor: &Editor,
     panel_bg: Hsla,
@@ -385,6 +649,7 @@ fn chip(
     window_active: bool,
     tab: &TabView,
     session: Option<Entity<EditorSession>>,
+    panel: Entity<EditorPanel>,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let selected = tab.active;
@@ -424,6 +689,7 @@ fn chip(
     let index = tab.index;
     let session_for_chip = session.clone();
     let editor_for_chip = tab.editor.clone();
+    let panel_for_right_click = panel;
     let mut el = div()
         .id(("editor-tab-chip", index))
         .h(editor.chip_height)
@@ -444,7 +710,19 @@ fn chip(
             };
             session.update(cx, |session, cx| session.set_active(index, cx));
             editor_for_chip.update(cx, |state, cx| state.focus(window, cx));
-        });
+        })
+        .on_mouse_down(
+            MouseButton::Right,
+            move |event: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+                panel_for_right_click.update(cx, |panel, cx| {
+                    panel.overflow_open = true;
+                    panel.overflow_origin = point(event.position.x, event.position.y + px(4.));
+                    cx.notify();
+                });
+            },
+        );
     if selected {
         let (bg, border) = if window_active {
             (editor.chip_bg_active, editor.chip_border_active)
@@ -467,9 +745,247 @@ fn chip(
                 .text_size(font_size)
                 .text_color(foreground)
                 .whitespace_nowrap()
+                .when(tab.preview, |this| this.italic())
                 .child(tab.name.clone()),
         )
+        .when(tab.pinned, |this| {
+            this.child(
+                div()
+                    .id(("editor-tab-pin", index))
+                    .aria_label("已固定标签")
+                    .test_support()
+                    .w(px(12.))
+                    .h(px(12.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        Icon::default()
+                            .data(&current_icon(cx, "pin"))
+                            .size(px(12.))
+                            .text_color(foreground),
+                    ),
+            )
+        })
+        .when(tab.preview, |this| {
+            this.child(
+                div()
+                    .id(("editor-tab-preview", index))
+                    .aria_label("预览标签")
+                    .test_support()
+                    .text_size(px(10.))
+                    .text_color(foreground)
+                    .whitespace_nowrap()
+                    .child("预览"),
+            )
+        })
         .child(tab_action(editor, tab, session, cx))
+}
+
+/// 标签溢出/右键菜单：列出全部标签，支持激活、固定切换、预览切换。
+fn overflow_menu(
+    editor: &Editor,
+    tabs: &[TabView],
+    origin: Point<Pixels>,
+    panel: &Entity<EditorPanel>,
+    cx: &gpui_kit::App,
+) -> AnyElement {
+    let Some(settings) = current_settings(cx) else {
+        return div().into_any_element();
+    };
+    let mut rows: Vec<AnyElement> = Vec::with_capacity(tabs.len());
+    for tab in tabs {
+        let index = tab.index;
+        let fg = if tab.active {
+            settings.text
+        } else {
+            settings.text_muted
+        };
+        let pin_label = if tab.pinned {
+            "取消固定"
+        } else {
+            "固定标签"
+        };
+        let preview_label = if tab.preview {
+            "取消预览"
+        } else {
+            "设为预览"
+        };
+        let panel_for_row = panel.clone();
+        let panel_for_pin = panel.clone();
+        let panel_for_preview = panel.clone();
+        let row = div()
+            .id(SharedString::from(format!("editor-overflow-tab-{index}")))
+            .aria_label(tab.name.clone())
+            .test_support()
+            .h(px(24.))
+            .mx(px(4.))
+            .px(px(8.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(fg)
+            .cursor_pointer()
+            .when(tab.active, |this| this.bg(settings.row_selected_bg))
+            .hover({
+                let hover = settings.row_hover_bg;
+                move |style| style.bg(hover)
+            })
+            .on_click(move |_: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                panel_for_row.update(cx, |panel, cx| {
+                    if let Some(session) = panel.session.clone() {
+                        session.update(cx, |session, cx| session.set_active(index, cx));
+                        if let Some(tab) = panel.session.as_ref().and_then(|session| {
+                            session
+                                .read(cx)
+                                .active_tab()
+                                .map(|tab| tab.editor().clone())
+                        }) {
+                            tab.update(cx, |state, cx| state.focus(window, cx));
+                        }
+                    }
+                    panel.overflow_open = false;
+                    cx.notify();
+                });
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .when(tab.preview, |this| this.italic())
+                    .child(tab.name.clone()),
+            )
+            .when(tab.pinned, |this| {
+                this.child(
+                    Icon::default()
+                        .data(&current_icon(cx, "pin"))
+                        .size(px(12.))
+                        .text_color(settings.link),
+                )
+            })
+            .child(
+                div()
+                    .id(SharedString::from(format!("editor-overflow-pin-{index}")))
+                    .aria_label(pin_label)
+                    .test_support()
+                    .size(px(20.))
+                    .rounded(px(4.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover({
+                        let hover = settings.row_hover_bg;
+                        move |style| style.bg(hover)
+                    })
+                    .on_click(move |_: &ClickEvent, _window, cx| {
+                        cx.stop_propagation();
+                        panel_for_pin.update(cx, |panel, cx| {
+                            if let Some(session) = panel.session.clone() {
+                                session
+                                    .update(cx, |session, cx| session.toggle_tab_pinned(index, cx));
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .child(
+                        Icon::default()
+                            .data(&current_icon(cx, "pin"))
+                            .size(px(12.))
+                            .text_color(if tab.pinned {
+                                settings.link
+                            } else {
+                                settings.icon
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!(
+                        "editor-overflow-preview-{index}"
+                    )))
+                    .aria_label(preview_label)
+                    .test_support()
+                    .h(px(20.))
+                    .px(px(4.))
+                    .rounded(px(4.))
+                    .flex()
+                    .items_center()
+                    .text_size(px(11.))
+                    .text_color(if tab.preview {
+                        settings.link
+                    } else {
+                        settings.text_muted
+                    })
+                    .cursor_pointer()
+                    .hover({
+                        let hover = settings.row_hover_bg;
+                        move |style| style.bg(hover)
+                    })
+                    .on_click(move |_: &ClickEvent, _window, cx| {
+                        cx.stop_propagation();
+                        panel_for_preview.update(cx, |panel, cx| {
+                            if let Some(session) = panel.session.clone() {
+                                session.update(cx, |session, cx| {
+                                    session.toggle_tab_preview(index, cx)
+                                });
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .child("预览"),
+            );
+        rows.push(row.into_any_element());
+    }
+    let panel_for_outside = panel.clone();
+    let menu = div()
+        .id(OVERFLOW_MENU_ID)
+        .aria_label("所有打开的标签页")
+        .test_support()
+        .occlude()
+        .on_mouse_down_out(move |_: &MouseDownEvent, _window, cx| {
+            panel_for_outside.update(cx, |panel, cx| {
+                if panel.overflow_open {
+                    panel.overflow_open = false;
+                    cx.notify();
+                }
+            });
+        })
+        .w(px(280.))
+        .py(px(4.))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .rounded(px(8.))
+        .bg(settings.menu_bg)
+        .border_1()
+        .border_color(settings.menu_border)
+        .child(
+            div()
+                .px(px(12.))
+                .py(px(4.))
+                .text_size(px(11.))
+                .text_color(settings.text_muted)
+                .child(format!(
+                    "打开的标签页（{}）· 固定 {} · 行高 {}",
+                    tabs.len(),
+                    editor.chip_height,
+                    editor.line_pitch
+                )),
+        )
+        .children(rows);
+    deferred(
+        anchored()
+            .position(origin)
+            .snap_to_window_with_margin(px(8.))
+            .child(menu),
+    )
+    .into_any_element()
 }
 
 fn tab_action(

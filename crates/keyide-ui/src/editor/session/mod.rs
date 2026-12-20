@@ -124,6 +124,10 @@ pub struct EditorTab {
     merged_diagnostics: Vec<PlatformDiagnostic>,
     /// 编辑器 gutter 断点标记集合（P6.3）；drop 前必须 `dispose`/`clear`，否则标记残留。
     gutter_marks: Option<GutterDecorationCollection>,
+    /// 标签固定态（IDEA-SHELL-08）：固定标签显示 pin 指示并拒绝被预览替换。
+    pinned: bool,
+    /// 标签预览态（IDEA-SHELL-08）：预览标签显示斜体标题与预览标记。
+    preview: bool,
     _subscription: Subscription,
     /// 编辑器状态变化（光标移动/滚动）时通知会话观察者，状态栏行:列等实时刷新。
     _cursor_subscription: Subscription,
@@ -882,6 +886,8 @@ impl EditorSession {
                     tab.name().to_owned(),
                 )
                 .modified(tab.is_dirty())
+                .pinned(tab.pinned)
+                .preview(tab.preview)
                 .active(self.active_index() == Some(index))
             })
             .collect();
@@ -1094,6 +1100,8 @@ impl EditorSession {
             psi_diagnostics: Vec::new(),
             merged_diagnostics: Vec::new(),
             gutter_marks: None,
+            pinned: false,
+            preview: false,
             _subscription: subscription,
             _cursor_subscription: cursor_subscription,
         });
@@ -1162,6 +1170,44 @@ impl EditorSession {
 
     pub fn active_tab_id(&self) -> Option<u64> {
         self.active_tab().map(|tab| tab.id)
+    }
+
+    pub fn tab_pinned(&self, index: usize) -> bool {
+        self.tabs.get(index).is_some_and(|tab| tab.pinned)
+    }
+
+    pub fn tab_preview(&self, index: usize) -> bool {
+        self.tabs.get(index).is_some_and(|tab| tab.preview)
+    }
+
+    /// 设置标签固定态（固定标签显示 pin 指示；预览切换不会替换固定标签）。
+    pub fn set_tab_pinned(&mut self, index: usize, pinned: bool, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.get_mut(index)
+            && tab.pinned != pinned
+        {
+            tab.pinned = pinned;
+            cx.notify();
+        }
+    }
+
+    /// 设置标签预览态（IDEA 预览标签：斜体标题；再次打开保持单标签预览语义由 UI 控制）。
+    pub fn set_tab_preview(&mut self, index: usize, preview: bool, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.get_mut(index)
+            && tab.preview != preview
+        {
+            tab.preview = preview;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_tab_pinned(&mut self, index: usize, cx: &mut Context<Self>) {
+        let next = !self.tab_pinned(index);
+        self.set_tab_pinned(index, next, cx);
+    }
+
+    pub fn toggle_tab_preview(&mut self, index: usize, cx: &mut Context<Self>) {
+        let next = !self.tab_preview(index);
+        self.set_tab_preview(index, next, cx);
     }
 
     /// 按调试断点刷新各标签的 gutter 标记（P6.3）；断点行按 1 基行号映射为行内字节范围。

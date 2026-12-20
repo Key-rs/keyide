@@ -641,3 +641,173 @@ fn rename_popup_applies_via_button_and_escape_cancels(cx: &mut TestAppContext) {
     assert_eq!(calls.lock().unwrap().as_slice(), ["renamed", "via_enter"]);
     std::fs::remove_dir_all(root).ok();
 }
+
+#[gpui_kit::test]
+fn tab_pin_preview_and_overflow_menu_toggle_and_activate(cx: &mut TestAppContext) {
+    use keyide_ui::panels::editor::{OVERFLOW_MENU_ID, OVERFLOW_TOGGLE_ID};
+
+    let (root, a) = temp_file("pin-preview", "a.txt", "alpha\n");
+    let b = root.join("b.md");
+    std::fs::write(&b, "# beta\n").expect("写 b");
+    let handle = open(cx, &[PanelName("editor")]);
+    cx.update_window(handle, |_, window, cx| {
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
+        session.update(cx, |session, cx| {
+            session.open_file(&a, &vfs, window, cx).expect("打开 a");
+            session.open_file(&b, &vfs, window, cx).expect("打开 b");
+        });
+        window.render_frame(cx);
+        assert!(
+            window.try_find(OVERFLOW_TOGGLE_ID).is_some(),
+            "标签条应有所有标签页按钮"
+        );
+
+        // 点击“所有标签页”按钮打开溢出菜单，列出全部标签。
+        window.click(OVERFLOW_TOGGLE_ID, cx);
+        window.render_frame(cx);
+        let menu = window.find(OVERFLOW_MENU_ID).bounds();
+        assert_eq!(f32::from(menu.size.width), 280.0, "溢出菜单宽 280");
+        assert!(window.try_find("editor-overflow-tab-0").is_some());
+        assert!(window.try_find("editor-overflow-tab-1").is_some());
+        assert_eq!(window.find("editor-overflow-tab-0").label(), Some("a.txt"));
+
+        // 固定第 0 个标签（菜单保持打开），再设为预览。
+        window.click("editor-overflow-pin-0", cx);
+        window.render_frame(cx);
+        assert!(session.read(cx).tab_pinned(0), "点击固定切换 pinned");
+        assert!(
+            window.try_find(OVERFLOW_MENU_ID).is_some(),
+            "固定后菜单保持打开"
+        );
+        window.click("editor-overflow-preview-0", cx);
+        window.render_frame(cx);
+        assert!(session.read(cx).tab_preview(0), "点击预览切换 preview");
+        assert_eq!(
+            window.find("editor-overflow-pin-0").label(),
+            Some("取消固定")
+        );
+        assert_eq!(
+            window.find("editor-overflow-preview-0").label(),
+            Some("取消预览")
+        );
+
+        // Esc 关闭菜单；标签上出现固定/预览可见标记。
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find(OVERFLOW_MENU_ID).is_none(),
+            "Esc 关闭溢出菜单"
+        );
+        assert!(window.try_find(("editor-tab-pin", 0usize)).is_some());
+        assert!(window.try_find(("editor-tab-preview", 0usize)).is_some());
+        let area_state = session.read(cx).editor_area_state();
+        assert!(area_state.tabs[0].pinned, "editor_area_state 透传 pinned");
+        assert!(area_state.tabs[0].preview, "editor_area_state 透传 preview");
+
+        // 右键标签 1 打开同一菜单；点击行 0 切回标签 0 并关闭菜单。
+        assert_eq!(session.read(cx).active_index(), Some(1));
+        window.right_click(("editor-tab-chip", 1usize), cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find(OVERFLOW_MENU_ID).is_some(),
+            "右键标签打开菜单"
+        );
+        window.click("editor-overflow-tab-0", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            session.read(cx).active_index(),
+            Some(0),
+            "选择行激活对应标签"
+        );
+        assert!(
+            window.try_find(OVERFLOW_MENU_ID).is_none(),
+            "激活后菜单关闭"
+        );
+
+        // 再次打开点击外部关闭。
+        window.click(OVERFLOW_TOGGLE_ID, cx);
+        window.render_frame(cx);
+        assert!(window.try_find(OVERFLOW_MENU_ID).is_some());
+        window.click("editor-tab-strip", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find(OVERFLOW_MENU_ID).is_none(),
+            "点击菜单外部关闭"
+        );
+    })
+    .unwrap();
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[gpui_kit::test]
+fn editor_notification_banner_renders_actions_and_dismisses(cx: &mut TestAppContext) {
+    use keyide_ui::components::UiTone;
+    use keyide_ui::editor::EditorNotification;
+    use keyide_ui::panels::editor::{
+        EditorNotificationSource, clear_editor_notification_source,
+        install_editor_notification_source,
+    };
+    use std::sync::Arc;
+
+    struct WarningSource;
+    impl EditorNotificationSource for WarningSource {
+        fn collect(&self, _cx: &gpui_kit::App, _path: &std::path::Path) -> Vec<EditorNotification> {
+            vec![
+                EditorNotification::new(
+                    "demo-warning",
+                    "提示",
+                    "这是一条编辑器通知",
+                    UiTone::Warning,
+                )
+                .action("处理"),
+            ]
+        }
+    }
+
+    let (root, file) = temp_file("banner", "demo.txt", "hello\n");
+    let handle = open(cx, &[PanelName("editor")]);
+    cx.update(|cx| {
+        install_editor_notification_source(cx, Arc::new(WarningSource));
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
+        session.update(cx, |session, cx| {
+            session
+                .open_file(&file, &vfs, window, cx)
+                .expect("打开文件");
+        });
+        window.render_frame(cx);
+        let banner = window.find("editor-banner-demo-warning").bounds();
+        assert!(f32::from(banner.size.height) >= 34.0, "横幅高度至少 34");
+        assert!(
+            window
+                .find("editor-banner-demo-warning")
+                .label()
+                .is_some_and(|label| label.contains("提示") && label.contains("这是一条编辑器通知")),
+            "横幅包含可读标题与消息"
+        );
+        assert_eq!(window.find("editor-banner-action-demo-warning-0").label(), Some("处理"));
+        assert_eq!(window.find("editor-banner-close-demo-warning").label(), Some("关闭通知"));
+        // 点击动作按钮后横幅保留（动作不自动关闭），点击关闭按钮后隐藏。
+        window.click("editor-banner-action-demo-warning-0", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("editor-banner-demo-warning").is_some());
+        window.click("editor-banner-close-demo-warning", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("editor-banner-demo-warning").is_none(),
+            "关闭后横幅消失"
+        );
+    })
+    .unwrap();
+    cx.update(clear_editor_notification_source);
+    std::fs::remove_dir_all(root).ok();
+}
