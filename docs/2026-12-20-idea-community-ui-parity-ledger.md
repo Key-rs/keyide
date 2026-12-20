@@ -284,15 +284,15 @@
 
 | ID | 行为/状态 | 目标 | 优先级 | 当前状态 | 验收证据 |
 | --- | --- | --- | --- | --- | --- |
-| IDEA-SET-BHV-01 | 页面加载/空态/加载失败错误页/重试 | `settings::ui` | P0 | 进行中 | provider 缺失/错误页基线测试 |
-| IDEA-SET-BHV-02 | 搜索关键词（页名/描述/字段/插件关键词）与无结果空态 | `settings::ui::tree` + provider | P0 | 进行中 | 搜索/分类测试；待每页关键词补齐 |
-| IDEA-SET-BHV-03 | 脏标记/修改集合/应用按钮启用禁用 | `settings::ui::actions` | P0 | 进行中 | Apply/Reset/Cancel 基线测试 |
-| IDEA-SET-BHV-04 | 字段校验错误内联显示并阻止 Apply，Reset 恢复原值 | `settings::ui::forms` + provider `validate` | P0 | 未开始 | 待逐页错误文案/禁用态测试 |
-| IDEA-SET-BHV-05 | 应用级/工程级作用域覆盖与继承显示 | `SettingsPagesProvider` + `SettingsService::get_in` | P0 | 进行中 | 语言服务器作用域测试；待其余带作用域页 |
-| IDEA-SET-BHV-06 | 离开未保存页的确认/取消/放弃切换 | `settings::ui::actions` | P1 | 未开始 | 待补交互测试 |
-| IDEA-SET-BHV-07 | 取消关闭窗口不落盘；确定=应用后关闭；Esc/窗口关闭等价取消 | `SettingsView` | P1 | 进行中 | 关闭/Apply 基线测试；待全部页面覆盖 |
-| IDEA-SET-BHV-08 | 搜索跳转到页并高亮分类；总览页链接可点 | `settings::ui` | P0 | 进行中 | 导航/总览基线测试；待逐链接截图 |
-| IDEA-SET-BHV-09 | 亮/暗主题下所有设置控件与错误态一致 | `design` + `settings::ui` | P0 | 未开始 | 待截图/几何对比 |
+| IDEA-SET-BHV-01 | 页面加载/空态/加载失败错误页/重试 | `settings::ui` | P0 | 完成 | provider 缺失降级空树/空控制器（`missing_providers_degrade_to_empty_tree_and_empty_controller`）、目录覆盖（`catalog_provider_install_overrides_previous_tree_and_search`）、错误页/校验失败定位（`settings_validation_switches_to_the_failing_page_and_keeps_the_window_open`）；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md` |
+| IDEA-SET-BHV-02 | 搜索关键词（页名/描述/字段/插件关键词）与无结果空态 | `settings::ui::tree` + provider | P0 | 完成 | `settings_search_filters_tree_and_shows_empty_state`（页名/描述搜索、无结果 `settings-empty`/`settings-tree-empty`、清空恢复）；`all_placeholder_leaf_pages_render_framework_with_title_empty_state_and_disabled_controls`（全部占位叶页标题与 id 关键词检索命中）；证据 `.scratch/ui-parity/IDEA-SET-placeholders/evidence.md` |
+| IDEA-SET-BHV-03 | 脏标记/修改集合/应用按钮启用禁用 | `settings::ui::actions` | P0 | 完成 | `settings_apply_persists_all_pages_and_reloads_runtimes`（修改→`is_dirty`/树修改点/Apply 按钮启用→应用→清除脏标记/成功消息）；`unsaved_changes_prompt_before_switching_pages_and_restore_drafts_on_discard`（脏页切页确认/取消/放弃）；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md` |
+| IDEA-SET-BHV-04 | 字段校验错误内联显示并阻止 Apply，Reset 恢复原值 | `settings::ui::forms` + provider `validate` | P0 | 完成 | `settings_validation_switches_to_the_failing_page_and_keeps_the_window_open`（内联错误消息 `settings-message` 使用 `s.error`、树错误标记 `settings-modified-debug`“错误”、阻止 Apply 且返回 Err）；`settings_controls_keep_dark_and_light_theme_tokens_consistent`（亮暗主题错误态）；放弃/取消恢复原值由 BHV-06 测试覆盖；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md` |
+| IDEA-SET-BHV-05 | 应用级/工程级作用域覆盖与继承显示 | `SettingsPagesProvider` + `SettingsService::get_in` | P0 | 完成 | `language_servers_page_saves_both_scopes_reloads_runtime_and_shows_health`（应用级/工程级切换、双作用域保存与继承）；`settings_schema::language_server_settings_merge_scopes_and_validate_commands_and_env`；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md` |
+| IDEA-SET-BHV-06 | 离开未保存页的确认/取消/放弃切换 | `settings::ui::actions` | P1 | 完成 | 本轮实现+测试 `unsaved_changes_prompt_before_switching_pages_and_restore_drafts_on_discard`：脏页切页弹出 `settings-leave-confirm`（目标页说明/放弃更改/取消）；取消保留草稿与当前页；放弃调用 `SettingsPagesController::discard_page` 重新加载持久化值并切页；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md` |
+| IDEA-SET-BHV-07 | 取消关闭窗口不落盘；确定=应用后关闭；Esc/窗口关闭等价取消 | `SettingsView` | P1 | 完成 | `settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sidebar`（取消关闭窗口、确定=应用后关闭）、`settings_escape_clears_search_then_closes_window`（Esc 先清搜索再关闭）、Apply/Reset 基线事务测试；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md` |
+| IDEA-SET-BHV-08 | 搜索跳转到页并高亮分类；总览页链接可点 | `settings::ui` | P0 | 完成 | `settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sidebar`：总览说明与子页链接可点击、写历史、后退/前进往返、分组折叠不改变当前页；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md` |
+| IDEA-SET-BHV-09 | 亮/暗主题下所有设置控件与错误态一致 | `design` + `settings::ui` | P0 | 完成 | 本轮新增 `settings_controls_keep_dark_and_light_theme_tokens_consistent`：暗/亮主题下设置窗口重绘、校验错误标记/错误文案/正文/背景令牌一致区分；`component_state_matrix_tokens_change_with_dark_and_light_themes` 与 `dark_and_light_themes_cover_island_tokens_fonts_and_icon_theme` 守护全局控件令牌；证据 `.scratch/ui-parity/IDEA-SET-connected-bhv/evidence.md`、`.scratch/ui-parity/IDEA-THM-01-05/evidence.md` |
 
 ## 5. P2 不做/深耦合（只做外层适配，写入缺口总账）
 
