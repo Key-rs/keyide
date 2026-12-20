@@ -261,4 +261,24 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 保留产品已接通页（run/debug/test/language.servers/advanced-settings）与实机可见页（Features Trainer、Terminal、Markdown、Mermaid 等）。
 - keyide 实拍：`.scratch/ui-parity-rework/R3-02-settings-tree-after.png`（884×692）：根列表止于 `Backup and Sync`、`高级设置`；构建组展开为 运行配置/调试适配器/测试命令/调试器▸/覆盖率/运行目标。
 - 测试：`crates/keyide-product-idea/src/settings_catalog/mod.rs::community_tree_prunes_unbundled_pages_and_keeps_observed_order`（根顺序/外观子页顺序/VCS 11 子页/禁留 id/默认 XML 架构/106-93-13 计数）；`src/tests/settings/tests.rs` 改钉 85 通用页/256 选项/11 VCS 子页；`src/tests/settings/mod.rs` 改钉投影 93 页；全量门禁绿 **1031 passed / 5 ignored**（product-idea 66）。
-- 余项（未完成，R3-02 保持“进行中”）：补齐 Community 实机其余分组/页面（Java/Kotlin/Groovy/Maven/Gradle/JSON/YAML/TOML/HTML/XML/Editor General 子页/System Settings 子页等）、行右项目范围图标与标题/搜索关键词逐项复核；`spec.rs` 中已裁剪页的选项定义待 R3-03 清理。
+- 余项（后续）：Community 实机剩余分组/页面已由 `e4fd18e` 补齐（Java/Kotlin/Groovy/Maven/Gradle/HTML/XML/JSON/YAML/TOML/Editor General 子页/System Settings 子页等），行右范围图标与滚动条已完成（见 §13）；其中 Java 生态页按新指令标“不做（非目标：Java 生态）”，其余页面内容逐页对齐转入 `docs/2026-12-21-settings-pages-parity-ledger.md`。
+
+## 13. R3-02 余项收尾：侧栏滚动条 + 行右工程范围图标（2026-12-21，提交 `c1db3d0`）
+
+### 13.1 环境
+- IDEA 参考：`.scratch/idea-ref/settings/idea-settings-overview.png`（Islands Dark，Settings 客户区 884×692，窗口外框 900×700 @486,190）。
+- keyide 实拍：`.scratch/ui-parity-rework/R3-02-after.png`（未展开外观组、20 行不溢出 → 无滑块）与 `R3-02-after-expanded.png`（展开外观与行为后 33 行溢出 → 显示滑块）；隔离配置 `%TEMP%\keyide-r302-cfg`、临时工程 `%TEMP%\keyide-r302-project`、窗口 1384×992 @20,20、Settings 客户区 884×692。
+
+### 13.2 实测 vs keyide
+| 区域 | IDEA 实测 | keyide `c1db3d0` 实拍/实现 | 差异结论 |
+| --- | --- | --- | --- |
+| 侧栏滚动条可见性 | 外观组展开（23+ 行溢出）时显示；未溢出（如搜索结果少）不显示 | `Scrollbar::vertical(&sidebar_scroll)` 叠于列表右缘；`row_count` 不超视口时 kit 自动跳过绘制；实拍未展开无滑块、展开有滑块 | 0 |
+| 滚动条几何 | 滑块 x246..252（7px）、y89..596（随内容）；圆角 3.5；轨道透明（9px 区 x246..254） | 实拍 x246..252（7px）、y88..456（随内容）；圆角 3.5；轨道透明 | 宽度/圆角/位置一致；长度随 keyide 目录行数 |
+| 滚动条颜色 | 叠底 `#191A1C` 上实测 `#3D3E3F`；叠选中 `#2A4371` 实测 `#485977`；ManyIslandsDark `ScrollBar.thumbColor` = `#80808059`（#808080 @ 35%） | 主题令牌 `keyide.settings.scrollbar-thumb` = `#80808059`；实拍叠底像素 (61,62,63) = `#3D3E3F`，与参考逐值一致 | 0 |
+| 行右工程范围图标 | SVG 9×9（`expui/general/projectConfigurable_dark.svg`，绘制 9×8，bbox x229..237）；色 `#6F737A`；行右距（右缘 237，侧栏右内缘 255 → 17px） | 主题令牌 `keyide.settings.scope-icon` = `#6F737A`；内联 SVG 9×9、`size(9)`、`mr(9)`+行 `pr(8)`；实拍 bbox x229..237 y246..253（9×8）、主色 (111,115,122)=`#6F737A`（边缘抗锯齿 1–2 级差） | 位置/尺寸/颜色一致；仅抗锯齿边缘 |
+| 适用行 | System Settings、File Colors、Scopes、Required Plugins、Path Variables、Version Control 等工程作用域行 | `run/debug/test/vcs.mapping/vcs.git/vcs.github/vcs.gitlab/language.servers` 等 `project_scoped` 节点；实拍运行配置/调试适配器/测试命令/Maven/Gradle/编译器/远程 Jar 仓库/语言服务器等行右显示 | 节点标记按目录元数据一致 |
+| 主题 token 测试 | — | `theme::tests::the_shipped_theme_lands_on_the_measured_settings_window` 增钉 `scope_icon=#6F737A`、`scrollbar_thumb=#80808059`；`r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm` 范围图标断言改钉 9×9 | 全绿 |
+
+### 13.3 门禁
+- `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets` 全绿。
+- `cargo test --workspace -j 2`：**1091 passed / 5 ignored / 0 failed**（根 349、language-pack 21、platform 429+5、进程集成 3、cmake 7、product-idea 66、product-minimal 5、keyide-ui 211）。
