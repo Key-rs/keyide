@@ -112,3 +112,39 @@ fn clicking_the_hamburger_expands_the_menu_and_opens_file(cx: &mut TestAppContex
     click(&mut cx, 1200., 300.);
     cx.update(|_, cx| assert!(!menu.read(cx).is_expanded()));
 }
+
+#[gpui_kit::test]
+fn expanded_menu_overlay_geometry_and_escape_close_restores_toolbar(cx: &mut TestAppContext) {
+    let (mut cx, menu) = open(cx);
+    click(&mut cx, 59., 20.);
+    let (overlay, strip, settings, right_controls) = cx.update(|window, _| {
+        (
+            window.find("keyide-expanded-overlay").bounds(),
+            window.find("keyide-expanded-menu").bounds(),
+            window.try_find("titlebar-settings").is_some(),
+            window.try_find("titlebar-close").is_some(),
+        )
+    });
+    assert_eq!(f32::from(overlay.origin.x), 44.);
+    assert_eq!(f32::from(overlay.size.width), 1384. - 44.);
+    assert_eq!(f32::from(overlay.origin.y), 0.);
+    assert_eq!(f32::from(overlay.size.height), 40.);
+    assert_eq!(f32::from(strip.origin.x), 44.);
+    assert!(settings, "展开时右簇仍在遮罩下保留");
+    assert!(right_controls, "展开时窗口键仍在遮罩下保留");
+
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        assert!(!menu.read(cx).is_expanded(), "Esc 应收起展开菜单");
+        assert!(
+            window.try_find("keyide-expanded-overlay").is_none(),
+            "收起后遮罩消失"
+        );
+        assert!(window.try_find("popup-menu").is_none(), "弹出菜单应关闭");
+        assert!(
+            window.try_find("titlebar-menu").is_some(),
+            "收起后汉堡按钮恢复"
+        );
+    });
+}
