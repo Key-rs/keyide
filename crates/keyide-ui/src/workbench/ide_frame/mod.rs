@@ -295,6 +295,7 @@ pub struct Workspace {
     settings_entry_menu: Entity<SettingsEntryMenu>,
     titlebar_focus: title_bar::TitleBarFocus,
     titlebar_dropdown: Entity<title_bar::TitleBarDropdown>,
+    rail_more_menu: Entity<rail::RailMoreMenu>,
     palette: Entity<Palette>,
     last_saved: Option<DockAreaState>,
     last_saved_layout: Option<Vec<tool_windows::SavedToolWindowState>>,
@@ -464,6 +465,8 @@ impl Workspace {
         let titlebar_dropdown = cx.new(title_bar::TitleBarDropdown::new);
         cx.observe(&titlebar_dropdown, |_, _, cx| cx.notify())
             .detach();
+        let rail_more_menu = cx.new(rail::RailMoreMenu::new);
+        cx.observe(&rail_more_menu, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(
             &titlebar_dropdown,
             window,
@@ -489,6 +492,7 @@ impl Workspace {
             settings_entry_menu,
             titlebar_focus,
             titlebar_dropdown,
+            rail_more_menu,
             palette,
             last_saved: None,
             last_saved_layout: None,
@@ -1118,14 +1122,25 @@ impl Render for Workspace {
                     .min_h_0()
                     .flex()
                     .flex_row()
-                    .child(rail::left_rail(&self.dock_area, window, cx))
+                    .child(rail::left_rail(
+                        &self.dock_area,
+                        &self.rail_more_menu,
+                        window,
+                        cx,
+                    ))
                     .child(div().flex_1().min_w_0().child(self.dock_area.clone()))
-                    .child(rail::right_rail(&self.dock_area, window, cx)),
+                    .child(rail::right_rail(
+                        &self.dock_area,
+                        &self.rail_more_menu,
+                        window,
+                        cx,
+                    )),
             )
             .child(status_bar::status_bar(cx, self.host_window))
             .child(self.dialog_runtime.clone())
             .child(self.settings_entry_menu.clone())
             .child(self.titlebar_dropdown.clone())
+            .child(self.rail_more_menu.clone())
             .when_some(self.action_popup.as_ref(), |this, popup| {
                 this.child(deferred(
                     anchored()

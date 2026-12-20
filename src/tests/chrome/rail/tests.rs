@@ -32,17 +32,29 @@ fn slots(registry: &Registry, anchor: DockPlacement) -> Vec<Slot> {
 /// 只装一条竖条的最小窗口。生产入口是 `Workspace`，但这条契约只要"竖条在窗口里画过一帧"。
 struct RailHarness {
     area: Entity<DockArea>,
+    more: Entity<RailMoreMenu>,
+    focus: gpui_kit::FocusHandle,
 }
 
 impl Render for RailHarness {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::InteractiveElement as _;
+        use keyide_ui::actions::builtin::FocusToolWindow;
         div()
             .size_full()
             .flex()
             .flex_row()
-            .child(left_rail(&self.area, window, cx))
+            .tab_group()
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, action: &FocusToolWindow, window, cx| {
+                this.area
+                    .update(cx, |area, cx| locator::reveal(area, action.0, window, cx));
+                cx.notify();
+            }))
+            .child(left_rail(&self.area, &self.more, window, cx))
             .child(div().flex_1())
-            .child(right_rail(&self.area, window, cx))
+            .child(right_rail(&self.area, &self.more, window, cx))
+            .child(self.more.clone())
     }
 }
 
@@ -50,9 +62,12 @@ fn open_rails(cx: &mut TestAppContext) -> AnyWindowHandle {
     open_rails_with_area(cx).0
 }
 
-fn open_rails_with_area(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<DockArea>) {
+fn open_rails_with_area(
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<DockArea>, gpui_kit::FocusHandle) {
     cx.update(crate::app::init);
     let mut area = None;
+    let mut focus = None;
     let window = cx.open_window(size(px(900.), px(600.)), |window, cx| {
         let this = cx.new(|cx| {
             DockArea::new(
@@ -64,9 +79,61 @@ fn open_rails_with_area(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Doc
         });
         // 句柄要留一份给测试自己用，`RailHarness` 那份是给渲染的，不能 `take()` 掉。
         area = Some(this.clone());
-        RailHarness { area: this }
+        let more = cx.new(RailMoreMenu::new);
+        let handle = cx.focus_handle();
+        focus = Some(handle.clone());
+        RailHarness {
+            area: this,
+            more,
+            focus: handle,
+        }
     });
-    (window.into(), area.expect("上面刚建好"))
+    (
+        window.into(),
+        area.expect("上面刚建好"),
+        focus.expect("焦点句柄"),
+    )
+}
+
+fn open_rails_sized(
+    cx: &mut TestAppContext,
+    window_size: gpui_kit::Size<gpui_kit::Pixels>,
+) -> (
+    AnyWindowHandle,
+    Entity<RailMoreMenu>,
+    Entity<DockArea>,
+    gpui_kit::FocusHandle,
+) {
+    cx.update(crate::app::init);
+    let mut more = None;
+    let mut area = None;
+    let mut focus = None;
+    let window = cx.open_window(window_size, |window, cx| {
+        let this = cx.new(|cx| {
+            DockArea::new(
+                "rail-test",
+                Some(crate::dock::persistence::LAYOUT_VERSION),
+                window,
+                cx,
+            )
+        });
+        let menu = cx.new(RailMoreMenu::new);
+        let handle = cx.focus_handle();
+        focus = Some(handle.clone());
+        more = Some(menu.clone());
+        area = Some(this.clone());
+        RailHarness {
+            area: this,
+            more: menu,
+            focus: handle,
+        }
+    });
+    (
+        window.into(),
+        more.expect("更多菜单句柄"),
+        area.expect("停靠区"),
+        focus.expect("焦点句柄"),
+    )
 }
 
 /// 平台契约里的假插件工具窗口描述（运行时注册走这个）。
@@ -317,8 +384,146 @@ fn a_plugin_contribution_takes_a_rail_slot_without_touching_the_core() {
 }
 
 #[gpui_kit::test]
+fn rail_overflow_moves_tail_panels_into_more_menu_and_selection_reveals_panel(
+    cx: &mut TestAppContext,
+) {
+    // 380 高窗口：内容区 = 380 - 标题栏 40 - 状态栏 32 = 308；底部左组占 3 格，
+    // 左竖条上组只放得下前两格 + 一格“更多”按钮。
+    let (handle, more, area, focus) = open_rails_sized(cx, size(px(900.), px(340.)));
+    cx.update_window(handle, |_, window, cx| {
+        focus.focus(window, cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("rail-more-left").is_some(),
+            "溢出时显示更多按钮"
+        );
+        assert!(window.try_find("rail-cell-project").is_some());
+        assert!(window.try_find("rail-cell-commit").is_some());
+        assert!(
+            window.try_find("rail-cell-pull-requests").is_none(),
+            "溢出的 PR 按钮不直接绘制在竖条上"
+        );
+        assert!(window.try_find("rail-cell-structure").is_none());
+        let more_bounds = window.find("rail-more-left").bounds();
+        let rail_bounds = window.find(RAIL_LEFT_ID).bounds();
+        assert!(
+            (f32::from(more_bounds.size.width) - f32::from(rail_bounds.size.width)).abs() <= 1.0,
+            "更多按钮与竖条同宽"
+        );
+        window.click("rail-more-left", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(more.read(cx).is_open(), "点击更多按钮打开溢出菜单");
+        assert_eq!(more.read(cx).placement(), Some(DockPlacement::Left));
+        let ids: Vec<_> = more.read(cx).items().iter().map(|i| i.name.0).collect();
+        assert_eq!(ids, vec!["pull-requests", "structure"]);
+        let menu = window.find("rail-more-menu").bounds();
+        assert_eq!(f32::from(menu.size.width), 220.0);
+        assert!(
+            window.try_find("rail-more-item-pull-requests").is_some(),
+            "溢出菜单列出被收入的面板"
+        );
+        assert!(window.try_find("rail-more-item-structure").is_some());
+        // 键盘 Down + Enter 选择第二项（structure）→ 展开左栏并聚焦。
+        window.press("down", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(!more.read(cx).is_open(), "选择后关闭溢出菜单");
+        assert!(window.try_find("rail-more-menu").is_none());
+        assert!(
+            locator::panel_id_for(
+                area.read(cx),
+                PanelName("structure"),
+                crate::workspace_runtime::host_window_id(window),
+                cx,
+            )
+            .is_some(),
+            "选择溢出项后 structure 面板展开"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn disabled_rail_panel_is_inert_and_exposed_as_disabled(cx: &mut TestAppContext) {
+    struct DisableCommit;
+    impl RailAvailability for DisableCommit {
+        fn is_enabled(&self, name: PanelName, _cx: &gpui_kit::App) -> bool {
+            name != PanelName("commit")
+        }
+    }
+
+    let (handle, area, focus) = open_rails_with_area(cx);
+    cx.update(|cx| install_rail_availability(cx, std::rc::Rc::new(DisableCommit)));
+    cx.update_window(handle, |_, window, cx| {
+        focus.focus(window, cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("rail-cell-commit").disabled(),
+            Some(true),
+            "禁用面板暴露 disabled 语义"
+        );
+        assert_ne!(
+            window.find("rail-cell-project").disabled(),
+            Some(true),
+            "可用面板不标记 disabled"
+        );
+        assert!(
+            locator::panel_id_for(
+                area.read(cx),
+                PanelName("commit"),
+                crate::workspace_runtime::host_window_id(window),
+                cx
+            )
+            .is_none()
+        );
+        window.click("rail-cell-commit", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            locator::panel_id_for(
+                area.read(cx),
+                PanelName("commit"),
+                crate::workspace_runtime::host_window_id(window),
+                cx,
+            )
+            .is_none(),
+            "禁用面板点击不展开"
+        );
+        window.click("rail-cell-project", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            locator::panel_id_for(
+                area.read(cx),
+                PanelName("project"),
+                crate::workspace_runtime::host_window_id(window),
+                cx,
+            )
+            .is_some(),
+            "可用面板点击正常展开"
+        );
+    })
+    .unwrap();
+    cx.update(clear_rail_availability);
+}
+
+#[gpui_kit::test]
 fn a_runtime_plugin_panel_can_be_revealed(cx: &mut TestAppContext) {
-    let (handle, area) = open_rails_with_area(cx);
+    let (handle, area, _) = open_rails_with_area(cx);
     cx.update(|cx| {
         let application = keyide_ui::host::current_application(cx)
             .expect("内核已装配")
