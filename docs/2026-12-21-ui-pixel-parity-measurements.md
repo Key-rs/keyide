@@ -314,3 +314,28 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 测试：`appearance_page_switches_theme_icon_syntax_language_and_reflows_text`（重写覆盖 23 个控件/默认值/Apply/落盘/放弃/直接 API 图标与语言/树本地化）；新增 `appearance_page_matches_measured_layout_geometry`（主题/配色/字体/字号/主菜单/按钮盒与复选行位、页宽 640）。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1092 passed / 5 ignored / 0 failed**（根 350）；可见占位扫描 `TOTAL 5`（可见 0）。
 - 实拍 Islands Light：`after-light.png`（主题与配色显示 Islands Light/主题默认、浅色控件/滚动条正常）。
+
+## 15. 设置页逐页像素对齐 #2：`accessibility` 可访问性（2026-12-21，提交 `c58da85`）
+
+### 15.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/accessibility.png`（首屏）、`accessibility-bottom.png`、`accessibility-bottom2.png`（滚动到底部两组声音信号），Islands Dark，客户区 884×692，English UI。
+- keyide 实拍：`.scratch/ui-parity-rework/settings/accessibility/{before,after,compare}.png`，隔离配置 `%TEMP%\keyide-parity-cfg` + 临时工程，884×692，Islands Dark，zh-CN。
+- 语义来源：`AccessibilityConfigurable.kt`、`SoundSignalsSettingsGroup.kt`、`UISettingsState.kt`、`IdeBundle.properties`/`UIBundle.properties`/`XDebuggerBundle.properties`（中文标签参考本机 localization-zh 文本数据）。
+
+### 15.2 逐项坐标（expected ID vs actual keyide）
+| 区域 | IDEA 实测 | keyide `c58da85` 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 内容宽度/滚动条 | 无横向滚动条；纵向滑块 x875..881、y77..365（长 289，#3D3E3F）；标题线右缘 x853 | 无横向滚动；纵向 x875..881、y78..366（长 289）；标题线右缘 x853（页宽 582） | 长度/颜色一致；纵向 1px 起点偏移 |
+| 分组标题线 | Vision 线 y94；Screen Reader Mode 线 y264；Sound Signals 线 y434，均右至 x853 | Vision 线 y94；Screen Reader 线 y264；Sound Signals 线 y434（文本列中文标题宽度使线起点左移，CJK 文案差） | 竖向逐像素；线起点随标题宽度 |
+| Vision / 缩放行 | 标签 x296；“Zoom:”组合框 (339,114) 86×28（57+1+28 分隔）、100%；说明文字 x437 起 #73767C “Change with …”；100% 时无重置链接 | 标签 x296；组合框 (339,114) 86×28；说明 x437 起 “通过 Alt+Shift+=…” #73767C；改 125% 出现“重置为默认”链接，点击回 100% | 盒 0 差；说明中文更长（CJK） |
+| 视觉复选框 | 使用对比度滚动条 (296,154) 16×16；调整色觉 (296,183) 16×16 + 蓝色“How it works ↗” #71A1FE；说明 x320 y209..219 #73767C | 同行位同尺寸；链接 #71A1FE“运作方式 ↗”；说明 x320 首行 y209（CJK 1px 墨迹） | 盒 0 差；文本宽度 CJK 差 |
+| 屏幕阅读器模式 | 支持屏幕阅读器 (296,284) + 右侧“Requires restart”；说明 x320 y310；播报通知 (320,336) 禁用已勾选 #393B40/勾 #6F737A/字 #4C4F56；公告模式 (477,365) 230×28 禁用边 #33353B/字 #4C4F56 | 全部同坐标同色；几何断言 (24,200)/(48,252)/(205,281,230,28) 相对页面原点 (272,84)；勾选支持后播报/公告模式启用并联动 | 0 |
+| 声音信号 | Events 组 (296,454) + 子项 x320 y483/512/541（行距 29）；Status bar progress (296,578)；Code highlighting (296,615) 及其后 Diff view/Editor gutter/Editor folding 组；子项扬声器图标列 x530，glyph #C3C5CB | 同坐标同尺寸同行距；6 组 19 项全部渲染，三态组复选框点击全选/取消、单勾部分态显示横线；扬声器预览按钮 (530,483) 16×16 可点击触发系统提示音（Windows MessageBeep） | 0（图标 glyph 2px 宽差） |
+| 禁用/选中令牌 | 禁用已勾选底 #393B40、勾 #6F737A、边 #5A5D63；链接 #71A1FE；说明 #73767C | 新增 `control-disabled-bg` = #393B40（亮色 #E9EAEE），复用 control-border/scope_icon/link/text-secondary；主题测试增钉 | 0 |
+| 内容像素差（阈值 8） | — | after vs ref：25467/339160 = 7.51%（主要为中文/英文文案宽度与 CJK 墨迹 1–2px；结构坐标 0 差） | 记录 |
+
+### 15.3 选项/行为/未接线
+- 真实控件与草稿（29 个 `idea.settings.accessibility.*` raw key，App 作用域）：zoom（10 档 + 重置）、contrast_scrollbars、color_blindness + 运作方式说明、support_screen_readers（联动播报与公告模式）、announce_notifications（默认 true）、announce_mode（2 项）、sound_events 三子项、sound_status_bar_progress、Code highlighting 4 项、Diff view 4 项、Editor gutter 4 项、Editor code folding 2 项（合计 19 个声音信号，默认全关）。
+- 测试：`accessibility_page_controls_defaults_linkage_apply_persist_and_reset`（28 控件存在/默认值/联动/链接说明/缩放重置/三态组/预览/Apply 落盘/放弃恢复/重开读回）、`accessibility_page_matches_measured_layout_geometry`（页宽 582 与 11 个控件相对坐标）；`every_leaf_page_renders_real_generic_controls_without_placeholder` 改为 115 通用页/351 选项 + 可访问性专用页断言。
+- 运行时未接线：缩放 UI、对比度滚动条、色觉校准配色、屏幕阅读器支持/播报、公告模式与各声音信号触发目前仅持久化真实控件值；声音预览按钮在 Windows 上调用 `MessageBeep` 播放系统提示音。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1094 passed / 5 ignored / 0 failed**（根 352）；可见占位扫描 `TOTAL 5`（可见 0）。

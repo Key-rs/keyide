@@ -14,7 +14,7 @@
 | # | 页面 id | 树路径 | 标题 | 作用域 | IDEA 参考截图 | keyide 实拍 | 像素/测量差异 | 状态 | 测试名 | 提交 hash |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `look-feel` | 外观与行为 > 外观 | 外观 | 应用 | `.scratch/idea-ref/settings/look-feel.png` | `.scratch/ui-parity-rework/settings/look-feel/{before,after,after-light,compare}.png` | 见测量表 §14：主题/配色/字体/字号/主菜单/按钮盒与双列复选框行位 0 差，横向 583px/纵向 302px 滚动条一致；1px 偏移、齿轮 CJK 宽度、中文单行说明为允许差。运行时未接线：同步系统/工具窗口背景/自定义字体/紧凑模式/完整路径/项目颜色/保持弹窗/主菜单模式/Alt 拖放/平滑滚动/助记符/菜单图标/树视图/工具窗口/演示缩放/抗锯齿/背景图像仅持久化；图标主题与语言经直接 API | 完成 | `appearance_page_switches_theme_icon_syntax_language_and_reflows_text`、`appearance_page_matches_measured_layout_geometry` | `ed1724a` |
-| 2 | `accessibility` | 外观与行为 > 可访问性 | 可访问性 | 应用 | 待采集 | 待采集 | 待采集 | 未开始 | — | — |
+| 2 | `accessibility` | 外观与行为 > 可访问性 | 可访问性 | 应用 | `.scratch/idea-ref/settings/{accessibility,accessibility-bottom,accessibility-bottom2}.png` | `.scratch/ui-parity-rework/settings/accessibility/{before,after,compare}.png` | 见测量表 §15：页宽 582、6 组 19 声音信号与可见控件坐标 0 差（列 296/320、扬声器列 530、组行/子行 454/483…行距 29）、纵向 289px 滑块一致；1px 纵向偏移/2px glyph/CJK 文案宽度为允许差；内容差 7.51%。运行时未接线：缩放/对比度/色觉校准/屏幕阅读器/播报/声音信号触发仅持久化 | 完成 | `accessibility_page_controls_defaults_linkage_apply_persist_and_reset`、`accessibility_page_matches_measured_layout_geometry` | `c58da85` |
 | 3 | `menus-toolbars` | 外观与行为 > 菜单与工具栏 | 菜单与工具栏 | 应用 | 待采集 | 待采集 | 待采集 | 未开始 | — | — |
 | 4 | `system-settings.updates` | 外观与行为 > 系统设置 > 更新 | 更新 | 应用 | 待采集 | 待采集 | 待采集 | 未开始 | — | — |
 | 5 | `system-settings.privacy` | 外观与行为 > 系统设置 > 数据共享 | 数据共享 | 应用 | 待采集 | 待采集 | 待采集 | 未开始 | — | — |
