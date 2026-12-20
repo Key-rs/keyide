@@ -10,10 +10,11 @@
 //! 修改蓝点/错误红点保留在行右端。
 
 use gpui_kit::component::input::Input;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
+    AnyElement, ClickEvent, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, div, px,
 };
@@ -30,6 +31,10 @@ const ROW_INDENT_STEP: f32 = 10.;
 const ROW_CHEVRON_SIZE: f32 = 16.;
 const ROW_CHEVRON_GAP: f32 = 10.;
 
+/// IDEA `AllIcons.General.ProjectConfigurable`（`expui/general/projectConfigurable_dark.svg`，
+/// 9×9 viewBox、9×8 图形）：顶栏 + 窗口外框；经 `Icon::data` 按 `scope_icon` 令牌染色。
+const PROJECT_CONFIGURABLE_SVG: &[u8] = br##"<svg width="9" height="9" viewBox="0 0 9 9" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M1 3V6C1 6.55228 1.44772 7 2 7H7C7.55228 7 8 6.55228 8 6V3H1ZM8 2H1C1 1.44772 1.44772 1 2 1H7C7.55228 1 8 1.44772 8 2ZM0 6V2C0 0.895431 0.895431 0 2 0H7C8.10457 0 9 0.895431 9 2V6C9 7.10457 8.10457 8 7 8H2C0.89543 8 0 7.10457 0 6Z" fill="#000000"/></svg>"##;
+
 impl SettingsView {
     pub(super) fn render_sidebar(
         &self,
@@ -43,10 +48,10 @@ impl SettingsView {
         let mut list = div()
             .id("settings-sidebar-list")
             .test_support()
-            .flex_1()
-            .min_h_0()
+            .w_full()
+            .h_full()
             .overflow_y_scroll()
-            .pt(px(10.));
+            .track_scroll(&self.sidebar_scroll);
         if rows.is_empty() {
             list = list.child(
                 div()
@@ -61,6 +66,39 @@ impl SettingsView {
         } else {
             list = list.children(rows);
         }
+        // 滑块叠在行之上（含选中蓝条上）：IDEA 2026.3 实拍轨道 9px（x246..254 透明），
+        // 滑块 7px 右内缩 2px（x246..252）、圆角 3.5；ManyIslandsDark `ScrollBar.thumbColor`
+        // = `#80808059`：叠 `#191A1C` 实测 `#3D3E3F`、叠选中 `#2A4371` 实测 `#485977`。
+        // 滚动条自身在树内容不超过视口时隐藏（仅溢出显示，IDEA 一致）。
+        let area = div().relative().w_full().h_full().child(list).child(
+            Scrollbar::vertical(&self.sidebar_scroll)
+                .mode(ScrollbarMode::Always)
+                .styles(|styles| {
+                    styles
+                        .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
+                        .thumb(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                        .thumb_hover(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                        .thumb_active(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                }),
+        );
         div()
             .id("settings-sidebar")
             .test_support()
@@ -92,7 +130,7 @@ impl SettingsView {
                     ),
                 ),
             )
-            .child(list)
+            .child(div().flex_1().min_h_0().pt(px(10.)).child(area))
             .into_any_element()
     }
 
@@ -227,15 +265,17 @@ impl SettingsView {
                         .id(SharedString::from(format!("settings-scope-{}", node.id)))
                         .aria_label("工程级设置")
                         .test_support()
-                        .size(px(12.))
                         .flex_none()
+                        .mr(px(9.))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(2.))
-                        .border_1()
-                        .border_color(s.icon)
-                        .child(div().size(px(4.)).rounded(px(1.)).bg(s.icon)),
+                        .child(
+                            Icon::default()
+                                .data(PROJECT_CONFIGURABLE_SVG)
+                                .size(px(9.))
+                                .text_color(s.scope_icon),
+                        ),
                 )
             })
             .when(dirty || error, |this| {

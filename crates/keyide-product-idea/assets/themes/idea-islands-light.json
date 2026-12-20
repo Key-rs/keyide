@@ -194,6 +194,8 @@
           "keyide.settings.text-muted": "gray-70",
           "keyide.settings.text-disabled": "gray-60",
           "keyide.settings.icon": "gray-80",
+          "keyide.settings.scope-icon": "#A8ADBD",
+          "keyide.settings.scrollbar-thumb": "#80808059",
           "keyide.settings.error": "red-80",
           "keyide.vcs.modified": "vcs-modified",
           "keyide.vcs.added": "vcs-added",

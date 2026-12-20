@@ -579,6 +579,10 @@ mod tests {
         assert!(close_to(settings.accent, 0x38_71_e1_ff));
         assert!(close_to(settings.text, 0xd1_d3_d9_ff));
         assert!(close_to(settings.text_disabled, 0x4c_4f_56_ff));
+        // R3-02 余项：行右工程范围图标 #6F737A（实拍 9×8 像素）与侧栏滚动条
+        // ManyIslandsDark ScrollBar.thumbColor #80808059（叠 #191A1C 实测 #3D3E3F）。
+        assert!(close_to(settings.scope_icon, 0x6f_73_7a_ff));
+        assert!(close_to(settings.scrollbar_thumb, 0x80_80_80_59));
     }
 
     #[test]

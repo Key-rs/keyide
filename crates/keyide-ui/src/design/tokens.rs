@@ -624,6 +624,11 @@ pub struct Settings {
     /// 禁用按钮文字：IDEA 设置页 Apply 禁用态实测 `#4C4F56`（ManyIslandsDark gray-60）。
     pub text_disabled: Hsla,
     pub icon: Hsla,
+    /// 分类树行右工程范围徽标（IDEA `expui/general/projectConfigurable_dark.svg` 实测 `#6F737A`）。
+    pub scope_icon: Hsla,
+    /// 设置侧栏滚动条滑块（ManyIslandsDark `ScrollBar.thumbColor` = `#80808059`，
+    /// 叠 `#191A1C` 实测 `#3D3E3F`）。
+    pub scrollbar_thumb: Hsla,
     pub error: Hsla,
 }
 
@@ -655,6 +660,8 @@ impl Settings {
         "keyide.settings.text-muted",
         "keyide.settings.text-disabled",
         "keyide.settings.icon",
+        "keyide.settings.scope-icon",
+        "keyide.settings.scrollbar-thumb",
         "keyide.settings.error",
     ];
 }

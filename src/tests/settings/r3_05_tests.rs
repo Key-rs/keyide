@@ -93,8 +93,9 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
         let marker = window
             .try_find("settings-scope-run")
             .expect("运行配置为工程级页面应显示范围图标");
-        assert!(f32::from(marker.bounds().size.width) >= 12.0);
-        assert!(f32::from(marker.bounds().size.height) >= 12.0);
+        // IDEA `expui/general/projectConfigurable_dark.svg` 实拍 9×8 像素（9×9 盒）。
+        assert_eq!(f32::from(marker.bounds().size.width), 9.0);
+        assert_eq!(f32::from(marker.bounds().size.height), 9.0);
     });
     view.update(cx, |view, cx| view.select_page("look-feel", true, cx));
     cx.update(|window, cx| {

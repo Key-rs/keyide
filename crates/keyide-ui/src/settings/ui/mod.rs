@@ -313,6 +313,8 @@ pub struct SettingsView {
     pub(crate) history: Vec<String>,
     pub(crate) history_index: usize,
     pub(crate) sidebar_visible: bool,
+    /// 分类树滚动句柄（R3-02 余项：新增页后树可滚动并显示 7px 滑块）。
+    pub(crate) sidebar_scroll: gpui_kit::ScrollHandle,
     pub(crate) pinned: bool,
     pub(crate) pages: Rc<RefCell<Box<dyn SettingsPagesController>>>,
     pub(crate) message: Option<String>,
@@ -433,6 +435,7 @@ impl SettingsView {
             history,
             history_index: 0,
             sidebar_visible: true,
+            sidebar_scroll: gpui_kit::ScrollHandle::new(),
             pinned: false,
             pages,
             message: None,
