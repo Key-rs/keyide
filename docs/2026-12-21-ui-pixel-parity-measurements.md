@@ -440,3 +440,12 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 行为：覆盖切换启用/禁用缩进组；日期模式输入框实时更新预览；校验非法模式字母/未闭合引号/含时间模式字母（引号内除外），错误实时显示并阻止 Apply 落盘；24 小时切换 12/24 小时预览（`11:59 下午`/`23:59`）；美化格式切换；`idea.settings.system-settings.date-format.{override_system_date_format,use_24_hour_time,date_format_pattern,pretty_formatting}` Apply/放弃/重开读回。测试：`date_format_page_controls_defaults_linkage_validation_apply_persist_and_reset`、`date_format_page_matches_measured_layout_geometry`。
 - 自动 diff（阈值 8）：content 8100/339160 = 2.39%（mean delta 1.43；sidebar 17.84%、header 14.95%、footer 2.63%）；剩余为中文标签/提示与英文参考文案及字体栅格差，控件/文本框/复选框/预览/说明位置 0 偏移。
 - 通用页更新为 111 页/332 选项 + 5 个专用占位页；门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1198 passed / 5 ignored / 0 failed**（根 456）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 21. 设置页逐页像素对齐 #7：`system-settings.language-region` 语言和区域（2026-12-21，提交 `57be612`）
+
+- 参考：`.scratch/idea-ref/settings/system-settings.language-region.png`（884×692，Islands Dark）；keyide 实拍/证据：`.scratch/ui-parity-rework/settings/system-settings.language-region/{after,compare}.png`、`diff.json`。
+- 源码真值：`LanguageAndRegionConfigurable.kt` / `LanguageAndRegionUi`（两行下拉、commentRight 重启提示、区域注释超链接、Apply 后重启提示）、`Region.java`（8 个区域及 displayOrdinal：africa/americas/apac/china/europe/middle_east/oceania 后分隔线 + not_set）、`IdeBundle` 中文（语言:/区域:/需要重新启动/区域注释 3 段 `<br>`），帮助链接 topic `region-settings` → `https://www.jetbrains.com/help/idea/region-settings.html`。
+- 几何对照：行1/行2 下拉 (338,85)/(338,125) 均 213×28、bg #26282C、边 #40434A、圆角 4、chevron 12px；标签 x272 垂直居中；重启提示 x565 y95..105 #73767C；区域注释 x338 行高 15（字形 y162/177/192），末段蓝色“文档 ↗”可点击；页宽 596，几何断言覆盖两下拉与注释块 (66,0/40,213×28)/(66,75,530×45)。
+- 行为：语言下拉列出 `available_languages`（zh-CN/en-US）与“获取更多语言…”（点击提示插件页 Language Pack）；区域下拉列出 6 区域 + 分隔线 + “未指定”；两者选择进入草稿脏态；Apply 时语言经 `appearance::set_language` 立即生效并持久化（测试切 en-US → 恢复 zh-CN），区域写 `idea.settings.system-settings.language-region.region`（默认 china）；放弃草稿/重开读回；文档链接显示真实 URL。测试：`language_region_page_controls_dropdowns_apply_persist_and_reset`、`language_region_page_matches_measured_layout_geometry`。
+- 自动 diff（阈值 8）：content 9615/339160 = 2.83%（mean delta 1.79；sidebar 11.83%、header 16.70%、footer 2.63%）；剩余为中文选中项（简体中文/中国大陆）与英文参考（English/China Mainland）、中文提示宽度及字体栅格差，下拉盒/标签/提示/注释位置 0 偏移。
+- 通用页更新为 110 页/330 选项 + 6 个专用占位页；门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1199 passed / 5 ignored / 0 failed**（根 457）；可见占位扫描 `TOTAL 5`（可见 0）。
