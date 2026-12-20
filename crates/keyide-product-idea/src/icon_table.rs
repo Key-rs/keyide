@@ -339,4 +339,64 @@ pub const ICON_TABLE: &[IconAsset] = &[
         dark: include_bytes!("../assets/icons/yaml_dark.svg"),
         light: Some(include_bytes!("../assets/icons/light/yaml.svg")),
     },
+    IconAsset {
+        key: "copy",
+        dark: include_bytes!("../assets/icons/copy_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/copy.svg")),
+    },
+    IconAsset {
+        key: "cut",
+        dark: include_bytes!("../assets/icons/cut_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/cut.svg")),
+    },
+    IconAsset {
+        key: "delete",
+        dark: include_bytes!("../assets/icons/delete_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/delete.svg")),
+    },
+    IconAsset {
+        key: "export",
+        dark: include_bytes!("../assets/icons/export_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/export.svg")),
+    },
+    IconAsset {
+        key: "menuSaveAll",
+        dark: include_bytes!("../assets/icons/menuSaveAll_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/menuSaveAll.svg")),
+    },
+    IconAsset {
+        key: "menuSearch",
+        dark: include_bytes!("../assets/icons/menuSearch_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/menuSearch.svg")),
+    },
+    IconAsset {
+        key: "menuSettings",
+        dark: include_bytes!("../assets/icons/menuSettings_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/menuSettings.svg")),
+    },
+    IconAsset {
+        key: "paste",
+        dark: include_bytes!("../assets/icons/paste_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/paste.svg")),
+    },
+    IconAsset {
+        key: "print",
+        dark: include_bytes!("../assets/icons/print_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/print.svg")),
+    },
+    IconAsset {
+        key: "redo",
+        dark: include_bytes!("../assets/icons/redo_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/redo.svg")),
+    },
+    IconAsset {
+        key: "refresh",
+        dark: include_bytes!("../assets/icons/refresh_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/refresh.svg")),
+    },
+    IconAsset {
+        key: "undo",
+        dark: include_bytes!("../assets/icons/undo_dark.svg"),
+        light: Some(include_bytes!("../assets/icons/light/undo.svg")),
+    },
 ];

@@ -381,6 +381,7 @@ pub fn title_bar_with_state(
                         home,
                         state.maximized,
                         state.running,
+                        expanded,
                     ))
                 })
                 .when(mode != TitleBarMode::Merged, |this| {
@@ -413,6 +414,7 @@ pub fn title_bar_with_state(
                         home,
                         state.maximized,
                         state.running,
+                        expanded,
                     ))
                 })
                 .when_some(menu_overlay, |this, overlay| {
@@ -432,12 +434,16 @@ pub fn title_bar_with_state(
 
 /// 右侧工具组。打开工程：`dev ▾` → 运行配置 ▾ → 构建/运行/调试/⋮ → 新建会话分裂按钮 →
 /// 搜索 → 设置 → 窗口按钮；Home：只有搜索/设置/窗口按钮（AI 图标按用户裁定暂缓）。
+///
+/// 汉堡展开态（`expanded`，`ExpandableMenu`）：平台在展开时隐藏「新建会话」整组，
+/// 右簇整体右移让出菜单条宽度，右侧控件留在 60% 遮罩下可见。
 fn right_cluster(
     ctx: widgets::WidgetCtx<'_>,
     project: Option<TitleBarProject<'_>>,
     home: bool,
     maximized: bool,
     running: bool,
+    expanded: bool,
 ) -> impl IntoElement {
     let bar = ctx.bar;
     let cx = ctx.cx;
@@ -483,17 +489,23 @@ fn right_cluster(
                     })
                     .child(div().ml(bar.button_gap).child(widgets::more_button(ctx)))
                     .children(plugin_toolbar)
+                    .when(!expanded, |this| {
+                        this.child(
+                            div()
+                                .ml(bar.run_newchat_gap)
+                                .child(widgets::new_chat_button(
+                                    ctx,
+                                    current_title_bar_content(cx).new_chat_title,
+                                )),
+                        )
+                    })
                     .child(
                         div()
-                            .ml(bar.run_newchat_gap)
-                            .child(widgets::new_chat_button(
-                                ctx,
-                                current_title_bar_content(cx).new_chat_title,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .ml(bar.newchat_search_gap)
+                            .ml(if expanded {
+                                bar.run_newchat_gap
+                            } else {
+                                bar.newchat_search_gap
+                            })
                             .child(widgets::search_button(ctx)),
                     )
                 })

@@ -60,6 +60,8 @@ pub type EntryAvailability = Rc<dyn Fn(&App, Place) -> CommandAvailability>;
 pub struct Entry {
     pub text: SharedString,
     pub icon: Option<SharedString>,
+    /// 菜单行右侧展示的快捷键文本（IDEA 默认键位表真值；只展示，不注册键位）。
+    pub shortcut: Option<SharedString>,
     pub places: &'static [Place],
     pub kind: Kind,
     pub availability: Option<EntryAvailability>,
@@ -72,6 +74,7 @@ impl Entry {
         Self {
             text: text.into(),
             icon: None,
+            shortcut: None,
             places,
             kind: Kind::Stub,
             availability: None,
@@ -88,6 +91,7 @@ impl Entry {
         Self {
             text: text.into(),
             icon: None,
+            shortcut: None,
             places,
             kind: Kind::Live {
                 make: Rc::new(make),
@@ -97,6 +101,16 @@ impl Entry {
             toggle: CommandToggle::None,
             readiness: None,
         }
+    }
+
+    pub fn with_icon(mut self, icon: impl Into<SharedString>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn with_shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
+        self.shortcut = Some(shortcut.into());
+        self
     }
 
     pub fn with_readiness(mut self, kind: keyide_platform::readiness::ReadinessKind) -> Self {
@@ -641,6 +655,7 @@ fn build_registry(cx: &App) -> (ActionRegistry, Vec<String>, bool) {
                     .icon
                     .as_ref()
                     .map(|icon| SharedString::from(icon.clone())),
+                shortcut: None,
                 places: contribution.places,
                 kind: Kind::Live {
                     make: Rc::new(make),

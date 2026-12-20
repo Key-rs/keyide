@@ -655,15 +655,22 @@ fn local_history_dialog_project_scope_lists_recent_revisions_labels_put_label_an
     })
     .expect("检查复用后的窗口");
 
-    // File > 本地历史记录(U) 已从 Stub 升为 Live，命令面板可见可用。
+    // File > 本地历史记录(H) 按 IDEA 结构是 popup 子菜单组；其子动作
+    // 「显示项目历史记录」为 Live，在命令面板可见可用。
     cx.read(|cx| {
         let presentation = crate::action::present(
-            crate::action::ActionId::new("LocalHistory"),
+            crate::action::ActionId::new("LocalHistory.ShowProjectHistory"),
             crate::action::Place::ActionSearch,
             cx,
         );
-        assert!(presentation.visible, "LocalHistory 应进入命令面板");
-        assert!(presentation.enabled, "LocalHistory 应为 Live 动作");
+        assert!(
+            presentation.visible,
+            "LocalHistory.ShowProjectHistory 应进入命令面板"
+        );
+        assert!(
+            presentation.enabled,
+            "LocalHistory.ShowProjectHistory 应为 Live 动作"
+        );
     });
     std::fs::remove_dir_all(&base).ok();
 }

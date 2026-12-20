@@ -27,16 +27,33 @@ fn the_bar_tree_carries_twelve_top_level_groups_in_measured_order(cx: &mut TestA
             "常驻条顶层只该是组，实测: {:?}",
             names(&nodes)
         );
-        // 顶层第 12 槽（帮助）今天的生产真值：`catalog.rs:217-226` 的 `placeholder()` 给每个
-        // 槽都塞了一行「（成员待抄）」，所以它是"照画 + 点得开 + 里面一行灰"，不是空树。
-        // "表里空 ⇒ 照画不消失（组不置灰）"那条产出规则由下面 `an_empty_top_slot_...` 两条用例直接钉。
+        // 顶层第 12 槽（帮助）是 IDEA Community 真实目录：带完整子项（查找操作/帮助/
+        // 入门导览…），首行「查找操作(F)…」为 Live，不再有「（成员待抄）」占位行。
         let help = &nodes[11];
+        let Node::Submenu {
+            enabled: true,
+            children,
+            ..
+        } = help
+        else {
+            panic!("帮助槽该是子菜单");
+        };
         assert!(
-            matches!(help, Node::Submenu { enabled: true, children, .. }
-                    if children.len() == 1
-                        && matches!(children[0], Node::Item { enabled: false, .. })),
-            "顶层占位槽该照画且带一行灰的「（成员待抄）」，实测: {:?}",
+            children.len() > 10,
+            "帮助菜单该有真实子项，实测: {:?}",
             names(std::slice::from_ref(help))
+        );
+        assert!(
+            matches!(&children[0], Node::Item { title, .. } if title == "查找操作(F)…"),
+            "帮助菜单首行是查找操作(F)…，实测: {:?}",
+            names(std::slice::from_ref(&children[0]))
+        );
+        assert!(
+            nodes.iter().all(|n| match n {
+                Node::Submenu { children, .. } => !children.is_empty(),
+                _ => false,
+            }),
+            "12 组都该有真实子项"
         );
     });
 }

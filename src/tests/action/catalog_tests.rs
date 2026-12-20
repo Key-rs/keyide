@@ -22,8 +22,8 @@ fn ids_are_unique_across_the_whole_table(cx: &mut TestAppContext) {
         total
     });
     assert_eq!(
-        count, 42,
-        "静态表条目总数 = 20 Stub + 2 条 Live（OpenFile/SaveAll）+ 2 条 kit + GotoAction/GoToDefinition + RenameSymbol/ShowParameterInfo/HighlightUsagesInFile + Run/Stop + Debug/单步 + RunTestsAction + 构建/重新构建/清理 + ResetToolWindowLayout（三条 Activate* 自 11·4 起移出本表）"
+        count, 531,
+        "静态表条目总数 = 512 个菜单叶子动作（12 组菜单去重后的真实 IDEA 目录）+ 19 条非菜单入口（kit/编辑器/调试运行/构建快捷动作等）"
     );
     // 装配后的总数同样钉住：静态表瘦身与视图层补上是两件事，只数静态表就看不出
     // "删了 3 条却由注册表现算回 9 条"。这里比 install 用的同一批输入（本表的
@@ -58,8 +58,8 @@ fn ids_are_unique_across_the_whole_table(cx: &mut TestAppContext) {
         registry.entry_count()
     });
     assert_eq!(
-        assembled, 57,
-        "装配后该有 42 条静态 + 15 条按面板注册表现算的 Activate*"
+        assembled, 546,
+        "装配后该有 531 条静态 + 15 条按面板注册表现算的窗口组成员（14 条 Activate* + 恢复默认布局）"
     );
     cx.read(|cx| {
         assert!(
@@ -366,58 +366,92 @@ fn the_file_menu_has_exactly_the_measured_number_of_rows() {
 }
 
 #[gpui_kit::test]
-fn export_import_group_stays_out_of_the_command_palette(cx: &mut TestAppContext) {
-    // `PlatformActions.xml:412` 的 `ExportImportGroup` 钉死，是 12·4 之后唯一还带
-    // `searchable="false"` 的行（原第二条 `SaveFileAsTemplate` 已在 12·4 重判回
-    // `MENU_SEARCH`，重判口径见 `MENU_ONLY` 的文档注释）。本表只裁组自身这一行，
-    // 组内子项的可搜索性未实测，随各组子项的抄表逐条定。
+fn export_import_group_is_a_real_submenu_and_no_placeholder_remains(cx: &mut TestAppContext) {
+    // 2026-12-21 返工：`管理 IDE 设置` / `将文件另存为模板(L)…` 在 IDEA 实测截图里都是
+    // 带箭头的 popup 子菜单组（不是叶子行）；旧表用 `unverified:整组待抄` 占位行冒充
+    // 十个顶层菜单，现已全量换成真实目录数据。
     cx.update(crate::action::install);
+    let groups = top_level(Vec::new());
+    let file = &groups[0];
+    let export_import = file
+        .children
+        .iter()
+        .find_map(|m| match m {
+            Member::Group(g) if g.id == id("ExportImportGroup") => Some(g),
+            _ => None,
+        })
+        .expect("管理 IDE 设置 是文件菜单里的 popup 子菜单组");
+    assert_eq!(export_import.title, "管理 IDE 设置");
+    assert!(export_import.popup);
+    assert!(
+        !export_import.children.is_empty(),
+        "管理 IDE 设置子菜单有真实子项"
+    );
+    let save_template = file
+        .children
+        .iter()
+        .find_map(|m| match m {
+            Member::Group(g) if g.id == id("SaveFileAsTemplate") => Some(g),
+            _ => None,
+        })
+        .expect("将文件另存为模板 是文件菜单里的 popup 子菜单组");
+    assert_eq!(save_template.title, "将文件另存为模板(L)…");
+    assert!(save_template.popup);
     cx.read(|cx| {
-        let places = ActionRegistry::global(cx)
-            .entry(id("ExportImportGroup"))
-            .expect("该行必在表里")
-            .places;
-        assert_eq!(places, MENU_ONLY, "位集只该有菜单栏");
-        assert!(present(id("ExportImportGroup"), Place::MainMenu, cx).visible);
+        let registry = ActionRegistry::global(cx);
+        let first_child = export_import
+            .children
+            .iter()
+            .find_map(|m| match m {
+                Member::Action(action) => Some(action.clone()),
+                _ => None,
+            })
+            .expect("管理 IDE 设置 子菜单至少有一个动作行");
         assert!(
-            !present(id("ExportImportGroup"), Place::ActionSearch, cx).visible,
-            "不该进命令面板"
+            registry.entry(first_child).is_some(),
+            "子菜单动作必须在注册表里登记"
         );
-        // 12·4 重判的对照组：`SaveFileAsTemplate` 无 `searchable="false"`，与普通行
-        // 同用 `MENU_SEARCH`，命令面板里看得见。
-        assert_eq!(
-            ActionRegistry::global(cx)
-                .entry(id("SaveFileAsTemplate"))
-                .expect("SaveFileAsTemplate 必在表里")
-                .places,
-            MENU_SEARCH
+        let all = entries();
+        assert!(
+            all.iter()
+                .all(|(entry_id, _)| !entry_id.as_str().starts_with("unverified:")),
+            "unverified: 占位合成行彻底退场"
         );
         assert!(
-            present(id("SaveFileAsTemplate"), Place::ActionSearch, cx).visible,
-            "重判后该进命令面板"
+            all.iter().all(|(_, e)| !e.text.contains("成员待抄")),
+            "界面可见文案里不得再出现（成员待抄）"
         );
-        // 原对照组：普通行仍在命令面板里——否则位集被整体误删也测不出来。
-        assert_eq!(
-            ActionRegistry::global(cx)
-                .entry(id("OpenFile"))
-                .expect("OpenFile 必在表里")
-                .places,
-            MENU_SEARCH
-        );
+        let open = registry.entry(id("OpenFile")).expect("OpenFile 已登记");
+        assert_eq!(open.places, MENU_SEARCH);
+        assert_eq!(open.shortcut.as_deref(), None);
         assert!(present(id("OpenFile"), Place::ActionSearch, cx).visible);
+        assert!(present(id("OpenFile"), Place::ActionSearch, cx).enabled);
+        let save = registry.entry(id("SaveAll")).expect("SaveAll 已登记");
+        assert_eq!(
+            save.shortcut.as_deref(),
+            Some("Ctrl+S"),
+            "菜单展示 IDEA 默认快捷键"
+        );
     });
 }
 
 #[gpui_kit::test]
 fn every_file_menu_row_carries_its_measured_text(cx: &mut TestAppContext) {
-    // 行序对了还不够，id 与中文文本必须逐行配对——错一行就是"打开…"画成"关闭项目"。
-    // spec §8.1 的口径是 20 行：少一行这里就红，不靠只数个数的断言兜底。
+    // 行序与文案逐行对照 IDEA 2026.3.1 实测截图（.scratch/user-exp-native.png）与中文语言包：
+    // 动作行取登记后的呈现文本，popup 子菜单行取组标题（带 › 箭头，不在本数组里加符号）。
     cx.update(crate::action::install);
     let texts: Vec<String> = cx.read(|cx| {
-        rows(&top_level(Vec::new())[0])
-            .into_iter()
-            .filter(|row| row != "|")
-            .map(|row| present(id(&row), Place::MainMenu, cx).text.to_string())
+        let file = &top_level(Vec::new())[0];
+        file.children
+            .iter()
+            .filter(|member| !matches!(member, Member::Separator))
+            .map(|member| match member {
+                Member::Action(entry_id) => present(entry_id.clone(), Place::MainMenu, cx)
+                    .text
+                    .to_string(),
+                Member::Group(group) => group.title.to_string(),
+                Member::Separator => unreachable!(),
+            })
             .collect()
     });
     assert_eq!(
@@ -426,16 +460,16 @@ fn every_file_menu_row_carries_its_measured_text(cx: &mut TestAppContext) {
             "新建(N)",
             "打开(O)…",
             "最近的项目(R)",
-            "关闭项目(U)",
+            "关闭项目(J)",
             "连接到远程…",
-            "设置(I)…",
+            "设置(T)…",
             "插件…",
             "创建 CMakeLists.txt",
             "文件属性",
-            "本地历史记录(U)",
+            "本地历史记录(H)",
             "全部保存(S)",
             "从磁盘全部重新加载",
-            "修复 IDE 使缓存失效…",
+            "修复 IDE\n使缓存失效…",
             "管理 IDE 设置",
             "新建项目设置",
             "将文件另存为模板(L)…",
@@ -449,28 +483,47 @@ fn every_file_menu_row_carries_its_measured_text(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn only_the_two_flattened_containers_drop_their_popup_bit() {
-    // popup 位决定载体怎么画：顶层 12 组全可点开，文件菜单里只有那两个容器摊平。
-    // 2A 后 `FileExportGroup` 也成了 `Member::Group`，但它 popup=true 不算摊平容器，
-    // 故这里只数 `!child.popup` 的那两个。
+fn file_menu_groups_are_all_popup_submenus() {
+    // 实测截图（.scratch/user-exp-native.png）：文件菜单的 8 个子菜单（新建/最近的项目/文件属性/
+    // 本地历史记录/管理 IDE 设置/新建项目设置/将文件另存为模板/导出）都带 › 箭头；
+    // 旧表摊平的两个容器（FileOpenGroup/FileMainSettingsGroup）已按真实目录展开成叶子/子菜单。
     let groups = top_level(Vec::new());
     assert!(
         groups.iter().all(|g| g.popup),
         "顶层 12 组都是可点开的子菜单"
     );
-    let containers: Vec<&Group> = groups[0]
+    let file = &groups[0];
+    let submenus: Vec<&Group> = file
         .children
         .iter()
-        .filter_map(|member| match member {
-            Member::Group(child) if !child.popup => Some(child),
+        .filter_map(|m| match m {
+            Member::Group(g) => Some(g),
             _ => None,
         })
         .collect();
-    assert_eq!(containers.len(), 2, "文件菜单里只有两个非 popup 容器");
-    for container in &containers {
-        assert!(!container.popup, "{} 该是摊平容器", container.id.as_str());
-        assert_eq!(container.title, "", "摊平容器的标题不进界面，不许自创中文");
+    let ids: Vec<&str> = submenus.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "NewElementMenu",
+            "RecentProjectListGroup",
+            "FilePropertiesGroup",
+            "LocalHistory",
+            "ExportImportGroup",
+            "TemplateProjectProperties",
+            "SaveFileAsTemplate",
+            "FileExportGroup",
+        ],
+        "文件菜单 8 个 popup 子菜单按实测截图顺序排列"
+    );
+    for g in &submenus {
+        assert!(g.popup, "{} 该是 popup 子菜单", g.id.as_str());
+        assert!(!g.title.is_empty(), "{} 必须带实测标题", g.id.as_str());
     }
-    assert_eq!(containers[0].id, id("FileOpenGroup"));
-    assert_eq!(containers[1].id, id("FileMainSettingsGroup"));
+    assert!(
+        file.children
+            .iter()
+            .all(|m| !matches!(m, Member::Group(g) if !g.popup)),
+        "文件菜单不再有摊平容器"
+    );
 }

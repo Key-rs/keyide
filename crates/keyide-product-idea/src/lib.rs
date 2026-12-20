@@ -14,6 +14,7 @@ pub mod icons;
 pub mod language;
 pub mod language_pack;
 pub mod local_history;
+pub mod menu_data;
 pub mod placeholders;
 pub mod product_conventions;
 pub mod runtime_options;

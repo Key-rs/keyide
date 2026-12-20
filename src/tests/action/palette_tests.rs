@@ -377,8 +377,9 @@ fn a_group_name_only_hit_keeps_every_row_visible(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         window.render_frame(cx);
         let state = palette.read(cx).state.clone();
-        assert_eq!(state.read(cx).matched_count(), 16);
-        let first = window.find(IndexPath::new(0).section(0));
-        assert_eq!(first.label(), Some("Python 控制台"));
+        // 真实目录里除窗口组 16 条外还有 11 条标题含「窗口」的动作（工具窗口/活动工具窗口等）。
+        assert_eq!(state.read(cx).matched_count(), 27);
+        let found = window.find(IndexPath::new(11).section(0));
+        assert_eq!(found.label(), Some("Python 控制台"));
     });
 }

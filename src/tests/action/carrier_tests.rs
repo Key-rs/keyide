@@ -8,8 +8,11 @@ use keyide_platform::commands::CommandToggle;
 
 #[gpui_kit::test]
 fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
+    // 返工后文件菜单按 IDEA 实测截图：20 个可见行，其中 8 个是 popup 子菜单、
+    // 12 个是动作行；动作行里 OpenFile/SaveAll/ShowSettings 三条 Live，其余 9 条 Stub 置灰。
     cx.update(crate::app::init);
     let menus = cx.read(|cx| to_menus(&tree(Place::MainMenu, cx), cx));
+    assert_eq!(menus.len(), 12, "主菜单 12 组");
     let file = menus.iter().find(|m| m.name == "文件(F)").expect("文件组");
     let exit = file
         .items
@@ -19,19 +22,7 @@ fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
             _ => None,
         })
         .expect("退出(X) 该在文件组里");
-    assert!(exit, "Stub 行必须置灰而不是消失（spec §1 全列）");
-    // 名字里的 "every" 得数得出来，不能只查一行。期望值从表里数、不从被测函数回算：
-    // 2A（切片 12·3）后 `catalog.rs:152-216` 的 `FileMenu` children 里顶层摊平
-    // `Member::Action` 共 19 个——`FileOpenGroup` 4 行（`catalog.rs:162-165`）、
-    // `FileMainSettingsGroup` 2 行（`:180-181`）、摊平在外的 13 行
-    // （`:173,187,189,191,193-195,197-199,210,212,214`），第 20 行「导出」
-    // 已由 `Member::Action` 升成 popup `Member::Group`（子项 `ExportToHTML`，
-    // `:204-209`）⇒ 文件组投影出 19 个顶层条目行 + 1 条 `MenuItem::Submenu`。
-    // 这 19 个 id 里 OpenFile/SaveAll/ShowSettings/LocalHistory 是 Live（打开文件夹 /
-    // 全部保存 / 设置 / 本地历史记录），其余 15 条仍在 `catalog.rs` 的 `stubs` 名单里、
-    // 经 `Entry::stub` 建成 Stub ⇒ 顶层条目行 15 灰、4 亮；`greyed` 按顶层非 Submenu 的
-    // 灰行重数——Submenu 自身不算灰行（1C 已定"组不灰"，`to_item` 对子组写死
-    // `disabled: false`）。
+    assert!(exit, "未接线的 Stub 行必须置灰而不是消失");
     let rows = file
         .items
         .iter()
@@ -43,14 +34,13 @@ fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
         .filter(|item| matches!(item, MenuItem::Action { disabled: true, .. }))
         .count();
     assert_eq!(
-        rows, 19,
-        "文件组该投影出 19 个顶层条目行（分隔线与子菜单不计）"
+        rows, 12,
+        "文件菜单顶层动作行 12 条（其余 8 条是 popup 子菜单）"
     );
     assert_eq!(
-        greyed, 15,
-        "19 个顶层条目行里 4 条 Live（OpenFile/SaveAll/ShowSettings/LocalHistory）亮、15 条 Stub 灰"
+        greyed, 9,
+        "12 条顶层动作行里 3 条 Live（打开/设置/全部保存）亮、9 条 Stub 灰"
     );
-    // 2A 后文件组恰有 1 条 Submenu——「导出」，其子项恰 1 条且是灰的 Stub 行。
     let submenus: Vec<&Menu> = file
         .items
         .iter()
@@ -59,97 +49,50 @@ fn the_projection_keeps_every_stub_disabled(cx: &mut TestAppContext) {
             _ => None,
         })
         .collect();
-    assert_eq!(submenus.len(), 1, "文件组该恰有 1 条二级菜单");
-    assert_eq!(submenus[0].name, "导出");
-    assert!(!submenus[0].disabled, "组不置灰（裁定 C）");
-    let MenuItem::Action {
-        name: child_name,
-        disabled: child_disabled,
-        ..
-    } = &submenus[0].items[0]
-    else {
-        panic!("导出组的唯一子项该是条目行");
-    };
-    assert_eq!(child_name, "将文件或选区导出到 HTML(H)…");
-    assert!(*child_disabled, "ExportToHTML 是 Stub，该置灰");
-    assert_eq!(submenus[0].items.len(), 1, "导出组只有一个子项");
-    // 名字里的 "every" 要覆盖十二个顶层组，不能只数文件组那一格。逐组普查的期望值取自**数据**：
-    // `catalog::top_level` 的直接成员里共 30 个 `Member::Action`——文件组 19 个顶层摊平行
-    // （上面已逐行数过）+ 子项 `ExportToHTML` 1 个（`catalog.rs:208`，嵌在 popup 组里，
-    // 普查只走各组的直接条目行、不深入 Submenu，故它不在普查面上），另外十个占位槽各 1 个、
-    // 且十行引用的是同一个 id `unverified:整组待抄`（`catalog.rs:217-226` 的 `placeholder`）；
-    // 窗口组的直接成员不来自这张表，而是 `app::init` 之后由视图层按面板注册表现算的 9 条 Live
-    // （`views::members`），一条 Stub 都没有。⇒ 普查到的 Stub 行数必须是 15 + 10 = 25。
-    // 名单按 id 抄自 `catalog.rs:53-109` 的 `stubs` 表与 `:227-240` 的槽位表（十次
-    // `placeholder(...)` 调用在 `:229-237,239`），去掉已升 Live 的 OpenFile、SaveAll、
-    // ShowSettings 与 LocalHistory；期望值从表里数、不从被测投影函数回算；把 id 换成标题
-    // 走的是登记时算好的 `Entry::text`，与 `to_item` 无关。
-    const STUB_IDS: &[&str] = &[
-        "NewElementMenu",
-        "RecentProjectListGroup",
-        "CloseProject",
-        "FileMenu.RemoteDevelopmentActions",
-        "ShowPlugins",
-        "CMake.CreateLists",
-        "FilePropertiesGroup",
-        "Synchronize",
-        "InvalidateCaches",
-        "ExportImportGroup",
-        "TemplateProjectProperties",
-        "SaveFileAsTemplate",
-        "FileExportGroup",
-        "ExportToHTML",
-        "Print",
-        "TogglePowerSave",
-        "Exit",
-        "unverified:整组待抄",
-    ];
-    let stub_texts: Vec<String> = cx.read(|cx| {
-        let registry = crate::action::ActionRegistry::global(cx);
-        STUB_IDS
-            .iter()
-            .map(|stub_id| {
-                registry
-                    .entry(ActionId::new(*stub_id))
-                    .unwrap_or_else(|| panic!("Stub 名单里的 {stub_id} 没登记"))
-                    .text
-                    .to_string()
-            })
-            .collect()
-    });
-    assert_eq!(
-        stub_texts.len(),
-        18,
-        "Stub 名单去重后该有 18 个 id（文件组 15 个顶层 + 导出组行 FileExportGroup + 导出子项 ExportToHTML + 十个占位槽共用的那 1 个）"
-    );
-    let mut surveyed = 0usize;
-    for group in &menus {
-        for item in &group.items {
-            if let MenuItem::Action { name, disabled, .. } = item
-                && stub_texts.iter().any(|text| text == name)
-            {
-                assert!(
-                    disabled,
-                    "组 {} 里的 Stub 行「{name}」在投影里必须是灰的",
-                    group.name
-                );
-                surveyed += 1;
-            }
-        }
+    let submenus: Vec<&Menu> = submenus
+        .iter()
+        .copied()
+        .filter(|menu| {
+            matches!(
+                menu.name.as_ref(),
+                "新建(N)"
+                    | "最近的项目(R)"
+                    | "文件属性"
+                    | "本地历史记录(H)"
+                    | "管理 IDE 设置"
+                    | "新建项目设置"
+                    | "将文件另存为模板(L)…"
+                    | "导出"
+            )
+        })
+        .collect();
+    assert_eq!(submenus.len(), 8, "文件菜单 8 个 popup 子菜单");
+    for menu in &submenus {
+        assert!(!menu.disabled, "组不置灰");
     }
-    assert_eq!(
-        surveyed, 25,
-        "十二组逐组普查：文件组 15 个顶层 Stub 行 + 十个占位槽各 1 行都是 Stub，实测 {surveyed}"
-    );
+    fn contains_placeholder(items: &[MenuItem]) -> bool {
+        items.iter().any(|item| match item {
+            MenuItem::Action { name, .. } => name.contains("待抄"),
+            MenuItem::Submenu(menu) => {
+                menu.name.contains("待抄") || contains_placeholder(&menu.items)
+            }
+            _ => false,
+        })
+    }
+    for menu in &menus {
+        assert!(
+            !contains_placeholder(&menu.items),
+            "{} 里不得再有（成员待抄）占位行",
+            menu.name
+        );
+        assert!(!menu.items.is_empty(), "{} 该有真实菜单行", menu.name);
+    }
 }
 
 #[gpui_kit::test]
 fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
-    // `real_action` 给 Stub 垫的是 `Unimplemented`（`carrier.rs:74`），而模块文档那句
-    // "垫一个**永不被派发**的 Unimplemented"里有两半：不被派发靠 `disabled`（上一条用例已数过
-    // 19 个顶层 Stub 行全灰，见上一条用例的数法注释），载荷是什么这一半今天全仓无人读过——变异探针 P24 单跑实测：把那一格换成
-    // 一个真能派发的 `FocusToolWindow`，156 条一条不红。灰行在 kit 里仍会被键盘走到，
-    // 载荷接错动作就是"按下去聚焦了不相干的面板"，故补这条。
+    // `real_action` 给 Stub 垫的是 `Unimplemented`，Live 行是各自动作；文件菜单顶层
+    // 12 条动作行里 3 条 Live（打开文件夹 / 全部保存 / 设置）与 9 条 Stub。
     cx.update(crate::app::init);
     let menus = cx.read(|cx| to_menus(&tree(Place::MainMenu, cx), cx));
     let file = menus.iter().find(|m| m.name == "文件(F)").expect("文件组");
@@ -168,21 +111,15 @@ fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
                         .is::<crate::workspace_actions::SaveAllAction>()
                     || action
                         .as_any()
-                        .is::<crate::settings_actions::ShowSettingsAction>()
-                    || action
-                        .as_any()
-                        .is::<crate::workspace_actions::ShowLocalHistoryAction>(),
+                        .is::<crate::settings_actions::ShowSettingsAction>(),
             )),
             _ => None,
         })
         .collect();
-    // 2A 后文件组顶层条目行 19 个（「导出」行升成了 Submenu、`ExportToHTML` 嵌在其中，
-    // 都不进这份 `filter_map`）。当前 OpenFile/SaveAll/ShowSettings/LocalHistory 是 Live，
-    // 载荷是各自动作；其余 15 条 Stub 的载荷必须是 Unimplemented。
     assert_eq!(
         payloads.len(),
-        19,
-        "文件组该有 19 个顶层条目行（分隔线与子菜单不计），实测 {}",
+        12,
+        "文件组该有 12 个顶层动作行（分隔线与子菜单不计），实测 {}",
         payloads.len()
     );
     let mut live = 0usize;
@@ -194,11 +131,8 @@ fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
                 "文件组的「{name}」是 Live 动作，不该垫 Unimplemented"
             );
             assert!(
-                name == "打开(O)…"
-                    || name == "全部保存(S)"
-                    || name == "设置(I)…"
-                    || name == "本地历史记录(U)",
-                "文件组里只有这四条 Live，冒出别的：{name}"
+                name == "打开(O)…" || name == "全部保存(S)" || name == "设置(T)…",
+                "文件组顶层只有这 3 条 Live，冒出别的：{name}"
             );
         } else {
             assert!(
@@ -207,10 +141,7 @@ fn a_stub_row_carries_the_undispatchable_placeholder(cx: &mut TestAppContext) {
             );
         }
     }
-    assert_eq!(
-        live, 4,
-        "OpenFile / SaveAll / ShowSettings / LocalHistory 四条 Live 行"
-    );
+    assert_eq!(live, 3, "OpenFile / SaveAll / ShowSettings 三条 Live 行");
 }
 
 #[gpui_kit::test]
@@ -316,6 +247,7 @@ fn a_nested_submenu_projects_to_a_submenu_item(cx: &mut TestAppContext) {
                             id: ActionId::new("L3"),
                             title: "三层".into(),
                             icon: None,
+                            shortcut: None,
                             enabled: true,
                             checked: false,
                             toggle: CommandToggle::None,
@@ -324,6 +256,7 @@ fn a_nested_submenu_projects_to_a_submenu_item(cx: &mut TestAppContext) {
                             id: ActionId::new("L4"),
                             title: "四层".into(),
                             icon: None,
+                            shortcut: None,
                             enabled: false,
                             checked: false,
                             toggle: CommandToggle::None,

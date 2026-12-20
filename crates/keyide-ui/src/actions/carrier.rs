@@ -66,6 +66,7 @@ fn to_action_node(node: &Node) -> keyide_platform::ui::action::ActionNode {
             id,
             title,
             icon,
+            shortcut,
             enabled,
             checked,
             toggle,
@@ -77,6 +78,11 @@ fn to_action_node(node: &Node) -> keyide_platform::ui::action::ActionNode {
                 .with_toggle(*toggle);
             if let Some(icon) = icon {
                 presentation = presentation.with_icon(icon.to_string());
+            }
+            if let Some(shortcut) = shortcut {
+                presentation = presentation.with_shortcut(
+                    keyide_platform::ui::action::ShortcutSet::single(shortcut.to_string()),
+                );
             }
             ActionNode::Action {
                 id: PlatformActionId::new(id.as_str()),

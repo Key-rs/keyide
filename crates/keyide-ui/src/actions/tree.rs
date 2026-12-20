@@ -14,6 +14,7 @@ pub enum Node {
         id: ActionId,
         title: SharedString,
         icon: Option<SharedString>,
+        shortcut: Option<SharedString>,
         enabled: bool,
         checked: bool,
         toggle: keyide_platform::commands::CommandToggle,
@@ -56,6 +57,7 @@ pub fn tree(place: Place, cx: &App) -> Vec<Node> {
                 id: id.clone(),
                 title: presentation.text,
                 icon: entry.icon.clone(),
+                shortcut: entry.shortcut.clone(),
                 enabled: presentation.enabled,
                 checked: presentation.checked,
                 toggle: presentation.toggle,
@@ -118,13 +120,14 @@ fn build_members(members: &[Member], place: Place, cx: &App) -> Vec<Node> {
                 if !p.visible {
                     return Vec::new();
                 }
-                let icon = kernel::ActionRegistry::global(cx)
-                    .entry(entry_id.clone())
-                    .and_then(|entry| entry.icon.clone());
+                let entry = kernel::ActionRegistry::global(cx).entry(entry_id.clone());
+                let icon = entry.as_ref().and_then(|entry| entry.icon.clone());
+                let shortcut = entry.and_then(|entry| entry.shortcut.clone());
                 vec![Node::Item {
                     id: entry_id.clone(),
                     title: p.text,
                     icon,
+                    shortcut,
                     enabled: p.enabled,
                     checked: p.checked,
                     toggle: p.toggle,

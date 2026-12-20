@@ -242,6 +242,7 @@ fn a_live_entry_asks_its_enabled_closure_instead_of_hardcoded_true(cx: &mut Test
             Entry {
                 text: "受控".into(),
                 icon: None,
+                shortcut: None,
                 places: &[Place::MainMenu],
                 kind: Kind::Live {
                     make: Rc::new(|| Box::new(Probe)),
