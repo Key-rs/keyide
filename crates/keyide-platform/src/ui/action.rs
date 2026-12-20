@@ -110,6 +110,30 @@ impl ShortcutSet {
     pub fn is_empty(&self) -> bool {
         self.keystrokes.is_empty()
     }
+
+    pub fn push(&mut self, keystroke: impl Into<String>) {
+        self.keystrokes.push(keystroke.into());
+    }
+
+    /// 归一化每个键串（`Ctrl+Shift+K` → `ctrl-shift-k`）；非法键串原样保留以便诊断。
+    pub fn normalized_keystrokes(&self) -> Vec<String> {
+        self.keystrokes
+            .iter()
+            .map(|keystroke| {
+                crate::keymap::normalize_keystrokes(keystroke)
+                    .unwrap_or_else(|_| keystroke.trim().to_lowercase())
+            })
+            .collect()
+    }
+
+    /// 两个快捷键集合是否共享至少一个归一化键串。
+    pub fn conflicts_with(&self, other: &ShortcutSet) -> Vec<String> {
+        let mine = self.normalized_keystrokes();
+        let theirs = other.normalized_keystrokes();
+        mine.into_iter()
+            .filter(|keystroke| theirs.contains(keystroke))
+            .collect()
+    }
 }
 
 /// 动作呈现（模板与每个 place 的副本同型）。
@@ -360,11 +384,15 @@ pub trait ActionGroup: AnAction {
     }
 }
 
-/// 默认动作组实现（可动态增删子项）。
+/// 动态组子项提供器（对应 `ActionGroup` 按上下文动态 `getChildren`）。
+pub type DynamicChildrenFn = Rc<dyn Fn(&AnActionEvent<'_>) -> Vec<ActionRef>>;
+
+/// 默认动作组实现（可动态增删/注入子项）。
 pub struct DefaultActionGroup {
     presentation: Presentation,
     popup: bool,
     children: std::cell::RefCell<Vec<ActionRef>>,
+    dynamic_children: std::cell::RefCell<Vec<DynamicChildrenFn>>,
 }
 
 impl DefaultActionGroup {
@@ -373,6 +401,7 @@ impl DefaultActionGroup {
             presentation: Presentation::default().with_text(title),
             popup: true,
             children: std::cell::RefCell::new(Vec::new()),
+            dynamic_children: std::cell::RefCell::new(Vec::new()),
         }
     }
 
@@ -399,6 +428,21 @@ impl DefaultActionGroup {
         self.add(ActionRef::Separator)
     }
 
+    /// 追加动态子项来源（每次 `children(event)` 现算）。
+    pub fn add_dynamic(&self, provider: DynamicChildrenFn) -> &Self {
+        self.dynamic_children.borrow_mut().push(provider);
+        self
+    }
+
+    pub fn remove(&self, target: &ActionRef) -> bool {
+        let mut children = self.children.borrow_mut();
+        let Some(index) = children.iter().position(|member| member == target) else {
+            return false;
+        };
+        children.remove(index);
+        true
+    }
+
     pub fn len(&self) -> usize {
         self.children.borrow().len()
     }
@@ -415,8 +459,12 @@ impl AnAction for DefaultActionGroup {
 }
 
 impl ActionGroup for DefaultActionGroup {
-    fn children(&self, _event: &AnActionEvent<'_>) -> Vec<ActionRef> {
-        self.children.borrow().clone()
+    fn children(&self, event: &AnActionEvent<'_>) -> Vec<ActionRef> {
+        let mut out = self.children.borrow().clone();
+        for provider in self.dynamic_children.borrow().iter() {
+            out.extend(provider(event));
+        }
+        out
     }
 
     fn is_popup(&self) -> bool {
@@ -666,6 +714,8 @@ pub struct ActionContribution {
     pub dumb_aware: bool,
     pub searchable: bool,
     pub stub: bool,
+    pub hidden: bool,
+    pub override_existing: bool,
     pub add_to_groups: Vec<AddToGroup>,
 }
 
@@ -682,6 +732,8 @@ impl ActionContribution {
             dumb_aware: false,
             searchable: true,
             stub: false,
+            hidden: false,
+            override_existing: false,
             add_to_groups: Vec::new(),
         }
     }
@@ -742,6 +794,18 @@ impl ActionContribution {
         self
     }
 
+    /// 隐藏已有动作（不注册自身；`ingest` 时记入隐藏集合）。
+    pub fn hidden(mut self) -> Self {
+        self.hidden = true;
+        self
+    }
+
+    /// 覆盖同 id 已有动作（允许跨插件替换实现与呈现）。
+    pub fn override_existing(mut self) -> Self {
+        self.override_existing = true;
+        self
+    }
+
     pub fn add_to_group(mut self, placement: AddToGroup) -> Self {
         self.add_to_groups.push(placement);
         self
@@ -765,6 +829,8 @@ pub struct ActionGroupContribution {
     pub popup: bool,
     pub places: Vec<String>,
     pub children: Vec<ActionMember>,
+    pub hidden: bool,
+    pub dynamic: bool,
     pub add_to_groups: Vec<AddToGroup>,
 }
 
@@ -776,8 +842,22 @@ impl ActionGroupContribution {
             popup: true,
             places: Vec::new(),
             children: Vec::new(),
+            hidden: false,
+            dynamic: false,
             add_to_groups: Vec::new(),
         }
+    }
+
+    /// 隐藏已有动作组。
+    pub fn hidden(mut self) -> Self {
+        self.hidden = true;
+        self
+    }
+
+    /// 动态组标记：子项可由运行时追加/替换（`set_dynamic_members`）。
+    pub fn dynamic(mut self) -> Self {
+        self.dynamic = true;
+        self
     }
 
     pub fn with_popup(mut self, popup: bool) -> Self {
@@ -877,9 +957,10 @@ impl ContributionSink for ActionSink {
             if !ids.insert(action.id.as_str().to_string()) {
                 return Err(format!("动作/组 id 重复: {}", action.id));
             }
-            if existing_actions
-                .iter()
-                .any(|entry| entry.value.id == action.id && entry.plugin != owner.plugin)
+            if !action.override_existing
+                && existing_actions
+                    .iter()
+                    .any(|entry| entry.value.id == action.id && entry.plugin != owner.plugin)
             {
                 return Err(format!("动作 id 已存在: {}", action.id));
             }
@@ -887,6 +968,9 @@ impl ContributionSink for ActionSink {
         for group in &batch.action_groups {
             if group.id.as_str().trim().is_empty() {
                 return Err("动作组 id 不能为空".to_string());
+            }
+            if group.hidden {
+                continue;
             }
             if !ids.insert(group.id.as_str().to_string()) {
                 return Err(format!("动作/组 id 重复: {}", group.id));
@@ -1238,5 +1322,123 @@ mod tests {
         };
         assert!(pipeline.apply(&app, &owner, &empty_text).is_err());
         assert!(app.extensions().items(&ACTION_EP).is_empty());
+    }
+
+    #[test]
+    fn shortcut_sets_normalize_and_detect_conflicts_and_dynamic_groups_expand_per_event() {
+        let a = ShortcutSet::new(["Ctrl+Shift+K", "Alt+F1"]);
+        let b = ShortcutSet::new(["ctrl-shift-k", "Ctrl+1"]);
+        assert_eq!(
+            a.normalized_keystrokes(),
+            vec!["ctrl-shift-k".to_string(), "alt-f1".to_string()]
+        );
+        assert_eq!(a.conflicts_with(&b), vec!["ctrl-shift-k".to_string()]);
+        assert!(a.conflicts_with(&ShortcutSet::single("Ctrl+9")).is_empty());
+        let mut c = ShortcutSet::default();
+        assert!(c.is_empty());
+        c.push("Ctrl+L");
+        assert_eq!(c.keystrokes, vec!["Ctrl+L".to_string()]);
+
+        let group = DefaultActionGroup::new("动态");
+        group.add_action("Static.A");
+        let dynamic: DynamicChildrenFn = Rc::new(|event| {
+            if event.place() == ActionPlaces::MAIN_MENU {
+                vec![ActionRef::Action(ActionId::new("Dyn.Menu"))]
+            } else {
+                vec![ActionRef::Action(ActionId::new("Dyn.Other"))]
+            }
+        });
+        group.add_dynamic(dynamic);
+        let snapshot = DataSnapshot::empty();
+        let menu_event = AnActionEvent::new(
+            ActionPlaces::MAIN_MENU,
+            &snapshot,
+            group.template_presentation(),
+        );
+        let menu_children = ActionGroup::children(&group, &menu_event);
+        assert_eq!(menu_children.len(), 2);
+        assert_eq!(
+            menu_children[1],
+            ActionRef::Action(ActionId::new("Dyn.Menu"))
+        );
+        let popup_event = AnActionEvent::new(
+            ActionPlaces::EDITOR_POPUP,
+            &snapshot,
+            group.template_presentation(),
+        );
+        assert_eq!(
+            ActionGroup::children(&group, &popup_event),
+            vec![
+                ActionRef::Action(ActionId::new("Static.A")),
+                ActionRef::Action(ActionId::new("Dyn.Other")),
+            ]
+        );
+        assert!(group.remove(&ActionRef::Action(ActionId::new("Static.A"))));
+        assert!(!group.remove(&ActionRef::Action(ActionId::new("Static.A"))));
+        assert_eq!(ActionGroup::children(&group, &menu_event).len(), 1);
+
+        let hidden = ActionContribution::new("Old", "旧").hidden();
+        assert!(hidden.hidden && !hidden.override_existing);
+        let overridden = ActionContribution::new("Old", "新").override_existing();
+        assert!(overridden.override_existing);
+        let group = ActionGroupContribution::new("G", "组").hidden().dynamic();
+        assert!(group.hidden && group.dynamic);
+    }
+
+    #[test]
+    fn action_sink_allows_override_existing_and_hidden_without_duplicate_failure() {
+        let app = Application::new(std::env::temp_dir().join(format!(
+            "keyide-platform-ui-action-override-{}",
+            std::process::id()
+        )));
+        declare_extensions(&app).expect("声明动作 EP");
+        let pipeline = crate::contribution::ContributionPipeline::new();
+        install_contribution_sink(&pipeline);
+        let owner_a = ContributionOwner::new(PluginId("base"), "Base");
+        let owner_b = ContributionOwner::new(PluginId("ext"), "Ext");
+        pipeline
+            .apply(
+                &app,
+                &owner_a,
+                &ContributionBatch {
+                    actions: vec![ActionContribution::new("Shared.Action", "基础")],
+                    ..ContributionBatch::default()
+                },
+            )
+            .expect("基础动作");
+        // 未声明 override 的同 id 冲突仍拒绝
+        let clash = pipeline.apply(
+            &app,
+            &owner_b,
+            &ContributionBatch {
+                actions: vec![ActionContribution::new("Shared.Action", "冲突")],
+                ..ContributionBatch::default()
+            },
+        );
+        assert!(clash.is_err());
+        // 声明 override_existing 与 hidden 允许通过
+        let accepted = pipeline.apply(
+            &app,
+            &owner_b,
+            &ContributionBatch {
+                actions: vec![
+                    ActionContribution::new("Shared.Action", "覆盖").override_existing(),
+                    ActionContribution::new("Shared.Hidden", "隐藏").hidden(),
+                ],
+                action_groups: vec![
+                    ActionGroupContribution::new("Shared.Group", "隐藏组").hidden(),
+                ],
+                ..ContributionBatch::default()
+            },
+        );
+        assert!(accepted.is_ok(), "{accepted:?}");
+        let ids: Vec<String> = app
+            .extensions()
+            .items(&ACTION_EP)
+            .iter()
+            .map(|entry| entry.value.id.as_str().to_string())
+            .collect();
+        assert!(ids.contains(&"Shared.Action".to_string()));
+        assert!(ids.contains(&"Shared.Hidden".to_string()));
     }
 }

@@ -15,6 +15,7 @@ pub mod legacy;
 pub mod palette;
 pub mod rules;
 pub mod search;
+pub mod shortcuts;
 pub mod show_diff;
 pub mod state;
 pub mod tree;
@@ -128,6 +129,9 @@ struct ActionManagerInner {
     groups: HashMap<ActionId, ActionGroupContribution>,
     placements: Vec<PlacementEntry>,
     promoters: Vec<Rc<dyn ActionPromoter>>,
+    hidden_actions: HashSet<ActionId>,
+    hidden_groups: HashSet<ActionId>,
+    dynamic_members: HashMap<ActionId, Vec<ActionMember>>,
     revision: u64,
 }
 
@@ -139,6 +143,9 @@ impl ActionManagerInner {
             groups: HashMap::new(),
             placements: Vec::new(),
             promoters: Vec::new(),
+            hidden_actions: HashSet::new(),
+            hidden_groups: HashSet::new(),
+            dynamic_members: HashMap::new(),
             revision: 0,
         }
     }
@@ -193,12 +200,107 @@ impl ActionManagerImpl {
         Ok(())
     }
 
+    /// 隐藏动作（不出现在菜单/工具栏；仍可被显式执行或恢复）。
+    pub fn hide_action(&self, id: ActionId) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let inserted = inner.hidden_actions.insert(id);
+        if inserted {
+            inner.revision = inner.revision.saturating_add(1);
+        }
+        inserted
+    }
+
+    pub fn unhide_action(&self, id: &ActionId) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let removed = inner.hidden_actions.remove(id);
+        if removed {
+            inner.revision = inner.revision.saturating_add(1);
+        }
+        removed
+    }
+
+    pub fn is_action_hidden(&self, id: &ActionId) -> bool {
+        self.inner.borrow().hidden_actions.contains(id)
+    }
+
+    pub fn hide_group(&self, id: ActionId) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let inserted = inner.hidden_groups.insert(id);
+        if inserted {
+            inner.revision = inner.revision.saturating_add(1);
+        }
+        inserted
+    }
+
+    pub fn unhide_group(&self, id: &ActionId) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let removed = inner.hidden_groups.remove(id);
+        if removed {
+            inner.revision = inner.revision.saturating_add(1);
+        }
+        removed
+    }
+
+    pub fn is_group_hidden(&self, id: &ActionId) -> bool {
+        self.inner.borrow().hidden_groups.contains(id)
+    }
+
+    /// 覆盖已有动作的注册（用于 `override_existing` 声明或宿主替换）；返回是否存在旧动作。
+    pub fn override_action(&self, id: ActionId, registration: ActionRegistration) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let existed = inner.actions.insert(id.clone(), registration).is_some();
+        inner.hidden_actions.remove(&id);
+        inner.revision = inner.revision.saturating_add(1);
+        existed
+    }
+
+    /// 动态组：运行时设置/替换某组的追加成员（与静态 children 合并、去重、整理分隔线）。
+    pub fn set_dynamic_members(&self, group_id: ActionId, members: Vec<ActionMember>) {
+        let mut inner = self.inner.borrow_mut();
+        if members.is_empty() {
+            inner.dynamic_members.remove(&group_id);
+        } else {
+            inner.dynamic_members.insert(group_id, members);
+        }
+        inner.revision = inner.revision.saturating_add(1);
+    }
+
+    pub fn dynamic_members(&self, group_id: &ActionId) -> Vec<ActionMember> {
+        self.inner
+            .borrow()
+            .dynamic_members
+            .get(group_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn effective_group_children(&self, group: &ActionGroupContribution) -> Vec<ActionMember> {
+        let dynamic = self
+            .inner
+            .borrow()
+            .dynamic_members
+            .get(&group.id)
+            .cloned()
+            .unwrap_or_default();
+        if dynamic.is_empty() {
+            group.children.clone()
+        } else {
+            let mut children = group.children.clone();
+            children.extend(dynamic);
+            children
+        }
+    }
+
     /// 注册声明式动作贡献；同时记录 `add-to-group` 挂载点。
     pub fn add_contribution(
         &self,
         contribution: &ActionContribution,
         action: Rc<dyn AnAction>,
     ) -> Result<(), String> {
+        if contribution.hidden {
+            self.hide_action(contribution.id.clone());
+            return Ok(());
+        }
         let registration = ActionRegistration::new(action)
             .with_places(contribution.places.iter().cloned())
             .with_toggle(contribution.toggle)
@@ -215,7 +317,11 @@ impl ActionManagerImpl {
             registration
         };
         let id = contribution.id.clone();
-        self.add_action(id.clone(), registration)?;
+        if contribution.override_existing && self.contains(&id) {
+            self.override_action(id.clone(), registration);
+        } else {
+            self.add_action(id.clone(), registration)?;
+        }
         for placement in &contribution.add_to_groups {
             self.add_placement(ActionMember::Action(id.clone()), placement.clone());
         }
@@ -223,6 +329,10 @@ impl ActionManagerImpl {
     }
 
     pub fn add_group(&self, group: ActionGroupContribution) -> Result<(), String> {
+        if group.hidden {
+            self.hide_group(group.id);
+            return Ok(());
+        }
         let mut inner = self.inner.borrow_mut();
         let id = group.id.clone();
         if inner.groups.contains_key(&id) {
@@ -275,7 +385,11 @@ impl ActionManagerImpl {
         for entry in application.extensions().items(&ACTION_EP) {
             let contribution = &*entry.value;
             let id = contribution.id.clone();
-            if self.contains(&id) {
+            if contribution.hidden {
+                self.hide_action(id);
+                continue;
+            }
+            if self.contains(&id) && !contribution.override_existing {
                 continue;
             }
             let action: Rc<dyn AnAction> = Rc::new(DeclarativeAction::new(contribution.clone()));
@@ -284,6 +398,10 @@ impl ActionManagerImpl {
             }
         }
         for entry in application.extensions().items(&ACTION_GROUP_EP) {
+            if entry.value.hidden {
+                self.hide_group(entry.value.id.clone());
+                continue;
+            }
             if self.contains_group(&entry.value.id) {
                 continue;
             }
@@ -430,6 +548,9 @@ impl ActionManagerImpl {
         let (top_level, groups, placements) = self.snapshot_tree();
         let mut nodes = Vec::new();
         for id in &top_level {
+            if self.is_group_hidden(id) {
+                continue;
+            }
             if let Some(group) = groups.get(id) {
                 nodes.extend(build_inline_group(
                     self,
@@ -449,12 +570,13 @@ impl ActionManagerImpl {
         ) {
             let mut seen = HashSet::new();
             collect_seen_ids(&nodes, &mut seen);
+            let hidden = self.inner.borrow().hidden_actions.clone();
             let mut unattached: Vec<ActionId> = {
                 let inner = self.inner.borrow();
                 inner
                     .actions
                     .keys()
-                    .filter(|id| !seen.contains(*id))
+                    .filter(|id| !seen.contains(*id) && !hidden.contains(*id))
                     .cloned()
                     .collect()
             };
@@ -478,12 +600,16 @@ impl ActionManagerImpl {
         native_host: Option<&dyn Any>,
     ) -> Vec<ActionNode> {
         let (_top_level, groups, placements) = self.snapshot_tree();
+        if self.is_group_hidden(group_id) {
+            return Vec::new();
+        }
         let Some(group) = groups.get(group_id) else {
             return Vec::new();
         };
+        let children = self.effective_group_children(group);
         build_members(
             self,
-            &group.children,
+            &children,
             Some(group_id),
             place,
             context,
@@ -502,7 +628,21 @@ impl ActionManagerImpl {
     ) -> ToolbarModel {
         ToolbarModel {
             items: self.group_menu(place, group_id, context, native_host),
+            overflow_limit: None,
+            custom_buttons: Vec::new(),
         }
+    }
+
+    pub fn toolbar_model_with_limit(
+        &self,
+        place: &str,
+        group_id: &ActionId,
+        context: &dyn DataContext,
+        native_host: Option<&dyn Any>,
+        overflow_limit: usize,
+    ) -> ToolbarModel {
+        self.toolbar_model(place, group_id, context, native_host)
+            .with_overflow_limit(overflow_limit)
     }
 
     pub fn promote_actions(
@@ -618,10 +758,14 @@ fn build_inline_group(
     placements: &[PlacementEntry],
     is_top_level: bool,
 ) -> Vec<ActionNode> {
+    if manager.is_group_hidden(&group.id) {
+        return Vec::new();
+    }
     if group.popup {
+        let children_source = manager.effective_group_children(group);
         let children = build_members(
             manager,
-            &group.children,
+            &children_source,
             Some(&group.id),
             place,
             context,
@@ -629,12 +773,14 @@ fn build_inline_group(
             groups,
             placements,
         );
-        let table_empty_top_slot = group.children.is_empty() && place == "MainMenu" && is_top_level;
+        let table_empty_top_slot = group.children.is_empty()
+            && manager.dynamic_members(&group.id).is_empty()
+            && place == "MainMenu"
+            && is_top_level;
         if children.is_empty() && !table_empty_top_slot {
             return Vec::new();
         }
-        let enabled = group
-            .children
+        let enabled = children_source
             .iter()
             .any(|member| !matches!(member, ActionMember::Separator));
         let presentation = Presentation::default()
@@ -647,9 +793,10 @@ fn build_inline_group(
             children,
         }]
     } else {
+        let children_source = manager.effective_group_children(group);
         build_members(
             manager,
-            &group.children,
+            &children_source,
             Some(&group.id),
             place,
             context,
@@ -685,6 +832,9 @@ fn build_members(
         match member {
             ActionMember::Separator => nodes.push(ActionNode::Separator),
             ActionMember::Action(id) => {
+                if manager.is_action_hidden(&id) {
+                    continue;
+                }
                 let presentation = manager.presentation(&id, place, context, native_host);
                 if presentation.visible {
                     nodes.push(ActionNode::Action {
@@ -694,6 +844,9 @@ fn build_members(
                 }
             }
             ActionMember::GroupRef(id) => {
+                if manager.is_group_hidden(&id) {
+                    continue;
+                }
                 if let Some(group) = groups.get(&id) {
                     nodes.extend(build_inline_group(
                         manager,
@@ -807,10 +960,128 @@ fn collect_seen_ids(nodes: &[ActionNode], seen: &mut HashSet<ActionId>) {
     }
 }
 
-/// 工具栏模型（载体可渲染为标题栏按钮/图标）。
+/// 工具栏自定义按钮（不属于动作组、带状态/图标/快捷键显示）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolbarCustomButton {
+    pub id: String,
+    pub tooltip: String,
+    pub icon: Option<String>,
+    pub enabled: bool,
+    pub checked: bool,
+    pub toggle: CommandToggle,
+    pub shortcut: Option<String>,
+}
+
+impl ToolbarCustomButton {
+    pub fn new(id: impl Into<String>, tooltip: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            tooltip: tooltip.into(),
+            icon: None,
+            enabled: true,
+            checked: false,
+            toggle: CommandToggle::None,
+            shortcut: None,
+        }
+    }
+
+    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
+    }
+
+    pub fn disabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub fn toggled(mut self, toggle: CommandToggle, checked: bool) -> Self {
+        self.toggle = toggle;
+        self.checked = checked;
+        self
+    }
+
+    pub fn with_shortcut(mut self, shortcut: impl Into<String>) -> Self {
+        self.shortcut = Some(shortcut.into());
+        self
+    }
+}
+
+/// 工具栏模型（载体可渲染为标题栏按钮/图标）：支持溢出拆分与自定义按钮。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToolbarModel {
     pub items: Vec<ActionNode>,
+    pub overflow_limit: Option<usize>,
+    pub custom_buttons: Vec<ToolbarCustomButton>,
+}
+
+/// 工具栏按上限拆分出的可见项与溢出项。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolbarOverflow {
+    pub visible: Vec<ActionNode>,
+    pub overflow: Vec<ActionNode>,
+}
+
+impl ToolbarModel {
+    pub fn with_overflow_limit(mut self, limit: usize) -> Self {
+        self.overflow_limit = Some(limit);
+        self
+    }
+
+    pub fn with_custom_button(mut self, button: ToolbarCustomButton) -> Self {
+        self.custom_buttons.push(button);
+        self
+    }
+
+    pub fn split(&self) -> ToolbarOverflow {
+        let Some(limit) = self.overflow_limit else {
+            return ToolbarOverflow {
+                visible: self.items.clone(),
+                overflow: Vec::new(),
+            };
+        };
+        let mut visible = Vec::new();
+        let mut overflow = Vec::new();
+        let mut count = 0usize;
+        for item in &self.items {
+            if matches!(item, ActionNode::Separator) {
+                if count == 0 || count >= limit {
+                    if count >= limit {
+                        overflow.push(item.clone());
+                    }
+                } else {
+                    visible.push(item.clone());
+                }
+                continue;
+            }
+            if count < limit {
+                visible.push(item.clone());
+                count += 1;
+            } else {
+                overflow.push(item.clone());
+            }
+        }
+        ToolbarOverflow {
+            visible: tidy_nodes(visible),
+            overflow: tidy_nodes(overflow),
+        }
+    }
+
+    /// 溢出按钮（`›`/更多菜单）：无溢出返回 `None`。
+    pub fn overflow_menu(&self, label: &str) -> Option<ActionNode> {
+        let overflow = self.split().overflow;
+        if overflow.is_empty() {
+            return None;
+        }
+        Some(ActionNode::Submenu {
+            id: ActionId::new("Toolbar.Overflow"),
+            presentation: Presentation::default()
+                .with_text(label)
+                .with_popup(true)
+                .with_enabled(true),
+            children: overflow,
+        })
+    }
 }
 
 /// 菜单模型（载体可渲染为菜单/弹出项）。
@@ -1390,5 +1661,375 @@ mod tests {
         ));
         assert_eq!(calls.get(), 1);
         let _ = std::fs::remove_dir_all(app.config_dir());
+    }
+
+    fn snapshot() -> keyide_platform::ui::data::DataSnapshot {
+        keyide_platform::ui::data::DataSnapshot::empty()
+    }
+
+    #[test]
+    fn action_semantics_hide_override_dynamic_placements_and_multi_places() {
+        let manager = ActionManagerImpl::new();
+        let places = [CommandPlace::MainMenu, CommandPlace::MainToolbar];
+        for (id, text) in [
+            ("A", "动作A"),
+            ("B", "动作B"),
+            ("C", "动作C"),
+            ("D", "动作D"),
+        ] {
+            let contribution = ActionContribution::new(id, text)
+                .with_command_places(&places)
+                .with_toggle(CommandToggle::Checkbox);
+            let action = Rc::new(DeclarativeAction::new(contribution.clone()));
+            manager
+                .add_contribution(&contribution, action)
+                .expect("注册动作");
+        }
+        // 静态组含连续/首尾分隔线，成员渲染前整理
+        manager
+            .add_group(ActionGroupContribution::new("G", "分组").with_children([
+                ActionMember::Separator,
+                ActionMember::Action(ActionId::new("A")),
+                ActionMember::Separator,
+                ActionMember::Separator,
+                ActionMember::Action(ActionId::new("B")),
+                ActionMember::Separator,
+            ]))
+            .expect("注册组");
+        assert!(
+            manager
+                .add_group(ActionGroupContribution::new("G", "重复组"))
+                .is_err()
+        );
+        // before/after 相对锚点
+        manager.add_placement(
+            ActionMember::Action(ActionId::new("C")),
+            AddToGroup::before("B").with_group("G"),
+        );
+        manager.add_placement(
+            ActionMember::Action(ActionId::new("D")),
+            AddToGroup::after("C").with_group("G"),
+        );
+        let ctx = snapshot();
+        let ids = |nodes: &[ActionNode]| -> Vec<String> {
+            nodes
+                .iter()
+                .map(|node| match node {
+                    ActionNode::Separator => "|".to_string(),
+                    ActionNode::Action { id, .. } | ActionNode::Submenu { id, .. } => {
+                        id.as_str().to_string()
+                    }
+                })
+                .collect()
+        };
+        let menu = manager.group_menu(ActionPlaces::MAIN_MENU, &ActionId::new("G"), &ctx, None);
+        assert_eq!(ids(&menu), vec!["A", "|", "C", "D", "B"]);
+        let action_a = menu
+            .iter()
+            .find_map(|node| match node {
+                ActionNode::Action { id, presentation } if id.as_str() == "A" => Some(presentation),
+                _ => None,
+            })
+            .expect("动作 A");
+        assert_eq!(action_a.toggle, CommandToggle::Checkbox);
+
+        // 多 place 上下文可见性：MainMenu/MainToolbar 可见，其它位不可见
+        assert!(
+            manager
+                .presentation(&ActionId::new("A"), ActionPlaces::MAIN_MENU, &ctx, None)
+                .visible
+        );
+        assert!(
+            manager
+                .presentation(&ActionId::new("A"), ActionPlaces::MAIN_TOOLBAR, &ctx, None)
+                .visible
+        );
+        assert!(
+            !manager
+                .presentation(&ActionId::new("A"), ActionPlaces::EDITOR_POPUP, &ctx, None)
+                .visible
+        );
+
+        // 隐藏动作：从组菜单和未挂载动作列表移除
+        assert!(manager.hide_action(ActionId::new("B")));
+        assert!(manager.is_action_hidden(&ActionId::new("B")));
+        assert!(!manager.hide_action(ActionId::new("B")));
+        let menu = manager.group_menu(ActionPlaces::MAIN_MENU, &ActionId::new("G"), &ctx, None);
+        assert_eq!(ids(&menu), vec!["A", "|", "C", "D"]);
+        assert!(manager.unhide_action(&ActionId::new("B")));
+        let menu = manager.group_menu(ActionPlaces::MAIN_MENU, &ActionId::new("G"), &ctx, None);
+        assert_eq!(ids(&menu), vec!["A", "|", "C", "D", "B"]);
+
+        // override 覆盖同 id 动作呈现
+        let replacement = ActionContribution::new("A", "动作A(覆盖)").with_command_places(&places);
+        manager
+            .add_contribution(
+                &replacement,
+                Rc::new(DeclarativeAction::new(replacement.clone())),
+            )
+            .expect_err("未声明 override_existing 时拒绝重复");
+        let override_contribution = replacement.clone().override_existing();
+        manager
+            .add_contribution(
+                &override_contribution,
+                Rc::new(DeclarativeAction::new(override_contribution.clone())),
+            )
+            .expect("覆盖已有动作");
+        let overridden =
+            manager.presentation(&ActionId::new("A"), ActionPlaces::MAIN_MENU, &ctx, None);
+        assert_eq!(overridden.text.as_deref(), Some("动作A(覆盖)"));
+
+        // 隐藏组：整组不可见
+        assert!(manager.hide_group(ActionId::new("G")));
+        assert!(
+            manager
+                .group_menu(ActionPlaces::MAIN_MENU, &ActionId::new("G"), &ctx, None)
+                .is_empty()
+        );
+        assert!(manager.unhide_group(&ActionId::new("G")));
+
+        // 动态组：初始无子项→运行时注入成员后可展开并整理分隔线
+        manager
+            .add_group(
+                ActionGroupContribution::new("Dyn", "动态组")
+                    .with_popup(true)
+                    .dynamic(),
+            )
+            .expect("动态组");
+        manager
+            .add_contribution(
+                &ActionContribution::new("E", "动态项").with_command_places(&places),
+                Rc::new(DeclarativeAction::new(
+                    ActionContribution::new("E", "动态项").with_command_places(&places),
+                )),
+            )
+            .expect("动态动作");
+        let empty = manager.group_menu(ActionPlaces::MAIN_MENU, &ActionId::new("Dyn"), &ctx, None);
+        assert!(empty.is_empty());
+        manager.set_dynamic_members(
+            ActionId::new("Dyn"),
+            vec![
+                ActionMember::Separator,
+                ActionMember::Action(ActionId::new("E")),
+                ActionMember::Separator,
+            ],
+        );
+        let dynamic =
+            manager.group_menu(ActionPlaces::MAIN_MENU, &ActionId::new("Dyn"), &ctx, None);
+        assert_eq!(ids(&dynamic), vec!["E"]);
+        // 顶层菜单包含动态组子菜单
+        let top = manager.menu_for_place(ActionPlaces::MAIN_MENU, &ctx, None);
+        assert!(top.iter().any(|node| matches!(
+            node,
+            ActionNode::Submenu { id, children, .. }
+                if id.as_str() == "Dyn" && !children.is_empty()
+        )));
+
+        // 声明式 hidden 贡献：ingest 时隐藏但不新增动作
+        let app = Application::new(
+            std::env::temp_dir().join(format!("keyide-ui-actions-hidden-{}", std::process::id())),
+        );
+        keyide_platform::ui::action::declare_extensions(&app).expect("声明动作 EP");
+        app.extensions()
+            .register(
+                &keyide_platform::ui::action::ACTION_EP,
+                keyide_platform::plugin::PluginId("hidden-plugin"),
+                0,
+                ActionContribution::new("A", "隐藏声明").hidden(),
+            )
+            .expect("注册隐藏声明");
+        let hidden_manager = ActionManagerImpl::new();
+        let failures = hidden_manager.ingest_action_contributions(&app);
+        assert!(failures.is_empty(), "{failures:?}");
+        assert!(hidden_manager.is_action_hidden(&ActionId::new("A")));
+        assert!(!hidden_manager.contains(&ActionId::new("A")));
+    }
+
+    #[test]
+    fn toolbar_model_splits_overflow_and_carries_custom_buttons() {
+        let manager = ActionManagerImpl::new();
+        let places = [CommandPlace::MainToolbar];
+        let names = ["T1", "T2", "T3", "T4", "T5"];
+        for name in names {
+            let contribution = ActionContribution::new(name, name).with_command_places(&places);
+            manager
+                .add_contribution(
+                    &contribution,
+                    Rc::new(DeclarativeAction::new(contribution.clone())),
+                )
+                .expect("动作");
+        }
+        manager
+            .add_group(
+                ActionGroupContribution::new("Toolbar", "工具栏")
+                    .with_children(names.map(|name| ActionMember::Action(ActionId::new(name)))),
+            )
+            .expect("工具栏组");
+        let ctx = snapshot();
+        let model = manager
+            .toolbar_model_with_limit("MainToolbar", &ActionId::new("Toolbar"), &ctx, None, 3)
+            .with_custom_button(
+                ToolbarCustomButton::new("run", "运行")
+                    .with_icon("run.svg")
+                    .toggled(CommandToggle::Checkbox, true)
+                    .with_shortcut("Shift+F10"),
+            );
+        assert_eq!(model.items.len(), 5);
+        let split = model.split();
+        assert_eq!(split.visible.len(), 3);
+        assert_eq!(split.overflow.len(), 2);
+        let overflow_menu = model.overflow_menu("更多").expect("溢出菜单");
+        match overflow_menu {
+            ActionNode::Submenu {
+                presentation,
+                children,
+                ..
+            } => {
+                assert_eq!(presentation.text.as_deref(), Some("更多"));
+                assert!(presentation.popup);
+                assert_eq!(children.len(), 2);
+            }
+            other => panic!("应为子菜单: {other:?}"),
+        }
+        assert_eq!(model.custom_buttons.len(), 1);
+        assert_eq!(model.custom_buttons[0].tooltip, "运行");
+        assert_eq!(
+            model.custom_buttons[0].shortcut.as_deref(),
+            Some("Shift+F10")
+        );
+        assert!(model.custom_buttons[0].checked);
+        assert_eq!(model.custom_buttons[0].toggle, CommandToggle::Checkbox);
+
+        let unlimited = manager.toolbar_model("MainToolbar", &ActionId::new("Toolbar"), &ctx, None);
+        assert_eq!(unlimited.split().visible.len(), 5);
+        assert!(unlimited.overflow_menu("更多").is_none());
+        let limited = unlimited.with_overflow_limit(0);
+        assert!(limited.split().visible.is_empty());
+        assert_eq!(limited.split().overflow.len(), 5);
+    }
+
+    fn validate_menu_fixture(
+        nodes: &[ActionNode],
+        expected_top: &[(&str, usize)],
+    ) -> Result<(), String> {
+        if nodes.is_empty() {
+            return Err("菜单为空".to_string());
+        }
+        let mut actual = Vec::new();
+        for node in nodes {
+            match node {
+                ActionNode::Submenu { id, children, .. } => {
+                    if children.is_empty() {
+                        return Err(format!("空组: {}", id.as_str()));
+                    }
+                    actual.push((id.as_str().to_string(), children.len()));
+                }
+                ActionNode::Action { id, .. } => {
+                    return Err(format!("顶层被平铺为动作: {}", id.as_str()));
+                }
+                ActionNode::Separator => return Err("顶层分隔线".to_string()),
+            }
+        }
+        let expected: Vec<(String, usize)> = expected_top
+            .iter()
+            .map(|(id, count)| ((*id).to_string(), *count))
+            .collect();
+        if actual != expected {
+            return Err(format!("顶层组/顺序不符: {actual:?} != {expected:?}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn negative_menu_tree_fixtures_flat_empty_and_wrong_order_fail() {
+        let submenu = |id: &str, children: Vec<ActionNode>| ActionNode::Submenu {
+            id: ActionId::new(id),
+            presentation: Presentation::default().with_text(id),
+            children,
+        };
+        let item = |id: &str| ActionNode::Action {
+            id: ActionId::new(id),
+            presentation: Presentation::default().with_text(id),
+        };
+        let good = vec![
+            submenu("File", vec![item("Open")]),
+            submenu("Edit", vec![item("Undo")]),
+        ];
+        assert!(validate_menu_fixture(&good, &[("File", 1), ("Edit", 1)]).is_ok());
+
+        // 平铺 fixture 必须失败
+        let flat = vec![item("Open"), item("Undo")];
+        assert!(validate_menu_fixture(&flat, &[("File", 1), ("Edit", 1)]).is_err());
+        // 空组 fixture 必须失败
+        let empty_group = vec![submenu("File", vec![]), submenu("Edit", vec![item("Undo")])];
+        assert!(validate_menu_fixture(&empty_group, &[("File", 1), ("Edit", 1)]).is_err());
+        // 错序 fixture 必须失败
+        let wrong_order = vec![
+            submenu("Edit", vec![item("Undo")]),
+            submenu("File", vec![item("Open")]),
+        ];
+        assert!(validate_menu_fixture(&wrong_order, &[("File", 1), ("Edit", 1)]).is_err());
+        let empty: Vec<ActionNode> = Vec::new();
+        assert!(validate_menu_fixture(&empty, &[]).is_err());
+    }
+
+    #[test]
+    fn search_candidates_share_one_index_with_menu_tree() {
+        use crate::actions::tree;
+        let nodes = vec![
+            tree::Node::Submenu {
+                id: kernel::ActionId::new("FileMenu"),
+                title: "文件".into(),
+                icon: None,
+                enabled: true,
+                children: vec![
+                    tree::Node::Item {
+                        id: kernel::ActionId::new("Open"),
+                        title: "打开".into(),
+                        icon: None,
+                        shortcut: None,
+                        enabled: true,
+                        checked: false,
+                        toggle: CommandToggle::None,
+                    },
+                    tree::Node::Separator,
+                    tree::Node::Submenu {
+                        id: kernel::ActionId::new("Recent"),
+                        title: "最近".into(),
+                        icon: None,
+                        enabled: true,
+                        children: vec![tree::Node::Item {
+                            id: kernel::ActionId::new("Recent.One"),
+                            title: "最近项目".into(),
+                            icon: None,
+                            shortcut: None,
+                            enabled: false,
+                            checked: false,
+                            toggle: CommandToggle::None,
+                        }],
+                    },
+                ],
+            },
+            tree::Node::Item {
+                id: kernel::ActionId::new("Open"),
+                title: "重复打开".into(),
+                icon: None,
+                shortcut: None,
+                enabled: true,
+                checked: false,
+                toggle: CommandToggle::None,
+            },
+        ];
+        let candidates = search::candidates_from_nodes(&nodes);
+        assert_eq!(
+            candidates
+                .iter()
+                .map(|candidate| candidate.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Open", "Recent.One"]
+        );
+        assert_eq!(candidates[0].group.as_ref(), "文件");
+        assert_eq!(candidates[1].group.as_ref(), "文件 | 最近");
+        assert!(!candidates[1].enabled);
     }
 }

@@ -31,14 +31,18 @@ pub struct Candidate {
     pub enabled: bool,
 }
 
-/// 摊平 + 去重（同一 id 取首次出现）。
-#[allow(dead_code)]
+/// 摊平 + 去重（同一 id 取首次出现）；菜单树与命令面板共用的同一数据源。
 pub fn candidates(cx: &App) -> Vec<Candidate> {
     let nodes = tree::tree(Place::ActionSearch, cx);
+    candidates_from_nodes(&nodes)
+}
+
+/// 把动作树摊平为搜索候选（动作搜索索引与菜单树共用的纯函数）。
+pub fn candidates_from_nodes(nodes: &[tree::Node]) -> Vec<Candidate> {
     let mut out = Vec::new();
     let mut path = Vec::new();
     let mut seen = HashSet::new();
-    walk(&nodes, &mut path, &mut seen, &mut out);
+    walk(nodes, &mut path, &mut seen, &mut out);
     out
 }
 
