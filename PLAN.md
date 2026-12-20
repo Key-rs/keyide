@@ -1792,3 +1792,14 @@ hover 档 #FFFFFF17 与首格那 4 像素这两条仍未在运行时验过：前
 | 2026-12-18 | **修复标题栏最小化/最大化(还原)/关闭三键渲染与功能**：① 渲染——`title_bar.rs` 右簇窗口按钮外层补 `.h_full().flex()`，修复按钮盒被内容撑成 16 高、hover/pressed 底色只包住图标（应 47×40 全栏高）；新增 `keyide.title-bar.window-foreground=icon-over-accent` 令牌，窗口图标改纯白 #FFFFFF（参考图 min/max 峰值 255、close 243 为 45° 线抗锯齿；工具栏图标仍 #C3C5CB）；② 功能——Windows 端按钮加 `.occlude()` 防止父级 `#bar` Drag hitbox 抢先命中 WM_NCHITTEST（此前总返回 HTCAPTION），并去掉 Windows 上 `on_mouse_down` 的 `prevent_default/stop_propagation`（此前把 WM_NCLBUTTONDOWN 吞成 handled，不写 `nc_button_pressed` 也不派发系统最小化/最大化/关闭）；非 Windows 保留 `on_click` 调窗口方法；③ 测试——标题栏无头测试锁三键 47×40、相邻贴边与整高；实机点验最大化/还原/最小化/关闭全部生效（最大化窗口矩形 (-8,-8,1880,1088)、还原回 (184,-4,1584,996)、最小化 IsIconic、关闭窗口销毁进程退出），最大化后图标自动切 `restore_dark` 且三键墨迹 x 1749..1758/1796..1805/1843..1852；门禁全绿 **平台 151 + 根包 285 = 436 passed** |
 | 2026-12-18 | **撤掉 gpui-kit `DockArea::refresh_panels` 依赖**：复核 PR #4856 评论时把 keyide 的 `locator::reveal/hide` 改回纯 `cx.notify()`，新增无头回归 `revealing_a_hidden_tool_window_repaints_in_the_same_frame` 锁住隐藏/恢复拆分面板首帧重绘；全量门禁通过且首帧无空白，说明 gpui-kit render 路径的延迟约束同步在 keyide 中不可见、无真实使用场景；按评审意见撤回不必要的 1.0 公开 API，关闭 PR #4856，`gpui-kit` 恢复 `feat/dock-bottom-spans-sides` 到 PR #4852 头 `8c959574`；门禁全绿 **平台 151 + 根包 286 = 437 passed** |
 | 2026-12-18 | **同步 gpui-kit 上游 main（PR #4852 已合并）**：PR #4852 获 huacnlee/madcodelife APPROVED 且全 CI 通过，由 madcodelife 合入 `main`（squash 提交 `6ae4b255`）；本地 gpui-kit `main` fast-forward 至 `f75c04d7`（含该合并提交及后续 #4854-#4864），keyide 继续走同仓 path 依赖；keyide 全量门禁复跑全绿 **平台 151 + 根包 286 = 437 passed**；PR #4856 已关闭且维护者确认不新增 `refresh_panels`，keyide 已改用 `cx.notify()` |
+
+
+## 2026-12-21 像素级 UI 返工（R0–R5，进行中）
+
+- 旧总账 `docs/2026-12-20-idea-community-ui-parity-ledger.md` 的「完成」结论已于 R0 全部打回（无实拍/占位页/占位文字/假按钮）。
+- 返工唯一入口：`docs/2026-12-21-ui-pixel-parity-rework.md`（顶部含连续执行规则与检查点）；
+  测量表：`docs/2026-12-21-ui-pixel-parity-measurements.md`。
+- 已完成：`d93ac6f` 12 组 IDEA Community 真实主菜单目录（512 唯一动作叶子/531 静态条目，删除 `unverified:整组待抄`
+  占位行）+ 自绘像素弹出菜单（257 宽/588 高/行高 26/分隔 3/两行项/图标/快捷键/二级子菜单）+ 展开态隐藏新建会话
+  修复右簇截断；`7fffd44` Home 标题栏渐变中心色按 2026.3 实机实拍改为 `#48314A`。测试基线 1014 passed / 5 ignored / 0 failed
+  （+1 弹出菜单几何/交互用例）。下一入口：R2-05 清除非设置类可见占位文案 → R2-06 → R3 设置全量返工 → R4 → R5。

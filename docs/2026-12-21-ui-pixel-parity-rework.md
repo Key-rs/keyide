@@ -1,0 +1,111 @@
+# IDEA 像素级 UI 返工总账（2026-12-21）
+
+> **连续执行模式（不可违反）**：本文件是返工唯一入口。每完成一个切片（实现→实机截图/差异证据→测试→全量门禁→更新本账→代码/文档分开提交）后，立刻读取下一条“返工/未开始/进行中”条目继续，不得输出中间总结、不得询问是否继续。只有全部 P0/P1 完成（每条有参考截图+当前实拍+测量/像素差异+源码依据+测试）、或真正阻塞（缺参考源/许可证/计划冲突，写入本账后继续其他可做项）、或触及平台上下文上限（先把当前切片做到可提交边界并全绿、提交全部代码与文档、工作区干净、更新顶部检查点）时才允许结束回合。每次循环开头重新读取本文件，不依赖记忆。
+
+> **检查点（2026-12-21，进行中）**
+> `HEAD=7fffd44`（代码：`d93ac6f` 主菜单目录+自绘弹出菜单+展开态右簇；`7fffd44` Home 渐变中心色；文档同步提交随后）
+> 已完成：R2-01（12 组真实 IDEA Community 菜单目录，占位行「（成员待抄）」退场）、R2-02（展开态隐藏新建会话、右簇让出菜单条不再被截断）、R2-03（自绘文件弹出菜单：257 宽/588 高/行高 26/分隔 3/内距 5/两行项/图标/快捷键/二级子菜单/Esc/外点关闭，分隔线 y 与 native 逐像素一致）。
+> 进行中/待复验：R2-04（Home 渐变中心色 `#48314A` 已改并重钉像素断言；keyide Home 态桌面实拍待可达后补）、R2-03 余项（键盘 Up/Down/Left/Right/Enter 交互用例、动态子菜单内容、未接线 502 个动作仍为禁用 Stub）。
+> 下一入口：**R2-05 清除非设置类用户可见占位文案（24 处扫描命中里的可见项）** → R2-06 视图模式入口/Merged 态 → R3-01 设置窗口全面返工 → R4 → R5。
+> 剩余/阻塞：无硬阻塞；R3（设置 171 占位叶页/真实选项）工作量最大尚未开工；P2 深耦合边界按旧总账维持。
+> 测试基线：**1014 passed / 5 ignored / 0 failed**（根包 336、`keyide-language-pack-core` 21、`keyide-platform` 423 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 64、`keyide-product-minimal` 5、`keyide-ui` 155；较基线 1013 新增 1 条弹出菜单几何/交互用例）。
+
+---
+
+## 0. R0 审计：上一轮总账「完成」全部打回（2026-12-21）
+
+打回规则：无真实运行窗截图对拍 / 仅自写几何断言或自证测试 / 未验证实际像素结果 → 降级为 `返工`；存在占位文字、占位页、空壳、缺选项、假按钮 → 降级为 `未开始/返工`。上一轮总账 `docs/2026-12-20-idea-community-ui-parity-ledger.md` 的「完成」结论本轮不采信。
+
+R0 实机取证（隔离配置 `%TEMP%\keyide-rework-cfg`，隔离工程 `%TEMP%\keyide-rework-project`，窗口 1384×992、客户区 1368×984，Islands Dark）：
+- `.scratch/ui-parity-rework/R0-main.png`（汉堡态主窗）
+- `.scratch/ui-parity-rework/R0-hamburger.png`（点汉堡后：11 组占位菜单、文件菜单 175 宽被截断到 487）
+- `.scratch/ui-parity-rework/R0-settings-entry.png`（设置入口弹层，含「Backup and Sync… 关闭」）
+- `.scratch/ui-parity-rework/R0-settings.png`（设置窗口 1040×700，运行配置页 + 171 占位页框架）
+- `.scratch/ui-parity-rework/R0-gear.png`（搜索面板可打开）
+- 参考：`.scratch/idea-ref/user-idea-home-20261220.png`（用户本机运行中的 IDEA Community 2026.3 Home 实拍，1379×992）、`.scratch/user-exp-native.png`（IDEA 2026.3.1 中文汉堡展开+文件菜单实拍，1384×991）
+- 测量表：`docs/2026-12-21-ui-pixel-parity-measurements.md`
+
+R0 扫描（`rg` 同口径脚本 `.scratch/ui-parity-rework/_tools/scan_placeholders.py`）：生产源码用户可见占位词命中 **26 处**（菜单 `unverified:整组待抄`/「（成员待抄）」、标题栏下拉与设置入口菜单 `尚未接入（占位）`、状态栏/标题栏占位通知、设置占位页「此页面尚未实现 / 已在分类树中占位 / （尚未实现）」、设置帮助「设置文档尚未接入（占位）」、Database/Python/Rust/CMake/GitHub/工程树面板占位 hint、编辑器空态提示「编辑器占位…」）。本轮第一片后降至 **24 处**（菜单占位行 2 处已清）。
+
+### 0.1 旧总账逐项判决
+
+| 旧条目 | 旧状态 | 返工判决 | 打回原因（实拍/扫描证据） | 参考证据 | 验收标准 |
+| --- | --- | --- | --- | --- | --- |
+| IDEA-THM-01 暗色令牌 | 完成 | **返工** | 仅单元令牌断言，无实拍；Home 渐变中心色实拍不符（`#365439` vs 实测 `#48314A`，已修部分） | `user-idea-home-20261220.png`、ManyIslandsDark 2026.3.3 JSON | 主窗/Home/设置/各面板暗色逐区取色 = 主题值；已修 Home 中心色并重钉测试 |
+| IDEA-THM-02 亮色令牌 | 完成 | **返工** | 无亮色桌面实拍，未与 IDEA 亮色主题对照 | `ManyIslandsLight.theme.json` + 实机切换截图 | 亮色实拍逐区取色 |
+| IDEA-THM-03 图标主题 | 完成 | **返工** | 仅断言暗/亮字节不同；菜单/面板实际图标缺项（文件菜单原先无图标） | expui 资产表、native 截图 | 可见区域图标齐备且与主题/实拍一致 |
+| IDEA-THM-04 组件九态 | 完成 | **返工** | 令牌解析断言，无实拍状态证据 | IDEA 组件截图/主题 | 九态实拍/交互证据 |
+| IDEA-THM-05 字体/字号 | 完成 | **返工** | 仅断言字体名/常量，未验实拍墨迹尺寸 | native 菜单/标题栏测量 | 字号/基线/行高逐区实测 |
+| IDEA-SHELL-01 标题栏汉堡态 | 完成 | **返工** | 旧截图与实拍有偏差；占位通知/下拉占位项仍在（`dropdown.rs` 2 处、`host/root.rs` 5 处、`ide_frame` 1 处） | `user-9c8b5e67.png`、`R0-main.png` | 控件/背景/状态逐项实拍，零占位文案 |
+| IDEA-SHELL-02 标题栏合并态 | 完成 | **未开始（打回）** | 视图模式入口是占位 toast「视图模式尚未接入（占位）」，合并态用户不可达；无实拍 | IDEA `MainMenuWithButton.kt`/`IdeJMenuBar.kt` | 真实入口切换 + 合并态实拍对照 |
+| IDEA-SHELL-03 Home 态 | 完成 | **返工** | 仅有几何断言；Home 渐变/标题栏高度（43 vs 40）未对照 2026.3 实机 | `user-idea-home-20261220.png` | Home 可启动实拍逐像素对照 |
+| IDEA-SHELL-04 汉堡展开菜单 | 完成 | **返工 → 部分完成** | R0 实拍：11 组只显示「（成员待抄）」占位行；展开态保留新建会话把 `dev` 截成 `v`；弹出菜单 175 宽/截断/无图标快捷键 | `user-exp-native.png` | 见 R2-01/R2-02/R2-03（已完成主缺陷；动态子菜单/未接线动作仍需继续） |
+| IDEA-SHELL-05 竖条 | 完成 | **返工** | 仅几何断言；R0 实拍右竖条图标贴右缘被裁切，溢出/禁用无实拍 | IDEA 竖条实拍 | 逐按钮实拍与更多菜单 |
+| IDEA-SHELL-06 工具窗外框 | 完成 | **返工** | 面板内仍为占位 hint（Database/Python/Rust/CMake/GitHub/工程树）且无实拍逐窗核对 | IDEA 各工具窗实拍 | 全部工具窗实拍、无占位文案 |
+| IDEA-SHELL-07 工具窗标题/标签 | 完成 | **返工** | 仅交互断言，无实拍；⋮ 更多菜单未验证（R0 点击无弹层/或受焦点影响，待复验） | IDEA ToolWindowHeader 实拍/源码 | 标题/标签/更多/隐藏逐项实拍 |
+| IDEA-SHELL-08 编辑器外框 | 完成 | **返工** | 无固定/预览/溢出/通知横幅实拍；空态提示含「编辑器占位」 | IDEA 编辑器实拍 | 标签/外框/横幅实拍 |
+| IDEA-SHELL-09 状态栏 | 完成 | **返工** | 无实拍对照；点击项走「占位通知」；右侧产品项/任务区需实测 | IDEA 状态栏实拍 | 左右项/交互/颜色实拍 |
+| IDEA-SHELL-10 窗口三键 | 完成 | **返工** | 无实拍；窗口按钮与 native 位置差（本片已确认相对右缘一致，但仍需 hover/最大化实拍） | `user-exp-native.png` | 三态实拍 |
+| IDEA-SHELL-11~14 对话框/通知/右键/命令面板 | 完成 | **返工** | 无实拍证据；仅测试断言 | IDEA Dialog/Notification/Popup 实拍 | 逐状态实拍与像素对照 |
+| IDEA-SHELL-15 设置窗口外观 | 完成 | **返工** | R0 实拍：1040×700 可开，但无 IDEA 设置实拍对照；整体圆角/标题栏/侧栏/页脚未逐像素复核；内部页面大面积占位 | IDEA 设置实拍 + 2026.3 主题 | R3 全面返工 |
+| IDEA-INT-01~06 基础交互 | 完成 | **返工** | 多处点击落到占位通知（ide_frame/status_bar/entry_menu）；需要按真实动作/禁用态逐项复验 | 源码 + 实拍 | 无假按钮/占位通知 |
+| IDEA-SET-run/debug/test/appearance/keymap/plugins/advanced 等已接通页 | 完成 | **返工** | 仅 1 页（运行配置）有旧桌面截图；其余无实拍；未对照 IDEA 选项全集；help 为占位 toast | IDEA 设置实拍/Configurable 源码 | 每页选项/控件/校验/持久化 + 实拍 |
+| IDEA-SET-* 171 个占位叶页（含 backup-sync） | 完成 | **未开始（打回）** | 页面正文为「此页面尚未实现 / 已在分类树中占位」+ 禁用按钮，属占位页；用户要求真实选项/控件/持久化 | IDEA 设置各页实拍/Configurable 源码 | 禁止占位页；逐页真实控件与持久化 |
+| IDEA-SET-group.* / 目录节点 | 完成 | **返工** | 目录 213 节点来自 IU/OSS 混合抓取，需按 Community 2026.3 实机树复核（含重复/不属 Community 的项） | IDEA 设置窗实拍 + jar 目录 | 目录树逐项实拍一致 |
+| IDEA-SET-BHV-01~09 通用行为 | 完成 | **返工** | 仅单测断言；无桌面实拍/像素证据；帮助占位、占位页空态不符合要求 | IDEA 设置行为实拍 | 每行为实拍 + 测试 |
+| 旧 P2 深耦合项 | 不做 | **不做（维持）** | 编辑器文本内核/LSP/DAP/Diff/VCS 算法/Extension Host 协议不改；但外层 UI 不得缺项或显示占位文字 | — | 见 §5 |
+
+---
+
+## 1. 返工条目（R 系列）
+
+| ID | 区域/状态 | 优先级 | 当前状态 | 参考证据 | 修改文件/提交 | 验收证据与结论 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **R2-01** | 12 组顶部菜单按 IDEA Community 真实目录补齐；清除「（成员待抄）」与 `unverified:` 占位行 | P0 | **完成** | `.scratch/user-exp-native.png`、IDEA OSS jars action XML + `keymaps/$default.xml` + zh 语言包 | `crates/keyide-product-idea/src/menu_data.rs`（新，1181 行生成数据 512 唯一动作/552 出现）、`action_catalog.rs`、`lib.rs`、`icon_table.rs` + 13 个 expui 图标、`tools/extract-menu-icons.py`、`crates/keyide-ui/src/actions/{expanded_menu,kernel,tree,carrier}.rs`、测试 8 个文件；提交 `d93ac6f` | 实拍 `.scratch/ui-parity-rework/R2-01-after.png`（12 组齐全：Git(G) 恢复显示；零「待抄」）；测量表 §3.4；测试：`every_file_menu_row_carries_its_measured_text` 改钉 native 20 行文案（含「关闭项目(J)」「设置(T)…」「本地历史记录(H)」「修复 IDE\n使缓存失效…」）、`ids_are_unique_across_the_whole_table` 531/546、`file_menu_groups_are_all_popup_submenus`、`candidates_flatten...` 531 候选；全量 1014 passed |
+| **R2-02** | 汉堡展开态菜单条/右簇：隐藏新建会话、让出菜单条、修复 `dev` 被截断 | P0 | **完成** | native 实拍右簇相对客户区位置（§3.2） | `crates/keyide-ui/src/chrome/title_bar.rs`（`right_cluster(..., expanded)`）；`d93ac6f` | 实拍 `R2-01-after.png`：`dev ▾ / Run keyide ▾ / 图标 / ⋮` 在 60% 遮罩下完整可见，无 `v` 残片，搜索/设置/窗口三键相对右缘与 native 一致；单测 `expanded_menu_overlay_geometry_and_escape_close_restores_toolbar` 通过 |
+| **R2-03** | 顶部弹出菜单像素级自绘（宽 257、顶 39、底 626、行高 26、分隔 3、上下 5、文本 77、图标槽 16+gap 5、右距 16、快捷键/子菜单箭头、两行项、二级子菜单、Esc/外点/点击外部关闭、键盘导航） | P0 | **完成（主交互）/ 余项进行中** | `user-exp-native.png` 测量表 §3.3；IDEA `ActionMenu.kt`/`DarculaMenuItemBorder.java` | `crates/keyide-ui/src/actions/expanded_menu.rs`（重写）；`src/tests/action/expanded_menu_tests.rs` 新增 `expanded_menu_popup_matches_idea_geometry_rows_and_dismisses`；`d93ac6f` | 实拍 `R2-01-after.png` + `.scratch/ui-parity-rework/_tools/analyze_popup.py`：分隔线 y=150,179,234,263,292,321,428,509,564,593 与 native 完全一致，底边框 626，宽 257；测试实测 popup (44,39,257×588)、行 y=71/181/511/595、点击禁用行不关闭、悬停导出行出现 257 宽子菜单且首项「将文件或选区导出到 HTML(H)…」、点击 Live 行收起。余项：动态子菜单内容（新建/最近的项目/新建项目设置/另存为模板）、键盘方向键/Enter 自动化用例、未接线动作禁用态 |
+| **R2-04** | Home 标题栏渐变中心色对齐 IDEA 2026.3 实机 | P0 | **返工（待桌面复验）** | `user-idea-home-20261220.png` 逐像素拟合（center `#48314A`, left 96/97, right 600, fade 300, v 0.85；平均误差 ≈1.0/255） | `assets/themes/idea-islands-dark.json`（gradient-9/注释）、`src/gradient.rs`、`src/theme/{mod,resolve}.rs`；提交 `7fffd44` | 单元像素测试 `the_home_gradient_lands_on_the_measured_pixels` 用实拍逐点值并通过；主题解析断言 0x48_31_4a；keyide Home 态桌面实拍未取得（待可达后补），故不标完成 |
+| **R2-05** | 清除非设置类用户可见占位文案：标题栏下拉 2 处、host/root 5 处、ide_frame 占位通知、状态栏占位点击、设置入口菜单「视图模式…（占位）」、Database/Python/Rust/CMake/GitHub/工程树面板占位 hint、编辑器空态「编辑器占位」、设置帮助占位 | P0 | **未开始** | 扫描命中 24 处（见 §3）；IDEA 原生文案/禁用态规范 | 待改：`chrome/title_bar/dropdown.rs`、`host/root.rs`、`workbench/ide_frame/mod.rs`、`settings/entry_menu.rs`、`settings_entry_menu/mod.rs`、`placeholders.rs`、插件 `lib.rs`、`panels/editor/mod.rs`、`settings/ui/{actions,content}.rs` | 扫描仅剩日志/内部错误；无占位通知/占位提示；实拍验证 |
+| **R2-06** | 视图模式入口真实化（隐藏主菜单=汉堡 / 合并到主工具栏）与 Merged 态实拍复核 | P0 | **未开始** | IDEA `ShowMode.kt`/`MainMenuWithButton.kt`；旧账 SHELL-02 无实拍 | 待改：`settings_entry_menu` 命令表、`title_bar.rs` Merged 路径（AppMenuBar → 自绘/对齐间距） | 两种模式可切换落盘 + 实拍对照，无挤压 |
+| **R3-01** | 设置窗口外观：1040×700、标题栏、侧栏树、搜索、总览、后退/前进、pin、帮助、页脚按钮/字体/颜色/间距逐像素对齐 | P0 | **未开始** | IDEA 设置窗实拍（待从 IDEA 打开或源码/主题补测）、R0 设置截图 | `keyide_ui::settings::ui`、`settings_pages/*` | 暗/亮实拍与像素差异表 |
+| **R3-02** | 设置分类树按 IDEA Community 2026.3 实机全量复核（213 节点去伪/补齐分组与页面标题） | P0 | **未开始** | IDEA OSS jars Configurable XML + zh 标签 + 实机树 | `crates/keyide-product-idea/src/settings_catalog/*` | 目录结构与实机逐项一致 |
+| **R3-03** | 全部 171 个占位叶页替换为真实选项控件（复选框/单选/下拉/文本/数字/路径/表格/按钮/链接）与默认值/说明/校验/启用禁用/持久化；禁止「尚未实现」占位 | P0 | **未开始** | IDEA Configurable 源码 + .properties + 实机页面 | `keyide-product-idea::settings_pages` 新页模块；`keyide-ui::settings::ui::content/forms` | 每页有真实控件/状态/持久化；实拍逐页核对 |
+| **R3-04** | 已接通页（外观/键位/插件/高级设置/运行配置/调试适配器/测试命令/语言服务器/插件 schema）控件与选项对齐 IDEA 并逐页实拍 | P0 | **未开始** | IDEA 设置实机/源码 | `settings_pages/{appearance,keymap,plugins_page,operations_page,plugin_page,language_servers,forms,drafts}.rs` | 每页实拍 + 校验/Apply/Reset/Cancel |
+| **R3-05** | 设置通用行为 BHV-01~09 实拍复验（加载/搜索/脏标记/校验/作用域/离开确认/取消/导航/亮暗） | P1 | **未开始** | IDEA 设置行为 | `settings/ui` + 测试 | 每项实拍+测试 |
+| **R4-01** | 右竖条图标裁剪、左/右/底竖条按钮顺序/溢出菜单/禁用态实拍复核 | P0 | **未开始** | IDEA 竖条实拍 | `chrome/rail/*` | 实拍逐按钮 |
+| **R4-02** | 工具窗标题/更多/隐藏/标签 + Database/Python/Rust/CMake/GitHub/工程树面板占位内容替换为 IDEA 原生空态/真实控件；⋮ 菜单弹出复验 | P0 | **未开始** | IDEA 工具窗实拍 | `panels/*`、插件面板 | 无占位文案，实拍 |
+| **R4-03** | 编辑器外框（标签/固定/预览/溢出/分屏/空态/通知横幅）实拍 | P0 | **未开始** | IDEA 编辑器实拍 | `editor/*`、`panels/editor` | 实拍 |
+| **R4-04** | 状态栏左右项/交互/颜色实拍与真实动作（去掉占位通知） | P0 | **未开始** | IDEA 状态栏实拍 | `chrome/status_bar.rs`、`host/root.rs` | 实拍 + 交互 |
+| **R4-05** | 通知气泡/通知中心/Alert/确认/右键菜单/tooltip/命令面板实拍与像素核对 | P0 | **未开始** | IDEA 实拍 | 对应模块 | 实拍 |
+| **R4-06** | 浅色主题全区域实拍（THM-02） | P0 | **未开始** | ManyIslandsLight + 实机 | 主题 JSON/组件 | 实拍 |
+| **R5-01** | 最终截图审计索引、零可见占位扫描、全量门禁、总账/PLAN/checklist/NOTICE 收尾 | P0 | **未开始** | — | docs | 全部 P0/P1 完成或标 P2 |
+
+---
+
+## 2. 已修复缺陷对照（用户点名 → 本轮状态）
+
+| 用户点名缺陷 | 现状 |
+| --- | --- |
+| 顶部菜单栏文字挤压/重叠（代码(C) 重构(R) 等） | 展开态 12 组标题墨迹位置与 native ±1px（测量表 §3.1）；主要可见错位来自「新建会话」把右簇挤入菜单条，已在 R2-02 修复（`dev` 不再被截断）。Merged 态与标题间隙 12→13 微调见 R2-06 |
+| 工具窗出现「(成员待抄)」占位文字 | 菜单分支 `unverified:整组待抄` /「（成员待抄）」已删除（R2-01，扫描由 26→24，其余占位见 R2-05/R3-03/R4-02） |
+| 窗口/菜单栏背景颜色不对 | Home 渐变中心色按 2026.3 实机改为 `#48314A`（R2-04，待桌面复验）；弹层底色/描边/文字/图标/快捷键色与主题一致（§4）；标题栏打开工程渐变仍为 `#664832`（与旧实拍一致，待 2026.3 打开工程态实拍复核） |
+| 设置选项缺失/占位页 | 尚未修复：171 占位页仍在（R3-03 未开始）；R0 设置截图留档 |
+| 其他漏抄/占位元素 | 24 处占位词待清（R2-05/R4），竖条裁剪/编辑器/状态栏等实拍待做（R4） |
+
+---
+
+## 3. 可见占位文字扫描（`scan_placeholders.py`）
+
+- 2026-12-21 基线：**26 处**；R2-01 后：**24 处**（`TOTAL 24`）。
+- 其中仅日志/内部错误（非用户可见、允许保留）：`src/app.rs:406`、`src/plugins/mod.rs:89`、`crates/keyide-ui/src/actions/keymap.rs:236`、`placeholders.rs:69`（测试断言）；其余 **20 处为真实用户可见占位**，由 R2-05/R3-03/R3-04/R4-02 清理。
+
+## 4. 证据路径索引
+
+- 参考：`.scratch/idea-ref/user-idea-home-20261220.png`（IDEA 2026.3 Home 实拍）、`.scratch/idea-ref/ManyIslandsDark-from-idea-2026.3.theme.json`（本机 IDEA 主题真值）、`.scratch/user-exp-native.png`（IDEA 2026.3.1 中文汉堡展开+文件菜单实拍）
+- R0 当前缺陷：`.scratch/ui-parity-rework/R0-main.png`、`R0-hamburger.png`、`R0-settings-entry.png`、`R0-settings.png`、`R0-gear.png`
+- R2-01..03 实拍：`.scratch/ui-parity-rework/R2-01-after.png`、`R2-01-before-open.png`；量表/分析脚本 `.scratch/ui-parity-rework/_tools/{analyze_popup.py,extract_menus.py,gen_menu_data.py,count_entries.py,fit_home_gradient.py}`（不入库）
+- 文档：`docs/2026-12-21-ui-pixel-parity-measurements.md`（本文件同目录）
+
+## 5. P2 深耦合边界（维持不改，仍要求外层 UI 真实/禁用/空态，无占位文案）
+
+编辑器文本渲染内核；补全/重命名/重构算法内部；LSP/DAP/PSI 语义分析内部；Diff/Merge 算法；VCS/Git/CMake/构建执行/索引/搜索后端；Extension Host/进程协议；各语言领域运行时内部。外层以真实服务接口薄适配或 IDEA 一致禁用态+真实原因呈现；本账余项必须继续逐条消化。

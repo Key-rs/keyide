@@ -154,3 +154,21 @@ geometry/pixel tests remain the visual acceptance evidence.
   seams; `com.intellij.openapi.fileEditor.FileEditorManager` and
   `com.intellij.openapi.editor.Editor` concepts are referenced for the
   `EditorHost`/`EditorPanelHost` provider split. No JVM source was copied.
+
+
+## 像素级 UI 返工（2026-12-21，R2-01..03 / 7fffd44）
+
+- `crates/keyide-product-idea/assets/icons/` 新增 13 个明暗 expui 图标（`copy/cut/delete/export/menuSaveAll/menuSearch/menuSettings/paste/print/redo/refresh/undo`），
+  由 `tools/extract-menu-icons.py` 从本机 IntelliJ IDEA Community (OSS) 安装包
+  `lib/intellij.platform.icons.jar` 逐字节抽取（Apache-2.0，JetBrains）；`icon_table.rs` 同步登记。
+- `crates/keyide-product-idea/src/menu_data.rs` 的 12 组主菜单目录由
+  `.scratch/ui-parity-rework/_tools/extract_menus.py` + `gen_menu_data.py` 生成：
+  结构/动作 id/默认快捷键来自 IntelliJ IDEA Community (OSS) 安装包 action XML 与
+  `intellij.platform.resources.jar!/keymaps/$default.xml`（Apache-2.0），中文显示文本参考
+  IDEA 2026.3 中文语言包（仅作为文本参考数据，不随仓库分发语言包文件）；文件菜单逐行按
+  IDEA 2026.3.1 实拍截图核对。`crates/keyide-ui/src/actions/expanded_menu.rs` 的弹出菜单
+  像素几何/行高/内距/两行项参考 `_ref/intellij-community` 的 `ActionMenu.kt`、
+  `IdeJMenuBar.kt`、`DarculaMenuItemBorder.java`、`MainMenuWithButton.kt`（Apache-2.0）翻译为
+  Rust + gpui-kit，未复制 JVM 源码。
+- Home 标题栏渐变中心色 `#48314A` 取自用户本机 IDEA Community 2026.3 Home 实拍截图逐像素拟合
+  （算法仍为 `_ref` `IslandsGradientPainter.kt` 的 Apache-2.0 语义）。
