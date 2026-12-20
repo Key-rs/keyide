@@ -207,3 +207,33 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - `every_leaf_page_renders_real_generic_controls_without_placeholder`：172 个叶页逐页选中并渲染，断言 `settings-generic-page-<id>` 存在、标题/说明/分类路径齐全、无任何 `settings-placeholder-*`，且每个选项都渲染出 `bool` / `choice` / `input` 之一；搜索标题/id 尾词均命中；帮助返回当前页真实说明。
 - `generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset`：输入 9999 越界校验拒绝并 `error_page=system-settings.updates`、不写盘；改成 48 + 切换单选“抢先体验版” + 切换复选“自动检查更新”后 Apply 持久化三项并清脏；再改动后点“恢复已保存的值”清脏且不写盘；重开设置窗口读回 `48` 与“抢先体验版”。
 - 既有 16 条设置测试全部通过；全量 1029 passed / 5 ignored / 0 failed。
+
+## 10. R3-01 设置窗口外壳对齐 IDEA 2026.3 Settings 实拍（2026-12-21，提交 `74d76a1`）
+
+### 10.1 IDEA 参考采集（授权只读操作本机 IDEA Community 2026.3 OSS）
+- 打开 Settings：对 `IntelliJ IDEA Home` 发送 Ctrl+Alt+S，窗口标题 `Settings – IntelliJ IDEA Home`；外框 `(486,190,900×700)`，客户区 **884×692**（Windows 8px 透明边）。
+- pinned 态（默认）：自绘 40px 标题栏（IDEA 图标 + 标题 + 仅关闭 X，无最小化/最大化）；点击 pin 切到 unpinned 态会重建窗口句柄并换成 Windows 原生标题栏（min/max/close），已再次点击 pin 恢复 pinned 态（`idea-settings-pin-state.png` = unpinned 参考，`idea-settings-repinned2.png` = 恢复后）。
+- 参考截图（`.scratch/idea-ref/settings/`）：`idea-settings-overview.png`（Appearance & Behavior > Appearance）、`idea-settings-search-http.png`（HTTP Proxy）、`idea-settings-keymap.png`、`idea-settings-edit…` 实际文件 `idea-settings-editor-general.png`（Editor > General）、`probe-git.png`（Version Control > Git）、`probe-plugins.png`（Plugins）、`probe-backup.png`（Backup and Sync）、`idea-settings-advanced.png`（Advanced Settings）、`idea-settings-notifications.png`（Notifications）、`idea-settings-cmake.png`（搜索 CMake 无结果：树 “Nothing to show” + 内容区空态 “Select configuration element in the tree to edit its settings”）、`idea-settings-terminal-page.png`、`crop-sidebar-top.png`/`crop-header.png`/`crop-footer.png`（2× 放大）。
+- IDEA Home 新实拍：`.scratch/idea-ref/idea-home-20261221.png`（1379×992）。
+
+### 10.2 实测 vs keyide 返工后（`R3-01-settings-after.png`，客户区 884×692）
+| 区域 | IDEA 实测（`idea-settings-overview.png`） | keyide `74d76a1` 实拍 | 差异结论 |
+| --- | --- | --- | --- |
+| 客户区尺寸 | 884×692（外框 900×700） | 884×692（外框 900×700） | 0 |
+| 全窗底色 | 侧栏/内容/页脚/标题栏均 `#191A1C`；侧栏右分隔线 x=255 `#26282C` y40..641；页脚顶线 y=641 `#26282C` | 一致（sep_x=255，sep_y=641） | 0 |
+| 标题栏 | 高 40、无底边线；图标 16×16 bbox (12,12)-(27,27)；标题 13px `#D1D3D9` 墨迹 x41.. y15..27；关闭 X 墨迹 (863,15)-(872,24)，无 min/max | 高 40、无底边线；图标 bbox (13,11)-(26,26)；标题墨迹 x40 y13..26；关闭 (863,14)-(872,23)，仅关闭键 | 图标/文字 1px 内缩与上移（字形/CJK 字体度量，允许） |
+| 侧栏 + 搜索 | 宽 256；搜索框边框盒 x8..246、y50..77（239×28）、圆角 4、边 `#40434A`、无占位文字、放大镜 x18..33 | 同：`(8,50)-(246,77)` 逐像素一致，圆角 4，无占位文字 | 0 |
+| 分类树 | 行高 25（选中条 x0..254 y112..136）、整行选中 `#2A4371`、选中文字 `#D1D3D9`；根组 13px 半粗文本 x40，子页 13px 文本 x50；滚动条 7px thumb `#3D3E3F` x246..252；部分页行右有项目范围小图标 | 行高 25、选中条 x0..254、#2A4371、文字 #D1D3D9；缩进 14+10×depth+16+10（x40/x50）；无行右范围图标；滚动条未显示（kit 隐藏式） | 滚动条与行右范围图标记为残余差异（R3-02 元数据/kit 滚动条） |
+| 页头 | 高 36；面包屑 x272 y51..63 13px 半粗 `#D1D3D9`（`祖先 › 页名`）；右侧 back 墨迹 (806..817,52..61)、forward (832..843,52..61)、pin 盒 (853..874,46..67) 22×22 底 `#3E3F40` 图标 `#C3C5CB`；无页面图标/侧栏切换钮 | 高 36；面包屑 x272 y51..62；右侧三枚 24×24 gap2 右距 9；pin 默认未固定态透明，点击固定后底 `#40434A`（近 #3E3F40）；已删除页面图标与侧栏切换钮 | pin 默认态底色差异（keyide 默认未固定语义）；其余 ≤1px |
+| 页脚 | 高 50 + 顶线 1px（y641）；帮助圆环 bbox (15,656)-(37,678) 色 `#BFC2C8`；OK 蓝盒 `(629,653)-(700,680)` `#3871E1` 白字；取消 `(713..784)` 边 `#40434A`；应用 `(797..868)` 边 `#33353B` 字 `#4C4F56` 禁用；按钮 72×28 圆角 4 间距 12 右距 15 | 高 51（含 1px 顶线 y641）；OK `(629,653)-(700,680)` 逐像素一致；取消/应用边框位置一致；帮助圆环 (15,656)-(36,677) | 帮助 1px 内，允许 |
+| 颜色令牌 | 选中 `#2A4371`、主按钮 `#3871E1`、正文 `#D1D3D9`、图标 `#C3C5CB`、禁用文字 `#4C4F56`、分隔 `#26282C` | 暗色 JSON 逐项一致（新增 `keyide.settings.text-disabled` = gray-60；暗色 palette 补 gray-60 `#4C4F56`）；亮色补 text-disabled gray-60 | 0 |
+| 默认页 | Appearance & Behavior > Appearance | 运行配置（产品默认页保留，R3-04 处理外观页内容） | 记为产品差异 |
+
+### 10.3 证据与测试
+- keyide 对比图：`.scratch/ui-parity-rework/R3-01-compare.png`（左 IDEA / 右 keyide）、`R3-01-settings-after.png`、`R3-01-settings-after-raw.png`、`R3-01-main-before.png`。
+- 测试：`crates/keyide-product-idea/src/theme/mod.rs::the_shipped_theme_lands_on_the_measured_settings_window`（新钉 884×692/256/全窗 `#191A1C`/选中/主按钮/正文/禁用文字）；`src/tests/settings/tests.rs` 改钉窗口 884×692、侧栏 256、页头 36、标题栏 40、页脚 51、无侧栏切换钮、保留关闭键。
+- 门禁：fmt/clippy/check/test 全绿，**1030 passed / 5 ignored / 0 failed**（根 348、language-pack 21、platform 423+5、进程集成 3、cmake 7、product-idea 65、product-minimal 5、keyide-ui 158）。
+
+## 11. R3 参考截屏与设置页线索（2026-12-21 采集，供 R3-02/R3-03/R3-04）
+- Appearance & Behavior 实机根树：Appearance（选中）、Accessibility、Menus and Toolbars、System Settings▸（Updates、Notifications? …）、File Colors、Scopes、Notifications、Data Editor and Viewer、Quick Lists、Required Plugins、Trusted Locations、Path Variables、Presentation Assistant；顶层 Keymap、Editor▸、Plugins、Version Control▸（Git、GitHub、GitLab、Commit…）、Build, Execution, Deployment▸、Languages & Frameworks▸（Schemas and DTDs…）、Tools▸（Features Trainer、Terminal…）、**Advanced Settings**（顶层，位于 Version Control 之后/Tools 附近，Git 搜索截图可见）、Backup and Sync。搜索 CMake 返回 “Nothing to show”（本机 IDEA Community 无 CMake 设置页）。
+- 页面真实选项线索：HTTP Proxy 页为 No proxy / Auto-detect（Automatic proxy configuration URL）/ Manual（HTTP/SOCKS、Host name、Port 80、No proxy for、Proxy authentication、Login/Password/Remember、Check Connection）；Editor > General 含 Mouse Control / Soft Wraps / Virtual Space / Scroll Offset；Git 页含 Path to Git executable / Commit 告警 / Push / Protected branches；Advanced Settings 含 Appearance（Enable Islands UI for custom themes, Requires restart）/ Bookmarks / Code Review Tools / Compiler；Notifications 含 balloon/system/location/list/Popup type/Show in tool window/Play sound/Don't ask again；Keymap 页含 Windows 方案下拉、Get more keymaps 链接、搜索框、动作树（Main Menu/Editor Actions/…）；Plugins 页含 Bundled/Suggested 区与详情面板。上述与现有 `catalog_*` 中大量 Ultimate/CLion 页（C/C++、Rust、Python、Docker、CMake、Database、AI、JavaScript/TypeScript 等）不符，R3-02/R3-03 需按 OSS 实机树逐项裁剪/纠正。
