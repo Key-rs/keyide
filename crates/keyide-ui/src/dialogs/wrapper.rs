@@ -24,7 +24,33 @@ impl DialogResult {
     }
 }
 
-/// 对话框包装器模型（对应 IntelliJ `DialogWrapper`）：生命周期、校验、OK/Cancel、错误文本。
+/// 默认按钮（Enter 触发目标；对应 `DialogWrapper.getDefaultButton`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DefaultButton {
+    #[default]
+    Ok,
+    Cancel,
+    None,
+}
+
+/// 对话框首选尺寸（逻辑像素）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DialogWrapperSize {
+    pub width: f32,
+    pub height: f32,
+}
+
+impl DialogWrapperSize {
+    pub fn new(width: f32, height: f32) -> Self {
+        Self {
+            width: width.max(0.0),
+            height: height.max(0.0),
+        }
+    }
+}
+
+/// 对话框包装器模型（对应 IntelliJ `DialogWrapper`）：生命周期、校验、OK/Cancel、错误文本、
+/// 默认按钮/Enter、Esc 开关、帮助主题、尺寸与焦点归还。
 pub struct DialogWrapper {
     title: String,
     description: Option<String>,
@@ -37,10 +63,16 @@ pub struct DialogWrapper {
     initialized: bool,
     disposed: bool,
     result: Option<DialogResult>,
+    default_button: DefaultButton,
+    escape_closes: bool,
+    help_enabled: bool,
+    size: Option<DialogWrapperSize>,
+    focused_component: Option<String>,
 }
 
 impl DialogWrapper {
     pub fn new(title: impl Into<String>, panel: DialogPanel) -> Self {
+        let focused_component = panel.preferred_focus().map(str::to_string);
         Self {
             title: title.into(),
             description: None,
@@ -53,6 +85,85 @@ impl DialogWrapper {
             initialized: false,
             disposed: false,
             result: None,
+            default_button: DefaultButton::Ok,
+            escape_closes: true,
+            help_enabled: true,
+            size: None,
+            focused_component,
+        }
+    }
+
+    pub fn with_default_button(mut self, default_button: DefaultButton) -> Self {
+        self.default_button = default_button;
+        self
+    }
+
+    pub fn with_escape_closes(mut self, escape_closes: bool) -> Self {
+        self.escape_closes = escape_closes;
+        self
+    }
+
+    pub fn with_help_enabled(mut self, help_enabled: bool) -> Self {
+        self.help_enabled = help_enabled;
+        self
+    }
+
+    pub fn with_size(mut self, width: f32, height: f32) -> Self {
+        self.size = Some(DialogWrapperSize::new(width, height));
+        self
+    }
+
+    pub fn with_focus(mut self, component_id: impl Into<String>) -> Self {
+        self.focused_component = Some(component_id.into());
+        self
+    }
+
+    pub fn default_button(&self) -> DefaultButton {
+        self.default_button
+    }
+
+    pub fn escape_closes(&self) -> bool {
+        self.escape_closes
+    }
+
+    pub fn help_enabled(&self) -> bool {
+        self.help_enabled
+    }
+
+    pub fn size(&self) -> Option<DialogWrapperSize> {
+        self.size
+    }
+
+    pub fn focused_component(&self) -> Option<&str> {
+        self.focused_component.as_deref()
+    }
+
+    /// Enter 键处理：按默认按钮触发 OK/Cancel；`DefaultButton::None` 无动作。
+    pub fn handle_enter(&mut self) -> Option<Result<DialogResult, ValidationInfo>> {
+        match self.default_button {
+            DefaultButton::Ok => Some(self.do_ok_action()),
+            DefaultButton::Cancel => Some(Ok(self.do_cancel_action())),
+            DefaultButton::None => None,
+        }
+    }
+
+    /// Esc 键处理：`escape_closes=false` 时不关闭；已处置返回既有结果。
+    pub fn handle_escape(&mut self) -> Option<DialogResult> {
+        if self.disposed {
+            return self.result;
+        }
+        if !self.escape_closes {
+            return None;
+        }
+        Some(self.do_cancel_action())
+    }
+
+    /// 帮助按钮：返回帮助主题（未启用/无主题返回 `None`）。
+    pub fn do_help(&self) -> Option<&str> {
+        if self.help_enabled {
+            self.help_topic.as_deref()
+        } else {
+            None
         }
     }
 
@@ -112,6 +223,9 @@ impl DialogWrapper {
         if !self.initialized {
             self.initialized = true;
             self.error_text = None;
+            if self.focused_component.is_none() {
+                self.focused_component = self.panel.preferred_focus().map(str::to_string);
+            }
         }
     }
 
@@ -301,5 +415,70 @@ mod tests {
         assert_eq!(wrapper.do_cancel_action(), DialogResult::Cancel);
         assert!(wrapper.is_disposed());
         assert_eq!(wrapper.result(), Some(DialogResult::Cancel));
+    }
+
+    #[test]
+    fn wrapper_default_button_enter_escape_help_size_and_focus_lifecycle() {
+        let mut panel = DialogPanel::new()
+            .with_preferred_focus("name-field")
+            .with_help_topic("dialog.help");
+        panel.register_validator(|| None);
+        let mut wrapper = DialogWrapper::new("高级对话框", panel)
+            .with_default_button(DefaultButton::Ok)
+            .with_size(480.0, 320.0)
+            .with_focus("first-field");
+        wrapper.init();
+        assert_eq!(wrapper.default_button(), DefaultButton::Ok);
+        assert_eq!(wrapper.focused_component(), Some("first-field"));
+        assert_eq!(wrapper.size(), Some(DialogWrapperSize::new(480.0, 320.0)));
+        assert!(wrapper.escape_closes());
+        assert_eq!(wrapper.do_help(), Some("dialog.help"));
+
+        // Enter 触发默认 OK 并处置
+        assert_eq!(wrapper.handle_enter(), Some(Ok(DialogResult::Ok)));
+        assert!(wrapper.is_disposed());
+        assert_eq!(wrapper.handle_escape(), Some(DialogResult::Ok));
+        // 已处置后再次 Enter 仍不重复触发 OK（既有契约返回 Cancel）
+        assert_eq!(wrapper.handle_enter(), Some(Ok(DialogResult::Cancel)));
+
+        // 默认按钮 Cancel
+        let mut cancel_wrapper = DialogWrapper::new("取消默认", DialogPanel::new())
+            .with_default_button(DefaultButton::Cancel)
+            .with_escape_closes(false)
+            .with_help_enabled(false);
+        cancel_wrapper.init();
+        assert_eq!(cancel_wrapper.handle_escape(), None);
+        assert!(!cancel_wrapper.is_disposed());
+        assert_eq!(cancel_wrapper.do_help(), None);
+        assert_eq!(
+            cancel_wrapper.handle_enter(),
+            Some(Ok(DialogResult::Cancel))
+        );
+        assert!(cancel_wrapper.is_disposed());
+
+        // 默认按钮 None 且 Esc 不关闭
+        let mut inert = DialogWrapper::new("无默认按钮", DialogPanel::new())
+            .with_default_button(DefaultButton::None)
+            .with_escape_closes(false);
+        inert.init();
+        assert!(inert.handle_enter().is_none());
+        assert!(inert.handle_escape().is_none());
+        assert!(!inert.is_disposed());
+        assert_eq!(inert.focused_component(), None);
+
+        // 校验失败：Enter 返回错误，不处置，焦点保留；reset 清错误
+        let mut invalid_panel = DialogPanel::new();
+        invalid_panel.register_validator(|| Some(ValidationInfo::new("必填")));
+        let mut invalid = DialogWrapper::new("校验", invalid_panel);
+        invalid.init();
+        let error = invalid.handle_enter().expect("有 Enter 动作").unwrap_err();
+        assert_eq!(error.message, "必填");
+        assert_eq!(invalid.error_text(), Some("必填"));
+        assert!(!invalid.is_disposed());
+        invalid.reset();
+        assert_eq!(invalid.error_text(), None);
+        assert_eq!(invalid.focused_component(), None);
+        invalid.dispose();
+        assert!(invalid.is_disposed());
     }
 }

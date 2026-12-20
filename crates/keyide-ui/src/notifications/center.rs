@@ -12,7 +12,7 @@ use keyide_platform::notifications::{
 };
 use keyide_platform::ui::notifications::{NotificationDisplayType, NotificationGroupDescriptor};
 
-use super::balloon::BalloonNotification;
+use super::balloon::{BalloonNotification, BalloonStack};
 
 /// 通知中心按分组聚合的展示段。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +129,26 @@ impl NotificationCenter {
 
     pub fn balloon_count(&self) -> usize {
         self.balloons.len()
+    }
+
+    /// 当前气泡按上限堆叠（最新在前；仅当前可见气泡）。
+    pub fn balloon_stack(&self, max_visible: usize) -> BalloonStack {
+        let mut stack = BalloonStack::new(max_visible);
+        for balloon in self.balloons.iter().rev() {
+            let _ = stack.push(balloon.clone());
+        }
+        stack
+    }
+
+    /// 关闭全部 UI 气泡（不改服务端历史/活动）；返回关闭数量。
+    pub fn close_all_balloons(&mut self) -> usize {
+        let count = self.balloons.len();
+        self.balloons.clear();
+        count
+    }
+
+    pub fn is_history_empty(&self) -> bool {
+        self.history.is_empty()
     }
 
     /// 仅关闭 UI 气泡，不改变服务端活动/历史状态。

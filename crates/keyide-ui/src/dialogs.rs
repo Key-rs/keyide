@@ -6,14 +6,18 @@
 //! 任意调用点经平台服务打开请求即可，不直接依赖 gpui-kit 对话框 API。
 
 pub mod messages;
+pub mod modality;
 pub mod panel;
 pub mod pending;
 pub mod wrapper;
 
 pub use messages::{AlertSpec, Messages};
+pub use modality::{ModalGuard, ModalLayer, ModalityStack};
 pub use panel::DialogPanel;
 pub use pending::{handle_outcome, install, open_confirm};
-pub use wrapper::{DialogResult, DialogWrapper, DialogWrapperPeer};
+pub use wrapper::{
+    DefaultButton, DialogResult, DialogWrapper, DialogWrapperPeer, DialogWrapperSize,
+};
 
 use std::rc::Rc;
 
