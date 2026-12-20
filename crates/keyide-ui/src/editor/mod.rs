@@ -7,6 +7,7 @@ pub mod models;
 pub mod popups;
 pub mod session;
 pub mod tabs;
+pub mod visible;
 
 pub use keyide_platform::ui::editor::{
     EditorAreaState, EditorKind, EditorTabState, EditorWindowState, FileEditorState,
@@ -26,3 +27,8 @@ pub use models::{
     SoftWrapModel, TextAttributes, TextAttributesKey, TypedAction, scheme_matches_descriptor,
 };
 pub use tabs::{EditorTabbedContainer, EditorTabs, EditorWindow, EditorsSplitters};
+pub use visible::{
+    DiffEditorView, DiffViewMode, EditorBannerStack, EditorPopupItem, EditorPopupKind,
+    EditorPopupModel, FindReplaceBar, GutterMark, GutterMarkKind, GutterMarkModel, RenameBubble,
+    TabStripLayout, render_tab_strip, tab_strip_layout,
+};

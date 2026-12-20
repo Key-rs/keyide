@@ -8,7 +8,7 @@ use gpui_kit::{AnyElement, App, Window};
 
 use keyide_platform::tool_windows::ToolWindowAnchor;
 use keyide_platform::ui::toolwindow::{
-    ContentState, DesktopLayout, ToolWindowEP, ToolWindowManager, ToolWindowState,
+    ContentState, DesktopLayout, ToolWindowEP, ToolWindowManager, ToolWindowRect, ToolWindowState,
 };
 
 /// 工具窗口内容视图（对应 IntelliJ `Content`/组件；可渲染 gpui-kit 元素）。
@@ -42,6 +42,14 @@ pub enum ToolWindowEvent {
     Activated(String),
     ContentChanged(String),
     LayoutChanged,
+}
+
+/// 工具窗口呈现模式（停靠/漂浮/独立窗口）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolWindowPresentation {
+    Docked,
+    Floating,
+    Windowed,
 }
 
 type ToolWindowListener = Rc<dyn Fn(&ToolWindowEvent)>;
@@ -86,6 +94,11 @@ impl ToolWindowEntry {
             height: None,
             content_id: None,
             maximized: false,
+            floating: false,
+            windowed: false,
+            auto_hide: false,
+            compact: false,
+            rect: None,
         };
         Self {
             ep,
@@ -306,6 +319,65 @@ impl ToolWindowManagerImpl {
             return false;
         }
         entry.state.maximized = maximized;
+        inner.revision = inner.revision.saturating_add(1);
+        true
+    }
+
+    /// 漂浮模式（独立浮动层）；与窗口化模式互斥。
+    pub fn set_floating(&self, id: &str, floating: bool) -> bool {
+        self.update_state(id, |state| {
+            state.floating = floating;
+            if floating {
+                state.windowed = false;
+            }
+        })
+    }
+
+    /// 窗口化模式（独立系统窗口）；与漂浮模式互斥。
+    pub fn set_windowed(&self, id: &str, windowed: bool) -> bool {
+        self.update_state(id, |state| {
+            state.windowed = windowed;
+            if windowed {
+                state.floating = false;
+            }
+        })
+    }
+
+    pub fn set_auto_hide(&self, id: &str, auto_hide: bool) -> bool {
+        self.update_state(id, |state| state.auto_hide = auto_hide)
+    }
+
+    pub fn set_compact(&self, id: &str, compact: bool) -> bool {
+        self.update_state(id, |state| state.compact = compact)
+    }
+
+    /// 设置漂浮/窗口化矩形；非法矩形（NaN/非正尺寸）拒绝。
+    pub fn set_rect(&self, id: &str, rect: ToolWindowRect) -> bool {
+        if !rect.is_valid() {
+            return false;
+        }
+        self.update_state(id, |state| state.rect = Some(rect))
+    }
+
+    /// 当前呈现模式：窗口化优先于漂浮，否则停靠。
+    pub fn presentation(&self, id: &str) -> Option<ToolWindowPresentation> {
+        let inner = self.inner.borrow();
+        let state = &inner.entries.get(id)?.state;
+        Some(if state.windowed {
+            ToolWindowPresentation::Windowed
+        } else if state.floating {
+            ToolWindowPresentation::Floating
+        } else {
+            ToolWindowPresentation::Docked
+        })
+    }
+
+    fn update_state(&self, id: &str, apply: impl FnOnce(&mut ToolWindowState)) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let Some(entry) = inner.entries.get_mut(id) else {
+            return false;
+        };
+        apply(&mut entry.state);
         inner.revision = inner.revision.saturating_add(1);
         true
     }
@@ -724,6 +796,69 @@ mod tests {
             "已创建不重复调用工厂"
         );
         assert_eq!(created.get(), 1);
+    }
+
+    #[test]
+    fn floating_windowed_auto_hide_compact_rect_and_layout_round_trip() {
+        let manager = ToolWindowManagerImpl::new();
+        manager
+            .register_ep(
+                ToolWindowEP::new("terminal", "终端", ToolWindowAnchor::Bottom)
+                    .with_factory_key("terminal")
+                    .with_order(0),
+            )
+            .unwrap();
+        assert_eq!(
+            manager.presentation("terminal"),
+            Some(ToolWindowPresentation::Docked)
+        );
+        assert!(manager.set_floating("terminal", true));
+        assert_eq!(
+            manager.presentation("terminal"),
+            Some(ToolWindowPresentation::Floating)
+        );
+        assert!(manager.state("terminal").unwrap().floating);
+        // 窗口化与漂浮互斥
+        assert!(manager.set_windowed("terminal", true));
+        let state = manager.state("terminal").unwrap();
+        assert!(state.windowed && !state.floating);
+        assert_eq!(
+            manager.presentation("terminal"),
+            Some(ToolWindowPresentation::Windowed)
+        );
+        assert!(manager.set_auto_hide("terminal", true));
+        assert!(manager.set_compact("terminal", true));
+        let rect = ToolWindowRect::new(120.0, 80.0, 640.0, 480.0);
+        assert!(manager.set_rect("terminal", rect));
+        // 非法矩形拒绝且不污染状态
+        assert!(!manager.set_rect("terminal", ToolWindowRect::new(0.0, 0.0, f32::NAN, 10.0)));
+        assert!(!manager.set_rect("terminal", ToolWindowRect::new(0.0, 0.0, 0.0, 10.0)));
+        assert_eq!(manager.state("terminal").unwrap().rect, Some(rect));
+        // 快照序列化往返保留扩展状态
+        let snapshot = manager.snapshot();
+        let json = keyide_platform::serde_json::to_string(&snapshot).expect("序列化布局");
+        let decoded: DesktopLayout =
+            keyide_platform::serde_json::from_str(&json).expect("反序列化布局");
+        assert_eq!(decoded, snapshot);
+        let saved = decoded.tool_window("terminal").unwrap();
+        assert!(saved.windowed && saved.auto_hide && saved.compact);
+        assert_eq!(saved.rect, Some(rect));
+        // 兼容旧布局 JSON（缺省新字段）
+        let legacy = keyide_platform::serde_json::json!({
+            "id": "terminal",
+            "anchor": "bottom",
+            "order": 0,
+            "visible": true,
+            "is_split": false,
+            "maximized": false
+        });
+        let decoded: ToolWindowState =
+            keyide_platform::serde_json::from_value(legacy).expect("旧布局兼容");
+        assert!(!decoded.floating && !decoded.windowed && !decoded.auto_hide && !decoded.compact);
+        assert_eq!(decoded.rect, None);
+        // 未知 id 安全返回
+        assert!(!manager.set_floating("missing", true));
+        assert_eq!(manager.presentation("missing"), None);
     }
 
     #[test]

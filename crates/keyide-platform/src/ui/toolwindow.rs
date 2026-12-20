@@ -154,6 +154,35 @@ impl ContentState {
     }
 }
 
+/// 工具窗口矩形（漂浮/窗口化模式位置与尺寸，逻辑像素）。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolWindowRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl ToolWindowRect {
+    pub fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
+        Self {
+            x,
+            y,
+            width: width.max(0.0),
+            height: height.max(0.0),
+        }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.x.is_finite()
+            && self.y.is_finite()
+            && self.width.is_finite()
+            && self.height.is_finite()
+            && self.width > 0.0
+            && self.height > 0.0
+    }
+}
+
 /// 单个工具窗口布局状态。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolWindowState {
@@ -166,6 +195,16 @@ pub struct ToolWindowState {
     pub height: Option<f32>,
     pub content_id: Option<String>,
     pub maximized: bool,
+    #[serde(default)]
+    pub floating: bool,
+    #[serde(default)]
+    pub windowed: bool,
+    #[serde(default)]
+    pub auto_hide: bool,
+    #[serde(default)]
+    pub compact: bool,
+    #[serde(default)]
+    pub rect: Option<ToolWindowRect>,
 }
 
 impl ToolWindowState {
@@ -180,6 +219,11 @@ impl ToolWindowState {
             height: None,
             content_id: None,
             maximized: false,
+            floating: false,
+            windowed: false,
+            auto_hide: false,
+            compact: false,
+            rect: None,
         }
     }
 
@@ -190,6 +234,36 @@ impl ToolWindowState {
 
     pub fn split(mut self, split: bool) -> Self {
         self.is_split = split;
+        self
+    }
+
+    pub fn floating(mut self, floating: bool) -> Self {
+        self.floating = floating;
+        self
+    }
+
+    pub fn windowed(mut self, windowed: bool) -> Self {
+        self.windowed = windowed;
+        self
+    }
+
+    pub fn auto_hide(mut self, auto_hide: bool) -> Self {
+        self.auto_hide = auto_hide;
+        self
+    }
+
+    pub fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
+
+    pub fn maximized(mut self, maximized: bool) -> Self {
+        self.maximized = maximized;
+        self
+    }
+
+    pub fn with_rect(mut self, rect: ToolWindowRect) -> Self {
+        self.rect = Some(rect);
         self
     }
 }

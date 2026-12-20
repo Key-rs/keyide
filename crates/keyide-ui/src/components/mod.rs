@@ -3,6 +3,7 @@
 //! 不 fork/不重造底层控件；样式通过 [`UiComponentStyle`] 注入，产品把主题令牌映射进来。
 //! 组件只做薄组合与统一语义，缺失能力优先补 gpui-kit，再按计划 §10.2 在 `gpui_ext` 兜底。
 
+pub mod access;
 pub mod controls;
 pub mod forms;
 pub mod gallery;
@@ -20,6 +21,10 @@ use gpui_kit::{
 
 use crate::design::{NamedColor, Settings, UITheme, UiColor, UiMetrics, UiUtil};
 
+pub use access::{
+    AccessibilityNode, AccessibilityTree, AccessibleRole, ClientProperties, UiDisposeScope,
+    UiThreadGuard,
+};
 pub use controls::{
     KeymapRecordingState, UiCollapsibleRow, UiColorField, UiDetailsComponent, UiKeymapRecorder,
     UiPathField, UiSegmentedButton, UiSlider, UiSpinner, UiValidationState, normalize_keystroke,
