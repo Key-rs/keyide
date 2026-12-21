@@ -121,25 +121,22 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
 
     // BHV-03/07：脏标记与重置恢复
     view.update(cx, |view, cx| {
-        view.select_page("system-settings.passwords", false, cx)
+        view.select_page("language.mermaid", false, cx)
     });
     cx.update(|window, cx| {
         window.render_frame(cx);
-        window.click(
-            "settings-generic-system-settings.passwords-bool-remember_session",
-            cx,
-        );
+        window.click("settings-generic-language.mermaid-bool-enabled", cx);
         window.render_frame(cx);
         assert!(
             window
-                .try_find("settings-modified-system-settings.passwords")
+                .try_find("settings-modified-language.mermaid")
                 .is_some()
         );
-        window.click("settings-generic-reset-system-settings.passwords", cx);
+        window.click("settings-generic-reset-language.mermaid", cx);
         window.render_frame(cx);
         assert!(
             window
-                .try_find("settings-modified-system-settings.passwords")
+                .try_find("settings-modified-language.mermaid")
                 .is_none()
         );
     });
@@ -147,16 +144,13 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
 
     // BHV-06：未保存修改离开页面需确认，取消留在当前页
     cx.update(|window, cx| {
-        window.click(
-            "settings-generic-system-settings.passwords-bool-remember_session",
-            cx,
-        );
+        window.click("settings-generic-language.mermaid-bool-enabled", cx);
         window.render_frame(cx);
     });
     view.update(cx, |view, cx| view.select_page("run", false, cx));
     assert_eq!(
         view.read_with(cx, |view, _| view.selected_page().to_string()),
-        "system-settings.passwords"
+        "language.mermaid"
     );
     assert_eq!(
         view.read_with(cx, |view, _| view
@@ -171,7 +165,7 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     });
     assert_eq!(
         view.read_with(cx, |view, _| view.selected_page().to_string()),
-        "system-settings.passwords"
+        "language.mermaid"
     );
     assert_eq!(
         view.read_with(cx, |view, _| view

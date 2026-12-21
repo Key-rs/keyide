@@ -1754,37 +1754,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "system-settings.passwords" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "storage",
-                    label: "保存方式",
-                    help: "选择密码存储后端。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "系统密钥链",
-                        choices: &["系统密钥链", "IDE 加密存储", "不保存"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "lock_minutes",
-                    label: "空闲锁定时间（分钟）",
-                    help: "范围 1–240。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 30,
-                        min: 1,
-                        max: 240,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "remember_session",
-                    label: "会话期间记住密码",
-                    help: "关闭窗口后清除内存中的密码。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "system-settings.trusted-hosts" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

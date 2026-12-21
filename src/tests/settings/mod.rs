@@ -85,6 +85,9 @@ mod certificates_tests;
 mod http_proxy_tests;
 
 #[cfg(test)]
+mod passwords_tests;
+
+#[cfg(test)]
 mod ep_bridge_tests {
     use super::*;
 

@@ -878,21 +878,6 @@ fn fixture_page_system_settings_elevation_defaults_match_spec(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn fixture_page_system_settings_passwords_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("storage", "系统密钥链"),
-        ("lock_minutes", "30"),
-        ("remember_session", "true"),
-    ];
-    run_fixture_page_case(
-        cx,
-        "system-settings.passwords",
-        expected,
-        Some(("remember_session", true)),
-    );
-}
-
-#[gpui_kit::test]
 fn fixture_page_system_settings_trusted_hosts_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("hosts", "localhost,127.0.0.1"),

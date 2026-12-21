@@ -382,8 +382,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     });
     assert_eq!(
         generic_ids.len(),
-        108,
-        "IDEA Community 2026.3 116 个 Placeholder 叶页中可访问性、菜单和工具栏、更新、数据共享、日期格式、服务器证书、HTTP 代理、语言和区域已升为专用页，其余 108 页由通用真实控件页渲染"
+        107,
+        "IDEA Community 2026.3 116 个 Placeholder 叶页中可访问性、菜单和工具栏、更新、数据共享、日期格式、服务器证书、HTTP 代理、密码、语言和区域已升为专用页，其余 107 页由通用真实控件页渲染"
     );
     assert!(!generic_ids.iter().any(|id| id == "accessibility"));
     assert!(!generic_ids.iter().any(|id| id == "menus-toolbars"));
@@ -407,6 +407,11 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     assert!(
         !generic_ids
             .iter()
+            .any(|id| id == "system-settings.passwords")
+    );
+    assert!(
+        !generic_ids
+            .iter()
             .any(|id| id == "system-settings.language-region")
     );
     for (id, sections, options) in &generic_stats {
@@ -418,8 +423,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
         option_total += keys.len();
     }
     assert_eq!(
-        option_total, 323,
-        "源码规格 fixture（.scratch/settings-spec）合并后 108 个通用叶页共 323 个持久化选项"
+        option_total, 320,
+        "源码规格 fixture（.scratch/settings-spec）合并后 107 个通用叶页共 320 个持久化选项"
     );
 
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
@@ -442,8 +447,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     );
     assert_eq!(
         leaves.len(),
-        generic_ids.len() + 8,
-        "116 个 Placeholder 叶页 = 108 个通用真实页 + 可访问性/菜单和工具栏/更新/数据共享/日期格式/服务器证书/HTTP 代理/语言和区域专用页（不允许残留占位页）"
+        generic_ids.len() + 9,
+        "116 个 Placeholder 叶页 = 107 个通用真实页 + 可访问性/菜单和工具栏/更新/数据共享/日期格式/服务器证书/HTTP 代理/密码/语言和区域专用页（不允许残留占位页）"
     );
 
     // 每个占位叶页按标题与 id 关键词仍可检索。
@@ -477,6 +482,7 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
                     | "system-settings.date-format"
                     | "system-settings.certificates"
                     | "system-settings.http-proxy"
+                    | "system-settings.passwords"
                     | "system-settings.language-region"
             ) {
                 let page_id = match id.as_str() {
@@ -487,6 +493,7 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
                     "system-settings.date-format" => "settings-date-format-page",
                     "system-settings.certificates" => "settings-certificates-page",
                     "system-settings.http-proxy" => "settings-http-proxy-page",
+                    "system-settings.passwords" => "settings-passwords-page",
                     _ => "settings-language-region-page",
                 };
                 assert!(window.try_find(page_id).is_some(), "{id} 专用页未渲染");
@@ -577,17 +584,17 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
     let interval_input = pages_entity.read_with(cx, |pages, _| {
         pages
             .generic_pages()
-            .input_for("system-settings.passwords", "lock_minutes")
-            .expect("空闲锁定时间输入框")
+            .input_for("language.mermaid", "max_width")
+            .expect("最大宽度输入框")
     });
 
     // 1) 数字输入校验：越界值在应用时拒绝并定位到页，不写入持久化。
     view.update(cx, |view, cx| {
-        view.select_page("system-settings.passwords", false, cx)
+        view.select_page("language.mermaid", false, cx)
     });
     cx.update(|window, cx| {
         window.render_frame(cx);
-        set_input(window, cx, &interval_input, "999");
+        set_input(window, cx, &interval_input, "9999");
         window.click("settings-apply", cx);
         window.render_frame(cx);
         let message = window
@@ -596,32 +603,23 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
             .unwrap_or_default()
             .to_string();
         assert!(
-            message.contains("1–240") || message.contains("240"),
+            message.contains("200–2000") || message.contains("2000"),
             "越界校验错误应显示：{message}"
         );
-        assert_eq!(
-            view.read(cx).error_page(),
-            Some("system-settings.passwords")
-        );
+        assert_eq!(view.read(cx).error_page(), Some("language.mermaid"));
         let persisted = settings
-            .get_raw("idea.settings.system-settings.passwords.lock_minutes")
+            .get_raw("idea.settings.language.mermaid.max_width")
             .expect("读取持久化值");
-        assert_ne!(persisted, Value::from(999i64), "非法值不得落盘");
-        assert_eq!(view.read(cx).selected_page(), "system-settings.passwords");
+        assert_ne!(persisted, Value::from(9999i64), "非法值不得落盘");
+        assert_eq!(view.read(cx).selected_page(), "language.mermaid");
     });
 
     // 2) 修正数字、切换单选与复选框后应用：全部持久化并清脏。
     cx.update(|window, cx| {
-        set_input(window, cx, &interval_input, "45");
+        set_input(window, cx, &interval_input, "1200");
         window.render_frame(cx);
-        window.click(
-            "settings-generic-system-settings.passwords-choice-storage-IDE 加密存储",
-            cx,
-        );
-        window.click(
-            "settings-generic-system-settings.passwords-bool-remember_session",
-            cx,
-        );
+        window.click("settings-generic-language.mermaid-choice-theme-暗色", cx);
+        window.click("settings-generic-language.mermaid-bool-enabled", cx);
         window.render_frame(cx);
         window.click("settings-apply", cx);
         window.render_frame(cx);
@@ -637,20 +635,20 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
     });
     assert_eq!(
         settings
-            .get_raw("idea.settings.system-settings.passwords.lock_minutes")
-            .expect("读取空闲锁定时间"),
-        Value::from(45i64)
+            .get_raw("idea.settings.language.mermaid.max_width")
+            .expect("读取最大宽度"),
+        Value::from(1200i64)
     );
     assert_eq!(
         settings
-            .get_raw("idea.settings.system-settings.passwords.storage")
-            .expect("读取保存方式"),
-        Value::String("IDE 加密存储".to_string())
+            .get_raw("idea.settings.language.mermaid.theme")
+            .expect("读取图表主题"),
+        Value::String("暗色".to_string())
     );
     assert_eq!(
         settings
-            .get_raw("idea.settings.system-settings.passwords.remember_session")
-            .expect("读取会话期记住密码"),
+            .get_raw("idea.settings.language.mermaid.enabled")
+            .expect("读取启用图表预览"),
         Value::Bool(false)
     );
     cx.update(|_, cx| {
@@ -662,13 +660,10 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
 
     // 3) 修改后点“恢复已保存的值”：草稿回到已持久化值（不写盘）且清脏。
     cx.update(|window, cx| {
-        window.click(
-            "settings-generic-system-settings.passwords-bool-remember_session",
-            cx,
-        );
+        window.click("settings-generic-language.mermaid-bool-enabled", cx);
         window.render_frame(cx);
         assert!(pages_entity.read(cx).generic_pages().is_dirty(cx));
-        window.click("settings-generic-reset-system-settings.passwords", cx);
+        window.click("settings-generic-reset-language.mermaid", cx);
         window.render_frame(cx);
         assert!(
             !pages_entity.read(cx).generic_pages().is_dirty(cx),
@@ -677,8 +672,8 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
     });
     assert_eq!(
         settings
-            .get_raw("idea.settings.system-settings.passwords.remember_session")
-            .expect("读取会话期记住密码"),
+            .get_raw("idea.settings.language.mermaid.enabled")
+            .expect("读取启用图表预览"),
         Value::Bool(false)
     );
 
@@ -701,17 +696,17 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
     let persisted_text = pages2.read_with(cx2, |pages, cx| {
         let input = pages
             .generic_pages()
-            .input_for("system-settings.passwords", "lock_minutes")
+            .input_for("language.mermaid", "max_width")
             .expect("新窗口输入框");
         input.read(cx).value().to_string()
     });
-    assert_eq!(persisted_text, "45", "重新打开设置窗应读回已持久化值");
+    assert_eq!(persisted_text, "1200", "重新打开设置窗应读回已持久化值");
     let persisted_choice = pages2.read_with(cx2, |pages, _| {
         pages
             .generic_pages()
-            .choice_value("system-settings.passwords", "storage")
+            .choice_value("language.mermaid", "theme")
             .map(str::to_string)
     });
-    assert_eq!(persisted_choice.as_deref(), Some("IDE 加密存储"));
+    assert_eq!(persisted_choice.as_deref(), Some("暗色"));
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
