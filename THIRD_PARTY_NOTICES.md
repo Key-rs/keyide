@@ -423,3 +423,11 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   `messages/UIBundle`、`messages/InspectionsBundle`、`messages/ApplicationBundle`、
   `messages/SmRunnerBundle`、`messages/CopyrightBundle`；警告三角/下拉/微调三角/复选等控件为
   独立绘制的 gpui-kit 组合，未复制 JVM 图标资产。
+
+
+- `vcs.file-status-colors` 的页面行为、布局、文案与颜色面板语义参考 IntelliJ Community（Apache-2.0）
+  `FileStatusColorsConfigurable.kt`、`FileStatusColorsTableModel.java`、`FileStatusColorsTable.java`、
+  `FileStatusColorDescriptor.java`、`FileStatusFactory.java`、`FileStatusImpl.java`、`ColorPanel.java`；
+  中文文案取自本机 IDEA 2026.3 中文语言包 `messages/ApplicationBundle`/`messages/LangBundle`/
+  `messages/PlatformEditorBundle`/`messages/UIBundle`/`messages/VcsBundle`；控件与颜色弹层为独立绘制的
+  gpui-kit 组合，未复制 JVM 图标资产。
