@@ -914,3 +914,41 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - **减量对比**：相近复杂度旧页 `tools.actions-on-save` 实现 1684 行 + 测试 1231 行 = 2915 行，且需手改 `mod.rs` 约 15 处；新框架示范页 `reader_mode_page.rs` 224 行 + `reader_mode_tests.rs` 412 行 = 636 行（**减少 78.2%**），`mod.rs` 仅初始化注册 1 处 + descriptor factory key，其余由 widgets/form/raw_keys/registry/support 共享层承担。
 - 运行时未接线：keyide 无 reader mode 匹配/编辑器应用、文档渲染/字体连字/行高/视觉格式层/code vision 运行时；全局文档渲染/连字禁用与跳转分支在无真实全局服务时不显示（不伪造链接）；Apply 仅持久化与 UI 刷新。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1209 passed / 5 ignored / 0 failed**（根 430、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 81、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。代码提交 `5f6f4d8`。
+
+
+## 46. VCS 设置区：`vcs`（Version Control hub 总览）
+
+- 参考：本机 IDEA Community 2026-12-21 只读补采 `.scratch/idea-ref/settings/vcs.png`（884×692，真实 Version Control 根页，说明 + 11 条链接；旧错页备份于 `.scratch/idea-ref/settings/_vcs_old/`）；旧图库无 hub 参考，现以补采图为准。
+- 实现：保留 `vcs` 为 `group_page`（说明 + 子页链接），共享 `GroupOverview` 按 IDEA `ConfigurableEditor` default content 实测修正：说明行高 16px、说明到链接间距 12px、链接列缩进 24px、链接行高 16px + 5px 间距（pitch 21px）；说明与链接保持 `s.text`/`s.link` 令牌。
+- 目录：VCS 子页按 IDEA `VcsManagerConfigurable.buildConfigurables()` 顺序固定权重：`vcs.changelist`(100)、`vcs.commit`(90)、`vcs.confirmation`(80)、`vcs.mapping`(70)、`vcs.file-status-colors`(60)、`vcs.issue-navigation`(50)、`vcs.log`(40)、`vcs.shelf`(30)，插件 Git/GitHub/GitLab 在末尾；`vcs.ignored-files` 在 IDEA 受 Registry `vcs.ignorefile.generation` 默认 false 控制，keyide 暂不挂入默认树（保留描述符，不渲染通用假页）。`vcs.log` provider 修正为 `com.intellij.vcs.log.ui.VcsLogConfigurableProvider`，各子页补 source/key/bundle 元数据。
+- 实拍/差异：`.scratch/ui-parity-rework/settings/vcs/{after,compare}.png`、`diff.json`：content **8015/339160 = 2.36%**（mean delta 2.12；sidebar 17.21%、header 6.37%、footer 2.63%；差异来自中文界面与搜索过滤后的侧栏）。测试：`src/tests/settings/vcs_hub_tests.rs`（页面原点/说明盒/11 条链接顺序与 21px pitch/无 ignored-files/无状态/hub 导航跳转）；既有 `set5_tests` 链接导航与 catalog 金标准同步更新。
+
+## 47. 设置页逐页像素对齐 #35：`vcs.changelist`（更改列表）
+
+### 47.1 参考与实现
+- 参考：`.scratch/idea-ref/settings/vcs.changelist.png`（2026-12-21 补采真实 `Version Control › Changelists`，884×692）；机制/文案/行为参考 IDEA Community (Apache-2.0) `ChangelistConflictConfigurable.kt`、`VcsApplicationSettings.java`、`VcsConfiguration.java`、`ChangelistConflictTracker.java`（见 `.scratch/specs/vcs-changelist.md`）。
+- 实现：`crates/keyide-product-idea/src/settings_pages/vcs_changelist_page.rs`（`SettingsPageModule` 注册表 + 公共 `widgets`/`raw_keys`），根 `settings-vcs-changelist-page` 596×540；真实控件：顶部两项复选框、停用更改列表组（标题/分隔线、2 复选框、枚举下拉）、冲突组（标题/分隔线、复选框、忽略冲突列表、空态「没有忽略的文件」上 1/3、Clear 按钮）。
+- 启用态按真实数据源计算：`project_has_active_vcs` 通过 `keyide_platform::vcs::providers()` + `can_handle(project.root())`；活动 Git 工程且已保存 `enable_partial_changelists=true` 时 `can_track=false`（复现参考图 Conflicts 组禁用），Apply 后用新基线重算；草稿改动不提前改变启用态。
+
+### 47.2 持久化/行为/测试
+- 持久化（raw key + schema 校验，前缀 `idea.settings.vcs.changelist`）：Application：`create_changelists_automatically`(false)、`enable_partial_changelists`(true)；Project：`remove_empty_inactive_changelists`(枚举 SHOW_CONFIRMATION/DO_NOTHING_SILENTLY/DO_ACTION_SILENTLY 默认 SHOW_CONFIRMATION)、`highlight_non_active_changelist`(false)、`show_dialog`(false)、`highlight_conflicts`(true)、`ignored_conflicts`(字符串数组默认 [])。Apply 稀疏写变化键（作用域严格分离），Clear 只改草稿并写 `[]`，discard/重开读回；旧 generic 幻影键不读不迁移。
+- 测试：`vcs_changelist_defaults_modes_and_enabled_linkage`（默认值/禁用联动/下拉三项顺序与选择/Apply 后 can_track 重算/作用域持久化/重开读回/discard）、`vcs_changelist_ignored_conflicts_clear_and_schema_validation`（预置列表/Clear 草稿不写盘/discard/Apply 写 []/schema 拒绝非法类型）、`vcs_changelist_page_matches_measured_layout_geometry`（页面 + 控件/分隔线/下拉/列表/空态/Clear 共 12 项几何断言 + 下拉遮罩）。
+- 实拍/差异：`.scratch/ui-parity-rework/settings/vcs.changelist/{after,compare}.png`、`diff.json`：content **17755/339160 = 5.23%**（mean delta 3.70；sidebar 15.58%、header 9.85%、footer 2.63%；差异主要为中文 vs 英文文案与下拉箭头自绘 AA）。运行时未接线：无冲突跟踪器/文件状态高亮/通知联动/partial-changelist 运行时/自动清理空列表；页面仅真实控件与持久化。
+
+## 48. 设置页逐页像素对齐 #36：`vcs.issue-navigation`（问题导航）
+
+### 48.1 参考与实现
+- 参考：`.scratch/idea-ref/settings/vcs.issue-navigation.png`（884×692，真实页，589 宽归一化到 keyide 596 宽页面原点 (272,85)）；机制/文案/行为参考 IDEA Community (Apache-2.0) `IssueNavigationConfigurable.kt`、`IssueNavigationConfiguration.java`、`IssueLinkConfigurationDialog.kt`（见 `.scratch/specs/vcs-issue-navigation.md`）。
+- 实现：`crates/keyide-product-idea/src/settings_pages/vcs_issue_navigation_page.rs`（`SettingsPageModule` + `widgets`/`raw_keys`），根 `settings-vcs-issue-navigation-page` 596×540；说明行、596×494 盒、工具栏 Add(弹出菜单)/Edit/Remove、表头两列与 298px 分隔线、空态「未配置模式」、数据行 24px、新增/编辑链接弹层（默认正则/替换/示例、实时真实 regex 校验与 `$0/$n` 替换、错误行、禁用确定）、YouTrack/JIRA URL 弹层、删除确认弹层、遮罩关闭。
+- 正则能力：经平台中性封装 `keyide_platform::regex_support`（`Regex`/`Captures`，`regex` 依赖下沉平台，产品包仍只依赖 platform+ui，边界测试通过）；Java 正则与 Rust regex 语法差异、空问题 ID quirk（保持 OK 可用且不改示例）在文件头登记。
+
+### 48.2 持久化/行为/测试
+- 持久化：Project 单 raw key `idea.settings.vcs.issue-navigation.links`（JSON 数组 `{issue_regexp, link_regexp}`，默认 []，顺序敏感；schema 只校验结构/字段字符串，不在加载/Apply 时编译正则；Apply 仅变化时写；schema 非法类型拒绝）。
+- 行为：Add 菜单三项顺序 YouTrack/JIRA/添加链接；YouTrack/JIRA URL 确认时补尾 `/`、缺 `://` 加 `https://`，追加 `[A-Z]+\-\d+` + `issue/$0`/`browse/$0`；添加链接不补 https，编辑时 link 缺 scheme 补 `https://`；删除确认按 `min(old_idx, len-1)` 调整选中；示例实时计算首匹配；非法正则/非法捕获组显示「无效的正则表达式: ...」并禁用确定；Apply 清选中/关弹层；discard/重开读回。
+- 测试：`vcs_issue_navigation_page_add_edit_remove_apply_persist_and_schema`（空态/菜单/默认示例/添加编辑/非法正则与捕获组/YouTrack+JIRA/删除取消与确认/Apply 持久化/重开/discard/schema）、`vcs_issue_navigation_page_matches_measured_layout_geometry`（页面/说明/盒/工具栏 3 按钮/表头/列分隔/表体/空态/弹层与数据行几何断言）。
+- 实拍/差异：`.scratch/ui-parity-rework/settings/vcs.issue-navigation/{after,compare}.png`、`diff.json`：content **9891/339160 = 2.92%**（mean delta 2.14；sidebar 15.18%、header 10.94%、footer 2.63%）。运行时未接线：无提交消息/日志/URL 问题链接渲染与跳转管线；弹层为应用内嵌入近似（无原生模态焦点/Esc）。
+
+## 49. VCS 平台层补充与门禁
+
+- `keyide-platform::vcs`：新增中性 `VcsSettingsSupport`（`display_name` + `standard_options`）与 `VcsProvider::settings_support()` 默认方法，`GitVcs` 声明 `Git` + `["Update"]`（供 Confirmation 等后续 VCS 页真实渲染标准选项）。
+- 代码提交：`4ebc193 feat(vcs): VCS hub 与 changelist / issue-navigation 逐页像素对齐`；门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1215 passed / 5 ignored / 0 failed**（根 436、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 81、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。

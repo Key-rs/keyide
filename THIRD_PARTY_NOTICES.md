@@ -372,3 +372,15 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
 - 新页面公共框架 `widgets.rs`/`raw_keys.rs`/`form.rs`/`registry.rs`/测试底座 `support.rs` 为通用 UI/表单/
   持久化/测试基础设施；组件几何/配色规则参考 IDEA 设置页 Islands Dark 实测与公开主题令牌，SVG 图标均为
   独立绘制的矢量图形（不含从 JAR 复制的图标/字节码资产）。
+
+
+## VCS 设置区（2026-12-22 开始推进）
+
+- VCS hub 总览 / `vcs.changelist` / `vcs.issue-navigation` 的页面行为、布局、文案与校验规则参考
+  IntelliJ Community（Apache-2.0）`VcsManagerConfigurable.java`、`ChangelistConflictConfigurable.kt`、
+  `VcsApplicationSettings.java`、`VcsConfiguration.java`、`ChangelistConflictTracker.java`、
+  `IssueNavigationConfigurable.kt`、`IssueNavigationConfiguration.java`、
+  `IssueLinkConfigurationDialog.kt`、`ConfigurableEditor.java`、`ConfigurablesListPanel.kt`；
+  中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsBundle`/`messages/UIBundle`；
+  页面图标（+ / 铅笔 / 减号）与控件为独立绘制的 gpui-kit 组合，未复制 JVM 图标资产；
+  `regex` 依赖经 `keyide-platform::regex_support` 中性封装使用（Apache-2.0/MIT 开源 crate）。
