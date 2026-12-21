@@ -3,10 +3,10 @@
 > **唯一有效规划入口**。本文件取代并已清理此前的 P1–P8、INF、UIF、UI 地基/硬化、UI 像素返工、设置逐页总账等全部旧版计划文档；旧文档从 `docs/` 删除（历史保留在 git 提交历史中），禁止再新建并行版本计划或把旧账数字/结论当作当前事实。
 > 执行模式：按本文件切片顺序持续执行；每个切片完成「实现 → 真实验证（源码依据/实机截图/像素差异/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交」后才进入下一片；只有全部完成、真正阻塞（写入本文件并继续其他可做项）或上下文上限才结束回合。
 
-**当前检查点（2026-12-21，SET-7 进行中：#4 `required-plugins` 完成，下一真实页 `trusted-locations`）**
+**当前检查点（2026-12-21，SET-7 进行中：#5 `trusted-locations` 完成，下一真实页 `path-variables`）**
 
-- 基线提交：`20b68ba feat(settings): SET-7 #4 required-plugins 必需插件页逐页像素对齐`。
-- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **16 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`、`notifications`（SET-7 #1）、`data-editors`（SET-7 #2）、`quick-lists`（SET-7 #3）、`required-plugins`（SET-7 #4）；**SET-0..SET-6** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 `e505a34`、SET-6 `96c44f4`）。
+- 基线提交：`599ff5d feat(settings): SET-7 #5 trusted-locations 受信任的位置页逐页像素对齐`。
+- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **17 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`、`notifications`（SET-7 #1）、`data-editors`（SET-7 #2）、`quick-lists`（SET-7 #3）、`required-plugins`（SET-7 #4）、`trusted-locations`（SET-7 #5）；**SET-0..SET-6** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 `e505a34`、SET-6 `96c44f4`）。
 - 设置目录核对结论（本机 IDEA Community OSS 全量 jar 重扫，146 条 page-like 行）：`applicationConfigurable` 56、`projectConfigurable` 43 distinct、`groupConfigurable` 10、嵌套 `<configurable>` 13、`editorOptionsProvider` 7、`editorSmartKeysConfigurable` 6、`codeCompletionConfigurable` 4（非树面板）、`editorCompletionConfigurable` 2、其他非树面板 4；真实 Community 根顺序权重：外观与行为 70 → 按键映射 65 → 编辑器 60 → 插件 55 → 版本控制 45 → 构建/执行/部署 30 → 语言和框架 20 → AI 15 → 工具 10 → Backup and Sync 5 → 高级设置 0 → 其他设置 -10。
 - SET-1 交付（提交 `16fb7f1`）：
   - 平台 `keyide_platform::ui::settings`：`ConfigurablePageKind::{Group, Schema, Custom { factory_key }}`、`slot`/`children_provider`/`children_ep_name`、`SettingsOwner::{Ide, Plugin}`、`SettingsPlacement::{Root, Group, Page, Slot}`、`SettingsProviders`、`SettingsDiagnostic*`、不可变 `SettingsSnapshot`、可观察 `SettingsDirectory` 与统一装配算法；旧 `SETTINGS_PAGE_EP` 经 `project_legacy_page` 投影到统一 `ConfigurableEP`。
@@ -33,12 +33,13 @@
   - 目录刷新保持选择/展开/搜索/历史：选中页消失时优先回退父页，否则旧树最近可见相邻页→默认页→首个可见页；历史前进/后退跳过已撤回页；脏页离开确认跨无关刷新保持，页面撤回时清理确认与草稿；页面工厂缺失仍为程序错误。
   - `SchemaFormRegistry` 支持动态同步：撤回页移除、新页创建、字段变化页面重建并保留同 id 字段草稿（输入文本/布尔/选项值）；产品 `IdeaSettingsPages` 同步通用叶页与旧插件页草稿，后加载/卸载插件页不触发 panic。
   - 测试 +7：根 SET-6 集成测试 4 条（插件树刷新/导航状态/回退、脏页确认、SchemaForm 字段增删与草稿、后加载通用插件页）；真实进程 v2 夹具测试 1 条（激活/崩溃/重启/停止/禁用/启用时设置页实时装配与磁盘值保留）；平台修订号测试 +1、UI 回退测试 +1。门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1141 passed / 5 ignored / 0 failed**（根 372、platform 441+5 ignored、product-idea 72、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
-- SET-7 进度（进行中，#1–#4 已完成）：
+- SET-7 进度（进行中，#1–#5 已完成）：
   - #1 `notifications`（提交 `c919783`）：源码真值专用页（2 全局复选、位置下拉 4 项+图标、真实通知分组列表+弹出类型/工具窗/播放声音联动、不再询问列表、声音预览）；持久化 `idea.settings.notifications.*` 并同步分组显示类型到通知服务；测试 +3；实拍 diff content 4.95%（16786/339160），几何断言 15 处 0 偏移；详见测量表 §27。门禁全绿，`cargo test --workspace -j 2` **1144 passed / 5 ignored / 0 failed**。
   - #2 `data-editors`（提交 `d224f00`）：源码真值专用页（使用自定义字体复选联动字体族/字号/行高禁用与脏态、交替行颜色切换条纹并隐藏水平线、布尔值 Text/Checkboxes 下拉、20 行真实 CSV 示例预览表实时反映字体/字号/行高/条纹/布尔模式；独立 692px 内容宽触发真实横向滚动条；菜单根部覆盖层绘制）；持久化 `idea.settings.data-editors.*` 6 键（Application 作用域），字号 4–40/行高 0.6–3.0 非法回退与夹取，取消自定义字体恢复全局默认且不写字体覆盖；删除旧 3 选项通用规格，plugin_pages 改 `factory("data-editors")` 保留 owner/顺序与 `messages.IdeBundle`；测试 +3；实拍 diff content 22.03% → 7.61%（25794/339160），页面绝对原点 (272,85) 与 11 处控件/预览坐标 0 偏移；详见测量表 §28。门禁全绿，`cargo test --workspace -j 2` **1147 passed / 5 ignored / 0 failed**。
   - #3 `quick-lists`（提交 `93577e4`）：源码真值 Master-Details 专用页（177×540 左侧列表面板 + 24px 工具栏 +/−、空态「没有快速列表」上 1/3 位置、右侧空态说明卡片；选中条目显示「显示名称:/描述:」输入框 + 412×454 动作盒与添加/添加分隔符/移除/上移/下移工具栏；添加操作弹层基于真实 `ActionRegistry` 分组/动作实现搜索/展开折叠/多选，追加去重、分隔符可重复；名称实时回显左侧列表；Apply 按 IDEA `ensureNonEmptyNames` 语义 trim、报「快速列表应具有非空名称」、静默丢弃空条目）；持久化 `idea.settings.quick-lists.lists`（Application 作用域，JSON 数组 `{name,description,actions}`）；删除旧 3 个臆造通用选项，descriptors 改 `factory("quick-lists")`；测试 +3；实拍 diff content 8.54% → 2.38%（8063/339160），页面/面板/表单/动作盒/弹层共 27 项几何断言 0 偏移，残差仅中英文文案字形/行数；详见测量表 §29。门禁全绿，`cargo test --workspace -j 2` **1150 passed / 5 ignored / 0 failed**。
   - #4 `required-plugins`（提交 `20b68ba`）：源码真值 Master-Details 专用页（两行说明 + 596×497 列表盒 + 24px 工具栏 +/移除/编辑铅笔 + 空态「没有要显示的内容」上 1/3 位置 + 高 24 列表行：通用插件 Logo、粗体真实插件名、四种版本约束后缀；「必需插件」嵌入弹层：真实插件目录（内置 `plugin_catalog` + 运行时 `extension_hosts` 描述符，按名称忽略大小写排序、去重、编辑补入未知 id）、插件下拉、最低/最高版本 `<any>`、trim/空转 null、同 plugin_id 替换追加并选中、双击/编辑预填、移除、遮罩关闭）；持久化 `idea.settings.required-plugins.dependencies` 于 **Project 作用域**（JSON 数组，按 plugin_id/min/max 排序），schema 校验；删除旧 3 个臆造通用选项，descriptors 改 `factory("required-plugins")` 并修正 provider；测试 +3；实拍 diff content 6.10% → 1.89%（6418/339160），结构/控件 0 偏移，残差仅中英文文案字形；详见测量表 §30。门禁全绿，`cargo test --workspace -j 2` **1153 passed / 5 ignored / 0 failed**。
-  - 下一真实页：**`trusted-locations`**（随后 `path-variables`、`presentation-assistant` 等；按 Community 外观组顺序逐页继续，每次一页、代码/文档分开提交）。
+  - #5 `trusted-locations`（提交 `599ff5d`）：源码真值专用页（单行说明「位于这些本地目录下的项目和文件将被视为受信任」+ 596×511 列表盒 + 24px 四按钮工具栏 +/−/↑/↓ + 空态「没有要显示的内容」上 1/3 + 高 24 列表行选中 #2A4371；「新建受信任的位置」嵌入弹层：路径输入、`~` 展开主目录、按源码「有选中插到选中索引前，否则 max(len-1,0)」落位、选中右移；− 删除、↑↓ 交换移动；双存储模拟 `TrustedPathsSettings`/`TrustedPaths`：`trusted_paths` 有序列表 + `explicit_trusted_paths` 排序去重，合并展示并按 `applyMergedTrustedPaths` 归位写回）；删除旧 3 个臆造通用选项，descriptors 改 `factory("trusted-locations")`；测试 +3；实拍 diff content 6.02% → 1.36%（4627/339160），结构/控件 0 偏移，残差仅中英文文案与 ↑↓ 1px/AA；详见测量表 §31。门禁全绿，`cargo test --workspace -j 2` **1156 passed / 5 ignored / 0 failed**。
+  - 下一真实页：**`path-variables`**（随后 `presentation-assistant` 等；按 Community 外观组顺序逐页继续，每次一页、代码/文档分开提交）。
 
 ---
 
@@ -200,10 +201,10 @@
 - Extension Host v2 动态设置/撤回/崩溃/重启/禁用/启用实时反映在设置树与 SchemaForm（静态+动态设置重组装、磁盘值保留）；真实进程集成测试覆盖全生命周期。
 - 产出：根集成测试 +4、真实进程测试 +1、平台测试 +1、UI 测试 +1；全量门禁绿（1141 passed / 5 ignored）。无 UI 几何/像素差异变化。
 
-### SET-7 设置页逐页像素对齐 + 非设置 UI 收尾（进行中；#1 `notifications` `c919783`、#2 `data-editors` `d224f00`、#3 `quick-lists` `93577e4`、#4 `required-plugins` `20b68ba` 已完成）
+### SET-7 设置页逐页像素对齐 + 非设置 UI 收尾（进行中；#1 `notifications` `c919783`、#2 `data-editors` `d224f00`、#3 `quick-lists` `93577e4`、#4 `required-plugins` `20b68ba`、#5 `trusted-locations` `599ff5d` 已完成）
 1. 设置页逐页完成（严格按 Community 树顺序，每次只做一页并落证据）：
-   - 已完成 12 页保留/复验（按新目录结构回归） + 已完成真实页 `notifications`（`c919783`，见测量表 §27）、`data-editors`（`d224f00`，见测量表 §28）、`quick-lists`（`93577e4`，见测量表 §29）、`required-plugins`（`20b68ba`，见测量表 §30）；
-   - 下一真实待做页：`trusted-locations`（随后 `path-variables`、`presentation-assistant` 等，按 Community 外观组顺序逐页）；
+   - 已完成 12 页保留/复验（按新目录结构回归） + 已完成真实页 `notifications`（`c919783`，见测量表 §27）、`data-editors`（`d224f00`，见测量表 §28）、`quick-lists`（`93577e4`，见测量表 §29）、`required-plugins`（`20b68ba`，见测量表 §30）、`trusted-locations`（`599ff5d`，见测量表 §31）；
+   - 下一真实待做页：`path-variables`（随后 `presentation-assistant` 等，按 Community 外观组顺序逐页）；
    - 依次完成剩余真实页（含补回的真实页/子页；插件页同步验证禁用/启用）；每页流程：IDEA 源码/规格 → 真实控件/状态/持久化 → IDEA 参考截图 + keyide 实拍 → diff/测量表 → 修差异复测 → 页面行为/几何/校验测试 → 更新测量表与本计划进度 → 代码/文档分开提交；
    - 不再做：Java 生态 15 页、25 幻影页、7 keyide 自有页（除按 IDEA 功能界面迁移外）。
 2. 非设置 UI 收尾（原返工账保留的未完成项）：
@@ -226,12 +227,12 @@
   - `cargo check --workspace --all-targets`
   - `cargo test --workspace -j 2`
   - 可见占位扫描（`tools/ui_regression.py`/占位扫描口径）用户可见命中 = 0；像素差异由 `tools/ui_regression.py` + `settings_page_diff.py` 等工具记录。
-- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 1153 passed / 5 ignored（SET-7 #4 后）；SET-7 后续每页逐步增加。
+- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 1156 passed / 5 ignored（SET-7 #5 后）；SET-7 后续每页逐步增加。
 - 提交：每个切片代码/测试与文档分开提交；提交信息中文/英文均可但需说明切片 ID、范围与验证结果；提交前更新本文件检查点与进度、测量表（涉及像素时）、`THIRD_PARTY_NOTICES.md`（如新增参考素材）。
 - 文档：只维护本 `PLAN.md` + 测量证据表 `docs/2026-12-21-ui-pixel-parity-measurements.md`（+ 必要的独立 ledger 如后续由 SET-2 生成，须在本文件登记）；不再创建旧式多版本计划。
 
 ## 8. 当前检查点 / 下一入口
 
-- 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）；SET-6 动态生命周期与 Extension Host 树刷新（`96c44f4`）；SET-7 #1 `notifications` 通知页（`c919783`）；SET-7 #2 `data-editors` 数据编辑器和查看器页（`d224f00`）；SET-7 #3 `quick-lists` 快速列表页（`93577e4`）；SET-7 #4 `required-plugins` 必需插件页（`20b68ba`）。
-- 下一入口：**SET-7 设置页逐页像素对齐** 下一真实页 `trusted-locations`（随后按 Community 外观组顺序，并行非设置 UI 收尾项）。
+- 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）；SET-6 动态生命周期与 Extension Host 树刷新（`96c44f4`）；SET-7 #1 `notifications` 通知页（`c919783`）；SET-7 #2 `data-editors` 数据编辑器和查看器页（`d224f00`）；SET-7 #3 `quick-lists` 快速列表页（`93577e4`）；SET-7 #4 `required-plugins` 必需插件页（`20b68ba`）；SET-7 #5 `trusted-locations` 受信任的位置页（`599ff5d`）。
+- 下一入口：**SET-7 设置页逐页像素对齐** 下一真实页 `path-variables`（随后按 Community 外观组顺序，并行非设置 UI 收尾项）。
 - 当前工作区：见 `git status`；旧计划已删除，只保留测量表证据；禁止恢复旧计划或旧 124/213 目录测试。

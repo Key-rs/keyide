@@ -1,6 +1,6 @@
 # IDEA 像素级 UI 返工测量表（2026-12-21）
 
-> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 16 个设置页（含 SET-7 `notifications`、`data-editors`、`quick-lists`、`required-plugins`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
+> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 17 个设置页（含 SET-7 `notifications`、`data-editors`、`quick-lists`、`required-plugins`、`trusted-locations`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
 
 ## 1. 采集环境与参考源
 
@@ -371,7 +371,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `data-editors` | 22.03% → 7.61% | 完成（`d224f00`） | 见 §28；专用页/实时预览表/横向滚动，控件与网格几何 0 偏移，残差为密集文字子像素栅格与中英文文案 |
 | `quick-lists` | 8.54% → 2.38% | 完成（`93577e4`） | 见 §29；Master-Details 空态/条目态/动作选择弹层，面板与表单 0 偏移，残差全为中英文文案字形/行数 |
 | `required-plugins` | 6.10% → 1.89% | 完成（`20b68ba`） | 见 §30；说明文字 + 596×497 列表盒/工具栏/空态 + 项目级依赖编辑弹层，结构 0 偏移，残差仅中英文文案字形 |
-| `trusted-locations` | 6.02% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `trusted-locations` | 6.02% → 1.36% | 完成（`599ff5d`） | 见 §31；说明文字 + 596×511 列表盒/四按钮工具栏/空态 + 双存储列表编辑，结构 0 偏移，残差仅中英文文案与 ↑↓ 图标 1px |
 | `path-variables` | 6.28% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `presentation-assistant` | 8.25% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 
@@ -619,3 +619,32 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：页面说明沿用 IDEA 原文「将通知您」，但 keyide 尚未实现项目打开时 `CheckRequiredPluginsWorker` 的缺失/禁用/版本冲突检查与通知（也未实现自动启用/市场安装动作）；每插件真实 Logo 无描述符图标字段，统一使用独立绘制的通用插件 Logo；移除为单选删除（IDEA JList 多选可批量移除，简化）；嵌入弹层为应用内视觉近似（未实现 Esc/Enter 快捷键、原生模态焦点陷阱、帮助按钮与组合框打字速搜）；Apply 后不会立即执行依赖检查。
 - 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 required-plugins 旧 3 个臆造通用选项（`auto_install`/`required_ids`/`check_compatibility`）；`descriptors.rs` 由 `generic` 改为 `factory(..., "required-plugins")`，provider 修正为 `com.intellij.externalDependencies.impl.ExternalDependenciesConfigurableProvider`，保留 owner/group/scope/source/bundle。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1153 passed / 5 ignored / 0 failed**（根 384、language-pack 21、platform 441+5 ignored、真实进程 3、cmake 7、product-idea 72、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 31. 设置页逐页像素对齐 #19：`trusted-locations` 受信任的位置（2026-12-21，提交 `599ff5d`）
+
+### 31.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/trusted-locations.png`（884×692，Islands Dark，English UI；侧栏分隔线 x255，内容页 x272..867）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/trusted-locations/{after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-trusted-cfg` + 临时工程，884×692，zh-CN；旧通用页 6.02% 基线）。
+- 实时 IDEA 对照：本机 IDEA Community Settings → `Trusted Locations` 空态与 `+` 打开的 `New Trusted Location` 原生对话框（客户区 360×132：标题、宽路径输入框 + 右侧文件夹浏览图标、OK/Cancel）；核对后 Cancel 关闭未写入 IDEA 配置。
+- 源码真值：`_ref/intellij-community` 的 `TrustedHostsConfigurable.kt`、`TrustedPathsSettings.kt`、`TrustedPaths.kt`；中文文案取自本机 `localization-zh.jar` 的 `IdeBundle`（`configurable.trusted.hosts.display.name`=受信任的位置、`trusted.folders.settings.label`、`trusted.hosts.settings.new.trusted.folder.dialog.title`、`trusted.hosts.settings.new.trusted.folder.file.chooser.title`）、`UIBundle`/`LangBundle`（`message.nothingToShow` / `status.text.nothing.to.show`=没有要显示的内容）；`+`/`−`/↑/↓ 图标为按测量独立绘制的矢量图形，未复制 JAR 图标资产。
+
+### 31.2 逐项坐标（IDEA 参考 vs keyide `599ff5d` 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide `599ff5d` 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面/说明文字 | 页面 (272,85) 596×540；单行说明 x272 起墨迹 y88..100（13px #D1D3D9） | 页原点 (272,85)、尺寸 596×540，`page_content_width("trusted-locations")=None`；标题容器相对 `(0,1,596,17)`，中文实拍墨迹 x272 y88..99 | 行位/x 起点 0；中文文案较短 |
+| 列表盒/工具栏 | 1px #26282C 边框 (272,114)..(867,624) 596×511；工具栏客户区 24px + 底线 y139 | 相对页 `(0,29,596,511)`；工具栏相对 `(1,30,594,25)`，边框与分隔线实拍 y114/139/624、x272/867 完全一致 | 0 |
+| `+` / `−` | `+` 墨迹 (279..291,120..132) 13×13 #C3C5CB；`−` (305..317,126) 13×1 #5A5A5A | 按钮相对 `(2,30,24,24)`/`(28,30,24,24)`；实拍 `+`/`−` 墨迹与参考逐像素一致（25/13 px） | 0 |
+| `↑` / `↓` | ↑ 墨迹 (332..343,121..132) 12×12、↓ (358..369,121..132)，禁用 #5A5A5A | 按钮相对 `(54,30,24,24)`/`(80,30,24,24)`；实拍墨迹 x332..343/x358..369、y120..132（比参考高 1px，共 49 vs 44 像素） | x/宽 0；y 1px + AA |
+| 空态文本 | `Nothing to show` 13px #73767C，水平居中 x 中心 569.5，墨迹 y299..311（列表区 y140..623 高 484 的上 1/3 槽） | 「没有要显示的内容」13px #73767C；容器相对 y212（页 rel，高 16）水平居中；实拍墨迹 x518..621（中心 569.5）y299..310 | 位置 0；中文字形宽/高差 |
+| 列表行（编辑态） | `TrustedHostsConfigurable` JBList：行高 24、无图标、整行选中 #2A4371；文本 x 左内距 8 | 行相对页 `(1,59,594,24)`（绝对 y144..167），pl8 文本 13px s.text，选中 bg s.row_selected_bg #2A4371 | 按源码/主题规格 |
+| 「新建受信任的位置」对话框 | 原生窗口 360×132：标题、路径输入框（带文件夹浏览图标）、OK/Cancel（参考图无对话框） | 应用内嵌入弹层相对页 `(108,132,380,136)`：标题「新建受信任的位置」、路径输入相对 `(121,169,354,28)`、取消/确定；点遮罩关闭；`~` 展开为主目录（HOME/USERPROFILE） | 弹层无官方参考图；文件夹浏览按钮未接线 |
+| 颜色令牌 | 页面底 #191A1C；边框/分隔 #26282C；主文字 #D1D3D9；空态 #73767C；启用图标 #C3C5CB；禁用图标 #5A5A5A；选中行 #2A4371；输入框边 #40434A | 全部复用主题令牌并实拍逐值一致（禁用图标常量 #5A5A5A） | 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | 重做前 6.02% → 重做后 **4627/339160 = 1.36%**（mean delta 1.224；sidebar 18.26%、header 12.02%、footer 2.63%）。分段：说明文字 3548px（中文 vs 英文）；工具栏 170px（↑↓ 1px/AA）；列表区 909px（空态中文 vs 英文墨迹）；边框、面板、空态槽、控件坐标与颜色 0 差 | 记录 |
+
+### 31.3 选项/行为/测试
+- 真实持久化（Application 作用域，双存储模拟源码 `TrustedPathsSettings` + `TrustedPaths`）：`idea.settings.trusted-locations.trusted_paths`（用户管理路径列表，保持顺序）与 `idea.settings.trusted-locations.explicit_trusted_paths`（明确信任路径，排序去重）；schema 校验两者均为字符串数组；不校验路径存在性/格式/重复（与源码一致）。展示合并列表 = trusted_paths 顺序 + explicit 中不在前者（按源码 `getMergedTrustedPaths`）。Apply 按源码 `applyMergedTrustedPaths`：既有条目留在原存储、新条目写入 trusted_paths、被移除的 explicit 从 explicit 存储删除；写入后按合并结果重建草稿并清选中。与 IDEA 的 `trusted-paths.xml` 文件不互通（内部设置键）。
+- 行为：空态工具栏仅 `+` 可用；`+` 打开「新建受信任的位置」路径输入对话框，确认后将 `~` 展开为主目录并按源码插入规则落位（有选中行插到该索引前，否则插到 `max(len-1,0)`，原选中项右移）；`−` 删除选中行；`↑`/`↓` 移动选中行（首/尾禁用对应方向）；点击行单选；modal 取消/点遮罩不改列表；dirty 按顺序比较合并列表；Apply 持久化并清脏清选中；放弃恢复两存储合并值；重开读回；额外测试预置 explicit 存储验证新路径归 trusted_paths、explicit 保留/移除只更新 explicit 层。
+- 测试：`trusted_locations_page_add_move_remove_apply_persist_and_reset`（空态/禁用按钮/取消/新增插入位置规则与 `~` 展开/选中插入右移/上移下移/移除/Apply 持久化两键/放弃恢复/重开读回）、`trusted_locations_explicit_store_routing_merge_and_schema`（预置 explicit 合并/新增归 trusted/移除 explicit 清空/非法 schema 拒绝/点击遮罩关闭）、`trusted_locations_page_matches_measured_layout_geometry`（页面原点尺寸、标题/列表盒/工具栏/4 按钮/空态槽、对话框与路径输入、首行共 11 项几何断言 0 偏移）。
+- 运行时未接线：keyide 当前没有受信任项目/路径信任判定、终端禁用、`onProjectTrusted/onProjectUntrusted` 事件或系统受信任路径过滤等运行时消费者，本页仅持久化设置列表；`+` 对话框仅文本路径输入，源码 `TextFieldWithBrowseButton` 的原生文件夹选择按钮（选择受信任的位置）因无原生文件选择服务未实现；合作方 `trustedHostsConfigurableProvider` 附加面板与 Gateway 可信主机页未实现；嵌入弹层为应用内视觉近似（无 Esc/Enter 快捷键与原生模态焦点限制）。
+- 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 trusted-locations 旧 3 个臆造通用选项（`trust_on_open`/`trusted_paths`/`disable_terminal_untrusted`）；`descriptors.rs` 由 `generic` 改为 `factory(..., "trusted-locations")`，描述修正为「配置被视为受信任的本地目录。」并补充关键词 目录/路径，保留 owner/group/scope/source/bundle。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1156 passed / 5 ignored / 0 failed**（根 387、language-pack 21、platform 441+5 ignored、真实进程 3、cmake 7、product-idea 72、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
