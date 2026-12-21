@@ -3,10 +3,10 @@
 > **唯一有效规划入口**。本文件取代并已清理此前的 P1–P8、INF、UIF、UI 地基/硬化、UI 像素返工、设置逐页总账等全部旧版计划文档；旧文档从 `docs/` 删除（历史保留在 git 提交历史中），禁止再新建并行版本计划或把旧账数字/结论当作当前事实。
 > 执行模式：按本文件切片顺序持续执行；每个切片完成「实现 → 真实验证（源码依据/实机截图/像素差异/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交」后才进入下一片；只有全部完成、真正阻塞（写入本文件并继续其他可做项）或上下文上限才结束回合。
 
-**当前检查点（2026-12-21，SET-5 完成，SET-6 待开工）**
+**当前检查点（2026-12-21，SET-6 完成，SET-7 待开工）**
 
-- 基线提交：`e505a34 feat(settings): SET-5 扩展子页/复合页接入与 Version Control hub children_provider`。
-- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **12 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`；**SET-0..SET-5** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 扩展子页/复合页接入）。
+- 基线提交：`96c44f4 feat(settings): SET-6 动态生命周期与 Extension Host 树刷新`。
+- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **12 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`；**SET-0..SET-6** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 `e505a34`、SET-6 动态生命周期与 Extension Host 树刷新）。
 - 设置目录核对结论（本机 IDEA Community OSS 全量 jar 重扫，146 条 page-like 行）：`applicationConfigurable` 56、`projectConfigurable` 43 distinct、`groupConfigurable` 10、嵌套 `<configurable>` 13、`editorOptionsProvider` 7、`editorSmartKeysConfigurable` 6、`codeCompletionConfigurable` 4（非树面板）、`editorCompletionConfigurable` 2、其他非树面板 4；真实 Community 根顺序权重：外观与行为 70 → 按键映射 65 → 编辑器 60 → 插件 55 → 版本控制 45 → 构建/执行/部署 30 → 语言和框架 20 → AI 15 → 工具 10 → Backup and Sync 5 → 高级设置 0 → 其他设置 -10。
 - SET-1 交付（提交 `16fb7f1`）：
   - 平台 `keyide_platform::ui::settings`：`ConfigurablePageKind::{Group, Schema, Custom { factory_key }}`、`slot`/`children_provider`/`children_ep_name`、`SettingsOwner::{Ide, Plugin}`、`SettingsPlacement::{Root, Group, Page, Slot}`、`SettingsProviders`、`SettingsDiagnostic*`、不可变 `SettingsSnapshot`、可观察 `SettingsDirectory` 与统一装配算法；旧 `SETTINGS_PAGE_EP` 经 `project_legacy_page` 投影到统一 `ConfigurableEP`。
@@ -28,7 +28,12 @@
 - SET-5 交付（提交 `e505a34`）：
   - VCS hub 的 8 个代码组装子页（Changelists/Commit/Confirmation/Directory Mappings/File Status Colors/Ignored Files/Issue Navigation/Shelf）移入 `settings_builtin/vcs_children.rs`，由 `children_provider=vcs.hub.children` 动态挂载并继承 hub owner（权重 0 顺序与之前一致）；其余真实扩展子页（System Settings 7、Editor General 11 含 editorOptionsProvider 槽、Smart Keys 4 语言子页、Code Completion Popup/Inline、Natural Languages 2、Schemas and DTDs 4、Font Console Font、Diff&XML/Live Preview/MCP 等）通过 parent_id/slot/group 层级与 GroupOverview 总览链接导航。
   - 平台新增 children_provider 动态撤回/恢复、父页 provider 不可用时子页隐藏与修订号通知测试；product-idea 新增真实父子层级/槽位/顺序/VCS provider 子页金标准测试；根集成测试 +2（嵌套总览链接导航与无扁平化层级、插件子页挂入父页/禁用撤回/恢复）。12 页既有像素/几何/BHV 测试保持全绿，VCS 子页顺序未变无需新增像素记录。门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1134 passed / 5 ignored / 0 failed**（根 367、platform 440+5 ignored、product-idea 72、ui 219）；可见占位扫描 `TOTAL 5`（可见 0）。
-- 下一入口：**SET-6 动态生命周期与 Extension Host 树刷新**（见 §5/§6）。
+- SET-6 交付（提交 `96c44f4`）：
+  - 平台 `ExtensionRegistry` 增加修订号（声明/贡献/撤回递增）并暴露 `Application/Project::extensions_revision`；`SettingsView` 在渲染前按目录脏标记/扩展修订号重建树快照，`plugins.disabled` 设置事件与 Extension Host `publish` 实时触发刷新。
+  - 目录刷新保持选择/展开/搜索/历史：选中页消失时优先回退父页，否则旧树最近可见相邻页→默认页→首个可见页；历史前进/后退跳过已撤回页；脏页离开确认跨无关刷新保持，页面撤回时清理确认与草稿；页面工厂缺失仍为程序错误。
+  - `SchemaFormRegistry` 支持动态同步：撤回页移除、新页创建、字段变化页面重建并保留同 id 字段草稿（输入文本/布尔/选项值）；产品 `IdeaSettingsPages` 同步通用叶页与旧插件页草稿，后加载/卸载插件页不触发 panic。
+  - 测试 +7：根 SET-6 集成测试 4 条（插件树刷新/导航状态/回退、脏页确认、SchemaForm 字段增删与草稿、后加载通用插件页）；真实进程 v2 夹具测试 1 条（激活/崩溃/重启/停止/禁用/启用时设置页实时装配与磁盘值保留）；平台修订号测试 +1、UI 回退测试 +1。门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1141 passed / 5 ignored / 0 failed**（根 372、platform 441+5 ignored、product-idea 72、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+- 下一入口：**SET-7 设置页逐页像素对齐 + 非设置 UI 收尾**（首真实页 `notifications`；见 §5/§6）。
 
 ---
 
@@ -185,10 +190,10 @@
 - 落地 §4.1 全部真实扩展子页/复合层级（System Settings、Editor General/editorOptionsProvider、Smart Keys 语言子页、Code Completion 子页、Natural Languages、Schemas and DTDs、Font/Console Font、VCS hub children_provider 代码组装页、MCP/Diff/Web 子页等）；GroupOverview 总览+链接导航；子页权重/槽位排序；父页缺失/孤儿/槽不匹配诊断；provider 动态撤回与父页不可用隐藏。
 - 产出：平台目录动态 provider 测试 +1、product-idea 层级/槽位/VCS provider 金标准测试 +1、根集成测试 +2；全量门禁绿（1134 passed / 5 ignored）。
 
-### SET-6 动态生命周期与 Extension Host 树刷新（P0）
-- `SettingsView` 订阅目录/插件/Extension Host 变化并重建树，保持选择/展开/搜索/历史；选中页消失回退父页/相邻可见页；确认对话框/脏页规则保持；
-- Extension Host v2 动态贡献/撤回/崩溃/重启在设置树实时反映；设置 schema 保留与重新装配；补充真实进程集成测试。
-- 验收：动态测试全绿；全量门禁绿。
+### SET-6 动态生命周期与 Extension Host 树刷新（已完成，`96c44f4`）
+- `SettingsView` 订阅插件启用状态、扩展注册表修订号与 Extension Host 生命周期变化，渲染前按需重建树快照，保持选择/展开/搜索/历史；选中页消失回退父页/最近可见页；确认对话框/脏页规则保持；`SchemaFormRegistry` 与产品通用页/旧插件页宿主动态同步字段与草稿。
+- Extension Host v2 动态设置/撤回/崩溃/重启/禁用/启用实时反映在设置树与 SchemaForm（静态+动态设置重组装、磁盘值保留）；真实进程集成测试覆盖全生命周期。
+- 产出：根集成测试 +4、真实进程测试 +1、平台测试 +1、UI 测试 +1；全量门禁绿（1141 passed / 5 ignored）。无 UI 几何/像素差异变化。
 
 ### SET-7 设置页逐页像素对齐 + 非设置 UI 收尾（P0/P1）
 1. 设置页逐页完成（严格按 Community 树顺序，每次只做一页并落证据）：
@@ -216,12 +221,12 @@
   - `cargo check --workspace --all-targets`
   - `cargo test --workspace -j 2`
   - 可见占位扫描（`tools/ui_regression.py`/占位扫描口径）用户可见命中 = 0；像素差异由 `tools/ui_regression.py` + `settings_page_diff.py` 等工具记录。
-- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 1134 passed / 5 ignored（SET-5 后）；SET-6 起逐步增加。
+- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 1141 passed / 5 ignored（SET-6 后）；SET-7 起逐步增加。
 - 提交：每个切片代码/测试与文档分开提交；提交信息中文/英文均可但需说明切片 ID、范围与验证结果；提交前更新本文件检查点与进度、测量表（涉及像素时）、`THIRD_PARTY_NOTICES.md`（如新增参考素材）。
 - 文档：只维护本 `PLAN.md` + 测量证据表 `docs/2026-12-21-ui-pixel-parity-measurements.md`（+ 必要的独立 ledger 如后续由 SET-2 生成，须在本文件登记）；不再创建旧式多版本计划。
 
 ## 8. 当前检查点 / 下一入口
 
-- 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）。
-- 下一入口：**SET-6 动态生命周期与 Extension Host 树刷新** → SET-7（首真实页 `notifications`）。
+- 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）；SET-6 动态生命周期与 Extension Host 树刷新（`96c44f4`）。
+- 下一入口：**SET-7 设置页逐页像素对齐 + 非设置 UI 收尾**（首真实页 `notifications`）。
 - 当前工作区：见 `git status`；旧计划已删除，只保留测量表证据；禁止恢复旧计划或旧 124/213 目录测试。
