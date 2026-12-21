@@ -8,6 +8,7 @@
 //! 记录本机 IDEA Community 描述符来源用于追溯。
 
 pub mod descriptors;
+pub mod plugin_pages;
 
 use std::collections::BTreeSet;
 
@@ -18,6 +19,7 @@ use keyide_platform::ui::settings::{
 };
 
 pub use descriptors::{BUILTIN_GROUPS, BUILTIN_PAGES};
+pub use plugin_pages::BUNDLED_PLUGIN_PAGES;
 
 /// 尚未迁移到独立页面工厂的真实待做页统一使用的通用页面工厂 key。
 pub const GENERIC_PAGE_FACTORY_KEY: &str = "generic.page";
@@ -358,19 +360,36 @@ pub fn registered_groups() -> Vec<RegisteredGroup> {
         .collect()
 }
 
-/// 全部内置页面（转换为平台注册项）。
-pub fn registered_pages() -> Vec<RegisteredPage> {
+/// IDE 自有内置页面（不含 bundled plugin 页与插件 crate 贡献页）。
+pub fn registered_ide_pages() -> Vec<RegisteredPage> {
     BUILTIN_PAGES
         .iter()
         .map(BuiltinPageDescriptor::to_registered_page)
         .collect()
 }
 
-/// 内置目录声明的页面工厂 key 集合（含通用页工厂）。
+/// bundled plugin 拥有的静态描述符页（按 Community plugin id 归属）。
+pub fn registered_bundled_plugin_pages() -> Vec<RegisteredPage> {
+    BUNDLED_PLUGIN_PAGES
+        .iter()
+        .map(BuiltinPageDescriptor::to_registered_page)
+        .collect()
+}
+
+/// IDE 自有 + bundled plugin 静态页面（插件 crate 通过扩展点贡献的页面不在此表）。
+pub fn registered_pages() -> Vec<RegisteredPage> {
+    let mut pages = registered_ide_pages();
+    pages.extend(registered_bundled_plugin_pages());
+    pages
+}
+
+/// 内置目录声明的页面工厂 key 集合（含通用页工厂与 SchemaForm 工厂）。
 pub fn known_factory_keys() -> BTreeSet<String> {
     let mut keys = BTreeSet::new();
     keys.insert(GENERIC_PAGE_FACTORY_KEY.to_string());
-    for page in BUILTIN_PAGES {
+    keys.insert(keyide_platform::ui::settings::SCHEMA_FORM_FACTORY_KEY.to_string());
+    keys.insert(keyide_platform::ui::settings::GROUP_OVERVIEW_FACTORY_KEY.to_string());
+    for page in BUILTIN_PAGES.iter().chain(BUNDLED_PLUGIN_PAGES.iter()) {
         if let BuiltinPageKind::Factory(key) = page.kind {
             keys.insert(key.to_string());
         }
@@ -385,7 +404,7 @@ pub fn providers() -> SettingsProviders {
     for key in known_factory_keys() {
         providers.register_factory(key);
     }
-    for page in BUILTIN_PAGES {
+    for page in BUILTIN_PAGES.iter().chain(BUNDLED_PLUGIN_PAGES.iter()) {
         if let Some(provider) = page.provider {
             providers.register_provider(provider, |_| true);
         }

@@ -8,9 +8,11 @@ use std::process::{Command, Output};
 use std::sync::Arc;
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+use keyide_platform::settings::SettingScope;
 use keyide_platform::tool_windows::{
     ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
 };
+use keyide_platform::ui::settings::{ConfigurableEP, contribute_project_configurable};
 
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::vcs::{
@@ -65,6 +67,16 @@ impl Plugin for GitPlugin {
             host,
             ToolWindowDescriptor::new("diff", "差异", ToolWindowAnchor::Bottom, 5)
                 .with_hint("IDEA 风格差异查看器：选中变更文件对比 HEAD 与工作区（Git 插件）。"),
+        );
+        contribute_project_configurable(
+            host,
+            ConfigurableEP::new("vcs.git", "Git")
+                .with_description("配置 Git 版本控制设置。")
+                .with_keywords(["git", "版本控制", "提交", "分支"])
+                .in_scope(SettingScope::Project)
+                .with_parent("vcs")
+                .with_group_weight(-500)
+                .with_factory_key("generic.page"),
         );
     }
 }

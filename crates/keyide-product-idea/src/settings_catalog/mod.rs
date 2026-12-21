@@ -11,7 +11,8 @@ pub mod tree;
 use keyide_platform::application::Application;
 use keyide_platform::settings::SettingScope;
 use keyide_platform::ui::settings::{
-    SettingsAssemblyInput, SettingsFilterContext, SettingsNode, SettingsOwner,
+    APPLICATION_CONFIGURABLE_EP, PROJECT_CONFIGURABLE_EP, RegisteredGroup, RegisteredPage,
+    SETTINGS_GROUP_EP, SettingsAssemblyInput, SettingsFilterContext, SettingsNode, SettingsOwner,
     assemble_settings_snapshot,
 };
 use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
@@ -21,6 +22,39 @@ use crate::settings_builtin;
 const DESC_OTHER: &str = "与非捆绑的自定义插件相关并且未被分配给任何其他类别的设置";
 /// `SETTINGS_PAGE_EP` 兼容插件页的 UI 页面工厂 key。
 pub const LEGACY_PLUGIN_PAGE_FACTORY_KEY: &str = "plugin.schema";
+
+/// 收集应用扩展点注册的统一配置页/分组（插件 crate 与 Extension Host 贡献）。
+fn application_unified_entries(
+    application: &Application,
+) -> (Vec<RegisteredGroup>, Vec<RegisteredPage>) {
+    let extensions = application.extensions();
+    let groups = extensions
+        .items(&SETTINGS_GROUP_EP)
+        .into_iter()
+        .map(|entry| RegisteredGroup {
+            owner: SettingsOwner::plugin(entry.plugin.0.to_string()),
+            descriptor: (*entry.value).clone(),
+        })
+        .collect();
+    let mut pages = Vec::new();
+    for entry in extensions.items(&APPLICATION_CONFIGURABLE_EP) {
+        pages.push(RegisteredPage {
+            owner: SettingsOwner::plugin(entry.plugin.0.to_string()),
+            descriptor: (*entry.value).clone(),
+        });
+    }
+    for entry in extensions.items(&PROJECT_CONFIGURABLE_EP) {
+        let mut descriptor = (*entry.value).clone();
+        if descriptor.scope == SettingScope::Application {
+            descriptor.scope = SettingScope::Project;
+        }
+        pages.push(RegisteredPage {
+            owner: SettingsOwner::plugin(entry.plugin.0.to_string()),
+            descriptor,
+        });
+    }
+    (groups, pages)
+}
 
 /// 平台目录节点 -> UI 树节点（只保留 Group/Page + factory_key/scope/owner 与描述信息）。
 fn tree_node_from_snapshot(node: &SettingsNode) -> TreeNode {
@@ -56,9 +90,16 @@ pub fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
     {
         context.disabled_plugins.extend(disabled);
     }
+    let mut groups = settings_builtin::registered_groups();
+    let mut pages = settings_builtin::registered_pages();
+    if let Some(application) = application {
+        let (application_groups, mut application_pages) = application_unified_entries(application);
+        groups.extend(application_groups);
+        pages.append(&mut application_pages);
+    }
     let input = SettingsAssemblyInput {
-        groups: settings_builtin::registered_groups(),
-        pages: settings_builtin::registered_pages(),
+        groups,
+        pages,
         providers: settings_builtin::providers(),
         context,
         ..SettingsAssemblyInput::default()
@@ -144,7 +185,6 @@ fn localize_appearance(roots: &mut [TreeNode], application: Option<&Application>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings_builtin::BUILTIN_PAGES;
     use std::collections::BTreeSet;
 
     fn find<'a>(nodes: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
@@ -343,25 +383,6 @@ mod tests {
         );
         let vcs = find(&tree, "vcs").unwrap();
         let vcs_ids: Vec<&str> = vcs.children.iter().map(|n| n.id.as_str()).collect();
-        for id in [
-            "vcs.changelist",
-            "vcs.commit",
-            "vcs.confirmation",
-            "vcs.mapping",
-            "vcs.file-status-colors",
-            "vcs.ignored-files",
-            "vcs.issue-navigation",
-            "vcs.log",
-            "vcs.shelf",
-            "vcs.git",
-            "vcs.github",
-            "vcs.gitlab",
-        ] {
-            assert!(
-                vcs_ids.contains(&id),
-                "Version Control 缺少 {id}: {vcs_ids:?}"
-            );
-        }
         assert_eq!(
             vcs_ids,
             vec![
@@ -374,10 +395,9 @@ mod tests {
                 "vcs.mapping",
                 "vcs.confirmation",
                 "vcs.issue-navigation",
-                "vcs.git",
-                "vcs.github",
                 "vcs.gitlab",
-            ]
+            ],
+            "未加载 git/github 插件时静态树只含内置与 bundled plugin 静态页"
         );
         assert_eq!(
             path_titles(&tree, "look-feel").as_deref(),
@@ -425,10 +445,10 @@ mod tests {
         collect_ids(&tree, &mut ids);
         let unique: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
         assert_eq!(unique.len(), ids.len(), "目录 id 不得重复");
-        let expected_pages = BUILTIN_PAGES.len();
+        let expected_pages = settings_builtin::registered_pages().len();
         assert!(
             unique.len() >= expected_pages,
-            "分组+页面节点应覆盖全部内置描述符"
+            "分组+页面节点应覆盖全部内置/bundled plugin 静态描述符"
         );
         for removed in [
             "run",
@@ -523,7 +543,6 @@ mod tests {
             "backup-sync",
             "advanced-settings",
             "build.coverage",
-            "tools.terminal",
         ] {
             assert!(
                 unique.contains(required),
@@ -649,6 +668,94 @@ mod tests {
                 parent_id: "system-settings".to_string(),
             }
         );
+    }
+
+    #[test]
+    fn community_tree_collects_plugin_configurables_filters_disabled_and_uses_schema_form() {
+        use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+        use keyide_platform::settings_pages::SettingsField;
+        use keyide_platform::ui::settings::{
+            ConfigurableEP, SCHEMA_FORM_FACTORY_KEY, contribute_application_configurable,
+            contribute_project_configurable, declare_extensions,
+        };
+
+        struct PluginPagesPlugin;
+        impl Plugin for PluginPagesPlugin {
+            fn descriptor(&self) -> PluginDescriptor {
+                PluginDescriptor::new("vendor.demo", "Demo Plugin", "1.0")
+            }
+            fn contribute(&self, host: &mut PluginHost<'_>) {
+                contribute_project_configurable(
+                    host,
+                    ConfigurableEP::new("vcs.git", "Git")
+                        .with_description("配置 Git 版本控制设置。")
+                        .with_keywords(["git", "版本控制"])
+                        .in_scope(SettingScope::Project)
+                        .with_parent("vcs")
+                        .with_group_weight(-500)
+                        .with_factory_key("generic.page"),
+                );
+                contribute_application_configurable(
+                    host,
+                    ConfigurableEP::new("runtime.vendor.demo.settings", "Demo 设置")
+                        .with_description("插件声明式设置页")
+                        .with_keywords(["demo", "vendor"])
+                        .in_scope(SettingScope::Application)
+                        .with_group("group.other")
+                        .with_fields([SettingsField::text("vendor.demo.name", "名称")])
+                        .with_factory_key(SCHEMA_FORM_FACTORY_KEY),
+                );
+            }
+        }
+        let application = Application::new(std::env::temp_dir().join(format!(
+            "keyide-product-idea-plugin-catalog-{}",
+            std::process::id()
+        )));
+        declare_extensions(&application).expect("声明统一设置 EP");
+        let report = application.load_plugins(&[&PluginPagesPlugin]);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        let tree = build_tree(Some(&application));
+        let git = find(&tree, "vcs.git").expect("插件贡献的 Git 页应进入树");
+        assert_eq!(
+            git.owner,
+            Some(SettingsOwner::plugin("vendor.demo")),
+            "owner 由扩展点注册自动带插件 id"
+        );
+        assert_eq!(git.factory_key.as_deref(), Some("generic.page"));
+        assert_eq!(
+            path_titles(&tree, "vcs.git").as_deref(),
+            Some("版本控制 / Git")
+        );
+        let schema = find(&tree, "runtime.vendor.demo.settings").expect("SchemaForm 插件页");
+        assert_eq!(schema.factory_key.as_deref(), Some(SCHEMA_FORM_FACTORY_KEY));
+        assert_eq!(schema.owner, Some(SettingsOwner::plugin("vendor.demo")));
+        assert_eq!(schema.fields.len(), 1);
+        assert_eq!(
+            path_titles(&tree, "runtime.vendor.demo.settings").as_deref(),
+            Some("其他设置 / Demo 设置")
+        );
+        let hits = keyide_ui::settings::ui::tree::search(&tree, "vendor.demo", 8);
+        assert!(
+            hits.iter()
+                .any(|hit| hit.id == "runtime.vendor.demo.settings")
+        );
+        assert!(
+            find(&tree, "tools.terminal").is_none(),
+            "未装载插件页不得出现在树中"
+        );
+
+        application
+            .set_plugin_enabled("vendor.demo", false)
+            .expect("禁用插件");
+        let disabled_tree = build_tree(Some(&application));
+        assert!(find(&disabled_tree, "vcs.git").is_none());
+        assert!(find(&disabled_tree, "runtime.vendor.demo.settings").is_none());
+        application
+            .set_plugin_enabled("vendor.demo", true)
+            .expect("重新启用");
+        let restored = build_tree(Some(&application));
+        assert!(find(&restored, "vcs.git").is_some());
+        assert!(find(&restored, "runtime.vendor.demo.settings").is_some());
     }
 
     #[test]

@@ -20,9 +20,11 @@ pub fn pull_requests_factory(facts: PanelFacts) -> PanelFactory {
 }
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+use keyide_platform::settings::SettingScope;
 use keyide_platform::tool_windows::{
     ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
 };
+use keyide_platform::ui::settings::{ConfigurableEP, contribute_project_configurable};
 
 pub struct VcsGithubPlugin;
 
@@ -40,6 +42,16 @@ impl Plugin for VcsGithubPlugin {
                 // GithubIcons.PullRequestsToolWindow 是 load(expuiPath, path) 双路径加载，expui 优先
                 // → org/jetbrains/plugins/github/expui/pullRequests_dark.svg
                 .with_icon(include_bytes!("../assets/icons/pullRequests_dark.svg")),
+        );
+        contribute_project_configurable(
+            host,
+            ConfigurableEP::new("vcs.github", "GitHub")
+                .with_description("配置 GitHub 账户与集成设置。")
+                .with_keywords(["github", "版本控制", "账户"])
+                .in_scope(SettingScope::Project)
+                .with_parent("vcs")
+                .with_group_weight(-500)
+                .with_factory_key("generic.page"),
         );
     }
 }

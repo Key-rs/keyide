@@ -234,7 +234,7 @@ fn enabled_runtime_hosts_auto_start_apply_contributions_and_show_in_settings(
         let hits = crate::settings::search(Some(&application), "Fixture Host", 10);
         assert!(
             hits.iter()
-                .any(|hit| hit.page_id == "plugin:runtime.fixture.host.settings"),
+                .any(|hit| hit.page_id == "runtime.fixture.host.settings"),
             "外部设置页应进入产品设置搜索: {hits:?}"
         );
         let bundle = crate::app::diagnostic_bundle(cx).expect("诊断包");
@@ -395,15 +395,21 @@ fn crashing_host_withdraws_contributions_and_settings_restarts_and_stops_it(
         let settings_service = application.settings_service();
         assert!(!settings_service.is_registered("fixture.greeting"));
         assert!(settings_service.is_registered("workspace.last-folder"));
-        assert!(
-            crate::settings_pages::pages(&application)
+        let unified_pages_empty = application
+            .extensions()
+            .items(&keyide_platform::ui::settings::APPLICATION_CONFIGURABLE_EP)
+            .iter()
+            .all(|entry| entry.value.id != "runtime.fixture.host.settings")
+            && application
+                .extensions()
+                .items(&keyide_platform::ui::settings::PROJECT_CONFIGURABLE_EP)
                 .iter()
-                .all(|entry| entry.value.id != "runtime.fixture.host.settings")
-        );
+                .all(|entry| entry.value.id != "runtime.fixture.host.settings");
+        assert!(unified_pages_empty);
         let hits = crate::settings::search(Some(&application), "Fixture Host", 10);
         assert!(
             hits.iter()
-                .all(|hit| hit.page_id != "plugin:runtime.fixture.host.settings"),
+                .all(|hit| hit.page_id != "runtime.fixture.host.settings"),
             "撤回后设置搜索不应再命中外部设置页: {hits:?}"
         );
         let language = crate::language::descriptor_for_path(cx, Path::new("notes.txt"))

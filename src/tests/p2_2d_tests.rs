@@ -435,8 +435,15 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
                 .unwrap(),
             json!("dynamic")
         );
-        let pages: Vec<_> = crate::settings_pages::pages(&application)
+        let pages: Vec<_> = application
+            .extensions()
+            .items(&keyide_platform::ui::settings::APPLICATION_CONFIGURABLE_EP)
             .into_iter()
+            .chain(
+                application
+                    .extensions()
+                    .items(&keyide_platform::ui::settings::PROJECT_CONFIGURABLE_EP),
+            )
             .filter(|entry| entry.value.id == "runtime.fixture.v2.host.settings")
             .collect();
         assert_eq!(pages.len(), 1, "静态+动态设置应合并为单页");
@@ -624,8 +631,15 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
                 .settings_service()
                 .is_registered("fixture.v2.dynamicSetting")
         );
-        let pages: Vec<_> = crate::settings_pages::pages(&application)
+        let pages: Vec<_> = application
+            .extensions()
+            .items(&keyide_platform::ui::settings::APPLICATION_CONFIGURABLE_EP)
             .into_iter()
+            .chain(
+                application
+                    .extensions()
+                    .items(&keyide_platform::ui::settings::PROJECT_CONFIGURABLE_EP),
+            )
             .filter(|entry| entry.value.id == "runtime.fixture.v2.host.settings")
             .collect();
         assert_eq!(pages.len(), 1);

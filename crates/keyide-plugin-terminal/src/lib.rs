@@ -1,9 +1,11 @@
 //! `terminal` 单元：图标出自 `plugins/terminal/lib/terminal.jar`。
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+use keyide_platform::settings::SettingScope;
 use keyide_platform::tool_windows::{
     ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
 };
+use keyide_platform::ui::settings::{ConfigurableEP, contribute_project_configurable};
 
 pub struct TerminalPlugin;
 
@@ -21,6 +23,15 @@ impl Plugin for TerminalPlugin {
                 // TerminalIcons.OpenTerminal_13x13 是 load(expuiPath, path) 双路径加载，expui 优先
                 // → icons/expui/toolwindow/terminal@20x20_dark.svg
                 .with_icon(include_bytes!("../assets/icons/terminal@20x20_dark.svg")),
+        );
+        contribute_project_configurable(
+            host,
+            ConfigurableEP::new("tools.terminal", "终端")
+                .with_description("配置终端外壳、字体与行为。")
+                .with_keywords(["terminal", "终端", "shell", "控制台"])
+                .in_scope(SettingScope::Project)
+                .with_group("group.tools")
+                .with_factory_key("generic.page"),
         );
     }
 }

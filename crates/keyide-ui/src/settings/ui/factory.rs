@@ -14,9 +14,10 @@ use crate::design::Settings;
 use crate::settings::ui::tree::{NodeKind, TreeNode};
 
 /// 通用分组/父页总览工厂 key。
-pub const GROUP_OVERVIEW_FACTORY_KEY: &str = "group.overview";
+pub const GROUP_OVERVIEW_FACTORY_KEY: &str =
+    keyide_platform::ui::settings::GROUP_OVERVIEW_FACTORY_KEY;
 /// 通用 Schema 表单工厂 key（字段/选项/校验/重置/Apply/搜索）。
-pub const SCHEMA_FORM_FACTORY_KEY: &str = "schema.form";
+pub const SCHEMA_FORM_FACTORY_KEY: &str = keyide_platform::ui::settings::SCHEMA_FORM_FACTORY_KEY;
 
 /// 页面工厂分类：统一壳只按这三种模式分发。
 #[derive(Clone, Debug, PartialEq, Eq)]

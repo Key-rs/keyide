@@ -210,11 +210,11 @@ fn external_host_contributions_reach_product_settings_language_commands_and_diag
         (applied, application)
     });
 
-    // 产品设置搜索（设置窗口目录树的数据源）看见外部插件设置页；字段走 SETTINGS_PAGE_EP。
+    // 产品设置搜索（设置窗口目录树的数据源）看见外部插件设置页；统一 ConfigurableEP + SchemaForm。
     let hits = crate::settings::search(Some(&application), "Product Fixture", 10);
     assert!(
         hits.iter()
-            .any(|hit| hit.page_id == "plugin:runtime.product.fixture.host.settings"),
+            .any(|hit| hit.page_id == "runtime.product.fixture.host.settings"),
         "设置搜索应命中外部插件设置页: {hits:?}"
     );
     assert_eq!(

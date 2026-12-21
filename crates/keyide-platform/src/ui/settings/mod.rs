@@ -8,6 +8,11 @@
 
 pub mod catalog;
 
+/// 通用分组/父页总览工厂 key。
+pub const GROUP_OVERVIEW_FACTORY_KEY: &str = "group.overview";
+/// 通用 Schema 表单工厂 key（字段/选项/校验/重置/Apply/搜索）。
+pub const SCHEMA_FORM_FACTORY_KEY: &str = "schema.form";
+
 pub use catalog::{
     DEFAULT_BUILTIN_MODULE, DEFAULT_OTHER_GROUP_TITLE, OTHER_SETTINGS_GROUP_ID,
     PLATFORM_SETTINGS_MODULE, RegisteredGroup, RegisteredPage, SettingsAssemblyInput,

@@ -92,3 +92,6 @@ mod scopes_tests;
 
 #[cfg(test)]
 mod set3_tests;
+
+#[cfg(test)]
+mod set4_tests;

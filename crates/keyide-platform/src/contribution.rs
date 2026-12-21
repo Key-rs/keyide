@@ -585,6 +585,7 @@ mod tests {
     fn declare_pipeline_extension_points(application: &Application) {
         crate::commands::declare_extensions(application).expect("声明命令 EP");
         crate::settings_pages::declare_extensions(application).expect("声明设置页 EP");
+        crate::ui::settings::declare_extensions(application).expect("声明统一设置 EP");
         crate::file_types::declare_extensions(application).expect("声明文件类型 EP");
         crate::debugger::declare_extensions(application).expect("声明调试适配器 EP");
         application
@@ -698,11 +699,21 @@ mod tests {
                 .expect("读取默认设置"),
             serde_json::json!("safe")
         );
-        let pages = crate::settings_pages::pages(&app);
+        let mut pages = app
+            .extensions()
+            .items(&crate::ui::settings::APPLICATION_CONFIGURABLE_EP);
+        pages.extend(
+            app.extensions()
+                .items(&crate::ui::settings::PROJECT_CONFIGURABLE_EP),
+        );
         assert!(pages.iter().any(|page| {
             page.plugin == plugin
                 && page.value.id == "runtime.pipeline.test.settings"
-                && page.value.title == "Pipeline Test 设置"
+                && page.value.display_name == "Pipeline Test 设置"
+                && page.value.kind
+                    == crate::ui::settings::ConfigurablePageKind::Custom {
+                        factory_key: crate::ui::settings::SCHEMA_FORM_FACTORY_KEY.to_string(),
+                    }
         }));
         let languages = app
             .services()
@@ -755,6 +766,14 @@ mod tests {
                 .all(|entry| entry.plugin != plugin)
         );
         assert!(!app.settings_service().is_registered("pipeline.test.mode"));
+        let mut pages = app
+            .extensions()
+            .items(&crate::ui::settings::APPLICATION_CONFIGURABLE_EP);
+        pages.extend(
+            app.extensions()
+                .items(&crate::ui::settings::PROJECT_CONFIGURABLE_EP),
+        );
+        assert!(pages.iter().all(|page| page.plugin != plugin));
         assert!(
             crate::settings_pages::pages(&app)
                 .iter()

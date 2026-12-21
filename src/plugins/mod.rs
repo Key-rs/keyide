@@ -85,6 +85,7 @@ pub fn full_registry() -> crate::plugin::Registry {
         .declare(&keyide_platform::test_runner::TEST_RUNNER_PROVIDER_EP)
         .expect("声明测试运行器提供者扩展点");
     crate::diff::declare_extensions(&app);
+    keyide_platform::ui::settings::declare_extensions(&app).expect("声明设置 EP");
     let report = app.load_plugins(BUILTIN_PLUGINS);
     keyide_product_idea::placeholders::install(&app).expect("产品占位工具窗描述符应由产品包注册");
     assert!(

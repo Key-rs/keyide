@@ -717,6 +717,7 @@ impl crate::commands::CommandContext for TestCommandContext<'_> {
 fn declare_extension_points(application: &crate::application::Application) {
     crate::commands::declare_extensions(application).expect("命令 EP");
     crate::settings_pages::declare_extensions(application).expect("设置页 EP");
+    crate::ui::settings::declare_extensions(application).expect("统一设置 EP");
     application
         .extensions()
         .declare(&crate::language::LANGUAGE_EP)
@@ -936,8 +937,8 @@ fn service_applies_contributions_to_commands_settings_language_and_debug_adapter
     assert_eq!(sync["params"]["settings"]["fixture.greeting"], "updated");
     assert_eq!(sync["params"]["settings"]["fixture.mode"], "safe");
 
-    // 设置页贡献（应用页与工程页）。
-    let pages = crate::settings_pages::pages(&application);
+    // 设置页贡献（应用页与工程页）：统一 ConfigurableEP（SchemaForm）+ owner + placement/keywords。
+    let pages = unified_pages(&application);
     let app_page = pages
         .iter()
         .find(|entry| entry.value.id == "runtime.fixture.host.settings")
@@ -946,6 +947,23 @@ fn service_applies_contributions_to_commands_settings_language_and_debug_adapter
     assert_eq!(
         app_page.value.scope,
         crate::settings::SettingScope::Application
+    );
+    assert_eq!(
+        app_page.value.kind,
+        crate::ui::settings::ConfigurablePageKind::Custom {
+            factory_key: crate::ui::settings::SCHEMA_FORM_FACTORY_KEY.to_string()
+        }
+    );
+    assert_eq!(
+        app_page.value.group_id.as_deref(),
+        Some(crate::ui::settings::OTHER_SETTINGS_GROUP_ID)
+    );
+    assert!(
+        app_page
+            .value
+            .keywords
+            .iter()
+            .any(|keyword| keyword == "fixture.host")
     );
     assert_eq!(app_page.value.fields.len(), 2);
     assert_eq!(
@@ -1055,6 +1073,7 @@ fn service_rejects_permission_invalid_contribution_and_api_version_without_parti
             .settings_service()
             .is_registered("fixture.greeting")
     );
+    assert!(unified_pages(&application).is_empty());
     assert!(crate::settings_pages::pages(&application).is_empty());
     assert!(
         application
@@ -1313,6 +1332,7 @@ fn service_withdraws_contributions_restores_language_and_allows_reapply() {
             .items(&crate::commands::COMMAND_EP)
             .is_empty()
     );
+    assert!(unified_pages(&application).is_empty());
     assert!(crate::settings_pages::pages(&application).is_empty());
     assert!(
         crate::debugger::adapters(&application)
@@ -1522,6 +1542,20 @@ fn persisted_update_state_tracks_upgrade_downgrade_and_recovers_corrupt_state() 
 fn declare_all_extension_points(application: &crate::application::Application) {
     declare_extension_points(application);
     crate::file_types::declare_extensions(application).expect("文件类型 EP");
+}
+
+fn unified_pages(
+    application: &crate::application::Application,
+) -> Vec<crate::extensions::ExtensionEntry<crate::ui::settings::ConfigurableEP>> {
+    let mut pages = application
+        .extensions()
+        .items(&crate::ui::settings::APPLICATION_CONFIGURABLE_EP);
+    pages.extend(
+        application
+            .extensions()
+            .items(&crate::ui::settings::PROJECT_CONFIGURABLE_EP),
+    );
+    pages
 }
 
 fn sample_v2_descriptor() -> RuntimePluginDescriptor {
@@ -1819,7 +1853,6 @@ fn v2_static_contributions_materialize_reconcile_with_handshake_and_survive_dyna
     use super::manifest::ActivationTrigger;
     use crate::commands::{COMMAND_EP, CommandPlace};
     use crate::settings::SettingScope;
-    use crate::settings_pages::pages;
 
     let root = temp_root("v2-reconcile");
     let application = crate::application::Application::new(&root);
@@ -2029,7 +2062,7 @@ fn v2_static_contributions_materialize_reconcile_with_handshake_and_survive_dyna
             .count(),
         1
     );
-    let plugin_pages: Vec<_> = pages(&application)
+    let plugin_pages: Vec<_> = unified_pages(&application)
         .into_iter()
         .filter(|entry| entry.value.id == "runtime.v2.reconciled.settings")
         .collect();
@@ -2083,7 +2116,7 @@ fn v2_static_contributions_materialize_reconcile_with_handshake_and_survive_dyna
         json!("custom"),
         "静态设置磁盘值在动态回滚/重新物化后保留"
     );
-    let plugin_pages: Vec<_> = pages(&application)
+    let plugin_pages: Vec<_> = unified_pages(&application)
         .into_iter()
         .filter(|entry| entry.value.id == "runtime.v2.reconciled.settings")
         .collect();
