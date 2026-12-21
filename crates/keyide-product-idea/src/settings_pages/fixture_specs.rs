@@ -908,30 +908,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "vcs.confirmation" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "delete",
-                    label: "删除前确认",
-                    help: "删除版本控制文件前请求确认。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "force_update",
-                    label: "强制更新前确认",
-                    help: "强制更新覆盖本地更改前请求确认。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "move",
-                    label: "移动前确认",
-                    help: "跨 VCS 移动文件前请求确认。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "vcs.file-status-colors" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

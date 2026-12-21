@@ -54,13 +54,22 @@ pub const VCS_HUB_CHILDREN: &[BuiltinPageDescriptor] = &[
     )
     .parent("vcs")
     .weight(90),
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "vcs.confirmation",
         "确认",
-        "配置版本控制操作的确认与提示。",
-        &["confirmation", "确认", "提示", "版本控制"],
+        "配置版本控制操作的确认、提示与历史行为。",
+        &[
+            "confirmation",
+            "确认",
+            "提示",
+            "版本控制",
+            "更新",
+            "补丁",
+            "历史",
+        ],
         PROJ,
         ide("intellij.platform.vcs.impl"),
+        "vcs.confirmation",
     )
     .source(
         "project.propVCSSupport.Confirmation",

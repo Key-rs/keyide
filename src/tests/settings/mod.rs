@@ -172,4 +172,7 @@ mod vcs_hub_tests;
 mod vcs_changelist_tests;
 
 #[cfg(test)]
+mod vcs_confirmation_tests;
+
+#[cfg(test)]
 mod vcs_issue_navigation_tests;

@@ -48,6 +48,7 @@ mod sticky_lines_page;
 mod trusted_locations_page;
 mod updates_page;
 mod vcs_changelist_page;
+mod vcs_confirmation_page;
 mod vcs_issue_navigation_page;
 mod widgets;
 
@@ -289,6 +290,16 @@ impl IdeaSettingsPages {
                 },
             ),
             vcs_issue_navigation_page::init_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ),
+            vcs_confirmation_page::init_page(
                 window,
                 cx,
                 PageInitContext {
@@ -1459,6 +1470,9 @@ mod tests {
             ("presentation-assistant", "presentation-assistant"),
             ("advanced-settings", "advanced-settings"),
             ("editor.reader-mode", "editor.reader-mode"),
+            ("vcs.changelist", "vcs.changelist"),
+            ("vcs.confirmation", "vcs.confirmation"),
+            ("vcs.issue-navigation", "vcs.issue-navigation"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));
             assert_eq!(node.kind, NodeKind::Page);

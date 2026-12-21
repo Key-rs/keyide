@@ -551,21 +551,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "vcs.confirmation" => vec![sec(
-            "确认",
-            "配置破坏性版本控制操作前的确认。",
-            vec![
-                b("delete", "删除前确认", "删除版本控制文件前请求确认。", true),
-                b(
-                    "force_update",
-                    "强制更新前确认",
-                    "强制更新覆盖本地更改前请求确认。",
-                    true,
-                ),
-                b("move", "移动前确认", "跨 VCS 移动文件前请求确认。", false),
-            ],
-        )],
-
         "vcs.git" => vec![sec(
             "Git",
             "配置 Git 可执行文件与常用行为。",
