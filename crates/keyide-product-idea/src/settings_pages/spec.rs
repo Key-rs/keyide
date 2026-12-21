@@ -143,32 +143,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
     }
     match id {
         // ---------------------------------------------------------- 外观与行为
-        "trusted-locations" => vec![sec(
-            "受信任位置",
-            "配置工程打开时的安全限制。",
-            vec![
-                b(
-                    "trust_on_open",
-                    "启动时信任已打开工程",
-                    "关闭后每次打开工程都需要确认。",
-                    false,
-                ),
-                t(
-                    "trusted_paths",
-                    "受信任的路径列表",
-                    "每行一个目录。",
-                    "",
-                    "例如 D:\\Projects",
-                    false,
-                ),
-                b(
-                    "disable_terminal_untrusted",
-                    "未受信任时禁用终端",
-                    "阻止在未受信任工程中执行命令。",
-                    true,
-                ),
-            ],
-        )],
         "path-variables" => vec![sec(
             "路径变量",
             "定义可在配置中引用的路径变量（每行 `$名称$=路径`）。",

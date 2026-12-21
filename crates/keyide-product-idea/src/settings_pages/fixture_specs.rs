@@ -1272,34 +1272,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "trusted-locations" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "trust_on_open",
-                    label: "启动时信任已打开工程",
-                    help: "关闭后每次打开工程都需要确认。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "trusted_paths",
-                    label: "受信任的路径列表",
-                    help: "每行一个目录。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "例如 D:\\Projects",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "disable_terminal_untrusted",
-                    label: "未受信任时禁用终端",
-                    help: "阻止在未受信任工程中执行命令。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "vcs.changelist" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

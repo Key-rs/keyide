@@ -113,3 +113,6 @@ mod quick_lists_tests;
 
 #[cfg(test)]
 mod required_plugins_tests;
+
+#[cfg(test)]
+mod trusted_locations_tests;

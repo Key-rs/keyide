@@ -430,13 +430,14 @@ BuiltinPageDescriptor::factory(
     .provider("com.intellij.externalDependencies.impl.ExternalDependenciesConfigurableProvider")
     .under_group("group.appearance")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "trusted-locations",
         "受信任的位置",
-        "管理被视为受信任的本地路径和主机。",
-        &["trusted", "locations", "受信任的位置", "信任"],
+        "配置被视为受信任的本地目录。",
+        &["trusted", "locations", "受信任的位置", "信任", "目录", "路径"],
         APP,
         ide("intellij.platform.ide.impl"),
+        "trusted-locations",
     )
     .source(
         "trusted.hosts",
