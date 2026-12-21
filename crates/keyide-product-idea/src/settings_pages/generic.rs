@@ -320,6 +320,7 @@ impl GenericPagesDraft {
                     && node.id != "system-settings.http-proxy"
                     && node.id != "system-settings.passwords"
                     && node.id != "file-colors"
+                    && node.id != "scopes"
                     && node.id != "system-settings.language-region"
                 {
                     out.push((

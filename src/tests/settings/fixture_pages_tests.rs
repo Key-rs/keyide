@@ -838,16 +838,6 @@ fn fixture_page_required_plugins_defaults_match_spec(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn fixture_page_scopes_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("highlight", "true"),
-        ("default_scope", "project files"),
-        ("max_files", "5000"),
-    ];
-    run_fixture_page_case(cx, "scopes", expected, Some(("highlight", true)));
-}
-
-#[gpui_kit::test]
 fn fixture_page_system_settings_elevation_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("confirm", "true"),

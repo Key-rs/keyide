@@ -91,6 +91,9 @@ mod passwords_tests;
 mod file_colors_tests;
 
 #[cfg(test)]
+mod scopes_tests;
+
+#[cfg(test)]
 mod ep_bridge_tests {
     use super::*;
 

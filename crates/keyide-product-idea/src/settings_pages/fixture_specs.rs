@@ -1670,38 +1670,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "scopes" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "highlight",
-                    label: "高亮作用域文件",
-                    help: "在工程视图中显示作用域匹配。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "default_scope",
-                    label: "默认作用域模式",
-                    help: "文件通配符表达式。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "project files",
-                        placeholder: "src/**",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "max_files",
-                    label: "最大匹配文件数",
-                    help: "范围 100–100000。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 5000,
-                        min: 100,
-                        max: 100000,
-                    },
-                },
-            ],
-        }]),
         "system-settings.elevation" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
