@@ -51,7 +51,7 @@ impl Plugin for VcsGithubPlugin {
                 .in_scope(SettingScope::Project)
                 .with_parent("vcs")
                 .with_group_weight(-500)
-                .with_factory_key("generic.page"),
+                .with_factory_key("vcs.github"),
         );
     }
 }

@@ -439,58 +439,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
         )],
 
         // ---------------------------------------------------------- 版本控制
-        "vcs.github" => vec![sec(
-            "GitHub",
-            "配置 GitHub 帐户与同步行为。",
-            vec![
-                t(
-                    "accounts",
-                    "管理帐户",
-                    "以逗号分隔的 GitHub 帐户。",
-                    "",
-                    "例如 octocat",
-                    false,
-                ),
-                b("sync_fork", "同步 fork", "在拉取请求前同步上游分支。", true),
-                c(
-                    "auth",
-                    "身份验证",
-                    "选择 GitHub 认证方式。",
-                    "GitHub CLI",
-                    &["GitHub CLI", "令牌", "SSH"],
-                ),
-            ],
-        )],
-        "vcs.gitlab" => vec![sec(
-            "GitLab",
-            "配置 GitLab 服务器与默认项目设置。",
-            vec![
-                t(
-                    "url",
-                    "GitLab 服务器 URL",
-                    "GitLab 实例地址。",
-                    "https://gitlab.com",
-                    "https://gitlab.com",
-                    true,
-                ),
-                t(
-                    "remote",
-                    "默认远程名称",
-                    "合并请求使用的远程名。",
-                    "origin",
-                    "origin",
-                    true,
-                ),
-                c(
-                    "auth",
-                    "身份验证",
-                    "选择 GitLab 认证方式。",
-                    "令牌",
-                    &["令牌", "OAuth", "SSH"],
-                ),
-            ],
-        )],
-
         // ---------------------------------------------------------- 构建/执行/调试
         "build.coverage" => vec![sec(
             "覆盖率",

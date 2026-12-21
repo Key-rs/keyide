@@ -48,6 +48,7 @@ mod spec;
 mod sticky_lines_page;
 mod trusted_locations_page;
 mod updates_page;
+mod vcs_account_pages;
 mod vcs_changelist_page;
 mod vcs_commit_page;
 mod vcs_confirmation_page;
@@ -367,6 +368,26 @@ impl IdeaSettingsPages {
                 },
             ),
             vcs_git_page::init_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ),
+            vcs_account_pages::init_github_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ),
+            vcs_account_pages::init_gitlab_page(
                 window,
                 cx,
                 PageInitContext {
@@ -1545,6 +1566,7 @@ mod tests {
             ("vcs.mapping", "vcs.mapping"),
             ("vcs.commit", "vcs-commit"),
             ("vcs.file-status-colors", "vcs.file-status-colors"),
+            ("vcs.gitlab", "vcs.gitlab"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));
             assert_eq!(node.kind, NodeKind::Page);

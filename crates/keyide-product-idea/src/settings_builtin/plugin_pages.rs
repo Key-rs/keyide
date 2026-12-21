@@ -214,13 +214,14 @@ pub const BUNDLED_PLUGIN_PAGES: &[BuiltinPageDescriptor] = &[
         "messages.IdeBundle",
     )
     .under_group("group.editor"),
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "vcs.gitlab",
         "GitLab",
         "配置 GitLab 账户与集成设置。",
         &["gitlab", "版本控制", "账户"],
         PROJ,
         plugin("org.jetbrains.plugins.gitlab"),
+        "vcs.gitlab",
     )
     .source_id("org.jetbrains.plugins.gitlab.GitLabSettingsConfigurable")
     .parent("vcs")
