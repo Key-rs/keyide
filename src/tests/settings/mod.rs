@@ -125,3 +125,42 @@ mod path_variables_extra_tests;
 
 #[cfg(test)]
 mod presentation_assistant_tests;
+
+#[cfg(test)]
+mod backup_sync_tests;
+
+#[cfg(test)]
+mod breadcrumbs_tests;
+
+#[cfg(test)]
+mod editor_console_tests;
+
+#[cfg(test)]
+mod sticky_lines_tests;
+
+#[cfg(test)]
+mod editor_folding_tests;
+
+#[cfg(test)]
+mod editor_import_tests;
+
+#[cfg(test)]
+mod live_templates_tests;
+
+#[cfg(test)]
+mod actions_on_save_tests;
+
+#[cfg(test)]
+mod console_font_tests;
+
+#[cfg(test)]
+mod external_tools_tests;
+
+#[cfg(test)]
+mod support;
+
+#[cfg(test)]
+mod reader_mode_tests;
+
+#[cfg(test)]
+mod framework_tests;

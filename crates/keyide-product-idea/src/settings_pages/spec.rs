@@ -144,129 +144,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
     match id {
         // ---------------------------------------------------------- 外观与行为
         // ---------------------------------------------------------- 编辑器
-        "editor.general.console" => vec![sec(
-            "控制台常规",
-            "配置运行与调试控制台的滚动缓冲与显示。",
-            vec![
-                i(
-                    "buffer_lines",
-                    "控制台缓冲行数",
-                    "范围 100–100000。",
-                    2000,
-                    100,
-                    100000,
-                ),
-                b("wrap", "自动换行", "长输出在控制台内换行。", true),
-                b(
-                    "highlight_errors",
-                    "高亮错误输出",
-                    "将 stderr 错误行标红。",
-                    true,
-                ),
-            ],
-        )],
-        "editor.general.import" => vec![sec(
-            "自动导入",
-            "配置代码补全时自动添加的 import 语句。",
-            vec![
-                b(
-                    "auto_import",
-                    "补全时自动导入",
-                    "接受补全后插入 import。",
-                    true,
-                ),
-                b(
-                    "merge_imports",
-                    "合并相同导入",
-                    "合并来自同一模块的导入项。",
-                    true,
-                ),
-                t(
-                    "exclude",
-                    "排除的包",
-                    "以逗号分隔的包名前缀。",
-                    "",
-                    "例如 java.awt, kotlinx.coroutines",
-                    false,
-                ),
-            ],
-        )],
-        "editor.general.breadcrumbs" => vec![sec(
-            "路径导航",
-            "在编辑器顶部或底部显示文件结构导航。",
-            vec![
-                b("show", "显示路径导航", "在编辑器中显示面包屑。", true),
-                c(
-                    "placement",
-                    "位置",
-                    "选择路径导航放置的位置。",
-                    "顶部",
-                    &["顶部", "底部"],
-                ),
-                b(
-                    "show_members",
-                    "显示方法与类",
-                    "在面包屑中包含符号成员。",
-                    true,
-                ),
-            ],
-        )],
-        "editor.general.sticky-lines" => vec![sec(
-            "粘性行",
-            "滚动时固定显示当前作用域的方法或类声明。",
-            vec![
-                b("enabled", "启用粘性行", "滚动编辑器时显示粘性行。", true),
-                i("max_lines", "最大粘性行数", "范围 1–20。", 5, 1, 20),
-                c(
-                    "scope",
-                    "显示范围",
-                    "选择粘性行包含的语法结构。",
-                    "当前作用域与父级",
-                    &["仅当前作用域", "当前作用域与父级", "全部外层结构"],
-                ),
-            ],
-        )],
-        "editor.console-font" => vec![sec(
-            "控制台字体",
-            "配置运行控制台使用的等宽字体。",
-            vec![
-                p(
-                    "family",
-                    "字体",
-                    "系统字体名称，留空使用编辑器字体。",
-                    "",
-                    "例如 JetBrains Mono",
-                    false,
-                ),
-                i("size", "字号", "范围 8–36。", 13, 8, 36),
-                i("line_height", "行高", "范围 12–60。", 18, 12, 60),
-            ],
-        )],
-        "editor.colors" => vec![sec(
-            "配色方案",
-            "选择语法高亮与编辑器颜色方案。",
-            vec![
-                c(
-                    "scheme",
-                    "配色方案",
-                    "选择内置方案。",
-                    "跟随主题",
-                    &["跟随主题", "Islands Dark", "ManyIslands Light", "高对比度"],
-                ),
-                b(
-                    "semantic_highlighting",
-                    "启用语义高亮",
-                    "根据符号语义着色。",
-                    true,
-                ),
-                b(
-                    "inherited",
-                    "继承默认颜色",
-                    "未指定颜色的元素使用默认方案。",
-                    true,
-                ),
-            ],
-        )],
         "editor.code-style" => vec![sec(
             "代码样式",
             "配置缩进、制表符与代码风格。",
@@ -352,31 +229,7 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "editor.live-templates" => vec![sec(
-            "实时模板",
-            "配置代码片段模板的展开方式。",
-            vec![
-                b(
-                    "enabled",
-                    "启用实时模板",
-                    "输入缩写后可展开为代码模板。",
-                    true,
-                ),
-                c(
-                    "expand_key",
-                    "展开按键",
-                    "选择触发模板展开的按键。",
-                    "Tab",
-                    &["Tab", "Enter", "Space"],
-                ),
-                b(
-                    "surround",
-                    "启用环绕模板",
-                    "选中代码后可套用环绕模板。",
-                    true,
-                ),
-            ],
-        )],
+
         "editor.file-types" => vec![sec(
             "文件类型",
             "配置文件扩展名与语法高亮的关联。",
@@ -582,27 +435,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                     true,
                 ),
                 i("max_depth", "最大嵌套深度", "范围 1–10。", 3, 1, 10),
-            ],
-        )],
-        "editor.reader-mode" => vec![sec(
-            "阅读器模式",
-            "配置只读阅读排版与字体。",
-            vec![
-                b(
-                    "enabled",
-                    "默认使用阅读器模式",
-                    "打开文件时进入阅读排版。",
-                    false,
-                ),
-                p(
-                    "font",
-                    "阅读字体",
-                    "留空使用界面字体。",
-                    "",
-                    "例如 Georgia",
-                    false,
-                ),
-                i("font_size", "阅读字号", "范围 10–32。", 16, 10, 32),
             ],
         )],
 
@@ -1048,33 +880,7 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "tools.actions-on-save" => vec![sec(
-            "保存时的操作",
-            "配置保存文件时自动执行的动作。",
-            vec![
-                b(
-                    "optimize_imports",
-                    "优化 import",
-                    "保存时自动整理 import。",
-                    false,
-                ),
-                b("reformat", "重新格式化", "保存时按代码样式格式化。", false),
-                b(
-                    "run_actions",
-                    "运行已配置动作",
-                    "执行下方列出的保存时动作。",
-                    false,
-                ),
-                t(
-                    "actions",
-                    "动作列表",
-                    "以逗号分隔的动作 id。",
-                    "",
-                    "例如 OptimizeImports, ReformatCode",
-                    false,
-                ),
-            ],
-        )],
+
         "tools.startup-tasks" => vec![sec(
             "启动任务",
             "配置 IDE 启动后自动执行的任务。",
@@ -1095,25 +901,7 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "tools.external-tools" => vec![sec(
-            "外部工具",
-            "配置从 IDE 调用的外部命令。",
-            vec![
-                b(
-                    "enabled",
-                    "启用外部工具",
-                    "在工具菜单中显示外部工具。",
-                    true,
-                ),
-                c(
-                    "output",
-                    "输出位置",
-                    "选择外部工具输出显示方式。",
-                    "工具窗",
-                    &["工具窗", "终端", "不显示"],
-                ),
-            ],
-        )],
+
         "tools.diff-merge" => vec![sec(
             "差异与合并",
             "配置差异查看器与合并工具。",
@@ -1173,47 +961,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
         // ---------------------------------------------------------- 数据库
 
         // ---------------------------------------------------------- 备份同步
-        "backup-sync" => vec![sec(
-            "Backup and Sync",
-            "配置设置备份与跨设备同步（未启用时全部选项仅保存在本机）。",
-            vec![
-                b(
-                    "enabled",
-                    "启用备份与同步",
-                    "将 IDE 设置备份到所选位置。",
-                    false,
-                ),
-                b(
-                    "include_settings",
-                    "包含 IDE 设置",
-                    "同步外观、键位与编辑器选项。",
-                    true,
-                ),
-                b(
-                    "include_plugins",
-                    "包含插件列表",
-                    "同步已启用插件清单。",
-                    false,
-                ),
-                i(
-                    "interval_minutes",
-                    "同步间隔（分钟）",
-                    "范围 5–1440。",
-                    60,
-                    5,
-                    1440,
-                ),
-                p(
-                    "directory",
-                    "本地备份目录",
-                    "留空使用默认配置目录。",
-                    "",
-                    "例如 D:\\keyide-backup",
-                    false,
-                ),
-            ],
-        )],
-
         // ------------------------------------------------ R3-02 补齐的 Community 页面
         "language.xml.catalog" => vec![sec(
             "XML 目录",
@@ -1307,26 +1054,7 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "editor.code.folding" => vec![sec(
-            "折叠",
-            "配置代码折叠行为。",
-            vec![
-                b("enable_folding", "启用代码折叠", "显示可折叠区块。", true),
-                b("fold_imports", "折叠导入", "打开文件时折叠导入区块。", true),
-                b(
-                    "fold_one_line",
-                    "折叠单行区块",
-                    "允许折叠单行注释/区块。",
-                    false,
-                ),
-                b(
-                    "show_folding_outline",
-                    "显示折叠大纲",
-                    "在结构视图中显示折叠。",
-                    true,
-                ),
-            ],
-        )],
+
         "editor.code.postfix" => vec![sec(
             "后缀补全",
             "配置后缀模板补全。",

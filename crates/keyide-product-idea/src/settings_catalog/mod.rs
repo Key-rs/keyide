@@ -58,10 +58,13 @@ fn application_unified_entries(
 
 /// 平台目录节点 -> UI 树节点（只保留 Group/Page + factory_key/scope/owner 与描述信息）。
 fn tree_node_from_snapshot(node: &SettingsNode) -> TreeNode {
+    // `AutoImportOptionsConfigurable` is `projectConfigurable` but implements
+    // `VariableProjectAppLevel` with `isProjectLevel() == false`: the tree keeps
+    // Project scope for context/search, while header/sidebar show no scope icon.
     let project_scoped = matches!(
         node.scope,
         Some(SettingScope::Project | SettingScope::Workspace)
-    );
+    ) && node.id != "editor.general.import";
     let kind = if node.kind.is_group() {
         NodeKind::Group
     } else {
@@ -736,7 +739,8 @@ mod tests {
                 "language.default-xml-schemas",
             ]
         );
-        assert_eq!(child_ids("editor.font"), vec!["editor.console-font"]);
+        assert!(child_ids("editor.font").is_empty());
+        assert_eq!(child_ids("editor.colors"), vec!["editor.console-font"]);
         assert_eq!(
             child_ids("tools.diff-merge"),
             vec!["tools.external-diff-tools"]

@@ -137,13 +137,14 @@ BuiltinPageDescriptor::group_page(
     .children_provider("vcs.hub.children")
     .weight(45)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "backup-sync",
         "Backup and Sync",
         "配置 IDE 设置的备份与同步。",
         &["backup", "sync", "备份", "同步", "设置", "备份与同步"],
         APP,
         ide("intellij.settingsSync.core"),
+        "backup-sync",
     )
     .source("settings.sync", "title.settings.sync", "messages.SettingsSyncBundle")
     .provider("com.intellij.settingsSync.core.config.SettingsSyncConfigurableProvider")
@@ -508,13 +509,14 @@ BuiltinPageDescriptor::factory(
     .children_ep(SLOT_EDITOR_OPTIONS)
     .weight(190)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.general.import",
         "自动导入",
         "配置自动导入弹出窗口与候选项行为。",
         &["auto", "import", "自动导入", "导入"],
         PROJ,
         ide("intellij.platform.lang.impl"),
+        "editor.general.import",
     )
     .source(
         "editor.preferences.import",
@@ -540,13 +542,14 @@ BuiltinPageDescriptor::generic(
     .parent("editor.general")
     .slot(SLOT_EDITOR_OPTIONS)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.general.breadcrumbs",
         "路径导航",
         "配置编辑器顶部的路径导航栏。",
         &["breadcrumbs", "路径导航", "导航"],
         APP,
         ide("intellij.platform.ide.impl"),
+        "editor.general.breadcrumbs",
     )
     .source(
         "editor.breadcrumbs",
@@ -612,13 +615,14 @@ BuiltinPageDescriptor::generic(
     .parent("editor.code.completion")
     .slot(SLOT_COMPLETION)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.code.folding",
         "代码折叠",
         "配置代码折叠区域与默认折叠行为。",
         &["folding", "折叠", "代码折叠"],
         APP,
         ide("intellij.platform.lang.impl"),
+        "editor.code.folding",
     )
     .source(
         "editor.preferences.folding",
@@ -628,13 +632,14 @@ BuiltinPageDescriptor::generic(
     .parent("editor.general")
     .slot(SLOT_EDITOR_OPTIONS)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.general.console",
         "控制台",
         "配置控制台输出与命令执行行为。",
         &["console", "控制台", "输出"],
         APP,
         ide("intellij.platform.lang.impl"),
+        "editor.general.console",
     )
     .source("Console", "configurable.Console.display.name", "messages.IdeBundle")
     .parent("editor.general")
@@ -705,13 +710,14 @@ BuiltinPageDescriptor::group_page(
     .dynamic()
     .children_ep(SLOT_SMART_KEYS)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.general.sticky-lines",
         "粘性行",
         "配置编辑器粘性行（Sticky Lines）显示范围。",
         &["sticky", "lines", "粘性行"],
         APP,
         ide("intellij.platform.ide.impl"),
+        "sticky-lines",
     )
     .source(
         "editor.stickyLines",
@@ -736,7 +742,7 @@ BuiltinPageDescriptor::generic(
     .under_group("group.editor")
     .weight(189)
 ,
-BuiltinPageDescriptor::group_page(
+BuiltinPageDescriptor::generic(
         "editor.font",
         "字体",
         "配置编辑器字体、字号与行距。",
@@ -752,24 +758,24 @@ BuiltinPageDescriptor::group_page(
     .under_group("group.editor")
     .weight(188)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.console-font",
         "控制台字体",
         "配置控制台字体与字号。",
         &["console", "font", "控制台字体", "字体"],
         APP,
         ide("intellij.platform.ide.impl"),
+        "editor.console-font",
     )
     .source(
-        "app.console.font",
-        "configurable.console.font.name",
-        "messages.IdeBundle",
+        "reference.settingsdialog.IDE.editor.colors.ConsoleFont",
+        "title.console.font",
+        "messages.ApplicationBundle",
     )
-    .provider("com.intellij.openapi.options.colors.pages.AppConsoleFontConfigurable$Provider")
-    .parent("editor.font")
+    .parent("editor.colors")
     .weight(188)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::group_page(
         "editor.colors",
         "配色方案",
         "配置编辑器颜色与字体方案。",
@@ -856,13 +862,14 @@ BuiltinPageDescriptor::generic(
     .under_group("group.editor")
     .weight(140)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.live-templates",
         "实时模板",
         "管理实时模板与模板上下文。",
         &["live", "templates", "实时模板", "模板"],
         APP,
         ide("intellij.platform.lang.impl"),
+        "editor.live-templates",
     )
     .source(
         "editing.templates",
@@ -933,13 +940,16 @@ BuiltinPageDescriptor::generic(
     .non_default_project()
     .under_group("group.editor")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.reader-mode",
         "阅读器模式",
-        "配置阅读器模式的字体与显示选项。",
-        &["reader", "mode", "阅读器模式"],
+        "配置阅读器模式的显示选项与视觉格式。",
+        &[
+            "reader", "mode", "阅读器模式", "阅读器", "连字", "代码视觉提示", "格式",
+        ],
         PROJ,
         ide("intellij.platform.lang.impl"),
+        "editor.reader-mode",
     )
     .source(
         "editor.reader.mode",
@@ -1074,7 +1084,7 @@ BuiltinPageDescriptor::generic(
     .under_group("group.language")
 ,
 // ----------------------------------------------------------------- tools group
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "tools.actions-on-save",
         "保存时的操作",
         "配置保存文件时自动执行的操作。",
@@ -1083,6 +1093,7 @@ BuiltinPageDescriptor::generic(
         ],
         PROJ,
         ide("intellij.platform.ide.impl"),
+        "tools.actions-on-save",
     )
     .source(
         "actions.on.save",
@@ -1124,13 +1135,14 @@ BuiltinPageDescriptor::generic(
     )
     .parent("tools.diff-merge")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "tools.external-tools",
         "外部工具",
         "配置外部工具与命令。",
         &["external", "tools", "外部工具", "命令"],
         APP,
         ide("intellij.platform.execution.impl"),
+        "tools.external-tools",
     )
     .source("preferences.externalTools", "tools.settings.title", "messages.ToolsBundle")
     .under_group("group.tools")

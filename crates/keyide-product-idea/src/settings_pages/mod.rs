@@ -6,18 +6,28 @@
 //! 产品运行时副作用经 `keyide_ui::host::{ActionHost, SettingsHost}` 调用。
 
 mod accessibility;
+mod actions_on_save_page;
 mod appearance;
+mod backup_sync_page;
+mod breadcrumbs_page;
 mod certificates_page;
+mod console_font_page;
 mod data_editors_page;
 mod date_format_page;
+mod editor_console_page;
+mod editor_folding_page;
+mod editor_import_page;
+mod external_tools_page;
 mod file_colors_page;
 mod fixture_specs;
+mod form;
 mod forms;
 mod generic;
 mod http_proxy_page;
 mod keymap;
 mod keymap_data;
 mod language_region_page;
+mod live_templates_page;
 mod menus_toolbars;
 mod notifications_page;
 mod operations_page;
@@ -28,11 +38,16 @@ mod plugins_page;
 mod presentation_assistant_page;
 mod privacy_page;
 mod quick_lists_page;
+mod raw_keys;
+mod reader_mode_page;
+mod registry;
 mod required_plugins_page;
 mod scopes_page;
 mod spec;
+mod sticky_lines_page;
 mod trusted_locations_page;
 mod updates_page;
+mod widgets;
 
 pub use generic::GenericPagesDraft;
 
@@ -53,6 +68,7 @@ use keyide_ui::settings::ui::{
 
 use keymap::KeymapState;
 use plugin_page::PluginPagesDraft;
+use registry::{PageInitContext, SettingsPageModule};
 
 pub fn tr(cx: &App, key: &str) -> SharedString {
     keyide_ui::host::host_application(cx)
@@ -87,6 +103,17 @@ pub struct IdeaSettingsPages {
     trusted_locations_ui: trusted_locations_page::TrustedLocationsUiState,
     path_variables_ui: path_variables_page::PathVariablesUiState,
     presentation_assistant_ui: presentation_assistant_page::PresentationAssistantUiState,
+    backup_sync_ui: backup_sync_page::BackupSyncUiState,
+    breadcrumbs_ui: breadcrumbs_page::BreadcrumbsUiState,
+    editor_console_ui: editor_console_page::EditorConsoleUiState,
+    modules: Vec<Box<dyn SettingsPageModule>>,
+    sticky_lines_ui: sticky_lines_page::StickyLinesUiState,
+    editor_folding_ui: editor_folding_page::EditorFoldingUiState,
+    editor_import_ui: editor_import_page::EditorImportUiState,
+    live_templates_ui: live_templates_page::LiveTemplatesUiState,
+    actions_on_save_ui: actions_on_save_page::ActionsOnSaveUiState,
+    console_font_ui: console_font_page::ConsoleFontUiState,
+    external_tools_ui: external_tools_page::ExternalToolsUiState,
     notifications_scroll: keyide_ui::kit::ScrollHandle,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -197,6 +224,21 @@ impl IdeaSettingsPages {
             IdeaSettingsPages::path_variables_init(settings.as_ref(), window, cx);
         let presentation_assistant_ui =
             IdeaSettingsPages::presentation_assistant_init(settings.as_ref(), window, cx);
+        let backup_sync_ui = IdeaSettingsPages::backup_sync_init(settings.as_ref(), window, cx);
+        let breadcrumbs_ui = IdeaSettingsPages::breadcrumbs_init(settings.as_ref(), window, cx);
+        let editor_console_ui =
+            IdeaSettingsPages::editor_console_init(settings.as_ref(), window, cx);
+        let sticky_lines_ui = IdeaSettingsPages::sticky_lines_init(settings.as_ref(), window, cx);
+        let editor_folding_ui =
+            IdeaSettingsPages::editor_folding_init(settings.as_ref(), window, cx);
+        let editor_import_ui = IdeaSettingsPages::editor_import_init(settings.as_ref(), window, cx);
+        let live_templates_ui =
+            IdeaSettingsPages::live_templates_init(settings.as_ref(), window, cx);
+        let actions_on_save_ui =
+            IdeaSettingsPages::actions_on_save_init(settings.as_ref(), window, cx);
+        let console_font_ui = IdeaSettingsPages::console_font_init(settings.as_ref(), window, cx);
+        let external_tools_ui =
+            IdeaSettingsPages::external_tools_init(settings.as_ref(), window, cx);
         let mut subscriptions = vec![
             date_format_page::watch_input(&date_format_ui.input, cx),
             certificates_page::watch_input(&certificates_ui.add_input, cx),
@@ -213,6 +255,27 @@ impl IdeaSettingsPages {
             &presentation_assistant_ui,
             cx,
         ));
+        subscriptions.extend(backup_sync_page::watch_inputs(&backup_sync_ui, cx));
+        subscriptions.extend(breadcrumbs_page::watch_inputs(&breadcrumbs_ui, cx));
+        subscriptions.extend(editor_console_page::watch_inputs(&editor_console_ui, cx));
+        subscriptions.extend(sticky_lines_page::watch_inputs(&sticky_lines_ui, cx));
+        subscriptions.extend(editor_folding_page::watch_inputs(&editor_folding_ui, cx));
+        subscriptions.extend(editor_import_page::watch_inputs(&editor_import_ui, cx));
+        subscriptions.extend(live_templates_page::watch_inputs(&live_templates_ui, cx));
+        subscriptions.extend(actions_on_save_page::watch_inputs(&actions_on_save_ui, cx));
+        subscriptions.extend(console_font_page::watch_inputs(&console_font_ui, cx));
+        subscriptions.extend(external_tools_page::watch_inputs(&external_tools_ui, cx));
+        let modules: Vec<Box<dyn SettingsPageModule>> =
+            vec![Box::new(reader_mode_page::init_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ))];
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -239,6 +302,17 @@ impl IdeaSettingsPages {
             trusted_locations_ui,
             path_variables_ui,
             presentation_assistant_ui,
+            backup_sync_ui,
+            breadcrumbs_ui,
+            editor_console_ui,
+            modules,
+            sticky_lines_ui,
+            editor_folding_ui,
+            editor_import_ui,
+            live_templates_ui,
+            actions_on_save_ui,
+            console_font_ui,
+            external_tools_ui,
             notifications_scroll: keyide_ui::kit::ScrollHandle::new(),
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -253,6 +327,25 @@ impl IdeaSettingsPages {
     /// 插件设置页字段输入框。
     pub fn plugin_field_input(&self, page_id: &str, key: &str) -> Option<Entity<InputState>> {
         self.plugin_pages.field_input(page_id, key)
+    }
+
+    /// 新注册页面（`SettingsPageModule`）的字段展示值（测试/诊断）。
+    pub fn form_field_value(&self, page_id: &str, field: &str) -> Option<String> {
+        self.modules
+            .iter()
+            .find(|module| module.page_id() == page_id)
+            .and_then(|module| module.debug_value(field))
+    }
+
+    fn module_content_widths(&self) -> Vec<(String, f32)> {
+        self.modules
+            .iter()
+            .filter_map(|module| {
+                module
+                    .content_width()
+                    .map(|width| (module.page_id().to_string(), width))
+            })
+            .collect()
     }
 
     fn inputs(&self) -> Vec<Entity<InputState>> {
@@ -277,6 +370,19 @@ impl IdeaSettingsPages {
         inputs.extend(self.trusted_locations_ui.input_entities());
         inputs.extend(self.path_variables_ui.input_entities());
         inputs.extend(self.presentation_assistant_ui.input_entities());
+        inputs.extend(self.backup_sync_ui.input_entities());
+        inputs.extend(self.breadcrumbs_ui.input_entities());
+        inputs.extend(self.editor_console_ui.input_entities());
+        inputs.extend(self.sticky_lines_ui.input_entities());
+        inputs.extend(self.editor_folding_ui.input_entities());
+        inputs.extend(self.editor_import_ui.input_entities());
+        inputs.extend(self.live_templates_ui.input_entities());
+        inputs.extend(self.actions_on_save_ui.input_entities());
+        inputs.extend(self.console_font_ui.input_entities());
+        inputs.extend(self.external_tools_ui.input_entities());
+        for module in &self.modules {
+            inputs.extend(module.input_entities());
+        }
         inputs
     }
 
@@ -303,9 +409,27 @@ impl IdeaSettingsPages {
             || self.path_variables_dirty(cx)
             || self.presentation_assistant_dirty(cx)
             || self.keymap_dirty(cx)
+            || self.backup_sync_dirty(cx)
+            || self.breadcrumbs_dirty(cx)
+            || self.editor_console_dirty(cx)
+            || self.sticky_lines_dirty(cx)
+            || self.editor_folding_dirty(cx)
+            || self.editor_import_dirty(cx)
+            || self.live_templates_dirty(cx)
+            || self.actions_on_save_dirty(cx)
+            || self.console_font_dirty(cx)
+            || self.external_tools_dirty(cx)
+            || self.modules.iter().any(|module| module.is_dirty(cx))
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
+        if let Some(module) = self
+            .modules
+            .iter()
+            .find(|module| module.page_id() == page_id)
+        {
+            return module.is_dirty(cx);
+        }
         match page_id {
             "look-feel" => self.appearance_ui.is_dirty(),
             "accessibility" => self.accessibility_ui.is_dirty(),
@@ -327,6 +451,16 @@ impl IdeaSettingsPages {
             "path-variables" => self.path_variables_dirty(cx),
             "presentation-assistant" => self.presentation_assistant_dirty(cx),
             "keymap" => self.keymap_dirty(cx),
+            "backup-sync" => self.backup_sync_dirty(cx),
+            "editor.general.breadcrumbs" => self.breadcrumbs_dirty(cx),
+            "editor.general.console" => self.editor_console_dirty(cx),
+            "editor.general.sticky-lines" => self.sticky_lines_dirty(cx),
+            "editor.code.folding" => self.editor_folding_dirty(cx),
+            "editor.general.import" => self.editor_import_dirty(cx),
+            "editor.live-templates" => self.live_templates_dirty(cx),
+            "tools.actions-on-save" => self.actions_on_save_dirty(cx),
+            "editor.console-font" => self.console_font_dirty(cx),
+            "tools.external-tools" => self.external_tools_dirty(cx),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -368,6 +502,41 @@ impl IdeaSettingsPages {
         if let Err(error) = self.keymap_validate(cx) {
             return Err(("keymap".to_string(), error));
         }
+        if let Err(error) = self.backup_sync_validate(cx) {
+            return Err(("backup-sync".to_string(), error));
+        }
+        if let Err(error) = self.breadcrumbs_validate(cx) {
+            return Err(("editor.general.breadcrumbs".to_string(), error));
+        }
+        if let Err(error) = self.editor_console_validate(cx) {
+            return Err(("editor.general.console".to_string(), error));
+        }
+        if let Err(error) = self.sticky_lines_validate(cx) {
+            return Err(("editor.general.sticky-lines".to_string(), error));
+        }
+        if let Err(error) = self.editor_folding_validate(cx) {
+            return Err(("editor.code.folding".to_string(), error));
+        }
+        if let Err(error) = self.editor_import_validate(cx) {
+            return Err(("editor.general.import".to_string(), error));
+        }
+        if let Err(error) = self.live_templates_validate(cx) {
+            return Err(("editor.live-templates".to_string(), error));
+        }
+        if let Err(error) = self.actions_on_save_validate(cx) {
+            return Err(("tools.actions-on-save".to_string(), error));
+        }
+        if let Err(error) = self.console_font_validate(cx) {
+            return Err(("editor.console-font".to_string(), error));
+        }
+        if let Err(error) = self.external_tools_validate(cx) {
+            return Err(("tools.external-tools".to_string(), error));
+        }
+        for module in &self.modules {
+            if let Err(error) = module.validate(cx) {
+                return Err((module.page_id().to_string(), error));
+            }
+        }
         Ok(())
     }
 
@@ -408,6 +577,27 @@ impl IdeaSettingsPages {
         let trusted_locations_updates = self.trusted_locations_updates();
         let path_variables_updates = self.path_variables_updates(cx);
         let presentation_assistant_updates = self.presentation_assistant_updates(cx);
+        let breadcrumbs_updates = self.breadcrumbs_updates(cx);
+        let editor_console_updates = self.editor_console_updates(cx);
+        let sticky_lines_updates = self.sticky_lines_updates(cx);
+        let editor_folding_updates = self.editor_folding_updates(cx);
+        let editor_import_updates = self.editor_import_updates(cx);
+        let live_templates_updates = self.live_templates_updates(cx);
+        let actions_on_save_updates = self.actions_on_save_updates(cx);
+        let console_font_updates = self.console_font_updates(cx);
+        let external_tools_updates = self.external_tools_updates(cx);
+        let module_updates: Vec<
+            Vec<(
+                String,
+                keyide_platform::settings::SettingScope,
+                keyide_platform::serde_json::Value,
+            )>,
+        > = self
+            .modules
+            .iter()
+            .map(|module| module.build_updates(cx))
+            .collect();
+        let has_module_updates = module_updates.iter().any(|updates| !updates.is_empty());
         let keymap_dirty = self.keymap_dirty(cx);
         let keymap_snapshot = self.keymap_settings_snapshot(cx);
 
@@ -432,6 +622,16 @@ impl IdeaSettingsPages {
             || !trusted_locations_updates.is_empty()
             || !path_variables_updates.is_empty()
             || !presentation_assistant_updates.is_empty()
+            || !breadcrumbs_updates.is_empty()
+            || !editor_console_updates.is_empty()
+            || !sticky_lines_updates.is_empty()
+            || !editor_folding_updates.is_empty()
+            || !editor_import_updates.is_empty()
+            || !live_templates_updates.is_empty()
+            || !actions_on_save_updates.is_empty()
+            || !console_font_updates.is_empty()
+            || !external_tools_updates.is_empty()
+            || has_module_updates
             || keymap_dirty
         {
             use keyide_ui::settings::schema;
@@ -501,6 +701,38 @@ impl IdeaSettingsPages {
                 for (key, scope, value) in &presentation_assistant_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
+                for (key, scope, value) in &breadcrumbs_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &editor_console_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &sticky_lines_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &editor_folding_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &editor_import_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &live_templates_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &actions_on_save_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &console_font_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &external_tools_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for updates in &module_updates {
+                    for (key, scope, value) in updates {
+                        transaction.set_raw(key, *scope, value.clone())?;
+                    }
+                }
                 if keymap_dirty {
                     transaction.set(
                         &keyide_ui::settings::schema::keymap_settings_key(),
@@ -549,6 +781,59 @@ impl IdeaSettingsPages {
                     && key == keyide_ui::settings::schema::KEYMAP_SETTINGS_KEY
                 {
                     return Err(("keymap".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.editor.general.breadcrumbs.")
+                {
+                    return Err(("editor.general.breadcrumbs".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.editor.general.console.")
+                {
+                    return Err(("editor.general.console".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.editor.sticky-lines.")
+                {
+                    return Err(("editor.general.sticky-lines".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.editor.code.folding.")
+                {
+                    return Err(("editor.code.folding".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.editor.general.import.")
+                {
+                    return Err(("editor.general.import".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.editor.live-templates.")
+                {
+                    return Err(("editor.live-templates".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.tools-actions-on-save.")
+                {
+                    return Err(("tools.actions-on-save".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.console-font.")
+                {
+                    return Err(("editor.console-font".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.tools.external-tools.")
+                {
+                    return Err(("tools.external-tools".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && let Some(module) = self.modules.iter().find(|module| {
+                        key == module.key_prefix()
+                            || key.starts_with(&format!("{}.", module.key_prefix()))
+                    })
+                {
+                    return Err((module.page_id().to_string(), error.to_string()));
                 }
                 if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
                     && let Some(page_id) = self.plugin_pages.page_for_key(key)
@@ -612,6 +897,27 @@ impl IdeaSettingsPages {
         self.keymap_apply_runtime(cx)
             .map_err(|message| ("keymap".to_string(), message))?;
         self.keymap_mark_saved(cx);
+        self.backup_sync_mark_saved(cx);
+        self.breadcrumbs_mark_saved(cx);
+        self.editor_console_mark_saved(cx);
+        self.sticky_lines_mark_saved(cx);
+        self.editor_folding_mark_saved(cx);
+        self.editor_import_mark_saved(cx);
+        self.live_templates_mark_saved(cx);
+        self.actions_on_save_mark_saved(cx);
+        if let Some(application) = context
+            .application
+            .clone()
+            .or_else(|| self.application.clone())
+        {
+            self.console_font_apply_scheme(&application, cx)
+                .map_err(|error| ("editor.console-font".to_string(), error))?;
+        }
+        self.console_font_mark_saved(cx);
+        self.external_tools_mark_saved(cx);
+        for module in &mut self.modules {
+            module.mark_saved(cx);
+        }
         if let Some(application) = context
             .application
             .clone()
@@ -624,6 +930,15 @@ impl IdeaSettingsPages {
 
     /// 放弃指定页面的未保存草稿并重新从持久化设置加载（BHV-06）。
     fn discard_page(&mut self, page_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self
+            .modules
+            .iter()
+            .position(|module| module.page_id() == page_id)
+        {
+            self.modules[index].discard(window, cx);
+            cx.notify();
+            return;
+        }
         if page_id == "look-feel" {
             self.appearance_discard(window, cx);
             cx.notify();
@@ -723,6 +1038,56 @@ impl IdeaSettingsPages {
             cx.notify();
             return;
         }
+        if page_id == "backup-sync" {
+            self.backup_sync_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "editor.general.breadcrumbs" {
+            self.breadcrumbs_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "editor.general.console" {
+            self.editor_console_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "editor.general.sticky-lines" {
+            self.sticky_lines_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "editor.code.folding" {
+            self.editor_folding_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "editor.general.import" {
+            self.editor_import_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "editor.live-templates" {
+            self.live_templates_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "tools.actions-on-save" {
+            self.actions_on_save_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "editor.console-font" {
+            self.console_font_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "tools.external-tools" {
+            self.external_tools_discard(window, cx);
+            cx.notify();
+            return;
+        }
         if self.leaf_pages.has_page(page_id) {
             let settings = self
                 .project
@@ -765,6 +1130,9 @@ impl IdeaSettingsPages {
         let settings = Some(project.settings_service().clone());
         self.leaf_pages
             .consume_events(window, cx, settings.as_ref(), events);
+        for module in &mut self.modules {
+            module.on_settings_changed(window, cx, events);
+        }
     }
 
     fn sync_catalog(&mut self, tree: &[TreeNode], window: &mut Window, cx: &mut Context<Self>) {
@@ -797,6 +1165,13 @@ impl IdeaSettingsPages {
         style: &keyide_ui::design::Settings,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if let Some(module) = self
+            .modules
+            .iter()
+            .find(|module| module.factory_key() == factory_key || module.page_id() == page_id)
+        {
+            return Some(module.render(style, cx));
+        }
         match factory_key {
             "look-feel" => Some(self.appearance_page(style, cx)),
             "accessibility" => Some(self.accessibility_page(style, cx)),
@@ -818,6 +1193,16 @@ impl IdeaSettingsPages {
             "path-variables" => Some(self.path_variables_page(style, cx)),
             "presentation-assistant" => Some(self.presentation_assistant_page(style, cx)),
             "keymap" => Some(self.keymap_page(style, cx)),
+            "backup-sync" => Some(self.backup_sync_page(style, cx)),
+            "editor.general.breadcrumbs" => Some(self.breadcrumbs_page(style, cx)),
+            "editor.general.console" => Some(self.editor_console_page(style, cx)),
+            "sticky-lines" => Some(self.sticky_lines_page(style, cx)),
+            "editor.code.folding" => Some(self.editor_folding_page(style, cx)),
+            "editor.general.import" => Some(self.editor_import_page(style, cx)),
+            "editor.live-templates" => Some(self.live_templates_page(style, cx)),
+            "tools.actions-on-save" => Some(self.actions_on_save_page(style, cx)),
+            "editor.console-font" => Some(self.console_font_page(style, cx)),
+            "tools.external-tools" => Some(self.external_tools_page(style, cx)),
             "plugins" => Some(self.plugins_page(style, node, cx)),
             "advanced-settings" => Some(self.operations_page(style, node, cx)),
             "generic.page" => self.generic_page(page_id, node, style, cx),
@@ -832,6 +1217,7 @@ impl IdeaSettingsPages {
 pub struct IdeaSettingsPagesController {
     pages: Entity<IdeaSettingsPages>,
     _subscriptions: Vec<Subscription>,
+    module_widths: Vec<(String, f32)>,
 }
 
 impl IdeaSettingsPagesController {
@@ -863,11 +1249,20 @@ impl SettingsPagesController for IdeaSettingsPagesController {
     }
 
     fn page_content_width(&self, page_id: &str) -> Option<f32> {
-        match page_id {
+        if let Some(width) = match page_id {
             "look-feel" => Some(640.),
             "data-editors" => Some(692.),
+            "editor.general.console" => Some(582.),
+            "editor.code.folding" => Some(582.),
+            "editor.general.import" => Some(582.),
             _ => None,
+        } {
+            return Some(width);
         }
+        self.module_widths
+            .iter()
+            .find(|(id, _)| id == page_id)
+            .map(|(_, width)| *width)
     }
 
     fn validate(&self, cx: &App) -> Result<(), (String, String)> {
@@ -939,10 +1334,12 @@ impl SettingsPagesProvider for IdeaSettingsPagesProvider {
             view: init.view.clone(),
         };
         let pages = cx.new(|cx| IdeaSettingsPages::new(window, cx, &init));
+        let module_widths = pages.read(cx).module_content_widths();
         let subscription = cx.observe(&pages, |_, _, cx| cx.notify());
         Box::new(IdeaSettingsPagesController {
             pages,
             _subscriptions: vec![subscription],
+            module_widths,
         })
     }
 }
@@ -1011,6 +1408,16 @@ mod tests {
         for (id, factory_key) in [
             ("look-feel", "look-feel"),
             ("keymap", "keymap"),
+            ("backup-sync", "backup-sync"),
+            ("editor.general.breadcrumbs", "editor.general.breadcrumbs"),
+            ("editor.general.console", "editor.general.console"),
+            ("editor.general.sticky-lines", "sticky-lines"),
+            ("editor.code.folding", "editor.code.folding"),
+            ("editor.general.import", "editor.general.import"),
+            ("editor.live-templates", "editor.live-templates"),
+            ("tools.actions-on-save", "tools.actions-on-save"),
+            ("editor.console-font", "editor.console-font"),
+            ("tools.external-tools", "tools.external-tools"),
             ("plugins", "plugins"),
             ("notifications", "notifications"),
             ("data-editors", "data-editors"),
@@ -1020,6 +1427,7 @@ mod tests {
             ("path-variables", "path-variables"),
             ("presentation-assistant", "presentation-assistant"),
             ("advanced-settings", "advanced-settings"),
+            ("editor.reader-mode", "editor.reader-mode"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));
             assert_eq!(node.kind, NodeKind::Page);

@@ -160,7 +160,7 @@ fn nested_parent_overviews_links_navigation_follow_community_hierarchy(cx: &mut 
         }
         for (parent, child) in [
             ("editor.code.completion", "editor.code.completion.popup"),
-            ("editor.font", "editor.console-font"),
+            ("editor.colors", "editor.console-font"),
             ("tools.diff-merge", "tools.external-diff-tools"),
             ("tools.web-browsers", "tools.web-browsers.live-preview"),
             ("ai.mcp-server", "ai.mcp-server.tools"),

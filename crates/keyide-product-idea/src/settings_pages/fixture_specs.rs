@@ -6,24 +6,6 @@ use super::spec::SectionSpec;
 
 pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
     match page_id {
-        "backup-sync" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "config_button_enable",
-                    label: "启用 Backup and Sync:",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "enable_sync_choose_data_provider_login_button",
-                    label: "登录…",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "build.coverage" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -155,36 +137,7 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "editor.code.folding" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enable_folding",
-                    label: "启用代码折叠",
-                    help: "显示可折叠区块。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "fold_imports",
-                    label: "折叠导入",
-                    help: "打开文件时折叠导入区块。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "fold_one_line",
-                    label: "折叠单行区块",
-                    help: "允许折叠单行注释/区块。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "show_folding_outline",
-                    label: "显示折叠大纲",
-                    help: "在结构视图中显示折叠。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
+
         "editor.code.postfix" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -243,69 +196,7 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "editor.colors" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "scheme",
-                    label: "配色方案",
-                    help: "选择内置方案。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "跟随主题",
-                        choices: &["跟随主题", "Islands Dark", "ManyIslands Light", "高对比度"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "semantic_highlighting",
-                    label: "启用语义高亮",
-                    help: "根据符号语义着色。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "inherited",
-                    label: "继承默认颜色",
-                    help: "未指定颜色的元素使用默认方案。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.console-font" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "family",
-                    label: "字体",
-                    help: "系统字体名称，留空使用编辑器字体。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "例如 JetBrains Mono",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "size",
-                    label: "字号",
-                    help: "范围 8–36。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 13,
-                        min: 8,
-                        max: 36,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "line_height",
-                    label: "行高",
-                    help: "范围 12–60。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 18,
-                        min: 12,
-                        max: 60,
-                    },
-                },
-            ],
-        }]),
+
         "editor.copyright" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -412,120 +303,7 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "editor.general.breadcrumbs" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "show",
-                    label: "显示路径导航",
-                    help: "在编辑器中显示面包屑。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "placement",
-                    label: "位置",
-                    help: "选择路径导航放置的位置。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "顶部",
-                        choices: &["顶部", "底部"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "show_members",
-                    label: "显示方法与类",
-                    help: "在面包屑中包含符号成员。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.general.console" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "buffer_lines",
-                    label: "控制台缓冲行数",
-                    help: "范围 100–100000。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 2000,
-                        min: 100,
-                        max: 100000,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "wrap",
-                    label: "自动换行",
-                    help: "长输出在控制台内换行。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "highlight_errors",
-                    label: "高亮错误输出",
-                    help: "将 stderr 错误行标红。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.general.import" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "auto_import",
-                    label: "补全时自动导入",
-                    help: "接受补全后插入 import。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "merge_imports",
-                    label: "合并相同导入",
-                    help: "合并来自同一模块的导入项。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "exclude",
-                    label: "排除的包",
-                    help: "以逗号分隔的包名前缀。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "例如 java.awt, kotlinx.coroutines",
-                        required: false,
-                    },
-                },
-            ],
-        }]),
-        "editor.general.sticky-lines" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用粘性行",
-                    help: "滚动编辑器时显示粘性行。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "max_lines",
-                    label: "最大粘性行数",
-                    help: "范围 1–20。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 5,
-                        min: 1,
-                        max: 20,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "scope",
-                    label: "显示范围",
-                    help: "选择粘性行包含的语法结构。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "当前作用域与父级",
-                        choices: &["仅当前作用域", "当前作用域与父级", "全部外层结构"],
-                    },
-                },
-            ],
-        }]),
+
         "editor.grazi" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -644,65 +422,7 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "editor.live-templates" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用实时模板",
-                    help: "输入缩写后可展开为代码模板。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "expand_key",
-                    label: "展开按键",
-                    help: "选择触发模板展开的按键。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "Tab",
-                        choices: &["Tab", "Enter", "Space"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "surround",
-                    label: "启用环绕模板",
-                    help: "选中代码后可套用环绕模板。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.reader-mode" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "默认使用阅读器模式",
-                    help: "打开文件时进入阅读排版。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "font",
-                    label: "阅读字体",
-                    help: "留空使用界面字体。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "例如 Georgia",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "font_size",
-                    label: "阅读字号",
-                    help: "范围 10–32。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 16,
-                        min: 10,
-                        max: 32,
-                    },
-                },
-            ],
-        }]),
+
         "editor.spelling" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -983,40 +703,7 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "tools.actions-on-save" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "optimize_imports",
-                    label: "优化 import",
-                    help: "保存时自动整理 import。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "reformat",
-                    label: "重新格式化",
-                    help: "保存时按代码样式格式化。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "run_actions",
-                    label: "运行已配置动作",
-                    help: "执行下方列出的保存时动作。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "actions",
-                    label: "动作列表",
-                    help: "以逗号分隔的动作 id。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "例如 OptimizeImports, ReformatCode",
-                        required: false,
-                    },
-                },
-            ],
-        }]),
+
         "tools.csv-formats" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -1087,27 +774,7 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "tools.external-tools" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用外部工具",
-                    help: "在工具菜单中显示外部工具。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "output",
-                    label: "输出位置",
-                    help: "选择外部工具输出显示方式。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "工具窗",
-                        choices: &["工具窗", "终端", "不显示"],
-                    },
-                },
-            ],
-        }]),
+
         "tools.features-trainer" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
