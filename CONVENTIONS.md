@@ -128,7 +128,7 @@
    - `cargo test --workspace -j 2`（全部通过；记录 passed / ignored / failed 与各 crate 计数）
    - 可见占位扫描用户可见命中=0（`tools/ui_regression.py` 等工具/口径）；
    - 设置页/UI 切片另需 IDEA 参考 + keyide 实拍 + `diff`/测量表更新。
-2. **当前基线**（2026-12-21 清理后）：**1112 passed / 5 ignored / 0 failed**（根包 371、`keyide-language-pack-core` 21、`keyide-platform` 429 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 211）。除非明确删除并登记过时测试，测试数量不得低于此基线。
+2. **当前基线**（2026-12-21 清理后）：**1102 passed / 5 ignored / 0 failed**（根包 361、`keyide-language-pack-core` 21、`keyide-platform` 429 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 211）。除非明确删除并登记过时测试，测试数量不得低于此基线。
 3. **提交规则**：
    - 代码/测试与文档分开提交；
    - 提交信息说明切片/页面 ID、改动范围、验证结果（如 `feat(settings): ...` / `docs(plan): ...`）；

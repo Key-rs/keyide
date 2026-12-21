@@ -10,8 +10,8 @@
 - 设置目录核对结论（对本机 IDEA Community OSS 安装包全部 jar 描述符扫描，见 §4）：原有 124 叶页清单 = **12 已完成真实页 + 63 真实待做页 + 7 keyide 自有页（不在 IDEA 设置树）+ 25 幻影页（Community 不存在/拆分错误）+ 15 Java 生态页（不做）**；另有若干 Community 真实页面/父页原总账漏登，需要补回。
 - 清理完成：
   - 删除旧计划/设计/返工/审计文档 28 份（`docs/2026-12-15-*` 至 `docs/2026-12-21-ui-pixel-parity-rework.md` 等，除测量表外全部清空）；保留 `docs/2026-12-21-ui-pixel-parity-measurements.md` 作为已完成外壳/12 页的数值证据附录。
-  - 删除无效/误导测试：`src/tests/settings/fixture_pages_tests.rs`（90 条自动生成的通用占位规格测试）、`src/tests/settings/tests.rs::every_leaf_page_renders_real_generic_controls_without_placeholder`（锁死虚假 124 页模板覆盖）、`src/tests/settings/mod.rs::ep_bridge_tests::generic_catalog_projects_builtin_tree_and_search`（锁死错误 124 页计数）、`crates/keyide-product-idea/src/settings_catalog/mod.rs` 旧目录树测试（锁死 IU/OSS 混合树含幻影页）。共删除 **93 条**过时测试。
-- 清理后测试基线：**1112 passed / 5 ignored / 0 failed**（根包 371、`keyide-language-pack-core` 21、`keyide-platform` 429 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 211），全量门禁见 §6。
+  - 删除无效/误导测试：`src/tests/settings/fixture_pages_tests.rs`（90 条自动生成的通用占位规格测试）、`src/tests/settings/tests.rs::every_leaf_page_renders_real_generic_controls_without_placeholder`（锁死虚假 124 页模板覆盖）、`src/tests/settings/mod.rs::ep_bridge_tests::generic_catalog_projects_builtin_tree_and_search`（锁死错误 124 页计数）、`crates/keyide-product-idea/src/settings_catalog/mod.rs` 旧目录树测试（锁死 IU/OSS 混合树含幻影页），以及 10 条审计确认的重复/空转测试（catalog/keymap/menu_tree/dock/dnd/p2_2）；共删除 **103 条**过时测试。
+- 清理后测试基线：**1102 passed / 5 ignored / 0 failed**（根包 361、`keyide-language-pack-core` 21、`keyide-platform` 429 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 211），全量门禁见 §6。
 - 下一入口：**SET-1 统一设置描述符/注册表/目录模型**（见 §5）。
 
 ---
@@ -145,7 +145,7 @@
 
 ### SET-0 清理与基线（本轮已完成）
 - 删除旧计划/返工/总账/设计文档与无效测试（见检查点），保留测量表证据附录；更新 `PLAN.md`、`CONVENTIONS.md` 入口提示与 `THIRD_PARTY_NOTICES.md` 被删文档引用。
-- 验收：工作区干净；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets`、`cargo test --workspace -j 2` 全绿；清理后基线 1112 passed / 5 ignored；代码/测试与文档分开提交。
+- 验收：工作区干净；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --workspace --all-targets`、`cargo test --workspace -j 2` 全绿；清理后基线 1102 passed / 5 ignored；代码/测试与文档分开提交。
 
 ### SET-1 统一描述符/注册表/目录模型（P0，下一片）
 - 扩展 `ConfigurableEP`/`ConfigurableGroupDescriptor`：补齐 slot/placement/owner 来源、factory key、children_provider/provider 可用性、权重排序；统一 `SETTINGS_PAGE_EP` 兼容投影；`SettingsCatalog` 支持 weight/slot/child EP 解析与非默认工程/禁用插件过滤；去重/孤儿/循环/缺工厂诊断；目录快照变更通知。
@@ -205,7 +205,7 @@
   - `cargo check --workspace --all-targets`
   - `cargo test --workspace -j 2`
   - 可见占位扫描（`tools/ui_regression.py`/占位扫描口径）用户可见命中 = 0；像素差异由 `tools/ui_regression.py` + `settings_page_diff.py` 等工具记录。
-- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 1112 passed / 5 ignored（清理后）；SET-1 起逐步增加。
+- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 1102 passed / 5 ignored（清理后）；SET-1 起逐步增加。
 - 提交：每个切片代码/测试与文档分开提交；提交信息中文/英文均可但需说明切片 ID、范围与验证结果；提交前更新本文件检查点与进度、测量表（涉及像素时）、`THIRD_PARTY_NOTICES.md`（如新增参考素材）。
 - 文档：只维护本 `PLAN.md` + 测量证据表 `docs/2026-12-21-ui-pixel-parity-measurements.md`（+ 必要的独立 ledger 如后续由 SET-2 生成，须在本文件登记）；不再创建旧式多版本计划。
 
