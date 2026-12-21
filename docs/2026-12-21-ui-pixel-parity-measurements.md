@@ -1000,4 +1000,8 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
   - `vcs_log_page.rs` **899 → 428 行**；`vcs_log_tests.rs` **797 → 463 行**；3 条根测试 + 1 条页面单测 + 框架 `form` 单测覆盖 map/列/spinner。
   - 两页实现+测试合计由 4092 行降至 1811 行（减 55.7%）；含公共层新增后本次改动 net **-968 行**（`git diff --stat`: +2265/-3233）。
 - 视觉/行为回归：用同一隔离 Git 工程实拍 `after_foundation.png` 复核，`vcs.confirmation` content diff 9.44%（32024/339160，旧 32019）、`vcs.log` content diff 6.79%（23023/339160，旧 23018），控件/像素基线不回退；全部旧页测试保持通过。
-- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1226 passed / 5 ignored / 0 failed**；可见占位扫描 `TOTAL 5`（可见 0）。
+- 地基第二批（提交 `52e8d31`）：
+  - `widgets.rs`：新增 `primary_button_at`（accent 填充主按钮）、`DialogButtonSpec`、`dialog_footer`（标准对话框右下角 取消 76px + 确定 125px、间距 8、边距 16 + 错误消息行，供 shelf/mapping 弹层复用）。
+  - `form.rs`：`FormState` 增加瞬态选择态 `selected/select`（不进入 dirty，reset 清空），`FormView::selected` 暴露给自定义槽位，`debug_value("@selected:<id>")` 观测；新增 `RowKind::SelectionList` + `ListRowItem/ListRowsResolver`（动态行、左/右文本列、选中态、空态，自动点击选择与渲染），供 mapping/commit 等列表页使用。
+  - `path_support.rs`：目录访问检查 `DirectoryAccess`（空/不存在/可读/读拒绝/写拒绝/非目录）与 `ensure_directory`（存在校验/递归创建/错误分类），附真实临时目录测试。
+  - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1227 passed / 5 ignored / 0 failed**（product-idea 86）；可见占位扫描 `TOTAL 5`（可见 0）。
