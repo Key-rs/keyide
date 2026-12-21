@@ -3,6 +3,18 @@
 This project includes or depends on third-party open-source software. The original
 copyright and license notices apply to those components.
 
+## Settings directory descriptors (SET-2, 2026-12-21)
+
+`crates/keyide-product-idea/src/settings_builtin/` stores neutral settings-page
+metadata (page ids, titles, descriptions, keywords, scope, parent/group placement,
+weights, source module/plugin ids, i18n keys) derived from the locally installed
+IntelliJ IDEA Community OSS build (`IC-271.SNAPSHOT`, Apache-2.0) descriptor XMLs and
+its bundled Community resources, with Chinese display labels sampled from the local
+`localization-zh` language pack. No Ultimate/proprietary assets or plugin pages are
+included; Java-ecosystem plugin pages and promo pages are excluded. The data is
+transcribed into Rust tables (`descriptors.rs`) and is not a compiled copy of IDEA
+code; IntelliJ Community (Apache-2.0) remains the behavior/tree-semantics reference.
+
 ## Vendored PSI local-query assets (PSI-2, 2026-12-19)
 
 The following query files are derived from the `nvim-treesitter` project

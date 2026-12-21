@@ -3,17 +3,20 @@
 > **唯一有效规划入口**。本文件取代并已清理此前的 P1–P8、INF、UIF、UI 地基/硬化、UI 像素返工、设置逐页总账等全部旧版计划文档；旧文档从 `docs/` 删除（历史保留在 git 提交历史中），禁止再新建并行版本计划或把旧账数字/结论当作当前事实。
 > 执行模式：按本文件切片顺序持续执行；每个切片完成「实现 → 真实验证（源码依据/实机截图/像素差异/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交」后才进入下一片；只有全部完成、真正阻塞（写入本文件并继续其他可做项）或上下文上限才结束回合。
 
-**当前检查点（2026-12-21，SET-1 完成，SET-2 待开工）**
+**当前检查点（2026-12-21，SET-2 完成，SET-3 待开工）**
 
-- 基线提交：`16fb7f1 feat(settings): SET-1 统一设置描述符、目录装配快照与旧页兼容投影`。
-- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **12 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`；**SET-0** 清理与基线；**SET-1** 统一设置描述符/注册表/目录模型。
-- 设置目录核对结论（对本机 IDEA Community OSS 安装包全部 jar 描述符扫描，见 §4）：原有 124 叶页清单 = **12 已完成真实页 + 63 真实待做页 + 7 keyide 自有页（不在 IDEA 设置树）+ 25 幻影页（Community 不存在/拆分错误）+ 15 Java 生态页（不做）**；另有若干 Community 真实页面/父页原总账漏登，需要补回（SET-2 起以真实 Community 描述符重建）。
+- 基线提交：`68d0384 feat(settings): SET-2 按真实 Community 描述符重建设置目录并移除自有/幻影页`。
+- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **12 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`；**SET-0** 清理与基线；**SET-1**（`16fb7f1`）统一设置描述符/注册表/目录模型；**SET-2** 真实 Community 内置目录重建与页面分类落地。
+- 设置目录核对结论（本机 IDEA Community OSS 全量 jar 重扫，146 条 page-like 行）：`applicationConfigurable` 56、`projectConfigurable` 43 distinct、`groupConfigurable` 10、嵌套 `<configurable>` 13、`editorOptionsProvider` 7、`editorSmartKeysConfigurable` 6、`codeCompletionConfigurable` 4（非树面板）、`editorCompletionConfigurable` 2、其他非树面板 4；真实 Community 根顺序权重：外观与行为 70 → 按键映射 65 → 编辑器 60 → 插件 55 → 版本控制 45 → 构建/执行/部署 30 → 语言和框架 20 → AI 15 → 工具 10 → Backup and Sync 5 → 高级设置 0 → 其他设置 -10。
 - SET-1 交付（提交 `16fb7f1`）：
-  - 平台 `keyide_platform::ui::settings`：`ConfigurablePageKind::{Group, Schema, Custom { factory_key }}`；`ConfigurableEP` 补齐 `slot`/`children_provider`/`children_ep_name`/`with_factory_key` 等；`ConfigurableGroupDescriptor` 补齐 `description`/`children_ep_name`；新增 `SettingsOwner::{Ide{module}, Plugin{plugin_id}}`、`SettingsPlacement::{Root, Group, Page, Slot}`、`SettingsProviders`（provider 可用性 / children_provider / factory 登记）、`SettingsDiagnostic*`、不可变 `SettingsSnapshot`、可观察 `SettingsDirectory`（修订号 + 订阅/退订通知）与统一装配算法；旧 `SETTINGS_PAGE_EP` 经 `project_legacy_page`/`From<&Configurable>` 收敛为统一 `ConfigurableEP`。
-  - 目录装配支持权重降序→标题→id 排序、`parent_id` 优先于 `group_id`、slot 与 `children_ep_name` 匹配诊断、嵌套 `children` 与 `children_provider` 递归展开、禁用插件（应用持久化禁用 + 过滤上下文）与 `non_default_project`/provider 可用性过滤、重复 id/孤儿/循环/缺工厂/缺内容诊断（孤儿与循环归入“其他设置”）。
-  - UI `SettingsCatalog` 改由 `SettingsDirectory` 驱动：保留全部旧 API/行为并新增 `snapshot`/`diagnostics`/`revision`/`subscribe_changes`/`set_filter_context`/`set_non_default_project`/`set_disabled_plugins`/`register_provider`/`register_children_provider`/`register_factory`/`register_builtin_page(group)`/`refresh`；节点/页面描述符带 `owner`/`placement`/`factory_key`/`slot`/`weight`；旧页投影为 Schema 页且 `Legacy` 不再产生。
-  - 新增平台单测 +10（平台 439 passed / 5 ignored）、UI 单测 +7（UI 218 passed），全量门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1119 passed / 5 ignored / 0 failed**（根 361、语言包 21、平台 439+5 ignored、真实进程集成 3、cmake 7、product-idea 65、product-minimal 5、ui 218）；可见占位扫描 `TOTAL 5`（可见 0）。
-- 下一入口：**SET-2 真实 Community 内置目录重建 + 页面分类落地**（见 §5/§6）。
+  - 平台 `keyide_platform::ui::settings`：`ConfigurablePageKind::{Group, Schema, Custom { factory_key }}`、`slot`/`children_provider`/`children_ep_name`、`SettingsOwner::{Ide, Plugin}`、`SettingsPlacement::{Root, Group, Page, Slot}`、`SettingsProviders`、`SettingsDiagnostic*`、不可变 `SettingsSnapshot`、可观察 `SettingsDirectory` 与统一装配算法；旧 `SETTINGS_PAGE_EP` 经 `project_legacy_page` 投影到统一 `ConfigurableEP`。
+  - 目录装配支持权重降序→标题→id 排序、`parent_id` 优先于 `group_id`、slot 与 `children_ep_name` 匹配诊断、嵌套 `children` 与 `children_provider` 展开、禁用插件/`non_default_project`/provider 过滤、重复/孤儿/循环/缺工厂/缺内容诊断；UI `SettingsCatalog` 由 `SettingsDirectory` 驱动并暴露快照/诊断/订阅通知（平台 439 passed / 5 ignored，UI 218 passed）。
+- SET-2 交付（提交 `68d0384`）：
+  - 新增 `keyide-product-idea::settings_builtin` 真实 Community 内置描述符表（`descriptors.rs`：id/source_id/key/bundle/标题/keywords/scope/placement/slot/weight/owner/factory key；含 Editor General 与 `editorOptionsProvider` 子页、Editor Tabs/Gutter Icons/Smart Keys 4 语言子页/Code Completion Popup+Inline、Inlay Hints、Natural Languages、Schemas and DTDs 4 子页、Version Control hub 12 子页含 Ignored Files、Debugger、External Diff Tools、Live Preview、Default Exclusions、Template Data Languages、MCP 两页等真实页面；Java 生态插件页与 Ultimate/promo 页按边界排除）；12 完成页、keymap/plugins/advanced-settings 绑定现有实现工厂 key。
+  - 删除 `settings_catalog/catalog_*.rs` 手写树；新 `settings_catalog` 由平台 `assemble_settings_snapshot` 装配并投影 `TreeNode`，运行期 `SETTINGS_PAGE_EP` 插件页继续归入父分组/其他设置。
+  - 从设置树与 `IdeaSettingsPages` 路由/状态移除 7 个 keyide 自有页（`run`/`debug`/`test`/`build.debugger.{dap,server,profiles}`/`language.servers`），删除 `drafts.rs`/`language_servers.rs` 与对应表单，默认页改为 `look-feel`；底层 run/debug/test/language schema 与运行时保留。清理 `spec.rs`/`fixture_specs.rs` 中幻影/自有/未分类/Java 生态/已完成页死臂共 57+30 臂。
+  - 更新旧树测试并新增 5 条真实目录金标准测试（根/子页顺序与权重、作用域/owner/placement、关键词搜索、无重复/无缺失、无诊断）；删除 2 条过时自有页集成测试（根 361→359，product-idea 65→70）。门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1122 passed / 5 ignored / 0 failed**（根 359、语言包 21、平台 439+5 ignored、真实进程集成 3、cmake 7、product-idea 70、product-minimal 5、ui 218）；可见占位扫描 `TOTAL 5`（可见 0）。
+- 下一入口：**SET-3 页面工厂与通用设置壳去产品化**（见 §5/§6）。
 
 ---
 
@@ -153,10 +156,10 @@
 - 产出：平台/UI 单测（排序、放置槽、动态过滤、重复/孤儿诊断、兼容投影、树快照通知）；`bounded` 边界测试保持。
 - 验收：旧设置窗行为不回退；全量门禁绿（1119 passed / 5 ignored）；代码/文档分开提交。
 
-### SET-2 真实 Community 内置目录重建 + 页面分类落地（P0）
-- 新增 `settings_builtin/` 内置描述符表：按 §4 真实 Community 描述符（id/标题/key/描述/keywords/scope/placement/权重/来源模块/工厂 key）；删除 25 幻影页、从设置树移除 7 个 keyide 自有页（按 §4.2  relocate 功能/占位清理）；补回漏登真实父页/子页（Editor General、Editor Tabs、Smart Keys 子页、Code Completion、Inlay Hints、Version Control hub、Ignored Files、Debugger、External Diff Tools、Live Preview、Schemas and DTDs 等）；既有 12 完成页绑定现有实现工厂。
-- 产出：新目录模块（替换 `settings_catalog/catalog_*.rs`）、目录结构/顺序/作用域/搜索/关键词测试（金标准对照真实 Community 树）；删除/更新锁死旧 124 树的测试；清理 `spec.rs`/`fixture_specs.rs` 中幻影/自有页臂。
-- 验收：目录树与 Community 实机/描述符一一对应（无重复/无漏页/顺序与权重正确）；全量门禁绿；既有 12 页像素/行为测试全绿。
+### SET-2 真实 Community 内置目录重建 + 页面分类落地（已完成，`68d0384`）
+- 新增 `settings_builtin/` 真实 Community 内置描述符表；替换 `settings_catalog/catalog_*.rs`；删除 25 幻影页与 2 个未分类旧页、从设置树/路由移除 7 个 keyide 自有页，补回 Editor General/Editor Tabs/Gutter Icons/Smart Keys 子页/Code Completion 子页/Inlay Hints/Natural Languages/Schemas and DTDs/Version Control hub/Ignored Files/Debugger/External Diff Tools/Live Preview/Default Exclusions/Template Data Languages/MCP；Java 生态与 Ultimate promo 页排除；既有 12 完成页及 keymap/plugins/advanced-settings 绑定现有实现工厂。
+- 产出：新目录模块 + 5 条真实目录金标准测试（顺序/权重/作用域/owner/placement/搜索/无诊断）；清理 `spec.rs`/`fixture_specs.rs` 幻影/自有/未分类/Java/已完成死臂；删除 2 条过时自有页集成测试（登记 359 根、product-idea 70）。
+- 验收：目录树与 Community 描述符分类/顺序/作用域/关键词一一对应（同级同权重按标题 UTF-8 升序→id，符合 §5.1 规则）；全量门禁绿（1122 passed / 5 ignored）；既有 12 页像素/行为测试全绿。
 
 ### SET-3 页面工厂与通用设置壳去产品化（P0）
 - `keyide-ui::settings::ui::tree` 移除产品 `NodeKind`；节点只保留 Group/Page + factory_key/scope/owner；实现 `GroupOverview`/`SchemaForm`/`Custom(factory_key)` 工厂注册与分发；`IdeaSettingsPages` 改为组合根/工厂宿主，现有 12 页包装为工厂过渡（可分步拆页控制器）。
@@ -206,12 +209,12 @@
   - `cargo check --workspace --all-targets`
   - `cargo test --workspace -j 2`
   - 可见占位扫描（`tools/ui_regression.py`/占位扫描口径）用户可见命中 = 0；像素差异由 `tools/ui_regression.py` + `settings_page_diff.py` 等工具记录。
-- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 1119 passed / 5 ignored（SET-1 后）；SET-2 起逐步增加（删除锁死旧树/自有页的过时测试须在提交中登记前后数量）。
+- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 1122 passed / 5 ignored（SET-2 后，已登记删除根包 2 条过时自有页测试）；SET-3 起逐步增加。
 - 提交：每个切片代码/测试与文档分开提交；提交信息中文/英文均可但需说明切片 ID、范围与验证结果；提交前更新本文件检查点与进度、测量表（涉及像素时）、`THIRD_PARTY_NOTICES.md`（如新增参考素材）。
 - 文档：只维护本 `PLAN.md` + 测量证据表 `docs/2026-12-21-ui-pixel-parity-measurements.md`（+ 必要的独立 ledger 如后续由 SET-2 生成，须在本文件登记）；不再创建旧式多版本计划。
 
 ## 8. 当前检查点 / 下一入口
 
-- 已完成：SET-0 清理与基线；SET-1 统一描述符/注册表/目录模型（`16fb7f1`）。
-- 下一入口：**SET-2 真实 Community 内置目录重建 + 页面分类落地** → SET-3 → SET-4 → SET-5 → SET-6 → SET-7（首真实页 `notifications`）。
+- 已完成：SET-0 清理与基线；SET-1 统一描述符/注册表/目录模型（`16fb7f1`）；SET-2 真实 Community 内置目录重建（`68d0384`）。
+- 下一入口：**SET-3 页面工厂与通用设置壳去产品化** → SET-4 → SET-5 → SET-6 → SET-7（首真实页 `notifications`）。
 - 当前工作区：见 `git status`；旧计划已删除，只保留测量表证据；禁止恢复旧计划或旧 124/213 目录测试。
