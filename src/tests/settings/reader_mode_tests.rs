@@ -5,26 +5,21 @@
 //!    选择方案菜单/遮罩、Apply 稀疏写 Project 作用域并清脏、重开读回、discard 恢复；
 //! 2. 页面与控件相对页面原点几何（复选框/单选槽位 16×16、行距 29px、下拉 132×28、
 //!    标签 x 偏移 24px、说明行占位、分组标题位置与禁用态几何稳定）。
-
 use super::support::SettingsHarness;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{App, Entity, TestAppContext, Window};
 use keyide_platform::serde_json::json;
 use keyide_product_idea::settings_pages::IdeaSettingsPages;
 use keyide_ui::settings::ui::SettingsPagesController as _;
-
 const PAGE_ID: &str = "editor.reader-mode";
 const PREFIX: &str = "idea.settings.reader-mode";
 const ROOT_ID: &str = "settings-editor-reader-mode-page";
-
 fn elem(suffix: &str) -> String {
     format!("settings-editor-reader-mode-{suffix}")
 }
-
 fn field(pages: &Entity<IdeaSettingsPages>, cx: &App, name: &str) -> Option<String> {
     pages.read(cx).form_field_value(PAGE_ID, name)
 }
-
 fn label_of(window: &Window, id: &str) -> Option<String> {
     window
         .try_find(id.to_string())
@@ -236,6 +231,25 @@ fn reader_mode_page_defaults_toggles_apply_persist_and_reset(cx: &mut TestAppCon
     }
     assert_eq!(
         harness.raw_application(cx, &format!("{PREFIX}.show_warnings")),
+        None
+    );
+    // schema 校验：方案对象类型非法时 SettingsService 拒绝写入（Project 作用域保留原值）。
+    let rejected = harness.update_window(cx, |_, cx, _| {
+        let project = keyide_ui::host::host_project(cx).expect("工程上下文");
+        project.settings_service().set_raw(
+            &format!("{PREFIX}.visual_formatting_chosen_scheme"),
+            keyide_platform::settings::SettingScope::Project,
+            json!("not-an-object"),
+        )
+    });
+    assert!(
+        rejected
+            .as_ref()
+            .is_err_and(|error| error.to_string().contains("方案")),
+        "非法方案类型应被 schema 拒绝: {rejected:?}"
+    );
+    assert_eq!(
+        harness.raw_project(cx, &format!("{PREFIX}.visual_formatting_chosen_scheme")),
         None
     );
     // 重开读回：新窗口反映已持久化值、不脏；无页内重置按钮。

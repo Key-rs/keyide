@@ -1,4 +1,6 @@
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use gpui_kit::ParentElement as _;
 use gpui_kit::Styled as _;
 use gpui_kit::component::ActiveTheme as _;
@@ -30,8 +32,12 @@ fn open_appearance_window(
     gpui_kit::Entity<SettingsView>,
     gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
 ) {
-    let base =
-        std::env::temp_dir().join(format!("keyide-settings-appearance-{}", std::process::id()));
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let base = std::env::temp_dir().join(format!(
+        "keyide-settings-appearance-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     if base.exists() {
         std::fs::remove_dir_all(&base).ok();
     }
