@@ -280,6 +280,25 @@ geometry/pixel tests remain the visual acceptance evidence.
   `TrustedPaths.kt`；中文文案参考本机 IDEA 2026.3 中文语言包 `IdeBundle/UIBundle/LangBundle` 资源；
   `+`/`−`/↑/↓ 图标为按测量独立绘制的矢量图形，未复制 JVM 源码或图标资产。
 
+- 设置页「路径变量」专用页（`crates/keyide-product-idea/src/settings_pages/path_variables_page.rs`）
+  行为/布局参考 IntelliJ Community (Apache-2.0) `PathMacroConfigurable.java`、`PathMacroListEditor.java`、
+  `PathMacroListEditorUI.kt`、`PathMacroTable.java`、`PathMacroEditor.kt`、`PathMacrosImpl.kt`、
+  `PathMacrosCollector.kt`；中文文案参考本机 IDEA 2026.3 中文语言包 `messages/ApplicationBundle` 与
+  `messages/IdeBundle` 资源；`+`/`−`/编辑铅笔图标为按测量独立绘制的矢量图形，未复制 JVM 源码或图标资产。
+
+
+- 设置页「Presentation Assistant」专用页（`crates/keyide-product-idea/src/settings_pages/presentation_assistant_page.rs`）
+  行为/布局参考 IntelliJ Community (Apache-2.0) `PresentationAssistantConfigurable.kt`、`PresentationAssistantSettings.kt`、
+  `PresentationAssistant.kt`、`KeymapKind.kt`、`ShortcutPresenter.kt`、`ActionInfoPopupGroup.kt`；中文文案参考本机
+  IDEA 2026.3 中文语言包 `messages/IdeBundle`；下拉箭头与菜单为独立绘制的 gpui-kit 控件，未复制 JVM 源码或图标资产。
+
+- 设置页「按键映射」专用页（`crates/keyide-product-idea/src/settings_pages/keymap.rs`、`keymap_data.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `KeymapPanel.java`、`KeymapPanelUi.java`、`KeymapSchemeManager.java`、`KeymapScheme.java`、
+  `KeymapImpl.kt`、`KeymapManagerImpl.kt`、`AbstractSchemesPanel.java`、`KeymapSelector.java`、`EditableSchemesCombo.java`、
+  `ActionsTree.java`、`KeyboardShortcutDialog.java`、`ActionTreeGroupUtil.kt`；中文文案参考本机 IDEA 2026.3 中文语言包
+  `KeyMapBundle`/`IdeBundle`/`ApplicationBundle`/`ActionsBundle`/`ExternalSystemBundle`/`CommonBundle`；图标与键帽为按测量
+  独立绘制的矢量图形，未复制 JVM 源码或图标资产；动作树数据取自 keyide 自身真实 `ActionRegistry`/`menu_data`。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（记录于 `PLAN.md` 当前总计划/历史提交；旧版硬化计划文档已清理）参考 IntelliJ Community

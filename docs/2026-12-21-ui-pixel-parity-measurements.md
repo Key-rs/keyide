@@ -648,3 +648,83 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：keyide 当前没有受信任项目/路径信任判定、终端禁用、`onProjectTrusted/onProjectUntrusted` 事件或系统受信任路径过滤等运行时消费者，本页仅持久化设置列表；`+` 对话框仅文本路径输入，源码 `TextFieldWithBrowseButton` 的原生文件夹选择按钮（选择受信任的位置）因无原生文件选择服务未实现；合作方 `trustedHostsConfigurableProvider` 附加面板与 Gateway 可信主机页未实现；嵌入弹层为应用内视觉近似（无 Esc/Enter 快捷键与原生模态焦点限制）。
 - 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 trusted-locations 旧 3 个臆造通用选项（`trust_on_open`/`trusted_paths`/`disable_terminal_untrusted`）；`descriptors.rs` 由 `generic` 改为 `factory(..., "trusted-locations")`，描述修正为「配置被视为受信任的本地目录。」并补充关键词 目录/路径，保留 owner/group/scope/source/bundle。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1156 passed / 5 ignored / 0 failed**（根 387、language-pack 21、platform 441+5 ignored、真实进程 3、cmake 7、product-idea 72、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 32. 设置页逐页像素对齐 #20：`path-variables` 路径变量（2026-12-21，待批提交）
+
+### 32.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/path-variables.png`（884×692，Islands Dark，English UI；侧栏分隔线 x255，内容页 x272..867）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/path-variables/{after,compare,empty}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-pathvars-cfg` + 临时工程，884×692，zh-CN；`empty.png` 为全新配置空态实拍；`after.png` 为通过真实「添加变量」对话框添加参考图中的 `MAVEN_REPOSITORY` 后 **Apply 并重启 keyide 进程重新打开设置读取** 的实拍，同时验证磁盘持久化；旧通用页基线 content 6.28% = 21314/339160）。
+- 实时 IDEA 对照：本机 IDEA 已有参考图（tab 内 `MAVEN_REPOSITORY` 为用户全局 `path.macros.xml` 真实数据，非页面默认值）；源码与中文文案取自 `_ref/intellij-community` 的 `PathMacroConfigurable.java`、`PathMacroListEditor.java`、`PathMacroListEditorUI.kt`、`PathMacroTable.java`、`PathMacroEditor.kt`、`PathMacrosImpl.kt`、`PathMacrosCollector.kt` 与本机 `localization-zh.jar` 的 `ApplicationBundle`/`IdeBundle`。
+- 外观组顺序修正：参考侧栏顺序 Quick Lists → Required Plugins → Trusted Locations → Path Variables；为 `quick-lists`/`required-plugins`/`trusted-locations` 描述符补 weights 3/2/1（依次排在 data-editors(100) 与 path-variables(-10) 之间），同步修正 `settings_catalog` 顺序金标准测试。
+
+### 32.2 逐项坐标（IDEA 参考 vs keyide 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面/表格盒 | 页面 (272,85) 596×540；表格盒 (272,85)..(867,563) 596×479，1px `#26282C`，直角 | 页原点 (272,85)、尺寸 596×540，`page_content_width("path-variables")=None`；`box` rel `(0,0,596,479)`，实拍边框 y85/563、x272/867 完全一致 | 0 |
+| 工具栏 `+`/`−`/`✎` | 工具栏内容 24px + 底线 y110；`+` 墨迹 (279..291,91..103) 13×13 `#C3C5CB`；`−` (305..317,97) 13×1 `#5A5A5A`；铅笔 (332..344,91..103) 13×13 禁用灰 | `toolbar` rel `(1,1,594,25)`；按钮 rel `(2,1,24,24)`/`(28,1,24,24)`/`(54,1,24,24)`；实拍 `+`/`−` 墨迹与参考逐像素一致（25/13 px），铅笔核心点阵与参考核心重合；有选中行时 `−`/`✎` 切换启用 `s.icon` | 0（铅笔 AA 50px） |
+| 表头/列分隔 | 表头带 y111..134，底线 y135；列宽 297 + 1px 分隔线 x570（rel 298，仅表头 y112..134）+ 296；`Name` 墨迹 (281,119)-(315,127)，`Value` (578,118)-(609,127) `#D1D3D9` 13px | `header` rel `(1,26,594,25)`；`header-name` 起点 rel (9,26)、`header-value` 起点 rel (306,26)；分隔线 rel `(298,27,1,23)`（id `settings-path-variables-divider`），实拍 x570 y112..134；实拍「名称」墨迹 x281..307、「值」x578..591 | 盒/起点 0；中文宽度更短 |
+| 表体/空态/数据行 | 表体 y136..562 高 427 宽 594，无网格线；行高 24；参考行 `MAVEN_REPOSITORY` 墨迹 (276,142)-(401,153)、值 (573,141)-(749,153)；空态「没有路径变量」13px `#73767C`，`StatusText` 上 1/3 槽 | `body` rel `(1,51,594,427)`；空态 `top` rel y=188 高 16、水平中心 298±1；数据行 `row-0` rel `(1,51,594,24)`；名称文本左 rel x4（abs 276）、值左 rel x301（abs 573），实拍名称墨迹 (276,143)-(410,155)、值 (573,143)-(760,155) | 行盒/起点 0；UI 字体更宽、基线低 1–2px |
+| 忽略变量行 | 标签「忽略的变量:」墨迹 (273,584)-(379,596) `#D1D3D9`；输入框 (386,576)..(867,603) 482×28、1px `#40434A`、圆角 4、底 `#191A1C`；说明「使用 ; 分隔忽略的变量」12px `#73767C` 起点 x386 | `ignored-label` rel `(0,491,h28)`；`ignored-input` rel `(114,491,482,28)`；`ignored-helper` 起点 rel `(114,526)` 高 16；实拍中文标签墨迹 (272,584)-(339,595)、说明 (386,614)-(504,625)；输入框边框/底色/圆角与参考逐值一致，输入框像素差 0 | 盒/起点 0；中文宽度更短/说明低 1px |
+| 颜色令牌 | 页面底 `#191A1C`；边框/分隔 `#26282C`；主文字 `#D1D3D9`；次要/空态/说明 `#73767C`；启用图标 `#C3C5CB`；禁用图标 `#5A5A5A`；输入边 `#40434A`；选中行 `#2A4371`；空值宏名红 `#FF6464` | 全部复用 `Settings` 主题令牌或页面常量；实拍逐值一致 | 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | 重做前 21314/339160=6.28% → 重做后 **5310/339160 = 1.57%**（mean delta 1.381；sidebar 11.67%、header 11.33%、footer 2.63%）。分段：工具栏 50px（铅笔 AA）；表头 513px（中文「名称/值」vs 英文）；数据行 2586px（同文案 UI 字体宽/基线 1–2px）；忽略标签 846px 与说明 1315px（中文更短/1px 基线）；边框、输入框、盒位、颜色 0 差 | 记录 |
+
+### 32.3 选项/行为/测试
+- 真实持久化：两个 **Application 作用域** raw key（对齐源码 `PathMacrosImpl` 全局 `path.macros.xml`；描述符保持 `projectConfigurable` 的 PROJ scope）：`idea.settings.path-variables.user_macros`（JSON 对象 name→value，默认 `{}`）与 `idea.settings.path-variables.ignored_variables`（JSON 字符串数组，默认 `[]`）。schema 校验：`user_macros` 必须为对象且值全为字符串；`ignored_variables` 必须为字符串数组。Apply 按源码 `PathMacroTable.commit` 归一化：空白值行跳过、值 trim 后 `\`→`/` 并去掉末尾 `/`；显示值按 `obtainMacroPairs` 在 Windows 转回 `\`。加载时跳过 6 个系统宏名与空忽略名。
+- 行为：空态工具栏仅 `+` 可用；`+` 打开「添加变量」嵌入弹层，`✎` 打开「编辑变量」并预填当前行；OK 仅在名称匹配 `\$([\w\-.]+?)\$`（等价 `[A-Za-z0-9_.-]+`）且值 trim 非空且不为 `/` 时可用；添加时重名/系统宏（`APPLICATION_HOME_DIR`/`APPLICATION_PLUGINS_DIR`/`PROJECT_DIR`/`MODULE_WORKING_DIR`/`MODULE_DIR`/`USER_HOME`）报「名称为 {name} 的变量已存在」；编辑时名称不得为系统宏（OK 禁用），源码不校验与其他用户宏重名；添加后按名称排序并选中新行；编辑移除旧行后排序并按原下标选中；移除后优先同下标/末行；忽略变量按源码 `StringTokenizer(s, ";")` 解析（丢弃空段、逐段 trim、顺序敏感）；dirty = 表格显示列表或解析忽略列表相对 baseline 变化；Apply 只写变化键、成功后清脏清选中并重建显示；放弃/重开读回持久化值；空值行名称列红色 `#FF6464`。
+- 测试：`path_variables_page_add_edit_remove_apply_persist_and_reset`（空态/禁用按钮/取消/新增排序选中/重名与系统宏报错/编辑预填替换/移除选中回落/忽略解析/Apply 持久化与归一化/放弃恢复/重开窗口读回）、`path_variables_dialog_validation_ignored_parsing_and_schema`（OK 启用条件/非法名/空值/`/`/编辑系统宏禁用/遮罩取消/忽略等价不脏/schema 非法类型拒绝/合法预置重载与未知/排序）、`path_variables_page_matches_measured_layout_geometry`（页面、表格盒、工具栏 3 按钮、表头起点与列分隔线、表体/空态、忽略标签/输入/说明、数据行共 20 项几何断言 0 偏移）。
+- 运行时未接线：keyide 当前没有路径宏替换（`$NAME$`）、未知宏扫描通知、`PathMacroContributor` EP、项目级宏贡献者；`+`/`✎` 弹层为应用内嵌入近似（无 Esc/Enter 快捷键与原生模态焦点限制、无帮助按钮），值输入未实现 `TextFieldWithBrowseButton` 的目录选择器与绝对路径 `canonicalPath` 归一化；表格为单选（源码 `MULTIPLE_INTERVAL_SELECTION` 多选删除未实现）；错误为弹层内联行（源码为独立错误框）；Apply 后清理空白值草稿行（源码保留红字行至 reset）。
+- 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 path-variables 旧 3 个臆造通用选项（`variables`/`resolve_symlinks`/`ignore_case`）；`descriptors.rs` 由 `generic` 改为 `factory(..., "path-variables")`，描述改为「配置可在配置文件和工具中引用的路径变量与忽略的变量。」，保留 owner/group/scope/source/bundle/weight(-10)。`THIRD_PARTY_NOTICES.md` 已登记参考来源。
+- 测试补充：`path_variables_extra_tests.rs` 3 条边界测试（空白值行 Apply 清理与重载、编辑重名排序与 JSON 覆盖语义/discard 一致性、添加弹层遮罩取消/空输入与脏态），path-variables 共 6 条测试。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1172 passed / 5 ignored / 0 failed**（根 398、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 76、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 33. 设置页逐页像素对齐 #21：`presentation-assistant`（2026-12-21，提交 `eede672`）
+
+### 33.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/presentation-assistant.png`（884×692，Islands Dark，English UI；页面原点 (272,85)、596×540）；实时活动态 `.scratch/specs/live/presentation-assistant-active.png` 实测页面内容与参考图逐像素 0 差异（确认参考图即活动态）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/presentation-assistant/{after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-pa-cfg` + 临时工程，884×692，zh-CN；旧通用页基线 content 27983/339160=8.25%）。
+- 源码真值：`_ref/intellij-community/platform/platform-impl/presentation-assistant/` 的 `PresentationAssistantConfigurable.kt`、`PresentationAssistantSettings.kt`、`PresentationAssistant.kt`、`KeymapKind.kt`、`ShortcutPresenter.kt`、`ActionInfoPopupGroup.kt`；中文文案取自本机 `localization-zh.jar` `messages/IdeBundle`（`presentation.assistant.configurable.*`）；`seconds` 中文采用语义正确的「秒」（zh jar 原值「秒发送保持活动的消息」为误译，已在文件头记录决策）。
+- 实时 IDEA 修正：Main/Additional 键位下拉选项顺序实测为 `Windows, Emacs, Sublime Text, Visual Studio, NetBeans, Eclipse`（Additional 前置 `macOS`）；修正了规格 §3.5 的字母序预测。
+
+### 33.2 逐项坐标（IDEA 参考 vs keyide `eede672` 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面/开关 | 页面 (272,85) 596×540；复选框 (272,85,16,16)，标签墨迹起点 x296 | `page_content_width("presentation-assistant")=None`；`toggle` rel `(0,0,16,16)`，标签文本起点 x=24；未勾选 `s.control_bg`/`s.control_border` | 盒 0；中文标签墨迹更短 |
+| Popup size / Display for / Position 三行 | 英文参考三行控件列 rel x=97：popup size `(97,29,94,28)`、duration `(97,69,66,28)`、`seconds` 起点 rel x=169、position `(97,109,131,28)`；标签起点 x=24 | **中文标签列自适应**：中文「弹出窗口大小:」比英文宽，三行控件列移至 rel x=116（`(116,29,94,28)`、`(116,69,66,28)`、`(116,109,131,28)`），「秒」文本 rel x=189，避免与下拉重叠；控件盒尺寸/纵向位置/颜色/箭头与参考一致 | x +19（为中文标签不重叠的必要自适应；实拍无截断） |
+| Keymaps 分组 | 标题「Keymaps」墨迹 rel (25,173..184)；分隔线 rel y=178 x=83..595 `#33353B` | `keymaps-header` 起点 rel (24,170) 高 16（文本「按键映射」）；`keymaps-line` rel `(83,178,513,1)`；实拍线与参考 0 偏移 | 文字起/线 0；中文更短 |
+| 主键位行 | Main 下拉 `(86,198,121,28)`；`Label:` 文本起点 rel 223；主 Label 输入 `(263,199,198,28)`（低 1px） | `main-keymap` `(86,198,121,28)`、`main-label` `(263,199,198,28)`；下拉「Windows」、输入「Win/Linux」；标签 13px `s.text` | 盒/位置 0；中文标签宽度略短 |
+| 附加键位行 | 复选框 `(48,245,16,16)`；标签起点 x=72；下拉 `(140,239,121,28)`（默认禁用）；Label 标签 rel 277；输入框 `(317,240,198,28)`（默认禁用） | `additional` `(48,245,16,16)`；`alternative-keymap` `(140,239,121,28)`；`alternative-label` `(317,240,198,28)`；默认禁用边框 `s.menu_border`、文字 `s.text_disabled`、禁用箭头 `#515151`，勾选后启用并保留草稿值 | 盒/位置/禁用样式 0 |
+| 颜色/下拉菜单 | 页面底 `#191A1C`；下拉填充 `#26282C`、启用边框 `#40434A`、禁用边框 `#33353B`、禁用文字 `#4C4F56`、箭头 `#9FA3AA`/`#515151`；选项 `小/中/大`、6 个位置 | 全部复用 `Settings` 令牌与页面常量；实拍逐值一致；菜单根部遮罩 + 面板最后绘制、一次仅一个、选择/遮罩关闭；Main/Additional 选择自动回填默认 Label | 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | 重做前 27983/339160=8.25% → 重做后 **10621/339160 = 3.13%**（mean delta 2.374；sidebar 11.98%、header 12.77%、footer 2.63%）。分段：中文文案字形 7 个文本带；三行控件列中文自适应 +19px（比对英文参考）；复选框圆角 4 角像素；分组线/禁用态/其余控件几何 0 差 | 记录 |
+
+### 33.3 选项/行为/测试
+- 真实持久化：9 个 `idea.settings.presentation-assistant.*` Application raw key：`show_action_descriptions=false`、`popup_size=medium`（small/medium/large）、`popup_duration_millis=4000`（整数、无范围限制）、`popup_alignment=bottom_center`（6 枚举）、`main_keymap_name=$default`、`main_keymap_label=Win/Linux`、`show_alternative_keymap=false`、`alternative_keymap_name=Mac OS X 10.5+`、`alternative_keymap_label=macOS`；schema 校验类型/枚举；未知枚举/未知键位读回默认（不改选不误写）；空 label 合法。键位目录与实时 IDEA Main/Additional 顺序一致（静态目录，不改 `KeymapService`）。
+- 行为：总开关切换；Additional 控制附加下拉与 Label 启用/禁用（保留草稿）；键位下拉选择自动回填默认 Label 后可手工改写；下拉菜单一次一个/遮罩关闭；持续时间按整数秒 trim 解析并 `checked_mul(1000)` 防溢出，非法文本由 `presentation_assistant_validate` 返回「显示时间需要整数」并阻断 Apply（草稿保留）；Apply 只写变化字段（未改字段不写存储）；放弃草稿恢复已保存值；重开窗口读回持久化值。
+- 测试：`presentation_assistant_page_controls_apply_persist_and_reset`、`presentation_assistant_schema_validation_and_empty_label`、`presentation_assistant_page_matches_measured_layout_geometry`（3 条；默认值/联动/自动回填/菜单/Apply 持久化/放弃/重开/非法 duration 阻断/schema 预置与未知回退/几何 9 控件+秒文本+分组线）。
+- 运行时未接线：无 Presentation Assistant 运行期预览弹层/动作触发提示/拖拽偏移/悬停快捷设置菜单/Theme 行/Registry/Mac 键位通知；键位切换不改真实 KeymapService；`seconds` 文本为「秒」偏差说明见 §33.1。
+- 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 presentation-assistant 旧 3 个臆造选项（toggle/additional/main）；`descriptors.rs` 由 `generic` 改为 `factory(..., "presentation-assistant")` 并补 `keymap`/`按键映射` 关键词；`THIRD_PARTY_NOTICES.md` 已登记。
+- 门禁：见 §32.3 最终全量门禁（1172 passed / 5 ignored）。
+
+## 34. 设置页逐页像素对齐 #22：`keymap` 按键映射（2026-12-21，提交 `eede672`）
+
+### 34.1 环境与参考
+- **参考图勘误**：旧 `.scratch/idea-ref/settings/keymap.png` 实际是 Backup and Sync 页（非 Keymap）；旧 `idea-settings-keymap.png` 为 Keymap 加载/灰化旧色板状态。以实时活动态 `.scratch/specs/live/keymap-back-focused.png`（884×692，sidebar 255，页面原点 (272,85)，未聚焦选中行 `#33353B`）作为像素对照参考；页面基础色为 `#191A1C`、组合框填充 `#26282C`/边框 `#40434A`、树边框 `#26282C`、分隔线 `#33353B`、文字 `#D1D3D9`、链接 `#71A1FE`（见 `.scratch/specs/live-idea-observation.md`）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/keymap/{after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-keymap-cfg` + 临时工程，884×692，zh-CN）。
+- 源码真值：`_ref/intellij-community` 的 `KeymapPanel.java` / `KeymapPanelUi.java` / `KeymapSchemeManager.java` / `KeymapScheme.java` / `KeymapImpl.kt` / `KeymapManagerImpl.kt` / `AbstractSchemesPanel.java` / `KeymapSelector.java` / `EditableSchemesCombo.java` / `ActionsTree.java` / `KeyboardShortcutDialog.java` / `ActionTreeGroupUtil.kt`；中文文案取本机 `localization-zh.jar` `messages/KeyMapBundle`/`IdeBundle`/`ApplicationBundle`/`ActionsBundle`/`ExternalSystemBundle`/`CommonBundle`；数据映射与实时测量见 `.scratch/specs/keymap-data-mapping.md`、`.scratch/specs/live-idea-observation.md`。
+
+### 34.2 逐项坐标（实时 IDEA 活动态参考 vs keyide `eede672` 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面 | (272,85) 596×540，`Configurable.NoScroll` | 页原点 (272,85)、596×540；`page_content_width("keymap")=None`；页面底 `#191A1C` | 0 |
+| 方案下拉/帮助/齿轮/链接 | 下拉 (275,88)-(468,115) 194×28 填充 `#26282C` 边 `#40434A`；`?` 14×14 (479,95)；齿轮 (504,95)-(519,110)；链接墨迹 (275,127)-(501,139) `#71A1FE` 无默认焦点环 | `scheme` rel `(3,3,194,28)`；`help` `(207,10,14,14)`；`gear` `(231,9,16,16)`；`link` 起点 `(3,40)` 高 16；颜色与参考逐值一致 | 下拉/布局 0；链接中文文案宽度不同 |
+| 分隔线/工具栏/搜索 | 分隔线 y154 x272..867 `#33353B`；工具图标 3 枚 rel (16,81)/(42,82)/(66,81)；搜索框 (573,159)-(798,186) 226×28；查找快捷键图标 rel x542..555 y82..95 | `separator` `(0,69,596,1)`（实拍 y154，像素差 0）；`expand` `(8,76,24,24)`、`collapse` `(34,76,24,24)`、`edit` `(60,76,24,24)`；`search` `(301,74,226,28)`；`find-shortcut` `(537,76,24,24)`；清除筛选按钮仅在快捷键筛选激活时出现 | 盒/位置 0；图标按测量自绘有少量 AA/形状差 |
+| 动作树/选中行 | 树框 (272,190)-(867,614) 596×425 边框 `#26282C` 底 `#191A1C`；选中胶囊 (285,195)-(854,218) 570×24 圆角 4 `#33353B`；行高 24、12 个顶级组 | `tree` rel `(0,105,596,425)`；`group-editor-actions` rel `(13,110,570,24)`、`group-main-menu` `(13,134,570,24)`、`group-other` `(13,374,570,24)`；展开后动作行 x13 宽 570 高 24、y 位于 134+24k；实拍树边框/选中胶囊颜色与参考逐值一致 | 0 |
+| 树内容/键帽/弹层 | 12 组顺序：Editor Actions/Main Menu/Tool Windows/Version Control Systems/External Tools/External Build Systems/Debugger Actions/Macros/Intentions/Quick Lists/Plugins/Other；展开后动作行缩进 x74、键帽高 19 边框 `#4E4F51` 文字 `#9FA2A8` 右缘距页 19px；菜单底色 `#26282C` 选中行 `#2A4371` 行高 24 | 12 组完全按真实数据生成（编辑器操作 152 条、主菜单 456 个唯一动作/12 顶层菜单组、工具窗口 15、版本控制系统 54、调试器操作 36、其他 75；6 个无真实数据组保留空组标题、不编造条目）；动作行 x=13+61=74、键帽仅显示当前方案真实生效绑定（未绑定留空）、高 19/边 `#4E4F51`/字 `#9FA2A8`/右距 19；菜单面板底色/选中/行高一致 | 组标题中文 vs 英文、图标/键帽样式按测量自绘 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | 对照实时活动态参考 `.scratch/specs/live/keymap-back-focused.png`：**12377/339160 = 3.65%**（mean delta 3.325；sidebar 10.71%、header 5.08%、footer 2.63%）。分段：12 组中文标题 vs 英文（201..476 共 12 个文本带）、中文链接文案 1969px、帮助/齿轮/文件夹/工具栏图标自绘 AA 约 1k px、方案文字字体宽度；分隔线 0px、树边框/画布/选中行/输入框/组合框颜色 0 偏移 | 记录 |
+
+### 34.3 选项/行为/测试
+- 架构与持久化：`KeymapSettings`（Application `keymap.settings`，keyide 自有 JSON，不与 IDEA `keymap.xml`/`keymaps/*.xml` 互通）新增 `user_schemes: Vec<UserKeymapScheme{name,parent,overrides}>`（serde default 兼容旧配置；validator 校验方案名非空/用户间唯一/父 id 非空/覆盖动作 id 与键串合法）；`KeymapService` 新增 `sync_user_schemes`、`user_scheme_ids`、`is_user_scheme`，`effective_bindings_for` 优先应用每方案 own overrides（无条目时回退活动内置方案顶层覆盖），`set_override/overrides_snapshot` 对活动用户方案生效；`keyide_ui::actions::keymap::apply_saved_keymap_settings` 把用户方案/覆盖/活动方案同步进 `KeymapService`，`install_application_keymap` 复用同一装载路径。
+- 页面行为（源码真值重做）：方案下拉只列真实存在方案（`$default` 显示 `Windows` + 用户方案 + 插件贡献方案；IDEA 内置 Eclipse/Emacs/NetBeans/Sublime/Visual Studio 未随 keyide 分发，不伪造）；`?` 点击显示方案说明（默认「具有 Windows 和 Linux 原始 IntelliJ 快捷键的默认按键映射」/用户方案「基于 X 按键映射」）；齿轮菜单「复制… / 重命名… / 恢复默认设置 / 删除…」（重命名/重置/删除仅用户方案可用，重置仅存在 own overrides 时可用）；「在 设置 中获取更多按键映射 | 插件」链接导航到插件设置页；工具栏展开全部/折叠全部/编辑快捷键（仅选中真实 Live 动作时启用）；搜索框过滤（匹配标题/id、自动展开、匹配片段黄褐底高亮）；按快捷键查找对话框（gpui 键串输入过滤 + 清除筛选按钮）；树 12 组展开/折叠/单选；编辑快捷键弹层（添加键盘快捷键/移除当前快捷键/重置快捷键/IDEA 默认参考提示）→ 键盘快捷键对话框（非法键串报「无效的快捷键」）→ 冲突确认对话框（「该快捷键已分配给其他操作。是否要移除其他分配?」+ 移除/保留/取消 三分支）；编辑内置方案自动复制为唯一名「`{显示名}` 副本」（冲突顺延「副本 2」…）；名称即时校验（「名称不得为空」/「名称已被使用。请更改为唯一名称。」）；草稿不立即写盘，`keymap_dirty` 比较活动方案与用户方案列表；Apply 在事务中写 `keymap.settings`、调用 `apply_saved_keymap_settings` + `keymap::install` 重绑 GPUI 并清脏；discard 重读持久化值。
+- 真实数据映射：`settings_pages/keymap_data.rs` 只从 `ActionRegistry::entries()/groups()` 与 `menu_data::MENUS` 取动作，标题取 `Entry.text`、`live` 取 `Kind::Live`、`reference_shortcut` 取 `Entry.shortcut`（仅参考，不冒充生效绑定）；缺失 id 直接丢弃不补假标题；6 个无真实数据组（外部工具/外部构建系统/宏/意图/快速列表/插件）保留空组标题；带 4 条不变量单测（12 组顺序与空组、全部动作 id 已注册且覆盖注册表、真实标题、缺失条目不编造）。
+- 测试：`keymap_tests.rs` 重写为 3 条（方案自动复制/添加/冲突保留与移除/Apply 持久化/重开读回/重命名校验；冲突取消/重置弹层/删除/搜索过滤/按快捷键查找/非法快捷键/schema 空名重名；页面与 12 组/行盒/工具栏/菜单几何断言），替换原 1 条立即写盘旧测试（根测试净 +2）；product-idea 新增 `keymap_data` 4 条单测（72→76）；platform 新增用户方案/每方案覆盖单测（441→442）。
+- 运行时未接线/简化（登记 PLAN）：IDEA 内置键位方案未分发；鼠标快捷键/多快捷键/缩写/`继承自` 链接/系统快捷键冲突横幅/快捷设置弹层/Theme 行/原生按键捕获对话框未实现（编辑对话框为文本输入 gpui 键串的应用内弹层）；搜索高亮为精确子串高亮；6 个空组数据来源未接线；链接跳转插件页未带 `/tag:Keymap` 筛选；改绑/冲突语义以 keyide `KeymapService` 单键串模型为准（无鼠标/多快捷键结构）；用户方案以名称为 id（重命名同步更新子方案 parent 与 active）。
+- 门禁：见 §32.3 最终全量门禁（1172 passed / 5 ignored / 0 failed；fmt/clippy/check 全绿；可见占位扫描 TOTAL 5（可见 0））。
