@@ -234,7 +234,7 @@ geometry/pixel tests remain the visual acceptance evidence.
 
 ## G 系列 UI 框架补齐（2026-12-21）
 
-G-1..G-6（`docs/2026-12-21-ui-framework-hardening-plan.md`）参考 IntelliJ Community
+G-1..G-6（记录于 `PLAN.md` 当前总计划/历史提交；旧版硬化计划文档已清理）参考 IntelliJ Community
 （Apache-2.0）公开的 UI 框架概念/行为契约（ActionGroup/Presentation/ShortcutSet/
 ConfigurableProvider/Configurable/OptionsEditorContext/ModalityState/TransactionGuard/
 Inspections/FindReplace/DialogWrapper/Popup/Balloon/NlsString/DynamicBundle 等）并以
