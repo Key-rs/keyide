@@ -439,36 +439,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
         )],
 
         // ---------------------------------------------------------- 版本控制
-        "vcs.file-status-colors" => vec![sec(
-            "文件状态颜色",
-            "配置版本控制文件状态在工程视图中的颜色。",
-            vec![
-                t(
-                    "modified",
-                    "已修改",
-                    "十六进制颜色值。",
-                    "#4E9D6C",
-                    "#4E9D6C",
-                    true,
-                ),
-                t(
-                    "added",
-                    "已添加",
-                    "十六进制颜色值。",
-                    "#4E9D6C",
-                    "#4E9D6C",
-                    true,
-                ),
-                t(
-                    "ignored",
-                    "已忽略",
-                    "十六进制颜色值。",
-                    "#73767C",
-                    "#73767C",
-                    true,
-                ),
-            ],
-        )],
         "vcs.git" => vec![sec(
             "Git",
             "配置 Git 可执行文件与常用行为。",

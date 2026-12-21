@@ -884,42 +884,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
             ],
         }]),
 
-        "vcs.file-status-colors" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "modified",
-                    label: "已修改",
-                    help: "十六进制颜色值。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "#4E9D6C",
-                        placeholder: "#4E9D6C",
-                        required: true,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "added",
-                    label: "已添加",
-                    help: "十六进制颜色值。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "#4E9D6C",
-                        placeholder: "#4E9D6C",
-                        required: true,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "ignored",
-                    label: "已忽略",
-                    help: "十六进制颜色值。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "#73767C",
-                        placeholder: "#73767C",
-                        required: true,
-                    },
-                },
-            ],
-        }]),
         "vcs.git" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

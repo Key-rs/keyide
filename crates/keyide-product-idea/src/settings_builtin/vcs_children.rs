@@ -95,13 +95,14 @@ pub const VCS_HUB_CHILDREN: &[BuiltinPageDescriptor] = &[
     )
     .parent("vcs")
     .weight(70),
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "vcs.file-status-colors",
         "文件状态颜色",
         "配置文件状态在版本控制视图中的显示颜色。",
         &["file", "status", "colors", "文件状态颜色", "颜色"],
         PROJ,
         ide("intellij.platform.vcs.impl"),
+        "vcs.file-status-colors",
     )
     .source(
         "file.status.colors",

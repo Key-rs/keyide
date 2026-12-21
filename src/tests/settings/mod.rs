@@ -188,3 +188,6 @@ mod vcs_mapping_tests;
 
 #[cfg(test)]
 mod vcs_commit_tests;
+
+#[cfg(test)]
+mod vcs_file_status_colors_tests;

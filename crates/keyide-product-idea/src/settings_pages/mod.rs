@@ -51,6 +51,7 @@ mod updates_page;
 mod vcs_changelist_page;
 mod vcs_commit_page;
 mod vcs_confirmation_page;
+mod vcs_file_status_colors_page;
 mod vcs_issue_navigation_page;
 mod vcs_log_page;
 mod vcs_mapping_page;
@@ -345,6 +346,16 @@ impl IdeaSettingsPages {
                 },
             ),
             vcs_commit_page::init_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ),
+            vcs_file_status_colors_page::init_page(
                 window,
                 cx,
                 PageInitContext {
@@ -1522,6 +1533,7 @@ mod tests {
             ("vcs.shelf", "vcs.shelf"),
             ("vcs.mapping", "vcs.mapping"),
             ("vcs.commit", "vcs-commit"),
+            ("vcs.file-status-colors", "vcs.file-status-colors"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));
             assert_eq!(node.kind, NodeKind::Page);
