@@ -431,3 +431,11 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   中文文案取自本机 IDEA 2026.3 中文语言包 `messages/ApplicationBundle`/`messages/LangBundle`/
   `messages/PlatformEditorBundle`/`messages/UIBundle`/`messages/VcsBundle`；控件与颜色弹层为独立绘制的
   gpui-kit 组合，未复制 JVM 图标资产。
+
+
+- `vcs.git` 的页面行为、布局、文案与持久化语义参考 IntelliJ Community（Apache-2.0）及本机
+  Community OSS `vcs-git` 模块反编译所见的 `GitVcsPanel`、`GitExecutableSelectorPanel`、
+  `GitVcsOptions`、`GitVcsSettings`、`GitVcsApplicationSettings`、`GitSharedSettings`、
+  `GpgSignConfigurableRow` 等类行为；中文文案取自本机 IDEA 2026.3 中文语言包
+  `messages/GitBundle`/`messages/VcsBundle`/`messages/DvcsBundle`；文件夹/展开箭头/复选/spinner 控件
+  复用独立绘制的 gpui-kit 组合，未复制 JVM 图标资产。
