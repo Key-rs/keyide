@@ -413,3 +413,13 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   `NewMappings.java`、`VcsSharedProjectSettings.kt`；中文文案取自本机 IDEA 2026.3 中文语言包
   `messages/VcsBundle`/`messages/UIBundle`；表格/工具栏/弹层与控件为独立绘制的 gpui-kit 组合，
   未复制 JVM 图标资产。
+
+- `vcs.commit` 的页面行为、布局、文案与提交检查/消息检查语义参考 IntelliJ Community（Apache-2.0）
+  `CommitDialogConfigurable.kt`、`CommitMessageInspectionsPanel.kt`、
+  `CommitMessageInspectionDetails.kt`、`SubjectBodySeparationInspection.java`、
+  `BodyLimitInspection.kt`、`SubjectLimitInspection.kt`、`VcsConfiguration.java`、
+  `CommitMessageInspectionProfile.java`、`RunConfigurationBeforeCommitHandlerFactory.kt`、
+  `TodoCheckinHandler.kt`；中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsBundle`、
+  `messages/UIBundle`、`messages/InspectionsBundle`、`messages/ApplicationBundle`、
+  `messages/SmRunnerBundle`、`messages/CopyrightBundle`；警告三角/下拉/微调三角/复选等控件为
+  独立绘制的 gpui-kit 组合，未复制 JVM 图标资产。
