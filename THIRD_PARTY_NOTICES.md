@@ -268,6 +268,13 @@ geometry/pixel tests remain the visual acceptance evidence.
   `IdeBundle/KeyMapBundle/UIBundle` 资源；`+`/`−`/分隔符/上移/下移/复选勾图标为按测量独立绘制的矢量图形，
   未复制 JVM 源码或图标资产；动作选择弹层展示 keyide 自身 `ActionRegistry` 的真实动作分组与标题。
 
+- 设置页「必需插件」专用页（`crates/keyide-product-idea/src/settings_pages/required_plugins_page.rs`）
+  行为/布局参考 IntelliJ Community (Apache-2.0) `ExternalDependenciesConfigurable.java`、
+  `ExternalDependenciesManagerImpl.java`、`ExternalDependenciesManager.java`、`DependencyOnPlugin.java`、
+  `ExternalDependenciesConfigurableProvider.java`；中文文案参考本机 IDEA 2026.3 中文语言包
+  `IdeBundle/UIBundle/LangBundle` 资源；`+`/`−`/编辑铅笔与通用插件 Logo 为按像素测量独立绘制的矢量图形，
+  未复制 JVM 源码或图标资产；插件下拉展示 keyide 自身内置与运行时 Extension Host 的真实插件描述符。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（记录于 `PLAN.md` 当前总计划/历史提交；旧版硬化计划文档已清理）参考 IntelliJ Community

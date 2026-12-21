@@ -1,6 +1,6 @@
 # IDEA 像素级 UI 返工测量表（2026-12-21）
 
-> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 15 个设置页（含 SET-7 `notifications`、`data-editors`、`quick-lists`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
+> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 16 个设置页（含 SET-7 `notifications`、`data-editors`、`quick-lists`、`required-plugins`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
 
 ## 1. 采集环境与参考源
 
@@ -370,7 +370,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `notifications` | 12.83% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `data-editors` | 22.03% → 7.61% | 完成（`d224f00`） | 见 §28；专用页/实时预览表/横向滚动，控件与网格几何 0 偏移，残差为密集文字子像素栅格与中英文文案 |
 | `quick-lists` | 8.54% → 2.38% | 完成（`93577e4`） | 见 §29；Master-Details 空态/条目态/动作选择弹层，面板与表单 0 偏移，残差全为中英文文案字形/行数 |
-| `required-plugins` | 6.10% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `required-plugins` | 6.10% → 1.89% | 完成（`20b68ba`） | 见 §30；说明文字 + 596×497 列表盒/工具栏/空态 + 项目级依赖编辑弹层，结构 0 偏移，残差仅中英文文案字形 |
 | `trusted-locations` | 6.02% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `path-variables` | 6.28% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `presentation-assistant` | 8.25% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
@@ -591,3 +591,31 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：当前仅持久化快速列表定义，未把 `QuickList.<name>` 注册为可执行动作或驱动 `InvokeQuickListAction` 弹窗/快捷键绑定；未支持 `bundledQuickListsProvider` 插件只读快速列表；动作选择弹层基于 keyide `ActionRegistry` 菜单分组/动作标题（无 IDEA 的 Editor Actions/Main Menu/Macros/Intentions/Plugins 完整分类、快捷键过滤面板与动作图标）；动作列表行仅显示真实动作标题或分隔符文本，不绘制动作图标。
 - 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 quick-lists 旧 3 个臆造通用选项（`show_recent`/`max_recent`/`popup_width`）；`descriptors.rs` 由 `generic` 改为 `factory(..., "quick-lists")`，保留 owner `intellij.platform.ide.impl`、group.appearance、source/bundle 与关键词，描述修正为「配置可分配快捷键的常用操作组。」。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1150 passed / 5 ignored / 0 failed**（根 381、language-pack 21、platform 441+5 ignored、真实进程 3、cmake 7、product-idea 72、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 30. 设置页逐页像素对齐 #18：`required-plugins` 必需插件（2026-12-21，提交 `20b68ba`）
+
+### 30.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/required-plugins.png`（884×692，Islands Dark，English UI；侧栏分隔线 x255，内容页 x272..867）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/required-plugins/{after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-required-cfg` + 临时工程，884×692，zh-CN；旧通用页 6.10% 基线为 20683/339160）。
+- 实时 IDEA 对照：本机 IDEA Community Settings → `Required Plugins` 空态、`+` 打开 `Required Plugin` 原生对话框（客户区 390×208：标题、Plugin 下拉默认首项且 OK 可用、Minimum/Maximum version 占位 `<any>`、`确定/取消`、左下帮助图标）与添加一条悬停版本后的列表行（行高 24、选中底 #2A4371、16×16 插件图标、粗体名称 + 常规版本后缀）；核对后以 Cancel 关闭未写入 IDEA 配置。
+- 源码真值：`_ref/intellij-community` 的 `ExternalDependenciesConfigurable.java` / `ExternalDependenciesManagerImpl.java` / `ExternalDependenciesManager.java` / `DependencyOnPlugin.java` / `ExternalDependenciesConfigurableProvider.java`；中文文案取自本机 `localization-zh.jar` 的 `IdeBundle`（`configurable.ExternalDependenciesConfigurable.display.name`、`settings.required.plugins.title`、`dialog.title.required.plugin`、`label.*`、`required.plugin.*`）、`UIBundle`（`message.nothingToShow`、`button.text.*`）与 `LangBundle`（`status.text.nothing.to.show`）；`+`/`−`/编辑铅笔/通用插件 Logo 均为按测量独立绘制的矢量图形，未复制 JAR 图标资产。
+
+### 30.2 逐项坐标（IDEA 参考/实时编辑态 vs keyide `20b68ba` 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide `20b68ba` 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面/说明文字 | 页面 (272,85) 596×540；两行说明 x272 起、行距 17：行 1 y88..100、行 2 y105..117，13px #D1D3D9 | 页原点 (272,85)、尺寸 596×540，`page_content_width("required-plugins")=None`；标题容器相对 `(1,1,596,34)`，中文两行实拍墨迹行 1 y88..99 x272..420、行 2 y105..116 x272..588 | 行位/x 起点 0；中文文案较短 |
+| 列表盒/工具栏 | 1px #26282C 边框 (272,128)..(867,624) 596×497；工具栏客户区 24px y129..152 + 底线 y153 | 相对页 `(0,43,596,497)`；工具栏相对 `(1,44,594,25)`，边框与分隔线实拍 y128/153/624、x272/867 完全一致 | 0 |
+| `+` / `−` / `✎` | `+` 墨迹 (279..291,134..146) 13×13 #C3C5CB；`−` (305..317,140) 13×1 #5A5A5A；铅笔 (332..344,134..146) 13×13 #5A5A5A | 按钮相对 `(2,44,24,24)`/`(28,44,24,24)`/`(54,44,24,24)`；实拍 `+`/`−` 墨迹与参考逐像素一致（核心 25/13 px），铅笔核心点阵 (332..343,135..146) 28px 与参考核心重合 | 0（铅笔抗锯齿边缘 1px/工具栏总差 50px） |
+| 空态文本 | `Nothing to show` 13px #73767C，水平居中 x 中心 569.5，墨迹 y308..320（列表区 y154..623 高 470 的上 1/3 槽 top=305） | 「没有要显示的内容」13px #73767C；容器相对 `(?,221,?,16)` 即绝对 top y306、水平居中；实拍墨迹 x518..621（中心 569.5）y308..319 | 中心/顶线 0；中文字形宽/高差 |
+| 列表行（实时 IDEA 编辑态） | 行高 24、贯穿盒内宽；选中行 #2A4371；16×16 图标左距 7、顶距 4；文字距图标 3px；名称粗体 + 版本后缀常规 #D1D3D9 | 行相对页 `(1,73,594,24)`（绝对 y158..181）；行内 pl7 + gap3 + 16px 通用插件 Logo；选中 bg s.row_selected_bg #2A4371；名称 SEMIBOLD + 后缀 regular；后缀四分支实拍/测试：`，版本 '1.5'` / `，'1.2' 和 '2.0' 之间的版本` / `，版本至少为 '2.0'` / `，版本最高为 '3.0'` | 行位/尺寸/颜色 0；每插件 Logo 通用降级 |
+| 「必需插件」对话框 | 原生窗口 390×208：标题、插件下拉（默认首项）、最低/最高版本输入占位 `<any>`、确定/取消、帮助图标（参考图无对话框） | 应用内嵌入弹层相对页 `(88,40,420,236)`：标题「必需插件」；行标签 `插件:`/`最低版本:`/`最高版本:`；插件下拉相对 `(193,77,302,28)`，版本输入相对 `(193,113,302,28)`/`(193,149,302,28)`，占位 `<any>`；下拉列表相对 `(193,106,302,168)` 展示真实插件目录（内置 5 插件 + 运行时 Extension Host 描述符，按名称忽略大小写排序，默认首项 CMake）；取消/确定；点遮罩关闭 | 弹层无官方参考图；尺寸/控件布局按实时 IDEA 对话框映射 |
+| 颜色令牌 | 页面底 #191A1C；边框/分隔 #26282C；主文字 #D1D3D9；空态 #73767C；启用图标 #C3C5CB；禁用图标 #5A5A5A；选中行 #2A4371；输入框边 #40434A | 全部复用主题令牌并实拍逐值一致（禁用图标常量 #5A5A5A） | 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | 重做前 20683/339160=6.10% → 重做后 **6418/339160 = 1.89%**（mean delta 1.787；sidebar 17.28%、header 11.92%、footer 2.63%）。分段：说明文字 5459px（中文 vs 英文文案字形）；工具栏 50px（铅笔/端点 AA）；列表区 909px（空态中文 vs 英文墨迹）；边框、面板、空态槽、控件坐标与颜色 0 差 | 记录 |
+
+### 30.3 选项/行为/测试
+- 真实持久化：`idea.settings.required-plugins.dependencies`，**Project 作用域**，默认 `[]`；JSON 数组元素 `{"plugin_id": string, "min_version": string|null, "max_version": string|null}`，Apply 前按 `(plugin_id, min_version, max_version)` 排序（对齐 `ExternalDependenciesManagerImpl.setAllDependencies` 排序的 `.idea/externalDependencies.xml` 顺序）。schema 校验：顶层数组、元素对象、`plugin_id` 非空字符串、版本字段为字符串/`null`/缺省；不校验版本格式或 `min<=max`（与源码一致）；允许未安装插件 id。仅写 Project 作用域，不降级写入 Application；与 IDEA 项目文件 `.idea/externalDependencies.xml` 暂不互通（内部 Project 设置键）。
+- 行为：空态工具栏 `+` 可用、`−`/`✎` 禁用；`+` 打开「必需插件」对话框，插件下拉来自真实插件目录（`Application::plugin_catalog` 内置描述符 + `ExtensionHostService::descriptors` 运行时清单，按 id 去重，名称忽略大小写排序，编辑未知 id 时补入原 id；默认首项，匹配实时 IDEA 行为；无可见自造搜索框/占位文案）；最低/最高版本保存前 trim，空串转 `null`；确认后移除同 `plugin_id` 旧项并追加新项且选中（`replaceDependency` 语义）；`✎` 与双击行打开编辑并预填原插件与版本；`−` 直接删除选中项；空态与列表态切换；`isModified` 按规范排序列表比较（等价于源码集合比较，因同 id 始终替换）；Apply 持久化并同步内存排序、按依赖身份保留选中；放弃恢复已保存列表并清空选中；重开读回 Project 作用域持久化值。
+- 测试：`required_plugins_page_dialog_versions_edit_remove_apply_and_reset`（空态/禁用按钮/添加默认 CMake/真实插件下拉与全部内置选项/四种版本后缀/编辑替换并追加/取消/Apply 持久化排序+Project 作用域/内存排序与选中/schema 非法类型拒绝/放弃恢复/重开读回）、`required_plugins_cancel_trim_replace_and_empty_apply`（打开后取消/添加后移除不脏/无条件版本 null 持久化/双击编辑预填与 trim null 化/移除后空数组持久化）、`required_plugins_page_matches_measured_layout_geometry`（页面原点尺寸、标题/列表盒/工具栏/3 按钮/空态槽、对话框与 3 行控件/下拉列表、首行共 13 项几何断言 0 偏移）。
+- 运行时未接线：页面说明沿用 IDEA 原文「将通知您」，但 keyide 尚未实现项目打开时 `CheckRequiredPluginsWorker` 的缺失/禁用/版本冲突检查与通知（也未实现自动启用/市场安装动作）；每插件真实 Logo 无描述符图标字段，统一使用独立绘制的通用插件 Logo；移除为单选删除（IDEA JList 多选可批量移除，简化）；嵌入弹层为应用内视觉近似（未实现 Esc/Enter 快捷键、原生模态焦点陷阱、帮助按钮与组合框打字速搜）；Apply 后不会立即执行依赖检查。
+- 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 required-plugins 旧 3 个臆造通用选项（`auto_install`/`required_ids`/`check_compatibility`）；`descriptors.rs` 由 `generic` 改为 `factory(..., "required-plugins")`，provider 修正为 `com.intellij.externalDependencies.impl.ExternalDependenciesConfigurableProvider`，保留 owner/group/scope/source/bundle。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1153 passed / 5 ignored / 0 failed**（根 384、language-pack 21、platform 441+5 ignored、真实进程 3、cmake 7、product-idea 72、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
