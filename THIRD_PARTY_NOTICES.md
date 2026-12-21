@@ -220,6 +220,13 @@ geometry/pixel tests remain the visual acceptance evidence.
   安装包 `lib/intellij.platform.icons.jar!/expui/general/settings.svg`（Apache-2.0，JetBrains）
   并重新着色为单色掩码；文件夹/角标/其余图标为独立绘制。
 
+- 设置页「文件颜色」专用页（`crates/keyide-product-idea/src/settings_pages/file_colors_page.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `FileColorsConfigurable.kt`、`FileColorsModel.java`、
+  `FileColorManagerImpl.java`；暗色颜色值对齐本机 IDEA 主题导出
+  `.scratch/idea-ref/ManyIslandsDark-from-idea-2026.3.theme.json` 的 `FileColor.*`；中文文案/作用域名参考
+  本机 IDEA 2026.3 中文语言包 `IdeBundle/AnalysisBundle/ProjectConceptBundle` 资源；工具栏与帮助图标为
+  独立绘制的 gpui-kit 矢量图形，未复制 JVM 源码。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（`docs/2026-12-21-ui-framework-hardening-plan.md`）参考 IntelliJ Community

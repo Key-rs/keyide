@@ -366,7 +366,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `system-settings.passwords` | 2.81% | 完成（`8e35198`） | 见 §24；控件/图标 0 偏移，仅中文文案与动态配置路径差异 |
 | `system-settings.elevation` | 4.84% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.trusted-hosts` | 4.71% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
-| `file-colors` | 7.66% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `file-colors` | 3.82% | 完成（`096260f`） | 见 §25；表格/颜色块/行/链接 0 偏移；中文复选流式右移 |
 | `scopes` | 11.65% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `notifications` | 12.83% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `data-editors` | 22.03% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
@@ -479,3 +479,14 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：KeePass kdbx 数据库读写/加解密与主密码流程、PGP 密钥列表（gpg）未接入；菜单操作仅返回后端不可用错误；provider 仅持久化，未切换真实 PasswordSafe 存储。
 - 自动 diff（阈值 8）：content 9533/339160 = 2.81%（mean delta 2.781；sidebar 17.84%、header 14.09%、footer 2.63%）；剩余为英文参考 vs 中文文案、动态配置路径文本与字体栅格差，所有控件盒/图标/行位 0 偏移。
 - 门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1203 passed / 5 ignored / 0 failed**（根 461）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 25. 设置页逐页像素对齐 #13：`file-colors` 文件颜色（2026-12-21，提交 `096260f`）
+
+- 参考：`.scratch/idea-ref/settings/file-colors.png`（884×692，Islands Dark，English UI）；keyide 实拍/证据：`.scratch/ui-parity-rework/settings/file-colors/{after,color-menu,compare}.png`、`diff.json`。
+- 源码真值：`FileColorsConfigurable.kt`（三复选联动、596 表格 TableModel、工具栏 +/−/↑/↓、表头/颜色单元格/帮助图标、说明与「管理作用域」链接跳转 scopes）、`FileColorsModel.java`（默认预定义作用域 非项目文件=Yellow、测试=Green，应用级 local 与项目级 shared 两组）、`FileColorManagerImpl.java`（三开关默认 true、7 内置颜色 Blue/Green/Orange/Rose/Violet/Yellow/Gray + 自定义、颜色名排序）；暗色色值取 ManyIslandsDark `FileColor.{Yellow:#291f1c,Green:#1c261c,...}`；中文文案/作用域名取自 localization-zh `IdeBundle/CredentialStoreBundle/AnalysisBundle/ProjectConceptBundle`。
+- 几何对照：页面宽 596；顶部三复选框 y85 16×16（启用未勾选 #2B2D30/#5A5D63；后两项禁用已勾选 #393B40/#6F737A，因中文标签更长采用 16px 间距流式布局，后两项分别右移约 8px/50px 防重叠）；表格 (272,114) 596×444 边框 1px #26282C、工具栏高 25（+ 墨迹 (279,120)-(292,134) #C3C5CB、− (305,126) 13px、↑ (332,121)-(343,132)、↓ (358,121)-(369,132) 禁用 #5A5A5A）、表头高 25 + 列分隔 x471/x669、表头标签 x276/x474/x672、帮助 ? 图标 (787,145)-(800,158) 0 偏移；行高 28：行0 y165 非项目文件=黄色 #291F1C 色块 x471..668（198×28）+ 下拉箭头墨迹 (654,176)-(661,181) + VCS 复选 (674,171) 16×16，行1 y193 测试=绿色 #1C261C + VCS (674,199)；说明 12px #73767C 墨迹 (272,567) 行位 0，两行固定布局槽位（中文单行）保持链接「管理作用域(&M)…」墨迹 (273,612)-(379,624) 与参考 (273,612)-(375,623) 同行；无页面滚动条（去除 2px 溢出）。
+- 偏差记录：源码 `FileColorManagerImpl._isEnabled` 默认 true，但参考 IDEA 实机为未启用状态（enabled=false、tabs=true、project_view=true）；为与参考实拍 1:1 对齐，keyide 默认取参考状态并在图表/测试中固定。
+- 行为/测试：填充/启用联动（未启用时后两项禁用）；行选择与单选按钮组启用态；移除行；+ 两步弹层（作用域→颜色含 7 内置色块+自定义）；添加已存在作用域更新颜色并选中；上移/下移仅同组（local/shared 不互移）；VCS 勾选把行移入共享组、取消移回本地并做重复作用域覆盖；行颜色下拉（内置/自定义）；自定义颜色对话框校验 #RRGGBB 错误与成功；VCS 帮助图标页脚提示；管理作用域链接延迟跳转 `scopes` 页；Apply 持久化 `idea.settings.file-colors.{enabled,use_in_editor_tabs,use_in_project_view,local_scopes,local_colors,shared_scopes,shared_colors}`；放弃恢复、重开读回。测试：`file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset`、`file_colors_page_matches_measured_layout_geometry`。通用页更新为 106 页/317 选项 + 10 个专用页。
+- 运行时未接线：三开关/颜色配置仅持久化并驱动本页，未驱动编辑器标签页/项目视图实际着色；VCS 共享仅本页分组持久化未写 `.idea`；添加弹层的重复作用域确认对话框简化为直接更新颜色；内置颜色未接入亮色主题令牌（固定 ManyIslandsDark 值）。
+- 自动 diff（阈值 8）：content 12966/339160 = 3.82%（mean delta 2.482；sidebar 18.09%、header 10.32%、footer 2.63%）；剩余为英文参考 vs 中文文案与字体栅格、复选流式中断位与工具栏 SVG 抗锯齿差，表格/颜色/行/链接几何 0 偏移。
+- 门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1204 passed / 5 ignored / 0 failed**（根 462）；可见占位扫描 `TOTAL 5`（可见 0）。
