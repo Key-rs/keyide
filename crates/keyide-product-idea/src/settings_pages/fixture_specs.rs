@@ -884,30 +884,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
             ],
         }]),
 
-        "vcs.commit" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "check_before_commit",
-                    label: "提交前检查代码",
-                    help: "提交前运行代码清理与检查。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "clear_message",
-                    label: "提交后清空消息",
-                    help: "提交成功后清空提交消息框。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "update_after_push",
-                    label: "推送后更新项目",
-                    help: "推送成功后自动执行更新。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "vcs.file-status-colors" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

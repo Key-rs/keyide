@@ -97,6 +97,11 @@ impl VcsRuntime {
         self.root.as_deref()
     }
 
+    /// 当前工程的设置服务（供提交面板读取真实设置项，如提交后是否清空消息）。
+    pub fn settings(&self) -> Option<&keyide_platform::settings::SettingsService> {
+        self.project.as_ref().map(Project::settings_service)
+    }
+
     pub fn provider_name(&self) -> Option<&'static str> {
         self.provider
             .as_ref()

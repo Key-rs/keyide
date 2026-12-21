@@ -124,9 +124,25 @@ impl CommitPanel {
                         .last_commit()
                         .map(|commit| commit.summary.clone())
                         .unwrap_or_default();
+                    let clear_message = runtime
+                        .read(cx)
+                        .settings()
+                        .and_then(|service| {
+                            service
+                                .get_raw("idea.settings.vcs-commit.configuration")
+                                .ok()
+                        })
+                        .and_then(|value| {
+                            value
+                                .get("clear_initial_commit_message")
+                                .and_then(|item| item.as_bool())
+                        })
+                        .unwrap_or(false);
                     this.suppress_input_clear = true;
                     this.message_input.update(cx, |input, cx| {
-                        input.set_value("", window, cx);
+                        if clear_message {
+                            input.set_value("", window, cx);
+                        }
                         input.focus(window, cx);
                     });
                     this.suppress_input_clear = false;

@@ -439,30 +439,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
         )],
 
         // ---------------------------------------------------------- 版本控制
-        "vcs.commit" => vec![sec(
-            "提交",
-            "配置提交前检查与消息处理。",
-            vec![
-                b(
-                    "check_before_commit",
-                    "提交前检查代码",
-                    "提交前运行代码清理与检查。",
-                    false,
-                ),
-                b(
-                    "clear_message",
-                    "提交后清空消息",
-                    "提交成功后清空提交消息框。",
-                    true,
-                ),
-                b(
-                    "update_after_push",
-                    "推送后更新项目",
-                    "推送成功后自动执行更新。",
-                    false,
-                ),
-            ],
-        )],
         "vcs.file-status-colors" => vec![sec(
             "文件状态颜色",
             "配置版本控制文件状态在工程视图中的颜色。",

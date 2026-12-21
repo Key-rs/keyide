@@ -388,14 +388,18 @@ fn commit_panel_toggles_inclusion_commits_with_click_and_ctrl_enter(cx: &mut Tes
         assert_eq!(runtime.changes()[0].status, FileStatus::Untracked);
     });
 
-    // 提交成功后消息清空且焦点回到消息编辑框；重新勾选剩余变更后，
-    // 空消息按 Ctrl+Enter 给出内联错误。
+    // 提交成功后默认保留提交消息（IDEA CLEAR_INITIAL_COMMIT_MESSAGE=false），焦点回到
+    // 消息编辑框；手动清空后按 Ctrl+Enter 走空消息校验。
     render(handle, cx);
     cx.update_window(handle, |_, window, cx| {
         window.click(("commit-list-checkbox", 0usize), cx);
+        window.click(MESSAGE_ID, cx);
+        window.render_frame(cx);
     })
     .unwrap();
     cx.run_until_parked();
+    cx.simulate_keystrokes(handle, "ctrl-a");
+    cx.simulate_keystrokes(handle, "backspace");
     cx.simulate_keystrokes(handle, "ctrl-enter");
     cx.run_until_parked();
     render(handle, cx);
@@ -404,7 +408,7 @@ fn commit_panel_toggles_inclusion_commits_with_click_and_ctrl_enter(cx: &mut Tes
         assert_eq!(
             window.find("commit-error").label(),
             Some("请填写提交消息"),
-            "提交后消息应已清空，Ctrl+Enter 应走空消息校验"
+            "清空消息后 Ctrl+Enter 应走空消息校验"
         );
     })
     .unwrap();

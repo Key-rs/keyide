@@ -39,13 +39,14 @@ pub const VCS_HUB_CHILDREN: &[BuiltinPageDescriptor] = &[
     )
     .parent("vcs")
     .weight(100),
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "vcs.commit",
         "提交",
         "配置提交对话框行为与提交前检查。",
         &["commit", "提交", "更改列表"],
         PROJ,
         ide("intellij.platform.vcs.impl"),
+        "vcs-commit",
     )
     .source(
         "project.propVCSSupport.CommitDialog",

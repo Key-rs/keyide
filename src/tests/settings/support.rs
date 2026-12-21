@@ -371,6 +371,13 @@ impl SettingsHarness {
         self.update_window(cx, |_window, cx, _| persisted_in_application(cx, key))
     }
 
+    /// 读取 Workspace 作用域显式持久化的 raw 值。
+    pub fn raw_workspace(&self, cx: &mut TestAppContext, key: &str) -> Option<Value> {
+        self.update_window(cx, |_window, cx, _| {
+            raw_explicit_in(cx, key, SettingScope::Workspace)
+        })
+    }
+
     /// 写入 Project 作用域 raw 值（经设置服务 schema 校验）。
     pub fn write_raw_project(&self, cx: &mut TestAppContext, key: &str, value: Value) {
         self.update_window(cx, |_window, cx, _| {
@@ -382,6 +389,13 @@ impl SettingsHarness {
     pub fn write_raw_application(&self, cx: &mut TestAppContext, key: &str, value: Value) {
         self.update_window(cx, |_window, cx, _| {
             write_raw_explicit(cx, key, SettingScope::Application, value);
+        });
+    }
+
+    /// 写入 Workspace 作用域 raw 值（经设置服务 schema 校验）。
+    pub fn write_raw_workspace(&self, cx: &mut TestAppContext, key: &str, value: Value) {
+        self.update_window(cx, |_window, cx, _| {
+            write_raw_explicit(cx, key, SettingScope::Workspace, value);
         });
     }
 
