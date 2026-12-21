@@ -42,10 +42,8 @@ impl SettingsView {
     /// 保存全部脏页面：校验与事务由产品页状态机执行；失败返回（出错页面 id, 错误文案）。
     pub fn apply_all(&mut self, cx: &mut Context<Self>) -> Result<(), (String, String)> {
         let Some(project) = self.project.clone() else {
-            return Err((
-                "run".to_string(),
-                "没有打开的工程，无法保存工程级设置".to_string(),
-            ));
+            let page = self.pages.borrow().default_page().unwrap_or_default();
+            return Err((page, "没有打开的工程，无法保存工程级设置".to_string()));
         };
         self.pages.borrow().validate(cx)?;
         let context = SettingsApplyContext {

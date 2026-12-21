@@ -37,20 +37,14 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     let (view, cx) = cx.add_window_view(SettingsView::new);
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
     // 目录已补齐：新 Community 页面可检索且带关键词
-    let hits = keyide_ui::settings::ui::search_tree(&tree, "Kotlin 脚本", 16);
+    let hits = keyide_ui::settings::ui::search_tree(&tree, "嵌入提示", 16);
+    assert!(hits.iter().any(|hit| hit.page_id == "editor.inlay-hints"));
+    let hits = keyide_ui::settings::ui::search_tree(&tree, "MCP 服务器", 16);
+    assert!(hits.iter().any(|hit| hit.page_id == "ai.mcp-server"));
+    let hits = keyide_ui::settings::ui::search_tree(&tree, "智能键", 16);
     assert!(
         hits.iter()
-            .any(|hit| hit.page_id == "language.kotlin.scripting")
-    );
-    let hits = keyide_ui::settings::ui::search_tree(&tree, "Maven 导入", 16);
-    assert!(
-        hits.iter()
-            .any(|hit| hit.page_id == "build.maven.importing")
-    );
-    let hits = keyide_ui::settings::ui::search_tree(&tree, "注解处理器", 16);
-    assert!(
-        hits.iter()
-            .any(|hit| hit.page_id == "build.compiler.annotation-processors")
+            .any(|hit| hit.page_id == "editor.code.smart-keys")
     );
     let hits = keyide_ui::settings::ui::search_tree(&tree, "XML 目录", 16);
     assert!(hits.iter().any(|hit| hit.page_id == "language.xml.catalog"));
@@ -68,31 +62,21 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     pages_entity.read_with(cx, |pages, _| {
         let generic = pages.generic_pages();
         let model = generic
-            .option_model("build.maven.importing")
-            .expect("Maven 导入页选项模型");
-        assert!(model.options().len() >= 2);
-        assert!(model.storage_key("auto_import").is_some());
-        let hits = generic.option_search("并行线程数");
-        assert!(
-            hits.iter()
-                .any(|hit| hit.option_id == "threads" && hit.page_id == "build.maven.runner")
-        );
-        let hits = generic.option_search("自动导入 Maven 项目");
-        assert!(
-            hits.iter()
-                .any(|hit| hit.page_id == "build.maven.importing")
-        );
+            .option_model("language.mermaid")
+            .expect("Mermaid 页选项模型");
+        assert!(model.options().len() >= 3);
+        assert!(model.storage_key("max_width").is_some());
         let hits = generic.option_search("后缀补全");
         assert!(hits.iter().any(|hit| hit.page_id == "editor.code.postfix"));
     });
 
     // BHV-05/08：导航到项目级页面显示行右范围图标，应用级页面不显示
-    view.update(cx, |view, cx| view.select_page("run", true, cx));
+    view.update(cx, |view, cx| view.select_page("file-colors", true, cx));
     cx.update(|window, cx| {
         window.render_frame(cx);
         let marker = window
-            .try_find("settings-scope-run")
-            .expect("运行配置为工程级页面应显示范围图标");
+            .try_find("settings-scope-file-colors")
+            .expect("文件颜色为工程级页面应显示范围图标");
         // IDEA `expui/general/projectConfigurable_dark.svg` 实拍 9×8 像素（9×9 盒）。
         assert_eq!(f32::from(marker.bounds().size.width), 9.0);
         assert_eq!(f32::from(marker.bounds().size.height), 9.0);
@@ -102,10 +86,10 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
         window.render_frame(cx);
         assert!(window.try_find("settings-scope-look-feel").is_none());
     });
-    view.update(cx, |view, cx| view.select_page("language.kotlin", true, cx));
+    view.update(cx, |view, cx| view.select_page("notifications", true, cx));
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("settings-scope-language.kotlin").is_some());
+        assert!(window.try_find("settings-scope-notifications").is_none());
     });
 
     // BHV-02：搜索新关键词并定位到页面、清搜索恢复
@@ -147,7 +131,7 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
         window.click("settings-generic-language.mermaid-bool-enabled", cx);
         window.render_frame(cx);
     });
-    view.update(cx, |view, cx| view.select_page("run", false, cx));
+    view.update(cx, |view, cx| view.select_page("notifications", false, cx));
     assert_eq!(
         view.read_with(cx, |view, _| view.selected_page().to_string()),
         "language.mermaid"
@@ -156,7 +140,7 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
         view.read_with(cx, |view, _| view
             .pending_switch_target()
             .map(str::to_string)),
-        Some("run".to_string())
+        Some("notifications".to_string())
     );
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
@@ -174,12 +158,12 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
         None
     );
     // 取消后再次尝试离开并选择放弃草稿
-    view.update(cx, |view, cx| view.select_page("run", false, cx));
+    view.update(cx, |view, cx| view.select_page("notifications", false, cx));
     assert_eq!(
         view.read_with(cx, |view, _| view
             .pending_switch_target()
             .map(str::to_string)),
-        Some("run".to_string())
+        Some("notifications".to_string())
     );
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
@@ -188,7 +172,7 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     });
     assert_eq!(
         view.read_with(cx, |view, _| view.selected_page().to_string()),
-        "run"
+        "notifications"
     );
     assert!(!view.read_with(cx, |view, cx| view.is_dirty(cx)));
 

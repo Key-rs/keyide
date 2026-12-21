@@ -110,7 +110,7 @@ fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
     cx.run_until_parked();
 
     cx.update_window(handle_a, |_, window, cx| {
-        crate::settings::open_at(window, cx, Some("run"), None);
+        crate::settings::open_at(window, cx, Some("look-feel"), None);
     })
     .expect("从 A 打开设置");
     cx.run_until_parked();
@@ -139,7 +139,7 @@ fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
             Some(root_a.clone()),
             "从窗口 A 打开的设置必须绑定工程 A"
         );
-        assert_eq!(view.selected_page(), "run");
+        assert_eq!(view.selected_page(), "look-feel");
     })
     .expect("检查 A 设置窗口");
 
@@ -151,7 +151,7 @@ fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
     assert_eq!(cx.windows().len(), 2, "关闭后只剩两个工作区窗口");
 
     cx.update_window(handle_b, |_, window, cx| {
-        crate::settings::open_at(window, cx, Some("debug"), None);
+        crate::settings::open_at(window, cx, Some("build.debugger"), None);
     })
     .expect("从 B 打开设置");
     cx.run_until_parked();
@@ -179,7 +179,7 @@ fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
             Some(root_b.clone()),
             "从窗口 B 打开的设置必须绑定工程 B，不得串到 A"
         );
-        assert_eq!(view.selected_page(), "debug");
+        assert_eq!(view.selected_page(), "build.debugger");
     })
     .expect("检查 B 设置窗口");
     std::fs::remove_dir_all(&base).ok();

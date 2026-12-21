@@ -1,79 +1,75 @@
-//! IDEA 2026.3 设置分类目录（P7.1）：根列表装配、插件页合并与节点头构建助手。
+//! IDEA Community 设置分类目录（SET-2）：由 [`crate::settings_builtin`] 真实描述符表经
+//! 平台统一 `SettingsCatalog` 装配算法生成不可变目录树快照，再投影为当前 UI 层
+//! `TreeNode`；运行期 `SETTINGS_PAGE_EP` 插件页仍合并到父分组或“其他设置”。
 //!
-//! 各区域数据拆在 `catalog_ide` / `catalog_build` / `catalog_language` /
-//! `catalog_tools`；标题/说明取自 IDEA 2026.3 安装包注册与 `localization-zh`
-//! 中文资源。截图口径的根列表把 `ai` 组显示为“MCP 服务器”，页内保留
-//! Air / MCP 服务器 / 技能三页。
+//! 真实 Community 分类树根顺序按描述符权重：外观与行为(70) → 按键映射(65) →
+//! 编辑器(60) → 插件(55) → 版本控制(45) → 构建/执行/部署(30) → 语言和框架(20)
+//! → AI(15) → 工具(10) → Backup and Sync(5) → 高级设置(0) → 其他设置(-10)。
 
-mod catalog_build;
-mod catalog_ide;
-mod catalog_language;
-mod catalog_tools;
 pub mod tree;
 
-use keyide_platform::Application;
+use keyide_platform::application::Application;
+use keyide_platform::settings::SettingScope;
+use keyide_platform::ui::settings::{
+    ConfigurablePageKind, SettingsAssemblyInput, SettingsFilterContext, SettingsNode,
+    assemble_settings_snapshot,
+};
+use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
 
-use self::tree::{NodeKind, TreeNode};
+use crate::settings_builtin;
 
 const DESC_OTHER: &str = "与非捆绑的自定义插件相关并且未被分配给任何其他类别的设置";
-const DESC_KEYMAP: &str = "配置键盘快捷键和按键映射方案。";
-const DESC_PLUGINS: &str = "管理已安装的插件并浏览插件市场。";
-const DESC_BACKUP: &str = "配置 IDE 设置的备份与同步。";
-const DESC_ADVANCED: &str = "配置 IDE 的高级选项。";
 
-pub fn group(id: &str, title: &str, description: &str, children: Vec<TreeNode>) -> TreeNode {
-    TreeNode::group(id, title, description, children)
+/// 平台目录节点 -> 当前设置窗 `TreeNode`（SET-3 将改为直接消费统一目录/工厂 key）。
+fn node_kind(node: &SettingsNode) -> NodeKind {
+    match &node.kind {
+        ConfigurablePageKind::Group => NodeKind::Group,
+        ConfigurablePageKind::Schema => NodeKind::Placeholder,
+        ConfigurablePageKind::Custom { factory_key } => match factory_key.as_str() {
+            "look-feel" => NodeKind::Appearance,
+            "keymap" => NodeKind::Keymap,
+            "plugins" => NodeKind::Plugins,
+            "advanced-settings" => NodeKind::Operations,
+            _ => NodeKind::Placeholder,
+        },
+    }
 }
 
-pub fn leaf(id: &str, title: &str) -> TreeNode {
-    TreeNode::leaf(id, title)
-}
-
-pub fn live(id: &str, title: &str, description: &str, kind: NodeKind, keywords: &str) -> TreeNode {
-    TreeNode::leaf_with(id, title, description, kind).with_keywords(keywords)
-}
-
-/// 静态分类树 + 运行期 `SETTINGS_PAGE_EP` 插件页（归入“其他设置”）。
-fn tr_owned(application: Option<&Application>, key: &str) -> String {
-    application
-        .map(|application| application.i18n().text_or_key(key))
-        .unwrap_or_else(|| key.to_string())
+fn tree_node_from_snapshot(node: &SettingsNode) -> TreeNode {
+    let project_scoped = matches!(
+        node.scope,
+        Some(SettingScope::Project | SettingScope::Workspace)
+    );
+    let kind = node_kind(node);
+    let mut tree_node = TreeNode::leaf_with(&node.id, &node.title, &node.description, kind);
+    tree_node.keywords = node.keywords.clone();
+    tree_node.plugin = node.owner.plugin_id().map(str::to_string);
+    tree_node.project_scoped = project_scoped;
+    tree_node.children = node.children.iter().map(tree_node_from_snapshot).collect();
+    tree_node
 }
 
 pub fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
-    let mut roots = vec![
-        catalog_ide::appearance(),
-        live(
-            "keymap",
-            "按键映射",
-            DESC_KEYMAP,
-            NodeKind::Keymap,
-            "keymap 快捷键 键盘",
-        ),
-        catalog_ide::editor(),
-        live(
-            "plugins",
-            "插件",
-            DESC_PLUGINS,
-            NodeKind::Plugins,
-            "plugin 插件 市场 扩展 宿主",
-        ),
-        catalog_ide::vcs(),
-        catalog_build::build(),
-        catalog_language::language(),
-        catalog_tools::tools(),
-        leaf("backup-sync", "Backup and Sync")
-            .with_description(DESC_BACKUP, "backup sync 备份 同步 设置"),
-        live(
-            "advanced-settings",
-            "高级设置",
-            DESC_ADVANCED,
-            NodeKind::Operations,
-            "advanced 高级 安全 凭据 遥测 更新 崩溃 远程",
-        ),
-    ];
-    let mut plugin_pages = Vec::new();
+    let mut context = SettingsFilterContext {
+        non_default_project: true,
+        ..SettingsFilterContext::default()
+    };
+    if let Some(application) = application
+        && let Ok(disabled) = application.disabled_plugin_ids()
+    {
+        context.disabled_plugins.extend(disabled);
+    }
+    let input = SettingsAssemblyInput {
+        groups: settings_builtin::registered_groups(),
+        pages: settings_builtin::registered_pages(),
+        providers: settings_builtin::providers(),
+        context,
+        ..SettingsAssemblyInput::default()
+    };
+    let snapshot = assemble_settings_snapshot(&input, 0);
+    let mut roots: Vec<TreeNode> = snapshot.roots.iter().map(tree_node_from_snapshot).collect();
     if let Some(application) = application {
+        let mut plugin_pages = Vec::new();
         for entry in keyide_platform::settings_pages::pages(application) {
             let page = &entry.value;
             let node = TreeNode::leaf_with(
@@ -96,12 +92,20 @@ pub fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
                 plugin_pages.push(node);
             }
         }
-    }
-    if !plugin_pages.is_empty() {
-        roots.push(group("group.other", "其他设置", DESC_OTHER, plugin_pages));
+        if !plugin_pages.is_empty() {
+            if let Some(group) = find_group_mut(&mut roots, "group.other") {
+                group.children.extend(plugin_pages);
+            } else {
+                roots.push(group("group.other", "其他设置", DESC_OTHER, plugin_pages));
+            }
+        }
     }
     localize_appearance(&mut roots, application);
     roots
+}
+
+fn group(id: &str, title: &str, description: &str, children: Vec<TreeNode>) -> TreeNode {
+    TreeNode::group(id, title, description, children)
 }
 
 fn find_group_mut<'a>(nodes: &'a mut [TreeNode], id: &str) -> Option<&'a mut TreeNode> {
@@ -116,17 +120,571 @@ fn find_group_mut<'a>(nodes: &'a mut [TreeNode], id: &str) -> Option<&'a mut Tre
     None
 }
 
-/// 外观页标题/说明走 i18n（默认 zh-CN 与静态文案逐字一致；en-US 可在新开设置窗看到）。
+/// 外观页标题/说明走 i18n（默认 zh-CN 与描述符逐字一致；en-US 可在新开设置窗看到）。
 fn localize_appearance(roots: &mut [TreeNode], application: Option<&Application>) {
-    fn visit(nodes: &mut [TreeNode], application: Option<&Application>) {
+    let Some(application) = application else {
+        return;
+    };
+    fn visit(nodes: &mut [TreeNode], application: &Application) {
         for node in nodes {
             if node.id == "look-feel" {
-                node.title = tr_owned(application, "settings.appearance.title");
-                node.description = tr_owned(application, "settings.appearance.description");
+                node.title = application.i18n().text_or_key("settings.appearance.title");
+                node.description = application
+                    .i18n()
+                    .text_or_key("settings.appearance.description");
                 return;
             }
             visit(&mut node.children, application);
         }
     }
     visit(roots, application);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings_builtin::BUILTIN_PAGES;
+    use std::collections::BTreeSet;
+
+    fn find<'a>(nodes: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
+        for node in nodes {
+            if node.id == id {
+                return Some(node);
+            }
+            if let Some(found) = find(&node.children, id) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    fn collect_ids(nodes: &[TreeNode], out: &mut Vec<String>) {
+        for node in nodes {
+            out.push(node.id.clone());
+            collect_ids(&node.children, out);
+        }
+    }
+
+    fn path_titles(roots: &[TreeNode], id: &str) -> Option<String> {
+        fn walk(nodes: &[TreeNode], id: &str, prefix: &str) -> Option<String> {
+            for node in nodes {
+                let path = if prefix.is_empty() {
+                    node.title.clone()
+                } else {
+                    format!("{prefix} / {}", node.title)
+                };
+                if node.id == id {
+                    return Some(path);
+                }
+                if let Some(found) = walk(&node.children, id, &path) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        walk(roots, id, "")
+    }
+
+    #[test]
+    fn community_tree_roots_and_weights_match_real_descriptors() {
+        let tree = build_tree(None);
+        let root_ids: Vec<&str> = tree.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(
+            root_ids,
+            vec![
+                "group.appearance",
+                "keymap",
+                "group.editor",
+                "plugins",
+                "vcs",
+                "group.build",
+                "group.language",
+                "group.ai",
+                "group.tools",
+                "backup-sync",
+                "advanced-settings",
+                "group.other",
+            ]
+        );
+        assert_eq!(tree[0].title, "外观与行为");
+        assert_eq!(tree[4].title, "版本控制");
+        assert!(tree[4].project_scoped, "版本控制为工程级页面");
+        assert_eq!(
+            tree.iter()
+                .find(|node| node.id == "group.other")
+                .unwrap()
+                .title,
+            "其他设置"
+        );
+        let ids: Vec<TreeNode> = tree
+            .iter()
+            .find(|n| n.id == "group.appearance")
+            .unwrap()
+            .children
+            .clone();
+        let appearance_ids: Vec<&str> = ids.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(
+            appearance_ids,
+            vec![
+                "look-feel",
+                "accessibility",
+                "menus-toolbars",
+                "system-settings",
+                "file-colors",
+                "scopes",
+                "notifications",
+                "data-editors",
+                "trusted-locations",
+                "required-plugins",
+                "quick-lists",
+                "path-variables",
+                "presentation-assistant",
+            ]
+        );
+        let system = find(&tree, "system-settings").unwrap();
+        let child_ids: Vec<&str> = system
+            .children
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect();
+        assert_eq!(
+            child_ids,
+            vec![
+                "system-settings.http-proxy",
+                "system-settings.passwords",
+                "system-settings.privacy",
+                "system-settings.date-format",
+                "system-settings.updates",
+                "system-settings.certificates",
+                "system-settings.language-region",
+            ]
+        );
+        assert!(system.project_scoped);
+        assert!(
+            !system
+                .children
+                .iter()
+                .any(|node| node.id == "system-settings.elevation"
+                    || node.id == "system-settings.trusted-hosts"),
+            "幻影系统设置子页不得存在"
+        );
+    }
+
+    #[test]
+    fn community_tree_contains_real_editor_vcs_and_factory_pages() {
+        let tree = build_tree(None);
+        let editor = tree.iter().find(|node| node.id == "group.editor").unwrap();
+        let editor_ids: Vec<&str> = editor.children.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(
+            editor_ids,
+            vec![
+                "editor.general",
+                "editor.code-editing",
+                "editor.font",
+                "editor.colors",
+                "editor.code-style",
+                "editor.inspections",
+                "editor.templates",
+                "editor.encoding",
+                "editor.live-templates",
+                "editor.file-types",
+                "editor.copyright",
+                "editor.inlay-hints",
+                "editor.emmet",
+                "editor.todo",
+                "editor.textmate",
+                "editor.intentions",
+                "group.editor.proofread",
+                "editor.language-injection",
+                "editor.reader-mode",
+            ]
+        );
+        let general = find(&tree, "editor.general").unwrap();
+        let general_ids: Vec<&str> = general.children.iter().map(|n| n.id.as_str()).collect();
+        for id in [
+            "editor.general.import",
+            "editor.general.appearance",
+            "editor.general.breadcrumbs",
+            "editor.code.completion",
+            "editor.code.folding",
+            "editor.general.console",
+            "editor.general.tabs",
+            "editor.general.gutter-icons",
+            "editor.code.postfix",
+            "editor.code.smart-keys",
+            "editor.general.sticky-lines",
+        ] {
+            assert!(
+                general_ids.contains(&id),
+                "Editor General 缺少 {id}: {general_ids:?}"
+            );
+        }
+        let keys = find(&tree, "editor.code.smart-keys").unwrap();
+        let mut key_ids: Vec<&str> = keys.children.iter().map(|n| n.id.as_str()).collect();
+        key_ids.sort_unstable();
+        assert_eq!(
+            key_ids,
+            vec![
+                "editor.code.smart-keys.html-css",
+                "editor.code.smart-keys.json",
+                "editor.code.smart-keys.markdown",
+                "editor.code.smart-keys.yaml",
+            ]
+        );
+        let completion = find(&tree, "editor.code.completion").unwrap();
+        let completion_ids: Vec<&str> = completion.children.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(
+            completion_ids,
+            vec![
+                "editor.code.completion.inline",
+                "editor.code.completion.popup"
+            ]
+        );
+        let vcs = find(&tree, "vcs").unwrap();
+        let vcs_ids: Vec<&str> = vcs.children.iter().map(|n| n.id.as_str()).collect();
+        for id in [
+            "vcs.changelist",
+            "vcs.commit",
+            "vcs.confirmation",
+            "vcs.mapping",
+            "vcs.file-status-colors",
+            "vcs.ignored-files",
+            "vcs.issue-navigation",
+            "vcs.log",
+            "vcs.shelf",
+            "vcs.git",
+            "vcs.github",
+            "vcs.gitlab",
+        ] {
+            assert!(
+                vcs_ids.contains(&id),
+                "Version Control 缺少 {id}: {vcs_ids:?}"
+            );
+        }
+        assert_eq!(
+            vcs_ids,
+            vec![
+                "vcs.ignored-files",
+                "vcs.commit",
+                "vcs.shelf",
+                "vcs.file-status-colors",
+                "vcs.log",
+                "vcs.changelist",
+                "vcs.mapping",
+                "vcs.confirmation",
+                "vcs.issue-navigation",
+                "vcs.git",
+                "vcs.github",
+                "vcs.gitlab",
+            ]
+        );
+        assert_eq!(
+            path_titles(&tree, "look-feel").as_deref(),
+            Some("外观与行为 / 外观")
+        );
+        assert_eq!(
+            path_titles(&tree, "system-settings.updates").as_deref(),
+            Some("外观与行为 / 系统设置 / 更新")
+        );
+        assert_eq!(
+            path_titles(&tree, "editor.code.smart-keys.json").as_deref(),
+            Some("编辑器 / 常规 / 智能键 / JSON")
+        );
+        assert_eq!(
+            path_titles(&tree, "ai.mcp-server.tools").as_deref(),
+            Some("AI / MCP 服务器 / 公开的工具")
+        );
+        assert_eq!(
+            path_titles(&tree, "language.external-resources").as_deref(),
+            Some("语言和框架 / 架构和 DTD")
+        );
+        assert_eq!(find(&tree, "look-feel").unwrap().kind, NodeKind::Appearance);
+        assert_eq!(find(&tree, "keymap").unwrap().kind, NodeKind::Keymap);
+        assert_eq!(find(&tree, "plugins").unwrap().kind, NodeKind::Plugins);
+        assert_eq!(
+            find(&tree, "advanced-settings").unwrap().kind,
+            NodeKind::Operations
+        );
+        assert_eq!(
+            find(&tree, "build.debugger").unwrap().kind,
+            NodeKind::Placeholder
+        );
+        assert_eq!(find(&tree, "editor.general").unwrap().kind, NodeKind::Group);
+    }
+
+    #[test]
+    fn community_tree_has_unique_ids_no_removed_pages_and_empty_diagnostics() {
+        let tree = build_tree(None);
+        let mut ids = Vec::new();
+        collect_ids(&tree, &mut ids);
+        let unique: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+        assert_eq!(unique.len(), ids.len(), "目录 id 不得重复");
+        let expected_pages = BUILTIN_PAGES.len();
+        assert!(
+            unique.len() >= expected_pages,
+            "分组+页面节点应覆盖全部内置描述符"
+        );
+        for removed in [
+            "run",
+            "debug",
+            "test",
+            "build.debugger.dap",
+            "build.debugger.server",
+            "build.debugger.profiles",
+            "language.servers",
+            "system-settings.elevation",
+            "system-settings.trusted-hosts",
+            "editor.general.tabs.appearance",
+            "editor.general.tabs.closing",
+            "editor.general.tabs.management",
+            "editor.code.mouse",
+            "editor.code.virtual-space",
+            "editor.code.soft-wraps",
+            "editor.code.scrolling",
+            "editor.inlay-hints.cpp",
+            "editor.duplicates",
+            "language.html",
+            "language.xml",
+            "language.json",
+            "language.yaml",
+            "language.toml",
+            "tools.trusted-domains",
+            "tools.screen-forwarding",
+            "tools.ssh-agent-forwarding",
+            "tools.http-client",
+            "tools.rsync",
+            "tools.ssh-console",
+            "tools.ssh-config",
+            "tools.xpath",
+            "tools.feature-suggester",
+            "tools.diagrams",
+            "tools.remote-external-tools",
+            "build.maven.importing",
+            "build.gradle.xdl",
+            "build.compiler.java",
+            "language.java.jvm-logging",
+            "language.kotlin.scripting",
+            "language.groovy",
+        ] {
+            assert!(
+                !unique.contains(removed),
+                "已移除的 keyide 自有/幻影/Java 生态页不应存在: {removed}"
+            );
+        }
+        for required in [
+            "notifications",
+            "quick-lists",
+            "required-plugins",
+            "trusted-locations",
+            "path-variables",
+            "presentation-assistant",
+            "editor.general",
+            "editor.general.console",
+            "editor.general.import",
+            "editor.general.breadcrumbs",
+            "editor.general.sticky-lines",
+            "editor.general.tabs",
+            "editor.general.gutter-icons",
+            "editor.general.appearance",
+            "editor.code.smart-keys",
+            "editor.code.completion",
+            "editor.code.completion.popup",
+            "editor.code.completion.inline",
+            "editor.code.folding",
+            "editor.code.postfix",
+            "editor.code-editing",
+            "editor.console-font",
+            "editor.colors",
+            "editor.code-style",
+            "editor.inspections",
+            "editor.templates",
+            "editor.encoding",
+            "editor.live-templates",
+            "editor.file-types",
+            "editor.intentions",
+            "editor.language-injection",
+            "editor.reader-mode",
+            "editor.spelling",
+            "editor.grazi",
+            "vcs.ignored-files",
+            "build.debugger",
+            "tools.external-diff-tools",
+            "tools.web-browsers.live-preview",
+            "language.default-exclusions",
+            "language.template-data-languages",
+            "ai.mcp-server",
+            "ai.mcp-server.tools",
+            "backup-sync",
+            "advanced-settings",
+            "build.coverage",
+            "tools.terminal",
+        ] {
+            assert!(
+                unique.contains(required),
+                "缺少真实 Community 页面: {required}"
+            );
+        }
+        let input = SettingsAssemblyInput {
+            groups: settings_builtin::registered_groups(),
+            pages: settings_builtin::registered_pages(),
+            providers: settings_builtin::providers(),
+            context: SettingsFilterContext {
+                non_default_project: true,
+                ..SettingsFilterContext::default()
+            },
+            ..SettingsAssemblyInput::default()
+        };
+        let snapshot = assemble_settings_snapshot(&input, 1);
+        assert!(
+            snapshot.diagnostics.is_empty(),
+            "内置目录不应有诊断: {:?}",
+            snapshot.diagnostics
+        );
+    }
+
+    #[test]
+    fn community_tree_scopes_owners_placements_and_keyword_search_match_descriptors() {
+        use keyide_platform::ui::settings::{SettingsOwner, SettingsPlacement};
+
+        let tree = build_tree(None);
+        for id in [
+            "file-colors",
+            "scopes",
+            "system-settings",
+            "vcs",
+            "editor.code-style",
+            "language.markdown",
+            "language.json-schema",
+            "editor.language-injection",
+            "language.template-data-languages",
+        ] {
+            assert!(
+                find(&tree, id).is_some_and(|node| node.project_scoped),
+                "{id} 应为工程级页面"
+            );
+        }
+        for id in [
+            "look-feel",
+            "keymap",
+            "plugins",
+            "notifications",
+            "editor.colors",
+            "build.debugger",
+            "ai.mcp-server",
+        ] {
+            assert!(
+                find(&tree, id).is_some_and(|node| !node.project_scoped),
+                "{id} 应为应用级页面"
+            );
+        }
+        for (query, expected) in [
+            ("嵌入提示", "editor.inlay-hints"),
+            ("MCP 服务器", "ai.mcp-server"),
+            ("外部差异工具", "tools.external-diff-tools"),
+            ("已忽略的文件", "vcs.ignored-files"),
+            ("XML 目录", "language.xml.catalog"),
+            ("Live Preview", "tools.web-browsers.live-preview"),
+            ("默认排除", "language.default-exclusions"),
+            ("智能键", "editor.code.smart-keys"),
+        ] {
+            let hits = keyide_ui::settings::ui::tree::search(&tree, query, 16);
+            assert!(
+                hits.iter().any(|hit| hit.id == expected),
+                "搜索 {query:?} 应命中 {expected}: {hits:?}"
+            );
+        }
+        for removed_query in ["Maven 导入", "Kotlin 脚本", "注解处理器"] {
+            assert!(
+                keyide_ui::settings::ui::tree::search(&tree, removed_query, 16).is_empty(),
+                "已移除/非目标页面不应被搜索命中: {removed_query}"
+            );
+        }
+        let input = SettingsAssemblyInput {
+            groups: settings_builtin::registered_groups(),
+            pages: settings_builtin::registered_pages(),
+            providers: settings_builtin::providers(),
+            context: SettingsFilterContext {
+                non_default_project: true,
+                ..SettingsFilterContext::default()
+            },
+            ..SettingsAssemblyInput::default()
+        };
+        let snapshot = assemble_settings_snapshot(&input, 1);
+        assert_eq!(
+            snapshot.find("file-colors").unwrap().scope,
+            Some(SettingScope::Project)
+        );
+        assert_eq!(
+            snapshot.find("look-feel").unwrap().scope,
+            Some(SettingScope::Application)
+        );
+        assert_eq!(
+            snapshot.find("vcs").unwrap().owner,
+            SettingsOwner::ide("intellij.platform.vcs.impl")
+        );
+        assert!(snapshot.find("vcs").unwrap().kind.is_group());
+        let json_smart_keys = snapshot
+            .find("editor.code.smart-keys.json")
+            .expect("JSON 智能键子页");
+        assert_eq!(
+            json_smart_keys.owner,
+            SettingsOwner::plugin("com.intellij.modules.json")
+        );
+        assert_eq!(
+            json_smart_keys.placement,
+            SettingsPlacement::Slot {
+                parent_id: "editor.code.smart-keys".to_string(),
+                slot: "editorSmartKeysConfigurable".to_string(),
+            }
+        );
+        assert_eq!(
+            snapshot.find("system-settings.updates").unwrap().placement,
+            SettingsPlacement::Page {
+                parent_id: "system-settings".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn community_tree_merges_runtime_plugin_pages_under_parent_or_other_group() {
+        use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
+
+        struct PluginSettingsPlugin;
+        impl Plugin for PluginSettingsPlugin {
+            fn descriptor(&self) -> PluginDescriptor {
+                PluginDescriptor::new("example.community-test", "Community Test", "1.0")
+            }
+            fn contribute(&self, host: &mut PluginHost<'_>) {
+                keyide_platform::settings_pages::contribute(
+                    host,
+                    keyide_platform::settings_pages::Configurable::new(
+                        "plugin.settings",
+                        "插件设置页",
+                    )
+                    .with_field(
+                        keyide_platform::settings_pages::SettingsField::text("plugin.value", "值"),
+                    ),
+                );
+            }
+        }
+        let application = Application::new(std::env::temp_dir().join(format!(
+            "keyide-product-idea-catalog-{}",
+            std::process::id()
+        )));
+        keyide_platform::settings_pages::declare_extensions(&application).expect("声明旧页 EP");
+        let report = application.load_plugins(&[&PluginSettingsPlugin]);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        let tree = build_tree(Some(&application));
+        assert!(
+            find(&tree, "plugin:plugin.settings").is_some(),
+            "外部插件设置页应归入其他设置"
+        );
+        let other = find(&tree, "group.other").unwrap();
+        assert!(
+            other
+                .children
+                .iter()
+                .any(|node| node.id == "plugin:plugin.settings")
+        );
+    }
 }

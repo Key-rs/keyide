@@ -1,5 +1,7 @@
-//! IDEA 产品设置页（F-5）：运行/调试/测试/语言服务器/键位/外观/插件/运维/插件 schema 页。
+//! IDEA 产品设置页：键位/外观/插件/运维/12 个像素对齐页/插件 schema 页。
 //!
+//! SET-2 起 keyide 自有的运行配置/调试适配器/测试命令/语言服务器页不再出现在设置树与
+//! 设置窗口路由中（底层数据契约保留在平台/UI schema）；特征见 PLAN §4.2。
 //! 通过 `keyide_ui::settings::ui::{SettingsPagesProvider, SettingsPagesController}` 接入通用设置壳；
 //! 产品运行时副作用经 `keyide_ui::host::{ActionHost, SettingsHost}` 调用。
 
@@ -7,7 +9,6 @@ mod accessibility;
 mod appearance;
 mod certificates_page;
 mod date_format_page;
-mod drafts;
 mod file_colors_page;
 mod fixture_specs;
 mod forms;
@@ -15,7 +16,6 @@ mod generic;
 mod http_proxy_page;
 mod keymap;
 mod language_region_page;
-mod language_servers;
 mod menus_toolbars;
 mod operations_page;
 mod passwords_page;
@@ -32,12 +32,10 @@ use std::any::Any;
 use std::rc::Rc;
 
 use keyide_platform::application::{Application, Project};
-use keyide_platform::debugger::DebugAdapterConfig;
-use keyide_platform::settings::SettingScope;
 use keyide_ui::kit::component::input::InputState;
 use keyide_ui::kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, SharedString, Subscription,
-    WeakEntity, Window,
+    AnyElement, App, AppContext as _, Context, Entity, SharedString, Subscription, WeakEntity,
+    Window,
 };
 use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
 use keyide_ui::settings::ui::{
@@ -45,9 +43,7 @@ use keyide_ui::settings::ui::{
     SettingsView,
 };
 
-use drafts::{DebugDraft, RunDraft, TestDraft};
 use keymap::KeymapState;
-use language_servers::LanguageServersDraft;
 use plugin_page::PluginPagesDraft;
 
 pub fn tr(cx: &App, key: &str) -> SharedString {
@@ -57,19 +53,10 @@ pub fn tr(cx: &App, key: &str) -> SharedString {
         .into()
 }
 
-pub(crate) fn default_debug_adapter_config() -> DebugAdapterConfig {
-    crate::product_conventions::gdb_adapter_config()
-}
-
 pub struct IdeaSettingsPages {
     application: Option<Application>,
     project: Option<Project>,
-    parent_window: Option<AnyWindowHandle>,
     view: WeakEntity<SettingsView>,
-    run: RunDraft,
-    debug: DebugDraft,
-    test: TestDraft,
-    language_servers: LanguageServersDraft,
     keymap: KeymapState,
     plugin_pages: PluginPagesDraft,
     leaf_pages: GenericPagesDraft,
@@ -91,10 +78,6 @@ pub struct IdeaSettingsPages {
 
 impl IdeaSettingsPages {
     fn new(window: &mut Window, cx: &mut Context<Self>, init: &SettingsPageInit) -> Self {
-        let run = RunDraft::new(window, cx, init.project.as_ref());
-        let debug = DebugDraft::new(window, cx, init.project.as_ref());
-        let test = TestDraft::new(window, cx, init.project.as_ref());
-        let language_servers = LanguageServersDraft::new(window, cx, init.project.as_ref());
         let keymap = KeymapState::new(window, cx);
         let plugin_pages = PluginPagesDraft::new(
             window,
@@ -194,12 +177,7 @@ impl IdeaSettingsPages {
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
-            parent_window: init.parent_window,
             view: init.view.clone(),
-            run,
-            debug,
-            test,
-            language_servers,
             keymap,
             plugin_pages,
             leaf_pages,
@@ -217,73 +195,6 @@ impl IdeaSettingsPages {
             menus_ui,
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
-        }
-    }
-
-    /// 运行配置页输入框（字段：`name` / `program` / `args` / `workdir`）。
-    pub fn run_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "name" => Some(self.run.name.input.clone()),
-            "program" => Some(self.run.program.input.clone()),
-            "args" => Some(self.run.args.input.clone()),
-            "workdir" => Some(self.run.workdir.input.clone()),
-            _ => None,
-        }
-    }
-
-    /// 调试适配器页输入框（字段：`command` / `args` / `env`）。
-    pub fn debug_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "command" => Some(self.debug.command.input.clone()),
-            "args" => Some(self.debug.args.input.clone()),
-            "env" => Some(self.debug.env.input.clone()),
-            _ => None,
-        }
-    }
-
-    /// 测试命令页输入框（字段：`name` / `program` / `args` / `workdir`）。
-    pub fn test_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "name" => Some(self.test.name.input.clone()),
-            "program" => Some(self.test.program.input.clone()),
-            "args" => Some(self.test.args.input.clone()),
-            "workdir" => Some(self.test.workdir.input.clone()),
-            _ => None,
-        }
-    }
-
-    /// 当前语言服务器页作用域。
-    pub fn language_servers_scope(&self) -> SettingScope {
-        self.language_servers.scope
-    }
-
-    /// 指定语言服务器在给定作用域下是否启用。
-    pub fn language_server_enabled(&self, server_id: &str, scope: SettingScope) -> Option<bool> {
-        self.language_servers
-            .entries
-            .iter()
-            .find(|entry| entry.id == server_id)
-            .map(|entry| entry.fields(scope).enabled)
-    }
-
-    /// 指定语言服务器在给定作用域下的输入框（字段：`command` / `args` / `env`）。
-    pub fn language_server_input(
-        &self,
-        server_id: &str,
-        scope: SettingScope,
-        field: &str,
-    ) -> Option<Entity<InputState>> {
-        let entry = self
-            .language_servers
-            .entries
-            .iter()
-            .find(|entry| entry.id == server_id)?;
-        let fields = entry.fields(scope);
-        match field {
-            "command" => Some(fields.command.input.clone()),
-            "args" => Some(fields.args.input.clone()),
-            "env" => Some(fields.env.input.clone()),
-            _ => None,
         }
     }
 
@@ -309,10 +220,6 @@ impl IdeaSettingsPages {
 
     fn inputs(&self) -> Vec<Entity<InputState>> {
         let mut inputs = Vec::new();
-        inputs.extend(self.run.inputs());
-        inputs.extend(self.debug.inputs());
-        inputs.extend(self.test.inputs());
-        inputs.extend(self.language_servers.inputs());
         inputs.push(self.keymap.input.clone());
         inputs.extend(self.plugin_pages.inputs());
         inputs.extend(self.leaf_pages.inputs());
@@ -331,11 +238,7 @@ impl IdeaSettingsPages {
     }
 
     fn is_dirty(&self, cx: &App) -> bool {
-        self.run.is_dirty(cx)
-            || self.debug.is_dirty(cx)
-            || self.test.is_dirty(cx)
-            || self.language_servers.is_dirty(cx)
-            || self.plugin_pages.is_dirty(cx)
+        self.plugin_pages.is_dirty(cx)
             || self.leaf_pages.is_dirty(cx)
             || self.appearance_ui.is_dirty()
             || self.accessibility_ui.is_dirty()
@@ -353,10 +256,6 @@ impl IdeaSettingsPages {
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
         match page_id {
-            "run" => self.run.is_dirty(cx),
-            "debug" => self.debug.is_dirty(cx),
-            "test" => self.test.is_dirty(cx),
-            "language.servers" => self.language_servers.is_dirty(cx),
             "look-feel" => self.appearance_ui.is_dirty(),
             "accessibility" => self.accessibility_ui.is_dirty(),
             "system-settings.updates" => self.updates_ui.is_dirty(),
@@ -411,7 +310,7 @@ impl IdeaSettingsPages {
     ) -> Result<(), (String, String)> {
         let Some(project) = context.project.clone().or_else(|| self.project.clone()) else {
             return Err((
-                "run".to_string(),
+                "look-feel".to_string(),
                 "没有打开的工程，无法保存工程级设置".to_string(),
             ));
         };
@@ -434,62 +333,8 @@ impl IdeaSettingsPages {
         let scopes_updates = self.scopes_updates(cx);
         let language_region_updates = self.language_region_updates();
         let menus_updates = self.menus_ui.build_updates();
-        let run_update = if self.run.is_dirty(cx) {
-            let config = self
-                .run
-                .build(cx)
-                .map_err(|message| ("run".to_string(), message))?;
-            let list = self.run.updated_list(config.clone());
-            Some((config, list))
-        } else {
-            None
-        };
-        let debug_update = if self.debug.is_dirty(cx) {
-            Some(
-                self.debug
-                    .build(cx)
-                    .map_err(|message| ("debug".to_string(), message))?,
-            )
-        } else {
-            None
-        };
-        let test_update = if self.test.is_dirty(cx) {
-            Some(
-                self.test
-                    .build(cx)
-                    .map_err(|message| ("test".to_string(), message))?,
-            )
-        } else {
-            None
-        };
-        let language_application = if self
-            .language_servers
-            .scope_dirty(SettingScope::Application, cx)
-        {
-            Some(
-                self.language_servers
-                    .build_scope(SettingScope::Application, cx)
-                    .map_err(|message| ("language.servers".to_string(), message))?,
-            )
-        } else {
-            None
-        };
-        let language_project = if self.language_servers.scope_dirty(SettingScope::Project, cx) {
-            Some(
-                self.language_servers
-                    .build_scope(SettingScope::Project, cx)
-                    .map_err(|message| ("language.servers".to_string(), message))?,
-            )
-        } else {
-            None
-        };
-        let language_dirty = language_application.is_some() || language_project.is_some();
 
-        if run_update.is_some()
-            || debug_update.is_some()
-            || test_update.is_some()
-            || language_dirty
-            || !plugin_updates.is_empty()
+        if !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
             || !appearance_updates.is_empty()
             || !accessibility_updates.is_empty()
@@ -506,31 +351,8 @@ impl IdeaSettingsPages {
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
-                .map_err(|error| ("run".to_string(), error.to_string()))?;
+                .map_err(|error| ("look-feel".to_string(), error.to_string()))?;
             let transaction = project.settings_service().transaction(|transaction| {
-                if let Some((_, list)) = &run_update {
-                    transaction.set(&schema::run_configurations_key(), list.clone())?;
-                }
-                if let Some(config) = &debug_update {
-                    transaction.set(&schema::debug_adapter_key(), config.clone())?;
-                }
-                if let Some(config) = &test_update {
-                    transaction.set(&schema::test_command_key(), Some(config.clone()))?;
-                }
-                if let Some(settings) = &language_application {
-                    transaction.set_in(
-                        &schema::language_servers_key(),
-                        SettingScope::Application,
-                        settings.clone(),
-                    )?;
-                }
-                if let Some(settings) = &language_project {
-                    transaction.set_in(
-                        &schema::language_servers_key(),
-                        SettingScope::Project,
-                        settings.clone(),
-                    )?;
-                }
                 for (key, scope, value) in &plugin_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
@@ -586,59 +408,7 @@ impl IdeaSettingsPages {
                 {
                     return Err((page_id.to_string(), error.to_string()));
                 }
-                let page = match &error {
-                    keyide_platform::settings::SettingsError::Validation { key, .. }
-                        if key == keyide_platform::execution::RUN_CONFIGURATIONS_KEY =>
-                    {
-                        "run"
-                    }
-                    keyide_platform::settings::SettingsError::Validation { key, .. }
-                        if key == schema::DEBUG_ADAPTER_KEY =>
-                    {
-                        "debug"
-                    }
-                    keyide_platform::settings::SettingsError::Validation { key, .. }
-                        if key == schema::TEST_COMMAND_KEY =>
-                    {
-                        "test"
-                    }
-                    keyide_platform::settings::SettingsError::Validation { key, .. }
-                        if key == schema::LANGUAGE_SERVERS_KEY =>
-                    {
-                        "language.servers"
-                    }
-                    _ if run_update.is_some() => "run",
-                    _ if debug_update.is_some() => "debug",
-                    _ if test_update.is_some() => "test",
-                    _ => "language.servers",
-                };
-                return Err((page.to_string(), error.to_string()));
-            }
-            let host = keyide_ui::host::settings_host(cx);
-            let window = Some(context.window);
-            if let Some((config, list)) = run_update {
-                if let Some(host) = &host {
-                    host.reload_run(cx, window, &project);
-                }
-                self.run.mark_saved(cx, &config, list);
-            }
-            if debug_update.is_some() {
-                if let Some(host) = &host {
-                    host.reload_debug(cx, window);
-                }
-                self.debug.mark_saved(cx);
-            }
-            if let Some(config) = test_update {
-                if let Some(host) = &host {
-                    host.reload_tests(cx, window, &project);
-                }
-                self.test.mark_saved(cx, &config);
-            }
-            if language_dirty {
-                if let Some(host) = &host {
-                    host.reload_language(cx, window, &project);
-                }
-                self.language_servers.mark_saved(cx);
+                return Err(("look-feel".to_string(), error.to_string()));
             }
         }
         self.plugin_pages.mark_saved(cx);
@@ -685,7 +455,6 @@ impl IdeaSettingsPages {
 
     /// 放弃指定页面的未保存草稿并重新从持久化设置加载（BHV-06）。
     fn discard_page(&mut self, page_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        use keyide_ui::settings::schema;
         if page_id == "look-feel" {
             self.appearance_discard(window, cx);
             cx.notify();
@@ -761,50 +530,18 @@ impl IdeaSettingsPages {
             cx.notify();
             return;
         }
-        match page_id {
-            "run" => {
-                if let Some(project) = self.project.clone()
-                    && let Ok(list) = schema::load_run_configurations(&project)
-                {
-                    self.run.reload(window, cx, list);
-                }
-            }
-            "debug" => {
-                if let Some(project) = self.project.clone()
-                    && let Ok(config) = schema::load_debug_adapter(&project)
-                {
-                    self.debug.reload(window, cx, &config);
-                }
-            }
-            "test" => {
-                if let Some(project) = self.project.clone()
-                    && let Ok(config) = schema::load_test_command(&project)
-                {
-                    self.test.reload(window, cx, config.as_ref());
-                }
-            }
-            "language.servers" => {
-                let scope = self.language_servers.scope;
-                if let Some(project) = self.project.clone() {
-                    self.language_servers
-                        .reload_scope(window, cx, &project, scope);
-                }
-            }
-            other => {
-                let id = other.strip_prefix("plugin:").unwrap_or(other);
-                let settings = self
-                    .project
+        let id = page_id.strip_prefix("plugin:").unwrap_or(page_id);
+        let settings = self
+            .project
+            .as_ref()
+            .map(|project| project.settings_service().clone())
+            .or_else(|| {
+                self.application
                     .as_ref()
-                    .map(|project| project.settings_service().clone())
-                    .or_else(|| {
-                        self.application
-                            .as_ref()
-                            .map(|application| application.settings_service().clone())
-                    });
-                self.plugin_pages
-                    .reload_page(id, window, cx, settings.as_ref());
-            }
-        }
+                    .map(|application| application.settings_service().clone())
+            });
+        self.plugin_pages
+            .reload_page(id, window, cx, settings.as_ref());
         cx.notify();
     }
 
@@ -817,51 +554,6 @@ impl IdeaSettingsPages {
         let Some(project) = self.project.clone() else {
             return;
         };
-        let mut reload_run = false;
-        let mut reload_debug = false;
-        let mut reload_test = false;
-        for event in events {
-            if event.key == keyide_ui::settings::schema::LANGUAGE_SERVERS_KEY {
-                if matches!(
-                    event.scope,
-                    SettingScope::Application | SettingScope::Project
-                ) && !self.language_servers.scope_dirty(event.scope, cx)
-                {
-                    self.language_servers
-                        .reload_scope(window, cx, &project, event.scope);
-                }
-                continue;
-            }
-            if event.scope != SettingScope::Project {
-                continue;
-            }
-            match event.key.as_str() {
-                keyide_platform::execution::RUN_CONFIGURATIONS_KEY if !self.run.is_dirty(cx) => {
-                    reload_run = true;
-                }
-                keyide_ui::settings::schema::DEBUG_ADAPTER_KEY if !self.debug.is_dirty(cx) => {
-                    reload_debug = true;
-                }
-                keyide_ui::settings::schema::TEST_COMMAND_KEY if !self.test.is_dirty(cx) => {
-                    reload_test = true;
-                }
-                _ => {}
-            }
-        }
-        if reload_run
-            && let Ok(list) = keyide_ui::settings::schema::load_run_configurations(&project)
-        {
-            self.run.reload(window, cx, list);
-        }
-        if reload_debug
-            && let Ok(config) = keyide_ui::settings::schema::load_debug_adapter(&project)
-        {
-            self.debug.reload(window, cx, &config);
-        }
-        if reload_test && let Ok(config) = keyide_ui::settings::schema::load_test_command(&project)
-        {
-            self.test.reload(window, cx, config.as_ref());
-        }
         let settings = Some(project.settings_service().clone());
         self.leaf_pages
             .consume_events(window, cx, settings.as_ref(), events);
@@ -876,10 +568,7 @@ impl IdeaSettingsPages {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         match kind {
-            NodeKind::Run => Some(self.run_page(style)),
-            NodeKind::Debug => Some(self.debug_page(style)),
-            NodeKind::Test => Some(self.test_page(style)),
-            NodeKind::LanguageServers => Some(self.language_servers_page(style, cx)),
+            NodeKind::Run | NodeKind::Debug | NodeKind::Test | NodeKind::LanguageServers => None,
             NodeKind::Keymap => Some(self.keymap_page(style, cx)),
             NodeKind::Appearance => Some(self.appearance_page(style, cx)),
             NodeKind::Plugins => Some(self.plugins_page(style, node, cx)),
@@ -958,7 +647,7 @@ impl SettingsPagesController for IdeaSettingsPagesController {
     }
 
     fn default_page(&self) -> Option<String> {
-        Some("run".to_string())
+        Some("look-feel".to_string())
     }
 
     fn inputs(&self, cx: &App) -> Vec<Entity<InputState>> {

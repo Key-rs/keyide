@@ -148,7 +148,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
             window.find("settings-window-title").label(),
             Some("设置 - keyide")
         );
-        assert_eq!(window.find("settings-title").label(), Some("运行配置"));
+        assert_eq!(window.find("settings-title").label(), Some("外观"));
         for id in [
             "group.appearance",
             "keymap",
@@ -157,6 +157,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
             "vcs",
             "group.build",
             "group.language",
+            "group.ai",
             "group.tools",
             "backup-sync",
             "advanced-settings",
@@ -172,10 +173,10 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
             Some("外观与行为")
         );
         assert!(
-            window.try_find("settings-page-run").is_some(),
-            "默认展开构建组并选中运行配置"
+            window.try_find("settings-page-look-feel").is_some(),
+            "默认选中首真实页外观"
         );
-        assert_eq!(window.find("settings-title").label(), Some("运行配置"));
+        assert_eq!(window.find("settings-title").label(), Some("外观"));
 
         // 点击分组行：显示总览；链接跳到子页并写历史；后退/前进往返。
         window.click("settings-page-group.appearance", cx);
@@ -199,7 +200,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("外观"));
 
-        // 展开箭头不改变当前页；版本控制总览列出 11 个子页链接（Perforce 非 Community 插件已剔除）。
+        // 展开箭头不改变当前页；版本控制页列出 12 个真实子页链接（按权重→标题排序）。
         window.click("settings-toggle-vcs", cx);
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("外观"));
@@ -212,6 +213,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
             Some("配置与项目中使用的版本控制相关的设置")
         );
         for (id, title) in [
+            ("vcs.ignored-files", "已忽略的文件"),
             ("vcs.commit", "提交"),
             ("vcs.shelf", "搁置"),
             ("vcs.file-status-colors", "文件状态颜色"),
@@ -305,8 +307,8 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
         sync(cx);
         window.render_frame(cx);
         assert!(window.try_find("settings-page-run").is_none());
-        assert!(window.try_find("settings-page-debug").is_some());
-        assert_eq!(window.find("settings-title").label(), Some("调试适配器"));
+        assert!(window.try_find("settings-page-build.debugger").is_some());
+        assert_eq!(window.find("settings-title").label(), Some("调试器"));
 
         set_input(window, cx, &search, "假插件");
         sync(cx);
@@ -335,7 +337,7 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
         sync(cx);
         window.render_frame(cx);
         assert!(window.try_find("settings-empty").is_none());
-        assert!(window.try_find("settings-page-run").is_some());
+        assert!(window.try_find("settings-page-look-feel").is_some());
         assert_eq!(window.find("settings-title").label(), Some("假插件设置"));
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();

@@ -18,6 +18,7 @@ pub mod menu_data;
 pub mod placeholders;
 pub mod product_conventions;
 pub mod runtime_options;
+pub mod settings_builtin;
 pub mod settings_catalog;
 pub mod settings_entry_menu;
 pub mod settings_pages;

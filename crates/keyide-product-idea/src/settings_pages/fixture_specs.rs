@@ -52,109 +52,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "build.debugger.dap" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "adapter",
-                    label: "适配器可执行文件",
-                    help: "DAP 适配器命令。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "例如 lldb-dap",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "args",
-                    label: "启动参数",
-                    help: "以空格分隔的适配器参数。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "--port 4711",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "timeout_seconds",
-                    label: "启动超时（秒）",
-                    help: "范围 1–120。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 15,
-                        min: 1,
-                        max: 120,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "log_level",
-                    label: "日志级别",
-                    help: "适配器日志详细程度。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "信息",
-                        choices: &["错误", "警告", "信息", "调试"],
-                    },
-                },
-            ],
-        }]),
-        "build.debugger.profiles" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "profile",
-                    label: "默认配置",
-                    help: "默认使用的调试配置名称。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "default",
-                        placeholder: "default",
-                        required: true,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "search_path",
-                    label: "配置文件搜索路径",
-                    help: "留空使用工程根目录。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "例如 .idea/debug-profiles",
-                        required: false,
-                    },
-                },
-            ],
-        }]),
-        "build.debugger.server" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "host",
-                    label: "监听地址",
-                    help: "调试服务器绑定地址。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "127.0.0.1",
-                        placeholder: "127.0.0.1",
-                        required: true,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "port",
-                    label: "监听端口",
-                    help: "范围 1024–65535。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 4711,
-                        min: 1024,
-                        max: 65535,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "auto_start",
-                    label: "调试前自动启动",
-                    help: "启动调试会话时自动启动服务器。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "build.run-targets" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -320,30 +217,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "editor.code.mouse" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "change_font_size_with_wheel",
-                    label: "Ctrl+滚轮更改字体大小",
-                    help: "按住 Ctrl 滚动滚轮缩放字号。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "wheel_scrolls_tabs",
-                    label: "滚轮切换标签页",
-                    help: "用滚轮在标签页之间切换。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "drag_and_drop",
-                    label: "启用拖放编辑",
-                    help: "允许拖放文本移动选中内容。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "editor.code.postfix" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -369,34 +242,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                         min: 0,
                         max: 1000,
                     },
-                },
-            ],
-        }]),
-        "editor.code.scrolling" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "smooth_scrolling",
-                    label: "平滑滚动",
-                    help: "启用滚动动画。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "vertical_offset",
-                    label: "垂直偏移行数",
-                    help: "范围 0–50。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 0,
-                        min: 0,
-                        max: 50,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "keep_caret_centered",
-                    label: "保持光标居中",
-                    help: "滚动时尽量保持光标垂直居中。",
-                    kind: super::spec::OptionKind::Bool { default: false },
                 },
             ],
         }]),
@@ -427,68 +272,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                     label: "自动缩进",
                     help: "回车时保持缩进。",
                     kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.code.soft-wraps" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "use_soft_wraps",
-                    label: "编辑器中使用自动换行",
-                    help: "长行在视口宽度处折行。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "soft_wrap_files",
-                    label: "自动换行文件",
-                    help: "匹配的文件自动启用换行。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "*.md;*.txt",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "wrap_at_whitespace",
-                    label: "按空白换行",
-                    help: "优先在空白处折行。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "show_wrap_marker",
-                    label: "显示换行标记",
-                    help: "在折行处显示箭头标记。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.code.virtual-space" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "allow_after_line_end",
-                    label: "允许光标在行尾后定位",
-                    help: "可在行尾之后放置光标。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "show_at_file_bottom",
-                    label: "文件底部显示虚拟空间",
-                    help: "允许在文件末尾下方定位。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "bottom_lines",
-                    label: "底部虚拟行数",
-                    help: "范围 0–100。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 3,
-                        min: 0,
-                        max: 100,
-                    },
                 },
             ],
         }]),
@@ -574,28 +357,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                     label: "更新时提示",
                     help: "修改现有版权头前请求确认。",
                     kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.duplicates" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "检测重复项",
-                    help: "在编辑器中标记重复代码。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "min_tokens",
-                    label: "最小 Token 数",
-                    help: "范围 10–500。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 40,
-                        min: 10,
-                        max: 500,
-                    },
                 },
             ],
         }]),
@@ -797,98 +558,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "editor.general.tabs.appearance" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "show_tabs",
-                    label: "显示标签页",
-                    help: "在编辑器中显示标签页。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "tab_placement",
-                    label: "标签页位置",
-                    help: "选择标签页排列位置。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "顶部",
-                        choices: &["顶部", "底部", "左侧", "右侧"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "max_rows",
-                    label: "最大显示行数",
-                    help: "范围 1–5。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 1,
-                        min: 1,
-                        max: 5,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "show_close_button",
-                    label: "显示关闭按钮",
-                    help: "在标签页上显示关闭按钮。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.general.tabs.closing" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "close_last_with_project",
-                    label: "关闭项目时关闭全部标签",
-                    help: "关闭项目时一并关闭标签页。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "close_behavior",
-                    label: "关闭未修改标签",
-                    help: "未修改标签的关闭时机。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "立即",
-                        choices: &["立即", "询问", "保留"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "confirm_close",
-                    label: "关闭前确认",
-                    help: "有未保存修改时提示确认。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "editor.general.tabs.management" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "reuse_preview_tab",
-                    label: "复用预览标签",
-                    help: "单击打开文件时复用同一预览标签。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "tab_limit",
-                    label: "标签页上限",
-                    help: "范围 1–100；超过后自动关闭最旧标签。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 10,
-                        min: 1,
-                        max: 100,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "activate_on_open",
-                    label: "打开时激活",
-                    help: "打开文件后立即切换到该标签。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "editor.grazi" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -916,44 +585,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                         default: "",
                         placeholder: "例如 keyide, gpui",
                         required: false,
-                    },
-                },
-            ],
-        }]),
-        "editor.inlay-hints.cpp" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "parameter_hints",
-                    label: "显示形参提示",
-                    help: "调用处显示参数名提示。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "type_hints",
-                    label: "显示类型提示",
-                    help: "为 auto 等推断类型显示提示。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "max_length",
-                    label: "提示最大长度",
-                    help: "范围 5–120。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 30,
-                        min: 5,
-                        max: 120,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "padding",
-                    label: "提示水平间距",
-                    help: "范围 0–20。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 5,
-                        min: 0,
-                        max: 20,
                     },
                 },
             ],
@@ -1245,33 +876,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "language.html" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用 HTML 支持",
-                    help: "启用 HTML 标签补全与高亮。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "default_extension",
-                    label: "默认扩展名",
-                    help: "新建 HTML 文件使用的扩展名。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "html",
-                        choices: &["html", "htm", "xhtml"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "tag_completion",
-                    label: "自动闭合标签",
-                    help: "输入开始标签时补全结束标签。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "language.json-schema" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -1321,33 +925,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                         default: 24,
                         min: 1,
                         max: 720,
-                    },
-                },
-            ],
-        }]),
-        "language.json" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用 JSON 支持",
-                    help: "启用 JSON 语法检查。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "schema_validation",
-                    label: "启用架构校验",
-                    help: "按 JSON 架构验证文件。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "trailing_comma",
-                    label: "尾随逗号",
-                    help: "允许 JSON5 风格尾随逗号。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "禁止",
-                        choices: &["禁止", "允许"],
                     },
                 },
             ],
@@ -1410,33 +987,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "language.toml" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用 TOML 支持",
-                    help: "启用 TOML 语法高亮与补全。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "schema_validation",
-                    label: "校验表结构",
-                    help: "检查表与键定义冲突。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "line_ending",
-                    label: "换行符",
-                    help: "TOML 文件默认换行符。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "LF",
-                        choices: &["LF", "CRLF"],
-                    },
-                },
-            ],
-        }]),
         "language.xml.catalog" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -1462,61 +1012,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                     label: "优先 Public ID",
                     help: "匹配时优先使用 Public ID。",
                     kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
-        "language.xml" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用 XML 支持",
-                    help: "启用 XML 架构校验与格式化。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "wrap_column",
-                    label: "格式化换行列",
-                    help: "范围 40–400。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 120,
-                        min: 40,
-                        max: 400,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "tag_completion",
-                    label: "自动闭合标签",
-                    help: "输入开始标签时补全结束标签。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "language.yaml" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用 YAML 支持",
-                    help: "启用 YAML 语法检查与补全。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "schema_source",
-                    label: "架构来源",
-                    help: "选择 YAML 架构获取方式。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "自动",
-                        choices: &["自动", "内置", "禁用"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "duplicate_keys",
-                    label: "检测重复键",
-                    help: "报告重复的映射键。",
-                    kind: super::spec::OptionKind::Bool { default: true },
                 },
             ],
         }]),
@@ -1670,62 +1165,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "system-settings.elevation" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "confirm",
-                    label: "提升前请求确认",
-                    help: "执行需要提升的操作前弹出确认。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "allow_scripts",
-                    label: "允许脚本请求提升",
-                    help: "仅对受信任位置生效。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "timeout_seconds",
-                    label: "提升请求超时（秒）",
-                    help: "范围 5–600。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 60,
-                        min: 5,
-                        max: 600,
-                    },
-                },
-            ],
-        }]),
-        "system-settings.trusted-hosts" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "hosts",
-                    label: "受信任主机",
-                    help: "以逗号分隔的主机名列表。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "localhost,127.0.0.1",
-                        placeholder: "localhost,192.168.1.10",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "require_https",
-                    label: "强制 HTTPS",
-                    help: "拒绝可信主机的明文连接。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "allow_self_signed",
-                    label: "允许自签名证书",
-                    help: "仅对列表内主机生效。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "tools.actions-on-save" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -1791,27 +1230,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "tools.diagrams" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用图表",
-                    help: "在编辑器中渲染 Mermaid/PlantUML 图表。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "layout",
-                    label: "布局方向",
-                    help: "选择默认图表布局方向。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "自动",
-                        choices: &["自动", "从上到下", "从左到右"],
-                    },
-                },
-            ],
-        }]),
         "tools.diff-merge" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -1872,28 +1290,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "tools.feature-suggester" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用功能建议",
-                    help: "在提示中推荐相关功能。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "max_suggestions",
-                    label: "最大建议数",
-                    help: "范围 1–10。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 3,
-                        min: 1,
-                        max: 10,
-                    },
-                },
-            ],
-        }]),
         "tools.features-trainer" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -1909,201 +1305,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                     label: "启动时显示每日提示",
                     help: "启动 IDE 时展示一条提示。",
                     kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
-        "tools.http-client" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "timeout_seconds",
-                    label: "请求超时（秒）",
-                    help: "范围 1–600。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 60,
-                        min: 1,
-                        max: 600,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "follow_redirects",
-                    label: "跟随重定向",
-                    help: "自动跟随 3xx 响应。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "save_cookies",
-                    label: "保存 Cookie",
-                    help: "在会话间保留响应 Cookie。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "environment",
-                    label: "环境文件",
-                    help: "留空使用工程根目录 http-client.env.json。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "http-client.env.json",
-                        required: false,
-                    },
-                },
-            ],
-        }]),
-        "tools.remote-external-tools" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用远程外部工具",
-                    help: "允许远程 SSH 会话调用工具。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "ssh_config",
-                    label: "SSH 配置",
-                    help: "留空使用 ~/.ssh/config。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "~/.ssh/config",
-                        required: false,
-                    },
-                },
-            ],
-        }]),
-        "tools.rsync" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "executable",
-                    label: "Rsync 可执行文件",
-                    help: "留空使用 PATH 中的 rsync。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "rsync",
-                        placeholder: "rsync",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "args",
-                    label: "参数",
-                    help: "附加 rsync 参数。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "-avz",
-                        placeholder: "-avz --delete",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "dry_run",
-                    label: "默认空运行",
-                    help: "仅预览同步而不实际写入。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
-        "tools.screen-forwarding" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用屏幕转发",
-                    help: "允许远程会话查看本地屏幕。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "quality",
-                    label: "画质",
-                    help: "选择转发画质。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "自动",
-                        choices: &["流畅", "自动", "高清"],
-                    },
-                },
-            ],
-        }]),
-        "tools.ssh-agent-forwarding" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用代理转发",
-                    help: "将本地 SSH 代理转发到远程主机。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "strict",
-                    label: "严格模式",
-                    help: "仅转发受信任主机的代理。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
-        "tools.ssh-config" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "config_file",
-                    label: "配置文件",
-                    help: "留空使用 ~/.ssh/config。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "~/.ssh/config",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "parse_config",
-                    label: "解析 ~/.ssh/config",
-                    help: "从 SSH 配置读取主机列表。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "connect_timeout",
-                    label: "连接超时（秒）",
-                    help: "范围 1–120。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 15,
-                        min: 1,
-                        max: 120,
-                    },
-                },
-            ],
-        }]),
-        "tools.ssh-console" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "scrollback_lines",
-                    label: "回滚行数",
-                    help: "范围 100–100000。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 2000,
-                        min: 100,
-                        max: 100000,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "copy_on_select",
-                    label: "选中即复制",
-                    help: "鼠标选中文本时自动复制。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "encoding",
-                    label: "编码",
-                    help: "终端字符编码。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "UTF-8",
-                        placeholder: "UTF-8",
-                        required: true,
-                    },
                 },
             ],
         }]),
@@ -2170,28 +1371,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "tools.trusted-domains" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "domains",
-                    label: "受信任域名",
-                    help: "以逗号分隔的域名列表。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "plugins.jetbrains.com",
-                        placeholder: "plugins.jetbrains.com",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "allow_all_https",
-                    label: "信任所有 HTTPS 域名",
-                    help: "关闭后仅信任列表中的域名。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "tools.web-browsers" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -2215,24 +1394,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                     key: "reload_on_save",
                     label: "保存时刷新",
                     help: "保存 HTML/CSS 时自动刷新预览。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "tools.xpath" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用 XPath 查看器",
-                    help: "在工具窗中求值 XPath。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "namespace_aware",
-                    label: "启用命名空间",
-                    help: "按文档命名空间解析表达式。",
                     kind: super::spec::OptionKind::Bool { default: true },
                 },
             ],
