@@ -323,6 +323,18 @@ pub(super) type DynamicHeight = Rc<dyn Fn() -> f32>;
 pub(super) type DynamicText = Rc<dyn Fn(&FormView) -> String>;
 pub(super) type ButtonAction = Rc<dyn Fn(&FormView, &mut Window, &mut App)>;
 
+/// 复杂自定义区块（表格/检查面板/弹层）接入声明式页面生命周期的钩子。
+pub(super) type HookUpdates = Rc<dyn Fn() -> Vec<(String, SettingScope, Value)>>;
+
+#[derive(Clone, Default)]
+pub(super) struct FormPageHooks {
+    pub dirty: Option<Rc<dyn Fn() -> bool>>,
+    pub validate: Option<Rc<dyn Fn() -> Result<(), String>>>,
+    pub updates: Option<HookUpdates>,
+    pub mark_saved: Option<Rc<dyn Fn()>>,
+    pub reset: Option<Rc<dyn Fn()>>,
+}
+
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant)]
 pub(super) enum RowKind {
@@ -716,6 +728,7 @@ pub(super) struct FormPageSpec {
     pub rows: Vec<FormRow>,
     pub extra_inputs: Vec<(String, Entity<InputState>)>,
     pub extra_subscriptions: Vec<Subscription>,
+    pub hooks: FormPageHooks,
 }
 
 impl FormPageSpec {
@@ -735,7 +748,13 @@ impl FormPageSpec {
             rows: Vec::new(),
             extra_inputs: Vec::new(),
             extra_subscriptions: Vec::new(),
+            hooks: FormPageHooks::default(),
         }
+    }
+
+    pub(super) fn with_hooks(mut self, hooks: FormPageHooks) -> Self {
+        self.hooks = hooks;
+        self
     }
 
     pub(super) fn height_when(mut self, height: impl Fn() -> f32 + 'static) -> Self {
@@ -1974,6 +1993,7 @@ impl SettingsPageModule for FormPageModule {
     fn is_dirty(&self, cx: &App) -> bool {
         self.sync_from_inputs(cx);
         self.state.borrow().is_dirty()
+            || self.spec.hooks.dirty.as_ref().is_some_and(|dirty| dirty())
     }
 
     fn validate(&self, cx: &App) -> Result<(), String> {
@@ -1981,17 +2001,28 @@ impl SettingsPageModule for FormPageModule {
             return Err(error.clone());
         }
         self.sync_from_inputs(cx);
-        self.state.borrow().validate(&self.spec)
+        self.state.borrow().validate(&self.spec)?;
+        if let Some(validate) = &self.spec.hooks.validate {
+            validate()?;
+        }
+        Ok(())
     }
 
     fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         self.sync_from_inputs(cx);
-        self.state.borrow().build_updates(&self.spec)
+        let mut updates = self.state.borrow().build_updates(&self.spec);
+        if let Some(hook_updates) = &self.spec.hooks.updates {
+            updates.extend(hook_updates());
+        }
+        updates
     }
 
     fn mark_saved(&mut self, cx: &App) {
         self.sync_from_inputs(cx);
         self.state.borrow_mut().mark_saved(&self.spec);
+        if let Some(mark_saved) = &self.spec.hooks.mark_saved {
+            mark_saved();
+        }
     }
 
     fn discard(&mut self, window: &mut Window, cx: &mut Context<IdeaSettingsPages>) {
@@ -2008,6 +2039,9 @@ impl SettingsPageModule for FormPageModule {
             input.update(cx, |input, cx| {
                 input.set_value(SharedString::from(text), window, cx);
             });
+        }
+        if let Some(reset) = &self.spec.hooks.reset {
+            reset();
         }
         cx.notify();
     }
