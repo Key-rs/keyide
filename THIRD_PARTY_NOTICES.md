@@ -309,3 +309,66 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
 中文名称参考本机 IDEA Community 2026.3 安装包的公开插件描述符与 localization-zh 资源
 （标签/名称数据），未复制 Ultimate 或闭源内容；`spec.rs` 新增页面选项为独立编写的通用
 设置模型。
+
+
+## 设置页新页面与公共框架补充（2026-12-21，提交 `5f6f4d8`）
+
+- 设置页「Backup and Sync」（`crates/keyide-product-idea/src/settings_pages/backup_sync_page.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `SettingsSyncConfigurable.kt`；中文文案参考本机 IDEA 2026.3 中文语言包
+  `SettingsSyncBundle`；页面为未接线占位状态的真实说明行/登录按钮，未复制 JVM 资产。
+
+- 设置页「路径导航 / Breadcrumbs」（`breadcrumbs_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `BreadcrumbsConfigurable.java`、`BreadcrumbsConfigurableUI.kt`、`BreadcrumbsProvider.java`、
+  `EditorSettingsExternalizable.java`；中文文案/校验参考本机中文语言包；控件为独立绘制的 gpui-kit 组合。
+
+- 设置页「编辑器控制台」（`editor_console_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `ConsoleConfigurable.java`、`ConsoleConfigurableUI.kt`、`ConsoleEncodingComboBox.kt`、
+  `ConsoleFoldingSettings.java`、`ConsoleBuffer.java`、`EditorSettingsExternalizable.java`、
+  `EncodingManagerImpl.java`、`UISettings.kt`；默认栈折叠规则与中文文案参考本机 IDEA 2026.3 安装包/语言包；
+  控件图标独立绘制，未复制 JVM 源码或图标资产。
+
+- 设置页「粘性行 / Sticky Lines」（`sticky_lines_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `StickyLinesConfigurable.kt`、`StickyLinesConfigurableUI.kt`、`StickyLinesProviderConfigurable.kt`、
+  `EditorSettingsExternalizable.java`；中文文案参考本机中文语言包；语言列表来自 keyide 自身真实
+  `LanguageRegistry`，未硬编码 IDEA 参考语言资产。
+
+- 设置页「代码折叠 / Code Folding」（`editor_folding_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `CodeFoldingConfigurable.kt` 与 6 个 provider 的真实选项/中文文案（本机 IDEA OSS jar/localization-zh）；
+  控件与图标独立绘制，未复制 JVM 源码或图标资产。
+
+- 设置页「自动导入 / Auto Import」（`editor_import_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `AutoImportOptionsConfigurable.kt`、`ImportTable.java`、`JavaAutoImportOptions.kt`、`ListTableWithButtons.java`、
+  `XmlAutoImportOptionsProvider.kt`、`XmlSettings.java`（Java/XML 实现类从本机 IDEA OSS jar 反汇编核实）；
+  中文文案参考本机 `localization-zh` 的 `JavaBundle/ApplicationBundle/XmlBundle/ProjectConceptBundle`；图标独立绘制。
+
+- 设置页「实时模板 / Live Templates」（`live_templates_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `LiveTemplatesConfigurable.java`、`TemplateListPanel.java`、`LiveTemplateTree.java`、`TemplateSettings.java`、
+  `LiveTemplateSettingsEditor.java`；内嵌默认模板数据（7 组 339 条文本/变量/上下文/描述与中文描述）取自
+  本机 IDEA Community OSS 安装包内置 Live Template 定义/中文语言包资源（Apache-2.0，JetBrains），
+  仅作为页面默认模板目录数据使用；页面图标与交互控件独立绘制，未复制 JVM 图标资产。
+
+- 设置页「保存时的操作 / Actions on Save」（`actions_on_save_page.rs`）行为/布局参考 IntelliJ Community
+  (Apache-2.0) `ActionsOnSaveConfigurable.java`、`ActionOnSaveColumnInfo.kt`、`ActivatedOnColumnInfo.kt`、
+  `FormatOnSaveActionInfoProvider`/`BuildOnSaveInfoProvider` 等；中文文案参考本机 IDEA 2026.3 中文语言包；
+  文件类型选项来自 keyide 自身真实 `FileTypeRegistry`，图标/控件独立绘制。
+
+- 设置页「控制台字体 / Console Font」（`console_font_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `ColorAndFontOptions.java`、`FontOptions.java`、`AbstractFontOptionsPanel.java`、`SchemesPanel`、
+  `EditorFontsConstants.java`、`consoleColorScheme.kt`、`ColorAndFontOptions.ConsoleFontConfigurableFactory`；
+  中文文案参考本机 `ApplicationBundle/IdeBundle`；Scheme 列表来自 keyide 真实界面主题，预览/图标独立绘制，
+  未复制 JVM 源码或图标资产。
+
+- 设置页「外部工具 / External Tools」（`external_tools_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `com.intellij.tools.*`（`ToolConfigurable`、`BaseToolsPanel`、`ToolsPanel`、`Tool`、`ToolManager`、
+  `ToolsProcessor`、`ToolEditorDialog`、`ToolEditorDialogPanel`、`FilterInfo`）；中文文案参考本机
+  `ToolsBundle.properties`；工具栏/弹层图标按测量独立绘制，未复制 JVM 图标资产。
+
+- 设置页「阅读器模式 / Reader Mode」（`reader_mode_page.rs`）行为/布局参考 IntelliJ Community (Apache-2.0)
+  `ReaderModeConfigurable.kt`、`ReaderModeSettings.kt`、`ReaderModeSettingsImpl.kt`、
+  `VisualFormattingSchemesCombo.kt`、`ReaderModeProviders.kt`、`ReaderModeListener.kt`；中文文案参考本机
+  IDEA 2026.3 中文语言包 `LangBundle/IdeBundle/ApplicationBundle`；控件与文字排版独立实现，未复制 JVM 资产。
+  页面复用了新公共框架 `widgets.rs`/`form.rs`/`raw_keys.rs`/`registry.rs`（均为独立编写的 Rust/gpui-kit 实现）。
+
+- 新页面公共框架 `widgets.rs`/`raw_keys.rs`/`form.rs`/`registry.rs`/测试底座 `support.rs` 为通用 UI/表单/
+  持久化/测试基础设施；组件几何/配色规则参考 IDEA 设置页 Islands Dark 实测与公开主题令牌，SVG 图标均为
+  独立绘制的矢量图形（不含从 JAR 复制的图标/字节码资产）。

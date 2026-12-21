@@ -728,3 +728,189 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 测试：`keymap_tests.rs` 重写为 3 条（方案自动复制/添加/冲突保留与移除/Apply 持久化/重开读回/重命名校验；冲突取消/重置弹层/删除/搜索过滤/按快捷键查找/非法快捷键/schema 空名重名；页面与 12 组/行盒/工具栏/菜单几何断言），替换原 1 条立即写盘旧测试（根测试净 +2）；product-idea 新增 `keymap_data` 4 条单测（72→76）；platform 新增用户方案/每方案覆盖单测（441→442）。
 - 运行时未接线/简化（登记 PLAN）：IDEA 内置键位方案未分发；鼠标快捷键/多快捷键/缩写/`继承自` 链接/系统快捷键冲突横幅/快捷设置弹层/Theme 行/原生按键捕获对话框未实现（编辑对话框为文本输入 gpui 键串的应用内弹层）；搜索高亮为精确子串高亮；6 个空组数据来源未接线；链接跳转插件页未带 `/tag:Keymap` 筛选；改绑/冲突语义以 keyide `KeymapService` 单键串模型为准（无鼠标/多快捷键结构）；用户方案以名称为 id（重命名同步更新子方案 parent 与 active）。
 - 门禁：见 §32.3 最终全量门禁（1172 passed / 5 ignored / 0 failed；fmt/clippy/check 全绿；可见占位扫描 TOTAL 5（可见 0））。
+
+
+## 35. 设置页逐页像素对齐 #23：`backup-sync`（2026-12-21）
+
+### 35.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/backup-sync.png`（884×692，Islands Dark；页面原点 (272,85)、596×540）；布局测量另核对 `idea-settings-backup.png`（旧灰化色板说明见页面头）。
+- 实拍/差异：`.scratch/ui-parity-rework/settings/backup-sync/{after,compare}.png`、`diff.json`（隔离配置，884×692，zh-CN）。
+- 源码依据：IntelliJ Community `SettingsSyncConfigurable.kt`；中文文案取本机 `SettingsSyncBundle`（`同步 UI、代码和系统设置、按键映射、插件和工具。`、`使用 JetBrains Account 登录…`）。
+
+### 35.2 几何与差异
+| 区域 | 实测/断言 | 差值 |
+| --- | --- | --- |
+| 页面/说明行/登录按钮 | 页原点 (272,85) 596×540；说明容器 rel `(0,1,596,17)`（13px 文字）；登录按钮 rel `(0,29,207,28)`（1px 边框/圆角 4） | 盒 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | content **6445/339160 = 1.90%**（mean delta 4.231；sidebar 11.49%、header 7.69%、footer 2.63%） | 记录（主要中英文/侧栏差异） |
+
+### 35.3 行为/持久化/测试
+- 默认未登录页无持久化键（不注册 raw key，`is_dirty` 恒 false，`build_updates` 恒空）；登录按钮只显示未接线提示并记录点击状态，不联网、不伪造登录/启用复选框/账号列表。
+- 测试：`backup_sync_page_default_state_info_and_login_button_unwired`、`backup_sync_page_matches_measured_layout_geometry`（2 条）。
+- 运行时未接线：SettingsSync 后端/账号服务；默认页无字段可编辑。测试检查：`backup_sync` 2 passed。
+
+## 36. 设置页逐页像素对齐 #24：`editor.general.breadcrumbs`
+
+### 36.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/editor.general.breadcrumbs.png`（884×692，Islands Dark；页面 (272,85) 596×540）；实拍 `.scratch/ui-parity-rework/settings/editor.general.breadcrumbs/{after,compare}.png`、`diff.json`。
+- 源码：`BreadcrumbsConfigurable.java`、`BreadcrumbsConfigurableUI.kt`、`BreadcrumbsProvider.java`、`EditorSettingsExternalizable.java`；中文文案取本机语言包资源。
+
+### 36.2 几何与差异
+- 页面无说明/滚动条；顶部 Show 复选框、Show above 复选框、语言列表按参考 7 项默认未勾选、禁用/启用令牌和链接位置按规格绝对定位（几何断言覆盖页面/控件/语言行/链接）。
+- content **5448/339160 = 1.61%**（mean delta 1.451；sidebar 20.22%、header 10.10%、footer 2.63%）；页面内容几乎仅剩中文文案字形差。
+
+### 36.3 行为/持久化/测试
+- 持久化（Application）：`idea.settings.editor.general.breadcrumbs.show_breadcrumbs`（bool 默认 true）、`show_breadcrumbs_above`（bool 默认 false）、`language_overrides`（JSON object；已知语言 ID 显式写 true/false、未知 ID 原样保留；默认参考图全未勾选）；Apply 只写变化键；禁用块草稿仍参与 dirty/Apply；`reload` 重读并重置 baseline。
+- 测试：`breadcrumbs_page_apply_persist_discard_reopen_and_schema_validation`、`breadcrumbs_page_controls_defaults_linkage_and_manage_colors`、`breadcrumbs_page_matches_measured_layout_geometry`（3 条）。
+- 未接线：keyide 当前无面包屑渲染器/Provider 扩展点/per-language 消费者；Manage colors 导航到 `editor.colors`（深链未接线）。
+
+## 37. 设置页逐页像素对齐 #25：`editor.general.console`
+
+### 37.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/editor.general.console.png`（884×692）；实拍 `.scratch/ui-parity-rework/settings/editor.general.console/{after,compare}.png`、`diff.json`。
+- 源码：`ConsoleConfigurable.java`、`ConsoleConfigurableUI.kt`、`ConsoleEncodingComboBox.kt`、`ConsoleFoldingSettings.java`、`ConsoleBuffer.java`、`EditorSettingsExternalizable.java`、`EncodingManagerImpl.java`、`UISettings.kt`；中文文案取本机语言包与 53 条默认栈折叠规则规格。
+
+### 37.2 几何与差异
+- 页面 596×540，组件（软换行/历史限制/循环缓冲/编码下拉/正负折叠模式表）按参考坐标绝对定位；几何断言覆盖页面与全部控件/表盒/按钮位置。
+- content **21697/339160 = 6.40%**（mean delta 6.038；sidebar 16.80%、header 8.96%、footer 2.63%）。实拍可见内容差异：初始折叠包含列表为空（参考图预置若干 `at ...` 模式），非错页/截图问题。
+
+### 37.3 行为/持久化/测试
+- 持久化（7 个 Application raw key）：`use_soft_wraps`、`command_history_limit`、`override_cycle_buffer_size`、`cycle_buffer_size_kb`、`default_console_encoding`、`positive_patterns`、`negative_patterns`（前缀 `idea.settings.editor.general.console.`；schema 校验、整数范围夹取；编码选项取 keyide 真实支持字符集）。
+- 测试：`editor_console_page_apply_persist_discard_reopen_clamp_schema`、`editor_console_page_controls_defaults_linkage_encoding_fold_lists`、`editor_console_page_matches_measured_layout_geometry`（3 条）。
+- 未接线：编辑器/控制台消费者、折叠规则运行时；Apply 只写设置。
+
+## 38. 设置页逐页像素对齐 #26：`editor.general.sticky-lines`
+
+### 38.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/editor.general.sticky-lines.png`（884×692；页面 (272,85) 596×540）；实拍 `.scratch/ui-parity-rework/settings/editor.general.sticky-lines/{after,compare}.png`、`diff.json`。
+- 源码：`StickyLinesConfigurable.kt`、`StickyLinesConfigurableUI.kt`、`StickyLinesProviderConfigurable.kt`、`EditorSettingsExternalizable.java`；语言列表来自 keyide 真实 `LanguageRegistry`（C/C++/Markdown/Rust 等），不硬编码参考图 7 语言。
+
+### 38.2 几何与差异
+- 复选框 (0,0,16,16)、标签 x=24、最大行数标签/输入、语言标签与 2 行网格、Manage colors 链接按参考座标；几何断言覆盖页面与关键控件（3 行参考网格下链接 y=193；2 行实际网格按 `grid_bottom+21` 164）。
+- content **6903/339160 = 2.04%**（mean delta 1.972；sidebar 22.51%、header 9.66%、footer 2.63%）；语言集合/中文文案与英文参考差异记录。
+
+### 38.3 行为/持久化/测试
+- 持久化（Application）：`show_sticky_lines`（bool 默认 true）、`max_lines`（i64 1..=20 默认 5，非法/越界校验阻断）、`language_sticky_lines`（JSON object 按语言 ID；缺省 true，未知 ID 保留）。Apply 只写变化字段；放弃/重开读回；禁用块草稿仍参与 dirty/Apply。
+- 测试：`sticky_lines_validation_apply_persist_discard_reopen_and_schema`、`sticky_lines_page_controls_linkage_languages_and_manage_colors`、`sticky_lines_page_matches_measured_layout_geometry`（3 条）。
+- 未接线：粘性行渲染器/语言 provider 消费、`Sticky Lines//Background` 颜色深链未接线。
+
+## 39. 设置页逐页像素对齐 #27：`editor.code.folding`
+
+### 39.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/editor.code.folding.png`（884×692，页面内容宽 582、自然高度滚动）；实拍 `.scratch/ui-parity-rework/settings/editor.code.folding/{after,compare}.png`、`diff.json`。
+- 源码：`CodeFoldingConfigurable.kt`（6 个 provider 组、34 个真实设置项：32 复选 + 1 下拉 + YAML 整数限制）；中文文案取本机 `localization-zh`。
+
+### 39.2 几何与差异
+- 页面 596×540、内容宽 582（`page_content_width=Some(582.)`）、`NoScroll` 外自然滚动；顶部行槽高 28、复选框/标签/分组标题/下拉/YAML 整数框按实测坐标；几何断言覆盖页面/控件/滚动布局（测试断言 DOM bounds）。
+- content **16375/339160 = 4.83%**（mean delta 4.747；sidebar 18.42%、header 10.31%、footer 2.63%）；已知壳层底部 8px 裁剪差与中文标题宽度差记录于页面头/规格。
+
+### 39.3 行为/持久化/测试
+- 持久化（34 个 Application raw key，前缀 `idea.settings.editor.code.folding.`，schema 校验）：顶部箭头/仅悬停显示轮廓/底部箭头 + 6 组 provider 设置/YAML 使用缩写与缩写长度限制（整数越界/非整数阻止 Apply）。Apply 只写变化键；菜单根部覆盖层、禁用保留草稿；放弃/重开读回。
+- 测试：`editor_folding_page_apply_persist_discard_reopen_and_schema`、`editor_folding_page_defaults_linkage_and_validation`、`editor_folding_page_matches_measured_layout_geometry`（3 条）。
+- 未接线：折叠运行时/刷新编辑器、插件动态贡献组撤回（静态实现 6 组真实设置）。
+
+## 40. 设置页逐页像素对齐 #28：`editor.general.import`
+
+### 40.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/editor.general.import.png`（884×692，Islands Dark；页面 (272,85) 内容宽 582、高 590、竖向滚动条）；实拍 `.scratch/ui-parity-rework/settings/editor.general.import/{after,compare}.png`、`diff.json`。
+- 源码：`AutoImportOptionsConfigurable.kt`（`Configurable.VariableProjectAppLevel` 且 `isProjectLevel()==false` → 页头/侧栏无工程作用域图标）、`XmlAutoImportOptionsProvider.kt`、`XmlSettings.java`、`JavaAutoImportOptions.kt`、`ImportTable.java`、`ListTableWithButtons.java`；中文取 `JavaBundle/ApplicationBundle/XmlBundle/ProjectConceptBundle`。
+
+### 40.2 几何与差异
+- 仅 XML/Java 两段（参考配置禁用 Kotlin，不伪造 Kotlin）；复选框/下拉/帮助图标/工程图标/两张 ImportTable（工具栏/表头/空态/注释）按实测绝对定位；`page_content_width=Some(582.)`，页面 582×590。
+- content **23958/339160 = 7.06%**（mean delta 5.285；sidebar 11.50%、header 9.77%、footer 2.63%）；差异主要为中英文文案、空表与滚动条占比。
+
+### 40.3 行为/持久化/测试
+- 持久化 10 键（Application：`show_xml_auto_import_tooltip`、`show_java_auto_import_tooltip_for_classes`、`show_java_auto_import_tooltip_for_static_members`、`insert_imports_on_paste`、`add_unambiguous_imports_on_the_fly`、`included_auto_static_names_ide`、`excluded_packages_ide`；Project：`optimize_imports_on_the_fly`、`included_auto_static_names_project`、`excluded_names_project`）。两表每行带 IDE/Project 作用域、Apply 按 scope 排序写回（不 trim/不过滤空行）、行内非法名称错误标记但页面级 validate 恒 Ok；目录投影保留 Project scope 但 `project_scoped=false`（页头/侧栏不显示工程图标，由 `settings_catalog::tree_node_from_snapshot` 特判）。
+- 测试：`editor_import_apply_persist_discard_reopen_validation_and_schema`、`editor_import_page_controls_tables_and_scope_switching`、`editor_import_page_matches_measured_layout_geometry`（3 条）。
+- 未接线：daemon 重启/进度提示；Java Code Style Imports 页路由（保留 `?` 图标/aria 不伪造跳转）；多选删除不支持。
+
+## 41. 设置页逐页像素对齐 #29：`editor.live-templates`
+
+### 41.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/editor.live-templates.png`（884×692，初始空态）；实拍 `.scratch/ui-parity-rework/settings/editor.live-templates/{after,compare}.png`、`diff.json`。
+- 源码：`LiveTemplatesConfigurable.java`、`TemplateListPanel.java`、`LiveTemplateTree.java`、`TemplateSettings.java`、`LiveTemplateSettingsEditor.java`；内嵌 7 组 339 条本机 IDEA 默认模板（含中文描述）源数据登记于 `THIRD_PARTY_NOTICES.md`。
+
+### 41.2 几何与差异
+- 顶部默认展开方式行、工具栏 4 按钮、模板树、空态与详情编辑区按参考座标；默认初始态无选择显示空态；几何断言覆盖页面/工具栏/行位/编辑区控件。
+- content **5374/339160 = 1.58%**（mean delta 1.400；sidebar 20.43%、header 8.24%、footer 2.63%）。
+
+### 41.3 行为/持久化/测试
+- 持久化（3 个 Application raw key，前缀 `idea.settings.editor.live-templates.`）：`default_shortcut`、`user_templates`、`deleted_defaults`；合并视图=默认目录→删 deleted→应用 user（同键用户优先）；默认展开下拉默认 Tab；新增/编辑/复制/删除模板与分组、变量弹层、模板文本保留多行（TextareaState）；校验空缩写/空文本/组内重复；Apply 只写变化字段；放弃/重开读回。
+- 测试：`live_templates_defaults_expand_select_and_default_shortcut`、`live_templates_check_add_edit_remove_apply_discard_reopen_and_schema`、`live_templates_page_matches_measured_layout_geometry`（3 条）。
+- 未接线/近似：模板展开运行时/快捷键/可选处理器、拖拽换组/多选/剪贴板 XML/右键菜单；选中编辑区/弹层无参考图为源码语义近似。
+
+## 42. 设置页逐页像素对齐 #30：`tools.actions-on-save`
+
+### 42.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/tools.actions-on-save.png`（884×692；参考侧栏 x286 页面宽 565；keyide 归一为页原点 (272,85) 596 宽、右列 162 锚右缘）；实拍 `.scratch/ui-parity-rework/settings/tools.actions-on-save/{after,compare}.png`、`diff.json`。
+- 源码：`ActionsOnSaveConfigurable.java`、`ActionOnSaveColumnInfo.kt`、`ActivatedOnColumnInfo.kt`、`FormatOnSaveActionInfoProvider`/`BuildOnSaveInfoProvider` 等；中文文案取本机语言包。
+
+### 42.2 几何与差异
+- 页面 596×540、6 行（行高 52）、左列+右列 162、复选框/下拉/注释/悬停链接/底部 autosave 链接按实测；几何断言覆盖页面/行/复选框/下拉/注释。
+- content **22536/339160 = 6.64%**（mean delta 4.323；sidebar 11.64%、header 9.47%、footer 2.63%）。
+
+### 42.3 行为/持久化/测试
+- 持久化（Project 作用域 6 raw key，前缀 `idea.settings.tools-actions-on-save.`）：`reformat_options`、`optimize_imports_options`、`rearrange_code`、`code_cleanup_options`、`build_project`、`update_copyright`（JSON 对象/布尔 schema 校验；文件类型下拉来自真实 `FileTypeRegistry`，页内含所有文件类型/真实类型项/注释联动；Apply 只写变化键；放弃/重开读回；旧通用键不读取/不迁移/不删除）。
+- 测试：`actions_on_save_defaults_file_types_menu_and_dark_tokens`、`actions_on_save_apply_project_scope_discard_reopen_and_schema`、`actions_on_save_page_matches_measured_layout_geometry`（3 条）。
+- 未接线：保存时操作引擎（格式化/优化/重排/清理/构建/版权均不执行）；仅项目配置文件 profile；无 `Rearranger`/编译器设置页（不渲染假链接）；`format_only_changed_lines` 仅持久化字段。
+
+## 43. 设置页逐页像素对齐 #31：`editor.console-font`
+
+### 43.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/editor.console-font.png`（884×692，页面 (272,85) 596×540）；实拍 `.scratch/ui-parity-rework/settings/editor.console-font/{after,compare}.png`、`diff.json`。
+- 源码：`ColorAndFontOptions.ConsoleFontConfigurableFactory`、`ConsoleFontOptions`、`FontOptions`、`AbstractFontOptionsPanel`、`SchemesPanel`、`consoleColorScheme.kt`、`ColorAndFontOptions.java`；中文取 `ApplicationBundle/IdeBundle`。
+- 目录修正：页面身份是 Editor > Color Scheme > Console Font（动态子页），`editor.console-font` 改 `factory("editor.console-font")` + parent `editor.colors` + source `reference.settingsdialog.IDE.editor.colors.ConsoleFont`/`title.console.font`/`ApplicationBundle`；`editor.colors` 改 `group_page`，`editor.font` 回到 generic 叶子；删除旧 `app.console.font` 错误 provider/source；`settings_catalog` 与 `set5_tests` 断言同步更新。
+
+### 43.2 几何与差异
+- 页面 596×540：Scheme 下拉 194×28 @(61,3)、分隔线 y35、齿轮/主题链接/帮助、委托复选框及说明、字体/回滚字体下拉（右列被页根裁剪到 596）、字号/行高/字距输入、等宽/连字复选与帮助、Reader mode 链接、596×192 预览（首行高亮/右边距线/滚动条滑块/提示带）按实测；几何断言覆盖全部关键盒。
+- content **24150/339160 = 7.12%**（mean delta 3.614；sidebar 17.05%、header 11.34%、footer 2.63%）；差异来自中英文、预览示例文本与字体渲染。
+
+### 43.3 行为/持久化/测试
+- 持久化（8 个 Application raw key，前缀 `idea.settings.console-font.`）：`use_console_font`、`font_family`、`fallback_family`、`font_size`(4–40 默认 13)、`line_height`(0.6–3.0 默认 1.2)、`letter_spacing`(-0.5–1.0 默认 0；非法阻止 Apply 并显示 `Enter a number from -0.50 to 1.00`)、`ligatures`、`show_only_monospaced_fonts`；勾选/取消委托清脏语义、字号/行高夹取与非法回退、Apply/Reset/放弃/重开读回；Scheme 选择在 Apply 时经 `console_font_apply_scheme` 真实写回 `look-feel` 主题。
+- 测试：`console_font_page_default_delegation_controls_menu_and_preview`、`console_font_validation_clamping_apply_persist_reset_and_schema`、`console_font_page_matches_measured_layout_geometry`（3 条）。
+- 未接线：无 `.icls`/颜色方案管理器（Scheme 只列真实界面主题）、无系统字体枚举（真实 4 族等宽过滤）、预览只读无右键恢复/粗体切换/真实控制台消费者；连写/字距为等价渲染近似。
+
+## 44. 设置页逐页像素对齐 #32：`tools.external-tools`
+
+### 44.1 环境与参考
+- 参考：`.scratch/idea-ref/settings/tools.external-tools.png`（884×692；参考侧栏 286 页面 565 归一为 596）；实拍 `.scratch/ui-parity-rework/settings/tools.external-tools/{after,compare}.png`、`diff.json`。
+- 源码：`com.intellij.tools.*`（`ToolConfigurable`/`BaseToolsPanel`/`ToolsPanel`/`Tool`/`ToolManager`/`ToolsProcessor`/`ToolEditorDialog`/`ToolEditorDialogPanel`/`FilterInfo`）与 `ToolsBundle.properties`。
+
+### 44.2 几何与差异
+- 页面 596×540、边框盒、25px 工具栏 6 个 24×24 按钮（+ − ✎ ↑ ↓ 复制）、513px 列表区、空态「未配置外部工具」上 1/3（rel top 192 高 16 水平中心 298）、粗体组行/工具行高 24、三态组复选框/工具启用复选框、创建/编辑弹层与删除确认弹层按规格与测量；几何断言覆盖页面/盒/工具栏/按钮/空态/行/弹层相对坐标。
+- content **4369/339160 = 1.29%**（mean delta 0.495；sidebar 14.40%、header 8.43%、footer 2.63%）。
+
+### 44.3 行为/持久化/测试
+- 持久化（Application 单键 `idea.settings.tools.external-tools.groups`，JSON 组→工具数组）：字段归一化（工作目录 `/`、空白→null）、应用内创建/编辑/复制（名称校验「指定工具名称」、输出筛选器 `⏎` 分隔与 `$FILE_PATH$` 校验、组下拉、折叠高级选项、useConsole 联动、禁用重名允许）、三态组勾选、上下移动/删除确认（标题「删除工具」/消息「是否要删除外部工具?」）、Apply 只写变化、Reset/重开读回、schema 拒绝非法类型。
+- 测试：`external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset`、`external_tools_dialog_validation_filters_schema_and_reload`、`external_tools_page_matches_measured_layout_geometry`（3 条）。
+- 未接线：无 `ToolManager` 动作注册/Tools 菜单/Keymap 分组、无进程执行/控制台/输出筛选器运行/路径宏展开、无文件与宏选择器（仅真实文本输入）、弹层为应用内近似。
+
+## 45. 新页面公共框架 + 示范页 #33：`editor.reader-mode`（提交 `5f6f4d8`）
+
+### 45.1 框架组成（加法式，不改已完成 20 页）
+- **组件/令牌层** `crates/keyide-product-idea/src/settings_pages/widgets.rs`（759 行）：统一 `hsla` 颜色助手与 Islands Dark 像素度量（13px/16 文本、12px/15 次要、28px 控件、24px 行/工具栏、16px 复选/单选、分隔线 `#33353B`、工具栏前景 `#C3C5CB`/`#5A5A5A`）；`label_box`/`secondary_label`/`group_title`/`separator_line`/`checkbox_row`/`radio_row`/`combo_at`/`input_box`/`outline_button_at`/`icon_button`（11 枚自绘 SVG 常量）/`popup_backdrop`/`popup_menu`（含选中/hover/遮罩）/`empty_state_at`（上 1/3 槽位规则）/`toolbar`/`list_row`/`table_box`/`table_header`/`master_details`/`dialog_shell`；带测试 id 与 aria label，全部经 `keyide_ui::kit` 与 `controls` 实现。
+- **声明式 raw 键层** `raw_keys.rs`（279 行）：`RawKeySpec`/`RawKeySet` 以字段前缀声明 key/scope/default/validator，统一 `register_raw`（幂等忽略重复注册）、`load_all`（非法存储回退默认）、`validate_all`、`build_updates`（只输出相对 baseline 变化的键）；错误 key 前缀由注册表映射回页面 id。
+- **声明式表单/草稿绑定器** `form.rs`（1351 行）：`FormPageSpec`/`FormRow` 支持复选框、单选、label+combo/input、int input+单位、条件 `enabled_if`（可组合 `Cond`）、可见性 `visible_if`、说明文本、右侧 comment、自定义内容槽（`FormRow::custom` 拿到只读 `FormView`）；`FormState` 自动维护 draft/baseline/input 文本/下拉菜单，实现 `is_dirty`（含非法输入）、`validate`（数字/范围/schema）、`build_updates`、`mark_saved`、`reset`；`FormPageModule` 实现 `SettingsPageModule` 并自动创建输入 `InputState` 与变更订阅。
+- **统一页面注册表** `registry.rs`（57 行）+ `settings_pages/mod.rs`：`SettingsPageModule`（id/factory_key/key_prefix/content_width/inputs/is_dirty/validate/build_updates/mark_saved/discard/render/on_settings_changed/debug_value）；`IdeaSettingsPages` 持有 `Vec<Box<dyn SettingsPageModule>>` 并遍历分发 inputs/is_dirty/page_dirty/validate/Apply 事务/错误前缀映射/mark_saved/discard/render_factory/consume_events 与 `page_content_width`；旧页保留原分支，新页只需初始化列表注册一次 + descriptor 改 factory key。
+- **测试公共底座** `src/tests/settings/support.rs`（416 行）：`SettingsHarness::open/open_with_tag/open_again/update_window/select_page/set_input_value/input_value`、`page_bounds/rel_bounds/assert_geometry/assert_geometry_tol/view_message`、`raw_project/raw_application/write_raw_*`、`cleanup/finish` 与 `Rect` 别名；临时目录隔离、并发安全。
+
+### 45.2 示范页 `editor.reader-mode` 参考与实拍
+- 参考：`.scratch/idea-ref/settings/editor.reader-mode.png`（884×692，Islands Dark，页面 (272,85) 596×540；确认本页非错页）；实拍/差异 `.scratch/ui-parity-rework/settings/editor.reader-mode/{after,compare}.png`、`diff.json`（隔离配置，884×692，zh-CN，初始态未滚动）。
+- 源码：`ReaderModeConfigurable.kt`、`ReaderModeSettings.kt`/`ReaderModeSettingsImpl.kt`、`VisualFormattingSchemesCombo.kt`、`ReaderModeProviders.kt`/`ReaderModeListener.kt`；中文取本机 `LangBundle/IdeBundle/ApplicationBundle`。旧通用伪键 `idea.settings.editor.reader-mode.*` 已删除，不读取/不迁移。
+
+### 45.3 几何与差异
+| 区域 | IDEA 实测（spec §4） | keyide 断言/实拍 | 差值 |
+| --- | --- | --- | --- |
+| 页面 | (272,85) 596×540 无滚动条 | 页 bounds `(272,85,596,540)`；根 id `settings-editor-reader-mode-page` | 0 |
+| 复选框槽位 | 顶部 (0,0,16,16)；子项 (48,92/121/150/179/208,16,16)；Format (24,237,16,16) | 全部表驱动几何断言精确匹配；标签起点 x+24（24/72/48）、行高 16 | 0 |
+| 单选/下拉 | 单选槽位 (48,266,16,16)/(48,301,16,16)；下拉 (173,295,132,28) 默认禁用 | 全部精确匹配；`enabled=false`/`format=false`/`use_active=true` 时禁用点击不生效、下拉无菜单 | 0 |
+| 说明/右侧注释 | 顶部说明起点 (24,26) 预留两行高度；右侧 `增大 1.2` 固定 x=205 | 注释盒 `(24,26,560,36)`；右侧 comment `(205,179,?,16)`（中文文案更短） | 0（容器/起点） |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | **19479/339160 = 5.74%**（mean delta 5.008；sidebar 20.21%、header 8.29%、footer 2.63%） | 记录（中文 vs 英文文案字形 + 侧栏语言/滚动） |
+
+### 45.4 选项/行为/测试
+- 持久化（9 个 Project 作用域 raw key，前缀 `idea.settings.reader-mode.`）：`enabled=true`、`show_rendered_docs=true`、`show_warnings=false`、`show_ligatures=false`、`increase_line_spacing=false`、`show_inlay_hints=true`、`enable_visual_formatting=true`、`use_active_scheme_for_visual_formatting=true`、`visual_formatting_chosen_scheme={"name":"Default","is_project_level":false}`（schema 校验对象与字段类型）；Apply 稀疏只写变化键，清脏并关闭菜单；放弃/重开读回。
+- 行为：顶部 Enable 取消时除自身外整页禁用；Format 关闭禁用单选与下拉；Choose scheme 选中启用下拉，Use active 选中禁用并保留草稿；下拉只列真实默认方案「默认 IDE」，菜单遮罩关闭；禁用控件保留草稿并参与 Apply（对齐源码 `panel.apply` 无 applyIfEnabled）；无页内 Reset 按钮，重置走壳 discard。
+- 测试（2 条高信号，398 行）：`reader_mode_page_defaults_toggles_apply_persist_and_reset`（默认值/全部控件/禁用联动/菜单/遮罩/Apply 稀疏 Project/Application 无写入/重开读回/discard）、`reader_mode_page_matches_measured_layout_geometry`（页面 + 8 复选框 + 2 单选 + 下拉 + 注释 + 标题 + 标签起点 + 禁用态几何表驱动断言）。
+- 框架测试：product-idea `settings_pages::form::tests::draft_tracks_dirty_apply_diff_validate_mark_saved_and_reset`（dirty/稀疏 Apply diff/数字校验/枚举校验/reset）、`conditions_and_visibility_eval`、`raw_keys::tests::raw_key_set_defaults_validate_and_diff_only_changed_fields`、`reader_mode_page::tests::spec_has_real_keys_and_measured_geometry`、`widgets::tests::empty_state_rule_and_color_helper`；根集成 `framework_registry_dispatches_new_page_and_keeps_old_page`（注册表分发 + 旧页 `path-variables` 仍正常）。
+- **减量对比**：相近复杂度旧页 `tools.actions-on-save` 实现 1684 行 + 测试 1231 行 = 2915 行，且需手改 `mod.rs` 约 15 处；新框架示范页 `reader_mode_page.rs` 224 行 + `reader_mode_tests.rs` 398 行 = 622 行（**减少 78.7%**），`mod.rs` 仅初始化注册 1 处 + descriptor factory key，其余由 widgets/form/raw_keys/registry/support 共享层承担。
+- 运行时未接线：keyide 无 reader mode 匹配/编辑器应用、文档渲染/字体连字/行高/视觉格式层/code vision 运行时；全局文档渲染/连字禁用与跳转分支在无真实全局服务时不显示（不伪造链接）；Apply 仅持久化与 UI 刷新。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1209 passed / 5 ignored / 0 failed**（根 430、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 81、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。代码提交 `5f6f4d8`。

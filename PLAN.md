@@ -3,10 +3,10 @@
 > **唯一有效规划入口**。本文件取代并已清理此前的 P1–P8、INF、UIF、UI 地基/硬化、UI 像素返工、设置逐页总账等全部旧版计划文档；旧文档从 `docs/` 删除（历史保留在 git 提交历史中），禁止再新建并行版本计划或把旧账数字/结论当作当前事实。
 > 执行模式：按本文件切片顺序持续执行；每个切片完成「实现 → 真实验证（源码依据/实机截图/像素差异/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交」后才进入下一片；只有全部完成、真正阻塞（写入本文件并继续其他可做项）或上下文上限才结束回合。
 
-**当前检查点（2026-12-21，SET-7 进行中：#8 `keymap` 完成，下一真实页 `plugins`；用户口径 2026-12-21：所有插件注入的设置页（`plugin_pages.rs` owner=Plugin、插件 crate EP 贡献、Extension Host 运行时页）以及 VCS/Git 相关页延后，当前只推进 IDE 自有且非 VCS 页面）**
+**当前检查点（2026-12-21，SET-7 框架片完成：#9–#18 十个 IDE 自有页 + 新页面公共框架 + 示范页 #19 `editor.reader-mode` 完成，基线 1209 passed / 5 ignored；下一真实页继续 IDE 自有非 VCS 页并统一接入 `SettingsPageModule` 框架；用户口径不变：插件注入页与 VCS/Git 相关页延后）**
 
-- 基线提交：`eede672 feat(settings): SET-7 #6-#8 path-variables / presentation-assistant / keymap 逐页像素对齐`。
-- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **20 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`、`notifications`（SET-7 #1）、`data-editors`（SET-7 #2）、`quick-lists`（SET-7 #3）、`required-plugins`（SET-7 #4）、`trusted-locations`（SET-7 #5）、`path-variables`（SET-7 #6）、`presentation-assistant`（SET-7 #7）、`keymap`（SET-7 #8）；**SET-0..SET-6** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 `e505a34`、SET-6 `96c44f4`）。
+- 基线提交：`eede672 feat(settings): SET-7 #6-#8 path-variables / presentation-assistant / keymap 逐页像素对齐`；本片代码提交：`5f6f4d8 feat(settings): 新页面公共框架 + reader-mode 示范页 + 待提交页接线`。
+- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **31 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`、`notifications`（SET-7 #1）、`data-editors`（SET-7 #2）、`quick-lists`（SET-7 #3）、`required-plugins`（SET-7 #4）、`trusted-locations`（SET-7 #5）、`path-variables`（SET-7 #6）、`presentation-assistant`（SET-7 #7）、`keymap`（SET-7 #8）、`backup-sync`（#9）、`editor.general.breadcrumbs`（#10）、`editor.general.console`（#11）、`editor.general.sticky-lines`（#12）、`editor.code.folding`（#13）、`editor.general.import`（#14）、`editor.live-templates`（#15）、`tools.actions-on-save`（#16）、`editor.console-font`（#17）、`tools.external-tools`（#18）、`editor.reader-mode`（#19，新框架示范页）；**SET-0..SET-6** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 `e505a34`、SET-6 `96c44f4`）。
 - 设置目录核对结论（本机 IDEA Community OSS 全量 jar 重扫，146 条 page-like 行）：`applicationConfigurable` 56、`projectConfigurable` 43 distinct、`groupConfigurable` 10、嵌套 `<configurable>` 13、`editorOptionsProvider` 7、`editorSmartKeysConfigurable` 6、`codeCompletionConfigurable` 4（非树面板）、`editorCompletionConfigurable` 2、其他非树面板 4；真实 Community 根顺序权重：外观与行为 70 → 按键映射 65 → 编辑器 60 → 插件 55 → 版本控制 45 → 构建/执行/部署 30 → 语言和框架 20 → AI 15 → 工具 10 → Backup and Sync 5 → 高级设置 0 → 其他设置 -10。
 - SET-1 交付（提交 `16fb7f1`）：
   - 平台 `keyide_platform::ui::settings`：`ConfigurablePageKind::{Group, Schema, Custom { factory_key }}`、`slot`/`children_provider`/`children_ep_name`、`SettingsOwner::{Ide, Plugin}`、`SettingsPlacement::{Root, Group, Page, Slot}`、`SettingsProviders`、`SettingsDiagnostic*`、不可变 `SettingsSnapshot`、可观察 `SettingsDirectory` 与统一装配算法；旧 `SETTINGS_PAGE_EP` 经 `project_legacy_page` 投影到统一 `ConfigurableEP`。
@@ -42,7 +42,9 @@
   - #6 `path-variables`（提交 `eede672`）：源码真值专用页（596×479 表格盒+工具栏/表头/行高 24、忽略变量 482×28 输入与说明、添加/编辑弹层与名称校验/系统宏错误、Application 作用域 `user_macros`/`ignored_variables` 双键与 `/` 归一化、空白值行跳过/去重、6 条测试）；外观组顺序权重修正（quick-lists/required-plugins/trusted-locations 3/2/1）；实拍 content diff 6.28%→1.57%（重启读回验证），详见测量表 §32。
   - #7 `presentation-assistant`（提交 `eede672`）：源码真值专用页（9 键 Application 持久化与 schema、Additional 联动禁用、Main/Additional 自动回填 Label、下拉菜单按实时 IDEA 顺序修正、整数秒校验/溢出保护、只写变化字段）；中文标签列自适应避免重叠；3 条测试；实拍 content diff 8.25%→3.13%，实时 IDEA 参考确认内容 0 像素差，详见 §33。
   - #8 `keymap`（提交 `eede672`）：按源码重做（方案下拉/帮助/齿轮/链接/工具栏/搜索/按快捷键查找/真实 12 组动作树/键帽/编辑与冲突弹层/方案复制重命名删除重置/草稿 Apply Reset/dirty 接线）；平台 `KeymapService::sync_user_schemes`+每方案覆盖、`KeymapSettings.user_schemes`、`apply_saved_keymap_settings`；`keymap_data` 12 组真实数据模块（6 组有真实动作、6 组空组未接线）；3 条行为/几何测试替换旧 1 条立即写盘测试；实时 IDEA 活动态参考 content diff 3.65%，详见 §34。
-  - 下一真实页：**`plugins`**（随后 `vcs` hub / VCS 子页；按 Community 根树顺序逐页继续，代码/文档批量化提交；多页规格已并行预研于 `.scratch/specs/`）。
+  - #9–#18（提交 `5f6f4d8`）：`backup-sync`、`editor.general.breadcrumbs`、`editor.general.console`、`editor.general.sticky-lines`、`editor.code.folding`、`editor.general.import`、`editor.live-templates`、`tools.actions-on-save`、`editor.console-font`、`tools.external-tools` 十个 IDE 自有非 VCS 页完成接线、真实控件/持久化/校验/几何测试（各 2–3 条）与实拍 diff 记录；详见测量表 §35–§44；目录修正（`editor.console-font` 改挂 `editor.colors`、`editor.font` 叶子化、`editor.general.import` 目录投影 `project_scoped=false`）同步更新金标准断言。
+  - **新页面公共框架 + 示范页 #19 `editor.reader-mode`（提交 `5f6f4d8`）**：新增 `widgets.rs`（759 行公共组件/令牌层）、`raw_keys.rs`（279 行声明式 raw 键/schema/稀疏更新）、`form.rs`（1351 行声明式表单与 draft/baseline/is_dirty/validate/apply diff/mark_saved/reset 绑定器）、`registry.rs`（57 行 `SettingsPageModule` 注册表；`IdeaSettingsPages` 遍历分发 inputs/is_dirty/validate/apply/discard/render/events/content_width，旧页保留原分支）、`src/tests/settings/support.rs`（416 行 `SettingsHarness` 测试底座）；示范页 `editor.reader-mode` 使用四层框架实现（224 行页面 + 398 行 2 条高信号测试；9 个 Project raw key、真实默认/联动/菜单/Apply/discard/重开；对照 `tools.actions-on-save` 2915 行实现+测试减少 78.7%）；实拍 content diff 5.74%，详见测量表 §45。门禁全绿，根 430 + product-idea 81 + platform 442+5 ignored + 其他 = **1209 passed / 5 ignored / 0 failed**。
+  - 下一真实页：**IDE 自有非 VCS 页按规格继续**（如 `tools.web-browsers`/`editor.general.tabs`/`tools.diff-merge` 等，统一走 `SettingsPageModule` 框架；插件注入页与 VCS/Git 相关页按用户口径延后；多页规格已预研于 `.scratch/specs/`）。
 
 ---
 
@@ -204,9 +206,9 @@
 - Extension Host v2 动态设置/撤回/崩溃/重启/禁用/启用实时反映在设置树与 SchemaForm（静态+动态设置重组装、磁盘值保留）；真实进程集成测试覆盖全生命周期。
 - 产出：根集成测试 +4、真实进程测试 +1、平台测试 +1、UI 测试 +1；全量门禁绿（1141 passed / 5 ignored）。无 UI 几何/像素差异变化。
 
-### SET-7 设置页逐页像素对齐 + 非设置 UI 收尾（进行中；#1 `notifications` `c919783`、#2 `data-editors` `d224f00`、#3 `quick-lists` `93577e4`、#4 `required-plugins` `20b68ba`、#5 `trusted-locations` `599ff5d`、#6 `path-variables` / #7 `presentation-assistant` / #8 `keymap` `eede672` 已完成）
+### SET-7 设置页逐页像素对齐 + 非设置 UI 收尾（进行中；#1–#8 `eede672` 前已完成；#9–#18 十个 IDE 页 + 新页面公共框架 + #19 `editor.reader-mode` `5f6f4d8` 已完成）
 1. 设置页逐页完成（严格按 Community 树顺序，每次只做一页并落证据）：
-   - 已完成 12 页保留/复验（按新目录结构回归） + 已完成真实页 `notifications`（`c919783`，见测量表 §27）、`data-editors`（`d224f00`，见测量表 §28）、`quick-lists`（`93577e4`，见测量表 §29）、`required-plugins`（`20b68ba`，见测量表 §30）、`trusted-locations`（`599ff5d`，见测量表 §31）、`path-variables`（`eede672`，见测量表 §32）、`presentation-assistant`（`eede672`，见测量表 §33）、`keymap`（`eede672`，见测量表 §34）；
+   - 已完成 12 页保留/复验（按新目录结构回归） + 已完成真实页 `notifications`（`c919783`，见测量表 §27）、`data-editors`（`d224f00`，见测量表 §28）、`quick-lists`（`93577e4`，见测量表 §29）、`required-plugins`（`20b68ba`，见测量表 §30）、`trusted-locations`（`599ff5d`，见测量表 §31）、`path-variables`（`eede672`，见测量表 §32）、`presentation-assistant`（`eede672`，见测量表 §33）、`keymap`（`eede672`，见测量表 §34）、`backup-sync`/`editor.general.breadcrumbs`/`editor.general.console`/`editor.general.sticky-lines`/`editor.code.folding`/`editor.general.import`/`editor.live-templates`/`tools.actions-on-save`/`editor.console-font`/`tools.external-tools`（`5f6f4d8`，见测量表 §35–§44）、`editor.reader-mode`（`5f6f4d8`，新框架示范页，见测量表 §45）；
    - 下一真实待做页：`plugins`（IDE 自有页；多页完整规格已在 `.scratch/specs/` 并行预研）；**延后范围（用户 2026-12-21 决定）**：所有插件注入页面（`plugin_pages.rs` 中 owner=Plugin 的 25 个节点、插件 crate EP 的 `vcs.git`/`tools.terminal`/`vcs.github`、Extension Host 运行时页）以及 VCS/Git 相关页面（`vcs` hub 与全部 VCS 子页）本阶段不做，放到后面批次。
    - 依次完成剩余真实页（含补回的真实页/子页；插件页同步验证禁用/启用）；每页流程：IDEA 源码/规格 → 真实控件/状态/持久化 → IDEA 参考截图 + keyide 实拍 → diff/测量表 → 修差异复测 → 页面行为/几何/校验测试 → 更新测量表与本计划进度 → 代码/文档分开提交；
    - 不再做：Java 生态 15 页、25 幻影页、7 keyide 自有页（除按 IDEA 功能界面迁移外）。
@@ -230,12 +232,12 @@
   - `cargo check --workspace --all-targets`
   - `cargo test --workspace -j 2`
   - 可见占位扫描（`tools/ui_regression.py`/占位扫描口径）用户可见命中 = 0；像素差异由 `tools/ui_regression.py` + `settings_page_diff.py` 等工具记录。
-- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 **1172 passed / 5 ignored**（SET-7 #8 后；根 398、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 76、product-minimal 5、ui 220）；SET-7 后续每页逐步增加。
+- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 **1209 passed / 5 ignored / 0 failed**（本片后；根 430、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 81、product-minimal 5、ui 220）；SET-7 后续每页逐步增加。
 - 提交：每个切片代码/测试与文档分开提交；提交信息中文/英文均可但需说明切片 ID、范围与验证结果；提交前更新本文件检查点与进度、测量表（涉及像素时）、`THIRD_PARTY_NOTICES.md`（如新增参考素材）。
 - 文档：只维护本 `PLAN.md` + 测量证据表 `docs/2026-12-21-ui-pixel-parity-measurements.md`（+ 必要的独立 ledger 如后续由 SET-2 生成，须在本文件登记）；不再创建旧式多版本计划。
 
 ## 8. 当前检查点 / 下一入口
 
-- 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）；SET-6 动态生命周期与 Extension Host 树刷新（`96c44f4`）；SET-7 #1 `notifications` 通知页（`c919783`）；SET-7 #2 `data-editors` 数据编辑器和查看器页（`d224f00`）；SET-7 #3 `quick-lists` 快速列表页（`93577e4`）；SET-7 #4 `required-plugins` 必需插件页（`20b68ba`）；SET-7 #5 `trusted-locations` 受信任的位置页（`599ff5d`）；SET-7 #6 `path-variables` / #7 `presentation-assistant` / #8 `keymap`（`eede672`）。
-- 下一入口：**SET-7 设置页逐页像素对齐** 下一真实页 `plugins`（随后 `vcs` hub / VCS 子页；并行非设置 UI 收尾项）。
+- 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）；SET-6 动态生命周期与 Extension Host 树刷新（`96c44f4`）；SET-7 #1 `notifications` 通知页（`c919783`）；SET-7 #2 `data-editors` 数据编辑器和查看器页（`d224f00`）；SET-7 #3 `quick-lists` 快速列表页（`93577e4`）；SET-7 #4 `required-plugins` 必需插件页（`20b68ba`）；SET-7 #5 `trusted-locations` 受信任的位置页（`599ff5d`）；SET-7 #6 `path-variables` / #7 `presentation-assistant` / #8 `keymap`（`eede672`）；SET-7 #9–#18 十个 IDE 页 + 新页面公共框架 + #19 示范页 `editor.reader-mode`（`5f6f4d8`）。
+- 下一入口：**SET-7 设置页逐页像素对齐** 继续 IDE 自有非 VCS 页（统一走 `SettingsPageModule` 公共框架；插件注入页与 VCS/Git 相关页按用户口径延后；并行非设置 UI 收尾项）。
 - 当前工作区：见 `git status`；旧计划已删除，只保留测量表证据；禁止恢复旧计划或旧 124/213 目录测试。
