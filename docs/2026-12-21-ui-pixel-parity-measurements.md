@@ -988,3 +988,16 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 实拍/差异：`.scratch/ui-parity-rework/settings/vcs.log/{after,compare,after_bottom}.png`、`diff.json`：content **23018/339160 = 6.79%**（mean delta 6.317；sidebar 17.35%、header 7.56%、footer 2.63%）；探针核对接线/复选/输入/单选与参考坐标一致，残差主要来自英文参考 vs 中文文案；底部 File History 组用 `after_bottom.png` 实拍核对（参考图仅含首屏）。
 - 运行时未接线：keyide 无 VCS Log 视图/日志索引/File History 服务，页面仅真实控件与持久化，不伪造日志索引或历史效果；no-log-provider 时隐藏整页的 IDEA 目录行为暂保持静态可见（目录上下文不支持 Project 条件）并登记差异。
 - 代码提交：`321cfec feat(vcs): vcs.log 日志页逐页像素对齐`；新增页 +3 根测试 +2 product-idea 单测。门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1226 passed / 5 ignored / 0 failed**（根 443、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 85、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 52. 公共地基加固与 confirmation/log 回改（2026-12-22，提交 `6e27f0e`）
+
+- 按用户“地基先行”硬规则停止应用层页面堆叠，先扩展并验证公共层：
+  - `form.rs`：`ControlKind::Spinner`（可编辑数值 + 9×5 三角步进/边界 clamp）、`ControlSpec::compact_combo`（精确 8×6 chevron 与 28px 盒，菜单最小宽/偏移）、`unit_at`（通用单位标签几何）；`RowKind::Label/Separator/CommentBlock/MapOptions/ColumnSet`；`FormRow::visible_when` 动态可见行、`FormPageSpec::height_when` 动态高度、`FormPageModule::debug_input`；`FormState` 增加 map 选项（缺省 true、只存 false 项）与列 order/visibility（取消后重勾追加末尾）语义。
+  - `widgets.rs`：提升 `combo_at_compact`（8×6 chevron `#9FA3AA`）、`comment_block`（12px/15 顶对齐可换行固定槽位）、`spinner_at`（可编辑输入 + `{id}-up/-down` 三角）公共控件。
+  - `support.rs`：新增 `field`/`label`/`exists`/`render`/`click`/`set_page_input`/`input_text`/`dirty`/`apply`/`discard` 统一测试动作，页面测试不再重复定义通用 helper。
+- 两页回改结果（只保留本页 key schema、布局坐标、文案与 provider/插件/工程能力判断）：
+  - `vcs.confirmation_page.rs` **1410 → 445 行**；`vcs_confirmation_tests.rs` **986 → 475 行**；4 条根行为/校验/几何测试 + 2 条页面单测保持。
+  - `vcs_log_page.rs` **899 → 428 行**；`vcs_log_tests.rs` **797 → 463 行**；3 条根测试 + 1 条页面单测 + 框架 `form` 单测覆盖 map/列/spinner。
+  - 两页实现+测试合计由 4092 行降至 1811 行（减 55.7%）；含公共层新增后本次改动 net **-968 行**（`git diff --stat`: +2265/-3233）。
+- 视觉/行为回归：用同一隔离 Git 工程实拍 `after_foundation.png` 复核，`vcs.confirmation` content diff 9.44%（32024/339160，旧 32019）、`vcs.log` content diff 6.79%（23023/339160，旧 23018），控件/像素基线不回退；全部旧页测试保持通过。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1226 passed / 5 ignored / 0 failed**；可见占位扫描 `TOTAL 5`（可见 0）。
