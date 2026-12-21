@@ -325,6 +325,7 @@ pub(super) type ButtonAction = Rc<dyn Fn(&FormView, &mut Window, &mut App)>;
 
 /// 复杂自定义区块（表格/检查面板/弹层）接入声明式页面生命周期的钩子。
 pub(super) type HookUpdates = Rc<dyn Fn() -> Vec<(String, SettingScope, Value)>>;
+pub(super) type HookExtraText = Rc<dyn Fn(&str) -> Option<String>>;
 
 #[derive(Clone, Default)]
 pub(super) struct FormPageHooks {
@@ -333,6 +334,8 @@ pub(super) struct FormPageHooks {
     pub updates: Option<HookUpdates>,
     pub mark_saved: Option<Rc<dyn Fn()>>,
     pub reset: Option<Rc<dyn Fn()>>,
+    /// discard/reset 后用于回填 `extra_input` 的文本（返回 None 保持不变）。
+    pub extra_text: Option<HookExtraText>,
 }
 
 #[derive(Clone)]
@@ -729,6 +732,7 @@ pub(super) struct FormPageSpec {
     pub extra_inputs: Vec<(String, Entity<InputState>)>,
     pub extra_subscriptions: Vec<Subscription>,
     pub hooks: FormPageHooks,
+    pub content_width: Option<f32>,
 }
 
 impl FormPageSpec {
@@ -749,7 +753,14 @@ impl FormPageSpec {
             extra_inputs: Vec::new(),
             extra_subscriptions: Vec::new(),
             hooks: FormPageHooks::default(),
+            content_width: None,
         }
+    }
+
+    /// 显式声明设置壳横向滚动内容宽（页面根可更窄，由滚动视口承载）。
+    pub(super) fn content_width(mut self, width: f32) -> Self {
+        self.content_width = Some(width);
+        self
     }
 
     pub(super) fn with_hooks(mut self, hooks: FormPageHooks) -> Self {
@@ -1982,6 +1993,10 @@ impl SettingsPageModule for FormPageModule {
         self.spec.prefix
     }
 
+    fn content_width(&self) -> Option<f32> {
+        self.spec.content_width
+    }
+
     fn input_entities(&self) -> Vec<Entity<InputState>> {
         self.inputs
             .values()
@@ -2042,6 +2057,15 @@ impl SettingsPageModule for FormPageModule {
         }
         if let Some(reset) = &self.spec.hooks.reset {
             reset();
+        }
+        if let Some(extra_text) = &self.spec.hooks.extra_text {
+            for (field, input) in &self.extra_inputs {
+                if let Some(text) = extra_text(field) {
+                    input.update(cx, |input, cx| {
+                        input.set_value(SharedString::from(text), window, cx);
+                    });
+                }
+            }
         }
         cx.notify();
     }
@@ -2326,5 +2350,10 @@ mod tests {
             spec_sample.rows[3].visible_if.is_some(),
             "隐藏行应保留 visible_if 条件"
         );
+        let sized = FormPageSpec::new("form-test", "idea.settings.form-test", 611., 1038.)
+            .content_width(636.);
+        assert_eq!(sized.width, 611.);
+        assert_eq!(sized.height, 1038.);
+        assert_eq!(sized.content_width, Some(636.));
     }
 }

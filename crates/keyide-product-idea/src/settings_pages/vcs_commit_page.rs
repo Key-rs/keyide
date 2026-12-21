@@ -467,6 +467,7 @@ fn build_spec(
             state.focused = false;
             state.menu = None;
         })),
+        extra_text: None,
     };
 
     let render_state = Rc::clone(&state);

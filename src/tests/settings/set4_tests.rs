@@ -66,7 +66,12 @@ fn plugin_crates_contribute_owned_pages_toggle_and_preserve_settings(cx: &mut Te
         assert_eq!(entry.plugin, PluginId::interned(owner));
         assert_eq!(entry.value.display_name, title);
         assert_eq!(entry.value.scope, SettingScope::Project);
-        assert_eq!(entry.value.kind.factory_key(), Some("generic.page"));
+        let expected_factory = if id == "vcs.git" {
+            "vcs.git"
+        } else {
+            "generic.page"
+        };
+        assert_eq!(entry.value.kind.factory_key(), Some(expected_factory));
     }
 
     let tree = crate::settings::catalog::build_tree(Some(&application));

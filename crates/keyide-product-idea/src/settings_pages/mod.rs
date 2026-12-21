@@ -52,6 +52,7 @@ mod vcs_changelist_page;
 mod vcs_commit_page;
 mod vcs_confirmation_page;
 mod vcs_file_status_colors_page;
+mod vcs_git_page;
 mod vcs_issue_navigation_page;
 mod vcs_log_page;
 mod vcs_mapping_page;
@@ -356,6 +357,16 @@ impl IdeaSettingsPages {
                 },
             ),
             vcs_file_status_colors_page::init_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ),
+            vcs_git_page::init_page(
                 window,
                 cx,
                 PageInitContext {

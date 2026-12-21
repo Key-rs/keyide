@@ -380,6 +380,7 @@ fn build_spec(
             state.selected = None;
             state.dialog = None;
         })),
+        extra_text: None,
     };
 
     let table_state = Rc::clone(&state);

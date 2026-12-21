@@ -439,27 +439,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
         )],
 
         // ---------------------------------------------------------- 版本控制
-        "vcs.git" => vec![sec(
-            "Git",
-            "配置 Git 可执行文件与常用行为。",
-            vec![
-                p(
-                    "executable",
-                    "Git 可执行文件",
-                    "留空使用 PATH 中的 git。",
-                    "",
-                    "例如 C:\\Program Files\\Git\\cmd\\git.exe",
-                    false,
-                ),
-                b(
-                    "update_before_push",
-                    "推送前更新",
-                    "推送前先拉取远程更改。",
-                    false,
-                ),
-                b("push_tags", "推送标签", "推送分支时同时推送标签。", false),
-            ],
-        )],
         "vcs.github" => vec![sec(
             "GitHub",
             "配置 GitHub 帐户与同步行为。",

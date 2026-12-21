@@ -884,34 +884,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
             ],
         }]),
 
-        "vcs.git" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "executable",
-                    label: "Git 可执行文件",
-                    help: "留空使用 PATH 中的 git。",
-                    kind: super::spec::OptionKind::Path {
-                        default: "",
-                        placeholder: "例如 C:\\Program Files\\Git\\cmd\\git.exe",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "update_before_push",
-                    label: "推送前更新",
-                    help: "推送前先拉取远程更改。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "push_tags",
-                    label: "推送标签",
-                    help: "推送分支时同时推送标签。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "vcs.github" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

@@ -334,6 +334,7 @@ fn build_spec(
             state.selected = None;
             state.dialog = None;
         })),
+        extra_text: None,
     };
     let page_state = Rc::clone(&state);
     let page_input = hex_input.clone();
