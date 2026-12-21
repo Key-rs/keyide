@@ -3,7 +3,7 @@
 > **唯一有效规划入口**。本文件取代并已清理此前的 P1–P8、INF、UIF、UI 地基/硬化、UI 像素返工、设置逐页总账等全部旧版计划文档；旧文档从 `docs/` 删除（历史保留在 git 提交历史中），禁止再新建并行版本计划或把旧账数字/结论当作当前事实。
 > 执行模式：按本文件切片顺序持续执行；每个切片完成「实现 → 真实验证（源码依据/实机截图/像素差异/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交」后才进入下一片；只有全部完成、真正阻塞（写入本文件并继续其他可做项）或上下文上限才结束回合。
 
-**当前检查点（2026-12-21，SET-7 进行中：#8 `keymap` 完成，下一真实页 `plugins`）**
+**当前检查点（2026-12-21，SET-7 进行中：#8 `keymap` 完成，下一真实页 `plugins`；用户口径 2026-12-21：所有插件注入的设置页（`plugin_pages.rs` owner=Plugin、插件 crate EP 贡献、Extension Host 运行时页）以及 VCS/Git 相关页延后，当前只推进 IDE 自有且非 VCS 页面）**
 
 - 基线提交：`eede672 feat(settings): SET-7 #6-#8 path-variables / presentation-assistant / keymap 逐页像素对齐`。
 - 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **20 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`、`notifications`（SET-7 #1）、`data-editors`（SET-7 #2）、`quick-lists`（SET-7 #3）、`required-plugins`（SET-7 #4）、`trusted-locations`（SET-7 #5）、`path-variables`（SET-7 #6）、`presentation-assistant`（SET-7 #7）、`keymap`（SET-7 #8）；**SET-0..SET-6** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 `e505a34`、SET-6 `96c44f4`）。
@@ -207,7 +207,7 @@
 ### SET-7 设置页逐页像素对齐 + 非设置 UI 收尾（进行中；#1 `notifications` `c919783`、#2 `data-editors` `d224f00`、#3 `quick-lists` `93577e4`、#4 `required-plugins` `20b68ba`、#5 `trusted-locations` `599ff5d`、#6 `path-variables` / #7 `presentation-assistant` / #8 `keymap` `eede672` 已完成）
 1. 设置页逐页完成（严格按 Community 树顺序，每次只做一页并落证据）：
    - 已完成 12 页保留/复验（按新目录结构回归） + 已完成真实页 `notifications`（`c919783`，见测量表 §27）、`data-editors`（`d224f00`，见测量表 §28）、`quick-lists`（`93577e4`，见测量表 §29）、`required-plugins`（`20b68ba`，见测量表 §30）、`trusted-locations`（`599ff5d`，见测量表 §31）、`path-variables`（`eede672`，见测量表 §32）、`presentation-assistant`（`eede672`，见测量表 §33）、`keymap`（`eede672`，见测量表 §34）；
-   - 下一真实待做页：`plugins`（随后 `vcs` hub 与 VCS 子页；多页完整规格已在 `.scratch/specs/` 并行预研）；
+   - 下一真实待做页：`plugins`（IDE 自有页；多页完整规格已在 `.scratch/specs/` 并行预研）；**延后范围（用户 2026-12-21 决定）**：所有插件注入页面（`plugin_pages.rs` 中 owner=Plugin 的 25 个节点、插件 crate EP 的 `vcs.git`/`tools.terminal`/`vcs.github`、Extension Host 运行时页）以及 VCS/Git 相关页面（`vcs` hub 与全部 VCS 子页）本阶段不做，放到后面批次。
    - 依次完成剩余真实页（含补回的真实页/子页；插件页同步验证禁用/启用）；每页流程：IDEA 源码/规格 → 真实控件/状态/持久化 → IDEA 参考截图 + keyide 实拍 → diff/测量表 → 修差异复测 → 页面行为/几何/校验测试 → 更新测量表与本计划进度 → 代码/文档分开提交；
    - 不再做：Java 生态 15 页、25 幻影页、7 keyide 自有页（除按 IDEA 功能界面迁移外）。
 2. 非设置 UI 收尾（原返工账保留的未完成项）：
