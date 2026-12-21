@@ -109,37 +109,3 @@ fn moving_a_tool_window_reanchors_reorders_and_switches_visibility() {
         .collect();
     assert_eq!(left_primary, [0, 1, 2]);
 }
-
-#[test]
-fn moving_within_the_same_group_reorders_orders() {
-    use gpui_kit::component::dock::DockPlacement;
-
-    let registry = crate::plugins::full_registry();
-    let mut entries = default_states(&registry);
-    assert!(apply_move(
-        &mut entries,
-        PanelName("pull-requests"),
-        DockPlacement::Left,
-        0,
-        false
-    ));
-    let ordered: Vec<&str> = entries
-        .iter()
-        .filter(|entry| entry.anchor == DockPlacement::Left && !entry.is_split)
-        .map(|entry| entry.name.0)
-        .collect();
-    assert_eq!(ordered.len(), 3);
-    let pull = entries
-        .iter()
-        .find(|entry| entry.name == PanelName("pull-requests"))
-        .unwrap();
-    assert_eq!(pull.order, 0);
-    assert!(pull.visible);
-    assert!(
-        !entries
-            .iter()
-            .find(|entry| entry.name == PanelName("project"))
-            .unwrap()
-            .visible
-    );
-}

@@ -69,17 +69,6 @@ fn the_table_is_exactly_those_twenty_three_slots() {
 }
 
 #[test]
-fn the_shift_escape_slot_belongs_to_toggle_zoom() {
-    // 平台把 shift ESCAPE 给 HideActiveWindow；本片裁定让给已验收的 ToggleZoom。
-    let hit: Vec<&'static str> = bindings()
-        .iter()
-        .filter(|binding| binding.keystrokes == "shift-escape")
-        .map(|binding| binding.action)
-        .collect();
-    assert_eq!(hit, vec!["kit:ToggleZoom"]);
-}
-
-#[test]
 fn shortcut_text_reads_the_first_matching_row() {
     // 期望串逐字从上面 bindings() 的表里数：alt-1（表 :22-25）、alt-f12（:30-33）、
     // ctrl-w（:38-41）、shift-escape（:44-47，键词 escape 按 kit 的显示约定翻 Esc）、

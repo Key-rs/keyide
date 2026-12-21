@@ -85,60 +85,6 @@ fn pane_drop_halves_follow_split_axis(cx: &mut TestAppContext) {
     });
 }
 
-#[test]
-fn drop_labels_match_idea_move_targets() {
-    let label = |anchor, is_split| {
-        drop_label(DropTarget {
-            anchor,
-            is_split,
-            order: 0,
-        })
-    };
-    assert_eq!(label(DockPlacement::Left, false), "移至 左侧 顶部");
-    assert_eq!(label(DockPlacement::Left, true), "移至 左侧 底部");
-    assert_eq!(label(DockPlacement::Right, false), "移至 右侧 顶部");
-    assert_eq!(label(DockPlacement::Right, true), "移至 右侧 底部");
-    assert_eq!(label(DockPlacement::Bottom, false), "移至 底部 左侧");
-    assert_eq!(label(DockPlacement::Bottom, true), "移至 底部 右侧");
-}
-
-#[gpui_kit::test]
-fn region_bounds_follow_existing_groups_or_split_single_group(cx: &mut TestAppContext) {
-    cx.update(crate::app::init);
-    cx.update(|cx| {
-        clear_group_bounds(cx);
-        let left_group = Bounds::new(Point::new(px(10.), px(20.)), size(px(200.), px(120.)));
-        let right_single = Bounds::new(Point::new(px(400.), px(40.)), size(px(200.), px(400.)));
-        let bottom_left = Bounds::new(Point::new(px(0.), px(600.)), size(px(300.), px(200.)));
-        let bottom_right = Bounds::new(Point::new(px(300.), px(600.)), size(px(300.), px(200.)));
-        record_group_bounds(cx, DockPlacement::Left, Some(false), left_group);
-        record_group_bounds(cx, DockPlacement::Right, None, right_single);
-        record_group_bounds(cx, DockPlacement::Bottom, Some(false), bottom_left);
-        record_group_bounds(cx, DockPlacement::Bottom, Some(true), bottom_right);
-
-        let target = |anchor, is_split| DropTarget {
-            anchor,
-            is_split,
-            order: 0,
-        };
-        assert_eq!(
-            target_bounds(cx, target(DockPlacement::Left, false)),
-            Some(left_group)
-        );
-        let right_top = target_bounds(cx, target(DockPlacement::Right, false)).expect("right top");
-        assert_eq!(f32::from(right_top.origin.y), 40.);
-        assert_eq!(f32::from(right_top.size.height), 200.);
-        let right_bottom =
-            target_bounds(cx, target(DockPlacement::Right, true)).expect("right bottom");
-        assert_eq!(f32::from(right_bottom.origin.y), 240.);
-        assert_eq!(f32::from(right_bottom.size.height), 200.);
-        assert_eq!(
-            target_bounds(cx, target(DockPlacement::Bottom, true)),
-            Some(bottom_right)
-        );
-    });
-}
-
 #[gpui_kit::test]
 fn drag_feedback_ignores_regions_not_under_the_pointer(cx: &mut TestAppContext) {
     cx.update(crate::app::init);

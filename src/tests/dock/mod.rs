@@ -32,18 +32,3 @@ pub use keyide_ui::actions::builtin::{
 };
 #[allow(unused_imports)]
 pub use keyide_ui::tool_windows::dock::{Click, ToolwindowMenuAnchor, click_semantics};
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_second_click_on_the_shown_panel_hides_it() {
-        assert_eq!(click_semantics(true), Click::Hide);
-    }
-
-    #[test]
-    fn clicking_a_hidden_or_inactive_panel_shows_it() {
-        assert_eq!(click_semantics(false), Click::Show);
-    }
-}

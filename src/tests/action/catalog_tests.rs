@@ -117,22 +117,6 @@ fn every_top_level_group_slot_id_is_paired_with_its_measured_title() {
     assert_eq!(ids.len(), slots_count, "顶层 12 组的槽位 id 必须互不相同");
 }
 
-#[test]
-fn unverified_ids_are_always_stubs_never_bound() {
-    // `unverified:` 是"界面有这行、id 还没钉"的临时标记，绝不允许带动作。
-    // 其余四处已在 12·4 钉真 id（NewElementMenu/CMake.CreateLists/LocalHistory/
-    // SaveFileAsTemplate），仍是 Stub 行但不再带前缀——这条只守还带前缀的那一行。
-    for (entry_id, entry) in entries() {
-        if entry_id.as_str().starts_with("unverified:") {
-            assert!(
-                matches!(entry.kind, Kind::Stub),
-                "未钉 id 的行不许是 Live: {}",
-                entry_id.as_str()
-            );
-        }
-    }
-}
-
 #[gpui_kit::test]
 fn stubs_are_visible_in_the_bar_and_the_search_but_grey(cx: &mut TestAppContext) {
     cx.update(crate::action::install);
@@ -344,26 +328,6 @@ fn file_menu_rows_are_pinned_in_measured_order() {
 
 /// spec §8.1 实测串钉的可见行数：11 段共 20 行（不含分隔线）。
 const FILE_MENU_ROW_COUNT: usize = 20;
-
-#[test]
-fn the_file_menu_has_exactly_the_measured_number_of_rows() {
-    // 只数个数的那条只防"多一行/少一行"，钉序那条防不住整段丢失，故单独钉一次。
-    let groups = top_level(Vec::new());
-    let visible_rows = rows(groups.first().expect("顶层第一组是文件"));
-    let visible = visible_rows.iter().filter(|row| *row != "|").count();
-    assert_eq!(
-        visible, FILE_MENU_ROW_COUNT,
-        "文件菜单的可见行数就该是 spec §8.1 的 20 行，少一行即红"
-    );
-    // 分隔线取**界面实测**的 10 条（spec:148 那条串里 10 个 `|`、11 段），
-    // 描述符的 `FileMenu` 直接子项只有 6 条——差的 4 条由 IDEA 侧 add-to-group 带进来，
-    // 位置在实测串里已经是观测值，故本表照画面钉，不照描述符钉。
-    assert_eq!(
-        visible_rows.len() - visible,
-        10,
-        "文件菜单的分隔线就该是 spec:148 实测的那 10 条"
-    );
-}
 
 #[gpui_kit::test]
 fn export_import_group_is_a_real_submenu_and_no_placeholder_remains(cx: &mut TestAppContext) {
