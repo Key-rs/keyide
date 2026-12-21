@@ -16,13 +16,16 @@ mod forms;
 mod generic;
 mod http_proxy_page;
 mod keymap;
+mod keymap_data;
 mod language_region_page;
 mod menus_toolbars;
 mod notifications_page;
 mod operations_page;
 mod passwords_page;
+mod path_variables_page;
 mod plugin_page;
 mod plugins_page;
+mod presentation_assistant_page;
 mod privacy_page;
 mod quick_lists_page;
 mod required_plugins_page;
@@ -82,6 +85,8 @@ pub struct IdeaSettingsPages {
     quick_lists_ui: quick_lists_page::QuickListsUiState,
     required_plugins_ui: required_plugins_page::RequiredPluginsUiState,
     trusted_locations_ui: trusted_locations_page::TrustedLocationsUiState,
+    path_variables_ui: path_variables_page::PathVariablesUiState,
+    presentation_assistant_ui: presentation_assistant_page::PresentationAssistantUiState,
     notifications_scroll: keyide_ui::kit::ScrollHandle,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -188,17 +193,26 @@ impl IdeaSettingsPages {
         let required_plugins_ui = IdeaSettingsPages::required_plugins_init(settings.as_ref());
         let trusted_locations_ui =
             IdeaSettingsPages::trusted_locations_init(settings.as_ref(), window, cx);
+        let path_variables_ui =
+            IdeaSettingsPages::path_variables_init(settings.as_ref(), window, cx);
+        let presentation_assistant_ui =
+            IdeaSettingsPages::presentation_assistant_init(settings.as_ref(), window, cx);
         let mut subscriptions = vec![
-            keymap::watch_input(&keymap.input, cx),
             date_format_page::watch_input(&date_format_ui.input, cx),
             certificates_page::watch_input(&certificates_ui.add_input, cx),
         ];
+        subscriptions.extend(keymap::watch_inputs(&keymap, cx));
         subscriptions.extend(http_proxy_page::watch_inputs(&http_proxy_ui, cx));
         subscriptions.extend(passwords_page::watch_inputs(&passwords_ui, cx));
         subscriptions.extend(file_colors_page::watch_inputs(&file_colors_ui, cx));
         subscriptions.extend(scopes_page::watch_inputs(&scopes_ui, cx));
         subscriptions.extend(data_editors_page::watch_inputs(&data_editors_ui, cx));
         subscriptions.extend(quick_lists_page::watch_inputs(&quick_lists_ui, cx));
+        subscriptions.extend(path_variables_page::watch_inputs(&path_variables_ui, cx));
+        subscriptions.extend(presentation_assistant_page::watch_inputs(
+            &presentation_assistant_ui,
+            cx,
+        ));
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -223,6 +237,8 @@ impl IdeaSettingsPages {
             quick_lists_ui,
             required_plugins_ui,
             trusted_locations_ui,
+            path_variables_ui,
+            presentation_assistant_ui,
             notifications_scroll: keyide_ui::kit::ScrollHandle::new(),
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -239,19 +255,9 @@ impl IdeaSettingsPages {
         self.plugin_pages.field_input(page_id, key)
     }
 
-    /// 键位页输入框。
-    pub fn keymap_input(&self) -> Entity<InputState> {
-        self.keymap.input.clone()
-    }
-
-    /// 预选键位页动作。
-    pub fn set_keymap_selected(&mut self, id: Option<String>) {
-        self.keymap.selected = id;
-    }
-
     fn inputs(&self) -> Vec<Entity<InputState>> {
         let mut inputs = Vec::new();
-        inputs.push(self.keymap.input.clone());
+        inputs.extend(self.keymap.input_entities());
         inputs.extend(self.plugin_pages.inputs());
         inputs.extend(self.leaf_pages.inputs());
         if let Some(input) = self.appearance_ui.background_input_for_settings() {
@@ -269,6 +275,8 @@ impl IdeaSettingsPages {
         inputs.extend(self.quick_lists_ui.input_entities());
         inputs.extend(self.required_plugins_ui.input_entities());
         inputs.extend(self.trusted_locations_ui.input_entities());
+        inputs.extend(self.path_variables_ui.input_entities());
+        inputs.extend(self.presentation_assistant_ui.input_entities());
         inputs
     }
 
@@ -292,6 +300,9 @@ impl IdeaSettingsPages {
             || self.quick_lists_dirty(cx)
             || self.required_plugins_dirty()
             || self.trusted_locations_dirty()
+            || self.path_variables_dirty(cx)
+            || self.presentation_assistant_dirty(cx)
+            || self.keymap_dirty(cx)
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -313,6 +324,9 @@ impl IdeaSettingsPages {
             "quick-lists" => self.quick_lists_dirty(cx),
             "required-plugins" => self.required_plugins_dirty(),
             "trusted-locations" => self.trusted_locations_dirty(),
+            "path-variables" => self.path_variables_dirty(cx),
+            "presentation-assistant" => self.presentation_assistant_dirty(cx),
+            "keymap" => self.keymap_dirty(cx),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -347,6 +361,12 @@ impl IdeaSettingsPages {
         }
         if let Err(error) = self.quick_lists_validate(cx) {
             return Err(("quick-lists".to_string(), error));
+        }
+        if let Err(error) = self.presentation_assistant_validate(cx) {
+            return Err(("presentation-assistant".to_string(), error));
+        }
+        if let Err(error) = self.keymap_validate(cx) {
+            return Err(("keymap".to_string(), error));
         }
         Ok(())
     }
@@ -386,6 +406,10 @@ impl IdeaSettingsPages {
         let quick_lists_updates = self.quick_lists_updates(cx);
         let required_plugins_updates = self.required_plugins_updates();
         let trusted_locations_updates = self.trusted_locations_updates();
+        let path_variables_updates = self.path_variables_updates(cx);
+        let presentation_assistant_updates = self.presentation_assistant_updates(cx);
+        let keymap_dirty = self.keymap_dirty(cx);
+        let keymap_snapshot = self.keymap_settings_snapshot(cx);
 
         if !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
@@ -406,6 +430,9 @@ impl IdeaSettingsPages {
             || !quick_lists_updates.is_empty()
             || !required_plugins_updates.is_empty()
             || !trusted_locations_updates.is_empty()
+            || !path_variables_updates.is_empty()
+            || !presentation_assistant_updates.is_empty()
+            || keymap_dirty
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -468,6 +495,18 @@ impl IdeaSettingsPages {
                 for (key, scope, value) in &trusted_locations_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
+                for (key, scope, value) in &path_variables_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &presentation_assistant_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                if keymap_dirty {
+                    transaction.set(
+                        &keyide_ui::settings::schema::keymap_settings_key(),
+                        keymap_snapshot.clone(),
+                    )?;
+                }
                 Ok(())
             });
             if let Err(error) = transaction {
@@ -495,6 +534,21 @@ impl IdeaSettingsPages {
                     && key.starts_with("idea.settings.trusted-locations.")
                 {
                     return Err(("trusted-locations".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.path-variables.")
+                {
+                    return Err(("path-variables".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.presentation-assistant.")
+                {
+                    return Err(("presentation-assistant".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key == keyide_ui::settings::schema::KEYMAP_SETTINGS_KEY
+                {
+                    return Err(("keymap".to_string(), error.to_string()));
                 }
                 if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
                     && let Some(page_id) = self.plugin_pages.page_for_key(key)
@@ -553,6 +607,11 @@ impl IdeaSettingsPages {
         self.quick_lists_mark_saved(cx);
         self.required_plugins_mark_saved();
         self.trusted_locations_mark_saved();
+        self.path_variables_mark_saved(cx);
+        self.presentation_assistant_mark_saved(cx);
+        self.keymap_apply_runtime(cx)
+            .map_err(|message| ("keymap".to_string(), message))?;
+        self.keymap_mark_saved(cx);
         if let Some(application) = context
             .application
             .clone()
@@ -649,6 +708,21 @@ impl IdeaSettingsPages {
             cx.notify();
             return;
         }
+        if page_id == "path-variables" {
+            self.path_variables_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "presentation-assistant" {
+            self.presentation_assistant_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "keymap" {
+            self.keymap_discard(window, cx);
+            cx.notify();
+            return;
+        }
         if self.leaf_pages.has_page(page_id) {
             let settings = self
                 .project
@@ -741,6 +815,8 @@ impl IdeaSettingsPages {
             "quick-lists" => Some(self.quick_lists_page(style, cx)),
             "required-plugins" => Some(self.required_plugins_page(style, cx)),
             "trusted-locations" => Some(self.trusted_locations_page(style, cx)),
+            "path-variables" => Some(self.path_variables_page(style, cx)),
+            "presentation-assistant" => Some(self.presentation_assistant_page(style, cx)),
             "keymap" => Some(self.keymap_page(style, cx)),
             "plugins" => Some(self.plugins_page(style, node, cx)),
             "advanced-settings" => Some(self.operations_page(style, node, cx)),
@@ -762,24 +838,6 @@ impl IdeaSettingsPagesController {
     /// 产品设置页实体（供宿主/集成测试观察草稿状态；控制器内部持有）。
     pub fn pages_entity(&self) -> Entity<IdeaSettingsPages> {
         self.pages.clone()
-    }
-
-    pub fn keymap_input(&self, cx: &App) -> Entity<InputState> {
-        self.pages.read(cx).keymap.input.clone()
-    }
-
-    pub fn set_keymap_selected(&self, id: Option<String>, cx: &mut App) {
-        self.pages.update(cx, |pages, _| pages.keymap.selected = id);
-    }
-
-    pub fn select_keymap_action(&self, id: String, cx: &mut App) {
-        self.pages
-            .update(cx, |pages, cx| pages.select_keymap_action(id, cx));
-    }
-
-    pub fn submit_keymap_shortcut(&self, cx: &mut App) {
-        self.pages
-            .update(cx, |pages, cx| pages.submit_keymap_shortcut(cx));
     }
 }
 
@@ -959,6 +1017,8 @@ mod tests {
             ("quick-lists", "quick-lists"),
             ("required-plugins", "required-plugins"),
             ("trusted-locations", "trusted-locations"),
+            ("path-variables", "path-variables"),
+            ("presentation-assistant", "presentation-assistant"),
             ("advanced-settings", "advanced-settings"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));

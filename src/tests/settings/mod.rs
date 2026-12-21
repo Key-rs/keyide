@@ -116,3 +116,12 @@ mod required_plugins_tests;
 
 #[cfg(test)]
 mod trusted_locations_tests;
+
+#[cfg(test)]
+mod path_variables_tests;
+
+#[cfg(test)]
+mod path_variables_extra_tests;
+
+#[cfg(test)]
+mod presentation_assistant_tests;

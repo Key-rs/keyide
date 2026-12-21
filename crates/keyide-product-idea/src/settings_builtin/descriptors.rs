@@ -412,6 +412,7 @@ BuiltinPageDescriptor::factory(
         "messages.IdeBundle",
     )
     .under_group("group.appearance")
+    .weight(3)
 ,
 BuiltinPageDescriptor::factory(
         "required-plugins",
@@ -429,6 +430,7 @@ BuiltinPageDescriptor::factory(
     )
     .provider("com.intellij.externalDependencies.impl.ExternalDependenciesConfigurableProvider")
     .under_group("group.appearance")
+    .weight(2)
 ,
 BuiltinPageDescriptor::factory(
         "trusted-locations",
@@ -445,14 +447,16 @@ BuiltinPageDescriptor::factory(
         "messages.IdeBundle",
     )
     .under_group("group.appearance")
+    .weight(1)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "path-variables",
         "路径变量",
-        "配置可在配置文件和工具中引用的路径变量。",
+        "配置可在配置文件和工具中引用的路径变量与忽略的变量。",
         &["path", "variables", "路径变量", "宏", "变量"],
         PROJ,
         ide("intellij.platform.ide.impl"),
+        "path-variables",
     )
     .source(
         "preferences.pathVariables",
@@ -462,7 +466,7 @@ BuiltinPageDescriptor::generic(
     .under_group("group.appearance")
     .weight(-10)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "presentation-assistant",
         "Presentation Assistant",
         "配置操作名称与快捷键的屏幕提示。",
@@ -472,9 +476,12 @@ BuiltinPageDescriptor::generic(
             "演示",
             "助手",
             "快捷键提示",
+            "keymap",
+            "按键映射",
         ],
         APP,
         ide("intellij.platform.ide.presentationAssistant"),
+        "presentation-assistant",
     )
     .source(
         "com.intellij.platform.ide.impl.presentationAssistant.PresentationAssistantConfigurable",

@@ -143,61 +143,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
     }
     match id {
         // ---------------------------------------------------------- 外观与行为
-        "path-variables" => vec![sec(
-            "路径变量",
-            "定义可在配置中引用的路径变量（每行 `$名称$=路径`）。",
-            vec![
-                t(
-                    "variables",
-                    "路径变量列表",
-                    "每行一个变量定义。",
-                    "$PROJECT_DIR$=.",
-                    "$PROJECT_DIR$=.",
-                    false,
-                ),
-                b(
-                    "resolve_symlinks",
-                    "解析符号链接",
-                    "解析变量时展开链接目标。",
-                    false,
-                ),
-                b(
-                    "ignore_case",
-                    "忽略大小写",
-                    "在 Windows 路径比较时忽略大小写。",
-                    true,
-                ),
-            ],
-        )],
-        "presentation-assistant" => vec![sec(
-            "Presentation Assistant",
-            "在演示或录屏时显示快捷键与动作名。",
-            vec![
-                b(
-                    "enabled",
-                    "显示按键提示",
-                    "屏幕下方显示最近执行的按键与动作。",
-                    false,
-                ),
-                i(
-                    "duration_ms",
-                    "提示持续时间（ms）",
-                    "范围 500–10000。",
-                    3000,
-                    500,
-                    10000,
-                ),
-                i("font_size", "提示字体大小", "范围 10–32。", 14, 10, 32),
-                c(
-                    "position",
-                    "显示位置",
-                    "选择提示出现的位置。",
-                    "底部居中",
-                    &["底部居中", "顶部居中", "右下角", "左下角"],
-                ),
-            ],
-        )],
-
         // ---------------------------------------------------------- 编辑器
         "editor.general.console" => vec![sec(
             "控制台常规",

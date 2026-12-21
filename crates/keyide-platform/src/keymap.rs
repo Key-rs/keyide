@@ -218,6 +218,10 @@ struct KeymapData {
     schemes: BTreeMap<String, KeymapScheme>,
     active_scheme: String,
     overrides: BTreeMap<String, KeymapOverride>,
+    /// 用户方案各自的覆盖（可变方案）；存在条目时优先于 `overrides`。
+    scheme_overrides: BTreeMap<String, BTreeMap<String, KeymapOverride>>,
+    /// 由 `sync_user_schemes` 管理的用户方案 id 集合。
+    user_scheme_ids: BTreeSet<String>,
     revision: u64,
 }
 
@@ -231,6 +235,8 @@ impl Default for KeymapData {
             schemes,
             active_scheme: DEFAULT_KEYMAP_SCHEME_ID.to_string(),
             overrides: BTreeMap::new(),
+            scheme_overrides: BTreeMap::new(),
+            user_scheme_ids: BTreeSet::new(),
             revision: 0,
         }
     }
@@ -358,6 +364,20 @@ impl KeymapService {
         self.inner.borrow().schemes.get(id).cloned()
     }
 
+    /// 当前由 `sync_user_schemes` 管理的可变（用户）方案 id 列表。
+    pub fn user_scheme_ids(&self) -> Vec<String> {
+        self.inner
+            .borrow()
+            .user_scheme_ids
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    pub fn is_user_scheme(&self, id: &str) -> bool {
+        self.inner.borrow().user_scheme_ids.contains(id)
+    }
+
     pub fn revision(&self) -> u64 {
         self.inner.borrow().revision
     }
@@ -411,23 +431,13 @@ impl KeymapService {
                 }
             }
         }
-        // 用户覆盖只作用于当前活动方案（用户键位复制当前方案）。
-        if scheme_id == data.active_scheme {
-            for (action, user) in &data.overrides {
-                if let Some(existing) = merged.iter_mut().find(|item| &item.action == action) {
-                    match user {
-                        KeymapOverride::Bind(keystrokes) => {
-                            existing.keystrokes = keystrokes.clone();
-                        }
-                        KeymapOverride::Unbind => {
-                            existing.action.clear();
-                        }
-                    }
-                } else if let KeymapOverride::Bind(keystrokes) = user {
-                    merged.push(KeymapBinding::new(action.clone(), keystrokes.clone()));
-                }
-            }
-            merged.retain(|binding| !binding.action.is_empty());
+        // 用户方案使用自己的覆盖；当前活动方案（内置时）沿用顶层用户覆盖。
+        let overrides = data
+            .scheme_overrides
+            .get(scheme_id)
+            .or_else(|| (scheme_id == data.active_scheme).then_some(&data.overrides));
+        if let Some(overrides) = overrides {
+            apply_overrides(&mut merged, overrides);
         }
         merged
     }
@@ -439,7 +449,15 @@ impl KeymapService {
     }
 
     pub fn overrides_snapshot(&self) -> BTreeMap<String, KeymapOverride> {
-        self.inner.borrow().overrides.clone()
+        let data = self.inner.borrow();
+        if data.user_scheme_ids.contains(&data.active_scheme) {
+            data.scheme_overrides
+                .get(&data.active_scheme)
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            data.overrides.clone()
+        }
     }
 
     /// 恢复持久化的用户覆盖（启动装载）。
@@ -466,6 +484,96 @@ impl KeymapService {
         Ok(())
     }
 
+    /// 同步用户（可变）键位方案及其各自覆盖；替换上一次由本方法注册的全部用户方案。
+    ///
+    /// 校验：方案 id 非空且不与内置/插件方案冲突、方案 id 唯一、父方案存在且父链无环、
+    /// 覆盖动作 id 非空且键串可归一化。成功返回前递增修订号。
+    pub fn sync_user_schemes(
+        &self,
+        schemes: Vec<KeymapScheme>,
+        scheme_overrides: BTreeMap<String, BTreeMap<String, KeymapOverride>>,
+    ) -> Result<(), KeymapError> {
+        let mut data = self.inner.borrow_mut();
+        let existing_ids: BTreeSet<String> = data
+            .schemes
+            .keys()
+            .filter(|id| !data.user_scheme_ids.contains(*id))
+            .cloned()
+            .collect();
+        let mut new_ids: BTreeSet<String> = BTreeSet::new();
+        for scheme in &schemes {
+            if scheme.id.trim().is_empty() {
+                return Err(KeymapError::SchemeNotFound(String::new()));
+            }
+            if existing_ids.contains(&scheme.id) || !new_ids.insert(scheme.id.clone()) {
+                return Err(KeymapError::DuplicateScheme(scheme.id.clone()));
+            }
+        }
+        let parent_map: BTreeMap<&str, Option<&str>> = schemes
+            .iter()
+            .map(|scheme| (scheme.id.as_str(), scheme.parent.as_deref()))
+            .collect();
+        for scheme in &schemes {
+            if let Some(parent) = &scheme.parent {
+                if parent == &scheme.id {
+                    return Err(KeymapError::ParentCycle(parent.clone()));
+                }
+                if !existing_ids.contains(parent) && !new_ids.contains(parent) {
+                    return Err(KeymapError::UnknownParent(parent.clone()));
+                }
+            }
+            let mut seen = BTreeSet::new();
+            let mut current = Some(scheme.id.as_str());
+            while let Some(id) = current {
+                if !seen.insert(id) {
+                    return Err(KeymapError::ParentCycle(id.to_string()));
+                }
+                match parent_map.get(id) {
+                    Some(Some(parent)) if new_ids.contains(*parent) => current = Some(*parent),
+                    _ => break,
+                }
+            }
+        }
+        let mut normalized: BTreeMap<String, BTreeMap<String, KeymapOverride>> = BTreeMap::new();
+        for (scheme_id, overrides) in scheme_overrides {
+            if !new_ids.contains(&scheme_id) {
+                continue;
+            }
+            let mut map = BTreeMap::new();
+            for (action, value) in overrides {
+                if action.trim().is_empty() {
+                    return Err(KeymapError::EmptyAction);
+                }
+                let value = match value {
+                    KeymapOverride::Bind(keystrokes) => {
+                        KeymapOverride::Bind(normalize_keystrokes(&keystrokes)?)
+                    }
+                    KeymapOverride::Unbind => KeymapOverride::Unbind,
+                };
+                map.insert(action, value);
+            }
+            normalized.insert(scheme_id, map);
+        }
+        for id in &new_ids {
+            normalized.entry(id.clone()).or_default();
+        }
+        let old_ids: Vec<String> = data.user_scheme_ids.iter().cloned().collect();
+        for id in &old_ids {
+            data.schemes.remove(id);
+            data.scheme_overrides.remove(id);
+        }
+        for scheme in schemes {
+            data.schemes.insert(scheme.id.clone(), scheme);
+        }
+        data.user_scheme_ids = new_ids;
+        data.scheme_overrides = normalized;
+        if !data.schemes.contains_key(&data.active_scheme) {
+            data.active_scheme = DEFAULT_KEYMAP_SCHEME_ID.to_string();
+        }
+        data.revision += 1;
+        Ok(())
+    }
+
     /// 写入/清除单动作用户覆盖；返回写入后受影响键串的冲突清单。
     pub fn set_override(
         &self,
@@ -483,12 +591,25 @@ impl KeymapService {
         };
         {
             let mut data = self.inner.borrow_mut();
-            match normalized {
-                Some(value) => {
-                    data.overrides.insert(action.to_string(), value);
+            let active = data.active_scheme.clone();
+            if data.user_scheme_ids.contains(&active) {
+                let map = data.scheme_overrides.entry(active).or_default();
+                match normalized {
+                    Some(value) => {
+                        map.insert(action.to_string(), value);
+                    }
+                    None => {
+                        map.remove(action);
+                    }
                 }
-                None => {
-                    data.overrides.remove(action);
+            } else {
+                match normalized {
+                    Some(value) => {
+                        data.overrides.insert(action.to_string(), value);
+                    }
+                    None => {
+                        data.overrides.remove(action);
+                    }
                 }
             }
             data.revision += 1;
@@ -536,6 +657,27 @@ impl KeymapService {
             .collect();
         Ok(group_conflicts(&bindings))
     }
+}
+
+fn apply_overrides(
+    bindings: &mut Vec<KeymapBinding>,
+    overrides: &BTreeMap<String, KeymapOverride>,
+) {
+    for (action, user) in overrides {
+        if let Some(existing) = bindings.iter_mut().find(|item| &item.action == action) {
+            match user {
+                KeymapOverride::Bind(keystrokes) => {
+                    existing.keystrokes = keystrokes.clone();
+                }
+                KeymapOverride::Unbind => {
+                    existing.action.clear();
+                }
+            }
+        } else if let KeymapOverride::Bind(keystrokes) = user {
+            bindings.push(KeymapBinding::new(action.clone(), keystrokes.clone()));
+        }
+    }
+    bindings.retain(|binding| !binding.action.is_empty());
 }
 
 fn group_conflicts(bindings: &[KeymapBinding]) -> Vec<KeymapConflict> {
@@ -779,5 +921,86 @@ mod tests {
         restored.set_overrides(snapshot).unwrap();
         assert_eq!(restored.binding_for("A").unwrap().keystrokes, "alt-a");
         assert!(restored.binding_for("B").is_none());
+    }
+    #[test]
+    fn user_schemes_keep_their_own_overrides_and_validate_names() {
+        let service = KeymapService::new();
+        service.set_base_scheme(
+            KeymapScheme::new(DEFAULT_KEYMAP_SCHEME_ID, "默认")
+                .with_bindings([KeymapBinding::new("SaveAll", "ctrl-s")]),
+        );
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            "custom".to_string(),
+            BTreeMap::from([
+                ("SaveAll".to_string(), KeymapOverride::Bind("alt-s".into())),
+                (
+                    "Extra".to_string(),
+                    KeymapOverride::Bind("ctrl-alt-e".into()),
+                ),
+            ]),
+        );
+        service
+            .sync_user_schemes(
+                vec![
+                    KeymapScheme::new("custom", "自定义").with_parent(DEFAULT_KEYMAP_SCHEME_ID),
+                    KeymapScheme::new("child", "子方案").with_parent("custom"),
+                ],
+                overrides,
+            )
+            .unwrap();
+        assert_eq!(
+            service
+                .effective_bindings_for("custom")
+                .into_iter()
+                .find(|b| b.action == "SaveAll")
+                .unwrap()
+                .keystrokes,
+            "alt-s"
+        );
+        assert_eq!(
+            service
+                .effective_bindings_for("child")
+                .into_iter()
+                .find(|b| b.action == "SaveAll")
+                .unwrap()
+                .keystrokes,
+            "ctrl-s"
+        );
+        assert_eq!(service.binding_for("SaveAll").unwrap().keystrokes, "ctrl-s");
+        assert!(matches!(
+            service.sync_user_schemes(
+                vec![KeymapScheme::new(DEFAULT_KEYMAP_SCHEME_ID, "重复")],
+                BTreeMap::new(),
+            ),
+            Err(KeymapError::DuplicateScheme(_))
+        ));
+        assert!(matches!(
+            service.sync_user_schemes(
+                vec![
+                    KeymapScheme::new("u1", "U1"),
+                    KeymapScheme::new("u1", "U1 again"),
+                ],
+                BTreeMap::new(),
+            ),
+            Err(KeymapError::DuplicateScheme(_))
+        ));
+        assert!(matches!(
+            service.sync_user_schemes(
+                vec![KeymapScheme::new("u2", "U2").with_parent("missing")],
+                BTreeMap::new(),
+            ),
+            Err(KeymapError::UnknownParent(_))
+        ));
+        service.set_active_scheme("custom").unwrap();
+        service
+            .sync_user_schemes(
+                vec![KeymapScheme::new("next", "下一个").with_parent(DEFAULT_KEYMAP_SCHEME_ID)],
+                BTreeMap::new(),
+            )
+            .unwrap();
+        assert!(service.scheme("custom").is_none());
+        assert!(service.scheme("next").is_some());
+        assert_eq!(service.active_scheme_id(), DEFAULT_KEYMAP_SCHEME_ID);
     }
 }

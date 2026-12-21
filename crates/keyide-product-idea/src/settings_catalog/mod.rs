@@ -275,9 +275,9 @@ mod tests {
                 "scopes",
                 "notifications",
                 "data-editors",
-                "trusted-locations",
-                "required-plugins",
                 "quick-lists",
+                "required-plugins",
+                "trusted-locations",
                 "path-variables",
                 "presentation-assistant",
             ]

@@ -983,62 +983,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "path-variables" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "variables",
-                    label: "路径变量列表",
-                    help: "每行一个变量定义。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "$PROJECT_DIR$=.",
-                        placeholder: "$PROJECT_DIR$=.",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "resolve_symlinks",
-                    label: "解析符号链接",
-                    help: "解析变量时展开链接目标。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "ignore_case",
-                    label: "忽略大小写",
-                    help: "在 Windows 路径比较时忽略大小写。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "presentation-assistant" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "presentation_assistant_configurable_toggle",
-                    label: "在弹出窗口中显示操作名称和快捷方式",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "presentation_assistant_configurable_keymap_additional",
-                    label: "其他:",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "presentation_assistant_configurable_keymap_main",
-                    label: "主:",
-                    help: "",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "",
-                        required: false,
-                    },
-                },
-            ],
-        }]),
         "tools.actions-on-save" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

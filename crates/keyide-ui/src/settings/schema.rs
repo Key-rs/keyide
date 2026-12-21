@@ -3,7 +3,7 @@
 //! 读写统一走 `SettingsService`（带 `$version` 信封、校验与变更事件）；旧的裸 JSON
 //! 文件由 v2 服务按 v0 兼容读取，无需手工迁移文件。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use keyide_platform::debugger::{BreakpointService as DebugBreakpoints, DebugAdapterConfig};
@@ -130,7 +130,20 @@ pub struct AppearanceSettings {
     pub language: Option<String>,
 }
 
-/// 用户键位设置（应用级）：当前方案 + `动作 id -> 改绑键串 / null 表示解绑`。
+/// 用户（可变）键位方案：名称唯一、继承父方案，并保存该方案自己的动作覆盖。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(crate = "keyide_platform::serde", default)]
+pub struct UserKeymapScheme {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+    /// `动作 id -> 改绑键串 / null 表示解绑`（仅本方案自己的差异）。
+    #[serde(default)]
+    pub overrides: BTreeMap<String, Option<String>>,
+}
+
+/// 用户键位设置（应用级）：当前方案 + 当前方案覆盖（旧字段）+ 用户可变方案列表。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(crate = "keyide_platform::serde", default)]
 pub struct KeymapSettings {
@@ -138,6 +151,8 @@ pub struct KeymapSettings {
     pub scheme: Option<String>,
     #[serde(default)]
     pub overrides: BTreeMap<String, Option<String>>,
+    #[serde(default)]
+    pub user_schemes: Vec<UserKeymapScheme>,
 }
 
 /// 工程会话的打开标签快照：按标签顺序保存路径，`active` 记录活动标签。
@@ -291,17 +306,38 @@ pub fn keymap_settings_key() -> SettingKey<KeymapSettings> {
         {
             return Err("键位方案 id 不能为空".to_owned());
         }
-        for (action, shortcut) in &settings.overrides {
-            if action.trim().is_empty() {
-                return Err("键位覆盖的动作 id 不能为空".to_owned());
+        validate_keymap_overrides(&settings.overrides)?;
+        let mut names = BTreeSet::new();
+        for scheme in &settings.user_schemes {
+            let name = scheme.name.trim();
+            if name.is_empty() {
+                return Err("所有按键映射都应具有非空名称".to_owned());
             }
-            if let Some(shortcut) = shortcut {
-                keyide_platform::keymap::normalize_keystrokes(shortcut)
-                    .map_err(|error| format!("动作 {action} 的快捷键无效: {error}"))?;
+            if !names.insert(name.to_owned()) {
+                return Err("所有按键映射都应使用唯一名称".to_owned());
             }
+            if let Some(parent) = &scheme.parent
+                && parent.trim().is_empty()
+            {
+                return Err("用户键位方案的父方案 id 不能为空".to_owned());
+            }
+            validate_keymap_overrides(&scheme.overrides)?;
         }
         Ok(())
     })
+}
+
+fn validate_keymap_overrides(overrides: &BTreeMap<String, Option<String>>) -> Result<(), String> {
+    for (action, shortcut) in overrides {
+        if action.trim().is_empty() {
+            return Err("键位覆盖的动作 id 不能为空".to_owned());
+        }
+        if let Some(shortcut) = shortcut {
+            keyide_platform::keymap::normalize_keystrokes(shortcut)
+                .map_err(|error| format!("动作 {action} 的快捷键无效: {error}"))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn appearance_settings_key() -> SettingKey<AppearanceSettings> {

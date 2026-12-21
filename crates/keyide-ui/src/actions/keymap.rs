@@ -165,27 +165,54 @@ pub fn install_application_keymap(application: &Application) -> Vec<String> {
             failures.push(format!("插件 {} 键位贡献无效: {error}", entry.plugin.0));
         }
     }
+    failures.extend(apply_saved_keymap_settings(application));
+    failures
+}
+
+fn settings_overrides(
+    overrides: &BTreeMap<String, Option<String>>,
+) -> BTreeMap<String, KeymapOverride> {
+    overrides
+        .iter()
+        .map(|(action, shortcut)| {
+            (
+                action.clone(),
+                match shortcut {
+                    Some(keystrokes) => KeymapOverride::Bind(keystrokes.clone()),
+                    None => KeymapOverride::Unbind,
+                },
+            )
+        })
+        .collect()
+}
+
+/// 把持久化的键位设置同步到 `KeymapService`：用户可变方案（含各自覆盖）、顶层用户覆盖与活动方案。
+/// 供启动装载与设置页 Apply 复用；返回可读的失败清单。
+pub fn apply_saved_keymap_settings(application: &Application) -> Vec<String> {
+    let service = application.keymap();
+    let mut failures = Vec::new();
     match crate::settings::schema::load_keymap_settings(application) {
         Ok(state) => {
-            let overrides: BTreeMap<String, KeymapOverride> = state
-                .overrides
-                .into_iter()
-                .map(|(action, shortcut)| {
-                    (
-                        action,
-                        match shortcut {
-                            Some(keystrokes) => KeymapOverride::Bind(keystrokes),
-                            None => KeymapOverride::Unbind,
-                        },
-                    )
-                })
-                .collect();
-            if let Err(error) = service.set_overrides(overrides) {
+            let mut schemes = Vec::with_capacity(state.user_schemes.len());
+            let mut scheme_overrides = BTreeMap::new();
+            for scheme in &state.user_schemes {
+                let mut entry = KeymapScheme::new(scheme.name.clone(), scheme.name.clone());
+                if let Some(parent) = &scheme.parent {
+                    entry = entry.with_parent(parent.clone());
+                }
+                schemes.push(entry);
+                scheme_overrides.insert(scheme.name.clone(), settings_overrides(&scheme.overrides));
+            }
+            if let Err(error) = service.sync_user_schemes(schemes, scheme_overrides) {
+                failures.push(format!("持久化用户键位方案无效: {error}"));
+            }
+            if let Err(error) = service.set_overrides(settings_overrides(&state.overrides)) {
                 failures.push(format!("持久化键位覆盖无效: {error}"));
             }
-            if let Some(scheme) = state.scheme
-                && let Err(error) = service.set_active_scheme(scheme)
-            {
+            let active = state
+                .scheme
+                .unwrap_or_else(|| DEFAULT_KEYMAP_SCHEME_ID.to_string());
+            if let Err(error) = service.set_active_scheme(active) {
                 failures.push(format!("持久化键位方案不可用: {error}"));
             }
         }
