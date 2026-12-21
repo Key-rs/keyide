@@ -26,6 +26,43 @@ const GEAR_SVG: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fil
 /// 9×9 页面作用域图标（窗口外框 + 顶栏）。
 const SCOPE_SVG: &[u8] = br##"<svg width="9" height="9" viewBox="0 0 9 9" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M1 3V6C1 6.55228 1.44772 7 2 7H7C7.55228 7 8 6.55228 8 6V3H1ZM8 2H1C1 1.44772 1.44772 1 2 1H7C7.55228 1 8 1.44772 8 2ZM0 6V2C0 0.895431 0.895431 0 2 0H7C8.10457 0 9 0.895431 9 2V6C9 7.10457 8.10457 8 7 8H2C0.89543 8 0 7.10457 0 6Z" fill="#000000"/></svg>"##;
 
+/// 8×8 外链箭头（IDEA 设置实拍：右上箭头 + 顶/右箭头边，浅灰 `#C3C5CB` 7×7 墨迹）。
+const EXTERNAL_LINK_SVG: &[u8] = br##"<svg width="8" height="8" viewBox="0 0 8 8" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1.5 6.5L6.5 1.5M2 1.5H6.5V6" stroke="#000000" stroke-width="1.1" stroke-linecap="square"/></svg>"##;
+
+/// 9×5 实心三角（数值 spinner 上下箭头；IDEA 设置实拍上/下各 9×5、间距 3px）。
+const SPINNER_UP_SVG: &[u8] = br##"<svg width="9" height="5" viewBox="0 0 9 5" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M0 5L4.5 0L9 5Z" fill="#000000"/></svg>"##;
+const SPINNER_DOWN_SVG: &[u8] = br##"<svg width="9" height="5" viewBox="0 0 9 5" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M0 0L4.5 5L9 0Z" fill="#000000"/></svg>"##;
+
+/// 14×14 双向展开箭头（例外主机等右端展开按钮；IDEA 设置实拍两枚对角箭头，墨迹 14×14）。
+const EXPAND_ARROWS_SVG: &[u8] = br##"<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7.5 6.5L13 1M8.5 1H13V5.5M6.5 7.5L1 13M5.5 13H1V8.5" stroke="#000000" stroke-width="1.3" stroke-linecap="square"/></svg>"##;
+
+/// 双向展开箭头图标（14×14，按传入颜色染色）。
+pub fn expand_arrows(color: Hsla) -> AnyElement {
+    Icon::default()
+        .data(EXPAND_ARROWS_SVG)
+        .size(px(14.))
+        .text_color(color)
+        .into_any_element()
+}
+
+/// 设置页外链箭头图标（8×8，按传入颜色染色）。
+pub fn external_link_arrow(color: Hsla) -> AnyElement {
+    Icon::default()
+        .data(EXTERNAL_LINK_SVG)
+        .size(px(8.))
+        .text_color(color)
+        .into_any_element()
+}
+
+/// 数值 spinner 实心三角（9×5，`up=false` 为向下）。
+pub fn spinner_triangle(up: bool, color: Hsla) -> AnyElement {
+    Icon::default()
+        .data(if up { SPINNER_UP_SVG } else { SPINNER_DOWN_SVG })
+        .size(px(9.))
+        .text_color(color)
+        .into_any_element()
+}
+
 /// 9×9 作用域图标（按 `scope_icon` 令牌染色）。
 pub fn scope_icon(s: &Settings) -> AnyElement {
     Icon::default()
@@ -121,9 +158,13 @@ pub fn checkbox_box_state(
         .justify_center()
         .when(active, |this| this.bg(fill))
         .when(!active, |this| {
-            this.bg(s.control_bg)
-                .border_1()
-                .border_color(s.control_border)
+            this.bg(if enabled {
+                s.control_bg
+            } else {
+                s.control_disabled_bg
+            })
+            .border_1()
+            .border_color(s.control_border)
         })
         .when(enabled, |this| this.cursor_pointer().on_click(on_toggle))
         .when(active, |this| {
@@ -168,6 +209,55 @@ pub fn checkbox_row(
                 .whitespace_nowrap()
                 .child(text),
         )
+        .into_any_element()
+}
+
+/// 16×16 单选圆钮槽位（IDEA 设置实拍：视觉圆 18×18 居中溢出槽位 1px；已选 #3574F0 底 +
+/// 6px 白点；未选 #2B2D30 底 + #5A5D63 边；禁用态 #393B40 底 / #4C4F56 边 / #6F737A 点）。
+pub fn radio_button(
+    id: impl Into<SharedString>,
+    selected: bool,
+    enabled: bool,
+    s: &Settings,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let fill = if !enabled {
+        s.control_disabled_bg
+    } else if selected {
+        s.checkbox_checked
+    } else {
+        s.control_bg
+    };
+    let dot = if enabled { Hsla::white() } else { s.scope_icon };
+    let circle = div()
+        .size(px(18.))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(fill)
+        .when(!selected, |this| {
+            this.border_1().border_color(if enabled {
+                s.control_border
+            } else {
+                s.text_disabled
+            })
+        })
+        .when(selected, |this| {
+            this.child(div().size(px(6.)).rounded_full().bg(dot))
+        });
+    div()
+        .id(id.into())
+        .aria_label(if selected { "已选择" } else { "未选择" })
+        .test_support()
+        .size(px(16.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(enabled, |this| this.cursor_pointer().on_click(on_click))
+        .child(circle)
         .into_any_element()
 }
 

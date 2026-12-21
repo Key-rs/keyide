@@ -317,6 +317,7 @@ impl GenericPagesDraft {
                     && node.id != "system-settings.privacy"
                     && node.id != "system-settings.date-format"
                     && node.id != "system-settings.certificates"
+                    && node.id != "system-settings.http-proxy"
                     && node.id != "system-settings.language-region"
                 {
                     out.push((

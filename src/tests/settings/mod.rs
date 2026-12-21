@@ -82,6 +82,9 @@ mod language_region_tests;
 mod certificates_tests;
 
 #[cfg(test)]
+mod http_proxy_tests;
+
+#[cfg(test)]
 mod ep_bridge_tests {
     use super::*;
 

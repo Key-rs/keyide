@@ -878,22 +878,6 @@ fn fixture_page_system_settings_elevation_defaults_match_spec(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn fixture_page_system_settings_http_proxy_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("mode", "无代理"),
-        ("host", "localhost"),
-        ("port", "8080"),
-        ("auth", "false"),
-    ];
-    run_fixture_page_case(
-        cx,
-        "system-settings.http-proxy",
-        expected,
-        Some(("auth", false)),
-    );
-}
-
-#[gpui_kit::test]
 fn fixture_page_system_settings_passwords_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("storage", "系统密钥链"),

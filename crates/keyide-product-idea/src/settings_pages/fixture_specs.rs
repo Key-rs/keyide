@@ -1754,47 +1754,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "system-settings.http-proxy" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "mode",
-                    label: "代理模式",
-                    help: "选择代理方式。",
-                    kind: super::spec::OptionKind::Choice {
-                        default: "无代理",
-                        choices: &["无代理", "自动检测", "手动"],
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "host",
-                    label: "主机",
-                    help: "代理服务器地址。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "localhost",
-                        placeholder: "proxy.example.com",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "port",
-                    label: "端口",
-                    help: "范围 1–65535。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 8080,
-                        min: 1,
-                        max: 65535,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "auth",
-                    label: "需要身份验证",
-                    help: "使用凭据管理器中的代理用户名和密码。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "system-settings.passwords" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

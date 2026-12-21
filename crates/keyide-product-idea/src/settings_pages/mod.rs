@@ -11,6 +11,7 @@ mod drafts;
 mod fixture_specs;
 mod forms;
 mod generic;
+mod http_proxy_page;
 mod keymap;
 mod language_region_page;
 mod language_servers;
@@ -75,6 +76,7 @@ pub struct IdeaSettingsPages {
     privacy_ui: privacy_page::PrivacyUiState,
     date_format_ui: date_format_page::DateFormatUiState,
     certificates_ui: certificates_page::CertificatesUiState,
+    http_proxy_ui: http_proxy_page::HttpProxyUiState,
     language_region_ui: language_region_page::LanguageRegionUiState,
     menus_ui: menus_toolbars::MenusToolbarsUiState,
     menus_scroll: keyide_ui::kit::ScrollHandle,
@@ -138,6 +140,12 @@ impl IdeaSettingsPages {
             init.application.as_ref(),
             settings.as_ref(),
         );
+        let http_proxy_ui = IdeaSettingsPages::http_proxy_init(
+            window,
+            cx,
+            init.application.as_ref(),
+            settings.as_ref(),
+        );
         let language_region_ui = IdeaSettingsPages::language_region_init(
             init.application.as_ref(),
             settings.as_ref(),
@@ -150,11 +158,12 @@ impl IdeaSettingsPages {
             init.application.as_ref(),
             settings.as_ref(),
         );
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             keymap::watch_input(&keymap.input, cx),
             date_format_page::watch_input(&date_format_ui.input, cx),
             certificates_page::watch_input(&certificates_ui.add_input, cx),
         ];
+        subscriptions.extend(http_proxy_page::watch_inputs(&http_proxy_ui, cx));
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -173,6 +182,7 @@ impl IdeaSettingsPages {
             privacy_ui,
             date_format_ui,
             certificates_ui,
+            http_proxy_ui,
             language_region_ui,
             menus_ui,
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
@@ -283,6 +293,7 @@ impl IdeaSettingsPages {
         inputs.push(self.menus_ui.edit_input.clone());
         inputs.push(self.date_format_ui.input.clone());
         inputs.push(self.certificates_ui.add_input.clone());
+        inputs.extend(self.http_proxy_ui.input_entities());
         inputs
     }
 
@@ -299,6 +310,7 @@ impl IdeaSettingsPages {
             || self.privacy_ui.is_dirty()
             || self.date_format_is_dirty(cx)
             || self.certificates_ui.is_dirty()
+            || self.http_proxy_ui.is_dirty(cx)
             || self.language_region_ui.is_dirty()
             || self.menus_ui.is_dirty()
     }
@@ -315,6 +327,7 @@ impl IdeaSettingsPages {
             "system-settings.privacy" => self.privacy_ui.is_dirty(),
             "system-settings.date-format" => self.date_format_is_dirty(cx),
             "system-settings.certificates" => self.certificates_ui.is_dirty(),
+            "system-settings.http-proxy" => self.http_proxy_ui.is_dirty(cx),
             "system-settings.language-region" => self.language_region_ui.is_dirty(),
             "menus-toolbars" => self.menus_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
@@ -339,6 +352,9 @@ impl IdeaSettingsPages {
         }
         if let Err(error) = self.validate_date_format(cx) {
             return Err(("system-settings.date-format".to_string(), error));
+        }
+        if let Err(error) = self.validate_http_proxy(cx) {
+            return Err(("system-settings.http-proxy".to_string(), error));
         }
         Ok(())
     }
@@ -367,6 +383,7 @@ impl IdeaSettingsPages {
         let privacy_updates = self.privacy_ui.build_updates();
         let date_format_updates = self.date_format_updates(cx);
         let certificates_updates = self.certificates_updates();
+        let http_proxy_updates = self.http_proxy_updates(cx);
         let language_region_updates = self.language_region_updates();
         let menus_updates = self.menus_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
@@ -432,6 +449,7 @@ impl IdeaSettingsPages {
             || !privacy_updates.is_empty()
             || !date_format_updates.is_empty()
             || !certificates_updates.is_empty()
+            || !http_proxy_updates.is_empty()
             || !language_region_updates.is_empty()
             || !menus_updates.is_empty()
         {
@@ -484,6 +502,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &certificates_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &http_proxy_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &language_region_updates {
@@ -580,6 +601,15 @@ impl IdeaSettingsPages {
             .application
             .clone()
             .or_else(|| self.application.clone())
+            && let Err(error) = self.http_proxy_apply_credentials(&application, cx)
+        {
+            return Err(("system-settings.http-proxy".to_string(), error));
+        }
+        self.http_proxy_mark_saved(cx);
+        if let Some(application) = context
+            .application
+            .clone()
+            .or_else(|| self.application.clone())
         {
             let _ = self
                 .language_region_apply_language(&application, cx)
@@ -620,6 +650,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "system-settings.certificates" {
             self.certificates_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "system-settings.http-proxy" {
+            self.http_proxy_discard(window, cx);
             cx.notify();
             return;
         }
@@ -786,6 +821,9 @@ impl IdeaSettingsPages {
             }
             NodeKind::Placeholder if page_id == "system-settings.certificates" => {
                 Some(self.certificates_page(style, cx))
+            }
+            NodeKind::Placeholder if page_id == "system-settings.http-proxy" => {
+                Some(self.http_proxy_page(style, cx))
             }
             NodeKind::Placeholder if page_id == "system-settings.language-region" => {
                 Some(self.language_region_page(style, cx))
