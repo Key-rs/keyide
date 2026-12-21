@@ -887,6 +887,168 @@ pub fn master_details(
         .into_any_element()
 }
 
+/// 主操作按钮：28px 高、圆角 4、`s.accent` 填充 + `s.accent_foreground` 文字；禁用态
+/// `control_disabled_bg`/`text_disabled`。供对话框默认/确认动作复用。
+#[allow(clippy::too_many_arguments)]
+pub fn primary_button_at(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    x: f32,
+    y: f32,
+    width: f32,
+    enabled: bool,
+    s: &Settings,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let id: SharedString = id.into();
+    let label: SharedString = label.into();
+    div()
+        .id(id)
+        .aria_label(label.clone())
+        .test_support()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(width))
+        .h(px(CONTROL_HEIGHT))
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(if enabled {
+            s.accent
+        } else {
+            s.control_disabled_bg
+        })
+        .text_size(px(TEXT_SIZE))
+        .line_height(px(TEXT_LINE_HEIGHT))
+        .text_color(if enabled {
+            s.accent_foreground
+        } else {
+            s.text_disabled
+        })
+        .whitespace_nowrap()
+        .when(enabled, |this| {
+            this.cursor_pointer()
+                .hover(|style| style.bg(s.accent_hover))
+                .on_click(on_click)
+        })
+        .child(label)
+        .into_any_element()
+}
+
+/// 对话框按钮声明：`id` 为最终元素 id，`primary=true` 使用强调填充样式，否则描边样式。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DialogButtonSpec {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub primary: bool,
+}
+
+impl DialogButtonSpec {
+    pub fn new(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        enabled: bool,
+        primary: bool,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            enabled,
+            primary,
+        }
+    }
+}
+
+/// 标准对话框底部动作条：右下角 `取消(76px) + 确定(125px)`（间距 8、右/下边距 16），
+/// 可带左侧错误消息行。返回的 children 直接传给 [`dialog_shell`]（面板相对坐标）。
+#[allow(clippy::too_many_arguments)]
+pub fn dialog_footer(
+    panel_width: f32,
+    panel_height: f32,
+    error: Option<&str>,
+    ok: DialogButtonSpec,
+    cancel: DialogButtonSpec,
+    s: &Settings,
+    on_ok: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_cancel: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Vec<AnyElement> {
+    let mut children = Vec::new();
+    if let Some(text) = error {
+        children.push(
+            div()
+                .id(SharedString::from(format!("{}-error", ok.id)))
+                .test_support()
+                .aria_label(text.to_string())
+                .absolute()
+                .left(px(16.))
+                .top(px((panel_height - 66.).max(0.)))
+                .w(px((panel_width - 32.).max(0.)))
+                .h(px(SMALL_LINE_HEIGHT))
+                .text_size(px(SMALL_TEXT_SIZE))
+                .line_height(px(SMALL_LINE_HEIGHT))
+                .text_color(s.error)
+                .whitespace_nowrap()
+                .child(text.to_string())
+                .into_any_element(),
+        );
+    }
+    let y = panel_height - 16. - CONTROL_HEIGHT;
+    let cancel_x = panel_width - 16. - 76.;
+    let ok_x = cancel_x - 8. - 125.;
+    let cancel_el = if cancel.primary {
+        primary_button_at(
+            cancel.id.clone(),
+            cancel.label.clone(),
+            cancel_x,
+            y,
+            76.,
+            cancel.enabled,
+            s,
+            on_cancel,
+        )
+    } else {
+        outline_button_at(
+            cancel.id.clone(),
+            cancel.label.clone(),
+            cancel_x,
+            y,
+            76.,
+            cancel.enabled,
+            s,
+            on_cancel,
+        )
+    };
+    let ok_el = if ok.primary {
+        primary_button_at(
+            ok.id.clone(),
+            ok.label.clone(),
+            ok_x,
+            y,
+            125.,
+            ok.enabled,
+            s,
+            on_ok,
+        )
+    } else {
+        outline_button_at(
+            ok.id.clone(),
+            ok.label.clone(),
+            ok_x,
+            y,
+            125.,
+            ok.enabled,
+            s,
+            on_ok,
+        )
+    };
+    children.push(ok_el);
+    children.push(cancel_el);
+    children
+}
+
 /// 模态对话框外壳：全页透明遮罩 + 绝对面板，面板内可带 (16,12) 标题；children 按面板
 /// 相对坐标绝对定位。
 #[allow(clippy::too_many_arguments)]

@@ -307,6 +307,16 @@ pub(super) struct ColumnSpec {
 pub(super) type CustomRenderer =
     Rc<dyn Fn(&FormView, &Settings, &mut Context<IdeaSettingsPages>) -> AnyElement>;
 
+/// 可选择列表行：`key` 为稳定选择键，`label`/`trailing` 为左/右文本列。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ListRowItem {
+    pub key: String,
+    pub label: String,
+    pub trailing: Option<String>,
+}
+
+pub(super) type ListRowsResolver = Rc<dyn Fn(&FormView) -> Vec<ListRowItem>>;
+
 pub(super) type DynamicVisible = Rc<dyn Fn() -> bool>;
 pub(super) type DynamicHeight = Rc<dyn Fn() -> f32>;
 
@@ -362,6 +372,14 @@ pub(super) enum RowKind {
         visibility_field: &'static str,
         columns: Vec<ColumnSpec>,
         pitch: f32,
+    },
+    SelectionList {
+        id: &'static str,
+        width: f32,
+        height: f32,
+        row_height: f32,
+        empty_text: Option<&'static str>,
+        rows: ListRowsResolver,
     },
     Custom {
         id: &'static str,
@@ -542,6 +560,31 @@ impl FormRow {
             *current = pitch;
         }
         self
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn selection_list(
+        id: &'static str,
+        width: f32,
+        height: f32,
+        row_height: f32,
+        empty_text: Option<&'static str>,
+        rows: ListRowsResolver,
+        x: f32,
+        y: f32,
+    ) -> Self {
+        Self::new(
+            RowKind::SelectionList {
+                id,
+                width,
+                height,
+                row_height,
+                empty_text,
+                rows,
+            },
+            x,
+            y,
+        )
     }
 
     pub(super) fn custom(
@@ -745,6 +788,7 @@ pub(super) struct FormState {
     input_text: BTreeMap<String, String>,
     input_kinds: Vec<(String, InputKind)>,
     open_menu: Option<String>,
+    selected: BTreeMap<String, String>,
 }
 
 impl FormState {
@@ -764,6 +808,22 @@ impl FormState {
             input_text,
             input_kinds,
             open_menu: None,
+            selected: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn selected(&self, id: &str) -> Option<&str> {
+        self.selected.get(id).map(String::as_str)
+    }
+
+    pub(super) fn select(&mut self, id: &str, key: Option<&str>) {
+        match key {
+            Some(key) => {
+                self.selected.insert(id.to_string(), key.to_string());
+            }
+            None => {
+                self.selected.remove(id);
+            }
         }
     }
 
@@ -845,6 +905,7 @@ impl FormState {
         }
         let _ = spec;
         self.open_menu = None;
+        self.selected.clear();
     }
 
     fn toggle_bool(&mut self, field: &str) {
@@ -988,11 +1049,16 @@ impl FormState {
 #[derive(Clone)]
 pub(super) struct FormView {
     pub values: BTreeMap<String, Value>,
+    pub selected: BTreeMap<String, String>,
 }
 
 impl FormView {
     pub(super) fn value(&self, field: &str) -> Option<&Value> {
         self.values.get(field)
+    }
+
+    pub(super) fn selected(&self, id: &str) -> Option<&str> {
+        self.selected.get(id).map(String::as_str)
     }
 
     pub(super) fn bool_value(&self, field: &str) -> bool {
@@ -1020,6 +1086,7 @@ pub(super) fn render_form_page(
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     let effective = state.borrow().effective_values();
+    let selected = state.borrow().selected.clone();
     let page_height = spec.resolved_height();
     let weak_pages = cx.weak_entity();
     let mut elements: Vec<AnyElement> = Vec::new();
@@ -1263,6 +1330,90 @@ pub(super) fn render_form_page(
                     ));
                 }
             }
+            RowKind::SelectionList {
+                id,
+                width,
+                height,
+                row_height,
+                empty_text,
+                rows,
+            } => {
+                let view = FormView {
+                    values: effective.clone(),
+                    selected: selected.clone(),
+                };
+                let items = rows(&view);
+                if items.is_empty() {
+                    if let Some(text) = empty_text {
+                        elements.push(widgets::empty_state_at(
+                            spec.element_id(&format!("{id}-empty")),
+                            *text,
+                            row.x,
+                            row.y,
+                            *width,
+                            *height,
+                            s,
+                        ));
+                    }
+                } else {
+                    let mut row_elements = Vec::with_capacity(items.len());
+                    for (index, item) in items.into_iter().enumerate() {
+                        let state_for_click = Rc::clone(state);
+                        let weak_for_click = weak_pages.clone();
+                        let list_id = *id;
+                        let key = item.key.clone();
+                        let selected_row =
+                            selected.get(list_id).map(String::as_str) == Some(item.key.as_str());
+                        let mut children = vec![
+                            div()
+                                .pl(px(8.))
+                                .flex_1()
+                                .text_size(px(widgets::TEXT_SIZE))
+                                .line_height(px(widgets::TEXT_LINE_HEIGHT))
+                                .text_color(s.text)
+                                .whitespace_nowrap()
+                                .child(item.label)
+                                .into_any_element(),
+                        ];
+                        if let Some(trailing) = item.trailing {
+                            children.push(
+                                div()
+                                    .pr(px(8.))
+                                    .text_size(px(widgets::TEXT_SIZE))
+                                    .line_height(px(widgets::TEXT_LINE_HEIGHT))
+                                    .text_color(s.text)
+                                    .whitespace_nowrap()
+                                    .child(trailing)
+                                    .into_any_element(),
+                            );
+                        }
+                        row_elements.push(widgets::list_row(
+                            spec.element_id(&format!("{id}-row-{}", item.key)),
+                            0.,
+                            *row_height * index as f32,
+                            *width,
+                            *row_height,
+                            selected_row,
+                            true,
+                            s,
+                            move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+                                state_for_click.borrow_mut().select(list_id, Some(&key));
+                                let _ = weak_for_click.update(cx, |_, cx| cx.notify());
+                            },
+                            children,
+                        ));
+                    }
+                    elements.push(widgets::table_box(
+                        spec.element_id(id),
+                        row.x,
+                        row.y,
+                        *width,
+                        *height,
+                        s,
+                        row_elements,
+                    ));
+                }
+            }
             RowKind::Custom {
                 id,
                 width,
@@ -1272,6 +1423,7 @@ pub(super) fn render_form_page(
                 let element = render(
                     &FormView {
                         values: effective.clone(),
+                        selected: selected.clone(),
                     },
                     s,
                     cx,
@@ -1710,6 +1862,9 @@ impl SettingsPageModule for FormPageModule {
     }
 
     fn debug_value(&self, field: &str) -> Option<String> {
+        if let Some(id) = field.strip_prefix("@selected:") {
+            return self.state.borrow().selected(id).map(str::to_string);
+        }
         self.state.borrow().display_value(field)
     }
 }
@@ -1924,6 +2079,8 @@ mod tests {
             state.value("visibility"),
             Some(&json!({"Default.Author": true, "Default.Hash": true}))
         );
+        state.select("rows", Some("row-a"));
+        assert_eq!(state.selected("rows"), Some("row-a"));
 
         state.set_input_text("timeout", "abc".to_string());
         assert_eq!(state.validate(&spec).unwrap_err(), "请输入数字");

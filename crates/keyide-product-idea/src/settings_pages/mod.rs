@@ -32,6 +32,7 @@ mod menus_toolbars;
 mod notifications_page;
 mod operations_page;
 mod passwords_page;
+mod path_support;
 mod path_variables_page;
 mod plugin_page;
 mod plugins_page;
