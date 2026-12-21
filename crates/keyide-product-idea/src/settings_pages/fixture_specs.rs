@@ -84,38 +84,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "data-editors" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "detect_delimiter",
-                    label: "自动检测分隔符",
-                    help: "打开 CSV 时自动解析分隔符。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "null_text",
-                    label: "空值显示文本",
-                    help: "在结果表格中代表 NULL 的文本。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "NULL",
-                        placeholder: "NULL",
-                        required: true,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "page_size",
-                    label: "每页行数",
-                    help: "范围 10–10000。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 500,
-                        min: 10,
-                        max: 10000,
-                    },
-                },
-            ],
-        }]),
         "editor.code-style" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

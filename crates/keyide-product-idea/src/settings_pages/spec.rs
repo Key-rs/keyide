@@ -143,27 +143,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
     }
     match id {
         // ---------------------------------------------------------- 外观与行为
-        "data-editors" => vec![sec(
-            "数据编辑器",
-            "配置表格、CSV 与数据库结果视图。",
-            vec![
-                b(
-                    "detect_delimiter",
-                    "自动检测分隔符",
-                    "打开 CSV 时自动解析分隔符。",
-                    true,
-                ),
-                t(
-                    "null_text",
-                    "空值显示文本",
-                    "在结果表格中代表 NULL 的文本。",
-                    "NULL",
-                    "NULL",
-                    true,
-                ),
-                i("page_size", "每页行数", "范围 10–10000。", 500, 10, 10000),
-            ],
-        )],
         "trusted-locations" => vec![sec(
             "受信任位置",
             "配置工程打开时的安全限制。",

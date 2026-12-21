@@ -104,3 +104,6 @@ mod set6_tests;
 
 #[cfg(test)]
 mod notifications_tests;
+
+#[cfg(test)]
+mod data_editors_tests;

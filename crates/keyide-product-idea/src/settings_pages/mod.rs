@@ -8,6 +8,7 @@
 mod accessibility;
 mod appearance;
 mod certificates_page;
+mod data_editors_page;
 mod date_format_page;
 mod file_colors_page;
 mod fixture_specs;
@@ -74,6 +75,7 @@ pub struct IdeaSettingsPages {
     language_region_ui: language_region_page::LanguageRegionUiState,
     menus_ui: menus_toolbars::MenusToolbarsUiState,
     notifications_ui: notifications_page::NotificationsUiState,
+    data_editors_ui: data_editors_page::DataEditorsUiState,
     notifications_scroll: keyide_ui::kit::ScrollHandle,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -170,6 +172,12 @@ impl IdeaSettingsPages {
         );
         let notifications_ui =
             IdeaSettingsPages::notifications_init(init.application.as_ref(), settings.as_ref());
+        let data_editors_ui = IdeaSettingsPages::data_editors_init(
+            init.application.as_ref(),
+            settings.as_ref(),
+            window,
+            cx,
+        );
         let mut subscriptions = vec![
             keymap::watch_input(&keymap.input, cx),
             date_format_page::watch_input(&date_format_ui.input, cx),
@@ -179,6 +187,7 @@ impl IdeaSettingsPages {
         subscriptions.extend(passwords_page::watch_inputs(&passwords_ui, cx));
         subscriptions.extend(file_colors_page::watch_inputs(&file_colors_ui, cx));
         subscriptions.extend(scopes_page::watch_inputs(&scopes_ui, cx));
+        subscriptions.extend(data_editors_page::watch_inputs(&data_editors_ui, cx));
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -199,6 +208,7 @@ impl IdeaSettingsPages {
             language_region_ui,
             menus_ui,
             notifications_ui,
+            data_editors_ui,
             notifications_scroll: keyide_ui::kit::ScrollHandle::new(),
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -241,6 +251,7 @@ impl IdeaSettingsPages {
         inputs.extend(self.passwords_ui.input_entities());
         inputs.extend(self.file_colors_ui.input_entities());
         inputs.extend(self.scopes_ui.input_entities());
+        inputs.extend(self.data_editors_ui.input_entities());
         inputs
     }
 
@@ -260,6 +271,7 @@ impl IdeaSettingsPages {
             || self.language_region_ui.is_dirty()
             || self.menus_ui.is_dirty()
             || self.notifications_ui.is_dirty()
+            || self.data_editors_dirty(cx)
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -277,6 +289,7 @@ impl IdeaSettingsPages {
             "system-settings.language-region" => self.language_region_ui.is_dirty(),
             "menus-toolbars" => self.menus_ui.is_dirty(),
             "notifications" => self.notifications_ui.is_dirty(),
+            "data-editors" => self.data_editors_dirty(cx),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -343,6 +356,7 @@ impl IdeaSettingsPages {
         let language_region_updates = self.language_region_updates();
         let menus_updates = self.menus_ui.build_updates();
         let notifications_updates = self.notifications_ui.build_updates();
+        let data_editors_updates = self.data_editors_updates(cx);
 
         if !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
@@ -359,6 +373,7 @@ impl IdeaSettingsPages {
             || !language_region_updates.is_empty()
             || !menus_updates.is_empty()
             || !notifications_updates.is_empty()
+            || !data_editors_updates.is_empty()
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -409,6 +424,9 @@ impl IdeaSettingsPages {
                 for (key, scope, value) in &notifications_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
+                for (key, scope, value) in &data_editors_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
                 Ok(())
             });
             if let Err(error) = transaction {
@@ -416,6 +434,11 @@ impl IdeaSettingsPages {
                     && key.starts_with("idea.settings.notifications.")
                 {
                     return Err(("notifications".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.data-editors.")
+                {
+                    return Err(("data-editors".to_string(), error.to_string()));
                 }
                 if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
                     && let Some(page_id) = self.plugin_pages.page_for_key(key)
@@ -470,6 +493,7 @@ impl IdeaSettingsPages {
         self.language_region_mark_saved();
         self.menus_ui.mark_saved();
         self.notifications_ui.mark_saved();
+        self.data_editors_mark_saved(cx);
         if let Some(application) = context
             .application
             .clone()
@@ -544,6 +568,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "notifications" {
             self.notifications_discard(cx);
+            return;
+        }
+        if page_id == "data-editors" {
+            self.data_editors_discard(window, cx);
+            cx.notify();
             return;
         }
         if self.leaf_pages.has_page(page_id) {
@@ -634,6 +663,7 @@ impl IdeaSettingsPages {
             "file-colors" => Some(self.file_colors_page(style, cx)),
             "scopes" => Some(self.scopes_page(style, cx)),
             "notifications" => Some(self.notifications_page(style, cx)),
+            "data-editors" => Some(self.data_editors_page(style, cx)),
             "keymap" => Some(self.keymap_page(style, cx)),
             "plugins" => Some(self.plugins_page(style, node, cx)),
             "advanced-settings" => Some(self.operations_page(style, node, cx)),
@@ -700,6 +730,7 @@ impl SettingsPagesController for IdeaSettingsPagesController {
     fn page_content_width(&self, page_id: &str) -> Option<f32> {
         match page_id {
             "look-feel" => Some(640.),
+            "data-editors" => Some(692.),
             _ => None,
         }
     }
@@ -847,6 +878,7 @@ mod tests {
             ("keymap", "keymap"),
             ("plugins", "plugins"),
             ("notifications", "notifications"),
+            ("data-editors", "data-editors"),
             ("advanced-settings", "advanced-settings"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));

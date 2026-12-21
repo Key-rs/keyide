@@ -18,7 +18,7 @@ const fn plugin(plugin_id: &'static str) -> BuiltinOwner {
 const SLOT_SMART_KEYS: &str = "editorSmartKeysConfigurable";
 
 pub const BUNDLED_PLUGIN_PAGES: &[BuiltinPageDescriptor] = &[
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "data-editors",
         "数据编辑器和查看器",
         "配置数据编辑器和查看器的显示与编辑行为。",
@@ -33,11 +33,12 @@ pub const BUNDLED_PLUGIN_PAGES: &[BuiltinPageDescriptor] = &[
         ],
         APP,
         plugin("com.intellij.grid"),
+        "data-editors",
     )
     .source(
         "database.data.views.appearance",
         "configurable.DatabaseSettingsConfigurable.DataViews.display.name",
-        "messages.DataGridBundle",
+        "messages.IdeBundle",
     )
     .under_group("group.appearance")
     .weight(100),
