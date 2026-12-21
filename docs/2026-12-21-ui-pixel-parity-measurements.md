@@ -1005,3 +1005,14 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
   - `form.rs`：`FormState` 增加瞬态选择态 `selected/select`（不进入 dirty，reset 清空），`FormView::selected` 暴露给自定义槽位，`debug_value("@selected:<id>")` 观测；新增 `RowKind::SelectionList` + `ListRowItem/ListRowsResolver`（动态行、左/右文本列、选中态、空态，自动点击选择与渲染），供 mapping/commit 等列表页使用。
   - `path_support.rs`：目录访问检查 `DirectoryAccess`（空/不存在/可读/读拒绝/写拒绝/非目录）与 `ensure_directory`（存在校验/递归创建/错误分类），附真实临时目录测试。
   - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1227 passed / 5 ignored / 0 failed**（product-idea 86）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 53. 设置页逐页像素对齐 #39：`vcs.shelf`（搁置）
+
+- 参考：补采真实 `.scratch/idea-ref/settings/vcs.shelf.png`（884×692，页面原点 (272,85)、596×540，无滚动条）；机制/文案/行为参考 IDEA Community (Apache-2.0) `ShelfProjectConfigurable.kt`、`ShelfStorageConfigurationDialog.java`、`ShelfStorageConfigurationUi.kt`、`ShelveChangesManager.kt`、`VcsConfiguration.java` 与 `.scratch/specs/vcs-shelf.md`；中文取自本机 `messages/VcsBundle`。
+- 实现：`vcs_shelf_page.rs`（声明式 `FormPageSpec` + `widgets::dialog_shell`/`dialog_footer` + `path_support`），页面仅保留 5 个 Project raw key schema、布局/文案和位置弹层业务：`remove_files_from_shelf`(false)、`include_text_into_shelf`(true)、`use_custom_shelf_path`(false)、`custom_shelf_path`(null/string)、`move_shelves`(false)；复选 2 项 + 500K 注释 + 动态位置文本（`当前位置为<root>\.idea\shelf` / 默认工程 `默认位置为 <Project>/shelf`）+ 182×28「更改搁置位置…」按钮（`enabled_when` 工程根存在）+ 嵌入弹层。
+- 弹层：525×236 嵌入面板（参考对话框为原生居中 525×221，keyide 为页内嵌入近似并登记）；单选 自定义目录/默认目录、321×28 路径输入（`dialog_path` 额外输入由框架托管）、默认路径裁剪显示、移动复选、`dialog_footer` 更改位置/取消按钮与错误/警告行；未修改或校验错误时禁用 OK；切回 Default 立即 modified；OK 时不存在目录 `ensure_directory` 递归创建、失败保留弹层并显示「找不到或创建新的搁置目录」；成功后以事务写 3 个位置键并刷新位置标签，不进入主页面 dirty（对应 IDEA 对话框直接落盘语义）；遮罩/Cancel 不写配置。
+- 校验：空路径→「请输入目录路径」、文件路径→「目标路径不是目录」、读/写拒绝映射；`path_support` 单测覆盖空/缺失/可读/非目录/创建失败。
+- 测试：`src/tests/settings/vcs_shelf_tests.rs` 3 条（默认值/复选 Apply 稀疏持久化/schema/discard/重开、位置弹层单选/校验/不存在目录创建/立即持久化/Default 切回/遮罩关闭/重开读回、页面与弹层几何断言）；页面 2 条单元测试（位置/校验 helper、默认工程 helper）。
+- 实拍/差异：`.scratch/ui-parity-rework/settings/vcs.shelf/{after,compare,dialog}.png`、`diff.json`：content **11381/339160 = 3.36%**（mean delta 2.638；sidebar 17.38%、header 8.11%、footer 2.63%）；残差主要中文 vs 英文文案与临时工程路径长度；弹层另有实拍 `dialog.png` 核对。
+- 运行时未接线：无 Shelf 文件读写/SchemeManager/迁移/trusted 状态；位置迁移与文件夹选择器仅做目录创建/校验和持久化，不伪造迁移进度或 Shelf 内容。
+- 代码提交：`7d5f0a4 feat(vcs): vcs.shelf 搁置页与位置弹层逐页像素对齐`；新增页 +3 根测试 +2 product-idea 单测。门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1231 passed / 5 ignored / 0 failed**（根 446、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 87、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。

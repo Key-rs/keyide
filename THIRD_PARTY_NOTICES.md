@@ -400,3 +400,9 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsLogBundle`、`messages/UIBundle`、
   `messages/ApplicationBundle` 与 `messages/GitBundle`（GPG 签名列名）；控件为独立绘制的
   gpui-kit 组合，未复制 JVM 图标资产。
+
+- `vcs.shelf` 的页面行为、布局、文案与位置弹层语义参考 IntelliJ Community（Apache-2.0）
+  `ShelfProjectConfigurable.kt`、`ShelfStorageConfigurationDialog.java`、
+  `ShelfStorageConfigurationUi.kt`、`ShelveChangesManager.kt`、`VcsConfiguration.java`；
+  中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsBundle`；弹层与控件为独立绘制的
+  gpui-kit 组合，未复制 JVM 图标资产。
