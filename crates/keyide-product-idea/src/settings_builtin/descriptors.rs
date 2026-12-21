@@ -413,20 +413,21 @@ BuiltinPageDescriptor::factory(
     )
     .under_group("group.appearance")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "required-plugins",
         "必需插件",
         "指定项目运行所需的插件。",
         &["required", "plugins", "必需插件", "依赖", "插件"],
         PROJ,
         ide("intellij.platform.ide.impl"),
+        "required-plugins",
     )
     .source(
         "preferences.externalDependencies",
         "configurable.ExternalDependenciesConfigurable.display.name",
         "messages.IdeBundle",
     )
-    .provider("com.intellij.ide.plugins.ExternalDependenciesConfigurableProvider")
+    .provider("com.intellij.externalDependencies.impl.ExternalDependenciesConfigurableProvider")
     .under_group("group.appearance")
 ,
 BuiltinPageDescriptor::generic(

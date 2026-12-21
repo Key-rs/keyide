@@ -110,3 +110,6 @@ mod data_editors_tests;
 
 #[cfg(test)]
 mod quick_lists_tests;
+
+#[cfg(test)]
+mod required_plugins_tests;

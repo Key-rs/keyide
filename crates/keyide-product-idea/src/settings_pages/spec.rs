@@ -169,32 +169,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "required-plugins" => vec![sec(
-            "必需插件",
-            "配置启动时自动安装与检查的插件。",
-            vec![
-                b(
-                    "auto_install",
-                    "自动安装必需插件",
-                    "打开工程时安装缺失的必需插件。",
-                    true,
-                ),
-                t(
-                    "required_ids",
-                    "必需插件 ID",
-                    "以逗号分隔的插件标识。",
-                    "",
-                    "例如 idea.plugin.a, idea.plugin.b",
-                    false,
-                ),
-                b(
-                    "check_compatibility",
-                    "检查版本兼容性",
-                    "不兼容时阻止安装并提示。",
-                    true,
-                ),
-            ],
-        )],
         "path-variables" => vec![sec(
             "路径变量",
             "定义可在配置中引用的路径变量（每行 `$名称$=路径`）。",

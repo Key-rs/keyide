@@ -25,6 +25,7 @@ mod plugin_page;
 mod plugins_page;
 mod privacy_page;
 mod quick_lists_page;
+mod required_plugins_page;
 mod scopes_page;
 mod spec;
 mod updates_page;
@@ -78,6 +79,7 @@ pub struct IdeaSettingsPages {
     notifications_ui: notifications_page::NotificationsUiState,
     data_editors_ui: data_editors_page::DataEditorsUiState,
     quick_lists_ui: quick_lists_page::QuickListsUiState,
+    required_plugins_ui: required_plugins_page::RequiredPluginsUiState,
     notifications_scroll: keyide_ui::kit::ScrollHandle,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -181,6 +183,7 @@ impl IdeaSettingsPages {
             cx,
         );
         let quick_lists_ui = IdeaSettingsPages::quick_lists_init(settings.as_ref(), window, cx);
+        let required_plugins_ui = IdeaSettingsPages::required_plugins_init(settings.as_ref());
         let mut subscriptions = vec![
             keymap::watch_input(&keymap.input, cx),
             date_format_page::watch_input(&date_format_ui.input, cx),
@@ -214,6 +217,7 @@ impl IdeaSettingsPages {
             notifications_ui,
             data_editors_ui,
             quick_lists_ui,
+            required_plugins_ui,
             notifications_scroll: keyide_ui::kit::ScrollHandle::new(),
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -258,6 +262,7 @@ impl IdeaSettingsPages {
         inputs.extend(self.scopes_ui.input_entities());
         inputs.extend(self.data_editors_ui.input_entities());
         inputs.extend(self.quick_lists_ui.input_entities());
+        inputs.extend(self.required_plugins_ui.input_entities());
         inputs
     }
 
@@ -279,6 +284,7 @@ impl IdeaSettingsPages {
             || self.notifications_ui.is_dirty()
             || self.data_editors_dirty(cx)
             || self.quick_lists_dirty(cx)
+            || self.required_plugins_dirty()
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -298,6 +304,7 @@ impl IdeaSettingsPages {
             "notifications" => self.notifications_ui.is_dirty(),
             "data-editors" => self.data_editors_dirty(cx),
             "quick-lists" => self.quick_lists_dirty(cx),
+            "required-plugins" => self.required_plugins_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -369,6 +376,7 @@ impl IdeaSettingsPages {
         let notifications_updates = self.notifications_ui.build_updates();
         let data_editors_updates = self.data_editors_updates(cx);
         let quick_lists_updates = self.quick_lists_updates(cx);
+        let required_plugins_updates = self.required_plugins_updates();
 
         if !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
@@ -387,6 +395,7 @@ impl IdeaSettingsPages {
             || !notifications_updates.is_empty()
             || !data_editors_updates.is_empty()
             || !quick_lists_updates.is_empty()
+            || !required_plugins_updates.is_empty()
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -443,6 +452,9 @@ impl IdeaSettingsPages {
                 for (key, scope, value) in &quick_lists_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
+                for (key, scope, value) in &required_plugins_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
                 Ok(())
             });
             if let Err(error) = transaction {
@@ -460,6 +472,11 @@ impl IdeaSettingsPages {
                     && key.starts_with("idea.settings.quick-lists.")
                 {
                     return Err(("quick-lists".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.required-plugins.")
+                {
+                    return Err(("required-plugins".to_string(), error.to_string()));
                 }
                 if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
                     && let Some(page_id) = self.plugin_pages.page_for_key(key)
@@ -516,6 +533,7 @@ impl IdeaSettingsPages {
         self.notifications_ui.mark_saved();
         self.data_editors_mark_saved(cx);
         self.quick_lists_mark_saved(cx);
+        self.required_plugins_mark_saved();
         if let Some(application) = context
             .application
             .clone()
@@ -599,6 +617,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "quick-lists" {
             self.quick_lists_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "required-plugins" {
+            self.required_plugins_discard();
             cx.notify();
             return;
         }
@@ -692,6 +715,7 @@ impl IdeaSettingsPages {
             "notifications" => Some(self.notifications_page(style, cx)),
             "data-editors" => Some(self.data_editors_page(style, cx)),
             "quick-lists" => Some(self.quick_lists_page(style, cx)),
+            "required-plugins" => Some(self.required_plugins_page(style, cx)),
             "keymap" => Some(self.keymap_page(style, cx)),
             "plugins" => Some(self.plugins_page(style, node, cx)),
             "advanced-settings" => Some(self.operations_page(style, node, cx)),
@@ -908,6 +932,7 @@ mod tests {
             ("notifications", "notifications"),
             ("data-editors", "data-editors"),
             ("quick-lists", "quick-lists"),
+            ("required-plugins", "required-plugins"),
             ("advanced-settings", "advanced-settings"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));

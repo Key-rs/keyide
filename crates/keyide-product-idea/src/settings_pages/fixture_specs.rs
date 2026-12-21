@@ -1039,34 +1039,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "required-plugins" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "auto_install",
-                    label: "自动安装必需插件",
-                    help: "打开工程时安装缺失的必需插件。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "required_ids",
-                    label: "必需插件 ID",
-                    help: "以逗号分隔的插件标识。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "例如 idea.plugin.a, idea.plugin.b",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "check_compatibility",
-                    label: "检查版本兼容性",
-                    help: "不兼容时阻止安装并提示。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "tools.actions-on-save" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
