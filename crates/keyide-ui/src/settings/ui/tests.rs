@@ -3,9 +3,10 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::{AnyWindowHandle, TestAppContext};
-use keyide_platform::application::{Application, Project};
-
+use super::factory::{
+    GROUP_OVERVIEW_FACTORY_KEY, PageFactoryContext, PageFactoryMode, SCHEMA_FORM_FACTORY_KEY,
+    SettingsPageFactory, SettingsPageFactoryRegistry, page_factory_mode,
+};
 use super::tree::{NodeKind, TreeNode};
 use super::{
     SettingsApplyContext, SettingsCatalogProvider, SettingsPageInit, SettingsPagesController,
@@ -13,6 +14,8 @@ use super::{
     install_settings_pages_provider, search, settings_catalog_provider, settings_pages_provider,
 };
 use crate::host::{UiHost, WindowHost, install_host_services};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+use keyide_platform::application::{Application, Project};
 
 struct StaticCatalogProvider(Vec<TreeNode>);
 
@@ -24,7 +27,7 @@ impl SettingsCatalogProvider for StaticCatalogProvider {
 
 fn tree(ids: &[&str]) -> Vec<TreeNode> {
     ids.iter()
-        .map(|id| TreeNode::leaf_with(id, id, "probe", NodeKind::Placeholder))
+        .map(|id| TreeNode::leaf_with(id, id, "probe", NodeKind::Page))
         .collect()
 }
 
@@ -97,7 +100,7 @@ impl SettingsPagesController for FakePagesController {
     fn render_page(
         &self,
         _: &str,
-        _: NodeKind,
+        _: &str,
         _: &TreeNode,
         _: &crate::design::Settings,
         _: &mut gpui_kit::Window,
@@ -333,4 +336,68 @@ fn pages_provider_override_drives_default_page_dirty_state_and_apply(cx: &mut Te
         assert_eq!(stats_b.apply_calls.get(), 0);
         assert_eq!(stats_b.mark_saved_calls.get(), 0);
     });
+}
+
+struct ProbeFactory(&'static str);
+
+impl SettingsPageFactory for ProbeFactory {
+    fn render(
+        &self,
+        _context: &PageFactoryContext,
+        node: &TreeNode,
+        _style: &crate::design::Settings,
+        _window: &mut gpui_kit::Window,
+        _cx: &mut gpui_kit::App,
+    ) -> Option<gpui_kit::AnyElement> {
+        use gpui_kit::{
+            InteractiveElement as _, IntoElement, ParentElement as _,
+            StatefulInteractiveElement as _, TestSupportExt as _,
+        };
+        let text = format!("{}:{}", self.0, node.id);
+        Some(
+            gpui_kit::div()
+                .id(gpui_kit::SharedString::from("settings-probe-factory"))
+                .aria_label(text.clone())
+                .test_support()
+                .child(text)
+                .into_any_element(),
+        )
+    }
+}
+
+#[test]
+fn page_factory_mode_classifies_group_overview_schema_form_and_custom() {
+    let group = TreeNode::group("group.probe", "分组", "说明", Vec::new());
+    assert_eq!(page_factory_mode(&group), PageFactoryMode::GroupOverview);
+    let overview = TreeNode::leaf_with("overview", "总览", "说明", NodeKind::Page)
+        .with_factory_key(GROUP_OVERVIEW_FACTORY_KEY);
+    assert_eq!(page_factory_mode(&overview), PageFactoryMode::GroupOverview);
+    let schema = TreeNode::leaf_with("schema", "Schema", "说明", NodeKind::Page)
+        .with_factory_key(SCHEMA_FORM_FACTORY_KEY);
+    assert_eq!(page_factory_mode(&schema), PageFactoryMode::SchemaForm);
+    let custom = TreeNode::leaf_with("custom", "自定义", "说明", NodeKind::Page)
+        .with_factory_key("custom.page");
+    assert_eq!(
+        page_factory_mode(&custom),
+        PageFactoryMode::Custom("custom.page".to_string())
+    );
+
+    let mut registry = SettingsPageFactoryRegistry::new();
+    assert!(registry.is_empty());
+    assert!(
+        registry
+            .register("custom.page", Rc::new(ProbeFactory("first")))
+            .is_none()
+    );
+    assert!(registry.contains_key("custom.page"));
+    assert_eq!(registry.keys(), vec!["custom.page".to_string()]);
+    assert_eq!(registry.len(), 1);
+    assert!(registry.get("custom.page").is_some());
+    assert!(
+        registry
+            .register("custom.page", Rc::new(ProbeFactory("second")))
+            .is_some()
+    );
+    assert!(registry.unregister("custom.page").is_some());
+    assert!(registry.is_empty());
 }

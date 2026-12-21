@@ -12,19 +12,16 @@ pub fn build_tree(_application: Option<&Application>) -> Vec<TreeNode> {
         "通用",
         "最小产品设置。",
         vec![
-            TreeNode::leaf_with(
-                "look-feel",
-                "外观",
-                "界面主题与外观设置。",
-                NodeKind::Appearance,
-            )
-            .with_keywords("外观 主题 appearance"),
+            TreeNode::leaf_with("look-feel", "外观", "界面主题与外观设置。", NodeKind::Page)
+                .with_factory_key("schema.form")
+                .with_keywords("外观 主题 appearance"),
             TreeNode::leaf_with(
                 "keymap",
                 "按键映射",
                 "键盘快捷键与按键映射方案。",
-                NodeKind::Keymap,
+                NodeKind::Page,
             )
+            .with_factory_key("schema.form")
             .with_keywords("keymap 快捷键 键盘"),
         ],
     )]
@@ -55,12 +52,20 @@ mod tests {
         let tree = build_tree(None);
         assert_eq!(tree.len(), 1);
         assert_eq!(tree[0].id, "general");
+        assert_eq!(tree[0].kind, NodeKind::Group);
         let ids: Vec<&str> = tree[0]
             .children
             .iter()
             .map(|node| node.id.as_str())
             .collect();
         assert_eq!(ids, ["look-feel", "keymap"]);
+        assert!(
+            tree[0]
+                .children
+                .iter()
+                .all(|node| node.kind == NodeKind::Page
+                    && node.factory_key.as_deref() == Some("schema.form"))
+        );
         let from_provider = provider().build_tree(None);
         assert_eq!(from_provider.len(), 1);
     }

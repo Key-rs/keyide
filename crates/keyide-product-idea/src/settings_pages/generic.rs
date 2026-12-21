@@ -1,6 +1,6 @@
 //! 通用叶设置页（R3-03）：替代“此页面尚未实现”占位页。
 //!
-//! 每个 `NodeKind::Placeholder` 叶页由 [`super::spec::page_spec`] 提供真实选项
+//! 每个 `generic.page` 叶页由 [`super::spec::page_spec`] 提供选项
 //! （复选框 / 单选组 / 文本 / 数字 / 路径），经 `SettingsService::register_raw` 注册
 //! `idea.settings.<page_id>.<key>`（应用作用域），草稿改动进入统一 Apply/Reset/Cancel
 //! 生命周期，并有类型/范围/必填校验。
@@ -310,18 +310,8 @@ impl GenericPagesDraft {
                 };
                 if node.has_children() {
                     walk(&node.children, &node.title, &root, out);
-                } else if node.kind == keyide_ui::settings::ui::tree::NodeKind::Placeholder
-                    && node.id != "accessibility"
-                    && node.id != "menus-toolbars"
-                    && node.id != "system-settings.updates"
-                    && node.id != "system-settings.privacy"
-                    && node.id != "system-settings.date-format"
-                    && node.id != "system-settings.certificates"
-                    && node.id != "system-settings.http-proxy"
-                    && node.id != "system-settings.passwords"
-                    && node.id != "file-colors"
-                    && node.id != "scopes"
-                    && node.id != "system-settings.language-region"
+                } else if node.kind == keyide_ui::settings::ui::tree::NodeKind::Page
+                    && node.factory_key.as_deref() == Some("generic.page")
                 {
                     out.push((
                         node.id.clone(),

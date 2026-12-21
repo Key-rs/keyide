@@ -3,21 +3,16 @@
 //! 静态分类由 `catalog.rs` 构建；插件页在 `catalog::build_tree` 里合并到
 //! “其他设置”分组。渲染只消费这里的节点与查询结果，不直接读 catalog。
 
+use keyide_platform::settings::SettingScope;
+use keyide_platform::ui::settings::SettingsOwner;
+
+/// 设置树节点类型：只区分分组总览与普通设置页（页面内容由 `factory_key` 选择工厂）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
-    /// 分组或带子页的复合配置页：点击显示说明 + 子页链接总览。
+    /// 分组或复合父页：显示标题/说明 + 子页链接总览。
     Group,
-    /// 未实现的普通页面：显示占位说明。
-    Placeholder,
-    Run,
-    Debug,
-    Test,
-    LanguageServers,
-    Keymap,
-    Appearance,
-    Plugins,
-    Operations,
-    Plugin,
+    /// 页面节点：由 `factory_key` 解析 `GroupOverview`/`SchemaForm`/`Custom(factory_key)`。
+    Page,
 }
 
 #[derive(Clone, Debug)]
@@ -27,6 +22,15 @@ pub struct TreeNode {
     pub description: String,
     pub keywords: Vec<String>,
     pub kind: NodeKind,
+    /// 页面内容工厂 key（Group 节点为 None）；对应统一目录节点的 `factory_key`。
+    pub factory_key: Option<String>,
+    /// 页面作用域（应用/工程/工作区）；纯分组为 None。
+    pub scope: Option<SettingScope>,
+    /// 页面/分组 owner（IDE 模块或插件）；由目录装配写入，UI 仅透传用于诊断/工厂。
+    pub owner: Option<SettingsOwner>,
+    /// SchemaForm 页面的可选 schema 字段/选项描述（由目录描述符提供）。
+    pub fields: Vec<keyide_platform::settings_pages::SettingsField>,
+    pub options: Vec<keyide_platform::ui::settings::SettingsOptionDescriptor>,
     pub plugin: Option<String>,
     pub children: Vec<TreeNode>,
     /// 工程级作用域页面标记（设置树行右显示项目范围图标）。
@@ -41,6 +45,11 @@ impl TreeNode {
             description: description.to_string(),
             keywords: Vec::new(),
             kind: NodeKind::Group,
+            factory_key: None,
+            scope: None,
+            owner: None,
+            fields: Vec::new(),
+            options: Vec::new(),
             plugin: None,
             children,
             project_scoped: false,
@@ -52,9 +61,9 @@ impl TreeNode {
             id,
             title,
             &format!("配置“{title}”相关选项。"),
-            NodeKind::Placeholder,
+            NodeKind::Page,
         );
-        // 占位叶页也带可搜索关键词：id 各段（如 build.custom-compiler → build/custom/compiler）
+        // 可搜索关键词：id 各段（如 build.custom-compiler → build/custom/compiler）
         // + 标题，保证设置搜索能按页面标识段命中。
         let mut keywords = Vec::new();
         for part in id.split(['.', '-', '_']).filter(|part| !part.is_empty()) {
@@ -76,6 +85,11 @@ impl TreeNode {
             description: description.to_string(),
             keywords: Vec::new(),
             kind,
+            factory_key: None,
+            scope: None,
+            owner: None,
+            fields: Vec::new(),
+            options: Vec::new(),
             plugin: None,
             children: Vec::new(),
             project_scoped: false,
@@ -84,6 +98,39 @@ impl TreeNode {
 
     pub fn project_scoped(mut self) -> Self {
         self.project_scoped = true;
+        self.scope = Some(SettingScope::Project);
+        self
+    }
+
+    pub fn in_scope(mut self, scope: SettingScope) -> Self {
+        self.scope = Some(scope);
+        self.project_scoped = matches!(scope, SettingScope::Project | SettingScope::Workspace);
+        self
+    }
+
+    pub fn with_factory_key(mut self, factory_key: impl Into<String>) -> Self {
+        self.factory_key = Some(factory_key.into());
+        self
+    }
+
+    pub fn with_owner(mut self, owner: SettingsOwner) -> Self {
+        self.owner = Some(owner);
+        self
+    }
+
+    pub fn with_fields(
+        mut self,
+        fields: impl IntoIterator<Item = keyide_platform::settings_pages::SettingsField>,
+    ) -> Self {
+        self.fields = fields.into_iter().collect();
+        self
+    }
+
+    pub fn with_options(
+        mut self,
+        options: impl IntoIterator<Item = keyide_platform::ui::settings::SettingsOptionDescriptor>,
+    ) -> Self {
+        self.options = options.into_iter().collect();
         self
     }
 

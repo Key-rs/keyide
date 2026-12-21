@@ -21,17 +21,19 @@ use keyide_platform::ui::settings::ConfigurableGroupDescriptor;
 
 use crate::design::Settings;
 use crate::settings::SettingsCatalog;
-use crate::settings::ui::tree::{NodeKind, TreeNode};
+use crate::settings::ui::tree::TreeNode;
 
 pub mod actions;
 pub mod chrome;
 pub mod content;
 pub mod controls;
 pub mod drafts;
+pub mod factory;
 pub mod forms;
 pub mod icons;
 pub mod operations;
 pub mod render;
+pub mod schema_form;
 pub mod sidebar;
 pub mod tree;
 
@@ -204,7 +206,7 @@ pub trait SettingsPagesController: 'static {
     fn render_page(
         &self,
         page_id: &str,
-        kind: NodeKind,
+        factory_key: &str,
         node: &TreeNode,
         style: &Settings,
         window: &mut Window,
@@ -268,7 +270,7 @@ impl SettingsPagesController for EmptySettingsPages {
     fn render_page(
         &self,
         _: &str,
-        _: NodeKind,
+        _: &str,
         _: &TreeNode,
         _: &Settings,
         _: &mut Window,
@@ -325,6 +327,7 @@ pub struct SettingsView {
     pub(crate) content_scroll: gpui_kit::ScrollHandle,
     pub(crate) pinned: bool,
     pub(crate) pages: Rc<RefCell<Box<dyn SettingsPagesController>>>,
+    pub(crate) schema_forms: schema_form::SchemaFormRegistry,
     pub(crate) message: Option<String>,
     pub(crate) message_is_error: bool,
     pub(crate) error_page: Option<String>,
@@ -408,9 +411,14 @@ impl SettingsView {
             let events = Rc::clone(&settings_events);
             service.subscribe(move |event| events.borrow_mut().push(event.clone()))
         });
+        let schema_forms =
+            schema_form::SchemaFormRegistry::new(&tree, settings_service.as_ref(), window, cx);
         let mut subscriptions = Vec::new();
         subscriptions.push(watch_search(&search, cx));
         for input in pages.borrow().inputs(cx) {
+            subscriptions.push(watch_input(&input, cx));
+        }
+        for input in schema_forms.inputs() {
             subscriptions.push(watch_input(&input, cx));
         }
         if let Some(host) = crate::host::settings_host(cx) {
@@ -447,6 +455,7 @@ impl SettingsView {
             content_scroll: gpui_kit::ScrollHandle::new(),
             pinned: false,
             pages,
+            schema_forms,
             message: None,
             message_is_error: false,
             error_page: None,

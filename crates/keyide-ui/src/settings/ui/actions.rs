@@ -7,12 +7,13 @@ use super::{SettingsApplyContext, SettingsView};
 
 impl SettingsView {
     pub fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
-        self.pages.borrow().is_dirty(cx)
+        self.pages.borrow().is_dirty(cx) || self.schema_forms.is_dirty()
     }
 
     /// 该树节点是否处于未保存修改态（树行显示蓝点/蓝字）。
     pub(crate) fn node_dirty(&self, node: &TreeNode, cx: &gpui_kit::App) -> bool {
         self.pages.borrow().page_dirty(node.id.as_str(), cx)
+            || self.schema_forms.page_dirty(node.id.as_str())
     }
 
     pub(crate) fn node_error(&self, node: &TreeNode) -> bool {
@@ -29,6 +30,19 @@ impl SettingsView {
         self.pages
             .borrow_mut()
             .consume_settings_events(window, cx, &events);
+        let service = self
+            .project
+            .as_ref()
+            .map(|project| project.settings_service().clone())
+            .or_else(|| {
+                self.application
+                    .as_ref()
+                    .map(|application| application.settings_service().clone())
+            });
+        if let Some(service) = service {
+            self.schema_forms
+                .consume_events(window, cx, &service, &events);
+        }
     }
 
     pub(crate) fn can_go_back(&self) -> bool {
@@ -46,14 +60,17 @@ impl SettingsView {
             return Err((page, "没有打开的工程，无法保存工程级设置".to_string()));
         };
         self.pages.borrow().validate(cx)?;
+        self.schema_forms.validate(cx)?;
         let context = SettingsApplyContext {
             application: self.application.clone(),
-            project: Some(project),
+            project: Some(project.clone()),
             parent_window: self.parent_window,
             window: self.window,
         };
         self.pages.borrow_mut().apply(cx, &context)?;
+        self.schema_forms.apply(cx, project.settings_service())?;
         self.pages.borrow_mut().mark_saved(cx);
+        self.schema_forms.mark_saved();
         self.error_page = None;
         self.message = Some("设置已应用".to_string());
         self.message_is_error = false;
@@ -101,7 +118,10 @@ impl SettingsView {
             return;
         }
         // BHV-06：当前页有未保存修改且切到别的页 → 先进入确认态，不直接丢弃草稿。
-        if self.selected != id && self.pages.borrow().page_dirty(&self.selected, cx) {
+        if self.selected != id
+            && (self.pages.borrow().page_dirty(&self.selected, cx)
+                || self.schema_forms.page_dirty(&self.selected))
+        {
             self.pending_switch = Some(id.to_string());
             cx.notify();
             return;
@@ -139,6 +159,7 @@ impl SettingsView {
         if discard {
             let leaving = self.selected.clone();
             self.pages.borrow_mut().discard_page(&leaving, window, cx);
+            self.schema_forms.discard_page(&leaving, window, cx);
             self.select_page_now(&target, true, cx);
         } else {
             cx.notify();

@@ -11,7 +11,7 @@ pub mod tree;
 use keyide_platform::application::Application;
 use keyide_platform::settings::SettingScope;
 use keyide_platform::ui::settings::{
-    ConfigurablePageKind, SettingsAssemblyInput, SettingsFilterContext, SettingsNode,
+    SettingsAssemblyInput, SettingsFilterContext, SettingsNode, SettingsOwner,
     assemble_settings_snapshot,
 };
 use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
@@ -19,30 +19,27 @@ use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
 use crate::settings_builtin;
 
 const DESC_OTHER: &str = "与非捆绑的自定义插件相关并且未被分配给任何其他类别的设置";
+/// `SETTINGS_PAGE_EP` 兼容插件页的 UI 页面工厂 key。
+pub const LEGACY_PLUGIN_PAGE_FACTORY_KEY: &str = "plugin.schema";
 
-/// 平台目录节点 -> 当前设置窗 `TreeNode`（SET-3 将改为直接消费统一目录/工厂 key）。
-fn node_kind(node: &SettingsNode) -> NodeKind {
-    match &node.kind {
-        ConfigurablePageKind::Group => NodeKind::Group,
-        ConfigurablePageKind::Schema => NodeKind::Placeholder,
-        ConfigurablePageKind::Custom { factory_key } => match factory_key.as_str() {
-            "look-feel" => NodeKind::Appearance,
-            "keymap" => NodeKind::Keymap,
-            "plugins" => NodeKind::Plugins,
-            "advanced-settings" => NodeKind::Operations,
-            _ => NodeKind::Placeholder,
-        },
-    }
-}
-
+/// 平台目录节点 -> UI 树节点（只保留 Group/Page + factory_key/scope/owner 与描述信息）。
 fn tree_node_from_snapshot(node: &SettingsNode) -> TreeNode {
     let project_scoped = matches!(
         node.scope,
         Some(SettingScope::Project | SettingScope::Workspace)
     );
-    let kind = node_kind(node);
+    let kind = if node.kind.is_group() {
+        NodeKind::Group
+    } else {
+        NodeKind::Page
+    };
     let mut tree_node = TreeNode::leaf_with(&node.id, &node.title, &node.description, kind);
     tree_node.keywords = node.keywords.clone();
+    tree_node.factory_key = node.factory_key.clone();
+    tree_node.scope = node.scope;
+    tree_node.owner = Some(node.owner.clone());
+    tree_node.fields = node.fields.clone();
+    tree_node.options = node.options.clone();
     tree_node.plugin = node.owner.plugin_id().map(str::to_string);
     tree_node.project_scoped = project_scoped;
     tree_node.children = node.children.iter().map(tree_node_from_snapshot).collect();
@@ -76,10 +73,14 @@ pub fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
                 &format!("plugin:{}", page.id),
                 &page.title,
                 &page.description,
-                NodeKind::Plugin,
+                NodeKind::Page,
             )
             .with_keywords(&format!("{} {} 插件 设置", page.id, page.search_keywords()))
-            .with_plugin(entry.plugin.0);
+            .with_plugin(entry.plugin.0)
+            .with_factory_key(LEGACY_PLUGIN_PAGE_FACTORY_KEY)
+            .in_scope(page.scope)
+            .with_owner(SettingsOwner::plugin(entry.plugin.0.to_string()))
+            .with_fields(page.fields.clone());
             let parent = page
                 .parent
                 .as_deref()
@@ -398,18 +399,23 @@ mod tests {
             path_titles(&tree, "language.external-resources").as_deref(),
             Some("语言和框架 / 架构和 DTD")
         );
-        assert_eq!(find(&tree, "look-feel").unwrap().kind, NodeKind::Appearance);
-        assert_eq!(find(&tree, "keymap").unwrap().kind, NodeKind::Keymap);
-        assert_eq!(find(&tree, "plugins").unwrap().kind, NodeKind::Plugins);
-        assert_eq!(
-            find(&tree, "advanced-settings").unwrap().kind,
-            NodeKind::Operations
-        );
-        assert_eq!(
-            find(&tree, "build.debugger").unwrap().kind,
-            NodeKind::Placeholder
-        );
-        assert_eq!(find(&tree, "editor.general").unwrap().kind, NodeKind::Group);
+        for (id, factory_key) in [
+            ("look-feel", Some("look-feel")),
+            ("keymap", Some("keymap")),
+            ("plugins", Some("plugins")),
+            ("advanced-settings", Some("advanced-settings")),
+            ("build.debugger", Some("generic.page")),
+        ] {
+            let node = find(&tree, id).unwrap_or_else(|| panic!("缺少节点 {id}"));
+            assert_eq!(node.kind, NodeKind::Page);
+            assert_eq!(node.factory_key.as_deref(), factory_key);
+        }
+        let general = find(&tree, "editor.general").unwrap();
+        assert_eq!(general.kind, NodeKind::Group);
+        assert_eq!(general.factory_key, None);
+        assert!(find(&tree, "look-feel").unwrap().owner.is_some());
+        assert!(find(&tree, "vcs").unwrap().scope == Some(SettingScope::Project));
+        assert!(find(&tree, "vcs").unwrap().kind == NodeKind::Group);
     }
 
     #[test]

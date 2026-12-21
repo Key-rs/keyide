@@ -37,7 +37,7 @@ use keyide_ui::kit::{
     AnyElement, App, AppContext as _, Context, Entity, SharedString, Subscription, WeakEntity,
     Window,
 };
-use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
+use keyide_ui::settings::ui::tree::TreeNode;
 use keyide_ui::settings::ui::{
     SettingsApplyContext, SettingsPageInit, SettingsPagesController, SettingsPagesProvider,
     SettingsView,
@@ -559,54 +559,36 @@ impl IdeaSettingsPages {
             .consume_events(window, cx, settings.as_ref(), events);
     }
 
-    fn render_page_inner(
+    /// 组合根页面工厂宿主：只按统一 `factory_key` 分发（SET-3 起不再匹配产品 `NodeKind`）。
+    fn render_factory_page(
         &self,
         page_id: &str,
-        kind: NodeKind,
+        factory_key: &str,
         node: &TreeNode,
         style: &keyide_ui::design::Settings,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        match kind {
-            NodeKind::Run | NodeKind::Debug | NodeKind::Test | NodeKind::LanguageServers => None,
-            NodeKind::Keymap => Some(self.keymap_page(style, cx)),
-            NodeKind::Appearance => Some(self.appearance_page(style, cx)),
-            NodeKind::Plugins => Some(self.plugins_page(style, node, cx)),
-            NodeKind::Operations => Some(self.operations_page(style, node, cx)),
-            NodeKind::Plugin => Some(self.plugin_page(style, node, cx)),
-            NodeKind::Placeholder if page_id == "accessibility" => {
-                Some(self.accessibility_page(style, cx))
+        match factory_key {
+            "look-feel" => Some(self.appearance_page(style, cx)),
+            "accessibility" => Some(self.accessibility_page(style, cx)),
+            "menus-toolbars" => Some(self.menus_toolbars_page(style, cx)),
+            "system-settings.updates" => Some(self.updates_page(style, cx)),
+            "system-settings.privacy" => Some(self.privacy_page(style, cx)),
+            "system-settings.date-format" => Some(self.date_format_page(style, cx)),
+            "system-settings.certificates" => Some(self.certificates_page(style, cx)),
+            "system-settings.http-proxy" => Some(self.http_proxy_page(style, cx)),
+            "system-settings.passwords" => Some(self.passwords_page(style, cx)),
+            "system-settings.language-region" => Some(self.language_region_page(style, cx)),
+            "file-colors" => Some(self.file_colors_page(style, cx)),
+            "scopes" => Some(self.scopes_page(style, cx)),
+            "keymap" => Some(self.keymap_page(style, cx)),
+            "plugins" => Some(self.plugins_page(style, node, cx)),
+            "advanced-settings" => Some(self.operations_page(style, node, cx)),
+            "generic.page" => self.generic_page(page_id, node, style, cx),
+            crate::settings_catalog::LEGACY_PLUGIN_PAGE_FACTORY_KEY => {
+                Some(self.plugin_page(style, node, cx))
             }
-            NodeKind::Placeholder if page_id == "system-settings.updates" => {
-                Some(self.updates_page(style, cx))
-            }
-            NodeKind::Placeholder if page_id == "system-settings.privacy" => {
-                Some(self.privacy_page(style, cx))
-            }
-            NodeKind::Placeholder if page_id == "system-settings.date-format" => {
-                Some(self.date_format_page(style, cx))
-            }
-            NodeKind::Placeholder if page_id == "system-settings.certificates" => {
-                Some(self.certificates_page(style, cx))
-            }
-            NodeKind::Placeholder if page_id == "system-settings.http-proxy" => {
-                Some(self.http_proxy_page(style, cx))
-            }
-            NodeKind::Placeholder if page_id == "system-settings.passwords" => {
-                Some(self.passwords_page(style, cx))
-            }
-            NodeKind::Placeholder if page_id == "file-colors" => {
-                Some(self.file_colors_page(style, cx))
-            }
-            NodeKind::Placeholder if page_id == "scopes" => Some(self.scopes_page(style, cx)),
-            NodeKind::Placeholder if page_id == "system-settings.language-region" => {
-                Some(self.language_region_page(style, cx))
-            }
-            NodeKind::Placeholder if page_id == "menus-toolbars" => {
-                Some(self.menus_toolbars_page(style, cx))
-            }
-            NodeKind::Placeholder => self.generic_page(page_id, node, style, cx),
-            NodeKind::Group => None,
+            _ => None,
         }
     }
 }
@@ -702,14 +684,14 @@ impl SettingsPagesController for IdeaSettingsPagesController {
     fn render_page(
         &self,
         page_id: &str,
-        kind: NodeKind,
+        factory_key: &str,
         node: &TreeNode,
         style: &keyide_ui::design::Settings,
         _window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
         self.pages.update(cx, |pages, cx| {
-            pages.render_page_inner(page_id, kind, node, style, cx)
+            pages.render_factory_page(page_id, factory_key, node, style, cx)
         })
     }
 }
@@ -801,17 +783,20 @@ mod tests {
     fn idea_settings_providers_expose_catalog_tree_and_page_providers() {
         let tree = catalog_tree_for(None);
         assert!(tree.len() >= 10, "IDEA 顶层设置分组应齐全");
+        for (id, factory_key) in [
+            ("look-feel", "look-feel"),
+            ("keymap", "keymap"),
+            ("plugins", "plugins"),
+            ("notifications", "generic.page"),
+            ("advanced-settings", "advanced-settings"),
+        ] {
+            let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));
+            assert_eq!(node.kind, NodeKind::Page);
+            assert_eq!(node.factory_key.as_deref(), Some(factory_key));
+        }
         assert_eq!(
-            find(&tree, "look-feel").map(|node| node.kind),
-            Some(NodeKind::Appearance)
-        );
-        assert_eq!(
-            find(&tree, "keymap").map(|node| node.kind),
-            Some(NodeKind::Keymap)
-        );
-        assert_eq!(
-            find(&tree, "plugins").map(|node| node.kind),
-            Some(NodeKind::Plugins)
+            find(&tree, "group.appearance").map(|node| node.kind),
+            Some(NodeKind::Group)
         );
         let catalog = catalog_provider();
         assert_eq!(catalog.build_tree(None).len(), tree.len());
