@@ -671,6 +671,173 @@ mod tests {
     }
 
     #[test]
+    fn community_tree_preserves_parent_child_hierarchy_slots_ordering_and_vcs_provider_children() {
+        use keyide_platform::ui::settings::SettingsPlacement;
+
+        let input = SettingsAssemblyInput {
+            groups: settings_builtin::registered_groups(),
+            pages: settings_builtin::registered_pages(),
+            providers: settings_builtin::providers(),
+            context: SettingsFilterContext {
+                non_default_project: true,
+                ..SettingsFilterContext::default()
+            },
+            ..SettingsAssemblyInput::default()
+        };
+        let snapshot = assemble_settings_snapshot(&input, 1);
+        let child_ids = |id: &str| -> Vec<String> {
+            snapshot
+                .find(id)
+                .unwrap_or_else(|| panic!("缺少父节点 {id}"))
+                .children
+                .iter()
+                .map(|node| node.id.clone())
+                .collect()
+        };
+        assert_eq!(
+            child_ids("system-settings"),
+            vec![
+                "system-settings.http-proxy",
+                "system-settings.passwords",
+                "system-settings.privacy",
+                "system-settings.date-format",
+                "system-settings.updates",
+                "system-settings.certificates",
+                "system-settings.language-region",
+            ]
+        );
+        assert_eq!(child_ids("editor.general").len(), 11);
+        assert_eq!(
+            child_ids("editor.code.smart-keys"),
+            vec![
+                "editor.code.smart-keys.html-css",
+                "editor.code.smart-keys.json",
+                "editor.code.smart-keys.markdown",
+                "editor.code.smart-keys.yaml",
+            ]
+        );
+        assert_eq!(
+            child_ids("editor.code.completion"),
+            vec![
+                "editor.code.completion.inline",
+                "editor.code.completion.popup",
+            ]
+        );
+        assert_eq!(
+            child_ids("group.editor.proofread"),
+            vec!["editor.spelling", "editor.grazi"]
+        );
+        assert_eq!(
+            child_ids("language.external-resources"),
+            vec![
+                "language.json-schema",
+                "language.xml.catalog",
+                "language.json-schema.remote",
+                "language.default-xml-schemas",
+            ]
+        );
+        assert_eq!(child_ids("editor.font"), vec!["editor.console-font"]);
+        assert_eq!(
+            child_ids("tools.diff-merge"),
+            vec!["tools.external-diff-tools"]
+        );
+        assert_eq!(
+            child_ids("tools.web-browsers"),
+            vec!["tools.web-browsers.live-preview"]
+        );
+        assert_eq!(child_ids("ai.mcp-server"), vec!["ai.mcp-server.tools"]);
+        assert_eq!(
+            snapshot
+                .find("editor.general")
+                .unwrap()
+                .children_ep_name
+                .as_deref(),
+            Some("com.intellij.editorOptionsProvider")
+        );
+        assert_eq!(
+            snapshot
+                .find("editor.code.smart-keys.json")
+                .unwrap()
+                .placement,
+            SettingsPlacement::Slot {
+                parent_id: "editor.code.smart-keys".to_string(),
+                slot: "editorSmartKeysConfigurable".to_string(),
+            }
+        );
+        assert_eq!(
+            snapshot
+                .find("editor.code.completion.popup")
+                .unwrap()
+                .placement,
+            SettingsPlacement::Slot {
+                parent_id: "editor.code.completion".to_string(),
+                slot: "editorCompletionConfigurable".to_string(),
+            }
+        );
+        assert_eq!(
+            snapshot.find("editor.general.tabs").unwrap().placement,
+            SettingsPlacement::Slot {
+                parent_id: "editor.general".to_string(),
+                slot: "com.intellij.editorOptionsProvider".to_string(),
+            }
+        );
+        assert_eq!(
+            snapshot.find("system-settings.updates").unwrap().placement,
+            SettingsPlacement::Page {
+                parent_id: "system-settings".to_string(),
+            }
+        );
+        assert_eq!(
+            snapshot.find("vcs").unwrap().children_provider.as_deref(),
+            Some("vcs.hub.children")
+        );
+        let vcs_children = child_ids("vcs");
+        assert_eq!(
+            vcs_children,
+            vec![
+                "vcs.ignored-files",
+                "vcs.commit",
+                "vcs.shelf",
+                "vcs.file-status-colors",
+                "vcs.log",
+                "vcs.changelist",
+                "vcs.mapping",
+                "vcs.confirmation",
+                "vcs.issue-navigation",
+                "vcs.gitlab",
+            ],
+            "VCS hub 的 8 个代码组装子页由 children_provider 动态产出"
+        );
+        for id in [
+            "vcs.ignored-files",
+            "vcs.commit",
+            "vcs.shelf",
+            "vcs.file-status-colors",
+            "vcs.changelist",
+            "vcs.mapping",
+            "vcs.confirmation",
+            "vcs.issue-navigation",
+        ] {
+            assert_eq!(
+                snapshot.find(id).unwrap().owner,
+                SettingsOwner::ide("intellij.platform.vcs.impl"),
+                "VCS provider 子页继承 hub owner: {id}"
+            );
+            assert_eq!(
+                snapshot.find(id).unwrap().placement,
+                SettingsPlacement::Page {
+                    parent_id: "vcs".to_string()
+                }
+            );
+        }
+        assert!(
+            snapshot.diagnostics.is_empty(),
+            "真实父子层级不应产生孤儿/缺父诊断: {:?}",
+            snapshot.diagnostics
+        );
+    }
+
+    #[test]
     fn community_tree_collects_plugin_configurables_filters_disabled_and_uses_schema_form() {
         use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
         use keyide_platform::settings_pages::SettingsField;

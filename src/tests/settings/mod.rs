@@ -95,3 +95,6 @@ mod set3_tests;
 
 #[cfg(test)]
 mod set4_tests;
+
+#[cfg(test)]
+mod set5_tests;

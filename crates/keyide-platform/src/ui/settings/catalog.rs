@@ -1477,6 +1477,72 @@ mod tests {
     }
 
     #[test]
+    fn children_provider_refresh_withdraws_and_restores_children_with_parent_availability() {
+        let children_enabled = Rc::new(Cell::new(true));
+        let hub_available = Rc::new(Cell::new(true));
+        let children_flag = Rc::clone(&children_enabled);
+        let availability_flag = Rc::clone(&hub_available);
+        let directory = SettingsDirectory::new();
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&events);
+        let _subscription = directory.subscribe(move |snapshot| {
+            sink.borrow_mut().push((
+                snapshot.revision,
+                snapshot.find("hub.dynamic").is_some(),
+                snapshot.page_count(),
+            ));
+        });
+        directory.register_provider("hub.available", move |_| availability_flag.get());
+        directory.register_children_provider("hub.children", move |_| {
+            if children_flag.get() {
+                vec![schema("hub.dynamic", "动态子页")]
+            } else {
+                Vec::new()
+            }
+        });
+        directory.add_page_with_owner(
+            SettingsOwner::ide("module"),
+            schema("hub", "复合同页")
+                .as_group()
+                .with_provider("hub.available")
+                .with_children_provider("hub.children"),
+        );
+        let snapshot = directory.snapshot();
+        assert!(snapshot.find("hub.dynamic").is_some());
+        assert_eq!(snapshot.path_of("hub.dynamic"), Some("复合同页 / 动态子页"));
+
+        children_enabled.set(false);
+        directory.refresh();
+        let withdrawn = directory.snapshot();
+        assert!(withdrawn.find("hub.dynamic").is_none());
+        assert!(withdrawn.find("hub").is_some());
+
+        children_enabled.set(true);
+        directory.refresh();
+        assert!(directory.snapshot().find("hub.dynamic").is_some());
+
+        hub_available.set(false);
+        directory.refresh();
+        let hidden_parent = directory.snapshot();
+        assert!(hidden_parent.find("hub").is_none());
+        assert!(
+            hidden_parent.find("hub.dynamic").is_none(),
+            "父页 provider 不可用时时其动态子页一并隐藏"
+        );
+
+        hub_available.set(true);
+        directory.refresh();
+        let restored = directory.snapshot();
+        assert!(restored.find("hub").is_some());
+        assert!(restored.find("hub.dynamic").is_some());
+        assert!(
+            events.borrow().windows(2).all(|pair| pair[0].0 < pair[1].0),
+            "每次刷新发布递增修订号通知: {:?}",
+            events.borrow()
+        );
+    }
+
+    #[test]
     fn provider_availability_and_non_default_project_filter_pages() {
         let available = Rc::new(Cell::new(true));
         let flag = Rc::clone(&available);

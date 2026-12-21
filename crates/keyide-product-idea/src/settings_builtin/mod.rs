@@ -9,6 +9,7 @@
 
 pub mod descriptors;
 pub mod plugin_pages;
+pub mod vcs_children;
 
 use std::collections::BTreeSet;
 
@@ -20,6 +21,7 @@ use keyide_platform::ui::settings::{
 
 pub use descriptors::{BUILTIN_GROUPS, BUILTIN_PAGES};
 pub use plugin_pages::BUNDLED_PLUGIN_PAGES;
+pub use vcs_children::{VCS_HUB_CHILDREN_PROVIDER, vcs_hub_children};
 
 /// 尚未迁移到独立页面工厂的真实待做页统一使用的通用页面工厂 key。
 pub const GENERIC_PAGE_FACTORY_KEY: &str = "generic.page";
@@ -412,5 +414,6 @@ pub fn providers() -> SettingsProviders {
             providers.register_provider(provider, |_| true);
         }
     }
+    providers.register_children_provider(VCS_HUB_CHILDREN_PROVIDER, |_| vcs_hub_children());
     providers
 }

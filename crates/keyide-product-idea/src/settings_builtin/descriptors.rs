@@ -134,6 +134,7 @@ BuiltinPageDescriptor::group_page(
     )
     .dynamic()
     .provider("com.intellij.openapi.vcs.configurable.VcsManagerConfigurableProvider")
+    .children_provider("vcs.hub.children")
     .weight(45)
 ,
 BuiltinPageDescriptor::generic(
@@ -937,84 +938,6 @@ BuiltinPageDescriptor::generic(
     .provider("com.intellij.codeInsight.actions.ReaderModeConfigurableProvider")
     .under_group("group.editor")
 ,
-// ------------------------------------------------------------- version control
-    BuiltinPageDescriptor::generic(
-        "vcs.changelist",
-        "更改列表",
-        "配置更改列表冲突处理方式。",
-        &["changelist", "更改列表", "冲突"],
-        PROJ,
-        ide("intellij.platform.vcs.impl"),
-    )
-    .source_id("project.propVCSSupport.ChangelistConflict")
-    .parent("vcs")
-,
-BuiltinPageDescriptor::generic(
-        "vcs.commit",
-        "提交",
-        "配置提交对话框行为与提交前检查。",
-        &["commit", "提交", "更改列表"],
-        PROJ,
-        ide("intellij.platform.vcs.impl"),
-    )
-    .source_id("project.propVCSSupport.CommitDialog")
-    .parent("vcs")
-,
-BuiltinPageDescriptor::generic(
-        "vcs.confirmation",
-        "确认",
-        "配置版本控制操作的确认与提示。",
-        &["confirmation", "确认", "提示", "版本控制"],
-        PROJ,
-        ide("intellij.platform.vcs.impl"),
-    )
-    .source_id("project.propVCSSupport.Confirmation")
-    .parent("vcs")
-,
-BuiltinPageDescriptor::generic(
-        "vcs.mapping",
-        "目录映射",
-        "配置版本控制目录映射。",
-        &["directory", "mappings", "目录映射", "映射", "版本控制"],
-        PROJ,
-        ide("intellij.platform.vcs.impl"),
-    )
-    .source_id("project.propVCSSupport.DirectoryMappings")
-    .parent("vcs")
-,
-BuiltinPageDescriptor::generic(
-        "vcs.file-status-colors",
-        "文件状态颜色",
-        "配置文件状态在版本控制视图中的显示颜色。",
-        &["file", "status", "colors", "文件状态颜色", "颜色"],
-        PROJ,
-        ide("intellij.platform.vcs.impl"),
-    )
-    .source_id("file.status.colors")
-    .parent("vcs")
-,
-BuiltinPageDescriptor::generic(
-        "vcs.ignored-files",
-        "已忽略的文件",
-        "配置被版本控制忽略的文件与目录。",
-        &["ignored", "files", "已忽略的文件", "忽略", "版本控制"],
-        PROJ,
-        ide("intellij.platform.vcs.impl"),
-    )
-    .source_id("project.propVCSSupport.Ignored.Files")
-    .parent("vcs")
-,
-BuiltinPageDescriptor::generic(
-        "vcs.issue-navigation",
-        "问题导航",
-        "配置提交信息与问题跟踪器的导航规则。",
-        &["issue", "navigation", "问题导航", "任务"],
-        PROJ,
-        ide("intellij.platform.vcs.impl"),
-    )
-    .source_id("project.propVCSSupport.Issue.Navigation")
-    .parent("vcs")
-,
 BuiltinPageDescriptor::generic(
         "vcs.log",
         "日志",
@@ -1025,17 +948,6 @@ BuiltinPageDescriptor::generic(
     )
     .source("vcs.log", "vcs.log.settings.group.title", "messages.VcsLogBundle")
     .provider("com.intellij.vcs.log.impl.VcsLogConfigurableProvider")
-    .parent("vcs")
-,
-BuiltinPageDescriptor::generic(
-        "vcs.shelf",
-        "搁置",
-        "配置搁置更改与补丁的行为。",
-        &["shelf", "搁置", "补丁", "版本控制"],
-        PROJ,
-        ide("intellij.platform.vcs.impl"),
-    )
-    .source_id("Shelf.Project.Settings")
     .parent("vcs")
 ,
 // ---------------------------------------------------------------- build group
@@ -1266,4 +1178,5 @@ BuiltinPageDescriptor::generic(
         "messages.IdeBundle",
     )
     .parent("tools.web-browsers")
+,
 ];
