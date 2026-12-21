@@ -124,15 +124,20 @@ pub const VCS_HUB_CHILDREN: &[BuiltinPageDescriptor] = &[
     )
     .parent("vcs")
     .weight(50),
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "vcs.shelf",
         "搁置",
-        "配置搁置更改与补丁的行为。",
-        &["shelf", "搁置", "补丁", "版本控制"],
+        "配置成功应用后移除搁置文件、保存基本修订版本与搁置位置。",
+        &["shelf", "搁置", "版本控制", "位置", "基本修订版本"],
         PROJ,
         ide("intellij.platform.vcs.impl"),
+        "vcs.shelf",
     )
-    .source("Shelf.Project.Settings", "shelf.tab", "messages.VcsBundle")
+    .source(
+        "project.propVCSSupport.Shelf",
+        "shelf.tab",
+        "messages.VcsBundle",
+    )
     .parent("vcs")
     .weight(30),
 ];

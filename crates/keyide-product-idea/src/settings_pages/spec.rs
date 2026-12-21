@@ -463,24 +463,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "vcs.shelf" => vec![sec(
-            "搁置",
-            "配置 Shelf/Stash 行为。",
-            vec![
-                b(
-                    "auto_shelve",
-                    "删除前自动搁置",
-                    "删除或更新前自动保存更改到 Shelf。",
-                    true,
-                ),
-                b(
-                    "keep_permissions",
-                    "保留文件权限",
-                    "恢复搁置文件时保留权限位。",
-                    true,
-                ),
-            ],
-        )],
         "vcs.file-status-colors" => vec![sec(
             "文件状态颜色",
             "配置版本控制文件状态在工程视图中的颜色。",

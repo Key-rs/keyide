@@ -179,3 +179,6 @@ mod vcs_issue_navigation_tests;
 
 #[cfg(test)]
 mod vcs_log_tests;
+
+#[cfg(test)]
+mod vcs_shelf_tests;

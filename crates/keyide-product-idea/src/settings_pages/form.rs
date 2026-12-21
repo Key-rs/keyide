@@ -318,7 +318,10 @@ pub(super) struct ListRowItem {
 pub(super) type ListRowsResolver = Rc<dyn Fn(&FormView) -> Vec<ListRowItem>>;
 
 pub(super) type DynamicVisible = Rc<dyn Fn() -> bool>;
+pub(super) type DynamicEnabled = Rc<dyn Fn() -> bool>;
 pub(super) type DynamicHeight = Rc<dyn Fn() -> f32>;
+pub(super) type DynamicText = Rc<dyn Fn(&FormView) -> String>;
+pub(super) type ButtonAction = Rc<dyn Fn(&FormView, &mut Window, &mut App)>;
 
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant)]
@@ -381,6 +384,19 @@ pub(super) enum RowKind {
         empty_text: Option<&'static str>,
         rows: ListRowsResolver,
     },
+    DynamicComment {
+        id: &'static str,
+        width: f32,
+        height: f32,
+        text: DynamicText,
+    },
+    Button {
+        id: &'static str,
+        label: &'static str,
+        width: f32,
+        primary: bool,
+        action: ButtonAction,
+    },
     Custom {
         id: &'static str,
         width: f32,
@@ -400,6 +416,7 @@ pub(super) struct FormRow {
     pub enabled_if: Option<Cond>,
     pub visible_if: Option<Cond>,
     pub dynamic_visible: Option<DynamicVisible>,
+    pub dynamic_enabled: Option<DynamicEnabled>,
 }
 
 impl FormRow {
@@ -413,6 +430,7 @@ impl FormRow {
             enabled_if: None,
             visible_if: None,
             dynamic_visible: None,
+            dynamic_enabled: None,
         }
     }
 
@@ -631,6 +649,60 @@ impl FormRow {
         self.dynamic_visible = Some(Rc::new(predicate));
         self
     }
+
+    pub(super) fn enabled_when(mut self, predicate: impl Fn() -> bool + 'static) -> Self {
+        self.dynamic_enabled = Some(Rc::new(predicate));
+        self
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn dynamic_comment(
+        id: &'static str,
+        width: f32,
+        height: f32,
+        text: impl Fn(&FormView) -> String + 'static,
+        x: f32,
+        y: f32,
+    ) -> Self {
+        Self::new(
+            RowKind::DynamicComment {
+                id,
+                width,
+                height,
+                text: Rc::new(text),
+            },
+            x,
+            y,
+        )
+    }
+
+    pub(super) fn button(
+        id: &'static str,
+        label: &'static str,
+        width: f32,
+        action: impl Fn(&FormView, &mut Window, &mut App) + 'static,
+        x: f32,
+        y: f32,
+    ) -> Self {
+        Self::new(
+            RowKind::Button {
+                id,
+                label,
+                width,
+                primary: false,
+                action: Rc::new(action),
+            },
+            x,
+            y,
+        )
+    }
+
+    pub(super) fn primary(mut self) -> Self {
+        if let RowKind::Button { primary, .. } = &mut self.kind {
+            *primary = true;
+        }
+        self
+    }
 }
 
 /// 一页声明式表单规格：页面 id、固定像素尺寸、raw 键集合与行布局。
@@ -642,6 +714,8 @@ pub(super) struct FormPageSpec {
     pub dynamic_height: Option<DynamicHeight>,
     pub keys: RawKeySet,
     pub rows: Vec<FormRow>,
+    pub extra_inputs: Vec<(String, Entity<InputState>)>,
+    pub extra_subscriptions: Vec<Subscription>,
 }
 
 impl FormPageSpec {
@@ -659,11 +733,23 @@ impl FormPageSpec {
             dynamic_height: None,
             keys: RawKeySet::new(prefix),
             rows: Vec::new(),
+            extra_inputs: Vec::new(),
+            extra_subscriptions: Vec::new(),
         }
     }
 
     pub(super) fn height_when(mut self, height: impl Fn() -> f32 + 'static) -> Self {
         self.dynamic_height = Some(Rc::new(height));
+        self
+    }
+
+    pub(super) fn extra_input(mut self, field: &str, input: Entity<InputState>) -> Self {
+        self.extra_inputs.push((field.to_string(), input));
+        self
+    }
+
+    pub(super) fn extra_subscription(mut self, subscription: Subscription) -> Self {
+        self.extra_subscriptions.push(subscription);
         self
     }
 
@@ -1100,7 +1186,8 @@ pub(super) fn render_form_page(
         {
             continue;
         }
-        let row_enabled = cond_eval(&row.enabled_if, &effective);
+        let row_enabled = cond_eval(&row.enabled_if, &effective)
+            && row.dynamic_enabled.as_ref().is_none_or(|enabled| enabled());
         match &row.kind {
             RowKind::Checkbox { field, label } => {
                 let id = spec.element_id(field);
@@ -1413,6 +1500,69 @@ pub(super) fn render_form_page(
                         row_elements,
                     ));
                 }
+            }
+            RowKind::DynamicComment {
+                id,
+                width,
+                height,
+                text,
+            } => {
+                let view = FormView {
+                    values: effective.clone(),
+                    selected: selected.clone(),
+                };
+                elements.push(widgets::label_box(
+                    spec.element_id(id),
+                    text(&view),
+                    row.x,
+                    row.y,
+                    *width,
+                    *height,
+                    s,
+                    s.text_secondary,
+                    widgets::SMALL_TEXT_SIZE,
+                ));
+            }
+            RowKind::Button {
+                id,
+                label,
+                width,
+                primary,
+                action,
+            } => {
+                let click_view = FormView {
+                    values: effective.clone(),
+                    selected: selected.clone(),
+                };
+                let action = Rc::clone(action);
+                let on_click =
+                    move |_: &keyide_ui::kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                        action(&click_view, window, cx);
+                    };
+                let element_id = spec.element_id(id);
+                elements.push(if *primary {
+                    widgets::primary_button_at(
+                        element_id,
+                        *label,
+                        row.x,
+                        row.y,
+                        *width,
+                        row_enabled,
+                        s,
+                        on_click,
+                    )
+                } else {
+                    widgets::outline_button_at(
+                        element_id,
+                        *label,
+                        row.x,
+                        row.y,
+                        *width,
+                        row_enabled,
+                        s,
+                        on_click,
+                    )
+                });
             }
             RowKind::Custom {
                 id,
@@ -1728,6 +1878,7 @@ pub(super) struct FormPageModule {
     spec: FormPageSpec,
     state: Rc<RefCell<FormState>>,
     inputs: BTreeMap<String, Entity<InputState>>,
+    extra_inputs: BTreeMap<String, Entity<InputState>>,
     settings: Option<SettingsService>,
     register_error: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -1738,7 +1889,7 @@ impl FormPageModule {
         window: &mut Window,
         cx: &mut Context<IdeaSettingsPages>,
         init: PageInitContext,
-        spec: FormPageSpec,
+        mut spec: FormPageSpec,
     ) -> Self {
         let register_error = spec.keys.register(init.settings.as_ref()).err();
         let loaded = spec.keys.load_all(init.settings.as_ref());
@@ -1776,10 +1927,14 @@ impl FormPageModule {
             );
             inputs.insert(field.to_string(), input);
         }
+        let extra_inputs: BTreeMap<String, Entity<InputState>> =
+            spec.extra_inputs.iter().cloned().collect();
+        subscriptions.extend(std::mem::take(&mut spec.extra_subscriptions));
         Self {
             spec,
             state,
             inputs,
+            extra_inputs,
             settings: init.settings,
             register_error,
             _subscriptions: subscriptions,
@@ -1809,7 +1964,11 @@ impl SettingsPageModule for FormPageModule {
     }
 
     fn input_entities(&self) -> Vec<Entity<InputState>> {
-        self.inputs.values().cloned().collect()
+        self.inputs
+            .values()
+            .chain(self.extra_inputs.values())
+            .cloned()
+            .collect()
     }
 
     fn is_dirty(&self, cx: &App) -> bool {
@@ -1858,7 +2017,10 @@ impl SettingsPageModule for FormPageModule {
     }
 
     fn debug_input(&self, field: &str) -> Option<Entity<InputState>> {
-        self.inputs.get(field).cloned()
+        self.inputs
+            .get(field)
+            .or_else(|| self.extra_inputs.get(field))
+            .cloned()
     }
 
     fn debug_value(&self, field: &str) -> Option<String> {

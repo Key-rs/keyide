@@ -52,6 +52,7 @@ mod vcs_changelist_page;
 mod vcs_confirmation_page;
 mod vcs_issue_navigation_page;
 mod vcs_log_page;
+mod vcs_shelf_page;
 mod widgets;
 
 pub use generic::GenericPagesDraft;
@@ -312,6 +313,16 @@ impl IdeaSettingsPages {
                 },
             ),
             vcs_log_page::init_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ),
+            vcs_shelf_page::init_page(
                 window,
                 cx,
                 PageInitContext {
@@ -1486,6 +1497,7 @@ mod tests {
             ("vcs.confirmation", "vcs.confirmation"),
             ("vcs.issue-navigation", "vcs.issue-navigation"),
             ("vcs.log", "vcs.log"),
+            ("vcs.shelf", "vcs.shelf"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));
             assert_eq!(node.kind, NodeKind::Page);

@@ -1061,24 +1061,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "vcs.shelf" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "auto_shelve",
-                    label: "删除前自动搁置",
-                    help: "删除或更新前自动保存更改到 Shelf。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "keep_permissions",
-                    label: "保留文件权限",
-                    help: "恢复搁置文件时保留权限位。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         _ => None,
     }
 }
