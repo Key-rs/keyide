@@ -384,3 +384,12 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsBundle`/`messages/UIBundle`；
   页面图标（+ / 铅笔 / 减号）与控件为独立绘制的 gpui-kit 组合，未复制 JVM 图标资产；
   `regex` 依赖经 `keyide-platform::regex_support` 中性封装使用（Apache-2.0/MIT 开源 crate）。
+
+- `vcs.confirmation` 的页面行为、布局、文案与持久化语义参考 IntelliJ Community（Apache-2.0）
+  `VcsGeneralSettingsConfigurable.kt`、`VcsGeneralEditorOptionsExtension.kt`、`OptionsAndConfirmations.java`、
+  `VcsConfiguration.java`、`VcsContentAnnotationSettings.java`、`ReadonlyStatusHandlerImpl.java`、
+  `VcsApplicationSettings.java`，以及本机 IDEA Community OSS 安装包中的
+  `GitVcsApplicationSettings`/`GitLogCommitEditingConfigurable` 字节码与描述符；
+  中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsBundle`/`messages/GitBundle`/
+  `messages/ApplicationBundle`；下拉 chevron、spinner 三角与复选控件为独立绘制的 gpui-kit 组合，
+  未复制 JVM 图标资产。

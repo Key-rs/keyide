@@ -3,10 +3,10 @@
 > **唯一有效规划入口**。本文件取代并已清理此前的 P1–P8、INF、UIF、UI 地基/硬化、UI 像素返工、设置逐页总账等全部旧版计划文档；旧文档从 `docs/` 删除（历史保留在 git 提交历史中），禁止再新建并行版本计划或把旧账数字/结论当作当前事实。
 > 执行模式：按本文件切片顺序持续执行；每个切片完成「实现 → 真实验证（源码依据/实机截图/像素差异/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交」后才进入下一片；只有全部完成、真正阻塞（写入本文件并继续其他可做项）或上下文上限才结束回合。
 
-**当前检查点（2026-12-22，VCS 工作流已开工：VCS hub 总览 + `vcs.changelist` + `vcs.issue-navigation` 完成，基线 1215 passed / 5 ignored；VCS 页面解禁继续推进（confirmation/commit/mapping/git 等规格已就绪），其余插件注入页仍按口径延后）**
+**当前检查点（2026-12-22，VCS 工作流已开工：VCS hub 总览 + `vcs.changelist` + `vcs.issue-navigation` + `vcs.confirmation` 完成，基线 1221 passed / 5 ignored；VCS 页面解禁继续推进（commit/mapping/git 等规格已就绪），其余插件注入页仍按口径延后）**
 
-- 基线提交：`eede672 feat(settings): SET-7 #6-#8 path-variables / presentation-assistant / keymap 逐页像素对齐`；本片代码提交：`5f6f4d8 feat(settings): 新页面公共框架 + reader-mode 示范页 + 待提交页接线`。；VCS 首片代码提交 `4ebc193 feat(vcs): VCS hub 与 changelist / issue-navigation 逐页像素对齐`（门禁 1215 passed / 5 ignored）。
-- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **31 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`、`notifications`（SET-7 #1）、`data-editors`（SET-7 #2）、`quick-lists`（SET-7 #3）、`required-plugins`（SET-7 #4）、`trusted-locations`（SET-7 #5）、`path-variables`（SET-7 #6）、`presentation-assistant`（SET-7 #7）、`keymap`（SET-7 #8）、`backup-sync`（#9）、`editor.general.breadcrumbs`（#10）、`editor.general.console`（#11）、`editor.general.sticky-lines`（#12）、`editor.code.folding`（#13）、`editor.general.import`（#14）、`editor.live-templates`（#15）、`tools.actions-on-save`（#16）、`editor.console-font`（#17）、`tools.external-tools`（#18）、`editor.reader-mode`（#19，新框架示范页）；**SET-0..SET-6** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 `e505a34`、SET-6 `96c44f4`）。
+- 基线提交：`eede672 feat(settings): SET-7 #6-#8 path-variables / presentation-assistant / keymap 逐页像素对齐`；本片代码提交：`5f6f4d8 feat(settings): 新页面公共框架 + reader-mode 示范页 + 待提交页接线`。；VCS 首片代码提交 `4ebc193 feat(vcs): VCS hub 与 changelist / issue-navigation 逐页像素对齐`（门禁 1215 passed / 5 ignored）；`vcs.confirmation` 代码提交 `6c8ef23 feat(vcs): vcs.confirmation 确认页逐页像素对齐`（门禁 1221 passed / 5 ignored）。
+- 已完成：阶段 A 地基迁移 F-0..F-10、框架硬化 G-1..G-6、顶部菜单/标题栏 R2、设置窗口外壳 R3-01、分类树与外壳行为 R3-02；设置逐页完成 **34 页**：`look-feel`、`accessibility`、`menus-toolbars`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.language-region`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`file-colors`、`scopes`、`notifications`（SET-7 #1）、`data-editors`（SET-7 #2）、`quick-lists`（SET-7 #3）、`required-plugins`（SET-7 #4）、`trusted-locations`（SET-7 #5）、`path-variables`（SET-7 #6）、`presentation-assistant`（SET-7 #7）、`keymap`（SET-7 #8）、`backup-sync`（#9）、`editor.general.breadcrumbs`（#10）、`editor.general.console`（#11）、`editor.general.sticky-lines`（#12）、`editor.code.folding`（#13）、`editor.general.import`（#14）、`editor.live-templates`（#15）、`tools.actions-on-save`（#16）、`editor.console-font`（#17）、`tools.external-tools`（#18）、`editor.reader-mode`（#19，新框架示范页）、`vcs.changelist`（#35）、`vcs.issue-navigation`（#36）、`vcs.confirmation`（#37）；**SET-0..SET-6** 已完成（SET-1 `16fb7f1`、SET-2 `68d0384`、SET-3 `94b4845`、SET-4 `3a419dd`、SET-5 `e505a34`、SET-6 `96c44f4`）。
 - 设置目录核对结论（本机 IDEA Community OSS 全量 jar 重扫，146 条 page-like 行）：`applicationConfigurable` 56、`projectConfigurable` 43 distinct、`groupConfigurable` 10、嵌套 `<configurable>` 13、`editorOptionsProvider` 7、`editorSmartKeysConfigurable` 6、`codeCompletionConfigurable` 4（非树面板）、`editorCompletionConfigurable` 2、其他非树面板 4；真实 Community 根顺序权重：外观与行为 70 → 按键映射 65 → 编辑器 60 → 插件 55 → 版本控制 45 → 构建/执行/部署 30 → 语言和框架 20 → AI 15 → 工具 10 → Backup and Sync 5 → 高级设置 0 → 其他设置 -10。
 - SET-1 交付（提交 `16fb7f1`）：
   - 平台 `keyide_platform::ui::settings`：`ConfigurablePageKind::{Group, Schema, Custom { factory_key }}`、`slot`/`children_provider`/`children_ep_name`、`SettingsOwner::{Ide, Plugin}`、`SettingsPlacement::{Root, Group, Page, Slot}`、`SettingsProviders`、`SettingsDiagnostic*`、不可变 `SettingsSnapshot`、可观察 `SettingsDirectory` 与统一装配算法；旧 `SETTINGS_PAGE_EP` 经 `project_legacy_page` 投影到统一 `ConfigurableEP`。
@@ -49,8 +49,9 @@
     - VCS hub：共享 `GroupOverview` 按实测修正（说明 16px 行高、间距 12、链接缩进 24、行高 16 + 5 间距）；VCS 子页按 IDEA 顺序固定权重；`vcs.ignored-files` 按 IDEA Registry 默认 false 暂不挂入默认树（保留描述符）；`vcs.log` provider 修正；新增 `vcs_hub_tests`。
     - `vcs.changelist`（#35）：新框架专用页（`vcs_changelist_page.rs`，3 条测试：默认/联动/下拉/Apply 后 can_track 重算、ignored Clear/Apply/schema、12 项几何断言）；参考图 content diff **5.23%**；Application/Project 7 键真实持久化；旧 generic 假选项清除。
     - `vcs.issue-navigation`（#36）：新框架专用页（`vcs_issue_navigation_page.rs`，2 条测试：添加/编辑/正则与捕获组校验/YouTrack+JIRA/删除/Apply/重开/discard/schema、几何断言）；参考图 content diff **2.92%**；Project `links` 键持久化；真实 `regex` 经平台中性封装 `keyide_platform::regex_support` 使用（产品包依赖边界保持 platform+ui）；含 `SettingsPageModule::debug_input`/`IdeaSettingsPages::form_input` 测试观察口。
-    - 平台 VCS：`VcsSettingsSupport` + `VcsProvider::settings_support()`，Git 插件声明 `Update` 支持；其余 VCS 页（confirmation/commit/mapping/file-status-colors/shelf/log/git/github/gitlab）规格/参考图已就绪，继续按同框架推进。
-  - 下一入口：继续 VCS 剩余页面（`vcs.confirmation`/`vcs.commit`/`vcs.mapping`/`vcs.file-status-colors`/`vcs.shelf`/`vcs.log`/`vcs.git` 等，统一走 `SettingsPageModule` 框架），之后回到其余 IDE 自有非 VCS 页；非 VCS 插件注入页按用户口径延后。
+    - 平台 VCS：`VcsSettingsSupport` + `VcsProvider::settings_support()`，Git 插件声明 `Update` 支持；其余 VCS 页规格/参考图已就绪，继续按同框架推进。
+    - `vcs.confirmation`（#37，代码提交 `6c8ef23`）：新框架专用页（`vcs_confirmation_page.rs`，18 个 Project/Application raw key，schema/稀疏 Apply/双作用域隔离；自绘 28px 下拉与 spinner，5/1/10 步进与边界；真实 provider 选项仅 Update、Git 插件启停显隐 drop commits；中文长标签 Update 复选框右移 rel208）；4 条根测试 + 2 条 product-idea 单测；实拍/滚动底部证据 `after.png`/`after_bottom.png`/`compare.png`/`diff.json`，content diff 9.44%（残差主要为中英文长文案字形）；详见测量表 §50。
+  - 下一入口：继续 VCS 剩余页面（`vcs.commit`/`vcs.mapping`/`vcs.file-status-colors`/`vcs.shelf`/`vcs.log`/`vcs.git`/`vcs.github`/`vcs.gitlab`，统一走 `SettingsPageModule` 框架），之后回到其余 IDE 自有非 VCS 页；非 VCS 插件注入页按用户口径延后。
 
 ---
 
@@ -238,12 +239,12 @@
   - `cargo check --workspace --all-targets`
   - `cargo test --workspace -j 2`
   - 可见占位扫描（`tools/ui_regression.py`/占位扫描口径）用户可见命中 = 0；像素差异由 `tools/ui_regression.py` + `settings_page_diff.py` 等工具记录。
-- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 **1215 passed / 5 ignored / 0 failed**（VCS 首片后；根 436、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 81、product-minimal 5、ui 220）；后续每页逐步增加。
+- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 **1221 passed / 5 ignored / 0 failed**（`vcs.confirmation` 后；根 440、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 83、product-minimal 5、ui 220）；后续每页逐步增加。
 - 提交：每个切片代码/测试与文档分开提交；提交信息中文/英文均可但需说明切片 ID、范围与验证结果；提交前更新本文件检查点与进度、测量表（涉及像素时）、`THIRD_PARTY_NOTICES.md`（如新增参考素材）。
 - 文档：只维护本 `PLAN.md` + 测量证据表 `docs/2026-12-21-ui-pixel-parity-measurements.md`（+ 必要的独立 ledger 如后续由 SET-2 生成，须在本文件登记）；不再创建旧式多版本计划。
 
 ## 8. 当前检查点 / 下一入口
 
 - 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）；SET-6 动态生命周期与 Extension Host 树刷新（`96c44f4`）；SET-7 #1 `notifications` 通知页（`c919783`）；SET-7 #2 `data-editors` 数据编辑器和查看器页（`d224f00`）；SET-7 #3 `quick-lists` 快速列表页（`93577e4`）；SET-7 #4 `required-plugins` 必需插件页（`20b68ba`）；SET-7 #5 `trusted-locations` 受信任的位置页（`599ff5d`）；SET-7 #6 `path-variables` / #7 `presentation-assistant` / #8 `keymap`（`eede672`）；SET-7 #9–#18 十个 IDE 页 + 新页面公共框架 + #19 示范页 `editor.reader-mode`（`5f6f4d8`）。
-- 下一入口：**VCS 工作流** 继续剩余 VCS 页面（confirmation/commit/mapping/file-status-colors/shelf/log/git 等，统一走 `SettingsPageModule` 框架），随后继续 IDE 自有非 VCS 页；非 VCS 插件注入页按用户口径延后；并行非设置 UI 收尾项。
+- 下一入口：**VCS 工作流** 继续剩余 VCS 页面（commit/mapping/file-status-colors/shelf/log/git/github/gitlab 等，统一走 `SettingsPageModule` 框架），随后继续 IDE 自有非 VCS 页；非 VCS 插件注入页按用户口径延后；并行非设置 UI 收尾项。
 - 当前工作区：见 `git status`；旧计划已删除，只保留测量表证据；禁止恢复旧计划或旧 124/213 目录测试。

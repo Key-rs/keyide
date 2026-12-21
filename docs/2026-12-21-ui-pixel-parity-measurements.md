@@ -952,3 +952,21 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 
 - `keyide-platform::vcs`：新增中性 `VcsSettingsSupport`（`display_name` + `standard_options`）与 `VcsProvider::settings_support()` 默认方法，`GitVcs` 声明 `Git` + `["Update"]`（供 Confirmation 等后续 VCS 页真实渲染标准选项）。
 - 代码提交：`4ebc193 feat(vcs): VCS hub 与 changelist / issue-navigation 逐页像素对齐`；门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1215 passed / 5 ignored / 0 failed**（根 436、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 81、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 50. 设置页逐页像素对齐 #37：`vcs.confirmation`（确认）
+
+### 50.1 参考与实现
+- 参考：`.scratch/idea-ref/settings/vcs.confirmation.png`（884×692，真实 `Version Control › Confirmation`，内容宽 582、首屏纵向滚动）；机制/文案/行为参考 IDEA Community (Apache-2.0) `VcsGeneralSettingsConfigurable.kt`、`VcsGeneralEditorOptionsExtension.kt`、`OptionsAndConfirmations.java`、`VcsConfiguration.java`、`VcsContentAnnotationSettings.java`、`ReadonlyStatusHandlerImpl.java`、`VcsApplicationSettings.java` 及本机安装包 `GitVcsApplicationSettings`/`GitLogCommitEditingConfigurable`（见 `.scratch/specs/vcs-confirmation.md`）。
+- 实现：`crates/keyide-product-idea/src/settings_pages/vcs_confirmation_page.rs`（`SettingsPageModule` + `widgets`/`raw_keys`），根 `settings-vcs-confirmation-page` 582×720；真实控件：Confirmation 组（创建/删除下拉、外部文件复选、Show options before 真实 provider 选项、只读解锁复选、Git drop commits 复选+注释）、Changes 组（冲突检查复选+5 步 spinner、最近更改复选+天数 spinner+两行注释槽、目录递归复选）、组外三行（补丁下拉、还原工作区复选+注释、历史限制复选+10 步 spinner）、折叠下方 Gutter 组（首项联动两子项）；自绘 28px 枚举下拉（8×6 chevron `#9FA3AA`）与 9×5 三角 spinner（启用 `#9A9DA1`/禁用 `#585858`）。
+- 真实数据源：`Show options before` 只显示已启用 `VcsProvider::settings_support()` 声明的标准选项（当前 Git 仅 `Update` → 中文「更新」、tooltip「适用于 Git」）；Git drop commits 行仅在 Git 插件启用且 Git provider 已注册时显示（禁用后隐藏，测试覆盖）；无 provider 时不伪造任何选项。只读解锁行按参考环境恒显示，未建模 `editFileProvider`，不显示适用 VCS 注释。
+
+### 50.2 持久化/行为/测试
+- 持久化（raw key + schema 校验，前缀 `idea.settings.vcs.confirmation`，共 18 键）：Project：`add_confirmation`/`remove_confirmation`（`ask`/`do_nothing_silently`/`do_action_silently`，默认 ask）、`add_external_files_silently`(false)、`options_before`（JSON object，仅持久化 false 项，默认 `{}`，未知键保留）、`readonly_show_dialog`(true)、`check_locally_changed_conflicts_in_background`(false)、`changed_on_server_interval`(60，5..=28800，step 5)、`show_changed_in_last`(false)、`changed_in_last_days`(31，1..=31)、`show_dirty_recursively`(false)、`show_patch_in_explorer`(ask/no/yes)、`reload_context`(true)、`limit_history`(true)、`maximum_history_rows`(1000，10..=1_000_000，step 10)；Application：`show_drop_commit_dialog`(true)、`show_lst_gutter_markers`/`show_lst_error_stripe_markers`/`show_whitespaces_in_lst`(true)。Apply 稀疏写变化键，Project/Application 作用域严格分离；非 step 倍数整数可接受，越界/非整数拒绝并阻止 Apply；discard/重开恢复输入与持久值。
+- 行为：三个下拉完整三项顺序（创建 Ask/不添加/无提示添加；删除 Ask/不移除/无提示移除；补丁 Ask/不执行任何操作/在资源管理器中显示）、遮罩关闭与净变化脏态；外部文件复选仅创建=`do_action_silently` 时启用、禁用保留值；冲突/最近更改/历史/Gutter 首项联动 spinner 或子项禁用保值；spinner 上下箭头按 5/1/10 步进并在边界 clamp；`options_before` 归一化为仅 false 项、预置不可见 `Add:false` Apply 后保留；schema 拒绝非法枚举/类型/越界/浮点/字符串/非法对象；Git 插件禁用后 drop commits 行与 Update 选项消失，恢复后重现。
+- 布局适配：中文标签「进行以下操作之前显示选项:」宽约 169px，参考英文 checkbox（rel x172）会遮挡标签，中文 UI 将 Update 复选框右移至 rel x208；其余控件/分隔线保持参考坐标 0 偏移。
+- 测试：`src/tests/settings/vcs_confirmation_tests.rs` 4 条（默认值/下拉顺序与联动/禁用控件不可交互/discard、复选框/spinner 步进与边界/非法输入阻止 Apply/双作用域稀疏持久化/discard/重开、options_before 预置保留/schema 全表/Git 插件启停显隐、32 项布局几何断言含三组标题与折叠下 Gutter）；product-idea 页面单元测试 2 条（无 provider 隐藏选项、options_before canonical false-only）。
+
+### 50.3 实拍/差异与未接线
+- 实拍/差异：`.scratch/ui-parity-rework/settings/vcs.confirmation/{after,compare,after_bottom}.png`、`diff.json`：content **32019/339160 = 9.44%**（mean delta 7.479；sidebar 19.25%、header 9.51%、footer 2.63%）；两条分隔线/组标题/控件盒与参考逐像素坐标一致（探针核对 y94/y333 线长 494/519），残差主要为英文参考 vs 中文长文案（如只读解锁/最近更改/目录递归/两段工作区说明）的字形与宽度；折叠下方 Gutter 组已滚动实拍 `after_bottom.png` 核对。
+- 运行时未接线：无 VCS 添加/删除确认弹窗、只读解锁流程、服务器冲突后台检查、最近更改内容标注、目录递归 dirty 高亮、补丁创建后资源管理器揭示、历史行数限制、Git drop commits 确认、Line Status Tracker gutter 刷新；本页仅真实控件/持久化，不伪造消费端行为。
+- 代码提交：`6c8ef23 feat(vcs): vcs.confirmation 确认页逐页像素对齐`；新增页 +4 根测试 +2 product-idea 单测。门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1221 passed / 5 ignored / 0 failed**（根 440、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 83、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
