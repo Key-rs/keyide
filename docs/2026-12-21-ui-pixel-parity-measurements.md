@@ -1,6 +1,6 @@
 # IDEA 像素级 UI 返工测量表（2026-12-21）
 
-> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 12 个设置页的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
+> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 13 个设置页（含 SET-7 首真实页 `notifications`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
 
 ## 1. 采集环境与参考源
 
@@ -499,3 +499,31 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：作用域列表仅持久化名称/共享/模式字符串，未接入 PSI/包集模式语法校验与项目索引、检查、搜索的实际作用域匹配；共享标志仅本地存储未写 `.idea`；作用域行无共享/本地图标与模式验证即时错误（源 ScopeEditorPanel 预览未实现）。
 - 自动 diff（阈值 8）：content 3522/339160 = 1.04%（mean delta 0.90；sidebar 12.28%、header 9.55%、footer 2.63%）；剩余为英文参考 vs 中文文案、工具栏 SVG 抗锯齿与分隔线底部 8px 裁切差。
 - 门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1205 passed / 5 ignored / 0 failed**（根 463）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 27. 设置页逐页像素对齐 #15：`notifications` 通知（2026-12-21，提交 `c919783`）
+
+### 27.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/notifications.png`（884×692，Islands Dark，English UI；侧栏分隔线 x255，内容区 x272..867）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/notifications/{before,after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-notif-cfg` + 临时工程，884×692，zh-CN；`before.png` 为重做前通用页旧实拍）。
+- 源码真值：`NotificationsConfigurable.java` / `NotificationsConfigurableUi.kt` / `NotificationsConfigurablePanel.java` / `NotificationSettingsUi.kt` / `NotificationSettings.kt` / `DoNotAskConfigurableUi.kt` / `NotificationsConfigurationImpl.java` / `NotificationLocation.kt`（`_ref/intellij-community`）；中文标签取自本机 `localization-zh` `IdeBundle`（`notifications.configurable.*`）与 `IdeCoreBundle`（`notification.type.*`）；`expui/actions/notifications{TopRight,BottomRight,TopLeft,BottomLeft}_dark.svg` 与 `playSound_dark.svg` 逐字节取自本机 IDEA OSS `lib/intellij.platform.icons.jar`（Apache-2.0，已登记 `THIRD_PARTY_NOTICES.md`）。
+
+### 27.2 逐项坐标（IDEA 参考 vs keyide 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide `c919783` 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面宽度/原点 | 内容区 x272..867（宽 596） | 页宽 596、原点 (272,85)，内容全高 540 无纵向滚动条 | 0 |
+| 显示气球通知 / 启用系统通知 | 复选框 (272,85)/(272,114) 16×16 已选 #3574F0；标签 x296 | 相对页 `(0,0,16,16)`/`(0,29,16,16)`；标签 pl8 即 x296；点击切换与分区联动 | 0 |
+| 通知位置行 | 标签 x272 行高 28（字形 y152..161）；下拉盒 (398,143) 191×28（x398..588）、1px 边 #40434A、bg #26282C、圆角 4；方向图标墨迹 x409..420；文本 Bottom Right x430 起；`default` 后缀 x512 起 #73767C；chevron 墨迹 x571..578 | 相对页标签 `(0,58,126,28)`、下拉 `(126,58,191,28)` 即绝对 (398,143)；图标 16×16 起点 x407（墨迹 409..420）、文本 pl7 即 x430、后缀 pl6、chevron 12px 右距 8；`bottom_right` 显示“右下”+`default` | 盒/图标/字位 0；中文标签较短 |
+| 通知组列表盒 | (272,183) 364×214（含 1px #26282C 边框、圆角 4）；内首行 (281,184) 332×24 选中底 #33353B；行高 24、文字 pl8 x289；内部滚动条轨道 9px / 滑块 7px 右距 | 列表盒相对 `(0,98,364,214)`；首行 `(9,99,332,24)` 同坐标同色；行高 24、pl8；Scrollbar track 9 / thumb 7 inset 2 | 盒/行 0；滚动条滑块长度随真实分组数（keyide 11 组 vs 参考 9+ 组） |
+| 右侧“弹出窗口类型” | 标签 x652 字形 y193..204；下拉 (728,183) 127×28（Bg #26282C、边 #40434A、圆角 4）文本 Balloon x738 起 | 标签相对 `(380,98,76,28)`（绝对 x652）；下拉 `(456,98,127,28)`（绝对 728,183）；`controls::combo_box` 同令牌；中文“气球”/“粘性气球”/“无弹出窗口” | 盒 0；中文文案宽差 |
+| 在工具窗口中显示 / 播放声音 | 复选框 (652,223)/(652,252) 16×16（工具窗已选 #3574F0、播放未选 #2B2D30/边 #5A5D63）；标签 x676；扬声器图标墨迹 (759..771,254..265) #C3C5CB | 相对 `(380,138,16,16)`/`(380,167,16,16)`；标签 pl8 即 x676；预览按钮 `(486,167,16,16)` 即绝对 (758,252)（墨迹 759..771/254..266），Icon 用 s.icon #C3C5CB | 0（图标 1px 墨迹高差） |
+| 不再询问标签/边框盒 | 标签字形 y420..432 x272；边框盒 (272,440) 596×185 1px #26282C；禁用减号图标 (279..291,452) #5A5A5A | 标签相对 y332 高 16；盒相对 `(0,355,596,185)`；减号按钮相对 `(1,356,24,24)`，13×1 横线居中墨迹 (279..291,452) #5A5A5A | 0 |
+| 颜色令牌 | 内容底 #191A1C；选中复选 #3574F0；未选盒 #2B2D30/边 #5A5D63；下拉边 #40434A；列表边框/分隔 #26282C；选中行 #33353B；次要字/默认后缀 #73767C；列表边框 #26282C | 全部复用 `s.content_bg / checkbox_checked / control_bg / control_border / input_border / border / menu_border / text_secondary / menu_bg`；实拍逐值一致 | 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | 重做前 43511/339160=12.83% → 重做后 **16786/339160 = 4.95%**（mean delta 4.424；sidebar 12.73%、header 10.46%、footer 2.63%）；剩余为英文参考 vs 中文文案/字体栅格、真实通知分组名不同（keyide 11 个真实分组 vs IDEA 静态组列表）与滚动条滑块长度 | 记录 |
+
+### 27.3 选项/行为/测试
+- 真实控件与 4 个 `idea.settings.notifications.*` raw key（Application 作用域）：`show_balloons=true`、`system_notifications=true`、`notification_location="bottom_right"`（4 项：右上/右下/左上/左下）、`groups={}`（分组覆盖：`display_type` none/balloon/sticky_balloon、`should_log`、`play_sound`）；`do_not_ask=[]`（可选已持久化列表，本页可选中移除）。列表分组来自 `NotificationService::group_descriptors()` 真实注册分组（IDE 内置 10 组 + 产品/插件组），显示名按小写排序；无分组时显示“未配置通知”。
+- 行为：两项全局开关；位置下拉菜单 4 项带方向图标与 `default` 后缀；分组行选择不置脏；弹出窗口类型菜单 3 项（无弹出窗口/气球/粘性气球）且受“显示气球通知”联动禁用（菜单不可打开、显示无弹出窗口）；“在工具窗口中显示”/“播放声音”切换选中组设置；扬声器按钮调用 Windows `MessageBeep` 并页脚提示“已预览声音：<组>”；不再询问列表选中行后减号启用，移除进入草稿；Apply 事务写回并清脏，同时把分组 `display_type` 同步回 `NotificationService` 描述符（Toast/通知中心真实消费者读取）；放弃草稿恢复已保存值；重开窗口读回持久化值。
+- 测试：`notifications_page_controls_groups_menus_apply_persist_and_reset`（控件存在/默认值/分组选择/弹出类型菜单/工具窗/播放声音/预览/系统通知/位置菜单/显示气球联动/Apply 落盘/描述符同步/放弃/重开）、`notifications_page_do_not_ask_list_removal_apply_persist_and_reset`（预置两条不再询问、选中移除、Apply 持久化、重开读回）、`notifications_page_matches_measured_layout_geometry`（页宽 596 与 15 处相对坐标：两复选、位置标签/下拉、列表盒、首行、右侧标签/下拉、两复选、扬声器、不再询问标题/盒/减号按钮）。
+- 运行时未接线：`show_balloons`/`system_notifications`/`notification_location`/分组 `should_log`/`play_sound` 目前仅持久化（分组 `display_type` 已驱动 Toast/通知中心描述符）；不再询问列表无运行时询问拦截后端，仅持久化可移除条目；位置下拉尚未驱动真实通知气泡摆放。
+- 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 notifications 旧 4 选项通用规格；`notifications` 工厂 key 切换为专用页。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1144 passed / 5 ignored / 0 failed**（根 375、platform 441+5 ignored、product-idea 72、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。

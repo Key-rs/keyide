@@ -244,6 +244,15 @@ geometry/pixel tests remain the visual acceptance evidence.
   本机 IDEA 2026.3 中文语言包 `IdeBundle/LangBundle/ProjectBundle/AnalysisBundle/ProjectConceptBundle` 资源；
   工具栏图标为独立绘制的 gpui-kit 矢量图形，未复制 JVM 源码。
 
+- 设置页「通知」专用页（`crates/keyide-product-idea/src/settings_pages/notifications_page.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `NotificationsConfigurable.java`、`NotificationsConfigurableUi.kt`、
+  `NotificationsConfigurablePanel.java`、`NotificationSettingsUi.kt`、`NotificationSettings.kt`、
+  `DoNotAskConfigurableUi.kt`、`NotificationsConfigurationImpl.java`、`NotificationLocation.kt`；中文文案参考
+  本机 IDEA 2026.3 中文语言包 `IdeBundle/IdeCoreBundle.properties`；通知位置四枚 16×16 图标与 16×16
+  播放声音图标取自本机 IDEA Community (OSS) 安装包 `lib/intellij.platform.icons.jar` 的
+  `expui/actions/notifications{TopRight,BottomRight,TopLeft,BottomLeft}_dark.svg` 与
+  `expui/actions/playSound_dark.svg`（Apache-2.0，JetBrains；播放图标重着色为单色掩码）。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（记录于 `PLAN.md` 当前总计划/历史提交；旧版硬化计划文档已清理）参考 IntelliJ Community
