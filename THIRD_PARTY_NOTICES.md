@@ -439,3 +439,9 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   `GpgSignConfigurableRow` 等类行为；中文文案取自本机 IDEA 2026.3 中文语言包
   `messages/GitBundle`/`messages/VcsBundle`/`messages/DvcsBundle`；文件夹/展开箭头/复选/spinner 控件
   复用独立绘制的 gpui-kit 组合，未复制 JVM 图标资产。
+
+
+- `vcs.github` 与 `vcs.gitlab` 的页面结构、文案与空态/复选布局参考 IntelliJ Community（Apache-2.0）
+  `GithubSettingsConfigurable`、`GitLabSettingsConfigurable` 页面行为及本机 IDEA 2026.3 实测参考帧；
+  中文标签为对应英文文案的中文界面表述；表格/工具栏/复选/输入控件为独立绘制的 gpui-kit 组合，
+  未复制 JVM 图标资产。
