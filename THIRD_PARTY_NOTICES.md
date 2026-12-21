@@ -393,3 +393,10 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsBundle`/`messages/GitBundle`/
   `messages/ApplicationBundle`；下拉 chevron、spinner 三角与复选控件为独立绘制的 gpui-kit 组合，
   未复制 JVM 图标资产。
+
+- `vcs.log` 的页面行为、布局、文案与持久化语义参考 IntelliJ Community（Apache-2.0）
+  `VcsLogConfigurable.kt`、`VcsLogApplicationSettings.kt`、`VcsLogSharedSettings.java`、
+  `FileHistoryUiProperties.kt`、`VcsLogDefaultColumn.kt`、`VcsLogColumnUtil.kt`；
+  中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsLogBundle`、`messages/UIBundle`、
+  `messages/ApplicationBundle` 与 `messages/GitBundle`（GPG 签名列名）；控件为独立绘制的
+  gpui-kit 组合，未复制 JVM 图标资产。
