@@ -18,6 +18,7 @@ use keyide_platform::tasks::CancelToken;
 use keyide_platform::vcs::{
     self as platform_vcs, CommitRequest, CommitResult, FileStatus, VcsAnnotationLine,
     VcsCapabilities, VcsChange, VcsChangeList, VcsError, VcsProvider, VcsRevision,
+    VcsSettingsSupport,
 };
 use keyide_platform::vfs::LocalFileSystem;
 
@@ -71,8 +72,16 @@ impl Plugin for GitPlugin {
         contribute_project_configurable(
             host,
             ConfigurableEP::new("vcs.git", "Git")
-                .with_description("配置 Git 版本控制设置。")
-                .with_keywords(["git", "版本控制", "提交", "分支"])
+                .with_description("配置 Git 可执行文件、提交/推送行为与受保护分支。")
+                .with_keywords([
+                    "git",
+                    "版本控制",
+                    "提交",
+                    "推送",
+                    "分支",
+                    "可执行文件",
+                    "受保护分支",
+                ])
                 .in_scope(SettingScope::Project)
                 .with_parent("vcs")
                 .with_group_weight(-500)
@@ -133,6 +142,13 @@ impl VcsProvider for GitVcs {
     fn can_handle(&self, root: &Path) -> bool {
         let marker = root.join(".git");
         LocalFileSystem.is_dir(&marker) || LocalFileSystem.is_file(&marker)
+    }
+
+    fn settings_support(&self) -> VcsSettingsSupport {
+        VcsSettingsSupport {
+            display_name: "Git",
+            standard_options: &["Update"],
+        }
     }
 
     fn status(&self, root: &Path, cancel: &CancelToken) -> Result<VcsChangeList, VcsError> {

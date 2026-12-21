@@ -200,7 +200,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("外观"));
 
-        // 展开箭头不改变当前页；版本控制页列出 12 个真实子页链接（按权重→标题排序）。
+        // 展开箭头不改变当前页；版本控制页列出 11 个真实子页链接（按 IDEA 权重顺序）。
         window.click("settings-toggle-vcs", cx);
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("外观"));
@@ -213,15 +213,14 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
             Some("配置与项目中使用的版本控制相关的设置")
         );
         for (id, title) in [
-            ("vcs.ignored-files", "已忽略的文件"),
-            ("vcs.commit", "提交"),
-            ("vcs.shelf", "搁置"),
-            ("vcs.file-status-colors", "文件状态颜色"),
-            ("vcs.log", "日志"),
             ("vcs.changelist", "更改列表"),
-            ("vcs.mapping", "目录映射"),
+            ("vcs.commit", "提交"),
             ("vcs.confirmation", "确认"),
+            ("vcs.mapping", "目录映射"),
+            ("vcs.file-status-colors", "文件状态颜色"),
             ("vcs.issue-navigation", "问题导航"),
+            ("vcs.log", "日志"),
+            ("vcs.shelf", "搁置"),
             ("vcs.git", "Git"),
             ("vcs.github", "GitHub"),
             ("vcs.gitlab", "GitLab"),
@@ -231,6 +230,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
                 Some(title)
             );
         }
+        assert!(window.try_find("settings-link-vcs.ignored-files").is_none());
         window.click("settings-link-vcs.log", cx);
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("日志"));

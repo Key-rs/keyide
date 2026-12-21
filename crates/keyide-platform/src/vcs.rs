@@ -172,10 +172,28 @@ impl fmt::Display for VcsError {
 
 impl std::error::Error for VcsError {}
 
+/// 标准 VCS 选项 id（对齐 IDEA `VcsConfiguration.StandardOption`，用于“Show options before”等页面）。
+pub const VCS_STANDARD_OPTIONS: &[&str] =
+    &["Add", "Remove", "Checkout", "Update", "Status", "Edit"];
+
+/// provider 向通用 VCS 设置页声明的最小能力/身份信息（不依赖具体插件实现）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VcsSettingsSupport {
+    /// 用于设置页注释/适用列表的显示名（例如 `Git`）。
+    pub display_name: &'static str,
+    /// 该 provider 支持的标准选项 id（如 `Update`）。
+    pub standard_options: &'static [&'static str],
+}
+
 pub trait VcsProvider: Send + Sync {
     fn id(&self) -> &'static str;
     fn display_name(&self) -> &'static str;
     fn can_handle(&self, root: &Path) -> bool;
+
+    /// 设置页能力声明；默认无任何额外设置能力。
+    fn settings_support(&self) -> VcsSettingsSupport {
+        VcsSettingsSupport::default()
+    }
     fn status(&self, root: &Path, cancel: &CancelToken) -> Result<VcsChangeList, VcsError>;
     /// 返回指定文件的 unified diff 文本（无差异/未跟踪文件可为空）。
     fn diff(&self, root: &Path, path: &Path, cancel: &CancelToken) -> Result<String, VcsError>;

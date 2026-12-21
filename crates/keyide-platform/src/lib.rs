@@ -40,6 +40,7 @@ pub mod paths;
 pub mod plugin;
 pub mod project_model;
 pub mod readiness;
+pub mod regex_support;
 pub mod remote;
 pub mod runtime;
 pub mod scan_policy;
@@ -223,9 +224,10 @@ pub use tool_windows::{
 };
 pub use vcs::{
     ChangeListEvent, ChangeListEventStream, ChangeListManager, CommitRequest, CommitResult,
-    DEFAULT_CHANGE_LIST_ID, FileStatus, LocalChangeList, VCS_EP, VcsAnnotationLine,
-    VcsCapabilities, VcsChange, VcsChangeList, VcsContribution, VcsDirectoryMapping, VcsError,
-    VcsProvider, VcsRevision, VcsRoot, VcsRootMap,
+    DEFAULT_CHANGE_LIST_ID, FileStatus, LocalChangeList, VCS_EP, VCS_STANDARD_OPTIONS,
+    VcsAnnotationLine, VcsCapabilities, VcsChange, VcsChangeList, VcsContribution,
+    VcsDirectoryMapping, VcsError, VcsProvider, VcsRevision, VcsRoot, VcsRootMap,
+    VcsSettingsSupport,
 };
 pub use version::{Version, VersionRange};
 pub use vfs::{

@@ -21,7 +21,7 @@ use keyide_platform::ui::settings::{
 
 pub use descriptors::{BUILTIN_GROUPS, BUILTIN_PAGES};
 pub use plugin_pages::BUNDLED_PLUGIN_PAGES;
-pub use vcs_children::{VCS_HUB_CHILDREN_PROVIDER, vcs_hub_children};
+pub use vcs_children::{VCS_HUB_CHILDREN, VCS_HUB_CHILDREN_PROVIDER, vcs_hub_children};
 
 /// 尚未迁移到独立页面工厂的真实待做页统一使用的通用页面工厂 key。
 pub const GENERIC_PAGE_FACTORY_KEY: &str = "generic.page";
@@ -391,7 +391,11 @@ pub fn known_factory_keys() -> BTreeSet<String> {
     keys.insert(GENERIC_PAGE_FACTORY_KEY.to_string());
     keys.insert(keyide_platform::ui::settings::SCHEMA_FORM_FACTORY_KEY.to_string());
     keys.insert(keyide_platform::ui::settings::GROUP_OVERVIEW_FACTORY_KEY.to_string());
-    for page in BUILTIN_PAGES.iter().chain(BUNDLED_PLUGIN_PAGES.iter()) {
+    for page in BUILTIN_PAGES
+        .iter()
+        .chain(BUNDLED_PLUGIN_PAGES.iter())
+        .chain(VCS_HUB_CHILDREN.iter())
+    {
         if let BuiltinPageKind::Factory(key) = page.kind {
             keys.insert(key.to_string());
         }
@@ -406,7 +410,11 @@ pub fn providers() -> SettingsProviders {
     for key in known_factory_keys() {
         providers.register_factory(key);
     }
-    for page in BUILTIN_PAGES.iter().chain(BUNDLED_PLUGIN_PAGES.iter()) {
+    for page in BUILTIN_PAGES
+        .iter()
+        .chain(BUNDLED_PLUGIN_PAGES.iter())
+        .chain(VCS_HUB_CHILDREN.iter())
+    {
         if let Some(provider) = page.provider {
             providers.register_provider(provider, |_| true);
         }

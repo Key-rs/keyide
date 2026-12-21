@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, Global, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px, relative,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 
 use crate::design::Settings;
@@ -84,7 +84,8 @@ impl SettingsPageFactory for GroupOverview {
         _window: &mut Window,
         _cx: &mut App,
     ) -> Option<AnyElement> {
-        let mut links = div().flex().flex_col().gap_1().w_full();
+        // VCS hub 等 ConfigurableGroup 总览实测：链接列缩进 24px、行高 16px、行距 5px（行距 21px）。
+        let mut links = div().flex().flex_col().gap(px(5.)).pl(px(24.)).w_full();
         for child in &node.children {
             let child_id = child.id.clone();
             let navigate_context = context.clone();
@@ -96,10 +97,11 @@ impl SettingsPageFactory for GroupOverview {
                     )))
                     .aria_label(child.title.clone())
                     .test_support()
-                    .h(px(24.))
+                    .h(px(16.))
                     .flex()
                     .items_center()
                     .text_size(px(13.))
+                    .line_height(px(16.))
                     .text_color(s.link)
                     .cursor_pointer()
                     .hover(|style| style.text_color(s.link_hover))
@@ -118,7 +120,7 @@ impl SettingsPageFactory for GroupOverview {
                 .test_support()
                 .flex()
                 .flex_col()
-                .gap_4()
+                .gap(px(12.))
                 .w_full()
                 .max_w(px(760.))
                 .child(
@@ -127,7 +129,7 @@ impl SettingsPageFactory for GroupOverview {
                         .aria_label(node.description.clone())
                         .test_support()
                         .text_size(px(13.))
-                        .line_height(relative(1.55))
+                        .line_height(px(16.))
                         .text_color(s.text)
                         .child(node.description.clone()),
                 )

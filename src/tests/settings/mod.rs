@@ -164,3 +164,12 @@ mod reader_mode_tests;
 
 #[cfg(test)]
 mod framework_tests;
+
+#[cfg(test)]
+mod vcs_hub_tests;
+
+#[cfg(test)]
+mod vcs_changelist_tests;
+
+#[cfg(test)]
+mod vcs_issue_navigation_tests;

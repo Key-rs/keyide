@@ -54,4 +54,9 @@ pub(super) trait SettingsPageModule {
     fn debug_value(&self, _field: &str) -> Option<String> {
         None
     }
+
+    /// 测试/诊断用的页面输入框（可选实现）。
+    fn debug_input(&self, _field: &str) -> Option<Entity<InputState>> {
+        None
+    }
 }

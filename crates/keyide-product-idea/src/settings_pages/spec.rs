@@ -530,24 +530,7 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "vcs.changelist" => vec![sec(
-            "更改列表",
-            "配置更改列表的激活与编辑规则。",
-            vec![
-                b(
-                    "activate_on_focus",
-                    "移动焦点时激活",
-                    "光标进入文件时激活对应更改列表。",
-                    true,
-                ),
-                b(
-                    "allow_edit_inactive",
-                    "允许编辑非活动列表",
-                    "可直接修改非活动更改列表中的文件。",
-                    false,
-                ),
-            ],
-        )],
+
         "vcs.mapping" => vec![sec(
             "目录映射",
             "配置 VCS 根目录与本地路径映射。",
@@ -582,26 +565,7 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 b("move", "移动前确认", "跨 VCS 移动文件前请求确认。", false),
             ],
         )],
-        "vcs.issue-navigation" => vec![sec(
-            "问题导航",
-            "配置提交消息中问题编号的识别与跳转。",
-            vec![
-                b(
-                    "enabled",
-                    "启用问题导航",
-                    "将提交消息中的问题编号转为链接。",
-                    true,
-                ),
-                t(
-                    "pattern",
-                    "问题模式",
-                    "匹配问题编号的正则表达式。",
-                    "[A-Z]+-\\d+",
-                    "例如 [A-Z]+-\\d+",
-                    true,
-                ),
-            ],
-        )],
+
         "vcs.git" => vec![sec(
             "Git",
             "配置 Git 可执行文件与常用行为。",

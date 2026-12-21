@@ -968,8 +968,9 @@ BuiltinPageDescriptor::generic(
         ide("intellij.platform.vcs.log.impl"),
     )
     .source("vcs.log", "vcs.log.settings.group.title", "messages.VcsLogBundle")
-    .provider("com.intellij.vcs.log.impl.VcsLogConfigurableProvider")
+    .provider("com.intellij.vcs.log.ui.VcsLogConfigurableProvider")
     .parent("vcs")
+    .weight(40)
 ,
 // ---------------------------------------------------------------- build group
     BuiltinPageDescriptor::generic(

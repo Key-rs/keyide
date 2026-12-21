@@ -47,6 +47,8 @@ mod spec;
 mod sticky_lines_page;
 mod trusted_locations_page;
 mod updates_page;
+mod vcs_changelist_page;
+mod vcs_issue_navigation_page;
 mod widgets;
 
 pub use generic::GenericPagesDraft;
@@ -265,8 +267,8 @@ impl IdeaSettingsPages {
         subscriptions.extend(actions_on_save_page::watch_inputs(&actions_on_save_ui, cx));
         subscriptions.extend(console_font_page::watch_inputs(&console_font_ui, cx));
         subscriptions.extend(external_tools_page::watch_inputs(&external_tools_ui, cx));
-        let modules: Vec<Box<dyn SettingsPageModule>> =
-            vec![Box::new(reader_mode_page::init_page(
+        let modules: Vec<Box<dyn SettingsPageModule>> = vec![
+            Box::new(reader_mode_page::init_page(
                 window,
                 cx,
                 PageInitContext {
@@ -275,7 +277,28 @@ impl IdeaSettingsPages {
                     settings: settings.clone(),
                     view: init.view.clone(),
                 },
-            ))];
+            )),
+            vcs_changelist_page::init_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ),
+            vcs_issue_navigation_page::init_page(
+                window,
+                cx,
+                PageInitContext {
+                    application: init.application.clone(),
+                    project: init.project.clone(),
+                    settings: settings.clone(),
+                    view: init.view.clone(),
+                },
+            ),
+        ];
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -335,6 +358,14 @@ impl IdeaSettingsPages {
             .iter()
             .find(|module| module.page_id() == page_id)
             .and_then(|module| module.debug_value(field))
+    }
+
+    /// 新注册页面的输入框实体（测试/宿主驱动，可选实现）。
+    pub fn form_input(&self, page_id: &str, field: &str) -> Option<Entity<InputState>> {
+        self.modules
+            .iter()
+            .find(|module| module.page_id() == page_id)
+            .and_then(|module| module.debug_input(field))
     }
 
     fn module_content_widths(&self) -> Vec<(String, f32)> {

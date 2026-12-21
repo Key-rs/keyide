@@ -883,24 +883,7 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "vcs.changelist" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "activate_on_focus",
-                    label: "移动焦点时激活",
-                    help: "光标进入文件时激活对应更改列表。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "allow_edit_inactive",
-                    label: "允许编辑非活动列表",
-                    help: "可直接修改非活动更改列表中的文件。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
+
         "vcs.commit" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",
@@ -1079,28 +1062,7 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "vcs.issue-navigation" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "enabled",
-                    label: "启用问题导航",
-                    help: "将提交消息中的问题编号转为链接。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "pattern",
-                    label: "问题模式",
-                    help: "匹配问题编号的正则表达式。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "[A-Z]+-\\d+",
-                        placeholder: "例如 [A-Z]+-\\d+",
-                        required: true,
-                    },
-                },
-            ],
-        }]),
+
         "vcs.log" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

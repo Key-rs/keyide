@@ -52,8 +52,8 @@ fn nested_parent_overviews_links_navigation_follow_community_hierarchy(cx: &mut 
         vec!["外观与行为", "系统设置", "更新"]
     );
     assert_eq!(
-        path_titles_of(&tree, "vcs.ignored-files"),
-        vec!["版本控制", "已忽略的文件"]
+        path_titles_of(&tree, "vcs.changelist"),
+        vec!["版本控制", "更改列表"]
     );
 
     cx.update(|window, cx| {
@@ -145,10 +145,14 @@ fn nested_parent_overviews_links_navigation_follow_community_hierarchy(cx: &mut 
         view.update(cx, |view, cx| view.select_page("vcs", true, cx));
         window.render_frame(cx);
         for id in [
-            "vcs.ignored-files",
+            "vcs.changelist",
             "vcs.commit",
-            "vcs.shelf",
+            "vcs.confirmation",
+            "vcs.mapping",
+            "vcs.file-status-colors",
+            "vcs.issue-navigation",
             "vcs.log",
+            "vcs.shelf",
             "vcs.git",
             "vcs.github",
             "vcs.gitlab",
