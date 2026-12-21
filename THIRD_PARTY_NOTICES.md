@@ -406,3 +406,10 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   `ShelfStorageConfigurationUi.kt`、`ShelveChangesManager.kt`、`VcsConfiguration.java`；
   中文文案取自本机 IDEA 2026.3 中文语言包 `messages/VcsBundle`；弹层与控件为独立绘制的
   gpui-kit 组合，未复制 JVM 图标资产。
+
+- `vcs.mapping` 的页面行为、布局、文案与目录映射/弹层语义参考 IntelliJ Community（Apache-2.0）
+  `VcsMappingConfigurable.kt`、`VcsDirectoryConfigurationPanel.kt`、
+  `VcsMappingConfigurationDialog.kt`、`SuggestedVcsComparator.kt`、`VcsDirectoryMapping.java`、
+  `NewMappings.java`、`VcsSharedProjectSettings.kt`；中文文案取自本机 IDEA 2026.3 中文语言包
+  `messages/VcsBundle`/`messages/UIBundle`；表格/工具栏/弹层与控件为独立绘制的 gpui-kit 组合，
+  未复制 JVM 图标资产。
