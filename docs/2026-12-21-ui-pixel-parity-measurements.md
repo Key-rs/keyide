@@ -362,7 +362,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `system-settings.date-format` | 5.37% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.language-region` | 5.97% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.certificates` | 5.54% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
-| `system-settings.http-proxy` | 11.96% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.http-proxy` | 4.85% | 完成（`d929c0c`） | 见 §23；中文标签列宽自适应右移 45px，其余 0 偏移 |
 | `system-settings.passwords` | 9.27% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.elevation` | 4.84% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.trusted-hosts` | 4.71% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
@@ -459,3 +459,13 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：添加对话框以路径输入替代原生文件选择器；未解析 X.509 证书 CN/有效期/指纹，未写入 JVM/系统信任库（仅持久化路径列表）；列表/详情截图非空态无 IDEA 参考（总账登记）。
 - 自动 diff（阈值 8）：content 4240/339160 = 1.25%（mean delta 1.18；sidebar 17.67%、header 15.95%、footer 2.63%）；剩余为中文文案与英文参考、字体栅格差；边框/图标/空态/详情文字位置 0 偏移。
 - 通用页更新为 109 页/327 选项 + 7 个专用占位页；门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1200 passed / 5 ignored / 0 failed**（根 458）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 23. 设置页逐页像素对齐 #9：`system-settings.http-proxy` HTTP 代理（2026-12-21，提交 `d929c0c`）
+
+- 参考：`.scratch/idea-ref/settings/system-settings.http-proxy.png`（884×692，Islands Dark，English UI）；keyide 实拍/证据：`.scratch/ui-parity-rework/settings/system-settings.http-proxy/{after,manual-dialog,compare}.png`、`diff.json`。
+- 源码真值：`ProxySettingsUi.kt`（无代理/自动检测+PAC 复选与 URL/清空密码/手动 HTTP+SOCKS/主机/端口 0..65535 spinner/例外主机 RawCommandLineEditor+示例/代理认证登录密码记住/检查连接；自动组、手动组、认证组联动与 enabledIf）、`HttpProxyConfigurable.java`、`OverrideCapableProxySettings.kt`（默认 DIRECT/AUTO 状态、`ProxyPort` 默认 80、`ProxyConfiguration.autodetect`）、`UIBundle/IdeBundle` 中文（`proxy.direct.rb` 等 21 条 + 校验错误 6 条/连接检查 6 条）。
+- 几何对照：页面宽 582；单选圆钮视觉 18×18（16px 槽位居中溢出 1px）中心 (279.5,98.5)/(279.5,127.5)/(279.5,259.5)/(303.5,288.5)/(373.5,288.5) 与参考一致；PAC 复选 (296,154) 16×16（下移修正 1px）；PAC URL 框 (532,149) 322×28、示例 x532 y186；清除密码 (296,212) 124×28；主机/端口/例外标签 x296；中文最长标签「不为以下项使用代理:」约 121px，按 IDEA FormBuilder 网格自适应列宽 130px，三行字段列整体右移 45px（主机 (426,310) 428×28、端口 spinner (426,350) 93×28 + 分隔 x491 + 文本墨迹 x470..484 + 实心三角 (500,358..369)/(500,366..370)（参考 +45）、例外 (426,390) 428×28 + 展开双向箭头 (831,397) 14×14 与参考 0 偏移），字段右边仍为 x=854；评论示例 x426（紧随例外字段起点）；代理身份验证复选 (296,451) 16×16、登录/密码框 (385,480)/(385,520) 469×28、记住复选 (385,560) 16×16 与参考一致；检查连接 (272,589) 132×28 0 偏移。颜色令牌：内容底 #191A1C、复选选中 #3574F0、未选 #2B2D30/边 #5A5D63、禁用 #393B40、描边 #40434A、禁用输入边 #33353B、字禁用 #4C4F56、链接 #71A1FE、外链箭头 #C3C5CB 全部逐像素一致。
+- 行为/测试：默认自动检测（auto）、PAC 关、HTTP、端口 80、未认证；模式切换联动 PAC/手动/认证组禁用；系统代理链接、清空密码（清 auth/remember/login/password + CredentialStore）；例外主机展开对话框（多行 Textarea、逗号/换行归一化、确定/取消）；校验空主机/无效主机/端口/登录/密码/PAC URL 并在页脚报错阻止 Apply 并定位页；HTTP/SOCKS 单选与端口 ±、检查连接（本地监听成功/失败）；Apply 写 10 个 raw key，记住密码勾选才写 CredentialStore、取消记住/切走删除；放弃恢复已保存值；重开读回。测试：`http_proxy_page_controls_modes_validation_apply_persist_and_reset`、`http_proxy_exceptions_dialog_remember_credentials_and_edge_validation`、`http_proxy_page_matches_measured_layout_geometry`；通用页测试迁移到 `system-settings.passwords`。通用页更新为 108 页/323 选项 + 8 个专用占位页。
+- 运行时未接线：系统代理设置链接仅显示 `ms-settings:network-proxy` 提示、检查连接为同步 TCP 连接探测（无 URL 输入对话框/真实 HTTP 请求）、记住密码仅控制 CredentialStore 落库、代理配置未驱动真实 HTTP 客户端。
+- 自动 diff（阈值 8）：content 16443/339160 = 4.85%（mean delta 2.838；sidebar 17.64%、header 14.60%、footer 2.63%）；剩余为英文参考 vs 中文文案、CJK/拉丁字体栅格与中文标签导致的字段列右移 45px，其余控件盒/图标/文字行位 0 偏移。
+- 门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1202 passed / 5 ignored / 0 failed**（根 460）；可见占位扫描 `TOTAL 5`（可见 0）。
