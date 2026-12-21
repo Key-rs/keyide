@@ -11,7 +11,7 @@ use std::rc::Rc;
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Global,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EntityId, Global,
     KeyDownEvent, Pixels, Subscription, TaskExt as _, TitlebarOptions, WeakEntity, Window,
     WindowBounds, WindowKind, WindowOptions, point, px, size,
 };
@@ -203,6 +203,9 @@ pub trait SettingsPagesController: 'static {
         events: &[SettingsChanged],
     );
 
+    /// 设置目录/扩展贡献变化后由通用壳回调：产品页宿主据此同步动态页（通用页/旧插件页）。
+    fn on_catalog_changed(&mut self, _tree: &[TreeNode], _window: &mut Window, _cx: &mut App) {}
+
     fn render_page(
         &self,
         page_id: &str,
@@ -335,7 +338,12 @@ pub struct SettingsView {
     pub(crate) pending_switch: Option<String>,
     pub(crate) settings_events: Rc<RefCell<Vec<SettingsChanged>>>,
     _settings_subscription: Option<SettingsSubscription>,
+    /// 目录输入（插件/扩展贡献/禁用状态）变化标记；渲染前按需重建树快照。
+    pub(crate) catalog_dirty: bool,
+    /// 上次构建目录快照时的应用扩展注册表修订号。
+    pub(crate) extensions_revision: u64,
     _subscriptions: Vec<Subscription>,
+    _input_subscriptions: Vec<(EntityId, Subscription)>,
 }
 
 impl SettingsView {
@@ -415,29 +423,52 @@ impl SettingsView {
             schema_form::SchemaFormRegistry::new(&tree, settings_service.as_ref(), window, cx);
         let mut subscriptions = Vec::new();
         subscriptions.push(watch_search(&search, cx));
-        for input in pages.borrow().inputs(cx) {
-            subscriptions.push(watch_input(&input, cx));
-        }
-        for input in schema_forms.inputs() {
-            subscriptions.push(watch_input(&input, cx));
+        let mut input_subscriptions = Vec::new();
+        for input in pages
+            .borrow()
+            .inputs(cx)
+            .into_iter()
+            .chain(schema_forms.inputs())
+        {
+            let id = input.entity_id();
+            if input_subscriptions
+                .iter()
+                .any(|(watched, _): &(EntityId, Subscription)| *watched == id)
+            {
+                continue;
+            }
+            input_subscriptions.push((id, watch_input(&input, cx)));
         }
         if let Some(host) = crate::host::settings_host(cx) {
-            let on_change: Rc<dyn Fn(&mut App)> = {
+            let language_on_change: Rc<dyn Fn(&mut App)> = {
                 let weak = view_weak.clone();
                 Rc::new(move |cx| {
                     let _ = weak.update(cx, |_, cx| cx.notify());
                 })
             };
             if let Some(subscription) =
-                host.subscribe_language(cx, parent_window, on_change.clone())
+                host.subscribe_language(cx, parent_window, language_on_change)
             {
                 subscriptions.push(subscription);
             }
-            if let Some(subscription) = host.subscribe_extension_host(cx, on_change) {
+            let host_on_change: Rc<dyn Fn(&mut App)> = {
+                let weak = view_weak.clone();
+                Rc::new(move |cx| {
+                    let _ = weak.update(cx, |view, cx| {
+                        view.catalog_dirty = true;
+                        cx.notify();
+                    });
+                })
+            };
+            if let Some(subscription) = host.subscribe_extension_host(cx, host_on_change) {
                 subscriptions.push(subscription);
             }
         }
         let history = vec![selected.clone()];
+        let extensions_revision = application
+            .as_ref()
+            .map(Application::extensions_revision)
+            .unwrap_or(0);
         Self {
             window: window_handle,
             parent_window,
@@ -462,7 +493,10 @@ impl SettingsView {
             pending_switch: None,
             settings_events,
             _settings_subscription: settings_subscription,
+            catalog_dirty: false,
+            extensions_revision,
             _subscriptions: subscriptions,
+            _input_subscriptions: input_subscriptions,
         }
     }
 

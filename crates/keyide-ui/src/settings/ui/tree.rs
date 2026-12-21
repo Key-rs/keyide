@@ -15,7 +15,7 @@ pub enum NodeKind {
     Page,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TreeNode {
     pub id: String,
     pub title: String,
@@ -258,6 +258,69 @@ pub fn ancestor_ids(roots: &[TreeNode], id: &str) -> Vec<String> {
     let mut path = path_ids(roots, id).unwrap_or_default();
     path.pop();
     path
+}
+
+/// 目标节点的直接父节点 id（根节点返回 `None`）。
+pub fn parent_id(roots: &[TreeNode], id: &str) -> Option<String> {
+    fn walk(node: &TreeNode, id: &str) -> Option<String> {
+        if node.id == id {
+            return None;
+        }
+        for child in &node.children {
+            if child.id == id {
+                return Some(node.id.clone());
+            }
+            if let Some(found) = walk(child, id) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    roots.iter().find_map(|root| walk(root, id))
+}
+
+fn flatten_ids(nodes: &[TreeNode], out: &mut Vec<String>) {
+    for node in nodes {
+        out.push(node.id.clone());
+        flatten_ids(&node.children, out);
+    }
+}
+
+fn is_usable_fallback(node: &TreeNode, tokens: &[String]) -> bool {
+    node.id != "settings-empty" && node_visible(node, tokens)
+}
+
+/// 目录刷新后原选中页消失时的回退目标：
+/// 1. 旧树中的父页（父分组/复合页）若仍存在且未被搜索过滤；
+/// 2. 旧树中距离最近的前后相邻节点（按前序遍历），要求存在且可见；
+/// 3. 空（调用方继续回退到默认页/首个可见页）。
+pub fn fallback_after_removal(
+    old_roots: &[TreeNode],
+    old_selected: &str,
+    new_roots: &[TreeNode],
+    tokens: &[String],
+) -> Option<String> {
+    if let Some(parent) = parent_id(old_roots, old_selected)
+        && let Some(node) = find(new_roots, &parent)
+        && is_usable_fallback(node, tokens)
+    {
+        return Some(parent);
+    }
+    let mut order = Vec::new();
+    flatten_ids(old_roots, &mut order);
+    let pos = order.iter().position(|id| id == old_selected)?;
+    for offset in 1..=order.len() {
+        let before = pos.checked_sub(offset).and_then(|index| order.get(index));
+        let after = order.get(pos + offset);
+        for candidate in [before, after].into_iter().flatten() {
+            if let Some(node) = find(new_roots, candidate)
+                && is_usable_fallback(node, tokens)
+            {
+                return Some(candidate.clone());
+            }
+        }
+    }
+    None
 }
 
 /// 过滤模式下某个节点当前是否应显示。

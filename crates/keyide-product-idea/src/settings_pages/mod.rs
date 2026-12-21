@@ -559,6 +559,27 @@ impl IdeaSettingsPages {
             .consume_events(window, cx, settings.as_ref(), events);
     }
 
+    fn sync_catalog(&mut self, tree: &[TreeNode], window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self
+            .project
+            .as_ref()
+            .map(|project| project.settings_service().clone())
+            .or_else(|| {
+                self.application
+                    .as_ref()
+                    .map(|application| application.settings_service().clone())
+            });
+        self.leaf_pages
+            .sync_from_tree(tree, settings.as_ref(), window, cx);
+        self.plugin_pages.sync_from_application(
+            window,
+            cx,
+            self.application.as_ref(),
+            self.project.as_ref(),
+            settings.as_ref(),
+        );
+    }
+
     /// 组合根页面工厂宿主：只按统一 `factory_key` 分发（SET-3 起不再匹配产品 `NodeKind`）。
     fn render_factory_page(
         &self,
@@ -679,6 +700,12 @@ impl SettingsPagesController for IdeaSettingsPagesController {
     ) {
         self.pages
             .update(cx, |pages, cx| pages.consume_events(window, cx, events));
+    }
+
+    fn on_catalog_changed(&mut self, tree: &[TreeNode], window: &mut Window, cx: &mut App) {
+        self.pages.update(cx, |pages, cx| {
+            pages.sync_catalog(tree, window, cx);
+        });
     }
 
     fn render_page(

@@ -13,6 +13,7 @@ use super::tree;
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.consume_settings_events(window, cx);
+        self.refresh_catalog_if_needed(window, cx);
         let Some(s) = crate::design::current_settings(cx) else {
             return div().size_full().into_any_element();
         };

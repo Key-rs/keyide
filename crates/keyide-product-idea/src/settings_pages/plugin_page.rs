@@ -1,7 +1,7 @@
 //! 设置页 schema 驱动表单（INF-P1.5c）：为插件 `SETTINGS_PAGE_EP` 贡献的
 //! `Configurable` 字段维护草稿，在应用时经 `SettingsService` 的 raw 校验事务保存。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use keyide_platform::application::{Application, Project};
 use keyide_platform::serde_json::Value;
@@ -143,6 +143,21 @@ struct PageDraft {
 }
 
 impl PageDraft {
+    fn new(
+        window: &mut Window,
+        cx: &mut Context<IdeaSettingsPages>,
+        page: Configurable,
+        settings: Option<&SettingsService>,
+    ) -> Self {
+        let fields = page
+            .fields
+            .iter()
+            .cloned()
+            .map(|field| FieldDraft::new(window, cx, field, page.scope, settings))
+            .collect();
+        Self { page, fields }
+    }
+
     fn is_dirty(&self, cx: &App) -> bool {
         self.fields
             .iter()
@@ -164,25 +179,51 @@ impl PluginPagesDraft {
         project: Option<&Project>,
         settings: Option<&SettingsService>,
     ) -> Self {
+        let mut draft = Self::default();
+        draft.sync_from_application(window, cx, application, project, settings);
+        draft
+    }
+
+    /// 目录刷新后同步旧 `SETTINGS_PAGE_EP` 插件页：撤回消失页，新增/更新贡献页（保留未变化草稿）。
+    pub fn sync_from_application(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<IdeaSettingsPages>,
+        application: Option<&Application>,
+        project: Option<&Project>,
+        settings: Option<&SettingsService>,
+    ) {
         let Some(application) = application else {
-            return Self::default();
+            self.pages.clear();
+            return;
         };
         let settings = settings
             .cloned()
             .or_else(|| project.map(|project| project.settings_service().clone()))
             .or_else(|| Some(application.settings_service().clone()));
-        let mut pages = HashMap::new();
-        for entry in keyide_platform::settings_pages::pages(application) {
-            let page = (*entry.value).clone();
-            let fields = page
-                .fields
-                .iter()
-                .cloned()
-                .map(|field| FieldDraft::new(window, cx, field, page.scope, settings.as_ref()))
-                .collect();
-            pages.insert(page.id.clone(), PageDraft { page, fields });
+        let current: Vec<Configurable> = keyide_platform::settings_pages::pages(application)
+            .into_iter()
+            .map(|entry| (*entry.value).clone())
+            .collect();
+        let valid: HashSet<String> = current.iter().map(|page| page.id.clone()).collect();
+        self.pages.retain(|id, _| valid.contains(id));
+        for page in current {
+            let rebuild = if let Some(existing) = self.pages.get_mut(&page.id) {
+                let fields_changed = existing.page.fields != page.fields
+                    || existing.page.scope != page.scope
+                    || existing.page.title != page.title
+                    || existing.page.description != page.description;
+                existing.page = page.clone();
+                fields_changed
+            } else {
+                true
+            };
+            if rebuild {
+                let id = page.id.clone();
+                self.pages
+                    .insert(id, PageDraft::new(window, cx, page, settings.as_ref()));
+            }
         }
-        Self { pages }
     }
 
     pub fn page(&self, id: &str) -> Option<&Configurable> {

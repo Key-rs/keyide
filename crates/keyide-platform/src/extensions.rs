@@ -205,16 +205,27 @@ struct AreaStorage {
 }
 
 /// 扩展点注册表：保存声明与贡献。应用和工程各有一个 area，声明 id 全局唯一。
+/// `revision` 在声明/贡献/撤回时递增，供设置目录等消费者按需重建快照。
 #[derive(Default)]
 pub struct ExtensionRegistry {
     application: AreaStorage,
     project: AreaStorage,
     descriptors: RefCell<Vec<ExtensionPointDescriptor>>,
+    revision: Cell<u64>,
 }
 
 impl ExtensionRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 当前扩展注册表修订号；任何声明/贡献/撤回都会递增。
+    pub fn revision(&self) -> u64 {
+        self.revision.get()
+    }
+
+    fn bump_revision(&self) {
+        self.revision.set(self.revision.get().saturating_add(1));
     }
 
     pub fn declare<T: 'static>(&self, point: &ExtensionPoint<T>) -> Result<(), ExtensionError> {
@@ -235,6 +246,7 @@ impl ExtensionRegistry {
                 area: point.area,
                 type_name: type_name::<T>(),
             });
+        self.bump_revision();
         Ok(())
     }
 
@@ -266,6 +278,7 @@ impl ExtensionRegistry {
             order,
             value: Rc::new(value),
         });
+        self.bump_revision();
         Ok(())
     }
 
@@ -312,6 +325,7 @@ impl ExtensionRegistry {
                 points: RefCell::new(points),
             },
             descriptors: RefCell::new(descriptors),
+            revision: Cell::new(0),
         }
     }
 
@@ -333,7 +347,11 @@ impl ExtensionRegistry {
         let Ok(typed) = stored.downcast::<TypedPoint<T>>() else {
             return 0;
         };
-        typed.remove_plugin(plugin)
+        let removed = typed.remove_plugin(plugin);
+        if removed > 0 {
+            self.bump_revision();
+        }
+        removed
     }
 
     /// 撤销某个插件的全部扩展贡献（应用级与工程级 area 都清），返回移除的条目数。
@@ -347,7 +365,11 @@ impl ExtensionRegistry {
             let points = self.project.points.borrow();
             points.values().map(|slot| slot.remove_plugin(plugin)).sum()
         };
-        application_removed + project_removed
+        let total = application_removed + project_removed;
+        if total > 0 {
+            self.bump_revision();
+        }
+        total
     }
 
     pub fn descriptors(&self) -> Vec<ExtensionPointDescriptor> {
@@ -564,5 +586,27 @@ mod tests {
         assert_eq!(project_items[0].value.0, 2);
         assert_eq!(app_items[0].value.0, 1);
         assert_eq!(project_items[0].plugin, PluginId("p"));
+    }
+
+    #[test]
+    fn revision_tracks_declare_register_and_withdrawal_mutations() {
+        let registry = ExtensionRegistry::new();
+        assert_eq!(registry.revision(), 0);
+        registry.declare(&STRINGS).expect("声明扩展点");
+        let after_declare = registry.revision();
+        assert!(after_declare > 0);
+        registry
+            .register(&STRINGS, PluginId("a"), 0, "a".to_string())
+            .expect("贡献");
+        let after_register = registry.revision();
+        assert!(after_register > after_declare);
+        assert_eq!(
+            registry.remove_plugin_from(&STRINGS, PluginId("b")),
+            0,
+            "未命中撤回不增加修订号"
+        );
+        assert_eq!(registry.revision(), after_register);
+        assert_eq!(registry.remove_plugin_from(&STRINGS, PluginId("a")), 1);
+        assert!(registry.revision() > after_register);
     }
 }

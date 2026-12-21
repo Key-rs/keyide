@@ -173,6 +173,11 @@ impl Application {
         &self.inner.extensions
     }
 
+    /// 扩展注册表修订号（声明/贡献/撤回递增）；设置窗口据此按需重建目录快照。
+    pub fn extensions_revision(&self) -> u64 {
+        self.inner.extensions.revision()
+    }
+
     pub fn settings(&self) -> &SettingsStore {
         &self.inner.settings
     }
@@ -588,6 +593,11 @@ impl Project {
     /// 本工程自己的扩展注册表：按应用已声明的 Project-area 扩展点分叉，贡献按工程隔离。
     pub fn extensions(&self) -> &ExtensionRegistry {
         &self.inner.extensions
+    }
+
+    /// 本工程扩展注册表修订号（声明/贡献/撤回递增）。
+    pub fn extensions_revision(&self) -> u64 {
+        self.inner.extensions.revision()
     }
 
     /// 装载工程作用域插件：贡献落在本工程的扩展注册表与服务容器，并保存最近报告。

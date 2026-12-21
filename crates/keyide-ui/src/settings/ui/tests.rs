@@ -401,3 +401,59 @@ fn page_factory_mode_classifies_group_overview_schema_form_and_custom() {
     assert!(registry.unregister("custom.page").is_some());
     assert!(registry.is_empty());
 }
+
+#[test]
+fn fallback_after_removal_prefers_parent_then_nearest_visible_node() {
+    use super::tree::fallback_after_removal;
+
+    let old_group = vec![TreeNode::group(
+        "root",
+        "Root",
+        "",
+        vec![
+            TreeNode::leaf_with("a", "A", "", NodeKind::Page),
+            TreeNode::leaf_with("b", "B", "", NodeKind::Page),
+            TreeNode::leaf_with("c", "C", "", NodeKind::Page),
+        ],
+    )];
+    let new_group = vec![TreeNode::group(
+        "root",
+        "Root",
+        "",
+        vec![
+            TreeNode::leaf_with("a", "A", "", NodeKind::Page),
+            TreeNode::leaf_with("c", "C", "", NodeKind::Page),
+        ],
+    )];
+    assert_eq!(
+        fallback_after_removal(&old_group, "b", &new_group, &[]),
+        Some("root".to_string()),
+        "父页仍在时优先回退父页"
+    );
+
+    let old_flat = vec![
+        TreeNode::leaf_with("a", "A", "", NodeKind::Page),
+        TreeNode::leaf_with("b", "B", "", NodeKind::Page),
+        TreeNode::leaf_with("c", "C", "", NodeKind::Page),
+    ];
+    let new_flat = vec![
+        TreeNode::leaf_with("a", "A", "", NodeKind::Page),
+        TreeNode::leaf_with("c", "C", "", NodeKind::Page),
+    ];
+    assert_eq!(
+        fallback_after_removal(&old_flat, "b", &new_flat, &[]),
+        Some("a".to_string()),
+        "无父页时回退旧树中最近的可见相邻页"
+    );
+
+    let new_unrelated = vec![TreeNode::leaf_with("x", "X", "", NodeKind::Page)];
+    assert_eq!(
+        fallback_after_removal(&old_group, "a", &new_unrelated, &[]),
+        None
+    );
+    assert_eq!(
+        fallback_after_removal(&old_group, "a", &new_group, &["zzz".to_string()]),
+        None,
+        "父页与相邻页都被搜索过滤时交由调用方继续回退"
+    );
+}

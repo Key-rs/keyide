@@ -6,7 +6,7 @@
 //! 生命周期，并有类型/范围/必填校验。
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use keyide_platform::application::{Application, Project};
 use keyide_platform::serde_json::Value;
@@ -277,6 +277,76 @@ impl GenericPageDraft {
     }
 }
 
+fn collect_generic_leaf_specs(
+    tree: &[keyide_ui::settings::ui::tree::TreeNode],
+) -> Vec<(String, String, String, String)> {
+    let mut leaves: Vec<(String, String, String, String)> = Vec::new();
+    fn walk(
+        nodes: &[keyide_ui::settings::ui::tree::TreeNode],
+        parent: &str,
+        root: &str,
+        out: &mut Vec<(String, String, String, String)>,
+    ) {
+        for node in nodes {
+            let root = if root.is_empty() {
+                node.title.clone()
+            } else {
+                root.to_string()
+            };
+            if node.has_children() {
+                walk(&node.children, &node.title, &root, out);
+            } else if node.kind == keyide_ui::settings::ui::tree::NodeKind::Page
+                && node.factory_key.as_deref() == Some("generic.page")
+            {
+                out.push((
+                    node.id.clone(),
+                    node.title.clone(),
+                    parent.to_string(),
+                    root,
+                ));
+            }
+        }
+    }
+    walk(tree, "", "", &mut leaves);
+    leaves
+}
+
+fn build_generic_page(
+    page_id: &str,
+    title: &str,
+    parent: &str,
+    root: &str,
+    settings: &SettingsService,
+    window: &mut Window,
+    cx: &mut Context<IdeaSettingsPages>,
+) -> GenericPageDraft {
+    let sections = spec::page_spec(page_id, title, parent, root);
+    let descriptors: Vec<SettingsOptionDescriptor> = sections
+        .iter()
+        .flat_map(|section| section.options.iter())
+        .map(|option| option_descriptor(page_id, option))
+        .collect();
+    let mut option_model = SettingsOptionsModel::new(page_id.to_string(), descriptors);
+    // 重复打开设置窗时 schema 已注册；模型注册对 DuplicateKey 幂等。
+    let _ = option_model.register_schema(settings);
+    option_model.load_from(settings);
+    let mut drafts = Vec::new();
+    for section in &sections {
+        for option in &section.options {
+            let key = storage_key(page_id, option.key);
+            let persisted = settings.get_raw(&key).ok().filter(|value| !value.is_null());
+            let draft = OptionDraft::new(page_id, *option, persisted, window, cx);
+            drafts.push(draft);
+        }
+    }
+    let _ = (parent, root, title);
+    GenericPageDraft {
+        sections,
+        drafts,
+        option_model: RefCell::new(option_model),
+    }
+}
+
 /// 全部通用叶页草稿（按页 id 存储）。
 #[derive(Default)]
 pub struct GenericPagesDraft {
@@ -295,67 +365,39 @@ impl GenericPagesDraft {
             return Self::default();
         };
         let tree = crate::settings_catalog::build_tree(application);
-        let mut leaves: Vec<(String, String, String, String)> = Vec::new();
-        fn walk(
-            nodes: &[keyide_ui::settings::ui::tree::TreeNode],
-            parent: &str,
-            root: &str,
-            out: &mut Vec<(String, String, String, String)>,
-        ) {
-            for node in nodes {
-                let root = if root.is_empty() {
-                    node.title.clone()
-                } else {
-                    root.to_string()
-                };
-                if node.has_children() {
-                    walk(&node.children, &node.title, &root, out);
-                } else if node.kind == keyide_ui::settings::ui::tree::NodeKind::Page
-                    && node.factory_key.as_deref() == Some("generic.page")
-                {
-                    out.push((
-                        node.id.clone(),
-                        node.title.clone(),
-                        parent.to_string(),
-                        root,
-                    ));
-                }
-            }
-        }
-        walk(&tree, "", "", &mut leaves);
+        let leaves = collect_generic_leaf_specs(&tree);
         let _ = project;
         let mut pages = HashMap::new();
         for (page_id, title, parent, root) in leaves {
-            let sections = spec::page_spec(&page_id, &title, &parent, &root);
-            let descriptors: Vec<SettingsOptionDescriptor> = sections
-                .iter()
-                .flat_map(|section| section.options.iter())
-                .map(|option| option_descriptor(&page_id, option))
-                .collect();
-            let mut option_model = SettingsOptionsModel::new(page_id.clone(), descriptors);
-            // 重复打开设置窗时 schema 已注册；模型注册对 DuplicateKey 幂等。
-            let _ = option_model.register_schema(settings);
-            option_model.load_from(settings);
-            let mut drafts = Vec::new();
-            for section in &sections {
-                for option in &section.options {
-                    let key = storage_key(&page_id, option.key);
-                    let persisted = settings.get_raw(&key).ok().filter(|value| !value.is_null());
-                    let draft = OptionDraft::new(&page_id, *option, persisted, window, cx);
-                    drafts.push(draft);
-                }
-            }
-            let _ = (&parent, &root, &title);
             pages.insert(
-                page_id,
-                GenericPageDraft {
-                    sections: sections.clone(),
-                    drafts,
-                    option_model: RefCell::new(option_model),
-                },
+                page_id.clone(),
+                build_generic_page(&page_id, &title, &parent, &root, settings, window, cx),
             );
         }
         Self { pages }
+    }
+
+    /// 目录刷新后同步通用叶页：撤回不再存在的页，按需为新增通用页创建草稿。
+    pub fn sync_from_tree(
+        &mut self,
+        tree: &[keyide_ui::settings::ui::tree::TreeNode],
+        settings: Option<&SettingsService>,
+        window: &mut Window,
+        cx: &mut Context<IdeaSettingsPages>,
+    ) {
+        let leaves = collect_generic_leaf_specs(tree);
+        let valid: HashSet<String> = leaves.iter().map(|leaf| leaf.0.clone()).collect();
+        self.pages.retain(|page_id, _| valid.contains(page_id));
+        let Some(settings) = settings else {
+            return;
+        };
+        for (page_id, title, parent, root) in leaves {
+            if self.pages.contains_key(&page_id) {
+                continue;
+            }
+            let page = build_generic_page(&page_id, &title, &parent, &root, settings, window, cx);
+            self.pages.insert(page_id, page);
+        }
     }
 
     pub fn page_ids(&self) -> Vec<&str> {

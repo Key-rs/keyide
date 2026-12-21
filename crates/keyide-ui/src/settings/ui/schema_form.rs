@@ -163,6 +163,104 @@ pub struct SchemaFormSnapshot {
     pub error: Option<String>,
 }
 
+fn page_descriptors(node: &TreeNode) -> Vec<SettingsOptionDescriptor> {
+    if !node.options.is_empty() {
+        node.options.clone()
+    } else {
+        options_from_fields(
+            &node.fields,
+            node.scope.unwrap_or(SettingScope::Application),
+        )
+    }
+}
+
+fn build_page_state(
+    page_id: &str,
+    descriptors: Vec<SettingsOptionDescriptor>,
+    service: Option<&SettingsService>,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> SchemaFormPageState {
+    let mut model = SettingsOptionsModel::new(page_id.to_string(), descriptors);
+    if let Some(service) = service {
+        let _ = model.register_schema(service);
+        model.load_from(service);
+    }
+    let mut inputs = BTreeMap::new();
+    for state in model.options() {
+        if needs_input(&state.descriptor.control) {
+            let initial = state.value.display_text();
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
+            inputs.insert(state.descriptor.id.clone(), input);
+        }
+    }
+    SchemaFormPageState { model, inputs }
+}
+
+fn preserve_page_draft(
+    mut new_state: SchemaFormPageState,
+    old_state: SchemaFormPageState,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> SchemaFormPageState {
+    let SchemaFormPageState {
+        model: old_model,
+        inputs: mut old_inputs,
+    } = old_state;
+    let option_ids: Vec<String> = new_state
+        .model
+        .options()
+        .iter()
+        .map(|state| state.descriptor.id.clone())
+        .collect();
+    for id in option_ids {
+        let Some(old_option) = old_model.option(&id).cloned() else {
+            continue;
+        };
+        let old_input_text = old_inputs
+            .get(&id)
+            .map(|input| input.read(cx).value().to_string());
+        let draft_text = old_input_text
+            .filter(|text| old_option.is_dirty() || *text != old_option.value.display_text());
+        let Some(control) = new_state
+            .model
+            .option(&id)
+            .map(|state| state.descriptor.control.clone())
+        else {
+            continue;
+        };
+        if needs_input(&control) {
+            if let Some(draft_text) = &draft_text {
+                let value = match &control {
+                    SettingsOptionControl::Integer { .. } => draft_text
+                        .trim()
+                        .parse::<i64>()
+                        .ok()
+                        .map(SettingsOptionValue::Int),
+                    _ => Some(SettingsOptionValue::Text(draft_text.clone())),
+                };
+                if let Some(value) = value {
+                    let _ = new_state.model.set_value(&id, value);
+                }
+            }
+            let desired =
+                draft_text.unwrap_or_else(|| new_state.model.value_text(&id).unwrap_or_default());
+            if let Some(old_input) = old_inputs.remove(&id) {
+                old_input.update(cx, |input, cx| input.set_value(desired, window, cx));
+                new_state.inputs.insert(id, old_input);
+            } else if let Some(input) = new_state.inputs.get(&id) {
+                input.update(cx, |input, cx| input.set_value(desired, window, cx));
+            }
+        } else {
+            old_inputs.remove(&id);
+            if old_option.is_dirty() {
+                let _ = new_state.model.set_value(&id, old_option.value.clone());
+            }
+        }
+    }
+    new_state
+}
+
 /// 所有 SchemaForm 页面状态登记表。
 #[derive(Default)]
 pub struct SchemaFormRegistry {
@@ -188,29 +286,11 @@ impl SchemaFormRegistry {
                 if node.kind == NodeKind::Page
                     && node.factory_key.as_deref() == Some(SCHEMA_FORM_FACTORY_KEY)
                 {
-                    let descriptors = if !node.options.is_empty() {
-                        node.options.clone()
-                    } else {
-                        options_from_fields(
-                            &node.fields,
-                            node.scope.unwrap_or(SettingScope::Application),
-                        )
-                    };
-                    let mut model = SettingsOptionsModel::new(node.id.clone(), descriptors);
-                    if let Some(service) = service {
-                        let _ = model.register_schema(service);
-                        model.load_from(service);
-                    }
-                    let mut inputs = BTreeMap::new();
-                    for state in model.options() {
-                        if needs_input(&state.descriptor.control) {
-                            let initial = state.value.display_text();
-                            let input =
-                                cx.new(|cx| InputState::new(window, cx).default_value(initial));
-                            inputs.insert(state.descriptor.id.clone(), input);
-                        }
-                    }
-                    pages.insert(node.id.clone(), SchemaFormPageState { model, inputs });
+                    let descriptors = page_descriptors(node);
+                    pages.insert(
+                        node.id.clone(),
+                        build_page_state(&node.id, descriptors, service, window, cx),
+                    );
                 }
                 visit(&node.children, service, window, cx, pages);
             }
@@ -218,6 +298,53 @@ impl SchemaFormRegistry {
         visit(tree, service, window, cx, &mut pages);
         Self {
             pages: RefCell::new(pages),
+        }
+    }
+
+    /// 目录刷新后重新装配 SchemaForm 页面：移除撤回页面、新增页面、字段变化页面重建并保留
+    /// 已有草稿（同 id 字段的输入文本/布尔/选项值），未变化页面保持原状态。
+    pub fn sync(
+        &self,
+        tree: &[TreeNode],
+        service: Option<&SettingsService>,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) {
+        fn collect(nodes: &[TreeNode], out: &mut BTreeMap<String, TreeNode>) {
+            for node in nodes {
+                if node.kind == NodeKind::Page
+                    && node.factory_key.as_deref() == Some(SCHEMA_FORM_FACTORY_KEY)
+                {
+                    out.insert(node.id.clone(), node.clone());
+                }
+                collect(&node.children, out);
+            }
+        }
+        let mut schema_nodes = BTreeMap::new();
+        collect(tree, &mut schema_nodes);
+        let mut pages = self.pages.borrow_mut();
+        pages.retain(|page_id, _| schema_nodes.contains_key(page_id));
+        for (page_id, node) in schema_nodes {
+            let descriptors = page_descriptors(&node);
+            let unchanged = pages.get(&page_id).is_some_and(|page| {
+                page.model.options().len() == descriptors.len()
+                    && page
+                        .model
+                        .options()
+                        .iter()
+                        .zip(&descriptors)
+                        .all(|(state, descriptor)| state.descriptor == *descriptor)
+            });
+            if unchanged {
+                continue;
+            }
+            let old = pages.remove(&page_id);
+            let state = build_page_state(&page_id, descriptors, service, window, cx);
+            let state = match old {
+                Some(old) => preserve_page_draft(state, old, window, cx),
+                None => state,
+            };
+            pages.insert(page_id, state);
         }
     }
 

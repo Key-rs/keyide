@@ -1,9 +1,10 @@
 //! 设置窗口交互（F-5）：选中、历史、展开、清搜索、按钮动作与产品页应用编排。
 
 use gpui_kit::{ClickEvent, Context, KeyDownEvent, Window};
+use keyide_platform::plugin::PLUGIN_DISABLED_SETTING_KEY;
 
 use super::tree::{self, TreeNode};
-use super::{SettingsApplyContext, SettingsView};
+use super::{SettingsApplyContext, SettingsView, catalog_tree};
 
 impl SettingsView {
     pub fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
@@ -26,6 +27,12 @@ impl SettingsView {
             self.settings_events.borrow_mut().drain(..).collect();
         if events.is_empty() {
             return;
+        }
+        if events
+            .iter()
+            .any(|event| event.key == PLUGIN_DISABLED_SETTING_KEY)
+        {
+            self.catalog_dirty = true;
         }
         self.pages
             .borrow_mut()
@@ -51,6 +58,139 @@ impl SettingsView {
 
     pub(crate) fn can_go_forward(&self) -> bool {
         self.history_index + 1 < self.history.len()
+    }
+
+    /// 请求在下一帧渲染前重建目录快照（宿主/测试在外部目录输入变化后也可显式调用）。
+    pub fn request_catalog_refresh(&mut self, cx: &mut Context<Self>) {
+        self.catalog_dirty = true;
+        cx.notify();
+    }
+
+    /// 目录输入变化（插件启用状态、扩展贡献/撤回、Extension Host 生命周期）时按需重建树。
+    pub(crate) fn refresh_catalog_if_needed(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let revision = self
+            .application
+            .as_ref()
+            .map(keyide_platform::application::Application::extensions_revision)
+            .unwrap_or(0);
+        if !self.catalog_dirty && revision == self.extensions_revision {
+            return;
+        }
+        self.catalog_dirty = false;
+        self.extensions_revision = revision;
+        let new_tree = catalog_tree(cx, self.application.as_ref());
+        if new_tree == self.tree {
+            return;
+        }
+        self.apply_catalog_snapshot(new_tree, window, cx);
+        cx.notify();
+    }
+
+    fn apply_catalog_snapshot(
+        &mut self,
+        new_tree: Vec<TreeNode>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let old_tree = std::mem::replace(&mut self.tree, new_tree);
+        let tokens = tree::query_tokens(&self.query_text(cx));
+        self.expanded
+            .retain(|id| tree::find(&self.tree, id).is_some());
+        let selected_exists = tree::find(&self.tree, &self.selected).is_some();
+        if selected_exists {
+            if !tokens.is_empty()
+                && let Some(node) = tree::find(&self.tree, &self.selected)
+                && !tree::node_visible(node, &tokens)
+                && let Some(next) = tree::first_match(&self.tree, &tokens)
+            {
+                self.selected = next.id.clone();
+            }
+        } else {
+            let fallback =
+                tree::fallback_after_removal(&old_tree, &self.selected, &self.tree, &tokens)
+                    .or_else(|| {
+                        self.pages.borrow().default_page().filter(|page| {
+                            tree::find(&self.tree, page).is_some_and(|node| {
+                                tokens.is_empty() || tree::node_visible(node, &tokens)
+                            })
+                        })
+                    })
+                    .or_else(|| tree::first_match(&self.tree, &tokens).map(|node| node.id.clone()))
+                    .or_else(|| {
+                        tree::first_visible(&self.tree, &tokens).map(|node| node.id.clone())
+                    });
+            match fallback {
+                Some(next) => {
+                    if next != self.selected {
+                        self.history.truncate(self.history_index + 1);
+                        if self.history.last().map(String::as_str) != Some(next.as_str()) {
+                            self.history.push(next.clone());
+                            self.history_index = self.history.len() - 1;
+                        }
+                    }
+                    self.selected = next;
+                }
+                None => {
+                    self.selected.clear();
+                }
+            }
+            // 原选中页已不存在：其未保存草稿随页面状态一起丢弃，离开确认不再适用。
+            self.pending_switch = None;
+        }
+        if let Some(target) = self.pending_switch.clone()
+            && tree::find(&self.tree, &target).is_none()
+        {
+            self.pending_switch = None;
+        }
+        if let Some(error_page) = self.error_page.clone()
+            && tree::find(&self.tree, &error_page).is_none()
+        {
+            self.error_page = None;
+        }
+        let selected = self.selected.clone();
+        if !selected.is_empty() {
+            self.expand_ancestors_of(&selected);
+        }
+        self.pages
+            .borrow_mut()
+            .on_catalog_changed(&self.tree, window, cx);
+        let service = self
+            .project
+            .as_ref()
+            .map(|project| project.settings_service().clone())
+            .or_else(|| {
+                self.application
+                    .as_ref()
+                    .map(|application| application.settings_service().clone())
+            });
+        self.schema_forms
+            .sync(&self.tree, service.as_ref(), window, cx);
+        self.sync_input_subscriptions(cx);
+    }
+
+    fn sync_input_subscriptions(&mut self, cx: &mut Context<Self>) {
+        let mut inputs = self.schema_forms.inputs();
+        inputs.extend(self.pages.borrow().inputs(cx));
+        let live_ids: Vec<gpui_kit::EntityId> =
+            inputs.iter().map(|input| input.entity_id()).collect();
+        self._input_subscriptions
+            .retain(|(id, _)| live_ids.contains(id));
+        for input in inputs {
+            let id = input.entity_id();
+            if self
+                ._input_subscriptions
+                .iter()
+                .any(|(watched, _)| *watched == id)
+            {
+                continue;
+            }
+            self._input_subscriptions
+                .push((id, super::watch_input(&input, cx)));
+        }
     }
 
     /// 保存全部脏页面：校验与事务由产品页状态机执行；失败返回（出错页面 id, 错误文案）。
@@ -266,11 +406,21 @@ impl SettingsView {
     }
 
     pub(crate) fn on_back(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_go_back() {
-            return;
+        let mut index = self.history_index;
+        let mut target = None;
+        while index > 0 {
+            index -= 1;
+            if let Some(id) = self.history.get(index)
+                && tree::find(&self.tree, id).is_some()
+            {
+                target = Some(id.clone());
+                break;
+            }
         }
-        self.history_index -= 1;
-        let id = self.history[self.history_index].clone();
+        let Some(id) = target else {
+            return;
+        };
+        self.history_index = index;
         self.clear_search(window, cx);
         self.reveal(&id);
         self.message = None;
@@ -284,11 +434,21 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.can_go_forward() {
-            return;
+        let mut index = self.history_index;
+        let mut target = None;
+        while index + 1 < self.history.len() {
+            index += 1;
+            if let Some(id) = self.history.get(index)
+                && tree::find(&self.tree, id).is_some()
+            {
+                target = Some(id.clone());
+                break;
+            }
         }
-        self.history_index += 1;
-        let id = self.history[self.history_index].clone();
+        let Some(id) = target else {
+            return;
+        };
+        self.history_index = index;
         self.clear_search(window, cx);
         self.reveal(&id);
         self.message = None;

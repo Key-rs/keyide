@@ -981,3 +981,264 @@ fn v2_startup_workspace_and_language_triggers_activate_real_hosts_with_backoff_r
     cx.update(crate::extension_host_runtime::shutdown_all);
     std::fs::remove_dir_all(&base).ok();
 }
+
+#[gpui_kit::test]
+fn v2_settings_view_reflects_extension_host_activation_crash_restart_disable_and_reenable(
+    cx: &mut TestAppContext,
+) {
+    let _guard = IoExecutorGuard::install();
+    cx.executor().allow_parking();
+    let (base, project_dir, config) = temp_base("settings-live");
+    let fixture = fixture_program().to_string_lossy().into_owned();
+    write_manifest_json(
+        &config,
+        "fixture.v2.json",
+        v2_fixture_manifest(&project_dir, &fixture),
+    );
+
+    cx.update(|cx| {
+        cx.set_reduce_motion(true);
+        crate::app::init_with_folder_in(cx, &project_dir, config.clone(), &[])
+            .expect("装配产品工程");
+    });
+    cx.run_until_parked();
+    let application = cx.update(|cx| {
+        keyide_ui::host::current_application(cx)
+            .expect("Application")
+            .clone()
+    });
+    let project = cx.update(|cx| {
+        crate::workspace_runtime::active_project(cx)
+            .expect("Project")
+            .clone()
+    });
+    let page_id = "runtime.fixture.v2.host.settings";
+    let (view, cx) = cx.add_window_view(keyide_ui::settings::ui::SettingsView::new);
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let tree = view.read(cx).tree().to_vec();
+        let node =
+            keyide_ui::settings::ui::tree::find(&tree, page_id).expect("v2 静态设置页应在目录中");
+        assert_eq!(node.title, "Fixture V2 Host 设置");
+        let path: Vec<&str> = keyide_ui::settings::ui::tree::path_ids(&tree, page_id)
+            .expect("页面路径")
+            .iter()
+            .filter_map(|id| keyide_ui::settings::ui::tree::find(&tree, id))
+            .map(|node| node.title.as_str())
+            .collect();
+        assert_eq!(path, vec!["其他设置", "Fixture V2 Host 设置"]);
+        view.update(cx, |view, cx| view.select_page(page_id, true, cx));
+        window.render_frame(cx);
+        let greeting = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.greeting")
+            .expect("静态问候语输入框");
+        assert_eq!(greeting.read(cx).value().as_ref(), "v2-hello");
+        assert!(
+            view.read(cx)
+                .schema_form_input(page_id, "fixture.v2.dynamicSetting")
+                .is_none(),
+            "未激活时不应出现动态字段"
+        );
+        greeting.update(cx, |input, cx| input.set_value("live-v2", window, cx));
+        window.render_frame(cx);
+    });
+
+    // 触发真实 v2 宿主握手（静态 + 动态设置合并）：设置树/表单实时重组装且保留草稿。
+    execute_plugin_command(cx, "fixture.v2.hello");
+    pump_until(cx, "v2 宿主激活运行", |cx| {
+        host_status(cx, "fixture.v2.host") == Some(HostStatus::Running)
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(keyide_ui::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
+        let greeting = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.greeting")
+            .expect("问候语输入框");
+        assert_eq!(
+            greeting.read(cx).value().as_ref(),
+            "live-v2",
+            "目录刷新重组装 SchemaForm 时应保留未保存草稿"
+        );
+        let dynamic = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.dynamicSetting")
+            .expect("握手动态设置字段应实时出现");
+        assert_eq!(dynamic.read(cx).value().as_ref(), "dynamic");
+        dynamic.update(cx, |input, cx| input.set_value("dyn-value", window, cx));
+        window.render_frame(cx);
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).message(), Some("设置已应用"));
+        assert!(!view.read(cx).is_dirty(cx));
+    });
+    assert_eq!(
+        project
+            .settings_service()
+            .get_raw("fixture.v2.greeting")
+            .unwrap(),
+        json!("live-v2")
+    );
+    assert_eq!(
+        project
+            .settings_service()
+            .get_raw("fixture.v2.dynamicSetting")
+            .unwrap(),
+        json!("dyn-value")
+    );
+
+    // 宿主崩溃：动态设置撤回并实时从设置页移除，静态字段与已保存值保留。
+    let client = cx
+        .update(|_, cx| {
+            crate::extension_host_runtime::ExtensionHostRuntime::client_in(cx, "fixture.v2.host")
+        })
+        .expect("v2 宿主客户端");
+    let crash = gpui_kit::block_on(client.request("fixture/crash", Value::Null));
+    assert!(matches!(crash, Err(HostError::Closed(_))));
+    pump_until(cx, "v2 宿主崩溃进入 Failed", |cx| {
+        host_status(cx, "fixture.v2.host") == Some(HostStatus::Failed)
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(keyide_ui::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
+        assert!(
+            view.read(cx)
+                .schema_form_input(page_id, "fixture.v2.dynamicSetting")
+                .is_none(),
+            "崩溃后动态字段应从 SchemaForm 撤回"
+        );
+        let greeting = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.greeting")
+            .expect("静态问候语输入框");
+        assert_eq!(greeting.read(cx).value().as_ref(), "live-v2");
+    });
+    assert!(
+        application
+            .settings_service()
+            .is_registered("fixture.v2.greeting")
+    );
+    assert!(
+        !application
+            .settings_service()
+            .is_registered("fixture.v2.dynamicSetting")
+    );
+
+    // 重启宿主：动态字段重新装配并读回磁盘保留值。
+    cx.update(|_, cx| {
+        assert!(crate::extension_host_runtime::restart_host(
+            cx,
+            "fixture.v2.host"
+        ));
+    });
+    pump_until(cx, "重启后 v2 宿主恢复 Running", |cx| {
+        host_status(cx, "fixture.v2.host") == Some(HostStatus::Running)
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let greeting = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.greeting")
+            .expect("静态问候语输入框");
+        assert_eq!(greeting.read(cx).value().as_ref(), "live-v2");
+        let dynamic = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.dynamicSetting")
+            .expect("重启后动态字段重新出现");
+        assert_eq!(dynamic.read(cx).value().as_ref(), "dyn-value");
+    });
+
+    // 停止宿主：动态字段撤回，静态字段仍保留。
+    cx.update(|_, cx| {
+        assert!(crate::extension_host_runtime::stop_host(
+            cx,
+            "fixture.v2.host"
+        ));
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(
+            view.read(cx)
+                .schema_form_input(page_id, "fixture.v2.dynamicSetting")
+                .is_none()
+        );
+        let greeting = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.greeting")
+            .expect("停止后静态问候语仍可编辑");
+        assert_eq!(greeting.read(cx).value().as_ref(), "live-v2");
+    });
+
+    // 禁用插件：静态贡献撤回、页面实时消失并回退父分组；磁盘值保留。
+    cx.update(|_, cx| {
+        assert!(crate::extension_host_runtime::set_enabled(
+            cx,
+            "fixture.v2.host",
+            false
+        ));
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(keyide_ui::settings::ui::tree::find(view.read(cx).tree(), page_id).is_none());
+        assert_eq!(
+            view.read(cx).selected_page(),
+            keyide_platform::ui::settings::OTHER_SETTINGS_GROUP_ID
+        );
+        assert!(
+            view.read(cx)
+                .schema_form_input(page_id, "fixture.v2.greeting")
+                .is_none()
+        );
+    });
+    assert!(
+        !application
+            .settings_service()
+            .is_registered("fixture.v2.greeting")
+    );
+
+    // 重新启用：静态贡献恢复（未激活），页面回来且值保留；再重启宿主动态字段重新装配。
+    cx.update(|_, cx| {
+        assert!(crate::extension_host_runtime::set_enabled(
+            cx,
+            "fixture.v2.host",
+            true
+        ));
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(keyide_ui::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
+        view.update(cx, |view, cx| view.select_page(page_id, true, cx));
+        window.render_frame(cx);
+        let greeting = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.greeting")
+            .expect("重新启用后静态问候语输入框");
+        assert_eq!(greeting.read(cx).value().as_ref(), "live-v2");
+        assert!(
+            view.read(cx)
+                .schema_form_input(page_id, "fixture.v2.dynamicSetting")
+                .is_none()
+        );
+    });
+    cx.update(|_, cx| {
+        assert!(crate::extension_host_runtime::restart_host(
+            cx,
+            "fixture.v2.host"
+        ));
+    });
+    pump_until(cx, "重新启用后重启宿主 Running", |cx| {
+        host_status(cx, "fixture.v2.host") == Some(HostStatus::Running)
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let dynamic = view
+            .read(cx)
+            .schema_form_input(page_id, "fixture.v2.dynamicSetting")
+            .expect("重新启用并重启后动态字段恢复");
+        assert_eq!(dynamic.read(cx).value().as_ref(), "dyn-value");
+    });
+
+    cx.update(|_, cx| crate::extension_host_runtime::shutdown_all(cx));
+    std::fs::remove_dir_all(&base).ok();
+}
