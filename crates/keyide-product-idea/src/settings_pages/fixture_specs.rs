@@ -1039,38 +1039,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "quick-lists" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "show_recent",
-                    label: "显示最近使用的项",
-                    help: "在快速列表顶部显示最近项。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "max_recent",
-                    label: "最近项数量",
-                    help: "范围 1–50。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 10,
-                        min: 1,
-                        max: 50,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "popup_width",
-                    label: "弹窗宽度（px）",
-                    help: "范围 200–1200。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 500,
-                        min: 200,
-                        max: 1200,
-                    },
-                },
-            ],
-        }]),
         "required-plugins" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

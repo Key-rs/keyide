@@ -397,13 +397,14 @@ BuiltinPageDescriptor::factory(
     .under_group("group.appearance")
     .weight(110)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "quick-lists",
         "快速列表",
-        "配置快速列表弹窗中的操作分组。",
+        "配置可分配快捷键的常用操作组。",
         &["quick", "lists", "快速列表", "操作"],
         APP,
         ide("intellij.platform.ide.impl"),
+        "quick-lists",
     )
     .source(
         "reference.idesettings.quicklists",

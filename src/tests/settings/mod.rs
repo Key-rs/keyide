@@ -107,3 +107,6 @@ mod notifications_tests;
 
 #[cfg(test)]
 mod data_editors_tests;
+
+#[cfg(test)]
+mod quick_lists_tests;

@@ -195,27 +195,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "quick-lists" => vec![sec(
-            "快速列表",
-            "配置弹窗中的最近使用项与尺寸。",
-            vec![
-                b(
-                    "show_recent",
-                    "显示最近使用的项",
-                    "在快速列表顶部显示最近项。",
-                    true,
-                ),
-                i("max_recent", "最近项数量", "范围 1–50。", 10, 1, 50),
-                i(
-                    "popup_width",
-                    "弹窗宽度（px）",
-                    "范围 200–1200。",
-                    500,
-                    200,
-                    1200,
-                ),
-            ],
-        )],
         "path-variables" => vec![sec(
             "路径变量",
             "定义可在配置中引用的路径变量（每行 `$名称$=路径`）。",

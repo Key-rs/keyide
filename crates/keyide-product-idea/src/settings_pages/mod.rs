@@ -24,6 +24,7 @@ mod passwords_page;
 mod plugin_page;
 mod plugins_page;
 mod privacy_page;
+mod quick_lists_page;
 mod scopes_page;
 mod spec;
 mod updates_page;
@@ -76,6 +77,7 @@ pub struct IdeaSettingsPages {
     menus_ui: menus_toolbars::MenusToolbarsUiState,
     notifications_ui: notifications_page::NotificationsUiState,
     data_editors_ui: data_editors_page::DataEditorsUiState,
+    quick_lists_ui: quick_lists_page::QuickListsUiState,
     notifications_scroll: keyide_ui::kit::ScrollHandle,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -178,6 +180,7 @@ impl IdeaSettingsPages {
             window,
             cx,
         );
+        let quick_lists_ui = IdeaSettingsPages::quick_lists_init(settings.as_ref(), window, cx);
         let mut subscriptions = vec![
             keymap::watch_input(&keymap.input, cx),
             date_format_page::watch_input(&date_format_ui.input, cx),
@@ -188,6 +191,7 @@ impl IdeaSettingsPages {
         subscriptions.extend(file_colors_page::watch_inputs(&file_colors_ui, cx));
         subscriptions.extend(scopes_page::watch_inputs(&scopes_ui, cx));
         subscriptions.extend(data_editors_page::watch_inputs(&data_editors_ui, cx));
+        subscriptions.extend(quick_lists_page::watch_inputs(&quick_lists_ui, cx));
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -209,6 +213,7 @@ impl IdeaSettingsPages {
             menus_ui,
             notifications_ui,
             data_editors_ui,
+            quick_lists_ui,
             notifications_scroll: keyide_ui::kit::ScrollHandle::new(),
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -252,6 +257,7 @@ impl IdeaSettingsPages {
         inputs.extend(self.file_colors_ui.input_entities());
         inputs.extend(self.scopes_ui.input_entities());
         inputs.extend(self.data_editors_ui.input_entities());
+        inputs.extend(self.quick_lists_ui.input_entities());
         inputs
     }
 
@@ -272,6 +278,7 @@ impl IdeaSettingsPages {
             || self.menus_ui.is_dirty()
             || self.notifications_ui.is_dirty()
             || self.data_editors_dirty(cx)
+            || self.quick_lists_dirty(cx)
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -290,6 +297,7 @@ impl IdeaSettingsPages {
             "menus-toolbars" => self.menus_ui.is_dirty(),
             "notifications" => self.notifications_ui.is_dirty(),
             "data-editors" => self.data_editors_dirty(cx),
+            "quick-lists" => self.quick_lists_dirty(cx),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -321,6 +329,9 @@ impl IdeaSettingsPages {
         }
         if let Err(error) = self.validate_scopes(cx) {
             return Err(("scopes".to_string(), error));
+        }
+        if let Err(error) = self.quick_lists_validate(cx) {
+            return Err(("quick-lists".to_string(), error));
         }
         Ok(())
     }
@@ -357,6 +368,7 @@ impl IdeaSettingsPages {
         let menus_updates = self.menus_ui.build_updates();
         let notifications_updates = self.notifications_ui.build_updates();
         let data_editors_updates = self.data_editors_updates(cx);
+        let quick_lists_updates = self.quick_lists_updates(cx);
 
         if !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
@@ -374,6 +386,7 @@ impl IdeaSettingsPages {
             || !menus_updates.is_empty()
             || !notifications_updates.is_empty()
             || !data_editors_updates.is_empty()
+            || !quick_lists_updates.is_empty()
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -427,6 +440,9 @@ impl IdeaSettingsPages {
                 for (key, scope, value) in &data_editors_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
+                for (key, scope, value) in &quick_lists_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
                 Ok(())
             });
             if let Err(error) = transaction {
@@ -439,6 +455,11 @@ impl IdeaSettingsPages {
                     && key.starts_with("idea.settings.data-editors.")
                 {
                     return Err(("data-editors".to_string(), error.to_string()));
+                }
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.quick-lists.")
+                {
+                    return Err(("quick-lists".to_string(), error.to_string()));
                 }
                 if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
                     && let Some(page_id) = self.plugin_pages.page_for_key(key)
@@ -494,6 +515,7 @@ impl IdeaSettingsPages {
         self.menus_ui.mark_saved();
         self.notifications_ui.mark_saved();
         self.data_editors_mark_saved(cx);
+        self.quick_lists_mark_saved(cx);
         if let Some(application) = context
             .application
             .clone()
@@ -572,6 +594,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "data-editors" {
             self.data_editors_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "quick-lists" {
+            self.quick_lists_discard(window, cx);
             cx.notify();
             return;
         }
@@ -664,6 +691,7 @@ impl IdeaSettingsPages {
             "scopes" => Some(self.scopes_page(style, cx)),
             "notifications" => Some(self.notifications_page(style, cx)),
             "data-editors" => Some(self.data_editors_page(style, cx)),
+            "quick-lists" => Some(self.quick_lists_page(style, cx)),
             "keymap" => Some(self.keymap_page(style, cx)),
             "plugins" => Some(self.plugins_page(style, node, cx)),
             "advanced-settings" => Some(self.operations_page(style, node, cx)),
@@ -879,6 +907,7 @@ mod tests {
             ("plugins", "plugins"),
             ("notifications", "notifications"),
             ("data-editors", "data-editors"),
+            ("quick-lists", "quick-lists"),
             ("advanced-settings", "advanced-settings"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));
