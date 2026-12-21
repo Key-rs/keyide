@@ -128,7 +128,7 @@
    - `cargo test --workspace -j 2`（全部通过；记录 passed / ignored / failed 与各 crate 计数）
    - 可见占位扫描用户可见命中=0（`tools/ui_regression.py` 等工具/口径）；
    - 设置页/UI 切片另需 IDEA 参考 + keyide 实拍 + `diff`/测量表更新。
-2. **当前基线**（2026-12-21 SET-3 后）：**1126 passed / 5 ignored / 0 failed**（根包 362、`keyide-language-pack-core` 21、`keyide-platform` 439 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 70、`keyide-product-minimal` 5、`keyide-ui` 219）。除非明确删除并登记过时测试，测试数量不得低于此基线。
+2. **当前基线**（2026-12-21 SET-4 后）：**1130 passed / 5 ignored / 0 failed**（根包 365、`keyide-language-pack-core` 21、`keyide-platform` 439 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 71、`keyide-product-minimal` 5、`keyide-ui` 219）。除非明确删除并登记过时测试，测试数量不得低于此基线。
 3. **提交规则**：
    - 代码/测试与文档分开提交；
    - 提交信息说明切片/页面 ID、改动范围、验证结果（如 `feat(settings): ...` / `docs(plan): ...`）；
@@ -146,4 +146,4 @@
 
 - 总计划与检查点：`PLAN.md`（唯一规划入口）。
 - 数值/像素证据附录：`docs/2026-12-21-ui-pixel-parity-measurements.md`（已完成外壳与 12 个设置页测量）。
-- 当前下一入口：`PLAN.md` §6 **SET-4 插件注册页面接入**（SET-1..SET-3 已完成，之后 SET-5..SET-7 按序推进；设置页逐页对齐首真实页 `notifications`）。
+- 当前下一入口：`PLAN.md` §6 **SET-5 扩展子页/复合页接入**（SET-1..SET-4 已完成，之后 SET-6/SET-7 按序推进；设置页逐页对齐首真实页 `notifications`）。
