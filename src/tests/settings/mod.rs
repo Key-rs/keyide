@@ -176,3 +176,6 @@ mod vcs_confirmation_tests;
 
 #[cfg(test)]
 mod vcs_issue_navigation_tests;
+
+#[cfg(test)]
+mod vcs_log_tests;

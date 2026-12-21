@@ -234,11 +234,12 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
         window.click("settings-link-vcs.log", cx);
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("日志"));
-        assert!(window.try_find("settings-generic-page-vcs.log").is_some());
+        assert!(window.try_find("settings-vcs-log-page").is_some());
+        assert!(window.try_find("settings-generic-page-vcs.log").is_none());
         assert!(
             window
                 .try_find("settings-generic-vcs.log-bool-show_timestamps")
-                .is_some()
+                .is_none()
         );
         assert!(window.try_find("settings-placeholder-card").is_none());
 

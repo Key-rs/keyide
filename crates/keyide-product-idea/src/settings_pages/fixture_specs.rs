@@ -1039,34 +1039,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
             ],
         }]),
 
-        "vcs.log" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "page_size",
-                    label: "每页提交数",
-                    help: "范围 10–1000。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 100,
-                        min: 10,
-                        max: 1000,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "show_timestamps",
-                    label: "显示时间戳",
-                    help: "在日志中显示提交时间。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "show_run_configs",
-                    label: "显示运行配置变更",
-                    help: "在日志中包含 .run 配置变更。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         "vcs.mapping" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

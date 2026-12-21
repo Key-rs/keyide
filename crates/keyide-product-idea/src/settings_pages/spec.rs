@@ -511,26 +511,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "vcs.log" => vec![sec(
-            "日志",
-            "配置版本控制日志视图。",
-            vec![
-                i("page_size", "每页提交数", "范围 10–1000。", 100, 10, 1000),
-                b(
-                    "show_timestamps",
-                    "显示时间戳",
-                    "在日志中显示提交时间。",
-                    true,
-                ),
-                b(
-                    "show_run_configs",
-                    "显示运行配置变更",
-                    "在日志中包含 .run 配置变更。",
-                    true,
-                ),
-            ],
-        )],
-
         "vcs.mapping" => vec![sec(
             "目录映射",
             "配置 VCS 根目录与本地路径映射。",

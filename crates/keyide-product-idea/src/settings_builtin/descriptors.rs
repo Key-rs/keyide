@@ -959,13 +959,23 @@ BuiltinPageDescriptor::factory(
     .provider("com.intellij.codeInsight.actions.ReaderModeConfigurableProvider")
     .under_group("group.editor")
 ,
-BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "vcs.log",
         "日志",
-        "配置版本控制日志显示与过滤。",
-        &["vcs", "log", "日志", "版本控制"],
+        "配置版本控制日志显示、索引与文件历史选项。",
+        &[
+            "vcs",
+            "log",
+            "日志",
+            "版本控制",
+            "视图选项",
+            "可见列",
+            "索引",
+            "文件历史记录",
+        ],
         PROJ,
         ide("intellij.platform.vcs.log.impl"),
+        "vcs.log",
     )
     .source("vcs.log", "vcs.log.settings.group.title", "messages.VcsLogBundle")
     .provider("com.intellij.vcs.log.ui.VcsLogConfigurableProvider")
