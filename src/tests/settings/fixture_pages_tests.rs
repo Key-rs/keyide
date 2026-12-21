@@ -640,21 +640,6 @@ fn fixture_page_editor_todo_defaults_match_spec(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn fixture_page_file_colors_defaults_match_spec(cx: &mut TestAppContext) {
-    let expected: &[(&str, &str)] = &[
-        ("settings_file_colors_enable_file_colors", "false"),
-        ("settings_file_colors_use_in_editor_tabs", "false"),
-        ("settings_file_colors_use_in_project_view", "false"),
-    ];
-    run_fixture_page_case(
-        cx,
-        "file-colors",
-        expected,
-        Some(("settings_file_colors_enable_file_colors", false)),
-    );
-}
-
-#[gpui_kit::test]
 fn fixture_page_language_default_xml_schemas_defaults_match_spec(cx: &mut TestAppContext) {
     let expected: &[(&str, &str)] = &[
         ("enabled", "true"),

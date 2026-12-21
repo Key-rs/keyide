@@ -8,6 +8,7 @@ mod appearance;
 mod certificates_page;
 mod date_format_page;
 mod drafts;
+mod file_colors_page;
 mod fixture_specs;
 mod forms;
 mod generic;
@@ -79,6 +80,7 @@ pub struct IdeaSettingsPages {
     certificates_ui: certificates_page::CertificatesUiState,
     http_proxy_ui: http_proxy_page::HttpProxyUiState,
     passwords_ui: passwords_page::PasswordsUiState,
+    file_colors_ui: file_colors_page::FileColorsUiState,
     language_region_ui: language_region_page::LanguageRegionUiState,
     menus_ui: menus_toolbars::MenusToolbarsUiState,
     menus_scroll: keyide_ui::kit::ScrollHandle,
@@ -154,6 +156,12 @@ impl IdeaSettingsPages {
             init.application.as_ref(),
             settings.as_ref(),
         );
+        let file_colors_ui = IdeaSettingsPages::file_colors_init(
+            window,
+            cx,
+            init.application.as_ref(),
+            settings.as_ref(),
+        );
         let language_region_ui = IdeaSettingsPages::language_region_init(
             init.application.as_ref(),
             settings.as_ref(),
@@ -173,6 +181,7 @@ impl IdeaSettingsPages {
         ];
         subscriptions.extend(http_proxy_page::watch_inputs(&http_proxy_ui, cx));
         subscriptions.extend(passwords_page::watch_inputs(&passwords_ui, cx));
+        subscriptions.extend(file_colors_page::watch_inputs(&file_colors_ui, cx));
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -193,6 +202,7 @@ impl IdeaSettingsPages {
             certificates_ui,
             http_proxy_ui,
             passwords_ui,
+            file_colors_ui,
             language_region_ui,
             menus_ui,
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
@@ -305,6 +315,7 @@ impl IdeaSettingsPages {
         inputs.push(self.certificates_ui.add_input.clone());
         inputs.extend(self.http_proxy_ui.input_entities());
         inputs.extend(self.passwords_ui.input_entities());
+        inputs.extend(self.file_colors_ui.input_entities());
         inputs
     }
 
@@ -323,6 +334,7 @@ impl IdeaSettingsPages {
             || self.certificates_ui.is_dirty()
             || self.http_proxy_ui.is_dirty(cx)
             || self.passwords_ui.is_dirty(cx)
+            || self.file_colors_ui.is_dirty()
             || self.language_region_ui.is_dirty()
             || self.menus_ui.is_dirty()
     }
@@ -341,6 +353,7 @@ impl IdeaSettingsPages {
             "system-settings.certificates" => self.certificates_ui.is_dirty(),
             "system-settings.http-proxy" => self.http_proxy_ui.is_dirty(cx),
             "system-settings.passwords" => self.passwords_ui.is_dirty(cx),
+            "file-colors" => self.file_colors_ui.is_dirty(),
             "system-settings.language-region" => self.language_region_ui.is_dirty(),
             "menus-toolbars" => self.menus_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
@@ -401,6 +414,7 @@ impl IdeaSettingsPages {
         let certificates_updates = self.certificates_updates();
         let http_proxy_updates = self.http_proxy_updates(cx);
         let passwords_updates = self.passwords_updates(cx);
+        let file_colors_updates = self.file_colors_updates();
         let language_region_updates = self.language_region_updates();
         let menus_updates = self.menus_ui.build_updates();
         let run_update = if self.run.is_dirty(cx) {
@@ -468,6 +482,7 @@ impl IdeaSettingsPages {
             || !certificates_updates.is_empty()
             || !http_proxy_updates.is_empty()
             || !passwords_updates.is_empty()
+            || !file_colors_updates.is_empty()
             || !language_region_updates.is_empty()
             || !menus_updates.is_empty()
         {
@@ -526,6 +541,9 @@ impl IdeaSettingsPages {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &passwords_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
+                for (key, scope, value) in &file_colors_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &language_region_updates {
@@ -628,6 +646,7 @@ impl IdeaSettingsPages {
         }
         self.http_proxy_mark_saved(cx);
         self.passwords_mark_saved(cx);
+        self.file_colors_mark_saved();
         if let Some(application) = context
             .application
             .clone()
@@ -682,6 +701,11 @@ impl IdeaSettingsPages {
         }
         if page_id == "system-settings.passwords" {
             self.passwords_discard(window, cx);
+            cx.notify();
+            return;
+        }
+        if page_id == "file-colors" {
+            self.file_colors_discard(window, cx);
             cx.notify();
             return;
         }
@@ -854,6 +878,9 @@ impl IdeaSettingsPages {
             }
             NodeKind::Placeholder if page_id == "system-settings.passwords" => {
                 Some(self.passwords_page(style, cx))
+            }
+            NodeKind::Placeholder if page_id == "file-colors" => {
+                Some(self.file_colors_page(style, cx))
             }
             NodeKind::Placeholder if page_id == "system-settings.language-region" => {
                 Some(self.language_region_page(style, cx))

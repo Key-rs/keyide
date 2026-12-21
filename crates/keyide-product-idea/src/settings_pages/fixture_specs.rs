@@ -1217,30 +1217,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "file-colors" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "settings_file_colors_enable_file_colors",
-                    label: "启用文件颜色(&F)",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "settings_file_colors_use_in_editor_tabs",
-                    label: "在编辑器标签页中使用(&T)",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "settings_file_colors_use_in_project_view",
-                    label: "在项目视图中使用(&P)",
-                    help: "",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "language.default-xml-schemas" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

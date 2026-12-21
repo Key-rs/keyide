@@ -382,8 +382,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     });
     assert_eq!(
         generic_ids.len(),
-        107,
-        "IDEA Community 2026.3 116 个 Placeholder 叶页中可访问性、菜单和工具栏、更新、数据共享、日期格式、服务器证书、HTTP 代理、密码、语言和区域已升为专用页，其余 107 页由通用真实控件页渲染"
+        106,
+        "IDEA Community 2026.3 116 个 Placeholder 叶页中可访问性、菜单和工具栏、更新、数据共享、日期格式、服务器证书、HTTP 代理、密码、文件颜色、语言和区域已升为专用页，其余 106 页由通用真实控件页渲染"
     );
     assert!(!generic_ids.iter().any(|id| id == "accessibility"));
     assert!(!generic_ids.iter().any(|id| id == "menus-toolbars"));
@@ -409,6 +409,7 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
             .iter()
             .any(|id| id == "system-settings.passwords")
     );
+    assert!(!generic_ids.iter().any(|id| id == "file-colors"));
     assert!(
         !generic_ids
             .iter()
@@ -423,8 +424,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
         option_total += keys.len();
     }
     assert_eq!(
-        option_total, 320,
-        "源码规格 fixture（.scratch/settings-spec）合并后 107 个通用叶页共 320 个持久化选项"
+        option_total, 317,
+        "源码规格 fixture（.scratch/settings-spec）合并后 106 个通用叶页共 317 个持久化选项"
     );
 
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
@@ -447,8 +448,8 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
     );
     assert_eq!(
         leaves.len(),
-        generic_ids.len() + 9,
-        "116 个 Placeholder 叶页 = 107 个通用真实页 + 可访问性/菜单和工具栏/更新/数据共享/日期格式/服务器证书/HTTP 代理/密码/语言和区域专用页（不允许残留占位页）"
+        generic_ids.len() + 10,
+        "116 个 Placeholder 叶页 = 106 个通用真实页 + 可访问性/菜单和工具栏/更新/数据共享/日期格式/服务器证书/HTTP 代理/密码/文件颜色/语言和区域专用页（不允许残留占位页）"
     );
 
     // 每个占位叶页按标题与 id 关键词仍可检索。
@@ -483,6 +484,7 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
                     | "system-settings.certificates"
                     | "system-settings.http-proxy"
                     | "system-settings.passwords"
+                    | "file-colors"
                     | "system-settings.language-region"
             ) {
                 let page_id = match id.as_str() {
@@ -494,6 +496,7 @@ fn every_leaf_page_renders_real_generic_controls_without_placeholder(cx: &mut Te
                     "system-settings.certificates" => "settings-certificates-page",
                     "system-settings.http-proxy" => "settings-http-proxy-page",
                     "system-settings.passwords" => "settings-passwords-page",
+                    "file-colors" => "settings-file-colors-page",
                     _ => "settings-language-region-page",
                 };
                 assert!(window.try_find(page_id).is_some(), "{id} 专用页未渲染");
