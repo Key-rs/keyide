@@ -261,6 +261,13 @@ geometry/pixel tests remain the visual acceptance evidence.
   IDEA 2026.3 中文语言包 `IdeBundle/DataGridBundle` 资源；排序三角与复选勾图标为独立绘制的矢量图形，
   未复制 JVM 源码或图标资产。
 
+- 设置页「快速列表」专用页（`crates/keyide-product-idea/src/settings_pages/quick_lists_page.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `QuickListsPanel.java`、`QuickListsUi.java`、`QuickListPanel.java`、
+  `QuickListContent.kt`、`QuickListsManager.kt`、`QuickList.java`、`ChooseActionsDialog.java`、
+  `ListModelEditor.java`、`ListModelEditorBase.java`；中文文案参考本机 IDEA 2026.3 中文语言包
+  `IdeBundle/KeyMapBundle/UIBundle` 资源；`+`/`−`/分隔符/上移/下移/复选勾图标为按测量独立绘制的矢量图形，
+  未复制 JVM 源码或图标资产；动作选择弹层展示 keyide 自身 `ActionRegistry` 的真实动作分组与标题。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（记录于 `PLAN.md` 当前总计划/历史提交；旧版硬化计划文档已清理）参考 IntelliJ Community

@@ -1,6 +1,6 @@
 # IDEA 像素级 UI 返工测量表（2026-12-21）
 
-> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 14 个设置页（含 SET-7 `notifications`、`data-editors`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
+> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 15 个设置页（含 SET-7 `notifications`、`data-editors`、`quick-lists`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
 
 ## 1. 采集环境与参考源
 
@@ -369,7 +369,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `scopes` | 1.04% | 完成（`d7ef019`） | 见 §26；MasterDetails 空态/分隔线/工具栏 0 偏移 |
 | `notifications` | 12.83% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `data-editors` | 22.03% → 7.61% | 完成（`d224f00`） | 见 §28；专用页/实时预览表/横向滚动，控件与网格几何 0 偏移，残差为密集文字子像素栅格与中英文文案 |
-| `quick-lists` | 8.54% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `quick-lists` | 8.54% → 2.38% | 完成（`93577e4`） | 见 §29；Master-Details 空态/条目态/动作选择弹层，面板与表单 0 偏移，残差全为中英文文案字形/行数 |
 | `required-plugins` | 6.10% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `trusted-locations` | 6.02% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `path-variables` | 6.28% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
@@ -559,3 +559,35 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：当前无数据编辑器/CSV/grid 运行时服务消费这些配置；Apply 仅持久化 raw settings（预览表本身是真实静态示例数据与实时字体/行高/条纹/布尔渲染，不连接真实文件）；字体族菜单限制为 keyide 支持的 4 个字体族（未枚举系统全部字体）。
 - 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 data-editors 旧 3 选项通用规格；`plugin_pages.rs` 的 data-editors 由 `generic` 改为 `factory(..., "data-editors")`，保留 owner `plugin("com.intellij.grid")`、group.appearance/weight100 与标题/关键词，source bundle 改为 `messages.IdeBundle`。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1147 passed / 5 ignored / 0 failed**（根 378、platform 441+5 ignored、product-idea 72、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 29. 设置页逐页像素对齐 #17：`quick-lists` 快速列表（2026-12-21，提交 `93577e4`）
+
+### 29.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/quick-lists.png`（884×692，Islands Dark，English UI；侧栏分隔线 x255，内容页 x272..867）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/quick-lists/{after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-quicklists-cfg` + 临时工程，884×692，zh-CN；旧通用页 8.54% 基线来自原 `after/compare/diff` 与复算 28975/339160）。
+- 实时 IDEA 对照：本机 IDEA Community Settings → `Quick Lists` 打开空态与 `+` 新增空条目后的编辑态截图核对（实时窗口侧栏宽 286 → 页面宽 562；按 `Splitter(0.3)` 换算到参考宽 596：左面板 30%=177、7px 不可见分隔、标签列 87、动作盒 412×454）；核对后以 Cancel 关闭，未写入 IDEA 配置。
+- 源码真值：`_ref/intellij-community` 的 `QuickListsPanel.java` / `QuickListsUi.java` / `QuickListPanel.java` / `QuickListContent.kt` / `QuickListsManager.kt` / `QuickList.java` / `ChooseActionsDialog.java` / `ListModelEditor.java` / `ListModelEditorBase.java`；中文文案取自本机 `IntelliJ IDEA/plugins/localization-zh/lib/localization-zh.jar` 的 `IdeBundle`（`quick.lists.*`、`dialog.title.add.actions.to.quick.list`）、`KeyMapBundle`（`no.quick.lists`、`no.actions`、`quick.list.panel.*`、`keymap.action.add.separator`）与 `UIBundle`（`button.text.*`）；`+`/`−`/分隔符/上下移/复选勾图标均为按像素测量独立绘制的矢量图形，未复制 JAR 图标资产；弹层动作树复用 keyide 真实 `ActionRegistry` 分组/动作标题。
+
+### 29.2 逐项坐标（IDEA 参考/实时编辑态 vs keyide `93577e4` 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide `93577e4` 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面/Splitter | 页面 (272,85) 596×540，x449..455 为 7px 纯背景不可见分隔；无滚动条 | 页原点 (272,85)、尺寸 596×540，`page_content_width("quick-lists")=None`；无横向/纵向滚动条 | 0 |
+| 左侧列表面板 | 1px #26282C 直角边框 (272,85)..(448,624) 177×540；工具栏客户区 24px + 底线 y110 | 相对页 `(0,0,177,540)`；工具栏相对 `(1,1,175,25)`，底线实拍 y110 | 0 |
+| `+` / `−` 工具栏 | `+` 墨迹 (279..291,91..103) 13×13 #C3C5CB 中心 (285,97)；`−` 墨迹 (305..317,97) 13×1 #5A5A5A 中心 (311,97) | 按钮盒相对 `(2,1,24,24)`/`(28,1,24,24)`；实拍 `+`/`−` 墨迹与参考完全一致（仅 6 个抗锯齿端点像素差） | 0（AA 端点 6px） |
+| 空态列表文字 | `No quick lists` 13px #73767C 水平居中 x360，墨迹顶 y280（JBList StatusText 上 1/3 规则） | 「没有快速列表」13px #73767C；相对页 x 中心 88.5±1、文本盒 y193 高 16（视口上 1/3 规则），实拍墨迹 y280..292 | 位置 0；字形宽/墨迹高 1px 差 |
+| 右栏空态说明 | 文本区 x481 起宽 362（右栏 x456 + 左右内边距 25+25），13px #D1D3D9，行距 17，垂直居中；英文 3 行墨迹 y333..379 | 包装器相对 `(184,0,412,540)`，文本盒 x210 宽 362、块中心 y270；中文 2 行自动换行（实拍 y340..368，x481..830） | 左缘/宽度/居中 0；中英文行数不同 |
+| 选中条目列表行 | 实时 IDEA：左面板内选中空行高 24、左右距面板内容 8px、#33353B、圆角 4（参考宽换算 x281..439, y115..138） | 相对页 `(9,30,159,24)`，实拍 (281,115,439,138)，圆角 4、#33353B | 0 |
+| 标签与输入框 | 实时 IDEA：右栏 x456 起；标签 `显示名称:`/`描述:` x457（+1）、行高 28 分别 y91/y131 居中；输入框 x543..867、高 28、边框 #40434A、行距 12（实拍换算式） | 标签相对页 `(185,6)/(185,46)` 高 28；输入框相对 `(271,6,325,28)` / `(271,46,325,28)`，实拍边框 (543,91)-(867,158) | 0 |
+| 动作盒与工具栏 | 实时 IDEA：动作盒 x456..867 (412×454)、顶 y171（rel 86）、1px #26282C 直角；工具栏 24px + 底线 y196；按钮槽 26px，`+`/分隔符/`−`/上/下 图标相对盒 7..19/33..45/59..71/86..97/112..123 | 相对页 `(184,86,412,454)`；5 按钮相对 `(186,87,24,24)`/`(212,87,24,24)`/`(238,87,24,24)`/`(264,87,24,24)`/`(290,87,24,24)`；实拍图标相对盒位置与实时 IDEA 逐项一致（上/下移笔画多 1px 顶行） | 0（上下移 AA 1px） |
+| 动作列表空态/行 | `No actions` 13px #73767C，水平居中于动作盒、1/3 规则（实时 IDEA 墨迹 y337..346，中心 y341.5）；动作行高 24、分隔符文字 `-------------` | 空态包装器相对页 `(185,249,410,16)`（实拍中文墨迹 y336..347、中心 341.5，水平中心 661.5）；首个动作行相对 `(193,116,394,24)` | 0（中文字形高 1px） |
+| 添加操作弹层 | `ChooseActionsDialog` 标题「将操作添加到快速列表」，搜索框 + 动作树多选 + 确定/取消（ActionsTree 完整分类/快捷键过滤属运行时未接线） | 弹层相对页 `(88,36,420,448)`，含标题/搜索框（placeholder「搜索操作」）/可滚动分组动作树（真实 `ActionRegistry` 分组 + 其他操作，支持分组展开折叠、搜索过滤、复选多选）/取消/确定；确认后按注册表 DFS 顺序追加 | 弹层无官方参考图；功能对照源码 |
+| 颜色令牌 | 页面底 #191A1C；边框/分隔 #26282C；主文字 #D1D3D9；次要/空态 #73767C；启用图标 #C3C5CB；禁用图标 #5A5A5A；选中行 #33353B；输入边 #40434A | 全部复用主题令牌并实拍逐值一致（禁用图标常量 #5A5A5A） | 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | 重做前 28975/339160=8.54% → 重做后 **8063/339160 = 2.38%**（mean delta 2.375；sidebar 18.17%、header 10.23%、footer 2.63%）。分段：工具栏 6px（AA 端点）；列表框 718px（空态文字中文 vs 英文墨迹）；右栏 7345px（中文 2 行说明 vs 英文 3 行说明）；边框、面板、表单、动作盒、全部控件坐标与颜色 0 差 | 记录 |
+
+### 29.3 选项/行为/测试
+- 真实持久化：1 个 `idea.settings.quick-lists.lists` raw key（Application 作用域，默认 `[]`），JSON 数组，元素 `{"name": string, "description": string, "actions": [string...]}`；schema 校验顶层为数组、元素为对象、name/description 为字符串、actions 为字符串数组。空串等价 IDEA 的 null 描述。
+- 行为：空态左面板 + 空态说明卡片；`+` 追加空条并选中，末项已全空时仅选中不重复添加；选中切换先保存当前编辑字段再载入新条；名称输入实时更新左侧列表行与草稿，描述/动作进入草稿；`−` 删除选中条目并调整选中；动作工具栏：添加操作打开弹层（真实 `ActionRegistry` 分组树 DFS 顺序展示、搜索、展开/折叠、多选，确认按注册表顺序追加；普通动作去重、分隔符可重复），添加分隔符追加 `QuickList.$Separator$` 并显示 `-------------`，移除/上移/下移作用于所选动作；Apply 先 trim 名称/描述，空名称但描述或动作非空的条目返回页级错误「快速列表应具有非空名称」，全空条目静默丢弃，成功时持久化并清脏；放弃恢复已保存列表并重新选中第 0 项；重开自动选中第 0 项并读回。按 IDEA `isModified` 语义，仅名称/描述首尾空白差异不计脏（持久化裁剪一致）。
+- 测试：`quick_lists_page_add_edit_actions_apply_persist_and_reset`（空态/禁用移除/添加/名称描述/分隔符/弹层搜索选择真实动作 `$Copy`/去重/上移下移/移除/第二项校验错误/Apply 持久化/放弃恢复/重开读回）、`quick_lists_empty_item_removed_validation_and_remove_persist`（空末项复用/空名+分隔符校验报错/空条目静默丢弃/裁剪持久化与重载/删除条目持久化空列表）、`quick_lists_page_matches_measured_layout_geometry`（空态与条目态及弹层共 27 项几何断言 0 偏移）。
+- 运行时未接线：当前仅持久化快速列表定义，未把 `QuickList.<name>` 注册为可执行动作或驱动 `InvokeQuickListAction` 弹窗/快捷键绑定；未支持 `bundledQuickListsProvider` 插件只读快速列表；动作选择弹层基于 keyide `ActionRegistry` 菜单分组/动作标题（无 IDEA 的 Editor Actions/Main Menu/Macros/Intentions/Plugins 完整分类、快捷键过滤面板与动作图标）；动作列表行仅显示真实动作标题或分隔符文本，不绘制动作图标。
+- 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 quick-lists 旧 3 个臆造通用选项（`show_recent`/`max_recent`/`popup_width`）；`descriptors.rs` 由 `generic` 改为 `factory(..., "quick-lists")`，保留 owner `intellij.platform.ide.impl`、group.appearance、source/bundle 与关键词，描述修正为「配置可分配快捷键的常用操作组。」。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1150 passed / 5 ignored / 0 failed**（根 381、language-pack 21、platform 441+5 ignored、真实进程 3、cmake 7、product-idea 72、product-minimal 5、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
