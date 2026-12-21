@@ -1039,28 +1039,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
             ],
         }]),
 
-        "vcs.mapping" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "mappings",
-                    label: "映射列表",
-                    help: "每行 `远程=本地`。",
-                    kind: super::spec::OptionKind::Text {
-                        default: "",
-                        placeholder: "例如 /trunk=.",
-                        required: false,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "auto_detect",
-                    label: "自动检测映射",
-                    help: "根据工作副本推断映射关系。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
         _ => None,
     }
 }

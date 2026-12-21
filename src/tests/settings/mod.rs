@@ -182,3 +182,6 @@ mod vcs_log_tests;
 
 #[cfg(test)]
 mod vcs_shelf_tests;
+
+#[cfg(test)]
+mod vcs_mapping_tests;

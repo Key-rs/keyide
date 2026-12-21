@@ -493,26 +493,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
                 ),
             ],
         )],
-        "vcs.mapping" => vec![sec(
-            "目录映射",
-            "配置 VCS 根目录与本地路径映射。",
-            vec![
-                t(
-                    "mappings",
-                    "映射列表",
-                    "每行 `远程=本地`。",
-                    "",
-                    "例如 /trunk=.",
-                    false,
-                ),
-                b(
-                    "auto_detect",
-                    "自动检测映射",
-                    "根据工作副本推断映射关系。",
-                    true,
-                ),
-            ],
-        )],
         "vcs.git" => vec![sec(
             "Git",
             "配置 Git 可执行文件与常用行为。",

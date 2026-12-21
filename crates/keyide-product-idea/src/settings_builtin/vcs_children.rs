@@ -78,13 +78,14 @@ pub const VCS_HUB_CHILDREN: &[BuiltinPageDescriptor] = &[
     )
     .parent("vcs")
     .weight(80),
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "vcs.mapping",
         "目录映射",
         "配置版本控制目录映射。",
         &["directory", "mappings", "目录映射", "映射", "版本控制"],
         PROJ,
         ide("intellij.platform.vcs.impl"),
+        "vcs.mapping",
     )
     .source(
         "project.propVCSSupport.DirectoryMappings",
