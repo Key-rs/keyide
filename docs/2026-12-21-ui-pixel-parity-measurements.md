@@ -367,7 +367,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `system-settings.elevation` | 4.84% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.trusted-hosts` | 4.71% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `file-colors` | 3.82% | 完成（`096260f`） | 见 §25；表格/颜色块/行/链接 0 偏移；中文复选流式右移 |
-| `scopes` | 11.65% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `scopes` | 1.04% | 完成（`d7ef019`） | 见 §26；MasterDetails 空态/分隔线/工具栏 0 偏移 |
 | `notifications` | 12.83% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `data-editors` | 22.03% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `quick-lists` | 8.54% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
@@ -490,3 +490,13 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：三开关/颜色配置仅持久化并驱动本页，未驱动编辑器标签页/项目视图实际着色；VCS 共享仅本页分组持久化未写 `.idea`；添加弹层的重复作用域确认对话框简化为直接更新颜色；内置颜色未接入亮色主题令牌（固定 ManyIslandsDark 值）。
 - 自动 diff（阈值 8）：content 12966/339160 = 3.82%（mean delta 2.482；sidebar 18.09%、header 10.32%、footer 2.63%）；剩余为英文参考 vs 中文文案与字体栅格、复选流式中断位与工具栏 SVG 抗锯齿差，表格/颜色/行/链接几何 0 偏移。
 - 门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1204 passed / 5 ignored / 0 failed**（根 462）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 26. 设置页逐页像素对齐 #14：`scopes` 作用域（2026-12-21，提交 `d7ef019`）
+
+- 参考：`.scratch/idea-ref/settings/scopes.png`（884×692，Islands Dark，English UI；由本机 IDEA Community 2026.3 只读导航重采，旧批次该文件误为文件颜色重复图）；keyide 实拍/证据：`.scratch/ui-parity-rework/settings/scopes/{after,compare}.png`、`diff.json`。
+- 源码真值：`ScopeChooserConfigurable.java`（MasterDetails：工具栏 Add 本地/共享、Delete、Copy、SaveAs、MoveUp/MoveDown 溢出；空态 `scopes.no.scoped` 与 `scope.chooser.select.scope.text`；添加输入校验非空/非预定义；重名 Apply 校验）、`ScopeConfigurable.java`（共享复选 `share.scope.checkbox.title` + help、模式编辑 `label.scope.pattern`）、`IdeBundle/LangBundle/ProjectBundle/AnalysisBundle/ProjectConceptBundle` 中文资源。
+- 几何对照：页面视觉原点 (256,76) 全出血 628×565（左侧紧贴侧栏分隔、右侧到窗口 884，滚动容器 y76..632 裁切底部 8px）；左栏 (256,76) 125×565、分隔线 (381,76) 1×565 #26282C、右栏 (382,76) 502×565；左工具栏 h23 底部 1px #26282C（y98）；+ 图标墨迹 x262..276 y79..93 #C3C5CB（带右下三角），− x288..300 y85 13×1、复制 x315..326 y79..91、另存为 x341..352 y80..91、溢出 › x369..373 y82..89（禁用 #5A5A5A）；左空态文字「未添加作用域。」13px #73767C 在左栏居中（盒 (256,275,125,16)，参考英文墨迹 (264,277)-(371,289)）；右空态文字「在此处选择作用域以查看或编辑其详细信息」13px #D1D3D9 在右栏居中（盒 (382,350,502,16)，参考英文墨迹 (503,352)-(763,364)）。
+- 行为/测试：空态下删除/复制/另存为禁用；溢出菜单含上移/下移且空态禁用；+ 打开本地/共享弹层 → 添加新作用域对话框（默认唯一名「未命名」），校验空名/预定义名/重名；确认后加入列表并选中，右栏出现共享复选+帮助、名称与模式输入；编辑名称/模式实时反映到列表/脏状态；共享复选与帮助提示；复制配置插入「未命名」副本；另存为相反作用域对话框；溢出菜单上移/下移；删除选中项；Apply 校验名称（空/预定义/重复）并持久化 `idea.settings.scopes.{names,shared,patterns}`；放弃恢复、重开读回。测试：`scopes_page_controls_add_validate_copy_save_move_apply_persist_and_reset`、`scopes_page_matches_measured_layout_geometry`。通用页更新为 105 页/314 选项 + 11 个专用页。
+- 运行时未接线：作用域列表仅持久化名称/共享/模式字符串，未接入 PSI/包集模式语法校验与项目索引、检查、搜索的实际作用域匹配；共享标志仅本地存储未写 `.idea`；作用域行无共享/本地图标与模式验证即时错误（源 ScopeEditorPanel 预览未实现）。
+- 自动 diff（阈值 8）：content 3522/339160 = 1.04%（mean delta 0.90；sidebar 12.28%、header 9.55%、footer 2.63%）；剩余为英文参考 vs 中文文案、工具栏 SVG 抗锯齿与分隔线底部 8px 裁切差。
+- 门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1205 passed / 5 ignored / 0 failed**（根 463）；可见占位扫描 `TOTAL 5`（可见 0）。

@@ -227,6 +227,11 @@ geometry/pixel tests remain the visual acceptance evidence.
   本机 IDEA 2026.3 中文语言包 `IdeBundle/AnalysisBundle/ProjectConceptBundle` 资源；工具栏与帮助图标为
   独立绘制的 gpui-kit 矢量图形，未复制 JVM 源码。
 
+- 设置页「作用域」专用页（`crates/keyide-product-idea/src/settings_pages/scopes_page.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `ScopeChooserConfigurable.java`、`ScopeConfigurable.java`；中文文案/校验错误参考
+  本机 IDEA 2026.3 中文语言包 `IdeBundle/LangBundle/ProjectBundle/AnalysisBundle/ProjectConceptBundle` 资源；
+  工具栏图标为独立绘制的 gpui-kit 矢量图形，未复制 JVM 源码。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（`docs/2026-12-21-ui-framework-hardening-plan.md`）参考 IntelliJ Community
