@@ -207,6 +207,19 @@ geometry/pixel tests remain the visual acceptance evidence.
   `lib/intellij.platform.resources.jar!/consents.json`（Apache-2.0，JetBrains），中文说明/标题参考
   `IdeBundle.properties` 与本机 localization-zh 资源。
 
+- 设置页「HTTP 代理」专用页（`crates/keyide-product-idea/src/settings_pages/http_proxy_page.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `ProxySettingsUi.kt`、`HttpProxyConfigurable.java`、
+  `OverrideCapableProxySettings.kt`、`HttpConfigurable.java`；中文文案/校验错误取自本机
+  IDEA 2026.3 中文语言包的 `UIBundle.properties` / `IdeBundle.properties`；外链箭头、展开箭头与
+  spinner 三角为独立绘制的 Rust/gpui-kit 矢量图形，未复制 JVM 源码。
+
+- 设置页「密码」专用页（`crates/keyide-product-idea/src/settings_pages/passwords_page.rs`）行为/布局参考
+  IntelliJ Community (Apache-2.0) `PasswordSafeConfigurable.kt`、`PasswordSafeSettings.kt`；
+  中文文案/校验错误取自本机 IDEA 2026.3 中文语言包 `CredentialStoreBundle.properties`；
+  `crates/keyide-ui/src/settings/ui/controls.rs` 中齿轮图标路径取自本机 IDEA Community (OSS)
+  安装包 `lib/intellij.platform.icons.jar!/expui/general/settings.svg`（Apache-2.0，JetBrains）
+  并重新着色为单色掩码；文件夹/角标/其余图标为独立绘制。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（`docs/2026-12-21-ui-framework-hardening-plan.md`）参考 IntelliJ Community

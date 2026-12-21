@@ -363,7 +363,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `system-settings.language-region` | 5.97% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.certificates` | 5.54% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.http-proxy` | 4.85% | 完成（`d929c0c`） | 见 §23；中文标签列宽自适应右移 45px，其余 0 偏移 |
-| `system-settings.passwords` | 9.27% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `system-settings.passwords` | 2.81% | 完成（`8e35198`） | 见 §24；控件/图标 0 偏移，仅中文文案与动态配置路径差异 |
 | `system-settings.elevation` | 4.84% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `system-settings.trusted-hosts` | 4.71% | 阻塞 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `file-colors` | 7.66% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
@@ -469,3 +469,13 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：系统代理设置链接仅显示 `ms-settings:network-proxy` 提示、检查连接为同步 TCP 连接探测（无 URL 输入对话框/真实 HTTP 请求）、记住密码仅控制 CredentialStore 落库、代理配置未驱动真实 HTTP 客户端。
 - 自动 diff（阈值 8）：content 16443/339160 = 4.85%（mean delta 2.838；sidebar 17.64%、header 14.60%、footer 2.63%）；剩余为英文参考 vs 中文文案、CJK/拉丁字体栅格与中文标签导致的字段列右移 45px，其余控件盒/图标/文字行位 0 偏移。
 - 门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1202 passed / 5 ignored / 0 failed**（根 460）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 24. 设置页逐页像素对齐 #10：`system-settings.passwords` 密码（2026-12-21，提交 `8e35198`）
+
+- 参考：`.scratch/idea-ref/settings/system-settings.passwords.png`（884×692，Islands Dark，English UI；由本机 IDEA Community 2026.3 只读导航重新采集，旧批次该文件误为 HTTP 代理重复图）；keyide 实拍/证据：`.scratch/ui-parity-rework/settings/system-settings.passwords/{after,menu,browse-dialog,compare}.png`、`diff.json`。
+- 源码真值：`PasswordSafeConfigurable.kt`（保存密码 buttonsGroup：Windows 仅显示 In KeePass / Do not save；KeePass 缩进组：数据库 TextFieldWithBrowseButton + 文件夹选择、actionsButton 清除/导入/更改主密码、PGP 复选框 + 中列宽下拉；PGP 无密钥文案；Apply 校验与 KeePass 后端切换）、`PasswordSafeSettings.kt`（默认 provider、`keepassDb`、`pgpKeyId`、`isRememberPasswordByDefault=true`）、`CredentialStoreBundle.properties` 中文（保存密码:/在 KeePass 中/数据库:/使用 PGP 密钥保护主密码(未配置密钥)/不保存，重启后忘记密码/清除密码/导入/更改主密码/移除密码/校验错误 6 条）。
+- 几何对照：页面宽 596（x272..867）；「保存密码:」x272 行高 16；在 KeePass 圆钮视觉 18×18 槽位 (296,110) 中心 (303.5,117.5)、标签 x320；数据库行标签 x320 宽 64、路径框 (384,139) 456×28 边 #40434A 底 #191A1C、框内文件夹图标墨迹 (817,147)-(830,158) color≈#868A91、框外齿轮+右下角标墨迹 (850,146)-(860..865,161) #C3C5CB；PGP 复选 (320,185) 16×16 边 #5A5D63/底 #2B2D30、标签 x344、下拉框 (709,179) 159×28 禁用边 #33353B 底 #191A1C + chevron 墨迹 (850,192)-(857,195)；不保存圆钮中心 (303.5,226.5) 标签 x320——以上盒位/图标/文字行位与参考 0 偏移。字体差异：中文 13px 墨迹高 12px vs 英文 x-height 9px（标题/标签基线一致）。
+- 行为/测试：默认 Keepass、数据库默认 `<config_dir>/c.kdbx`（隔离配置下动态路径，参考 IDEA 为 `%APPDATA%/JetBrains/IdeaIC2027.1/c.kdbx`）、pgp_enabled=false；Keepass/不保存切换禁用/启用数据库行、文件夹、齿轮与 PGP 组；文件夹按钮打开「选择 KeePass 数据库文件」对话框（目录自动追加 c.kdbx、空/.kdbx 扩展名错误、确定/取消）；齿轮菜单清除（文件存在才启用）/导入/更改主密码（路径非空才启用），点击给出后端不可用错误并关闭；PGP 勾选后下拉可点并提示未配置 PGP 密钥；Apply 校验路径为空/目录/非 .kdbx 并在页脚报错定位页；Apply 持久化 `idea.settings.system-settings.passwords.{provider,keepass_db,pgp_enabled}`；放弃恢复已保存值；重开读回。测试：`passwords_page_controls_providers_linkage_validation_apply_persist_and_reset`、`passwords_page_matches_measured_layout_geometry`；通用页测试迁移到 `language.mermaid`。通用页更新为 107 页/320 选项 + 9 个专用占位页。
+- 运行时未接线：KeePass kdbx 数据库读写/加解密与主密码流程、PGP 密钥列表（gpg）未接入；菜单操作仅返回后端不可用错误；provider 仅持久化，未切换真实 PasswordSafe 存储。
+- 自动 diff（阈值 8）：content 9533/339160 = 2.81%（mean delta 2.781；sidebar 17.84%、header 14.09%、footer 2.63%）；剩余为英文参考 vs 中文文案、动态配置路径文本与字体栅格差，所有控件盒/图标/行位 0 偏移。
+- 门禁 fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1203 passed / 5 ignored / 0 failed**（根 461）；可见占位扫描 `TOTAL 5`（可见 0）。
