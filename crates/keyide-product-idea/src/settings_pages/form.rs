@@ -110,6 +110,12 @@ pub(super) enum ControlKind {
         step: i64,
         unit: Option<&'static str>,
     },
+    Spinner {
+        min: i64,
+        max: i64,
+        step: i64,
+        unit: Option<&'static str>,
+    },
     TextInput {
         placeholder: Option<&'static str>,
     },
@@ -119,11 +125,13 @@ impl ControlKind {
     fn input_kind(&self) -> Option<InputKind> {
         match self {
             Self::Combo { .. } => None,
-            Self::IntInput { min, max, step, .. } => Some(InputKind::Int {
-                min: *min,
-                max: *max,
-                step: *step,
-            }),
+            Self::IntInput { min, max, step, .. } | Self::Spinner { min, max, step, .. } => {
+                Some(InputKind::Int {
+                    min: *min,
+                    max: *max,
+                    step: *step,
+                })
+            }
             Self::TextInput { .. } => Some(InputKind::Text),
         }
     }
@@ -136,6 +144,9 @@ pub(super) struct ControlSpec {
     pub x: f32,
     pub y: f32,
     pub width: f32,
+    pub compact_combo: bool,
+    pub menu_min_width: f32,
+    pub unit_at: Option<(f32, f32, f32, f32)>,
     pub enabled_if: Option<Cond>,
     pub visible_if: Option<Cond>,
 }
@@ -154,6 +165,9 @@ impl ControlSpec {
             x,
             y,
             width,
+            compact_combo: false,
+            menu_min_width: 0.,
+            unit_at: None,
             enabled_if: None,
             visible_if: None,
         }
@@ -181,6 +195,39 @@ impl ControlSpec {
             x,
             y,
             width,
+            compact_combo: false,
+            menu_min_width: 0.,
+            unit_at: None,
+            enabled_if: None,
+            visible_if: None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn spinner(
+        field: &'static str,
+        min: i64,
+        max: i64,
+        step: i64,
+        unit: Option<&'static str>,
+        x: f32,
+        y: f32,
+        width: f32,
+    ) -> Self {
+        Self {
+            field,
+            kind: ControlKind::Spinner {
+                min,
+                max,
+                step,
+                unit,
+            },
+            x,
+            y,
+            width,
+            compact_combo: false,
+            menu_min_width: 0.,
+            unit_at: None,
             enabled_if: None,
             visible_if: None,
         }
@@ -199,9 +246,27 @@ impl ControlSpec {
             x,
             y,
             width,
+            compact_combo: false,
+            menu_min_width: 0.,
+            unit_at: None,
             enabled_if: None,
             visible_if: None,
         }
+    }
+
+    pub(super) fn compact_combo(mut self) -> Self {
+        self.compact_combo = true;
+        self
+    }
+
+    pub(super) fn menu_min_width(mut self, width: f32) -> Self {
+        self.menu_min_width = width;
+        self
+    }
+
+    pub(super) fn unit_at(mut self, x: f32, y: f32, width: f32, height: f32) -> Self {
+        self.unit_at = Some((x, y, width, height));
+        self
     }
 
     pub(super) fn enabled_if(mut self, cond: Cond) -> Self {
@@ -222,8 +287,28 @@ pub(super) struct LabelSpec {
     pub y: f32,
 }
 
+/// 动态选项（例如由真实 VCS provider 提供的标准操作）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct MapOptionItem {
+    pub key: String,
+    pub label: String,
+}
+
+pub(super) type MapOptionsResolver = Rc<dyn Fn() -> Vec<MapOptionItem>>;
+
+/// 可见列声明：绑定一对 order 数组 / visibility 对象字段。
+#[derive(Clone)]
+pub(super) struct ColumnSpec {
+    pub id: &'static str,
+    pub key: &'static str,
+    pub label: &'static str,
+}
+
 pub(super) type CustomRenderer =
     Rc<dyn Fn(&FormView, &Settings, &mut Context<IdeaSettingsPages>) -> AnyElement>;
+
+pub(super) type DynamicVisible = Rc<dyn Fn() -> bool>;
+pub(super) type DynamicHeight = Rc<dyn Fn() -> f32>;
 
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant)]
@@ -246,11 +331,37 @@ pub(super) enum RowKind {
         id: &'static str,
         text: &'static str,
     },
+    Separator {
+        id: &'static str,
+        width: f32,
+    },
+    Label {
+        id: &'static str,
+        text: &'static str,
+        width: f32,
+    },
     Comment {
         id: &'static str,
         text: &'static str,
         width: f32,
         height: f32,
+    },
+    CommentBlock {
+        id: &'static str,
+        text: &'static str,
+        width: f32,
+        height: f32,
+    },
+    MapOptions {
+        field: &'static str,
+        resolver: MapOptionsResolver,
+    },
+    ColumnSet {
+        id_prefix: &'static str,
+        order_field: &'static str,
+        visibility_field: &'static str,
+        columns: Vec<ColumnSpec>,
+        pitch: f32,
     },
     Custom {
         id: &'static str,
@@ -270,6 +381,7 @@ pub(super) struct FormRow {
     pub trailing: Option<ControlSpec>,
     pub enabled_if: Option<Cond>,
     pub visible_if: Option<Cond>,
+    pub dynamic_visible: Option<DynamicVisible>,
 }
 
 impl FormRow {
@@ -282,6 +394,7 @@ impl FormRow {
             trailing: None,
             enabled_if: None,
             visible_if: None,
+            dynamic_visible: None,
         }
     }
 
@@ -346,6 +459,14 @@ impl FormRow {
         Self::new(RowKind::GroupTitle { id, text }, x, y)
     }
 
+    pub(super) fn separator(id: &'static str, x: f32, y: f32, width: f32) -> Self {
+        Self::new(RowKind::Separator { id, width }, x, y)
+    }
+
+    pub(super) fn label(id: &'static str, text: &'static str, x: f32, y: f32, width: f32) -> Self {
+        Self::new(RowKind::Label { id, text, width }, x, y)
+    }
+
     pub(super) fn comment(
         id: &'static str,
         text: &'static str,
@@ -364,6 +485,63 @@ impl FormRow {
             x,
             y,
         )
+    }
+
+    pub(super) fn comment_block(
+        id: &'static str,
+        text: &'static str,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    ) -> Self {
+        Self::new(
+            RowKind::CommentBlock {
+                id,
+                text,
+                width,
+                height,
+            },
+            x,
+            y,
+        )
+    }
+
+    pub(super) fn map_options(
+        field: &'static str,
+        resolver: MapOptionsResolver,
+        x: f32,
+        y: f32,
+    ) -> Self {
+        Self::new(RowKind::MapOptions { field, resolver }, x, y)
+    }
+
+    pub(super) fn column_set(
+        id_prefix: &'static str,
+        order_field: &'static str,
+        visibility_field: &'static str,
+        columns: Vec<ColumnSpec>,
+        x: f32,
+        y: f32,
+    ) -> Self {
+        Self::new(
+            RowKind::ColumnSet {
+                id_prefix,
+                order_field,
+                visibility_field,
+                columns,
+                pitch: 29.,
+            },
+            x,
+            y,
+        )
+    }
+
+    pub(super) fn pitch(mut self, pitch: f32) -> Self {
+        if let RowKind::ColumnSet { pitch: current, .. } = &mut self.kind {
+            *current = pitch;
+        }
+        self
     }
 
     pub(super) fn custom(
@@ -405,6 +583,11 @@ impl FormRow {
         self.visible_if = Some(cond);
         self
     }
+
+    pub(super) fn visible_when(mut self, predicate: impl Fn() -> bool + 'static) -> Self {
+        self.dynamic_visible = Some(Rc::new(predicate));
+        self
+    }
 }
 
 /// 一页声明式表单规格：页面 id、固定像素尺寸、raw 键集合与行布局。
@@ -413,6 +596,7 @@ pub(super) struct FormPageSpec {
     pub prefix: &'static str,
     pub width: f32,
     pub height: f32,
+    pub dynamic_height: Option<DynamicHeight>,
     pub keys: RawKeySet,
     pub rows: Vec<FormRow>,
 }
@@ -429,9 +613,21 @@ impl FormPageSpec {
             prefix,
             width,
             height,
+            dynamic_height: None,
             keys: RawKeySet::new(prefix),
             rows: Vec::new(),
         }
+    }
+
+    pub(super) fn height_when(mut self, height: impl Fn() -> f32 + 'static) -> Self {
+        self.dynamic_height = Some(Rc::new(height));
+        self
+    }
+
+    fn resolved_height(&self) -> f32 {
+        self.dynamic_height
+            .as_ref()
+            .map_or(self.height, |height| height())
     }
 
     pub(super) fn with_keys(mut self, keys: RawKeySet) -> Self {
@@ -670,6 +866,86 @@ impl FormState {
         self.open_menu = None;
     }
 
+    fn map_bool(&self, field: &str, option: &str) -> bool {
+        self.values
+            .get(field)
+            .and_then(Value::as_object)
+            .and_then(|object| object.get(option))
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    fn toggle_map_bool(&mut self, field: &str, option: &str) {
+        let checked = self.map_bool(field, option);
+        let mut object = self
+            .values
+            .get(field)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        if checked {
+            object.insert(option.to_string(), Value::Bool(false));
+        } else {
+            object.remove(option);
+        }
+        self.values.insert(field.to_string(), Value::Object(object));
+        self.open_menu = None;
+    }
+
+    fn column_visible(&self, order_field: &str, visibility_field: &str, id: &str) -> bool {
+        if let Some(value) = self
+            .values
+            .get(visibility_field)
+            .and_then(Value::as_object)
+            .and_then(|object| object.get(id))
+            .and_then(Value::as_bool)
+        {
+            return value;
+        }
+        self.values
+            .get(order_field)
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(id)))
+    }
+
+    fn toggle_column(&mut self, order_field: &str, visibility_field: &str, id: &str) {
+        let visible = self.column_visible(order_field, visibility_field, id);
+        let mut order: Vec<String> = self
+            .values
+            .get(order_field)
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut object = self
+            .values
+            .get(visibility_field)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        if visible {
+            order.retain(|entry| entry != id);
+            object.insert(id.to_string(), Value::Bool(false));
+        } else {
+            if !order.iter().any(|entry| entry == id) {
+                order.push(id.to_string());
+            }
+            object.insert(id.to_string(), Value::Bool(true));
+        }
+        self.values.insert(
+            order_field.to_string(),
+            Value::Array(order.into_iter().map(Value::String).collect()),
+        );
+        self.values
+            .insert(visibility_field.to_string(), Value::Object(object));
+        self.open_menu = None;
+    }
+
     fn set_input_text(&mut self, field: &str, text: String) {
         self.input_text.insert(field.to_string(), text);
         if let Some(kind) = self.input_kind(field).cloned() {
@@ -744,11 +1020,17 @@ pub(super) fn render_form_page(
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     let effective = state.borrow().effective_values();
+    let page_height = spec.resolved_height();
     let weak_pages = cx.weak_entity();
     let mut elements: Vec<AnyElement> = Vec::new();
 
     for row in &spec.rows {
-        if !cond_eval(&row.visible_if, &effective) {
+        if !cond_eval(&row.visible_if, &effective)
+            || row
+                .dynamic_visible
+                .as_ref()
+                .is_some_and(|visible| !visible())
+        {
             continue;
         }
         let row_enabled = cond_eval(&row.enabled_if, &effective);
@@ -868,6 +1150,28 @@ pub(super) fn render_form_page(
                     s,
                 ));
             }
+            RowKind::Separator { id, width } => {
+                elements.push(widgets::separator_line(
+                    spec.element_id(id),
+                    row.x,
+                    row.y,
+                    *width,
+                    s,
+                ));
+            }
+            RowKind::Label { id, text, width } => {
+                elements.push(widgets::label_box(
+                    spec.element_id(id),
+                    *text,
+                    row.x,
+                    row.y,
+                    *width,
+                    widgets::TEXT_LINE_HEIGHT,
+                    s,
+                    s.text,
+                    widgets::TEXT_SIZE,
+                ));
+            }
             RowKind::Comment {
                 id,
                 text,
@@ -883,6 +1187,81 @@ pub(super) fn render_form_page(
                     *height,
                     s,
                 ));
+            }
+            RowKind::CommentBlock {
+                id,
+                text,
+                width,
+                height,
+            } => {
+                elements.push(widgets::comment_block(
+                    spec.element_id(id),
+                    *text,
+                    row.x,
+                    row.y,
+                    *width,
+                    *height,
+                    s,
+                ));
+            }
+            RowKind::MapOptions { field, resolver } => {
+                for (index, option) in resolver().into_iter().enumerate() {
+                    let state_for_click = Rc::clone(state);
+                    let weak_for_click = weak_pages.clone();
+                    let field_static = *field;
+                    let key = option.key.clone();
+                    let id = spec.element_id(&format!("option-{}", option.key));
+                    elements.push(widgets::checkbox_row(
+                        id,
+                        option.label,
+                        row.x,
+                        row.y + 29. * index as f32,
+                        state.borrow().map_bool(field, &option.key),
+                        row_enabled,
+                        s,
+                        move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+                            state_for_click
+                                .borrow_mut()
+                                .toggle_map_bool(field_static, &key);
+                            let _ = weak_for_click.update(cx, |_, cx| cx.notify());
+                        },
+                    ));
+                }
+            }
+            RowKind::ColumnSet {
+                id_prefix,
+                order_field,
+                visibility_field,
+                columns,
+                pitch,
+            } => {
+                for (index, column) in columns.iter().enumerate() {
+                    let state_for_click = Rc::clone(state);
+                    let weak_for_click = weak_pages.clone();
+                    let order_static = *order_field;
+                    let visibility_static = *visibility_field;
+                    let column_id = column.id;
+                    let id = spec.element_id(&format!("{}-{}", id_prefix, column.key));
+                    elements.push(widgets::checkbox_row(
+                        id,
+                        column.label,
+                        row.x,
+                        row.y + pitch * index as f32,
+                        state
+                            .borrow()
+                            .column_visible(order_field, visibility_field, column.id),
+                        row_enabled,
+                        s,
+                        move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+                            state_for_click.borrow_mut().toggle_column(
+                                order_static,
+                                visibility_static,
+                                column_id,
+                            );
+                            let _ = weak_for_click.update(cx, |_, cx| cx.notify());
+                        },
+                    ));
+                }
             }
             RowKind::Custom {
                 id,
@@ -939,7 +1318,7 @@ pub(super) fn render_form_page(
         elements.push(widgets::popup_backdrop(
             spec.element_id("menu-backdrop"),
             spec.width,
-            spec.height,
+            page_height,
             move |_: &keyide_ui::kit::ClickEvent, _, cx| {
                 state_for_backdrop.borrow_mut().set_open_menu(None);
                 let _ = weak_for_backdrop.update(cx, |_, cx| cx.notify());
@@ -962,8 +1341,13 @@ pub(super) fn render_form_page(
             spec.element_id(&format!("{}-menu", control.field)),
             items,
             control.x,
-            control.y + widgets::CONTROL_HEIGHT + 4.,
-            control.width,
+            control.y
+                + if control.compact_combo {
+                    29.
+                } else {
+                    widgets::CONTROL_HEIGHT + 4.
+                },
+            control.width.max(control.menu_min_width),
             s,
             move |index: usize, _window, cx| {
                 if let Some(option) = on_pick_options.get(index) {
@@ -981,11 +1365,67 @@ pub(super) fn render_form_page(
         .test_support()
         .relative()
         .w(px(spec.width))
-        .h(px(spec.height));
+        .h(px(page_height));
     for element in elements {
         page = page.child(element);
     }
     page.into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_unit_label(
+    spec: &FormPageSpec,
+    control: &ControlSpec,
+    unit: &'static str,
+    enabled: bool,
+    s: &Settings,
+) -> AnyElement {
+    let (x, y, width, height) = control.unit_at.unwrap_or((
+        control.x + control.width + 4.,
+        control.y,
+        120.,
+        widgets::CONTROL_HEIGHT,
+    ));
+    widgets::label_box(
+        spec.element_id(&format!("{}-unit", control.field)),
+        unit,
+        x,
+        y,
+        width,
+        height,
+        s,
+        if enabled { s.text } else { s.text_disabled },
+        13.,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spinner_step_handler(
+    state: Rc<RefCell<FormState>>,
+    weak: WeakEntity<IdeaSettingsPages>,
+    input: Entity<InputState>,
+    field: &'static str,
+    min: i64,
+    max: i64,
+    step: i64,
+    delta: i64,
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    move |window, cx| {
+        let next = {
+            let mut state = state.borrow_mut();
+            let current = state
+                .effective_value(field)
+                .and_then(|value| value.as_i64())
+                .unwrap_or(min);
+            let next = (current + delta * step).clamp(min, max);
+            state.set_input_text(field, next.to_string());
+            next
+        };
+        input.update(cx, |input, cx| {
+            input.set_value(next.to_string(), window, cx);
+        });
+        let _ = weak.update(cx, |_, cx| cx.notify());
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1015,22 +1455,36 @@ fn render_control(
             let state = Rc::clone(state);
             let weak = weak_pages.clone();
             let field = control.field;
-            vec![widgets::combo_at(
-                id,
-                label,
-                None,
-                control.x,
-                control.y,
-                control.width,
-                enabled,
-                s,
-                move |_: &keyide_ui::kit::ClickEvent, _, cx| {
-                    state.borrow_mut().toggle_menu(field);
-                    let _ = weak.update(cx, |_, cx| cx.notify());
-                },
-            )]
+            let click = move |_: &keyide_ui::kit::ClickEvent, _: &mut Window, cx: &mut App| {
+                state.borrow_mut().toggle_menu(field);
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            };
+            if control.compact_combo {
+                vec![widgets::combo_at_compact(
+                    id,
+                    label,
+                    control.x,
+                    control.y,
+                    control.width,
+                    enabled,
+                    s,
+                    click,
+                )]
+            } else {
+                vec![widgets::combo_at(
+                    id,
+                    label,
+                    None,
+                    control.x,
+                    control.y,
+                    control.width,
+                    enabled,
+                    s,
+                    click,
+                )]
+            }
         }
-        ControlKind::IntInput { .. } | ControlKind::TextInput { .. } => {
+        ControlKind::IntInput { unit, .. } => {
             let _ = cx;
             let Some(input) = inputs.get(control.field) else {
                 return Vec::new();
@@ -1046,23 +1500,73 @@ fn render_control(
                 enabled,
                 s,
             )];
-            if let ControlKind::IntInput {
-                unit: Some(unit), ..
-            } = &control.kind
-            {
-                result.push(widgets::label_box(
-                    spec.element_id(&format!("{}-unit", control.field)),
-                    *unit,
-                    control.x + control.width + 4.,
-                    control.y,
-                    120.,
-                    widgets::CONTROL_HEIGHT,
-                    s,
-                    if enabled { s.text } else { s.text_disabled },
-                    13.,
-                ));
+            if let Some(unit) = unit {
+                result.push(render_unit_label(spec, control, unit, enabled, s));
             }
             result
+        }
+        ControlKind::Spinner {
+            min,
+            max,
+            step,
+            unit,
+        } => {
+            let _ = cx;
+            let Some(input) = inputs.get(control.field) else {
+                return Vec::new();
+            };
+            let on_up = spinner_step_handler(
+                Rc::clone(state),
+                weak_pages.clone(),
+                input.clone(),
+                control.field,
+                *min,
+                *max,
+                *step,
+                1,
+            );
+            let on_down = spinner_step_handler(
+                Rc::clone(state),
+                weak_pages.clone(),
+                input.clone(),
+                control.field,
+                *min,
+                *max,
+                *step,
+                -1,
+            );
+            let mut result = vec![widgets::spinner_at(
+                id,
+                input,
+                control.x,
+                control.y,
+                control.width,
+                enabled,
+                s,
+                on_up,
+                on_down,
+            )];
+            if let Some(unit) = unit {
+                result.push(render_unit_label(spec, control, unit, enabled, s));
+            }
+            result
+        }
+        ControlKind::TextInput { .. } => {
+            let _ = cx;
+            let Some(input) = inputs.get(control.field) else {
+                return Vec::new();
+            };
+            vec![widgets::input_box(
+                id,
+                input,
+                control.field,
+                control.x,
+                control.y,
+                control.width,
+                widgets::CONTROL_HEIGHT,
+                enabled,
+                s,
+            )]
         }
     }
 }
@@ -1201,6 +1705,10 @@ impl SettingsPageModule for FormPageModule {
         render_form_page(&self.spec, &self.state, &self.inputs, style, cx)
     }
 
+    fn debug_input(&self, field: &str) -> Option<Entity<InputState>> {
+        self.inputs.get(field).cloned()
+    }
+
     fn debug_value(&self, field: &str) -> Option<String> {
         self.state.borrow().display_value(field)
     }
@@ -1319,6 +1827,124 @@ mod tests {
         // schema 校验：非法存储/草稿值被拒绝。
         state.set_value("mode", json!("bogus"));
         assert!(state.validate(&spec).unwrap_err().contains("无效的取值"));
+    }
+
+    #[test]
+    fn map_options_column_sets_and_spinner_validate_update_raw_keys() {
+        let keys = RawKeySet::new("idea.settings.form-test")
+            .value("options", SettingScope::Application, json!({}), |_| Ok(()))
+            .value(
+                "order",
+                SettingScope::Application,
+                json!(["Default.Author", "Default.Date"]),
+                |_| Ok(()),
+            )
+            .value("visibility", SettingScope::Application, json!({}), |_| {
+                Ok(())
+            })
+            .int("timeout", SettingScope::Project, 500);
+        let spec = FormPageSpec::new("editor.form-test", "idea.settings.form-test", 596., 540.)
+            .with_keys(keys)
+            .row(FormRow::map_options(
+                "options",
+                Rc::new(|| {
+                    vec![MapOptionItem {
+                        key: "Update".to_string(),
+                        label: "更新".to_string(),
+                    }]
+                }),
+                172.,
+                109.,
+            ))
+            .row(FormRow::column_set(
+                "columns",
+                "order",
+                "visibility",
+                vec![
+                    ColumnSpec {
+                        id: "Default.Author",
+                        key: "author",
+                        label: "作者",
+                    },
+                    ColumnSpec {
+                        id: "Default.Hash",
+                        key: "hash",
+                        label: "哈希",
+                    },
+                ],
+                24.,
+                0.,
+            ))
+            .row(FormRow::control(ControlSpec::spinner(
+                "timeout",
+                0,
+                2500,
+                250,
+                Some("毫秒"),
+                24.,
+                60.,
+                93.,
+            )));
+        let loaded = BTreeMap::from([
+            ("options".to_string(), json!({})),
+            (
+                "order".to_string(),
+                json!(["Default.Author", "Default.Date"]),
+            ),
+            ("visibility".to_string(), json!({})),
+            ("timeout".to_string(), json!(500)),
+        ]);
+        let mut state = FormState::new(&spec, loaded);
+        assert!(state.map_bool("options", "Update"));
+        state.toggle_map_bool("options", "Update");
+        assert!(!state.map_bool("options", "Update"));
+        assert_eq!(
+            state.value("options"),
+            Some(&json!({"Update": false})),
+            "关闭选项仅持久化 false 项"
+        );
+        state.toggle_map_bool("options", "Update");
+        assert!(state.map_bool("options", "Update"));
+        assert_eq!(state.value("options"), Some(&json!({})));
+
+        assert!(state.column_visible("order", "visibility", "Default.Author"));
+        assert!(!state.column_visible("order", "visibility", "Default.Hash"));
+        state.toggle_column("order", "visibility", "Default.Author");
+        state.toggle_column("order", "visibility", "Default.Author");
+        assert_eq!(
+            state.value("order"),
+            Some(&json!(["Default.Date", "Default.Author"]))
+        );
+        state.toggle_column("order", "visibility", "Default.Hash");
+        assert_eq!(
+            state.value("order"),
+            Some(&json!(["Default.Date", "Default.Author", "Default.Hash"]))
+        );
+        assert_eq!(
+            state.value("visibility"),
+            Some(&json!({"Default.Author": true, "Default.Hash": true}))
+        );
+
+        state.set_input_text("timeout", "abc".to_string());
+        assert_eq!(state.validate(&spec).unwrap_err(), "请输入数字");
+        state.set_input_text("timeout", "2501".to_string());
+        assert_eq!(
+            state.validate(&spec).unwrap_err(),
+            "请输入 0 到 2500 的数字"
+        );
+        state.set_input_text("timeout", "750".to_string());
+        state.toggle_column("order", "visibility", "Default.Hash");
+        assert!(state.validate(&spec).is_ok());
+        let updates = state.build_updates(&spec);
+        assert!(updates.iter().any(|(key, scope, value)| {
+            key == "idea.settings.form-test.timeout"
+                && *scope == SettingScope::Project
+                && *value == json!(750)
+        }));
+        assert!(updates.iter().any(|(key, _, value)| {
+            key == "idea.settings.form-test.visibility"
+                && *value == json!({"Default.Author": true, "Default.Hash": false})
+        }));
     }
 
     #[test]

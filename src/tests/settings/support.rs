@@ -264,6 +264,103 @@ impl SettingsHarness {
             .and_then(|snapshot| snapshot.label().map(str::to_string))
     }
 
+    /// 当前页面 `form_field_value` 展示值（框架字段/旧页面通用）。
+    pub fn field(&self, cx: &mut TestAppContext, name: &str) -> String {
+        let page_id = self.page_id;
+        self.update_window(cx, |_window, cx, h| {
+            h.pages
+                .read(cx)
+                .form_field_value(page_id, name)
+                .unwrap_or_default()
+        })
+    }
+
+    /// 元素 aria/label 文本；元素不存在返回 `None`。
+    pub fn label(&self, cx: &mut TestAppContext, id: &str) -> Option<String> {
+        self.update_window(cx, |window, _, _| {
+            window
+                .try_find(id.to_string())
+                .and_then(|snapshot| snapshot.label().map(str::to_string))
+        })
+    }
+
+    /// 元素是否存在。
+    pub fn exists(&self, cx: &mut TestAppContext, id: &str) -> bool {
+        self.update_window(cx, |window, _, _| window.try_find(id.to_string()).is_some())
+    }
+
+    /// 渲染一帧（不触发点击）。
+    pub fn render(&self, cx: &mut TestAppContext) {
+        self.update_window(cx, |window, cx, _| window.render_frame(cx));
+    }
+
+    /// 点击元素并渲染一帧。
+    pub fn click(&self, cx: &mut TestAppContext, id: &str) {
+        self.update_window(cx, |window, cx, _| {
+            window.click(id.to_string(), cx);
+            window.render_frame(cx);
+        });
+    }
+
+    /// 设置当前页面文本/数字输入框的值并渲染一帧。
+    pub fn set_page_input(&self, cx: &mut TestAppContext, field: &str, value: &str) {
+        let page_id = self.page_id;
+        self.update_window(cx, |window, cx, h| {
+            let input = h
+                .pages
+                .read(cx)
+                .form_input(page_id, field)
+                .unwrap_or_else(|| panic!("缺少输入框 {field}"));
+            input.update(cx, |input, cx| input.set_value(value, window, cx));
+            window.render_frame(cx);
+        });
+    }
+
+    /// 读取当前页面输入框文本。
+    pub fn input_text(&self, cx: &mut TestAppContext, field: &str) -> String {
+        let page_id = self.page_id;
+        self.update_window(cx, |window, cx, h| {
+            let input = h
+                .pages
+                .read(cx)
+                .form_input(page_id, field)
+                .unwrap_or_else(|| panic!("缺少输入框 {field}"));
+            window.render_frame(cx);
+            input.read(cx).value().to_string()
+        })
+    }
+
+    /// 页面脏态。
+    pub fn dirty(&self, cx: &mut TestAppContext) -> bool {
+        let page_id = self.page_id;
+        self.update_window(cx, |_window, cx, h| {
+            h.view
+                .read(cx)
+                .pages_controller()
+                .borrow()
+                .page_dirty(page_id, cx)
+        })
+    }
+
+    /// 点击 Apply 并返回页脚消息。
+    pub fn apply(&self, cx: &mut TestAppContext) -> Option<String> {
+        self.click(cx, "settings-apply");
+        self.update_window(cx, |window, _, h| h.view_message(window))
+    }
+
+    /// 放弃当前页面草稿并渲染一帧。
+    pub fn discard(&self, cx: &mut TestAppContext) {
+        let page_id = self.page_id;
+        self.update_window(cx, |window, cx, h| {
+            h.view
+                .read(cx)
+                .pages_controller()
+                .borrow_mut()
+                .discard_page(page_id, window, cx);
+            window.render_frame(cx);
+        });
+    }
+
     /// 读取 Project 作用域显式持久化的 raw 值。
     pub fn raw_project(&self, cx: &mut TestAppContext, key: &str) -> Option<Value> {
         self.update_window(cx, |_window, cx, _| persisted_in_project(cx, key))

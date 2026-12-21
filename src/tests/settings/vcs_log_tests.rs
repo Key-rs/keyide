@@ -1,15 +1,13 @@
 //! `vcs.log`（日志 / Log）页行为/持久化/校验与几何测试。
 //!
 //! 参考：`.scratch/idea-ref/settings/vcs.log.png`（884×692 真实 Log 页）与
-//! `.scratch/specs/vcs-log.md`；使用公共框架 `SettingsHarness`。
+//! `.scratch/specs/vcs-log.md`；使用公共框架 `SettingsHarness` + 声明式 `form` 页。
 
 use super::support::SettingsHarness;
+use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{App, Entity, TestAppContext, Window};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPages;
-use keyide_ui::settings::ui::SettingsPagesController as _;
 
 const PAGE_ID: &str = "vcs.log";
 const PREFIX: &str = "idea.settings.vcs.log";
@@ -22,438 +20,312 @@ fn page_key(field: &str) -> String {
     format!("{PREFIX}.{field}")
 }
 
-fn field(pages: &Entity<IdeaSettingsPages>, cx: &App, name: &str) -> String {
-    pages
-        .read(cx)
-        .form_field_value(PAGE_ID, name)
-        .unwrap_or_default()
-}
-
-fn label_of(window: &Window, id: &str) -> Option<String> {
-    window
-        .try_find(id.to_string())
-        .and_then(|snapshot| snapshot.label().map(str::to_string))
-}
-
-fn page_dirty(harness: &SettingsHarness, cx: &App) -> bool {
-    let controller = harness.view.read(cx).pages_controller();
-    controller.borrow().page_dirty(PAGE_ID, cx)
-}
-
-fn input_value(cx: &App, pages: &Entity<IdeaSettingsPages>, field_name: &str) -> String {
-    let input = pages
-        .read(cx)
-        .form_input(PAGE_ID, field_name)
-        .unwrap_or_else(|| panic!("缺少输入框 {field_name}"));
-    input.read(cx).value().to_string()
-}
-
-fn set_field(
-    window: &mut Window,
-    cx: &mut App,
-    pages: &Entity<IdeaSettingsPages>,
-    field_name: &str,
-    value: &str,
-) {
-    let input = pages
-        .read(cx)
-        .form_input(PAGE_ID, field_name)
-        .unwrap_or_else(|| panic!("缺少输入框 {field_name}"));
-    input.update(cx, |input, cx| input.set_value(value, window, cx));
-    window.render_frame(cx);
-}
-
-fn click_in(window: &mut Window, cx: &mut App, id: &str) {
-    window.click(id.to_string(), cx);
-    window.render_frame(cx);
-}
-
-fn discard_in(window: &mut Window, cx: &mut App, harness: &SettingsHarness) {
-    harness
-        .view
-        .read(cx)
-        .pages_controller()
-        .borrow_mut()
-        .discard_page(PAGE_ID, window, cx);
-    window.render_frame(cx);
-}
-
-fn persisted_project(cx: &mut App, key: &str) -> Option<Value> {
-    let project = keyide_ui::host::host_project(cx).expect("已打开工程");
-    project
-        .settings_service()
-        .get_raw_in(key, SettingScope::Project)
-        .unwrap_or_else(|error| panic!("读取 Project 设置 {key} 失败: {error}"))
-}
-
-fn persisted_application(cx: &mut App, key: &str) -> Option<Value> {
-    let application = keyide_ui::host::host_application(cx).expect("已装配应用");
-    application
-        .settings_service()
-        .get_raw_in(key, SettingScope::Application)
-        .unwrap_or_else(|error| panic!("读取 Application 设置 {key} 失败: {error}"))
-}
-
-fn enable_git(harness: &SettingsHarness) {
-    std::fs::create_dir_all(harness.base.join("project").join(".git")).unwrap();
+fn enable_git(h: &SettingsHarness) {
+    std::fs::create_dir_all(h.base.join("project").join(".git")).unwrap();
 }
 
 #[gpui_kit::test]
 fn vcs_log_page_defaults_linkage_groups_and_columns(cx: &mut TestAppContext) {
-    let harness = SettingsHarness::open(cx, PAGE_ID, 884., 1040.);
-    harness.update_window(cx, |window, cx, h| {
-        window.render_frame(cx);
-        assert!(window.try_find(elem("page")).is_some());
-        assert!(window.try_find("settings-generic-page-vcs.log").is_none());
-        assert!(
-            h.view
-                .read(cx)
-                .pages_controller()
-                .borrow()
-                .page_content_width(PAGE_ID)
-                .is_none()
-        );
+    let h = SettingsHarness::open(cx, PAGE_ID, 884., 1040.);
+    h.render(cx);
+    assert!(h.exists(cx, &elem("page")));
+    assert!(!h.exists(cx, "settings-generic-page-vcs.log"));
 
-        // 无 Git 根：仅 View Options 可见；含 .git 根后 Indexing/File History 出现。
-        assert_eq!(field(&h.pages, cx, "groups_visible"), "false");
-        assert!(window.try_find(elem("indexing")).is_none());
-        assert!(window.try_find(elem("file-history-show-details")).is_none());
-        enable_git(h);
-        window.render_frame(cx);
-        assert_eq!(field(&h.pages, cx, "groups_visible"), "true");
-        assert!(window.try_find(elem("indexing")).is_some());
-        assert!(window.try_find(elem("file-history-show-details")).is_some());
-        assert!(window.try_find("settings-placeholder-card").is_none());
-
-        for (name, expected) in [
-            ("app_compact_references_view", "true"),
-            ("app_show_tag_names", "false"),
-            ("app_prefer_commit_date", "false"),
-            ("app_labels_left_aligned", "false"),
-            ("app_show_changes_from_parents", "false"),
-            ("app_show_issue_preview_on_hover", "true"),
-            ("app_show_issue_preview_on_hover_delay", "500"),
-            ("app_show_diff_preview", "false"),
-            ("app_diff_preview_vertical_split", "true"),
-            (
-                "app_column_order",
-                r#"["Default.Root","Default.Subject","Default.Author","Default.Date"]"#,
-            ),
-            ("app_column_visibility", "{}"),
-            ("indexing_enabled", "true"),
-            ("file_history_show_details", "false"),
-            ("file_history_show_root_names", "false"),
-            ("file_history_show_diff_preview", "true"),
-            ("file_history_diff_preview_vertical_split", "false"),
-            (
-                "file_history_column_order",
-                r#"["Default.Root","Default.Author","Default.Date","Default.Subject"]"#,
-            ),
-            ("file_history_column_visibility", "{}"),
-        ] {
-            assert_eq!(field(&h.pages, cx, name), expected, "默认字段 {name}");
-        }
-        assert_eq!(
-            input_value(cx, &h.pages, "app_show_issue_preview_on_hover_delay"),
-            "500"
-        );
-        assert_eq!(
-            label_of(window, &elem("delay-unit")).as_deref(),
-            Some("毫秒")
-        );
-        assert_eq!(
-            label_of(window, &elem("indexing-comment")).as_deref(),
-            Some("改进 IDE 中对变更历史记录的处理")
-        );
-        for (suffix, state) in [
-            ("compact-references", "已勾选"),
-            ("show-tag-names", "未勾选"),
-            ("prefer-commit-date", "未勾选"),
-            ("labels-left-aligned", "未勾选"),
-            ("show-changes-from-parents", "未勾选"),
-            ("show-issue-preview", "已勾选"),
-            ("app-show-diff-preview", "未勾选"),
-            ("app-column-author", "已勾选"),
-            ("app-column-hash", "未勾选"),
-            ("app-column-date", "已勾选"),
-            ("app-column-gpg", "未勾选"),
-            ("indexing", "已勾选"),
-            ("file-history-show-details", "未勾选"),
-            ("file-history-show-file-names", "未勾选"),
-            ("file-history-show-diff-preview", "已勾选"),
-            ("file-history-column-author", "已勾选"),
-            ("file-history-column-hash", "未勾选"),
-            ("file-history-column-date", "已勾选"),
-            ("file-history-column-gpg", "未勾选"),
-        ] {
-            assert_eq!(
-                label_of(window, &elem(suffix)).as_deref(),
-                Some(state),
-                "默认勾选态 {suffix}"
-            );
-        }
-        assert_eq!(
-            label_of(window, &elem("app-diff-location-bottom")).as_deref(),
-            Some("已选择")
-        );
-        assert_eq!(
-            label_of(window, &elem("app-diff-location-right")).as_deref(),
-            Some("未选择")
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-diff-location-bottom")).as_deref(),
-            Some("未选择")
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-diff-location-right")).as_deref(),
-            Some("已选择")
-        );
-        assert!(!page_dirty(h, cx));
-
-        // App 位置组默认禁用：点击无效，值保持。
-        click_in(window, cx, &elem("app-diff-location-right"));
-        assert_eq!(
-            label_of(window, &elem("app-diff-location-right")).as_deref(),
-            Some("未选择")
-        );
-        assert_eq!(
-            field(&h.pages, cx, "app_diff_preview_vertical_split"),
-            "true"
-        );
-        assert!(!page_dirty(h, cx));
-
-        // 勾选 App diff preview → 位置启用；切换 Right；取消勾选后禁用但保留值。
-        click_in(window, cx, &elem("app-show-diff-preview"));
-        click_in(window, cx, &elem("app-diff-location-right"));
-        assert_eq!(
-            label_of(window, &elem("app-diff-location-bottom")).as_deref(),
-            Some("未选择")
-        );
-        assert_eq!(
-            label_of(window, &elem("app-diff-location-right")).as_deref(),
-            Some("已选择")
-        );
-        assert_eq!(
-            field(&h.pages, cx, "app_diff_preview_vertical_split"),
-            "false"
-        );
-        click_in(window, cx, &elem("app-show-diff-preview"));
-        assert_eq!(
-            label_of(window, &elem("app-diff-location-right")).as_deref(),
-            Some("已选择"),
-            "禁用后保留选中值"
-        );
-
-        // File History 位置组独立且默认启用：切到底部不影响 App 组。
-        click_in(window, cx, &elem("file-history-diff-location-bottom"));
-        assert_eq!(
-            label_of(window, &elem("file-history-diff-location-bottom")).as_deref(),
-            Some("已选择")
-        );
-        assert_eq!(
-            field(&h.pages, cx, "file_history_diff_preview_vertical_split"),
-            "true"
-        );
-        assert_eq!(
-            field(&h.pages, cx, "app_diff_preview_vertical_split"),
-            "false"
-        );
-
-        // 可见列：取消后重勾追加到 order 末尾；App 与 File History 独立。
-        click_in(window, cx, &elem("app-column-author"));
-        assert_eq!(
-            field(&h.pages, cx, "app_column_order"),
-            r#"["Default.Root","Default.Subject","Default.Date"]"#
-        );
-        click_in(window, cx, &elem("app-column-author"));
-        assert_eq!(
-            field(&h.pages, cx, "app_column_order"),
-            r#"["Default.Root","Default.Subject","Default.Date","Default.Author"]"#
-        );
-        click_in(window, cx, &elem("app-column-hash"));
-        assert_eq!(
-            field(&h.pages, cx, "app_column_order"),
-            r#"["Default.Root","Default.Subject","Default.Date","Default.Author","Default.Hash"]"#
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-column-author")).as_deref(),
-            Some("已勾选"),
-            "File History 列状态不受 App 列影响"
-        );
-        assert_eq!(field(&h.pages, cx, "file_history_column_visibility"), "{}");
-
-        // 延迟输入非法文本：dirty 且 Apply 报可见错；非法值不落盘。
-        set_field(
-            window,
-            cx,
-            &h.pages,
-            "app_show_issue_preview_on_hover_delay",
-            "abc",
-        );
-        assert!(page_dirty(h, cx));
-        click_in(window, cx, "settings-apply");
-        assert_eq!(h.view_message(window).as_deref(), Some("请输入数字"));
-        assert_eq!(
-            persisted_application(cx, &page_key("app_show_issue_preview_on_hover_delay")),
-            None
-        );
-        set_field(
-            window,
-            cx,
-            &h.pages,
-            "app_show_issue_preview_on_hover_delay",
-            "2501",
-        );
-        click_in(window, cx, "settings-apply");
-        assert_eq!(
-            h.view_message(window).as_deref(),
-            Some("请输入 0 到 2500 的数字")
-        );
-        assert_eq!(
-            persisted_application(cx, &page_key("app_show_issue_preview_on_hover_delay")),
-            None
-        );
-
-        discard_in(window, cx, h);
-        assert_eq!(
-            label_of(window, &elem("app-column-author")).as_deref(),
-            Some("已勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("app-column-hash")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("app-show-diff-preview")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-diff-location-right")).as_deref(),
-            Some("已选择")
-        );
-        assert!(!page_dirty(h, cx));
+    // 无 Git 根：仅 View Options 可见；高度 540。
+    assert!(!h.exists(cx, &elem("indexing_enabled")));
+    assert!(!h.exists(cx, &elem("file_history_show_details")));
+    h.update_window(cx, |window, _, h| {
+        assert_eq!(h.page_bounds(window).3, 540.);
     });
-    harness.finish();
+    enable_git(&h);
+    h.render(cx);
+    assert!(h.exists(cx, &elem("indexing_enabled")));
+    assert!(h.exists(cx, &elem("file_history_show_details")));
+    h.update_window(cx, |window, _, h| {
+        assert_eq!(h.page_bounds(window).3, 870.);
+    });
+
+    for (name, expected) in [
+        ("app_compact_references_view", "true"),
+        ("app_show_tag_names", "false"),
+        ("app_prefer_commit_date", "false"),
+        ("app_labels_left_aligned", "false"),
+        ("app_show_changes_from_parents", "false"),
+        ("app_show_issue_preview_on_hover", "true"),
+        ("app_show_issue_preview_on_hover_delay", "500"),
+        ("app_show_diff_preview", "false"),
+        ("app_diff_preview_vertical_split", "true"),
+        (
+            "app_column_order",
+            r#"["Default.Root","Default.Subject","Default.Author","Default.Date"]"#,
+        ),
+        ("app_column_visibility", "{}"),
+        ("indexing_enabled", "true"),
+        ("file_history_show_details", "false"),
+        ("file_history_show_root_names", "false"),
+        ("file_history_show_diff_preview", "true"),
+        ("file_history_diff_preview_vertical_split", "false"),
+        (
+            "file_history_column_order",
+            r#"["Default.Root","Default.Author","Default.Date","Default.Subject"]"#,
+        ),
+        ("file_history_column_visibility", "{}"),
+    ] {
+        assert_eq!(h.field(cx, name), expected, "默认字段 {name}");
+    }
+    assert_eq!(
+        h.input_text(cx, "app_show_issue_preview_on_hover_delay"),
+        "500"
+    );
+    assert_eq!(
+        h.label(cx, &elem("app_show_issue_preview_on_hover_delay-unit"))
+            .as_deref(),
+        Some("毫秒")
+    );
+    assert_eq!(
+        h.label(cx, &elem("indexing-comment")).as_deref(),
+        Some("改进 IDE 中对变更历史记录的处理")
+    );
+    for (id, state) in [
+        ("app_compact_references_view", "已勾选"),
+        ("app_show_tag_names", "未勾选"),
+        ("app_prefer_commit_date", "未勾选"),
+        ("app_labels_left_aligned", "未勾选"),
+        ("app_show_changes_from_parents", "未勾选"),
+        ("app_show_issue_preview_on_hover", "已勾选"),
+        ("app_show_diff_preview", "未勾选"),
+        ("app-column-author", "已勾选"),
+        ("app-column-hash", "未勾选"),
+        ("app-column-date", "已勾选"),
+        ("app-column-gpg", "未勾选"),
+        ("indexing_enabled", "已勾选"),
+        ("file_history_show_details", "未勾选"),
+        ("file_history_show_root_names", "未勾选"),
+        ("file_history_show_diff_preview", "已勾选"),
+        ("file-history-column-author", "已勾选"),
+        ("file-history-column-hash", "未勾选"),
+        ("file-history-column-date", "已勾选"),
+        ("file-history-column-gpg", "未勾选"),
+    ] {
+        assert_eq!(
+            h.label(cx, &elem(id)).as_deref(),
+            Some(state),
+            "默认态 {id}"
+        );
+    }
+    assert_eq!(
+        h.label(cx, &elem("app-diff-location-bottom")).as_deref(),
+        Some("已选择")
+    );
+    assert_eq!(
+        h.label(cx, &elem("app-diff-location-right")).as_deref(),
+        Some("未选择")
+    );
+    assert_eq!(
+        h.label(cx, &elem("file-history-diff-location-bottom"))
+            .as_deref(),
+        Some("未选择")
+    );
+    assert_eq!(
+        h.label(cx, &elem("file-history-diff-location-right"))
+            .as_deref(),
+        Some("已选择")
+    );
+    assert!(!h.dirty(cx));
+
+    // App 位置组默认禁用；勾选 diff preview 后启用并可切换；禁用保值。
+    h.click(cx, &elem("app-diff-location-right"));
+    assert_eq!(
+        h.label(cx, &elem("app-diff-location-right")).as_deref(),
+        Some("未选择")
+    );
+    assert!(!h.dirty(cx));
+    h.click(cx, &elem("app_show_diff_preview"));
+    h.click(cx, &elem("app-diff-location-right"));
+    assert_eq!(
+        h.label(cx, &elem("app-diff-location-bottom")).as_deref(),
+        Some("未选择")
+    );
+    assert_eq!(
+        h.label(cx, &elem("app-diff-location-right")).as_deref(),
+        Some("已选择")
+    );
+    assert_eq!(h.field(cx, "app_diff_preview_vertical_split"), "false");
+    h.click(cx, &elem("app_show_diff_preview"));
+    assert_eq!(
+        h.label(cx, &elem("app-diff-location-right")).as_deref(),
+        Some("已选择")
+    );
+
+    // File History 位置组独立。
+    h.click(cx, &elem("file-history-diff-location-bottom"));
+    assert_eq!(
+        h.label(cx, &elem("file-history-diff-location-bottom"))
+            .as_deref(),
+        Some("已选择")
+    );
+    assert_eq!(
+        h.field(cx, "file_history_diff_preview_vertical_split"),
+        "true"
+    );
+    assert_eq!(h.field(cx, "app_diff_preview_vertical_split"), "false");
+
+    // 列取消后重勾追加到 order 末尾；两套列状态独立。
+    h.click(cx, &elem("app-column-author"));
+    assert_eq!(
+        h.field(cx, "app_column_order"),
+        r#"["Default.Root","Default.Subject","Default.Date"]"#
+    );
+    h.click(cx, &elem("app-column-author"));
+    assert_eq!(
+        h.field(cx, "app_column_order"),
+        r#"["Default.Root","Default.Subject","Default.Date","Default.Author"]"#
+    );
+    h.click(cx, &elem("app-column-hash"));
+    assert_eq!(
+        h.field(cx, "app_column_order"),
+        r#"["Default.Root","Default.Subject","Default.Date","Default.Author","Default.Hash"]"#
+    );
+    assert_eq!(
+        h.label(cx, &elem("file-history-column-author")).as_deref(),
+        Some("已勾选")
+    );
+    assert_eq!(h.field(cx, "file_history_column_visibility"), "{}");
+
+    // 延迟输入非法：阻止 Apply 且不写盘。
+    h.set_page_input(cx, "app_show_issue_preview_on_hover_delay", "abc");
+    assert!(h.dirty(cx));
+    assert_eq!(h.apply(cx).as_deref(), Some("请输入数字"));
+    assert_eq!(
+        h.raw_application(cx, &page_key("app_show_issue_preview_on_hover_delay")),
+        None
+    );
+    h.set_page_input(cx, "app_show_issue_preview_on_hover_delay", "2501");
+    assert_eq!(h.apply(cx).as_deref(), Some("请输入 0 到 2500 的数字"));
+    assert_eq!(
+        h.raw_application(cx, &page_key("app_show_issue_preview_on_hover_delay")),
+        None
+    );
+    h.discard(cx);
+    assert_eq!(
+        h.label(cx, &elem("app-column-author")).as_deref(),
+        Some("已勾选")
+    );
+    assert_eq!(
+        h.label(cx, &elem("app-column-hash")).as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        h.label(cx, &elem("app_show_diff_preview")).as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        h.label(cx, &elem("file-history-diff-location-right"))
+            .as_deref(),
+        Some("已选择")
+    );
+    assert!(!h.dirty(cx));
+    h.finish();
 }
 
 #[gpui_kit::test]
 fn vcs_log_page_apply_persist_schema_reset_and_reopen(cx: &mut TestAppContext) {
-    let harness = SettingsHarness::open(cx, PAGE_ID, 884., 1040.);
-    enable_git(&harness);
-    harness.update_window(cx, |window, cx, h| {
-        window.render_frame(cx);
-        assert_eq!(field(&h.pages, cx, "groups_visible"), "true");
+    let h = SettingsHarness::open(cx, PAGE_ID, 884., 1040.);
+    enable_git(&h);
+    h.render(cx);
+    for id in [
+        "app_compact_references_view",
+        "app_show_tag_names",
+        "app_show_issue_preview_on_hover",
+        "file_history_show_details",
+        "file_history_show_root_names",
+        "file-history-diff-location-bottom",
+        "indexing_enabled",
+        "app-column-author",
+        "app-column-author",
+        "app-column-hash",
+        "file-history-column-date",
+        "app_show_diff_preview",
+        "app-diff-location-right",
+    ] {
+        h.click(cx, &elem(id));
+    }
+    h.set_page_input(cx, "app_show_issue_preview_on_hover_delay", "750");
+    assert!(h.dirty(cx));
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    assert!(!h.dirty(cx));
 
-        // 修改各控件形成可断言的持久化集合。
-        for suffix in [
-            "compact-references",
-            "show-tag-names",
-            "show-issue-preview",
-            "file-history-show-details",
-            "file-history-show-file-names",
-            "file-history-diff-location-bottom",
-            "indexing",
-            "app-column-author",
-            "app-column-author",
-            "app-column-hash",
-            "file-history-column-date",
-        ] {
-            click_in(window, cx, &elem(suffix));
-        }
-        // 让 App 位置与 File History compact 状态再变化。
-        click_in(window, cx, &elem("app-show-diff-preview"));
-        click_in(window, cx, &elem("app-diff-location-right"));
-        set_field(
-            window,
-            cx,
-            &h.pages,
-            "app_show_issue_preview_on_hover_delay",
-            "750",
+    for (name, expected) in [
+        ("app_compact_references_view", json!(false)),
+        ("app_show_tag_names", json!(true)),
+        ("app_show_issue_preview_on_hover", json!(false)),
+        ("app_show_issue_preview_on_hover_delay", json!(750)),
+        ("app_show_diff_preview", json!(true)),
+        ("app_diff_preview_vertical_split", json!(false)),
+        (
+            "app_column_order",
+            json!([
+                "Default.Root",
+                "Default.Subject",
+                "Default.Date",
+                "Default.Author",
+                "Default.Hash"
+            ]),
+        ),
+        (
+            "app_column_visibility",
+            json!({"Default.Author": true, "Default.Hash": true}),
+        ),
+    ] {
+        assert_eq!(
+            h.raw_application(cx, &page_key(name)),
+            Some(expected),
+            "App {name}"
         );
-        assert!(page_dirty(h, cx));
-        click_in(window, cx, "settings-apply");
-        assert_eq!(h.view_message(window), Some("设置已应用".to_string()));
-        assert!(!page_dirty(h, cx));
+    }
+    for name in [
+        "app_prefer_commit_date",
+        "app_labels_left_aligned",
+        "app_show_changes_from_parents",
+    ] {
+        assert_eq!(
+            h.raw_application(cx, &page_key(name)),
+            None,
+            "稀疏 App {name}"
+        );
+    }
+    for (name, expected) in [
+        ("indexing_enabled", json!(false)),
+        ("file_history_show_details", json!(true)),
+        ("file_history_show_root_names", json!(true)),
+        ("file_history_diff_preview_vertical_split", json!(true)),
+        (
+            "file_history_column_order",
+            json!(["Default.Root", "Default.Author", "Default.Subject"]),
+        ),
+        (
+            "file_history_column_visibility",
+            json!({"Default.Date": false}),
+        ),
+    ] {
+        assert_eq!(
+            h.raw_project(cx, &page_key(name)),
+            Some(expected),
+            "Project {name}"
+        );
+    }
+    assert_eq!(
+        h.raw_project(cx, &page_key("file_history_show_diff_preview")),
+        None
+    );
+    assert_eq!(h.raw_application(cx, &page_key("indexing_enabled")), None);
+    assert_eq!(h.raw_project(cx, &page_key("app_show_tag_names")), None);
 
-        for (field_name, expected) in [
-            ("app_compact_references_view", json!(false)),
-            ("app_show_tag_names", json!(true)),
-            ("app_show_issue_preview_on_hover", json!(false)),
-            ("app_show_issue_preview_on_hover_delay", json!(750)),
-            ("app_show_diff_preview", json!(true)),
-            ("app_diff_preview_vertical_split", json!(false)),
-            (
-                "app_column_order",
-                json!([
-                    "Default.Root",
-                    "Default.Subject",
-                    "Default.Date",
-                    "Default.Author",
-                    "Default.Hash"
-                ]),
-            ),
-            (
-                "app_column_visibility",
-                json!({"Default.Author": true, "Default.Hash": true}),
-            ),
-        ] {
-            assert_eq!(
-                persisted_application(cx, &page_key(field_name)),
-                Some(expected),
-                "Application 持久化 {field_name}"
-            );
-        }
-        for field_name in [
-            "app_prefer_commit_date",
-            "app_labels_left_aligned",
-            "app_show_changes_from_parents",
-        ] {
-            assert_eq!(
-                persisted_application(cx, &page_key(field_name)),
-                None,
-                "未变化 Application 键 {field_name} 不应写盘"
-            );
-        }
-        for (field_name, expected) in [
-            ("indexing_enabled", json!(false)),
-            ("file_history_show_details", json!(true)),
-            ("file_history_show_root_names", json!(true)),
-            ("file_history_diff_preview_vertical_split", json!(true)),
-            (
-                "file_history_column_order",
-                json!(["Default.Root", "Default.Author", "Default.Subject"]),
-            ),
-            (
-                "file_history_column_visibility",
-                json!({"Default.Date": false}),
-            ),
-        ] {
-            assert_eq!(
-                persisted_project(cx, &page_key(field_name)),
-                Some(expected),
-                "Project 持久化 {field_name}"
-            );
-        }
-        assert_eq!(
-            persisted_project(cx, &page_key("file_history_show_diff_preview")),
-            None,
-            "未变化 Project 键不应写盘"
-        );
-        assert_eq!(
-            persisted_application(cx, &page_key("indexing_enabled")),
-            None,
-            "Project 键不应写入 Application 层"
-        );
-        assert_eq!(
-            persisted_project(cx, &page_key("app_show_tag_names")),
-            None,
-            "Application 键不应写入 Project 层"
-        );
-
-        // schema 直接写入：非法值拒绝、边界与合法结构接受。
-        let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+    // schema 直接写入：非法拒绝、合法接受；随后恢复页面持久状态。
+    h.update_window(cx, |_, cx, _| {
+        let project = keyide_ui::host::host_project(cx).expect("工程");
         let service = project.settings_service();
-        let invalid_cases: Vec<(&str, SettingScope, Value)> = vec![
+        let invalid: Vec<(&str, SettingScope, Value)> = vec![
             (
                 "app_show_tag_names",
                 SettingScope::Application,
@@ -512,15 +384,15 @@ fn vcs_log_page_apply_persist_schema_reset_and_reopen(cx: &mut TestAppContext) {
                 json!({"Default.Date": "yes"}),
             ),
         ];
-        for (field_name, scope, value) in invalid_cases {
+        for (field, scope, value) in invalid {
             assert!(
                 service
-                    .set_raw(&page_key(field_name), scope, value.clone())
+                    .set_raw(&page_key(field), scope, value.clone())
                     .is_err(),
-                "非法值应拒绝: {field_name} = {value}"
+                "非法值应拒绝: {field}"
             );
         }
-        let valid_cases: Vec<(&str, SettingScope, Value)> = vec![
+        for (field, scope, value) in [
             (
                 "app_show_issue_preview_on_hover_delay",
                 SettingScope::Application,
@@ -547,14 +419,12 @@ fn vcs_log_page_apply_persist_schema_reset_and_reopen(cx: &mut TestAppContext) {
                 SettingScope::Project,
                 json!({"Default.Date": true}),
             ),
-        ];
-        for (field_name, scope, value) in valid_cases {
+        ] {
             service
-                .set_raw(&page_key(field_name), scope, value.clone())
-                .unwrap_or_else(|error| panic!("合法值 {field_name}={value} 应接受: {error}"));
+                .set_raw(&page_key(field), scope, value.clone())
+                .unwrap_or_else(|error| panic!("合法值 {field}: {error}"));
         }
-        // 恢复 schema 合法值写入前的页面持久状态，供后续 discard/重开断言。
-        for (field_name, scope, value) in [
+        for (field, scope, value) in [
             (
                 "app_show_issue_preview_on_hover_delay",
                 SettingScope::Application,
@@ -584,112 +454,106 @@ fn vcs_log_page_apply_persist_schema_reset_and_reopen(cx: &mut TestAppContext) {
             ),
         ] {
             service
-                .set_raw(&page_key(field_name), scope, value)
-                .expect("恢复 schema 测试写入");
+                .set_raw(&page_key(field), scope, value)
+                .expect("恢复持久状态");
         }
-
-        // 修改后 discard 恢复刚 Apply 的持久值。
-        click_in(window, cx, &elem("compact-references"));
-        set_field(
-            window,
-            cx,
-            &h.pages,
-            "app_show_issue_preview_on_hover_delay",
-            "123",
-        );
-        assert!(page_dirty(h, cx));
-        discard_in(window, cx, h);
-        assert_eq!(
-            label_of(window, &elem("compact-references")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("show-tag-names")).as_deref(),
-            Some("已勾选")
-        );
-        assert_eq!(
-            input_value(cx, &h.pages, "app_show_issue_preview_on_hover_delay"),
-            "750"
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-column-date")).as_deref(),
-            Some("未勾选")
-        );
-        assert!(!page_dirty(h, cx));
     });
 
-    let reopened = harness.open_again(cx);
-    reopened.update_window(cx, |window, cx, h| {
-        window.render_frame(cx);
-        assert_eq!(field(&h.pages, cx, "groups_visible"), "true");
-        assert_eq!(
-            label_of(window, &elem("compact-references")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("show-tag-names")).as_deref(),
-            Some("已勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("app-show-diff-preview")).as_deref(),
-            Some("已勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("app-diff-location-right")).as_deref(),
-            Some("已选择")
-        );
-        assert_eq!(
-            input_value(cx, &h.pages, "app_show_issue_preview_on_hover_delay"),
-            "750"
-        );
-        assert_eq!(
-            label_of(window, &elem("indexing")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-show-details")).as_deref(),
-            Some("已勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-diff-location-bottom")).as_deref(),
-            Some("已选择")
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-column-date")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("file-history-column-hash")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("app-column-hash")).as_deref(),
-            Some("已勾选")
-        );
-    });
+    h.click(cx, &elem("app_compact_references_view"));
+    h.set_page_input(cx, "app_show_issue_preview_on_hover_delay", "123");
+    assert!(h.dirty(cx));
+    h.discard(cx);
+    assert_eq!(
+        h.label(cx, &elem("app_compact_references_view")).as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        h.label(cx, &elem("app_show_tag_names")).as_deref(),
+        Some("已勾选")
+    );
+    assert_eq!(
+        h.input_text(cx, "app_show_issue_preview_on_hover_delay"),
+        "750"
+    );
+    assert_eq!(
+        h.label(cx, &elem("file-history-column-date")).as_deref(),
+        Some("未勾选")
+    );
+    assert!(!h.dirty(cx));
+
+    let reopened = h.open_again(cx);
+    reopened.render(cx);
+    assert_eq!(
+        reopened
+            .label(cx, &elem("app_compact_references_view"))
+            .as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        reopened.label(cx, &elem("app_show_tag_names")).as_deref(),
+        Some("已勾选")
+    );
+    assert_eq!(
+        reopened
+            .label(cx, &elem("app_show_diff_preview"))
+            .as_deref(),
+        Some("已勾选")
+    );
+    assert_eq!(
+        reopened
+            .label(cx, &elem("app-diff-location-right"))
+            .as_deref(),
+        Some("已选择")
+    );
+    assert_eq!(
+        reopened.input_text(cx, "app_show_issue_preview_on_hover_delay"),
+        "750"
+    );
+    assert_eq!(
+        reopened.label(cx, &elem("indexing_enabled")).as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        reopened
+            .label(cx, &elem("file_history_show_details"))
+            .as_deref(),
+        Some("已勾选")
+    );
+    assert_eq!(
+        reopened
+            .label(cx, &elem("file-history-diff-location-bottom"))
+            .as_deref(),
+        Some("已选择")
+    );
+    assert_eq!(
+        reopened
+            .label(cx, &elem("file-history-column-date"))
+            .as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        reopened
+            .label(cx, &elem("file-history-column-hash"))
+            .as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        reopened.label(cx, &elem("app-column-hash")).as_deref(),
+        Some("已勾选")
+    );
     reopened.finish();
-    harness.cleanup();
+    h.cleanup();
 }
 
 #[gpui_kit::test]
 fn vcs_log_page_matches_measured_layout_geometry(cx: &mut TestAppContext) {
-    let harness = SettingsHarness::open(cx, PAGE_ID, 884., 692.);
-    enable_git(&harness);
-    harness.update_window(cx, |window, cx, h| {
+    let h = SettingsHarness::open(cx, PAGE_ID, 884., 692.);
+    enable_git(&h);
+    h.update_window(cx, |window, cx, h| {
         window.render_frame(cx);
         assert_eq!(h.page_origin(window), (272., 85.));
         let (_, _, width, height) = h.page_bounds(window);
-        assert_eq!(width, 582.);
-        assert_eq!(height, 870.);
-        assert!(
-            h.view
-                .read(cx)
-                .pages_controller()
-                .borrow()
-                .page_content_width(PAGE_ID)
-                .is_none()
-        );
-
+        assert_eq!((width, height), (582., 870.));
         for (id, x, y) in [
             ("settings-vcs-log-view-options-title", 0., 0.),
             ("settings-vcs-log-app-columns-title", 24., 292.),
@@ -698,7 +562,7 @@ fn vcs_log_page_matches_measured_layout_geometry(cx: &mut TestAppContext) {
             ("settings-vcs-log-file-history-columns-title", 24., 722.),
         ] {
             let (dx, dy, _, dh) = h.rel_bounds(window, id);
-            assert_eq!((dx, dy, dh), (x, y, 16.), "标题几何 {id}");
+            assert_eq!((dx, dy, dh), (x, y, 16.), "标题 {id}");
         }
         h.assert_geometry(
             window,
@@ -711,25 +575,37 @@ fn vcs_log_page_matches_measured_layout_geometry(cx: &mut TestAppContext) {
                     "settings-vcs-log-file-history-columns-line",
                     (122., 731., 460., 1.),
                 ),
-                ("settings-vcs-log-compact-references", (24., 29., 16., 16.)),
-                ("settings-vcs-log-show-tag-names", (24., 58., 16., 16.)),
-                ("settings-vcs-log-prefer-commit-date", (24., 87., 16., 16.)),
                 (
-                    "settings-vcs-log-labels-left-aligned",
+                    "settings-vcs-log-app_compact_references_view",
+                    (24., 29., 16., 16.),
+                ),
+                ("settings-vcs-log-app_show_tag_names", (24., 58., 16., 16.)),
+                (
+                    "settings-vcs-log-app_prefer_commit_date",
+                    (24., 87., 16., 16.),
+                ),
+                (
+                    "settings-vcs-log-app_labels_left_aligned",
                     (24., 116., 16., 16.),
                 ),
                 (
-                    "settings-vcs-log-show-changes-from-parents",
+                    "settings-vcs-log-app_show_changes_from_parents",
                     (24., 145., 16., 16.),
                 ),
-                ("settings-vcs-log-show-issue-preview", (24., 179., 16., 16.)),
                 (
-                    "settings-vcs-log-issue-preview-delay",
+                    "settings-vcs-log-app_show_issue_preview_on_hover",
+                    (24., 179., 16., 16.),
+                ),
+                (
+                    "settings-vcs-log-app_show_issue_preview_on_hover_delay",
                     (365., 174., 66., 28.),
                 ),
-                ("settings-vcs-log-delay-unit", (445., 180., 50., 16.)),
                 (
-                    "settings-vcs-log-app-show-diff-preview",
+                    "settings-vcs-log-app_show_issue_preview_on_hover_delay-unit",
+                    (445., 180., 50., 16.),
+                ),
+                (
+                    "settings-vcs-log-app_show_diff_preview",
                     (24., 214., 16., 16.),
                 ),
                 (
@@ -748,18 +624,18 @@ fn vcs_log_page_matches_measured_layout_geometry(cx: &mut TestAppContext) {
                 ("settings-vcs-log-app-column-hash", (48., 350., 16., 16.)),
                 ("settings-vcs-log-app-column-date", (48., 379., 16., 16.)),
                 ("settings-vcs-log-app-column-gpg", (48., 408., 16., 16.)),
-                ("settings-vcs-log-indexing", (24., 486., 16., 16.)),
+                ("settings-vcs-log-indexing_enabled", (24., 486., 16., 16.)),
                 ("settings-vcs-log-indexing-comment", (48., 509., 420., 15.)),
                 (
-                    "settings-vcs-log-file-history-show-details",
+                    "settings-vcs-log-file_history_show_details",
                     (24., 586., 16., 16.),
                 ),
                 (
-                    "settings-vcs-log-file-history-show-file-names",
+                    "settings-vcs-log-file_history_show_root_names",
                     (24., 615., 16., 16.),
                 ),
                 (
-                    "settings-vcs-log-file-history-show-diff-preview",
+                    "settings-vcs-log-file_history_show_diff_preview",
                     (24., 644., 16., 16.),
                 ),
                 (
@@ -793,5 +669,5 @@ fn vcs_log_page_matches_measured_layout_geometry(cx: &mut TestAppContext) {
             ],
         );
     });
-    harness.finish();
+    h.finish();
 }

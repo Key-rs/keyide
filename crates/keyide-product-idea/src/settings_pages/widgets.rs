@@ -18,7 +18,7 @@ use keyide_ui::kit::prelude::FluentBuilder as _;
 use keyide_ui::kit::{
     AnyElement, App, ClickEvent, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, px,
+    TestSupportExt as _, TextAlign, Window, div, px,
 };
 use keyide_ui::settings::ui::controls;
 
@@ -58,6 +58,14 @@ pub const ARROW_UP_SVG: &[u8] = br##"<svg width="14" height="14" viewBox="0 0 14
 pub const ARROW_DOWN_SVG: &[u8] = br##"<svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7 2V11.5M2.8 7.3L7 11.5L11.2 7.3" stroke="#000000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 /// 16×16 下拉折角线框（`#000000` 以便按图标前景染色）。
 pub const CHEVRON_DOWN_SVG: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M11.5 6.25L8 9.75L4.5 6.25" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+/// 8×6 精确下拉折角（VCS 设置页实测 chevron）。
+pub const CHEVRON_8_SVG: &[u8] = br##"<svg width="8" height="6" viewBox="0 0 8 6" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1 1L4 4L7 1" stroke="#000000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+/// 精确下拉 chevron（Islands Dark 实测 `#9FA3AA`）。
+pub const COMBO_CHEVRON: u32 = 0x9F_A3_AA;
+/// spinner 启用三角（实测 `#9A9DA1`）。
+pub const SPINNER_ARROW_ENABLED: u32 = 0x9A_9D_A1;
+/// spinner 禁用三角（实测 `#585858`）。
+pub const SPINNER_ARROW_DISABLED: u32 = 0x58_58_58;
 /// 16×16 齿轮线框（自绘齿圈 + 8 齿，`#000000` 以便按图标前景染色）。
 pub const GEAR_SVG: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="2.4" stroke="#000000" stroke-width="1.2"/><circle cx="8" cy="8" r="4.7" stroke="#000000" stroke-width="1.1"/><path d="M8 1.5V3.2M8 12.8V14.5M1.5 8H3.2M12.8 8H14.5M3.4 3.4L4.6 4.6M11.4 11.4L12.6 12.6M12.6 3.4L11.4 4.6M4.6 11.4L3.4 12.6" stroke="#000000" stroke-width="1.2" stroke-linecap="round"/></svg>"##;
 /// 14×14 关闭叉号线框（`#000000` 以便按图标前景染色）。
@@ -279,6 +287,201 @@ pub fn combo_at(
         .child(controls::combo_box(
             id, label, suffix, width, enabled, s, on_click,
         ))
+        .into_any_element()
+}
+
+/// 精确样式下拉框（VCS 设置页实测：28 高、指定宽、1px `input_border`、`menu_bg` 底、
+/// 文本左内距 9、8×6 chevron `#9FA3AA`；与 `combo_at` 的通用样式隔离，避免回归既有页）。
+#[allow(clippy::too_many_arguments)]
+pub fn combo_at_compact(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    x: f32,
+    y: f32,
+    width: f32,
+    enabled: bool,
+    s: &Settings,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let id: SharedString = id.into();
+    let label: SharedString = label.into();
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(label.clone())
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(width))
+        .h(px(CONTROL_HEIGHT))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(s.input_border)
+        .bg(s.menu_bg)
+        .when(enabled, |this| this.cursor_pointer().on_click(on_click))
+        .child(
+            div()
+                .absolute()
+                .left(px(9.))
+                .top(px(0.))
+                .h(px(CONTROL_HEIGHT))
+                .flex()
+                .items_center()
+                .text_size(px(TEXT_SIZE))
+                .line_height(px(TEXT_LINE_HEIGHT))
+                .text_color(if enabled { s.text } else { s.text_disabled })
+                .whitespace_nowrap()
+                .child(label),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(px(width - 18.))
+                .top(px(11.))
+                .w(px(8.))
+                .h(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::default()
+                        .data(CHEVRON_8_SVG)
+                        .size(px(8.))
+                        .text_color(hsla(COMBO_CHEVRON)),
+                ),
+        )
+        .into_any_element()
+}
+
+/// 顶部对齐的说明文本块（12px/15、可换行、固定槽位高度）。
+#[allow(clippy::too_many_arguments)]
+pub fn comment_block(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    s: &Settings,
+) -> AnyElement {
+    let text: SharedString = text.into();
+    div()
+        .id(id.into())
+        .test_support()
+        .aria_label(text.clone())
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(width))
+        .h(px(height))
+        .text_size(px(SMALL_TEXT_SIZE))
+        .line_height(px(SMALL_LINE_HEIGHT))
+        .text_color(s.text_secondary)
+        .whitespace_normal()
+        .child(text)
+        .into_any_element()
+}
+
+/// 28px 高数值 spinner：外部 id 为 `id_prefix`，上下箭头 id 为 `{id_prefix}-up/-down`。
+#[allow(clippy::too_many_arguments)]
+pub fn spinner_at(
+    id_prefix: impl Into<SharedString>,
+    input: &Entity<InputState>,
+    x: f32,
+    y: f32,
+    width: f32,
+    enabled: bool,
+    s: &Settings,
+    on_up: impl Fn(&mut Window, &mut App) + 'static,
+    on_down: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let id: SharedString = id_prefix.into();
+    let border = if enabled {
+        s.input_border
+    } else {
+        s.menu_border
+    };
+    let arrow = if enabled {
+        hsla(SPINNER_ARROW_ENABLED)
+    } else {
+        hsla(SPINNER_ARROW_DISABLED)
+    };
+    let input_el = Input::new(input)
+        .cleanable(false)
+        .focus_bordered(false)
+        .disabled(!enabled)
+        .border_0()
+        .w(px(width - 28.))
+        .bg(Hsla::transparent_black())
+        .text_color(if enabled { s.text } else { s.text_disabled })
+        .text_size(px(TEXT_SIZE))
+        .text_align(TextAlign::Right);
+    let input_el = keyide_ui::kit::Styled::h(input_el, px(26.));
+    let up_id = SharedString::from(format!("{id}-up"));
+    let down_id = SharedString::from(format!("{id}-down"));
+    div()
+        .id(id)
+        .test_support()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(width))
+        .h(px(CONTROL_HEIGHT))
+        .flex()
+        .items_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(border)
+        .child(input_el)
+        .child(div().w(px(1.)).h(px(26.)).flex_none().bg(border))
+        .child(
+            div()
+                .w(px(27.))
+                .h(px(26.))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id(up_id)
+                        .aria_label("增加")
+                        .test_support()
+                        .h(px(13.))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(enabled, |this| {
+                            this.cursor_pointer()
+                                .on_click(move |_: &ClickEvent, window, cx| on_up(window, cx))
+                        })
+                        .child(
+                            div()
+                                .mt(px(6.))
+                                .child(controls::spinner_triangle(true, arrow)),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(down_id)
+                        .aria_label("减少")
+                        .test_support()
+                        .h(px(13.))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(enabled, |this| {
+                            this.cursor_pointer()
+                                .on_click(move |_: &ClickEvent, window, cx| on_down(window, cx))
+                        })
+                        .child(
+                            div()
+                                .mb(px(4.))
+                                .child(controls::spinner_triangle(false, arrow)),
+                        ),
+                ),
+        )
         .into_any_element()
 }
 

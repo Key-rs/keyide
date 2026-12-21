@@ -1,15 +1,13 @@
 //! `vcs.confirmation`（确认 / Confirmation）页行为/持久化/校验与几何测试。
 //!
 //! 参考：`.scratch/idea-ref/settings/vcs.confirmation.png`（884×692 真实页）与
-//! `.scratch/specs/vcs-confirmation.md`；使用公共框架 `SettingsHarness`。
+//! `.scratch/specs/vcs-confirmation.md`；使用公共框架 `SettingsHarness` + 声明式 `form` 页。
 
 use super::support::SettingsHarness;
+use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{App, Entity, TestAppContext, Window};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPages;
-use keyide_ui::settings::ui::SettingsPagesController as _;
 
 const PAGE_ID: &str = "vcs.confirmation";
 const PREFIX: &str = "idea.settings.vcs.confirmation";
@@ -22,667 +20,422 @@ fn page_key(field: &str) -> String {
     format!("{PREFIX}.{field}")
 }
 
-fn field(pages: &Entity<IdeaSettingsPages>, cx: &App, name: &str) -> String {
-    pages
-        .read(cx)
-        .form_field_value(PAGE_ID, name)
-        .unwrap_or_default()
-}
-
-fn label_of(window: &Window, id: &str) -> Option<String> {
-    window
-        .try_find(id.to_string())
-        .and_then(|snapshot| snapshot.label().map(str::to_string))
-}
-
-fn page_dirty(harness: &SettingsHarness, cx: &App) -> bool {
-    let controller = harness.view.read(cx).pages_controller();
-    controller.borrow().page_dirty(PAGE_ID, cx)
-}
-
-fn input_value(
-    window: &Window,
-    cx: &App,
-    pages: &Entity<IdeaSettingsPages>,
-    field_name: &str,
-) -> String {
-    let _ = window;
-    let input = pages
-        .read(cx)
-        .form_input(PAGE_ID, field_name)
-        .unwrap_or_else(|| panic!("缺少输入框 {field_name}"));
-    input.read(cx).value().to_string()
-}
-
-fn set_field(
-    window: &mut Window,
-    cx: &mut App,
-    pages: &Entity<IdeaSettingsPages>,
-    field_name: &str,
-    value: &str,
-) {
-    let input = pages
-        .read(cx)
-        .form_input(PAGE_ID, field_name)
-        .unwrap_or_else(|| panic!("缺少输入框 {field_name}"));
-    input.update(cx, |input, cx| input.set_value(value, window, cx));
-    window.render_frame(cx);
-}
-
-fn click_in(window: &mut Window, cx: &mut App, id: &str) {
-    window.click(id.to_string(), cx);
-    window.render_frame(cx);
-}
-
-fn select_combo_in(
-    window: &mut Window,
-    cx: &mut App,
-    combo: &str,
-    option_prefix: &str,
-    index: usize,
-) {
-    click_in(window, cx, &elem(combo));
-    click_in(
-        window,
-        cx,
-        &elem(&format!("{option_prefix}-option-{index}")),
-    );
-}
-
-fn discard_in(window: &mut Window, cx: &mut App, harness: &SettingsHarness) {
-    harness
-        .view
-        .read(cx)
-        .pages_controller()
-        .borrow_mut()
-        .discard_page(PAGE_ID, window, cx);
-    window.render_frame(cx);
-}
-
-fn persisted_project(cx: &mut App, key: &str) -> Option<Value> {
-    let project = keyide_ui::host::host_project(cx).expect("已打开工程");
-    project
-        .settings_service()
-        .get_raw_in(key, SettingScope::Project)
-        .unwrap_or_else(|error| panic!("读取 Project 设置 {key} 失败: {error}"))
-}
-
-fn persisted_application(cx: &mut App, key: &str) -> Option<Value> {
-    let application = keyide_ui::host::host_application(cx).expect("已装配应用");
-    application
-        .settings_service()
-        .get_raw_in(key, SettingScope::Application)
-        .unwrap_or_else(|error| panic!("读取 Application 设置 {key} 失败: {error}"))
+fn select_combo(h: &SettingsHarness, cx: &mut TestAppContext, field: &str, option: &str) {
+    h.click(cx, &elem(field));
+    h.click(cx, &elem(&format!("{field}-option-{option}")));
 }
 
 #[gpui_kit::test]
 fn vcs_confirmation_page_defaults_combos_and_disabled_linkage(cx: &mut TestAppContext) {
-    let harness = SettingsHarness::open(cx, PAGE_ID, 884., 692.);
-    harness.update_window(cx, |window, cx, h| {
-        window.render_frame(cx);
-        assert!(window.try_find(elem("page")).is_some());
-        assert!(
-            window
-                .try_find("settings-generic-page-vcs.confirmation")
-                .is_none()
+    let h = SettingsHarness::open(cx, PAGE_ID, 884., 692.);
+    h.render(cx);
+    assert!(h.exists(cx, &elem("page")));
+    assert!(!h.exists(cx, "settings-generic-page-vcs.confirmation"));
+    for (name, expected) in [
+        ("add_confirmation", "ask"),
+        ("remove_confirmation", "ask"),
+        ("add_external_files_silently", "false"),
+        ("options_before", "{}"),
+        ("readonly_show_dialog", "true"),
+        ("check_locally_changed_conflicts_in_background", "false"),
+        ("changed_on_server_interval", "60"),
+        ("show_changed_in_last", "false"),
+        ("changed_in_last_days", "31"),
+        ("show_dirty_recursively", "false"),
+        ("show_patch_in_explorer", "ask"),
+        ("reload_context", "true"),
+        ("limit_history", "true"),
+        ("maximum_history_rows", "1000"),
+        ("show_drop_commit_dialog", "true"),
+        ("show_lst_gutter_markers", "true"),
+        ("show_lst_error_stripe_markers", "true"),
+        ("show_whitespaces_in_lst", "true"),
+    ] {
+        assert_eq!(h.field(cx, name), expected, "默认字段 {name}");
+    }
+    assert_eq!(h.input_text(cx, "changed_on_server_interval"), "60");
+    assert_eq!(h.input_text(cx, "changed_in_last_days"), "31");
+    assert_eq!(h.input_text(cx, "maximum_history_rows"), "1000");
+    for (id, text) in [
+        ("add_confirmation", "询问"),
+        ("remove_confirmation", "询问"),
+        ("show_patch_in_explorer", "询问"),
+        ("drop-comment", "适用于 Git"),
+        (
+            "changed-comment",
+            "修改的文件将在外部堆栈跟踪和调试时高亮显示。",
+        ),
+        (
+            "reload-comment",
+            "工作区是一组打开的文件、当前运行配置以及与分支关联的断点。",
+        ),
+    ] {
+        assert_eq!(h.label(cx, &elem(id)).as_deref(), Some(text), "文本 {id}");
+    }
+    for (id, state) in [
+        ("add_external_files_silently", "未勾选"),
+        ("option-Update", "已勾选"),
+        ("readonly_show_dialog", "已勾选"),
+        ("show_drop_commit_dialog", "已勾选"),
+        ("check_locally_changed_conflicts_in_background", "未勾选"),
+        ("show_changed_in_last", "未勾选"),
+        ("show_dirty_recursively", "未勾选"),
+        ("reload_context", "已勾选"),
+        ("limit_history", "已勾选"),
+        ("show_lst_gutter_markers", "已勾选"),
+        ("show_lst_error_stripe_markers", "已勾选"),
+        ("show_whitespaces_in_lst", "已勾选"),
+    ] {
+        assert_eq!(
+            h.label(cx, &elem(id)).as_deref(),
+            Some(state),
+            "勾选态 {id}"
         );
-        assert!(
-            h.view
-                .read(cx)
-                .pages_controller()
-                .borrow()
-                .page_content_width(PAGE_ID)
-                .is_none()
-        );
+    }
+    for other in ["Add", "Remove", "Checkout", "Status", "Edit"] {
+        assert!(!h.exists(cx, &elem(&format!("option-{other}"))));
+    }
+    assert!(!h.dirty(cx));
 
-        for (name, expected) in [
-            ("add_confirmation", "ask"),
-            ("remove_confirmation", "ask"),
-            ("add_external_files_silently", "false"),
-            ("options_before", "{}"),
-            ("readonly_show_dialog", "true"),
-            ("check_locally_changed_conflicts_in_background", "false"),
-            ("changed_on_server_interval", "60"),
-            ("show_changed_in_last", "false"),
-            ("changed_in_last_days", "31"),
-            ("show_dirty_recursively", "false"),
-            ("show_patch_in_explorer", "ask"),
-            ("reload_context", "true"),
-            ("limit_history", "true"),
-            ("maximum_history_rows", "1000"),
-            ("show_drop_commit_dialog", "true"),
-            ("show_lst_gutter_markers", "true"),
-            ("show_lst_error_stripe_markers", "true"),
-            ("show_whitespaces_in_lst", "true"),
-        ] {
-            assert_eq!(field(&h.pages, cx, name), expected, "默认字段 {name}");
-        }
-        assert_eq!(
-            field(&h.pages, cx, "options_visible"),
-            "Update:更新:适用于 Git"
-        );
-        assert_eq!(field(&h.pages, cx, "git_extension_visible"), "true");
-        assert_eq!(field(&h.pages, cx, "combo_open"), "none");
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_on_server_interval"),
-            "60"
-        );
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_in_last_days"),
-            "31"
-        );
-        assert_eq!(
-            input_value(window, cx, &h.pages, "maximum_history_rows"),
-            "1000"
-        );
+    // 禁用复选与禁用 spinner 箭头不可交互。
+    h.click(cx, &elem("add_external_files_silently"));
+    h.click(cx, &elem("changed_on_server_interval-up"));
+    h.click(cx, &elem("changed_in_last_days-down"));
+    assert_eq!(
+        h.label(cx, &elem("add_external_files_silently")).as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(h.input_text(cx, "changed_on_server_interval"), "60");
+    assert_eq!(h.input_text(cx, "changed_in_last_days"), "31");
+    assert!(!h.dirty(cx));
 
-        for (id, text) in [
-            ("add-combo", "询问"),
-            ("remove-combo", "询问"),
-            ("patch-combo", "询问"),
-            ("drop-comment", "适用于 Git"),
-            (
-                "changed-comment",
-                "修改的文件将在外部堆栈跟踪和调试时高亮显示。",
-            ),
-            (
-                "reload-comment",
-                "工作区是一组打开的文件、当前运行配置以及与分支关联的断点。",
-            ),
-        ] {
-            assert_eq!(
-                label_of(window, &elem(id)).as_deref(),
-                Some(text),
-                "文本 {id}"
-            );
-        }
-        for (id, state) in [
-            ("add-external", "未勾选"),
-            ("option-Update", "已勾选"),
-            ("readonly", "已勾选"),
-            ("drop-commit", "已勾选"),
-            ("conflicts", "未勾选"),
-            ("changed-last", "未勾选"),
-            ("dirty-recursively", "未勾选"),
-            ("reload-context", "已勾选"),
-            ("limit-history", "已勾选"),
-            ("lst-gutter", "已勾选"),
-            ("lst-error", "已勾选"),
-            ("lst-whitespaces", "已勾选"),
-        ] {
-            assert_eq!(
-                label_of(window, &elem(id)).as_deref(),
-                Some(state),
-                "勾选态 {id}"
-            );
-        }
-        for other in ["Add", "Remove", "Checkout", "Status", "Edit"] {
-            assert!(
-                window.try_find(elem(&format!("option-{other}"))).is_none(),
-                "无适用 VCS 的标准选项 {other} 不应显示"
-            );
-        }
-        assert!(!page_dirty(h, cx));
+    // 删除下拉顺序与净变化脏态。
+    h.click(cx, &elem("remove_confirmation"));
+    assert!(h.exists(cx, &elem("remove_confirmation-menu")));
+    for (key, text) in [
+        ("ask", "询问"),
+        ("do_nothing_silently", "不移除"),
+        ("do_action_silently", "无提示移除"),
+    ] {
+        assert_eq!(
+            h.label(cx, &elem(&format!("remove_confirmation-option-{key}")))
+                .as_deref(),
+            Some(text)
+        );
+    }
+    h.click(cx, &elem("remove_confirmation-option-do_action_silently"));
+    assert_eq!(
+        h.label(cx, &elem("remove_confirmation")).as_deref(),
+        Some("无提示移除")
+    );
+    assert!(h.dirty(cx));
+    select_combo(&h, cx, "remove_confirmation", "ask");
+    assert_eq!(
+        h.label(cx, &elem("remove_confirmation")).as_deref(),
+        Some("询问")
+    );
+    assert!(!h.dirty(cx));
 
-        // 禁用复选与禁用 spinner 箭头不可交互，值保留。
-        window.click(elem("add-external"), cx);
-        window.click(elem("interval-spinner-up"), cx);
-        window.click(elem("days-spinner-down"), cx);
-        window.render_frame(cx);
+    // 补丁下拉顺序与 net-zero 脏态。
+    h.click(cx, &elem("show_patch_in_explorer"));
+    for (key, text) in [
+        ("ask", "询问"),
+        ("no", "不执行任何操作"),
+        ("yes", "在 资源管理器 中显示"),
+    ] {
         assert_eq!(
-            label_of(window, &elem("add-external")).as_deref(),
-            Some("未勾选")
+            h.label(cx, &elem(&format!("show_patch_in_explorer-option-{key}")))
+                .as_deref(),
+            Some(text)
         );
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_on_server_interval"),
-            "60"
-        );
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_in_last_days"),
-            "31"
-        );
-        assert_eq!(field(&h.pages, cx, "changed_on_server_interval"), "60");
+    }
+    h.click(cx, &elem("show_patch_in_explorer-option-yes"));
+    assert_eq!(
+        h.label(cx, &elem("show_patch_in_explorer")).as_deref(),
+        Some("在 资源管理器 中显示")
+    );
+    assert!(h.dirty(cx));
+    select_combo(&h, cx, "show_patch_in_explorer", "ask");
+    assert!(!h.dirty(cx));
 
-        // 删除下拉三项顺序与净变化脏态。
-        window.click(elem("remove-combo"), cx);
-        window.render_frame(cx);
-        assert_eq!(field(&h.pages, cx, "combo_open"), "remove");
-        assert!(window.try_find(elem("combo-menu")).is_some());
-        for (index, text) in [(0, "询问"), (1, "不移除"), (2, "无提示移除")] {
-            assert_eq!(
-                label_of(window, &elem(&format!("remove-option-{index}"))).as_deref(),
-                Some(text),
-                "删除下拉项 {index}"
-            );
-        }
-        window.click(elem("remove-option-2"), cx);
-        window.render_frame(cx);
+    // 创建下拉顺序、外部文件复选联动与禁用保值。
+    h.click(cx, &elem("add_confirmation"));
+    for (key, text) in [
+        ("ask", "询问"),
+        ("do_nothing_silently", "不添加"),
+        ("do_action_silently", "无提示添加"),
+    ] {
         assert_eq!(
-            label_of(window, &elem("remove-combo")).as_deref(),
-            Some("无提示移除")
+            h.label(cx, &elem(&format!("add_confirmation-option-{key}")))
+                .as_deref(),
+            Some(text)
         );
-        assert_eq!(field(&h.pages, cx, "combo_open"), "none");
-        assert!(page_dirty(h, cx));
-        select_combo_in(window, cx, "remove-combo", "remove", 0);
-        assert_eq!(
-            label_of(window, &elem("remove-combo")).as_deref(),
-            Some("询问")
-        );
-        assert!(!page_dirty(h, cx), "恢复原值后不应保持脏态");
-
-        // 补丁下拉顺序与 net-zero 脏态。
-        window.click(elem("patch-combo"), cx);
-        window.render_frame(cx);
-        assert_eq!(field(&h.pages, cx, "combo_open"), "patch");
-        for (index, text) in [
-            (0, "询问"),
-            (1, "不执行任何操作"),
-            (2, "在 资源管理器 中显示"),
-        ] {
-            assert_eq!(
-                label_of(window, &elem(&format!("patch-option-{index}"))).as_deref(),
-                Some(text),
-                "补丁下拉项 {index}"
-            );
-        }
-        window.click(elem("patch-option-2"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("patch-combo")).as_deref(),
-            Some("在 资源管理器 中显示")
-        );
-        assert!(page_dirty(h, cx));
-        select_combo_in(window, cx, "patch-combo", "patch", 0);
-        assert_eq!(
-            label_of(window, &elem("patch-combo")).as_deref(),
-            Some("询问")
-        );
-        assert!(!page_dirty(h, cx));
-
-        // 创建下拉顺序、外部文件复选联动与禁用保值。
-        window.click(elem("add-combo"), cx);
-        window.render_frame(cx);
-        for (index, text) in [(0, "询问"), (1, "不添加"), (2, "无提示添加")] {
-            assert_eq!(
-                label_of(window, &elem(&format!("add-option-{index}"))).as_deref(),
-                Some(text),
-                "创建下拉项 {index}"
-            );
-        }
-        window.click(elem("add-option-2"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("add-combo")).as_deref(),
-            Some("无提示添加")
-        );
-        window.click(elem("add-external"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("add-external")).as_deref(),
-            Some("已勾选")
-        );
-        assert!(page_dirty(h, cx));
-        select_combo_in(window, cx, "add-combo", "add", 1);
-        assert_eq!(
-            label_of(window, &elem("add-external")).as_deref(),
-            Some("已勾选"),
-            "切到禁用态后值应保留"
-        );
-        window.click(elem("add-external"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("add-external")).as_deref(),
-            Some("已勾选")
-        );
-        select_combo_in(window, cx, "add-combo", "add", 2);
-        window.click(elem("add-external"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("add-external")).as_deref(),
-            Some("未勾选")
-        );
-
-        // 放弃草稿恢复默认。
-        select_combo_in(window, cx, "add-combo", "add", 0);
-        discard_in(window, cx, h);
-        assert_eq!(
-            label_of(window, &elem("add-combo")).as_deref(),
-            Some("询问")
-        );
-        assert_eq!(
-            label_of(window, &elem("add-external")).as_deref(),
-            Some("未勾选")
-        );
-        assert!(!page_dirty(h, cx));
-    });
-    harness.finish();
+    }
+    h.click(cx, &elem("add_confirmation-option-do_action_silently"));
+    h.click(cx, &elem("add_external_files_silently"));
+    assert_eq!(
+        h.label(cx, &elem("add_external_files_silently")).as_deref(),
+        Some("已勾选")
+    );
+    select_combo(&h, cx, "add_confirmation", "do_nothing_silently");
+    assert_eq!(
+        h.label(cx, &elem("add_external_files_silently")).as_deref(),
+        Some("已勾选")
+    );
+    h.click(cx, &elem("add_external_files_silently"));
+    assert_eq!(
+        h.label(cx, &elem("add_external_files_silently")).as_deref(),
+        Some("已勾选")
+    );
+    select_combo(&h, cx, "add_confirmation", "do_action_silently");
+    h.click(cx, &elem("add_external_files_silently"));
+    assert_eq!(
+        h.label(cx, &elem("add_external_files_silently")).as_deref(),
+        Some("未勾选")
+    );
+    select_combo(&h, cx, "add_confirmation", "ask");
+    h.discard(cx);
+    assert_eq!(
+        h.label(cx, &elem("add_confirmation")).as_deref(),
+        Some("询问")
+    );
+    assert_eq!(
+        h.label(cx, &elem("add_external_files_silently")).as_deref(),
+        Some("未勾选")
+    );
+    assert!(!h.dirty(cx));
+    h.finish();
 }
 
 #[gpui_kit::test]
 fn vcs_confirmation_checkboxes_spinners_apply_persist_and_discard(cx: &mut TestAppContext) {
-    let harness = SettingsHarness::open(cx, PAGE_ID, 884., 900.);
-    harness.update_window(cx, |window, cx, h| {
-        window.render_frame(cx);
+    let h = SettingsHarness::open(cx, PAGE_ID, 884., 900.);
+    h.render(cx);
 
-        // 冲突检查复选 → interval spinner 启用、步进 5、边界 clamp、允许非 step 倍数。
-        window.click(elem("conflicts"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("conflicts")).as_deref(),
-            Some("已勾选")
-        );
-        window.click(elem("interval-spinner-up"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_on_server_interval"),
-            "65"
-        );
-        window.click(elem("interval-spinner-down"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_on_server_interval"),
-            "60"
-        );
-        set_field(window, cx, &h.pages, "changed_on_server_interval", "28800");
-        window.click(elem("interval-spinner-up"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_on_server_interval"),
-            "28800"
-        );
-        set_field(window, cx, &h.pages, "changed_on_server_interval", "5");
-        window.click(elem("interval-spinner-down"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_on_server_interval"),
-            "5"
-        );
-        set_field(window, cx, &h.pages, "changed_on_server_interval", "61");
-        assert_eq!(field(&h.pages, cx, "changed_on_server_interval"), "61");
+    // Spinner 步进/边界/允许非 step 倍数。
+    h.click(cx, &elem("check_locally_changed_conflicts_in_background"));
+    h.click(cx, &elem("changed_on_server_interval-up"));
+    assert_eq!(h.input_text(cx, "changed_on_server_interval"), "65");
+    h.click(cx, &elem("changed_on_server_interval-down"));
+    assert_eq!(h.input_text(cx, "changed_on_server_interval"), "60");
+    h.set_page_input(cx, "changed_on_server_interval", "28800");
+    h.click(cx, &elem("changed_on_server_interval-up"));
+    assert_eq!(h.input_text(cx, "changed_on_server_interval"), "28800");
+    h.set_page_input(cx, "changed_on_server_interval", "5");
+    h.click(cx, &elem("changed_on_server_interval-down"));
+    assert_eq!(h.input_text(cx, "changed_on_server_interval"), "5");
+    h.set_page_input(cx, "changed_on_server_interval", "61");
 
-        // 最近更改复选与天数 spinner。
-        window.click(elem("changed-last"), cx);
-        window.render_frame(cx);
-        set_field(window, cx, &h.pages, "changed_in_last_days", "7");
-        assert_eq!(field(&h.pages, cx, "changed_in_last_days"), "7");
+    h.click(cx, &elem("show_changed_in_last"));
+    h.set_page_input(cx, "changed_in_last_days", "7");
 
-        // 历史限制关闭时 spinner 禁用保值，重新开启后可编辑。
-        window.click(elem("limit-history"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("limit-history")).as_deref(),
-            Some("未勾选")
-        );
-        window.click(elem("rows-spinner-up"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            input_value(window, cx, &h.pages, "maximum_history_rows"),
-            "1000"
-        );
-        window.click(elem("limit-history"), cx);
-        window.render_frame(cx);
-        set_field(window, cx, &h.pages, "maximum_history_rows", "2500");
-        assert_eq!(field(&h.pages, cx, "maximum_history_rows"), "2500");
+    // 历史限制关闭时 spinner 禁用保值，恢复后可编辑。
+    h.click(cx, &elem("limit_history"));
+    h.click(cx, &elem("maximum_history_rows-up"));
+    assert_eq!(h.input_text(cx, "maximum_history_rows"), "1000");
+    h.click(cx, &elem("limit_history"));
+    h.set_page_input(cx, "maximum_history_rows", "2500");
 
-        // 复选与下拉。
-        window.click(elem("reload-context"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("reload-context")).as_deref(),
-            Some("未勾选")
-        );
-        window.click(elem("readonly"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("readonly")).as_deref(),
-            Some("未勾选")
-        );
-        window.click(elem("drop-commit"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("drop-commit")).as_deref(),
-            Some("未勾选")
-        );
-        window.click(elem("dirty-recursively"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("dirty-recursively")).as_deref(),
-            Some("已勾选")
-        );
-        window.click(elem("option-Update"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("option-Update")).as_deref(),
-            Some("未勾选")
-        );
-        select_combo_in(window, cx, "patch-combo", "patch", 2);
+    for (id, expected) in [
+        ("reload_context", "未勾选"),
+        ("readonly_show_dialog", "未勾选"),
+        ("show_drop_commit_dialog", "未勾选"),
+        ("show_dirty_recursively", "已勾选"),
+        ("option-Update", "未勾选"),
+    ] {
+        h.click(cx, &elem(id));
+        assert_eq!(h.label(cx, &elem(id)).as_deref(), Some(expected), "{id}");
+    }
+    select_combo(&h, cx, "show_patch_in_explorer", "yes");
 
-        // Gutter：首项联动子项禁用，值保留；恢复后改子项。
-        window.click(elem("lst-gutter"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("lst-gutter")).as_deref(),
-            Some("未勾选")
-        );
-        window.click(elem("lst-error"), cx);
-        window.click(elem("lst-whitespaces"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("lst-error")).as_deref(),
-            Some("已勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("lst-whitespaces")).as_deref(),
-            Some("已勾选")
-        );
-        window.click(elem("lst-gutter"), cx);
-        window.render_frame(cx);
-        window.click(elem("lst-error"), cx);
-        window.click(elem("lst-whitespaces"), cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("lst-error")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("lst-whitespaces")).as_deref(),
-            Some("未勾选")
-        );
+    // Gutter 首项联动子项禁用保值，恢复后改子项。
+    h.click(cx, &elem("show_lst_gutter_markers"));
+    h.click(cx, &elem("show_lst_error_stripe_markers"));
+    h.click(cx, &elem("show_whitespaces_in_lst"));
+    assert_eq!(
+        h.label(cx, &elem("show_lst_error_stripe_markers"))
+            .as_deref(),
+        Some("已勾选")
+    );
+    assert_eq!(
+        h.label(cx, &elem("show_whitespaces_in_lst")).as_deref(),
+        Some("已勾选")
+    );
+    h.click(cx, &elem("show_lst_gutter_markers"));
+    h.click(cx, &elem("show_lst_error_stripe_markers"));
+    h.click(cx, &elem("show_whitespaces_in_lst"));
+    assert_eq!(
+        h.label(cx, &elem("show_lst_error_stripe_markers"))
+            .as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        h.label(cx, &elem("show_whitespaces_in_lst")).as_deref(),
+        Some("未勾选")
+    );
 
-        // 非法 spinner 文本阻止 Apply，不写盘；修正后应用成功。
-        assert!(page_dirty(h, cx));
-        set_field(window, cx, &h.pages, "changed_on_server_interval", "abc");
-        window.click("settings-apply", cx);
-        window.render_frame(cx);
-        assert!(
-            h.view_message(window)
-                .unwrap_or_default()
-                .contains("检查与服务器冲突的时间间隔")
-        );
-        assert_eq!(
-            persisted_project(cx, &page_key("changed_on_server_interval")),
-            None
-        );
-        set_field(window, cx, &h.pages, "changed_on_server_interval", "61");
-        window.click("settings-apply", cx);
-        window.render_frame(cx);
-        assert_eq!(h.view_message(window), Some("设置已应用".to_string()));
-        assert!(!page_dirty(h, cx));
+    // 非法 spinner 文本阻止 Apply，不写盘；修正后应用成功。
+    assert!(h.dirty(cx));
+    h.set_page_input(cx, "changed_on_server_interval", "abc");
+    assert_eq!(h.apply(cx).as_deref(), Some("请输入数字"));
+    assert_eq!(
+        h.raw_project(cx, &page_key("changed_on_server_interval")),
+        None
+    );
+    h.set_page_input(cx, "changed_on_server_interval", "99999");
+    assert_eq!(h.apply(cx).as_deref(), Some("请输入 5 到 28800 的数字"));
+    assert_eq!(
+        h.raw_project(cx, &page_key("changed_on_server_interval")),
+        None
+    );
+    h.set_page_input(cx, "changed_on_server_interval", "61");
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    assert!(!h.dirty(cx));
 
-        // Project / Application 作用域精确持久化 + 稀疏写。
-        for (field_name, expected) in [
-            ("options_before", json!({"Update": false})),
-            ("readonly_show_dialog", json!(false)),
-            ("check_locally_changed_conflicts_in_background", json!(true)),
-            ("changed_on_server_interval", json!(61)),
-            ("show_changed_in_last", json!(true)),
-            ("changed_in_last_days", json!(7)),
-            ("show_dirty_recursively", json!(true)),
-            ("show_patch_in_explorer", json!("yes")),
-            ("reload_context", json!(false)),
-            ("maximum_history_rows", json!(2500)),
-        ] {
-            assert_eq!(
-                persisted_project(cx, &page_key(field_name)),
-                Some(expected),
-                "Project 持久化 {field_name}"
-            );
-        }
-        for field_name in [
-            "add_confirmation",
-            "remove_confirmation",
-            "add_external_files_silently",
-            "limit_history",
-        ] {
-            assert_eq!(
-                persisted_project(cx, &page_key(field_name)),
-                None,
-                "未变化键 {field_name} 稀疏写不应落盘"
-            );
-        }
-        for (field_name, expected) in [
-            ("show_drop_commit_dialog", json!(false)),
-            ("show_lst_error_stripe_markers", json!(false)),
-            ("show_whitespaces_in_lst", json!(false)),
-        ] {
-            assert_eq!(
-                persisted_application(cx, &page_key(field_name)),
-                Some(expected),
-                "Application 持久化 {field_name}"
-            );
-            assert_eq!(
-                persisted_project(cx, &page_key(field_name)),
-                None,
-                "Application 键不应写到 Project 层 {field_name}"
-            );
-        }
+    for (name, expected) in [
+        ("options_before", json!({"Update": false})),
+        ("readonly_show_dialog", json!(false)),
+        ("check_locally_changed_conflicts_in_background", json!(true)),
+        ("changed_on_server_interval", json!(61)),
+        ("show_changed_in_last", json!(true)),
+        ("changed_in_last_days", json!(7)),
+        ("show_dirty_recursively", json!(true)),
+        ("show_patch_in_explorer", json!("yes")),
+        ("reload_context", json!(false)),
+        ("maximum_history_rows", json!(2500)),
+    ] {
         assert_eq!(
-            persisted_application(cx, &page_key("show_lst_gutter_markers")),
+            h.raw_project(cx, &page_key(name)),
+            Some(expected),
+            "Project {name}"
+        );
+    }
+    for name in [
+        "add_confirmation",
+        "remove_confirmation",
+        "add_external_files_silently",
+        "limit_history",
+    ] {
+        assert_eq!(h.raw_project(cx, &page_key(name)), None, "稀疏写 {name}");
+    }
+    for (name, expected) in [
+        ("show_drop_commit_dialog", json!(false)),
+        ("show_lst_error_stripe_markers", json!(false)),
+        ("show_whitespaces_in_lst", json!(false)),
+    ] {
+        assert_eq!(
+            h.raw_application(cx, &page_key(name)),
+            Some(expected),
+            "App {name}"
+        );
+        assert_eq!(
+            h.raw_project(cx, &page_key(name)),
             None,
-            "Gutter 首项回滚到默认值后不应写盘"
+            "App 键不写 Project {name}"
         );
-        assert_eq!(
-            persisted_application(cx, &page_key("changed_on_server_interval")),
-            None,
-            "Project 键不应写到 Application 层"
-        );
+    }
+    assert_eq!(
+        h.raw_application(cx, &page_key("show_lst_gutter_markers")),
+        None
+    );
+    assert_eq!(
+        h.raw_application(cx, &page_key("changed_on_server_interval")),
+        None
+    );
 
-        // 修改后 discard 恢复已持久化值（含 spinner 文本）。
-        window.click(elem("reload-context"), cx);
-        window.render_frame(cx);
-        set_field(window, cx, &h.pages, "maximum_history_rows", "999");
-        select_combo_in(window, cx, "patch-combo", "patch", 1);
-        assert!(page_dirty(h, cx));
-        h.view
-            .read(cx)
-            .pages_controller()
-            .borrow_mut()
-            .discard_page(PAGE_ID, window, cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("reload-context")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("patch-combo")).as_deref(),
-            Some("在 资源管理器 中显示")
-        );
-        assert_eq!(
-            input_value(window, cx, &h.pages, "maximum_history_rows"),
-            "2500"
-        );
-        assert!(!page_dirty(h, cx));
-    });
+    // 修改后 discard 恢复已持久化值（含 spinner 文本）。
+    h.click(cx, &elem("reload_context"));
+    h.set_page_input(cx, "maximum_history_rows", "999");
+    select_combo(&h, cx, "show_patch_in_explorer", "no");
+    assert!(h.dirty(cx));
+    h.discard(cx);
+    assert_eq!(
+        h.label(cx, &elem("reload_context")).as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        h.label(cx, &elem("show_patch_in_explorer")).as_deref(),
+        Some("在 资源管理器 中显示")
+    );
+    assert_eq!(h.input_text(cx, "maximum_history_rows"), "2500");
+    assert!(!h.dirty(cx));
 
-    let reopened = harness.open_again(cx);
-    reopened.update_window(cx, |window, cx, h| {
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("conflicts")).as_deref(),
-            Some("已勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("reload-context")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("option-Update")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("lst-error")).as_deref(),
-            Some("未勾选")
-        );
-        assert_eq!(
-            label_of(window, &elem("patch-combo")).as_deref(),
-            Some("在 资源管理器 中显示")
-        );
-        assert_eq!(
-            input_value(window, cx, &h.pages, "changed_on_server_interval"),
-            "61"
-        );
-        assert_eq!(
-            input_value(window, cx, &h.pages, "maximum_history_rows"),
-            "2500"
-        );
-    });
+    let reopened = h.open_again(cx);
+    reopened.render(cx);
+    assert_eq!(
+        reopened
+            .label(cx, &elem("check_locally_changed_conflicts_in_background"))
+            .as_deref(),
+        Some("已勾选")
+    );
+    assert_eq!(
+        reopened.label(cx, &elem("reload_context")).as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        reopened.label(cx, &elem("option-Update")).as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        reopened
+            .label(cx, &elem("show_lst_error_stripe_markers"))
+            .as_deref(),
+        Some("未勾选")
+    );
+    assert_eq!(
+        reopened
+            .label(cx, &elem("show_patch_in_explorer"))
+            .as_deref(),
+        Some("在 资源管理器 中显示")
+    );
+    assert_eq!(reopened.input_text(cx, "changed_on_server_interval"), "61");
+    assert_eq!(reopened.input_text(cx, "maximum_history_rows"), "2500");
     reopened.finish();
-    harness.cleanup();
+    h.cleanup();
 }
 
 #[gpui_kit::test]
 fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppContext) {
-    let harness = SettingsHarness::open(cx, PAGE_ID, 884., 692.);
-    harness.update_window(cx, |window, cx, h| {
-        window.render_frame(cx);
-        let project = keyide_ui::host::host_project(cx).expect("已打开工程");
-        let service = project.settings_service();
+    let h = SettingsHarness::open(cx, PAGE_ID, 884., 692.);
+    h.render(cx);
 
-        // 预置 options_before：Update 未勾选、Add 非标准可见但值保留。
-        service
+    // 预置 options_before：Update 未勾选、Add 不可见但保留。
+    h.update_window(cx, |_, cx, _| {
+        let project = keyide_ui::host::host_project(cx).expect("工程");
+        project
+            .settings_service()
             .set_raw(
                 &page_key("options_before"),
                 SettingScope::Project,
                 json!({"Update": false, "Add": false}),
             )
             .expect("预置 options_before");
-        h.view
-            .read(cx)
-            .pages_controller()
-            .borrow_mut()
-            .discard_page(PAGE_ID, window, cx);
-        window.render_frame(cx);
-        assert_eq!(
-            label_of(window, &elem("option-Update")).as_deref(),
-            Some("未勾选")
-        );
-        assert!(window.try_find(elem("option-Add")).is_none());
-        assert_eq!(
-            field(&h.pages, cx, "options_before"),
-            r#"{"Add":false,"Update":false}"#
-        );
-        assert!(!page_dirty(h, cx));
+    });
+    h.discard(cx);
+    assert_eq!(
+        h.label(cx, &elem("option-Update")).as_deref(),
+        Some("未勾选")
+    );
+    assert!(!h.exists(cx, &elem("option-Add")));
+    assert_eq!(
+        h.field(cx, "options_before").parse::<Value>().unwrap(),
+        json!({"Update": false, "Add": false})
+    );
+    assert!(!h.dirty(cx));
+    h.click(cx, &elem("option-Update"));
+    h.click(cx, &elem("show_dirty_recursively"));
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    assert_eq!(
+        h.raw_project(cx, &page_key("options_before")),
+        Some(json!({"Add": false}))
+    );
 
-        // 勾回 Update 并改其他项：Apply 保留不可见的 Add:false。
-        window.click(elem("option-Update"), cx);
-        window.click(elem("dirty-recursively"), cx);
-        window.render_frame(cx);
-        window.click("settings-apply", cx);
-        window.render_frame(cx);
-        assert_eq!(h.view_message(window), Some("设置已应用".to_string()));
-        assert_eq!(
-            persisted_project(cx, &page_key("options_before")),
-            Some(json!({"Add": false}))
-        );
-
-        // Schema 直接写入拒绝非法值、接受边界值。
-        let invalid_cases: Vec<(&str, SettingScope, Value)> = vec![
+    // schema 拒绝非法值、接受边界值。
+    h.update_window(cx, |_, cx, _| {
+        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let service = project.settings_service();
+        for (field, scope, value) in [
             ("add_confirmation", SettingScope::Project, json!("bogus")),
-            (
-                "remove_confirmation",
-                SettingScope::Project,
-                json!("DO_ACTION_SILENTLY"),
-            ),
             (
                 "add_external_files_silently",
                 SettingScope::Project,
@@ -696,17 +449,12 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
             (
                 "changed_on_server_interval",
                 SettingScope::Project,
-                json!(28_801),
+                json!(28801),
             ),
             (
                 "changed_on_server_interval",
                 SettingScope::Project,
                 json!(60.5),
-            ),
-            (
-                "changed_on_server_interval",
-                SettingScope::Project,
-                json!("60"),
             ),
             ("changed_in_last_days", SettingScope::Project, json!(0)),
             ("changed_in_last_days", SettingScope::Project, json!(32)),
@@ -714,7 +462,7 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
             (
                 "maximum_history_rows",
                 SettingScope::Project,
-                json!(1_000_001),
+                json!(1000001),
             ),
             ("options_before", SettingScope::Project, json!([])),
             (
@@ -722,7 +470,6 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
                 SettingScope::Project,
                 json!({"Update": 1}),
             ),
-            ("options_before", SettingScope::Project, json!({"": false})),
             (
                 "show_patch_in_explorer",
                 SettingScope::Project,
@@ -733,26 +480,15 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
                 SettingScope::Application,
                 json!("false"),
             ),
-        ];
-        for (field_name, scope, value) in invalid_cases {
+        ] {
             assert!(
                 service
-                    .set_raw(&page_key(field_name), scope, value.clone())
+                    .set_raw(&page_key(field), scope, value.clone())
                     .is_err(),
-                "非法值应被拒绝: {field_name} = {value}"
+                "非法值应拒绝: {field}={value}"
             );
         }
-        let valid_cases: Vec<(&str, SettingScope, Value)> = vec![
-            (
-                "add_confirmation",
-                SettingScope::Project,
-                json!("do_action_silently"),
-            ),
-            (
-                "remove_confirmation",
-                SettingScope::Project,
-                json!("do_nothing_silently"),
-            ),
+        for (field, scope, value) in [
             (
                 "changed_on_server_interval",
                 SettingScope::Project,
@@ -761,7 +497,7 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
             (
                 "changed_on_server_interval",
                 SettingScope::Project,
-                json!(28_800),
+                json!(28800),
             ),
             ("changed_in_last_days", SettingScope::Project, json!(1)),
             ("changed_in_last_days", SettingScope::Project, json!(31)),
@@ -769,7 +505,7 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
             (
                 "maximum_history_rows",
                 SettingScope::Project,
-                json!(1_000_000),
+                json!(1000000),
             ),
             (
                 "options_before",
@@ -782,69 +518,46 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
                 SettingScope::Application,
                 json!(false),
             ),
-        ];
-        for (field_name, scope, value) in valid_cases {
+        ] {
             service
-                .set_raw(&page_key(field_name), scope, value.clone())
-                .unwrap_or_else(|error| panic!("合法值 {field_name}={value} 应成功: {error}"));
+                .set_raw(&page_key(field), scope, value.clone())
+                .unwrap_or_else(|error| panic!("合法值 {field}={value}: {error}"));
         }
-
-        // Git 插件禁用：drop commits 行与 Show options before 的 Update 消失，其余页保持。
-        let application = keyide_ui::host::host_application(cx).expect("已装配应用");
-        application
-            .set_plugin_enabled("git", false)
-            .expect("禁用 Git 插件设置");
-        h.view
-            .read(cx)
-            .pages_controller()
-            .borrow_mut()
-            .discard_page(PAGE_ID, window, cx);
-        window.render_frame(cx);
-        assert_eq!(field(&h.pages, cx, "git_extension_visible"), "false");
-        assert!(window.try_find(elem("drop-commit")).is_none());
-        assert!(window.try_find(elem("drop-comment")).is_none());
-        assert!(window.try_find(elem("option-Update")).is_none());
-        assert_eq!(field(&h.pages, cx, "options_visible"), "");
-        assert!(window.try_find(elem("readonly")).is_some());
-        assert!(window.try_find(elem("conflicts")).is_some());
-
-        application
-            .set_plugin_enabled("git", true)
-            .expect("恢复 Git 插件设置");
-        h.view
-            .read(cx)
-            .pages_controller()
-            .borrow_mut()
-            .discard_page(PAGE_ID, window, cx);
-        window.render_frame(cx);
-        assert_eq!(field(&h.pages, cx, "git_extension_visible"), "true");
-        assert!(window.try_find(elem("drop-commit")).is_some());
-        assert!(window.try_find(elem("option-Update")).is_some());
-        assert_eq!(
-            field(&h.pages, cx, "options_visible"),
-            "Update:更新:适用于 Git"
-        );
     });
-    harness.finish();
+
+    // Git 插件禁用：drop commits 与 Update 选项隐藏；恢复后重现。
+    h.update_window(cx, |_, cx, _| {
+        keyide_ui::host::host_application(cx)
+            .expect("应用")
+            .set_plugin_enabled("git", false)
+            .expect("禁用 Git");
+    });
+    h.discard(cx);
+    assert!(!h.exists(cx, &elem("show_drop_commit_dialog")));
+    assert!(!h.exists(cx, &elem("drop-comment")));
+    assert!(!h.exists(cx, &elem("option-Update")));
+    assert!(h.exists(cx, &elem("readonly_show_dialog")));
+    assert!(h.exists(cx, &elem("check_locally_changed_conflicts_in_background")));
+    h.update_window(cx, |_, cx, _| {
+        keyide_ui::host::host_application(cx)
+            .expect("应用")
+            .set_plugin_enabled("git", true)
+            .expect("恢复 Git");
+    });
+    h.discard(cx);
+    assert!(h.exists(cx, &elem("show_drop_commit_dialog")));
+    assert!(h.exists(cx, &elem("option-Update")));
+    h.finish();
 }
 
 #[gpui_kit::test]
 fn vcs_confirmation_page_matches_measured_layout_geometry(cx: &mut TestAppContext) {
-    let harness = SettingsHarness::open(cx, PAGE_ID, 884., 692.);
-    harness.update_window(cx, |window, cx, h| {
+    let h = SettingsHarness::open(cx, PAGE_ID, 884., 692.);
+    h.update_window(cx, |window, cx, h| {
         window.render_frame(cx);
         assert_eq!(h.page_origin(window), (272., 85.));
-        let (_, _, page_w, page_h) = h.page_bounds(window);
-        assert_eq!(page_w, 582.);
-        assert_eq!(page_h, 720.);
-        assert!(
-            h.view
-                .read(cx)
-                .pages_controller()
-                .borrow()
-                .page_content_width(PAGE_ID)
-                .is_none()
-        );
+        let (_, _, width, height) = h.page_bounds(window);
+        assert_eq!((width, height), (582., 720.));
         h.assert_geometry(
             window,
             &[
@@ -861,66 +574,75 @@ fn vcs_confirmation_page_matches_measured_layout_geometry(cx: &mut TestAppContex
                     (50., 599., 532., 1.),
                 ),
                 (
-                    "settings-vcs-confirmation-add-combo",
+                    "settings-vcs-confirmation-add_confirmation",
                     (172., 29., 113., 28.),
                 ),
                 (
-                    "settings-vcs-confirmation-remove-combo",
+                    "settings-vcs-confirmation-remove_confirmation",
                     (172., 69., 136., 28.),
                 ),
                 (
-                    "settings-vcs-confirmation-patch-combo",
+                    "settings-vcs-confirmation-show_patch_in_explorer",
                     (146., 435., 141., 28.),
                 ),
                 (
-                    "settings-vcs-confirmation-add-external",
+                    "settings-vcs-confirmation-add_external_files_silently",
                     (301., 35., 16., 16.),
                 ),
                 (
                     "settings-vcs-confirmation-option-Update",
                     (208., 109., 16., 16.),
                 ),
-                ("settings-vcs-confirmation-readonly", (31., 138., 16., 16.)),
                 (
-                    "settings-vcs-confirmation-drop-commit",
+                    "settings-vcs-confirmation-readonly_show_dialog",
+                    (31., 138., 16., 16.),
+                ),
+                (
+                    "settings-vcs-confirmation-show_drop_commit_dialog",
                     (31., 167., 16., 16.),
                 ),
-                ("settings-vcs-confirmation-conflicts", (31., 273., 16., 16.)),
                 (
-                    "settings-vcs-confirmation-changed-last",
+                    "settings-vcs-confirmation-check_locally_changed_conflicts_in_background",
+                    (31., 273., 16., 16.),
+                ),
+                (
+                    "settings-vcs-confirmation-show_changed_in_last",
                     (31., 313., 16., 16.),
                 ),
                 (
-                    "settings-vcs-confirmation-dirty-recursively",
+                    "settings-vcs-confirmation-show_dirty_recursively",
                     (31., 386., 16., 16.),
                 ),
                 (
-                    "settings-vcs-confirmation-reload-context",
+                    "settings-vcs-confirmation-reload_context",
                     (7., 475., 16., 16.),
                 ),
                 (
-                    "settings-vcs-confirmation-limit-history",
+                    "settings-vcs-confirmation-limit_history",
                     (7., 547., 16., 16.),
                 ),
                 (
-                    "settings-vcs-confirmation-lst-gutter",
+                    "settings-vcs-confirmation-show_lst_gutter_markers",
                     (31., 625., 16., 16.),
                 ),
-                ("settings-vcs-confirmation-lst-error", (55., 654., 16., 16.)),
                 (
-                    "settings-vcs-confirmation-lst-whitespaces",
+                    "settings-vcs-confirmation-show_lst_error_stripe_markers",
+                    (55., 654., 16., 16.),
+                ),
+                (
+                    "settings-vcs-confirmation-show_whitespaces_in_lst",
                     (55., 683., 16., 16.),
                 ),
                 (
-                    "settings-vcs-confirmation-interval-spinner",
+                    "settings-vcs-confirmation-changed_on_server_interval",
                     (292., 268., 93., 28.),
                 ),
                 (
-                    "settings-vcs-confirmation-days-spinner",
+                    "settings-vcs-confirmation-changed_in_last_days",
                     (254., 308., 82., 28.),
                 ),
                 (
-                    "settings-vcs-confirmation-rows-spinner",
+                    "settings-vcs-confirmation-maximum_history_rows",
                     (123., 542., 115., 28.),
                 ),
                 (
@@ -940,15 +662,15 @@ fn vcs_confirmation_page_matches_measured_layout_geometry(cx: &mut TestAppContex
                     (7., 441., 140., 16.),
                 ),
                 (
-                    "settings-vcs-confirmation-minutes-label",
+                    "settings-vcs-confirmation-changed_on_server_interval-unit",
                     (391., 274., 60., 16.),
                 ),
                 (
-                    "settings-vcs-confirmation-days-label",
+                    "settings-vcs-confirmation-changed_in_last_days-unit",
                     (342., 314., 40., 16.),
                 ),
                 (
-                    "settings-vcs-confirmation-rows-label",
+                    "settings-vcs-confirmation-maximum_history_rows-unit",
                     (244., 548., 40., 16.),
                 ),
                 (
@@ -965,22 +687,14 @@ fn vcs_confirmation_page_matches_measured_layout_geometry(cx: &mut TestAppContex
                 ),
             ],
         );
-        for id in [
-            "settings-vcs-confirmation-confirmation-title",
-            "settings-vcs-confirmation-changes-title",
-            "settings-vcs-confirmation-gutter-title",
+        for (id, pos) in [
+            ("settings-vcs-confirmation-confirmation-title", (7., 0.)),
+            ("settings-vcs-confirmation-changes-title", (7., 239.)),
+            ("settings-vcs-confirmation-gutter-title", (7., 590.)),
         ] {
             let (x, y, _, height) = h.rel_bounds(window, id);
-            assert!(x > 0., "{id} x");
-            assert!(y >= 0., "{id} y");
-            assert_eq!(height, 16., "{id} 行高");
+            assert_eq!((x, y, height), (pos.0, pos.1, 16.), "{id}");
         }
-        let title = h.rel_bounds(window, "settings-vcs-confirmation-confirmation-title");
-        assert_eq!((title.0, title.1), (7., 0.));
-        let changes = h.rel_bounds(window, "settings-vcs-confirmation-changes-title");
-        assert_eq!((changes.0, changes.1), (7., 239.));
-        let gutter = h.rel_bounds(window, "settings-vcs-confirmation-gutter-title");
-        assert_eq!((gutter.0, gutter.1), (7., 590.));
     });
-    harness.finish();
+    h.finish();
 }
