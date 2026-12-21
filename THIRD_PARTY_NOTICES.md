@@ -253,6 +253,14 @@ geometry/pixel tests remain the visual acceptance evidence.
   `expui/actions/notifications{TopRight,BottomRight,TopLeft,BottomLeft}_dark.svg` 与
   `expui/actions/playSound_dark.svg`（Apache-2.0，JetBrains；播放图标重着色为单色掩码）。
 
+- 设置页「数据编辑器和查看器」专用页（`crates/keyide-product-idea/src/settings_pages/data_editors_page.rs`）
+  行为/布局参考 IntelliJ Community (Apache-2.0) 内置 `com.intellij.grid` 插件
+  `DataGridAppearanceConfigurable`、`DataGridAppearanceConfigurableKt`、`DataGridFontOptionsPanel`、
+  `DataGridAppearanceSettingsImpl`、`TableAndTextCsvFormatPreview`（20 行预览示例即其 `DUMMY_HEADER`/
+  `DUMMY_DATA` 数据）及平台 `AbstractFontOptionsPanel.java`、`EditorFontsConstants.java`；中文标签参考本机
+  IDEA 2026.3 中文语言包 `IdeBundle/DataGridBundle` 资源；排序三角与复选勾图标为独立绘制的矢量图形，
+  未复制 JVM 源码或图标资产。
+
 ## G 系列 UI 框架补齐（2026-12-21）
 
 G-1..G-6（记录于 `PLAN.md` 当前总计划/历史提交；旧版硬化计划文档已清理）参考 IntelliJ Community

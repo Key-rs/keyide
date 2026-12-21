@@ -1,6 +1,6 @@
 # IDEA 像素级 UI 返工测量表（2026-12-21）
 
-> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 13 个设置页（含 SET-7 首真实页 `notifications`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
+> 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 14 个设置页（含 SET-7 `notifications`、`data-editors`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
 
 ## 1. 采集环境与参考源
 
@@ -368,7 +368,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | `file-colors` | 3.82% | 完成（`096260f`） | 见 §25；表格/颜色块/行/链接 0 偏移；中文复选流式右移 |
 | `scopes` | 1.04% | 完成（`d7ef019`） | 见 §26；MasterDetails 空态/分隔线/工具栏 0 偏移 |
 | `notifications` | 12.83% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
-| `data-editors` | 22.03% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
+| `data-editors` | 22.03% → 7.61% | 完成（`d224f00`） | 见 §28；专用页/实时预览表/横向滚动，控件与网格几何 0 偏移，残差为密集文字子像素栅格与中英文文案 |
 | `quick-lists` | 8.54% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `required-plugins` | 6.10% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
 | `trusted-locations` | 6.02% | 待复验 | 自动 diff 已存盘；视觉残差见逐页总账 |
@@ -527,3 +527,35 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 运行时未接线：`show_balloons`/`system_notifications`/`notification_location`/分组 `should_log`/`play_sound` 目前仅持久化（分组 `display_type` 已驱动 Toast/通知中心描述符）；不再询问列表无运行时询问拦截后端，仅持久化可移除条目；位置下拉尚未驱动真实通知气泡摆放。
 - 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 notifications 旧 4 选项通用规格；`notifications` 工厂 key 切换为专用页。
 - 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1144 passed / 5 ignored / 0 failed**（根 375、platform 441+5 ignored、product-idea 72、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
+
+## 28. 设置页逐页像素对齐 #16：`data-editors` 数据编辑器和查看器（2026-12-21，提交 `d224f00`）
+
+### 28.1 环境与参考
+- IDEA 参考：`.scratch/idea-ref/settings/data-editors.png`（884×692，Islands Dark，English UI；侧栏分隔线 x255，内容区 x272..867）。
+- keyide 实拍/证据：`.scratch/ui-parity-rework/settings/data-editors/{before,after,compare}.png`、`diff.json`（隔离配置 `%TEMP%\keyide-parity-dataed-cfg` + 临时工程，884×692，zh-CN；`before.png` 为重做前通用页旧实拍 22.03%）。
+- 实时 IDEA 对照：本机 IDEA Community Settings → `Data Editor and Viewer` 打开核对启用态（勾选自定义字体、交替行颜色、布尔值 `Text`/`Checkboxes` 下拉与预览表实时刷新）；实时窗口侧栏宽 286px 与旧参考 255px 不同，像素测量以恢复的 884×692 旧参考为准。
+- 源码真值：本机 IDEA 2026.3 内置 `com.intellij.grid` 插件（`grid-plugin.jar` / `intellij.grid.impl.jar` / `intellij.grid.core.impl.jar`）：`DataGridAppearanceConfigurable.java` / `DataGridAppearanceConfigurableKt.java` / `DataGridFontOptionsPanel.java` / `DataGridAppearanceSettingsImpl.java` / `TableAndTextCsvFormatPreview.java`；复用 `_ref/intellij-community` 的 `AbstractFontOptionsPanel.java` 与 `EditorFontsConstants.java`；中文标签对应本机 `localization-zh` 的 `IdeBundle`/`DataGridBundle` 资源；20 行预览数据取自 `TableAndTextCsvFormatPreview` 的 `DUMMY_HEADER`/`DUMMY_DATA`；排序双三角与复选勾图标为独立绘制 SVG，未复制图标资产。
+
+### 28.2 逐项坐标（IDEA 参考 vs keyide `d224f00` 实拍/几何断言）
+| 区域 | IDEA 实测 | keyide `d224f00` 实拍/几何断言 | 差值 |
+| --- | --- | --- | --- |
+| 页面宽度/原点/滚动 | 内容区 x272..867（宽 596），页面宽 692 触发横向滚动条（y632..638，滑块 x258..828）；纵向滚动条 x875..881 | 页宽 692、原点 (272,85)、页高 736，`page_content_width("data-editors")=Some(692.)`，横向滚动条真实出现；纵向滚动条真实出现 | 0（滑块长度随壳层内边距，见像素差） |
+| 使用自定义字体 | 复选框 (272,85) 16×16；标签 x296 字形 y88..97 | 相对页 `(0,0,16,16)`，标签 pl8 即 x296；勾选联动启用行 2 并置脏 | 0 |
+| 字体族下拉（行 2） | 下拉盒 (296,114) 266×28（1px 边、圆角 4、禁用底透明）；禁用文字 JetBrains Mono x305 起 y123..132 #4C4F56；chevron 右侧 | 相对页 `(24,29,266,28)` 即 (296,114)；padding-left 8 → 墨迹 x305 y123..132 #4C4F56；启用后菜单 4 项（页面根部覆盖层，不被后续控件遮挡） | 盒/文字起点 0；UI 字体宽度与 chevron 1px 差 |
+| 字号输入 | 框 (610,115) 44×28；禁用文本 `13.0` 12px 墨迹 x620..641 y124..132 #4C4F56 | 相对页 `(338,30,44,28)` 即 (610,115)；禁用态自绘 #4C4F56 12px（不走 Input 0.5 透明度），墨迹 x620..642 y124..132；启用态 Input padding 8px，4–40，非法回退 12.0 | 盒/墨迹起点 0；UI 字体宽 1px |
+| 行高输入 | 框 (742,115) 44×28；禁用文本 `1.2` 墨迹 x752..766 y124..132 #4C4F56 | 相对页 `(470,30,44,28)` 即 (742,115)；墨迹 x752..767 y124..132；启用后 0.6–3.0，非法回退 1.0 | 盒/墨迹起点 0；UI 字体宽 1px |
+| 大小/行高标签 | 标签起点 x306/x398，行高 28 垂直居中，禁用 #4C4F56 | 相对 `(306,29,28)`、`(398,29,28)` 区域（绝对 x306/398），同色同基线 | 0 |
+| 交替行颜色 | 复选框 (272,163) 16×16；标签 x296 字形 y166..175 | 相对页 `(0,78,16,16)` 即 (272,163)；勾选后奇数行 #1F2024/偶数行 #191A1C、隐藏 1px 水平分隔线（`striped ⇒ showHorizontalLines(!striped)`） | 0 |
+| 将布尔值显示为 | 标签 x272 行高 28 字形 y193..204；下拉 (421,192) 116×28 文本起点 x431；菜单项 Text/Checkboxes | 相对标签 `(0,107)`、下拉 `(149,107,116,28)` 即 (421,192)；本地下拉 padding-left 8 → 文本起点 x430；菜单 2 项（文本/复选框） | 盒 0；中文字形高度差 |
+| 预览表面板/表头 | 面板 (272,252) 宽 692，边框 #26282C、圆角；表头高 26 bg #292A2C，表头下 1px #26282C；列边界 x305/433/553/665/753（列宽 33/128/120/112/88/209）；5 列排序三角 6×8 #A6A8AA（右距 15.5、top 9，含 create_date） | 相对预览 `(0,167,692,569)`；表头 26+1；实拍列边界 x305/433/553/665/753；5 列排序图标同位置；表头字 #BCBEC4 走预览字体 JetBrains Mono | 0 |
+| 预览表行/单元格 | 首行正文 y280，行高 26 + 1px 分隔 #323438（pitch 27）；行号列数字居中（墨迹 x286..291/282..295）；首列数字右对齐 pr5（x437 起 MARY）；active 文本模式 `• true`（墨迹 677..721 y286..295 ± 2px 上移）；行号 #4B5059、正文 #BCBEC4 | 预览首行 `(1,195,690,27)` 即绝对 y280；行号列居中、数字列右对齐；active 单元格 pl6 + gap8 + pb4（上移 2px）实拍墨迹 x677..721 y286..295；行号/正文颜色逐值一致 | 0 |
+| 颜色令牌 | 内容底 #191A1C；表头底 #292A2C；表头/正文 #BCBEC4；行号 #4B5059；网格线 #323438；条纹行 #1F2024；排序图标 #A6A8AA；未选复选 #2B2D30/#5A5D63；选中 #3574F0；边 #40434A；菜单底 #26282C；禁用字 #4C4F56 | 全部复用现有主题令牌或页面网格常量；默认/交替行/复选框三种模式实拍抽样与参考/实时 IDEA 逐值一致 | 0 |
+| 内容像素差（阈值 8，x256..866/y76..632） | — | 重做前 74731/339160=22.03% → 重做后 **25794/339160 = 7.61%**（mean delta 4.379；sidebar 18.01%、header 13.96%、footer 2.63%）。分段：控件 4.15%（中英文案 + UI 字体宽差）、网格表头 14.03% + 行 9.17%（密集等宽文字 ClearType vs gpui 子像素栅格，字形框位置一致）、横向滚动条 7.78%（滑块长度受壳层 px16 内边距影响）；结构/坐标/颜色 0 偏移 | 记录 |
+
+### 28.3 选项/行为/测试
+- 真实控件与 6 个 `idea.settings.data-editors.*` raw key（Application 作用域）：`use_custom_font=false`、`alternate_row_colors=false`、`show_boolean_as="text"`（text/checkboxes）、`font_family="JetBrains Mono"`、`font_size=13.0`、`line_height=1.2`。schema 校验：字号 4–40、行高 0.6–3.0、字体族非空、布尔模式 text/checkboxes、两布尔项为布尔值。
+- 行为：勾选自定义字体启用字体族/字号/行高并进入脏态；取消勾选恢复全局默认 JetBrains Mono/13.0/1.2，字体字段不计入脏态且 Apply 不写字体覆盖（对应 IDEA `isModified` 语义）；字体菜单 4 项（与外观页字体列表一致的已支持字体族），字号/行高输入实时更新预览表行高 `round(font_size * line_height + 10).max(13)`、字体与间隔；非法/越界文本按 `EditorFontsConstants` 回退并夹取（字号非法回退 12.0、范围 4–40；行高非法回退 1.0、范围 0.6–3.0）；交替行颜色切换条纹并隐藏水平网格线；布尔值菜单切换预览 active 列 `• true/false` 与 16×16 居中复选框；两个下拉菜单作为页面根部覆盖层绘制（最后绘制，避免被后续兄弟控件遮挡）；Apply 事务写回 raw settings 并清脏，校验错误定位到 `data-editors`；放弃草稿恢复已保存值与输入框文本；重开窗口读回持久化值。
+- 测试：`data_editors_page_controls_live_preview_apply_persist_and_reset`（全控件/默认值/禁用字体下拉不可开/字体菜单 4 项选择/字号行高实时预览行距 27→51/交替行/布尔菜单与复选框预览/Apply 持久化 6 键/放弃恢复/重开读回）、`data_editors_font_dirty_semantics_and_fallback_clamp_persist`（未勾选字体脏语义与取消恢复/非法字号回退 12.0/行高上界 3.0/下界字号 4.0、行高 0.6 夹取持久化）、`data_editors_page_matches_measured_layout_geometry`（内容宽 692、页面绝对原点 (272,85)、页宽 692 与 11 处控件/预览相对坐标尺寸共 14 项断言 0 偏移）。
+- 运行时未接线：当前无数据编辑器/CSV/grid 运行时服务消费这些配置；Apply 仅持久化 raw settings（预览表本身是真实静态示例数据与实时字体/行高/条纹/布尔渲染，不连接真实文件）；字体族菜单限制为 keyide 支持的 4 个字体族（未枚举系统全部字体）。
+- 通用页规格清理：`spec.rs`/`fixture_specs.rs` 删除 data-editors 旧 3 选项通用规格；`plugin_pages.rs` 的 data-editors 由 `generic` 改为 `factory(..., "data-editors")`，保留 owner `plugin("com.intellij.grid")`、group.appearance/weight100 与标题/关键词，source bundle 改为 `messages.IdeBundle`。
+- 门禁：fmt/clippy/check 全绿；`cargo test --workspace -j 2` **1147 passed / 5 ignored / 0 failed**（根 378、platform 441+5 ignored、product-idea 72、ui 220）；可见占位扫描 `TOTAL 5`（可见 0）。
