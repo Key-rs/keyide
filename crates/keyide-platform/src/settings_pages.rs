@@ -1,8 +1,10 @@
 //! 设置页 / Configurable 框架契约（INF-P1.5c，自产品 `settings_pages` 上移）。
 //!
-//! 插件通过 [`SETTINGS_PAGE_EP`] 贡献页面描述：标题/说明/搜索关键词/所属父组、
-//! 可选 schema 字段（`SettingsField` 绑定已注册的设置 key，由设置 UI 渲染通用表单）、
-//! 延迟加载与校验/重置钩子。平台不依赖 GPUI 或产品设置窗口实现。
+//! 旧插件通过 [`SETTINGS_PAGE_EP`] 贡献页面描述（标题/说明/搜索关键词/所属父组、
+//! 可选 schema 字段、延迟加载与校验/重置钩子）；SET-1 起该路径仅作过渡兼容，
+//! 统一目录通过 `keyide_platform::ui::settings::project_legacy_page` 将其投影为
+//! [`keyide_platform::ui::settings::ConfigurableEP`]；新代码使用统一配置页扩展点。
+//! 平台不依赖 GPUI 或产品设置窗口实现。
 
 use crate::application::Application;
 use crate::extensions::{ExtensionArea, ExtensionEntry, ExtensionError, ExtensionPoint};

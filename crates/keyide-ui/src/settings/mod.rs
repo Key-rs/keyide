@@ -2,8 +2,8 @@
 //! `OptionsEditorContext` / `SettingsDialog` / `SettingsNonModalDialog` / `ShowSettingsUtil` /
 //! `SettingsEditor` / `ConfigurableWrapper`。
 //!
-//! 对应 IntelliJ `Configurable`/`ConfigurableEP`/`SettingsDialog`/`SettingsTreeView`/
-//! `OptionsEditorContext`/`OptionsEditorColleague`；不出现产品目录数据/页面名。
+//! `SettingsCatalog` 由平台统一 `SettingsDirectory` 目录快照投影；`Configurable` 契约对应
+//! 平台设置描述符；不出现产品目录数据/页面名。
 
 pub mod entry_menu;
 pub mod options;
@@ -22,9 +22,10 @@ use keyide_platform::settings::SettingScope;
 use keyide_platform::settings_pages::{self, SettingsField};
 use keyide_platform::ui::dialog::ValidationInfo;
 use keyide_platform::ui::settings::{
-    APPLICATION_CONFIGURABLE_EP, ConfigurableEP, ConfigurableGroupDescriptor, ConfigurablePageKind,
-    PROJECT_CONFIGURABLE_EP, SEARCHABLE_OPTION_CONTRIBUTOR_EP, SETTINGS_EDITOR_EP,
-    SETTINGS_GROUP_EP, SettingsEditorDescriptor, SettingsOptionDescriptor,
+    ConfigurableEP, ConfigurableGroupDescriptor, ConfigurablePageKind,
+    SEARCHABLE_OPTION_CONTRIBUTOR_EP, SETTINGS_EDITOR_EP, SettingsDiagnostic, SettingsDirectory,
+    SettingsEditorDescriptor, SettingsFilterContext, SettingsNode, SettingsOptionDescriptor,
+    SettingsOwner, SettingsPlacement, SettingsSnapshot, SettingsSnapshotSubscription,
 };
 
 /// 设置页节点种类（仅描述，不绑定产品页面实现）。
@@ -49,6 +50,11 @@ pub struct SettingsTreeNode {
     pub lazy: bool,
     pub icon: Option<String>,
     pub help_link: Option<String>,
+    pub owner: SettingsOwner,
+    pub placement: SettingsPlacement,
+    pub factory_key: Option<String>,
+    pub slot: Option<String>,
+    pub weight: i32,
     pub fields: Vec<SettingsField>,
     pub options: Vec<SettingsOptionDescriptor>,
     pub children: Vec<SettingsTreeNode>,
@@ -77,6 +83,11 @@ pub struct SettingsPageDescriptor {
     pub help_link: Option<String>,
     pub plugin: Option<String>,
     pub editor_id: Option<String>,
+    pub owner: SettingsOwner,
+    pub placement: SettingsPlacement,
+    pub factory_key: Option<String>,
+    pub slot: Option<String>,
+    pub weight: i32,
 }
 
 /// 搜索命中。
@@ -90,15 +101,81 @@ pub struct SettingsSearchHit {
     pub option_id: Option<String>,
 }
 
-/// 设置目录（由 EP/旧设置页/产品树构建；可搜索/查询）。
+/// 设置目录（由平台统一目录快照投影；可搜索/查询/订阅）。
 #[derive(Clone, Default)]
 pub struct SettingsCatalog {
+    directory: SettingsDirectory,
+    snapshot: Rc<SettingsSnapshot>,
     roots: Vec<SettingsTreeNode>,
     pages: BTreeMap<String, SettingsPageDescriptor>,
-    parents: BTreeMap<String, String>,
     search_options: BTreeMap<String, Vec<String>>,
     editors: Vec<SettingsEditorDescriptor>,
-    icons: BTreeMap<String, Option<String>>,
+    application: Option<Application>,
+}
+
+fn settings_node_kind(kind: &ConfigurablePageKind) -> SettingsNodeKind {
+    match kind {
+        ConfigurablePageKind::Group => SettingsNodeKind::Group,
+        ConfigurablePageKind::Schema => SettingsNodeKind::Schema,
+        ConfigurablePageKind::Custom { .. } => SettingsNodeKind::Custom,
+    }
+}
+
+fn map_settings_node(
+    node: &SettingsNode,
+    editor_ids: &BTreeMap<String, String>,
+    pages: &mut BTreeMap<String, SettingsPageDescriptor>,
+) -> SettingsTreeNode {
+    if node.is_page {
+        pages.insert(
+            node.id.clone(),
+            SettingsPageDescriptor {
+                id: node.id.clone(),
+                title: node.title.clone(),
+                description: node.description.clone(),
+                keywords: node.keywords.clone(),
+                path: node.path.clone(),
+                kind: settings_node_kind(&node.kind),
+                scope: node.scope.unwrap_or(SettingScope::Application),
+                lazy: node.lazy,
+                fields: node.fields.clone(),
+                options: node.options.clone(),
+                icon: node.icon.clone(),
+                help_link: node.help_link.clone(),
+                plugin: node.owner.plugin_id().map(str::to_string),
+                editor_id: editor_ids.get(&node.id).cloned(),
+                owner: node.owner.clone(),
+                placement: node.placement.clone(),
+                factory_key: node.factory_key.clone(),
+                slot: node.slot.clone(),
+                weight: node.weight,
+            },
+        );
+    }
+    SettingsTreeNode {
+        id: node.id.clone(),
+        title: node.title.clone(),
+        description: node.description.clone(),
+        keywords: node.keywords.clone(),
+        path: node.path.clone(),
+        kind: settings_node_kind(&node.kind),
+        scope: node.scope,
+        lazy: node.lazy,
+        icon: node.icon.clone(),
+        help_link: node.help_link.clone(),
+        owner: node.owner.clone(),
+        placement: node.placement.clone(),
+        factory_key: node.factory_key.clone(),
+        slot: node.slot.clone(),
+        weight: node.weight,
+        fields: node.fields.clone(),
+        options: node.options.clone(),
+        children: node
+            .children
+            .iter()
+            .map(|child| map_settings_node(child, editor_ids, pages))
+            .collect(),
+    }
 }
 
 impl SettingsCatalog {
@@ -112,33 +189,20 @@ impl SettingsCatalog {
         catalog
     }
 
-    /// 合并应用上的 `ConfigurableEP`/`ConfigurableGroup`/`search.optionContributor`/`settingsEditor`
-    /// 以及旧 `SETTINGS_PAGE_EP`（旧页投影到同一目录模型）。
+    /// 合并应用上的设置分组/描述符/旧页以及搜索选项/编辑器元数据。
     pub fn merge_application(&mut self, application: &Application) {
-        for entry in application.extensions().items(&SETTINGS_GROUP_EP) {
-            let group = &*entry.value;
-            self.roots.push(SettingsTreeNode {
-                id: group.id.clone(),
-                title: group.title.clone(),
-                description: String::new(),
-                keywords: group.keywords.clone(),
-                path: String::new(),
-                kind: SettingsNodeKind::Group,
-                scope: None,
-                lazy: false,
-                icon: group.icon.clone(),
-                help_link: None,
-                fields: Vec::new(),
-                options: Vec::new(),
-                children: Vec::new(),
-            });
-        }
-        for entry in application.extensions().items(&APPLICATION_CONFIGURABLE_EP) {
-            self.add_ep_page(&entry.value, Some(entry.plugin.0.to_string()));
-        }
-        for entry in application.extensions().items(&PROJECT_CONFIGURABLE_EP) {
-            self.add_ep_page(&entry.value, Some(entry.plugin.0.to_string()));
-        }
+        self.application = Some(application.clone());
+        self.directory.merge_application(application);
+        self.refresh_application_metadata();
+        self.sync_from_snapshot();
+    }
+
+    fn refresh_application_metadata(&mut self) {
+        self.search_options.clear();
+        self.editors.clear();
+        let Some(application) = self.application.clone() else {
+            return;
+        };
         for entry in application
             .extensions()
             .items(&SEARCHABLE_OPTION_CONTRIBUTOR_EP)
@@ -153,248 +217,116 @@ impl SettingsCatalog {
         for entry in application.extensions().items(&SETTINGS_EDITOR_EP) {
             self.editors.push((*entry.value).clone());
         }
-        for entry in settings_pages::pages(application) {
-            let page = &entry.value;
-            if self.pages.contains_key(&page.id) {
-                continue;
-            }
-            let node = SettingsTreeNode {
-                id: page.id.clone(),
-                title: page.title.clone(),
-                description: page.description.clone(),
-                keywords: page.keywords.clone(),
-                path: String::new(),
-                kind: SettingsNodeKind::Legacy,
-                scope: Some(page.scope),
-                lazy: page.lazy,
-                icon: None,
-                help_link: None,
-                fields: page.fields.clone(),
-                options: Vec::new(),
-                children: Vec::new(),
-            };
-            self.insert_page_node(
-                node,
-                Some(entry.plugin.0.to_string()),
-                page.parent.as_deref(),
-            );
-        }
-        self.rebuild_paths_and_sort();
+    }
+
+    fn sync_from_snapshot(&mut self) {
+        self.snapshot = self.directory.snapshot();
+        let editor_ids: BTreeMap<String, String> = self
+            .editors
+            .iter()
+            .map(|editor| (editor.configurable_id.clone(), editor.id.clone()))
+            .collect();
+        let mut pages = BTreeMap::new();
+        let roots = self
+            .snapshot
+            .roots
+            .iter()
+            .map(|root| map_settings_node(root, &editor_ids, &mut pages))
+            .collect();
+        self.roots = roots;
+        self.pages = pages;
     }
 
     pub fn add_group(&mut self, group: ConfigurableGroupDescriptor) {
-        if let Some(parent) = &group.parent_id {
-            self.parents.insert(group.id.clone(), parent.clone());
-        }
-        self.icons.insert(group.id.clone(), group.icon.clone());
-        self.roots.push(SettingsTreeNode {
-            id: group.id,
-            title: group.title,
-            description: String::new(),
-            keywords: group.keywords,
-            path: String::new(),
-            kind: SettingsNodeKind::Group,
-            scope: None,
-            lazy: false,
-            icon: group.icon,
-            help_link: None,
-            fields: Vec::new(),
-            options: Vec::new(),
-            children: Vec::new(),
-        });
-        self.rebuild_paths_and_sort();
+        self.directory.add_group(group);
+        self.sync_from_snapshot();
     }
 
     pub fn add_page(&mut self, ep: &ConfigurableEP, plugin: Option<String>) {
-        self.add_ep_page(ep, plugin);
-        self.rebuild_paths_and_sort();
+        self.directory.add_page(ep.clone(), plugin);
+        self.sync_from_snapshot();
     }
 
     pub fn add_legacy_page(&mut self, page: &settings_pages::Configurable, plugin: Option<String>) {
-        let node = SettingsTreeNode {
-            id: page.id.clone(),
-            title: page.title.clone(),
-            description: page.description.clone(),
-            keywords: page.keywords.clone(),
-            path: String::new(),
-            kind: SettingsNodeKind::Legacy,
-            scope: Some(page.scope),
-            lazy: page.lazy,
-            icon: None,
-            help_link: None,
-            fields: page.fields.clone(),
-            options: Vec::new(),
-            children: Vec::new(),
-        };
-        self.insert_page_node(node, plugin, page.parent.as_deref());
-        self.rebuild_paths_and_sort();
+        self.directory.add_legacy_page(page.clone(), plugin);
+        self.sync_from_snapshot();
     }
 
-    fn ep_to_node(ep: &ConfigurableEP) -> SettingsTreeNode {
-        let kind = match ep.kind {
-            ConfigurablePageKind::Schema => SettingsNodeKind::Schema,
-            ConfigurablePageKind::Custom => SettingsNodeKind::Custom,
-        };
-        SettingsTreeNode {
-            id: ep.id.clone(),
-            title: ep.display_name.clone(),
-            description: ep.description.clone(),
-            keywords: ep.keywords.clone(),
-            path: String::new(),
-            kind,
-            scope: Some(ep.scope),
-            lazy: ep.lazy,
-            icon: None,
-            help_link: ep.help_link.clone(),
-            fields: ep.fields.clone(),
-            options: ep.options.clone(),
-            children: ep.children.iter().map(Self::ep_to_node).collect(),
-        }
+    pub fn register_builtin_page(&mut self, owner: SettingsOwner, ep: ConfigurableEP) {
+        self.directory.add_page_with_owner(owner, ep);
+        self.sync_from_snapshot();
     }
 
-    fn add_ep_page(&mut self, ep: &ConfigurableEP, plugin: Option<String>) {
-        // 动态 EP 子页可多层嵌套；一次性递归转换后交给插入栈逐节点登记。
-        let node = Self::ep_to_node(ep);
-        let parent = ep.parent_id.as_deref().or(ep.group_id.as_deref());
-        self.insert_page_node(node, plugin, parent);
-    }
-
-    fn insert_page_node(
+    pub fn register_builtin_group(
         &mut self,
-        node: SettingsTreeNode,
-        plugin: Option<String>,
-        parent: Option<&str>,
+        owner: SettingsOwner,
+        group: ConfigurableGroupDescriptor,
     ) {
-        let mut stack = vec![(node, parent.map(str::to_string))];
-        while let Some((current, parent_id)) = stack.pop() {
-            let editor_id = self
-                .editors
-                .iter()
-                .find(|editor| editor.configurable_id == current.id)
-                .map(|editor| editor.id.clone());
-            if let Some(parent_id) = &parent_id {
-                self.parents.insert(current.id.clone(), parent_id.clone());
-            }
-            self.pages.insert(
-                current.id.clone(),
-                SettingsPageDescriptor {
-                    id: current.id.clone(),
-                    title: current.title.clone(),
-                    description: current.description.clone(),
-                    keywords: current.keywords.clone(),
-                    path: current.path.clone(),
-                    kind: current.kind,
-                    scope: current.scope.unwrap_or(SettingScope::Application),
-                    lazy: current.lazy,
-                    fields: current.fields.clone(),
-                    options: current.options.clone(),
-                    icon: current.icon.clone(),
-                    help_link: current.help_link.clone(),
-                    plugin: plugin.clone(),
-                    editor_id,
-                },
-            );
-            let mut children = current.children.clone();
-            children.reverse();
-            for child in children {
-                stack.push((child, Some(current.id.clone())));
-            }
-        }
+        self.directory.add_group_with_owner(owner, group);
+        self.sync_from_snapshot();
     }
 
-    fn rebuild_paths_and_sort(&mut self) {
-        let existing_roots = std::mem::take(&mut self.roots);
-        let mut nodes: BTreeMap<String, SettingsTreeNode> = BTreeMap::new();
-        for group in existing_roots {
-            nodes.insert(
-                group.id.clone(),
-                SettingsTreeNode {
-                    children: Vec::new(),
-                    ..group
-                },
-            );
-        }
-        for page in self.pages.values() {
-            nodes.insert(
-                page.id.clone(),
-                SettingsTreeNode {
-                    id: page.id.clone(),
-                    title: page.title.clone(),
-                    description: page.description.clone(),
-                    keywords: page.keywords.clone(),
-                    path: String::new(),
-                    kind: page.kind,
-                    scope: Some(page.scope),
-                    lazy: page.lazy,
-                    icon: page.icon.clone(),
-                    help_link: page.help_link.clone(),
-                    fields: page.fields.clone(),
-                    options: page.options.clone(),
-                    children: Vec::new(),
-                },
-            );
-        }
-        let mut children_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (child, parent) in &self.parents {
-            if nodes.contains_key(parent) && parent != child {
-                children_map
-                    .entry(parent.clone())
-                    .or_default()
-                    .push(child.clone());
-            }
-        }
-        for ids in children_map.values_mut() {
-            ids.sort_by(|a, b| {
-                let a_title = nodes.get(a).map(|n| n.title.clone()).unwrap_or_default();
-                let b_title = nodes.get(b).map(|n| n.title.clone()).unwrap_or_default();
-                a_title.cmp(&b_title).then_with(|| a.cmp(b))
-            });
-        }
-        let child_ids: BTreeSet<String> = self.parents.keys().cloned().collect();
-        let root_ids: Vec<String> = nodes
-            .keys()
-            .filter(|id| !child_ids.contains(*id))
-            .cloned()
-            .collect();
-        fn finalize(
-            id: &str,
-            nodes: &mut BTreeMap<String, SettingsTreeNode>,
-            children_map: &BTreeMap<String, Vec<String>>,
-            prefix: &str,
-        ) -> Option<SettingsTreeNode> {
-            let mut node = nodes.remove(id)?;
-            let path = if prefix.is_empty() {
-                node.title.clone()
-            } else {
-                format!("{prefix} / {}", node.title)
-            };
-            node.path = path.clone();
-            let child_ids = children_map.get(id).cloned().unwrap_or_default();
-            node.children = child_ids
-                .iter()
-                .filter_map(|child_id| finalize(child_id, nodes, children_map, &path))
-                .collect();
-            Some(node)
-        }
-        let mut roots: Vec<SettingsTreeNode> = root_ids
-            .iter()
-            .filter_map(|id| finalize(id, &mut nodes, &children_map, ""))
-            .collect();
-        roots.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.id.cmp(&b.id)));
-        fn collect_paths(nodes: &[SettingsTreeNode], out: &mut BTreeMap<String, String>) {
-            for node in nodes {
-                out.insert(node.id.clone(), node.path.clone());
-                collect_paths(&node.children, out);
-            }
-        }
-        let mut paths = BTreeMap::new();
-        collect_paths(&roots, &mut paths);
-        for (id, path) in paths {
-            if let Some(page) = self.pages.get_mut(&id) {
-                page.path = path;
-            }
-        }
-        self.roots = roots;
+    pub fn set_filter_context(&mut self, context: SettingsFilterContext) {
+        self.directory.set_filter_context(context);
+        self.sync_from_snapshot();
+    }
+
+    pub fn set_non_default_project(&mut self, flag: bool) {
+        self.directory.set_non_default_project(flag);
+        self.sync_from_snapshot();
+    }
+
+    pub fn set_disabled_plugins(&mut self, ids: impl IntoIterator<Item = String>) {
+        self.directory.set_disabled_plugins(ids);
+        self.sync_from_snapshot();
+    }
+
+    pub fn register_provider(
+        &mut self,
+        key: impl Into<String>,
+        f: impl Fn(&SettingsFilterContext) -> bool + 'static,
+    ) {
+        self.directory.register_provider(key, f);
+        self.sync_from_snapshot();
+    }
+
+    pub fn register_children_provider(
+        &mut self,
+        key: impl Into<String>,
+        f: impl Fn(&SettingsFilterContext) -> Vec<ConfigurableEP> + 'static,
+    ) {
+        self.directory.register_children_provider(key, f);
+        self.sync_from_snapshot();
+    }
+
+    pub fn register_factory(&mut self, key: impl Into<String>) {
+        self.directory.register_factory(key);
+        self.sync_from_snapshot();
+    }
+
+    pub fn refresh(&mut self) {
+        self.directory.refresh();
+        self.refresh_application_metadata();
+        self.sync_from_snapshot();
+    }
+
+    pub fn snapshot(&self) -> &SettingsSnapshot {
+        self.snapshot.as_ref()
+    }
+
+    pub fn diagnostics(&self) -> &[SettingsDiagnostic] {
+        self.snapshot.diagnostics.as_slice()
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.snapshot.revision
+    }
+
+    pub fn subscribe_changes(
+        &self,
+        listener: impl Fn(&SettingsSnapshot) + 'static,
+    ) -> SettingsSnapshotSubscription {
+        self.directory.subscribe(listener)
     }
 
     pub fn roots(&self) -> &[SettingsTreeNode] {
@@ -429,9 +361,7 @@ impl SettingsCatalog {
 
     /// 节点/分组图标标识（`ConfigurableGroupDescriptor.icon`）。
     pub fn icon_for(&self, id: &str) -> Option<&str> {
-        self.find(id)
-            .and_then(|node| node.icon.as_deref())
-            .or_else(|| self.icons.get(id).and_then(|icon| icon.as_deref()))
+        self.find(id).and_then(|node| node.icon.as_deref())
     }
 
     /// 作用域标记（设置树行右图标语义：应用级/工程级）。
@@ -459,38 +389,25 @@ impl SettingsCatalog {
     }
 
     pub fn path_of(&self, id: &str) -> Option<String> {
-        fn walk(nodes: &[SettingsTreeNode], id: &str, prefix: &str) -> Option<String> {
+        self.find(id).map(|node| node.path.clone())
+    }
+
+    pub fn first_page(&self) -> Option<&SettingsPageDescriptor> {
+        fn walk<'a>(
+            nodes: &'a [SettingsTreeNode],
+            pages: &'a BTreeMap<String, SettingsPageDescriptor>,
+        ) -> Option<&'a SettingsPageDescriptor> {
             for node in nodes {
-                let path = if prefix.is_empty() {
-                    node.title.clone()
-                } else {
-                    format!("{prefix} / {}", node.title)
-                };
-                if node.id == id {
-                    return Some(path);
+                if let Some(page) = pages.get(&node.id) {
+                    return Some(page);
                 }
-                if let Some(found) = walk(&node.children, id, &path) {
+                if let Some(found) = walk(&node.children, pages) {
                     return Some(found);
                 }
             }
             None
         }
-        walk(&self.roots, id, "")
-    }
-
-    pub fn first_page(&self) -> Option<&SettingsPageDescriptor> {
-        self.roots
-            .iter()
-            .find_map(|node| {
-                if self.pages.contains_key(&node.id) {
-                    self.pages.get(&node.id)
-                } else {
-                    node.children
-                        .iter()
-                        .find_map(|child| self.pages.get(&child.id))
-                }
-            })
-            .or_else(|| self.pages.values().next())
+        walk(&self.roots, &self.pages).or_else(|| self.pages.values().next())
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Vec<SettingsSearchHit> {
@@ -1153,402 +1070,4 @@ impl Configurable for SchemaConfigurable {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
-    use keyide_platform::ui::settings::{
-        SearchableOptionContribution, contribute_application_configurable,
-        contribute_project_configurable, contribute_searchable_options, contribute_settings_editor,
-        contribute_settings_group, declare_extensions,
-    };
-    use std::cell::Cell;
-
-    struct PagePlugin;
-    impl Plugin for PagePlugin {
-        fn descriptor(&self) -> PluginDescriptor {
-            PluginDescriptor::new("settings-plugin", "Settings Plugin", "1.0")
-        }
-        fn contribute(&self, host: &mut PluginHost<'_>) {
-            contribute_settings_group(
-                host,
-                ConfigurableGroupDescriptor::new("group.appearance", "外观"),
-            );
-            contribute_application_configurable(
-                host,
-                ConfigurableEP::new("app.page", "应用页")
-                    .with_group("group.appearance")
-                    .with_description("应用设置")
-                    .with_keywords(["alpha"])
-                    .with_field(SettingsField::integer("app.count", "数量")),
-            );
-            contribute_project_configurable(
-                host,
-                ConfigurableEP::new("project.page", "工程页")
-                    .in_scope(SettingScope::Project)
-                    .as_custom(),
-            );
-            contribute_searchable_options(
-                host,
-                SearchableOptionContribution::new("app.page").with_option("隐藏选项"),
-            );
-            contribute_settings_editor(
-                host,
-                SettingsEditorDescriptor::new("editor.keymap", "keymap", "keymap.factory"),
-            );
-        }
-    }
-
-    fn app() -> Application {
-        let app = Application::new(
-            std::env::temp_dir().join(format!("keyide-ui-settings-{}", std::process::id())),
-        );
-        declare_extensions(&app).expect("声明设置 EP");
-        let report = app.load_plugins(&[&PagePlugin]);
-        assert!(report.failures.is_empty(), "{:?}", report.failures);
-        app
-    }
-
-    #[test]
-    fn catalog_ingests_eps_groups_legacy_pages_search_options_and_editors() {
-        let app = app();
-        let legacy = settings_pages::Configurable::new("legacy.page", "旧页")
-            .with_parent("group.appearance")
-            .with_keywords(&["legacy"])
-            .with_field(SettingsField::text("legacy.value", "值"));
-        let mut catalog = SettingsCatalog::from_application(&app);
-        catalog.add_legacy_page(&legacy, Some("legacy-plugin".to_string()));
-        assert_eq!(catalog.page_count(), 3);
-        assert!(catalog.page("app.page").is_some());
-        assert_eq!(
-            catalog.page("project.page").unwrap().scope,
-            SettingScope::Project
-        );
-        assert_eq!(
-            catalog.page("legacy.page").unwrap().plugin.as_deref(),
-            Some("legacy-plugin")
-        );
-        assert_eq!(catalog.editor_for("app.page"), None);
-        assert_eq!(
-            catalog
-                .editor_for("keymap")
-                .map(|editor| editor.factory_key.as_str()),
-            Some("keymap.factory")
-        );
-        assert!(catalog.find("app.page").is_some());
-        assert!(catalog.path_of("app.page").is_some());
-        assert!(catalog.first_page().is_some());
-        let hits = catalog.search("alpha", 10);
-        assert!(hits.iter().any(|hit| hit.page_id == "app.page"));
-        assert!(
-            catalog
-                .search("隐藏选项", 10)
-                .iter()
-                .any(|hit| hit.page_id == "app.page")
-        );
-        assert!(
-            catalog
-                .search("legacy", 10)
-                .iter()
-                .any(|hit| hit.page_id == "legacy.page")
-        );
-        assert!(catalog.search("", 10).is_empty());
-    }
-
-    struct FakeConfigurable {
-        name: &'static str,
-        modified: Rc<Cell<bool>>,
-        applied: Rc<Cell<u32>>,
-        reset: Rc<Cell<u32>>,
-        error: Rc<RefCell<Option<ValidationInfo>>>,
-    }
-
-    impl Configurable for FakeConfigurable {
-        fn is_modified(&self) -> bool {
-            self.modified.get()
-        }
-        fn apply(&self) -> Result<(), ValidationInfo> {
-            if let Some(error) = self.error.borrow().clone() {
-                return Err(error);
-            }
-            self.applied.set(self.applied.get() + 1);
-            self.modified.set(false);
-            Ok(())
-        }
-        fn reset(&self) {
-            self.reset.set(self.reset.get() + 1);
-            self.modified.set(false);
-        }
-        fn display_name(&self) -> String {
-            self.name.to_string()
-        }
-        fn validate(&self) -> Option<ValidationInfo> {
-            self.error.borrow().clone()
-        }
-    }
-
-    struct Colleague(Rc<RefCell<Vec<String>>>);
-    impl OptionsEditorColleague for Colleague {
-        fn on_selection_changed(&self, page_id: Option<&str>) {
-            self.0
-                .borrow_mut()
-                .push(format!("select:{}", page_id.unwrap_or("none")));
-        }
-        fn on_modified_changed(&self, page_id: &str, modified: bool) {
-            self.0
-                .borrow_mut()
-                .push(format!("modified:{page_id}:{modified}"));
-        }
-        fn on_errors_changed(&self, page_id: &str, error: Option<&str>) {
-            self.0
-                .borrow_mut()
-                .push(format!("error:{page_id}:{}", error.unwrap_or("none")));
-        }
-    }
-
-    #[test]
-    fn session_apply_all_failure_selects_page_and_keeps_dirty_then_cancel_resets() {
-        let context = OptionsEditorContext::new();
-        let events = Rc::new(RefCell::new(Vec::new()));
-        context.add_colleague(Rc::new(Colleague(Rc::clone(&events))));
-        let session = SettingsSession::new(context.clone());
-        let modified = Rc::new(Cell::new(true));
-        let applied = Rc::new(Cell::new(0));
-        let reset = Rc::new(Cell::new(0));
-        let error = Rc::new(RefCell::new(Some(ValidationInfo::new("校验失败"))));
-        session.register(
-            "bad",
-            Rc::new(FakeConfigurable {
-                name: "坏页",
-                modified: Rc::clone(&modified),
-                applied: Rc::clone(&applied),
-                reset: Rc::clone(&reset),
-                error: Rc::clone(&error),
-            }),
-        );
-        context.set_modified("bad", true);
-        let (page, info) = session.apply_all().expect_err("校验失败");
-        assert_eq!(page, "bad");
-        assert_eq!(info.message, "校验失败");
-        assert_eq!(context.current_page().as_deref(), Some("bad"));
-        assert_eq!(context.error("bad").as_deref(), Some("校验失败"));
-        assert!(context.is_modified("bad"));
-        *error.borrow_mut() = None;
-        let applied_pages = session.apply_all().expect("应用成功");
-        assert_eq!(applied_pages, vec!["bad".to_string()]);
-        assert_eq!(applied.get(), 1);
-        assert!(!context.is_modified("bad"));
-        assert!(context.error("bad").is_none());
-        context.set_modified("bad", true);
-        session.cancel_all();
-        assert_eq!(reset.get(), 1);
-        assert!(!context.is_modified("bad"));
-        assert!(events.borrow().iter().any(|event| event == "select:bad"));
-        assert!(
-            events
-                .borrow()
-                .iter()
-                .any(|event| event == "modified:bad:true")
-        );
-    }
-
-    #[test]
-    fn dialog_navigation_search_sidebar_pin_apply_cancel_and_show_settings_util() {
-        let app = app();
-        let catalog = SettingsCatalog::from_application(&app);
-        let mut dialog = SettingsDialog::new("d1", catalog.clone());
-        assert!(dialog.is_open());
-        assert!(dialog.select_page("app.page"));
-        assert!(dialog.select_page("project.page"));
-        assert_eq!(dialog.back().as_deref(), Some("app.page"));
-        assert_eq!(dialog.forward().as_deref(), Some("project.page"));
-        assert!(!dialog.select_page("missing"));
-        dialog.set_search_query("alpha");
-        assert_eq!(dialog.search(10).len(), 1);
-        dialog.toggle_sidebar();
-        assert!(!dialog.sidebar_visible());
-        dialog.pin(true);
-        assert!(dialog.is_pinned());
-
-        let schema = Rc::new(SchemaConfigurable::new(
-            ConfigurableEP::new("app.page", "应用页")
-                .with_field(SettingsField::integer("app.count", "数量")),
-        ));
-        schema.mark_saved();
-        schema.set_value("app.count", "3");
-        assert!(schema.is_modified());
-        dialog.session.register("app.page", schema.clone());
-        dialog.session.context().set_modified("app.page", true);
-        let applied = dialog.apply().expect("应用");
-        assert_eq!(applied, vec!["app.page".to_string()]);
-        assert!(!schema.is_modified());
-        schema.set_value("app.count", "bad");
-        dialog.session.context().set_modified("app.page", true);
-        let (page, error) = dialog.apply().expect_err("整数校验失败");
-        assert_eq!(page, "app.page");
-        assert!(error.message.contains("整数"));
-        dialog.cancel();
-        assert!(!dialog.is_open());
-
-        let util = ShowSettingsUtil::default_factory();
-        let first = util.open(catalog.clone());
-        let second = util.open(catalog.clone());
-        assert_eq!(first, second, "单实例复用");
-        assert_eq!(util.current_id().as_deref(), Some(first.as_str()));
-        util.close();
-        let reopened = util.open(catalog);
-        assert_eq!(reopened, first);
-        let custom = ShowSettingsUtil::new(Rc::new(CustomFactory));
-        assert_eq!(custom.open(SettingsCatalog::new()), "custom-dialog");
-    }
-
-    struct CustomFactory;
-    impl SettingsDialogFactory for CustomFactory {
-        fn create_dialog(&self, catalog: SettingsCatalog) -> SettingsDialog {
-            SettingsDialog::new("custom-dialog", catalog)
-        }
-    }
-
-    #[test]
-    fn configurable_wrapper_and_editor_registry_delegate() {
-        let modified = Rc::new(Cell::new(true));
-        let applied = Rc::new(Cell::new(0));
-        let reset = Rc::new(Cell::new(0));
-        let wrapper = ConfigurableWrapper::new(
-            "page",
-            Rc::new(FakeConfigurable {
-                name: "页",
-                modified: Rc::clone(&modified),
-                applied: Rc::clone(&applied),
-                reset: Rc::clone(&reset),
-                error: Rc::new(RefCell::new(None)),
-            }),
-        );
-        assert!(wrapper.is_modified());
-        wrapper.apply().unwrap();
-        assert_eq!(applied.get(), 1);
-        wrapper.reset();
-        assert_eq!(reset.get(), 1);
-        wrapper.dispose_ui_resources();
-
-        struct FakeEditor(&'static str);
-        impl SettingsEditor for FakeEditor {
-            fn id(&self) -> &str {
-                self.0
-            }
-        }
-        let mut registry = SettingsEditorRegistry::new();
-        assert!(registry.register(Rc::new(FakeEditor("keymap"))));
-        assert!(!registry.register(Rc::new(FakeEditor("keymap"))));
-        assert_eq!(registry.len(), 1);
-        assert!(registry.get("keymap").is_some());
-        assert!(registry.unregister("keymap"));
-        assert!(registry.is_empty());
-        let _ = gpui_kit::div();
-        let _: Option<AnyElement> = None;
-    }
-
-    struct OptionTreePlugin;
-    impl Plugin for OptionTreePlugin {
-        fn descriptor(&self) -> PluginDescriptor {
-            PluginDescriptor::new("option-tree-plugin", "Option Tree Plugin", "1.0")
-        }
-        fn contribute(&self, host: &mut PluginHost<'_>) {
-            use keyide_platform::ui::settings::{
-                SettingsOptionControl, SettingsOptionDescriptor, SettingsOptionValue,
-            };
-            contribute_settings_group(
-                host,
-                ConfigurableGroupDescriptor::new("group.tree", "树分组")
-                    .with_icon("settings.general"),
-            );
-            contribute_application_configurable(
-                host,
-                ConfigurableEP::new("tree.page", "树设置页")
-                    .with_group("group.tree")
-                    .with_help_link("settings://tree")
-                    .with_keywords(["tree-root"])
-                    .with_option(
-                        SettingsOptionDescriptor::new(
-                            "proxy",
-                            "代理开关",
-                            SettingsOptionControl::CheckBox,
-                            SettingsOptionValue::Bool(false),
-                        )
-                        .with_keywords(["network"]),
-                    )
-                    .with_option(
-                        SettingsOptionDescriptor::new(
-                            "proxy.host",
-                            "代理主机",
-                            SettingsOptionControl::Text,
-                            SettingsOptionValue::Text(String::new()),
-                        )
-                        .with_description("上游代理地址")
-                        .with_keywords(["upstream", "endpoint"])
-                        .linked_to("proxy"),
-                    )
-                    .with_child(
-                        ConfigurableEP::new("tree.page.editor", "编辑器子页")
-                            .with_option(SettingsOptionDescriptor::new(
-                                "soft_wrap",
-                                "自动换行",
-                                SettingsOptionControl::CheckBox,
-                                SettingsOptionValue::Bool(true),
-                            ))
-                            .with_child(
-                                ConfigurableEP::new("tree.page.editor.advanced", "高级子页")
-                                    .with_help_link("settings://tree/editor/advanced"),
-                            ),
-                    ),
-            );
-        }
-    }
-
-    #[test]
-    fn catalog_option_level_search_dynamic_nested_subpages_icons_and_help_links() {
-        let app = Application::new(
-            std::env::temp_dir().join(format!("keyide-ui-settings-tree-{}", std::process::id())),
-        );
-        declare_extensions(&app).expect("声明设置 EP");
-        let report = app.load_plugins(&[&OptionTreePlugin]);
-        assert!(report.failures.is_empty(), "{:?}", report.failures);
-        let catalog = SettingsCatalog::from_application(&app);
-        // 动态 EP 子页多层递归投影
-        assert!(catalog.page("tree.page").is_some());
-        assert!(catalog.page("tree.page.editor").is_some());
-        let advanced = catalog.page("tree.page.editor.advanced").expect("三级子页");
-        assert_eq!(advanced.path, "树分组 / 树设置页 / 编辑器子页 / 高级子页");
-        assert_eq!(
-            advanced.help_link.as_deref(),
-            Some("settings://tree/editor/advanced")
-        );
-        assert_eq!(
-            catalog.page("tree.page").unwrap().help_link.as_deref(),
-            Some("settings://tree")
-        );
-        // 分组图标与范围标记
-        assert_eq!(catalog.icon_for("group.tree"), Some("settings.general"));
-        assert_eq!(catalog.icon_for("tree.page"), None);
-        assert_eq!(
-            SettingsCatalog::scope_badge(SettingScope::Project),
-            "project"
-        );
-        assert_eq!(
-            SettingsCatalog::scope_badge(SettingScope::Application),
-            "application"
-        );
-        // 选项级搜索命中并返回 option_id
-        assert_eq!(catalog.options_for("tree.page").len(), 2);
-        let hits = catalog.search("upstream endpoint", 10);
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].page_id, "tree.page");
-        assert_eq!(hits[0].option_id.as_deref(), Some("proxy.host"));
-        let page_hits = catalog.search("tree-root", 10);
-        assert_eq!(page_hits.len(), 1);
-        assert_eq!(page_hits[0].option_id, None);
-        let child_hits = catalog.search("自动换行", 10);
-        assert_eq!(child_hits.len(), 1);
-        assert_eq!(child_hits[0].page_id, "tree.page.editor");
-        assert_eq!(child_hits[0].option_id.as_deref(), Some("soft_wrap"));
-    }
-}
+mod tests;

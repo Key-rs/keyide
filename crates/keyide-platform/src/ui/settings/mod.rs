@@ -1,8 +1,20 @@
-//! 设置框架契约（UIF-5）：`ConfigurableEP`、`ConfigurableGroupDescriptor`、
-//! `SearchableOptionContribution`、`SettingsEditorDescriptor` 与对应扩展点。
+//! 设置框架契约（UIF-5 / SET-1）：`ConfigurableEP`、`ConfigurableGroupDescriptor`、
+//! 统一目录树装配/校验/诊断/快照通知（[`catalog`]）、`SearchableOptionContribution`、
+//! `SettingsEditorDescriptor` 与对应扩展点。
 //!
 //! 对应 IntelliJ `applicationConfigurable`/`projectConfigurable`/`settingsGroup`/
-//! `search.optionContributor`；平台不含 gpui-kit/gpui 类型，旧 `settings_pages::Configurable` 兼容保留。
+//! `search.optionContributor`；平台不含 gpui-kit/gpui 类型，旧 `settings_pages::Configurable`
+//! 通过 [`project_legacy_page`] 投影为统一 [`ConfigurableEP`]（过渡兼容，不再维护第二套目录模型）。
+
+pub mod catalog;
+
+pub use catalog::{
+    DEFAULT_BUILTIN_MODULE, DEFAULT_OTHER_GROUP_TITLE, OTHER_SETTINGS_GROUP_ID,
+    PLATFORM_SETTINGS_MODULE, RegisteredGroup, RegisteredPage, SettingsAssemblyInput,
+    SettingsDiagnostic, SettingsDiagnosticKind, SettingsDirectory, SettingsFilterContext,
+    SettingsNode, SettingsProviders, SettingsSnapshot, SettingsSnapshotSubscription,
+    assemble_settings_snapshot, collect_application_entries, project_legacy_page,
+};
 
 use crate::application::Application;
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
@@ -10,6 +22,50 @@ use crate::language::LanguageServerConfig;
 use crate::plugin::PluginHost;
 use crate::settings::SettingScope;
 use crate::settings_pages::{SettingsField, SettingsReset, SettingsValidator};
+
+/// 设置节点来源：IDE 内置模块或插件 owner（只存入目录节点，UI 不展示）。
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SettingsOwner {
+    Ide { module: String },
+    Plugin { plugin_id: String },
+}
+
+impl SettingsOwner {
+    pub fn ide(module: impl Into<String>) -> Self {
+        Self::Ide {
+            module: module.into(),
+        }
+    }
+
+    pub fn plugin(plugin_id: impl Into<String>) -> Self {
+        Self::Plugin {
+            plugin_id: plugin_id.into(),
+        }
+    }
+
+    pub fn module(&self) -> Option<&str> {
+        match self {
+            Self::Ide { module } => Some(module),
+            Self::Plugin { .. } => None,
+        }
+    }
+
+    pub fn plugin_id(&self) -> Option<&str> {
+        match self {
+            Self::Plugin { plugin_id } => Some(plugin_id),
+            Self::Ide { .. } => None,
+        }
+    }
+}
+
+/// 节点在设置树中的实际放置方式（解析 `parent_id`/`group_id`/`slot` 后生成）。
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SettingsPlacement {
+    Root,
+    Group { group_id: String },
+    Page { parent_id: String },
+    Slot { parent_id: String, slot: String },
+}
 
 /// 语言服务器设置页的服务器槽位模板（中性 DTO；由宿主从语言注册表投影）。
 #[derive(Clone, Debug, PartialEq)]
@@ -30,12 +86,43 @@ pub struct LanguageServerHealthInfo {
     pub logs: Vec<String>,
 }
 
-/// 设置页类型：Schema 驱动或自定义组件。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+/// 设置页类型：分组总览 / Schema 驱动 / 自定义页面工厂。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ConfigurablePageKind {
+    /// 复合父页/分组总览（标题/说明 + 子页链接，无独立表单内容）。
+    Group,
     #[default]
     Schema,
-    Custom,
+    Custom {
+        factory_key: String,
+    },
+}
+
+impl ConfigurablePageKind {
+    pub fn custom(factory_key: impl Into<String>) -> Self {
+        Self::Custom {
+            factory_key: factory_key.into(),
+        }
+    }
+
+    pub fn factory_key(&self) -> Option<&str> {
+        match self {
+            Self::Custom { factory_key } => Some(factory_key.as_str()),
+            Self::Group | Self::Schema => None,
+        }
+    }
+
+    pub fn is_group(&self) -> bool {
+        matches!(self, Self::Group)
+    }
+
+    pub fn is_schema(&self) -> bool {
+        matches!(self, Self::Schema)
+    }
+
+    pub fn is_custom(&self) -> bool {
+        matches!(self, Self::Custom { .. })
+    }
 }
 
 /// 设置项值（选项级模型：复选框/单选/下拉/文本/数字统一值域）。
@@ -294,6 +381,10 @@ pub struct ConfigurableEP {
     pub dynamic: bool,
     pub children_ep_name: Option<String>,
     pub children: Vec<ConfigurableEP>,
+    /// 挂载到父节点扩展槽的名称（对应 IDEA `childrenEPName` 槽；父节点声明 [`Self::children_ep_name`]）。
+    pub slot: Option<String>,
+    /// 复合页动态子页 provider key（由 [`SettingsProviders`] 注册，SET-5 代码组装子页使用）。
+    pub children_provider: Option<String>,
     pub tree_renderer: Option<String>,
     pub searchable_in_actions: bool,
     pub description: String,
@@ -324,6 +415,8 @@ impl ConfigurableEP {
             dynamic: false,
             children_ep_name: None,
             children: Vec::new(),
+            slot: None,
+            children_provider: None,
             tree_renderer: None,
             searchable_in_actions: true,
             description: String::new(),
@@ -389,6 +482,16 @@ impl ConfigurableEP {
         self
     }
 
+    pub fn with_slot(mut self, slot: impl Into<String>) -> Self {
+        self.slot = Some(slot.into());
+        self
+    }
+
+    pub fn with_children_provider(mut self, provider: impl Into<String>) -> Self {
+        self.children_provider = Some(provider.into());
+        self
+    }
+
     pub fn with_child(mut self, child: ConfigurableEP) -> Self {
         self.children.push(child);
         self
@@ -442,8 +545,19 @@ impl ConfigurableEP {
         self
     }
 
+    pub fn as_group(mut self) -> Self {
+        self.kind = ConfigurablePageKind::Group;
+        self
+    }
+
+    pub fn with_factory_key(mut self, factory_key: impl Into<String>) -> Self {
+        self.kind = ConfigurablePageKind::custom(factory_key);
+        self
+    }
+
+    /// 标记为自定义页面；未显式指定工厂 key 时以页面 id 作为默认 key。
     pub fn as_custom(mut self) -> Self {
-        self.kind = ConfigurablePageKind::Custom;
+        self.kind = ConfigurablePageKind::custom(self.id.clone());
         self
     }
 
@@ -474,6 +588,52 @@ impl ConfigurableEP {
         if self.display_name.trim().is_empty() {
             return Err(format!(
                 "ConfigurableEP {} 的 displayName 不能为空",
+                self.id
+            ));
+        }
+        if self
+            .group_id
+            .as_deref()
+            .is_some_and(|id| id.trim().is_empty())
+        {
+            return Err(format!("ConfigurableEP {} 的 group_id 不能为空", self.id));
+        }
+        if self
+            .parent_id
+            .as_deref()
+            .is_some_and(|id| id.trim().is_empty())
+        {
+            return Err(format!("ConfigurableEP {} 的 parent_id 不能为空", self.id));
+        }
+        if self
+            .slot
+            .as_deref()
+            .is_some_and(|slot| slot.trim().is_empty())
+        {
+            return Err(format!("ConfigurableEP {} 的 slot 不能为空", self.id));
+        }
+        if self
+            .provider
+            .as_deref()
+            .is_some_and(|key| key.trim().is_empty())
+        {
+            return Err(format!("ConfigurableEP {} 的 provider 不能为空", self.id));
+        }
+        if self
+            .children_provider
+            .as_deref()
+            .is_some_and(|key| key.trim().is_empty())
+        {
+            return Err(format!(
+                "ConfigurableEP {} 的 children_provider 不能为空",
+                self.id
+            ));
+        }
+        if let ConfigurablePageKind::Custom { factory_key } = &self.kind
+            && factory_key.trim().is_empty()
+        {
+            return Err(format!(
+                "ConfigurableEP {} 的自定义页面缺少 factory_key",
                 self.id
             ));
         }
@@ -513,10 +673,13 @@ impl ConfigurableEP {
 pub struct ConfigurableGroupDescriptor {
     pub id: String,
     pub title: String,
+    pub description: String,
     pub parent_id: Option<String>,
     pub weight: i32,
     pub icon: Option<String>,
     pub keywords: Vec<String>,
+    /// 分组对外声明可接收子页挂载的扩展槽名（与子页 `slot` 对应）。
+    pub children_ep_name: Option<String>,
 }
 
 impl ConfigurableGroupDescriptor {
@@ -524,11 +687,18 @@ impl ConfigurableGroupDescriptor {
         Self {
             id: id.into(),
             title: title.into(),
+            description: String::new(),
             parent_id: None,
             weight: 0,
             icon: None,
             keywords: Vec::new(),
+            children_ep_name: None,
         }
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = description.into();
+        self
     }
 
     pub fn with_parent(mut self, parent_id: impl Into<String>) -> Self {
@@ -551,9 +721,28 @@ impl ConfigurableGroupDescriptor {
         self
     }
 
+    pub fn with_children_ep(mut self, name: impl Into<String>) -> Self {
+        self.children_ep_name = Some(name.into());
+        self
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.id.trim().is_empty() || self.title.trim().is_empty() {
             return Err("设置分组 id/标题不能为空".to_string());
+        }
+        if self
+            .parent_id
+            .as_deref()
+            .is_some_and(|parent| parent.trim().is_empty())
+        {
+            return Err(format!("设置分组 {} 的 parent_id 不能为空", self.id));
+        }
+        if self
+            .children_ep_name
+            .as_deref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            return Err(format!("设置分组 {} 的 children_ep_name 不能为空", self.id));
         }
         Ok(())
     }
@@ -769,7 +958,13 @@ mod tests {
         assert_eq!(projects[0].value.scope, SettingScope::Project);
         assert!(projects[0].value.non_default_project);
         assert!(projects[0].value.dynamic);
-        assert_eq!(projects[0].value.kind, ConfigurablePageKind::Custom);
+        assert_eq!(
+            projects[0].value.kind,
+            ConfigurablePageKind::Custom {
+                factory_key: "project.page".to_string()
+            }
+        );
+        assert!(projects[0].value.kind.is_custom());
         assert_eq!(
             app.extensions().items(&SETTINGS_GROUP_EP)[0].value.title,
             "外观"
