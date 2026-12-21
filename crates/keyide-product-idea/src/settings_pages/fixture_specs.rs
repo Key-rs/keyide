@@ -1015,40 +1015,6 @@ pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "notifications" => Some(vec![super::spec::SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                super::spec::OptionSpec {
-                    key: "popups",
-                    label: "显示气泡通知",
-                    help: "在 IDE 右上角显示通知气泡。",
-                    kind: super::spec::OptionKind::Bool { default: true },
-                },
-                super::spec::OptionSpec {
-                    key: "timeout_seconds",
-                    label: "气泡停留时间（秒）",
-                    help: "范围 2–60。",
-                    kind: super::spec::OptionKind::Int {
-                        default: 8,
-                        min: 2,
-                        max: 60,
-                    },
-                },
-                super::spec::OptionSpec {
-                    key: "sound",
-                    label: "播放提示音",
-                    help: "重要通知到达时播放声音。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-                super::spec::OptionSpec {
-                    key: "silent_mode",
-                    label: "静默模式",
-                    help: "暂时隐藏所有非错误通知。",
-                    kind: super::spec::OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
         "path-variables" => Some(vec![super::spec::SectionSpec {
             title: "",
             description: "",

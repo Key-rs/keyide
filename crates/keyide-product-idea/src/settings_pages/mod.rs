@@ -17,6 +17,7 @@ mod http_proxy_page;
 mod keymap;
 mod language_region_page;
 mod menus_toolbars;
+mod notifications_page;
 mod operations_page;
 mod passwords_page;
 mod plugin_page;
@@ -72,6 +73,8 @@ pub struct IdeaSettingsPages {
     scopes_ui: scopes_page::ScopesUiState,
     language_region_ui: language_region_page::LanguageRegionUiState,
     menus_ui: menus_toolbars::MenusToolbarsUiState,
+    notifications_ui: notifications_page::NotificationsUiState,
+    notifications_scroll: keyide_ui::kit::ScrollHandle,
     menus_scroll: keyide_ui::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -165,6 +168,8 @@ impl IdeaSettingsPages {
             init.application.as_ref(),
             settings.as_ref(),
         );
+        let notifications_ui =
+            IdeaSettingsPages::notifications_init(init.application.as_ref(), settings.as_ref());
         let mut subscriptions = vec![
             keymap::watch_input(&keymap.input, cx),
             date_format_page::watch_input(&date_format_ui.input, cx),
@@ -193,6 +198,8 @@ impl IdeaSettingsPages {
             scopes_ui,
             language_region_ui,
             menus_ui,
+            notifications_ui,
+            notifications_scroll: keyide_ui::kit::ScrollHandle::new(),
             menus_scroll: keyide_ui::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
@@ -252,6 +259,7 @@ impl IdeaSettingsPages {
             || self.scopes_ui.is_dirty(cx)
             || self.language_region_ui.is_dirty()
             || self.menus_ui.is_dirty()
+            || self.notifications_ui.is_dirty()
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -268,6 +276,7 @@ impl IdeaSettingsPages {
             "scopes" => self.scopes_ui.is_dirty(cx),
             "system-settings.language-region" => self.language_region_ui.is_dirty(),
             "menus-toolbars" => self.menus_ui.is_dirty(),
+            "notifications" => self.notifications_ui.is_dirty(),
             other => other.strip_prefix("plugin:").map_or_else(
                 || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
                 |id| self.plugin_pages.page_dirty(id, cx),
@@ -333,6 +342,7 @@ impl IdeaSettingsPages {
         let scopes_updates = self.scopes_updates(cx);
         let language_region_updates = self.language_region_updates();
         let menus_updates = self.menus_ui.build_updates();
+        let notifications_updates = self.notifications_ui.build_updates();
 
         if !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
@@ -348,6 +358,7 @@ impl IdeaSettingsPages {
             || !scopes_updates.is_empty()
             || !language_region_updates.is_empty()
             || !menus_updates.is_empty()
+            || !notifications_updates.is_empty()
         {
             use keyide_ui::settings::schema;
             schema::register_schema(project.application())
@@ -395,9 +406,17 @@ impl IdeaSettingsPages {
                 for (key, scope, value) in &menus_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
+                for (key, scope, value) in &notifications_updates {
+                    transaction.set_raw(key, *scope, value.clone())?;
+                }
                 Ok(())
             });
             if let Err(error) = transaction {
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
+                    && key.starts_with("idea.settings.notifications.")
+                {
+                    return Err(("notifications".to_string(), error.to_string()));
+                }
                 if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
                     && let Some(page_id) = self.plugin_pages.page_for_key(key)
                 {
@@ -450,6 +469,14 @@ impl IdeaSettingsPages {
         }
         self.language_region_mark_saved();
         self.menus_ui.mark_saved();
+        self.notifications_ui.mark_saved();
+        if let Some(application) = context
+            .application
+            .clone()
+            .or_else(|| self.application.clone())
+        {
+            self.notifications_apply_runtime(&application);
+        }
         Ok(())
     }
 
@@ -513,6 +540,10 @@ impl IdeaSettingsPages {
         if page_id == "menus-toolbars" {
             self.menus_discard(window, cx);
             cx.notify();
+            return;
+        }
+        if page_id == "notifications" {
+            self.notifications_discard(cx);
             return;
         }
         if self.leaf_pages.has_page(page_id) {
@@ -602,6 +633,7 @@ impl IdeaSettingsPages {
             "system-settings.language-region" => Some(self.language_region_page(style, cx)),
             "file-colors" => Some(self.file_colors_page(style, cx)),
             "scopes" => Some(self.scopes_page(style, cx)),
+            "notifications" => Some(self.notifications_page(style, cx)),
             "keymap" => Some(self.keymap_page(style, cx)),
             "plugins" => Some(self.plugins_page(style, node, cx)),
             "advanced-settings" => Some(self.operations_page(style, node, cx)),
@@ -814,7 +846,7 @@ mod tests {
             ("look-feel", "look-feel"),
             ("keymap", "keymap"),
             ("plugins", "plugins"),
-            ("notifications", "generic.page"),
+            ("notifications", "notifications"),
             ("advanced-settings", "advanced-settings"),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少页面 {id}"));

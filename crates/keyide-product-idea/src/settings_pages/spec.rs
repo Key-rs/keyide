@@ -143,28 +143,6 @@ pub fn page_spec(id: &str, title: &str, parent: &str, root: &str) -> Vec<Section
     }
     match id {
         // ---------------------------------------------------------- 外观与行为
-        "notifications" => vec![sec(
-            "通知",
-            "控制气泡通知、声音与静默模式。",
-            vec![
-                b(
-                    "popups",
-                    "显示气泡通知",
-                    "在 IDE 右上角显示通知气泡。",
-                    true,
-                ),
-                i(
-                    "timeout_seconds",
-                    "气泡停留时间（秒）",
-                    "范围 2–60。",
-                    8,
-                    2,
-                    60,
-                ),
-                b("sound", "播放提示音", "重要通知到达时播放声音。", false),
-                b("silent_mode", "静默模式", "暂时隐藏所有非错误通知。", false),
-            ],
-        )],
         "data-editors" => vec![sec(
             "数据编辑器",
             "配置表格、CSV 与数据库结果视图。",

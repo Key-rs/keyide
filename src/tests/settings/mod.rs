@@ -101,3 +101,6 @@ mod set5_tests;
 
 #[cfg(test)]
 mod set6_tests;
+
+#[cfg(test)]
+mod notifications_tests;

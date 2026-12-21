@@ -379,20 +379,21 @@ BuiltinPageDescriptor::factory(
     .under_group("group.appearance")
     .weight(111)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "notifications",
         "通知",
         "配置通知显示方式、事件与工具窗口通知。",
         &["notifications", "通知", "气泡", "提醒", "事件"],
         APP,
         ide("intellij.platform.ide.impl"),
+        "notifications",
     )
     .source(
         "reference.settings.ide.settings.notifications",
         "configurable.notifications.name",
         "messages.IdeBundle",
     )
-    .provider("com.intellij.ide.notification.NotificationsConfigurableProvider")
+    .provider("com.intellij.notification.impl.NotificationsConfigurableProvider")
     .under_group("group.appearance")
     .weight(110)
 ,
