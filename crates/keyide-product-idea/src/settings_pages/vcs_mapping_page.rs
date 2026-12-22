@@ -928,7 +928,7 @@ pub(super) fn init_page(
     window: &mut Window,
     cx: &mut Context<IdeaSettingsPages>,
     init: PageInitContext,
-) -> Box<dyn SettingsPageModule> {
+) -> Box<dyn SettingsPageModule<IdeaSettingsPages>> {
     let _ = keys().register(init.settings.as_ref());
     let entries = load_mappings(init.settings.as_ref());
     let base_normalized = init

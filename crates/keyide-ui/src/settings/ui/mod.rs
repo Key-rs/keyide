@@ -32,10 +32,13 @@ pub mod factory;
 pub mod forms;
 pub mod icons;
 pub mod operations;
+pub mod page_module;
 pub mod render;
 pub mod schema_form;
 pub mod sidebar;
 pub mod tree;
+
+pub use page_module::{PageInitContext, SettingsPageModule};
 
 /// 设置目录提供者（产品包实现：静态分类树 + 插件页合并）。
 pub trait SettingsCatalogProvider: 'static {

@@ -389,7 +389,7 @@ pub(super) fn init_page(
     window: &mut Window,
     cx: &mut Context<IdeaSettingsPages>,
     init: PageInitContext,
-) -> Box<dyn SettingsPageModule> {
+) -> Box<dyn SettingsPageModule<IdeaSettingsPages>> {
     let spec = build_spec(init.project.clone(), init.application.clone());
     Box::new(FormPageModule::new(window, cx, init, spec))
 }

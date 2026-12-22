@@ -367,7 +367,7 @@ impl VcsIssueNavigationModule {
     }
 }
 
-impl SettingsPageModule for VcsIssueNavigationModule {
+impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
     fn page_id(&self) -> &'static str {
         PAGE_ID
     }
@@ -1180,7 +1180,7 @@ pub(super) fn init_page(
     window: &mut Window,
     cx: &mut Context<IdeaSettingsPages>,
     init: PageInitContext,
-) -> Box<dyn SettingsPageModule> {
+) -> Box<dyn SettingsPageModule<IdeaSettingsPages>> {
     let register_error = keys().register(init.settings.as_ref()).err();
     let loaded = keys().load_all(init.settings.as_ref());
     let links = parse_links(loaded.get(KEY_LINKS));

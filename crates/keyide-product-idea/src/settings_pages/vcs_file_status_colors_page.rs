@@ -710,7 +710,7 @@ pub(super) fn init_page(
     window: &mut Window,
     cx: &mut Context<IdeaSettingsPages>,
     init: PageInitContext,
-) -> Box<dyn SettingsPageModule> {
+) -> Box<dyn SettingsPageModule<IdeaSettingsPages>> {
     let _ = keys().register(init.settings.as_ref());
     let defaults = theme_defaults(cx);
     let saved = load_saved_colors(init.settings.as_ref(), &defaults);

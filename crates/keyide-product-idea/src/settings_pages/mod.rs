@@ -117,7 +117,7 @@ pub struct IdeaSettingsPages {
     backup_sync_ui: backup_sync_page::BackupSyncUiState,
     breadcrumbs_ui: breadcrumbs_page::BreadcrumbsUiState,
     editor_console_ui: editor_console_page::EditorConsoleUiState,
-    modules: Vec<Box<dyn SettingsPageModule>>,
+    modules: Vec<Box<dyn SettingsPageModule<IdeaSettingsPages>>>,
     sticky_lines_ui: sticky_lines_page::StickyLinesUiState,
     editor_folding_ui: editor_folding_page::EditorFoldingUiState,
     editor_import_ui: editor_import_page::EditorImportUiState,
@@ -276,7 +276,7 @@ impl IdeaSettingsPages {
         subscriptions.extend(actions_on_save_page::watch_inputs(&actions_on_save_ui, cx));
         subscriptions.extend(console_font_page::watch_inputs(&console_font_ui, cx));
         subscriptions.extend(external_tools_page::watch_inputs(&external_tools_ui, cx));
-        let modules: Vec<Box<dyn SettingsPageModule>> = vec![
+        let modules: Vec<Box<dyn SettingsPageModule<IdeaSettingsPages>>> = vec![
             Box::new(reader_mode_page::init_page(
                 window,
                 cx,

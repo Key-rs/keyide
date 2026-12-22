@@ -274,7 +274,7 @@ pub(super) fn init_github_page(
     window: &mut Window,
     cx: &mut Context<IdeaSettingsPages>,
     init: PageInitContext,
-) -> Box<dyn SettingsPageModule> {
+) -> Box<dyn SettingsPageModule<IdeaSettingsPages>> {
     let spec = build_github_spec();
     let _ = spec.keys.register(init.settings.as_ref());
     Box::new(FormPageModule::new(window, cx, init, spec))
@@ -284,7 +284,7 @@ pub(super) fn init_gitlab_page(
     window: &mut Window,
     cx: &mut Context<IdeaSettingsPages>,
     init: PageInitContext,
-) -> Box<dyn SettingsPageModule> {
+) -> Box<dyn SettingsPageModule<IdeaSettingsPages>> {
     let spec = build_gitlab_spec();
     let _ = spec.keys.register(init.settings.as_ref());
     Box::new(FormPageModule::new(window, cx, init, spec))

@@ -1981,7 +1981,7 @@ impl FormPageModule {
     }
 }
 
-impl SettingsPageModule for FormPageModule {
+impl SettingsPageModule<IdeaSettingsPages> for FormPageModule {
     fn page_id(&self) -> &'static str {
         self.spec.page_id
     }

@@ -1181,7 +1181,7 @@ pub(super) fn init_page(
     window: &mut Window,
     cx: &mut Context<IdeaSettingsPages>,
     init: PageInitContext,
-) -> Box<dyn SettingsPageModule> {
+) -> Box<dyn SettingsPageModule<IdeaSettingsPages>> {
     let _ = keys().register(init.settings.as_ref());
     let loaded = keys().load_all(init.settings.as_ref());
     let auto_path = detect_git_path();

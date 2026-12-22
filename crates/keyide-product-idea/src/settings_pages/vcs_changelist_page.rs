@@ -183,7 +183,7 @@ pub(super) struct VcsChangelistModule {
     register_error: Option<String>,
 }
 
-impl SettingsPageModule for VcsChangelistModule {
+impl SettingsPageModule<IdeaSettingsPages> for VcsChangelistModule {
     fn page_id(&self) -> &'static str {
         PAGE_ID
     }
@@ -609,7 +609,7 @@ pub(super) fn init_page(
     _window: &mut Window,
     _cx: &mut Context<IdeaSettingsPages>,
     init: PageInitContext,
-) -> Box<dyn SettingsPageModule> {
+) -> Box<dyn SettingsPageModule<IdeaSettingsPages>> {
     let register_error = keys().register(init.settings.as_ref()).err();
     let loaded = keys().load_all(init.settings.as_ref());
     Box::new(VcsChangelistModule {
