@@ -1,0 +1,9 @@
+[package]
+name = "keyide-plugin-git"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+keyide-platform = { path = "../../crates/keyide-platform" }
+keyide-ui = { path = "../../ui/core" }

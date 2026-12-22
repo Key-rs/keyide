@@ -1,38 +1,38 @@
 [workspace]
 members = [
-    "crates/keyide-base",
-    "crates/keyide-tasks",
-    "crates/keyide-settings",
+    "foundation/base",
+    "foundation/tasks",
+    "foundation/settings",
     "crates/keyide-platform",
-    "crates/keyide-ui",
-    "crates/keyide-ui-model",
-    "crates/keyide-product-idea",
-    "crates/keyide-product-minimal",
-    "crates/keyide-plugin-git",
-    "crates/keyide-plugin-cmake",
-    "crates/keyide-plugin-terminal",
-    "crates/keyide-plugin-vcs-github",
-    "crates/keyide-plugin-platform",
-    "crates/keyide-language-pack-core",
-    "crates/keyide-language-pack-ui",
+    "ui/core",
+    "ui/model",
+    "products/idea",
+    "products/minimal",
+    "plugins/git",
+    "plugins/cmake",
+    "plugins/terminal",
+    "plugins/vcs-github",
+    "plugins/platform",
+    "language-packs/core",
+    "language-packs/ui",
 ]
 default-members = [
     ".",
-    "crates/keyide-base",
-    "crates/keyide-tasks",
-    "crates/keyide-settings",
+    "foundation/base",
+    "foundation/tasks",
+    "foundation/settings",
     "crates/keyide-platform",
-    "crates/keyide-ui",
-    "crates/keyide-ui-model",
-    "crates/keyide-product-idea",
-    "crates/keyide-product-minimal",
-    "crates/keyide-plugin-git",
-    "crates/keyide-plugin-cmake",
-    "crates/keyide-plugin-terminal",
-    "crates/keyide-plugin-vcs-github",
-    "crates/keyide-plugin-platform",
-    "crates/keyide-language-pack-core",
-    "crates/keyide-language-pack-ui",
+    "ui/core",
+    "ui/model",
+    "products/idea",
+    "products/minimal",
+    "plugins/git",
+    "plugins/cmake",
+    "plugins/terminal",
+    "plugins/vcs-github",
+    "plugins/platform",
+    "language-packs/core",
+    "language-packs/ui",
 ]
 resolver = "3"
 
@@ -46,20 +46,20 @@ publish = false
 # 产品依赖的平台内核库（P1 起）：Application/Project/服务/扩展点/插件/设置/后台任务。
 keyide-platform = { path = "crates/keyide-platform" }
 # UI 平台适配层（INF-P1.5c 起）：通用 Dialog/Notification GPUI 运行时，保持与 IDEA 壳分离。
-keyide-ui = { path = "crates/keyide-ui" }
+keyide-ui = { path = "ui/core" }
 # 产品包（UIF-7）：IDEA / minimal 品牌、资产与产品数据；只依赖 keyide-ui/keyide-platform。
-keyide-product-idea = { path = "crates/keyide-product-idea" }
-keyide-product-minimal = { path = "crates/keyide-product-minimal" }
+keyide-product-idea = { path = "products/idea" }
+keyide-product-minimal = { path = "products/minimal" }
 # 产品插件（UIF-7）：Git/CMake/Terminal/GitHub 以插件形式接入；只依赖 keyide-ui/keyide-platform。
-keyide-plugin-git = { path = "crates/keyide-plugin-git" }
-keyide-plugin-cmake = { path = "crates/keyide-plugin-cmake" }
-keyide-plugin-terminal = { path = "crates/keyide-plugin-terminal" }
-keyide-plugin-vcs-github = { path = "crates/keyide-plugin-vcs-github" }
-keyide-plugin-platform = { path = "crates/keyide-plugin-platform" }
+keyide-plugin-git = { path = "plugins/git" }
+keyide-plugin-cmake = { path = "plugins/cmake" }
+keyide-plugin-terminal = { path = "plugins/terminal" }
+keyide-plugin-vcs-github = { path = "plugins/vcs-github" }
+keyide-plugin-platform = { path = "plugins/platform" }
 # 独立核心语言包（F-9）：Tree-sitter 语法/PSI provider、Markdown 注入与语言数据。
-keyide-language-pack-core = { path = "crates/keyide-language-pack-core" }
+keyide-language-pack-core = { path = "language-packs/core" }
 # 核心语言包的 UI editor provider 适配层（仅依赖平台层 + UI 门面）。
-keyide-language-pack-ui = { path = "crates/keyide-language-pack-ui" }
+keyide-language-pack-ui = { path = "language-packs/ui" }
 # 路径指向本机 gpui-kit 克隆：读的源码和编出来的二进制是同一份。改回发布版时写成 gpui-kit = "0.13"。
 gpui-kit = { path = "../../gpui-kit/crates/kit" }
 # 布局存取的 JSON 编解码；gpui-kit 没有再导出 serde_json，故自行声明。

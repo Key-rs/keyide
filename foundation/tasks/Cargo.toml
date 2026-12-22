@@ -1,0 +1,12 @@
+[package]
+name = "keyide-tasks"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+keyide-base = { path = "../base" }
+futures = "0.3"
+
+[dev-dependencies]
+gpui-kit = { path = "../../../../gpui-kit/crates/kit", features = ["test-support"] }

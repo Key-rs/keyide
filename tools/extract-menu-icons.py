@@ -1,11 +1,11 @@
 """从本机 IntelliJ IDEA Community (OSS) 安装包逐字节抽取菜单项与弹出菜单需要的 expui 图标
-（暗/亮两套），写入 `crates/keyide-product-idea/assets/icons/`。
+（暗/亮两套），写入 `products/idea/assets/icons/`。
 
 只抽 Apache-2.0 IDEA Community 资产；出处逐条登记在 TABLE，并同步到 THIRD_PARTY_NOTICES.md。
 除 `lib/intellij.platform.icons.jar` 外，Git / GitHub / GitLab / 工作树 / 暂存等图标来自
 OSS 安装包内对应的 `intellij.vcs.*.jar`（均为 IDEA Community Apache-2.0 资产）。
 用法：python tools/extract-menu-icons.py；随后运行 `tools/rebuild-icon-table.py` 重建
-`crates/keyide-product-idea/src/icon_table.rs`。
+`products/idea/src/icon_table.rs`。
 """
 import os
 import sys

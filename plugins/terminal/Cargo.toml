@@ -1,0 +1,8 @@
+[package]
+name = "keyide-plugin-terminal"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+keyide-platform = { path = "../../crates/keyide-platform" }

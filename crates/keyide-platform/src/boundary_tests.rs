@@ -388,8 +388,8 @@ fn cargo_dependencies_keep_platform_neutral() {
         "平台不得依赖 UI 适配层或根产品"
     );
 
-    let ui_manifest = fs::read_to_string(root.join("crates/keyide-ui/Cargo.toml"))
-        .expect("读取 keyide-ui Cargo.toml");
+    let ui_manifest =
+        fs::read_to_string(root.join("ui/core/Cargo.toml")).expect("读取 keyide-ui Cargo.toml");
     let ui_deps = cargo_dependency_names(&ui_manifest, "dependencies");
     assert!(
         ui_deps.iter().any(|dep| dep == "keyide-platform"),
@@ -616,10 +616,10 @@ fn product_static_plugins_respect_contract_boundaries_and_ui_isolated_from_concr
     // 语法/PSI provider 位于独立核心语言包 crate（下方边界用例继续校验）。
     assert!(
         product_root()
-            .join("crates/keyide-product-idea/src/language_pack.rs")
+            .join("products/idea/src/language_pack.rs")
             .exists()
             && product_root()
-                .join("crates/keyide-language-pack-core/src/lib.rs")
+                .join("language-packs/core/src/lib.rs")
                 .exists(),
         "缺少语言包静态插件单元（keyide-product-idea::language_pack + keyide-language-pack-core）: {seen_units:?}"
     );
@@ -636,7 +636,7 @@ fn product_static_plugins_respect_contract_boundaries_and_ui_isolated_from_concr
 #[test]
 fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets() {
     let root = product_root();
-    let manifest = fs::read_to_string(root.join("crates/keyide-language-pack-core/Cargo.toml"))
+    let manifest = fs::read_to_string(root.join("language-packs/core/Cargo.toml"))
         .expect("读取 keyide-language-pack-core Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
     let allowed = [
@@ -669,10 +669,7 @@ fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets(
     }
 
     let mut files = Vec::new();
-    collect_product_source_files(
-        &root.join("crates/keyide-language-pack-core/src"),
-        &mut files,
-    );
+    collect_product_source_files(&root.join("language-packs/core/src"), &mut files);
     let mut failures = Vec::new();
     let include_str_hits = std::cell::Cell::new(0usize);
     for file in files {
@@ -728,7 +725,7 @@ fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets(
     }
     for query in ["rust.locals.scm", "c.locals.scm", "cpp.locals.scm"] {
         assert!(
-            root.join("crates/keyide-language-pack-core/src/psi/queries")
+            root.join("language-packs/core/src/psi/queries")
                 .join(query)
                 .exists(),
             "语言包查询资产应位于 keyide-language-pack-core: {query}"
@@ -754,7 +751,7 @@ fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets(
 #[test]
 fn language_pack_ui_crate_keeps_ui_adapter_boundary() {
     let root = product_root();
-    let manifest = fs::read_to_string(root.join("crates/keyide-language-pack-ui/Cargo.toml"))
+    let manifest = fs::read_to_string(root.join("language-packs/ui/Cargo.toml"))
         .expect("读取 keyide-language-pack-ui Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
     let allowed = ["keyide-platform", "keyide-ui", "lsp-types", "anyhow"];
@@ -788,7 +785,7 @@ fn language_pack_ui_crate_keeps_ui_adapter_boundary() {
     }
 
     let mut files = Vec::new();
-    collect_product_source_files(&root.join("crates/keyide-language-pack-ui/src"), &mut files);
+    collect_product_source_files(&root.join("language-packs/ui/src"), &mut files);
     assert!(!files.is_empty(), "应扫描到语言包 UI 适配层源码");
     let mut failures = Vec::new();
     for file in files {
@@ -819,7 +816,7 @@ fn language_pack_ui_crate_keeps_ui_adapter_boundary() {
 #[test]
 fn keyide_base_crate_stays_neutral_primitives() {
     let root = product_root();
-    let manifest = fs::read_to_string(root.join("crates/keyide-base/Cargo.toml"))
+    let manifest = fs::read_to_string(root.join("foundation/base/Cargo.toml"))
         .expect("读取 keyide-base Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
     let allowed = ["serde", "serde_json", "regex"];
@@ -838,7 +835,7 @@ fn keyide_base_crate_stays_neutral_primitives() {
         );
     }
     let mut files = Vec::new();
-    collect_product_source_files(&root.join("crates/keyide-base/src"), &mut files);
+    collect_product_source_files(&root.join("foundation/base/src"), &mut files);
     assert!(!files.is_empty(), "应扫描到 keyide-base 源码");
     let mut failures = Vec::new();
     for file in files {
@@ -875,7 +872,7 @@ fn keyide_base_crate_stays_neutral_primitives() {
 #[test]
 fn keyide_tasks_crate_depends_only_on_base_and_futures() {
     let root = product_root();
-    let manifest = fs::read_to_string(root.join("crates/keyide-tasks/Cargo.toml"))
+    let manifest = fs::read_to_string(root.join("foundation/tasks/Cargo.toml"))
         .expect("读取 keyide-tasks Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
     let allowed = ["keyide-base", "futures"];
@@ -902,7 +899,7 @@ fn keyide_tasks_crate_depends_only_on_base_and_futures() {
         );
     }
     let mut files = Vec::new();
-    collect_product_source_files(&root.join("crates/keyide-tasks/src"), &mut files);
+    collect_product_source_files(&root.join("foundation/tasks/src"), &mut files);
     assert!(!files.is_empty(), "应扫描到 keyide-tasks 源码");
     let mut failures = Vec::new();
     for file in files {
@@ -943,7 +940,7 @@ fn keyide_tasks_crate_depends_only_on_base_and_futures() {
 #[test]
 fn keyide_settings_crate_stays_settings_core_only() {
     let root = product_root();
-    let manifest = fs::read_to_string(root.join("crates/keyide-settings/Cargo.toml"))
+    let manifest = fs::read_to_string(root.join("foundation/settings/Cargo.toml"))
         .expect("读取 keyide-settings Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
     let allowed = ["keyide-base", "serde", "serde_json"];
@@ -962,7 +959,7 @@ fn keyide_settings_crate_stays_settings_core_only() {
         );
     }
     let mut files = Vec::new();
-    collect_product_source_files(&root.join("crates/keyide-settings/src"), &mut files);
+    collect_product_source_files(&root.join("foundation/settings/src"), &mut files);
     assert!(!files.is_empty(), "应扫描到 keyide-settings 源码");
     let mut failures = Vec::new();
     for file in files {
@@ -1039,11 +1036,26 @@ fn workspace_crate_dependency_layers_stay_one_way() {
         ),
     ];
     for (crate_name, allowed_deps) in allowed {
-        let manifest_path = if *crate_name == "keyide" {
-            root.join("Cargo.toml")
-        } else {
-            root.join("crates").join(crate_name).join("Cargo.toml")
+        let crate_dir = match *crate_name {
+            "keyide" => root.clone(),
+            "keyide-base" => root.join("foundation/base"),
+            "keyide-tasks" => root.join("foundation/tasks"),
+            "keyide-settings" => root.join("foundation/settings"),
+            "keyide-platform" => root.join("crates/keyide-platform"),
+            "keyide-ui-model" => root.join("ui/model"),
+            "keyide-ui" => root.join("ui/core"),
+            "keyide-language-pack-core" => root.join("language-packs/core"),
+            "keyide-language-pack-ui" => root.join("language-packs/ui"),
+            "keyide-product-idea" => root.join("products/idea"),
+            "keyide-product-minimal" => root.join("products/minimal"),
+            "keyide-plugin-git" => root.join("plugins/git"),
+            "keyide-plugin-cmake" => root.join("plugins/cmake"),
+            "keyide-plugin-vcs-github" => root.join("plugins/vcs-github"),
+            "keyide-plugin-terminal" => root.join("plugins/terminal"),
+            "keyide-plugin-platform" => root.join("plugins/platform"),
+            other => panic!("未登记 crate 目录映射: {other}"),
         };
+        let manifest_path = crate_dir.join("Cargo.toml");
         let manifest = fs::read_to_string(&manifest_path)
             .unwrap_or_else(|error| panic!("读取 {} 失败: {error}", manifest_path.display()));
         let deps = cargo_dependency_names(&manifest, "dependencies");

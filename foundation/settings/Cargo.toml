@@ -1,0 +1,10 @@
+[package]
+name = "keyide-settings"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+keyide-base = { path = "../base" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

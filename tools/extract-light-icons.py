@@ -1,8 +1,8 @@
 """从 IntelliJ Community 源码 `platform/icons/src` 提取与 keyide 现有 `*_dark.svg` 对应的浅色图标。
 
 输出：
-- `crates/keyide-product-idea/assets/icons/light/<逻辑名>.svg`（逻辑名去 `_dark.svg` 后缀）；
-- `crates/keyide-product-idea/src/icon_table.rs`（逻辑名 → 深/浅两份 include_bytes!，指向产品包图标资产）。
+- `products/idea/assets/icons/light/<逻辑名>.svg`（逻辑名去 `_dark.svg` 后缀）；
+- `products/idea/src/icon_table.rs`（逻辑名 → 深/浅两份 include_bytes!，指向产品包图标资产）。
 找不到浅色对应件的图标保留浅色槽为 None，运行时回退深色。
 """
 
