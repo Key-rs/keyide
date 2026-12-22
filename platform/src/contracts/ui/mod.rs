@@ -19,7 +19,7 @@
 //! - `status_bar` / `notification` / `welcome`：既有 EP/描述符扩展；
 //! - `theme`：`ThemeTokenMetadata` / `IconDescriptor` / `IconSource` / `ThemePackage` 元数据。
 //!
-//! 可执行边界门禁：`crates/keyide-platform/src/boundary_tests.rs` 与
+//! 可执行边界门禁：`platform/src/boundary_tests.rs` 与
 //! `ui/core/src/boundary_tests.rs`。
 
 pub mod action;

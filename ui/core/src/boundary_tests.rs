@@ -290,7 +290,17 @@ fn cargo_dependency_names(manifest: &str, section: &str) -> Vec<String> {
 }
 
 fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    let mut dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    loop {
+        if let Ok(manifest) = fs::read_to_string(dir.join("Cargo.toml"))
+            && manifest.contains("[workspace]")
+        {
+            return dir.to_path_buf();
+        }
+        dir = dir
+            .parent()
+            .expect("从 keyide-ui 源码目录向上应能找到包含 [workspace] 的根 Cargo.toml");
+    }
 }
 
 #[test]
@@ -828,7 +838,7 @@ fn consumers_use_keyide_ui_api_facade() {
         "plugins/terminal/src",
         "plugins/vcs-github/src",
         "plugins/platform/src",
-        "src",
+        "app/src",
     ] {
         let path = root.join(dir);
         collect_source_files(&path, &mut files);
