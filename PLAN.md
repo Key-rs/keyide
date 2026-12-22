@@ -238,7 +238,9 @@
    - R4-05：通知气泡/通知中心/Alert/确认/右键/tooltip/命令面板实拍；
    - R4-06：Islands Light 亮色主题全区域实拍；
    - R5-01：最终截图审计索引、零可见占位扫描、全量门禁、checklist/PLAN/NOTICE 收尾。
-3. 可选后续（按需）：语言层 PSI-5（编辑/重构/检查扩展点与规则）、其他 UI checklist 余项（若重新发现缺口）——不阻塞设置页/对齐主线。
+3. 编辑器本体运行时收尾（2026-12-22 已完成，见测量表 §59）：
+   - IDEA 风格查找/替换浮条（自定义 UI 驱动真实 gpui-kit search session，Ctrl+F/Ctrl+H、Cc/W、计数、上下步进、替换当前/全部、Esc、切换标签重绑、滚动条命中刻度）；gutter 令牌按同文件实时参考对齐（width 70 / gap 28）；LSP `$/progress` end 与 `workspace/diagnostic/refresh` 全会话/平台接线，索引完成后无需编辑自动刷新 inlay hints/语义 token/诊断；根 +2 测试、platform +1 测试。
+4. 可选后续（按需）：语言层 PSI-5（编辑/重构/检查扩展点与规则）、其他 UI checklist 余项（若重新发现缺口）——不阻塞设置页/对齐主线。
 
 ## 7. 门禁、测试与提交规则
 
@@ -248,12 +250,12 @@
   - `cargo check --workspace --all-targets`
   - `cargo test --workspace -j 2`
   - 可见占位扫描（`tools/ui_regression.py`/占位扫描口径）用户可见命中 = 0；像素差异由 `tools/ui_regression.py` + `settings_page_diff.py` 等工具记录。
-- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 **1251 passed / 5 ignored / 0 failed**（`vcs.github`/`vcs.gitlab` 后；根 460、language-pack 21、platform 442+5 ignored、真实进程 3、cmake 7、product-idea 93、product-minimal 5、ui 220）；后续每页逐步增加。
+- 测试数量：除明确删除的过时测试外不得减少；新增/修改测试须真实覆盖行为而非自证常量。当前基线 **1254 passed / 5 ignored / 0 failed**（编辑器本体运行时收尾后；根 462、language-pack 21、platform 443+5 ignored、真实进程 3、cmake 7、product-idea 93、product-minimal 5、ui 220）；后续每页逐步增加。
 - 提交：每个切片代码/测试与文档分开提交；提交信息中文/英文均可但需说明切片 ID、范围与验证结果；提交前更新本文件检查点与进度、测量表（涉及像素时）、`THIRD_PARTY_NOTICES.md`（如新增参考素材）。
 - 文档：只维护本 `PLAN.md` + 测量证据表 `docs/2026-12-21-ui-pixel-parity-measurements.md`（+ 必要的独立 ledger 如后续由 SET-2 生成，须在本文件登记）；不再创建旧式多版本计划。
 
 ## 8. 当前检查点 / 下一入口
 
-- 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）；SET-6 动态生命周期与 Extension Host 树刷新（`96c44f4`）；SET-7 #1 `notifications` 通知页（`c919783`）；SET-7 #2 `data-editors` 数据编辑器和查看器页（`d224f00`）；SET-7 #3 `quick-lists` 快速列表页（`93577e4`）；SET-7 #4 `required-plugins` 必需插件页（`20b68ba`）；SET-7 #5 `trusted-locations` 受信任的位置页（`599ff5d`）；SET-7 #6 `path-variables` / #7 `presentation-assistant` / #8 `keymap`（`eede672`）；SET-7 #9–#18 十个 IDE 页 + 新页面公共框架 + #19 示范页 `editor.reader-mode`（`5f6f4d8`）。
-- 下一入口：VCS 目标页面全部完成（含 `vcs.ignored-files` 按 Registry 默认隐藏）；继续 IDE 自有非 VCS 页与并行非设置 UI 收尾项；非 VCS 插件注入页按用户口径延后。
+- 已完成：SET-0 清理与基线；SET-1（`16fb7f1`）；SET-2（`68d0384`）；SET-3（`94b4845`）；SET-4（`3a419dd`）；SET-5 扩展子页/复合页接入（`e505a34`）；SET-6 动态生命周期与 Extension Host 树刷新（`96c44f4`）；SET-7 #1 `notifications` 通知页（`c919783`）；SET-7 #2 `data-editors` 数据编辑器和查看器页（`d224f00`）；SET-7 #3 `quick-lists` 快速列表页（`93577e4`）；SET-7 #4 `required-plugins` 必需插件页（`20b68ba`）；SET-7 #5 `trusted-locations` 受信任的位置页（`599ff5d`）；SET-7 #6 `path-variables` / #7 `presentation-assistant` / #8 `keymap`（`eede672`）；SET-7 #9–#18 十个 IDE 页 + 新页面公共框架 + #19 示范页 `editor.reader-mode`（`5f6f4d8`）；VCS 目标页与编辑器本体运行时收尾（测量表 §46–§59：查找/替换浮条、gutter 对齐、LSP 索引完成刷新）。
+- 下一入口：VCS 目标页面全部完成（含 `vcs.ignored-files` 按 Registry 默认隐藏）；继续 IDE 自有非 VCS 页（下一步 `plugins`）与并行非设置 UI 收尾项；非 VCS 插件注入页按用户口径延后。
 - 当前工作区：见 `git status`；旧计划已删除，只保留测量表证据；禁止恢复旧计划或旧 124/213 目录测试。
