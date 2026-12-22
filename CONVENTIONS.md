@@ -69,6 +69,7 @@
 - 产品包/插件需要新的 UI 控件或宿主能力时，先在 `keyide-ui` 暴露通用契约/工厂，再由产品注入，不允许绕过通用层直连底层引擎。
 - 不得修改 `gpui-base`/`gpui-kit`；新依赖须先证明现有依赖做不到。
 - **插件目录唯一投影（Phase 4b）**：内置与运行时插件描述符统一经 `ExtensionHostService::unified_catalog` 合并；插件管理页、必需插件页、混合依赖解析必须共用该目录；插件启用状态统一走 `Application::set_plugin_enabled`（运行时同步生命周期，内置持久化下次装载生效）。
+- **核心插件（Phase 4b）**：核心编辑区经 `keyide_ui::api::panels::editor::CorePlugin` 以标准 `Plugin` trait 装载（descriptor id `core`），与核心语言包共享同一核心描述符；bootstrap 先装载 CorePlugin、再装载产品插件表，禁止再绕过 Plugin 通道手工写核心扩展点注册。
 - **服务唯一真源（架构解耦 Phase 0/1）**：领域服务只在 `ServiceContainer` 中持有；`Application`/`Project` 只保留内核字段与薄兼容 getter，服务构造与释放由所属模块 `install_application_services` / `install_project_services` 提供；禁止在核心结构体里重新加领域服务字段（平台/UI 架构 guard 测试会判红）。
 - **窗口服务注册表（架构解耦 Phase 2）**：窗口运行时新增/替换服务统一走 `WindowServices`（内部复用平台 `ServiceContainer`）；需要工程切换重绑的实体实现 `WindowService` 并注册，面板服务随注册自动安装；禁止再往 `WorkspaceSession` 加实体字段或在 `bind_project`/`install_services` 里逐字段手写分支。
 - **UI 门面（架构解耦 Phase 3）**：产品包、语言包、插件与根包统一通过 `keyide_ui::api::*` 使用 UI 层（`keyide_ui::api::kit` 为 gpui-kit 出口）；`keyide-ui` 内部顶层模块与 `kit` 别名保持 `pub(crate)`，只公开 `api`；禁止直接引用 `keyide_ui::<内部模块>`，消费方门面与公开面 guard 测试会判红；`gpui_ext` 不对外暴露。
