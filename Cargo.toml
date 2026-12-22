@@ -2,6 +2,7 @@
 members = [
     "crates/keyide-base",
     "crates/keyide-tasks",
+    "crates/keyide-settings",
     "crates/keyide-platform",
     "crates/keyide-ui",
     "crates/keyide-ui-model",
@@ -19,6 +20,7 @@ default-members = [
     ".",
     "crates/keyide-base",
     "crates/keyide-tasks",
+    "crates/keyide-settings",
     "crates/keyide-platform",
     "crates/keyide-ui",
     "crates/keyide-ui-model",

@@ -1,4 +1,5 @@
-//! 设置存储：每个 key 对应 `<root>/<key>.json`，写入走同目录临时文件加原子替换。
+//! 设置核心层（Phase 5d 物理拆分）：typed schema、作用域合并、版本迁移、校验、
+//! 变更事件、事务与导入导出；只依赖 keyide-base 与 serde/serde_json。
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -6,7 +7,6 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-pub mod contribution;
 pub mod service;
 
 pub use service::{

@@ -9,6 +9,7 @@
 pub use keyide_base::{
     bus, credentials, disposer, json_transport, paths, regex_support, runtime, services, version,
 };
+pub use keyide_settings as settings;
 pub use keyide_tasks::tasks;
 
 pub mod appearance;
@@ -43,7 +44,7 @@ pub mod readiness;
 pub mod remote;
 pub mod scan_policy;
 pub mod search;
-pub mod settings;
+mod settings_contribution;
 pub mod settings_pages;
 pub mod status_bar;
 pub mod telemetry;

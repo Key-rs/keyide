@@ -4032,6 +4032,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "keyide-base",
+ "keyide-settings",
  "keyide-tasks",
  "lsp-types",
  "serde",
@@ -4091,6 +4092,15 @@ version = "0.1.0"
 dependencies = [
  "keyide-platform",
  "keyide-ui",
+]
+
+[[package]]
+name = "keyide-settings"
+version = "0.1.0"
+dependencies = [
+ "keyide-base",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

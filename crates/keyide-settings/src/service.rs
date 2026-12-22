@@ -10,8 +10,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::bus::{MessageBus, Subscription, Topic};
-use crate::settings::{SettingScope, SettingsError, SettingsStore, validate_key};
+use crate::{SettingScope, SettingsError, SettingsStore, validate_key};
+use keyide_base::bus::{MessageBus, Subscription, Topic};
 
 pub const SETTINGS_CHANGED: Topic<SettingsChanged> = Topic::new("keyide.settings.changed");
 
