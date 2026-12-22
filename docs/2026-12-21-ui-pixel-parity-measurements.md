@@ -1,5 +1,7 @@
 # IDEA 像素级 UI 返工测量表（2026-12-21）
 
+> 路径迁移注记（2026-12-22）：原 `products/idea/src/settings_pages/*` 公共页已迁往 `ui/core/src/settings/pages/*`，VCS/Git/GitHub 页迁往 `plugins/{vcs,git,vcs-github}/src/settings/*`；`settings_builtin/` 迁往 `ui/core/src/settings/builtin/`，`settings_catalog/` 迁往 `ui/core/src/settings/catalog.rs`。以下历史测量条目中的旧测试名保留为当时记录。
+
 > 当前规划入口见 `PLAN.md`（2026-12-21 新版总计划）；本文件保留为已完成设置外壳与 17 个设置页（含 SET-7 `notifications`、`data-editors`、`quick-lists`、`required-plugins`、`trusted-locations`）的数值证据附录（原返工账已删除，历史见 git）。全部数值来自真实截图像素与 IDEA Community 源码/主题 JSON；截图仅作本机证据保存在 `.scratch/`，不入库。
 
 ## 1. 采集环境与参考源
@@ -259,7 +261,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 删除：`group.mcp`（Air 13 页 + MCP 服务器工具 + 技能）、`vcs.perforce`、`build.toolchains/build.cmake/build.meson/build.compiledb/build.makefile/build.custom-targets/build.python-interpreter/build.docker/build.python-console/build.cloud/build.dynamic-analysis/build.embedded/build.tools/build.env-dashboard/build.debugger.python/build.deploy`、`language.cpp/language.qml/language.rust/language.devicetree/language.javascript/language.js-runtime/language.nodejs/language.platformio/language.sql-dialects/language.sql-scopes/language.typescript/language.xslt/language.xslt-assoc/language.stylesheets/language.python`、`tools.ai-assistant/group.tools.database`；共 87 叶页 + 20 分组。
 - 保留产品已接通页（run/debug/test/language.servers/advanced-settings）与实机可见页（Features Trainer、Terminal、Markdown、Mermaid 等）。
 - keyide 实拍：`.scratch/ui-parity-rework/R3-02-settings-tree-after.png`（884×692）：根列表止于 `Backup and Sync`、`高级设置`；构建组展开为 运行配置/调试适配器/测试命令/调试器▸/覆盖率/运行目标。
-- 测试：`products/idea/src/settings_catalog/mod.rs::community_tree_prunes_unbundled_pages_and_keeps_observed_order`（根顺序/外观子页顺序/VCS 11 子页/禁留 id/默认 XML 架构/106-93-13 计数）；`app/src/tests/settings/tests.rs` 改钉 85 通用页/256 选项/11 VCS 子页；`app/src/tests/settings/mod.rs` 改钉投影 93 页；全量门禁绿 **1031 passed / 5 ignored**（product-idea 66）。
+- 测试：`ui/core/src/settings/catalog.rsmod.rs::community_tree_prunes_unbundled_pages_and_keeps_observed_order`（根顺序/外观子页顺序/VCS 11 子页/禁留 id/默认 XML 架构/106-93-13 计数）；`app/src/tests/settings/tests.rs` 改钉 85 通用页/256 选项/11 VCS 子页；`app/src/tests/settings/mod.rs` 改钉投影 93 页；全量门禁绿 **1031 passed / 5 ignored**（product-idea 66）。
 - 余项（后续）：Community 实机剩余分组/页面已由 `e4fd18e` 补齐（Java/Kotlin/Groovy/Maven/Gradle/HTML/XML/JSON/YAML/TOML/Editor General 子页/System Settings 子页等），行右范围图标与滚动条已完成（见 §13）；其中 Java 生态页按新指令标“不做（非目标：Java 生态）”，其余页面内容逐页对齐转入 `docs/2026-12-21-settings-pages-parity-ledger.md`。
 
 ## 13. R3-02 余项收尾：侧栏滚动条 + 行右工程范围图标（2026-12-21，提交 `c1db3d0`）
@@ -887,7 +889,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 ## 45. 新页面公共框架 + 示范页 #33：`editor.reader-mode`（提交 `5f6f4d8`）
 
 ### 45.1 框架组成（加法式，不改已完成 20 页）
-- **组件/令牌层** `products/idea/src/settings_pages/widgets.rs`（759 行）：统一 `hsla` 颜色助手与 Islands Dark 像素度量（13px/16 文本、12px/15 次要、28px 控件、24px 行/工具栏、16px 复选/单选、分隔线 `#33353B`、工具栏前景 `#C3C5CB`/`#5A5A5A`）；`label_box`/`secondary_label`/`group_title`/`separator_line`/`checkbox_row`/`radio_row`/`combo_at`/`input_box`/`outline_button_at`/`icon_button`（11 枚自绘 SVG 常量）/`popup_backdrop`/`popup_menu`（含选中/hover/遮罩）/`empty_state_at`（上 1/3 槽位规则）/`toolbar`/`list_row`/`table_box`/`table_header`/`master_details`/`dialog_shell`；带测试 id 与 aria label，全部经 `keyide_ui::kit` 与 `controls` 实现。
+- **组件/令牌层** `ui/core/src/settings/pages/widgets.rs`（759 行）：统一 `hsla` 颜色助手与 Islands Dark 像素度量（13px/16 文本、12px/15 次要、28px 控件、24px 行/工具栏、16px 复选/单选、分隔线 `#33353B`、工具栏前景 `#C3C5CB`/`#5A5A5A`）；`label_box`/`secondary_label`/`group_title`/`separator_line`/`checkbox_row`/`radio_row`/`combo_at`/`input_box`/`outline_button_at`/`icon_button`（11 枚自绘 SVG 常量）/`popup_backdrop`/`popup_menu`（含选中/hover/遮罩）/`empty_state_at`（上 1/3 槽位规则）/`toolbar`/`list_row`/`table_box`/`table_header`/`master_details`/`dialog_shell`；带测试 id 与 aria label，全部经 `keyide_ui::kit` 与 `controls` 实现。
 - **声明式 raw 键层** `raw_keys.rs`（279 行）：`RawKeySpec`/`RawKeySet` 以字段前缀声明 key/scope/default/validator，统一 `register_raw`（幂等忽略重复注册）、`load_all`（非法存储回退默认）、`validate_all`、`build_updates`（只输出相对 baseline 变化的键）；错误 key 前缀由注册表映射回页面 id。
 - **声明式表单/草稿绑定器** `form.rs`（1351 行）：`FormPageSpec`/`FormRow` 支持复选框、单选、label+combo/input、int input+单位、条件 `enabled_if`（可组合 `Cond`）、可见性 `visible_if`、说明文本、右侧 comment、自定义内容槽（`FormRow::custom` 拿到只读 `FormView`）；`FormState` 自动维护 draft/baseline/input 文本/下拉菜单，实现 `is_dirty`（含非法输入）、`validate`（数字/范围/schema）、`build_updates`、`mark_saved`、`reset`；`FormPageModule` 实现 `SettingsPageModule` 并自动创建输入 `InputState` 与变更订阅。
 - **统一页面注册表** `registry.rs`（57 行）+ `settings_pages/mod.rs`：`SettingsPageModule`（id/factory_key/key_prefix/content_width/inputs/is_dirty/validate/build_updates/mark_saved/discard/render/on_settings_changed/debug_value）；`IdeaSettingsPages` 持有 `Vec<Box<dyn SettingsPageModule>>` 并遍历分发 inputs/is_dirty/page_dirty/validate/Apply 事务/错误前缀映射/mark_saved/discard/render_factory/consume_events 与 `page_content_width`；旧页保留原分支，新页只需初始化列表注册一次 + descriptor 改 factory key。
@@ -927,7 +929,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 
 ### 47.1 参考与实现
 - 参考：`.scratch/idea-ref/settings/vcs.changelist.png`（2026-12-21 补采真实 `Version Control › Changelists`，884×692）；机制/文案/行为参考 IDEA Community (Apache-2.0) `ChangelistConflictConfigurable.kt`、`VcsApplicationSettings.java`、`VcsConfiguration.java`、`ChangelistConflictTracker.java`（见 `.scratch/specs/vcs-changelist.md`）。
-- 实现：`products/idea/src/settings_pages/vcs_changelist_page.rs`（`SettingsPageModule` 注册表 + 公共 `widgets`/`raw_keys`），根 `settings-vcs-changelist-page` 596×540；真实控件：顶部两项复选框、停用更改列表组（标题/分隔线、2 复选框、枚举下拉）、冲突组（标题/分隔线、复选框、忽略冲突列表、空态「没有忽略的文件」上 1/3、Clear 按钮）。
+- 实现：`plugins/vcs/src/settings/vcs_changelist_page.rs`（`SettingsPageModule` 注册表 + 公共 `widgets`/`raw_keys`），根 `settings-vcs-changelist-page` 596×540；真实控件：顶部两项复选框、停用更改列表组（标题/分隔线、2 复选框、枚举下拉）、冲突组（标题/分隔线、复选框、忽略冲突列表、空态「没有忽略的文件」上 1/3、Clear 按钮）。
 - 启用态按真实数据源计算：`project_has_active_vcs` 通过 `keyide_platform::vcs::providers()` + `can_handle(project.root())`；活动 Git 工程且已保存 `enable_partial_changelists=true` 时 `can_track=false`（复现参考图 Conflicts 组禁用），Apply 后用新基线重算；草稿改动不提前改变启用态。
 
 ### 47.2 持久化/行为/测试
@@ -939,7 +941,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 
 ### 48.1 参考与实现
 - 参考：`.scratch/idea-ref/settings/vcs.issue-navigation.png`（884×692，真实页，589 宽归一化到 keyide 596 宽页面原点 (272,85)）；机制/文案/行为参考 IDEA Community (Apache-2.0) `IssueNavigationConfigurable.kt`、`IssueNavigationConfiguration.java`、`IssueLinkConfigurationDialog.kt`（见 `.scratch/specs/vcs-issue-navigation.md`）。
-- 实现：`products/idea/src/settings_pages/vcs_issue_navigation_page.rs`（`SettingsPageModule` + `widgets`/`raw_keys`），根 `settings-vcs-issue-navigation-page` 596×540；说明行、596×494 盒、工具栏 Add(弹出菜单)/Edit/Remove、表头两列与 298px 分隔线、空态「未配置模式」、数据行 24px、新增/编辑链接弹层（默认正则/替换/示例、实时真实 regex 校验与 `$0/$n` 替换、错误行、禁用确定）、YouTrack/JIRA URL 弹层、删除确认弹层、遮罩关闭。
+- 实现：`plugins/vcs/src/settings/vcs_issue_navigation_page.rs`（`SettingsPageModule` + `widgets`/`raw_keys`），根 `settings-vcs-issue-navigation-page` 596×540；说明行、596×494 盒、工具栏 Add(弹出菜单)/Edit/Remove、表头两列与 298px 分隔线、空态「未配置模式」、数据行 24px、新增/编辑链接弹层（默认正则/替换/示例、实时真实 regex 校验与 `$0/$n` 替换、错误行、禁用确定）、YouTrack/JIRA URL 弹层、删除确认弹层、遮罩关闭。
 - 正则能力：经平台中性封装 `keyide_platform::regex_support`（`Regex`/`Captures`，`regex` 依赖下沉平台，产品包仍只依赖 platform+ui，边界测试通过）；Java 正则与 Rust regex 语法差异、空问题 ID quirk（保持 OK 可用且不改示例）在文件头登记。
 
 ### 48.2 持久化/行为/测试
@@ -957,7 +959,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 
 ### 50.1 参考与实现
 - 参考：`.scratch/idea-ref/settings/vcs.confirmation.png`（884×692，真实 `Version Control › Confirmation`，内容宽 582、首屏纵向滚动）；机制/文案/行为参考 IDEA Community (Apache-2.0) `VcsGeneralSettingsConfigurable.kt`、`VcsGeneralEditorOptionsExtension.kt`、`OptionsAndConfirmations.java`、`VcsConfiguration.java`、`VcsContentAnnotationSettings.java`、`ReadonlyStatusHandlerImpl.java`、`VcsApplicationSettings.java` 及本机安装包 `GitVcsApplicationSettings`/`GitLogCommitEditingConfigurable`（见 `.scratch/specs/vcs-confirmation.md`）。
-- 实现：`products/idea/src/settings_pages/vcs_confirmation_page.rs`（`SettingsPageModule` + `widgets`/`raw_keys`），根 `settings-vcs-confirmation-page` 582×720；真实控件：Confirmation 组（创建/删除下拉、外部文件复选、Show options before 真实 provider 选项、只读解锁复选、Git drop commits 复选+注释）、Changes 组（冲突检查复选+5 步 spinner、最近更改复选+天数 spinner+两行注释槽、目录递归复选）、组外三行（补丁下拉、还原工作区复选+注释、历史限制复选+10 步 spinner）、折叠下方 Gutter 组（首项联动两子项）；自绘 28px 枚举下拉（8×6 chevron `#9FA3AA`）与 9×5 三角 spinner（启用 `#9A9DA1`/禁用 `#585858`）。
+- 实现：`plugins/vcs/src/settings/vcs_confirmation_page.rs`（`SettingsPageModule` + `widgets`/`raw_keys`），根 `settings-vcs-confirmation-page` 582×720；真实控件：Confirmation 组（创建/删除下拉、外部文件复选、Show options before 真实 provider 选项、只读解锁复选、Git drop commits 复选+注释）、Changes 组（冲突检查复选+5 步 spinner、最近更改复选+天数 spinner+两行注释槽、目录递归复选）、组外三行（补丁下拉、还原工作区复选+注释、历史限制复选+10 步 spinner）、折叠下方 Gutter 组（首项联动两子项）；自绘 28px 枚举下拉（8×6 chevron `#9FA3AA`）与 9×5 三角 spinner（启用 `#9A9DA1`/禁用 `#585858`）。
 - 真实数据源：`Show options before` 只显示已启用 `VcsProvider::settings_support()` 声明的标准选项（当前 Git 仅 `Update` → 中文「更新」、tooltip「适用于 Git」）；Git drop commits 行仅在 Git 插件启用且 Git provider 已注册时显示（禁用后隐藏，测试覆盖）；无 provider 时不伪造任何选项。只读解锁行按参考环境恒显示，未建模 `editFileProvider`，不显示适用 VCS 注释。
 
 ### 50.2 持久化/行为/测试
@@ -975,7 +977,7 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 
 ### 51.1 参考与实现
 - 参考：`.scratch/idea-ref/settings/vcs.log.png`（2026-12-22 补采真实 `Version Control › Log`，884×692，Git 工程、内容宽 582、纵向滚动）；机制/文案/行为参考 IDEA Community (Apache-2.0) `VcsLogConfigurable.kt`、`VcsLogApplicationSettings.kt`、`VcsLogSharedSettings.java`、`FileHistoryUiProperties.kt`、`VcsLogDefaultColumn.kt`、`VcsLogColumnUtil.kt`（见 `.scratch/specs/vcs-log.md`）。
-- 实现：`products/idea/src/settings_pages/vcs_log_page.rs`（`SettingsPageModule` + `widgets`/`raw_keys`），根 `settings-vcs-log-page` 582×870（无 VCS 根时 582×540）；三组按参考与源码：View Options（5 复选 + issue preview 复选/66×28 延迟输入/毫秒 + diff preview 复选与 Location 单选、嵌套可见列 4 项）、Indexing（复选+注释）、File History（2 复选 + diff preview 复选与 Location 单选 + 嵌套可见列 4 项）；下拉式无，输入框/复选/单选均走主题控件，标题分隔线右缘统一 581（虚线宽 499/460/526/496/460）。
+- 实现：`plugins/vcs/src/settings/vcs_log_page.rs`（`SettingsPageModule` + `widgets`/`raw_keys`），根 `settings-vcs-log-page` 582×870（无 VCS 根时 582×540）；三组按参考与源码：View Options（5 复选 + issue preview 复选/66×28 延迟输入/毫秒 + diff preview 复选与 Location 单选、嵌套可见列 4 项）、Indexing（复选+注释）、File History（2 复选 + diff preview 复选与 Location 单选 + 嵌套可见列 4 项）；下拉式无，输入框/复选/单选均走主题控件，标题分隔线右缘统一 581（虚线宽 499/460/526/496/460）。
 - 可见列：参考实测 4 项（作者 `Default.Author`、哈希 `Default.Hash`、日期 `Default.Date`、GPG 签名 `Git.GpgSignature`，中文取自本机 `GitBundle.column.name.commit.signature=GPG 签名`）；勾选/取消按 IDEA `addColumn/removeColumn` 语义维护 order 数组与 visibility 覆盖表（取消后重勾追加到 order 末尾）；View Options 与 File History 两套状态完全独立。
 - 分组可见性：按真实工程 VCS 能力近似（`project.root()` + `vcs::detect` 的 provider `capabilities().history` 为 true，Git 工程需 `.git`），无 VCS 根时隐藏 Indexing/File History；延迟输入采用公开中文校验并阻止 Apply 写入非法/越界值（`请输入数字` / `请输入 0 到 2500 的数字`），比 IDEA 仅输入期提示更严格，已登记为有意差异。
 

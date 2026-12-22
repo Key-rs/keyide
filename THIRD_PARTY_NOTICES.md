@@ -5,7 +5,7 @@ copyright and license notices apply to those components.
 
 ## Settings directory descriptors (SET-2, 2026-12-21)
 
-`products/idea/src/settings_builtin/` stores neutral settings-page
+`ui/core/src/settings/builtin/` stores neutral settings-page
 metadata (page ids, titles, descriptions, keywords, scope, parent/group placement,
 weights, source module/plugin ids, i18n keys) derived from the locally installed
 IntelliJ IDEA Community OSS build (`IC-271.SNAPSHOT`, Apache-2.0) descriptor XMLs and
@@ -14,6 +14,8 @@ its bundled Community resources, with Chinese display labels sampled from the lo
 included; Java-ecosystem plugin pages and promo pages are excluded. The data is
 transcribed into Rust tables (`descriptors.rs`) and is not a compiled copy of IDEA
 code; IntelliJ Community (Apache-2.0) remains the behavior/tree-semantics reference.
+
+> 2026-12-22 设置页架构重设计迁移：核心描述符现位于 `ui/core/src/settings/builtin/`，公共设置页位于 `ui/core/src/settings/pages/`，VCS/Git/GitHub 插件页位于 `plugins/{vcs,git,vcs-github}/src/settings/`；`plugins/vcs` 为新增 VCS 核心插件 crate。
 
 ## Vendored PSI local-query assets (PSI-2, 2026-12-19)
 
@@ -206,45 +208,45 @@ geometry/pixel tests remain the visual acceptance evidence.
   `ui/core/src/actions/expanded_menu.rs` 递归多级子菜单/翻转/滚动裁切按
   IDEA `ActionMenu.kt`、`ExpandableMenu.kt` 语义重写为 Rust + gpui-kit，未复制 JVM 源码。
 
-- 设置页「更新」专用页（`products/idea/src/settings_pages/updates_page.rs`）行为/布局参考
+- 设置页「更新」专用页（`ui/core/src/settings/pages/updates_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `UpdateSettingsConfigurable.kt`、`UpdateOptions.kt` 与
   `UpdateSettingsUIProvider` 扩展；`products/idea/assets/icons/toolbox.svg` 由本机
   IntelliJ IDEA Community (OSS) 安装包 `lib/intellij.platform.icons.jar!/nodes/toolbox.svg`
   逐字节抽取（Apache-2.0，JetBrains），用于设置页推荐区 40×40 彩色图标。
 
-- 设置页「数据共享」专用页（`products/idea/src/settings_pages/privacy_page.rs`）布局/行为参考
+- 设置页「数据共享」专用页（`ui/core/src/settings/pages/privacy_page.rs`）布局/行为参考
   IntelliJ Community (Apache-2.0) `ConsentConfigurable.java`、`ConsentSettingsBody.kt`、
   `ConsentSettingsUi.java`、`UsageStatisticsConsentUi.kt`、`AiDataCollectionConsentUi.kt`；
   三项同意的名称与正文取自本机 IDEA Community (OSS) 安装包
   `lib/intellij.platform.resources.jar!/consents.json`（Apache-2.0，JetBrains），中文说明/标题参考
   `IdeBundle.properties` 与本机 localization-zh 资源。
 
-- 设置页「HTTP 代理」专用页（`products/idea/src/settings_pages/http_proxy_page.rs`）行为/布局参考
+- 设置页「HTTP 代理」专用页（`ui/core/src/settings/pages/http_proxy_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `ProxySettingsUi.kt`、`HttpProxyConfigurable.java`、
   `OverrideCapableProxySettings.kt`、`HttpConfigurable.java`；中文文案/校验错误取自本机
   IDEA 2026.3 中文语言包的 `UIBundle.properties` / `IdeBundle.properties`；外链箭头、展开箭头与
   spinner 三角为独立绘制的 Rust/gpui-kit 矢量图形，未复制 JVM 源码。
 
-- 设置页「密码」专用页（`products/idea/src/settings_pages/passwords_page.rs`）行为/布局参考
+- 设置页「密码」专用页（`ui/core/src/settings/pages/passwords_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `PasswordSafeConfigurable.kt`、`PasswordSafeSettings.kt`；
   中文文案/校验错误取自本机 IDEA 2026.3 中文语言包 `CredentialStoreBundle.properties`；
   `ui/core/src/settings/ui/controls.rs` 中齿轮图标路径取自本机 IDEA Community (OSS)
   安装包 `lib/intellij.platform.icons.jar!/expui/general/settings.svg`（Apache-2.0，JetBrains）
   并重新着色为单色掩码；文件夹/角标/其余图标为独立绘制。
 
-- 设置页「文件颜色」专用页（`products/idea/src/settings_pages/file_colors_page.rs`）行为/布局参考
+- 设置页「文件颜色」专用页（`ui/core/src/settings/pages/file_colors_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `FileColorsConfigurable.kt`、`FileColorsModel.java`、
   `FileColorManagerImpl.java`；暗色颜色值对齐本机 IDEA 主题导出
   `.scratch/idea-ref/ManyIslandsDark-from-idea-2026.3.theme.json` 的 `FileColor.*`；中文文案/作用域名参考
   本机 IDEA 2026.3 中文语言包 `IdeBundle/AnalysisBundle/ProjectConceptBundle` 资源；工具栏与帮助图标为
   独立绘制的 gpui-kit 矢量图形，未复制 JVM 源码。
 
-- 设置页「作用域」专用页（`products/idea/src/settings_pages/scopes_page.rs`）行为/布局参考
+- 设置页「作用域」专用页（`ui/core/src/settings/pages/scopes_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `ScopeChooserConfigurable.java`、`ScopeConfigurable.java`；中文文案/校验错误参考
   本机 IDEA 2026.3 中文语言包 `IdeBundle/LangBundle/ProjectBundle/AnalysisBundle/ProjectConceptBundle` 资源；
   工具栏图标为独立绘制的 gpui-kit 矢量图形，未复制 JVM 源码。
 
-- 设置页「通知」专用页（`products/idea/src/settings_pages/notifications_page.rs`）行为/布局参考
+- 设置页「通知」专用页（`ui/core/src/settings/pages/notifications_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `NotificationsConfigurable.java`、`NotificationsConfigurableUi.kt`、
   `NotificationsConfigurablePanel.java`、`NotificationSettingsUi.kt`、`NotificationSettings.kt`、
   `DoNotAskConfigurableUi.kt`、`NotificationsConfigurationImpl.java`、`NotificationLocation.kt`；中文文案参考
@@ -253,7 +255,7 @@ geometry/pixel tests remain the visual acceptance evidence.
   `expui/actions/notifications{TopRight,BottomRight,TopLeft,BottomLeft}_dark.svg` 与
   `expui/actions/playSound_dark.svg`（Apache-2.0，JetBrains；播放图标重着色为单色掩码）。
 
-- 设置页「数据编辑器和查看器」专用页（`products/idea/src/settings_pages/data_editors_page.rs`）
+- 设置页「数据编辑器和查看器」专用页（`ui/core/src/settings/pages/data_editors_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) 内置 `com.intellij.grid` 插件
   `DataGridAppearanceConfigurable`、`DataGridAppearanceConfigurableKt`、`DataGridFontOptionsPanel`、
   `DataGridAppearanceSettingsImpl`、`TableAndTextCsvFormatPreview`（20 行预览示例即其 `DUMMY_HEADER`/
@@ -261,38 +263,38 @@ geometry/pixel tests remain the visual acceptance evidence.
   IDEA 2026.3 中文语言包 `IdeBundle/DataGridBundle` 资源；排序三角与复选勾图标为独立绘制的矢量图形，
   未复制 JVM 源码或图标资产。
 
-- 设置页「快速列表」专用页（`products/idea/src/settings_pages/quick_lists_page.rs`）行为/布局参考
+- 设置页「快速列表」专用页（`ui/core/src/settings/pages/quick_lists_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `QuickListsPanel.java`、`QuickListsUi.java`、`QuickListPanel.java`、
   `QuickListContent.kt`、`QuickListsManager.kt`、`QuickList.java`、`ChooseActionsDialog.java`、
   `ListModelEditor.java`、`ListModelEditorBase.java`；中文文案参考本机 IDEA 2026.3 中文语言包
   `IdeBundle/KeyMapBundle/UIBundle` 资源；`+`/`−`/分隔符/上移/下移/复选勾图标为按测量独立绘制的矢量图形，
   未复制 JVM 源码或图标资产；动作选择弹层展示 keyide 自身 `ActionRegistry` 的真实动作分组与标题。
 
-- 设置页「必需插件」专用页（`products/idea/src/settings_pages/required_plugins_page.rs`）
+- 设置页「必需插件」专用页（`ui/core/src/settings/pages/required_plugins_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) `ExternalDependenciesConfigurable.java`、
   `ExternalDependenciesManagerImpl.java`、`ExternalDependenciesManager.java`、`DependencyOnPlugin.java`、
   `ExternalDependenciesConfigurableProvider.java`；中文文案参考本机 IDEA 2026.3 中文语言包
   `IdeBundle/UIBundle/LangBundle` 资源；`+`/`−`/编辑铅笔与通用插件 Logo 为按像素测量独立绘制的矢量图形，
   未复制 JVM 源码或图标资产；插件下拉展示 keyide 自身内置与运行时 Extension Host 的真实插件描述符。
 
-- 设置页「受信任的位置」专用页（`products/idea/src/settings_pages/trusted_locations_page.rs`）
+- 设置页「受信任的位置」专用页（`ui/core/src/settings/pages/trusted_locations_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) `TrustedHostsConfigurable.kt`、`TrustedPathsSettings.kt`、
   `TrustedPaths.kt`；中文文案参考本机 IDEA 2026.3 中文语言包 `IdeBundle/UIBundle/LangBundle` 资源；
   `+`/`−`/↑/↓ 图标为按测量独立绘制的矢量图形，未复制 JVM 源码或图标资产。
 
-- 设置页「路径变量」专用页（`products/idea/src/settings_pages/path_variables_page.rs`）
+- 设置页「路径变量」专用页（`ui/core/src/settings/pages/path_variables_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) `PathMacroConfigurable.java`、`PathMacroListEditor.java`、
   `PathMacroListEditorUI.kt`、`PathMacroTable.java`、`PathMacroEditor.kt`、`PathMacrosImpl.kt`、
   `PathMacrosCollector.kt`；中文文案参考本机 IDEA 2026.3 中文语言包 `messages/ApplicationBundle` 与
   `messages/IdeBundle` 资源；`+`/`−`/编辑铅笔图标为按测量独立绘制的矢量图形，未复制 JVM 源码或图标资产。
 
 
-- 设置页「Presentation Assistant」专用页（`products/idea/src/settings_pages/presentation_assistant_page.rs`）
+- 设置页「Presentation Assistant」专用页（`ui/core/src/settings/pages/presentation_assistant_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) `PresentationAssistantConfigurable.kt`、`PresentationAssistantSettings.kt`、
   `PresentationAssistant.kt`、`KeymapKind.kt`、`ShortcutPresenter.kt`、`ActionInfoPopupGroup.kt`；中文文案参考本机
   IDEA 2026.3 中文语言包 `messages/IdeBundle`；下拉箭头与菜单为独立绘制的 gpui-kit 控件，未复制 JVM 源码或图标资产。
 
-- 设置页「按键映射」专用页（`products/idea/src/settings_pages/keymap.rs`、`keymap_data.rs`）行为/布局参考
+- 设置页「按键映射」专用页（`ui/core/src/settings/pages/keymap.rs`、`keymap_data.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `KeymapPanel.java`、`KeymapPanelUi.java`、`KeymapSchemeManager.java`、`KeymapScheme.java`、
   `KeymapImpl.kt`、`KeymapManagerImpl.kt`、`AbstractSchemesPanel.java`、`KeymapSelector.java`、`EditableSchemesCombo.java`、
   `ActionsTree.java`、`KeyboardShortcutDialog.java`、`ActionTreeGroupUtil.kt`；中文文案参考本机 IDEA 2026.3 中文语言包
@@ -313,7 +315,7 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
 
 ## 设置页新页面与公共框架补充（2026-12-21，提交 `5f6f4d8`）
 
-- 设置页「Backup and Sync」（`products/idea/src/settings_pages/backup_sync_page.rs`）行为/布局参考
+- 设置页「Backup and Sync」（`ui/core/src/settings/pages/backup_sync_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `SettingsSyncConfigurable.kt`；中文文案参考本机 IDEA 2026.3 中文语言包
   `SettingsSyncBundle`；页面为未接线占位状态的真实说明行/登录按钮，未复制 JVM 资产。
 

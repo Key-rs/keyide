@@ -49,7 +49,7 @@
 
 ### 3.1 目录分层、crate 与依赖方向
 
-- **目录分层（2026-12-22 布局重组）**：保持 16 个 crate 不合并，按层级归档；仓库根只允许 `app/`、`foundation/`、`platform/`、`ui/`、`language-packs/`、`plugins/`、`products/`、`docs/`、`tools/`，禁止重新出现 `crates/` 或根 `src/`（`platform/src/boundary_tests.rs` 顶层布局 guard 判红）：
+- **目录分层（2026-12-22 布局重组 + 设置页架构重设计）**：保持 17 个 crate（原 16 个不合并，设置页架构重设计新增 `plugins/vcs`），按层级归档；仓库根只允许 `app/`、`foundation/`、`platform/`、`ui/`、`language-packs/`、`plugins/`、`products/`、`docs/`、`tools/`，禁止重新出现 `crates/` 或根 `src/`（`platform/src/boundary_tests.rs` 顶层布局 guard 判红）：
 
 ```text
 keyide/
@@ -67,7 +67,7 @@ keyide/
 │   ├── core/                    # keyide-language-pack-core（只依赖 platform）
 │   └── ui/                      # keyide-language-pack-ui（platform + ui api）
 ├── plugins/
-│   └── {platform,git,cmake,terminal,vcs-github}/
+│   └── {platform,vcs,git,cmake,terminal,vcs-github}/
 ├── products/
 │   ├── idea/                    # keyide-product-idea
 │   └── minimal/                 # keyide-product-minimal
@@ -86,12 +86,12 @@ keyide/
 - **`ui/core`**（lib `keyide_ui`）：IntelliJ 式通用 UI 框架与实现（设计令牌/主题/图标、组件/UI DSL、动作/菜单/键位/命令面板、对话框/弹层/通知、工具窗/Dock/Chrome/Workbench、编辑器外壳/会话/面板、设置窗口通用壳/目录/选项模型/页面工厂 trait、运行时适配、Host Services）。
   - 默认只通过 `gpui_kit` 公开 API 实现；**禁止直接依赖/使用 `gpui`**，确需直接 `gpui` 只能放入 `ui/core/src/gpui_ext/` 并登记到 `boundary_tests.rs::REGISTERED_GPUI_EXT_FILES`。
   - **禁止出现产品名/品牌名/具体生态词**；禁止 `std::fs` 直接读写、禁止 `include_bytes!`/资产内嵌（边界测试扫描生产源码）。
-- **`products/idea`**：IDEA 产品包——IDEA 品牌/主题 JSON/图标/内置语言包/默认布局/菜单动作/快捷键/设置内置描述符与内置页工厂/产品约定等。
+- **`products/idea`**：IDEA 产品包——IDEA 品牌/主题 JSON/图标/内置语言包/默认布局/菜单动作/快捷键/产品设置数据（`settings_data.rs`：主题显示名、字体族、预览文本、默认模板）/产品 i18n 与产品约定等；**不得持有设置页实现、设置目录描述符或树构建器**（平台边界 guard 判红）。
   - 只可依赖 `keyide-ui` + `keyide-platform`，不得直接依赖 `gpui-kit`/`gpui` 或自行暴露 UI 接口。
 - **`products/minimal`**：第二产品，独立配置/面板/主题/最小插件表，验证核心框架复用且不泄漏 IDEA 资产；依赖方向同上。
 - **`language-packs/core`**：语言包核心（Rust/C/C++ Tree-sitter 语法/PSI provider、Markdown 注入等），通过平台贡献流水线注入；只依赖 `keyide-platform` + 语法树依赖，不得依赖 `keyide-ui`/gpui/产品包，资产仅限语言查询文件并走边界门禁。
 - **`language-packs/ui`**：核心语言包的 UI editor provider 适配层（平台 `LanguageService`/PSI → gpui-kit 编辑器 provider）；依赖 `keyide-platform` + `keyide-ui`（仅 `keyide_ui::api` 门面）+ `lsp-types`/`anyhow`，不得直接依赖 gpui/gpui-kit 生产依赖或产品包。
-- **`plugins/{platform,git,cmake,terminal,vcs-github}`**：编译期插件 crate；通过 `Plugin::contribute` + 平台扩展点贡献 ToolWindow/VCS/Diff/CMake/命令/测试 runner/调试适配器/设置页等；只依赖 `keyide-platform`（需要 UI 时用 `keyide-ui` 的 `kit` 与公开接口），产品包只通过 `PLUGIN_IDS` 决定装载哪些插件。
+- **`plugins/{platform,vcs,git,cmake,terminal,vcs-github}`**：编译期插件 crate；通过 `Plugin::contribute` + 平台扩展点贡献 ToolWindow/VCS/Diff/CMake/命令/测试 runner/调试适配器/设置页等；只依赖 `keyide-platform`（需要 UI 时用 `keyide-ui` 的 `api` 公开门面），产品包只通过 `PLUGIN_IDS` 决定装载哪些插件。VCS 设置页实现归 `plugins/vcs`（hub + 8 个 children），Git 归 `plugins/git`，GitHub/GitLab 归 `plugins/vcs-github`，终端表单规格归 `plugins/terminal`。
 - **组合根 crate `keyide`（位于 `app/`）**：仅组合根/启动；根 `Cargo.toml` 是虚拟 workspace，运行使用 `cargo run -p keyide`。`app/src/` 顶层只允许 `main.rs`、`app.rs`、`product.rs`、`plugins/`、`tests/`（`tests/` 仅 `#[cfg(test)]` 引用），不得重新塞入 UI/渲染/领域运行时实现；模块回流会被边界测试判红。
 
 ### 3.2 分层职责规则
@@ -111,15 +111,15 @@ keyide/
 
 - 使用统一描述符模型 `ConfigurableEP` / `ConfigurableGroupDescriptor` 与扩展点：
   - `keyide.applicationConfigurable`、`keyide.projectConfigurable`、`keyide.settingsGroup`、`keyide.search.optionContributor`、`keyide.settingsEditor`；
-  - `SETTINGS_PAGE_EP`/旧 `settings_pages::Configurable` 仅作兼容投影，迁移完成后收口。
-- 描述符字段：id/标题 key/bundle/描述/keywords/help_link/scope、`groupId`/`parentId`/权重/可选 slot、`non_default_project`/动态可用性、`kind`（Group/Schema/Custom factory_key）、`options`/`fields`/validate/reset、可选 `children_provider`；来源 owner 由注册入口/扩展 owner 决定（IDE 内置模块或插件 ID）。
-- 目录装配由统一 `SettingsCatalog`/注册表完成：插件禁用过滤、非默认工程过滤、slot/父子解析、权重降序→标题→id 排序、重复/孤儿/循环/缺工厂诊断、不可变快照 + 变更通知；不允许再手写静态 `TreeNode` 树函数或把静态树反向投影成假 EP。
-- 通用设置窗 `SettingsView` 只认识 Group/Page + factory_key + scope；禁止在产品外泄漏 `NodeKind` 产品枚举；页面内容通过通用 `GroupOverview` / `SchemaForm` / `Custom(factory_key)` 工厂装配；禁止按巨大 `match page_id` 堆叠产品页。
-- 页面工厂解析失败必须是测试/程序错误，不能显示占位卡片。
-- 内置页描述符（`keyide-product-idea::settings_builtin`）相当于 IDEA 平台模块 plugin.xml：只存数据（id/标题/描述/keywords/scope/placement/weight/source module/factory_key），不存树函数；真实目录以本机 Community 描述符扫描结果为准（见 PLAN §4）。
-- 插件页必须归属插件 owner（static 插件 `contribute()` 注册；Extension Host 插件经 ContributionPipeline 投影为同一描述符）；插件禁用/卸载/崩溃自动撤回页面；设置值保留在 SettingsService。
+  - `SETTINGS_PAGE_EP`/旧 `settings_pages::Configurable` 仅作兼容投影（`plugin:` 前缀 + `plugin.schema` 工厂），新页不得再走旧 EP。
+- 描述符字段：id/标题 key/bundle/描述/keywords/help_link/scope、`groupId`/`parentId`/权重/可选 slot、`non_default_project`/动态可用性/provider、`kind`（Group/Schema/Custom factory_key）、`options`/`fields`/validate/reset、可选 `children_provider`/`lazy`；来源 owner 由注册入口/扩展 owner 决定（IDE 内置模块或插件 ID）。
+- 唯一目录入口为 `keyide_ui::api::settings::catalog::{build_snapshot,build_tree}`：内置核心描述符（`ui/core/src/settings/builtin`）+ 应用扩展点（插件/Extension Host）+ 注册的 availability provider / children provider / factory 集，统一经平台 `assemble_settings_snapshot` 装配后投影 `TreeNode`；插件禁用/非默认工程过滤、slot/父子解析、权重降序→标题→id 排序、重复/孤儿/循环/缺工厂诊断、不可变快照 + 变更通知。产品包不得再自行构建 `TreeNode` 或静态目录。
+- 设置页宿主/页面框架与公共页面实现位于 `ui/core/src/settings/pages`（`SettingsPagesHost`），模块契约 `SettingsPageModule<Host>` 与 `PageInitContext` 位于 `keyide_ui::api::settings::ui::page_module`；插件在 `Plugin::contribute` 注册页面工厂（`factory_registry::register_page_factory`），宿主按 factory key **首次渲染时懒实例化并缓存**，不再在设置窗启动时预构造全部插件页。
+- 通用设置窗 `SettingsView` 只认识 Group/Page + factory_key + scope；禁止在产品外泄漏 `NodeKind` 产品枚举；页面内容通过通用 `GroupOverview` / `SchemaForm` / `Custom(factory_key)` 工厂装配。页面工厂解析失败必须是测试/程序错误，不能显示占位卡片。
+- 核心描述符（`ui/core/src/settings/builtin/descriptors.rs`）相当于 IDEA 平台模块 plugin.xml：只存数据（id/标题/描述/keywords/scope/placement/weight/source module/factory_key），不存树函数；真实目录以本机 Community 描述符扫描结果为准（见 PLAN §4）。核心树不内置 VCS / Git / GitHub / 终端等插件专属页。
+- 插件页必须归属插件 owner（static 插件 `contribute()` 注册；Extension Host 插件经 ContributionPipeline 投影为同一描述符）；`plugins/vcs` 贡献 VCS hub、8 个 children provider 子页与对应页面工厂；`plugins/git`/`plugins/vcs-github` 贡献 `vcs.git`/`vcs.github`/`vcs.gitlab`；`plugins/terminal` 贡献 `tools.terminal` 的 generic 规格；插件禁用/卸载/崩溃自动撤回页面，设置值保留在 SettingsService。
 - 动态刷新保持选中/展开/搜索/历史；选中页消失回退到父页/相邻可见页；脏页离开确认沿用既有规则。
-- 设置页模块契约 `SettingsPageModule<Host>` 与 `PageInitContext` 统一位于 `keyide_ui::api::settings::ui::page_module`；产品包/插件包以自身宿主类型参数化实现，禁止在私有模块重复定义页面生命周期 trait。
+- 产品包仅通过 `settings_data`（主题显示名/字体族/预览文本/默认模板）与 i18n bundle 注入产品数据；持久化 key 仍保持 `idea.settings.*` 兼容前缀（`foundation/settings` 的 `product_settings_key_prefix!`/`LEGACY_PRODUCT_SETTINGS_PREFIX`），UI 核心源码不得硬编码品牌/生态词。
 
 ## 4. 编码与持久化约定
 
@@ -175,7 +175,7 @@ keyide/
    - `cargo test --workspace -j 2`（全部通过；记录 passed / ignored / failed 与各 crate 计数）
    - 可见占位扫描用户可见命中=0（`tools/ui_regression.py` 等工具/口径）；
    - 设置页/UI 切片另需 IDEA 参考 + keyide 实拍 + `diff`/测量表更新。
-2. **当前基线**（2026-12-22 布局重组完成后）：**1270 passed / 5 ignored / 0 failed**（根 463、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 369 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 94、`keyide-product-minimal` 5、`keyide-ui` 214）。除非明确删除并登记过时测试，测试数量不得低于此基线。
+2. **当前基线**（2026-12-22 设置页架构重设计完成后）：**1273 passed / 5 ignored / 0 failed**（组合根 468、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 370 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 230）。相对 1270 基线：迁移回 12 条原目录/keymap_data/minimal 测试，新增 provider/children、懒加载、产品归属 guard 共 3 条测试；除非明确删除并登记过时测试，测试数量不得低于此基线。
 3. **提交规则**：
    - 代码/测试与文档分开提交；
    - 提交信息说明切片/页面 ID、改动范围、验证结果（如 `feat(settings): ...` / `docs(plan): ...`）；
@@ -192,5 +192,5 @@ keyide/
 ## 8. 当前入口
 
 - 总计划与检查点：`PLAN.md`（唯一规划入口）。
-- 数值/像素证据附录：`docs/2026-12-21-ui-pixel-parity-measurements.md`（已完成外壳与 17 个设置页测量）。
-- 当前下一入口：`PLAN.md` §6 **SET-7 设置页逐页像素对齐** 下一真实页 `path-variables`（SET-1..SET-6 与 SET-7 #1 `notifications`、#2 `data-editors`、#3 `quick-lists`、#4 `required-plugins`、#5 `trusted-locations` 已完成）。
+- 数值/像素证据附录：`docs/2026-12-21-ui-pixel-parity-measurements.md`（已完成外壳与 17 个设置页测量；设置页实现路径说明见文档顶部迁移注记）。
+- 当前入口：设置页架构重设计已完成（分支 `refactor/settings-redesign`，代码提交 `1a35cf2`，备份标签 `backup/pre-settings-redesign-2026-12-22` / `backup/settings-redesign-complete-2026-12-22`）；后续主线继续按 `PLAN.md` 推进剩余 IDE 自有页与 UI 收尾项。
