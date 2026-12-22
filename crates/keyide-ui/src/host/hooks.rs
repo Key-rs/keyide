@@ -20,7 +20,6 @@ pub type HealthCheckHook = Rc<dyn Fn(&App)>;
 pub struct ProductHooks {
     pub install_panel_services: PanelServicesInstaller,
     pub install_settings_entry_menu: AppHook,
-    pub register_panel_factories: AppHook,
     pub local_history_open: LocalHistoryOpener,
     pub health_check: HealthCheckHook,
 }

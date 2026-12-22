@@ -40,6 +40,9 @@ use std::sync::Arc;
 
 use gpui_kit::component::dock::BasePanelView;
 use gpui_kit::{App, BorrowAppContext as _, Context, Entity, Global, Subscription, Window};
+use keyide_platform::Application;
+use keyide_platform::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
+use keyide_platform::plugin::PluginHost;
 
 /// 一块面板的身份（UIF-7 阶段 3h 起由通用 UI 框架提供，供产品/插件面板共用）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -84,6 +87,64 @@ pub fn plugin_panel_factory(cx: &App, key: &str, facts: PanelFacts) -> Option<Pa
                 .copied()
                 .map(|builder| builder(facts))
         })
+}
+
+/// 插件/产品贡献面板工厂的统一扩展点（声明顺序即注册顺序，按面板名解析）。
+pub const PANEL_FACTORY_EP: ExtensionPoint<PanelFactoryContribution> =
+    ExtensionPoint::new("keyide.ui.panelFactory", ExtensionArea::Application);
+
+/// 一条面板工厂扩展贡献：面板 key + 工厂构造器。
+#[derive(Clone)]
+pub struct PanelFactoryContribution {
+    key: String,
+    builder: PanelFactoryBuilder,
+}
+
+impl PanelFactoryContribution {
+    pub fn new(key: impl Into<String>, builder: PanelFactoryBuilder) -> Self {
+        Self {
+            key: key.into(),
+            builder,
+        }
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn builder(&self) -> PanelFactoryBuilder {
+        self.builder
+    }
+
+    pub fn build(&self, facts: PanelFacts) -> PanelFactory {
+        (self.builder)(facts)
+    }
+}
+
+/// 声明面板工厂扩展点（核心启动装配时调用）。
+pub fn declare_extensions(application: &Application) -> Result<(), ExtensionError> {
+    application.extensions().declare(&PANEL_FACTORY_EP)
+}
+
+/// 插件宿主贡献面板工厂的入口（经统一扩展点登记，随插件作用域撤回）。
+pub fn contribute_panel_factory(
+    host: &mut PluginHost<'_>,
+    order: i32,
+    key: impl Into<String>,
+    builder: PanelFactoryBuilder,
+) {
+    host.register_extension(
+        &PANEL_FACTORY_EP,
+        order,
+        PanelFactoryContribution::new(key, builder),
+    );
+}
+
+/// 把当前应用的 `PANEL_FACTORY_EP` 贡献投影进 GPUI 插件面板工厂表。
+pub fn install_panel_factory_contributions(cx: &mut App, application: &Application) {
+    for entry in application.extensions().items(&PANEL_FACTORY_EP) {
+        register_panel_factory(cx, entry.value.key().to_string(), entry.value.builder());
+    }
 }
 
 type PanelVisibilityFn = std::rc::Rc<dyn Fn(&App, PanelName) -> bool>;

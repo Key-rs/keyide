@@ -34,6 +34,12 @@ impl Plugin for VcsGithubPlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
+        keyide_ui::api::panels::contribute_panel_factory(
+            host,
+            0,
+            "pull-requests",
+            pull_requests_factory,
+        );
         contribute_tool_window(
             host,
             ToolWindowDescriptor::new("pull-requests", "拉取请求", ToolWindowAnchor::Left, 2)

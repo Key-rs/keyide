@@ -571,14 +571,13 @@ mod tests {
                 cx,
                 ProductHooks {
                     install_panel_services: std::rc::Rc::new(|_, _| {}),
-                    install_settings_entry_menu: std::rc::Rc::new(|_| {}),
-                    register_panel_factories: std::rc::Rc::new(move |_| first.set(true)),
+                    install_settings_entry_menu: std::rc::Rc::new(move |_| first.set(true)),
                     local_history_open: std::rc::Rc::new(|_, _, _| {}),
                     health_check: std::rc::Rc::new(|_| {}),
                 },
             );
             let hooks = product_hooks(cx).expect("产品钩子");
-            (hooks.register_panel_factories)(cx);
+            (hooks.install_settings_entry_menu)(cx);
             assert!(first_called.get());
 
             let second = second_called.clone();
@@ -586,14 +585,13 @@ mod tests {
                 cx,
                 ProductHooks {
                     install_panel_services: std::rc::Rc::new(|_, _| {}),
-                    install_settings_entry_menu: std::rc::Rc::new(|_| {}),
-                    register_panel_factories: std::rc::Rc::new(move |_| second.set(true)),
+                    install_settings_entry_menu: std::rc::Rc::new(move |_| second.set(true)),
                     local_history_open: std::rc::Rc::new(|_, _, _| {}),
                     health_check: std::rc::Rc::new(|_| {}),
                 },
             );
             let hooks = product_hooks(cx).expect("覆盖后的产品钩子");
-            (hooks.register_panel_factories)(cx);
+            (hooks.install_settings_entry_menu)(cx);
             assert!(second_called.get());
         });
     }

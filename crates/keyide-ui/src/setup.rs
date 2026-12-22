@@ -41,6 +41,9 @@ pub fn current_workbench_config(cx: &App) -> Option<WorkbenchConfig> {
 
 /// 声明平台/UI 核心扩展点并登记产品声明式贡献。
 pub fn declare_core_extensions(application: &Application, data: ProductExtensionData) {
+    if let Err(error) = crate::panels::declare_extensions(application) {
+        keyide_platform::debug_log::error(format!("面板工厂扩展点声明失败: {error}"));
+    }
     if let Err(error) = crate::tool_windows::registry::declare_extensions(application) {
         keyide_platform::debug_log::error(format!("工具窗口扩展点声明失败: {error}"));
     }
@@ -257,8 +260,10 @@ fn declare_diff_extensions(application: &Application) {
 
 /// 启动终装：面板/动作/键位/宿主回调与默认布局 profile，最后启用应用并拉起扩展宿主。
 pub fn finish_install(cx: &mut App) {
-    if let Some(hooks) = crate::host::product_hooks(cx) {
-        (hooks.register_panel_factories)(cx);
+    if let Some(application) = crate::host::current_application(cx) {
+        crate::panels::install_panel_factory_contributions(cx, &application);
+    } else {
+        keyide_platform::debug_log::error("面板工厂贡献装配缺少当前 Application");
     }
     crate::panels::editor::install_factory_resolver(cx);
     crate::tool_windows::dock::panels::install_panel_factory_invoker(

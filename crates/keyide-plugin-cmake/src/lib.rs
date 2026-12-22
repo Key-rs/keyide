@@ -60,6 +60,7 @@ impl Plugin for CMakePlugin {
                 .with_icon("cmake"),
         );
 
+        keyide_ui::api::panels::contribute_panel_factory(host, 0, "targets", targets_factory);
         contribute_tool_window(
             host,
             ToolWindowDescriptor::new("targets", "目标", ToolWindowAnchor::Right, 4)

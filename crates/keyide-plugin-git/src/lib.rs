@@ -69,6 +69,8 @@ impl Plugin for GitPlugin {
             ToolWindowDescriptor::new("diff", "差异", ToolWindowAnchor::Bottom, 5)
                 .with_hint("IDEA 风格差异查看器：选中变更文件对比 HEAD 与工作区（Git 插件）。"),
         );
+        keyide_ui::api::panels::contribute_panel_factory(host, 0, "commit", commit_factory);
+        keyide_ui::api::panels::contribute_panel_factory(host, 0, "diff", diff_factory);
         contribute_project_configurable(
             host,
             ConfigurableEP::new("vcs.git", "Git")

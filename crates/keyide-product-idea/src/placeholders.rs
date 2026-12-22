@@ -4,7 +4,9 @@
 use keyide_platform::Application;
 use keyide_platform::plugin::PluginId;
 use keyide_platform::tool_windows::{TOOL_WINDOW_EP, ToolWindowAnchor, ToolWindowDescriptor};
-use keyide_ui::api::panels::{PanelFactory, PanelFacts, placeholder_factory};
+use keyide_ui::api::panels::{
+    PANEL_FACTORY_EP, PanelFactory, PanelFactoryContribution, PanelFacts, placeholder_factory,
+};
 
 pub const PLACEHOLDER_PLUGIN_ID: PluginId = PluginId("idea.placeholders");
 
@@ -29,19 +31,29 @@ pub fn tool_windows() -> [ToolWindowDescriptor; 3] {
     ]
 }
 
-/// 向应用扩展点注册产品外层工具窗描述符（组合根在插件装载后调用）。
+/// 向应用扩展点注册产品外层工具窗描述符与对应面板工厂（组合根在插件装载后调用）。
 pub fn install(application: &Application) -> Result<(), String> {
     for descriptor in tool_windows() {
         let order = i32::try_from(descriptor.order).unwrap_or(i32::MAX);
+        let key = descriptor.id;
         application
             .extensions()
             .register(&TOOL_WINDOW_EP, PLACEHOLDER_PLUGIN_ID, order, descriptor)
+            .map_err(|error| error.to_string())?;
+        application
+            .extensions()
+            .register(
+                &PANEL_FACTORY_EP,
+                PLACEHOLDER_PLUGIN_ID,
+                order,
+                PanelFactoryContribution::new(key, panel_factory),
+            )
             .map_err(|error| error.to_string())?;
     }
     Ok(())
 }
 
-/// 产品工具窗面板工厂（由组合根按当前产品注册到插件面板工厂表）。
+/// 产品工具窗面板工厂（经 `PANEL_FACTORY_EP` 贡献，由核心启动装配统一投影）。
 pub fn panel_factory(facts: PanelFacts) -> PanelFactory {
     placeholder_factory(facts)
 }
@@ -77,5 +89,25 @@ mod tests {
         );
         assert!(windows[1].title.contains("Python"));
         assert!(windows[2].title.contains("Rust"));
+    }
+
+    #[test]
+    fn placeholder_install_registers_tool_windows_and_panel_factories() {
+        let base = std::env::temp_dir().join(format!("keyide-placeholders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let app = Application::new(&base);
+        keyide_platform::tool_windows::declare_extensions(&app).expect("声明工具窗口扩展点");
+        keyide_ui::api::panels::declare_extensions(&app).expect("声明面板工厂扩展点");
+        install(&app).expect("注册产品占位工具窗与面板工厂");
+        assert_eq!(app.extensions().items(&TOOL_WINDOW_EP).len(), 3);
+        let factories = app.extensions().items(&PANEL_FACTORY_EP);
+        let keys: Vec<&str> = factories.iter().map(|entry| entry.value.key()).collect();
+        assert_eq!(keys, ["database", "python-console", "rust"]);
+        assert!(
+            factories
+                .iter()
+                .all(|entry| entry.plugin == PLACEHOLDER_PLUGIN_ID)
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

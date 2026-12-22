@@ -23,52 +23,18 @@ pub const BUILTIN_PLUGINS: &[&dyn Plugin] = &[
     &git::GitPlugin,
 ];
 
-/// 注册内置插件的 UI 面板工厂（组合根调用；插件 UI 代码留在各自 crate）。
-/// 只注册活动产品实际装载的插件工厂，minimal 等产品不会拿到未装载插件的面板实现。
-pub fn register_panel_factories(cx: &mut gpui_kit::App, profile: &crate::product::ProductProfile) {
-    let loaded = |id: &str| {
-        profile
-            .plugins
-            .iter()
-            .any(|plugin| plugin.descriptor().id.0 == id)
-    };
-    if loaded("vcs-github") {
-        keyide_ui::api::panels::register_panel_factory(
-            cx,
-            "pull-requests",
-            vcs_github::pull_requests_factory,
-        );
-    }
-    if loaded("git") {
-        keyide_ui::api::panels::register_panel_factory(cx, "commit", git::commit_factory);
-        keyide_ui::api::panels::register_panel_factory(cx, "diff", git::diff_factory);
-    }
-    if loaded("cmake") {
-        keyide_ui::api::panels::register_panel_factory(cx, "targets", cmake::targets_factory);
-    }
-    if profile.id == keyide_product_idea::ID {
-        for key in ["database", "python-console", "rust"] {
-            keyide_ui::api::panels::register_panel_factory(
-                cx,
-                key,
-                keyide_product_idea::placeholders::panel_factory,
-            );
-        }
-    }
-}
-
-/// 测试用：四个内置单元 + 核心编辑区贡献装入平台扩展点后投影出的工具窗口注册表。
+/// 测试用应用：声明内置插件装载与面板工厂贡献所需的扩展点。
 #[cfg(test)]
-pub fn full_registry() -> crate::plugin::Registry {
-    use crate::plugin::{Registry, TOOL_WINDOW_EP, declare_extensions};
+fn plugin_test_application(tag: &str) -> keyide_platform::Application {
     use keyide_platform::Application;
-    use keyide_platform::plugin::PluginId;
     use std::path::PathBuf;
 
     let app = Application::new(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-tmp/full-registry"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/test-tmp")
+            .join(tag),
     );
-    declare_extensions(&app).expect("声明工具窗口扩展点");
+    crate::plugin::declare_extensions(&app).expect("声明工具窗口扩展点");
     app.extensions()
         .declare(&keyide_platform::file_types::FILE_TYPE_EP)
         .expect("声明文件类型扩展点");
@@ -86,6 +52,17 @@ pub fn full_registry() -> crate::plugin::Registry {
         .expect("声明测试运行器提供者扩展点");
     crate::diff::declare_extensions(&app);
     keyide_platform::ui::settings::declare_extensions(&app).expect("声明设置 EP");
+    keyide_ui::api::panels::declare_extensions(&app).expect("声明面板工厂 EP");
+    app
+}
+
+/// 测试用：四个内置单元 + 核心编辑区贡献装入平台扩展点后投影出的工具窗口注册表。
+#[cfg(test)]
+pub fn full_registry() -> crate::plugin::Registry {
+    use crate::plugin::{Registry, TOOL_WINDOW_EP};
+    use keyide_platform::plugin::PluginId;
+
+    let app = plugin_test_application("full-registry");
     let report = app.load_plugins(BUILTIN_PLUGINS);
     keyide_product_idea::placeholders::install(&app).expect("产品占位工具窗描述符应由产品包注册");
     assert!(
@@ -161,24 +138,32 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn plugin_panel_factories_follow_the_active_product_plugin_table(
+    fn plugin_panel_factories_come_from_extension_point_contributions(
         cx: &mut gpui_kit::TestAppContext,
     ) {
+        let app = plugin_test_application("panel-factories");
         cx.update(|cx| {
-            register_panel_factories(cx, &crate::product::MINIMAL);
             for key in ["pull-requests", "commit", "diff", "targets"] {
                 assert!(
                     keyide_ui::api::panels::plugin_panel_factory(cx, key, probe_facts(key))
                         .is_none(),
-                    "minimal 不应注册未装载插件的面板工厂 {key}"
+                    "未装载插件时不应存在面板工厂 {key}"
                 );
             }
-            register_panel_factories(cx, &crate::product::IDEA);
+        });
+        let report = app.load_plugins(BUILTIN_PLUGINS);
+        assert!(
+            report.failures.is_empty(),
+            "内置插件不应装载失败：{:?}",
+            report.failures
+        );
+        cx.update(|cx| {
+            keyide_ui::api::panels::install_panel_factory_contributions(cx, &app);
             for key in ["pull-requests", "commit", "diff", "targets"] {
                 assert!(
                     keyide_ui::api::panels::plugin_panel_factory(cx, key, probe_facts(key))
                         .is_some(),
-                    "IDEA 应注册插件面板工厂 {key}"
+                    "装载插件后应注册面板工厂 {key}"
                 );
             }
         });

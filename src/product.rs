@@ -220,9 +220,6 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
                 );
             }),
             install_settings_entry_menu: Rc::new(keyide_product_idea::settings_entry_menu::install),
-            register_panel_factories: Rc::new(move |cx| {
-                crate::plugins::register_panel_factories(cx, profile);
-            }),
             local_history_open: Rc::new(|file, window, cx| {
                 let scope = file
                     .map(keyide_product_idea::local_history::LocalHistoryScope::File)
