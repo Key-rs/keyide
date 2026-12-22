@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/keyide-base",
+    "crates/keyide-tasks",
     "crates/keyide-platform",
     "crates/keyide-ui",
     "crates/keyide-ui-model",
@@ -17,6 +18,7 @@ members = [
 default-members = [
     ".",
     "crates/keyide-base",
+    "crates/keyide-tasks",
     "crates/keyide-platform",
     "crates/keyide-ui",
     "crates/keyide-ui-model",

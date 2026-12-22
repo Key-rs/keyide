@@ -21,7 +21,7 @@ use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::FutureExt as _;
 
-use crate::runtime::{Runtime, RuntimeContext, RuntimeTask};
+use keyide_base::runtime::{Runtime, RuntimeContext, RuntimeTask};
 
 /// 任务优先级：进入分组队列时高优先级先启动；同优先级按提交顺序。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1630,7 +1630,7 @@ impl TaskServiceInner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::gpui_runtime as test_rt;
+    use crate::test_runtime as test_rt;
     use gpui_kit::TestAppContext;
 
     #[gpui_kit::test]

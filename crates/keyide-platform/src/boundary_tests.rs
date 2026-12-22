@@ -873,6 +873,74 @@ fn keyide_base_crate_stays_neutral_primitives() {
 }
 
 #[test]
+fn keyide_tasks_crate_depends_only_on_base_and_futures() {
+    let root = product_root();
+    let manifest = fs::read_to_string(root.join("crates/keyide-tasks/Cargo.toml"))
+        .expect("读取 keyide-tasks Cargo.toml");
+    let deps = cargo_dependency_names(&manifest, "dependencies");
+    let allowed = ["keyide-base", "futures"];
+    let unexpected: Vec<&String> = deps
+        .iter()
+        .filter(|dep| !allowed.contains(&dep.as_str()))
+        .collect();
+    assert!(
+        unexpected.is_empty(),
+        "keyide-tasks 依赖超出任务层白名单: {unexpected:?}"
+    );
+    assert!(
+        deps.iter().any(|dep| dep == "keyide-base"),
+        "keyide-tasks 必须依赖 keyide-base: {deps:?}"
+    );
+    let dev_deps = cargo_dependency_names(&manifest, "dev-dependencies");
+    for dep in &dev_deps {
+        assert!(
+            !dep.starts_with("keyide-product")
+                && dep != "keyide"
+                && dep != "keyide-platform"
+                && dep != "gpui",
+            "keyide-tasks 测试不得依赖平台/产品/根包/直接 gpui: {dep}"
+        );
+    }
+    let mut files = Vec::new();
+    collect_product_source_files(&root.join("crates/keyide-tasks/src"), &mut files);
+    assert!(!files.is_empty(), "应扫描到 keyide-tasks 源码");
+    let mut failures = Vec::new();
+    for file in files {
+        if file.file_name().and_then(|name| name.to_str()) == Some("test_runtime.rs") {
+            // 仅 cfg(test) 使用的 GPUI 运行时夹具（对应平台 test_support::gpui_runtime）。
+            continue;
+        }
+        let source = fs::read_to_string(&file).expect("读取 keyide-tasks 源码");
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let code = production_code(&source);
+        for token in [
+            "gpui_kit",
+            "gpui",
+            "keyide_ui",
+            "keyide_product",
+            "keyide::",
+        ] {
+            if find_ident(&code, token) || (token.ends_with("::") && code.contains(token)) {
+                failures.push(format!("{relative}: 禁止出现 `{token}`"));
+            }
+        }
+        let text = production_text(&source);
+        if text.contains("include_bytes!") || text.contains("include_str!") {
+            failures.push(format!("{relative}: 任务层不得内嵌资产"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "keyide-tasks 边界违规:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
 fn product_boundary_checks_catch_injected_plugin_and_ui_violations() {
     let bad_plugin = r#"
         use crate::plugins::git::GitVcs;

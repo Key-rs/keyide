@@ -9,6 +9,7 @@
 pub use keyide_base::{
     bus, credentials, disposer, json_transport, paths, regex_support, runtime, services, version,
 };
+pub use keyide_tasks::tasks;
 
 pub mod appearance;
 pub mod application;
@@ -45,7 +46,6 @@ pub mod search;
 pub mod settings;
 pub mod settings_pages;
 pub mod status_bar;
-pub mod tasks;
 pub mod telemetry;
 pub mod test_runner;
 #[cfg(any(test, feature = "test-support"))]
