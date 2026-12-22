@@ -19,7 +19,6 @@ use crate::api::kit::{
     px,
 };
 use crate::api::settings::ui::controls;
-use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
@@ -485,16 +484,6 @@ pub(super) fn watch_inputs(
 }
 
 impl SettingsPagesHost {
-    pub(super) fn file_colors_init(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> FileColorsUiState {
-        let _ = application;
-        FileColorsUiState::new(window, cx, settings)
-    }
-
     fn file_colors_toggle_enabled(&mut self, cx: &mut Context<Self>) {
         self.file_colors_ui.enabled = !self.file_colors_ui.enabled;
         cx.notify();
@@ -720,15 +709,7 @@ impl SettingsPagesHost {
     }
 
     pub(super) fn file_colors_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         self.file_colors_ui.reload(settings.as_ref(), window, cx);
         cx.notify();
     }

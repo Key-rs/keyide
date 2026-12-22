@@ -734,15 +734,7 @@ impl SettingsPagesHost {
     }
 
     pub(super) fn appearance_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         let current_theme = crate::api::design::current_theme_name(cx);
         let application = self.application.clone();
         self.appearance_ui.reload(

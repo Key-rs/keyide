@@ -537,15 +537,6 @@ fn validate_draft(draft: &DraftSnapshot) -> Result<(), String> {
 }
 
 impl SettingsPagesHost {
-    pub(super) fn http_proxy_init(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> HttpProxyUiState {
-        HttpProxyUiState::new(window, cx, application, settings)
-    }
-
     fn http_proxy_set_mode(&mut self, mode: ProxyMode, cx: &mut Context<Self>) {
         self.http_proxy_ui.mode = mode;
         if mode != ProxyMode::Manual {
@@ -638,15 +629,7 @@ impl SettingsPagesHost {
 
     pub(super) fn http_proxy_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let application = self.application.clone();
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         self.http_proxy_ui
             .reload(application.as_ref(), settings.as_ref(), window, cx);
         cx.notify();

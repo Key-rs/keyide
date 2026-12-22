@@ -380,7 +380,7 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
         PREFIX
     }
 
-    fn input_entities(&self) -> Vec<Entity<InputState>> {
+    fn input_entities(&self, _host: &IdeaSettingsPages) -> Vec<Entity<InputState>> {
         vec![
             self.inputs.issue_regexp.clone(),
             self.inputs.link_regexp.clone(),
@@ -389,11 +389,11 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
         ]
     }
 
-    fn is_dirty(&self, _cx: &App) -> bool {
+    fn is_dirty(&self, _host: &IdeaSettingsPages, _cx: &App) -> bool {
         self.state.borrow().is_dirty()
     }
 
-    fn validate(&self, _cx: &App) -> Result<(), String> {
+    fn validate(&self, _host: &IdeaSettingsPages, _cx: &App) -> Result<(), String> {
         if let Some(error) = &self.register_error {
             return Err(error.clone());
         }
@@ -402,21 +402,30 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
         keys().validate_all(&current)
     }
 
-    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(
+        &self,
+        _host: &IdeaSettingsPages,
+        _cx: &App,
+    ) -> Vec<(String, SettingScope, Value)> {
         let state = self.state.borrow();
         let current = BTreeMap::from([(KEY_LINKS.to_string(), state.serialize_links())]);
         let baseline = BTreeMap::from([(KEY_LINKS.to_string(), serialize_links(&state.baseline))]);
         keys().build_updates(&current, &baseline)
     }
 
-    fn mark_saved(&mut self, _cx: &App) {
+    fn mark_saved(&mut self, _host: &mut IdeaSettingsPages, _cx: &App) {
         let mut state = self.state.borrow_mut();
         state.baseline = state.links.clone();
         state.selected = None;
         state.close_dialogs();
     }
 
-    fn discard(&mut self, _window: &mut Window, cx: &mut Context<IdeaSettingsPages>) {
+    fn discard(
+        &mut self,
+        _host: &mut IdeaSettingsPages,
+        _window: &mut Window,
+        cx: &mut Context<IdeaSettingsPages>,
+    ) {
         let loaded = keys().load_all(self.settings.as_ref());
         let links = parse_links(loaded.get(KEY_LINKS));
         *self.state.borrow_mut() = IssueNavigationState::new(links);
@@ -424,7 +433,13 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
     }
 
     #[allow(clippy::vec_init_then_push)]
-    fn render(&self, s: &Settings, cx: &mut Context<IdeaSettingsPages>) -> AnyElement {
+    fn render(
+        &self,
+        _host: &IdeaSettingsPages,
+        _node: &keyide_ui::api::settings::ui::tree::TreeNode,
+        s: &Settings,
+        cx: &mut Context<IdeaSettingsPages>,
+    ) -> AnyElement {
         self.sync_inputs_from_entities(cx);
         let state = Rc::clone(&self.state);
         let weak = cx.weak_entity();
@@ -1136,7 +1151,7 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
         page.into_any_element()
     }
 
-    fn debug_input(&self, field: &str) -> Option<Entity<InputState>> {
+    fn debug_input(&self, _host: &IdeaSettingsPages, field: &str) -> Option<Entity<InputState>> {
         Some(match field {
             "issue_regexp" => self.inputs.issue_regexp.clone(),
             "link_regexp" => self.inputs.link_regexp.clone(),
@@ -1146,7 +1161,7 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
         })
     }
 
-    fn debug_value(&self, field: &str) -> Option<String> {
+    fn debug_value(&self, _host: &IdeaSettingsPages, field: &str) -> Option<String> {
         let state = self.state.borrow();
         Some(match field {
             "links" => state.serialize_links().to_string(),

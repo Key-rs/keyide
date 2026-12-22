@@ -151,13 +151,6 @@ impl UpdatesUiState {
 }
 
 impl SettingsPagesHost {
-    pub(super) fn updates_init(
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> UpdatesUiState {
-        UpdatesUiState::new(application, settings)
-    }
-
     fn updates_toggle(&mut self, key: &'static str, cx: &mut Context<Self>) {
         let next = !self.updates_ui.get(key);
         self.updates_ui.set(key, next);
@@ -180,15 +173,7 @@ impl SettingsPagesHost {
     }
 
     pub(super) fn updates_discard(&mut self, cx: &mut Context<Self>) {
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         self.updates_ui.reload(settings.as_ref());
         cx.notify();
     }

@@ -489,22 +489,8 @@ impl NotificationsUiState {
 }
 
 impl SettingsPagesHost {
-    pub(super) fn notifications_init(
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> NotificationsUiState {
-        NotificationsUiState::new(application, settings)
-    }
-
     fn notifications_settings(&self) -> Option<SettingsService> {
-        self.project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            })
+        self.page_settings()
     }
 
     pub(super) fn notifications_discard(&mut self, cx: &mut Context<Self>) {

@@ -69,6 +69,7 @@ fn plugin_crates_contribute_owned_pages_toggle_and_preserve_settings(cx: &mut Te
         let expected_factory = match id {
             "vcs.git" => "vcs.git",
             "vcs.github" => "vcs.github",
+            "tools.terminal" => "tools.terminal",
             _ => "generic.page",
         };
         assert_eq!(entry.value.kind.factory_key(), Some(expected_factory));

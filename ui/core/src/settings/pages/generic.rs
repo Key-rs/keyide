@@ -32,6 +32,81 @@ pub const STORAGE_PREFIX: &str = keyide_platform::settings::LEGACY_PRODUCT_SETTI
 type LeafUpdate = (String, SettingScope, Value);
 type LeafUpdateResult = Result<Vec<LeafUpdate>, (String, String)>;
 
+/// 插件贡献的通用叶页模块：状态仍复用 `GenericPagesDraft`，但通过统一
+/// `SettingsPageModule` 工厂进入宿主分发与懒实例化路径。
+pub struct GenericPageModule {
+    page_id: &'static str,
+    key_prefix: &'static str,
+}
+
+impl GenericPageModule {
+    pub fn new(page_id: &'static str, key_prefix: &'static str) -> Self {
+        Self {
+            page_id,
+            key_prefix,
+        }
+    }
+}
+
+impl crate::settings::ui::page_module::SettingsPageModule<SettingsPagesHost> for GenericPageModule {
+    fn page_id(&self) -> &'static str {
+        self.page_id
+    }
+
+    fn factory_key(&self) -> &'static str {
+        self.page_id
+    }
+
+    fn key_prefix(&self) -> &'static str {
+        self.key_prefix
+    }
+
+    fn is_dirty(&self, host: &SettingsPagesHost, cx: &App) -> bool {
+        host.leaf_pages.page_dirty(self.page_id, cx)
+    }
+
+    fn build_updates(
+        &self,
+        _host: &SettingsPagesHost,
+        _cx: &App,
+    ) -> Vec<(String, SettingScope, Value)> {
+        Vec::new()
+    }
+
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {}
+
+    fn discard(
+        &mut self,
+        host: &mut SettingsPagesHost,
+        window: &mut Window,
+        cx: &mut Context<SettingsPagesHost>,
+    ) {
+        let settings = host.page_settings();
+        host.leaf_pages
+            .reload_page(self.page_id, window, cx, settings.as_ref());
+        cx.notify();
+    }
+
+    fn render(
+        &self,
+        host: &SettingsPagesHost,
+        node: &crate::api::settings::ui::tree::TreeNode,
+        style: &Settings,
+        cx: &mut Context<SettingsPagesHost>,
+    ) -> AnyElement {
+        host.generic_page(self.page_id, node, style, cx)
+            .unwrap_or_else(|| panic!("通用设置页 {} 的状态未同步", self.page_id))
+    }
+
+    fn debug_input(&self, host: &SettingsPagesHost, field: &str) -> Option<Entity<InputState>> {
+        host.leaf_pages.input_for(self.page_id, field)
+    }
+
+    fn debug_value(&self, host: &SettingsPagesHost, field: &str) -> Option<String> {
+        host.leaf_pages.option_initial(self.page_id, field)
+    }
+}
+
 pub fn storage_key(page_id: &str, option_key: &str) -> String {
     format!("{STORAGE_PREFIX}.{page_id}.{option_key}")
 }
@@ -296,7 +371,8 @@ fn collect_generic_leaf_specs(
             if node.has_children() {
                 walk(&node.children, &node.title, &root, out);
             } else if node.kind == crate::api::settings::ui::tree::NodeKind::Page
-                && node.factory_key.as_deref() == Some("generic.page")
+                && (node.factory_key.as_deref() == Some("generic.page")
+                    || spec::registered_page_spec(&node.id).is_some())
             {
                 out.push((
                     node.id.clone(),
@@ -696,15 +772,7 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         self.leaf_pages
             .reload_page(page_id, window, cx, settings.as_ref());
         let _ = self.view.update(cx, |view, cx| {

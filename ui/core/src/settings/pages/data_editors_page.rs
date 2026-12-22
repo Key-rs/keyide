@@ -534,24 +534,8 @@ pub(super) fn watch_inputs(
 }
 
 impl SettingsPagesHost {
-    pub(super) fn data_editors_init(
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> DataEditorsUiState {
-        DataEditorsUiState::new(application, settings, window, cx)
-    }
-
     fn data_editors_settings(&self) -> Option<SettingsService> {
-        self.project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            })
+        self.page_settings()
     }
 
     pub(super) fn data_editors_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {

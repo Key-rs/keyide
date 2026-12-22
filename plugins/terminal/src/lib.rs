@@ -1,13 +1,17 @@
 //! `terminal` 单元：图标出自 `plugins/terminal/lib/terminal.jar`。
 
+use std::sync::Arc;
+
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::settings::SettingScope;
 use keyide_platform::tool_windows::{
     ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
 };
 use keyide_platform::ui::settings::{ConfigurableEP, contribute_project_configurable};
+use keyide_ui::api::settings::catalog::register_factory;
 use keyide_ui::api::settings::pages::{
-    OptionKind, OptionSpec, SectionSpec, register_generic_page_spec,
+    GenericPageModule, OptionKind, OptionSpec, SectionSpec,
+    factory_registry::register_page_factory, register_generic_page_spec,
 };
 
 fn terminal_settings_spec() -> Vec<SectionSpec> {
@@ -63,6 +67,16 @@ impl Plugin for TerminalPlugin {
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
         register_generic_page_spec("tools.terminal", terminal_settings_spec);
+        register_page_factory(
+            "tools.terminal",
+            Arc::new(|_window, _cx, _init| {
+                Box::new(GenericPageModule::new(
+                    "tools.terminal",
+                    keyide_platform::product_settings_key_prefix!("tools.terminal"),
+                ))
+            }),
+        );
+        register_factory("tools.terminal");
         contribute_tool_window(
             host,
             ToolWindowDescriptor::new("terminal", "终端", ToolWindowAnchor::Bottom, 1)
@@ -79,7 +93,7 @@ impl Plugin for TerminalPlugin {
                 .with_keywords(["terminal", "终端", "shell", "控制台"])
                 .in_scope(SettingScope::Project)
                 .with_group("group.tools")
-                .with_factory_key("generic.page"),
+                .with_factory_key("tools.terminal"),
         );
     }
 }

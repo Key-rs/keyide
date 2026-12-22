@@ -367,23 +367,8 @@ fn text_label(
 }
 
 impl SettingsPagesHost {
-    pub(super) fn breadcrumbs_init(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> BreadcrumbsUiState {
-        BreadcrumbsUiState::new(settings, window, cx)
-    }
-
     fn breadcrumbs_settings(&self) -> Option<SettingsService> {
-        self.project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            })
+        self.page_settings()
     }
 
     pub(super) fn breadcrumbs_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {

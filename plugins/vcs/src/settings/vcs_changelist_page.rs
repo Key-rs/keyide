@@ -196,23 +196,27 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsChangelistModule {
         PREFIX
     }
 
-    fn is_dirty(&self, _cx: &App) -> bool {
+    fn is_dirty(&self, _host: &IdeaSettingsPages, _cx: &App) -> bool {
         self.state.borrow().is_dirty()
     }
 
-    fn validate(&self, _cx: &App) -> Result<(), String> {
+    fn validate(&self, _host: &IdeaSettingsPages, _cx: &App) -> Result<(), String> {
         if let Some(error) = &self.register_error {
             return Err(error.clone());
         }
         keys().validate_all(&self.state.borrow().effective_values())
     }
 
-    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(
+        &self,
+        _host: &IdeaSettingsPages,
+        _cx: &App,
+    ) -> Vec<(String, SettingScope, Value)> {
         let state = self.state.borrow();
         keys().build_updates(&state.effective_values(), &state.baseline)
     }
 
-    fn mark_saved(&mut self, _cx: &App) {
+    fn mark_saved(&mut self, _host: &mut IdeaSettingsPages, _cx: &App) {
         let mut state = self.state.borrow_mut();
         let effective = state.effective_values();
         state.values = effective.clone();
@@ -221,13 +225,24 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsChangelistModule {
         state.combo_open = false;
     }
 
-    fn discard(&mut self, _window: &mut Window, cx: &mut Context<IdeaSettingsPages>) {
+    fn discard(
+        &mut self,
+        _host: &mut IdeaSettingsPages,
+        _window: &mut Window,
+        cx: &mut Context<IdeaSettingsPages>,
+    ) {
         let loaded = keys().load_all(self.settings.as_ref());
         *self.state.borrow_mut() = ChangelistState::new(loaded);
         cx.notify();
     }
 
-    fn render(&self, s: &Settings, cx: &mut Context<IdeaSettingsPages>) -> AnyElement {
+    fn render(
+        &self,
+        _host: &IdeaSettingsPages,
+        _node: &keyide_ui::api::settings::ui::tree::TreeNode,
+        s: &Settings,
+        cx: &mut Context<IdeaSettingsPages>,
+    ) -> AnyElement {
         let state = Rc::clone(&self.state);
         let weak = cx.weak_entity();
         let active_vcs = project_has_active_vcs(self.application.as_ref(), self.project.as_ref());
@@ -581,7 +596,7 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsChangelistModule {
         page.into_any_element()
     }
 
-    fn debug_value(&self, field: &str) -> Option<String> {
+    fn debug_value(&self, _host: &IdeaSettingsPages, field: &str) -> Option<String> {
         let state = self.state.borrow();
         Some(match field {
             "create_changelists_automatically" | "enable_partial_changelists" => {

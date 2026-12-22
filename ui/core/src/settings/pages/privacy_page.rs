@@ -143,13 +143,6 @@ impl PrivacyUiState {
 }
 
 impl SettingsPagesHost {
-    pub(super) fn privacy_init(
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> PrivacyUiState {
-        PrivacyUiState::new(application, settings)
-    }
-
     fn privacy_toggle(&mut self, key: &'static str, cx: &mut Context<Self>) {
         let next = !self.privacy_ui.get(key);
         self.privacy_ui.set(key, next);
@@ -157,15 +150,7 @@ impl SettingsPagesHost {
     }
 
     pub(super) fn privacy_discard(&mut self, cx: &mut Context<Self>) {
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         self.privacy_ui.reload(settings.as_ref());
         cx.notify();
     }

@@ -171,15 +171,6 @@ impl LanguageRegionUiState {
 }
 
 impl SettingsPagesHost {
-    pub(super) fn language_region_init(
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-        window: &mut crate::api::kit::Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> LanguageRegionUiState {
-        LanguageRegionUiState::new(application, settings, window, cx)
-    }
-
     fn language_region_toggle_menu(&mut self, menu: OpenMenu, cx: &mut Context<Self>) {
         let next = if self.language_region_ui.open_menu == Some(menu) {
             None
@@ -219,15 +210,7 @@ impl SettingsPagesHost {
 
     pub(super) fn language_region_discard(&mut self, cx: &mut Context<Self>) {
         let application = self.application.clone();
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         self.language_region_ui
             .reload(application.as_ref(), settings.as_ref());
         cx.notify();

@@ -12,6 +12,7 @@ mod backup_sync_page;
 mod breadcrumbs_page;
 mod certificates_page;
 mod console_font_page;
+mod core_modules;
 mod data_editors_page;
 mod date_format_page;
 mod editor_console_page;
@@ -55,7 +56,7 @@ mod trusted_locations_page;
 mod updates_page;
 pub mod widgets;
 
-pub use generic::GenericPagesDraft;
+pub use generic::{GenericPageModule, GenericPagesDraft};
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -82,6 +83,16 @@ pub fn tr(cx: &App, key: &str) -> SharedString {
         .map(|application| application.i18n().text_or_key(key))
         .unwrap_or_else(|| key.to_string())
         .into()
+}
+
+pub(super) fn settings_key_owned(prefix: &str, key: &str) -> bool {
+    if prefix.is_empty() {
+        false
+    } else if prefix.ends_with('.') {
+        key.starts_with(prefix)
+    } else {
+        key == prefix || key.starts_with(&format!("{prefix}."))
+    }
 }
 
 pub struct SettingsPagesHost {
@@ -163,90 +174,86 @@ impl SettingsPagesHost {
             current_theme,
         );
         let accessibility_ui =
-            SettingsPagesHost::accessibility_init(init.application.as_ref(), settings.as_ref());
+            accessibility::AccessibilityUiState::new(init.application.as_ref(), settings.as_ref());
         let updates_ui =
-            SettingsPagesHost::updates_init(init.application.as_ref(), settings.as_ref());
+            updates_page::UpdatesUiState::new(init.application.as_ref(), settings.as_ref());
         let privacy_ui =
-            SettingsPagesHost::privacy_init(init.application.as_ref(), settings.as_ref());
-        let date_format_ui = SettingsPagesHost::date_format_init(
+            privacy_page::PrivacyUiState::new(init.application.as_ref(), settings.as_ref());
+        let date_format_ui =
+            date_format_page::DateFormatUiState::new(window, cx, settings.as_ref());
+        let certificates_ui =
+            certificates_page::CertificatesUiState::new(window, cx, settings.as_ref());
+        let http_proxy_ui = http_proxy_page::HttpProxyUiState::new(
             window,
             cx,
             init.application.as_ref(),
             settings.as_ref(),
         );
-        let certificates_ui = SettingsPagesHost::certificates_init(
+        let passwords_ui = passwords_page::PasswordsUiState::new(
             window,
             cx,
             init.application.as_ref(),
             settings.as_ref(),
         );
-        let http_proxy_ui = SettingsPagesHost::http_proxy_init(
-            window,
-            cx,
-            init.application.as_ref(),
-            settings.as_ref(),
-        );
-        let passwords_ui = SettingsPagesHost::passwords_init(
-            window,
-            cx,
-            init.application.as_ref(),
-            settings.as_ref(),
-        );
-        let file_colors_ui = SettingsPagesHost::file_colors_init(
-            window,
-            cx,
-            init.application.as_ref(),
-            settings.as_ref(),
-        );
-        let scopes_ui = SettingsPagesHost::scopes_init(
-            window,
-            cx,
-            init.application.as_ref(),
-            settings.as_ref(),
-        );
-        let language_region_ui = SettingsPagesHost::language_region_init(
+        let file_colors_ui =
+            file_colors_page::FileColorsUiState::new(window, cx, settings.as_ref());
+        let scopes_ui = scopes_page::ScopesUiState::new(window, cx, settings.as_ref());
+        let language_region_ui = language_region_page::LanguageRegionUiState::new(
             init.application.as_ref(),
             settings.as_ref(),
             window,
             cx,
         );
-        let menus_ui = SettingsPagesHost::menus_toolbars_init(
+        let menus_ui = menus_toolbars::MenusToolbarsUiState::new(
             window,
             cx,
             init.application.as_ref(),
             settings.as_ref(),
         );
-        let notifications_ui =
-            SettingsPagesHost::notifications_init(init.application.as_ref(), settings.as_ref());
-        let data_editors_ui = SettingsPagesHost::data_editors_init(
+        let notifications_ui = notifications_page::NotificationsUiState::new(
+            init.application.as_ref(),
+            settings.as_ref(),
+        );
+        let data_editors_ui = data_editors_page::DataEditorsUiState::new(
             init.application.as_ref(),
             settings.as_ref(),
             window,
             cx,
         );
-        let quick_lists_ui = SettingsPagesHost::quick_lists_init(settings.as_ref(), window, cx);
-        let required_plugins_ui = SettingsPagesHost::required_plugins_init(settings.as_ref());
+        let quick_lists_ui =
+            quick_lists_page::QuickListsUiState::new(settings.as_ref(), window, cx);
+        let required_plugins_ui =
+            required_plugins_page::RequiredPluginsUiState::new(settings.as_ref());
         let trusted_locations_ui =
-            SettingsPagesHost::trusted_locations_init(settings.as_ref(), window, cx);
+            trusted_locations_page::TrustedLocationsUiState::new(settings.as_ref(), window, cx);
         let path_variables_ui =
-            SettingsPagesHost::path_variables_init(settings.as_ref(), window, cx);
+            path_variables_page::PathVariablesUiState::new(settings.as_ref(), window, cx);
         let presentation_assistant_ui =
-            SettingsPagesHost::presentation_assistant_init(settings.as_ref(), window, cx);
-        let backup_sync_ui = SettingsPagesHost::backup_sync_init(settings.as_ref(), window, cx);
-        let breadcrumbs_ui = SettingsPagesHost::breadcrumbs_init(settings.as_ref(), window, cx);
+            presentation_assistant_page::PresentationAssistantUiState::new(
+                settings.as_ref(),
+                window,
+                cx,
+            );
+        let backup_sync_ui =
+            backup_sync_page::BackupSyncUiState::new(settings.as_ref(), window, cx);
+        let breadcrumbs_ui =
+            breadcrumbs_page::BreadcrumbsUiState::new(settings.as_ref(), window, cx);
         let editor_console_ui =
-            SettingsPagesHost::editor_console_init(settings.as_ref(), window, cx);
-        let sticky_lines_ui = SettingsPagesHost::sticky_lines_init(settings.as_ref(), window, cx);
+            editor_console_page::EditorConsoleUiState::new(settings.as_ref(), window, cx);
+        let sticky_lines_ui =
+            sticky_lines_page::StickyLinesUiState::new(settings.as_ref(), window, cx);
         let editor_folding_ui =
-            SettingsPagesHost::editor_folding_init(settings.as_ref(), window, cx);
-        let editor_import_ui = SettingsPagesHost::editor_import_init(settings.as_ref(), window, cx);
+            editor_folding_page::EditorFoldingUiState::new(settings.as_ref(), window, cx);
+        let editor_import_ui =
+            editor_import_page::EditorImportUiState::new(settings.as_ref(), window, cx);
         let live_templates_ui =
-            SettingsPagesHost::live_templates_init(settings.as_ref(), window, cx);
+            live_templates_page::LiveTemplatesUiState::new(settings.as_ref(), window, cx);
         let actions_on_save_ui =
-            SettingsPagesHost::actions_on_save_init(settings.as_ref(), window, cx);
-        let console_font_ui = SettingsPagesHost::console_font_init(settings.as_ref(), window, cx);
+            actions_on_save_page::ActionsOnSaveUiState::new(settings.as_ref(), window, cx);
+        let console_font_ui =
+            console_font_page::ConsoleFontUiState::new(settings.as_ref(), window, cx);
         let external_tools_ui =
-            SettingsPagesHost::external_tools_init(settings.as_ref(), window, cx);
+            external_tools_page::ExternalToolsUiState::new(settings.as_ref(), window, cx);
         let mut subscriptions = vec![
             date_format_page::watch_input(&date_format_ui.input, cx),
             certificates_page::watch_input(&certificates_ui.add_input, cx),
@@ -279,10 +286,10 @@ impl SettingsPagesHost {
             settings: settings.clone(),
             view: init.view.clone(),
         };
-        let modules = vec![
-            Box::new(reader_mode_page::init_page(window, cx, page_init.clone()))
-                as Box<dyn SettingsPageModule<SettingsPagesHost>>,
-        ];
+        let mut modules: Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>> = vec![Box::new(
+            reader_mode_page::init_page(window, cx, page_init.clone()),
+        )];
+        modules.extend(core_modules::core_pages());
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -343,7 +350,19 @@ impl SettingsPagesHost {
             .borrow()
             .iter()
             .find(|module| module.page_id() == page_id)
-            .and_then(|module| module.debug_value(field))
+            .and_then(|module| module.debug_value(self, field))
+    }
+
+    /// 解析当前页使用的设置服务（工程优先，其次应用服务）。
+    pub(super) fn page_settings(&self) -> Option<keyide_platform::settings::SettingsService> {
+        self.project
+            .as_ref()
+            .map(|project| project.settings_service().clone())
+            .or_else(|| {
+                self.application
+                    .as_ref()
+                    .map(|application| application.settings_service().clone())
+            })
     }
 
     /// 新注册页面的输入框实体（测试/宿主驱动，可选实现）。
@@ -352,7 +371,7 @@ impl SettingsPagesHost {
             .borrow()
             .iter()
             .find(|module| module.page_id() == page_id)
-            .and_then(|module| module.debug_input(field))
+            .and_then(|module| module.debug_input(self, field))
     }
 
     fn module_content_widths(&self) -> Vec<(String, f32)> {
@@ -369,38 +388,10 @@ impl SettingsPagesHost {
 
     fn inputs(&self) -> Vec<Entity<InputState>> {
         let mut inputs = Vec::new();
-        inputs.extend(self.keymap.input_entities());
         inputs.extend(self.plugin_pages.inputs());
         inputs.extend(self.leaf_pages.inputs());
-        if let Some(input) = self.appearance_ui.background_input_for_settings() {
-            inputs.push(input);
-        }
-        inputs.push(self.menus_ui.search.clone());
-        inputs.push(self.menus_ui.edit_input.clone());
-        inputs.push(self.date_format_ui.input.clone());
-        inputs.push(self.certificates_ui.add_input.clone());
-        inputs.extend(self.http_proxy_ui.input_entities());
-        inputs.extend(self.passwords_ui.input_entities());
-        inputs.extend(self.file_colors_ui.input_entities());
-        inputs.extend(self.scopes_ui.input_entities());
-        inputs.extend(self.data_editors_ui.input_entities());
-        inputs.extend(self.quick_lists_ui.input_entities());
-        inputs.extend(self.required_plugins_ui.input_entities());
-        inputs.extend(self.trusted_locations_ui.input_entities());
-        inputs.extend(self.path_variables_ui.input_entities());
-        inputs.extend(self.presentation_assistant_ui.input_entities());
-        inputs.extend(self.backup_sync_ui.input_entities());
-        inputs.extend(self.breadcrumbs_ui.input_entities());
-        inputs.extend(self.editor_console_ui.input_entities());
-        inputs.extend(self.sticky_lines_ui.input_entities());
-        inputs.extend(self.editor_folding_ui.input_entities());
-        inputs.extend(self.editor_import_ui.input_entities());
-        inputs.extend(self.live_templates_ui.input_entities());
-        inputs.extend(self.actions_on_save_ui.input_entities());
-        inputs.extend(self.console_font_ui.input_entities());
-        inputs.extend(self.external_tools_ui.input_entities());
         for module in self.modules.borrow().iter() {
-            inputs.extend(module.input_entities());
+            inputs.extend(module.input_entities(self));
         }
         inputs
     }
@@ -408,41 +399,11 @@ impl SettingsPagesHost {
     fn is_dirty(&self, cx: &App) -> bool {
         self.plugin_pages.is_dirty(cx)
             || self.leaf_pages.is_dirty(cx)
-            || self.appearance_ui.is_dirty()
-            || self.accessibility_ui.is_dirty()
-            || self.updates_ui.is_dirty()
-            || self.privacy_ui.is_dirty()
-            || self.date_format_is_dirty(cx)
-            || self.certificates_ui.is_dirty()
-            || self.http_proxy_ui.is_dirty(cx)
-            || self.passwords_ui.is_dirty(cx)
-            || self.file_colors_ui.is_dirty()
-            || self.scopes_ui.is_dirty(cx)
-            || self.language_region_ui.is_dirty()
-            || self.menus_ui.is_dirty()
-            || self.notifications_ui.is_dirty()
-            || self.data_editors_dirty(cx)
-            || self.quick_lists_dirty(cx)
-            || self.required_plugins_dirty()
-            || self.trusted_locations_dirty()
-            || self.path_variables_dirty(cx)
-            || self.presentation_assistant_dirty(cx)
-            || self.keymap_dirty(cx)
-            || self.backup_sync_dirty(cx)
-            || self.breadcrumbs_dirty(cx)
-            || self.editor_console_dirty(cx)
-            || self.sticky_lines_dirty(cx)
-            || self.editor_folding_dirty(cx)
-            || self.editor_import_dirty(cx)
-            || self.live_templates_dirty(cx)
-            || self.actions_on_save_dirty(cx)
-            || self.console_font_dirty(cx)
-            || self.external_tools_dirty(cx)
             || self
                 .modules
                 .borrow()
                 .iter()
-                .any(|module| module.is_dirty(cx))
+                .any(|module| module.is_dirty(self, cx))
     }
 
     fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
@@ -452,44 +413,12 @@ impl SettingsPagesHost {
             .iter()
             .find(|module| module.page_id() == page_id)
         {
-            return module.is_dirty(cx);
+            return module.is_dirty(self, cx);
         }
-        match page_id {
-            "look-feel" => self.appearance_ui.is_dirty(),
-            "accessibility" => self.accessibility_ui.is_dirty(),
-            "system-settings.updates" => self.updates_ui.is_dirty(),
-            "system-settings.privacy" => self.privacy_ui.is_dirty(),
-            "system-settings.date-format" => self.date_format_is_dirty(cx),
-            "system-settings.certificates" => self.certificates_ui.is_dirty(),
-            "system-settings.http-proxy" => self.http_proxy_ui.is_dirty(cx),
-            "system-settings.passwords" => self.passwords_ui.is_dirty(cx),
-            "file-colors" => self.file_colors_ui.is_dirty(),
-            "scopes" => self.scopes_ui.is_dirty(cx),
-            "system-settings.language-region" => self.language_region_ui.is_dirty(),
-            "menus-toolbars" => self.menus_ui.is_dirty(),
-            "notifications" => self.notifications_ui.is_dirty(),
-            "data-editors" => self.data_editors_dirty(cx),
-            "quick-lists" => self.quick_lists_dirty(cx),
-            "required-plugins" => self.required_plugins_dirty(),
-            "trusted-locations" => self.trusted_locations_dirty(),
-            "path-variables" => self.path_variables_dirty(cx),
-            "presentation-assistant" => self.presentation_assistant_dirty(cx),
-            "keymap" => self.keymap_dirty(cx),
-            "backup-sync" => self.backup_sync_dirty(cx),
-            "editor.general.breadcrumbs" => self.breadcrumbs_dirty(cx),
-            "editor.general.console" => self.editor_console_dirty(cx),
-            "editor.general.sticky-lines" => self.sticky_lines_dirty(cx),
-            "editor.code.folding" => self.editor_folding_dirty(cx),
-            "editor.general.import" => self.editor_import_dirty(cx),
-            "editor.live-templates" => self.live_templates_dirty(cx),
-            "tools.actions-on-save" => self.actions_on_save_dirty(cx),
-            "editor.console-font" => self.console_font_dirty(cx),
-            "tools.external-tools" => self.external_tools_dirty(cx),
-            other => other.strip_prefix("plugin:").map_or_else(
-                || self.plugin_pages.page_dirty(other, cx) || self.leaf_pages.page_dirty(other, cx),
-                |id| self.plugin_pages.page_dirty(id, cx),
-            ),
+        if let Some(id) = page_id.strip_prefix("plugin:") {
+            return self.plugin_pages.page_dirty(id, cx);
         }
+        self.plugin_pages.page_dirty(page_id, cx) || self.leaf_pages.page_dirty(page_id, cx)
     }
 
     fn validate_pages(&self, cx: &App) -> Result<(), (String, String)> {
@@ -505,59 +434,8 @@ impl SettingsPagesHost {
                 }
             }
         }
-        if let Err(error) = self.validate_date_format(cx) {
-            return Err(("system-settings.date-format".to_string(), error));
-        }
-        if let Err(error) = self.validate_http_proxy(cx) {
-            return Err(("system-settings.http-proxy".to_string(), error));
-        }
-        if let Err(error) = self.validate_passwords(cx) {
-            return Err(("system-settings.passwords".to_string(), error));
-        }
-        if let Err(error) = self.validate_scopes(cx) {
-            return Err(("scopes".to_string(), error));
-        }
-        if let Err(error) = self.quick_lists_validate(cx) {
-            return Err(("quick-lists".to_string(), error));
-        }
-        if let Err(error) = self.presentation_assistant_validate(cx) {
-            return Err(("presentation-assistant".to_string(), error));
-        }
-        if let Err(error) = self.keymap_validate(cx) {
-            return Err(("keymap".to_string(), error));
-        }
-        if let Err(error) = self.backup_sync_validate(cx) {
-            return Err(("backup-sync".to_string(), error));
-        }
-        if let Err(error) = self.breadcrumbs_validate(cx) {
-            return Err(("editor.general.breadcrumbs".to_string(), error));
-        }
-        if let Err(error) = self.editor_console_validate(cx) {
-            return Err(("editor.general.console".to_string(), error));
-        }
-        if let Err(error) = self.sticky_lines_validate(cx) {
-            return Err(("editor.general.sticky-lines".to_string(), error));
-        }
-        if let Err(error) = self.editor_folding_validate(cx) {
-            return Err(("editor.code.folding".to_string(), error));
-        }
-        if let Err(error) = self.editor_import_validate(cx) {
-            return Err(("editor.general.import".to_string(), error));
-        }
-        if let Err(error) = self.live_templates_validate(cx) {
-            return Err(("editor.live-templates".to_string(), error));
-        }
-        if let Err(error) = self.actions_on_save_validate(cx) {
-            return Err(("tools.actions-on-save".to_string(), error));
-        }
-        if let Err(error) = self.console_font_validate(cx) {
-            return Err(("editor.console-font".to_string(), error));
-        }
-        if let Err(error) = self.external_tools_validate(cx) {
-            return Err(("tools.external-tools".to_string(), error));
-        }
         for module in self.modules.borrow().iter() {
-            if let Err(error) = module.validate(cx) {
+            if let Err(error) = module.validate(self, cx) {
                 return Err((module.page_id().to_string(), error));
             }
         }
@@ -582,80 +460,26 @@ impl SettingsPagesHost {
             .build_updates(cx)
             .map_err(|(page_id, message)| (format!("plugin:{page_id}"), message))?;
         let leaf_updates = self.leaf_pages.build_updates(cx)?;
-        let appearance_updates = self.appearance_ui.build_updates();
-        let accessibility_updates = self.accessibility_ui.build_updates();
-        let updates_page_updates = self.updates_ui.build_updates();
-        let privacy_updates = self.privacy_ui.build_updates();
-        let date_format_updates = self.date_format_updates(cx);
-        let certificates_updates = self.certificates_updates();
-        let http_proxy_updates = self.http_proxy_updates(cx);
-        let passwords_updates = self.passwords_updates(cx);
-        let file_colors_updates = self.file_colors_updates();
-        let scopes_updates = self.scopes_updates(cx);
-        let language_region_updates = self.language_region_updates();
-        let menus_updates = self.menus_ui.build_updates();
-        let notifications_updates = self.notifications_ui.build_updates();
-        let data_editors_updates = self.data_editors_updates(cx);
-        let quick_lists_updates = self.quick_lists_updates(cx);
-        let required_plugins_updates = self.required_plugins_updates();
-        let trusted_locations_updates = self.trusted_locations_updates();
-        let path_variables_updates = self.path_variables_updates(cx);
-        let presentation_assistant_updates = self.presentation_assistant_updates(cx);
-        let breadcrumbs_updates = self.breadcrumbs_updates(cx);
-        let editor_console_updates = self.editor_console_updates(cx);
-        let sticky_lines_updates = self.sticky_lines_updates(cx);
-        let editor_folding_updates = self.editor_folding_updates(cx);
-        let editor_import_updates = self.editor_import_updates(cx);
-        let live_templates_updates = self.live_templates_updates(cx);
-        let actions_on_save_updates = self.actions_on_save_updates(cx);
-        let console_font_updates = self.console_font_updates(cx);
-        let external_tools_updates = self.external_tools_updates(cx);
         let module_updates: Vec<
             Vec<(
                 String,
                 keyide_platform::settings::SettingScope,
                 keyide_platform::serde_json::Value,
             )>,
-        > = self
-            .modules
-            .borrow()
-            .iter()
-            .map(|module| module.build_updates(cx))
-            .collect();
+        > = {
+            let host: &SettingsPagesHost = self;
+            self.modules
+                .borrow()
+                .iter()
+                .map(|module| module.build_updates(host, cx))
+                .collect()
+        };
         let has_module_updates = module_updates.iter().any(|updates| !updates.is_empty());
         let keymap_dirty = self.keymap_dirty(cx);
         let keymap_snapshot = self.keymap_settings_snapshot(cx);
 
         if !plugin_updates.is_empty()
             || !leaf_updates.is_empty()
-            || !appearance_updates.is_empty()
-            || !accessibility_updates.is_empty()
-            || !updates_page_updates.is_empty()
-            || !privacy_updates.is_empty()
-            || !date_format_updates.is_empty()
-            || !certificates_updates.is_empty()
-            || !http_proxy_updates.is_empty()
-            || !passwords_updates.is_empty()
-            || !file_colors_updates.is_empty()
-            || !scopes_updates.is_empty()
-            || !language_region_updates.is_empty()
-            || !menus_updates.is_empty()
-            || !notifications_updates.is_empty()
-            || !data_editors_updates.is_empty()
-            || !quick_lists_updates.is_empty()
-            || !required_plugins_updates.is_empty()
-            || !trusted_locations_updates.is_empty()
-            || !path_variables_updates.is_empty()
-            || !presentation_assistant_updates.is_empty()
-            || !breadcrumbs_updates.is_empty()
-            || !editor_console_updates.is_empty()
-            || !sticky_lines_updates.is_empty()
-            || !editor_folding_updates.is_empty()
-            || !editor_import_updates.is_empty()
-            || !live_templates_updates.is_empty()
-            || !actions_on_save_updates.is_empty()
-            || !console_font_updates.is_empty()
-            || !external_tools_updates.is_empty()
             || has_module_updates
             || keymap_dirty
         {
@@ -667,90 +491,6 @@ impl SettingsPagesHost {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for (key, scope, value) in &leaf_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &appearance_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &accessibility_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &updates_page_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &privacy_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &date_format_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &certificates_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &http_proxy_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &passwords_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &file_colors_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &scopes_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &language_region_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &menus_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &notifications_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &data_editors_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &quick_lists_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &required_plugins_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &trusted_locations_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &path_variables_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &presentation_assistant_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &breadcrumbs_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &editor_console_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &sticky_lines_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &editor_folding_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &editor_import_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &live_templates_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &actions_on_save_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &console_font_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
-                for (key, scope, value) in &external_tools_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
                 for updates in &module_updates {
@@ -767,410 +507,69 @@ impl SettingsPagesHost {
                 Ok(())
             });
             if let Err(error) = transaction {
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "notifications."
-                    ))
-                {
-                    return Err(("notifications".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "data-editors."
-                    ))
-                {
-                    return Err(("data-editors".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "quick-lists."
-                    ))
-                {
-                    return Err(("quick-lists".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "required-plugins."
-                    ))
-                {
-                    return Err(("required-plugins".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "trusted-locations."
-                    ))
-                {
-                    return Err(("trusted-locations".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "path-variables."
-                    ))
-                {
-                    return Err(("path-variables".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "presentation-assistant."
-                    ))
-                {
-                    return Err(("presentation-assistant".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key == crate::api::settings::schema::KEYMAP_SETTINGS_KEY
-                {
-                    return Err(("keymap".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "editor.general.breadcrumbs."
-                    ))
-                {
-                    return Err(("editor.general.breadcrumbs".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "editor.general.console."
-                    ))
-                {
-                    return Err(("editor.general.console".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "editor.sticky-lines."
-                    ))
-                {
-                    return Err(("editor.general.sticky-lines".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "editor.code.folding."
-                    ))
-                {
-                    return Err(("editor.code.folding".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "editor.general.import."
-                    ))
-                {
-                    return Err(("editor.general.import".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "editor.live-templates."
-                    ))
-                {
-                    return Err(("editor.live-templates".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "tools-actions-on-save."
-                    ))
-                {
-                    return Err(("tools.actions-on-save".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "console-font."
-                    ))
-                {
-                    return Err(("editor.console-font".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key.starts_with(keyide_platform::product_settings_key_prefix!(
-                        "tools.external-tools."
-                    ))
-                {
-                    return Err(("tools.external-tools".to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && let Some(module) = self.modules.borrow().iter().find(|module| {
-                        key == module.key_prefix()
-                            || key.starts_with(&format!("{}.", module.key_prefix()))
-                    })
-                {
-                    return Err((module.page_id().to_string(), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && let Some(page_id) = self.plugin_pages.page_for_key(key)
-                {
-                    return Err((format!("plugin:{page_id}"), error.to_string()));
-                }
-                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && let Some(page_id) = self.leaf_pages.page_for_key(key)
-                {
-                    return Err((page_id.to_string(), error.to_string()));
+                if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error {
+                    if let Some(module) = self
+                        .modules
+                        .borrow()
+                        .iter()
+                        .find(|module| module.owns_key(key))
+                    {
+                        return Err((module.page_id().to_string(), error.to_string()));
+                    }
+                    if let Some(page_id) = self.plugin_pages.page_for_key(key) {
+                        return Err((format!("plugin:{page_id}"), error.to_string()));
+                    }
+                    if let Some(page_id) = self.leaf_pages.page_for_key(key) {
+                        return Err((page_id.to_string(), error.to_string()));
+                    }
                 }
                 return Err(("look-feel".to_string(), error.to_string()));
             }
         }
         self.plugin_pages.mark_saved(cx);
         self.leaf_pages.mark_saved(cx);
-        if let Some(application) = context
+        let application = context
             .application
             .clone()
-            .or_else(|| self.application.clone())
-            && let Err(error) = self.appearance_apply_theme(&application, cx)
-        {
-            return Err(("look-feel".to_string(), error));
+            .or_else(|| self.application.clone());
+        let mut modules = self.modules.replace(Vec::new());
+        let mut result = Ok(());
+        for module in modules.iter_mut() {
+            if let Err(error) = module.after_apply(self, application.as_ref(), cx) {
+                result = Err((module.page_id().to_string(), error));
+                break;
+            }
         }
-        self.appearance_ui.mark_saved();
-        self.accessibility_ui.mark_saved();
-        self.updates_ui.mark_saved();
-        self.privacy_ui.mark_saved();
-        self.date_format_mark_saved(cx);
-        self.certificates_mark_saved();
-        if let Some(application) = context
-            .application
-            .clone()
-            .or_else(|| self.application.clone())
-            && let Err(error) = self.http_proxy_apply_credentials(&application, cx)
-        {
-            return Err(("system-settings.http-proxy".to_string(), error));
-        }
-        self.http_proxy_mark_saved(cx);
-        self.passwords_mark_saved(cx);
-        self.file_colors_mark_saved();
-        self.scopes_mark_saved(cx);
-        if let Some(application) = context
-            .application
-            .clone()
-            .or_else(|| self.application.clone())
-        {
-            let _ = self
-                .language_region_apply_language(&application, cx)
-                .map_err(|error| ("system-settings.language-region".to_string(), error))?;
-        }
-        self.language_region_mark_saved();
-        self.menus_ui.mark_saved();
-        self.notifications_ui.mark_saved();
-        self.data_editors_mark_saved(cx);
-        self.quick_lists_mark_saved(cx);
-        self.required_plugins_mark_saved();
-        self.trusted_locations_mark_saved();
-        self.path_variables_mark_saved(cx);
-        self.presentation_assistant_mark_saved(cx);
-        self.keymap_apply_runtime(cx)
-            .map_err(|message| ("keymap".to_string(), message))?;
-        self.keymap_mark_saved(cx);
-        self.backup_sync_mark_saved(cx);
-        self.breadcrumbs_mark_saved(cx);
-        self.editor_console_mark_saved(cx);
-        self.sticky_lines_mark_saved(cx);
-        self.editor_folding_mark_saved(cx);
-        self.editor_import_mark_saved(cx);
-        self.live_templates_mark_saved(cx);
-        self.actions_on_save_mark_saved(cx);
-        if let Some(application) = context
-            .application
-            .clone()
-            .or_else(|| self.application.clone())
-        {
-            self.console_font_apply_scheme(&application, cx)
-                .map_err(|error| ("editor.console-font".to_string(), error))?;
-        }
-        self.console_font_mark_saved(cx);
-        self.external_tools_mark_saved(cx);
-        for module in self.modules.borrow_mut().iter_mut() {
-            module.mark_saved(cx);
-        }
-        if let Some(application) = context
-            .application
-            .clone()
-            .or_else(|| self.application.clone())
-        {
-            self.notifications_apply_runtime(&application);
-        }
-        Ok(())
+        *self.modules.borrow_mut() = modules;
+        result
     }
 
     /// 放弃指定页面的未保存草稿并重新从持久化设置加载（BHV-06）。
     fn discard_page(&mut self, page_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let module_index = self
-            .modules
-            .borrow()
-            .iter()
-            .position(|module| module.page_id() == page_id);
-        if let Some(index) = module_index {
-            self.modules.borrow_mut()[index].discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "look-feel" {
-            self.appearance_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "accessibility" {
-            self.accessibility_discard(cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "system-settings.updates" {
-            self.updates_discard(cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "system-settings.privacy" {
-            self.privacy_discard(cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "system-settings.date-format" {
-            self.date_format_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "system-settings.certificates" {
-            self.certificates_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "system-settings.http-proxy" {
-            self.http_proxy_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "system-settings.passwords" {
-            self.passwords_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "file-colors" {
-            self.file_colors_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "scopes" {
-            self.scopes_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "system-settings.language-region" {
-            self.language_region_discard(cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "menus-toolbars" {
-            self.menus_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "notifications" {
-            self.notifications_discard(cx);
-            return;
-        }
-        if page_id == "data-editors" {
-            self.data_editors_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "quick-lists" {
-            self.quick_lists_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "required-plugins" {
-            self.required_plugins_discard();
-            cx.notify();
-            return;
-        }
-        if page_id == "trusted-locations" {
-            self.trusted_locations_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "path-variables" {
-            self.path_variables_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "presentation-assistant" {
-            self.presentation_assistant_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "keymap" {
-            self.keymap_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "backup-sync" {
-            self.backup_sync_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "editor.general.breadcrumbs" {
-            self.breadcrumbs_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "editor.general.console" {
-            self.editor_console_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "editor.general.sticky-lines" {
-            self.sticky_lines_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "editor.code.folding" {
-            self.editor_folding_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "editor.general.import" {
-            self.editor_import_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "editor.live-templates" {
-            self.live_templates_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "tools.actions-on-save" {
-            self.actions_on_save_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "editor.console-font" {
-            self.console_font_discard(window, cx);
-            cx.notify();
-            return;
-        }
-        if page_id == "tools.external-tools" {
-            self.external_tools_discard(window, cx);
+        let mut modules = self.modules.replace(Vec::new());
+        let found = if let Some(module) = modules
+            .iter_mut()
+            .find(|module| module.page_id() == page_id)
+        {
+            module.discard(self, window, cx);
+            true
+        } else {
+            false
+        };
+        *self.modules.borrow_mut() = modules;
+        if found {
             cx.notify();
             return;
         }
         if self.leaf_pages.has_page(page_id) {
-            let settings = self
-                .project
-                .as_ref()
-                .map(|project| project.settings_service().clone())
-                .or_else(|| {
-                    self.application
-                        .as_ref()
-                        .map(|application| application.settings_service().clone())
-                });
+            let settings = self.page_settings();
             self.leaf_pages
                 .reload_page(page_id, window, cx, settings.as_ref());
             cx.notify();
             return;
         }
         let id = page_id.strip_prefix("plugin:").unwrap_or(page_id);
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         self.plugin_pages
             .reload_page(id, window, cx, settings.as_ref());
         cx.notify();
@@ -1188,21 +587,15 @@ impl SettingsPagesHost {
         let settings = Some(project.settings_service().clone());
         self.leaf_pages
             .consume_events(window, cx, settings.as_ref(), events);
-        for module in self.modules.borrow_mut().iter_mut() {
-            module.on_settings_changed(window, cx, events);
+        let mut modules = self.modules.replace(Vec::new());
+        for module in modules.iter_mut() {
+            module.on_settings_changed(self, window, cx, events);
         }
+        *self.modules.borrow_mut() = modules;
     }
 
     fn sync_catalog(&mut self, tree: &[TreeNode], window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self
-            .project
-            .as_ref()
-            .map(|project| project.settings_service().clone())
-            .or_else(|| {
-                self.application
-                    .as_ref()
-                    .map(|application| application.settings_service().clone())
-            });
+        let settings = self.page_settings();
         self.leaf_pages
             .sync_from_tree(tree, settings.as_ref(), window, cx);
         self.plugin_pages.sync_from_application(
@@ -1254,41 +647,9 @@ impl SettingsPagesHost {
             .iter()
             .find(|module| module.factory_key() == factory_key || module.page_id() == page_id)
         {
-            return Some(module.render(style, cx));
+            return Some(module.render(self, node, style, cx));
         }
         match factory_key {
-            "look-feel" => Some(self.appearance_page(style, cx)),
-            "accessibility" => Some(self.accessibility_page(style, cx)),
-            "menus-toolbars" => Some(self.menus_toolbars_page(style, cx)),
-            "system-settings.updates" => Some(self.updates_page(style, cx)),
-            "system-settings.privacy" => Some(self.privacy_page(style, cx)),
-            "system-settings.date-format" => Some(self.date_format_page(style, cx)),
-            "system-settings.certificates" => Some(self.certificates_page(style, cx)),
-            "system-settings.http-proxy" => Some(self.http_proxy_page(style, cx)),
-            "system-settings.passwords" => Some(self.passwords_page(style, cx)),
-            "system-settings.language-region" => Some(self.language_region_page(style, cx)),
-            "file-colors" => Some(self.file_colors_page(style, cx)),
-            "scopes" => Some(self.scopes_page(style, cx)),
-            "notifications" => Some(self.notifications_page(style, cx)),
-            "data-editors" => Some(self.data_editors_page(style, cx)),
-            "quick-lists" => Some(self.quick_lists_page(style, cx)),
-            "required-plugins" => Some(self.required_plugins_page(style, cx)),
-            "trusted-locations" => Some(self.trusted_locations_page(style, cx)),
-            "path-variables" => Some(self.path_variables_page(style, cx)),
-            "presentation-assistant" => Some(self.presentation_assistant_page(style, cx)),
-            "keymap" => Some(self.keymap_page(style, cx)),
-            "backup-sync" => Some(self.backup_sync_page(style, cx)),
-            "editor.general.breadcrumbs" => Some(self.breadcrumbs_page(style, cx)),
-            "editor.general.console" => Some(self.editor_console_page(style, cx)),
-            "sticky-lines" => Some(self.sticky_lines_page(style, cx)),
-            "editor.code.folding" => Some(self.editor_folding_page(style, cx)),
-            "editor.general.import" => Some(self.editor_import_page(style, cx)),
-            "editor.live-templates" => Some(self.live_templates_page(style, cx)),
-            "tools.actions-on-save" => Some(self.actions_on_save_page(style, cx)),
-            "editor.console-font" => Some(self.console_font_page(style, cx)),
-            "tools.external-tools" => Some(self.external_tools_page(style, cx)),
-            "plugins" => Some(self.plugins_page(style, node, cx)),
-            "advanced-settings" => Some(self.operations_page(style, node, cx)),
             "generic.page" => self.generic_page(page_id, node, style, cx),
             crate::settings::catalog::LEGACY_PLUGIN_PAGE_FACTORY_KEY => {
                 Some(self.plugin_page(style, node, cx))
@@ -1333,16 +694,6 @@ impl SettingsPagesController for SettingsPagesHostController {
     }
 
     fn page_content_width(&self, page_id: &str) -> Option<f32> {
-        if let Some(width) = match page_id {
-            "look-feel" => Some(640.),
-            "data-editors" => Some(692.),
-            "editor.general.console" => Some(582.),
-            "editor.code.folding" => Some(582.),
-            "editor.general.import" => Some(582.),
-            _ => None,
-        } {
-            return Some(width);
-        }
         self.module_widths
             .iter()
             .find(|(id, _)| id == page_id)

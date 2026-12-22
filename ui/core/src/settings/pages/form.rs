@@ -1987,7 +1987,7 @@ impl SettingsPageModule<SettingsPagesHost> for FormPageModule {
         self.spec.content_width
     }
 
-    fn input_entities(&self) -> Vec<Entity<InputState>> {
+    fn input_entities(&self, _host: &SettingsPagesHost) -> Vec<Entity<InputState>> {
         self.inputs
             .values()
             .chain(self.extra_inputs.values())
@@ -1995,13 +1995,13 @@ impl SettingsPageModule<SettingsPagesHost> for FormPageModule {
             .collect()
     }
 
-    fn is_dirty(&self, cx: &App) -> bool {
+    fn is_dirty(&self, _host: &SettingsPagesHost, cx: &App) -> bool {
         self.sync_from_inputs(cx);
         self.state.borrow().is_dirty()
             || self.spec.hooks.dirty.as_ref().is_some_and(|dirty| dirty())
     }
 
-    fn validate(&self, cx: &App) -> Result<(), String> {
+    fn validate(&self, _host: &SettingsPagesHost, cx: &App) -> Result<(), String> {
         if let Some(error) = &self.register_error {
             return Err(error.clone());
         }
@@ -2013,7 +2013,11 @@ impl SettingsPageModule<SettingsPagesHost> for FormPageModule {
         Ok(())
     }
 
-    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(
+        &self,
+        _host: &SettingsPagesHost,
+        cx: &App,
+    ) -> Vec<(String, SettingScope, Value)> {
         self.sync_from_inputs(cx);
         let mut updates = self.state.borrow().build_updates(&self.spec);
         if let Some(hook_updates) = &self.spec.hooks.updates {
@@ -2022,7 +2026,7 @@ impl SettingsPageModule<SettingsPagesHost> for FormPageModule {
         updates
     }
 
-    fn mark_saved(&mut self, cx: &App) {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, cx: &App) {
         self.sync_from_inputs(cx);
         self.state.borrow_mut().mark_saved(&self.spec);
         if let Some(mark_saved) = &self.spec.hooks.mark_saved {
@@ -2030,7 +2034,12 @@ impl SettingsPageModule<SettingsPagesHost> for FormPageModule {
         }
     }
 
-    fn discard(&mut self, window: &mut Window, cx: &mut Context<SettingsPagesHost>) {
+    fn discard(
+        &mut self,
+        _host: &mut SettingsPagesHost,
+        window: &mut Window,
+        cx: &mut Context<SettingsPagesHost>,
+    ) {
         let loaded = self.spec.keys.load_all(self.settings.as_ref());
         self.state.borrow_mut().reset(&self.spec, loaded);
         for (field, input) in &self.inputs {
@@ -2060,18 +2069,24 @@ impl SettingsPageModule<SettingsPagesHost> for FormPageModule {
         cx.notify();
     }
 
-    fn render(&self, style: &Settings, cx: &mut Context<SettingsPagesHost>) -> AnyElement {
+    fn render(
+        &self,
+        _host: &SettingsPagesHost,
+        _node: &crate::api::settings::ui::tree::TreeNode,
+        style: &Settings,
+        cx: &mut Context<SettingsPagesHost>,
+    ) -> AnyElement {
         render_form_page(&self.spec, &self.state, &self.inputs, style, cx)
     }
 
-    fn debug_input(&self, field: &str) -> Option<Entity<InputState>> {
+    fn debug_input(&self, _host: &SettingsPagesHost, field: &str) -> Option<Entity<InputState>> {
         self.inputs
             .get(field)
             .or_else(|| self.extra_inputs.get(field))
             .cloned()
     }
 
-    fn debug_value(&self, field: &str) -> Option<String> {
+    fn debug_value(&self, _host: &SettingsPagesHost, field: &str) -> Option<String> {
         if let Some(id) = field.strip_prefix("@selected:") {
             return self.state.borrow().selected(id).map(str::to_string);
         }

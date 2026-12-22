@@ -15,6 +15,7 @@ use keyide_ui::api::settings::pages::SettingsPagesHost;
 use keyide_ui::api::settings::pages::factory_registry::register_page_factory;
 use keyide_ui::api::settings::ui::SettingsPageModule;
 use keyide_ui::api::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::tree::TreeNode;
 
 struct LazyProbePage;
 
@@ -31,19 +32,42 @@ impl SettingsPageModule<SettingsPagesHost> for LazyProbePage {
         "vendor.lazy."
     }
 
-    fn is_dirty(&self, _cx: &App) -> bool {
-        false
-    }
-
-    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn input_entities(
+        &self,
+        _host: &SettingsPagesHost,
+    ) -> Vec<gpui_kit::Entity<gpui_kit::component::input::InputState>> {
         Vec::new()
     }
 
-    fn mark_saved(&mut self, _cx: &App) {}
+    fn is_dirty(&self, _host: &SettingsPagesHost, _cx: &App) -> bool {
+        false
+    }
 
-    fn discard(&mut self, _window: &mut Window, _cx: &mut Context<SettingsPagesHost>) {}
+    fn build_updates(
+        &self,
+        _host: &SettingsPagesHost,
+        _cx: &App,
+    ) -> Vec<(String, SettingScope, Value)> {
+        Vec::new()
+    }
 
-    fn render(&self, _style: &Settings, _cx: &mut Context<SettingsPagesHost>) -> AnyElement {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {}
+
+    fn discard(
+        &mut self,
+        _host: &mut SettingsPagesHost,
+        _window: &mut Window,
+        _cx: &mut Context<SettingsPagesHost>,
+    ) {
+    }
+
+    fn render(
+        &self,
+        _host: &SettingsPagesHost,
+        _node: &TreeNode,
+        _style: &Settings,
+        _cx: &mut Context<SettingsPagesHost>,
+    ) -> AnyElement {
         gpui_kit::div().into_any_element()
     }
 }
