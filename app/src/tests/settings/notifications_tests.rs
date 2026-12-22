@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use keyide_platform::serde_json::json;
 use keyide_platform::ui::notifications::NotificationDisplayType;
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
@@ -27,7 +27,7 @@ fn add_notifications_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -63,7 +63,7 @@ fn open_notifications_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-notifications-{}-{tag}",
@@ -82,7 +82,7 @@ fn open_notifications_window(
     add_notifications_window(cx, width, height)
 }
 
-fn group_index(pages: &keyide_product_idea::settings_pages::IdeaSettingsPages, id: &str) -> usize {
+fn group_index(pages: &keyide_ui::api::settings::pages::SettingsPagesHost, id: &str) -> usize {
     pages
         .notifications_group_ids()
         .iter()

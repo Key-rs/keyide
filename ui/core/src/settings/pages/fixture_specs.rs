@@ -1,0 +1,848 @@
+//! Generated from `.scratch/settings-spec/<page-id>.json` by
+//! `.scratch/ui-parity-rework/_tools/gen_fixture_specs.py` (source-first settings specs).
+//! `tools.terminal` 已迁回 `keyide-plugin-terminal` 的 `register_generic_page_spec`。
+
+use super::spec::SectionSpec;
+
+pub fn fixture_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
+    match page_id {
+        "build.coverage" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用覆盖率",
+                    help: "运行测试时收集覆盖率数据。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+                super::spec::OptionSpec {
+                    key: "report_dir",
+                    label: "报告目录",
+                    help: "覆盖率报告输出目录。",
+                    kind: super::spec::OptionKind::Path {
+                        default: "target/coverage",
+                        placeholder: "target/coverage",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "include_tests",
+                    label: "包含测试代码",
+                    help: "在报告中包含测试文件。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "build.run-targets" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "default_target",
+                    label: "默认运行目标",
+                    help: "运行按钮使用的目标名。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "",
+                        placeholder: "例如 keyide",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "workdir",
+                    label: "工作目录",
+                    help: "留空使用构建输出目录。",
+                    kind: super::spec::OptionKind::Path {
+                        default: "",
+                        placeholder: "例如 target/debug",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "build_before_run",
+                    label: "运行前构建",
+                    help: "启动前自动构建所选目标。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "editor.code-style" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "language",
+                    label: "语言",
+                    help: "选择要配置的语言。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "自动",
+                        choices: &["自动", "语言 A", "语言 B", "语言 C", "JavaScript"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "indent_size",
+                    label: "缩进大小",
+                    help: "范围 1–16。",
+                    kind: super::spec::OptionKind::Int {
+                        default: 4,
+                        min: 1,
+                        max: 16,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "use_tabs",
+                    label: "使用制表符缩进",
+                    help: "关闭则使用空格。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+                super::spec::OptionSpec {
+                    key: "detect_indent",
+                    label: "自动检测缩进",
+                    help: "打开文件时根据内容推断缩进。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "editor.code.completion" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "show_suggestions",
+                    label: "自动弹出补全",
+                    help: "输入时自动显示补全建议。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "case_sensitive",
+                    label: "区分大小写",
+                    help: "补全匹配区分大小写。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+                super::spec::OptionSpec {
+                    key: "delay_ms",
+                    label: "弹出延迟（ms）",
+                    help: "范围 0–1000。",
+                    kind: super::spec::OptionKind::Int {
+                        default: 100,
+                        min: 0,
+                        max: 1000,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "insert_single_choice",
+                    label: "单一候选自动插入",
+                    help: "仅一个候选时按 Enter 自动插入。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+            ],
+        }]),
+
+        "editor.code.postfix" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用后缀补全",
+                    help: "输入 .if/.for 等后缀展开模板。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "show_suggestions",
+                    label: "显示模板建议",
+                    help: "自动显示后缀模板候选。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "expand_delay_ms",
+                    label: "展开延迟（ms）",
+                    help: "范围 0–1000。",
+                    kind: super::spec::OptionKind::Int {
+                        default: 0,
+                        min: 0,
+                        max: 1000,
+                    },
+                },
+            ],
+        }]),
+        "editor.code.smart-keys" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "auto_insert_pair",
+                    label: "自动插入成对括号",
+                    help: "输入左括号时自动补全右括号。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "surround_selection",
+                    label: "包围选区",
+                    help: "输入括号时包围已选文本。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "smart_backspace",
+                    label: "智能退格",
+                    help: "删除空配对括号。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "auto_indent",
+                    label: "自动缩进",
+                    help: "回车时保持缩进。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+
+        "editor.copyright" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "template",
+                    label: "版权模板",
+                    help: "新建文件时插入的版权声明。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "",
+                        placeholder: "例如 Copyright 2026",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "prompt_update",
+                    label: "更新时提示",
+                    help: "修改现有版权头前请求确认。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "editor.emmet" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用 Emmet",
+                    help: "在支持的标记语言中展开缩写。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "html",
+                    label: "在 HTML 中启用",
+                    help: "仅在 HTML/XML 文件中启用。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "filters",
+                    label: "默认过滤器",
+                    help: "例如 `html,css`。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "html",
+                        placeholder: "html,css",
+                        required: false,
+                    },
+                },
+            ],
+        }]),
+        "editor.encoding" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "default_encoding",
+                    label: "默认编码",
+                    help: "例如 UTF-8。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "UTF-8",
+                        placeholder: "UTF-8",
+                        required: true,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "detect",
+                    label: "自动检测编码",
+                    help: "根据文件内容推断编码。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "strip_bom",
+                    label: "保存时移除 BOM",
+                    help: "写入文件时去掉字节顺序标记。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+            ],
+        }]),
+        "editor.file-types" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "extension",
+                    label: "文件扩展名",
+                    help: "以分号分隔，如 `rs;toml`。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "rs",
+                        placeholder: "例如 rs;toml",
+                        required: true,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "ignore_case",
+                    label: "忽略大小写",
+                    help: "扩展名匹配时不区分大小写。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "detect_by_content",
+                    label: "按内容检测",
+                    help: "根据文件头推断文件类型。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+
+        "editor.grazi" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用语法和风格检查",
+                    help: "检查注释与文档中的语法问题。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "ruleset",
+                    label: "规则集",
+                    help: "选择检查严格程度。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "默认",
+                        choices: &["默认", "严格", "宽松"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "ignore_words",
+                    label: "忽略词列表",
+                    help: "以逗号分隔的单词。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "",
+                        placeholder: "例如 keyide, gpui",
+                        required: false,
+                    },
+                },
+            ],
+        }]),
+        "editor.inspections" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用代码检查",
+                    help: "分析代码并报告问题。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "highlight_level",
+                    label: "高亮级别",
+                    help: "选择编辑器显示的问题级别。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "所有问题",
+                        choices: &["无", "仅语法", "所有问题"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "on_the_fly",
+                    label: "实时检查",
+                    help: "编辑时在后台运行检查。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "profile",
+                    label: "检查配置文件",
+                    help: "留空使用工程默认配置。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "",
+                        placeholder: "例如 Default",
+                        required: false,
+                    },
+                },
+            ],
+        }]),
+        "editor.intentions" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用意图操作",
+                    help: "允许 Alt+Enter 打开意图菜单。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "auto_show",
+                    label: "自动显示意图",
+                    help: "光标位于可修复位置时显示提示。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "delay_ms",
+                    label: "提示延迟（ms）",
+                    help: "范围 0–2000。",
+                    kind: super::spec::OptionKind::Int {
+                        default: 300,
+                        min: 0,
+                        max: 2000,
+                    },
+                },
+            ],
+        }]),
+        "editor.language-injection" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用语言注入",
+                    help: "识别字符串中的 SQL/HTML/正则等语言。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "max_depth",
+                    label: "最大嵌套深度",
+                    help: "范围 1–10。",
+                    kind: super::spec::OptionKind::Int {
+                        default: 3,
+                        min: 1,
+                        max: 10,
+                    },
+                },
+            ],
+        }]),
+
+        "editor.spelling" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用拼写检查",
+                    help: "检查注释与字符串中的拼写。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "language",
+                    label: "语言",
+                    help: "选择拼写检查词典语言。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "美国英语",
+                        choices: &["美国英语", "英国英语", "简体中文"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "dictionary",
+                    label: "自定义词典",
+                    help: "每行一个单词的词典文件。",
+                    kind: super::spec::OptionKind::Path {
+                        default: "",
+                        placeholder: "例如 D:\\dict\\project.dic",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "max_file_size_kb",
+                    label: "最大文件大小（KB）",
+                    help: "超过该大小的文件跳过检查，范围 10–10240。",
+                    kind: super::spec::OptionKind::Int {
+                        default: 500,
+                        min: 10,
+                        max: 10240,
+                    },
+                },
+            ],
+        }]),
+        "editor.templates" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "default_template",
+                    label: "默认模板",
+                    help: "新建文件使用的初始内容。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "",
+                        placeholder: "例如 fn main() { }",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "show_tips",
+                    label: "显示模板提示",
+                    help: "新建文件时显示模板方案选择。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "editor.textmate" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用 TextMate 支持",
+                    help: "加载 TextMate 语法与主题。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "bundle_path",
+                    label: "捆绑包目录",
+                    help: "留空使用内置目录。",
+                    kind: super::spec::OptionKind::Path {
+                        default: "",
+                        placeholder: "例如 D:\\textmate-bundles",
+                        required: false,
+                    },
+                },
+            ],
+        }]),
+        "editor.todo" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用 TODO 检查",
+                    help: "在 TODO 工具窗中列出匹配注释。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "patterns",
+                    label: "模式列表",
+                    help: "以逗号分隔的关键字。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "TODO,FIXME,XXX",
+                        placeholder: "TODO,FIXME",
+                        required: true,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "current_file_only",
+                    label: "仅当前文件",
+                    help: "TODO 工具窗只显示当前编辑器中的项。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+            ],
+        }]),
+        "language.default-xml-schemas" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用默认架构",
+                    help: "加载内置默认 XML 架构。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "schema_mapping",
+                    label: "架构映射",
+                    help: "命名空间到架构路径的映射。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "",
+                        placeholder: "namespace=path",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "auto_detect",
+                    label: "自动检测架构",
+                    help: "打开 XML 时自动匹配架构。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "language.json-schema" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "version",
+                    label: "默认架构版本",
+                    help: "选择缺省 JSON Schema 草案。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "Draft 7",
+                        choices: &["Draft 7", "Draft 2019-09", "Draft 2020-12"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "validate",
+                    label: "自动验证",
+                    help: "编辑时根据 $schema 验证 JSON。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "language.json-schema.remote" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "catalog_url",
+                    label: "架构目录 URL",
+                    help: "远程 schema 目录地址。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "https://www.schemastore.org/api/json/catalog.json",
+                        placeholder: "https://...",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "auto_download",
+                    label: "自动下载架构",
+                    help: "打开 JSON 文件时按需下载。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "cache_hours",
+                    label: "缓存时间（小时）",
+                    help: "范围 1–720。",
+                    kind: super::spec::OptionKind::Int {
+                        default: 24,
+                        min: 1,
+                        max: 720,
+                    },
+                },
+            ],
+        }]),
+        "language.markdown" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "preview",
+                    label: "启用实时预览",
+                    help: "在编辑器中并排显示渲染预览。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "line_breaks",
+                    label: "换行方式",
+                    help: "选择软换行处理方式。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "遵循 CommonMark",
+                        choices: &["遵循 CommonMark", "始终换行"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "format_tables",
+                    label: "格式化表格",
+                    help: "保存时对齐表格列。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+            ],
+        }]),
+        "language.mermaid" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用图表预览",
+                    help: "渲染 Markdown 中的 Mermaid 代码块。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "theme",
+                    label: "图表主题",
+                    help: "选择图表配色主题。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "跟随 IDE",
+                        choices: &["跟随 IDE", "暗色", "亮色", "中性"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "max_width",
+                    label: "最大宽度（px）",
+                    help: "范围 200–2000。",
+                    kind: super::spec::OptionKind::Int {
+                        default: 800,
+                        min: 200,
+                        max: 2000,
+                    },
+                },
+            ],
+        }]),
+        "language.xml.catalog" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "use_catalog",
+                    label: "使用 XML 目录",
+                    help: "解析 XML 时参考目录映射。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "catalog_path",
+                    label: "目录文件路径",
+                    help: "本地 XML Catalog 路径。",
+                    kind: super::spec::OptionKind::Path {
+                        default: "",
+                        placeholder: "catalog.xml",
+                        required: false,
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "prefer_public_id",
+                    label: "优先 Public ID",
+                    help: "匹配时优先使用 Public ID。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+            ],
+        }]),
+
+        "tools.csv-formats" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "delimiter",
+                    label: "分隔符",
+                    help: "选择默认字段分隔符。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "自动检测",
+                        choices: &["自动检测", "逗号", "分号", "制表符", "竖线"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "header",
+                    label: "首行作为表头",
+                    help: "将第一行视为列名。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "encoding",
+                    label: "默认编码",
+                    help: "CSV 文件编码。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "UTF-8",
+                        placeholder: "UTF-8",
+                        required: true,
+                    },
+                },
+            ],
+        }]),
+        "tools.diff-merge" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "settings_go_to_the_next_file_after_reaching_last_change",
+                    label: "到达上次更改后转到下一个文件",
+                    help: "",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+                super::spec::OptionSpec {
+                    key: "settings_automatically_apply_non_conflicting_changes",
+                    label: "自动应用不冲突的更改",
+                    help: "",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+                super::spec::OptionSpec {
+                    key: "settings_automatically_resolve_imports_conflicts",
+                    label: "自动解决 import 语句中的冲突",
+                    help: "",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+                super::spec::OptionSpec {
+                    key: "settings_highlight_modified_lines_in_gutter",
+                    label: "在装订区域中高亮显示修改的行",
+                    help: "",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+                super::spec::OptionSpec {
+                    key: "settings_diffincludedinhistory_always",
+                    label: "始终",
+                    help: "",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "settings.diffIncludedInHistory.always",
+                        choices: &["settings.diffIncludedInHistory.always"],
+                    },
+                },
+            ],
+        }]),
+
+        "tools.features-trainer" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用学习提示",
+                    help: "在编辑器中显示功能提示。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "show_on_startup",
+                    label: "启动时显示每日提示",
+                    help: "启动 IDE 时展示一条提示。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+            ],
+        }]),
+        "tools.startup-tasks" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用启动任务",
+                    help: "启动时运行下方列出的任务。",
+                    kind: super::spec::OptionKind::Bool { default: false },
+                },
+                super::spec::OptionSpec {
+                    key: "tasks",
+                    label: "任务列表",
+                    help: "以逗号分隔的任务名，如 OpenLastProject。",
+                    kind: super::spec::OptionKind::Text {
+                        default: "OpenLastProject",
+                        placeholder: "OpenLastProject",
+                        required: false,
+                    },
+                },
+            ],
+        }]),
+        "tools.web-browsers" => Some(vec![super::spec::SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                super::spec::OptionSpec {
+                    key: "enabled",
+                    label: "启用内置预览",
+                    help: "在 IDE 中打开 HTML 预览。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+                super::spec::OptionSpec {
+                    key: "browser",
+                    label: "默认浏览器",
+                    help: "选择预览使用的浏览器。",
+                    kind: super::spec::OptionKind::Choice {
+                        default: "内置",
+                        choices: &["内置", "系统默认", "自定义"],
+                    },
+                },
+                super::spec::OptionSpec {
+                    key: "reload_on_save",
+                    label: "保存时刷新",
+                    help: "保存 HTML/CSS 时自动刷新预览。",
+                    kind: super::spec::OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+
+        _ => None,
+    }
+}

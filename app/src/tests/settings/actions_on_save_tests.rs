@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 
 const PREFIX: &str = "idea.settings.tools-actions-on-save";
@@ -30,7 +30,7 @@ fn add_actions_on_save_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -68,7 +68,7 @@ fn open_actions_on_save_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-actions-on-save-{}-{tag}",

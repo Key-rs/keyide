@@ -19,6 +19,8 @@ pub const DARK_ICON_THEME_ID: &str = "dark";
 /// 内置浅色图标主题 id。
 pub const LIGHT_ICON_THEME_ID: &str = "light";
 
+const TOOLBOX_ICON: &[u8] = include_bytes!("../assets/icons/toolbox.svg");
+
 #[derive(Clone)]
 pub(crate) struct IconTheme {
     pub id: String,
@@ -59,6 +61,11 @@ pub fn install(application: &Application, cx: &mut App) -> Vec<String> {
             .icons
             .insert(asset.key.to_string(), Arc::from(light_bytes));
     }
+    dark.icons
+        .insert("toolbox".to_string(), Arc::from(TOOLBOX_ICON));
+    light
+        .icons
+        .insert("toolbox".to_string(), Arc::from(TOOLBOX_ICON));
     let mut themes = vec![dark, light];
     let mut failures = Vec::new();
     for entry in application.extensions().items(&ICON_THEME_PACKAGE_EP) {
@@ -110,6 +117,7 @@ fn mirror_active_icons(cx: &mut App) {
         .iter()
         .map(|asset| (asset.key.to_string(), Arc::from(asset.dark)))
         .collect();
+    icons.insert("toolbox".to_string(), Arc::from(TOOLBOX_ICON));
     if let Some(state) = cx.try_global::<IconState>()
         && let Some(theme) = state.themes.iter().find(|theme| theme.id == state.active)
     {

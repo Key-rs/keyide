@@ -9,33 +9,7 @@
 //!
 //! `shortcut` 为 IDEA 默认键位表里的菜单快捷键显示文本（仅展示，不抢平台键位）。
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MenuItem {
-    pub id: &'static str,
-    pub title: &'static str,
-    pub shortcut: Option<&'static str>,
-    pub icon: Option<&'static str>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuNode {
-    Item(MenuItem),
-    Submenu {
-        id: &'static str,
-        title: &'static str,
-        icon: Option<&'static str>,
-        dynamic: bool,
-        children: &'static [MenuNode],
-    },
-    Separator,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TopMenu {
-    pub id: &'static str,
-    pub title: &'static str,
-    pub children: &'static [MenuNode],
-}
+pub use keyide_ui::api::actions::menu_model::{MenuItem, MenuNode, TopMenu};
 
 pub const MENUS: &[TopMenu] = &[
     TopMenu {

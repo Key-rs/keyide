@@ -18,11 +18,8 @@ pub mod menu_data;
 pub mod placeholders;
 pub mod product_conventions;
 pub mod runtime_options;
-pub mod settings_builtin;
-pub mod settings_catalog;
+pub mod settings_data;
 pub mod settings_entry_menu;
-pub mod settings_pages;
-pub mod settings_schema;
 pub mod theme;
 pub mod tree_panel;
 pub mod workspace_policy;
@@ -39,7 +36,7 @@ pub const ID: &str = "idea";
 pub const DISPLAY_NAME: &str = "IDEA";
 pub const HOME_TITLE: &str = "IntelliJ IDEA Home";
 /// IDEA 产品装载的插件 ID 清单（产品只决定加载哪些插件，不写死插件内部实现）。
-pub const PLUGIN_IDS: &[&str] = &["platform", "vcs-github", "terminal", "cmake", "git"];
+pub const PLUGIN_IDS: &[&str] = &["platform", "vcs", "vcs-github", "terminal", "cmake", "git"];
 
 /// 16×16 产品 logo（随产品包编译）。
 pub const LOGO_SVG: &[u8] = include_bytes!("../assets/icons/idea_16.svg");
@@ -181,6 +178,39 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
             "settings.keymap.no_kernel",
             "没有应用内核，无法读取键位设置",
         ),
+        pair("settings.backup_sync.login", "使用 JetBrains Account 登录…"),
+        pair("settings.keymap.default_description", "具有 Windows 和 Linux 原始 IntelliJ 快捷键的默认按键映射"),
+        pair("settings.keymap.reference_prefix", "IDEA 默认参考"),
+        pair("settings.required_plugins.title_line_2", "如果缺少必需插件或需要更新，IntelliJ IDEA 将通知您。"),
+        pair("settings.shared_config_message", "共享配置存储在 .idea 目录中，其他团队成员可以通过 VCS 使用。"),
+        pair("settings.language_region.help_url", "https://www.jetbrains.com/help/idea/region-settings.html"),
+        pair("settings.language_region.hint_line_1", "选择一个区域以确保许可、JetBrains Marketplace 和"),
+        pair("settings.updates.toolbox_line", "Toolbox App: https://www.jetbrains.com/toolbox-app/"),
+        pair("settings.updates.promo_line", "了解其他 JetBrains 产品等"),
+        pair("settings.privacy.url_data_collection", "https://www.jetbrains.com/legal/docs/terms/product_data_collection/"),
+        pair("settings.privacy.url_ai_policy", "https://www.jetbrains.com/help/ai/data-collection-and-use-policy.html"),
+        pair("settings.privacy.url_privacy_policy", "https://www.jetbrains.com/company/privacy.html"),
+        pair("settings.privacy.copy.1", "帮助塑造 JetBrains 产品的未来。通过共享您的数据和使用统计信息，"),
+        pair("settings.privacy.copy.2", "适用于所有已安装的 JetBrains 产品"),
+        pair("settings.privacy.copy.3", "To measure and improve integration with JetBrains AI, we can "),
+        pair("settings.privacy.copy.4", "This option enables or disables the detailed data collection by JetBrains AI in all"),
+        pair("settings.privacy.copy.5", "on JetBrains servers. If you work on a project where you don't want to share"),
+        pair("settings.privacy.copy.6", "Allow detailed data collection by JetBrains AI"),
+        pair("settings.privacy.copy.7", "By subscribing, I understand JetBrains s.r.o. will process my email address for"),
+        pair("settings.privacy.copy.8", "consent at any time in privacy settings in the JetBrains account."),
+        pair("settings.editor_import.java_title", "Java"),
+        pair("settings.editor_import.static_comment", "示例: 'java.util.Objects' 或 'java.util.Objects.requireNonNull'。使用 '-' 排除，例如: '-java.util.Objects.requireNonNull'"),
+        pair("settings.editor_folding.collapse_closures_label", "\"闭包\" (在 Java 8 前，实现一个方法的匿名类)"),
+        pair("settings.editor_folding.java_group_title", "Java"),
+        pair("settings.breadcrumbs.lang.0", "HTML"),
+        pair("settings.breadcrumbs.lang.1", "Java"),
+        pair("settings.breadcrumbs.lang.2", "JSON"),
+        pair("settings.breadcrumbs.lang.3", "Markdown"),
+        pair("settings.breadcrumbs.lang.4", "XHTML"),
+        pair("settings.breadcrumbs.lang.5", "XML"),
+        pair("settings.breadcrumbs.lang.6", "YAML"),
+        pair("settings.presentation_assistant.keymap.alt_5", "Eclipse"),
+        pair("settings.menus_toolbars.menu_git", "Git"),
     ]);
     let en = MessageBundle::new("en-US").with_messages([
         pair("settings.appearance.title", "Appearance"),
@@ -256,6 +286,39 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
             "settings.keymap.no_kernel",
             "Application kernel is unavailable; keymap cannot be loaded.",
         ),
+        pair("settings.backup_sync.login", "Log in with JetBrains Account…"),
+        pair("settings.keymap.default_description", "Default keymap with original IntelliJ shortcuts for Windows and Linux"),
+        pair("settings.keymap.reference_prefix", "IDEA Default Reference"),
+        pair("settings.required_plugins.title_line_2", "You will be notified if required plugins are missing or need to be updated."),
+        pair("settings.shared_config_message", "Shared configurations are stored in the .idea directory and can be shared via VCS."),
+        pair("settings.language_region.help_url", "https://www.jetbrains.com/help/idea/region-settings.html"),
+        pair("settings.language_region.hint_line_1", "Select a region to ensure licenses, JetBrains Marketplace and"),
+        pair("settings.updates.toolbox_line", "Toolbox App: https://www.jetbrains.com/toolbox-app/"),
+        pair("settings.updates.promo_line", "Discover other JetBrains products"),
+        pair("settings.privacy.url_data_collection", "https://www.jetbrains.com/legal/docs/terms/product_data_collection/"),
+        pair("settings.privacy.url_ai_policy", "https://www.jetbrains.com/help/ai/data-collection-and-use-policy.html"),
+        pair("settings.privacy.url_privacy_policy", "https://www.jetbrains.com/company/privacy.html"),
+        pair("settings.privacy.copy.1", "Help shape the future of JetBrains products. By sharing your data and usage statistics,"),
+        pair("settings.privacy.copy.2", "Applies to all installed JetBrains products"),
+        pair("settings.privacy.copy.3", "To measure and improve integration with JetBrains AI, we can "),
+        pair("settings.privacy.copy.4", "This option enables or disables the detailed data collection by JetBrains AI in all"),
+        pair("settings.privacy.copy.5", "on JetBrains servers. If you work on a project where you don't want to share"),
+        pair("settings.privacy.copy.6", "Allow detailed data collection by JetBrains AI"),
+        pair("settings.privacy.copy.7", "By subscribing, I understand JetBrains s.r.o. will process my email address for"),
+        pair("settings.privacy.copy.8", "consent at any time in privacy settings in the JetBrains account."),
+        pair("settings.editor_import.java_title", "Java"),
+        pair("settings.editor_import.static_comment", "Example: 'java.util.Objects' or 'java.util.Objects.requireNonNull'. Prefix with '-' to exclude, e.g. '-java.util.Objects.requireNonNull'"),
+        pair("settings.editor_folding.collapse_closures_label", "\"闭包\" (在 Java 8 前，实现一个方法的匿名类)"),
+        pair("settings.editor_folding.java_group_title", "Java"),
+        pair("settings.breadcrumbs.lang.0", "HTML"),
+        pair("settings.breadcrumbs.lang.1", "Java"),
+        pair("settings.breadcrumbs.lang.2", "JSON"),
+        pair("settings.breadcrumbs.lang.3", "Markdown"),
+        pair("settings.breadcrumbs.lang.4", "XHTML"),
+        pair("settings.breadcrumbs.lang.5", "XML"),
+        pair("settings.breadcrumbs.lang.6", "YAML"),
+        pair("settings.presentation_assistant.keymap.alt_5", "Eclipse"),
+        pair("settings.menus_toolbars.menu_git", "Git"),
     ]);
     vec![zh, en]
 }
@@ -271,7 +334,7 @@ mod tests {
         assert_eq!(HOME_TITLE, "IntelliJ IDEA Home");
         assert_eq!(
             PLUGIN_IDS,
-            ["platform", "vcs-github", "terminal", "cmake", "git"]
+            ["platform", "vcs", "vcs-github", "terminal", "cmake", "git"]
         );
         let logo = std::str::from_utf8(LOGO_SVG).expect("logo 是 UTF-8 SVG");
         assert!(logo.starts_with("<svg"));

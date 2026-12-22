@@ -30,7 +30,7 @@ fn open_appearance_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let base = std::env::temp_dir().join(format!(
@@ -67,7 +67,7 @@ fn open_appearance_window(
         let controller = controller.borrow();
         let idea = controller
             .as_any()
-            .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+            .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
             .expect("IDEA 设置页控制器");
         idea.pages_entity()
     };

@@ -30,7 +30,13 @@ fn temp_root(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
 fn init_app(cx: &mut TestAppContext, root: &std::path::Path, config: &std::path::Path) {
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        crate::app::init_with_folder_in(cx, root, config.to_path_buf(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(
+            cx,
+            root,
+            config.to_path_buf(),
+            &[&GenericPageFixturePlugin],
+        )
+        .expect("装配工程");
     });
     cx.run_until_parked();
 }

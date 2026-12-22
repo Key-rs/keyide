@@ -32,7 +32,8 @@ fn nested_parent_overviews_links_navigation_follow_community_hierarchy(cx: &mut 
     let (root, config) = temp_root("overviews");
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+            .expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);

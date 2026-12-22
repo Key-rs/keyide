@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 
 const KEY_DEFAULT_SHORTCUT: &str = "idea.settings.editor.live-templates.default_shortcut";
@@ -31,7 +31,7 @@ fn add_live_templates_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -69,7 +69,7 @@ fn open_live_templates_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-live-templates-{}-{tag}",
@@ -130,7 +130,7 @@ fn rel_bounds(window: &Window, origin_x: f32, origin_y: f32, id: &str) -> (f32, 
 fn set_input(
     window: &mut Window,
     cx: &mut gpui_kit::App,
-    pages: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     field: &str,
     value: &str,
 ) {

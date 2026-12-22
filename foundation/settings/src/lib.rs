@@ -8,6 +8,16 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub mod service;
+/// 旧版设置存储键的兼容前缀（历史持久化数据读取用；新代码不要在产品无关模块里硬编码产品名）。
+pub const LEGACY_PRODUCT_SETTINGS_PREFIX: &str = "idea.settings";
+
+/// 生成旧版按页设置键前缀（仅用于兼容既有持久化键，不改变键名）。
+#[macro_export]
+macro_rules! product_settings_key_prefix {
+    ($suffix:literal) => {
+        ::core::concat!("idea.settings.", $suffix)
+    };
+}
 
 pub use service::{
     ImportMode, SETTINGS_CHANGED, SettingKey, SettingMetadata, SettingMigration, SettingValidator,

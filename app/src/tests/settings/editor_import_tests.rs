@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use keyide_platform::serde_json::json;
 use keyide_platform::settings::{SettingScope, SettingsError};
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
@@ -27,7 +27,7 @@ fn add_editor_import_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -65,7 +65,7 @@ fn open_editor_import_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-editor-general-import-{}-{tag}",
@@ -99,7 +99,7 @@ fn click(cx: &mut gpui_kit::App, window: &mut Window, id: &'static str) {
 fn set_row_input(
     cx: &mut gpui_kit::App,
     window: &mut Window,
-    pages: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     field: &str,
     value: &str,
 ) {
@@ -115,7 +115,7 @@ fn set_row_input(
 fn set_row(
     cx: &mut gpui_kit::App,
     window: &mut Window,
-    pages: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     field: &str,
     value: &str,
 ) {

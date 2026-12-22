@@ -6,3 +6,4 @@ publish = false
 
 [dependencies]
 keyide-platform = { path = "../../platform" }
+keyide-ui = { path = "../../ui/core" }

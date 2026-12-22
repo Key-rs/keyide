@@ -8,7 +8,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{App, Entity, TestAppContext, Window};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPages;
+use keyide_ui::api::settings::pages::SettingsPagesHost as IdeaSettingsPages;
 use keyide_ui::api::settings::ui::SettingsPagesController as _;
 
 const PAGE_ID: &str = "vcs.issue-navigation";

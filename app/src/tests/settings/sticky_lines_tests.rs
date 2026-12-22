@@ -24,7 +24,7 @@ use gpui_kit::{
 use keyide_platform::language::LanguageRegistry;
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 
 const PAGE_ID: &str = "editor.general.sticky-lines";
@@ -46,7 +46,7 @@ fn add_sticky_lines_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -82,7 +82,7 @@ fn open_sticky_lines_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     std::path::PathBuf,
 ) {
     let base = std::env::temp_dir().join(format!(
@@ -149,7 +149,7 @@ fn write_raw_setting(cx: &mut gpui_kit::App, field: &str, value: Value) {
 }
 
 fn set_max_input(
-    pages: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     value: &str,
     window: &mut Window,
     cx: &mut gpui_kit::App,
@@ -162,7 +162,7 @@ fn set_max_input(
 }
 
 fn max_input_value(
-    pages: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     cx: &gpui_kit::App,
 ) -> String {
     pages

@@ -9,6 +9,7 @@ pub mod git;
 pub mod minimal;
 pub mod platform;
 pub mod terminal;
+pub mod vcs;
 pub mod vcs_github;
 
 use keyide_platform::plugin::Plugin;
@@ -17,6 +18,7 @@ use keyide_platform::plugin::Plugin;
 /// 依赖关系由平台插件装载器拓扑排序（`platform` 先于依赖它的四个产品单元）。
 pub const BUILTIN_PLUGINS: &[&dyn Plugin] = &[
     &platform::PlatformPlugin,
+    &vcs::VcsPlugin,
     &vcs_github::VcsGithubPlugin,
     &terminal::TerminalPlugin,
     &cmake::CMakePlugin,
@@ -90,7 +92,7 @@ mod tests {
             .map(|plugin| plugin.descriptor().id.0)
             .collect();
         assert_eq!(ids, keyide_product_idea::PLUGIN_IDS);
-        assert_eq!(keyide_product_idea::PLUGIN_IDS.len(), 5);
+        assert_eq!(keyide_product_idea::PLUGIN_IDS.len(), 6);
     }
 
     #[test]

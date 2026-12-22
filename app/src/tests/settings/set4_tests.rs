@@ -111,7 +111,7 @@ fn plugin_crates_contribute_owned_pages_toggle_and_preserve_settings(cx: &mut Te
             let controller = controller.borrow();
             controller
                 .as_any()
-                .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+                .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
                 .expect("IDEA 设置控制器")
                 .pages_entity()
         });
@@ -179,7 +179,7 @@ fn plugin_crates_contribute_owned_pages_toggle_and_preserve_settings(cx: &mut Te
             let controller = controller.borrow();
             controller
                 .as_any()
-                .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+                .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
                 .expect("IDEA 设置控制器")
                 .pages_entity()
         });
@@ -298,29 +298,24 @@ fn extension_host_schema_form_projection_renders_applies_and_withdraws(cx: &mut 
 }
 
 #[test]
-fn minimal_product_catalog_excludes_platform_and_unloaded_plugin_pages() {
-    let tree = crate::product::MINIMAL
-        .settings_catalog_provider()
-        .build_tree(None);
-    assert_eq!(tree.len(), 1);
-    assert_eq!(tree[0].id, "general");
-    let ids: Vec<&str> = tree[0]
-        .children
-        .iter()
-        .map(|node| node.id.as_str())
-        .collect();
-    assert_eq!(ids, vec!["look-feel", "keymap"]);
-    for forbidden in [
+fn minimal_product_uses_shared_catalog_without_idea_plugin_pages() {
+    let tree = keyide_ui::api::settings::catalog::build_tree(None);
+    for core in [
+        "look-feel",
+        "keymap",
         "notifications",
-        "vcs",
-        "vcs.git",
-        "tools.terminal",
         "plugins",
         "editor.general",
     ] {
         assert!(
-            find_node(&tree, forbidden).is_none(),
-            "minimal 不应出现 {forbidden}"
+            find_node(&tree, core).is_some(),
+            "共享平台设置目录应包含核心页 {core}"
+        );
+    }
+    for plugin_page in ["vcs.git", "vcs.github", "tools.terminal"] {
+        assert!(
+            find_node(&tree, plugin_page).is_none(),
+            "未装载插件时不应出现插件页 {plugin_page}"
         );
     }
 }

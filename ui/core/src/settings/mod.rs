@@ -5,8 +5,11 @@
 //! `SettingsCatalog` 由平台统一 `SettingsDirectory` 目录快照投影；`Configurable` 契约对应
 //! 平台设置描述符；不出现产品目录数据/页面名。
 
+pub mod builtin;
+pub mod catalog;
 pub mod entry_menu;
 pub mod options;
+pub mod pages;
 pub mod providers;
 pub mod schema;
 pub mod ui;

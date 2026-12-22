@@ -1027,7 +1027,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
             "keyide-plugin-vcs-github",
             &["keyide-platform", "keyide-ui"],
         ),
-        ("keyide-plugin-terminal", &["keyide-platform"]),
+        ("keyide-plugin-terminal", &["keyide-platform", "keyide-ui"]),
         ("keyide-plugin-platform", &["keyide-platform"]),
         (
             "keyide",
@@ -1040,6 +1040,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
                 "keyide-plugin-cmake",
                 "keyide-plugin-terminal",
                 "keyide-plugin-vcs-github",
+                "keyide-plugin-vcs",
                 "keyide-plugin-platform",
                 "keyide-language-pack-core",
                 "keyide-language-pack-ui",
@@ -1062,6 +1063,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
             "keyide-plugin-git" => root.join("plugins/git"),
             "keyide-plugin-cmake" => root.join("plugins/cmake"),
             "keyide-plugin-vcs-github" => root.join("plugins/vcs-github"),
+            "keyide-plugin-vcs" => root.join("plugins/vcs"),
             "keyide-plugin-terminal" => root.join("plugins/terminal"),
             "keyide-plugin-platform" => root.join("plugins/platform"),
             other => panic!("未登记 crate 目录映射: {other}"),
@@ -1300,6 +1302,53 @@ fn project_inner_keeps_no_domain_service_fields() {
     let injected = "struct ProjectInner {\n    vfs: VfsService,\n    pub index: IndexService,\n}";
     let hits = project_inner_domain_service_fields(injected);
     assert_eq!(hits, vec!["vfs", "index"], "反向自测应识别注入的领域字段");
+}
+
+#[test]
+fn product_packages_do_not_own_settings_catalog_contracts_or_page_implementations() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    for dir in ["products/idea/src", "products/minimal/src"] {
+        collect_product_source_files(&root.join(dir), &mut files);
+    }
+    files.sort();
+    assert!(!files.is_empty(), "应扫描到产品包源码");
+    let forbidden_idents = [
+        "SettingsPagesHost",
+        "SettingsPageModule",
+        "SettingsTreeNode",
+        "SettingsCatalogProvider",
+        "SettingsPagesProvider",
+        "SettingsSnapshot",
+        "ConfigurableEP",
+        "ConfigurableGroupDescriptor",
+        "assemble_settings_snapshot",
+        "settings_builtin",
+        "settings_pages",
+    ];
+    let mut failures = Vec::new();
+    for file in files {
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let source = fs::read_to_string(&file).expect("读取产品包源码");
+        let code = production_code(&source);
+        for ident in forbidden_idents {
+            if find_ident(&code, ident) {
+                failures.push(format!("{relative}: 产品包不得持有 {ident}"));
+            }
+        }
+        if code.contains("fn build_tree") {
+            failures.push(format!("{relative}: 产品包不得实现设置目录构建器"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "产品包设置归属边界违规:\n{}",
+        failures.join("\n")
+    );
 }
 
 #[test]

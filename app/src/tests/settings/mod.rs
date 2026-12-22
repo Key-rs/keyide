@@ -6,12 +6,21 @@
 #[cfg(test)]
 mod catalog;
 #[cfg(test)]
+mod fixture_pages;
+#[cfg(test)]
+pub use fixture_pages::GenericPageFixturePlugin;
+#[cfg(test)]
 mod tree;
 
 use keyide_platform::application::Application;
 
 #[allow(unused_imports)]
-pub use keyide_product_idea::settings_pages::tr;
+pub use keyide_ui::api::settings::pages::tr;
+#[allow(unused_imports)]
+pub use keyide_ui::api::settings::pages::{
+    SettingsPagesHost as IdeaSettingsPages,
+    SettingsPagesHostController as IdeaSettingsPagesController,
+};
 #[allow(unused_imports)]
 pub use keyide_ui::api::settings::ui::{
     EmptySettingsPagesProvider, SettingsApplyContext, SettingsCatalogProvider, SettingsPageInit,
@@ -25,9 +34,7 @@ pub use keyide_ui::api::settings::ui::{
 pub fn generic_catalog(
     application: Option<&Application>,
 ) -> keyide_ui::api::settings::SettingsCatalog {
-    let tree = crate::product::active()
-        .settings_catalog_provider()
-        .build_tree(application);
+    let tree = keyide_ui::api::settings::catalog::build_tree(application);
     generic_catalog_with_tree(application, &tree)
 }
 
@@ -38,9 +45,7 @@ pub fn search(
     query: &str,
     limit: usize,
 ) -> Vec<SettingsSearchHit> {
-    let tree = crate::product::active()
-        .settings_catalog_provider()
-        .build_tree(application);
+    let tree = keyide_ui::api::settings::catalog::build_tree(application);
     search_tree(&tree, query, limit)
 }
 
@@ -64,6 +69,12 @@ mod menus_toolbars_tests;
 
 #[cfg(test)]
 mod keymap_tests;
+
+#[cfg(test)]
+mod keymap_data_tests;
+
+#[cfg(test)]
+mod lazy_page_tests;
 
 #[cfg(test)]
 mod updates_tests;

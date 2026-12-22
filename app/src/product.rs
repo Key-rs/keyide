@@ -97,28 +97,6 @@ impl ProductProfile {
         }
     }
 
-    /// 产品设置目录提供者（F-5）：IDEA 完整分类树 / minimal 最小分类树。
-    pub fn settings_catalog_provider(
-        &self,
-    ) -> Rc<dyn keyide_ui::api::settings::ui::SettingsCatalogProvider> {
-        if self.id == MINIMAL.id {
-            keyide_product_minimal::settings_catalog::provider()
-        } else {
-            keyide_product_idea::settings_pages::catalog_provider()
-        }
-    }
-
-    /// 产品设置页提供者（F-5）：IDEA 完整产品页 / minimal 通用空实现。
-    pub fn settings_pages_provider(
-        &self,
-    ) -> Rc<dyn keyide_ui::api::settings::ui::SettingsPagesProvider> {
-        if self.id == MINIMAL.id {
-            Rc::new(keyide_ui::api::settings::ui::EmptySettingsPagesProvider)
-        } else {
-            keyide_product_idea::settings_pages::provider()
-        }
-    }
-
     /// 核心扩展点声明式数据（F-10：由组合根交给 `keyide_ui::api::setup`）。
     pub(crate) fn extension_data(&self) -> keyide_ui::api::setup::ProductExtensionData {
         keyide_ui::api::setup::ProductExtensionData {
@@ -148,6 +126,13 @@ impl Global for ProductState {}
 
 pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     cx.set_global(ProductState { profile });
+    keyide_ui::api::actions::menu_model::install_menu_model(
+        cx,
+        keyide_product_idea::menu_data::MENUS,
+    );
+    if profile.id == keyide_product_idea::ID {
+        keyide_product_idea::settings_data::install(cx);
+    }
     keyide_ui::api::host::install_product_brand(
         cx,
         keyide_ui::api::host::ProductBrand::new(
@@ -160,14 +145,6 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     keyide_ui::api::actions::kernel::install_action_catalog_provider(
         cx,
         profile.action_catalog_provider(),
-    );
-    keyide_ui::api::settings::ui::install_settings_pages_provider(
-        cx,
-        profile.settings_pages_provider(),
-    );
-    keyide_ui::api::settings::ui::install_settings_catalog_provider(
-        cx,
-        profile.settings_catalog_provider(),
     );
     if profile.id == MINIMAL.id {
         keyide_ui::api::design::install_title_bar_content(
@@ -364,7 +341,7 @@ mod tests {
         );
         assert_eq!(
             plugin_ids(&IDEA),
-            ["platform", "vcs-github", "terminal", "cmake", "git"]
+            ["platform", "vcs", "vcs-github", "terminal", "cmake", "git"]
         );
         assert_eq!(by_id("idea").map(|profile| profile.id), Some("idea"));
         assert_eq!(by_id("unknown").map(|profile| profile.id), None);
@@ -381,7 +358,7 @@ mod tests {
         assert!(logo.contains("</svg>"));
         assert!(logo.contains("#2F6FED"), "自绘 logo 带自有主色");
         assert_eq!(plugin_ids(&MINIMAL), ["minimal"]);
-        for excluded in ["vcs-github", "terminal", "cmake", "git", "platform"] {
+        for excluded in ["vcs", "vcs-github", "terminal", "cmake", "git", "platform"] {
             assert!(
                 !plugin_ids(&MINIMAL).contains(&excluded),
                 "最小产品不该加载 {excluded}"

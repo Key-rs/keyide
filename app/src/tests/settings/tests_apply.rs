@@ -21,8 +21,8 @@ fn set_input(window: &mut Window, cx: &mut gpui_kit::App, input: &Entity<InputSt
     input.update(cx, |input, cx| input.set_value(text, window, cx));
 }
 
-type IdeaSettingsPages = keyide_product_idea::settings_pages::IdeaSettingsPages;
-type IdeaSettingsPagesController = keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+type IdeaSettingsPages = keyide_ui::api::settings::pages::SettingsPagesHost;
+type IdeaSettingsPagesController = keyide_ui::api::settings::pages::SettingsPagesHostController;
 
 fn idea_pages(view: &SettingsView, _cx: &gpui_kit::App) -> Entity<IdeaSettingsPages> {
     let controller = view.pages_controller();
@@ -45,7 +45,8 @@ fn settings_validation_switches_to_the_failing_page_and_keeps_the_window_open(
 ) {
     let (root, config) = temp_base("invalid");
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+            .expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);
@@ -99,7 +100,8 @@ fn settings_window_consumes_external_change_events_for_clean_drafts(cx: &mut Tes
 
     let (root, config) = temp_base("external-change");
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+            .expect("装配工程");
     });
     cx.run_until_parked();
     let project = cx.update(|cx| {
@@ -193,7 +195,8 @@ fn configurable_validation_blocks_settings_apply(cx: &mut TestAppContext) {
 fn settings_escape_clears_search_then_closes_window(cx: &mut TestAppContext) {
     let (root, config) = temp_base("escape");
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+            .expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);
@@ -474,7 +477,8 @@ fn unsaved_changes_prompt_before_switching_pages_and_restore_drafts_on_discard(
 ) {
     let (root, config) = temp_base("leave-confirm");
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+            .expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);
@@ -544,7 +548,8 @@ fn unsaved_changes_prompt_before_switching_pages_and_restore_drafts_on_discard(
 fn settings_controls_keep_dark_and_light_theme_tokens_consistent(cx: &mut TestAppContext) {
     let (root, config) = temp_base("theme-tokens");
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+            .expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);

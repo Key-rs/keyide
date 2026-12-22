@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
 use keyide_platform::credentials::MemoryCredentialStore;
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 use std::sync::Arc;
 
@@ -27,7 +27,7 @@ fn add_http_proxy_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -65,7 +65,7 @@ fn open_http_proxy_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-http-proxy-{}-{tag}",
@@ -91,7 +91,7 @@ fn open_http_proxy_window(
 fn set_proxy_input(
     cx: &mut TestAppContext,
     handle: AnyWindowHandle,
-    pages_entity: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages_entity: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     field: &str,
     text: &str,
 ) {

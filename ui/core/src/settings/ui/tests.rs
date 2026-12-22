@@ -227,24 +227,24 @@ fn install_fake_project_host(cx: &mut gpui_kit::App) -> Project {
 }
 
 #[gpui_kit::test]
-fn missing_providers_degrade_to_empty_tree_and_empty_controller(cx: &mut TestAppContext) {
+fn missing_providers_use_default_core_tree_and_page_host(cx: &mut TestAppContext) {
     cx.update(|cx| {
         assert!(settings_catalog_provider(cx).is_none());
         assert!(settings_pages_provider(cx).is_none());
-        assert!(catalog_tree(cx, None).is_empty());
-        assert!(search(cx, None, "alpha", 10).is_empty());
+        assert!(!catalog_tree(cx, None).is_empty());
+        assert!(!search(cx, None, "外观", 10).is_empty());
     });
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|_, cx| {
         let view = view.read(cx);
-        assert!(view.tree().is_empty());
-        assert!(view.selected_page().is_empty());
+        assert!(!view.tree().is_empty());
+        assert_eq!(view.selected_page(), "look-feel");
         assert!(view.message().is_none());
         assert!(view.error_page().is_none());
         let controller = view.pages_controller();
         let controller = controller.borrow();
-        assert_eq!(controller.default_page(), None);
-        assert!(controller.inputs(cx).is_empty());
+        assert_eq!(controller.default_page().as_deref(), Some("look-feel"));
+        assert!(!controller.inputs(cx).is_empty());
         assert!(!controller.is_dirty(cx));
         assert!(!controller.page_dirty("run", cx));
     });

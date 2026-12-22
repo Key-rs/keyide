@@ -53,6 +53,25 @@ pub fn install_current_ide_theme(cx: &mut App, theme: Arc<IdeTheme>) {
 }
 
 /// 当前主题令牌快照（未安装时为 `None`）。
+/// 当前界面主题名（无当前主题时为空串）。
+pub fn current_theme_name(cx: &App) -> String {
+    current_ide_theme(cx)
+        .map(|theme| theme.name.clone())
+        .unwrap_or_default()
+}
+
+/// 从当前设置窗口令牌构造通用组件样式。
+pub fn current_component_style(cx: &App) -> crate::components::UiComponentStyle {
+    current_ide_theme(cx)
+        .map(|theme| {
+            crate::components::UiComponentStyle::from_settings(
+                &theme.active.settings,
+                &crate::design::UiMetrics::default(),
+            )
+        })
+        .unwrap_or_default()
+}
+
 pub fn current_ide_theme(cx: &App) -> Option<Arc<IdeTheme>> {
     cx.try_global::<CurrentIdeTheme>()
         .map(|state| state.0.clone())

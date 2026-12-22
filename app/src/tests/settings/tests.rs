@@ -351,7 +351,8 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
 
     let (root, config) = temp_base("generic-edit");
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+            .expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);
@@ -360,7 +361,7 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
         let controller = controller.borrow();
         let idea = controller
             .as_any()
-            .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+            .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
             .expect("IDEA 设置页控制器");
         idea.pages_entity()
     };
@@ -474,7 +475,7 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
         let controller = controller2.borrow();
         let idea = controller
             .as_any()
-            .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+            .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
             .expect("IDEA 设置页控制器");
         idea.pages_entity()
     };

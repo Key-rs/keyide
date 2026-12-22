@@ -5,7 +5,6 @@
 
 pub mod action_catalog;
 pub mod chrome;
-pub mod settings_catalog;
 
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use keyide_platform::tool_windows::{
@@ -141,6 +140,25 @@ mod tests {
         let groups = notification_groups();
         assert!(groups[0].validate().is_ok());
         assert_eq!(groups[0].id.as_str(), "minimal.product");
+    }
+
+    #[test]
+    fn minimal_uses_shared_platform_catalog_without_idea_plugin_pages() {
+        fn contains(nodes: &[keyide_ui::api::settings::ui::tree::TreeNode], id: &str) -> bool {
+            nodes
+                .iter()
+                .any(|node| node.id == id || contains(&node.children, id))
+        }
+        let tree = keyide_ui::api::settings::catalog::build_tree(None);
+        for expected in ["look-feel", "keymap", "notifications", "group.other"] {
+            assert!(contains(&tree, expected), "minimal 共享目录缺少 {expected}");
+        }
+        for idea_only in ["vcs", "vcs.git", "tools.terminal", "ai.mcp-server"] {
+            assert!(
+                !contains(&tree, idea_only),
+                "minimal 不应加载 IDEA 插件专属页 {idea_only}"
+            );
+        }
     }
 
     #[test]

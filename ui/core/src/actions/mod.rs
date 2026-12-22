@@ -12,6 +12,7 @@ pub mod expanded_menu;
 pub mod kernel;
 pub mod keymap;
 pub mod legacy;
+pub mod menu_model;
 pub mod palette;
 pub mod rules;
 pub mod search;

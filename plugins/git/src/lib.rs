@@ -24,6 +24,7 @@ use keyide_platform::vfs::LocalFileSystem;
 
 pub mod commit;
 pub mod diff;
+pub mod settings;
 pub mod vcs;
 
 pub use commit::CommitPanel as CommitChangesPanel;
@@ -54,6 +55,7 @@ impl Plugin for GitPlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
+        settings::register_factories();
         let git: Arc<dyn VcsProvider> = Arc::new(GitVcs::new());
         platform_vcs::contribute(host, 0, git.clone());
         keyide_platform::diff::contribute_content_source(

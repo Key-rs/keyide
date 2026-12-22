@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
@@ -27,7 +27,7 @@ fn add_presentation_assistant_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -65,7 +65,7 @@ fn open_presentation_assistant_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-presentation-assistant-{}-{tag}",
@@ -130,7 +130,7 @@ fn write_raw_setting(cx: &mut gpui_kit::App, field: &str, value: Value) {
 }
 
 fn set_input(
-    pages: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     field: &str,
     value: &str,
     window: &mut Window,
@@ -144,7 +144,7 @@ fn set_input(
 }
 
 fn input_value(
-    pages: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     field: &str,
     cx: &gpui_kit::App,
 ) -> String {

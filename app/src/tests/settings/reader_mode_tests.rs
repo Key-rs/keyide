@@ -9,7 +9,7 @@ use super::support::SettingsHarness;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{App, Entity, TestAppContext, Window};
 use keyide_platform::serde_json::json;
-use keyide_product_idea::settings_pages::IdeaSettingsPages;
+use keyide_ui::api::settings::pages::SettingsPagesHost as IdeaSettingsPages;
 use keyide_ui::api::settings::ui::SettingsPagesController as _;
 const PAGE_ID: &str = "editor.reader-mode";
 const PREFIX: &str = "idea.settings.reader-mode";

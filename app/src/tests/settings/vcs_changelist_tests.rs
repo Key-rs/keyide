@@ -7,7 +7,7 @@ use super::support::{SettingsHarness, raw_explicit_in};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{App, TestAppContext, Window};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPages;
+use keyide_ui::api::settings::pages::SettingsPagesHost as IdeaSettingsPages;
 use keyide_ui::api::settings::ui::SettingsPagesController as _;
 
 const PAGE_ID: &str = "vcs.changelist";

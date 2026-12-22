@@ -6,6 +6,53 @@ use keyide_platform::tool_windows::{
     ToolWindowAnchor, ToolWindowDescriptor, contribute as contribute_tool_window,
 };
 use keyide_platform::ui::settings::{ConfigurableEP, contribute_project_configurable};
+use keyide_ui::api::settings::pages::{
+    OptionKind, OptionSpec, SectionSpec, register_generic_page_spec,
+};
+
+fn terminal_settings_spec() -> Vec<SectionSpec> {
+    vec![SectionSpec {
+        title: "",
+        description: "",
+        options: vec![
+            OptionSpec {
+                key: "shell",
+                label: "Shell 路径",
+                help: "留空使用系统默认 Shell。",
+                kind: OptionKind::Path {
+                    default: "",
+                    placeholder: "例如 pwsh.exe",
+                    required: false,
+                },
+            },
+            OptionSpec {
+                key: "scrollback_lines",
+                label: "回滚行数",
+                help: "范围 100–100000。",
+                kind: OptionKind::Int {
+                    default: 2000,
+                    min: 100,
+                    max: 100000,
+                },
+            },
+            OptionSpec {
+                key: "copy_on_select",
+                label: "选中即复制",
+                help: "鼠标选中文本时自动复制。",
+                kind: OptionKind::Bool { default: false },
+            },
+            OptionSpec {
+                key: "cursor_shape",
+                label: "光标形状",
+                help: "选择终端光标样式。",
+                kind: OptionKind::Choice {
+                    default: "块",
+                    choices: &["块", "下划线", "竖线"],
+                },
+            },
+        ],
+    }]
+}
 
 pub struct TerminalPlugin;
 
@@ -15,6 +62,7 @@ impl Plugin for TerminalPlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
+        register_generic_page_spec("tools.terminal", terminal_settings_spec);
         contribute_tool_window(
             host,
             ToolWindowDescriptor::new("terminal", "终端", ToolWindowAnchor::Bottom, 1)

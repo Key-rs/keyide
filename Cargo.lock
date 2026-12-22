@@ -3985,6 +3985,7 @@ dependencies = [
  "keyide-plugin-git",
  "keyide-plugin-platform",
  "keyide-plugin-terminal",
+ "keyide-plugin-vcs",
  "keyide-plugin-vcs-github",
  "keyide-product-idea",
  "keyide-product-minimal",
@@ -4068,6 +4069,15 @@ name = "keyide-plugin-terminal"
 version = "0.1.0"
 dependencies = [
  "keyide-platform",
+ "keyide-ui",
+]
+
+[[package]]
+name = "keyide-plugin-vcs"
+version = "0.1.0"
+dependencies = [
+ "keyide-platform",
+ "keyide-ui",
 ]
 
 [[package]]

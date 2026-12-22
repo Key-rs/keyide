@@ -17,6 +17,7 @@ keyide-plugin-git = { path = "../plugins/git" }
 keyide-plugin-cmake = { path = "../plugins/cmake" }
 keyide-plugin-terminal = { path = "../plugins/terminal" }
 keyide-plugin-vcs-github = { path = "../plugins/vcs-github" }
+keyide-plugin-vcs = { path = "../plugins/vcs" }
 keyide-plugin-platform = { path = "../plugins/platform" }
 # 独立核心语言包（F-9）：Tree-sitter 语法/PSI provider、Markdown 注入与语言数据。
 keyide-language-pack-core = { path = "../language-packs/core" }

@@ -13,6 +13,7 @@ use crate::design::Settings;
 use crate::settings::ui::SettingsView;
 
 /// 设置页初始化上下文（由具体设置页宿主在创建模块时组装）。
+#[derive(Clone)]
 pub struct PageInitContext {
     pub application: Option<Application>,
     pub project: Option<Project>,

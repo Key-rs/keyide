@@ -5,6 +5,7 @@
 //! 它排在 `Structure` 之前，这正是"格序必须显式给 order"的来由。
 
 pub mod pull_requests;
+pub mod settings;
 
 pub use pull_requests::PullRequestsPanel;
 
@@ -34,6 +35,7 @@ impl Plugin for VcsGithubPlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
+        settings::register_factories();
         keyide_ui::api::panels::contribute_panel_factory(
             host,
             0,
@@ -58,6 +60,16 @@ impl Plugin for VcsGithubPlugin {
                 .with_parent("vcs")
                 .with_group_weight(-500)
                 .with_factory_key("vcs.github"),
+        );
+        contribute_project_configurable(
+            host,
+            ConfigurableEP::new("vcs.gitlab", "GitLab")
+                .with_description("配置 GitLab 账户与集成设置。")
+                .with_keywords(["gitlab", "版本控制", "账户"])
+                .in_scope(SettingScope::Project)
+                .with_parent("vcs")
+                .with_group_weight(-500)
+                .with_factory_key("vcs.gitlab"),
         );
     }
 }

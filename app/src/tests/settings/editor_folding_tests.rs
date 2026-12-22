@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 
 const YAML_LENGTH_ERROR: &str = "折叠长度限制必须为 1 到 2147483647 之间的整数";
@@ -148,7 +148,7 @@ fn add_editor_folding_window(
 ) -> (
     AnyWindowHandle,
     Entity<SettingsView>,
-    Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -186,7 +186,7 @@ fn open_editor_folding_window(
 ) -> (
     AnyWindowHandle,
     Entity<SettingsView>,
-    Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-editor-code-folding-{}-{tag}",
@@ -225,7 +225,7 @@ fn persisted_explicit(cx: &mut gpui_kit::App, field: &str) -> Option<Value> {
 }
 
 fn set_input(
-    pages: &Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     field: &str,
     value: &str,
     window: &mut Window,
@@ -239,7 +239,7 @@ fn set_input(
 }
 
 fn input_value(
-    pages: &Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     field: &str,
     cx: &gpui_kit::App,
 ) -> String {

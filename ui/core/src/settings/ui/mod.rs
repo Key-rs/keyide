@@ -64,7 +64,7 @@ pub fn settings_catalog_provider(cx: &App) -> Option<Rc<dyn SettingsCatalogProvi
 pub fn catalog_tree(cx: &App, application: Option<&Application>) -> Vec<TreeNode> {
     settings_catalog_provider(cx)
         .map(|provider| provider.build_tree(application))
-        .unwrap_or_default()
+        .unwrap_or_else(|| crate::settings::catalog::build_tree(application))
 }
 
 /// 设置页搜索命中（Search Everywhere 的设置类别消费）。
@@ -399,7 +399,7 @@ impl SettingsView {
         };
         let pages = settings_pages_provider(cx)
             .map(|provider| provider.create(window, cx, &init))
-            .unwrap_or_else(|| Box::new(EmptySettingsPages));
+            .unwrap_or_else(|| crate::settings::pages::provider().create(window, cx, &init));
         let pages = Rc::new(RefCell::new(pages));
         let selected = requested_page
             .or_else(|| {

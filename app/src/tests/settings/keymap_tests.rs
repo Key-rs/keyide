@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
 use keyide_platform::keymap::DEFAULT_KEYMAP_SCHEME_ID;
-use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
+use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::schema::{
     KeymapSettings, UserKeymapScheme, keymap_settings_key, load_keymap_settings,
 };
@@ -30,7 +30,7 @@ fn add_keymap_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let mut slot = None;
     let handle: AnyWindowHandle = cx
@@ -66,7 +66,7 @@ fn open_keymap_window(
 ) -> (
     AnyWindowHandle,
     gpui_kit::Entity<SettingsView>,
-    gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-keymap-{}-{tag}",
@@ -111,7 +111,7 @@ fn rel_bounds(
 }
 
 fn set_input(
-    pages: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     cx: &mut gpui_kit::App,
     window: &mut Window,
     input: gpui_kit::Entity<gpui_kit::component::input::InputState>,
@@ -124,7 +124,7 @@ fn set_input(
 fn select_action_by_search(
     window: &mut Window,
     cx: &mut gpui_kit::App,
-    pages_entity: &gpui_kit::Entity<keyide_product_idea::settings_pages::IdeaSettingsPages>,
+    pages_entity: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     action_id: &str,
 ) {
     let search_input = pages_entity.read(cx).keymap_search_input();

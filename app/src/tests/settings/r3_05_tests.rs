@@ -31,7 +31,8 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     let (root, config) = temp_base("bhv");
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+            .expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);
@@ -55,7 +56,7 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
         let controller = controller.borrow();
         let idea = controller
             .as_any()
-            .downcast_ref::<keyide_product_idea::settings_pages::IdeaSettingsPagesController>()
+            .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
             .expect("IDEA 设置页控制器");
         idea.pages_entity()
     };

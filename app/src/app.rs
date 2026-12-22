@@ -376,8 +376,11 @@ fn bootstrap_for(
     if let Some(error) = application.extension_hosts().state_error() {
         keyide_platform::debug_log::error(format!("运行时插件状态恢复失败: {error}"));
     }
-    if let Err(error) = keyide_product_idea::settings_schema::register(&application) {
-        keyide_platform::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
+    keyide_ui::api::settings::schema::install_default_debug_adapter(
+        keyide_product_idea::product_conventions::gdb_adapter_config(),
+    );
+    if let Err(error) = keyide_ui::api::settings::schema::register_schema(&application) {
+        keyide_platform::debug_log::error(format!("注册设置 schema 失败: {error}"));
     }
     keyide_ui::api::settings::ui::operations::install(&application);
     keyide_product_idea::workspace_policy::install(&application);

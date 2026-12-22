@@ -7,6 +7,7 @@
 //! 通过 [`project_legacy_page`] 投影为统一 [`ConfigurableEP`]（过渡兼容，不再维护第二套目录模型）。
 
 pub mod catalog;
+pub mod fs_paths;
 
 /// 通用分组/父页总览工厂 key。
 pub const GROUP_OVERVIEW_FACTORY_KEY: &str = "group.overview";
@@ -19,6 +20,9 @@ pub use catalog::{
     SettingsDiagnostic, SettingsDiagnosticKind, SettingsDirectory, SettingsFilterContext,
     SettingsNode, SettingsProviders, SettingsSnapshot, SettingsSnapshotSubscription,
     assemble_settings_snapshot, collect_application_entries, project_legacy_page,
+};
+pub use fs_paths::{
+    DirectoryAccess, EnsureDirectoryError, check_directory, ensure_directory, file_size,
 };
 
 use crate::application::Application;
