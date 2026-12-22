@@ -263,13 +263,13 @@ fn relative_to_src(path: &Path) -> String {
 }
 
 fn module_for_file(relative: &str) -> Option<&'static str> {
-    if relative.starts_with("file_types.rs") {
+    if relative.starts_with("contracts/file_types.rs") {
         Some("file_types")
-    } else if relative.starts_with("vfs.rs") || relative.starts_with("vfs/") {
+    } else if relative.starts_with("workspace/vfs.rs") || relative.starts_with("workspace/vfs/") {
         Some("vfs")
     } else if relative.starts_with("language/") {
         Some("language")
-    } else if relative.starts_with("index/") {
+    } else if relative.starts_with("indexing/index/") {
         Some("index")
     } else {
         None
@@ -1164,7 +1164,7 @@ fn project_inner_domain_service_fields(source: &str) -> Vec<&'static str> {
 #[test]
 fn project_inner_keeps_no_domain_service_fields() {
     let source =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/application.rs"))
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/application.rs"))
             .expect("读取 application.rs");
     assert!(
         production_code(&source).contains("struct ProjectInner {"),

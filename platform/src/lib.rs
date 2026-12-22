@@ -12,51 +12,34 @@ pub use keyide_base::{
 pub use keyide_settings as settings;
 pub use keyide_tasks::tasks;
 
-pub mod appearance;
-pub mod application;
+mod contracts;
+mod core;
+mod indexing;
+mod workspace;
+
 #[cfg(test)]
 mod boundary_tests;
-pub mod commands;
-pub mod contract;
-pub mod contribution;
-pub mod crash;
-pub mod debug_log;
-pub mod debugger;
-pub mod diagnostics;
-pub mod dialogs;
-pub mod diff;
-pub mod document;
+
 pub mod execution;
 pub mod extension_host;
-pub mod extensions;
-pub mod external_system;
-pub mod file_types;
-pub mod i18n;
-pub mod index;
-pub mod keymap;
 pub mod language;
-pub mod local_history;
-pub mod logging;
-pub mod notifications;
-pub mod plugin;
-pub mod project_model;
-pub mod readiness;
-pub mod remote;
-pub mod scan_policy;
-pub mod search;
-mod settings_contribution;
-pub mod settings_pages;
-pub mod status_bar;
-pub mod telemetry;
-pub mod test_runner;
-#[cfg(any(test, feature = "test-support"))]
-pub mod test_support;
-pub mod tool_windows;
-pub mod ui;
-pub mod updater;
 pub mod vcs;
-pub mod vfs;
-pub mod window_sessions;
+
+pub(crate) use contracts::settings_contribution;
+pub use contracts::{
+    appearance, commands, contract, dialogs, file_types, i18n, keymap, notifications, remote,
+    settings_pages, status_bar, tool_windows, ui,
+};
+#[cfg(any(test, feature = "test-support"))]
+pub use core::test_support;
+pub use core::{
+    application, crash, debug_log, diagnostics, logging, readiness, scan_policy, telemetry, updater,
+};
+pub use execution::{debugger, external_system, test_runner};
+pub use extension_host::{contribution, extensions, plugin};
+pub use indexing::{index, search};
+pub use vcs::diff;
+pub use workspace::{document, local_history, project_model, vfs, window_sessions};
 
 pub use appearance::{
     ICON_THEME_PACKAGE_EP, IconThemePackage, THEME_PACKAGE_EP, ThemeKind, ThemePackage,

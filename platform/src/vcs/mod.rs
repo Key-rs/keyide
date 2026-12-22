@@ -1,6 +1,8 @@
 //! VCS 抽象（P5 → INF-P1.4a）：版本控制提供者、能力协商、根映射、变更列表与扩展点。
 //! 具体 Git 实现由产品插件贡献；平台只保留中性类型与契约。
 
+pub mod diff;
+
 mod changes;
 
 #[cfg(test)]

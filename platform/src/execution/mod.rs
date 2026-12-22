@@ -4,6 +4,10 @@
 //! 事件经无界通道暴露给前台实体消费；同步 `run_capture` 为阻塞 trait 调用方使用一次性 IO 线程，
 //! 超时/退出统一由 Condvar 通知，不做 sleep 轮询。
 
+pub mod debugger;
+pub mod external_system;
+pub mod test_runner;
+
 mod config;
 mod console;
 mod macros;

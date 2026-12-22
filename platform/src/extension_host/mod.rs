@@ -4,7 +4,10 @@
 //! 公开 API 保持中性：不依赖宿主 UI 类型（例如 GPUI `Entity`/`Window`），异步请求返回 [`client::HostFuture`]。
 
 pub mod client;
+pub mod contribution;
+pub mod extensions;
 pub mod manifest;
+pub mod plugin;
 pub mod process;
 pub mod protocol;
 pub mod sandbox;
