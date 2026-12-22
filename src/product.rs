@@ -208,8 +208,8 @@ pub fn install(cx: &mut App, profile: &'static ProductProfile) {
             install_panel_services: Rc::new(|cx, session| {
                 keyide_product_idea::tree_panel::install(
                     cx,
-                    session.tree.clone(),
-                    Some(session.editor.clone()),
+                    session.tree().clone(),
+                    Some(session.editor().clone()),
                 );
             }),
             install_settings_entry_menu: Rc::new(keyide_product_idea::settings_entry_menu::install),

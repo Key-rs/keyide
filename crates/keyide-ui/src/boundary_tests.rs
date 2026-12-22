@@ -780,6 +780,43 @@ fn minimal_product_package_is_independent_of_idea_package_and_assets() {
     }
 }
 
+fn workspace_session_entity_fields(source: &str) -> Vec<String> {
+    let code = production_code(source);
+    let Some(start) = code.find("pub struct WorkspaceSession {") else {
+        return Vec::new();
+    };
+    let body = &code[start..];
+    let Some(end) = body.find("\n}") else {
+        return Vec::new();
+    };
+    let body = &body[..end];
+    body.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && line.contains("Entity<"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn workspace_session_uses_container_instead_of_hardcoded_entity_fields() {
+    let source =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime/workspace.rs"))
+            .expect("读取 workspace.rs");
+    assert!(
+        production_code(&source).contains("pub struct WorkspaceSession {"),
+        "应能定位 WorkspaceSession 定义"
+    );
+    let hits = workspace_session_entity_fields(&source);
+    assert!(
+        hits.is_empty(),
+        "WorkspaceSession 不得再硬编码实体字段 {hits:?}，应通过 WindowServices/ServiceContainer 解析"
+    );
+    let injected = "pub struct WorkspaceSession {\n    pub search: Entity<SearchRuntime>,\n    pub services: WindowServices,\n}";
+    let hits = workspace_session_entity_fields(injected);
+    assert_eq!(hits.len(), 1, "反向自测应识别任意命名的 Entity 字段");
+    assert!(hits[0].contains("search"), "{hits:?}");
+}
+
 fn collect_root_source_files(path: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(path) else {
         return;

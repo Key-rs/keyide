@@ -993,13 +993,13 @@ pub fn open(
     let (project, vcs) = match runtime {
         Some(runtime) => {
             let runtime = runtime.read(cx);
-            (Some(runtime.project()), Some(runtime.session.vcs.clone()))
+            (Some(runtime.project()), Some(runtime.session.vcs().clone()))
         }
         None => {
             let project = runtime_registry::active_handle::<WorkspaceRuntime>(cx)
                 .map(|handle| handle.project());
             let vcs = runtime_registry::active_runtime::<WorkspaceRuntime>(cx)
-                .map(|runtime| runtime.read(cx).session.vcs.clone());
+                .map(|runtime| runtime.read(cx).session.vcs().clone());
             (project, vcs)
         }
     };

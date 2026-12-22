@@ -373,7 +373,7 @@ impl EditorHost for DefaultEditorHost {
         else {
             return Ok(None);
         };
-        let language = runtime.read(cx).session.language.clone();
+        let language = runtime.read(cx).session.language().clone();
         language.update(cx, |runtime, cx| runtime.ensure_server(descriptor, cx))
     }
 

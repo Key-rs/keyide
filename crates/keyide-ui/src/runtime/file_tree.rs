@@ -559,3 +559,16 @@ fn relative_label(root: &Path, path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
+
+impl crate::runtime::window_services::WindowService for FileTreeState {
+    fn open_project(
+        &mut self,
+        root: Option<std::path::PathBuf>,
+        project: &keyide_platform::application::Project,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        if let Some(root) = root.as_deref() {
+            self.open_folder(root, project, cx);
+        }
+    }
+}

@@ -453,3 +453,14 @@ pub fn load_import_options(project: &Project) -> ImportOptions {
         }
     }
 }
+
+impl crate::runtime::window_services::WindowService for ProjectImportState {
+    fn open_project(
+        &mut self,
+        root: Option<std::path::PathBuf>,
+        project: &keyide_platform::application::Project,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        ProjectImportState::open_project(self, root, project, cx);
+    }
+}

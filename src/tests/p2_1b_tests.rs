@@ -41,7 +41,7 @@ fn open_in_window(
         let (editor, vfs) = {
             let runtime = runtime.read(cx);
             (
-                runtime.session.editor.clone(),
+                runtime.session.editor().clone(),
                 runtime.project().vfs().clone(),
             )
         };
@@ -250,7 +250,7 @@ fn two_project_windows_keep_isolated_runtimes_documents_trees_and_switch_only_ow
 
     // 各自窗口打开自己的文件；显式读取各自运行时，避免兼容全局的活动窗口镜像。
     open_in_window(cx, handle_a, &runtime_a, &root_a.join("a.txt"));
-    let b_tab_count = cx.read(|cx| runtime_b.read(cx).session.editor.read(cx).tabs().len());
+    let b_tab_count = cx.read(|cx| runtime_b.read(cx).session.editor().read(cx).tabs().len());
     assert_eq!(b_tab_count, 0, "A 打开文件不应进入 B 的编辑会话");
     open_in_window(cx, handle_b, &runtime_b, &root_b.join("b.txt"));
     cx.run_until_parked();
@@ -259,33 +259,33 @@ fn two_project_windows_keep_isolated_runtimes_documents_trees_and_switch_only_ow
         let session_a = runtime_a.read(cx).session.clone();
         let session_b = runtime_b.read(cx).session.clone();
         assert_ne!(
-            session_a.editor.entity_id(),
-            session_b.editor.entity_id(),
+            session_a.editor().entity_id(),
+            session_b.editor().entity_id(),
             "两个窗口拥有独立编辑会话实体"
         );
-        assert_ne!(session_a.tree.entity_id(), session_b.tree.entity_id());
+        assert_ne!(session_a.tree().entity_id(), session_b.tree().entity_id());
         assert_ne!(
-            session_a.language.entity_id(),
-            session_b.language.entity_id()
+            session_a.language().entity_id(),
+            session_b.language().entity_id()
         );
         assert_eq!(
-            session_a.tree.read(cx).root(),
+            session_a.tree().read(cx).root(),
             Some(root_a.as_path()),
             "A 窗口树根为 A"
         );
         assert_eq!(
-            session_b.tree.read(cx).root(),
+            session_b.tree().read(cx).root(),
             Some(root_b.as_path()),
             "B 窗口树根为 B"
         );
-        let a_rows = session_a.tree.read(cx).visible_rows();
-        let b_rows = session_b.tree.read(cx).visible_rows();
+        let a_rows = session_a.tree().read(cx).visible_rows();
+        let b_rows = session_b.tree().read(cx).visible_rows();
         assert!(a_rows.iter().any(|row| row.label == "a.txt"));
         assert!(!a_rows.iter().any(|row| row.label == "b.txt"));
         assert!(b_rows.iter().any(|row| row.label == "b.txt"));
         assert!(!b_rows.iter().any(|row| row.label == "a.txt"));
-        let a_tabs = session_a.editor.read(cx).tabs();
-        let b_tabs = session_b.editor.read(cx).tabs();
+        let a_tabs = session_a.editor().read(cx).tabs();
+        let b_tabs = session_b.editor().read(cx).tabs();
         assert_eq!(a_tabs.len(), 1, "A 窗口只保留 A 标签");
         assert_eq!(a_tabs[0].path(), root_a.join("a.txt"));
         assert_eq!(b_tabs.len(), 1, "B 窗口只保留 B 标签");
@@ -327,13 +327,13 @@ fn two_project_windows_keep_isolated_runtimes_documents_trees_and_switch_only_ow
         assert!(!project_b_after.is_disposed(), "窗口 B 的工程不能被误释放");
         let session_a = runtime_a.read(cx).session.clone();
         let session_b = runtime_b.read(cx).session.clone();
-        assert_eq!(session_a.tree.read(cx).root(), Some(root_c.as_path()));
-        assert_eq!(session_b.tree.read(cx).root(), Some(root_b.as_path()));
+        assert_eq!(session_a.tree().read(cx).root(), Some(root_c.as_path()));
+        assert_eq!(session_b.tree().read(cx).root(), Some(root_b.as_path()));
         assert!(
-            session_a.editor.read(cx).tabs().is_empty(),
+            session_a.editor().read(cx).tabs().is_empty(),
             "C 工程尚无标签"
         );
-        let b_tabs = session_b.editor.read(cx).tabs();
+        let b_tabs = session_b.editor().read(cx).tabs();
         assert_eq!(b_tabs.len(), 1);
         assert_eq!(b_tabs[0].path(), root_b.join("b.txt"));
         let sessions = application.window_sessions();
@@ -362,7 +362,7 @@ fn two_project_windows_keep_isolated_runtimes_documents_trees_and_switch_only_ow
         let a_tabs: Vec<_> = runtime_a
             .read(cx)
             .session
-            .editor
+            .editor()
             .read(cx)
             .tabs()
             .iter()
@@ -371,7 +371,7 @@ fn two_project_windows_keep_isolated_runtimes_documents_trees_and_switch_only_ow
         let b_tabs: Vec<_> = runtime_b
             .read(cx)
             .session
-            .editor
+            .editor()
             .read(cx)
             .tabs()
             .iter()
@@ -439,7 +439,7 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
     });
     let shared = root_x.join("shared.txt");
     open_in_window(cx, handle_a, &runtime_a, &shared);
-    let b_tabs_before = cx.read(|cx| runtime_b.read(cx).session.editor.read(cx).tabs().len());
+    let b_tabs_before = cx.read(|cx| runtime_b.read(cx).session.editor().read(cx).tabs().len());
     assert_eq!(b_tabs_before, 0, "A 打开共享文件不会自动打开 B 的标签");
     open_in_window(cx, handle_b, &runtime_b, &shared);
     cx.run_until_parked();
@@ -449,7 +449,7 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
         runtime_a
             .read(cx)
             .session
-            .editor
+            .editor()
             .read(cx)
             .active_tab()
             .expect("A 活动标签")
@@ -463,13 +463,13 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
     cx.read(|cx| {
         let session_a = runtime_a.read(cx).session.clone();
         let session_b = runtime_b.read(cx).session.clone();
-        assert_eq!(session_a.editor.read(cx).tabs().len(), 1);
-        assert_eq!(session_b.editor.read(cx).tabs().len(), 1);
-        let text_a = session_a.editor.read(cx).tabs()[0]
+        assert_eq!(session_a.editor().read(cx).tabs().len(), 1);
+        assert_eq!(session_b.editor().read(cx).tabs().len(), 1);
+        let text_a = session_a.editor().read(cx).tabs()[0]
             .document()
             .text()
             .to_owned();
-        let text_b = session_b.editor.read(cx).tabs()[0]
+        let text_b = session_b.editor().read(cx).tabs()[0]
             .document()
             .text()
             .to_owned();
@@ -568,10 +568,10 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
             "B 仍绑定 X"
         );
         assert_eq!(
-            runtime_b.read(cx).session.tree.read(cx).root(),
+            runtime_b.read(cx).session.tree().read(cx).root(),
             Some(root_x.as_path())
         );
-        let b_tabs = runtime_b.read(cx).session.editor.read(cx).tabs();
+        let b_tabs = runtime_b.read(cx).session.editor().read(cx).tabs();
         assert_eq!(b_tabs.len(), 1);
         assert_eq!(b_tabs[0].path(), shared);
         assert_eq!(b_tabs[0].document().text(), "from-A\n# shared\n");
@@ -783,7 +783,7 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
                     runtime.handle.window_id(),
                     runtime
                         .session
-                        .editor
+                        .editor()
                         .read(cx)
                         .tabs()
                         .iter()

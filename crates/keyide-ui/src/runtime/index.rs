@@ -106,3 +106,14 @@ impl IndexRuntime {
         }));
     }
 }
+
+impl crate::runtime::window_services::WindowService for IndexRuntime {
+    fn open_project(
+        &mut self,
+        root: Option<std::path::PathBuf>,
+        project: &keyide_platform::application::Project,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        IndexRuntime::open_project(self, root, project, cx);
+    }
+}

@@ -866,3 +866,14 @@ pub fn relative_display(root: Option<&Path>, path: &Path) -> String {
         .collect::<Vec<_>>()
         .join("/")
 }
+
+impl crate::runtime::window_services::WindowService for VcsRuntime {
+    fn open_project(
+        &mut self,
+        root: Option<std::path::PathBuf>,
+        project: &keyide_platform::application::Project,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        VcsRuntime::open_project(self, root, project, cx);
+    }
+}

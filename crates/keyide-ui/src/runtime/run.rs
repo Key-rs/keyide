@@ -402,3 +402,14 @@ fn spawn_event_task(mut events: ProcessEventStream, cx: &mut Context<RunRuntime>
         }
     })
 }
+
+impl crate::runtime::window_services::WindowService for RunRuntime {
+    fn open_project(
+        &mut self,
+        root: Option<std::path::PathBuf>,
+        project: &keyide_platform::application::Project,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        RunRuntime::open_project(self, root, project, cx);
+    }
+}

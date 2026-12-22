@@ -379,3 +379,14 @@ impl TestRuntime {
         }
     }
 }
+
+impl crate::runtime::window_services::WindowService for TestRuntime {
+    fn open_project(
+        &mut self,
+        root: Option<std::path::PathBuf>,
+        project: &keyide_platform::application::Project,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        TestRuntime::open_project(self, root, project, cx);
+    }
+}

@@ -12,7 +12,7 @@ pub fn open(scope: LocalHistoryScope, window: &mut Window, cx: &mut App) {
     let (project, vcs) = match crate::workspace_runtime::runtime_for_window(window, cx) {
         Some(runtime) => {
             let runtime = runtime.read(cx);
-            (Some(runtime.project()), Some(runtime.session.vcs.clone()))
+            (Some(runtime.project()), Some(runtime.session.vcs().clone()))
         }
         None => (
             crate::workspace_runtime::active_project(cx),

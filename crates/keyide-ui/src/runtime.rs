@@ -12,6 +12,7 @@ pub mod task_status;
 pub mod test_runtime;
 pub mod vcs;
 pub mod window;
+pub mod window_services;
 pub mod window_sessions;
 pub mod workspace;
 

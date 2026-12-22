@@ -1234,3 +1234,14 @@ fn spawn_event_task(
         }
     })
 }
+
+impl crate::runtime::window_services::WindowService for LanguageRuntime {
+    fn open_project(
+        &mut self,
+        root: Option<std::path::PathBuf>,
+        project: &keyide_platform::application::Project,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        LanguageRuntime::open_project(self, root, project, cx);
+    }
+}

@@ -3,7 +3,7 @@
 //! 窗口句柄与注册表真源在 [`crate::runtime::window`]；本模块持有每窗口一套会话实体，
 //! 产品约定（语言包/调试默认适配器）经 [`WorkspaceRuntimeOptions`] 注入。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global};
@@ -25,6 +25,7 @@ use crate::runtime::task_status::TaskStatusRuntime;
 use crate::runtime::test_runtime::TestRuntime;
 use crate::runtime::vcs::VcsRuntime;
 use crate::runtime::window::{self as registry, WindowHandle};
+use crate::runtime::window_services::{WindowService, WindowServices};
 use crate::terminal::TerminalRuntime;
 
 /// 窗口运行时上下文句柄别名。
@@ -37,21 +38,104 @@ pub struct WorkspaceRuntimeOptions {
     pub debug_adapter_command_env: Option<&'static str>,
 }
 
+/// 每窗口窗口服务容器：会话实体统一经平台 `ServiceContainer` 解析，不再硬编码字段。
 #[derive(Clone)]
 pub struct WorkspaceSession {
-    pub editor: Entity<EditorSession>,
-    pub tree: Entity<FileTreeState>,
-    pub index: Entity<IndexRuntime>,
-    pub language: Entity<LanguageRuntime>,
-    pub import: Entity<ProjectImportState>,
-    pub build: Entity<BuildRuntime>,
-    pub run: Entity<RunRuntime>,
-    pub debug: Entity<DebugRuntime>,
-    pub vcs: Entity<VcsRuntime>,
-    pub tests: Entity<TestRuntime>,
-    pub terminal: Entity<TerminalRuntime>,
-    pub task_status: Entity<TaskStatusRuntime>,
-    pub notifications: Entity<NotificationRuntime>,
+    services: WindowServices,
+}
+
+impl Default for WorkspaceSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WorkspaceSession {
+    pub fn new() -> Self {
+        Self {
+            services: WindowServices::new(),
+        }
+    }
+
+    pub fn register<T: 'static>(&self, service: T) -> Rc<T> {
+        self.services.register(service)
+    }
+
+    pub fn get<T: Clone + 'static>(&self) -> Option<T> {
+        self.services.get::<T>()
+    }
+
+    pub fn require<T: Clone + 'static>(&self) -> T {
+        self.services.require::<T>()
+    }
+
+    pub fn register_panel_service<T: 'static>(&self, entity: Entity<T>) {
+        self.services.register_panel_service(entity);
+    }
+
+    pub fn register_window_service<T: WindowService>(&self, entity: Entity<T>) {
+        self.services.register_window_service(entity);
+    }
+
+    pub fn bind_project(&self, root: Option<&Path>, project: &Project, cx: &mut App) {
+        self.services.bind_project(root, project, cx);
+    }
+
+    pub fn install_panel_services(&self, cx: &mut App) {
+        self.services.install_panel_services(cx);
+    }
+
+    pub fn editor(&self) -> Entity<EditorSession> {
+        self.require::<Entity<EditorSession>>()
+    }
+
+    pub fn tree(&self) -> Entity<FileTreeState> {
+        self.require::<Entity<FileTreeState>>()
+    }
+
+    pub fn index(&self) -> Entity<IndexRuntime> {
+        self.require::<Entity<IndexRuntime>>()
+    }
+
+    pub fn language(&self) -> Entity<LanguageRuntime> {
+        self.require::<Entity<LanguageRuntime>>()
+    }
+
+    pub fn import(&self) -> Entity<ProjectImportState> {
+        self.require::<Entity<ProjectImportState>>()
+    }
+
+    pub fn build(&self) -> Entity<BuildRuntime> {
+        self.require::<Entity<BuildRuntime>>()
+    }
+
+    pub fn run(&self) -> Entity<RunRuntime> {
+        self.require::<Entity<RunRuntime>>()
+    }
+
+    pub fn debug(&self) -> Entity<DebugRuntime> {
+        self.require::<Entity<DebugRuntime>>()
+    }
+
+    pub fn vcs(&self) -> Entity<VcsRuntime> {
+        self.require::<Entity<VcsRuntime>>()
+    }
+
+    pub fn tests(&self) -> Entity<TestRuntime> {
+        self.require::<Entity<TestRuntime>>()
+    }
+
+    pub fn terminal(&self) -> Entity<TerminalRuntime> {
+        self.require::<Entity<TerminalRuntime>>()
+    }
+
+    pub fn task_status(&self) -> Entity<TaskStatusRuntime> {
+        self.require::<Entity<TaskStatusRuntime>>()
+    }
+
+    pub fn notifications(&self) -> Entity<NotificationRuntime> {
+        self.require::<Entity<NotificationRuntime>>()
+    }
 }
 
 /// 一个窗口的独立工作区运行时。
@@ -83,45 +167,14 @@ impl WorkspaceRuntime {
         if old.id() == project.id() {
             return;
         }
-        let editor = self.session.editor.clone();
+        let editor = self.session.editor();
         editor.update(cx, |editor, cx| {
             editor.save_session(cx);
             editor.clear(cx);
         });
         self.handle.replace_project(project.clone());
         editor.update(cx, |editor, cx| editor.rebind_project(&project, cx));
-        self.session.language.update(cx, |runtime, cx| {
-            runtime.open_project(root.clone(), &project, cx);
-        });
-        self.session.index.update(cx, |index, cx| {
-            index.open_project(root.clone(), &project, cx);
-        });
-        if let Some(root) = root.as_deref() {
-            self.session
-                .tree
-                .update(cx, |tree, cx| tree.open_folder(root, &project, cx));
-        }
-        self.session.import.update(cx, |import, cx| {
-            import.open_project(root.clone(), &project, cx);
-        });
-        self.session.build.update(cx, |build, cx| {
-            build.open_project(root.clone(), &project, cx);
-        });
-        self.session.run.update(cx, |run, cx| {
-            run.open_project(root.clone(), &project, cx);
-        });
-        self.session.debug.update(cx, |debug, cx| {
-            debug.open_project(root.clone(), &project, cx);
-        });
-        self.session.vcs.update(cx, |vcs, cx| {
-            vcs.open_project(root.clone(), &project, cx);
-        });
-        self.session.tests.update(cx, |tests, cx| {
-            tests.open_project(root.clone(), &project, cx);
-        });
-        self.session.terminal.update(cx, |terminal, cx| {
-            terminal.open_project(root, cx);
-        });
+        self.session.bind_project(root.as_deref(), &project, cx);
         cx.notify();
     }
 }
@@ -182,52 +235,22 @@ pub fn create_runtime(
         let terminal = cx.new(TerminalRuntime::new);
         let task_status = cx.new(TaskStatusRuntime::new);
         let notifications = cx.new(|cx| NotificationRuntime::new(notifications_service, cx));
-        let session = WorkspaceSession {
-            editor,
-            tree,
-            index,
-            language,
-            import,
-            build,
-            run,
-            debug,
-            vcs,
-            tests,
-            terminal,
-            task_status,
-            notifications,
-        };
+        let session = WorkspaceSession::new();
+        session.register_panel_service(editor);
+        session.register_window_service(language);
+        session.register_window_service(index);
+        session.register_window_service(tree);
+        session.register_window_service(import);
+        session.register_window_service(build);
+        session.register_window_service(run);
+        session.register_window_service(debug);
+        session.register_window_service(vcs);
+        session.register_window_service(tests);
+        session.register_window_service(terminal);
+        session.register_panel_service(task_status);
+        session.register_panel_service(notifications);
         if let Some(root) = root_to_scan.as_deref() {
-            session.language.update(cx, |runtime, cx| {
-                runtime.open_project(Some(root.to_path_buf()), &project, cx);
-            });
-            session.index.update(cx, |index, cx| {
-                index.open_project(Some(root.to_path_buf()), &project, cx);
-            });
-            session.tree.update(cx, |tree, cx| {
-                tree.open_folder(root, &project, cx);
-            });
-            session.import.update(cx, |import, cx| {
-                import.open_project(Some(root.to_path_buf()), &project, cx);
-            });
-            session.build.update(cx, |build, cx| {
-                build.open_project(Some(root.to_path_buf()), &project, cx);
-            });
-            session.run.update(cx, |run, cx| {
-                run.open_project(Some(root.to_path_buf()), &project, cx);
-            });
-            session.debug.update(cx, |debug, cx| {
-                debug.open_project(Some(root.to_path_buf()), &project, cx);
-            });
-            session.vcs.update(cx, |vcs, cx| {
-                vcs.open_project(Some(root.to_path_buf()), &project, cx);
-            });
-            session.tests.update(cx, |tests, cx| {
-                tests.open_project(Some(root.to_path_buf()), &project, cx);
-            });
-            session.terminal.update(cx, |terminal, cx| {
-                terminal.open_project(Some(root.to_path_buf()), cx);
-            });
+            session.bind_project(Some(root), &project, cx);
         }
         WorkspaceRuntime {
             handle,
@@ -244,55 +267,55 @@ fn active_session(cx: &App) -> Option<WorkspaceSession> {
 }
 
 pub fn editor(cx: &App) -> Option<Entity<EditorSession>> {
-    active_session(cx).map(|session| session.editor)
+    active_session(cx).map(|session| session.editor())
 }
 
 pub fn tree(cx: &App) -> Option<Entity<FileTreeState>> {
-    active_session(cx).map(|session| session.tree)
+    active_session(cx).map(|session| session.tree())
 }
 
 pub fn index(cx: &App) -> Option<Entity<IndexRuntime>> {
-    active_session(cx).map(|session| session.index)
+    active_session(cx).map(|session| session.index())
 }
 
 pub fn language(cx: &App) -> Option<Entity<LanguageRuntime>> {
-    active_session(cx).map(|session| session.language)
+    active_session(cx).map(|session| session.language())
 }
 
 pub fn import(cx: &App) -> Option<Entity<ProjectImportState>> {
-    active_session(cx).map(|session| session.import)
+    active_session(cx).map(|session| session.import())
 }
 
 pub fn build(cx: &App) -> Option<Entity<BuildRuntime>> {
-    active_session(cx).map(|session| session.build)
+    active_session(cx).map(|session| session.build())
 }
 
 pub fn run(cx: &App) -> Option<Entity<RunRuntime>> {
-    active_session(cx).map(|session| session.run)
+    active_session(cx).map(|session| session.run())
 }
 
 pub fn debug(cx: &App) -> Option<Entity<DebugRuntime>> {
-    active_session(cx).map(|session| session.debug)
+    active_session(cx).map(|session| session.debug())
 }
 
 pub fn vcs(cx: &App) -> Option<Entity<VcsRuntime>> {
-    active_session(cx).map(|session| session.vcs)
+    active_session(cx).map(|session| session.vcs())
 }
 
 pub fn tests(cx: &App) -> Option<Entity<TestRuntime>> {
-    active_session(cx).map(|session| session.tests)
+    active_session(cx).map(|session| session.tests())
 }
 
 pub fn terminal(cx: &App) -> Option<Entity<TerminalRuntime>> {
-    active_session(cx).map(|session| session.terminal)
+    active_session(cx).map(|session| session.terminal())
 }
 
 pub fn task_status(cx: &App) -> Option<Entity<TaskStatusRuntime>> {
-    active_session(cx).map(|session| session.task_status)
+    active_session(cx).map(|session| session.task_status())
 }
 
 pub fn notifications(cx: &App) -> Option<Entity<NotificationRuntime>> {
-    active_session(cx).map(|session| session.notifications)
+    active_session(cx).map(|session| session.notifications())
 }
 
 struct RuntimeOptionsProvider(Option<Rc<dyn Fn() -> WorkspaceRuntimeOptions>>);
@@ -323,23 +346,11 @@ fn runtime_options(cx: &App) -> WorkspaceRuntimeOptions {
 
 /// 装配当前窗口会话的面板运行时服务（含产品注入钩子）。
 pub fn install_services(cx: &mut App, session: &WorkspaceSession) {
-    crate::panels::register_panel_service(cx, session.editor.clone());
-    crate::panels::register_panel_service(cx, session.tree.clone());
-    crate::panels::register_panel_service(cx, session.index.clone());
-    crate::panels::register_panel_service(cx, session.language.clone());
-    crate::panels::register_panel_service(cx, session.import.clone());
-    crate::panels::register_panel_service(cx, session.build.clone());
-    crate::panels::register_panel_service(cx, session.run.clone());
-    crate::panels::register_panel_service(cx, session.debug.clone());
-    crate::panels::register_panel_service(cx, session.vcs.clone());
-    crate::panels::register_panel_service(cx, session.tests.clone());
-    crate::panels::register_panel_service(cx, session.terminal.clone());
-    crate::panels::register_panel_service(cx, session.task_status.clone());
-    crate::panels::register_panel_service(cx, session.notifications.clone());
-    crate::panels::targets_service::install(cx, session.import.clone(), session.build.clone());
-    crate::panels::console_service::install(cx, session.run.clone(), session.build.clone());
-    crate::panels::editor_services::install(cx, session.editor.clone());
-    crate::panels::debug_service::install(cx, session.debug.clone());
+    session.install_panel_services(cx);
+    crate::panels::targets_service::install(cx, session.import(), session.build());
+    crate::panels::console_service::install(cx, session.run(), session.build());
+    crate::panels::editor_services::install(cx, session.editor());
+    crate::panels::debug_service::install(cx, session.debug());
     if let Some(hooks) = crate::host::product_hooks(cx) {
         (hooks.install_panel_services)(cx, session);
     }

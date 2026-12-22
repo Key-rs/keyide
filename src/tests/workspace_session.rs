@@ -11,26 +11,10 @@ pub use keyide_ui::runtime::workspace::{
 };
 
 pub(crate) fn install_services(cx: &mut App, session: &Session) {
-    keyide_ui::panels::register_panel_service(cx, session.editor.clone());
-    keyide_ui::panels::register_panel_service(cx, session.tree.clone());
-    keyide_ui::panels::register_panel_service(cx, session.index.clone());
-    keyide_ui::panels::register_panel_service(cx, session.language.clone());
-    keyide_ui::panels::register_panel_service(cx, session.import.clone());
-    keyide_ui::panels::register_panel_service(cx, session.build.clone());
-    keyide_ui::panels::register_panel_service(cx, session.run.clone());
-    keyide_ui::panels::register_panel_service(cx, session.debug.clone());
-    keyide_ui::panels::register_panel_service(cx, session.vcs.clone());
-    keyide_ui::panels::register_panel_service(cx, session.tests.clone());
-    keyide_ui::panels::register_panel_service(cx, session.terminal.clone());
-    keyide_ui::panels::register_panel_service(cx, session.task_status.clone());
-    keyide_ui::panels::register_panel_service(cx, session.notifications.clone());
-    keyide_ui::panels::targets_service::install(cx, session.import.clone(), session.build.clone());
-    keyide_ui::panels::console_service::install(cx, session.run.clone(), session.build.clone());
-    keyide_ui::panels::editor_services::install(cx, session.editor.clone());
-    keyide_ui::panels::debug_service::install(cx, session.debug.clone());
-    keyide_product_idea::tree_panel::install(
-        cx,
-        session.tree.clone(),
-        Some(session.editor.clone()),
-    );
+    session.install_panel_services(cx);
+    keyide_ui::panels::targets_service::install(cx, session.import(), session.build());
+    keyide_ui::panels::console_service::install(cx, session.run(), session.build());
+    keyide_ui::panels::editor_services::install(cx, session.editor());
+    keyide_ui::panels::debug_service::install(cx, session.debug());
+    keyide_product_idea::tree_panel::install(cx, session.tree(), Some(session.editor()));
 }

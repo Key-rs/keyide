@@ -78,7 +78,7 @@ impl WindowHost for RootWindowHost {
 
     fn active_file(&self, cx: &App) -> Option<ActiveFileInfo> {
         let runtime = crate::runtime::workspace::runtime_for_handle(self.window, cx)?;
-        let editor = runtime.read(cx).session.editor.clone();
+        let editor = runtime.read(cx).session.editor().clone();
         let session = editor.read(cx);
         let tab = session.active_tab()?;
         Some(ActiveFileInfo::new(
@@ -89,7 +89,7 @@ impl WindowHost for RootWindowHost {
 
     fn context_data(&self, cx: &App, key: &str) -> Option<String> {
         let runtime = crate::runtime::workspace::runtime_for_handle(self.window, cx)?;
-        let editor = runtime.read(cx).session.editor.clone();
+        let editor = runtime.read(cx).session.editor().clone();
         let session = editor.read(cx);
         let tab = session.active_tab()?;
         match key {
@@ -111,7 +111,7 @@ impl WindowHost for RootWindowHost {
     ) -> Result<(), String> {
         let runtime = crate::runtime::workspace::runtime_for_handle(self.window, cx)
             .ok_or_else(|| "窗口工作区运行时未装配".to_string())?;
-        let editor = runtime.read(cx).session.editor.clone();
+        let editor = runtime.read(cx).session.editor().clone();
         let vfs = self.handle.project().vfs().clone();
         editor
             .update(cx, |session, cx| session.open_file(path, &vfs, window, cx))
@@ -214,7 +214,7 @@ impl StatusBarHost for RootStatusBarHost {
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| content.default_project_name.to_string());
         let session = &runtime.session;
-        if let Some(tab) = session.editor.read(cx).active_tab() {
+        if let Some(tab) = session.editor().read(cx).active_tab() {
             let path = tab.path().to_path_buf();
             let relative = project.root().and_then(|root| path.strip_prefix(root).ok());
             let segments: Vec<String> = match relative {
@@ -235,7 +235,7 @@ impl StatusBarHost for RootStatusBarHost {
             };
         }
         let branch = session
-            .vcs
+            .vcs()
             .read(cx)
             .branch()
             .map(str::to_string)
@@ -255,7 +255,12 @@ impl StatusBarHost for RootStatusBarHost {
         let Some(runtime) = Self::runtime(cx, window) else {
             return Vec::new();
         };
-        let active = runtime.read(cx).session.task_status.read(cx).active_tasks();
+        let active = runtime
+            .read(cx)
+            .session
+            .task_status()
+            .read(cx)
+            .active_tasks();
         let Some(first) = active.first() else {
             return Vec::new();
         };
@@ -289,7 +294,7 @@ impl StatusBarHost for RootStatusBarHost {
             runtime
                 .read(cx)
                 .session
-                .task_status
+                .task_status()
                 .read(cx)
                 .service()
                 .cancel(task_id);
@@ -302,7 +307,7 @@ impl StatusBarHost for RootStatusBarHost {
         window: keyide_platform::ui::host::HostWindowId,
     ) -> Option<StatusBarEditorInfo> {
         let runtime = Self::runtime(cx, window)?;
-        let editor = runtime.read(cx).session.editor.clone();
+        let editor = runtime.read(cx).session.editor().clone();
         let editor = editor.read(cx);
         let tab = editor.active_tab()?;
         let text = tab.text();
@@ -347,7 +352,7 @@ impl StatusBarHost for RootStatusBarHost {
     ) -> Option<StatusBarBuildInfo> {
         use keyide_platform::external_system::BuildStatus;
         let runtime = Self::runtime(cx, window)?;
-        let build = runtime.read(cx).session.build.clone();
+        let build = runtime.read(cx).session.build().clone();
         let status = build.read(cx).status();
         let state = match status {
             BuildStatus::Idle => return None,
@@ -372,7 +377,7 @@ impl RootSettingsHost {
         window: Option<AnyWindowHandle>,
     ) -> Option<gpui_kit::Entity<crate::runtime::language::LanguageRuntime>> {
         RootActionHost::runtime(cx, window)
-            .map(|runtime| runtime.read(cx).session.language.clone())
+            .map(|runtime| runtime.read(cx).session.language().clone())
             .or_else(|| crate::runtime::workspace::language(cx))
     }
 
@@ -446,7 +451,7 @@ impl SettingsHost for RootSettingsHost {
 
     fn reload_run(&self, cx: &mut App, window: Option<AnyWindowHandle>, project: &Project) {
         let run_entity = Self::session(cx, window)
-            .map(|session| session.run)
+            .map(|session| session.run())
             .or_else(|| crate::runtime::workspace::run(cx));
         if let Some(run) = run_entity {
             run.update(cx, |run, cx| {
@@ -459,7 +464,7 @@ impl SettingsHost for RootSettingsHost {
 
     fn reload_debug(&self, cx: &mut App, window: Option<AnyWindowHandle>) {
         let debug_entity = Self::session(cx, window)
-            .map(|session| session.debug)
+            .map(|session| session.debug())
             .or_else(|| crate::runtime::workspace::debug(cx));
         if let Some(debug) = debug_entity {
             debug.update(cx, |debug, cx| debug.reload_settings(cx));
@@ -468,7 +473,7 @@ impl SettingsHost for RootSettingsHost {
 
     fn reload_tests(&self, cx: &mut App, window: Option<AnyWindowHandle>, _project: &Project) {
         let tests_entity = Self::session(cx, window)
-            .map(|session| session.tests)
+            .map(|session| session.tests())
             .or_else(|| crate::runtime::workspace::tests(cx));
         if let Some(tests) = tests_entity {
             tests.update(cx, |tests, cx| tests.reload_project(cx));
@@ -549,7 +554,7 @@ impl ActionHost for RootActionHost {
 
     fn context_data(&self, cx: &App, window: Option<AnyWindowHandle>, key: &str) -> Option<String> {
         let editor = Self::runtime(cx, window)
-            .map(|runtime| runtime.read(cx).session.editor.clone())
+            .map(|runtime| runtime.read(cx).session.editor().clone())
             .or_else(|| crate::runtime::workspace::editor(cx));
         match key {
             commands::DATA_SELECTED_PATH => editor.and_then(|editor| {
@@ -584,7 +589,7 @@ impl ActionHost for RootActionHost {
             );
         }
         let editor = Self::runtime(cx, window)
-            .map(|runtime| runtime.read(cx).session.editor.clone())
+            .map(|runtime| runtime.read(cx).session.editor().clone())
             .or_else(|| crate::runtime::workspace::editor(cx));
         if let Some(editor) = editor {
             let session = editor.read(cx);
@@ -624,7 +629,7 @@ impl ActionHost for RootActionHost {
         let runtime = crate::runtime::workspace::runtime_for_handle(handle, cx)
             .ok_or_else(|| "窗口工作区运行时未装配".to_string())?;
         let project = runtime.read(cx).project();
-        let editor = runtime.read(cx).session.editor.clone();
+        let editor = runtime.read(cx).session.editor().clone();
         let vfs = project.vfs().clone();
         editor
             .update(cx, |session, cx| {
@@ -698,7 +703,7 @@ impl RootFrameHost {
             (runtime.project(), runtime.session.clone())
         };
         let result = session
-            .build
+            .build()
             .update(cx, |runtime, cx| runtime.run_action(&project, action, cx));
         if let Some(error) = result.err() {
             crate::notifications::warning(
@@ -762,10 +767,11 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             return;
         };
         let session = runtime.read(cx).session.clone();
-        cx.observe(&session.editor, |_, _, cx| cx.notify()).detach();
-        cx.observe(&session.vcs, |_, _, cx| cx.notify()).detach();
-        cx.observe(&session.run, |_, _, cx| cx.notify()).detach();
-        cx.observe(&session.task_status, |_, _, cx| cx.notify())
+        cx.observe(&session.editor(), |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&session.vcs(), |_, _, cx| cx.notify()).detach();
+        cx.observe(&session.run(), |_, _, cx| cx.notify()).detach();
+        cx.observe(&session.task_status(), |_, _, cx| cx.notify())
             .detach();
     }
 
@@ -779,7 +785,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
 
     fn is_running(&self, cx: &App, host_window: keyide_platform::ui::host::HostWindowId) -> bool {
         Self::runtime(cx, host_window)
-            .is_some_and(|runtime| runtime.read(cx).session.run.read(cx).is_running())
+            .is_some_and(|runtime| runtime.read(cx).session.run().read(cx).is_running())
     }
 
     fn title_bar_disabled(
@@ -793,7 +799,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             return disabled;
         };
         let session = runtime.read(cx).session.clone();
-        let run = session.run.read(cx);
+        let run = session.run().read(cx);
         if run.configurations().configurations.is_empty() {
             disabled = disabled
                 .with(TitleBarControl::Run)
@@ -832,7 +838,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                             .hint("在 设置 › 运行配置 中添加"),
                     ];
                 };
-                let run = runtime.read(cx).session.run.clone();
+                let run = runtime.read(cx).session.run().clone();
                 let run = run.read(cx);
                 let list = run.configurations();
                 if list.configurations.is_empty() {
@@ -863,7 +869,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                         runtime
                             .read(cx)
                             .session
-                            .vcs
+                            .vcs()
                             .read(cx)
                             .branch()
                             .map(str::to_string)
@@ -903,7 +909,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             return;
         };
         let project = runtime.read(cx).project();
-        let run = runtime.read(cx).session.run.clone();
+        let run = runtime.read(cx).session.run().clone();
         let result = run.update(cx, |run, cx| run.activate_configuration(&project, id, cx));
         if let Err(message) = result {
             crate::notifications::warning(
@@ -938,10 +944,10 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             (runtime.project(), runtime.session.clone())
         };
         session
-            .tree
+            .tree()
             .update(cx, |tree, cx| tree.restore_session(&project, cx));
         session
-            .editor
+            .editor()
             .update(cx, |editor, cx| editor.restore_session(window, cx));
     }
 
@@ -1081,23 +1087,23 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             .map(|runtime| runtime.read(cx).session.clone());
         match action {
             FrameAction::RenameSymbol => {
-                if let Some(editor) = session.map(|session| session.editor) {
+                if let Some(editor) = session.map(|session| session.editor()) {
                     editor.update(cx, |session, cx| session.begin_rename(window, cx));
                 }
             }
             FrameAction::ShowParameterInfo => {
-                if let Some(editor) = session.map(|session| session.editor) {
+                if let Some(editor) = session.map(|session| session.editor()) {
                     editor.update(cx, |session, cx| session.request_signature_help(cx));
                 }
             }
             FrameAction::HighlightUsages => {
-                if let Some(editor) = session.map(|session| session.editor) {
+                if let Some(editor) = session.map(|session| session.editor()) {
                     editor.update(cx, |session, cx| session.request_document_highlights(cx));
                 }
             }
             FrameAction::OpenFolder => {
                 let has_dirty = session.as_ref().is_some_and(|session| {
-                    session.editor.read(cx).has_dirty()
+                    session.editor().read(cx).has_dirty()
                         || runtime.as_ref().is_some_and(|runtime| {
                             runtime.read(cx).project().documents().has_unsaved_changes()
                         })
@@ -1147,7 +1153,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                 let vfs = runtime.read(cx).project().vfs().clone();
                 let session = runtime.read(cx).session.clone();
                 let results = session
-                    .editor
+                    .editor()
                     .update(cx, |session, cx| session.save_all(&vfs, cx));
                 let saved_any = results.iter().any(Result::is_ok);
                 let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
@@ -1160,12 +1166,14 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                     );
                 }
                 if saved_any {
-                    session.vcs.update(cx, |vcs, cx| vcs.refresh(cx));
+                    session.vcs().update(cx, |vcs, cx| vcs.refresh(cx));
                 }
             }
             FrameAction::RunActive => {
                 let error = session.as_ref().and_then(|session| {
-                    session.run.update(cx, |run, cx| run.start_active(cx).err())
+                    session
+                        .run()
+                        .update(cx, |run, cx| run.start_active(cx).err())
                 });
                 if let Some(error) = error {
                     crate::notifications::warning(
@@ -1179,14 +1187,14 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             }
             FrameAction::StopRun => {
                 if let Some(session) = session {
-                    session.run.update(cx, |run, cx| run.stop(cx));
-                    session.tests.update(cx, |tests, cx| tests.cancel(cx));
+                    session.run().update(cx, |run, cx| run.stop(cx));
+                    session.tests().update(cx, |tests, cx| tests.cancel(cx));
                 }
             }
             FrameAction::RunTests => {
                 let error = session.as_ref().and_then(|session| {
                     session
-                        .tests
+                        .tests()
                         .update(cx, |tests, cx| tests.run_tests(cx).err())
                 });
                 if let Some(error) = error {
@@ -1220,10 +1228,10 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             FrameAction::DebugActive => {
                 let error = match session.as_ref() {
                     Some(session) => {
-                        let config = session.run.read(cx).active_configuration().cloned();
+                        let config = session.run().read(cx).active_configuration().cloned();
                         match config {
                             Some(config) => session
-                                .debug
+                                .debug()
                                 .update(cx, |debug, cx| debug.start_debug(&config, cx).err()),
                             None => Some("当前工程没有可用于调试的运行配置".to_string()),
                         }
@@ -1245,10 +1253,10 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             }
             FrameAction::ToggleBreakpoint => {
                 if let Some(session) = session {
-                    let location = session.editor.read(cx).active_cursor_location(cx);
+                    let location = session.editor().read(cx).active_cursor_location(cx);
                     if let Some((path, line)) = location {
                         session
-                            .debug
+                            .debug()
                             .update(cx, |debug, cx| debug.toggle_breakpoint(&path, line, cx));
                     }
                 }
@@ -1256,22 +1264,22 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             }
             FrameAction::DebugContinue => {
                 if let Some(session) = session {
-                    session.debug.update(cx, |debug, cx| debug.resume(cx));
+                    session.debug().update(cx, |debug, cx| debug.resume(cx));
                 }
             }
             FrameAction::DebugStepOver => {
                 if let Some(session) = session {
-                    session.debug.update(cx, |debug, cx| debug.step_over(cx));
+                    session.debug().update(cx, |debug, cx| debug.step_over(cx));
                 }
             }
             FrameAction::DebugStepIn => {
                 if let Some(session) = session {
-                    session.debug.update(cx, |debug, cx| debug.step_in(cx));
+                    session.debug().update(cx, |debug, cx| debug.step_in(cx));
                 }
             }
             FrameAction::DebugStepOut => {
                 if let Some(session) = session {
-                    session.debug.update(cx, |debug, cx| debug.step_out(cx));
+                    session.debug().update(cx, |debug, cx| debug.step_out(cx));
                 }
             }
             FrameAction::ShowDiff => {
@@ -1280,7 +1288,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             FrameAction::ShowLocalHistory => {
                 let file = session.and_then(|session| {
                     session
-                        .editor
+                        .editor()
                         .read(cx)
                         .active_tab()
                         .map(|tab| tab.path().to_path_buf())
