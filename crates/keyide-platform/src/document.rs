@@ -605,6 +605,12 @@ impl DocumentService {
     }
 }
 
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let vfs = context.require::<VfsService>();
+    let documents = DocumentService::new(vfs.as_ref().clone());
+    context.services.register(documents);
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;

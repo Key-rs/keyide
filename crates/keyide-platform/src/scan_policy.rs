@@ -63,6 +63,10 @@ fn normalize_dir_names(names: impl IntoIterator<Item = impl Into<String>>) -> Ve
     out
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application.services().register(WorkspaceScanPolicy::new());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

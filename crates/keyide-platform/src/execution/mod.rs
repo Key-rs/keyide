@@ -36,3 +36,13 @@ pub use runner::{
     RunPlan, before_run_tasks, configuration_types, contribute_before_run_task,
     contribute_configuration_type, contribute_program_runner, declare_extensions, program_runners,
 };
+
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let manager = RunManager::new(
+        context.application.clone(),
+        context.root.map(|root| root.to_path_buf()),
+        context.name,
+        context.settings_service.clone(),
+    );
+    context.services.register(manager);
+}

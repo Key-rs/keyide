@@ -394,3 +394,9 @@ impl ProjectModel {
         }
     }
 }
+
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let model =
+        ProjectModel::with_persistence(context.bus.clone(), context.settings_service.clone());
+    context.services.register(model);
+}

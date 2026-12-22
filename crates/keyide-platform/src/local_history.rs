@@ -956,5 +956,21 @@ fn collect_baseline_files(
     }
 }
 
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let scan_policy = context.app_service::<crate::scan_policy::WorkspaceScanPolicy>();
+    let vfs = context.require::<VfsService>();
+    let local_history = LocalHistoryService::open_with_ignored_dirs(
+        context.root.map(Path::to_path_buf),
+        context.state_dir.join("local-history"),
+        LocalHistoryLimits::default(),
+        vfs.as_ref().clone(),
+        scan_policy
+            .local_history_ignored_dir_names()
+            .iter()
+            .cloned(),
+    );
+    context.services.register(local_history);
+}
+
 #[cfg(test)]
 mod tests;

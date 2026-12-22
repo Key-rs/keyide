@@ -40,3 +40,11 @@ pub use service::{
     ActivationHook, AppliedContributions, EXTENSIONS_STATE_FILE, EXTENSIONS_STATE_VERSION,
     ExtensionHostService, HostSnapshot, HostStatus, InstalledRuntimeVersion,
 };
+
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application
+        .services()
+        .register(ExtensionHostService::with_state_path(
+            application.config_dir().join(EXTENSIONS_STATE_FILE),
+        ));
+}

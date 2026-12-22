@@ -372,3 +372,12 @@ fn push_unfinished(state: ConflictState, end_line: u32, out: &mut Vec<MergeConfl
         }),
     }
 }
+
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let local_history = context.require::<crate::local_history::LocalHistoryService>();
+    let mut diff_sources = content_sources(context.application);
+    diff_sources.push(local_history.as_ref().content_source());
+    context
+        .services
+        .register(DiffService::from_sources(diff_sources));
+}

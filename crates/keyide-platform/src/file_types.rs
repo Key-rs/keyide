@@ -539,6 +539,10 @@ pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
     pipeline.register_sink(std::rc::Rc::new(FileTypeSink));
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application.services().register(FileTypeRegistry::new());
+}
+
 /// 支持 `*`（任意串）与 `?`（单字符）的通配符匹配，忽略 ASCII 大小写。
 fn wildcard_match(pattern: &str, text: &str) -> bool {
     let pattern: Vec<char> = pattern.to_ascii_lowercase().chars().collect();

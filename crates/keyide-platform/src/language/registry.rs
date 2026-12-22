@@ -296,6 +296,10 @@ pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
     pipeline.register_sink(std::rc::Rc::new(LanguageSink));
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application.services().register(LanguageRegistry::new());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

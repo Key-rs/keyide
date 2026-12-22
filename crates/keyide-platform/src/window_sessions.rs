@@ -519,6 +519,12 @@ pub fn session_timestamp_ms() -> u64 {
     now_ms()
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application
+        .services()
+        .register(WindowSessionService::new(application.config_dir()));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -140,6 +140,10 @@ impl crate::application::Application {
     }
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application.services().register(TelemetryService::new());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -279,6 +279,10 @@ pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
     pipeline.register_sink(std::rc::Rc::new(SyntaxSink));
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application.services().register(SyntaxRegistry::new());
+}
+
 fn legacy_registry() -> &'static SyntaxRegistry {
     static REGISTRY: OnceLock<SyntaxRegistry> = OnceLock::new();
     REGISTRY.get_or_init(SyntaxRegistry::new)

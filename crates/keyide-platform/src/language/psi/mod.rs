@@ -47,3 +47,15 @@ impl Application {
             .expect("PsiProviderRegistry 在 PlatformServices::install 中注册")
     }
 }
+
+pub(crate) fn install_application_services(application: &Application) {
+    application.services().register(PsiProviderRegistry::new());
+}
+
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let psi = PsiService::new(context.application.psi_registry());
+    context.services.register(psi.clone());
+    context.on_dispose(move || {
+        psi.clear();
+    });
+}

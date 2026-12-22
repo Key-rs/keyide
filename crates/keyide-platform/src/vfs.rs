@@ -805,6 +805,12 @@ impl VfsService {
     }
 }
 
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let file_types = context.app_service::<crate::file_types::FileTypeRegistry>();
+    let vfs = VfsService::with_file_types(context.bus.clone(), file_types);
+    context.services.register(vfs);
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;

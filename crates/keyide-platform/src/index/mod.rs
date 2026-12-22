@@ -1199,3 +1199,27 @@ fn collect_excluded(snapshot: &crate::project_model::ProjectModelSnapshot) -> Ve
     }
     excluded
 }
+
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let file_types = context.app_service::<crate::file_types::FileTypeRegistry>();
+    let languages = context.app_service::<crate::language::LanguageRegistry>();
+    let scan_policy = context.app_service::<crate::scan_policy::WorkspaceScanPolicy>();
+    let vfs = context.require::<VfsService>();
+    let model = context.require::<ProjectModel>();
+    let psi = context.require::<PsiService>();
+    let index = IndexService::new(
+        context.root.map(Path::to_path_buf),
+        context.state_dir.join("index"),
+        context.tasks.clone(),
+        context.readiness.clone(),
+    )
+    .with_vfs(vfs.as_ref().clone())
+    .with_settings(context.settings_service.clone())
+    .with_model(model, context.bus)
+    .with_languages(IndexPathTypes::from_registries(&file_types, &languages))
+    .with_syntax_registry(context.application.syntax_registry())
+    .with_psi(psi.as_ref().clone())
+    .with_ignored_dir_names(scan_policy.index_ignored_dir_names().iter().cloned());
+    context.services.register(index.clone());
+    context.on_dispose(move || index.dispose());
+}

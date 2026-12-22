@@ -428,3 +428,10 @@ pub fn highlight_ranges(text: &str, query: &str) -> Vec<SearchHighlight> {
     }
     merged
 }
+
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let index = context.require::<IndexService>();
+    context
+        .services
+        .register(SearchService::new(index.as_ref().clone()));
+}

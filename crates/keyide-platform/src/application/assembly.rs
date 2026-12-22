@@ -4,36 +4,73 @@
 //!
 //! 宿主（GPUI/测试）在创建应用时注入中性 [`Runtime`]；安装器只注册平台默认服务，
 //! 工程服务构建器负责一个工程作用域内各基础设施服务的创建、注册与释放挂钩。
+//! 各领域服务的构造与释放细节由所属模块的 `install_application_services` /
+//! `install_project_services` 自行提供，`Application` / `Project` 只保存内核字段。
 
-use std::path::PathBuf;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::{Application, ProjectId, ProjectInner};
+use crate::bus::MessageBus;
 use crate::contribution::ContributionPipeline;
-use crate::dialogs::DialogService;
 use crate::disposer::Disposer;
-use crate::document::DocumentService;
-use crate::execution::RunManager;
-use crate::extension_host::ExtensionHostService;
-use crate::external_system::{BuildService, ExternalSystemService};
-use crate::file_types::FileTypeRegistry;
-use crate::i18n::I18nService;
-use crate::index::{IndexPathTypes, IndexService};
-use crate::keymap::KeymapService;
-use crate::language::LanguageRegistry;
-use crate::language::psi::{PsiProviderRegistry, PsiService};
-use crate::logging::LogService;
-use crate::notifications::NotificationService;
-use crate::project_model::ProjectModel;
 use crate::readiness::ReadinessTracker;
 use crate::runtime::Runtime;
-use crate::scan_policy::WorkspaceScanPolicy;
-use crate::search::SearchService;
 use crate::services::ServiceContainer;
-use crate::settings::{SettingScope, SettingsStore};
-use crate::tasks::TaskGroupOptions;
-use crate::vfs::VfsService;
-use crate::window_sessions::WindowSessionService;
+use crate::settings::{SettingScope, SettingsService, SettingsStore};
+use crate::tasks::{TaskGroupOptions, TaskService};
+
+/// 工程服务安装上下文：按模块 install_project_services 共享的只读装配句柄。
+///
+/// 只暴露工程作用域已有的内核状态与父级 Application；领域服务统一经
+/// [`Self::require`] 从当前工程 `ServiceContainer` 解析，避免在 `ProjectInner`
+/// 里复制字段或形成模块间构造顺序耦合。
+pub(crate) struct ProjectInstallContext<'a> {
+    pub(crate) application: &'a Application,
+    pub(crate) name: &'a str,
+    pub(crate) root: Option<&'a Path>,
+    pub(crate) state_dir: &'a Path,
+    pub(crate) services: &'a Rc<ServiceContainer>,
+    pub(crate) bus: &'a MessageBus,
+    pub(crate) settings_service: &'a SettingsService,
+    pub(crate) tasks: &'a TaskService,
+    pub(crate) readiness: &'a ReadinessTracker,
+    pub(crate) disposer: &'a Rc<Disposer>,
+    disposers: RefCell<Vec<Box<dyn FnOnce()>>>,
+}
+
+impl ProjectInstallContext<'_> {
+    /// 登记工程服务释放钩子；安装器按调用顺序收集，构建器统一按原 LIFO 语义落盘。
+    pub(crate) fn on_dispose(&self, dispose: impl FnOnce() + 'static) {
+        self.disposers.borrow_mut().push(Box::new(dispose));
+    }
+
+    /// 以相反顺序注册收集到的释放钩子，保持工程 Disposer 的 LIFO 执行顺序与
+    /// 原先集中装配时一致（任务组最后注册，因此最先取消；随后 PSI、索引）。
+    fn flush_disposers(&self) {
+        let disposes: Vec<Box<dyn FnOnce()>> = self.disposers.borrow_mut().drain(..).collect();
+        for dispose in disposes.into_iter().rev() {
+            self.disposer.register(dispose);
+        }
+    }
+
+    /// 从当前工程服务容器解析已安装的领域服务；缺失即装配顺序/接线错误。
+    pub(crate) fn require<T: 'static>(&self) -> Rc<T> {
+        self.services
+            .get::<T>()
+            .unwrap_or_else(|| panic!("{} 尚未在工程服务容器中注册", std::any::type_name::<T>()))
+    }
+
+    /// 克隆应用级注册表快照（文件类型/语言/扫描策略等构造工程服务所需）。
+    pub(crate) fn app_service<T: Clone + Default + 'static>(&self) -> T {
+        self.application
+            .services()
+            .get::<T>()
+            .map(|service| (*service).clone())
+            .unwrap_or_default()
+    }
+}
 
 /// 平台默认应用服务安装器：Application 核心构造完成后一次性安装。
 pub struct PlatformServices;
@@ -43,10 +80,6 @@ impl PlatformServices {
     /// 例如只构造工程作用域、不调度异步任务的平台单测）。
     pub fn install(application: &Application, runtime: Option<Runtime>) {
         *application.inner.runtime.borrow_mut() = runtime;
-        let config_dir = application.config_dir();
-        let services = &application.inner.services;
-        services.register(crate::language::SyntaxRegistry::new());
-        services.register(PsiProviderRegistry::new());
         let pipeline = ContributionPipeline::new();
         crate::commands::install_contribution_sink(&pipeline);
         crate::ui::action::install_contribution_sink(&pipeline);
@@ -56,28 +89,26 @@ impl PlatformServices {
         crate::language::syntax::install_contribution_sink(&pipeline);
         crate::language::psi::install_contribution_sink(&pipeline);
         crate::debugger::install_contribution_sink(&pipeline);
-        services.register(pipeline);
-        services.register(LanguageRegistry::new());
-        services.register(FileTypeRegistry::new());
-        services.register(WorkspaceScanPolicy::new());
-        services.register(NotificationService::new());
-        services.register(LogService::new());
-        services.register(KeymapService::new());
-        services.register(I18nService::new());
-        services.register(DialogService::new());
-        services.register_rc(Rc::new(WindowSessionService::new(config_dir)));
-        services.register(ExtensionHostService::with_state_path(
-            config_dir.join(crate::extension_host::EXTENSIONS_STATE_FILE),
-        ));
-        services.register(crate::telemetry::TelemetryService::new());
-        services.register(crate::updater::UpdaterService::with_feed_path(
-            config_dir.join(crate::updater::UPDATES_FEED_FILE),
-        ));
+        application.services().register(pipeline);
+        crate::language::syntax::install_application_services(application);
+        crate::language::psi::install_application_services(application);
+        crate::language::registry::install_application_services(application);
+        crate::file_types::install_application_services(application);
+        crate::scan_policy::install_application_services(application);
+        crate::notifications::install_application_services(application);
+        crate::logging::install_application_services(application);
+        crate::keymap::install_application_services(application);
+        crate::i18n::install_application_services(application);
+        crate::dialogs::install_application_services(application);
+        crate::window_sessions::install_application_services(application);
+        crate::extension_host::install_application_services(application);
+        crate::telemetry::install_application_services(application);
+        crate::updater::install_application_services(application);
     }
 }
 
 /// 工程作用域服务构建器：`Application::open_project_inner` 只负责工程身份、
-/// 生命周期与事件登记，服务创建/注册/释放挂钩全部由本构建器编排。
+/// 生命周期与事件登记，服务创建/注册/释放挂钩全部由各模块安装器编排。
 pub(super) struct ProjectServicesBuilder {
     application: Application,
     id: ProjectId,
@@ -120,109 +151,48 @@ impl ProjectServicesBuilder {
             Rc::clone(&disposer),
         ));
         let settings = SettingsStore::new(state_dir.join("settings"));
-        let bus = crate::bus::MessageBus::new();
-        let file_types = application
-            .inner
-            .services
-            .get::<FileTypeRegistry>()
-            .map(|registry| (*registry).clone())
-            .unwrap_or_default();
-        let languages = application
-            .inner
-            .services
-            .get::<LanguageRegistry>()
-            .map(|registry| (*registry).clone())
-            .unwrap_or_default();
-        let scan_policy = application
-            .inner
-            .services
-            .get::<WorkspaceScanPolicy>()
-            .map(|policy| (*policy).clone())
-            .unwrap_or_default();
-        let vfs = VfsService::with_file_types(bus.clone(), file_types.clone());
-        let documents = DocumentService::new(vfs.clone());
-        services.register(documents.clone());
+        let bus = MessageBus::new();
         let extensions = Rc::new(application.inner.extensions.fork_project());
         let settings_service = application
             .inner
             .settings_service
             .child_with_store(SettingScope::Project, settings.clone());
-        let model = services.register(ProjectModel::with_persistence(
-            bus.clone(),
-            settings_service.clone(),
-        ));
         let readiness = ReadinessTracker::new();
         let application_tasks = (*application.tasks()).clone();
         let task_group = application_tasks.create_group("project", TaskGroupOptions::default());
         let tasks = task_group.service();
-        let external_sync = ExternalSystemService::new(
-            application.clone(),
-            root.clone(),
-            tasks.clone(),
-            readiness.clone(),
-            Rc::clone(&model),
-            bus.clone(),
-        );
-        services.register(external_sync.clone());
-        let build_service = BuildService::new(
-            application.clone(),
-            root.clone(),
-            tasks.clone(),
-            readiness.clone(),
-            Rc::clone(&model),
-            bus.clone(),
-        );
-        services.register(build_service.clone());
-        let psi = PsiService::new(application.psi_registry());
-        services.register(psi.clone());
-        let index = IndexService::new(
-            root.clone(),
-            state_dir.join("index"),
-            tasks.clone(),
-            readiness.clone(),
-        )
-        .with_vfs(vfs.clone())
-        .with_settings(settings_service.clone())
-        .with_model(model, &bus)
-        .with_languages(IndexPathTypes::from_registries(&file_types, &languages))
-        .with_syntax_registry(application.syntax_registry())
-        .with_psi(psi.clone())
-        .with_ignored_dir_names(scan_policy.index_ignored_dir_names().iter().cloned());
-        services.register(index.clone());
-        let search = SearchService::new(index.clone());
-        services.register(search.clone());
-        let local_history = crate::local_history::LocalHistoryService::open_with_ignored_dirs(
-            root.clone(),
-            state_dir.join("local-history"),
-            crate::local_history::LocalHistoryLimits::default(),
-            vfs.clone(),
-            scan_policy
-                .local_history_ignored_dir_names()
-                .iter()
-                .cloned(),
-        );
-        services.register(local_history.clone());
-        let mut diff_sources = crate::diff::content_sources(&application);
-        diff_sources.push(local_history.content_source());
-        let diff_service = crate::diff::DiffService::from_sources(diff_sources);
-        services.register(diff_service);
-        let run_manager = RunManager::new(
-            application.clone(),
-            root.clone(),
-            name.clone(),
-            settings_service.clone(),
-        );
-        services.register(run_manager.clone());
-        let index_for_dispose = index.clone();
-        disposer.register(move || index_for_dispose.dispose());
-        let psi_for_dispose = psi.clone();
-        disposer.register(move || {
-            psi_for_dispose.clear();
-        });
         let group_for_dispose = task_group.clone();
+
+        {
+            let context = ProjectInstallContext {
+                application: &application,
+                name: &name,
+                root: root.as_deref(),
+                state_dir: &state_dir,
+                services: &services,
+                bus: &bus,
+                settings_service: &settings_service,
+                tasks: &tasks,
+                readiness: &readiness,
+                disposer: &disposer,
+                disposers: RefCell::new(Vec::new()),
+            };
+            crate::vfs::install_project_services(&context);
+            crate::document::install_project_services(&context);
+            crate::project_model::install_project_services(&context);
+            crate::external_system::install_project_services(&context);
+            crate::language::psi::install_project_services(&context);
+            crate::index::install_project_services(&context);
+            crate::search::install_project_services(&context);
+            crate::local_history::install_project_services(&context);
+            crate::diff::install_project_services(&context);
+            crate::execution::install_project_services(&context);
+            context.flush_disposers();
+        }
         disposer.register(move || {
             group_for_dispose.dispose();
         });
+
         ProjectInner {
             id,
             state_dir,
@@ -235,14 +205,6 @@ impl ProjectServicesBuilder {
             settings,
             settings_service,
             readiness,
-            vfs,
-            documents,
-            psi,
-            index,
-            search,
-            run_manager,
-            external_sync,
-            build_service,
             tasks,
             task_group,
             extensions,

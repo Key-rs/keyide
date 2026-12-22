@@ -149,6 +149,10 @@ impl I18nService {
     }
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application.services().register(I18nService::new());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

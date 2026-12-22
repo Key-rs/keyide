@@ -704,6 +704,10 @@ pub fn bindings_for_scheme(service: &KeymapService, scheme_id: &str) -> Vec<Keym
     service.effective_bindings_for(scheme_id)
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application.services().register(KeymapService::new());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

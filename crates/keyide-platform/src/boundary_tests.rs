@@ -810,6 +810,55 @@ fn psi_core_module_has_no_grammar_lsp_or_gpui_dependencies() {
     );
 }
 
+fn project_inner_domain_service_fields(source: &str) -> Vec<&'static str> {
+    let code = production_code(source);
+    let Some(start) = code.find("struct ProjectInner {") else {
+        return Vec::new();
+    };
+    let body = &code[start..];
+    let Some(end) = body.find("\n}") else {
+        return Vec::new();
+    };
+    let body = &body[..end];
+    const DOMAIN_FIELDS: &[&str] = &[
+        "vfs",
+        "documents",
+        "psi",
+        "index",
+        "search",
+        "run_manager",
+        "external_sync",
+        "build_service",
+    ];
+    DOMAIN_FIELDS
+        .iter()
+        .copied()
+        .filter(|field| {
+            body.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+                .any(|token| token == *field)
+        })
+        .collect()
+}
+
+#[test]
+fn project_inner_keeps_no_domain_service_fields() {
+    let source =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/application.rs"))
+            .expect("读取 application.rs");
+    assert!(
+        production_code(&source).contains("struct ProjectInner {"),
+        "应能定位 ProjectInner 定义"
+    );
+    let hits = project_inner_domain_service_fields(&source);
+    assert!(
+        hits.is_empty(),
+        "ProjectInner 不得再持有领域服务字段 {hits:?}，应只通过 ServiceContainer 解析"
+    );
+    let injected = "struct ProjectInner {\n    vfs: VfsService,\n    pub index: IndexService,\n}";
+    let hits = project_inner_domain_service_fields(injected);
+    assert_eq!(hits, vec!["vfs", "index"], "反向自测应识别注入的领域字段");
+}
+
 #[test]
 fn boundary_checks_catch_injected_violations() {
     let bad_api = "pub fn leak(cx: &gpui_kit::App, window: &gpui_kit::Window) {}\n";

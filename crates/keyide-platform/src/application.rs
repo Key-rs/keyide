@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
+pub(crate) use assembly::ProjectInstallContext;
 use assembly::{PlatformServices, ProjectServicesBuilder};
 
 use crate::bus::{MessageBus, Topic};
@@ -458,14 +459,6 @@ struct ProjectInner {
     settings: SettingsStore,
     settings_service: SettingsService,
     readiness: ReadinessTracker,
-    vfs: VfsService,
-    documents: DocumentService,
-    psi: crate::language::psi::PsiService,
-    index: IndexService,
-    search: SearchService,
-    run_manager: RunManager,
-    external_sync: ExternalSystemService,
-    build_service: BuildService,
     tasks: TaskService,
     task_group: TaskGroup,
     extensions: Rc<ExtensionRegistry>,
@@ -474,6 +467,15 @@ struct ProjectInner {
 }
 
 impl Project {
+    /// 唯一服务解析入口：领域服务只在工程 `ServiceContainer` 中持有，
+    /// `Project` 字段不再复制实例；旧 getter 保留为薄兼容包装。
+    fn service<T: 'static>(&self) -> Rc<T> {
+        self.inner
+            .services
+            .get::<T>()
+            .unwrap_or_else(|| panic!("{} 未在工程服务容器中注册", std::any::type_name::<T>()))
+    }
+
     pub fn id(&self) -> ProjectId {
         self.inner.id
     }
@@ -500,72 +502,63 @@ impl Project {
         self.inner.root.is_some()
     }
 
-    pub fn vfs(&self) -> &VfsService {
-        &self.inner.vfs
+    pub fn vfs(&self) -> VfsService {
+        self.service::<VfsService>().as_ref().clone()
     }
 
     /// 工程级共享文档服务（同一路径在多个编辑器窗口/标签间共享同一 Document）。
-    pub fn documents(&self) -> &DocumentService {
-        &self.inner.documents
+    pub fn documents(&self) -> DocumentService {
+        self.service::<DocumentService>().as_ref().clone()
     }
 
     /// 工程级 PSI 服务（版本化缓存、provider registry 继承 Application 级静态贡献）。
     pub fn psi(&self) -> crate::language::psi::PsiService {
-        self.inner.psi.clone()
+        self.service::<crate::language::psi::PsiService>()
+            .as_ref()
+            .clone()
     }
 
     /// 工程级索引服务（文件/文本/符号索引、缓存与后台构建）。
-    pub fn index(&self) -> &IndexService {
-        &self.inner.index
+    pub fn index(&self) -> IndexService {
+        self.service::<IndexService>().as_ref().clone()
     }
 
     /// 工程级搜索服务（SearchScope、文件/文本/符号搜索与 contributor 聚合）。
-    pub fn search(&self) -> &SearchService {
-        &self.inner.search
+    pub fn search(&self) -> SearchService {
+        self.service::<SearchService>().as_ref().clone()
     }
 
     /// 工程级运行配置管理器（持久化、模板、活动配置与执行计划）。
     pub fn run_manager(&self) -> RunManager {
-        self.inner.run_manager.clone()
+        self.service::<RunManager>().as_ref().clone()
     }
 
     /// 工程级模型服务（WorkspaceModel 持久化、模型编辑与事件流）。
     pub fn model(&self) -> Rc<ProjectModel> {
-        self.inner
-            .services
-            .get::<ProjectModel>()
-            .expect("ProjectModel 在 open_project_inner 中注册")
+        self.service::<ProjectModel>()
     }
 
     /// 工程级 External System 同步服务（状态机、任务、进度、取消/重试、诊断、生成/排除目录）。
     pub fn external_sync(&self) -> ExternalSystemService {
-        self.inner.external_sync.clone()
+        self.service::<ExternalSystemService>().as_ref().clone()
     }
 
     /// 工程级 Diff/Merge 服务（内容来源解析、文本比较、冲突解决）。
     pub fn diff(&self) -> crate::diff::DiffService {
-        self.inner
-            .services
-            .get::<crate::diff::DiffService>()
-            .expect("DiffService 在 open_project_inner 中注册")
-            .as_ref()
-            .clone()
+        self.service::<crate::diff::DiffService>().as_ref().clone()
     }
 
     /// 工程级本地历史服务（自动记录 VFS 变更、标签与持久化，并向 `diff` 注册
     /// `local-history` 内容来源）。
     pub fn local_history(&self) -> crate::local_history::LocalHistoryService {
-        self.inner
-            .services
-            .get::<crate::local_history::LocalHistoryService>()
-            .expect("LocalHistoryService 在 open_project_inner 中注册")
+        self.service::<crate::local_history::LocalHistoryService>()
             .as_ref()
             .clone()
     }
 
     /// 工程级构建服务（目标/动作/进程输出/取消/进度）。
     pub fn build_service(&self) -> BuildService {
-        self.inner.build_service.clone()
+        self.service::<BuildService>().as_ref().clone()
     }
 
     /// 工程作用域任务服务：提交的任务绑定工程任务组，Project dispose 时自动取消/回收。
@@ -823,6 +816,50 @@ mod tests {
             Err(ProjectError::NotDirectory(_))
         ));
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn project_domain_services_live_in_container_and_overrides_apply() {
+        let root = temp_root("container");
+        let app = Application::new(&root);
+        let project = app.open_project("keyide");
+        assert!(project.services().contains_local::<VfsService>());
+        assert!(project.services().contains_local::<DocumentService>());
+        assert!(
+            project
+                .services()
+                .contains_local::<crate::language::psi::PsiService>()
+        );
+        assert!(project.services().contains_local::<ProjectModel>());
+        assert!(project.services().contains_local::<ExternalSystemService>());
+        assert!(project.services().contains_local::<BuildService>());
+        assert!(project.services().contains_local::<IndexService>());
+        assert!(project.services().contains_local::<SearchService>());
+        assert!(
+            project
+                .services()
+                .contains_local::<crate::local_history::LocalHistoryService>()
+        );
+        assert!(
+            project
+                .services()
+                .contains_local::<crate::diff::DiffService>()
+        );
+        assert!(project.services().contains_local::<RunManager>());
+
+        let memory =
+            crate::vfs::MemoryFileSystem::new().with_file("override.txt", "from-memory-vfs");
+        let replacement =
+            VfsService::with_file_system(project.message_bus().clone(), Rc::new(memory));
+        project.services().register(replacement);
+        assert_eq!(
+            project
+                .vfs()
+                .read_text(Path::new("override.txt"))
+                .expect("覆盖后的 VFS 应被 Project::vfs 解析到"),
+            "from-memory-vfs"
+        );
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

@@ -225,7 +225,7 @@ fn model_edits_drive_tree_index_and_language_consistently(cx: &mut TestAppContex
     let tree = cx.update(|cx| crate::workspace_session::tree(cx).expect("树状态"));
     cx.update(|cx| {
         tree.update(cx, |tree, cx| {
-            tree.toggle_dir(&root.join("src"), project.vfs(), cx);
+            tree.toggle_dir(&root.join("src"), &project.vfs(), cx);
         });
     });
     cx.read(|cx| {

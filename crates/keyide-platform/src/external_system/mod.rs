@@ -308,3 +308,25 @@ pub fn detect(
         .into_iter()
         .find(|system| system.can_import(project_root))
 }
+
+pub(crate) fn install_project_services(context: &crate::application::ProjectInstallContext<'_>) {
+    let model = context.require::<crate::project_model::ProjectModel>();
+    let external_sync = ExternalSystemService::new(
+        context.application.clone(),
+        context.root.map(Path::to_path_buf),
+        context.tasks.clone(),
+        context.readiness.clone(),
+        model.clone(),
+        context.bus.clone(),
+    );
+    context.services.register(external_sync);
+    let build_service = BuildService::new(
+        context.application.clone(),
+        context.root.map(Path::to_path_buf),
+        context.tasks.clone(),
+        context.readiness.clone(),
+        model,
+        context.bus.clone(),
+    );
+    context.services.register(build_service);
+}

@@ -324,6 +324,14 @@ impl Application {
     }
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application
+        .services()
+        .register(UpdaterService::with_feed_path(
+            application.config_dir().join(UPDATES_FEED_FILE),
+        ));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

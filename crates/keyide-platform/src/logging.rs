@@ -488,6 +488,10 @@ pub(crate) fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+pub(crate) fn install_application_services(application: &crate::application::Application) {
+    application.services().register(LogService::new());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
