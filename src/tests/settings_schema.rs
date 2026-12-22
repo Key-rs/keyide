@@ -1,10 +1,10 @@
-//! 产品设置 schema（UIF-7 阶段 3v 起实现迁入 `keyide_ui::settings::schema`；根包保留薄出口与测试）。
+//! 产品设置 schema（UIF-7 阶段 3v 起实现迁入 `keyide_ui::api::settings::schema`；根包保留薄出口与测试）。
 
 #[cfg(test)]
 pub use keyide_platform::execution::RUN_CONFIGURATIONS_KEY;
 #[cfg(test)]
-pub use keyide_ui::settings::schema::IMPORT_OPTIONS_KEY;
-pub use keyide_ui::settings::schema::*;
+pub use keyide_ui::api::settings::schema::IMPORT_OPTIONS_KEY;
+pub use keyide_ui::api::settings::schema::*;
 
 use keyide_platform::Application;
 use keyide_platform::settings::SettingsError;
@@ -22,10 +22,10 @@ use std::path::PathBuf;
 
 /// 幂等注册全部产品设置 schema（同时安装产品默认调试适配器）。
 pub fn register(application: &Application) -> Result<(), SettingsError> {
-    keyide_ui::settings::schema::install_default_debug_adapter(
+    keyide_ui::api::settings::schema::install_default_debug_adapter(
         crate::debug::default_debug_adapter_config(),
     );
-    keyide_ui::settings::schema::register_schema(application)
+    keyide_ui::api::settings::schema::register_schema(application)
 }
 
 #[cfg(test)]

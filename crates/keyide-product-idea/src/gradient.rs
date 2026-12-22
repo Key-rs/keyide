@@ -7,7 +7,7 @@
 //! 双段+垂直淡出+抖动，所以这里生成位图，经标准库自带的 zlib 存储块编成 PNG 交给
 //! `img(Image::from_bytes(ImageFormat::Png, …))`——不引 `image` 依赖。
 
-use keyide_ui::kit::{Hsla, Image, ImageFormat, Pixels, Rgba};
+use keyide_ui::api::kit::{Hsla, Image, ImageFormat, Pixels, Rgba};
 
 /// 混合色占的平方权重（`ColorUtil.blendColorsInRgb` 的 v=0.85，平台源码常量）。
 const BLEND_V: f64 = 0.85;
@@ -219,7 +219,7 @@ fn adler32(bytes: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_ui::kit::px;
+    use keyide_ui::api::kit::px;
 
     // 真值图 grad-rows.txt：user-9c8b5e67.png（打开工程）row0/row10 的抽样。
     fn assert_near(pixels: &[[u8; 3]], w: usize, x: usize, y: usize, want: u32) {
@@ -304,8 +304,8 @@ mod tests {
 
     #[test]
     fn the_png_has_a_valid_signature_header_and_trailer() {
-        let main = keyide_ui::kit::component::try_parse_color("#26282C").unwrap();
-        let center = keyide_ui::kit::component::try_parse_color("#664832").unwrap();
+        let main = keyide_ui::api::kit::component::try_parse_color("#26282C").unwrap();
+        let center = keyide_ui::api::kit::component::try_parse_color("#664832").unwrap();
         let png = png(main, center, px(600.), px(300.), px(40.), px(97.));
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
         assert_eq!(&png[12..16], b"IHDR");

@@ -226,7 +226,7 @@ fn vcs_commit_page_defaults_inspections_apply_schema_and_discard(cx: &mut TestAp
 
     // schema：非法 configuration/profile raw 值被拒绝；合法边界值接受。
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for (key, scope, bad) in [
             (
@@ -336,7 +336,7 @@ fn vcs_commit_page_links_todo_profile_and_real_run_configuration(cx: &mut TestAp
     );
     h.click(cx, &elem("menu-backdrop"));
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         project
             .run_manager()
             .add(RunConfiguration::new("cfg1", "构建任务", "echo"))

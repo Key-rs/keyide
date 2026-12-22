@@ -17,7 +17,7 @@ mod ui_adapter_tests {
             assert!(!generic.colors.is_empty());
             assert!(generic.is_dark());
             let registry =
-                keyide_ui::design::ThemeMetadataRegistry::with_metadata(ui_theme_metadata());
+                keyide_ui::api::design::ThemeMetadataRegistry::with_metadata(ui_theme_metadata());
             let report = registry.validate_theme(&generic);
             assert!(
                 report.is_ok(),
@@ -40,18 +40,18 @@ mod ui_adapter_tests {
             let registry = ui_icon_registry();
             assert!(!registry.is_empty());
             for icon in [
-                keyide_ui::design::AllIcons::SETTINGS,
-                keyide_ui::design::AllIcons::RUN,
-                keyide_ui::design::AllIcons::STOP,
-                keyide_ui::design::AllIcons::CLOSE,
-                keyide_ui::design::AllIcons::CHEVRON_RIGHT,
+                keyide_ui::api::design::AllIcons::SETTINGS,
+                keyide_ui::api::design::AllIcons::RUN,
+                keyide_ui::api::design::AllIcons::STOP,
+                keyide_ui::api::design::AllIcons::CLOSE,
+                keyide_ui::api::design::AllIcons::CHEVRON_RIGHT,
             ] {
                 assert!(
                     registry.resolve(icon, true).is_some(),
                     "产品图标包应覆盖核心图标 {icon}"
                 );
             }
-            let product = crate::theme::icons::icon(cx, keyide_ui::design::AllIcons::SETTINGS);
+            let product = crate::theme::icons::icon(cx, keyide_ui::api::design::AllIcons::SETTINGS);
             assert!(!product.is_empty());
         });
     }
@@ -77,8 +77,11 @@ mod ui_adapter_tests {
         });
     }
 
-    fn assert_state_matrix_contrast(style: &keyide_ui::components::UiComponentStyle, theme: &str) {
-        use keyide_ui::components::UiState;
+    fn assert_state_matrix_contrast(
+        style: &keyide_ui::api::components::UiComponentStyle,
+        theme: &str,
+    ) {
+        use keyide_ui::api::components::UiState;
         for state in UiState::ALL {
             let tokens = style.resolve_state(state);
             assert_ne!(
@@ -99,9 +102,15 @@ mod ui_adapter_tests {
 
         cx.update(crate::app::init);
         let dark = cx.read(|cx| {
-            assert_eq!(keyide_ui::design::current_ui_font(cx), "Microsoft YaHei UI");
-            assert_eq!(keyide_ui::design::current_mono_font(cx), "JetBrains Mono");
-            let theme = keyide_ui::design::current_ide_theme(cx).expect("暗色主题");
+            assert_eq!(
+                keyide_ui::api::design::current_ui_font(cx),
+                "Microsoft YaHei UI"
+            );
+            assert_eq!(
+                keyide_ui::api::design::current_mono_font(cx),
+                "JetBrains Mono"
+            );
+            let theme = keyide_ui::api::design::current_ide_theme(cx).expect("暗色主题");
             // 字体/字号/行高与 Islands 几何令牌固定：UI 13、标题栏 40、面板头 41、标签 chip 28、行距 22。
             assert_eq!(theme.active.title_bar.font_size, px(13.));
             assert_eq!(theme.active.chrome.title_bar_height, px(40.));
@@ -128,7 +137,7 @@ mod ui_adapter_tests {
             crate::theme::activate_theme("IDEA Islands Light", cx).expect("切换到亮色主题");
         });
         let light = cx.read(|cx| {
-            let theme = keyide_ui::design::current_ide_theme(cx).expect("亮色主题");
+            let theme = keyide_ui::api::design::current_ide_theme(cx).expect("亮色主题");
             assert_eq!(theme.active.title_bar.font_size, px(13.));
             assert_eq!(theme.active.chrome.title_bar_height, px(40.));
             assert_eq!(theme.active.header.height, px(41.));
@@ -166,7 +175,7 @@ mod ui_adapter_tests {
     fn product_theme_metadata_is_contributed_to_extension_point(cx: &mut TestAppContext) {
         cx.update(crate::app::init);
         cx.read(|cx| {
-            let application = keyide_ui::host::current_application(cx).expect("应用");
+            let application = keyide_ui::api::host::current_application(cx).expect("应用");
             let entries = application
                 .extensions()
                 .items(&keyide_platform::ui::theme::THEME_TOKEN_METADATA_EP);

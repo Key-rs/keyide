@@ -1,17 +1,19 @@
 //! 项目树面板数据投影服务（UIF-7 阶段 3aa）：把根包 FileTreeState/EditorSession/图标资产
-//! 投影为 `keyide_ui::panels::tree::ProjectTreePanelService` 行视图与点击回调。
+//! 投影为 `keyide_ui::api::panels::tree::ProjectTreePanelService` 行视图与点击回调。
 
 use std::path::Path;
 use std::sync::Arc;
 
 use keyide_platform::vfs::{FileKind, FileType};
-use keyide_ui::kit::component::try_parse_color;
-use keyide_ui::kit::{App, AppContext as _, Entity, Hsla};
-use keyide_ui::panels::tree::{ProjectTreePanelService, TreeBranchView, TreeIconView, TreeRowView};
-use keyide_ui::panels::{PanelDataSignal, register_named_panel_service};
+use keyide_ui::api::kit::component::try_parse_color;
+use keyide_ui::api::kit::{App, AppContext as _, Entity, Hsla};
+use keyide_ui::api::panels::tree::{
+    ProjectTreePanelService, TreeBranchView, TreeIconView, TreeRowView,
+};
+use keyide_ui::api::panels::{PanelDataSignal, register_named_panel_service};
 
-use keyide_ui::editor::session::EditorSession;
-use keyide_ui::runtime::file_tree::{FileTreeState, TreeBranch};
+use keyide_ui::api::editor::session::EditorSession;
+use keyide_ui::api::runtime::file_tree::{FileTreeState, TreeBranch};
 
 pub const FOLDER_BODY: &[u8] = br##"<!-- Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. -->
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -116,8 +118,8 @@ pub fn install(cx: &mut App, tree: Entity<FileTreeState>, editor: Option<Entity<
     let tree_for_snapshot = tree.clone();
     let tree_for_row = tree.clone();
     let tree_for_chevron = tree.clone();
-    let project_handle = keyide_ui::runtime::window::active_handle::<
-        keyide_ui::runtime::workspace::WorkspaceRuntime,
+    let project_handle = keyide_ui::api::runtime::window::active_handle::<
+        keyide_ui::api::runtime::workspace::WorkspaceRuntime,
     >(cx);
     let project_for_row = project_handle.clone();
     let editor_for_row = editor;
@@ -139,8 +141,8 @@ pub fn install(cx: &mut App, tree: Entity<FileTreeState>, editor: Option<Entity<
                     .as_ref()
                     .map(|handle| handle.project().vfs().clone())
                     .or_else(|| {
-                        keyide_ui::runtime::window::active_handle::<
-                            keyide_ui::runtime::workspace::WorkspaceRuntime,
+                        keyide_ui::api::runtime::window::active_handle::<
+                            keyide_ui::api::runtime::workspace::WorkspaceRuntime,
                         >(cx)
                         .map(|handle| handle.project())
                         .map(|project| project.vfs().clone())
@@ -158,7 +160,7 @@ pub fn install(cx: &mut App, tree: Entity<FileTreeState>, editor: Option<Entity<
                         session.open_file(&row.path, &vfs, window, cx).err()
                     });
                     if let Some(error) = error {
-                        keyide_ui::notifications::warning(
+                        keyide_ui::api::notifications::warning(
                             window,
                             cx,
                             keyide_platform::notifications::WORKSPACE_GROUP,
@@ -176,8 +178,8 @@ pub fn install(cx: &mut App, tree: Entity<FileTreeState>, editor: Option<Entity<
                     .as_ref()
                     .map(|handle| handle.project().vfs().clone())
                     .or_else(|| {
-                        keyide_ui::runtime::window::active_handle::<
-                            keyide_ui::runtime::workspace::WorkspaceRuntime,
+                        keyide_ui::api::runtime::window::active_handle::<
+                            keyide_ui::api::runtime::workspace::WorkspaceRuntime,
                         >(cx)
                         .map(|handle| handle.project())
                         .map(|project| project.vfs().clone())

@@ -401,7 +401,7 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
 
     // 预置 options_before：Update 未勾选、Add 不可见但保留。
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         project
             .settings_service()
             .set_raw(
@@ -432,7 +432,7 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
 
     // schema 拒绝非法值、接受边界值。
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for (field, scope, value) in [
             ("add_confirmation", SettingScope::Project, json!("bogus")),
@@ -527,7 +527,7 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
 
     // Git 插件禁用：drop commits 与 Update 选项隐藏；恢复后重现。
     h.update_window(cx, |_, cx, _| {
-        keyide_ui::host::host_application(cx)
+        keyide_ui::api::host::host_application(cx)
             .expect("应用")
             .set_plugin_enabled("git", false)
             .expect("禁用 Git");
@@ -539,7 +539,7 @@ fn vcs_confirmation_options_visibility_schema_and_plugin_state(cx: &mut TestAppC
     assert!(h.exists(cx, &elem("readonly_show_dialog")));
     assert!(h.exists(cx, &elem("check_locally_changed_conflicts_in_background")));
     h.update_window(cx, |_, cx, _| {
-        keyide_ui::host::host_application(cx)
+        keyide_ui::api::host::host_application(cx)
             .expect("应用")
             .set_plugin_enabled("git", true)
             .expect("恢复 Git");

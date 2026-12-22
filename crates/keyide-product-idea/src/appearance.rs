@@ -1,13 +1,13 @@
 //! 产品外观运行时装配：把产品主题/图标/i18n 提供者注入通用外观运行时。
 
-pub use keyide_ui::design::appearance::*;
+pub use keyide_ui::api::design::appearance::*;
 
 use std::path::Path;
 use std::rc::Rc;
 
 use keyide_platform::Application;
-use keyide_ui::kit::component::{TITLE_BAR_HEIGHT, Theme as KitTheme};
-use keyide_ui::kit::{App, Global, Pixels, px};
+use keyide_ui::api::kit::component::{TITLE_BAR_HEIGHT, Theme as KitTheme};
+use keyide_ui::api::kit::{App, Global, Pixels, px};
 
 #[derive(Default)]
 struct OverlayOffsetsBaseline {
@@ -37,9 +37,9 @@ pub fn sync_overlay_offsets(cx: &mut App) {
 }
 
 fn install_host(cx: &mut App) {
-    keyide_ui::design::appearance::install_appearance_host(
+    keyide_ui::api::design::appearance::install_appearance_host(
         cx,
-        keyide_ui::design::appearance::AppearanceHost {
+        keyide_ui::api::design::appearance::AppearanceHost {
             install_i18n: Rc::new(crate::i18n::install),
             install_theme: Rc::new(|dir, application, cx| {
                 crate::theme::install_with_application(dir, application, cx)
@@ -62,5 +62,5 @@ fn install_host(cx: &mut App) {
 /// 启动装配外观（安装产品提供者后委托通用外观运行时）。
 pub fn install(application: &Application, themes_dir: &Path, cx: &mut App) -> Vec<String> {
     install_host(cx);
-    keyide_ui::design::appearance::install(application, themes_dir, cx)
+    keyide_ui::api::design::appearance::install(application, themes_dir, cx)
 }

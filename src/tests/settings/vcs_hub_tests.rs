@@ -7,7 +7,7 @@
 use super::support::SettingsHarness;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
-use keyide_ui::settings::ui::SettingsPagesController as _;
+use keyide_ui::api::settings::ui::SettingsPagesController as _;
 
 const VCS_LINKS: &[(&str, &str)] = &[
     ("vcs.changelist", "更改列表"),

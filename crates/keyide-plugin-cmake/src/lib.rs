@@ -8,9 +8,9 @@ pub mod targets;
 
 pub use targets::TargetsPanel;
 
-use keyide_ui::kit::AppContext as _;
-use keyide_ui::kit::component::dock::panel_handle;
-use keyide_ui::panels::{PanelFactory, PanelFacts};
+use keyide_ui::api::kit::AppContext as _;
+use keyide_ui::api::kit::component::dock::panel_handle;
+use keyide_ui::api::panels::{PanelFactory, PanelFacts};
 
 /// 插件向通用 UI 注册的目标面板工厂。
 pub fn targets_factory(facts: PanelFacts) -> PanelFactory {

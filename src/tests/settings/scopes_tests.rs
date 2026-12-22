@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -323,7 +323,7 @@ fn scopes_page_controls_add_validate_copy_save_move_apply_persist_and_reset(
     })
     .unwrap();
     cx.read(|cx| assert!(!pages_entity.read_with(cx, |p, cx| p.scopes_is_dirty(cx))));
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     assert_eq!(
         settings.get_raw("idea.settings.scopes.names").unwrap(),

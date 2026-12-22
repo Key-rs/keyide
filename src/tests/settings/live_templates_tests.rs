@@ -8,7 +8,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 const KEY_DEFAULT_SHORTCUT: &str = "idea.settings.editor.live-templates.default_shortcut";
 const KEY_USER_TEMPLATES: &str = "idea.settings.editor.live-templates.user_templates";
@@ -100,7 +100,7 @@ fn strings(items: &[&str]) -> Vec<String> {
 }
 
 fn persisted_raw(cx: &mut gpui_kit::App) -> (Option<Value>, Option<Value>, Option<Value>) {
-    let application = keyide_ui::host::host_application(cx).unwrap().clone();
+    let application = keyide_ui::api::host::host_application(cx).unwrap().clone();
     let service = application.settings_service();
     let shortcut = service
         .get_raw_in(KEY_DEFAULT_SHORTCUT, SettingScope::Application)
@@ -820,7 +820,7 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
 
         // schema 校验：枚举/类型/结构非法值一律拒绝。
         {
-            let application = keyide_ui::host::host_application(cx).unwrap().clone();
+            let application = keyide_ui::api::host::host_application(cx).unwrap().clone();
             let service = application.settings_service();
             assert!(
                 service

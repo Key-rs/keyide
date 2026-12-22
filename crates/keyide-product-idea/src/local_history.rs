@@ -21,10 +21,10 @@ use keyide_platform::local_history::{
 };
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::vfs::FileKind;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::component::{Icon, IconName, TitleBar};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::component::{Icon, IconName, TitleBar};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, Context, Entity,
     FocusHandle, Focusable, Global, HighlightStyle, Hsla, Image, ImageFormat,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
@@ -34,11 +34,11 @@ use keyide_ui::kit::{
     point, px, relative, size, uniform_list,
 };
 
-use keyide_ui::design::{
+use keyide_ui::api::design::{
     ColorUtil, Editor, Settings, UiColor, Vcs, current_icon, current_ide_theme, current_mono_font,
 };
-use keyide_ui::dialogs::DialogOutcomeHandler;
-use keyide_ui::panels::panel_host;
+use keyide_ui::api::dialogs::DialogOutcomeHandler;
+use keyide_ui::api::panels::panel_host;
 
 const WINDOW_WIDTH: f32 = 1000.;
 const WINDOW_HEIGHT: f32 = 680.;
@@ -121,7 +121,7 @@ pub struct LocalHistoryView {
     message_is_error: bool,
     focus_handle: FocusHandle,
     /// 通用对话框宿主：本地历史窗口自身弹确认框时响应到本窗口。
-    dialog_runtime: Entity<keyide_ui::dialogs::DialogRuntime>,
+    dialog_runtime: Entity<keyide_ui::api::dialogs::DialogRuntime>,
     _subscriptions: Vec<Subscription>,
     _events_task: Option<Task<()>>,
 }
@@ -152,7 +152,11 @@ impl LocalHistoryView {
         )];
         let focus_handle = cx.focus_handle();
         let dialog_runtime = cx.new(|cx| {
-            keyide_ui::dialogs::DialogRuntime::new(host.dialog_service, host.outcome_handler, cx)
+            keyide_ui::api::dialogs::DialogRuntime::new(
+                host.dialog_service,
+                host.outcome_handler,
+                cx,
+            )
         });
         let mut view = Self {
             project,
@@ -982,11 +986,11 @@ impl Render for LocalHistoryView {
 /// 产品组合根适配：从窗口/活动工作区运行时解析工程与 VCS 上下文并打开本地历史窗口。
 pub fn open(
     scope: LocalHistoryScope,
-    window: &mut keyide_ui::kit::Window,
-    cx: &mut keyide_ui::kit::App,
+    window: &mut keyide_ui::api::kit::Window,
+    cx: &mut keyide_ui::api::kit::App,
 ) {
-    use keyide_ui::runtime::window as runtime_registry;
-    use keyide_ui::runtime::workspace::WorkspaceRuntime;
+    use keyide_ui::api::runtime::window as runtime_registry;
+    use keyide_ui::api::runtime::workspace::WorkspaceRuntime;
 
     let runtime = runtime_registry::runtime_for_window::<WorkspaceRuntime>(cx, window)
         .or_else(|| runtime_registry::active_runtime::<WorkspaceRuntime>(cx));
@@ -1003,11 +1007,11 @@ pub fn open(
             (project, vcs)
         }
     };
-    let dialog_service = keyide_ui::host::current_application(cx)
+    let dialog_service = keyide_ui::api::host::current_application(cx)
         .map(|application| (*application.dialogs()).clone())
         .unwrap_or_default();
     let refresh_vcs: Option<RefreshVcsFn> = vcs.map(|vcs| {
-        let refresh: RefreshVcsFn = Rc::new(move |cx: &mut keyide_ui::kit::App| {
+        let refresh: RefreshVcsFn = Rc::new(move |cx: &mut keyide_ui::api::kit::App| {
             vcs.update(cx, |vcs, cx| vcs.refresh(cx));
         });
         refresh
@@ -1020,7 +1024,7 @@ pub fn open(
             project,
             refresh_vcs,
             dialog_service,
-            outcome_handler: Some(Rc::new(keyide_ui::dialogs::handle_outcome)),
+            outcome_handler: Some(Rc::new(keyide_ui::api::dialogs::handle_outcome)),
         },
     );
 }
@@ -1078,7 +1082,7 @@ pub fn open_with_host(
         }
     }
     let options = local_history_window_options(window.bounds(), title);
-    keyide_ui::kit::open_window(options, cx, move |window, cx| {
+    keyide_ui::api::kit::open_window(options, cx, move |window, cx| {
         let view = cx.new(|cx| LocalHistoryView::new(scope, host, window, cx));
         cx.set_global(LocalHistoryWindowSlot(RefCell::new(Some((
             window.window_handle(),

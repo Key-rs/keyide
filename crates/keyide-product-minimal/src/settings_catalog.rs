@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use keyide_platform::application::Application;
-use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
-use keyide_ui::settings::ui::{SettingsCatalogProvider, install_settings_catalog_provider};
+use keyide_ui::api::settings::ui::tree::{NodeKind, TreeNode};
+use keyide_ui::api::settings::ui::{SettingsCatalogProvider, install_settings_catalog_provider};
 
 pub fn build_tree(_application: Option<&Application>) -> Vec<TreeNode> {
     vec![TreeNode::group(
@@ -39,7 +39,7 @@ pub fn provider() -> Rc<dyn SettingsCatalogProvider> {
     Rc::new(MinimalSettingsCatalogProvider)
 }
 
-pub fn install(cx: &mut keyide_ui::kit::App) {
+pub fn install(cx: &mut keyide_ui::api::kit::App) {
     install_settings_catalog_provider(cx, provider());
 }
 

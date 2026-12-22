@@ -44,16 +44,16 @@ use std::rc::Rc;
 
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -407,7 +407,7 @@ fn combo_box(
         .child(div().flex_1())
         .child(
             div().pr(px(9.)).flex_none().child(
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(CHEVRON_DOWN_SVG)
                     .size(px(8.))
                     .text_color(arrow),
@@ -1086,7 +1086,7 @@ impl IdeaSettingsPages {
                 .text_color(s.text)
                 .text_size(px(13.))
                 .rounded(px(4.));
-            let input = keyide_ui::kit::Styled::h(input, px(28.));
+            let input = keyide_ui::api::kit::Styled::h(input, px(28.));
             div()
                 .id("settings-presentation-assistant-duration")
                 .test_support()
@@ -1202,7 +1202,7 @@ impl IdeaSettingsPages {
                 .text_color(s.text)
                 .text_size(px(13.))
                 .rounded(px(4.));
-            let input = keyide_ui::kit::Styled::h(input, px(28.));
+            let input = keyide_ui::api::kit::Styled::h(input, px(28.));
             div()
                 .id("settings-presentation-assistant-main-label")
                 .test_support()
@@ -1286,7 +1286,7 @@ impl IdeaSettingsPages {
                 .text_color(s.text)
                 .text_size(px(13.))
                 .rounded(px(4.));
-            keyide_ui::kit::Styled::h(input, px(28.)).into_any_element()
+            keyide_ui::api::kit::Styled::h(input, px(28.)).into_any_element()
         } else {
             // 禁用态按实测 #33353B 边框 / #4C4F56 文字绘制（Input::disabled 会再叠 0.5 透明度），
             // 盒子与草稿值（InputState 文本）保持不变。

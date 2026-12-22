@@ -55,16 +55,16 @@ use std::collections::BTreeSet;
 
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::Icon;
-use keyide_ui::kit::component::input::InputState;
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::Icon;
+use keyide_ui::api::kit::component::input::InputState;
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, ClickEvent, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, TestSupportExt as _, Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -474,7 +474,7 @@ fn code_cleanup_options_value(options: &CodeCleanupOptions) -> Value {
 /// （源码 `Comparator.comparing(FileType::getDescription, String.CASE_INSENSITIVE_ORDER)`），
 /// 同名去重保留首个；keyide 无格式化/优化器扩展，无法按能力过滤，列全部真实注册类型。
 fn real_file_type_names(cx: &App) -> Vec<String> {
-    let registry = keyide_ui::language::file_types(cx);
+    let registry = keyide_ui::api::language::file_types(cx);
     let mut descriptors: Vec<(String, String)> = registry
         .descriptors()
         .into_iter()
@@ -568,7 +568,7 @@ pub(super) struct ActionsOnSaveUiState {
     copyright_configured: bool,
     open_menu: Option<MenuState>,
     hovered_row: Option<usize>,
-    file_types_scroll: keyide_ui::kit::ScrollHandle,
+    file_types_scroll: keyide_ui::api::kit::ScrollHandle,
 }
 
 impl ActionsOnSaveUiState {
@@ -603,7 +603,7 @@ impl ActionsOnSaveUiState {
             copyright_configured: false,
             open_menu: None,
             hovered_row: None,
-            file_types_scroll: keyide_ui::kit::ScrollHandle::new(),
+            file_types_scroll: keyide_ui::api::kit::ScrollHandle::new(),
         }
     }
 
@@ -1582,10 +1582,10 @@ impl IdeaSettingsPages {
                                 .child(rows),
                         )
                         .child(
-                            keyide_ui::kit::component::scroll::Scrollbar::vertical(
+                            keyide_ui::api::kit::component::scroll::Scrollbar::vertical(
                                 &state.file_types_scroll,
                             )
-                            .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Scrolling)
+                            .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Scrolling)
                             .styles(|styles| {
                                 styles
                                     .track(|track| {

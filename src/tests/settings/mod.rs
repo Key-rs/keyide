@@ -1,4 +1,4 @@
-//! 根包设置薄入口（F-5）：通用设置壳在 `keyide_ui::settings::ui`，
+//! 根包设置薄入口（F-5）：通用设置壳在 `keyide_ui::api::settings::ui`，
 //! 产品设置目录/页面在 `keyide-product-idea::settings_pages` 与 `settings_catalog`。
 //!
 //! 本模块只保留组合根入口、产品目录搜索适配与集成测试；不再持有任何设置 UI 实现。
@@ -13,16 +13,18 @@ use keyide_platform::application::Application;
 #[allow(unused_imports)]
 pub use keyide_product_idea::settings_pages::tr;
 #[allow(unused_imports)]
-pub use keyide_ui::settings::ui::{
+pub use keyide_ui::api::settings::ui::{
     EmptySettingsPagesProvider, SettingsApplyContext, SettingsCatalogProvider, SettingsPageInit,
     SettingsPagesController, SettingsPagesProvider, SettingsSearchHit, SettingsView,
     generic_catalog as generic_catalog_with_tree, open, open_at, search_tree,
     settings_window_options, window_title,
 };
 
-/// UIF-5：把当前产品目录树与插件/EP 页投影为通用 `keyide_ui::settings::SettingsCatalog`。
+/// UIF-5：把当前产品目录树与插件/EP 页投影为通用 `keyide_ui::api::settings::SettingsCatalog`。
 #[allow(dead_code)]
-pub fn generic_catalog(application: Option<&Application>) -> keyide_ui::settings::SettingsCatalog {
+pub fn generic_catalog(
+    application: Option<&Application>,
+) -> keyide_ui::api::settings::SettingsCatalog {
     let tree = crate::product::active()
         .settings_catalog_provider()
         .build_tree(application);

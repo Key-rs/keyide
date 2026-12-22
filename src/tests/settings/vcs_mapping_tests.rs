@@ -133,7 +133,7 @@ fn vcs_mapping_page_defaults_add_apply_schema_and_discard(cx: &mut TestAppContex
 
     // schema：数组/对象/缺失字段/类型错误全部拒绝；空串合法。
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for bad in [
             json!({}),

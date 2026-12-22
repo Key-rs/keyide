@@ -1,18 +1,18 @@
-//! 外观运行时（UIF-7 阶段 3y 起实现迁入 `keyide_ui::design::appearance`；根包保留薄出口、
+//! 外观运行时（UIF-7 阶段 3y 起实现迁入 `keyide_ui::api::design::appearance`；根包保留薄出口、
 //! 产品提供者注入与集成测试）。
 
 #[allow(unused_imports)]
-pub use keyide_ui::design::appearance::*;
+pub use keyide_ui::api::design::appearance::*;
 
 use std::path::Path;
 use std::rc::Rc;
 
 use gpui_kit::App;
 use keyide_platform::Application;
-use keyide_ui::design::appearance::AppearanceHost;
+use keyide_ui::api::design::appearance::AppearanceHost;
 
 fn install_host(cx: &mut App) {
-    keyide_ui::design::appearance::install_appearance_host(
+    keyide_ui::api::design::appearance::install_appearance_host(
         cx,
         AppearanceHost {
             install_i18n: Rc::new(crate::i18n::install),
@@ -37,7 +37,7 @@ fn install_host(cx: &mut App) {
 /// 启动装配外观（安装产品提供者后委托通用外观运行时）。
 pub fn install(application: &Application, themes_dir: &Path, cx: &mut App) -> Vec<String> {
     install_host(cx);
-    keyide_ui::design::appearance::install(application, themes_dir, cx)
+    keyide_ui::api::design::appearance::install(application, themes_dir, cx)
 }
 
 #[cfg(test)]
@@ -79,7 +79,7 @@ mod tests {
         cx.update(|cx| {
             crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配");
         });
-        let app = cx.update(|cx| keyide_ui::host::current_application(cx).expect("应用"));
+        let app = cx.update(|cx| keyide_ui::api::host::current_application(cx).expect("应用"));
         cx.read(|cx| {
             assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Dark");
             assert_eq!(cx.theme().mode, ThemeMode::Dark);
@@ -248,7 +248,7 @@ mod tests {
             crate::app::init_with_folder_in(cx, &root, config.clone(), &[&AppearancePlugin])
                 .expect("装配");
         });
-        let app = cx.update(|cx| keyide_ui::host::current_application(cx).expect("应用"));
+        let app = cx.update(|cx| keyide_ui::api::host::current_application(cx).expect("应用"));
         cx.read(|cx| {
             assert_eq!(
                 crate::i18n::tr(cx, "settings.appearance.title").as_ref(),

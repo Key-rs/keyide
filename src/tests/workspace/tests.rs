@@ -171,7 +171,7 @@ fn switching_folder_rebinds_window_session_and_keeps_project_state_dirs_isolated
     std::fs::create_dir_all(&root_b).expect("建第二个工程");
     std::fs::write(root_b.join("README.md"), "# other\n").expect("写第二个工程文件");
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -464,7 +464,7 @@ fn build_action_without_external_system_reports_notification(cx: &mut TestAppCon
     })
     .unwrap();
     cx.read(|cx| {
-        let notifications = keyide_ui::host::current_application(cx)
+        let notifications = keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .notifications();
         assert!(
@@ -748,8 +748,8 @@ fn editor_lsp_actions_dispatch_through_workspace(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn view_mode_toggles_between_hamburger_and_merged_and_persists(cx: &mut TestAppContext) {
-    use keyide_ui::actions::builtin::ToggleViewModeAction;
-    use keyide_ui::chrome::title_bar::TitleBarMode;
+    use keyide_ui::api::actions::builtin::ToggleViewModeAction;
+    use keyide_ui::api::chrome::title_bar::TitleBarMode;
     let base =
         std::env::temp_dir().join(format!("keyide-workspace-view-mode-{}", std::process::id()));
     if base.exists() {

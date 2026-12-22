@@ -28,8 +28,8 @@ use keyide_platform::application::{Application, Project};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::{SettingScope, SettingsService};
 use keyide_platform::vcs;
-use keyide_ui::kit::component::input::{InputEvent, InputState};
-use keyide_ui::kit::{
+use keyide_ui::api::kit::component::input::{InputEvent, InputState};
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
@@ -337,7 +337,7 @@ fn build_spec(
     state: Rc<RefCell<MappingUiState>>,
     directory_input: Entity<InputState>,
     settings: Option<SettingsService>,
-    weak: keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
+    weak: keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
     subscription: Subscription,
 ) -> FormPageSpec {
     let hook_dirty = Rc::clone(&state);
@@ -432,8 +432,8 @@ fn build_spec(
 fn render_table(
     state: &Rc<RefCell<MappingUiState>>,
     directory_input: &Entity<InputState>,
-    weak: &keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
-    s: &keyide_ui::design::Settings,
+    weak: &keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
+    s: &keyide_ui::api::design::Settings,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     let snapshot = {
@@ -685,8 +685,8 @@ fn render_table(
 fn render_dialog(
     state: &Rc<RefCell<MappingUiState>>,
     directory_input: &Entity<InputState>,
-    weak: &keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
-    s: &keyide_ui::design::Settings,
+    weak: &keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
+    s: &keyide_ui::api::design::Settings,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     let input_text = directory_input.read(cx).value().to_string();

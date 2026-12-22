@@ -1,5 +1,5 @@
 //! 根包组合根 Host Services 实现（F-1 过渡适配）：把根 `kernel`/`workspace_runtime`/
-//! `workspace_session`/`debug_log` 暴露为 `keyide_ui::host` traits，供通用 UI/后续迁移模块消费。
+//! `workspace_session`/`debug_log` 暴露为 `keyide_ui::api::host` traits，供通用 UI/后续迁移模块消费。
 //!
 //! 本文件是过渡期唯一允许在 Host 实现里引用根运行时的入口；F-8 迁移运行时后逐步薄化/删除。
 
@@ -16,10 +16,10 @@ use keyide_platform::ui::data::{
 };
 use keyide_platform::ui::host::{ActiveFileInfo, HostWindowId};
 use keyide_platform::ui::settings::{LanguageServerHealthInfo, LanguageServerTemplateInfo};
-use keyide_ui::chrome::status_bar::{StatusBarHost, StatusBarLeftContent, StatusBarTaskInfo};
-use keyide_ui::context::UiContext;
-use keyide_ui::host::{ActionHost, SettingsHost, UiHost, WindowHost};
-use keyide_ui::panels::PanelName;
+use keyide_ui::api::chrome::status_bar::{StatusBarHost, StatusBarLeftContent, StatusBarTaskInfo};
+use keyide_ui::api::context::UiContext;
+use keyide_ui::api::host::{ActionHost, SettingsHost, UiHost, WindowHost};
+use keyide_ui::api::panels::PanelName;
 
 struct RootUiHost;
 
@@ -38,7 +38,7 @@ impl RootUiHost {
 
 impl UiHost for RootUiHost {
     fn application(&self, cx: &App) -> Option<Application> {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
     }
 
     fn project(&self, cx: &App) -> Option<Project> {
@@ -124,13 +124,13 @@ impl WindowHost for RootWindowHost {
 
 /// 安装根组合根 Host Services（bootstrap 阶段调用）。
 pub(crate) fn install(cx: &mut App) {
-    keyide_ui::host::install_host_services(cx, Rc::new(RootUiHost));
-    keyide_ui::host::install_action_host(cx, Rc::new(RootActionHost));
-    keyide_ui::host::install_settings_host(cx, Rc::new(RootSettingsHost));
-    keyide_ui::chrome::status_bar::install_status_bar_host(cx, Rc::new(RootStatusBarHost));
-    keyide_ui::workbench::ide_frame::install_frame_host(cx, Rc::new(RootFrameHost));
-    keyide_ui::editor::session::install_editor_host(cx, Rc::new(RootEditorHost));
-    keyide_ui::panels::editor::install_editor_panel_host(
+    keyide_ui::api::host::install_host_services(cx, Rc::new(RootUiHost));
+    keyide_ui::api::host::install_action_host(cx, Rc::new(RootActionHost));
+    keyide_ui::api::host::install_settings_host(cx, Rc::new(RootSettingsHost));
+    keyide_ui::api::chrome::status_bar::install_status_bar_host(cx, Rc::new(RootStatusBarHost));
+    keyide_ui::api::workbench::ide_frame::install_frame_host(cx, Rc::new(RootFrameHost));
+    keyide_ui::api::editor::session::install_editor_host(cx, Rc::new(RootEditorHost));
+    keyide_ui::api::panels::editor::install_editor_panel_host(
         cx,
         std::sync::Arc::new(RootEditorPanelHost),
     );
@@ -138,11 +138,11 @@ pub(crate) fn install(cx: &mut App) {
 
 struct RootEditorPanelHost;
 
-impl keyide_ui::panels::editor::EditorPanelHost for RootEditorPanelHost {
+impl keyide_ui::api::panels::editor::EditorPanelHost for RootEditorPanelHost {
     fn session(
         &self,
         cx: &App,
-    ) -> Option<gpui_kit::Entity<keyide_ui::editor::session::EditorSession>> {
+    ) -> Option<gpui_kit::Entity<keyide_ui::api::editor::session::EditorSession>> {
         crate::workspace_session::editor(cx)
     }
 
@@ -154,10 +154,10 @@ impl keyide_ui::panels::editor::EditorPanelHost for RootEditorPanelHost {
 
     fn observe_breakpoints(
         &self,
-        cx: &mut gpui_kit::Context<keyide_ui::panels::editor::EditorPanel>,
+        cx: &mut gpui_kit::Context<keyide_ui::api::panels::editor::EditorPanel>,
         on_change: fn(
-            &mut keyide_ui::panels::editor::EditorPanel,
-            &mut gpui_kit::Context<keyide_ui::panels::editor::EditorPanel>,
+            &mut keyide_ui::api::panels::editor::EditorPanel,
+            &mut gpui_kit::Context<keyide_ui::api::panels::editor::EditorPanel>,
         ),
     ) {
         if let Some(debug) = crate::workspace_session::debug(cx) {
@@ -173,12 +173,12 @@ impl keyide_ui::panels::editor::EditorPanelHost for RootEditorPanelHost {
         &self,
         cx: &App,
         path: &std::path::Path,
-    ) -> keyide_ui::panels::editor::EditorFileIcon {
+    ) -> keyide_ui::api::panels::editor::EditorFileIcon {
         let color = (path.extension().and_then(|ext| ext.to_str()) == Some("rs")).then(|| {
             keyide_product_idea::tree_panel::art(keyide_product_idea::tree_panel::RUST_FILE_COLOR)
         });
-        keyide_ui::panels::editor::EditorFileIcon {
-            bytes: keyide_ui::design::current_file_icon(cx, path),
+        keyide_ui::api::panels::editor::EditorFileIcon {
+            bytes: keyide_ui::api::design::current_file_icon(cx, path),
             color,
         }
     }
@@ -186,7 +186,7 @@ impl keyide_ui::panels::editor::EditorPanelHost for RootEditorPanelHost {
 
 struct RootEditorHost;
 
-impl keyide_ui::editor::session::EditorHost for RootEditorHost {
+impl keyide_ui::api::editor::session::EditorHost for RootEditorHost {
     fn initial_project(&self, cx: &App) -> Option<Project> {
         crate::workspace_runtime::active_project(cx)
     }
@@ -218,7 +218,7 @@ impl keyide_ui::editor::session::EditorHost for RootEditorHost {
         language_id: Option<&str>,
         service: std::sync::Arc<dyn keyide_platform::language::LanguageService>,
         psi: Option<keyide_platform::language::PsiService>,
-        session: gpui_kit::WeakEntity<keyide_ui::editor::session::EditorSession>,
+        session: gpui_kit::WeakEntity<keyide_ui::api::editor::session::EditorSession>,
         cx: &mut App,
     ) {
         keyide_language_pack_core::providers::install(
@@ -320,7 +320,7 @@ impl StatusBarHost for RootStatusBarHost {
         };
         let runtime = runtime.read(cx);
         let project = runtime.project();
-        let content = keyide_ui::design::current_status_bar_content(cx);
+        let content = keyide_ui::api::design::current_status_bar_content(cx);
         let project_name = Some(project.name().to_string())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| content.default_project_name.to_string());
@@ -587,7 +587,7 @@ impl ActionHost for RootActionHost {
     fn application(&self, cx: &App, window: Option<AnyWindowHandle>) -> Option<Application> {
         Self::runtime(cx, window)
             .map(|runtime| runtime.read(cx).application())
-            .or_else(|| keyide_ui::host::current_application(cx))
+            .or_else(|| keyide_ui::api::host::current_application(cx))
     }
 
     fn project(&self, cx: &App, window: Option<AnyWindowHandle>) -> Option<Project> {
@@ -724,23 +724,23 @@ impl RootFrameHost {
     }
 
     fn reveal(
-        frame: &mut keyide_ui::workbench::ide_frame::Workspace,
-        name: keyide_ui::panels::PanelName,
+        frame: &mut keyide_ui::api::workbench::ide_frame::Workspace,
+        name: keyide_ui::api::panels::PanelName,
         window: &mut Window,
-        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+        cx: &mut gpui_kit::Context<keyide_ui::api::workbench::ide_frame::Workspace>,
     ) {
         frame.dock_area.update(cx, |area, cx| {
-            keyide_ui::tool_windows::dock::locator::reveal(area, name, window, cx)
+            keyide_ui::api::tool_windows::dock::locator::reveal(area, name, window, cx)
         });
         cx.notify();
     }
 
     fn run_build_action(
         &self,
-        frame: &mut keyide_ui::workbench::ide_frame::Workspace,
+        frame: &mut keyide_ui::api::workbench::ide_frame::Workspace,
         action: keyide_platform::external_system::BuildAction,
         window: &mut Window,
-        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+        cx: &mut gpui_kit::Context<keyide_ui::api::workbench::ide_frame::Workspace>,
     ) {
         let Some(runtime) = Self::runtime(cx, frame.host_window_id()) else {
             return;
@@ -760,17 +760,22 @@ impl RootFrameHost {
                 error,
             );
         }
-        Self::reveal(frame, keyide_ui::panels::PanelName("build"), window, cx);
+        Self::reveal(
+            frame,
+            keyide_ui::api::panels::PanelName("build"),
+            window,
+            cx,
+        );
     }
 }
 
-impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
+impl keyide_ui::api::workbench::ide_frame::FrameHost for RootFrameHost {
     fn init_window(
         &self,
         cx: &mut App,
         window: &mut Window,
         _host_window: keyide_platform::ui::host::HostWindowId,
-    ) -> keyide_ui::workbench::ide_frame::FrameWindowInit {
+    ) -> keyide_ui::api::workbench::ide_frame::FrameWindowInit {
         let runtime = crate::workspace_runtime::acquire_runtime_for_window(cx, window);
         let window_handle = window.window_handle();
         crate::workspace_runtime::register_window(cx, window_handle, &runtime);
@@ -783,20 +788,20 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
                 runtime.handle.clone(),
             )
         };
-        let binding = keyide_ui::runtime::window_sessions::attach_window(
+        let binding = keyide_ui::api::runtime::window_sessions::attach_window(
             &application,
             window,
             &handle,
             &project,
             restored,
         );
-        keyide_ui::workbench::ide_frame::FrameWindowInit {
+        keyide_ui::api::workbench::ide_frame::FrameWindowInit {
             window_session_id: binding.as_ref().map(|binding| binding.window_id),
             restored_size: binding
                 .as_ref()
                 .and_then(|binding| binding.restored_geometry.as_ref())
                 .and_then(|geometry| {
-                    keyide_ui::runtime::window_sessions::restored_size(
+                    keyide_ui::api::runtime::window_sessions::restored_size(
                         geometry,
                         crate::app::MIN_WIDTH,
                         crate::app::MIN_HEIGHT,
@@ -807,7 +812,7 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
 
     fn observe_frame(
         &self,
-        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+        cx: &mut gpui_kit::Context<keyide_ui::api::workbench::ide_frame::Workspace>,
         host_window: keyide_platform::ui::host::HostWindowId,
     ) {
         let Some(runtime) = Self::runtime(cx, host_window) else {
@@ -877,9 +882,13 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
         };
         let application = Self::runtime(cx, host_window)
             .map(|runtime| runtime.read(cx).application())
-            .or_else(|| keyide_ui::host::current_application(cx));
+            .or_else(|| keyide_ui::api::host::current_application(cx));
         if let Some(application) = application {
-            keyide_ui::runtime::window_sessions::update_geometry(&application, window_id, window);
+            keyide_ui::api::runtime::window_sessions::update_geometry(
+                &application,
+                window_id,
+                window,
+            );
         }
     }
 
@@ -898,10 +907,10 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
     fn before_quit(&self, cx: &mut App, host_window: keyide_platform::ui::host::HostWindowId) {
         let application = Self::runtime(cx, host_window)
             .map(|runtime| runtime.read(cx).application())
-            .or_else(|| keyide_ui::host::current_application(cx));
+            .or_else(|| keyide_ui::api::host::current_application(cx));
         crate::extension_host_runtime::shutdown_all(cx);
         if let Some(application) = application
-            && let Err(error) = keyide_ui::runtime::window_sessions::try_persist(&application)
+            && let Err(error) = keyide_ui::api::runtime::window_sessions::try_persist(&application)
         {
             keyide_platform::debug_log::error(format!("保存窗口会话失败: {error}"));
         }
@@ -922,16 +931,16 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
 
     fn dialog_runtime(
         &self,
-        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+        cx: &mut gpui_kit::Context<keyide_ui::api::workbench::ide_frame::Workspace>,
         host_window: keyide_platform::ui::host::HostWindowId,
-    ) -> gpui_kit::Entity<keyide_ui::dialogs::DialogRuntime> {
+    ) -> gpui_kit::Entity<keyide_ui::api::dialogs::DialogRuntime> {
         let service = Self::runtime(cx, host_window)
             .map(|runtime| (*runtime.read(cx).application().dialogs()).clone())
             .unwrap_or_default();
         cx.new(|cx| {
-            keyide_ui::dialogs::DialogRuntime::new(
+            keyide_ui::api::dialogs::DialogRuntime::new(
                 service,
-                Some(Rc::new(keyide_ui::dialogs::handle_outcome)),
+                Some(Rc::new(keyide_ui::api::dialogs::handle_outcome)),
                 cx,
             )
         })
@@ -939,10 +948,10 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
 
     fn switch_folder(
         &self,
-        frame: &mut keyide_ui::workbench::ide_frame::Workspace,
+        frame: &mut keyide_ui::api::workbench::ide_frame::Workspace,
         path: &std::path::Path,
         window: &mut Window,
-        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+        cx: &mut gpui_kit::Context<keyide_ui::api::workbench::ide_frame::Workspace>,
     ) {
         let host_window = frame.host_window_id();
         let Some(runtime) = Self::runtime(cx, host_window) else {
@@ -971,7 +980,7 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
         if let Some(old_project) = old_project.as_ref() {
             crate::workspace_runtime::dispose_project_if_unused(cx, old_project, &runtime);
         }
-        keyide_ui::runtime::window_sessions::rebind_project(
+        keyide_ui::api::runtime::window_sessions::rebind_project(
             frame.window_session_id(),
             &application,
             &project,
@@ -986,12 +995,12 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
 
     fn invoke_action(
         &self,
-        frame: &mut keyide_ui::workbench::ide_frame::Workspace,
-        action: keyide_ui::workbench::ide_frame::FrameAction,
+        frame: &mut keyide_ui::api::workbench::ide_frame::Workspace,
+        action: keyide_ui::api::workbench::ide_frame::FrameAction,
         window: &mut Window,
-        cx: &mut gpui_kit::Context<keyide_ui::workbench::ide_frame::Workspace>,
+        cx: &mut gpui_kit::Context<keyide_ui::api::workbench::ide_frame::Workspace>,
     ) {
-        use keyide_ui::workbench::ide_frame::FrameAction;
+        use keyide_ui::api::workbench::ide_frame::FrameAction;
         let host_window = frame.host_window_id();
         let runtime = Self::runtime(cx, host_window);
         let session = runtime
@@ -1095,7 +1104,7 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
                         error,
                     );
                 }
-                Self::reveal(frame, keyide_ui::panels::PanelName("run"), window, cx);
+                Self::reveal(frame, keyide_ui::api::panels::PanelName("run"), window, cx);
             }
             FrameAction::StopRun => {
                 if let Some(session) = session {
@@ -1117,7 +1126,7 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
                         error,
                     );
                 }
-                Self::reveal(frame, keyide_ui::panels::PanelName("run"), window, cx);
+                Self::reveal(frame, keyide_ui::api::panels::PanelName("run"), window, cx);
             }
             FrameAction::Build => self.run_build_action(
                 frame,
@@ -1158,7 +1167,12 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
                         error,
                     );
                 }
-                Self::reveal(frame, keyide_ui::panels::PanelName("debug"), window, cx);
+                Self::reveal(
+                    frame,
+                    keyide_ui::api::panels::PanelName("debug"),
+                    window,
+                    cx,
+                );
             }
             FrameAction::ShowSettings => {
                 crate::settings::open(window, cx);
@@ -1172,7 +1186,12 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
                             .update(cx, |debug, cx| debug.toggle_breakpoint(&path, line, cx));
                     }
                 }
-                Self::reveal(frame, keyide_ui::panels::PanelName("debug"), window, cx);
+                Self::reveal(
+                    frame,
+                    keyide_ui::api::panels::PanelName("debug"),
+                    window,
+                    cx,
+                );
             }
             FrameAction::DebugContinue => {
                 if let Some(session) = session {
@@ -1195,7 +1214,7 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
                 }
             }
             FrameAction::ShowDiff => {
-                Self::reveal(frame, keyide_ui::panels::PanelName("diff"), window, cx);
+                Self::reveal(frame, keyide_ui::api::panels::PanelName("diff"), window, cx);
             }
             FrameAction::ShowLocalHistory => {
                 let scope = session
@@ -1218,7 +1237,9 @@ impl keyide_ui::workbench::ide_frame::FrameHost for RootFrameHost {
 mod tests {
     use super::*;
     use gpui_kit::{TestAppContext, px, size};
-    use keyide_ui::host::{current_product_brand, host_application, host_project, host_window};
+    use keyide_ui::api::host::{
+        current_product_brand, host_application, host_project, host_window,
+    };
 
     #[gpui_kit::test]
     fn root_host_services_resolve_application_project_window_and_brand(cx: &mut TestAppContext) {

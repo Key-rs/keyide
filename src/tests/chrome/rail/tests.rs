@@ -39,7 +39,7 @@ struct RailHarness {
 impl Render for RailHarness {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::InteractiveElement as _;
-        use keyide_ui::actions::builtin::FocusToolWindow;
+        use keyide_ui::api::actions::builtin::FocusToolWindow;
         div()
             .size_full()
             .flex()
@@ -525,7 +525,7 @@ fn disabled_rail_panel_is_inert_and_exposed_as_disabled(cx: &mut TestAppContext)
 fn a_runtime_plugin_panel_can_be_revealed(cx: &mut TestAppContext) {
     let (handle, area, _) = open_rails_with_area(cx);
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx)
+        let application = keyide_ui::api::host::current_application(cx)
             .expect("内核已装配")
             .clone();
         let contribution = fake_descriptor();

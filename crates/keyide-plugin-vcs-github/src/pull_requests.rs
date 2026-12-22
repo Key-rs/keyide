@@ -1,13 +1,13 @@
 //! 拉取请求占位面板（UIF-7 阶段 3m）：占位 UI 归属 `vcs-github` 插件 crate。
 
-use keyide_ui::design::current_ide_theme;
-use keyide_ui::kit::component::dock::{BasePanel, Panel, PanelEvent};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::current_ide_theme;
+use keyide_ui::api::kit::component::dock::{BasePanel, Panel, PanelEvent};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
-use keyide_ui::panels::{PanelFacts, is_panel_visible};
+use keyide_ui::api::panels::{PanelFacts, is_panel_visible};
 
 pub struct PullRequestsPanel {
     facts: PanelFacts,

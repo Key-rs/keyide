@@ -1,6 +1,6 @@
-//! 每窗口独立工作区运行时组合根（F-8.2 起核心实现位于 `keyide_ui::runtime::workspace`）。
+//! 每窗口独立工作区运行时组合根（F-8.2 起核心实现位于 `keyide_ui::api::runtime::workspace`）。
 //!
-//! 窗口句柄与显式注册表在 `keyide_ui::runtime::window`；本模块只注入产品语言包/调试默认
+//! 窗口句柄与显式注册表在 `keyide_ui::api::runtime::window`；本模块只注入产品语言包/调试默认
 //! 适配器选项、装配根包面板数据服务并提供窗口查询薄封装。
 
 use std::path::PathBuf;
@@ -9,13 +9,13 @@ use gpui_kit::{AnyWindowHandle, App, Entity};
 use keyide_platform::application::{Application, Project};
 use keyide_platform::ui::host::HostWindowId;
 use keyide_platform::window_sessions::WindowSession;
-use keyide_ui::runtime::window as registry;
+use keyide_ui::api::runtime::window as registry;
 
 #[allow(unused_imports)]
-pub use keyide_ui::runtime::workspace::{WorkspaceHandle, WorkspaceRuntime, WorkspaceSession};
+pub use keyide_ui::api::runtime::workspace::{WorkspaceHandle, WorkspaceRuntime, WorkspaceSession};
 
-fn runtime_options() -> keyide_ui::runtime::workspace::WorkspaceRuntimeOptions {
-    keyide_ui::runtime::workspace::WorkspaceRuntimeOptions {
+fn runtime_options() -> keyide_ui::api::runtime::workspace::WorkspaceRuntimeOptions {
+    keyide_ui::api::runtime::workspace::WorkspaceRuntimeOptions {
         language: crate::language::runtime::product_options(),
         debug_default_adapter: crate::debug::default_debug_adapter_config(),
         debug_adapter_command_env: Some("KEYIDE_DAP_SERVER"),
@@ -31,7 +31,7 @@ pub fn create_runtime(
     lsp_enabled: bool,
     restored_session: Option<WindowSession>,
 ) -> Entity<WorkspaceRuntime> {
-    let runtime = keyide_ui::runtime::workspace::create_runtime(
+    let runtime = keyide_ui::api::runtime::workspace::create_runtime(
         cx,
         application,
         project,
@@ -165,7 +165,7 @@ fn acquire_runtime_inner(cx: &mut App) -> Entity<WorkspaceRuntime> {
         };
         return create_runtime(cx, application, project, root, lsp_enabled, None);
     }
-    let application = keyide_ui::host::current_application(cx)
+    let application = keyide_ui::api::host::current_application(cx)
         .unwrap_or_else(|| Application::new(std::env::temp_dir().join("keyide-window-runtime")));
     let project = active_project(cx).unwrap_or_else(|| application.open_project("keyide"));
     let root = project.root().map(std::path::Path::to_path_buf);
@@ -177,7 +177,7 @@ fn mark_active(cx: &App, runtime: &Entity<WorkspaceRuntime>) {
         let runtime = runtime.read(cx);
         (runtime.application(), runtime.handle.window_id())
     };
-    keyide_ui::runtime::window_sessions::mark_active(&application, window_id);
+    keyide_ui::api::runtime::window_sessions::mark_active(&application, window_id);
 }
 
 /// 登记窗口 -> 运行时映射并设为当前活动运行时。

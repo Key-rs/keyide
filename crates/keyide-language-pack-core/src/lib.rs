@@ -68,30 +68,30 @@ pub fn install_registries(
 }
 
 fn install_language_providers_hook(
-    editor: &keyide_ui::kit::Entity<keyide_ui::kit::component::input::EditorState>,
+    editor: &keyide_ui::api::kit::Entity<keyide_ui::api::kit::component::input::EditorState>,
     path: &std::path::Path,
     language_id: Option<&str>,
     service: std::sync::Arc<dyn keyide_platform::language::LanguageService>,
     psi: Option<keyide_platform::language::PsiService>,
-    session: keyide_ui::kit::WeakEntity<keyide_ui::editor::session::EditorSession>,
-    cx: &mut keyide_ui::kit::App,
+    session: keyide_ui::api::kit::WeakEntity<keyide_ui::api::editor::session::EditorSession>,
+    cx: &mut keyide_ui::api::kit::App,
 ) {
     providers::install(editor, path, language_id, service, psi, session, cx);
 }
 
 fn install_psi_definition_hook(
-    editor: &keyide_ui::kit::Entity<keyide_ui::kit::component::input::EditorState>,
+    editor: &keyide_ui::api::kit::Entity<keyide_ui::api::kit::component::input::EditorState>,
     path: &std::path::Path,
     language_id: &str,
     psi: keyide_platform::language::PsiService,
-    cx: &mut keyide_ui::kit::App,
+    cx: &mut keyide_ui::api::kit::App,
 ) {
     providers::install_psi_definition(editor, path, language_id, psi, cx);
 }
 
 /// 把核心语言包的 LSP/PSI 编辑器 provider 安装钩子注入通用编辑器宿主。
-pub fn install_ui_provider_hooks(cx: &mut keyide_ui::kit::App) {
-    keyide_ui::editor::session::install_language_provider_hooks(
+pub fn install_ui_provider_hooks(cx: &mut keyide_ui::api::kit::App) {
+    keyide_ui::api::editor::session::install_language_provider_hooks(
         cx,
         install_language_providers_hook,
         install_psi_definition_hook,

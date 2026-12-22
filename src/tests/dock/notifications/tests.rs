@@ -8,7 +8,7 @@ use keyide_platform::notifications::{
 fn panel_renders_groups_actions_mute_and_clear(cx: &mut TestAppContext) {
     cx.update(crate::app::init);
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });

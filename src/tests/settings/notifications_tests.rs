@@ -8,7 +8,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::json;
 use keyide_platform::ui::notifications::NotificationDisplayType;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -261,7 +261,7 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
     cx.read(|cx| {
         assert!(!pages_entity.read(cx).notifications_is_dirty());
     });
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     assert_eq!(
         settings
@@ -362,7 +362,7 @@ fn notifications_page_do_not_ask_list_removal_apply_persist_and_reset(cx: &mut T
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配");
     });
     cx.run_until_parked();
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     settings
         .register_raw(

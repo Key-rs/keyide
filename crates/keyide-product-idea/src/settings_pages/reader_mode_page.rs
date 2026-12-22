@@ -191,8 +191,8 @@ pub(super) fn build_spec() -> FormPageSpec {
 }
 
 pub(super) fn init_page(
-    window: &mut keyide_ui::kit::Window,
-    cx: &mut keyide_ui::kit::Context<IdeaSettingsPages>,
+    window: &mut keyide_ui::api::kit::Window,
+    cx: &mut keyide_ui::api::kit::Context<IdeaSettingsPages>,
     init: PageInitContext,
 ) -> FormPageModule {
     FormPageModule::new(window, cx, init, build_spec())

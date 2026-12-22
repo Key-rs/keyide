@@ -25,7 +25,7 @@ use keyide_platform::language::LanguageRegistry;
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 const PAGE_ID: &str = "editor.general.sticky-lines";
 
@@ -115,7 +115,7 @@ fn storage_key(field: &str) -> String {
 }
 
 fn persisted(cx: &mut gpui_kit::App, field: &str) -> Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw(&storage_key(field))
@@ -123,7 +123,7 @@ fn persisted(cx: &mut gpui_kit::App, field: &str) -> Value {
 }
 
 fn persisted_explicit(cx: &mut gpui_kit::App, field: &str) -> Option<Value> {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw_in(&storage_key(field), SettingScope::Application)
@@ -131,7 +131,7 @@ fn persisted_explicit(cx: &mut gpui_kit::App, field: &str) -> Option<Value> {
 }
 
 fn write_raw_setting(cx: &mut gpui_kit::App, field: &str, value: Value) {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     let path = application
         .config_dir()
         .join("settings")
@@ -197,7 +197,7 @@ fn sticky_lines_page_controls_linkage_languages_and_manage_colors(cx: &mut TestA
 
     // 真实 LanguageRegistry：默认产品 8 项语言，页面只展示带语法能力（syntax_language）的 4 项。
     let (registry_names, registry_total) = {
-        let application = cx.update(|cx| keyide_ui::host::host_application(cx).expect("应用"));
+        let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).expect("应用"));
         let registry = application
             .services()
             .get::<LanguageRegistry>()
@@ -590,7 +590,7 @@ fn sticky_lines_validation_apply_persist_discard_reopen_and_schema(cx: &mut Test
         assert_eq!(max_input_value(&pages2, cx), "7");
 
         // schema 严格校验类型/范围；非法写入被拒绝且不改已有值。
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         for value in [json!(1), json!("true"), json!(null), json!([])] {
             assert!(

@@ -7,13 +7,13 @@ use keyide_platform::application::Application;
 use keyide_platform::ui::settings::{
     SettingsOptionControl, SettingsOptionDescriptor, SettingsOptionValue,
 };
-use keyide_ui::settings::ui::factory::{
+use keyide_ui::api::settings::ui::factory::{
     GROUP_OVERVIEW_FACTORY_KEY, PageFactoryContext, PageFactoryMode, SCHEMA_FORM_FACTORY_KEY,
     SettingsPageFactory, clear_settings_page_factories, install_settings_page_factory,
     page_factory_mode,
 };
-use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
-use keyide_ui::settings::ui::{SettingsCatalogProvider, install_settings_catalog_provider};
+use keyide_ui::api::settings::ui::tree::{NodeKind, TreeNode};
+use keyide_ui::api::settings::ui::{SettingsCatalogProvider, install_settings_catalog_provider};
 use std::rc::Rc;
 
 struct StaticCatalogProvider(Vec<TreeNode>);
@@ -31,7 +31,7 @@ impl SettingsPageFactory for ProbeFactory {
         &self,
         _context: &PageFactoryContext,
         node: &TreeNode,
-        _style: &keyide_ui::design::Settings,
+        _style: &keyide_ui::api::design::Settings,
         _window: &mut gpui_kit::Window,
         _cx: &mut gpui_kit::App,
     ) -> Option<gpui_kit::AnyElement> {
@@ -78,7 +78,7 @@ fn page_factory_mode_and_registry_classify_builtins_and_custom_keys() {
         page_factory_mode(&custom),
         PageFactoryMode::Custom("custom.page".to_string())
     );
-    let mut registry = keyide_ui::settings::ui::factory::SettingsPageFactoryRegistry::new();
+    let mut registry = keyide_ui::api::settings::ui::factory::SettingsPageFactoryRegistry::new();
     assert!(
         registry
             .register("custom.page", Rc::new(ProbeFactory("first")))

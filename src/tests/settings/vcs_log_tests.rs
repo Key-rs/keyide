@@ -323,7 +323,7 @@ fn vcs_log_page_apply_persist_schema_reset_and_reopen(cx: &mut TestAppContext) {
 
     // schema 直接写入：非法拒绝、合法接受；随后恢复页面持久状态。
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         let invalid: Vec<(&str, SettingScope, Value)> = vec![
             (

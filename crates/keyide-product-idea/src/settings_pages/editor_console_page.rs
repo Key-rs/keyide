@@ -49,16 +49,16 @@ use std::rc::Rc;
 
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
     Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -372,8 +372,8 @@ pub(super) struct EditorConsoleUiState {
     baseline_negative_patterns: Vec<String>,
     selected_positive: Option<usize>,
     selected_negative: Option<usize>,
-    positive_scroll: keyide_ui::kit::ScrollHandle,
-    negative_scroll: keyide_ui::kit::ScrollHandle,
+    positive_scroll: keyide_ui::api::kit::ScrollHandle,
+    negative_scroll: keyide_ui::api::kit::ScrollHandle,
     dialog: Option<FoldDialogState>,
     encoding_open: bool,
 }
@@ -431,8 +431,8 @@ impl EditorConsoleUiState {
             baseline_negative_patterns,
             selected_positive: None,
             selected_negative: None,
-            positive_scroll: keyide_ui::kit::ScrollHandle::new(),
-            negative_scroll: keyide_ui::kit::ScrollHandle::new(),
+            positive_scroll: keyide_ui::api::kit::ScrollHandle::new(),
+            negative_scroll: keyide_ui::api::kit::ScrollHandle::new(),
             dialog: None,
             encoding_open: false,
         }
@@ -1089,7 +1089,7 @@ impl IdeaSettingsPages {
             .top(px(29.))
             .w(px(66.))
             .h(px(28.))
-            .child(keyide_ui::kit::Styled::h(history_input, px(28.)));
+            .child(keyide_ui::api::kit::Styled::h(history_input, px(28.)));
 
         // ---------- 行 3：覆盖控制台循环缓冲区大小 ----------
         let override_label = format!("{TEXT_OVERRIDE_PREFIX}({LEGACY_CYCLE_BUFFER_KB} KB)");
@@ -1135,7 +1135,7 @@ impl IdeaSettingsPages {
                     .text_color(s.text)
                     .text_size(px(13.))
                     .rounded(px(4.));
-                wrapper.child(keyide_ui::kit::Styled::h(input, px(28.)))
+                wrapper.child(keyide_ui::api::kit::Styled::h(input, px(28.)))
             } else {
                 // 禁用态按实测 `#33353B` 边框/`#4C4F56` 文字绘制，不走 Input 默认透明度。
                 wrapper.child(
@@ -1260,7 +1260,7 @@ impl IdeaSettingsPages {
                 )
                 .child(
                     div().pr(px(9.)).flex_none().child(
-                        keyide_ui::kit::component::Icon::default()
+                        keyide_ui::api::kit::component::Icon::default()
                             .data(CHEVRON_DOWN_SVG)
                             .size(px(8.))
                             .text_color(hsla(COMBO_ARROW)),
@@ -1492,7 +1492,7 @@ impl IdeaSettingsPages {
                         .test_support()
                         .w_full()
                         .h(px(28.))
-                        .child(keyide_ui::kit::Styled::h(input_element, px(28.))),
+                        .child(keyide_ui::api::kit::Styled::h(input_element, px(28.))),
                 );
             if let Some(error) = error {
                 panel = panel.child(
@@ -1802,8 +1802,8 @@ fn editor_console_fold_panel(
                     .child(rows),
             )
             .child(
-                keyide_ui::kit::component::scroll::Scrollbar::vertical(scroll)
-                    .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
+                keyide_ui::api::kit::component::scroll::Scrollbar::vertical(scroll)
+                    .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
                     .styles(|styles| {
                         styles
                             .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))

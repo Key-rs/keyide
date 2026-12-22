@@ -9,7 +9,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::json;
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -91,7 +91,7 @@ fn view_message(window: &gpui_kit::Window) -> Option<String> {
 }
 
 fn persisted_user_macros(cx: &mut gpui_kit::App) -> keyide_platform::serde_json::Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw("idea.settings.path-variables.user_macros")
@@ -99,7 +99,7 @@ fn persisted_user_macros(cx: &mut gpui_kit::App) -> keyide_platform::serde_json:
 }
 
 fn persisted_ignored(cx: &mut gpui_kit::App) -> keyide_platform::serde_json::Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw("idea.settings.path-variables.ignored_variables")
@@ -641,7 +641,7 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
 
         // 非法层级/类型被 schema 拒绝；合法预置值在重载后按名称排序并展示系统分隔符。
         {
-            let application = keyide_ui::host::host_application(cx).expect("应用");
+            let application = keyide_ui::api::host::host_application(cx).expect("应用");
             let service = application.settings_service();
             assert!(
                 service

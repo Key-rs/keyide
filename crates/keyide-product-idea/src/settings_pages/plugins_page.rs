@@ -5,16 +5,16 @@ use std::collections::BTreeSet;
 
 use keyide_platform::application::Application;
 use keyide_platform::extension_host::{HostStatus, RuntimePluginDescriptor};
-use keyide_ui::kit::{
+use keyide_ui::api::kit::{
     AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, div, px, relative,
 };
 
 use super::IdeaSettingsPages;
-use keyide_ui::design::Settings;
-use keyide_ui::settings::ui::forms::{group_card, paragraph};
-use keyide_ui::settings::ui::tree::TreeNode;
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::settings::ui::forms::{group_card, paragraph};
+use keyide_ui::api::settings::ui::tree::TreeNode;
 
 impl IdeaSettingsPages {
     pub(super) fn plugins_page(
@@ -26,7 +26,7 @@ impl IdeaSettingsPages {
         let Some(application) = self
             .application
             .clone()
-            .or_else(|| keyide_ui::host::host_application(cx))
+            .or_else(|| keyide_ui::api::host::host_application(cx))
         else {
             return div()
                 .flex()
@@ -134,7 +134,7 @@ fn plugin_card(
     disabled_by_user: &BTreeSet<String>,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
-    let Some(s) = keyide_ui::design::current_settings(cx) else {
+    let Some(s) = keyide_ui::api::design::current_settings(cx) else {
         return div().into_any_element();
     };
     let service = application.extension_hosts();
@@ -149,7 +149,7 @@ fn plugin_card(
     } else {
         status_label(status.as_ref())
     };
-    let managed = keyide_ui::host::settings_host(cx)
+    let managed = keyide_ui::api::host::settings_host(cx)
         .is_some_and(|host| host.plugin_is_managed(cx, &descriptor.id));
     let plugin_id = descriptor.id.clone();
 
@@ -285,7 +285,7 @@ fn plugin_card(
             {
                 let plugin_id = plugin_id.clone();
                 move |cx| {
-                    if let Some(host) = keyide_ui::host::settings_host(cx) {
+                    if let Some(host) = keyide_ui::api::host::settings_host(cx) {
                         host.set_plugin_enabled(cx, &plugin_id, user_disabled);
                     }
                 }
@@ -307,7 +307,7 @@ fn plugin_card(
             {
                 let plugin_id = plugin_id.clone();
                 move |cx| {
-                    if let Some(host) = keyide_ui::host::settings_host(cx) {
+                    if let Some(host) = keyide_ui::api::host::settings_host(cx) {
                         host.restart_plugin_host(cx, &plugin_id);
                     }
                 }
@@ -322,7 +322,7 @@ fn plugin_card(
                 {
                     let plugin_id = plugin_id.clone();
                     move |cx| {
-                        if let Some(host) = keyide_ui::host::settings_host(cx) {
+                        if let Some(host) = keyide_ui::api::host::settings_host(cx) {
                             host.stop_plugin_host(cx, &plugin_id);
                         }
                     }
@@ -390,7 +390,7 @@ fn host_button(
     s: &Settings,
     id: SharedString,
     text: &'static str,
-    action: impl Fn(&mut keyide_ui::kit::App) + 'static,
+    action: impl Fn(&mut keyide_ui::api::kit::App) + 'static,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     div()

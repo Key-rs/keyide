@@ -9,7 +9,7 @@ use gpui_kit::{App, Entity, TestAppContext, Window};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPages;
-use keyide_ui::settings::ui::SettingsPagesController as _;
+use keyide_ui::api::settings::ui::SettingsPagesController as _;
 
 const PAGE_ID: &str = "vcs.issue-navigation";
 const PREFIX: &str = "idea.settings.vcs.issue-navigation";
@@ -288,7 +288,7 @@ fn vcs_issue_navigation_page_add_edit_remove_apply_persist_and_schema(cx: &mut T
         );
 
         // schema 校验：非法类型拒绝写入。
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for bad in [
             json!("not-array"),

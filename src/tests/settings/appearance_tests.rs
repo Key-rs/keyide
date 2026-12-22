@@ -9,7 +9,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
-use keyide_ui::design::appearance::{
+use keyide_ui::api::design::appearance::{
     available_icon_themes, available_themes, current_language, set_language, set_theme,
 };
 
@@ -150,7 +150,7 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
         assert_eq!(cx.theme().mode, ThemeMode::Light);
         assert_eq!(crate::theme::theme(cx).name, "IDEA Islands Light");
         assert_eq!(
-            keyide_ui::design::appearance::active_icon_theme(cx),
+            keyide_ui::api::design::appearance::active_icon_theme(cx),
             "light"
         );
     });
@@ -235,7 +235,7 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
             Some("/tmp/background.png")
         );
     });
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     assert_eq!(
         settings
@@ -275,13 +275,16 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
 
     // 图标主题 / 界面语言（既有外观运行时能力，直接 API 切换并校验持久化）。
     cx.update(|cx| {
-        keyide_ui::design::appearance::set_icon_theme(&application, Some("dark"), cx).unwrap();
+        keyide_ui::api::design::appearance::set_icon_theme(&application, Some("dark"), cx).unwrap();
     });
     cx.read(|cx| {
-        assert_eq!(keyide_ui::design::appearance::active_icon_theme(cx), "dark");
+        assert_eq!(
+            keyide_ui::api::design::appearance::active_icon_theme(cx),
+            "dark"
+        );
     });
     cx.update(|cx| {
-        keyide_ui::design::appearance::set_icon_theme(&application, None, cx).unwrap();
+        keyide_ui::api::design::appearance::set_icon_theme(&application, None, cx).unwrap();
         set_language(&application, Some("en-US"), cx).unwrap();
     });
     assert_eq!(current_language(&application), "en-US");
@@ -296,7 +299,7 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
     cx.update(|cx| {
         set_theme(&application, "IDEA Islands Dark", cx).unwrap();
         set_language(&application, None, cx).unwrap();
-        keyide_ui::design::appearance::set_syntax_theme(&application, None, cx).unwrap();
+        keyide_ui::api::design::appearance::set_syntax_theme(&application, None, cx).unwrap();
     });
     cx.read(|cx| {
         assert_eq!(cx.theme().mode, ThemeMode::Dark);

@@ -8,7 +8,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::json;
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -92,7 +92,7 @@ fn view_message(window: &gpui_kit::Window) -> Option<String> {
 }
 
 fn required_plugins_persisted(cx: &mut gpui_kit::App) -> keyide_platform::serde_json::Value {
-    let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+    let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
     project
         .settings_service()
         .get_raw_in(
@@ -441,7 +441,7 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
 
         // schema 校验：非法层级/类型被拒绝。
         {
-            let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+            let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
             let service = project.settings_service();
             assert!(
                 service

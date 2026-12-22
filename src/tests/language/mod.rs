@@ -1,4 +1,4 @@
-//! 产品语言适配薄出口（F-9 起通用查询在 `keyide_ui::language`；语法包/PSI/LSP provider
+//! 产品语言适配薄出口（F-9 起通用查询在 `keyide_ui::api::language`；语法包/PSI/LSP provider
 //! seam 在独立 `keyide-language-pack-core` crate；本文件只保留产品 LSP 身份与集成测试）。
 
 pub mod highlighter;
@@ -10,7 +10,7 @@ pub use keyide_platform::language::LanguageDescriptor;
 #[allow(unused_imports)]
 pub use keyide_platform::language::edits::apply_text_edits;
 #[allow(unused_imports)]
-pub use keyide_ui::language::{
+pub use keyide_ui::api::language::{
     MAX_SYNTAX_FILE_BYTES, MAX_SYNTAX_LINE_BYTES, byte_offset_to_line_column, descriptor_for_path,
     file_types, initial_snapshot, line_column_to_byte_offset, line_column_to_char_column, registry,
     syntax_within_budget, within_syntax_budget,
@@ -124,7 +124,7 @@ mod tests {
                 cpp.server.as_ref().map(|server| server.command.as_str()),
                 Some("clangd")
             );
-            let application = keyide_ui::host::current_application(cx)
+            let application = keyide_ui::api::host::current_application(cx)
                 .expect("应用")
                 .clone();
             assert!(
@@ -182,7 +182,7 @@ mod tests {
             Some("zig")
         );
         let languages = cx.update(|cx| {
-            keyide_ui::host::current_application(cx)
+            keyide_ui::api::host::current_application(cx)
                 .expect("应用")
                 .services()
                 .get::<LanguageRegistry>()

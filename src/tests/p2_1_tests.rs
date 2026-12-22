@@ -37,7 +37,7 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
     cx.run_until_parked();
 
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -114,7 +114,7 @@ fn window_session_restores_project_geometry_and_layout_after_restart(cx: &mut Te
     cx.run_until_parked();
 
     let restored_application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });

@@ -16,16 +16,16 @@ use keyide_platform::language::{
     SemanticTokensLegend, TextRange,
 };
 use keyide_platform::tasks::CancelToken;
-use keyide_ui::kit::component::highlighter::Diagnostic as EditorDiagnostic;
-use keyide_ui::kit::component::input::{
+use keyide_ui::api::kit::component::highlighter::Diagnostic as EditorDiagnostic;
+use keyide_ui::api::kit::component::input::{
     CodeActionProvider, CompletionProvider, DefinitionProvider,
     DocumentRangeSemanticTokensProvider, EditorState, HoverProvider, InlayHintProvider, Rope,
 };
-use keyide_ui::kit::{App, AppContext, Entity, Task, WeakEntity, Window};
+use keyide_ui::api::kit::{App, AppContext, Entity, Task, WeakEntity, Window};
 use lsp_types as lsp;
 
 use keyide_platform::language::router::{LanguageFeatureRouter, RoutedLocation};
-use keyide_ui::editor::session::EditorSession;
+use keyide_ui::api::editor::session::EditorSession;
 
 fn neutral_position(rope: &Rope, offset: usize) -> LineColumn {
     keyide_platform::language::byte_offset_to_line_column(&rope.to_string(), offset)
@@ -221,7 +221,7 @@ pub(crate) struct LspCodeActionProvider {
 }
 
 impl CodeActionProvider for LspCodeActionProvider {
-    fn id(&self) -> keyide_ui::kit::SharedString {
+    fn id(&self) -> keyide_ui::api::kit::SharedString {
         "keyide.lsp.code_action".into()
     }
 
@@ -535,7 +535,7 @@ fn handle_show_document(
         session.jump_to_location(&path, range, &vfs, window, cx)
     });
     if let Ok(Err(error)) = result {
-        keyide_ui::notifications::warning(
+        keyide_ui::api::notifications::warning(
             window,
             cx,
             keyide_platform::notifications::LANGUAGE_GROUP,
@@ -549,7 +549,7 @@ fn handle_show_document(
 /// 把平台诊断快照转成 gpui-kit `DiagnosticSet` 能接收的条目（委托通用编辑器层）。
 #[allow(dead_code)]
 pub fn editor_diagnostics(text: &str, diagnostics: &[PlatformDiagnostic]) -> Vec<EditorDiagnostic> {
-    keyide_ui::editor::highlighter::editor_diagnostics(text, diagnostics)
+    keyide_ui::api::editor::highlighter::editor_diagnostics(text, diagnostics)
 }
 
 /// 把一个编辑器接上 LSP 的补全/hover/定义 provider 与跨文件 `showDocument` 跳转。
@@ -684,10 +684,10 @@ mod tests {
 
     #[gpui_kit::test]
     fn install_wires_code_actions_inlay_hints_and_semantic_tokens(
-        cx: &mut keyide_ui::kit::TestAppContext,
+        cx: &mut keyide_ui::api::kit::TestAppContext,
     ) {
         use keyide_platform::language::{LanguageCapabilities, SemanticTokensLegend};
-        use keyide_ui::kit::{
+        use keyide_ui::api::kit::{
             AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, Render, Window, div,
             px, size,
         };
@@ -849,10 +849,10 @@ mod tests {
 
     #[gpui_kit::test]
     fn completion_provider_prefetches_resolve_documentation_for_items_with_data(
-        cx: &mut keyide_ui::kit::TestAppContext,
+        cx: &mut keyide_ui::api::kit::TestAppContext,
     ) {
         use keyide_platform::language::{LanguageCapabilities, LanguageFuture};
-        use keyide_ui::kit::{
+        use keyide_ui::api::kit::{
             AnyWindowHandle, AppContext as _, Context, IntoElement, Render, Window, div, px, size,
         };
         use std::sync::Mutex;
@@ -1010,13 +1010,13 @@ mod tests {
 
     #[gpui_kit::test]
     fn definition_falls_back_to_psi_when_lsp_fails_or_returns_empty(
-        cx: &mut keyide_ui::kit::TestAppContext,
+        cx: &mut keyide_ui::api::kit::TestAppContext,
     ) {
         use keyide_platform::Application;
         use keyide_platform::language::{
             LanguageCapabilities, LanguageError, LanguageFuture, Location,
         };
-        use keyide_ui::kit::{
+        use keyide_ui::api::kit::{
             AnyWindowHandle, AppContext as _, Context, IntoElement, Render, Window, div, px, size,
         };
         use std::sync::Mutex;
@@ -1111,17 +1111,17 @@ mod tests {
         let lsp_target = root.join("lsp_target.rs");
         let lsp_target_uri = keyide_platform::language::path_to_file_uri(&lsp_target).unwrap();
 
-        let run_provider = |provider: &dyn DefinitionProvider,
-                            cx: &mut keyide_ui::kit::TestAppContext| {
-            let task = cx
-                .update_window(window, |_, window, cx| {
-                    provider.definitions(&rope, helper_offset, window, cx)
-                })
-                .expect("窗口更新");
-            cx.foreground_executor()
-                .block_test(task)
-                .expect("定义请求完成")
-        };
+        let run_provider =
+            |provider: &dyn DefinitionProvider, cx: &mut keyide_ui::api::kit::TestAppContext| {
+                let task = cx
+                    .update_window(window, |_, window, cx| {
+                        provider.definitions(&rope, helper_offset, window, cx)
+                    })
+                    .expect("窗口更新");
+                cx.foreground_executor()
+                    .block_test(task)
+                    .expect("定义请求完成")
+            };
 
         let provider_for = |service: Arc<dyn LanguageService>, fallback: Option<PsiService>| {
             RoutedDefinitionProvider {

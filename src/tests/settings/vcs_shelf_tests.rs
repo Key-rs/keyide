@@ -91,7 +91,7 @@ fn vcs_shelf_page_controls_apply_persist_and_reset(cx: &mut TestAppContext) {
 
     // schema：bool 与路径类型校验。
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for (field, value) in [
             ("remove_files_from_shelf", json!("true")),

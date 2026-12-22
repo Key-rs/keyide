@@ -24,15 +24,15 @@ use std::collections::BTreeSet;
 
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -157,7 +157,7 @@ pub(super) struct TrustedLocationsUiState {
     baseline_explicit_paths: Vec<String>,
     selected: Option<usize>,
     dialog: Option<AddLocationDialogState>,
-    list_scroll: keyide_ui::kit::ScrollHandle,
+    list_scroll: keyide_ui::api::kit::ScrollHandle,
 }
 
 impl TrustedLocationsUiState {
@@ -177,7 +177,7 @@ impl TrustedLocationsUiState {
             baseline_explicit_paths: explicit_paths,
             selected: None,
             dialog: None,
-            list_scroll: keyide_ui::kit::ScrollHandle::new(),
+            list_scroll: keyide_ui::api::kit::ScrollHandle::new(),
         }
     }
 
@@ -507,7 +507,7 @@ impl IdeaSettingsPages {
             .items_center()
             .justify_center()
             .child(
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(svg)
                     .size(px(16.))
                     .text_color(color),
@@ -721,8 +721,8 @@ impl IdeaSettingsPages {
                         .child(rows),
                 )
                 .child(
-                    keyide_ui::kit::component::scroll::Scrollbar::vertical(&state.list_scroll)
-                        .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
+                    keyide_ui::api::kit::component::scroll::Scrollbar::vertical(&state.list_scroll)
+                        .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
                         .styles(|styles| {
                             styles
                                 .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
@@ -814,7 +814,7 @@ impl IdeaSettingsPages {
                         .test_support()
                         .w_full()
                         .h(px(28.))
-                        .child(keyide_ui::kit::Styled::h(path_input, px(28.))),
+                        .child(keyide_ui::api::kit::Styled::h(path_input, px(28.))),
                 )
                 .child(div().flex_1())
                 .child(

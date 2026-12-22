@@ -23,7 +23,7 @@ fn product_catalog_dtos_are_registered_and_presented_through_action_manager(
 ) {
     cx.update(crate::app::init);
     cx.read(|cx| {
-        let application = keyide_ui::host::current_application(cx).expect("application");
+        let application = keyide_ui::api::host::current_application(cx).expect("application");
         let action_entries = application
             .extensions()
             .items(&keyide_platform::ui::action::ACTION_EP);

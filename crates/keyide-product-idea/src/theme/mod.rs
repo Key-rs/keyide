@@ -12,9 +12,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use keyide_platform::Application;
-use keyide_ui::kit::component::ActiveTheme as _;
-use keyide_ui::kit::component::highlighter::ThemeStyle;
-use keyide_ui::kit::{App, Global, Hsla, Pixels, Rgba, px};
+use keyide_ui::api::kit::component::ActiveTheme as _;
+use keyide_ui::api::kit::component::highlighter::ThemeStyle;
+use keyide_ui::api::kit::{App, Global, Hsla, Pixels, Rgba, px};
 
 pub use resolve::{
     Chrome, DragPreview, Editor, Header, IdeTheme, Insets, Settings, Stripe, Syntax, TitleBar,
@@ -113,10 +113,10 @@ fn install_internal(
     let failures = current.failures.clone();
     let active = current.active.clone();
     cx.set_global(current);
-    keyide_ui::design::install_current_ide_theme(cx, active);
-    keyide_ui::design::install_current_fonts(
+    keyide_ui::api::design::install_current_ide_theme(cx, active);
+    keyide_ui::api::design::install_current_fonts(
         cx,
-        keyide_ui::design::UiFonts {
+        keyide_ui::api::design::UiFonts {
             mono: "JetBrains Mono".to_string(),
             ui: "Microsoft YaHei UI".to_string(),
         },
@@ -148,7 +148,7 @@ pub fn builtin_default_theme() -> Arc<IdeTheme> {
 }
 
 /// 当前可用主题（名称 + 明暗模式）。
-pub fn available(cx: &App) -> Vec<(String, keyide_ui::kit::component::ThemeMode)> {
+pub fn available(cx: &App) -> Vec<(String, keyide_ui::api::kit::component::ThemeMode)> {
     cx.global::<CurrentTheme>()
         .all
         .iter()
@@ -160,7 +160,7 @@ pub fn available(cx: &App) -> Vec<(String, keyide_ui::kit::component::ThemeMode)
 pub fn activate_theme(
     name: &str,
     cx: &mut App,
-) -> Result<keyide_ui::kit::component::ThemeMode, String> {
+) -> Result<keyide_ui::api::kit::component::ThemeMode, String> {
     let (mode, active) = {
         let current = cx.global_mut::<CurrentTheme>();
         let Some(found) = current.all.iter().find(|theme| theme.name == name).cloned() else {
@@ -170,7 +170,7 @@ pub fn activate_theme(
         current.active = found.clone();
         (mode, found)
     };
-    keyide_ui::design::install_current_ide_theme(cx, active);
+    keyide_ui::api::design::install_current_ide_theme(cx, active);
     Ok(mode)
 }
 
@@ -287,7 +287,7 @@ pub fn apply_editor_surface(cx: &mut App) {
     };
     // 编辑区底色由 dock 圆角组容器承担，编辑器自身透明才能露出圆角与根渐变。
     let panel_bg = Hsla::transparent_black();
-    keyide_ui::kit::component::Theme::update(cx, |theme| {
+    keyide_ui::api::kit::component::Theme::update(cx, |theme| {
         let style_ref = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
         style_ref.editor_background = Some(panel_bg);
         style_ref.editor_gutter_background = Some(panel_bg);
@@ -330,22 +330,22 @@ pub fn apply_editor_surface(cx: &mut App) {
     });
 }
 
-/// UIF-2 通用主题适配：把当前产品主题的解析结果投影为 `keyide_ui::design::UITheme`。
+/// UIF-2 通用主题适配：把当前产品主题的解析结果投影为 `keyide_ui::api::design::UITheme`。
 /// 产品主题 JSON/渲染路径保持不变，通用层用同一份令牌做元数据/校验/组件样式。
-pub fn ui_theme(cx: &App) -> keyide_ui::design::UITheme {
+pub fn ui_theme(cx: &App) -> keyide_ui::api::design::UITheme {
     use keyide_platform::appearance::ThemeKind;
     use keyide_platform::ui::theme::ThemeTokenMetadata;
     let theme = theme(cx);
     let kind = match theme.mode {
-        keyide_ui::kit::component::ThemeMode::Dark => ThemeKind::Dark,
+        keyide_ui::api::kit::component::ThemeMode::Dark => ThemeKind::Dark,
         _ => ThemeKind::Light,
     };
     let settings = &theme.active.settings;
     let title_bar = &theme.active.title_bar;
     let chrome = &theme.active.chrome;
-    let color = |hsla: Hsla| keyide_ui::design::UiColor::new(hsla);
+    let color = |hsla: Hsla| keyide_ui::api::design::UiColor::new(hsla);
     let metadata: Vec<ThemeTokenMetadata> = ui_theme_metadata();
-    keyide_ui::design::UITheme::new(theme.name.clone(), theme.name.clone(), kind)
+    keyide_ui::api::design::UITheme::new(theme.name.clone(), theme.name.clone(), kind)
         .with_metadata(metadata)
         .with_color("named.text", color(settings.text))
         .with_color("named.textMuted", color(settings.text_muted))
@@ -423,10 +423,10 @@ pub fn ui_theme_metadata() -> Vec<keyide_platform::ui::theme::ThemeTokenMetadata
 }
 
 /// 通用组件样式适配：从当前产品主题 `Settings` 令牌映射到 `UiComponentStyle`。
-pub fn ui_component_style(cx: &App) -> keyide_ui::components::UiComponentStyle {
+pub fn ui_component_style(cx: &App) -> keyide_ui::api::components::UiComponentStyle {
     let settings = settings(cx);
-    let color = |hsla: Hsla| keyide_ui::design::UiColor::new(hsla);
-    keyide_ui::components::UiComponentStyle {
+    let color = |hsla: Hsla| keyide_ui::api::design::UiColor::new(hsla);
+    keyide_ui::api::components::UiComponentStyle {
         text: color(settings.text),
         text_muted: color(settings.text_muted),
         background: color(settings.content_bg),
@@ -451,9 +451,9 @@ pub fn ui_component_style(cx: &App) -> keyide_ui::components::UiComponentStyle {
 }
 
 /// 产品图标表适配为通用 `IconRegistry`（逻辑图标名 → 深/浅字节；不直接读取文件）。
-pub fn ui_icon_registry() -> keyide_ui::design::IconRegistry {
+pub fn ui_icon_registry() -> keyide_ui::api::design::IconRegistry {
     use keyide_platform::ui::theme::{IconDescriptor, IconSource};
-    let mut registry = keyide_ui::design::IconRegistry::new();
+    let mut registry = keyide_ui::api::design::IconRegistry::new();
     for asset in crate::icon_table::ICON_TABLE {
         let light = asset.light.unwrap_or(asset.dark);
         let descriptor = IconDescriptor::new(asset.key, IconSource::bytes(light.to_vec()))
@@ -467,7 +467,8 @@ pub fn ui_icon_registry() -> keyide_ui::design::IconRegistry {
 /// 通用主题/图标适配健康检查（只读适配，不改变产品外观；失败写统一日志）。
 pub fn health_check(cx: &App) {
     let generic_theme = ui_theme(cx);
-    let metadata = keyide_ui::design::ThemeMetadataRegistry::with_metadata(ui_theme_metadata());
+    let metadata =
+        keyide_ui::api::design::ThemeMetadataRegistry::with_metadata(ui_theme_metadata());
     let report = metadata.validate_theme(&generic_theme);
     if !report.is_ok() {
         keyide_platform::debug_log::error(format!(
@@ -527,7 +528,7 @@ impl RenderTokens<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_ui::kit::Rgba;
+    use keyide_ui::api::kit::Rgba;
     use resolve::close_to;
 
     #[test]

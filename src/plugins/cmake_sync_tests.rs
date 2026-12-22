@@ -79,7 +79,7 @@ fn cmake_sync_service_retries_configure_failure_and_applies_directories(
     cx.update(|cx| {
         service
             .start_with(
-                &keyide_ui::runtime::runtime(cx),
+                &keyide_ui::api::runtime::runtime(cx),
                 system.clone(),
                 ImportOptions::default(),
             )
@@ -103,7 +103,7 @@ fn cmake_sync_service_retries_configure_failure_and_applies_directories(
 
     cx.update(|cx| {
         service
-            .retry(&keyide_ui::runtime::runtime(cx))
+            .retry(&keyide_ui::api::runtime::runtime(cx))
             .expect("重试 CMake 同步");
     });
     cx.run_until_parked();

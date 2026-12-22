@@ -8,13 +8,13 @@ use crate::product::ProductProfile;
 use std::path::{Path, PathBuf};
 
 /// 窗口最小尺寸（通用工作台默认下限）。
-pub(crate) const MIN_WIDTH: f32 = keyide_ui::workbench::ide_frame::MIN_WORKSPACE_WIDTH;
-pub(crate) const MIN_HEIGHT: f32 = keyide_ui::workbench::ide_frame::MIN_WORKSPACE_HEIGHT;
+pub(crate) const MIN_WIDTH: f32 = keyide_ui::api::workbench::ide_frame::MIN_WORKSPACE_WIDTH;
+pub(crate) const MIN_HEIGHT: f32 = keyide_ui::api::workbench::ide_frame::MIN_WORKSPACE_HEIGHT;
 
 /// 默认窗口客户区尺寸。
 #[allow(dead_code)]
 pub fn default_size() -> Size<Pixels> {
-    keyide_ui::workbench::ide_frame::default_workspace_size()
+    keyide_ui::api::workbench::ide_frame::default_workspace_size()
 }
 
 /// 主题目录：环境变量优先，没给就沿用 gpui-kit 自己的默认相对路径。
@@ -162,10 +162,11 @@ pub fn launch_in(
     let sessions = application.window_sessions();
     let saved_windows = sessions.windows();
     let active_saved = sessions.active_window();
-    let mut pending: Vec<gpui_kit::Entity<keyide_ui::runtime::workspace::WorkspaceRuntime>> =
+    let mut pending: Vec<gpui_kit::Entity<keyide_ui::api::runtime::workspace::WorkspaceRuntime>> =
         Vec::new();
-    let mut primary: Option<gpui_kit::Entity<keyide_ui::runtime::workspace::WorkspaceRuntime>> =
-        None;
+    let mut primary: Option<
+        gpui_kit::Entity<keyide_ui::api::runtime::workspace::WorkspaceRuntime>,
+    > = None;
 
     if let Some(path) = explicit {
         match application.open_folder(&path) {
@@ -178,7 +179,7 @@ pub fn launch_in(
                         session.project_root == root || session.project_id == Some(project.id())
                     })
                     .cloned();
-                let runtime = keyide_ui::runtime::workspace::create_runtime_for_product(
+                let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
                     cx,
                     application.clone(),
                     project,
@@ -228,7 +229,7 @@ pub fn launch_in(
             }
             for (session, project, root) in restored {
                 let is_active = Some(session.window_id) == active_saved;
-                let runtime = keyide_ui::runtime::workspace::create_runtime_for_product(
+                let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
                     cx,
                     application.clone(),
                     project,
@@ -248,7 +249,7 @@ pub fn launch_in(
     }
 
     if pending.is_empty() {
-        let last_folder = match keyide_ui::settings::schema::load_last_folder(&application) {
+        let last_folder = match keyide_ui::api::settings::schema::load_last_folder(&application) {
             Ok(value) => value,
             Err(err) => {
                 keyide_platform::debug_log::error(format!("读取上次文件夹设置失败: {err}"));
@@ -256,7 +257,7 @@ pub fn launch_in(
             }
         };
         let session_root =
-            keyide_ui::runtime::window_sessions::saved_active_project_root(&application);
+            keyide_ui::api::runtime::window_sessions::saved_active_project_root(&application);
         let cwd = std::env::current_dir().ok();
         let candidates = startup_candidates(cli_folder, env_folder, session_root, last_folder, cwd);
         let mut opened = None;
@@ -284,7 +285,7 @@ pub fn launch_in(
         if let Some(root) = &root {
             remember_last_folder(&application, root);
         }
-        let runtime = keyide_ui::runtime::workspace::create_runtime_for_product(
+        let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
             cx,
             application.clone(),
             project,
@@ -300,19 +301,19 @@ pub fn launch_in(
     if let Some(root) = primary.read(cx).project().root().map(Path::to_path_buf) {
         remember_last_folder(&application, &root);
     }
-    keyide_ui::runtime::workspace::install_launch_runtimes(cx, primary, pending);
+    keyide_ui::api::runtime::workspace::install_launch_runtimes(cx, primary, pending);
     finish_install(cx);
 }
 
 /// 打开本次启动的全部待恢复窗口（生产入口 `main` 使用；测试可直接按需 open_window）。
 pub fn open_startup_windows(cx: &mut gpui_kit::App) {
-    let mut remaining = keyide_ui::runtime::workspace::pending_window_count(cx);
+    let mut remaining = keyide_ui::api::runtime::workspace::pending_window_count(cx);
     if remaining == 0 {
         remaining = 1;
     }
     for _ in 0..remaining {
         gpui_kit::open_window(window_options(), cx, |window, cx| {
-            cx.new(|cx| keyide_ui::workbench::ide_frame::Workspace::new(window, cx))
+            cx.new(|cx| keyide_ui::api::workbench::ide_frame::Workspace::new(window, cx))
         })
         .detach_and_log_err(cx);
     }
@@ -335,7 +336,7 @@ fn startup_candidates(
 
 /// 把上次打开的文件夹写进应用设置（schema key `workspace.last-folder`）。
 pub(crate) fn remember_last_folder(application: &Application, root: &Path) {
-    if let Err(err) = keyide_ui::settings::schema::save_last_folder(application, root) {
+    if let Err(err) = keyide_ui::api::settings::schema::save_last_folder(application, root) {
         keyide_platform::debug_log::error(format!("保存上次文件夹失败: {err}"));
     }
 }
@@ -354,9 +355,9 @@ fn bootstrap_for(
     // 参照对象用的是深色主题，而 `gpui_kit::init` 固定落在 Light。
     Theme::change(ThemeMode::Dark, None, cx);
     crate::product::install(cx, profile);
-    keyide_ui::host::root::install(cx);
-    keyide_ui::dialogs::install(cx);
-    let application = Application::with_runtime(config_dir, keyide_ui::runtime::runtime(cx));
+    keyide_ui::api::host::root::install(cx);
+    keyide_ui::api::dialogs::install(cx);
+    let application = Application::with_runtime(config_dir, keyide_ui::api::runtime::runtime(cx));
     keyide_platform::debug_log::install((*application.logs()).clone());
     let runtime_manifest_report = application.extension_hosts().load_manifests_from_dir(
         &application
@@ -377,16 +378,16 @@ fn bootstrap_for(
     if let Err(error) = keyide_product_idea::settings_schema::register(&application) {
         keyide_platform::debug_log::error(format!("注册产品设置 schema 失败: {error}"));
     }
-    keyide_ui::settings::ui::operations::install(&application);
+    keyide_ui::api::settings::ui::operations::install(&application);
     keyide_product_idea::workspace_policy::install(&application);
-    keyide_ui::setup::declare_core_extensions(&application, profile.extension_data());
+    keyide_ui::api::setup::declare_core_extensions(&application, profile.extension_data());
     keyide_language_pack_core::install_registries(
         &application,
         keyide_product_idea::language_pack::file_type_descriptors(),
         keyide_product_idea::language_pack::language_descriptors(),
     );
     keyide_language_pack_core::install_ui_provider_hooks(cx);
-    keyide_ui::search::install_contributors(&application);
+    keyide_ui::api::search::install_contributors(&application);
     let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
     plugins.extend_from_slice(extra_plugins);
     let report = application.load_plugins(&plugins);
@@ -417,16 +418,16 @@ fn bootstrap_for(
     {
         keyide_platform::debug_log::error(failure);
     }
-    for failure in keyide_ui::actions::keymap::install_application_keymap(&application) {
+    for failure in keyide_ui::api::actions::keymap::install_application_keymap(&application) {
         keyide_platform::debug_log::error(format!("键位方案装载失败: {failure}"));
     }
     for failure in keyide_product_idea::appearance::install(&application, &themes_dir(), cx) {
         keyide_platform::debug_log::error(format!("外观装载失败，该项已退回默认值: {failure}"));
     }
     // 编辑区是框架自己的中心表面：核心直接写扩展点，不经 Plugin trait。
-    let core_editor = keyide_ui::panels::editor::editor_contribution();
+    let core_editor = keyide_ui::api::panels::editor::editor_contribution();
     if let Err(error) = application.extensions().register(
-        &keyide_ui::tool_windows::registry::TOOL_WINDOW_EP,
+        &keyide_ui::api::tool_windows::registry::TOOL_WINDOW_EP,
         PluginId("core"),
         i32::try_from(core_editor.order).unwrap_or(i32::MAX),
         core_editor,
@@ -434,7 +435,7 @@ fn bootstrap_for(
         keyide_platform::debug_log::error(format!("核心面板注册失败: {error}"));
     }
     let (registry, registry_failures) =
-        keyide_ui::tool_windows::registry::Registry::from_extensions(&application);
+        keyide_ui::api::tool_windows::registry::Registry::from_extensions(&application);
     for failure in registry_failures {
         keyide_platform::debug_log::error(format!("插件注册失败，该面板未加入: {failure}"));
     }
@@ -453,7 +454,7 @@ fn install_project(
     let root = root_to_scan
         .map(Path::to_path_buf)
         .or_else(|| project.root().map(Path::to_path_buf));
-    let runtime = keyide_ui::runtime::workspace::create_runtime_for_product(
+    let runtime = keyide_ui::api::runtime::workspace::create_runtime_for_product(
         cx,
         application,
         project,
@@ -461,13 +462,13 @@ fn install_project(
         lsp_enabled,
         None,
     );
-    keyide_ui::runtime::workspace::install_launch_runtimes(cx, runtime.clone(), vec![runtime]);
+    keyide_ui::api::runtime::workspace::install_launch_runtimes(cx, runtime.clone(), vec![runtime]);
     finish_install(cx);
 }
 
 /// 装配完成后的全局表：面板注册、动作表、键位表并激活应用（实现在通用启动装配模块）。
 fn finish_install(cx: &mut App) {
-    keyide_ui::setup::finish_install(cx);
+    keyide_ui::api::setup::finish_install(cx);
 }
 
 /// 产品诊断包：在平台诊断状态上补充真实停靠布局摘要（供导出/测试/诊断动作使用）。
@@ -475,12 +476,12 @@ fn finish_install(cx: &mut App) {
 pub(crate) fn diagnostic_bundle(
     cx: &App,
 ) -> Option<keyide_platform::diagnostics::DiagnosticBundle> {
-    let application = keyide_ui::host::current_application(cx)?;
-    let layout_window_id = keyide_ui::runtime::workspace::active_runtime(cx)
+    let application = keyide_ui::api::host::current_application(cx)?;
+    let layout_window_id = keyide_ui::api::runtime::workspace::active_runtime(cx)
         .and_then(|runtime| runtime.read(cx).handle.host_window_id());
     let layout_entries = layout_window_id
         .map(|window_id| {
-            keyide_ui::tool_windows::dock::layout_state::saved_snapshot_for(window_id, cx)
+            keyide_ui::api::tool_windows::dock::layout_state::saved_snapshot_for(window_id, cx)
         })
         .unwrap_or_default();
     let disabled_runtime_plugins: std::collections::BTreeSet<String> = application

@@ -1,4 +1,4 @@
-//! 语言服务运行时薄出口（F-8.2/F-9 起通用实现位于 `keyide_ui::runtime::language`）。
+//! 语言服务运行时薄出口（F-8.2/F-9 起通用实现位于 `keyide_ui::api::runtime::language`）。
 
 use std::path::Path;
 use std::rc::Rc;
@@ -8,7 +8,7 @@ use keyide_platform::language::LanguageServerConfig;
 use keyide_platform::language::{LanguageDescriptor, LanguageService, WorkspaceFolder};
 
 #[allow(unused_imports)]
-pub use keyide_ui::runtime::language::*;
+pub use keyide_ui::api::runtime::language::*;
 
 /// 产品编译数据库服务器参数策略：仅 C/C++ 族语言追加 clangd 参数。
 #[allow(dead_code)]

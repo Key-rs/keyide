@@ -12,16 +12,16 @@
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -910,7 +910,7 @@ impl IdeaSettingsPages {
                             }))
                     })
                     .child(
-                        keyide_ui::kit::component::Icon::default()
+                        keyide_ui::api::kit::component::Icon::default()
                             .data(icon)
                             .size(px(16.))
                             .text_color(if btn_enabled {
@@ -1026,7 +1026,7 @@ impl IdeaSettingsPages {
                             this.file_colors_show_vcs_help(cx)
                         }))
                         .child(
-                            keyide_ui::kit::component::Icon::default()
+                            keyide_ui::api::kit::component::Icon::default()
                                 .data(HELP_SVG)
                                 .size(px(14.))
                                 .text_color(s.text_secondary),
@@ -1125,8 +1125,8 @@ impl IdeaSettingsPages {
                         )
                         .child(
                             div().absolute().right(px(5.)).top(px(8.)).child(
-                                keyide_ui::kit::component::Icon::new(
-                                    keyide_ui::kit::component::IconName::ChevronDown,
+                                keyide_ui::api::kit::component::Icon::new(
+                                    keyide_ui::api::kit::component::IconName::ChevronDown,
                                 )
                                 .size(px(12.))
                                 .text_color(s.text_muted),
@@ -1306,7 +1306,7 @@ impl IdeaSettingsPages {
                     .text_color(s.text)
                     .text_size(px(13.))
                     .rounded(px(4.));
-                let input = keyide_ui::kit::Styled::h(input, px(28.));
+                let input = keyide_ui::api::kit::Styled::h(input, px(28.));
                 let mut dialog = div()
                     .id("settings-file-colors-custom-dialog")
                     .test_support()

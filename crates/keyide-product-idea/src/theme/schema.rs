@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use keyide_platform::serde::Deserialize;
-use keyide_ui::kit::component::ThemeMode;
+use keyide_ui::api::kit::component::ThemeMode;
 
 /// 一个主题文件：与 `ThemeSet` 同形，`name` 与 `_ref` 之类的说明键由 serde 忽略。
 #[derive(Debug, Clone, Default, Deserialize)]

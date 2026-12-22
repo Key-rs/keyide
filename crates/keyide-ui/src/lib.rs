@@ -36,11 +36,12 @@
 //! 工具链铁律（计划 §0.3）：默认只用 gpui-kit；直接 `gpui` 仅允许 `gpui_ext/` 已登记例外。
 //! 可执行边界门禁见 [`boundary_tests`]。
 
-/// 产品包统一通过 `keyide_ui::kit` 使用 gpui-kit 公开 API（视图/窗口/实体/组件类型）；
+/// 产品包统一通过 `keyide_ui::api::kit` 使用 gpui-kit 公开 API（视图/窗口/实体/组件类型）；
 /// `keyide-product-*` 不得在 Cargo.toml 直接依赖 `gpui-kit`/`gpui`，也不得直接 `use gpui_kit::`。
 pub use gpui_kit as kit;
 
 pub mod actions;
+pub mod api;
 pub mod chrome;
 pub mod components;
 pub mod context;

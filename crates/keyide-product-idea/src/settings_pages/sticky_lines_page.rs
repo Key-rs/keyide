@@ -45,15 +45,15 @@ use std::rc::Rc;
 use keyide_platform::language::LanguageRegistry;
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -208,7 +208,7 @@ fn manage_colors_top(language_count: usize) -> f32 {
 }
 
 fn load_languages(cx: &App) -> Vec<StickyLanguage> {
-    let Some(application) = keyide_ui::host::host_application(cx) else {
+    let Some(application) = keyide_ui::api::host::host_application(cx) else {
         return Vec::new();
     };
     let Some(registry) = application.services().get::<LanguageRegistry>() else {
@@ -767,7 +767,7 @@ impl IdeaSettingsPages {
             .text_color(if show { s.text } else { s.text_disabled })
             .text_size(px(13.))
             .rounded(px(4.));
-        let max_input = keyide_ui::kit::Styled::h(max_input, px(MAX_INPUT_HEIGHT));
+        let max_input = keyide_ui::api::kit::Styled::h(max_input, px(MAX_INPUT_HEIGHT));
         let max_field = div()
             .id("settings-sticky-lines-max-input")
             .test_support()

@@ -5,7 +5,7 @@ use super::*;
 use gpui_kit::component::dock::DockPlacement;
 use gpui_kit::{Bounds, Pixels, Point, TestAppContext, px, size};
 use keyide_platform::ui::host::HostWindowId;
-use keyide_ui::tool_windows::dock::layout_state as tool_windows;
+use keyide_ui::api::tool_windows::dock::layout_state as tool_windows;
 
 fn bounds() -> Bounds<Pixels> {
     Bounds::new(Point::new(px(0.), px(0.)), size(px(41.), px(400.)))

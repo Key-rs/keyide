@@ -9,8 +9,8 @@ use keyide_platform::settings::SettingScope;
 use keyide_platform::ui::settings::{
     ConfigurableEP, SettingsOwner, contribute_application_configurable,
 };
-use keyide_ui::settings::ui::SettingsView;
-use keyide_ui::settings::ui::tree::{TreeNode, find as find_node, path_ids};
+use keyide_ui::api::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::tree::{TreeNode, find as find_node, path_ids};
 
 fn temp_root(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let base = std::env::temp_dir().join(format!("keyide-set5-{}-{tag}", std::process::id()));
@@ -219,7 +219,7 @@ fn plugin_child_page_appears_withdraws_and_restores_with_parent_intact(cx: &mut 
     });
     cx.run_until_parked();
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });

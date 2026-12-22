@@ -8,7 +8,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::json;
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -92,7 +92,7 @@ fn view_message(window: &gpui_kit::Window) -> Option<String> {
 }
 
 fn persisted_store(cx: &mut gpui_kit::App, suffix: &str) -> keyide_platform::serde_json::Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw(&format!("idea.settings.trusted-locations.{suffix}"))
@@ -361,7 +361,8 @@ fn trusted_locations_explicit_store_routing_merge_and_schema(cx: &mut TestAppCon
     let (handle, view, pages_entity) = open_trusted_locations_window(cx, 1040., 800., "explicit");
     // 向 explicit_trusted_paths 预置一条明确信任路径后重载。
     {
-        let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+        let application =
+            cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
         let service = application.settings_service();
         service
             .set_raw(

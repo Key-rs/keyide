@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -110,7 +110,7 @@ fn passwords_page_controls_providers_linkage_validation_apply_persist_and_reset(
     std::fs::create_dir_all(&dir).unwrap();
     let custom_db = base.join("custom.kdbx").to_string_lossy().into_owned();
     let default_db = cx.update(|cx| {
-        keyide_ui::host::host_application(cx)
+        keyide_ui::api::host::host_application(cx)
             .expect("应用")
             .config_dir()
             .join("c.kdbx")
@@ -307,7 +307,7 @@ fn passwords_page_controls_providers_linkage_validation_apply_persist_and_reset(
     cx.read(|cx| {
         assert!(!pages_entity.read(cx).passwords_is_dirty(cx));
     });
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     assert_eq!(
         settings

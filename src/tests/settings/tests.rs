@@ -347,7 +347,7 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut TestAppContext) {
     use keyide_platform::serde_json::Value;
-    use keyide_ui::settings::ui::SettingsView;
+    use keyide_ui::api::settings::ui::SettingsView;
 
     let (root, config) = temp_base("generic-edit");
     cx.update(|cx| {

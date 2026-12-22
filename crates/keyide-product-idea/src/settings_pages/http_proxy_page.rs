@@ -16,16 +16,18 @@ use std::time::Duration;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{
+    Input, InputEvent, InputState, Textarea, TextareaState,
+};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, TextAlign,
     Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -885,7 +887,7 @@ impl IdeaSettingsPages {
             .text_color(pac_text)
             .text_size(px(13.))
             .rounded(px(4.));
-        let pac_input = keyide_ui::kit::Styled::h(pac_input, px(28.));
+        let pac_input = keyide_ui::api::kit::Styled::h(pac_input, px(28.));
         let pac_row = div()
             .pl(px(24.))
             .flex()
@@ -1054,7 +1056,7 @@ impl IdeaSettingsPages {
             .text_color(host_text)
             .text_size(px(13.))
             .rounded(px(4.));
-        let host_input = keyide_ui::kit::Styled::h(host_input, px(28.));
+        let host_input = keyide_ui::api::kit::Styled::h(host_input, px(28.));
         let host_row = div()
             .pl(px(24.))
             .flex()
@@ -1088,7 +1090,7 @@ impl IdeaSettingsPages {
             .text_color(host_text)
             .text_size(px(13.))
             .text_align(TextAlign::Right);
-        port_input_el = keyide_ui::kit::Styled::h(port_input_el, px(26.));
+        port_input_el = keyide_ui::api::kit::Styled::h(port_input_el, px(26.));
         let arrow_color = if manual_enabled {
             s.text_secondary
         } else {
@@ -1186,7 +1188,7 @@ impl IdeaSettingsPages {
             .text_color(host_text)
             .text_size(px(13.))
             .rounded(px(4.));
-        let excl_input = keyide_ui::kit::Styled::h(excl_input, px(28.));
+        let excl_input = keyide_ui::api::kit::Styled::h(excl_input, px(28.));
         let excl_field = div()
             .id("settings-http-proxy-exceptions-field")
             .test_support()
@@ -1277,7 +1279,7 @@ impl IdeaSettingsPages {
             .text_color(auth_text)
             .text_size(px(13.))
             .rounded(px(4.));
-        let login_input = keyide_ui::kit::Styled::h(login_input, px(28.));
+        let login_input = keyide_ui::api::kit::Styled::h(login_input, px(28.));
         let login_row = div()
             .pl(px(48.))
             .flex()
@@ -1303,7 +1305,7 @@ impl IdeaSettingsPages {
             .text_color(auth_text)
             .text_size(px(13.))
             .rounded(px(4.));
-        let password_input = keyide_ui::kit::Styled::h(password_input, px(28.));
+        let password_input = keyide_ui::api::kit::Styled::h(password_input, px(28.));
         let password_row = div()
             .pl(px(48.))
             .flex()

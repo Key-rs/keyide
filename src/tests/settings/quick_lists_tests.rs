@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use keyide_platform::serde_json::json;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -89,7 +89,7 @@ fn view_message(window: &gpui_kit::Window) -> Option<String> {
 }
 
 fn quick_lists_persisted(cx: &mut gpui_kit::App) -> keyide_platform::serde_json::Value {
-    let application = keyide_ui::host::host_application(cx).unwrap().clone();
+    let application = keyide_ui::api::host::host_application(cx).unwrap().clone();
     application
         .settings_service()
         .get_raw("idea.settings.quick-lists.lists")

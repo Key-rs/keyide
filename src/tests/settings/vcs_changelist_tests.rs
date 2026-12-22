@@ -8,7 +8,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{App, TestAppContext, Window};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPages;
-use keyide_ui::settings::ui::SettingsPagesController as _;
+use keyide_ui::api::settings::ui::SettingsPagesController as _;
 
 const PAGE_ID: &str = "vcs.changelist";
 const PREFIX: &str = "idea.settings.vcs.changelist";
@@ -250,7 +250,7 @@ fn vcs_changelist_ignored_conflicts_clear_and_schema_validation(cx: &mut TestApp
         assert_eq!(field(&h.pages, cx, "enable_partial_changelists"), "false");
 
         // 预置 Project 忽略冲突列表，discard 重载后显示真实行、Clear 启用。
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         project
             .settings_service()
             .set_raw(
@@ -318,7 +318,7 @@ fn vcs_changelist_ignored_conflicts_clear_and_schema_validation(cx: &mut TestApp
         );
 
         // schema 校验：非法类型/枚举/数组均被 SettingsService 拒绝。
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for (key, scope, bad) in [
             (

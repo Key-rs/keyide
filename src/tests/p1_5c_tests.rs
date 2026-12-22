@@ -179,7 +179,7 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
 
     // 通知分组与动作处理器经平台扩展点装配进应用级通知服务。
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -212,7 +212,7 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
     );
     // UIF-6：产品欢迎屏 provider 经 EP 进入通用管理器。
     let (welcome, welcome_failures) =
-        keyide_ui::welcome::WelcomeScreenManager::from_application(&application);
+        keyide_ui::api::welcome::WelcomeScreenManager::from_application(&application);
     assert!(welcome_failures.is_empty(), "{welcome_failures:?}");
     assert!(
         welcome.provider_ids().iter().any(|id| id == "idea.welcome"),
@@ -220,7 +220,8 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
     );
     let screen = welcome.select_provider().expect("选择产品欢迎屏 provider");
     let mut welcome = welcome;
-    let context = keyide_ui::welcome::WelcomeContext::new("idea", "IDEA", "IntelliJ IDEA Home");
+    let context =
+        keyide_ui::api::welcome::WelcomeContext::new("idea", "IDEA", "IntelliJ IDEA Home");
     assert_eq!(welcome.open(&context).expect("打开欢迎屏").total_steps(), 3);
     let _ = screen;
     let notice = application
@@ -353,7 +354,7 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
     let confirmed = Rc::new(Cell::new(0u32));
     let hit = Rc::clone(&confirmed);
     cx.update(|cx| {
-        keyide_ui::dialogs::open_confirm(
+        keyide_ui::api::dialogs::open_confirm(
             cx,
             DialogRequest::confirm("直接确认", "确认执行动作？", "执行", "取消"),
             move |_| hit.set(hit.get() + 1),
@@ -374,7 +375,7 @@ fn plugin_dialog_status_notification_and_toolwindow_extensions_flow_through_prod
 
     let hit = Rc::clone(&confirmed);
     cx.update(|cx| {
-        keyide_ui::dialogs::open_confirm(
+        keyide_ui::api::dialogs::open_confirm(
             cx,
             DialogRequest::confirm("直接取消", "取消不应执行动作？", "执行", "取消"),
             move |_| hit.set(hit.get() + 10),

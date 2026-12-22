@@ -12,15 +12,15 @@
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::InputState;
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::InputState;
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -430,7 +430,7 @@ impl AppearanceUiState {
             ..AppearanceValues::default()
         };
         if let Some(application) = application {
-            let saved = keyide_ui::design::appearance::current_settings(application);
+            let saved = keyide_ui::api::design::appearance::current_settings(application);
             if let Some(theme) = saved.theme {
                 baseline.theme = theme;
             }
@@ -496,7 +496,7 @@ impl AppearanceUiState {
             ..AppearanceValues::default()
         };
         if let Some(application) = application {
-            let saved = keyide_ui::design::appearance::current_settings(application);
+            let saved = keyide_ui::api::design::appearance::current_settings(application);
             if let Some(theme) = saved.theme {
                 next.theme = theme;
             }
@@ -773,10 +773,10 @@ impl IdeaSettingsPages {
         let values = self.appearance_ui.current.clone();
         let baseline = self.appearance_ui.baseline.clone();
         if values.theme != baseline.theme {
-            keyide_ui::design::appearance::set_theme(application, &values.theme, cx)?;
+            keyide_ui::api::design::appearance::set_theme(application, &values.theme, cx)?;
         }
         if values.syntax_theme != baseline.syntax_theme {
-            keyide_ui::design::appearance::set_syntax_theme(
+            keyide_ui::api::design::appearance::set_syntax_theme(
                 application,
                 values.syntax_theme.as_deref(),
                 cx,
@@ -787,7 +787,7 @@ impl IdeaSettingsPages {
     }
 
     pub(super) fn appearance_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let Some(application) = keyide_ui::host::host_application(cx) else {
+        let Some(application) = keyide_ui::api::host::host_application(cx) else {
             return div()
                 .id("settings-appearance-missing")
                 .test_support()
@@ -797,7 +797,7 @@ impl IdeaSettingsPages {
                 .into_any_element();
         };
         let _ = application;
-        let themes = keyide_ui::design::appearance::available_themes(cx);
+        let themes = keyide_ui::api::design::appearance::available_themes(cx);
         let values = &self.appearance_ui.current;
         let sync_os = values.sync_with_os;
         let theme_enabled = !sync_os;
@@ -1495,7 +1495,7 @@ impl IdeaSettingsPages {
                 .background_input
                 .as_ref()
                 .map(|input| {
-                    keyide_ui::kit::component::input::Input::new(input)
+                    keyide_ui::api::kit::component::input::Input::new(input)
                         .w_full()
                         .h(px(28.))
                         .bg(s.input_bg)
@@ -1697,8 +1697,8 @@ fn split_combo(
                 .items_center()
                 .justify_center()
                 .child(
-                    keyide_ui::kit::component::Icon::new(
-                        keyide_ui::kit::component::IconName::ChevronDown,
+                    keyide_ui::api::kit::component::Icon::new(
+                        keyide_ui::api::kit::component::IconName::ChevronDown,
                     )
                     .size(px(12.))
                     .text_color(if enabled {

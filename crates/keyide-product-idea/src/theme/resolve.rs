@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use keyide_ui::kit::component::try_parse_color;
-use keyide_ui::kit::{Hsla, Pixels, px};
+use keyide_ui::api::kit::component::try_parse_color;
+use keyide_ui::api::kit::{Hsla, Pixels, px};
 
 use super::schema::{IdeSection, Theme, ThemeSet, is_note};
 
@@ -15,7 +15,7 @@ use super::schema::{IdeSection, Theme, ThemeSet, is_note};
 /// **500 档**——取到一个错的灰而不报任何错，正是这套分层要防住的事故。
 const EMBEDDED_SCALES: [i32; 11] = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
 
-pub use keyide_ui::design::tokens::*;
+pub use keyide_ui::api::design::tokens::*;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
@@ -560,7 +560,7 @@ pub fn unread_syntax_keys(theme: &Theme) -> Vec<String> {
 /// 断言用：把颜色还原成整数比较。HSL↔RGB 往返有位误差，所以按通道 ±1 容差。
 /// `hex` 写成 `0xrrggbbaa`，跟主题 JSON 里的颜色字面量同一个顺序，别写反。
 pub fn close_to(actual: Hsla, hex: u32) -> bool {
-    use keyide_ui::kit::Rgba;
+    use keyide_ui::api::kit::Rgba;
     let actual = Rgba::from(actual);
     let byte = |v: f32| (v * 255.0).round() as i32;
     let want = [
@@ -583,7 +583,7 @@ pub fn close_to(actual: Hsla, hex: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_ui::kit::Rgba;
+    use keyide_ui::api::kit::Rgba;
 
     fn section(json: &str) -> IdeSection {
         keyide_platform::serde_json::from_str(json).expect("测试夹具必须是合法 ide 段")

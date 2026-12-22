@@ -11,7 +11,7 @@ fn the_header_band_takes_the_theme_height_not_the_library_thirty(cx: &mut TestAp
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let want = f32::from(
-            keyide_ui::design::current_header(cx)
+            keyide_ui::api::design::current_header(cx)
                 .expect("header tokens")
                 .height,
         );
@@ -27,7 +27,7 @@ fn the_title_starts_at_the_header_label_inset(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let want = f32::from(
-            keyide_ui::design::current_header(cx)
+            keyide_ui::api::design::current_header(cx)
                 .expect("header tokens")
                 .label_insets
                 .left,
@@ -64,7 +64,7 @@ fn two_panels_turn_the_band_into_tabs_without_any_underline(cx: &mut TestAppCont
         assert!(window.try_find((HEADER_UNDERLINE_ID, 1usize)).is_none());
         // 两格是 IDEA 2026.3 的圆角 chip：首格距面板左缘 tab_left、高 tab_height，
         // 第二格排在第一格右侧 tab_gap 处；右侧有 more/hide 动作。
-        let tokens = keyide_ui::design::current_header(cx).expect("header tokens");
+        let tokens = keyide_ui::api::design::current_header(cx).expect("header tokens");
         assert_eq!(
             f32::from(first.origin.x),
             f32::from(band.origin.x) + f32::from(tokens.tab_left)
@@ -131,7 +131,7 @@ fn a_single_panel_in_a_side_dock_draws_no_bottom_line(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let want = f32::from(
-            keyide_ui::design::current_header(cx)
+            keyide_ui::api::design::current_header(cx)
                 .expect("header tokens")
                 .height,
         );
@@ -160,7 +160,7 @@ fn a_tabbed_group_in_a_side_dock_draws_the_bottom_line(cx: &mut TestAppContext) 
         // 这条带子的下划线锚点才与切片 6 逐像素验过的 y80..82 保持同一个口径。
         let band = window.find(HEADER_ID).bounds();
         let tab = window.find((TAB_ID, 0usize)).bounds();
-        let tokens = keyide_ui::design::current_header(cx).expect("header tokens");
+        let tokens = keyide_ui::api::design::current_header(cx).expect("header tokens");
         assert_eq!(f32::from(tab.size.height), f32::from(tokens.tab_height));
         assert_eq!(
             f32::from(tab.origin.y - band.origin.y),
@@ -215,7 +215,7 @@ fn tool_window_header_tabs_hide_and_more_dispatch_real_actions(cx: &mut TestAppC
         Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
         Render, Styled as _, Window, div, px, size,
     };
-    use keyide_ui::actions::builtin::{HideToolWindow, OpenToolwindowMenu};
+    use keyide_ui::api::actions::builtin::{HideToolWindow, OpenToolwindowMenu};
     use std::cell::RefCell;
     use std::rc::Rc;
 

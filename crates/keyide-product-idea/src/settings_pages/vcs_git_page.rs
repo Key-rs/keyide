@@ -21,13 +21,13 @@ use keyide_platform::application::Project;
 use keyide_platform::regex_support::Regex;
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{InputEvent, InputState};
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{InputEvent, InputState};
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, IntoElement, ParentElement as _,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 use super::form::{
@@ -520,7 +520,7 @@ fn build_spec(
     path_input: Entity<InputState>,
     protected_input: Entity<InputState>,
     settings: Option<SettingsService>,
-    weak: keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
+    weak: keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
     subscriptions: Vec<Subscription>,
 ) -> FormPageSpec {
     let hook_dirty = Rc::clone(&state);
@@ -759,7 +759,7 @@ fn render_overlay(
     state: &Rc<RefCell<GitUiState>>,
     path_input: &Entity<InputState>,
     protected_input: &Entity<InputState>,
-    weak: &keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
+    weak: &keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
     s: &Settings,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {

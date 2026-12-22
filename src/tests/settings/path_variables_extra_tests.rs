@@ -19,7 +19,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::json;
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -101,7 +101,7 @@ fn view_message(window: &gpui_kit::Window) -> Option<String> {
 }
 
 fn persisted_user_macros(cx: &mut gpui_kit::App) -> keyide_platform::serde_json::Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw("idea.settings.path-variables.user_macros")
@@ -165,7 +165,7 @@ fn path_variables_blank_value_rows_are_skipped_on_apply_and_reload(cx: &mut Test
         window.render_frame(cx);
         // 预置 Application 作用域持久对象：空白值行 ZERO + 正常行 OK（raw 顺序与名称排序不同）。
         {
-            let application = keyide_ui::host::host_application(cx).expect("应用");
+            let application = keyide_ui::api::host::host_application(cx).expect("应用");
             application
                 .settings_service()
                 .set_raw(

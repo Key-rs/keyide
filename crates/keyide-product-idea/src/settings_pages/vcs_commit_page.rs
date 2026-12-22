@@ -25,14 +25,14 @@ use std::rc::Rc;
 use keyide_platform::application::Project;
 use keyide_platform::serde_json::{Map, Value, json};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::kit::component::Icon;
-use keyide_ui::kit::component::input::{InputEvent, InputState};
-use keyide_ui::kit::{
+use keyide_ui::api::kit::component::Icon;
+use keyide_ui::api::kit::component::input::{InputEvent, InputState};
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, TestSupportExt as _, Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 use super::form::{FormPageHooks, FormPageModule, FormPageSpec, FormRow};
@@ -374,7 +374,7 @@ struct CommitUiState {
     selected: usize,
     focused: bool,
     menu: Option<MenuKind>,
-    details_scroll: keyide_ui::kit::ScrollHandle,
+    details_scroll: keyide_ui::api::kit::ScrollHandle,
 }
 
 impl CommitUiState {
@@ -410,7 +410,7 @@ fn build_spec(
     subject_input: Entity<InputState>,
     settings: Option<SettingsService>,
     project: Option<Project>,
-    weak: keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
+    weak: keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
     subscriptions: Vec<Subscription>,
 ) -> FormPageSpec {
     let hook_dirty = Rc::clone(&state);
@@ -505,7 +505,7 @@ fn build_spec(
 fn margin_step(
     state: &Rc<RefCell<CommitUiState>>,
     input: &Entity<InputState>,
-    weak: &keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
+    weak: &keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
     index: usize,
     delta: i64,
 ) -> impl Fn(&mut Window, &mut App) + 'static {
@@ -532,7 +532,7 @@ fn empty_popup(
     x: f32,
     y: f32,
     width: f32,
-    s: &keyide_ui::design::Settings,
+    s: &keyide_ui::api::design::Settings,
 ) -> AnyElement {
     div()
         .id(SharedString::from(id.to_string()))
@@ -560,7 +560,7 @@ fn link_at(
     label: String,
     x: f32,
     y: f32,
-    s: &keyide_ui::design::Settings,
+    s: &keyide_ui::api::design::Settings,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     div()
@@ -590,8 +590,8 @@ fn render_page(
     body_input: &Entity<InputState>,
     subject_input: &Entity<InputState>,
     project: Option<&Project>,
-    weak: &keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
-    s: &keyide_ui::design::Settings,
+    weak: &keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
+    s: &keyide_ui::api::design::Settings,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     let (config, profile, selected, focused, menu) = {
@@ -680,7 +680,7 @@ fn render_page(
                 widgets::hsla(SELECTED_UNFOCUSED)
             }
         } else {
-            keyide_ui::kit::Hsla::transparent_black()
+            keyide_ui::api::kit::Hsla::transparent_black()
         };
         let row_state = Rc::clone(state);
         let row_weak = weak.clone();
@@ -799,7 +799,7 @@ fn render_page(
             .bg(if enabled {
                 s.menu_bg
             } else {
-                keyide_ui::kit::Hsla::transparent_black()
+                keyide_ui::api::kit::Hsla::transparent_black()
             })
             .flex()
             .items_center()
@@ -953,30 +953,32 @@ fn render_page(
                     .w(px(7.))
                     .h(px(120.))
                     .child(
-                        keyide_ui::kit::component::scroll::Scrollbar::vertical(&st.details_scroll)
-                            .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
-                            .styles(|styles| {
-                                styles
-                                    .track(|track| {
-                                        track
-                                            .bg(keyide_ui::kit::Hsla::transparent_black())
-                                            .width(px(7.))
-                                    })
-                                    .thumb(|thumb| {
-                                        thumb
-                                            .bg(s.scrollbar_thumb)
-                                            .width(px(7.))
-                                            .radius(px(3.5))
-                                            .min_length(px(24.))
-                                    })
-                                    .thumb_hover(|thumb| {
-                                        thumb
-                                            .bg(s.scrollbar_thumb)
-                                            .width(px(7.))
-                                            .radius(px(3.5))
-                                            .min_length(px(24.))
-                                    })
-                            }),
+                        keyide_ui::api::kit::component::scroll::Scrollbar::vertical(
+                            &st.details_scroll,
+                        )
+                        .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
+                        .styles(|styles| {
+                            styles
+                                .track(|track| {
+                                    track
+                                        .bg(keyide_ui::api::kit::Hsla::transparent_black())
+                                        .width(px(7.))
+                                })
+                                .thumb(|thumb| {
+                                    thumb
+                                        .bg(s.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .radius(px(3.5))
+                                        .min_length(px(24.))
+                                })
+                                .thumb_hover(|thumb| {
+                                    thumb
+                                        .bg(s.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .radius(px(3.5))
+                                        .min_length(px(24.))
+                                })
+                        }),
                     ),
             );
         }
@@ -1506,7 +1508,7 @@ pub(super) fn init_page(
         selected: 0,
         focused: false,
         menu: None,
-        details_scroll: keyide_ui::kit::ScrollHandle::new(),
+        details_scroll: keyide_ui::api::kit::ScrollHandle::new(),
     }));
     let body_input =
         cx.new(|cx| InputState::new(window, cx).default_value(SharedString::from(body_margin)));

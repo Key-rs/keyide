@@ -15,16 +15,16 @@ use std::path::Path;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -631,7 +631,7 @@ impl IdeaSettingsPages {
                 .text_color(s.text)
                 .text_size(px(13.))
                 .rounded(px(4.));
-            let input_element = keyide_ui::kit::Styled::h(input_element, px(28.));
+            let input_element = keyide_ui::api::kit::Styled::h(input_element, px(28.));
             let mut dialog = div()
                 .id("settings-certificates-dialog")
                 .test_support()

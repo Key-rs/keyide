@@ -186,7 +186,7 @@ fn hamburger_controls_cover_all_visible_widgets_with_expected_geometry(cx: &mut 
 
 #[gpui_kit::test]
 fn title_bar_control_state_matrix_uses_title_bar_tokens(cx: &mut TestAppContext) {
-    use keyide_ui::chrome::title_bar::{
+    use keyide_ui::api::chrome::title_bar::{
         TitleBarControlState, TitleBarControlStyle, control_state_style,
     };
 
@@ -222,7 +222,7 @@ fn title_bar_control_state_matrix_uses_title_bar_tokens(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn hamburger_controls_dispatch_real_actions_and_new_chat_is_inert(cx: &mut TestAppContext) {
     use gpui_kit::{FocusHandle, InteractiveElement as _, ParentElement as _, Styled as _};
-    use keyide_ui::actions::builtin::{BuildProjectAction, GotoAction, OpenToolwindowMenu};
+    use keyide_ui::api::actions::builtin::{BuildProjectAction, GotoAction, OpenToolwindowMenu};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -254,7 +254,10 @@ fn hamburger_controls_dispatch_real_actions_and_new_chat_is_inert(cx: &mut TestA
                     this.log("more", cx);
                 }))
                 .on_action(cx.listener(
-                    |this, action: &keyide_ui::actions::builtin::OpenTitleBarDropdown, _, cx| {
+                    |this,
+                     action: &keyide_ui::api::actions::builtin::OpenTitleBarDropdown,
+                     _,
+                     cx| {
                         this.log(format!("dropdown:{}", action.menu), cx);
                     },
                 ))
@@ -326,8 +329,8 @@ fn title_bar_controls_are_tab_focusable_and_keyboard_activated(cx: &mut TestAppC
         FocusHandle, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
         Styled as _,
     };
-    use keyide_ui::actions::builtin::BuildProjectAction;
-    use keyide_ui::chrome::title_bar::{
+    use keyide_ui::api::actions::builtin::BuildProjectAction;
+    use keyide_ui::api::chrome::title_bar::{
         TitleBarControl, TitleBarDisabled, TitleBarFocus, TitleBarState, title_bar_with_state,
     };
     use std::cell::RefCell;
@@ -356,7 +359,10 @@ fn title_bar_controls_are_tab_focusable_and_keyboard_activated(cx: &mut TestAppC
                     cx.notify();
                 }))
                 .on_action(cx.listener(
-                    |this, action: &keyide_ui::actions::builtin::OpenTitleBarDropdown, _, cx| {
+                    |this,
+                     action: &keyide_ui::api::actions::builtin::OpenTitleBarDropdown,
+                     _,
+                     cx| {
                         this.log
                             .borrow_mut()
                             .push(format!("dropdown:{}", action.menu));
@@ -474,7 +480,7 @@ fn title_bar_dropdown_renders_items_keyboard_selection_and_dismiss(cx: &mut Test
         Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
         StatefulInteractiveElement as _, Styled as _, div,
     };
-    use keyide_ui::chrome::title_bar::{
+    use keyide_ui::api::chrome::title_bar::{
         TitleBarControl, TitleBarDropdown, TitleBarDropdownEvent, TitleBarDropdownItem,
         TitleBarDropdownKind, TitleBarFocus, TitleBarState, title_bar_with_state,
     };
@@ -501,7 +507,7 @@ fn title_bar_dropdown_renders_items_keyboard_selection_and_dismiss(cx: &mut Test
                 .track_focus(&self.root)
                 .on_action(cx.listener(
                     move |this,
-                          action: &keyide_ui::actions::builtin::OpenTitleBarDropdown,
+                          action: &keyide_ui::api::actions::builtin::OpenTitleBarDropdown,
                           window,
                           cx| {
                         let Some(kind) = TitleBarDropdownKind::from_key(&action.menu) else {

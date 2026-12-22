@@ -99,7 +99,7 @@ fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
         .expect("渲染 A");
     cx.run_until_parked();
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -130,7 +130,7 @@ fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
             .read(cx)
             .view()
             .clone()
-            .downcast::<keyide_ui::settings::ui::SettingsView>()
+            .downcast::<keyide_ui::api::settings::ui::SettingsView>()
             .expect("设置视图根");
         let view = view.read(cx);
         assert_eq!(
@@ -170,7 +170,7 @@ fn settings_window_binds_to_the_parent_window_project_and_rebinds_on_reopen(
             .read(cx)
             .view()
             .clone()
-            .downcast::<keyide_ui::settings::ui::SettingsView>()
+            .downcast::<keyide_ui::api::settings::ui::SettingsView>()
             .expect("设置视图根");
         let view = view.read(cx);
         assert_eq!(
@@ -214,7 +214,7 @@ fn two_project_windows_keep_isolated_runtimes_documents_trees_and_switch_only_ow
     cx.run_until_parked();
     let runtime_a = cx.read(|cx| runtime_of(&view_a, cx));
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -599,7 +599,7 @@ fn windows_on_same_project_share_documents_but_isolate_editors_tabs_and_tool_win
         let project_b = runtime_b.read(cx).project();
         assert_eq!(project_a.id(), project_b.id(), "两个窗口现在共享 C");
         assert!(!project_a.is_disposed());
-        let sessions = keyide_ui::host::current_application(cx)
+        let sessions = keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .window_sessions();
         assert_eq!(sessions.window_count(), 2);
@@ -655,7 +655,7 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
     cx.run_until_parked();
     let runtime_a = cx.read(|cx| runtime_of(&view_a, cx));
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -825,7 +825,7 @@ fn restart_restores_multiple_project_windows_with_geometry_tabs_and_layouts(
     );
 
     let restored_application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("重启应用")
             .clone()
     });

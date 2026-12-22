@@ -4,7 +4,7 @@
 use keyide_platform::Application;
 use keyide_platform::plugin::PluginId;
 use keyide_platform::tool_windows::{TOOL_WINDOW_EP, ToolWindowAnchor, ToolWindowDescriptor};
-use keyide_ui::panels::{PanelFactory, PanelFacts, placeholder_factory};
+use keyide_ui::api::panels::{PanelFactory, PanelFacts, placeholder_factory};
 
 pub const PLACEHOLDER_PLUGIN_ID: PluginId = PluginId("idea.placeholders");
 

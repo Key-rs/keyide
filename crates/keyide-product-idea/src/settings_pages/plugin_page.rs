@@ -7,8 +7,8 @@ use keyide_platform::application::{Application, Project};
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 use keyide_platform::settings_pages::{Configurable, SettingsField, SettingsFieldKind};
-use keyide_ui::kit::component::input::InputState;
-use keyide_ui::kit::{App, AppContext as _, Context, Entity, SharedString, Window};
+use keyide_ui::api::kit::component::input::InputState;
+use keyide_ui::api::kit::{App, AppContext as _, Context, Entity, SharedString, Window};
 
 use super::IdeaSettingsPages;
 
@@ -393,7 +393,7 @@ impl IdeaSettingsPages {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(application) = keyide_ui::host::host_application(cx) else {
+        let Some(application) = keyide_ui::api::host::host_application(cx) else {
             return;
         };
         let settings = self

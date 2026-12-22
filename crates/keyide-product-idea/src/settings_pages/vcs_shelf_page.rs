@@ -17,8 +17,8 @@ use std::rc::Rc;
 use keyide_platform::application::Project;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::kit::component::input::{InputEvent, InputState};
-use keyide_ui::kit::{
+use keyide_ui::api::kit::component::input::{InputEvent, InputState};
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, TestSupportExt as _, Window, div, px,
@@ -114,7 +114,7 @@ fn build_spec(
     state: Rc<RefCell<ShelfUiState>>,
     path_input: Entity<InputState>,
     settings: Option<SettingsService>,
-    weak: keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
+    weak: keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
     subscription: Subscription,
 ) -> FormPageSpec {
     let default_path = default_shelf_path(project.as_ref());

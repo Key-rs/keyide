@@ -4,7 +4,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use keyide_platform::language::{LanguageClientInfo, LanguageServerConfig};
-use keyide_ui::runtime::language::LanguageRuntimeOptions;
+use keyide_ui::api::runtime::language::LanguageRuntimeOptions;
 
 /// 产品 LSP 客户端身份（平台 `clientInfo` 由产品注入，不硬编码进平台层）。
 pub fn language_client_info() -> LanguageClientInfo {

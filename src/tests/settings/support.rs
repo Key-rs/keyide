@@ -15,8 +15,8 @@ use gpui_kit::{
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::{IdeaSettingsPages, IdeaSettingsPagesController};
-use keyide_ui::host::{host_application, host_project};
-use keyide_ui::settings::ui::{SettingsPagesController as _, SettingsView};
+use keyide_ui::api::host::{host_application, host_project};
+use keyide_ui::api::settings::ui::{SettingsPagesController as _, SettingsView};
 
 /// 相对/绝对矩形 `(x, y, w, h)`，供几何断言复用。
 pub type Rect = (f32, f32, f32, f32);

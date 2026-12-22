@@ -19,7 +19,7 @@ fn product_diagnostic_bundle_includes_layout_extensions_settings_errors_and_cras
     });
     cx.run_until_parked();
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });

@@ -4,7 +4,7 @@ use gpui_kit::{
     AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext,
     Window, div, px, size,
 };
-use keyide_ui::runtime::TaskServiceGpuiExt as _;
+use keyide_ui::api::runtime::TaskServiceGpuiExt as _;
 
 struct Harness;
 
@@ -172,7 +172,7 @@ fn status_bar_shows_editor_position_line_ending_encoding_and_indent(cx: &mut Tes
 fn status_bar_renders_build_state_item_when_build_is_active(cx: &mut TestAppContext) {
     use keyide_platform::application::Application;
     use keyide_platform::ui::host::HostWindowId;
-    use keyide_ui::chrome::status_bar::{
+    use keyide_ui::api::chrome::status_bar::{
         StatusBarBuildInfo, StatusBarBuildState, StatusBarHost, StatusBarLeftContent,
         StatusBarTaskInfo, install_status_bar_host,
     };
@@ -304,8 +304,8 @@ fn status_bar_items_dispatch_real_toolwindow_and_build_actions(cx: &mut TestAppC
     };
     use keyide_platform::application::Application;
     use keyide_platform::ui::host::HostWindowId;
-    use keyide_ui::actions::builtin::FocusToolWindow;
-    use keyide_ui::chrome::status_bar::{
+    use keyide_ui::api::actions::builtin::FocusToolWindow;
+    use keyide_ui::api::chrome::status_bar::{
         StatusBarBuildInfo, StatusBarBuildState, StatusBarEditorInfo, StatusBarHost,
         StatusBarLeftContent, StatusBarTaskInfo, install_status_bar_host, status_bar,
     };

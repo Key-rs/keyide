@@ -2,8 +2,8 @@
 //!
 //! SET-2 起 keyide 自有的运行配置/调试适配器/测试命令/语言服务器页不再出现在设置树与
 //! 设置窗口路由中（底层数据契约保留在平台/UI schema）；特征见 PLAN §4.2。
-//! 通过 `keyide_ui::settings::ui::{SettingsPagesProvider, SettingsPagesController}` 接入通用设置壳；
-//! 产品运行时副作用经 `keyide_ui::host::{ActionHost, SettingsHost}` 调用。
+//! 通过 `keyide_ui::api::settings::ui::{SettingsPagesProvider, SettingsPagesController}` 接入通用设置壳；
+//! 产品运行时副作用经 `keyide_ui::api::host::{ActionHost, SettingsHost}` 调用。
 
 mod accessibility;
 mod actions_on_save_page;
@@ -66,13 +66,13 @@ use std::any::Any;
 use std::rc::Rc;
 
 use keyide_platform::application::{Application, Project};
-use keyide_ui::kit::component::input::InputState;
-use keyide_ui::kit::{
+use keyide_ui::api::kit::component::input::InputState;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, Context, Entity, SharedString, Subscription, WeakEntity,
     Window,
 };
-use keyide_ui::settings::ui::tree::TreeNode;
-use keyide_ui::settings::ui::{
+use keyide_ui::api::settings::ui::tree::TreeNode;
+use keyide_ui::api::settings::ui::{
     SettingsApplyContext, SettingsPageInit, SettingsPagesController, SettingsPagesProvider,
     SettingsView,
 };
@@ -82,7 +82,7 @@ use plugin_page::PluginPagesDraft;
 use registry::{PageInitContext, SettingsPageModule};
 
 pub fn tr(cx: &App, key: &str) -> SharedString {
-    keyide_ui::host::host_application(cx)
+    keyide_ui::api::host::host_application(cx)
         .map(|application| application.i18n().text_or_key(key))
         .unwrap_or_else(|| key.to_string())
         .into()
@@ -125,8 +125,8 @@ pub struct IdeaSettingsPages {
     actions_on_save_ui: actions_on_save_page::ActionsOnSaveUiState,
     console_font_ui: console_font_page::ConsoleFontUiState,
     external_tools_ui: external_tools_page::ExternalToolsUiState,
-    notifications_scroll: keyide_ui::kit::ScrollHandle,
-    menus_scroll: keyide_ui::kit::ScrollHandle,
+    notifications_scroll: keyide_ui::api::kit::ScrollHandle,
+    menus_scroll: keyide_ui::api::kit::ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -435,8 +435,8 @@ impl IdeaSettingsPages {
             actions_on_save_ui,
             console_font_ui,
             external_tools_ui,
-            notifications_scroll: keyide_ui::kit::ScrollHandle::new(),
-            menus_scroll: keyide_ui::kit::ScrollHandle::new(),
+            notifications_scroll: keyide_ui::api::kit::ScrollHandle::new(),
+            menus_scroll: keyide_ui::api::kit::ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -600,7 +600,7 @@ impl IdeaSettingsPages {
 
     fn validate_pages(&self, cx: &App) -> Result<(), (String, String)> {
         if let Some(application) =
-            keyide_ui::host::host_application(cx).or_else(|| self.application.clone())
+            keyide_ui::api::host::host_application(cx).or_else(|| self.application.clone())
         {
             for entry in keyide_platform::settings_pages::pages(&application) {
                 if let Err(message) = entry.value.validate() {
@@ -764,7 +764,7 @@ impl IdeaSettingsPages {
             || has_module_updates
             || keymap_dirty
         {
-            use keyide_ui::settings::schema;
+            use keyide_ui::api::settings::schema;
             schema::register_schema(project.application())
                 .map_err(|error| ("look-feel".to_string(), error.to_string()))?;
             let transaction = project.settings_service().transaction(|transaction| {
@@ -865,7 +865,7 @@ impl IdeaSettingsPages {
                 }
                 if keymap_dirty {
                     transaction.set(
-                        &keyide_ui::settings::schema::keymap_settings_key(),
+                        &keyide_ui::api::settings::schema::keymap_settings_key(),
                         keymap_snapshot.clone(),
                     )?;
                 }
@@ -908,7 +908,7 @@ impl IdeaSettingsPages {
                     return Err(("presentation-assistant".to_string(), error.to_string()));
                 }
                 if let keyide_platform::settings::SettingsError::Validation { key, .. } = &error
-                    && key == keyide_ui::settings::schema::KEYMAP_SETTINGS_KEY
+                    && key == keyide_ui::api::settings::schema::KEYMAP_SETTINGS_KEY
                 {
                     return Err(("keymap".to_string(), error.to_string()));
                 }
@@ -1292,7 +1292,7 @@ impl IdeaSettingsPages {
         page_id: &str,
         factory_key: &str,
         node: &TreeNode,
-        style: &keyide_ui::design::Settings,
+        style: &keyide_ui::api::design::Settings,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if let Some(module) = self
@@ -1436,7 +1436,7 @@ impl SettingsPagesController for IdeaSettingsPagesController {
         page_id: &str,
         factory_key: &str,
         node: &TreeNode,
-        style: &keyide_ui::design::Settings,
+        style: &keyide_ui::api::design::Settings,
         _window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
@@ -1480,31 +1480,31 @@ pub fn provider() -> Rc<dyn SettingsPagesProvider> {
 
 /// 安装 IDEA 设置页提供者（产品安装时调用）。
 pub fn install(cx: &mut App) {
-    keyide_ui::settings::ui::install_settings_pages_provider(cx, provider());
+    keyide_ui::api::settings::ui::install_settings_pages_provider(cx, provider());
 }
 
 /// IDEA 设置目录提供者（静态分类树 + 插件页合并）。
 pub struct IdeaSettingsCatalogProvider;
 
-impl keyide_ui::settings::ui::SettingsCatalogProvider for IdeaSettingsCatalogProvider {
+impl keyide_ui::api::settings::ui::SettingsCatalogProvider for IdeaSettingsCatalogProvider {
     fn build_tree(&self, application: Option<&Application>) -> Vec<TreeNode> {
         crate::settings_catalog::build_tree(application)
     }
 }
 
-pub fn catalog_provider() -> Rc<dyn keyide_ui::settings::ui::SettingsCatalogProvider> {
+pub fn catalog_provider() -> Rc<dyn keyide_ui::api::settings::ui::SettingsCatalogProvider> {
     Rc::new(IdeaSettingsCatalogProvider)
 }
 
 pub fn install_catalog(cx: &mut App) {
-    keyide_ui::settings::ui::install_settings_catalog_provider(cx, catalog_provider());
+    keyide_ui::api::settings::ui::install_settings_catalog_provider(cx, catalog_provider());
 }
 
 pub fn install_if_missing(cx: &mut App) {
-    if keyide_ui::settings::ui::settings_pages_provider(cx).is_none() {
+    if keyide_ui::api::settings::ui::settings_pages_provider(cx).is_none() {
         install(cx);
     }
-    if keyide_ui::settings::ui::settings_catalog_provider(cx).is_none() {
+    if keyide_ui::api::settings::ui::settings_catalog_provider(cx).is_none() {
         install_catalog(cx);
     }
 }
@@ -1517,7 +1517,7 @@ pub fn catalog_tree_for(application: Option<&Application>) -> Vec<TreeNode> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_ui::settings::ui::tree::NodeKind;
+    use keyide_ui::api::settings::ui::tree::NodeKind;
 
     fn find<'a>(nodes: &'a [TreeNode], id: &str) -> Option<&'a TreeNode> {
         for node in nodes {

@@ -33,22 +33,22 @@ pub fn register_panel_factories(cx: &mut gpui_kit::App, profile: &crate::product
             .any(|plugin| plugin.descriptor().id.0 == id)
     };
     if loaded("vcs-github") {
-        keyide_ui::panels::register_panel_factory(
+        keyide_ui::api::panels::register_panel_factory(
             cx,
             "pull-requests",
             vcs_github::pull_requests_factory,
         );
     }
     if loaded("git") {
-        keyide_ui::panels::register_panel_factory(cx, "commit", git::commit_factory);
-        keyide_ui::panels::register_panel_factory(cx, "diff", git::diff_factory);
+        keyide_ui::api::panels::register_panel_factory(cx, "commit", git::commit_factory);
+        keyide_ui::api::panels::register_panel_factory(cx, "diff", git::diff_factory);
     }
     if loaded("cmake") {
-        keyide_ui::panels::register_panel_factory(cx, "targets", cmake::targets_factory);
+        keyide_ui::api::panels::register_panel_factory(cx, "targets", cmake::targets_factory);
     }
     if profile.id == keyide_product_idea::ID {
         for key in ["database", "python-console", "rust"] {
-            keyide_ui::panels::register_panel_factory(
+            keyide_ui::api::panels::register_panel_factory(
                 cx,
                 key,
                 keyide_product_idea::placeholders::panel_factory,
@@ -151,9 +151,9 @@ mod tests {
         assert_eq!(owned, expected, "面板名字的归属单元变了");
     }
 
-    fn probe_facts(name: &'static str) -> keyide_ui::panels::PanelFacts {
-        keyide_ui::panels::PanelFacts {
-            name: keyide_ui::panels::PanelName(name),
+    fn probe_facts(name: &'static str) -> keyide_ui::api::panels::PanelFacts {
+        keyide_ui::api::panels::PanelFacts {
+            name: keyide_ui::api::panels::PanelName(name),
             title: "探测",
             hint: "探测",
             closable: true,
@@ -168,14 +168,16 @@ mod tests {
             register_panel_factories(cx, &crate::product::MINIMAL);
             for key in ["pull-requests", "commit", "diff", "targets"] {
                 assert!(
-                    keyide_ui::panels::plugin_panel_factory(cx, key, probe_facts(key)).is_none(),
+                    keyide_ui::api::panels::plugin_panel_factory(cx, key, probe_facts(key))
+                        .is_none(),
                     "minimal 不应注册未装载插件的面板工厂 {key}"
                 );
             }
             register_panel_factories(cx, &crate::product::IDEA);
             for key in ["pull-requests", "commit", "diff", "targets"] {
                 assert!(
-                    keyide_ui::panels::plugin_panel_factory(cx, key, probe_facts(key)).is_some(),
+                    keyide_ui::api::panels::plugin_panel_factory(cx, key, probe_facts(key))
+                        .is_some(),
                     "IDEA 应注册插件面板工厂 {key}"
                 );
             }

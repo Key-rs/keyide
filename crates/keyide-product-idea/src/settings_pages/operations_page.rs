@@ -2,17 +2,17 @@
 //! 崩溃上报摘要与远程开发接口边界状态；全部状态实时读平台服务和产品设置。
 
 use keyide_platform::updater::UpdateChannel;
-use keyide_ui::kit::{
+use keyide_ui::api::kit::{
     AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
 };
 
 use super::IdeaSettingsPages;
 use super::plugins_page::key_value_line;
-use keyide_ui::design::Settings;
-use keyide_ui::settings::schema::CredentialBackendKind;
-use keyide_ui::settings::ui::forms::{group_card, paragraph};
-use keyide_ui::settings::ui::tree::TreeNode;
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::settings::schema::CredentialBackendKind;
+use keyide_ui::api::settings::ui::forms::{group_card, paragraph};
+use keyide_ui::api::settings::ui::tree::TreeNode;
 
 impl IdeaSettingsPages {
     pub(super) fn operations_page(
@@ -24,7 +24,7 @@ impl IdeaSettingsPages {
         let Some(application) = self
             .application
             .clone()
-            .or_else(|| keyide_ui::host::host_application(cx))
+            .or_else(|| keyide_ui::api::host::host_application(cx))
         else {
             return div()
                 .flex()
@@ -37,15 +37,15 @@ impl IdeaSettingsPages {
                 .into_any_element();
         };
         let credential_backend =
-            keyide_ui::settings::ui::operations::credential_backend(&application);
+            keyide_ui::api::settings::ui::operations::credential_backend(&application);
         let telemetry = application.telemetry().snapshot();
         let updater = application.updater();
         let update_settings = updater.settings();
         let update_state = updater.state();
         let (crash_count, latest_crash) =
-            keyide_ui::settings::ui::operations::recent_crash_summary(&application);
+            keyide_ui::api::settings::ui::operations::recent_crash_summary(&application);
         let (remote_providers, remote_targets) =
-            keyide_ui::settings::ui::operations::remote_summary(&application);
+            keyide_ui::api::settings::ui::operations::remote_summary(&application);
 
         let credential_rows: Vec<AnyElement> = vec![
             key_value_line(
@@ -66,10 +66,11 @@ impl IdeaSettingsPages {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = keyide_ui::settings::ui::operations::set_credential_backend(
-                                &application,
-                                CredentialBackendKind::System,
-                            );
+                            let _ =
+                                keyide_ui::api::settings::ui::operations::set_credential_backend(
+                                    &application,
+                                    CredentialBackendKind::System,
+                                );
                         }
                     },
                     cx,
@@ -82,10 +83,11 @@ impl IdeaSettingsPages {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = keyide_ui::settings::ui::operations::set_credential_backend(
-                                &application,
-                                CredentialBackendKind::EncryptedFile,
-                            );
+                            let _ =
+                                keyide_ui::api::settings::ui::operations::set_credential_backend(
+                                    &application,
+                                    CredentialBackendKind::EncryptedFile,
+                                );
                         }
                     },
                     cx,
@@ -130,7 +132,7 @@ impl IdeaSettingsPages {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = keyide_ui::settings::ui::operations::set_telemetry_enabled(
+                            let _ = keyide_ui::api::settings::ui::operations::set_telemetry_enabled(
                                 &application,
                                 !telemetry.enabled,
                             );
@@ -155,7 +157,7 @@ impl IdeaSettingsPages {
                 {
                     let application = application.clone();
                     move |_| {
-                        let _ = keyide_ui::settings::ui::operations::set_update_channel(
+                        let _ = keyide_ui::api::settings::ui::operations::set_update_channel(
                             &application,
                             channel,
                         );
@@ -190,7 +192,7 @@ impl IdeaSettingsPages {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = keyide_ui::settings::ui::operations::set_silent_updates(
+                            let _ = keyide_ui::api::settings::ui::operations::set_silent_updates(
                                 &application,
                                 !update_settings.silent_updates,
                             );
@@ -206,7 +208,7 @@ impl IdeaSettingsPages {
                     {
                         let application = application.clone();
                         move |_| {
-                            let _ = keyide_ui::settings::ui::operations::check_for_updates(
+                            let _ = keyide_ui::api::settings::ui::operations::check_for_updates(
                                 &application,
                             );
                         }
@@ -346,7 +348,7 @@ fn group_section(
                 .child(
                     div()
                         .text_size(px(13.))
-                        .font_weight(keyide_ui::kit::FontWeight::SEMIBOLD)
+                        .font_weight(keyide_ui::api::kit::FontWeight::SEMIBOLD)
                         .text_color(s.text)
                         .child(title.to_string()),
                 )
@@ -361,7 +363,7 @@ fn operation_button(
     id: &'static str,
     label: &'static str,
     active: bool,
-    action: impl Fn(&mut keyide_ui::kit::App) + 'static,
+    action: impl Fn(&mut keyide_ui::api::kit::App) + 'static,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     div()

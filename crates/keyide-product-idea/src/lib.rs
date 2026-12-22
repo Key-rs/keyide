@@ -33,7 +33,7 @@ use keyide_platform::ui::theme::IconSource;
 use keyide_platform::ui::welcome::{
     OnboardingStepDescriptor, WelcomeActionDescriptor, WelcomeScreenProviderDescriptor,
 };
-use keyide_ui::workbench::WorkbenchConfig;
+use keyide_ui::api::workbench::WorkbenchConfig;
 
 pub const ID: &str = "idea";
 pub const DISPLAY_NAME: &str = "IDEA";
@@ -57,7 +57,7 @@ pub const PRODUCT_PANEL_KEYS: &[&str] = &["editor", "commit", "targets", "diff"]
 pub fn workbench_config() -> WorkbenchConfig {
     let mut config = WorkbenchConfig::new(ID, DISPLAY_NAME, HOME_TITLE)
         .with_logo(IconSource::bytes(LOGO_SVG.to_vec()));
-    for descriptor in keyide_ui::panels::builtin_general_panels() {
+    for descriptor in keyide_ui::api::panels::builtin_general_panels() {
         config = config.with_panel_factory_key(descriptor.factory_key);
     }
     for key in PRODUCT_PANEL_KEYS {
@@ -288,7 +288,7 @@ mod tests {
         let config = workbench_config();
         assert!(config.validate().is_ok());
         assert_eq!(config.product_id, "idea");
-        for descriptor in keyide_ui::panels::builtin_general_panels() {
+        for descriptor in keyide_ui::api::panels::builtin_general_panels() {
             assert!(config.panel_factory_keys.contains(&descriptor.factory_key));
         }
         for key in PRODUCT_PANEL_KEYS {

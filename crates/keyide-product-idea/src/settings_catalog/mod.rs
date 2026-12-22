@@ -15,7 +15,7 @@ use keyide_platform::ui::settings::{
     SETTINGS_GROUP_EP, SettingsAssemblyInput, SettingsFilterContext, SettingsNode, SettingsOwner,
     assemble_settings_snapshot,
 };
-use keyide_ui::settings::ui::tree::{NodeKind, TreeNode};
+use keyide_ui::api::settings::ui::tree::{NodeKind, TreeNode};
 
 use crate::settings_builtin;
 
@@ -614,7 +614,7 @@ mod tests {
             ("默认排除", "language.default-exclusions"),
             ("智能键", "editor.code.smart-keys"),
         ] {
-            let hits = keyide_ui::settings::ui::tree::search(&tree, query, 16);
+            let hits = keyide_ui::api::settings::ui::tree::search(&tree, query, 16);
             assert!(
                 hits.iter().any(|hit| hit.id == expected),
                 "搜索 {query:?} 应命中 {expected}: {hits:?}"
@@ -622,7 +622,7 @@ mod tests {
         }
         for removed_query in ["Maven 导入", "Kotlin 脚本", "注解处理器"] {
             assert!(
-                keyide_ui::settings::ui::tree::search(&tree, removed_query, 16).is_empty(),
+                keyide_ui::api::settings::ui::tree::search(&tree, removed_query, 16).is_empty(),
                 "已移除/非目标页面不应被搜索命中: {removed_query}"
             );
         }
@@ -902,7 +902,7 @@ mod tests {
             path_titles(&tree, "runtime.vendor.demo.settings").as_deref(),
             Some("其他设置 / Demo 设置")
         );
-        let hits = keyide_ui::settings::ui::tree::search(&tree, "vendor.demo", 8);
+        let hits = keyide_ui::api::settings::ui::tree::search(&tree, "vendor.demo", 8);
         assert!(
             hits.iter()
                 .any(|hit| hit.id == "runtime.vendor.demo.settings")

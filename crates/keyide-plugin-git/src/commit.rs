@@ -13,22 +13,22 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use keyide_platform::vcs::{FileStatus, VcsCapabilities, VcsChange};
-use keyide_ui::kit::component::dock::{BasePanel, Panel, PanelEvent};
-use keyide_ui::kit::component::input::{InputEvent, Textarea, TextareaState};
-use keyide_ui::kit::component::{Icon, IconName};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::kit::component::dock::{BasePanel, Panel, PanelEvent};
+use keyide_ui::api::kit::component::input::{InputEvent, Textarea, TextareaState};
+use keyide_ui::api::kit::component::{Icon, IconName};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, TestSupportExt as _, Window, div, img, px,
 };
 
-use keyide_ui::actions::ShowDiffAction;
-use keyide_ui::design::{
+use keyide_ui::api::actions::ShowDiffAction;
+use keyide_ui::api::design::{
     Settings, Vcs, current_file_icon, current_icon, current_ide_theme, current_mono_font,
 };
-use keyide_ui::panels::PanelFacts;
+use keyide_ui::api::panels::PanelFacts;
 
 use crate::vcs::{VcsRuntime, VcsStatus};
 
@@ -89,7 +89,7 @@ pub struct CommitPanel {
 
 impl CommitPanel {
     pub fn new(facts: PanelFacts, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let runtime = keyide_ui::panels::panel_service::<Entity<VcsRuntime>>(cx);
+        let runtime = keyide_ui::api::panels::panel_service::<Entity<VcsRuntime>>(cx);
         let seen_commit_serial = runtime
             .as_ref()
             .map(|handle| handle.read(cx).commit_serial())
@@ -149,7 +149,7 @@ impl CommitPanel {
                     if !summary.is_empty() {
                         let message = format!("已提交：{summary}");
                         window.defer(cx, move |window, cx| {
-                            if let Some(host) = keyide_ui::panels::panel_host(cx) {
+                            if let Some(host) = keyide_ui::api::panels::panel_host(cx) {
                                 (host.notify_info)(
                                     window,
                                     cx,
@@ -242,7 +242,7 @@ impl CommitPanel {
         let root = runtime.read(cx).root().map(std::path::Path::to_path_buf);
         let name = crate::vcs::relative_display(root.as_deref(), &selected);
         let description = format!("是否要回滚 {name} 的本地更改？此操作无法撤销。");
-        if let Some(host) = keyide_ui::panels::panel_host(cx) {
+        if let Some(host) = keyide_ui::api::panels::panel_host(cx) {
             (host.confirm)(
                 cx,
                 "回滚更改",
@@ -264,7 +264,7 @@ impl CommitPanel {
         runtime: &Entity<VcsRuntime>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> keyide_ui::kit::AnyElement {
+    ) -> keyide_ui::api::kit::AnyElement {
         let Some(theme) = current_ide_theme(cx) else {
             return div().size_full().into_any_element();
         };
@@ -327,8 +327,8 @@ impl CommitPanel {
             .child(show_diff)
             .child(rollback);
 
-        let host_for_open = keyide_ui::panels::panel_host(cx);
-        let mut rows: Vec<keyide_ui::kit::AnyElement> = Vec::new();
+        let host_for_open = keyide_ui::api::panels::panel_host(cx);
+        let mut rows: Vec<keyide_ui::api::kit::AnyElement> = Vec::new();
         let mut row_index = 0usize;
         if lists.iter().all(|list| list.changes.is_empty()) {
             let message = match status {
@@ -595,7 +595,7 @@ impl CommitPanel {
         runtime: &Entity<VcsRuntime>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> keyide_ui::kit::AnyElement {
+    ) -> keyide_ui::api::kit::AnyElement {
         let Some(theme) = current_ide_theme(cx) else {
             return div().size_full().into_any_element();
         };
@@ -748,7 +748,7 @@ impl CommitPanel {
                         .px(px(12.))
                         .pb(px(4.))
                         .text_size(px(12.))
-                        .line_height(keyide_ui::kit::relative(1.4))
+                        .line_height(keyide_ui::api::kit::relative(1.4))
                         .text_color(s.error)
                         .child(error),
                 )
@@ -775,7 +775,7 @@ impl CommitPanel {
         busy: bool,
         has_included: bool,
         cx: &mut Context<Self>,
-    ) -> keyide_ui::kit::AnyElement {
+    ) -> keyide_ui::api::kit::AnyElement {
         let can_commit = capabilities.commit && !busy && has_included;
         let runtime_commit = runtime.clone();
         let message_input = self.message_input.clone();
@@ -820,7 +820,7 @@ impl CommitPanel {
             .cursor_pointer()
             .hover(move |style| style.bg(hover_bg))
             // 齿轮自身的按下不能触发面板级“点外面关闭”，否则点击会先关再开。
-            .on_mouse_down(keyide_ui::kit::MouseButton::Left, |_, _, cx| {
+            .on_mouse_down(keyide_ui::api::kit::MouseButton::Left, |_, _, cx| {
                 cx.stop_propagation()
             })
             .on_click(
@@ -860,7 +860,7 @@ impl CommitPanel {
         capabilities: VcsCapabilities,
         busy: bool,
         amend: bool,
-    ) -> keyide_ui::kit::AnyElement {
+    ) -> keyide_ui::api::kit::AnyElement {
         let runtime_for_check = runtime.clone();
         let amend_checkbox = render_checkbox(
             "commit-options-amend",
@@ -884,7 +884,7 @@ impl CommitPanel {
             .absolute()
             .right(px(8.))
             .bottom(px(38.))
-            .w(keyide_ui::kit::relative(0.86))
+            .w(keyide_ui::api::kit::relative(0.86))
             .max_w(px(320.))
             .p(px(10.))
             .rounded(px(8.))
@@ -892,7 +892,7 @@ impl CommitPanel {
             .border_1()
             .border_color(s.menu_border)
             // 弹层内部的按下不冒泡到面板级关闭处理；点击外部由面板关闭。
-            .on_mouse_down(keyide_ui::kit::MouseButton::Left, |_, _, cx| {
+            .on_mouse_down(keyide_ui::api::kit::MouseButton::Left, |_, _, cx| {
                 cx.stop_propagation()
             })
             .child(
@@ -942,7 +942,7 @@ impl BasePanel for CommitPanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        keyide_ui::panels::is_panel_visible(cx, self.facts.name)
+        keyide_ui::api::panels::is_panel_visible(cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {
@@ -971,7 +971,7 @@ impl Render for CommitPanel {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(
-                keyide_ui::kit::MouseButton::Left,
+                keyide_ui::api::kit::MouseButton::Left,
                 cx.listener(|this: &mut CommitPanel, _: &MouseDownEvent, _, cx| {
                     if this.show_options {
                         this.show_options = false;
@@ -1066,7 +1066,7 @@ fn legend_entries(included: &[VcsChange], vcs: &Vcs) -> Vec<(String, Hsla)> {
 
 #[allow(clippy::too_many_arguments)]
 fn render_checkbox(
-    id: impl Into<keyide_ui::kit::ElementId>,
+    id: impl Into<keyide_ui::api::kit::ElementId>,
     label: impl Into<SharedString>,
     state: TriState,
     enabled: bool,
@@ -1113,7 +1113,7 @@ fn render_checkbox(
     checkbox.into_any_element()
 }
 
-type AnyElementAlias = keyide_ui::kit::AnyElement;
+type AnyElementAlias = keyide_ui::api::kit::AnyElement;
 
 fn toolbar_button(
     s: &Settings,

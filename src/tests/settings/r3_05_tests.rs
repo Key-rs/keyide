@@ -5,7 +5,7 @@ use gpui_kit::AppContext as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Entity, TestAppContext, Window};
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 use std::path::PathBuf;
 
 fn temp_base(tag: &str) -> (PathBuf, PathBuf) {
@@ -37,16 +37,16 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     let (view, cx) = cx.add_window_view(SettingsView::new);
     let tree = view.read_with(cx, |view, _| view.tree().to_vec());
     // 目录已补齐：新 Community 页面可检索且带关键词
-    let hits = keyide_ui::settings::ui::search_tree(&tree, "嵌入提示", 16);
+    let hits = keyide_ui::api::settings::ui::search_tree(&tree, "嵌入提示", 16);
     assert!(hits.iter().any(|hit| hit.page_id == "editor.inlay-hints"));
-    let hits = keyide_ui::settings::ui::search_tree(&tree, "MCP 服务器", 16);
+    let hits = keyide_ui::api::settings::ui::search_tree(&tree, "MCP 服务器", 16);
     assert!(hits.iter().any(|hit| hit.page_id == "ai.mcp-server"));
-    let hits = keyide_ui::settings::ui::search_tree(&tree, "智能键", 16);
+    let hits = keyide_ui::api::settings::ui::search_tree(&tree, "智能键", 16);
     assert!(
         hits.iter()
             .any(|hit| hit.page_id == "editor.code.smart-keys")
     );
-    let hits = keyide_ui::settings::ui::search_tree(&tree, "XML 目录", 16);
+    let hits = keyide_ui::api::settings::ui::search_tree(&tree, "XML 目录", 16);
     assert!(hits.iter().any(|hit| hit.page_id == "language.xml.catalog"));
 
     // 选项模型真实消费者：注册 schema、可查询、可搜索

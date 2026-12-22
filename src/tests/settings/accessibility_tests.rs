@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -250,7 +250,7 @@ fn accessibility_page_controls_defaults_linkage_apply_persist_and_reset(cx: &mut
             Some("125%")
         );
     });
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     assert_eq!(
         settings

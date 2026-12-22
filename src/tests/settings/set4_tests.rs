@@ -10,7 +10,7 @@ use keyide_platform::settings_pages::SettingsField;
 use keyide_platform::ui::settings::{
     APPLICATION_CONFIGURABLE_EP, ConfigurableEP, PROJECT_CONFIGURABLE_EP, SCHEMA_FORM_FACTORY_KEY,
 };
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 fn temp_root(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let base = std::env::temp_dir().join(format!("keyide-set4-{}-{tag}", std::process::id()));
@@ -24,9 +24,9 @@ fn temp_root(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
 }
 
 fn find_node<'a>(
-    nodes: &'a [keyide_ui::settings::ui::tree::TreeNode],
+    nodes: &'a [keyide_ui::api::settings::ui::tree::TreeNode],
     id: &str,
-) -> Option<&'a keyide_ui::settings::ui::tree::TreeNode> {
+) -> Option<&'a keyide_ui::api::settings::ui::tree::TreeNode> {
     for node in nodes {
         if node.id == id {
             return Some(node);
@@ -49,7 +49,7 @@ fn plugin_crates_contribute_owned_pages_toggle_and_preserve_settings(cx: &mut Te
     });
     cx.run_until_parked();
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -85,7 +85,10 @@ fn plugin_crates_contribute_owned_pages_toggle_and_preserve_settings(cx: &mut Te
             node.owner,
             Some(keyide_platform::ui::settings::SettingsOwner::plugin(owner))
         );
-        assert_eq!(node.kind, keyide_ui::settings::ui::tree::NodeKind::Page);
+        assert_eq!(
+            node.kind,
+            keyide_ui::api::settings::ui::tree::NodeKind::Page
+        );
     }
     assert_eq!(
         tree::path_ids(&tree, "vcs.git")
@@ -203,7 +206,7 @@ fn extension_host_schema_form_projection_renders_applies_and_withdraws(cx: &mut 
     });
     cx.run_until_parked();
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });

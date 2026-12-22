@@ -1,6 +1,6 @@
-//! Search Everywhere 薄出口（F-8.2 起实现位于 `keyide_ui::search`）。
+//! Search Everywhere 薄出口（F-8.2 起实现位于 `keyide_ui::api::search`）。
 
-pub use keyide_ui::search::{ProductSearchHost, install_contributors};
+pub use keyide_ui::api::search::{ProductSearchHost, install_contributors};
 
 #[cfg(test)]
 mod tests {

@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::dock::panels;
 use crate::dock::skin::KeyideDock;
 use crate::plugin::PanelName;
-use keyide_ui::dialogs::DialogRuntime;
+use keyide_ui::api::dialogs::DialogRuntime;
 
 /// 只装停靠区的最小窗口。生产入口是 `Workspace`，但它要读存档、建 OS 窗口，
 /// 渲染契约只需要"一个戴着本皮肤的 DockArea 在窗口里画过一帧"。
@@ -33,13 +33,13 @@ impl Render for Harness {
 }
 
 fn dialog_runtime(cx: &mut gpui_kit::App) -> Entity<DialogRuntime> {
-    let dialog_service = keyide_ui::host::current_application(cx)
+    let dialog_service = keyide_ui::api::host::current_application(cx)
         .map(|application| (*application.dialogs()).clone())
         .unwrap_or_default();
     cx.new(|cx| {
         DialogRuntime::new(
             dialog_service,
-            Some(std::rc::Rc::new(keyide_ui::dialogs::handle_outcome)),
+            Some(std::rc::Rc::new(keyide_ui::api::dialogs::handle_outcome)),
             cx,
         )
     })

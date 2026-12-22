@@ -27,8 +27,8 @@ pub mod tool_windows;
 pub mod tree;
 
 #[allow(unused_imports)]
-pub use keyide_ui::actions::builtin::{
+pub use keyide_ui::api::actions::builtin::{
     FocusToolWindow, HideToolWindow, OpenToolwindowMenu, ResetToolWindowLayoutAction,
 };
 #[allow(unused_imports)]
-pub use keyide_ui::tool_windows::dock::{Click, ToolwindowMenuAnchor, click_semantics};
+pub use keyide_ui::api::tool_windows::dock::{Click, ToolwindowMenuAnchor, click_semantics};

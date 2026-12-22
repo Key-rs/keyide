@@ -95,7 +95,7 @@ fn pump_until(
 
 fn host_status(cx: &mut TestAppContext, plugin_id: &str) -> Option<HostStatus> {
     cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .and_then(|application| application.extension_hosts().host(plugin_id))
             .map(|snapshot| snapshot.status)
     })
@@ -131,7 +131,7 @@ fn open_plugins_settings(cx: &mut TestAppContext) -> (AnyWindowHandle, AnyWindow
 }
 
 fn fixture_has_command(cx: &gpui_kit::App, id: &str) -> bool {
-    let Some(application) = keyide_ui::host::current_application(cx) else {
+    let Some(application) = keyide_ui::api::host::current_application(cx) else {
         return false;
     };
     application
@@ -166,7 +166,7 @@ impl CommandContext for AppCommandContext<'_> {
 
 fn execute_plugin_command(cx: &mut TestAppContext, command_id: &str) {
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx)
+        let application = keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone();
         let command = application
@@ -273,7 +273,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
 
     // 未匹配 onStartup：进程不得启动，静态命令/设置/语言/文件类型/调试适配器立即可见。
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx)
+        let application = keyide_ui::api::host::current_application(cx)
             .expect("Application")
             .clone();
         let service = application.extension_hosts();
@@ -388,7 +388,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
         },
     );
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx)
+        let application = keyide_ui::api::host::current_application(cx)
             .expect("Application")
             .clone();
         let service = application.extension_hosts();
@@ -557,7 +557,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
 
     // 自定义静态设置值，再模拟宿主崩溃：动态贡献撤回，静态贡献与磁盘值保留。
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("Application")
             .clone()
     });
@@ -578,7 +578,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
         host_status(cx, "fixture.v2.host") == Some(HostStatus::Failed)
     });
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx).expect("Application");
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
         let service = application.extension_hosts();
         let snapshot = service.host("fixture.v2.host").expect("失败快照");
         assert!(
@@ -694,7 +694,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
     cx.update(|cx| {
         assert!(fixture_has_command(cx, "fixture.v2.hello"));
         assert!(fixture_has_command(cx, "fixture.v2.dynamic"));
-        let application = keyide_ui::host::current_application(cx).expect("Application");
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
         assert_eq!(
             application
                 .settings_service()
@@ -751,7 +751,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx).expect("Application");
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
         assert!(!application.is_plugin_enabled("fixture.v2.host").unwrap());
         assert!(!fixture_has_command(cx, "fixture.v2.hello"));
         assert!(
@@ -785,7 +785,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx).expect("Application");
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
         assert!(application.is_plugin_enabled("fixture.v2.host").unwrap());
         assert_eq!(
             host_status_unchecked(cx, "fixture.v2.host"),
@@ -824,7 +824,7 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
 }
 
 fn host_status_unchecked(cx: &gpui_kit::App, plugin_id: &str) -> Option<HostStatus> {
-    keyide_ui::host::current_application(cx)
+    keyide_ui::api::host::current_application(cx)
         .and_then(|application| application.extension_hosts().host(plugin_id))
         .map(|snapshot| snapshot.status)
 }
@@ -1003,7 +1003,7 @@ fn v2_settings_view_reflects_extension_host_activation_crash_restart_disable_and
     });
     cx.run_until_parked();
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("Application")
             .clone()
     });
@@ -1013,17 +1013,17 @@ fn v2_settings_view_reflects_extension_host_activation_crash_restart_disable_and
             .clone()
     });
     let page_id = "runtime.fixture.v2.host.settings";
-    let (view, cx) = cx.add_window_view(keyide_ui::settings::ui::SettingsView::new);
+    let (view, cx) = cx.add_window_view(keyide_ui::api::settings::ui::SettingsView::new);
     cx.update(|window, cx| {
         window.render_frame(cx);
         let tree = view.read(cx).tree().to_vec();
-        let node =
-            keyide_ui::settings::ui::tree::find(&tree, page_id).expect("v2 静态设置页应在目录中");
+        let node = keyide_ui::api::settings::ui::tree::find(&tree, page_id)
+            .expect("v2 静态设置页应在目录中");
         assert_eq!(node.title, "Fixture V2 Host 设置");
-        let path: Vec<&str> = keyide_ui::settings::ui::tree::path_ids(&tree, page_id)
+        let path: Vec<&str> = keyide_ui::api::settings::ui::tree::path_ids(&tree, page_id)
             .expect("页面路径")
             .iter()
-            .filter_map(|id| keyide_ui::settings::ui::tree::find(&tree, id))
+            .filter_map(|id| keyide_ui::api::settings::ui::tree::find(&tree, id))
             .map(|node| node.title.as_str())
             .collect();
         assert_eq!(path, vec!["其他设置", "Fixture V2 Host 设置"]);
@@ -1051,7 +1051,7 @@ fn v2_settings_view_reflects_extension_host_activation_crash_restart_disable_and
     });
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert!(keyide_ui::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
+        assert!(keyide_ui::api::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
         let greeting = view
             .read(cx)
             .schema_form_input(page_id, "fixture.v2.greeting")
@@ -1101,7 +1101,7 @@ fn v2_settings_view_reflects_extension_host_activation_crash_restart_disable_and
     });
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert!(keyide_ui::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
+        assert!(keyide_ui::api::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
         assert!(
             view.read(cx)
                 .schema_form_input(page_id, "fixture.v2.dynamicSetting")
@@ -1180,7 +1180,7 @@ fn v2_settings_view_reflects_extension_host_activation_crash_restart_disable_and
     });
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert!(keyide_ui::settings::ui::tree::find(view.read(cx).tree(), page_id).is_none());
+        assert!(keyide_ui::api::settings::ui::tree::find(view.read(cx).tree(), page_id).is_none());
         assert_eq!(
             view.read(cx).selected_page(),
             keyide_platform::ui::settings::OTHER_SETTINGS_GROUP_ID
@@ -1207,7 +1207,7 @@ fn v2_settings_view_reflects_extension_host_activation_crash_restart_disable_and
     });
     cx.update(|window, cx| {
         window.render_frame(cx);
-        assert!(keyide_ui::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
+        assert!(keyide_ui::api::settings::ui::tree::find(view.read(cx).tree(), page_id).is_some());
         view.update(cx, |view, cx| view.select_page(page_id, true, cx));
         window.render_frame(cx);
         let greeting = view

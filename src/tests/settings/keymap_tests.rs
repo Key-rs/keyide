@@ -7,10 +7,10 @@ use gpui_kit::{
 };
 use keyide_platform::keymap::DEFAULT_KEYMAP_SCHEME_ID;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::schema::{
+use keyide_ui::api::settings::schema::{
     KeymapSettings, UserKeymapScheme, keymap_settings_key, load_keymap_settings,
 };
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 use std::collections::BTreeMap;
 
 struct Harness {
@@ -180,7 +180,9 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
             assert_eq!(pages.keymap_dialog_kind(), None);
             assert_eq!(pages.keymap_menu_open(), None);
         }
-        let application = keyide_ui::host::host_application(cx).expect("应用").clone();
+        let application = keyide_ui::api::host::host_application(cx)
+            .expect("应用")
+            .clone();
         assert_eq!(
             application
                 .keymap()
@@ -434,7 +436,9 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         window.click("settings-apply", cx);
         window.render_frame(cx);
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
-        let application = keyide_ui::host::host_application(cx).expect("应用").clone();
+        let application = keyide_ui::api::host::host_application(cx)
+            .expect("应用")
+            .clone();
         let saved = load_keymap_settings(&application).expect("读取键位设置");
         assert_eq!(saved.scheme.as_deref(), Some("My Keys"));
         assert_eq!(saved.user_schemes.len(), 1);
@@ -542,7 +546,9 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         window.click("settings-apply", cx);
         window.render_frame(cx);
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
-        let application = keyide_ui::host::host_application(cx).expect("应用").clone();
+        let application = keyide_ui::api::host::host_application(cx)
+            .expect("应用")
+            .clone();
         assert_eq!(
             application
                 .keymap()

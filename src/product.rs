@@ -55,7 +55,7 @@ pub fn by_id(id: &str) -> Option<&'static ProductProfile> {
 impl ProductProfile {
     /// 产品工作台配置（UIF-3/UIF-7）：委托产品包构造 `WorkbenchConfig`（品牌/标题/logo/
     /// 面板工厂 key），IDEA 与 minimal 复用同一 `Workbench` 框架。
-    pub fn workbench_config(&self) -> keyide_ui::workbench::WorkbenchConfig {
+    pub fn workbench_config(&self) -> keyide_ui::api::workbench::WorkbenchConfig {
         if self.id == MINIMAL.id {
             keyide_product_minimal::workbench_config()
         } else {
@@ -89,7 +89,7 @@ impl ProductProfile {
     /// 产品动作目录提供者（F-4）：IDEA 完整目录 / minimal 最小目录。
     pub fn action_catalog_provider(
         &self,
-    ) -> std::rc::Rc<dyn keyide_ui::actions::kernel::ActionCatalogProvider> {
+    ) -> std::rc::Rc<dyn keyide_ui::api::actions::kernel::ActionCatalogProvider> {
         if self.id == MINIMAL.id {
             keyide_product_minimal::action_catalog::provider()
         } else {
@@ -100,7 +100,7 @@ impl ProductProfile {
     /// 产品设置目录提供者（F-5）：IDEA 完整分类树 / minimal 最小分类树。
     pub fn settings_catalog_provider(
         &self,
-    ) -> Rc<dyn keyide_ui::settings::ui::SettingsCatalogProvider> {
+    ) -> Rc<dyn keyide_ui::api::settings::ui::SettingsCatalogProvider> {
         if self.id == MINIMAL.id {
             keyide_product_minimal::settings_catalog::provider()
         } else {
@@ -111,17 +111,17 @@ impl ProductProfile {
     /// 产品设置页提供者（F-5）：IDEA 完整产品页 / minimal 通用空实现。
     pub fn settings_pages_provider(
         &self,
-    ) -> Rc<dyn keyide_ui::settings::ui::SettingsPagesProvider> {
+    ) -> Rc<dyn keyide_ui::api::settings::ui::SettingsPagesProvider> {
         if self.id == MINIMAL.id {
-            Rc::new(keyide_ui::settings::ui::EmptySettingsPagesProvider)
+            Rc::new(keyide_ui::api::settings::ui::EmptySettingsPagesProvider)
         } else {
             keyide_product_idea::settings_pages::provider()
         }
     }
 
-    /// 核心扩展点声明式数据（F-10：由组合根交给 `keyide_ui::setup`）。
-    pub(crate) fn extension_data(&self) -> keyide_ui::setup::ProductExtensionData {
-        keyide_ui::setup::ProductExtensionData {
+    /// 核心扩展点声明式数据（F-10：由组合根交给 `keyide_ui::api::setup`）。
+    pub(crate) fn extension_data(&self) -> keyide_ui::api::setup::ProductExtensionData {
+        keyide_ui::api::setup::ProductExtensionData {
             action_catalog: self.action_catalog_provider(),
             theme_metadata: keyide_product_idea::theme::ui_theme_metadata(),
             notification_groups: self.notification_groups(),
@@ -148,63 +148,70 @@ impl Global for ProductState {}
 
 pub fn install(cx: &mut App, profile: &'static ProductProfile) {
     cx.set_global(ProductState { profile });
-    keyide_ui::host::install_product_brand(
+    keyide_ui::api::host::install_product_brand(
         cx,
-        keyide_ui::host::ProductBrand::new(profile.id, profile.display_name, profile.home_title)
-            .with_logo(profile.logo),
+        keyide_ui::api::host::ProductBrand::new(
+            profile.id,
+            profile.display_name,
+            profile.home_title,
+        )
+        .with_logo(profile.logo),
     );
-    keyide_ui::actions::kernel::install_action_catalog_provider(
+    keyide_ui::api::actions::kernel::install_action_catalog_provider(
         cx,
         profile.action_catalog_provider(),
     );
-    keyide_ui::settings::ui::install_settings_pages_provider(cx, profile.settings_pages_provider());
-    keyide_ui::settings::ui::install_settings_catalog_provider(
+    keyide_ui::api::settings::ui::install_settings_pages_provider(
+        cx,
+        profile.settings_pages_provider(),
+    );
+    keyide_ui::api::settings::ui::install_settings_catalog_provider(
         cx,
         profile.settings_catalog_provider(),
     );
     if profile.id == MINIMAL.id {
-        keyide_ui::design::install_title_bar_content(
+        keyide_ui::api::design::install_title_bar_content(
             cx,
             keyide_product_minimal::chrome::title_bar_content(),
         );
-        keyide_ui::design::install_status_bar_content(
+        keyide_ui::api::design::install_status_bar_content(
             cx,
             keyide_product_minimal::chrome::status_bar_content(),
         );
-        keyide_ui::design::install_title_bar_gradient_provider(
+        keyide_ui::api::design::install_title_bar_gradient_provider(
             cx,
-            std::rc::Rc::new(keyide_ui::design::SolidTitleBarGradientProvider),
+            std::rc::Rc::new(keyide_ui::api::design::SolidTitleBarGradientProvider),
         );
     } else {
-        keyide_ui::design::install_title_bar_content(
+        keyide_ui::api::design::install_title_bar_content(
             cx,
             keyide_product_idea::chrome::title_bar_content(),
         );
-        keyide_ui::design::install_status_bar_content(
+        keyide_ui::api::design::install_status_bar_content(
             cx,
             keyide_product_idea::chrome::status_bar_content(),
         );
-        keyide_ui::design::install_title_bar_gradient_provider(
+        keyide_ui::api::design::install_title_bar_gradient_provider(
             cx,
             keyide_product_idea::chrome::title_bar_gradient_provider(),
         );
     }
-    keyide_ui::setup::install_workbench_config(cx, profile.workbench_config());
-    keyide_ui::design::install_file_icon_provider(
+    keyide_ui::api::setup::install_workbench_config(cx, profile.workbench_config());
+    keyide_ui::api::design::install_file_icon_provider(
         cx,
         std::sync::Arc::new(keyide_product_idea::tree_panel::file_icon_for_path),
     );
-    keyide_ui::design::install_file_icon_color_provider(
+    keyide_ui::api::design::install_file_icon_color_provider(
         cx,
         std::sync::Arc::new(|_cx, path| keyide_product_idea::tree_panel::file_color_for_path(path)),
     );
-    keyide_ui::runtime::workspace::install_runtime_options_provider(
+    keyide_ui::api::runtime::workspace::install_runtime_options_provider(
         cx,
         Rc::new(keyide_product_idea::runtime_options::workspace_runtime_options),
     );
-    keyide_ui::host::install_product_hooks(
+    keyide_ui::api::host::install_product_hooks(
         cx,
-        keyide_ui::host::ProductHooks {
+        keyide_ui::api::host::ProductHooks {
             install_panel_services: Rc::new(|cx, session| {
                 keyide_product_idea::tree_panel::install(
                     cx,
@@ -275,9 +282,9 @@ mod tests {
         );
         assert!(!minimal.panel_factory_keys.contains(&"terminal".to_string()));
         let idea_workbench =
-            keyide_ui::workbench::Workbench::new(idea.clone()).expect("IDEA 工作台");
+            keyide_ui::api::workbench::Workbench::new(idea.clone()).expect("IDEA 工作台");
         let minimal_workbench =
-            keyide_ui::workbench::Workbench::new(minimal.clone()).expect("minimal 工作台");
+            keyide_ui::api::workbench::Workbench::new(minimal.clone()).expect("minimal 工作台");
         assert_eq!(idea_workbench.config().product_id, "idea");
         assert_eq!(minimal_workbench.config().product_id, "minimal");
         let _ = idea_workbench.open_frame("IDEA", None);
@@ -306,15 +313,18 @@ mod tests {
         );
 
         // 通用 WelcomeScreenManager 消费产品 provider 描述符。
-        let mut manager = keyide_ui::welcome::WelcomeScreenManager::new();
+        let mut manager = keyide_ui::api::welcome::WelcomeScreenManager::new();
         assert!(
             manager
                 .register_descriptor(idea_welcome.clone())
                 .expect("注册产品欢迎屏")
         );
-        let context =
-            keyide_ui::welcome::WelcomeContext::new(IDEA.id, IDEA.display_name, IDEA.home_title)
-                .with_recent_projects(["demo"]);
+        let context = keyide_ui::api::welcome::WelcomeContext::new(
+            IDEA.id,
+            IDEA.display_name,
+            IDEA.home_title,
+        )
+        .with_recent_projects(["demo"]);
         let screen = manager.open(&context).expect("打开产品欢迎屏");
         assert!(screen.is_open());
         assert!(screen.is_non_modal());
@@ -340,7 +350,7 @@ mod tests {
         assert_eq!(IDEA.logo, keyide_product_idea::LOGO_SVG);
         let mut idea_keys = IDEA.workbench_config().panel_factory_keys;
         idea_keys.sort();
-        let mut expected = keyide_ui::panels::general_factory_table().keys();
+        let mut expected = keyide_ui::api::panels::general_factory_table().keys();
         expected.extend(
             keyide_product_idea::PRODUCT_PANEL_KEYS
                 .iter()
@@ -405,21 +415,21 @@ mod tests {
     ) {
         cx.update(|cx| crate::product::install(cx, &IDEA));
         cx.read(|cx| {
-            let title = keyide_ui::design::current_title_bar_content(cx);
+            let title = keyide_ui::api::design::current_title_bar_content(cx);
             assert_eq!(title.new_chat_title, "新建会话");
             assert_eq!(title.default_project_name, "keyide");
             assert_eq!(title.icons.run_configuration, "rust@20x20");
-            let status = keyide_ui::design::current_status_bar_content(cx);
+            let status = keyide_ui::api::design::current_status_bar_content(cx);
             assert_eq!(status.default_project_name, "keyide");
             assert_eq!(status.product_items.len(), 1);
             assert_eq!(status.product_items[0].text, "Cargo Check");
         });
         cx.update(|cx| crate::product::install(cx, &MINIMAL));
         cx.read(|cx| {
-            let title = keyide_ui::design::current_title_bar_content(cx);
+            let title = keyide_ui::api::design::current_title_bar_content(cx);
             assert_eq!(title.default_project_name, "Minimal");
             assert_ne!(title.icons.run_configuration, "rust@20x20");
-            let status = keyide_ui::design::current_status_bar_content(cx);
+            let status = keyide_ui::api::design::current_status_bar_content(cx);
             assert_eq!(status.default_project_name, "Minimal");
             assert!(status.product_items.is_empty());
         });
@@ -516,7 +526,7 @@ mod tests {
             );
             // minimal 组合不加载 IDEA/CMake/Git/platform 静态插件，因此不出现 GDB/CMake/VCS/命令测试
             // 等 IDEA 专属能力；核心语言包、设置页、编辑器、文件树与通知仍由共享核心提供。
-            let application = keyide_ui::host::current_application(cx).expect("Application");
+            let application = keyide_ui::api::host::current_application(cx).expect("Application");
             assert!(
                 keyide_platform::debugger::adapters(&application).is_empty(),
                 "minimal 不应贡献平台默认 GDB 适配器"

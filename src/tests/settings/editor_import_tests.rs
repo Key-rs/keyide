@@ -8,7 +8,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::json;
 use keyide_platform::settings::{SettingScope, SettingsError};
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -541,7 +541,7 @@ fn editor_import_apply_persist_discard_reopen_validation_and_schema(cx: &mut Tes
 
         // 双作用域持久化断言：5 个 Application 标量 + Project optimize + 4 个按 scope 分层的数组。
         {
-            let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+            let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
             let service = project.settings_service();
             let app_value = |name: &str| {
                 service
@@ -747,7 +747,7 @@ fn editor_import_apply_persist_discard_reopen_validation_and_schema(cx: &mut Tes
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
         assert!(!pages_entity.read(cx).editor_import_is_dirty(cx));
         {
-            let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+            let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
             let service = project.settings_service();
             assert_eq!(
                 service
@@ -777,7 +777,7 @@ fn editor_import_apply_persist_discard_reopen_validation_and_schema(cx: &mut Tes
 
         // schema 拒绝非法类型/非法枚举/数组非字符串。
         {
-            let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+            let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
             let service = project.settings_service();
             for (name, scope, value) in [
                 (

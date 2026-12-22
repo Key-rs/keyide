@@ -6,7 +6,7 @@ use keyide_product_idea::tree_panel::{
     FOLDER_BODY, FOLDER_BODY_COLOR, FOLDER_OUTLINE, FOLDER_OUTLINE_COLOR, RUST_FILE,
     RUST_FILE_COLOR, file_type_icon,
 };
-use keyide_ui::panels::tree::row_lefts;
+use keyide_ui::api::panels::tree::row_lefts;
 
 #[test]
 fn the_folder_layers_share_one_path_geometry() {

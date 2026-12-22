@@ -17,9 +17,9 @@ use std::rc::Rc;
 
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{InputEvent, InputState};
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{InputEvent, InputState};
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
     Window, div, px,
@@ -1236,7 +1236,7 @@ pub(super) fn render_form_page(
                     checked,
                     row_enabled,
                     s,
-                    move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+                    move |_: &keyide_ui::api::kit::ClickEvent, _, cx| {
                         state.borrow_mut().toggle_bool(field);
                         let _ = weak.update(cx, |_, cx| cx.notify());
                     },
@@ -1276,7 +1276,7 @@ pub(super) fn render_form_page(
                     selected,
                     row_enabled,
                     s,
-                    move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+                    move |_: &keyide_ui::api::kit::ClickEvent, _, cx| {
                         state.borrow_mut().set_bool(field, value);
                         let _ = weak.update(cx, |_, cx| cx.notify());
                     },
@@ -1403,7 +1403,7 @@ pub(super) fn render_form_page(
                         state.borrow().map_bool(field, &option.key),
                         row_enabled,
                         s,
-                        move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+                        move |_: &keyide_ui::api::kit::ClickEvent, _, cx| {
                             state_for_click
                                 .borrow_mut()
                                 .toggle_map_bool(field_static, &key);
@@ -1436,7 +1436,7 @@ pub(super) fn render_form_page(
                             .column_visible(order_field, visibility_field, column.id),
                         row_enabled,
                         s,
-                        move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+                        move |_: &keyide_ui::api::kit::ClickEvent, _, cx| {
                             state_for_click.borrow_mut().toggle_column(
                                 order_static,
                                 visibility_static,
@@ -1513,7 +1513,7 @@ pub(super) fn render_form_page(
                             selected_row,
                             true,
                             s,
-                            move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+                            move |_: &keyide_ui::api::kit::ClickEvent, _, cx| {
                                 state_for_click.borrow_mut().select(list_id, Some(&key));
                                 let _ = weak_for_click.update(cx, |_, cx| cx.notify());
                             },
@@ -1565,10 +1565,11 @@ pub(super) fn render_form_page(
                     selected: selected.clone(),
                 };
                 let action = Rc::clone(action);
-                let on_click =
-                    move |_: &keyide_ui::kit::ClickEvent, window: &mut Window, cx: &mut App| {
-                        action(&click_view, window, cx);
-                    };
+                let on_click = move |_: &keyide_ui::api::kit::ClickEvent,
+                                     window: &mut Window,
+                                     cx: &mut App| {
+                    action(&click_view, window, cx);
+                };
                 let element_id = spec.element_id(id);
                 elements.push(if *primary {
                     widgets::primary_button_at(
@@ -1651,7 +1652,7 @@ pub(super) fn render_form_page(
             spec.element_id("menu-backdrop"),
             spec.width,
             page_height,
-            move |_: &keyide_ui::kit::ClickEvent, _, cx| {
+            move |_: &keyide_ui::api::kit::ClickEvent, _, cx| {
                 state_for_backdrop.borrow_mut().set_open_menu(None);
                 let _ = weak_for_backdrop.update(cx, |_, cx| cx.notify());
             },
@@ -1787,7 +1788,7 @@ fn render_control(
             let state = Rc::clone(state);
             let weak = weak_pages.clone();
             let field = control.field;
-            let click = move |_: &keyide_ui::kit::ClickEvent, _: &mut Window, cx: &mut App| {
+            let click = move |_: &keyide_ui::api::kit::ClickEvent, _: &mut Window, cx: &mut App| {
                 state.borrow_mut().toggle_menu(field);
                 let _ = weak.update(cx, |_, cx| cx.notify());
             };

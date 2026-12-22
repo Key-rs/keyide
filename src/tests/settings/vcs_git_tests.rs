@@ -219,7 +219,7 @@ fn vcs_git_page_defaults_controls_apply_schema_and_discard(cx: &mut TestAppConte
 
     // schema 校验。
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for (field, scope, bad) in [
             ("warn_about_crlf", SettingScope::Project, json!("yes")),

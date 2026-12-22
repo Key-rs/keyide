@@ -14,15 +14,15 @@ use keyide_platform::settings::{SettingScope, SettingsService};
 use keyide_platform::ui::settings::{
     SettingsOptionControl, SettingsOptionDescriptor, SettingsOptionValue,
 };
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::InputState;
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::InputState;
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window, div, px,
 };
-use keyide_ui::settings::options::{OptionSearchHit, SettingsOptionsModel};
+use keyide_ui::api::settings::options::{OptionSearchHit, SettingsOptionsModel};
 
 use super::IdeaSettingsPages;
 use super::spec::{self, OptionKind, OptionSpec, SectionSpec};
@@ -278,11 +278,11 @@ impl GenericPageDraft {
 }
 
 fn collect_generic_leaf_specs(
-    tree: &[keyide_ui::settings::ui::tree::TreeNode],
+    tree: &[keyide_ui::api::settings::ui::tree::TreeNode],
 ) -> Vec<(String, String, String, String)> {
     let mut leaves: Vec<(String, String, String, String)> = Vec::new();
     fn walk(
-        nodes: &[keyide_ui::settings::ui::tree::TreeNode],
+        nodes: &[keyide_ui::api::settings::ui::tree::TreeNode],
         parent: &str,
         root: &str,
         out: &mut Vec<(String, String, String, String)>,
@@ -295,7 +295,7 @@ fn collect_generic_leaf_specs(
             };
             if node.has_children() {
                 walk(&node.children, &node.title, &root, out);
-            } else if node.kind == keyide_ui::settings::ui::tree::NodeKind::Page
+            } else if node.kind == keyide_ui::api::settings::ui::tree::NodeKind::Page
                 && node.factory_key.as_deref() == Some("generic.page")
             {
                 out.push((
@@ -380,7 +380,7 @@ impl GenericPagesDraft {
     /// 目录刷新后同步通用叶页：撤回不再存在的页，按需为新增通用页创建草稿。
     pub fn sync_from_tree(
         &mut self,
-        tree: &[keyide_ui::settings::ui::tree::TreeNode],
+        tree: &[keyide_ui::api::settings::ui::tree::TreeNode],
         settings: Option<&SettingsService>,
         window: &mut Window,
         cx: &mut Context<IdeaSettingsPages>,
@@ -717,11 +717,11 @@ impl IdeaSettingsPages {
     pub(super) fn generic_page(
         &self,
         page_id: &str,
-        node: &keyide_ui::settings::ui::tree::TreeNode,
+        node: &keyide_ui::api::settings::ui::tree::TreeNode,
         s: &Settings,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        use keyide_ui::settings::ui::controls;
+        use keyide_ui::api::settings::ui::controls;
 
         let page = self.leaf_pages.page(page_id)?;
         let weak = cx.weak_entity();
@@ -994,7 +994,7 @@ fn generic_radio_row(
 }
 
 fn styled_input_28(input: &Entity<InputState>, aria_label: &str, s: &Settings) -> AnyElement {
-    let input_element = keyide_ui::kit::component::input::Input::new(input)
+    let input_element = keyide_ui::api::kit::component::input::Input::new(input)
         .aria_label(aria_label.to_string())
         .cleanable(false)
         .focus_bordered(false)
@@ -1006,6 +1006,6 @@ fn styled_input_28(input: &Entity<InputState>, aria_label: &str, s: &Settings) -
         .rounded(px(4.));
     div()
         .w_full()
-        .child(keyide_ui::kit::Styled::h(input_element, px(28.)))
+        .child(keyide_ui::api::kit::Styled::h(input_element, px(28.)))
         .into_any_element()
 }

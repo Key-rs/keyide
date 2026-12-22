@@ -113,7 +113,7 @@ fn pump_until(
 
 fn host_status(cx: &mut TestAppContext, plugin_id: &str) -> Option<HostStatus> {
     cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .and_then(|application| application.extension_hosts().host(plugin_id))
             .map(|snapshot| snapshot.status)
     })
@@ -141,7 +141,7 @@ fn open_plugins_settings(cx: &mut TestAppContext) -> (AnyWindowHandle, AnyWindow
 }
 
 fn fixture_has_command(cx: &gpui_kit::App, id: &str) -> bool {
-    let Some(application) = keyide_ui::host::current_application(cx) else {
+    let Some(application) = keyide_ui::api::host::current_application(cx) else {
         return false;
     };
     application
@@ -186,7 +186,7 @@ fn enabled_runtime_hosts_auto_start_apply_contributions_and_show_in_settings(
 
     // 缺失程序宿主启动失败被隔离，夹具宿主贡献已装配并到达动态命令/设置/语言/调试消费者。
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx)
+        let application = keyide_ui::api::host::current_application(cx)
             .expect("Application")
             .clone();
         let service = application.extension_hosts();
@@ -299,7 +299,7 @@ fn enabled_runtime_hosts_auto_start_apply_contributions_and_show_in_settings(
 
     cx.update(crate::extension_host_runtime::shutdown_all);
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx).expect("Application");
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
         assert_eq!(
             application
                 .extension_hosts()
@@ -362,7 +362,7 @@ fn crashing_host_withdraws_contributions_and_settings_restarts_and_stops_it(
 
     // 崩溃隔离：贡献全部撤回、动态命令消失、语言覆盖还原；主进程与其它设置仍可用。
     cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx)
+        let application = keyide_ui::api::host::current_application(cx)
             .expect("Application")
             .clone();
         let service = application.extension_hosts();
@@ -463,7 +463,7 @@ fn crashing_host_withdraws_contributions_and_settings_restarts_and_stops_it(
                 .entry(crate::action::ActionId::new("fixture.hello"))
                 .is_some()
         );
-        let application = keyide_ui::host::current_application(cx).expect("Application");
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
         assert_eq!(
             application
                 .settings_service()
@@ -498,7 +498,7 @@ fn crashing_host_withdraws_contributions_and_settings_restarts_and_stops_it(
                 .entry(crate::action::ActionId::new("fixture.hello"))
                 .is_none()
         );
-        let application = keyide_ui::host::current_application(cx).expect("Application");
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
         assert!(
             !application
                 .settings_service()

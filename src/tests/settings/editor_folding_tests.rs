@@ -9,7 +9,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 const YAML_LENGTH_ERROR: &str = "折叠长度限制必须为 1 到 2147483647 之间的整数";
 
@@ -217,7 +217,7 @@ fn storage_key(field: &str) -> String {
 }
 
 fn persisted_explicit(cx: &mut gpui_kit::App, field: &str) -> Option<Value> {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw_in(&storage_key(field), SettingScope::Application)
@@ -545,7 +545,7 @@ fn editor_folding_page_apply_persist_discard_reopen_and_schema(cx: &mut TestAppC
         );
         assert_eq!(input_value(&pages_entity, "yaml_length_limit", cx), "32");
         {
-            let application = keyide_ui::host::host_application(cx).expect("应用");
+            let application = keyide_ui::api::host::host_application(cx).expect("应用");
             let service = application.settings_service();
             assert_eq!(
                 service
@@ -621,7 +621,7 @@ fn editor_folding_page_apply_persist_discard_reopen_and_schema(cx: &mut TestAppC
         assert_eq!(input_value(&pages_entity, "yaml_length_limit", cx), "32");
 
         // schema 严格按类型/范围校验：非法写入被 set_raw 拒绝且不改已有值。
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         for (key, _) in BOOL_DEFAULTS {
             assert!(

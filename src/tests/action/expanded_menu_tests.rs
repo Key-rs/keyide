@@ -232,8 +232,8 @@ fn expanded_menu_popup_matches_idea_geometry_rows_and_dismisses(cx: &mut TestApp
 // ---------------- R2-07：递归多级子菜单 / 键盘 / 裁切 / 禁用态 ----------------
 
 use gpui_kit::ReadGlobal as _;
-use keyide_ui::actions::builtin::{MENU_SEARCH, SaveAllAction};
-use keyide_ui::actions::kernel::{
+use keyide_ui::api::actions::builtin::{MENU_SEARCH, SaveAllAction};
+use keyide_ui::api::actions::kernel::{
     ActionCatalogProvider, ActionId, Entry, Group, Member, install_action_catalog_provider,
 };
 use std::rc::Rc;
@@ -363,7 +363,7 @@ fn open_fixture(
     cx.update(crate::app::init);
     cx.update(|cx| {
         install_action_catalog_provider(cx, provider);
-        keyide_ui::actions::kernel::install(cx);
+        keyide_ui::api::actions::kernel::install(cx);
     });
     let menu = cx.update(ExpandedMenu::new);
     let app_bar = cx.update(crate::action::carrier::install_bar);

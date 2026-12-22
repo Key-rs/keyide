@@ -13,7 +13,7 @@ use keyide_platform::language::{
     LineColumn, TextRange,
 };
 use keyide_platform::tasks::CancelToken;
-use keyide_ui::editor::session::document_highlight_decorations;
+use keyide_ui::api::editor::session::document_highlight_decorations;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;

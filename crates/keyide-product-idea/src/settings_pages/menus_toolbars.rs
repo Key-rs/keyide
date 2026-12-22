@@ -13,15 +13,15 @@ use std::collections::HashSet;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::InputState;
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::InputState;
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -611,7 +611,7 @@ impl IdeaSettingsPages {
                         }))
                 })
                 .child(
-                    keyide_ui::kit::component::Icon::default()
+                    keyide_ui::api::kit::component::Icon::default()
                         .data(ICON_EDIT)
                         .size(px(16.))
                         .text_color(if can_edit { s.icon } else { s.control_border }),
@@ -637,7 +637,7 @@ impl IdeaSettingsPages {
                     )
             })
             .child(
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(ICON_UP)
                     .size(px(16.))
                     .text_color(if can_up { s.icon } else { s.control_border }),
@@ -662,7 +662,7 @@ impl IdeaSettingsPages {
                     )
             })
             .child(
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(ICON_DOWN)
                     .size(px(16.))
                     .text_color(if can_down { s.icon } else { s.control_border }),
@@ -694,7 +694,7 @@ impl IdeaSettingsPages {
                     )
             })
             .child(
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(ICON_DELETE)
                     .size(px(16.))
                     .text_color(if can_delete { s.icon } else { s.control_border }),
@@ -717,7 +717,7 @@ impl IdeaSettingsPages {
                 cx.notify();
             }))
             .child(
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(ICON_RESTORE)
                     .size(px(16.))
                     .text_color(s.icon),
@@ -858,10 +858,10 @@ impl IdeaSettingsPages {
                         this.menus_toggle_expanded(title.clone(), cx);
                     }))
                     .child(
-                        keyide_ui::kit::component::Icon::new(if expanded {
-                            keyide_ui::kit::component::IconName::ChevronDown
+                        keyide_ui::api::kit::component::Icon::new(if expanded {
+                            keyide_ui::api::kit::component::IconName::ChevronDown
                         } else {
-                            keyide_ui::kit::component::IconName::ChevronRight
+                            keyide_ui::api::kit::component::IconName::ChevronRight
                         })
                         .size(px(12.))
                         .text_color(s.text_secondary),
@@ -1018,8 +1018,8 @@ impl IdeaSettingsPages {
                     .child(div().flex().flex_col().gap(px(0.)).children(rows)),
             )
             .child(
-                keyide_ui::kit::component::scroll::Scrollbar::vertical(&self.menus_scroll)
-                    .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
+                keyide_ui::api::kit::component::scroll::Scrollbar::vertical(&self.menus_scroll)
+                    .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
                     .styles(|styles| {
                         styles
                             .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
@@ -1132,7 +1132,7 @@ impl IdeaSettingsPages {
                 .gap(px(8.))
                 .child(controls::label("编辑操作名称", s))
                 .child(
-                    keyide_ui::kit::component::input::Input::new(&state.edit_input)
+                    keyide_ui::api::kit::component::input::Input::new(&state.edit_input)
                         .aria_label("动作名称")
                         .w_full()
                         .h(px(28.))

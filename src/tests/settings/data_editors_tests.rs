@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use keyide_platform::serde_json::json;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -236,7 +236,7 @@ fn data_editors_page_controls_live_preview_apply_persist_and_reset(cx: &mut Test
     cx.read(|cx| {
         assert!(!pages_entity.read(cx).data_editors_is_dirty(cx));
     });
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     assert_eq!(
         settings
@@ -364,7 +364,7 @@ fn data_editors_font_dirty_semantics_and_fallback_clamp_persist(cx: &mut TestApp
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
     })
     .unwrap();
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     assert_eq!(
         settings
@@ -419,7 +419,7 @@ fn data_editors_font_dirty_semantics_and_fallback_clamp_persist(cx: &mut TestApp
         assert_eq!(view2.read(cx).message(), Some("设置已应用"));
     })
     .unwrap();
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     assert_eq!(
         settings

@@ -234,9 +234,9 @@ fn titles_are_not_the_disk_names() {
 
 #[test]
 fn general_panel_descriptors_are_backed_by_general_factories() {
-    let table = keyide_ui::panels::general_factory_table();
+    let table = keyide_ui::api::panels::general_factory_table();
     let keys = table.keys();
-    for descriptor in keyide_ui::panels::builtin_general_panels() {
+    for descriptor in keyide_ui::api::panels::builtin_general_panels() {
         assert!(
             keys.contains(&descriptor.factory_key),
             "通用面板 {} 缺少通用工厂",
@@ -251,12 +251,12 @@ fn general_panel_descriptors_are_backed_by_general_factories() {
     };
     for key in ["editor", "commit", "targets", "diff"] {
         assert!(
-            keyide_ui::panels::general_panel_factory(key, facts).is_none(),
+            keyide_ui::api::panels::general_panel_factory(key, facts).is_none(),
             "{key} 应由插件/组合根解析器提供，不属于通用默认工厂"
         );
     }
     assert_eq!(
-        keyide_ui::panels::GeneralPanelRegistry::builtin().len(),
-        keyide_ui::panels::builtin_general_panels().len()
+        keyide_ui::api::panels::GeneralPanelRegistry::builtin().len(),
+        keyide_ui::api::panels::builtin_general_panels().len()
     );
 }

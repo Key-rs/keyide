@@ -19,7 +19,7 @@ pub fn open(scope: LocalHistoryScope, window: &mut Window, cx: &mut App) {
             crate::workspace_session::vcs(cx),
         ),
     };
-    let dialog_service = keyide_ui::host::current_application(cx)
+    let dialog_service = keyide_ui::api::host::current_application(cx)
         .map(|application| (*application.dialogs()).clone())
         .unwrap_or_default();
     let refresh_vcs: Option<RefreshVcsFn> = vcs.map(|vcs| {
@@ -36,7 +36,7 @@ pub fn open(scope: LocalHistoryScope, window: &mut Window, cx: &mut App) {
             project,
             refresh_vcs,
             dialog_service,
-            outcome_handler: Some(Rc::new(keyide_ui::dialogs::handle_outcome)),
+            outcome_handler: Some(Rc::new(keyide_ui::api::dialogs::handle_outcome)),
         },
     );
 }

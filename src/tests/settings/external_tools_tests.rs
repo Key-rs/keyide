@@ -9,7 +9,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 const GROUPS_KEY: &str = "idea.settings.tools.external-tools.groups";
 
@@ -95,7 +95,7 @@ fn view_message(window: &gpui_kit::Window) -> Option<String> {
 }
 
 fn persisted_groups(cx: &mut gpui_kit::App) -> Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw(GROUPS_KEY)
@@ -1319,7 +1319,7 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
 
         // ---------- schema 非法类型拒绝且不写入 ----------
         {
-            let application = keyide_ui::host::host_application(cx).expect("应用");
+            let application = keyide_ui::api::host::host_application(cx).expect("应用");
             let service = application.settings_service();
             let before = service.get_raw(GROUPS_KEY).unwrap_or(json!([]));
             let invalid_cases = [
@@ -1423,7 +1423,7 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
             }
         ]);
         {
-            let application = keyide_ui::host::host_application(cx).expect("应用");
+            let application = keyide_ui::api::host::host_application(cx).expect("应用");
             application
                 .settings_service()
                 .set_raw(GROUPS_KEY, SettingScope::Application, valid_groups.clone())

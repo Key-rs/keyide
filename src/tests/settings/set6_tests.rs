@@ -13,8 +13,8 @@ use keyide_platform::ui::settings::{
     APPLICATION_CONFIGURABLE_EP, ConfigurableEP, OTHER_SETTINGS_GROUP_ID, SCHEMA_FORM_FACTORY_KEY,
     contribute_project_configurable,
 };
-use keyide_ui::settings::ui::SettingsView;
-use keyide_ui::settings::ui::tree::{self, find as find_node};
+use keyide_ui::api::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::tree::{self, find as find_node};
 
 fn temp_root(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let base = std::env::temp_dir().join(format!("keyide-set6-{}-{tag}", std::process::id()));
@@ -53,7 +53,7 @@ fn settings_view_refreshes_plugin_tree_keeps_navigation_state_and_falls_back(
     let (root, config) = temp_root("plugin-tree");
     init_app(cx, &root, &config);
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -170,7 +170,7 @@ fn dirty_leave_confirmation_survives_unrelated_refresh_and_dropped_page_clears_i
     let (root, config) = temp_root("dirty-confirm");
     init_app(cx, &root, &config);
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -258,7 +258,7 @@ fn schema_form_page_sync_preserves_draft_across_field_changes_and_withdrawal(
     let (root, config) = temp_root("schema-sync");
     init_app(cx, &root, &config);
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -425,7 +425,7 @@ fn late_loaded_generic_plugin_page_syncs_into_existing_settings_view(cx: &mut Te
     let (root, config) = temp_root("late-generic");
     init_app(cx, &root, &config);
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });

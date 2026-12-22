@@ -27,14 +27,14 @@ use keyide_platform::settings::{SettingScope, SettingsService};
 use keyide_platform::ui::notifications::{
     NotificationDisplayType, NotificationGroupDescriptor, builtin_group_descriptors,
 };
-use keyide_ui::design::Settings;
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, ClickEvent, Context, Hsla, Image, ImageFormat, InteractiveElement as _,
     IntoElement, ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _,
     Styled as _, TestSupportExt as _, div, img, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -816,8 +816,8 @@ impl IdeaSettingsPages {
                 .child(div().flex_1())
                 .child(
                     div().pr(px(8.)).flex_none().child(
-                        keyide_ui::kit::component::Icon::new(
-                            keyide_ui::kit::component::IconName::ChevronDown,
+                        keyide_ui::api::kit::component::Icon::new(
+                            keyide_ui::api::kit::component::IconName::ChevronDown,
                         )
                         .size(px(12.))
                         .text_color(s.text_secondary),
@@ -973,33 +973,35 @@ impl IdeaSettingsPages {
                     .child(div().flex().flex_col().children(rows)),
             )
             .child(
-                keyide_ui::kit::component::scroll::Scrollbar::vertical(&self.notifications_scroll)
-                    .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
-                    .styles(|styles| {
-                        styles
-                            .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
-                            .thumb(|thumb| {
-                                thumb
-                                    .bg(s.scrollbar_thumb)
-                                    .width(px(7.))
-                                    .inset(px(2.))
-                                    .radius(px(3.5))
-                            })
-                            .thumb_hover(|thumb| {
-                                thumb
-                                    .bg(s.scrollbar_thumb)
-                                    .width(px(7.))
-                                    .inset(px(2.))
-                                    .radius(px(3.5))
-                            })
-                            .thumb_active(|thumb| {
-                                thumb
-                                    .bg(s.scrollbar_thumb)
-                                    .width(px(7.))
-                                    .inset(px(2.))
-                                    .radius(px(3.5))
-                            })
-                    }),
+                keyide_ui::api::kit::component::scroll::Scrollbar::vertical(
+                    &self.notifications_scroll,
+                )
+                .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
+                .styles(|styles| {
+                    styles
+                        .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
+                        .thumb(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                        .thumb_hover(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                        .thumb_active(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                }),
             );
 
         // ---------- 右侧分组属性 ----------
@@ -1165,7 +1167,7 @@ impl IdeaSettingsPages {
                             this.notifications_preview_sound(cx);
                         }))
                         .child(
-                            keyide_ui::kit::component::Icon::default()
+                            keyide_ui::api::kit::component::Icon::default()
                                 .data(PLAY_SOUND_SVG)
                                 .size(px(16.))
                                 .text_color(if group_enabled {

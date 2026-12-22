@@ -9,7 +9,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -90,7 +90,7 @@ fn storage_key(field: &str) -> String {
 }
 
 fn persisted(cx: &gpui_kit::App, field: &str) -> Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw(&storage_key(field))
@@ -98,7 +98,7 @@ fn persisted(cx: &gpui_kit::App, field: &str) -> Value {
 }
 
 fn persisted_explicit(cx: &gpui_kit::App, field: &str) -> Option<Value> {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw_in(&storage_key(field), SettingScope::Application)
@@ -106,7 +106,7 @@ fn persisted_explicit(cx: &gpui_kit::App, field: &str) -> Option<Value> {
 }
 
 fn write_raw_setting(cx: &gpui_kit::App, field: &str, value: Value) {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     let path = application
         .config_dir()
         .join("settings")
@@ -803,7 +803,7 @@ fn console_font_validation_clamping_apply_persist_reset_and_schema(cx: &mut Test
 
     // schema 校验：8 键严格类型/范围；非法写入被拒绝且不改已有值。
     cx.update_window(handle3, |_, window, cx| {
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         for (key, invalid) in [
             ("use_console_font", json!("yes")),

@@ -15,7 +15,7 @@
 
 use std::collections::HashSet;
 
-use keyide_ui::actions::kernel::{ActionId, ActionRegistry, Entry, Group, Kind, Member};
+use keyide_ui::api::actions::kernel::{ActionId, ActionRegistry, Entry, Group, Kind, Member};
 
 use crate::menu_data::{MENUS, MenuNode, TopMenu};
 
@@ -392,7 +392,7 @@ mod tests {
             let failure = registry.register(
                 ActionId::new(entry_id),
                 Entry::live(title, crate::action_catalog::MENU_SEARCH, || {
-                    Box::new(keyide_ui::actions::builtin::GotoAction)
+                    Box::new(keyide_ui::api::actions::builtin::GotoAction)
                 }),
             );
             assert!(failure.is_none(), "登记失败 {entry_id}: {failure:?}");

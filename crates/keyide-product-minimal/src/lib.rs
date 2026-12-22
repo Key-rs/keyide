@@ -16,7 +16,7 @@ use keyide_platform::ui::theme::IconSource;
 use keyide_platform::ui::welcome::{
     OnboardingStepDescriptor, WelcomeActionDescriptor, WelcomeScreenProviderDescriptor,
 };
-use keyide_ui::workbench::WorkbenchConfig;
+use keyide_ui::api::workbench::WorkbenchConfig;
 
 pub const ID: &str = "minimal";
 pub const DISPLAY_NAME: &str = "Keyide Minimal";

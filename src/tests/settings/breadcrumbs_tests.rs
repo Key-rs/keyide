@@ -23,7 +23,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 const PAGE_ID: &str = "editor.general.breadcrumbs";
 
@@ -113,7 +113,7 @@ fn storage_key(field: &str) -> String {
 }
 
 fn persisted(cx: &mut gpui_kit::App, field: &str) -> Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw(&storage_key(field))
@@ -121,7 +121,7 @@ fn persisted(cx: &mut gpui_kit::App, field: &str) -> Value {
 }
 
 fn persisted_explicit(cx: &mut gpui_kit::App, field: &str) -> Option<Value> {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw_in(&storage_key(field), SettingScope::Application)
@@ -455,7 +455,7 @@ fn breadcrumbs_page_apply_persist_discard_reopen_and_schema_validation(cx: &mut 
         assert!(!pages2.read(cx).breadcrumbs_is_dirty(cx));
 
         // 6) schema 严格按类型校验：非法类型被 set_raw 拒绝，合法对象接受。
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         for value in [json!("true"), json!(1), json!(null)] {
             assert!(

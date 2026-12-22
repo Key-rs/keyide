@@ -7,7 +7,7 @@
 use super::support::SettingsHarness;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
-use keyide_ui::settings::ui::SettingsPagesController as _;
+use keyide_ui::api::settings::ui::SettingsPagesController as _;
 
 #[gpui_kit::test]
 fn settings_framework_registry_dispatches_new_page_and_keeps_old_page(cx: &mut TestAppContext) {

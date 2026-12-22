@@ -780,6 +780,77 @@ fn minimal_product_package_is_independent_of_idea_package_and_assets() {
     }
 }
 
+fn scan_non_api_ui_paths(source: &str) -> Vec<String> {
+    let code = production_code(source);
+    let mut hits = Vec::new();
+    let mut rest = code.as_str();
+    while let Some(pos) = rest.find("keyide_ui::") {
+        let after = &rest[pos + "keyide_ui::".len()..];
+        let ident: String = after
+            .chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect();
+        if ident != "api" {
+            if ident.is_empty() {
+                hits.push("keyide_ui::".to_string());
+            } else {
+                hits.push(format!("keyide_ui::{ident}"));
+            }
+        }
+        if ident.is_empty() {
+            rest = after;
+        } else {
+            rest = &after[ident.len()..];
+        }
+    }
+    hits
+}
+
+#[test]
+fn consumers_use_keyide_ui_api_facade() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    for dir in [
+        "crates/keyide-product-idea/src",
+        "crates/keyide-product-minimal/src",
+        "crates/keyide-language-pack-core/src",
+        "crates/keyide-plugin-git/src",
+        "crates/keyide-plugin-cmake/src",
+        "crates/keyide-plugin-terminal/src",
+        "crates/keyide-plugin-vcs-github/src",
+        "crates/keyide-plugin-platform/src",
+        "src",
+    ] {
+        let path = root.join(dir);
+        collect_source_files(&path, &mut files);
+    }
+    assert!(!files.is_empty(), "应扫描到 keyide-ui 外部消费源码");
+    let mut failures = Vec::new();
+    for file in files {
+        let source = fs::read_to_string(&file).expect("读取消费方源码");
+        let rel = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        for hit in scan_non_api_ui_paths(&source) {
+            failures.push(format!(
+                "{rel}: 应通过 keyide_ui::api 门面使用 UI，直接引用 `{hit}`"
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "keyide_ui::api 门面边界违规:\n{}",
+        failures.join("\n")
+    );
+    assert_eq!(
+        scan_non_api_ui_paths("use keyide_ui::design::Theme;\n"),
+        vec!["keyide_ui::design".to_string()]
+    );
+    assert!(scan_non_api_ui_paths("use keyide_ui::api::design::Theme;\n").is_empty());
+}
+
 fn workspace_session_entity_fields(source: &str) -> Vec<String> {
     let code = production_code(source);
     let Some(start) = code.find("pub struct WorkspaceSession {") else {

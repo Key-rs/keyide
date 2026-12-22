@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use keyide_platform::credentials::MemoryCredentialStore;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 use std::sync::Arc;
 
 struct Harness {
@@ -82,7 +82,7 @@ fn open_http_proxy_window(
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        let app = keyide_ui::host::host_application(cx).expect("应用");
+        let app = keyide_ui::api::host::host_application(cx).expect("应用");
         app.set_credential_store(Arc::new(MemoryCredentialStore::new()));
     });
     add_http_proxy_window(cx, width, height)
@@ -278,7 +278,7 @@ fn http_proxy_page_controls_modes_validation_apply_persist_and_reset(cx: &mut Te
     cx.read(|cx| {
         assert!(!pages_entity.read(cx).http_proxy_is_dirty(cx));
     });
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     for (key, expected) in [
         ("mode", "manual".to_string()),
@@ -595,7 +595,7 @@ fn http_proxy_exceptions_dialog_remember_credentials_and_edge_validation(cx: &mu
             Some("false".to_string())
         );
     });
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     assert_eq!(
         application
             .credential_store()

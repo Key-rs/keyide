@@ -6,10 +6,10 @@
 use keyide_platform::application::{Application, Project};
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsChanged, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::InputState;
-use keyide_ui::kit::{AnyElement, App, Context, Entity, WeakEntity, Window};
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::InputState;
+use keyide_ui::api::kit::{AnyElement, App, Context, Entity, WeakEntity, Window};
+use keyide_ui::api::settings::ui::SettingsView;
 
 use super::IdeaSettingsPages;
 

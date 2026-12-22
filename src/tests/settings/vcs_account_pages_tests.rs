@@ -89,7 +89,7 @@ fn vcs_github_page_defaults_apply_schema_and_discard(cx: &mut TestAppContext) {
     }
 
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for (field, bad) in [
             ("connection_timeout", json!(0)),
@@ -182,7 +182,7 @@ fn vcs_gitlab_page_defaults_apply_schema_and_discard(cx: &mut TestAppContext) {
         None
     );
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for field in ["clone_using_ssh", "mark_opened_files_as_viewed"] {
             assert!(

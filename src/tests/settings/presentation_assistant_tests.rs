@@ -8,7 +8,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -96,7 +96,7 @@ fn storage_key(field: &str) -> String {
 }
 
 fn persisted(cx: &mut gpui_kit::App, field: &str) -> Value {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw(&storage_key(field))
@@ -104,7 +104,7 @@ fn persisted(cx: &mut gpui_kit::App, field: &str) -> Value {
 }
 
 fn persisted_explicit(cx: &mut gpui_kit::App, field: &str) -> Option<Value> {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     application
         .settings_service()
         .get_raw_in(&storage_key(field), SettingScope::Application)
@@ -112,7 +112,7 @@ fn persisted_explicit(cx: &mut gpui_kit::App, field: &str) -> Option<Value> {
 }
 
 fn write_raw_setting(cx: &mut gpui_kit::App, field: &str, value: Value) {
-    let application = keyide_ui::host::host_application(cx).expect("应用");
+    let application = keyide_ui::api::host::host_application(cx).expect("应用");
     let path = application
         .config_dir()
         .join("settings")
@@ -655,7 +655,7 @@ fn presentation_assistant_schema_validation_and_empty_label(cx: &mut TestAppCont
         assert!(!pages_entity.read(cx).presentation_assistant_is_dirty(cx));
 
         // schema 严格按类型/枚举校验：非法写入被 set_raw 拒绝且不改已有值。
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         assert!(
             service
@@ -905,7 +905,7 @@ fn presentation_assistant_schema_validation_and_empty_label(cx: &mut TestAppCont
             json!("UnknownAltKeymap")
         );
         {
-            let application = keyide_ui::host::host_application(cx).expect("应用");
+            let application = keyide_ui::api::host::host_application(cx).expect("应用");
             let service = application.settings_service();
             assert!(
                 service.get_raw(&storage_key("popup_size")).is_err(),

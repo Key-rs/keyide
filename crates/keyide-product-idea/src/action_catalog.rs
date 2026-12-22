@@ -13,7 +13,7 @@ use std::rc::Rc;
 use keyide_platform::ui::action::{
     ActionContribution, ActionGroupContribution, ActionMember, ActionUpdateThread,
 };
-use keyide_ui::actions::builtin::{
+use keyide_ui::api::actions::builtin::{
     BuildProjectAction, CleanProjectAction, DebugActiveAction, DebugContinueAction,
     DebugStepInAction, DebugStepOutAction, DebugStepOverAction, GotoAction,
     HighlightUsagesInFileAction, OpenFolderAction, RebuildProjectAction, RenameSymbolAction,
@@ -21,8 +21,8 @@ use keyide_ui::actions::builtin::{
     ShowLocalHistoryAction, ShowParameterInfoAction, ShowSettingsAction, StopActiveRunAction,
     ToggleLineBreakpointAction, ToggleViewModeAction,
 };
-pub use keyide_ui::actions::builtin::{MENU_ONLY, MENU_SEARCH};
-use keyide_ui::actions::kernel::{
+pub use keyide_ui::api::actions::builtin::{MENU_ONLY, MENU_SEARCH};
+use keyide_ui::api::actions::kernel::{
     ActionCatalogProvider, ActionId, Entry, Group, Kind, Member, Place, action_catalog_provider,
     install_action_catalog_provider,
 };
@@ -64,8 +64,8 @@ fn menu_entry(item: &crate::menu_data::MenuItem) -> Entry {
     entry
 }
 
-fn live_action(entry_id: &str) -> Option<fn() -> Box<dyn keyide_ui::kit::Action>> {
-    let build: fn() -> Box<dyn keyide_ui::kit::Action> = match entry_id {
+fn live_action(entry_id: &str) -> Option<fn() -> Box<dyn keyide_ui::api::kit::Action>> {
+    let build: fn() -> Box<dyn keyide_ui::api::kit::Action> = match entry_id {
         "OpenFile" => || Box::new(OpenFolderAction),
         "SaveAll" => || Box::new(SaveAllAction),
         "ShowSettings" => || Box::new(ShowSettingsAction),
@@ -116,13 +116,13 @@ fn push_extras(out: &mut Vec<(ActionId, Entry)>) {
     out.push((
         id("kit:ClosePanel"),
         Entry::shortcut_only("关闭面板", || {
-            Box::new(keyide_ui::kit::component::dock::ClosePanel)
+            Box::new(keyide_ui::api::kit::component::dock::ClosePanel)
         }),
     ));
     out.push((
         id("kit:ToggleZoom"),
         Entry::shortcut_only("最大化/还原停靠区", || {
-            Box::new(keyide_ui::kit::component::dock::ToggleZoom)
+            Box::new(keyide_ui::api::kit::component::dock::ToggleZoom)
         }),
     ));
     out.push((
@@ -132,7 +132,7 @@ fn push_extras(out: &mut Vec<(ActionId, Entry)>) {
     out.push((
         id("GoToDefinition"),
         Entry::shortcut_only("转到定义", || {
-            Box::new(keyide_ui::kit::component::input::GoToDefinition)
+            Box::new(keyide_ui::api::kit::component::input::GoToDefinition)
         }),
     ));
     out.push((
@@ -345,11 +345,11 @@ pub fn provider() -> Rc<dyn ActionCatalogProvider> {
     Rc::new(IdeaActionCatalog)
 }
 
-pub fn install(cx: &mut keyide_ui::kit::App) {
+pub fn install(cx: &mut keyide_ui::api::kit::App) {
     install_action_catalog_provider(cx, provider());
 }
 
-pub fn install_if_missing(cx: &mut keyide_ui::kit::App) {
+pub fn install_if_missing(cx: &mut keyide_ui::api::kit::App) {
     if action_catalog_provider(cx).is_none() {
         install(cx);
     }

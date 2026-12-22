@@ -1,8 +1,8 @@
-//! 通知运行时薄出口（F-8.2 起通知发布辅助位于 `keyide_ui::notifications`）。
+//! 通知运行时薄出口（F-8.2 起通知发布辅助位于 `keyide_ui::api::notifications`）。
 
 #[allow(unused_imports)]
-pub use keyide_ui::notifications::NotificationRuntime;
-pub use keyide_ui::notifications::{info, warning, warning_with_dedupe};
+pub use keyide_ui::api::notifications::NotificationRuntime;
+pub use keyide_ui::api::notifications::{info, warning, warning_with_dedupe};
 
 #[cfg(test)]
 mod tests {
@@ -14,7 +14,7 @@ mod tests {
     use keyide_platform::notifications::{
         LANGUAGE_GROUP, NotificationGroupId, NotificationSeverity, WORKSPACE_GROUP,
     };
-    use keyide_ui::host::host_application;
+    use keyide_ui::api::host::host_application;
 
     struct Harness;
 

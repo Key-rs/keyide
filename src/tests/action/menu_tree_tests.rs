@@ -72,7 +72,7 @@ fn view_tool_windows_submenu_is_filled_from_the_runtime_tool_window_registry(
     cx: &mut gpui_kit::TestAppContext,
 ) {
     use gpui_kit::ReadGlobal as _;
-    use keyide_ui::actions::kernel::{ActionId, ActionRegistry, Member};
+    use keyide_ui::api::actions::kernel::{ActionId, ActionRegistry, Member};
 
     cx.update(crate::app::init);
     cx.read(|cx| {

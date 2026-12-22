@@ -3,7 +3,7 @@
 #[allow(unused_imports)]
 pub use keyide_product_idea::settings_entry_menu::*;
 #[allow(unused_imports)]
-pub use keyide_ui::settings::entry_menu::*;
+pub use keyide_ui::api::settings::entry_menu::*;
 
 #[cfg(test)]
 use gpui_kit::{App, Context, Window, px};

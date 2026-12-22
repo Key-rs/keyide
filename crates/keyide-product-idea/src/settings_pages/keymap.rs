@@ -39,19 +39,19 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use keyide_platform::keymap::{
     DEFAULT_KEYMAP_SCHEME_ID, KeymapBinding, KeymapService, normalize_keystrokes,
 };
-use keyide_ui::actions::kernel::{ActionId, ActionRegistry};
-use keyide_ui::actions::keymap::format_keystrokes;
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::actions::kernel::{ActionId, ActionRegistry};
+use keyide_ui::api::actions::keymap::format_keystrokes;
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, ReadGlobal as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
 };
-use keyide_ui::settings::schema::{KeymapSettings, UserKeymapScheme, load_keymap_settings};
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::schema::{KeymapSettings, UserKeymapScheme, load_keymap_settings};
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 use super::keymap_data::{KeymapActionNode, KeymapGroup, KeymapTreeEntry, build_keymap_groups};
@@ -228,7 +228,7 @@ pub(super) struct KeymapState {
     shortcut_input: Entity<InputState>,
     scheme_name_input: Entity<InputState>,
     filter_input: Entity<InputState>,
-    tree_scroll: keyide_ui::kit::ScrollHandle,
+    tree_scroll: keyide_ui::api::kit::ScrollHandle,
 }
 
 impl KeymapState {
@@ -259,7 +259,7 @@ impl KeymapState {
             shortcut_input,
             scheme_name_input,
             filter_input,
-            tree_scroll: keyide_ui::kit::ScrollHandle::new(),
+            tree_scroll: keyide_ui::api::kit::ScrollHandle::new(),
         }
     }
 
@@ -274,7 +274,7 @@ impl KeymapState {
 }
 
 fn keymap_service(cx: &App) -> Option<std::rc::Rc<KeymapService>> {
-    keyide_ui::host::host_application(cx).map(|application| application.keymap())
+    keyide_ui::api::host::host_application(cx).map(|application| application.keymap())
 }
 
 fn builtin_scheme_taken_names(
@@ -367,7 +367,7 @@ fn sorted_dropdown_schemes(
 }
 
 fn load_draft_from_settings(cx: &App) -> (String, Vec<UserSchemeDraft>) {
-    let Some(application) = keyide_ui::host::host_application(cx) else {
+    let Some(application) = keyide_ui::api::host::host_application(cx) else {
         return (DEFAULT_KEYMAP_SCHEME_ID.to_string(), Vec::new());
     };
     let service = application.keymap();
@@ -872,15 +872,15 @@ impl IdeaSettingsPages {
 
     pub fn keymap_apply_runtime(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(application) =
-            keyide_ui::host::host_application(cx).or_else(|| self.application.clone())
+            keyide_ui::api::host::host_application(cx).or_else(|| self.application.clone())
         else {
             return Err("没有应用内核，无法应用按键映射".to_string());
         };
-        let failures = keyide_ui::actions::keymap::apply_saved_keymap_settings(&application);
+        let failures = keyide_ui::api::actions::keymap::apply_saved_keymap_settings(&application);
         if !failures.is_empty() {
             return Err(format!("键位应用失败: {}", failures.join("；")));
         }
-        let failures = keyide_ui::actions::keymap::install(cx);
+        let failures = keyide_ui::api::actions::keymap::install(cx);
         if failures.is_empty() {
             Ok(())
         } else {
@@ -1481,7 +1481,10 @@ impl IdeaSettingsPages {
         ActionRegistry::global(cx)
             .entry(ActionId::new(action.to_string()))
             .is_some_and(|entry| {
-                matches!(entry.kind, keyide_ui::actions::kernel::Kind::Live { .. })
+                matches!(
+                    entry.kind,
+                    keyide_ui::api::actions::kernel::Kind::Live { .. }
+                )
             })
     }
 
@@ -1565,7 +1568,7 @@ impl IdeaSettingsPages {
                 .child(div().flex_1())
                 .child(
                     div().pr(px(10.)).flex().items_center().child(
-                        keyide_ui::kit::component::Icon::default()
+                        keyide_ui::api::kit::component::Icon::default()
                             .data(COMBO_CHEVRON_SVG)
                             .size(px(8.))
                             .text_color(hsla(0x9F_A3AA)),
@@ -1670,7 +1673,7 @@ impl IdeaSettingsPages {
                     let groups = groups_for_click.clone();
                     let _ = weak.update(cx, |this, cx| this.keymap_expand_all(&groups, cx));
                 },
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(EXPAND_ALL_SVG)
                     .size(px(8.))
                     .text_color(hsla(TOOLBAR_ICON))
@@ -1688,7 +1691,7 @@ impl IdeaSettingsPages {
                 move |_: &ClickEvent, _, cx| {
                     let _ = weak.update(cx, |this, cx| this.keymap_collapse_all(cx));
                 },
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(COLLAPSE_ALL_SVG)
                     .size(px(8.))
                     .text_color(hsla(TOOLBAR_ICON))
@@ -1713,7 +1716,7 @@ impl IdeaSettingsPages {
                         this.keymap_open_edit_shortcuts(action, window, cx);
                     });
                 },
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(EDIT_SHORTCUTS_SVG)
                     .size(px(14.))
                     .text_color(if enabled {
@@ -1737,7 +1740,7 @@ impl IdeaSettingsPages {
                 .text_size(px(13.))
                 .rounded(px(4.))
                 .prefix(
-                    keyide_ui::kit::component::Icon::default()
+                    keyide_ui::api::kit::component::Icon::default()
                         .data(SEARCH_SVG)
                         .size(px(16.))
                         .text_color(s.icon),
@@ -1750,7 +1753,7 @@ impl IdeaSettingsPages {
                 .top(px(SEARCH_TOP))
                 .w(px(SEARCH_WIDTH))
                 .h(px(28.))
-                .child(keyide_ui::kit::Styled::h(input, px(28.)))
+                .child(keyide_ui::api::kit::Styled::h(input, px(28.)))
         };
         let find_button = {
             let weak = cx.weak_entity();
@@ -1767,7 +1770,7 @@ impl IdeaSettingsPages {
                     .relative()
                     .size(px(14.))
                     .child(
-                        keyide_ui::kit::component::Icon::default()
+                        keyide_ui::api::kit::component::Icon::default()
                             .data(FIND_SHORTCUT_SVG)
                             .size(px(14.))
                             .text_color(hsla(TOOLBAR_ICON)),
@@ -1794,7 +1797,7 @@ impl IdeaSettingsPages {
                 move |_: &ClickEvent, _, cx| {
                     let _ = weak.update(cx, |this, cx| this.keymap_clear_shortcut_filter(cx));
                 },
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(CLEAR_FILTER_SVG)
                     .size(px(10.))
                     .text_color(hsla(TOOLBAR_ICON))
@@ -1862,7 +1865,7 @@ impl IdeaSettingsPages {
                                     .items_center()
                                     .justify_center()
                                     .child(if *expandable {
-                                        keyide_ui::kit::component::Icon::default()
+                                        keyide_ui::api::kit::component::Icon::default()
                                             .data(if *expanded {
                                                 CHEVRON_DOWN_SVG
                                             } else {
@@ -1885,7 +1888,7 @@ impl IdeaSettingsPages {
                                     .items_center()
                                     .justify_center()
                                     .child(
-                                        keyide_ui::kit::component::Icon::default()
+                                        keyide_ui::api::kit::component::Icon::default()
                                             .data(FOLDER_SVG)
                                             .size(px(14.))
                                             .text_color(s.icon),
@@ -2027,33 +2030,35 @@ impl IdeaSettingsPages {
                     .child(div().flex().flex_col().w_full().children(row_elements)),
             )
             .child(
-                keyide_ui::kit::component::scroll::Scrollbar::vertical(&self.keymap.tree_scroll)
-                    .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
-                    .styles(|styles| {
-                        styles
-                            .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
-                            .thumb(|thumb| {
-                                thumb
-                                    .bg(s.scrollbar_thumb)
-                                    .width(px(7.))
-                                    .inset(px(2.))
-                                    .radius(px(3.5))
-                            })
-                            .thumb_hover(|thumb| {
-                                thumb
-                                    .bg(s.scrollbar_thumb)
-                                    .width(px(7.))
-                                    .inset(px(2.))
-                                    .radius(px(3.5))
-                            })
-                            .thumb_active(|thumb| {
-                                thumb
-                                    .bg(s.scrollbar_thumb)
-                                    .width(px(7.))
-                                    .inset(px(2.))
-                                    .radius(px(3.5))
-                            })
-                    }),
+                keyide_ui::api::kit::component::scroll::Scrollbar::vertical(
+                    &self.keymap.tree_scroll,
+                )
+                .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
+                .styles(|styles| {
+                    styles
+                        .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
+                        .thumb(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                        .thumb_hover(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                        .thumb_active(|thumb| {
+                            thumb
+                                .bg(s.scrollbar_thumb)
+                                .width(px(7.))
+                                .inset(px(2.))
+                                .radius(px(3.5))
+                        })
+                }),
             );
 
         let mut page = div()
@@ -2324,7 +2329,7 @@ impl IdeaSettingsPages {
                             .test_support()
                             .w_full()
                             .h(px(28.))
-                            .child(keyide_ui::kit::Styled::h(input, px(28.))),
+                            .child(keyide_ui::api::kit::Styled::h(input, px(28.))),
                     )
                     .child(
                         div()
@@ -2594,7 +2599,7 @@ impl IdeaSettingsPages {
                             .test_support()
                             .w_full()
                             .h(px(28.))
-                            .child(keyide_ui::kit::Styled::h(input, px(28.))),
+                            .child(keyide_ui::api::kit::Styled::h(input, px(28.))),
                     );
                 if let Some(error) = &self.keymap.shortcut_error {
                     panel = panel.child(
@@ -2745,7 +2750,7 @@ impl IdeaSettingsPages {
                             .test_support()
                             .w_full()
                             .h(px(28.))
-                            .child(keyide_ui::kit::Styled::h(input, px(28.))),
+                            .child(keyide_ui::api::kit::Styled::h(input, px(28.))),
                     );
                 if let Some(error) = &self.keymap.filter_error {
                     panel = panel.child(

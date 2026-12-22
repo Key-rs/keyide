@@ -5,7 +5,7 @@ use gpui_kit::px;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext as _, Rgba, TestAppContext};
 use keyide_platform::language::LanguageService;
-use keyide_ui::panels::editor::EMPTY_HINT_LINES;
+use keyide_ui::api::panels::editor::EMPTY_HINT_LINES;
 use std::sync::Arc;
 
 fn temp_file(tag: &str, name: &str, text: &str) -> (std::path::PathBuf, std::path::PathBuf) {
@@ -644,7 +644,7 @@ fn rename_popup_applies_via_button_and_escape_cancels(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn tab_pin_preview_and_overflow_menu_toggle_and_activate(cx: &mut TestAppContext) {
-    use keyide_ui::panels::editor::{OVERFLOW_MENU_ID, OVERFLOW_TOGGLE_ID};
+    use keyide_ui::api::panels::editor::{OVERFLOW_MENU_ID, OVERFLOW_TOGGLE_ID};
 
     let (root, a) = temp_file("pin-preview", "a.txt", "alpha\n");
     let b = root.join("b.md");
@@ -745,9 +745,9 @@ fn tab_pin_preview_and_overflow_menu_toggle_and_activate(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn editor_notification_banner_renders_actions_and_dismisses(cx: &mut TestAppContext) {
-    use keyide_ui::components::UiTone;
-    use keyide_ui::editor::EditorNotification;
-    use keyide_ui::panels::editor::{
+    use keyide_ui::api::components::UiTone;
+    use keyide_ui::api::editor::EditorNotification;
+    use keyide_ui::api::panels::editor::{
         EditorNotificationSource, clear_editor_notification_source,
         install_editor_notification_source,
     };
@@ -814,7 +814,7 @@ fn editor_notification_banner_renders_actions_and_dismisses(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn editor_find_bar_geometry_search_options_navigation_and_escape(cx: &mut TestAppContext) {
-    use keyide_ui::panels::editor::{
+    use keyide_ui::api::panels::editor::{
         CONTENT_ID, FIND_BAR_ID, FIND_CASE_ID, FIND_COUNT_ID, FIND_NEXT_ID, FIND_PREV_ID,
         FIND_QUERY_FIELD_ID, FIND_WORDS_ID,
     };
@@ -926,7 +926,7 @@ fn editor_find_bar_geometry_search_options_navigation_and_escape(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn editor_replace_bar_replaces_current_and_all_and_tracks_tabs(cx: &mut TestAppContext) {
-    use keyide_ui::panels::editor::{
+    use keyide_ui::api::panels::editor::{
         FIND_BAR_ID, FIND_COUNT_ID, FIND_QUERY_FIELD_ID, FIND_REPLACE_ALL_ID,
         FIND_REPLACE_FIELD_ID, FIND_REPLACE_ONE_ID,
     };

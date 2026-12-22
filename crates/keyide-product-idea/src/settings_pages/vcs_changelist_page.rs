@@ -28,8 +28,8 @@ use std::rc::Rc;
 use keyide_platform::application::{Application, Project};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
@@ -621,8 +621,8 @@ pub(super) fn init_page(
     })
 }
 
-fn shared_string_id(value: &str) -> keyide_ui::kit::SharedString {
-    keyide_ui::kit::SharedString::from(value.to_string())
+fn shared_string_id(value: &str) -> keyide_ui::api::kit::SharedString {
+    keyide_ui::api::kit::SharedString::from(value.to_string())
 }
 
 fn serde_json_string(values: &[String]) -> String {

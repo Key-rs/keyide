@@ -2,11 +2,11 @@
 //! 已从设置窗口移除，底层数据仍保留在平台 schema，编辑入口后续按 IDEA 归位）。
 
 use keyide_platform::settings_pages::SettingsFieldKind;
-use keyide_ui::design::Settings;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::{
     AnyElement, ClickEvent, Context, IntoElement, ParentElement as _, Styled as _, div,
 };
-use keyide_ui::settings::ui::tree::TreeNode;
+use keyide_ui::api::settings::ui::tree::TreeNode;
 
 use super::IdeaSettingsPages;
 
@@ -17,7 +17,7 @@ impl IdeaSettingsPages {
         node: &TreeNode,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        use keyide_ui::components::{
+        use keyide_ui::api::components::{
             FormBuilder, FormRow, FormSection, UiButton, UiCheckBox, UiComboBox, UiComponentStyle,
             UiTextField,
         };

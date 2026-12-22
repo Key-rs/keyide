@@ -11,13 +11,13 @@
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -98,7 +98,7 @@ impl LanguageRegionUiState {
     pub(super) fn new(
         application: Option<&Application>,
         settings: Option<&SettingsService>,
-        window: &mut keyide_ui::kit::Window,
+        window: &mut keyide_ui::api::kit::Window,
         cx: &mut Context<IdeaSettingsPages>,
     ) -> Self {
         let _ = (window, cx);
@@ -111,7 +111,7 @@ impl LanguageRegionUiState {
             region = stored;
         }
         let language = application
-            .map(keyide_ui::design::appearance::current_language)
+            .map(keyide_ui::api::design::appearance::current_language)
             .unwrap_or_else(|| "zh-CN".to_string());
         Self {
             baseline_region: region.clone(),
@@ -160,7 +160,7 @@ impl LanguageRegionUiState {
             region = stored;
         }
         let language = application
-            .map(keyide_ui::design::appearance::current_language)
+            .map(keyide_ui::api::design::appearance::current_language)
             .unwrap_or_else(|| "zh-CN".to_string());
         self.region = region.clone();
         self.baseline_region = region;
@@ -174,7 +174,7 @@ impl IdeaSettingsPages {
     pub(super) fn language_region_init(
         application: Option<&Application>,
         settings: Option<&SettingsService>,
-        window: &mut keyide_ui::kit::Window,
+        window: &mut keyide_ui::api::kit::Window,
         cx: &mut Context<IdeaSettingsPages>,
     ) -> LanguageRegionUiState {
         LanguageRegionUiState::new(application, settings, window, cx)
@@ -259,7 +259,7 @@ impl IdeaSettingsPages {
         let Some(locale) = self.language_region_ui.take_language() else {
             return Ok(false);
         };
-        keyide_ui::design::appearance::set_language(application, Some(&locale), cx)?;
+        keyide_ui::api::design::appearance::set_language(application, Some(&locale), cx)?;
         Ok(true)
     }
 
@@ -472,7 +472,7 @@ fn language_region_menu(
             let application = pages.application.clone();
             let locales = application
                 .as_ref()
-                .map(keyide_ui::design::appearance::available_languages)
+                .map(keyide_ui::api::design::appearance::available_languages)
                 .unwrap_or_else(|| vec!["zh-CN".to_string(), "en-US".to_string()]);
             let current = pages.language_region_ui.language.clone();
             for locale in locales {

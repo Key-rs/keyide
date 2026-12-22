@@ -1,9 +1,9 @@
-//! 构建导入编排薄出口（F-8.2 起实现位于 `keyide_ui::runtime::project_import`）。
+//! 构建导入编排薄出口（F-8.2 起实现位于 `keyide_ui::api::runtime::project_import`）。
 
 #[allow(unused_imports)]
 pub(crate) use crate::product_conventions::COMPILE_COMMANDS_ARTIFACT_ID;
 #[allow(unused_imports)]
-pub use keyide_ui::runtime::project_import::{
+pub use keyide_ui::api::runtime::project_import::{
     ImportStatus, ProjectImportState, load_import_options,
 };
 

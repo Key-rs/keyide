@@ -160,7 +160,7 @@ fn vcs_file_status_colors_page_select_edit_apply_schema_and_discard(cx: &mut Tes
 
     // schema：非对象 / 非法 hex / 非字符串拒绝；合法大写或小写 hex/null 接受。
     h.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程");
         let service = project.settings_service();
         for bad in [
             json!([]),

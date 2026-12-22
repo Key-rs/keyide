@@ -14,8 +14,8 @@
 
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::SettingScope;
-use keyide_ui::design::Settings;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };

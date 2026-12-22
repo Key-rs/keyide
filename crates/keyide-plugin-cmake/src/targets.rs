@@ -2,15 +2,15 @@
 //!
 //! 只读 `WorkspaceSession.import`，沿用 Tree 令牌与 Structure 的小圆点标记，不新增外观资产。
 
-use keyide_ui::design::current_ide_theme;
-use keyide_ui::kit::component::dock::{BasePanel, Panel, PanelEvent};
-use keyide_ui::kit::component::{Icon, Sizable as _};
-use keyide_ui::kit::{
+use keyide_ui::api::design::current_ide_theme;
+use keyide_ui::api::kit::component::dock::{BasePanel, Panel, PanelEvent};
+use keyide_ui::api::kit::component::{Icon, Sizable as _};
+use keyide_ui::api::kit::{
     App, ClickEvent, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, TestSupportExt as _, Window, div, px,
 };
-use keyide_ui::panels::{
+use keyide_ui::api::panels::{
     PanelFacts, TargetRowView, TargetsPanelService, is_panel_visible, panel_service,
 };
 
@@ -87,7 +87,7 @@ impl Render for TargetsPanel {
         let tree = theme.active.tree.clone();
         let font_size = theme.active.header.font_size;
         let (notice, rows) = self.rows(cx);
-        let mut children: Vec<keyide_ui::kit::AnyElement> = Vec::new();
+        let mut children: Vec<keyide_ui::api::kit::AnyElement> = Vec::new();
         if let Some(notice) = notice {
             children.push(
                 div()
@@ -118,7 +118,7 @@ impl Render for TargetsPanel {
 fn row_element(
     index: usize,
     row: TargetRowView,
-    tree: &keyide_ui::design::Tree,
+    tree: &keyide_ui::api::design::Tree,
     font_size: Pixels,
     service: Option<TargetsPanelService>,
 ) -> impl IntoElement {

@@ -34,7 +34,7 @@ use keyide_platform::application::{Application, Project};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_platform::vcs;
-use keyide_ui::kit::{Context, Window};
+use keyide_ui::api::kit::{Context, Window};
 
 use super::IdeaSettingsPages;
 use super::form::{ColumnSpec, Cond, ControlSpec, FormPageModule, FormPageSpec, FormRow};

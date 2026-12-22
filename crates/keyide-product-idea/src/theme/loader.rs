@@ -144,9 +144,15 @@ mod tests {
         let themes = builtin();
         assert_eq!(themes.len(), 2);
         assert_eq!(themes[0].name, "IDEA Islands Dark");
-        assert_eq!(themes[0].mode, keyide_ui::kit::component::ThemeMode::Dark);
+        assert_eq!(
+            themes[0].mode,
+            keyide_ui::api::kit::component::ThemeMode::Dark
+        );
         assert_eq!(themes[1].name, "IDEA Islands Light");
-        assert_eq!(themes[1].mode, keyide_ui::kit::component::ThemeMode::Light);
+        assert_eq!(
+            themes[1].mode,
+            keyide_ui::api::kit::component::ThemeMode::Light
+        );
         assert_eq!(builtin_default().name, "IDEA Islands Dark");
     }
 

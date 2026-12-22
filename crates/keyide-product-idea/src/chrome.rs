@@ -1,13 +1,13 @@
 //! 产品标题栏/状态栏内容（F-3）：图标 key、文案、默认工程占位与状态栏产品项。
-//! 通用 UI 只消费 `keyide_ui::design` 的中性快照；产品专属图标 key/文案只住在这里。
+//! 通用 UI 只消费 `keyide_ui::api::design` 的中性快照；产品专属图标 key/文案只住在这里。
 
 use std::rc::Rc;
 
-use keyide_ui::design::{
+use keyide_ui::api::design::{
     StatusBarContent, StatusBarProductItem, TitleBarContent, TitleBarGradientParams,
     TitleBarGradientProvider, TitleBarIcons,
 };
-use keyide_ui::kit::Image;
+use keyide_ui::api::kit::Image;
 
 /// 状态栏产品项：`Cargo Check` 检查 widget（齿轮图标 + 文案 + 多色成功状态图标）。
 const STATUS_BAR_PRODUCT_ITEMS: &[StatusBarProductItem] = &[StatusBarProductItem {
@@ -81,8 +81,8 @@ pub fn title_bar_gradient_provider() -> Rc<dyn TitleBarGradientProvider> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_ui::kit::component::try_parse_color;
-    use keyide_ui::kit::px;
+    use keyide_ui::api::kit::component::try_parse_color;
+    use keyide_ui::api::kit::px;
 
     #[test]
     fn title_bar_content_uses_packaged_icon_keys_and_idea_placeholder_data() {

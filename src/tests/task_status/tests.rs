@@ -1,6 +1,6 @@
 use gpui_kit::TestAppContext;
 use keyide_platform::tasks::{TaskError, TaskOutcome};
-use keyide_ui::runtime::TaskServiceGpuiExt as _;
+use keyide_ui::api::runtime::TaskServiceGpuiExt as _;
 
 #[gpui_kit::test]
 fn task_events_update_runtime_snapshot_and_cancel_reaches_project_tasks(cx: &mut TestAppContext) {

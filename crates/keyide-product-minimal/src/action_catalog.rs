@@ -2,14 +2,14 @@
 
 use std::rc::Rc;
 
-use keyide_ui::actions::builtin::{
+use keyide_ui::api::actions::builtin::{
     GotoAction, MENU_SEARCH, OpenFolderAction, SaveAllAction, ShowSettingsAction,
 };
-use keyide_ui::actions::kernel::{
+use keyide_ui::api::actions::kernel::{
     ActionCatalogProvider, ActionId, Entry, Group, Member, action_catalog_provider,
     install_action_catalog_provider,
 };
-use keyide_ui::kit::component::dock::{ClosePanel, ToggleZoom};
+use keyide_ui::api::kit::component::dock::{ClosePanel, ToggleZoom};
 
 pub fn id(name: &str) -> ActionId {
     ActionId::new(name)
@@ -78,11 +78,11 @@ pub fn provider() -> Rc<dyn ActionCatalogProvider> {
     Rc::new(MinimalActionCatalog)
 }
 
-pub fn install(cx: &mut keyide_ui::kit::App) {
+pub fn install(cx: &mut keyide_ui::api::kit::App) {
     install_action_catalog_provider(cx, provider());
 }
 
-pub fn install_if_missing(cx: &mut keyide_ui::kit::App) {
+pub fn install_if_missing(cx: &mut keyide_ui::api::kit::App) {
     if action_catalog_provider(cx).is_none() {
         install(cx);
     }
@@ -91,7 +91,7 @@ pub fn install_if_missing(cx: &mut keyide_ui::kit::App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyide_ui::actions::kernel::Kind;
+    use keyide_ui::api::actions::kernel::Kind;
 
     #[test]
     fn minimal_catalog_entries_are_unique_and_include_show_settings() {

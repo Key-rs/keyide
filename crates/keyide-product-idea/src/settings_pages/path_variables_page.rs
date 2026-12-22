@@ -27,16 +27,16 @@
 
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -269,7 +269,7 @@ pub(super) struct PathVariablesUiState {
     ignored_input: Entity<InputState>,
     selected: Option<usize>,
     dialog: Option<PathVariableDialogState>,
-    list_scroll: keyide_ui::kit::ScrollHandle,
+    list_scroll: keyide_ui::api::kit::ScrollHandle,
 }
 
 impl PathVariablesUiState {
@@ -295,7 +295,7 @@ impl PathVariablesUiState {
             ignored_input,
             selected: None,
             dialog: None,
-            list_scroll: keyide_ui::kit::ScrollHandle::new(),
+            list_scroll: keyide_ui::api::kit::ScrollHandle::new(),
         }
     }
 
@@ -942,8 +942,8 @@ impl IdeaSettingsPages {
                         .child(rows),
                 )
                 .child(
-                    keyide_ui::kit::component::scroll::Scrollbar::vertical(&state.list_scroll)
-                        .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
+                    keyide_ui::api::kit::component::scroll::Scrollbar::vertical(&state.list_scroll)
+                        .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
                         .styles(|styles| {
                             styles
                                 .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
@@ -1023,7 +1023,7 @@ impl IdeaSettingsPages {
             .top(px(IGNORED_ROW_TOP))
             .w(px(IGNORED_INPUT_WIDTH))
             .h(px(28.))
-            .child(keyide_ui::kit::Styled::h(ignored_input, px(28.)));
+            .child(keyide_ui::api::kit::Styled::h(ignored_input, px(28.)));
 
         let ignored_helper = div()
             .id("settings-path-variables-ignored-helper")
@@ -1118,7 +1118,7 @@ impl IdeaSettingsPages {
                                 .test_support()
                                 .flex_1()
                                 .h(px(28.))
-                                .child(keyide_ui::kit::Styled::h(name_input, px(28.))),
+                                .child(keyide_ui::api::kit::Styled::h(name_input, px(28.))),
                         ),
                 )
                 .child(
@@ -1142,7 +1142,7 @@ impl IdeaSettingsPages {
                                 .test_support()
                                 .flex_1()
                                 .h(px(28.))
-                                .child(keyide_ui::kit::Styled::h(value_input, px(28.))),
+                                .child(keyide_ui::api::kit::Styled::h(value_input, px(28.))),
                         ),
                 );
             if let Some(error) = &dialog.error {

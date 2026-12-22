@@ -10,7 +10,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{App, Entity, TestAppContext, Window};
 use keyide_platform::serde_json::json;
 use keyide_product_idea::settings_pages::IdeaSettingsPages;
-use keyide_ui::settings::ui::SettingsPagesController as _;
+use keyide_ui::api::settings::ui::SettingsPagesController as _;
 const PAGE_ID: &str = "editor.reader-mode";
 const PREFIX: &str = "idea.settings.reader-mode";
 const ROOT_ID: &str = "settings-editor-reader-mode-page";
@@ -235,7 +235,7 @@ fn reader_mode_page_defaults_toggles_apply_persist_and_reset(cx: &mut TestAppCon
     );
     // schema 校验：方案对象类型非法时 SettingsService 拒绝写入（Project 作用域保留原值）。
     let rejected = harness.update_window(cx, |_, cx, _| {
-        let project = keyide_ui::host::host_project(cx).expect("工程上下文");
+        let project = keyide_ui::api::host::host_project(cx).expect("工程上下文");
         project.settings_service().set_raw(
             &format!("{PREFIX}.visual_formatting_chosen_scheme"),
             keyide_platform::settings::SettingScope::Project,

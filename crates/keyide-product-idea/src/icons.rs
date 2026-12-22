@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use keyide_platform::Application;
 use keyide_platform::appearance::{ICON_THEME_PACKAGE_EP, IconThemePackage, ThemeKind};
-use keyide_ui::kit::component::ActiveTheme as _;
-use keyide_ui::kit::component::ThemeMode;
-use keyide_ui::kit::{App, Global};
+use keyide_ui::api::kit::component::ActiveTheme as _;
+use keyide_ui::api::kit::component::ThemeMode;
+use keyide_ui::api::kit::{App, Global};
 
 use super::icon_table::ICON_TABLE;
 
@@ -117,7 +117,7 @@ fn mirror_active_icons(cx: &mut App) {
             icons.insert(key.clone(), bytes.clone());
         }
     }
-    keyide_ui::design::install_current_icons(cx, icons);
+    keyide_ui::api::design::install_current_icons(cx, icons);
 }
 
 fn default_icon_theme_id(themes: &[IconTheme], mode: ThemeMode) -> String {

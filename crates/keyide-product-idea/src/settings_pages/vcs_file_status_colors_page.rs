@@ -22,10 +22,10 @@ use std::rc::Rc;
 
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::{UiColor, current_ide_theme};
-use keyide_ui::kit::component::input::{InputEvent, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::{UiColor, current_ide_theme};
+use keyide_ui::api::kit::component::input::{InputEvent, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, TestSupportExt as _, Window, div, px,
@@ -285,7 +285,7 @@ fn build_spec(
     state: Rc<RefCell<StatusColorsState>>,
     hex_input: Entity<InputState>,
     settings: Option<SettingsService>,
-    weak: keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
+    weak: keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
     subscription: Subscription,
 ) -> FormPageSpec {
     let hook_dirty = Rc::clone(&state);
@@ -377,8 +377,8 @@ fn build_spec(
 fn render_page(
     state: &Rc<RefCell<StatusColorsState>>,
     hex_input: &Entity<InputState>,
-    weak: &keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
-    s: &keyide_ui::design::Settings,
+    weak: &keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
+    s: &keyide_ui::api::design::Settings,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     let (defaults, drafts, selected) = {
@@ -598,8 +598,8 @@ fn render_page(
 fn render_color_dialog(
     state: &Rc<RefCell<StatusColorsState>>,
     hex_input: &Entity<InputState>,
-    weak: &keyide_ui::kit::WeakEntity<IdeaSettingsPages>,
-    s: &keyide_ui::design::Settings,
+    weak: &keyide_ui::api::kit::WeakEntity<IdeaSettingsPages>,
+    s: &keyide_ui::api::design::Settings,
     cx: &mut Context<IdeaSettingsPages>,
 ) -> AnyElement {
     let input_text = hex_input.read(cx).value().to_string();

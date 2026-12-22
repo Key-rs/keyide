@@ -1,6 +1,6 @@
 //! minimal 产品标题栏/状态栏内容（F-3）：中性图标 key 与最小产品占位，不引用 IDEA 数据。
 
-use keyide_ui::design::{StatusBarContent, TitleBarContent};
+use keyide_ui::api::design::{StatusBarContent, TitleBarContent};
 
 /// minimal 标题栏内容：共享中性图标 key，只替换产品占位名。
 pub fn title_bar_content() -> TitleBarContent {

@@ -6,8 +6,8 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::design::appearance::{available_languages, current_language};
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::design::appearance::{available_languages, current_language};
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -181,7 +181,7 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
     cx.read(|cx| {
         assert!(!pages_entity.read(cx).language_region_is_dirty());
     });
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     assert_eq!(current_language(&application), "en-US");
     assert!(
         available_languages(&application)
@@ -235,7 +235,7 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
         window.render_frame(cx);
     })
     .unwrap();
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     assert_eq!(current_language(&application), "zh-CN");
     let (handle2, _view2, pages2) = add_language_region_window(cx, 1040., 760.);
     cx.update_window(handle2, |_, window, cx| {

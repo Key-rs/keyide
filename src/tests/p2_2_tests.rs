@@ -127,7 +127,7 @@ fn extension_manifest_directory_is_consumed_by_product_bootstrap_and_diagnostics
     cx.run_until_parked();
 
     let application = cx.update(|cx| {
-        keyide_ui::host::current_application(cx)
+        keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone()
     });
@@ -196,7 +196,7 @@ fn external_host_contributions_reach_product_settings_language_commands_and_diag
     let (client, _events) = ExtensionHostClient::new(sender);
     let client_for_apply = client.clone();
     let (applied, application) = cx.update(|cx| {
-        let application = keyide_ui::host::current_application(cx)
+        let application = keyide_ui::api::host::current_application(cx)
             .expect("应用")
             .clone();
         let service = application.extension_hosts();

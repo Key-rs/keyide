@@ -28,15 +28,15 @@
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -342,8 +342,8 @@ pub(super) struct RequiredPluginsUiState {
     baseline_dependencies: Vec<RequiredPluginDependency>,
     selected: Option<usize>,
     dialog: Option<RequiredPluginDialogState>,
-    list_scroll: keyide_ui::kit::ScrollHandle,
-    dialog_scroll: keyide_ui::kit::ScrollHandle,
+    list_scroll: keyide_ui::api::kit::ScrollHandle,
+    dialog_scroll: keyide_ui::api::kit::ScrollHandle,
 }
 
 impl RequiredPluginsUiState {
@@ -356,8 +356,8 @@ impl RequiredPluginsUiState {
             baseline_dependencies,
             selected: None,
             dialog: None,
-            list_scroll: keyide_ui::kit::ScrollHandle::new(),
-            dialog_scroll: keyide_ui::kit::ScrollHandle::new(),
+            list_scroll: keyide_ui::api::kit::ScrollHandle::new(),
+            dialog_scroll: keyide_ui::api::kit::ScrollHandle::new(),
         }
     }
 
@@ -747,7 +747,7 @@ impl IdeaSettingsPages {
             .h(px(16.))
             .flex_none()
             .child(
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(PLUGIN_LOGO_SVG)
                     .size(px(16.))
                     .text_color(s.link),
@@ -950,8 +950,8 @@ impl IdeaSettingsPages {
                         .child(rows),
                 )
                 .child(
-                    keyide_ui::kit::component::scroll::Scrollbar::vertical(&state.list_scroll)
-                        .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
+                    keyide_ui::api::kit::component::scroll::Scrollbar::vertical(&state.list_scroll)
+                        .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
                         .styles(|styles| {
                             styles
                                 .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
@@ -1070,7 +1070,7 @@ impl IdeaSettingsPages {
                         .child(selected_name.clone().unwrap_or_default()),
                 )
                 .child(
-                    keyide_ui::kit::component::Icon::default()
+                    keyide_ui::api::kit::component::Icon::default()
                         .data(CHEVRON_DOWN_SVG)
                         .size(px(10.))
                         .text_color(s.text_secondary),
@@ -1140,7 +1140,7 @@ impl IdeaSettingsPages {
                         .test_support()
                         .flex_1()
                         .h(px(28.))
-                        .child(keyide_ui::kit::Styled::h(min_input, px(28.)))
+                        .child(keyide_ui::api::kit::Styled::h(min_input, px(28.)))
                         .into_any_element(),
                 ))
                 .child(row(
@@ -1153,7 +1153,7 @@ impl IdeaSettingsPages {
                         .test_support()
                         .flex_1()
                         .h(px(28.))
-                        .child(keyide_ui::kit::Styled::h(max_input, px(28.)))
+                        .child(keyide_ui::api::kit::Styled::h(max_input, px(28.)))
                         .into_any_element(),
                 ))
                 .child(div().flex_1())
@@ -1254,10 +1254,10 @@ impl IdeaSettingsPages {
                                         .child(option_rows),
                                 )
                                 .child(
-                                    keyide_ui::kit::component::scroll::Scrollbar::vertical(
+                                    keyide_ui::api::kit::component::scroll::Scrollbar::vertical(
                                         &state.dialog_scroll,
                                     )
-                                    .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
+                                    .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
                                     .styles(|styles| {
                                         styles
                                             .track(|track| {

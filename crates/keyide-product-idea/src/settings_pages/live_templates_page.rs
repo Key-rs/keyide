@@ -48,16 +48,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{
+    Input, InputEvent, InputState, Textarea, TextareaState,
+};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
 };
-use keyide_ui::settings::ui::controls::{self, CheckState};
+use keyide_ui::api::settings::ui::controls::{self, CheckState};
 
 use super::IdeaSettingsPages;
 
@@ -1155,7 +1157,7 @@ pub(super) struct LiveTemplatesUiState {
     abbreviation_input: Entity<InputState>,
     description_input: Entity<InputState>,
     text_input: Entity<TextareaState>,
-    tree_scroll: keyide_ui::kit::ScrollHandle,
+    tree_scroll: keyide_ui::api::kit::ScrollHandle,
 }
 
 impl LiveTemplatesUiState {
@@ -1188,7 +1190,7 @@ impl LiveTemplatesUiState {
             abbreviation_input,
             description_input,
             text_input,
-            tree_scroll: keyide_ui::kit::ScrollHandle::new(),
+            tree_scroll: keyide_ui::api::kit::ScrollHandle::new(),
         };
         state.reload(settings, window, cx);
         state
@@ -1468,7 +1470,7 @@ fn icon(svg: &'static [u8], width: f32, height: f32, color: Hsla) -> AnyElement 
         .items_center()
         .justify_center()
         .child(
-            keyide_ui::kit::component::Icon::default()
+            keyide_ui::api::kit::component::Icon::default()
                 .data(svg)
                 .size(px(width.max(height)))
                 .text_color(color),
@@ -2961,8 +2963,8 @@ impl IdeaSettingsPages {
                     .child(row_elements),
             )
             .child(
-                keyide_ui::kit::component::scroll::Scrollbar::vertical(&state.tree_scroll)
-                    .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
+                keyide_ui::api::kit::component::scroll::Scrollbar::vertical(&state.tree_scroll)
+                    .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
                     .styles(|styles| {
                         styles
                             .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
@@ -3225,7 +3227,7 @@ impl IdeaSettingsPages {
                         .top(px(0.))
                         .w(px(180.))
                         .h(px(28.))
-                        .child(keyide_ui::kit::Styled::h(abbreviation_input, px(28.))),
+                        .child(keyide_ui::api::kit::Styled::h(abbreviation_input, px(28.))),
                 )
                 .child(
                     div()
@@ -3252,7 +3254,7 @@ impl IdeaSettingsPages {
                         .top(px(0.))
                         .w(px(276.))
                         .h(px(28.))
-                        .child(keyide_ui::kit::Styled::h(description_input, px(28.))),
+                        .child(keyide_ui::api::kit::Styled::h(description_input, px(28.))),
                 )
                 .child(
                     div()
@@ -3279,7 +3281,7 @@ impl IdeaSettingsPages {
                         .top(px(36.))
                         .w(px(516.))
                         .h(px(28.))
-                        .child(keyide_ui::kit::Styled::h(text_input, px(28.))),
+                        .child(keyide_ui::api::kit::Styled::h(text_input, px(28.))),
                 )
                 .child(
                     div()
@@ -3589,7 +3591,7 @@ impl IdeaSettingsPages {
                         .test_support()
                         .w_full()
                         .h(px(28.))
-                        .child(keyide_ui::kit::Styled::h(input_element, px(28.))),
+                        .child(keyide_ui::api::kit::Styled::h(input_element, px(28.))),
                 )
                 .child(
                     div()
@@ -3742,7 +3744,7 @@ impl IdeaSettingsPages {
                                 .test_support()
                                 .w(px(130.))
                                 .h(px(28.))
-                                .child(keyide_ui::kit::Styled::h(expression_input, px(28.))),
+                                .child(keyide_ui::api::kit::Styled::h(expression_input, px(28.))),
                         )
                         .child(
                             div()
@@ -3752,7 +3754,7 @@ impl IdeaSettingsPages {
                                 .test_support()
                                 .w(px(120.))
                                 .h(px(28.))
-                                .child(keyide_ui::kit::Styled::h(default_input, px(28.))),
+                                .child(keyide_ui::api::kit::Styled::h(default_input, px(28.))),
                         )
                         .child(div().w(px(76.)).flex_none().flex().items_center().child(
                             controls::checkbox_box_state(

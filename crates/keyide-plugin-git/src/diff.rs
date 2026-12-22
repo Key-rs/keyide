@@ -17,10 +17,10 @@ use std::sync::Arc;
 use keyide_platform::diff::{
     DiffCell, DiffLineKind, DiffResult, SideRowKind, TextDiffOptions, UnifiedDiff,
 };
-use keyide_ui::kit::component::ActiveTheme as _;
-use keyide_ui::kit::component::dock::{BasePanel, Panel, PanelEvent};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::kit::component::ActiveTheme as _;
+use keyide_ui::api::kit::component::dock::{BasePanel, Panel, PanelEvent};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable,
     HighlightStyle, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, ParentElement as _, Render, ScrollStrategy, SharedString,
@@ -29,10 +29,10 @@ use keyide_ui::kit::{
 };
 
 use crate::vcs::{VcsRuntime, relative_display};
-use keyide_ui::design::{
+use keyide_ui::api::design::{
     ColorUtil, Editor, Settings, UiColor, Vcs, current_icon, current_ide_theme,
 };
-use keyide_ui::panels::PanelFacts;
+use keyide_ui::api::panels::PanelFacts;
 
 /// 工具窗口图标统一走图标主题（`previousOccurence`/`nextOccurence`/`sideBySide`/`unified`/`settings`/`checked`/`arrowRight@14x14`）。
 const HEADER_HEIGHT: f32 = 40.;
@@ -74,7 +74,7 @@ pub struct DiffPanel {
 
 impl DiffPanel {
     pub fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
-        let runtime = keyide_ui::panels::panel_service::<Entity<VcsRuntime>>(cx);
+        let runtime = keyide_ui::api::panels::panel_service::<Entity<VcsRuntime>>(cx);
         let mut panel = Self {
             facts,
             focus_handle: cx.focus_handle(),
@@ -602,7 +602,7 @@ impl BasePanel for DiffPanel {
     }
 
     fn visible(&self, cx: &App) -> bool {
-        keyide_ui::panels::is_panel_visible(cx, self.facts.name)
+        keyide_ui::api::panels::is_panel_visible(cx, self.facts.name)
     }
 
     fn closable(&self, _: &App) -> bool {
@@ -661,7 +661,7 @@ impl Render for DiffPanel {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(
-                    |this: &mut DiffPanel, _: &keyide_ui::kit::MouseDownEvent, window, cx| {
+                    |this: &mut DiffPanel, _: &keyide_ui::api::kit::MouseDownEvent, window, cx| {
                         window.focus(&this.focus_handle, cx);
                         if this.show_options {
                             this.show_options = false;

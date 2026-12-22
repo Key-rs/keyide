@@ -1,4 +1,4 @@
-//! 设置动作类型（F-4 起迁入 `keyide_ui::actions::builtin`；根包保留薄出口）。
+//! 设置动作类型（F-4 起迁入 `keyide_ui::api::actions::builtin`；根包保留薄出口）。
 
 #[allow(unused_imports)]
-pub use keyide_ui::actions::builtin::{ShowSettingsAction, ToggleSettingsEntryMenuAction};
+pub use keyide_ui::api::actions::builtin::{ShowSettingsAction, ToggleSettingsEntryMenuAction};

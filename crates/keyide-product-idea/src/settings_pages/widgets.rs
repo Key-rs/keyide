@@ -11,16 +11,16 @@
 
 use std::rc::Rc;
 
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::Icon;
-use keyide_ui::kit::component::input::{Input, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::Icon;
+use keyide_ui::api::kit::component::input::{Input, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, ClickEvent, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, TextAlign, Window, div, px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 /// 正文文本字号（IDEA 设置页实拍 13px）。
 pub const TEXT_SIZE: f32 = 13.0;
@@ -416,7 +416,7 @@ pub fn spinner_at(
         .text_color(if enabled { s.text } else { s.text_disabled })
         .text_size(px(TEXT_SIZE))
         .text_align(TextAlign::Right);
-    let input_el = keyide_ui::kit::Styled::h(input_el, px(26.));
+    let input_el = keyide_ui::api::kit::Styled::h(input_el, px(26.));
     let up_id = SharedString::from(format!("{id}-up"));
     let down_id = SharedString::from(format!("{id}-down"));
     div()
@@ -516,7 +516,7 @@ pub fn input_box(
         .text_color(if enabled { s.text } else { s.text_disabled })
         .text_size(px(TEXT_SIZE));
     // 单行输入框的固有 `h` 只作用于多行内部高度，外层高度需经 Styled::h 指定。
-    let element = keyide_ui::kit::Styled::h(element, px(h));
+    let element = keyide_ui::api::kit::Styled::h(element, px(h));
     div()
         .id(id.into())
         .test_support()

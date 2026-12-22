@@ -44,14 +44,14 @@
 //! 按源码用基础编辑器字体覆盖旧值）。
 //!
 //! 基础编辑器字体来源：keyide 尚无 `editor.font` 设置模型，基础字体族取主题共享
-//! `keyide_ui::design::current_mono_font(cx)`（当前 `JetBrains Mono`），基础指标取编辑器
+//! `keyide_ui::api::design::current_mono_font(cx)`（当前 `JetBrains Mono`），基础指标取编辑器
 //! 默认 13.0 / 1.2 / 0.00 / ligatures=false（`theme/mod.rs` 的 13px 基准与既有编辑器默认）。
 //! 未来实现 `editor.font` 时应抽出共享 `idea.settings.editor-font.*` 并替换本页读取；
 //! 不把 `data-editors` 的网格字体设置当作编辑器字体。
 //!
 //! 运行时未接线/边界登记（均不显示假完成控件）：
 //! - 无 IDEA 颜色方案管理器：Scheme 下拉只列真实可用界面主题
-//!   `keyide_ui::design::appearance::available_themes`（IDEA Islands Dark/Light，显示名去掉
+//!   `keyide_ui::api::design::appearance::available_themes`（IDEA Islands Dark/Light，显示名去掉
 //!   `IDEA ` 前缀+「主题默认」）；选择方案写入本页草稿，Apply 时由宿主调用
 //!   `console_font_apply_scheme`（真实 `appearance::set_theme` 写回 `look-feel` 主题）；
 //!   未接线时仅草稿变化不落盘。齿轮菜单只提供真实动作「打开主题设置…」「重置控制台字体为
@@ -85,16 +85,16 @@ use std::cell::RefCell;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
-use keyide_ui::design::Settings;
-use keyide_ui::kit::component::input::{Input, InputEvent, InputState};
-use keyide_ui::kit::prelude::FluentBuilder as _;
-use keyide_ui::kit::{
+use keyide_ui::api::design::Settings;
+use keyide_ui::api::kit::component::input::{Input, InputEvent, InputState};
+use keyide_ui::api::kit::prelude::FluentBuilder as _;
+use keyide_ui::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, FontFeatures, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
     px,
 };
-use keyide_ui::settings::ui::controls;
+use keyide_ui::api::settings::ui::controls;
 
 use super::IdeaSettingsPages;
 
@@ -532,7 +532,7 @@ pub(super) struct ConsoleFontUiState {
     ligatures: bool,
     baseline_ligatures: bool,
     open_menu: Option<&'static str>,
-    preview_scroll: keyide_ui::kit::ScrollHandle,
+    preview_scroll: keyide_ui::api::kit::ScrollHandle,
 }
 
 impl ConsoleFontUiState {
@@ -541,7 +541,7 @@ impl ConsoleFontUiState {
         window: &mut Window,
         cx: &mut Context<IdeaSettingsPages>,
     ) -> Self {
-        let base_family = keyide_ui::design::current_mono_font(cx);
+        let base_family = keyide_ui::api::design::current_mono_font(cx);
         register_schema(settings, &base_family);
         let base_size_text = DEFAULT_FONT_SIZE_TEXT.to_string();
         let base_line_height_text = DEFAULT_LINE_HEIGHT_TEXT.to_string();
@@ -604,7 +604,7 @@ impl ConsoleFontUiState {
             ligatures: loaded.ligatures,
             baseline_ligatures: loaded.ligatures,
             open_menu: None,
-            preview_scroll: keyide_ui::kit::ScrollHandle::new(),
+            preview_scroll: keyide_ui::api::kit::ScrollHandle::new(),
         }
     }
 
@@ -761,7 +761,7 @@ impl ConsoleFontUiState {
         window: &mut Window,
         cx: &mut Context<IdeaSettingsPages>,
     ) {
-        let base_family = keyide_ui::design::current_mono_font(cx);
+        let base_family = keyide_ui::api::design::current_mono_font(cx);
         self.base_family = base_family.clone();
         self.base_font_info = format!("({base_family},{})", DEFAULT_FONT_SIZE_F64.round() as i64);
         let loaded = load_console_font(
@@ -947,7 +947,7 @@ fn combo_box(
         .child(div().flex_1())
         .child(
             div().pr(px(9.)).flex_none().child(
-                keyide_ui::kit::component::Icon::default()
+                keyide_ui::api::kit::component::Icon::default()
                     .data(CHEVRON_DOWN_SVG)
                     .size(px(8.))
                     .text_color(arrow),
@@ -992,7 +992,7 @@ fn help_icon(id: &'static str, tip: &'static str, left: f32, top: f32) -> AnyEle
         .id(id)
         .aria_label(tip)
         .tooltip(move |window, cx| {
-            keyide_ui::kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+            keyide_ui::api::kit::component::tooltip::Tooltip::new(tip).build(window, cx)
         })
         .test_support()
         .absolute()
@@ -1004,7 +1004,7 @@ fn help_icon(id: &'static str, tip: &'static str, left: f32, top: f32) -> AnyEle
         .justify_center()
         .cursor_pointer()
         .child(
-            keyide_ui::kit::component::Icon::default()
+            keyide_ui::api::kit::component::Icon::default()
                 .data(HELP_SVG)
                 .size(px(14.))
                 .text_color(hsla(HELP_ICON)),
@@ -1074,7 +1074,7 @@ fn input_field(
             .text_color(s.text)
             .text_size(px(13.))
             .rounded(px(4.));
-        let element = keyide_ui::kit::Styled::h(element, px(28.));
+        let element = keyide_ui::api::kit::Styled::h(element, px(28.));
         element.into_any_element()
     } else {
         div()
@@ -1099,7 +1099,7 @@ fn input_field(
         .id(id)
         .when(error && enabled, |this| {
             this.tooltip(|window, cx| {
-                keyide_ui::kit::component::tooltip::Tooltip::new(LETTER_SPACING_ERROR)
+                keyide_ui::api::kit::component::tooltip::Tooltip::new(LETTER_SPACING_ERROR)
                     .build(window, cx)
             })
         })
@@ -1227,7 +1227,7 @@ impl IdeaSettingsPages {
     ) -> Result<(), String> {
         let scheme = self.console_font_ui.scheme.clone();
         if scheme != self.console_font_ui.baseline_scheme {
-            keyide_ui::design::appearance::set_theme(application, &scheme, cx)?;
+            keyide_ui::api::design::appearance::set_theme(application, &scheme, cx)?;
             self.console_font_ui.baseline_scheme = scheme;
         }
         Ok(())
@@ -1428,7 +1428,7 @@ impl IdeaSettingsPages {
         let visible_fallbacks = fallback_options(mono_only, &fallback_family);
 
         let mut scheme_options: Vec<(String, String)> =
-            keyide_ui::design::appearance::available_themes(cx)
+            keyide_ui::api::design::appearance::available_themes(cx)
                 .into_iter()
                 .map(|(name, _)| (scheme_display(&name).to_string(), name))
                 .collect();
@@ -1475,7 +1475,8 @@ impl IdeaSettingsPages {
             .id("settings-console-font-scheme-gear")
             .aria_label("显示方案操作")
             .tooltip(|window, cx| {
-                keyide_ui::kit::component::tooltip::Tooltip::new("显示方案操作").build(window, cx)
+                keyide_ui::api::kit::component::tooltip::Tooltip::new("显示方案操作")
+                    .build(window, cx)
             })
             .test_support()
             .absolute()
@@ -1907,8 +1908,8 @@ impl IdeaSettingsPages {
             .w(px(9.))
             .h(px(138.))
             .child(
-                keyide_ui::kit::component::scroll::Scrollbar::vertical(&state.preview_scroll)
-                    .mode(keyide_ui::kit::component::scroll::ScrollbarMode::Always)
+                keyide_ui::api::kit::component::scroll::Scrollbar::vertical(&state.preview_scroll)
+                    .mode(keyide_ui::api::kit::component::scroll::ScrollbarMode::Always)
                     .styles(|styles| {
                         styles
                             .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))

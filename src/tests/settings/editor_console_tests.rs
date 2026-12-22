@@ -8,7 +8,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::json;
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -844,7 +844,7 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
         }
 
         // 7 个 raw 键全部写入 Application 作用域（Project 层不写）。
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         for (field, expected) in [
             ("use_soft_wraps", json!(true)),
@@ -866,7 +866,7 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
                 Some(expected.clone()),
                 "raw 键 {key} 应位于 Application 作用域"
             );
-            let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+            let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
             assert_eq!(
                 project
                     .settings_service()
@@ -956,7 +956,7 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
         }
         assert_eq!(input_value(&pages_entity, "history", cx), "1000");
         assert_eq!(input_value(&pages_entity, "cycle", cx), "0");
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         assert_eq!(
             service
@@ -1011,7 +1011,7 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
         assert_eq!(input_value(&pages2, "cycle", cx), "0");
 
         // 预置未知编码与含空串/重复/乱序规则：加载过滤空串、排序保留重复、未知编码退化系统默认。
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         service
             .set_raw(
@@ -1098,7 +1098,7 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
         window.render_frame(cx);
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
         assert!(!pages2.read(cx).editor_console_is_dirty(cx));
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         assert_eq!(
             service.get_raw(&storage_key("positive_patterns")).unwrap(),
@@ -1331,7 +1331,7 @@ fn editor_console_page_matches_measured_layout_geometry(cx: &mut TestAppContext)
         );
 
         // 种子 12 条规则后：行盒 24px、行顶 inset 4、文本左内缩 1px，内部滚动容器存在，整页仍 582 宽。
-        let application = keyide_ui::host::host_application(cx).expect("应用");
+        let application = keyide_ui::api::host::host_application(cx).expect("应用");
         let service = application.settings_service();
         let seeded: Vec<String> = (0..12).map(|index| format!("rule-{index:02}")).collect();
         service

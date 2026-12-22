@@ -9,7 +9,7 @@ use gpui_kit::{
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 const PREFIX: &str = "idea.settings.tools-actions-on-save";
 
@@ -105,7 +105,7 @@ fn persisted(cx: &mut gpui_kit::App, key: &str) -> Option<Value> {
 }
 
 fn persisted_in_scope(cx: &mut gpui_kit::App, key: &str, scope: SettingScope) -> Option<Value> {
-    let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+    let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
     project
         .settings_service()
         .get_raw_in(&format!("{PREFIX}.{key}"), scope)
@@ -128,7 +128,7 @@ fn rel_bounds(window: &Window, origin_x: f32, origin_y: f32, id: &str) -> (f32, 
 /// 与页面相同的真实文件类型解析：`FileTypeRegistry` 全部注册类型，过滤 `unknown`/空名，
 /// 按名称忽略大小写排序后同名去重保留首个。
 fn real_file_type_names(cx: &gpui_kit::App) -> Vec<String> {
-    let registry = keyide_ui::language::file_types(cx);
+    let registry = keyide_ui::api::language::file_types(cx);
     let mut descriptors: Vec<(String, String)> = registry
         .descriptors()
         .into_iter()
@@ -148,8 +148,8 @@ fn real_file_type_names(cx: &gpui_kit::App) -> Vec<String> {
         .collect()
 }
 
-fn assert_theme_color(actual: keyide_ui::kit::Hsla, expected: u32) {
-    let rgba = keyide_ui::kit::Rgba::from(actual);
+fn assert_theme_color(actual: keyide_ui::api::kit::Hsla, expected: u32) {
+    let rgba = keyide_ui::api::kit::Rgba::from(actual);
     let bytes = [rgba.r, rgba.g, rgba.b, rgba.a].map(|channel| (channel * 255.0).round() as i32);
     let want = [
         ((expected >> 24) & 0xff) as i32,
@@ -718,7 +718,7 @@ fn actions_on_save_apply_project_scope_discard_reopen_and_schema(cx: &mut TestAp
         // 旧通用页键（若当前仍注册）预置为 Application 值；新页不读取/不迁移/不删除。
         let old_key = "idea.settings.tools.actions-on-save.reformat";
         let old_wrote = {
-            let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+            let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
             project
                 .settings_service()
                 .set_raw(old_key, SettingScope::Application, json!(true))
@@ -772,7 +772,7 @@ fn actions_on_save_apply_project_scope_discard_reopen_and_schema(cx: &mut TestAp
             );
         }
         if old_wrote {
-            let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+            let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
             assert_eq!(
                 project
                     .settings_service()
@@ -836,7 +836,7 @@ fn actions_on_save_apply_project_scope_discard_reopen_and_schema(cx: &mut TestAp
         );
 
         // schema 校验：非法形状/类型被拒绝。
-        let project = keyide_ui::host::host_project(cx).expect("已打开工程");
+        let project = keyide_ui::api::host::host_project(cx).expect("已打开工程");
         let service = project.settings_service();
         for (key, value) in [
             ("reformat_options", json!("bad")),

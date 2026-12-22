@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, IntoElement, Render, TestAppContext, Window, div, px, size,
 };
 use keyide_product_idea::settings_pages::IdeaSettingsPagesController;
-use keyide_ui::settings::ui::SettingsView;
+use keyide_ui::api::settings::ui::SettingsView;
 
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
@@ -272,7 +272,7 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
     })
     .unwrap();
     cx.read(|cx| assert!(!pages.read(cx).menus_toolbars_is_dirty()));
-    let application = cx.update(|cx| keyide_ui::host::host_application(cx).unwrap().clone());
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     let hidden = settings
         .get_raw("idea.settings.menus-toolbars.hidden_groups")
