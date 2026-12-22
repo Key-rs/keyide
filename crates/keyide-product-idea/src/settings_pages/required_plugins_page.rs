@@ -276,21 +276,13 @@ fn plugin_choices(
 ) -> Vec<(String, String)> {
     let mut choices: Vec<(String, String)> = Vec::new();
     if let Some(application) = application {
-        for descriptor in application.plugin_catalog().descriptors() {
+        let catalog = application.extension_hosts().unified_catalog(application);
+        for descriptor in catalog.descriptors() {
             let id = descriptor.id.0.to_string();
             if choices.iter().any(|(existing, _)| existing == &id) {
                 continue;
             }
             choices.push((id, descriptor.name.clone()));
-        }
-        for descriptor in application.extension_hosts().descriptors() {
-            if choices
-                .iter()
-                .any(|(existing, _)| existing == &descriptor.id)
-            {
-                continue;
-            }
-            choices.push((descriptor.id, descriptor.name));
         }
     }
     if let Some(extra_id) = extra_plugin_id
@@ -311,19 +303,12 @@ fn plugin_display_name(application: Option<&Application>, plugin_id: &str) -> St
     application
         .and_then(|application| {
             application
-                .plugin_catalog()
+                .extension_hosts()
+                .unified_catalog(application)
                 .descriptors()
                 .iter()
                 .find(|descriptor| descriptor.id.0 == plugin_id)
                 .map(|descriptor| descriptor.name.clone())
-                .or_else(|| {
-                    application
-                        .extension_hosts()
-                        .descriptors()
-                        .into_iter()
-                        .find(|descriptor| descriptor.id == plugin_id)
-                        .map(|descriptor| descriptor.name)
-                })
         })
         .unwrap_or_else(|| plugin_id.to_string())
 }

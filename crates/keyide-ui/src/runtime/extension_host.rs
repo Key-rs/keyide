@@ -770,8 +770,30 @@ pub fn set_enabled(cx: &mut App, plugin_id: &str, enabled: bool) -> bool {
     };
     let service = application.extension_hosts();
     let Some(descriptor) = service.descriptor(plugin_id) else {
-        keyide_platform::debug_log::error(format!("切换运行时插件状态失败: 未登记 {plugin_id}"));
-        return false;
+        let is_builtin = application
+            .plugin_catalog()
+            .descriptors()
+            .iter()
+            .any(|descriptor| {
+                descriptor.id.0 == plugin_id
+                    && descriptor.origin == keyide_platform::plugin::PluginOrigin::Builtin
+            });
+        if !is_builtin {
+            keyide_platform::debug_log::error(format!("切换插件状态失败: 未登记 {plugin_id}"));
+            return false;
+        }
+        if let Err(error) = application.set_plugin_enabled(plugin_id, enabled) {
+            keyide_platform::debug_log::error(format!(
+                "持久化内置插件 {plugin_id} 启用状态失败: {error}"
+            ));
+            return false;
+        }
+        let state = if enabled { "已启用" } else { "已禁用" };
+        let _ = application.logs().info(
+            "plugin-manager",
+            format!("内置插件 {plugin_id} {state}并持久化，下次装载生效"),
+        );
+        return true;
     };
     if let Err(error) = application.set_plugin_enabled(plugin_id, enabled) {
         keyide_platform::debug_log::error(format!(

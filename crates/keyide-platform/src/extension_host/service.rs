@@ -352,6 +352,27 @@ impl ExtensionHostService {
             .cloned()
     }
 
+    /// 统一插件目录：Application 已装载的内置描述符 + 本服务登记的运行时描述符。
+    /// 插件管理/必需插件等所有消费方共用这一份投影，不再各自拼接两份目录。
+    pub fn unified_catalog(&self, application: &Application) -> crate::plugin::PluginCatalog {
+        let runtime_descriptors = self.descriptors();
+        Self::catalog_with_runtime(application, &runtime_descriptors)
+    }
+
+    fn catalog_with_runtime(
+        application: &Application,
+        runtime_descriptors: &[RuntimePluginDescriptor],
+    ) -> crate::plugin::PluginCatalog {
+        let mut catalog = application.plugin_catalog();
+        catalog.add_runtime(
+            runtime_descriptors
+                .iter()
+                .map(CatalogDescriptor::from)
+                .collect::<Vec<_>>(),
+        );
+        catalog
+    }
+
     pub fn manifest_failures(&self) -> Vec<ManifestLoadFailure> {
         self.inner.state.borrow().manifest_failures.clone()
     }
@@ -384,13 +405,7 @@ impl ExtensionHostService {
         host_api_version: u32,
     ) -> RuntimePluginResolution {
         let runtime_descriptors = self.descriptors();
-        let mut catalog = application.plugin_catalog();
-        catalog.add_runtime(
-            runtime_descriptors
-                .iter()
-                .map(CatalogDescriptor::from)
-                .collect::<Vec<_>>(),
-        );
+        let catalog = Self::catalog_with_runtime(application, &runtime_descriptors);
         manifest::resolve_runtime_with_catalog(
             &catalog,
             &runtime_descriptors,
@@ -407,13 +422,7 @@ impl ExtensionHostService {
         disabled_by_user: &BTreeSet<String>,
     ) -> RuntimePluginResolution {
         let runtime_descriptors = self.descriptors();
-        let mut catalog = application.plugin_catalog();
-        catalog.add_runtime(
-            runtime_descriptors
-                .iter()
-                .map(CatalogDescriptor::from)
-                .collect::<Vec<_>>(),
-        );
+        let catalog = Self::catalog_with_runtime(application, &runtime_descriptors);
         manifest::resolve_runtime_with_catalog(
             &catalog,
             &runtime_descriptors,

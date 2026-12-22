@@ -1,10 +1,11 @@
-//! 设置「插件」页（INF-P2.2b）：列出运行时插件清单与 Extension Host 生命周期状态，
-//! 提供停止/重启宿主入口；数据实时读平台 `ExtensionHostService` 与产品运行时全局。
+//! 设置「插件」页（INF-P2.2b / Phase 4b）：统一列出内置插件与运行时插件清单
+//! （同源于 `ExtensionHostService::unified_catalog`），运行插件提供 Extension Host 生命周期入口。
 
 use std::collections::BTreeSet;
 
 use keyide_platform::application::Application;
 use keyide_platform::extension_host::{HostStatus, RuntimePluginDescriptor};
+use keyide_platform::plugin::{CatalogDescriptor, PluginOrigin};
 use keyide_ui::api::kit::{
     AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -45,6 +46,12 @@ impl IdeaSettingsPages {
             .into_iter()
             .collect();
         let resolution = service.resolve_default_with_application(&application, &disabled);
+        let unified_catalog = service.unified_catalog(&application);
+        let builtin_count = unified_catalog
+            .descriptors()
+            .iter()
+            .filter(|descriptor| descriptor.origin == PluginOrigin::Builtin)
+            .count();
         let count = |status: HostStatus| hosts.iter().filter(|host| host.status == status).count();
         let inactive = count(HostStatus::Inactive)
             + descriptors
@@ -54,7 +61,7 @@ impl IdeaSettingsPages {
                 })
                 .count();
         let summary_text = format!(
-            "已登记 {} 个运行时插件：运行中 {}，启动中 {}，未激活 {}，失败 {}，已停止 {}，已禁用 {}；清单加载失败 {} 条。",
+            "已登记 {} 个运行时插件：运行中 {}，启动中 {}，未激活 {}，失败 {}，已停止 {}，已禁用 {}；另含内置插件 {} 个；清单加载失败 {} 条。",
             descriptors.len(),
             count(HostStatus::Running),
             count(HostStatus::Starting),
@@ -62,6 +69,7 @@ impl IdeaSettingsPages {
             count(HostStatus::Failed),
             count(HostStatus::Stopped),
             resolution.disabled.len(),
+            builtin_count,
             manifest_failures.len()
         );
         let mut rows = vec![
@@ -83,6 +91,13 @@ impl IdeaSettingsPages {
         }
         for descriptor in &descriptors {
             rows.push(plugin_card(&application, descriptor, &disabled, cx));
+        }
+        for descriptor in unified_catalog
+            .descriptors()
+            .iter()
+            .filter(|descriptor| descriptor.origin == PluginOrigin::Builtin)
+        {
+            rows.push(builtin_plugin_card(&application, descriptor, &disabled, cx));
         }
         if !manifest_failures.is_empty() {
             let text = format!(
@@ -126,6 +141,116 @@ impl IdeaSettingsPages {
             ))
             .into_any_element()
     }
+}
+
+fn builtin_plugin_card(
+    application: &Application,
+    descriptor: &CatalogDescriptor,
+    disabled_by_user: &BTreeSet<String>,
+    cx: &mut Context<IdeaSettingsPages>,
+) -> AnyElement {
+    let Some(s) = keyide_ui::api::design::current_settings(cx) else {
+        return div().into_any_element();
+    };
+    let manifest_disabled = !descriptor.enabled;
+    let user_disabled = disabled_by_user.contains(descriptor.id.0);
+    let status_label = if manifest_disabled {
+        "已禁用（清单）"
+    } else if user_disabled {
+        "已禁用"
+    } else {
+        "已启用"
+    };
+    let id = descriptor.id.0;
+    let plugin_id = id.to_string();
+    let dependencies = if descriptor.dependencies.is_empty() {
+        "无".to_string()
+    } else {
+        descriptor
+            .dependencies
+            .iter()
+            .map(|dependency| {
+                let mut text = dependency.id.0.to_string();
+                if dependency.optional {
+                    text.push_str("（可选）");
+                }
+                match (&dependency.min_version, &dependency.max_version) {
+                    (Some(min), Some(max)) => text.push_str(&format!(" [{min}, {max}]")),
+                    (Some(min), None) => text.push_str(&format!(" >= {min}")),
+                    (None, Some(max)) => text.push_str(&format!(" <= {max}")),
+                    (None, None) => {}
+                }
+                text
+            })
+            .collect::<Vec<_>>()
+            .join("、")
+    };
+    let mut lines = vec![
+        key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-builtin-status-{id}")),
+            "状态",
+            status_label,
+        ),
+        key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-builtin-meta-{id}")),
+            "版本",
+            &format!("{} · 内置", descriptor.version),
+        ),
+        key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-builtin-deps-{id}")),
+            "依赖",
+            &dependencies,
+        ),
+    ];
+    if let Some(error) = &descriptor.validation_error {
+        lines.push(key_value_line(
+            &s,
+            SharedString::from(format!("settings-plugin-builtin-diagnostic-{id}")),
+            "诊断",
+            error,
+        ));
+    }
+    if !manifest_disabled {
+        let actions = vec![host_button(
+            &s,
+            SharedString::from(format!("settings-plugin-builtin-toggle-{id}")),
+            if user_disabled { "启用" } else { "禁用" },
+            move |cx| {
+                if let Some(host) = keyide_ui::api::host::settings_host(cx) {
+                    host.set_plugin_enabled(cx, &plugin_id, user_disabled);
+                }
+            },
+            cx,
+        )];
+        lines.push(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(div().flex().flex_row().gap_2().children(actions))
+                .into_any_element(),
+        );
+    }
+    group_card(
+        &s,
+        &format!("{} ({id})", descriptor.name),
+        if application
+            .plugin_catalog()
+            .descriptors()
+            .iter()
+            .any(|entry| entry.id == descriptor.id)
+        {
+            Some("内置静态插件（编译期装载；启用状态下次启动生效）")
+        } else {
+            None
+        },
+        lines,
+        None,
+    )
 }
 
 fn plugin_card(

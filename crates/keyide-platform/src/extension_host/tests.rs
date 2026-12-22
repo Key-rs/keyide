@@ -1270,6 +1270,23 @@ fn runtime_resolution_uses_unified_plugin_catalog_with_builtin_plugins() {
     assert!(resolution.failures.iter().any(|failure| {
         failure.plugin == "runtime.too.new" && failure.message.contains("2.0.0")
     }));
+    let unified = service.unified_catalog(&application);
+    assert!(
+        unified
+            .descriptors()
+            .iter()
+            .any(|descriptor| descriptor.id.0 == "base.builtin"
+                && descriptor.origin == crate::plugin::PluginOrigin::Builtin),
+        "统一目录应包含内置插件描述符"
+    );
+    assert!(
+        unified
+            .descriptors()
+            .iter()
+            .any(|descriptor| descriptor.id.0 == "runtime.ext"
+                && descriptor.origin == crate::plugin::PluginOrigin::Runtime),
+        "统一目录应包含运行时插件描述符"
+    );
 }
 
 #[test]

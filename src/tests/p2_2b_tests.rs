@@ -265,6 +265,17 @@ fn enabled_runtime_hosts_auto_start_apply_contributions_and_show_in_settings(
             .to_string();
         assert!(summary.contains("运行中 1"), "summary={summary}");
         assert!(summary.contains("失败 1"), "summary={summary}");
+        assert!(summary.contains("内置插件"), "summary={summary}");
+        assert_eq!(
+            window
+                .find("settings-plugin-builtin-status-platform")
+                .label(),
+            Some("状态: 已启用")
+        );
+        assert_eq!(
+            window.find("settings-plugin-builtin-status-core").label(),
+            Some("状态: 已启用")
+        );
         assert_eq!(
             window.find("settings-plugin-status-fixture.host").label(),
             Some("状态: 运行中")
