@@ -57,7 +57,8 @@
 - **`crates/keyide-product-idea`**：IDEA 产品包——IDEA 品牌/主题 JSON/图标/内置语言包/默认布局/菜单动作/快捷键/设置内置描述符与内置页工厂/产品约定等。
   - 只可依赖 `keyide-ui` + `keyide-platform`，不得直接依赖 `gpui-kit`/`gpui` 或自行暴露 UI 接口。
 - **`crates/keyide-product-minimal`**：第二产品，独立配置/面板/主题/最小插件表，验证核心框架复用且不泄漏 IDEA 资产；依赖方向同上。
-- **`crates/keyide-language-pack-core`**：语言包核心（Rust/C/C++ Tree-sitter 语法/PSI provider、Markdown 注入等），通过平台贡献流水线注入；依赖 `keyide-platform` + `keyide-ui`，不得直接依赖 gpui-kit/gpui，资产仅限语言查询文件并走边界门禁。
+- **`crates/keyide-language-pack-core`**：语言包核心（Rust/C/C++ Tree-sitter 语法/PSI provider、Markdown 注入等），通过平台贡献流水线注入；只依赖 `keyide-platform` + 语法树依赖，不得依赖 `keyide-ui`/gpui/产品包，资产仅限语言查询文件并走边界门禁。
+- **`crates/keyide-language-pack-ui`**：核心语言包的 UI editor provider 适配层（平台 `LanguageService`/PSI → gpui-kit 编辑器 provider）；依赖 `keyide-platform` + `keyide-ui`（仅 `keyide_ui::api` 门面）+ `lsp-types`/`anyhow`，不得直接依赖 gpui/gpui-kit 生产依赖或产品包。
 - **`crates/keyide-plugin-{platform,git,cmake,terminal,vcs-github}`**：编译期插件 crate；通过 `Plugin::contribute` + 平台扩展点贡献 ToolWindow/VCS/Diff/CMake/命令/测试 runner/调试适配器/设置页等；只依赖 `keyide-platform`（需要 UI 时用 `keyide-ui` 的 `kit` 与公开接口），产品包只通过 `PLUGIN_IDS` 决定装载哪些插件。
 - **根 crate `keyide`**：仅组合根/启动。`src/` 顶层只允许 `main.rs`、`app.rs`、`product.rs`、`plugins/`、`tests/`（`tests/` 仅 `#[cfg(test)]` 引用），不得重新塞入 UI/渲染/领域运行时实现；模块回流会被边界测试判红。
 
