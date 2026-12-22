@@ -56,25 +56,22 @@ fn plugin_test_application(tag: &str) -> keyide_platform::Application {
     app
 }
 
-/// 测试用：四个内置单元 + 核心编辑区贡献装入平台扩展点后投影出的工具窗口注册表。
+/// 测试用：核心框架插件 + 四个内置单元贡献装入平台扩展点后投影出的工具窗口注册表。
 #[cfg(test)]
 pub fn full_registry() -> crate::plugin::Registry {
-    use crate::plugin::{Registry, TOOL_WINDOW_EP};
-    use keyide_platform::plugin::PluginId;
+    use crate::plugin::Registry;
 
     let app = plugin_test_application("full-registry");
-    let report = app.load_plugins(BUILTIN_PLUGINS);
+    let core = keyide_ui::api::panels::editor::CorePlugin;
+    let mut plugins: Vec<&dyn Plugin> = vec![&core];
+    plugins.extend_from_slice(BUILTIN_PLUGINS);
+    let report = app.load_plugins(&plugins);
     keyide_product_idea::placeholders::install(&app).expect("产品占位工具窗描述符应由产品包注册");
     assert!(
         report.failures.is_empty(),
         "内置插件不该有装载失败：{:?}",
         report.failures
     );
-    let editor = crate::dock::panels::editor_contribution();
-    let order = i32::try_from(editor.order).unwrap_or(i32::MAX);
-    app.extensions()
-        .register(&TOOL_WINDOW_EP, PluginId("core"), order, editor)
-        .expect("核心编辑区贡献应当注册成功");
     let (registry, failures) = Registry::from_extensions(&app);
     assert!(failures.is_empty(), "内置插件不该有注册失败：{failures:?}");
     registry
@@ -135,6 +132,28 @@ mod tests {
             hint: "探测",
             closable: true,
         }
+    }
+
+    #[test]
+    fn core_plugin_registers_descriptor_and_editor_contribution() {
+        use keyide_platform::plugin::PluginId;
+        use keyide_platform::tool_windows::TOOL_WINDOW_EP;
+
+        let app = plugin_test_application("core-plugin");
+        let core = keyide_ui::api::panels::editor::CorePlugin;
+        let report = app.load_plugins(&[&core]);
+        assert!(report.failures.is_empty(), "{:?}", report.failures);
+        assert!(
+            app.plugin_catalog()
+                .descriptors()
+                .iter()
+                .any(|descriptor| descriptor.id == PluginId("core")),
+            "核心插件应进入统一插件目录"
+        );
+        let items = app.extensions().items(&TOOL_WINDOW_EP);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].value.id, "editor");
+        assert_eq!(items[0].plugin, PluginId("core"));
     }
 
     #[gpui_kit::test]

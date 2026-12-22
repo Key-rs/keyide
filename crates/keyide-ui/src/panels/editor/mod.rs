@@ -1254,6 +1254,23 @@ pub fn editor_contribution() -> keyide_platform::tool_windows::ToolWindowDescrip
     .with_closable(false)
 }
 
+/// 核心框架插件：通过统一 Plugin 通道描述核心能力并贡献核心编辑区。
+pub struct CorePlugin;
+
+impl keyide_platform::plugin::Plugin for CorePlugin {
+    fn descriptor(&self) -> keyide_platform::plugin::PluginDescriptor {
+        keyide_platform::plugin::PluginDescriptor::new(
+            "core",
+            "Core Language Pack",
+            env!("CARGO_PKG_VERSION"),
+        )
+    }
+
+    fn contribute(&self, host: &mut keyide_platform::plugin::PluginHost<'_>) {
+        keyide_platform::tool_windows::contribute(host, editor_contribution());
+    }
+}
+
 /// 编辑区面板工厂。
 pub fn editor_factory(facts: PanelFacts) -> crate::panels::PanelFactory {
     std::sync::Arc::new(move |_, cx| {

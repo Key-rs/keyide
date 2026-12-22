@@ -2,7 +2,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{App, AppContext as _, Pixels, Size, TaskExt as _, WindowOptions, px};
 use keyide_platform::Application;
-use keyide_platform::plugin::{Plugin, PluginId};
+use keyide_platform::plugin::Plugin;
 
 use crate::product::ProductProfile;
 use std::path::{Path, PathBuf};
@@ -388,7 +388,8 @@ fn bootstrap_for(
     );
     keyide_language_pack_ui::install_ui_provider_hooks(cx);
     keyide_ui::api::search::install_contributors(&application);
-    let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
+    let mut plugins: Vec<&dyn Plugin> = vec![&keyide_ui::api::panels::editor::CorePlugin];
+    plugins.extend_from_slice(profile.plugins);
     plugins.extend_from_slice(extra_plugins);
     let report = application.load_plugins(&plugins);
     for failure in report.failures {
@@ -423,16 +424,6 @@ fn bootstrap_for(
     }
     for failure in keyide_product_idea::appearance::install(&application, &themes_dir(), cx) {
         keyide_platform::debug_log::error(format!("外观装载失败，该项已退回默认值: {failure}"));
-    }
-    // 编辑区是框架自己的中心表面：核心直接写扩展点，不经 Plugin trait。
-    let core_editor = keyide_ui::api::panels::editor::editor_contribution();
-    if let Err(error) = application.extensions().register(
-        &keyide_ui::api::tool_windows::registry::TOOL_WINDOW_EP,
-        PluginId("core"),
-        i32::try_from(core_editor.order).unwrap_or(i32::MAX),
-        core_editor,
-    ) {
-        keyide_platform::debug_log::error(format!("核心面板注册失败: {error}"));
     }
     let (registry, registry_failures) =
         keyide_ui::api::tool_windows::registry::Registry::from_extensions(&application);
