@@ -5,7 +5,7 @@
 ## 1. 项目定位与目标
 
 1. **平台定位**：keyide 是一套用 Rust + gpui-kit 实现的 IntelliJ Platform 式通用 IDE 基础设施，不是只给单一产品用的外壳；平台层通过扩展点、服务、插件作用域、设置/持久化、VFS/文档、工程模型、语言服务、运行/调试/测试、VCS/Diff、UI 框架等能力支撑多个产品。
-2. **参考产品**：IDEA Community 是第一个参考产品/产品包（`crates/keyide-product-idea`）；`minimal` 是第二产品复用验证（`crates/keyide-product-minimal`）。
+2. **参考产品**：IDEA Community 是第一个参考产品/产品包（`products/idea`）；`minimal` 是第二产品复用验证（`products/minimal`）。
 3. **可见 UI 要求**：所有用户可见页面（包括设置树/设置页、窗口外壳、工具窗、编辑器外框、状态栏、对话框、弹层、通知等）向本机 **IDEA Community**（`D:\Program Files\JetBrains\IntelliJ IDEA OSS`，当前 IC-271.SNAPSHOT）像素级对齐。
 4. **设置页要求**：
    - **IDE 自有页（语言中立平台/产品内置页）**：全部实现并像素级对齐；
@@ -47,25 +47,52 @@
 
 ## 3. 架构分层与边界
 
-### 3.1 crate 与依赖方向
+### 3.1 目录分层、crate 与依赖方向
 
-- **`crates/keyide-base`**：基础契约层（Phase 5b 物理拆分）：runtime/version/paths/disposer/services/bus/json_transport/regex_support/credentials 等零业务原语；只依赖 `serde`/`serde_json`/`regex`，不得依赖平台/UI/产品/gpui；`keyide-platform` 重导出全部模块与类型以保持 `keyide_platform::*` 路径不变。
-- **`crates/keyide-tasks`**：后台任务执行层（Phase 5c 物理拆分）：`tasks` 模块的 TaskService/任务分组/取消/进度模型；只依赖 `keyide-base` + `futures`（单测夹具可用 gpui-kit test-support），不得依赖平台业务模块/UI/产品包；`keyide-platform` 重导出保持 `keyide_platform::tasks::*` 路径不变。
-- **`crates/keyide-settings`**：设置核心层（Phase 5d 物理拆分）：`SettingScope`/`SettingsStore`/`SettingsService`/typed key/迁移/校验/事务/导入导出；只依赖 `keyide-base` + `serde`/`serde_json`；`keyide-platform` 重导出保持 `keyide_platform::settings::*` 路径，声明式 settings contribution sink 留在平台桥接层。
-- **层级依赖门禁（Phase 5e）**：crate 间 `keyide-*` 依赖按白名单单向：`base/tasks/settings → platform → ui-model/ui → 产品/插件 → 组合根`；新增跨层依赖必须同步更新 `boundary_tests.rs` 白名单并说明理由。
-- **`crates/keyide-platform`**（lib `keyide_platform`）：通用 IDE 平台内核与中性契约（Application/Project、服务容器、Disposer、MessageBus、ExtensionPoint/插件作用域、Settings/持久化、VFS/Document、工程模型、语言/PSI 契约、运行/调试/测试、VCS/Diff、扩展宿主等）。
+- **目录分层（2026-12-22 布局重组）**：保持 16 个 crate 不合并，按层级归档；仓库根只允许 `app/`、`foundation/`、`platform/`、`ui/`、`language-packs/`、`plugins/`、`products/`、`docs/`、`tools/`，禁止重新出现 `crates/` 或根 `src/`（`platform/src/boundary_tests.rs` 顶层布局 guard 判红）：
+
+```text
+keyide/
+├── app/                         # 组合根 package keyide（src/main.rs、app.rs、product.rs、plugins/、tests/）
+├── foundation/
+│   ├── base/                    # keyide-base
+│   ├── tasks/                   # keyide-tasks
+│   └── settings/                # keyide-settings
+├── platform/                    # keyide-platform 单一 crate；src/ 下按领域分桶
+│   └── src/{contracts,core,workspace,language,indexing,execution,vcs,extension_host}/
+├── ui/
+│   ├── core/                    # 原 keyide-ui
+│   └── model/                   # 原 keyide-ui-model
+├── language-packs/
+│   ├── core/                    # keyide-language-pack-core（只依赖 platform）
+│   └── ui/                      # keyide-language-pack-ui（platform + ui api）
+├── plugins/
+│   └── {platform,git,cmake,terminal,vcs-github}/
+├── products/
+│   ├── idea/                    # keyide-product-idea
+│   └── minimal/                 # keyide-product-minimal
+├── docs/
+└── tools/
+```
+
+- **`platform/src` 领域桶**（crate 根 `lib.rs` 通过 `pub use <bucket>::{...}` 保留全部 `keyide_platform::*` 旧路径）：`contracts`（稳定契约/trait/DTO/EP/UI 平台模型）、`core`（Application/Project/日志诊断/遥测/更新/扫描策略）、`workspace`（VFS/Document/工程模型/本地历史/窗口会话）、`language`（语言服务/PSI/LSP/语法）、`indexing`（index/search）、`execution`（execution/debugger/test_runner/external_system）、`vcs`（vcs/diff）、`extension_host`（extensions/plugin/contribution/extension_host）。新增模块必须归入对应桶，不往 `platform/src` 顶层散放。
+- **`foundation/base`**：基础契约层（Phase 5b 物理拆分）：runtime/version/paths/disposer/services/bus/json_transport/regex_support/credentials 等零业务原语；只依赖 `serde`/`serde_json`/`regex`，不得依赖平台/UI/产品/gpui；`keyide-platform` 重导出全部模块与类型以保持 `keyide_platform::*` 路径不变。
+- **`foundation/tasks`**：后台任务执行层（Phase 5c 物理拆分）：`tasks` 模块的 TaskService/任务分组/取消/进度模型；只依赖 `keyide-base` + `futures`（单测夹具可用 gpui-kit test-support），不得依赖平台业务模块/UI/产品包；`keyide-platform` 重导出保持 `keyide_platform::tasks::*` 路径不变。
+- **`foundation/settings`**：设置核心层（Phase 5d 物理拆分）：`SettingScope`/`SettingsStore`/`SettingsService`/typed key/迁移/校验/事务/导入导出；只依赖 `keyide-base` + `serde`/`serde_json`；`keyide-platform` 重导出保持 `keyide_platform::settings::*` 路径，声明式 settings contribution sink 留在平台桥接层。
+- **层级依赖门禁（Phase 5e + 布局重组）**：crate 间 `keyide-*` 依赖按白名单单向：`base/tasks/settings → platform → ui-model/ui → 产品/插件 → 组合根`；目录映射与依赖白名单在 `platform/src/boundary_tests.rs::workspace_crate_dependency_layers_stay_one_way` 校验，新增跨层依赖必须同步更新白名单并说明理由。
+- **`platform/`**（lib `keyide_platform`）：通用 IDE 平台内核与中性契约（Application/Project、服务容器、Disposer、MessageBus、ExtensionPoint/插件作用域、Settings/持久化、VFS/Document、工程模型、语言/PSI 契约、运行/调试/测试、VCS/Diff、扩展宿主等）。
   - **禁止依赖 `gpui-kit`/`gpui`**（`gpui-kit` 仅 dev-dependency 用于测试）；禁止出现具体产品/品牌/生态硬编码。
-- **`crates/keyide-ui-model`**：通用 UI 模型层（Phase 5a 物理拆分）：`data`/`context`/`i18n`/`status_bar`/`welcome` 等无渲染依赖模型；只允许依赖 `keyide-platform`，不得依赖 gpui/gpui-kit/keyide-ui/产品包或内嵌资产；由 `keyide-ui` 重导出并保持 `keyide_ui::api::*` 路径。
-- **`crates/keyide-ui`**（lib `keyide_ui`）：IntelliJ 式通用 UI 框架与实现（设计令牌/主题/图标、组件/UI DSL、动作/菜单/键位/命令面板、对话框/弹层/通知、工具窗/Dock/Chrome/Workbench、编辑器外壳/会话/面板、设置窗口通用壳/目录/选项模型/页面工厂 trait、运行时适配、Host Services）。
-  - 默认只通过 `gpui_kit` 公开 API 实现；**禁止直接依赖/使用 `gpui`**，确需直接 `gpui` 只能放入 `keyide-ui/src/gpui_ext/` 并登记到 `boundary_tests.rs::REGISTERED_GPUI_EXT_FILES`。
+- **`ui/model`**：通用 UI 模型层（Phase 5a 物理拆分）：`data`/`context`/`i18n`/`status_bar`/`welcome` 等无渲染依赖模型；只允许依赖 `keyide-platform`，不得依赖 gpui/gpui-kit/keyide-ui/产品包或内嵌资产；由 `keyide-ui` 重导出并保持 `keyide_ui::api::*` 路径。
+- **`ui/core`**（lib `keyide_ui`）：IntelliJ 式通用 UI 框架与实现（设计令牌/主题/图标、组件/UI DSL、动作/菜单/键位/命令面板、对话框/弹层/通知、工具窗/Dock/Chrome/Workbench、编辑器外壳/会话/面板、设置窗口通用壳/目录/选项模型/页面工厂 trait、运行时适配、Host Services）。
+  - 默认只通过 `gpui_kit` 公开 API 实现；**禁止直接依赖/使用 `gpui`**，确需直接 `gpui` 只能放入 `ui/core/src/gpui_ext/` 并登记到 `boundary_tests.rs::REGISTERED_GPUI_EXT_FILES`。
   - **禁止出现产品名/品牌名/具体生态词**；禁止 `std::fs` 直接读写、禁止 `include_bytes!`/资产内嵌（边界测试扫描生产源码）。
-- **`crates/keyide-product-idea`**：IDEA 产品包——IDEA 品牌/主题 JSON/图标/内置语言包/默认布局/菜单动作/快捷键/设置内置描述符与内置页工厂/产品约定等。
+- **`products/idea`**：IDEA 产品包——IDEA 品牌/主题 JSON/图标/内置语言包/默认布局/菜单动作/快捷键/设置内置描述符与内置页工厂/产品约定等。
   - 只可依赖 `keyide-ui` + `keyide-platform`，不得直接依赖 `gpui-kit`/`gpui` 或自行暴露 UI 接口。
-- **`crates/keyide-product-minimal`**：第二产品，独立配置/面板/主题/最小插件表，验证核心框架复用且不泄漏 IDEA 资产；依赖方向同上。
-- **`crates/keyide-language-pack-core`**：语言包核心（Rust/C/C++ Tree-sitter 语法/PSI provider、Markdown 注入等），通过平台贡献流水线注入；只依赖 `keyide-platform` + 语法树依赖，不得依赖 `keyide-ui`/gpui/产品包，资产仅限语言查询文件并走边界门禁。
-- **`crates/keyide-language-pack-ui`**：核心语言包的 UI editor provider 适配层（平台 `LanguageService`/PSI → gpui-kit 编辑器 provider）；依赖 `keyide-platform` + `keyide-ui`（仅 `keyide_ui::api` 门面）+ `lsp-types`/`anyhow`，不得直接依赖 gpui/gpui-kit 生产依赖或产品包。
-- **`crates/keyide-plugin-{platform,git,cmake,terminal,vcs-github}`**：编译期插件 crate；通过 `Plugin::contribute` + 平台扩展点贡献 ToolWindow/VCS/Diff/CMake/命令/测试 runner/调试适配器/设置页等；只依赖 `keyide-platform`（需要 UI 时用 `keyide-ui` 的 `kit` 与公开接口），产品包只通过 `PLUGIN_IDS` 决定装载哪些插件。
-- **根 crate `keyide`**：仅组合根/启动。`src/` 顶层只允许 `main.rs`、`app.rs`、`product.rs`、`plugins/`、`tests/`（`tests/` 仅 `#[cfg(test)]` 引用），不得重新塞入 UI/渲染/领域运行时实现；模块回流会被边界测试判红。
+- **`products/minimal`**：第二产品，独立配置/面板/主题/最小插件表，验证核心框架复用且不泄漏 IDEA 资产；依赖方向同上。
+- **`language-packs/core`**：语言包核心（Rust/C/C++ Tree-sitter 语法/PSI provider、Markdown 注入等），通过平台贡献流水线注入；只依赖 `keyide-platform` + 语法树依赖，不得依赖 `keyide-ui`/gpui/产品包，资产仅限语言查询文件并走边界门禁。
+- **`language-packs/ui`**：核心语言包的 UI editor provider 适配层（平台 `LanguageService`/PSI → gpui-kit 编辑器 provider）；依赖 `keyide-platform` + `keyide-ui`（仅 `keyide_ui::api` 门面）+ `lsp-types`/`anyhow`，不得直接依赖 gpui/gpui-kit 生产依赖或产品包。
+- **`plugins/{platform,git,cmake,terminal,vcs-github}`**：编译期插件 crate；通过 `Plugin::contribute` + 平台扩展点贡献 ToolWindow/VCS/Diff/CMake/命令/测试 runner/调试适配器/设置页等；只依赖 `keyide-platform`（需要 UI 时用 `keyide-ui` 的 `kit` 与公开接口），产品包只通过 `PLUGIN_IDS` 决定装载哪些插件。
+- **组合根 crate `keyide`（位于 `app/`）**：仅组合根/启动；根 `Cargo.toml` 是虚拟 workspace，运行使用 `cargo run -p keyide`。`app/src/` 顶层只允许 `main.rs`、`app.rs`、`product.rs`、`plugins/`、`tests/`（`tests/` 仅 `#[cfg(test)]` 引用），不得重新塞入 UI/渲染/领域运行时实现；模块回流会被边界测试判红。
 
 ### 3.2 分层职责规则
 
@@ -96,7 +123,7 @@
 
 ## 4. 编码与持久化约定
 
-1. **工具链**：`rust-toolchain.toml` 钉死 `1.100.0`，不得改回 `stable`；不得新增不必要依赖（能用标准库则用标准库；`serde` 为既有例外）。
+1. **工具链与运行**：`rust-toolchain.toml` 钉死 `1.100.0`，不得改回 `stable`；不得新增不必要依赖（能用标准库则用标准库；`serde` 为既有例外）。根 `Cargo.toml` 是虚拟 workspace，组合根位于 `app/`，启动使用 `cargo run -p keyide`；下方全量门禁命令均从仓库根执行。
 2. **命名/模块**：文件名/类型/函数表达职责，避免含糊的大而全模块；设置页/插件/契约按领域拆分；注释解释“为什么/依据（IDEA 来源/测量节号）”，不写空话。
 3. **错误处理**：库层返回明确错误类型/字符串（沿用各 crate 风格），不得吞错或用 `unwrap/expect` 处理用户输入；UI 错误需可见且保持窗口/草稿不丢。
 4. **持久化**：
@@ -148,7 +175,7 @@
    - `cargo test --workspace -j 2`（全部通过；记录 passed / ignored / failed 与各 crate 计数）
    - 可见占位扫描用户可见命中=0（`tools/ui_regression.py` 等工具/口径）；
    - 设置页/UI 切片另需 IDEA 参考 + keyide 实拍 + `diff`/测量表更新。
-2. **当前基线**（2026-12-21 SET-7 #5 后）：**1156 passed / 5 ignored / 0 failed**（根包 387、`keyide-language-pack-core` 21、`keyide-platform` 441 + 5 ignored、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 72、`keyide-product-minimal` 5、`keyide-ui` 220）。除非明确删除并登记过时测试，测试数量不得低于此基线。
+2. **当前基线**（2026-12-22 布局重组完成后）：**1270 passed / 5 ignored / 0 failed**（根 463、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 369 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-product-idea` 94、`keyide-product-minimal` 5、`keyide-ui` 214）。除非明确删除并登记过时测试，测试数量不得低于此基线。
 3. **提交规则**：
    - 代码/测试与文档分开提交；
    - 提交信息说明切片/页面 ID、改动范围、验证结果（如 `feat(settings): ...` / `docs(plan): ...`）；

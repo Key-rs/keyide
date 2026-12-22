@@ -5,7 +5,7 @@ copyright and license notices apply to those components.
 
 ## Settings directory descriptors (SET-2, 2026-12-21)
 
-`crates/keyide-product-idea/src/settings_builtin/` stores neutral settings-page
+`products/idea/src/settings_builtin/` stores neutral settings-page
 metadata (page ids, titles, descriptions, keywords, scope, parent/group placement,
 weights, source module/plugin ids, i18n keys) derived from the locally installed
 IntelliJ IDEA Community OSS build (`IC-271.SNAPSHOT`, Apache-2.0) descriptor XMLs and
@@ -21,10 +21,10 @@ The following query files are derived from the `nvim-treesitter` project
 (https://github.com/nvim-treesitter/nvim-treesitter), licensed under the
 Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0):
 
-- `crates/keyide-language-pack-core/src/psi/queries/rust.locals.scm` — derived from
+- `language-packs/core/src/psi/queries/rust.locals.scm` — derived from
   `queries/rust/locals.scm` (moved from `src/language/psi/queries/` in F-9).
-- `crates/keyide-language-pack-core/src/psi/queries/c.locals.scm` — derived from `queries/c/locals.scm`.
-- `crates/keyide-language-pack-core/src/psi/queries/cpp.locals.scm` — derived from `queries/cpp/locals.scm`.
+- `language-packs/core/src/psi/queries/c.locals.scm` — derived from `queries/c/locals.scm`.
+- `language-packs/core/src/psi/queries/cpp.locals.scm` — derived from `queries/cpp/locals.scm`.
 
 Copyright nvim-treesitter contributors. Local modifications: SPDX license header and
 attribution comments; the C++ query is concatenated with the C query by the PSI
@@ -58,7 +58,7 @@ license texts are distributed with their crates.
 
 ## UI foundation slices (F-0/F-1, 2026-12-20)
 
-- `crates/keyide-platform/src/ui/host.rs` and `crates/keyide-ui/src/host/mod.rs`
+- `platform/src/contracts/ui/host.rs` and `ui/core/src/host/mod.rs`
   implement host-service DTO/traits/globals following IntelliJ Platform's
   Application/Project/Window/DataContext service-boundary model; no JVM source
   file was copied verbatim in F-1. Future adapted files will be listed here.
@@ -91,7 +91,7 @@ F-9 moved the existing keyide Tree-sitter/PSI/Markdown language pack and
 gpui-kit LSP provider seam into the independent `keyide-language-pack-core`
 crate without copying new third-party source. It uses the same Apache-2.0
 `nvim-treesitter` locals queries listed above (now under
-`crates/keyide-language-pack-core/src/psi/queries/`) and depends on the
+`language-packs/core/src/psi/queries/`) and depends on the
 already-declared `tree-sitter`, `tree-sitter-rust`, `tree-sitter-c`,
 `tree-sitter-cpp` (MIT), `lsp-types` (MIT/Apache-2.0) and `anyhow`
 (MIT/Apache-2.0) crates; `lsp-types`/`anyhow` are only used at the
@@ -111,17 +111,17 @@ references for the generic pieces:
 - `platform/ide-core/src/com/intellij/openapi/wm/WindowManager.kt` /
   `window/WindowInfo` concepts (window-scoped runtime identity, active window
   vs per-window state) referenced by
-  `crates/keyide-ui/src/runtime/window.rs`,
-  `crates/keyide-ui/src/runtime/window_sessions.rs` and
-  `crates/keyide-ui/src/runtime/workspace.rs`.
+  `ui/core/src/runtime/window.rs`,
+  `ui/core/src/runtime/window_sessions.rs` and
+  `ui/core/src/runtime/workspace.rs`.
 - `platform/platform-impl/src/com/intellij/openapi/wm/impl/IdeFrameImpl.kt`
   and `ProjectFrameHelper.kt` (per-frame project/session binding and
   project-switch rebinding semantics) referenced by
-  `crates/keyide-ui/src/runtime/workspace.rs`.
+  `ui/core/src/runtime/workspace.rs`.
 - `platform/platform-impl/src/com/intellij/ide/plugins/PluginManager.kt` /
   `DynamicPluginManager` lifecycle boundaries (host activation, stop/restart,
   failure withdrawal) referenced by
-  `crates/keyide-ui/src/runtime/extension_host.rs`.
+  `ui/core/src/runtime/extension_host.rs`.
 
 No Kotlin/Java source was copied verbatim; only architecture, sizing and
 interaction semantics were translated into Rust + gpui-kit. Existing keyide
@@ -137,19 +137,19 @@ generic pieces:
 - `platform/platform-impl/src/com/intellij/openapi/wm/impl/ToolWindowManagerImpl.kt`
   and `ToolWindowPane.kt` — window-scoped tool-window layout/state and
   primary/split stripe grouping referenced by
-  `crates/keyide-ui/src/tool_windows/dock/{layout_state,locator,layout}.rs`.
+  `ui/core/src/tool_windows/dock/{layout_state,locator,layout}.rs`.
 - `platform/platform-impl/src/com/intellij/openapi/wm/impl/status/ToolWindowDragHelper.kt`
   and `AbstractDroppableStripe` — drop-target halves/rail preview and drag
-  feedback referenced by `crates/keyide-ui/src/tool_windows/dock/dnd/`.
+  feedback referenced by `ui/core/src/tool_windows/dock/dnd/`.
 - `ToolWindowHeader` / `IslandsTabPainter` / `SquareStripeButtonLook` —
   panel-header band, tab selection, and stripe cell geometry referenced by
-  `crates/keyide-ui/src/tool_windows/dock/skin/` and
-  `crates/keyide-ui/src/chrome/rail/`.
+  `ui/core/src/tool_windows/dock/skin/` and
+  `ui/core/src/chrome/rail/`.
 - `platform/platform-impl/src/com/intellij/openapi/wm/impl/ToolWindowStripeButton.kt`
   and `ToolWindowPaneNewButtonManager.kt` — stripe slot ordering/placement
-  semantics referenced by `crates/keyide-ui/src/chrome/rail/`.
+  semantics referenced by `ui/core/src/chrome/rail/`.
 - IntelliJ Platform `DataContext` / action-system / `ToolWindowManager` service
-  boundaries referenced by `crates/keyide-ui/src/workbench/ide_frame/` and the
+  boundaries referenced by `ui/core/src/workbench/ide_frame/` and the
   `FrameHost` / `StatusBarHost` provider seams.
 
 No Kotlin/Java source was copied verbatim; only architecture, sizing and
@@ -158,9 +158,9 @@ geometry/pixel tests remain the visual acceptance evidence.
 
 ## UI foundation slices (F-7, 2026-12-20)
 
-- `crates/keyide-platform/src/language/{text,edits,router}.rs` and
-  `crates/keyide-ui/src/editor/{highlighter,session,popups}.rs`,
-  `crates/keyide-ui/src/panels/editor/mod.rs` are adaptations of existing
+- `platform/src/language/{text,edits,router}.rs` and
+  `ui/core/src/editor/{highlighter,session,popups}.rs`,
+  `ui/core/src/panels/editor/mod.rs` are adaptations of existing
   keyide product-core code (F-7 boundary migration). Telemetry-free generic
   layering follows IntelliJ Platform's Editor/FileEditorManager/LanguageService
   seams; `com.intellij.openapi.fileEditor.FileEditorManager` and
@@ -170,15 +170,15 @@ geometry/pixel tests remain the visual acceptance evidence.
 
 ## 像素级 UI 返工（2026-12-21，R2-01..03 / 7fffd44）
 
-- `crates/keyide-product-idea/assets/icons/` 新增 13 个明暗 expui 图标（`copy/cut/delete/export/menuSaveAll/menuSearch/menuSettings/paste/print/redo/refresh/undo`），
+- `products/idea/assets/icons/` 新增 13 个明暗 expui 图标（`copy/cut/delete/export/menuSaveAll/menuSearch/menuSettings/paste/print/redo/refresh/undo`），
   由 `tools/extract-menu-icons.py` 从本机 IntelliJ IDEA Community (OSS) 安装包
   `lib/intellij.platform.icons.jar` 逐字节抽取（Apache-2.0，JetBrains）；`icon_table.rs` 同步登记。
-- `crates/keyide-product-idea/src/menu_data.rs` 的 12 组主菜单目录由
+- `products/idea/src/menu_data.rs` 的 12 组主菜单目录由
   `.scratch/ui-parity-rework/_tools/extract_menus.py` + `gen_menu_data.py` 生成：
   结构/动作 id/默认快捷键来自 IntelliJ IDEA Community (OSS) 安装包 action XML 与
   `intellij.platform.resources.jar!/keymaps/$default.xml`（Apache-2.0），中文显示文本参考
   IDEA 2026.3 中文语言包（仅作为文本参考数据，不随仓库分发语言包文件）；文件菜单逐行按
-  IDEA 2026.3.1 实拍截图核对。`crates/keyide-ui/src/actions/expanded_menu.rs` 的弹出菜单
+  IDEA 2026.3.1 实拍截图核对。`ui/core/src/actions/expanded_menu.rs` 的弹出菜单
   像素几何/行高/内距/两行项参考 `_ref/intellij-community` 的 `ActionMenu.kt`、
   `IdeJMenuBar.kt`、`DarculaMenuItemBorder.java`、`MainMenuWithButton.kt`（Apache-2.0）翻译为
   Rust + gpui-kit，未复制 JVM 源码。
@@ -187,13 +187,13 @@ geometry/pixel tests remain the visual acceptance evidence.
 
 ## 像素级 UI 返工（2026-12-21，R2-07 菜单层级/多级子菜单）
 
-- `crates/keyide-product-idea/assets/icons/` 新增 18 个 Git/VCS 菜单 expui 图标
+- `products/idea/assets/icons/` 新增 18 个 Git/VCS 菜单 expui 图标
   （`gitCommit/gitPush/gitUpdate/gitFetch/gitMerge/gitBranch/gitPatch/gitStash/gitClone/gitGithub/gitGitlab/gitWorktree/gitLog/gitAdd/gitRemove/gitTag/gitRollback/gitAnnotate`），
   由 `tools/extract-menu-icons.py` 从本机 IntelliJ IDEA Community (OSS) 安装包
   `lib/intellij.platform.icons.jar`、`vcs-git.jar` 相关 `intellij.vcs.*.jar` 逐字节抽取
   （Apache-2.0，JetBrains；GitHub/GitLab logo 来自 OSS 安装包 `vcs/vendors/github*.svg`、
   `gitLabLogo.svg`）；`icon_table.rs` 由 `tools/rebuild-icon-table.py` 重建并登记。
-- `crates/keyide-product-idea/src/menu_data.rs` 12 组主菜单树由
+- `products/idea/src/menu_data.rs` 12 组主菜单树由
   `.scratch/ui-parity-rework/_tools/extract_menus.py`（只把显式 `popup="true"` 的组保留为子菜单，
   其余 `<group>` 容器按 IDEA 语义拍平并入父级）与 `gen_menu_data.py` 生成：
   View 菜单对照 `.scratch/idea-ref/view-menu-idea-vs-keyide.png`（IDEA Community 2026.3）
@@ -203,48 +203,48 @@ geometry/pixel tests remain the visual acceptance evidence.
   `GitHub.MainMenu` / `GitLab.Main.Group` 组结构取自 IDEA Community (OSS) `vcs-git.jar`
   的 `META-INF/plugin.xml` 与其他 OSS vcs 插件 XML（Apache-2.0），中文标题参考
   IDEA 2026.3 中文语言包；CLion Git 菜单实拍仅作结构对照。
-  `crates/keyide-ui/src/actions/expanded_menu.rs` 递归多级子菜单/翻转/滚动裁切按
+  `ui/core/src/actions/expanded_menu.rs` 递归多级子菜单/翻转/滚动裁切按
   IDEA `ActionMenu.kt`、`ExpandableMenu.kt` 语义重写为 Rust + gpui-kit，未复制 JVM 源码。
 
-- 设置页「更新」专用页（`crates/keyide-product-idea/src/settings_pages/updates_page.rs`）行为/布局参考
+- 设置页「更新」专用页（`products/idea/src/settings_pages/updates_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `UpdateSettingsConfigurable.kt`、`UpdateOptions.kt` 与
-  `UpdateSettingsUIProvider` 扩展；`crates/keyide-product-idea/assets/icons/toolbox.svg` 由本机
+  `UpdateSettingsUIProvider` 扩展；`products/idea/assets/icons/toolbox.svg` 由本机
   IntelliJ IDEA Community (OSS) 安装包 `lib/intellij.platform.icons.jar!/nodes/toolbox.svg`
   逐字节抽取（Apache-2.0，JetBrains），用于设置页推荐区 40×40 彩色图标。
 
-- 设置页「数据共享」专用页（`crates/keyide-product-idea/src/settings_pages/privacy_page.rs`）布局/行为参考
+- 设置页「数据共享」专用页（`products/idea/src/settings_pages/privacy_page.rs`）布局/行为参考
   IntelliJ Community (Apache-2.0) `ConsentConfigurable.java`、`ConsentSettingsBody.kt`、
   `ConsentSettingsUi.java`、`UsageStatisticsConsentUi.kt`、`AiDataCollectionConsentUi.kt`；
   三项同意的名称与正文取自本机 IDEA Community (OSS) 安装包
   `lib/intellij.platform.resources.jar!/consents.json`（Apache-2.0，JetBrains），中文说明/标题参考
   `IdeBundle.properties` 与本机 localization-zh 资源。
 
-- 设置页「HTTP 代理」专用页（`crates/keyide-product-idea/src/settings_pages/http_proxy_page.rs`）行为/布局参考
+- 设置页「HTTP 代理」专用页（`products/idea/src/settings_pages/http_proxy_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `ProxySettingsUi.kt`、`HttpProxyConfigurable.java`、
   `OverrideCapableProxySettings.kt`、`HttpConfigurable.java`；中文文案/校验错误取自本机
   IDEA 2026.3 中文语言包的 `UIBundle.properties` / `IdeBundle.properties`；外链箭头、展开箭头与
   spinner 三角为独立绘制的 Rust/gpui-kit 矢量图形，未复制 JVM 源码。
 
-- 设置页「密码」专用页（`crates/keyide-product-idea/src/settings_pages/passwords_page.rs`）行为/布局参考
+- 设置页「密码」专用页（`products/idea/src/settings_pages/passwords_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `PasswordSafeConfigurable.kt`、`PasswordSafeSettings.kt`；
   中文文案/校验错误取自本机 IDEA 2026.3 中文语言包 `CredentialStoreBundle.properties`；
-  `crates/keyide-ui/src/settings/ui/controls.rs` 中齿轮图标路径取自本机 IDEA Community (OSS)
+  `ui/core/src/settings/ui/controls.rs` 中齿轮图标路径取自本机 IDEA Community (OSS)
   安装包 `lib/intellij.platform.icons.jar!/expui/general/settings.svg`（Apache-2.0，JetBrains）
   并重新着色为单色掩码；文件夹/角标/其余图标为独立绘制。
 
-- 设置页「文件颜色」专用页（`crates/keyide-product-idea/src/settings_pages/file_colors_page.rs`）行为/布局参考
+- 设置页「文件颜色」专用页（`products/idea/src/settings_pages/file_colors_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `FileColorsConfigurable.kt`、`FileColorsModel.java`、
   `FileColorManagerImpl.java`；暗色颜色值对齐本机 IDEA 主题导出
   `.scratch/idea-ref/ManyIslandsDark-from-idea-2026.3.theme.json` 的 `FileColor.*`；中文文案/作用域名参考
   本机 IDEA 2026.3 中文语言包 `IdeBundle/AnalysisBundle/ProjectConceptBundle` 资源；工具栏与帮助图标为
   独立绘制的 gpui-kit 矢量图形，未复制 JVM 源码。
 
-- 设置页「作用域」专用页（`crates/keyide-product-idea/src/settings_pages/scopes_page.rs`）行为/布局参考
+- 设置页「作用域」专用页（`products/idea/src/settings_pages/scopes_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `ScopeChooserConfigurable.java`、`ScopeConfigurable.java`；中文文案/校验错误参考
   本机 IDEA 2026.3 中文语言包 `IdeBundle/LangBundle/ProjectBundle/AnalysisBundle/ProjectConceptBundle` 资源；
   工具栏图标为独立绘制的 gpui-kit 矢量图形，未复制 JVM 源码。
 
-- 设置页「通知」专用页（`crates/keyide-product-idea/src/settings_pages/notifications_page.rs`）行为/布局参考
+- 设置页「通知」专用页（`products/idea/src/settings_pages/notifications_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `NotificationsConfigurable.java`、`NotificationsConfigurableUi.kt`、
   `NotificationsConfigurablePanel.java`、`NotificationSettingsUi.kt`、`NotificationSettings.kt`、
   `DoNotAskConfigurableUi.kt`、`NotificationsConfigurationImpl.java`、`NotificationLocation.kt`；中文文案参考
@@ -253,7 +253,7 @@ geometry/pixel tests remain the visual acceptance evidence.
   `expui/actions/notifications{TopRight,BottomRight,TopLeft,BottomLeft}_dark.svg` 与
   `expui/actions/playSound_dark.svg`（Apache-2.0，JetBrains；播放图标重着色为单色掩码）。
 
-- 设置页「数据编辑器和查看器」专用页（`crates/keyide-product-idea/src/settings_pages/data_editors_page.rs`）
+- 设置页「数据编辑器和查看器」专用页（`products/idea/src/settings_pages/data_editors_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) 内置 `com.intellij.grid` 插件
   `DataGridAppearanceConfigurable`、`DataGridAppearanceConfigurableKt`、`DataGridFontOptionsPanel`、
   `DataGridAppearanceSettingsImpl`、`TableAndTextCsvFormatPreview`（20 行预览示例即其 `DUMMY_HEADER`/
@@ -261,38 +261,38 @@ geometry/pixel tests remain the visual acceptance evidence.
   IDEA 2026.3 中文语言包 `IdeBundle/DataGridBundle` 资源；排序三角与复选勾图标为独立绘制的矢量图形，
   未复制 JVM 源码或图标资产。
 
-- 设置页「快速列表」专用页（`crates/keyide-product-idea/src/settings_pages/quick_lists_page.rs`）行为/布局参考
+- 设置页「快速列表」专用页（`products/idea/src/settings_pages/quick_lists_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `QuickListsPanel.java`、`QuickListsUi.java`、`QuickListPanel.java`、
   `QuickListContent.kt`、`QuickListsManager.kt`、`QuickList.java`、`ChooseActionsDialog.java`、
   `ListModelEditor.java`、`ListModelEditorBase.java`；中文文案参考本机 IDEA 2026.3 中文语言包
   `IdeBundle/KeyMapBundle/UIBundle` 资源；`+`/`−`/分隔符/上移/下移/复选勾图标为按测量独立绘制的矢量图形，
   未复制 JVM 源码或图标资产；动作选择弹层展示 keyide 自身 `ActionRegistry` 的真实动作分组与标题。
 
-- 设置页「必需插件」专用页（`crates/keyide-product-idea/src/settings_pages/required_plugins_page.rs`）
+- 设置页「必需插件」专用页（`products/idea/src/settings_pages/required_plugins_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) `ExternalDependenciesConfigurable.java`、
   `ExternalDependenciesManagerImpl.java`、`ExternalDependenciesManager.java`、`DependencyOnPlugin.java`、
   `ExternalDependenciesConfigurableProvider.java`；中文文案参考本机 IDEA 2026.3 中文语言包
   `IdeBundle/UIBundle/LangBundle` 资源；`+`/`−`/编辑铅笔与通用插件 Logo 为按像素测量独立绘制的矢量图形，
   未复制 JVM 源码或图标资产；插件下拉展示 keyide 自身内置与运行时 Extension Host 的真实插件描述符。
 
-- 设置页「受信任的位置」专用页（`crates/keyide-product-idea/src/settings_pages/trusted_locations_page.rs`）
+- 设置页「受信任的位置」专用页（`products/idea/src/settings_pages/trusted_locations_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) `TrustedHostsConfigurable.kt`、`TrustedPathsSettings.kt`、
   `TrustedPaths.kt`；中文文案参考本机 IDEA 2026.3 中文语言包 `IdeBundle/UIBundle/LangBundle` 资源；
   `+`/`−`/↑/↓ 图标为按测量独立绘制的矢量图形，未复制 JVM 源码或图标资产。
 
-- 设置页「路径变量」专用页（`crates/keyide-product-idea/src/settings_pages/path_variables_page.rs`）
+- 设置页「路径变量」专用页（`products/idea/src/settings_pages/path_variables_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) `PathMacroConfigurable.java`、`PathMacroListEditor.java`、
   `PathMacroListEditorUI.kt`、`PathMacroTable.java`、`PathMacroEditor.kt`、`PathMacrosImpl.kt`、
   `PathMacrosCollector.kt`；中文文案参考本机 IDEA 2026.3 中文语言包 `messages/ApplicationBundle` 与
   `messages/IdeBundle` 资源；`+`/`−`/编辑铅笔图标为按测量独立绘制的矢量图形，未复制 JVM 源码或图标资产。
 
 
-- 设置页「Presentation Assistant」专用页（`crates/keyide-product-idea/src/settings_pages/presentation_assistant_page.rs`）
+- 设置页「Presentation Assistant」专用页（`products/idea/src/settings_pages/presentation_assistant_page.rs`）
   行为/布局参考 IntelliJ Community (Apache-2.0) `PresentationAssistantConfigurable.kt`、`PresentationAssistantSettings.kt`、
   `PresentationAssistant.kt`、`KeymapKind.kt`、`ShortcutPresenter.kt`、`ActionInfoPopupGroup.kt`；中文文案参考本机
   IDEA 2026.3 中文语言包 `messages/IdeBundle`；下拉箭头与菜单为独立绘制的 gpui-kit 控件，未复制 JVM 源码或图标资产。
 
-- 设置页「按键映射」专用页（`crates/keyide-product-idea/src/settings_pages/keymap.rs`、`keymap_data.rs`）行为/布局参考
+- 设置页「按键映射」专用页（`products/idea/src/settings_pages/keymap.rs`、`keymap_data.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `KeymapPanel.java`、`KeymapPanelUi.java`、`KeymapSchemeManager.java`、`KeymapScheme.java`、
   `KeymapImpl.kt`、`KeymapManagerImpl.kt`、`AbstractSchemesPanel.java`、`KeymapSelector.java`、`EditableSchemesCombo.java`、
   `ActionsTree.java`、`KeyboardShortcutDialog.java`、`ActionTreeGroupUtil.kt`；中文文案参考本机 IDEA 2026.3 中文语言包
@@ -313,7 +313,7 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
 
 ## 设置页新页面与公共框架补充（2026-12-21，提交 `5f6f4d8`）
 
-- 设置页「Backup and Sync」（`crates/keyide-product-idea/src/settings_pages/backup_sync_page.rs`）行为/布局参考
+- 设置页「Backup and Sync」（`products/idea/src/settings_pages/backup_sync_page.rs`）行为/布局参考
   IntelliJ Community (Apache-2.0) `SettingsSyncConfigurable.kt`；中文文案参考本机 IDEA 2026.3 中文语言包
   `SettingsSyncBundle`；页面为未接线占位状态的真实说明行/登录按钮，未复制 JVM 资产。
 
