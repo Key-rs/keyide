@@ -50,6 +50,7 @@ fn fixture_program() -> PathBuf {
         dir = current.parent().map(Path::to_path_buf);
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
         .join("target")
         .join("debug")
         .join(name)

@@ -31,6 +31,7 @@ fn plugin_test_application(tag: &str) -> keyide_platform::Application {
 
     let app = Application::new(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
             .join("target/test-tmp")
             .join(tag),
     );

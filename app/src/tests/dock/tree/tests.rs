@@ -34,7 +34,7 @@ fn the_folder_layers_match_the_extracted_platform_svg() {
         let end = start + text[start..].find('"')?;
         Some(&text[start..end])
     }
-    let folder = include_bytes!("../../../../products/idea/assets/icons/folder_dark.svg");
+    let folder = include_bytes!("../../../../../products/idea/assets/icons/folder_dark.svg");
     let body = path_d(FOLDER_BODY).expect("填充层要有 path");
     let outline = path_d(FOLDER_OUTLINE).expect("描边层要有 path");
     let folder_d = path_d(folder).expect("提取文件要有 path");

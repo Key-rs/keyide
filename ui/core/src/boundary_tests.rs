@@ -380,7 +380,7 @@ fn ui_crate_dependencies_stay_platform_and_gpui_kit_only() {
         "keyide-ui 不得依赖根产品 crate: {ui_deps:?}"
     );
 
-    let platform_manifest = fs::read_to_string(root.join("crates/keyide-platform/Cargo.toml"))
+    let platform_manifest = fs::read_to_string(root.join("platform/Cargo.toml"))
         .expect("读取 keyide-platform Cargo.toml");
     let platform_deps = cargo_dependency_names(&platform_manifest, "dependencies");
     assert!(
@@ -402,7 +402,8 @@ fn ui_crate_dependencies_stay_platform_and_gpui_kit_only() {
         );
     }
 
-    let root_manifest = fs::read_to_string(root.join("Cargo.toml")).expect("读取根 Cargo.toml");
+    let root_manifest =
+        fs::read_to_string(root.join("app/Cargo.toml")).expect("读取根包 app/Cargo.toml");
     let root_deps = cargo_dependency_names(&root_manifest, "dependencies");
     assert!(
         !root_deps.iter().any(|dep| dep == "gpui"),
@@ -516,7 +517,7 @@ fn product_crates_depend_only_on_ui_and_platform_without_direct_gpui_kit() {
 /// 根包生产源码同样遵守 gpui-kit 优先：只能 `use gpui_kit::`，不得直接 `use gpui::`。
 #[test]
 fn root_crate_production_source_uses_gpui_kit_not_direct_gpui() {
-    let root_src = workspace_root().join("src");
+    let root_src = workspace_root().join("app/src");
     let mut files = Vec::new();
     collect_root_source_files(&root_src, &mut files);
     let mut failures = Vec::new();
@@ -658,7 +659,7 @@ fn scan_root_production_impls(source: &str) -> Vec<String> {
 
 #[test]
 fn root_crate_source_stays_within_final_whitelist() {
-    let root_src = workspace_root().join("src");
+    let root_src = workspace_root().join("app/src");
     let mut entries = Vec::new();
     for entry in fs::read_dir(&root_src).expect("读取根包 src") {
         let entry = entry.expect("读取根包 src 条目");
@@ -716,7 +717,7 @@ fn root_crate_source_stays_within_final_whitelist() {
 /// 也不得重新引入已迁出的内核/窗口会话模块文件。
 #[test]
 fn root_crate_has_no_legacy_window_compat_mirror() {
-    let root_src = workspace_root().join("src");
+    let root_src = workspace_root().join("app/src");
     for removed in [
         "kernel.rs",
         "window_sessions.rs",

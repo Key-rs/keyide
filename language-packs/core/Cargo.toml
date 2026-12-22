@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-keyide-platform = { path = "../../crates/keyide-platform" }
+keyide-platform = { path = "../../platform" }
 tree-sitter = "0.27.2"
 tree-sitter-rust = "0.24.0"
 tree-sitter-c = "0.24.1"

@@ -5,5 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
-keyide-platform = { path = "../../crates/keyide-platform" }
+keyide-platform = { path = "../../platform" }
 keyide-ui = { path = "../../ui/core" }

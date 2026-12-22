@@ -372,7 +372,7 @@ fn platform_module_dependencies_stay_acyclic_and_one_way() {
 
 #[test]
 fn cargo_dependencies_keep_platform_neutral() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let platform_manifest =
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
             .expect("读取平台 Cargo.toml");
@@ -400,14 +400,15 @@ fn cargo_dependencies_keep_platform_neutral() {
         "keyide-ui 不得依赖根产品 crate: {ui_deps:?}"
     );
 
-    let root_manifest = fs::read_to_string(root.join("Cargo.toml")).expect("读取根 Cargo.toml");
+    let root_manifest =
+        fs::read_to_string(root.join("app/Cargo.toml")).expect("读取组合根 Cargo.toml");
     let root_deps = cargo_dependency_names(&root_manifest, "dependencies");
     assert!(root_deps.iter().any(|dep| dep == "keyide-platform"));
     assert!(root_deps.iter().any(|dep| dep == "keyide-ui"));
 }
 
 fn product_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 fn collect_product_source_files(path: &Path, out: &mut Vec<PathBuf>) {
@@ -435,7 +436,7 @@ fn collect_product_source_files(path: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn product_source_files() -> Vec<PathBuf> {
-    let root = product_root().join("src");
+    let root = product_root().join("app/src");
     let mut files = Vec::new();
     collect_product_source_files(&root, &mut files);
     files.sort();
@@ -443,7 +444,7 @@ fn product_source_files() -> Vec<PathBuf> {
 }
 
 fn product_relative(path: &Path) -> String {
-    path.strip_prefix(product_root())
+    path.strip_prefix(product_root().join("app"))
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
@@ -1041,7 +1042,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
             "keyide-base" => root.join("foundation/base"),
             "keyide-tasks" => root.join("foundation/tasks"),
             "keyide-settings" => root.join("foundation/settings"),
-            "keyide-platform" => root.join("crates/keyide-platform"),
+            "keyide-platform" => root.join("platform"),
             "keyide-ui-model" => root.join("ui/model"),
             "keyide-ui" => root.join("ui/core"),
             "keyide-language-pack-core" => root.join("language-packs/core"),
