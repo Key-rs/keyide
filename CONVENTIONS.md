@@ -114,10 +114,11 @@ keyide/
   - `SETTINGS_PAGE_EP`/旧 `settings_pages::Configurable` 仅作兼容投影（`plugin:` 前缀 + `plugin.schema` 工厂），新页不得再走旧 EP。
 - 描述符字段：id/标题 key/bundle/描述/keywords/help_link/scope、`groupId`/`parentId`/权重/可选 slot、`non_default_project`/动态可用性/provider、`kind`（Group/Schema/Custom factory_key）、`options`/`fields`/validate/reset、可选 `children_provider`/`lazy`；来源 owner 由注册入口/扩展 owner 决定（IDE 内置模块或插件 ID）。
 - 唯一目录入口为 `keyide_ui::api::settings::catalog::{build_snapshot,build_tree}`：内置核心描述符（`ui/core/src/settings/builtin`）+ 应用扩展点（插件/Extension Host）+ 注册的 availability provider / children provider / factory 集，统一经平台 `assemble_settings_snapshot` 装配后投影 `TreeNode`；插件禁用/非默认工程过滤、slot/父子解析、权重降序→标题→id 排序、重复/孤儿/循环/缺工厂诊断、不可变快照 + 变更通知。产品包不得再自行构建 `TreeNode` 或静态目录。
-- 设置页宿主/页面框架与公共页面实现位于 `ui/core/src/settings/pages`（`SettingsPagesHost`），模块契约 `SettingsPageModule<Host>` 与 `PageInitContext` 位于 `keyide_ui::api::settings::ui::page_module`；插件在 `Plugin::contribute` 注册页面工厂（`factory_registry::register_page_factory`），宿主按 factory key **首次渲染时懒实例化并缓存**，不再在设置窗启动时预构造全部插件页。
+- 设置页宿主/页面框架与公共页面实现位于 `ui/core/src/settings/pages`（`SettingsPagesHost`），模块契约 `SettingsPageModule<Host>` 与 `PageInitContext` 位于 `keyide_ui::api::settings::ui::page_module`；trait 的读/写方法携带 `host` 上下文并提供 `owns_key`/`after_apply` 钩子，核心页通过 `core_modules.rs` 以无状态 `CorePage` 适配器注册（32 页全覆盖），插件在 `Plugin::contribute` 注册页面工厂（`factory_registry::register_page_factory`），宿主按 factory key **首次渲染时懒实例化并缓存**，不再在设置窗启动时预构造全部插件页。`SettingsPagesHost` 不得重新堆叠逐页 `render_factory_page`/校验/Apply 大 `match`。
+- 通用设置页共享的宿主服务解析（`page_settings`）与页面初始化必须复用公共 helper，禁止在页面内重复复制工程/应用 SettingsService 解析链；页面生命周期样板优先下沉到公共契约。
 - 通用设置窗 `SettingsView` 只认识 Group/Page + factory_key + scope；禁止在产品外泄漏 `NodeKind` 产品枚举；页面内容通过通用 `GroupOverview` / `SchemaForm` / `Custom(factory_key)` 工厂装配。页面工厂解析失败必须是测试/程序错误，不能显示占位卡片。
 - 核心描述符（`ui/core/src/settings/builtin/descriptors.rs`）相当于 IDEA 平台模块 plugin.xml：只存数据（id/标题/描述/keywords/scope/placement/weight/source module/factory_key），不存树函数；真实目录以本机 Community 描述符扫描结果为准（见 PLAN §4）。核心树不内置 VCS / Git / GitHub / 终端等插件专属页。
-- 插件页必须归属插件 owner（static 插件 `contribute()` 注册；Extension Host 插件经 ContributionPipeline 投影为同一描述符）；`plugins/vcs` 贡献 VCS hub、8 个 children provider 子页与对应页面工厂；`plugins/git`/`plugins/vcs-github` 贡献 `vcs.git`/`vcs.github`/`vcs.gitlab`；`plugins/terminal` 贡献 `tools.terminal` 的 generic 规格；插件禁用/卸载/崩溃自动撤回页面，设置值保留在 SettingsService。
+- 插件页必须归属插件 owner（static 插件 `contribute()` 注册；Extension Host 插件经 ContributionPipeline 投影为同一描述符）；`plugins/vcs` 贡献 VCS hub、8 个 children provider 子页与对应页面工厂；`plugins/git`/`plugins/vcs-github` 贡献 `vcs.git`/`vcs.github`/`vcs.gitlab`；`plugins/terminal` 贡献 `tools.terminal` 的规格、`tools.terminal` factory key 与 `GenericPageModule` 懒工厂（复用 `GenericPagesDraft` 状态但进入统一模块契约）；插件禁用/卸载/崩溃自动撤回页面，设置值保留在 SettingsService。
 - 动态刷新保持选中/展开/搜索/历史；选中页消失回退到父页/相邻可见页；脏页离开确认沿用既有规则。
 - 产品包仅通过 `settings_data`（主题显示名/字体族/预览文本/默认模板）与 i18n bundle 注入产品数据；持久化 key 仍保持 `idea.settings.*` 兼容前缀（`foundation/settings` 的 `product_settings_key_prefix!`/`LEGACY_PRODUCT_SETTINGS_PREFIX`），UI 核心源码不得硬编码品牌/生态词。
 
@@ -175,7 +176,7 @@ keyide/
    - `cargo test --workspace -j 2`（全部通过；记录 passed / ignored / failed 与各 crate 计数）
    - 可见占位扫描用户可见命中=0（`tools/ui_regression.py` 等工具/口径）；
    - 设置页/UI 切片另需 IDEA 参考 + keyide 实拍 + `diff`/测量表更新。
-2. **当前基线**（2026-12-22 设置页架构重设计完成后）：**1273 passed / 5 ignored / 0 failed**（组合根 468、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 370 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 230）。相对 1270 基线：迁移回 12 条原目录/keymap_data/minimal 测试，新增 provider/children、懒加载、产品归属 guard 共 3 条测试；除非明确删除并登记过时测试，测试数量不得低于此基线。
+2. **当前基线**（2026-12-23 核心设置页模块化完成后）：**1274 passed / 5 ignored / 0 failed**（组合根 468、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 370 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 231）。新增核心模块 factory 全覆盖门禁；除非明确删除并登记过时测试，测试数量不得低于此基线。
 3. **提交规则**：
    - 代码/测试与文档分开提交；
    - 提交信息说明切片/页面 ID、改动范围、验证结果（如 `feat(settings): ...` / `docs(plan): ...`）；
