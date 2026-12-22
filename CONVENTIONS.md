@@ -51,6 +51,7 @@
 
 - **`crates/keyide-platform`**（lib `keyide_platform`）：通用 IDE 平台内核与中性契约（Application/Project、服务容器、Disposer、MessageBus、ExtensionPoint/插件作用域、Settings/持久化、VFS/Document、工程模型、语言/PSI 契约、运行/调试/测试、VCS/Diff、扩展宿主等）。
   - **禁止依赖 `gpui-kit`/`gpui`**（`gpui-kit` 仅 dev-dependency 用于测试）；禁止出现具体产品/品牌/生态硬编码。
+- **`crates/keyide-ui-model`**：通用 UI 模型层（Phase 5a 物理拆分）：`data`/`context`/`i18n`/`status_bar`/`welcome` 等无渲染依赖模型；只允许依赖 `keyide-platform`，不得依赖 gpui/gpui-kit/keyide-ui/产品包或内嵌资产；由 `keyide-ui` 重导出并保持 `keyide_ui::api::*` 路径。
 - **`crates/keyide-ui`**（lib `keyide_ui`）：IntelliJ 式通用 UI 框架与实现（设计令牌/主题/图标、组件/UI DSL、动作/菜单/键位/命令面板、对话框/弹层/通知、工具窗/Dock/Chrome/Workbench、编辑器外壳/会话/面板、设置窗口通用壳/目录/选项模型/页面工厂 trait、运行时适配、Host Services）。
   - 默认只通过 `gpui_kit` 公开 API 实现；**禁止直接依赖/使用 `gpui`**，确需直接 `gpui` 只能放入 `keyide-ui/src/gpui_ext/` 并登记到 `boundary_tests.rs::REGISTERED_GPUI_EXT_FILES`。
   - **禁止出现产品名/品牌名/具体生态词**；禁止 `std::fs` 直接读写、禁止 `include_bytes!`/资产内嵌（边界测试扫描生产源码）。
