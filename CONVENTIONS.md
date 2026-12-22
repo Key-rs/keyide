@@ -67,6 +67,8 @@
 - 通用 UI 层不写 IDEA 产品数据/品牌/菜单/设置目录；产品数据由产品包或插件经扩展点/Provider/Global 注入。
 - 产品包/插件需要新的 UI 控件或宿主能力时，先在 `keyide-ui` 暴露通用契约/工厂，再由产品注入，不允许绕过通用层直连底层引擎。
 - 不得修改 `gpui-base`/`gpui-kit`；新依赖须先证明现有依赖做不到。
+- **服务唯一真源（架构解耦 Phase 0/1）**：领域服务只在 `ServiceContainer` 中持有；`Application`/`Project` 只保留内核字段与薄兼容 getter，服务构造与释放由所属模块 `install_application_services` / `install_project_services` 提供；禁止在核心结构体里重新加领域服务字段（平台/UI 架构 guard 测试会判红）。
+- **窗口服务注册表（架构解耦 Phase 2）**：窗口运行时新增/替换服务统一走 `WindowServices`（内部复用平台 `ServiceContainer`）；需要工程切换重绑的实体实现 `WindowService` 并注册，面板服务随注册自动安装；禁止再往 `WorkspaceSession` 加实体字段或在 `bind_project`/`install_services` 里逐字段手写分支。
 
 ### 3.3 设置架构专项要求（当前主线）
 
