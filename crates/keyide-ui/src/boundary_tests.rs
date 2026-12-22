@@ -851,6 +851,60 @@ fn consumers_use_keyide_ui_api_facade() {
     assert!(scan_non_api_ui_paths("use keyide_ui::api::design::Theme;\n").is_empty());
 }
 
+#[test]
+fn ui_public_surface_is_only_the_explicit_api_facade() {
+    let lib_source = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
+        .expect("读取 keyide-ui lib.rs");
+    let lib_code = production_code(&lib_source);
+    let api_source = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api.rs"))
+        .expect("读取 keyide-ui api.rs");
+    let api_code = production_code(&api_source);
+
+    let mut public_modules = Vec::new();
+    let mut internal_modules = Vec::new();
+    for line in lib_code.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("pub mod ") {
+            public_modules.push(rest.trim_end_matches(';').trim().to_string());
+        } else if let Some(rest) = line.strip_prefix("pub(crate) mod ") {
+            internal_modules.push(rest.trim_end_matches(';').trim().to_string());
+        }
+    }
+    assert_eq!(
+        public_modules,
+        vec!["api".to_string()],
+        "keyide-ui 对外只允许公开 api 门面模块"
+    );
+    assert!(
+        !lib_code.contains("pub use gpui_kit as kit;"),
+        "gpui-kit 出口必须经 keyide_ui::api::kit，不得在 crate 根公开"
+    );
+    assert!(
+        !api_code.contains("gpui_ext"),
+        "api 门面不得暴露内部 gpui_ext 例外层"
+    );
+    assert!(
+        api_code.contains("pub use gpui_kit as kit;"),
+        "api 门面必须提供 kit 出口"
+    );
+    for module in &internal_modules {
+        if module == "gpui_ext" {
+            continue;
+        }
+        assert!(
+            api_code.contains(&format!("pub mod {module} {{")),
+            "内部模块 `{module}` 缺少显式 api 门面"
+        );
+        assert!(
+            !api_code.contains(&format!("pub use crate::{module};")),
+            "api 门面不得退化为整模块转发 `{module}`"
+        );
+    }
+    assert!(
+        !api_code.contains("pub mod gpui_ext"),
+        "api 门面不得声明 gpui_ext 模块"
+    );
+}
+
 fn workspace_session_entity_fields(source: &str) -> Vec<String> {
     let code = production_code(source);
     let Some(start) = code.find("pub struct WorkspaceSession {") else {
