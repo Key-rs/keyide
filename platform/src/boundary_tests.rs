@@ -372,7 +372,7 @@ fn platform_module_dependencies_stay_acyclic_and_one_way() {
 
 #[test]
 fn cargo_dependencies_keep_platform_neutral() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = workspace_root();
     let platform_manifest =
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
             .expect("读取平台 Cargo.toml");
@@ -407,8 +407,18 @@ fn cargo_dependencies_keep_platform_neutral() {
     assert!(root_deps.iter().any(|dep| dep == "keyide-ui"));
 }
 
-fn product_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+fn workspace_root() -> PathBuf {
+    let mut dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    loop {
+        if let Ok(manifest) = fs::read_to_string(dir.join("Cargo.toml"))
+            && manifest.contains("[workspace]")
+        {
+            return dir.to_path_buf();
+        }
+        dir = dir
+            .parent()
+            .expect("从 keyide-platform 源码目录向上应能找到包含 [workspace] 的根 Cargo.toml");
+    }
 }
 
 fn collect_product_source_files(path: &Path, out: &mut Vec<PathBuf>) {
@@ -436,7 +446,7 @@ fn collect_product_source_files(path: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn product_source_files() -> Vec<PathBuf> {
-    let root = product_root().join("app/src");
+    let root = workspace_root().join("app/src");
     let mut files = Vec::new();
     collect_product_source_files(&root, &mut files);
     files.sort();
@@ -444,7 +454,7 @@ fn product_source_files() -> Vec<PathBuf> {
 }
 
 fn product_relative(path: &Path) -> String {
-    path.strip_prefix(product_root().join("app"))
+    path.strip_prefix(workspace_root().join("app"))
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
@@ -616,10 +626,10 @@ fn product_static_plugins_respect_contract_boundaries_and_ui_isolated_from_concr
     // F-10：根包语言包薄入口迁出后，语言包产品数据单元位于 keyide-product-idea，
     // 语法/PSI provider 位于独立核心语言包 crate（下方边界用例继续校验）。
     assert!(
-        product_root()
+        workspace_root()
             .join("products/idea/src/language_pack.rs")
             .exists()
-            && product_root()
+            && workspace_root()
                 .join("language-packs/core/src/lib.rs")
                 .exists(),
         "缺少语言包静态插件单元（keyide-product-idea::language_pack + keyide-language-pack-core）: {seen_units:?}"
@@ -636,7 +646,7 @@ fn product_static_plugins_respect_contract_boundaries_and_ui_isolated_from_concr
 /// `psi/queries/` 下的 locals 查询，且通用层无资产/include_str 泄漏。
 #[test]
 fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets() {
-    let root = product_root();
+    let root = workspace_root();
     let manifest = fs::read_to_string(root.join("language-packs/core/Cargo.toml"))
         .expect("读取 keyide-language-pack-core Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
@@ -751,7 +761,7 @@ fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets(
 
 #[test]
 fn language_pack_ui_crate_keeps_ui_adapter_boundary() {
-    let root = product_root();
+    let root = workspace_root();
     let manifest = fs::read_to_string(root.join("language-packs/ui/Cargo.toml"))
         .expect("读取 keyide-language-pack-ui Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
@@ -816,7 +826,7 @@ fn language_pack_ui_crate_keeps_ui_adapter_boundary() {
 
 #[test]
 fn keyide_base_crate_stays_neutral_primitives() {
-    let root = product_root();
+    let root = workspace_root();
     let manifest = fs::read_to_string(root.join("foundation/base/Cargo.toml"))
         .expect("读取 keyide-base Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
@@ -872,7 +882,7 @@ fn keyide_base_crate_stays_neutral_primitives() {
 
 #[test]
 fn keyide_tasks_crate_depends_only_on_base_and_futures() {
-    let root = product_root();
+    let root = workspace_root();
     let manifest = fs::read_to_string(root.join("foundation/tasks/Cargo.toml"))
         .expect("读取 keyide-tasks Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
@@ -940,7 +950,7 @@ fn keyide_tasks_crate_depends_only_on_base_and_futures() {
 
 #[test]
 fn keyide_settings_crate_stays_settings_core_only() {
-    let root = product_root();
+    let root = workspace_root();
     let manifest = fs::read_to_string(root.join("foundation/settings/Cargo.toml"))
         .expect("读取 keyide-settings Cargo.toml");
     let deps = cargo_dependency_names(&manifest, "dependencies");
@@ -996,7 +1006,7 @@ fn keyide_settings_crate_stays_settings_core_only() {
 
 #[test]
 fn workspace_crate_dependency_layers_stay_one_way() {
-    let root = product_root();
+    let root = workspace_root();
     let allowed: &[(&str, &[&str])] = &[
         ("keyide-base", &[]),
         ("keyide-tasks", &["keyide-base"]),
@@ -1038,7 +1048,7 @@ fn workspace_crate_dependency_layers_stay_one_way() {
     ];
     for (crate_name, allowed_deps) in allowed {
         let crate_dir = match *crate_name {
-            "keyide" => root.clone(),
+            "keyide" => root.join("app"),
             "keyide-base" => root.join("foundation/base"),
             "keyide-tasks" => root.join("foundation/tasks"),
             "keyide-settings" => root.join("foundation/settings"),
@@ -1066,6 +1076,118 @@ fn workspace_crate_dependency_layers_stay_one_way() {
                 "crate `{crate_name}` 不得依赖 `{dep}`；允许的 keyide 依赖: {allowed_deps:?}"
             );
         }
+    }
+}
+
+#[test]
+fn workspace_layout_stays_layered_without_legacy_crates_dir() {
+    let root = workspace_root();
+
+    assert!(
+        !root.join("crates").exists(),
+        "仓库根不得重新出现旧 crates/ 目录；crate 应归入 app/foundation/platform/ui/language-packs/plugins/products 分层目录"
+    );
+
+    let required_dirs = [
+        "app",
+        "foundation",
+        "platform",
+        "ui",
+        "language-packs",
+        "plugins",
+        "products",
+        "docs",
+        "tools",
+    ];
+    for dir in required_dirs {
+        assert!(root.join(dir).is_dir(), "缺少分层目录 `{dir}/`");
+    }
+    let mut unexpected_dirs = Vec::new();
+    for entry in fs::read_dir(&root).expect("读取仓库根目录") {
+        let entry = entry.expect("读取仓库根目录条目");
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || name == "target" {
+            continue;
+        }
+        if !required_dirs.contains(&name.as_str()) {
+            unexpected_dirs.push(name);
+        }
+    }
+    unexpected_dirs.sort();
+    assert!(
+        unexpected_dirs.is_empty(),
+        "仓库根出现未登记顶层目录 {unexpected_dirs:?}；允许目录: {required_dirs:?}"
+    );
+
+    let root_manifest = fs::read_to_string(root.join("Cargo.toml")).expect("读取根 Cargo.toml");
+    assert!(
+        root_manifest.contains("[workspace]"),
+        "根 Cargo.toml 必须声明 [workspace]"
+    );
+    assert!(
+        !root_manifest.contains("[package]"),
+        "根 Cargo.toml 应为虚拟 workspace，组合根包位于 app/"
+    );
+
+    let mut platform_src_entries: Vec<String> = fs::read_dir(root.join("platform/src"))
+        .expect("读取 platform/src")
+        .map(|entry| {
+            entry
+                .expect("读取 platform/src 条目")
+                .file_name()
+                .to_string_lossy()
+                .to_string()
+        })
+        .collect();
+    platform_src_entries.sort();
+    let expected_platform_src = [
+        "bin",
+        "boundary_tests.rs",
+        "contracts",
+        "core",
+        "execution",
+        "extension_host",
+        "indexing",
+        "language",
+        "lib.rs",
+        "vcs",
+        "workspace",
+    ];
+    assert_eq!(
+        platform_src_entries,
+        expected_platform_src.map(str::to_string),
+        "platform/src 顶层只允许 lib.rs/boundary_tests.rs/bin 与 8 个领域桶"
+    );
+
+    let mut platform_files = platform_source_files();
+    collect_platform_source_files(&root.join("platform/tests"), &mut platform_files);
+    platform_files.sort();
+    for file in platform_files {
+        let source = fs::read_to_string(&file).expect("读取平台源码/测试");
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        assert!(
+            !source.contains("crates/"),
+            "{relative}: 平台源码/测试不得硬编码旧 `crates/` 根路径"
+        );
+    }
+
+    for relative in [
+        "platform/src/boundary_tests.rs",
+        "ui/core/src/boundary_tests.rs",
+    ] {
+        let source = fs::read_to_string(root.join(relative)).expect("读取 boundary_tests.rs");
+        assert!(
+            !source.contains(".join(\"..\")") && !source.contains(".join(\"../..\")"),
+            "{relative}: 边界测试必须通过 workspace_root() 向上查找，不得依赖 ../ 深度假设"
+        );
     }
 }
 

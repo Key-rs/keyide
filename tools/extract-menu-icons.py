@@ -15,7 +15,7 @@ OSS_DIR = r"D:\Program Files\JetBrains\IntelliJ IDEA OSS"
 PLATFORM_JAR = os.path.join(OSS_DIR, "lib", "intellij.platform.icons.jar")
 OUT_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "crates", "keyide-product-idea", "assets", "icons",
+    "products", "idea", "assets", "icons",
 )
 
 # (逻辑 key, 暗色 jar 内 entry, 亮色 jar 内 entry)

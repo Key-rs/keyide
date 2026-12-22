@@ -14,9 +14,9 @@ from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = r"D:\idea\intellij-community\platform\icons\src"
-DARK_DIR = os.path.join(ROOT, "crates", "keyide-product-idea", "assets", "icons")
+DARK_DIR = os.path.join(ROOT, "products", "idea", "assets", "icons")
 LIGHT_DIR = os.path.join(DARK_DIR, "light")
-OUT_RS = os.path.join(ROOT, "crates", "keyide-product-idea", "src", "icon_table.rs")
+OUT_RS = os.path.join(ROOT, "products", "idea", "src", "icon_table.rs")
 
 
 def load_sources():

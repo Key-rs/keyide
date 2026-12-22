@@ -15,8 +15,8 @@ IDEA = r"D:\Program Files\JetBrains\IDEA"
 IDEA = r"D:\Program Files\JetBrains\IntelliJ IDEA"
 OUT_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "crates",
-    "keyide-product-idea",
+    "products",
+    "idea",
     "assets",
     "icons",
 )
