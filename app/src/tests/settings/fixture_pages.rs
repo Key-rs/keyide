@@ -6,6 +6,230 @@ use keyide_platform::settings::SettingScope;
 use keyide_platform::ui::settings::{
     ConfigurableEP, contribute_application_configurable, contribute_project_configurable,
 };
+use keyide_ui::api::settings::pages::{
+    OptionKind, OptionSpec, SectionSpec, register_generic_page_spec,
+};
+
+/// 已移除的 bundled-plugin 页面仅为测试夹具保留的最小通用表单规格；
+/// 生产目录不再包含这些页面的规格数据。
+fn fixture_generic_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
+    match page_id {
+        "editor.spelling" => Some(vec![SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                OptionSpec {
+                    key: "enabled",
+                    label: "启用拼写检查",
+                    help: "检查注释与字符串中的拼写。",
+                    kind: OptionKind::Bool { default: true },
+                },
+                OptionSpec {
+                    key: "language",
+                    label: "语言",
+                    help: "选择拼写检查词典语言。",
+                    kind: OptionKind::Choice {
+                        default: "美国英语",
+                        choices: &["美国英语", "英国英语", "简体中文"],
+                    },
+                },
+                OptionSpec {
+                    key: "dictionary",
+                    label: "自定义词典",
+                    help: "每行一个单词的词典文件。",
+                    kind: OptionKind::Path {
+                        default: "",
+                        placeholder: "例如 D:\\dict\\project.dic",
+                        required: false,
+                    },
+                },
+                OptionSpec {
+                    key: "max_file_size_kb",
+                    label: "最大文件大小（KB）",
+                    help: "超过该大小的文件跳过检查，范围 10–10240。",
+                    kind: OptionKind::Int {
+                        default: 500,
+                        min: 10,
+                        max: 10240,
+                    },
+                },
+            ],
+        }]),
+
+        "editor.grazi" => Some(vec![SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                OptionSpec {
+                    key: "enabled",
+                    label: "启用语法和风格检查",
+                    help: "检查注释与文档中的语法问题。",
+                    kind: OptionKind::Bool { default: true },
+                },
+                OptionSpec {
+                    key: "ruleset",
+                    label: "规则集",
+                    help: "选择检查严格程度。",
+                    kind: OptionKind::Choice {
+                        default: "默认",
+                        choices: &["默认", "严格", "宽松"],
+                    },
+                },
+                OptionSpec {
+                    key: "ignore_words",
+                    label: "忽略词列表",
+                    help: "以逗号分隔的单词。",
+                    kind: OptionKind::Text {
+                        default: "",
+                        placeholder: "例如 keyide, gpui",
+                        required: false,
+                    },
+                },
+            ],
+        }]),
+        "language.default-xml-schemas" => Some(vec![SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                OptionSpec {
+                    key: "enabled",
+                    label: "启用默认架构",
+                    help: "加载内置默认 XML 架构。",
+                    kind: OptionKind::Bool { default: true },
+                },
+                OptionSpec {
+                    key: "schema_mapping",
+                    label: "架构映射",
+                    help: "命名空间到架构路径的映射。",
+                    kind: OptionKind::Text {
+                        default: "",
+                        placeholder: "namespace=path",
+                        required: false,
+                    },
+                },
+                OptionSpec {
+                    key: "auto_detect",
+                    label: "自动检测架构",
+                    help: "打开 XML 时自动匹配架构。",
+                    kind: OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "language.xml.catalog" => Some(vec![SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                OptionSpec {
+                    key: "use_catalog",
+                    label: "使用 XML 目录",
+                    help: "解析 XML 时参考目录映射。",
+                    kind: OptionKind::Bool { default: true },
+                },
+                OptionSpec {
+                    key: "catalog_path",
+                    label: "目录文件路径",
+                    help: "本地 XML Catalog 路径。",
+                    kind: OptionKind::Path {
+                        default: "",
+                        placeholder: "catalog.xml",
+                        required: false,
+                    },
+                },
+                OptionSpec {
+                    key: "prefer_public_id",
+                    label: "优先 Public ID",
+                    help: "匹配时优先使用 Public ID。",
+                    kind: OptionKind::Bool { default: false },
+                },
+            ],
+        }]),
+        "language.json-schema" => Some(vec![SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                OptionSpec {
+                    key: "version",
+                    label: "默认架构版本",
+                    help: "选择缺省 JSON Schema 草案。",
+                    kind: OptionKind::Choice {
+                        default: "Draft 7",
+                        choices: &["Draft 7", "Draft 2019-09", "Draft 2020-12"],
+                    },
+                },
+                OptionSpec {
+                    key: "validate",
+                    label: "自动验证",
+                    help: "编辑时根据 $schema 验证 JSON。",
+                    kind: OptionKind::Bool { default: true },
+                },
+            ],
+        }]),
+        "language.json-schema.remote" => Some(vec![SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                OptionSpec {
+                    key: "catalog_url",
+                    label: "架构目录 URL",
+                    help: "远程 schema 目录地址。",
+                    kind: OptionKind::Text {
+                        default: "https://www.schemastore.org/api/json/catalog.json",
+                        placeholder: "https://...",
+                        required: false,
+                    },
+                },
+                OptionSpec {
+                    key: "auto_download",
+                    label: "自动下载架构",
+                    help: "打开 JSON 文件时按需下载。",
+                    kind: OptionKind::Bool { default: true },
+                },
+                OptionSpec {
+                    key: "cache_hours",
+                    label: "缓存时间（小时）",
+                    help: "范围 1–720。",
+                    kind: OptionKind::Int {
+                        default: 24,
+                        min: 1,
+                        max: 720,
+                    },
+                },
+            ],
+        }]),
+        "language.mermaid" => Some(vec![SectionSpec {
+            title: "",
+            description: "",
+            options: vec![
+                OptionSpec {
+                    key: "enabled",
+                    label: "启用图表预览",
+                    help: "渲染 Markdown 中的 Mermaid 代码块。",
+                    kind: OptionKind::Bool { default: true },
+                },
+                OptionSpec {
+                    key: "theme",
+                    label: "图表主题",
+                    help: "选择图表配色主题。",
+                    kind: OptionKind::Choice {
+                        default: "跟随 IDE",
+                        choices: &["跟随 IDE", "暗色", "亮色", "中性"],
+                    },
+                },
+                OptionSpec {
+                    key: "max_width",
+                    label: "最大宽度（px）",
+                    help: "范围 200–2000。",
+                    kind: OptionKind::Int {
+                        default: 800,
+                        min: 200,
+                        max: 2000,
+                    },
+                },
+            ],
+        }]),
+        _ => None,
+    }
+}
 
 fn app_page(
     id: &'static str,
@@ -48,6 +272,17 @@ impl Plugin for GenericPageFixturePlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
+        for id in [
+            "editor.spelling",
+            "editor.grazi",
+            "language.default-xml-schemas",
+            "language.xml.catalog",
+            "language.json-schema",
+            "language.json-schema.remote",
+            "language.mermaid",
+        ] {
+            register_generic_page_spec(id, move || fixture_generic_spec(id).unwrap_or_default());
+        }
         // Smart Keys 子页
         for (id, title, desc, kw) in [
             (

@@ -414,6 +414,18 @@ impl Plugin for LateGenericPlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
+        keyide_ui::api::settings::pages::register_generic_page_spec("tools.late", || {
+            vec![keyide_ui::api::settings::pages::SectionSpec {
+                title: "",
+                description: "",
+                options: vec![keyide_ui::api::settings::pages::OptionSpec {
+                    key: "enabled",
+                    label: "启用",
+                    help: "",
+                    kind: keyide_ui::api::settings::pages::OptionKind::Bool { default: false },
+                }],
+            }]
+        });
         contribute_project_configurable(
             host,
             ConfigurableEP::new("tools.late", "后加载插件页")

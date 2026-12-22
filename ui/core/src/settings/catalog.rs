@@ -472,10 +472,25 @@ mod tests {
             "language.java.jvm-logging",
             "language.kotlin.scripting",
             "language.groovy",
+            "editor.code.smart-keys.html-css",
+            "editor.code.smart-keys.json",
+            "editor.code.smart-keys.markdown",
+            "editor.code.smart-keys.yaml",
+            "group.editor.proofread",
+            "editor.spelling",
+            "editor.grazi",
+            "language.external-resources",
+            "language.default-xml-schemas",
+            "language.xml.catalog",
+            "language.json-schema",
+            "language.json-schema.remote",
+            "language.mermaid",
+            "ai.mcp-server",
+            "ai.mcp-server.tools",
         ] {
             assert!(
                 !unique.contains(removed),
-                "已移除的 keyide 自有/幻影/Java 生态页不应存在: {removed}"
+                "已移除/非目标的 keyide 自有/幻影/Java 生态/未实现插件页不应进入核心树: {removed}"
             );
         }
         for required in [
