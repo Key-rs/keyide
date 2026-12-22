@@ -51,6 +51,8 @@
 
 - **`crates/keyide-base`**：基础契约层（Phase 5b 物理拆分）：runtime/version/paths/disposer/services/bus/json_transport/regex_support/credentials 等零业务原语；只依赖 `serde`/`serde_json`/`regex`，不得依赖平台/UI/产品/gpui；`keyide-platform` 重导出全部模块与类型以保持 `keyide_platform::*` 路径不变。
 - **`crates/keyide-tasks`**：后台任务执行层（Phase 5c 物理拆分）：`tasks` 模块的 TaskService/任务分组/取消/进度模型；只依赖 `keyide-base` + `futures`（单测夹具可用 gpui-kit test-support），不得依赖平台业务模块/UI/产品包；`keyide-platform` 重导出保持 `keyide_platform::tasks::*` 路径不变。
+- **`crates/keyide-settings`**：设置核心层（Phase 5d 物理拆分）：`SettingScope`/`SettingsStore`/`SettingsService`/typed key/迁移/校验/事务/导入导出；只依赖 `keyide-base` + `serde`/`serde_json`；`keyide-platform` 重导出保持 `keyide_platform::settings::*` 路径，声明式 settings contribution sink 留在平台桥接层。
+- **层级依赖门禁（Phase 5e）**：crate 间 `keyide-*` 依赖按白名单单向：`base/tasks/settings → platform → ui-model/ui → 产品/插件 → 组合根`；新增跨层依赖必须同步更新 `boundary_tests.rs` 白名单并说明理由。
 - **`crates/keyide-platform`**（lib `keyide_platform`）：通用 IDE 平台内核与中性契约（Application/Project、服务容器、Disposer、MessageBus、ExtensionPoint/插件作用域、Settings/持久化、VFS/Document、工程模型、语言/PSI 契约、运行/调试/测试、VCS/Diff、扩展宿主等）。
   - **禁止依赖 `gpui-kit`/`gpui`**（`gpui-kit` 仅 dev-dependency 用于测试）；禁止出现具体产品/品牌/生态硬编码。
 - **`crates/keyide-ui-model`**：通用 UI 模型层（Phase 5a 物理拆分）：`data`/`context`/`i18n`/`status_bar`/`welcome` 等无渲染依赖模型；只允许依赖 `keyide-platform`，不得依赖 gpui/gpui-kit/keyide-ui/产品包或内嵌资产；由 `keyide-ui` 重导出并保持 `keyide_ui::api::*` 路径。
