@@ -11,6 +11,7 @@ mod appearance;
 mod backup_sync_page;
 mod breadcrumbs_page;
 mod certificates_page;
+mod completion_inline_page;
 mod console_font_page;
 mod core_modules;
 mod data_editors_page;

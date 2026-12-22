@@ -211,6 +211,10 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
         pair("settings.breadcrumbs.lang.6", "YAML"),
         pair("settings.presentation_assistant.keymap.alt_5", "Eclipse"),
         pair("settings.menus_toolbars.menu_git", "Git"),
+        pair("settings.completion_inline.no_plugins", "You do not have any JetBrains inline code completion plugins enabled:"),
+        pair("settings.completion_inline.ai_assistant", "JetBrains AI Assistant"),
+        pair("settings.completion_inline.no_plugins", "您没有启用任何 JetBrains 内联代码补全插件:"),
+        pair("settings.completion_inline.ai_assistant", "JetBrains AI Assistant"),
     ]);
     let en = MessageBundle::new("en-US").with_messages([
         pair("settings.appearance.title", "Appearance"),

@@ -155,7 +155,6 @@ const FALLBACK_GENERIC_PAGES: &[&str] = &[
     "build.run-widget",
     "build.tools",
     "editor.code-editing",
-    "editor.code.completion.inline",
     "editor.code.completion.popup",
     "editor.font",
     "editor.general.appearance",
@@ -293,7 +292,7 @@ mod tests {
             fallback, expected_fallback,
             "FALLBACK_GENERIC_PAGES 必须与真正缺少显式规格的核心 generic 页集合一致"
         );
-        assert_eq!(fallback.len(), 16);
+        assert_eq!(fallback.len(), 15);
         assert!(
             page_spec("vendor.unknown", "未知页", "", "").is_empty(),
             "未知 generic 页不得再即时编造通用选项"

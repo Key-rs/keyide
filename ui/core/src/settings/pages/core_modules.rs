@@ -256,6 +256,9 @@ pub(super) fn core_pages() -> Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>
     pages.extend(appearance_pages());
     pages.extend(system_pages());
     pages.extend(editor_pages());
+    pages.push(Box::new(
+        super::completion_inline_page::CompletionInlinePageModule,
+    ));
     pages.extend(tool_pages());
     pages.extend(data_pages());
     pages
@@ -770,7 +773,7 @@ mod tests {
     #[test]
     fn core_page_modules_cover_every_custom_descriptor_factory() {
         let pages = core_pages();
-        assert_eq!(pages.len(), 32, "核心页模块应覆盖全部 32 个核心自定义页");
+        assert_eq!(pages.len(), 33, "核心页模块应覆盖全部 33 个核心自定义页");
         let mut ids = BTreeSet::new();
         let mut keys = BTreeSet::new();
         for page in &pages {

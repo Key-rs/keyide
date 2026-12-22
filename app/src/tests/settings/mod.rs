@@ -176,6 +176,9 @@ mod support;
 mod reader_mode_tests;
 
 #[cfg(test)]
+mod completion_inline_tests;
+
+#[cfg(test)]
 mod framework_tests;
 
 #[cfg(test)]

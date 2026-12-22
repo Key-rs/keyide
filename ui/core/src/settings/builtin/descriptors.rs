@@ -589,13 +589,14 @@ BuiltinPageDescriptor::generic(
     .parent("editor.code.completion")
     .slot(SLOT_COMPLETION)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.code.completion.inline",
         "内联",
-        "配置内联代码补全。",
+        "配置内联代码补全插件。",
         &["inline", "内联", "代码补全"],
         APP,
         ide("platform.lang.impl"),
+        "editor.code.completion.inline",
     )
     .source(
         "editor.preferences.completion.inline",
