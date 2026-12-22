@@ -997,6 +997,66 @@ fn keyide_settings_crate_stays_settings_core_only() {
 }
 
 #[test]
+fn workspace_crate_dependency_layers_stay_one_way() {
+    let root = product_root();
+    let allowed: &[(&str, &[&str])] = &[
+        ("keyide-base", &[]),
+        ("keyide-tasks", &["keyide-base"]),
+        ("keyide-settings", &["keyide-base"]),
+        (
+            "keyide-platform",
+            &["keyide-base", "keyide-tasks", "keyide-settings"],
+        ),
+        ("keyide-ui-model", &["keyide-platform"]),
+        ("keyide-ui", &["keyide-platform", "keyide-ui-model"]),
+        ("keyide-language-pack-core", &["keyide-platform"]),
+        ("keyide-language-pack-ui", &["keyide-platform", "keyide-ui"]),
+        ("keyide-product-idea", &["keyide-platform", "keyide-ui"]),
+        ("keyide-product-minimal", &["keyide-platform", "keyide-ui"]),
+        ("keyide-plugin-git", &["keyide-platform", "keyide-ui"]),
+        ("keyide-plugin-cmake", &["keyide-platform", "keyide-ui"]),
+        (
+            "keyide-plugin-vcs-github",
+            &["keyide-platform", "keyide-ui"],
+        ),
+        ("keyide-plugin-terminal", &["keyide-platform"]),
+        ("keyide-plugin-platform", &["keyide-platform"]),
+        (
+            "keyide",
+            &[
+                "keyide-platform",
+                "keyide-ui",
+                "keyide-product-idea",
+                "keyide-product-minimal",
+                "keyide-plugin-git",
+                "keyide-plugin-cmake",
+                "keyide-plugin-terminal",
+                "keyide-plugin-vcs-github",
+                "keyide-plugin-platform",
+                "keyide-language-pack-core",
+                "keyide-language-pack-ui",
+            ],
+        ),
+    ];
+    for (crate_name, allowed_deps) in allowed {
+        let manifest_path = if *crate_name == "keyide" {
+            root.join("Cargo.toml")
+        } else {
+            root.join("crates").join(crate_name).join("Cargo.toml")
+        };
+        let manifest = fs::read_to_string(&manifest_path)
+            .unwrap_or_else(|error| panic!("读取 {} 失败: {error}", manifest_path.display()));
+        let deps = cargo_dependency_names(&manifest, "dependencies");
+        for dep in deps.iter().filter(|dep| dep.starts_with("keyide")) {
+            assert!(
+                allowed_deps.contains(&dep.as_str()),
+                "crate `{crate_name}` 不得依赖 `{dep}`；允许的 keyide 依赖: {allowed_deps:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn product_boundary_checks_catch_injected_plugin_and_ui_violations() {
     let bad_plugin = r#"
         use crate::plugins::git::GitVcs;
