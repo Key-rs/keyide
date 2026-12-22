@@ -641,13 +641,10 @@ fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets(
     let deps = cargo_dependency_names(&manifest, "dependencies");
     let allowed = [
         "keyide-platform",
-        "keyide-ui",
         "tree-sitter",
         "tree-sitter-rust",
         "tree-sitter-c",
         "tree-sitter-cpp",
-        "lsp-types",
-        "anyhow",
     ];
     let unexpected: Vec<&String> = deps
         .iter()
@@ -686,7 +683,13 @@ fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets(
             .to_string_lossy()
             .replace('\\', "/");
         let code = production_code(&source);
-        for token in ["gpui_kit", "gpui", "keyide_product", "keyide::"] {
+        for token in [
+            "gpui_kit",
+            "gpui",
+            "keyide_ui",
+            "keyide_product",
+            "keyide::",
+        ] {
             if find_ident(&code, token) || (token.ends_with("::") && code.contains(token)) {
                 failures.push(format!("{relative}: 禁止出现 `{token}`"));
             }
@@ -744,6 +747,71 @@ fn language_pack_core_crate_respects_boundary_and_generic_crates_have_no_assets(
     assert!(
         failures.is_empty(),
         "F-9 语言包核心/通用层边界违规:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn language_pack_ui_crate_keeps_ui_adapter_boundary() {
+    let root = product_root();
+    let manifest = fs::read_to_string(root.join("crates/keyide-language-pack-ui/Cargo.toml"))
+        .expect("读取 keyide-language-pack-ui Cargo.toml");
+    let deps = cargo_dependency_names(&manifest, "dependencies");
+    let allowed = ["keyide-platform", "keyide-ui", "lsp-types", "anyhow"];
+    let unexpected: Vec<&String> = deps
+        .iter()
+        .filter(|dep| !allowed.contains(&dep.as_str()))
+        .collect();
+    assert!(
+        unexpected.is_empty(),
+        "keyide-language-pack-ui 依赖超出评审白名单: {unexpected:?}"
+    );
+    for dep in &deps {
+        assert!(
+            !dep.starts_with("keyide-product")
+                && dep != "keyide"
+                && dep != "gpui-kit"
+                && dep != "gpui",
+            "语言包 UI 适配层不得依赖根包/产品包/直接 gpui: {dep}"
+        );
+    }
+    let dev_deps = cargo_dependency_names(&manifest, "dev-dependencies");
+    assert!(
+        dev_deps.iter().any(|dep| dep == "gpui-kit"),
+        "语言包 UI 适配层测试需要 gpui-kit test-support: {dev_deps:?}"
+    );
+    for dep in &dev_deps {
+        assert!(
+            !dep.starts_with("keyide-product") && dep != "keyide" && dep != "gpui",
+            "语言包 UI 适配层测试不得依赖根包/产品包/直接 gpui: {dep}"
+        );
+    }
+
+    let mut files = Vec::new();
+    collect_product_source_files(&root.join("crates/keyide-language-pack-ui/src"), &mut files);
+    assert!(!files.is_empty(), "应扫描到语言包 UI 适配层源码");
+    let mut failures = Vec::new();
+    for file in files {
+        let source = fs::read_to_string(&file).expect("读取语言包 UI 适配层源码");
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let code = production_code(&source);
+        for token in ["gpui_kit", "gpui", "keyide_product", "keyide::"] {
+            if find_ident(&code, token) || (token.ends_with("::") && code.contains(token)) {
+                failures.push(format!("{relative}: 禁止出现 `{token}`"));
+            }
+        }
+        let text = production_text(&source);
+        if text.contains("include_bytes!") || text.contains("include_str!") {
+            failures.push(format!("{relative}: UI 适配层不得内嵌资产"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "语言包 UI 适配层边界违规:\n{}",
         failures.join("\n")
     );
 }

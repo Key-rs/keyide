@@ -814,6 +814,7 @@ fn consumers_use_keyide_ui_api_facade() {
         "crates/keyide-product-idea/src",
         "crates/keyide-product-minimal/src",
         "crates/keyide-language-pack-core/src",
+        "crates/keyide-language-pack-ui/src",
         "crates/keyide-plugin-git/src",
         "crates/keyide-plugin-cmake/src",
         "crates/keyide-plugin-terminal/src",

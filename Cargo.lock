@@ -3979,6 +3979,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "keyide-language-pack-core",
+ "keyide-language-pack-ui",
  "keyide-platform",
  "keyide-plugin-cmake",
  "keyide-plugin-git",
@@ -3996,15 +3997,23 @@ dependencies = [
 name = "keyide-language-pack-core"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "gpui-kit",
  "keyide-platform",
- "keyide-ui",
- "lsp-types",
  "tree-sitter",
  "tree-sitter-c",
  "tree-sitter-cpp",
  "tree-sitter-rust",
+]
+
+[[package]]
+name = "keyide-language-pack-ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "keyide-language-pack-core",
+ "keyide-platform",
+ "keyide-ui",
+ "lsp-types",
 ]
 
 [[package]]

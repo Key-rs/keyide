@@ -221,7 +221,7 @@ impl keyide_ui::api::editor::session::EditorHost for RootEditorHost {
         session: gpui_kit::WeakEntity<keyide_ui::api::editor::session::EditorSession>,
         cx: &mut App,
     ) {
-        keyide_language_pack_core::providers::install(
+        keyide_language_pack_ui::providers::install(
             editor,
             path,
             language_id,
@@ -240,7 +240,7 @@ impl keyide_ui::api::editor::session::EditorHost for RootEditorHost {
         psi: keyide_platform::language::PsiService,
         cx: &mut App,
     ) {
-        keyide_language_pack_core::providers::install_psi_definition(
+        keyide_language_pack_ui::providers::install_psi_definition(
             editor,
             path,
             language_id,

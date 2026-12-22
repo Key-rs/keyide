@@ -1099,7 +1099,8 @@ mod tests {
             .with_syntax("rust"),
         ];
         let _receipt =
-            crate::install_contributions(&app, file_types, languages).expect("安装语言包");
+            keyide_language_pack_core::install_contributions(&app, file_types, languages)
+                .expect("安装语言包");
         let project = app.open_folder(&project_root).expect("打开工程");
         assert!(project.index().update_file_text(&lib, lib_src));
         assert!(project.index().update_file_text(&main, main_src));

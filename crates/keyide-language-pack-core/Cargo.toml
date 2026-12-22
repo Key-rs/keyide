@@ -6,13 +6,7 @@ publish = false
 
 [dependencies]
 keyide-platform = { path = "../keyide-platform" }
-keyide-ui = { path = "../keyide-ui" }
 tree-sitter = "0.27.2"
 tree-sitter-rust = "0.24.0"
 tree-sitter-c = "0.24.1"
 tree-sitter-cpp = "0.23.4"
-lsp-types = "0.97.0"
-anyhow = "1"
-
-[dev-dependencies]
-gpui-kit = { path = "../../../../gpui-kit/crates/kit", features = ["test-support"] }

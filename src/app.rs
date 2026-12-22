@@ -386,7 +386,7 @@ fn bootstrap_for(
         keyide_product_idea::language_pack::file_type_descriptors(),
         keyide_product_idea::language_pack::language_descriptors(),
     );
-    keyide_language_pack_core::install_ui_provider_hooks(cx);
+    keyide_language_pack_ui::install_ui_provider_hooks(cx);
     keyide_ui::api::search::install_contributors(&application);
     let mut plugins: Vec<&dyn Plugin> = profile.plugins.to_vec();
     plugins.extend_from_slice(extra_plugins);

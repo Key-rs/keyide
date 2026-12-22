@@ -1,5 +1,6 @@
-//! 产品语言适配薄出口（F-9 起通用查询在 `keyide_ui::api::language`；语法包/PSI/LSP provider
-//! seam 在独立 `keyide-language-pack-core` crate；本文件只保留产品 LSP 身份与集成测试）。
+//! 产品语言适配薄出口（F-9 起通用查询在 `keyide_ui::api::language`；语法包/PSI provider
+//! 在 `keyide-language-pack-core`，UI/LSP provider 适配在 `keyide-language-pack-ui`；
+//! 本文件只保留产品 LSP 身份与集成测试）。
 
 pub mod highlighter;
 pub mod router;

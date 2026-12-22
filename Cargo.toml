@@ -10,6 +10,7 @@ members = [
     "crates/keyide-plugin-vcs-github",
     "crates/keyide-plugin-platform",
     "crates/keyide-language-pack-core",
+    "crates/keyide-language-pack-ui",
 ]
 default-members = [
     ".",
@@ -23,6 +24,7 @@ default-members = [
     "crates/keyide-plugin-vcs-github",
     "crates/keyide-plugin-platform",
     "crates/keyide-language-pack-core",
+    "crates/keyide-language-pack-ui",
 ]
 resolver = "3"
 
@@ -46,8 +48,10 @@ keyide-plugin-cmake = { path = "crates/keyide-plugin-cmake" }
 keyide-plugin-terminal = { path = "crates/keyide-plugin-terminal" }
 keyide-plugin-vcs-github = { path = "crates/keyide-plugin-vcs-github" }
 keyide-plugin-platform = { path = "crates/keyide-plugin-platform" }
-# 独立核心语言包（F-9）：Tree-sitter 语法/PSI provider、Markdown 注入与 LSP provider seam。
+# 独立核心语言包（F-9）：Tree-sitter 语法/PSI provider、Markdown 注入与语言数据。
 keyide-language-pack-core = { path = "crates/keyide-language-pack-core" }
+# 核心语言包的 UI editor provider 适配层（仅依赖平台层 + UI 门面）。
+keyide-language-pack-ui = { path = "crates/keyide-language-pack-ui" }
 # 路径指向本机 gpui-kit 克隆：读的源码和编出来的二进制是同一份。改回发布版时写成 gpui-kit = "0.13"。
 gpui-kit = { path = "../../gpui-kit/crates/kit" }
 # 布局存取的 JSON 编解码；gpui-kit 没有再导出 serde_json，故自行声明。
