@@ -70,6 +70,7 @@
 - **服务唯一真源（架构解耦 Phase 0/1）**：领域服务只在 `ServiceContainer` 中持有；`Application`/`Project` 只保留内核字段与薄兼容 getter，服务构造与释放由所属模块 `install_application_services` / `install_project_services` 提供；禁止在核心结构体里重新加领域服务字段（平台/UI 架构 guard 测试会判红）。
 - **窗口服务注册表（架构解耦 Phase 2）**：窗口运行时新增/替换服务统一走 `WindowServices`（内部复用平台 `ServiceContainer`）；需要工程切换重绑的实体实现 `WindowService` 并注册，面板服务随注册自动安装；禁止再往 `WorkspaceSession` 加实体字段或在 `bind_project`/`install_services` 里逐字段手写分支。
 - **UI 门面（架构解耦 Phase 3）**：产品包、语言包、插件与根包统一通过 `keyide_ui::api::*` 使用 UI 层（`keyide_ui::api::kit` 为 gpui-kit 出口）；`keyide-ui` 内部顶层模块与 `kit` 别名保持 `pub(crate)`，只公开 `api`；禁止直接引用 `keyide_ui::<内部模块>`，消费方门面与公开面 guard 测试会判红；`gpui_ext` 不对外暴露。
+- **面板工厂扩展点（Phase 4a）**：插件/产品面板工厂统一经 `keyide_ui::api::panels::PANEL_FACTORY_EP` 贡献（插件在 `contribute` 调用 `contribute_panel_factory`，产品占位/专属工厂以扩展点贡献注册，由 `finish_install` 统一投影）；禁止在根组合根按 profile 硬编码 `register_panel_factories` 分支或恢复 `ProductHooks.register_panel_factories`。
 
 ### 3.3 设置架构专项要求（当前主线）
 
