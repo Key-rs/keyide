@@ -234,6 +234,57 @@ fn document_change_and_close_send_full_sync_and_clear_diagnostics() {
 }
 
 #[test]
+fn progress_end_and_workspace_diagnostic_refresh_emit_refresh_events() {
+    let mut h = harness("rust", None);
+    // begin/report 不产生结束事件。
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "method": "$/progress",
+        "params": {
+            "token": "rustAnalyzer/Indexing",
+            "value": {"kind": "begin", "title": "Indexing"},
+        },
+    }));
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "method": "$/progress",
+        "params": {
+            "token": "rustAnalyzer/Indexing",
+            "value": {"kind": "report", "message": "crates"},
+        },
+    }));
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "method": "$/progress",
+        "params": {
+            "token": "rustAnalyzer/Indexing",
+            "value": {"kind": "end"},
+        },
+    }));
+    assert_eq!(
+        block_on(h.events.next()),
+        Some(LanguageEvent::ProgressEnd {
+            token: "rustAnalyzer/Indexing".into(),
+        })
+    );
+
+    // workspace/diagnostic/refresh 服务器请求必须被确认并通知前台重新拉取诊断。
+    h.client.handle_incoming(json!({
+        "jsonrpc": "2.0",
+        "id": 77,
+        "method": "workspace/diagnostic/refresh",
+        "params": null,
+    }));
+    let response = next_outgoing(&h.outgoing);
+    assert_eq!(response["id"], 77);
+    assert_eq!(response["result"], Value::Null);
+    assert_eq!(
+        block_on(h.events.next()),
+        Some(LanguageEvent::WorkspaceDiagnosticsRefresh)
+    );
+}
+
+#[test]
 fn requests_round_trip_hover_completion_and_definition_into_neutral_types() {
     let root = std::env::temp_dir().join("keyide-lsp-requests");
     let path = root.join("main.rs");

@@ -235,7 +235,21 @@ impl LspClient {
                     self.push_log(message.to_string());
                 }
             }
-            "telemetry/event" | "$/progress" => {}
+            "$/progress" => {
+                let kind = params
+                    .get("value")
+                    .and_then(|value| value.get("kind"))
+                    .and_then(Value::as_str);
+                if kind == Some("end") {
+                    let token = match params.get("token") {
+                        Some(Value::String(text)) => text.clone(),
+                        Some(other) => other.to_string(),
+                        None => String::new(),
+                    };
+                    self.emit(LanguageEvent::ProgressEnd { token });
+                }
+            }
+            "telemetry/event" => {}
             _ => {}
         }
     }
@@ -282,6 +296,10 @@ impl LspClient {
             | "client/unregisterCapability"
             | "window/workDoneProgress/create" => {
                 self.send_response(id, Ok(Value::Null));
+            }
+            "workspace/diagnostic/refresh" => {
+                self.send_response(id, Ok(Value::Null));
+                self.emit(LanguageEvent::WorkspaceDiagnosticsRefresh);
             }
             "workspace/applyEdit" => {
                 // P3 不自动应用服务器端 workspace/applyEdit（编辑入口由客户端 codeAction 显式触发）。

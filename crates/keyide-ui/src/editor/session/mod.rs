@@ -759,6 +759,29 @@ impl EditorSession {
         true
     }
 
+    /// 服务端索引/进度结束后刷新该语言所有打开标签的派生编辑特性
+    /// （inlay hints / 语义 token / 文档颜色 / 诊断）。返回刷新标签数。
+    pub fn refresh_language_features_for_language(
+        &mut self,
+        language_id: &str,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let editors: Vec<Entity<EditorState>> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.language_id.as_deref() == Some(language_id))
+            .map(|tab| tab.editor.clone())
+            .collect();
+        let refreshed = editors.len();
+        for editor in editors {
+            editor.update(cx, |state, cx| state.refresh(cx));
+        }
+        if refreshed > 0 {
+            cx.notify();
+        }
+        refreshed
+    }
+
     /// 服务器就绪/恢复后重绑该语言的所有打开标签（多服务器组合服务也会重新安装）。
     pub fn rebind_language_service_for_language(
         &mut self,
@@ -1016,6 +1039,9 @@ impl EditorSession {
                 .gutter_decorations_width(gpui_kit::px(6.))
                 .folding(folding)
                 .soft_wrap(false)
+                // 查找/替换浮条由 EditorPanel 自绘（IDEA FindReplaceComponent 对齐），
+                // 关闭 gpui-kit 内置搜索面板，让 Ctrl+F / Ctrl+H 冒泡到面板动作。
+                .searchable(false)
         });
         if let Some(language_id) = syntax_language.as_deref() {
             crate::editor::highlighter::install(&editor, language_id, syntax.clone(), cx);

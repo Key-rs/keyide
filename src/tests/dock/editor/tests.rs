@@ -811,3 +811,283 @@ fn editor_notification_banner_renders_actions_and_dismisses(cx: &mut TestAppCont
     cx.update(clear_editor_notification_source);
     std::fs::remove_dir_all(root).ok();
 }
+
+#[gpui_kit::test]
+fn editor_find_bar_geometry_search_options_navigation_and_escape(cx: &mut TestAppContext) {
+    use keyide_ui::panels::editor::{
+        CONTENT_ID, FIND_BAR_ID, FIND_CASE_ID, FIND_COUNT_ID, FIND_NEXT_ID, FIND_PREV_ID,
+        FIND_QUERY_FIELD_ID, FIND_WORDS_ID,
+    };
+
+    let (root, file) = temp_file(
+        "find-bar",
+        "sample.txt",
+        "alpha beta alpha\nAlpha alphabet alpha\n",
+    );
+    let handle = open(cx, &[PanelName("editor")]);
+    cx.update_window(handle, |_, window, cx| {
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
+        session.update(cx, |session, cx| {
+            session
+                .open_file(&file, &vfs, window, cx)
+                .expect("打开文件");
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.simulate_keystrokes(handle, "ctrl-f");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let content = window.find(CONTENT_ID).bounds();
+        let bar = window.find(FIND_BAR_ID).bounds();
+        assert_eq!(f32::from(bar.origin.x - content.origin.x), 6.0);
+        assert_eq!(f32::from(bar.origin.y - content.origin.y), 6.0);
+        assert_eq!(f32::from(content.right() - bar.right()), 6.0);
+        assert_eq!(f32::from(bar.size.height), 44.0);
+        let field = window.find(FIND_QUERY_FIELD_ID).bounds();
+        assert_eq!(f32::from(field.size.width), 294.0);
+        assert_eq!(f32::from(field.size.height), 30.0);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("0 个结果"));
+        assert!(window.try_find(FIND_NEXT_ID).is_some());
+        assert!(window.try_find(FIND_PREV_ID).is_some());
+    })
+    .unwrap();
+
+    // 首次打开时搜索框获得焦点，键入查询立即驱动真实搜索会话与命中计数。
+    cx.simulate_keystrokes(handle, "a l p h a");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("1/5"));
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let editor = session
+            .read(cx)
+            .active_tab()
+            .expect("活动标签")
+            .editor()
+            .clone();
+        let state = editor.read(cx);
+        let matcher = &state.search_session().matcher;
+        assert_eq!(matcher.len(), 5, "大小写不敏感默认 5 处命中");
+        assert_eq!(matcher.current_match_index(), 0);
+    })
+    .unwrap();
+
+    // Enter 与下一步按钮推进当前命中；上一步按钮回退。
+    cx.simulate_keystrokes(handle, "enter");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("2/5"));
+        window.click(FIND_NEXT_ID, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("3/5"));
+        window.click(FIND_PREV_ID, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("2/5"));
+
+        // 区分大小写 → 4 处；再叠全字匹配 → 3 处（排除 alphabet 与 Alpha）。
+        window.click(FIND_CASE_ID, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("1/4"));
+        window.click(FIND_WORDS_ID, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("1/3"));
+        // 取消大小写敏感 → 全字匹配下 4 处（alpha×3 + Alpha）。
+        window.click(FIND_CASE_ID, cx);
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("1/4"));
+    })
+    .unwrap();
+
+    // Esc 关闭查找条、清掉编辑器搜索高亮并把焦点还给编辑器。
+    cx.simulate_keystrokes(handle, "escape");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(FIND_BAR_ID).is_none(), "Esc 关闭查找条");
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let editor = session
+            .read(cx)
+            .active_tab()
+            .expect("活动标签")
+            .editor()
+            .clone();
+        assert!(!editor.read(cx).search_session().is_active());
+    })
+    .unwrap();
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[gpui_kit::test]
+fn editor_replace_bar_replaces_current_and_all_and_tracks_tabs(cx: &mut TestAppContext) {
+    use keyide_ui::panels::editor::{
+        FIND_BAR_ID, FIND_COUNT_ID, FIND_QUERY_FIELD_ID, FIND_REPLACE_ALL_ID,
+        FIND_REPLACE_FIELD_ID, FIND_REPLACE_ONE_ID,
+    };
+
+    let (root, file) = temp_file("replace-bar", "sample.txt", "foo bar foo\nfoo baz foo\n");
+    let second = root.join("other.txt");
+    std::fs::write(&second, "foo one foo alpha\n").expect("写第二个文件");
+    let handle = open(cx, &[PanelName("editor")]);
+    cx.update_window(handle, |_, window, cx| {
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let vfs = crate::workspace_runtime::active_project(cx)
+            .expect("项目")
+            .vfs()
+            .clone();
+        session.update(cx, |session, cx| {
+            session
+                .open_file(&file, &vfs, window, cx)
+                .expect("打开第一个文件");
+            session
+                .open_file(&second, &vfs, window, cx)
+                .expect("打开第二个文件");
+            session.set_active(0, cx);
+        });
+        let editor = session
+            .read(cx)
+            .active_tab()
+            .expect("活动标签")
+            .editor()
+            .clone();
+        editor.update(cx, |state, cx| state.focus(window, cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+
+    cx.simulate_keystrokes(handle, "ctrl-h");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(FIND_BAR_ID).is_some(), "Ctrl+H 打开替换条");
+        assert_eq!(
+            f32::from(window.find(FIND_BAR_ID).bounds().size.height),
+            78.0
+        );
+        assert_eq!(
+            f32::from(window.find(FIND_QUERY_FIELD_ID).bounds().size.width),
+            294.0
+        );
+        assert_eq!(
+            f32::from(window.find(FIND_REPLACE_FIELD_ID).bounds().size.width),
+            294.0
+        );
+        assert_eq!(
+            f32::from(window.find(FIND_REPLACE_FIELD_ID).bounds().size.height),
+            28.0
+        );
+        assert_eq!(window.find(FIND_REPLACE_ONE_ID).label(), Some("替换"));
+        assert_eq!(window.find(FIND_REPLACE_ALL_ID).label(), Some("全部替换"));
+    })
+    .unwrap();
+
+    cx.simulate_keystrokes(handle, "f o o");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("1/4"));
+        // 替换输入框真实接收键盘输入并替换当前命中。
+        window.click(FIND_REPLACE_FIELD_ID, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.simulate_keystrokes(handle, "q u x");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(FIND_REPLACE_ONE_ID, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let editor = session
+            .read(cx)
+            .active_tab()
+            .expect("活动标签")
+            .editor()
+            .clone();
+        assert_eq!(
+            editor.read(cx).value().as_ref(),
+            "qux bar foo\nfoo baz foo\n"
+        );
+        let session = session.read(cx);
+        let tab = session.active_tab().expect("活动标签");
+        assert_eq!(tab.text(), "qux bar foo\nfoo baz foo\n");
+        assert!(tab.is_dirty(), "替换后文档应为脏");
+        assert_eq!(editor.read(cx).search_session().matcher.len(), 3);
+    })
+    .unwrap();
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(FIND_REPLACE_ALL_ID, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let session = session.read(cx);
+        let tab = session.active_tab().expect("活动标签");
+        assert_eq!(tab.text(), "qux bar qux\nqux baz qux\n");
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("0 个结果"));
+    })
+    .unwrap();
+
+    // 切到另一个标签：保留的查询 foo 立即重新应用到新标签（2 处命中）。
+    cx.update_window(handle, |_, window, cx| {
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        session.update(cx, |session, cx| {
+            session.set_active(1, cx);
+        });
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("1/2"));
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let editor = session
+            .read(cx)
+            .active_tab()
+            .expect("活动标签")
+            .editor()
+            .clone();
+        assert_eq!(editor.read(cx).search_session().matcher.len(), 2);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(FIND_QUERY_FIELD_ID, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.simulate_keystrokes(handle, "ctrl-a");
+    cx.simulate_keystrokes(handle, "a l p h a");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find(FIND_COUNT_ID).label(), Some("1/1"));
+        let session = crate::workspace_session::editor(cx).expect("会话");
+        let editor = session
+            .read(cx)
+            .active_tab()
+            .expect("活动标签")
+            .editor()
+            .clone();
+        assert_eq!(editor.read(cx).search_session().matcher.len(), 1);
+    })
+    .unwrap();
+    std::fs::remove_dir_all(root).ok();
+}

@@ -406,6 +406,13 @@ pub enum LanguageEvent {
     },
     StateChanged(LanguageState),
     Log(String),
+    /// 服务端通过 `$/progress` 报告某进度项结束（例如 rust-analyzer 索引完成）。
+    /// 前台应据此重新拉取诊断与派生编辑特性（内联提示/语义 token）。
+    ProgressEnd {
+        token: String,
+    },
+    /// 服务端请求刷新工作区诊断（`workspace/diagnostic/refresh`）。
+    WorkspaceDiagnosticsRefresh,
 }
 
 /// 平台事件流的包装：产品层只需 `.next().await`，不直接依赖 `futures`。

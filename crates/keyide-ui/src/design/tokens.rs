@@ -487,13 +487,13 @@ pub struct Editor {
     pub chip_icon_size: Pixels,
     /// 代码行距：光标行带高与行号墨迹起点间距两个独立证据同值（实测 22）。
     pub line_pitch: Pixels,
-    /// 行号区宽度；分隔竖线画在 x = gutter_width 列。
+    /// 行号区宽度；分隔竖线画在 x = gutter_width 列。2026-12-22 用同文件 main.rs
+    /// （184 行，3 位行号）实时补采 IDEA Community 2026.3（`idea-findbar.png`）：
+    /// 内容区左缘 x385、分隔线 x455 → 相对 70；代码墨迹 x458（相对 73）。
     pub gutter_width: Pixels,
-    /// 行号墨迹右缘到代码左缘的间隙。库 gutter 实宽 = 左内缩 + 三位数字 + 这道 gap，
-    /// 34 是按 63 反推的标定值，不是直接量到的像素。切片 8c Task 4 运行时对拍结案：
-    /// 库的这道 gap 只挪正文起点、不挪行号列（`Input` 固定 6px 左内缩，行号列右移
-    /// 8px 即偏差 D9），正文起点实测 -1/-2px 在 ±3 容差内，故 34 维持、JSON 数值不改。
-    /// 见 PLAN §5 切片 8c 的验收与欠债登记。
+    /// 行号墨迹右缘到代码左缘的间隙。gpui-kit 固定按三位数字预留，因此把
+    /// gutter-gap 从 34 调到 28 后正文墨迹相对内容区左缘由 79 落到 73，与实时
+    /// 参考对齐；分隔线同步落到 70，线后只留 3px（参考同为 3px）。
     pub gutter_gap: Pixels,
     /// 标签条下沿整宽线，`EditorTabs.underTabsBorderColor` → editor-border → gray-30。
     pub under_tabs_border: Hsla,
@@ -541,6 +541,15 @@ pub struct Editor {
     pub empty_hint_label_foreground: Hsla,
     /// 快捷键色：`Shortcut.foreground` → `text-muted`（gray-100 #9FA2A8）。
     pub empty_hint_shortcut_foreground: Hsla,
+    /// 编辑器查找/替换浮条底色：ManyIslandsDark `Editor.SearchField.background`
+    /// → `editor-bg-inline` → gray-20 #212326（2026-12-22 实拍 `idea-findbar.png`）。
+    pub find_bar_bg: Hsla,
+    /// 查找浮条 1px 描边：`Editor.SearchField.borderColor` → `editor-border-inline`
+    /// → gray-30 #26282C。
+    pub find_bar_border: Hsla,
+    /// 查找命中在滚动条 overview ruler 上的标记色：实拍 `idea-findbar-mod.png`
+    /// 右侧刻度 RGB(114,214,214) #72D6D6。
+    pub find_match_mark: Hsla,
 }
 
 impl Editor {
@@ -575,6 +584,9 @@ impl Editor {
         "keyide.editor.empty-hint-baseline-lift",
         "keyide.editor.empty-hint-label-foreground",
         "keyide.editor.empty-hint-shortcut-foreground",
+        "keyide.editor.find-bar-bg",
+        "keyide.editor.find-bar-border",
+        "keyide.editor.find-match-mark",
         "IconBadge.infoBackground",
         "EditorTabs.underTabsBorderColor",
         "EditorTabs.underlinedTabBackground",

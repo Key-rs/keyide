@@ -35,6 +35,13 @@ use crate::editor::popups::{rename_popup, signature_help_popup};
 use crate::editor::session::EditorSession;
 use crate::panels::PanelFacts;
 
+mod find_bar;
+pub use find_bar::{
+    FIND_BAR_ID, FIND_CASE_ID, FIND_CLEAR_ID, FIND_CLOSE_ID, FIND_COUNT_ID, FIND_NEXT_ID,
+    FIND_PREV_ID, FIND_QUERY_FIELD_ID, FIND_QUERY_ID, FIND_REPLACE_ALL_ID, FIND_REPLACE_FIELD_ID,
+    FIND_REPLACE_ID, FIND_REPLACE_ONE_ID, FIND_TOGGLE_REPLACE_ID, FIND_WORDS_ID,
+};
+
 /// 标签条整带。
 pub const STRIP_ID: &str = "editor-tab-strip";
 /// 标签条下沿的 1px 线。
@@ -185,6 +192,8 @@ pub struct EditorPanel {
     overflow_origin: Point<Pixels>,
     /// 已关闭的编辑器通知横幅 id（仅当前面板生命周期内记忆）。
     dismissed_notifications: HashSet<String>,
+    find_bar: find_bar::FindBarState,
+    find_subscriptions: Vec<Subscription>,
     _observe: Option<Subscription>,
 }
 
@@ -204,6 +213,12 @@ impl EditorPanel {
                 if active != this.last_active_tab {
                     this.last_active_tab = active;
                     this.sync_breakpoint_gutter(cx);
+                    if active.is_none() {
+                        this.reset_find_without_tabs(cx);
+                    } else if this.find_bar.visible {
+                        this.sync_find_query(cx);
+                        this.refresh_find_overview(cx);
+                    }
                 }
                 cx.notify();
             })
@@ -217,6 +232,8 @@ impl EditorPanel {
             overflow_open: false,
             overflow_origin: Point::default(),
             dismissed_notifications: HashSet::new(),
+            find_bar: find_bar::FindBarState::default(),
+            find_subscriptions: Vec::new(),
             _observe: observe,
         };
         panel
@@ -249,21 +266,27 @@ impl EditorPanel {
             cx.stop_propagation();
             return;
         }
-        let Some(session) = self.session.clone() else {
-            return;
+        let handled = if let Some(session) = self.session.clone() {
+            session.update(cx, |session, cx| {
+                if session.has_rename_prompt() {
+                    session.cancel_rename(window, cx);
+                    true
+                } else if session.has_signature_help() {
+                    session.hide_signature_help(cx);
+                    true
+                } else {
+                    false
+                }
+            })
+        } else {
+            false
         };
-        let handled = session.update(cx, |session, cx| {
-            if session.has_rename_prompt() {
-                session.cancel_rename(window, cx);
-                true
-            } else if session.has_signature_help() {
-                session.hide_signature_help(cx);
-                true
-            } else {
-                false
-            }
-        });
         if handled {
+            cx.stop_propagation();
+            return;
+        }
+        if self.find_bar.visible {
+            self.close_find(window, cx);
             cx.stop_propagation();
         }
     }
@@ -325,6 +348,9 @@ impl Render for EditorPanel {
         let Some(editor) = current_editor(cx) else {
             return div().size_full();
         };
+        let Some(settings) = current_settings(cx) else {
+            return div().size_full();
+        };
         let kit = cx.theme().clone();
         let window_active = window.is_window_active();
         let (tabs, active_editor, active_path) = match &self.session {
@@ -382,6 +408,8 @@ impl Render for EditorPanel {
             .flex_col()
             .on_key_down(cx.listener(Self::on_key_down))
             .on_key_up(cx.listener(Self::on_key_up))
+            .on_action(cx.listener(Self::on_search_action))
+            .on_action(cx.listener(Self::on_replace_action))
             .child(strip(
                 &editor,
                 header.panel_background,
@@ -396,8 +424,11 @@ impl Render for EditorPanel {
             .child(content(
                 &editor,
                 &kit,
+                &settings,
                 active_editor,
                 self.session.clone(),
+                &self.find_bar,
+                window,
                 cx,
             ))
             .when_some(overflow_menu, |this, menu| this.child(menu))
@@ -1054,11 +1085,15 @@ fn tab_action(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn content(
     editor: &Editor,
     kit: &gpui_kit::component::Theme,
+    settings: &crate::design::Settings,
     active_editor: Option<Entity<EditorState>>,
     session: Option<Entity<EditorSession>>,
+    find_bar: &find_bar::FindBarState,
+    window: &Window,
     cx: &mut Context<EditorPanel>,
 ) -> impl IntoElement {
     let mut container = div()
@@ -1127,6 +1162,18 @@ fn content(
         }
         if let Some(popup) = signature_popup {
             container = container.child(popup);
+        }
+        if find_bar.visible {
+            let panel = cx.entity();
+            container = container.child(find_bar::render_find_bar(
+                &panel,
+                find_bar,
+                editor,
+                settings,
+                Some(&state),
+                window,
+                cx,
+            ));
         }
     } else {
         container = container.child(empty_hint(editor));

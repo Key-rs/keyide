@@ -1078,6 +1078,31 @@ impl LanguageRuntime {
                 self.push_server_log(server_id, line);
                 cx.notify();
             }
+            LanguageEvent::ProgressEnd { token } => {
+                if !self.servers.contains_key(server_id) {
+                    return;
+                }
+                self.push_server_log(server_id, format!("进度结束：{token}"));
+                self.request_pull_diagnostics(server_id, cx);
+                let editor = self.editor.clone();
+                let language = language_id.to_string();
+                editor.update(cx, |session, cx| {
+                    session.refresh_language_features_for_language(&language, cx);
+                });
+                cx.notify();
+            }
+            LanguageEvent::WorkspaceDiagnosticsRefresh => {
+                if !self.servers.contains_key(server_id) {
+                    return;
+                }
+                self.request_pull_diagnostics(server_id, cx);
+                let editor = self.editor.clone();
+                let language = language_id.to_string();
+                editor.update(cx, |session, cx| {
+                    session.refresh_language_features_for_language(&language, cx);
+                });
+                cx.notify();
+            }
         }
     }
 

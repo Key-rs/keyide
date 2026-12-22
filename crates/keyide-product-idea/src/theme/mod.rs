@@ -821,8 +821,8 @@ mod tests {
         assert_eq!(f32::from(editor.chip_text_offset), 29.);
         assert_eq!(f32::from(editor.chip_icon_size), 16.);
         assert_eq!(f32::from(editor.line_pitch), 22.);
-        assert_eq!(f32::from(editor.gutter_width), 63.);
-        assert_eq!(f32::from(editor.gutter_gap), 34.);
+        assert_eq!(f32::from(editor.gutter_width), 70.);
+        assert_eq!(f32::from(editor.gutter_gap), 28.);
         assert!(close_to(editor.chip_bg_inactive, 0x26_28_2c_ff));
         assert!(close_to(editor.chip_border_inactive, 0x40_43_4a_ff));
         assert!(close_to(editor.chip_bg_active, 0x23_35_58_ff));
@@ -844,6 +844,9 @@ mod tests {
             editor.empty_hint_shortcut_foreground,
             0x9f_a2_a8_ff
         ));
+        assert!(close_to(editor.find_bar_bg, 0x21_23_26_ff));
+        assert!(close_to(editor.find_bar_border, 0x26_28_2c_ff));
+        assert!(close_to(editor.find_match_mark, 0x72_d6_d6_ff));
     }
 
     #[test]
