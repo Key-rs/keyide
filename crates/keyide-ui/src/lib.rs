@@ -39,19 +39,17 @@
 /// 产品包统一通过 `keyide_ui::api::kit` 使用 gpui-kit 公开 API（视图/窗口/实体/组件类型）；
 /// `keyide-product-*` 不得在 Cargo.toml 直接依赖 `gpui-kit`/`gpui`，也不得直接 `use gpui_kit::`。
 pub(crate) use gpui_kit as kit;
+pub(crate) use keyide_ui_model::{context, data, i18n, status_bar, welcome};
 
 pub(crate) mod actions;
 pub mod api;
 pub(crate) mod chrome;
 pub(crate) mod components;
-pub(crate) mod context;
-pub(crate) mod data;
 pub(crate) mod design;
 pub(crate) mod dialogs;
 pub(crate) mod editor;
 pub(crate) mod gpui_ext;
 pub(crate) mod host;
-pub(crate) mod i18n;
 pub(crate) mod language;
 pub(crate) mod notifications;
 pub(crate) mod panels;
@@ -60,10 +58,8 @@ pub(crate) mod runtime;
 pub(crate) mod search;
 pub(crate) mod settings;
 pub(crate) mod setup;
-pub(crate) mod status_bar;
 pub(crate) mod terminal;
 pub(crate) mod tool_windows;
-pub(crate) mod welcome;
 pub(crate) mod workbench;
 
 #[cfg(test)]

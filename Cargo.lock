@@ -4089,6 +4089,14 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "keyide-platform",
+ "keyide-ui-model",
+]
+
+[[package]]
+name = "keyide-ui-model"
+version = "0.1.0"
+dependencies = [
+ "keyide-platform",
 ]
 
 [[package]]

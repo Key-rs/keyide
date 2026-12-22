@@ -2,6 +2,7 @@
 members = [
     "crates/keyide-platform",
     "crates/keyide-ui",
+    "crates/keyide-ui-model",
     "crates/keyide-product-idea",
     "crates/keyide-product-minimal",
     "crates/keyide-plugin-git",
@@ -16,6 +17,7 @@ default-members = [
     ".",
     "crates/keyide-platform",
     "crates/keyide-ui",
+    "crates/keyide-ui-model",
     "crates/keyide-product-idea",
     "crates/keyide-product-minimal",
     "crates/keyide-plugin-git",

@@ -34,7 +34,7 @@ const FORBIDDEN_IMPORTS: &[&str] = &["keyide::", "keyide_product", "keyide_produ
 const FORBIDDEN_ASSET_OR_FS: &[&str] =
     &["include_bytes!", "include_str!", "std::fs", "std::process"];
 
-const ALLOWED_UI_DEPENDENCIES: &[&str] = &["keyide-platform", "gpui-kit"];
+const ALLOWED_UI_DEPENDENCIES: &[&str] = &["keyide-platform", "keyide-ui-model", "gpui-kit"];
 const ALLOWED_PRODUCT_DEPENDENCIES: &[&str] = &["keyide-ui", "keyide-platform"];
 
 /// 与计划 §10.2「gpui 例外登记表」同步：只有列在这里的 `gpui_ext/` 文件才允许直接使用 `gpui`。
@@ -901,8 +901,67 @@ fn ui_public_surface_is_only_the_explicit_api_facade() {
         );
     }
     assert!(
+        lib_code.contains("pub(crate) use keyide_ui_model::"),
+        "模型层模块应由 keyide-ui-model 重导出"
+    );
+    for module in ["context", "data", "i18n", "status_bar", "welcome"] {
+        assert!(
+            api_code.contains(&format!("pub mod {module} {{")),
+            "拆分到 keyide-ui-model 的模块 `{module}` 缺少显式 api 门面"
+        );
+    }
+    assert!(
         !api_code.contains("pub mod gpui_ext"),
         "api 门面不得声明 gpui_ext 模块"
+    );
+}
+
+#[test]
+fn ui_model_crate_stays_platform_only_and_asset_free() {
+    let root = workspace_root();
+    let manifest = fs::read_to_string(root.join("crates/keyide-ui-model/Cargo.toml"))
+        .expect("读取 keyide-ui-model Cargo.toml");
+    let deps = cargo_dependency_names(&manifest, "dependencies");
+    assert!(
+        deps.iter().any(|dep| dep == "keyide-platform"),
+        "keyide-ui-model 必须依赖 keyide-platform"
+    );
+    assert!(
+        deps.iter().all(|dep| dep == "keyide-platform"),
+        "keyide-ui-model 只允许依赖 keyide-platform: {deps:?}"
+    );
+    let mut files = Vec::new();
+    collect_source_files(&root.join("crates/keyide-ui-model/src"), &mut files);
+    assert!(!files.is_empty(), "应扫描到 keyide-ui-model 源码");
+    let mut failures = Vec::new();
+    for file in files {
+        let source = fs::read_to_string(&file).expect("读取 keyide-ui-model 源码");
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let code = production_code(&source);
+        for token in [
+            "gpui_kit",
+            "gpui",
+            "keyide_ui",
+            "keyide_product",
+            "keyide::",
+        ] {
+            if find_ident(&code, token) || (token.ends_with("::") && code.contains(token)) {
+                failures.push(format!("{relative}: 禁止出现 `{token}`"));
+            }
+        }
+        let text = production_text(&source);
+        if text.contains("include_bytes!") || text.contains("include_str!") {
+            failures.push(format!("{relative}: 模型层不得内嵌资产"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "keyide-ui-model 边界违规:\n{}",
+        failures.join("\n")
     );
 }
 

@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 keyide-platform = { path = "../keyide-platform" }
+keyide-ui-model = { path = "../keyide-ui-model" }
 gpui-kit = { path = "../../../../gpui-kit/crates/kit" }
 
 [dev-dependencies]
