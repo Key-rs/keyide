@@ -85,6 +85,7 @@
 - 内置页描述符（`keyide-product-idea::settings_builtin`）相当于 IDEA 平台模块 plugin.xml：只存数据（id/标题/描述/keywords/scope/placement/weight/source module/factory_key），不存树函数；真实目录以本机 Community 描述符扫描结果为准（见 PLAN §4）。
 - 插件页必须归属插件 owner（static 插件 `contribute()` 注册；Extension Host 插件经 ContributionPipeline 投影为同一描述符）；插件禁用/卸载/崩溃自动撤回页面；设置值保留在 SettingsService。
 - 动态刷新保持选中/展开/搜索/历史；选中页消失回退到父页/相邻可见页；脏页离开确认沿用既有规则。
+- 设置页模块契约 `SettingsPageModule<Host>` 与 `PageInitContext` 统一位于 `keyide_ui::api::settings::ui::page_module`；产品包/插件包以自身宿主类型参数化实现，禁止在私有模块重复定义页面生命周期 trait。
 
 ## 4. 编码与持久化约定
 
