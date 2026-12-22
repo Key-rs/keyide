@@ -3994,6 +3994,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyide-base"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "keyide-language-pack-core"
 version = "0.1.0"
 dependencies = [
@@ -4022,8 +4031,8 @@ version = "0.1.0"
 dependencies = [
  "futures",
  "gpui-kit",
+ "keyide-base",
  "lsp-types",
- "regex",
  "serde",
  "serde_json",
  "url",

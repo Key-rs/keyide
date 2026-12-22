@@ -817,6 +817,62 @@ fn language_pack_ui_crate_keeps_ui_adapter_boundary() {
 }
 
 #[test]
+fn keyide_base_crate_stays_neutral_primitives() {
+    let root = product_root();
+    let manifest = fs::read_to_string(root.join("crates/keyide-base/Cargo.toml"))
+        .expect("读取 keyide-base Cargo.toml");
+    let deps = cargo_dependency_names(&manifest, "dependencies");
+    let allowed = ["serde", "serde_json", "regex"];
+    let unexpected: Vec<&String> = deps
+        .iter()
+        .filter(|dep| !allowed.contains(&dep.as_str()))
+        .collect();
+    assert!(
+        unexpected.is_empty(),
+        "keyide-base 依赖超出基础原语白名单: {unexpected:?}"
+    );
+    for dep in &deps {
+        assert!(
+            !dep.starts_with("keyide-") && dep != "gpui" && dep != "gpui-kit",
+            "keyide-base 不得依赖平台/UI/产品/gpui: {dep}"
+        );
+    }
+    let mut files = Vec::new();
+    collect_product_source_files(&root.join("crates/keyide-base/src"), &mut files);
+    assert!(!files.is_empty(), "应扫描到 keyide-base 源码");
+    let mut failures = Vec::new();
+    for file in files {
+        let source = fs::read_to_string(&file).expect("读取 keyide-base 源码");
+        let relative = file
+            .strip_prefix(&root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let code = production_code(&source);
+        for token in [
+            "gpui_kit",
+            "gpui",
+            "keyide_ui",
+            "keyide_product",
+            "keyide::",
+        ] {
+            if find_ident(&code, token) || (token.ends_with("::") && code.contains(token)) {
+                failures.push(format!("{relative}: 禁止出现 `{token}`"));
+            }
+        }
+        let text = production_text(&source);
+        if text.contains("include_bytes!") || text.contains("include_str!") {
+            failures.push(format!("{relative}: keyide-base 不得内嵌资产"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "keyide-base 边界违规:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
 fn product_boundary_checks_catch_injected_plugin_and_ui_violations() {
     let bad_plugin = r#"
         use crate::plugins::git::GitVcs;

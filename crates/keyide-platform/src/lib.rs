@@ -6,22 +6,23 @@
 //! PLG-0 起平台生产代码不依赖 GPUI：插件稳定形状经 [`contract`] 导出，异步/专用线程与
 //! 前台完成回调经 [`runtime`] 的中性 `Runtime`/`RuntimeExecutor` 调度。
 
+pub use keyide_base::{
+    bus, credentials, disposer, json_transport, paths, regex_support, runtime, services, version,
+};
+
 pub mod appearance;
 pub mod application;
 #[cfg(test)]
 mod boundary_tests;
-pub mod bus;
 pub mod commands;
 pub mod contract;
 pub mod contribution;
 pub mod crash;
-pub mod credentials;
 pub mod debug_log;
 pub mod debugger;
 pub mod diagnostics;
 pub mod dialogs;
 pub mod diff;
-pub mod disposer;
 pub mod document;
 pub mod execution;
 pub mod extension_host;
@@ -30,22 +31,17 @@ pub mod external_system;
 pub mod file_types;
 pub mod i18n;
 pub mod index;
-pub mod json_transport;
 pub mod keymap;
 pub mod language;
 pub mod local_history;
 pub mod logging;
 pub mod notifications;
-pub mod paths;
 pub mod plugin;
 pub mod project_model;
 pub mod readiness;
-pub mod regex_support;
 pub mod remote;
-pub mod runtime;
 pub mod scan_policy;
 pub mod search;
-pub mod services;
 pub mod settings;
 pub mod settings_pages;
 pub mod status_bar;
@@ -58,7 +54,6 @@ pub mod tool_windows;
 pub mod ui;
 pub mod updater;
 pub mod vcs;
-pub mod version;
 pub mod vfs;
 pub mod window_sessions;
 
