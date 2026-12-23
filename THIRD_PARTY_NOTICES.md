@@ -463,3 +463,9 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
 - Locale compatibility uses the IntelliJ `LocalizationStateService` component and
   `selectedLocale` option in `options/ide.general.xml`, but the file is written only under keyide's
   own config directory. The user's IDEA configuration directory is not read or modified.
+
+- The code completion Popup settings use the Apache-2.0 IntelliJ Community
+  `CodeCompletionConfigurable`, `CodeInsightSettings` and `CommandCompletionConfigurable`
+  as references for option order, defaults and linkage. The Java exclusion link and HTML
+  section follow the local Community UI. Controls use shared KeyIDE widgets; no JVM classes,
+  plugin language-pack resources or icons are bundled for this page.

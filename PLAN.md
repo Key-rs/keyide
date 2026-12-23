@@ -3,9 +3,9 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点（2026-12-23 SET-8B B3 完成 + 移除 Backup and Sync + B4 延后，分支 `refactor/settings-redesign`，代码提交 `fe56aa8` / `36dacc2`，备份标签 `backup/set8b-b3-docs-2026-12-23` / `backup/remove-backup-sync-complete-2026-12-23`）**：
+**当前检查点：SET-8C 已收口，SET-8D D0 已验收。** 分支 `refactor/settings-redesign`，D0 代码 `714eb42404`，备份 `backup/set8d-d0-complete-2026-12-23`。
 
-- 全量门禁基线：**1287 passed / 5 ignored / 0 failed**（根 475、`keyide-ui` 237，其余不变；移除 Backup and Sync 页面及其 2 条过时测试、菜单入口和 i18n 后的基线）。
+- Windows 最新全量门禁：**1297 passed / 5 ignored / 0 failed**（组合根 481、`keyide-ui` 236）；格式检查、严格 Clippy、全仓 check 与原生构建均通过。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
 - 已完成 B2：恢复 `group.editor.proofread` + `editor.spelling` + `editor.grazi`；实时 IDEA 内容区对比 diff 3.40% / 3.88%；测试见测量表 §61。
 - 已完成 B3：恢复 `editor.code.smart-keys.{html-css,json,markdown,yaml}` 四页；实时 IDEA 对比 diff 0.80% / 6.40% / 8.23% / 5.37%；测试见测量表 §62。
@@ -15,6 +15,7 @@
 - SET-8C C1：外观与系统设置 12 页已迁为自持状态，12 页已实拍并与 IDEA 参考逐页测量，见测量表 §64。
 - SET-8C C2/C3：剩余 18 页已自持状态；31 个核心页迁移完毕，`CorePage` 和宿主逐页草稿已移除。插件页使用真实目录，启用/禁用在 Apply 时生效。高级设置用真实选项替换运维卡片，已接入最近文件上限与工具窗口标题拖动。18 页 Windows 实拍及差异见测量表 §65。
 - SET-8C 验收完成：代码提交 `ef606c9479`；Windows 全仓 `fmt`、严格 Clippy、check 与测试通过，**1295 passed / 5 ignored / 0 failed**。已登记退役的 `CorePage` 适配器测试；插件与高级设置的 IDEA 差异见 §65，未引入没有数据或运行时消费者的控件。
+- SET-8D D0：`editor.code.completion.popup` 改为真实设置页并移出冻结兜底。LSP 已消费键入弹出和字母排序；设置值、联动、校验与 Windows 实拍见 §66。
 - B1 剩余登记项：`language.json-schema` 冲突映射告警、schema 浏览/远程 URL 控件（运行时未接线）、JSON Schema 内容校验（运行时未接线）；B2 剩余登记项：Grazi Rules 规则提供程序/快速修复例外/添加例外（运行时未接线）。
 
 ---
@@ -43,7 +44,7 @@
 | 类别 | 数量 | 当前状态 | 计划处理 |
 |---|---:|---|---|
 | 核心设置页（SET-8C） | 31 | 31 页已迁为自持状态模块，全仓验收通过 | 保持设置生命周期回归 |
-| 通用设置页（generic.page） | 25 | 10 页显式旧规格 + 15 页冻结兜底规格 | SET-8D 逐页真实化 |
+| 通用设置页（SET-8D） | 25 | D0 已迁 1 页；剩 10 页显式旧规格 + 14 页冻结兜底规格 | D1–D3 逐页真实化 |
 | 此前误删的 bundled-plugin 页 + 纯分组 | 13 页 + 2 分组 | 已恢复 10 页 + 2 分组；Mermaid/MCP 3 页因插件被用户关闭延后 | SET-8B 完成 B1/B2/B3；B4 后补 |
 | keyide 自造页 | 7 | 已从设置树/路由删除 | 永久保持删除，SET-8A 加守卫 |
 | 已迁入插件模块/独立模块的页面 | 现有专用页 | VCS/Git/GitHub/GitLab/终端/reader-mode/inline 等 | 保持回归，不回退 |
@@ -84,7 +85,7 @@
 - `SettingsPageModule<Host>` 已支持 `host` 上下文、`node` 渲染、`owns_key`、`after_apply`、`input_entities`、`debug_*` 测试观察口；插件页按 factory key 首次渲染懒实例化。
 - 以下专用页已是新框架模块或已稳定：`editor.reader-mode`（独立模块）、`editor.code.completion.inline`（无状态信息页，点击链接导航 plugins）、VCS hub + 11 个 VCS/Git/GitHub/GitLab 页面（`plugins/vcs`、`plugins/git`、`plugins/vcs-github`，`FormPageModule`）、`tools.terminal`（`GenericPageModule` 懒工厂）。
 - **31 个核心页**（SET-8C）：全部由页面模块持有草稿与生命周期；`SettingsPagesHost` 统一装配模块、处理导航及事务，不保存逐页状态。独立的 `editor.code.completion.inline` 不计入这 31 页。实拍与行为证据见测量表 §63–65。
-- **25 个 generic 页**（SET-8D）：10 页显式旧规格（`build.run-targets`、`editor.code-style`、`editor.code.postfix`、`editor.encoding`、`editor.file-types`、`editor.inspections`、`editor.intentions`、`editor.language-injection`、`editor.templates`、`tools.startup-tasks`）+ 15 页 `FALLBACK_GENERIC_PAGES` 冻结兜底（`build.clouds`、`build.debugger`、`build.run-widget`、`build.tools`、`editor.code-editing`、`editor.code.completion.popup`、`editor.font`、`editor.general.appearance`、`editor.general.gutter-icons`、`editor.general.tabs`、`editor.inlay-hints`、`language.default-exclusions`、`language.template-data-languages`、`tools.external-diff-tools`、`tools.web-browsers.live-preview`）。这些都没有专用真实页面，不得视为完成。
+- **24 个仍用 generic 的核心页**（SET-8D）：10 页显式旧规格（`build.run-targets`、`editor.code-style`、`editor.code.postfix`、`editor.encoding`、`editor.file-types`、`editor.inspections`、`editor.intentions`、`editor.language-injection`、`editor.templates`、`tools.startup-tasks`）+ 14 页 `FALLBACK_GENERIC_PAGES` 冻结兜底（`build.clouds`、`build.debugger`、`build.run-widget`、`build.tools`、`editor.code-editing`、`editor.font`、`editor.general.appearance`、`editor.general.gutter-icons`、`editor.general.tabs`、`editor.inlay-hints`、`language.default-exclusions`、`language.template-data-languages`、`tools.external-diff-tools`、`tools.web-browsers.live-preview`）。D0 `editor.code.completion.popup` 已从兜底迁出。
 - **13 个 bundled-plugin 页面 + 2 个分组**：B1～B3 已恢复 10 页和 2 个分组；B4 的 Mermaid/MCP 3 页仍延后，见顶部检查点。
 
 ### 3.2 证据与工具入口
@@ -239,7 +240,7 @@
 ## 7. 当前入口
 
 - 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
-- 当前切片：**SET-8C 已收口**，接下来的设置页迁移为 SET-8D。
+- 当前切片：**SET-8D D0 已验收**，余下 24 个通用页按 D1–D3 逐页迁移。
 - B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
-- 下一具体动作：**SET-8D D0**，将 `editor.code.completion.popup` 替换为真实的代码补全弹窗设置页，移出冻结兜底名单。
+- 下一具体动作：**SET-8D D1a**，从 `editor.general.appearance`（编辑器常规 → 外观）开始；不改已迁移的应用外观 `look-feel`。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

@@ -1180,3 +1180,18 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - Windows 实拍验证：插件点禁用后 Apply 亮起，Apply 后显示「设置已应用」、筛选「已禁用」只剩该插件；高级设置关闭拖动并 Apply 显示「设置已应用」。定向回归：组合根/UI 的 `settings::` **197 通过**（152 + 45）；组合根 `p2_` **18 通过**（含运行时插件 Apply 才停启、禁用重开、非法整数不落盘、真实文件历史上限 2 和 0）；`project_session_restores` **1 通过**，`dock::` **68 通过**。定向 `cargo check` 和 Windows 可执行文件构建通过；定向 Clippy 仅豁免既有 `question_mark` 后通过。
 - 残差：截图含语言、字体、配置与插件目录差异，不代表几何零偏移。插件页不模拟 Marketplace、建议列表、评论或未提供的插件元数据；详情以 KeyIDE 的真实状态/诊断为准，与 IDEA 的详情标签仍不同。高级设置目前只有上述两个运行时消费者，没有 IDEA 全量选项、插件选项扩展点或与设置树搜索联动；不把未接入的选项画成控件。
 - 全仓门禁：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo test --workspace -j 2 -- --test-threads=4` 均通过；**1295 passed / 5 ignored / 0 failed**。`keyide-ui` 236 项（退役 1 条绑定旧 `CorePage` 注册表及固定数量的测试），组合根 479 项。产品资源测试通过 `I18nService` 验证原始 bundle/key 在英文界面正确解析。代码 `ef606c9479`；施工前备份 `backup/set8c-remainder-before-2026-12-23`；完成备份 `backup/set8c-complete-2026-12-23`。
+
+## 66. SET-8D D0：代码补全弹窗（`editor.code.completion.popup`）
+
+- IDEA 来源：`editor.preferences.completion.popup` / `title.code.completion.popup`、`CodeCompletionConfigurable` 与本机 Community 实拍。页面使用专用模块、共享设置事务、Application 作用域的真实配置键；移除 `generic.page` 兜底。目录保留描述符来源和 slot，并恢复 Popup 在 Inline 之前的顺序。
+- 行为：大小写复合单选保留关闭前的模式；自动弹出和命令补全的父项控制子项可用状态，不擦除子项原值；两个延时框只接受 0–5000 毫秒，上/下键每次加减 100。类排除链接进入实际自动导入页。编辑器 LSP 补全消费「键入时显示建议」和「按字母顺序排列建议」，关闭自动弹出不阻断显式补全请求。其他选项有真实默认值、联动和持久化；IDEA 专属的操作/HTML 补全、文档与形参弹窗时序等不伪装成 KeyIDE 已提供的运行时能力。未显示不可用的基本/类型匹配补全按键提示。
+- Windows 最终构建实拍：隔离工程与配置，879×693，简体中文；对照 `.scratch/specs/_tmp_completionpopup/{popup_full,popup_bottom}.png` 的 884×692 英文 IDEA Community 存档。以绝对坐标裁剪 `[272,854) × [85,625)`（314,280 像素），任一 RGB 通道绝对差 > 8 即计入。
+
+| 状态 | 差异像素 | 占比 |
+|---|---:|---:|
+| 顶部默认 | 33,918 | 10.79% |
+| 滚动到底 | 40,981 | 13.04% |
+
+- 可见残差包括中英文文案/字体宽度、快捷键注释未显示、窗口外壳的底部滚动距离约 10 px 的差异。Windows 实拍保留 `5001` 草稿并拒绝 Apply，改成 `5000` 后 Apply 成功；四位值完整可见。截图、`comparison.png` 与 `comparison.json` 在 `.scratch/set8d-d0-qE5o2Z/`，不随代码提交。
+- 回归覆盖：目录实际 factory 与顺序、已禁用控件保留草稿、稀疏持久化/重开/放弃、上下界/空值/非数字/原始 schema、几何锚点、真实 LSP 触发与结果顺序。对该生产页的可见占位文案扫描无匹配。
+- 最终门禁：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo build -p keyide --bin keyide -j 2`、`cargo test --workspace -j 2 -- --test-threads=4` 全通过，**1297 passed / 5 ignored / 0 failed**。D0 代码 `714eb42404`，备份 `backup/pre-set8d-d0-2026-12-23` 与 `backup/set8d-d0-complete-2026-12-23`。
