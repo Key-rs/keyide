@@ -93,37 +93,7 @@ impl Plugin for GenericPageFixturePlugin {
         register_generic_page_spec("language.mermaid", || {
             fixture_generic_spec("language.mermaid").unwrap_or_default()
         });
-        // Smart Keys 子页
-        for (id, title, desc, kw) in [
-            (
-                "editor.code.smart-keys.html-css",
-                "HTML/CSS",
-                "配置 HTML/CSS 智能键选项。",
-                &["html", "css", "智能键"][..],
-            ),
-            (
-                "editor.code.smart-keys.json",
-                "JSON",
-                "配置 JSON 智能键选项。",
-                &["json", "智能键"][..],
-            ),
-            (
-                "editor.code.smart-keys.markdown",
-                "Markdown",
-                "配置 Markdown 智能键选项。",
-                &["markdown", "智能键"][..],
-            ),
-            (
-                "editor.code.smart-keys.yaml",
-                "YAML",
-                "配置 YAML 智能键选项。",
-                &["yaml", "智能键"][..],
-            ),
-        ] {
-            let ep = app_page(id, title, desc, kw, Some("editor.code.smart-keys"), None)
-                .with_slot("editorSmartKeysConfigurable");
-            contribute_application_configurable(host, ep);
-        }
+        // Smart Keys 语言子页已恢复为生产页，不再由夹具贡献
         // 自然语言（Proofread 已恢复为生产页，不再由夹具贡献）
         // 语言/架构（Schemas and DTDs 已恢复为生产页，不再由夹具贡献）
         contribute_application_configurable(

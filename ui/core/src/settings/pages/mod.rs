@@ -54,6 +54,7 @@ mod reader_mode_page;
 mod registry;
 mod required_plugins_page;
 mod scopes_page;
+mod smart_keys_pages;
 mod spec;
 pub use spec::{
     OptionKind, OptionSpec, SectionSpec, register_generic_page_spec, registered_page_spec,
@@ -321,6 +322,30 @@ impl SettingsPagesHost {
                 page_init.clone(),
             )),
             Box::new(editor_grazi_page::init_page(window, cx, page_init.clone())),
+            Box::new(smart_keys_pages::init_page(
+                window,
+                cx,
+                page_init.clone(),
+                "editor.code.smart-keys.yaml",
+            )),
+            Box::new(smart_keys_pages::init_page(
+                window,
+                cx,
+                page_init.clone(),
+                "editor.code.smart-keys.json",
+            )),
+            Box::new(smart_keys_pages::init_page(
+                window,
+                cx,
+                page_init.clone(),
+                "editor.code.smart-keys.markdown",
+            )),
+            Box::new(smart_keys_pages::init_page(
+                window,
+                cx,
+                page_init.clone(),
+                "editor.code.smart-keys.html-css",
+            )),
         ];
         modules.extend(core_modules::core_pages());
         Self {

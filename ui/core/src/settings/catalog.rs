@@ -372,10 +372,7 @@ mod tests {
             );
         }
         let keys = find(&tree, "editor.code.smart-keys").unwrap();
-        assert!(
-            keys.children.is_empty(),
-            "智能键子页由各语言插件贡献，核心插件不内置假子页"
-        );
+        assert_eq!(keys.children.len(), 4, "智能键应有 4 个语言子页");
         let completion = find(&tree, "editor.code.completion").unwrap();
         let completion_ids: Vec<&str> = completion.children.iter().map(|n| n.id.as_str()).collect();
         assert_eq!(
@@ -473,10 +470,6 @@ mod tests {
             "language.java.jvm-logging",
             "language.kotlin.scripting",
             "language.groovy",
-            "editor.code.smart-keys.html-css",
-            "editor.code.smart-keys.json",
-            "editor.code.smart-keys.markdown",
-            "editor.code.smart-keys.yaml",
             "language.mermaid",
             "ai.mcp-server",
             "ai.mcp-server.tools",
@@ -534,6 +527,10 @@ mod tests {
             "group.editor.proofread",
             "editor.spelling",
             "editor.grazi",
+            "editor.code.smart-keys.html-css",
+            "editor.code.smart-keys.json",
+            "editor.code.smart-keys.markdown",
+            "editor.code.smart-keys.yaml",
         ] {
             assert!(unique.contains(required), "缺少核心页面: {required}");
         }
@@ -641,7 +638,15 @@ mod tests {
             ]
         );
         assert_eq!(child_ids("editor.general").len(), 11);
-        assert!(child_ids("editor.code.smart-keys").is_empty());
+        assert_eq!(
+            child_ids("editor.code.smart-keys"),
+            vec![
+                "editor.code.smart-keys.html-css",
+                "editor.code.smart-keys.json",
+                "editor.code.smart-keys.markdown",
+                "editor.code.smart-keys.yaml",
+            ]
+        );
         assert_eq!(
             child_ids("editor.code.completion"),
             vec![

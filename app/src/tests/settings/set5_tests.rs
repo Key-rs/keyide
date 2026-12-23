@@ -104,7 +104,7 @@ fn nested_parent_overviews_links_navigation_follow_community_hierarchy(cx: &mut 
         assert_eq!(window.find("settings-title").label(), Some("JSON"));
         assert!(
             window
-                .try_find("settings-generic-page-editor.code.smart-keys.json")
+                .try_find("settings-editor-code-smart-keys-json-page")
                 .is_some()
         );
 

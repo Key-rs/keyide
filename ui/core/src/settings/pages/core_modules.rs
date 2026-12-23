@@ -803,6 +803,10 @@ mod tests {
                         | "language.json-schema"
                         | "editor.spelling"
                         | "editor.grazi"
+                        | "editor.code.smart-keys.html-css"
+                        | "editor.code.smart-keys.json"
+                        | "editor.code.smart-keys.markdown"
+                        | "editor.code.smart-keys.yaml"
                 )
             {
                 // generic.page 由共享叶页渲染器处理；reader-mode 与恢复的 bundled-plugin 页

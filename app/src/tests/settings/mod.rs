@@ -185,6 +185,9 @@ mod language_schema_pages_tests;
 mod proofread_pages_tests;
 
 #[cfg(test)]
+mod smart_keys_pages_tests;
+
+#[cfg(test)]
 mod framework_tests;
 
 #[cfg(test)]

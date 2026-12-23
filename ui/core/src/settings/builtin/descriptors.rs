@@ -706,6 +706,74 @@ BuiltinPageDescriptor::group_page(
     .children_ep(SLOT_SMART_KEYS)
 ,
 BuiltinPageDescriptor::factory(
+        "editor.code.smart-keys.html-css",
+        "HTML/CSS",
+        "配置 HTML/CSS 智能键选项。",
+        &["html", "css", "智能键", "smart keys"],
+        APP,
+        plugin("xml"),
+        "editor.code.smart-keys.html-css",
+    )
+    .source(
+        "editor.preferences.webOptions",
+        "web.editor.configuration.title",
+        "messages.XmlBundle",
+    )
+    .parent("editor.code.smart-keys")
+    .slot(SLOT_SMART_KEYS)
+,
+BuiltinPageDescriptor::factory(
+        "editor.code.smart-keys.json",
+        "JSON",
+        "配置 JSON 智能键选项。",
+        &["json", "智能键", "smart keys"],
+        APP,
+        plugin("json"),
+        "editor.code.smart-keys.json",
+    )
+    .source(
+        "editor.preferences.jsonOptions",
+        "configurable.JsonSmartKeysConfigurable.display.name",
+        "messages.JsonBundle",
+    )
+    .parent("editor.code.smart-keys")
+    .slot(SLOT_SMART_KEYS)
+,
+BuiltinPageDescriptor::factory(
+        "editor.code.smart-keys.markdown",
+        "Markdown",
+        "配置 Markdown 智能键选项。",
+        &["markdown", "智能键", "smart keys"],
+        APP,
+        plugin("markdown"),
+        "editor.code.smart-keys.markdown",
+    )
+    .source(
+        "Settings.Markdown.SmartKeys",
+        "markdown.smart.keys.configurable.name",
+        "messages.MarkdownBundle",
+    )
+    .parent("editor.code.smart-keys")
+    .slot(SLOT_SMART_KEYS)
+,
+BuiltinPageDescriptor::factory(
+        "editor.code.smart-keys.yaml",
+        "YAML",
+        "配置 YAML 智能键选项。",
+        &["yaml", "智能键", "smart keys"],
+        APP,
+        plugin("yaml"),
+        "editor.code.smart-keys.yaml",
+    )
+    .source(
+        "editor.preferences.yamlOptions",
+        "yaml.smartkeys.option.title",
+        "messages.YAMLBundle",
+    )
+    .parent("editor.code.smart-keys")
+    .slot(SLOT_SMART_KEYS)
+,
+BuiltinPageDescriptor::factory(
         "editor.general.sticky-lines",
         "粘性行",
         "配置编辑器粘性行（Sticky Lines）显示范围。",
