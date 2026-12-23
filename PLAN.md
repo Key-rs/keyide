@@ -238,5 +238,6 @@
 
 - 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
 - 当前切片：**SET-8B（恢复 13 页 + 2 分组，B1/B2/B3 完成 / 剩余 3 页：Mermaid + MCP 2 页）→ SET-8C（32 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）**。
-- 下一具体动作：按实时 IDEA 对比执行 B4 `language.mermaid` + `ai.mcp-server` / `ai.mcp-server.tools`，完成 SET-8B 全部 13 页 + 2 分组恢复后进入 SET-8A/8C。
+- B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
+- 下一具体动作：跳过 B4 进入 **SET-8C**（32 核心页从 `CorePage` 迁为自持状态模块，先做 `backup-sync` 试跑），B4 待插件启用后按实时 IDEA 页面恢复。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。
