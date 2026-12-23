@@ -333,7 +333,8 @@ fn json_schema_page_empty_add_validate_apply_persist_and_reset(cx: &mut TestAppC
         .expect("应持久化映射数组");
     let items = stored.as_array().expect("映射应为数组");
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["name"], json!("新建架构"));
+    assert_eq!(items[0]["name"], json!("foo"));
+    assert_eq!(h.field(cx, "name"), "foo");
     assert_eq!(items[0]["schema_path"], json!("schemas/foo.json"));
     assert_eq!(items[0]["schema_version"], json!("SCHEMA_4"));
 
@@ -344,13 +345,15 @@ fn json_schema_page_empty_add_validate_apply_persist_and_reset(cx: &mut TestAppC
     assert!(h.exists(cx, "settings-json-schema-pattern-row-0"));
     h.set_page_input(cx, "pattern", "data/foo.json");
     assert!(h.dirty(cx));
+    h.click(cx, "settings-json-schema-pattern-remove");
+    assert!(!h.exists(cx, "settings-json-schema-pattern-row-0"));
     h.discard(cx);
     assert!(!h.dirty(cx));
     assert!(!h.exists(cx, "settings-json-schema-pattern-row-0"));
 
     // 再次添加后删除，保留空态
     h.click(cx, "settings-json-schema-add");
-    assert_eq!(h.field(cx, "name"), "新建架构 2");
+    assert_eq!(h.field(cx, "name"), "新建架构");
     h.click(cx, "settings-json-schema-remove");
     assert!(!h.exists(cx, "settings-json-schema-row-1"));
     h.discard(cx);

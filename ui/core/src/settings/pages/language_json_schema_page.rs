@@ -16,9 +16,9 @@ use crate::api::design::Settings;
 use crate::api::kit::component::input::{Input, InputEvent, InputState};
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity,
+    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, Window, div, px,
 };
 use crate::api::settings::ui::controls;
 use keyide_platform::application::Project;
@@ -268,6 +268,29 @@ fn normalize_schema_path(text: &str) -> String {
     normalized
 }
 
+fn name_from_path(path: &str, mappings: &[Mapping], selected: usize) -> Option<String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let last = trimmed.rsplit(['/', '\\']).next()?;
+    let stem = last.rsplit_once('.').map(|(left, _)| left).unwrap_or(last);
+    if stem.is_empty() {
+        return None;
+    }
+    let mut candidate = stem.to_string();
+    let mut suffix = 2usize;
+    while mappings
+        .iter()
+        .enumerate()
+        .any(|(index, mapping)| index != selected && mapping.name == candidate)
+    {
+        candidate = format!("{stem} {suffix}");
+        suffix += 1;
+    }
+    Some(candidate)
+}
+
 fn is_http_path(text: &str) -> bool {
     text.starts_with("http://") || text.starts_with("https://")
 }
@@ -309,6 +332,8 @@ struct InnerState {
     kind_menu_open: bool,
     settings: Option<SettingsService>,
     project: Option<Project>,
+    window: Option<AnyWindowHandle>,
+    name_mirror: String,
     syncing: bool,
 }
 
@@ -483,6 +508,7 @@ fn sync_selected_inputs(
         (name, path, pattern)
     };
     state.borrow_mut().syncing = true;
+    state.borrow_mut().name_mirror = name.clone();
     name_input.update(cx, |input, cx| input.set_value(name, window, cx));
     path_input.update(cx, |input, cx| input.set_value(path, window, cx));
     pattern_input.update(cx, |input, cx| input.set_value(pattern, window, cx));
@@ -527,6 +553,8 @@ pub(super) fn init_page(
         kind_menu_open: false,
         settings: init.settings,
         project: init.project,
+        window: Some(window.window_handle()),
+        name_mirror: String::new(),
         syncing: false,
     }));
     state.borrow_mut().load();
@@ -555,18 +583,45 @@ pub(super) fn init_page(
     {
         let state = Rc::clone(&state);
         let input = path_input.clone();
+        let name_input = name_input.clone();
         subscriptions.push(
             cx.subscribe(&path_input, move |_host, _, event: &InputEvent, cx| {
                 if !matches!(event, InputEvent::Change) {
                     return;
                 }
                 let text = input.read(cx).value().to_string();
-                let mut s = state.borrow_mut();
-                if s.syncing {
-                    return;
+                let mut renamed = None;
+                {
+                    let mut s = state.borrow_mut();
+                    if s.syncing {
+                        return;
+                    }
+                    let normalized = normalize_schema_path(&text);
+                    let selected = s.selected;
+                    if let Some(mapping) = s.selected_mapping_mut() {
+                        mapping.schema_path = normalized.clone();
+                    }
+                    if let Some(index) = selected {
+                        let generated = s.mappings.get(index).is_some_and(|mapping| {
+                            mapping.generated_name.as_deref() == Some(mapping.name.as_str())
+                        });
+                        if generated
+                            && let Some(new_name) = name_from_path(&normalized, &s.mappings, index)
+                            && s.mappings[index].name != new_name
+                        {
+                            s.mappings[index].name = new_name.clone();
+                            renamed = Some(new_name);
+                        }
+                    }
                 }
-                if let Some(mapping) = s.selected_mapping_mut() {
-                    mapping.schema_path = normalize_schema_path(&text);
+                if let Some(name) = renamed
+                    && let Some(handle) = state.borrow().window
+                {
+                    let _ = cx.update_window(handle, |_, window, cx| {
+                        state.borrow_mut().syncing = true;
+                        name_input.update(cx, |input, cx| input.set_value(name, window, cx));
+                        state.borrow_mut().syncing = false;
+                    });
                 }
                 cx.notify();
             }),
@@ -613,14 +668,34 @@ impl JsonSchemaPageModule {
         let pattern = self.pattern_input.read(cx).value().to_string();
         let mut s = self.state.borrow_mut();
         let selected_pattern = s.selected_pattern;
+        let selected = s.selected;
+        let name_changed = name != s.name_mirror;
+        if name_changed {
+            s.name_mirror = name.clone();
+        }
+        let new_path = normalize_schema_path(&path);
+        let mut rename_to = None;
         if let Some(mapping) = s.selected_mapping_mut() {
-            mapping.name = name.trim().to_string();
-            mapping.schema_path = normalize_schema_path(&path);
+            if name_changed {
+                mapping.name = name.trim().to_string();
+            }
+            let generated = mapping.generated_name.as_deref() == Some(mapping.name.as_str());
+            let path_changed = new_path != mapping.schema_path;
+            mapping.schema_path = new_path.clone();
+            if generated && path_changed {
+                rename_to = Some(new_path.clone());
+            }
             if let Some(index) = selected_pattern
                 && let Some(item) = mapping.patterns.get_mut(index)
             {
                 item.path = normalize_schema_path(&pattern);
             }
+        }
+        if let (Some(index), Some(path)) = (selected, rename_to)
+            && let Some(new_name) = name_from_path(&path, &s.mappings, index)
+            && let Some(mapping) = s.mappings.get_mut(index)
+        {
+            mapping.name = new_name;
         }
     }
 }
@@ -667,6 +742,35 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
 
     fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {
         self.state.borrow_mut().mark_saved();
+    }
+
+    fn after_apply(
+        &mut self,
+        _host: &mut SettingsPagesHost,
+        _application: Option<&keyide_platform::application::Application>,
+        cx: &mut Context<SettingsPagesHost>,
+    ) -> Result<(), String> {
+        self.state.borrow_mut().mark_saved();
+        let (name, handle) = {
+            let s = self.state.borrow();
+            (
+                s.selected_mapping()
+                    .map(|mapping| mapping.name.clone())
+                    .unwrap_or_default(),
+                s.window,
+            )
+        };
+        if let Some(handle) = handle {
+            let state = Rc::clone(&self.state);
+            let name_input = self.name_input.clone();
+            let _ = cx.update_window(handle, |_, window, cx| {
+                state.borrow_mut().syncing = true;
+                state.borrow_mut().name_mirror = name.clone();
+                name_input.update(cx, |input, cx| input.set_value(name, window, cx));
+                state.borrow_mut().syncing = false;
+            });
+        }
+        Ok(())
     }
 
     fn discard(
@@ -1039,6 +1143,47 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                         }
                     },
                 ),
+                widgets::icon_button(
+                    "settings-json-schema-pattern-remove",
+                    "移除映射",
+                    widgets::MINUS_SVG,
+                    126.,
+                    142.,
+                    24.,
+                    24.,
+                    13.,
+                    selected_pattern.is_some(),
+                    style,
+                    {
+                        let state = Rc::clone(&self.state);
+                        let weak = weak.clone();
+                        let sync_name = self.name_input.clone();
+                        let sync_path = self.path_input.clone();
+                        let sync_pattern = self.pattern_input.clone();
+                        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                            {
+                                let mut s = state.borrow_mut();
+                                let selected_pattern = s.selected_pattern;
+                                if let Some(mapping) = s.selected_mapping_mut()
+                                    && let Some(pattern) = selected_pattern
+                                    && pattern < mapping.patterns.len()
+                                {
+                                    mapping.patterns.remove(pattern);
+                                }
+                                s.selected_pattern = None;
+                            }
+                            sync_selected_inputs(
+                                &state,
+                                &sync_name,
+                                &sync_path,
+                                &sync_pattern,
+                                window,
+                                cx,
+                            );
+                            let _ = weak.update(cx, |_, cx| cx.notify());
+                        }
+                    },
+                ),
             ];
             if patterns.is_empty() {
                 patterns_panel.push(widgets::empty_state_at(
@@ -1381,6 +1526,8 @@ mod tests {
             kind_menu_open: false,
             settings: None,
             project: None,
+            window: None,
+            name_mirror: String::new(),
             syncing: false,
         };
         assert_eq!(state.unique_name("新建架构"), "新建架构 2");
