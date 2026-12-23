@@ -3,11 +3,12 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点（2026-12-23 SET-8B B2 完成：Proofread 分组 + 拼写 + 语法和风格，分支 `refactor/settings-redesign`，代码提交 `29ac898`，备份标签 `backup/pre-set8b-b2-2026-12-23` / `backup/set8b-b2-complete-2026-12-23`）**：
+**当前检查点（2026-12-23 SET-8B B3 完成：Smart Keys 四个语言子页，分支 `refactor/settings-redesign`，代码提交 `fe56aa8`，备份标签 `backup/pre-set8b-b3-2026-12-23` / `backup/set8b-b3-complete-2026-12-23`）**：
 
-- 全量门禁基线：**1287 passed / 5 ignored / 0 failed**（根 475、`keyide-ui` 237，其余不变）。
+- 全量门禁基线：**1289 passed / 5 ignored / 0 failed**（根 477、`keyide-ui` 237，其余不变）。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
 - 已完成 B2：恢复 `group.editor.proofread` + `editor.spelling` + `editor.grazi`；实时 IDEA 内容区对比 diff 3.40% / 3.88%；测试见测量表 §61。
+- 已完成 B3：恢复 `editor.code.smart-keys.{html-css,json,markdown,yaml}` 四页；实时 IDEA 对比 diff 0.80% / 6.40% / 8.23% / 5.37%；测试见测量表 §62。
 - B1 剩余登记项：`language.json-schema` 冲突映射告警、schema 浏览/远程 URL 控件（运行时未接线）、JSON Schema 内容校验（运行时未接线）；B2 剩余登记项：Grazi Rules 规则提供程序/快速修复例外/添加例外（运行时未接线）。
 
 ---
@@ -236,6 +237,6 @@
 ## 7. 当前入口
 
 - 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
-- 当前切片：**SET-8B（恢复 13 页 + 2 分组，B1/B2 完成 / 剩余 7 页）→ SET-8C（32 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）**。
-- 下一具体动作：按实时 IDEA 对比执行 B3 Smart Keys 4 页（HTML/CSS、JSON、Markdown、YAML）→ B4 `language.mermaid` + `ai.mcp-server` / `ai.mcp-server.tools`。
+- 当前切片：**SET-8B（恢复 13 页 + 2 分组，B1/B2/B3 完成 / 剩余 3 页：Mermaid + MCP 2 页）→ SET-8C（32 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）**。
+- 下一具体动作：按实时 IDEA 对比执行 B4 `language.mermaid` + `ai.mcp-server` / `ai.mcp-server.tools`，完成 SET-8B 全部 13 页 + 2 分组恢复后进入 SET-8A/8C。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

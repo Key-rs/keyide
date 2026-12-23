@@ -1108,3 +1108,12 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 实时对比（内容区裁剪 596×540，`diff_gt24` / mean_abs）：`editor.spelling` **3.40% / 5.99**；`editor.grazi` **3.88% / 3.66**。残差主要中英文文案字宽/字体、实时窗口搜索高亮橙框与主题底色；证物 `.scratch/ui-parity-rework/settings/{editor.spelling,editor.grazi}/{after,compare,diff}.json`。
 - 测试：`app/src/tests/settings/proofread_pages_tests.rs` 2 条（Spelling 默认/combo 联动/applyIfEnabled/自定义字典弹层校验/单词去重与 Apply/链接导航；Grazi Scope 勾选/Apply/空态页签/几何）；全量门禁 **1287 passed / 5 ignored / 0 failed**（根 475 = 473+2；`keyide-ui` 237 不变；其余不变）。
 - 代码提交：`29ac898 feat(settings): 恢复并实现 Proofread 拼写与语法和风格页`；备份标签 `backup/pre-set8b-b2-2026-12-23`（0d4c730）、`backup/set8b-b2-complete-2026-12-23`。
+
+## 62. SET-8B B3：Smart Keys 四个语言子页恢复（`editor.code.smart-keys.{html-css,json,markdown,yaml}`）（2026-12-23）
+
+- 参考：本机 IDEA Community OSS 实时窗口重新采集 `.scratch/idea-ref/settings/editor.code.smart-keys.{html-css,json,markdown,yaml}.png`（884×692），对照 `.scratch/specs/language-markdown.md` 中 Smart Keys > Markdown 实测与 jar 描述符（`editorSmartKeysConfigurable` 4 贡献）。实时参考侧栏分隔线 x262，内容原点 (279,85)，keyide 标准页面 (272,85) 596×540，统一裁内容区比较。
+- 恢复：4 个 `BuiltinPageDescriptor::factory` 子页挂到既有 `editor.code.smart-keys`（slot `editorSmartKeysConfigurable`），owner 分别为 `xml`/`json`/`markdown`/`yaml`，保留 source_id/key/bundle；`catalog.rs` 断言 4 子页及顺序 `HTML/CSS → JSON → Markdown → YAML`；移除 `fixture_pages.rs` 中 4 页夹具与旧 set5 通用页断言。
+- 实现：`smart_keys_pages.rs` 共享模块（每页独立 raw key 前缀 `idea.settings.editor.code.smart-keys.<lang>`，Application 作用域）：YAML 1 项；JSON 8 项（6 true/2 false 默认）；HTML/CSS 分组 XML/HTML 7 项 + CSS 1 项全默认 true；Markdown 表/列表/其他三组 8 复选 + 列表编号下拉（按顺序/使用 '1.'/使用之前的数字）+ 强调样式单选（星号/下划线）；真实复选/单选/下拉菜单切换、Apply 稀疏更新、discard 重置；无智能键运行时消费，仅真实配置持久化。
+- 实时对比（内容区裁剪 596×540，`diff_gt24` / mean_abs）：YAML **0.80% / 3.97**；JSON **6.40% / 6.59**；Markdown **8.23% / 8.05**；HTML/CSS **5.37% / 5.16**。残差主要中英文长文案字宽（JSON/Markdown 文案长）与实时搜索高亮/主题底色；证物 `.scratch/ui-parity-rework/settings/editor.code.smart-keys.*/{after,compare,diff}.json`。
+- 测试：`app/src/tests/settings/smart_keys_pages_tests.rs` 2 条（YAML/JSON 默认/勾选/Apply/持久化/discard；Markdown 复选/下拉/单选/Apply 持久化；HTML/CSS 分组/勾选/Apply）；全量门禁 **1289 passed / 5 ignored / 0 failed**（根 477 = 475+2；`keyide-ui` 237 不变）。
+- 代码提交：`fe56aa8 feat(settings): 恢复并实现 Smart Keys 四个语言子页`；备份标签 `backup/pre-set8b-b3-2026-12-23`（7f56dd6）、`backup/set8b-b3-complete-2026-12-23`。
