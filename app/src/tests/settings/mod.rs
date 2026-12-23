@@ -179,6 +179,9 @@ mod reader_mode_tests;
 mod completion_inline_tests;
 
 #[cfg(test)]
+mod language_schema_pages_tests;
+
+#[cfg(test)]
 mod framework_tests;
 
 #[cfg(test)]

@@ -87,115 +87,6 @@ fn fixture_generic_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
                 },
             ],
         }]),
-        "language.default-xml-schemas" => Some(vec![SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                OptionSpec {
-                    key: "enabled",
-                    label: "启用默认架构",
-                    help: "加载内置默认 XML 架构。",
-                    kind: OptionKind::Bool { default: true },
-                },
-                OptionSpec {
-                    key: "schema_mapping",
-                    label: "架构映射",
-                    help: "命名空间到架构路径的映射。",
-                    kind: OptionKind::Text {
-                        default: "",
-                        placeholder: "namespace=path",
-                        required: false,
-                    },
-                },
-                OptionSpec {
-                    key: "auto_detect",
-                    label: "自动检测架构",
-                    help: "打开 XML 时自动匹配架构。",
-                    kind: OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "language.xml.catalog" => Some(vec![SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                OptionSpec {
-                    key: "use_catalog",
-                    label: "使用 XML 目录",
-                    help: "解析 XML 时参考目录映射。",
-                    kind: OptionKind::Bool { default: true },
-                },
-                OptionSpec {
-                    key: "catalog_path",
-                    label: "目录文件路径",
-                    help: "本地 XML Catalog 路径。",
-                    kind: OptionKind::Path {
-                        default: "",
-                        placeholder: "catalog.xml",
-                        required: false,
-                    },
-                },
-                OptionSpec {
-                    key: "prefer_public_id",
-                    label: "优先 Public ID",
-                    help: "匹配时优先使用 Public ID。",
-                    kind: OptionKind::Bool { default: false },
-                },
-            ],
-        }]),
-        "language.json-schema" => Some(vec![SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                OptionSpec {
-                    key: "version",
-                    label: "默认架构版本",
-                    help: "选择缺省 JSON Schema 草案。",
-                    kind: OptionKind::Choice {
-                        default: "Draft 7",
-                        choices: &["Draft 7", "Draft 2019-09", "Draft 2020-12"],
-                    },
-                },
-                OptionSpec {
-                    key: "validate",
-                    label: "自动验证",
-                    help: "编辑时根据 $schema 验证 JSON。",
-                    kind: OptionKind::Bool { default: true },
-                },
-            ],
-        }]),
-        "language.json-schema.remote" => Some(vec![SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                OptionSpec {
-                    key: "catalog_url",
-                    label: "架构目录 URL",
-                    help: "远程 schema 目录地址。",
-                    kind: OptionKind::Text {
-                        default: "https://www.schemastore.org/api/json/catalog.json",
-                        placeholder: "https://...",
-                        required: false,
-                    },
-                },
-                OptionSpec {
-                    key: "auto_download",
-                    label: "自动下载架构",
-                    help: "打开 JSON 文件时按需下载。",
-                    kind: OptionKind::Bool { default: true },
-                },
-                OptionSpec {
-                    key: "cache_hours",
-                    label: "缓存时间（小时）",
-                    help: "范围 1–720。",
-                    kind: OptionKind::Int {
-                        default: 24,
-                        min: 1,
-                        max: 720,
-                    },
-                },
-            ],
-        }]),
         "language.mermaid" => Some(vec![SectionSpec {
             title: "",
             description: "",
@@ -272,15 +163,7 @@ impl Plugin for GenericPageFixturePlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
-        for id in [
-            "editor.spelling",
-            "editor.grazi",
-            "language.default-xml-schemas",
-            "language.xml.catalog",
-            "language.json-schema",
-            "language.json-schema.remote",
-            "language.mermaid",
-        ] {
+        for id in ["editor.spelling", "editor.grazi", "language.mermaid"] {
             register_generic_page_spec(id, move || fixture_generic_spec(id).unwrap_or_default());
         }
         // Smart Keys 子页
@@ -347,55 +230,7 @@ impl Plugin for GenericPageFixturePlugin {
                 None,
             ),
         );
-        // 语言/架构
-        let mut external = app_page(
-            "language.external-resources",
-            "架构和 DTD",
-            "配置 XML/JSON 架构映射与 DTD 资源。",
-            &["schemas", "dtd", "架构", "XML", "JSON"],
-            None,
-            Some("group.language"),
-        );
-        external = external.as_group();
-        contribute_project_configurable(host, external);
-        for (id, title, desc, kw) in [
-            (
-                "language.default-xml-schemas",
-                "默认 XML 架构",
-                "配置默认 XML 架构映射。",
-                &["xml", "schema", "架构"][..],
-            ),
-            (
-                "language.xml.catalog",
-                "XML 目录",
-                "配置 XML 目录与 DTD 解析。",
-                &["xml", "catalog", "XML 目录"][..],
-            ),
-            (
-                "language.json-schema",
-                "JSON 架构映射",
-                "配置 JSON 架构映射规则。",
-                &["json", "schema", "映射"][..],
-            ),
-            (
-                "language.json-schema.remote",
-                "远程 JSON 架构",
-                "配置远程 JSON 架构目录。",
-                &["json", "schema", "远程"][..],
-            ),
-        ] {
-            contribute_project_configurable(
-                host,
-                project_page(
-                    id,
-                    title,
-                    desc,
-                    kw,
-                    Some("language.external-resources"),
-                    None,
-                ),
-            );
-        }
+        // 语言/架构（Schemas and DTDs 已恢复为生产页，不再由夹具贡献）
         contribute_application_configurable(
             host,
             app_page(

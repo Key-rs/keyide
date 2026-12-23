@@ -29,7 +29,11 @@ mod generic;
 mod http_proxy_page;
 mod keymap;
 pub mod keymap_data;
+mod language_default_xml_schemas_page;
+mod language_json_schema_page;
+mod language_json_schema_remote_page;
 mod language_region_page;
+mod language_xml_catalog_page;
 mod live_templates_page;
 mod menus_toolbars;
 mod notifications_page;
@@ -287,9 +291,29 @@ impl SettingsPagesHost {
             settings: settings.clone(),
             view: init.view.clone(),
         };
-        let mut modules: Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>> = vec![Box::new(
-            reader_mode_page::init_page(window, cx, page_init.clone()),
-        )];
+        let mut modules: Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>> = vec![
+            Box::new(reader_mode_page::init_page(window, cx, page_init.clone())),
+            Box::new(language_default_xml_schemas_page::init_page(
+                window,
+                cx,
+                page_init.clone(),
+            )),
+            Box::new(language_xml_catalog_page::init_page(
+                window,
+                cx,
+                page_init.clone(),
+            )),
+            Box::new(language_json_schema_remote_page::init_page(
+                window,
+                cx,
+                page_init.clone(),
+            )),
+            Box::new(language_json_schema_page::init_page(
+                window,
+                cx,
+                page_init.clone(),
+            )),
+        ];
         modules.extend(core_modules::core_pages());
         Self {
             application: init.application.clone(),

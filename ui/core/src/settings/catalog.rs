@@ -479,11 +479,6 @@ mod tests {
             "group.editor.proofread",
             "editor.spelling",
             "editor.grazi",
-            "language.external-resources",
-            "language.default-xml-schemas",
-            "language.xml.catalog",
-            "language.json-schema",
-            "language.json-schema.remote",
             "language.mermaid",
             "ai.mcp-server",
             "ai.mcp-server.tools",
@@ -533,6 +528,11 @@ mod tests {
             "language.template-data-languages",
             "backup-sync",
             "advanced-settings",
+            "language.external-resources",
+            "language.default-xml-schemas",
+            "language.json-schema",
+            "language.json-schema.remote",
+            "language.xml.catalog",
         ] {
             assert!(unique.contains(required), "缺少核心页面: {required}");
         }

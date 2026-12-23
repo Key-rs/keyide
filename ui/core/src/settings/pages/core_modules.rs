@@ -794,10 +794,17 @@ mod tests {
                 continue;
             };
             if factory == crate::settings::builtin::GENERIC_PAGE_FACTORY_KEY
-                || factory == "editor.reader-mode"
+                || matches!(
+                    factory,
+                    "editor.reader-mode"
+                        | "language.default-xml-schemas"
+                        | "language.xml.catalog"
+                        | "language.json-schema.remote"
+                        | "language.json-schema"
+                )
             {
-                // generic.page 由共享叶页渲染器处理；reader-mode 在 SettingsPagesHost::new
-                // 直接以有状态 FormPageModule 创建（见 reader_mode_page::init_page）。
+                // generic.page 由共享叶页渲染器处理；reader-mode 与恢复的 bundled-plugin 页
+                // 在 SettingsPagesHost::new 直接以自持状态模块创建。
                 continue;
             }
             assert!(

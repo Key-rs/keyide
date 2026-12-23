@@ -19,6 +19,10 @@ const fn ide(module: &'static str) -> BuiltinOwner {
     BuiltinOwner::Ide(module)
 }
 
+const fn plugin(plugin_id: &'static str) -> BuiltinOwner {
+    BuiltinOwner::Plugin(plugin_id)
+}
+
 const SLOT_EDITOR_OPTIONS: &str = "platform.editorOptionsProvider";
 const SLOT_COMPLETION: &str = "editorCompletionConfigurable";
 const SLOT_SMART_KEYS: &str = "editorSmartKeysConfigurable";
@@ -1061,6 +1065,100 @@ BuiltinPageDescriptor::generic(
     )
     .non_default_project()
     .under_group("group.language")
+,
+// ------------------------------------------------- Schemas and DTDs (bundled xml/json)
+    BuiltinPageDescriptor::group_page(
+        "language.external-resources",
+        "架构和 DTD",
+        "配置外部资源、XML/JSON 架构映射与 XML 目录。",
+        &[
+            "schemas", "dtd", "架构", "DTD", "XML", "JSON", "架构映射", "catalog",
+        ],
+        PROJ,
+        plugin("xml"),
+    )
+    .source(
+        "preferences.externalResources",
+        "xml.external.resource.display.name",
+        "messages.XmlBundle",
+    )
+    .under_group("group.language")
+,
+BuiltinPageDescriptor::factory(
+        "language.default-xml-schemas",
+        "默认 XML 架构",
+        "配置默认 HTML 文档类型与 XML Schema 版本。",
+        &[
+            "xml", "schema", "html", "doctype", "默认 XML 架构", "架构", "dtd", "文档类型",
+        ],
+        PROJ,
+        plugin("xml"),
+        "language.default-xml-schemas",
+    )
+    .source(
+        "xml.defaultSchemas",
+        "configurable.DefaultSchemasConfigurable.display.name",
+        "messages.XmlBundle",
+    )
+    .parent("language.external-resources")
+    .weight(4)
+,
+BuiltinPageDescriptor::factory(
+        "language.json-schema",
+        "JSON 架构映射",
+        "配置 JSON 架构文件与文件映射。",
+        &[
+            "json", "schema", "JSON 架构映射", "架构", "映射", "json schema",
+        ],
+        PROJ,
+        plugin("json"),
+        "language.json-schema",
+    )
+    .source(
+        "settings.json.schema",
+        "configurable.JsonSchemaMappingsConfigurable.display.name",
+        "messages.JsonBundle",
+    )
+    .non_default_project()
+    .parent("language.external-resources")
+    .weight(3)
+,
+BuiltinPageDescriptor::factory(
+        "language.json-schema.remote",
+        "远程 JSON 架构",
+        "配置从远程源下载与自动应用 JSON 架构。",
+        &[
+            "json", "schema", "remote", "远程 JSON 架构", "远程", "架构", "schemastore",
+        ],
+        PROJ,
+        plugin("json"),
+        "language.json-schema.remote",
+    )
+    .source(
+        "settings.json.schema.catalog",
+        "configurable.JsonSchemaCatalogConfigurable.display.name",
+        "messages.JsonBundle",
+    )
+    .non_default_project()
+    .parent("language.external-resources")
+    .weight(2)
+,
+BuiltinPageDescriptor::factory(
+        "language.xml.catalog",
+        "XML 目录",
+        "指定 XML Catalog 属性文件路径。",
+        &["xml", "catalog", "XML 目录", "目录", "dtd"],
+        PROJ,
+        plugin("xml"),
+        "language.xml.catalog",
+    )
+    .source(
+        "xml.catalog",
+        "configurable.XMLCatalogConfigurable.display.name",
+        "messages.XmlBundle",
+    )
+    .parent("language.external-resources")
+    .weight(1)
 ,
 // ----------------------------------------------------------------- tools group
     BuiltinPageDescriptor::factory(
