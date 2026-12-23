@@ -562,13 +562,14 @@ BuiltinPageDescriptor::group_page(
     .dynamic()
     .children_ep(SLOT_COMPLETION)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.code.completion.popup",
         "弹出窗口",
         "配置代码补全弹出窗口的显示与排序。",
-        &["popup", "弹出窗口", "代码补全"],
+        &["popup", "弹出窗口", "代码补全", "排序", "文档弹窗", "形参信息"],
         APP,
         ide("platform.lang.impl"),
+        "editor.code.completion.popup",
     )
     .source(
         "editor.preferences.completion.popup",
@@ -577,6 +578,7 @@ BuiltinPageDescriptor::generic(
     )
     .parent("editor.code.completion")
     .slot(SLOT_COMPLETION)
+    .weight(1)
 ,
 BuiltinPageDescriptor::factory(
         "editor.code.completion.inline",

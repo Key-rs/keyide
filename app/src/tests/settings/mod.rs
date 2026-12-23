@@ -119,6 +119,9 @@ mod set6_tests;
 mod notifications_tests;
 
 #[cfg(test)]
+mod editor_completion_popup_tests;
+
+#[cfg(test)]
 mod data_editors_tests;
 
 #[cfg(test)]

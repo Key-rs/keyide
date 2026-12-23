@@ -424,8 +424,8 @@ mod tests {
         assert_eq!(
             completion_ids,
             vec![
-                "editor.code.completion.inline",
-                "editor.code.completion.popup"
+                "editor.code.completion.popup",
+                "editor.code.completion.inline"
             ]
         );
         assert!(
@@ -696,8 +696,8 @@ mod tests {
         assert_eq!(
             child_ids("editor.code.completion"),
             vec![
-                "editor.code.completion.inline",
                 "editor.code.completion.popup",
+                "editor.code.completion.inline",
             ]
         );
         assert!(child_ids("editor.font").is_empty());
@@ -718,11 +718,13 @@ mod tests {
                 .as_deref(),
             Some("platform.editorOptionsProvider")
         );
+        let popup = snapshot.find("editor.code.completion.popup").unwrap();
         assert_eq!(
-            snapshot
-                .find("editor.code.completion.popup")
-                .unwrap()
-                .placement,
+            popup.factory_key.as_deref(),
+            Some("editor.code.completion.popup")
+        );
+        assert_eq!(
+            popup.placement,
             SettingsPlacement::Slot {
                 parent_id: "editor.code.completion".to_string(),
                 slot: "editorCompletionConfigurable".to_string(),

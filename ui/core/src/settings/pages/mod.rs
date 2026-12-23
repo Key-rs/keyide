@@ -15,6 +15,7 @@ mod completion_inline_page;
 mod console_font_page;
 mod data_editors_page;
 mod date_format_page;
+mod editor_completion_popup_page;
 mod editor_console_page;
 mod editor_folding_page;
 mod editor_grazi_page;
@@ -220,6 +221,9 @@ impl SettingsPagesHost {
             Box::new(live_templates_page::init_page(window, cx, &page_init)),
             Box::new(console_font_page::init_page(window, cx, &page_init)),
             Box::new(keymap::init_page(window, cx, &page_init)),
+            Box::new(editor_completion_popup_page::init_page(
+                window, cx, &page_init,
+            )),
             Box::new(completion_inline_page::CompletionInlinePageModule),
             Box::new(actions_on_save_page::init_page(window, cx, &page_init)),
             Box::new(external_tools_page::init_page(window, cx, &page_init)),

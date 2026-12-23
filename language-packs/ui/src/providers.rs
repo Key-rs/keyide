@@ -414,8 +414,17 @@ impl CompletionProvider for LspCompletionProvider {
         };
         let future = self.service.completion(&self.path, position, context);
         let service = self.service.clone();
+        let alphabetical =
+            keyide_ui::api::host::current_application(cx).is_some_and(|application| {
+                keyide_ui::api::settings::schema::completion_popup_alphabetical(
+                    application.settings_service(),
+                )
+            });
         cx.foreground_executor().spawn(async move {
-            let items = future.await.map_err(|err| anyhow!("{err}"))?;
+            let mut items = future.await.map_err(|err| anyhow!("{err}"))?;
+            if alphabetical {
+                items.sort_by_cached_key(|item| item.label.to_lowercase());
+            }
             let items = resolve_completion_items(&service, items).await;
             Ok(lsp::CompletionResponse::Array(
                 items.into_iter().map(completion_item).collect(),
@@ -423,11 +432,16 @@ impl CompletionProvider for LspCompletionProvider {
         })
     }
 
-    fn is_completion_trigger(&self, _offset: usize, new_text: &str, _cx: &mut App) -> bool {
+    fn is_completion_trigger(&self, _offset: usize, new_text: &str, cx: &mut App) -> bool {
         new_text
             .chars()
             .last()
             .is_some_and(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '.' | ':' | '!'))
+            && keyide_ui::api::host::current_application(cx).is_none_or(|application| {
+                keyide_ui::api::settings::schema::completion_popup_on_typing(
+                    application.settings_service(),
+                )
+            })
     }
 }
 
@@ -941,8 +955,8 @@ mod tests {
             path: PathBuf::from("D:/demo/main.rs"),
         };
         let window: AnyWindowHandle = cx.open_window(size(px(400.), px(300.)), |_, _| Host).into();
-        let task = cx
-            .update_window(window, |_, window, cx| {
+        let request = |cx: &mut gpui_kit::TestAppContext| {
+            cx.update_window(window, |_, window, cx| {
                 provider.completions(
                     &Rope::from("fo"),
                     2,
@@ -954,7 +968,10 @@ mod tests {
                     cx,
                 )
             })
-            .expect("窗口更新");
+            .expect("窗口更新")
+        };
+        assert!(cx.update(|cx| provider.is_completion_trigger(0, "f", cx)));
+        let task = request(cx);
         let response = cx
             .foreground_executor()
             .block_test(task)
@@ -978,6 +995,41 @@ mod tests {
         );
         assert!(items[2].documentation.is_none());
         assert_eq!(calls.lock().unwrap().as_slice(), ["foo"]);
+
+        let config = std::env::temp_dir().join(format!(
+            "keyide-lsp-completion-prefs-{}",
+            std::process::id()
+        ));
+        let application = keyide_platform::Application::new(&config);
+        keyide_ui::api::settings::schema::register_schema(&application).unwrap();
+        for (key, value) in [
+            ("show_suggestions_as_you_type", false),
+            ("sort_suggestions_alphabetically", true),
+        ] {
+            application
+                .settings_service()
+                .set_raw(
+                    &format!("idea.settings.editor.code.completion.popup.{key}"),
+                    keyide_platform::settings::SettingScope::Application,
+                    keyide_platform::serde_json::Value::Bool(value),
+                )
+                .unwrap();
+        }
+        cx.update(|cx| keyide_ui::api::host::install_application(cx, application));
+        assert!(!cx.update(|cx| provider.is_completion_trigger(0, "f", cx)));
+        let task = request(cx);
+        let response = cx.foreground_executor().block_test(task).unwrap();
+        let lsp::CompletionResponse::Array(items) = response else {
+            panic!("关闭自动弹出不应禁用显式补全");
+        };
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.label.as_str())
+                .collect::<Vec<_>>(),
+            ["bar", "baz", "foo"]
+        );
+        std::fs::remove_dir_all(config).ok();
     }
 
     #[test]

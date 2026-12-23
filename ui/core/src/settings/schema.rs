@@ -60,6 +60,38 @@ pub(crate) const ADVANCED_TOOL_WINDOW_DRAG_KEY: &str =
     "advanced-settings.ide.tool.window.header.dnd";
 pub(crate) const DEFAULT_RECENT_FILES_LIMIT: i32 = 50;
 pub(crate) const DEFAULT_TOOL_WINDOW_HEADER_DRAG: bool = true;
+const COMPLETION_AUTO_KEY: &str = keyide_platform::product_settings_key_prefix!(
+    "editor.code.completion.popup.show_suggestions_as_you_type"
+);
+const COMPLETION_SORT_KEY: &str = keyide_platform::product_settings_key_prefix!(
+    "editor.code.completion.popup.sort_suggestions_alphabetically"
+);
+pub(crate) const COMPLETION_AUTO_DEFAULT: bool = true;
+pub(crate) const COMPLETION_SORT_DEFAULT: bool = false;
+
+fn completion_flag(
+    settings: &keyide_platform::settings::SettingsService,
+    key: &str,
+    default: bool,
+) -> bool {
+    settings
+        .get_raw(key)
+        .ok()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(default)
+}
+
+/// Whether typed characters may open code completion automatically.
+pub fn completion_popup_on_typing(settings: &keyide_platform::settings::SettingsService) -> bool {
+    completion_flag(settings, COMPLETION_AUTO_KEY, COMPLETION_AUTO_DEFAULT)
+}
+
+/// Whether the editor should prefer label order over language server result order.
+pub fn completion_popup_alphabetical(
+    settings: &keyide_platform::settings::SettingsService,
+) -> bool {
+    completion_flag(settings, COMPLETION_SORT_KEY, COMPLETION_SORT_DEFAULT)
+}
 
 pub(crate) fn recent_files_limit_key() -> SettingKey<i32> {
     SettingKey::new(
@@ -447,6 +479,19 @@ pub fn register_schema(application: &Application) -> Result<(), SettingsError> {
     }
     if !service.is_registered(ADVANCED_TOOL_WINDOW_DRAG_KEY) {
         service.register(&tool_window_header_drag_key())?;
+    }
+    for (key, default) in [
+        (COMPLETION_AUTO_KEY, COMPLETION_AUTO_DEFAULT),
+        (COMPLETION_SORT_KEY, COMPLETION_SORT_DEFAULT),
+    ] {
+        if !service.is_registered(key) {
+            service.register(&SettingKey::new(
+                key,
+                SETTINGS_OWNER,
+                SettingScope::Application,
+                default,
+            ))?;
+        }
     }
     Ok(())
 }

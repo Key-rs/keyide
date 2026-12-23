@@ -60,6 +60,10 @@ pub(crate) fn chinese_community_keys() -> Vec<keyide_platform::i18n::MessageBund
         "messages.IdeBundle",
         [
             (
+                "ui.customization.select.auto.popup.by.chars.text".into(),
+                "按空格、点号等上下文相关键可插入所选建议".into(),
+            ),
+            (
                 "plugin.manager.search.all.plugins".into(),
                 "搜索所有插件".into(),
             ),
@@ -144,6 +148,53 @@ pub(crate) fn chinese_community_keys() -> Vec<keyide_platform::i18n::MessageBund
         "zh-CN",
         "messages.ApplicationBundle",
         [
+            ("title.code.completion.popup".into(), "弹出窗口".into()),
+            (
+                "completion.description".into(),
+                "键入时在弹窗中显示代码静态分析提供的建议".into(),
+            ),
+            ("completion.option.match.case".into(), "区分大小写:".into()),
+            (
+                "completion.option.first.letter.only".into(),
+                "仅首字母".into(),
+            ),
+            ("completion.option.all.letters".into(), "所有字母".into()),
+            (
+                "label.autocomplete.when.only.one.choice".into(),
+                "仅有一个候选项时自动插入:".into(),
+            ),
+            ("checkbox.autocomplete.basic".into(), "基本补全".into()),
+            (
+                "checkbox.autocomplete.smart.type".into(),
+                "类型匹配补全".into(),
+            ),
+            (
+                "completion.option.sort.suggestions.alphabetically".into(),
+                "按字母顺序排列建议".into(),
+            ),
+            ("editbox.auto.complete".into(), "键入时显示建议".into()),
+            (
+                "editbox.autopopup.javadoc.in".into(),
+                "延迟显示文档弹窗:".into(),
+            ),
+            ("editbox.ms".into(), "毫秒".into()),
+            (
+                "completion.option.insert.parentheses".into(),
+                "在适用时自动插入括号".into(),
+            ),
+            ("title.parameter.info".into(), "形参信息".into()),
+            (
+                "editbox.complete.with.parameters".into(),
+                "补全时显示参数名称提示".into(),
+            ),
+            (
+                "editbox.autopopup.in".into(),
+                "延迟显示形参信息弹窗:".into(),
+            ),
+            (
+                "checkbox.show.full.signatures".into(),
+                "显示完整的方法签名".into(),
+            ),
             ("search.advanced.settings".into(), "搜索高级设置".into()),
             (
                 "search.advanced.settings.nothing.found".into(),
@@ -174,6 +225,10 @@ pub(crate) fn chinese_community_keys() -> Vec<keyide_platform::i18n::MessageBund
         "messages.UIBundle",
         [
             ("please.enter.a.number".into(), "请输入数字".into()),
+            (
+                "please.enter.a.number.from.0.to.1".into(),
+                "请输入 {0} 到 {1} 的数字".into(),
+            ),
             (
                 "color.blindness.checkbox.text".into(),
                 "针对红-绿色觉缺陷调整颜色".into(),

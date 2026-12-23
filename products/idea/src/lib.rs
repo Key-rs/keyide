@@ -226,6 +226,13 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
         pair("keyide.plugins.filter.all", "全部"),
         pair("keyide.plugins.filter.enabled", "已启用"),
         pair("keyide.plugins.filter.disabled", "已禁用"),
+        pair("settings.completion_popup.command_title", "命令补全"),
+        pair("settings.completion_popup.command_enabled", "启用命令补全"),
+        pair("settings.completion_popup.command_group", "在单独的组中显示命令补全"),
+        pair("settings.completion_popup.command_read_only", "在只读文件中启用命令补全"),
+        pair("settings.completion_popup.command_help", "在支持的场景中，可从补全弹窗执行操作。"),
+        pair("settings.completion_popup.html_auto", "在 HTML 文本中键入时弹出标签名建议"),
+        pair("settings.completion_popup.excluded_classes", "配置不参与补全的类"),
         pair("keyide.plugins.bundled", "内置"),
         pair("keyide.plugins.runtime", "运行时"),
         pair("keyide.plugins.no_match", "未找到匹配的插件"),
@@ -355,6 +362,13 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
         pair("keyide.plugins.bundled", "Bundled"),
         pair("keyide.plugins.runtime", "Runtime"),
         pair("keyide.plugins.no_match", "No matching plugins"),
+        pair("settings.completion_popup.command_title", "Command Completion"),
+        pair("settings.completion_popup.command_enabled", "Enable command completion"),
+        pair("settings.completion_popup.command_group", "Show command completion as a separate group"),
+        pair("settings.completion_popup.command_read_only", "Enable command completion for read-only files"),
+        pair("settings.completion_popup.command_help", "Command completion lets you run actions from the completion popup in supported contexts."),
+        pair("settings.completion_popup.html_auto", "Show tag name suggestions while typing in HTML text"),
+        pair("settings.completion_popup.excluded_classes", "Configure classes excluded from completion"),
     ]);
     vec![zh, en]
 }
