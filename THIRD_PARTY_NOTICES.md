@@ -447,3 +447,19 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   `GithubSettingsConfigurable`、`GitLabSettingsConfigurable` 页面行为及本机 IDEA 2026.3 实测参考帧；
   中文标签为对应英文文案的中文界面表述；表格/工具栏/复选/输入控件为独立绘制的 gpui-kit 组合，
   未复制 JVM 图标资产。
+
+## IDEA-compatible English message resources (2026-12-23)
+
+- `products/idea/resources/i18n/idea/` contains English `.properties` message bundles copied from
+  the `Key-rs/programs` workspace's read-only `_ref/intellij-community` checkout at revision
+  `7f5226889`. Sources: platform `IdeBundle`, `UIBundle`, `ApplicationBundle`,
+  `PlatformEditorBundle`, `DiffBundle`, `XDebuggerBundle`, and `VcsBundle`. The Community source
+  files are Apache-2.0; preserve their `bundle:key` identity and this attribution when adapting
+  translations. The properties loader handles Java escapes and continuation lines.
+- The separate local `localization-zh` plugin is JetBrains-vendored and exposes no standalone
+  license or redistribution grant in the inspected jar. No file from that plugin is copied into
+  this project. Chinese strings in qualified Community keys are keyide-authored translations;
+  English values come from the Apache-2.0 Community source bundles.
+- Locale compatibility uses the IntelliJ `LocalizationStateService` component and
+  `selectedLocale` option in `options/ide.general.xml`, but the file is written only under keyide's
+  own config directory. The user's IDEA configuration directory is not read or modified.

@@ -1117,3 +1117,66 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 实时对比（内容区裁剪 596×540，`diff_gt24` / mean_abs）：YAML **0.80% / 3.97**；JSON **6.40% / 6.59**；Markdown **8.23% / 8.05**；HTML/CSS **5.37% / 5.16**。残差主要中英文长文案字宽（JSON/Markdown 文案长）与实时搜索高亮/主题底色；证物 `.scratch/ui-parity-rework/settings/editor.code.smart-keys.*/{after,compare,diff}.json`。
 - 测试：`app/src/tests/settings/smart_keys_pages_tests.rs` 2 条（YAML/JSON 默认/勾选/Apply/持久化/discard；Markdown 复选/下拉/单选/Apply 持久化；HTML/CSS 分组/勾选/Apply）；全量门禁 **1289 passed / 5 ignored / 0 failed**（根 477 = 475+2；`keyide-ui` 237 不变）。
 - 代码提交：`fe56aa8 feat(settings): 恢复并实现 Smart Keys 四个语言子页`；备份标签 `backup/pre-set8b-b3-2026-12-23`（7f56dd6）、`backup/set8b-b3-complete-2026-12-23`。
+
+## 63. SET-8C C0：可访问性状态模块试跑（2026-12-23）
+
+- `accessibility` 自持草稿、下拉框状态、Apply 与 Discard；旧 `CorePage` 条目和宿主字段移除，设置键沿用原名、默认值与 Application 作用域。生产修改净减 124 行。原测量见 §15。
+- 实时窗口对照：IDEA Community OSS 的 Accessibility（886×693，英文）与 WSLg 的 keyide 可访问性（884×692，中文）。首屏三组控件、缩放、屏幕阅读器默认联动和声音子项可见；点选 125% 后 Apply 亮起，取消临时会话未保存。窗口边距、字体和文案不同，本轮未报告逐像素差异率。
+- WSL 定向测试 2/2，覆盖控件、默认值、联动、持久化、Discard、重开及原有几何断言；首次测试构建 1 分 42 秒，运行 1.27 秒。Linux 门禁额外发现并调整路径夹具的主机分隔符/绝对路径，以及进程回收测试中阻塞 GPUI 测试调度器的问题；不修改生产路径与进程行为。
+- WSL 全量门禁 fmt / Clippy（`-D warnings`）/ check / test 全绿，**1285 passed / 5 ignored / 0 failed**（组合根 475，`keyide-ui` 237，`keyide-platform` 370，`keyide-base` 43；既有 Windows 基线为 1287）。复用 ext4 `target`，测试构建 `CARGO_PROFILE_TEST_DEBUG=0`、Cargo 编译 `-j 2`、测试 `--test-threads=4`；最终增量测试构建 10.23 秒，组合根执行 38.08 秒。
+
+## 64. SET-8C C1：外观与系统设置状态迁移
+
+- 12 页的草稿、输入订阅、渲染和校验由各页持有，不再挂在 `SettingsPagesHost`。主题、通知、HTTP 代理凭据及语言更新继续在各页 `after_apply` 内执行。新增事务失败定位到「更新」页且保留草稿的回归测试。
+- Windows `keyide` 原生实拍 12 页，使用临时工程和隔离配置；未修改 IDEA 参考配置。参考为 `.scratch/idea-ref/settings/` 的 IDEA Community OSS 存档实拍（884×692），本次 keyide 实拍为 879×693。对同一内容裁剪区 `[256,866) × [76,632)` 测量，任一 RGB 通道绝对差 > 8 即计入。数值包含字体、文案及内容差异，不是纯几何偏移，也不表示已经逐像素一致。首屏截图、拼图和明细在 `.scratch/set8c-c1-ery3HL/`。
+
+| 页面 | 差异像素 | 占比 |
+|---|---:|---:|
+| `look-feel` | 33,626 | 9.91% |
+| `menus-toolbars` | 29,639 | 8.74% |
+| `file-colors` | 14,903 | 4.39% |
+| `scopes` | 5,144 | 1.52% |
+| `notifications` | 19,119 | 5.64% |
+| `system-settings.updates` | 25,680 | 7.57% |
+| `system-settings.privacy` | 51,717 | 15.25% |
+| `system-settings.date-format` | 8,909 | 2.63% |
+| `system-settings.certificates` | 5,119 | 1.51% |
+| `system-settings.http-proxy` | 17,916 | 5.28% |
+| `system-settings.passwords` | 10,483 | 3.09% |
+| `system-settings.language-region` | 10,231 | 3.02% |
+
+- 真实窗口验证在外观页选择 Islands Light 并点击 Apply，设置窗口切为亮色且显示「设置已应用」（`look-feel-light-applied.png`）。
+- 定向格式检查、`cargo check -p keyide -p keyide-ui --all-targets -j 2`、原生 `cargo build -p keyide --bin keyide -j 2` 通过；`cargo test -p keyide -p keyide-ui -j 2 -- settings:: --test-threads=4` **197 passed / 0 failed**（组合根 151，UI 46）。
+- 未收口：`cargo fmt --all -- --check` 在既有 C0 / i18n 改动处失败；定向 `clippy -D warnings` 在既有 `ui/core/src/design/appearance.rs` 的 `question_mark` 诊断处失败。C1 与尚未提交的 C0 在注册表、宿主和可访问性页接口处有依赖，未将既有改动并入 C1 提交。
+
+## 65. SET-8C C2/C3：其余 18 个核心页状态迁移
+
+- 18 页各自持有输入订阅、草稿、校验和 Apply/Discard；C0/C1 一并计入，共 31 页。删除 `core_modules.rs`（818 行）和宿主逐页草稿。对比施工前备份标签，C2/C3 的 18 个页面文件、宿主、旧适配器及共享 `OwnedPage` 合计 **31,053 → 30,401 行（−652）**，不含测试、目录、通用窗口壳和运行时消费者。各页共用 `OwnedPage` 生命周期与宿主设置事务；控制台字体和键位的副作用留在各自模块。
+- 插件页：真实本地目录分「已安装」「内置」，名称/ID/运行时说明搜索，按启用状态筛选，列表与详情独立滚动。启用/禁用先修改草稿，再由 Apply 持久化和驱动运行时宿主；停止和重试仍是即时操作。内置插件的状态在后续装载时生效。
+- 高级设置：IDEA 来源的「最近文件的最大数量」（默认 50，可设 0）与「允许通过拖动标题移动工具窗口」（默认开启）分别由编辑器会话和工具窗口拖动入口读取。页内搜索、仅已修改、恢复默认与整数校验均连接真实草稿；旧运维卡片移出设置树，保留凭据、遥测、更新、崩溃和远程服务测试。
+- Windows 的 18 页实拍来自隔离临时工程和配置（879×693），参考为本机 IDEA Community OSS 存档截图（884×692），未修改 IDEA 配置。沿用 §64：裁剪 `[256,866) × [76,632)`，任一 RGB 通道绝对差 > 8 即计入。实拍、并排拼图 `comparison-contact.png` 和 `comparison.json` 位于 `.scratch/set8c-c23-ENL1Xl/`。插件页使用最终重建后实拍；以 `probe-plugins.png`、`idea-settings-advanced.png`、`idea-settings-keymap.png` 分别作为插件、高级设置和键位参考。
+
+| 页面 | 差异像素 | 占比 |
+|---|---:|---:|
+| `editor.general.breadcrumbs` | 6,550 | 1.93% |
+| `editor.general.console` | 24,277 | 7.16% |
+| `editor.general.sticky-lines` | 7,600 | 2.24% |
+| `editor.code.folding` | 17,615 | 5.19% |
+| `editor.general.import` | 25,911 | 7.64% |
+| `editor.live-templates` | 6,860 | 2.02% |
+| `editor.console-font` | 43,833 | 12.92% |
+| `tools.actions-on-save` | 23,023 | 6.79% |
+| `tools.external-tools` | 4,873 | 1.44% |
+| `plugins` | 39,075 | 11.52% |
+| `advanced-settings` | 30,078 | 8.87% |
+| `keymap` | 35,084 | 10.34% |
+| `data-editors` | 31,379 | 9.25% |
+| `quick-lists` | 10,805 | 3.19% |
+| `required-plugins` | 7,990 | 2.36% |
+| `trusted-locations` | 6,247 | 1.84% |
+| `path-variables` | 6,586 | 1.94% |
+| `presentation-assistant` | 11,915 | 3.51% |
+
+- Windows 实拍验证：插件点禁用后 Apply 亮起，Apply 后显示「设置已应用」、筛选「已禁用」只剩该插件；高级设置关闭拖动并 Apply 显示「设置已应用」。定向回归：组合根/UI 的 `settings::` **197 通过**（152 + 45）；组合根 `p2_` **18 通过**（含运行时插件 Apply 才停启、禁用重开、非法整数不落盘、真实文件历史上限 2 和 0）；`project_session_restores` **1 通过**，`dock::` **68 通过**。定向 `cargo check` 和 Windows 可执行文件构建通过；定向 Clippy 仅豁免既有 `question_mark` 后通过。
+- 残差：截图含语言、字体、配置与插件目录差异，不代表几何零偏移。插件页不模拟 Marketplace、建议列表、评论或未提供的插件元数据；详情以 KeyIDE 的真实状态/诊断为准，与 IDEA 的详情标签仍不同。高级设置目前只有上述两个运行时消费者，没有 IDEA 全量选项、插件选项扩展点或与设置树搜索联动；不把未接入的选项画成控件。
+- 全仓门禁：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo test --workspace -j 2 -- --test-threads=4` 均通过；**1295 passed / 5 ignored / 0 failed**。`keyide-ui` 236 项（退役 1 条绑定旧 `CorePage` 注册表及固定数量的测试），组合根 479 项。产品资源测试通过 `I18nService` 验证原始 bundle/key 在英文界面正确解析。代码 `ef606c9479`；施工前备份 `backup/set8c-remainder-before-2026-12-23`；完成备份 `backup/set8c-complete-2026-12-23`。
