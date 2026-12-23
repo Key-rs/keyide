@@ -3,11 +3,11 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点（2026-12-23 设置目录核验完成并重写计划，分支 `refactor/settings-redesign`，最后代码提交 `283200d`，父文档提交 `9941240`，备份标签 `backup/pre-plan-rewrite-2026-12-23`）**：
+**当前检查点（2026-12-23 SET-8B B1 完成：Schemas and DTDs 四页 + 分组恢复，分支 `refactor/settings-redesign`，代码提交 `9a4b60b`，备份标签 `backup/pre-set8b-b1-2026-12-23` / `backup/set8b-b1-complete-2026-12-23`）**：
 
-- 全量门禁基线：**1276 passed / 5 ignored / 0 failed**。
-- 本机 IDEA Community OSS（IC-271.SNAPSHOT）逐项核验结论见 §1.2：**57 个待迁移页全部在 IDEA Community；13 个此前误标非目标删除的 bundled-plugin 页面 + 2 个纯分组也全部在 IDEA Community，必须恢复；7 个 keyide 自造页不存在于 IDEA Community，保持删除。**
-- 下一步：执行 **SET-8A**（固化口径/补齐 6 页缺失规格/守卫）后进入 **SET-8B** 恢复 13 页。
+- 全量门禁基线：**1285 passed / 5 ignored / 0 failed**（根 473、`keyide-ui` 237，其余不变）。
+- 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
+- 遗留（B1 收尾，先补）：`language.json-schema` 路径自动改名联动、冲突映射告警、模式行移除按钮、schema 浏览/远程 URL 控件（运行时未接线）、JSON Schema 内容校验；随后进入 B2 Proofread（2 页 + 分组）。
 
 ---
 
@@ -234,7 +234,7 @@
 
 ## 7. 当前入口
 
-- 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写。
-- 当前切片：**SET-8A → SET-8B（恢复 13 页 + 2 分组）→ SET-8C（32 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）**。
-- 下一具体动作：完成 SET-8A 文档/守卫/6 页规格补齐后，先做 SET-8B B1（Schemas and DTDs 4 页 + 分组）作为恢复试跑批，逐页落证据、每批全量门禁、提交并更新本文件检查点。
+- 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
+- 当前切片：**SET-8B（恢复 13 页 + 2 分组，B1 完成 / 剩余 9 页 + 1 分组）→ SET-8C（32 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）**。
+- 下一具体动作：先补 B1 映射页收尾项并做真实验证；再按实时 IDEA 对比执行 B2（Proofread 2 页 + `group.editor.proofread`）→ B3 Smart Keys 4 页 → B4 Mermaid + MCP 2 页。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。
