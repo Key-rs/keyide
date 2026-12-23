@@ -18,7 +18,9 @@ mod data_editors_page;
 mod date_format_page;
 mod editor_console_page;
 mod editor_folding_page;
+mod editor_grazi_page;
 mod editor_import_page;
+mod editor_spelling_page;
 mod external_tools_page;
 pub mod factory_registry;
 mod file_colors_page;
@@ -313,6 +315,12 @@ impl SettingsPagesHost {
                 cx,
                 page_init.clone(),
             )),
+            Box::new(editor_spelling_page::init_page(
+                window,
+                cx,
+                page_init.clone(),
+            )),
+            Box::new(editor_grazi_page::init_page(window, cx, page_init.clone())),
         ];
         modules.extend(core_modules::core_pages());
         Self {

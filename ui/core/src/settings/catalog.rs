@@ -346,6 +346,7 @@ mod tests {
                 "editor.file-types",
                 "editor.inlay-hints",
                 "editor.intentions",
+                "group.editor.proofread",
                 "editor.language-injection",
                 "editor.reader-mode",
             ]
@@ -476,9 +477,6 @@ mod tests {
             "editor.code.smart-keys.json",
             "editor.code.smart-keys.markdown",
             "editor.code.smart-keys.yaml",
-            "group.editor.proofread",
-            "editor.spelling",
-            "editor.grazi",
             "language.mermaid",
             "ai.mcp-server",
             "ai.mcp-server.tools",
@@ -533,6 +531,9 @@ mod tests {
             "language.json-schema",
             "language.json-schema.remote",
             "language.xml.catalog",
+            "group.editor.proofread",
+            "editor.spelling",
+            "editor.grazi",
         ] {
             assert!(unique.contains(required), "缺少核心页面: {required}");
         }

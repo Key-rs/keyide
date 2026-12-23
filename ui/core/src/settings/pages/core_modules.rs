@@ -801,6 +801,8 @@ mod tests {
                         | "language.xml.catalog"
                         | "language.json-schema.remote"
                         | "language.json-schema"
+                        | "editor.spelling"
+                        | "editor.grazi"
                 )
             {
                 // generic.page 由共享叶页渲染器处理；reader-mode 与恢复的 bundled-plugin 页

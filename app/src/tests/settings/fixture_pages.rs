@@ -14,79 +14,6 @@ use keyide_ui::api::settings::pages::{
 /// 生产目录不再包含这些页面的规格数据。
 fn fixture_generic_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
     match page_id {
-        "editor.spelling" => Some(vec![SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                OptionSpec {
-                    key: "enabled",
-                    label: "启用拼写检查",
-                    help: "检查注释与字符串中的拼写。",
-                    kind: OptionKind::Bool { default: true },
-                },
-                OptionSpec {
-                    key: "language",
-                    label: "语言",
-                    help: "选择拼写检查词典语言。",
-                    kind: OptionKind::Choice {
-                        default: "美国英语",
-                        choices: &["美国英语", "英国英语", "简体中文"],
-                    },
-                },
-                OptionSpec {
-                    key: "dictionary",
-                    label: "自定义词典",
-                    help: "每行一个单词的词典文件。",
-                    kind: OptionKind::Path {
-                        default: "",
-                        placeholder: "例如 D:\\dict\\project.dic",
-                        required: false,
-                    },
-                },
-                OptionSpec {
-                    key: "max_file_size_kb",
-                    label: "最大文件大小（KB）",
-                    help: "超过该大小的文件跳过检查，范围 10–10240。",
-                    kind: OptionKind::Int {
-                        default: 500,
-                        min: 10,
-                        max: 10240,
-                    },
-                },
-            ],
-        }]),
-
-        "editor.grazi" => Some(vec![SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                OptionSpec {
-                    key: "enabled",
-                    label: "启用语法和风格检查",
-                    help: "检查注释与文档中的语法问题。",
-                    kind: OptionKind::Bool { default: true },
-                },
-                OptionSpec {
-                    key: "ruleset",
-                    label: "规则集",
-                    help: "选择检查严格程度。",
-                    kind: OptionKind::Choice {
-                        default: "默认",
-                        choices: &["默认", "严格", "宽松"],
-                    },
-                },
-                OptionSpec {
-                    key: "ignore_words",
-                    label: "忽略词列表",
-                    help: "以逗号分隔的单词。",
-                    kind: OptionKind::Text {
-                        default: "",
-                        placeholder: "例如 keyide, gpui",
-                        required: false,
-                    },
-                },
-            ],
-        }]),
         "language.mermaid" => Some(vec![SectionSpec {
             title: "",
             description: "",
@@ -163,9 +90,9 @@ impl Plugin for GenericPageFixturePlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
-        for id in ["editor.spelling", "editor.grazi", "language.mermaid"] {
-            register_generic_page_spec(id, move || fixture_generic_spec(id).unwrap_or_default());
-        }
+        register_generic_page_spec("language.mermaid", || {
+            fixture_generic_spec("language.mermaid").unwrap_or_default()
+        });
         // Smart Keys 子页
         for (id, title, desc, kw) in [
             (
@@ -197,39 +124,7 @@ impl Plugin for GenericPageFixturePlugin {
                 .with_slot("editorSmartKeysConfigurable");
             contribute_application_configurable(host, ep);
         }
-        // 自然语言
-        let mut proofread = app_page(
-            "group.editor.proofread",
-            "自然语言",
-            "为在 IDE 中写入的文本配置拼写和语法检查",
-            &["natural", "language", "自然语言", "拼写", "语法"],
-            Some("group.editor"),
-            None,
-        );
-        proofread = proofread.as_group();
-        contribute_application_configurable(host, proofread);
-        contribute_project_configurable(
-            host,
-            project_page(
-                "editor.spelling",
-                "拼写",
-                "配置拼写检查词典与规则。",
-                &["spelling", "拼写"],
-                Some("group.editor.proofread"),
-                None,
-            ),
-        );
-        contribute_application_configurable(
-            host,
-            app_page(
-                "editor.grazi",
-                "语法和风格",
-                "配置语法与风格检查。",
-                &["grammar", "style", "语法"],
-                Some("group.editor.proofread"),
-                None,
-            ),
-        );
+        // 自然语言（Proofread 已恢复为生产页，不再由夹具贡献）
         // 语言/架构（Schemas and DTDs 已恢复为生产页，不再由夹具贡献）
         contribute_application_configurable(
             host,

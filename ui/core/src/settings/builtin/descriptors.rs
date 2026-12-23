@@ -935,6 +935,56 @@ BuiltinPageDescriptor::generic(
     .non_default_project()
     .under_group("group.editor")
 ,
+BuiltinPageDescriptor::group_page(
+        "group.editor.proofread",
+        "自然语言",
+        "为在 IDE 中写入的文本配置拼写和语法检查。",
+        &["natural", "language", "自然语言", "拼写", "语法", "proofread"],
+        PROJ,
+        plugin("grazi"),
+    )
+    .source(
+        "proofread",
+        "configurable.group.proofread.settings.display.name",
+        "messages.OptionsBundle",
+    )
+    .under_group("group.editor")
+,
+BuiltinPageDescriptor::factory(
+        "editor.spelling",
+        "拼写",
+        "配置拼写检查的保存字典、自定义字典与接受的单词。",
+        &[
+            "spelling", "拼写", "词典", "检查", "dictionary", "hunspell", "自定义字典",
+            "接受的单词",
+        ],
+        PROJ,
+        plugin("grazi"),
+        "editor.spelling",
+    )
+    .source(
+        "reference.settings.ide.settings.spelling",
+        "spelling",
+        "messages.SpellCheckerBundle",
+    )
+    .parent("group.editor.proofread")
+,
+BuiltinPageDescriptor::factory(
+        "editor.grazi",
+        "语法和风格",
+        "配置语法和风格检查的文件类型、检查位置、规则与例外。",
+        &["grammar", "style", "语法", "风格", "grazi"],
+        APP,
+        plugin("grazi"),
+        "editor.grazi",
+    )
+    .source(
+        "reference.settingsdialog.project.grazie",
+        "grazie.settings.page.name",
+        "messages.GrazieBundle",
+    )
+    .parent("group.editor.proofread")
+,
 BuiltinPageDescriptor::factory(
         "editor.reader-mode",
         "阅读器模式",

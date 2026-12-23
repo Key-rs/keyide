@@ -182,6 +182,9 @@ mod completion_inline_tests;
 mod language_schema_pages_tests;
 
 #[cfg(test)]
+mod proofread_pages_tests;
+
+#[cfg(test)]
 mod framework_tests;
 
 #[cfg(test)]
