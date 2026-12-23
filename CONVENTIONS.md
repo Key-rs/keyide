@@ -11,8 +11,9 @@
    - **IDE 自有页（语言中立平台/产品内置页）**：全部实现并像素级对齐；
    - **插件注册页**：由 bundled plugin / 运行期 Extension Host 插件通过配置页扩展点注册，插件禁用/卸载/崩溃时撤回，页面随插件生命周期动态出现/消失；
    - **扩展子页**：通过 `parent_id`、扩展槽或复合页子页 provider 挂到已有父页/分组（System Settings 子页、Editor > General 子页、Smart Keys 语言子页、Natural Languages、Schemas and DTDs、Version Control hub 等）；
-   - **唯一目录口径（用户 2026-12-23 确认）**：IDEA Community OSS 真实注册的设置页面全部保留并实现；IDEA Community OSS 没有的 keyide 自造页面全部删除。设置树中不得再有 keyide 自造页面、幻影页面或占位页；已删除的 7 个 keyide 自造页（运行配置/调试适配器/测试命令/DAP 调试器/调试服务器/调试配置文件/语言服务器）永久禁止回升，也不得新造任何无 IDEA 来源的设置页。
+   - **唯一目录口径（用户 2026-12-23 确认）**：IDEA Community OSS 真实注册的设置页面全部保留并实现（用户明确排除的 IDEA 自带同步功能除外）；IDEA Community OSS 没有的 keyide 自造页面全部删除。设置树中不得再有 keyide 自造页面、幻影页面或占位页；已删除的 7 个 keyide 自造页（运行配置/调试适配器/测试命令/DAP 调试器/调试服务器/调试配置文件/语言服务器）永久禁止回升，也不得新造任何无 IDEA 来源的设置页。
 5. **非目标 / 不做**：
+   - **Backup and Sync（`backup-sync`）永久不做**：用户 2026-12-23 明确为 IDEA 自带同步功能，开源软件不做；不得恢复页面、描述符、设置入口菜单、产品菜单、i18n 或测试。
    - Java 生态页（Java/Kotlin/Groovy/Maven/Gradle/编译器/远程 Jar 仓库等 15 页）标“不做（非目标：Java 生态）”；
    - 深耦合内部机制不重写（编辑器文本内核、LSP/PSI 内部、DAP 协议栈、Diff 算法、VCS 后端、CMake/构建/索引、Extension Host 协议与语言运行时），但外层 UI 必须展示真实控件/状态/持久化，不允许占位或假按钮；
    - 不使用 Ultimate/闭源插件页面与资产。
@@ -114,7 +115,7 @@ keyide/
   - `SETTINGS_PAGE_EP`/旧 `settings_pages::Configurable` 仅作兼容投影（`plugin:` 前缀 + `plugin.schema` 工厂），新页不得再走旧 EP。
 - 描述符字段：id/标题 key/bundle/描述/keywords/help_link/scope、`groupId`/`parentId`/权重/可选 slot、`non_default_project`/动态可用性/provider、`kind`（Group/Schema/Custom factory_key）、`options`/`fields`/validate/reset、可选 `children_provider`/`lazy`；来源 owner 由注册入口/扩展 owner 决定（IDE 内置模块或插件 ID）。
 - 唯一目录入口为 `keyide_ui::api::settings::catalog::{build_snapshot,build_tree}`：内置核心描述符（`ui/core/src/settings/builtin`）+ 应用扩展点（插件/Extension Host）+ 注册的 availability provider / children provider / factory 集，统一经平台 `assemble_settings_snapshot` 装配后投影 `TreeNode`；插件禁用/非默认工程过滤、slot/父子解析、权重降序→标题→id 排序、重复/孤儿/循环/缺工厂诊断、不可变快照 + 变更通知。产品包不得再自行构建 `TreeNode` 或静态目录。
-- 设置页宿主/页面框架与公共页面实现位于 `ui/core/src/settings/pages`（`SettingsPagesHost`），模块契约 `SettingsPageModule<Host>` 与 `PageInitContext` 位于 `keyide_ui::api::settings::ui::page_module`；trait 的读/写方法携带 `host` 上下文并提供 `owns_key`/`after_apply` 钩子。当前过渡态：32 个核心页经 `core_modules.rs` 的 `CorePage` 无状态适配器注册，页面状态仍在宿主；按 `PLAN.md` SET-8C 逐批迁为自持状态模块并删除适配器/宿主页面字段。插件在 `Plugin::contribute` 注册页面工厂（`factory_registry::register_page_factory`），宿主按 factory key **首次渲染时懒实例化并缓存**，不再在设置窗启动时预构造全部插件页。`SettingsPagesHost` 不得重新堆叠逐页 `render_factory_page`/校验/Apply 大 `match`。
+- 设置页宿主/页面框架与公共页面实现位于 `ui/core/src/settings/pages`（`SettingsPagesHost`），模块契约 `SettingsPageModule<Host>` 与 `PageInitContext` 位于 `keyide_ui::api::settings::ui::page_module`；trait 的读/写方法携带 `host` 上下文并提供 `owns_key`/`after_apply` 钩子。当前过渡态：31 个核心页经 `core_modules.rs` 的 `CorePage` 无状态适配器注册，页面状态仍在宿主；按 `PLAN.md` SET-8C 逐批迁为自持状态模块并删除适配器/宿主页面字段。插件在 `Plugin::contribute` 注册页面工厂（`factory_registry::register_page_factory`），宿主按 factory key **首次渲染时懒实例化并缓存**，不再在设置窗启动时预构造全部插件页。`SettingsPagesHost` 不得重新堆叠逐页 `render_factory_page`/校验/Apply 大 `match`。
 - 通用设置页共享的宿主服务解析（`page_settings`）与页面初始化必须复用公共 helper，禁止在页面内重复复制工程/应用 SettingsService 解析链；页面生命周期样板优先下沉到公共契约。
 - `generic.page` 规格来源顺序固定为：插件注册（`register_generic_page_spec`）> 核心显式规格（`fixture_specs.rs`）> 冻结兜底名单 `FALLBACK_GENERIC_PAGES`（当前过渡态 15 个核心页）。未知页一律返回空规格，不得再即时编造通用选项；新增核心 generic 页必须写显式规格，禁止扩充兜底名单（`spec.rs` 守卫测试校验实际缺规格集合与名单完全一致）。按 `PLAN.md` SET-8D 将 25 个核心 generic 页逐页真实化后清空 `fixture_specs.rs` 与 `FALLBACK_GENERIC_PAGES`；旧生成规格选项不是事实来源，不得直接包装成完成页。
 - 已开始逐页替换兜底页：`editor.code.completion.inline` 已改为独立无状态 `SettingsPageModule`（`ui/core/src/settings/pages/completion_inline_page.rs`），只渲染信息图标/说明/插件链接并导航到 plugins 页，无设置键/脏态；文案与链接标签由产品 i18n bundle 注入。
@@ -179,7 +180,7 @@ keyide/
    - `cargo test --workspace -j 2`（全部通过；记录 passed / ignored / failed 与各 crate 计数）
    - 可见占位扫描用户可见命中=0（`tools/ui_regression.py` 等工具/口径）；
    - 设置页/UI 切片另需 IDEA 参考 + keyide 实拍 + `diff`/测量表更新。
-2. **当前基线**（2026-12-23 SET-8B B3 完成后）：**1289 passed / 5 ignored / 0 failed**（组合根 477、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 370 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 237）。除非明确删除并登记过时测试，测试数量不得低于此基线。
+2. **当前基线**（2026-12-23 移除 Backup and Sync 后）：**1287 passed / 5 ignored / 0 failed**（组合根 475、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 370 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 237）。已登记删除 Backup and Sync 的 2 条过时测试；其余除非明确删除并登记过时测试，测试数量不得低于此基线。
 3. **提交规则**：
    - 代码/测试与文档分开提交；
    - 提交信息说明切片/页面 ID、改动范围、验证结果（如 `feat(settings): ...` / `docs(plan): ...`）；
@@ -197,4 +198,4 @@ keyide/
 
 - 总计划与检查点：`PLAN.md`（唯一规划入口）。
 - 数值/像素证据附录：`docs/2026-12-21-ui-pixel-parity-measurements.md`（已完成外壳与 17 个设置页测量；设置页实现路径说明见文档顶部迁移注记）。
-- 当前入口：设置目录核验与计划重写完成（分支 `refactor/settings-redesign`，最后代码提交 `283200d`，备份标签 `backup/pre-plan-rewrite-2026-12-23`）；后续主线按 `PLAN.md` 执行 SET-8A → SET-8B（恢复 13 页 + 2 分组）→ SET-8C（32 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）。7 个 keyide 自造页永久删除。
+- 当前入口：SET-8B B1/B2/B3 完成、B4 延后、Backup and Sync 已移除（分支 `refactor/settings-redesign`，最后代码提交 `36dacc2`）；后续主线按 `PLAN.md` 执行 SET-8C（31 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）；B4（Mermaid + MCP 2 页）待用户启用相关插件后恢复。7 个 keyide 自造页永久删除。

@@ -3,12 +3,14 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点（2026-12-23 SET-8B B3 完成：Smart Keys 四个语言子页，分支 `refactor/settings-redesign`，代码提交 `fe56aa8`，备份标签 `backup/pre-set8b-b3-2026-12-23` / `backup/set8b-b3-complete-2026-12-23`）**：
+**当前检查点（2026-12-23 SET-8B B3 完成 + 移除 Backup and Sync + B4 延后，分支 `refactor/settings-redesign`，代码提交 `fe56aa8` / `36dacc2`，备份标签 `backup/set8b-b3-docs-2026-12-23` / `backup/remove-backup-sync-complete-2026-12-23`）**：
 
-- 全量门禁基线：**1289 passed / 5 ignored / 0 failed**（根 477、`keyide-ui` 237，其余不变）。
+- 全量门禁基线：**1287 passed / 5 ignored / 0 failed**（根 475、`keyide-ui` 237，其余不变；移除 Backup and Sync 页面及其 2 条过时测试、菜单入口和 i18n 后的基线）。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
 - 已完成 B2：恢复 `group.editor.proofread` + `editor.spelling` + `editor.grazi`；实时 IDEA 内容区对比 diff 3.40% / 3.88%；测试见测量表 §61。
 - 已完成 B3：恢复 `editor.code.smart-keys.{html-css,json,markdown,yaml}` 四页；实时 IDEA 对比 diff 0.80% / 6.40% / 8.23% / 5.37%；测试见测量表 §62。
+- 已移除 Backup and Sync（`backup-sync`）：用户 2026-12-23 决定开源软件不做 IDEA 自带同步功能；已删除页面实现、描述符、设置入口菜单项、产品菜单项/i18n 与对应测试，目录加入永久缺席守卫。
+- B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
 - B1 剩余登记项：`language.json-schema` 冲突映射告警、schema 浏览/远程 URL 控件（运行时未接线）、JSON Schema 内容校验（运行时未接线）；B2 剩余登记项：Grazi Rules 规则提供程序/快速修复例外/添加例外（运行时未接线）。
 
 ---
@@ -27,7 +29,7 @@
 
 ### 1.2 设置页唯一分类口径（用户 2026-12-23 确认）
 
-> **IDEA Community OSS 里真实注册的设置页面，全部保留并实现；IDEA Community OSS 没有的 keyide 自造页面，全部删除，不得回到设置树。**
+> **IDEA Community OSS 里真实注册的设置页面，全部保留并实现（用户明确排除的 IDEA 自带同步功能除外）；IDEA Community OSS 没有的 keyide 自造页面，全部删除，不得回到设置树。**
 
 执行细则：
 
@@ -36,9 +38,9 @@
 
 | 类别 | 数量 | 当前状态 | 计划处理 |
 |---|---:|---|---|
-| 核心设置页（自持状态待迁移） | 32 | 已注册 `CorePage` 适配器（状态仍在 `SettingsPagesHost`） | SET-8C 迁为自持状态模块 |
+| 核心设置页（自持状态待迁移） | 31 | 已注册 `CorePage` 适配器（状态仍在 `SettingsPagesHost`） | SET-8C 迁为自持状态模块 |
 | 通用设置页（generic.page） | 25 | 10 页显式旧规格 + 15 页冻结兜底规格 | SET-8D 逐页真实化 |
-| 此前误删的 bundled-plugin 页 + 纯分组 | 13 页 + 2 分组 | 不在生产描述符/设置树（仅测试夹具残留） | SET-8B 恢复并实现真实页 |
+| 此前误删的 bundled-plugin 页 + 纯分组 | 13 页 + 2 分组 | 已恢复 10 页 + 2 分组；Mermaid/MCP 3 页因插件被用户关闭延后 | SET-8B 完成 B1/B2/B3；B4 后补 |
 | keyide 自造页 | 7 | 已从设置树/路由删除 | 永久保持删除，SET-8A 加守卫 |
 | 已迁入插件模块/独立模块的页面 | 现有专用页 | VCS/Git/GitHub/GitLab/终端/reader-mode/inline 等 | 保持回归，不回退 |
 
@@ -47,11 +49,12 @@
    - Smart Keys 4 子页：`editor.code.smart-keys.html-css`（`editor.preferences.webOptions`/`WebSmartKeysConfigurable`）、`editor.code.smart-keys.json`（`editor.preferences.jsonOptions`/`JsonSmartKeysConfigurable`）、`editor.code.smart-keys.markdown`（`Settings.Markdown.SmartKeys`/`MarkdownSmartKeysConfigurable`）、`editor.code.smart-keys.yaml`（`editor.preferences.yamlOptions`/`YAMLSmartOptionsProvider`）。
    - Proofread 2 页：`editor.spelling`（`reference.settings.ide.settings.spelling`/`SpellCheckerConfigurable`）、`editor.grazi`（`reference.settingsdialog.project.grazie`/`GrazieConfigurable`）；恢复分组 `group.editor.proofread`（`proofread`/`ProofreadConfigurable`）。
    - Schemas and DTDs 4 页：`language.default-xml-schemas`（`xml.defaultSchemas`/`DefaultSchemasConfigurable`）、`language.xml.catalog`（`xml.catalog`/`XMLCatalogConfigurable`）、`language.json-schema`（`settings.json.schema`/`JsonSchemaMappingsConfigurable`）、`language.json-schema.remote`（`settings.json.schema.catalog`/`JsonSchemaCatalogConfigurable`）；恢复分组 `language.external-resources`（`preferences.externalResources`/`ExternalResourceConfigurable`）。
-   - `language.mermaid`（`Settings.Mermaid`/`MermaidSettingsConfigurable`）。
-   - `ai.mcp-server`（`com.intellij.mcpserver.settings`/`McpServerSettingsConfigurable`）、`ai.mcp-server.tools`（`com.intellij.mcpserver.settings.filter`/`McpToolFilterConfigurable`）。
+   - `language.mermaid`（`Settings.Mermaid`/`MermaidSettingsConfigurable`）——B4 延后（插件被用户关闭）。
+   - `ai.mcp-server`（`com.intellij.mcpserver.settings`/`McpServerSettingsConfigurable`）、`ai.mcp-server.tools`（`com.intellij.mcpserver.settings.filter`/`McpToolFilterConfigurable`）——B4 延后（插件被用户关闭）。
 
 4. **7 个永久删除的 keyide 自造页面**：`run`、`debug`、`test`、`build.debugger.dap`、`build.debugger.server`、`build.debugger.profiles`、`language.servers`。底层 run/debug/test/language 运行时能力保留，但不得再以设置页面形式出现；对应旧描述符、路由、测试与残留规格必须清干净。任何新的无 IDEA Community 来源页面同样禁止加入设置目录。
-5. **范围边界**：Java 生态（Java/Kotlin/Groovy/Maven/Gradle 等）与 Ultimate/闭源页面不纳入本轮迁移清单（沿用既有范围边界）；深耦合内部机制（编辑器文本内核、LSP/PSI、DAP、Diff 算法、VCS/构建后端、Extension Host 协议）不重写，但设置页外层必须是真实控件/状态/持久化，禁止占位或假选项。
+5. **明确不做（用户 2026-12-23 决定）**：`Backup and Sync` / `backup-sync`（IDEA 自带同步功能；开源软件不做）。已从描述符、设置页实现、设置入口菜单、产品菜单、i18n 与测试移除，并加入目录永久缺席守卫，不得恢复。
+6. **范围边界**：Java 生态（Java/Kotlin/Groovy/Maven/Gradle 等）与 Ultimate/闭源页面不纳入本轮迁移清单（沿用既有范围边界）；深耦合内部机制（编辑器文本内核、LSP/PSI、DAP、Diff 算法、VCS/构建后端、Extension Host 协议）不重写，但设置页外层必须是真实控件/状态/持久化，禁止占位或假选项。
 
 ---
 
@@ -65,7 +68,7 @@
    - 新页面开工前先审计 `form.rs`/`widgets.rs`/`raw_keys.rs`/`registry.rs` 与 `SettingsHarness` 能否承载所需控件/联动/校验/持久化/测试。
    - 缺口先补公共层并回改已有页面；页面只保留专属数据、布局/文案与真实业务回调；禁止绕过公共层重复手写状态机/handler/render 样板。
 3. **迁移即减码**：迁移 `CorePage`/generic 页时优先复用 `FormPageModule`、`raw_keys`、`widgets`、`SettingsHarness`，每个切片报告页面文件行数变化与复用证据，避免把 host 旧代码原样搬成新文件。
-4. **保持行为与基线**：已完成的 42 页 + `editor.code.completion.inline` 的 UI/像素/持久化行为不得回退；测试数量不得低于当前基线（除非明确登记过时测试删除）；每片全量门禁绿。
+4. **保持行为与基线**：已完成页面（不含已移除的 Backup and Sync）+ `editor.code.completion.inline` 的 UI/像素/持久化行为不得回退；测试数量不得低于当前基线（除非明确登记过时测试删除）；每片全量门禁绿。
 5. **备份与提交**：改动前/后各建备份标签；代码/测试与文档分开提交；提交后同步本文件检查点；不得提交 `.scratch/` 临时证据；`_ref/intellij-community` 与本机 IDEA 配置只读。
 
 ---
@@ -76,9 +79,9 @@
 
 - `SettingsPageModule<Host>` 已支持 `host` 上下文、`node` 渲染、`owns_key`、`after_apply`、`input_entities`、`debug_*` 测试观察口；插件页按 factory key 首次渲染懒实例化。
 - 以下专用页已是新框架模块或已稳定：`editor.reader-mode`（独立模块）、`editor.code.completion.inline`（无状态信息页，点击链接导航 plugins）、VCS hub + 11 个 VCS/Git/GitHub/GitLab 页面（`plugins/vcs`、`plugins/git`、`plugins/vcs-github`，`FormPageModule`）、`tools.terminal`（`GenericPageModule` 懒工厂）。
-- 其余 **32 个核心页**（SET-8C）当前经 `ui/core/src/settings/pages/core_modules.rs` 的 `CorePage` 无状态适配器注册：
+- 其余 **31 个核心页**（SET-8C）当前经 `ui/core/src/settings/pages/core_modules.rs` 的 `CorePage` 无状态适配器注册：
   - 页面实现与 draft 状态仍存放在 `SettingsPagesHost`（含大量页面字段与 `*_page`/`*_discard`/`*_updates` 方法）；
-  - 30 页已有行为/像素证据（`look-feel`、`accessibility`、`menus-toolbars`、`file-colors`、`scopes`、`system-settings.*` 7 页、`editor.general.breadcrumbs`、`editor.general.console`、`editor.general.sticky-lines`、`editor.code.folding`、`editor.general.import`、`editor.live-templates`、`editor.console-font`、`tools.actions-on-save`、`tools.external-tools`、`backup-sync`、`data-editors`、`quick-lists`、`required-plugins`、`trusted-locations`、`path-variables`、`presentation-assistant`、`keymap`、`notifications`）；
+  - 29 页已有行为/像素证据（`look-feel`、`accessibility`、`menus-toolbars`、`file-colors`、`scopes`、`system-settings.*` 7 页、`editor.general.breadcrumbs`、`editor.general.console`、`editor.general.sticky-lines`、`editor.code.folding`、`editor.general.import`、`editor.live-templates`、`editor.console-font`、`tools.actions-on-save`、`tools.external-tools`、`data-editors`、`quick-lists`、`required-plugins`、`trusted-locations`、`path-variables`、`presentation-assistant`、`keymap`、`notifications`）；
   - `plugins` 与 `advanced-settings` 仍待补齐/对齐（其中 `plugins` 统一目录能力已具备，页面像素对齐与状态迁移一并做）。
 - **25 个 generic 页**（SET-8D）：10 页显式旧规格（`build.run-targets`、`editor.code-style`、`editor.code.postfix`、`editor.encoding`、`editor.file-types`、`editor.inspections`、`editor.intentions`、`editor.language-injection`、`editor.templates`、`tools.startup-tasks`）+ 15 页 `FALLBACK_GENERIC_PAGES` 冻结兜底（`build.clouds`、`build.debugger`、`build.run-widget`、`build.tools`、`editor.code-editing`、`editor.code.completion.popup`、`editor.font`、`editor.general.appearance`、`editor.general.gutter-icons`、`editor.general.tabs`、`editor.inlay-hints`、`language.default-exclusions`、`language.template-data-languages`、`tools.external-diff-tools`、`tools.web-browsers.live-preview`）。这些都没有专用真实页面，不得视为完成。
 - **13 个 bundled-plugin 页面 + 2 个分组**：当前只存在于 `app/src/tests/settings/fixture_pages.rs` 测试夹具或历史中，生产目录缺席；SET-8B 恢复为生产页面并从测试夹具去重。
@@ -146,15 +149,15 @@
   - 对应旧测试夹具规格从 `fixture_pages.rs` 移除或改造成不再依赖生产页的独立通用夹具；
   - 全量门禁绿，测试数不下降。
 
-### SET-8C 32 个核心页状态模块化（`CorePage` → 自持状态模块）
+### SET-8C 31 个核心页状态模块化（`CorePage` → 自持状态模块）
 
 目标：把 `SettingsPagesHost` 中的页面专属状态、draft、updates/validate/discard/render 逻辑迁入自持状态的 `SettingsPageModule`；host 只保留公共宿主/服务与注册表，最终删除 `CorePage` 适配器与页面字段。
 
-- **C0 — 试跑页（1 页）**：`backup-sync`。验证自持状态模块模式：页面状态结构体所在文件、`FormPageModule`/`raw_keys` 复用、host 字段与 `CorePage` 条目删除、现有截图回归、测试保持。确定模板后进入批量迁移。
-- **C1 — 外观与系统设置（13 页）**：
-  `look-feel`、`accessibility`、`menus-toolbars`、`file-colors`、`scopes`、`notifications`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`system-settings.language-region`。
+- **C0 — 试跑页（1 页）**：`accessibility`。验证自持状态模块模式：页面状态结构体所在文件、`FormPageModule`/`raw_keys` 复用、host 字段与 `CorePage` 条目删除、现有截图回归、测试保持。确定模板后进入批量迁移。
+- **C1 — 外观与系统设置（12 页）**：
+  `look-feel`、`menus-toolbars`、`file-colors`、`scopes`、`notifications`、`system-settings.updates`、`system-settings.privacy`、`system-settings.date-format`、`system-settings.certificates`、`system-settings.http-proxy`、`system-settings.passwords`、`system-settings.language-region`。
   重点：主题/语言/通知/代理等 `after_apply` 运行时副作用必须保持在模块 `after_apply` 中；`appearance_ui`/各系统页状态从 host 迁出。
-- **C2 — 编辑器/工具/根页（12 页；`backup-sync` 已在 C0 迁完）**：
+- **C2 — 编辑器/工具/根页（12 页）**：
   `editor.general.breadcrumbs`、`editor.general.console`、`editor.general.sticky-lines`、`editor.code.folding`、`editor.general.import`、`editor.live-templates`、`editor.console-font`、`tools.actions-on-save`、`tools.external-tools`、`plugins`、`advanced-settings`、`keymap`。
   其中 `plugins`/`advanced-settings` 同步完成像素对齐（`plugins` 复用统一插件目录/运行期 Extension Host 列表；`advanced-settings` 按 IDEA 真实选项）；`editor.console-font`/`keymap` 的 `after_apply` 运行时副作用随模块迁移。
 - **C3 — 数据/列表页（6 页）**：
@@ -166,7 +169,7 @@
   - 现有行为/几何/像素测试全部通过，必要时补模块级状态测试；
   - 代码行数变化记录（优先净减或至少不因搬迁膨胀）；
   - 全量门禁绿。
-- **C 切片收口**：`core_modules.rs` 仅剩过渡壳直至清空；`SettingsPagesHost` 删除 32 页状态字段与专用类型引用；`SettingsPagesHost` 只负责目录/选择/导航/通用服务/模块注册。
+- **C 切片收口**：`core_modules.rs` 仅剩过渡壳直至清空；`SettingsPagesHost` 删除 31 页状态字段与专用类型引用；`SettingsPagesHost` 只负责目录/选择/导航/通用服务/模块注册。
 
 ### SET-8D 25 个 generic 页真实化（清空 `generic.page` 兜底）
 
@@ -194,13 +197,13 @@
 
 1. 删除已无用的过渡代码：
    - `ui/core/src/settings/pages/core_modules.rs` 的 `CorePage` 适配器（SET-8C 完成后）；
-   - `SettingsPagesHost` 中为 32 页保留的页面状态字段/方法/专用 draft 类型；
+   - `SettingsPagesHost` 中为 31 页保留的页面状态字段/方法/专用 draft 类型；
    - `app/src/tests/settings/fixture_pages.rs` 中已迁入生产的 bundled/自造测试页规格，仅保留真正需要动态插件测试的 EP 夹具；
    - 旧 `SETTINGS_PAGE_EP`/legacy `plugin.schema` 若已无消费者则清理（保留 Extension Host schema 路径），由测试守卫确认无回归。
 2. 守卫与验收：
    - 生产设置树无 7 个自造 ID、无占位/假页面；每个生产页面有 IDEA 来源依据/真实实现/工厂；
-   - 32 个核心页 + 25 个 generic 页 + 13 个恢复页 + 2 个恢复分组全部纳入目录测试；
-   - 现有已完成页面（42 页 + inline）的像素/行为/持久化测试保持全绿；
+   - 31 个核心页 + 25 个 generic 页 + 已恢复 10 页 + 2 个恢复分组（B4 3 页待插件启用）全部纳入目录测试；
+   - 现有已完成页面（不含已移除 Backup and Sync，另含 inline）的像素/行为/持久化测试保持全绿；
    - 全量门禁（fmt/clippy/check/test workspace）全绿，测试数 ≥ 迁移前基准；可见占位扫描用户可见命中=0；
    - 更新 `PLAN.md` 检查点、`CONVENTIONS.md`、测量证据表与必要的 `THIRD_PARTY_NOTICES.md` 注记；代码/文档分开提交，建完成备份标签。
 
@@ -225,7 +228,7 @@
 
 ## 6. 门禁、基线与协作规则
 
-- **基线**：`1276 passed / 5 ignored / 0 failed`（2026-12-23 内联补全页完成后）。分解：组合根 469、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 370 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 232。除明确登记删除的过时测试外，测试数量不得低于该基线。
+- **基线**：`1287 passed / 5 ignored / 0 failed`（2026-12-23 移除 Backup and Sync 并删除其 2 条过时测试后）。分解：组合根 475、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 370 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 237。除明确登记删除的过时测试外，测试数量不得低于该基线。
 - **每片必跑**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo test --workspace -j 2`；页面切片加实拍/diff/测量表更新；全量测试统一 `-j 2` 控内存。
 - **模块/边界**：遵守 `CONVENTIONS.md` 的 17 crate 分层与依赖白名单、UI 公开门面 `keyide_ui::api`、产品包不得持有设置页实现/描述符；核心页状态迁入 `SettingsPageModule` 后不得回流宿主字段。
 - **多子智能体**：可并行做只读调研、独立页面实现、测试/证据整理；共享文件（`PLAN.md`、`CONVENTIONS.md`、测量表、`core_modules.rs`/`mod.rs`/`spec.rs`/`Cargo.toml`、同一批页面共享文件）单写者串行；子智能体不得 commit/改参考仓库；主会话复核、串行跑门禁并提交。
@@ -237,7 +240,7 @@
 ## 7. 当前入口
 
 - 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
-- 当前切片：**SET-8B（恢复 13 页 + 2 分组，B1/B2/B3 完成 / 剩余 3 页：Mermaid + MCP 2 页）→ SET-8C（32 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）**。
+- 当前切片：**SET-8B B1/B2/B3 完成（B4 3 页因插件关闭延后）→ SET-8C（31 核心页模块化）→ SET-8D（25 generic 页真实化）→ SET-8E（清理与验收）**。
 - B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
-- 下一具体动作：跳过 B4 进入 **SET-8C**（32 核心页从 `CorePage` 迁为自持状态模块，先做 `backup-sync` 试跑），B4 待插件启用后按实时 IDEA 页面恢复。
+- 下一具体动作：跳过 B4 进入 **SET-8C**（31 核心页从 `CorePage` 迁为自持状态模块，先做 `accessibility` 试跑），B4 待插件启用后按实时 IDEA 页面恢复。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。
