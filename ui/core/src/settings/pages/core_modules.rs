@@ -615,17 +615,6 @@ fn tool_pages() -> Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>> {
             .render(|h, _, s, cx| h.external_tools_page(s, cx)),
         ),
         Box::new(
-            CorePage::new("backup-sync", "backup-sync", "", |h, cx| {
-                h.backup_sync_dirty(cx)
-            })
-            .inputs(|h| h.backup_sync_ui.input_entities())
-            .validate(|h, cx| h.backup_sync_validate(cx))
-            .updates(|h, cx| h.backup_sync_updates(cx))
-            .mark_saved(|h, cx| h.backup_sync_mark_saved(cx))
-            .discard(|h, w, cx| h.backup_sync_discard(w, cx))
-            .render(|h, _, s, cx| h.backup_sync_page(s, cx)),
-        ),
-        Box::new(
             CorePage::new("plugins", "plugins", "", |_, _| false)
                 .render(|h, node, s, cx| h.plugins_page(s, node, cx)),
         ),
@@ -773,7 +762,7 @@ mod tests {
     #[test]
     fn core_page_modules_cover_every_custom_descriptor_factory() {
         let pages = core_pages();
-        assert_eq!(pages.len(), 33, "核心页模块应覆盖全部 33 个核心自定义页");
+        assert_eq!(pages.len(), 32, "核心页模块应覆盖全部 32 个核心自定义页");
         let mut ids = BTreeSet::new();
         let mut keys = BTreeSet::new();
         for page in &pages {

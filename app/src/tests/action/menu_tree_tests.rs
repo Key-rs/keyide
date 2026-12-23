@@ -593,7 +593,7 @@ fn all_twelve_menus_keep_real_hierarchy_and_no_empty_static_submenus() {
         max_depth >= 2,
         "递归菜单树至少要有三级（顶层 > 子菜单 > 嵌套子菜单），实际深度 {max_depth}"
     );
-    assert_eq!(counts.0, 512, "12 组菜单 item 出现总数（含子菜单内）");
+    assert_eq!(counts.0, 511, "12 组菜单 item 出现总数（含子菜单内）");
     assert_eq!(counts.1, 54, "12 组菜单子菜单总数");
     assert_eq!(counts.2, 107, "12 组菜单分隔线总数");
 

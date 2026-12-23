@@ -241,12 +241,6 @@ pub const MENUS: &[TopMenu] = &[
                         icon: None,
                     }),
                     MenuNode::Item(MenuItem {
-                        id: "SettingsSyncOpenSettingsAction",
-                        title: "Backup and Sync…",
-                        shortcut: None,
-                        icon: None,
-                    }),
-                    MenuNode::Item(MenuItem {
                         id: "SaveAsNewFormat",
                         title: "另存为基于目录的格式…",
                         shortcut: None,

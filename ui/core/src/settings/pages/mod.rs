@@ -8,7 +8,6 @@
 mod accessibility;
 mod actions_on_save_page;
 mod appearance;
-mod backup_sync_page;
 mod breadcrumbs_page;
 mod certificates_page;
 mod completion_inline_page;
@@ -129,7 +128,6 @@ pub struct SettingsPagesHost {
     trusted_locations_ui: trusted_locations_page::TrustedLocationsUiState,
     path_variables_ui: path_variables_page::PathVariablesUiState,
     presentation_assistant_ui: presentation_assistant_page::PresentationAssistantUiState,
-    backup_sync_ui: backup_sync_page::BackupSyncUiState,
     breadcrumbs_ui: breadcrumbs_page::BreadcrumbsUiState,
     editor_console_ui: editor_console_page::EditorConsoleUiState,
     page_init: PageInitContext,
@@ -242,8 +240,6 @@ impl SettingsPagesHost {
                 window,
                 cx,
             );
-        let backup_sync_ui =
-            backup_sync_page::BackupSyncUiState::new(settings.as_ref(), window, cx);
         let breadcrumbs_ui =
             breadcrumbs_page::BreadcrumbsUiState::new(settings.as_ref(), window, cx);
         let editor_console_ui =
@@ -278,7 +274,6 @@ impl SettingsPagesHost {
             &presentation_assistant_ui,
             cx,
         ));
-        subscriptions.extend(backup_sync_page::watch_inputs(&backup_sync_ui, cx));
         subscriptions.extend(breadcrumbs_page::watch_inputs(&breadcrumbs_ui, cx));
         subscriptions.extend(editor_console_page::watch_inputs(&editor_console_ui, cx));
         subscriptions.extend(sticky_lines_page::watch_inputs(&sticky_lines_ui, cx));
@@ -374,7 +369,6 @@ impl SettingsPagesHost {
             trusted_locations_ui,
             path_variables_ui,
             presentation_assistant_ui,
-            backup_sync_ui,
             breadcrumbs_ui,
             editor_console_ui,
             page_init,
@@ -901,7 +895,6 @@ mod tests {
         for (id, factory_key) in [
             ("look-feel", "look-feel"),
             ("keymap", "keymap"),
-            ("backup-sync", "backup-sync"),
             ("editor.general.breadcrumbs", "editor.general.breadcrumbs"),
             ("editor.general.console", "editor.general.console"),
             ("editor.general.sticky-lines", "sticky-lines"),

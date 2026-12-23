@@ -132,19 +132,6 @@ BuiltinPageDescriptor::factory(
     .weight(55)
 ,
 BuiltinPageDescriptor::factory(
-        "backup-sync",
-        "Backup and Sync",
-        "配置 IDE 设置的备份与同步。",
-        &["backup", "sync", "备份", "同步", "设置", "备份与同步"],
-        APP,
-        ide("platform.settingsSync.core"),
-        "backup-sync",
-    )
-    .source("settings.sync", "title.settings.sync", "messages.SettingsSyncBundle")
-    .provider("platform.settings.available")
-    .weight(5)
-,
-BuiltinPageDescriptor::factory(
         "advanced-settings",
         "高级设置",
         "配置 IDE 的高级选项。",

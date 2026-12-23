@@ -78,11 +78,10 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
         assert!(window.try_find("settings-entry-menu").is_some());
         assert_eq!(menu.read(cx).selected_index(), Some(0));
 
-        let expected: [(&str, &str); 7] = [
+        let expected: [(&str, &str); 6] = [
             ("settings-menu-run-anything", "运行任何内容…"),
             ("settings-menu-open-settings", "设置…"),
             ("settings-menu-plugins", "插件…"),
-            ("settings-menu-backup-sync", "Backup and Sync…"),
             ("settings-menu-theme", "主题…"),
             ("settings-menu-keymap", "按键映射…"),
             ("settings-menu-view-mode", "视图模式…"),
@@ -91,8 +90,8 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
         let panel = window.find("settings-entry-menu").bounds();
         assert!((f32::from(panel.size.width) - 200.).abs() <= 1.);
         assert!(
-            (f32::from(panel.size.height) - 213.).abs() <= 1.,
-            "IDEA 新 UI 弹出菜单高应为 213（2 边框 + 16 上下内边距 + 7×24 行 + 3×9 分隔线；无后端的自定义主工具栏项已移除），实测 {}",
+            (f32::from(panel.size.height) - 180.).abs() <= 1.,
+            "弹出菜单高应为 180（2 边框 + 16 上下内边距 + 6×24 行 + 2×9 分隔线），实测 {}",
             f32::from(panel.size.height)
         );
         for (id, label) in expected {
@@ -106,7 +105,7 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
             last_y = f32::from(bounds.origin.y);
             assert_eq!(window.find(id).label(), Some(label));
         }
-        for index in 0..3 {
+        for index in 0..2 {
             assert!(
                 window
                     .try_find(format!("settings-menu-separator-{index}"))
@@ -126,16 +125,8 @@ fn settings_entry_menu_copies_idea_entries_icons_shortcuts_and_dismisses(cx: &mu
                 .label(),
             Some("Ctrl+Alt+S")
         );
-        assert_eq!(
-            window
-                .find("settings-menu-status-settings-menu-backup-sync")
-                .label(),
-            Some("关闭")
-        );
         assert!(
-            window
-                .try_find("settings-menu-customize-toolbar")
-                .is_none(),
+            window.try_find("settings-menu-customize-toolbar").is_none(),
             "无后端且会弹占位通知的「自定义主工具栏」不再渲染"
         );
 

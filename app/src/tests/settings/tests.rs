@@ -159,7 +159,6 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
             "group.language",
             "group.ai",
             "group.tools",
-            "backup-sync",
             "advanced-settings",
             "group.other",
         ] {

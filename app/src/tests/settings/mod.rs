@@ -140,9 +140,6 @@ mod path_variables_extra_tests;
 mod presentation_assistant_tests;
 
 #[cfg(test)]
-mod backup_sync_tests;
-
-#[cfg(test)]
 mod breadcrumbs_tests;
 
 #[cfg(test)]

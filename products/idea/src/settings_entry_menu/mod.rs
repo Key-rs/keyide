@@ -37,16 +37,6 @@ const ITEM_PLUGINS: SettingsEntryMenuItem = SettingsEntryMenuItem {
     command: "plugins",
 };
 
-const ITEM_BACKUP_AND_SYNC: SettingsEntryMenuItem = SettingsEntryMenuItem {
-    id: "settings-menu-backup-sync",
-    label: "Backup and Sync…",
-    shortcut: None,
-    status: Some("关闭"),
-    icon: Some("statusDisabled"),
-    submenu: false,
-    command: "backup-and-sync",
-};
-
 const ITEM_THEME: SettingsEntryMenuItem = SettingsEntryMenuItem {
     id: "settings-menu-theme",
     label: "主题…",
@@ -87,8 +77,6 @@ fn menu_entries() -> Vec<SettingsEntryMenuEntry> {
         Item(ITEM_OPEN_SETTINGS),
         Item(ITEM_PLUGINS),
         Separator,
-        Item(ITEM_BACKUP_AND_SYNC),
-        Separator,
         Item(ITEM_THEME),
         Item(ITEM_KEYMAP),
         Item(ITEM_VIEW_MODE),
@@ -111,9 +99,6 @@ pub fn install(cx: &mut App) {
                 "open-settings" => keyide_ui::api::settings::ui::open(window, cx),
                 "plugins" => {
                     keyide_ui::api::settings::ui::open_at(window, cx, Some("plugins"), None)
-                }
-                "backup-and-sync" => {
-                    keyide_ui::api::settings::ui::open_at(window, cx, Some("backup-sync"), None)
                 }
                 "theme" => {
                     keyide_ui::api::settings::ui::open_at(window, cx, Some("look-feel"), None)
