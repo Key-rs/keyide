@@ -38,7 +38,8 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("path-variables");
 const KEY_USER_MACROS: &str = "user_macros";
@@ -263,6 +264,8 @@ struct PathVariableDialogState {
 
 /// 路径变量页草稿状态。
 pub(super) struct PathVariablesUiState {
+    settings: Option<SettingsService>,
+    _ignored_subscription: Subscription,
     macros: Vec<(String, String)>,
     baseline_user: Vec<(String, String)>,
     baseline_ignored: Vec<String>,
@@ -272,12 +275,17 @@ pub(super) struct PathVariablesUiState {
     list_scroll: crate::api::kit::ScrollHandle,
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<PathVariablesUiState> {
+    OwnedPage::new(cx, |cx| PathVariablesUiState::new(init, window, cx))
+}
+
 impl PathVariablesUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+    fn new(init: &PageInitContext, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let user = load_user_macros(settings);
         let ignored = load_ignored(settings);
@@ -288,7 +296,14 @@ impl PathVariablesUiState {
         let ignored_text = ignored.join(";");
         let ignored_input = cx
             .new(|cx| InputState::new(window, cx).default_value(SharedString::from(ignored_text)));
+        let ignored_subscription = cx.subscribe(&ignored_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         Self {
+            _ignored_subscription: ignored_subscription,
+            settings: init.settings.clone(),
             macros,
             baseline_user: user,
             baseline_ignored: ignored,
@@ -297,15 +312,6 @@ impl PathVariablesUiState {
             dialog: None,
             list_scroll: crate::api::kit::ScrollHandle::new(),
         }
-    }
-
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        let mut inputs = vec![self.ignored_input.clone()];
-        if let Some(dialog) = &self.dialog {
-            inputs.push(dialog.name_input.clone());
-            inputs.push(dialog.value_input.clone());
-        }
-        inputs
     }
 
     fn baseline_display(&self) -> Vec<(String, String)> {
@@ -317,10 +323,6 @@ impl PathVariablesUiState {
 
     fn parsed_ignored(&self, cx: &App) -> Vec<String> {
         parse_ignored(self.ignored_input.read(cx).value().as_ref())
-    }
-
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        self.macros != self.baseline_display() || self.parsed_ignored(cx) != self.baseline_ignored
     }
 
     fn has_macro_with_name(&self, name: &str) -> bool {
@@ -339,156 +341,6 @@ impl PathVariablesUiState {
         cleaned.into_iter().collect()
     }
 
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        let mut updates = Vec::new();
-        let cleaned = self.cleaned_macros();
-        if cleaned != self.baseline_user {
-            let mut map = Map::new();
-            for (name, value) in &cleaned {
-                map.insert(name.clone(), Value::String(value.clone()));
-            }
-            updates.push((
-                storage_key(KEY_USER_MACROS),
-                SettingScope::Application,
-                Value::Object(map),
-            ));
-        }
-        let ignored = self.parsed_ignored(cx);
-        if ignored != self.baseline_ignored {
-            updates.push((
-                storage_key(KEY_IGNORED_VARIABLES),
-                SettingScope::Application,
-                Value::Array(ignored.into_iter().map(Value::String).collect()),
-            ));
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
-        let cleaned = self.cleaned_macros();
-        self.macros = cleaned
-            .iter()
-            .map(|(name, value)| (name.clone(), display_value(value)))
-            .collect();
-        self.baseline_user = cleaned;
-        self.baseline_ignored = self.parsed_ignored(cx);
-        self.selected = None;
-        self.dialog = None;
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
-        let user = load_user_macros(settings);
-        let ignored = load_ignored(settings);
-        self.macros = user
-            .iter()
-            .map(|(name, value)| (name.clone(), display_value(value)))
-            .collect();
-        self.baseline_user = user;
-        self.baseline_ignored = ignored.clone();
-        self.selected = None;
-        self.dialog = None;
-        let ignored_text = ignored.join(";");
-        self.ignored_input.update(cx, |input, cx| {
-            input.set_value(ignored_text, window, cx);
-        });
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &PathVariablesUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    vec![
-        cx.subscribe(&state.ignored_input, |_this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        }),
-    ]
-}
-
-impl SettingsPagesHost {
-    fn path_variables_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn path_variables_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.path_variables_settings();
-        self.path_variables_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn path_variables_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.path_variables_ui.build_updates(cx)
-    }
-
-    pub(super) fn path_variables_mark_saved(&mut self, cx: &App) {
-        self.path_variables_ui.mark_saved(cx);
-    }
-
-    pub(super) fn path_variables_dirty(&self, cx: &App) -> bool {
-        self.path_variables_ui.is_dirty(cx)
-    }
-
-    pub fn path_variables_is_dirty(&self, cx: &App) -> bool {
-        self.path_variables_ui.is_dirty(cx)
-    }
-
-    pub fn path_variables_len(&self) -> usize {
-        self.path_variables_ui.macros.len()
-    }
-
-    pub fn path_variables_item(&self, index: usize) -> Option<(String, String)> {
-        self.path_variables_ui.macros.get(index).cloned()
-    }
-
-    pub fn path_variables_selected(&self) -> Option<usize> {
-        self.path_variables_ui.selected
-    }
-
-    pub fn path_variables_dialog_open(&self) -> bool {
-        self.path_variables_ui.dialog.is_some()
-    }
-
-    pub fn path_variables_dialog_title(&self) -> Option<&'static str> {
-        self.path_variables_ui.dialog.as_ref().map(|dialog| {
-            if dialog.editing {
-                DIALOG_EDIT_TITLE
-            } else {
-                DIALOG_ADD_TITLE
-            }
-        })
-    }
-
-    pub fn path_variables_dialog_error(&self) -> Option<String> {
-        self.path_variables_ui
-            .dialog
-            .as_ref()
-            .and_then(|dialog| dialog.error.clone())
-    }
-
-    pub fn path_variables_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "ignored" => Some(self.path_variables_ui.ignored_input.clone()),
-            "dialog_name" => self
-                .path_variables_ui
-                .dialog
-                .as_ref()
-                .map(|dialog| dialog.name_input.clone()),
-            "dialog_value" => self
-                .path_variables_ui
-                .dialog
-                .as_ref()
-                .map(|dialog| dialog.value_input.clone()),
-            _ => None,
-        }
-    }
-
     fn path_variables_open_dialog(
         &mut self,
         editing: bool,
@@ -496,10 +348,10 @@ impl SettingsPagesHost {
         cx: &mut Context<Self>,
     ) {
         let target = if editing {
-            let Some(index) = self.path_variables_ui.selected else {
+            let Some(index) = self.selected else {
                 return;
             };
-            let Some((name, value)) = self.path_variables_ui.macros.get(index).cloned() else {
+            let Some((name, value)) = self.macros.get(index).cloned() else {
                 return;
             };
             Some((index, name, value))
@@ -518,14 +370,14 @@ impl SettingsPagesHost {
         for input in [&name_input, &value_input] {
             subscriptions.push(cx.subscribe(input, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    if let Some(dialog) = this.path_variables_ui.dialog.as_mut() {
+                    if let Some(dialog) = this.dialog.as_mut() {
                         dialog.error = None;
                     }
                     cx.notify();
                 }
             }));
         }
-        self.path_variables_ui.dialog = Some(PathVariableDialogState {
+        self.dialog = Some(PathVariableDialogState {
             editing,
             target: target.map(|(index, _, _)| index),
             name_input,
@@ -537,12 +389,12 @@ impl SettingsPagesHost {
     }
 
     fn path_variables_cancel_dialog(&mut self, cx: &mut Context<Self>) {
-        self.path_variables_ui.dialog = None;
+        self.dialog = None;
         cx.notify();
     }
 
     fn path_variables_confirm_dialog(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.path_variables_ui.dialog.as_ref() else {
+        let Some(dialog) = self.dialog.as_ref() else {
             return;
         };
         let name_raw = dialog.name_input.read(cx).value().to_string();
@@ -553,56 +405,55 @@ impl SettingsPagesHost {
         }
         let name = name_raw.trim().to_string();
         let value = value_raw.trim().to_string();
-        if !editing && self.path_variables_ui.has_macro_with_name(&name) {
-            if let Some(dialog) = self.path_variables_ui.dialog.as_mut() {
+        if !editing && self.has_macro_with_name(&name) {
+            if let Some(dialog) = self.dialog.as_mut() {
                 dialog.error = Some(format!("名称为 {name} 的变量已存在"));
             }
             cx.notify();
             return;
         }
         let target = dialog.target;
-        self.path_variables_ui.dialog = None;
-        let state = &mut self.path_variables_ui;
+        self.dialog = None;
         if editing {
             if let Some(index) = target
-                && index < state.macros.len()
+                && index < self.macros.len()
             {
-                state.macros.remove(index);
+                self.macros.remove(index);
             }
-            state.macros.push((name, value));
-            state.macros.sort_by(|a, b| a.0.cmp(&b.0));
-            let len = state.macros.len();
-            state.selected = if len == 0 {
+            self.macros.push((name, value));
+            self.macros.sort_by(|a, b| a.0.cmp(&b.0));
+            let len = self.macros.len();
+            self.selected = if len == 0 {
                 None
             } else {
                 Some(target.unwrap_or(0).min(len - 1))
             };
         } else {
-            state.macros.push((name.clone(), value));
-            state.macros.sort_by(|a, b| a.0.cmp(&b.0));
-            state.selected = state.macros.iter().position(|(entry, _)| entry == &name);
+            self.macros.push((name.clone(), value));
+            self.macros.sort_by(|a, b| a.0.cmp(&b.0));
+            self.selected = self.macros.iter().position(|(entry, _)| entry == &name);
         }
         cx.notify();
     }
 
     fn path_variables_select(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.path_variables_ui.macros.len() {
-            self.path_variables_ui.selected = Some(index);
+        if index < self.macros.len() {
+            self.selected = Some(index);
             cx.notify();
         }
     }
 
     fn path_variables_remove_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.path_variables_ui.selected else {
+        let Some(index) = self.selected else {
             return;
         };
-        let len = self.path_variables_ui.macros.len();
+        let len = self.macros.len();
         if index >= len {
             return;
         }
-        self.path_variables_ui.macros.remove(index);
-        let remaining = self.path_variables_ui.macros.len();
-        self.path_variables_ui.selected = if index < remaining {
+        self.macros.remove(index);
+        let remaining = self.macros.len();
+        self.selected = if index < remaining {
             Some(index)
         } else if remaining > 0 {
             Some(remaining - 1)
@@ -697,9 +548,84 @@ impl SettingsPagesHost {
         }
         icon.into_any_element()
     }
+}
 
-    pub(super) fn path_variables_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.path_variables_ui;
+impl OwnedPageState for PathVariablesUiState {
+    const PAGE_ID: &'static str = "path-variables";
+    const KEY_PREFIX: &'static str =
+        keyide_platform::product_settings_key_prefix!("path-variables.");
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        let mut inputs = vec![self.ignored_input.clone()];
+        if let Some(dialog) = &self.dialog {
+            inputs.push(dialog.name_input.clone());
+            inputs.push(dialog.value_input.clone());
+        }
+        inputs
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.macros != self.baseline_display() || self.parsed_ignored(cx) != self.baseline_ignored
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let mut updates = Vec::new();
+        let cleaned = self.cleaned_macros();
+        if cleaned != self.baseline_user {
+            let mut map = Map::new();
+            for (name, value) in &cleaned {
+                map.insert(name.clone(), Value::String(value.clone()));
+            }
+            updates.push((
+                storage_key(KEY_USER_MACROS),
+                SettingScope::Application,
+                Value::Object(map),
+            ));
+        }
+        let ignored = self.parsed_ignored(cx);
+        if ignored != self.baseline_ignored {
+            updates.push((
+                storage_key(KEY_IGNORED_VARIABLES),
+                SettingScope::Application,
+                Value::Array(ignored.into_iter().map(Value::String).collect()),
+            ));
+        }
+        updates
+    }
+
+    fn mark_saved(&mut self, cx: &App) {
+        let cleaned = self.cleaned_macros();
+        self.macros = cleaned
+            .iter()
+            .map(|(name, value)| (name.clone(), display_value(value)))
+            .collect();
+        self.baseline_user = cleaned;
+        self.baseline_ignored = self.parsed_ignored(cx);
+        self.selected = None;
+        self.dialog = None;
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
+        let user = load_user_macros(settings);
+        let ignored = load_ignored(settings);
+        self.macros = user
+            .iter()
+            .map(|(name, value)| (name.clone(), display_value(value)))
+            .collect();
+        self.baseline_user = user;
+        self.baseline_ignored = ignored.clone();
+        self.selected = None;
+        self.dialog = None;
+        let ignored_text = ignored.join(";");
+        self.ignored_input.update(cx, |input, cx| {
+            input.set_value(ignored_text, window, cx);
+        });
+        cx.notify();
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let selected = state.selected;
         let has_selection = selected.is_some_and(|index| index < state.macros.len());
 
@@ -1213,5 +1139,71 @@ impl SettingsPagesHost {
             page = page.child(dialog);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn path_variables_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<PathVariablesUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn path_variables_len(&self, cx: &App) -> usize {
+        self.owned_page_state::<PathVariablesUiState>(cx)
+            .macros
+            .len()
+    }
+
+    pub fn path_variables_item(&self, index: usize, cx: &App) -> Option<(String, String)> {
+        self.owned_page_state::<PathVariablesUiState>(cx)
+            .macros
+            .get(index)
+            .cloned()
+    }
+
+    pub fn path_variables_selected(&self, cx: &App) -> Option<usize> {
+        self.owned_page_state::<PathVariablesUiState>(cx).selected
+    }
+
+    pub fn path_variables_dialog_open(&self, cx: &App) -> bool {
+        self.owned_page_state::<PathVariablesUiState>(cx)
+            .dialog
+            .is_some()
+    }
+
+    pub fn path_variables_dialog_title(&self, cx: &App) -> Option<&'static str> {
+        self.owned_page_state::<PathVariablesUiState>(cx)
+            .dialog
+            .as_ref()
+            .map(|dialog| {
+                if dialog.editing {
+                    DIALOG_EDIT_TITLE
+                } else {
+                    DIALOG_ADD_TITLE
+                }
+            })
+    }
+
+    pub fn path_variables_dialog_error(&self, cx: &App) -> Option<String> {
+        self.owned_page_state::<PathVariablesUiState>(cx)
+            .dialog
+            .as_ref()
+            .and_then(|dialog| dialog.error.clone())
+    }
+
+    pub fn path_variables_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let state = self.owned_page_state::<PathVariablesUiState>(cx);
+        match field {
+            "ignored" => Some(state.ignored_input.clone()),
+            "dialog_name" => state
+                .dialog
+                .as_ref()
+                .map(|dialog| dialog.name_input.clone()),
+            "dialog_value" => state
+                .dialog
+                .as_ref()
+                .map(|dialog| dialog.value_input.clone()),
+            _ => None,
+        }
     }
 }

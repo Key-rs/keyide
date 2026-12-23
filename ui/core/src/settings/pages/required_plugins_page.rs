@@ -34,11 +34,13 @@ use crate::api::kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 use crate::api::settings::ui::controls;
+use crate::api::settings::ui::page_module::PageInitContext;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
 use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("required-plugins");
 const KEY_DEPENDENCIES: &str = "dependencies";
@@ -320,8 +322,20 @@ struct RequiredPluginDialogState {
     max_input: Entity<InputState>,
 }
 
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<RequiredPluginsUiState> {
+    OwnedPage::new(cx, |_| {
+        RequiredPluginsUiState::new(init.settings.clone(), init.application.clone())
+    })
+}
+
 /// 必需插件页草稿状态。
 pub(super) struct RequiredPluginsUiState {
+    settings: Option<SettingsService>,
+    application: Option<Application>,
     dependencies: Vec<RequiredPluginDependency>,
     baseline_dependencies: Vec<RequiredPluginDependency>,
     selected: Option<usize>,
@@ -331,11 +345,13 @@ pub(super) struct RequiredPluginsUiState {
 }
 
 impl RequiredPluginsUiState {
-    pub(super) fn new(settings: Option<&SettingsService>) -> Self {
-        register_schema(settings);
-        let dependencies = load_dependencies(settings);
+    fn new(settings: Option<SettingsService>, application: Option<Application>) -> Self {
+        register_schema(settings.as_ref());
+        let dependencies = load_dependencies(settings.as_ref());
         let baseline_dependencies = normalize_dependencies(&dependencies);
         Self {
+            settings,
+            application,
             dependencies,
             baseline_dependencies,
             selected: None,
@@ -345,140 +361,12 @@ impl RequiredPluginsUiState {
         }
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        match &self.dialog {
-            Some(dialog) => vec![dialog.min_input.clone(), dialog.max_input.clone()],
-            None => Vec::new(),
-        }
-    }
-
     fn normalized(&self) -> Vec<RequiredPluginDependency> {
         normalize_dependencies(&self.dependencies)
     }
-
-    pub(super) fn is_dirty(&self) -> bool {
-        self.normalized() != self.baseline_dependencies
-    }
-
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        let normalized = self.normalized();
-        if normalized == self.baseline_dependencies {
-            return Vec::new();
-        }
-        vec![(
-            storage_key(KEY_DEPENDENCIES),
-            SettingScope::Project,
-            serialize_dependencies(&normalized),
-        )]
-    }
-
-    pub(super) fn mark_saved(&mut self) {
-        let selected_dependency = self
-            .selected
-            .and_then(|index| self.dependencies.get(index).cloned());
-        let normalized = self.normalized();
-        self.dependencies = normalized.clone();
-        self.baseline_dependencies = normalized;
-        self.selected = selected_dependency.and_then(|dependency| {
-            self.dependencies
-                .iter()
-                .position(|entry| *entry == dependency)
-        });
-        self.dialog = None;
-    }
-
-    pub(super) fn reload(&mut self, settings: Option<&SettingsService>) {
-        let dependencies = load_dependencies(settings);
-        self.baseline_dependencies = normalize_dependencies(&dependencies);
-        self.dependencies = dependencies;
-        self.selected = None;
-        self.dialog = None;
-    }
 }
 
-impl SettingsPagesHost {
-    fn required_plugins_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn required_plugins_discard(&mut self) {
-        let settings = self.required_plugins_settings();
-        self.required_plugins_ui.reload(settings.as_ref());
-    }
-
-    pub(super) fn required_plugins_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        self.required_plugins_ui.build_updates()
-    }
-
-    pub(super) fn required_plugins_mark_saved(&mut self) {
-        self.required_plugins_ui.mark_saved();
-    }
-
-    pub(super) fn required_plugins_dirty(&self) -> bool {
-        self.required_plugins_ui.is_dirty()
-    }
-
-    pub fn required_plugins_is_dirty(&self) -> bool {
-        self.required_plugins_ui.is_dirty()
-    }
-
-    pub fn required_plugins_len(&self) -> usize {
-        self.required_plugins_ui.dependencies.len()
-    }
-
-    pub fn required_plugins_item(
-        &self,
-        index: usize,
-    ) -> Option<(String, Option<String>, Option<String>)> {
-        self.required_plugins_ui
-            .dependencies
-            .get(index)
-            .map(|dependency| {
-                (
-                    dependency.plugin_id.clone(),
-                    dependency.min_version.clone(),
-                    dependency.max_version.clone(),
-                )
-            })
-    }
-
-    pub fn required_plugins_row_text(&self, index: usize) -> Option<String> {
-        self.required_plugins_ui
-            .dependencies
-            .get(index)
-            .map(|dependency| {
-                let name = plugin_display_name(self.application.as_ref(), &dependency.plugin_id);
-                match dependency.version_suffix() {
-                    Some(suffix) => format!("{name}{suffix}"),
-                    None => name,
-                }
-            })
-    }
-
-    pub fn required_plugins_selected(&self) -> Option<usize> {
-        self.required_plugins_ui.selected
-    }
-
-    pub fn required_plugins_dialog_open(&self) -> bool {
-        self.required_plugins_ui.dialog.is_some()
-    }
-
-    pub fn required_plugins_dialog_selected_plugin(&self) -> Option<String> {
-        self.required_plugins_ui
-            .dialog
-            .as_ref()
-            .and_then(|dialog| dialog.selected_plugin_id.clone())
-    }
-
-    pub fn required_plugins_input(&self, field: &str) -> Option<Entity<InputState>> {
-        let dialog = self.required_plugins_ui.dialog.as_ref()?;
-        match field {
-            "min" => Some(dialog.min_input.clone()),
-            "max" => Some(dialog.max_input.clone()),
-            _ => None,
-        }
-    }
-
+impl RequiredPluginsUiState {
     fn required_plugins_create_dialog(
         &mut self,
         window: &mut Window,
@@ -502,7 +390,7 @@ impl SettingsPagesHost {
                 .default_value(SharedString::from(max_value.to_string()))
                 .placeholder(SharedString::from(DIALOG_VERSION_ANY))
         });
-        self.required_plugins_ui.dialog = Some(RequiredPluginDialogState {
+        self.dialog = Some(RequiredPluginDialogState {
             choices,
             selected_plugin_id,
             plugin_open: false,
@@ -513,20 +401,20 @@ impl SettingsPagesHost {
     }
 
     fn required_plugins_open_add_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.required_plugins_ui.dialog.is_some() {
+        if self.dialog.is_some() {
             return;
         }
         self.required_plugins_create_dialog(window, cx, None, None, "", "");
     }
 
     fn required_plugins_open_edit_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.required_plugins_ui.dialog.is_some() {
+        if self.dialog.is_some() {
             return;
         }
-        let Some(index) = self.required_plugins_ui.selected else {
+        let Some(index) = self.selected else {
             return;
         };
-        let Some(dependency) = self.required_plugins_ui.dependencies.get(index).cloned() else {
+        let Some(dependency) = self.dependencies.get(index).cloned() else {
             return;
         };
         let min_value = dependency.min_version.clone().unwrap_or_default();
@@ -543,19 +431,19 @@ impl SettingsPagesHost {
     }
 
     fn required_plugins_cancel_dialog(&mut self, cx: &mut Context<Self>) {
-        self.required_plugins_ui.dialog = None;
+        self.dialog = None;
         cx.notify();
     }
 
     fn required_plugins_toggle_plugin_dropdown(&mut self, cx: &mut Context<Self>) {
-        if let Some(dialog) = &mut self.required_plugins_ui.dialog {
+        if let Some(dialog) = &mut self.dialog {
             dialog.plugin_open = !dialog.plugin_open;
         }
         cx.notify();
     }
 
     fn required_plugins_pick_plugin(&mut self, plugin_id: String, cx: &mut Context<Self>) {
-        if let Some(dialog) = &mut self.required_plugins_ui.dialog {
+        if let Some(dialog) = &mut self.dialog {
             dialog.selected_plugin_id = Some(plugin_id);
             dialog.plugin_open = false;
         }
@@ -563,7 +451,7 @@ impl SettingsPagesHost {
     }
 
     fn required_plugins_confirm_dialog(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.required_plugins_ui.dialog.take() else {
+        let Some(dialog) = self.dialog.take() else {
             return;
         };
         let Some(plugin_id) = dialog.selected_plugin_id else {
@@ -578,32 +466,29 @@ impl SettingsPagesHost {
             let value = dialog.max_input.read(cx).value().trim().to_string();
             if value.is_empty() { None } else { Some(value) }
         };
-        self.required_plugins_ui
-            .dependencies
+        self.dependencies
             .retain(|dependency| dependency.plugin_id != plugin_id);
-        self.required_plugins_ui
-            .dependencies
-            .push(RequiredPluginDependency {
-                plugin_id,
-                min_version,
-                max_version,
-            });
-        self.required_plugins_ui.selected = Some(self.required_plugins_ui.dependencies.len() - 1);
+        self.dependencies.push(RequiredPluginDependency {
+            plugin_id,
+            min_version,
+            max_version,
+        });
+        self.selected = Some(self.dependencies.len() - 1);
         cx.notify();
     }
 
     fn required_plugins_remove_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.required_plugins_ui.selected else {
+        let Some(index) = self.selected else {
             return;
         };
-        if index >= self.required_plugins_ui.dependencies.len() {
+        if index >= self.dependencies.len() {
             return;
         }
-        self.required_plugins_ui.dependencies.remove(index);
-        self.required_plugins_ui.selected = if self.required_plugins_ui.dependencies.is_empty() {
+        self.dependencies.remove(index);
+        self.selected = if self.dependencies.is_empty() {
             None
         } else {
-            Some(index.min(self.required_plugins_ui.dependencies.len() - 1))
+            Some(index.min(self.dependencies.len() - 1))
         };
         cx.notify();
     }
@@ -615,10 +500,10 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index >= self.required_plugins_ui.dependencies.len() {
+        if index >= self.dependencies.len() {
             return;
         }
-        self.required_plugins_ui.selected = Some(index);
+        self.selected = Some(index);
         if click_count >= 2 {
             self.required_plugins_open_edit_dialog(window, cx);
         } else {
@@ -725,9 +610,61 @@ impl SettingsPagesHost {
             )
             .into_any_element()
     }
+}
 
-    pub(super) fn required_plugins_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.required_plugins_ui;
+impl OwnedPageState for RequiredPluginsUiState {
+    const PAGE_ID: &'static str = "required-plugins";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        match &self.dialog {
+            Some(dialog) => vec![dialog.min_input.clone(), dialog.max_input.clone()],
+            None => Vec::new(),
+        }
+    }
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.normalized() != self.baseline_dependencies
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let normalized = self.normalized();
+        if normalized == self.baseline_dependencies {
+            return Vec::new();
+        }
+        vec![(
+            storage_key(KEY_DEPENDENCIES),
+            SettingScope::Project,
+            serialize_dependencies(&normalized),
+        )]
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {
+        let selected_dependency = self
+            .selected
+            .and_then(|index| self.dependencies.get(index).cloned());
+        let normalized = self.normalized();
+        self.dependencies = normalized.clone();
+        self.baseline_dependencies = normalized;
+        self.selected = selected_dependency.and_then(|dependency| {
+            self.dependencies
+                .iter()
+                .position(|entry| *entry == dependency)
+        });
+        self.dialog = None;
+    }
+
+    fn discard(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
+        let dependencies = load_dependencies(settings);
+        self.baseline_dependencies = normalize_dependencies(&dependencies);
+        self.dependencies = dependencies;
+        self.selected = None;
+        self.dialog = None;
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let selected = state.selected;
         let has_selection = selected.is_some_and(|index| index < state.dependencies.len());
 
@@ -1307,5 +1244,71 @@ impl SettingsPagesHost {
             page = page.child(dialog);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn required_plugins_is_dirty(&self, cx: &App) -> bool {
+        let state = self.owned_page_state::<RequiredPluginsUiState>(cx);
+        state.is_dirty(cx)
+    }
+
+    pub fn required_plugins_len(&self, cx: &App) -> usize {
+        let state = self.owned_page_state::<RequiredPluginsUiState>(cx);
+        state.dependencies.len()
+    }
+
+    pub fn required_plugins_item(
+        &self,
+        index: usize,
+        cx: &App,
+    ) -> Option<(String, Option<String>, Option<String>)> {
+        let state = self.owned_page_state::<RequiredPluginsUiState>(cx);
+        state.dependencies.get(index).map(|dependency| {
+            (
+                dependency.plugin_id.clone(),
+                dependency.min_version.clone(),
+                dependency.max_version.clone(),
+            )
+        })
+    }
+
+    pub fn required_plugins_row_text(&self, index: usize, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<RequiredPluginsUiState>(cx);
+        state.dependencies.get(index).map(|dependency| {
+            let name = plugin_display_name(state.application.as_ref(), &dependency.plugin_id);
+            match dependency.version_suffix() {
+                Some(suffix) => format!("{name}{suffix}"),
+                None => name,
+            }
+        })
+    }
+
+    pub fn required_plugins_selected(&self, cx: &App) -> Option<usize> {
+        let state = self.owned_page_state::<RequiredPluginsUiState>(cx);
+        state.selected
+    }
+
+    pub fn required_plugins_dialog_open(&self, cx: &App) -> bool {
+        let state = self.owned_page_state::<RequiredPluginsUiState>(cx);
+        state.dialog.is_some()
+    }
+
+    pub fn required_plugins_dialog_selected_plugin(&self, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<RequiredPluginsUiState>(cx);
+        state
+            .dialog
+            .as_ref()
+            .and_then(|dialog| dialog.selected_plugin_id.clone())
+    }
+
+    pub fn required_plugins_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let state = self.owned_page_state::<RequiredPluginsUiState>(cx);
+        let dialog = state.dialog.as_ref()?;
+        match field {
+            "min" => Some(dialog.min_input.clone()),
+            "max" => Some(dialog.max_input.clone()),
+            _ => None,
+        }
     }
 }

@@ -67,7 +67,14 @@ pub(super) fn render_tab_bar(
             let panel = group.panels()[*ix].clone();
             let actions = header_actions(&group, &tokens, action_fg, cx);
             let name = PanelName(panel.panel_name(cx));
-            let drag = ToolWindowDrag { name };
+            let drag_allowed = crate::host::host_application(cx)
+                .and_then(|application| {
+                    application
+                        .settings_service()
+                        .get(&crate::settings::schema::tool_window_header_drag_key())
+                        .ok()
+                })
+                .unwrap_or(crate::settings::schema::DEFAULT_TOOL_WINDOW_HEADER_DRAG);
             band.pl(tokens.label_insets.left)
                 .text_size(tokens.font_size)
                 .text_color(tokens.foreground)
@@ -80,10 +87,12 @@ pub(super) fn render_tab_bar(
                         .test_support(),
                 )
                 .child(actions)
-                .on_drag(drag, move |_, offset, _, cx| {
-                    dnd::clear_feedback(cx);
-                    dnd::set_drag_offset(cx, offset);
-                    cx.new(|_| ToolWindowDragPreview::new(name))
+                .when(drag_allowed, |band| {
+                    band.on_drag(ToolWindowDrag { name }, move |_, offset, _, cx| {
+                        dnd::clear_feedback(cx);
+                        dnd::set_drag_offset(cx, offset);
+                        cx.new(|_| ToolWindowDragPreview::new(name))
+                    })
                 })
                 .test_support()
                 .into_any_element()

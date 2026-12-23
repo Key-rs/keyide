@@ -55,7 +55,8 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("presentation-assistant");
 const KEY_SHOW_ACTION_DESCRIPTIONS: &str = "show_action_descriptions";
@@ -446,6 +447,8 @@ fn menu_item(
 
 /// Presentation Assistant 页草稿状态（输入框实体持文本草稿，各字段保留 baseline 用于脏态/只写变化）。
 pub(super) struct PresentationAssistantUiState {
+    settings: Option<SettingsService>,
+    _input_subscriptions: [Subscription; 3],
     window: AnyWindowHandle,
     duration_input: Entity<InputState>,
     main_label_input: Entity<InputState>,
@@ -470,12 +473,17 @@ pub(super) struct PresentationAssistantUiState {
     open_menu: Option<&'static str>,
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<PresentationAssistantUiState> {
+    OwnedPage::new(cx, |cx| PresentationAssistantUiState::new(init, window, cx))
+}
+
 impl PresentationAssistantUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+    fn new(init: &PageInitContext, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let window_handle = window.window_handle();
         let show_action_descriptions = load_bool(settings, KEY_SHOW_ACTION_DESCRIPTIONS, false);
@@ -526,7 +534,17 @@ impl PresentationAssistantUiState {
         let alternative_label_input = cx.new(|cx| {
             InputState::new(window, cx).default_value(SharedString::from(alternative_label))
         });
+        let input_subscriptions = [&duration_input, &main_label_input, &alternative_label_input]
+            .map(|input| {
+                cx.subscribe(input, |_, _, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        cx.notify();
+                    }
+                })
+            });
         Self {
+            _input_subscriptions: input_subscriptions,
+            settings: init.settings.clone(),
             window: window_handle,
             duration_input,
             main_label_input,
@@ -552,14 +570,6 @@ impl PresentationAssistantUiState {
         }
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        vec![
-            self.duration_input.clone(),
-            self.main_label_input.clone(),
-            self.alternative_label_input.clone(),
-        ]
-    }
-
     fn duration_text(&self, cx: &App) -> String {
         self.duration_input.read(cx).value().to_string()
     }
@@ -577,7 +587,137 @@ impl PresentationAssistantUiState {
             || self.duration_clean_raw.borrow().as_deref() == Some(duration_text)
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
+    /// 将输入框的非规范文本（首尾空白/前导零）在对齐到 baseline 秒字符串前延后同步一次。
+    /// Apply 在窗口事件回调中执行，无法直接拿到 `&mut Window`，故通过前台任务在下一轮
+    /// 事件循环调用 `set_value`；若输入值已变化（用户又编辑）则不覆盖。
+    fn schedule_duration_sync(&self, canonical: String, expected: String, cx: &App) {
+        let input = self.duration_input.clone();
+        let handle = self.window;
+        let pending = Rc::clone(&self.duration_clean_raw);
+        cx.spawn(async move |cx| {
+            let _ = cx.update_window(handle, |_, window, cx| {
+                if input.read(cx).value().as_ref() == expected {
+                    input.update(cx, |input, cx| input.set_value(canonical, window, cx));
+                }
+                *pending.borrow_mut() = None;
+            });
+        })
+        .detach();
+    }
+
+    fn presentation_assistant_toggle_show_descriptions(&mut self, cx: &mut Context<Self>) {
+        self.show_action_descriptions = !self.show_action_descriptions;
+        cx.notify();
+    }
+
+    fn presentation_assistant_toggle_additional(&mut self, cx: &mut Context<Self>) {
+        let next = !self.show_alternative_keymap;
+        self.show_alternative_keymap = next;
+        if !next && self.open_menu == Some(MENU_ALTERNATIVE_KEYMAP) {
+            self.open_menu = None;
+        }
+        cx.notify();
+    }
+
+    fn presentation_assistant_toggle_menu(&mut self, menu: &'static str, cx: &mut Context<Self>) {
+        if menu == MENU_ALTERNATIVE_KEYMAP && !self.show_alternative_keymap {
+            self.open_menu = None;
+            cx.notify();
+            return;
+        }
+        self.open_menu = if self.open_menu == Some(menu) {
+            None
+        } else {
+            Some(menu)
+        };
+        cx.notify();
+    }
+
+    fn presentation_assistant_close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.open_menu.is_some() {
+            self.open_menu = None;
+            cx.notify();
+        }
+    }
+
+    fn presentation_assistant_pick_popup_size(
+        &mut self,
+        value: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        if POPUP_SIZES.iter().any(|(id, _)| *id == value) {
+            self.popup_size = value;
+        }
+        self.open_menu = None;
+        cx.notify();
+    }
+
+    fn presentation_assistant_pick_alignment(
+        &mut self,
+        value: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        if POPUP_ALIGNMENTS.iter().any(|(id, _)| *id == value) {
+            self.popup_alignment = value;
+        }
+        self.open_menu = None;
+        cx.notify();
+    }
+
+    fn presentation_assistant_pick_main_keymap(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if main_keymaps(cx).iter().any(|(id, _)| id == &name) {
+            let changed = self.main_keymap != name;
+            self.main_keymap = name.clone();
+            if changed {
+                let label = keymap_default_label(cx, &name);
+                let input = self.main_label_input.clone();
+                input.update(cx, |input, cx| input.set_value(label, window, cx));
+            }
+        }
+        self.open_menu = None;
+        cx.notify();
+    }
+
+    fn presentation_assistant_pick_alternative_keymap(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.show_alternative_keymap && alternative_keymaps(cx).iter().any(|(id, _)| id == &name)
+        {
+            let changed = self.alternative_keymap != name;
+            self.alternative_keymap = name.clone();
+            if changed {
+                let label = keymap_default_label(cx, &name);
+                let input = self.alternative_label_input.clone();
+                input.update(cx, |input, cx| input.set_value(label, window, cx));
+            }
+        }
+        self.open_menu = None;
+        cx.notify();
+    }
+}
+
+impl OwnedPageState for PresentationAssistantUiState {
+    const PAGE_ID: &'static str = "presentation-assistant";
+    const KEY_PREFIX: &'static str =
+        keyide_platform::product_settings_key_prefix!("presentation-assistant.");
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![
+            self.duration_input.clone(),
+            self.main_label_input.clone(),
+            self.alternative_label_input.clone(),
+        ]
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
         let duration_text = self.duration_text(cx);
         !self.duration_is_clean(&duration_text)
             || self.show_action_descriptions != self.baseline_show_action_descriptions
@@ -590,7 +730,7 @@ impl PresentationAssistantUiState {
             || self.alternative_label_text(cx) != self.baseline_alternative_label
     }
 
-    pub(super) fn validate(&self, cx: &App) -> Result<(), String> {
+    fn validate(&self, cx: &App) -> Result<(), String> {
         let text = self.duration_text(cx);
         match parse_duration_seconds(&text) {
             Some(seconds) if duration_millis(seconds).is_some() => Ok(()),
@@ -598,7 +738,7 @@ impl PresentationAssistantUiState {
         }
     }
 
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         let mut updates = Vec::new();
         if self.show_action_descriptions != self.baseline_show_action_descriptions {
             updates.push((
@@ -673,25 +813,7 @@ impl PresentationAssistantUiState {
         updates
     }
 
-    /// 将输入框的非规范文本（首尾空白/前导零）在对齐到 baseline 秒字符串前延后同步一次。
-    /// Apply 在窗口事件回调中执行，无法直接拿到 `&mut Window`，故通过前台任务在下一轮
-    /// 事件循环调用 `set_value`；若输入值已变化（用户又编辑）则不覆盖。
-    fn schedule_duration_sync(&self, canonical: String, expected: String, cx: &App) {
-        let input = self.duration_input.clone();
-        let handle = self.window;
-        let pending = Rc::clone(&self.duration_clean_raw);
-        cx.spawn(async move |cx| {
-            let _ = cx.update_window(handle, |_, window, cx| {
-                if input.read(cx).value().as_ref() == expected {
-                    input.update(cx, |input, cx| input.set_value(canonical, window, cx));
-                }
-                *pending.borrow_mut() = None;
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
+    fn mark_saved(&mut self, cx: &App) {
         let duration_raw = self.duration_text(cx);
         if let Some(seconds) = parse_duration_seconds(&duration_raw)
             && let Some(millis) = duration_millis(seconds)
@@ -717,12 +839,8 @@ impl PresentationAssistantUiState {
         self.open_menu = None;
     }
 
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         self.window = window.window_handle();
         self.show_action_descriptions = load_bool(settings, KEY_SHOW_ACTION_DESCRIPTIONS, false);
         self.baseline_show_action_descriptions = self.show_action_descriptions;
@@ -783,208 +901,11 @@ impl PresentationAssistantUiState {
         self.alternative_label_input.update(cx, |input, cx| {
             input.set_value(alternative_label, window, cx);
         });
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &PresentationAssistantUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    state
-        .input_entities()
-        .into_iter()
-        .map(|input| {
-            cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            })
-        })
-        .collect()
-}
-
-impl SettingsPagesHost {
-    fn presentation_assistant_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn presentation_assistant_discard(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let settings = self.presentation_assistant_settings();
-        self.presentation_assistant_ui
-            .reload(settings.as_ref(), window, cx);
         cx.notify();
     }
 
-    pub(super) fn presentation_assistant_updates(
-        &self,
-        cx: &App,
-    ) -> Vec<(String, SettingScope, Value)> {
-        self.presentation_assistant_ui.build_updates(cx)
-    }
-
-    pub(super) fn presentation_assistant_mark_saved(&mut self, cx: &App) {
-        self.presentation_assistant_ui.mark_saved(cx);
-    }
-
-    pub(super) fn presentation_assistant_dirty(&self, cx: &App) -> bool {
-        self.presentation_assistant_ui.is_dirty(cx)
-    }
-
-    pub(super) fn presentation_assistant_validate(&self, cx: &App) -> Result<(), String> {
-        self.presentation_assistant_ui.validate(cx)
-    }
-
-    pub fn presentation_assistant_is_dirty(&self, cx: &App) -> bool {
-        self.presentation_assistant_ui.is_dirty(cx)
-    }
-
-    pub fn presentation_assistant_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "duration" => Some(self.presentation_assistant_ui.duration_input.clone()),
-            "main_label" => Some(self.presentation_assistant_ui.main_label_input.clone()),
-            "alternative_label" => Some(
-                self.presentation_assistant_ui
-                    .alternative_label_input
-                    .clone(),
-            ),
-            _ => None,
-        }
-    }
-
-    pub fn presentation_assistant_value(&self, field: &str) -> Option<String> {
-        let state = &self.presentation_assistant_ui;
-        match field {
-            "popup_size" => Some(state.popup_size.to_string()),
-            "popup_alignment" => Some(state.popup_alignment.to_string()),
-            "main_keymap" => Some(state.main_keymap.clone()),
-            "alternative_keymap" => Some(state.alternative_keymap.clone()),
-            "show_action_descriptions" => Some(state.show_action_descriptions.to_string()),
-            "show_alternative_keymap" => Some(state.show_alternative_keymap.to_string()),
-            "open_menu" => state.open_menu.map(str::to_string),
-            _ => None,
-        }
-    }
-
-    pub fn presentation_assistant_menu_open(&self) -> Option<String> {
-        self.presentation_assistant_ui.open_menu.map(str::to_string)
-    }
-
-    fn presentation_assistant_toggle_show_descriptions(&mut self, cx: &mut Context<Self>) {
-        self.presentation_assistant_ui.show_action_descriptions =
-            !self.presentation_assistant_ui.show_action_descriptions;
-        cx.notify();
-    }
-
-    fn presentation_assistant_toggle_additional(&mut self, cx: &mut Context<Self>) {
-        let next = !self.presentation_assistant_ui.show_alternative_keymap;
-        self.presentation_assistant_ui.show_alternative_keymap = next;
-        if !next && self.presentation_assistant_ui.open_menu == Some(MENU_ALTERNATIVE_KEYMAP) {
-            self.presentation_assistant_ui.open_menu = None;
-        }
-        cx.notify();
-    }
-
-    fn presentation_assistant_toggle_menu(&mut self, menu: &'static str, cx: &mut Context<Self>) {
-        if menu == MENU_ALTERNATIVE_KEYMAP
-            && !self.presentation_assistant_ui.show_alternative_keymap
-        {
-            self.presentation_assistant_ui.open_menu = None;
-            cx.notify();
-            return;
-        }
-        self.presentation_assistant_ui.open_menu =
-            if self.presentation_assistant_ui.open_menu == Some(menu) {
-                None
-            } else {
-                Some(menu)
-            };
-        cx.notify();
-    }
-
-    fn presentation_assistant_close_menu(&mut self, cx: &mut Context<Self>) {
-        if self.presentation_assistant_ui.open_menu.is_some() {
-            self.presentation_assistant_ui.open_menu = None;
-            cx.notify();
-        }
-    }
-
-    fn presentation_assistant_pick_popup_size(
-        &mut self,
-        value: &'static str,
-        cx: &mut Context<Self>,
-    ) {
-        if POPUP_SIZES.iter().any(|(id, _)| *id == value) {
-            self.presentation_assistant_ui.popup_size = value;
-        }
-        self.presentation_assistant_ui.open_menu = None;
-        cx.notify();
-    }
-
-    fn presentation_assistant_pick_alignment(
-        &mut self,
-        value: &'static str,
-        cx: &mut Context<Self>,
-    ) {
-        if POPUP_ALIGNMENTS.iter().any(|(id, _)| *id == value) {
-            self.presentation_assistant_ui.popup_alignment = value;
-        }
-        self.presentation_assistant_ui.open_menu = None;
-        cx.notify();
-    }
-
-    fn presentation_assistant_pick_main_keymap(
-        &mut self,
-        name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if main_keymaps(cx).iter().any(|(id, _)| id == &name) {
-            let changed = self.presentation_assistant_ui.main_keymap != name;
-            self.presentation_assistant_ui.main_keymap = name.clone();
-            if changed {
-                let label = keymap_default_label(cx, &name);
-                let input = self.presentation_assistant_ui.main_label_input.clone();
-                input.update(cx, |input, cx| input.set_value(label, window, cx));
-            }
-        }
-        self.presentation_assistant_ui.open_menu = None;
-        cx.notify();
-    }
-
-    fn presentation_assistant_pick_alternative_keymap(
-        &mut self,
-        name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.presentation_assistant_ui.show_alternative_keymap
-            && alternative_keymaps(cx).iter().any(|(id, _)| id == &name)
-        {
-            let changed = self.presentation_assistant_ui.alternative_keymap != name;
-            self.presentation_assistant_ui.alternative_keymap = name.clone();
-            if changed {
-                let label = keymap_default_label(cx, &name);
-                let input = self
-                    .presentation_assistant_ui
-                    .alternative_label_input
-                    .clone();
-                input.update(cx, |input, cx| input.set_value(label, window, cx));
-            }
-        }
-        self.presentation_assistant_ui.open_menu = None;
-        cx.notify();
-    }
-
-    pub(super) fn presentation_assistant_page(
-        &self,
-        s: &Settings,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let state = &self.presentation_assistant_ui;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let show_action_descriptions = state.show_action_descriptions;
         let popup_size = state.popup_size;
         let popup_alignment = state.popup_alignment;
@@ -1518,5 +1439,46 @@ impl SettingsPagesHost {
             page = page.child(overlay);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn presentation_assistant_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<PresentationAssistantUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn presentation_assistant_input(
+        &self,
+        field: &str,
+        cx: &App,
+    ) -> Option<Entity<InputState>> {
+        let state = self.owned_page_state::<PresentationAssistantUiState>(cx);
+        match field {
+            "duration" => Some(state.duration_input.clone()),
+            "main_label" => Some(state.main_label_input.clone()),
+            "alternative_label" => Some(state.alternative_label_input.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn presentation_assistant_value(&self, field: &str, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<PresentationAssistantUiState>(cx);
+        match field {
+            "popup_size" => Some(state.popup_size.to_string()),
+            "popup_alignment" => Some(state.popup_alignment.to_string()),
+            "main_keymap" => Some(state.main_keymap.clone()),
+            "alternative_keymap" => Some(state.alternative_keymap.clone()),
+            "show_action_descriptions" => Some(state.show_action_descriptions.to_string()),
+            "show_alternative_keymap" => Some(state.show_alternative_keymap.to_string()),
+            "open_menu" => state.open_menu.map(str::to_string),
+            _ => None,
+        }
+    }
+
+    pub fn presentation_assistant_menu_open(&self, cx: &App) -> Option<String> {
+        self.owned_page_state::<PresentationAssistantUiState>(cx)
+            .open_menu
+            .map(str::to_string)
     }
 }

@@ -15,14 +15,15 @@ use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use crate::api::settings::ui::controls;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::{PageInitContext, SettingsPagesHost, SettingsView};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("look-feel");
 
@@ -405,8 +406,11 @@ fn raw_value_of(values: &AppearanceValues, key: &str) -> Value {
     }
 }
 
-/// 外观页草稿状态机（挂在 `SettingsPagesHost`）。
+/// 设置窗口内的外观草稿。
 pub(super) struct AppearanceUiState {
+    application: Option<Application>,
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
     current: AppearanceValues,
     baseline: AppearanceValues,
     open_combo: Option<&'static str>,
@@ -414,20 +418,23 @@ pub(super) struct AppearanceUiState {
     background_input: Option<Entity<InputState>>,
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<AppearanceUiState> {
+    OwnedPage::new(cx, |cx| AppearanceUiState::new(window, cx, init))
+}
+
 impl AppearanceUiState {
-    pub(super) fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-        current_theme_name: String,
-    ) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let mut baseline = AppearanceValues {
-            theme: current_theme_name,
+            theme: crate::api::design::current_theme_name(cx),
             ..AppearanceValues::default()
         };
-        if let Some(application) = application {
+        if let Some(application) = &init.application {
             let saved = crate::api::design::appearance::current_settings(application);
             if let Some(theme) = saved.theme {
                 baseline.theme = theme;
@@ -447,6 +454,9 @@ impl AppearanceUiState {
                 .default_value(SharedString::from(baseline.background_image_path.clone()))
         });
         Self {
+            application: init.application.clone(),
+            settings: init.settings.clone(),
+            view: init.view.clone(),
             current: baseline.clone(),
             baseline,
             open_combo: None,
@@ -659,116 +669,80 @@ fn dropdown(
     menu.into_any_element()
 }
 
-impl SettingsPagesHost {
+impl AppearanceUiState {
     fn appearance_toggle(&mut self, key: &str, cx: &mut Context<Self>) {
         let current = match key {
-            "sync_with_os" => self.appearance_ui.current.sync_with_os,
-            "different_tool_window_background" => {
-                self.appearance_ui.current.different_tool_window_background
-            }
-            "use_custom_font" => self.appearance_ui.current.use_custom_font,
-            "compact_mode" => self.appearance_ui.current.compact_mode,
-            "full_path_in_window_header" => self.appearance_ui.current.full_path_in_window_header,
-            "project_colors_in_main_toolbar" => {
-                self.appearance_ui.current.project_colors_in_main_toolbar
-            }
-            "keep_popups_open_for_toggles" => {
-                self.appearance_ui.current.keep_popups_open_for_toggles
-            }
-            "dnd_with_alt_only" => self.appearance_ui.current.dnd_with_alt_only,
-            "smooth_scrolling" => self.appearance_ui.current.smooth_scrolling,
-            "mnemonics_in_controls" => self.appearance_ui.current.mnemonics_in_controls,
-            "mnemonics_in_menu" => self.appearance_ui.current.mnemonics_in_menu,
-            "display_icons_in_menu_items" => self.appearance_ui.current.display_icons_in_menu_items,
-            "show_tree_indent_guides" => self.appearance_ui.current.show_tree_indent_guides,
-            "compact_tree_indents" => self.appearance_ui.current.compact_tree_indents,
-            "expand_nodes_with_single_click" => {
-                self.appearance_ui.current.expand_nodes_with_single_click
-            }
-            "show_tool_window_bars" => self.appearance_ui.current.show_tool_window_bars,
-            "show_tool_window_names" => self.appearance_ui.current.show_tool_window_names,
-            "left_horizontal_split" => self.appearance_ui.current.left_horizontal_split,
-            "right_horizontal_split" => self.appearance_ui.current.right_horizontal_split,
-            "widescreen_tool_window_layout" => {
-                self.appearance_ui.current.widescreen_tool_window_layout
-            }
-            "remember_size_for_each_tool_window" => {
-                self.appearance_ui
-                    .current
-                    .remember_size_for_each_tool_window
-            }
-            "show_tool_window_numbers" => self.appearance_ui.current.show_tool_window_numbers,
+            "sync_with_os" => self.current.sync_with_os,
+            "different_tool_window_background" => self.current.different_tool_window_background,
+            "use_custom_font" => self.current.use_custom_font,
+            "compact_mode" => self.current.compact_mode,
+            "full_path_in_window_header" => self.current.full_path_in_window_header,
+            "project_colors_in_main_toolbar" => self.current.project_colors_in_main_toolbar,
+            "keep_popups_open_for_toggles" => self.current.keep_popups_open_for_toggles,
+            "dnd_with_alt_only" => self.current.dnd_with_alt_only,
+            "smooth_scrolling" => self.current.smooth_scrolling,
+            "mnemonics_in_controls" => self.current.mnemonics_in_controls,
+            "mnemonics_in_menu" => self.current.mnemonics_in_menu,
+            "display_icons_in_menu_items" => self.current.display_icons_in_menu_items,
+            "show_tree_indent_guides" => self.current.show_tree_indent_guides,
+            "compact_tree_indents" => self.current.compact_tree_indents,
+            "expand_nodes_with_single_click" => self.current.expand_nodes_with_single_click,
+            "show_tool_window_bars" => self.current.show_tool_window_bars,
+            "show_tool_window_names" => self.current.show_tool_window_names,
+            "left_horizontal_split" => self.current.left_horizontal_split,
+            "right_horizontal_split" => self.current.right_horizontal_split,
+            "widescreen_tool_window_layout" => self.current.widescreen_tool_window_layout,
+            "remember_size_for_each_tool_window" => self.current.remember_size_for_each_tool_window,
+            "show_tool_window_numbers" => self.current.show_tool_window_numbers,
             _ => return,
         };
-        self.appearance_ui.set_bool(key, !current);
+        self.set_bool(key, !current);
         cx.notify();
     }
 
     fn appearance_open_combo(&mut self, combo: &'static str, cx: &mut Context<Self>) {
-        let next = if self.appearance_ui.open_combo == Some(combo) {
+        let next = if self.open_combo == Some(combo) {
             None
         } else {
             Some(combo)
         };
-        self.appearance_ui.open_combo = next;
+        self.open_combo = next;
         cx.notify();
     }
 
     fn appearance_pick(&mut self, combo: &'static str, value: String, cx: &mut Context<Self>) {
-        self.appearance_ui.open_combo = None;
+        self.open_combo = None;
         match combo {
-            "theme" => self.appearance_ui.current.theme = value,
+            "theme" => self.current.theme = value,
             "syntax" => {
-                self.appearance_ui.current.syntax_theme =
-                    if value == "follow" { None } else { Some(value) }
+                self.current.syntax_theme = if value == "follow" { None } else { Some(value) }
             }
-            "font_face" => self.appearance_ui.current.font_face = value,
-            "font_size" => self.appearance_ui.current.font_size = value,
-            "main_menu" => self.appearance_ui.current.main_menu_display_mode = value,
-            "pres_scale" => self.appearance_ui.current.presentation_mode_scale = value,
-            "ide_aa" => self.appearance_ui.current.ide_antialiasing = value,
-            "editor_aa" => self.appearance_ui.current.editor_antialiasing = value,
+            "font_face" => self.current.font_face = value,
+            "font_size" => self.current.font_size = value,
+            "main_menu" => self.current.main_menu_display_mode = value,
+            "pres_scale" => self.current.presentation_mode_scale = value,
+            "ide_aa" => self.current.ide_antialiasing = value,
+            "editor_aa" => self.current.editor_antialiasing = value,
             _ => {}
         }
         cx.notify();
     }
 
-    pub(super) fn appearance_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        let current_theme = crate::api::design::current_theme_name(cx);
-        let application = self.application.clone();
-        self.appearance_ui.reload(
-            settings.as_ref(),
-            application.as_ref(),
-            current_theme,
-            window,
-            cx,
-        );
-        cx.notify();
-    }
-
-    pub(super) fn appearance_apply_theme(
-        &mut self,
-        application: &Application,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let values = self.appearance_ui.current.clone();
-        let baseline = self.appearance_ui.baseline.clone();
-        if values.theme != baseline.theme {
-            crate::api::design::appearance::set_theme(application, &values.theme, cx)?;
+    fn apply_theme(&self, application: &Application, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.current.theme != self.baseline.theme {
+            crate::api::design::appearance::set_theme(application, &self.current.theme, cx)?;
         }
-        if values.syntax_theme != baseline.syntax_theme {
+        if self.current.syntax_theme != self.baseline.syntax_theme {
             crate::api::design::appearance::set_syntax_theme(
                 application,
-                values.syntax_theme.as_deref(),
+                self.current.syntax_theme.as_deref(),
                 cx,
             )?;
         }
-        self.appearance_ui.mark_saved();
         Ok(())
     }
 
-    pub(super) fn appearance_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+    fn appearance_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
         let Some(application) = crate::api::host::host_application(cx) else {
             return div()
                 .id("settings-appearance-missing")
@@ -780,7 +754,7 @@ impl SettingsPagesHost {
         };
         let _ = application;
         let themes = crate::api::design::appearance::available_themes(cx);
-        let values = &self.appearance_ui.current;
+        let values = &self.current;
         let sync_os = values.sync_with_os;
         let theme_enabled = !sync_os;
         let syntax_enabled = !sync_os;
@@ -811,10 +785,9 @@ impl SettingsPagesHost {
                 s,
                 cx.listener(|this, _: &ClickEvent, _, cx| this.appearance_open_combo("theme", cx)),
             ))
-            .when(
-                self.appearance_ui.open_combo == Some("theme") && theme_enabled,
-                |this| this.child(dropdown(s, 180., theme_items, "theme", theme_pick)),
-            );
+            .when(self.open_combo == Some("theme") && theme_enabled, |this| {
+                this.child(dropdown(s, 180., theme_items, "theme", theme_pick))
+            });
         let weak_sync = weak.clone();
         let sync_row = div()
             .flex()
@@ -836,7 +809,7 @@ impl SettingsPagesHost {
                 theme_enabled,
                 s,
                 cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.view_message("主题设置由当前主题包提供", cx)
+                    show_message(&this.view, "主题设置由当前主题包提供", cx)
                 }),
             ));
         let row1 = div()
@@ -899,7 +872,7 @@ impl SettingsPagesHost {
                 cx.listener(|this, _: &ClickEvent, _, cx| this.appearance_open_combo("syntax", cx)),
             ))
             .when(
-                self.appearance_ui.open_combo == Some("syntax") && syntax_enabled,
+                self.open_combo == Some("syntax") && syntax_enabled,
                 |this| this.child(dropdown(s, 194., syntax_items, "syntax", syntax_pick)),
             );
         let row2 = div()
@@ -922,7 +895,7 @@ impl SettingsPagesHost {
                 syntax_enabled,
                 s,
                 cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.view_message("配色方案详细设置位于 编辑器 › 配色方案", cx)
+                    show_message(&this.view, "配色方案详细设置位于 编辑器 › 配色方案", cx)
                 }),
             ));
 
@@ -991,7 +964,7 @@ impl SettingsPagesHost {
                 }),
             ))
             .when(
-                self.appearance_ui.open_combo == Some("font_face") && use_custom_font,
+                self.open_combo == Some("font_face") && use_custom_font,
                 |this| this.child(dropdown(s, 266., font_items, "font_face", font_pick)),
             );
         let size_values = ["12", "13", "14", "16", "18", "20"];
@@ -1022,7 +995,7 @@ impl SettingsPagesHost {
                 }),
             ))
             .when(
-                self.appearance_ui.open_combo == Some("font_size") && use_custom_font,
+                self.open_combo == Some("font_size") && use_custom_font,
                 |this| this.child(dropdown(s, 86., size_items, "font_size", size_pick)),
             );
         let row4 = div()
@@ -1189,7 +1162,7 @@ impl SettingsPagesHost {
                     this.appearance_open_combo("main_menu", cx)
                 }),
             ))
-            .when(self.appearance_ui.open_combo == Some("main_menu"), |this| {
+            .when(self.open_combo == Some("main_menu"), |this| {
                 this.child(dropdown(s, 221., menu_items, "main_menu", menu_pick))
             });
         let main_menu_row = div()
@@ -1214,8 +1187,8 @@ impl SettingsPagesHost {
             true,
             s,
             cx.listener(|this, _: &ClickEvent, _, cx| {
-                let open = !this.appearance_ui.background_dialog_open;
-                this.appearance_ui.background_dialog_open = open;
+                let open = !this.background_dialog_open;
+                this.background_dialog_open = open;
                 cx.notify();
             }),
         ));
@@ -1353,10 +1326,9 @@ impl SettingsPagesHost {
                     this.appearance_open_combo("pres_scale", cx)
                 }),
             ))
-            .when(
-                self.appearance_ui.open_combo == Some("pres_scale"),
-                |this| this.child(dropdown(s, 120., pres_items, "pres_scale", pres_pick)),
-            );
+            .when(self.open_combo == Some("pres_scale"), |this| {
+                this.child(dropdown(s, 120., pres_items, "pres_scale", pres_pick))
+            });
         let presentation_section = div()
             .flex()
             .flex_col()
@@ -1409,7 +1381,7 @@ impl SettingsPagesHost {
                 s,
                 cx.listener(|this, _: &ClickEvent, _, cx| this.appearance_open_combo("ide_aa", cx)),
             ))
-            .when(self.appearance_ui.open_combo == Some("ide_aa"), |this| {
+            .when(self.open_combo == Some("ide_aa"), |this| {
                 this.child(dropdown(
                     s,
                     150.,
@@ -1431,7 +1403,7 @@ impl SettingsPagesHost {
                     this.appearance_open_combo("editor_aa", cx)
                 }),
             ))
-            .when(self.appearance_ui.open_combo == Some("editor_aa"), |this| {
+            .when(self.open_combo == Some("editor_aa"), |this| {
                 this.child(dropdown(
                     s,
                     150.,
@@ -1470,9 +1442,8 @@ impl SettingsPagesHost {
                     ),
             );
 
-        let background_dialog = self.appearance_ui.background_dialog_open.then(|| {
+        let background_dialog = self.background_dialog_open.then(|| {
             let input = self
-                .appearance_ui
                 .background_input
                 .as_ref()
                 .map(|input| {
@@ -1517,10 +1488,9 @@ impl SettingsPagesHost {
                             true,
                             s,
                             cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.appearance_ui.background_dialog_open = false;
-                                let baseline =
-                                    this.appearance_ui.baseline.background_image_path.clone();
-                                if let Some(input) = &this.appearance_ui.background_input {
+                                this.background_dialog_open = false;
+                                let baseline = this.baseline.background_image_path.clone();
+                                if let Some(input) = &this.background_input {
                                     input.update(cx, |input, cx| {
                                         input.set_value(baseline.clone(), window, cx)
                                     });
@@ -1536,13 +1506,12 @@ impl SettingsPagesHost {
                             s,
                             cx.listener(|this, _: &ClickEvent, _, cx| {
                                 let path = this
-                                    .appearance_ui
                                     .background_input
                                     .as_ref()
                                     .map(|input| input.read(cx).value().to_string())
                                     .unwrap_or_default();
-                                this.appearance_ui.text("background_image_path", path);
-                                this.appearance_ui.background_dialog_open = false;
+                                this.text("background_image_path", path);
+                                this.background_dialog_open = false;
                                 cx.notify();
                             }),
                         )),
@@ -1589,20 +1558,69 @@ impl SettingsPagesHost {
             .child(antialiasing_section)
             .into_any_element()
     }
+}
 
-    pub(super) fn view_message(&mut self, message: &str, cx: &mut Context<Self>) {
-        let _ = self.view.update(cx, |view, cx| {
-            view.set_message(Some(message.to_string()), false);
-            cx.notify();
-        });
+impl OwnedPageState for AppearanceUiState {
+    const PAGE_ID: &'static str = "look-feel";
+    const KEY_PREFIX: &'static str = PREFIX;
+    const CONTENT_WIDTH: Option<f32> = Some(640.);
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        self.background_input_for_settings().into_iter().collect()
+    }
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.is_dirty()
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        self.build_updates()
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {
+        self.mark_saved();
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.clone();
+        let application = self.application.clone();
+        self.reload(
+            settings.as_ref(),
+            application.as_ref(),
+            crate::api::design::current_theme_name(cx),
+            window,
+            cx,
+        );
         cx.notify();
+    }
+
+    fn after_apply(
+        &mut self,
+        application: Option<&Application>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Some(application) = application {
+            self.apply_theme(application, cx)?;
+        }
+        self.mark_saved();
+        Ok(())
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        self.appearance_page(s, cx)
     }
 }
 
 impl SettingsPagesHost {
+    /// 外观页背景图像路径输入框（测试/宿主驱动）。
+    pub fn appearance_background_input(&self, cx: &App) -> Option<Entity<InputState>> {
+        self.owned_page_state::<AppearanceUiState>(cx)
+            .background_input_for_settings()
+    }
+
     /// 测试/宿主检查用：外观草稿当前值（主题、菜单模式等）。
-    pub fn appearance_value(&self, key: &str) -> Option<String> {
-        let v = &self.appearance_ui.current;
+    pub fn appearance_value(&self, key: &str, cx: &App) -> Option<String> {
+        let v = &self.owned_page_state::<AppearanceUiState>(cx).current;
         Some(match key {
             "theme" => v.theme.clone(),
             "syntax_theme" => v.syntax_theme.clone().unwrap_or_default(),
@@ -1626,8 +1644,8 @@ impl SettingsPagesHost {
         })
     }
 
-    pub fn appearance_is_dirty(&self) -> bool {
-        self.appearance_ui.is_dirty()
+    pub fn appearance_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<AppearanceUiState>(cx).is_dirty()
     }
 }
 

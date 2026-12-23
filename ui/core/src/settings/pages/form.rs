@@ -1987,7 +1987,7 @@ impl SettingsPageModule<SettingsPagesHost> for FormPageModule {
         self.spec.content_width
     }
 
-    fn input_entities(&self, _host: &SettingsPagesHost) -> Vec<Entity<InputState>> {
+    fn input_entities(&self, _host: &SettingsPagesHost, _cx: &App) -> Vec<Entity<InputState>> {
         self.inputs
             .values()
             .chain(self.extra_inputs.values())
@@ -2026,7 +2026,7 @@ impl SettingsPageModule<SettingsPagesHost> for FormPageModule {
         updates
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, cx: &App) {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, cx: &mut Context<SettingsPagesHost>) {
         self.sync_from_inputs(cx);
         self.state.borrow_mut().mark_saved(&self.spec);
         if let Some(mark_saved) = &self.spec.hooks.mark_saved {

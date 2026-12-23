@@ -330,12 +330,8 @@ fn v2_lazy_host_static_contributions_command_activation_crash_retry_and_settings
     let (_main, settings) = open_plugins_settings(cx);
     cx.update_window(settings, |_, window, cx| {
         window.render_frame(cx);
-        let summary = window
-            .find("settings-plugins-summary")
-            .label()
-            .unwrap_or_default()
-            .to_string();
-        assert!(summary.contains("未激活 1"), "summary={summary}");
+        window.click("settings-plugin-row-fixture.v2.host", cx);
+        window.render_frame(cx);
         assert_eq!(
             window
                 .find("settings-plugin-status-fixture.v2.host")

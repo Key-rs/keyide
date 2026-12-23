@@ -88,7 +88,7 @@ fn set_pattern(
     pages_entity: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     text: &str,
 ) {
-    let input = pages_entity.read_with(cx, |pages, _| pages.date_format_input());
+    let input = pages_entity.read_with(cx, |pages, cx| pages.date_format_input(cx));
     cx.update_window(handle, |_, window, cx| {
         input.update(cx, |input, cx| input.set_value(text, window, cx));
         window.render_frame(cx);
@@ -116,10 +116,10 @@ fn date_format_page_controls_defaults_linkage_validation_apply_persist_and_reset
             assert!(window.try_find(id).is_some(), "缺少日期格式页控件 {id}");
         }
         // 默认值对齐 DateTimeFormatManager：不覆盖系统格式、24 小时制、dd MMM yyyy、美化格式开启。
-        assert!(pages_entity.read_with(cx, |pages, _| {
-            !pages.date_format_override()
-                && pages.date_format_use_24()
-                && pages.date_format_pretty()
+        assert!(pages_entity.read_with(cx, |pages, cx| {
+            !pages.date_format_override(cx)
+                && pages.date_format_use_24(cx)
+                && pages.date_format_pretty(cx)
                 && !pages.date_format_is_dirty(cx)
         }));
         assert_eq!(
@@ -136,9 +136,9 @@ fn date_format_page_controls_defaults_linkage_validation_apply_persist_and_reset
         window.render_frame(cx);
         window.click("settings-date-format-use24", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read_with(cx, |pages, _| {
-            pages.date_format_override()
-                && !pages.date_format_use_24()
+        assert!(pages_entity.read_with(cx, |pages, cx| {
+            pages.date_format_override(cx)
+                && !pages.date_format_use_24(cx)
                 && pages.date_format_is_dirty(cx)
         }));
         assert_eq!(
@@ -247,7 +247,7 @@ fn date_format_page_controls_defaults_linkage_validation_apply_persist_and_reset
             pages_entity.read_with(cx, |pages, cx| pages.date_format_pattern(cx)),
             "yyyy'年'MM'月'dd'日'"
         );
-        assert!(!pages_entity.read(cx).date_format_pretty());
+        assert!(!pages_entity.read(cx).date_format_pretty(cx));
     });
 
     // 重开窗口读回持久化值。
@@ -257,9 +257,9 @@ fn date_format_page_controls_defaults_linkage_validation_apply_persist_and_reset
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(pages2.read(cx).date_format_override());
-        assert!(!pages2.read(cx).date_format_use_24());
-        assert!(!pages2.read(cx).date_format_pretty());
+        assert!(pages2.read(cx).date_format_override(cx));
+        assert!(!pages2.read(cx).date_format_use_24(cx));
+        assert!(!pages2.read(cx).date_format_pretty(cx));
         assert_eq!(
             pages2.read_with(cx, |pages, cx| pages.date_format_pattern(cx)),
             "yyyy'年'MM'月'dd'日'"

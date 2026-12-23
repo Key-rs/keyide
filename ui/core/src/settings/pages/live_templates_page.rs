@@ -59,7 +59,8 @@ use crate::api::settings::ui::controls::{self, CheckState};
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.live-templates");
 const KEY_DEFAULT_SHORTCUT: &str = "default_shortcut";
@@ -1138,6 +1139,8 @@ fn selected_draft(state: &LiveTemplatesUiState) -> Option<&DraftTemplate> {
 
 /// 实时模板页草稿状态。
 pub(super) struct LiveTemplatesUiState {
+    settings: Option<SettingsService>,
+    _input_subscriptions: Vec<Subscription>,
     defaults: Vec<LiveTemplate>,
     default_shortcut: DefaultShortcut,
     baseline_default_shortcut: DefaultShortcut,
@@ -1159,18 +1162,42 @@ pub(super) struct LiveTemplatesUiState {
     tree_scroll: crate::api::kit::ScrollHandle,
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<LiveTemplatesUiState> {
+    OwnedPage::new(cx, |cx| LiveTemplatesUiState::new(window, cx, init))
+}
+
 impl LiveTemplatesUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let defaults = parse_default_templates(cx);
         let abbreviation_input = cx.new(|cx| InputState::new(window, cx));
         let description_input = cx.new(|cx| InputState::new(window, cx));
         let text_input = cx.new(|cx| TextareaState::new(window, cx));
+        let mut subscriptions = Vec::new();
+        for input in [&abbreviation_input, &description_input] {
+            subscriptions.push(cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.sync_selected_inputs_to_draft(cx);
+                    cx.notify();
+                }
+            }));
+        }
+        subscriptions.push(
+            cx.subscribe(&text_input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.sync_selected_inputs_to_draft(cx);
+                    cx.notify();
+                }
+            }),
+        );
         let mut state = Self {
+            settings: init.settings.clone(),
+            _input_subscriptions: subscriptions,
             defaults,
             default_shortcut: DefaultShortcut::Tab,
             baseline_default_shortcut: DefaultShortcut::Tab,
@@ -1191,25 +1218,8 @@ impl LiveTemplatesUiState {
             text_input,
             tree_scroll: crate::api::kit::ScrollHandle::new(),
         };
-        state.reload(settings, window, cx);
+        state.reload(window, cx);
         state
-    }
-
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        let mut inputs = vec![
-            self.abbreviation_input.clone(),
-            self.description_input.clone(),
-        ];
-        if let Some(dialog) = &self.group_dialog {
-            inputs.push(dialog.input.clone());
-        }
-        if let Some(dialog) = &self.variables_dialog {
-            for row in &dialog.rows {
-                inputs.push(row.expression_input.clone());
-                inputs.push(row.default_input.clone());
-            }
-        }
-        inputs
     }
 
     fn effective_draft_templates(&self, cx: &App) -> Vec<DraftTemplate> {
@@ -1273,7 +1283,7 @@ impl LiveTemplatesUiState {
         }
     }
 
-    fn load_selected_inputs(&self, window: &mut Window, cx: &mut Context<SettingsPagesHost>) {
+    fn load_selected_inputs(&self, window: &mut Window, cx: &mut Context<LiveTemplatesUiState>) {
         let (key, description, text) = match &self.selection {
             Some(Selection::Template(uid)) => self
                 .templates
@@ -1297,110 +1307,8 @@ impl LiveTemplatesUiState {
             .update(cx, |input, cx| input.set_value(text, window, cx));
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        if self.default_shortcut != self.baseline_default_shortcut {
-            return true;
-        }
-        let current = self.effective_templates(cx);
-        !templates_equal_sequence(&current, &self.baseline_templates)
-    }
-
-    pub(super) fn validate(&self, cx: &App) -> Result<(), String> {
-        let templates = self.effective_templates(cx);
-        let mut groups: Vec<String> = Vec::new();
-        for template in &templates {
-            if !groups.iter().any(|group| group == &template.group) {
-                groups.push(template.group.clone());
-            }
-        }
-        for group in groups {
-            let mut names: BTreeSet<String> = BTreeSet::new();
-            for template in templates.iter().filter(|template| template.group == group) {
-                let key = template.key.trim();
-                if key.is_empty() {
-                    return Err(format!(
-                        "在 '{group}' 组中找到了带有空缩写的活动模板，不允许使用此类活动模板"
-                    ));
-                }
-                if template.text.trim().is_empty() {
-                    return Err(format!(
-                        "在 '{group}' 组中找到了带有空文本的活动模板 '{key}'，此类活动模板没有意义"
-                    ));
-                }
-                if !names.insert(key.to_string()) {
-                    return Err(format!("{group} 组中存在重复的 `{key}` 活动模板"));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        let templates = self.effective_templates(cx);
-        let user = compute_user_templates(&templates, &self.defaults);
-        let deleted = compute_deleted_defaults(&templates, &self.defaults);
-        let user_value = serialize_user_templates(&user);
-        let deleted_value = serialize_deleted_defaults(&deleted);
-        let mut updates = Vec::new();
-        if self.default_shortcut != self.baseline_default_shortcut {
-            updates.push((
-                storage_key(KEY_DEFAULT_SHORTCUT),
-                SettingScope::Application,
-                Value::String(self.default_shortcut.storage().to_string()),
-            ));
-        }
-        if user_value != self.baseline_user_templates {
-            updates.push((
-                storage_key(KEY_USER_TEMPLATES),
-                SettingScope::Application,
-                user_value,
-            ));
-        }
-        if deleted_value != self.baseline_deleted_defaults {
-            updates.push((
-                storage_key(KEY_DELETED_DEFAULTS),
-                SettingScope::Application,
-                deleted_value,
-            ));
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
-        let current = self.effective_templates(cx);
-        let user = compute_user_templates(&current, &self.defaults);
-        let deleted = compute_deleted_defaults(&current, &self.defaults);
-        self.baseline_user_templates = serialize_user_templates(&user);
-        self.baseline_deleted_defaults = serialize_deleted_defaults(&deleted);
-        self.baseline_default_shortcut = self.default_shortcut;
-        self.baseline_templates = current;
-        let mut drafts = self.effective_draft_templates(cx);
-        drafts.sort_by(|a, b| template_cmp(&a.template, &b.template));
-        let selected_uid = match &self.selection {
-            Some(Selection::Template(uid)) => Some(*uid),
-            _ => None,
-        };
-        self.templates = drafts;
-        self.extra_groups.clear();
-        self.empty_group_checked.clear();
-        let next_selection = selected_uid.and_then(|uid| {
-            self.templates
-                .iter()
-                .any(|draft| draft.uid == uid)
-                .then_some(Selection::Template(uid))
-        });
-        self.selection = next_selection;
-        self.group_dialog = None;
-        self.variables_dialog = None;
-        self.open_menu = None;
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         let shortcut = load_default_shortcut(settings);
         let user = parse_user_templates_value(&load_raw(settings, KEY_USER_TEMPLATES));
         let deleted = parse_deleted_value(&load_raw(settings, KEY_DELETED_DEFAULTS));
@@ -1435,30 +1343,6 @@ impl LiveTemplatesUiState {
         self.text_input
             .update(cx, |input, cx| input.set_value("", window, cx));
     }
-}
-
-pub(super) fn watch_inputs(
-    state: &LiveTemplatesUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let mut subscriptions = Vec::new();
-    for input in [&state.abbreviation_input, &state.description_input] {
-        subscriptions.push(cx.subscribe(input, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.live_templates_sync_editor_inputs(cx);
-                cx.notify();
-            }
-        }));
-    }
-    subscriptions.push(
-        cx.subscribe(&state.text_input, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.live_templates_sync_editor_inputs(cx);
-                cx.notify();
-            }
-        }),
-    );
-    subscriptions
 }
 
 fn icon(svg: &'static [u8], width: f32, height: f32, color: Hsla) -> AnyElement {
@@ -1654,349 +1538,15 @@ fn menu_item(
         .into_any_element()
 }
 
-impl SettingsPagesHost {
-    fn live_templates_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn live_templates_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.live_templates_settings();
-        self.live_templates_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn live_templates_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.live_templates_ui.build_updates(cx)
-    }
-
-    pub(super) fn live_templates_mark_saved(&mut self, cx: &App) {
-        self.live_templates_ui.mark_saved(cx);
-    }
-
-    pub(super) fn live_templates_dirty(&self, cx: &App) -> bool {
-        self.live_templates_ui.is_dirty(cx)
-    }
-
-    pub(super) fn live_templates_validate(&self, cx: &App) -> Result<(), String> {
-        self.live_templates_ui.validate(cx)
-    }
-
-    pub fn live_templates_is_dirty(&self, cx: &App) -> bool {
-        self.live_templates_ui.is_dirty(cx)
-    }
-
-    pub fn live_templates_text_input(&self) -> Entity<TextareaState> {
-        self.live_templates_ui.text_input.clone()
-    }
-
-    pub fn live_templates_input(&self, field: &str) -> Option<Entity<InputState>> {
-        let state = &self.live_templates_ui;
-        match field {
-            "abbreviation" | "key" => Some(state.abbreviation_input.clone()),
-            "description" => Some(state.description_input.clone()),
-            "group_name" | "dialog_group_name" => state
-                .group_dialog
-                .as_ref()
-                .map(|dialog| dialog.input.clone()),
-            other => {
-                if let Some(rest) = other.strip_prefix("variable_expression_") {
-                    let index: usize = rest.parse().ok()?;
-                    state
-                        .variables_dialog
-                        .as_ref()?
-                        .rows
-                        .get(index)
-                        .map(|row| row.expression_input.clone())
-                } else if let Some(rest) = other.strip_prefix("variable_default_") {
-                    let index: usize = rest.parse().ok()?;
-                    state
-                        .variables_dialog
-                        .as_ref()?
-                        .rows
-                        .get(index)
-                        .map(|row| row.default_input.clone())
-                } else {
-                    None
-                }
-            }
-        }
-    }
-
-    pub fn live_templates_value(&self, field: &str) -> Option<String> {
-        let state = &self.live_templates_ui;
-        match field {
-            "default_shortcut" | "default_expand" => {
-                Some(state.default_shortcut.storage().to_string())
-            }
-            "default_shortcut_label" | "default_expand_label" => {
-                Some(state.default_shortcut.label().to_string())
-            }
-            "open_menu" => state.open_menu.map(|menu| menu.storage().to_string()),
-            "selection_kind" => Some(
-                match &state.selection {
-                    None => "none",
-                    Some(Selection::Group(_)) => "group",
-                    Some(Selection::Template(_)) => "template",
-                }
-                .to_string(),
-            ),
-            "selected_group" | "template_group" => match &state.selection {
-                Some(Selection::Group(path)) => Some(path.clone()),
-                Some(Selection::Template(uid)) => state
-                    .templates
-                    .iter()
-                    .find(|draft| draft.uid == *uid)
-                    .map(|draft| draft.template.group.clone()),
-                None => None,
-            },
-            "selected_key" | "abbreviation" | "template_key" => {
-                selected_draft(state).map(|draft| draft.template.key.clone())
-            }
-            "selected_description" | "description" | "template_description" => {
-                selected_draft(state).map(|draft| draft.template.description.clone())
-            }
-            "selected_text" | "text" | "template_text" => {
-                selected_draft(state).map(|draft| draft.template.text.clone())
-            }
-            "expand_with" | "shortcut" => {
-                selected_draft(state).map(|draft| draft.template.shortcut.storage().to_string())
-            }
-            "expand_with_label" => selected_draft(state).map(|draft| {
-                template_shortcut_label(draft.template.shortcut, state.default_shortcut)
-            }),
-            "to_reformat" => {
-                selected_draft(state).map(|draft| draft.template.to_reformat.to_string())
-            }
-            "context_label" => {
-                selected_draft(state).map(|draft| context_label(&draft.template.context))
-            }
-            "context_other" => selected_draft(state)
-                .map(|draft| context_other_enabled(&draft.template.context).to_string()),
-            "dialog" => {
-                if state.group_dialog.is_some() {
-                    Some("group".to_string())
-                } else if state.variables_dialog.is_some() {
-                    Some("variables".to_string())
-                } else {
-                    None
-                }
-            }
-            "dialog_title" => {
-                if state.group_dialog.is_some() {
-                    Some(GROUP_DIALOG_TITLE.to_string())
-                } else if state.variables_dialog.is_some() {
-                    Some(VARIABLES_DIALOG_TITLE.to_string())
-                } else {
-                    None
-                }
-            }
-            "group_dialog_error" => state
-                .group_dialog
-                .as_ref()
-                .and_then(|dialog| dialog.error.clone()),
-            "deleted_defaults_count" => {
-                let present: BTreeSet<(String, String)> = state
-                    .templates
-                    .iter()
-                    .map(|draft| (draft.template.group.clone(), draft.template.key.clone()))
-                    .collect();
-                let count = state
-                    .defaults
-                    .iter()
-                    .filter(|default| {
-                        !present.contains(&(default.group.clone(), default.key.clone()))
-                    })
-                    .count();
-                Some(count.to_string())
-            }
-            "add_enabled" => Some("true".to_string()),
-            "remove_enabled" => Some(state.selection.is_some().to_string()),
-            "duplicate_enabled" => {
-                Some(matches!(&state.selection, Some(Selection::Template(_))).to_string())
-            }
-            "restore_enabled" => {
-                let present: BTreeSet<(String, String)> = state
-                    .templates
-                    .iter()
-                    .map(|draft| (draft.template.group.clone(), draft.template.key.clone()))
-                    .collect();
-                let missing = state.defaults.iter().any(|default| {
-                    !present.contains(&(default.group.clone(), default.key.clone()))
-                });
-                Some(missing.to_string())
-            }
-            "group_dialog_open" => Some(state.group_dialog.is_some().to_string()),
-            "variables_dialog_open" => Some(state.variables_dialog.is_some().to_string()),
-            "dialog_open" => {
-                Some((state.group_dialog.is_some() || state.variables_dialog.is_some()).to_string())
-            }
-            _ => None,
-        }
-    }
-
-    pub fn live_templates_visible_rows(&self, cx: &App) -> Vec<(bool, String)> {
-        self.live_templates_ui
-            .visible_rows(cx)
-            .into_iter()
-            .map(|row| match row {
-                TreeRow::Group { path, .. } => (true, group_last_segment(&path).to_string()),
-                TreeRow::Template {
-                    key, description, ..
-                } => (false, row_template_text(&key, &description)),
-            })
-            .collect()
-    }
-
-    pub fn live_templates_row_count(&self, cx: &App) -> usize {
-        self.live_templates_ui.visible_rows(cx).len()
-    }
-
-    pub fn live_templates_row_text(&self, index: usize, cx: &App) -> Option<String> {
-        let rows = self.live_templates_ui.visible_rows(cx);
-        rows.get(index).map(|row| match row {
-            TreeRow::Group { path, .. } => group_last_segment(path).to_string(),
-            TreeRow::Template {
-                key, description, ..
-            } => row_template_text(key, description),
-        })
-    }
-
-    pub fn live_templates_row_check_state(&self, index: usize, cx: &App) -> Option<&'static str> {
-        let rows = self.live_templates_ui.visible_rows(cx);
-        match rows.get(index)? {
-            TreeRow::Group { state, .. } => Some(check_state_name(*state)),
-            TreeRow::Template { deactivated, .. } => Some(if *deactivated { "off" } else { "on" }),
-        }
-    }
-
-    pub fn live_templates_row_expanded(&self, index: usize, cx: &App) -> Option<bool> {
-        let rows = self.live_templates_ui.visible_rows(cx);
-        match rows.get(index)? {
-            TreeRow::Group { expanded, .. } => Some(*expanded),
-            TreeRow::Template { .. } => None,
-        }
-    }
-
-    pub fn live_templates_groups(&self, cx: &App) -> Vec<String> {
-        let effective = self.live_templates_ui.effective_draft_templates(cx);
-        let (_, roots) = build_group_map(&effective, &self.live_templates_ui.extra_groups);
-        roots
-            .into_iter()
-            .map(|path| group_last_segment(&path).to_string())
-            .collect()
-    }
-
-    pub fn live_templates_group_direct_count(&self, group: &str, cx: &App) -> usize {
-        let effective = self.live_templates_ui.effective_draft_templates(cx);
-        effective
-            .iter()
-            .filter(|draft| draft.template.group == group)
-            .count()
-    }
-
-    pub fn live_templates_group_template_count(&self, group: &str, cx: &App) -> usize {
-        let effective = self.live_templates_ui.effective_draft_templates(cx);
-        effective
-            .iter()
-            .filter(|draft| group_in_subtree(&draft.template.group, group))
-            .count()
-    }
-
-    pub fn live_templates_expanded_groups(&self) -> Vec<String> {
-        self.live_templates_ui
-            .expanded_groups
-            .iter()
-            .cloned()
-            .collect()
-    }
-
-    pub fn live_templates_selected(&self, cx: &App) -> Option<(String, String, String, String)> {
-        let state = &self.live_templates_ui;
-        let uid = match &state.selection {
-            Some(Selection::Template(uid)) => *uid,
-            _ => return None,
-        };
-        state
-            .effective_draft_templates(cx)
-            .into_iter()
-            .find(|draft| draft.uid == uid)
-            .map(|draft| {
-                (
-                    draft.template.group,
-                    draft.template.key,
-                    draft.template.description,
-                    draft.template.text,
-                )
-            })
-    }
-
-    pub fn live_templates_selected_variables(
-        &self,
-        cx: &App,
-    ) -> Vec<(String, String, String, bool)> {
-        let state = &self.live_templates_ui;
-        let uid = match &state.selection {
-            Some(Selection::Template(uid)) => *uid,
-            _ => return Vec::new(),
-        };
-        state
-            .effective_draft_templates(cx)
-            .into_iter()
-            .find(|draft| draft.uid == uid)
-            .map(|draft| -> Vec<(String, String, String, bool)> {
-                draft
-                    .template
-                    .variables
-                    .into_iter()
-                    .map(|variable| {
-                        (
-                            variable.name,
-                            variable.expression,
-                            variable.default_value,
-                            variable.always_stop_at,
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    pub fn live_templates_template_state(
-        &self,
-        group: &str,
-        key: &str,
-        cx: &App,
-    ) -> Option<(bool, String, String)> {
-        let effective = self.live_templates_ui.effective_draft_templates(cx);
-        effective
-            .into_iter()
-            .find(|draft| draft.template.group == group && draft.template.key == key)
-            .map(|draft| {
-                (
-                    draft.template.deactivated,
-                    draft.template.text,
-                    draft.template.description,
-                )
-            })
-    }
-
-    pub fn live_templates_restore_enabled(&self, cx: &App) -> bool {
-        let effective = self.live_templates_ui.effective_templates(cx);
-        defaults_missing(&effective, &self.live_templates_ui.defaults)
-    }
-
-    pub(crate) fn live_templates_sync_editor_inputs(&mut self, cx: &App) {
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
-    }
-
+impl LiveTemplatesUiState {
     fn live_templates_close_menu(&mut self, cx: &mut Context<Self>) {
-        if self.live_templates_ui.open_menu.take().is_some() {
+        if self.open_menu.take().is_some() {
             cx.notify();
         }
     }
 
     fn live_templates_toggle_menu(&mut self, menu: OpenMenu, cx: &mut Context<Self>) {
-        self.live_templates_ui.open_menu = if self.live_templates_ui.open_menu == Some(menu) {
+        self.open_menu = if self.open_menu == Some(menu) {
             None
         } else {
             Some(menu)
@@ -2009,8 +1559,8 @@ impl SettingsPagesHost {
         shortcut: DefaultShortcut,
         cx: &mut Context<Self>,
     ) {
-        self.live_templates_ui.default_shortcut = shortcut;
-        self.live_templates_ui.open_menu = None;
+        self.default_shortcut = shortcut;
+        self.open_menu = None;
         cx.notify();
     }
 
@@ -2019,52 +1569,37 @@ impl SettingsPagesHost {
         shortcut: TemplateShortcut,
         cx: &mut Context<Self>,
     ) {
-        let Some(Selection::Template(uid)) = &self.live_templates_ui.selection else {
+        let Some(Selection::Template(uid)) = &self.selection else {
             return;
         };
         let uid = *uid;
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
-        if let Some(draft) = self
-            .live_templates_ui
-            .templates
-            .iter_mut()
-            .find(|draft| draft.uid == uid)
-        {
+        self.sync_selected_inputs_to_draft(cx);
+        if let Some(draft) = self.templates.iter_mut().find(|draft| draft.uid == uid) {
             draft.template.shortcut = shortcut;
         }
-        self.live_templates_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
     fn live_templates_toggle_reformat(&mut self, cx: &mut Context<Self>) {
-        let Some(Selection::Template(uid)) = &self.live_templates_ui.selection else {
+        let Some(Selection::Template(uid)) = &self.selection else {
             return;
         };
         let uid = *uid;
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
-        if let Some(draft) = self
-            .live_templates_ui
-            .templates
-            .iter_mut()
-            .find(|draft| draft.uid == uid)
-        {
+        self.sync_selected_inputs_to_draft(cx);
+        if let Some(draft) = self.templates.iter_mut().find(|draft| draft.uid == uid) {
             draft.template.to_reformat = !draft.template.to_reformat;
         }
         cx.notify();
     }
 
     fn live_templates_toggle_context_other(&mut self, cx: &mut Context<Self>) {
-        let Some(Selection::Template(uid)) = &self.live_templates_ui.selection else {
+        let Some(Selection::Template(uid)) = &self.selection else {
             return;
         };
         let uid = *uid;
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
-        if let Some(draft) = self
-            .live_templates_ui
-            .templates
-            .iter_mut()
-            .find(|draft| draft.uid == uid)
-        {
+        self.sync_selected_inputs_to_draft(cx);
+        if let Some(draft) = self.templates.iter_mut().find(|draft| draft.uid == uid) {
             let current = context_other_enabled(&draft.template.context);
             draft
                 .template
@@ -2075,8 +1610,8 @@ impl SettingsPagesHost {
     }
 
     fn live_templates_toggle_group(&mut self, path: String, cx: &mut Context<Self>) {
-        if !self.live_templates_ui.expanded_groups.remove(&path) {
-            self.live_templates_ui.expanded_groups.insert(path);
+        if !self.expanded_groups.remove(&path) {
+            self.expanded_groups.insert(path);
         }
         cx.notify();
     }
@@ -2088,9 +1623,7 @@ impl SettingsPagesHost {
                 current.push_str("//");
             }
             current.push_str(part);
-            self.live_templates_ui
-                .expanded_groups
-                .insert(current.clone());
+            self.expanded_groups.insert(current.clone());
         }
     }
 
@@ -2100,51 +1633,40 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rows = self.live_templates_ui.visible_rows(cx);
+        let rows = self.visible_rows(cx);
         let Some(row) = rows.get(index).cloned() else {
             return;
         };
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
+        self.sync_selected_inputs_to_draft(cx);
         match row {
             TreeRow::Group { path, .. } => {
-                self.live_templates_ui.selection = Some(Selection::Group(path));
+                self.selection = Some(Selection::Group(path));
             }
             TreeRow::Template { uid, .. } => {
-                self.live_templates_ui.selection = Some(Selection::Template(uid));
+                self.selection = Some(Selection::Template(uid));
             }
         }
-        self.live_templates_ui.open_menu = None;
-        self.live_templates_ui.load_selected_inputs(window, cx);
+        self.open_menu = None;
+        self.load_selected_inputs(window, cx);
         cx.notify();
     }
 
     fn live_templates_toggle_group_check(&mut self, path: String, cx: &mut Context<Self>) {
-        let effective = self.live_templates_ui.effective_draft_templates(cx);
+        let effective = self.effective_draft_templates(cx);
         let descendants: BTreeSet<u64> = effective
             .iter()
             .filter(|draft| group_in_subtree(&draft.template.group, &path))
             .map(|draft| draft.uid)
             .collect();
         if descendants.is_empty() {
-            let current = self
-                .live_templates_ui
-                .empty_group_checked
-                .get(&path)
-                .copied()
-                .unwrap_or(true);
-            self.live_templates_ui
-                .empty_group_checked
-                .insert(path, !current);
+            let current = self.empty_group_checked.get(&path).copied().unwrap_or(true);
+            self.empty_group_checked.insert(path, !current);
             cx.notify();
             return;
         }
-        let state = group_check_state(
-            &effective,
-            &path,
-            &self.live_templates_ui.empty_group_checked,
-        );
+        let state = group_check_state(&effective, &path, &self.empty_group_checked);
         let next_active = state != CheckState::On;
-        for draft in &mut self.live_templates_ui.templates {
+        for draft in &mut self.templates {
             if descendants.contains(&draft.uid) {
                 draft.template.deactivated = !next_active;
             }
@@ -2153,22 +1675,16 @@ impl SettingsPagesHost {
     }
 
     fn live_templates_toggle_template_check(&mut self, uid: u64, cx: &mut Context<Self>) {
-        if let Some(draft) = self
-            .live_templates_ui
-            .templates
-            .iter_mut()
-            .find(|draft| draft.uid == uid)
-        {
+        if let Some(draft) = self.templates.iter_mut().find(|draft| draft.uid == uid) {
             draft.template.deactivated = !draft.template.deactivated;
             cx.notify();
         }
     }
 
     fn live_templates_add_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
-        let group = match &self.live_templates_ui.selection {
+        self.sync_selected_inputs_to_draft(cx);
+        let group = match &self.selection {
             Some(Selection::Template(uid)) => self
-                .live_templates_ui
                 .templates
                 .iter()
                 .find(|draft| draft.uid == *uid)
@@ -2177,41 +1693,38 @@ impl SettingsPagesHost {
             None => None,
         }
         .unwrap_or_else(|| USER_GROUP.to_string());
-        let uid = self.live_templates_ui.next_uid;
-        self.live_templates_ui.next_uid += 1;
-        self.live_templates_ui.templates.push(DraftTemplate {
+        let uid = self.next_uid;
+        self.next_uid += 1;
+        self.templates.push(DraftTemplate {
             uid,
             template: LiveTemplate::new_user(group.clone()),
         });
-        self.live_templates_ui
-            .extra_groups
-            .retain(|existing| existing != &group);
-        self.live_templates_ui.selection = Some(Selection::Template(uid));
-        self.live_templates_ui.open_menu = None;
+        self.extra_groups.retain(|existing| existing != &group);
+        self.selection = Some(Selection::Template(uid));
+        self.open_menu = None;
         self.live_templates_expand_to_group(&group);
-        self.live_templates_ui.load_selected_inputs(window, cx);
-        self.live_templates_ui
-            .abbreviation_input
+        self.load_selected_inputs(window, cx);
+        self.abbreviation_input
             .update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
 
     fn live_templates_open_group_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.live_templates_ui.group_dialog.is_some() {
+        if self.group_dialog.is_some() {
             return;
         }
-        self.live_templates_ui.open_menu = None;
+        self.open_menu = None;
         let input = cx.new(|cx| InputState::new(window, cx));
         let subscription = cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
             if !matches!(event, InputEvent::Change) {
                 return;
             }
-            if let Some(dialog) = this.live_templates_ui.group_dialog.as_mut() {
+            if let Some(dialog) = this.group_dialog.as_mut() {
                 dialog.error = None;
             }
             cx.notify();
         });
-        self.live_templates_ui.group_dialog = Some(GroupDialogState {
+        self.group_dialog = Some(GroupDialogState {
             input,
             error: None,
             _subscriptions: vec![subscription],
@@ -2220,13 +1733,12 @@ impl SettingsPagesHost {
     }
 
     fn live_templates_cancel_group_dialog(&mut self, cx: &mut Context<Self>) {
-        self.live_templates_ui.group_dialog = None;
+        self.group_dialog = None;
         cx.notify();
     }
 
     fn live_templates_confirm_group_dialog(&mut self, cx: &mut Context<Self>) {
         let Some(name) = self
-            .live_templates_ui
             .group_dialog
             .as_ref()
             .map(|dialog| dialog.input.read(cx).value().trim().to_string())
@@ -2241,26 +1753,26 @@ impl SettingsPagesHost {
             None
         };
         if let Some(message) = invalid_message {
-            if let Some(dialog) = self.live_templates_ui.group_dialog.as_mut() {
+            if let Some(dialog) = self.group_dialog.as_mut() {
                 dialog.error = Some(message.to_string());
             }
             cx.notify();
             return;
         }
-        let effective = self.live_templates_ui.effective_draft_templates(cx);
-        let paths = group_paths_in_use(&effective, &self.live_templates_ui.extra_groups);
+        let effective = self.effective_draft_templates(cx);
+        let paths = group_paths_in_use(&effective, &self.extra_groups);
         if paths.contains(&name) {
-            if let Some(dialog) = self.live_templates_ui.group_dialog.as_mut() {
+            if let Some(dialog) = self.group_dialog.as_mut() {
                 dialog.error = Some("已存在同名模板组".to_string());
             }
             cx.notify();
             return;
         }
-        if !self.live_templates_ui.extra_groups.contains(&name) {
-            self.live_templates_ui.extra_groups.push(name.clone());
+        if !self.extra_groups.contains(&name) {
+            self.extra_groups.push(name.clone());
         }
-        self.live_templates_ui.selection = Some(Selection::Group(name.clone()));
-        self.live_templates_ui.group_dialog = None;
+        self.selection = Some(Selection::Group(name.clone()));
+        self.group_dialog = None;
         self.live_templates_expand_to_group(&name);
         cx.notify();
     }
@@ -2270,16 +1782,15 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.live_templates_ui.variables_dialog.is_some() {
+        if self.variables_dialog.is_some() {
             return;
         }
-        let Some(Selection::Template(uid)) = &self.live_templates_ui.selection else {
+        let Some(Selection::Template(uid)) = &self.selection else {
             return;
         };
         let uid = *uid;
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
+        self.sync_selected_inputs_to_draft(cx);
         let Some(template) = self
-            .live_templates_ui
             .templates
             .iter()
             .find(|draft| draft.uid == uid)
@@ -2335,22 +1846,21 @@ impl SettingsPagesHost {
                 always_stop_at,
             });
         }
-        self.live_templates_ui.variables_dialog = Some(VariablesDialogState {
+        self.variables_dialog = Some(VariablesDialogState {
             rows,
             _subscriptions: subscriptions,
         });
-        self.live_templates_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
     fn live_templates_cancel_variables_dialog(&mut self, cx: &mut Context<Self>) {
-        self.live_templates_ui.variables_dialog = None;
+        self.variables_dialog = None;
         cx.notify();
     }
 
     fn live_templates_toggle_variable_skip(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(row) = self
-            .live_templates_ui
             .variables_dialog
             .as_mut()
             .and_then(|dialog| dialog.rows.get_mut(index))
@@ -2361,7 +1871,7 @@ impl SettingsPagesHost {
     }
 
     fn live_templates_confirm_variables_dialog(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.live_templates_ui.variables_dialog.take() else {
+        let Some(dialog) = self.variables_dialog.take() else {
             return;
         };
         let variables: Vec<TemplateVariable> = dialog
@@ -2374,30 +1884,24 @@ impl SettingsPagesHost {
                 always_stop_at: row.always_stop_at,
             })
             .collect();
-        let Some(Selection::Template(uid)) = &self.live_templates_ui.selection else {
+        let Some(Selection::Template(uid)) = &self.selection else {
             return;
         };
         let uid = *uid;
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
-        if let Some(draft) = self
-            .live_templates_ui
-            .templates
-            .iter_mut()
-            .find(|draft| draft.uid == uid)
-        {
+        self.sync_selected_inputs_to_draft(cx);
+        if let Some(draft) = self.templates.iter_mut().find(|draft| draft.uid == uid) {
             draft.template.variables = variables;
         }
         cx.notify();
     }
 
     fn live_templates_duplicate_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Selection::Template(uid)) = &self.live_templates_ui.selection else {
+        let Some(Selection::Template(uid)) = &self.selection else {
             return;
         };
         let uid = *uid;
-        self.live_templates_ui.sync_selected_inputs_to_draft(cx);
+        self.sync_selected_inputs_to_draft(cx);
         let Some(mut copy) = self
-            .live_templates_ui
             .templates
             .iter()
             .find(|draft| draft.uid == uid)
@@ -2407,59 +1911,46 @@ impl SettingsPagesHost {
         };
         copy.key = ABBREVIATION.to_string();
         let group = copy.group.clone();
-        let new_uid = self.live_templates_ui.next_uid;
-        self.live_templates_ui.next_uid += 1;
-        self.live_templates_ui.templates.push(DraftTemplate {
+        let new_uid = self.next_uid;
+        self.next_uid += 1;
+        self.templates.push(DraftTemplate {
             uid: new_uid,
             template: copy,
         });
-        self.live_templates_ui.selection = Some(Selection::Template(new_uid));
-        self.live_templates_ui.open_menu = None;
+        self.selection = Some(Selection::Template(new_uid));
+        self.open_menu = None;
         self.live_templates_expand_to_group(&group);
-        self.live_templates_ui.load_selected_inputs(window, cx);
-        self.live_templates_ui
-            .abbreviation_input
+        self.load_selected_inputs(window, cx);
+        self.abbreviation_input
             .update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
 
     fn live_templates_remove_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.live_templates_ui.selection.clone() {
+        match self.selection.clone() {
             Some(Selection::Group(path)) => {
-                self.live_templates_ui.sync_selected_inputs_to_draft(cx);
-                self.live_templates_ui
-                    .templates
+                self.sync_selected_inputs_to_draft(cx);
+                self.templates
                     .retain(|draft| !group_in_subtree(&draft.template.group, &path));
-                self.live_templates_ui
-                    .extra_groups
+                self.extra_groups
                     .retain(|group| !group_in_subtree(group, &path));
-                self.live_templates_ui
-                    .empty_group_checked
+                self.empty_group_checked
                     .retain(|group, _| !group_in_subtree(group, &path));
-                self.live_templates_ui
-                    .expanded_groups
+                self.expanded_groups
                     .retain(|group| !group_in_subtree(group, &path));
-                self.live_templates_ui.selection = None;
-                self.live_templates_ui.open_menu = None;
-                self.live_templates_ui.load_selected_inputs(window, cx);
+                self.selection = None;
+                self.open_menu = None;
+                self.load_selected_inputs(window, cx);
                 cx.notify();
             }
             Some(Selection::Template(uid)) => {
-                self.live_templates_ui.sync_selected_inputs_to_draft(cx);
-                let Some(position) = self
-                    .live_templates_ui
-                    .templates
-                    .iter()
-                    .position(|draft| draft.uid == uid)
+                self.sync_selected_inputs_to_draft(cx);
+                let Some(position) = self.templates.iter().position(|draft| draft.uid == uid)
                 else {
                     return;
                 };
-                let group = self.live_templates_ui.templates[position]
-                    .template
-                    .group
-                    .clone();
+                let group = self.templates[position].template.group.clone();
                 let mut group_templates: Vec<DraftTemplate> = self
-                    .live_templates_ui
                     .templates
                     .iter()
                     .filter(|draft| draft.template.group == group)
@@ -2482,18 +1973,17 @@ impl SettingsPagesHost {
                 } else {
                     None
                 };
-                self.live_templates_ui.templates.remove(position);
+                self.templates.remove(position);
                 let has_any_left = self
-                    .live_templates_ui
                     .templates
                     .iter()
                     .any(|draft| draft.template.group == group);
-                if !has_any_left && !self.live_templates_ui.extra_groups.contains(&group) {
-                    self.live_templates_ui.extra_groups.push(group);
+                if !has_any_left && !self.extra_groups.contains(&group) {
+                    self.extra_groups.push(group);
                 }
-                self.live_templates_ui.selection = next_uid.map(Selection::Template);
-                self.live_templates_ui.open_menu = None;
-                self.live_templates_ui.load_selected_inputs(window, cx);
+                self.selection = next_uid.map(Selection::Template);
+                self.open_menu = None;
+                self.load_selected_inputs(window, cx);
                 cx.notify();
             }
             None => {}
@@ -2501,13 +1991,12 @@ impl SettingsPagesHost {
     }
 
     fn live_templates_restore_defaults(&mut self, cx: &mut Context<Self>) {
-        let effective = self.live_templates_ui.effective_templates(cx);
+        let effective = self.effective_templates(cx);
         let present: BTreeSet<(String, String)> = effective
             .iter()
             .map(|template| (template.group.clone(), template.key.clone()))
             .collect();
         let missing: Vec<LiveTemplate> = self
-            .live_templates_ui
             .defaults
             .iter()
             .filter(|default| !present.contains(&(default.group.clone(), default.key.clone())))
@@ -2517,13 +2006,11 @@ impl SettingsPagesHost {
             return;
         }
         for template in missing {
-            let uid = self.live_templates_ui.next_uid;
-            self.live_templates_ui.next_uid += 1;
-            self.live_templates_ui
-                .templates
-                .push(DraftTemplate { uid, template });
+            let uid = self.next_uid;
+            self.next_uid += 1;
+            self.templates.push(DraftTemplate { uid, template });
         }
-        self.live_templates_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
@@ -2540,7 +2027,7 @@ impl SettingsPagesHost {
     ) -> AnyElement {
         let indent = depth as f32 * TREE_INDENT;
         let is_selected = matches!(
-            &self.live_templates_ui.selection,
+            &self.selection,
             Some(Selection::Group(selected)) if selected == path
         );
         let display_name = group_last_segment(path).to_string();
@@ -2649,7 +2136,7 @@ impl SettingsPagesHost {
     ) -> AnyElement {
         let indent = depth as f32 * TREE_INDENT;
         let is_selected = matches!(
-            &self.live_templates_ui.selection,
+            &self.selection,
             Some(Selection::Template(selected)) if *selected == uid
         );
         let row_text = row_template_text(key, description);
@@ -2722,9 +2209,135 @@ impl SettingsPagesHost {
         row = row.child(label);
         row.into_any_element()
     }
+}
 
-    pub(super) fn live_templates_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.live_templates_ui;
+impl OwnedPageState for LiveTemplatesUiState {
+    const PAGE_ID: &'static str = "editor.live-templates";
+    const KEY_PREFIX: &'static str =
+        keyide_platform::product_settings_key_prefix!("editor.live-templates.");
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        let mut inputs = vec![
+            self.abbreviation_input.clone(),
+            self.description_input.clone(),
+        ];
+        if let Some(dialog) = &self.group_dialog {
+            inputs.push(dialog.input.clone());
+        }
+        if let Some(dialog) = &self.variables_dialog {
+            for row in &dialog.rows {
+                inputs.push(row.expression_input.clone());
+                inputs.push(row.default_input.clone());
+            }
+        }
+        inputs
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        if self.default_shortcut != self.baseline_default_shortcut {
+            return true;
+        }
+        let current = self.effective_templates(cx);
+        !templates_equal_sequence(&current, &self.baseline_templates)
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        let templates = self.effective_templates(cx);
+        let mut groups: Vec<String> = Vec::new();
+        for template in &templates {
+            if !groups.iter().any(|group| group == &template.group) {
+                groups.push(template.group.clone());
+            }
+        }
+        for group in groups {
+            let mut names: BTreeSet<String> = BTreeSet::new();
+            for template in templates.iter().filter(|template| template.group == group) {
+                let key = template.key.trim();
+                if key.is_empty() {
+                    return Err(format!(
+                        "在 '{group}' 组中找到了带有空缩写的活动模板，不允许使用此类活动模板"
+                    ));
+                }
+                if template.text.trim().is_empty() {
+                    return Err(format!(
+                        "在 '{group}' 组中找到了带有空文本的活动模板 '{key}'，此类活动模板没有意义"
+                    ));
+                }
+                if !names.insert(key.to_string()) {
+                    return Err(format!("{group} 组中存在重复的 `{key}` 活动模板"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let templates = self.effective_templates(cx);
+        let user = compute_user_templates(&templates, &self.defaults);
+        let deleted = compute_deleted_defaults(&templates, &self.defaults);
+        let user_value = serialize_user_templates(&user);
+        let deleted_value = serialize_deleted_defaults(&deleted);
+        let mut updates = Vec::new();
+        if self.default_shortcut != self.baseline_default_shortcut {
+            updates.push((
+                storage_key(KEY_DEFAULT_SHORTCUT),
+                SettingScope::Application,
+                Value::String(self.default_shortcut.storage().to_string()),
+            ));
+        }
+        if user_value != self.baseline_user_templates {
+            updates.push((
+                storage_key(KEY_USER_TEMPLATES),
+                SettingScope::Application,
+                user_value,
+            ));
+        }
+        if deleted_value != self.baseline_deleted_defaults {
+            updates.push((
+                storage_key(KEY_DELETED_DEFAULTS),
+                SettingScope::Application,
+                deleted_value,
+            ));
+        }
+        updates
+    }
+
+    fn mark_saved(&mut self, cx: &App) {
+        let current = self.effective_templates(cx);
+        let user = compute_user_templates(&current, &self.defaults);
+        let deleted = compute_deleted_defaults(&current, &self.defaults);
+        self.baseline_user_templates = serialize_user_templates(&user);
+        self.baseline_deleted_defaults = serialize_deleted_defaults(&deleted);
+        self.baseline_default_shortcut = self.default_shortcut;
+        self.baseline_templates = current;
+        let mut drafts = self.effective_draft_templates(cx);
+        drafts.sort_by(|a, b| template_cmp(&a.template, &b.template));
+        let selected_uid = match &self.selection {
+            Some(Selection::Template(uid)) => Some(*uid),
+            _ => None,
+        };
+        self.templates = drafts;
+        self.extra_groups.clear();
+        self.empty_group_checked.clear();
+        let next_selection = selected_uid.and_then(|uid| {
+            self.templates
+                .iter()
+                .any(|draft| draft.uid == uid)
+                .then_some(Selection::Template(uid))
+        });
+        self.selection = next_selection;
+        self.group_dialog = None;
+        self.variables_dialog = None;
+        self.open_menu = None;
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
+        cx.notify();
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let effective = state.effective_draft_templates(cx);
         let rows = state.visible_rows_for(&effective);
         let selected_template: Option<LiveTemplate> = match &state.selection {
@@ -3871,5 +3484,330 @@ impl SettingsPagesHost {
             page = page.child(overlay);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn live_templates_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<LiveTemplatesUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn live_templates_text_input(&self, cx: &App) -> Entity<TextareaState> {
+        self.owned_page_state::<LiveTemplatesUiState>(cx)
+            .text_input
+            .clone()
+    }
+
+    pub fn live_templates_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let state = self.owned_page_state::<LiveTemplatesUiState>(cx);
+        match field {
+            "abbreviation" | "key" => Some(state.abbreviation_input.clone()),
+            "description" => Some(state.description_input.clone()),
+            "group_name" | "dialog_group_name" => state
+                .group_dialog
+                .as_ref()
+                .map(|dialog| dialog.input.clone()),
+            other => {
+                if let Some(rest) = other.strip_prefix("variable_expression_") {
+                    let index: usize = rest.parse().ok()?;
+                    state
+                        .variables_dialog
+                        .as_ref()?
+                        .rows
+                        .get(index)
+                        .map(|row| row.expression_input.clone())
+                } else if let Some(rest) = other.strip_prefix("variable_default_") {
+                    let index: usize = rest.parse().ok()?;
+                    state
+                        .variables_dialog
+                        .as_ref()?
+                        .rows
+                        .get(index)
+                        .map(|row| row.default_input.clone())
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    pub fn live_templates_value(&self, field: &str, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<LiveTemplatesUiState>(cx);
+        match field {
+            "default_shortcut" | "default_expand" => {
+                Some(state.default_shortcut.storage().to_string())
+            }
+            "default_shortcut_label" | "default_expand_label" => {
+                Some(state.default_shortcut.label().to_string())
+            }
+            "open_menu" => state.open_menu.map(|menu| menu.storage().to_string()),
+            "selection_kind" => Some(
+                match &state.selection {
+                    None => "none",
+                    Some(Selection::Group(_)) => "group",
+                    Some(Selection::Template(_)) => "template",
+                }
+                .to_string(),
+            ),
+            "selected_group" | "template_group" => match &state.selection {
+                Some(Selection::Group(path)) => Some(path.clone()),
+                Some(Selection::Template(uid)) => state
+                    .templates
+                    .iter()
+                    .find(|draft| draft.uid == *uid)
+                    .map(|draft| draft.template.group.clone()),
+                None => None,
+            },
+            "selected_key" | "abbreviation" | "template_key" => {
+                selected_draft(state).map(|draft| draft.template.key.clone())
+            }
+            "selected_description" | "description" | "template_description" => {
+                selected_draft(state).map(|draft| draft.template.description.clone())
+            }
+            "selected_text" | "text" | "template_text" => {
+                selected_draft(state).map(|draft| draft.template.text.clone())
+            }
+            "expand_with" | "shortcut" => {
+                selected_draft(state).map(|draft| draft.template.shortcut.storage().to_string())
+            }
+            "expand_with_label" => selected_draft(state).map(|draft| {
+                template_shortcut_label(draft.template.shortcut, state.default_shortcut)
+            }),
+            "to_reformat" => {
+                selected_draft(state).map(|draft| draft.template.to_reformat.to_string())
+            }
+            "context_label" => {
+                selected_draft(state).map(|draft| context_label(&draft.template.context))
+            }
+            "context_other" => selected_draft(state)
+                .map(|draft| context_other_enabled(&draft.template.context).to_string()),
+            "dialog" => {
+                if state.group_dialog.is_some() {
+                    Some("group".to_string())
+                } else if state.variables_dialog.is_some() {
+                    Some("variables".to_string())
+                } else {
+                    None
+                }
+            }
+            "dialog_title" => {
+                if state.group_dialog.is_some() {
+                    Some(GROUP_DIALOG_TITLE.to_string())
+                } else if state.variables_dialog.is_some() {
+                    Some(VARIABLES_DIALOG_TITLE.to_string())
+                } else {
+                    None
+                }
+            }
+            "group_dialog_error" => state
+                .group_dialog
+                .as_ref()
+                .and_then(|dialog| dialog.error.clone()),
+            "deleted_defaults_count" => {
+                let present: BTreeSet<(String, String)> = state
+                    .templates
+                    .iter()
+                    .map(|draft| (draft.template.group.clone(), draft.template.key.clone()))
+                    .collect();
+                let count = state
+                    .defaults
+                    .iter()
+                    .filter(|default| {
+                        !present.contains(&(default.group.clone(), default.key.clone()))
+                    })
+                    .count();
+                Some(count.to_string())
+            }
+            "add_enabled" => Some("true".to_string()),
+            "remove_enabled" => Some(state.selection.is_some().to_string()),
+            "duplicate_enabled" => {
+                Some(matches!(&state.selection, Some(Selection::Template(_))).to_string())
+            }
+            "restore_enabled" => {
+                let present: BTreeSet<(String, String)> = state
+                    .templates
+                    .iter()
+                    .map(|draft| (draft.template.group.clone(), draft.template.key.clone()))
+                    .collect();
+                let missing = state.defaults.iter().any(|default| {
+                    !present.contains(&(default.group.clone(), default.key.clone()))
+                });
+                Some(missing.to_string())
+            }
+            "group_dialog_open" => Some(state.group_dialog.is_some().to_string()),
+            "variables_dialog_open" => Some(state.variables_dialog.is_some().to_string()),
+            "dialog_open" => {
+                Some((state.group_dialog.is_some() || state.variables_dialog.is_some()).to_string())
+            }
+            _ => None,
+        }
+    }
+
+    pub fn live_templates_visible_rows(&self, cx: &App) -> Vec<(bool, String)> {
+        self.owned_page_state::<LiveTemplatesUiState>(cx)
+            .visible_rows(cx)
+            .into_iter()
+            .map(|row| match row {
+                TreeRow::Group { path, .. } => (true, group_last_segment(&path).to_string()),
+                TreeRow::Template {
+                    key, description, ..
+                } => (false, row_template_text(&key, &description)),
+            })
+            .collect()
+    }
+
+    pub fn live_templates_row_count(&self, cx: &App) -> usize {
+        self.owned_page_state::<LiveTemplatesUiState>(cx)
+            .visible_rows(cx)
+            .len()
+    }
+
+    pub fn live_templates_row_text(&self, index: usize, cx: &App) -> Option<String> {
+        let rows = self
+            .owned_page_state::<LiveTemplatesUiState>(cx)
+            .visible_rows(cx);
+        rows.get(index).map(|row| match row {
+            TreeRow::Group { path, .. } => group_last_segment(path).to_string(),
+            TreeRow::Template {
+                key, description, ..
+            } => row_template_text(key, description),
+        })
+    }
+
+    pub fn live_templates_row_check_state(&self, index: usize, cx: &App) -> Option<&'static str> {
+        let rows = self
+            .owned_page_state::<LiveTemplatesUiState>(cx)
+            .visible_rows(cx);
+        match rows.get(index)? {
+            TreeRow::Group { state, .. } => Some(check_state_name(*state)),
+            TreeRow::Template { deactivated, .. } => Some(if *deactivated { "off" } else { "on" }),
+        }
+    }
+
+    pub fn live_templates_row_expanded(&self, index: usize, cx: &App) -> Option<bool> {
+        let rows = self
+            .owned_page_state::<LiveTemplatesUiState>(cx)
+            .visible_rows(cx);
+        match rows.get(index)? {
+            TreeRow::Group { expanded, .. } => Some(*expanded),
+            TreeRow::Template { .. } => None,
+        }
+    }
+
+    pub fn live_templates_groups(&self, cx: &App) -> Vec<String> {
+        let state = self.owned_page_state::<LiveTemplatesUiState>(cx);
+        let effective = state.effective_draft_templates(cx);
+        let (_, roots) = build_group_map(&effective, &state.extra_groups);
+        roots
+            .into_iter()
+            .map(|path| group_last_segment(&path).to_string())
+            .collect()
+    }
+
+    pub fn live_templates_group_direct_count(&self, group: &str, cx: &App) -> usize {
+        let effective = self
+            .owned_page_state::<LiveTemplatesUiState>(cx)
+            .effective_draft_templates(cx);
+        effective
+            .iter()
+            .filter(|draft| draft.template.group == group)
+            .count()
+    }
+
+    pub fn live_templates_group_template_count(&self, group: &str, cx: &App) -> usize {
+        let effective = self
+            .owned_page_state::<LiveTemplatesUiState>(cx)
+            .effective_draft_templates(cx);
+        effective
+            .iter()
+            .filter(|draft| group_in_subtree(&draft.template.group, group))
+            .count()
+    }
+
+    pub fn live_templates_expanded_groups(&self, cx: &App) -> Vec<String> {
+        self.owned_page_state::<LiveTemplatesUiState>(cx)
+            .expanded_groups
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    pub fn live_templates_selected(&self, cx: &App) -> Option<(String, String, String, String)> {
+        let state = self.owned_page_state::<LiveTemplatesUiState>(cx);
+        let uid = match &state.selection {
+            Some(Selection::Template(uid)) => *uid,
+            _ => return None,
+        };
+        state
+            .effective_draft_templates(cx)
+            .into_iter()
+            .find(|draft| draft.uid == uid)
+            .map(|draft| {
+                (
+                    draft.template.group,
+                    draft.template.key,
+                    draft.template.description,
+                    draft.template.text,
+                )
+            })
+    }
+
+    pub fn live_templates_selected_variables(
+        &self,
+        cx: &App,
+    ) -> Vec<(String, String, String, bool)> {
+        let state = self.owned_page_state::<LiveTemplatesUiState>(cx);
+        let uid = match &state.selection {
+            Some(Selection::Template(uid)) => *uid,
+            _ => return Vec::new(),
+        };
+        state
+            .effective_draft_templates(cx)
+            .into_iter()
+            .find(|draft| draft.uid == uid)
+            .map(|draft| -> Vec<(String, String, String, bool)> {
+                draft
+                    .template
+                    .variables
+                    .into_iter()
+                    .map(|variable| {
+                        (
+                            variable.name,
+                            variable.expression,
+                            variable.default_value,
+                            variable.always_stop_at,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn live_templates_template_state(
+        &self,
+        group: &str,
+        key: &str,
+        cx: &App,
+    ) -> Option<(bool, String, String)> {
+        let effective = self
+            .owned_page_state::<LiveTemplatesUiState>(cx)
+            .effective_draft_templates(cx);
+        effective
+            .into_iter()
+            .find(|draft| draft.template.group == group && draft.template.key == key)
+            .map(|draft| {
+                (
+                    draft.template.deactivated,
+                    draft.template.text,
+                    draft.template.description,
+                )
+            })
+    }
+
+    pub fn live_templates_restore_enabled(&self, cx: &App) -> bool {
+        let state = self.owned_page_state::<LiveTemplatesUiState>(cx);
+        let effective = state.effective_templates(cx);
+        defaults_missing(&effective, &state.defaults)
     }
 }

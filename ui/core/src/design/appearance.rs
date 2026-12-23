@@ -41,6 +41,10 @@ pub type ApplyEditorSurfaceFn = Rc<dyn Fn(&mut App)>;
 pub type SyncOverlayOffsetsFn = Rc<dyn Fn(&mut App)>;
 /// 同步图标主题明暗回调。
 pub type SyncIconsToThemeModeFn = Rc<dyn Fn(&mut App)>;
+/// Reads the locale from a product-compatible settings store.
+pub type ReadLocaleCompatibilityFn = Rc<dyn Fn(&Application) -> Option<String>>;
+/// Persists the locale to a product-compatible settings store.
+pub type WriteLocaleCompatibilityFn = Rc<dyn Fn(&Application, &str) -> Result<(), String>>;
 
 /// 外观提供者宿主回调（产品注入）。
 pub struct AppearanceHost {
@@ -57,6 +61,8 @@ pub struct AppearanceHost {
     pub apply_editor_surface: ApplyEditorSurfaceFn,
     pub sync_overlay_offsets: SyncOverlayOffsetsFn,
     pub sync_icons_to_theme_mode: SyncIconsToThemeModeFn,
+    pub read_locale_compatibility: ReadLocaleCompatibilityFn,
+    pub write_locale_compatibility: WriteLocaleCompatibilityFn,
 }
 
 struct AppearanceHostState(Option<Rc<AppearanceHost>>);
@@ -81,13 +87,16 @@ pub fn install(application: &Application, themes_dir: &Path, cx: &mut App) -> Ve
     (host.install_i18n)(application);
     let mut failures = (host.install_theme)(themes_dir, application, cx);
     failures.extend((host.install_icons)(application, cx));
-    let settings = match load_appearance_settings(application) {
+    let mut settings = match load_appearance_settings(application) {
         Ok(settings) => settings,
         Err(error) => {
             failures.push(format!("读取外观设置失败: {error}"));
             AppearanceSettings::default()
         }
     };
+    if settings.language.is_none() {
+        settings.language = (host.read_locale_compatibility)(application);
+    }
     failures.extend(apply_settings(application, &settings, cx));
     failures
 }
@@ -287,6 +296,8 @@ pub fn set_language(
     {
         return Err(format!("找不到界面语言: {target}"));
     }
+    let host = appearance_host(cx).ok_or_else(|| "外观提供者未安装".to_string())?;
+    (host.write_locale_compatibility)(application, target)?;
     let mut settings = load_settings(application);
     settings.language = locale.map(str::to_string);
     persist_and_apply(application, settings, cx)

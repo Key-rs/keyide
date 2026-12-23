@@ -3,6 +3,8 @@
 //! 页面生命周期由设置壳（任意 `Host`）统一分发：脏态、输入框、校验、Apply 更新、保存、
 //! 放弃、渲染与设置事件。产品包、插件包可复用同一 trait，无需依赖具体产品页宿主类型。
 
+use std::any::Any;
+
 use gpui_kit::component::input::InputState;
 use gpui_kit::{AnyElement, App, Context, Entity, WeakEntity, Window};
 use keyide_platform::application::{Application, Project};
@@ -10,8 +12,8 @@ use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsChanged, SettingsService};
 
 use crate::design::Settings;
-use crate::settings::ui::SettingsView;
 use crate::settings::ui::tree::TreeNode;
+use crate::settings::ui::{SettingsPageChrome, SettingsView};
 
 /// 设置页初始化上下文（由具体设置页宿主在创建模块时组装）。
 #[derive(Clone)]
@@ -25,7 +27,7 @@ pub struct PageInitContext {
 /// 统一设置页模块：一个页面一个实现，由宿主 `Host` 分发全部生命周期动作。
 /// `host` 参数让宿主持有共享草稿状态的核心页面也能按统一模块契约接入；
 /// 自持有状态的插件页可忽略该参数。
-pub trait SettingsPageModule<Host: 'static> {
+pub trait SettingsPageModule<Host: 'static>: Any {
     fn page_id(&self) -> &'static str;
     fn factory_key(&self) -> &'static str;
     /// raw key 前缀，用于把 Apply 校验错误映射回本页。
@@ -33,7 +35,10 @@ pub trait SettingsPageModule<Host: 'static> {
     fn content_width(&self) -> Option<f32> {
         None
     }
-    fn input_entities(&self, _host: &Host) -> Vec<Entity<InputState>> {
+    fn chrome(&self, _style: &Settings, _cx: &mut Context<Host>) -> SettingsPageChrome {
+        SettingsPageChrome::default()
+    }
+    fn input_entities(&self, _host: &Host, _cx: &App) -> Vec<Entity<InputState>> {
         Vec::new()
     }
     fn is_dirty(&self, host: &Host, cx: &App) -> bool;
@@ -42,7 +47,7 @@ pub trait SettingsPageModule<Host: 'static> {
         Ok(())
     }
     fn build_updates(&self, host: &Host, cx: &App) -> Vec<(String, SettingScope, Value)>;
-    fn mark_saved(&mut self, host: &mut Host, cx: &App);
+    fn mark_saved(&mut self, host: &mut Host, cx: &mut Context<Host>);
     fn discard(&mut self, host: &mut Host, window: &mut Window, cx: &mut Context<Host>);
     fn render(
         &self,
@@ -124,7 +129,7 @@ mod tests {
             Vec::new()
         }
 
-        fn mark_saved(&mut self, _host: &mut DummyHost, _cx: &App) {}
+        fn mark_saved(&mut self, _host: &mut DummyHost, _cx: &mut Context<DummyHost>) {}
 
         fn discard(
             &mut self,
@@ -152,7 +157,6 @@ mod tests {
         assert_eq!(page.page_id(), "demo");
         assert_eq!(page.factory_key(), "demo");
         assert_eq!(page.key_prefix(), "demo.");
-        assert!(page.input_entities(&host).is_empty());
         assert_eq!(page.debug_value(&host, "field"), None);
         assert!(page.owns_key("demo.value"));
         assert!(!page.owns_key("other.value"));

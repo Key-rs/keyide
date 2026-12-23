@@ -1,159 +1,576 @@
 //! 设置「插件」页（INF-P2.2b / Phase 4b）：统一列出内置插件与运行时插件清单
 //! （同源于 `ExtensionHostService::unified_catalog`），运行插件提供 Extension Host 生命周期入口。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use crate::api::kit::component::input::{Input, InputEvent, InputState};
+use crate::api::kit::component::{Icon, IconName};
+use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, div, px, relative,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
+    deferred, div, px, relative,
 };
 use keyide_platform::application::Application;
 use keyide_platform::extension_host::{HostStatus, RuntimePluginDescriptor};
 use keyide_platform::plugin::{CatalogDescriptor, PluginOrigin};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost, tr_bundle};
 use crate::api::design::Settings;
-use crate::api::settings::ui::forms::{group_card, paragraph};
-use crate::api::settings::ui::tree::TreeNode;
+use crate::api::settings::ui::SettingsPageChrome;
+use crate::api::settings::ui::forms::paragraph;
+use keyide_platform::serde_json::Value;
+use keyide_platform::settings::SettingScope;
 
-impl SettingsPagesHost {
-    pub(super) fn plugins_page(
-        &self,
-        s: &Settings,
-        node: &TreeNode,
+const BUNDLE: &str = "messages.IdeBundle";
+const SEARCH: &str = "plugin.manager.search.all.plugins";
+const FILTER: &str = "plugins.configurable.filter.plugins";
+const COLLAPSED_LIMIT: usize = 3;
+const FILTER_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-linejoin="round" d="M2 3h12L9 9v3l-2 1V9z"/></svg>"#;
+const PLUGIN_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg>"#;
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum StatusFilter {
+    All,
+    Enabled,
+    Disabled,
+}
+
+impl StatusFilter {
+    fn key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Enabled => "enabled",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    fn matches(self, enabled: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Enabled => enabled,
+            Self::Disabled => !enabled,
+        }
+    }
+}
+
+pub(super) struct PluginsPage {
+    application: Option<Application>,
+    search: Entity<InputState>,
+    selection: Option<&'static str>,
+    filter: StatusFilter,
+    filter_open: bool,
+    expanded: [bool; 2],
+    pending_enabled: BTreeMap<&'static str, bool>,
+    _search_subscription: Subscription,
+}
+
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<PluginsPage> {
+    OwnedPage::new(cx, |cx| {
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr_bundle(cx, BUNDLE, SEARCH)));
+        let search_subscription = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        PluginsPage {
+            application: init.application.clone(),
+            search,
+            selection: None,
+            filter: StatusFilter::All,
+            filter_open: false,
+            expanded: [false; 2],
+            pending_enabled: BTreeMap::new(),
+            _search_subscription: search_subscription,
+        }
+    })
+}
+
+impl PluginsPage {
+    fn toggle_plugin(&mut self, id: &'static str, enabled: bool, saved_enabled: bool) {
+        if enabled == saved_enabled {
+            self.pending_enabled.remove(id);
+        } else {
+            self.pending_enabled.insert(id, enabled);
+        }
+    }
+}
+
+impl OwnedPageState for PluginsPage {
+    const PAGE_ID: &'static str = "plugins";
+    const KEY_PREFIX: &'static str = "";
+    const CUSTOM_CHROME: bool = true;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.search.clone()]
+    }
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        !self.pending_enabled.is_empty()
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        Vec::new()
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {}
+
+    fn after_apply(
+        &mut self,
+        application: Option<&Application>,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(application) = self
-            .application
-            .clone()
-            .or_else(|| crate::api::host::host_application(cx))
-        else {
-            return div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .child(paragraph(s, "Application 尚未装配，无法查看运行时插件。"))
-                .into_any_element();
+    ) -> Result<(), String> {
+        if self.pending_enabled.is_empty() {
+            return Ok(());
+        }
+        let application = application
+            .or(self.application.as_ref())
+            .ok_or("没有应用内核，无法保存插件状态")?;
+        let host = crate::api::host::settings_host(cx).ok_or("没有设置宿主，无法保存插件状态")?;
+        let mut targets: Vec<_> = self
+            .pending_enabled
+            .iter()
+            .map(|(&id, &enabled)| (enabled, id))
+            .collect();
+        targets.sort_unstable();
+        for (enabled, id) in targets {
+            if application
+                .is_plugin_enabled(id)
+                .map_err(|err| err.to_string())?
+                != enabled
+            {
+                host.set_plugin_enabled(cx, id, enabled);
+                if application
+                    .is_plugin_enabled(id)
+                    .map_err(|err| err.to_string())?
+                    != enabled
+                {
+                    return Err(format!("无法保存插件 {id} 的启用状态"));
+                }
+            }
+            self.pending_enabled.remove(id);
+        }
+        Ok(())
+    }
+
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_enabled.clear();
+        cx.notify();
+    }
+
+    fn chrome(&self, s: &Settings, cx: &mut Context<Self>) -> SettingsPageChrome {
+        let search = Input::new(&self.search)
+            .aria_label(tr_bundle(cx, BUNDLE, SEARCH))
+            .cleanable(true)
+            .focus_bordered(false)
+            .w_full()
+            .bg(s.input_bg)
+            .border_color(s.input_border)
+            .rounded(px(4.))
+            .text_size(px(13.))
+            .text_color(s.text)
+            .prefix(Icon::new(IconName::Search).size(px(15.)).text_color(s.icon));
+        let labels = [
+            (
+                StatusFilter::All,
+                super::tr(cx, "keyide.plugins.filter.all"),
+            ),
+            (
+                StatusFilter::Enabled,
+                super::tr(cx, "keyide.plugins.filter.enabled"),
+            ),
+            (
+                StatusFilter::Disabled,
+                super::tr(cx, "keyide.plugins.filter.disabled"),
+            ),
+        ];
+        let menu = self.filter_open.then(|| {
+            div()
+                .id("settings-plugins-filter-menu")
+                .test_support()
+                .absolute()
+                .top(px(29.))
+                .right_0()
+                .w(px(144.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(s.menu_border)
+                .bg(s.menu_bg)
+                .occlude()
+                .children(labels.into_iter().map(|(filter, label)| {
+                    div()
+                        .id(format!("settings-plugins-filter-{}", filter.key()))
+                        .test_support()
+                        .aria_label(label.clone())
+                        .px(px(9.))
+                        .h(px(26.))
+                        .flex()
+                        .items_center()
+                        .text_size(px(13.))
+                        .text_color(s.text)
+                        .when(self.filter == filter, |row| row.bg(s.row_selected_bg))
+                        .cursor_pointer()
+                        .hover(|row| row.bg(s.row_hover_bg))
+                        .on_click(cx.listener(move |state, _, _, cx| {
+                            state.filter = filter;
+                            state.filter_open = false;
+                            cx.notify();
+                        }))
+                        .child(label)
+                }))
+        });
+        let toolbar = div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap_1()
+            .w_full()
+            .max_w(px(362.))
+            .ml(px(18.))
+            .mt(px(8.))
+            .child(
+                div()
+                    .id("settings-plugins-search")
+                    .test_support()
+                    .h(px(28.))
+                    .min_w_0()
+                    .flex_1()
+                    .child(crate::api::kit::Styled::h(search, px(28.))),
+            )
+            .child(
+                div()
+                    .id("settings-plugins-filter")
+                    .test_support()
+                    .aria_label(tr_bundle(cx, BUNDLE, FILTER))
+                    .size(px(24.))
+                    .flex_none()
+                    .rounded(px(4.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|row| row.bg(s.row_hover_bg))
+                    .when(
+                        self.filter_open || self.filter != StatusFilter::All,
+                        |row| row.bg(s.row_selected_bg),
+                    )
+                    .on_click(cx.listener(|state, _, _, cx| {
+                        state.filter_open = !state.filter_open;
+                        cx.notify();
+                    }))
+                    .child(
+                        Icon::default()
+                            .data(FILTER_ICON)
+                            .size(px(15.))
+                            .text_color(s.icon),
+                    ),
+            )
+            .when_some(menu, |bar, menu| bar.child(deferred(menu).with_priority(1)))
+            .into_any_element();
+        SettingsPageChrome {
+            toolbar: Some(toolbar),
+            owns_scrolling: true,
+        }
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let Some(application) = self.application.as_ref() else {
+            return paragraph(s, "没有应用内核，无法读取插件目录");
         };
         let service = application.extension_hosts();
-        let descriptors = service.descriptors();
-        let hosts = service.hosts();
-        let manifest_failures = service.manifest_failures();
-        let disabled: BTreeSet<String> = application
+        let catalog = service.unified_catalog(application);
+        let disabled: BTreeSet<_> = application
             .disabled_plugin_ids()
             .unwrap_or_default()
             .into_iter()
             .collect();
-        let resolution = service.resolve_default_with_application(&application, &disabled);
-        let unified_catalog = service.unified_catalog(&application);
-        let builtin_count = unified_catalog
+        let enabled = |entry: &CatalogDescriptor| {
+            entry.enabled
+                && self
+                    .pending_enabled
+                    .get(entry.id.0)
+                    .copied()
+                    .unwrap_or_else(|| !disabled.contains(entry.id.0))
+        };
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let mut visible: Vec<_> = catalog
             .descriptors()
             .iter()
-            .filter(|descriptor| descriptor.origin == PluginOrigin::Builtin)
-            .count();
-        let count = |status: HostStatus| hosts.iter().filter(|host| host.status == status).count();
-        let inactive = count(HostStatus::Inactive)
-            + descriptors
-                .iter()
-                .filter(|descriptor| {
-                    service.host(&descriptor.id).is_none() && !disabled.contains(&descriptor.id)
+            .filter(|entry| {
+                if !self.filter.matches(enabled(entry)) {
+                    return false;
+                }
+                if query.is_empty() {
+                    return true;
+                }
+                let id = entry.id.0.to_lowercase();
+                let name = entry.name.to_lowercase();
+                let mut desc = None;
+                query.split_whitespace().all(|part| {
+                    id.contains(part)
+                        || name.contains(part)
+                        || (entry.origin == PluginOrigin::Runtime
+                            && desc
+                                .get_or_insert_with(|| {
+                                    service
+                                        .descriptor(entry.id.0)
+                                        .map(|runtime| runtime.description.to_lowercase())
+                                        .unwrap_or_default()
+                                })
+                                .contains(part))
                 })
-                .count();
-        let summary_text = format!(
-            "已登记 {} 个运行时插件：运行中 {}，启动中 {}，未激活 {}，失败 {}，已停止 {}，已禁用 {}；另含内置插件 {} 个；清单加载失败 {} 条。",
-            descriptors.len(),
-            count(HostStatus::Running),
-            count(HostStatus::Starting),
-            inactive,
-            count(HostStatus::Failed),
-            count(HostStatus::Stopped),
-            resolution.disabled.len(),
-            builtin_count,
-            manifest_failures.len()
-        );
-        let mut rows = vec![
-            div()
-                .id("settings-plugins-summary")
-                .aria_label(summary_text.clone())
-                .test_support()
-                .text_size(px(13.))
-                .line_height(relative(1.55))
-                .text_color(s.text)
-                .child(summary_text)
-                .into_any_element(),
-        ];
-        if descriptors.is_empty() {
-            rows.push(paragraph(
-                s,
-                "尚未在 <config>/extensions/*.json 发现运行时插件清单。",
-            ));
-        }
-        for descriptor in &descriptors {
-            rows.push(plugin_card(&application, descriptor, &disabled, cx));
-        }
-        for descriptor in unified_catalog
-            .descriptors()
-            .iter()
-            .filter(|descriptor| descriptor.origin == PluginOrigin::Builtin)
-        {
-            rows.push(builtin_plugin_card(&application, descriptor, &disabled, cx));
-        }
-        if !manifest_failures.is_empty() {
-            let text = format!(
-                "清单加载失败：{}",
-                manifest_failures
-                    .iter()
-                    .map(|failure| failure.to_string())
-                    .collect::<Vec<_>>()
-                    .join("；")
-            );
-            rows.push(paragraph(s, &text));
-        }
-        let mut resolution_notes: Vec<String> = resolution
-            .disabled
-            .iter()
-            .map(|disabled| format!("{} 已禁用（{:?}）", disabled.id, disabled.reason))
+            })
             .collect();
-        resolution_notes.extend(
-            resolution
-                .failures
-                .iter()
-                .map(|failure| format!("{} 解析失败: {}", failure.plugin, failure.message)),
-        );
-        if !resolution_notes.is_empty() {
-            rows.push(paragraph(
-                s,
-                &format!("依赖/清单解析：{}", resolution_notes.join("；")),
-            ));
-        }
+        visible.sort_by(|a, b| {
+            a.name
+                .as_str()
+                .cmp(b.name.as_str())
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let selected = self
+            .selection
+            .and_then(|id| visible.iter().copied().find(|entry| entry.id.0 == id))
+            .or_else(|| visible.first().copied());
+        let sections = [
+            (
+                PluginOrigin::Runtime,
+                tr_bundle(cx, BUNDLE, "plugin.manager.tab.installed"),
+                "settings-plugins-show-installed",
+            ),
+            (
+                PluginOrigin::Builtin,
+                super::tr(cx, "keyide.plugins.bundled"),
+                "settings-plugins-show-bundled",
+            ),
+        ];
+        let list = sections
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, (origin, label, toggle_id))| {
+                let rows = visible
+                    .iter()
+                    .copied()
+                    .filter(|entry| entry.origin == origin);
+                let count = rows.clone().count();
+                if count == 0 {
+                    return None;
+                }
+                let collapsible =
+                    query.is_empty() && self.filter == StatusFilter::All && count > COLLAPSED_LIMIT;
+                let expanded = self.expanded[index];
+                let limit = if collapsible && !expanded {
+                    COLLAPSED_LIMIT
+                } else {
+                    count
+                };
+                let clear_selection_on_collapse = self.selection.is_some_and(|id| {
+                    rows.clone()
+                        .skip(COLLAPSED_LIMIT)
+                        .any(|entry| entry.id.0 == id)
+                });
+                let rows = rows.take(limit).map(|entry| {
+                    let id = entry.id.0;
+                    let status = if enabled(entry) { "●" } else { "○" };
+                    div()
+                        .id(format!("settings-plugin-row-{id}"))
+                        .test_support()
+                        .aria_label(entry.name.clone())
+                        .flex()
+                        .items_center()
+                        .h(px(52.))
+                        .gap_2()
+                        .px(px(8.))
+                        .rounded(px(4.))
+                        .when(
+                            selected.is_some_and(|selected| selected.id.0 == id),
+                            |row| row.bg(s.row_selected_bg),
+                        )
+                        .cursor_pointer()
+                        .hover(|row| row.bg(s.row_hover_bg))
+                        .on_click(cx.listener(move |state, _, _, cx| {
+                            state.selection = Some(id);
+                            cx.notify();
+                        }))
+                        .child(
+                            Icon::default()
+                                .data(PLUGIN_ICON)
+                                .size(px(32.))
+                                .text_color(s.icon),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .text_color(s.text)
+                                        .truncate()
+                                        .child(entry.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(s.text_muted)
+                                        .child(entry.version.clone()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(s.text_muted)
+                                .child(status),
+                        )
+                });
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .px(px(8.))
+                                .py(px(5.))
+                                .text_size(px(12.))
+                                .text_color(s.text_secondary)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("{label} {count}")),
+                        )
+                        .children(rows)
+                        .when(collapsible, |section| {
+                            let label = if expanded {
+                                tr_bundle(cx, BUNDLE, "plugins.configurable.show.less")
+                            } else {
+                                super::tr_bundle_format(
+                                    cx,
+                                    BUNDLE,
+                                    "plugins.configurable.show.hidden.row",
+                                    &[("0", &(count - COLLAPSED_LIMIT).to_string())],
+                                )
+                            };
+                            section.child(
+                                div()
+                                    .id(toggle_id)
+                                    .test_support()
+                                    .aria_label(label.clone())
+                                    .px(px(8.))
+                                    .py(px(5.))
+                                    .text_size(px(12.))
+                                    .text_color(s.accent)
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |state, _, _, cx| {
+                                        state.expanded[index] = !expanded;
+                                        if expanded && clear_selection_on_collapse {
+                                            state.selection = None;
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(label),
+                            )
+                        }),
+                )
+            })
+            .collect::<Vec<_>>();
+        let details = selected.map(|entry| match entry.origin {
+            PluginOrigin::Builtin => {
+                builtin_plugin_card(entry, !enabled(entry), disabled.contains(entry.id.0), cx)
+            }
+            PluginOrigin::Runtime => service
+                .descriptor(entry.id.0)
+                .map(|descriptor| {
+                    plugin_card(
+                        application,
+                        &descriptor,
+                        entry.id.0,
+                        !enabled(entry),
+                        disabled.contains(entry.id.0),
+                        cx,
+                    )
+                })
+                .unwrap_or_else(|| paragraph(s, &entry.name)),
+        });
+        let failures = service.manifest_failures();
+        let resolution = service.resolve_default_with_application(application, &disabled);
+        let notes = failures
+            .iter()
+            .map(ToString::to_string)
+            .chain(
+                resolution
+                    .failures
+                    .iter()
+                    .map(|failure| format!("{}: {}", failure.plugin, failure.message)),
+            )
+            .collect::<Vec<_>>();
         div()
+            .id("settings-plugins-page")
+            .test_support()
             .flex()
-            .flex_col()
-            .gap_4()
-            .w_full()
-            .child(group_card(
-                s,
-                &node.title,
-                Some(node.description.as_str()),
-                rows,
-                None,
-            ))
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .mt(px(8.))
+            .border_t_1()
+            .border_color(s.border)
+            .child(
+                div()
+                    .id("settings-plugins-list")
+                    .test_support()
+                    .w(px(314.))
+                    .max_w(relative(0.55))
+                    .flex_none()
+                    .min_w_0()
+                    .border_r_1()
+                    .border_color(s.border)
+                    .overflow_y_scroll()
+                    .p(px(8.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .children(list)
+                            .children(notes.into_iter().map(|note| paragraph(s, &note))),
+                    ),
+            )
+            .child(
+                div()
+                    .id("settings-plugins-details")
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .p(px(16.))
+                    .child(details.unwrap_or_else(|| {
+                        div()
+                            .id("settings-plugins-no-match")
+                            .test_support()
+                            .child(paragraph(s, &super::tr(cx, "keyide.plugins.no_match")))
+                            .into_any_element()
+                    })),
+            )
             .into_any_element()
     }
 }
 
 fn builtin_plugin_card(
-    application: &Application,
     descriptor: &CatalogDescriptor,
-    disabled_by_user: &BTreeSet<String>,
-    cx: &mut Context<SettingsPagesHost>,
+    user_disabled: bool,
+    saved_disabled: bool,
+    cx: &mut Context<PluginsPage>,
 ) -> AnyElement {
     let Some(s) = crate::api::design::current_settings(cx) else {
         return div().into_any_element();
     };
     let manifest_disabled = !descriptor.enabled;
-    let user_disabled = disabled_by_user.contains(descriptor.id.0);
     let status_label = if manifest_disabled {
         "已禁用（清单）"
     } else if user_disabled {
@@ -162,7 +579,6 @@ fn builtin_plugin_card(
         "已启用"
     };
     let id = descriptor.id.0;
-    let plugin_id = id.to_string();
     let dependencies = if descriptor.dependencies.is_empty() {
         "无".to_string()
     } else {
@@ -218,11 +634,7 @@ fn builtin_plugin_card(
             &s,
             SharedString::from(format!("settings-plugin-builtin-toggle-{id}")),
             if user_disabled { "启用" } else { "禁用" },
-            move |cx| {
-                if let Some(host) = crate::api::host::settings_host(cx) {
-                    host.set_plugin_enabled(cx, &plugin_id, user_disabled);
-                }
-            },
+            move |state, _| state.toggle_plugin(id, user_disabled, !saved_disabled),
             cx,
         )];
         lines.push(
@@ -235,29 +647,16 @@ fn builtin_plugin_card(
                 .into_any_element(),
         );
     }
-    group_card(
-        &s,
-        &format!("{} ({id})", descriptor.name),
-        if application
-            .plugin_catalog()
-            .descriptors()
-            .iter()
-            .any(|entry| entry.id == descriptor.id)
-        {
-            Some("内置静态插件（编译期装载；启用状态下次启动生效）")
-        } else {
-            None
-        },
-        lines,
-        None,
-    )
+    plugin_details(&s, &descriptor.name, None, lines)
 }
 
 fn plugin_card(
     application: &Application,
     descriptor: &RuntimePluginDescriptor,
-    disabled_by_user: &BTreeSet<String>,
-    cx: &mut Context<SettingsPagesHost>,
+    id: &'static str,
+    user_disabled: bool,
+    saved_disabled: bool,
+    cx: &mut Context<PluginsPage>,
 ) -> AnyElement {
     let Some(s) = crate::api::design::current_settings(cx) else {
         return div().into_any_element();
@@ -266,7 +665,6 @@ fn plugin_card(
     let snapshot = service.host(&descriptor.id);
     let status = snapshot.as_ref().map(|host| host.status.clone());
     let manifest_disabled = !descriptor.enabled;
-    let user_disabled = disabled_by_user.contains(&descriptor.id);
     let status_label = if manifest_disabled {
         "已禁用（清单）"
     } else if user_disabled {
@@ -407,18 +805,11 @@ fn plugin_card(
             &s,
             SharedString::from(format!("settings-plugin-toggle-{}", descriptor.id)),
             if user_disabled { "启用" } else { "禁用" },
-            {
-                let plugin_id = plugin_id.clone();
-                move |cx| {
-                    if let Some(host) = crate::api::host::settings_host(cx) {
-                        host.set_plugin_enabled(cx, &plugin_id, user_disabled);
-                    }
-                }
-            },
+            move |state, _| state.toggle_plugin(id, user_disabled, !saved_disabled),
             cx,
         ));
     }
-    if !user_disabled && !manifest_disabled {
+    if !saved_disabled && !user_disabled && !manifest_disabled {
         actions.push(host_button(
             &s,
             SharedString::from(format!("settings-plugin-restart-{}", descriptor.id)),
@@ -431,7 +822,7 @@ fn plugin_card(
             },
             {
                 let plugin_id = plugin_id.clone();
-                move |cx| {
+                move |_, cx| {
                     if let Some(host) = crate::api::host::settings_host(cx) {
                         host.restart_plugin_host(cx, &plugin_id);
                     }
@@ -446,7 +837,7 @@ fn plugin_card(
                 "停止",
                 {
                     let plugin_id = plugin_id.clone();
-                    move |cx| {
+                    move |_, cx| {
                         if let Some(host) = crate::api::host::settings_host(cx) {
                             host.stop_plugin_host(cx, &plugin_id);
                         }
@@ -468,21 +859,35 @@ fn plugin_card(
         );
     }
 
-    let title = format!("{} ({})", descriptor.name, descriptor.id);
-    let description = if descriptor.description.trim().is_empty() {
-        None
-    } else {
-        Some(descriptor.description.as_str())
-    };
-    group_card(&s, &title, description, lines, None)
+    let description =
+        (!descriptor.description.trim().is_empty()).then_some(descriptor.description.as_str());
+    plugin_details(&s, &descriptor.name, description, lines)
 }
 
-pub(super) fn key_value_line(
+fn plugin_details(
     s: &Settings,
-    id: SharedString,
-    label: &str,
-    value: &str,
+    title: &str,
+    description: Option<&str>,
+    lines: Vec<AnyElement>,
 ) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .w_full()
+        .child(
+            div()
+                .text_size(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(s.text)
+                .child(title.to_owned()),
+        )
+        .when_some(description, |detail, text| detail.child(paragraph(s, text)))
+        .children(lines)
+        .into_any_element()
+}
+
+fn key_value_line(s: &Settings, id: SharedString, label: &str, value: &str) -> AnyElement {
     div()
         .id(id)
         .aria_label(format!("{label}: {value}"))
@@ -515,17 +920,19 @@ fn host_button(
     s: &Settings,
     id: SharedString,
     text: &'static str,
-    action: impl Fn(&mut crate::api::kit::App) + 'static,
-    cx: &mut Context<SettingsPagesHost>,
+    action: impl Fn(&mut PluginsPage, &mut App) + 'static,
+    cx: &mut Context<PluginsPage>,
 ) -> AnyElement {
     div()
         .id(id)
         .aria_label(text)
         .test_support()
-        .h(px(24.))
+        .h(px(28.))
+        .min_w(px(64.))
         .px(px(10.))
         .flex()
         .items_center()
+        .justify_center()
         .rounded(px(4.))
         .border_1()
         .border_color(s.border)
@@ -533,8 +940,8 @@ fn host_button(
         .text_size(px(12.))
         .text_color(s.text)
         .cursor_pointer()
-        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-            action(cx);
+        .on_click(cx.listener(move |state, _: &ClickEvent, _, cx| {
+            action(state, cx);
             cx.notify();
         }))
         .child(text)

@@ -14,14 +14,15 @@ use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window, div, px,
 };
-use crate::api::settings::ui::controls;
+use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("scopes");
 const KEY_TITLES: [&str; 3] = ["names", "shared", "patterns"];
@@ -56,6 +57,9 @@ enum ScopePopup {
 
 /// 作用域页草稿状态。
 pub(super) struct ScopesUiState {
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
+    _input_subscriptions: [Subscription; 3],
     scopes: Vec<ScopeRow>,
     baseline: Vec<ScopeRow>,
     selected: Option<usize>,
@@ -208,18 +212,33 @@ fn validate_scopes(rows: &[ScopeRow]) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<ScopesUiState> {
+    OwnedPage::new(cx, |cx| ScopesUiState::new(window, cx, init))
+}
+
 impl ScopesUiState {
-    pub(super) fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let baseline = load_scopes(settings);
         let dialog_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
         let name_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
         let pattern_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
+        let input_subscriptions = [&name_input, &pattern_input, &dialog_input].map(|input| {
+            cx.subscribe(input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+        });
         Self {
+            settings: init.settings.clone(),
+            view: init.view.clone(),
+            _input_subscriptions: input_subscriptions,
             scopes: baseline.clone(),
             baseline,
             selected: None,
@@ -252,11 +271,279 @@ impl ScopesUiState {
         }
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        self.effective_rows(cx) != self.baseline
+    fn reload(&mut self, window: &mut Window, cx: &mut App) {
+        let scopes = load_scopes(self.settings.as_ref());
+        self.scopes = scopes.clone();
+        self.baseline = scopes;
+        self.selected = None;
+        self.popup = ScopePopup::None;
+        self.dialog_error = None;
+        self.loading_fields = true;
+        for input in [&self.name_input, &self.pattern_input, &self.dialog_input] {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.loading_fields = false;
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
+    fn create_unique_name(&self) -> String {
+        let base = "未命名";
+        if !self.scopes.iter().any(|row| row.name == base) {
+            return base.to_string();
+        }
+        let mut index = 1usize;
+        loop {
+            let candidate = format!("{base}{index}");
+            if !self.scopes.iter().any(|row| row.name == candidate) {
+                return candidate;
+            }
+            index += 1;
+        }
+    }
+
+    fn value(&self, key: &str, cx: &App) -> Option<String> {
+        let rows = self.effective_rows(cx);
+        Some(match key {
+            "names" => rows
+                .iter()
+                .map(|row| row.name.clone())
+                .collect::<Vec<_>>()
+                .join(";"),
+            "shared" => rows
+                .iter()
+                .map(|row| row.shared.to_string())
+                .collect::<Vec<_>>()
+                .join(";"),
+            "patterns" => rows
+                .iter()
+                .map(|row| row.pattern.clone())
+                .collect::<Vec<_>>()
+                .join(";"),
+            _ => return None,
+        })
+    }
+
+    fn popup(&self) -> &'static str {
+        match self.popup {
+            ScopePopup::None => "none",
+            ScopePopup::AddMenu => "add_menu",
+            ScopePopup::OverflowMenu => "overflow_menu",
+            ScopePopup::AddDialog { .. } => "add_dialog",
+        }
+    }
+
+    fn input(&self, field: &str) -> Option<Entity<InputState>> {
+        match field {
+            "dialog" => Some(self.dialog_input.clone()),
+            "name" => Some(self.name_input.clone()),
+            "pattern" => Some(self.pattern_input.clone()),
+            _ => None,
+        }
+    }
+
+    fn scopes_load_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = self
+            .selected
+            .and_then(|index| self.scopes.get(index))
+            .cloned();
+        self.loading_fields = true;
+        let (name, pattern) = selected
+            .map(|row| (row.name, row.pattern))
+            .unwrap_or_default();
+        self.name_input
+            .update(cx, |input, cx| input.set_value(name, window, cx));
+        self.pattern_input
+            .update(cx, |input, cx| input.set_value(pattern, window, cx));
+        self.loading_fields = false;
+    }
+
+    fn scopes_select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index >= self.scopes.len() {
+            return;
+        }
+        self.flush_fields(cx);
+        self.selected = Some(index);
+        self.popup = ScopePopup::None;
+        self.scopes_load_fields(window, cx);
+        cx.notify();
+    }
+
+    fn scopes_toggle_add_menu(&mut self, cx: &mut Context<Self>) {
+        self.popup = if self.popup == ScopePopup::AddMenu {
+            ScopePopup::None
+        } else {
+            ScopePopup::AddMenu
+        };
+        self.dialog_error = None;
+        cx.notify();
+    }
+
+    fn scopes_open_add_dialog(
+        &mut self,
+        shared: bool,
+        save_as: bool,
+        pattern: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let default_name = self.create_unique_name();
+        self.dialog_input
+            .update(cx, |input, cx| input.set_value(default_name, window, cx));
+        self.popup = ScopePopup::AddDialog {
+            shared,
+            save_as,
+            pattern,
+        };
+        self.dialog_error = None;
+        cx.notify();
+    }
+
+    fn scopes_cancel_dialog(&mut self, cx: &mut Context<Self>) {
+        self.popup = ScopePopup::None;
+        self.dialog_error = None;
+        cx.notify();
+    }
+
+    fn scopes_confirm_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ScopePopup::AddDialog {
+            shared,
+            save_as,
+            pattern,
+        } = self.popup.clone()
+        else {
+            return;
+        };
+        let raw = self.dialog_input.read(cx).value().to_string();
+        let _ = save_as;
+        let name = match validate_scope_name(&raw, &self.scopes, None) {
+            Ok(name) => name,
+            Err(error) => {
+                self.dialog_error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
+        self.flush_fields(cx);
+        self.scopes.push(ScopeRow {
+            name,
+            pattern,
+            shared,
+        });
+        let index = self.scopes.len() - 1;
+        self.selected = Some(index);
+        self.popup = ScopePopup::None;
+        self.dialog_error = None;
+        self.scopes_load_fields(window, cx);
+        cx.notify();
+    }
+
+    fn scopes_toggle_shared(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.selected
+            && let Some(row) = self.scopes.get_mut(index)
+        {
+            row.shared = !row.shared;
+            cx.notify();
+        }
+    }
+
+    fn scopes_show_shared_help(&mut self, cx: &mut Context<Self>) {
+        show_message(
+            &self.view,
+            super::tr(cx, "settings.shared_config_message").as_ref(),
+            cx,
+        );
+    }
+
+    fn scopes_remove_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        if index >= self.scopes.len() {
+            return;
+        }
+        self.flush_fields(cx);
+        self.scopes.remove(index);
+        self.selected = if self.scopes.is_empty() {
+            None
+        } else {
+            Some(index.min(self.scopes.len() - 1))
+        };
+        self.popup = ScopePopup::None;
+        self.scopes_load_fields(window, cx);
+        cx.notify();
+    }
+
+    fn scopes_copy_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        self.flush_fields(cx);
+        let Some(source) = self.scopes.get(index).cloned() else {
+            return;
+        };
+        let name = self.create_unique_name();
+        let insert_at = index + 1;
+        self.scopes.insert(
+            insert_at,
+            ScopeRow {
+                name,
+                pattern: source.pattern,
+                shared: source.shared,
+            },
+        );
+        self.selected = Some(insert_at);
+        self.popup = ScopePopup::None;
+        self.scopes_load_fields(window, cx);
+        cx.notify();
+    }
+
+    fn scopes_save_as_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        self.flush_fields(cx);
+        let Some(source) = self.scopes.get(index).cloned() else {
+            return;
+        };
+        self.scopes_open_add_dialog(!source.shared, true, source.pattern, window, cx);
+    }
+
+    fn scopes_toggle_overflow(&mut self, cx: &mut Context<Self>) {
+        self.popup = if self.popup == ScopePopup::OverflowMenu {
+            ScopePopup::None
+        } else {
+            ScopePopup::OverflowMenu
+        };
+        cx.notify();
+    }
+
+    fn scopes_move_selected(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let target = if delta < 0 {
+            if index == 0 {
+                return;
+            }
+            index - 1
+        } else {
+            if index + 1 >= self.scopes.len() {
+                return;
+            }
+            index + 1
+        };
+        self.flush_fields(cx);
+        self.scopes.swap(index, target);
+        self.selected = Some(target);
+        self.popup = ScopePopup::None;
+        cx.notify();
+    }
+}
+
+impl OwnedPageState for ScopesUiState {
+    const PAGE_ID: &'static str = "scopes";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
         vec![
             self.dialog_input.clone(),
             self.name_input.clone(),
@@ -264,7 +551,11 @@ impl ScopesUiState {
         ]
     }
 
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.effective_rows(cx) != self.baseline
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         let rows = self.effective_rows(cx);
         if rows == self.baseline {
             return Vec::new();
@@ -298,7 +589,7 @@ impl ScopesUiState {
         ]
     }
 
-    pub(super) fn mark_saved(&mut self, cx: &App) {
+    fn mark_saved(&mut self, cx: &App) {
         self.flush_fields(cx);
         for row in &mut self.scopes {
             row.name = row.name.trim().to_string();
@@ -308,325 +599,17 @@ impl ScopesUiState {
         self.dialog_error = None;
     }
 
-    fn reload(&mut self, settings: Option<&SettingsService>, window: &mut Window, cx: &mut App) {
-        let scopes = load_scopes(settings);
-        self.scopes = scopes.clone();
-        self.baseline = scopes;
-        self.selected = None;
-        self.popup = ScopePopup::None;
-        self.dialog_error = None;
-        self.loading_fields = true;
-        for input in [&self.name_input, &self.pattern_input, &self.dialog_input] {
-            input.update(cx, |input, cx| input.set_value("", window, cx));
-        }
-        self.loading_fields = false;
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        validate_scopes(&self.effective_rows(cx))
     }
 
-    fn create_unique_name(&self) -> String {
-        let base = "未命名";
-        if !self.scopes.iter().any(|row| row.name == base) {
-            return base.to_string();
-        }
-        let mut index = 1usize;
-        loop {
-            let candidate = format!("{base}{index}");
-            if !self.scopes.iter().any(|row| row.name == candidate) {
-                return candidate;
-            }
-            index += 1;
-        }
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &ScopesUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let mut subscriptions = Vec::new();
-    for input in [&state.name_input, &state.pattern_input] {
-        subscriptions.push(cx.subscribe(input, |_this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        }));
-    }
-    subscriptions.push(
-        cx.subscribe(&state.dialog_input, |_this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        }),
-    );
-    subscriptions
-}
-
-impl SettingsPagesHost {
-    fn scopes_load_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let selected = self
-            .scopes_ui
-            .selected
-            .and_then(|index| self.scopes_ui.scopes.get(index))
-            .cloned();
-        self.scopes_ui.loading_fields = true;
-        let (name, pattern) = selected
-            .map(|row| (row.name, row.pattern))
-            .unwrap_or_default();
-        self.scopes_ui
-            .name_input
-            .update(cx, |input, cx| input.set_value(name, window, cx));
-        self.scopes_ui
-            .pattern_input
-            .update(cx, |input, cx| input.set_value(pattern, window, cx));
-        self.scopes_ui.loading_fields = false;
-    }
-
-    fn scopes_select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if index >= self.scopes_ui.scopes.len() {
-            return;
-        }
-        self.scopes_ui.flush_fields(cx);
-        self.scopes_ui.selected = Some(index);
-        self.scopes_ui.popup = ScopePopup::None;
-        self.scopes_load_fields(window, cx);
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
         cx.notify();
     }
 
-    fn scopes_toggle_add_menu(&mut self, cx: &mut Context<Self>) {
-        self.scopes_ui.popup = if self.scopes_ui.popup == ScopePopup::AddMenu {
-            ScopePopup::None
-        } else {
-            ScopePopup::AddMenu
-        };
-        self.scopes_ui.dialog_error = None;
-        cx.notify();
-    }
-
-    fn scopes_open_add_dialog(
-        &mut self,
-        shared: bool,
-        save_as: bool,
-        pattern: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let default_name = self.scopes_ui.create_unique_name();
-        self.scopes_ui
-            .dialog_input
-            .update(cx, |input, cx| input.set_value(default_name, window, cx));
-        self.scopes_ui.popup = ScopePopup::AddDialog {
-            shared,
-            save_as,
-            pattern,
-        };
-        self.scopes_ui.dialog_error = None;
-        cx.notify();
-    }
-
-    fn scopes_cancel_dialog(&mut self, cx: &mut Context<Self>) {
-        self.scopes_ui.popup = ScopePopup::None;
-        self.scopes_ui.dialog_error = None;
-        cx.notify();
-    }
-
-    fn scopes_confirm_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ScopePopup::AddDialog {
-            shared,
-            save_as,
-            pattern,
-        } = self.scopes_ui.popup.clone()
-        else {
-            return;
-        };
-        let raw = self.scopes_ui.dialog_input.read(cx).value().to_string();
-        let _ = save_as;
-        let name = match validate_scope_name(&raw, &self.scopes_ui.scopes, None) {
-            Ok(name) => name,
-            Err(error) => {
-                self.scopes_ui.dialog_error = Some(error);
-                cx.notify();
-                return;
-            }
-        };
-        self.scopes_ui.flush_fields(cx);
-        self.scopes_ui.scopes.push(ScopeRow {
-            name,
-            pattern,
-            shared,
-        });
-        let index = self.scopes_ui.scopes.len() - 1;
-        self.scopes_ui.selected = Some(index);
-        self.scopes_ui.popup = ScopePopup::None;
-        self.scopes_ui.dialog_error = None;
-        self.scopes_load_fields(window, cx);
-        cx.notify();
-    }
-
-    fn scopes_toggle_shared(&mut self, cx: &mut Context<Self>) {
-        if let Some(index) = self.scopes_ui.selected
-            && let Some(row) = self.scopes_ui.scopes.get_mut(index)
-        {
-            row.shared = !row.shared;
-            cx.notify();
-        }
-    }
-
-    fn scopes_show_shared_help(&mut self, cx: &mut Context<Self>) {
-        self.view_message(super::tr(cx, "settings.shared_config_message").as_ref(), cx);
-    }
-
-    fn scopes_remove_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.scopes_ui.selected else {
-            return;
-        };
-        if index >= self.scopes_ui.scopes.len() {
-            return;
-        }
-        self.scopes_ui.flush_fields(cx);
-        self.scopes_ui.scopes.remove(index);
-        self.scopes_ui.selected = if self.scopes_ui.scopes.is_empty() {
-            None
-        } else {
-            Some(index.min(self.scopes_ui.scopes.len() - 1))
-        };
-        self.scopes_ui.popup = ScopePopup::None;
-        self.scopes_load_fields(window, cx);
-        cx.notify();
-    }
-
-    fn scopes_copy_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.scopes_ui.selected else {
-            return;
-        };
-        self.scopes_ui.flush_fields(cx);
-        let Some(source) = self.scopes_ui.scopes.get(index).cloned() else {
-            return;
-        };
-        let name = self.scopes_ui.create_unique_name();
-        let insert_at = index + 1;
-        self.scopes_ui.scopes.insert(
-            insert_at,
-            ScopeRow {
-                name,
-                pattern: source.pattern,
-                shared: source.shared,
-            },
-        );
-        self.scopes_ui.selected = Some(insert_at);
-        self.scopes_ui.popup = ScopePopup::None;
-        self.scopes_load_fields(window, cx);
-        cx.notify();
-    }
-
-    fn scopes_save_as_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.scopes_ui.selected else {
-            return;
-        };
-        self.scopes_ui.flush_fields(cx);
-        let Some(source) = self.scopes_ui.scopes.get(index).cloned() else {
-            return;
-        };
-        self.scopes_open_add_dialog(!source.shared, true, source.pattern, window, cx);
-    }
-
-    fn scopes_toggle_overflow(&mut self, cx: &mut Context<Self>) {
-        self.scopes_ui.popup = if self.scopes_ui.popup == ScopePopup::OverflowMenu {
-            ScopePopup::None
-        } else {
-            ScopePopup::OverflowMenu
-        };
-        cx.notify();
-    }
-
-    fn scopes_move_selected(&mut self, delta: i32, cx: &mut Context<Self>) {
-        let Some(index) = self.scopes_ui.selected else {
-            return;
-        };
-        let target = if delta < 0 {
-            if index == 0 {
-                return;
-            }
-            index - 1
-        } else {
-            if index + 1 >= self.scopes_ui.scopes.len() {
-                return;
-            }
-            index + 1
-        };
-        self.scopes_ui.flush_fields(cx);
-        self.scopes_ui.scopes.swap(index, target);
-        self.scopes_ui.selected = Some(target);
-        self.scopes_ui.popup = ScopePopup::None;
-        cx.notify();
-    }
-
-    pub(super) fn scopes_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        self.scopes_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub fn scopes_value(&self, key: &str, cx: &App) -> Option<String> {
-        let rows = self.scopes_ui.effective_rows(cx);
-        Some(match key {
-            "names" => rows
-                .iter()
-                .map(|row| row.name.clone())
-                .collect::<Vec<_>>()
-                .join(";"),
-            "shared" => rows
-                .iter()
-                .map(|row| row.shared.to_string())
-                .collect::<Vec<_>>()
-                .join(";"),
-            "patterns" => rows
-                .iter()
-                .map(|row| row.pattern.clone())
-                .collect::<Vec<_>>()
-                .join(";"),
-            _ => return None,
-        })
-    }
-
-    pub fn scopes_is_dirty(&self, cx: &App) -> bool {
-        self.scopes_ui.is_dirty(cx)
-    }
-
-    pub fn scopes_selected(&self) -> Option<usize> {
-        self.scopes_ui.selected
-    }
-
-    pub fn scopes_popup(&self) -> &'static str {
-        match self.scopes_ui.popup {
-            ScopePopup::None => "none",
-            ScopePopup::AddMenu => "add_menu",
-            ScopePopup::OverflowMenu => "overflow_menu",
-            ScopePopup::AddDialog { .. } => "add_dialog",
-        }
-    }
-
-    pub fn scopes_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "dialog" => Some(self.scopes_ui.dialog_input.clone()),
-            "name" => Some(self.scopes_ui.name_input.clone()),
-            "pattern" => Some(self.scopes_ui.pattern_input.clone()),
-            _ => None,
-        }
-    }
-
-    pub(super) fn scopes_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.scopes_ui.build_updates(cx)
-    }
-
-    pub(super) fn validate_scopes(&self, cx: &App) -> Result<(), String> {
-        validate_scopes(&self.scopes_ui.effective_rows(cx))
-    }
-
-    pub(super) fn scopes_mark_saved(&mut self, cx: &App) {
-        self.scopes_ui.mark_saved(cx);
-    }
-
-    pub(super) fn scopes_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.scopes_ui;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let total = state.scopes.len();
         let selected = state.selected;
         let can_delete = selected.is_some();
@@ -1212,5 +1195,27 @@ impl SettingsPagesHost {
             page = page.child(overlay);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn scopes_value(&self, key: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<ScopesUiState>(cx).value(key, cx)
+    }
+
+    pub fn scopes_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<ScopesUiState>(cx).is_dirty(cx)
+    }
+
+    pub fn scopes_selected(&self, cx: &App) -> Option<usize> {
+        self.owned_page_state::<ScopesUiState>(cx).selected
+    }
+
+    pub fn scopes_popup(&self, cx: &App) -> &'static str {
+        self.owned_page_state::<ScopesUiState>(cx).popup()
+    }
+
+    pub fn scopes_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        self.owned_page_state::<ScopesUiState>(cx).input(field)
     }
 }

@@ -16,7 +16,7 @@
 //! - 布局对照 `.scratch/idea-ref/settings/editor.general.import.png`（884×692，Islands Dark，页面原点
 //!   (272,85)）：内容列宽 **582**（右侧 14px 留给竖向滚动条）、内容高 **590**（由滚动条 thumb 比例与
 //!   注释块位置反推）。页面内全部控件按参考实测 rel 坐标绝对定位；框/工具栏/表体/空态/注释坐标见
-//!   §4.2/§5.3。`page_content_width("editor.general.import") == Some(582.)` 由组合根控制器提供。
+//!   §4.2/§5.3。页面模块向设置窗口提供 582px 内容宽度。
 //!
 //! 持久化（raw key，owner = `generic::STORAGE_PREFIX`，键前缀 `idea.settings.editor.general.import`，
 //! 严格按规格映射真实 IDEA 字段与作用域，全部经 `SettingsService` schema 校验）：
@@ -66,7 +66,8 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.general.import");
 
@@ -208,6 +209,7 @@ enum BoolField {
 
 struct ImportRow {
     input: Entity<InputState>,
+    _subscription: Subscription,
     scope: RowScope,
     /// 渲染/观察用文本镜像：`InputState::set_value` 不触发 `InputEvent::Change`，故在
     /// `sync_texts`/订阅/加载时同步；脏态与更新直接读取 InputState 实体（`cx` 可用时），
@@ -392,7 +394,8 @@ fn paste_label(value: &str) -> &'static str {
 
 fn build_rows(
     window: &mut Window,
-    cx: &mut Context<SettingsPagesHost>,
+    cx: &mut Context<EditorImportUiState>,
+    table: TableKind,
     ide_rows: &[String],
     project_rows: &[String],
 ) -> Vec<ImportRow> {
@@ -411,22 +414,41 @@ fn build_rows(
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     entries
         .into_iter()
-        .map(|(text, scope)| {
-            let initial = text.clone();
-            let input = cx.new(|cx| {
-                InputState::new(window, cx).default_value(SharedString::from(initial.clone()))
-            });
-            ImportRow {
-                input,
-                scope,
-                text: RefCell::new(text),
-            }
-        })
+        .map(|(text, scope)| new_row(table, text, scope, window, cx))
         .collect()
+}
+
+fn new_row(
+    table: TableKind,
+    text: String,
+    scope: RowScope,
+    window: &mut Window,
+    cx: &mut Context<EditorImportUiState>,
+) -> ImportRow {
+    let input =
+        cx.new(|cx| InputState::new(window, cx).default_value(SharedString::from(text.clone())));
+    let subscription = cx.subscribe(
+        &input,
+        move |this, input, event: &InputEvent, cx| match event {
+            InputEvent::Change => {
+                this.editor_import_sync_input(table, &input, cx);
+                cx.notify();
+            }
+            InputEvent::Focus => this.editor_import_focus_input(table, &input, cx),
+            _ => {}
+        },
+    );
+    ImportRow {
+        input,
+        _subscription: subscription,
+        scope,
+        text: RefCell::new(text),
+    }
 }
 
 /// 自动导入页草稿状态（标量 + 两表行模型/各 scope baseline + 输入实体）。
 pub(super) struct EditorImportUiState {
+    settings: Option<SettingsService>,
     show_xml_tooltip: bool,
     baseline_show_xml_tooltip: bool,
     show_java_classes: bool,
@@ -448,15 +470,19 @@ pub(super) struct EditorImportUiState {
     baseline_exclude_ide: Vec<String>,
     baseline_exclude_project: Vec<String>,
     open_menu: Option<&'static str>,
-    dynamic_subscriptions: Vec<Subscription>,
+}
+
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<EditorImportUiState> {
+    OwnedPage::new(cx, |cx| EditorImportUiState::new(window, cx, init))
 }
 
 impl EditorImportUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let show_xml_tooltip = load_bool(
             settings,
@@ -492,9 +518,22 @@ impl EditorImportUiState {
             load_array(settings, KEY_EXCLUDED_IDE, SettingScope::Application);
         let baseline_exclude_project =
             load_array(settings, KEY_EXCLUDED_PROJECT, SettingScope::Project);
-        let static_rows = build_rows(window, cx, &baseline_static_ide, &baseline_static_project);
-        let exclude_rows = build_rows(window, cx, &baseline_exclude_ide, &baseline_exclude_project);
+        let static_rows = build_rows(
+            window,
+            cx,
+            TableKind::Static,
+            &baseline_static_ide,
+            &baseline_static_project,
+        );
+        let exclude_rows = build_rows(
+            window,
+            cx,
+            TableKind::Exclude,
+            &baseline_exclude_ide,
+            &baseline_exclude_project,
+        );
         Self {
+            settings: init.settings.clone(),
             show_xml_tooltip,
             baseline_show_xml_tooltip: show_xml_tooltip,
             show_java_classes,
@@ -516,7 +555,6 @@ impl EditorImportUiState {
             baseline_exclude_ide,
             baseline_exclude_project,
             open_menu: None,
-            dynamic_subscriptions: Vec::new(),
         }
     }
 
@@ -586,173 +624,8 @@ impl EditorImportUiState {
         entries
     }
 
-    fn subscribe_rows(&mut self, cx: &mut Context<SettingsPagesHost>) {
-        self.dynamic_subscriptions.clear();
-        let entries: Vec<(TableKind, Entity<InputState>)> = self
-            .static_rows
-            .iter()
-            .map(|row| (TableKind::Static, row.input.clone()))
-            .chain(
-                self.exclude_rows
-                    .iter()
-                    .map(|row| (TableKind::Exclude, row.input.clone())),
-            )
-            .collect();
-        for (table, input) in entries {
-            let entity = input.clone();
-            let subscription = cx.subscribe(
-                &input,
-                move |this: &mut SettingsPagesHost, _, event: &InputEvent, cx| match event {
-                    InputEvent::Change => {
-                        this.editor_import_sync_input(table, &entity, cx);
-                        cx.notify();
-                    }
-                    InputEvent::Focus => {
-                        this.editor_import_focus_input(table, &entity, cx);
-                    }
-                    _ => {}
-                },
-            );
-            self.dynamic_subscriptions.push(subscription);
-        }
-    }
-
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        self.static_rows
-            .iter()
-            .chain(self.exclude_rows.iter())
-            .map(|row| row.input.clone())
-            .collect()
-    }
-
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        self.sync_texts(cx);
-        self.show_xml_tooltip != self.baseline_show_xml_tooltip
-            || self.show_java_classes != self.baseline_show_java_classes
-            || self.show_java_static != self.baseline_show_java_static
-            || self.insert_on_paste != self.baseline_insert_on_paste
-            || self.add_unambiguous != self.baseline_add_unambiguous
-            || self.optimize != self.baseline_optimize
-            || self
-                .live_scope_rows(TableKind::Static, RowScope::Ide)
-                .as_slice()
-                != self.baseline(TableKind::Static, RowScope::Ide).as_slice()
-            || self
-                .live_scope_rows(TableKind::Static, RowScope::Project)
-                .as_slice()
-                != self
-                    .baseline(TableKind::Static, RowScope::Project)
-                    .as_slice()
-            || self
-                .live_scope_rows(TableKind::Exclude, RowScope::Ide)
-                .as_slice()
-                != self.baseline(TableKind::Exclude, RowScope::Ide).as_slice()
-            || self
-                .live_scope_rows(TableKind::Exclude, RowScope::Project)
-                .as_slice()
-                != self
-                    .baseline(TableKind::Exclude, RowScope::Project)
-                    .as_slice()
-    }
-
-    pub(super) fn validate(&self, cx: &App) -> Result<(), String> {
-        self.sync_texts(cx);
-        // 源码 ImportTable.apply() 不重新校验、不因单元格错误阻断写入；错误仅由行内校验呈现。
-        Ok(())
-    }
-
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.sync_texts(cx);
-        let mut updates = Vec::new();
-        if self.show_xml_tooltip != self.baseline_show_xml_tooltip {
-            updates.push((
-                storage_key(KEY_SHOW_XML_TOOLTIP),
-                SettingScope::Application,
-                Value::Bool(self.show_xml_tooltip),
-            ));
-        }
-        if self.show_java_classes != self.baseline_show_java_classes {
-            updates.push((
-                storage_key(KEY_SHOW_JAVA_CLASSES),
-                SettingScope::Application,
-                Value::Bool(self.show_java_classes),
-            ));
-        }
-        if self.show_java_static != self.baseline_show_java_static {
-            updates.push((
-                storage_key(KEY_SHOW_JAVA_STATIC),
-                SettingScope::Application,
-                Value::Bool(self.show_java_static),
-            ));
-        }
-        if self.insert_on_paste != self.baseline_insert_on_paste {
-            updates.push((
-                storage_key(KEY_INSERT_ON_PASTE),
-                SettingScope::Application,
-                Value::String(self.insert_on_paste.to_string()),
-            ));
-        }
-        if self.add_unambiguous != self.baseline_add_unambiguous {
-            updates.push((
-                storage_key(KEY_ADD_UNAMBIGUOUS),
-                SettingScope::Application,
-                Value::Bool(self.add_unambiguous),
-            ));
-        }
-        if self.optimize != self.baseline_optimize {
-            updates.push((
-                storage_key(KEY_OPTIMIZE),
-                SettingScope::Project,
-                Value::Bool(self.optimize),
-            ));
-        }
-        for (table, scope) in [
-            (TableKind::Static, RowScope::Ide),
-            (TableKind::Static, RowScope::Project),
-            (TableKind::Exclude, RowScope::Ide),
-            (TableKind::Exclude, RowScope::Project),
-        ] {
-            let live = self.live_scope_rows(table, scope);
-            if live.as_slice() == self.baseline(table, scope).as_slice() {
-                continue;
-            }
-            let (key, setting_scope) = scope_setting_key(table, scope);
-            updates.push((
-                storage_key(key),
-                setting_scope,
-                Value::Array(live.into_iter().map(Value::String).collect()),
-            ));
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
-        self.sync_texts(cx);
-        self.baseline_show_xml_tooltip = self.show_xml_tooltip;
-        self.baseline_show_java_classes = self.show_java_classes;
-        self.baseline_show_java_static = self.show_java_static;
-        self.baseline_insert_on_paste = self.insert_on_paste;
-        self.baseline_add_unambiguous = self.add_unambiguous;
-        self.baseline_optimize = self.optimize;
-        for (table, scope) in [
-            (TableKind::Static, RowScope::Ide),
-            (TableKind::Static, RowScope::Project),
-            (TableKind::Exclude, RowScope::Ide),
-            (TableKind::Exclude, RowScope::Project),
-        ] {
-            let live = self.live_scope_rows(table, scope);
-            *self.baseline_mut(table, scope) = live;
-        }
-        // 源码 Apply 不重建表模型：保留当前行顺序、选择与行内输入；仅关闭菜单。
-        self.open_menu = None;
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         register_schema(settings);
         self.show_xml_tooltip = load_bool(
             settings,
@@ -797,12 +670,14 @@ impl EditorImportUiState {
         let static_rows = build_rows(
             window,
             cx,
+            TableKind::Static,
             &self.baseline_static_ide,
             &self.baseline_static_project,
         );
         let exclude_rows = build_rows(
             window,
             cx,
+            TableKind::Exclude,
             &self.baseline_exclude_ide,
             &self.baseline_exclude_project,
         );
@@ -811,45 +686,7 @@ impl EditorImportUiState {
         self.static_selected = None;
         self.exclude_selected = None;
         self.open_menu = None;
-        self.dynamic_subscriptions.clear();
-        self.subscribe_rows(cx);
     }
-}
-
-pub(super) fn watch_inputs(
-    state: &EditorImportUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let entries: Vec<(TableKind, Entity<InputState>)> = state
-        .static_rows
-        .iter()
-        .map(|row| (TableKind::Static, row.input.clone()))
-        .chain(
-            state
-                .exclude_rows
-                .iter()
-                .map(|row| (TableKind::Exclude, row.input.clone())),
-        )
-        .collect();
-    entries
-        .into_iter()
-        .map(|(table, input)| {
-            let entity = input.clone();
-            cx.subscribe(
-                &input,
-                move |this: &mut SettingsPagesHost, _, event: &InputEvent, cx| match event {
-                    InputEvent::Change => {
-                        this.editor_import_sync_input(table, &entity, cx);
-                        cx.notify();
-                    }
-                    InputEvent::Focus => {
-                        this.editor_import_focus_input(table, &entity, cx);
-                    }
-                    _ => {}
-                },
-            )
-        })
-        .collect()
 }
 
 fn label_box(
@@ -1110,7 +947,7 @@ fn import_table(
     rows: &[ImportRow],
     selected: Option<usize>,
     s: &Settings,
-    cx: &mut Context<SettingsPagesHost>,
+    cx: &mut Context<EditorImportUiState>,
 ) -> AnyElement {
     let prefix = table.prefix();
     let has_selection = selected.is_some_and(|index| index < rows.len());
@@ -1334,111 +1171,11 @@ fn import_table(
         .into_any_element()
 }
 
-impl SettingsPagesHost {
-    fn editor_import_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn editor_import_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.editor_import_settings();
-        self.editor_import_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn editor_import_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.editor_import_ui.build_updates(cx)
-    }
-
-    pub(super) fn editor_import_mark_saved(&mut self, cx: &App) {
-        self.editor_import_ui.mark_saved(cx);
-    }
-
-    pub(super) fn editor_import_dirty(&self, cx: &App) -> bool {
-        self.editor_import_ui.is_dirty(cx)
-    }
-
-    pub(super) fn editor_import_validate(&self, cx: &App) -> Result<(), String> {
-        self.editor_import_ui.validate(cx)
-    }
-
-    pub fn editor_import_is_dirty(&self, cx: &App) -> bool {
-        self.editor_import_ui.is_dirty(cx)
-    }
-
-    pub fn editor_import_input(&self, field: &str) -> Option<Entity<InputState>> {
-        let (table, index) = parse_row_field(field)?;
-        self.editor_import_ui
-            .rows(table)
-            .get(index)
-            .map(|row| row.input.clone())
-    }
-
-    pub fn editor_import_rows(&self, which: &str) -> Vec<String> {
-        let (base, scope_filter) = match which.rsplit_once(':') {
-            Some((base, "ide")) => (base, Some(RowScope::Ide)),
-            Some((base, "project")) => (base, Some(RowScope::Project)),
-            _ => (which, None),
-        };
-        let Some(table) = table_from_name(base) else {
-            return Vec::new();
-        };
-        self.editor_import_ui
-            .rows(table)
-            .iter()
-            .filter(|row| scope_filter.is_none_or(|scope| row.scope == scope))
-            .map(|row| row.text.borrow().clone())
-            .collect()
-    }
-
-    pub fn editor_import_row_scope(&self, which: &str, index: usize) -> Option<&'static str> {
-        let table = table_from_name(which)?;
-        self.editor_import_ui
-            .rows(table)
-            .get(index)
-            .map(|row| row.scope.label())
-    }
-
-    pub fn editor_import_selected(&self, which: &str) -> Option<usize> {
-        let table = table_from_name(which)?;
-        self.editor_import_ui.selected(table)
-    }
-
-    pub fn editor_import_row_error(&self, which: &str, index: usize, cx: &App) -> Option<String> {
-        let table = table_from_name(which)?;
-        let row = self.editor_import_ui.rows(table).get(index)?;
-        let text = row.input.read(cx).value().to_string();
-        validate_import_name(&text, table == TableKind::Static).err()
-    }
-
-    pub fn editor_import_value(&self, field: &str) -> Option<String> {
-        let state = &self.editor_import_ui;
-        let value = match field {
-            "show_xml_tooltip" | "show_xml_auto_import_tooltip" => {
-                state.show_xml_tooltip.to_string()
-            }
-            "classes"
-            | "show_java_classes_tooltip"
-            | "show_java_auto_import_tooltip_for_classes" => state.show_java_classes.to_string(),
-            "static_methods"
-            | "show_java_static_tooltip"
-            | "show_java_auto_import_tooltip_for_static_members" => {
-                state.show_java_static.to_string()
-            }
-            "insert_imports_on_paste" | "insert_on_paste" => state.insert_on_paste.to_string(),
-            "add_unambiguous" | "add_unambiguous_imports_on_the_fly" => {
-                state.add_unambiguous.to_string()
-            }
-            "optimize" | "optimize_imports_on_the_fly" => state.optimize.to_string(),
-            "open_menu" => state.open_menu.map(str::to_string)?,
-            _ => return None,
-        };
-        Some(value)
-    }
-
+impl EditorImportUiState {
     fn editor_import_sync_input(&mut self, table: TableKind, input: &Entity<InputState>, cx: &App) {
         let id = input.entity_id();
         let text = input.read(cx).value().to_string();
-        for row in self.editor_import_ui.rows_mut(table) {
+        for row in self.rows_mut(table) {
             if row.input.entity_id() == id {
                 *row.text.borrow_mut() = text;
                 break;
@@ -1454,18 +1191,17 @@ impl SettingsPagesHost {
     ) {
         let id = input.entity_id();
         let index = self
-            .editor_import_ui
             .rows(table)
             .iter()
             .position(|row| row.input.entity_id() == id);
         if let Some(index) = index {
-            self.editor_import_ui.set_selected(table, Some(index));
+            self.set_selected(table, Some(index));
             cx.notify();
         }
     }
 
     fn editor_import_toggle_bool(&mut self, field: BoolField, cx: &mut Context<Self>) {
-        let state = &mut self.editor_import_ui;
+        let state = self;
         match field {
             BoolField::ShowXml => state.show_xml_tooltip = !state.show_xml_tooltip,
             BoolField::Classes => state.show_java_classes = !state.show_java_classes,
@@ -1479,7 +1215,7 @@ impl SettingsPagesHost {
     }
 
     fn editor_import_toggle_paste_menu(&mut self, cx: &mut Context<Self>) {
-        let state = &mut self.editor_import_ui;
+        let state = self;
         state.open_menu = if state.open_menu == Some(MENU_INSERT_ON_PASTE) {
             None
         } else {
@@ -1489,17 +1225,17 @@ impl SettingsPagesHost {
     }
 
     fn editor_import_close_menu(&mut self, cx: &mut Context<Self>) {
-        if self.editor_import_ui.open_menu.is_some() {
-            self.editor_import_ui.open_menu = None;
+        if self.open_menu.is_some() {
+            self.open_menu = None;
             cx.notify();
         }
     }
 
     fn editor_import_pick_paste(&mut self, value: &'static str, cx: &mut Context<Self>) {
         if PASTE_OPTIONS.iter().any(|(id, _, _)| *id == value) {
-            self.editor_import_ui.insert_on_paste = value;
+            self.insert_on_paste = value;
         }
-        self.editor_import_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
@@ -1510,37 +1246,30 @@ impl SettingsPagesHost {
         cx: &mut Context<Self>,
     ) {
         // 源码：仅当表为空或最后一行非空时追加空行；最后一行已为空时 `+` 不重复追加。
-        if let Some(last) = self.editor_import_ui.rows(table).last()
+        if let Some(last) = self.rows(table).last()
             && last.input.read(cx).value().is_empty()
         {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx));
-        let index = self.editor_import_ui.rows(table).len();
-        {
-            let state = &mut self.editor_import_ui;
-            state.rows_mut(table).push(ImportRow {
-                input: input.clone(),
-                scope: RowScope::Ide,
-                text: RefCell::new(String::new()),
-            });
-            state.set_selected(table, Some(index));
-            state.open_menu = None;
-        }
-        self.editor_import_ui.subscribe_rows(cx);
+        let row = new_row(table, String::new(), RowScope::Ide, window, cx);
+        let input = row.input.clone();
+        let index = self.rows(table).len();
+        self.rows_mut(table).push(row);
+        self.set_selected(table, Some(index));
+        self.open_menu = None;
         input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
 
     fn editor_import_remove_selected(&mut self, table: TableKind, cx: &mut Context<Self>) {
-        let Some(index) = self.editor_import_ui.selected(table) else {
+        let Some(index) = self.selected(table) else {
             return;
         };
-        if index >= self.editor_import_ui.rows(table).len() {
+        if index >= self.rows(table).len() {
             return;
         }
         {
-            let state = &mut self.editor_import_ui;
+            let state = self;
             state.rows_mut(table).remove(index);
             let remaining = state.rows(table).len();
             let next = if index < remaining {
@@ -1552,7 +1281,6 @@ impl SettingsPagesHost {
             };
             state.set_selected(table, next);
         }
-        self.editor_import_ui.subscribe_rows(cx);
         cx.notify();
     }
 
@@ -1562,7 +1290,7 @@ impl SettingsPagesHost {
         index: usize,
         cx: &mut Context<Self>,
     ) {
-        let state = &mut self.editor_import_ui;
+        let state = self;
         if let Some(row) = state.rows_mut(table).get_mut(index) {
             row.scope = row.scope.toggled();
         } else {
@@ -1573,14 +1301,156 @@ impl SettingsPagesHost {
     }
 
     fn editor_import_select_row(&mut self, table: TableKind, index: usize, cx: &mut Context<Self>) {
-        if index < self.editor_import_ui.rows(table).len() {
-            self.editor_import_ui.set_selected(table, Some(index));
+        if index < self.rows(table).len() {
+            self.set_selected(table, Some(index));
             cx.notify();
         }
     }
+}
 
-    pub(super) fn editor_import_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.editor_import_ui;
+impl OwnedPageState for EditorImportUiState {
+    const PAGE_ID: &'static str = "editor.general.import";
+    const KEY_PREFIX: &'static str =
+        keyide_platform::product_settings_key_prefix!("editor.general.import.");
+    const CONTENT_WIDTH: Option<f32> = Some(PAGE_WIDTH);
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        self.static_rows
+            .iter()
+            .chain(self.exclude_rows.iter())
+            .map(|row| row.input.clone())
+            .collect()
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.sync_texts(cx);
+        self.show_xml_tooltip != self.baseline_show_xml_tooltip
+            || self.show_java_classes != self.baseline_show_java_classes
+            || self.show_java_static != self.baseline_show_java_static
+            || self.insert_on_paste != self.baseline_insert_on_paste
+            || self.add_unambiguous != self.baseline_add_unambiguous
+            || self.optimize != self.baseline_optimize
+            || self
+                .live_scope_rows(TableKind::Static, RowScope::Ide)
+                .as_slice()
+                != self.baseline(TableKind::Static, RowScope::Ide).as_slice()
+            || self
+                .live_scope_rows(TableKind::Static, RowScope::Project)
+                .as_slice()
+                != self
+                    .baseline(TableKind::Static, RowScope::Project)
+                    .as_slice()
+            || self
+                .live_scope_rows(TableKind::Exclude, RowScope::Ide)
+                .as_slice()
+                != self.baseline(TableKind::Exclude, RowScope::Ide).as_slice()
+            || self
+                .live_scope_rows(TableKind::Exclude, RowScope::Project)
+                .as_slice()
+                != self
+                    .baseline(TableKind::Exclude, RowScope::Project)
+                    .as_slice()
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        self.sync_texts(cx);
+        // 源码 ImportTable.apply() 不重新校验、不因单元格错误阻断写入；错误仅由行内校验呈现。
+        Ok(())
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+        self.sync_texts(cx);
+        let mut updates = Vec::new();
+        if self.show_xml_tooltip != self.baseline_show_xml_tooltip {
+            updates.push((
+                storage_key(KEY_SHOW_XML_TOOLTIP),
+                SettingScope::Application,
+                Value::Bool(self.show_xml_tooltip),
+            ));
+        }
+        if self.show_java_classes != self.baseline_show_java_classes {
+            updates.push((
+                storage_key(KEY_SHOW_JAVA_CLASSES),
+                SettingScope::Application,
+                Value::Bool(self.show_java_classes),
+            ));
+        }
+        if self.show_java_static != self.baseline_show_java_static {
+            updates.push((
+                storage_key(KEY_SHOW_JAVA_STATIC),
+                SettingScope::Application,
+                Value::Bool(self.show_java_static),
+            ));
+        }
+        if self.insert_on_paste != self.baseline_insert_on_paste {
+            updates.push((
+                storage_key(KEY_INSERT_ON_PASTE),
+                SettingScope::Application,
+                Value::String(self.insert_on_paste.to_string()),
+            ));
+        }
+        if self.add_unambiguous != self.baseline_add_unambiguous {
+            updates.push((
+                storage_key(KEY_ADD_UNAMBIGUOUS),
+                SettingScope::Application,
+                Value::Bool(self.add_unambiguous),
+            ));
+        }
+        if self.optimize != self.baseline_optimize {
+            updates.push((
+                storage_key(KEY_OPTIMIZE),
+                SettingScope::Project,
+                Value::Bool(self.optimize),
+            ));
+        }
+        for (table, scope) in [
+            (TableKind::Static, RowScope::Ide),
+            (TableKind::Static, RowScope::Project),
+            (TableKind::Exclude, RowScope::Ide),
+            (TableKind::Exclude, RowScope::Project),
+        ] {
+            let live = self.live_scope_rows(table, scope);
+            if live.as_slice() == self.baseline(table, scope).as_slice() {
+                continue;
+            }
+            let (key, setting_scope) = scope_setting_key(table, scope);
+            updates.push((
+                storage_key(key),
+                setting_scope,
+                Value::Array(live.into_iter().map(Value::String).collect()),
+            ));
+        }
+        updates
+    }
+
+    fn mark_saved(&mut self, cx: &App) {
+        self.sync_texts(cx);
+        self.baseline_show_xml_tooltip = self.show_xml_tooltip;
+        self.baseline_show_java_classes = self.show_java_classes;
+        self.baseline_show_java_static = self.show_java_static;
+        self.baseline_insert_on_paste = self.insert_on_paste;
+        self.baseline_add_unambiguous = self.add_unambiguous;
+        self.baseline_optimize = self.optimize;
+        for (table, scope) in [
+            (TableKind::Static, RowScope::Ide),
+            (TableKind::Static, RowScope::Project),
+            (TableKind::Exclude, RowScope::Ide),
+            (TableKind::Exclude, RowScope::Project),
+        ] {
+            let live = self.live_scope_rows(table, scope);
+            *self.baseline_mut(table, scope) = live;
+        }
+        // 源码 Apply 不重建表模型：保留当前行顺序、选择与行内输入；仅关闭菜单。
+        self.open_menu = None;
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
+        cx.notify();
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         state.sync_texts(cx);
         let show_xml_tooltip = state.show_xml_tooltip;
         let show_java_classes = state.show_java_classes;
@@ -1987,5 +1857,91 @@ impl SettingsPagesHost {
             page = page.child(overlay);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn editor_import_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<EditorImportUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn editor_import_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let (table, index) = parse_row_field(field)?;
+        self.owned_page_state::<EditorImportUiState>(cx)
+            .rows(table)
+            .get(index)
+            .map(|row| row.input.clone())
+    }
+
+    pub fn editor_import_rows(&self, which: &str, cx: &App) -> Vec<String> {
+        let (base, scope_filter) = match which.rsplit_once(':') {
+            Some((base, "ide")) => (base, Some(RowScope::Ide)),
+            Some((base, "project")) => (base, Some(RowScope::Project)),
+            _ => (which, None),
+        };
+        let Some(table) = table_from_name(base) else {
+            return Vec::new();
+        };
+        self.owned_page_state::<EditorImportUiState>(cx)
+            .rows(table)
+            .iter()
+            .filter(|row| scope_filter.is_none_or(|scope| row.scope == scope))
+            .map(|row| row.text.borrow().clone())
+            .collect()
+    }
+
+    pub fn editor_import_row_scope(
+        &self,
+        which: &str,
+        index: usize,
+        cx: &App,
+    ) -> Option<&'static str> {
+        let table = table_from_name(which)?;
+        self.owned_page_state::<EditorImportUiState>(cx)
+            .rows(table)
+            .get(index)
+            .map(|row| row.scope.label())
+    }
+
+    pub fn editor_import_selected(&self, which: &str, cx: &App) -> Option<usize> {
+        let table = table_from_name(which)?;
+        self.owned_page_state::<EditorImportUiState>(cx)
+            .selected(table)
+    }
+
+    pub fn editor_import_row_error(&self, which: &str, index: usize, cx: &App) -> Option<String> {
+        let table = table_from_name(which)?;
+        let row = self
+            .owned_page_state::<EditorImportUiState>(cx)
+            .rows(table)
+            .get(index)?;
+        let text = row.input.read(cx).value().to_string();
+        validate_import_name(&text, table == TableKind::Static).err()
+    }
+
+    pub fn editor_import_value(&self, field: &str, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<EditorImportUiState>(cx);
+        let value = match field {
+            "show_xml_tooltip" | "show_xml_auto_import_tooltip" => {
+                state.show_xml_tooltip.to_string()
+            }
+            "classes"
+            | "show_java_classes_tooltip"
+            | "show_java_auto_import_tooltip_for_classes" => state.show_java_classes.to_string(),
+            "static_methods"
+            | "show_java_static_tooltip"
+            | "show_java_auto_import_tooltip_for_static_members" => {
+                state.show_java_static.to_string()
+            }
+            "insert_imports_on_paste" | "insert_on_paste" => state.insert_on_paste.to_string(),
+            "add_unambiguous" | "add_unambiguous_imports_on_the_fly" => {
+                state.add_unambiguous.to_string()
+            }
+            "optimize" | "optimize_imports_on_the_fly" => state.optimize.to_string(),
+            "open_menu" => state.open_menu.map(str::to_string)?,
+            _ => return None,
+        };
+        Some(value)
     }
 }

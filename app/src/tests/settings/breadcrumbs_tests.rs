@@ -185,22 +185,22 @@ fn breadcrumbs_page_controls_defaults_linkage_and_manage_colors(cx: &mut TestApp
         // 默认值：Show=true、Bottom 选中、7 语言全未勾选、无 dirty。
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.breadcrumbs_value("show").as_deref(), Some("true"));
+            assert_eq!(pages.breadcrumbs_value("show", cx).as_deref(), Some("true"));
             assert_eq!(
-                pages.breadcrumbs_value("placement").as_deref(),
+                pages.breadcrumbs_value("placement", cx).as_deref(),
                 Some("bottom")
             );
             for slug in LANGUAGE_SLUGS {
                 assert_eq!(
                     pages
-                        .breadcrumbs_value(&format!("language:{slug}"))
+                        .breadcrumbs_value(&format!("language:{slug}"), cx)
                         .as_deref(),
                     Some("false"),
                     "默认语言 {slug} 应为未勾选"
                 );
             }
-            assert_eq!(pages.breadcrumbs_value("language:unknown"), None);
-            assert_eq!(pages.breadcrumbs_value("placement-unknown"), None);
+            assert_eq!(pages.breadcrumbs_value("language:unknown", cx), None);
+            assert_eq!(pages.breadcrumbs_value("placement-unknown", cx), None);
             assert!(!pages.breadcrumbs_is_dirty(cx));
         }
 
@@ -209,7 +209,10 @@ fn breadcrumbs_page_controls_defaults_linkage_and_manage_colors(cx: &mut TestApp
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.breadcrumbs_value("show").as_deref(), Some("false"));
+            assert_eq!(
+                pages.breadcrumbs_value("show", cx).as_deref(),
+                Some("false")
+            );
             assert!(pages.breadcrumbs_is_dirty(cx));
         }
         window.click("settings-breadcrumbs-language-html", cx);
@@ -218,11 +221,11 @@ fn breadcrumbs_page_controls_defaults_linkage_and_manage_colors(cx: &mut TestApp
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.breadcrumbs_value("language:HTML").as_deref(),
+                pages.breadcrumbs_value("language:HTML", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.breadcrumbs_value("placement").as_deref(),
+                pages.breadcrumbs_value("placement", cx).as_deref(),
                 Some("bottom")
             );
         }
@@ -241,9 +244,12 @@ fn breadcrumbs_page_controls_defaults_linkage_and_manage_colors(cx: &mut TestApp
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.breadcrumbs_value("show").as_deref(), Some("false"));
             assert_eq!(
-                pages.breadcrumbs_value("language:html").as_deref(),
+                pages.breadcrumbs_value("show", cx).as_deref(),
+                Some("false")
+            );
+            assert_eq!(
+                pages.breadcrumbs_value("language:html", cx).as_deref(),
                 Some("true")
             );
         }
@@ -257,18 +263,21 @@ fn breadcrumbs_page_controls_defaults_linkage_and_manage_colors(cx: &mut TestApp
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.breadcrumbs_value("show").as_deref(), Some("true"));
-            assert_eq!(pages.breadcrumbs_value("placement").as_deref(), Some("top"));
+            assert_eq!(pages.breadcrumbs_value("show", cx).as_deref(), Some("true"));
             assert_eq!(
-                pages.breadcrumbs_value("language:html").as_deref(),
+                pages.breadcrumbs_value("placement", cx).as_deref(),
+                Some("top")
+            );
+            assert_eq!(
+                pages.breadcrumbs_value("language:html", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.breadcrumbs_value("language:JSON").as_deref(),
+                pages.breadcrumbs_value("language:JSON", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.breadcrumbs_value("language:xhtml").as_deref(),
+                pages.breadcrumbs_value("language:xhtml", cx).as_deref(),
                 Some("false")
             );
             assert!(pages.breadcrumbs_is_dirty(cx));
@@ -279,7 +288,7 @@ fn breadcrumbs_page_controls_defaults_linkage_and_manage_colors(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .breadcrumbs_value("placement")
+                .breadcrumbs_value("placement", cx)
                 .as_deref(),
             Some("top")
         );
@@ -294,17 +303,17 @@ fn breadcrumbs_page_controls_defaults_linkage_and_manage_colors(cx: &mut TestApp
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.breadcrumbs_value("show").as_deref(), Some("true"));
+            assert_eq!(pages.breadcrumbs_value("show", cx).as_deref(), Some("true"));
             assert_eq!(
-                pages.breadcrumbs_value("placement").as_deref(),
+                pages.breadcrumbs_value("placement", cx).as_deref(),
                 Some("bottom")
             );
             assert_eq!(
-                pages.breadcrumbs_value("language:html").as_deref(),
+                pages.breadcrumbs_value("language:html", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.breadcrumbs_value("language:json").as_deref(),
+                pages.breadcrumbs_value("language:json", cx).as_deref(),
                 Some("false")
             );
             assert!(!pages.breadcrumbs_is_dirty(cx));
@@ -392,18 +401,21 @@ fn breadcrumbs_page_apply_persist_discard_reopen_and_schema_validation(cx: &mut 
         {
             let pages = pages_entity.read(cx);
             assert!(!pages.breadcrumbs_is_dirty(cx));
-            assert_eq!(pages.breadcrumbs_value("show").as_deref(), Some("true"));
-            assert_eq!(pages.breadcrumbs_value("placement").as_deref(), Some("top"));
+            assert_eq!(pages.breadcrumbs_value("show", cx).as_deref(), Some("true"));
             assert_eq!(
-                pages.breadcrumbs_value("language:html").as_deref(),
+                pages.breadcrumbs_value("placement", cx).as_deref(),
+                Some("top")
+            );
+            assert_eq!(
+                pages.breadcrumbs_value("language:html", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.breadcrumbs_value("language:json").as_deref(),
+                pages.breadcrumbs_value("language:json", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.breadcrumbs_value("language:yaml").as_deref(),
+                pages.breadcrumbs_value("language:yaml", cx).as_deref(),
                 Some("false")
             );
         }
@@ -421,20 +433,23 @@ fn breadcrumbs_page_apply_persist_discard_reopen_and_schema_validation(cx: &mut 
         {
             let pages = pages2.read(cx);
             assert!(!pages.breadcrumbs_is_dirty(cx));
-            assert_eq!(pages.breadcrumbs_value("show").as_deref(), Some("true"));
-            assert_eq!(pages.breadcrumbs_value("placement").as_deref(), Some("top"));
+            assert_eq!(pages.breadcrumbs_value("show", cx).as_deref(), Some("true"));
             assert_eq!(
-                pages.breadcrumbs_value("language:html").as_deref(),
+                pages.breadcrumbs_value("placement", cx).as_deref(),
+                Some("top")
+            );
+            assert_eq!(
+                pages.breadcrumbs_value("language:html", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.breadcrumbs_value("language:json").as_deref(),
+                pages.breadcrumbs_value("language:json", cx).as_deref(),
                 Some("true")
             );
             for slug in ["java", "markdown", "xhtml", "xml", "yaml"] {
                 assert_eq!(
                     pages
-                        .breadcrumbs_value(&format!("language:{slug}"))
+                        .breadcrumbs_value(&format!("language:{slug}"), cx)
                         .as_deref(),
                     Some("false"),
                     "未改动语言 {slug} 应保持默认未勾选"
@@ -538,10 +553,10 @@ fn breadcrumbs_page_apply_persist_discard_reopen_and_schema_validation(cx: &mut 
         {
             let pages = pages2.read(cx);
             assert_eq!(
-                pages.breadcrumbs_value("language:HTML").as_deref(),
+                pages.breadcrumbs_value("language:HTML", cx).as_deref(),
                 Some("true")
             );
-            assert_eq!(pages.breadcrumbs_value("language:less"), None);
+            assert_eq!(pages.breadcrumbs_value("language:less", cx), None);
             assert!(!pages.breadcrumbs_is_dirty(cx));
         }
         window.click("settings-breadcrumbs-language-html", cx);
@@ -565,9 +580,12 @@ fn breadcrumbs_page_apply_persist_discard_reopen_and_schema_validation(cx: &mut 
         window.render_frame(cx);
         {
             let pages = pages2.read(cx);
-            assert_eq!(pages.breadcrumbs_value("placement").as_deref(), Some("top"));
             assert_eq!(
-                pages.breadcrumbs_value("language:java").as_deref(),
+                pages.breadcrumbs_value("placement", cx).as_deref(),
+                Some("top")
+            );
+            assert_eq!(
+                pages.breadcrumbs_value("language:java", cx).as_deref(),
                 Some("false")
             );
         }

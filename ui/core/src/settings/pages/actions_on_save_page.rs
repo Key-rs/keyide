@@ -55,18 +55,18 @@ use std::collections::BTreeSet;
 
 use crate::api::design::Settings;
 use crate::api::kit::component::Icon;
-use crate::api::kit::component::input::InputState;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, App, ClickEvent, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
+    AnyElement, App, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, TestSupportExt as _, Window, div, px,
+    TestSupportExt as _, WeakEntity, Window, div, px,
 };
-use crate::api::settings::ui::controls;
+use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("tools-actions-on-save");
 const KEY_REFORMAT_OPTIONS: &str = "reformat_options";
@@ -547,8 +547,10 @@ fn file_types_warning(options: &FileTypesOptions) -> bool {
     options.enabled && !options.all_file_types && options.selected_file_types.is_empty()
 }
 
-/// 保存时的操作页草稿状态（输入框为空；保留 `input_entities`/`watch_inputs` 以符合设置页接口）。
+/// 保存时的操作页草稿状态。
 pub(super) struct ActionsOnSaveUiState {
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
     reformat: FileTypesOptions,
     baseline_reformat: FileTypesOptions,
     format_only_changed_lines: bool,
@@ -571,12 +573,17 @@ pub(super) struct ActionsOnSaveUiState {
     file_types_scroll: crate::api::kit::ScrollHandle,
 }
 
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<ActionsOnSaveUiState> {
+    OwnedPage::new(cx, |_| ActionsOnSaveUiState::new(init))
+}
+
 impl ActionsOnSaveUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+    fn new(init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let (reformat, format_only_changed_lines) = load_reformat_options(settings);
         let optimize_imports = load_optimize_imports_options(settings);
@@ -584,8 +591,9 @@ impl ActionsOnSaveUiState {
         let code_cleanup = load_code_cleanup_options(settings);
         let build_project = load_bool(settings, KEY_BUILD_PROJECT, false);
         let update_copyright = load_bool(settings, KEY_UPDATE_COPYRIGHT, false);
-        let _ = (window, cx);
         Self {
+            settings: init.settings.clone(),
+            view: init.view.clone(),
             baseline_reformat: reformat.clone(),
             reformat,
             baseline_format_only_changed_lines: format_only_changed_lines,
@@ -606,12 +614,14 @@ impl ActionsOnSaveUiState {
             file_types_scroll: crate::api::kit::ScrollHandle::new(),
         }
     }
+}
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        Vec::new()
-    }
+impl OwnedPageState for ActionsOnSaveUiState {
+    const PAGE_ID: &'static str = "tools.actions-on-save";
+    const KEY_PREFIX: &'static str =
+        keyide_platform::product_settings_key_prefix!("tools-actions-on-save.");
 
-    pub(super) fn is_dirty(&self, _cx: &App) -> bool {
+    fn is_dirty(&self, _cx: &App) -> bool {
         self.reformat != self.baseline_reformat
             || self.format_only_changed_lines != self.baseline_format_only_changed_lines
             || self.optimize_imports != self.baseline_optimize_imports
@@ -621,12 +631,7 @@ impl ActionsOnSaveUiState {
             || self.update_copyright != self.baseline_update_copyright
     }
 
-    /// 页面无自定义校验（源码无 `ConfigurationException`；复选框/下拉是受控枚举/布尔）。
-    pub(super) fn validate(&self, _cx: &App) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub(super) fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
         let mut updates = Vec::new();
         if self.reformat != self.baseline_reformat
             || self.format_only_changed_lines != self.baseline_format_only_changed_lines
@@ -675,7 +680,7 @@ impl ActionsOnSaveUiState {
         updates
     }
 
-    pub(super) fn mark_saved(&mut self, _cx: &App) {
+    fn mark_saved(&mut self, _cx: &App) {
         self.baseline_reformat = self.reformat.clone();
         self.baseline_format_only_changed_lines = self.format_only_changed_lines;
         self.baseline_optimize_imports = self.optimize_imports.clone();
@@ -686,12 +691,8 @@ impl ActionsOnSaveUiState {
         self.open_menu = None;
     }
 
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         let (reformat, format_only_changed_lines) = load_reformat_options(settings);
         self.reformat = reformat.clone();
         self.baseline_reformat = reformat;
@@ -711,16 +712,12 @@ impl ActionsOnSaveUiState {
         self.baseline_update_copyright = self.update_copyright;
         self.open_menu = None;
         self.hovered_row = None;
-        let _ = (window, cx);
+        cx.notify();
     }
-}
 
-pub(super) fn watch_inputs(
-    state: &ActionsOnSaveUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let _ = (state, cx);
-    Vec::new()
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        self.render_page(s, cx)
+    }
 }
 
 fn popup_checkbox(checked: bool, s: &Settings) -> AnyElement {
@@ -845,39 +842,13 @@ fn build_hover_link(
 }
 
 impl SettingsPagesHost {
-    fn actions_on_save_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn actions_on_save_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.actions_on_save_settings();
-        self.actions_on_save_ui
-            .reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn actions_on_save_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.actions_on_save_ui.build_updates(cx)
-    }
-
-    pub(super) fn actions_on_save_mark_saved(&mut self, cx: &App) {
-        self.actions_on_save_ui.mark_saved(cx);
-    }
-
-    pub(super) fn actions_on_save_dirty(&self, cx: &App) -> bool {
-        self.actions_on_save_ui.is_dirty(cx)
-    }
-
-    pub(super) fn actions_on_save_validate(&self, cx: &App) -> Result<(), String> {
-        self.actions_on_save_ui.validate(cx)
-    }
-
     pub fn actions_on_save_is_dirty(&self, cx: &App) -> bool {
-        self.actions_on_save_ui.is_dirty(cx)
+        self.owned_page_state::<ActionsOnSaveUiState>(cx)
+            .is_dirty(cx)
     }
 
-    pub fn actions_on_save_value(&self, key: &str) -> Option<String> {
-        let state = &self.actions_on_save_ui;
+    pub fn actions_on_save_value(&self, key: &str, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<ActionsOnSaveUiState>(cx);
         Some(match key {
             "reformat_enabled" => state.reformat.enabled.to_string(),
             "reformat_all_file_types" => state.reformat.all_file_types.to_string(),
@@ -923,25 +894,19 @@ impl SettingsPagesHost {
             _ => return None,
         })
     }
+}
 
-    pub fn actions_on_save_input(&self, field: &str) -> Option<Entity<InputState>> {
-        let _ = field;
-        None
-    }
-
+impl ActionsOnSaveUiState {
     fn actions_on_save_toggle(&mut self, row: usize, cx: &mut Context<Self>) {
-        let state = &mut self.actions_on_save_ui;
         match row {
-            ROW_REFORMAT => state.reformat.enabled = !state.reformat.enabled,
-            ROW_OPTIMIZE_IMPORTS => {
-                state.optimize_imports.enabled = !state.optimize_imports.enabled
-            }
-            ROW_REARRANGE => state.rearrange_code = !state.rearrange_code,
-            ROW_CODE_CLEANUP => state.code_cleanup.enabled = !state.code_cleanup.enabled,
-            ROW_BUILD_PROJECT => state.build_project = !state.build_project,
+            ROW_REFORMAT => self.reformat.enabled = !self.reformat.enabled,
+            ROW_OPTIMIZE_IMPORTS => self.optimize_imports.enabled = !self.optimize_imports.enabled,
+            ROW_REARRANGE => self.rearrange_code = !self.rearrange_code,
+            ROW_CODE_CLEANUP => self.code_cleanup.enabled = !self.code_cleanup.enabled,
+            ROW_BUILD_PROJECT => self.build_project = !self.build_project,
             ROW_COPYRIGHT => {
-                if state.copyright_configured {
-                    state.update_copyright = !state.update_copyright;
+                if self.copyright_configured {
+                    self.update_copyright = !self.update_copyright;
                 }
             }
             _ => return,
@@ -950,16 +915,15 @@ impl SettingsPagesHost {
     }
 
     fn actions_on_save_hover_row(&mut self, row: usize, hovered: bool, cx: &mut Context<Self>) {
-        let state = &mut self.actions_on_save_ui;
         let changed = if hovered {
-            if state.hovered_row == Some(row) {
+            if self.hovered_row == Some(row) {
                 false
             } else {
-                state.hovered_row = Some(row);
+                self.hovered_row = Some(row);
                 true
             }
-        } else if state.hovered_row == Some(row) {
-            state.hovered_row = None;
+        } else if self.hovered_row == Some(row) {
+            self.hovered_row = None;
             true
         } else {
             false
@@ -971,8 +935,7 @@ impl SettingsPagesHost {
 
     fn actions_on_save_toggle_file_types_menu(&mut self, row: FileTypeRow, cx: &mut Context<Self>) {
         let target = MenuState::FileTypes(row);
-        let state = &mut self.actions_on_save_ui;
-        state.open_menu = if state.open_menu == Some(target) {
+        self.open_menu = if self.open_menu == Some(target) {
             None
         } else {
             Some(target)
@@ -981,8 +944,7 @@ impl SettingsPagesHost {
     }
 
     fn actions_on_save_toggle_cleanup_menu(&mut self, cx: &mut Context<Self>) {
-        let state = &mut self.actions_on_save_ui;
-        state.open_menu = if state.open_menu == Some(MenuState::CleanupProfile) {
+        self.open_menu = if self.open_menu == Some(MenuState::CleanupProfile) {
             None
         } else {
             Some(MenuState::CleanupProfile)
@@ -991,17 +953,16 @@ impl SettingsPagesHost {
     }
 
     fn actions_on_save_close_menu(&mut self, cx: &mut Context<Self>) {
-        if self.actions_on_save_ui.open_menu.is_some() {
-            self.actions_on_save_ui.open_menu = None;
+        if self.open_menu.is_some() {
+            self.open_menu = None;
             cx.notify();
         }
     }
 
     fn actions_on_save_toggle_file_types_root(&mut self, row: FileTypeRow, cx: &mut Context<Self>) {
-        let state = &mut self.actions_on_save_ui;
         let options = match row {
-            FileTypeRow::Reformat => &mut state.reformat,
-            FileTypeRow::OptimizeImports => &mut state.optimize_imports,
+            FileTypeRow::Reformat => &mut self.reformat,
+            FileTypeRow::OptimizeImports => &mut self.optimize_imports,
         };
         options.all_file_types = !options.all_file_types;
         options.selected_file_types.clear();
@@ -1015,10 +976,9 @@ impl SettingsPagesHost {
         cx: &mut Context<Self>,
     ) {
         let all_names = real_file_type_names(cx);
-        let state = &mut self.actions_on_save_ui;
         let options = match row {
-            FileTypeRow::Reformat => &mut state.reformat,
-            FileTypeRow::OptimizeImports => &mut state.optimize_imports,
+            FileTypeRow::Reformat => &mut self.reformat,
+            FileTypeRow::OptimizeImports => &mut self.optimize_imports,
         };
         if options.all_file_types {
             options.all_file_types = false;
@@ -1037,8 +997,8 @@ impl SettingsPagesHost {
         profile: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.actions_on_save_ui.code_cleanup.profile = profile;
-        self.actions_on_save_ui.open_menu = None;
+        self.code_cleanup.profile = profile;
+        self.open_menu = None;
         cx.notify();
     }
 
@@ -1051,10 +1011,9 @@ impl SettingsPagesHost {
         });
     }
 
-    pub(super) fn actions_on_save_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.actions_on_save_ui;
-        let hovered_row = state.hovered_row;
-        let open_menu = state.open_menu;
+    fn render_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let hovered_row = self.hovered_row;
+        let open_menu = self.open_menu;
 
         let header = div()
             .id("settings-actions-on-save-header")
@@ -1100,14 +1059,14 @@ impl SettingsPagesHost {
 
         let mut row_elements: Vec<AnyElement> = Vec::new();
         for (row_index, row_label) in ROW_LABELS.iter().copied().enumerate() {
-            let show_checkbox = row_index != ROW_COPYRIGHT || state.copyright_configured;
+            let show_checkbox = row_index != ROW_COPYRIGHT || self.copyright_configured;
             let checked = match row_index {
-                ROW_REFORMAT => state.reformat.enabled,
-                ROW_OPTIMIZE_IMPORTS => state.optimize_imports.enabled,
-                ROW_REARRANGE => state.rearrange_code,
-                ROW_CODE_CLEANUP => state.code_cleanup.enabled,
-                ROW_BUILD_PROJECT => state.build_project,
-                ROW_COPYRIGHT => state.update_copyright,
+                ROW_REFORMAT => self.reformat.enabled,
+                ROW_OPTIMIZE_IMPORTS => self.optimize_imports.enabled,
+                ROW_REARRANGE => self.rearrange_code,
+                ROW_CODE_CLEANUP => self.code_cleanup.enabled,
+                ROW_BUILD_PROJECT => self.build_project,
+                ROW_COPYRIGHT => self.update_copyright,
                 _ => false,
             };
 
@@ -1163,16 +1122,16 @@ impl SettingsPagesHost {
             );
 
             let comment: Option<(&'static str, bool)> = match row_index {
-                ROW_REFORMAT if file_types_warning(&state.reformat) => {
+                ROW_REFORMAT if file_types_warning(&self.reformat) => {
                     Some((COMMENT_NO_FILE_TYPES, true))
                 }
-                ROW_OPTIMIZE_IMPORTS if file_types_warning(&state.optimize_imports) => {
+                ROW_OPTIMIZE_IMPORTS if file_types_warning(&self.optimize_imports) => {
                     Some((COMMENT_NO_FILE_TYPES, true))
                 }
                 ROW_CODE_CLEANUP => Some((COMMENT_CODE_CLEANUP, false)),
                 ROW_BUILD_PROJECT => Some((COMMENT_BUILD_PROJECT, false)),
                 ROW_COPYRIGHT => Some((
-                    if state.copyright_configured {
+                    if self.copyright_configured {
                         COMMENT_COPYRIGHT_CONFIGURED
                     } else {
                         COMMENT_NO_COPYRIGHT
@@ -1219,7 +1178,7 @@ impl SettingsPagesHost {
                 ROW_REFORMAT => Some(build_dropdown_link(
                     "settings-actions-on-save-file-types-0",
                     "settings-actions-on-save-file-types-0-arrow",
-                    file_types_link_label(&state.reformat),
+                    file_types_link_label(&self.reformat),
                     s,
                     cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.actions_on_save_toggle_file_types_menu(FileTypeRow::Reformat, cx);
@@ -1228,7 +1187,7 @@ impl SettingsPagesHost {
                 ROW_OPTIMIZE_IMPORTS => Some(build_dropdown_link(
                     "settings-actions-on-save-file-types-1",
                     "settings-actions-on-save-file-types-1-arrow",
-                    file_types_link_label(&state.optimize_imports),
+                    file_types_link_label(&self.optimize_imports),
                     s,
                     cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.actions_on_save_toggle_file_types_menu(
@@ -1240,7 +1199,7 @@ impl SettingsPagesHost {
                 ROW_CODE_CLEANUP => Some(build_dropdown_link(
                     "settings-actions-on-save-cleanup-profile",
                     "settings-actions-on-save-cleanup-profile-arrow",
-                    cleanup_profile_label(state.code_cleanup.profile.as_deref(), &[]),
+                    cleanup_profile_label(self.code_cleanup.profile.as_deref(), &[]),
                     s,
                     cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.actions_on_save_toggle_cleanup_menu(cx);
@@ -1461,12 +1420,12 @@ impl SettingsPagesHost {
             let names = real_file_type_names(cx);
             let list_height = (names.len() as f32 * 24.).min(280.);
             let all_file_types = match row {
-                FileTypeRow::Reformat => state.reformat.all_file_types,
-                FileTypeRow::OptimizeImports => state.optimize_imports.all_file_types,
+                FileTypeRow::Reformat => self.reformat.all_file_types,
+                FileTypeRow::OptimizeImports => self.optimize_imports.all_file_types,
             };
             let selected = match row {
-                FileTypeRow::Reformat => &state.reformat.selected_file_types,
-                FileTypeRow::OptimizeImports => &state.optimize_imports.selected_file_types,
+                FileTypeRow::Reformat => &self.reformat.selected_file_types,
+                FileTypeRow::OptimizeImports => &self.optimize_imports.selected_file_types,
             };
             let mut menu = div()
                 .id("settings-actions-on-save-file-types-menu")
@@ -1563,12 +1522,12 @@ impl SettingsPagesHost {
                                 .test_support()
                                 .size_full()
                                 .overflow_y_scroll()
-                                .track_scroll(&state.file_types_scroll)
+                                .track_scroll(&self.file_types_scroll)
                                 .child(rows),
                         )
                         .child(
                             crate::api::kit::component::scroll::Scrollbar::vertical(
-                                &state.file_types_scroll,
+                                &self.file_types_scroll,
                             )
                             .mode(crate::api::kit::component::scroll::ScrollbarMode::Scrolling)
                             .styles(|styles| {
@@ -1604,7 +1563,7 @@ impl SettingsPagesHost {
             overlays.push(menu.into_any_element());
         } else if open_menu == Some(MenuState::CleanupProfile) {
             let selected_project_profile =
-                cleanup_profile_label(state.code_cleanup.profile.as_deref(), &[])
+                cleanup_profile_label(self.code_cleanup.profile.as_deref(), &[])
                     == LABEL_PROJECT_PROFILE;
             let menu = div()
                 .id("settings-actions-on-save-cleanup-profile-menu")

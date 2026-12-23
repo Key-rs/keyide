@@ -113,10 +113,10 @@ fn data_editors_page_controls_live_preview_apply_persist_and_reset(cx: &mut Test
         // 不交替行颜色、布尔值显示为文本。
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.data_editors_use_custom_font());
-            assert!(!pages.data_editors_alternate_row_colors());
-            assert_eq!(pages.data_editors_show_boolean_as(), "text");
-            assert_eq!(pages.data_editors_font_family(), "JetBrains Mono");
+            assert!(!pages.data_editors_use_custom_font(cx));
+            assert!(!pages.data_editors_alternate_row_colors(cx));
+            assert_eq!(pages.data_editors_show_boolean_as(cx), "text");
+            assert_eq!(pages.data_editors_font_family(cx), "JetBrains Mono");
             assert_eq!(pages.data_editors_font_size(cx), "13.0");
             assert_eq!(pages.data_editors_line_height(cx), "1.2");
             assert!(!pages.data_editors_is_dirty(cx));
@@ -142,7 +142,7 @@ fn data_editors_page_controls_live_preview_apply_persist_and_reset(cx: &mut Test
         // 勾选自定义字体后启用字体族/字号/行高，并进入脏态。
         window.click("settings-data-editors-use-custom-font", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).data_editors_use_custom_font());
+        assert!(pages_entity.read(cx).data_editors_use_custom_font(cx));
         window.click("settings-data-editors-font-family", cx);
         window.render_frame(cx);
         assert!(
@@ -165,16 +165,19 @@ fn data_editors_page_controls_live_preview_apply_persist_and_reset(cx: &mut Test
                 .try_find("settings-data-editors-font-family-menu")
                 .is_none()
         );
-        assert_eq!(pages_entity.read(cx).data_editors_font_family(), "Consolas");
+        assert_eq!(
+            pages_entity.read(cx).data_editors_font_family(cx),
+            "Consolas"
+        );
 
         // 字号/行高输入实时影响预览行高（13*1.2+10=26→27 行距；20*2+10=50→51 行距）。
         let font_size = pages_entity
             .read(cx)
-            .data_editors_input("font_size")
+            .data_editors_input("font_size", cx)
             .expect("字号输入框");
         let line_height = pages_entity
             .read(cx)
-            .data_editors_input("line_height")
+            .data_editors_input("line_height", cx)
             .expect("行高输入框");
         font_size.update(cx, |input, cx| input.set_value("20", window, cx));
         line_height.update(cx, |input, cx| input.set_value("2.0", window, cx));
@@ -193,7 +196,7 @@ fn data_editors_page_controls_live_preview_apply_persist_and_reset(cx: &mut Test
         // 交替行颜色 + 布尔值显示为复选框。
         window.click("settings-data-editors-alternate-row-colors", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).data_editors_alternate_row_colors());
+        assert!(pages_entity.read(cx).data_editors_alternate_row_colors(cx));
         window.click("settings-data-editors-show-boolean-as", cx);
         window.render_frame(cx);
         assert!(
@@ -214,7 +217,7 @@ fn data_editors_page_controls_live_preview_apply_persist_and_reset(cx: &mut Test
         window.click("settings-data-editors-show-boolean-as-menu-checkboxes", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).data_editors_show_boolean_as(),
+            pages_entity.read(cx).data_editors_show_boolean_as(cx),
             "checkboxes"
         );
         assert!(
@@ -292,10 +295,10 @@ fn data_editors_page_controls_live_preview_apply_persist_and_reset(cx: &mut Test
     cx.read(|cx| {
         let pages = pages_entity.read(cx);
         assert!(!pages.data_editors_is_dirty(cx));
-        assert!(pages.data_editors_use_custom_font());
-        assert!(pages.data_editors_alternate_row_colors());
-        assert_eq!(pages.data_editors_show_boolean_as(), "checkboxes");
-        assert_eq!(pages.data_editors_font_family(), "Consolas");
+        assert!(pages.data_editors_use_custom_font(cx));
+        assert!(pages.data_editors_alternate_row_colors(cx));
+        assert_eq!(pages.data_editors_show_boolean_as(cx), "checkboxes");
+        assert_eq!(pages.data_editors_font_family(cx), "Consolas");
         assert_eq!(pages.data_editors_font_size(cx), "20.0");
         assert_eq!(pages.data_editors_line_height(cx), "2.0");
     });
@@ -308,10 +311,10 @@ fn data_editors_page_controls_live_preview_apply_persist_and_reset(cx: &mut Test
     .unwrap();
     cx.read(|cx| {
         let pages = pages2.read(cx);
-        assert!(pages.data_editors_use_custom_font());
-        assert!(pages.data_editors_alternate_row_colors());
-        assert_eq!(pages.data_editors_show_boolean_as(), "checkboxes");
-        assert_eq!(pages.data_editors_font_family(), "Consolas");
+        assert!(pages.data_editors_use_custom_font(cx));
+        assert!(pages.data_editors_alternate_row_colors(cx));
+        assert_eq!(pages.data_editors_show_boolean_as(cx), "checkboxes");
+        assert_eq!(pages.data_editors_font_family(cx), "Consolas");
         assert_eq!(pages.data_editors_font_size(cx), "20.0");
         assert_eq!(pages.data_editors_line_height(cx), "2.0");
     });
@@ -329,7 +332,7 @@ fn data_editors_font_dirty_semantics_and_fallback_clamp_persist(cx: &mut TestApp
         assert!(pages_entity.read(cx).data_editors_is_dirty(cx));
         let font_size = pages_entity
             .read(cx)
-            .data_editors_input("font_size")
+            .data_editors_input("font_size", cx)
             .expect("字号输入框");
         font_size.update(cx, |input, cx| input.set_value("16", window, cx));
         window.render_frame(cx);
@@ -337,7 +340,7 @@ fn data_editors_font_dirty_semantics_and_fallback_clamp_persist(cx: &mut TestApp
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.data_editors_use_custom_font());
+            assert!(!pages.data_editors_use_custom_font(cx));
             assert_eq!(pages.data_editors_font_size(cx), "13.0");
             assert_eq!(pages.data_editors_line_height(cx), "1.2");
             assert!(!pages.data_editors_is_dirty(cx));
@@ -348,11 +351,11 @@ fn data_editors_font_dirty_semantics_and_fallback_clamp_persist(cx: &mut TestApp
         window.render_frame(cx);
         let font_size = pages_entity
             .read(cx)
-            .data_editors_input("font_size")
+            .data_editors_input("font_size", cx)
             .expect("字号输入框");
         let line_height = pages_entity
             .read(cx)
-            .data_editors_input("line_height")
+            .data_editors_input("line_height", cx)
             .expect("行高输入框");
         font_size.update(cx, |input, cx| input.set_value("abc", window, cx));
         line_height.update(cx, |input, cx| input.set_value("9", window, cx));
@@ -397,19 +400,19 @@ fn data_editors_font_dirty_semantics_and_fallback_clamp_persist(cx: &mut TestApp
         window.render_frame(cx);
         {
             let pages = pages2.read(cx);
-            assert!(pages.data_editors_use_custom_font());
-            assert_eq!(pages.data_editors_font_family(), "JetBrains Mono");
+            assert!(pages.data_editors_use_custom_font(cx));
+            assert_eq!(pages.data_editors_font_family(cx), "JetBrains Mono");
             assert_eq!(pages.data_editors_font_size(cx), "12.0");
             assert_eq!(pages.data_editors_line_height(cx), "3.0");
-            assert!(pages.data_editors_alternate_row_colors());
+            assert!(pages.data_editors_alternate_row_colors(cx));
         }
         let font_size = pages2
             .read(cx)
-            .data_editors_input("font_size")
+            .data_editors_input("font_size", cx)
             .expect("字号输入框");
         let line_height = pages2
             .read(cx)
-            .data_editors_input("line_height")
+            .data_editors_input("line_height", cx)
             .expect("行高输入框");
         font_size.update(cx, |input, cx| input.set_value("1", window, cx));
         line_height.update(cx, |input, cx| input.set_value("0.1", window, cx));

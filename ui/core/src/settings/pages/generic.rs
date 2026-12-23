@@ -73,7 +73,7 @@ impl crate::settings::ui::page_module::SettingsPageModule<SettingsPagesHost> for
         Vec::new()
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {}
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {}
 
     fn discard(
         &mut self,

@@ -23,8 +23,12 @@ impl Render for SettingsView {
         let active_id = active.as_ref().map(|node| node.id.clone());
         let search_active_id = active_id.as_deref();
         let titlebar = self.render_window_titlebar(&s, cx);
-        let header = self.render_header(&s, active.as_ref(), cx);
         let content = self.render_content(&s, active.as_ref(), window, cx);
+        let chrome = match search_active_id {
+            Some(id) => self.pages.borrow().page_chrome(id, &s, cx),
+            None => Default::default(),
+        };
+        let header = self.render_header(&s, active.as_ref(), chrome.toolbar, cx);
         let content_width = self
             .pages
             .borrow()
@@ -35,6 +39,103 @@ impl Render for SettingsView {
         let dirty = self.is_dirty(cx);
         let footer = self.render_footer(&s, dirty, cx);
         let leave_confirm = self.render_pending_switch_confirm(&s, cx);
+        let content = if chrome.owns_scrolling {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .child(content)
+        } else {
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .child(
+                    div()
+                        .id("settings-scroll")
+                        .test_support()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom(px(9.))
+                        .overflow_scroll()
+                        .track_scroll(&self.content_scroll)
+                        .px(px(16.))
+                        .pt(px(9.))
+                        .pb(px(16.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .when_some(content_width, |this, width| this.w(px(width)))
+                                .child(content),
+                        ),
+                )
+                .child(
+                    Scrollbar::vertical(&self.content_scroll)
+                        .mode(ScrollbarMode::Always)
+                        .viewport_from_layout()
+                        .styles(|styles| {
+                            styles
+                                .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
+                                .thumb(|thumb| {
+                                    thumb
+                                        .bg(s.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                                .thumb_hover(|thumb| {
+                                    thumb
+                                        .bg(s.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                                .thumb_active(|thumb| {
+                                    thumb
+                                        .bg(s.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                        }),
+                )
+                .child(
+                    Scrollbar::horizontal(&self.content_scroll)
+                        .mode(ScrollbarMode::Always)
+                        .viewport_from_layout()
+                        .styles(|styles| {
+                            styles
+                                .track(|track| track.bg(Hsla::transparent_black()).width(px(9.)))
+                                .thumb(|thumb| {
+                                    thumb
+                                        .bg(s.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                                .thumb_hover(|thumb| {
+                                    thumb
+                                        .bg(s.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                                .thumb_active(|thumb| {
+                                    thumb
+                                        .bg(s.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                        }),
+                )
+        };
         div()
             .id("settings-root")
             .test_support()
@@ -61,105 +162,7 @@ impl Render for SettingsView {
                             .flex_col()
                             .bg(s.content_bg)
                             .child(header)
-                            .child(
-                                div()
-                                    .relative()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .w_full()
-                                    .child(
-                                        div()
-                                            .id("settings-scroll")
-                                            .test_support()
-                                            .absolute()
-                                            .top_0()
-                                            .left_0()
-                                            .right_0()
-                                            .bottom(px(9.))
-                                            .overflow_scroll()
-                                            .track_scroll(&self.content_scroll)
-                                            .px(px(16.))
-                                            .pt(px(9.))
-                                            .pb(px(16.))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .when_some(content_width, |this, width| {
-                                                        this.w(px(width))
-                                                    })
-                                                    .child(content),
-                                            ),
-                                    )
-                                    .child(
-                                        Scrollbar::vertical(&self.content_scroll)
-                                            .mode(ScrollbarMode::Always)
-                                            .viewport_from_layout()
-                                            .styles(|styles| {
-                                                styles
-                                                    .track(|track| {
-                                                        track
-                                                            .bg(Hsla::transparent_black())
-                                                            .width(px(9.))
-                                                    })
-                                                    .thumb(|thumb| {
-                                                        thumb
-                                                            .bg(s.scrollbar_thumb)
-                                                            .width(px(7.))
-                                                            .inset(px(2.))
-                                                            .radius(px(3.5))
-                                                    })
-                                                    .thumb_hover(|thumb| {
-                                                        thumb
-                                                            .bg(s.scrollbar_thumb)
-                                                            .width(px(7.))
-                                                            .inset(px(2.))
-                                                            .radius(px(3.5))
-                                                    })
-                                                    .thumb_active(|thumb| {
-                                                        thumb
-                                                            .bg(s.scrollbar_thumb)
-                                                            .width(px(7.))
-                                                            .inset(px(2.))
-                                                            .radius(px(3.5))
-                                                    })
-                                            }),
-                                    )
-                                    .child(
-                                        Scrollbar::horizontal(&self.content_scroll)
-                                            .mode(ScrollbarMode::Always)
-                                            .viewport_from_layout()
-                                            .styles(|styles| {
-                                                styles
-                                                    .track(|track| {
-                                                        track
-                                                            .bg(Hsla::transparent_black())
-                                                            .width(px(9.))
-                                                    })
-                                                    .thumb(|thumb| {
-                                                        thumb
-                                                            .bg(s.scrollbar_thumb)
-                                                            .width(px(7.))
-                                                            .inset(px(2.))
-                                                            .radius(px(3.5))
-                                                    })
-                                                    .thumb_hover(|thumb| {
-                                                        thumb
-                                                            .bg(s.scrollbar_thumb)
-                                                            .width(px(7.))
-                                                            .inset(px(2.))
-                                                            .radius(px(3.5))
-                                                    })
-                                                    .thumb_active(|thumb| {
-                                                        thumb
-                                                            .bg(s.scrollbar_thumb)
-                                                            .width(px(7.))
-                                                            .inset(px(2.))
-                                                            .radius(px(3.5))
-                                                    })
-                                            }),
-                                    ),
-                            ),
+                            .child(content),
                     ),
             )
             .child(footer)

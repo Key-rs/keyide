@@ -809,11 +809,28 @@ impl EditorSession {
         &self.recent_files
     }
 
-    fn remember_recent(&mut self, path: &Path) {
-        let path = path.to_path_buf();
-        self.recent_files.retain(|existing| existing != &path);
-        self.recent_files.insert(0, path);
-        self.recent_files.truncate(20);
+    fn recent_files_limit(project: Option<&Project>) -> usize {
+        use crate::settings::schema::{DEFAULT_RECENT_FILES_LIMIT, recent_files_limit_key};
+        project
+            .and_then(|project| {
+                project
+                    .application()
+                    .settings_service()
+                    .get(&recent_files_limit_key())
+                    .ok()
+            })
+            .unwrap_or(DEFAULT_RECENT_FILES_LIMIT) as usize
+    }
+
+    fn remember_recent(&mut self, path: &Path, cx: &App) {
+        let limit = Self::recent_files_limit(self.project(cx).as_ref());
+        if limit == 0 {
+            self.recent_files.clear();
+            return;
+        }
+        self.recent_files.retain(|existing| existing != path);
+        self.recent_files.insert(0, path.to_path_buf());
+        self.recent_files.truncate(limit);
     }
 
     fn session_tabs(&self) -> crate::settings::schema::SessionTabs {
@@ -832,9 +849,9 @@ impl EditorSession {
             return;
         };
         let tabs = self.session_tabs();
-        if let Err(err) =
-            crate::settings::schema::save_editor_session(&project, &tabs, &self.recent_files)
-        {
+        let limit = Self::recent_files_limit(Some(&project));
+        let recent = &self.recent_files[..self.recent_files.len().min(limit)];
+        if let Err(err) = crate::settings::schema::save_editor_session(&project, &tabs, recent) {
             self.host.log_error(&format!("保存编辑器会话失败: {err}"));
         }
     }
@@ -852,7 +869,8 @@ impl EditorSession {
                 crate::settings::schema::SessionTabs::default()
             }
         };
-        let recent = crate::settings::schema::load_recent_files(&project).unwrap_or_default();
+        let mut recent = crate::settings::schema::load_recent_files(&project).unwrap_or_default();
+        recent.truncate(Self::recent_files_limit(Some(&project)));
         let vfs = project.vfs().clone();
         self.restoring_session = true;
         for path in &tabs.paths {
@@ -980,7 +998,7 @@ impl EditorSession {
                 self.rename = None;
             }
             self.active = Some(index);
-            self.remember_recent(path);
+            self.remember_recent(path, cx);
             if let Some(tab) = self.tabs.get(index) {
                 let editor = tab.editor.clone();
                 editor.update(cx, |state, cx| state.focus(window, cx));
@@ -1132,7 +1150,7 @@ impl EditorSession {
             _cursor_subscription: cursor_subscription,
         });
         self.active = Some(self.tabs.len() - 1);
-        self.remember_recent(path);
+        self.remember_recent(path, cx);
         let pull_service = self
             .tabs
             .last()

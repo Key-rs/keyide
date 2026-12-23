@@ -216,7 +216,7 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsChangelistModule {
         keys().build_updates(&state.effective_values(), &state.baseline)
     }
 
-    fn mark_saved(&mut self, _host: &mut IdeaSettingsPages, _cx: &App) {
+    fn mark_saved(&mut self, _host: &mut IdeaSettingsPages, _cx: &mut Context<IdeaSettingsPages>) {
         let mut state = self.state.borrow_mut();
         let effective = state.effective_values();
         state.values = effective.clone();

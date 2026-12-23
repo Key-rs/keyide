@@ -55,6 +55,15 @@ fn install_host(cx: &mut App) {
             apply_editor_surface: Rc::new(crate::theme::apply_editor_surface),
             sync_overlay_offsets: Rc::new(sync_overlay_offsets),
             sync_icons_to_theme_mode: Rc::new(crate::icons::sync_to_theme_mode),
+            read_locale_compatibility: Rc::new(|application| {
+                keyide_ui::api::settings::schema::load_appearance_settings(application)
+                    .ok()
+                    .and_then(|settings| settings.language)
+                    .or_else(|| crate::i18n::read_idea_locale(application.config_dir()))
+            }),
+            write_locale_compatibility: Rc::new(|application, locale| {
+                crate::i18n::save_idea_locale(application.config_dir(), locale)
+            }),
         },
     );
 }

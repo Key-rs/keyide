@@ -199,7 +199,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaRemotePageModule {
         self.state.borrow().updates()
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
         let mut state = self.state.borrow_mut();
         state.baseline = state.current;
     }

@@ -25,7 +25,8 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("system-settings.certificates");
 
@@ -45,7 +46,7 @@ fn disabled_icon_color() -> Hsla {
     })
 }
 
-pub(super) fn register_schema(settings: Option<&SettingsService>) {
+fn register_schema(settings: Option<&SettingsService>) {
     let Some(settings) = settings else {
         return;
     };
@@ -90,28 +91,23 @@ impl CertEntry {
     }
 }
 
-/// 服务器证书页草稿状态。
-pub(super) struct CertificatesUiState {
-    accept_non_trusted: bool,
-    baseline_accept_non_trusted: bool,
-    entries: Vec<CertEntry>,
-    baseline_entries: Vec<CertEntry>,
-    selected: Option<usize>,
-    add_dialog_open: bool,
-    add_error: Option<String>,
-    pub(super) add_input: Entity<InputState>,
-}
-
-impl CertificatesUiState {
-    pub(super) fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
-        register_schema(settings);
-        let (accept, entries) = load_state(settings);
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<CertificatesUiState> {
+    OwnedPage::new(cx, |cx| {
+        let settings = init.settings.clone();
+        register_schema(settings.as_ref());
+        let (accept, entries) = load_state(settings.as_ref());
         let add_input = cx.new(|cx| InputState::new(window, cx).placeholder(""));
-        Self {
+        let input_watch = cx.subscribe(&add_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        CertificatesUiState {
+            settings,
             baseline_accept_non_trusted: accept,
             accept_non_trusted: accept,
             baseline_entries: entries.clone(),
@@ -120,15 +116,142 @@ impl CertificatesUiState {
             add_dialog_open: false,
             add_error: None,
             add_input,
+            _input_watch: input_watch,
+        }
+    })
+}
+
+/// 服务器证书页草稿状态。
+pub(super) struct CertificatesUiState {
+    settings: Option<SettingsService>,
+    accept_non_trusted: bool,
+    baseline_accept_non_trusted: bool,
+    entries: Vec<CertEntry>,
+    baseline_entries: Vec<CertEntry>,
+    selected: Option<usize>,
+    add_dialog_open: bool,
+    add_error: Option<String>,
+    add_input: Entity<InputState>,
+    _input_watch: Subscription,
+}
+
+fn load_state(settings: Option<&SettingsService>) -> (bool, Vec<CertEntry>) {
+    let mut accept = false;
+    let mut entries = Vec::new();
+    if let Some(settings) = settings {
+        if let Ok(Value::Bool(stored)) = settings.get_raw(&storage_key(KEYS[0])) {
+            accept = stored;
+        }
+        if let Ok(Value::Array(items)) = settings.get_raw(&storage_key(KEYS[1])) {
+            entries = items
+                .into_iter()
+                .filter_map(|item| match item {
+                    Value::String(path) if !path.trim().is_empty() => Some(CertEntry { path }),
+                    _ => None,
+                })
+                .collect();
+        }
+    }
+    (accept, entries)
+}
+
+impl CertificatesUiState {
+    fn toggle_accept(&mut self, cx: &mut Context<Self>) {
+        self.accept_non_trusted = !self.accept_non_trusted;
+        cx.notify();
+    }
+
+    fn open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_dialog_open = true;
+        self.add_error = None;
+        self.add_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn cancel_add(&mut self, cx: &mut Context<Self>) {
+        self.add_dialog_open = false;
+        self.add_error = None;
+        cx.notify();
+    }
+
+    fn confirm_add(&mut self, cx: &mut Context<Self>) {
+        let value = self.add_input.read(cx).value();
+        let raw = value.trim();
+        if raw.is_empty() {
+            self.add_error = Some("请选择证书文件".to_string());
+            cx.notify();
+            return;
+        }
+        let path = Path::new(raw);
+        let extension = path
+            .extension()
+            .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if !CERT_EXTENSIONS.contains(&extension.as_str()) {
+            self.add_error = Some("无法添加证书: 仅支持 .crt/.cer/.pem/.der 证书文件".to_string());
+            cx.notify();
+            return;
+        }
+        let Some(size) = keyide_platform::ui::settings::file_size(path) else {
+            self.add_error = Some("无法添加证书: 无法读取证书文件".to_string());
+            cx.notify();
+            return;
+        };
+        if size == 0 {
+            self.add_error = Some("X509 服务器证书的格式错误".to_string());
+            cx.notify();
+            return;
+        }
+        if self.entries.iter().any(|entry| entry.path == raw) {
+            self.add_error = Some("证书已存在".to_string());
+            cx.notify();
+            return;
+        }
+        self.selected = Some(self.entries.len());
+        self.entries.push(CertEntry {
+            path: raw.to_string(),
+        });
+        self.add_dialog_open = false;
+        self.add_error = None;
+        cx.notify();
+    }
+
+    fn select_entry(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.entries.len() {
+            self.selected = Some(index);
+            cx.notify();
         }
     }
 
-    pub(super) fn is_dirty(&self) -> bool {
+    fn remove_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        self.entries.remove(index);
+        self.selected = if self.entries.is_empty() {
+            None
+        } else {
+            Some(index.min(self.entries.len() - 1))
+        };
+        cx.notify();
+    }
+}
+
+impl OwnedPageState for CertificatesUiState {
+    const PAGE_ID: &'static str = "system-settings.certificates";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.add_input.clone()]
+    }
+
+    fn is_dirty(&self, _cx: &App) -> bool {
         self.accept_non_trusted != self.baseline_accept_non_trusted
             || self.entries != self.baseline_entries
     }
 
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
         let mut updates = Vec::new();
         if self.accept_non_trusted != self.baseline_accept_non_trusted {
             updates.push((
@@ -152,209 +275,29 @@ impl CertificatesUiState {
         updates
     }
 
-    pub(super) fn mark_saved(&mut self) {
+    fn mark_saved(&mut self, _cx: &App) {
         self.baseline_accept_non_trusted = self.accept_non_trusted;
-        self.baseline_entries = self.entries.clone();
+        self.baseline_entries.clone_from(&self.entries);
     }
 
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let (accept, entries) = load_state(settings);
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (accept, entries) = load_state(self.settings.as_ref());
         self.accept_non_trusted = accept;
         self.baseline_accept_non_trusted = accept;
-        self.entries = entries.clone();
-        self.baseline_entries = entries;
+        self.entries = entries;
+        self.baseline_entries.clone_from(&self.entries);
         self.selected = (!self.entries.is_empty()).then_some(0);
         self.add_dialog_open = false;
         self.add_error = None;
         self.add_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-    }
-}
-
-fn load_state(settings: Option<&SettingsService>) -> (bool, Vec<CertEntry>) {
-    let mut accept = false;
-    let mut entries = Vec::new();
-    if let Some(settings) = settings {
-        if let Ok(Value::Bool(stored)) = settings.get_raw(&storage_key(KEYS[0])) {
-            accept = stored;
-        }
-        if let Ok(Value::Array(items)) = settings.get_raw(&storage_key(KEYS[1])) {
-            entries = items
-                .into_iter()
-                .filter_map(|item| match item {
-                    Value::String(path) if !path.trim().is_empty() => Some(CertEntry { path }),
-                    _ => None,
-                })
-                .collect();
-        }
-    }
-    (accept, entries)
-}
-
-pub(super) fn watch_input(
-    input: &Entity<InputState>,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Subscription {
-    cx.subscribe(input, |_this, _, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Change) {
-            cx.notify();
-        }
-    })
-}
-
-impl SettingsPagesHost {
-    fn certificates_toggle_accept(&mut self, cx: &mut Context<Self>) {
-        self.certificates_ui.accept_non_trusted = !self.certificates_ui.accept_non_trusted;
         cx.notify();
     }
 
-    fn certificates_open_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.certificates_ui.add_dialog_open = true;
-        self.certificates_ui.add_error = None;
-        self.certificates_ui
-            .add_input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        cx.notify();
-    }
-
-    fn certificates_cancel_add(&mut self, cx: &mut Context<Self>) {
-        self.certificates_ui.add_dialog_open = false;
-        self.certificates_ui.add_error = None;
-        cx.notify();
-    }
-
-    fn certificates_confirm_add(&mut self, cx: &mut Context<Self>) {
-        let raw = self
-            .certificates_ui
-            .add_input
-            .read(cx)
-            .value()
-            .trim()
-            .to_string();
-        if raw.is_empty() {
-            self.certificates_ui.add_error = Some("请选择证书文件".to_string());
-            cx.notify();
-            return;
-        }
-        let extension = Path::new(&raw)
-            .extension()
-            .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        if !CERT_EXTENSIONS.contains(&extension.as_str()) {
-            self.certificates_ui.add_error =
-                Some("无法添加证书: 仅支持 .crt/.cer/.pem/.der 证书文件".to_string());
-            cx.notify();
-            return;
-        }
-        let Some(size) = keyide_platform::ui::settings::file_size(Path::new(&raw)) else {
-            self.certificates_ui.add_error = Some("无法添加证书: 无法读取证书文件".to_string());
-            cx.notify();
-            return;
-        };
-        if size == 0 {
-            self.certificates_ui.add_error = Some("X509 服务器证书的格式错误".to_string());
-            cx.notify();
-            return;
-        }
-        if self
-            .certificates_ui
-            .entries
-            .iter()
-            .any(|entry| entry.path == raw)
-        {
-            self.certificates_ui.add_error = Some("证书已存在".to_string());
-            cx.notify();
-            return;
-        }
-        self.certificates_ui.entries.push(CertEntry { path: raw });
-        let last = self.certificates_ui.entries.len() - 1;
-        self.certificates_ui.selected = Some(last);
-        self.certificates_ui.add_dialog_open = false;
-        self.certificates_ui.add_error = None;
-        cx.notify();
-    }
-
-    fn certificates_select_entry(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.certificates_ui.entries.len() {
-            self.certificates_ui.selected = Some(index);
-            cx.notify();
-        }
-    }
-
-    fn certificates_remove_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.certificates_ui.selected else {
-            return;
-        };
-        if index >= self.certificates_ui.entries.len() {
-            return;
-        }
-        self.certificates_ui.entries.remove(index);
-        self.certificates_ui.selected = if self.certificates_ui.entries.is_empty() {
-            None
-        } else {
-            Some(index.min(self.certificates_ui.entries.len() - 1))
-        };
-        cx.notify();
-    }
-
-    pub(super) fn certificates_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        self.certificates_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub fn certificates_accept_non_trusted(&self) -> bool {
-        self.certificates_ui.accept_non_trusted
-    }
-
-    pub fn certificates_count(&self) -> usize {
-        self.certificates_ui.entries.len()
-    }
-
-    pub fn certificates_paths(&self) -> Vec<String> {
-        self.certificates_ui
-            .entries
-            .iter()
-            .map(|entry| entry.path.clone())
-            .collect()
-    }
-
-    pub fn certificates_selected(&self) -> Option<usize> {
-        self.certificates_ui.selected
-    }
-
-    pub fn certificates_add_dialog_open(&self) -> bool {
-        self.certificates_ui.add_dialog_open
-    }
-
-    pub fn certificates_add_input(&self) -> Entity<InputState> {
-        self.certificates_ui.add_input.clone()
-    }
-
-    pub fn certificates_is_dirty(&self) -> bool {
-        self.certificates_ui.is_dirty()
-    }
-
-    pub(super) fn certificates_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        self.certificates_ui.build_updates()
-    }
-
-    pub(super) fn certificates_mark_saved(&mut self) {
-        self.certificates_ui.mark_saved();
-    }
-
-    pub(super) fn certificates_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.certificates_ui;
-        let accept = state.accept_non_trusted;
-        let selected_entry = state
-            .selected
-            .and_then(|index| state.entries.get(index).cloned());
-        let remove_enabled = state.selected.is_some() && !state.entries.is_empty();
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let accept = self.accept_non_trusted;
+        let selected_entry = self.selected.and_then(|index| self.entries.get(index));
+        let remove_enabled = selected_entry.is_some();
 
         let weak_accept = cx.weak_entity();
         let accept_row = div()
@@ -368,7 +311,7 @@ impl SettingsPagesHost {
                 true,
                 s,
                 move |_: &ClickEvent, _, cx| {
-                    let _ = weak_accept.update(cx, |this, cx| this.certificates_toggle_accept(cx));
+                    let _ = weak_accept.update(cx, |this, cx| this.toggle_accept(cx));
                 },
             ))
             .child(controls::label("自动接受非可信证书(&A)", s));
@@ -394,9 +337,7 @@ impl SettingsPagesHost {
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(s.row_hover_bg))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.certificates_open_add(window, cx)
-            }))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_add(window, cx)))
             .child(
                 div()
                     .relative()
@@ -439,7 +380,7 @@ impl SettingsPagesHost {
                 this.cursor_pointer()
                     .hover(|style| style.bg(s.row_hover_bg))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.certificates_remove_selected(cx);
+                        this.remove_selected(cx);
                     }))
             })
             .child(
@@ -473,7 +414,7 @@ impl SettingsPagesHost {
             .child(remove_button);
 
         let mut tree_body = div().h(px(93.)).w_full().flex().flex_col();
-        if state.entries.is_empty() {
+        if self.entries.is_empty() {
             tree_body = tree_body.child(
                 div()
                     .id("settings-certificates-empty")
@@ -489,8 +430,8 @@ impl SettingsPagesHost {
             );
         } else {
             let mut list = div().flex().flex_col().w_full();
-            for (index, entry) in state.entries.iter().enumerate() {
-                let selected = state.selected == Some(index);
+            for (index, entry) in self.entries.iter().enumerate() {
+                let selected = self.selected == Some(index);
                 list = list.child(
                     div()
                         .id(format!("settings-certificates-item-{index}"))
@@ -507,7 +448,7 @@ impl SettingsPagesHost {
                         .when(selected, |this| this.bg(s.row_selected_bg))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.certificates_select_entry(index, cx)
+                            this.select_entry(index, cx)
                         }))
                         .child(entry.file_name()),
                 );
@@ -593,10 +534,9 @@ impl SettingsPagesHost {
             )
         };
 
-        let dialog = state.add_dialog_open.then(|| {
-            let input = state.add_input.clone();
-            let error = state.add_error.clone();
-            let input_element = Input::new(&input)
+        let dialog = self.add_dialog_open.then(|| {
+            let error = self.add_error.clone();
+            let input_element = Input::new(&self.add_input)
                 .aria_label("证书文件路径")
                 .cleanable(false)
                 .focus_bordered(false)
@@ -668,7 +608,7 @@ impl SettingsPagesHost {
                         72.,
                         true,
                         s,
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.certificates_cancel_add(cx)),
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_add(cx)),
                     ))
                     .child(controls::outline_button(
                         "settings-certificates-confirm",
@@ -676,9 +616,7 @@ impl SettingsPagesHost {
                         72.,
                         true,
                         s,
-                        cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.certificates_confirm_add(cx)
-                        }),
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.confirm_add(cx)),
                     )),
             )
         });
@@ -698,5 +636,46 @@ impl SettingsPagesHost {
             page = page.child(dialog);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn certificates_accept_non_trusted(&self, cx: &App) -> bool {
+        self.owned_page_state::<CertificatesUiState>(cx)
+            .accept_non_trusted
+    }
+
+    pub fn certificates_count(&self, cx: &App) -> usize {
+        self.owned_page_state::<CertificatesUiState>(cx)
+            .entries
+            .len()
+    }
+
+    pub fn certificates_paths(&self, cx: &App) -> Vec<String> {
+        self.owned_page_state::<CertificatesUiState>(cx)
+            .entries
+            .iter()
+            .map(|entry| entry.path.clone())
+            .collect()
+    }
+
+    pub fn certificates_selected(&self, cx: &App) -> Option<usize> {
+        self.owned_page_state::<CertificatesUiState>(cx).selected
+    }
+
+    pub fn certificates_add_dialog_open(&self, cx: &App) -> bool {
+        self.owned_page_state::<CertificatesUiState>(cx)
+            .add_dialog_open
+    }
+
+    pub fn certificates_add_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<CertificatesUiState>(cx)
+            .add_input
+            .clone()
+    }
+
+    pub fn certificates_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<CertificatesUiState>(cx)
+            .is_dirty(cx)
     }
 }

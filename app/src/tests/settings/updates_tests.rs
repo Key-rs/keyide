@@ -65,6 +65,11 @@ fn open_updates_window(
     gpui_kit::Entity<SettingsView>,
     gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
 ) {
+    init_updates_workspace(cx, tag);
+    add_updates_window(cx, width, height)
+}
+
+fn init_updates_workspace(cx: &mut TestAppContext, tag: &str) -> std::path::PathBuf {
     let base = std::env::temp_dir().join(format!(
         "keyide-settings-updates-{}-{tag}",
         std::process::id()
@@ -79,7 +84,7 @@ fn open_updates_window(
         crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配");
     });
     cx.run_until_parked();
-    add_updates_window(cx, width, height)
+    base
 }
 
 #[gpui_kit::test]
@@ -108,7 +113,7 @@ fn updates_page_controls_defaults_apply_persist_and_reset(cx: &mut TestAppContex
         }
         // 默认值对齐 IDEA：检查 IDE/插件更新、自动更新插件、显示新功能、检查 JDK 更新均勾选；
         // 更新后自动删除旧 JDK 未勾选（截图移除复选框为空）。
-        assert!(pages_entity.read_with(cx, |pages, _| {
+        assert!(pages_entity.read_with(cx, |pages, cx| {
             let expected = [
                 ("check_ide_updates", true),
                 ("check_plugin_updates", true),
@@ -119,9 +124,9 @@ fn updates_page_controls_defaults_apply_persist_and_reset(cx: &mut TestAppContex
             ];
             expected
                 .iter()
-                .all(|(key, value)| pages.updates_value(key) == Some(*value))
+                .all(|(key, value)| pages.updates_value(key, cx) == Some(*value))
         }));
-        assert!(!pages_entity.read_with(cx, |pages, _| pages.updates_is_dirty()));
+        assert!(!pages_entity.read(cx).updates_is_dirty(cx));
 
         // 切换复选项后进入脏状态。
         window.click("settings-updates-check-ide", cx);
@@ -134,13 +139,13 @@ fn updates_page_controls_defaults_apply_persist_and_reset(cx: &mut TestAppContex
         window.render_frame(cx);
         window.click("settings-updates-show-whats-new", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read_with(cx, |pages, _| {
-            pages.updates_value("check_ide_updates") == Some(false)
-                && pages.updates_value("plugins_auto_update") == Some(false)
-                && pages.updates_value("remove_outdated_jdks") == Some(true)
-                && pages.updates_value("check_jdk_updates") == Some(false)
-                && pages.updates_value("show_whats_new") == Some(false)
-                && pages.updates_is_dirty()
+        assert!(pages_entity.read_with(cx, |pages, cx| {
+            pages.updates_value("check_ide_updates", cx) == Some(false)
+                && pages.updates_value("plugins_auto_update", cx) == Some(false)
+                && pages.updates_value("remove_outdated_jdks", cx) == Some(true)
+                && pages.updates_value("check_jdk_updates", cx) == Some(false)
+                && pages.updates_value("show_whats_new", cx) == Some(false)
+                && pages.updates_is_dirty(cx)
         }));
 
         // 「检查更新」调用真实更新服务并更新上次检查时间/提示。
@@ -183,7 +188,7 @@ fn updates_page_controls_defaults_apply_persist_and_reset(cx: &mut TestAppContex
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).updates_is_dirty());
+        assert!(!pages_entity.read(cx).updates_is_dirty(cx));
     });
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
@@ -208,7 +213,7 @@ fn updates_page_controls_defaults_apply_persist_and_reset(cx: &mut TestAppContex
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-updates-check-plugins", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).updates_is_dirty());
+        assert!(pages_entity.read(cx).updates_is_dirty(cx));
         view.update(cx, |view, cx| {
             view.pages_controller().borrow_mut().discard_page(
                 "system-settings.updates",
@@ -221,9 +226,11 @@ fn updates_page_controls_defaults_apply_persist_and_reset(cx: &mut TestAppContex
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).updates_is_dirty());
+        assert!(!pages_entity.read(cx).updates_is_dirty(cx));
         assert_eq!(
-            pages_entity.read(cx).updates_value("check_plugin_updates"),
+            pages_entity
+                .read(cx)
+                .updates_value("check_plugin_updates", cx),
             Some(true)
         );
     });
@@ -236,23 +243,73 @@ fn updates_page_controls_defaults_apply_persist_and_reset(cx: &mut TestAppContex
     .unwrap();
     cx.read(|cx| {
         assert_eq!(
-            pages2.read(cx).updates_value("check_ide_updates"),
+            pages2.read(cx).updates_value("check_ide_updates", cx),
             Some(false)
         );
         assert_eq!(
-            pages2.read(cx).updates_value("plugins_auto_update"),
+            pages2.read(cx).updates_value("plugins_auto_update", cx),
             Some(false)
         );
         assert_eq!(
-            pages2.read(cx).updates_value("remove_outdated_jdks"),
+            pages2.read(cx).updates_value("remove_outdated_jdks", cx),
             Some(true)
         );
         assert_eq!(
-            pages2.read(cx).updates_value("check_jdk_updates"),
+            pages2.read(cx).updates_value("check_jdk_updates", cx),
             Some(false)
         );
-        assert_eq!(pages2.read(cx).updates_value("show_whats_new"), Some(false));
+        assert_eq!(
+            pages2.read(cx).updates_value("show_whats_new", cx),
+            Some(false)
+        );
     });
+}
+
+#[gpui_kit::test]
+fn updates_page_reports_transaction_validation_on_the_updates_page(cx: &mut TestAppContext) {
+    const KEY: &str = "idea.settings.system-settings.updates.check_ide_updates";
+    const REASON: &str = "update checks must remain enabled";
+
+    let base = init_updates_workspace(cx, "transaction-validation");
+    let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
+    let settings = application.settings_service();
+    settings
+        .register_raw(
+            KEY,
+            "idea.settings",
+            keyide_platform::settings::SettingScope::Application,
+            keyide_platform::serde_json::json!(true),
+            |value| {
+                (value.as_bool() == Some(true))
+                    .then_some(())
+                    .ok_or_else(|| REASON.to_owned())
+            },
+        )
+        .unwrap();
+
+    let (handle, view, pages) = add_updates_window(cx, 1040., 760.);
+    cx.update_window(handle, |_, window, cx| {
+        window.click("settings-updates-check-ide", cx);
+        window.render_frame(cx);
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+
+        assert_eq!(view.read(cx).error_page(), Some("system-settings.updates"));
+        assert!(
+            window
+                .find("settings-message")
+                .label()
+                .is_some_and(|message| message.contains(REASON))
+        );
+        assert_eq!(
+            pages.read(cx).updates_value("check_ide_updates", cx),
+            Some(false)
+        );
+        assert!(pages.read(cx).updates_is_dirty(cx));
+    })
+    .unwrap();
+    assert_eq!(settings.get_raw(KEY).unwrap().as_bool(), Some(true));
+    std::fs::remove_dir_all(base).ok();
 }
 
 #[gpui_kit::test]

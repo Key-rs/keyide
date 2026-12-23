@@ -129,7 +129,7 @@ fn set_input(
 ) {
     let input = pages
         .read(cx)
-        .external_tools_input(field)
+        .external_tools_input(field, cx)
         .unwrap_or_else(|| panic!("缺少外部工具输入框 {field}"));
     input.update(cx, |input, cx| input.set_value(value, window, cx));
 }
@@ -141,7 +141,7 @@ fn input_value(
 ) -> String {
     pages
         .read(cx)
-        .external_tools_input(field)
+        .external_tools_input(field, cx)
         .unwrap_or_else(|| panic!("缺少外部工具输入框 {field}"))
         .read(cx)
         .value()
@@ -153,7 +153,7 @@ fn ensure_advanced_expanded(
     window: &mut Window,
     cx: &mut gpui_kit::App,
 ) {
-    if !pages.read(cx).external_tools_dialog_advanced_expanded() {
+    if !pages.read(cx).external_tools_dialog_advanced_expanded(cx) {
         window.click("settings-external-tools-dialog-advanced", cx);
         window.render_frame(cx);
     }
@@ -187,15 +187,15 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         );
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 0);
-            assert_eq!(pages.external_tools_selected(), None);
+            assert_eq!(pages.external_tools_group_count(cx), 0);
+            assert_eq!(pages.external_tools_selected(cx), None);
             assert!(!pages.external_tools_is_dirty(cx));
-            assert!(!pages.external_tools_dialog_open());
-            assert!(!pages.external_tools_confirm_open());
-            assert_eq!(pages.external_tools_action_enabled("add"), Some(true));
+            assert!(!pages.external_tools_dialog_open(cx));
+            assert!(!pages.external_tools_confirm_open(cx));
+            assert_eq!(pages.external_tools_action_enabled("add", cx), Some(true));
             for action in ["remove", "edit", "move_up", "move_down", "copy"] {
                 assert_eq!(
-                    pages.external_tools_action_enabled(action),
+                    pages.external_tools_action_enabled(action, cx),
                     Some(false),
                     "空态 {action} 应禁用"
                 );
@@ -215,9 +215,9 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 0);
-            assert!(!pages.external_tools_dialog_open());
-            assert!(!pages.external_tools_confirm_open());
+            assert_eq!(pages.external_tools_group_count(cx), 0);
+            assert!(!pages.external_tools_dialog_open(cx));
+            assert!(!pages.external_tools_confirm_open(cx));
             assert!(!pages.external_tools_is_dirty(cx));
         }
 
@@ -245,15 +245,15 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         }
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.external_tools_dialog_open());
-            assert_eq!(pages.external_tools_dialog_mode(), Some("add"));
-            assert_eq!(pages.external_tools_dialog_title(), Some("创建工具"));
-            assert!(!pages.external_tools_dialog_advanced_expanded());
+            assert!(pages.external_tools_dialog_open(cx));
+            assert_eq!(pages.external_tools_dialog_mode(cx), Some("add"));
+            assert_eq!(pages.external_tools_dialog_title(cx), Some("创建工具"));
+            assert!(!pages.external_tools_dialog_advanced_expanded(cx));
             assert_eq!(pages.external_tools_dialog_error(cx), None);
-            assert_eq!(pages.external_tools_dialog_use_console(), Some(true));
-            assert_eq!(pages.external_tools_dialog_show_stdout(), Some(false));
+            assert_eq!(pages.external_tools_dialog_use_console(cx), Some(true));
+            assert_eq!(pages.external_tools_dialog_show_stdout(cx), Some(false));
             assert_eq!(
-                pages.external_tools_dialog_synchronize_after_run(),
+                pages.external_tools_dialog_synchronize_after_run(cx),
                 Some(true)
             );
         }
@@ -264,12 +264,12 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.external_tools_dialog_open());
+            assert!(pages.external_tools_dialog_open(cx));
             assert_eq!(
                 pages.external_tools_dialog_name_error(cx).as_deref(),
                 Some("指定工具名称")
             );
-            assert_eq!(pages.external_tools_group_count(), 0);
+            assert_eq!(pages.external_tools_group_count(cx), 0);
         }
         set_input(&pages_entity, "name", "   ", window, cx);
         window.render_frame(cx);
@@ -277,12 +277,12 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.external_tools_dialog_open());
+            assert!(pages.external_tools_dialog_open(cx));
             assert_eq!(
                 pages.external_tools_dialog_name_error(cx).as_deref(),
                 Some("指定工具名称")
             );
-            assert_eq!(pages.external_tools_group_count(), 0);
+            assert_eq!(pages.external_tools_group_count(cx), 0);
             assert!(!pages.external_tools_is_dirty(cx));
         }
 
@@ -303,13 +303,13 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.click("settings-external-tools-dialog-stdout-checkbox", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_show_stdout(),
+            pages_entity.read(cx).external_tools_dialog_show_stdout(cx),
             Some(true)
         );
         window.click("settings-external-tools-dialog-use-console-checkbox", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_use_console(),
+            pages_entity.read(cx).external_tools_dialog_use_console(cx),
             Some(false)
         );
         // 禁用态点击 stdout/stderr 不改变且保留已选值。
@@ -317,27 +317,27 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.click("settings-external-tools-dialog-stderr-checkbox", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_show_stdout(),
+            pages_entity.read(cx).external_tools_dialog_show_stdout(cx),
             Some(true)
         );
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_show_stderr(),
+            pages_entity.read(cx).external_tools_dialog_show_stderr(cx),
             Some(false)
         );
         window.click("settings-external-tools-dialog-use-console-checkbox", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_use_console(),
+            pages_entity.read(cx).external_tools_dialog_use_console(cx),
             Some(true)
         );
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_show_stdout(),
+            pages_entity.read(cx).external_tools_dialog_show_stdout(cx),
             Some(true)
         );
         window.click("settings-external-tools-dialog-stdout-checkbox", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_show_stdout(),
+            pages_entity.read(cx).external_tools_dialog_show_stdout(cx),
             Some(false)
         );
 
@@ -349,12 +349,12 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.external_tools_dialog_open());
+            assert!(pages.external_tools_dialog_open(cx));
             assert_eq!(
                 pages.external_tools_dialog_filter_error(cx).as_deref(),
                 Some("每个输出筛选器必须包含 $FILE_PATH$ 宏")
             );
-            assert_eq!(pages.external_tools_group_count(), 0);
+            assert_eq!(pages.external_tools_group_count(cx), 0);
         }
 
         // 填入工具 1 全部字段；工作目录 \ 归一为 /，非空字段不 trim。
@@ -380,20 +380,20 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.external_tools_dialog_open());
-            assert_eq!(pages.external_tools_group_count(), 1);
+            assert!(!pages.external_tools_dialog_open(cx));
+            assert_eq!(pages.external_tools_group_count(cx), 1);
             assert_eq!(
-                pages.external_tools_group_name(0).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
                 Some("外部工具")
             );
             assert_eq!(
-                pages.external_tools_tool_names(0),
+                pages.external_tools_tool_names(0, cx),
                 vec![" Tool One ".to_string()]
             );
-            assert_eq!(pages.external_tools_selected(), Some((0, Some(0))));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, Some(0))));
             assert!(pages.external_tools_is_dirty(cx));
             assert_eq!(
-                pages.external_tools_tool_snapshot(0, 0),
+                pages.external_tools_tool_snapshot(0, 0, cx),
                 Some((
                     Some(" Tool One ".to_string()),
                     Some("  desc one  ".to_string()),
@@ -424,19 +424,22 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 2);
+            assert_eq!(pages.external_tools_group_count(cx), 2);
             assert_eq!(
-                pages.external_tools_group_name(0).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
                 Some("外部工具")
             );
-            assert_eq!(pages.external_tools_group_name(1).as_deref(), Some("构建"));
             assert_eq!(
-                pages.external_tools_tool_names(1),
+                pages.external_tools_group_name(1, cx).as_deref(),
+                Some("构建")
+            );
+            assert_eq!(
+                pages.external_tools_tool_names(1, cx),
                 vec!["Tool Two".to_string()]
             );
-            assert_eq!(pages.external_tools_selected(), Some((1, Some(0))));
+            assert_eq!(pages.external_tools_selected(cx), Some((1, Some(0))));
             assert_eq!(
-                pages.external_tools_tool_snapshot(1, 0),
+                pages.external_tools_tool_snapshot(1, 0, cx),
                 Some((
                     Some("Tool Two".to_string()),
                     None,
@@ -474,32 +477,32 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         assert_eq!(input_value(&pages_entity, "group", cx), "构建");
         window.click("settings-external-tools-dialog-cancel", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).external_tools_dialog_open());
-        assert_eq!(pages_entity.read(cx).external_tools_group_count(), 2);
+        assert!(!pages_entity.read(cx).external_tools_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).external_tools_group_count(cx), 2);
 
         // ---------- 复制工具（继承 enabled；取消不改动） ----------
         window.click("settings-external-tools-tool-0-0", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_selected(),
+            pages_entity.read(cx).external_tools_selected(cx),
             Some((0, Some(0)))
         );
         window.click("settings-external-tools-tool-checkbox-0-0", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_tool_enabled(0, 0),
+            pages_entity.read(cx).external_tools_tool_enabled(0, 0, cx),
             Some(false)
         );
         assert_eq!(
-            pages_entity.read(cx).external_tools_selected(),
+            pages_entity.read(cx).external_tools_selected(cx),
             Some((0, Some(0)))
         );
         window.click("settings-external-tools-copy", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_dialog_mode(), Some("copy"));
-            assert_eq!(pages.external_tools_dialog_title(), Some("复制工具"));
+            assert_eq!(pages.external_tools_dialog_mode(cx), Some("copy"));
+            assert_eq!(pages.external_tools_dialog_title(cx), Some("复制工具"));
         }
         assert_eq!(input_value(&pages_entity, "name", cx), " Tool One ");
         assert_eq!(input_value(&pages_entity, "group", cx), "外部工具");
@@ -515,9 +518,12 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         );
         window.click("settings-external-tools-dialog-cancel", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).external_tools_tool_names(0).len(), 1);
         assert_eq!(
-            pages_entity.read(cx).external_tools_selected(),
+            pages_entity.read(cx).external_tools_tool_names(0, cx).len(),
+            1
+        );
+        assert_eq!(
+            pages_entity.read(cx).external_tools_selected(cx),
             Some((0, Some(0)))
         );
 
@@ -530,11 +536,11 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.external_tools_tool_names(0),
+                pages.external_tools_tool_names(0, cx),
                 vec![" Tool One ".to_string(), "Tool Copy".to_string()]
             );
-            assert_eq!(pages.external_tools_tool_enabled(0, 1), Some(false));
-            assert_eq!(pages.external_tools_selected(), Some((0, Some(1))));
+            assert_eq!(pages.external_tools_tool_enabled(0, 1, cx), Some(false));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, Some(1))));
         }
 
         // 双击工具行打开编辑弹层并预填；取消不改草稿。
@@ -542,72 +548,97 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_dialog_mode(), Some("edit"));
-            assert_eq!(pages.external_tools_selected(), Some((0, Some(0))));
+            assert_eq!(pages.external_tools_dialog_mode(cx), Some("edit"));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, Some(0))));
         }
         window.click("settings-external-tools-dialog-cancel", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).external_tools_tool_names(0).len(), 2);
+        assert_eq!(
+            pages_entity.read(cx).external_tools_tool_names(0, cx).len(),
+            2
+        );
 
         // ---------- 复选框聚合与工具栏启用态 ----------
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_check_state(0), Some("off"));
+            assert_eq!(pages.external_tools_group_check_state(0, cx), Some("off"));
         }
         window.click("settings-external-tools-group-checkbox-0", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_selected(), Some((0, None)));
-            assert_eq!(pages.external_tools_tool_enabled(0, 0), Some(true));
-            assert_eq!(pages.external_tools_tool_enabled(0, 1), Some(true));
-            assert_eq!(pages.external_tools_group_check_state(0), Some("on"));
-            assert_eq!(pages.external_tools_action_enabled("add"), Some(true));
-            assert_eq!(pages.external_tools_action_enabled("remove"), Some(true));
-            assert_eq!(pages.external_tools_action_enabled("edit"), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("copy"), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("move_up"), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("move_down"), Some(true));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, None)));
+            assert_eq!(pages.external_tools_tool_enabled(0, 0, cx), Some(true));
+            assert_eq!(pages.external_tools_tool_enabled(0, 1, cx), Some(true));
+            assert_eq!(pages.external_tools_group_check_state(0, cx), Some("on"));
+            assert_eq!(pages.external_tools_action_enabled("add", cx), Some(true));
+            assert_eq!(
+                pages.external_tools_action_enabled("remove", cx),
+                Some(true)
+            );
+            assert_eq!(pages.external_tools_action_enabled("edit", cx), Some(false));
+            assert_eq!(pages.external_tools_action_enabled("copy", cx), Some(false));
+            assert_eq!(
+                pages.external_tools_action_enabled("move_up", cx),
+                Some(false)
+            );
+            assert_eq!(
+                pages.external_tools_action_enabled("move_down", cx),
+                Some(true)
+            );
         }
         window.click("settings-external-tools-tool-checkbox-0-1", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_selected(), Some((0, Some(1))));
-            assert_eq!(pages.external_tools_tool_enabled(0, 0), Some(true));
-            assert_eq!(pages.external_tools_tool_enabled(0, 1), Some(false));
-            assert_eq!(pages.external_tools_group_check_state(0), Some("partial"));
-            assert_eq!(pages.external_tools_action_enabled("edit"), Some(true));
-            assert_eq!(pages.external_tools_action_enabled("copy"), Some(true));
-            assert_eq!(pages.external_tools_action_enabled("remove"), Some(true));
-            assert_eq!(pages.external_tools_action_enabled("move_up"), Some(true));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, Some(1))));
+            assert_eq!(pages.external_tools_tool_enabled(0, 0, cx), Some(true));
+            assert_eq!(pages.external_tools_tool_enabled(0, 1, cx), Some(false));
             assert_eq!(
-                pages.external_tools_action_enabled("move_down"),
+                pages.external_tools_group_check_state(0, cx),
+                Some("partial")
+            );
+            assert_eq!(pages.external_tools_action_enabled("edit", cx), Some(true));
+            assert_eq!(pages.external_tools_action_enabled("copy", cx), Some(true));
+            assert_eq!(
+                pages.external_tools_action_enabled("remove", cx),
+                Some(true)
+            );
+            assert_eq!(
+                pages.external_tools_action_enabled("move_up", cx),
+                Some(true)
+            );
+            assert_eq!(
+                pages.external_tools_action_enabled("move_down", cx),
                 Some(false)
             );
         }
         window.click("settings-external-tools-group-checkbox-0", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_group_check_state(0),
+            pages_entity
+                .read(cx)
+                .external_tools_group_check_state(0, cx),
             Some("on")
         );
         assert_eq!(
-            pages_entity.read(cx).external_tools_tool_enabled(0, 1),
+            pages_entity.read(cx).external_tools_tool_enabled(0, 1, cx),
             Some(true)
         );
         window.click("settings-external-tools-group-checkbox-0", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_check_state(0), Some("off"));
-            assert_eq!(pages.external_tools_tool_enabled(0, 0), Some(false));
-            assert_eq!(pages.external_tools_tool_enabled(0, 1), Some(false));
+            assert_eq!(pages.external_tools_group_check_state(0, cx), Some("off"));
+            assert_eq!(pages.external_tools_tool_enabled(0, 0, cx), Some(false));
+            assert_eq!(pages.external_tools_tool_enabled(0, 1, cx), Some(false));
         }
         window.click("settings-external-tools-group-checkbox-0", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_group_check_state(0),
+            pages_entity
+                .read(cx)
+                .external_tools_group_check_state(0, cx),
             Some("on")
         );
 
@@ -615,13 +646,13 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.click("settings-external-tools-tool-0-1", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_selected(),
+            pages_entity.read(cx).external_tools_selected(cx),
             Some((0, Some(1)))
         );
         window.click("settings-external-tools-move-down", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_selected(),
+            pages_entity.read(cx).external_tools_selected(cx),
             Some((0, Some(1)))
         );
         window.click("settings-external-tools-move-up", cx);
@@ -629,31 +660,34 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.external_tools_tool_names(0),
+                pages.external_tools_tool_names(0, cx),
                 vec!["Tool Copy".to_string(), " Tool One ".to_string()]
             );
-            assert_eq!(pages.external_tools_selected(), Some((0, Some(0))));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, Some(0))));
         }
         window.click("settings-external-tools-move-down", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.external_tools_tool_names(0),
+                pages.external_tools_tool_names(0, cx),
                 vec![" Tool One ".to_string(), "Tool Copy".to_string()]
             );
-            assert_eq!(pages.external_tools_selected(), Some((0, Some(1))));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, Some(1))));
         }
         window.click("settings-external-tools-group-1", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_selected(), Some((1, None)));
-            assert_eq!(pages.external_tools_action_enabled("edit"), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("copy"), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("move_up"), Some(true));
+            assert_eq!(pages.external_tools_selected(cx), Some((1, None)));
+            assert_eq!(pages.external_tools_action_enabled("edit", cx), Some(false));
+            assert_eq!(pages.external_tools_action_enabled("copy", cx), Some(false));
             assert_eq!(
-                pages.external_tools_action_enabled("move_down"),
+                pages.external_tools_action_enabled("move_up", cx),
+                Some(true)
+            );
+            assert_eq!(
+                pages.external_tools_action_enabled("move_down", cx),
                 Some(false)
             );
         }
@@ -661,23 +695,29 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_name(0).as_deref(), Some("构建"));
             assert_eq!(
-                pages.external_tools_group_name(1).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
+                Some("构建")
+            );
+            assert_eq!(
+                pages.external_tools_group_name(1, cx).as_deref(),
                 Some("外部工具")
             );
-            assert_eq!(pages.external_tools_selected(), Some((0, None)));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, None)));
         }
         window.click("settings-external-tools-move-down", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.external_tools_group_name(0).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
                 Some("外部工具")
             );
-            assert_eq!(pages.external_tools_group_name(1).as_deref(), Some("构建"));
-            assert_eq!(pages.external_tools_selected(), Some((1, None)));
+            assert_eq!(
+                pages.external_tools_group_name(1, cx).as_deref(),
+                Some("构建")
+            );
+            assert_eq!(pages.external_tools_selected(cx), Some((1, None)));
         }
 
         // ---------- 编辑工具：预填、取消、改到新组并保留 enabled ----------
@@ -686,15 +726,15 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.click("settings-external-tools-tool-checkbox-0-0", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_tool_enabled(0, 0),
+            pages_entity.read(cx).external_tools_tool_enabled(0, 0, cx),
             Some(false)
         );
         window.click("settings-external-tools-edit", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_dialog_mode(), Some("edit"));
-            assert_eq!(pages.external_tools_dialog_title(), Some("编辑工具"));
+            assert_eq!(pages.external_tools_dialog_mode(cx), Some("edit"));
+            assert_eq!(pages.external_tools_dialog_title(cx), Some("编辑工具"));
         }
         assert_eq!(input_value(&pages_entity, "name", cx), " Tool One ");
         assert_eq!(input_value(&pages_entity, "group", cx), "外部工具");
@@ -720,7 +760,7 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.click("settings-external-tools-dialog-cancel", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_tool_names(0),
+            pages_entity.read(cx).external_tools_tool_names(0, cx),
             vec![" Tool One ".to_string(), "Tool Copy".to_string()]
         );
 
@@ -751,27 +791,30 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 3);
+            assert_eq!(pages.external_tools_group_count(cx), 3);
             assert_eq!(
-                pages.external_tools_group_name(0).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
                 Some("外部工具")
             );
-            assert_eq!(pages.external_tools_group_name(1).as_deref(), Some("构建"));
             assert_eq!(
-                pages.external_tools_group_name(2).as_deref(),
+                pages.external_tools_group_name(1, cx).as_deref(),
+                Some("构建")
+            );
+            assert_eq!(
+                pages.external_tools_group_name(2, cx).as_deref(),
                 Some("测试组")
             );
             assert_eq!(
-                pages.external_tools_tool_names(0),
+                pages.external_tools_tool_names(0, cx),
                 vec!["Tool Copy".to_string()]
             );
             assert_eq!(
-                pages.external_tools_tool_names(2),
+                pages.external_tools_tool_names(2, cx),
                 vec!["Tool One Edited".to_string()]
             );
-            assert_eq!(pages.external_tools_selected(), Some((2, Some(0))));
+            assert_eq!(pages.external_tools_selected(cx), Some((2, Some(0))));
             assert_eq!(
-                pages.external_tools_tool_snapshot(2, 0),
+                pages.external_tools_tool_snapshot(2, 0, cx),
                 Some((
                     Some("Tool One Edited".to_string()),
                     Some("edited".to_string()),
@@ -799,15 +842,15 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 3);
-            assert_eq!(pages.external_tools_selected(), Some((0, Some(0))));
+            assert_eq!(pages.external_tools_group_count(cx), 3);
+            assert_eq!(pages.external_tools_selected(cx), Some((0, Some(0))));
             assert_eq!(
                 pages
-                    .external_tools_tool_field(0, 0, "description")
+                    .external_tools_tool_field(0, 0, "description", cx)
                     .as_deref(),
                 Some("copy desc")
             );
-            assert_eq!(pages.external_tools_tool_enabled(0, 0), Some(true));
+            assert_eq!(pages.external_tools_tool_enabled(0, 0, cx), Some(true));
         }
 
         // ---------- 删除确认：取消 / 遮罩 / 确认 ----------
@@ -840,9 +883,9 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.external_tools_confirm_open());
-            assert_eq!(pages.external_tools_tool_names(0).len(), 1);
-            assert_eq!(pages.external_tools_selected(), Some((0, Some(0))));
+            assert!(!pages.external_tools_confirm_open(cx));
+            assert_eq!(pages.external_tools_tool_names(0, cx).len(), 1);
+            assert_eq!(pages.external_tools_selected(cx), Some((0, Some(0))));
         }
         window.click("settings-external-tools-remove", cx);
         window.render_frame(cx);
@@ -854,8 +897,8 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.external_tools_confirm_open());
-            assert_eq!(pages.external_tools_tool_names(0).len(), 1);
+            assert!(!pages.external_tools_confirm_open(cx));
+            assert_eq!(pages.external_tools_tool_names(0, cx).len(), 1);
         }
         // 确认删除工具（所在组最后一个工具 → 组一并移除）。
         window.click("settings-external-tools-remove", cx);
@@ -864,14 +907,17 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.external_tools_confirm_open());
-            assert_eq!(pages.external_tools_group_count(), 2);
-            assert_eq!(pages.external_tools_group_name(0).as_deref(), Some("构建"));
+            assert!(!pages.external_tools_confirm_open(cx));
+            assert_eq!(pages.external_tools_group_count(cx), 2);
             assert_eq!(
-                pages.external_tools_group_name(1).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
+                Some("构建")
+            );
+            assert_eq!(
+                pages.external_tools_group_name(1, cx).as_deref(),
                 Some("测试组")
             );
-            assert_eq!(pages.external_tools_selected(), None);
+            assert_eq!(pages.external_tools_selected(cx), None);
             assert!(pages.external_tools_is_dirty(cx));
         }
         // 选中组删除整组及其工具。
@@ -883,12 +929,12 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 1);
+            assert_eq!(pages.external_tools_group_count(cx), 1);
             assert_eq!(
-                pages.external_tools_group_name(0).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
                 Some("测试组")
             );
-            assert_eq!(pages.external_tools_selected(), None);
+            assert_eq!(pages.external_tools_selected(cx), None);
         }
 
         // ---------- 添加空白字段工具并 Apply ----------
@@ -905,22 +951,22 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 2);
+            assert_eq!(pages.external_tools_group_count(cx), 2);
             assert_eq!(
-                pages.external_tools_group_name(0).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
                 Some("测试组")
             );
             assert_eq!(
-                pages.external_tools_group_name(1).as_deref(),
+                pages.external_tools_group_name(1, cx).as_deref(),
                 Some("外部工具")
             );
             assert_eq!(
-                pages.external_tools_tool_names(1),
+                pages.external_tools_tool_names(1, cx),
                 vec!["Tool Nulls".to_string()]
             );
-            assert_eq!(pages.external_tools_selected(), Some((1, Some(0))));
+            assert_eq!(pages.external_tools_selected(cx), Some((1, Some(0))));
             assert_eq!(
-                pages.external_tools_tool_snapshot(1, 0),
+                pages.external_tools_tool_snapshot(1, 0, cx),
                 Some((
                     Some("Tool Nulls".to_string()),
                     None,
@@ -976,7 +1022,7 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
         assert!(!pages_entity.read(cx).external_tools_is_dirty(cx));
         assert_eq!(
-            pages_entity.read(cx).external_tools_selected(),
+            pages_entity.read(cx).external_tools_selected(cx),
             Some((1, Some(0)))
         );
         assert_eq!(persisted_groups(cx), expected_groups);
@@ -991,13 +1037,13 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.click("settings-external-tools-tool-checkbox-0-0", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_tool_enabled(0, 0),
+            pages_entity.read(cx).external_tools_tool_enabled(0, 0, cx),
             Some(true)
         );
         assert!(pages_entity.read(cx).external_tools_is_dirty(cx));
         window.click("settings-external-tools-add", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).external_tools_dialog_open());
+        assert!(pages_entity.read(cx).external_tools_dialog_open(cx));
         view.update(cx, |view, cx| {
             view.pages_controller()
                 .borrow_mut()
@@ -1007,25 +1053,34 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.external_tools_dialog_open());
-            assert!(!pages.external_tools_confirm_open());
+            assert!(!pages.external_tools_dialog_open(cx));
+            assert!(!pages.external_tools_confirm_open(cx));
             assert!(!pages.external_tools_is_dirty(cx));
-            assert_eq!(pages.external_tools_group_count(), 2);
+            assert_eq!(pages.external_tools_group_count(cx), 2);
             assert_eq!(
-                pages.external_tools_group_name(0).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
                 Some("测试组")
             );
             assert_eq!(
-                pages.external_tools_group_name(1).as_deref(),
+                pages.external_tools_group_name(1, cx).as_deref(),
                 Some("外部工具")
             );
-            assert_eq!(pages.external_tools_selected(), Some((0, None)));
-            assert_eq!(pages.external_tools_tool_enabled(0, 0), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("remove"), Some(true));
-            assert_eq!(pages.external_tools_action_enabled("edit"), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("copy"), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("move_up"), Some(false));
-            assert_eq!(pages.external_tools_action_enabled("move_down"), Some(true));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, None)));
+            assert_eq!(pages.external_tools_tool_enabled(0, 0, cx), Some(false));
+            assert_eq!(
+                pages.external_tools_action_enabled("remove", cx),
+                Some(true)
+            );
+            assert_eq!(pages.external_tools_action_enabled("edit", cx), Some(false));
+            assert_eq!(pages.external_tools_action_enabled("copy", cx), Some(false));
+            assert_eq!(
+                pages.external_tools_action_enabled("move_up", cx),
+                Some(false)
+            );
+            assert_eq!(
+                pages.external_tools_action_enabled("move_down", cx),
+                Some(true)
+            );
         }
     })
     .unwrap();
@@ -1035,32 +1090,41 @@ fn external_tools_page_add_edit_copy_toggle_move_remove_apply_persist_and_reset(
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);
         let pages = pages2.read(cx);
-        assert_eq!(pages.external_tools_group_count(), 2);
+        assert_eq!(pages.external_tools_group_count(cx), 2);
         assert_eq!(
-            pages.external_tools_group_name(0).as_deref(),
+            pages.external_tools_group_name(0, cx).as_deref(),
             Some("测试组")
         );
         assert_eq!(
-            pages.external_tools_group_name(1).as_deref(),
+            pages.external_tools_group_name(1, cx).as_deref(),
             Some("外部工具")
         );
         assert_eq!(
-            pages.external_tools_tool_names(0),
+            pages.external_tools_tool_names(0, cx),
             vec!["Tool One Edited".to_string()]
         );
         assert_eq!(
-            pages.external_tools_tool_names(1),
+            pages.external_tools_tool_names(1, cx),
             vec!["Tool Nulls".to_string()]
         );
-        assert_eq!(pages.external_tools_selected(), Some((0, None)));
+        assert_eq!(pages.external_tools_selected(cx), Some((0, None)));
         assert!(!pages.external_tools_is_dirty(cx));
-        assert!(!pages.external_tools_dialog_open());
-        assert!(!pages.external_tools_confirm_open());
-        assert_eq!(pages.external_tools_action_enabled("edit"), Some(false));
-        assert_eq!(pages.external_tools_action_enabled("copy"), Some(false));
-        assert_eq!(pages.external_tools_action_enabled("remove"), Some(true));
-        assert_eq!(pages.external_tools_action_enabled("move_up"), Some(false));
-        assert_eq!(pages.external_tools_action_enabled("move_down"), Some(true));
+        assert!(!pages.external_tools_dialog_open(cx));
+        assert!(!pages.external_tools_confirm_open(cx));
+        assert_eq!(pages.external_tools_action_enabled("edit", cx), Some(false));
+        assert_eq!(pages.external_tools_action_enabled("copy", cx), Some(false));
+        assert_eq!(
+            pages.external_tools_action_enabled("remove", cx),
+            Some(true)
+        );
+        assert_eq!(
+            pages.external_tools_action_enabled("move_up", cx),
+            Some(false)
+        );
+        assert_eq!(
+            pages.external_tools_action_enabled("move_down", cx),
+            Some(true)
+        );
     })
     .unwrap();
 }
@@ -1070,14 +1134,14 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
     let (handle, view, pages_entity) = open_external_tools_window(cx, 1040., 800., "validation");
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).external_tools_group_count(), 0);
+        assert_eq!(pages_entity.read(cx).external_tools_group_count(cx), 0);
 
         // 名称校验：空与纯空白均报「指定工具名称」。
         window.click("settings-external-tools-add", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.external_tools_dialog_advanced_expanded());
+            assert!(!pages.external_tools_dialog_advanced_expanded(cx));
             assert_eq!(pages.external_tools_dialog_error(cx), None);
         }
         window.click("settings-external-tools-dialog-ok", cx);
@@ -1100,7 +1164,7 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
                 .as_deref(),
             Some("指定工具名称")
         );
-        assert_eq!(pages_entity.read(cx).external_tools_group_count(), 0);
+        assert_eq!(pages_entity.read(cx).external_tools_group_count(cx), 0);
 
         // 名称有效；展开高级选项验证 useConsole 联动。
         set_input(&pages_entity, "name", "Valid", window, cx);
@@ -1114,30 +1178,30 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
         assert!(
             pages_entity
                 .read(cx)
-                .external_tools_dialog_advanced_expanded()
+                .external_tools_dialog_advanced_expanded(cx)
         );
         window.click("settings-external-tools-dialog-use-console-checkbox", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_dialog_use_console(), Some(false));
+            assert_eq!(pages.external_tools_dialog_use_console(cx), Some(false));
         }
         window.click("settings-external-tools-dialog-stdout-checkbox", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_show_stdout(),
+            pages_entity.read(cx).external_tools_dialog_show_stdout(cx),
             Some(false)
         );
         window.click("settings-external-tools-dialog-use-console-checkbox", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_use_console(),
+            pages_entity.read(cx).external_tools_dialog_use_console(cx),
             Some(true)
         );
         window.click("settings-external-tools-dialog-stdout-checkbox", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).external_tools_dialog_show_stdout(),
+            pages_entity.read(cx).external_tools_dialog_show_stdout(cx),
             Some(true)
         );
 
@@ -1148,12 +1212,12 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.external_tools_dialog_open());
+            assert!(pages.external_tools_dialog_open(cx));
             assert_eq!(
                 pages.external_tools_dialog_filter_error(cx).as_deref(),
                 Some("每个输出筛选器必须包含 $FILE_PATH$ 宏")
             );
-            assert_eq!(pages.external_tools_group_count(), 0);
+            assert_eq!(pages.external_tools_group_count(cx), 0);
         }
         set_input(&pages_entity, "output_filters", "   ", window, cx);
         window.render_frame(cx);
@@ -1166,7 +1230,7 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
                 .as_deref(),
             Some("每个输出筛选器必须包含 $FILE_PATH$ 宏")
         );
-        assert_eq!(pages_entity.read(cx).external_tools_group_count(), 0);
+        assert_eq!(pages_entity.read(cx).external_tools_group_count(cx), 0);
 
         // ⏎ 分隔解析：连续/尾随分隔符产生空段丢弃，段内不 trim。
         set_input(&pages_entity, "name", "Filtered", window, cx);
@@ -1182,11 +1246,11 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.external_tools_dialog_open());
-            assert_eq!(pages.external_tools_group_count(), 1);
-            assert_eq!(pages.external_tools_tool_count(0), 1);
+            assert!(!pages.external_tools_dialog_open(cx));
+            assert_eq!(pages.external_tools_group_count(cx), 1);
+            assert_eq!(pages.external_tools_tool_count(0, cx), 1);
             assert_eq!(
-                pages.external_tools_tool_output_filters(0, 0),
+                pages.external_tools_tool_output_filters(0, 0, cx),
                 vec!["$FILE_PATH$:1".to_string(), "$FILE_PATH$:2".to_string()]
             );
             assert!(pages.external_tools_is_dirty(cx));
@@ -1198,7 +1262,7 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
         assert!(
             pages_entity
                 .read(cx)
-                .external_tools_dialog_advanced_expanded()
+                .external_tools_dialog_advanced_expanded(cx)
         );
         set_input(&pages_entity, "name", "Trimmed", window, cx);
         set_input(&pages_entity, "group", "  custom  ", window, cx);
@@ -1218,14 +1282,14 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.external_tools_dialog_open());
-            assert_eq!(pages.external_tools_group_count(), 2);
+            assert!(!pages.external_tools_dialog_open(cx));
+            assert_eq!(pages.external_tools_group_count(cx), 2);
             assert_eq!(
-                pages.external_tools_group_name(1).as_deref(),
+                pages.external_tools_group_name(1, cx).as_deref(),
                 Some("  custom  ")
             );
             assert_eq!(
-                pages.external_tools_tool_snapshot(1, 0),
+                pages.external_tools_tool_snapshot(1, 0, cx),
                 Some((
                     Some("Trimmed".to_string()),
                     None,
@@ -1259,7 +1323,7 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
         assert_eq!(
             pages_entity
                 .read(cx)
-                .external_tools_tool_output_filters(0, 1),
+                .external_tools_tool_output_filters(0, 1, cx),
             vec!["$FILE_PATH$:1 ".to_string(), " $FILE_PATH$:2".to_string()]
         );
 
@@ -1272,13 +1336,13 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
             window.render_frame(cx);
             window.click("settings-external-tools-dialog-ok", cx);
             window.render_frame(cx);
-            assert!(!pages_entity.read(cx).external_tools_dialog_open());
+            assert!(!pages_entity.read(cx).external_tools_dialog_open(cx));
         }
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 2);
+            assert_eq!(pages.external_tools_group_count(cx), 2);
             assert_eq!(
-                pages.external_tools_tool_names(0),
+                pages.external_tools_tool_names(0, cx),
                 vec![
                     "Filtered".to_string(),
                     "Spaced".to_string(),
@@ -1299,13 +1363,13 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 2);
+            assert_eq!(pages.external_tools_group_count(cx), 2);
             assert_eq!(
-                pages.external_tools_group_name(0).as_deref(),
+                pages.external_tools_group_name(0, cx).as_deref(),
                 Some("外部工具")
             );
             assert_eq!(
-                pages.external_tools_tool_names(0),
+                pages.external_tools_tool_names(0, cx),
                 vec![
                     "Filtered".to_string(),
                     "Spaced".to_string(),
@@ -1438,18 +1502,27 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.external_tools_group_count(), 2);
-            assert_eq!(pages.external_tools_group_name(0).as_deref(), Some("构建"));
-            assert_eq!(pages.external_tools_group_name(1).as_deref(), Some("其他"));
-            assert_eq!(pages.external_tools_tool_names(0), vec!["B1".to_string()]);
+            assert_eq!(pages.external_tools_group_count(cx), 2);
             assert_eq!(
-                pages.external_tools_tool_names(1),
+                pages.external_tools_group_name(0, cx).as_deref(),
+                Some("构建")
+            );
+            assert_eq!(
+                pages.external_tools_group_name(1, cx).as_deref(),
+                Some("其他")
+            );
+            assert_eq!(
+                pages.external_tools_tool_names(0, cx),
+                vec!["B1".to_string()]
+            );
+            assert_eq!(
+                pages.external_tools_tool_names(1, cx),
                 vec!["O1".to_string(), "O2".to_string()]
             );
-            assert_eq!(pages.external_tools_selected(), Some((0, None)));
+            assert_eq!(pages.external_tools_selected(cx), Some((0, None)));
             assert!(!pages.external_tools_is_dirty(cx));
             assert_eq!(
-                pages.external_tools_tool_snapshot(0, 0),
+                pages.external_tools_tool_snapshot(0, 0, cx),
                 Some((
                     Some("B1".to_string()),
                     Some("build it".to_string()),
@@ -1466,7 +1539,7 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
             );
             // 缺失布尔/字符串字段按默认 false/None 读取。
             assert_eq!(
-                pages.external_tools_tool_snapshot(1, 0),
+                pages.external_tools_tool_snapshot(1, 0, cx),
                 Some((
                     Some("O1".to_string()),
                     None,
@@ -1481,7 +1554,7 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
                     Vec::new(),
                 ))
             );
-            assert_eq!(pages.external_tools_tool_enabled(1, 1), Some(true));
+            assert_eq!(pages.external_tools_tool_enabled(1, 1, cx), Some(true));
         }
         // 无改动时 Apply 按钮禁用（真实设置壳语义），不重写原始预置值（缺省字段保持原样）。
         assert!(!pages_entity.read(cx).external_tools_is_dirty(cx));
@@ -1494,14 +1567,20 @@ fn external_tools_dialog_validation_filters_schema_and_reload(cx: &mut TestAppCo
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);
         let pages = pages2.read(cx);
-        assert_eq!(pages.external_tools_group_count(), 2);
-        assert_eq!(pages.external_tools_group_name(0).as_deref(), Some("构建"));
-        assert_eq!(pages.external_tools_group_name(1).as_deref(), Some("其他"));
+        assert_eq!(pages.external_tools_group_count(cx), 2);
         assert_eq!(
-            pages.external_tools_tool_names(1),
+            pages.external_tools_group_name(0, cx).as_deref(),
+            Some("构建")
+        );
+        assert_eq!(
+            pages.external_tools_group_name(1, cx).as_deref(),
+            Some("其他")
+        );
+        assert_eq!(
+            pages.external_tools_tool_names(1, cx),
             vec!["O1".to_string(), "O2".to_string()]
         );
-        assert_eq!(pages.external_tools_selected(), Some((0, None)));
+        assert_eq!(pages.external_tools_selected(cx), Some((0, None)));
         assert!(!pages.external_tools_is_dirty(cx));
     })
     .unwrap();
@@ -1639,8 +1718,8 @@ fn external_tools_page_matches_measured_layout_geometry(cx: &mut TestAppContext)
         // 弹层遮挡：点击底层 `+` 区域命中遮罩并关闭弹层，不新增工具。
         window.click_at("settings-external-tools-page", point(px(14.), px(13.)), cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).external_tools_dialog_open());
-        assert_eq!(pages_entity.read(cx).external_tools_group_count(), 0);
+        assert!(!pages_entity.read(cx).external_tools_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).external_tools_group_count(cx), 0);
 
         // 添加一条工具后：组行/工具行从 body 顶部 y=26 起，行高 24、宽 594。
         window.click("settings-external-tools-add", cx);

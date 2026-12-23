@@ -45,7 +45,7 @@ impl SettingsPageModule<SettingsPagesHost> for CompletionInlinePageModule {
         Vec::new()
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {}
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {}
 
     fn discard(
         &mut self,

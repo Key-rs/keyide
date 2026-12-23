@@ -60,9 +60,10 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
-const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.general.console");
+const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.general.console.");
 const KEY_USE_SOFT_WRAPS: &str = "use_soft_wraps";
 const KEY_COMMAND_HISTORY_LIMIT: &str = "command_history_limit";
 const KEY_OVERRIDE_CYCLE_BUFFER_SIZE: &str = "override_cycle_buffer_size";
@@ -174,7 +175,7 @@ struct FoldDialogState {
     target: FoldPanel,
     editing: Option<usize>,
     input: Entity<InputState>,
-    _subscriptions: Vec<Subscription>,
+    _input_watch: Subscription,
 }
 
 fn hsla(hex: u32) -> Hsla {
@@ -187,7 +188,7 @@ fn hsla(hex: u32) -> Hsla {
 }
 
 fn storage_key(key: &str) -> String {
-    format!("{PREFIX}.{key}")
+    format!("{PREFIX}{key}")
 }
 
 fn load_bool(settings: Option<&SettingsService>, key: &str, default: bool) -> bool {
@@ -353,6 +354,8 @@ fn register_schema(settings: Option<&SettingsService>) {
 
 /// 控制台页草稿状态（输入框文本保存在 `Entity<InputState>`，其余字段保留 baseline 用于脏态/只写变化）。
 pub(super) struct EditorConsoleUiState {
+    settings: Option<SettingsService>,
+    _input_watch: [Subscription; 2],
     window: AnyWindowHandle,
     use_soft_wraps: bool,
     baseline_use_soft_wraps: bool,
@@ -378,12 +381,13 @@ pub(super) struct EditorConsoleUiState {
     encoding_open: bool,
 }
 
-impl EditorConsoleUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<EditorConsoleUiState> {
+    OwnedPage::new(cx, |cx| {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let window_handle = window.window_handle();
         let use_soft_wraps = load_bool(settings, KEY_USE_SOFT_WRAPS, false);
@@ -411,7 +415,16 @@ impl EditorConsoleUiState {
             .new(|cx| InputState::new(window, cx).default_value(SharedString::from(history_text)));
         let cycle_input =
             cx.new(|cx| InputState::new(window, cx).default_value(SharedString::from(cycle_text)));
-        Self {
+        let input_watch = [&history_input, &cycle_input].map(|input| {
+            cx.subscribe(input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+        });
+        EditorConsoleUiState {
+            settings: init.settings.clone(),
+            _input_watch: input_watch,
             window: window_handle,
             use_soft_wraps,
             baseline_use_soft_wraps: use_soft_wraps,
@@ -436,16 +449,10 @@ impl EditorConsoleUiState {
             dialog: None,
             encoding_open: false,
         }
-    }
+    })
+}
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        let mut inputs = vec![self.history_input.clone(), self.cycle_input.clone()];
-        if let Some(dialog) = &self.dialog {
-            inputs.push(dialog.input.clone());
-        }
-        inputs
-    }
-
+impl EditorConsoleUiState {
     fn history_text(&self, cx: &App) -> String {
         self.history_input.read(cx).value().to_string()
     }
@@ -464,7 +471,43 @@ impl EditorConsoleUiState {
         field_modified(text, self.baseline_cycle_kb, pending.as_deref())
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
+    fn schedule_text_sync(
+        &self,
+        input: Entity<InputState>,
+        pending: Rc<RefCell<Option<String>>>,
+        canonical: String,
+        expected: String,
+        cx: &App,
+    ) {
+        let handle = self.window;
+        cx.spawn(async move |cx| {
+            let _ = cx.update_window(handle, |_, window, cx| {
+                if input.read(cx).value().as_ref() == expected {
+                    input.update(cx, |input, cx| {
+                        input.set_value(canonical, window, cx);
+                    });
+                }
+                *pending.borrow_mut() = None;
+            });
+        })
+        .detach();
+    }
+}
+
+impl OwnedPageState for EditorConsoleUiState {
+    const PAGE_ID: &'static str = "editor.general.console";
+    const KEY_PREFIX: &'static str = PREFIX;
+    const CONTENT_WIDTH: Option<f32> = Some(PAGE_WIDTH);
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        let mut inputs = vec![self.history_input.clone(), self.cycle_input.clone()];
+        if let Some(dialog) = &self.dialog {
+            inputs.push(dialog.input.clone());
+        }
+        inputs
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
         let history_text = self.history_text(cx);
         let cycle_text = self.cycle_text(cx);
         self.use_soft_wraps != self.baseline_use_soft_wraps
@@ -476,13 +519,7 @@ impl EditorConsoleUiState {
             || !same_pattern_set(&self.negative_patterns, &self.baseline_negative_patterns)
     }
 
-    /// 源码 `isFieldModified` 对非整数文本返回 false（不脏/不写）；越界整数在 Apply 夹取，
-    /// 因此这里没有阻塞性校验错误（规格 §2.3/§5.3）。
-    pub(super) fn validate(&self, _cx: &App) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         let mut updates = Vec::new();
         if self.use_soft_wraps != self.baseline_use_soft_wraps {
             updates.push((
@@ -548,29 +585,7 @@ impl EditorConsoleUiState {
         updates
     }
 
-    fn schedule_text_sync(
-        &self,
-        input: Entity<InputState>,
-        pending: Rc<RefCell<Option<String>>>,
-        canonical: String,
-        expected: String,
-        cx: &App,
-    ) {
-        let handle = self.window;
-        cx.spawn(async move |cx| {
-            let _ = cx.update_window(handle, |_, window, cx| {
-                if input.read(cx).value().as_ref() == expected {
-                    input.update(cx, |input, cx| {
-                        input.set_value(canonical, window, cx);
-                    });
-                }
-                *pending.borrow_mut() = None;
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
+    fn mark_saved(&mut self, cx: &App) {
         self.baseline_use_soft_wraps = self.use_soft_wraps;
         self.baseline_override_cycle = self.override_cycle;
         self.baseline_encoding = self.encoding.clone();
@@ -621,12 +636,8 @@ impl EditorConsoleUiState {
         self.encoding_open = false;
     }
 
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         self.window = window.window_handle();
         self.use_soft_wraps = load_bool(settings, KEY_USE_SOFT_WRAPS, false);
         self.baseline_use_soft_wraps = self.use_soft_wraps;
@@ -671,334 +682,20 @@ impl EditorConsoleUiState {
         self.cycle_input.update(cx, |input, cx| {
             input.set_value(cycle_text, window, cx);
         });
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &EditorConsoleUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    state
-        .input_entities()
-        .into_iter()
-        .map(|input| {
-            cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            })
-        })
-        .collect()
-}
-
-impl SettingsPagesHost {
-    fn editor_console_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn editor_console_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.editor_console_settings();
-        self.editor_console_ui.reload(settings.as_ref(), window, cx);
         cx.notify();
     }
 
-    pub(super) fn editor_console_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.editor_console_ui.build_updates(cx)
-    }
-
-    pub(super) fn editor_console_mark_saved(&mut self, cx: &App) {
-        self.editor_console_ui.mark_saved(cx);
-    }
-
-    pub(super) fn editor_console_dirty(&self, cx: &App) -> bool {
-        self.editor_console_ui.is_dirty(cx)
-    }
-
-    pub(super) fn editor_console_validate(&self, cx: &App) -> Result<(), String> {
-        self.editor_console_ui.validate(cx)
-    }
-
-    pub fn editor_console_is_dirty(&self, cx: &App) -> bool {
-        self.editor_console_ui.is_dirty(cx)
-    }
-
-    pub fn editor_console_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "history" | "history_limit" | "command_history_limit" | "history_text" => {
-                Some(self.editor_console_ui.history_input.clone())
-            }
-            "cycle"
-            | "cycle_size"
-            | "cycle_buffer_size"
-            | "cycle_buffer_size_kb"
-            | "cycle_text" => Some(self.editor_console_ui.cycle_input.clone()),
-            "dialog" | "dialog_input" | "fold_pattern" | "folding_pattern" | "pattern" => self
-                .editor_console_ui
-                .dialog
-                .as_ref()
-                .map(|dialog| dialog.input.clone()),
-            _ => None,
-        }
-    }
-
-    pub fn editor_console_value(&self, field: &str) -> Option<String> {
-        let state = &self.editor_console_ui;
-        match field {
-            "use_soft_wraps" | "soft_wraps" => Some(state.use_soft_wraps.to_string()),
-            "override_cycle" | "override_cycle_buffer_size" => {
-                Some(state.override_cycle.to_string())
-            }
-            "default_console_encoding" | "encoding" => {
-                Some(state.encoding.clone().unwrap_or_default())
-            }
-            "encoding_display" => Some(encoding_display(state.encoding.as_deref())),
-            "positive_patterns" | "positive" => Some(
-                Value::Array(
-                    state
-                        .positive_patterns
-                        .iter()
-                        .cloned()
-                        .map(Value::String)
-                        .collect(),
-                )
-                .to_string(),
-            ),
-            "negative_patterns" | "negative" => Some(
-                Value::Array(
-                    state
-                        .negative_patterns
-                        .iter()
-                        .cloned()
-                        .map(Value::String)
-                        .collect(),
-                )
-                .to_string(),
-            ),
-            "positive_count" => Some(state.positive_patterns.len().to_string()),
-            "negative_count" => Some(state.negative_patterns.len().to_string()),
-            "selected_positive" => state.selected_positive.map(|index| index.to_string()),
-            "selected_negative" => state.selected_negative.map(|index| index.to_string()),
-            "dialog_open" => Some(state.dialog.is_some().to_string()),
-            "dialog_target" => state.dialog.as_ref().map(|dialog| match dialog.target {
-                FoldPanel::Positive => "positive".to_string(),
-                FoldPanel::Negative => "negative".to_string(),
-            }),
-            "dialog_editing" => state.dialog.as_ref().map(|dialog| {
-                dialog
-                    .editing
-                    .map(|index| index.to_string())
-                    .unwrap_or_default()
-            }),
-            "encoding_open" => Some(state.encoding_open.to_string()),
-            "baseline_encoding" => Some(state.baseline_encoding.clone().unwrap_or_default()),
-            _ => None,
-        }
-    }
-
-    fn editor_console_toggle_soft_wraps(&mut self, cx: &mut Context<Self>) {
-        self.editor_console_ui.use_soft_wraps = !self.editor_console_ui.use_soft_wraps;
-        cx.notify();
-    }
-
-    fn editor_console_toggle_override_cycle(&mut self, cx: &mut Context<Self>) {
-        self.editor_console_ui.override_cycle = !self.editor_console_ui.override_cycle;
-        cx.notify();
-    }
-
-    fn editor_console_toggle_encoding_menu(&mut self, cx: &mut Context<Self>) {
-        self.editor_console_ui.encoding_open = !self.editor_console_ui.encoding_open;
-        cx.notify();
-    }
-
-    fn editor_console_close_encoding_menu(&mut self, cx: &mut Context<Self>) {
-        self.editor_console_ui.encoding_open = false;
-        cx.notify();
-    }
-
-    fn editor_console_pick_encoding(&mut self, encoding: Option<String>, cx: &mut Context<Self>) {
-        self.editor_console_ui.encoding = encoding
-            .as_deref()
-            .and_then(supported_encoding)
-            .map(str::to_string);
-        self.editor_console_ui.encoding_open = false;
-        cx.notify();
-    }
-
-    fn editor_console_open_dialog(
-        &mut self,
-        panel: FoldPanel,
-        editing: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let initial = match (panel, editing) {
-            (FoldPanel::Positive, Some(index)) => {
-                self.editor_console_ui.positive_patterns.get(index).cloned()
-            }
-            (FoldPanel::Negative, Some(index)) => {
-                self.editor_console_ui.negative_patterns.get(index).cloned()
-            }
-            _ => Some(String::new()),
-        };
-        let Some(initial) = initial else {
-            return;
-        };
-        let input =
-            cx.new(|cx| InputState::new(window, cx).default_value(SharedString::from(initial)));
-        let subscription = cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        });
-        self.editor_console_ui.dialog = Some(FoldDialogState {
-            target: panel,
-            editing,
-            input,
-            _subscriptions: vec![subscription],
-        });
-        self.editor_console_ui.encoding_open = false;
-        cx.notify();
-    }
-
-    fn editor_console_open_edit_dialog(
-        &mut self,
-        panel: FoldPanel,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let selected = match panel {
-            FoldPanel::Positive => self.editor_console_ui.selected_positive,
-            FoldPanel::Negative => self.editor_console_ui.selected_negative,
-        };
-        let Some(index) = selected else {
-            return;
-        };
-        self.editor_console_open_dialog(panel, Some(index), window, cx);
-    }
-
-    fn editor_console_row_click(
-        &mut self,
-        panel: FoldPanel,
-        index: usize,
-        click_count: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let len = match panel {
-            FoldPanel::Positive => self.editor_console_ui.positive_patterns.len(),
-            FoldPanel::Negative => self.editor_console_ui.negative_patterns.len(),
-        };
-        if index >= len {
-            return;
-        }
-        match panel {
-            FoldPanel::Positive => self.editor_console_ui.selected_positive = Some(index),
-            FoldPanel::Negative => self.editor_console_ui.selected_negative = Some(index),
-        }
-        if click_count >= 2 {
-            self.editor_console_open_dialog(panel, Some(index), window, cx);
-        } else {
-            cx.notify();
-        }
-    }
-
-    fn editor_console_remove_selected(&mut self, panel: FoldPanel, cx: &mut Context<Self>) {
-        let selected = match panel {
-            FoldPanel::Positive => self.editor_console_ui.selected_positive,
-            FoldPanel::Negative => self.editor_console_ui.selected_negative,
-        };
-        let Some(index) = selected else {
-            return;
-        };
-        let next = match panel {
-            FoldPanel::Positive => {
-                let items = &mut self.editor_console_ui.positive_patterns;
-                if index >= items.len() {
-                    return;
-                }
-                items.remove(index);
-                if items.is_empty() {
-                    None
-                } else {
-                    Some(index.min(items.len() - 1))
-                }
-            }
-            FoldPanel::Negative => {
-                let items = &mut self.editor_console_ui.negative_patterns;
-                if index >= items.len() {
-                    return;
-                }
-                items.remove(index);
-                if items.is_empty() {
-                    None
-                } else {
-                    Some(index.min(items.len() - 1))
-                }
-            }
-        };
-        match panel {
-            FoldPanel::Positive => self.editor_console_ui.selected_positive = next,
-            FoldPanel::Negative => self.editor_console_ui.selected_negative = next,
-        }
-        cx.notify();
-    }
-
-    fn editor_console_close_dialog(&mut self, cx: &mut Context<Self>) {
-        self.editor_console_ui.dialog = None;
-        cx.notify();
-    }
-
-    fn editor_console_confirm_dialog(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.editor_console_ui.dialog.as_ref() else {
-            return;
-        };
-        let value = dialog.input.read(cx).value().to_string();
-        if value.is_empty() {
-            return;
-        }
-        let target = dialog.target;
-        let editing = dialog.editing;
-        self.editor_console_ui.dialog = None;
-        let state = &mut self.editor_console_ui;
-        match target {
-            FoldPanel::Positive => {
-                if let Some(index) = editing
-                    && let Some(slot) = state.positive_patterns.get_mut(index)
-                {
-                    *slot = value.clone();
-                    cx.notify();
-                    return;
-                }
-                state.positive_patterns.push(value);
-                state.selected_positive = Some(state.positive_patterns.len() - 1);
-            }
-            FoldPanel::Negative => {
-                if let Some(index) = editing
-                    && let Some(slot) = state.negative_patterns.get_mut(index)
-                {
-                    *slot = value.clone();
-                    cx.notify();
-                    return;
-                }
-                state.negative_patterns.push(value);
-                state.selected_negative = Some(state.negative_patterns.len() - 1);
-            }
-        }
-        cx.notify();
-    }
-
-    pub(super) fn editor_console_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.editor_console_ui;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
         let weak = cx.weak_entity();
-        let use_soft_wraps = state.use_soft_wraps;
-        let override_cycle = state.override_cycle;
-        let cycle_text = state.cycle_text(cx);
+        let use_soft_wraps = self.use_soft_wraps;
+        let override_cycle = self.override_cycle;
+        let cycle_text = self.cycle_text(cx);
         let warning = if override_cycle {
             warning_text(&cycle_text)
         } else {
             None
         };
-        let encoding = state.encoding.clone();
+        let encoding = self.encoding.clone();
         let encoding_display_text = encoding_display(encoding.as_deref());
 
         // ---------- 行 1：在控制台中使用自动换行 ----------
@@ -1040,7 +737,7 @@ impl SettingsPagesHost {
         };
 
         // ---------- 行 2：控制台命令历史记录大小 ----------
-        let history_input = Input::new(&state.history_input)
+        let history_input = Input::new(&self.history_input)
             .aria_label("控制台命令历史记录大小")
             .cleanable(false)
             .focus_bordered(false)
@@ -1109,7 +806,7 @@ impl SettingsPagesHost {
                 .w(px(66.))
                 .h(px(28.));
             if override_cycle {
-                let input = Input::new(&state.cycle_input)
+                let input = Input::new(&self.cycle_input)
                     .aria_label("控制台循环缓冲区大小")
                     .cleanable(false)
                     .focus_bordered(false)
@@ -1255,7 +952,7 @@ impl SettingsPagesHost {
 
         // ---------- 两块折叠面板 ----------
         let (positive_title, positive_box) = editor_console_fold_panel(
-            state,
+            self,
             s,
             weak.clone(),
             FoldPanelProps {
@@ -1277,7 +974,7 @@ impl SettingsPagesHost {
             },
         );
         let (negative_title, negative_box) = editor_console_fold_panel(
-            state,
+            self,
             s,
             weak.clone(),
             FoldPanelProps {
@@ -1300,7 +997,7 @@ impl SettingsPagesHost {
         );
 
         // ---------- 编码下拉覆盖层（页面根部最后绘制，先遮罩后菜单） ----------
-        let encoding_layer: Option<AnyElement> = if state.encoding_open {
+        let encoding_layer: Option<AnyElement> = if self.encoding_open {
             let mut menu = div()
                 .id("settings-console-encoding-menu")
                 .test_support()
@@ -1405,7 +1102,7 @@ impl SettingsPagesHost {
         };
 
         // ---------- 「折叠模式」添加/编辑弹层（应用内近似，无官方参考图） ----------
-        let dialog_overlay: Option<AnyElement> = state.dialog.as_ref().map(|dialog| {
+        let dialog_overlay: Option<AnyElement> = self.dialog.as_ref().map(|dialog| {
             let input_value = dialog.input.read(cx).value().to_string();
             let error = if input_value.is_empty() {
                 Some(ERROR_EMPTY_RULE.to_string())
@@ -1581,6 +1278,281 @@ impl SettingsPagesHost {
     }
 }
 
+impl SettingsPagesHost {
+    pub fn editor_console_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<EditorConsoleUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn editor_console_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        self.owned_page_state::<EditorConsoleUiState>(cx)
+            .input(field)
+    }
+
+    pub fn editor_console_value(&self, field: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<EditorConsoleUiState>(cx)
+            .value(field)
+    }
+}
+
+impl EditorConsoleUiState {
+    fn input(&self, field: &str) -> Option<Entity<InputState>> {
+        match field {
+            "history" | "history_limit" | "command_history_limit" | "history_text" => {
+                Some(self.history_input.clone())
+            }
+            "cycle"
+            | "cycle_size"
+            | "cycle_buffer_size"
+            | "cycle_buffer_size_kb"
+            | "cycle_text" => Some(self.cycle_input.clone()),
+            "dialog" | "dialog_input" | "fold_pattern" | "folding_pattern" | "pattern" => {
+                self.dialog.as_ref().map(|dialog| dialog.input.clone())
+            }
+            _ => None,
+        }
+    }
+
+    fn value(&self, field: &str) -> Option<String> {
+        match field {
+            "use_soft_wraps" | "soft_wraps" => Some(self.use_soft_wraps.to_string()),
+            "override_cycle" | "override_cycle_buffer_size" => {
+                Some(self.override_cycle.to_string())
+            }
+            "default_console_encoding" | "encoding" => {
+                Some(self.encoding.clone().unwrap_or_default())
+            }
+            "encoding_display" => Some(encoding_display(self.encoding.as_deref())),
+            "positive_patterns" | "positive" => Some(
+                Value::Array(
+                    self.positive_patterns
+                        .iter()
+                        .cloned()
+                        .map(Value::String)
+                        .collect(),
+                )
+                .to_string(),
+            ),
+            "negative_patterns" | "negative" => Some(
+                Value::Array(
+                    self.negative_patterns
+                        .iter()
+                        .cloned()
+                        .map(Value::String)
+                        .collect(),
+                )
+                .to_string(),
+            ),
+            "positive_count" => Some(self.positive_patterns.len().to_string()),
+            "negative_count" => Some(self.negative_patterns.len().to_string()),
+            "selected_positive" => self.selected_positive.map(|index| index.to_string()),
+            "selected_negative" => self.selected_negative.map(|index| index.to_string()),
+            "dialog_open" => Some(self.dialog.is_some().to_string()),
+            "dialog_target" => self.dialog.as_ref().map(|dialog| match dialog.target {
+                FoldPanel::Positive => "positive".to_string(),
+                FoldPanel::Negative => "negative".to_string(),
+            }),
+            "dialog_editing" => self.dialog.as_ref().map(|dialog| {
+                dialog
+                    .editing
+                    .map(|index| index.to_string())
+                    .unwrap_or_default()
+            }),
+            "encoding_open" => Some(self.encoding_open.to_string()),
+            "baseline_encoding" => Some(self.baseline_encoding.clone().unwrap_or_default()),
+            _ => None,
+        }
+    }
+
+    fn editor_console_toggle_soft_wraps(&mut self, cx: &mut Context<Self>) {
+        self.use_soft_wraps = !self.use_soft_wraps;
+        cx.notify();
+    }
+
+    fn editor_console_toggle_override_cycle(&mut self, cx: &mut Context<Self>) {
+        self.override_cycle = !self.override_cycle;
+        cx.notify();
+    }
+
+    fn editor_console_toggle_encoding_menu(&mut self, cx: &mut Context<Self>) {
+        self.encoding_open = !self.encoding_open;
+        cx.notify();
+    }
+
+    fn editor_console_close_encoding_menu(&mut self, cx: &mut Context<Self>) {
+        self.encoding_open = false;
+        cx.notify();
+    }
+
+    fn editor_console_pick_encoding(&mut self, encoding: Option<String>, cx: &mut Context<Self>) {
+        self.encoding = encoding
+            .as_deref()
+            .and_then(supported_encoding)
+            .map(str::to_string);
+        self.encoding_open = false;
+        cx.notify();
+    }
+
+    fn editor_console_open_dialog(
+        &mut self,
+        panel: FoldPanel,
+        editing: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let initial = match (panel, editing) {
+            (FoldPanel::Positive, Some(index)) => self.positive_patterns.get(index).cloned(),
+            (FoldPanel::Negative, Some(index)) => self.negative_patterns.get(index).cloned(),
+            _ => Some(String::new()),
+        };
+        let Some(initial) = initial else {
+            return;
+        };
+        let input =
+            cx.new(|cx| InputState::new(window, cx).default_value(SharedString::from(initial)));
+        let subscription = cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        self.dialog = Some(FoldDialogState {
+            target: panel,
+            editing,
+            input,
+            _input_watch: subscription,
+        });
+        self.encoding_open = false;
+        cx.notify();
+    }
+
+    fn editor_console_open_edit_dialog(
+        &mut self,
+        panel: FoldPanel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected = match panel {
+            FoldPanel::Positive => self.selected_positive,
+            FoldPanel::Negative => self.selected_negative,
+        };
+        let Some(index) = selected else {
+            return;
+        };
+        self.editor_console_open_dialog(panel, Some(index), window, cx);
+    }
+
+    fn editor_console_row_click(
+        &mut self,
+        panel: FoldPanel,
+        index: usize,
+        click_count: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let len = match panel {
+            FoldPanel::Positive => self.positive_patterns.len(),
+            FoldPanel::Negative => self.negative_patterns.len(),
+        };
+        if index >= len {
+            return;
+        }
+        match panel {
+            FoldPanel::Positive => self.selected_positive = Some(index),
+            FoldPanel::Negative => self.selected_negative = Some(index),
+        }
+        if click_count >= 2 {
+            self.editor_console_open_dialog(panel, Some(index), window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    fn editor_console_remove_selected(&mut self, panel: FoldPanel, cx: &mut Context<Self>) {
+        let selected = match panel {
+            FoldPanel::Positive => self.selected_positive,
+            FoldPanel::Negative => self.selected_negative,
+        };
+        let Some(index) = selected else {
+            return;
+        };
+        let next = match panel {
+            FoldPanel::Positive => {
+                let items = &mut self.positive_patterns;
+                if index >= items.len() {
+                    return;
+                }
+                items.remove(index);
+                if items.is_empty() {
+                    None
+                } else {
+                    Some(index.min(items.len() - 1))
+                }
+            }
+            FoldPanel::Negative => {
+                let items = &mut self.negative_patterns;
+                if index >= items.len() {
+                    return;
+                }
+                items.remove(index);
+                if items.is_empty() {
+                    None
+                } else {
+                    Some(index.min(items.len() - 1))
+                }
+            }
+        };
+        match panel {
+            FoldPanel::Positive => self.selected_positive = next,
+            FoldPanel::Negative => self.selected_negative = next,
+        }
+        cx.notify();
+    }
+
+    fn editor_console_close_dialog(&mut self, cx: &mut Context<Self>) {
+        self.dialog = None;
+        cx.notify();
+    }
+
+    fn editor_console_confirm_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = self.dialog.as_ref() else {
+            return;
+        };
+        let value = dialog.input.read(cx).value().to_string();
+        if value.is_empty() {
+            return;
+        }
+        let target = dialog.target;
+        let editing = dialog.editing;
+        self.dialog = None;
+        let state = self;
+        match target {
+            FoldPanel::Positive => {
+                if let Some(index) = editing
+                    && let Some(slot) = state.positive_patterns.get_mut(index)
+                {
+                    *slot = value.clone();
+                    cx.notify();
+                    return;
+                }
+                state.positive_patterns.push(value);
+                state.selected_positive = Some(state.positive_patterns.len() - 1);
+            }
+            FoldPanel::Negative => {
+                if let Some(index) = editing
+                    && let Some(slot) = state.negative_patterns.get_mut(index)
+                {
+                    *slot = value.clone();
+                    cx.notify();
+                    return;
+                }
+                state.negative_patterns.push(value);
+                state.selected_negative = Some(state.negative_patterns.len() - 1);
+            }
+        }
+        cx.notify();
+    }
+}
+
 struct FoldPanelProps {
     panel: FoldPanel,
     title_id: &'static str,
@@ -1602,7 +1574,7 @@ struct FoldPanelProps {
 fn editor_console_fold_panel(
     state: &EditorConsoleUiState,
     s: &Settings,
-    weak: WeakEntity<SettingsPagesHost>,
+    weak: WeakEntity<EditorConsoleUiState>,
     props: FoldPanelProps,
 ) -> (AnyElement, AnyElement) {
     let (items, selected, scroll) = match props.panel {

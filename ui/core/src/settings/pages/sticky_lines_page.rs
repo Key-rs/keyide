@@ -47,17 +47,18 @@ use crate::api::kit::component::input::{Input, InputEvent, InputState};
 use crate::api::kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window, div, px,
 };
-use crate::api::settings::ui::controls;
+use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::language::LanguageRegistry;
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
-const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.sticky-lines");
+const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.sticky-lines.");
 const KEY_SHOW_STICKY_LINES: &str = "show_sticky_lines";
 const KEY_MAX_LINES: &str = "max_lines";
 const KEY_LANGUAGE_STICKY_LINES: &str = "language_sticky_lines";
@@ -106,7 +107,7 @@ struct StickyLanguage {
 }
 
 fn storage_key(key: &str) -> String {
-    format!("{PREFIX}.{key}")
+    format!("{PREFIX}{key}")
 }
 
 fn parse_max_lines(text: &str) -> Option<i64> {
@@ -357,6 +358,9 @@ fn label_box(
 
 /// 粘性行页草稿状态。
 pub(super) struct StickyLinesUiState {
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
+    _input_watch: Subscription,
     window: AnyWindowHandle,
     languages: Vec<StickyLanguage>,
     show_sticky_lines: bool,
@@ -369,12 +373,13 @@ pub(super) struct StickyLinesUiState {
     baseline_languages: BTreeMap<String, bool>,
 }
 
-impl StickyLinesUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<StickyLinesUiState> {
+    OwnedPage::new(cx, |cx| {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let languages = load_languages(cx);
         let show_sticky_lines =
@@ -386,7 +391,19 @@ impl StickyLinesUiState {
         let initial_text = max_text.borrow().clone();
         let max_input = cx
             .new(|cx| InputState::new(window, cx).default_value(SharedString::from(initial_text)));
-        Self {
+        let input_watch = cx.subscribe(
+            &max_input,
+            |this: &mut StickyLinesUiState, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    *this.max_text.borrow_mut() = input.read(cx).value().to_string();
+                    cx.notify();
+                }
+            },
+        );
+        StickyLinesUiState {
+            settings: init.settings.clone(),
+            view: init.view.clone(),
+            _input_watch: input_watch,
             window: window.window_handle(),
             languages,
             show_sticky_lines,
@@ -398,49 +415,10 @@ impl StickyLinesUiState {
             language_drafts,
             baseline_languages,
         }
-    }
+    })
+}
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        vec![self.max_input.clone()]
-    }
-
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        if self.show_sticky_lines != self.baseline_show {
-            return true;
-        }
-        let max_text = self.max_input.read(cx).value().to_string();
-        *self.max_text.borrow_mut() = max_text.clone();
-        let max_dirty = {
-            let clean_raw = self.max_clean_raw.borrow();
-            max_text != self.baseline_max.to_string()
-                && clean_raw.as_deref() != Some(max_text.as_str())
-        };
-        if max_dirty {
-            return true;
-        }
-        self.languages.iter().any(|language| {
-            let current = self
-                .language_drafts
-                .get(&language.id)
-                .copied()
-                .unwrap_or(true);
-            let baseline = self
-                .baseline_languages
-                .get(&language.id)
-                .copied()
-                .unwrap_or(true);
-            current != baseline
-        })
-    }
-
-    pub(super) fn validate(&self, cx: &App) -> Result<(), String> {
-        let max_text = self.max_input.read(cx).value().to_string();
-        *self.max_text.borrow_mut() = max_text.clone();
-        validate_max_text(&max_text)
-            .map(|_| ())
-            .map_err(|message| message.to_string())
-    }
-
+impl StickyLinesUiState {
     fn updated_language_map(&self) -> Option<BTreeMap<String, bool>> {
         let mut changed = false;
         let mut map = self.baseline_languages.clone();
@@ -476,7 +454,72 @@ impl StickyLinesUiState {
         map
     }
 
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+    /// 将非规范数字文本（首尾空白/前导零）在归一化为保存整数前延后同步一次。
+    /// Apply 在窗口事件回调中执行，无法直接取得 `&mut Window`，故通过前台任务在下一轮
+    /// 事件循环调用 `set_value`；若输入值已变化（用户又编辑）则不覆盖。
+    fn schedule_max_sync(&self, canonical: String, expected: String, cx: &App) {
+        let input = self.max_input.clone();
+        let handle = self.window;
+        let pending = Rc::clone(&self.max_clean_raw);
+        cx.spawn(async move |cx| {
+            let _ = cx.update_window(handle, |_, window, cx| {
+                if input.read(cx).value().as_ref() == expected {
+                    input.update(cx, |input, cx| input.set_value(canonical, window, cx));
+                }
+                *pending.borrow_mut() = None;
+            });
+        })
+        .detach();
+    }
+}
+
+impl OwnedPageState for StickyLinesUiState {
+    const PAGE_ID: &'static str = "editor.general.sticky-lines";
+    const KEY_PREFIX: &'static str = PREFIX;
+    const FACTORY_KEY: &'static str = "sticky-lines";
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.max_input.clone()]
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        if self.show_sticky_lines != self.baseline_show {
+            return true;
+        }
+        let max_text = self.max_input.read(cx).value().to_string();
+        *self.max_text.borrow_mut() = max_text.clone();
+        let max_dirty = {
+            let clean_raw = self.max_clean_raw.borrow();
+            max_text != self.baseline_max.to_string()
+                && clean_raw.as_deref() != Some(max_text.as_str())
+        };
+        if max_dirty {
+            return true;
+        }
+        self.languages.iter().any(|language| {
+            let current = self
+                .language_drafts
+                .get(&language.id)
+                .copied()
+                .unwrap_or(true);
+            let baseline = self
+                .baseline_languages
+                .get(&language.id)
+                .copied()
+                .unwrap_or(true);
+            current != baseline
+        })
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        let max_text = self.max_input.read(cx).value().to_string();
+        *self.max_text.borrow_mut() = max_text.clone();
+        validate_max_text(&max_text)
+            .map(|_| ())
+            .map_err(|message| message.to_string())
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         let mut updates = Vec::new();
         if self.show_sticky_lines != self.baseline_show {
             updates.push((
@@ -510,25 +553,7 @@ impl StickyLinesUiState {
         updates
     }
 
-    /// 将非规范数字文本（首尾空白/前导零）在归一化为保存整数前延后同步一次。
-    /// Apply 在窗口事件回调中执行，无法直接取得 `&mut Window`，故通过前台任务在下一轮
-    /// 事件循环调用 `set_value`；若输入值已变化（用户又编辑）则不覆盖。
-    fn schedule_max_sync(&self, canonical: String, expected: String, cx: &App) {
-        let input = self.max_input.clone();
-        let handle = self.window;
-        let pending = Rc::clone(&self.max_clean_raw);
-        cx.spawn(async move |cx| {
-            let _ = cx.update_window(handle, |_, window, cx| {
-                if input.read(cx).value().as_ref() == expected {
-                    input.update(cx, |input, cx| input.set_value(canonical, window, cx));
-                }
-                *pending.borrow_mut() = None;
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
+    fn mark_saved(&mut self, cx: &App) {
         self.baseline_show = self.show_sticky_lines;
         let raw_text = self.max_input.read(cx).value().to_string();
         *self.max_text.borrow_mut() = raw_text.clone();
@@ -547,12 +572,8 @@ impl StickyLinesUiState {
         }
     }
 
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         self.window = window.window_handle();
         self.languages = load_languages(cx);
         let show_sticky_lines =
@@ -568,130 +589,12 @@ impl StickyLinesUiState {
         self.language_drafts = initial_language_drafts(&self.languages, &self.baseline_languages);
         self.max_input
             .update(cx, |input, cx| input.set_value(max_text, window, cx));
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &StickyLinesUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    state
-        .input_entities()
-        .into_iter()
-        .map(|input| {
-            cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let text = this.sticky_lines_ui.max_input.read(cx).value().to_string();
-                    *this.sticky_lines_ui.max_text.borrow_mut() = text;
-                    cx.notify();
-                }
-            })
-        })
-        .collect()
-}
-
-impl SettingsPagesHost {
-    fn sticky_lines_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn sticky_lines_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.sticky_lines_settings();
-        self.sticky_lines_ui.reload(settings.as_ref(), window, cx);
         cx.notify();
     }
 
-    pub(super) fn sticky_lines_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.sticky_lines_ui.build_updates(cx)
-    }
-
-    pub(super) fn sticky_lines_mark_saved(&mut self, cx: &App) {
-        self.sticky_lines_ui.mark_saved(cx);
-    }
-
-    pub(super) fn sticky_lines_dirty(&self, cx: &App) -> bool {
-        self.sticky_lines_ui.is_dirty(cx)
-    }
-
-    pub(super) fn sticky_lines_validate(&self, cx: &App) -> Result<(), String> {
-        self.sticky_lines_ui.validate(cx)
-    }
-
-    pub fn sticky_lines_is_dirty(&self, cx: &App) -> bool {
-        self.sticky_lines_ui.is_dirty(cx)
-    }
-
-    pub fn sticky_lines_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "max_lines" | "max" => Some(self.sticky_lines_ui.max_input.clone()),
-            _ => None,
-        }
-    }
-
-    pub fn sticky_lines_value(&self, field: &str) -> Option<String> {
-        let state = &self.sticky_lines_ui;
-        match field {
-            "show_sticky_lines" | "show" => Some(state.show_sticky_lines.to_string()),
-            "max_lines" | "max" => Some(state.max_text.borrow().clone()),
-            "languages" => Some(
-                state
-                    .languages
-                    .iter()
-                    .map(|language| language.name.clone())
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
-            "language_ids" => Some(
-                state
-                    .languages
-                    .iter()
-                    .map(|language| language.id.clone())
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
-            "language_sticky_lines" => {
-                let mut object = Map::new();
-                for (language_id, enabled) in state.effective_language_map() {
-                    object.insert(language_id, Value::Bool(enabled));
-                }
-                keyide_platform::serde_json::to_string(&Value::Object(object)).ok()
-            }
-            other => {
-                let key = other.strip_prefix("language:")?;
-                let language = state.languages.iter().find(|language| {
-                    language.id.eq_ignore_ascii_case(key) || language.name.eq_ignore_ascii_case(key)
-                })?;
-                let enabled = state
-                    .language_drafts
-                    .get(&language.id)
-                    .copied()
-                    .unwrap_or(true);
-                Some(enabled.to_string())
-            }
-        }
-    }
-
-    pub fn sticky_lines_languages(&self) -> Vec<String> {
-        self.sticky_lines_ui
-            .languages
-            .iter()
-            .map(|language| language.name.clone())
-            .collect()
-    }
-
-    fn sticky_lines_manage_colors(&mut self, cx: &mut Context<Self>) {
-        let view = self.view.clone();
-        cx.defer(move |cx| {
-            let _ = view.update(cx, |view, cx| {
-                view.select_page(MANAGE_COLORS_TARGET_PAGE, true, cx);
-            });
-        });
-    }
-
-    pub(super) fn sticky_lines_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.sticky_lines_ui;
-        let show = state.show_sticky_lines;
-        let languages = &state.languages;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let show = self.show_sticky_lines;
+        let languages = &self.languages;
 
         // 顶部复选框：始终启用；取消勾选只禁用缩进区，不清空草稿。
         let show_row = {
@@ -712,8 +615,7 @@ impl SettingsPagesHost {
                     s,
                     move |_: &ClickEvent, _, cx| {
                         let _ = weak.update(cx, |this, cx| {
-                            this.sticky_lines_ui.show_sticky_lines =
-                                !this.sticky_lines_ui.show_sticky_lines;
+                            this.show_sticky_lines = !this.show_sticky_lines;
                             cx.notify();
                         });
                     },
@@ -740,7 +642,7 @@ impl SettingsPagesHost {
             MAX_LABEL_HEIGHT,
             if show { s.text } else { s.text_disabled },
         );
-        let max_input = Input::new(&state.max_input)
+        let max_input = Input::new(&self.max_input)
             .aria_label("最大行数")
             .cleanable(false)
             .focus_bordered(false)
@@ -802,7 +704,7 @@ impl SettingsPagesHost {
                     .gap(px(LANGUAGE_ROW_GAP));
                 for &index in indices {
                     let language = &languages[index];
-                    let checked = state
+                    let checked = self
                         .language_drafts
                         .get(&language.id)
                         .copied()
@@ -829,7 +731,7 @@ impl SettingsPagesHost {
                                 move |_: &ClickEvent, _, cx| {
                                     let language_id = language_id.clone();
                                     let _ = weak.update(cx, |this, cx| {
-                                        let state = &mut this.sticky_lines_ui;
+                                        let state = this;
                                         let current = state
                                             .language_drafts
                                             .get(&language_id)
@@ -902,5 +804,88 @@ impl SettingsPagesHost {
         }
         page = page.child(manage_colors);
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn sticky_lines_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<StickyLinesUiState>(cx).is_dirty(cx)
+    }
+
+    pub fn sticky_lines_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        self.owned_page_state::<StickyLinesUiState>(cx).input(field)
+    }
+
+    pub fn sticky_lines_value(&self, field: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<StickyLinesUiState>(cx).value(field)
+    }
+
+    pub fn sticky_lines_languages(&self, cx: &App) -> Vec<String> {
+        self.owned_page_state::<StickyLinesUiState>(cx).languages()
+    }
+}
+
+impl StickyLinesUiState {
+    fn input(&self, field: &str) -> Option<Entity<InputState>> {
+        match field {
+            "max_lines" | "max" => Some(self.max_input.clone()),
+            _ => None,
+        }
+    }
+
+    fn value(&self, field: &str) -> Option<String> {
+        match field {
+            "show_sticky_lines" | "show" => Some(self.show_sticky_lines.to_string()),
+            "max_lines" | "max" => Some(self.max_text.borrow().clone()),
+            "languages" => Some(
+                self.languages
+                    .iter()
+                    .map(|language| language.name.clone())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            "language_ids" => Some(
+                self.languages
+                    .iter()
+                    .map(|language| language.id.clone())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            ),
+            "language_sticky_lines" => {
+                let mut object = Map::new();
+                for (language_id, enabled) in self.effective_language_map() {
+                    object.insert(language_id, Value::Bool(enabled));
+                }
+                keyide_platform::serde_json::to_string(&Value::Object(object)).ok()
+            }
+            other => {
+                let key = other.strip_prefix("language:")?;
+                let language = self.languages.iter().find(|language| {
+                    language.id.eq_ignore_ascii_case(key) || language.name.eq_ignore_ascii_case(key)
+                })?;
+                let enabled = self
+                    .language_drafts
+                    .get(&language.id)
+                    .copied()
+                    .unwrap_or(true);
+                Some(enabled.to_string())
+            }
+        }
+    }
+
+    fn languages(&self) -> Vec<String> {
+        self.languages
+            .iter()
+            .map(|language| language.name.clone())
+            .collect()
+    }
+
+    fn sticky_lines_manage_colors(&mut self, cx: &mut Context<Self>) {
+        let view = self.view.clone();
+        cx.defer(move |cx| {
+            let _ = view.update(cx, |view, cx| {
+                view.select_page(MANAGE_COLORS_TARGET_PAGE, true, cx);
+            });
+        });
     }
 }

@@ -145,10 +145,10 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         }
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_len(), 0);
-            assert_eq!(pages.trusted_locations_selected(), None);
-            assert!(!pages.trusted_locations_is_dirty());
-            assert!(!pages.trusted_locations_dialog_open());
+            assert_eq!(pages.trusted_locations_len(cx), 0);
+            assert_eq!(pages.trusted_locations_selected(cx), None);
+            assert!(!pages.trusted_locations_is_dirty(cx));
+            assert!(!pages.trusted_locations_dialog_open(cx));
         }
 
         // 空态禁用按钮点击无效。
@@ -156,13 +156,13 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.click("settings-trusted-locations-up", cx);
         window.click("settings-trusted-locations-down", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).trusted_locations_len(), 0);
-        assert!(!pages_entity.read(cx).trusted_locations_dialog_open());
+        assert_eq!(pages_entity.read(cx).trusted_locations_len(cx), 0);
+        assert!(!pages_entity.read(cx).trusted_locations_dialog_open(cx));
 
         // 打开对话框后取消不产生条目。
         window.click("settings-trusted-locations-add", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).trusted_locations_dialog_open());
+        assert!(pages_entity.read(cx).trusted_locations_dialog_open(cx));
         for id in [
             "settings-trusted-locations-dialog",
             "settings-trusted-locations-dialog-path",
@@ -173,15 +173,15 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         }
         window.click("settings-trusted-locations-dialog-cancel", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).trusted_locations_dialog_open());
-        assert_eq!(pages_entity.read(cx).trusted_locations_len(), 0);
+        assert!(!pages_entity.read(cx).trusted_locations_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).trusted_locations_len(cx), 0);
 
         // 新增 A：空表插入 index 0。
         window.click("settings-trusted-locations-add", cx);
         window.render_frame(cx);
         let path_input = pages_entity
             .read(cx)
-            .trusted_locations_input("dialog_path")
+            .trusted_locations_input("dialog_path", cx)
             .expect("路径输入");
         path_input.update(cx, |input, cx| input.set_value("C:\\A", window, cx));
         window.render_frame(cx);
@@ -189,10 +189,13 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_len(), 1);
-            assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\A"));
-            assert_eq!(pages.trusted_locations_selected(), None);
-            assert!(pages.trusted_locations_is_dirty());
+            assert_eq!(pages.trusted_locations_len(cx), 1);
+            assert_eq!(
+                pages.trusted_locations_item(0, cx).as_deref(),
+                Some("C:\\A")
+            );
+            assert_eq!(pages.trusted_locations_selected(cx), None);
+            assert!(pages.trusted_locations_is_dirty(cx));
         }
         assert!(
             !window
@@ -205,7 +208,7 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         let path_input = pages_entity
             .read(cx)
-            .trusted_locations_input("dialog_path")
+            .trusted_locations_input("dialog_path", cx)
             .expect("路径输入");
         path_input.update(cx, |input, cx| input.set_value("C:\\B", window, cx));
         window.render_frame(cx);
@@ -213,20 +216,29 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_len(), 2);
-            assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\B"));
-            assert_eq!(pages.trusted_locations_item(1).as_deref(), Some("C:\\A"));
+            assert_eq!(pages.trusted_locations_len(cx), 2);
+            assert_eq!(
+                pages.trusted_locations_item(0, cx).as_deref(),
+                Some("C:\\B")
+            );
+            assert_eq!(
+                pages.trusted_locations_item(1, cx).as_deref(),
+                Some("C:\\A")
+            );
         }
 
         // 选中第 1 行（A）后新增 "~/C"：插入到选中索引前，~ 展开为用户主目录，原选中项右移。
         window.click("settings-trusted-locations-row-1", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).trusted_locations_selected(), Some(1));
+        assert_eq!(
+            pages_entity.read(cx).trusted_locations_selected(cx),
+            Some(1)
+        );
         window.click("settings-trusted-locations-add", cx);
         window.render_frame(cx);
         let path_input = pages_entity
             .read(cx)
-            .trusted_locations_input("dialog_path")
+            .trusted_locations_input("dialog_path", cx)
             .expect("路径输入");
         path_input.update(cx, |input, cx| input.set_value("~/C", window, cx));
         window.render_frame(cx);
@@ -234,13 +246,19 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_len(), 3);
-            assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\B"));
-            let expanded = pages.trusted_locations_item(1).expect("展开后的路径");
+            assert_eq!(pages.trusted_locations_len(cx), 3);
+            assert_eq!(
+                pages.trusted_locations_item(0, cx).as_deref(),
+                Some("C:\\B")
+            );
+            let expanded = pages.trusted_locations_item(1, cx).expect("展开后的路径");
             assert!(expanded.ends_with("/C"), "路径应展开 ~：{expanded}");
             assert!(!expanded.starts_with('~'));
-            assert_eq!(pages.trusted_locations_item(2).as_deref(), Some("C:\\A"));
-            assert_eq!(pages.trusted_locations_selected(), Some(2));
+            assert_eq!(
+                pages.trusted_locations_item(2, cx).as_deref(),
+                Some("C:\\A")
+            );
+            assert_eq!(pages.trusted_locations_selected(cx), Some(2));
         }
 
         // 选中第 1 行（展开后的 C），上移一次；首行后上移禁用；再下移两次到末尾。
@@ -248,27 +266,33 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         let c_path = pages_entity
             .read(cx)
-            .trusted_locations_item(1)
+            .trusted_locations_item(1, cx)
             .expect("C 路径");
         window.click("settings-trusted-locations-up", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_selected(), Some(0));
-            assert_eq!(pages.trusted_locations_item(0), Some(c_path.clone()));
+            assert_eq!(pages.trusted_locations_selected(cx), Some(0));
+            assert_eq!(pages.trusted_locations_item(0, cx), Some(c_path.clone()));
         }
         window.click("settings-trusted-locations-up", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).trusted_locations_selected(), Some(0));
+        assert_eq!(
+            pages_entity.read(cx).trusted_locations_selected(cx),
+            Some(0)
+        );
         window.click("settings-trusted-locations-down", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).trusted_locations_selected(), Some(1));
+        assert_eq!(
+            pages_entity.read(cx).trusted_locations_selected(cx),
+            Some(1)
+        );
         window.click("settings-trusted-locations-down", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_selected(), Some(2));
-            assert_eq!(pages.trusted_locations_item(2), Some(c_path));
+            assert_eq!(pages.trusted_locations_selected(cx), Some(2));
+            assert_eq!(pages.trusted_locations_item(2, cx), Some(c_path));
         }
 
         // 移除选中末行 C。
@@ -276,10 +300,16 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_len(), 2);
-            assert_eq!(pages.trusted_locations_selected(), None);
-            assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\B"));
-            assert_eq!(pages.trusted_locations_item(1).as_deref(), Some("C:\\A"));
+            assert_eq!(pages.trusted_locations_len(cx), 2);
+            assert_eq!(pages.trusted_locations_selected(cx), None);
+            assert_eq!(
+                pages.trusted_locations_item(0, cx).as_deref(),
+                Some("C:\\B")
+            );
+            assert_eq!(
+                pages.trusted_locations_item(1, cx).as_deref(),
+                Some("C:\\A")
+            );
         }
 
         // 无选中新增 D：长度 2 时插入 index 1（max(len-1,0)）。
@@ -287,7 +317,7 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         let path_input = pages_entity
             .read(cx)
-            .trusted_locations_input("dialog_path")
+            .trusted_locations_input("dialog_path", cx)
             .expect("路径输入");
         path_input.update(cx, |input, cx| input.set_value("C:\\D", window, cx));
         window.render_frame(cx);
@@ -295,18 +325,27 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_len(), 3);
-            assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\B"));
-            assert_eq!(pages.trusted_locations_item(1).as_deref(), Some("C:\\D"));
-            assert_eq!(pages.trusted_locations_item(2).as_deref(), Some("C:\\A"));
+            assert_eq!(pages.trusted_locations_len(cx), 3);
+            assert_eq!(
+                pages.trusted_locations_item(0, cx).as_deref(),
+                Some("C:\\B")
+            );
+            assert_eq!(
+                pages.trusted_locations_item(1, cx).as_deref(),
+                Some("C:\\D")
+            );
+            assert_eq!(
+                pages.trusted_locations_item(2, cx).as_deref(),
+                Some("C:\\A")
+            );
         }
 
         // Apply 持久化到 trusted_paths，explicit 保持空；mark_saved 后清脏并清选中。
         window.click("settings-apply", cx);
         window.render_frame(cx);
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
-        assert!(!pages_entity.read(cx).trusted_locations_is_dirty());
-        assert_eq!(pages_entity.read(cx).trusted_locations_selected(), None);
+        assert!(!pages_entity.read(cx).trusted_locations_is_dirty(cx));
+        assert_eq!(pages_entity.read(cx).trusted_locations_selected(cx), None);
         assert_eq!(
             persisted_trusted_paths(cx),
             json!(["C:\\B", "C:\\D", "C:\\A"])
@@ -320,8 +359,11 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\D"));
-            assert!(pages.trusted_locations_is_dirty());
+            assert_eq!(
+                pages.trusted_locations_item(0, cx).as_deref(),
+                Some("C:\\D")
+            );
+            assert!(pages.trusted_locations_is_dirty(cx));
         }
         view.update(cx, |view, cx| {
             view.pages_controller()
@@ -332,11 +374,20 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.trusted_locations_is_dirty());
-            assert_eq!(pages.trusted_locations_selected(), None);
-            assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\B"));
-            assert_eq!(pages.trusted_locations_item(1).as_deref(), Some("C:\\D"));
-            assert_eq!(pages.trusted_locations_item(2).as_deref(), Some("C:\\A"));
+            assert!(!pages.trusted_locations_is_dirty(cx));
+            assert_eq!(pages.trusted_locations_selected(cx), None);
+            assert_eq!(
+                pages.trusted_locations_item(0, cx).as_deref(),
+                Some("C:\\B")
+            );
+            assert_eq!(
+                pages.trusted_locations_item(1, cx).as_deref(),
+                Some("C:\\D")
+            );
+            assert_eq!(
+                pages.trusted_locations_item(2, cx).as_deref(),
+                Some("C:\\A")
+            );
         }
     })
     .unwrap();
@@ -346,12 +397,21 @@ fn trusted_locations_page_add_move_remove_apply_persist_and_reset(cx: &mut TestA
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);
         let pages = pages2.read(cx);
-        assert_eq!(pages.trusted_locations_len(), 3);
-        assert_eq!(pages.trusted_locations_selected(), None);
-        assert!(!pages.trusted_locations_is_dirty());
-        assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\B"));
-        assert_eq!(pages.trusted_locations_item(1).as_deref(), Some("C:\\D"));
-        assert_eq!(pages.trusted_locations_item(2).as_deref(), Some("C:\\A"));
+        assert_eq!(pages.trusted_locations_len(cx), 3);
+        assert_eq!(pages.trusted_locations_selected(cx), None);
+        assert!(!pages.trusted_locations_is_dirty(cx));
+        assert_eq!(
+            pages.trusted_locations_item(0, cx).as_deref(),
+            Some("C:\\B")
+        );
+        assert_eq!(
+            pages.trusted_locations_item(1, cx).as_deref(),
+            Some("C:\\D")
+        );
+        assert_eq!(
+            pages.trusted_locations_item(2, cx).as_deref(),
+            Some("C:\\A")
+        );
     })
     .unwrap();
 }
@@ -391,12 +451,12 @@ fn trusted_locations_explicit_store_routing_merge_and_schema(cx: &mut TestAppCon
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_len(), 1);
+            assert_eq!(pages.trusted_locations_len(cx), 1);
             assert_eq!(
-                pages.trusted_locations_item(0).as_deref(),
+                pages.trusted_locations_item(0, cx).as_deref(),
                 Some("C:\\Explicit")
             );
-            assert!(!pages.trusted_locations_is_dirty());
+            assert!(!pages.trusted_locations_is_dirty(cx));
         }
 
         // 新增路径进入用户管理存储；existing explicit 留在 explicit 存储。
@@ -404,7 +464,7 @@ fn trusted_locations_explicit_store_routing_merge_and_schema(cx: &mut TestAppCon
         window.render_frame(cx);
         let path_input = pages_entity
             .read(cx)
-            .trusted_locations_input("dialog_path")
+            .trusted_locations_input("dialog_path", cx)
             .expect("路径输入");
         path_input.update(cx, |input, cx| input.set_value("C:\\New", window, cx));
         window.render_frame(cx);
@@ -412,10 +472,13 @@ fn trusted_locations_explicit_store_routing_merge_and_schema(cx: &mut TestAppCon
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.trusted_locations_len(), 2);
-            assert_eq!(pages.trusted_locations_item(0).as_deref(), Some("C:\\New"));
+            assert_eq!(pages.trusted_locations_len(cx), 2);
             assert_eq!(
-                pages.trusted_locations_item(1).as_deref(),
+                pages.trusted_locations_item(0, cx).as_deref(),
+                Some("C:\\New")
+            );
+            assert_eq!(
+                pages.trusted_locations_item(1, cx).as_deref(),
                 Some("C:\\Explicit")
             );
         }
@@ -424,7 +487,7 @@ fn trusted_locations_explicit_store_routing_merge_and_schema(cx: &mut TestAppCon
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
         assert_eq!(persisted_trusted_paths(cx), json!(["C:\\New"]));
         assert_eq!(persisted_explicit_paths(cx), json!(["C:\\Explicit"]));
-        assert!(!pages_entity.read(cx).trusted_locations_is_dirty());
+        assert!(!pages_entity.read(cx).trusted_locations_is_dirty(cx));
 
         // 移除 explicit 路径并 Apply：只更新 explicit 存储为空。
         window.click("settings-trusted-locations-row-1", cx);
@@ -436,9 +499,12 @@ fn trusted_locations_explicit_store_routing_merge_and_schema(cx: &mut TestAppCon
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
         assert_eq!(persisted_trusted_paths(cx), json!(["C:\\New"]));
         assert_eq!(persisted_explicit_paths(cx), json!([]));
-        assert_eq!(pages_entity.read(cx).trusted_locations_len(), 1);
+        assert_eq!(pages_entity.read(cx).trusted_locations_len(cx), 1);
         assert_eq!(
-            pages_entity.read(cx).trusted_locations_item(0).as_deref(),
+            pages_entity
+                .read(cx)
+                .trusted_locations_item(0, cx)
+                .as_deref(),
             Some("C:\\New")
         );
 
@@ -447,14 +513,14 @@ fn trusted_locations_explicit_store_routing_merge_and_schema(cx: &mut TestAppCon
         window.render_frame(cx);
         let path_input = pages_entity
             .read(cx)
-            .trusted_locations_input("dialog_path")
+            .trusted_locations_input("dialog_path", cx)
             .expect("路径输入");
         path_input.update(cx, |input, cx| input.set_value("C:\\Ignored", window, cx));
         window.render_frame(cx);
         window.click("settings-trusted-locations-dialog-backdrop", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).trusted_locations_dialog_open());
-        assert_eq!(pages_entity.read(cx).trusted_locations_len(), 1);
+        assert!(!pages_entity.read(cx).trusted_locations_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).trusted_locations_len(cx), 1);
     })
     .unwrap();
 }

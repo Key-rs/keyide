@@ -99,17 +99,17 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
             assert!(window.try_find(id).is_some(), "缺少语言和区域页控件 {id}");
         }
         // 默认：当前界面语言（zh-CN）+ 中国大陆区域，未修改。
-        assert!(pages_entity.read_with(cx, |pages, _| {
-            pages.language_region_value("language").as_deref() == Some("zh-CN")
-                && pages.language_region_value("region").as_deref() == Some("china")
-                && !pages.language_region_is_dirty()
+        assert!(pages_entity.read_with(cx, |pages, cx| {
+            pages.language_region_value("language", cx).as_deref() == Some("zh-CN")
+                && pages.language_region_value("region", cx).as_deref() == Some("china")
+                && !pages.language_region_is_dirty(cx)
         }));
 
         // 打开语言下拉，包含全部可用 locale + 获取更多语言。
         window.click("settings-language-region-language", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).language_region_open_menu(),
+            pages_entity.read(cx).language_region_open_menu(cx),
             Some("language")
         );
         assert!(
@@ -122,11 +122,11 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
         assert_eq!(
             pages_entity
                 .read(cx)
-                .language_region_value("language")
+                .language_region_value("language", cx)
                 .as_deref(),
             Some("en-US")
         );
-        assert!(pages_entity.read(cx).language_region_is_dirty());
+        assert!(pages_entity.read(cx).language_region_is_dirty(cx));
 
         // 更多语言提示。
         window.click("settings-language-region-language", cx);
@@ -147,7 +147,7 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
         window.click("settings-language-region-region", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).language_region_open_menu(),
+            pages_entity.read(cx).language_region_open_menu(cx),
             Some("region")
         );
         window.click("settings-language-region-region-europe", cx);
@@ -155,7 +155,7 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
         assert_eq!(
             pages_entity
                 .read(cx)
-                .language_region_value("region")
+                .language_region_value("region", cx)
                 .as_deref(),
             Some("europe")
         );
@@ -179,7 +179,7 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).language_region_is_dirty());
+        assert!(!pages_entity.read(cx).language_region_is_dirty(cx));
     });
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     assert_eq!(current_language(&application), "en-US");
@@ -202,7 +202,7 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
         window.render_frame(cx);
         window.click("settings-language-region-region-not_set", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).language_region_is_dirty());
+        assert!(pages_entity.read(cx).language_region_is_dirty(cx));
         view.update(cx, |view, cx| {
             view.pages_controller().borrow_mut().discard_page(
                 "system-settings.language-region",
@@ -215,11 +215,11 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).language_region_is_dirty());
+        assert!(!pages_entity.read(cx).language_region_is_dirty(cx));
         assert_eq!(
             pages_entity
                 .read(cx)
-                .language_region_value("region")
+                .language_region_value("region", cx)
                 .as_deref(),
             Some("europe")
         );
@@ -244,11 +244,17 @@ fn language_region_page_controls_dropdowns_apply_persist_and_reset(cx: &mut Test
     .unwrap();
     cx.read(|cx| {
         assert_eq!(
-            pages2.read(cx).language_region_value("region").as_deref(),
+            pages2
+                .read(cx)
+                .language_region_value("region", cx)
+                .as_deref(),
             Some("europe")
         );
         assert_eq!(
-            pages2.read(cx).language_region_value("language").as_deref(),
+            pages2
+                .read(cx)
+                .language_region_value("language", cx)
+                .as_deref(),
             Some("zh-CN")
         );
     });

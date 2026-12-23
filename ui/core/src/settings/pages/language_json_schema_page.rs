@@ -713,7 +713,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
         PREFIX
     }
 
-    fn input_entities(&self, _host: &SettingsPagesHost) -> Vec<Entity<InputState>> {
+    fn input_entities(&self, _host: &SettingsPagesHost, _cx: &App) -> Vec<Entity<InputState>> {
         vec![
             self.name_input.clone(),
             self.path_input.clone(),
@@ -740,7 +740,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
         self.state.borrow().updates()
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
         self.state.borrow_mut().mark_saved();
     }
 

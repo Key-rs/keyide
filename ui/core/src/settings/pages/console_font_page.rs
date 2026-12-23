@@ -70,16 +70,6 @@
 //! - keyide 无控制台/终端消费者：Apply 只持久化（未来消费者读取这 8 键）。
 //! - 图标（齿轮/`?`/chevron/勾）独立绘制，未复制 JAR 图标资产。
 //!
-//! 集成要求（`settings_pages/mod.rs`，本文件不修改共享文件）：新增
-//! `mod console_font_page;`、字段 `console_font_ui: console_font_page::ConsoleFontUiState`；
-//! `new` 中 `SettingsPagesHost::console_font_init(settings.as_ref(), window, cx)` 并 extend
-//! `console_font_page::watch_inputs(&console_font_ui, cx)`；`inputs` extend
-//! `input_entities()`；`is_dirty`/`page_dirty("editor.console-font")`；`validate_pages` 调
-//! `console_font_validate`（错误页 id `editor.console-font`）；`apply_pages` 取
-//! `console_font_updates(cx)`、写事务（Validation 错误键前缀 `idea.settings.console-font.`
-//! 归到 `editor.console-font`）、在 `mark_saved` 前调用 `console_font_apply_scheme`；
-//! `discard_page`、`render_factory_page`（`factory_key == "editor.console-font"`）。
-
 use std::cell::RefCell;
 
 use crate::api::design::Settings;
@@ -88,15 +78,16 @@ use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, FontFeatures, FontWeight,
     Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window, div, px,
 };
-use crate::api::settings::ui::controls;
+use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("console-font");
 const KEY_USE_CONSOLE_FONT: &str = "use_console_font";
@@ -457,6 +448,9 @@ enum InputField {
 
 /// 控制台字体页草稿状态。
 pub(super) struct ConsoleFontUiState {
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
+    _input_subscriptions: Vec<Subscription>,
     base_family: String,
     base_size_text: String,
     base_line_height_text: String,
@@ -492,12 +486,17 @@ pub(super) struct ConsoleFontUiState {
     preview_scroll: crate::api::kit::ScrollHandle,
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<ConsoleFontUiState> {
+    OwnedPage::new(cx, |cx| ConsoleFontUiState::new(window, cx, init))
+}
+
 impl ConsoleFontUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         let base_family = crate::api::design::current_mono_font(cx);
         register_schema(settings, &base_family);
         let base_size_text = DEFAULT_FONT_SIZE_TEXT.to_string();
@@ -527,7 +526,38 @@ impl ConsoleFontUiState {
             InputState::new(window, cx)
                 .default_value(SharedString::from(loaded.letter_spacing_text.clone()))
         });
+        let mut subscriptions = Vec::new();
+        for (input, field) in [
+            (&font_size_input, InputField::Size),
+            (&line_height_input, InputField::LineHeight),
+            (&letter_spacing_input, InputField::LetterSpacing),
+        ] {
+            subscriptions.push(cx.subscribe(
+                input,
+                move |state: &mut Self, input, event: &InputEvent, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        let text = input.read(cx).value().to_string();
+                        match field {
+                            InputField::Size => *state.size_mirror.borrow_mut() = text,
+                            InputField::LineHeight => *state.line_mirror.borrow_mut() = text,
+                            InputField::LetterSpacing => {
+                                let parsed = parse_letter_spacing(&text);
+                                *state.letter_mirror.borrow_mut() = text;
+                                if let Some(value) = parsed {
+                                    state.letter_spacing = value;
+                                }
+                                state.letter_error = parsed.is_none();
+                            }
+                        }
+                        cx.notify();
+                    }
+                },
+            ));
+        }
         Self {
+            settings: init.settings.clone(),
+            _input_subscriptions: subscriptions,
+            view: init.view.clone(),
             base_family,
             base_size_text,
             base_line_height_text,
@@ -563,14 +593,6 @@ impl ConsoleFontUiState {
         }
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        vec![
-            self.font_size_input.clone(),
-            self.line_height_input.clone(),
-            self.letter_spacing_input.clone(),
-        ]
-    }
-
     fn font_size_text(&self, cx: &App) -> String {
         self.font_size_input.read(cx).value().to_string()
     }
@@ -583,139 +605,8 @@ impl ConsoleFontUiState {
         self.letter_spacing_input.read(cx).value().to_string()
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        if self.scheme != self.baseline_scheme {
-            return true;
-        }
-        if self.use_console_font != self.baseline_use_console_font {
-            return true;
-        }
-        if !self.use_console_font {
-            return false;
-        }
-        if self.show_only_monospaced_fonts != self.baseline_show_only_monospaced_fonts
-            || self.font_family != self.baseline_font_family
-            || self.fallback_family != self.baseline_fallback_family
-            || self.ligatures != self.baseline_ligatures
-            || self.font_size_text(cx) != self.baseline_font_size_text
-            || self.line_height_text(cx) != self.baseline_line_height_text
-        {
-            return true;
-        }
-        match parse_letter_spacing(&self.letter_spacing_text(cx)) {
-            Some(value) => value != self.baseline_letter_spacing,
-            None => true,
-        }
-    }
-
-    pub(super) fn validate(&self, cx: &App) -> Result<(), String> {
-        if self.use_console_font && parse_letter_spacing(&self.letter_spacing_text(cx)).is_none() {
-            return Err(LETTER_SPACING_ERROR.to_string());
-        }
-        Ok(())
-    }
-
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        let mut updates = Vec::new();
-        let toggled = self.use_console_font != self.baseline_use_console_font;
-        if toggled {
-            updates.push((
-                storage_key(KEY_USE_CONSOLE_FONT),
-                SettingScope::Application,
-                Value::Bool(self.use_console_font),
-            ));
-        }
-        if !self.use_console_font {
-            return updates;
-        }
-        if toggled || self.font_family != self.baseline_font_family {
-            updates.push((
-                storage_key(KEY_FONT_FAMILY),
-                SettingScope::Application,
-                Value::String(self.font_family.clone()),
-            ));
-        }
-        if toggled || self.fallback_family != self.baseline_fallback_family {
-            updates.push((
-                storage_key(KEY_FALLBACK_FAMILY),
-                SettingScope::Application,
-                Value::String(self.fallback_family.clone()),
-            ));
-        }
-        let size_text = self.font_size_text(cx);
-        if toggled || size_text != self.baseline_font_size_text {
-            updates.push((
-                storage_key(KEY_FONT_SIZE),
-                SettingScope::Application,
-                Value::from(parse_font_size(&size_text)),
-            ));
-        }
-        let line_text = self.line_height_text(cx);
-        if toggled || line_text != self.baseline_line_height_text {
-            updates.push((
-                storage_key(KEY_LINE_HEIGHT),
-                SettingScope::Application,
-                Value::from(parse_line_height(&line_text)),
-            ));
-        }
-        let letter_text = self.letter_spacing_text(cx);
-        if let Some(letter_spacing) = parse_letter_spacing(&letter_text)
-            && (toggled || letter_spacing != self.baseline_letter_spacing)
-        {
-            updates.push((
-                storage_key(KEY_LETTER_SPACING),
-                SettingScope::Application,
-                Value::from(letter_spacing),
-            ));
-        }
-        if toggled || self.ligatures != self.baseline_ligatures {
-            updates.push((
-                storage_key(KEY_LIGATURES),
-                SettingScope::Application,
-                Value::Bool(self.ligatures),
-            ));
-        }
-        if toggled || self.show_only_monospaced_fonts != self.baseline_show_only_monospaced_fonts {
-            updates.push((
-                storage_key(KEY_SHOW_ONLY_MONOSPACED_FONTS),
-                SettingScope::Application,
-                Value::Bool(self.show_only_monospaced_fonts),
-            ));
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
-        let size_text = self.font_size_text(cx);
-        let line_text = self.line_height_text(cx);
-        let letter_text = self.letter_spacing_text(cx);
-        self.baseline_use_console_font = self.use_console_font;
-        self.baseline_scheme = self.scheme.clone();
-        self.baseline_font_family = self.font_family.clone();
-        self.baseline_fallback_family = self.fallback_family.clone();
-        self.baseline_font_size_text = size_text.clone();
-        self.baseline_line_height_text = line_text.clone();
-        *self.size_mirror.borrow_mut() = size_text;
-        *self.line_mirror.borrow_mut() = line_text.clone();
-        *self.letter_mirror.borrow_mut() = letter_text.clone();
-        if let Some(value) = parse_letter_spacing(&letter_text) {
-            self.letter_spacing = value;
-            self.baseline_letter_spacing = value;
-            self.letter_error = false;
-        } else {
-            self.letter_error = true;
-        }
-        self.baseline_show_only_monospaced_fonts = self.show_only_monospaced_fonts;
-        self.baseline_ligatures = self.ligatures;
-        self.open_menu = None;
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         let base_family = crate::api::design::current_mono_font(cx);
         self.base_family = base_family.clone();
         self.base_font_info = format!("({base_family},{})", DEFAULT_FONT_SIZE_F64.round() as i64);
@@ -762,46 +653,6 @@ impl ConsoleFontUiState {
             input.set_value(loaded.letter_spacing_text, window, cx);
         });
     }
-}
-
-pub(super) fn watch_inputs(
-    state: &ConsoleFontUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let mut subscriptions = Vec::new();
-    for (input, field) in [
-        (state.font_size_input.clone(), InputField::Size),
-        (state.line_height_input.clone(), InputField::LineHeight),
-        (
-            state.letter_spacing_input.clone(),
-            InputField::LetterSpacing,
-        ),
-    ] {
-        subscriptions.push(
-            cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let text = input.read(cx).value().to_string();
-                    let state = &mut this.console_font_ui;
-                    match field {
-                        InputField::Size => *state.size_mirror.borrow_mut() = text,
-                        InputField::LineHeight => *state.line_mirror.borrow_mut() = text,
-                        InputField::LetterSpacing => {
-                            *state.letter_mirror.borrow_mut() = text.clone();
-                            match parse_letter_spacing(&text) {
-                                Some(value) => {
-                                    state.letter_spacing = value;
-                                    state.letter_error = false;
-                                }
-                                None => state.letter_error = true,
-                            }
-                        }
-                    }
-                    cx.notify();
-                }
-            }),
-        );
-    }
-    subscriptions
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1129,86 +980,9 @@ fn preview_glyph(
     }
 }
 
-impl SettingsPagesHost {
-    fn console_font_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn console_font_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.console_font_settings();
-        self.console_font_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn console_font_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.console_font_ui.build_updates(cx)
-    }
-
-    pub(super) fn console_font_mark_saved(&mut self, cx: &App) {
-        self.console_font_ui.mark_saved(cx);
-    }
-
-    pub(super) fn console_font_dirty(&self, cx: &App) -> bool {
-        self.console_font_ui.is_dirty(cx)
-    }
-
-    pub(super) fn console_font_validate(&self, cx: &App) -> Result<(), String> {
-        self.console_font_ui.validate(cx)
-    }
-
-    /// 将本页草稿中选择的真实主题（Scheme 下拉）写回 `look-feel` 外观设置并立即激活。
-    /// 主会话在 `apply_pages` 的 `mark_saved` 之前调用；未接线时选择只保留为草稿（见文件头）。
-    pub(super) fn console_font_apply_scheme(
-        &mut self,
-        application: &Application,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let scheme = self.console_font_ui.scheme.clone();
-        if scheme != self.console_font_ui.baseline_scheme {
-            crate::api::design::appearance::set_theme(application, &scheme, cx)?;
-            self.console_font_ui.baseline_scheme = scheme;
-        }
-        Ok(())
-    }
-
-    pub fn console_font_is_dirty(&self, cx: &App) -> bool {
-        self.console_font_ui.is_dirty(cx)
-    }
-
-    pub fn console_font_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "font_size" => Some(self.console_font_ui.font_size_input.clone()),
-            "line_height" => Some(self.console_font_ui.line_height_input.clone()),
-            "letter_spacing" => Some(self.console_font_ui.letter_spacing_input.clone()),
-            _ => None,
-        }
-    }
-
-    pub fn console_font_value(&self, field: &str) -> Option<String> {
-        let state = &self.console_font_ui;
-        match field {
-            "use_console_font" => Some(state.use_console_font.to_string()),
-            "font_family" => Some(state.font_family.clone()),
-            "fallback_family" => Some(state.fallback_family.clone()),
-            "font_size" => Some(state.size_mirror.borrow().clone()),
-            "line_height" => Some(state.line_mirror.borrow().clone()),
-            "letter_spacing" => Some(state.letter_mirror.borrow().clone()),
-            "letter_error" => Some(
-                (state.use_console_font
-                    && parse_letter_spacing(&state.letter_mirror.borrow()).is_none())
-                .to_string(),
-            ),
-            "ligatures" => Some(state.ligatures.to_string()),
-            "show_only_monospaced_fonts" => Some(state.show_only_monospaced_fonts.to_string()),
-            "scheme" => Some(state.scheme_display.clone()),
-            "open_menu" => state.open_menu.map(str::to_string),
-            "base_font_info" => Some(state.base_font_info.clone()),
-            _ => None,
-        }
-    }
-
+impl ConsoleFontUiState {
     fn console_font_reset_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let state = &mut self.console_font_ui;
+        let state = self;
         let base_size = state.base_size_text.clone();
         let base_line = state.base_line_height_text.clone();
         let base_letter = state.base_letter_spacing_text.clone();
@@ -1235,48 +1009,43 @@ impl SettingsPagesHost {
     }
 
     fn console_font_toggle_use(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = !self.console_font_ui.use_console_font;
-        self.console_font_ui.use_console_font = next;
-        self.console_font_ui.open_menu = None;
+        let next = !self.use_console_font;
+        self.use_console_font = next;
+        self.open_menu = None;
         if !next {
-            self.console_font_ui.show_only_monospaced_fonts =
-                self.console_font_ui.baseline_show_only_monospaced_fonts;
-            self.console_font_ui.letter_error = false;
+            self.show_only_monospaced_fonts = self.baseline_show_only_monospaced_fonts;
+            self.letter_error = false;
         }
         self.console_font_reset_fields(window, cx);
         cx.notify();
     }
 
     fn console_font_toggle_ligatures(&mut self, cx: &mut Context<Self>) {
-        if !self.console_font_ui.use_console_font {
+        if !self.use_console_font {
             return;
         }
-        self.console_font_ui.ligatures = !self.console_font_ui.ligatures;
+        self.ligatures = !self.ligatures;
         cx.notify();
     }
 
     fn console_font_toggle_mono(&mut self, cx: &mut Context<Self>) {
-        if !self.console_font_ui.use_console_font {
+        if !self.use_console_font {
             return;
         }
-        self.console_font_ui.show_only_monospaced_fonts =
-            !self.console_font_ui.show_only_monospaced_fonts;
-        if matches!(
-            self.console_font_ui.open_menu,
-            Some(MENU_FONT) | Some(MENU_FALLBACK)
-        ) {
-            self.console_font_ui.open_menu = None;
+        self.show_only_monospaced_fonts = !self.show_only_monospaced_fonts;
+        if matches!(self.open_menu, Some(MENU_FONT) | Some(MENU_FALLBACK)) {
+            self.open_menu = None;
         }
         cx.notify();
     }
 
     fn console_font_toggle_menu(&mut self, menu: &'static str, cx: &mut Context<Self>) {
-        if matches!(menu, MENU_FONT | MENU_FALLBACK) && !self.console_font_ui.use_console_font {
-            self.console_font_ui.open_menu = None;
+        if matches!(menu, MENU_FONT | MENU_FALLBACK) && !self.use_console_font {
+            self.open_menu = None;
             cx.notify();
             return;
         }
-        self.console_font_ui.open_menu = if self.console_font_ui.open_menu == Some(menu) {
+        self.open_menu = if self.open_menu == Some(menu) {
             None
         } else {
             Some(menu)
@@ -1285,54 +1054,54 @@ impl SettingsPagesHost {
     }
 
     fn console_font_close_menu(&mut self, cx: &mut Context<Self>) {
-        if self.console_font_ui.open_menu.is_some() {
-            self.console_font_ui.open_menu = None;
+        if self.open_menu.is_some() {
+            self.open_menu = None;
             cx.notify();
         }
     }
 
     fn console_font_pick_scheme(&mut self, name: String, cx: &mut Context<Self>) {
         if !name.trim().is_empty() {
-            self.console_font_ui.scheme_display =
+            self.scheme_display =
                 crate::api::settings::pages::product_data::theme_display_name(cx, &name);
-            self.console_font_ui.scheme = name;
+            self.scheme = name;
         }
-        self.console_font_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
     fn console_font_pick_font(&mut self, family: String, cx: &mut Context<Self>) {
-        if self.console_font_ui.use_console_font && !family.trim().is_empty() {
-            self.console_font_ui.font_family = family;
+        if self.use_console_font && !family.trim().is_empty() {
+            self.font_family = family;
         }
-        self.console_font_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
     fn console_font_pick_fallback(&mut self, family: String, cx: &mut Context<Self>) {
-        if self.console_font_ui.use_console_font {
-            self.console_font_ui.fallback_family = family;
+        if self.use_console_font {
+            self.fallback_family = family;
         }
-        self.console_font_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
     fn console_font_reset_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.console_font_ui.use_console_font = false;
-        self.console_font_ui.show_only_monospaced_fonts = true;
-        self.console_font_ui.open_menu = None;
+        self.use_console_font = false;
+        self.show_only_monospaced_fonts = true;
+        self.open_menu = None;
         let scheme = crate::api::design::current_theme_name(cx);
         if !scheme.is_empty() {
-            self.console_font_ui.scheme_display =
+            self.scheme_display =
                 crate::api::settings::pages::product_data::theme_display_name(cx, &scheme);
-            self.console_font_ui.scheme = scheme;
+            self.scheme = scheme;
         }
         self.console_font_reset_fields(window, cx);
         cx.notify();
     }
 
     fn console_font_open_page(&mut self, page: &'static str, cx: &mut Context<Self>) {
-        self.console_font_ui.open_menu = None;
+        self.open_menu = None;
         let view = self.view.clone();
         cx.defer(move |cx| {
             let _ = view.update(cx, |view, cx| {
@@ -1340,9 +1109,168 @@ impl SettingsPagesHost {
             });
         });
     }
+}
 
-    pub(super) fn console_font_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.console_font_ui;
+impl OwnedPageState for ConsoleFontUiState {
+    const PAGE_ID: &'static str = "editor.console-font";
+    const KEY_PREFIX: &'static str = keyide_platform::product_settings_key_prefix!("console-font.");
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![
+            self.font_size_input.clone(),
+            self.line_height_input.clone(),
+            self.letter_spacing_input.clone(),
+        ]
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        if self.scheme != self.baseline_scheme {
+            return true;
+        }
+        if self.use_console_font != self.baseline_use_console_font {
+            return true;
+        }
+        if !self.use_console_font {
+            return false;
+        }
+        if self.show_only_monospaced_fonts != self.baseline_show_only_monospaced_fonts
+            || self.font_family != self.baseline_font_family
+            || self.fallback_family != self.baseline_fallback_family
+            || self.ligatures != self.baseline_ligatures
+            || self.font_size_text(cx) != self.baseline_font_size_text
+            || self.line_height_text(cx) != self.baseline_line_height_text
+        {
+            return true;
+        }
+        match parse_letter_spacing(&self.letter_spacing_text(cx)) {
+            Some(value) => value != self.baseline_letter_spacing,
+            None => true,
+        }
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        if self.use_console_font && parse_letter_spacing(&self.letter_spacing_text(cx)).is_none() {
+            return Err(LETTER_SPACING_ERROR.to_string());
+        }
+        Ok(())
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let mut updates = Vec::new();
+        let toggled = self.use_console_font != self.baseline_use_console_font;
+        if toggled {
+            updates.push((
+                storage_key(KEY_USE_CONSOLE_FONT),
+                SettingScope::Application,
+                Value::Bool(self.use_console_font),
+            ));
+        }
+        if !self.use_console_font {
+            return updates;
+        }
+        if toggled || self.font_family != self.baseline_font_family {
+            updates.push((
+                storage_key(KEY_FONT_FAMILY),
+                SettingScope::Application,
+                Value::String(self.font_family.clone()),
+            ));
+        }
+        if toggled || self.fallback_family != self.baseline_fallback_family {
+            updates.push((
+                storage_key(KEY_FALLBACK_FAMILY),
+                SettingScope::Application,
+                Value::String(self.fallback_family.clone()),
+            ));
+        }
+        let size_text = self.font_size_text(cx);
+        if toggled || size_text != self.baseline_font_size_text {
+            updates.push((
+                storage_key(KEY_FONT_SIZE),
+                SettingScope::Application,
+                Value::from(parse_font_size(&size_text)),
+            ));
+        }
+        let line_text = self.line_height_text(cx);
+        if toggled || line_text != self.baseline_line_height_text {
+            updates.push((
+                storage_key(KEY_LINE_HEIGHT),
+                SettingScope::Application,
+                Value::from(parse_line_height(&line_text)),
+            ));
+        }
+        let letter_text = self.letter_spacing_text(cx);
+        if let Some(letter_spacing) = parse_letter_spacing(&letter_text)
+            && (toggled || letter_spacing != self.baseline_letter_spacing)
+        {
+            updates.push((
+                storage_key(KEY_LETTER_SPACING),
+                SettingScope::Application,
+                Value::from(letter_spacing),
+            ));
+        }
+        if toggled || self.ligatures != self.baseline_ligatures {
+            updates.push((
+                storage_key(KEY_LIGATURES),
+                SettingScope::Application,
+                Value::Bool(self.ligatures),
+            ));
+        }
+        if toggled || self.show_only_monospaced_fonts != self.baseline_show_only_monospaced_fonts {
+            updates.push((
+                storage_key(KEY_SHOW_ONLY_MONOSPACED_FONTS),
+                SettingScope::Application,
+                Value::Bool(self.show_only_monospaced_fonts),
+            ));
+        }
+        updates
+    }
+
+    fn mark_saved(&mut self, cx: &App) {
+        let size_text = self.font_size_text(cx);
+        let line_text = self.line_height_text(cx);
+        let letter_text = self.letter_spacing_text(cx);
+        self.baseline_use_console_font = self.use_console_font;
+        self.baseline_scheme = self.scheme.clone();
+        self.baseline_font_family = self.font_family.clone();
+        self.baseline_fallback_family = self.fallback_family.clone();
+        self.baseline_font_size_text = size_text.clone();
+        self.baseline_line_height_text = line_text.clone();
+        *self.size_mirror.borrow_mut() = size_text;
+        *self.line_mirror.borrow_mut() = line_text.clone();
+        *self.letter_mirror.borrow_mut() = letter_text.clone();
+        if let Some(value) = parse_letter_spacing(&letter_text) {
+            self.letter_spacing = value;
+            self.baseline_letter_spacing = value;
+            self.letter_error = false;
+        } else {
+            self.letter_error = true;
+        }
+        self.baseline_show_only_monospaced_fonts = self.show_only_monospaced_fonts;
+        self.baseline_ligatures = self.ligatures;
+        self.open_menu = None;
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
+        cx.notify();
+    }
+
+    fn after_apply(
+        &mut self,
+        application: Option<&Application>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Some(application) = application
+            && self.scheme != self.baseline_scheme
+        {
+            crate::api::design::appearance::set_theme(application, &self.scheme, cx)?;
+        }
+        self.mark_saved(cx);
+        Ok(())
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let use_custom = state.use_console_font;
         let scheme = state.scheme.clone();
         let scheme_name = state.scheme_display.clone();
@@ -2142,5 +2070,44 @@ impl SettingsPagesHost {
             page = page.child(overlay);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn console_font_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<ConsoleFontUiState>(cx).is_dirty(cx)
+    }
+
+    pub fn console_font_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let state = self.owned_page_state::<ConsoleFontUiState>(cx);
+        match field {
+            "font_size" => Some(state.font_size_input.clone()),
+            "line_height" => Some(state.line_height_input.clone()),
+            "letter_spacing" => Some(state.letter_spacing_input.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn console_font_value(&self, field: &str, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<ConsoleFontUiState>(cx);
+        match field {
+            "use_console_font" => Some(state.use_console_font.to_string()),
+            "font_family" => Some(state.font_family.clone()),
+            "fallback_family" => Some(state.fallback_family.clone()),
+            "font_size" => Some(state.size_mirror.borrow().clone()),
+            "line_height" => Some(state.line_mirror.borrow().clone()),
+            "letter_spacing" => Some(state.letter_mirror.borrow().clone()),
+            "letter_error" => Some(
+                (state.use_console_font
+                    && parse_letter_spacing(&state.letter_mirror.borrow()).is_none())
+                .to_string(),
+            ),
+            "ligatures" => Some(state.ligatures.to_string()),
+            "show_only_monospaced_fonts" => Some(state.show_only_monospaced_fonts.to_string()),
+            "scheme" => Some(state.scheme_display.clone()),
+            "open_menu" => state.open_menu.map(str::to_string),
+            "base_font_info" => Some(state.base_font_info.clone()),
+            _ => None,
+        }
     }
 }

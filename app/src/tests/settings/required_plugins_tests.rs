@@ -140,27 +140,27 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         }
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.required_plugins_len(), 0);
-            assert_eq!(pages.required_plugins_selected(), None);
-            assert!(!pages.required_plugins_is_dirty());
-            assert!(!pages.required_plugins_dialog_open());
+            assert_eq!(pages.required_plugins_len(cx), 0);
+            assert_eq!(pages.required_plugins_selected(cx), None);
+            assert!(!pages.required_plugins_is_dirty(cx));
+            assert!(!pages.required_plugins_dialog_open(cx));
         }
 
         // 空态点击禁用的移除/编辑按钮不产生条目。
         window.click("settings-required-plugins-remove", cx);
         window.click("settings-required-plugins-edit", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).required_plugins_len(), 0);
-        assert!(!pages_entity.read(cx).required_plugins_dialog_open());
+        assert_eq!(pages_entity.read(cx).required_plugins_len(cx), 0);
+        assert!(!pages_entity.read(cx).required_plugins_dialog_open(cx));
 
         // + 打开「必需插件」对话框：默认选中真实插件目录首项 CMake，OK 可用。
         window.click("settings-required-plugins-add", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.required_plugins_dialog_open());
+            assert!(pages.required_plugins_dialog_open(cx));
             assert_eq!(
-                pages.required_plugins_dialog_selected_plugin(),
+                pages.required_plugins_dialog_selected_plugin(cx),
                 Some("cmake".to_string())
             );
         }
@@ -179,11 +179,11 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         }
         let min_input = pages_entity
             .read(cx)
-            .required_plugins_input("min")
+            .required_plugins_input("min", cx)
             .expect("最低版本输入");
         let max_input = pages_entity
             .read(cx)
-            .required_plugins_input("max")
+            .required_plugins_input("max", cx)
             .expect("最高版本输入");
         min_input.update(cx, |input, cx| input.set_value("1.2", window, cx));
         max_input.update(cx, |input, cx| input.set_value("2.0", window, cx));
@@ -192,11 +192,11 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.required_plugins_dialog_open());
-            assert_eq!(pages.required_plugins_len(), 1);
-            assert_eq!(pages.required_plugins_selected(), Some(0));
+            assert!(!pages.required_plugins_dialog_open(cx));
+            assert_eq!(pages.required_plugins_len(cx), 1);
+            assert_eq!(pages.required_plugins_selected(cx), Some(0));
             assert_eq!(
-                pages.required_plugins_item(0),
+                pages.required_plugins_item(0, cx),
                 Some((
                     "cmake".to_string(),
                     Some("1.2".to_string()),
@@ -204,10 +204,10 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
                 ))
             );
             assert_eq!(
-                pages.required_plugins_row_text(0).as_deref(),
+                pages.required_plugins_row_text(0, cx).as_deref(),
                 Some("CMake，'1.2' 和 '2.0' 之间的版本")
             );
-            assert!(pages.required_plugins_is_dirty());
+            assert!(pages.required_plugins_is_dirty(cx));
         }
         assert!(window.try_find("settings-required-plugins-row-0").is_some());
         assert!(!window.try_find("settings-required-plugins-empty").is_some());
@@ -236,17 +236,17 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.required_plugins_dialog_selected_plugin(),
+                pages.required_plugins_dialog_selected_plugin(cx),
                 Some("git".to_string())
             );
         }
         let git_min = pages_entity
             .read(cx)
-            .required_plugins_input("min")
+            .required_plugins_input("min", cx)
             .expect("最低版本输入");
         let git_max = pages_entity
             .read(cx)
-            .required_plugins_input("max")
+            .required_plugins_input("max", cx)
             .expect("最高版本输入");
         git_min.update(cx, |input, cx| input.set_value("2.0", window, cx));
         git_max.update(cx, |input, cx| input.set_value("", window, cx));
@@ -256,7 +256,7 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .required_plugins_row_text(1)
+                .required_plugins_row_text(1, cx)
                 .as_deref(),
             Some("Git，版本至少为 '2.0'")
         );
@@ -272,11 +272,11 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         window.render_frame(cx);
         let min_input = pages_entity
             .read(cx)
-            .required_plugins_input("min")
+            .required_plugins_input("min", cx)
             .expect("最低版本输入");
         let max_input = pages_entity
             .read(cx)
-            .required_plugins_input("max")
+            .required_plugins_input("max", cx)
             .expect("最高版本输入");
         min_input.update(cx, |input, cx| input.set_value("", window, cx));
         max_input.update(cx, |input, cx| input.set_value("3.0", window, cx));
@@ -286,7 +286,7 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .required_plugins_row_text(2)
+                .required_plugins_row_text(2, cx)
                 .as_deref(),
             Some("Terminal，版本最高为 '3.0'")
         );
@@ -302,11 +302,11 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         window.render_frame(cx);
         let min_input = pages_entity
             .read(cx)
-            .required_plugins_input("min")
+            .required_plugins_input("min", cx)
             .expect("最低版本输入");
         let max_input = pages_entity
             .read(cx)
-            .required_plugins_input("max")
+            .required_plugins_input("max", cx)
             .expect("最高版本输入");
         min_input.update(cx, |input, cx| input.set_value("1.5", window, cx));
         max_input.update(cx, |input, cx| input.set_value("1.5", window, cx));
@@ -316,28 +316,28 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .required_plugins_row_text(3)
+                .required_plugins_row_text(3, cx)
                 .as_deref(),
             Some("Platform，版本 '1.5'")
         );
-        assert_eq!(pages_entity.read(cx).required_plugins_len(), 4);
+        assert_eq!(pages_entity.read(cx).required_plugins_len(cx), 4);
 
         // 编辑第一条（CMake）：编辑按钮预填原值；确认后同 plugin_id 旧项被替换并追加到末尾。
         window.click("settings-required-plugins-row-0", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).required_plugins_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).required_plugins_selected(cx), Some(0));
         window.click("settings-required-plugins-edit", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.required_plugins_dialog_open());
+            assert!(pages.required_plugins_dialog_open(cx));
             assert_eq!(
-                pages.required_plugins_dialog_selected_plugin(),
+                pages.required_plugins_dialog_selected_plugin(cx),
                 Some("cmake".to_string())
             );
             assert_eq!(
                 pages
-                    .required_plugins_input("min")
+                    .required_plugins_input("min", cx)
                     .unwrap()
                     .read(cx)
                     .value(),
@@ -345,7 +345,7 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
             );
             assert_eq!(
                 pages
-                    .required_plugins_input("max")
+                    .required_plugins_input("max", cx)
                     .unwrap()
                     .read(cx)
                     .value(),
@@ -354,11 +354,11 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         }
         let min_input = pages_entity
             .read(cx)
-            .required_plugins_input("min")
+            .required_plugins_input("min", cx)
             .expect("最低版本输入");
         let max_input = pages_entity
             .read(cx)
-            .required_plugins_input("max")
+            .required_plugins_input("max", cx)
             .expect("最高版本输入");
         min_input.update(cx, |input, cx| input.set_value("1.5", window, cx));
         max_input.update(cx, |input, cx| input.set_value("1.5", window, cx));
@@ -367,14 +367,14 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.required_plugins_len(), 4);
-            assert_eq!(pages.required_plugins_selected(), Some(3));
+            assert_eq!(pages.required_plugins_len(cx), 4);
+            assert_eq!(pages.required_plugins_selected(cx), Some(3));
             assert_eq!(
-                pages.required_plugins_item(0),
+                pages.required_plugins_item(0, cx),
                 Some(("git".to_string(), Some("2.0".to_string()), None))
             );
             assert_eq!(
-                pages.required_plugins_item(3),
+                pages.required_plugins_item(3, cx),
                 Some((
                     "cmake".to_string(),
                     Some("1.5".to_string()),
@@ -382,7 +382,7 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
                 ))
             );
             assert_eq!(
-                pages.required_plugins_row_text(3).as_deref(),
+                pages.required_plugins_row_text(3, cx).as_deref(),
                 Some("CMake，版本 '1.5'")
             );
         }
@@ -392,14 +392,14 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         window.render_frame(cx);
         window.click("settings-required-plugins-dialog-cancel", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).required_plugins_dialog_open());
-        assert_eq!(pages_entity.read(cx).required_plugins_len(), 4);
+        assert!(!pages_entity.read(cx).required_plugins_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).required_plugins_len(cx), 4);
 
         // Apply 持久化到 Project 作用域并按 plugin_id 排序。
         window.click("settings-apply", cx);
         window.render_frame(cx);
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
-        assert!(!pages_entity.read(cx).required_plugins_is_dirty());
+        assert!(!pages_entity.read(cx).required_plugins_is_dirty(cx));
         assert_eq!(
             required_plugins_persisted(cx),
             json!([
@@ -429,14 +429,14 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.required_plugins_item(0),
+                pages.required_plugins_item(0, cx),
                 Some((
                     "cmake".to_string(),
                     Some("1.5".to_string()),
                     Some("1.5".to_string())
                 ))
             );
-            assert_eq!(pages.required_plugins_selected(), Some(0));
+            assert_eq!(pages.required_plugins_selected(cx), Some(0));
         }
 
         // schema 校验：非法层级/类型被拒绝。
@@ -468,8 +468,8 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         window.render_frame(cx);
         window.click("settings-required-plugins-remove", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).required_plugins_len(), 3);
-        assert!(pages_entity.read(cx).required_plugins_is_dirty());
+        assert_eq!(pages_entity.read(cx).required_plugins_len(cx), 3);
+        assert!(pages_entity.read(cx).required_plugins_is_dirty(cx));
         view.update(cx, |view, cx| {
             view.pages_controller()
                 .borrow_mut()
@@ -479,11 +479,11 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.required_plugins_len(), 4);
-            assert_eq!(pages.required_plugins_selected(), None);
-            assert!(!pages.required_plugins_is_dirty());
+            assert_eq!(pages.required_plugins_len(cx), 4);
+            assert_eq!(pages.required_plugins_selected(cx), None);
+            assert!(!pages.required_plugins_is_dirty(cx));
             assert_eq!(
-                pages.required_plugins_item(0),
+                pages.required_plugins_item(0, cx),
                 Some((
                     "cmake".to_string(),
                     Some("1.5".to_string()),
@@ -499,11 +499,11 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);
         let pages = pages2.read(cx);
-        assert_eq!(pages.required_plugins_len(), 4);
-        assert_eq!(pages.required_plugins_selected(), None);
-        assert!(!pages.required_plugins_is_dirty());
+        assert_eq!(pages.required_plugins_len(cx), 4);
+        assert_eq!(pages.required_plugins_selected(cx), None);
+        assert!(!pages.required_plugins_is_dirty(cx));
         assert_eq!(
-            pages.required_plugins_item(0),
+            pages.required_plugins_item(0, cx),
             Some((
                 "cmake".to_string(),
                 Some("1.5".to_string()),
@@ -511,7 +511,7 @@ fn required_plugins_page_dialog_versions_edit_remove_apply_and_reset(cx: &mut Te
             ))
         );
         assert_eq!(
-            pages.required_plugins_item(3),
+            pages.required_plugins_item(3, cx),
             Some(("terminal".to_string(), None, Some("3.0".to_string())))
         );
     })
@@ -528,9 +528,9 @@ fn required_plugins_cancel_trim_replace_and_empty_apply(cx: &mut TestAppContext)
         window.render_frame(cx);
         window.click("settings-required-plugins-dialog-cancel", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).required_plugins_dialog_open());
-        assert_eq!(pages_entity.read(cx).required_plugins_len(), 0);
-        assert!(!pages_entity.read(cx).required_plugins_is_dirty());
+        assert!(!pages_entity.read(cx).required_plugins_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).required_plugins_len(cx), 0);
+        assert!(!pages_entity.read(cx).required_plugins_is_dirty(cx));
 
         // 添加后立即移除：集合与基线一致，不脏。
         window.click("settings-required-plugins-add", cx);
@@ -538,21 +538,21 @@ fn required_plugins_cancel_trim_replace_and_empty_apply(cx: &mut TestAppContext)
         window.click("settings-required-plugins-dialog-ok", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).required_plugins_item(0),
+            pages_entity.read(cx).required_plugins_item(0, cx),
             Some(("cmake".to_string(), None, None))
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .required_plugins_row_text(0)
+                .required_plugins_row_text(0, cx)
                 .as_deref(),
             Some("CMake")
         );
-        assert!(pages_entity.read(cx).required_plugins_is_dirty());
+        assert!(pages_entity.read(cx).required_plugins_is_dirty(cx));
         window.click("settings-required-plugins-remove", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).required_plugins_len(), 0);
-        assert!(!pages_entity.read(cx).required_plugins_is_dirty());
+        assert_eq!(pages_entity.read(cx).required_plugins_len(cx), 0);
+        assert!(!pages_entity.read(cx).required_plugins_is_dirty(cx));
 
         // 添加并 Apply：无条件版本持久化为 null。
         window.click("settings-required-plugins-add", cx);
@@ -574,20 +574,20 @@ fn required_plugins_cancel_trim_replace_and_empty_apply(cx: &mut TestAppContext)
         // 双击行打开编辑对话框并预填；空白最低版本 trim 为 null，最高版本 trim 后保留。
         window.double_click("settings-required-plugins-row-0", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).required_plugins_dialog_open());
+        assert!(pages_entity.read(cx).required_plugins_dialog_open(cx));
         assert_eq!(
             pages_entity
                 .read(cx)
-                .required_plugins_dialog_selected_plugin(),
+                .required_plugins_dialog_selected_plugin(cx),
             Some("cmake".to_string())
         );
         let min_input = pages_entity
             .read(cx)
-            .required_plugins_input("min")
+            .required_plugins_input("min", cx)
             .expect("最低版本输入");
         let max_input = pages_entity
             .read(cx)
-            .required_plugins_input("max")
+            .required_plugins_input("max", cx)
             .expect("最高版本输入");
         min_input.update(cx, |input, cx| input.set_value("   ", window, cx));
         max_input.update(cx, |input, cx| input.set_value(" 2.0 ", window, cx));
@@ -596,13 +596,13 @@ fn required_plugins_cancel_trim_replace_and_empty_apply(cx: &mut TestAppContext)
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.required_plugins_len(), 1);
+            assert_eq!(pages.required_plugins_len(cx), 1);
             assert_eq!(
-                pages.required_plugins_item(0),
+                pages.required_plugins_item(0, cx),
                 Some(("cmake".to_string(), None, Some("2.0".to_string())))
             );
             assert_eq!(
-                pages.required_plugins_row_text(0).as_deref(),
+                pages.required_plugins_row_text(0, cx).as_deref(),
                 Some("CMake，版本最高为 '2.0'")
             );
         }
@@ -623,7 +623,7 @@ fn required_plugins_cancel_trim_replace_and_empty_apply(cx: &mut TestAppContext)
         window.render_frame(cx);
         window.click("settings-required-plugins-remove", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).required_plugins_len(), 0);
+        assert_eq!(pages_entity.read(cx).required_plugins_len(cx), 0);
         window.click("settings-apply", cx);
         window.render_frame(cx);
         assert_eq!(view_message(window), Some("设置已应用".to_string()));

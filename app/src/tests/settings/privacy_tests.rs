@@ -106,11 +106,11 @@ fn privacy_page_controls_defaults_links_apply_persist_and_reset(cx: &mut TestApp
         }
         // 默认值对齐 consents.json / IDEA EAP 实拍：AI 详细数据收集与 EAP 反馈未勾选，
         // EAP 匿名使用统计已勾选。
-        assert!(pages_entity.read_with(cx, |pages, _| {
-            pages.privacy_value("ai_data_collection") == Some(false)
-                && pages.privacy_value("eap_feedback") == Some(false)
-                && pages.privacy_value("eap_usage_statistics") == Some(true)
-                && !pages.privacy_is_dirty()
+        assert!(pages_entity.read_with(cx, |pages, cx| {
+            pages.privacy_value("ai_data_collection", cx) == Some(false)
+                && pages.privacy_value("eap_feedback", cx) == Some(false)
+                && pages.privacy_value("eap_usage_statistics", cx) == Some(true)
+                && !pages.privacy_is_dirty(cx)
         }));
 
         // 链接显示真实 URL。
@@ -169,11 +169,11 @@ fn privacy_page_controls_defaults_links_apply_persist_and_reset(cx: &mut TestApp
         window.render_frame(cx);
         window.click("settings-privacy-eap-usage", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read_with(cx, |pages, _| {
-            pages.privacy_value("ai_data_collection") == Some(true)
-                && pages.privacy_value("eap_feedback") == Some(true)
-                && pages.privacy_value("eap_usage_statistics") == Some(false)
-                && pages.privacy_is_dirty()
+        assert!(pages_entity.read_with(cx, |pages, cx| {
+            pages.privacy_value("ai_data_collection", cx) == Some(true)
+                && pages.privacy_value("eap_feedback", cx) == Some(true)
+                && pages.privacy_value("eap_usage_statistics", cx) == Some(false)
+                && pages.privacy_is_dirty(cx)
         }));
 
         window.click("settings-apply", cx);
@@ -181,7 +181,7 @@ fn privacy_page_controls_defaults_links_apply_persist_and_reset(cx: &mut TestApp
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).privacy_is_dirty());
+        assert!(!pages_entity.read(cx).privacy_is_dirty(cx));
     });
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
@@ -203,7 +203,7 @@ fn privacy_page_controls_defaults_links_apply_persist_and_reset(cx: &mut TestApp
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-privacy-ai", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).privacy_is_dirty());
+        assert!(pages_entity.read(cx).privacy_is_dirty(cx));
         view.update(cx, |view, cx| {
             view.pages_controller().borrow_mut().discard_page(
                 "system-settings.privacy",
@@ -216,9 +216,11 @@ fn privacy_page_controls_defaults_links_apply_persist_and_reset(cx: &mut TestApp
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).privacy_is_dirty());
+        assert!(!pages_entity.read(cx).privacy_is_dirty(cx));
         assert_eq!(
-            pages_entity.read(cx).privacy_value("ai_data_collection"),
+            pages_entity
+                .read(cx)
+                .privacy_value("ai_data_collection", cx),
             Some(true)
         );
     });
@@ -231,12 +233,15 @@ fn privacy_page_controls_defaults_links_apply_persist_and_reset(cx: &mut TestApp
     .unwrap();
     cx.read(|cx| {
         assert_eq!(
-            pages2.read(cx).privacy_value("ai_data_collection"),
+            pages2.read(cx).privacy_value("ai_data_collection", cx),
             Some(true)
         );
-        assert_eq!(pages2.read(cx).privacy_value("eap_feedback"), Some(true));
         assert_eq!(
-            pages2.read(cx).privacy_value("eap_usage_statistics"),
+            pages2.read(cx).privacy_value("eap_feedback", cx),
+            Some(true)
+        );
+        assert_eq!(
+            pages2.read(cx).privacy_value("eap_usage_statistics", cx),
             Some(false)
         );
     });

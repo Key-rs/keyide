@@ -1,12 +1,338 @@
 //! 产品侧 i18n 装配：把内置 zh-CN/en-US 消息包合并进平台 `I18nService` 并纳入 EP 贡献。
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use keyide_platform::Application;
 use keyide_platform::i18n::I18N_BUNDLE_EP;
 use keyide_ui::api::kit::{App, SharedString};
 
+const IDEA_BUNDLES: &[(&str, &str)] = &[
+    (
+        "messages.IdeBundle",
+        include_str!("../resources/i18n/idea/IdeBundle.properties"),
+    ),
+    (
+        "messages.ApplicationBundle",
+        include_str!("../resources/i18n/idea/ApplicationBundle.properties"),
+    ),
+    (
+        "messages.UIBundle",
+        include_str!("../resources/i18n/idea/UIBundle.properties"),
+    ),
+    (
+        "messages.PlatformEditorBundle",
+        include_str!("../resources/i18n/idea/PlatformEditorBundle.properties"),
+    ),
+    (
+        "messages.DiffBundle",
+        include_str!("../resources/i18n/idea/DiffBundle.properties"),
+    ),
+    (
+        "messages.XDebuggerBundle",
+        include_str!("../resources/i18n/idea/XDebuggerBundle.properties"),
+    ),
+    (
+        "messages.VcsBundle",
+        include_str!("../resources/i18n/idea/VcsBundle.properties"),
+    ),
+];
+
+/// English strings are imported from the Apache-2.0 IntelliJ Community sources.
+pub(crate) fn community_bundles() -> Vec<keyide_platform::i18n::MessageBundle> {
+    IDEA_BUNDLES
+        .iter()
+        .map(|(name, properties)| {
+            keyide_platform::i18n::MessageBundle::with_bundle_messages(
+                "en-US",
+                name,
+                parse_properties(properties),
+            )
+        })
+        .collect()
+}
+
+/// Chinese translations here are keyide-authored; the separate JetBrains language-pack JAR is not bundled.
+pub(crate) fn chinese_community_keys() -> Vec<keyide_platform::i18n::MessageBundle> {
+    use keyide_platform::i18n::MessageBundle;
+    let ide = MessageBundle::with_bundle_messages(
+        "zh-CN",
+        "messages.IdeBundle",
+        [
+            (
+                "plugin.manager.search.all.plugins".into(),
+                "搜索所有插件".into(),
+            ),
+            (
+                "plugins.configurable.filter.plugins".into(),
+                "筛选插件".into(),
+            ),
+            ("plugin.manager.tab.installed".into(), "已安装".into()),
+            ("plugins.configurable.show.less".into(), "收起".into()),
+            (
+                "plugins.configurable.show.hidden.row".into(),
+                "再显示 {0} 个".into(),
+            ),
+            ("accessibility.group.vision".into(), "视觉".into()),
+            (
+                "accessibility.group.screen.reader.mode".into(),
+                "屏幕阅读器模式".into(),
+            ),
+            ("combobox.ide.scale.percent".into(), "缩放:".into()),
+            (
+                "combobox.ide.scale.comment.format".into(),
+                "通过 {0} 或 {1} 进行更改。通过 {2} 设置为 100%".into(),
+            ),
+            ("ide.scale.reset.link".into(), "重置为默认".into()),
+            (
+                "checkbox.accessibility.contrast.scrollbars".into(),
+                "使用对比度滚动条".into(),
+            ),
+            (
+                "checkbox.support.screen.readers".into(),
+                "支持屏幕阅读器".into(),
+            ),
+            (
+                "support.screen.readers.comment".into(),
+                "禁用鼠标悬停工具提示。启用声音信号。".into(),
+            ),
+            ("ide.restart.required.comment".into(), "需要重新启动".into()),
+            ("sound.signals.group.title".into(), "声音信号".into()),
+            ("sound.signal.group.events".into(), "事件".into()),
+            (
+                "notifications.configurable.announcing.checkbox".into(),
+                "使用屏幕阅读器播报通知".into(),
+            ),
+            (
+                "notifications.configurable.announcing.title".into(),
+                "公告模式:".into(),
+            ),
+            (
+                "notifications.configurable.announcing.value.not.interrupting".into(),
+                "当前输出完成后".into(),
+            ),
+            (
+                "notifications.configurable.announcing.value.interrupting".into(),
+                "中断当前输出".into(),
+            ),
+            ("sound.signal.build.finished".into(), "构建已完成".into()),
+            ("sound.signal.test.results".into(), "测试结果".into()),
+            (
+                "sound.signal.group.editor.gutter".into(),
+                "编辑器装订区域".into(),
+            ),
+            ("sound.signal.group.folding".into(), "编辑器代码折叠".into()),
+            ("sound.signal.error.line".into(), "当前行上的错误".into()),
+            ("sound.signal.error.caret".into(), "文本光标下的错误".into()),
+            ("sound.signal.warning.line".into(), "当前行上的警告".into()),
+            (
+                "sound.signal.warning.caret".into(),
+                "文本光标下的警告".into(),
+            ),
+            (
+                "sound.signal.folded.line".into(),
+                "当前行上的折叠代码".into(),
+            ),
+            (
+                "sound.signal.folded.caret".into(),
+                "文本光标下的折叠代码".into(),
+            ),
+            ("sound.signal.progress".into(), "状态栏进度".into()),
+        ],
+    );
+    let application = MessageBundle::with_bundle_messages(
+        "zh-CN",
+        "messages.ApplicationBundle",
+        [
+            ("search.advanced.settings".into(), "搜索高级设置".into()),
+            (
+                "search.advanced.settings.nothing.found".into(),
+                "未找到结果".into(),
+            ),
+            (
+                "checkbox.advanced.settings.modified".into(),
+                "仅显示已修改的内容".into(),
+            ),
+            ("button.advanced.settings.reset".into(), "恢复默认值".into()),
+            (
+                "advanced.setting.ide.max.recent.files".into(),
+                "最近文件的最大数量".into(),
+            ),
+            ("group.advanced.settings.ide".into(), "IDE".into()),
+            (
+                "advanced.setting.ide.tool.window.header.dnd".into(),
+                "允许通过拖动标题移动工具窗口".into(),
+            ),
+            (
+                "group.advanced.settings.tool.windows".into(),
+                "工具窗口".into(),
+            ),
+        ],
+    );
+    let ui = MessageBundle::with_bundle_messages(
+        "zh-CN",
+        "messages.UIBundle",
+        [
+            ("please.enter.a.number".into(), "请输入数字".into()),
+            (
+                "color.blindness.checkbox.text".into(),
+                "针对红-绿色觉缺陷调整颜色".into(),
+            ),
+            (
+                "color.blindness.checkbox.comment".into(),
+                "需要重启。针对红色盲和绿色盲。".into(),
+            ),
+            ("color.blindness.link.to.help".into(), "运作方式".into()),
+        ],
+    );
+    let diff = MessageBundle::with_bundle_messages(
+        "zh-CN",
+        "messages.DiffBundle",
+        [
+            ("sound.signal.group.diff".into(), "差异视图".into()),
+            ("sound.signal.diff.line.inserted".into(), "添加了行".into()),
+            (
+                "sound.signal.diff.line.deleted".into(),
+                "上方删除了行".into(),
+            ),
+            ("sound.signal.diff.line.modified".into(), "更改了行".into()),
+            ("sound.signal.diff.line.conflict".into(), "冲突".into()),
+        ],
+    );
+    let debugger = MessageBundle::with_bundle_messages(
+        "zh-CN",
+        "messages.XDebuggerBundle",
+        [
+            ("sound.signal.breakpoint.hit".into(), "断点提示".into()),
+            (
+                "sound.signal.breakpoint.line".into(),
+                "当前行上的断点".into(),
+            ),
+        ],
+    );
+    let vcs = MessageBundle::with_bundle_messages(
+        "zh-CN",
+        "messages.VcsBundle",
+        [
+            ("sound.signal.vcs.gutter.inserted".into(), "添加了行".into()),
+            (
+                "sound.signal.vcs.gutter.deleted".into(),
+                "上方删除了行".into(),
+            ),
+            ("sound.signal.vcs.gutter.modified".into(), "更改了行".into()),
+        ],
+    );
+    vec![ide, application, ui, diff, debugger, vcs]
+}
+
+fn parse_properties(contents: &str) -> BTreeMap<String, String> {
+    let mut logical = Vec::new();
+    let mut current = String::new();
+    for line in contents.lines() {
+        let part = if current.is_empty() {
+            line.to_string()
+        } else {
+            line.trim_start().to_string()
+        };
+        let slash_count = part.chars().rev().take_while(|ch| *ch == '\\').count();
+        if slash_count % 2 == 1 {
+            current.push_str(&part[..part.len() - 1]);
+        } else {
+            current.push_str(&part);
+            logical.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        logical.push(current);
+    }
+    let mut messages = BTreeMap::new();
+    for line in logical {
+        let line = line.trim_start();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
+            continue;
+        }
+        let mut escaped = false;
+        let mut split = None;
+        for (index, ch) in line.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+            } else if ch == '=' || ch == ':' || ch.is_whitespace() {
+                split = Some(index);
+                break;
+            }
+        }
+        let Some(split) = split else {
+            messages.insert(decode_property(line), String::new());
+            continue;
+        };
+        let key = decode_property(&line[..split]);
+        let mut value_start = split;
+        while value_start < line.len() && line.as_bytes()[value_start].is_ascii_whitespace() {
+            value_start += 1;
+        }
+        if value_start < line.len() && matches!(line.as_bytes()[value_start], b'=' | b':') {
+            value_start += 1;
+        }
+        while value_start < line.len() && line.as_bytes()[value_start].is_ascii_whitespace() {
+            value_start += 1;
+        }
+        messages.insert(key, decode_property(&line[value_start..]));
+    }
+    messages
+}
+
+fn decode_property(input: &str) -> String {
+    let mut chars = input.chars().peekable();
+    let mut units = Vec::<u16>::with_capacity(input.len());
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            let mut buffer = [0u16; 2];
+            units.extend_from_slice(ch.encode_utf16(&mut buffer));
+            continue;
+        }
+        match chars.next() {
+            Some('t') => units.push(b'\t' as u16),
+            Some('n') => units.push(b'\n' as u16),
+            Some('r') => units.push(b'\r' as u16),
+            Some('f') => units.push(0x000c),
+            Some('u') => {
+                let mut code = 0u16;
+                let mut valid = true;
+                for _ in 0..4 {
+                    if let Some(next) = chars.next().and_then(|next| next.to_digit(16)) {
+                        code = (code << 4) | next as u16;
+                    } else {
+                        valid = false;
+                        break;
+                    }
+                }
+                if valid {
+                    units.push(code);
+                }
+            }
+            Some(escaped) => {
+                let mut buffer = [0u16; 2];
+                units.extend_from_slice(escaped.encode_utf16(&mut buffer));
+            }
+            None => units.push(b'\\' as u16),
+        }
+    }
+    String::from_utf16_lossy(&units)
+}
+
 pub fn install(application: &Application) {
     let service = application.i18n();
     for bundle in crate::i18n_bundles() {
+        service.merge_bundle(bundle);
+    }
+    for bundle in chinese_community_keys() {
+        service.merge_bundle(bundle);
+    }
+    for bundle in community_bundles() {
         service.merge_bundle(bundle);
     }
     for entry in application.extensions().items(&I18N_BUNDLE_EP) {
@@ -14,9 +340,93 @@ pub fn install(application: &Application) {
     }
 }
 
+pub(crate) fn read_idea_locale(config_dir: &Path) -> Option<String> {
+    let xml = std::fs::read_to_string(config_dir.join("options/ide.general.xml")).ok()?;
+    let start = xml.find("<component name=\"LocalizationStateService\"")?;
+    let end = start + xml[start..].find("</component>")?;
+    let component = &xml[start..end];
+    let option = component.find("<option name=\"selectedLocale\"")?;
+    let tail = &component[option..];
+    let value_start = tail.find("value=\"")? + "value=\"".len();
+    let value_end = value_start + tail[value_start..].find('\"')?;
+    match &tail[value_start..value_end] {
+        "en" | "en-US" => Some("en-US".to_string()),
+        "zh" | "zh-CN" => Some("zh-CN".to_string()),
+        _ => None,
+    }
+}
+
+/// The file is under keyide's own config directory, never the user's IDEA config directory.
+pub(crate) fn save_idea_locale(config_dir: &Path, locale: &str) -> Result<(), String> {
+    let idea_locale = match locale {
+        "en-US" | "en" => "en",
+        "zh-CN" | "zh" => "zh-CN",
+        _ => return Err(format!("Unsupported IDEA locale: {locale}")),
+    };
+    let path = config_dir.join("options/ide.general.xml");
+    let mut xml = match std::fs::read_to_string(&path) {
+        Ok(xml) => xml,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            "<application>\n</application>\n".to_string()
+        }
+        Err(error) => return Err(format!("Read IDEA-compatible locale settings: {error}")),
+    };
+    let option_xml = format!("<option name=\"selectedLocale\" value=\"{idea_locale}\" />");
+    if let Some(start) = xml.find("<component name=\"LocalizationStateService\"") {
+        let end = start
+            + xml[start..]
+                .find("</component>")
+                .ok_or("Unclosed LocalizationStateService component")?;
+        let component = &xml[start..end];
+        if let Some(option_start) = component.find("<option name=\"selectedLocale\"") {
+            let option_end = component[option_start..]
+                .find("/>")
+                .map(|offset| option_start + offset + 2)
+                .ok_or("Unclosed selectedLocale option")?;
+            xml.replace_range(start + option_start..start + option_end, &option_xml);
+        } else {
+            xml.insert_str(end, &option_xml);
+        }
+    } else {
+        let end = xml
+            .rfind("</application>")
+            .ok_or("Missing IDEA application root")?;
+        xml.insert_str(end, &format!("  <component name=\"LocalizationStateService\">\n    {option_xml}\n  </component>\n"));
+    }
+    let options = path.parent().ok_or("Invalid locale settings path")?;
+    std::fs::create_dir_all(options)
+        .map_err(|error| format!("Create options directory: {error}"))?;
+    std::fs::write(&path, xml)
+        .map_err(|error| format!("Write IDEA-compatible locale settings: {error}"))
+}
+
 pub fn tr(cx: &App, key: &str) -> SharedString {
     keyide_ui::api::host::current_application(cx)
         .map(|application| application.i18n().text_or_key(key))
         .unwrap_or_else(|| key.to_string())
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn properties_parser_handles_escapes_unicode_and_continuations() {
+        let messages = parse_properties(
+            r"ascii\ key=it\u0027s\nready
+continued=first\
+  second
+emoji=\uD83D\uDE80",
+        );
+        assert_eq!(
+            messages.get("ascii key").map(String::as_str),
+            Some("it's\nready")
+        );
+        assert_eq!(
+            messages.get("continued").map(String::as_str),
+            Some("firstsecond")
+        );
+        assert_eq!(messages.get("emoji").map(String::as_str), Some("🚀"));
+    }
 }

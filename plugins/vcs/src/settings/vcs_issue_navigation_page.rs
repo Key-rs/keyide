@@ -380,7 +380,7 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
         PREFIX
     }
 
-    fn input_entities(&self, _host: &IdeaSettingsPages) -> Vec<Entity<InputState>> {
+    fn input_entities(&self, _host: &IdeaSettingsPages, _cx: &App) -> Vec<Entity<InputState>> {
         vec![
             self.inputs.issue_regexp.clone(),
             self.inputs.link_regexp.clone(),
@@ -413,7 +413,7 @@ impl SettingsPageModule<IdeaSettingsPages> for VcsIssueNavigationModule {
         keys().build_updates(&current, &baseline)
     }
 
-    fn mark_saved(&mut self, _host: &mut IdeaSettingsPages, _cx: &App) {
+    fn mark_saved(&mut self, _host: &mut IdeaSettingsPages, _cx: &mut Context<IdeaSettingsPages>) {
         let mut state = self.state.borrow_mut();
         state.baseline = state.links.clone();
         state.selected = None;

@@ -127,7 +127,7 @@ fn select_action_by_search(
     pages_entity: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     action_id: &str,
 ) {
-    let search_input = pages_entity.read(cx).keymap_search_input();
+    let search_input = pages_entity.read(cx).keymap_search_input(cx);
     search_input.update(cx, |input, cx| input.set_value(action_id, window, cx));
     window.render_frame(cx);
     let row_id = format!("settings-keymap-action-{action_id}");
@@ -170,15 +170,15 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         }
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.keymap_active_scheme(), "$default");
-            assert_eq!(pages.keymap_active_scheme_display(), "Windows");
+            assert_eq!(pages.keymap_active_scheme(cx), "$default");
+            assert_eq!(pages.keymap_active_scheme_display(cx), "Windows");
             assert_eq!(
-                pages.keymap_selected_key().as_deref(),
+                pages.keymap_selected_key(cx).as_deref(),
                 Some("group:editor-actions")
             );
             assert!(!pages.keymap_dirty(cx));
-            assert_eq!(pages.keymap_dialog_kind(), None);
-            assert_eq!(pages.keymap_menu_open(), None);
+            assert_eq!(pages.keymap_dialog_kind(cx), None);
+            assert_eq!(pages.keymap_menu_open(cx), None);
         }
         let application = keyide_ui::api::host::host_application(cx)
             .expect("应用")
@@ -195,7 +195,7 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         // 通过搜索定位并选中真实 Live 动作 GoToDefinition。
         select_action_by_search(window, cx, &pages_entity, "GoToDefinition");
         assert_eq!(
-            pages_entity.read(cx).keymap_selected_action().as_deref(),
+            pages_entity.read(cx).keymap_selected_action(cx).as_deref(),
             Some("GoToDefinition")
         );
 
@@ -203,35 +203,35 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         window.click("settings-keymap-edit", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).keymap_dialog_kind(),
+            pages_entity.read(cx).keymap_dialog_kind(cx),
             Some("edit-shortcuts")
         );
         assert!(window.try_find("settings-keymap-edit-remove").is_some());
         window.click("settings-keymap-edit-add", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).keymap_dialog_kind(),
+            pages_entity.read(cx).keymap_dialog_kind(cx),
             Some("add-shortcut")
         );
-        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input();
+        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input(cx);
         set_input(&pages_entity, cx, window, shortcut_input, "ctrl-alt-k");
         window.render_frame(cx);
         window.click("settings-keymap-shortcut-ok", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.keymap_dialog_kind(), None);
-            assert_eq!(pages.keymap_active_scheme(), "Windows 副本");
+            assert_eq!(pages.keymap_dialog_kind(cx), None);
+            assert_eq!(pages.keymap_active_scheme(cx), "Windows 副本");
             assert_eq!(
-                pages.keymap_user_scheme_names(),
+                pages.keymap_user_scheme_names(cx),
                 vec!["Windows 副本".to_string()]
             );
             assert_eq!(
-                pages.keymap_user_scheme_parent("Windows 副本"),
+                pages.keymap_user_scheme_parent(cx, "Windows 副本"),
                 Some(Some("$default".to_string()))
             );
             let overrides = pages
-                .keymap_user_scheme_overrides("Windows 副本")
+                .keymap_user_scheme_overrides(cx, "Windows 副本")
                 .expect("用户方案覆盖");
             assert_eq!(
                 overrides.get("GoToDefinition"),
@@ -259,12 +259,15 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         window.render_frame(cx);
         window.click("settings-keymap-edit-add", cx);
         window.render_frame(cx);
-        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input();
+        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input(cx);
         set_input(&pages_entity, cx, window, shortcut_input, "ctrl-p");
         window.render_frame(cx);
         window.click("settings-keymap-shortcut-ok", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).keymap_dialog_kind(), Some("conflict"));
+        assert_eq!(
+            pages_entity.read(cx).keymap_dialog_kind(cx),
+            Some("conflict")
+        );
         for id in [
             "settings-keymap-conflict-remove",
             "settings-keymap-conflict-keep",
@@ -276,9 +279,9 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.keymap_dialog_kind(), None);
+            assert_eq!(pages.keymap_dialog_kind(cx), None);
             let overrides = pages
-                .keymap_user_scheme_overrides("Windows 副本")
+                .keymap_user_scheme_overrides(cx, "Windows 副本")
                 .expect("用户方案覆盖");
             assert_eq!(
                 overrides.get("RenameSymbolAction"),
@@ -292,18 +295,21 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         window.render_frame(cx);
         window.click("settings-keymap-edit-add", cx);
         window.render_frame(cx);
-        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input();
+        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input(cx);
         set_input(&pages_entity, cx, window, shortcut_input, "Ctrl+P");
         window.render_frame(cx);
         window.click("settings-keymap-shortcut-ok", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).keymap_dialog_kind(), Some("conflict"));
+        assert_eq!(
+            pages_entity.read(cx).keymap_dialog_kind(cx),
+            Some("conflict")
+        );
         window.click("settings-keymap-conflict-remove", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
             let overrides = pages
-                .keymap_user_scheme_overrides("Windows 副本")
+                .keymap_user_scheme_overrides(cx, "Windows 副本")
                 .expect("用户方案覆盖");
             assert_eq!(overrides.get("RenameSymbolAction"), Some(&None));
             assert_eq!(
@@ -319,7 +325,7 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         {
             let pages = pages_entity.read(cx);
             assert!(!pages.keymap_dirty(cx));
-            assert_eq!(pages.keymap_active_scheme(), "Windows 副本");
+            assert_eq!(pages.keymap_active_scheme(cx), "Windows 副本");
         }
         let saved = load_keymap_settings(&application).expect("读取键位设置");
         assert_eq!(saved.scheme.as_deref(), Some("Windows 副本"));
@@ -376,14 +382,14 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         window.render_frame(cx);
         {
             let pages = pages2.read(cx);
-            assert_eq!(pages.keymap_active_scheme(), "Windows 副本");
+            assert_eq!(pages.keymap_active_scheme(cx), "Windows 副本");
             assert_eq!(
-                pages.keymap_user_scheme_names(),
+                pages.keymap_user_scheme_names(cx),
                 vec!["Windows 副本".to_string()]
             );
             assert!(!pages.keymap_dirty(cx));
             let overrides = pages
-                .keymap_user_scheme_overrides("Windows 副本")
+                .keymap_user_scheme_overrides(cx, "Windows 副本")
                 .expect("覆盖");
             assert_eq!(
                 overrides.get("GoToDefinition"),
@@ -394,17 +400,20 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         // 重命名：空名/重名即时校验，唯一名保存。
         window.click("settings-keymap-gear", cx);
         window.render_frame(cx);
-        assert_eq!(pages2.read(cx).keymap_menu_open(), Some("gear"));
+        assert_eq!(pages2.read(cx).keymap_menu_open(cx), Some("gear"));
         window.click("settings-keymap-gear-rename", cx);
         window.render_frame(cx);
-        assert_eq!(pages2.read(cx).keymap_dialog_kind(), Some("scheme-rename"));
-        let name_input = pages2.read(cx).keymap_scheme_name_input();
+        assert_eq!(
+            pages2.read(cx).keymap_dialog_kind(cx),
+            Some("scheme-rename")
+        );
+        let name_input = pages2.read(cx).keymap_scheme_name_input(cx);
         set_input(&pages2, cx, window, name_input.clone(), "");
         window.render_frame(cx);
         window.click("settings-keymap-scheme-ok", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages2.read(cx).keymap_dialog_error().as_deref(),
+            pages2.read(cx).keymap_dialog_error(cx).as_deref(),
             Some("名称不得为空")
         );
         set_input(&pages2, cx, window, name_input.clone(), "Windows");
@@ -412,7 +421,7 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         window.click("settings-keymap-scheme-ok", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages2.read(cx).keymap_dialog_error().as_deref(),
+            pages2.read(cx).keymap_dialog_error(cx).as_deref(),
             Some("名称已被使用。请更改为唯一名称。")
         );
         set_input(&pages2, cx, window, name_input, "My Keys");
@@ -421,14 +430,14 @@ fn keymap_page_auto_copy_add_apply_persist_and_rename(cx: &mut TestAppContext) {
         window.render_frame(cx);
         {
             let pages = pages2.read(cx);
-            assert_eq!(pages.keymap_dialog_kind(), None);
-            assert_eq!(pages.keymap_active_scheme(), "My Keys");
+            assert_eq!(pages.keymap_dialog_kind(cx), None);
+            assert_eq!(pages.keymap_active_scheme(cx), "My Keys");
             assert_eq!(
-                pages.keymap_user_scheme_names(),
+                pages.keymap_user_scheme_names(cx),
                 vec!["My Keys".to_string()]
             );
             assert_eq!(
-                pages.keymap_user_scheme_parent("My Keys"),
+                pages.keymap_user_scheme_parent(cx, "My Keys"),
                 Some(Some("$default".to_string()))
             );
             assert!(pages.keymap_dirty(cx));
@@ -468,19 +477,22 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         window.render_frame(cx);
         window.click("settings-keymap-edit-add", cx);
         window.render_frame(cx);
-        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input();
+        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input(cx);
         set_input(&pages_entity, cx, window, shortcut_input, "ctrl-p");
         window.render_frame(cx);
         window.click("settings-keymap-shortcut-ok", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).keymap_dialog_kind(), Some("conflict"));
+        assert_eq!(
+            pages_entity.read(cx).keymap_dialog_kind(cx),
+            Some("conflict")
+        );
         window.click("settings-keymap-conflict-cancel", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.keymap_dialog_kind(), None);
-            assert_eq!(pages.keymap_active_scheme(), "$default");
-            assert!(pages.keymap_user_scheme_names().is_empty());
+            assert_eq!(pages.keymap_dialog_kind(cx), None);
+            assert_eq!(pages.keymap_active_scheme(cx), "$default");
+            assert!(pages.keymap_user_scheme_names(cx).is_empty());
             assert!(!pages.keymap_dirty(cx));
         }
 
@@ -489,7 +501,7 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         window.render_frame(cx);
         window.click("settings-keymap-edit-add", cx);
         window.render_frame(cx);
-        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input();
+        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input(cx);
         set_input(&pages_entity, cx, window, shortcut_input, "ctrl-p");
         window.render_frame(cx);
         window.click("settings-keymap-shortcut-ok", cx);
@@ -498,9 +510,9 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.keymap_active_scheme(), "Windows 副本");
+            assert_eq!(pages.keymap_active_scheme(cx), "Windows 副本");
             let overrides = pages
-                .keymap_user_scheme_overrides("Windows 副本")
+                .keymap_user_scheme_overrides(cx, "Windows 副本")
                 .expect("覆盖");
             assert_eq!(
                 overrides.get("RenameSymbolAction"),
@@ -513,19 +525,22 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         window.render_frame(cx);
         window.click("settings-keymap-edit-add", cx);
         window.render_frame(cx);
-        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input();
+        let shortcut_input = pages_entity.read(cx).keymap_shortcut_input(cx);
         set_input(&pages_entity, cx, window, shortcut_input, "ctrl+shift");
         window.render_frame(cx);
         window.click("settings-keymap-shortcut-ok", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.keymap_dialog_kind(), Some("add-shortcut"));
-            assert_eq!(pages.keymap_dialog_error().as_deref(), Some("无效的快捷键"));
+            assert_eq!(pages.keymap_dialog_kind(cx), Some("add-shortcut"));
+            assert_eq!(
+                pages.keymap_dialog_error(cx).as_deref(),
+                Some("无效的快捷键")
+            );
         }
         window.click("settings-keymap-shortcut-cancel", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).keymap_dialog_kind(), None);
+        assert_eq!(pages_entity.read(cx).keymap_dialog_kind(cx), None);
 
         // 恢复默认设置：清空当前用户方案覆盖。
         window.click("settings-keymap-gear", cx);
@@ -534,11 +549,11 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.keymap_menu_open(), None);
-            assert_eq!(pages.keymap_active_scheme(), "Windows 副本");
+            assert_eq!(pages.keymap_menu_open(cx), None);
+            assert_eq!(pages.keymap_active_scheme(cx), "Windows 副本");
             assert!(
                 pages
-                    .keymap_user_scheme_overrides("Windows 副本")
+                    .keymap_user_scheme_overrides(cx, "Windows 副本")
                     .expect("覆盖")
                     .is_empty()
             );
@@ -564,15 +579,15 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         window.click("settings-keymap-gear-delete", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).keymap_dialog_kind(),
+            pages_entity.read(cx).keymap_dialog_kind(cx),
             Some("scheme-delete")
         );
         window.click("settings-keymap-delete-ok", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.keymap_active_scheme(), "$default");
-            assert!(pages.keymap_user_scheme_names().is_empty());
+            assert_eq!(pages.keymap_active_scheme(cx), "$default");
+            assert!(pages.keymap_user_scheme_names(cx).is_empty());
             assert!(pages.keymap_dirty(cx));
         }
         window.click("settings-apply", cx);
@@ -583,7 +598,7 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         assert_eq!(application.keymap().active_scheme_id(), "$default");
 
         // 搜索过滤：输入 Save 自动展开并命中 SaveAll；清空后恢复折叠。
-        let search_input = pages_entity.read(cx).keymap_search_input();
+        let search_input = pages_entity.read(cx).keymap_search_input(cx);
         set_input(&pages_entity, cx, window, search_input.clone(), "Save");
         window.render_frame(cx);
         assert!(window.try_find("settings-keymap-action-SaveAll").is_some());
@@ -594,7 +609,7 @@ fn keymap_page_conflict_cancel_reset_delete_search_filter_and_schema(cx: &mut Te
         // 按快捷键查找：Ctrl+S 过滤命中已绑定动作，清除筛选后恢复。
         window.click("settings-keymap-find-shortcut", cx);
         window.render_frame(cx);
-        let filter_input = pages_entity.read(cx).keymap_filter_input();
+        let filter_input = pages_entity.read(cx).keymap_filter_input(cx);
         set_input(&pages_entity, cx, window, filter_input, "ctrl-s");
         window.render_frame(cx);
         window.click("settings-keymap-filter-ok", cx);

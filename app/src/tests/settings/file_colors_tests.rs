@@ -88,7 +88,7 @@ fn set_custom_input(
     pages_entity: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     text: &str,
 ) {
-    let input = pages_entity.read_with(cx, |pages, _| pages.file_colors_custom_input());
+    let input = pages_entity.read_with(cx, |pages, cx| pages.file_colors_custom_input(cx));
     cx.update_window(handle, |_, window, cx| {
         input.update(cx, |input, cx| input.set_value(text, window, cx));
         window.render_frame(cx);
@@ -126,27 +126,30 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
         ] {
             assert!(window.try_find(id).is_some(), "缺少文件颜色页控件 {id}");
         }
-        assert!(pages_entity.read_with(cx, |pages, _| {
-            pages.file_colors_value("enabled").as_deref() == Some("false")
-                && pages.file_colors_value("use_in_editor_tabs").as_deref() == Some("true")
-                && pages.file_colors_value("use_in_project_view").as_deref() == Some("true")
-                && pages.file_colors_value("local").as_deref()
+        assert!(pages_entity.read_with(cx, |pages, cx| {
+            pages.file_colors_value("enabled", cx).as_deref() == Some("false")
+                && pages.file_colors_value("use_in_editor_tabs", cx).as_deref() == Some("true")
+                && pages
+                    .file_colors_value("use_in_project_view", cx)
+                    .as_deref()
+                    == Some("true")
+                && pages.file_colors_value("local", cx).as_deref()
                     == Some("Non-Project Files=Yellow;Tests=Green")
-                && pages.file_colors_value("shared").as_deref() == Some("")
-                && !pages.file_colors_is_dirty()
+                && pages.file_colors_value("shared", cx).as_deref() == Some("")
+                && !pages.file_colors_is_dirty(cx)
         }));
-        assert_eq!(pages_entity.read(cx).file_colors_selected(), None);
+        assert_eq!(pages_entity.read(cx).file_colors_selected(cx), None);
 
         // 启用文件颜色未勾选时，后两项禁用：点击不改变值。
         window.click("settings-file-colors-use-tabs", cx);
         window.click("settings-file-colors-use-project-view", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("use_in_editor_tabs")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("use_in_editor_tabs", cx)),
             Some("true".to_string())
         );
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("use_in_project_view")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("use_in_project_view", cx)),
             Some("true".to_string())
         );
         // 勾选启用后两项可切换。
@@ -156,40 +159,40 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
         window.click("settings-file-colors-use-project-view", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("use_in_editor_tabs")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("use_in_editor_tabs", cx)),
             Some("false".to_string())
         );
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("use_in_project_view")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("use_in_project_view", cx)),
             Some("false".to_string())
         );
 
         // 选中行后移除，再通过「+ → 作用域 → 颜色」加回。
         window.click("settings-file-colors-scope-0", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).file_colors_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).file_colors_selected(cx), Some(0));
         window.click("settings-file-colors-remove", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Tests=Green".to_string())
         );
         window.click("settings-file-colors-add", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).file_colors_popup(), "add_scope");
+        assert_eq!(pages_entity.read(cx).file_colors_popup(cx), "add_scope");
         assert!(window.try_find("settings-file-colors-scope-menu").is_some());
         window.click("settings-file-colors-scope-option-Non-Project Files", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).file_colors_popup(), "add_color");
+        assert_eq!(pages_entity.read(cx).file_colors_popup(cx), "add_color");
         assert!(window.try_find("settings-file-colors-color-menu").is_some());
         window.click("settings-file-colors-color-option-Yellow", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).file_colors_popup(), "none");
+        assert_eq!(pages_entity.read(cx).file_colors_popup(cx), "none");
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Non-Project Files=Yellow;Tests=Green".to_string())
         );
-        assert_eq!(pages_entity.read(cx).file_colors_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).file_colors_selected(cx), Some(0));
 
         // 上移/下移同组行。
         window.click("settings-file-colors-scope-1", cx);
@@ -197,32 +200,32 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
         window.click("settings-file-colors-up", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Tests=Green;Non-Project Files=Yellow".to_string())
         );
-        assert_eq!(pages_entity.read(cx).file_colors_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).file_colors_selected(cx), Some(0));
         window.click("settings-file-colors-down", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Non-Project Files=Yellow;Tests=Green".to_string())
         );
 
         // 行颜色下拉更换为内置颜色；再选自定义并校验十六进制。
         window.click("settings-file-colors-color-0", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).file_colors_popup(), "row_color");
+        assert_eq!(pages_entity.read(cx).file_colors_popup(cx), "row_color");
         window.click("settings-file-colors-color-option-Rose", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Non-Project Files=Rose;Tests=Green".to_string())
         );
         window.click("settings-file-colors-color-0", cx);
         window.render_frame(cx);
         window.click("settings-file-colors-color-option-custom", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).file_colors_popup(), "custom_color");
+        assert_eq!(pages_entity.read(cx).file_colors_popup(cx), "custom_color");
     })
     .unwrap();
     set_custom_input(cx, handle, &pages_entity, "zzz");
@@ -235,7 +238,7 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
             .unwrap_or_default()
             .to_string();
         assert!(error.contains("十六进制颜色"), "自定义颜色校验：{error}");
-        assert_eq!(pages_entity.read(cx).file_colors_popup(), "custom_color");
+        assert_eq!(pages_entity.read(cx).file_colors_popup(cx), "custom_color");
     })
     .unwrap();
     set_custom_input(cx, handle, &pages_entity, "#112233");
@@ -249,11 +252,11 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
     .unwrap();
     cx.read(|cx| {
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Non-Project Files=#112233".to_string())
         );
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("shared")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("shared", cx)),
             Some("Tests=Green".to_string())
         );
     });
@@ -273,9 +276,9 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).file_colors_is_dirty());
+        assert!(!pages_entity.read(cx).file_colors_is_dirty(cx));
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Non-Project Files=#112233;Tests=Green".to_string())
         );
     });
@@ -310,7 +313,7 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-file-colors-enabled", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).file_colors_is_dirty());
+        assert!(pages_entity.read(cx).file_colors_is_dirty(cx));
         view.update(cx, |view, cx| {
             view.pages_controller()
                 .borrow_mut()
@@ -321,13 +324,13 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).file_colors_is_dirty());
+        assert!(!pages_entity.read(cx).file_colors_is_dirty(cx));
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("enabled")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("enabled", cx)),
             Some("true".to_string())
         );
         assert_eq!(
-            pages_entity.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages_entity.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Non-Project Files=#112233;Tests=Green".to_string())
         );
     });
@@ -337,11 +340,11 @@ fn file_colors_page_controls_colors_order_vcs_custom_apply_persist_and_reset(
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(
-            pages2.read_with(cx, |p, _| p.file_colors_value("local")),
+            pages2.read_with(cx, |p, cx| p.file_colors_value("local", cx)),
             Some("Non-Project Files=#112233;Tests=Green".to_string())
         );
         assert_eq!(
-            pages2.read_with(cx, |p, _| p.file_colors_value("enabled")),
+            pages2.read_with(cx, |p, cx| p.file_colors_value("enabled", cx)),
             Some("true".to_string())
         );
         window.click("settings-file-colors-manage-scopes", cx);

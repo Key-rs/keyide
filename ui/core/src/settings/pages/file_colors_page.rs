@@ -15,14 +15,15 @@ use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window, div, px,
 };
-use crate::api::settings::ui::controls;
+use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("file-colors");
 const KEY_TITLES: [&str; 7] = [
@@ -85,6 +86,9 @@ enum PopupKind {
 
 /// 文件颜色页草稿状态。
 pub(super) struct FileColorsUiState {
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
+    _input_subscription: Subscription,
     enabled: bool,
     use_in_editor_tabs: bool,
     use_in_project_view: bool,
@@ -287,16 +291,29 @@ fn load_snapshot(settings: Option<&SettingsService>) -> Snapshot {
     snapshot
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<FileColorsUiState> {
+    OwnedPage::new(cx, |cx| FileColorsUiState::new(window, cx, init))
+}
+
 impl FileColorsUiState {
-    pub(super) fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let baseline = load_snapshot(settings);
         let custom_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
+        let input_subscription = cx.subscribe(&custom_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         Self {
+            settings: init.settings.clone(),
+            view: init.view.clone(),
+            _input_subscription: input_subscription,
             enabled: baseline.enabled,
             use_in_editor_tabs: baseline.use_in_editor_tabs,
             use_in_project_view: baseline.use_in_project_view,
@@ -346,7 +363,315 @@ impl FileColorsUiState {
         }
     }
 
-    pub(super) fn is_dirty(&self) -> bool {
+    fn reload(&mut self, window: &mut Window, cx: &mut App) {
+        let snapshot = load_snapshot(self.settings.as_ref());
+        self.enabled = snapshot.enabled;
+        self.use_in_editor_tabs = snapshot.use_in_editor_tabs;
+        self.use_in_project_view = snapshot.use_in_project_view;
+        self.baseline_enabled = snapshot.enabled;
+        self.baseline_tabs = snapshot.use_in_editor_tabs;
+        self.baseline_project_view = snapshot.use_in_project_view;
+        self.local = snapshot.local.clone();
+        self.shared = snapshot.shared.clone();
+        self.baseline_local = snapshot.local;
+        self.baseline_shared = snapshot.shared;
+        self.selected = None;
+        self.popup = PopupKind::None;
+        self.pending_scope = None;
+        self.custom_error = None;
+        self.custom_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    fn can_move_up(&self, index: usize) -> bool {
+        if index < self.local.len() {
+            index > 0
+        } else {
+            index > self.local.len()
+        }
+    }
+
+    fn can_move_down(&self, index: usize) -> bool {
+        if index < self.local.len() {
+            index + 1 < self.local.len()
+        } else {
+            index + 1 < self.total_rows()
+        }
+    }
+
+    fn add_or_update_local(&mut self, scope: &str, color: &str) {
+        if let Some(pos) = self.local.iter().position(|row| row.scope == scope) {
+            self.local[pos].color = color.to_string();
+            self.selected = Some(pos);
+        } else {
+            self.local.insert(0, FileColorRow::new(scope, color));
+            self.selected = Some(0);
+        }
+    }
+
+    fn value(&self, key: &str) -> Option<String> {
+        let state = self;
+        Some(match key {
+            "enabled" => state.enabled.to_string(),
+            "use_in_editor_tabs" => state.use_in_editor_tabs.to_string(),
+            "use_in_project_view" => state.use_in_project_view.to_string(),
+            "local" => state
+                .local
+                .iter()
+                .map(|r| format!("{}={}", r.scope, r.color))
+                .collect::<Vec<_>>()
+                .join(";"),
+            "shared" => state
+                .shared
+                .iter()
+                .map(|r| format!("{}={}", r.scope, r.color))
+                .collect::<Vec<_>>()
+                .join(";"),
+            _ => return None,
+        })
+    }
+
+    fn popup(&self) -> &'static str {
+        match self.popup {
+            PopupKind::None => "none",
+            PopupKind::AddScope => "add_scope",
+            PopupKind::AddColor => "add_color",
+            PopupKind::RowColor(_) => "row_color",
+            PopupKind::CustomColor => "custom_color",
+        }
+    }
+
+    fn file_colors_toggle_enabled(&mut self, cx: &mut Context<Self>) {
+        self.enabled = !self.enabled;
+        cx.notify();
+    }
+
+    fn file_colors_toggle_tabs(&mut self, cx: &mut Context<Self>) {
+        if self.enabled {
+            self.use_in_editor_tabs = !self.use_in_editor_tabs;
+            cx.notify();
+        }
+    }
+
+    fn file_colors_toggle_project_view(&mut self, cx: &mut Context<Self>) {
+        if self.enabled {
+            self.use_in_project_view = !self.use_in_project_view;
+            cx.notify();
+        }
+    }
+
+    fn file_colors_select_row(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.total_rows() {
+            self.selected = Some(index);
+            self.popup = PopupKind::None;
+            cx.notify();
+        }
+    }
+
+    fn file_colors_toggle_vcs(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.total_rows() {
+            return;
+        }
+        let state = &mut *self;
+        if index < state.local.len() {
+            let row = state.local.remove(index);
+            if let Some(pos) = state.shared.iter().position(|r| r.scope == row.scope) {
+                state.shared[pos].color = row.color;
+                state.selected = Some(state.local.len() + pos);
+            } else {
+                state.shared.insert(0, row);
+                state.selected = Some(state.local.len());
+            }
+        } else {
+            let shared_index = index - state.local.len();
+            let row = state.shared.remove(shared_index);
+            if let Some(pos) = state.local.iter().position(|r| r.scope == row.scope) {
+                state.local[pos].color = row.color;
+                state.selected = Some(pos);
+            } else {
+                state.local.push(row);
+                state.selected = Some(state.local.len() - 1);
+            }
+        }
+        state.popup = PopupKind::None;
+        cx.notify();
+    }
+
+    fn file_colors_remove_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let state = &mut *self;
+        if index < state.local.len() {
+            state.local.remove(index);
+        } else if index - state.local.len() < state.shared.len() {
+            state.shared.remove(index - state.local.len());
+        }
+        state.selected = None;
+        state.popup = PopupKind::None;
+        cx.notify();
+    }
+
+    fn file_colors_move_selected(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let state = &mut *self;
+        let target = if delta < 0 {
+            if !state.can_move_up(index) {
+                return;
+            }
+            index - 1
+        } else {
+            if !state.can_move_down(index) {
+                return;
+            }
+            index + 1
+        };
+        if index < state.local.len() && target < state.local.len() {
+            state.local.swap(index, target);
+        } else if index >= state.local.len() && target >= state.local.len() {
+            state
+                .shared
+                .swap(index - state.local.len(), target - state.local.len());
+        } else {
+            return;
+        }
+        state.selected = Some(target);
+        state.popup = PopupKind::None;
+        cx.notify();
+    }
+
+    fn file_colors_open_add_popup(&mut self, cx: &mut Context<Self>) {
+        let state = &mut *self;
+        state.popup = if state.popup == PopupKind::AddScope {
+            PopupKind::None
+        } else {
+            PopupKind::AddScope
+        };
+        state.pending_scope = None;
+        cx.notify();
+    }
+
+    fn file_colors_add_scope_chosen(&mut self, scope: &str, cx: &mut Context<Self>) {
+        self.pending_scope = Some((scope.to_string(), "Yellow"));
+        self.popup = PopupKind::AddColor;
+        cx.notify();
+    }
+
+    fn file_colors_add_color_chosen(&mut self, color: &str, cx: &mut Context<Self>) {
+        let Some((scope, _)) = self.pending_scope.clone() else {
+            return;
+        };
+        if color == CUSTOM_COLOR_NAME {
+            self.custom_color = String::new();
+            self.custom_error = None;
+            self.popup = PopupKind::CustomColor;
+            cx.notify();
+            return;
+        }
+        self.add_or_update_local(&scope, color);
+        self.popup = PopupKind::None;
+        self.pending_scope = None;
+        cx.notify();
+    }
+
+    fn file_colors_open_row_color(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.total_rows() {
+            return;
+        }
+        let state = &mut *self;
+        state.selected = Some(index);
+        state.popup = if state.popup == PopupKind::RowColor(index) {
+            PopupKind::None
+        } else {
+            PopupKind::RowColor(index)
+        };
+        cx.notify();
+    }
+
+    fn file_colors_row_color_chosen(&mut self, index: usize, color: &str, cx: &mut Context<Self>) {
+        if color == CUSTOM_COLOR_NAME {
+            self.custom_color = String::new();
+            self.custom_error = None;
+            self.selected = Some(index);
+            self.popup = PopupKind::CustomColor;
+            cx.notify();
+            return;
+        }
+        if let Some(row) = self.row_mut(index) {
+            row.color = color.to_string();
+        }
+        self.selected = Some(index);
+        self.popup = PopupKind::None;
+        cx.notify();
+    }
+
+    fn file_colors_cancel_popup(&mut self, cx: &mut Context<Self>) {
+        let state = &mut *self;
+        state.popup = PopupKind::None;
+        state.pending_scope = None;
+        state.custom_error = None;
+        cx.notify();
+    }
+
+    fn file_colors_confirm_custom(&mut self, cx: &mut Context<Self>) {
+        let raw = self.custom_input.read(cx).value().trim().to_string();
+        let trimmed = raw.trim_start_matches('#');
+        if parse_hex_color(&raw).is_none() {
+            self.custom_error = Some("请输入有效的十六进制颜色（例如 #3574F0）。".to_string());
+            cx.notify();
+            return;
+        }
+        let hex = format!("#{}", trimmed.to_ascii_uppercase());
+        match self.popup {
+            PopupKind::CustomColor if self.pending_scope.is_some() => {
+                if let Some((scope, _)) = self.pending_scope.clone() {
+                    self.add_or_update_local(&scope, &hex);
+                }
+                self.pending_scope = None;
+            }
+            PopupKind::CustomColor => {
+                if let Some(index) = self.selected
+                    && let Some(row) = self.row_mut(index)
+                {
+                    row.color = hex;
+                }
+            }
+            _ => {}
+        }
+        self.popup = PopupKind::None;
+        self.custom_error = None;
+        cx.notify();
+    }
+
+    fn file_colors_show_vcs_help(&mut self, cx: &mut Context<Self>) {
+        show_message(
+            &self.view,
+            super::tr(cx, "settings.shared_config_message").as_ref(),
+            cx,
+        );
+    }
+
+    fn file_colors_manage_scopes(&mut self, cx: &mut Context<Self>) {
+        let view = self.view.clone();
+        cx.defer(move |cx| {
+            let _ = view.update(cx, |view, cx| {
+                view.select_page("scopes", true, cx);
+            });
+        });
+    }
+}
+
+impl OwnedPageState for FileColorsUiState {
+    const PAGE_ID: &'static str = "file-colors";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.custom_input.clone()]
+    }
+
+    fn is_dirty(&self, _cx: &App) -> bool {
         self.enabled != self.baseline_enabled
             || self.use_in_editor_tabs != self.baseline_tabs
             || self.use_in_project_view != self.baseline_project_view
@@ -354,11 +679,7 @@ impl FileColorsUiState {
             || self.shared != self.baseline_shared
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        vec![self.custom_input.clone()]
-    }
-
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
         let mut updates = Vec::new();
         let mut push_bool = |key: &str, value: bool, baseline: bool| {
             if value != baseline {
@@ -412,7 +733,7 @@ impl FileColorsUiState {
         updates
     }
 
-    pub(super) fn mark_saved(&mut self) {
+    fn mark_saved(&mut self, _cx: &App) {
         let snapshot = self.canonical_snapshot();
         self.baseline_enabled = snapshot.enabled;
         self.baseline_tabs = snapshot.use_in_editor_tabs;
@@ -423,351 +744,13 @@ impl FileColorsUiState {
         self.custom_error = None;
     }
 
-    fn reload(&mut self, settings: Option<&SettingsService>, window: &mut Window, cx: &mut App) {
-        let snapshot = load_snapshot(settings);
-        self.enabled = snapshot.enabled;
-        self.use_in_editor_tabs = snapshot.use_in_editor_tabs;
-        self.use_in_project_view = snapshot.use_in_project_view;
-        self.baseline_enabled = snapshot.enabled;
-        self.baseline_tabs = snapshot.use_in_editor_tabs;
-        self.baseline_project_view = snapshot.use_in_project_view;
-        self.local = snapshot.local.clone();
-        self.shared = snapshot.shared.clone();
-        self.baseline_local = snapshot.local;
-        self.baseline_shared = snapshot.shared;
-        self.selected = None;
-        self.popup = PopupKind::None;
-        self.pending_scope = None;
-        self.custom_error = None;
-        self.custom_input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-    }
-
-    fn can_move_up(&self, index: usize) -> bool {
-        if index < self.local.len() {
-            index > 0
-        } else {
-            index > self.local.len()
-        }
-    }
-
-    fn can_move_down(&self, index: usize) -> bool {
-        if index < self.local.len() {
-            index + 1 < self.local.len()
-        } else {
-            index + 1 < self.total_rows()
-        }
-    }
-
-    fn add_or_update_local(&mut self, scope: &str, color: &str) {
-        if let Some(pos) = self.local.iter().position(|row| row.scope == scope) {
-            self.local[pos].color = color.to_string();
-            self.selected = Some(pos);
-        } else {
-            self.local.insert(0, FileColorRow::new(scope, color));
-            self.selected = Some(0);
-        }
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &FileColorsUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    vec![
-        cx.subscribe(&state.custom_input, |_this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        }),
-    ]
-}
-
-impl SettingsPagesHost {
-    fn file_colors_toggle_enabled(&mut self, cx: &mut Context<Self>) {
-        self.file_colors_ui.enabled = !self.file_colors_ui.enabled;
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
         cx.notify();
     }
 
-    fn file_colors_toggle_tabs(&mut self, cx: &mut Context<Self>) {
-        if self.file_colors_ui.enabled {
-            self.file_colors_ui.use_in_editor_tabs = !self.file_colors_ui.use_in_editor_tabs;
-            cx.notify();
-        }
-    }
-
-    fn file_colors_toggle_project_view(&mut self, cx: &mut Context<Self>) {
-        if self.file_colors_ui.enabled {
-            self.file_colors_ui.use_in_project_view = !self.file_colors_ui.use_in_project_view;
-            cx.notify();
-        }
-    }
-
-    fn file_colors_select_row(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.file_colors_ui.total_rows() {
-            self.file_colors_ui.selected = Some(index);
-            self.file_colors_ui.popup = PopupKind::None;
-            cx.notify();
-        }
-    }
-
-    fn file_colors_toggle_vcs(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index >= self.file_colors_ui.total_rows() {
-            return;
-        }
-        let state = &mut self.file_colors_ui;
-        if index < state.local.len() {
-            let row = state.local.remove(index);
-            if let Some(pos) = state.shared.iter().position(|r| r.scope == row.scope) {
-                state.shared[pos].color = row.color;
-                state.selected = Some(state.local.len() + pos);
-            } else {
-                state.shared.insert(0, row);
-                state.selected = Some(state.local.len());
-            }
-        } else {
-            let shared_index = index - state.local.len();
-            let row = state.shared.remove(shared_index);
-            if let Some(pos) = state.local.iter().position(|r| r.scope == row.scope) {
-                state.local[pos].color = row.color;
-                state.selected = Some(pos);
-            } else {
-                state.local.push(row);
-                state.selected = Some(state.local.len() - 1);
-            }
-        }
-        state.popup = PopupKind::None;
-        cx.notify();
-    }
-
-    fn file_colors_remove_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.file_colors_ui.selected else {
-            return;
-        };
-        let state = &mut self.file_colors_ui;
-        if index < state.local.len() {
-            state.local.remove(index);
-        } else if index - state.local.len() < state.shared.len() {
-            state.shared.remove(index - state.local.len());
-        }
-        state.selected = None;
-        state.popup = PopupKind::None;
-        cx.notify();
-    }
-
-    fn file_colors_move_selected(&mut self, delta: i32, cx: &mut Context<Self>) {
-        let Some(index) = self.file_colors_ui.selected else {
-            return;
-        };
-        let state = &mut self.file_colors_ui;
-        let target = if delta < 0 {
-            if !state.can_move_up(index) {
-                return;
-            }
-            index - 1
-        } else {
-            if !state.can_move_down(index) {
-                return;
-            }
-            index + 1
-        };
-        if index < state.local.len() && target < state.local.len() {
-            state.local.swap(index, target);
-        } else if index >= state.local.len() && target >= state.local.len() {
-            state
-                .shared
-                .swap(index - state.local.len(), target - state.local.len());
-        } else {
-            return;
-        }
-        state.selected = Some(target);
-        state.popup = PopupKind::None;
-        cx.notify();
-    }
-
-    fn file_colors_open_add_popup(&mut self, cx: &mut Context<Self>) {
-        let state = &mut self.file_colors_ui;
-        state.popup = if state.popup == PopupKind::AddScope {
-            PopupKind::None
-        } else {
-            PopupKind::AddScope
-        };
-        state.pending_scope = None;
-        cx.notify();
-    }
-
-    fn file_colors_add_scope_chosen(&mut self, scope: &str, cx: &mut Context<Self>) {
-        self.file_colors_ui.pending_scope = Some((scope.to_string(), "Yellow"));
-        self.file_colors_ui.popup = PopupKind::AddColor;
-        cx.notify();
-    }
-
-    fn file_colors_add_color_chosen(&mut self, color: &str, cx: &mut Context<Self>) {
-        let Some((scope, _)) = self.file_colors_ui.pending_scope.clone() else {
-            return;
-        };
-        if color == CUSTOM_COLOR_NAME {
-            self.file_colors_ui.custom_color = String::new();
-            self.file_colors_ui.custom_error = None;
-            self.file_colors_ui.popup = PopupKind::CustomColor;
-            cx.notify();
-            return;
-        }
-        self.file_colors_ui.add_or_update_local(&scope, color);
-        self.file_colors_ui.popup = PopupKind::None;
-        self.file_colors_ui.pending_scope = None;
-        cx.notify();
-    }
-
-    fn file_colors_open_row_color(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index >= self.file_colors_ui.total_rows() {
-            return;
-        }
-        let state = &mut self.file_colors_ui;
-        state.selected = Some(index);
-        state.popup = if state.popup == PopupKind::RowColor(index) {
-            PopupKind::None
-        } else {
-            PopupKind::RowColor(index)
-        };
-        cx.notify();
-    }
-
-    fn file_colors_row_color_chosen(&mut self, index: usize, color: &str, cx: &mut Context<Self>) {
-        if color == CUSTOM_COLOR_NAME {
-            self.file_colors_ui.custom_color = String::new();
-            self.file_colors_ui.custom_error = None;
-            self.file_colors_ui.selected = Some(index);
-            self.file_colors_ui.popup = PopupKind::CustomColor;
-            cx.notify();
-            return;
-        }
-        if let Some(row) = self.file_colors_ui.row_mut(index) {
-            row.color = color.to_string();
-        }
-        self.file_colors_ui.selected = Some(index);
-        self.file_colors_ui.popup = PopupKind::None;
-        cx.notify();
-    }
-
-    fn file_colors_cancel_popup(&mut self, cx: &mut Context<Self>) {
-        let state = &mut self.file_colors_ui;
-        state.popup = PopupKind::None;
-        state.pending_scope = None;
-        state.custom_error = None;
-        cx.notify();
-    }
-
-    fn file_colors_confirm_custom(&mut self, cx: &mut Context<Self>) {
-        let raw = self
-            .file_colors_ui
-            .custom_input
-            .read(cx)
-            .value()
-            .trim()
-            .to_string();
-        let trimmed = raw.trim_start_matches('#');
-        if parse_hex_color(&raw).is_none() {
-            self.file_colors_ui.custom_error =
-                Some("请输入有效的十六进制颜色（例如 #3574F0）。".to_string());
-            cx.notify();
-            return;
-        }
-        let hex = format!("#{}", trimmed.to_ascii_uppercase());
-        match self.file_colors_ui.popup {
-            PopupKind::CustomColor if self.file_colors_ui.pending_scope.is_some() => {
-                if let Some((scope, _)) = self.file_colors_ui.pending_scope.clone() {
-                    self.file_colors_ui.add_or_update_local(&scope, &hex);
-                }
-                self.file_colors_ui.pending_scope = None;
-            }
-            PopupKind::CustomColor => {
-                if let Some(index) = self.file_colors_ui.selected
-                    && let Some(row) = self.file_colors_ui.row_mut(index)
-                {
-                    row.color = hex;
-                }
-            }
-            _ => {}
-        }
-        self.file_colors_ui.popup = PopupKind::None;
-        self.file_colors_ui.custom_error = None;
-        cx.notify();
-    }
-
-    fn file_colors_show_vcs_help(&mut self, cx: &mut Context<Self>) {
-        self.view_message(super::tr(cx, "settings.shared_config_message").as_ref(), cx);
-    }
-
-    fn file_colors_manage_scopes(&mut self, cx: &mut Context<Self>) {
-        let view = self.view.clone();
-        cx.defer(move |cx| {
-            let _ = view.update(cx, |view, cx| {
-                view.select_page("scopes", true, cx);
-            });
-        });
-    }
-
-    pub(super) fn file_colors_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        self.file_colors_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub fn file_colors_value(&self, key: &str) -> Option<String> {
-        let state = &self.file_colors_ui;
-        Some(match key {
-            "enabled" => state.enabled.to_string(),
-            "use_in_editor_tabs" => state.use_in_editor_tabs.to_string(),
-            "use_in_project_view" => state.use_in_project_view.to_string(),
-            "local" => state
-                .local
-                .iter()
-                .map(|r| format!("{}={}", r.scope, r.color))
-                .collect::<Vec<_>>()
-                .join(";"),
-            "shared" => state
-                .shared
-                .iter()
-                .map(|r| format!("{}={}", r.scope, r.color))
-                .collect::<Vec<_>>()
-                .join(";"),
-            _ => return None,
-        })
-    }
-
-    pub fn file_colors_is_dirty(&self) -> bool {
-        self.file_colors_ui.is_dirty()
-    }
-
-    pub fn file_colors_selected(&self) -> Option<usize> {
-        self.file_colors_ui.selected
-    }
-
-    pub fn file_colors_popup(&self) -> &'static str {
-        match self.file_colors_ui.popup {
-            PopupKind::None => "none",
-            PopupKind::AddScope => "add_scope",
-            PopupKind::AddColor => "add_color",
-            PopupKind::RowColor(_) => "row_color",
-            PopupKind::CustomColor => "custom_color",
-        }
-    }
-
-    pub fn file_colors_custom_input(&self) -> Entity<InputState> {
-        self.file_colors_ui.custom_input.clone()
-    }
-
-    pub(super) fn file_colors_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        self.file_colors_ui.build_updates()
-    }
-
-    pub(super) fn file_colors_mark_saved(&mut self) {
-        self.file_colors_ui.mark_saved();
-    }
-
-    pub(super) fn file_colors_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.file_colors_ui;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let enabled = state.enabled;
         let total_rows = state.total_rows();
         let selected = state.selected;
@@ -1404,4 +1387,28 @@ impl SettingsPagesHost {
 
 fn swatch_fallback() -> Hsla {
     parse_hex_color("#191A1C").unwrap_or_else(Hsla::black)
+}
+
+impl SettingsPagesHost {
+    pub fn file_colors_value(&self, key: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<FileColorsUiState>(cx).value(key)
+    }
+
+    pub fn file_colors_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<FileColorsUiState>(cx).is_dirty(cx)
+    }
+
+    pub fn file_colors_selected(&self, cx: &App) -> Option<usize> {
+        self.owned_page_state::<FileColorsUiState>(cx).selected
+    }
+
+    pub fn file_colors_popup(&self, cx: &App) -> &'static str {
+        self.owned_page_state::<FileColorsUiState>(cx).popup()
+    }
+
+    pub fn file_colors_custom_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<FileColorsUiState>(cx)
+            .custom_input
+            .clone()
+    }
 }

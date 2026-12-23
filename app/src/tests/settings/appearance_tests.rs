@@ -110,29 +110,34 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
             assert!(window.try_find(id).is_some(), "缺少外观页控件 {id}");
         }
         // 默认值对齐 UISettingsState：项目颜色/切换弹窗/平滑滚动/助记符/菜单图标勾选。
-        assert!(pages_entity.read_with(cx, |pages, _| {
+        assert!(pages_entity.read_with(cx, |pages, cx| {
             pages
-                .appearance_value("project_colors_in_main_toolbar")
+                .appearance_value("project_colors_in_main_toolbar", cx)
                 .as_deref()
                 == Some("true")
                 && pages
-                    .appearance_value("keep_popups_open_for_toggles")
+                    .appearance_value("keep_popups_open_for_toggles", cx)
                     .as_deref()
                     == Some("true")
-                && pages.appearance_value("smooth_scrolling").as_deref() == Some("true")
-                && pages.appearance_value("mnemonics_in_controls").as_deref() == Some("true")
-                && pages.appearance_value("mnemonics_in_menu").as_deref() == Some("true")
+                && pages.appearance_value("smooth_scrolling", cx).as_deref() == Some("true")
                 && pages
-                    .appearance_value("display_icons_in_menu_items")
+                    .appearance_value("mnemonics_in_controls", cx)
+                    .as_deref()
+                    == Some("true")
+                && pages.appearance_value("mnemonics_in_menu", cx).as_deref() == Some("true")
+                && pages
+                    .appearance_value("display_icons_in_menu_items", cx)
                     .as_deref()
                     == Some("true")
                 && pages
-                    .appearance_value("different_tool_window_background")
+                    .appearance_value("different_tool_window_background", cx)
                     .as_deref()
                     == Some("false")
-                && pages.appearance_value("compact_mode").as_deref() == Some("false")
-                && pages.appearance_value("dnd_with_alt_only").as_deref() == Some("false")
-                && pages.appearance_value("main_menu_display_mode").as_deref()
+                && pages.appearance_value("compact_mode", cx).as_deref() == Some("false")
+                && pages.appearance_value("dnd_with_alt_only", cx).as_deref() == Some("false")
+                && pages
+                    .appearance_value("main_menu_display_mode", cx)
+                    .as_deref()
                     == Some("UNDER_HAMBURGER_BUTTON")
         }));
 
@@ -141,7 +146,7 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
         window.render_frame(cx);
         window.click("settings-appearance-theme-idea-islands-light", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read_with(cx, |pages, _| pages.appearance_is_dirty()));
+        assert!(pages_entity.read_with(cx, |pages, cx| pages.appearance_is_dirty(cx)));
         window.click("settings-apply", cx);
         window.render_frame(cx);
     })
@@ -198,7 +203,7 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
                 .try_find("settings-appearance-background-dialog")
                 .is_some()
         );
-        let input = pages_entity.read_with(cx, |pages, _| pages.appearance_background_input());
+        let input = pages_entity.read_with(cx, |pages, cx| pages.appearance_background_input(cx));
         let input = input.expect("背景图像路径输入框");
         input.update(cx, |input, cx| {
             input.set_value("/tmp/background.png", window, cx)
@@ -218,20 +223,27 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
     cx.read(|cx| {
         let pages = pages_entity.read(cx);
         assert_eq!(
-            pages.appearance_value("font_face").as_deref(),
+            pages.appearance_value("font_face", cx).as_deref(),
             Some("Segoe UI")
         );
-        assert_eq!(pages.appearance_value("font_size").as_deref(), Some("14"));
         assert_eq!(
-            pages.appearance_value("compact_mode").as_deref(),
+            pages.appearance_value("font_size", cx).as_deref(),
+            Some("14")
+        );
+        assert_eq!(
+            pages.appearance_value("compact_mode", cx).as_deref(),
             Some("true")
         );
         assert_eq!(
-            pages.appearance_value("main_menu_display_mode").as_deref(),
+            pages
+                .appearance_value("main_menu_display_mode", cx)
+                .as_deref(),
             Some("MERGED_WITH_MAIN_TOOLBAR")
         );
         assert_eq!(
-            pages.appearance_value("background_image_path").as_deref(),
+            pages
+                .appearance_value("background_image_path", cx)
+                .as_deref(),
             Some("/tmp/background.png")
         );
     });
@@ -266,11 +278,11 @@ fn appearance_page_switches_theme_icon_syntax_language_and_reflows_text(cx: &mut
         assert_eq!(
             pages_entity
                 .read(cx)
-                .appearance_value("smooth_scrolling")
+                .appearance_value("smooth_scrolling", cx)
                 .as_deref(),
             Some("true")
         );
-        assert!(!pages_entity.read(cx).appearance_is_dirty());
+        assert!(!pages_entity.read(cx).appearance_is_dirty(cx));
     });
 
     // 图标主题 / 界面语言（既有外观运行时能力，直接 API 切换并校验持久化）。

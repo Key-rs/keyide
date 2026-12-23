@@ -15,15 +15,15 @@ use crate::api::kit::component::input::InputState;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, px,
+    IntoElement, ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, Window, div, px,
 };
 use crate::api::settings::ui::controls;
-use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("menus-toolbars");
 const HIDDEN_KEY: &str = "hidden_groups";
@@ -197,12 +197,14 @@ fn row_id(key: &str) -> String {
 
 /// 菜单与工具栏页草稿状态：隐藏的内置组 + 自定义动作条目（"组\x1f动作"）。
 pub(super) struct MenusToolbarsUiState {
+    settings: Option<SettingsService>,
+    scroll: ScrollHandle,
     baseline_hidden: Vec<String>,
     hidden: Vec<String>,
     baseline_custom: Vec<String>,
     custom: Vec<String>,
-    pub(super) search: Entity<InputState>,
-    pub(super) edit_input: Entity<InputState>,
+    search: Entity<InputState>,
+    edit_input: Entity<InputState>,
     selected: String,
     expanded: HashSet<String>,
     add_dialog_open: bool,
@@ -227,7 +229,7 @@ fn encode_array(items: &[String]) -> Value {
     Value::Array(items.iter().cloned().map(Value::String).collect())
 }
 
-pub(super) fn register_schema(settings: Option<&SettingsService>) {
+fn register_schema(settings: Option<&SettingsService>) {
     let Some(settings) = settings else {
         return;
     };
@@ -248,13 +250,17 @@ pub(super) fn register_schema(settings: Option<&SettingsService>) {
     }
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<MenusToolbarsUiState> {
+    OwnedPage::new(cx, |cx| MenusToolbarsUiState::new(window, cx, init))
+}
+
 impl MenusToolbarsUiState {
-    pub(super) fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-        _application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let mut hidden = Vec::new();
         let mut custom = Vec::new();
@@ -269,6 +275,8 @@ impl MenusToolbarsUiState {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(""));
         let edit_input = cx.new(|cx| InputState::new(window, cx).placeholder("动作名称"));
         Self {
+            settings: init.settings.clone(),
+            scroll: ScrollHandle::new(),
             baseline_hidden: hidden.clone(),
             baseline_custom: custom.clone(),
             hidden,
@@ -283,43 +291,10 @@ impl MenusToolbarsUiState {
         }
     }
 
-    pub(super) fn is_dirty(&self) -> bool {
-        self.hidden != self.baseline_hidden || self.custom != self.baseline_custom
-    }
-
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        let mut updates = Vec::new();
-        if self.hidden != self.baseline_hidden {
-            updates.push((
-                storage_key(HIDDEN_KEY),
-                SettingScope::Application,
-                encode_array(&self.hidden),
-            ));
-        }
-        if self.custom != self.baseline_custom {
-            updates.push((
-                storage_key(CUSTOM_KEY),
-                SettingScope::Application,
-                encode_array(&self.custom),
-            ));
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self) {
-        self.baseline_hidden = self.hidden.clone();
-        self.baseline_custom = self.custom.clone();
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+    fn reload(&mut self) {
         let mut hidden = Vec::new();
         let mut custom = Vec::new();
-        if let Some(settings) = settings {
+        if let Some(settings) = self.settings.as_ref() {
             if let Ok(value) = settings.get_raw(&storage_key(HIDDEN_KEY)) {
                 hidden = decode_array(&value);
             }
@@ -334,8 +309,6 @@ impl MenusToolbarsUiState {
         self.add_dialog_open = false;
         self.restore_menu_open = false;
         self.edit_dialog_open = false;
-        let _ = window;
-        let _ = cx;
     }
 
     fn group_of_key(&self, key: &str) -> Option<String> {
@@ -393,173 +366,183 @@ impl MenusToolbarsUiState {
                 .is_some()
         }
     }
-}
 
-impl SettingsPagesHost {
+    fn value(&self, key: &str) -> Option<Vec<String>> {
+        match key {
+            "hidden" => Some(self.hidden.clone()),
+            "custom" => Some(self.custom.clone()),
+            "selected" => Some(vec![self.selected.clone()]),
+            "expanded" => Some(self.expanded.iter().cloned().collect()),
+            _ => None,
+        }
+    }
+
     fn menus_select(&mut self, key: String, cx: &mut Context<Self>) {
-        self.menus_ui.selected = key;
-        self.menus_ui.restore_menu_open = false;
+        self.selected = key;
+        self.restore_menu_open = false;
         cx.notify();
     }
 
     fn menus_toggle_expanded(&mut self, group: String, cx: &mut Context<Self>) {
-        if !self.menus_ui.expanded.remove(&group) {
-            self.menus_ui.expanded.insert(group);
+        if !self.expanded.remove(&group) {
+            self.expanded.insert(group);
         }
         cx.notify();
     }
 
     fn menus_open_add_dialog(&mut self, cx: &mut Context<Self>) {
-        self.menus_ui.add_dialog_open = true;
-        self.menus_ui.restore_menu_open = false;
+        self.add_dialog_open = true;
+        self.restore_menu_open = false;
         cx.notify();
     }
 
     fn menus_add_action(&mut self, action: &str, cx: &mut Context<Self>) {
-        let Some(group) = self.menus_ui.group_of_key(&self.menus_ui.selected.clone()) else {
+        let Some(group) = self.group_of_key(&self.selected) else {
             return;
         };
         let entry = format!("{group}{SEP}{action}");
-        self.menus_ui.custom.push(entry);
-        let index = self.menus_ui.custom.len() - 1;
-        self.menus_ui.expanded.insert(group);
-        self.menus_ui.selected = format!("u:{index}");
-        self.menus_ui.add_dialog_open = false;
+        self.custom.push(entry);
+        let index = self.custom.len() - 1;
+        self.expanded.insert(group);
+        self.selected = format!("u:{index}");
+        self.add_dialog_open = false;
         cx.notify();
     }
 
     fn menus_open_edit_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .menus_ui
-            .custom_index(&self.menus_ui.selected)
-            .is_none()
-        {
-            return;
-        }
-        let Some(index) = self.menus_ui.custom_index(&self.menus_ui.selected.clone()) else {
+        let Some(index) = self.custom_index(&self.selected) else {
             return;
         };
-        let label = self.menus_ui.custom[index]
+        let label = self.custom[index]
             .split_once(SEP)
             .map(|(_, action)| action.to_string())
             .unwrap_or_default();
-        self.menus_ui
-            .edit_input
+        self.edit_input
             .update(cx, |input, cx| input.set_value(label, window, cx));
-        self.menus_ui.edit_dialog_open = true;
+        self.edit_dialog_open = true;
         cx.notify();
     }
 
     fn menus_commit_edit(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.menus_ui.custom_index(&self.menus_ui.selected.clone()) else {
+        let Some(index) = self.custom_index(&self.selected) else {
             return;
         };
-        let Some(entry) = self.menus_ui.custom.get(index).cloned() else {
+        let Some(entry) = self.custom.get(index).cloned() else {
             return;
         };
         let Some((group, _)) = entry.split_once(SEP) else {
             return;
         };
-        let new_label = self.menus_ui.edit_input.read(cx).value().trim().to_string();
+        let new_label = self.edit_input.read(cx).value().trim().to_string();
         if !new_label.is_empty() {
-            self.menus_ui.custom[index] = format!("{group}{SEP}{new_label}");
+            self.custom[index] = format!("{group}{SEP}{new_label}");
         }
-        self.menus_ui.edit_dialog_open = false;
+        self.edit_dialog_open = false;
         cx.notify();
     }
 
     fn menus_move_selected(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(index) = self.menus_ui.custom_index(&self.menus_ui.selected.clone()) else {
+        let Some(index) = self.custom_index(&self.selected) else {
             return;
         };
-        if !self.menus_ui.can_move_selected(delta) {
+        if !self.can_move_selected(delta) {
             return;
         }
         let target = (index as isize + delta) as usize;
-        self.menus_ui.custom.swap(index, target);
-        self.menus_ui.selected = format!("u:{target}");
+        self.custom.swap(index, target);
+        self.selected = format!("u:{target}");
         cx.notify();
     }
 
     fn menus_delete_selected(&mut self, cx: &mut Context<Self>) {
-        let key = self.menus_ui.selected.clone();
-        if let Some(index) = self.menus_ui.custom_index(&key) {
-            if index < self.menus_ui.custom.len() {
-                let removed = self.menus_ui.custom.remove(index);
+        let key = self.selected.clone();
+        if let Some(index) = self.custom_index(&key) {
+            if index < self.custom.len() {
+                let removed = self.custom.remove(index);
                 let group = removed.split(SEP).next().unwrap_or("").to_string();
-                self.menus_ui.selected = format!("g:{group}");
+                self.selected = format!("g:{group}");
                 // 修正其余自定义项选中索引无需变化（仅当前选中）。
             }
         } else if let Some(title) = key.strip_prefix("g:") {
-            if !self.menus_ui.hidden.iter().any(|item| item == title) {
-                self.menus_ui.hidden.push(title.to_string());
-                self.menus_ui.selected = format!("g:{}", GROUPS[0].title);
+            if !self.hidden.iter().any(|item| item == title) {
+                self.hidden.push(title.to_string());
+                self.selected = format!("g:{}", GROUPS[0].title);
             }
         } else if let Some(rest) = key.strip_prefix("c:")
             && let Some((group, _)) = rest.split_once(':')
         {
             let prefix = format!("{group}{SEP}");
-            self.menus_ui
-                .custom
-                .retain(|entry| !entry.starts_with(&prefix));
-            self.menus_ui.selected = format!("g:{group}");
+            self.custom.retain(|entry| !entry.starts_with(&prefix));
+            self.selected = format!("g:{group}");
         }
-        self.menus_ui.edit_dialog_open = false;
+        self.edit_dialog_open = false;
         cx.notify();
     }
 
     fn menus_restore_selected(&mut self, cx: &mut Context<Self>) {
-        let group = self.menus_ui.group_of_key(&self.menus_ui.selected.clone());
+        let group = self.group_of_key(&self.selected);
         if let Some(group) = group {
-            self.menus_ui.hidden.retain(|item| item != &group);
+            self.hidden.retain(|item| item != &group);
             let prefix = format!("{group}{SEP}");
-            self.menus_ui
-                .custom
-                .retain(|entry| !entry.starts_with(&prefix));
+            self.custom.retain(|entry| !entry.starts_with(&prefix));
         }
-        self.menus_ui.restore_menu_open = false;
+        self.restore_menu_open = false;
         cx.notify();
     }
 
     fn menus_restore_all(&mut self, cx: &mut Context<Self>) {
-        self.menus_ui.hidden.clear();
-        self.menus_ui.custom.clear();
-        self.menus_ui.selected = format!("g:{}", GROUPS[0].title);
-        self.menus_ui.restore_menu_open = false;
-        self.menus_ui.edit_dialog_open = false;
+        self.hidden.clear();
+        self.custom.clear();
+        self.selected = format!("g:{}", GROUPS[0].title);
+        self.restore_menu_open = false;
+        self.edit_dialog_open = false;
         cx.notify();
     }
+}
 
-    pub(super) fn menus_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        self.menus_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
+impl OwnedPageState for MenusToolbarsUiState {
+    const PAGE_ID: &'static str = "menus-toolbars";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.search.clone(), self.edit_input.clone()]
     }
 
-    pub fn menus_toolbars_value(&self, key: &str) -> Option<Vec<String>> {
-        match key {
-            "hidden" => Some(self.menus_ui.hidden.clone()),
-            "custom" => Some(self.menus_ui.custom.clone()),
-            "selected" => Some(vec![self.menus_ui.selected.clone()]),
-            "expanded" => Some(self.menus_ui.expanded.iter().cloned().collect()),
-            _ => None,
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.hidden != self.baseline_hidden || self.custom != self.baseline_custom
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let mut updates = Vec::new();
+        if self.hidden != self.baseline_hidden {
+            updates.push((
+                storage_key(HIDDEN_KEY),
+                SettingScope::Application,
+                encode_array(&self.hidden),
+            ));
         }
+        if self.custom != self.baseline_custom {
+            updates.push((
+                storage_key(CUSTOM_KEY),
+                SettingScope::Application,
+                encode_array(&self.custom),
+            ));
+        }
+        updates
     }
 
-    pub fn menus_toolbars_is_dirty(&self) -> bool {
-        self.menus_ui.is_dirty()
+    fn mark_saved(&mut self, _cx: &App) {
+        self.baseline_hidden = self.hidden.clone();
+        self.baseline_custom = self.custom.clone();
     }
 
-    pub fn menus_search_input(&self) -> Entity<InputState> {
-        self.menus_ui.search.clone()
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.reload();
+        cx.notify();
     }
 
-    pub fn menus_edit_input(&self) -> Entity<InputState> {
-        self.menus_ui.edit_input.clone()
-    }
-
-    pub(super) fn menus_toolbars_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.menus_ui;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let query = state.search.read(cx).value().trim().to_lowercase();
         let key = state.selected.clone();
         let can_edit = state.can_edit_selected();
@@ -713,7 +696,7 @@ impl SettingsPagesHost {
             .cursor_pointer()
             .hover(|style| style.bg(s.row_hover_bg))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.menus_ui.restore_menu_open = !this.menus_ui.restore_menu_open;
+                this.restore_menu_open = !this.restore_menu_open;
                 cx.notify();
             }))
             .child(
@@ -1015,14 +998,14 @@ impl SettingsPagesHost {
                     .test_support()
                     .size_full()
                     .overflow_y_scroll()
-                    .track_scroll(&self.menus_scroll)
+                    .track_scroll(&self.scroll)
                     .px(px(12.))
                     .pt(px(4.))
                     .pb(px(30.))
                     .child(div().flex().flex_col().gap(px(0.)).children(rows)),
             )
             .child(
-                crate::api::kit::component::scroll::Scrollbar::vertical(&self.menus_scroll)
+                crate::api::kit::component::scroll::Scrollbar::vertical(&self.scroll)
                     .mode(crate::api::kit::component::scroll::ScrollbarMode::Always)
                     .styles(|styles| {
                         styles
@@ -1111,7 +1094,7 @@ impl SettingsPagesHost {
                             true,
                             s,
                             cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.menus_ui.add_dialog_open = false;
+                                this.add_dialog_open = false;
                                 cx.notify();
                             }),
                         )),
@@ -1158,7 +1141,7 @@ impl SettingsPagesHost {
                             true,
                             s,
                             cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.menus_ui.edit_dialog_open = false;
+                                this.edit_dialog_open = false;
                                 cx.notify();
                             }),
                         ))
@@ -1194,3 +1177,26 @@ const ICON_UP: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill
 const ICON_DOWN: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 3v10M4.5 9.5L8 13l3.5-3.5M3 2h10" stroke="#000000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 const ICON_DELETE: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.7 6.8v4M9.3 6.8v4" stroke="#000000" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 const ICON_RESTORE: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 5.5A5 5 0 1 1 3.4 9.6M4 2.8v3h3" stroke="#000000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+
+impl SettingsPagesHost {
+    pub fn menus_toolbars_value(&self, key: &str, cx: &App) -> Option<Vec<String>> {
+        self.owned_page_state::<MenusToolbarsUiState>(cx).value(key)
+    }
+
+    pub fn menus_toolbars_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<MenusToolbarsUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn menus_search_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<MenusToolbarsUiState>(cx)
+            .search
+            .clone()
+    }
+
+    pub fn menus_edit_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<MenusToolbarsUiState>(cx)
+            .edit_input
+            .clone()
+    }
+}

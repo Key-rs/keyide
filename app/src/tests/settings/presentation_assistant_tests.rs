@@ -138,7 +138,7 @@ fn set_input(
 ) {
     let input = pages
         .read(cx)
-        .presentation_assistant_input(field)
+        .presentation_assistant_input(field, cx)
         .unwrap_or_else(|| panic!("缺少 presentation-assistant 输入框 {field}"));
     input.update(cx, |input, cx| input.set_value(value, window, cx));
 }
@@ -150,7 +150,7 @@ fn input_value(
 ) -> String {
     pages
         .read(cx)
-        .presentation_assistant_input(field)
+        .presentation_assistant_input(field, cx)
         .map(|input| input.read(cx).value().to_string())
         .unwrap_or_default()
 }
@@ -212,38 +212,42 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
             let pages = pages_entity.read(cx);
             assert_eq!(
                 pages
-                    .presentation_assistant_value("show_action_descriptions")
+                    .presentation_assistant_value("show_action_descriptions", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.presentation_assistant_value("popup_size").as_deref(),
+                pages
+                    .presentation_assistant_value("popup_size", cx)
+                    .as_deref(),
                 Some("medium")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("popup_alignment")
+                    .presentation_assistant_value("popup_alignment", cx)
                     .as_deref(),
                 Some("bottom_center")
             );
             assert_eq!(
-                pages.presentation_assistant_value("main_keymap").as_deref(),
+                pages
+                    .presentation_assistant_value("main_keymap", cx)
+                    .as_deref(),
                 Some("$default")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("show_alternative_keymap")
+                    .presentation_assistant_value("show_alternative_keymap", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("alternative_keymap")
+                    .presentation_assistant_value("alternative_keymap", cx)
                     .as_deref(),
                 Some("Mac OS X 10.5+")
             );
-            assert_eq!(pages.presentation_assistant_value("open_menu"), None);
-            assert_eq!(pages.presentation_assistant_menu_open(), None);
+            assert_eq!(pages.presentation_assistant_value("open_menu", cx), None);
+            assert_eq!(pages.presentation_assistant_menu_open(cx), None);
             assert!(!pages.presentation_assistant_is_dirty(cx));
         }
         assert_eq!(input_value(&pages_entity, "duration", cx), "4");
@@ -256,7 +260,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_value("show_alternative_keymap")
+                .presentation_assistant_value("show_alternative_keymap", cx)
                 .as_deref(),
             Some("true")
         );
@@ -265,7 +269,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_menu_open()
+                .presentation_assistant_menu_open(cx)
                 .as_deref(),
             Some("alternative_keymap")
         );
@@ -284,7 +288,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         window.click("settings-presentation-assistant-menu-backdrop", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).presentation_assistant_menu_open(),
+            pages_entity.read(cx).presentation_assistant_menu_open(cx),
             None
         );
         window.click("settings-presentation-assistant-additional", cx);
@@ -292,14 +296,14 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_value("show_alternative_keymap")
+                .presentation_assistant_value("show_alternative_keymap", cx)
                 .as_deref(),
             Some("false")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_value("alternative_keymap")
+                .presentation_assistant_value("alternative_keymap", cx)
                 .as_deref(),
             Some("Mac OS X 10.5+")
         );
@@ -308,7 +312,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         window.click("settings-presentation-assistant-alternative-keymap", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).presentation_assistant_menu_open(),
+            pages_entity.read(cx).presentation_assistant_menu_open(cx),
             None
         );
 
@@ -318,7 +322,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_menu_open()
+                .presentation_assistant_menu_open(cx)
                 .as_deref(),
             Some("main_keymap")
         );
@@ -338,13 +342,13 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         );
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).presentation_assistant_menu_open(),
+            pages_entity.read(cx).presentation_assistant_menu_open(cx),
             None
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_value("main_keymap")
+                .presentation_assistant_value("main_keymap", cx)
                 .as_deref(),
             Some("Emacs")
         );
@@ -360,7 +364,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_menu_open()
+                .presentation_assistant_menu_open(cx)
                 .as_deref(),
             Some("popup_size")
         );
@@ -377,13 +381,13 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         );
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).presentation_assistant_menu_open(),
+            pages_entity.read(cx).presentation_assistant_menu_open(cx),
             None
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_value("popup_size")
+                .presentation_assistant_value("popup_size", cx)
                 .as_deref(),
             Some("large")
         );
@@ -393,7 +397,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_menu_open()
+                .presentation_assistant_menu_open(cx)
                 .as_deref(),
             Some("position")
         );
@@ -411,7 +415,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         window.click("settings-presentation-assistant-position", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).presentation_assistant_menu_open(),
+            pages_entity.read(cx).presentation_assistant_menu_open(cx),
             None
         );
         window.click("settings-presentation-assistant-position", cx);
@@ -424,12 +428,12 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_value("popup_alignment")
+                .presentation_assistant_value("popup_alignment", cx)
                 .as_deref(),
             Some("top_center")
         );
         assert_eq!(
-            pages_entity.read(cx).presentation_assistant_menu_open(),
+            pages_entity.read(cx).presentation_assistant_menu_open(cx),
             None
         );
 
@@ -448,7 +452,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_value("alternative_keymap")
+                .presentation_assistant_value("alternative_keymap", cx)
                 .as_deref(),
             Some("$default")
         );
@@ -465,7 +469,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
         assert!(!pages_entity.read(cx).presentation_assistant_is_dirty(cx));
         assert_eq!(
-            pages_entity.read(cx).presentation_assistant_menu_open(),
+            pages_entity.read(cx).presentation_assistant_menu_open(cx),
             None
         );
         assert_eq!(persisted(cx, "show_action_descriptions"), json!(false));
@@ -498,7 +502,7 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .presentation_assistant_value("popup_size")
+                .presentation_assistant_value("popup_size", cx)
                 .as_deref(),
             Some("small")
         );
@@ -513,32 +517,36 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
             let pages = pages_entity.read(cx);
             assert!(!pages.presentation_assistant_is_dirty(cx));
             assert_eq!(
-                pages.presentation_assistant_value("popup_size").as_deref(),
+                pages
+                    .presentation_assistant_value("popup_size", cx)
+                    .as_deref(),
                 Some("large")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("popup_alignment")
+                    .presentation_assistant_value("popup_alignment", cx)
                     .as_deref(),
                 Some("top_center")
             );
             assert_eq!(
-                pages.presentation_assistant_value("main_keymap").as_deref(),
+                pages
+                    .presentation_assistant_value("main_keymap", cx)
+                    .as_deref(),
                 Some("Emacs")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("show_alternative_keymap")
+                    .presentation_assistant_value("show_alternative_keymap", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("alternative_keymap")
+                    .presentation_assistant_value("alternative_keymap", cx)
                     .as_deref(),
                 Some("$default")
             );
-            assert_eq!(pages.presentation_assistant_menu_open(), None);
+            assert_eq!(pages.presentation_assistant_menu_open(cx), None);
         }
         assert_eq!(input_value(&pages_entity, "duration", cx), "7");
         assert_eq!(input_value(&pages_entity, "main_label", cx), "自定义标签");
@@ -556,38 +564,42 @@ fn presentation_assistant_page_controls_apply_persist_and_reset(cx: &mut TestApp
             let pages = pages2.read(cx);
             assert!(!pages.presentation_assistant_is_dirty(cx));
             assert_eq!(
-                pages.presentation_assistant_value("popup_size").as_deref(),
+                pages
+                    .presentation_assistant_value("popup_size", cx)
+                    .as_deref(),
                 Some("large")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("popup_alignment")
+                    .presentation_assistant_value("popup_alignment", cx)
                     .as_deref(),
                 Some("top_center")
             );
             assert_eq!(
-                pages.presentation_assistant_value("main_keymap").as_deref(),
+                pages
+                    .presentation_assistant_value("main_keymap", cx)
+                    .as_deref(),
                 Some("Emacs")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("show_alternative_keymap")
+                    .presentation_assistant_value("show_alternative_keymap", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("alternative_keymap")
+                    .presentation_assistant_value("alternative_keymap", cx)
                     .as_deref(),
                 Some("$default")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("show_action_descriptions")
+                    .presentation_assistant_value("show_action_descriptions", cx)
                     .as_deref(),
                 Some("false")
             );
-            assert_eq!(pages.presentation_assistant_menu_open(), None);
+            assert_eq!(pages.presentation_assistant_menu_open(cx), None);
         }
         assert_eq!(input_value(&pages2, "duration", cx), "7");
         assert_eq!(input_value(&pages2, "main_label", cx), "自定义标签");
@@ -790,37 +802,41 @@ fn presentation_assistant_schema_validation_and_empty_label(cx: &mut TestAppCont
             assert!(!pages.presentation_assistant_is_dirty(cx));
             assert_eq!(
                 pages
-                    .presentation_assistant_value("show_action_descriptions")
+                    .presentation_assistant_value("show_action_descriptions", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.presentation_assistant_value("popup_size").as_deref(),
+                pages
+                    .presentation_assistant_value("popup_size", cx)
+                    .as_deref(),
                 Some("small")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("popup_alignment")
+                    .presentation_assistant_value("popup_alignment", cx)
                     .as_deref(),
                 Some("top_right")
             );
             assert_eq!(
-                pages.presentation_assistant_value("main_keymap").as_deref(),
+                pages
+                    .presentation_assistant_value("main_keymap", cx)
+                    .as_deref(),
                 Some("Eclipse")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("show_alternative_keymap")
+                    .presentation_assistant_value("show_alternative_keymap", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("alternative_keymap")
+                    .presentation_assistant_value("alternative_keymap", cx)
                     .as_deref(),
                 Some("Emacs")
             );
-            assert_eq!(pages.presentation_assistant_menu_open(), None);
+            assert_eq!(pages.presentation_assistant_menu_open(cx), None);
         }
         assert_eq!(input_value(&pages_entity, "duration", cx), "9");
         assert_eq!(input_value(&pages_entity, "main_label", cx), "Eclipse 标签");
@@ -859,28 +875,32 @@ fn presentation_assistant_schema_validation_and_empty_label(cx: &mut TestAppCont
             let pages = pages_entity.read(cx);
             assert!(!pages.presentation_assistant_is_dirty(cx));
             assert_eq!(
-                pages.presentation_assistant_value("popup_size").as_deref(),
+                pages
+                    .presentation_assistant_value("popup_size", cx)
+                    .as_deref(),
                 Some("medium")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("popup_alignment")
+                    .presentation_assistant_value("popup_alignment", cx)
                     .as_deref(),
                 Some("bottom_center")
             );
             assert_eq!(
-                pages.presentation_assistant_value("main_keymap").as_deref(),
+                pages
+                    .presentation_assistant_value("main_keymap", cx)
+                    .as_deref(),
                 Some("$default")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("alternative_keymap")
+                    .presentation_assistant_value("alternative_keymap", cx)
                     .as_deref(),
                 Some("Mac OS X 10.5+")
             );
             assert_eq!(
                 pages
-                    .presentation_assistant_value("show_action_descriptions")
+                    .presentation_assistant_value("show_action_descriptions", cx)
                     .as_deref(),
                 Some("true")
             );

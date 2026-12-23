@@ -103,16 +103,16 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         }
         // 默认选中 Main Menu（主菜单），无自定义项/隐藏组。
         assert_eq!(
-            pages.read_with(cx, |pages, _| pages
-                .menus_toolbars_value("selected")
+            pages.read_with(cx, |pages, cx| pages
+                .menus_toolbars_value("selected", cx)
                 .unwrap_or_default()),
             vec!["g:主菜单".to_string()]
         );
-        assert!(!pages.read(cx).menus_toolbars_is_dirty());
+        assert!(!pages.read(cx).menus_toolbars_is_dirty(cx));
         assert!(
             pages
                 .read(cx)
-                .menus_toolbars_value("custom")
+                .menus_toolbars_value("custom", cx)
                 .unwrap_or_default()
                 .is_empty()
         );
@@ -155,8 +155,8 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         window.render_frame(cx);
         window.click("settings-menus-toolbars-add-option-2", cx);
         window.render_frame(cx);
-        let custom = pages.read_with(cx, |pages, _| {
-            pages.menus_toolbars_value("custom").unwrap_or_default()
+        let custom = pages.read_with(cx, |pages, cx| {
+            pages.menus_toolbars_value("custom", cx).unwrap_or_default()
         });
         assert_eq!(custom.len(), 2);
         assert_eq!(custom[0], "主工具栏\u{1f}全部保存");
@@ -171,7 +171,7 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
                 .is_some()
         );
         let input: gpui_kit::Entity<InputState> =
-            pages.read_with(cx, |pages, _| pages.menus_edit_input());
+            pages.read_with(cx, |pages, cx| pages.menus_edit_input(cx));
         input.update(cx, |input, cx| {
             input.set_value("运行全部", window, cx);
         });
@@ -179,8 +179,8 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         window.click("settings-menus-toolbars-edit-save", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages.read_with(cx, |pages, _| pages
-                .menus_toolbars_value("custom")
+            pages.read_with(cx, |pages, cx| pages
+                .menus_toolbars_value("custom", cx)
                 .unwrap_or_default())[1],
             "主工具栏\u{1f}运行全部"
         );
@@ -188,8 +188,8 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         window.click("settings-menus-toolbars-up", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages.read_with(cx, |pages, _| pages
-                .menus_toolbars_value("custom")
+            pages.read_with(cx, |pages, cx| pages
+                .menus_toolbars_value("custom", cx)
                 .unwrap_or_default())[0],
             "主工具栏\u{1f}运行全部"
         );
@@ -198,8 +198,8 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         window.render_frame(cx);
         assert_eq!(
             pages
-                .read_with(cx, |pages, _| pages
-                    .menus_toolbars_value("custom")
+                .read_with(cx, |pages, cx| pages
+                    .menus_toolbars_value("custom", cx)
                     .unwrap_or_default())
                 .len(),
             1
@@ -230,8 +230,8 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         );
         assert!(
             pages
-                .read_with(cx, |pages, _| pages
-                    .menus_toolbars_value("custom")
+                .read_with(cx, |pages, cx| pages
+                    .menus_toolbars_value("custom", cx)
                     .unwrap_or_default())
                 .is_empty()
         );
@@ -248,7 +248,7 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         window.click("settings-menus-toolbars-delete", cx);
         window.render_frame(cx);
         // 搜索过滤：输入 “VCS” 只剩包含 VCS 的行。
-        let search = pages.read_with(cx, |pages, _| pages.menus_search_input());
+        let search = pages.read_with(cx, |pages, cx| pages.menus_search_input(cx));
         search.update(cx, |input, cx| {
             input.set_value("VCS", window, cx);
         });
@@ -271,7 +271,7 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         window.render_frame(cx);
     })
     .unwrap();
-    cx.read(|cx| assert!(!pages.read(cx).menus_toolbars_is_dirty()));
+    cx.read(|cx| assert!(!pages.read(cx).menus_toolbars_is_dirty(cx)));
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
     let hidden = settings
@@ -289,7 +289,7 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
         window.render_frame(cx);
         window.click("settings-menus-toolbars-restore-all", cx);
         window.render_frame(cx);
-        assert!(pages.read(cx).menus_toolbars_is_dirty());
+        assert!(pages.read(cx).menus_toolbars_is_dirty(cx));
         _view.update(cx, |view, cx| {
             view.pages_controller()
                 .borrow_mut()
@@ -300,11 +300,11 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages.read(cx).menus_toolbars_is_dirty());
+        assert!(!pages.read(cx).menus_toolbars_is_dirty(cx));
         assert_eq!(
             pages
                 .read(cx)
-                .menus_toolbars_value("hidden")
+                .menus_toolbars_value("hidden", cx)
                 .unwrap_or_default(),
             vec!["主菜单".to_string()]
         );
@@ -315,8 +315,8 @@ fn menus_toolbars_page_tree_customize_apply_persist_and_restore(cx: &mut TestApp
     })
     .unwrap();
     assert_eq!(
-        pages2.read_with(cx, |pages, _| pages
-            .menus_toolbars_value("custom")
+        pages2.read_with(cx, |pages, cx| pages
+            .menus_toolbars_value("custom", cx)
             .unwrap_or_default()),
         vec!["主工具栏\u{1f}终端".to_string()]
     );

@@ -134,24 +134,24 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
         }
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.quick_lists_len(), 0);
-            assert_eq!(pages.quick_lists_selected(), None);
+            assert_eq!(pages.quick_lists_len(cx), 0);
+            assert_eq!(pages.quick_lists_selected(cx), None);
             assert!(!pages.quick_lists_is_dirty(cx));
-            assert!(!pages.quick_lists_dialog_open());
+            assert!(!pages.quick_lists_dialog_open(cx));
         }
 
         // 空态点击禁用的移除按钮不产生条目。
         window.click("settings-quick-lists-remove", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).quick_lists_len(), 0);
+        assert_eq!(pages_entity.read(cx).quick_lists_len(cx), 0);
 
         // + 添加空条目并自动选中，右侧显示显示名称/描述与动作盒。
         window.click("settings-quick-lists-add", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.quick_lists_len(), 1);
-            assert_eq!(pages.quick_lists_selected(), Some(0));
+            assert_eq!(pages.quick_lists_len(cx), 1);
+            assert_eq!(pages.quick_lists_selected(cx), Some(0));
             assert_eq!(
                 pages.quick_lists_item(0, cx),
                 Some((String::new(), String::new(), Vec::new()))
@@ -178,13 +178,13 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
         // 名称与描述实时同步到草稿。
         let name_input = pages_entity
             .read(cx)
-            .quick_lists_input("name")
+            .quick_lists_input("name", cx)
             .expect("名称输入");
         name_input.update(cx, |input, cx| input.set_value("我的列表", window, cx));
         window.render_frame(cx);
         let description_input = pages_entity
             .read(cx)
-            .quick_lists_input("description")
+            .quick_lists_input("description", cx)
             .expect("描述输入");
         description_input.update(cx, |input, cx| input.set_value("常用操作", window, cx));
         window.render_frame(cx);
@@ -202,14 +202,14 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
                 pages.quick_lists_item(0, cx).unwrap().2,
                 vec!["QuickList.$Separator$".to_string()]
             );
-            assert_eq!(pages.quick_lists_selected_action(), Some(0));
+            assert_eq!(pages.quick_lists_selected_action(cx), Some(0));
         }
         assert!(window.try_find("settings-quick-lists-action-0").is_some());
 
         // 打开「将操作添加到快速列表」弹层，搜索并勾选真实动作「复制(C)」，确认追加。
         window.click("settings-quick-lists-add-actions", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).quick_lists_dialog_open());
+        assert!(pages_entity.read(cx).quick_lists_dialog_open(cx));
         for id in [
             "settings-quick-lists-dialog",
             "settings-quick-lists-dialog-search",
@@ -221,7 +221,7 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
         }
         let search_input = pages_entity
             .read(cx)
-            .quick_lists_input("dialog_search")
+            .quick_lists_input("dialog_search", cx)
             .expect("弹层搜索框");
         search_input.update(cx, |input, cx| input.set_value("复制", window, cx));
         window.render_frame(cx);
@@ -232,17 +232,17 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
         );
         window.click("settings-quick-lists-dialog-action-copy", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).quick_lists_dialog_selected(), 1);
+        assert_eq!(pages_entity.read(cx).quick_lists_dialog_selected(cx), 1);
         window.click("settings-quick-lists-dialog-ok", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).quick_lists_dialog_open());
+        assert!(!pages_entity.read(cx).quick_lists_dialog_open(cx));
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
                 pages.quick_lists_item(0, cx).unwrap().2,
                 vec!["QuickList.$Separator$".to_string(), "$Copy".to_string()]
             );
-            assert_eq!(pages.quick_lists_selected_action(), Some(1));
+            assert_eq!(pages.quick_lists_selected_action(cx), Some(1));
         }
         assert!(window.try_find("settings-quick-lists-action-1").is_some());
 
@@ -251,7 +251,7 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
         window.render_frame(cx);
         let search_input = pages_entity
             .read(cx)
-            .quick_lists_input("dialog_search")
+            .quick_lists_input("dialog_search", cx)
             .expect("弹层搜索框");
         search_input.update(cx, |input, cx| input.set_value("复制", window, cx));
         window.render_frame(cx);
@@ -273,7 +273,7 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
                 pages.quick_lists_item(0, cx).unwrap().2,
                 vec!["$Copy".to_string(), "QuickList.$Separator$".to_string()]
             );
-            assert_eq!(pages.quick_lists_selected_action(), Some(0));
+            assert_eq!(pages.quick_lists_selected_action(cx), Some(0));
         }
         window.click("settings-quick-lists-move-action-down", cx);
         window.render_frame(cx);
@@ -281,10 +281,16 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
             pages_entity.read(cx).quick_lists_item(0, cx).unwrap().2,
             vec!["QuickList.$Separator$".to_string(), "$Copy".to_string()]
         );
-        assert_eq!(pages_entity.read(cx).quick_lists_selected_action(), Some(1));
+        assert_eq!(
+            pages_entity.read(cx).quick_lists_selected_action(cx),
+            Some(1)
+        );
         window.click("settings-quick-lists-action-0", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).quick_lists_selected_action(), Some(0));
+        assert_eq!(
+            pages_entity.read(cx).quick_lists_selected_action(cx),
+            Some(0)
+        );
         window.click("settings-quick-lists-remove-action", cx);
         window.render_frame(cx);
         assert_eq!(
@@ -295,15 +301,15 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
         // 第二个条目：仅填描述不填名称 → Apply 报 IDEA ensureNonEmptyNames 错误。
         window.click("settings-quick-lists-add", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).quick_lists_len(), 2);
-        assert_eq!(pages_entity.read(cx).quick_lists_selected(), Some(1));
+        assert_eq!(pages_entity.read(cx).quick_lists_len(cx), 2);
+        assert_eq!(pages_entity.read(cx).quick_lists_selected(cx), Some(1));
         let name_input = pages_entity
             .read(cx)
-            .quick_lists_input("name")
+            .quick_lists_input("name", cx)
             .expect("名称输入");
         let description_input = pages_entity
             .read(cx)
-            .quick_lists_input("description")
+            .quick_lists_input("description", cx)
             .expect("描述输入");
         description_input.update(cx, |input, cx| input.set_value("没有名称", window, cx));
         window.render_frame(cx);
@@ -314,7 +320,7 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
             Some("快速列表应具有非空名称".to_string())
         );
         assert!(pages_entity.read(cx).quick_lists_is_dirty(cx));
-        assert_eq!(pages_entity.read(cx).quick_lists_len(), 2);
+        assert_eq!(pages_entity.read(cx).quick_lists_len(cx), 2);
         assert_eq!(quick_lists_persisted(cx), json!([]));
 
         // 补上名称后 Apply 成功，持久化两条（字段去除首尾空白）。
@@ -354,15 +360,19 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
         {
             let pages = pages_entity.read(cx);
             assert!(!pages.quick_lists_is_dirty(cx));
-            assert_eq!(pages.quick_lists_len(), 2);
-            assert_eq!(pages.quick_lists_selected(), Some(0));
+            assert_eq!(pages.quick_lists_len(cx), 2);
+            assert_eq!(pages.quick_lists_selected(cx), Some(0));
             assert_eq!(
-                pages.quick_lists_input("name").unwrap().read(cx).value(),
+                pages
+                    .quick_lists_input("name", cx)
+                    .unwrap()
+                    .read(cx)
+                    .value(),
                 "我的列表"
             );
             assert_eq!(
                 pages
-                    .quick_lists_input("description")
+                    .quick_lists_input("description", cx)
                     .unwrap()
                     .read(cx)
                     .value(),
@@ -377,8 +387,8 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);
         let pages = pages2.read(cx);
-        assert_eq!(pages.quick_lists_len(), 2);
-        assert_eq!(pages.quick_lists_selected(), Some(0));
+        assert_eq!(pages.quick_lists_len(cx), 2);
+        assert_eq!(pages.quick_lists_selected(cx), Some(0));
         assert!(!pages.quick_lists_is_dirty(cx));
         assert_eq!(
             pages.quick_lists_item(0, cx),
@@ -393,7 +403,11 @@ fn quick_lists_page_add_edit_actions_apply_persist_and_reset(cx: &mut TestAppCon
             Some(("第二个".to_string(), "没有名称".to_string(), Vec::new()))
         );
         assert_eq!(
-            pages.quick_lists_input("name").unwrap().read(cx).value(),
+            pages
+                .quick_lists_input("name", cx)
+                .unwrap()
+                .read(cx)
+                .value(),
             "我的列表"
         );
         assert!(window.try_find("settings-quick-lists-action-0").is_some());
@@ -411,8 +425,8 @@ fn quick_lists_empty_item_removed_validation_and_remove_persist(cx: &mut TestApp
         window.render_frame(cx);
         window.click("settings-quick-lists-add", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).quick_lists_len(), 1);
-        assert_eq!(pages_entity.read(cx).quick_lists_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).quick_lists_len(cx), 1);
+        assert_eq!(pages_entity.read(cx).quick_lists_selected(cx), Some(0));
 
         // 空名称 + 分隔符动作 → 校验失败。
         window.click("settings-quick-lists-add-separator", cx);
@@ -432,8 +446,8 @@ fn quick_lists_empty_item_removed_validation_and_remove_persist(cx: &mut TestApp
         window.render_frame(cx);
         assert_eq!(view_message(window), Some("设置已应用".to_string()));
         let pages = pages_entity.read(cx);
-        assert_eq!(pages.quick_lists_len(), 0);
-        assert_eq!(pages.quick_lists_selected(), None);
+        assert_eq!(pages.quick_lists_len(cx), 0);
+        assert_eq!(pages.quick_lists_selected(cx), None);
         assert!(!pages.quick_lists_is_dirty(cx));
         assert!(window.try_find("settings-quick-lists-empty").is_some());
         assert!(
@@ -448,11 +462,11 @@ fn quick_lists_empty_item_removed_validation_and_remove_persist(cx: &mut TestApp
         window.render_frame(cx);
         let name_input = pages_entity
             .read(cx)
-            .quick_lists_input("name")
+            .quick_lists_input("name", cx)
             .expect("名称输入");
         let description_input = pages_entity
             .read(cx)
-            .quick_lists_input("description")
+            .quick_lists_input("description", cx)
             .expect("描述输入");
         name_input.update(cx, |input, cx| input.set_value("  名称  ", window, cx));
         description_input.update(cx, |input, cx| input.set_value("  描述  ", window, cx));
@@ -485,7 +499,7 @@ fn quick_lists_empty_item_removed_validation_and_remove_persist(cx: &mut TestApp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .quick_lists_input("name")
+                .quick_lists_input("name", cx)
                 .unwrap()
                 .read(cx)
                 .value(),
@@ -495,8 +509,8 @@ fn quick_lists_empty_item_removed_validation_and_remove_persist(cx: &mut TestApp
         // 移除唯一条目并 Apply 持久化空列表。
         window.click("settings-quick-lists-remove", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).quick_lists_len(), 0);
-        assert_eq!(pages_entity.read(cx).quick_lists_selected(), None);
+        assert_eq!(pages_entity.read(cx).quick_lists_len(cx), 0);
+        assert_eq!(pages_entity.read(cx).quick_lists_selected(cx), None);
         window.click("settings-apply", cx);
         window.render_frame(cx);
         assert_eq!(view_message(window), Some("设置已应用".to_string()));

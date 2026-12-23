@@ -20,7 +20,8 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("system-settings.date-format");
 const DEFAULT_PATTERN: &str = "dd MMM yyyy";
@@ -36,7 +37,7 @@ fn storage_key(key: &str) -> String {
     format!("{PREFIX}.{key}")
 }
 
-pub(super) fn register_schema(settings: Option<&SettingsService>) {
+fn register_schema(settings: Option<&SettingsService>) {
     let Some(settings) = settings else {
         return;
     };
@@ -61,51 +62,26 @@ pub(super) fn register_schema(settings: Option<&SettingsService>) {
     }
 }
 
-/// 日期格式页草稿状态；日期模式文本保存在 `InputState`。
-pub(super) struct DateFormatUiState {
-    pub(super) input: Entity<InputState>,
-    override_system: bool,
-    use_24_hour: bool,
-    pretty_formatting: bool,
-    baseline_override: bool,
-    baseline_use_24_hour: bool,
-    baseline_pretty: bool,
-    baseline_pattern: String,
-}
-
-impl DateFormatUiState {
-    pub(super) fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
-        register_schema(settings);
-        let mut override_system = false;
-        let mut use_24_hour = true;
-        let mut pretty_formatting = true;
-        let mut pattern = DEFAULT_PATTERN.to_string();
-        if let Some(settings) = settings {
-            if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[0])) {
-                override_system = value;
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<DateFormatUiState> {
+    OwnedPage::new(cx, |cx| {
+        let settings = init.settings.clone();
+        register_schema(settings.as_ref());
+        let (override_system, use_24_hour, pretty_formatting, pattern) =
+            load_state(settings.as_ref());
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(pattern.clone()));
+        let input_watch = cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
             }
-            if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[1])) {
-                use_24_hour = value;
-            }
-            if let Ok(Value::String(value)) = settings.get_raw(&storage_key(KEYS[2]))
-                && validate_pattern(&value).is_ok()
-            {
-                pattern = value;
-            }
-            if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[3])) {
-                pretty_formatting = value;
-            }
-        }
-        let initial = pattern.clone();
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).default_value(SharedString::from(initial.clone()))
         });
-        Self {
+        DateFormatUiState {
+            settings,
             input,
+            _input_watch: input_watch,
             override_system,
             use_24_hour,
             pretty_formatting,
@@ -114,33 +90,133 @@ impl DateFormatUiState {
             baseline_pretty: pretty_formatting,
             baseline_pattern: pattern,
         }
-    }
+    })
+}
 
-    pub(super) fn pattern(&self, cx: &App) -> String {
-        self.input.read(cx).value().to_string()
-    }
-
-    fn reload(&mut self, settings: Option<&SettingsService>, window: &mut Window, cx: &mut App) {
-        let mut override_system = false;
-        let mut use_24_hour = true;
-        let mut pretty_formatting = true;
-        let mut pattern = DEFAULT_PATTERN.to_string();
-        if let Some(settings) = settings {
-            if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[0])) {
-                override_system = value;
-            }
-            if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[1])) {
-                use_24_hour = value;
-            }
-            if let Ok(Value::String(value)) = settings.get_raw(&storage_key(KEYS[2]))
-                && validate_pattern(&value).is_ok()
-            {
-                pattern = value;
-            }
-            if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[3])) {
-                pretty_formatting = value;
-            }
+fn load_state(settings: Option<&SettingsService>) -> (bool, bool, bool, SharedString) {
+    let mut override_system = false;
+    let mut use_24_hour = true;
+    let mut pretty_formatting = true;
+    let mut pattern = SharedString::from(DEFAULT_PATTERN);
+    if let Some(settings) = settings {
+        if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[0])) {
+            override_system = value;
         }
+        if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[1])) {
+            use_24_hour = value;
+        }
+        if let Ok(Value::String(value)) = settings.get_raw(&storage_key(KEYS[2]))
+            && validate_pattern(&value).is_ok()
+        {
+            pattern = value.into();
+        }
+        if let Ok(Value::Bool(value)) = settings.get_raw(&storage_key(KEYS[3])) {
+            pretty_formatting = value;
+        }
+    }
+    (override_system, use_24_hour, pretty_formatting, pattern)
+}
+
+/// 日期格式页草稿状态；日期模式文本保存在 `InputState`。
+pub(super) struct DateFormatUiState {
+    settings: Option<SettingsService>,
+    input: Entity<InputState>,
+    _input_watch: Subscription,
+    override_system: bool,
+    use_24_hour: bool,
+    pretty_formatting: bool,
+    baseline_override: bool,
+    baseline_use_24_hour: bool,
+    baseline_pretty: bool,
+    baseline_pattern: SharedString,
+}
+
+impl DateFormatUiState {
+    fn pattern(&self, cx: &App) -> SharedString {
+        self.input.read(cx).value()
+    }
+
+    fn toggle_override(&mut self, cx: &mut Context<Self>) {
+        self.override_system = !self.override_system;
+        cx.notify();
+    }
+
+    fn toggle_24_hour(&mut self, cx: &mut Context<Self>) {
+        if self.override_system {
+            self.use_24_hour = !self.use_24_hour;
+            cx.notify();
+        }
+    }
+
+    fn toggle_pretty(&mut self, cx: &mut Context<Self>) {
+        self.pretty_formatting = !self.pretty_formatting;
+        cx.notify();
+    }
+}
+
+impl OwnedPageState for DateFormatUiState {
+    const PAGE_ID: &'static str = "system-settings.date-format";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.input.clone()]
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.override_system != self.baseline_override
+            || self.use_24_hour != self.baseline_use_24_hour
+            || self.pretty_formatting != self.baseline_pretty
+            || self.pattern(cx) != self.baseline_pattern
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        validate_pattern(&self.pattern(cx))
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let pattern = self.pattern(cx);
+        let mut updates = Vec::new();
+        if self.override_system != self.baseline_override {
+            updates.push((
+                storage_key(KEYS[0]),
+                SettingScope::Application,
+                Value::Bool(self.override_system),
+            ));
+        }
+        if self.use_24_hour != self.baseline_use_24_hour {
+            updates.push((
+                storage_key(KEYS[1]),
+                SettingScope::Application,
+                Value::Bool(self.use_24_hour),
+            ));
+        }
+        if pattern != self.baseline_pattern {
+            updates.push((
+                storage_key(KEYS[2]),
+                SettingScope::Application,
+                Value::String(pattern.to_string()),
+            ));
+        }
+        if self.pretty_formatting != self.baseline_pretty {
+            updates.push((
+                storage_key(KEYS[3]),
+                SettingScope::Application,
+                Value::Bool(self.pretty_formatting),
+            ));
+        }
+        updates
+    }
+
+    fn mark_saved(&mut self, cx: &App) {
+        self.baseline_override = self.override_system;
+        self.baseline_use_24_hour = self.use_24_hour;
+        self.baseline_pretty = self.pretty_formatting;
+        self.baseline_pattern = self.pattern(cx);
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (override_system, use_24_hour, pretty_formatting, pattern) =
+            load_state(self.settings.as_ref());
         self.override_system = override_system;
         self.use_24_hour = use_24_hour;
         self.pretty_formatting = pretty_formatting;
@@ -150,125 +226,14 @@ impl DateFormatUiState {
         self.baseline_pattern = pattern.clone();
         self.input
             .update(cx, |input, cx| input.set_value(pattern, window, cx));
-    }
-}
-
-pub(super) fn watch_input(
-    input: &Entity<InputState>,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Subscription {
-    cx.subscribe(input, |_this, _, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Change) {
-            cx.notify();
-        }
-    })
-}
-
-impl SettingsPagesHost {
-    fn date_format_toggle_override(&mut self, cx: &mut Context<Self>) {
-        self.date_format_ui.override_system = !self.date_format_ui.override_system;
         cx.notify();
     }
 
-    fn date_format_toggle_24(&mut self, cx: &mut Context<Self>) {
-        if self.date_format_ui.override_system {
-            self.date_format_ui.use_24_hour = !self.date_format_ui.use_24_hour;
-            cx.notify();
-        }
-    }
-
-    fn date_format_toggle_pretty(&mut self, cx: &mut Context<Self>) {
-        self.date_format_ui.pretty_formatting = !self.date_format_ui.pretty_formatting;
-        cx.notify();
-    }
-
-    pub(super) fn date_format_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        self.date_format_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub fn date_format_override(&self) -> bool {
-        self.date_format_ui.override_system
-    }
-
-    pub fn date_format_use_24(&self) -> bool {
-        self.date_format_ui.use_24_hour
-    }
-
-    pub fn date_format_pretty(&self) -> bool {
-        self.date_format_ui.pretty_formatting
-    }
-
-    pub fn date_format_pattern(&self, cx: &App) -> String {
-        self.date_format_ui.pattern(cx)
-    }
-
-    pub fn date_format_input(&self) -> Entity<InputState> {
-        self.date_format_ui.input.clone()
-    }
-
-    pub fn date_format_is_dirty(&self, cx: &App) -> bool {
-        self.date_format_ui.override_system != self.date_format_ui.baseline_override
-            || self.date_format_ui.use_24_hour != self.date_format_ui.baseline_use_24_hour
-            || self.date_format_ui.pretty_formatting != self.date_format_ui.baseline_pretty
-            || self.date_format_ui.pattern(cx) != self.date_format_ui.baseline_pattern
-    }
-
-    pub(super) fn date_format_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        let state = &self.date_format_ui;
-        let pattern = state.pattern(cx);
-        let mut updates = Vec::new();
-        if state.override_system != state.baseline_override {
-            updates.push((
-                storage_key(KEYS[0]),
-                SettingScope::Application,
-                Value::Bool(state.override_system),
-            ));
-        }
-        if state.use_24_hour != state.baseline_use_24_hour {
-            updates.push((
-                storage_key(KEYS[1]),
-                SettingScope::Application,
-                Value::Bool(state.use_24_hour),
-            ));
-        }
-        if pattern != state.baseline_pattern {
-            updates.push((
-                storage_key(KEYS[2]),
-                SettingScope::Application,
-                Value::String(pattern),
-            ));
-        }
-        if state.pretty_formatting != state.baseline_pretty {
-            updates.push((
-                storage_key(KEYS[3]),
-                SettingScope::Application,
-                Value::Bool(state.pretty_formatting),
-            ));
-        }
-        updates
-    }
-
-    pub(super) fn date_format_mark_saved(&mut self, cx: &App) {
-        let state = &mut self.date_format_ui;
-        state.baseline_override = state.override_system;
-        state.baseline_use_24_hour = state.use_24_hour;
-        state.baseline_pretty = state.pretty_formatting;
-        state.baseline_pattern = state.pattern(cx);
-    }
-
-    pub(super) fn validate_date_format(&self, cx: &App) -> Result<(), String> {
-        let pattern = self.date_format_ui.pattern(cx);
-        validate_pattern(&pattern).map_err(|error| error.to_string())
-    }
-
-    pub(super) fn date_format_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.date_format_ui;
-        let override_system = state.override_system;
-        let use_24_hour = state.use_24_hour;
-        let pretty_formatting = state.pretty_formatting;
-        let pattern = state.pattern(cx);
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let override_system = self.override_system;
+        let use_24_hour = self.use_24_hour;
+        let pretty_formatting = self.pretty_formatting;
+        let pattern = self.pattern(cx);
         let pattern_error = validate_pattern(&pattern).err();
         let preview = match format_preview(&pattern, use_24_hour) {
             Ok(text) => text,
@@ -302,13 +267,12 @@ impl SettingsPagesHost {
                 true,
                 s,
                 move |_: &ClickEvent, _, cx| {
-                    let _ =
-                        weak_override.update(cx, |this, cx| this.date_format_toggle_override(cx));
+                    let _ = weak_override.update(cx, |this, cx| this.toggle_override(cx));
                 },
             ))
             .child(controls::label("重写系统日期和时间格式", s));
 
-        let input_element = Input::new(&state.input)
+        let input_element = Input::new(&self.input)
             .aria_label("日期格式")
             .cleanable(false)
             .focus_bordered(false)
@@ -374,7 +338,7 @@ impl SettingsPagesHost {
                 override_system,
                 s,
                 move |_: &ClickEvent, _, cx| {
-                    let _ = weak_24.update(cx, |this, cx| this.date_format_toggle_24(cx));
+                    let _ = weak_24.update(cx, |this, cx| this.toggle_24_hour(cx));
                 },
             ))
             .child(
@@ -413,7 +377,7 @@ impl SettingsPagesHost {
                 true,
                 s,
                 move |_: &ClickEvent, _, cx| {
-                    let _ = weak_pretty.update(cx, |this, cx| this.date_format_toggle_pretty(cx));
+                    let _ = weak_pretty.update(cx, |this, cx| this.toggle_pretty(cx));
                 },
             ))
             .child(controls::label("使用美化的格式", s));
@@ -498,6 +462,36 @@ impl SettingsPagesHost {
             .child(div().pt(px(20.)).child(pretty_row))
             .child(div().pt(px(7.)).child(pretty_comment))
             .into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn date_format_override(&self, cx: &App) -> bool {
+        self.owned_page_state::<DateFormatUiState>(cx)
+            .override_system
+    }
+
+    pub fn date_format_use_24(&self, cx: &App) -> bool {
+        self.owned_page_state::<DateFormatUiState>(cx).use_24_hour
+    }
+
+    pub fn date_format_pretty(&self, cx: &App) -> bool {
+        self.owned_page_state::<DateFormatUiState>(cx)
+            .pretty_formatting
+    }
+
+    pub fn date_format_pattern(&self, cx: &App) -> String {
+        self.owned_page_state::<DateFormatUiState>(cx)
+            .pattern(cx)
+            .to_string()
+    }
+
+    pub fn date_format_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<DateFormatUiState>(cx).input.clone()
+    }
+
+    pub fn date_format_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<DateFormatUiState>(cx).is_dirty(cx)
     }
 }
 

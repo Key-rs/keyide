@@ -55,6 +55,36 @@ pub const APPEARANCE_SETTINGS_KEY: &str = "appearance.settings";
 pub const SECURITY_SETTINGS_KEY: &str = "security.settings";
 pub const TELEMETRY_SETTINGS_KEY: &str = "telemetry.settings";
 pub const UPDATER_SETTINGS_KEY: &str = "updater.settings";
+pub(crate) const ADVANCED_RECENT_FILES_KEY: &str = "advanced-settings.ide.max.recent.files";
+pub(crate) const ADVANCED_TOOL_WINDOW_DRAG_KEY: &str =
+    "advanced-settings.ide.tool.window.header.dnd";
+pub(crate) const DEFAULT_RECENT_FILES_LIMIT: i32 = 50;
+pub(crate) const DEFAULT_TOOL_WINDOW_HEADER_DRAG: bool = true;
+
+pub(crate) fn recent_files_limit_key() -> SettingKey<i32> {
+    SettingKey::new(
+        ADVANCED_RECENT_FILES_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Application,
+        DEFAULT_RECENT_FILES_LIMIT,
+    )
+    .with_validator(|limit| {
+        if *limit >= 0 {
+            Ok(())
+        } else {
+            Err("Recent files limit must be non-negative".to_string())
+        }
+    })
+}
+
+pub(crate) fn tool_window_header_drag_key() -> SettingKey<bool> {
+    SettingKey::new(
+        ADVANCED_TOOL_WINDOW_DRAG_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Application,
+        DEFAULT_TOOL_WINDOW_HEADER_DRAG,
+    )
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(crate = "keyide_platform::serde", rename_all = "camelCase")]
@@ -411,6 +441,12 @@ pub fn register_schema(application: &Application) -> Result<(), SettingsError> {
     }
     if !service.is_registered(UPDATER_SETTINGS_KEY) {
         service.register(&updater_settings_key())?;
+    }
+    if !service.is_registered(ADVANCED_RECENT_FILES_KEY) {
+        service.register(&recent_files_limit_key())?;
+    }
+    if !service.is_registered(ADVANCED_TOOL_WINDOW_DRAG_KEY) {
+        service.register(&tool_window_header_drag_key())?;
     }
     Ok(())
 }

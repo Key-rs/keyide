@@ -31,6 +31,21 @@ impl MessageBundle {
         }
     }
 
+    /// Creates a bundle with IntelliJ's `bundle:key` identity for compatibility.
+    pub fn with_bundle_messages(
+        locale: impl Into<String>,
+        bundle: &str,
+        messages: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        let mut result = Self::new(locale);
+        result.messages.extend(
+            messages
+                .into_iter()
+                .map(|(key, value)| (format!("{bundle}:{key}"), value)),
+        );
+        result
+    }
+
     pub fn with_message(mut self, key: impl Into<String>, text: impl Into<String>) -> Self {
         self.messages.insert(key.into(), text.into());
         self
@@ -123,20 +138,45 @@ impl I18nService {
     }
 
     pub fn text(&self, key: &str) -> Option<String> {
+        self.text_in_bundle(None, key)
+    }
+
+    /// Resolves an IntelliJ-compatible bundle/key pair without flattening the public key.
+    pub fn text_in_bundle(&self, bundle: Option<&str>, key: &str) -> Option<String> {
+        let qualified = bundle.map(|bundle| format!("{bundle}:{key}"));
         let data = self.inner.borrow();
         let lookup = |locale: &str| {
-            data.bundles
-                .get(locale)
-                .and_then(|messages| messages.get(key))
-                .cloned()
+            data.bundles.get(locale).and_then(|messages| {
+                qualified
+                    .as_ref()
+                    .and_then(|qualified| messages.get(qualified))
+                    .or_else(|| messages.get(key))
+                    .cloned()
+            })
         };
         lookup(&data.current_locale)
             .or_else(|| lookup(&data.default_locale))
             .or_else(|| lookup(FALLBACK_LOCALE))
     }
 
+    pub fn format_in_bundle(&self, bundle: &str, key: &str, args: &[(&str, &str)]) -> String {
+        let mut text = self
+            .text_in_bundle(Some(bundle), key)
+            .unwrap_or_else(|| key.to_string());
+        for (name, value) in args {
+            text = text.replace(&format!("{{{name}}}"), value);
+        }
+        text
+    }
+
     pub fn text_or_key(&self, key: &str) -> String {
         self.text(key).unwrap_or_else(|| key.to_string())
+    }
+
+    /// 按 IntelliJ bundle/key 查找；缺失 key 原样返回。
+    pub fn text_or_key_in_bundle(&self, bundle: &str, key: &str) -> String {
+        self.text_in_bundle(Some(bundle), key)
+            .unwrap_or_else(|| key.to_string())
     }
 
     /// 读取当前语言文本并替换 `{name}` 占位符；缺失 key 原样返回 key。
@@ -180,6 +220,41 @@ mod tests {
                     .with_message("greet", "Hello, {name} ({count})"),
             );
         }
+    }
+
+    #[test]
+    fn bundle_identity_keeps_idea_keys_compatible_and_formats_values() {
+        let service = I18nService::new();
+        service.merge_bundle(MessageBundle::with_bundle_messages(
+            "en-US",
+            "messages.IdeBundle",
+            [
+                ("button.ok".to_string(), "OK".to_string()),
+                ("message.test".to_string(), "Hello {name}".to_string()),
+            ],
+        ));
+        service.merge_bundle(MessageBundle::with_bundle_messages(
+            "zh-CN",
+            "messages.IdeBundle",
+            [
+                ("button.ok".to_string(), "确定".to_string()),
+                ("message.test".to_string(), "你好 {name}".to_string()),
+            ],
+        ));
+        service.set_locale("en-US");
+        assert_eq!(
+            service.text_or_key_in_bundle("messages.IdeBundle", "button.ok"),
+            "OK"
+        );
+        assert_eq!(
+            service.format_in_bundle("messages.IdeBundle", "message.test", &[("name", "keyide")]),
+            "Hello keyide"
+        );
+        service.set_locale("zh-CN");
+        assert_eq!(
+            service.text_or_key_in_bundle("messages.IdeBundle", "button.ok"),
+            "确定"
+        );
     }
 
     #[test]

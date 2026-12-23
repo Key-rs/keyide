@@ -20,14 +20,16 @@ use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Rgba, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, TextAlign,
-    Window, div, px,
+    WeakEntity, Window, div, px,
 };
 use crate::api::settings::ui::controls;
+use crate::settings::ui::SettingsView;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("system-settings.http-proxy");
 const CREDENTIAL_SERVICE: &str = "keyide.http-proxy";
@@ -110,10 +112,10 @@ struct ProxyInputs {
 impl ProxyInputs {
     fn new(
         window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
+        cx: &mut Context<HttpProxyUiState>,
         baseline: &DraftSnapshot,
     ) -> Self {
-        let make = |window: &mut Window, cx: &mut Context<SettingsPagesHost>, value: String| {
+        let make = |window: &mut Window, cx: &mut Context<HttpProxyUiState>, value: String| {
             cx.new(|cx| InputState::new(window, cx).default_value(SharedString::from(value)))
         };
         let password = cx.new(|cx| {
@@ -153,6 +155,11 @@ struct DraftSnapshot {
 
 /// HTTP 代理页草稿状态。
 pub(super) struct HttpProxyUiState {
+    application: Option<Application>,
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
+    _input_subscriptions: [Subscription; 6],
+    _textarea_subscription: Subscription,
     inputs: ProxyInputs,
     exceptions_dialog_input: Entity<TextareaState>,
     exceptions_dialog_open: bool,
@@ -183,7 +190,7 @@ fn disabled_icon_color() -> Hsla {
     })
 }
 
-pub(super) fn register_schema(settings: Option<&SettingsService>) {
+fn register_schema(settings: Option<&SettingsService>) {
     let Some(settings) = settings else {
         return;
     };
@@ -264,15 +271,18 @@ fn load_snapshot(
     draft
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<HttpProxyUiState> {
+    OwnedPage::new(cx, |cx| HttpProxyUiState::new(window, cx, init))
+}
+
 impl HttpProxyUiState {
-    pub(super) fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
-        register_schema(settings);
-        let baseline = load_snapshot(application, settings);
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        register_schema(init.settings.as_ref());
+        let baseline = load_snapshot(init.application.as_ref(), init.settings.as_ref());
         let inputs = ProxyInputs::new(window, cx, &baseline);
         let exceptions_dialog_input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -280,7 +290,33 @@ impl HttpProxyUiState {
                 .rows(8)
                 .soft_wrap(true)
         });
+        let input_subscriptions = [
+            &inputs.pac_url,
+            &inputs.host,
+            &inputs.port,
+            &inputs.exceptions,
+            &inputs.login,
+            &inputs.password,
+        ]
+        .map(|input| {
+            cx.subscribe(input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+        });
+        let textarea_subscription =
+            cx.subscribe(&exceptions_dialog_input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
         Self {
+            application: init.application.clone(),
+            settings: init.settings.clone(),
+            view: init.view.clone(),
+            _input_subscriptions: input_subscriptions,
+            _textarea_subscription: textarea_subscription,
             inputs,
             exceptions_dialog_input,
             exceptions_dialog_open: false,
@@ -309,11 +345,271 @@ impl HttpProxyUiState {
         }
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
+    fn close_exceptions_dialog(&mut self) {
+        self.exceptions_dialog_open = false;
+    }
+
+    fn reload(&mut self, window: &mut Window, cx: &mut App) {
+        let draft = load_snapshot(self.application.as_ref(), self.settings.as_ref());
+        self.mode = draft.mode;
+        self.pac_enabled = draft.pac_enabled;
+        self.protocol = draft.protocol;
+        self.auth = draft.auth;
+        self.remember = draft.remember;
+        self.exceptions_dialog_open = false;
+        self.exceptions_dialog_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        for (input, value) in [
+            (&self.inputs.pac_url, &draft.pac_url),
+            (&self.inputs.host, &draft.host),
+            (&self.inputs.port, &draft.port),
+            (&self.inputs.exceptions, &draft.exceptions),
+            (&self.inputs.login, &draft.login),
+            (&self.inputs.password, &draft.password),
+        ] {
+            let value = value.clone();
+            input.update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+        self.baseline = draft;
+    }
+}
+
+fn validate_pac_url(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return Err("URL 为空".to_string());
+    }
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| "URL 无效".to_string())?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty()
+        || host.contains(char::is_whitespace)
+        || host.starts_with(':')
+        || host.ends_with(':')
+    {
+        return Err("URL 无效".to_string());
+    }
+    Ok(())
+}
+
+fn validate_host(host: &str) -> Result<(), String> {
+    let host = host.trim();
+    if host.is_empty() {
+        return Err("主机名为空".to_string());
+    }
+    if host.chars().any(char::is_whitespace)
+        || host.contains('/')
+        || host.contains(':')
+        || host.contains('@')
+        || host.starts_with('.')
+        || host.ends_with('.')
+    {
+        return Err("主机值无效".to_string());
+    }
+    Ok(())
+}
+
+fn validate_draft(draft: &DraftSnapshot) -> Result<(), String> {
+    match draft.mode {
+        ProxyMode::Auto => {
+            if draft.pac_enabled {
+                validate_pac_url(&draft.pac_url)?;
+            }
+        }
+        ProxyMode::Manual => {
+            validate_host(&draft.host)?;
+            let port = draft.port.trim();
+            if port.parse::<u16>().is_err() {
+                return Err("端口号无效".to_string());
+            }
+            if draft.auth {
+                if draft.login.trim().is_empty() {
+                    return Err("登录名为空".to_string());
+                }
+                if draft.password.is_empty() {
+                    return Err("密码为空".to_string());
+                }
+            }
+        }
+        ProxyMode::Direct => {}
+    }
+    Ok(())
+}
+
+impl HttpProxyUiState {
+    fn http_proxy_set_mode(&mut self, mode: ProxyMode, cx: &mut Context<Self>) {
+        self.mode = mode;
+        if mode != ProxyMode::Manual {
+            self.close_exceptions_dialog();
+        }
+        cx.notify();
+    }
+
+    fn http_proxy_toggle_pac(&mut self, cx: &mut Context<Self>) {
+        self.pac_enabled = !self.pac_enabled;
+        cx.notify();
+    }
+
+    fn http_proxy_set_protocol(&mut self, protocol: ProxyProtocol, cx: &mut Context<Self>) {
+        self.protocol = protocol;
+        cx.notify();
+    }
+
+    fn http_proxy_toggle_auth(&mut self, cx: &mut Context<Self>) {
+        if self.mode == ProxyMode::Manual {
+            self.auth = !self.auth;
+            cx.notify();
+        }
+    }
+
+    fn http_proxy_toggle_remember(&mut self, cx: &mut Context<Self>) {
+        if self.mode == ProxyMode::Manual && self.auth {
+            self.remember = !self.remember;
+            cx.notify();
+        }
+    }
+
+    fn http_proxy_open_exceptions_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode != ProxyMode::Manual {
+            return;
+        }
+        let current = ProxyInputs::value(&self.inputs.exceptions, cx);
+        self.exceptions_dialog_input.update(cx, |input, cx| {
+            input.set_value(current, window, cx);
+        });
+        self.exceptions_dialog_open = true;
+        cx.notify();
+    }
+
+    fn http_proxy_cancel_exceptions_dialog(&mut self, cx: &mut Context<Self>) {
+        self.close_exceptions_dialog();
+        cx.notify();
+    }
+
+    fn http_proxy_confirm_exceptions_dialog(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let raw = self.exceptions_dialog_input.read(cx).value().to_string();
+        let normalized = raw
+            .split([',', '\n', '\r'])
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let exceptions = self.inputs.exceptions.clone();
+        exceptions.update(cx, |input, cx| {
+            input.set_value(normalized, window, cx);
+        });
+        self.close_exceptions_dialog();
+        cx.notify();
+    }
+
+    fn http_proxy_step_port(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode != ProxyMode::Manual {
+            return;
+        }
+        let input = self.inputs.port.clone();
+        let current: i64 = input.read(cx).value().trim().parse().unwrap_or(80);
+        let next = (current + i64::from(delta)).clamp(0, 65535);
+        let text = next.to_string();
+        input.update(cx, |input, cx| {
+            input.set_value(text, window, cx);
+        });
+        cx.notify();
+    }
+
+    fn value(&self, key: &str, cx: &App) -> Option<String> {
+        let draft = self.draft(cx);
+        Some(match key {
+            "mode" => draft.mode.as_str().to_string(),
+            "pac_enabled" => draft.pac_enabled.to_string(),
+            "pac_url" => draft.pac_url,
+            "protocol" => draft.protocol.as_str().to_string(),
+            "host" => draft.host,
+            "port" => draft.port,
+            "exceptions" => draft.exceptions,
+            "auth" => draft.auth.to_string(),
+            "login" => draft.login,
+            "password" => draft.password,
+            "remember" => draft.remember.to_string(),
+            _ => return None,
+        })
+    }
+
+    fn input(&self, field: &str) -> Option<Entity<InputState>> {
+        let inputs = &self.inputs;
+        Some(match field {
+            "pac_url" => inputs.pac_url.clone(),
+            "host" => inputs.host.clone(),
+            "port" => inputs.port.clone(),
+            "exceptions" => inputs.exceptions.clone(),
+            "login" => inputs.login.clone(),
+            "password" => inputs.password.clone(),
+            _ => return None,
+        })
+    }
+
+    fn http_proxy_clear_passwords(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = self.draft(cx);
+        if let Some(application) = &self.application {
+            let account = credential_account(&draft.host, &draft.port);
+            let _ = application
+                .credential_store()
+                .delete(CREDENTIAL_SERVICE, &account);
+        }
+        self.auth = false;
+        self.remember = false;
+        for input in [self.inputs.login.clone(), self.inputs.password.clone()] {
+            input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        show_message(&self.view, "已清除代理密码。", cx);
+    }
+
+    fn http_proxy_show_system_settings(&mut self, cx: &mut Context<Self>) {
+        show_message(&self.view, "系统代理设置: ms-settings:network-proxy", cx);
+    }
+
+    fn http_proxy_check_connection(&mut self, cx: &mut Context<Self>) {
+        let draft = self.draft(cx);
+        if let Err(error) = validate_draft(&draft) {
+            show_message(&self.view, &format!("检查连接失败: {error}"), cx);
+            return;
+        }
+        let target = if draft.mode == ProxyMode::Manual {
+            format!("{}:{}", draft.host.trim(), draft.port.trim())
+        } else {
+            PROXY_TEST_URL.to_string()
+        };
+        let result = (|| -> Result<String, String> {
+            let mut addresses = target
+                .to_socket_addrs()
+                .map_err(|error| error.to_string())?;
+            let address = addresses.next().ok_or_else(|| "无法解析地址".to_string())?;
+            TcpStream::connect_timeout(&address, Duration::from_secs(2))
+                .map_err(|error| error.to_string())?;
+            Ok(address.to_string())
+        })();
+        let message = match result {
+            Ok(address) => format!("检查连接: 连接成功 ({address})"),
+            Err(error) => format!("检查连接失败: {error}"),
+        };
+        show_message(&self.view, &message, cx);
+    }
+}
+
+impl OwnedPageState for HttpProxyUiState {
+    const PAGE_ID: &'static str = "system-settings.http-proxy";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn is_dirty(&self, cx: &App) -> bool {
         self.draft(cx) != self.baseline
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
         vec![
             self.inputs.pac_url.clone(),
             self.inputs.host.clone(),
@@ -324,11 +620,7 @@ impl HttpProxyUiState {
         ]
     }
 
-    fn close_exceptions_dialog(&mut self) {
-        self.exceptions_dialog_open = false;
-    }
-
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         let draft = self.draft(cx);
         let mut updates = Vec::new();
         if draft.mode != self.baseline.mode {
@@ -404,362 +696,42 @@ impl HttpProxyUiState {
         updates
     }
 
-    pub(super) fn mark_saved(&mut self, cx: &App) {
+    fn mark_saved(&mut self, cx: &App) {
         self.baseline = self.draft(cx);
     }
 
-    fn reload(
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
+        cx.notify();
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        validate_draft(&self.draft(cx))
+    }
+
+    fn after_apply(
         &mut self,
         application: Option<&Application>,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let draft = load_snapshot(application, settings);
-        self.mode = draft.mode;
-        self.pac_enabled = draft.pac_enabled;
-        self.protocol = draft.protocol;
-        self.auth = draft.auth;
-        self.remember = draft.remember;
-        self.exceptions_dialog_open = false;
-        self.exceptions_dialog_input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        for (input, value) in [
-            (&self.inputs.pac_url, &draft.pac_url),
-            (&self.inputs.host, &draft.host),
-            (&self.inputs.port, &draft.port),
-            (&self.inputs.exceptions, &draft.exceptions),
-            (&self.inputs.login, &draft.login),
-            (&self.inputs.password, &draft.password),
-        ] {
-            let value = value.clone();
-            input.update(cx, |input, cx| input.set_value(value, window, cx));
-        }
-        self.baseline = draft;
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &HttpProxyUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let inputs = [
-        &state.inputs.pac_url,
-        &state.inputs.host,
-        &state.inputs.port,
-        &state.inputs.exceptions,
-        &state.inputs.login,
-        &state.inputs.password,
-    ];
-    let mut subscriptions: Vec<Subscription> = inputs
-        .into_iter()
-        .map(|input| {
-            cx.subscribe(input, |_this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            })
-        })
-        .collect();
-    subscriptions.push(cx.subscribe(
-        &state.exceptions_dialog_input,
-        |_this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        },
-    ));
-    subscriptions
-}
-
-fn validate_pac_url(url: &str) -> Result<(), String> {
-    let trimmed = url.trim();
-    if trimmed.is_empty() {
-        return Err("URL 为空".to_string());
-    }
-    let rest = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"))
-        .ok_or_else(|| "URL 无效".to_string())?;
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if host.is_empty()
-        || host.contains(char::is_whitespace)
-        || host.starts_with(':')
-        || host.ends_with(':')
-    {
-        return Err("URL 无效".to_string());
-    }
-    Ok(())
-}
-
-fn validate_host(host: &str) -> Result<(), String> {
-    let host = host.trim();
-    if host.is_empty() {
-        return Err("主机名为空".to_string());
-    }
-    if host.chars().any(char::is_whitespace)
-        || host.contains('/')
-        || host.contains(':')
-        || host.contains('@')
-        || host.starts_with('.')
-        || host.ends_with('.')
-    {
-        return Err("主机值无效".to_string());
-    }
-    Ok(())
-}
-
-fn validate_draft(draft: &DraftSnapshot) -> Result<(), String> {
-    match draft.mode {
-        ProxyMode::Auto => {
-            if draft.pac_enabled {
-                validate_pac_url(&draft.pac_url)?;
-            }
-        }
-        ProxyMode::Manual => {
-            validate_host(&draft.host)?;
-            let port = draft.port.trim();
-            if port.parse::<u16>().is_err() {
-                return Err("端口号无效".to_string());
-            }
-            if draft.auth {
-                if draft.login.trim().is_empty() {
-                    return Err("登录名为空".to_string());
-                }
-                if draft.password.is_empty() {
-                    return Err("密码为空".to_string());
-                }
-            }
-        }
-        ProxyMode::Direct => {}
-    }
-    Ok(())
-}
-
-impl SettingsPagesHost {
-    fn http_proxy_set_mode(&mut self, mode: ProxyMode, cx: &mut Context<Self>) {
-        self.http_proxy_ui.mode = mode;
-        if mode != ProxyMode::Manual {
-            self.http_proxy_ui.close_exceptions_dialog();
-        }
-        cx.notify();
-    }
-
-    fn http_proxy_toggle_pac(&mut self, cx: &mut Context<Self>) {
-        self.http_proxy_ui.pac_enabled = !self.http_proxy_ui.pac_enabled;
-        cx.notify();
-    }
-
-    fn http_proxy_set_protocol(&mut self, protocol: ProxyProtocol, cx: &mut Context<Self>) {
-        self.http_proxy_ui.protocol = protocol;
-        cx.notify();
-    }
-
-    fn http_proxy_toggle_auth(&mut self, cx: &mut Context<Self>) {
-        if self.http_proxy_ui.mode == ProxyMode::Manual {
-            self.http_proxy_ui.auth = !self.http_proxy_ui.auth;
-            cx.notify();
-        }
-    }
-
-    fn http_proxy_toggle_remember(&mut self, cx: &mut Context<Self>) {
-        if self.http_proxy_ui.mode == ProxyMode::Manual && self.http_proxy_ui.auth {
-            self.http_proxy_ui.remember = !self.http_proxy_ui.remember;
-            cx.notify();
-        }
-    }
-
-    fn http_proxy_open_exceptions_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.http_proxy_ui.mode != ProxyMode::Manual {
-            return;
-        }
-        let current = ProxyInputs::value(&self.http_proxy_ui.inputs.exceptions, cx);
-        self.http_proxy_ui
-            .exceptions_dialog_input
-            .update(cx, |input, cx| {
-                input.set_value(current, window, cx);
-            });
-        self.http_proxy_ui.exceptions_dialog_open = true;
-        cx.notify();
-    }
-
-    fn http_proxy_cancel_exceptions_dialog(&mut self, cx: &mut Context<Self>) {
-        self.http_proxy_ui.close_exceptions_dialog();
-        cx.notify();
-    }
-
-    fn http_proxy_confirm_exceptions_dialog(
-        &mut self,
-        window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let raw = self
-            .http_proxy_ui
-            .exceptions_dialog_input
-            .read(cx)
-            .value()
-            .to_string();
-        let normalized = raw
-            .split([',', '\n', '\r'])
-            .map(str::trim)
-            .filter(|token| !token.is_empty())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let exceptions = self.http_proxy_ui.inputs.exceptions.clone();
-        exceptions.update(cx, |input, cx| {
-            input.set_value(normalized, window, cx);
-        });
-        self.http_proxy_ui.close_exceptions_dialog();
-        cx.notify();
-    }
-
-    fn http_proxy_step_port(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
-        if self.http_proxy_ui.mode != ProxyMode::Manual {
-            return;
-        }
-        let input = self.http_proxy_ui.inputs.port.clone();
-        let current: i64 = input.read(cx).value().trim().parse().unwrap_or(80);
-        let next = (current + i64::from(delta)).clamp(0, 65535);
-        let text = next.to_string();
-        input.update(cx, |input, cx| {
-            input.set_value(text, window, cx);
-        });
-        cx.notify();
-    }
-
-    pub(super) fn http_proxy_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let application = self.application.clone();
-        let settings = self.page_settings();
-        self.http_proxy_ui
-            .reload(application.as_ref(), settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub fn http_proxy_value(&self, key: &str, cx: &App) -> Option<String> {
-        let draft = self.http_proxy_ui.draft(cx);
-        Some(match key {
-            "mode" => draft.mode.as_str().to_string(),
-            "pac_enabled" => draft.pac_enabled.to_string(),
-            "pac_url" => draft.pac_url,
-            "protocol" => draft.protocol.as_str().to_string(),
-            "host" => draft.host,
-            "port" => draft.port,
-            "exceptions" => draft.exceptions,
-            "auth" => draft.auth.to_string(),
-            "login" => draft.login,
-            "password" => draft.password,
-            "remember" => draft.remember.to_string(),
-            _ => return None,
-        })
-    }
-
-    pub fn http_proxy_is_dirty(&self, cx: &App) -> bool {
-        self.http_proxy_ui.is_dirty(cx)
-    }
-
-    pub fn http_proxy_exceptions_dialog_input(&self) -> Entity<TextareaState> {
-        self.http_proxy_ui.exceptions_dialog_input.clone()
-    }
-
-    pub fn http_proxy_exceptions_dialog_open(&self) -> bool {
-        self.http_proxy_ui.exceptions_dialog_open
-    }
-
-    pub fn http_proxy_input(&self, field: &str) -> Option<Entity<InputState>> {
-        let inputs = &self.http_proxy_ui.inputs;
-        Some(match field {
-            "pac_url" => inputs.pac_url.clone(),
-            "host" => inputs.host.clone(),
-            "port" => inputs.port.clone(),
-            "exceptions" => inputs.exceptions.clone(),
-            "login" => inputs.login.clone(),
-            "password" => inputs.password.clone(),
-            _ => return None,
-        })
-    }
-
-    pub(super) fn http_proxy_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.http_proxy_ui.build_updates(cx)
-    }
-
-    pub(super) fn validate_http_proxy(&self, cx: &App) -> Result<(), String> {
-        validate_draft(&self.http_proxy_ui.draft(cx))
-    }
-
-    pub(super) fn http_proxy_apply_credentials(
-        &mut self,
-        application: &Application,
-        cx: &App,
     ) -> Result<(), String> {
-        let draft = self.http_proxy_ui.draft(cx);
-        let store = application.credential_store();
-        let account = credential_account(&draft.host, &draft.port);
-        if draft.mode == ProxyMode::Manual && draft.auth && draft.remember {
-            store
-                .set(CREDENTIAL_SERVICE, &account, &draft.password)
-                .map_err(|error| error.to_string())?;
-        } else {
-            let _ = store.delete(CREDENTIAL_SERVICE, &account);
+        if let Some(application) = application {
+            let draft = self.draft(cx);
+            let store = application.credential_store();
+            let account = credential_account(&draft.host, &draft.port);
+            if draft.mode == ProxyMode::Manual && draft.auth && draft.remember {
+                store
+                    .set(CREDENTIAL_SERVICE, &account, &draft.password)
+                    .map_err(|error| error.to_string())?;
+            } else {
+                let _ = store.delete(CREDENTIAL_SERVICE, &account);
+            }
         }
+        self.mark_saved(cx);
         Ok(())
     }
 
-    pub(super) fn http_proxy_mark_saved(&mut self, cx: &App) {
-        self.http_proxy_ui.mark_saved(cx);
-    }
-
-    fn http_proxy_clear_passwords(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = self.http_proxy_ui.draft(cx);
-        if let Some(application) = self.application.clone() {
-            let account = credential_account(&draft.host, &draft.port);
-            let _ = application
-                .credential_store()
-                .delete(CREDENTIAL_SERVICE, &account);
-        }
-        self.http_proxy_ui.auth = false;
-        self.http_proxy_ui.remember = false;
-        for input in [
-            self.http_proxy_ui.inputs.login.clone(),
-            self.http_proxy_ui.inputs.password.clone(),
-        ] {
-            input.update(cx, |input, cx| input.set_value("", window, cx));
-        }
-        self.view_message("已清除代理密码。", cx);
-    }
-
-    fn http_proxy_show_system_settings(&mut self, cx: &mut Context<Self>) {
-        self.view_message("系统代理设置: ms-settings:network-proxy", cx);
-    }
-
-    fn http_proxy_check_connection(&mut self, cx: &mut Context<Self>) {
-        let draft = self.http_proxy_ui.draft(cx);
-        if let Err(error) = validate_draft(&draft) {
-            self.view_message(&format!("检查连接失败: {error}"), cx);
-            return;
-        }
-        let target = if draft.mode == ProxyMode::Manual {
-            format!("{}:{}", draft.host.trim(), draft.port.trim())
-        } else {
-            PROXY_TEST_URL.to_string()
-        };
-        let result = (|| -> Result<String, String> {
-            let mut addresses = target
-                .to_socket_addrs()
-                .map_err(|error| error.to_string())?;
-            let address = addresses.next().ok_or_else(|| "无法解析地址".to_string())?;
-            TcpStream::connect_timeout(&address, Duration::from_secs(2))
-                .map_err(|error| error.to_string())?;
-            Ok(address.to_string())
-        })();
-        let message = match result {
-            Ok(address) => format!("检查连接: 连接成功 ({address})"),
-            Err(error) => format!("检查连接失败: {error}"),
-        };
-        self.view_message(&message, cx);
-    }
-
-    pub(super) fn http_proxy_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.http_proxy_ui;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let mode = state.mode;
         let auto_enabled = mode == ProxyMode::Auto;
         let manual_enabled = mode == ProxyMode::Manual;
@@ -1443,5 +1415,30 @@ impl SettingsPagesHost {
             page = page.child(dialog);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn http_proxy_value(&self, key: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<HttpProxyUiState>(cx).value(key, cx)
+    }
+
+    pub fn http_proxy_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<HttpProxyUiState>(cx).is_dirty(cx)
+    }
+
+    pub fn http_proxy_exceptions_dialog_input(&self, cx: &App) -> Entity<TextareaState> {
+        self.owned_page_state::<HttpProxyUiState>(cx)
+            .exceptions_dialog_input
+            .clone()
+    }
+
+    pub fn http_proxy_exceptions_dialog_open(&self, cx: &App) -> bool {
+        self.owned_page_state::<HttpProxyUiState>(cx)
+            .exceptions_dialog_open
+    }
+
+    pub fn http_proxy_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        self.owned_page_state::<HttpProxyUiState>(cx).input(field)
     }
 }

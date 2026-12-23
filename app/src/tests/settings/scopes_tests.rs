@@ -90,7 +90,7 @@ fn set_scope_input(
     text: &str,
 ) {
     let input = pages_entity
-        .read_with(cx, |pages, _| pages.scopes_input(field))
+        .read_with(cx, |pages, cx| pages.scopes_input(field, cx))
         .expect("作用域输入框");
     cx.update_window(handle, |_, window, cx| {
         input.update(cx, |input, cx| input.set_value(text, window, cx));
@@ -129,17 +129,17 @@ fn scopes_page_controls_add_validate_copy_save_move_apply_persist_and_reset(
                 && pages.scopes_value("patterns", cx).as_deref() == Some("")
                 && !pages.scopes_is_dirty(cx)
         }));
-        assert_eq!(pages_entity.read(cx).scopes_selected(), None);
+        assert_eq!(pages_entity.read(cx).scopes_selected(cx), None);
 
         // 空态下删除/复制/另存为禁用；溢出菜单项也禁用。
         window.click("settings-scopes-remove", cx);
         window.click("settings-scopes-copy", cx);
         window.click("settings-scopes-save-as", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).scopes_popup(), "none");
+        assert_eq!(pages_entity.read(cx).scopes_popup(cx), "none");
         window.click("settings-scopes-overflow", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).scopes_popup(), "overflow_menu");
+        assert_eq!(pages_entity.read(cx).scopes_popup(cx), "overflow_menu");
         assert!(window.try_find("settings-scopes-overflow-menu").is_some());
         window.click("settings-scopes-move-up", cx);
         window.render_frame(cx);
@@ -149,16 +149,16 @@ fn scopes_page_controls_add_validate_copy_save_move_apply_persist_and_reset(
         );
         window.click("settings-scopes-overflow", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).scopes_popup(), "none");
+        assert_eq!(pages_entity.read(cx).scopes_popup(cx), "none");
 
         // 添加本地作用域：先打开菜单与对话框。
         window.click("settings-scopes-add", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).scopes_popup(), "add_menu");
+        assert_eq!(pages_entity.read(cx).scopes_popup(cx), "add_menu");
         assert!(window.try_find("settings-scopes-add-menu").is_some());
         window.click("settings-scopes-add-local", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).scopes_popup(), "add_dialog");
+        assert_eq!(pages_entity.read(cx).scopes_popup(cx), "add_dialog");
         assert!(window.try_find("settings-scopes-dialog").is_some());
     })
     .unwrap();
@@ -190,8 +190,8 @@ fn scopes_page_controls_add_validate_copy_save_move_apply_persist_and_reset(
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-scopes-dialog-confirm", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).scopes_popup(), "none");
-        assert_eq!(pages_entity.read(cx).scopes_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).scopes_popup(cx), "none");
+        assert_eq!(pages_entity.read(cx).scopes_selected(cx), Some(0));
         assert!(window.try_find("settings-scopes-row-0").is_some());
         assert!(window.try_find("settings-scopes-empty-left").is_none());
         assert!(window.try_find("settings-scopes-shared").is_some());
@@ -268,7 +268,7 @@ fn scopes_page_controls_add_validate_copy_save_move_apply_persist_and_reset(
         window.render_frame(cx);
         window.click("settings-scopes-copy", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).scopes_selected(), Some(1));
+        assert_eq!(pages_entity.read(cx).scopes_selected(cx), Some(1));
         assert!(window.try_find("settings-scopes-row-2").is_some());
         // 另存为相反作用域。
         window.click("settings-scopes-save-as", cx);
@@ -295,7 +295,7 @@ fn scopes_page_controls_add_validate_copy_save_move_apply_persist_and_reset(
             p.scopes_value("patterns", cx),
             Some("file[*]:*.rs;file[*]:*.rs;;file[*]:*.rs".to_string())
         );
-        assert_eq!(p.scopes_selected(), Some(3));
+        assert_eq!(p.scopes_selected(cx), Some(3));
     });
 
     // 溢出菜单上移/下移 & 删除。
@@ -310,7 +310,7 @@ fn scopes_page_controls_add_validate_copy_save_move_apply_persist_and_reset(
             pages_entity.read_with(cx, |p, cx| p.scopes_value("names", cx)),
             Some("未命名;改名作用域;第二个作用域;另存共享".to_string())
         );
-        assert_eq!(pages_entity.read(cx).scopes_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).scopes_selected(cx), Some(0));
         window.click("settings-scopes-remove", cx);
         window.render_frame(cx);
         assert_eq!(

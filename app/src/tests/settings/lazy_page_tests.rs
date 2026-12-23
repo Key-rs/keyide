@@ -35,6 +35,7 @@ impl SettingsPageModule<SettingsPagesHost> for LazyProbePage {
     fn input_entities(
         &self,
         _host: &SettingsPagesHost,
+        _cx: &App,
     ) -> Vec<gpui_kit::Entity<gpui_kit::component::input::InputState>> {
         Vec::new()
     }
@@ -51,7 +52,7 @@ impl SettingsPageModule<SettingsPagesHost> for LazyProbePage {
         Vec::new()
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {}
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {}
 
     fn discard(
         &mut self,

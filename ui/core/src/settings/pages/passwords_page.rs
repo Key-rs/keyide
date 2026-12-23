@@ -19,15 +19,17 @@ use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window, div, px,
 };
 use crate::api::settings::ui::controls;
+use crate::settings::ui::SettingsView;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("system-settings.passwords");
 const DEFAULT_DB_FILE: &str = "c.kdbx";
@@ -124,6 +126,10 @@ fn load_snapshot(settings: Option<&SettingsService>, default_db: &str) -> DraftS
 
 /// 密码页草稿状态。
 pub(super) struct PasswordsUiState {
+    application: Option<Application>,
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
+    _subscriptions: [Subscription; 2],
     provider: PasswordProvider,
     pgp_enabled: bool,
     db_input: Entity<InputState>,
@@ -135,22 +141,36 @@ pub(super) struct PasswordsUiState {
     baseline: DraftSnapshot,
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<PasswordsUiState> {
+    OwnedPage::new(cx, |cx| PasswordsUiState::new(window, cx, init))
+}
+
 impl PasswordsUiState {
-    pub(super) fn new(
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
-        let default_db = default_db_path(application);
-        register_schema(settings, &default_db);
-        let baseline = load_snapshot(settings, &default_db);
+    fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
+        let default_db = default_db_path(init.application.as_ref());
+        register_schema(init.settings.as_ref(), &default_db);
+        let baseline = load_snapshot(init.settings.as_ref(), &default_db);
         let db_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(SharedString::from(baseline.keepass_db.clone()))
         });
         let browse_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
+        let subscriptions = [&db_input, &browse_input].map(|input| {
+            cx.subscribe(input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+        });
         Self {
+            application: init.application.clone(),
+            settings: init.settings.clone(),
+            view: init.view.clone(),
+            _subscriptions: subscriptions,
             provider: baseline.provider,
             pgp_enabled: baseline.pgp_enabled,
             db_input,
@@ -179,15 +199,158 @@ impl PasswordsUiState {
         }
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
+    fn reload(&mut self, window: &mut Window, cx: &mut App) {
+        let default_db = default_db_path(self.application.as_ref());
+        let draft = load_snapshot(self.settings.as_ref(), &default_db);
+        self.default_db = default_db;
+        self.provider = draft.provider;
+        self.pgp_enabled = draft.pgp_enabled;
+        self.browse_dialog_open = false;
+        self.browse_error = None;
+        self.actions_menu_open = false;
+        self.db_input.update(cx, |input, cx| {
+            input.set_value(draft.keepass_db.clone(), window, cx);
+        });
+        self.browse_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.baseline = draft;
+    }
+}
+
+fn validate_draft(draft: &DraftSnapshot) -> Result<(), String> {
+    if draft.provider == PasswordProvider::MemoryOnly {
+        return Ok(());
+    }
+    let trimmed = draft.keepass_db.trim();
+    if trimmed.is_empty() {
+        return Err("KeePass 数据库路径为空。".to_string());
+    }
+    let path = Path::new(trimmed);
+    if path.is_dir() {
+        return Err("KeePass 数据库文件为目录。".to_string());
+    }
+    if !trimmed.ends_with(".kdbx") {
+        return Err("KeePass 数据库文件应以“.kdbx”结尾。".to_string());
+    }
+    Ok(())
+}
+
+impl PasswordsUiState {
+    fn passwords_set_provider(&mut self, provider: PasswordProvider, cx: &mut Context<Self>) {
+        self.provider = provider;
+        self.browse_dialog_open = false;
+        self.browse_error = None;
+        self.actions_menu_open = false;
+        cx.notify();
+    }
+
+    fn passwords_toggle_pgp(&mut self, cx: &mut Context<Self>) {
+        if self.provider == PasswordProvider::Keepass {
+            self.pgp_enabled = !self.pgp_enabled;
+            cx.notify();
+        }
+    }
+
+    fn passwords_open_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.provider != PasswordProvider::Keepass {
+            return;
+        }
+        let current = self.db_value(cx);
+        self.browse_input.update(cx, |input, cx| {
+            input.set_value(current, window, cx);
+        });
+        self.browse_error = None;
+        self.actions_menu_open = false;
+        self.browse_dialog_open = true;
+        cx.notify();
+    }
+
+    fn passwords_cancel_browse(&mut self, cx: &mut Context<Self>) {
+        self.browse_dialog_open = false;
+        self.browse_error = None;
+        cx.notify();
+    }
+
+    fn passwords_confirm_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.browse_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            self.browse_error = Some("KeePass 数据库路径为空。".to_string());
+            cx.notify();
+            return;
+        }
+        let mut path = Path::new(&raw).to_path_buf();
+        if path.is_dir() {
+            path = path.join(DEFAULT_DB_FILE);
+        }
+        let text = path.to_string_lossy().into_owned();
+        if !text.ends_with(".kdbx") {
+            self.browse_error = Some("KeePass 数据库文件应以“.kdbx”结尾。".to_string());
+            cx.notify();
+            return;
+        }
+        let db_input = self.db_input.clone();
+        db_input.update(cx, |input, cx| {
+            input.set_value(text, window, cx);
+        });
+        self.browse_dialog_open = false;
+        self.browse_error = None;
+        cx.notify();
+    }
+
+    fn passwords_toggle_actions(&mut self, cx: &mut Context<Self>) {
+        if self.provider != PasswordProvider::Keepass {
+            return;
+        }
+        self.actions_menu_open = !self.actions_menu_open;
+        cx.notify();
+    }
+
+    fn passwords_menu_action(&mut self, cx: &mut Context<Self>) {
+        self.actions_menu_open = false;
+        show_message(&self.view, BACKEND_UNAVAILABLE, cx);
+    }
+
+    fn passwords_pgp_combo_clicked(&mut self, cx: &mut Context<Self>) {
+        if self.provider == PasswordProvider::Keepass && self.pgp_enabled {
+            show_message(
+                &self.view,
+                "未配置 PGP 密钥，无法选择用于保护主密码的密钥。",
+                cx,
+            );
+        }
+    }
+
+    fn value(&self, key: &str, cx: &App) -> Option<String> {
+        Some(match key {
+            "provider" => self.provider.as_str().to_string(),
+            "keepass_db" => self.db_value(cx),
+            "pgp_enabled" => self.pgp_enabled.to_string(),
+            _ => return None,
+        })
+    }
+
+    fn input(&self, field: &str) -> Option<Entity<InputState>> {
+        match field {
+            "keepass_db" => Some(self.db_input.clone()),
+            "browse" => Some(self.browse_input.clone()),
+            _ => None,
+        }
+    }
+}
+
+impl OwnedPageState for PasswordsUiState {
+    const PAGE_ID: &'static str = "system-settings.passwords";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn is_dirty(&self, cx: &App) -> bool {
         self.draft(cx) != self.baseline
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
         vec![self.db_input.clone(), self.browse_input.clone()]
     }
 
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         let draft = self.draft(cx);
         let mut updates = Vec::new();
         if draft.provider != self.baseline.provider {
@@ -214,212 +377,22 @@ impl PasswordsUiState {
         updates
     }
 
-    pub(super) fn mark_saved(&mut self, cx: &App) {
+    fn mark_saved(&mut self, cx: &App) {
         self.baseline = self.draft(cx);
         self.actions_menu_open = false;
     }
 
-    fn reload(
-        &mut self,
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let default_db = default_db_path(application);
-        let draft = load_snapshot(settings, &default_db);
-        self.default_db = default_db;
-        self.provider = draft.provider;
-        self.pgp_enabled = draft.pgp_enabled;
-        self.browse_dialog_open = false;
-        self.browse_error = None;
-        self.actions_menu_open = false;
-        self.db_input.update(cx, |input, cx| {
-            input.set_value(draft.keepass_db.clone(), window, cx);
-        });
-        self.browse_input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        self.baseline = draft;
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &PasswordsUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let mut subscriptions = Vec::new();
-    for input in [&state.db_input, &state.browse_input] {
-        subscriptions.push(cx.subscribe(input, |_this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        }));
-    }
-    subscriptions
-}
-
-fn validate_draft(draft: &DraftSnapshot) -> Result<(), String> {
-    if draft.provider == PasswordProvider::MemoryOnly {
-        return Ok(());
-    }
-    let trimmed = draft.keepass_db.trim();
-    if trimmed.is_empty() {
-        return Err("KeePass 数据库路径为空。".to_string());
-    }
-    let path = Path::new(trimmed);
-    if path.is_dir() {
-        return Err("KeePass 数据库文件为目录。".to_string());
-    }
-    if !trimmed.ends_with(".kdbx") {
-        return Err("KeePass 数据库文件应以“.kdbx”结尾。".to_string());
-    }
-    Ok(())
-}
-
-impl SettingsPagesHost {
-    fn passwords_set_provider(&mut self, provider: PasswordProvider, cx: &mut Context<Self>) {
-        self.passwords_ui.provider = provider;
-        self.passwords_ui.browse_dialog_open = false;
-        self.passwords_ui.browse_error = None;
-        self.passwords_ui.actions_menu_open = false;
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
         cx.notify();
     }
 
-    fn passwords_toggle_pgp(&mut self, cx: &mut Context<Self>) {
-        if self.passwords_ui.provider == PasswordProvider::Keepass {
-            self.passwords_ui.pgp_enabled = !self.passwords_ui.pgp_enabled;
-            cx.notify();
-        }
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        validate_draft(&self.draft(cx))
     }
 
-    fn passwords_open_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.passwords_ui.provider != PasswordProvider::Keepass {
-            return;
-        }
-        let current = self.passwords_ui.db_value(cx);
-        self.passwords_ui.browse_input.update(cx, |input, cx| {
-            input.set_value(current, window, cx);
-        });
-        self.passwords_ui.browse_error = None;
-        self.passwords_ui.actions_menu_open = false;
-        self.passwords_ui.browse_dialog_open = true;
-        cx.notify();
-    }
-
-    fn passwords_cancel_browse(&mut self, cx: &mut Context<Self>) {
-        self.passwords_ui.browse_dialog_open = false;
-        self.passwords_ui.browse_error = None;
-        cx.notify();
-    }
-
-    fn passwords_confirm_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let raw = self
-            .passwords_ui
-            .browse_input
-            .read(cx)
-            .value()
-            .trim()
-            .to_string();
-        if raw.is_empty() {
-            self.passwords_ui.browse_error = Some("KeePass 数据库路径为空。".to_string());
-            cx.notify();
-            return;
-        }
-        let mut path = Path::new(&raw).to_path_buf();
-        if path.is_dir() {
-            path = path.join(DEFAULT_DB_FILE);
-        }
-        let text = path.to_string_lossy().into_owned();
-        if !text.ends_with(".kdbx") {
-            self.passwords_ui.browse_error =
-                Some("KeePass 数据库文件应以“.kdbx”结尾。".to_string());
-            cx.notify();
-            return;
-        }
-        let db_input = self.passwords_ui.db_input.clone();
-        db_input.update(cx, |input, cx| {
-            input.set_value(text, window, cx);
-        });
-        self.passwords_ui.browse_dialog_open = false;
-        self.passwords_ui.browse_error = None;
-        cx.notify();
-    }
-
-    fn passwords_toggle_actions(&mut self, cx: &mut Context<Self>) {
-        if self.passwords_ui.provider != PasswordProvider::Keepass {
-            return;
-        }
-        self.passwords_ui.actions_menu_open = !self.passwords_ui.actions_menu_open;
-        cx.notify();
-    }
-
-    fn passwords_menu_action(&mut self, cx: &mut Context<Self>) {
-        self.passwords_ui.actions_menu_open = false;
-        self.view_message(BACKEND_UNAVAILABLE, cx);
-    }
-
-    fn passwords_pgp_combo_clicked(&mut self, cx: &mut Context<Self>) {
-        if self.passwords_ui.provider == PasswordProvider::Keepass && self.passwords_ui.pgp_enabled
-        {
-            self.view_message("未配置 PGP 密钥，无法选择用于保护主密码的密钥。", cx);
-        }
-    }
-
-    pub(super) fn passwords_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let application = self.application.clone();
-        let settings = self.page_settings();
-        self.passwords_ui
-            .reload(application.as_ref(), settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub fn passwords_value(&self, key: &str, cx: &App) -> Option<String> {
-        Some(match key {
-            "provider" => self.passwords_ui.provider.as_str().to_string(),
-            "keepass_db" => self.passwords_ui.db_value(cx),
-            "pgp_enabled" => self.passwords_ui.pgp_enabled.to_string(),
-            _ => return None,
-        })
-    }
-
-    pub fn passwords_is_dirty(&self, cx: &App) -> bool {
-        self.passwords_ui.is_dirty(cx)
-    }
-
-    pub fn passwords_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "keepass_db" => Some(self.passwords_ui.db_input.clone()),
-            "browse" => Some(self.passwords_ui.browse_input.clone()),
-            _ => None,
-        }
-    }
-
-    pub fn passwords_browse_dialog_open(&self) -> bool {
-        self.passwords_ui.browse_dialog_open
-    }
-
-    pub fn passwords_actions_menu_open(&self) -> bool {
-        self.passwords_ui.actions_menu_open
-    }
-
-    pub fn passwords_default_db(&self) -> String {
-        self.passwords_ui.default_db.clone()
-    }
-
-    pub(super) fn passwords_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.passwords_ui.build_updates(cx)
-    }
-
-    pub(super) fn validate_passwords(&self, cx: &App) -> Result<(), String> {
-        validate_draft(&self.passwords_ui.draft(cx))
-    }
-
-    pub(super) fn passwords_mark_saved(&mut self, cx: &App) {
-        self.passwords_ui.mark_saved(cx);
-    }
-
-    pub(super) fn passwords_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.passwords_ui;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let keepass_enabled = state.provider == PasswordProvider::Keepass;
         let field_border = if keepass_enabled {
             s.input_border
@@ -850,5 +823,35 @@ impl SettingsPagesHost {
             page = page.child(dialog);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn passwords_value(&self, key: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<PasswordsUiState>(cx).value(key, cx)
+    }
+
+    pub fn passwords_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<PasswordsUiState>(cx).is_dirty(cx)
+    }
+
+    pub fn passwords_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        self.owned_page_state::<PasswordsUiState>(cx).input(field)
+    }
+
+    pub fn passwords_browse_dialog_open(&self, cx: &App) -> bool {
+        self.owned_page_state::<PasswordsUiState>(cx)
+            .browse_dialog_open
+    }
+
+    pub fn passwords_actions_menu_open(&self, cx: &App) -> bool {
+        self.owned_page_state::<PasswordsUiState>(cx)
+            .actions_menu_open
+    }
+
+    pub fn passwords_default_db(&self, cx: &App) -> String {
+        self.owned_page_state::<PasswordsUiState>(cx)
+            .default_db
+            .clone()
     }
 }

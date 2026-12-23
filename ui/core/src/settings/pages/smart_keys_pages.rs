@@ -454,7 +454,7 @@ impl SettingsPageModule<SettingsPagesHost> for SmartKeysPageModule {
         self.state.borrow().updates(self.spec)
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
         let mut s = self.state.borrow_mut();
         s.baseline = s.values.clone();
     }

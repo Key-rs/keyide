@@ -24,9 +24,10 @@ use std::sync::Arc;
 use crate::api::design::Settings;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, ClickEvent, Context, Hsla, Image, ImageFormat, InteractiveElement as _,
-    IntoElement, ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, div, img, px,
+    AnyElement, App, ClickEvent, Context, Hsla, Image, ImageFormat, InteractiveElement as _,
+    IntoElement, ParentElement as _, Rgba, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div,
+    img, px,
 };
 use crate::api::settings::ui::controls;
 use keyide_platform::application::Application;
@@ -36,7 +37,8 @@ use keyide_platform::ui::notifications::{
     NotificationDisplayType, NotificationGroupDescriptor, builtin_group_descriptors,
 };
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::{PageInitContext, SettingsPagesHost, SettingsView};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("notifications");
 const KEY_SHOW_BALLOONS: &str = "show_balloons";
@@ -318,6 +320,9 @@ pub(super) fn register_schema(settings: Option<&SettingsService>) {
 
 /// 通知页草稿状态。
 pub(super) struct NotificationsUiState {
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
+    notifications_scroll: ScrollHandle,
     groups: Vec<NotificationGroupDescriptor>,
     current_groups: BTreeMap<String, GroupSetting>,
     baseline_groups: BTreeMap<String, GroupSetting>,
@@ -334,13 +339,19 @@ pub(super) struct NotificationsUiState {
     open_menu: Option<&'static str>,
 }
 
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<NotificationsUiState> {
+    OwnedPage::new(cx, |_| NotificationsUiState::new(init))
+}
+
 impl NotificationsUiState {
-    pub(super) fn new(
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
+    fn new(init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
-        let groups = groups_for(application);
+        let groups = groups_for(init.application.as_ref());
         let selected_group = groups
             .first()
             .map(|descriptor| descriptor.id.as_str().to_string());
@@ -350,6 +361,9 @@ impl NotificationsUiState {
         let location = load_location(settings);
         let do_not_ask = load_do_not_ask(settings);
         Self {
+            settings: init.settings.clone(),
+            view: init.view.clone(),
+            notifications_scroll: ScrollHandle::new(),
             groups,
             baseline_groups: current_groups.clone(),
             current_groups,
@@ -488,25 +502,11 @@ impl NotificationsUiState {
     }
 }
 
-impl SettingsPagesHost {
-    fn notifications_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn notifications_discard(&mut self, cx: &mut Context<Self>) {
-        let settings = self.notifications_settings();
-        self.notifications_ui.reload(settings.as_ref());
-        cx.notify();
-    }
-
-    pub(super) fn notifications_apply_runtime(&self, application: &Application) {
+impl NotificationsUiState {
+    fn apply_runtime(&self, application: &Application) {
         let service = application.notifications();
-        for descriptor in &self.notifications_ui.groups {
-            let Some(setting) = self
-                .notifications_ui
-                .current_groups
-                .get(descriptor.id.as_str())
-            else {
+        for descriptor in &self.groups {
+            let Some(setting) = self.current_groups.get(descriptor.id.as_str()) else {
                 continue;
             };
             let default = popup_default(descriptor);
@@ -524,59 +524,16 @@ impl SettingsPagesHost {
         }
     }
 
-    pub fn notifications_show_balloons(&self) -> bool {
-        self.notifications_ui.show_balloons
-    }
-
-    pub fn notifications_system_notifications(&self) -> bool {
-        self.notifications_ui.system_notifications
-    }
-
-    pub fn notifications_location(&self) -> &str {
-        &self.notifications_ui.location
-    }
-
-    pub fn notifications_selected_group(&self) -> Option<&str> {
-        self.notifications_ui.selected_group.as_deref()
-    }
-
-    pub fn notifications_group_ids(&self) -> Vec<String> {
-        self.notifications_ui
-            .groups
-            .iter()
-            .map(|descriptor| descriptor.id.as_str().to_string())
-            .collect()
-    }
-
-    pub fn notifications_group_setting(
-        &self,
-        group_id: &str,
-    ) -> Option<(NotificationDisplayType, bool, bool)> {
-        self.notifications_ui
-            .current_groups
-            .get(group_id)
-            .map(|setting| (setting.display_type, setting.should_log, setting.play_sound))
-    }
-
-    pub fn notifications_do_not_ask(&self) -> &[String] {
-        &self.notifications_ui.do_not_ask
-    }
-
-    pub fn notifications_is_dirty(&self) -> bool {
-        self.notifications_ui.is_dirty()
-    }
-
     fn notifications_toggle_global(&mut self, key: &'static str, cx: &mut Context<Self>) {
         match key {
             KEY_SHOW_BALLOONS => {
-                self.notifications_ui.show_balloons = !self.notifications_ui.show_balloons;
-                if !self.notifications_ui.show_balloons {
-                    self.notifications_ui.open_menu = None;
+                self.show_balloons = !self.show_balloons;
+                if !self.show_balloons {
+                    self.open_menu = None;
                 }
             }
             KEY_SYSTEM_NOTIFICATIONS => {
-                self.notifications_ui.system_notifications =
-                    !self.notifications_ui.system_notifications;
+                self.system_notifications = !self.system_notifications;
             }
             _ => return,
         }
@@ -584,19 +541,19 @@ impl SettingsPagesHost {
     }
 
     fn notifications_select_group(&mut self, group_id: String, cx: &mut Context<Self>) {
-        if !self.notifications_ui.current_groups.contains_key(&group_id) {
+        if !self.current_groups.contains_key(&group_id) {
             return;
         }
-        self.notifications_ui.selected_group = Some(group_id);
-        self.notifications_ui.open_menu = None;
+        self.selected_group = Some(group_id);
+        self.open_menu = None;
         cx.notify();
     }
 
     fn notifications_toggle_group_flag(&mut self, field: &'static str, cx: &mut Context<Self>) {
-        let Some(selected) = self.notifications_ui.selected_group.clone() else {
+        let Some(selected) = self.selected_group.clone() else {
             return;
         };
-        let Some(setting) = self.notifications_ui.current_groups.get_mut(&selected) else {
+        let Some(setting) = self.current_groups.get_mut(&selected) else {
             return;
         };
         match field {
@@ -608,12 +565,12 @@ impl SettingsPagesHost {
     }
 
     fn notifications_toggle_menu(&mut self, menu: &'static str, cx: &mut Context<Self>) {
-        if menu == MENU_POPUP_TYPE && !self.notifications_ui.show_balloons {
-            self.notifications_ui.open_menu = None;
+        if menu == MENU_POPUP_TYPE && !self.show_balloons {
+            self.open_menu = None;
             cx.notify();
             return;
         }
-        self.notifications_ui.open_menu = if self.notifications_ui.open_menu == Some(menu) {
+        self.open_menu = if self.open_menu == Some(menu) {
             None
         } else {
             Some(menu)
@@ -623,9 +580,9 @@ impl SettingsPagesHost {
 
     fn notifications_pick_location(&mut self, location: String, cx: &mut Context<Self>) {
         if location_is_valid(&location) {
-            self.notifications_ui.location = location;
+            self.location = location;
         }
-        self.notifications_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
@@ -634,52 +591,51 @@ impl SettingsPagesHost {
         display_type: NotificationDisplayType,
         cx: &mut Context<Self>,
     ) {
-        if let Some(selected) = self.notifications_ui.selected_group.clone()
-            && let Some(setting) = self.notifications_ui.current_groups.get_mut(&selected)
+        if let Some(selected) = self.selected_group.clone()
+            && let Some(setting) = self.current_groups.get_mut(&selected)
         {
             setting.display_type = display_type;
         }
-        self.notifications_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
     fn notifications_select_do_not_ask(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.notifications_ui.do_not_ask.len() {
-            self.notifications_ui.selected_do_not_ask = Some(index);
+        if index < self.do_not_ask.len() {
+            self.selected_do_not_ask = Some(index);
             cx.notify();
         }
     }
 
     fn notifications_remove_do_not_ask(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.notifications_ui.selected_do_not_ask else {
+        let Some(index) = self.selected_do_not_ask else {
             return;
         };
-        if index >= self.notifications_ui.do_not_ask.len() {
-            self.notifications_ui.selected_do_not_ask = None;
+        if index >= self.do_not_ask.len() {
+            self.selected_do_not_ask = None;
             cx.notify();
             return;
         }
-        self.notifications_ui.do_not_ask.remove(index);
-        self.notifications_ui.selected_do_not_ask = if self.notifications_ui.do_not_ask.is_empty() {
+        self.do_not_ask.remove(index);
+        self.selected_do_not_ask = if self.do_not_ask.is_empty() {
             None
         } else {
-            Some(index.min(self.notifications_ui.do_not_ask.len() - 1))
+            Some(index.min(self.do_not_ask.len() - 1))
         };
         cx.notify();
     }
 
     fn notifications_preview_sound(&mut self, cx: &mut Context<Self>) {
         let label = self
-            .notifications_ui
             .selected_descriptor()
             .map(|descriptor| descriptor.display_name.clone())
             .unwrap_or_else(|| "通知".to_string());
         preview_sound_beep();
-        self.view_message(&format!("已预览声音：{label}"), cx);
+        show_message(&self.view, &format!("已预览声音：{label}"), cx);
     }
 
-    pub(super) fn notifications_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.notifications_ui;
+    fn notifications_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let weak = cx.weak_entity();
         let show_balloons = state.show_balloons;
         let system_notifications = state.system_notifications;
@@ -1334,6 +1290,94 @@ impl SettingsPagesHost {
             )
             .child(div().pt(px(7.)).child(do_not_ask_box))
             .into_any_element()
+    }
+}
+
+impl OwnedPageState for NotificationsUiState {
+    const PAGE_ID: &'static str = "notifications";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.is_dirty()
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        self.build_updates()
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {
+        self.mark_saved();
+    }
+
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.clone();
+        self.reload(settings.as_ref());
+        cx.notify();
+    }
+
+    fn after_apply(
+        &mut self,
+        application: Option<&Application>,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.mark_saved();
+        if let Some(application) = application {
+            self.apply_runtime(application);
+        }
+        Ok(())
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        self.notifications_page(s, cx)
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn notifications_show_balloons(&self, cx: &App) -> bool {
+        self.owned_page_state::<NotificationsUiState>(cx)
+            .show_balloons
+    }
+
+    pub fn notifications_system_notifications(&self, cx: &App) -> bool {
+        self.owned_page_state::<NotificationsUiState>(cx)
+            .system_notifications
+    }
+
+    pub fn notifications_location<'a>(&self, cx: &'a App) -> &'a str {
+        &self.owned_page_state::<NotificationsUiState>(cx).location
+    }
+
+    pub fn notifications_selected_group<'a>(&self, cx: &'a App) -> Option<&'a str> {
+        self.owned_page_state::<NotificationsUiState>(cx)
+            .selected_group
+            .as_deref()
+    }
+
+    pub fn notifications_group_ids(&self, cx: &App) -> Vec<String> {
+        self.owned_page_state::<NotificationsUiState>(cx)
+            .groups
+            .iter()
+            .map(|descriptor| descriptor.id.as_str().to_string())
+            .collect()
+    }
+
+    pub fn notifications_group_setting(
+        &self,
+        group_id: &str,
+        cx: &App,
+    ) -> Option<(NotificationDisplayType, bool, bool)> {
+        self.owned_page_state::<NotificationsUiState>(cx)
+            .current_groups
+            .get(group_id)
+            .map(|setting| (setting.display_type, setting.should_log, setting.play_sound))
+    }
+
+    pub fn notifications_do_not_ask<'a>(&self, cx: &'a App) -> &'a [String] {
+        &self.owned_page_state::<NotificationsUiState>(cx).do_not_ask
+    }
+
+    pub fn notifications_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<NotificationsUiState>(cx).is_dirty()
     }
 }
 

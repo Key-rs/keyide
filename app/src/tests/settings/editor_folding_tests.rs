@@ -233,7 +233,7 @@ fn set_input(
 ) {
     let input = pages
         .read(cx)
-        .editor_folding_input(field)
+        .editor_folding_input(field, cx)
         .unwrap_or_else(|| panic!("缺少 editor.code.folding 输入框 {field}"));
     input.update(cx, |input, cx| input.set_value(value, window, cx));
 }
@@ -245,7 +245,7 @@ fn input_value(
 ) -> String {
     pages
         .read(cx)
-        .editor_folding_input(field)
+        .editor_folding_input(field, cx)
         .map(|input| input.read(cx).value().to_string())
         .unwrap_or_default()
 }
@@ -283,24 +283,26 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
             let pages = pages_entity.read(cx);
             for (key, default) in BOOL_DEFAULTS {
                 assert_eq!(
-                    pages.editor_folding_value(key).as_deref(),
+                    pages.editor_folding_value(key, cx).as_deref(),
                     Some(if default { "true" } else { "false" }),
                     "默认值不符: {key}"
                 );
             }
             assert_eq!(
-                pages.editor_folding_value("arrows_mode").as_deref(),
+                pages.editor_folding_value("arrows_mode", cx).as_deref(),
                 Some("on_hover")
             );
             assert_eq!(
-                pages.editor_folding_value("arrows_mode_label").as_deref(),
+                pages
+                    .editor_folding_value("arrows_mode_label", cx)
+                    .as_deref(),
                 Some("鼠标悬停时")
             );
             assert_eq!(
-                pages.editor_folding_value("yaml_units").as_deref(),
+                pages.editor_folding_value("yaml_units", cx).as_deref(),
                 Some("字符")
             );
-            assert_eq!(pages.editor_folding_value("open_menu"), None);
+            assert_eq!(pages.editor_folding_value("open_menu", cx), None);
             assert!(!pages.editor_folding_is_dirty(cx));
         }
         assert_eq!(input_value(&pages_entity, "yaml_length_limit", cx), "20");
@@ -312,7 +314,7 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("show_folding_arrows")
+                .editor_folding_value("show_folding_arrows", cx)
                 .as_deref(),
             Some("false")
         );
@@ -321,7 +323,7 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("show_bottom_arrows")
+                .editor_folding_value("show_bottom_arrows", cx)
                 .as_deref(),
             Some("false")
         );
@@ -330,7 +332,10 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         window.click("settings-editor-code-folding-arrows-mode", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).editor_folding_menu_open().as_deref(),
+            pages_entity
+                .read(cx)
+                .editor_folding_menu_open(cx)
+                .as_deref(),
             Some("arrows_mode")
         );
         for id in [
@@ -345,18 +350,18 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("arrows_mode")
+                .editor_folding_value("arrows_mode", cx)
                 .as_deref(),
             Some("always")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("arrows_mode_label")
+                .editor_folding_value("arrows_mode_label", cx)
                 .as_deref(),
             Some("始终")
         );
-        assert_eq!(pages_entity.read(cx).editor_folding_menu_open(), None);
+        assert_eq!(pages_entity.read(cx).editor_folding_menu_open(cx), None);
 
         // 点击遮罩关闭菜单且不改值。
         window.click("settings-editor-code-folding-arrows-mode", cx);
@@ -368,11 +373,11 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         );
         window.click("settings-editor-code-folding-menu-backdrop", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).editor_folding_menu_open(), None);
+        assert_eq!(pages_entity.read(cx).editor_folding_menu_open(cx), None);
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("arrows_mode")
+                .editor_folding_value("arrows_mode", cx)
                 .as_deref(),
             Some("always")
         );
@@ -385,7 +390,7 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("arrows_mode")
+                .editor_folding_value("arrows_mode", cx)
                 .as_deref(),
             Some("on_hover")
         );
@@ -399,7 +404,7 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("show_bottom_arrows")
+                .editor_folding_value("show_bottom_arrows", cx)
                 .as_deref(),
             Some("true")
         );
@@ -409,7 +414,7 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("show_bottom_arrows")
+                .editor_folding_value("show_bottom_arrows", cx)
                 .as_deref(),
             Some("true")
         );
@@ -418,7 +423,7 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("show_bottom_arrows")
+                .editor_folding_value("show_bottom_arrows", cx)
                 .as_deref(),
             Some("true")
         );
@@ -434,7 +439,7 @@ fn editor_folding_page_defaults_linkage_and_validation(cx: &mut TestAppContext) 
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("yaml_use_abbreviation")
+                .editor_folding_value("yaml_use_abbreviation", cx)
                 .as_deref(),
             Some("false")
         );
@@ -514,7 +519,7 @@ fn editor_folding_page_apply_persist_discard_reopen_and_schema(cx: &mut TestAppC
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("arrows_mode")
+                .editor_folding_value("arrows_mode", cx)
                 .as_deref(),
             Some("always")
         );
@@ -534,7 +539,10 @@ fn editor_folding_page_apply_persist_discard_reopen_and_schema(cx: &mut TestAppC
                 "持久化布尔键不符: {key}"
             );
             assert_eq!(
-                pages_entity.read(cx).editor_folding_value(key).as_deref(),
+                pages_entity
+                    .read(cx)
+                    .editor_folding_value(key, cx)
+                    .as_deref(),
                 Some(if expected { "true" } else { "false" }),
                 "应用后草稿值不符: {key}"
             );
@@ -579,14 +587,14 @@ fn editor_folding_page_apply_persist_discard_reopen_and_schema(cx: &mut TestAppC
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("arrows_mode")
+                .editor_folding_value("arrows_mode", cx)
                 .as_deref(),
             Some("on_hover")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_folding_value("yaml_use_abbreviation")
+                .editor_folding_value("yaml_use_abbreviation", cx)
                 .as_deref(),
             Some("true")
         );
@@ -601,22 +609,22 @@ fn editor_folding_page_apply_persist_discard_reopen_and_schema(cx: &mut TestAppC
             let pages = pages_entity.read(cx);
             assert!(!pages.editor_folding_is_dirty(cx));
             assert_eq!(
-                pages.editor_folding_value("arrows_mode").as_deref(),
+                pages.editor_folding_value("arrows_mode", cx).as_deref(),
                 Some("always")
             );
             assert_eq!(
                 pages
-                    .editor_folding_value("collapse_file_header")
+                    .editor_folding_value("collapse_file_header", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .editor_folding_value("yaml_use_abbreviation")
+                    .editor_folding_value("yaml_use_abbreviation", cx)
                     .as_deref(),
                 Some("false")
             );
-            assert_eq!(pages.editor_folding_value("open_menu"), None);
+            assert_eq!(pages.editor_folding_value("open_menu", cx), None);
         }
         assert_eq!(input_value(&pages_entity, "yaml_length_limit", cx), "32");
 
@@ -725,21 +733,23 @@ fn editor_folding_page_apply_persist_discard_reopen_and_schema(cx: &mut TestAppC
             for (key, default) in BOOL_DEFAULTS {
                 let expected = !default;
                 assert_eq!(
-                    pages.editor_folding_value(key).as_deref(),
+                    pages.editor_folding_value(key, cx).as_deref(),
                     Some(if expected { "true" } else { "false" }),
                     "重开读回不符: {key}"
                 );
             }
             assert_eq!(
-                pages.editor_folding_value("arrows_mode").as_deref(),
+                pages.editor_folding_value("arrows_mode", cx).as_deref(),
                 Some("always")
             );
             assert_eq!(
-                pages.editor_folding_value("arrows_mode_label").as_deref(),
+                pages
+                    .editor_folding_value("arrows_mode_label", cx)
+                    .as_deref(),
                 Some("始终")
             );
             assert_eq!(
-                pages.editor_folding_value("yaml_units").as_deref(),
+                pages.editor_folding_value("yaml_units", cx).as_deref(),
                 Some("字符")
             );
         }
@@ -750,7 +760,7 @@ fn editor_folding_page_apply_persist_discard_reopen_and_schema(cx: &mut TestAppC
         assert_eq!(
             pages2
                 .read(cx)
-                .editor_folding_value("show_bottom_arrows")
+                .editor_folding_value("show_bottom_arrows", cx)
                 .as_deref(),
             Some("true")
         );

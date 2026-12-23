@@ -94,6 +94,7 @@ impl SettingsView {
         &self,
         s: &Settings,
         active: Option<&TreeNode>,
+        toolbar: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let can_back = self.can_go_back();
@@ -178,6 +179,16 @@ impl SettingsView {
                     .overflow_hidden()
                     .children(crumbs),
             )
+            .when_some(toolbar, |header, toolbar| {
+                header.child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .child(toolbar),
+                )
+            })
             .child(
                 div()
                     .flex_none()

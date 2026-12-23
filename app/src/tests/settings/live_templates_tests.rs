@@ -135,13 +135,13 @@ fn set_input(
     value: &str,
 ) {
     if field == "text" {
-        let input = pages.read(cx).live_templates_text_input();
+        let input = pages.read(cx).live_templates_text_input(cx);
         input.update(cx, |input, cx| input.set_value(value, window, cx));
         return;
     }
     let input = pages
         .read(cx)
-        .live_templates_input(field)
+        .live_templates_input(field, cx)
         .unwrap_or_else(|| panic!("缺少输入框 {field}"));
     input.update(cx, |input, cx| input.set_value(value, window, cx));
 }
@@ -173,12 +173,14 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
             let pages = pages_entity.read(cx);
             assert!(!pages.live_templates_is_dirty(cx));
             assert_eq!(
-                pages.live_templates_value("default_shortcut").as_deref(),
+                pages
+                    .live_templates_value("default_shortcut", cx)
+                    .as_deref(),
                 Some("TAB")
             );
             assert_eq!(
                 pages
-                    .live_templates_value("default_shortcut_label")
+                    .live_templates_value("default_shortcut_label", cx)
                     .as_deref(),
                 Some("Tab")
             );
@@ -199,10 +201,10 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
                 assert_eq!(pages.live_templates_row_expanded(index, cx), Some(false));
             }
             assert_eq!(
-                pages.live_templates_value("selection_kind").as_deref(),
+                pages.live_templates_value("selection_kind", cx).as_deref(),
                 Some("none")
             );
-            assert_eq!(pages.live_templates_value("selected_group"), None);
+            assert_eq!(pages.live_templates_value("selected_group", cx), None);
             assert_eq!(pages.live_templates_group_direct_count("Java", cx), 43);
             assert_eq!(
                 pages.live_templates_group_direct_count("Shell Script", cx),
@@ -262,7 +264,7 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
                 Some("Instance 'main' methods for normal classes")
             );
             assert_eq!(
-                pages.live_templates_value("selection_kind").as_deref(),
+                pages.live_templates_value("selection_kind", cx).as_deref(),
                 Some("none")
             );
         }
@@ -295,32 +297,34 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
             let pages = pages_entity.read(cx);
             assert!(!pages.live_templates_is_dirty(cx));
             assert_eq!(
-                pages.live_templates_value("selection_kind").as_deref(),
+                pages.live_templates_value("selection_kind", cx).as_deref(),
                 Some("template")
             );
             assert_eq!(
-                pages.live_templates_value("selected_group").as_deref(),
+                pages.live_templates_value("selected_group", cx).as_deref(),
                 Some("HTML/XML")
             );
             assert_eq!(
-                pages.live_templates_value("selected_key").as_deref(),
+                pages.live_templates_value("selected_key", cx).as_deref(),
                 Some("CD")
             );
             assert_eq!(
-                pages.live_templates_value("expand_with").as_deref(),
+                pages.live_templates_value("expand_with", cx).as_deref(),
                 Some("DEFAULT")
             );
             assert_eq!(
-                pages.live_templates_value("expand_with_label").as_deref(),
+                pages
+                    .live_templates_value("expand_with_label", cx)
+                    .as_deref(),
                 Some("默认(Tab)")
             );
             assert_eq!(
-                pages.live_templates_value("context_label").as_deref(),
+                pages.live_templates_value("context_label", cx).as_deref(),
                 Some("无适用上下文")
             );
             assert_eq!(
                 pages
-                    .live_templates_input("abbreviation")
+                    .live_templates_input("abbreviation", cx)
                     .unwrap()
                     .read(cx)
                     .value()
@@ -329,7 +333,7 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
             );
             assert_eq!(
                 pages
-                    .live_templates_input("description")
+                    .live_templates_input("description", cx)
                     .unwrap()
                     .read(cx)
                     .value()
@@ -338,7 +342,7 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
             );
             assert_eq!(
                 pages
-                    .live_templates_text_input()
+                    .live_templates_text_input(cx)
                     .read(cx)
                     .value()
                     .to_string(),
@@ -353,7 +357,7 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
         assert_eq!(
             pages_entity
                 .read(cx)
-                .live_templates_value("selection_kind")
+                .live_templates_value("selection_kind", cx)
                 .as_deref(),
             Some("group")
         );
@@ -384,12 +388,14 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.live_templates_value("default_shortcut").as_deref(),
+                pages
+                    .live_templates_value("default_shortcut", cx)
+                    .as_deref(),
                 Some("SPACE")
             );
             assert_eq!(
                 pages
-                    .live_templates_value("default_shortcut_label")
+                    .live_templates_value("default_shortcut_label", cx)
                     .as_deref(),
                 Some("空格")
             );
@@ -402,7 +408,9 @@ fn live_templates_defaults_expand_select_and_default_shortcut(cx: &mut TestAppCo
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.live_templates_value("default_shortcut").as_deref(),
+                pages
+                    .live_templates_value("default_shortcut", cx)
+                    .as_deref(),
                 Some("TAB")
             );
             assert!(!pages.live_templates_is_dirty(cx));
@@ -486,16 +494,16 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
             let pages = pages_entity.read(cx);
             assert!(pages.live_templates_is_dirty(cx));
             assert_eq!(
-                pages.live_templates_value("selected_group").as_deref(),
+                pages.live_templates_value("selected_group", cx).as_deref(),
                 Some("HTML/XML")
             );
             assert_eq!(
-                pages.live_templates_value("selected_key").as_deref(),
+                pages.live_templates_value("selected_key", cx).as_deref(),
                 Some("<abbreviation>")
             );
             assert_eq!(
                 pages
-                    .live_templates_input("abbreviation")
+                    .live_templates_input("abbreviation", cx)
                     .unwrap()
                     .read(cx)
                     .value()
@@ -660,7 +668,7 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
         assert_eq!(
             pages_entity
                 .read(cx)
-                .live_templates_value("selected_key")
+                .live_templates_value("selected_key", cx)
                 .as_deref(),
             Some("CD")
         );
@@ -671,7 +679,7 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
             assert!(pages.live_templates_is_dirty(cx));
             assert!(pages.live_templates_restore_enabled(cx));
             assert_eq!(
-                pages.live_templates_value("selected_key").as_deref(),
+                pages.live_templates_value("selected_key", cx).as_deref(),
                 Some("greet")
             );
         }
@@ -723,7 +731,7 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
         assert_eq!(
             pages_entity
                 .read(cx)
-                .live_templates_value("group_dialog_error")
+                .live_templates_value("group_dialog_error", cx)
                 .as_deref(),
             Some("组名称不能为空")
         );
@@ -734,7 +742,7 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
         assert_eq!(
             pages_entity
                 .read(cx)
-                .live_templates_value("group_dialog_error")
+                .live_templates_value("group_dialog_error", cx)
                 .as_deref(),
             Some("已存在同名模板组")
         );
@@ -757,7 +765,7 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
                 ])
             );
             assert_eq!(
-                pages.live_templates_value("selected_group").as_deref(),
+                pages.live_templates_value("selected_group", cx).as_deref(),
                 Some("Custom//Sub")
             );
         }
@@ -768,7 +776,7 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
         assert_eq!(
             pages_entity
                 .read(cx)
-                .live_templates_value("selected_group")
+                .live_templates_value("selected_group", cx)
                 .as_deref(),
             Some("Custom//Sub")
         );
@@ -965,7 +973,9 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
             let pages = pages2.read(cx);
             assert!(!pages.live_templates_is_dirty(cx));
             assert_eq!(
-                pages.live_templates_value("default_shortcut").as_deref(),
+                pages
+                    .live_templates_value("default_shortcut", cx)
+                    .as_deref(),
                 Some("SPACE")
             );
             assert_eq!(
@@ -1012,7 +1022,7 @@ fn live_templates_check_add_edit_remove_apply_discard_reopen_and_schema(cx: &mut
         assert_eq!(
             pages2
                 .read(cx)
-                .live_templates_value("selected_key")
+                .live_templates_value("selected_key", cx)
                 .as_deref(),
             Some("cg")
         );

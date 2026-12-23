@@ -12,14 +12,16 @@ use crate::api::design::Settings;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use crate::api::settings::ui::controls;
+use crate::settings::ui::SettingsView;
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str =
     keyide_platform::product_settings_key_prefix!("system-settings.language-region");
@@ -60,7 +62,7 @@ fn locale_label(locale: &str) -> &'static str {
     }
 }
 
-pub(super) fn register_schema(settings: Option<&SettingsService>) {
+fn register_schema(settings: Option<&SettingsService>) {
     let Some(settings) = settings else {
         return;
     };
@@ -79,14 +81,34 @@ pub(super) fn register_schema(settings: Option<&SettingsService>) {
     );
 }
 
+fn load_values(
+    application: Option<&Application>,
+    settings: Option<&SettingsService>,
+) -> (String, String) {
+    let mut region = DEFAULT_REGION.to_string();
+    if let Some(settings) = settings
+        && let Ok(Value::String(stored)) = settings.get_raw(&region_storage_key())
+        && (stored == "not_set" || REGIONS.iter().any(|(id, _)| *id == stored))
+    {
+        region = stored;
+    }
+    let language = application
+        .map(crate::api::design::appearance::current_language)
+        .unwrap_or_else(|| "zh-CN".to_string());
+    (region, language)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum OpenMenu {
+enum OpenMenu {
     Language,
     Region,
 }
 
 /// 语言和区域页草稿状态。
 pub(super) struct LanguageRegionUiState {
+    application: Option<Application>,
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
     region: String,
     baseline_region: String,
     language: String,
@@ -94,26 +116,22 @@ pub(super) struct LanguageRegionUiState {
     open_menu: Option<OpenMenu>,
 }
 
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<LanguageRegionUiState> {
+    OwnedPage::new(cx, |_cx| LanguageRegionUiState::new(init))
+}
+
 impl LanguageRegionUiState {
-    pub(super) fn new(
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-        window: &mut crate::api::kit::Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
-        let _ = (window, cx);
-        register_schema(settings);
-        let mut region = DEFAULT_REGION.to_string();
-        if let Some(settings) = settings
-            && let Ok(Value::String(stored)) = settings.get_raw(&region_storage_key())
-            && (stored == "not_set" || REGIONS.iter().any(|(id, _)| *id == stored))
-        {
-            region = stored;
-        }
-        let language = application
-            .map(crate::api::design::appearance::current_language)
-            .unwrap_or_else(|| "zh-CN".to_string());
+    fn new(init: &PageInitContext) -> Self {
+        register_schema(init.settings.as_ref());
+        let (region, language) = load_values(init.application.as_ref(), init.settings.as_ref());
         Self {
+            application: init.application.clone(),
+            settings: init.settings.clone(),
+            view: init.view.clone(),
             baseline_region: region.clone(),
             region,
             baseline_language: language.clone(),
@@ -122,46 +140,8 @@ impl LanguageRegionUiState {
         }
     }
 
-    pub(super) fn is_dirty(&self) -> bool {
-        self.region != self.baseline_region || self.language != self.baseline_language
-    }
-
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        if self.region != self.baseline_region {
-            vec![(
-                region_storage_key(),
-                SettingScope::Application,
-                Value::String(self.region.clone()),
-            )]
-        } else {
-            Vec::new()
-        }
-    }
-
-    pub(super) fn take_language(&self) -> Option<String> {
-        (self.language != self.baseline_language).then(|| self.language.clone())
-    }
-
-    pub(super) fn mark_saved(&mut self) {
-        self.baseline_region = self.region.clone();
-        self.baseline_language = self.language.clone();
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) {
-        let mut region = DEFAULT_REGION.to_string();
-        if let Some(settings) = settings
-            && let Ok(Value::String(stored)) = settings.get_raw(&region_storage_key())
-            && (stored == "not_set" || REGIONS.iter().any(|(id, _)| *id == stored))
-        {
-            region = stored;
-        }
-        let language = application
-            .map(crate::api::design::appearance::current_language)
-            .unwrap_or_else(|| "zh-CN".to_string());
+    fn reload(&mut self) {
+        let (region, language) = load_values(self.application.as_ref(), self.settings.as_ref());
         self.region = region.clone();
         self.baseline_region = region;
         self.language = language.clone();
@@ -170,36 +150,41 @@ impl LanguageRegionUiState {
     }
 }
 
-impl SettingsPagesHost {
+impl LanguageRegionUiState {
     fn language_region_toggle_menu(&mut self, menu: OpenMenu, cx: &mut Context<Self>) {
-        let next = if self.language_region_ui.open_menu == Some(menu) {
+        let next = if self.open_menu == Some(menu) {
             None
         } else {
             Some(menu)
         };
-        self.language_region_ui.open_menu = next;
+        self.open_menu = next;
         cx.notify();
     }
 
     fn language_region_select_language(&mut self, locale: &str, cx: &mut Context<Self>) {
-        self.language_region_ui.language = locale.to_string();
-        self.language_region_ui.open_menu = None;
+        self.language = locale.to_string();
+        self.open_menu = None;
         cx.notify();
     }
 
     fn language_region_select_region(&mut self, region: &str, cx: &mut Context<Self>) {
-        self.language_region_ui.region = region.to_string();
-        self.language_region_ui.open_menu = None;
+        self.region = region.to_string();
+        self.open_menu = None;
         cx.notify();
     }
 
     fn language_region_more_languages(&mut self, cx: &mut Context<Self>) {
-        self.language_region_ui.open_menu = None;
-        self.view_message("可在 插件 设置中搜索 Language Pack 安装更多界面语言", cx);
+        self.open_menu = None;
+        show_message(
+            &self.view,
+            "可在 插件 设置中搜索 Language Pack 安装更多界面语言",
+            cx,
+        );
     }
 
     fn language_region_show_help(&mut self, cx: &mut Context<Self>) {
-        self.view_message(
+        show_message(
+            &self.view,
             &format!(
                 "区域设置文档: {}",
                 super::tr(cx, "settings.language_region.help_url")
@@ -208,52 +193,12 @@ impl SettingsPagesHost {
         );
     }
 
-    pub(super) fn language_region_discard(&mut self, cx: &mut Context<Self>) {
-        let application = self.application.clone();
-        let settings = self.page_settings();
-        self.language_region_ui
-            .reload(application.as_ref(), settings.as_ref());
-        cx.notify();
-    }
-
-    pub fn language_region_value(&self, key: &str) -> Option<String> {
+    fn value(&self, key: &str) -> Option<String> {
         match key {
-            "language" => Some(self.language_region_ui.language.clone()),
-            "region" => Some(self.language_region_ui.region.clone()),
+            "language" => Some(self.language.clone()),
+            "region" => Some(self.region.clone()),
             _ => None,
         }
-    }
-
-    pub fn language_region_is_dirty(&self) -> bool {
-        self.language_region_ui.is_dirty()
-    }
-
-    pub fn language_region_open_menu(&self) -> Option<&'static str> {
-        match self.language_region_ui.open_menu {
-            Some(OpenMenu::Language) => Some("language"),
-            Some(OpenMenu::Region) => Some("region"),
-            None => None,
-        }
-    }
-
-    pub(super) fn language_region_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        self.language_region_ui.build_updates()
-    }
-
-    pub(super) fn language_region_apply_language(
-        &mut self,
-        application: &Application,
-        cx: &mut App,
-    ) -> Result<bool, String> {
-        let Some(locale) = self.language_region_ui.take_language() else {
-            return Ok(false);
-        };
-        crate::api::design::appearance::set_language(application, Some(&locale), cx)?;
-        Ok(true)
-    }
-
-    pub(super) fn language_region_mark_saved(&mut self) {
-        self.language_region_ui.mark_saved();
     }
 
     fn language_region_combo(
@@ -265,7 +210,7 @@ impl SettingsPagesHost {
         s: &Settings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let open = self.language_region_ui.open_menu == Some(menu);
+        let open = self.open_menu == Some(menu);
         let mut col = div().relative().w(px(width)).flex().flex_col();
         let label_for_click = label;
         let combo = controls::combo_box(
@@ -285,9 +230,54 @@ impl SettingsPagesHost {
         }
         col.into_any_element()
     }
+}
 
-    pub(super) fn language_region_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.language_region_ui;
+impl OwnedPageState for LanguageRegionUiState {
+    const PAGE_ID: &'static str = "system-settings.language-region";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.region != self.baseline_region || self.language != self.baseline_language
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        if self.region != self.baseline_region {
+            vec![(
+                region_storage_key(),
+                SettingScope::Application,
+                Value::String(self.region.clone()),
+            )]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {
+        self.baseline_region = self.region.clone();
+        self.baseline_language = self.language.clone();
+    }
+
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.reload();
+        cx.notify();
+    }
+
+    fn after_apply(
+        &mut self,
+        application: Option<&Application>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Some(application) = application
+            && self.language != self.baseline_language
+        {
+            crate::api::design::appearance::set_language(application, Some(&self.language), cx)?;
+        }
+        self.mark_saved(cx);
+        Ok(())
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let language_text = locale_label(&state.language);
         let region_text = region_label(&state.region);
         let language_combo = self.language_region_combo(
@@ -418,11 +408,11 @@ impl SettingsPagesHost {
 }
 
 fn language_region_menu(
-    pages: &SettingsPagesHost,
+    state: &LanguageRegionUiState,
     menu: OpenMenu,
     width: f32,
     s: &Settings,
-    cx: &mut Context<SettingsPagesHost>,
+    cx: &mut Context<LanguageRegionUiState>,
 ) -> AnyElement {
     let mut menu_el = div()
         .id(match menu {
@@ -454,14 +444,14 @@ fn language_region_menu(
 
     match menu {
         OpenMenu::Language => {
-            let application = pages.application.clone();
-            let locales = application
+            let locales = state
+                .application
                 .as_ref()
                 .map(crate::api::design::appearance::available_languages)
                 .unwrap_or_else(|| vec!["zh-CN".to_string(), "en-US".to_string()]);
-            let current = pages.language_region_ui.language.clone();
+            let current = &state.language;
             for locale in locales {
-                let selected = locale == current;
+                let selected = &locale == current;
                 let label = locale_label(&locale).to_string();
                 let locale_for_click = locale.clone();
                 menu_el = menu_el.child(
@@ -510,7 +500,7 @@ fn language_region_menu(
             );
         }
         OpenMenu::Region => {
-            let current = pages.language_region_ui.region.clone();
+            let current = &state.region;
             for (code, label) in REGIONS {
                 let selected = code == current;
                 menu_el = menu_el.child(
@@ -564,4 +554,24 @@ fn language_region_menu(
         }
     }
     menu_el.into_any_element()
+}
+
+impl SettingsPagesHost {
+    pub fn language_region_value(&self, key: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<LanguageRegionUiState>(cx)
+            .value(key)
+    }
+
+    pub fn language_region_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<LanguageRegionUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn language_region_open_menu(&self, cx: &App) -> Option<&'static str> {
+        match self.owned_page_state::<LanguageRegionUiState>(cx).open_menu {
+            Some(OpenMenu::Language) => Some("language"),
+            Some(OpenMenu::Region) => Some("region"),
+            None => None,
+        }
+    }
 }

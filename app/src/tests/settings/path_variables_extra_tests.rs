@@ -127,7 +127,7 @@ fn set_dialog_value(
 ) {
     let input = pages_entity
         .read(cx)
-        .path_variables_input(field)
+        .path_variables_input(field, cx)
         .unwrap_or_else(|| panic!("缺少路径变量对话框输入 {field}"));
     input.update(cx, |input, cx| input.set_value(value, window, cx));
 }
@@ -143,8 +143,8 @@ fn add_path_variable(
     window.render_frame(cx);
     {
         let pages = pages_entity.read(cx);
-        assert!(pages.path_variables_dialog_open());
-        assert_eq!(pages.path_variables_dialog_title(), Some("添加变量"));
+        assert!(pages.path_variables_dialog_open(cx));
+        assert_eq!(pages.path_variables_dialog_title(cx), Some("添加变量"));
     }
     set_dialog_value(window, cx, pages_entity, "dialog_name", name);
     set_dialog_value(window, cx, pages_entity, "dialog_value", value);
@@ -152,7 +152,7 @@ fn add_path_variable(
     window.click("settings-path-variables-dialog-ok", cx);
     window.render_frame(cx);
     assert!(
-        !pages_entity.read(cx).path_variables_dialog_open(),
+        !pages_entity.read(cx).path_variables_dialog_open(cx),
         "合法新增应关闭对话框"
     );
 }
@@ -184,16 +184,16 @@ fn path_variables_blank_value_rows_are_skipped_on_apply_and_reload(cx: &mut Test
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 2);
+            assert_eq!(pages.path_variables_len(cx), 2);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("OK".to_string(), shown("C:/ok")))
             );
             assert_eq!(
-                pages.path_variables_item(1),
+                pages.path_variables_item(1, cx),
                 Some(("ZERO".to_string(), String::new()))
             );
-            assert_eq!(pages.path_variables_selected(), None);
+            assert_eq!(pages.path_variables_selected(cx), None);
             assert!(!pages.path_variables_is_dirty(cx));
         }
         assert!(window.try_find("settings-path-variables-row-0").is_some());
@@ -212,11 +212,11 @@ fn path_variables_blank_value_rows_are_skipped_on_apply_and_reload(cx: &mut Test
         // 这样 Apply 才可点击并走保存路径。
         window.click("settings-path-variables-row-0", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).path_variables_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).path_variables_selected(cx), Some(0));
         window.click("settings-path-variables-edit", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).path_variables_dialog_title(),
+            pages_entity.read(cx).path_variables_dialog_title(cx),
             Some("编辑变量")
         );
         set_dialog_value(window, cx, &pages_entity, "dialog_value", "C:/ok/");
@@ -225,8 +225,8 @@ fn path_variables_blank_value_rows_are_skipped_on_apply_and_reload(cx: &mut Test
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_len(), 2);
+            assert!(!pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_len(cx), 2);
             assert!(pages.path_variables_is_dirty(cx));
         }
 
@@ -237,13 +237,13 @@ fn path_variables_blank_value_rows_are_skipped_on_apply_and_reload(cx: &mut Test
         assert_eq!(persisted_user_macros(cx), json!({"OK": "C:/ok"}));
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 1);
+            assert_eq!(pages.path_variables_len(cx), 1);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("OK".to_string(), shown("C:/ok")))
             );
-            assert_eq!(pages.path_variables_selected(), None);
-            assert!(!pages.path_variables_dialog_open());
+            assert_eq!(pages.path_variables_selected(cx), None);
+            assert!(!pages.path_variables_dialog_open(cx));
             assert!(!pages.path_variables_is_dirty(cx));
         }
         assert!(window.try_find("settings-path-variables-row-0").is_some());
@@ -259,12 +259,12 @@ fn path_variables_blank_value_rows_are_skipped_on_apply_and_reload(cx: &mut Test
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 1);
+            assert_eq!(pages.path_variables_len(cx), 1);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("OK".to_string(), shown("C:/ok")))
             );
-            assert_eq!(pages.path_variables_selected(), None);
+            assert_eq!(pages.path_variables_selected(cx), None);
             assert!(!pages.path_variables_is_dirty(cx));
         }
     })
@@ -275,12 +275,12 @@ fn path_variables_blank_value_rows_are_skipped_on_apply_and_reload(cx: &mut Test
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);
         let pages = pages2.read(cx);
-        assert_eq!(pages.path_variables_len(), 1);
+        assert_eq!(pages.path_variables_len(cx), 1);
         assert_eq!(
-            pages.path_variables_item(0),
+            pages.path_variables_item(0, cx),
             Some(("OK".to_string(), shown("C:/ok")))
         );
-        assert_eq!(pages.path_variables_selected(), None);
+        assert_eq!(pages.path_variables_selected(cx), None);
         assert!(!pages.path_variables_is_dirty(cx));
     })
     .unwrap();
@@ -299,40 +299,40 @@ fn path_variables_edit_rename_reorders_and_keeps_source_duplicate_semantics(
         add_path_variable(window, cx, &pages_entity, "BETA", "C:\\b");
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 1);
+            assert_eq!(pages.path_variables_len(cx), 1);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("BETA".to_string(), "C:\\b".to_string()))
             );
-            assert_eq!(pages.path_variables_selected(), Some(0));
+            assert_eq!(pages.path_variables_selected(cx), Some(0));
         }
         add_path_variable(window, cx, &pages_entity, "GAMMA", "C:\\g");
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 2);
+            assert_eq!(pages.path_variables_len(cx), 2);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("BETA".to_string(), "C:\\b".to_string()))
             );
             assert_eq!(
-                pages.path_variables_item(1),
+                pages.path_variables_item(1, cx),
                 Some(("GAMMA".to_string(), "C:\\g".to_string()))
             );
-            assert_eq!(pages.path_variables_selected(), Some(1));
+            assert_eq!(pages.path_variables_selected(cx), Some(1));
         }
 
         // 选中第 1 行 GAMMA 编辑为 ALPHA + D:\a：确认后排序为 [ALPHA, BETA]。
         window.click("settings-path-variables-row-1", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).path_variables_selected(), Some(1));
+        assert_eq!(pages_entity.read(cx).path_variables_selected(cx), Some(1));
         window.click("settings-path-variables-edit", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_dialog_title(), Some("编辑变量"));
+            assert_eq!(pages.path_variables_dialog_title(cx), Some("编辑变量"));
             assert_eq!(
                 pages
-                    .path_variables_input("dialog_name")
+                    .path_variables_input("dialog_name", cx)
                     .expect("名称输入")
                     .read(cx)
                     .value()
@@ -341,7 +341,7 @@ fn path_variables_edit_rename_reorders_and_keeps_source_duplicate_semantics(
             );
             assert_eq!(
                 pages
-                    .path_variables_input("dialog_value")
+                    .path_variables_input("dialog_value", cx)
                     .expect("值输入")
                     .read(cx)
                     .value()
@@ -356,20 +356,20 @@ fn path_variables_edit_rename_reorders_and_keeps_source_duplicate_semantics(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_len(), 2);
+            assert!(!pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_len(cx), 2);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("ALPHA".to_string(), "D:\\a".to_string()))
             );
             assert_eq!(
-                pages.path_variables_item(1),
+                pages.path_variables_item(1, cx),
                 Some(("BETA".to_string(), "C:\\b".to_string()))
             );
             // 实现 `path_variables_confirm_dialog` 编辑分支：`target=Some(1)` 移除原行后排序，
             // 选中设为 `target.unwrap_or(0).min(len - 1) = min(1, 1) = 1`（指向 BETA）；
             // IDEA 源码 `editMacro` 未显式重设选中行。
-            assert_eq!(pages.path_variables_selected(), Some(1));
+            assert_eq!(pages.path_variables_selected(cx), Some(1));
             assert!(pages.path_variables_is_dirty(cx));
         }
 
@@ -379,10 +379,10 @@ fn path_variables_edit_rename_reorders_and_keeps_source_duplicate_semantics(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_dialog_title(), Some("编辑变量"));
+            assert_eq!(pages.path_variables_dialog_title(cx), Some("编辑变量"));
             assert_eq!(
                 pages
-                    .path_variables_input("dialog_name")
+                    .path_variables_input("dialog_name", cx)
                     .expect("名称输入")
                     .read(cx)
                     .value()
@@ -391,7 +391,7 @@ fn path_variables_edit_rename_reorders_and_keeps_source_duplicate_semantics(
             );
             assert_eq!(
                 pages
-                    .path_variables_input("dialog_value")
+                    .path_variables_input("dialog_value", cx)
                     .expect("值输入")
                     .read(cx)
                     .value()
@@ -406,21 +406,21 @@ fn path_variables_edit_rename_reorders_and_keeps_source_duplicate_semantics(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_dialog_error(), None);
+            assert!(!pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_dialog_error(cx), None);
             // 编辑先移除原 BETA 再追加 ALPHA：总行数仍为 2（两个同名 ALPHA）。
             // `sort_by` 稳定排序保留同键先后：旧 ALPHA(D:\a) 在 0，新 ALPHA(E:\dup) 在 1；
             // 选中继续取 target.min(len-1) = 1。
-            assert_eq!(pages.path_variables_len(), 2);
+            assert_eq!(pages.path_variables_len(cx), 2);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("ALPHA".to_string(), "D:\\a".to_string()))
             );
             assert_eq!(
-                pages.path_variables_item(1),
+                pages.path_variables_item(1, cx),
                 Some(("ALPHA".to_string(), "E:\\dup".to_string()))
             );
-            assert_eq!(pages.path_variables_selected(), Some(1));
+            assert_eq!(pages.path_variables_selected(cx), Some(1));
         }
 
         // Apply：cleaned_macros 按草稿顺序逐条写入 JSON 对象，同名键后写覆盖先写
@@ -433,12 +433,12 @@ fn path_variables_edit_rename_reorders_and_keeps_source_duplicate_semantics(
             let pages = pages_entity.read(cx);
             // cleaned_macros 按 JSON 对象语义去重（同名后者覆盖前者），mark_saved 以归一化结果
             // 重建草稿/基线，因此草稿与持久对象一致、dirty 清空且只剩最后写入的 ALPHA。
-            assert_eq!(pages.path_variables_len(), 1);
+            assert_eq!(pages.path_variables_len(cx), 1);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("ALPHA".to_string(), shown("E:/dup")))
             );
-            assert_eq!(pages.path_variables_selected(), None);
+            assert_eq!(pages.path_variables_selected(cx), None);
             assert!(!pages.path_variables_is_dirty(cx));
         }
 
@@ -452,12 +452,12 @@ fn path_variables_edit_rename_reorders_and_keeps_source_duplicate_semantics(
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 1);
+            assert_eq!(pages.path_variables_len(cx), 1);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("ALPHA".to_string(), shown("E:/dup")))
             );
-            assert_eq!(pages.path_variables_selected(), None);
+            assert_eq!(pages.path_variables_selected(cx), None);
             assert!(!pages.path_variables_is_dirty(cx));
         }
     })
@@ -470,13 +470,13 @@ fn path_variables_add_dialog_cancel_backdrop_and_clean_dirty_state(cx: &mut Test
         open_path_variables_window(cx, 1040., 800., "dialog-backdrop-error");
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 0);
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 0);
         assert!(!pages_entity.read(cx).path_variables_is_dirty(cx));
 
         // 打开新增弹层并输入合法内容不改变 draft/dirty；点击遮罩关闭不新增条目。
         window.click("settings-path-variables-add", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).path_variables_dialog_open());
+        assert!(pages_entity.read(cx).path_variables_dialog_open(cx));
         assert!(!pages_entity.read(cx).path_variables_is_dirty(cx));
         set_dialog_value(window, cx, &pages_entity, "dialog_name", "TEMP");
         set_dialog_value(window, cx, &pages_entity, "dialog_value", "C:\\temp");
@@ -490,8 +490,8 @@ fn path_variables_add_dialog_cancel_backdrop_and_clean_dirty_state(cx: &mut Test
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_len(), 0);
+            assert!(!pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_len(cx), 0);
             assert!(!pages.path_variables_is_dirty(cx));
         }
 
@@ -500,8 +500,8 @@ fn path_variables_add_dialog_cancel_backdrop_and_clean_dirty_state(cx: &mut Test
         window.render_frame(cx);
         window.click("settings-path-variables-dialog-ok", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).path_variables_dialog_open());
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 0);
+        assert!(pages_entity.read(cx).path_variables_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 0);
         assert!(!pages_entity.read(cx).path_variables_is_dirty(cx));
 
         // 重名确认保持弹层打开并显示错误；取消关闭弹层后原条目不变、页面仍为 dirty。
@@ -510,10 +510,10 @@ fn path_variables_add_dialog_cancel_backdrop_and_clean_dirty_state(cx: &mut Test
         window.render_frame(cx);
         window.click("settings-path-variables-dialog-ok", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).path_variables_dialog_open());
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 1);
+        assert!(!pages_entity.read(cx).path_variables_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 1);
         assert_eq!(
-            pages_entity.read(cx).path_variables_item(0),
+            pages_entity.read(cx).path_variables_item(0, cx),
             Some(("DUP".to_string(), "C:\\one".to_string()))
         );
 
@@ -524,21 +524,21 @@ fn path_variables_add_dialog_cancel_backdrop_and_clean_dirty_state(cx: &mut Test
         window.render_frame(cx);
         window.click("settings-path-variables-dialog-ok", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).path_variables_dialog_open());
+        assert!(pages_entity.read(cx).path_variables_dialog_open(cx));
         assert_eq!(
-            pages_entity.read(cx).path_variables_dialog_error(),
+            pages_entity.read(cx).path_variables_dialog_error(cx),
             Some("名称为 DUP 的变量已存在".to_string())
         );
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 1);
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 1);
 
         window.click("settings-path-variables-dialog-cancel", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_len(), 1);
+            assert!(!pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_len(cx), 1);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("DUP".to_string(), "C:\\one".to_string()))
             );
             assert!(pages.path_variables_is_dirty(cx));

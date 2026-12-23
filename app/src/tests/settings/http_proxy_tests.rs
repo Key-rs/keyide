@@ -96,7 +96,7 @@ fn set_proxy_input(
     text: &str,
 ) {
     let input = pages_entity
-        .read_with(cx, |pages, _| pages.http_proxy_input(field))
+        .read_with(cx, |pages, cx| pages.http_proxy_input(field, cx))
         .expect("代理输入框");
     cx.update_window(handle, |_, window, cx| {
         input.update(cx, |input, cx| input.set_value(text, window, cx));
@@ -494,7 +494,7 @@ fn http_proxy_exceptions_dialog_remember_credentials_and_edge_validation(cx: &mu
         // 直接模式下例外主机展开按钮禁用，不打开对话框。
         window.click("settings-http-proxy-exceptions-expand", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).http_proxy_exceptions_dialog_open());
+        assert!(!pages_entity.read(cx).http_proxy_exceptions_dialog_open(cx));
 
         // 手动模式下可切换 SOCKS、端口步进与例外对话框。
         window.click("settings-http-proxy-mode-manual", cx);
@@ -515,12 +515,12 @@ fn http_proxy_exceptions_dialog_remember_credentials_and_edge_validation(cx: &mu
         window.render_frame(cx);
         window.click("settings-http-proxy-exceptions-expand", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).http_proxy_exceptions_dialog_open());
+        assert!(pages_entity.read(cx).http_proxy_exceptions_dialog_open(cx));
         window.render_frame(cx);
     })
     .unwrap();
     let dialog_input =
-        pages_entity.read_with(cx, |pages, _| pages.http_proxy_exceptions_dialog_input());
+        pages_entity.read_with(cx, |pages, cx| pages.http_proxy_exceptions_dialog_input(cx));
     cx.update_window(handle, |_, window, cx| {
         dialog_input.update(cx, |input, cx| {
             input.set_value("localhost, *.corp.example\n192.168.*", window, cx);
@@ -531,7 +531,7 @@ fn http_proxy_exceptions_dialog_remember_credentials_and_edge_validation(cx: &mu
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).http_proxy_exceptions_dialog_open());
+        assert!(!pages_entity.read(cx).http_proxy_exceptions_dialog_open(cx));
         assert_eq!(
             pages_entity.read_with(cx, |pages, cx| pages.http_proxy_value("exceptions", cx)),
             Some("localhost, *.corp.example, 192.168.*".to_string())
@@ -550,7 +550,7 @@ fn http_proxy_exceptions_dialog_remember_credentials_and_edge_validation(cx: &mu
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).http_proxy_exceptions_dialog_open());
+        assert!(!pages_entity.read(cx).http_proxy_exceptions_dialog_open(cx));
         assert_eq!(
             pages_entity.read_with(cx, |pages, cx| pages.http_proxy_value("exceptions", cx)),
             Some("localhost, *.corp.example, 192.168.*".to_string())

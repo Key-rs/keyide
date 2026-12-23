@@ -353,7 +353,7 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
         self.state.borrow().updates()
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &App) {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
         self.state.borrow_mut().mark_saved();
     }
 

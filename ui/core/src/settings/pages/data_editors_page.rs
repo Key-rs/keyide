@@ -29,11 +29,12 @@ use crate::api::kit::{
     Styled as _, Subscription, TestSupportExt as _, Window, div, px,
 };
 use crate::api::settings::ui::controls;
-use keyide_platform::application::Application;
+use crate::api::settings::ui::page_module::PageInitContext;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
 use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("data-editors");
 const KEY_USE_CUSTOM_FONT: &str = "use_custom_font";
@@ -220,7 +221,7 @@ fn load_boolean_mode(settings: Option<&SettingsService>) -> BooleanMode {
         .unwrap_or(BooleanMode::Text)
 }
 
-pub(super) fn register_schema(settings: Option<&SettingsService>, global_font_family: &str) {
+fn register_schema(settings: Option<&SettingsService>, global_font_family: &str) {
     let Some(settings) = settings else {
         return;
     };
@@ -296,8 +297,20 @@ pub(super) fn register_schema(settings: Option<&SettingsService>, global_font_fa
     );
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<DataEditorsUiState> {
+    OwnedPage::new(cx, |cx| {
+        DataEditorsUiState::new(init.settings.clone(), window, cx)
+    })
+}
+
 /// 数据编辑器和查看器页草稿状态。
 pub(super) struct DataEditorsUiState {
+    settings: Option<SettingsService>,
+    _input_subscriptions: [Subscription; 2],
     use_custom_font: bool,
     baseline_use_custom_font: bool,
     alternate_row_colors: bool,
@@ -315,23 +328,17 @@ pub(super) struct DataEditorsUiState {
 }
 
 impl DataEditorsUiState {
-    pub(super) fn new(
-        application: Option<&Application>,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
-        let _ = application;
+    fn new(settings: Option<SettingsService>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let global_font_family = crate::api::design::current_mono_font(cx);
-        register_schema(settings, &global_font_family);
-        let use_custom_font = load_bool(settings, KEY_USE_CUSTOM_FONT, false);
-        let alternate_row_colors = load_bool(settings, KEY_ALTERNATE_ROW_COLORS, false);
-        let show_boolean_as = load_boolean_mode(settings);
+        register_schema(settings.as_ref(), &global_font_family);
+        let use_custom_font = load_bool(settings.as_ref(), KEY_USE_CUSTOM_FONT, false);
+        let alternate_row_colors = load_bool(settings.as_ref(), KEY_ALTERNATE_ROW_COLORS, false);
+        let show_boolean_as = load_boolean_mode(settings.as_ref());
         let (font_family, font_size_text, line_height_text) = if use_custom_font {
             (
-                load_string(settings, KEY_FONT_FAMILY, &global_font_family),
-                load_font_size_text(settings),
-                load_line_height_text(settings),
+                load_string(settings.as_ref(), KEY_FONT_FAMILY, &global_font_family),
+                load_font_size_text(settings.as_ref()),
+                load_line_height_text(settings.as_ref()),
             )
         } else {
             (
@@ -346,7 +353,16 @@ impl DataEditorsUiState {
         let line_height_input = cx.new(|cx| {
             InputState::new(window, cx).default_value(SharedString::from(line_height_text.clone()))
         });
+        let input_subscriptions = [&font_size_input, &line_height_input].map(|input| {
+            cx.subscribe(input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+        });
         Self {
+            settings,
+            _input_subscriptions: input_subscriptions,
             use_custom_font,
             baseline_use_custom_font: use_custom_font,
             alternate_row_colors,
@@ -364,10 +380,6 @@ impl DataEditorsUiState {
         }
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        vec![self.font_size_input.clone(), self.line_height_input.clone()]
-    }
-
     fn font_size_text(&self, cx: &App) -> String {
         self.font_size_input.read(cx).value().to_string()
     }
@@ -375,259 +387,41 @@ impl DataEditorsUiState {
     fn line_height_text(&self, cx: &App) -> String {
         self.line_height_input.read(cx).value().to_string()
     }
-
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        if self.use_custom_font != self.baseline_use_custom_font
-            || self.alternate_row_colors != self.baseline_alternate_row_colors
-            || self.show_boolean_as != self.baseline_show_boolean_as
-        {
-            return true;
-        }
-        if self.use_custom_font
-            && (self.font_family != self.baseline_font_family
-                || self.font_size_text(cx) != self.baseline_font_size_text
-                || self.line_height_text(cx) != self.baseline_line_height_text)
-        {
-            return true;
-        }
-        false
-    }
-
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        let mut updates = Vec::new();
-        if self.use_custom_font != self.baseline_use_custom_font {
-            updates.push((
-                storage_key(KEY_USE_CUSTOM_FONT),
-                SettingScope::Application,
-                Value::Bool(self.use_custom_font),
-            ));
-        }
-        if self.alternate_row_colors != self.baseline_alternate_row_colors {
-            updates.push((
-                storage_key(KEY_ALTERNATE_ROW_COLORS),
-                SettingScope::Application,
-                Value::Bool(self.alternate_row_colors),
-            ));
-        }
-        if self.show_boolean_as != self.baseline_show_boolean_as {
-            updates.push((
-                storage_key(KEY_SHOW_BOOLEAN_AS),
-                SettingScope::Application,
-                Value::String(self.show_boolean_as.key().to_string()),
-            ));
-        }
-        let size_text = self.font_size_text(cx);
-        let line_text = self.line_height_text(cx);
-        let size = parse_font_size(&size_text);
-        let line_height = parse_line_height(&line_text);
-        if self.use_custom_font {
-            let custom_toggled = self.use_custom_font != self.baseline_use_custom_font;
-            if custom_toggled || self.font_family != self.baseline_font_family {
-                updates.push((
-                    storage_key(KEY_FONT_FAMILY),
-                    SettingScope::Application,
-                    Value::String(self.font_family.clone()),
-                ));
-            }
-            if custom_toggled || size_text != self.baseline_font_size_text {
-                updates.push((
-                    storage_key(KEY_FONT_SIZE),
-                    SettingScope::Application,
-                    Value::from(f64::from(size)),
-                ));
-            }
-            if custom_toggled || line_text != self.baseline_line_height_text {
-                updates.push((
-                    storage_key(KEY_LINE_HEIGHT),
-                    SettingScope::Application,
-                    Value::from(f64::from(line_height)),
-                ));
-            }
-        } else if self.baseline_use_custom_font {
-            updates.extend([
-                (
-                    storage_key(KEY_FONT_FAMILY),
-                    SettingScope::Application,
-                    Value::String(self.global_font_family.clone()),
-                ),
-                (
-                    storage_key(KEY_FONT_SIZE),
-                    SettingScope::Application,
-                    Value::from(13.0f64),
-                ),
-                (
-                    storage_key(KEY_LINE_HEIGHT),
-                    SettingScope::Application,
-                    Value::from(1.2f64),
-                ),
-            ]);
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
-        self.baseline_use_custom_font = self.use_custom_font;
-        self.baseline_alternate_row_colors = self.alternate_row_colors;
-        self.baseline_show_boolean_as = self.show_boolean_as;
-        self.baseline_font_family = self.font_family.clone();
-        self.baseline_font_size_text = self.font_size_text(cx);
-        self.baseline_line_height_text = self.line_height_text(cx);
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
-        let global_font_family = crate::api::design::current_mono_font(cx);
-        let use_custom_font = load_bool(settings, KEY_USE_CUSTOM_FONT, false);
-        let alternate_row_colors = load_bool(settings, KEY_ALTERNATE_ROW_COLORS, false);
-        let show_boolean_as = load_boolean_mode(settings);
-        let (font_family, font_size_text, line_height_text) = if use_custom_font {
-            (
-                load_string(settings, KEY_FONT_FAMILY, &global_font_family),
-                load_font_size_text(settings),
-                load_line_height_text(settings),
-            )
-        } else {
-            (
-                global_font_family.clone(),
-                GLOBAL_FONT_SIZE.to_string(),
-                GLOBAL_LINE_HEIGHT.to_string(),
-            )
-        };
-        self.global_font_family = global_font_family;
-        self.use_custom_font = use_custom_font;
-        self.baseline_use_custom_font = use_custom_font;
-        self.alternate_row_colors = alternate_row_colors;
-        self.baseline_alternate_row_colors = alternate_row_colors;
-        self.show_boolean_as = show_boolean_as;
-        self.baseline_show_boolean_as = show_boolean_as;
-        self.font_family = font_family.clone();
-        self.baseline_font_family = font_family;
-        self.baseline_font_size_text = font_size_text.clone();
-        self.baseline_line_height_text = line_height_text.clone();
-        self.font_size_input.update(cx, |input, cx| {
-            input.set_value(font_size_text, window, cx);
-        });
-        self.line_height_input.update(cx, |input, cx| {
-            input.set_value(line_height_text, window, cx);
-        });
-        self.open_menu = None;
-    }
 }
 
-pub(super) fn watch_inputs(
-    state: &DataEditorsUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let mut subscriptions = Vec::new();
-    for input in state.input_entities() {
-        subscriptions.push(cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        }));
-    }
-    subscriptions
-}
-
-impl SettingsPagesHost {
-    fn data_editors_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn data_editors_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.data_editors_settings();
-        self.data_editors_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn data_editors_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.data_editors_ui.build_updates(cx)
-    }
-
-    pub(super) fn data_editors_mark_saved(&mut self, cx: &App) {
-        self.data_editors_ui.mark_saved(cx);
-    }
-
-    pub(super) fn data_editors_dirty(&self, cx: &App) -> bool {
-        self.data_editors_ui.is_dirty(cx)
-    }
-
-    pub fn data_editors_is_dirty(&self, cx: &App) -> bool {
-        self.data_editors_ui.is_dirty(cx)
-    }
-
-    pub fn data_editors_use_custom_font(&self) -> bool {
-        self.data_editors_ui.use_custom_font
-    }
-
-    pub fn data_editors_alternate_row_colors(&self) -> bool {
-        self.data_editors_ui.alternate_row_colors
-    }
-
-    pub fn data_editors_show_boolean_as(&self) -> &'static str {
-        self.data_editors_ui.show_boolean_as.key()
-    }
-
-    pub fn data_editors_font_family(&self) -> &str {
-        &self.data_editors_ui.font_family
-    }
-
-    pub fn data_editors_font_size(&self, cx: &App) -> String {
-        self.data_editors_ui.font_size_text(cx)
-    }
-
-    pub fn data_editors_line_height(&self, cx: &App) -> String {
-        self.data_editors_ui.line_height_text(cx)
-    }
-
-    pub fn data_editors_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "font_size" => Some(self.data_editors_ui.font_size_input.clone()),
-            "line_height" => Some(self.data_editors_ui.line_height_input.clone()),
-            _ => None,
-        }
-    }
-
+impl DataEditorsUiState {
     fn data_editors_toggle_use_custom_font(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = !self.data_editors_ui.use_custom_font;
-        self.data_editors_ui.use_custom_font = next;
+        let next = !self.use_custom_font;
+        self.use_custom_font = next;
         if !next {
             let global = crate::api::design::current_mono_font(cx);
-            self.data_editors_ui.global_font_family = global.clone();
-            self.data_editors_ui.font_family = global;
-            self.data_editors_ui
-                .font_size_input
-                .update(cx, |input, cx| {
-                    input.set_value(GLOBAL_FONT_SIZE, window, cx);
-                });
-            self.data_editors_ui
-                .line_height_input
-                .update(cx, |input, cx| {
-                    input.set_value(GLOBAL_LINE_HEIGHT, window, cx);
-                });
-            if self.data_editors_ui.open_menu == Some(MENU_FONT_FAMILY) {
-                self.data_editors_ui.open_menu = None;
+            self.global_font_family = global.clone();
+            self.font_family = global;
+            self.font_size_input.update(cx, |input, cx| {
+                input.set_value(GLOBAL_FONT_SIZE, window, cx);
+            });
+            self.line_height_input.update(cx, |input, cx| {
+                input.set_value(GLOBAL_LINE_HEIGHT, window, cx);
+            });
+            if self.open_menu == Some(MENU_FONT_FAMILY) {
+                self.open_menu = None;
             }
         }
         cx.notify();
     }
 
     fn data_editors_toggle_alternate(&mut self, cx: &mut Context<Self>) {
-        self.data_editors_ui.alternate_row_colors = !self.data_editors_ui.alternate_row_colors;
+        self.alternate_row_colors = !self.alternate_row_colors;
         cx.notify();
     }
 
     fn data_editors_toggle_menu(&mut self, menu: &'static str, cx: &mut Context<Self>) {
-        if menu == MENU_FONT_FAMILY && !self.data_editors_ui.use_custom_font {
-            self.data_editors_ui.open_menu = None;
+        if menu == MENU_FONT_FAMILY && !self.use_custom_font {
+            self.open_menu = None;
             cx.notify();
             return;
         }
-        self.data_editors_ui.open_menu = if self.data_editors_ui.open_menu == Some(menu) {
+        self.open_menu = if self.open_menu == Some(menu) {
             None
         } else {
             Some(menu)
@@ -640,15 +434,15 @@ impl SettingsPagesHost {
             .iter()
             .any(|(name, _)| name == &family)
         {
-            self.data_editors_ui.font_family = family;
+            self.font_family = family;
         }
-        self.data_editors_ui.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
     fn data_editors_pick_boolean_mode(&mut self, mode: BooleanMode, cx: &mut Context<Self>) {
-        self.data_editors_ui.show_boolean_as = mode;
-        self.data_editors_ui.open_menu = None;
+        self.show_boolean_as = mode;
+        self.open_menu = None;
         cx.notify();
     }
 
@@ -759,9 +553,157 @@ impl SettingsPagesHost {
             .child(text)
             .into_any_element()
     }
+}
 
-    pub(super) fn data_editors_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.data_editors_ui;
+impl OwnedPageState for DataEditorsUiState {
+    const PAGE_ID: &'static str = "data-editors";
+    const KEY_PREFIX: &'static str = PREFIX;
+    const CONTENT_WIDTH: Option<f32> = Some(692.);
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.font_size_input.clone(), self.line_height_input.clone()]
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        if self.use_custom_font != self.baseline_use_custom_font
+            || self.alternate_row_colors != self.baseline_alternate_row_colors
+            || self.show_boolean_as != self.baseline_show_boolean_as
+        {
+            return true;
+        }
+        if self.use_custom_font
+            && (self.font_family != self.baseline_font_family
+                || self.font_size_text(cx) != self.baseline_font_size_text
+                || self.line_height_text(cx) != self.baseline_line_height_text)
+        {
+            return true;
+        }
+        false
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let mut updates = Vec::new();
+        if self.use_custom_font != self.baseline_use_custom_font {
+            updates.push((
+                storage_key(KEY_USE_CUSTOM_FONT),
+                SettingScope::Application,
+                Value::Bool(self.use_custom_font),
+            ));
+        }
+        if self.alternate_row_colors != self.baseline_alternate_row_colors {
+            updates.push((
+                storage_key(KEY_ALTERNATE_ROW_COLORS),
+                SettingScope::Application,
+                Value::Bool(self.alternate_row_colors),
+            ));
+        }
+        if self.show_boolean_as != self.baseline_show_boolean_as {
+            updates.push((
+                storage_key(KEY_SHOW_BOOLEAN_AS),
+                SettingScope::Application,
+                Value::String(self.show_boolean_as.key().to_string()),
+            ));
+        }
+        let size_text = self.font_size_text(cx);
+        let line_text = self.line_height_text(cx);
+        let size = parse_font_size(&size_text);
+        let line_height = parse_line_height(&line_text);
+        if self.use_custom_font {
+            let custom_toggled = self.use_custom_font != self.baseline_use_custom_font;
+            if custom_toggled || self.font_family != self.baseline_font_family {
+                updates.push((
+                    storage_key(KEY_FONT_FAMILY),
+                    SettingScope::Application,
+                    Value::String(self.font_family.clone()),
+                ));
+            }
+            if custom_toggled || size_text != self.baseline_font_size_text {
+                updates.push((
+                    storage_key(KEY_FONT_SIZE),
+                    SettingScope::Application,
+                    Value::from(f64::from(size)),
+                ));
+            }
+            if custom_toggled || line_text != self.baseline_line_height_text {
+                updates.push((
+                    storage_key(KEY_LINE_HEIGHT),
+                    SettingScope::Application,
+                    Value::from(f64::from(line_height)),
+                ));
+            }
+        } else if self.baseline_use_custom_font {
+            updates.extend([
+                (
+                    storage_key(KEY_FONT_FAMILY),
+                    SettingScope::Application,
+                    Value::String(self.global_font_family.clone()),
+                ),
+                (
+                    storage_key(KEY_FONT_SIZE),
+                    SettingScope::Application,
+                    Value::from(13.0f64),
+                ),
+                (
+                    storage_key(KEY_LINE_HEIGHT),
+                    SettingScope::Application,
+                    Value::from(1.2f64),
+                ),
+            ]);
+        }
+        updates
+    }
+
+    fn mark_saved(&mut self, cx: &App) {
+        self.baseline_use_custom_font = self.use_custom_font;
+        self.baseline_alternate_row_colors = self.alternate_row_colors;
+        self.baseline_show_boolean_as = self.show_boolean_as;
+        self.baseline_font_family = self.font_family.clone();
+        self.baseline_font_size_text = self.font_size_text(cx);
+        self.baseline_line_height_text = self.line_height_text(cx);
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
+        let global_font_family = crate::api::design::current_mono_font(cx);
+        let use_custom_font = load_bool(settings, KEY_USE_CUSTOM_FONT, false);
+        let alternate_row_colors = load_bool(settings, KEY_ALTERNATE_ROW_COLORS, false);
+        let show_boolean_as = load_boolean_mode(settings);
+        let (font_family, font_size_text, line_height_text) = if use_custom_font {
+            (
+                load_string(settings, KEY_FONT_FAMILY, &global_font_family),
+                load_font_size_text(settings),
+                load_line_height_text(settings),
+            )
+        } else {
+            (
+                global_font_family.clone(),
+                GLOBAL_FONT_SIZE.to_string(),
+                GLOBAL_LINE_HEIGHT.to_string(),
+            )
+        };
+        self.global_font_family = global_font_family;
+        self.use_custom_font = use_custom_font;
+        self.baseline_use_custom_font = use_custom_font;
+        self.alternate_row_colors = alternate_row_colors;
+        self.baseline_alternate_row_colors = alternate_row_colors;
+        self.show_boolean_as = show_boolean_as;
+        self.baseline_show_boolean_as = show_boolean_as;
+        self.font_family = font_family.clone();
+        self.baseline_font_family = font_family;
+        self.baseline_font_size_text = font_size_text.clone();
+        self.baseline_line_height_text = line_height_text.clone();
+        self.font_size_input.update(cx, |input, cx| {
+            input.set_value(font_size_text, window, cx);
+        });
+        self.line_height_input.update(cx, |input, cx| {
+            input.set_value(line_height_text, window, cx);
+        });
+        self.open_menu = None;
+        cx.notify();
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let use_custom_font = state.use_custom_font;
         let alternate = state.alternate_row_colors;
         let boolean_mode = state.show_boolean_as;
@@ -1329,5 +1271,51 @@ impl SettingsPagesHost {
             .when_some(font_menu_overlay, |this, menu| this.child(menu))
             .when_some(boolean_menu_overlay, |this, menu| this.child(menu))
             .into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn data_editors_is_dirty(&self, cx: &App) -> bool {
+        let state = self.owned_page_state::<DataEditorsUiState>(cx);
+        state.is_dirty(cx)
+    }
+
+    pub fn data_editors_use_custom_font(&self, cx: &App) -> bool {
+        let state = self.owned_page_state::<DataEditorsUiState>(cx);
+        state.use_custom_font
+    }
+
+    pub fn data_editors_alternate_row_colors(&self, cx: &App) -> bool {
+        let state = self.owned_page_state::<DataEditorsUiState>(cx);
+        state.alternate_row_colors
+    }
+
+    pub fn data_editors_show_boolean_as(&self, cx: &App) -> &'static str {
+        let state = self.owned_page_state::<DataEditorsUiState>(cx);
+        state.show_boolean_as.key()
+    }
+
+    pub fn data_editors_font_family<'a>(&self, cx: &'a App) -> &'a str {
+        let state = self.owned_page_state::<DataEditorsUiState>(cx);
+        &state.font_family
+    }
+
+    pub fn data_editors_font_size(&self, cx: &App) -> String {
+        let state = self.owned_page_state::<DataEditorsUiState>(cx);
+        state.font_size_text(cx)
+    }
+
+    pub fn data_editors_line_height(&self, cx: &App) -> String {
+        let state = self.owned_page_state::<DataEditorsUiState>(cx);
+        state.line_height_text(cx)
+    }
+
+    pub fn data_editors_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let state = self.owned_page_state::<DataEditorsUiState>(cx);
+        match field {
+            "font_size" => Some(state.font_size_input.clone()),
+            "line_height" => Some(state.line_height_input.clone()),
+            _ => None,
+        }
     }
 }

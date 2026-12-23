@@ -18,156 +18,86 @@ use std::collections::BTreeMap;
 use crate::api::design::Settings;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
+    AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
 };
-use crate::api::settings::ui::controls;
-use keyide_platform::application::Application;
+use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::raw_keys::RawKeySet;
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("system-settings.privacy");
 
-const KEYS: [&str; 3] = ["ai_data_collection", "eap_feedback", "eap_usage_statistics"];
-
-fn default_value(key: &str) -> bool {
-    match key {
-        // consents.json：AI 详细数据收集与 EAP 反馈默认 false；参考实拍 EAP 匿名使用统计已勾选。
-        "eap_usage_statistics" => true,
-        _ => false,
-    }
-}
-
-fn storage_key(key: &str) -> String {
-    format!("{PREFIX}.{key}")
-}
-
-pub(super) fn register_schema(settings: Option<&SettingsService>) {
-    let Some(settings) = settings else {
-        return;
-    };
-    for key in KEYS {
-        let _ = settings.register_raw(
-            storage_key(key),
-            super::generic::STORAGE_PREFIX,
-            SettingScope::Application,
-            Value::Bool(default_value(key)),
-            |value| {
-                if value.is_boolean() {
-                    Ok(())
-                } else {
-                    Err("需要布尔值".to_string())
-                }
-            },
-        );
-    }
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<PrivacyUiState> {
+    OwnedPage::new(cx, |_| {
+        let keys = RawKeySet::new(PREFIX)
+            .bool("ai_data_collection", SettingScope::Application, false)
+            .bool("eap_feedback", SettingScope::Application, false)
+            // 参考实拍 EAP 匿名使用统计已勾选。
+            .bool("eap_usage_statistics", SettingScope::Application, true);
+        let settings = init.settings.clone();
+        let _ = keys.register(settings.as_ref());
+        let baseline = keys.load_all(settings.as_ref());
+        PrivacyUiState {
+            keys,
+            settings,
+            view: init.view.clone(),
+            current: baseline.clone(),
+            baseline,
+        }
+    })
 }
 
 /// 数据共享页草稿状态。
 pub(super) struct PrivacyUiState {
-    current: BTreeMap<&'static str, bool>,
-    baseline: BTreeMap<&'static str, bool>,
+    keys: RawKeySet,
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
+    current: BTreeMap<String, Value>,
+    baseline: BTreeMap<String, Value>,
 }
 
 impl PrivacyUiState {
-    pub(super) fn new(
-        _application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
-        register_schema(settings);
-        let mut values = BTreeMap::new();
-        for key in KEYS {
-            let mut value = default_value(key);
-            if let Some(settings) = settings
-                && let Ok(Value::Bool(stored)) = settings.get_raw(&storage_key(key))
-            {
-                value = stored;
-            }
-            values.insert(key, value);
-        }
-        Self {
-            current: values.clone(),
-            baseline: values,
-        }
-    }
-
-    pub(super) fn is_dirty(&self) -> bool {
-        self.current != self.baseline
-    }
-
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        let mut updates = Vec::new();
-        for key in KEYS {
-            if self.current.get(key) != self.baseline.get(key) {
-                updates.push((
-                    storage_key(key),
-                    SettingScope::Application,
-                    Value::Bool(self.current.get(key).copied().unwrap_or(false)),
-                ));
-            }
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self) {
-        self.baseline = self.current.clone();
-    }
-
-    pub(super) fn reload(&mut self, settings: Option<&SettingsService>) {
-        let mut values = BTreeMap::new();
-        for key in KEYS {
-            let mut value = default_value(key);
-            if let Some(settings) = settings
-                && let Ok(Value::Bool(stored)) = settings.get_raw(&storage_key(key))
-            {
-                value = stored;
-            }
-            values.insert(key, value);
-        }
-        self.current = values.clone();
-        self.baseline = values;
-    }
-
-    fn get(&self, key: &str) -> bool {
-        KEYS.iter()
-            .find(|candidate| **candidate == key)
-            .and_then(|key| self.current.get(key).copied())
-            .unwrap_or(false)
-    }
-
-    fn set(&mut self, key: &'static str, value: bool) {
-        self.current.insert(key, value);
+    fn toggle(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let value = self.current.get_mut(key).expect("registered privacy flag");
+        *value = Value::Bool(*value != Value::Bool(true));
+        cx.notify();
     }
 }
 
-impl SettingsPagesHost {
-    fn privacy_toggle(&mut self, key: &'static str, cx: &mut Context<Self>) {
-        let next = !self.privacy_ui.get(key);
-        self.privacy_ui.set(key, next);
+impl OwnedPageState for PrivacyUiState {
+    const PAGE_ID: &'static str = "system-settings.privacy";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.current != self.baseline
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        self.keys.build_updates(&self.current, &self.baseline)
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {
+        self.baseline.clone_from(&self.current);
+    }
+
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.current = self.keys.load_all(self.settings.as_ref());
+        self.baseline.clone_from(&self.current);
         cx.notify();
     }
 
-    pub(super) fn privacy_discard(&mut self, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        self.privacy_ui.reload(settings.as_ref());
-        cx.notify();
-    }
-
-    pub fn privacy_value(&self, key: &str) -> Option<bool> {
-        KEYS.contains(&key).then(|| self.privacy_ui.get(key))
-    }
-
-    pub fn privacy_is_dirty(&self) -> bool {
-        self.privacy_ui.is_dirty()
-    }
-
-    pub(super) fn privacy_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.privacy_ui;
-        let ai_checked = state.get("ai_data_collection");
-        let eap_feedback_checked = state.get("eap_feedback");
-        let eap_usage_checked = state.get("eap_usage_statistics");
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let ai_checked = self.current["ai_data_collection"] == Value::Bool(true);
+        let eap_feedback_checked = self.current["eap_feedback"] == Value::Bool(true);
+        let eap_usage_checked = self.current["eap_usage_statistics"] == Value::Bool(true);
 
         let url_data_collection = super::tr(cx, "settings.privacy.url_data_collection").to_string();
         let url_ai_policy = super::tr(cx, "settings.privacy.url_ai_policy").to_string();
@@ -236,8 +166,7 @@ impl SettingsPagesHost {
             true,
             s,
             move |_: &ClickEvent, _, cx| {
-                let _ =
-                    weak_ai.update(cx, |this, cx| this.privacy_toggle("ai_data_collection", cx));
+                let _ = weak_ai.update(cx, |this, cx| this.toggle("ai_data_collection", cx));
             },
         );
 
@@ -279,7 +208,7 @@ impl SettingsPagesHost {
                             .child(privacy_link(
                                 "settings-privacy-ai-policy-link-long",
                                 "non-anonymous information",
-                                url_ai_policy.clone(),
+                                url_ai_policy,
                                 true,
                                 s,
                                 cx,
@@ -347,8 +276,7 @@ impl SettingsPagesHost {
             true,
             s,
             move |_: &ClickEvent, _, cx| {
-                let _ =
-                    weak_feedback.update(cx, |this, cx| this.privacy_toggle("eap_feedback", cx));
+                let _ = weak_feedback.update(cx, |this, cx| this.toggle("eap_feedback", cx));
             },
         );
         let feedback_comment = div()
@@ -369,7 +297,7 @@ impl SettingsPagesHost {
                     .child(privacy_link(
                         "settings-privacy-eap-privacy-link",
                         "Privacy Policy",
-                        url_privacy_policy.clone(),
+                        url_privacy_policy,
                         true,
                         s,
                         cx,
@@ -403,9 +331,7 @@ impl SettingsPagesHost {
             true,
             s,
             move |_: &ClickEvent, _, cx| {
-                let _ = weak_usage.update(cx, |this, cx| {
-                    this.privacy_toggle("eap_usage_statistics", cx)
-                });
+                let _ = weak_usage.update(cx, |this, cx| this.toggle("eap_usage_statistics", cx));
             },
         );
         let usage_comment = div()
@@ -445,7 +371,7 @@ impl SettingsPagesHost {
                             .child(privacy_link(
                                 "settings-privacy-eap-usage-link",
                                 "here",
-                                url_data_collection.clone(),
+                                url_data_collection,
                                 true,
                                 s,
                                 cx,
@@ -485,6 +411,19 @@ impl SettingsPagesHost {
     }
 }
 
+impl SettingsPagesHost {
+    pub fn privacy_value(&self, key: &str, cx: &App) -> Option<bool> {
+        self.owned_page_state::<PrivacyUiState>(cx)
+            .current
+            .get(key)
+            .and_then(Value::as_bool)
+    }
+
+    pub fn privacy_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<PrivacyUiState>(cx).is_dirty(cx)
+    }
+}
+
 fn privacy_label(text: String, s: &Settings) -> AnyElement {
     div()
         .font_family("Segoe UI")
@@ -503,9 +442,8 @@ fn privacy_link(
     url: String,
     show_arrow: bool,
     s: &Settings,
-    cx: &mut Context<SettingsPagesHost>,
+    cx: &mut Context<PrivacyUiState>,
 ) -> AnyElement {
-    let url_for_click = url.clone();
     div()
         .id(id)
         .aria_label(label)
@@ -520,7 +458,7 @@ fn privacy_link(
         .line_height(px(15.))
         .text_color(s.link)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.view_message(&format!("{label}: {url_for_click}"), cx);
+            show_message(&this.view, &format!("{label}: {url}"), cx);
         }))
         .child(label)
         .when(show_arrow, |this| {

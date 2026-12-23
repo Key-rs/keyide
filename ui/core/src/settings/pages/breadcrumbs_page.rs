@@ -49,19 +49,19 @@
 use std::collections::BTreeMap;
 
 use crate::api::design::Settings;
-use crate::api::kit::component::input::InputState;
 use crate::api::kit::{
-    AnyElement, App, ClickEvent, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TestSupportExt as _, Window, div, px,
+    AnyElement, App, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    WeakEntity, Window, div, px,
 };
-use crate::api::settings::ui::controls;
+use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
-const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.general.breadcrumbs");
+const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.general.breadcrumbs.");
 const KEY_SHOW_BREADCRUMBS: &str = "show_breadcrumbs";
 const KEY_SHOW_BREADCRUMBS_ABOVE: &str = "show_breadcrumbs_above";
 const KEY_LANGUAGE_OVERRIDES: &str = "language_overrides";
@@ -119,7 +119,7 @@ const LANGUAGE_COLUMN_LEFT: [f32; 3] = [24., 142., 289.];
 const LANGUAGE_ROW_TOP: [f32; 3] = [87., 116., 145.];
 
 fn storage_key(key: &str) -> String {
-    format!("{PREFIX}.{key}")
+    format!("{PREFIX}{key}")
 }
 
 fn load_bool(settings: Option<&SettingsService>, key: &str, default: bool) -> bool {
@@ -203,6 +203,8 @@ fn register_schema(settings: Option<&SettingsService>) {
 
 /// 路径导航页草稿状态（无文本输入；各布尔草稿与 baseline 分离用于脏态/只写变化）。
 pub(super) struct BreadcrumbsUiState {
+    settings: Option<SettingsService>,
+    view: WeakEntity<SettingsView>,
     show: bool,
     baseline_show: bool,
     above: bool,
@@ -214,14 +216,14 @@ pub(super) struct BreadcrumbsUiState {
     baseline_languages: [bool; LANGUAGE_COUNT],
 }
 
-impl BreadcrumbsUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<BreadcrumbsUiState> {
+    OwnedPage::new(cx, |cx| {
+        let settings = init.settings.as_ref();
         register_schema(settings);
-        let _ = window;
         let descriptors = languages(cx);
         let language_ids = descriptors.iter().map(|item| item.id.clone()).collect();
         let language_slugs = descriptors.iter().map(|item| item.slug.clone()).collect();
@@ -229,7 +231,9 @@ impl BreadcrumbsUiState {
         let above = load_bool(settings, KEY_SHOW_BREADCRUMBS_ABOVE, false);
         let overrides = load_overrides(settings);
         let languages = effective_languages(&overrides, &descriptors);
-        Self {
+        BreadcrumbsUiState {
+            settings: init.settings.clone(),
+            view: init.view.clone(),
             show,
             baseline_show: show,
             above,
@@ -240,24 +244,10 @@ impl BreadcrumbsUiState {
             languages,
             baseline_languages: languages,
         }
-    }
+    })
+}
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        Vec::new()
-    }
-
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        let _ = cx;
-        self.show != self.baseline_show
-            || self.above != self.baseline_above
-            || self.languages != self.baseline_languages
-    }
-
-    pub(super) fn validate(&self, cx: &App) -> Result<(), String> {
-        let _ = cx;
-        Ok(())
-    }
-
+impl BreadcrumbsUiState {
     /// 当前草稿相对 baseline 发生变化时需要写入的语言覆盖映射；无变化返回 `None`。
     /// 克隆既有存储以保留未知语言键；仅把发生变化的已知语言写入新 bool（含显式 `false`）。
     fn updated_overrides(&self) -> Option<BTreeMap<String, bool>> {
@@ -272,8 +262,43 @@ impl BreadcrumbsUiState {
         }
         Some(overrides)
     }
+}
 
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+fn text_label(
+    id: &'static str,
+    text: &'static str,
+    left: f32,
+    top: f32,
+    color: Hsla,
+) -> AnyElement {
+    div()
+        .id(id)
+        .test_support()
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .h(px(16.))
+        .flex()
+        .items_center()
+        .text_size(px(13.))
+        .line_height(px(16.))
+        .text_color(color)
+        .whitespace_nowrap()
+        .child(text)
+        .into_any_element()
+}
+
+impl OwnedPageState for BreadcrumbsUiState {
+    const PAGE_ID: &'static str = "editor.general.breadcrumbs";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.show != self.baseline_show
+            || self.above != self.baseline_above
+            || self.languages != self.baseline_languages
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         let _ = cx;
         let mut updates = Vec::new();
         if self.show != self.baseline_show {
@@ -304,7 +329,7 @@ impl BreadcrumbsUiState {
         updates
     }
 
-    pub(super) fn mark_saved(&mut self, cx: &App) {
+    fn mark_saved(&mut self, cx: &App) {
         let _ = cx;
         if let Some(overrides) = self.updated_overrides() {
             self.overrides = overrides;
@@ -314,13 +339,8 @@ impl BreadcrumbsUiState {
         self.baseline_languages = self.languages;
     }
 
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
-        let _ = window;
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         let descriptors = languages(cx);
         self.language_ids = descriptors.iter().map(|item| item.id.clone()).collect();
         self.language_slugs = descriptors.iter().map(|item| item.slug.clone()).collect();
@@ -331,127 +351,13 @@ impl BreadcrumbsUiState {
         self.overrides = load_overrides(settings);
         self.languages = effective_languages(&self.overrides, &descriptors);
         self.baseline_languages = self.languages;
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &BreadcrumbsUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let _ = (state, cx);
-    Vec::new()
-}
-
-fn text_label(
-    id: &'static str,
-    text: &'static str,
-    left: f32,
-    top: f32,
-    color: Hsla,
-) -> AnyElement {
-    div()
-        .id(id)
-        .test_support()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .h(px(16.))
-        .flex()
-        .items_center()
-        .text_size(px(13.))
-        .line_height(px(16.))
-        .text_color(color)
-        .whitespace_nowrap()
-        .child(text)
-        .into_any_element()
-}
-
-impl SettingsPagesHost {
-    fn breadcrumbs_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn breadcrumbs_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.breadcrumbs_settings();
-        self.breadcrumbs_ui.reload(settings.as_ref(), window, cx);
         cx.notify();
     }
 
-    pub(super) fn breadcrumbs_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.breadcrumbs_ui.build_updates(cx)
-    }
-
-    pub(super) fn breadcrumbs_mark_saved(&mut self, cx: &App) {
-        self.breadcrumbs_ui.mark_saved(cx);
-    }
-
-    pub(super) fn breadcrumbs_dirty(&self, cx: &App) -> bool {
-        self.breadcrumbs_ui.is_dirty(cx)
-    }
-
-    pub(super) fn breadcrumbs_validate(&self, cx: &App) -> Result<(), String> {
-        self.breadcrumbs_ui.validate(cx)
-    }
-
-    pub fn breadcrumbs_is_dirty(&self, cx: &App) -> bool {
-        self.breadcrumbs_ui.is_dirty(cx)
-    }
-
-    /// 测试/宿主观察草稿值：`show`、`placement`、`language:{id}`（字段约定见模块文档）。
-    pub fn breadcrumbs_value(&self, field: &str) -> Option<String> {
-        let state = &self.breadcrumbs_ui;
-        match field {
-            "show" => Some(state.show.to_string()),
-            "placement" => Some(if state.above { "top" } else { "bottom" }.to_string()),
-            _ => field.strip_prefix("language:").and_then(|language| {
-                let language = language.trim();
-                (0..state.language_ids.len())
-                    .find(|index| {
-                        state.language_ids[*index].eq_ignore_ascii_case(language)
-                            || state.language_slugs[*index].eq_ignore_ascii_case(language)
-                    })
-                    .map(|index| state.languages[index].to_string())
-            }),
-        }
-    }
-
-    fn breadcrumbs_toggle_show(&mut self, cx: &mut Context<Self>) {
-        self.breadcrumbs_ui.show = !self.breadcrumbs_ui.show;
-        cx.notify();
-    }
-
-    fn breadcrumbs_set_above(&mut self, above: bool, cx: &mut Context<Self>) {
-        if !self.breadcrumbs_ui.show {
-            return;
-        }
-        if self.breadcrumbs_ui.above != above {
-            self.breadcrumbs_ui.above = above;
-            cx.notify();
-        }
-    }
-
-    fn breadcrumbs_toggle_language(&mut self, index: usize, cx: &mut Context<Self>) {
-        if !self.breadcrumbs_ui.show || index >= LANGUAGE_COUNT {
-            return;
-        }
-        self.breadcrumbs_ui.languages[index] = !self.breadcrumbs_ui.languages[index];
-        cx.notify();
-    }
-
-    fn breadcrumbs_manage_colors(&mut self, cx: &mut Context<Self>) {
-        let view = self.view.clone();
-        cx.defer(move |cx| {
-            let _ = view.update(cx, |view, cx| {
-                view.select_page(MANAGE_COLORS_TARGET_PAGE, true, cx);
-            });
-        });
-    }
-
-    pub(super) fn breadcrumbs_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.breadcrumbs_ui;
-        let show = state.show;
-        let above = state.above;
-        let language_states = state.languages;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let show = self.show;
+        let above = self.above;
+        let language_states = self.languages;
         let indent_color = if show { s.text } else { s.text_disabled };
 
         // ---------- 顶部 Show breadcrumbs ----------
@@ -645,5 +551,66 @@ impl SettingsPagesHost {
             .child(MANAGE_COLORS_LABEL);
 
         page.child(manage_colors).into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn breadcrumbs_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<BreadcrumbsUiState>(cx).is_dirty(cx)
+    }
+
+    /// 测试/宿主观察草稿值：`show`、`placement`、`language:{id}`（字段约定见模块文档）。
+    pub fn breadcrumbs_value(&self, field: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<BreadcrumbsUiState>(cx).value(field)
+    }
+}
+
+impl BreadcrumbsUiState {
+    fn value(&self, field: &str) -> Option<String> {
+        match field {
+            "show" => Some(self.show.to_string()),
+            "placement" => Some(if self.above { "top" } else { "bottom" }.to_string()),
+            _ => field.strip_prefix("language:").and_then(|language| {
+                let language = language.trim();
+                (0..self.language_ids.len())
+                    .find(|index| {
+                        self.language_ids[*index].eq_ignore_ascii_case(language)
+                            || self.language_slugs[*index].eq_ignore_ascii_case(language)
+                    })
+                    .map(|index| self.languages[index].to_string())
+            }),
+        }
+    }
+
+    fn breadcrumbs_toggle_show(&mut self, cx: &mut Context<Self>) {
+        self.show = !self.show;
+        cx.notify();
+    }
+
+    fn breadcrumbs_set_above(&mut self, above: bool, cx: &mut Context<Self>) {
+        if !self.show {
+            return;
+        }
+        if self.above != above {
+            self.above = above;
+            cx.notify();
+        }
+    }
+
+    fn breadcrumbs_toggle_language(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.show || index >= LANGUAGE_COUNT {
+            return;
+        }
+        self.languages[index] = !self.languages[index];
+        cx.notify();
+    }
+
+    fn breadcrumbs_manage_colors(&mut self, cx: &mut Context<Self>) {
+        let view = self.view.clone();
+        cx.defer(move |cx| {
+            let _ = view.update(cx, |view, cx| {
+                view.select_page(MANAGE_COLORS_TARGET_PAGE, true, cx);
+            });
+        });
     }
 }

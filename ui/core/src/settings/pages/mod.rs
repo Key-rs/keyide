@@ -7,12 +7,12 @@
 
 mod accessibility;
 mod actions_on_save_page;
+mod advanced_settings_page;
 mod appearance;
 mod breadcrumbs_page;
 mod certificates_page;
 mod completion_inline_page;
 mod console_font_page;
-mod core_modules;
 mod data_editors_page;
 mod date_format_page;
 mod editor_console_page;
@@ -38,7 +38,7 @@ mod language_xml_catalog_page;
 mod live_templates_page;
 mod menus_toolbars;
 mod notifications_page;
-mod operations_page;
+mod owned_page;
 mod passwords_page;
 pub mod path_support;
 mod path_variables_page;
@@ -76,12 +76,11 @@ use crate::api::kit::{
 };
 use crate::api::settings::ui::tree::TreeNode;
 use crate::api::settings::ui::{
-    SettingsApplyContext, SettingsPageInit, SettingsPagesController, SettingsPagesProvider,
-    SettingsView,
+    SettingsApplyContext, SettingsPageChrome, SettingsPageInit, SettingsPagesController,
+    SettingsPagesProvider, SettingsView,
 };
 use keyide_platform::application::{Application, Project};
 
-use keymap::KeymapState;
 use plugin_page::PluginPagesDraft;
 use registry::{PageInitContext, SettingsPageModule};
 
@@ -92,61 +91,32 @@ pub fn tr(cx: &App, key: &str) -> SharedString {
         .into()
 }
 
-pub(super) fn settings_key_owned(prefix: &str, key: &str) -> bool {
-    if prefix.is_empty() {
-        false
-    } else if prefix.ends_with('.') {
-        key.starts_with(prefix)
-    } else {
-        key == prefix || key.starts_with(&format!("{prefix}."))
-    }
+pub fn tr_bundle(cx: &App, bundle: &str, key: &str) -> SharedString {
+    crate::api::host::host_application(cx)
+        .map(|application| application.i18n().text_or_key_in_bundle(bundle, key))
+        .unwrap_or_else(|| key.to_string())
+        .into()
+}
+
+pub fn tr_bundle_format(cx: &App, bundle: &str, key: &str, args: &[(&str, &str)]) -> SharedString {
+    crate::api::host::host_application(cx)
+        .map(|application| application.i18n().format_in_bundle(bundle, key, args))
+        .unwrap_or_else(|| key.to_string())
+        .into()
 }
 
 pub struct SettingsPagesHost {
     application: Option<Application>,
     project: Option<Project>,
     view: WeakEntity<SettingsView>,
-    keymap: KeymapState,
     plugin_pages: PluginPagesDraft,
     leaf_pages: GenericPagesDraft,
-    appearance_ui: appearance::AppearanceUiState,
-    accessibility_ui: accessibility::AccessibilityUiState,
-    updates_ui: updates_page::UpdatesUiState,
-    privacy_ui: privacy_page::PrivacyUiState,
-    date_format_ui: date_format_page::DateFormatUiState,
-    certificates_ui: certificates_page::CertificatesUiState,
-    http_proxy_ui: http_proxy_page::HttpProxyUiState,
-    passwords_ui: passwords_page::PasswordsUiState,
-    file_colors_ui: file_colors_page::FileColorsUiState,
-    scopes_ui: scopes_page::ScopesUiState,
-    language_region_ui: language_region_page::LanguageRegionUiState,
-    menus_ui: menus_toolbars::MenusToolbarsUiState,
-    notifications_ui: notifications_page::NotificationsUiState,
-    data_editors_ui: data_editors_page::DataEditorsUiState,
-    quick_lists_ui: quick_lists_page::QuickListsUiState,
-    required_plugins_ui: required_plugins_page::RequiredPluginsUiState,
-    trusted_locations_ui: trusted_locations_page::TrustedLocationsUiState,
-    path_variables_ui: path_variables_page::PathVariablesUiState,
-    presentation_assistant_ui: presentation_assistant_page::PresentationAssistantUiState,
-    breadcrumbs_ui: breadcrumbs_page::BreadcrumbsUiState,
-    editor_console_ui: editor_console_page::EditorConsoleUiState,
     page_init: PageInitContext,
     modules: RefCell<Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>>>,
-    sticky_lines_ui: sticky_lines_page::StickyLinesUiState,
-    editor_folding_ui: editor_folding_page::EditorFoldingUiState,
-    editor_import_ui: editor_import_page::EditorImportUiState,
-    live_templates_ui: live_templates_page::LiveTemplatesUiState,
-    actions_on_save_ui: actions_on_save_page::ActionsOnSaveUiState,
-    console_font_ui: console_font_page::ConsoleFontUiState,
-    external_tools_ui: external_tools_page::ExternalToolsUiState,
-    notifications_scroll: crate::api::kit::ScrollHandle,
-    menus_scroll: crate::api::kit::ScrollHandle,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl SettingsPagesHost {
     fn new(window: &mut Window, cx: &mut Context<Self>, init: &SettingsPageInit) -> Self {
-        let keymap = KeymapState::new(window, cx);
         let plugin_pages = PluginPagesDraft::new(
             window,
             cx,
@@ -171,126 +141,15 @@ impl SettingsPagesHost {
             init.project.as_ref(),
             settings.as_ref(),
         );
-        let current_theme = crate::api::design::current_theme_name(cx);
-        let appearance_ui = appearance::AppearanceUiState::new(
-            window,
-            cx,
-            init.application.as_ref(),
-            settings.as_ref(),
-            current_theme,
-        );
-        let accessibility_ui =
-            accessibility::AccessibilityUiState::new(init.application.as_ref(), settings.as_ref());
-        let updates_ui =
-            updates_page::UpdatesUiState::new(init.application.as_ref(), settings.as_ref());
-        let privacy_ui =
-            privacy_page::PrivacyUiState::new(init.application.as_ref(), settings.as_ref());
-        let date_format_ui =
-            date_format_page::DateFormatUiState::new(window, cx, settings.as_ref());
-        let certificates_ui =
-            certificates_page::CertificatesUiState::new(window, cx, settings.as_ref());
-        let http_proxy_ui = http_proxy_page::HttpProxyUiState::new(
-            window,
-            cx,
-            init.application.as_ref(),
-            settings.as_ref(),
-        );
-        let passwords_ui = passwords_page::PasswordsUiState::new(
-            window,
-            cx,
-            init.application.as_ref(),
-            settings.as_ref(),
-        );
-        let file_colors_ui =
-            file_colors_page::FileColorsUiState::new(window, cx, settings.as_ref());
-        let scopes_ui = scopes_page::ScopesUiState::new(window, cx, settings.as_ref());
-        let language_region_ui = language_region_page::LanguageRegionUiState::new(
-            init.application.as_ref(),
-            settings.as_ref(),
-            window,
-            cx,
-        );
-        let menus_ui = menus_toolbars::MenusToolbarsUiState::new(
-            window,
-            cx,
-            init.application.as_ref(),
-            settings.as_ref(),
-        );
-        let notifications_ui = notifications_page::NotificationsUiState::new(
-            init.application.as_ref(),
-            settings.as_ref(),
-        );
-        let data_editors_ui = data_editors_page::DataEditorsUiState::new(
-            init.application.as_ref(),
-            settings.as_ref(),
-            window,
-            cx,
-        );
-        let quick_lists_ui =
-            quick_lists_page::QuickListsUiState::new(settings.as_ref(), window, cx);
-        let required_plugins_ui =
-            required_plugins_page::RequiredPluginsUiState::new(settings.as_ref());
-        let trusted_locations_ui =
-            trusted_locations_page::TrustedLocationsUiState::new(settings.as_ref(), window, cx);
-        let path_variables_ui =
-            path_variables_page::PathVariablesUiState::new(settings.as_ref(), window, cx);
-        let presentation_assistant_ui =
-            presentation_assistant_page::PresentationAssistantUiState::new(
-                settings.as_ref(),
-                window,
-                cx,
-            );
-        let breadcrumbs_ui =
-            breadcrumbs_page::BreadcrumbsUiState::new(settings.as_ref(), window, cx);
-        let editor_console_ui =
-            editor_console_page::EditorConsoleUiState::new(settings.as_ref(), window, cx);
-        let sticky_lines_ui =
-            sticky_lines_page::StickyLinesUiState::new(settings.as_ref(), window, cx);
-        let editor_folding_ui =
-            editor_folding_page::EditorFoldingUiState::new(settings.as_ref(), window, cx);
-        let editor_import_ui =
-            editor_import_page::EditorImportUiState::new(settings.as_ref(), window, cx);
-        let live_templates_ui =
-            live_templates_page::LiveTemplatesUiState::new(settings.as_ref(), window, cx);
-        let actions_on_save_ui =
-            actions_on_save_page::ActionsOnSaveUiState::new(settings.as_ref(), window, cx);
-        let console_font_ui =
-            console_font_page::ConsoleFontUiState::new(settings.as_ref(), window, cx);
-        let external_tools_ui =
-            external_tools_page::ExternalToolsUiState::new(settings.as_ref(), window, cx);
-        let mut subscriptions = vec![
-            date_format_page::watch_input(&date_format_ui.input, cx),
-            certificates_page::watch_input(&certificates_ui.add_input, cx),
-        ];
-        subscriptions.extend(keymap::watch_inputs(&keymap, cx));
-        subscriptions.extend(http_proxy_page::watch_inputs(&http_proxy_ui, cx));
-        subscriptions.extend(passwords_page::watch_inputs(&passwords_ui, cx));
-        subscriptions.extend(file_colors_page::watch_inputs(&file_colors_ui, cx));
-        subscriptions.extend(scopes_page::watch_inputs(&scopes_ui, cx));
-        subscriptions.extend(data_editors_page::watch_inputs(&data_editors_ui, cx));
-        subscriptions.extend(quick_lists_page::watch_inputs(&quick_lists_ui, cx));
-        subscriptions.extend(path_variables_page::watch_inputs(&path_variables_ui, cx));
-        subscriptions.extend(presentation_assistant_page::watch_inputs(
-            &presentation_assistant_ui,
-            cx,
-        ));
-        subscriptions.extend(breadcrumbs_page::watch_inputs(&breadcrumbs_ui, cx));
-        subscriptions.extend(editor_console_page::watch_inputs(&editor_console_ui, cx));
-        subscriptions.extend(sticky_lines_page::watch_inputs(&sticky_lines_ui, cx));
-        subscriptions.extend(editor_folding_page::watch_inputs(&editor_folding_ui, cx));
-        subscriptions.extend(editor_import_page::watch_inputs(&editor_import_ui, cx));
-        subscriptions.extend(live_templates_page::watch_inputs(&live_templates_ui, cx));
-        subscriptions.extend(actions_on_save_page::watch_inputs(&actions_on_save_ui, cx));
-        subscriptions.extend(console_font_page::watch_inputs(&console_font_ui, cx));
-        subscriptions.extend(external_tools_page::watch_inputs(&external_tools_ui, cx));
         let page_init = PageInitContext {
             application: init.application.clone(),
             project: init.project.clone(),
             settings: settings.clone(),
             view: init.view.clone(),
         };
-        let mut modules: Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>> = vec![
+        let modules: Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>> = vec![
             Box::new(reader_mode_page::init_page(window, cx, page_init.clone())),
+            Box::new(accessibility::init_page(page_init.clone())),
             Box::new(language_default_xml_schemas_page::init_page(
                 window,
                 cx,
@@ -341,54 +200,66 @@ impl SettingsPagesHost {
                 page_init.clone(),
                 "editor.code.smart-keys.html-css",
             )),
+            Box::new(appearance::init_page(window, cx, &page_init)),
+            Box::new(menus_toolbars::init_page(window, cx, &page_init)),
+            Box::new(file_colors_page::init_page(window, cx, &page_init)),
+            Box::new(scopes_page::init_page(window, cx, &page_init)),
+            Box::new(notifications_page::init_page(window, cx, &page_init)),
+            Box::new(updates_page::init_page(window, cx, &page_init)),
+            Box::new(privacy_page::init_page(window, cx, &page_init)),
+            Box::new(date_format_page::init_page(window, cx, &page_init)),
+            Box::new(certificates_page::init_page(window, cx, &page_init)),
+            Box::new(http_proxy_page::init_page(window, cx, &page_init)),
+            Box::new(passwords_page::init_page(window, cx, &page_init)),
+            Box::new(language_region_page::init_page(window, cx, &page_init)),
+            Box::new(breadcrumbs_page::init_page(window, cx, &page_init)),
+            Box::new(editor_console_page::init_page(window, cx, &page_init)),
+            Box::new(sticky_lines_page::init_page(window, cx, &page_init)),
+            Box::new(editor_folding_page::init_page(window, cx, &page_init)),
+            Box::new(editor_import_page::init_page(window, cx, &page_init)),
+            Box::new(live_templates_page::init_page(window, cx, &page_init)),
+            Box::new(console_font_page::init_page(window, cx, &page_init)),
+            Box::new(keymap::init_page(window, cx, &page_init)),
+            Box::new(completion_inline_page::CompletionInlinePageModule),
+            Box::new(actions_on_save_page::init_page(window, cx, &page_init)),
+            Box::new(external_tools_page::init_page(window, cx, &page_init)),
+            Box::new(plugins_page::init_page(window, cx, &page_init)),
+            Box::new(advanced_settings_page::init_page(window, cx, &page_init)),
+            Box::new(data_editors_page::init_page(window, cx, &page_init)),
+            Box::new(quick_lists_page::init_page(window, cx, &page_init)),
+            Box::new(required_plugins_page::init_page(window, cx, &page_init)),
+            Box::new(trusted_locations_page::init_page(window, cx, &page_init)),
+            Box::new(path_variables_page::init_page(window, cx, &page_init)),
+            Box::new(presentation_assistant_page::init_page(
+                window, cx, &page_init,
+            )),
         ];
-        modules.extend(core_modules::core_pages());
         Self {
             application: init.application.clone(),
             project: init.project.clone(),
             view: init.view.clone(),
-            keymap,
             plugin_pages,
             leaf_pages,
-            appearance_ui,
-            accessibility_ui,
-            updates_ui,
-            privacy_ui,
-            date_format_ui,
-            certificates_ui,
-            http_proxy_ui,
-            passwords_ui,
-            file_colors_ui,
-            scopes_ui,
-            language_region_ui,
-            menus_ui,
-            notifications_ui,
-            data_editors_ui,
-            quick_lists_ui,
-            required_plugins_ui,
-            trusted_locations_ui,
-            path_variables_ui,
-            presentation_assistant_ui,
-            breadcrumbs_ui,
-            editor_console_ui,
             page_init,
             modules: RefCell::new(modules),
-            sticky_lines_ui,
-            editor_folding_ui,
-            editor_import_ui,
-            live_templates_ui,
-            actions_on_save_ui,
-            console_font_ui,
-            external_tools_ui,
-            notifications_scroll: crate::api::kit::ScrollHandle::new(),
-            menus_scroll: crate::api::kit::ScrollHandle::new(),
-            _subscriptions: subscriptions,
         }
     }
 
-    /// 外观页背景图像路径输入框（测试/宿主驱动）。
-    pub fn appearance_background_input(&self) -> Option<Entity<InputState>> {
-        self.appearance_ui.background_input_for_settings()
+    fn view_message(&self, message: &str, cx: &mut Context<Self>) {
+        owned_page::show_message(&self.view, message, cx);
+    }
+
+    /// Typed readback for existing page diagnostics; the registry still owns every page.
+    fn owned_page_state<'a, S: owned_page::OwnedPageState>(&self, cx: &'a App) -> &'a S {
+        self.modules
+            .borrow()
+            .iter()
+            .find_map(|module| {
+                (module.as_ref() as &dyn Any).downcast_ref::<owned_page::OwnedPage<S>>()
+            })
+            .unwrap_or_else(|| panic!("设置页 {} 未注册", S::PAGE_ID))
+            .state()
+            .read(cx)
     }
 
     /// 插件设置页字段输入框。
@@ -438,12 +309,12 @@ impl SettingsPagesHost {
             .collect()
     }
 
-    fn inputs(&self) -> Vec<Entity<InputState>> {
+    fn inputs(&self, cx: &App) -> Vec<Entity<InputState>> {
         let mut inputs = Vec::new();
         inputs.extend(self.plugin_pages.inputs());
         inputs.extend(self.leaf_pages.inputs());
         for module in self.modules.borrow().iter() {
-            inputs.extend(module.input_entities(self));
+            inputs.extend(module.input_entities(self, cx));
         }
         inputs
     }
@@ -527,14 +398,8 @@ impl SettingsPagesHost {
                 .collect()
         };
         let has_module_updates = module_updates.iter().any(|updates| !updates.is_empty());
-        let keymap_dirty = self.keymap_dirty(cx);
-        let keymap_snapshot = self.keymap_settings_snapshot(cx);
 
-        if !plugin_updates.is_empty()
-            || !leaf_updates.is_empty()
-            || has_module_updates
-            || keymap_dirty
-        {
+        if !plugin_updates.is_empty() || !leaf_updates.is_empty() || has_module_updates {
             use crate::api::settings::schema;
             schema::register_schema(project.application())
                 .map_err(|error| ("look-feel".to_string(), error.to_string()))?;
@@ -549,12 +414,6 @@ impl SettingsPagesHost {
                     for (key, scope, value) in updates {
                         transaction.set_raw(key, *scope, value.clone())?;
                     }
-                }
-                if keymap_dirty {
-                    transaction.set(
-                        &crate::api::settings::schema::keymap_settings_key(),
-                        keymap_snapshot.clone(),
-                    )?;
                 }
                 Ok(())
             });
@@ -734,7 +593,7 @@ impl SettingsPagesController for SettingsPagesHostController {
     }
 
     fn inputs(&self, cx: &App) -> Vec<Entity<InputState>> {
-        self.pages.read(cx).inputs()
+        self.pages.read(cx).inputs(cx)
     }
 
     fn is_dirty(&self, cx: &App) -> bool {
@@ -750,6 +609,24 @@ impl SettingsPagesController for SettingsPagesHostController {
             .iter()
             .find(|(id, _)| id == page_id)
             .map(|(_, width)| *width)
+    }
+
+    fn page_chrome(
+        &self,
+        page_id: &str,
+        style: &crate::api::design::Settings,
+        cx: &mut App,
+    ) -> SettingsPageChrome {
+        self.pages.update(cx, |pages, cx| {
+            pages
+                .modules
+                .borrow()
+                .iter()
+                .find(|module| module.page_id() == page_id)
+                .map_or_else(SettingsPageChrome::default, |module| {
+                    module.chrome(style, cx)
+                })
+        })
     }
 
     fn validate(&self, cx: &App) -> Result<(), (String, String)> {

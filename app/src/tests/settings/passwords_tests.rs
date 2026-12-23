@@ -92,7 +92,7 @@ fn set_password_input(
     text: &str,
 ) {
     let input = pages_entity
-        .read_with(cx, |pages, _| pages.passwords_input(field))
+        .read_with(cx, |pages, cx| pages.passwords_input(field, cx))
         .expect("密码页输入框");
     cx.update_window(handle, |_, window, cx| {
         input.update(cx, |input, cx| input.set_value(text, window, cx));
@@ -187,7 +187,7 @@ fn passwords_page_controls_providers_linkage_validation_apply_persist_and_reset(
     .unwrap();
     let dir_db = dir.join("c.kdbx").to_string_lossy().into_owned();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).passwords_browse_dialog_open());
+        assert!(!pages_entity.read(cx).passwords_browse_dialog_open(cx));
         assert_eq!(
             pages_entity.read_with(cx, |pages, cx| pages.passwords_value("keepass_db", cx)),
             Some(dir_db.clone())
@@ -208,13 +208,13 @@ fn passwords_page_controls_providers_linkage_validation_apply_persist_and_reset(
             .unwrap_or_default()
             .to_string();
         assert!(error.contains(".kdbx"), "浏览校验错误：{error}");
-        assert!(pages_entity.read(cx).passwords_browse_dialog_open());
+        assert!(pages_entity.read(cx).passwords_browse_dialog_open(cx));
         window.click("settings-passwords-browse-cancel", cx);
         window.render_frame(cx);
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).passwords_browse_dialog_open());
+        assert!(!pages_entity.read(cx).passwords_browse_dialog_open(cx));
         assert_eq!(
             pages_entity.read_with(cx, |pages, cx| pages.passwords_value("keepass_db", cx)),
             Some(dir_db)
@@ -228,7 +228,7 @@ fn passwords_page_controls_providers_linkage_validation_apply_persist_and_reset(
         assert!(window.try_find("settings-passwords-actions-menu").is_some());
         window.click("settings-passwords-menu-import", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).passwords_actions_menu_open());
+        assert!(!pages_entity.read(cx).passwords_actions_menu_open(cx));
         let message = window
             .find("settings-message")
             .label()

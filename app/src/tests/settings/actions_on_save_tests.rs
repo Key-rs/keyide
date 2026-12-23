@@ -322,78 +322,81 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.actions_on_save_value("reformat_enabled").as_deref(),
+                pages
+                    .actions_on_save_value("reformat_enabled", cx)
+                    .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_all_file_types")
+                    .actions_on_save_value("reformat_all_file_types", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_selected_file_types")
+                    .actions_on_save_value("reformat_selected_file_types", cx)
                     .as_deref(),
                 Some("")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_format_only_changed_lines")
+                    .actions_on_save_value("reformat_format_only_changed_lines", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("optimize_imports_enabled")
+                    .actions_on_save_value("optimize_imports_enabled", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("optimize_imports_all_file_types")
+                    .actions_on_save_value("optimize_imports_all_file_types", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.actions_on_save_value("rearrange_code").as_deref(),
+                pages.actions_on_save_value("rearrange_code", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("code_cleanup_enabled")
+                    .actions_on_save_value("code_cleanup_enabled", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("code_cleanup_profile")
+                    .actions_on_save_value("code_cleanup_profile", cx)
                     .as_deref(),
                 Some("")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("code_cleanup_link_label")
+                    .actions_on_save_value("code_cleanup_link_label", cx)
                     .as_deref(),
                 Some("项目配置文件")
             );
             assert_eq!(
-                pages.actions_on_save_value("build_project").as_deref(),
-                Some("false")
-            );
-            assert_eq!(
-                pages.actions_on_save_value("update_copyright").as_deref(),
+                pages.actions_on_save_value("build_project", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("copyright_configured")
+                    .actions_on_save_value("update_copyright", cx)
                     .as_deref(),
                 Some("false")
             );
-            assert_eq!(pages.actions_on_save_value("open_menu"), None);
+            assert_eq!(
+                pages
+                    .actions_on_save_value("copyright_configured", cx)
+                    .as_deref(),
+                Some("false")
+            );
+            assert_eq!(pages.actions_on_save_value("open_menu", cx), None);
             assert!(!pages.actions_on_save_is_dirty(cx));
-            assert!(pages.actions_on_save_input("anything").is_none());
         }
 
         // 深色（Islands Dark）主题令牌：页面使用这些令牌而非散落硬编码色值。
@@ -425,7 +428,10 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
                 index + 1
             );
             assert_eq!(
-                pages_entity.read(cx).actions_on_save_value(key).as_deref(),
+                pages_entity
+                    .read(cx)
+                    .actions_on_save_value(key, cx)
+                    .as_deref(),
                 Some("true")
             );
             let controller = view.read(cx).pages_controller();
@@ -452,7 +458,7 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("open_menu")
+                .actions_on_save_value("open_menu", cx)
                 .as_deref(),
             Some("reformat_file_types")
         );
@@ -487,14 +493,14 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("reformat_all_file_types")
+                .actions_on_save_value("reformat_all_file_types", cx)
                 .as_deref(),
             Some("false")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("reformat_link_label")
+                .actions_on_save_value("reformat_link_label", cx)
                 .as_deref(),
             Some("选择文件类型")
         );
@@ -510,7 +516,7 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         );
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).actions_on_save_value("open_menu"),
+            pages_entity.read(cx).actions_on_save_value("open_menu", cx),
             None
         );
         window.click("settings-actions-on-save-checkbox-0", cx);
@@ -540,7 +546,7 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
             window.render_frame(cx);
             let selected_value = pages_entity
                 .read(cx)
-                .actions_on_save_value("reformat_selected_file_types")
+                .actions_on_save_value("reformat_selected_file_types", cx)
                 .expect("已选文件类型");
             assert!(
                 selected_value.contains(&expected_types[0])
@@ -559,14 +565,14 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("reformat_all_file_types")
+                .actions_on_save_value("reformat_all_file_types", cx)
                 .as_deref(),
             Some("true")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("reformat_selected_file_types")
+                .actions_on_save_value("reformat_selected_file_types", cx)
                 .as_deref(),
             Some("")
         );
@@ -591,7 +597,7 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("open_menu")
+                .actions_on_save_value("open_menu", cx)
                 .as_deref(),
             Some("optimize_imports_file_types")
         );
@@ -607,7 +613,7 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         );
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).actions_on_save_value("open_menu"),
+            pages_entity.read(cx).actions_on_save_value("open_menu", cx),
             None
         );
 
@@ -617,7 +623,7 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("open_menu")
+                .actions_on_save_value("open_menu", cx)
                 .as_deref(),
             Some("code_cleanup_profile")
         );
@@ -637,13 +643,13 @@ fn actions_on_save_defaults_file_types_menu_and_dark_tokens(cx: &mut TestAppCont
         );
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).actions_on_save_value("open_menu"),
+            pages_entity.read(cx).actions_on_save_value("open_menu", cx),
             None
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("code_cleanup_profile")
+                .actions_on_save_value("code_cleanup_profile", cx)
                 .as_deref(),
             Some("")
         );
@@ -691,14 +697,14 @@ fn actions_on_save_apply_project_scope_discard_reopen_and_schema(cx: &mut TestAp
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("reformat_all_file_types")
+                .actions_on_save_value("reformat_all_file_types", cx)
                 .as_deref(),
             Some("false")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .actions_on_save_value("reformat_selected_file_types")
+                .actions_on_save_value("reformat_selected_file_types", cx)
                 .as_deref(),
             Some(first_type.as_str())
         );
@@ -800,29 +806,31 @@ fn actions_on_save_apply_project_scope_discard_reopen_and_schema(cx: &mut TestAp
             let pages = pages_entity.read(cx);
             assert!(!pages.actions_on_save_is_dirty(cx));
             assert_eq!(
-                pages.actions_on_save_value("reformat_enabled").as_deref(),
+                pages
+                    .actions_on_save_value("reformat_enabled", cx)
+                    .as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_all_file_types")
+                    .actions_on_save_value("reformat_all_file_types", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_selected_file_types")
+                    .actions_on_save_value("reformat_selected_file_types", cx)
                     .as_deref(),
                 Some(first_type.as_str())
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_link_label")
+                    .actions_on_save_value("reformat_link_label", cx)
                     .as_deref(),
                 Some(format!("文件: {first_type}").as_str())
             );
             assert_eq!(
-                pages.actions_on_save_value("rearrange_code").as_deref(),
+                pages.actions_on_save_value("rearrange_code", cx).as_deref(),
                 Some("true")
             );
         }
@@ -893,13 +901,13 @@ fn actions_on_save_apply_project_scope_discard_reopen_and_schema(cx: &mut TestAp
             assert!(!pages.actions_on_save_is_dirty(cx));
             assert_eq!(
                 pages
-                    .actions_on_save_value("code_cleanup_profile")
+                    .actions_on_save_value("code_cleanup_profile", cx)
                     .as_deref(),
                 Some("SomeProfile")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("code_cleanup_link_label")
+                    .actions_on_save_value("code_cleanup_link_label", cx)
                     .as_deref(),
                 Some("项目配置文件")
             );
@@ -924,7 +932,7 @@ fn actions_on_save_apply_project_scope_discard_reopen_and_schema(cx: &mut TestAp
             let pages = pages_entity.read(cx);
             assert_eq!(
                 pages
-                    .actions_on_save_value("code_cleanup_profile")
+                    .actions_on_save_value("code_cleanup_profile", cx)
                     .as_deref(),
                 Some("")
             );
@@ -954,55 +962,59 @@ fn actions_on_save_apply_project_scope_discard_reopen_and_schema(cx: &mut TestAp
             let pages = pages2.read(cx);
             assert!(!pages.actions_on_save_is_dirty(cx));
             assert_eq!(
-                pages.actions_on_save_value("reformat_enabled").as_deref(),
+                pages
+                    .actions_on_save_value("reformat_enabled", cx)
+                    .as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_all_file_types")
+                    .actions_on_save_value("reformat_all_file_types", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_selected_file_types")
+                    .actions_on_save_value("reformat_selected_file_types", cx)
                     .as_deref(),
                 Some(first_type.as_str())
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("reformat_link_label")
+                    .actions_on_save_value("reformat_link_label", cx)
                     .as_deref(),
                 Some(expected_reformat.as_str())
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("optimize_imports_enabled")
+                    .actions_on_save_value("optimize_imports_enabled", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.actions_on_save_value("rearrange_code").as_deref(),
+                pages.actions_on_save_value("rearrange_code", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("code_cleanup_enabled")
+                    .actions_on_save_value("code_cleanup_enabled", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .actions_on_save_value("code_cleanup_profile")
+                    .actions_on_save_value("code_cleanup_profile", cx)
                     .as_deref(),
                 Some("")
             );
             assert_eq!(
-                pages.actions_on_save_value("build_project").as_deref(),
+                pages.actions_on_save_value("build_project", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.actions_on_save_value("update_copyright").as_deref(),
+                pages
+                    .actions_on_save_value("update_copyright", cx)
+                    .as_deref(),
                 Some("false")
             );
         }

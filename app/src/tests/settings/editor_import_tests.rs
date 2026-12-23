@@ -106,7 +106,7 @@ fn set_row_input(
     let input = {
         let pages = pages.read(cx);
         pages
-            .editor_import_input(field)
+            .editor_import_input(field, cx)
             .unwrap_or_else(|| panic!("缺少行输入框 {field}"))
     };
     input.update(cx, |input, cx| input.set_value(value, window, cx));
@@ -190,35 +190,38 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
             let pages = pages_entity.read(cx);
             assert!(!pages.editor_import_is_dirty(cx));
             assert_eq!(
-                pages.editor_import_value("show_xml_tooltip").as_deref(),
+                pages.editor_import_value("show_xml_tooltip", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.editor_import_value("classes").as_deref(),
+                pages.editor_import_value("classes", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.editor_import_value("static_methods").as_deref(),
+                pages.editor_import_value("static_methods", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .editor_import_value("insert_imports_on_paste")
+                    .editor_import_value("insert_imports_on_paste", cx)
                     .as_deref(),
                 Some("always")
             );
             assert_eq!(
-                pages.editor_import_value("add_unambiguous").as_deref(),
+                pages.editor_import_value("add_unambiguous", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_import_value("optimize").as_deref(),
+                pages.editor_import_value("optimize", cx).as_deref(),
                 Some("false")
             );
-            assert_eq!(pages.editor_import_rows("static"), Vec::<String>::new());
-            assert_eq!(pages.editor_import_rows("exclude"), Vec::<String>::new());
-            assert_eq!(pages.editor_import_selected("static"), None);
-            assert_eq!(pages.editor_import_selected("exclude"), None);
+            assert_eq!(pages.editor_import_rows("static", cx), Vec::<String>::new());
+            assert_eq!(
+                pages.editor_import_rows("exclude", cx),
+                Vec::<String>::new()
+            );
+            assert_eq!(pages.editor_import_selected("static", cx), None);
+            assert_eq!(pages.editor_import_selected("exclude", cx), None);
         }
         assert_eq!(
             window
@@ -236,7 +239,7 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_import_value("show_xml_tooltip")
+                .editor_import_value("show_xml_tooltip", cx)
                 .as_deref(),
             Some("false")
         );
@@ -254,19 +257,19 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_import_value("classes").as_deref(),
+                pages.editor_import_value("classes", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_import_value("static_methods").as_deref(),
+                pages.editor_import_value("static_methods", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_import_value("add_unambiguous").as_deref(),
+                pages.editor_import_value("add_unambiguous", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.editor_import_value("optimize").as_deref(),
+                pages.editor_import_value("optimize", cx).as_deref(),
                 Some("true")
             );
         }
@@ -287,7 +290,7 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_import_value("open_menu")
+                .editor_import_value("open_menu", cx)
                 .as_deref(),
             Some("insert_on_paste")
         );
@@ -299,7 +302,7 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_import_value("insert_imports_on_paste")
+                .editor_import_value("insert_imports_on_paste", cx)
                 .as_deref(),
             Some("never")
         );
@@ -317,7 +320,7 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_import_value("insert_imports_on_paste")
+                .editor_import_value("insert_imports_on_paste", cx)
                 .as_deref(),
             Some("ask")
         );
@@ -330,7 +333,7 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_import_value("insert_imports_on_paste")
+                .editor_import_value("insert_imports_on_paste", cx)
                 .as_deref(),
             Some("always")
         );
@@ -339,10 +342,10 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         click(cx, window, "settings-editor-general-import-static-add");
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.editor_import_rows("static"), vec![String::new()]);
-            assert_eq!(pages.editor_import_selected("static"), Some(0));
+            assert_eq!(pages.editor_import_rows("static", cx), vec![String::new()]);
+            assert_eq!(pages.editor_import_selected("static", cx), Some(0));
             let input = pages
-                .editor_import_input("static:0")
+                .editor_import_input("static:0", cx)
                 .expect("静态成员行 0 输入框");
             assert_eq!(input.read(cx).value().as_ref(), "");
         }
@@ -358,22 +361,22 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         );
         click(cx, window, "settings-editor-general-import-static-add");
         assert_eq!(
-            pages_entity.read(cx).editor_import_rows("static"),
+            pages_entity.read(cx).editor_import_rows("static", cx),
             vec![String::new()]
         );
         set_row(cx, window, &pages_entity, "static:0", "java.util.Objects");
         assert_eq!(
-            pages_entity.read(cx).editor_import_rows("static"),
+            pages_entity.read(cx).editor_import_rows("static", cx),
             vec!["java.util.Objects".to_string()]
         );
         click(cx, window, "settings-editor-general-import-static-add");
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_import_rows("static"),
+                pages.editor_import_rows("static", cx),
                 vec!["java.util.Objects".to_string(), String::new()]
             );
-            assert_eq!(pages.editor_import_selected("static"), Some(1));
+            assert_eq!(pages.editor_import_selected("static", cx), Some(1));
         }
         set_row(
             cx,
@@ -384,27 +387,33 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         );
         click(cx, window, "settings-editor-general-import-static-scope-1");
         assert_eq!(
-            pages_entity.read(cx).editor_import_row_scope("static", 1),
+            pages_entity
+                .read(cx)
+                .editor_import_row_scope("static", 1, cx),
             Some("Project")
         );
         click(cx, window, "settings-editor-general-import-static-scope-1");
         assert_eq!(
-            pages_entity.read(cx).editor_import_row_scope("static", 1),
+            pages_entity
+                .read(cx)
+                .editor_import_row_scope("static", 1, cx),
             Some("IDE")
         );
         click(cx, window, "settings-editor-general-import-static-scope-1");
         assert_eq!(
-            pages_entity.read(cx).editor_import_row_scope("static", 1),
+            pages_entity
+                .read(cx)
+                .editor_import_row_scope("static", 1, cx),
             Some("Project")
         );
         click(cx, window, "settings-editor-general-import-static-remove");
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_import_rows("static"),
+                pages.editor_import_rows("static", cx),
                 vec!["java.util.Objects".to_string()]
             );
-            assert_eq!(pages.editor_import_selected("static"), Some(0));
+            assert_eq!(pages.editor_import_selected("static", cx), Some(0));
         }
         assert!(
             window
@@ -417,46 +426,53 @@ fn editor_import_page_controls_tables_and_scope_switching(cx: &mut TestAppContex
         set_row(cx, window, &pages_entity, "exclude:0", "com.example.*");
         click(cx, window, "settings-editor-general-import-exclude-scope-0");
         assert_eq!(
-            pages_entity.read(cx).editor_import_row_scope("exclude", 0),
+            pages_entity
+                .read(cx)
+                .editor_import_row_scope("exclude", 0, cx),
             Some("Project")
         );
         click(cx, window, "settings-editor-general-import-exclude-add");
         set_row(cx, window, &pages_entity, "exclude:1", "java.util.List");
         assert_eq!(
-            pages_entity.read(cx).editor_import_row_scope("exclude", 1),
+            pages_entity
+                .read(cx)
+                .editor_import_row_scope("exclude", 1, cx),
             Some("IDE")
         );
         click(cx, window, "settings-editor-general-import-exclude-add");
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_import_rows("exclude"),
+                pages.editor_import_rows("exclude", cx),
                 vec![
                     "com.example.*".to_string(),
                     "java.util.List".to_string(),
                     String::new()
                 ]
             );
-            assert_eq!(pages.editor_import_selected("exclude"), Some(2));
+            assert_eq!(pages.editor_import_selected("exclude", cx), Some(2));
         }
         click(cx, window, "settings-editor-general-import-exclude-remove");
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_import_rows("exclude"),
+                pages.editor_import_rows("exclude", cx),
                 vec!["com.example.*".to_string(), "java.util.List".to_string()]
             );
-            assert_eq!(pages.editor_import_selected("exclude"), Some(1));
+            assert_eq!(pages.editor_import_selected("exclude", cx), Some(1));
         }
         click(cx, window, "settings-editor-general-import-exclude-remove");
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_import_rows("exclude"),
+                pages.editor_import_rows("exclude", cx),
                 vec!["com.example.*".to_string()]
             );
-            assert_eq!(pages.editor_import_selected("exclude"), Some(0));
-            assert_eq!(pages.editor_import_row_scope("exclude", 0), Some("Project"));
+            assert_eq!(pages.editor_import_selected("exclude", cx), Some(0));
+            assert_eq!(
+                pages.editor_import_row_scope("exclude", 0, cx),
+                Some("Project")
+            );
             assert!(pages.editor_import_is_dirty(cx));
         }
         assert!(
@@ -509,7 +525,9 @@ fn editor_import_apply_persist_discard_reopen_validation_and_schema(cx: &mut Tes
         );
         click(cx, window, "settings-editor-general-import-static-scope-1");
         assert_eq!(
-            pages_entity.read(cx).editor_import_row_scope("static", 1),
+            pages_entity
+                .read(cx)
+                .editor_import_row_scope("static", 1, cx),
             Some("Project")
         );
 
@@ -520,7 +538,7 @@ fn editor_import_apply_persist_discard_reopen_validation_and_schema(cx: &mut Tes
         set_row(cx, window, &pages_entity, "exclude:1", "java.util.List");
         click(cx, window, "settings-editor-general-import-exclude-add");
         assert_eq!(
-            pages_entity.read(cx).editor_import_rows("exclude"),
+            pages_entity.read(cx).editor_import_rows("exclude", cx),
             vec![
                 "com.example.*".to_string(),
                 "java.util.List".to_string(),
@@ -535,8 +553,8 @@ fn editor_import_apply_persist_discard_reopen_validation_and_schema(cx: &mut Tes
             let pages = pages_entity.read(cx);
             assert!(!pages.editor_import_is_dirty(cx));
             // 源码 Apply 不重建表模型：选中行保留。
-            assert_eq!(pages.editor_import_selected("static"), Some(1));
-            assert_eq!(pages.editor_import_selected("exclude"), Some(2));
+            assert_eq!(pages.editor_import_selected("static", cx), Some(1));
+            assert_eq!(pages.editor_import_selected("exclude", cx), Some(2));
         }
 
         // 双作用域持久化断言：5 个 Application 标量 + Project optimize + 4 个按 scope 分层的数组。
@@ -630,53 +648,59 @@ fn editor_import_apply_persist_discard_reopen_validation_and_schema(cx: &mut Tes
             let pages = pages_entity.read(cx);
             assert!(!pages.editor_import_is_dirty(cx));
             assert_eq!(
-                pages.editor_import_value("show_xml_tooltip").as_deref(),
+                pages.editor_import_value("show_xml_tooltip", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_import_value("classes").as_deref(),
+                pages.editor_import_value("classes", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_import_value("static_methods").as_deref(),
+                pages.editor_import_value("static_methods", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .editor_import_value("insert_imports_on_paste")
+                    .editor_import_value("insert_imports_on_paste", cx)
                     .as_deref(),
                 Some("ask")
             );
             assert_eq!(
-                pages.editor_import_value("add_unambiguous").as_deref(),
+                pages.editor_import_value("add_unambiguous", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.editor_import_value("optimize").as_deref(),
+                pages.editor_import_value("optimize", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.editor_import_rows("static"),
+                pages.editor_import_rows("static", cx),
                 vec![
                     "-java.util.Objects.requireNonNull*".to_string(),
                     "java.util.Objects".to_string()
                 ]
             );
-            assert_eq!(pages.editor_import_row_scope("static", 0), Some("Project"));
-            assert_eq!(pages.editor_import_row_scope("static", 1), Some("IDE"));
             assert_eq!(
-                pages.editor_import_rows("exclude"),
+                pages.editor_import_row_scope("static", 0, cx),
+                Some("Project")
+            );
+            assert_eq!(pages.editor_import_row_scope("static", 1, cx), Some("IDE"));
+            assert_eq!(
+                pages.editor_import_rows("exclude", cx),
                 vec![
                     String::new(),
                     "com.example.*".to_string(),
                     "java.util.List".to_string()
                 ]
             );
-            assert_eq!(pages.editor_import_row_scope("exclude", 0), Some("IDE"));
-            assert_eq!(pages.editor_import_row_scope("exclude", 1), Some("Project"));
-            assert_eq!(pages.editor_import_row_scope("exclude", 2), Some("IDE"));
-            assert_eq!(pages.editor_import_selected("static"), None);
-            assert_eq!(pages.editor_import_selected("exclude"), None);
+            assert_eq!(pages.editor_import_row_scope("exclude", 0, cx), Some("IDE"));
+            assert_eq!(
+                pages.editor_import_row_scope("exclude", 1, cx),
+                Some("Project")
+            );
+            assert_eq!(pages.editor_import_row_scope("exclude", 2, cx), Some("IDE"));
+            assert_eq!(pages.editor_import_selected("static", cx), None);
+            assert_eq!(pages.editor_import_selected("exclude", cx), None);
         }
 
         // 单元格校验规则（源码正则与 static 表单个前导 `-`、空串/`-` 边界）。
@@ -872,53 +896,59 @@ fn editor_import_apply_persist_discard_reopen_validation_and_schema(cx: &mut Tes
         let pages = pages2.read(cx);
         assert!(!pages.editor_import_is_dirty(cx));
         assert_eq!(
-            pages.editor_import_value("show_xml_tooltip").as_deref(),
+            pages.editor_import_value("show_xml_tooltip", cx).as_deref(),
             Some("false")
         );
         assert_eq!(
-            pages.editor_import_value("classes").as_deref(),
+            pages.editor_import_value("classes", cx).as_deref(),
             Some("false")
         );
         assert_eq!(
-            pages.editor_import_value("static_methods").as_deref(),
+            pages.editor_import_value("static_methods", cx).as_deref(),
             Some("false")
         );
         assert_eq!(
             pages
-                .editor_import_value("insert_imports_on_paste")
+                .editor_import_value("insert_imports_on_paste", cx)
                 .as_deref(),
             Some("ask")
         );
         assert_eq!(
-            pages.editor_import_value("add_unambiguous").as_deref(),
+            pages.editor_import_value("add_unambiguous", cx).as_deref(),
             Some("true")
         );
         assert_eq!(
-            pages.editor_import_value("optimize").as_deref(),
+            pages.editor_import_value("optimize", cx).as_deref(),
             Some("true")
         );
         assert_eq!(
-            pages.editor_import_rows("static"),
+            pages.editor_import_rows("static", cx),
             vec![
                 "-java.util.Objects.requireNonNull*".to_string(),
                 "java.util.Objects".to_string()
             ]
         );
-        assert_eq!(pages.editor_import_row_scope("static", 0), Some("Project"));
-        assert_eq!(pages.editor_import_row_scope("static", 1), Some("IDE"));
         assert_eq!(
-            pages.editor_import_rows("exclude"),
+            pages.editor_import_row_scope("static", 0, cx),
+            Some("Project")
+        );
+        assert_eq!(pages.editor_import_row_scope("static", 1, cx), Some("IDE"));
+        assert_eq!(
+            pages.editor_import_rows("exclude", cx),
             vec![
                 String::new(),
                 "bad name".to_string(),
                 "com.example.*".to_string()
             ]
         );
-        assert_eq!(pages.editor_import_row_scope("exclude", 0), Some("IDE"));
-        assert_eq!(pages.editor_import_row_scope("exclude", 1), Some("IDE"));
-        assert_eq!(pages.editor_import_row_scope("exclude", 2), Some("Project"));
-        assert_eq!(pages.editor_import_selected("static"), None);
-        assert_eq!(pages.editor_import_selected("exclude"), None);
+        assert_eq!(pages.editor_import_row_scope("exclude", 0, cx), Some("IDE"));
+        assert_eq!(pages.editor_import_row_scope("exclude", 1, cx), Some("IDE"));
+        assert_eq!(
+            pages.editor_import_row_scope("exclude", 2, cx),
+            Some("Project")
+        );
+        assert_eq!(pages.editor_import_selected("static", cx), None);
+        assert_eq!(pages.editor_import_selected("exclude", cx), None);
     })
     .unwrap();
 }

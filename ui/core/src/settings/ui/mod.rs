@@ -162,6 +162,13 @@ pub struct SettingsApplyContext {
     pub window: AnyWindowHandle,
 }
 
+/// Optional controls in the page header and layout for pages with their own scroll regions.
+#[derive(Default)]
+pub struct SettingsPageChrome {
+    pub toolbar: Option<AnyElement>,
+    pub owns_scrolling: bool,
+}
+
 /// 产品设置页状态机：草稿脏态/渲染/应用/设置事件消费。
 pub trait SettingsPagesController: 'static {
     fn as_any(&self) -> &dyn std::any::Any;
@@ -181,6 +188,10 @@ pub trait SettingsPagesController: 'static {
     /// 页面内容最小宽度（px）：内容超过视口时内容区显示横向 7px 滚动条。
     fn page_content_width(&self, _page_id: &str) -> Option<f32> {
         None
+    }
+
+    fn page_chrome(&self, _page_id: &str, _style: &Settings, _cx: &mut App) -> SettingsPageChrome {
+        SettingsPageChrome::default()
     }
 
     fn validate(&self, cx: &App) -> Result<(), (String, String)> {

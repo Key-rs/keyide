@@ -34,7 +34,8 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("trusted-locations");
 const KEY_TRUSTED_PATHS: &str = "trusted_paths";
@@ -152,6 +153,7 @@ struct AddLocationDialogState {
 
 /// 受信任的位置页草稿状态。
 pub(super) struct TrustedLocationsUiState {
+    settings: Option<SettingsService>,
     items: Vec<String>,
     baseline_trusted_paths: Vec<String>,
     baseline_explicit_paths: Vec<String>,
@@ -160,18 +162,23 @@ pub(super) struct TrustedLocationsUiState {
     list_scroll: crate::api::kit::ScrollHandle,
 }
 
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<TrustedLocationsUiState> {
+    OwnedPage::new(cx, |_| TrustedLocationsUiState::new(init))
+}
+
 impl TrustedLocationsUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+    fn new(init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let trusted_paths = load_strings(settings, KEY_TRUSTED_PATHS);
         let explicit_paths = normalize_explicit(load_strings(settings, KEY_EXPLICIT_TRUSTED_PATHS));
         let items = merge_trusted_paths(&trusted_paths, &explicit_paths);
-        let _ = (window, cx);
         Self {
+            settings: init.settings.clone(),
             items,
             baseline_trusted_paths: trusted_paths,
             baseline_explicit_paths: explicit_paths,
@@ -181,19 +188,8 @@ impl TrustedLocationsUiState {
         }
     }
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        match &self.dialog {
-            Some(dialog) => vec![dialog.path_input.clone()],
-            None => Vec::new(),
-        }
-    }
-
     fn baseline_merged(&self) -> Vec<String> {
         merge_trusted_paths(&self.baseline_trusted_paths, &self.baseline_explicit_paths)
-    }
-
-    pub(super) fn is_dirty(&self) -> bool {
-        self.items != self.baseline_merged()
     }
 
     fn split_stores(&self) -> (Vec<String>, Vec<String>) {
@@ -225,149 +221,35 @@ impl TrustedLocationsUiState {
         (new_trusted, new_explicit)
     }
 
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        let (new_trusted, new_explicit) = self.split_stores();
-        let mut updates = Vec::new();
-        if new_trusted != self.baseline_trusted_paths {
-            updates.push((
-                storage_key(KEY_TRUSTED_PATHS),
-                SettingScope::Application,
-                Value::Array(
-                    new_trusted
-                        .into_iter()
-                        .map(Value::String)
-                        .collect::<Vec<_>>(),
-                ),
-            ));
-        }
-        if new_explicit != self.baseline_explicit_paths {
-            updates.push((
-                storage_key(KEY_EXPLICIT_TRUSTED_PATHS),
-                SettingScope::Application,
-                Value::Array(
-                    new_explicit
-                        .into_iter()
-                        .map(Value::String)
-                        .collect::<Vec<_>>(),
-                ),
-            ));
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self) {
-        let (new_trusted, new_explicit) = self.split_stores();
-        self.baseline_explicit_paths = new_explicit.clone();
-        self.baseline_trusted_paths = new_trusted.clone();
-        self.items = merge_trusted_paths(&new_trusted, &new_explicit);
-        self.selected = None;
-        self.dialog = None;
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
-        let trusted_paths = load_strings(settings, KEY_TRUSTED_PATHS);
-        let explicit_paths = normalize_explicit(load_strings(settings, KEY_EXPLICIT_TRUSTED_PATHS));
-        self.items = merge_trusted_paths(&trusted_paths, &explicit_paths);
-        self.baseline_trusted_paths = trusted_paths;
-        self.baseline_explicit_paths = explicit_paths;
-        self.selected = None;
-        self.dialog = None;
-        let _ = (window, cx);
-    }
-}
-
-impl SettingsPagesHost {
-    fn trusted_locations_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn trusted_locations_discard(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let settings = self.trusted_locations_settings();
-        self.trusted_locations_ui
-            .reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn trusted_locations_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        self.trusted_locations_ui.build_updates()
-    }
-
-    pub(super) fn trusted_locations_mark_saved(&mut self) {
-        self.trusted_locations_ui.mark_saved();
-    }
-
-    pub(super) fn trusted_locations_dirty(&self) -> bool {
-        self.trusted_locations_ui.is_dirty()
-    }
-
-    pub fn trusted_locations_is_dirty(&self) -> bool {
-        self.trusted_locations_ui.is_dirty()
-    }
-
-    pub fn trusted_locations_len(&self) -> usize {
-        self.trusted_locations_ui.items.len()
-    }
-
-    pub fn trusted_locations_item(&self, index: usize) -> Option<String> {
-        self.trusted_locations_ui.items.get(index).cloned()
-    }
-
-    pub fn trusted_locations_selected(&self) -> Option<usize> {
-        self.trusted_locations_ui.selected
-    }
-
-    pub fn trusted_locations_dialog_open(&self) -> bool {
-        self.trusted_locations_ui.dialog.is_some()
-    }
-
-    pub fn trusted_locations_input(&self, field: &str) -> Option<Entity<InputState>> {
-        let dialog = self.trusted_locations_ui.dialog.as_ref()?;
-        match field {
-            "dialog_path" => Some(dialog.path_input.clone()),
-            _ => None,
-        }
-    }
-
     fn trusted_locations_open_add_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.trusted_locations_ui.dialog.is_some() {
+        if self.dialog.is_some() {
             return;
         }
         let path_input = cx.new(|cx| InputState::new(window, cx));
-        self.trusted_locations_ui.dialog = Some(AddLocationDialogState { path_input });
+        self.dialog = Some(AddLocationDialogState { path_input });
         cx.notify();
     }
 
     fn trusted_locations_cancel_dialog(&mut self, cx: &mut Context<Self>) {
-        self.trusted_locations_ui.dialog = None;
+        self.dialog = None;
         cx.notify();
     }
 
     fn trusted_locations_confirm_dialog(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.trusted_locations_ui.dialog.take() else {
+        let Some(dialog) = self.dialog.take() else {
             return;
         };
         let raw = dialog.path_input.read(cx).value().to_string();
         let path = expand_user_home(&raw);
-        let count = self.trusted_locations_ui.items.len();
-        let insert_position = match self.trusted_locations_ui.selected {
+        let count = self.items.len();
+        let insert_position = match self.selected {
             Some(index) if index < count => index,
             Some(index) => index.min(count),
             None => count.saturating_sub(1),
         };
-        let previous_selected = self.trusted_locations_ui.selected;
-        self.trusted_locations_ui
-            .items
-            .insert(insert_position, path);
-        self.trusted_locations_ui.selected = previous_selected.map(|index| {
+        let previous_selected = self.selected;
+        self.items.insert(insert_position, path);
+        self.selected = previous_selected.map(|index| {
             if index >= insert_position {
                 index + 1
             } else {
@@ -378,29 +260,29 @@ impl SettingsPagesHost {
     }
 
     fn trusted_locations_select(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.trusted_locations_ui.items.len() {
-            self.trusted_locations_ui.selected = Some(index);
+        if index < self.items.len() {
+            self.selected = Some(index);
             cx.notify();
         }
     }
 
     fn trusted_locations_remove_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(index) = self.trusted_locations_ui.selected else {
+        let Some(index) = self.selected else {
             return;
         };
-        if index >= self.trusted_locations_ui.items.len() {
+        if index >= self.items.len() {
             return;
         }
-        self.trusted_locations_ui.items.remove(index);
-        self.trusted_locations_ui.selected = None;
+        self.items.remove(index);
+        self.selected = None;
         cx.notify();
     }
 
     fn trusted_locations_move_selected(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(index) = self.trusted_locations_ui.selected else {
+        let Some(index) = self.selected else {
             return;
         };
-        let len = self.trusted_locations_ui.items.len();
+        let len = self.items.len();
         if index >= len {
             return;
         }
@@ -409,8 +291,8 @@ impl SettingsPagesHost {
             return;
         }
         let target = target as usize;
-        self.trusted_locations_ui.items.swap(index, target);
-        self.trusted_locations_ui.selected = Some(target);
+        self.items.swap(index, target);
+        self.selected = Some(target);
         cx.notify();
     }
 
@@ -499,13 +381,77 @@ impl SettingsPagesHost {
             )
             .into_any_element()
     }
+}
 
-    pub(super) fn trusted_locations_page(
-        &self,
-        s: &Settings,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let state = &self.trusted_locations_ui;
+impl OwnedPageState for TrustedLocationsUiState {
+    const PAGE_ID: &'static str = "trusted-locations";
+    const KEY_PREFIX: &'static str =
+        keyide_platform::product_settings_key_prefix!("trusted-locations.");
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        match &self.dialog {
+            Some(dialog) => vec![dialog.path_input.clone()],
+            None => Vec::new(),
+        }
+    }
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.items != self.baseline_merged()
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let (new_trusted, new_explicit) = self.split_stores();
+        let mut updates = Vec::new();
+        if new_trusted != self.baseline_trusted_paths {
+            updates.push((
+                storage_key(KEY_TRUSTED_PATHS),
+                SettingScope::Application,
+                Value::Array(
+                    new_trusted
+                        .into_iter()
+                        .map(Value::String)
+                        .collect::<Vec<_>>(),
+                ),
+            ));
+        }
+        if new_explicit != self.baseline_explicit_paths {
+            updates.push((
+                storage_key(KEY_EXPLICIT_TRUSTED_PATHS),
+                SettingScope::Application,
+                Value::Array(
+                    new_explicit
+                        .into_iter()
+                        .map(Value::String)
+                        .collect::<Vec<_>>(),
+                ),
+            ));
+        }
+        updates
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {
+        let (new_trusted, new_explicit) = self.split_stores();
+        self.baseline_explicit_paths = new_explicit.clone();
+        self.baseline_trusted_paths = new_trusted.clone();
+        self.items = merge_trusted_paths(&new_trusted, &new_explicit);
+        self.selected = None;
+        self.dialog = None;
+    }
+
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
+        let trusted_paths = load_strings(settings, KEY_TRUSTED_PATHS);
+        let explicit_paths = normalize_explicit(load_strings(settings, KEY_EXPLICIT_TRUSTED_PATHS));
+        self.items = merge_trusted_paths(&trusted_paths, &explicit_paths);
+        self.baseline_trusted_paths = trusted_paths;
+        self.baseline_explicit_paths = explicit_paths;
+        self.selected = None;
+        self.dialog = None;
+        cx.notify();
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let selected = state.selected;
         let has_selection = selected.is_some_and(|index| index < state.items.len());
         let can_move_up = selected.is_some_and(|index| index > 0 && index < state.items.len());
@@ -872,5 +818,47 @@ impl SettingsPagesHost {
             page = page.child(dialog);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn trusted_locations_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<TrustedLocationsUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn trusted_locations_len(&self, cx: &App) -> usize {
+        self.owned_page_state::<TrustedLocationsUiState>(cx)
+            .items
+            .len()
+    }
+
+    pub fn trusted_locations_item(&self, index: usize, cx: &App) -> Option<String> {
+        self.owned_page_state::<TrustedLocationsUiState>(cx)
+            .items
+            .get(index)
+            .cloned()
+    }
+
+    pub fn trusted_locations_selected(&self, cx: &App) -> Option<usize> {
+        self.owned_page_state::<TrustedLocationsUiState>(cx)
+            .selected
+    }
+
+    pub fn trusted_locations_dialog_open(&self, cx: &App) -> bool {
+        self.owned_page_state::<TrustedLocationsUiState>(cx)
+            .dialog
+            .is_some()
+    }
+
+    pub fn trusted_locations_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let dialog = self
+            .owned_page_state::<TrustedLocationsUiState>(cx)
+            .dialog
+            .as_ref()?;
+        match field {
+            "dialog_path" => Some(dialog.path_input.clone()),
+            _ => None,
+        }
     }
 }

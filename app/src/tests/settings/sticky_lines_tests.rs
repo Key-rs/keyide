@@ -156,7 +156,7 @@ fn set_max_input(
 ) {
     let input = pages
         .read(cx)
-        .sticky_lines_input("max_lines")
+        .sticky_lines_input("max_lines", cx)
         .expect("最大行数输入框");
     input.update(cx, |input, cx| input.set_value(value, window, cx));
 }
@@ -167,7 +167,7 @@ fn max_input_value(
 ) -> String {
     pages
         .read(cx)
-        .sticky_lines_input("max_lines")
+        .sticky_lines_input("max_lines", cx)
         .map(|input| input.read(cx).value().to_string())
         .unwrap_or_default()
 }
@@ -258,12 +258,15 @@ fn sticky_lines_page_controls_linkage_languages_and_manage_colors(cx: &mut TestA
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.sticky_lines_value("show_sticky_lines").as_deref(),
+                pages.sticky_lines_value("show_sticky_lines", cx).as_deref(),
                 Some("true")
             );
-            assert_eq!(pages.sticky_lines_value("max_lines").as_deref(), Some("5"));
             assert_eq!(
-                pages.sticky_lines_languages(),
+                pages.sticky_lines_value("max_lines", cx).as_deref(),
+                Some("5")
+            );
+            assert_eq!(
+                pages.sticky_lines_languages(cx),
                 vec![
                     "C".to_string(),
                     "C++".to_string(),
@@ -271,7 +274,7 @@ fn sticky_lines_page_controls_linkage_languages_and_manage_colors(cx: &mut TestA
                     "Rust".to_string()
                 ]
             );
-            for name in pages.sticky_lines_languages() {
+            for name in pages.sticky_lines_languages(cx) {
                 assert!(
                     registry_names.contains(&name),
                     "语言 {name} 必须来自真实 LanguageRegistry"
@@ -280,13 +283,13 @@ fn sticky_lines_page_controls_linkage_languages_and_manage_colors(cx: &mut TestA
             for id in ["c", "cpp", "markdown", "rust"] {
                 assert_eq!(
                     pages
-                        .sticky_lines_value(&format!("language:{id}"))
+                        .sticky_lines_value(&format!("language:{id}"), cx)
                         .as_deref(),
                     Some("true"),
                     "默认语言 {id} 应勾选"
                 );
             }
-            assert_eq!(pages.sticky_lines_value("language:html"), None);
+            assert_eq!(pages.sticky_lines_value("language:html", cx), None);
             assert!(!pages.sticky_lines_is_dirty(cx));
         }
         assert_eq!(max_input_value(&pages_entity, cx), "5");
@@ -325,7 +328,7 @@ fn sticky_lines_page_controls_linkage_languages_and_manage_colors(cx: &mut TestA
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.sticky_lines_value("show_sticky_lines").as_deref(),
+                pages.sticky_lines_value("show_sticky_lines", cx).as_deref(),
                 Some("false")
             );
             assert!(pages.sticky_lines_is_dirty(cx));
@@ -338,7 +341,7 @@ fn sticky_lines_page_controls_linkage_languages_and_manage_colors(cx: &mut TestA
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.sticky_lines_value("language:markdown").as_deref(),
+                pages.sticky_lines_value("language:markdown", cx).as_deref(),
                 Some("true")
             );
         }
@@ -354,7 +357,7 @@ fn sticky_lines_page_controls_linkage_languages_and_manage_colors(cx: &mut TestA
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.sticky_lines_value("show_sticky_lines").as_deref(),
+                pages.sticky_lines_value("show_sticky_lines", cx).as_deref(),
                 Some("true")
             );
             assert!(!pages.sticky_lines_is_dirty(cx));
@@ -368,7 +371,7 @@ fn sticky_lines_page_controls_linkage_languages_and_manage_colors(cx: &mut TestA
         assert_eq!(
             pages_entity
                 .read(cx)
-                .sticky_lines_value("language:markdown")
+                .sticky_lines_value("language:markdown", cx)
                 .as_deref(),
             Some("false")
         );
@@ -513,24 +516,27 @@ fn sticky_lines_validation_apply_persist_discard_reopen_and_schema(cx: &mut Test
             let pages = pages2.read(cx);
             assert!(!pages.sticky_lines_is_dirty(cx));
             assert_eq!(
-                pages.sticky_lines_value("show_sticky_lines").as_deref(),
-                Some("false")
-            );
-            assert_eq!(pages.sticky_lines_value("max_lines").as_deref(), Some("7"));
-            assert_eq!(
-                pages.sticky_lines_value("language:markdown").as_deref(),
+                pages.sticky_lines_value("show_sticky_lines", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.sticky_lines_value("language:c").as_deref(),
+                pages.sticky_lines_value("max_lines", cx).as_deref(),
+                Some("7")
+            );
+            assert_eq!(
+                pages.sticky_lines_value("language:markdown", cx).as_deref(),
+                Some("false")
+            );
+            assert_eq!(
+                pages.sticky_lines_value("language:c", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.sticky_lines_value("language:cpp").as_deref(),
+                pages.sticky_lines_value("language:cpp", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.sticky_lines_value("language:rust").as_deref(),
+                pages.sticky_lines_value("language:rust", cx).as_deref(),
                 Some("true")
             );
         }
@@ -555,7 +561,10 @@ fn sticky_lines_validation_apply_persist_discard_reopen_and_schema(cx: &mut Test
         window.render_frame(cx);
         assert_eq!(max_input_value(&pages2, cx), "7");
         assert_eq!(
-            pages2.read(cx).sticky_lines_value("language:c").as_deref(),
+            pages2
+                .read(cx)
+                .sticky_lines_value("language:c", cx)
+                .as_deref(),
             Some("true")
         );
 
@@ -578,12 +587,15 @@ fn sticky_lines_validation_apply_persist_discard_reopen_and_schema(cx: &mut Test
             let pages = pages2.read(cx);
             assert!(!pages.sticky_lines_is_dirty(cx));
             assert_eq!(
-                pages.sticky_lines_value("show_sticky_lines").as_deref(),
+                pages.sticky_lines_value("show_sticky_lines", cx).as_deref(),
                 Some("false")
             );
-            assert_eq!(pages.sticky_lines_value("max_lines").as_deref(), Some("7"));
             assert_eq!(
-                pages.sticky_lines_value("language:markdown").as_deref(),
+                pages.sticky_lines_value("max_lines", cx).as_deref(),
+                Some("7")
+            );
+            assert_eq!(
+                pages.sticky_lines_value("language:markdown", cx).as_deref(),
                 Some("false")
             );
         }
@@ -703,23 +715,26 @@ fn sticky_lines_validation_apply_persist_discard_reopen_and_schema(cx: &mut Test
         {
             let pages = pages2.read(cx);
             assert_eq!(
-                pages.sticky_lines_value("show_sticky_lines").as_deref(),
+                pages.sticky_lines_value("show_sticky_lines", cx).as_deref(),
                 Some("true")
             );
-            assert_eq!(pages.sticky_lines_value("max_lines").as_deref(), Some("20"));
             assert_eq!(
-                pages.sticky_lines_value("language:rust").as_deref(),
+                pages.sticky_lines_value("max_lines", cx).as_deref(),
+                Some("20")
+            );
+            assert_eq!(
+                pages.sticky_lines_value("language:rust", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.sticky_lines_value("language:c").as_deref(),
+                pages.sticky_lines_value("language:c", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.sticky_lines_value("language:markdown").as_deref(),
+                pages.sticky_lines_value("language:markdown", cx).as_deref(),
                 Some("true")
             );
-            assert_eq!(pages.sticky_lines_value("language:python"), None);
+            assert_eq!(pages.sticky_lines_value("language:python", cx), None);
             assert!(!pages.sticky_lines_is_dirty(cx));
         }
         assert_eq!(max_input_value(&pages2, cx), "20");
@@ -742,7 +757,7 @@ fn sticky_lines_validation_apply_persist_discard_reopen_and_schema(cx: &mut Test
         assert_eq!(
             pages2
                 .read(cx)
-                .sticky_lines_value("language:rust")
+                .sticky_lines_value("language:rust", cx)
                 .as_deref(),
             Some("true")
         );
@@ -772,14 +787,17 @@ fn sticky_lines_validation_apply_persist_discard_reopen_and_schema(cx: &mut Test
         {
             let pages = pages2.read(cx);
             assert_eq!(
-                pages.sticky_lines_value("show_sticky_lines").as_deref(),
+                pages.sticky_lines_value("show_sticky_lines", cx).as_deref(),
                 Some("true")
             );
-            assert_eq!(pages.sticky_lines_value("max_lines").as_deref(), Some("5"));
+            assert_eq!(
+                pages.sticky_lines_value("max_lines", cx).as_deref(),
+                Some("5")
+            );
             for id in ["c", "cpp", "markdown", "rust"] {
                 assert_eq!(
                     pages
-                        .sticky_lines_value(&format!("language:{id}"))
+                        .sticky_lines_value(&format!("language:{id}"), cx)
                         .as_deref(),
                     Some("true")
                 );

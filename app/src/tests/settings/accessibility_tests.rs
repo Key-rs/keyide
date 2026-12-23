@@ -132,25 +132,36 @@ fn accessibility_page_controls_defaults_linkage_apply_persist_and_reset(cx: &mut
                 "sound_breakpoint_hit",
             ]
             .iter()
-            .map(|key| format!("{key}={:?}", pages.accessibility_value(key)))
+            .map(|key| format!("{key}={:?}", pages.form_field_value("accessibility", key)))
             .collect::<Vec<_>>()
         });
         assert!(
             pages_entity.read_with(cx, |pages, _| {
-                pages.accessibility_value("zoom").as_deref() == Some("100%")
-                    && pages.accessibility_value("contrast_scrollbars").as_deref() == Some("false")
-                    && pages.accessibility_value("color_blindness").as_deref() == Some("false")
+                pages.form_field_value("accessibility", "zoom").as_deref() == Some("100%")
                     && pages
-                        .accessibility_value("support_screen_readers")
+                        .form_field_value("accessibility", "contrast_scrollbars")
                         .as_deref()
                         == Some("false")
                     && pages
-                        .accessibility_value("announce_notifications")
+                        .form_field_value("accessibility", "color_blindness")
+                        .as_deref()
+                        == Some("false")
+                    && pages
+                        .form_field_value("accessibility", "support_screen_readers")
+                        .as_deref()
+                        == Some("false")
+                    && pages
+                        .form_field_value("accessibility", "announce_notifications")
                         .as_deref()
                         == Some("true")
-                    && pages.accessibility_value("announce_mode").as_deref()
+                    && pages
+                        .form_field_value("accessibility", "announce_mode")
+                        .as_deref()
                         == Some("AFTER_CURRENT_OUTPUT")
-                    && pages.accessibility_value("sound_breakpoint_hit").as_deref() == Some("false")
+                    && pages
+                        .form_field_value("accessibility", "sound_breakpoint_hit")
+                        .as_deref()
+                        == Some("false")
             }),
             "默认值快照: {snapshot:?}"
         );
@@ -211,23 +222,32 @@ fn accessibility_page_controls_defaults_linkage_apply_persist_and_reset(cx: &mut
                 "sound_test_results",
             ]
             .iter()
-            .all(|key| pages.accessibility_value(key).as_deref() == Some("true"))
+            .all(|key| pages.form_field_value("accessibility", key).as_deref() == Some("true"))
         }));
         window.click("settings-accessibility-sound-events-group", cx);
         window.render_frame(cx);
         window.click("settings-accessibility-sound_breakpoint_hit", cx);
         window.render_frame(cx);
         assert!(pages_entity.read_with(cx, |pages, _| {
-            pages.accessibility_value("sound_breakpoint_hit").as_deref() == Some("true")
-                && pages.accessibility_value("sound_build_finished").as_deref() == Some("false")
-                && pages.accessibility_value("sound_test_results").as_deref() == Some("false")
+            pages
+                .form_field_value("accessibility", "sound_breakpoint_hit")
+                .as_deref()
+                == Some("true")
+                && pages
+                    .form_field_value("accessibility", "sound_build_finished")
+                    .as_deref()
+                    == Some("false")
+                && pages
+                    .form_field_value("accessibility", "sound_test_results")
+                    .as_deref()
+                    == Some("false")
         }));
         window.click("settings-accessibility-sound_code_highlighting-group", cx);
         window.render_frame(cx);
         assert_eq!(
             pages_entity
                 .read(cx)
-                .accessibility_value("sound_code_error_line")
+                .form_field_value("accessibility", "sound_code_error_line")
                 .as_deref(),
             Some("true")
         );
@@ -244,9 +264,18 @@ fn accessibility_page_controls_defaults_linkage_apply_persist_and_reset(cx: &mut
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).accessibility_is_dirty());
+        assert!(
+            !view
+                .read(cx)
+                .pages_controller()
+                .borrow()
+                .page_dirty("accessibility", cx)
+        );
         assert_eq!(
-            pages_entity.read(cx).accessibility_value("zoom").as_deref(),
+            pages_entity
+                .read(cx)
+                .form_field_value("accessibility", "zoom")
+                .as_deref(),
             Some("125%")
         );
     });
@@ -287,7 +316,12 @@ fn accessibility_page_controls_defaults_linkage_apply_persist_and_reset(cx: &mut
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-accessibility-contrast-scrollbars", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).accessibility_is_dirty());
+        assert!(
+            view.read(cx)
+                .pages_controller()
+                .borrow()
+                .page_dirty("accessibility", cx)
+        );
         view.update(cx, |view, cx| {
             view.pages_controller()
                 .borrow_mut()
@@ -298,11 +332,17 @@ fn accessibility_page_controls_defaults_linkage_apply_persist_and_reset(cx: &mut
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).accessibility_is_dirty());
+        assert!(
+            !view
+                .read(cx)
+                .pages_controller()
+                .borrow()
+                .page_dirty("accessibility", cx)
+        );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .accessibility_value("contrast_scrollbars")
+                .form_field_value("accessibility", "contrast_scrollbars")
                 .as_deref(),
             Some("true")
         );
@@ -314,17 +354,59 @@ fn accessibility_page_controls_defaults_linkage_apply_persist_and_reset(cx: &mut
     .unwrap();
     cx.read(|cx| {
         assert_eq!(
-            pages2.read(cx).accessibility_value("zoom").as_deref(),
+            pages2
+                .read(cx)
+                .form_field_value("accessibility", "zoom")
+                .as_deref(),
             Some("125%")
         );
         assert_eq!(
             pages2
                 .read(cx)
-                .accessibility_value("sound_breakpoint_hit")
+                .form_field_value("accessibility", "sound_breakpoint_hit")
                 .as_deref(),
             Some("true")
         );
     });
+}
+
+#[gpui_kit::test]
+fn accessibility_page_uses_idea_bundle_keys_in_english(cx: &mut TestAppContext) {
+    let (handle, _view, _pages) = open_accessibility_window(cx, 884., 692., "english");
+    cx.update(|cx| {
+        keyide_ui::api::host::host_application(cx)
+            .expect("application")
+            .i18n()
+            .set_locale("en-US");
+    });
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-accessibility-color-blindness-comment")
+                .is_some()
+        );
+        assert_eq!(
+            keyide_ui::api::host::host_application(cx)
+                .unwrap()
+                .i18n()
+                .text_or_key_in_bundle("messages.UIBundle", "color.blindness.checkbox.comment"),
+            "Requires restart. For protanopia and deuteranopia."
+        );
+        assert!(
+            window
+                .try_find("settings-accessibility-support-screen-readers-comment")
+                .is_some()
+        );
+        assert_eq!(
+            keyide_ui::api::host::host_application(cx)
+                .unwrap()
+                .i18n()
+                .text_or_key_in_bundle("messages.IdeBundle", "sound.signal.group.events"),
+            "Events"
+        );
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]

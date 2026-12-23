@@ -213,6 +213,8 @@ fn persisted_disabled_runtime_plugin_is_skipped_on_boot_and_toggle_starts_and_st
     let (_main, settings) = open_plugins_settings(cx);
     cx.update_window(settings, |_, window, cx| {
         window.render_frame(cx);
+        window.click("settings-plugin-row-fixture.host", cx);
+        window.render_frame(cx);
         assert_eq!(
             window.find("settings-plugin-status-fixture.host").label(),
             Some("状态: 已禁用")
@@ -232,8 +234,16 @@ fn persisted_disabled_runtime_plugin_is_skipped_on_boot_and_toggle_starts_and_st
                 .is_none()
         );
         window.click("settings-plugin-toggle-fixture.host", cx);
+        window.render_frame(cx);
+        let application = keyide_ui::api::host::current_application(cx).unwrap();
+        assert!(!application.is_plugin_enabled("fixture.host").unwrap());
+        assert_eq!(
+            window.find("settings-plugin-toggle-fixture.host").label(),
+            Some("禁用")
+        );
+        window.click("settings-apply", cx);
     })
-    .expect("禁用态插件页点击启用");
+    .expect("启用草稿在 Apply 后生效");
     pump_until(cx, "启用后宿主恢复 Running", |cx| {
         host_status(cx, "fixture.host") == Some(HostStatus::Running)
     });
@@ -272,8 +282,13 @@ fn persisted_disabled_runtime_plugin_is_skipped_on_boot_and_toggle_starts_and_st
                 .is_some()
         );
         window.click("settings-plugin-toggle-fixture.host", cx);
+        window.render_frame(cx);
+        let application = keyide_ui::api::host::current_application(cx).unwrap();
+        assert!(application.is_plugin_enabled("fixture.host").unwrap());
+        assert!(fixture_has_command(cx, "fixture.hello"));
+        window.click("settings-apply", cx);
     })
-    .expect("运行态插件页点击禁用");
+    .expect("禁用草稿在 Apply 后生效");
     cx.run_until_parked();
     assert_eq!(host_status(cx, "fixture.host"), Some(HostStatus::Stopped));
     cx.update(|cx| {
@@ -415,6 +430,8 @@ fn manifest_update_is_recorded_persisted_and_displayed_in_plugins_page(cx: &mut 
 
     let (_main, settings) = open_plugins_settings(cx);
     cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-plugin-row-fixture.host", cx);
         window.render_frame(cx);
         let meta = window
             .find("settings-plugin-meta-fixture.host")

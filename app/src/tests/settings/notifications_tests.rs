@@ -82,9 +82,13 @@ fn open_notifications_window(
     add_notifications_window(cx, width, height)
 }
 
-fn group_index(pages: &keyide_ui::api::settings::pages::SettingsPagesHost, id: &str) -> usize {
+fn group_index(
+    pages: &keyide_ui::api::settings::pages::SettingsPagesHost,
+    id: &str,
+    cx: &gpui_kit::App,
+) -> usize {
     pages
-        .notifications_group_ids()
+        .notifications_group_ids(cx)
         .iter()
         .position(|candidate| candidate == id)
         .unwrap_or_else(|| panic!("缺少通知分组 {id}"))
@@ -119,10 +123,10 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
         let (group_ids, defaults) = {
             let pages = pages_entity.read(cx);
             (
-                pages.notifications_group_ids(),
+                pages.notifications_group_ids(cx),
                 (
-                    pages.notifications_group_setting("run"),
-                    pages.notifications_group_setting("general"),
+                    pages.notifications_group_setting("run", cx),
+                    pages.notifications_group_setting("general", cx),
                 ),
             )
         };
@@ -137,20 +141,20 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
         );
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.notifications_show_balloons());
-            assert!(pages.notifications_system_notifications());
-            assert_eq!(pages.notifications_location(), "bottom_right");
-            assert!(!pages.notifications_is_dirty());
-            assert!(pages.notifications_do_not_ask().is_empty());
+            assert!(pages.notifications_show_balloons(cx));
+            assert!(pages.notifications_system_notifications(cx));
+            assert_eq!(pages.notifications_location(cx), "bottom_right");
+            assert!(!pages.notifications_is_dirty(cx));
+            assert!(pages.notifications_do_not_ask(cx).is_empty());
         }
 
         // 选择通知组并修改弹出窗口类型/工具窗/播放声音。
-        let target_index = group_index(pages_entity.read(cx), target_group);
+        let target_index = group_index(pages_entity.read(cx), target_group, cx);
         assert!(target_index < 9, "测试分组应在首屏可见");
         window.click(format!("settings-notifications-group-{target_index}"), cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).notifications_selected_group(),
+            pages_entity.read(cx).notifications_selected_group(cx),
             Some(target_group)
         );
         window.click("settings-notifications-popup-type", cx);
@@ -177,17 +181,17 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
         assert_eq!(
             pages_entity
                 .read(cx)
-                .notifications_group_setting(target_group),
+                .notifications_group_setting(target_group, cx),
             Some((NotificationDisplayType::StickyBalloon, true, false))
         );
-        assert!(pages_entity.read(cx).notifications_is_dirty());
+        assert!(pages_entity.read(cx).notifications_is_dirty(cx));
         window.click("settings-notifications-show-in-tool-window", cx);
         window.click("settings-notifications-play-sound", cx);
         window.render_frame(cx);
         assert_eq!(
             pages_entity
                 .read(cx)
-                .notifications_group_setting(target_group),
+                .notifications_group_setting(target_group, cx),
             Some((NotificationDisplayType::StickyBalloon, false, true))
         );
 
@@ -229,8 +233,8 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
                 .try_find("settings-notifications-location-menu")
                 .is_none()
         );
-        assert_eq!(pages_entity.read(cx).notifications_location(), "top_left");
-        assert!(!pages_entity.read(cx).notifications_system_notifications());
+        assert_eq!(pages_entity.read(cx).notifications_location(cx), "top_left");
+        assert!(!pages_entity.read(cx).notifications_system_notifications(cx));
 
         // 关闭“显示气球通知”后弹出窗口类型联动禁用（不可打开菜单，草稿值保持）。
         window.click("settings-notifications-show-balloons", cx);
@@ -244,10 +248,10 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
         );
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.notifications_show_balloons());
+            assert!(!pages.notifications_show_balloons(cx));
             assert_eq!(
                 pages
-                    .notifications_group_setting(target_group)
+                    .notifications_group_setting(target_group, cx)
                     .map(|setting| setting.0),
                 Some(NotificationDisplayType::StickyBalloon)
             );
@@ -259,7 +263,7 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).notifications_is_dirty());
+        assert!(!pages_entity.read(cx).notifications_is_dirty(cx));
     });
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
@@ -307,7 +311,7 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-notifications-show-balloons", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).notifications_is_dirty());
+        assert!(pages_entity.read(cx).notifications_is_dirty(cx));
         view.update(cx, |view, cx| {
             view.pages_controller()
                 .borrow_mut()
@@ -319,11 +323,11 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
     .unwrap();
     cx.read(|cx| {
         let pages = pages_entity.read(cx);
-        assert!(!pages.notifications_is_dirty());
-        assert!(!pages.notifications_show_balloons());
-        assert_eq!(pages.notifications_location(), "top_left");
+        assert!(!pages.notifications_is_dirty(cx));
+        assert!(!pages.notifications_show_balloons(cx));
+        assert_eq!(pages.notifications_location(cx), "top_left");
         assert_eq!(
-            pages.notifications_group_setting(target_group),
+            pages.notifications_group_setting(target_group, cx),
             Some((NotificationDisplayType::StickyBalloon, false, true))
         );
     });
@@ -336,11 +340,11 @@ fn notifications_page_controls_groups_menus_apply_persist_and_reset(cx: &mut Tes
     .unwrap();
     cx.read(|cx| {
         let pages = pages2.read(cx);
-        assert!(!pages.notifications_show_balloons());
-        assert!(!pages.notifications_system_notifications());
-        assert_eq!(pages.notifications_location(), "top_left");
+        assert!(!pages.notifications_show_balloons(cx));
+        assert!(!pages.notifications_system_notifications(cx));
+        assert_eq!(pages.notifications_location(cx), "top_left");
         assert_eq!(
-            pages.notifications_group_setting(target_group),
+            pages.notifications_group_setting(target_group, cx),
             Some((NotificationDisplayType::StickyBalloon, false, true))
         );
     });
@@ -403,19 +407,19 @@ fn notifications_page_do_not_ask_list_removal_apply_persist_and_reset(cx: &mut T
                 .is_some()
         );
         assert_eq!(
-            pages_entity.read(cx).notifications_do_not_ask(),
+            pages_entity.read(cx).notifications_do_not_ask(cx),
             &["更新提示".to_string(), "术语提示".to_string()]
         );
-        assert!(!pages_entity.read(cx).notifications_is_dirty());
+        assert!(!pages_entity.read(cx).notifications_is_dirty(cx));
         window.click("settings-notifications-do-not-ask-0", cx);
         window.render_frame(cx);
         window.click("settings-notifications-do-not-ask-remove", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).notifications_do_not_ask(),
+            pages_entity.read(cx).notifications_do_not_ask(cx),
             &["术语提示".to_string()]
         );
-        assert!(pages_entity.read(cx).notifications_is_dirty());
+        assert!(pages_entity.read(cx).notifications_is_dirty(cx));
         assert!(
             window
                 .try_find("settings-notifications-do-not-ask-1")
@@ -441,7 +445,7 @@ fn notifications_page_do_not_ask_list_removal_apply_persist_and_reset(cx: &mut T
     .unwrap();
     cx.read(|cx| {
         assert_eq!(
-            pages2.read(cx).notifications_do_not_ask(),
+            pages2.read(cx).notifications_do_not_ask(cx),
             &["术语提示".to_string()]
         );
     });

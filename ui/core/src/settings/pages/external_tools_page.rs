@@ -60,7 +60,8 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("tools.external-tools");
 const KEY_GROUPS: &str = "groups";
@@ -305,8 +306,7 @@ fn parse_group(value: &Value) -> Option<ExternalToolGroup> {
 fn load_groups(settings: Option<&SettingsService>) -> Vec<ExternalToolGroup> {
     settings
         .and_then(|service| service.get_raw(&storage_key(KEY_GROUPS)).ok())
-        .and_then(|value| value.as_array().cloned())
-        .map(|entries| entries.iter().filter_map(parse_group).collect())
+        .and_then(|value| Some(value.as_array()?.iter().filter_map(parse_group).collect()))
         .unwrap_or_default()
 }
 
@@ -604,6 +604,7 @@ fn dialog_filter_error(dialog: &ExternalToolDialogState, cx: &App) -> Option<&'s
 
 /// 外部工具页草稿状态。
 pub(super) struct ExternalToolsUiState {
+    settings: Option<SettingsService>,
     groups: Vec<ExternalToolGroup>,
     baseline_groups: Vec<ExternalToolGroup>,
     selected: Option<ExternalToolSelection>,
@@ -615,12 +616,17 @@ pub(super) struct ExternalToolsUiState {
     dialog_scroll: crate::api::kit::ScrollHandle,
 }
 
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<ExternalToolsUiState> {
+    OwnedPage::new(cx, |_| ExternalToolsUiState::new(init))
+}
+
 impl ExternalToolsUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+    fn new(init: &PageInitContext) -> Self {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let groups = load_groups(settings);
         let selected = if groups.is_empty() {
@@ -628,8 +634,8 @@ impl ExternalToolsUiState {
         } else {
             Some(ExternalToolSelection::Group(0))
         };
-        let _ = (window, cx);
         Self {
+            settings: init.settings.clone(),
             baseline_groups: groups.clone(),
             groups,
             selected,
@@ -641,8 +647,14 @@ impl ExternalToolsUiState {
             dialog_scroll: crate::api::kit::ScrollHandle::new(),
         }
     }
+}
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
+impl OwnedPageState for ExternalToolsUiState {
+    const PAGE_ID: &'static str = "tools.external-tools";
+    const KEY_PREFIX: &'static str =
+        keyide_platform::product_settings_key_prefix!("tools.external-tools.");
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
         match &self.dialog {
             Some(dialog) => vec![
                 dialog.name_input.clone(),
@@ -657,18 +669,16 @@ impl ExternalToolsUiState {
         }
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        let _ = cx;
+    fn is_dirty(&self, _cx: &App) -> bool {
         self.groups != self.baseline_groups
     }
 
-    pub(super) fn validate(&self, cx: &App) -> Result<(), String> {
-        let _ = cx;
+    fn validate(&self, _cx: &App) -> Result<(), String> {
         validate_groups_value(&serialize_groups(&self.groups))
             .map_err(|error| format!("外部工具设置无效: {error}"))
     }
 
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
         if !self.is_dirty(cx) {
             return Vec::new();
         }
@@ -679,19 +689,14 @@ impl ExternalToolsUiState {
         )]
     }
 
-    pub(super) fn mark_saved(&mut self, cx: &App) {
-        let _ = cx;
+    fn mark_saved(&mut self, _cx: &App) {
         self.baseline_groups = self.groups.clone();
         self.dialog = None;
         self.confirm_delete = None;
     }
 
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
         let groups = load_groups(settings);
         self.groups = groups.clone();
         self.baseline_groups = groups;
@@ -703,9 +708,268 @@ impl ExternalToolsUiState {
         self.collapsed_groups.clear();
         self.dialog = None;
         self.confirm_delete = None;
-        let _ = (window, cx);
+        cx.notify();
     }
 
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        self.render_page(s, cx)
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn external_tools_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn external_tools_group_count(&self, cx: &App) -> usize {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .groups
+            .len()
+    }
+
+    pub fn external_tools_group_name(&self, group: usize, cx: &App) -> Option<String> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .groups
+            .get(group)
+            .map(|entry| entry.name.clone())
+    }
+
+    pub fn external_tools_tool_count(&self, group: usize, cx: &App) -> usize {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .groups
+            .get(group)
+            .map(|entry| entry.tools.len())
+            .unwrap_or(0)
+    }
+
+    /// 指定组内工具名称列表（按树中顺序；组不存在返回空）。
+    pub fn external_tools_tool_names(&self, group: usize, cx: &App) -> Vec<String> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .groups
+            .get(group)
+            .map(|entry| {
+                entry
+                    .tools
+                    .iter()
+                    .map(|tool| tool.name.clone().unwrap_or_default())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// 工具完整快照，元组顺序：name, description, enabled, use_console,
+    /// show_console_on_stdout, show_console_on_stderr, synchronize_after_run,
+    /// working_directory, program, parameters, output_filters。
+    #[allow(clippy::type_complexity)]
+    pub fn external_tools_tool_snapshot(
+        &self,
+        group: usize,
+        tool: usize,
+        cx: &App,
+    ) -> Option<(
+        Option<String>,
+        Option<String>,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Vec<String>,
+    )> {
+        let state = self.owned_page_state::<ExternalToolsUiState>(cx);
+        let tool = state.groups.get(group)?.tools.get(tool)?;
+        Some((
+            tool.name.clone(),
+            tool.description.clone(),
+            tool.enabled,
+            tool.use_console,
+            tool.show_console_on_stdout,
+            tool.show_console_on_stderr,
+            tool.synchronize_after_run,
+            tool.working_directory.clone(),
+            tool.program.clone(),
+            tool.parameters.clone(),
+            tool.output_filters.clone(),
+        ))
+    }
+
+    pub fn external_tools_tool_enabled(&self, group: usize, tool: usize, cx: &App) -> Option<bool> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .groups
+            .get(group)?
+            .tools
+            .get(tool)
+            .map(|entry| entry.enabled)
+    }
+
+    /// 读取工具可选字符串字段（`name` / `description` / `working_directory` /
+    /// `program` / `parameters`）；字段为 null/缺失或索引无效返回 None。
+    pub fn external_tools_tool_field(
+        &self,
+        group: usize,
+        tool: usize,
+        field: &str,
+        cx: &App,
+    ) -> Option<String> {
+        let state = self.owned_page_state::<ExternalToolsUiState>(cx);
+        let tool = state.groups.get(group)?.tools.get(tool)?;
+        match field {
+            "name" => tool.name.clone(),
+            "description" => tool.description.clone(),
+            "working_directory" => tool.working_directory.clone(),
+            "program" => tool.program.clone(),
+            "parameters" => tool.parameters.clone(),
+            _ => None,
+        }
+    }
+
+    pub fn external_tools_tool_output_filters(
+        &self,
+        group: usize,
+        tool: usize,
+        cx: &App,
+    ) -> Vec<String> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .groups
+            .get(group)
+            .and_then(|entry| entry.tools.get(tool))
+            .map(|entry| entry.output_filters.clone())
+            .unwrap_or_default()
+    }
+
+    /// 当前选中：`(group, Some(tool))` 为工具行，`(group, None)` 为组行。
+    pub fn external_tools_selected(&self, cx: &App) -> Option<(usize, Option<usize>)> {
+        match self
+            .owned_page_state::<ExternalToolsUiState>(cx)
+            .resolved_selection()
+        {
+            Some(ExternalToolSelection::Group(group)) => Some((group, None)),
+            Some(ExternalToolSelection::Tool(group, tool)) => Some((group, Some(tool))),
+            None => None,
+        }
+    }
+
+    /// 工具栏动作启用态：`add` / `remove` / `edit` / `move_up` / `move_down` / `copy`。
+    pub fn external_tools_action_enabled(&self, action: &str, cx: &App) -> Option<bool> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .action_enabled(action)
+    }
+
+    /// 组复选框聚合态：`on`（全启用）/ `partial`（混合）/ `off`（全禁用）。
+    pub fn external_tools_group_check_state(&self, group: usize, cx: &App) -> Option<&'static str> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .groups
+            .get(group)
+            .map(|entry| group_check_state_text(group_check_state(entry)))
+    }
+
+    pub fn external_tools_dialog_open(&self, cx: &App) -> bool {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .dialog
+            .is_some()
+    }
+
+    /// 弹层模式：`add` / `edit` / `copy`。
+    pub fn external_tools_dialog_mode(&self, cx: &App) -> Option<&'static str> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog.mode.id())
+    }
+
+    pub fn external_tools_dialog_title(&self, cx: &App) -> Option<&'static str> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog.mode.title())
+    }
+
+    pub fn external_tools_dialog_advanced_expanded(&self, cx: &App) -> bool {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.advanced_expanded)
+    }
+
+    pub fn external_tools_dialog_use_console(&self, cx: &App) -> Option<bool> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog.use_console)
+    }
+
+    pub fn external_tools_dialog_show_stdout(&self, cx: &App) -> Option<bool> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog.show_console_on_stdout)
+    }
+
+    pub fn external_tools_dialog_show_stderr(&self, cx: &App) -> Option<bool> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog.show_console_on_stderr)
+    }
+
+    pub fn external_tools_dialog_synchronize_after_run(&self, cx: &App) -> Option<bool> {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog.synchronize_after_run)
+    }
+
+    pub fn external_tools_dialog_name_error(&self, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<ExternalToolsUiState>(cx);
+        let dialog = state.dialog.as_ref()?;
+        dialog_name_error(dialog, cx).map(str::to_string)
+    }
+
+    pub fn external_tools_dialog_filter_error(&self, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<ExternalToolsUiState>(cx);
+        let dialog = state.dialog.as_ref()?;
+        dialog_filter_error(dialog, cx).map(str::to_string)
+    }
+
+    pub fn external_tools_dialog_error(&self, cx: &App) -> Option<String> {
+        self.external_tools_dialog_name_error(cx)
+            .or_else(|| self.external_tools_dialog_filter_error(cx))
+    }
+
+    /// 弹层输入框：`name` / `group` / `description` / `program` / `arguments` /
+    /// `working_directory` / `output_filters`（同时接受 `dialog_` 前缀与 `working_dir`、
+    /// `filters` 别名）。
+    pub fn external_tools_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let state = self.owned_page_state::<ExternalToolsUiState>(cx);
+        let dialog = state.dialog.as_ref()?;
+        match field {
+            "name" | "dialog_name" => Some(dialog.name_input.clone()),
+            "group" | "dialog_group" => Some(dialog.group_input.clone()),
+            "description" | "dialog_description" => Some(dialog.description_input.clone()),
+            "program" | "dialog_program" => Some(dialog.program_input.clone()),
+            "arguments" | "dialog_arguments" => Some(dialog.arguments_input.clone()),
+            "working_directory" | "working_dir" | "dialog_working_directory" => {
+                Some(dialog.working_directory_input.clone())
+            }
+            "output_filters" | "filters" | "dialog_output_filters" => {
+                Some(dialog.output_filters_input.clone())
+            }
+            _ => None,
+        }
+    }
+
+    pub fn external_tools_confirm_open(&self, cx: &App) -> bool {
+        self.owned_page_state::<ExternalToolsUiState>(cx)
+            .confirm_delete
+            .is_some()
+    }
+}
+
+impl ExternalToolsUiState {
     fn resolved_selection(&self) -> Option<ExternalToolSelection> {
         match self.selected {
             Some(ExternalToolSelection::Group(group)) if group < self.groups.len() => {
@@ -756,282 +1020,10 @@ impl ExternalToolsUiState {
         };
         Some(enabled)
     }
-}
-
-/// 本页输入框均只存在于应用内弹层中，弹层在打开时按需创建并订阅（见 `external_tools_open_dialog`）。
-pub(super) fn watch_inputs(
-    _state: &ExternalToolsUiState,
-    _cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    Vec::new()
-}
-
-impl SettingsPagesHost {
-    fn external_tools_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn external_tools_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.external_tools_settings();
-        self.external_tools_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn external_tools_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.external_tools_ui.build_updates(cx)
-    }
-
-    pub(super) fn external_tools_mark_saved(&mut self, cx: &App) {
-        self.external_tools_ui.mark_saved(cx);
-    }
-
-    pub(super) fn external_tools_dirty(&self, cx: &App) -> bool {
-        self.external_tools_ui.is_dirty(cx)
-    }
-
-    pub(super) fn external_tools_validate(&self, cx: &App) -> Result<(), String> {
-        self.external_tools_ui.validate(cx)
-    }
-
-    pub fn external_tools_is_dirty(&self, cx: &App) -> bool {
-        self.external_tools_ui.is_dirty(cx)
-    }
-
-    pub fn external_tools_group_count(&self) -> usize {
-        self.external_tools_ui.groups.len()
-    }
-
-    pub fn external_tools_group_name(&self, group: usize) -> Option<String> {
-        self.external_tools_ui
-            .groups
-            .get(group)
-            .map(|entry| entry.name.clone())
-    }
-
-    pub fn external_tools_tool_count(&self, group: usize) -> usize {
-        self.external_tools_ui
-            .groups
-            .get(group)
-            .map(|entry| entry.tools.len())
-            .unwrap_or(0)
-    }
-
-    /// 指定组内工具名称列表（按树中顺序；组不存在返回空）。
-    pub fn external_tools_tool_names(&self, group: usize) -> Vec<String> {
-        self.external_tools_ui
-            .groups
-            .get(group)
-            .map(|entry| {
-                entry
-                    .tools
-                    .iter()
-                    .map(|tool| tool.name.clone().unwrap_or_default())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// 工具完整快照，元组顺序：name, description, enabled, use_console,
-    /// show_console_on_stdout, show_console_on_stderr, synchronize_after_run,
-    /// working_directory, program, parameters, output_filters。
-    #[allow(clippy::type_complexity)]
-    pub fn external_tools_tool_snapshot(
-        &self,
-        group: usize,
-        tool: usize,
-    ) -> Option<(
-        Option<String>,
-        Option<String>,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Vec<String>,
-    )> {
-        let tool = self.external_tools_ui.groups.get(group)?.tools.get(tool)?;
-        Some((
-            tool.name.clone(),
-            tool.description.clone(),
-            tool.enabled,
-            tool.use_console,
-            tool.show_console_on_stdout,
-            tool.show_console_on_stderr,
-            tool.synchronize_after_run,
-            tool.working_directory.clone(),
-            tool.program.clone(),
-            tool.parameters.clone(),
-            tool.output_filters.clone(),
-        ))
-    }
-
-    pub fn external_tools_tool_enabled(&self, group: usize, tool: usize) -> Option<bool> {
-        self.external_tools_ui
-            .groups
-            .get(group)?
-            .tools
-            .get(tool)
-            .map(|entry| entry.enabled)
-    }
-
-    /// 读取工具可选字符串字段（`name` / `description` / `working_directory` /
-    /// `program` / `parameters`）；字段为 null/缺失或索引无效返回 None。
-    pub fn external_tools_tool_field(
-        &self,
-        group: usize,
-        tool: usize,
-        field: &str,
-    ) -> Option<String> {
-        let tool = self.external_tools_ui.groups.get(group)?.tools.get(tool)?;
-        match field {
-            "name" => tool.name.clone(),
-            "description" => tool.description.clone(),
-            "working_directory" => tool.working_directory.clone(),
-            "program" => tool.program.clone(),
-            "parameters" => tool.parameters.clone(),
-            _ => None,
-        }
-    }
-
-    pub fn external_tools_tool_output_filters(&self, group: usize, tool: usize) -> Vec<String> {
-        self.external_tools_ui
-            .groups
-            .get(group)
-            .and_then(|entry| entry.tools.get(tool))
-            .map(|entry| entry.output_filters.clone())
-            .unwrap_or_default()
-    }
-
-    /// 当前选中：`(group, Some(tool))` 为工具行，`(group, None)` 为组行。
-    pub fn external_tools_selected(&self) -> Option<(usize, Option<usize>)> {
-        match self.external_tools_ui.resolved_selection() {
-            Some(ExternalToolSelection::Group(group)) => Some((group, None)),
-            Some(ExternalToolSelection::Tool(group, tool)) => Some((group, Some(tool))),
-            None => None,
-        }
-    }
-
-    pub fn external_tools_selected_group(&self) -> Option<usize> {
-        self.external_tools_selected().map(|(group, _)| group)
-    }
-
-    pub fn external_tools_selected_tool(&self) -> Option<(usize, usize)> {
-        self.external_tools_ui.selected_tool()
-    }
-
-    /// 工具栏动作启用态：`add` / `remove` / `edit` / `move_up` / `move_down` / `copy`。
-    pub fn external_tools_action_enabled(&self, action: &str) -> Option<bool> {
-        self.external_tools_ui.action_enabled(action)
-    }
-
-    /// 组复选框聚合态：`on`（全启用）/ `partial`（混合）/ `off`（全禁用）。
-    pub fn external_tools_group_check_state(&self, group: usize) -> Option<&'static str> {
-        self.external_tools_ui
-            .groups
-            .get(group)
-            .map(|entry| group_check_state_text(group_check_state(entry)))
-    }
-
-    pub fn external_tools_dialog_open(&self) -> bool {
-        self.external_tools_ui.dialog.is_some()
-    }
-
-    /// 弹层模式：`add` / `edit` / `copy`。
-    pub fn external_tools_dialog_mode(&self) -> Option<&'static str> {
-        self.external_tools_ui
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.mode.id())
-    }
-
-    pub fn external_tools_dialog_title(&self) -> Option<&'static str> {
-        self.external_tools_ui
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.mode.title())
-    }
-
-    pub fn external_tools_dialog_advanced_expanded(&self) -> bool {
-        self.external_tools_ui
-            .dialog
-            .as_ref()
-            .is_some_and(|dialog| dialog.advanced_expanded)
-    }
-
-    pub fn external_tools_dialog_use_console(&self) -> Option<bool> {
-        self.external_tools_ui
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.use_console)
-    }
-
-    pub fn external_tools_dialog_show_stdout(&self) -> Option<bool> {
-        self.external_tools_ui
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.show_console_on_stdout)
-    }
-
-    pub fn external_tools_dialog_show_stderr(&self) -> Option<bool> {
-        self.external_tools_ui
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.show_console_on_stderr)
-    }
-
-    pub fn external_tools_dialog_synchronize_after_run(&self) -> Option<bool> {
-        self.external_tools_ui
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.synchronize_after_run)
-    }
-
-    pub fn external_tools_dialog_name_error(&self, cx: &App) -> Option<String> {
-        let dialog = self.external_tools_ui.dialog.as_ref()?;
-        dialog_name_error(dialog, cx).map(str::to_string)
-    }
-
-    pub fn external_tools_dialog_filter_error(&self, cx: &App) -> Option<String> {
-        let dialog = self.external_tools_ui.dialog.as_ref()?;
-        dialog_filter_error(dialog, cx).map(str::to_string)
-    }
-
-    pub fn external_tools_dialog_error(&self, cx: &App) -> Option<String> {
-        self.external_tools_dialog_name_error(cx)
-            .or_else(|| self.external_tools_dialog_filter_error(cx))
-    }
-
-    /// 弹层输入框：`name` / `group` / `description` / `program` / `arguments` /
-    /// `working_directory` / `output_filters`（同时接受 `dialog_` 前缀与 `working_dir`、
-    /// `filters` 别名）。
-    pub fn external_tools_input(&self, field: &str) -> Option<Entity<InputState>> {
-        let dialog = self.external_tools_ui.dialog.as_ref()?;
-        match field {
-            "name" | "dialog_name" => Some(dialog.name_input.clone()),
-            "group" | "dialog_group" => Some(dialog.group_input.clone()),
-            "description" | "dialog_description" => Some(dialog.description_input.clone()),
-            "program" | "dialog_program" => Some(dialog.program_input.clone()),
-            "arguments" | "dialog_arguments" => Some(dialog.arguments_input.clone()),
-            "working_directory" | "working_dir" | "dialog_working_directory" => {
-                Some(dialog.working_directory_input.clone())
-            }
-            "output_filters" | "filters" | "dialog_output_filters" => {
-                Some(dialog.output_filters_input.clone())
-            }
-            _ => None,
-        }
-    }
-
-    pub fn external_tools_confirm_open(&self) -> bool {
-        self.external_tools_ui.confirm_delete.is_some()
-    }
 
     fn external_tools_group_row_click(&mut self, group: usize, cx: &mut Context<Self>) {
-        if group < self.external_tools_ui.groups.len() {
-            self.external_tools_ui.selected = Some(ExternalToolSelection::Group(group));
+        if group < self.groups.len() {
+            self.selected = Some(ExternalToolSelection::Group(group));
             cx.notify();
         }
     }
@@ -1044,14 +1036,14 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(entry) = self.external_tools_ui.groups.get(group) else {
+        let Some(entry) = self.groups.get(group) else {
             return;
         };
         if tool >= entry.tools.len() {
             return;
         }
-        self.external_tools_ui.selected = Some(ExternalToolSelection::Tool(group, tool));
-        if clicks >= 2 && self.external_tools_ui.dialog.is_none() {
+        self.selected = Some(ExternalToolSelection::Tool(group, tool));
+        if clicks >= 2 && self.dialog.is_none() {
             self.external_tools_open_dialog(ExternalToolDialogMode::Edit, window, cx);
         } else {
             cx.notify();
@@ -1059,16 +1051,11 @@ impl SettingsPagesHost {
     }
 
     fn external_tools_toggle_group_collapsed(&mut self, group: usize, cx: &mut Context<Self>) {
-        let Some(name) = self
-            .external_tools_ui
-            .groups
-            .get(group)
-            .map(|entry| entry.name.clone())
-        else {
+        let Some(name) = self.groups.get(group).map(|entry| entry.name.clone()) else {
             return;
         };
-        if !self.external_tools_ui.collapsed_groups.remove(&name) {
-            self.external_tools_ui.collapsed_groups.insert(name);
+        if !self.collapsed_groups.remove(&name) {
+            self.collapsed_groups.insert(name);
         }
         cx.notify();
     }
@@ -1080,7 +1067,6 @@ impl SettingsPagesHost {
         cx: &mut Context<Self>,
     ) {
         let Some(entry_tool) = self
-            .external_tools_ui
             .groups
             .get_mut(group)
             .and_then(|entry| entry.tools.get_mut(tool))
@@ -1088,12 +1074,12 @@ impl SettingsPagesHost {
             return;
         };
         entry_tool.enabled = !entry_tool.enabled;
-        self.external_tools_ui.selected = Some(ExternalToolSelection::Tool(group, tool));
+        self.selected = Some(ExternalToolSelection::Tool(group, tool));
         cx.notify();
     }
 
     fn external_tools_toggle_group_enabled(&mut self, group: usize, cx: &mut Context<Self>) {
-        let Some(entry) = self.external_tools_ui.groups.get_mut(group) else {
+        let Some(entry) = self.groups.get_mut(group) else {
             return;
         };
         let all_enabled = !entry.tools.is_empty() && entry.tools.iter().all(|tool| tool.enabled);
@@ -1101,26 +1087,26 @@ impl SettingsPagesHost {
         for tool in &mut entry.tools {
             tool.enabled = next;
         }
-        self.external_tools_ui.selected = Some(ExternalToolSelection::Group(group));
+        self.selected = Some(ExternalToolSelection::Group(group));
         cx.notify();
     }
 
     fn external_tools_move_selected(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(selection) = self.external_tools_ui.resolved_selection() else {
+        let Some(selection) = self.resolved_selection() else {
             return;
         };
         match selection {
             ExternalToolSelection::Group(group) => {
                 let target = group as isize + delta;
-                if target < 0 || target as usize >= self.external_tools_ui.groups.len() {
+                if target < 0 || target as usize >= self.groups.len() {
                     return;
                 }
                 let target = target as usize;
-                self.external_tools_ui.groups.swap(group, target);
-                self.external_tools_ui.selected = Some(ExternalToolSelection::Group(target));
+                self.groups.swap(group, target);
+                self.selected = Some(ExternalToolSelection::Group(target));
             }
             ExternalToolSelection::Tool(group, tool) => {
-                let Some(entry) = self.external_tools_ui.groups.get_mut(group) else {
+                let Some(entry) = self.groups.get_mut(group) else {
                     return;
                 };
                 let target = tool as isize + delta;
@@ -1129,80 +1115,77 @@ impl SettingsPagesHost {
                 }
                 let target = target as usize;
                 entry.tools.swap(tool, target);
-                self.external_tools_ui.selected = Some(ExternalToolSelection::Tool(group, target));
+                self.selected = Some(ExternalToolSelection::Tool(group, target));
             }
         }
         cx.notify();
     }
 
     fn external_tools_open_delete_confirm(&mut self, cx: &mut Context<Self>) {
-        if self.external_tools_ui.dialog.is_some()
-            || self.external_tools_ui.confirm_delete.is_some()
-        {
+        if self.dialog.is_some() || self.confirm_delete.is_some() {
             return;
         }
-        let Some(selection) = self.external_tools_ui.resolved_selection() else {
+        let Some(selection) = self.resolved_selection() else {
             return;
         };
-        self.external_tools_ui.confirm_delete = Some(selection);
+        self.confirm_delete = Some(selection);
         cx.notify();
     }
 
     fn external_tools_cancel_delete_confirm(&mut self, cx: &mut Context<Self>) {
-        self.external_tools_ui.confirm_delete = None;
+        self.confirm_delete = None;
         cx.notify();
     }
 
     fn external_tools_confirm_delete(&mut self, cx: &mut Context<Self>) {
-        let Some(selection) = self.external_tools_ui.confirm_delete.take() else {
+        let Some(selection) = self.confirm_delete.take() else {
             return;
         };
         match selection {
             ExternalToolSelection::Tool(group, tool) => {
-                if let Some(entry) = self.external_tools_ui.groups.get_mut(group)
+                if let Some(entry) = self.groups.get_mut(group)
                     && tool < entry.tools.len()
                 {
                     entry.tools.remove(tool);
                 }
                 if self
-                    .external_tools_ui
                     .groups
                     .get(group)
                     .is_some_and(|entry| entry.tools.is_empty())
                 {
-                    let name = self.external_tools_ui.groups.remove(group).name;
-                    self.external_tools_ui.collapsed_groups.remove(&name);
+                    let name = self.groups.remove(group).name;
+                    self.collapsed_groups.remove(&name);
                 }
-                self.external_tools_ui.selected = None;
+                self.selected = None;
             }
             ExternalToolSelection::Group(group) => {
-                if group < self.external_tools_ui.groups.len() {
-                    let name = self.external_tools_ui.groups.remove(group).name;
-                    self.external_tools_ui.collapsed_groups.remove(&name);
+                if group < self.groups.len() {
+                    let name = self.groups.remove(group).name;
+                    self.collapsed_groups.remove(&name);
                 }
-                self.external_tools_ui.selected = None;
+                self.selected = None;
             }
         }
         cx.notify();
     }
 
     fn external_tools_cancel_dialog(&mut self, cx: &mut Context<Self>) {
-        self.external_tools_ui.dialog = None;
+        self.dialog = None;
         cx.notify();
     }
 
     fn external_tools_toggle_advanced(&mut self, cx: &mut Context<Self>) {
-        let next = !self.external_tools_ui.advanced_expanded;
-        self.external_tools_ui.advanced_expanded = next;
-        if let Some(dialog) = self.external_tools_ui.dialog.as_mut() {
+        let next = !self.advanced_expanded;
+        self.advanced_expanded = next;
+        if let Some(dialog) = self.dialog.as_mut() {
             dialog.advanced_expanded = next;
         }
         cx.notify();
     }
 
     fn external_tools_toggle_group_dropdown(&mut self, cx: &mut Context<Self>) {
-        let has_choices = !group_choices(&self.external_tools_ui.groups).is_empty();
-        if let Some(dialog) = self.external_tools_ui.dialog.as_mut() {
+        let has_choices = !group_choices(&self.groups).is_empty();
+        if let Some(dialog) = self.dialog.as_mut() {
             dialog.group_open = if dialog.group_open {
                 false
             } else {
@@ -1218,7 +1201,7 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(dialog) = self.external_tools_ui.dialog.as_mut() else {
+        let Some(dialog) = self.dialog.as_mut() else {
             return;
         };
         dialog.group_input.update(cx, |input, cx| {
@@ -1229,21 +1212,21 @@ impl SettingsPagesHost {
     }
 
     fn external_tools_toggle_dialog_synchronize(&mut self, cx: &mut Context<Self>) {
-        if let Some(dialog) = self.external_tools_ui.dialog.as_mut() {
+        if let Some(dialog) = self.dialog.as_mut() {
             dialog.synchronize_after_run = !dialog.synchronize_after_run;
         }
         cx.notify();
     }
 
     fn external_tools_toggle_dialog_use_console(&mut self, cx: &mut Context<Self>) {
-        if let Some(dialog) = self.external_tools_ui.dialog.as_mut() {
+        if let Some(dialog) = self.dialog.as_mut() {
             dialog.use_console = !dialog.use_console;
         }
         cx.notify();
     }
 
     fn external_tools_toggle_dialog_stdout(&mut self, cx: &mut Context<Self>) {
-        if let Some(dialog) = self.external_tools_ui.dialog.as_mut()
+        if let Some(dialog) = self.dialog.as_mut()
             && dialog.use_console
         {
             dialog.show_console_on_stdout = !dialog.show_console_on_stdout;
@@ -1252,7 +1235,7 @@ impl SettingsPagesHost {
     }
 
     fn external_tools_toggle_dialog_stderr(&mut self, cx: &mut Context<Self>) {
-        if let Some(dialog) = self.external_tools_ui.dialog.as_mut()
+        if let Some(dialog) = self.dialog.as_mut()
             && dialog.use_console
         {
             dialog.show_console_on_stderr = !dialog.show_console_on_stderr;
@@ -1266,9 +1249,7 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.external_tools_ui.dialog.is_some()
-            || self.external_tools_ui.confirm_delete.is_some()
-        {
+        if self.dialog.is_some() || self.confirm_delete.is_some() {
             return;
         }
         let (tool, group_name, edit_target) = match mode {
@@ -1278,10 +1259,10 @@ impl SettingsPagesHost {
                 None,
             ),
             ExternalToolDialogMode::Edit | ExternalToolDialogMode::Copy => {
-                let Some((group, tool_index)) = self.external_tools_ui.selected_tool() else {
+                let Some((group, tool_index)) = self.selected_tool() else {
                     return;
                 };
-                let Some(entry) = self.external_tools_ui.groups.get(group) else {
+                let Some(entry) = self.groups.get(group) else {
                     return;
                 };
                 let Some(selected_tool) = entry.tools.get(tool_index) else {
@@ -1331,7 +1312,7 @@ impl SettingsPagesHost {
         subscriptions.push(
             cx.subscribe(&name_input, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    if let Some(dialog) = this.external_tools_ui.dialog.as_mut() {
+                    if let Some(dialog) = this.dialog.as_mut() {
                         dialog.name_touched = true;
                     }
                     cx.notify();
@@ -1342,7 +1323,7 @@ impl SettingsPagesHost {
             &output_filters_input,
             |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    if let Some(dialog) = this.external_tools_ui.dialog.as_mut() {
+                    if let Some(dialog) = this.dialog.as_mut() {
                         dialog.filter_touched = true;
                     }
                     cx.notify();
@@ -1366,8 +1347,8 @@ impl SettingsPagesHost {
         let name_focus = name_input.read(cx).focus_handle(cx);
         window.focus(&name_focus, cx);
 
-        let advanced_expanded = self.external_tools_ui.advanced_expanded;
-        self.external_tools_ui.dialog = Some(ExternalToolDialogState {
+        let advanced_expanded = self.advanced_expanded;
+        self.dialog = Some(ExternalToolDialogState {
             mode,
             edit_target,
             name_input,
@@ -1392,7 +1373,7 @@ impl SettingsPagesHost {
     }
 
     fn external_tools_confirm_dialog(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.external_tools_ui.dialog.as_ref() else {
+        let Some(dialog) = self.dialog.as_ref() else {
             return;
         };
         let name_raw = dialog.name_input.read(cx).value().to_string();
@@ -1400,7 +1381,7 @@ impl SettingsPagesHost {
         let name_invalid = name_raw.trim().is_empty();
         let filter_invalid = !output_filters_valid(&filter_raw);
         if name_invalid || filter_invalid {
-            if let Some(dialog) = self.external_tools_ui.dialog.as_mut() {
+            if let Some(dialog) = self.dialog.as_mut() {
                 dialog.name_touched = true;
                 dialog.filter_touched = true;
                 if filter_invalid {
@@ -1408,7 +1389,7 @@ impl SettingsPagesHost {
                 }
             }
             if filter_invalid {
-                self.external_tools_ui.advanced_expanded = true;
+                self.advanced_expanded = true;
             }
             cx.notify();
             return;
@@ -1435,9 +1416,9 @@ impl SettingsPagesHost {
             output_filters: parse_output_filters(&filter_raw),
         };
         let group_name = normalize_group_name(&group_raw);
-        self.external_tools_ui.dialog = None;
+        self.dialog = None;
 
-        let groups = &mut self.external_tools_ui.groups;
+        let groups = &mut self.groups;
         match mode {
             ExternalToolDialogMode::Add | ExternalToolDialogMode::Copy => {
                 let target_group = match groups.iter().position(|entry| entry.name == group_name) {
@@ -1452,9 +1433,8 @@ impl SettingsPagesHost {
                 };
                 groups[target_group].tools.push(new_tool);
                 let tool_index = groups[target_group].tools.len() - 1;
-                self.external_tools_ui.collapsed_groups.remove(&group_name);
-                self.external_tools_ui.selected =
-                    Some(ExternalToolSelection::Tool(target_group, tool_index));
+                self.collapsed_groups.remove(&group_name);
+                self.selected = Some(ExternalToolSelection::Tool(target_group, tool_index));
             }
             ExternalToolDialogMode::Edit => {
                 let Some((old_group, old_tool)) = edit_target else {
@@ -1468,16 +1448,13 @@ impl SettingsPagesHost {
                 let old_group_name = groups[old_group].name.clone();
                 if old_group_name == group_name {
                     groups[old_group].tools[old_tool] = new_tool;
-                    self.external_tools_ui.collapsed_groups.remove(&group_name);
-                    self.external_tools_ui.selected =
-                        Some(ExternalToolSelection::Tool(old_group, old_tool));
+                    self.collapsed_groups.remove(&group_name);
+                    self.selected = Some(ExternalToolSelection::Tool(old_group, old_tool));
                 } else {
                     groups[old_group].tools.remove(old_tool);
                     if groups[old_group].tools.is_empty() {
                         let removed_name = groups.remove(old_group).name;
-                        self.external_tools_ui
-                            .collapsed_groups
-                            .remove(&removed_name);
+                        self.collapsed_groups.remove(&removed_name);
                     }
                     let target_group =
                         match groups.iter().position(|entry| entry.name == group_name) {
@@ -1492,9 +1469,8 @@ impl SettingsPagesHost {
                         };
                     groups[target_group].tools.push(new_tool);
                     let tool_index = groups[target_group].tools.len() - 1;
-                    self.external_tools_ui.collapsed_groups.remove(&group_name);
-                    self.external_tools_ui.selected =
-                        Some(ExternalToolSelection::Tool(target_group, tool_index));
+                    self.collapsed_groups.remove(&group_name);
+                    self.selected = Some(ExternalToolSelection::Tool(target_group, tool_index));
                 }
             }
         }
@@ -1622,7 +1598,7 @@ impl SettingsPagesHost {
         s: &Settings,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.external_tools_ui.confirm_delete?;
+        self.confirm_delete?;
         let weak_cancel = cx.weak_entity();
         let weak_ok = cx.weak_entity();
         let weak_backdrop = cx.weak_entity();
@@ -1764,11 +1740,11 @@ impl SettingsPagesHost {
         s: &Settings,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let dialog = self.external_tools_ui.dialog.as_ref()?;
+        let dialog = self.dialog.as_ref()?;
         let name_error = dialog_name_error(dialog, cx);
         let filter_error = dialog_filter_error(dialog, cx);
-        let choices = group_choices(&self.external_tools_ui.groups);
-        let dialog_scroll = &self.external_tools_ui.dialog_scroll;
+        let choices = group_choices(&self.groups);
+        let dialog_scroll = &self.dialog_scroll;
 
         let name_input = Input::new(&dialog.name_input)
             .aria_label("工具名称")
@@ -2388,14 +2364,13 @@ impl SettingsPagesHost {
         Some(layer.into_any_element())
     }
 
-    pub(super) fn external_tools_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.external_tools_ui;
-        let add_enabled = state.action_enabled("add").unwrap_or(false);
-        let remove_enabled = state.action_enabled("remove").unwrap_or(false);
-        let edit_enabled = state.action_enabled("edit").unwrap_or(false);
-        let up_enabled = state.action_enabled("move_up").unwrap_or(false);
-        let down_enabled = state.action_enabled("move_down").unwrap_or(false);
-        let copy_enabled = state.action_enabled("copy").unwrap_or(false);
+    fn render_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let add_enabled = self.action_enabled("add").unwrap_or(false);
+        let remove_enabled = self.action_enabled("remove").unwrap_or(false);
+        let edit_enabled = self.action_enabled("edit").unwrap_or(false);
+        let up_enabled = self.action_enabled("move_up").unwrap_or(false);
+        let down_enabled = self.action_enabled("move_down").unwrap_or(false);
+        let copy_enabled = self.action_enabled("copy").unwrap_or(false);
 
         let add_button = {
             let weak = cx.weak_entity();
@@ -2535,7 +2510,7 @@ impl SettingsPagesHost {
             .child(down_button)
             .child(copy_button);
 
-        let body: AnyElement = if state.groups.is_empty() {
+        let body: AnyElement = if self.groups.is_empty() {
             div()
                 .id("settings-external-tools-body")
                 .test_support()
@@ -2566,10 +2541,10 @@ impl SettingsPagesHost {
                 .into_any_element()
         } else {
             let mut rows = div().flex().flex_col().w_full();
-            for (group_index, group) in state.groups.iter().enumerate() {
-                let collapsed = state.collapsed_groups.contains(&group.name);
+            for (group_index, group) in self.groups.iter().enumerate() {
+                let collapsed = self.collapsed_groups.contains(&group.name);
                 let group_selected =
-                    state.selected == Some(ExternalToolSelection::Group(group_index));
+                    self.selected == Some(ExternalToolSelection::Group(group_index));
                 let weak_row = cx.weak_entity();
                 let weak_toggle = cx.weak_entity();
                 let weak_check = cx.weak_entity();
@@ -2669,8 +2644,8 @@ impl SettingsPagesHost {
                     continue;
                 }
                 for (tool_index, tool) in group.tools.iter().enumerate() {
-                    let is_selected = state.selected
-                        == Some(ExternalToolSelection::Tool(group_index, tool_index));
+                    let is_selected =
+                        self.selected == Some(ExternalToolSelection::Tool(group_index, tool_index));
                     let weak_tool_row = cx.weak_entity();
                     let weak_tool_check = cx.weak_entity();
                     let display_name = tool.name.clone().unwrap_or_default();
@@ -2751,11 +2726,11 @@ impl SettingsPagesHost {
                         .test_support()
                         .size_full()
                         .overflow_y_scroll()
-                        .track_scroll(&state.list_scroll)
+                        .track_scroll(&self.list_scroll)
                         .child(rows),
                 )
                 .child(
-                    crate::api::kit::component::scroll::Scrollbar::vertical(&state.list_scroll)
+                    crate::api::kit::component::scroll::Scrollbar::vertical(&self.list_scroll)
                         .mode(crate::api::kit::component::scroll::ScrollbarMode::Always)
                         .styles(|styles| {
                             styles

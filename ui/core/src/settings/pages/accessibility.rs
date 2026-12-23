@@ -7,7 +7,9 @@
 //! Diff view/Editor gutter/Editor code folding）默认关闭。选项语义/默认值来自
 //! `AccessibilityConfigurable.kt`、`SoundSignalsSettingsGroup.kt`、`UISettingsState.kt`。
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use crate::api::design::Settings;
 use crate::api::kit::prelude::FluentBuilder as _;
@@ -17,24 +19,85 @@ use crate::api::kit::{
     px,
 };
 use crate::api::settings::ui::controls::{self, CheckState};
-use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use crate::settings::ui::page_module::SettingsPageModule;
+use crate::settings::ui::tree::TreeNode;
+
+use super::raw_keys::RawKeySet;
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("accessibility");
 
-fn storage_key(key: &str) -> String {
-    format!("{PREFIX}.{key}")
+const IDE_BUNDLE: &str = "messages.IdeBundle";
+
+fn idea_text(cx: &App, bundle: &str, key: &str, fallback: &str) -> SharedString {
+    let text = super::tr_bundle(cx, bundle, key);
+    if text.as_ref() == key {
+        fallback.into()
+    } else {
+        text
+    }
+}
+
+fn signal_text(cx: &App, key: &str, fallback: &str) -> SharedString {
+    let (bundle, message_key) = match key {
+        "sound_breakpoint_hit" => ("messages.XDebuggerBundle", "sound.signal.breakpoint.hit"),
+        "sound_build_finished" => (IDE_BUNDLE, "sound.signal.build.finished"),
+        "sound_test_results" => (IDE_BUNDLE, "sound.signal.test.results"),
+        "sound_code_error_line" => (IDE_BUNDLE, "sound.signal.error.line"),
+        "sound_code_error_caret" => (IDE_BUNDLE, "sound.signal.error.caret"),
+        "sound_code_warning_line" => (IDE_BUNDLE, "sound.signal.warning.line"),
+        "sound_code_warning_caret" => (IDE_BUNDLE, "sound.signal.warning.caret"),
+        "sound_diff_line_added" => ("messages.DiffBundle", "sound.signal.diff.line.inserted"),
+        "sound_diff_line_removed" => ("messages.DiffBundle", "sound.signal.diff.line.deleted"),
+        "sound_diff_line_changed" => ("messages.DiffBundle", "sound.signal.diff.line.modified"),
+        "sound_diff_conflict" => ("messages.DiffBundle", "sound.signal.diff.line.conflict"),
+        "sound_gutter_breakpoint_line" => {
+            ("messages.XDebuggerBundle", "sound.signal.breakpoint.line")
+        }
+        "sound_gutter_line_added" => ("messages.VcsBundle", "sound.signal.vcs.gutter.inserted"),
+        "sound_gutter_line_removed" => ("messages.VcsBundle", "sound.signal.vcs.gutter.deleted"),
+        "sound_gutter_line_changed" => ("messages.VcsBundle", "sound.signal.vcs.gutter.modified"),
+        "sound_folding_line" => (IDE_BUNDLE, "sound.signal.folded.line"),
+        "sound_folding_caret" => (IDE_BUNDLE, "sound.signal.folded.caret"),
+        "sound_status_bar_progress" => (IDE_BUNDLE, "sound.signal.progress"),
+        _ => return fallback.into(),
+    };
+    idea_text(cx, bundle, message_key, fallback)
+}
+
+fn group_text(cx: &App, key: &str, fallback: &str) -> SharedString {
+    let message_key = match key {
+        "sound_code_highlighting" => "sound.signal.group.code.highlighting",
+        "sound_diff_view" => "sound.signal.group.diff",
+        "sound_editor_gutter" => "sound.signal.group.editor.gutter",
+        "sound_editor_code_folding" => "sound.signal.group.folding",
+        _ => return fallback.into(),
+    };
+    let bundle = if key == "sound_diff_view" {
+        "messages.DiffBundle"
+    } else {
+        IDE_BUNDLE
+    };
+    idea_text(cx, bundle, message_key, fallback)
 }
 
 const ZOOM_OPTIONS: [&str; 10] = [
     "50%", "75%", "100%", "125%", "150%", "175%", "200%", "250%", "300%", "400%",
 ];
-const ANNOUNCE_MODES: [(&str, &str); 2] = [
-    ("AFTER_CURRENT_OUTPUT", "当前输出完成后"),
-    ("INTERRUPT_CURRENT_OUTPUT", "中断当前输出"),
+const ANNOUNCE_MODES: [(&str, &str, &str); 2] = [
+    (
+        "AFTER_CURRENT_OUTPUT",
+        "notifications.configurable.announcing.value.not.interrupting",
+        "当前输出完成后",
+    ),
+    (
+        "INTERRUPT_CURRENT_OUTPUT",
+        "notifications.configurable.announcing.value.interrupting",
+        "中断当前输出",
+    ),
 ];
 
 struct SoundSignal {
@@ -150,151 +213,41 @@ const SOUND_GROUPS: &[SoundGroup] = &[
     },
 ];
 
-fn default_bool(key: &str) -> bool {
-    matches!(key, "announce_notifications")
-}
-
-fn default_text(key: &str) -> &'static str {
-    match key {
-        "zoom" => "100%",
-        "announce_mode" => "AFTER_CURRENT_OUTPUT",
-        _ => "",
-    }
-}
-
-fn all_keys() -> Vec<&'static str> {
-    let mut keys = vec![
-        "zoom",
-        "contrast_scrollbars",
-        "color_blindness",
-        "support_screen_readers",
-        "announce_notifications",
-        "announce_mode",
-        "sound_status_bar_progress",
-    ];
-    for child in EVENTS_CHILDREN {
-        keys.push(child.key);
+fn raw_keys() -> RawKeySet {
+    let scope = SettingScope::Application;
+    let mut keys = RawKeySet::new(PREFIX)
+        .string("zoom", scope, "100%")
+        .bool("contrast_scrollbars", scope, false)
+        .bool("color_blindness", scope, false)
+        .bool("support_screen_readers", scope, false)
+        .bool("announce_notifications", scope, true)
+        .string("announce_mode", scope, "AFTER_CURRENT_OUTPUT")
+        .bool("sound_status_bar_progress", scope, false);
+    for signal in EVENTS_CHILDREN {
+        keys = keys.bool(signal.key, scope, false);
     }
     for group in SOUND_GROUPS {
-        keys.push(group.key);
-        for child in group.children {
-            keys.push(child.key);
+        keys = keys.bool(group.key, scope, false);
+        for signal in group.children {
+            keys = keys.bool(signal.key, scope, false);
         }
     }
     keys
 }
 
-fn is_text_key(key: &str) -> bool {
-    matches!(key, "zoom" | "announce_mode")
-}
-
-fn default_value(key: &str) -> Value {
-    if is_text_key(key) {
-        Value::String(default_text(key).to_string())
-    } else {
-        Value::Bool(default_bool(key))
-    }
-}
-
-pub(super) fn register_schema(settings: Option<&SettingsService>) {
-    let Some(settings) = settings else {
-        return;
-    };
-    for key in all_keys() {
-        let text = is_text_key(key);
-        let validator = move |value: &Value| {
-            if text {
-                if value.is_string() {
-                    Ok(())
-                } else {
-                    Err("需要字符串".to_string())
-                }
-            } else if value.is_boolean() {
-                Ok(())
-            } else {
-                Err("需要布尔值".to_string())
-            }
-        };
-        let _ = settings.register_raw(
-            storage_key(key),
-            super::generic::STORAGE_PREFIX,
-            SettingScope::Application,
-            default_value(key),
-            validator,
-        );
-    }
-}
-
-/// 可访问性页草稿状态（raw key → 当前/基线值）。
-pub(super) struct AccessibilityUiState {
-    current: BTreeMap<&'static str, Value>,
-    baseline: BTreeMap<&'static str, Value>,
+struct AccessibilityState {
+    current: BTreeMap<String, Value>,
+    baseline: BTreeMap<String, Value>,
     open_combo: Option<&'static str>,
 }
 
-impl AccessibilityUiState {
-    pub(super) fn new(
-        _application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
-        register_schema(settings);
-        let mut values = BTreeMap::new();
-        for key in all_keys() {
-            let mut value = default_value(key);
-            if let Some(settings) = settings
-                && let Ok(stored) = settings.get_raw(&storage_key(key))
-                && (!is_text_key(key) && stored.is_boolean()
-                    || is_text_key(key) && stored.is_string())
-            {
-                value = stored;
-            }
-            values.insert(key, value);
-        }
+impl AccessibilityState {
+    fn new(values: BTreeMap<String, Value>) -> Self {
         Self {
             current: values.clone(),
             baseline: values,
             open_combo: None,
         }
-    }
-
-    pub(super) fn is_dirty(&self) -> bool {
-        self.current != self.baseline
-    }
-
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        let mut out = Vec::new();
-        for key in all_keys() {
-            if self.current.get(key) != self.baseline.get(key) {
-                out.push((
-                    storage_key(key),
-                    SettingScope::Application,
-                    self.current.get(key).cloned().unwrap_or(Value::Null),
-                ));
-            }
-        }
-        out
-    }
-
-    pub(super) fn mark_saved(&mut self) {
-        self.baseline = self.current.clone();
-    }
-
-    pub(super) fn reload(&mut self, settings: Option<&SettingsService>) {
-        let mut next = BTreeMap::new();
-        for key in all_keys() {
-            let mut value = default_value(key);
-            if let Some(settings) = settings
-                && let Ok(stored) = settings.get_raw(&storage_key(key))
-                && (!is_text_key(key) && stored.is_boolean()
-                    || is_text_key(key) && stored.is_string())
-            {
-                value = stored;
-            }
-            next.insert(key, value);
-        }
-        self.current = next.clone();
-        self.baseline = next;
-        self.open_combo = None;
     }
 
     fn bool_of(&self, key: &str) -> bool {
@@ -304,30 +257,30 @@ impl AccessibilityUiState {
             .unwrap_or(false)
     }
 
-    fn text_of(&self, key: &str) -> String {
-        self.current
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
+    fn text_of(&self, key: &str) -> &str {
+        self.current.get(key).and_then(Value::as_str).unwrap_or("")
     }
 
-    fn set_bool(&mut self, key: &str, value: bool) {
-        self.current.insert(
-            all_keys()
-                .into_iter()
-                .find(|candidate| *candidate == key)
-                .unwrap_or("zoom"),
-            Value::Bool(value),
-        );
+    fn toggle(&mut self, key: &str) {
+        let next = !self.bool_of(key);
+        self.current.insert(key.to_string(), Value::Bool(next));
     }
 
-    fn set_text(&mut self, key: &str, value: String) {
-        let found = all_keys()
-            .into_iter()
-            .find(|candidate| *candidate == key)
-            .unwrap_or("zoom");
-        self.current.insert(found, Value::String(value));
+    fn toggle_group(&mut self, children: &[SoundSignal]) {
+        let next = !children.iter().all(|child| self.bool_of(child.key));
+        for child in children {
+            self.current
+                .insert(child.key.to_string(), Value::Bool(next));
+        }
+    }
+
+    fn toggle_combo(&mut self, combo: &'static str) {
+        self.open_combo = (self.open_combo != Some(combo)).then_some(combo);
+    }
+
+    fn pick(&mut self, combo: &str, value: String) {
+        self.open_combo = None;
+        self.current.insert(combo.to_string(), Value::String(value));
     }
 
     fn group_state(&self, children: &[SoundSignal]) -> CheckState {
@@ -345,75 +298,114 @@ impl AccessibilityUiState {
     }
 }
 
-impl SettingsPagesHost {
-    fn accessibility_set_bool(&mut self, key: &str, value: bool) {
-        self.accessibility_ui.set_bool(key, value);
-    }
+pub(super) struct AccessibilityPageModule {
+    keys: RawKeySet,
+    settings: Option<SettingsService>,
+    state: Rc<RefCell<AccessibilityState>>,
+}
 
-    fn accessibility_toggle(&mut self, key: &str, cx: &mut Context<Self>) {
-        let next = !self.accessibility_ui.bool_of(key);
-        self.accessibility_set_bool(key, next);
-        cx.notify();
+pub(super) fn init_page(init: PageInitContext) -> AccessibilityPageModule {
+    let keys = raw_keys();
+    let _ = keys.register(init.settings.as_ref());
+    let values = keys.load_all(init.settings.as_ref());
+    AccessibilityPageModule {
+        keys,
+        settings: init.settings,
+        state: Rc::new(RefCell::new(AccessibilityState::new(values))),
     }
+}
 
-    fn accessibility_toggle_group(
-        &mut self,
-        children: &'static [SoundSignal],
-        cx: &mut Context<Self>,
-    ) {
-        let all_on = children
-            .iter()
-            .all(|child| self.accessibility_ui.bool_of(child.key));
-        let next = !all_on;
-        for child in children {
-            self.accessibility_set_bool(child.key, next);
-        }
-        cx.notify();
-    }
-
-    fn accessibility_open_combo(&mut self, combo: &'static str, cx: &mut Context<Self>) {
-        self.accessibility_ui.open_combo = if self.accessibility_ui.open_combo == Some(combo) {
-            None
-        } else {
-            Some(combo)
-        };
-        cx.notify();
-    }
-
-    fn accessibility_pick(&mut self, combo: &'static str, value: String, cx: &mut Context<Self>) {
-        self.accessibility_ui.open_combo = None;
-        match combo {
-            "zoom" => self.accessibility_ui.set_text("zoom", value),
-            "announce_mode" => self.accessibility_ui.set_text("announce_mode", value),
-            _ => {}
-        }
-        cx.notify();
-    }
-
-    pub(super) fn accessibility_discard(&mut self, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        self.accessibility_ui.reload(settings.as_ref());
-        cx.notify();
-    }
-
-    pub fn accessibility_value(&self, key: &str) -> Option<String> {
-        let state = &self.accessibility_ui;
-        if is_text_key(key) {
-            Some(state.text_of(key))
-        } else if all_keys().contains(&key) {
-            Some(state.bool_of(key).to_string())
-        } else {
-            None
-        }
-    }
-
-    pub fn accessibility_is_dirty(&self) -> bool {
-        self.accessibility_ui.is_dirty()
-    }
-
-    pub(super) fn accessibility_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+impl AccessibilityPageModule {
+    fn on_change(
+        &self,
+        cx: &Context<SettingsPagesHost>,
+        edit: impl Fn(&mut AccessibilityState) + 'static,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let state = Rc::clone(&self.state);
         let weak = cx.weak_entity();
-        let state = &self.accessibility_ui;
+        move |_, _, cx| {
+            edit(&mut state.borrow_mut());
+            let _ = weak.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    fn on_pick(
+        &self,
+        cx: &Context<SettingsPagesHost>,
+        combo: &'static str,
+    ) -> impl Fn(&ClickEvent, String, &mut Window, &mut App) + Clone + 'static {
+        let state = Rc::clone(&self.state);
+        let weak = cx.weak_entity();
+        move |_, value, _, cx| {
+            state.borrow_mut().pick(combo, value);
+            let _ = weak.update(cx, |_, cx| cx.notify());
+        }
+    }
+}
+
+impl SettingsPageModule<SettingsPagesHost> for AccessibilityPageModule {
+    fn page_id(&self) -> &'static str {
+        "accessibility"
+    }
+
+    fn factory_key(&self) -> &'static str {
+        self.page_id()
+    }
+
+    fn key_prefix(&self) -> &'static str {
+        PREFIX
+    }
+
+    fn owns_key(&self, key: &str) -> bool {
+        self.keys.specs().any(|spec| spec.key == key)
+    }
+
+    fn is_dirty(&self, _host: &SettingsPagesHost, _cx: &App) -> bool {
+        let state = self.state.borrow();
+        state.current != state.baseline
+    }
+
+    fn build_updates(
+        &self,
+        _host: &SettingsPagesHost,
+        _cx: &App,
+    ) -> Vec<(String, SettingScope, Value)> {
+        let state = self.state.borrow();
+        self.keys.build_updates(&state.current, &state.baseline)
+    }
+
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
+        let mut state = self.state.borrow_mut();
+        state.baseline = state.current.clone();
+    }
+
+    fn discard(
+        &mut self,
+        _host: &mut SettingsPagesHost,
+        _window: &mut Window,
+        cx: &mut Context<SettingsPagesHost>,
+    ) {
+        let values = self.keys.load_all(self.settings.as_ref());
+        *self.state.borrow_mut() = AccessibilityState::new(values);
+        cx.notify();
+    }
+
+    fn debug_value(&self, _host: &SettingsPagesHost, field: &str) -> Option<String> {
+        match self.state.borrow().current.get(field)? {
+            Value::String(value) => Some(value.clone()),
+            Value::Bool(value) => Some(value.to_string()),
+            _ => None,
+        }
+    }
+
+    fn render(
+        &self,
+        _host: &SettingsPagesHost,
+        _node: &TreeNode,
+        s: &Settings,
+        cx: &mut Context<SettingsPagesHost>,
+    ) -> AnyElement {
+        let state = self.state.borrow();
         let zoom = state.text_of("zoom");
         let contrast = state.bool_of("contrast_scrollbars");
         let color_blindness = state.bool_of("color_blindness");
@@ -422,7 +414,10 @@ impl SettingsPagesHost {
         let announce_mode = state.text_of("announce_mode");
 
         // ---------- Vision ----------
-        let header1 = controls::section_header("视觉", s);
+        let header1 = controls::section_header(
+            idea_text(cx, IDE_BUNDLE, "accessibility.group.vision", "视觉"),
+            s,
+        );
 
         let zoom_combo = {
             let items: Vec<(String, String, bool, String)> = ZOOM_OPTIONS
@@ -436,24 +431,18 @@ impl SettingsPagesHost {
                     )
                 })
                 .collect();
-            let weak_pick = weak.clone();
-            let pick = move |_: &ClickEvent, value: String, _: &mut Window, cx: &mut App| {
-                let _ = weak_pick.update(cx, |this, cx| this.accessibility_pick("zoom", value, cx));
-            };
             div()
                 .relative()
                 .child(controls::split_combo_box(
                     "settings-accessibility-zoom-combo",
-                    zoom.clone(),
+                    zoom,
                     86.,
                     true,
                     s,
-                    cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.accessibility_open_combo("zoom", cx)
-                    }),
+                    self.on_change(cx, |state| state.toggle_combo("zoom")),
                 ))
                 .when(state.open_combo == Some("zoom"), |this| {
-                    this.child(combo_dropdown(s, 86., items, pick))
+                    this.child(combo_dropdown(s, 86., items, self.on_pick(cx, "zoom")))
                 })
         };
         let zoom_row = div()
@@ -461,51 +450,67 @@ impl SettingsPagesHost {
             .items_center()
             .h(px(28.))
             .pl(px(24.))
-            .child(
-                div()
-                    .w(px(37.))
-                    .flex_none()
-                    .child(controls::label("缩放:", s)),
-            )
+            .child(div().w(px(37.)).flex_none().child(controls::label(
+                idea_text(cx, IDE_BUNDLE, "combobox.ide.scale.percent", "缩放:"),
+                s,
+            )))
             .child(div().w(px(6.)).flex_none())
             .child(zoom_combo)
             .child(div().w(px(12.)).flex_none())
             .child(controls::secondary_text(
                 "settings-accessibility-zoom-comment",
-                "通过 Alt+Shift+= 或 Alt+Shift+- 进行更改。通过 Alt+Shift+0 设置为 100%",
+                super::tr_bundle_format(
+                    cx,
+                    IDE_BUNDLE,
+                    "combobox.ide.scale.comment.format",
+                    &[
+                        ("0", "Alt+Shift+="),
+                        ("1", "Alt+Shift+-"),
+                        ("2", "Alt+Shift+0"),
+                    ],
+                ),
                 s,
             ))
             .when(zoom != "100%", |this| {
                 this.child(div().w(px(12.)).flex_none()).child(
                     div()
                         .id("settings-accessibility-zoom-reset")
-                        .aria_label("重置为默认")
+                        .aria_label(idea_text(
+                            cx,
+                            IDE_BUNDLE,
+                            "ide.scale.reset.link",
+                            "重置为默认",
+                        ))
                         .test_support()
                         .text_size(px(12.))
                         .text_color(s.link)
                         .cursor_pointer()
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.accessibility_pick("zoom", "100%".to_string(), cx);
+                        .on_click(self.on_change(cx, |state| {
+                            state.pick("zoom", "100%".to_string());
                         }))
-                        .child("重置为默认"),
+                        .child(idea_text(
+                            cx,
+                            IDE_BUNDLE,
+                            "ide.scale.reset.link",
+                            "重置为默认",
+                        )),
                 )
             });
 
-        let weak_contrast = weak.clone();
         let contrast_row = div().pl(px(24.)).child(controls::checkbox_row(
             "settings-accessibility-contrast-scrollbars",
-            "使用对比度滚动条",
+            idea_text(
+                cx,
+                IDE_BUNDLE,
+                "checkbox.accessibility.contrast.scrollbars",
+                "使用对比度滚动条",
+            ),
             contrast,
             true,
             s,
-            move |_: &ClickEvent, _, cx| {
-                let _ = weak_contrast.update(cx, |this, cx| {
-                    this.accessibility_toggle("contrast_scrollbars", cx)
-                });
-            },
+            self.on_change(cx, |state| state.toggle("contrast_scrollbars")),
         ));
 
-        let weak_cb = weak.clone();
         let color_blindness_row = div()
             .pl(px(24.))
             .flex()
@@ -516,18 +521,27 @@ impl SettingsPagesHost {
                 color_blindness,
                 true,
                 s,
-                move |_: &ClickEvent, _, cx| {
-                    let _ = weak_cb.update(cx, |this, cx| {
-                        this.accessibility_toggle("color_blindness", cx)
-                    });
-                },
+                self.on_change(cx, |state| state.toggle("color_blindness")),
             ))
-            .child(controls::label("针对红-绿色觉缺陷调整颜色", s))
+            .child(controls::label(
+                idea_text(
+                    cx,
+                    "messages.UIBundle",
+                    "color.blindness.checkbox.text",
+                    "针对红-绿色觉缺陷调整颜色",
+                ),
+                s,
+            ))
             .child(div().w(px(8.)).flex_none())
             .child(
                 div()
                     .id("settings-accessibility-how-it-works")
-                    .aria_label("运作方式")
+                    .aria_label(idea_text(
+                        cx,
+                        "messages.UIBundle",
+                        "color.blindness.link.to.help",
+                        "运作方式",
+                    ))
                     .test_support()
                     .text_size(px(13.))
                     .line_height(px(16.))
@@ -535,11 +549,19 @@ impl SettingsPagesHost {
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.view_message(
-                            "颜色觉缺陷校准会使用色盲友好配色方案，应用后需要重新启动。",
+                            super::tr(cx, "keyide.accessibility.color-blindness.help").as_ref(),
                             cx,
                         )
                     }))
-                    .child("运作方式 ↗"),
+                    .child(format!(
+                        "{} ↗",
+                        idea_text(
+                            cx,
+                            "messages.UIBundle",
+                            "color.blindness.link.to.help",
+                            "运作方式"
+                        )
+                    )),
             );
         let color_blindness_comment =
             div()
@@ -548,13 +570,25 @@ impl SettingsPagesHost {
                 .h(px(24.))
                 .child(controls::secondary_text(
                     "settings-accessibility-color-blindness-comment",
-                    "需要重启。针对红色盲和绿色盲。",
+                    idea_text(
+                        cx,
+                        "messages.UIBundle",
+                        "color.blindness.checkbox.comment",
+                        "需要重启。针对红色盲和绿色盲。",
+                    ),
                     s,
                 ));
 
         // ---------- Screen Reader Mode ----------
-        let header2 = controls::section_header("屏幕阅读器模式", s);
-        let weak_sr = weak.clone();
+        let header2 = controls::section_header(
+            idea_text(
+                cx,
+                IDE_BUNDLE,
+                "accessibility.group.screen.reader.mode",
+                "屏幕阅读器模式",
+            ),
+            s,
+        );
         let support_row = div()
             .pl(px(24.))
             .flex()
@@ -565,17 +599,26 @@ impl SettingsPagesHost {
                 support,
                 true,
                 s,
-                move |_: &ClickEvent, _, cx| {
-                    let _ = weak_sr.update(cx, |this, cx| {
-                        this.accessibility_toggle("support_screen_readers", cx)
-                    });
-                },
+                self.on_change(cx, |state| state.toggle("support_screen_readers")),
             ))
-            .child(controls::label("支持屏幕阅读器", s))
+            .child(controls::label(
+                idea_text(
+                    cx,
+                    IDE_BUNDLE,
+                    "checkbox.support.screen.readers",
+                    "支持屏幕阅读器",
+                ),
+                s,
+            ))
             .child(div().w(px(8.)).flex_none())
             .child(controls::secondary_text(
                 "settings-accessibility-support-screen-readers-restart",
-                "需要重新启动",
+                idea_text(
+                    cx,
+                    IDE_BUNDLE,
+                    "ide.restart.required.comment",
+                    "需要重新启动",
+                ),
                 s,
             ));
         let support_comment =
@@ -585,10 +628,14 @@ impl SettingsPagesHost {
                 .h(px(24.))
                 .child(controls::secondary_text(
                     "settings-accessibility-support-screen-readers-comment",
-                    "禁用鼠标悬停工具提示。启用声音信号。",
+                    idea_text(
+                        cx,
+                        IDE_BUNDLE,
+                        "support.screen.readers.comment",
+                        "禁用鼠标悬停工具提示。启用声音信号。",
+                    ),
                     s,
                 ));
-        let weak_announce = weak.clone();
         let announce_label_color = if support { s.text } else { s.text_disabled };
         let announce_row = div()
             .pl(px(48.))
@@ -600,11 +647,7 @@ impl SettingsPagesHost {
                 announce,
                 support,
                 s,
-                move |_: &ClickEvent, _, cx| {
-                    let _ = weak_announce.update(cx, |this, cx| {
-                        this.accessibility_toggle("announce_notifications", cx)
-                    });
-                },
+                self.on_change(cx, |state| state.toggle("announce_notifications")),
             ))
             .child(
                 div()
@@ -612,31 +655,32 @@ impl SettingsPagesHost {
                     .line_height(px(16.))
                     .text_color(announce_label_color)
                     .whitespace_nowrap()
-                    .child("使用屏幕阅读器播报通知"),
+                    .child(idea_text(
+                        cx,
+                        IDE_BUNDLE,
+                        "notifications.configurable.announcing.checkbox",
+                        "使用屏幕阅读器播报通知",
+                    )),
             );
         let announce_enabled = support && announce;
         let mode_items: Vec<(String, String, bool, String)> = ANNOUNCE_MODES
             .iter()
-            .map(|(key, label)| {
+            .map(|(key, message_key, fallback)| {
                 (
                     format!("settings-accessibility-announce-mode-{}", slug(key)),
-                    (*label).to_string(),
+                    idea_text(cx, IDE_BUNDLE, message_key, fallback).to_string(),
                     announce_mode == *key,
                     (*key).to_string(),
                 )
             })
             .collect();
-        let weak_mode_pick = weak.clone();
-        let mode_pick = move |_: &ClickEvent, value: String, _: &mut Window, cx: &mut App| {
-            let _ = weak_mode_pick.update(cx, |this, cx| {
-                this.accessibility_pick("announce_mode", value, cx)
-            });
-        };
         let mode_label = ANNOUNCE_MODES
             .iter()
-            .find(|(key, _)| *key == announce_mode)
-            .map(|(_, label)| *label)
-            .unwrap_or("当前输出完成后");
+            .find(|(key, _, _)| *key == announce_mode)
+            .map(|(_, message_key, fallback)| {
+                idea_text(cx, IDE_BUNDLE, message_key, fallback).to_string()
+            })
+            .unwrap_or_else(|| "当前输出完成后".to_string());
         let mode_combo = div()
             .relative()
             .child(controls::combo_box(
@@ -646,13 +690,18 @@ impl SettingsPagesHost {
                 230.,
                 announce_enabled,
                 s,
-                cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.accessibility_open_combo("announce_mode", cx)
-                }),
+                self.on_change(cx, |state| state.toggle_combo("announce_mode")),
             ))
             .when(
                 state.open_combo == Some("announce_mode") && announce_enabled,
-                |this| this.child(combo_dropdown(s, 230., mode_items, mode_pick)),
+                |this| {
+                    this.child(combo_dropdown(
+                        s,
+                        230.,
+                        mode_items,
+                        self.on_pick(cx, "announce_mode"),
+                    ))
+                },
             );
         let mode_row = div()
             .flex()
@@ -670,19 +719,27 @@ impl SettingsPagesHost {
                     } else {
                         s.text_disabled
                     })
-                    .child("公告模式:"),
+                    .child(idea_text(
+                        cx,
+                        IDE_BUNDLE,
+                        "notifications.configurable.announcing.title",
+                        "公告模式:",
+                    )),
             )
             .child(div().w(px(7.)).flex_none())
             .child(mode_combo);
 
         // ---------- Sound Signals ----------
-        let header3 = controls::section_header("声音信号", s);
-        let mut signal_row = |id: SharedString,
-                              key: &'static str,
-                              label: &'static str,
-                              checked: bool,
-                              top_level: bool| {
-            let weak = weak.clone();
+        let header3 = controls::section_header(
+            idea_text(cx, IDE_BUNDLE, "sound.signals.group.title", "声音信号"),
+            s,
+        );
+        let signal_row = |id: SharedString,
+                          key: &'static str,
+                          label: &'static str,
+                          checked: bool,
+                          top_level: bool| {
+            let label = signal_text(cx, key, label);
             let label_width = if top_level { 210. } else { 186. };
             div()
                 .flex()
@@ -692,23 +749,18 @@ impl SettingsPagesHost {
                     checked,
                     true,
                     s,
-                    move |_: &ClickEvent, _, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            this.accessibility_toggle(key, cx);
-                        });
-                    },
+                    self.on_change(cx, move |state| state.toggle(key)),
                 )))
                 .child(div().w(px(8.)).flex_none())
                 .child(
                     div()
                         .w(px(label_width))
                         .flex_none()
-                        .child(controls::label(label, s)),
+                        .child(controls::label(label.clone(), s)),
                 )
-                .child(speaker_preview_button(key, label, s, cx))
+                .child(speaker_preview_button(key, label.clone(), s, cx))
         };
         let group_row = |id: SharedString, group: &'static SoundGroup, top_level: bool| {
-            let weak = weak.clone();
             let state_value = state.group_state(group.children);
             let label_width = if top_level { 210. } else { 186. };
             div()
@@ -723,11 +775,7 @@ impl SettingsPagesHost {
                             state_value,
                             true,
                             s,
-                            move |_: &ClickEvent, _, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.accessibility_toggle_group(group.children, cx)
-                                });
-                            },
+                            self.on_change(cx, move |state| state.toggle_group(group.children)),
                         )),
                 )
                 .child(div().w(px(8.)).flex_none())
@@ -735,7 +783,7 @@ impl SettingsPagesHost {
                     div()
                         .w(px(label_width))
                         .flex_none()
-                        .child(controls::label(group.title, s)),
+                        .child(controls::label(group_text(cx, group.key, group.title), s)),
                 )
         };
         let events_children = div()
@@ -755,7 +803,6 @@ impl SettingsPagesHost {
             }));
         // Events 行是三态组复选框（点击联动全部事件子信号）。
         let events_group_row = {
-            let weak_group = weak.clone();
             let state_value = state.group_state(EVENTS_CHILDREN);
             div()
                 .flex()
@@ -769,15 +816,14 @@ impl SettingsPagesHost {
                             state_value,
                             true,
                             s,
-                            move |_: &ClickEvent, _, cx| {
-                                let _ = weak_group.update(cx, |this, cx| {
-                                    this.accessibility_toggle_group(EVENTS_CHILDREN, cx)
-                                });
-                            },
+                            self.on_change(cx, |state| state.toggle_group(EVENTS_CHILDREN)),
                         )),
                 )
                 .child(div().w(px(8.)).flex_none())
-                .child(controls::label("事件", s))
+                .child(controls::label(
+                    idea_text(cx, IDE_BUNDLE, "sound.signal.group.events", "事件"),
+                    s,
+                ))
         };
 
         let status_row = signal_row(
@@ -907,12 +953,15 @@ const SPEAKER_SVG: &[u8] = br##"<svg width="16" height="16" viewBox="0 0 16 16" 
 
 fn speaker_preview_button(
     key: &'static str,
-    label: &'static str,
+    label: SharedString,
     s: &Settings,
-    cx: &mut Context<SettingsPagesHost>,
+    cx: &Context<SettingsPagesHost>,
 ) -> AnyElement {
     let id = SharedString::from(format!("settings-accessibility-preview-{key}"));
-    let aria = format!("预览声音: {label}");
+    let aria = format!(
+        "{}: {label}",
+        super::tr(cx, "keyide.accessibility.sound.preview")
+    );
     div()
         .id(id)
         .aria_label(aria)
@@ -927,7 +976,11 @@ fn speaker_preview_button(
         .hover(|style| style.bg(s.row_hover_bg))
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             preview_sound_beep();
-            this.view_message(&format!("已预览声音信号：{label}"), cx);
+            let message = format!(
+                "{}: {label}",
+                super::tr(cx, "keyide.accessibility.sound.preview")
+            );
+            this.view_message(&message, cx);
         }))
         .child(
             crate::api::kit::component::Icon::default()

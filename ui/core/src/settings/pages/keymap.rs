@@ -44,17 +44,24 @@ use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, ReadGlobal as _, Rgba, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, WeakEntity,
+    Window, div, px,
 };
-use crate::api::settings::schema::{KeymapSettings, UserKeymapScheme, load_keymap_settings};
+use crate::api::settings::schema::{
+    KEYMAP_SETTINGS_KEY, KeymapSettings, UserKeymapScheme, load_keymap_settings,
+};
 use crate::api::settings::ui::controls;
 use keyide_platform::keymap::{
     DEFAULT_KEYMAP_SCHEME_ID, KeymapBinding, KeymapService, normalize_keystrokes,
 };
 
-use super::SettingsPagesHost;
+use keyide_platform::application::Application;
+use keyide_platform::serde_json::{self, Value};
+use keyide_platform::settings::SettingScope;
+
 use super::keymap_data::{KeymapActionNode, KeymapGroup, KeymapTreeEntry, build_keymap_groups};
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost, SettingsView};
 
 const PAGE_WIDTH: f32 = 596.;
 const PAGE_HEIGHT: f32 = 540.;
@@ -210,6 +217,7 @@ impl KeymapDialog {
 
 /// 按键映射页草稿与 UI 状态。
 pub(super) struct KeymapState {
+    view: WeakEntity<SettingsView>,
     active_scheme: String,
     user_schemes: Vec<UserSchemeDraft>,
     baseline_active: String,
@@ -229,10 +237,19 @@ pub(super) struct KeymapState {
     scheme_name_input: Entity<InputState>,
     filter_input: Entity<InputState>,
     tree_scroll: crate::api::kit::ScrollHandle,
+    _subscriptions: [Subscription; 4],
+}
+
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<KeymapState> {
+    OwnedPage::new(cx, |cx| KeymapState::new(init.view.clone(), window, cx))
 }
 
 impl KeymapState {
-    pub fn new(window: &mut Window, cx: &mut Context<SettingsPagesHost>) -> Self {
+    fn new(view: WeakEntity<SettingsView>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (active_scheme, user_schemes) = load_draft_from_settings(cx);
         let search_input = cx.new(|cx| InputState::new(window, cx));
         let shortcut_input =
@@ -240,7 +257,22 @@ impl KeymapState {
         let scheme_name_input = cx.new(|cx| InputState::new(window, cx));
         let filter_input =
             cx.new(|cx| InputState::new(window, cx).placeholder(SharedString::from("Ctrl+Alt+K")));
+        let subscriptions = [
+            &search_input,
+            &filter_input,
+            &shortcut_input,
+            &scheme_name_input,
+        ]
+        .map(|input| {
+            cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.keymap_clear_input_errors();
+                    cx.notify();
+                }
+            })
+        });
         Self {
+            view,
             baseline_active: active_scheme.clone(),
             baseline_user_schemes: user_schemes.clone(),
             active_scheme,
@@ -260,6 +292,7 @@ impl KeymapState {
             scheme_name_input,
             filter_input,
             tree_scroll: crate::api::kit::ScrollHandle::new(),
+            _subscriptions: subscriptions,
         }
     }
 
@@ -500,27 +533,6 @@ fn scheme_description(cx: &App, service: &KeymapService, state: &KeymapState, id
         .scheme(id)
         .map(|scheme| format!("{} 按键映射", scheme.name))
         .unwrap_or_default()
-}
-
-pub(super) fn watch_inputs(
-    state: &KeymapState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let mut subscriptions = Vec::new();
-    for input in [
-        &state.search_input,
-        &state.filter_input,
-        &state.shortcut_input,
-        &state.scheme_name_input,
-    ] {
-        subscriptions.push(cx.subscribe(input, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.keymap_clear_input_errors(cx);
-                cx.notify();
-            }
-        }));
-    }
-    subscriptions
 }
 
 #[derive(Debug)]
@@ -768,58 +780,54 @@ fn menu_item_row(
         .into_any_element()
 }
 
-impl SettingsPagesHost {
-    fn keymap_clear_input_errors(&mut self, _cx: &mut Context<Self>) {
-        self.keymap.scheme_name_error = None;
-        self.keymap.shortcut_error = None;
-        self.keymap.filter_error = None;
+impl KeymapState {
+    fn keymap_clear_input_errors(&mut self) {
+        self.scheme_name_error = None;
+        self.shortcut_error = None;
+        self.filter_error = None;
     }
 
     fn keymap_service_for(&self, cx: &App) -> Option<std::rc::Rc<KeymapService>> {
         keymap_service(cx)
     }
 
-    pub fn keymap_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn keymap_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (active, users) = load_draft_from_settings(cx);
-        self.keymap.active_scheme = active.clone();
-        self.keymap.baseline_active = active;
-        self.keymap.user_schemes = users.clone();
-        self.keymap.baseline_user_schemes = users;
-        self.keymap.selected_key = Some("group:editor-actions".to_string());
-        self.keymap.selected_action = None;
-        self.keymap.expanded.clear();
-        self.keymap.open_menu = None;
-        self.keymap.dialog = None;
-        self.keymap.help_open = false;
-        self.keymap.shortcut_filter = None;
-        self.keymap.scheme_name_error = None;
-        self.keymap.shortcut_error = None;
-        self.keymap.filter_error = None;
-        self.keymap
-            .search_input
+        self.active_scheme = active.clone();
+        self.baseline_active = active;
+        self.user_schemes = users.clone();
+        self.baseline_user_schemes = users;
+        self.selected_key = Some("group:editor-actions".to_string());
+        self.selected_action = None;
+        self.expanded.clear();
+        self.open_menu = None;
+        self.dialog = None;
+        self.help_open = false;
+        self.shortcut_filter = None;
+        self.scheme_name_error = None;
+        self.shortcut_error = None;
+        self.filter_error = None;
+        self.search_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.keymap
-            .scheme_name_input
+        self.scheme_name_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.keymap
-            .shortcut_input
+        self.shortcut_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.keymap
-            .filter_input
+        self.filter_input
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
     }
 
-    pub fn keymap_dirty(&self, _cx: &App) -> bool {
-        self.keymap.active_scheme != self.keymap.baseline_active
-            || self.keymap.user_schemes != self.keymap.baseline_user_schemes
+    fn keymap_dirty(&self) -> bool {
+        self.active_scheme != self.baseline_active
+            || self.user_schemes != self.baseline_user_schemes
     }
 
-    pub fn keymap_validate(&self, cx: &App) -> Result<(), String> {
+    fn keymap_validate(&self, cx: &App) -> Result<(), String> {
         let service = self.keymap_service_for(cx);
         let builtin_names = service
             .as_ref()
-            .map(|service| builtin_only_taken_names(service, &self.keymap.user_schemes))
+            .map(|service| builtin_only_taken_names(service, &self.user_schemes))
             .unwrap_or_else(|| {
                 let mut names = HashSet::new();
                 names.insert("Windows".to_string());
@@ -827,13 +835,12 @@ impl SettingsPagesHost {
                 names
             });
         let user_names: HashSet<String> = self
-            .keymap
             .user_schemes
             .iter()
             .map(|user| user.name.trim().to_string())
             .collect();
         let mut seen = HashSet::new();
-        for user in &self.keymap.user_schemes {
+        for user in &self.user_schemes {
             let name = user.name.trim();
             if name.is_empty() {
                 return Err(ERROR_ALL_EMPTY_NAMES.to_string());
@@ -851,9 +858,8 @@ impl SettingsPagesHost {
         Ok(())
     }
 
-    pub fn keymap_settings_snapshot(&self, _cx: &App) -> KeymapSettings {
+    fn keymap_settings_snapshot(&self) -> KeymapSettings {
         let mut users: Vec<UserKeymapScheme> = self
-            .keymap
             .user_schemes
             .iter()
             .map(|user| UserKeymapScheme {
@@ -864,19 +870,23 @@ impl SettingsPagesHost {
             .collect();
         users.sort_by(|a, b| a.name.cmp(&b.name));
         KeymapSettings {
-            scheme: Some(self.keymap.active_scheme.clone()),
+            scheme: Some(self.active_scheme.clone()),
             overrides: BTreeMap::new(),
             user_schemes: users,
         }
     }
 
-    pub fn keymap_apply_runtime(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        let Some(application) =
-            crate::api::host::host_application(cx).or_else(|| self.application.clone())
-        else {
-            return Err("没有应用内核，无法应用按键映射".to_string());
-        };
-        let failures = crate::api::actions::keymap::apply_saved_keymap_settings(&application);
+    fn keymap_apply_runtime(
+        &self,
+        application: Option<&Application>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let global = crate::api::host::host_application(cx);
+        let application = global
+            .as_ref()
+            .or(application)
+            .ok_or_else(|| "没有应用内核，无法应用按键映射".to_string())?;
+        let failures = crate::api::actions::keymap::apply_saved_keymap_settings(application);
         if !failures.is_empty() {
             return Err(format!("键位应用失败: {}", failures.join("；")));
         }
@@ -888,47 +898,45 @@ impl SettingsPagesHost {
         }
     }
 
-    pub fn keymap_mark_saved(&mut self, cx: &App) {
-        let _ = cx;
-        self.keymap.baseline_active = self.keymap.active_scheme.clone();
-        self.keymap.baseline_user_schemes = self.keymap.user_schemes.clone();
-        self.keymap.open_menu = None;
-        self.keymap.dialog = None;
-        self.keymap.help_open = false;
-        self.keymap.scheme_name_error = None;
-        self.keymap.shortcut_error = None;
-        self.keymap.filter_error = None;
+    fn keymap_mark_saved(&mut self) {
+        self.baseline_active = self.active_scheme.clone();
+        self.baseline_user_schemes = self.user_schemes.clone();
+        self.open_menu = None;
+        self.dialog = None;
+        self.help_open = false;
+        self.scheme_name_error = None;
+        self.shortcut_error = None;
+        self.filter_error = None;
     }
 
     fn keymap_ensure_working_scheme(&mut self, cx: &App) {
         if self
-            .keymap
             .user_schemes
             .iter()
-            .any(|user| user.name == self.keymap.active_scheme)
+            .any(|user| user.name == self.active_scheme)
         {
             return;
         }
         let Some(service) = self.keymap_service_for(cx) else {
             return;
         };
-        let display = if self.keymap.active_scheme == DEFAULT_KEYMAP_SCHEME_ID {
+        let display = if self.active_scheme == DEFAULT_KEYMAP_SCHEME_ID {
             "Windows".to_string()
         } else {
             service
-                .scheme(&self.keymap.active_scheme)
+                .scheme(&self.active_scheme)
                 .map(|scheme| scheme.name)
-                .unwrap_or_else(|| self.keymap.active_scheme.clone())
+                .unwrap_or_else(|| self.active_scheme.clone())
         };
-        let taken = builtin_scheme_taken_names(&service, &self.keymap.user_schemes);
+        let taken = builtin_scheme_taken_names(&service, &self.user_schemes);
         let copy = unique_copy_name(&display, &taken);
-        self.keymap.user_schemes.push(UserSchemeDraft {
+        self.user_schemes.push(UserSchemeDraft {
             name: copy.clone(),
-            parent: Some(self.keymap.active_scheme.clone()),
+            parent: Some(self.active_scheme.clone()),
             overrides: BTreeMap::new(),
         });
-        self.keymap.user_schemes.sort_by(|a, b| a.name.cmp(&b.name));
-        self.keymap.active_scheme = copy;
+        self.user_schemes.sort_by(|a, b| a.name.cmp(&b.name));
+        self.active_scheme = copy;
     }
 
     fn keymap_set_working_override(
@@ -939,10 +947,9 @@ impl SettingsPagesHost {
     ) {
         self.keymap_ensure_working_scheme(cx);
         if let Some(user) = self
-            .keymap
             .user_schemes
             .iter_mut()
-            .find(|user| user.name == self.keymap.active_scheme)
+            .find(|user| user.name == self.active_scheme)
         {
             match value {
                 Some(override_value) => {
@@ -955,104 +962,22 @@ impl SettingsPagesHost {
         }
     }
 
-    pub fn keymap_active_scheme(&self) -> String {
-        self.keymap.active_scheme.clone()
-    }
-
-    pub fn keymap_active_scheme_display(&self) -> String {
-        if self.keymap.active_scheme == DEFAULT_KEYMAP_SCHEME_ID {
+    fn keymap_active_scheme_display(&self) -> String {
+        if self.active_scheme == DEFAULT_KEYMAP_SCHEME_ID {
             "Windows".to_string()
         } else {
-            self.keymap.active_scheme.clone()
+            self.active_scheme.clone()
         }
     }
 
-    pub fn keymap_is_user_scheme(&self, name: &str) -> bool {
-        self.keymap
-            .user_schemes
-            .iter()
-            .any(|user| user.name == name)
-    }
-
-    pub fn keymap_user_scheme_names(&self) -> Vec<String> {
-        self.keymap
-            .user_schemes
-            .iter()
-            .map(|user| user.name.clone())
-            .collect()
-    }
-
-    pub fn keymap_user_scheme_parent(&self, name: &str) -> Option<Option<String>> {
-        self.keymap
-            .user_schemes
-            .iter()
-            .find(|user| user.name == name)
-            .map(|user| user.parent.clone())
-    }
-
-    pub fn keymap_user_scheme_overrides(
-        &self,
-        name: &str,
-    ) -> Option<BTreeMap<String, Option<String>>> {
-        self.keymap
-            .user_schemes
-            .iter()
-            .find(|user| user.name == name)
-            .map(|user| user.overrides.clone())
-    }
-
-    pub fn keymap_selected_action(&self) -> Option<String> {
-        self.keymap.selected_action.clone()
-    }
-
-    pub fn keymap_selected_key(&self) -> Option<String> {
-        self.keymap.selected_key.clone()
-    }
-
-    pub fn keymap_menu_open(&self) -> Option<&'static str> {
-        match self.keymap.open_menu {
-            Some(KeymapMenu::Scheme) => Some("scheme"),
-            Some(KeymapMenu::Gear) => Some("gear"),
-            None => None,
-        }
-    }
-
-    pub fn keymap_validate_now(&self, cx: &App) -> Result<(), String> {
-        self.keymap_validate(cx)
-    }
-
-    pub fn keymap_dialog_kind(&self) -> Option<&'static str> {
-        self.keymap.dialog.as_ref().map(KeymapDialog::kind)
-    }
-
-    pub fn keymap_dialog_error(&self) -> Option<String> {
-        self.keymap
-            .scheme_name_error
-            .clone()
-            .or_else(|| self.keymap.shortcut_error.clone())
-            .or_else(|| self.keymap.filter_error.clone())
-    }
-
-    pub fn keymap_search_input(&self) -> Entity<InputState> {
-        self.keymap.search_input.clone()
-    }
-
-    pub fn keymap_shortcut_input(&self) -> Entity<InputState> {
-        self.keymap.shortcut_input.clone()
-    }
-
-    pub fn keymap_scheme_name_input(&self) -> Entity<InputState> {
-        self.keymap.scheme_name_input.clone()
-    }
-
-    pub fn keymap_filter_input(&self) -> Entity<InputState> {
-        self.keymap.filter_input.clone()
+    fn keymap_is_user_scheme(&self, name: &str) -> bool {
+        self.user_schemes.iter().any(|user| user.name == name)
     }
 
     fn keymap_toggle_menu(&mut self, menu: KeymapMenu, cx: &mut Context<Self>) {
-        self.keymap.dialog = None;
-        self.keymap.help_open = false;
-        self.keymap.open_menu = if self.keymap.open_menu == Some(menu) {
+        self.dialog = None;
+        self.help_open = false;
+        self.open_menu = if self.open_menu == Some(menu) {
             None
         } else {
             Some(menu)
@@ -1061,32 +986,32 @@ impl SettingsPagesHost {
     }
 
     fn keymap_close_menu(&mut self, cx: &mut Context<Self>) {
-        self.keymap.open_menu = None;
-        self.keymap.help_open = false;
+        self.open_menu = None;
+        self.help_open = false;
         cx.notify();
     }
 
     fn keymap_toggle_help(&mut self, cx: &mut Context<Self>) {
-        self.keymap.open_menu = None;
-        self.keymap.help_open = !self.keymap.help_open;
+        self.open_menu = None;
+        self.help_open = !self.help_open;
         cx.notify();
     }
 
     fn keymap_close_dialog(&mut self, cx: &mut Context<Self>) {
-        self.keymap.dialog = None;
-        self.keymap.open_menu = None;
-        self.keymap.help_open = false;
-        self.keymap.scheme_name_error = None;
-        self.keymap.shortcut_error = None;
-        self.keymap.filter_error = None;
+        self.dialog = None;
+        self.open_menu = None;
+        self.help_open = false;
+        self.scheme_name_error = None;
+        self.shortcut_error = None;
+        self.filter_error = None;
         cx.notify();
     }
 
     fn keymap_pick_scheme(&mut self, id: String, cx: &mut Context<Self>) {
-        self.keymap.active_scheme = id;
-        self.keymap.open_menu = None;
-        self.keymap.selected_action = None;
-        self.keymap.selected_key = Some("group:editor-actions".to_string());
+        self.active_scheme = id;
+        self.open_menu = None;
+        self.selected_action = None;
+        self.selected_key = Some("group:editor-actions".to_string());
         cx.notify();
     }
 
@@ -1097,15 +1022,14 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.keymap.open_menu = None;
-        self.keymap.help_open = false;
-        self.keymap.scheme_name_error = None;
-        self.keymap.shortcut_error = None;
-        self.keymap.filter_error = None;
-        self.keymap
-            .scheme_name_input
+        self.open_menu = None;
+        self.help_open = false;
+        self.scheme_name_error = None;
+        self.shortcut_error = None;
+        self.filter_error = None;
+        self.scheme_name_input
             .update(cx, |input, cx| input.set_value(initial_name, window, cx));
-        self.keymap.dialog = Some(dialog);
+        self.dialog = Some(dialog);
         cx.notify();
     }
 
@@ -1113,7 +1037,7 @@ impl SettingsPagesHost {
         let service = self.keymap_service_for(cx);
         let taken = service
             .as_ref()
-            .map(|service| builtin_scheme_taken_names(service, &self.keymap.user_schemes))
+            .map(|service| builtin_scheme_taken_names(service, &self.user_schemes))
             .unwrap_or_default();
         let display = self.keymap_active_scheme_display();
         let name = unique_copy_name(&display, &taken);
@@ -1121,7 +1045,7 @@ impl SettingsPagesHost {
     }
 
     fn keymap_gear_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let active = self.keymap.active_scheme.clone();
+        let active = self.active_scheme.clone();
         if !self.keymap_is_user_scheme(&active) {
             return;
         }
@@ -1129,9 +1053,8 @@ impl SettingsPagesHost {
     }
 
     fn keymap_gear_reset(&mut self, cx: &mut Context<Self>) {
-        let active = self.keymap.active_scheme.clone();
+        let active = self.active_scheme.clone();
         let Some(user) = self
-            .keymap
             .user_schemes
             .iter_mut()
             .find(|user| user.name == active)
@@ -1139,12 +1062,12 @@ impl SettingsPagesHost {
             return;
         };
         user.overrides.clear();
-        self.keymap.open_menu = None;
+        self.open_menu = None;
         cx.notify();
     }
 
     fn keymap_gear_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let active = self.keymap.active_scheme.clone();
+        let active = self.active_scheme.clone();
         if !self.keymap_is_user_scheme(&active) {
             return;
         }
@@ -1152,113 +1075,100 @@ impl SettingsPagesHost {
     }
 
     fn keymap_confirm_scheme_name(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.keymap.dialog.clone() else {
+        let Some(dialog) = self.dialog.clone() else {
             return;
         };
-        let raw = self.keymap.scheme_name_input.read(cx).value().to_string();
+        let raw = self.scheme_name_input.read(cx).value().to_string();
         let name = raw.trim().to_string();
         if name.is_empty() {
-            self.keymap.scheme_name_error = Some(ERROR_EMPTY_NAME.to_string());
+            self.scheme_name_error = Some(ERROR_EMPTY_NAME.to_string());
             cx.notify();
             return;
         }
         let Some(service) = self.keymap_service_for(cx) else {
             return;
         };
-        let mut taken = builtin_scheme_taken_names(&service, &self.keymap.user_schemes);
+        let mut taken = builtin_scheme_taken_names(&service, &self.user_schemes);
         if matches!(dialog, KeymapDialog::SchemeRename) {
-            taken.remove(&self.keymap.active_scheme);
+            taken.remove(&self.active_scheme);
         }
         if taken.contains(&name) {
-            self.keymap.scheme_name_error = Some(ERROR_DUPLICATE_NAME.to_string());
+            self.scheme_name_error = Some(ERROR_DUPLICATE_NAME.to_string());
             cx.notify();
             return;
         }
         match dialog {
             KeymapDialog::SchemeCopy => {
-                let parent = self.keymap.active_scheme.clone();
-                self.keymap.user_schemes.push(UserSchemeDraft {
+                let parent = self.active_scheme.clone();
+                self.user_schemes.push(UserSchemeDraft {
                     name: name.clone(),
                     parent: Some(parent),
                     overrides: BTreeMap::new(),
                 });
-                self.keymap.user_schemes.sort_by(|a, b| a.name.cmp(&b.name));
-                self.keymap.active_scheme = name;
+                self.user_schemes.sort_by(|a, b| a.name.cmp(&b.name));
+                self.active_scheme = name;
             }
             KeymapDialog::SchemeRename => {
-                let old = self.keymap.active_scheme.clone();
-                if let Some(user) = self
-                    .keymap
-                    .user_schemes
-                    .iter_mut()
-                    .find(|user| user.name == old)
-                {
+                let old = self.active_scheme.clone();
+                if let Some(user) = self.user_schemes.iter_mut().find(|user| user.name == old) {
                     user.name = name.clone();
                 }
-                for user in &mut self.keymap.user_schemes {
+                for user in &mut self.user_schemes {
                     if user.parent.as_deref() == Some(old.as_str()) {
                         user.parent = Some(name.clone());
                     }
                 }
-                self.keymap.user_schemes.sort_by(|a, b| a.name.cmp(&b.name));
-                self.keymap.active_scheme = name;
+                self.user_schemes.sort_by(|a, b| a.name.cmp(&b.name));
+                self.active_scheme = name;
             }
             _ => return,
         }
-        self.keymap.dialog = None;
-        self.keymap.scheme_name_error = None;
+        self.dialog = None;
+        self.scheme_name_error = None;
         cx.notify();
     }
 
     fn keymap_confirm_scheme_delete(&mut self, cx: &mut Context<Self>) {
-        let old = self.keymap.active_scheme.clone();
-        let Some(index) = self
-            .keymap
-            .user_schemes
-            .iter()
-            .position(|user| user.name == old)
-        else {
-            self.keymap.dialog = None;
+        let old = self.active_scheme.clone();
+        let Some(index) = self.user_schemes.iter().position(|user| user.name == old) else {
+            self.dialog = None;
             cx.notify();
             return;
         };
-        let removed = self.keymap.user_schemes.remove(index);
+        let removed = self.user_schemes.remove(index);
         let fallback = removed.parent.clone();
-        for user in &mut self.keymap.user_schemes {
+        for user in &mut self.user_schemes {
             if user.parent.as_deref() == Some(old.as_str()) {
                 user.parent = fallback.clone();
             }
         }
         let fallback_exists = fallback.as_deref().is_some_and(|parent| {
-            self.keymap
-                .user_schemes
-                .iter()
-                .any(|user| user.name == parent)
+            self.user_schemes.iter().any(|user| user.name == parent)
                 || self
                     .keymap_service_for(cx)
                     .is_none_or(|service| service.scheme(parent).is_some())
         });
-        self.keymap.active_scheme = if fallback_exists {
+        self.active_scheme = if fallback_exists {
             fallback.unwrap_or_else(|| DEFAULT_KEYMAP_SCHEME_ID.to_string())
         } else {
             DEFAULT_KEYMAP_SCHEME_ID.to_string()
         };
-        self.keymap.dialog = None;
-        self.keymap.selected_action = None;
-        self.keymap.selected_key = Some("group:editor-actions".to_string());
+        self.dialog = None;
+        self.selected_action = None;
+        self.selected_key = Some("group:editor-actions".to_string());
         cx.notify();
     }
 
     fn keymap_toggle_group(&mut self, key: String, cx: &mut Context<Self>) {
-        if !self.keymap.expanded.remove(&key) {
-            self.keymap.expanded.insert(key);
+        if !self.expanded.remove(&key) {
+            self.expanded.insert(key);
         }
         cx.notify();
     }
 
     fn keymap_select_row(&mut self, key: String, action: Option<String>, cx: &mut Context<Self>) {
-        self.keymap.selected_key = Some(key);
-        self.keymap.selected_action = action;
+        self.selected_key = Some(key);
+        self.selected_action = action;
         cx.notify();
     }
 
@@ -1271,12 +1181,12 @@ impl SettingsPagesHost {
                 collect_expandable_keys(&group.children, &key, &mut expanded);
             }
         }
-        self.keymap.expanded = expanded;
+        self.expanded = expanded;
         cx.notify();
     }
 
     fn keymap_collapse_all(&mut self, cx: &mut Context<Self>) {
-        self.keymap.expanded.clear();
+        self.expanded.clear();
         cx.notify();
     }
 
@@ -1289,63 +1199,58 @@ impl SettingsPagesHost {
         if !Self::keymap_action_live(cx, &action) {
             return;
         }
-        self.keymap.open_menu = None;
-        self.keymap.help_open = false;
-        self.keymap.scheme_name_error = None;
-        self.keymap.shortcut_error = None;
-        self.keymap.filter_error = None;
-        self.keymap
-            .shortcut_input
+        self.open_menu = None;
+        self.help_open = false;
+        self.scheme_name_error = None;
+        self.shortcut_error = None;
+        self.filter_error = None;
+        self.shortcut_input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        self.keymap.dialog = Some(KeymapDialog::EditShortcuts { action });
+        self.dialog = Some(KeymapDialog::EditShortcuts { action });
         cx.notify();
     }
 
     fn keymap_edit_add_shortcut(&mut self, action: String, cx: &mut Context<Self>) {
-        self.keymap.shortcut_error = None;
-        self.keymap.dialog = Some(KeymapDialog::AddShortcut { action });
+        self.shortcut_error = None;
+        self.dialog = Some(KeymapDialog::AddShortcut { action });
         cx.notify();
     }
 
     fn keymap_confirm_add_shortcut(&mut self, cx: &mut Context<Self>) {
-        let Some(KeymapDialog::AddShortcut { action }) = self.keymap.dialog.clone() else {
+        let Some(KeymapDialog::AddShortcut { action }) = self.dialog.clone() else {
             return;
         };
-        let raw = self.keymap.shortcut_input.read(cx).value().to_string();
+        let raw = self.shortcut_input.read(cx).value().to_string();
         let normalized = match normalize_keystroke_field(&raw) {
             Ok(value) => value,
             Err(error) => {
-                self.keymap.shortcut_error = Some(error);
+                self.shortcut_error = Some(error);
                 cx.notify();
                 return;
             }
         };
         let conflicts = if let Some(service) = self.keymap_service_for(cx) {
-            effective_bindings_for_draft(
-                &service,
-                &self.keymap.user_schemes,
-                &self.keymap.active_scheme,
-            )
-            .into_iter()
-            .filter(|binding| {
-                binding.action != action
-                    && binding.keystrokes == normalized
-                    && binding.context.is_none()
-            })
-            .map(|binding| binding.action)
-            .collect::<Vec<_>>()
+            effective_bindings_for_draft(&service, &self.user_schemes, &self.active_scheme)
+                .into_iter()
+                .filter(|binding| {
+                    binding.action != action
+                        && binding.keystrokes == normalized
+                        && binding.context.is_none()
+                })
+                .map(|binding| binding.action)
+                .collect::<Vec<_>>()
         } else {
             Vec::new()
         };
         if conflicts.is_empty() {
             self.keymap_set_working_override(cx, &action, Some(Some(normalized)));
-            self.keymap.dialog = None;
-            self.keymap.shortcut_error = None;
-            self.keymap.selected_key = Some(format!("action:{action}"));
-            self.keymap.selected_action = Some(action);
+            self.dialog = None;
+            self.shortcut_error = None;
+            self.selected_key = Some(format!("action:{action}"));
+            self.selected_action = Some(action);
         } else {
-            self.keymap.shortcut_error = None;
-            self.keymap.dialog = Some(KeymapDialog::Conflict {
+            self.shortcut_error = None;
+            self.dialog = Some(KeymapDialog::Conflict {
                 action,
                 keystrokes: normalized,
                 conflicts,
@@ -1359,7 +1264,7 @@ impl SettingsPagesHost {
             action,
             keystrokes,
             conflicts,
-        }) = self.keymap.dialog.clone()
+        }) = self.dialog.clone()
         else {
             return;
         };
@@ -1369,18 +1274,18 @@ impl SettingsPagesHost {
                     self.keymap_set_working_override(cx, &conflicting, Some(None));
                 }
                 self.keymap_set_working_override(cx, &action, Some(Some(keystrokes)));
-                self.keymap.dialog = None;
-                self.keymap.selected_key = Some(format!("action:{action}"));
-                self.keymap.selected_action = Some(action);
+                self.dialog = None;
+                self.selected_key = Some(format!("action:{action}"));
+                self.selected_action = Some(action);
             }
             "keep" => {
                 self.keymap_set_working_override(cx, &action, Some(Some(keystrokes)));
-                self.keymap.dialog = None;
-                self.keymap.selected_key = Some(format!("action:{action}"));
-                self.keymap.selected_action = Some(action);
+                self.dialog = None;
+                self.selected_key = Some(format!("action:{action}"));
+                self.selected_action = Some(action);
             }
             _ => {
-                self.keymap.dialog = None;
+                self.dialog = None;
             }
         }
         cx.notify();
@@ -1388,53 +1293,52 @@ impl SettingsPagesHost {
 
     fn keymap_edit_remove_shortcut(&mut self, action: String, cx: &mut Context<Self>) {
         self.keymap_set_working_override(cx, &action, Some(None));
-        self.keymap.dialog = None;
-        self.keymap.selected_key = Some(format!("action:{action}"));
-        self.keymap.selected_action = Some(action);
+        self.dialog = None;
+        self.selected_key = Some(format!("action:{action}"));
+        self.selected_action = Some(action);
         cx.notify();
     }
 
     fn keymap_edit_reset_action(&mut self, action: String, cx: &mut Context<Self>) {
-        let active = self.keymap.active_scheme.clone();
+        let active = self.active_scheme.clone();
         if !self.keymap_is_user_scheme(&active) {
             return;
         }
         self.keymap_set_working_override(cx, &action, None);
-        self.keymap.dialog = None;
-        self.keymap.selected_key = Some(format!("action:{action}"));
-        self.keymap.selected_action = Some(action);
+        self.dialog = None;
+        self.selected_key = Some(format!("action:{action}"));
+        self.selected_action = Some(action);
         cx.notify();
     }
 
     fn keymap_open_find_shortcut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.keymap.open_menu = None;
-        self.keymap.help_open = false;
-        self.keymap.filter_error = None;
-        let initial = self.keymap.shortcut_filter.clone().unwrap_or_default();
-        self.keymap
-            .filter_input
+        self.open_menu = None;
+        self.help_open = false;
+        self.filter_error = None;
+        let initial = self.shortcut_filter.clone().unwrap_or_default();
+        self.filter_input
             .update(cx, |input, cx| input.set_value(initial, window, cx));
-        self.keymap.dialog = Some(KeymapDialog::FindShortcut);
+        self.dialog = Some(KeymapDialog::FindShortcut);
         cx.notify();
     }
 
     fn keymap_confirm_find_shortcut(&mut self, cx: &mut Context<Self>) {
-        let raw = self.keymap.filter_input.read(cx).value().to_string();
+        let raw = self.filter_input.read(cx).value().to_string();
         match normalize_keystroke_field(&raw) {
             Ok(normalized) => {
-                self.keymap.shortcut_filter = Some(normalized);
-                self.keymap.filter_error = None;
-                self.keymap.dialog = None;
+                self.shortcut_filter = Some(normalized);
+                self.filter_error = None;
+                self.dialog = None;
             }
             Err(error) => {
-                self.keymap.filter_error = Some(error);
+                self.filter_error = Some(error);
             }
         }
         cx.notify();
     }
 
     fn keymap_clear_shortcut_filter(&mut self, cx: &mut Context<Self>) {
-        self.keymap.shortcut_filter = None;
+        self.shortcut_filter = None;
         cx.notify();
     }
 
@@ -1498,7 +1402,7 @@ impl SettingsPagesHost {
             .and_then(|entry| entry.shortcut.as_ref().map(|value| value.to_string()))
     }
 
-    pub fn keymap_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+    fn keymap_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
         let Some(service) = self.keymap_service_for(cx) else {
             return div()
                 .id("settings-keymap-missing")
@@ -1509,27 +1413,26 @@ impl SettingsPagesHost {
         let registry = ActionRegistry::global(cx);
         let groups =
             build_keymap_groups(registry, crate::api::actions::menu_model::current_menus(cx));
-        let bindings = effective_binding_map(&service, &self.keymap);
+        let bindings = effective_binding_map(&service, self);
         let modified: HashSet<String> = self
-            .keymap
             .user_schemes
             .iter()
-            .find(|user| user.name == self.keymap.active_scheme)
+            .find(|user| user.name == self.active_scheme)
             .map(|user| user.overrides.keys().cloned().collect())
             .unwrap_or_default();
-        let query = self.keymap.search_input.read(cx).value().to_string();
-        let rows = build_rows(&groups, &self.keymap, &query, &bindings, &modified);
-        let selected_key = self.keymap.selected_key.clone();
-        let active_display = if self.keymap.active_scheme == DEFAULT_KEYMAP_SCHEME_ID {
+        let query = self.search_input.read(cx).value().to_string();
+        let rows = build_rows(&groups, self, &query, &bindings, &modified);
+        let selected_key = self.selected_key.clone();
+        let active_display = if self.active_scheme == DEFAULT_KEYMAP_SCHEME_ID {
             "Windows".to_string()
         } else {
-            self.keymap.active_scheme.clone()
+            self.active_scheme.clone()
         };
 
         // ---------- 方案下拉（闭合态） ----------
         let scheme_combo = {
             let weak = cx.weak_entity();
-            let menu_open = self.keymap.open_menu == Some(KeymapMenu::Scheme);
+            let menu_open = self.open_menu == Some(KeymapMenu::Scheme);
             div()
                 .id("settings-keymap-scheme")
                 .aria_label(active_display.clone())
@@ -1654,7 +1557,6 @@ impl SettingsPagesHost {
 
         // ---------- 工具栏 ----------
         let selected_live_action = self
-            .keymap
             .selected_action
             .clone()
             .filter(|action| Self::keymap_action_live(cx, action));
@@ -1727,7 +1629,7 @@ impl SettingsPagesHost {
         };
 
         let search_field = {
-            let input = Input::new(&self.keymap.search_input)
+            let input = Input::new(&self.search_input)
                 .aria_label("搜索操作")
                 .cleanable(false)
                 .focus_bordered(false)
@@ -1784,7 +1686,7 @@ impl SettingsPagesHost {
                     .into_any_element(),
             )
         };
-        let clear_filter_button: Option<AnyElement> = if self.keymap.shortcut_filter.is_some() {
+        let clear_filter_button: Option<AnyElement> = if self.shortcut_filter.is_some() {
             let weak = cx.weak_entity();
             Some(Self::keymap_icon_button(
                 "settings-keymap-clear-filter",
@@ -1850,8 +1752,8 @@ impl SettingsPagesHost {
                                 let key = click_key.clone();
                                 let _ = weak.update(cx, |this, cx| {
                                     this.keymap_toggle_group(key.clone(), cx);
-                                    this.keymap.selected_key = Some(key);
-                                    this.keymap.selected_action = None;
+                                    this.selected_key = Some(key);
+                                    this.selected_action = None;
                                     cx.notify();
                                 });
                             })
@@ -2022,13 +1924,13 @@ impl SettingsPagesHost {
                     .relative()
                     .size_full()
                     .overflow_y_scroll()
-                    .track_scroll(&self.keymap.tree_scroll)
+                    .track_scroll(&self.tree_scroll)
                     .px(px(TREE_PAD_X))
                     .pt(px(TREE_PAD_TOP))
                     .child(div().flex().flex_col().w_full().children(row_elements)),
             )
             .child(
-                crate::api::kit::component::scroll::Scrollbar::vertical(&self.keymap.tree_scroll)
+                crate::api::kit::component::scroll::Scrollbar::vertical(&self.tree_scroll)
                     .mode(crate::api::kit::component::scroll::ScrollbarMode::Always)
                     .styles(|styles| {
                         styles
@@ -2079,7 +1981,7 @@ impl SettingsPagesHost {
         page = page.child(tree_box);
 
         // ---------- 菜单覆盖层 ----------
-        if self.keymap.open_menu.is_some() || self.keymap.help_open {
+        if self.open_menu.is_some() || self.help_open {
             let weak = cx.weak_entity();
             page = page.child(
                 div()
@@ -2096,9 +1998,8 @@ impl SettingsPagesHost {
                     }),
             );
         }
-        if self.keymap.help_open {
-            let description =
-                scheme_description(cx, &service, &self.keymap, &self.keymap.active_scheme);
+        if self.help_open {
+            let description = scheme_description(cx, &service, self, &self.active_scheme);
             page = page.child(
                 div()
                     .id("settings-keymap-help-popup")
@@ -2119,8 +2020,8 @@ impl SettingsPagesHost {
                     .child(description),
             );
         }
-        if self.keymap.open_menu == Some(KeymapMenu::Scheme) {
-            let options = sorted_dropdown_schemes(&service, &self.keymap.user_schemes);
+        if self.open_menu == Some(KeymapMenu::Scheme) {
+            let options = sorted_dropdown_schemes(&service, &self.user_schemes);
             let mut menu = div()
                 .id("settings-keymap-scheme-menu")
                 .test_support()
@@ -2137,7 +2038,7 @@ impl SettingsPagesHost {
                 .flex_col()
                 .occlude();
             for (index, (id, display, builtin)) in options.into_iter().enumerate() {
-                let selected = id == self.keymap.active_scheme;
+                let selected = id == self.active_scheme;
                 let weak = cx.weak_entity();
                 let pick = id.clone();
                 let label = if builtin {
@@ -2159,13 +2060,12 @@ impl SettingsPagesHost {
             }
             page = page.child(menu);
         }
-        if self.keymap.open_menu == Some(KeymapMenu::Gear) {
-            let active_is_user = self.keymap_is_user_scheme(&self.keymap.active_scheme);
+        if self.open_menu == Some(KeymapMenu::Gear) {
+            let active_is_user = self.keymap_is_user_scheme(&self.active_scheme);
             let reset_enabled = self
-                .keymap
                 .user_schemes
                 .iter()
-                .find(|user| user.name == self.keymap.active_scheme)
+                .find(|user| user.name == self.active_scheme)
                 .is_some_and(|user| !user.overrides.is_empty());
             let mut menu = div()
                 .id("settings-keymap-gear-menu")
@@ -2238,7 +2138,7 @@ impl SettingsPagesHost {
         }
 
         // ---------- 对话框 ----------
-        if let Some(dialog) = self.keymap.dialog.clone() {
+        if let Some(dialog) = self.dialog.clone() {
             let dialog_el = self.keymap_dialog_element(s, &dialog, &service, cx);
             page = page.child(dialog_el);
         }
@@ -2307,7 +2207,7 @@ impl SettingsPagesHost {
             );
         match dialog {
             KeymapDialog::SchemeCopy | KeymapDialog::SchemeRename => {
-                let input = Input::new(&self.keymap.scheme_name_input)
+                let input = Input::new(&self.scheme_name_input)
                     .aria_label("按键映射名称")
                     .cleanable(false)
                     .focus_bordered(false)
@@ -2336,7 +2236,7 @@ impl SettingsPagesHost {
                             .text_color(s.text_secondary)
                             .child(DIALOG_SCHEME_HINT),
                     );
-                if let Some(error) = &self.keymap.scheme_name_error {
+                if let Some(error) = &self.scheme_name_error {
                     panel = panel.child(
                         div()
                             .id("settings-keymap-scheme-error")
@@ -2381,7 +2281,7 @@ impl SettingsPagesHost {
                 );
             }
             KeymapDialog::SchemeDelete => {
-                let body = DIALOG_DELETE_BODY.replace("{name}", &self.keymap.active_scheme);
+                let body = DIALOG_DELETE_BODY.replace("{name}", &self.active_scheme);
                 let weak_cancel = cx.weak_entity();
                 let weak_ok = cx.weak_entity();
                 panel = panel
@@ -2429,13 +2329,12 @@ impl SettingsPagesHost {
             KeymapDialog::EditShortcuts { action } => {
                 let action = action.clone();
                 let action_title = Self::keymap_action_title(cx, &action);
-                let bindings = effective_binding_map(service, &self.keymap);
+                let bindings = effective_binding_map(service, self);
                 let current = bindings.get(&action).cloned();
                 let has_own_override = self
-                    .keymap
                     .user_schemes
                     .iter()
-                    .find(|user| user.name == self.keymap.active_scheme)
+                    .find(|user| user.name == self.active_scheme)
                     .is_some_and(|user| user.overrides.contains_key(&action));
                 let reference = Self::keymap_reference_shortcut(cx, &action);
                 panel = panel.child(
@@ -2566,7 +2465,7 @@ impl SettingsPagesHost {
             }
             KeymapDialog::AddShortcut { action } => {
                 let action_title = Self::keymap_action_title(cx, action);
-                let input = Input::new(&self.keymap.shortcut_input)
+                let input = Input::new(&self.shortcut_input)
                     .aria_label("快捷键")
                     .cleanable(false)
                     .focus_bordered(false)
@@ -2600,7 +2499,7 @@ impl SettingsPagesHost {
                             .h(px(28.))
                             .child(crate::api::kit::Styled::h(input, px(28.))),
                     );
-                if let Some(error) = &self.keymap.shortcut_error {
+                if let Some(error) = &self.shortcut_error {
                     panel = panel.child(
                         div()
                             .id("settings-keymap-shortcut-error")
@@ -2724,7 +2623,7 @@ impl SettingsPagesHost {
                     });
             }
             KeymapDialog::FindShortcut => {
-                let input = Input::new(&self.keymap.filter_input)
+                let input = Input::new(&self.filter_input)
                     .aria_label("快捷键")
                     .cleanable(false)
                     .focus_bordered(false)
@@ -2751,7 +2650,7 @@ impl SettingsPagesHost {
                             .h(px(28.))
                             .child(crate::api::kit::Styled::h(input, px(28.))),
                     );
-                if let Some(error) = &self.keymap.filter_error {
+                if let Some(error) = &self.filter_error {
                     panel = panel.child(
                         div()
                             .id("settings-keymap-filter-error")
@@ -2807,5 +2706,163 @@ impl SettingsPagesHost {
             .child(backdrop)
             .child(panel)
             .into_any_element()
+    }
+}
+
+impl OwnedPageState for KeymapState {
+    const PAGE_ID: &'static str = "keymap";
+    const KEY_PREFIX: &'static str = KEYMAP_SETTINGS_KEY;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        self.input_entities()
+    }
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.keymap_dirty()
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        self.keymap_validate(cx)
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        if !self.keymap_dirty() {
+            return Vec::new();
+        }
+        let value = serde_json::to_value(self.keymap_settings_snapshot())
+            .expect("键位方案仅包含可序列化的字符串、列表和映射");
+        vec![(
+            KEYMAP_SETTINGS_KEY.to_owned(),
+            SettingScope::Application,
+            value,
+        )]
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {
+        self.keymap_mark_saved();
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keymap_discard(window, cx);
+    }
+
+    fn after_apply(
+        &mut self,
+        application: Option<&Application>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.keymap_apply_runtime(application, cx)?;
+        self.keymap_mark_saved();
+        Ok(())
+    }
+
+    fn render(&self, style: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        self.keymap_page(style, cx)
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn keymap_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<KeymapState>(cx).keymap_dirty()
+    }
+
+    pub fn keymap_active_scheme(&self, cx: &App) -> String {
+        self.owned_page_state::<KeymapState>(cx)
+            .active_scheme
+            .clone()
+    }
+
+    pub fn keymap_active_scheme_display(&self, cx: &App) -> String {
+        self.owned_page_state::<KeymapState>(cx)
+            .keymap_active_scheme_display()
+    }
+
+    pub fn keymap_user_scheme_names(&self, cx: &App) -> Vec<String> {
+        self.owned_page_state::<KeymapState>(cx)
+            .user_schemes
+            .iter()
+            .map(|user| user.name.clone())
+            .collect()
+    }
+
+    pub fn keymap_user_scheme_parent(&self, cx: &App, name: &str) -> Option<Option<String>> {
+        self.owned_page_state::<KeymapState>(cx)
+            .user_schemes
+            .iter()
+            .find(|user| user.name == name)
+            .map(|user| user.parent.clone())
+    }
+
+    pub fn keymap_user_scheme_overrides(
+        &self,
+        cx: &App,
+        name: &str,
+    ) -> Option<BTreeMap<String, Option<String>>> {
+        self.owned_page_state::<KeymapState>(cx)
+            .user_schemes
+            .iter()
+            .find(|user| user.name == name)
+            .map(|user| user.overrides.clone())
+    }
+
+    pub fn keymap_selected_action(&self, cx: &App) -> Option<String> {
+        self.owned_page_state::<KeymapState>(cx)
+            .selected_action
+            .clone()
+    }
+
+    pub fn keymap_selected_key(&self, cx: &App) -> Option<String> {
+        self.owned_page_state::<KeymapState>(cx)
+            .selected_key
+            .clone()
+    }
+
+    pub fn keymap_menu_open(&self, cx: &App) -> Option<&'static str> {
+        match self.owned_page_state::<KeymapState>(cx).open_menu {
+            Some(KeymapMenu::Scheme) => Some("scheme"),
+            Some(KeymapMenu::Gear) => Some("gear"),
+            None => None,
+        }
+    }
+
+    pub fn keymap_dialog_kind(&self, cx: &App) -> Option<&'static str> {
+        self.owned_page_state::<KeymapState>(cx)
+            .dialog
+            .as_ref()
+            .map(KeymapDialog::kind)
+    }
+
+    pub fn keymap_dialog_error(&self, cx: &App) -> Option<String> {
+        let state = self.owned_page_state::<KeymapState>(cx);
+        state
+            .scheme_name_error
+            .as_ref()
+            .or(state.shortcut_error.as_ref())
+            .or(state.filter_error.as_ref())
+            .cloned()
+    }
+
+    pub fn keymap_search_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<KeymapState>(cx)
+            .search_input
+            .clone()
+    }
+
+    pub fn keymap_shortcut_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<KeymapState>(cx)
+            .shortcut_input
+            .clone()
+    }
+
+    pub fn keymap_scheme_name_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<KeymapState>(cx)
+            .scheme_name_input
+            .clone()
+    }
+
+    pub fn keymap_filter_input(&self, cx: &App) -> Entity<InputState> {
+        self.owned_page_state::<KeymapState>(cx)
+            .filter_input
+            .clone()
     }
 }

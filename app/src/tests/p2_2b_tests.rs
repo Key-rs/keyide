@@ -259,31 +259,38 @@ fn enabled_runtime_hosts_auto_start_apply_contributions_and_show_in_settings(
     cx.update_window(settings, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("settings-title").label(), Some("插件"));
-        let summary = window
-            .find("settings-plugins-summary")
-            .label()
-            .unwrap_or_default()
-            .to_string();
-        assert!(summary.contains("运行中 1"), "summary={summary}");
-        assert!(summary.contains("失败 1"), "summary={summary}");
-        assert!(summary.contains("内置插件"), "summary={summary}");
+        window.click("settings-plugins-show-bundled", cx);
+        window.render_frame(cx);
+        window.click("settings-plugin-row-platform", cx);
+        window.render_frame(cx);
         assert_eq!(
             window
                 .find("settings-plugin-builtin-status-platform")
                 .label(),
             Some("状态: 已启用")
         );
+        window.click("settings-plugin-row-core", cx);
+        window.render_frame(cx);
         assert_eq!(
             window.find("settings-plugin-builtin-status-core").label(),
             Some("状态: 已启用")
         );
-        assert_eq!(
-            window.find("settings-plugin-status-fixture.host").label(),
-            Some("状态: 运行中")
-        );
+        window.click("settings-plugin-row-missing.host", cx);
+        window.render_frame(cx);
         assert_eq!(
             window.find("settings-plugin-status-missing.host").label(),
             Some("状态: 失败")
+        );
+        assert!(
+            window
+                .try_find("settings-plugin-stop-missing.host")
+                .is_none()
+        );
+        window.click("settings-plugin-row-fixture.host", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("settings-plugin-status-fixture.host").label(),
+            Some("状态: 运行中")
         );
         assert!(
             window
@@ -294,11 +301,6 @@ fn enabled_runtime_hosts_auto_start_apply_contributions_and_show_in_settings(
             window
                 .try_find("settings-plugin-stop-fixture.host")
                 .is_some()
-        );
-        assert!(
-            window
-                .try_find("settings-plugin-stop-missing.host")
-                .is_none()
         );
         assert_eq!(
             window
@@ -350,6 +352,8 @@ fn crashing_host_withdraws_contributions_and_settings_restarts_and_stops_it(
     });
     let (_main, settings) = open_plugins_settings(cx);
     cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-plugin-row-fixture.host", cx);
         window.render_frame(cx);
         assert_eq!(
             window.find("settings-plugin-status-fixture.host").label(),

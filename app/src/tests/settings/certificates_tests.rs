@@ -92,7 +92,7 @@ fn set_add_input(
     pages_entity: &gpui_kit::Entity<keyide_ui::api::settings::pages::SettingsPagesHost>,
     text: &str,
 ) {
-    let input = pages_entity.read_with(cx, |pages, _| pages.certificates_add_input());
+    let input = pages_entity.read_with(cx, |pages, cx| pages.certificates_add_input(cx));
     cx.update_window(handle, |_, window, cx| {
         input.update(cx, |input, cx| input.set_value(text, window, cx));
         window.render_frame(cx);
@@ -127,11 +127,11 @@ fn certificates_page_controls_dialog_add_remove_apply_persist_and_reset(cx: &mut
         ] {
             assert!(window.try_find(id).is_some(), "缺少服务器证书页控件 {id}");
         }
-        assert!(pages_entity.read_with(cx, |pages, _| {
-            !pages.certificates_accept_non_trusted()
-                && pages.certificates_count() == 0
-                && pages.certificates_selected().is_none()
-                && !pages.certificates_is_dirty()
+        assert!(pages_entity.read_with(cx, |pages, cx| {
+            !pages.certificates_accept_non_trusted(cx)
+                && pages.certificates_count(cx) == 0
+                && pages.certificates_selected(cx).is_none()
+                && !pages.certificates_is_dirty(cx)
         }));
         let empty_label = window
             .find("settings-certificates-empty")
@@ -143,18 +143,18 @@ fn certificates_page_controls_dialog_add_remove_apply_persist_and_reset(cx: &mut
         // 勾选自动接受非可信证书 → 脏状态。
         window.click("settings-certificates-accept", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).certificates_accept_non_trusted());
-        assert!(pages_entity.read(cx).certificates_is_dirty());
+        assert!(pages_entity.read(cx).certificates_accept_non_trusted(cx));
+        assert!(pages_entity.read(cx).certificates_is_dirty(cx));
 
         // 打开添加对话框；取消不改状态。
         window.click("settings-certificates-add", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).certificates_add_dialog_open());
+        assert!(pages_entity.read(cx).certificates_add_dialog_open(cx));
         assert!(window.try_find("settings-certificates-dialog").is_some());
         window.click("settings-certificates-cancel", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).certificates_add_dialog_open());
-        assert_eq!(pages_entity.read(cx).certificates_count(), 0);
+        assert!(!pages_entity.read(cx).certificates_add_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).certificates_count(cx), 0);
     })
     .unwrap();
 
@@ -212,10 +212,10 @@ fn certificates_page_controls_dialog_add_remove_apply_persist_and_reset(cx: &mut
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-certificates-confirm", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).certificates_add_dialog_open());
+        assert!(!pages_entity.read(cx).certificates_add_dialog_open(cx));
         assert!(window.try_find("settings-certificates-item-0").is_some());
-        assert_eq!(pages_entity.read(cx).certificates_count(), 1);
-        assert_eq!(pages_entity.read(cx).certificates_selected(), Some(0));
+        assert_eq!(pages_entity.read(cx).certificates_count(cx), 1);
+        assert_eq!(pages_entity.read(cx).certificates_selected(cx), Some(0));
         assert!(window.try_find("settings-certificates-empty").is_none());
         let name = window
             .find("settings-certificates-detail-name")
@@ -239,7 +239,7 @@ fn certificates_page_controls_dialog_add_remove_apply_persist_and_reset(cx: &mut
         // 移除再重新添加后 Apply 持久化。
         window.click("settings-certificates-remove", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).certificates_count(), 0);
+        assert_eq!(pages_entity.read(cx).certificates_count(cx), 0);
         assert!(window.try_find("settings-certificates-empty").is_some());
         window.click("settings-certificates-add", cx);
         window.render_frame(cx);
@@ -254,7 +254,7 @@ fn certificates_page_controls_dialog_add_remove_apply_persist_and_reset(cx: &mut
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).certificates_is_dirty());
+        assert!(!pages_entity.read(cx).certificates_is_dirty(cx));
     });
     let application = cx.update(|cx| keyide_ui::api::host::host_application(cx).unwrap().clone());
     let settings = application.settings_service();
@@ -275,7 +275,7 @@ fn certificates_page_controls_dialog_add_remove_apply_persist_and_reset(cx: &mut
     cx.update_window(handle, |_, window, cx| {
         window.click("settings-certificates-accept", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).certificates_is_dirty());
+        assert!(pages_entity.read(cx).certificates_is_dirty(cx));
         view.update(cx, |view, cx| {
             view.pages_controller().borrow_mut().discard_page(
                 "system-settings.certificates",
@@ -288,10 +288,10 @@ fn certificates_page_controls_dialog_add_remove_apply_persist_and_reset(cx: &mut
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(!pages_entity.read(cx).certificates_is_dirty());
-        assert!(pages_entity.read(cx).certificates_accept_non_trusted());
-        assert_eq!(pages_entity.read(cx).certificates_count(), 1);
-        assert_eq!(pages_entity.read(cx).certificates_selected(), Some(0));
+        assert!(!pages_entity.read(cx).certificates_is_dirty(cx));
+        assert!(pages_entity.read(cx).certificates_accept_non_trusted(cx));
+        assert_eq!(pages_entity.read(cx).certificates_count(cx), 1);
+        assert_eq!(pages_entity.read(cx).certificates_selected(cx), Some(0));
     });
 
     // 重开窗口读回持久化值。
@@ -301,10 +301,10 @@ fn certificates_page_controls_dialog_add_remove_apply_persist_and_reset(cx: &mut
     })
     .unwrap();
     cx.read(|cx| {
-        assert!(pages2.read(cx).certificates_accept_non_trusted());
-        assert_eq!(pages2.read(cx).certificates_count(), 1);
+        assert!(pages2.read(cx).certificates_accept_non_trusted(cx));
+        assert_eq!(pages2.read(cx).certificates_count(cx), 1);
         assert_eq!(
-            pages2.read(cx).certificates_paths(),
+            pages2.read(cx).certificates_paths(cx),
             vec![valid_cert.to_str().unwrap().to_string()]
         );
     });

@@ -15,16 +15,18 @@ use std::sync::Arc;
 
 use crate::api::design::Settings;
 use crate::api::kit::{
-    AnyElement, ClickEvent, Context, FontWeight, Image, ImageFormat, InteractiveElement as _,
+    AnyElement, App, ClickEvent, Context, FontWeight, Image, ImageFormat, InteractiveElement as _,
     IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, div, img, px,
+    TestSupportExt as _, WeakEntity, Window, div, img, px,
 };
-use crate::api::settings::ui::controls;
+use crate::api::settings::ui::{SettingsView, controls};
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState, show_message};
+use super::raw_keys::RawKeySet;
+use super::{PageInitContext, SettingsPagesHost};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("system-settings.updates");
 
@@ -46,155 +48,93 @@ fn default_value(key: &str) -> bool {
     }
 }
 
-fn storage_key(key: &str) -> String {
-    format!("{PREFIX}.{key}")
-}
-
-pub(super) fn register_schema(settings: Option<&SettingsService>) {
-    let Some(settings) = settings else {
-        return;
-    };
-    for key in KEYS {
-        let _ = settings.register_raw(
-            storage_key(key),
-            super::generic::STORAGE_PREFIX,
-            SettingScope::Application,
-            Value::Bool(default_value(key)),
-            |value| {
-                if value.is_boolean() {
-                    Ok(())
-                } else {
-                    Err("需要布尔值".to_string())
-                }
-            },
-        );
-    }
+pub(super) fn init_page(
+    _window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<UpdatesUiState> {
+    OwnedPage::new(cx, |_| {
+        let keys = KEYS.into_iter().fold(RawKeySet::new(PREFIX), |keys, key| {
+            keys.bool(key, SettingScope::Application, default_value(key))
+        });
+        let settings = init.settings.clone();
+        let _ = keys.register(settings.as_ref());
+        let baseline = keys.load_all(settings.as_ref());
+        UpdatesUiState {
+            keys,
+            settings,
+            application: init.application.clone(),
+            view: init.view.clone(),
+            current: baseline.clone(),
+            baseline,
+            last_checked: "从不",
+        }
+    })
 }
 
 /// 更新页草稿状态。
 pub(super) struct UpdatesUiState {
-    current: BTreeMap<&'static str, bool>,
-    baseline: BTreeMap<&'static str, bool>,
-    last_checked: String,
+    keys: RawKeySet,
+    settings: Option<SettingsService>,
+    application: Option<Application>,
+    view: WeakEntity<SettingsView>,
+    current: BTreeMap<String, Value>,
+    baseline: BTreeMap<String, Value>,
+    last_checked: &'static str,
 }
 
 impl UpdatesUiState {
-    pub(super) fn new(
-        _application: Option<&Application>,
-        settings: Option<&SettingsService>,
-    ) -> Self {
-        register_schema(settings);
-        let mut values = BTreeMap::new();
-        for key in KEYS {
-            let mut value = default_value(key);
-            if let Some(settings) = settings
-                && let Ok(Value::Bool(stored)) = settings.get_raw(&storage_key(key))
-            {
-                value = stored;
-            }
-            values.insert(key, value);
-        }
-        Self {
-            current: values.clone(),
-            baseline: values,
-            last_checked: "从不".to_string(),
-        }
-    }
-
-    pub(super) fn is_dirty(&self) -> bool {
-        self.current != self.baseline
-    }
-
-    pub(super) fn build_updates(&self) -> Vec<(String, SettingScope, Value)> {
-        let mut updates = Vec::new();
-        for key in KEYS {
-            if self.current.get(key) != self.baseline.get(key) {
-                updates.push((
-                    storage_key(key),
-                    SettingScope::Application,
-                    Value::Bool(self.current.get(key).copied().unwrap_or(false)),
-                ));
-            }
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self) {
-        self.baseline = self.current.clone();
-    }
-
-    pub(super) fn reload(&mut self, settings: Option<&SettingsService>) {
-        let mut values = BTreeMap::new();
-        for key in KEYS {
-            let mut value = default_value(key);
-            if let Some(settings) = settings
-                && let Ok(Value::Bool(stored)) = settings.get_raw(&storage_key(key))
-            {
-                value = stored;
-            }
-            values.insert(key, value);
-        }
-        self.current = values.clone();
-        self.baseline = values;
-    }
-
     fn get(&self, key: &str) -> bool {
-        KEYS.iter()
-            .find(|candidate| **candidate == key)
-            .and_then(|key| self.current.get(key).copied())
-            .unwrap_or(false)
+        self.current[key] == Value::Bool(true)
     }
 
-    fn set(&mut self, key: &'static str, value: bool) {
-        self.current.insert(key, value);
-    }
-}
-
-impl SettingsPagesHost {
-    fn updates_toggle(&mut self, key: &'static str, cx: &mut Context<Self>) {
-        let next = !self.updates_ui.get(key);
-        self.updates_ui.set(key, next);
+    fn toggle(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let value = self.current.get_mut(key).expect("registered update flag");
+        *value = Value::Bool(*value != Value::Bool(true));
         cx.notify();
     }
 
-    fn updates_check_now(&mut self, cx: &mut Context<Self>) {
+    fn check_now(&mut self, cx: &mut Context<Self>) {
         let label = self
             .application
             .as_ref()
             .map(|application| application.updater().check_now().label())
             .unwrap_or_else(|| "未找到更新服务".to_string());
-        self.updates_ui.last_checked = "刚刚".to_string();
-        let message = format!("更新检查完成：{label}");
-        let _ = self.view.update(cx, |view, cx| {
-            view.set_message(Some(message), false);
-            cx.notify();
-        });
+        self.last_checked = "刚刚";
+        show_message(&self.view, &format!("更新检查完成：{label}"), cx);
+        cx.notify();
+    }
+}
+
+impl OwnedPageState for UpdatesUiState {
+    const PAGE_ID: &'static str = "system-settings.updates";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn is_dirty(&self, _cx: &App) -> bool {
+        self.current != self.baseline
+    }
+
+    fn build_updates(&self, _cx: &App) -> Vec<(String, SettingScope, Value)> {
+        self.keys.build_updates(&self.current, &self.baseline)
+    }
+
+    fn mark_saved(&mut self, _cx: &App) {
+        self.baseline.clone_from(&self.current);
+    }
+
+    fn discard(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.current = self.keys.load_all(self.settings.as_ref());
+        self.baseline.clone_from(&self.current);
         cx.notify();
     }
 
-    pub(super) fn updates_discard(&mut self, cx: &mut Context<Self>) {
-        let settings = self.page_settings();
-        self.updates_ui.reload(settings.as_ref());
-        cx.notify();
-    }
-
-    pub fn updates_value(&self, key: &str) -> Option<bool> {
-        KEYS.contains(&key).then(|| self.updates_ui.get(key))
-    }
-
-    pub fn updates_is_dirty(&self) -> bool {
-        self.updates_ui.is_dirty()
-    }
-
-    pub(super) fn updates_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.updates_ui;
-        let check_ide = state.get("check_ide_updates");
-        let check_plugins = state.get("check_plugin_updates");
-        let auto_update = state.get("plugins_auto_update");
-        let show_whats_new = state.get("show_whats_new");
-        let check_jdk = state.get("check_jdk_updates");
-        let remove_jdks = state.get("remove_outdated_jdks");
-        let last_checked = state.last_checked.clone();
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let check_ide = self.get("check_ide_updates");
+        let check_plugins = self.get("check_plugin_updates");
+        let auto_update = self.get("plugins_auto_update");
+        let show_whats_new = self.get("show_whats_new");
+        let check_jdk = self.get("check_jdk_updates");
+        let remove_jdks = self.get("remove_outdated_jdks");
         let weak = cx.weak_entity();
 
         let version_row = div()
@@ -230,7 +170,7 @@ impl SettingsPagesHost {
                         true,
                         s,
                         move |_: &ClickEvent, _, cx| {
-                            let _ = weak.update(cx, |this, cx| this.updates_toggle(key, cx));
+                            let _ = weak.update(cx, |this, cx| this.toggle(key, cx));
                         },
                     ))
                     .child(
@@ -289,7 +229,7 @@ impl SettingsPagesHost {
                     )),
             );
 
-        let last_checked_text = format!("上次检查: {last_checked}");
+        let last_checked_text = format!("上次检查: {}", self.last_checked);
         let check_now_row = div()
             .flex()
             .items_center()
@@ -301,7 +241,7 @@ impl SettingsPagesHost {
                 147.,
                 true,
                 s,
-                cx.listener(|this, _: &ClickEvent, _, cx| this.updates_check_now(cx)),
+                cx.listener(|this, _: &ClickEvent, _, cx| this.check_now(cx)),
             ))
             .child(
                 div()
@@ -366,10 +306,8 @@ impl SettingsPagesHost {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(s.link)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.view_message(
-                                    super::tr(cx, "settings.updates.toolbox_line").as_ref(),
-                                    cx,
-                                )
+                                let message = super::tr(cx, "settings.updates.toolbox_line");
+                                show_message(&this.view, message.as_ref(), cx);
                             }))
                             .child("Toolbox App")
                             .child(
@@ -448,5 +386,18 @@ impl SettingsPagesHost {
             )
             .child(div().pt(px(12.)).child(promo_row))
             .into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn updates_value(&self, key: &str, cx: &App) -> Option<bool> {
+        self.owned_page_state::<UpdatesUiState>(cx)
+            .current
+            .get(key)
+            .and_then(Value::as_bool)
+    }
+
+    pub fn updates_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<UpdatesUiState>(cx).is_dirty(cx)
     }
 }

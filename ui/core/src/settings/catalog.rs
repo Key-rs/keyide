@@ -132,7 +132,7 @@ pub fn build_snapshot(application: Option<&Application>) -> SettingsSnapshot {
     assemble_settings_snapshot(&input, 0)
 }
 
-fn tree_node_from_snapshot(node: &SettingsNode) -> TreeNode {
+fn tree_node_from_snapshot(node: &SettingsNode, application: Option<&Application>) -> TreeNode {
     // `AutoImportOptionsConfigurable` is `projectConfigurable` but implements
     // `VariableProjectAppLevel` with `isProjectLevel() == false`: the tree keeps
     // Project scope for context/search, while header/sidebar show no scope icon.
@@ -145,8 +145,47 @@ fn tree_node_from_snapshot(node: &SettingsNode) -> TreeNode {
     } else {
         NodeKind::Page
     };
-    let mut tree_node = TreeNode::leaf_with(&node.id, &node.title, &node.description, kind);
+    let source = crate::settings::builtin::BUILTIN_PAGES
+        .iter()
+        .find(|descriptor| descriptor.id == node.id);
+    let localized_title = application
+        .filter(|application| application.i18n().locale() == "en-US")
+        .and_then(|application| {
+            source
+                .and_then(|descriptor| descriptor.bundle.zip(descriptor.key))
+                .and_then(|(bundle, key)| {
+                    let title = application.i18n().text_in_bundle(Some(bundle), key)?;
+                    (title != key).then_some(title)
+                })
+        })
+        .or_else(|| {
+            application
+                .filter(|application| application.i18n().locale() == "en-US")
+                .and_then(|application| {
+                    let key = match node.id.as_str() {
+                        "group.appearance" => Some("keyide.settings.group.appearance"),
+                        "group.editor" => Some("keyide.settings.group.editor"),
+                        "group.build" => Some("keyide.settings.group.build"),
+                        "group.language" => Some("keyide.settings.group.language"),
+                        "group.ai" => Some("keyide.settings.group.ai"),
+                        "group.tools" => Some("keyide.settings.group.tools"),
+                        "group.other" => Some("keyide.settings.group.other"),
+                        "group.editor.proofread" => Some("keyide.settings.group.proofread"),
+                        "language.external-resources" => {
+                            Some("keyide.settings.group.external-resources")
+                        }
+                        _ => None,
+                    }?;
+                    let title = application.i18n().text_or_key(key);
+                    (title != key).then_some(title)
+                })
+        })
+        .unwrap_or_else(|| node.title.clone());
+    let mut tree_node = TreeNode::leaf_with(&node.id, &localized_title, &node.description, kind);
     tree_node.keywords = node.keywords.clone();
+    if !tree_node.keywords.contains(&localized_title) {
+        tree_node.keywords.push(localized_title);
+    }
     tree_node.factory_key = match &node.factory_key {
         Some(key) => Some(key.clone()),
         None if node.kind.is_schema() => {
@@ -160,7 +199,11 @@ fn tree_node_from_snapshot(node: &SettingsNode) -> TreeNode {
     tree_node.options = node.options.clone();
     tree_node.plugin = node.owner.plugin_id().map(str::to_string);
     tree_node.project_scoped = project_scoped;
-    tree_node.children = node.children.iter().map(tree_node_from_snapshot).collect();
+    tree_node.children = node
+        .children
+        .iter()
+        .map(|child| tree_node_from_snapshot(child, application))
+        .collect();
     tree_node
 }
 
@@ -186,7 +229,11 @@ fn localize_appearance(roots: &mut [TreeNode], application: Option<&Application>
 /// 唯一设置目录入口：返回 UI 树投影（产品包不得再自行构建 `TreeNode`）。
 pub fn build_tree(application: Option<&Application>) -> Vec<TreeNode> {
     let snapshot = build_snapshot(application);
-    let mut roots: Vec<TreeNode> = snapshot.roots.iter().map(tree_node_from_snapshot).collect();
+    let mut roots: Vec<TreeNode> = snapshot
+        .roots
+        .iter()
+        .map(|node| tree_node_from_snapshot(node, application))
+        .collect();
     localize_appearance(&mut roots, application);
     roots
 }

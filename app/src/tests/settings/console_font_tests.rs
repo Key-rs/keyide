@@ -132,7 +132,7 @@ fn set_input(
 ) {
     let input = pages
         .read(cx)
-        .console_font_input(field)
+        .console_font_input(field, cx)
         .unwrap_or_else(|| panic!("缺少 console-font 输入框 {field}"));
     input.update(cx, |input, cx| input.set_value(value, window, cx));
 }
@@ -144,7 +144,7 @@ fn input_value(
 ) -> String {
     pages
         .read(cx)
-        .console_font_input(field)
+        .console_font_input(field, cx)
         .map(|input| input.read(cx).value().to_string())
         .unwrap_or_default()
 }
@@ -154,7 +154,7 @@ fn value(
     field: &str,
     cx: &gpui_kit::App,
 ) -> Option<String> {
-    pages.read(cx).console_font_value(field)
+    pages.read(cx).console_font_value(field, cx)
 }
 
 fn view_message(window: &gpui_kit::Window) -> Option<String> {
@@ -246,36 +246,36 @@ fn console_font_page_default_delegation_controls_menu_and_preview(cx: &mut TestA
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.console_font_value("use_console_font").as_deref(),
+                pages.console_font_value("use_console_font", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.console_font_value("font_family").as_deref(),
+                pages.console_font_value("font_family", cx).as_deref(),
                 Some("JetBrains Mono")
             );
             assert_eq!(
-                pages.console_font_value("fallback_family").as_deref(),
+                pages.console_font_value("fallback_family", cx).as_deref(),
                 Some("")
             );
             assert_eq!(
-                pages.console_font_value("ligatures").as_deref(),
+                pages.console_font_value("ligatures", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .console_font_value("show_only_monospaced_fonts")
+                    .console_font_value("show_only_monospaced_fonts", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.console_font_value("scheme").as_deref(),
+                pages.console_font_value("scheme", cx).as_deref(),
                 Some("Islands Dark")
             );
             assert_eq!(
-                pages.console_font_value("base_font_info").as_deref(),
+                pages.console_font_value("base_font_info", cx).as_deref(),
                 Some("(JetBrains Mono,13)")
             );
-            assert_eq!(pages.console_font_value("open_menu"), None);
+            assert_eq!(pages.console_font_value("open_menu", cx), None);
             assert!(!pages.console_font_is_dirty(cx));
         }
         assert_eq!(input_value(&pages_entity, "font_size", cx), "13.0");
@@ -294,7 +294,10 @@ fn console_font_page_default_delegation_controls_menu_and_preview(cx: &mut TestA
         // 未勾选自定义时字体下拉禁用，点击不打开菜单。
         window.click("settings-console-font-font", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).console_font_value("open_menu"), None);
+        assert_eq!(
+            pages_entity.read(cx).console_font_value("open_menu", cx),
+            None
+        );
 
         // 勾选使用控制台字体：启用字体区并进入脏态。
         window.click("settings-console-font-use", cx);
@@ -302,7 +305,7 @@ fn console_font_page_default_delegation_controls_menu_and_preview(cx: &mut TestA
         assert_eq!(
             pages_entity
                 .read(cx)
-                .console_font_value("use_console_font")
+                .console_font_value("use_console_font", cx)
                 .as_deref(),
             Some("true")
         );
@@ -430,24 +433,24 @@ fn console_font_page_default_delegation_controls_menu_and_preview(cx: &mut TestA
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.console_font_value("use_console_font").as_deref(),
+                pages.console_font_value("use_console_font", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.console_font_value("font_family").as_deref(),
+                pages.console_font_value("font_family", cx).as_deref(),
                 Some("JetBrains Mono")
             );
             assert_eq!(
-                pages.console_font_value("fallback_family").as_deref(),
+                pages.console_font_value("fallback_family", cx).as_deref(),
                 Some("")
             );
             assert_eq!(
-                pages.console_font_value("ligatures").as_deref(),
+                pages.console_font_value("ligatures", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .console_font_value("show_only_monospaced_fonts")
+                    .console_font_value("show_only_monospaced_fonts", cx)
                     .as_deref(),
                 Some("true")
             );
@@ -610,19 +613,19 @@ fn console_font_validation_clamping_apply_persist_reset_and_schema(cx: &mut Test
         {
             let pages = pages2.read(cx);
             assert_eq!(
-                pages.console_font_value("use_console_font").as_deref(),
+                pages.console_font_value("use_console_font", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.console_font_value("font_family").as_deref(),
+                pages.console_font_value("font_family", cx).as_deref(),
                 Some("Consolas")
             );
             assert_eq!(
-                pages.console_font_value("fallback_family").as_deref(),
+                pages.console_font_value("fallback_family", cx).as_deref(),
                 Some("JetBrains Mono")
             );
             assert_eq!(
-                pages.console_font_value("ligatures").as_deref(),
+                pages.console_font_value("ligatures", cx).as_deref(),
                 Some("true")
             );
             assert!(!pages.console_font_is_dirty(cx));
@@ -752,19 +755,19 @@ fn console_font_validation_clamping_apply_persist_reset_and_schema(cx: &mut Test
         {
             let pages = pages3.read(cx);
             assert_eq!(
-                pages.console_font_value("use_console_font").as_deref(),
+                pages.console_font_value("use_console_font", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.console_font_value("font_family").as_deref(),
+                pages.console_font_value("font_family", cx).as_deref(),
                 Some("JetBrains Mono")
             );
             assert_eq!(
-                pages.console_font_value("fallback_family").as_deref(),
+                pages.console_font_value("fallback_family", cx).as_deref(),
                 Some("")
             );
             assert_eq!(
-                pages.console_font_value("ligatures").as_deref(),
+                pages.console_font_value("ligatures", cx).as_deref(),
                 Some("false")
             );
             assert!(!pages.console_font_is_dirty(cx));
@@ -777,7 +780,10 @@ fn console_font_validation_clamping_apply_persist_reset_and_schema(cx: &mut Test
         window.render_frame(cx);
         assert!(pages3.read(cx).console_font_is_dirty(cx));
         assert_eq!(
-            pages3.read(cx).console_font_value("font_family").as_deref(),
+            pages3
+                .read(cx)
+                .console_font_value("font_family", cx)
+                .as_deref(),
             Some("JetBrains Mono")
         );
         window.click("settings-apply", cx);
@@ -855,7 +861,7 @@ fn console_font_validation_clamping_apply_persist_reset_and_schema(cx: &mut Test
         assert_eq!(
             pages4
                 .read(cx)
-                .console_font_value("use_console_font")
+                .console_font_value("use_console_font", cx)
                 .as_deref(),
             Some("true")
         );

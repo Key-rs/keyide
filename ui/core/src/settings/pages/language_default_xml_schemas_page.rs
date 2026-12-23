@@ -203,7 +203,7 @@ impl SettingsPageModule<SettingsPagesHost> for DefaultXmlSchemasPageModule {
         PREFIX
     }
 
-    fn input_entities(&self, _host: &SettingsPagesHost) -> Vec<Entity<InputState>> {
+    fn input_entities(&self, _host: &SettingsPagesHost, _cx: &App) -> Vec<Entity<InputState>> {
         vec![self.input.clone()]
     }
 
@@ -226,7 +226,7 @@ impl SettingsPageModule<SettingsPagesHost> for DefaultXmlSchemasPageModule {
         self.state.borrow().updates()
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, cx: &App) {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, cx: &mut Context<SettingsPagesHost>) {
         self.sync_input(cx);
         self.state.borrow_mut().mark_saved();
     }

@@ -71,6 +71,55 @@ fn open_settings_window(cx: &mut TestAppContext, main: AnyWindowHandle) -> AnyWi
 }
 
 #[gpui_kit::test]
+fn plugins_filter_replaces_details_with_the_actual_empty_result(cx: &mut TestAppContext) {
+    let harness = super::support::SettingsHarness::open(cx, "plugins", 1000., 750.);
+    cx.update_window(harness.handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugin-row-core").is_some());
+        assert!(window.try_find("settings-plugin-row-platform").is_none());
+        window.click("settings-plugins-show-bundled", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugin-row-platform").is_some());
+        window.click("settings-plugins-show-bundled", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugin-row-platform").is_none());
+        let search = window.find("settings-plugins-search").bounds();
+        let list = window.find("settings-plugins-list").bounds();
+        let details = window.find("settings-plugins-details").bounds();
+        assert!((f32::from(search.size.width) - 334.).abs() <= 1.);
+        assert!((f32::from(list.size.width) - 314.).abs() <= 1.);
+        assert_eq!(list.origin.x + list.size.width, details.origin.x);
+        window.click("settings-plugins-filter", cx);
+        window.render_frame(cx);
+        window.click("settings-plugins-filter-disabled", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugin-row-core").is_none());
+        assert!(window.try_find("settings-plugins-no-match").is_some());
+        window.click("settings-plugins-filter", cx);
+        window.render_frame(cx);
+        window.click("settings-plugins-filter-all", cx);
+        window.render_frame(cx);
+        window.click("settings-plugin-row-core", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("settings-plugin-builtin-status-core").label(),
+            Some("状态: 已启用")
+        );
+        assert!(window.try_find("settings-plugins-no-match").is_none());
+        window.click("settings-plugins-search", cx);
+    })
+    .unwrap();
+    cx.simulate_keystrokes(harness.handle, "p l a t f o r m");
+    cx.update_window(harness.handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("settings-plugin-row-core").is_none());
+        assert!(window.try_find("settings-plugin-row-platform").is_some());
+    })
+    .unwrap();
+    harness.cleanup();
+}
+
+#[gpui_kit::test]
 fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sidebar(
     cx: &mut TestAppContext,
 ) {

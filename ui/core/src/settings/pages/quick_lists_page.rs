@@ -31,10 +31,12 @@ use crate::api::kit::{
     px,
 };
 use crate::api::settings::ui::controls;
+use crate::api::settings::ui::page_module::PageInitContext;
 use keyide_platform::serde_json::{Map, Value};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
 use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
 
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("quick-lists");
 const KEY_ITEMS: &str = "lists";
@@ -246,8 +248,20 @@ struct AddActionsDialogState {
     expanded_groups: BTreeSet<String>,
 }
 
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<QuickListsUiState> {
+    OwnedPage::new(cx, |cx| {
+        QuickListsUiState::new(init.settings.clone(), window, cx)
+    })
+}
+
 /// 快速列表页草稿状态。
 pub(super) struct QuickListsUiState {
+    settings: Option<SettingsService>,
+    _input_subscriptions: [Subscription; 2],
     items: Vec<QuickListItem>,
     baseline_items: Vec<QuickListItem>,
     selected: Option<usize>,
@@ -262,13 +276,9 @@ pub(super) struct QuickListsUiState {
 }
 
 impl QuickListsUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
-        register_schema(settings);
-        let items = load_items(settings);
+    fn new(settings: Option<SettingsService>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        register_schema(settings.as_ref());
+        let items = load_items(settings.as_ref());
         let selected = if items.is_empty() { None } else { Some(0) };
         let (name, description) = selected
             .and_then(|index| items.get(index))
@@ -278,7 +288,17 @@ impl QuickListsUiState {
             cx.new(|cx| InputState::new(window, cx).default_value(SharedString::from(name)));
         let description_input =
             cx.new(|cx| InputState::new(window, cx).default_value(SharedString::from(description)));
+        let input_subscriptions = [&name_input, &description_input].map(|input| {
+            cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.quick_lists_sync_fields(cx);
+                    cx.notify();
+                }
+            })
+        });
         Self {
+            settings,
+            _input_subscriptions: input_subscriptions,
             baseline_items: items.clone(),
             items,
             selected,
@@ -291,10 +311,6 @@ impl QuickListsUiState {
             actions_scroll: crate::api::kit::ScrollHandle::new(),
             dialog_scroll: crate::api::kit::ScrollHandle::new(),
         }
-    }
-
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        vec![self.name_input.clone(), self.description_input.clone()]
     }
 
     fn effective_items(&self, cx: &App) -> Vec<QuickListItem> {
@@ -330,50 +346,7 @@ impl QuickListsUiState {
         None
     }
 
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        let items = self.effective_items(cx);
-        if items.len() != self.baseline_items.len() {
-            return true;
-        }
-        items
-            .iter()
-            .zip(self.baseline_items.iter())
-            .any(|(item, baseline)| item.normalized() != *baseline)
-    }
-
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        let normalized = Self::normalized_from(&self.effective_items(cx));
-        if normalized == self.baseline_items {
-            return Vec::new();
-        }
-        vec![(
-            storage_key(KEY_ITEMS),
-            SettingScope::Application,
-            serialize_items(&normalized),
-        )]
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
-        let effective = self.effective_items(cx);
-        let normalized = Self::normalized_from(&effective);
-        let selected_item = self
-            .selected
-            .and_then(|index| effective.get(index).cloned());
-        let mut new_selected = None;
-        if let Some(selected_item) = selected_item
-            && let Some(index) = normalized
-                .iter()
-                .position(|item| item == &selected_item.normalized())
-        {
-            new_selected = Some(index);
-        }
-        self.items = normalized.clone();
-        self.baseline_items = normalized;
-        self.selected = new_selected;
-        self.selected_action = None;
-    }
-
-    fn sync_inputs_from_selected(&self, window: &mut Window, cx: &mut Context<SettingsPagesHost>) {
+    fn sync_inputs_from_selected(&self, window: &mut Window, cx: &mut Context<Self>) {
         let (name, description) = self
             .selected
             .and_then(|index| self.items.get(index))
@@ -386,38 +359,6 @@ impl QuickListsUiState {
             input.set_value(description, window, cx);
         });
     }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
-        let items = load_items(settings);
-        self.selected = if items.is_empty() { None } else { Some(0) };
-        self.selected_action = None;
-        self.items = items.clone();
-        self.baseline_items = items;
-        self.dialog = None;
-        self.dialog_subscription = None;
-        self.sync_inputs_from_selected(window, cx);
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &QuickListsUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    let mut subscriptions = Vec::new();
-    for input in [&state.name_input, &state.description_input] {
-        subscriptions.push(cx.subscribe(input, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.quick_lists_sync_fields(cx);
-                cx.notify();
-            }
-        }));
-    }
-    subscriptions
 }
 
 fn action_title(registry: &ActionRegistry, id: &str) -> String {
@@ -594,108 +535,16 @@ fn build_picker_rows(
     rows
 }
 
-impl SettingsPagesHost {
-    fn quick_lists_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
-    }
-
-    pub(super) fn quick_lists_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.quick_lists_settings();
-        self.quick_lists_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn quick_lists_validate(&self, cx: &App) -> Result<(), String> {
-        match self.quick_lists_ui.validation_error_at(cx) {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
-    }
-
-    pub(super) fn quick_lists_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.quick_lists_ui.build_updates(cx)
-    }
-
-    pub(super) fn quick_lists_mark_saved(&mut self, cx: &App) {
-        self.quick_lists_ui.mark_saved(cx);
-    }
-
-    pub(super) fn quick_lists_dirty(&self, cx: &App) -> bool {
-        self.quick_lists_ui.is_dirty(cx)
-    }
-
-    pub(crate) fn quick_lists_sync_fields(&mut self, cx: &App) {
-        let Some(index) = self.quick_lists_ui.selected else {
+impl QuickListsUiState {
+    fn quick_lists_sync_fields(&mut self, cx: &App) {
+        let Some(index) = self.selected else {
             return;
         };
-        let name = self.quick_lists_ui.name_input.read(cx).value().to_string();
-        let description = self
-            .quick_lists_ui
-            .description_input
-            .read(cx)
-            .value()
-            .to_string();
-        if let Some(item) = self.quick_lists_ui.items.get_mut(index) {
+        let name = self.name_input.read(cx).value().to_string();
+        let description = self.description_input.read(cx).value().to_string();
+        if let Some(item) = self.items.get_mut(index) {
             item.name = name;
             item.description = description;
-        }
-    }
-
-    pub fn quick_lists_is_dirty(&self, cx: &App) -> bool {
-        self.quick_lists_ui.is_dirty(cx)
-    }
-
-    pub fn quick_lists_len(&self) -> usize {
-        self.quick_lists_ui.items.len()
-    }
-
-    pub fn quick_lists_item(
-        &self,
-        index: usize,
-        cx: &App,
-    ) -> Option<(String, String, Vec<String>)> {
-        self.quick_lists_ui
-            .effective_items(cx)
-            .get(index)
-            .map(|item| {
-                (
-                    item.name.clone(),
-                    item.description.clone(),
-                    item.actions.clone(),
-                )
-            })
-    }
-
-    pub fn quick_lists_selected(&self) -> Option<usize> {
-        self.quick_lists_ui.selected
-    }
-
-    pub fn quick_lists_selected_action(&self) -> Option<usize> {
-        self.quick_lists_ui.selected_action
-    }
-
-    pub fn quick_lists_dialog_open(&self) -> bool {
-        self.quick_lists_ui.dialog.is_some()
-    }
-
-    pub fn quick_lists_dialog_selected(&self) -> usize {
-        self.quick_lists_ui
-            .dialog
-            .as_ref()
-            .map(|dialog| dialog.selected_actions.len())
-            .unwrap_or(0)
-    }
-
-    pub fn quick_lists_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "name" => Some(self.quick_lists_ui.name_input.clone()),
-            "description" => Some(self.quick_lists_ui.description_input.clone()),
-            "dialog_search" => self
-                .quick_lists_ui
-                .dialog
-                .as_ref()
-                .map(|dialog| dialog.search_input.clone()),
-            _ => None,
         }
     }
 
@@ -705,64 +554,64 @@ impl SettingsPagesHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if index >= self.quick_lists_ui.items.len() {
+        if index >= self.items.len() {
             return;
         }
         self.quick_lists_sync_fields(cx);
-        self.quick_lists_ui.selected = Some(index);
-        self.quick_lists_ui.selected_action = None;
-        self.quick_lists_ui.sync_inputs_from_selected(window, cx);
+        self.selected = Some(index);
+        self.selected_action = None;
+        self.sync_inputs_from_selected(window, cx);
         cx.notify();
     }
 
     fn quick_lists_add_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(last_index) = self.quick_lists_ui.items.len().checked_sub(1)
-            && self.quick_lists_ui.items[last_index].is_empty()
+        if let Some(last_index) = self.items.len().checked_sub(1)
+            && self.items[last_index].is_empty()
         {
             self.quick_lists_select_item(last_index, window, cx);
             return;
         }
         self.quick_lists_sync_fields(cx);
-        self.quick_lists_ui.items.push(QuickListItem::empty());
-        let index = self.quick_lists_ui.items.len() - 1;
-        self.quick_lists_ui.selected = Some(index);
-        self.quick_lists_ui.selected_action = None;
-        self.quick_lists_ui.sync_inputs_from_selected(window, cx);
+        self.items.push(QuickListItem::empty());
+        let index = self.items.len() - 1;
+        self.selected = Some(index);
+        self.selected_action = None;
+        self.sync_inputs_from_selected(window, cx);
         cx.notify();
     }
 
     fn quick_lists_remove_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.quick_lists_ui.selected else {
+        let Some(index) = self.selected else {
             return;
         };
-        if index >= self.quick_lists_ui.items.len() {
+        if index >= self.items.len() {
             return;
         }
-        self.quick_lists_ui.items.remove(index);
-        self.quick_lists_ui.selected_action = None;
-        self.quick_lists_ui.selected = if self.quick_lists_ui.items.is_empty() {
+        self.items.remove(index);
+        self.selected_action = None;
+        self.selected = if self.items.is_empty() {
             None
         } else {
-            Some(index.min(self.quick_lists_ui.items.len() - 1))
+            Some(index.min(self.items.len() - 1))
         };
-        self.quick_lists_ui.sync_inputs_from_selected(window, cx);
+        self.sync_inputs_from_selected(window, cx);
         cx.notify();
     }
 
     fn quick_lists_add_action_id(&mut self, action_id: String) -> Option<usize> {
-        let item_index = self.quick_lists_ui.selected?;
-        let item = self.quick_lists_ui.items.get_mut(item_index)?;
+        let item_index = self.selected?;
+        let item = self.items.get_mut(item_index)?;
         if action_id != SEPARATOR_ID && item.actions.contains(&action_id) {
             return item.actions.iter().position(|entry| entry == &action_id);
         }
         item.actions.push(action_id);
         let index = item.actions.len() - 1;
-        self.quick_lists_ui.selected_action = Some(index);
+        self.selected_action = Some(index);
         Some(index)
     }
 
     fn quick_lists_add_separator(&mut self, cx: &mut Context<Self>) {
-        if self.quick_lists_ui.selected.is_none() {
+        if self.selected.is_none() {
             return;
         }
         let _ = self.quick_lists_add_action_id(SEPARATOR_ID.to_string());
@@ -770,13 +619,13 @@ impl SettingsPagesHost {
     }
 
     fn quick_lists_remove_selected_action(&mut self, cx: &mut Context<Self>) {
-        let Some(item_index) = self.quick_lists_ui.selected else {
+        let Some(item_index) = self.selected else {
             return;
         };
-        let Some(action_index) = self.quick_lists_ui.selected_action else {
+        let Some(action_index) = self.selected_action else {
             return;
         };
-        let Some(item) = self.quick_lists_ui.items.get_mut(item_index) else {
+        let Some(item) = self.items.get_mut(item_index) else {
             return;
         };
         if action_index >= item.actions.len() {
@@ -784,7 +633,7 @@ impl SettingsPagesHost {
         }
         item.actions.remove(action_index);
         let len = item.actions.len();
-        self.quick_lists_ui.selected_action = if len == 0 {
+        self.selected_action = if len == 0 {
             None
         } else {
             Some(action_index.min(len - 1))
@@ -793,13 +642,13 @@ impl SettingsPagesHost {
     }
 
     fn quick_lists_move_action(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(item_index) = self.quick_lists_ui.selected else {
+        let Some(item_index) = self.selected else {
             return;
         };
-        let Some(action_index) = self.quick_lists_ui.selected_action else {
+        let Some(action_index) = self.selected_action else {
             return;
         };
-        let Some(item) = self.quick_lists_ui.items.get_mut(item_index) else {
+        let Some(item) = self.items.get_mut(item_index) else {
             return;
         };
         let target = action_index as isize + delta;
@@ -808,12 +657,12 @@ impl SettingsPagesHost {
         }
         let target = target as usize;
         item.actions.swap(action_index, target);
-        self.quick_lists_ui.selected_action = Some(target);
+        self.selected_action = Some(target);
         cx.notify();
     }
 
     fn quick_lists_open_actions_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.quick_lists_ui.selected.is_none() || self.quick_lists_ui.dialog.is_some() {
+        if self.selected.is_none() || self.dialog.is_some() {
             return;
         }
         let search_input =
@@ -823,23 +672,23 @@ impl SettingsPagesHost {
                 cx.notify();
             }
         });
-        self.quick_lists_ui.dialog = Some(AddActionsDialogState {
+        self.dialog = Some(AddActionsDialogState {
             search_input,
             selected_actions: BTreeSet::new(),
             expanded_groups: BTreeSet::new(),
         });
-        self.quick_lists_ui.dialog_subscription = Some(subscription);
+        self.dialog_subscription = Some(subscription);
         cx.notify();
     }
 
     fn quick_lists_cancel_actions_dialog(&mut self, cx: &mut Context<Self>) {
-        self.quick_lists_ui.dialog = None;
-        self.quick_lists_ui.dialog_subscription = None;
+        self.dialog = None;
+        self.dialog_subscription = None;
         cx.notify();
     }
 
     fn quick_lists_toggle_dialog_group(&mut self, group_id: String, cx: &mut Context<Self>) {
-        if let Some(dialog) = &mut self.quick_lists_ui.dialog
+        if let Some(dialog) = &mut self.dialog
             && !dialog.expanded_groups.remove(&group_id)
         {
             dialog.expanded_groups.insert(group_id);
@@ -848,7 +697,7 @@ impl SettingsPagesHost {
     }
 
     fn quick_lists_toggle_dialog_action(&mut self, action_id: String, cx: &mut Context<Self>) {
-        if let Some(dialog) = &mut self.quick_lists_ui.dialog
+        if let Some(dialog) = &mut self.dialog
             && !dialog.selected_actions.remove(&action_id)
         {
             dialog.selected_actions.insert(action_id);
@@ -857,11 +706,11 @@ impl SettingsPagesHost {
     }
 
     fn quick_lists_confirm_actions_dialog(&mut self, cx: &mut Context<Self>) {
-        let Some(dialog) = self.quick_lists_ui.dialog.take() else {
+        let Some(dialog) = self.dialog.take() else {
             return;
         };
-        self.quick_lists_ui.dialog_subscription = None;
-        if self.quick_lists_ui.selected.is_some() {
+        self.dialog_subscription = None;
+        if self.selected.is_some() {
             let registry = ActionRegistry::global(cx);
             let selected = dialog.selected_actions;
             for action_id in ordered_action_ids(registry) {
@@ -1012,9 +861,81 @@ impl SettingsPagesHost {
                 .into_any_element()
         }
     }
+}
 
-    pub(super) fn quick_lists_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.quick_lists_ui;
+impl OwnedPageState for QuickListsUiState {
+    const PAGE_ID: &'static str = "quick-lists";
+    const KEY_PREFIX: &'static str = PREFIX;
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.name_input.clone(), self.description_input.clone()]
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        let items = self.effective_items(cx);
+        if items.len() != self.baseline_items.len() {
+            return true;
+        }
+        items
+            .iter()
+            .zip(self.baseline_items.iter())
+            .any(|(item, baseline)| item.normalized() != *baseline)
+    }
+
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let normalized = Self::normalized_from(&self.effective_items(cx));
+        if normalized == self.baseline_items {
+            return Vec::new();
+        }
+        vec![(
+            storage_key(KEY_ITEMS),
+            SettingScope::Application,
+            serialize_items(&normalized),
+        )]
+    }
+
+    fn mark_saved(&mut self, cx: &App) {
+        let effective = self.effective_items(cx);
+        let normalized = Self::normalized_from(&effective);
+        let selected_item = self
+            .selected
+            .and_then(|index| effective.get(index).cloned());
+        let mut new_selected = None;
+        if let Some(selected_item) = selected_item
+            && let Some(index) = normalized
+                .iter()
+                .position(|item| item == &selected_item.normalized())
+        {
+            new_selected = Some(index);
+        }
+        self.items = normalized.clone();
+        self.baseline_items = normalized;
+        self.selected = new_selected;
+        self.selected_action = None;
+    }
+
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
+        let items = load_items(settings);
+        self.selected = if items.is_empty() { None } else { Some(0) };
+        self.selected_action = None;
+        self.items = items.clone();
+        self.baseline_items = items;
+        self.dialog = None;
+        self.dialog_subscription = None;
+        self.sync_inputs_from_selected(window, cx);
+        cx.notify();
+    }
+
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        match self.validation_error_at(cx) {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let state = self;
         let selected = state.selected;
         let selected_item = selected.and_then(|index| state.items.get(index));
         let remove_enabled = selected.is_some() && !state.items.is_empty();
@@ -1278,7 +1199,7 @@ impl SettingsPagesHost {
                         })
                         .on_click(move |_: &ClickEvent, _, cx| {
                             let _ = weak.update(cx, |this, cx| {
-                                this.quick_lists_ui.selected_action = Some(index);
+                                this.selected_action = Some(index);
                                 cx.notify();
                             });
                         })
@@ -1863,5 +1784,72 @@ impl SettingsPagesHost {
             page = page.child(dialog);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn quick_lists_is_dirty(&self, cx: &App) -> bool {
+        let state = self.owned_page_state::<QuickListsUiState>(cx);
+        state.is_dirty(cx)
+    }
+
+    pub fn quick_lists_len(&self, cx: &App) -> usize {
+        let state = self.owned_page_state::<QuickListsUiState>(cx);
+        state.items.len()
+    }
+
+    pub fn quick_lists_item(
+        &self,
+        index: usize,
+        cx: &App,
+    ) -> Option<(String, String, Vec<String>)> {
+        let state = self.owned_page_state::<QuickListsUiState>(cx);
+        let item = state.items.get(index)?;
+        let (name, description) = if state.selected == Some(index) {
+            (
+                state.name_input.read(cx).value().to_string(),
+                state.description_input.read(cx).value().to_string(),
+            )
+        } else {
+            (item.name.clone(), item.description.clone())
+        };
+        Some((name, description, item.actions.clone()))
+    }
+
+    pub fn quick_lists_selected(&self, cx: &App) -> Option<usize> {
+        let state = self.owned_page_state::<QuickListsUiState>(cx);
+        state.selected
+    }
+
+    pub fn quick_lists_selected_action(&self, cx: &App) -> Option<usize> {
+        let state = self.owned_page_state::<QuickListsUiState>(cx);
+        state.selected_action
+    }
+
+    pub fn quick_lists_dialog_open(&self, cx: &App) -> bool {
+        let state = self.owned_page_state::<QuickListsUiState>(cx);
+        state.dialog.is_some()
+    }
+
+    pub fn quick_lists_dialog_selected(&self, cx: &App) -> usize {
+        let state = self.owned_page_state::<QuickListsUiState>(cx);
+        state
+            .dialog
+            .as_ref()
+            .map(|dialog| dialog.selected_actions.len())
+            .unwrap_or(0)
+    }
+
+    pub fn quick_lists_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        let state = self.owned_page_state::<QuickListsUiState>(cx);
+        match field {
+            "name" => Some(state.name_input.clone()),
+            "description" => Some(state.description_input.clone()),
+            "dialog_search" => state
+                .dialog
+                .as_ref()
+                .map(|dialog| dialog.search_input.clone()),
+            _ => None,
+        }
     }
 }

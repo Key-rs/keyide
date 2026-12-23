@@ -122,8 +122,8 @@ pub const BUILTIN_PAGES: &[BuiltinPageDescriptor] = &[
 BuiltinPageDescriptor::factory(
         "plugins",
         "插件",
-        "管理已安装的插件并浏览插件市场。",
-        &["plugin", "插件", "市场", "扩展", "宿主"],
+        "管理已安装和捆绑的插件。",
+        &["plugin", "插件", "扩展", "宿主"],
         APP,
         ide("platform.ide.impl"),
         "plugins",
@@ -135,9 +135,7 @@ BuiltinPageDescriptor::factory(
         "advanced-settings",
         "高级设置",
         "配置 IDE 的高级选项。",
-        &[
-            "advanced", "高级", "安全", "凭据", "遥测", "更新", "崩溃", "远程",
-        ],
+        &["advanced", "高级", "最近文件", "recent files", "工具窗口", "tool windows"],
         APP,
         ide("platform.ide.impl"),
         "advanced-settings",

@@ -131,7 +131,7 @@ impl SettingsPageModule<SettingsPagesHost> for XmlCatalogPageModule {
         PREFIX
     }
 
-    fn input_entities(&self, _host: &SettingsPagesHost) -> Vec<Entity<InputState>> {
+    fn input_entities(&self, _host: &SettingsPagesHost, _cx: &App) -> Vec<Entity<InputState>> {
         vec![self.input.clone(), self.dialog_input.clone()]
     }
 
@@ -155,7 +155,7 @@ impl SettingsPageModule<SettingsPagesHost> for XmlCatalogPageModule {
         )]
     }
 
-    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, cx: &App) {
+    fn mark_saved(&mut self, _host: &mut SettingsPagesHost, cx: &mut Context<SettingsPagesHost>) {
         self.state.borrow_mut().baseline = expand_user_home(&self.current_text(cx));
     }
 

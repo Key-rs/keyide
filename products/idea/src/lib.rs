@@ -210,10 +210,25 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
         pair("settings.breadcrumbs.lang.6", "YAML"),
         pair("settings.presentation_assistant.keymap.alt_5", "Eclipse"),
         pair("settings.menus_toolbars.menu_git", "Git"),
-        pair("settings.completion_inline.no_plugins", "You do not have any JetBrains inline code completion plugins enabled:"),
-        pair("settings.completion_inline.ai_assistant", "JetBrains AI Assistant"),
         pair("settings.completion_inline.no_plugins", "您没有启用任何 JetBrains 内联代码补全插件:"),
         pair("settings.completion_inline.ai_assistant", "JetBrains AI Assistant"),
+        pair("keyide.accessibility.color-blindness.help", "颜色觉缺陷校准会使用色盲友好配色方案，应用后需要重新启动。"),
+        pair("keyide.accessibility.sound.preview", "已预览声音信号"),
+        pair("keyide.settings.group.appearance", "外观与行为"),
+        pair("keyide.settings.group.editor", "编辑器"),
+        pair("keyide.settings.group.build", "构建、执行、部署"),
+        pair("keyide.settings.group.language", "语言和框架"),
+        pair("keyide.settings.group.ai", "AI"),
+        pair("keyide.settings.group.tools", "工具"),
+        pair("keyide.settings.group.other", "其他设置"),
+        pair("keyide.settings.group.proofread", "拼写检查"),
+        pair("keyide.settings.group.external-resources", "外部资源"),
+        pair("keyide.plugins.filter.all", "全部"),
+        pair("keyide.plugins.filter.enabled", "已启用"),
+        pair("keyide.plugins.filter.disabled", "已禁用"),
+        pair("keyide.plugins.bundled", "内置"),
+        pair("keyide.plugins.runtime", "运行时"),
+        pair("keyide.plugins.no_match", "未找到匹配的插件"),
     ]);
     let en = MessageBundle::new("en-US").with_messages([
         pair("settings.appearance.title", "Appearance"),
@@ -310,7 +325,7 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
         pair("settings.privacy.copy.8", "consent at any time in privacy settings in the JetBrains account."),
         pair("settings.editor_import.java_title", "Java"),
         pair("settings.editor_import.static_comment", "Example: 'java.util.Objects' or 'java.util.Objects.requireNonNull'. Prefix with '-' to exclude, e.g. '-java.util.Objects.requireNonNull'"),
-        pair("settings.editor_folding.collapse_closures_label", "\"闭包\" (在 Java 8 前，实现一个方法的匿名类)"),
+        pair("settings.editor_folding.collapse_closures_label", "\"Closures\" (anonymous classes implementing a method prior to Java 8)"),
         pair("settings.editor_folding.java_group_title", "Java"),
         pair("settings.breadcrumbs.lang.0", "HTML"),
         pair("settings.breadcrumbs.lang.1", "Java"),
@@ -321,6 +336,25 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
         pair("settings.breadcrumbs.lang.6", "YAML"),
         pair("settings.presentation_assistant.keymap.alt_5", "Eclipse"),
         pair("settings.menus_toolbars.menu_git", "Git"),
+        pair("settings.completion_inline.no_plugins", "You do not have any JetBrains inline code completion plugins enabled:"),
+        pair("settings.completion_inline.ai_assistant", "JetBrains AI Assistant"),
+        pair("keyide.accessibility.color-blindness.help", "Color vision calibration uses a color-blind-friendly palette. A restart is required."),
+        pair("keyide.accessibility.sound.preview", "Previewed sound signal"),
+        pair("keyide.settings.group.appearance", "Appearance & Behavior"),
+        pair("keyide.settings.group.editor", "Editor"),
+        pair("keyide.settings.group.build", "Build, Execution, Deployment"),
+        pair("keyide.settings.group.language", "Languages & Frameworks"),
+        pair("keyide.settings.group.ai", "AI"),
+        pair("keyide.settings.group.tools", "Tools"),
+        pair("keyide.settings.group.other", "Other"),
+        pair("keyide.settings.group.proofread", "Proofreading"),
+        pair("keyide.settings.group.external-resources", "External Resources"),
+        pair("keyide.plugins.filter.all", "All"),
+        pair("keyide.plugins.filter.enabled", "Enabled"),
+        pair("keyide.plugins.filter.disabled", "Disabled"),
+        pair("keyide.plugins.bundled", "Bundled"),
+        pair("keyide.plugins.runtime", "Runtime"),
+        pair("keyide.plugins.no_match", "No matching plugins"),
     ]);
     vec![zh, en]
 }
@@ -328,6 +362,88 @@ pub fn i18n_bundles() -> Vec<MessageBundle> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_keyide_locales_have_matching_keys_and_english_values() {
+        let bundles = i18n_bundles();
+        let zh = bundles
+            .iter()
+            .find(|bundle| bundle.locale == "zh-CN")
+            .unwrap();
+        let en = bundles
+            .iter()
+            .find(|bundle| bundle.locale == "en-US")
+            .unwrap();
+        let zh_keys: std::collections::BTreeSet<_> = zh.messages.keys().collect();
+        let en_keys: std::collections::BTreeSet<_> = en.messages.keys().collect();
+        assert_eq!(zh_keys, en_keys);
+        assert!(
+            en.messages
+                .iter()
+                .filter(|(key, _)| key.as_str() != "settings.appearance.language.zh")
+                .all(|(_, value)| !value.chars().any(is_han))
+        );
+    }
+
+    fn is_han(ch: char) -> bool {
+        matches!(ch as u32, 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff)
+    }
+
+    #[test]
+    fn community_english_bundle_uses_original_bundle_names_and_keys() {
+        let i18n = keyide_platform::i18n::I18nService::new();
+        for bundle in crate::i18n::community_bundles() {
+            i18n.merge_bundle(bundle);
+        }
+        i18n.set_locale("en-US");
+        assert_eq!(
+            i18n.text_in_bundle(Some("messages.IdeBundle"), "accessibility.group.vision")
+                .as_deref(),
+            Some("Vision")
+        );
+        assert_eq!(
+            i18n.text_in_bundle(Some("messages.UIBundle"), "color.blindness.checkbox.text")
+                .as_deref(),
+            Some("Adjust colors for red-green vision deficiency")
+        );
+        assert_eq!(
+            i18n.text_in_bundle(Some("messages.IdeBundle"), "color.blindness.checkbox.text"),
+            None
+        );
+    }
+
+    #[test]
+    fn idea_locale_xml_compatibility_preserves_other_components() {
+        let root = std::env::temp_dir().join(format!(
+            "keyide-idea-locale-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let options = root.join("options");
+        std::fs::create_dir_all(&options).unwrap();
+        std::fs::write(
+            options.join("ide.general.xml"),
+            "<application><component name=\"Other\"><option name=\"keep\" value=\"yes\" /></component></application>",
+        )
+        .unwrap();
+        crate::i18n::save_idea_locale(&root, "en-US").unwrap();
+        let xml = std::fs::read_to_string(options.join("ide.general.xml")).unwrap();
+        assert!(xml.contains("<option name=\"keep\" value=\"yes\" />"));
+        assert!(xml.contains("<option name=\"selectedLocale\" value=\"en\" />"));
+        assert_eq!(
+            crate::i18n::read_idea_locale(&root).as_deref(),
+            Some("en-US")
+        );
+        crate::i18n::save_idea_locale(&root, "zh-CN").unwrap();
+        assert_eq!(
+            crate::i18n::read_idea_locale(&root).as_deref(),
+            Some("zh-CN")
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn product_identity_assets_and_theme_json_are_packaged() {

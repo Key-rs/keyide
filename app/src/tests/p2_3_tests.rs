@@ -1,5 +1,4 @@
-//! INF-P2.3 产品集成测试：高级设置页的凭据后端切换、遥测开关、更新器频道/静默开关/检查、
-//! 崩溃上报摘要与远程开发接口边界，以及真实 Extension Host 事件遥测开关联动。
+//! 高级设置真实持久化与运维、扩展宿主的产品集成测试。
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -139,14 +138,6 @@ fn open_settings_page(cx: &mut TestAppContext, page: &str) -> (AnyWindowHandle, 
     (main, settings)
 }
 
-fn label_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &'static str) -> Option<String> {
-    cx.update_window(window, |_, window, cx| {
-        window.render_frame(cx);
-        window.find(id).label().map(str::to_owned)
-    })
-    .unwrap_or(None)
-}
-
 struct FakeRemoteProvider {
     connected: Mutex<Vec<String>>,
 }
@@ -199,7 +190,7 @@ impl RemoteDevelopmentProvider for FakeRemoteProvider {
 }
 
 #[gpui_kit::test]
-fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_boundary(
+fn operations_services_manage_credentials_telemetry_updater_crash_and_remote_boundary(
     cx: &mut TestAppContext,
 ) {
     let (base, project, config) = temp_base("operations");
@@ -209,60 +200,20 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
     });
     cx.run_until_parked();
 
-    let (_main, settings) = open_settings_page(cx, "advanced-settings");
-    cx.update_window(settings, |_, window, cx| {
-        window.render_frame(cx);
-        assert_eq!(window.find("settings-title").label(), Some("高级设置"));
-        assert!(window.try_find("settings-operations-page").is_some());
-        assert_eq!(
-            window.find("settings-ops-credential-store").label(),
-            Some("当前后端: 系统密钥库")
-        );
-        assert_eq!(
-            window.find("settings-ops-telemetry-status").label(),
-            Some("遥测: 已关闭")
-        );
-        let counts = window
-            .find("settings-ops-telemetry-counts")
-            .label()
-            .unwrap_or_default()
-            .to_string();
-        assert!(counts.contains("已记录 0"), "counts={counts}");
-        assert!(counts.contains("已抑制 1"), "counts={counts}");
-        assert_eq!(
-            window.find("settings-ops-updater-channel").label(),
-            Some("更新通道: 稳定版")
-        );
-        assert_eq!(
-            window.find("settings-ops-update-state").label(),
-            Some("状态: 已是最新（0.1.0）")
-        );
-        assert_eq!(
-            window.find("settings-ops-crashes").label(),
-            Some("最近崩溃: 无")
-        );
-        assert_eq!(
-            window.find("settings-ops-remote").label(),
-            Some("远程开发: 未安装提供者（接口边界）")
-        );
-    })
-    .expect("初始高级设置页");
-
-    // 凭据后端切到加密文件保险库并真实读写秘密（秘密不落明文）。
-    cx.update_window(settings, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("settings-ops-credential-encrypted", cx);
-        window.render_frame(cx);
-        assert_eq!(
-            window.find("settings-ops-credential-store").label(),
-            Some("当前后端: 加密文件保险库")
-        );
-    })
-    .expect("切换凭据后端");
     cx.update(|cx| {
         let application = keyide_ui::api::host::current_application(cx)
             .expect("Application")
             .clone();
+        assert_eq!(
+            crate::operations::credential_backend(&application),
+            CredentialBackendKind::System
+        );
+        assert!(!application.telemetry().is_enabled());
+        crate::operations::set_credential_backend(
+            &application,
+            CredentialBackendKind::EncryptedFile,
+        )
+        .expect("切换凭据后端");
         assert_eq!(
             crate::operations::credential_backend(&application),
             CredentialBackendKind::EncryptedFile
@@ -285,28 +236,11 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
     });
 
     // 遥测开启 + 频道/静默更新切换 + 本地更新源检查（静默暂存不通知，关闭静默后通知）。
-    cx.update_window(settings, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("settings-ops-telemetry-toggle", cx);
-        window.click("settings-ops-channel-beta", cx);
-        window.click("settings-ops-silent-toggle", cx);
-        window.render_frame(cx);
-        assert_eq!(
-            window.find("settings-ops-telemetry-status").label(),
-            Some("遥测: 已开启")
-        );
-        assert_eq!(
-            window.find("settings-ops-updater-channel").label(),
-            Some("更新通道: 测试版")
-        );
-        assert_eq!(
-            window.find("settings-ops-silent-toggle").label(),
-            Some("静默更新: 已开启")
-        );
-    })
-    .expect("切换遥测与更新器选项");
     cx.update(|cx| {
         let application = keyide_ui::api::host::current_application(cx).expect("Application");
+        crate::operations::set_telemetry_enabled(&application, true).expect("开启遥测");
+        crate::operations::set_update_channel(&application, UpdateChannel::Beta).expect("切换频道");
+        crate::operations::set_silent_updates(&application, true).expect("开启静默更新");
         assert!(application.telemetry().is_enabled());
         let settings = application.updater().settings();
         assert_eq!(settings.channel, UpdateChannel::Beta);
@@ -337,18 +271,9 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
         .unwrap(),
     )
     .expect("写更新源");
-    cx.update_window(settings, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("settings-ops-update-check", cx);
-        window.render_frame(cx);
-        assert_eq!(
-            window.find("settings-ops-update-state").label(),
-            Some("状态: 更新已静默暂存 9.9.9")
-        );
-    })
-    .expect("静默检查更新");
     cx.update(|cx| {
         let application = keyide_ui::api::host::current_application(cx).expect("Application");
+        crate::operations::check_for_updates(&application);
         assert!(
             application
                 .notifications()
@@ -363,23 +288,10 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
             Some(&1)
         );
     });
-    cx.update_window(settings, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("settings-ops-silent-toggle", cx);
-        window.click("settings-ops-update-check", cx);
-        window.render_frame(cx);
-        assert_eq!(
-            window.find("settings-ops-silent-toggle").label(),
-            Some("静默更新: 已关闭")
-        );
-        assert_eq!(
-            window.find("settings-ops-update-state").label(),
-            Some("状态: 发现更新 9.9.9")
-        );
-    })
-    .expect("非静默检查更新");
     cx.update(|cx| {
         let application = keyide_ui::api::host::current_application(cx).expect("Application");
+        crate::operations::set_silent_updates(&application, false).expect("关闭静默更新");
+        crate::operations::check_for_updates(&application);
         assert!(
             application
                 .notifications()
@@ -450,21 +362,6 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
             Err(RemoteError::UnknownTarget("missing".into()))
         );
     });
-    assert_eq!(
-        label_of(cx, settings, "settings-ops-crashes").as_deref(),
-        Some("最近崩溃: 2 条")
-    );
-    let latest = label_of(cx, settings, "settings-ops-crash-latest").unwrap_or_default();
-    assert!(latest.contains("第三次运维崩溃"), "latest={latest}");
-    assert_eq!(
-        label_of(cx, settings, "settings-ops-remote").as_deref(),
-        Some("远程开发: 已注册 1 个提供者，1 个目标")
-    );
-    let targets = label_of(cx, settings, "settings-ops-remote-targets").unwrap_or_default();
-    assert!(
-        targets.contains("演示 SSH") && targets.contains("SSH"),
-        "targets={targets}"
-    );
 
     // 持久化验证：新 Application 读取安全/遥测/更新器设置。
     let fresh = Application::new(&config);
@@ -496,6 +393,132 @@ fn operations_page_manages_credentials_telemetry_updater_crash_and_remote_bounda
 }
 
 #[gpui_kit::test]
+fn advanced_settings_filters_resets_and_persists_real_values(cx: &mut TestAppContext) {
+    let (base, project, config) = temp_base("advanced-settings");
+    cx.update(|cx| crate::app::init_with_folder_in(cx, &project, config.clone(), &[]).unwrap());
+    cx.run_until_parked();
+    let (main, settings) = open_settings_page(cx, "advanced-settings");
+    let open_fresh_files = |cx: &mut TestAppContext, files: &[&str], expected: &[&str]| {
+        let paths: Vec<_> = files
+            .iter()
+            .map(|name| {
+                let path = project.join(name);
+                std::fs::write(&path, "recent file test").unwrap();
+                path
+            })
+            .collect();
+        let expected: Vec<_> = expected.iter().map(|name| project.join(name)).collect();
+        cx.update_window(main, |_, window, cx| {
+            let project = crate::workspace_runtime::active_project(cx).unwrap();
+            let vfs = project.vfs();
+            let editor = crate::workspace_session::editor(cx).unwrap();
+            editor.update(cx, |editor, cx| {
+                for path in paths {
+                    editor.open_file(&path, &vfs, window, cx).unwrap();
+                }
+                assert_eq!(editor.recent_files(), expected);
+            });
+        })
+        .unwrap();
+    };
+    const RECENT: &str = "advanced-settings.ide.max.recent.files";
+    const DRAG: &str = "advanced-settings.ide.tool.window.header.dnd";
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("settings-advanced-recent-files").is_some());
+        assert!(
+            window
+                .try_find("settings-advanced-tool-window-drag")
+                .is_some()
+        );
+        window.click("settings-advanced-modified-only", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-advanced-nothing-found").is_some());
+        window.click("settings-advanced-modified-only", cx);
+        window.render_frame(cx);
+        window.click("settings-advanced-number-input", cx);
+    })
+    .unwrap();
+    cx.simulate_keystrokes(settings, "ctrl-a backspace x");
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        let app = keyide_ui::api::host::current_application(cx).unwrap();
+        assert_eq!(app.settings_service().get_raw(RECENT).unwrap(), json!(50));
+        assert!(window.try_find("settings-message").is_some());
+        window.click("settings-advanced-number-input", cx);
+    })
+    .unwrap();
+    cx.simulate_keystrokes(settings, "ctrl-a backspace 2");
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-advanced-reset-recent-files")
+                .is_some()
+        );
+        window.click("settings-advanced-tool-window-drag", cx);
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-advanced-reset-tool-window-drag")
+                .is_some()
+        );
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        let app = keyide_ui::api::host::current_application(cx).unwrap();
+        assert_eq!(app.settings_service().get_raw(RECENT).unwrap(), json!(2));
+        assert_eq!(app.settings_service().get_raw(DRAG).unwrap(), json!(false));
+    })
+    .unwrap();
+    open_fresh_files(
+        cx,
+        &["one.txt", "two.txt", "three.txt"],
+        &["three.txt", "two.txt"],
+    );
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-advanced-number-input", cx);
+    })
+    .unwrap();
+    cx.simulate_keystrokes(settings, "ctrl-a backspace 0");
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-apply", cx);
+        let app = keyide_ui::api::host::current_application(cx).unwrap();
+        assert_eq!(app.settings_service().get_raw(RECENT).unwrap(), json!(0));
+    })
+    .unwrap();
+    open_fresh_files(cx, &["four.txt"], &[]);
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        let app = keyide_ui::api::host::current_application(cx).unwrap();
+        window.click("settings-advanced-reset-recent-files", cx);
+        window.click("settings-advanced-reset-tool-window-drag", cx);
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-advanced-reset-recent-files")
+                .is_none()
+        );
+        assert!(
+            window
+                .try_find("settings-advanced-reset-tool-window-drag")
+                .is_none()
+        );
+        assert_eq!(app.settings_service().get_raw(RECENT).unwrap(), json!(0));
+        assert_eq!(app.settings_service().get_raw(DRAG).unwrap(), json!(false));
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        assert_eq!(app.settings_service().get_raw(RECENT).unwrap(), json!(50));
+        assert_eq!(app.settings_service().get_raw(DRAG).unwrap(), json!(true));
+    })
+    .unwrap();
+    std::fs::remove_dir_all(base).ok();
+}
+
+#[gpui_kit::test]
 fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext) {
     let _guard = IoExecutorGuard::install();
     cx.executor().allow_parking();
@@ -520,24 +543,10 @@ fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext)
         assert!(telemetry.by_name.is_empty());
     });
 
-    let (_main, settings) = open_settings_page(cx, "advanced-settings");
-    cx.update_window(settings, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("settings-ops-telemetry-toggle", cx);
-        window.render_frame(cx);
-        assert_eq!(
-            window.find("settings-ops-telemetry-status").label(),
-            Some("遥测: 已开启")
-        );
-    })
-    .expect("开启遥测");
     cx.update(|cx| {
-        assert!(
-            keyide_ui::api::host::current_application(cx)
-                .expect("Application")
-                .telemetry()
-                .is_enabled()
-        );
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
+        crate::operations::set_telemetry_enabled(&application, true).expect("开启遥测");
+        assert!(application.telemetry().is_enabled());
         assert!(crate::extension_host_runtime::restart_host(
             cx,
             "fixture.host"
@@ -587,28 +596,11 @@ fn telemetry_switch_controls_real_extension_host_events(cx: &mut TestAppContext)
             Some(&1)
         );
     });
-    let counts = label_of(cx, settings, "settings-ops-telemetry-counts").unwrap_or_default();
-    assert!(
-        counts.contains("已记录 3") || counts.contains("已记录 "),
-        "counts={counts}"
-    );
-    assert!(!counts.contains("已记录 0"), "counts={counts}");
-    assert_eq!(
-        label_of(cx, settings, "settings-ops-crashes").as_deref(),
-        Some("最近崩溃: 1 条")
-    );
-
     // 关闭遥测后真实宿主停止事件只计入抑制，不新增采集。
-    cx.update_window(settings, |_, window, cx| {
-        window.render_frame(cx);
-        window.click("settings-ops-telemetry-toggle", cx);
-    })
-    .expect("关闭遥测");
     let before = cx.update(|cx| {
-        keyide_ui::api::host::current_application(cx)
-            .expect("Application")
-            .telemetry()
-            .snapshot()
+        let application = keyide_ui::api::host::current_application(cx).expect("Application");
+        crate::operations::set_telemetry_enabled(&application, false).expect("关闭遥测");
+        application.telemetry().snapshot()
     });
     cx.update(|cx| {
         assert!(crate::extension_host_runtime::stop_host(cx, "fixture.host"));

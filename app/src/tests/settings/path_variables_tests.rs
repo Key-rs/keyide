@@ -11,6 +11,10 @@ use keyide_platform::settings::SettingScope;
 use keyide_ui::api::settings::pages::SettingsPagesHostController;
 use keyide_ui::api::settings::ui::SettingsView;
 
+fn system_display(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 struct Harness {
     view: gpui_kit::Entity<SettingsView>,
 }
@@ -150,12 +154,12 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         }
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 0);
-            assert_eq!(pages.path_variables_selected(), None);
+            assert_eq!(pages.path_variables_len(cx), 0);
+            assert_eq!(pages.path_variables_selected(cx), None);
             assert!(!pages.path_variables_is_dirty(cx));
-            assert!(!pages.path_variables_dialog_open());
+            assert!(!pages.path_variables_dialog_open(cx));
             let ignored = pages
-                .path_variables_input("ignored")
+                .path_variables_input("ignored", cx)
                 .expect("忽略的变量输入");
             assert_eq!(ignored.read(cx).value().as_ref(), "");
         }
@@ -164,16 +168,16 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.click("settings-path-variables-remove", cx);
         window.click("settings-path-variables-edit", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 0);
-        assert!(!pages_entity.read(cx).path_variables_dialog_open());
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 0);
+        assert!(!pages_entity.read(cx).path_variables_dialog_open(cx));
 
         // 打开添加对话框后取消不产生条目。
         window.click("settings-path-variables-add", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_dialog_title(), Some("添加变量"));
+            assert!(pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_dialog_title(cx), Some("添加变量"));
         }
         for id in [
             "settings-path-variables-dialog",
@@ -189,19 +193,19 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         }
         window.click("settings-path-variables-dialog-cancel", cx);
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).path_variables_dialog_open());
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 0);
+        assert!(!pages_entity.read(cx).path_variables_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 0);
 
         // 添加 MAVEN_REPOSITORY：确认后按名称排序并选中新增行。
         window.click("settings-path-variables-add", cx);
         window.render_frame(cx);
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         name_input.update(cx, |input, cx| {
             input.set_value("MAVEN_REPOSITORY", window, cx)
@@ -214,11 +218,11 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_len(), 1);
-            assert_eq!(pages.path_variables_selected(), Some(0));
+            assert!(!pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_len(cx), 1);
+            assert_eq!(pages.path_variables_selected(cx), Some(0));
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some((
                     "MAVEN_REPOSITORY".to_string(),
                     "C:\\Users\\ASUS\\.m2\\repository".to_string()
@@ -234,11 +238,11 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         name_input.update(cx, |input, cx| input.set_value("APP_HOME", window, cx));
         value_input.update(cx, |input, cx| {
@@ -249,19 +253,19 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 2);
+            assert_eq!(pages.path_variables_len(cx), 2);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("APP_HOME".to_string(), "C:\\Apps\\home\\".to_string()))
             );
             assert_eq!(
-                pages.path_variables_item(1),
+                pages.path_variables_item(1, cx),
                 Some((
                     "MAVEN_REPOSITORY".to_string(),
                     "C:\\Users\\ASUS\\.m2\\repository".to_string()
                 ))
             );
-            assert_eq!(pages.path_variables_selected(), Some(0));
+            assert_eq!(pages.path_variables_selected(cx), Some(0));
         }
 
         // 重名与系统宏：添加时 OK 可用但确认报「名称为 X 的变量已存在」，修改名称后错误消失。
@@ -269,11 +273,11 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         name_input.update(cx, |input, cx| input.set_value("APP_HOME", window, cx));
         value_input.update(cx, |input, cx| input.set_value("C:\\X", window, cx));
@@ -282,12 +286,12 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.path_variables_dialog_open());
+            assert!(pages.path_variables_dialog_open(cx));
             assert_eq!(
-                pages.path_variables_dialog_error(),
+                pages.path_variables_dialog_error(cx),
                 Some("名称为 APP_HOME 的变量已存在".to_string())
             );
-            assert_eq!(pages.path_variables_len(), 2);
+            assert_eq!(pages.path_variables_len(cx), 2);
         }
         assert!(
             window
@@ -296,23 +300,23 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         );
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         name_input.update(cx, |input, cx| input.set_value("USER_HOME", window, cx));
         window.render_frame(cx);
         window.click("settings-path-variables-dialog-ok", cx);
         window.render_frame(cx);
         assert_eq!(
-            pages_entity.read(cx).path_variables_dialog_error(),
+            pages_entity.read(cx).path_variables_dialog_error(cx),
             Some("名称为 USER_HOME 的变量已存在".to_string())
         );
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         name_input.update(cx, |input, cx| input.set_value("MY_VAR", window, cx));
         value_input.update(cx, |input, cx| input.set_value("D:\\Data\\", window, cx));
@@ -321,27 +325,27 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_len(), 3);
+            assert!(!pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_len(cx), 3);
             assert_eq!(
-                pages.path_variables_item(2),
+                pages.path_variables_item(2, cx),
                 Some(("MY_VAR".to_string(), "D:\\Data\\".to_string()))
             );
-            assert_eq!(pages.path_variables_selected(), Some(2));
+            assert_eq!(pages.path_variables_selected(cx), Some(2));
         }
 
         // 编辑 MAVEN_REPOSITORY：预填当前名称与值，保存后替换并保持原下标选中。
         window.click("settings-path-variables-row-1", cx);
         window.render_frame(cx);
-        assert_eq!(pages_entity.read(cx).path_variables_selected(), Some(1));
+        assert_eq!(pages_entity.read(cx).path_variables_selected(cx), Some(1));
         window.click("settings-path-variables-edit", cx);
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_dialog_title(), Some("编辑变量"));
+            assert_eq!(pages.path_variables_dialog_title(cx), Some("编辑变量"));
             assert_eq!(
                 pages
-                    .path_variables_input("dialog_name")
+                    .path_variables_input("dialog_name", cx)
                     .expect("名称输入")
                     .read(cx)
                     .value()
@@ -350,7 +354,7 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
             );
             assert_eq!(
                 pages
-                    .path_variables_input("dialog_value")
+                    .path_variables_input("dialog_value", cx)
                     .expect("值输入")
                     .read(cx)
                     .value()
@@ -360,7 +364,7 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         }
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         value_input.update(cx, |input, cx| {
             input.set_value("E:\\m2\\repo\\", window, cx)
@@ -370,12 +374,12 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 3);
+            assert_eq!(pages.path_variables_len(cx), 3);
             assert_eq!(
-                pages.path_variables_item(1),
+                pages.path_variables_item(1, cx),
                 Some(("MAVEN_REPOSITORY".to_string(), "E:\\m2\\repo\\".to_string()))
             );
-            assert_eq!(pages.path_variables_selected(), Some(1));
+            assert_eq!(pages.path_variables_selected(cx), Some(1));
         }
 
         // 移除选中行：优先选中原下标，尾部则选末行。
@@ -383,16 +387,16 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 2);
+            assert_eq!(pages.path_variables_len(cx), 2);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("APP_HOME".to_string(), "C:\\Apps\\home\\".to_string()))
             );
             assert_eq!(
-                pages.path_variables_item(1),
+                pages.path_variables_item(1, cx),
                 Some(("MY_VAR".to_string(), "D:\\Data\\".to_string()))
             );
-            assert_eq!(pages.path_variables_selected(), Some(1));
+            assert_eq!(pages.path_variables_selected(cx), Some(1));
         }
         window.click("settings-path-variables-row-0", cx);
         window.render_frame(cx);
@@ -400,18 +404,18 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 1);
+            assert_eq!(pages.path_variables_len(cx), 1);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("MY_VAR".to_string(), "D:\\Data\\".to_string()))
             );
-            assert_eq!(pages.path_variables_selected(), Some(0));
+            assert_eq!(pages.path_variables_selected(cx), Some(0));
         }
 
         // 忽略的变量：`;` 分隔、丢弃空段并 trim；Apply 持久化归一化路径与忽略列表。
         let ignored_input = pages_entity
             .read(cx)
-            .path_variables_input("ignored")
+            .path_variables_input("ignored", cx)
             .expect("忽略的变量输入");
         ignored_input.update(cx, |input, cx| {
             input.set_value("FOO; BAR ;;BAZ;", window, cx)
@@ -423,10 +427,10 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         {
             let pages = pages_entity.read(cx);
             assert!(!pages.path_variables_is_dirty(cx));
-            assert_eq!(pages.path_variables_selected(), None);
+            assert_eq!(pages.path_variables_selected(cx), None);
             assert_eq!(
-                pages.path_variables_item(0),
-                Some(("MY_VAR".to_string(), "D:\\Data".to_string()))
+                pages.path_variables_item(0, cx),
+                Some(("MY_VAR".to_string(), system_display("D:/Data")))
             );
         }
         assert_eq!(persisted_user_macros(cx), json!({"MY_VAR": "D:/Data"}));
@@ -435,7 +439,7 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         // 修改后放弃草稿恢复已保存值与输入框文本。
         let ignored_input = pages_entity
             .read(cx)
-            .path_variables_input("ignored")
+            .path_variables_input("ignored", cx)
             .expect("忽略的变量输入");
         ignored_input.update(cx, |input, cx| input.set_value("CHANGED", window, cx));
         window.render_frame(cx);
@@ -450,14 +454,14 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
         {
             let pages = pages_entity.read(cx);
             assert!(!pages.path_variables_is_dirty(cx));
-            assert_eq!(pages.path_variables_selected(), None);
+            assert_eq!(pages.path_variables_selected(cx), None);
             assert_eq!(
-                pages.path_variables_item(0),
-                Some(("MY_VAR".to_string(), "D:\\Data".to_string()))
+                pages.path_variables_item(0, cx),
+                Some(("MY_VAR".to_string(), system_display("D:/Data")))
             );
             assert_eq!(
                 pages
-                    .path_variables_input("ignored")
+                    .path_variables_input("ignored", cx)
                     .expect("忽略的变量输入")
                     .read(cx)
                     .value()
@@ -473,16 +477,16 @@ fn path_variables_page_add_edit_remove_apply_persist_and_reset(cx: &mut TestAppC
     cx.update_window(handle2, |_, window, cx| {
         window.render_frame(cx);
         let pages = pages2.read(cx);
-        assert_eq!(pages.path_variables_len(), 1);
-        assert_eq!(pages.path_variables_selected(), None);
+        assert_eq!(pages.path_variables_len(cx), 1);
+        assert_eq!(pages.path_variables_selected(cx), None);
         assert!(!pages.path_variables_is_dirty(cx));
         assert_eq!(
-            pages.path_variables_item(0),
-            Some(("MY_VAR".to_string(), "D:\\Data".to_string()))
+            pages.path_variables_item(0, cx),
+            Some(("MY_VAR".to_string(), system_display("D:/Data")))
         );
         assert_eq!(
             pages
-                .path_variables_input("ignored")
+                .path_variables_input("ignored", cx)
                 .expect("忽略的变量输入")
                 .read(cx)
                 .value()
@@ -504,11 +508,11 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
         window.render_frame(cx);
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         name_input.update(cx, |input, cx| input.set_value("$BAD", window, cx));
         value_input.update(cx, |input, cx| {
@@ -517,39 +521,39 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
         window.render_frame(cx);
         window.click("settings-path-variables-dialog-ok", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).path_variables_dialog_open());
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 0);
+        assert!(pages_entity.read(cx).path_variables_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 0);
 
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         name_input.update(cx, |input, cx| input.set_value("GOOD", window, cx));
         value_input.update(cx, |input, cx| input.set_value("   ", window, cx));
         window.render_frame(cx);
         window.click("settings-path-variables-dialog-ok", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).path_variables_dialog_open());
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 0);
+        assert!(pages_entity.read(cx).path_variables_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 0);
 
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         value_input.update(cx, |input, cx| input.set_value("/", window, cx));
         window.render_frame(cx);
         window.click("settings-path-variables-dialog-ok", cx);
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).path_variables_dialog_open());
-        assert_eq!(pages_entity.read(cx).path_variables_len(), 0);
+        assert!(pages_entity.read(cx).path_variables_dialog_open(cx));
+        assert_eq!(pages_entity.read(cx).path_variables_len(cx), 0);
 
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         value_input.update(cx, |input, cx| {
             input.set_value("C:\\Temp\\good", window, cx)
@@ -559,10 +563,10 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(!pages.path_variables_dialog_open());
-            assert_eq!(pages.path_variables_len(), 1);
+            assert!(!pages.path_variables_dialog_open(cx));
+            assert_eq!(pages.path_variables_len(cx), 1);
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("GOOD".to_string(), "C:\\Temp\\good".to_string()))
             );
         }
@@ -574,7 +578,7 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
         window.render_frame(cx);
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         name_input.update(cx, |input, cx| input.set_value("PROJECT_DIR", window, cx));
         window.render_frame(cx);
@@ -582,19 +586,19 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert!(pages.path_variables_dialog_open());
+            assert!(pages.path_variables_dialog_open(cx));
             assert_eq!(
-                pages.path_variables_item(0),
+                pages.path_variables_item(0, cx),
                 Some(("GOOD".to_string(), "C:\\Temp\\good".to_string()))
             );
         }
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         name_input.update(cx, |input, cx| input.set_value("GOOD2", window, cx));
         value_input.update(cx, |input, cx| {
@@ -607,16 +611,16 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
             cx,
         );
         window.render_frame(cx);
-        assert!(!pages_entity.read(cx).path_variables_dialog_open());
+        assert!(!pages_entity.read(cx).path_variables_dialog_open(cx));
         assert_eq!(
-            pages_entity.read(cx).path_variables_item(0),
+            pages_entity.read(cx).path_variables_item(0, cx),
             Some(("GOOD".to_string(), "C:\\Temp\\good".to_string()))
         );
 
         // 忽略列表解析：尾部/中间空段丢弃、逐段 trim，与持久值等价不脏。
         let ignored_input = pages_entity
             .read(cx)
-            .path_variables_input("ignored")
+            .path_variables_input("ignored", cx)
             .expect("忽略的变量输入");
         ignored_input.update(cx, |input, cx| {
             input.set_value("FOO; BAR ;;BAZ;", window, cx)
@@ -631,7 +635,7 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
 
         let ignored_input = pages_entity
             .read(cx)
-            .path_variables_input("ignored")
+            .path_variables_input("ignored", cx)
             .expect("忽略的变量输入");
         ignored_input.update(cx, |input, cx| {
             input.set_value(" FOO ;BAR;BAZ;", window, cx)
@@ -703,20 +707,20 @@ fn path_variables_dialog_validation_ignored_parsing_and_schema(cx: &mut TestAppC
         window.render_frame(cx);
         {
             let pages = pages_entity.read(cx);
-            assert_eq!(pages.path_variables_len(), 2);
+            assert_eq!(pages.path_variables_len(cx), 2);
             assert_eq!(
-                pages.path_variables_item(0),
-                Some(("A_VAR".to_string(), "C:\\a\\b\\".to_string()))
+                pages.path_variables_item(0, cx),
+                Some(("A_VAR".to_string(), system_display("C:/a/b/")))
             );
             assert_eq!(
-                pages.path_variables_item(1),
-                Some(("B_VAR".to_string(), "C:\\b".to_string()))
+                pages.path_variables_item(1, cx),
+                Some(("B_VAR".to_string(), system_display("C:/b")))
             );
-            assert_eq!(pages.path_variables_selected(), None);
+            assert_eq!(pages.path_variables_selected(cx), None);
             assert!(!pages.path_variables_is_dirty(cx));
             assert_eq!(
                 pages
-                    .path_variables_input("ignored")
+                    .path_variables_input("ignored", cx)
                     .expect("忽略的变量输入")
                     .read(cx)
                     .value()
@@ -815,11 +819,11 @@ fn path_variables_page_matches_measured_layout_geometry(cx: &mut TestAppContext)
         window.render_frame(cx);
         let name_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_name")
+            .path_variables_input("dialog_name", cx)
             .expect("名称输入");
         let value_input = pages_entity
             .read(cx)
-            .path_variables_input("dialog_value")
+            .path_variables_input("dialog_value", cx)
             .expect("值输入");
         name_input.update(cx, |input, cx| {
             input.set_value("MAVEN_REPOSITORY", window, cx)

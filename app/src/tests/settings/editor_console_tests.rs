@@ -104,7 +104,7 @@ fn set_input(
 ) {
     let input = pages
         .read(cx)
-        .editor_console_input(field)
+        .editor_console_input(field, cx)
         .unwrap_or_else(|| panic!("缺少 editor.general.console 输入框 {field}"));
     input.update(cx, |input, cx| input.set_value(value, window, cx));
 }
@@ -116,7 +116,7 @@ fn input_value(
 ) -> String {
     pages
         .read(cx)
-        .editor_console_input(field)
+        .editor_console_input(field, cx)
         .map(|input| input.read(cx).value().to_string())
         .unwrap_or_default()
 }
@@ -215,47 +215,53 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_console_value("use_soft_wraps").as_deref(),
+                pages.editor_console_value("use_soft_wraps", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
                 pages
-                    .editor_console_value("override_cycle_buffer_size")
+                    .editor_console_value("override_cycle_buffer_size", cx)
                     .as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_console_value("default_console_encoding"),
+                pages.editor_console_value("default_console_encoding", cx),
                 Some(String::new())
             );
             assert_eq!(
-                pages.editor_console_value("encoding_display").as_deref(),
+                pages
+                    .editor_console_value("encoding_display", cx)
+                    .as_deref(),
                 Some("<系统默认: UTF-8>")
             );
             assert_eq!(
-                pages.editor_console_value("positive_patterns").as_deref(),
+                pages
+                    .editor_console_value("positive_patterns", cx)
+                    .as_deref(),
                 Some("[]")
             );
             assert_eq!(
-                pages.editor_console_value("negative_patterns").as_deref(),
+                pages
+                    .editor_console_value("negative_patterns", cx)
+                    .as_deref(),
                 Some("[]")
             );
             assert_eq!(
-                pages.editor_console_value("positive_count").as_deref(),
+                pages.editor_console_value("positive_count", cx).as_deref(),
                 Some("0")
             );
             assert_eq!(
-                pages.editor_console_value("negative_count").as_deref(),
+                pages.editor_console_value("negative_count", cx).as_deref(),
                 Some("0")
             );
-            assert_eq!(pages.editor_console_value("selected_positive"), None);
-            assert_eq!(pages.editor_console_value("selected_negative"), None);
+            assert_eq!(pages.editor_console_value("selected_positive", cx), None);
+            assert_eq!(pages.editor_console_value("selected_negative", cx), None);
             assert_eq!(
-                pages.editor_console_value("dialog_open").as_deref(),
+                pages.editor_console_value("dialog_open", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_console_value("encoding_open").as_deref(),
+                pages.editor_console_value("encoding_open", cx).as_deref(),
                 Some("false")
             );
             assert!(!pages.editor_console_is_dirty(cx));
@@ -284,14 +290,14 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("dialog_open")
+                .editor_console_value("dialog_open", cx)
                 .as_deref(),
             Some("false")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("positive_count")
+                .editor_console_value("positive_count", cx)
                 .as_deref(),
             Some("0")
         );
@@ -302,7 +308,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("use_soft_wraps")
+                .editor_console_value("use_soft_wraps", cx)
                 .as_deref(),
             Some("true")
         );
@@ -312,7 +318,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("use_soft_wraps")
+                .editor_console_value("use_soft_wraps", cx)
                 .as_deref(),
             Some("false")
         );
@@ -341,7 +347,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("override_cycle_buffer_size")
+                .editor_console_value("override_cycle_buffer_size", cx)
                 .as_deref(),
             Some("true")
         );
@@ -373,7 +379,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("override_cycle_buffer_size")
+                .editor_console_value("override_cycle_buffer_size", cx)
                 .as_deref(),
             Some("false")
         );
@@ -402,7 +408,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("encoding_open")
+                .editor_console_value("encoding_open", cx)
                 .as_deref(),
             Some("true")
         );
@@ -434,7 +440,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("encoding_open")
+                .editor_console_value("encoding_open", cx)
                 .as_deref(),
             Some("false")
         );
@@ -449,16 +455,18 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
             let pages = pages_entity.read(cx);
             assert_eq!(
                 pages
-                    .editor_console_value("default_console_encoding")
+                    .editor_console_value("default_console_encoding", cx)
                     .as_deref(),
                 Some("UTF-8")
             );
             assert_eq!(
-                pages.editor_console_value("encoding_display").as_deref(),
+                pages
+                    .editor_console_value("encoding_display", cx)
+                    .as_deref(),
                 Some("UTF-8")
             );
             assert_eq!(
-                pages.editor_console_value("encoding_open").as_deref(),
+                pages.editor_console_value("encoding_open", cx).as_deref(),
                 Some("false")
             );
             assert!(pages.editor_console_is_dirty(cx));
@@ -470,7 +478,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("default_console_encoding")
+                .editor_console_value("default_console_encoding", cx)
                 .as_deref(),
             Some("ISO-8859-1")
         );
@@ -481,11 +489,13 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_console_value("default_console_encoding"),
+                pages.editor_console_value("default_console_encoding", cx),
                 Some(String::new())
             );
             assert_eq!(
-                pages.editor_console_value("encoding_display").as_deref(),
+                pages
+                    .editor_console_value("encoding_display", cx)
+                    .as_deref(),
                 Some("<系统默认: UTF-8>")
             );
             assert!(!pages.editor_console_is_dirty(cx));
@@ -510,15 +520,15 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_console_value("dialog_open").as_deref(),
+                pages.editor_console_value("dialog_open", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
-                pages.editor_console_value("dialog_target").as_deref(),
+                pages.editor_console_value("dialog_target", cx).as_deref(),
                 Some("positive")
             );
             assert_eq!(
-                pages.editor_console_value("dialog_editing").as_deref(),
+                pages.editor_console_value("dialog_editing", cx).as_deref(),
                 Some("")
             );
         }
@@ -540,7 +550,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("dialog_open")
+                .editor_console_value("dialog_open", cx)
                 .as_deref(),
             Some("true")
         );
@@ -553,19 +563,23 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_console_value("dialog_open").as_deref(),
+                pages.editor_console_value("dialog_open", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_console_value("positive_count").as_deref(),
+                pages.editor_console_value("positive_count", cx).as_deref(),
                 Some("1")
             );
             assert_eq!(
-                pages.editor_console_value("selected_positive").as_deref(),
+                pages
+                    .editor_console_value("selected_positive", cx)
+                    .as_deref(),
                 Some("0")
             );
             assert_eq!(
-                pages.editor_console_value("positive_patterns").as_deref(),
+                pages
+                    .editor_console_value("positive_patterns", cx)
+                    .as_deref(),
                 Some(json!(["  "]).to_string().as_str())
             );
             assert!(pages.editor_console_is_dirty(cx));
@@ -584,15 +598,19 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_console_value("positive_count").as_deref(),
+                pages.editor_console_value("positive_count", cx).as_deref(),
                 Some("2")
             );
             assert_eq!(
-                pages.editor_console_value("selected_positive").as_deref(),
+                pages
+                    .editor_console_value("selected_positive", cx)
+                    .as_deref(),
                 Some("1")
             );
             assert_eq!(
-                pages.editor_console_value("positive_patterns").as_deref(),
+                pages
+                    .editor_console_value("positive_patterns", cx)
+                    .as_deref(),
                 Some(json!(["  ", "at foo."]).to_string().as_str())
             );
         }
@@ -604,7 +622,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("dialog_editing")
+                .editor_console_value("dialog_editing", cx)
                 .as_deref(),
             Some("1")
         );
@@ -616,11 +634,15 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_console_value("positive_patterns").as_deref(),
+                pages
+                    .editor_console_value("positive_patterns", cx)
+                    .as_deref(),
                 Some(json!(["  ", "BETA"]).to_string().as_str())
             );
             assert_eq!(
-                pages.editor_console_value("selected_positive").as_deref(),
+                pages
+                    .editor_console_value("selected_positive", cx)
+                    .as_deref(),
                 Some("1")
             );
         }
@@ -637,14 +659,14 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("dialog_open")
+                .editor_console_value("dialog_open", cx)
                 .as_deref(),
             Some("false")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("positive_patterns")
+                .editor_console_value("positive_patterns", cx)
                 .as_deref(),
             Some(json!(["  ", "BETA"]).to_string().as_str())
         );
@@ -656,14 +678,14 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("dialog_open")
+                .editor_console_value("dialog_open", cx)
                 .as_deref(),
             Some("false")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("positive_count")
+                .editor_console_value("positive_count", cx)
                 .as_deref(),
             Some("2")
         );
@@ -673,7 +695,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("dialog_editing")
+                .editor_console_value("dialog_editing", cx)
                 .as_deref(),
             Some("1")
         );
@@ -683,7 +705,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("dialog_open")
+                .editor_console_value("dialog_open", cx)
                 .as_deref(),
             Some("false")
         );
@@ -694,7 +716,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("dialog_target")
+                .editor_console_value("dialog_target", cx)
                 .as_deref(),
             Some("negative")
         );
@@ -709,15 +731,19 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         {
             let pages = pages_entity.read(cx);
             assert_eq!(
-                pages.editor_console_value("negative_count").as_deref(),
+                pages.editor_console_value("negative_count", cx).as_deref(),
                 Some("1")
             );
             assert_eq!(
-                pages.editor_console_value("selected_negative").as_deref(),
+                pages
+                    .editor_console_value("selected_negative", cx)
+                    .as_deref(),
                 Some("0")
             );
             assert_eq!(
-                pages.editor_console_value("negative_patterns").as_deref(),
+                pages
+                    .editor_console_value("negative_patterns", cx)
+                    .as_deref(),
                 Some(json!(["ignore"]).to_string().as_str())
             );
         }
@@ -730,14 +756,14 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("positive_patterns")
+                .editor_console_value("positive_patterns", cx)
                 .as_deref(),
             Some(json!(["  "]).to_string().as_str())
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("selected_positive")
+                .editor_console_value("selected_positive", cx)
                 .as_deref(),
             Some("0")
         );
@@ -746,14 +772,14 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("positive_patterns")
+                .editor_console_value("positive_patterns", cx)
                 .as_deref(),
             Some("[]")
         );
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("selected_positive"),
+                .editor_console_value("selected_positive", cx),
             None
         );
         assert!(window.try_find("settings-console-fold-empty").is_some());
@@ -764,7 +790,7 @@ fn editor_console_page_controls_defaults_linkage_encoding_fold_lists(cx: &mut Te
         assert_eq!(
             pages_entity
                 .read(cx)
-                .editor_console_value("negative_patterns")
+                .editor_console_value("negative_patterns", cx)
                 .as_deref(),
             Some("[]")
         );
@@ -818,27 +844,31 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
             let pages = pages_entity.read(cx);
             assert!(!pages.editor_console_is_dirty(cx));
             assert_eq!(
-                pages.editor_console_value("use_soft_wraps").as_deref(),
+                pages.editor_console_value("use_soft_wraps", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .editor_console_value("override_cycle_buffer_size")
+                    .editor_console_value("override_cycle_buffer_size", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .editor_console_value("default_console_encoding")
+                    .editor_console_value("default_console_encoding", cx)
                     .as_deref(),
                 Some("UTF-8")
             );
             assert_eq!(
-                pages.editor_console_value("positive_patterns").as_deref(),
+                pages
+                    .editor_console_value("positive_patterns", cx)
+                    .as_deref(),
                 Some(json!(["  ", "at foo."]).to_string().as_str())
             );
             assert_eq!(
-                pages.editor_console_value("negative_patterns").as_deref(),
+                pages
+                    .editor_console_value("negative_patterns", cx)
+                    .as_deref(),
                 Some(json!(["ignore"]).to_string().as_str())
             );
         }
@@ -920,37 +950,41 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
             let pages = pages_entity.read(cx);
             assert!(!pages.editor_console_is_dirty(cx));
             assert_eq!(
-                pages.editor_console_value("use_soft_wraps").as_deref(),
+                pages.editor_console_value("use_soft_wraps", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .editor_console_value("override_cycle_buffer_size")
+                    .editor_console_value("override_cycle_buffer_size", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .editor_console_value("default_console_encoding")
+                    .editor_console_value("default_console_encoding", cx)
                     .as_deref(),
                 Some("UTF-8")
             );
             assert_eq!(
-                pages.editor_console_value("positive_patterns").as_deref(),
+                pages
+                    .editor_console_value("positive_patterns", cx)
+                    .as_deref(),
                 Some(json!(["  ", "at foo."]).to_string().as_str())
             );
             assert_eq!(
-                pages.editor_console_value("negative_patterns").as_deref(),
+                pages
+                    .editor_console_value("negative_patterns", cx)
+                    .as_deref(),
                 Some(json!(["ignore"]).to_string().as_str())
             );
-            assert_eq!(pages.editor_console_value("selected_positive"), None);
-            assert_eq!(pages.editor_console_value("selected_negative"), None);
+            assert_eq!(pages.editor_console_value("selected_positive", cx), None);
+            assert_eq!(pages.editor_console_value("selected_negative", cx), None);
             assert_eq!(
-                pages.editor_console_value("dialog_open").as_deref(),
+                pages.editor_console_value("dialog_open", cx).as_deref(),
                 Some("false")
             );
             assert_eq!(
-                pages.editor_console_value("encoding_open").as_deref(),
+                pages.editor_console_value("encoding_open", cx).as_deref(),
                 Some("false")
             );
         }
@@ -979,31 +1013,37 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
             let pages = pages2.read(cx);
             assert!(!pages.editor_console_is_dirty(cx));
             assert_eq!(
-                pages.editor_console_value("use_soft_wraps").as_deref(),
+                pages.editor_console_value("use_soft_wraps", cx).as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .editor_console_value("override_cycle_buffer_size")
+                    .editor_console_value("override_cycle_buffer_size", cx)
                     .as_deref(),
                 Some("true")
             );
             assert_eq!(
                 pages
-                    .editor_console_value("default_console_encoding")
+                    .editor_console_value("default_console_encoding", cx)
                     .as_deref(),
                 Some("UTF-8")
             );
             assert_eq!(
-                pages.editor_console_value("encoding_display").as_deref(),
+                pages
+                    .editor_console_value("encoding_display", cx)
+                    .as_deref(),
                 Some("UTF-8")
             );
             assert_eq!(
-                pages.editor_console_value("positive_patterns").as_deref(),
+                pages
+                    .editor_console_value("positive_patterns", cx)
+                    .as_deref(),
                 Some(json!(["  ", "at foo."]).to_string().as_str())
             );
             assert_eq!(
-                pages.editor_console_value("negative_patterns").as_deref(),
+                pages
+                    .editor_console_value("negative_patterns", cx)
+                    .as_deref(),
                 Some(json!(["ignore"]).to_string().as_str())
             );
         }
@@ -1045,19 +1085,25 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
             let pages = pages2.read(cx);
             assert!(!pages.editor_console_is_dirty(cx));
             assert_eq!(
-                pages.editor_console_value("default_console_encoding"),
+                pages.editor_console_value("default_console_encoding", cx),
                 Some(String::new())
             );
             assert_eq!(
-                pages.editor_console_value("encoding_display").as_deref(),
+                pages
+                    .editor_console_value("encoding_display", cx)
+                    .as_deref(),
                 Some("<系统默认: UTF-8>")
             );
             assert_eq!(
-                pages.editor_console_value("positive_patterns").as_deref(),
+                pages
+                    .editor_console_value("positive_patterns", cx)
+                    .as_deref(),
                 Some(json!(["a", "B", "B"]).to_string().as_str())
             );
             assert_eq!(
-                pages.editor_console_value("negative_patterns").as_deref(),
+                pages
+                    .editor_console_value("negative_patterns", cx)
+                    .as_deref(),
                 Some(json!(["keep"]).to_string().as_str())
             );
         }
@@ -1067,11 +1113,13 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
         {
             let pages = pages2.read(cx);
             assert_eq!(
-                pages.editor_console_value("positive_count").as_deref(),
+                pages.editor_console_value("positive_count", cx).as_deref(),
                 Some("4")
             );
             assert_eq!(
-                pages.editor_console_value("selected_positive").as_deref(),
+                pages
+                    .editor_console_value("selected_positive", cx)
+                    .as_deref(),
                 Some("3")
             );
             assert!(!pages.editor_console_is_dirty(cx));
@@ -1081,11 +1129,13 @@ fn editor_console_page_apply_persist_discard_reopen_clamp_schema(cx: &mut TestAp
         {
             let pages = pages2.read(cx);
             assert_eq!(
-                pages.editor_console_value("positive_count").as_deref(),
+                pages.editor_console_value("positive_count", cx).as_deref(),
                 Some("3")
             );
             assert_eq!(
-                pages.editor_console_value("selected_positive").as_deref(),
+                pages
+                    .editor_console_value("selected_positive", cx)
+                    .as_deref(),
                 Some("2")
             );
             assert!(!pages.editor_console_is_dirty(cx));

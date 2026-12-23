@@ -73,9 +73,10 @@ use crate::api::settings::ui::controls;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
-use super::SettingsPagesHost;
+use super::owned_page::{OwnedPage, OwnedPageState};
+use super::{PageInitContext, SettingsPagesHost};
 
-const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.code.folding");
+const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.code.folding.");
 
 const KEY_SHOW_FOLDING_ARROWS: &str = "show_folding_arrows";
 const KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER: &str = "folding_outline_shown_only_on_hover";
@@ -111,7 +112,7 @@ fn hsla(hex: u32) -> Hsla {
 }
 
 fn storage_key(key: &str) -> String {
-    format!("{PREFIX}.{key}")
+    format!("{PREFIX}{key}")
 }
 
 fn arrows_mode_label(on_hover: bool) -> &'static str {
@@ -493,6 +494,8 @@ fn register_schema(settings: Option<&SettingsService>) {
 
 /// 代码折叠页草稿状态：33 个布尔草稿/基线与 YAML 整数输入框（输入框实体持文本草稿）。
 pub(super) struct EditorFoldingUiState {
+    settings: Option<SettingsService>,
+    _input_watch: Subscription,
     values: BTreeMap<&'static str, bool>,
     baseline: BTreeMap<&'static str, bool>,
     yaml_length_input: Entity<InputState>,
@@ -500,31 +503,37 @@ pub(super) struct EditorFoldingUiState {
     open_menu: Option<&'static str>,
 }
 
-impl EditorFoldingUiState {
-    pub(super) fn new(
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) -> Self {
+pub(super) fn init_page(
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
+    init: &PageInitContext,
+) -> OwnedPage<EditorFoldingUiState> {
+    OwnedPage::new(cx, |cx| {
+        let settings = init.settings.as_ref();
         register_schema(settings);
         let values = load_all_bools(settings);
         let yaml_length_text = load_yaml_length_limit(settings).to_string();
         let yaml_length_input = cx.new(|cx| {
             InputState::new(window, cx).default_value(SharedString::from(yaml_length_text.clone()))
         });
-        Self {
+        let input_watch = cx.subscribe(&yaml_length_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        EditorFoldingUiState {
+            settings: init.settings.clone(),
+            _input_watch: input_watch,
             baseline: values.clone(),
             values,
             yaml_length_input,
             baseline_yaml_length_text: yaml_length_text,
             open_menu: None,
         }
-    }
+    })
+}
 
-    pub(super) fn input_entities(&self) -> Vec<Entity<InputState>> {
-        vec![self.yaml_length_input.clone()]
-    }
-
+impl EditorFoldingUiState {
     fn bool_value(&self, key: &str) -> bool {
         self.values.get(key).copied().unwrap_or_else(|| {
             bool_option(key)
@@ -549,94 +558,6 @@ impl EditorFoldingUiState {
     fn yaml_length_text(&self, cx: &App) -> String {
         self.yaml_length_input.read(cx).value().to_string()
     }
-
-    pub(super) fn is_dirty(&self, cx: &App) -> bool {
-        if self.values != self.baseline {
-            return true;
-        }
-        self.yaml_length_text(cx) != self.baseline_yaml_length_text
-    }
-
-    pub(super) fn validate(&self, cx: &App) -> Result<(), String> {
-        let text = self.yaml_length_text(cx);
-        match parse_yaml_length(&text) {
-            Some(_) => Ok(()),
-            None => Err(YAML_LENGTH_ERROR.to_string()),
-        }
-    }
-
-    pub(super) fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        let mut updates = Vec::new();
-        for option in all_bool_options() {
-            let current = self.bool_value(option.key);
-            let baseline = self
-                .baseline
-                .get(option.key)
-                .copied()
-                .unwrap_or(option.default);
-            if current != baseline {
-                updates.push((
-                    storage_key(option.key),
-                    SettingScope::Application,
-                    Value::Bool(current),
-                ));
-            }
-        }
-        let yaml_text = self.yaml_length_text(cx);
-        if yaml_text != self.baseline_yaml_length_text
-            && let Some(limit) = parse_yaml_length(&yaml_text)
-        {
-            let baseline_limit = parse_yaml_length(&self.baseline_yaml_length_text)
-                .unwrap_or(DEFAULT_YAML_LENGTH_LIMIT);
-            if limit != baseline_limit {
-                updates.push((
-                    storage_key(KEY_YAML_ABBREVIATION_LENGTH_LIMIT),
-                    SettingScope::Application,
-                    Value::from(limit),
-                ));
-            }
-        }
-        updates
-    }
-
-    pub(super) fn mark_saved(&mut self, cx: &App) {
-        self.baseline = self.values.clone();
-        self.baseline_yaml_length_text = self.yaml_length_text(cx);
-        self.open_menu = None;
-    }
-
-    pub(super) fn reload(
-        &mut self,
-        settings: Option<&SettingsService>,
-        window: &mut Window,
-        cx: &mut Context<SettingsPagesHost>,
-    ) {
-        self.values = load_all_bools(settings);
-        self.baseline = self.values.clone();
-        let yaml_length_text = load_yaml_length_limit(settings).to_string();
-        self.baseline_yaml_length_text = yaml_length_text.clone();
-        self.yaml_length_input.update(cx, |input, cx| {
-            input.set_value(yaml_length_text, window, cx);
-        });
-        self.open_menu = None;
-    }
-}
-
-pub(super) fn watch_inputs(
-    state: &EditorFoldingUiState,
-    cx: &mut Context<SettingsPagesHost>,
-) -> Vec<Subscription> {
-    state
-        .input_entities()
-        .into_iter()
-        .map(|input| {
-            cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            })
-        })
-        .collect()
 }
 
 fn mode_combo_box(
@@ -826,7 +747,7 @@ fn checkbox_option_row(
 fn checkbox_rows(
     options: &[BoolOption],
     state: &EditorFoldingUiState,
-    weak: &WeakEntity<SettingsPagesHost>,
+    weak: &WeakEntity<EditorFoldingUiState>,
     s: &Settings,
     cx: &App,
 ) -> Vec<AnyElement> {
@@ -870,126 +791,90 @@ fn disabled_field(text: String, s: &Settings) -> AnyElement {
         .into_any_element()
 }
 
-impl SettingsPagesHost {
-    fn editor_folding_settings(&self) -> Option<SettingsService> {
-        self.page_settings()
+impl OwnedPageState for EditorFoldingUiState {
+    const PAGE_ID: &'static str = "editor.code.folding";
+    const KEY_PREFIX: &'static str = PREFIX;
+    const CONTENT_WIDTH: Option<f32> = Some(PAGE_WIDTH);
+
+    fn input_entities(&self) -> Vec<Entity<InputState>> {
+        vec![self.yaml_length_input.clone()]
     }
 
-    pub(super) fn editor_folding_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = self.editor_folding_settings();
-        self.editor_folding_ui.reload(settings.as_ref(), window, cx);
-        cx.notify();
+    fn is_dirty(&self, cx: &App) -> bool {
+        if self.values != self.baseline {
+            return true;
+        }
+        self.yaml_length_text(cx) != self.baseline_yaml_length_text
     }
 
-    pub(super) fn editor_folding_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
-        self.editor_folding_ui.build_updates(cx)
+    fn validate(&self, cx: &App) -> Result<(), String> {
+        let text = self.yaml_length_text(cx);
+        match parse_yaml_length(&text) {
+            Some(_) => Ok(()),
+            None => Err(YAML_LENGTH_ERROR.to_string()),
+        }
     }
 
-    pub(super) fn editor_folding_mark_saved(&mut self, cx: &App) {
-        self.editor_folding_ui.mark_saved(cx);
-    }
-
-    pub(super) fn editor_folding_dirty(&self, cx: &App) -> bool {
-        self.editor_folding_ui.is_dirty(cx)
-    }
-
-    pub(super) fn editor_folding_validate(&self, cx: &App) -> Result<(), String> {
-        self.editor_folding_ui.validate(cx)
-    }
-
-    pub fn editor_folding_is_dirty(&self, cx: &App) -> bool {
-        self.editor_folding_ui.is_dirty(cx)
-    }
-
-    pub fn editor_folding_input(&self, field: &str) -> Option<Entity<InputState>> {
-        match field {
-            "yaml_length_limit" | "yaml_abbreviation_length_limit" | "length_limit" => {
-                Some(self.editor_folding_ui.yaml_length_input.clone())
+    fn build_updates(&self, cx: &App) -> Vec<(String, SettingScope, Value)> {
+        let mut updates = Vec::new();
+        for option in all_bool_options() {
+            let current = self.bool_value(option.key);
+            let baseline = self
+                .baseline
+                .get(option.key)
+                .copied()
+                .unwrap_or(option.default);
+            if current != baseline {
+                updates.push((
+                    storage_key(option.key),
+                    SettingScope::Application,
+                    Value::Bool(current),
+                ));
             }
-            _ => None,
         }
-    }
-
-    /// 页面状态观察（测试/宿主）：接受持久化 key 后缀、复选框元素 id 或别名。
-    /// YAML 整数框文本请经 `editor_folding_input("yaml_length_limit")` 读取。
-    pub fn editor_folding_value(&self, id: &str) -> Option<String> {
-        let state = &self.editor_folding_ui;
-        if let Some(option) = bool_option(id) {
-            return Some(state.bool_value(option.key).to_string());
-        }
-        let stripped = id
-            .strip_prefix("settings-editor-code-folding-")
-            .unwrap_or(id)
-            .replace('-', "_");
-        if let Some(option) = bool_option(&stripped) {
-            return Some(state.bool_value(option.key).to_string());
-        }
-        let normalized = id.replace('-', "_");
-        if let Some(option) = bool_option(&normalized) {
-            return Some(state.bool_value(option.key).to_string());
-        }
-        match id {
-            "arrows_mode" => {
-                let value = if state.bool_value(KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER) {
-                    "on_hover"
-                } else {
-                    "always"
-                };
-                Some(value.to_string())
+        let yaml_text = self.yaml_length_text(cx);
+        if yaml_text != self.baseline_yaml_length_text
+            && let Some(limit) = parse_yaml_length(&yaml_text)
+        {
+            let baseline_limit = parse_yaml_length(&self.baseline_yaml_length_text)
+                .unwrap_or(DEFAULT_YAML_LENGTH_LIMIT);
+            if limit != baseline_limit {
+                updates.push((
+                    storage_key(KEY_YAML_ABBREVIATION_LENGTH_LIMIT),
+                    SettingScope::Application,
+                    Value::from(limit),
+                ));
             }
-            "arrows_mode_label" => Some(
-                arrows_mode_label(state.bool_value(KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER))
-                    .to_string(),
-            ),
-            "yaml_units" | "yaml_length_units" => {
-                Some(yaml_units_label(DEFAULT_YAML_LENGTH_LIMIT).to_string())
-            }
-            "open_menu" => state.open_menu.map(str::to_string),
-            _ => None,
         }
+        updates
     }
 
-    pub fn editor_folding_menu_open(&self) -> Option<String> {
-        self.editor_folding_ui.open_menu.map(str::to_string)
+    fn mark_saved(&mut self, cx: &App) {
+        self.baseline = self.values.clone();
+        self.baseline_yaml_length_text = self.yaml_length_text(cx);
+        self.open_menu = None;
     }
 
-    fn editor_folding_toggle_bool(&mut self, key: &'static str, cx: &mut Context<Self>) {
-        self.editor_folding_ui.toggle_bool(key);
+    fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.settings.as_ref();
+        self.values = load_all_bools(settings);
+        self.baseline = self.values.clone();
+        let yaml_length_text = load_yaml_length_limit(settings).to_string();
+        self.baseline_yaml_length_text = yaml_length_text.clone();
+        self.yaml_length_input.update(cx, |input, cx| {
+            input.set_value(yaml_length_text, window, cx);
+        });
+        self.open_menu = None;
         cx.notify();
     }
 
-    fn editor_folding_toggle_menu(&mut self, cx: &mut Context<Self>) {
-        self.editor_folding_ui.open_menu =
-            if self.editor_folding_ui.open_menu == Some(MENU_ARROWS_MODE) {
-                None
-            } else {
-                Some(MENU_ARROWS_MODE)
-            };
-        cx.notify();
-    }
-
-    fn editor_folding_close_menu(&mut self, cx: &mut Context<Self>) {
-        if self.editor_folding_ui.open_menu.is_some() {
-            self.editor_folding_ui.open_menu = None;
-            cx.notify();
-        }
-    }
-
-    fn editor_folding_pick_arrows_mode(&mut self, on_hover: bool, cx: &mut Context<Self>) {
-        self.editor_folding_ui
-            .set_bool(KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER, on_hover);
-        self.editor_folding_ui.open_menu = None;
-        cx.notify();
-    }
-
-    pub(super) fn editor_folding_page(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let state = &self.editor_folding_ui;
-        let show_arrows = state.bool_value(KEY_SHOW_FOLDING_ARROWS);
-        let show_bottom_arrows = state.bool_value(KEY_SHOW_BOTTOM_ARROWS);
-        let hover_only = state.bool_value(KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER);
-        let yaml_enabled = state.bool_value(KEY_YAML_USE_ABBREVIATION);
-        let yaml_text = state.yaml_length_text(cx);
-        let open_menu = state.open_menu;
+    fn render(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let show_arrows = self.bool_value(KEY_SHOW_FOLDING_ARROWS);
+        let show_bottom_arrows = self.bool_value(KEY_SHOW_BOTTOM_ARROWS);
+        let hover_only = self.bool_value(KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER);
+        let yaml_enabled = self.bool_value(KEY_YAML_USE_ABBREVIATION);
+        let yaml_text = self.yaml_length_text(cx);
+        let open_menu = self.open_menu;
         let weak = cx.weak_entity();
 
         // ---------- 顶部行 1：显示代码折叠箭头 + 下拉（始终/鼠标悬停时） ----------
@@ -1067,7 +952,7 @@ impl SettingsPagesHost {
                 s,
                 move |_: &ClickEvent, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
-                        if this.editor_folding_ui.bool_value(KEY_SHOW_FOLDING_ARROWS) {
+                        if this.bool_value(KEY_SHOW_FOLDING_ARROWS) {
                             this.editor_folding_toggle_bool(KEY_SHOW_BOTTOM_ARROWS, cx);
                         }
                     });
@@ -1105,11 +990,11 @@ impl SettingsPagesHost {
             );
 
         // ---------- 各组复选行 ----------
-        let general_rows = checkbox_rows(&GENERAL_OPTIONS, state, &weak, s, cx);
-        let java_rows = checkbox_rows(&JAVA_OPTIONS, state, &weak, s, cx);
-        let json_rows = checkbox_rows(&JSON_OPTIONS, state, &weak, s, cx);
-        let markdown_rows = checkbox_rows(&MARKDOWN_OPTIONS, state, &weak, s, cx);
-        let xml_rows = checkbox_rows(&XML_OPTIONS, state, &weak, s, cx);
+        let general_rows = checkbox_rows(&GENERAL_OPTIONS, self, &weak, s, cx);
+        let java_rows = checkbox_rows(&JAVA_OPTIONS, self, &weak, s, cx);
+        let json_rows = checkbox_rows(&JSON_OPTIONS, self, &weak, s, cx);
+        let markdown_rows = checkbox_rows(&MARKDOWN_OPTIONS, self, &weak, s, cx);
+        let xml_rows = checkbox_rows(&XML_OPTIONS, self, &weak, s, cx);
 
         // ---------- YAML 行：复选 + 整数输入框 + 单位标签 ----------
         let yaml_row = {
@@ -1126,7 +1011,7 @@ impl SettingsPagesHost {
                 },
             );
             let yaml_input_field: AnyElement = if yaml_enabled {
-                let input = Input::new(&state.yaml_length_input)
+                let input = Input::new(&self.yaml_length_input)
                     .aria_label("折叠长度限制")
                     .cleanable(false)
                     .focus_bordered(false)
@@ -1374,5 +1259,106 @@ impl SettingsPagesHost {
             page = page.child(overlay);
         }
         page.into_any_element()
+    }
+}
+
+impl SettingsPagesHost {
+    pub fn editor_folding_is_dirty(&self, cx: &App) -> bool {
+        self.owned_page_state::<EditorFoldingUiState>(cx)
+            .is_dirty(cx)
+    }
+
+    pub fn editor_folding_input(&self, field: &str, cx: &App) -> Option<Entity<InputState>> {
+        self.owned_page_state::<EditorFoldingUiState>(cx)
+            .input(field)
+    }
+
+    /// 页面状态观察（测试/宿主）：接受持久化 key 后缀、复选框元素 id 或别名。
+    /// YAML 整数框文本请经 `editor_folding_input("yaml_length_limit", cx)` 读取。
+    pub fn editor_folding_value(&self, id: &str, cx: &App) -> Option<String> {
+        self.owned_page_state::<EditorFoldingUiState>(cx).value(id)
+    }
+
+    pub fn editor_folding_menu_open(&self, cx: &App) -> Option<String> {
+        self.owned_page_state::<EditorFoldingUiState>(cx)
+            .menu_open()
+    }
+}
+
+impl EditorFoldingUiState {
+    fn input(&self, field: &str) -> Option<Entity<InputState>> {
+        match field {
+            "yaml_length_limit" | "yaml_abbreviation_length_limit" | "length_limit" => {
+                Some(self.yaml_length_input.clone())
+            }
+            _ => None,
+        }
+    }
+
+    fn value(&self, id: &str) -> Option<String> {
+        if let Some(option) = bool_option(id) {
+            return Some(self.bool_value(option.key).to_string());
+        }
+        let stripped = id
+            .strip_prefix("settings-editor-code-folding-")
+            .unwrap_or(id)
+            .replace('-', "_");
+        if let Some(option) = bool_option(&stripped) {
+            return Some(self.bool_value(option.key).to_string());
+        }
+        let normalized = id.replace('-', "_");
+        if let Some(option) = bool_option(&normalized) {
+            return Some(self.bool_value(option.key).to_string());
+        }
+        match id {
+            "arrows_mode" => {
+                let value = if self.bool_value(KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER) {
+                    "on_hover"
+                } else {
+                    "always"
+                };
+                Some(value.to_string())
+            }
+            "arrows_mode_label" => Some(
+                arrows_mode_label(self.bool_value(KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER))
+                    .to_string(),
+            ),
+            "yaml_units" | "yaml_length_units" => {
+                Some(yaml_units_label(DEFAULT_YAML_LENGTH_LIMIT).to_string())
+            }
+            "open_menu" => self.open_menu.map(str::to_string),
+            _ => None,
+        }
+    }
+
+    fn menu_open(&self) -> Option<String> {
+        self.open_menu.map(str::to_string)
+    }
+
+    fn editor_folding_toggle_bool(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        self.toggle_bool(key);
+        cx.notify();
+    }
+
+    fn editor_folding_toggle_menu(&mut self, cx: &mut Context<Self>) {
+        self.open_menu = if self.open_menu == Some(MENU_ARROWS_MODE) {
+            None
+        } else {
+            Some(MENU_ARROWS_MODE)
+        };
+        cx.notify();
+    }
+
+    fn editor_folding_close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.open_menu.is_some() {
+            self.open_menu = None;
+            cx.notify();
+        }
+    }
+
+    fn editor_folding_pick_arrows_mode(&mut self, on_hover: bool, cx: &mut Context<Self>) {
+        self.set_bool(KEY_FOLDING_OUTLINE_SHOWN_ONLY_ON_HOVER, on_hover);
+        self.open_menu = None;
+        cx.notify();
     }
 }

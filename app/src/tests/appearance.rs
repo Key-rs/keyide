@@ -30,6 +30,8 @@ fn install_host(cx: &mut App) {
             apply_editor_surface: Rc::new(crate::theme::apply_editor_surface),
             sync_overlay_offsets: Rc::new(crate::app::sync_overlay_offsets),
             sync_icons_to_theme_mode: Rc::new(crate::theme::icons::sync_to_theme_mode),
+            read_locale_compatibility: Rc::new(|_| None),
+            write_locale_compatibility: Rc::new(|_, _| Ok(())),
         },
     );
 }
