@@ -1097,3 +1097,14 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 实时对比（内容区裁剪 596×540，`diff_gt24` 占比 / mean_abs）：`language.default-xml-schemas` **2.88% / 5.71**；`language.xml.catalog` **0.35% / 0.34**；`language.json-schema.remote` **6.81% / 7.84**；`language.json-schema` **1.58% / 1.93**。残差主要为中英文文案字宽/字体、实时参考窗口搜索高亮橙框与主题底色差；证物保存于 `.scratch/ui-parity-rework/settings/<page>/{after,compare,diff}.json` 及 `.scratch/keyide-<page>.png`。
 - 测试：新增 `app/src/tests/settings/language_schema_pages_tests.rs` 4 条（四页默认/联动/Apply 持久化/discard/校验/弹层/几何断言）；四个页面模块内新增 5 条单元测试（其余页 module 自带）；全量门禁 **1285 passed / 5 ignored / 0 failed**（根 473 = 469+4；`keyide-ui` 237 = 232+5；其余计数不变）。
 - 代码提交：`9a4b60b feat(settings): 恢复并实现 Schemas and DTDs 四页`；备份标签 `backup/pre-set8b-b1-2026-12-23`（f7a4087）、`backup/set8b-b1-complete-2026-12-23`。
+
+## 61. SET-8B B2：Proofread 恢复（`group.editor.proofread` + `editor.spelling` + `editor.grazi`）（2026-12-23）
+
+- 参考：本机 IDEA Community OSS 实时窗口重新采集 `.scratch/idea-ref/settings/editor.spelling.png` 与 `editor.grazi.png`（884×692）；与 `.scratch/specs/editor-{spelling,grazi}.md` 对照控件/默认值/作用域。当前实时参考侧栏分隔线 x262，内容原点 (279,85)，keyide 标准页面原点 (272,85)、596×540，对比统一裁内容区 596×540。
+- 恢复：生产描述符新增 `group.editor.proofread`（`proofread`/`ProofreadConfigurable`，owner `grazi`，parent `group.editor`）、`editor.spelling`（Project，`reference.settings.ide.settings.spelling`）、`editor.grazi`（Application，`reference.settingsdialog.project.grazie`）；目录断言更新并移除测试夹具中的 Proofread 分组/两页及旧臆造通用规格。
+- 实现：
+  - `editor_spelling_page.rs`：Project 作用域 `use_single_dictionary`（false）/`dictionary_to_save`（application/project，默认 project）/`custom_dictionaries`/`project_words` + Application `application_words`；单字典复选与 combo 禁用联动/applyIfEnabled；自定义字典表（固定 2 默认内置行 + 自定义路径，行高 21）、工具栏 +/−/✎；添加自定义字典弹层校验 `.dic/.txt/无扩展名`；接受单词列表（空态、添加弹层、trim、重复警告、删除、Apply 写 project_words 且清理 application_words 交集）；配置拼写检查链接导航 `editor.inspections`；无拼写引擎/原生文件选择器（应用内弹层，运行时未接线）。
+  - `editor_grazi_page.rs`：Application 作用域 `checking_context`/`suppressed`/`rule_changes`；Scope 页签 10 个文件类型勾选列表（180×230 裁剪盒）、检查位置 4 复选（字符串字面量默认关，注释/文档/提交消息默认开）；Rules 页签在无规则提供程序时显示真实空态（不伪造规则）；Exceptions 页签空态/已存例外列表与删除；Apply 持久化 checking_context/suppressed；无真实规则引擎/快速修复/添加例外（+ 按钮禁用，运行时未接线）。
+- 实时对比（内容区裁剪 596×540，`diff_gt24` / mean_abs）：`editor.spelling` **3.40% / 5.99**；`editor.grazi` **3.88% / 3.66**。残差主要中英文文案字宽/字体、实时窗口搜索高亮橙框与主题底色；证物 `.scratch/ui-parity-rework/settings/{editor.spelling,editor.grazi}/{after,compare,diff}.json`。
+- 测试：`app/src/tests/settings/proofread_pages_tests.rs` 2 条（Spelling 默认/combo 联动/applyIfEnabled/自定义字典弹层校验/单词去重与 Apply/链接导航；Grazi Scope 勾选/Apply/空态页签/几何）；全量门禁 **1287 passed / 5 ignored / 0 failed**（根 475 = 473+2；`keyide-ui` 237 不变；其余不变）。
+- 代码提交：`29ac898 feat(settings): 恢复并实现 Proofread 拼写与语法和风格页`；备份标签 `backup/pre-set8b-b2-2026-12-23`（0d4c730）、`backup/set8b-b2-complete-2026-12-23`。
