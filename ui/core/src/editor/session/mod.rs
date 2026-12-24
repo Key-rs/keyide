@@ -1311,6 +1311,7 @@ impl EditorSession {
         &mut self,
         marks: &[(PathBuf, Vec<u32>)],
         color: Hsla,
+        reserve_column: bool,
         cx: &mut Context<Self>,
     ) {
         for tab in &mut self.tabs {
@@ -1328,7 +1329,7 @@ impl EditorSession {
                     .map(|range| GutterDecoration::new(range).with_color(color))
                     .collect()
             };
-            if decorations.is_empty() {
+            if decorations.is_empty() && !reserve_column {
                 if let Some(collection) = tab.gutter_marks.take() {
                     collection.dispose(cx);
                 }

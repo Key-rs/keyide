@@ -19,7 +19,10 @@ use gpui_kit::{
 };
 
 use super::dropdown::TitleBarDropdownKind;
-use super::{TitleBarControl, TitleBarDisabled, TitleBarFocus, ToggleMainMenu};
+use super::{
+    DebugFromWidget, RunFromWidget, TitleBarControl, TitleBarDisabled, TitleBarFocus,
+    ToggleMainMenu,
+};
 use crate::actions::builtin::{
     BuildProjectAction, DebugActiveAction, GotoAction, OpenTitleBarDropdown, OpenToolwindowMenu,
     RunActiveConfigAction, StopActiveRunAction, ToggleSettingsEntryMenuAction,
@@ -33,6 +36,7 @@ pub(super) struct WidgetCtx<'a> {
     pub content: &'a TitleBarContent,
     pub focus: &'a TitleBarFocus,
     pub disabled: TitleBarDisabled,
+    pub workspace_actions: bool,
     pub cx: &'a App,
 }
 
@@ -323,6 +327,7 @@ pub(super) fn run_config_combo(ctx: WidgetCtx<'_>, name: &str) -> impl IntoEleme
         TitleBarControl::RunConfig,
         TitleBarDropdownKind::RunConfig.key(),
     )
+    .aria_label(name.to_owned())
     .child(icon(
         &current_icon(ctx.cx, ctx.content.icons.run_configuration),
         ctx.bar.icon_small,
@@ -487,24 +492,31 @@ fn solid_action<A: gpui_kit::Action + Clone + 'static>(
 }
 
 pub(super) fn run_button(ctx: WidgetCtx<'_>, running: bool) -> AnyElement {
+    if ctx.workspace_actions {
+        run_button_with_action(ctx, running, RunFromWidget)
+    } else {
+        run_button_with_action(ctx, running, RunActiveConfigAction)
+    }
+}
+
+fn run_button_with_action<A: gpui_kit::Action + Clone + 'static>(
+    ctx: WidgetCtx<'_>,
+    running: bool,
+    action: A,
+) -> AnyElement {
     let bar = ctx.bar;
     let disabled = ctx.is_disabled(TitleBarControl::Run);
     if running {
-        solid_action(
-            ctx,
-            TitleBarControl::Run,
-            RunActiveConfigAction,
-            bar.running_background,
-        )
-        .child(icon(
-            &current_icon(ctx.cx, ctx.content.icons.rerun),
-            bar.icon_small,
-            bar.running_foreground,
-        ))
-        .a11y_disabled(disabled)
-        .into_any_element()
+        solid_action(ctx, TitleBarControl::Run, action, bar.running_background)
+            .child(icon(
+                &current_icon(ctx.cx, ctx.content.icons.rerun),
+                bar.icon_small,
+                bar.running_foreground,
+            ))
+            .a11y_disabled(disabled)
+            .into_any_element()
     } else {
-        pressable_action(ctx, TitleBarControl::Run, RunActiveConfigAction)
+        pressable_action(ctx, TitleBarControl::Run, action)
             .w(bar.button_size)
             .child(icon(
                 &current_icon(ctx.cx, ctx.content.icons.run),
@@ -535,7 +547,12 @@ pub(super) fn stop_button(ctx: WidgetCtx<'_>) -> AnyElement {
 }
 
 pub(super) fn debug_button(ctx: WidgetCtx<'_>) -> impl IntoElement {
-    pressable_action(ctx, TitleBarControl::Debug, DebugActiveAction)
+    let button = if ctx.workspace_actions {
+        pressable_action(ctx, TitleBarControl::Debug, DebugFromWidget)
+    } else {
+        pressable_action(ctx, TitleBarControl::Debug, DebugActiveAction)
+    };
+    button
         .w(ctx.bar.button_size)
         .child(icon(
             &current_icon(ctx.cx, ctx.content.icons.debug),

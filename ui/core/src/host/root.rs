@@ -688,6 +688,64 @@ impl RootFrameHost {
         cx.notify();
     }
 
+    fn launch_from_frame(
+        frame: &mut crate::workbench::ide_frame::Workspace,
+        session: Option<&crate::runtime::workspace::WorkspaceSession>,
+        action: crate::workbench::ide_frame::FrameAction,
+        from_widget: bool,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<crate::workbench::ide_frame::Workspace>,
+    ) {
+        use crate::workbench::ide_frame::FrameAction;
+        let (error, group, panel) = match action {
+            FrameAction::RunActive => (
+                session.and_then(|session| {
+                    session.run().update(cx, |run, cx| {
+                        if from_widget {
+                            run.start_widget_configuration(cx).err()
+                        } else {
+                            run.start_active(cx).err()
+                        }
+                    })
+                }),
+                keyide_platform::notifications::RUN_GROUP,
+                "run",
+            ),
+            FrameAction::DebugActive => {
+                let error = if let Some((session, config)) = session.and_then(|session| {
+                    let run = session.run().read(cx);
+                    let config = if from_widget {
+                        run.widget_configuration()
+                    } else {
+                        run.active_configuration()
+                    };
+                    Some((session, config?.clone()))
+                }) {
+                    let debug = session.debug();
+                    let result = debug.update(cx, |debug, cx| debug.start_debug(&config, cx));
+                    if result.is_ok() {
+                        session
+                            .run()
+                            .update(cx, |run, cx| run.widget_debug_started(&config, cx));
+                    } else if !debug.read(cx).active() {
+                        session
+                            .run()
+                            .update(cx, |run, cx| run.forget_widget_debug(cx));
+                    }
+                    result.err()
+                } else {
+                    Some("当前工程没有可用于调试的运行配置".to_string())
+                };
+                (error, keyide_platform::notifications::DEBUG_GROUP, "debug")
+            }
+            _ => unreachable!("not a run widget launch action"),
+        };
+        if let Some(error) = error {
+            crate::notifications::warning(window, cx, group, error);
+        }
+        Self::reveal(frame, crate::panels::PanelName(panel), window, cx);
+    }
+
     fn run_build_action(
         &self,
         frame: &mut crate::workbench::ide_frame::Workspace,
@@ -761,6 +819,7 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
     fn observe_frame(
         &self,
         cx: &mut gpui_kit::Context<crate::workbench::ide_frame::Workspace>,
+        window: &Window,
         host_window: keyide_platform::ui::host::HostWindowId,
     ) {
         let Some(runtime) = Self::runtime(cx, host_window) else {
@@ -771,6 +830,16 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
             .detach();
         cx.observe(&session.vcs(), |_, _, cx| cx.notify()).detach();
         cx.observe(&session.run(), |_, _, cx| cx.notify()).detach();
+        let debug = session.debug();
+        crate::panels::debug_service::bind_window(cx, window, &debug);
+        let run = session.run();
+        cx.observe(&debug, move |_, debug, cx| {
+            if !debug.read(cx).active() {
+                run.update(cx, |run, cx| run.widget_debug_ended(cx));
+            }
+            cx.notify();
+        })
+        .detach();
         cx.observe(&session.task_status(), |_, _, cx| cx.notify())
             .detach();
     }
@@ -784,8 +853,41 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
     }
 
     fn is_running(&self, cx: &App, host_window: keyide_platform::ui::host::HostWindowId) -> bool {
-        Self::runtime(cx, host_window)
-            .is_some_and(|runtime| runtime.read(cx).session.run().read(cx).is_running())
+        Self::runtime(cx, host_window).is_some_and(|runtime| {
+            runtime
+                .read(cx)
+                .session
+                .run()
+                .read(cx)
+                .widget_run_is_primary()
+        })
+    }
+
+    fn title_bar_run_configuration(
+        &self,
+        cx: &App,
+        host_window: keyide_platform::ui::host::HostWindowId,
+    ) -> Option<String> {
+        let runtime = Self::runtime(cx, host_window)?;
+        let run = runtime.read(cx).session.run().read(cx);
+        run.widget_configuration()
+            .map(|config| config.name.clone())
+            .or_else(|| {
+                run.widget_primary_process()
+                    .map(|process| process.name.clone())
+            })
+    }
+
+    fn invoke_title_bar_run_action(
+        &self,
+        frame: &mut crate::workbench::ide_frame::Workspace,
+        action: crate::workbench::ide_frame::FrameAction,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<crate::workbench::ide_frame::Workspace>,
+    ) {
+        let session = Self::runtime(cx, frame.host_window_id())
+            .map(|runtime| runtime.read(cx).session.clone());
+        Self::launch_from_frame(frame, session.as_ref(), action, true, window, cx);
     }
 
     fn title_bar_disabled(
@@ -800,12 +902,13 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
         };
         let session = runtime.read(cx).session.clone();
         let run = session.run().read(cx);
-        if run.configurations().configurations.is_empty() {
-            disabled = disabled
-                .with(TitleBarControl::Run)
-                .with(TitleBarControl::Debug);
+        if run.widget_configuration().is_none() || run.is_running() {
+            disabled = disabled.with(TitleBarControl::Run);
         }
-        if !run.is_running() {
+        if run.widget_configuration().is_none() || session.debug().read(cx).active() {
+            disabled = disabled.with(TitleBarControl::Debug);
+        }
+        if !run.widget_run_is_primary() {
             disabled = disabled.with(TitleBarControl::Stop);
         }
         // AI 会话后端未接入：新建会话分裂按钮整组按 IDEA 禁用态（不进 Tab、不派发假动作）。
@@ -824,43 +927,56 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
         use crate::chrome::title_bar::{TitleBarDropdownItem, TitleBarDropdownKind};
         let runtime = Self::runtime(cx, host_window);
         let content = crate::design::current_title_bar_content(cx);
-        let project_name = runtime
-            .as_ref()
-            .map(|runtime| runtime.read(cx).project().name().to_string())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| content.default_project_name.to_string());
         match kind {
             TitleBarDropdownKind::RunConfig => {
-                let Some(runtime) = runtime else {
-                    return vec![
+                use crate::runtime::run::widget::{RunWidgetProcess, RunWidgetProcessKind};
+
+                let empty = || {
+                    vec![
                         TitleBarDropdownItem::new("run-config-empty", "没有运行配置")
-                            .disabled(true)
-                            .hint("在 设置 › 运行配置 中添加"),
-                    ];
+                            .disabled(true),
+                    ]
                 };
-                let run = runtime.read(cx).session.run().clone();
-                let run = run.read(cx);
+                let Some(runtime) = runtime else {
+                    return empty();
+                };
+                let runtime = runtime.read(cx);
+                let run = runtime.session.run().read(cx);
                 let list = run.configurations();
-                if list.configurations.is_empty() {
-                    return vec![
-                        TitleBarDropdownItem::new("run-config-empty", "没有运行配置")
-                            .disabled(true)
-                            .hint("在 设置 › 运行配置 中添加"),
-                    ];
+                let processes = run.widget_processes();
+                if list.configurations.is_empty() && processes.is_empty() {
+                    return empty();
                 }
-                let active = list
-                    .active_configuration()
-                    .map(|configuration| configuration.id.clone());
-                list.configurations
-                    .iter()
-                    .map(|configuration| {
-                        TitleBarDropdownItem::new(
-                            configuration.id.clone(),
-                            configuration.name.clone(),
-                        )
-                        .checked(active.as_deref() == Some(configuration.id.as_str()))
-                    })
-                    .collect()
+                let chinese = runtime.application().i18n().locale().starts_with("zh");
+                let text = |en, zh| if chinese { zh } else { en };
+                let primary = run.widget_primary_process();
+                let process_item = |process: &RunWidgetProcess| {
+                    let (id, mode) = match process.kind {
+                        RunWidgetProcessKind::Run => ("process:run", text("Run", "运行")),
+                        RunWidgetProcessKind::Debug => ("process:debug", text("Debug", "调试")),
+                    };
+                    TitleBarDropdownItem::new(id, format!("{mode}: {}", process.name))
+                        .checked(primary.is_some_and(|main| main.kind == process.kind))
+                        .hint(if process.active {
+                            text("Active", "进行中")
+                        } else {
+                            text("Ended", "已结束")
+                        })
+                };
+                let selected = list.active_configuration().map(|config| config.id.as_str());
+                let mut items = Vec::with_capacity(processes.len() + list.configurations.len());
+                items.extend(primary.map(&process_item));
+                items.extend(list.configurations.iter().map(|config| {
+                    TitleBarDropdownItem::new(format!("config:{}", config.id), config.name.clone())
+                        .checked(selected == Some(config.id.as_str()))
+                }));
+                items.extend(
+                    processes
+                        .iter()
+                        .filter(|process| primary.is_none_or(|main| main.kind != process.kind))
+                        .map(process_item),
+                );
+                items
             }
             TitleBarDropdownKind::Branch => {
                 let branch = runtime
@@ -878,15 +994,17 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                     .unwrap_or_else(|| content.default_branch.to_string());
                 vec![TitleBarDropdownItem::new("current-branch", branch).checked(true)]
             }
-            TitleBarDropdownKind::Project => {
+            TitleBarDropdownKind::Project | TitleBarDropdownKind::Home => {
+                let project_name = runtime
+                    .as_ref()
+                    .map(|runtime| runtime.read(cx).project().name().to_string())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| content.default_project_name.to_string());
                 vec![TitleBarDropdownItem::new("current-project", project_name).checked(true)]
             }
             TitleBarDropdownKind::Profile => vec![
                 TitleBarDropdownItem::new("current-profile", content.default_profile).checked(true),
             ],
-            TitleBarDropdownKind::Home => {
-                vec![TitleBarDropdownItem::new("current-project", project_name).checked(true)]
-            }
             // 新建会话整组在无会话后端时为禁用态，不弹占位下拉。
             TitleBarDropdownKind::NewChat | TitleBarDropdownKind::NewChatMenu => Vec::new(),
         }
@@ -901,15 +1019,29 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
         cx: &mut gpui_kit::Context<crate::workbench::ide_frame::Workspace>,
     ) {
         use crate::chrome::title_bar::TitleBarDropdownKind;
-        if kind != TitleBarDropdownKind::RunConfig || id == "run-config-empty" {
+        use crate::runtime::run::widget::RunWidgetProcessKind;
+        if kind != TitleBarDropdownKind::RunConfig {
             return;
         }
-        let host_window = frame.host_window_id();
-        let Some(runtime) = Self::runtime(cx, host_window) else {
+        let Some(runtime) = Self::runtime(cx, frame.host_window_id()) else {
             return;
         };
         let project = runtime.read(cx).project();
-        let run = runtime.read(cx).session.run().clone();
+        let run = runtime.read(cx).session.run();
+        let process = match id {
+            "process:run" => Some((RunWidgetProcessKind::Run, "run")),
+            "process:debug" => Some((RunWidgetProcessKind::Debug, "debug")),
+            _ => None,
+        };
+        if let Some((kind, panel)) = process {
+            if run.update(cx, |run, cx| run.promote_widget_process(kind, cx)) {
+                Self::reveal(frame, crate::panels::PanelName(panel), window, cx);
+            }
+            return;
+        }
+        let Some(id) = id.strip_prefix("config:") else {
+            return;
+        };
         let result = run.update(cx, |run, cx| run.activate_configuration(&project, id, cx));
         if let Err(message) = result {
             crate::notifications::warning(
@@ -1169,21 +1301,8 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                     session.vcs().update(cx, |vcs, cx| vcs.refresh(cx));
                 }
             }
-            FrameAction::RunActive => {
-                let error = session.as_ref().and_then(|session| {
-                    session
-                        .run()
-                        .update(cx, |run, cx| run.start_active(cx).err())
-                });
-                if let Some(error) = error {
-                    crate::notifications::warning(
-                        window,
-                        cx,
-                        keyide_platform::notifications::RUN_GROUP,
-                        error,
-                    );
-                }
-                Self::reveal(frame, crate::panels::PanelName("run"), window, cx);
+            FrameAction::RunActive | FrameAction::DebugActive => {
+                Self::launch_from_frame(frame, session.as_ref(), action, false, window, cx);
             }
             FrameAction::StopRun => {
                 if let Some(session) = session {
@@ -1225,29 +1344,6 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                 window,
                 cx,
             ),
-            FrameAction::DebugActive => {
-                let error = match session.as_ref() {
-                    Some(session) => {
-                        let config = session.run().read(cx).active_configuration().cloned();
-                        match config {
-                            Some(config) => session
-                                .debug()
-                                .update(cx, |debug, cx| debug.start_debug(&config, cx).err()),
-                            None => Some("当前工程没有可用于调试的运行配置".to_string()),
-                        }
-                    }
-                    None => Some("当前工程没有可用于调试的运行配置".to_string()),
-                };
-                if let Some(error) = error {
-                    crate::notifications::warning(
-                        window,
-                        cx,
-                        keyide_platform::notifications::DEBUG_GROUP,
-                        error,
-                    );
-                }
-                Self::reveal(frame, crate::panels::PanelName("debug"), window, cx);
-            }
             FrameAction::ShowSettings => {
                 crate::settings::ui::open(window, cx);
             }
@@ -1255,12 +1351,15 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                 if let Some(session) = session {
                     let location = session.editor().read(cx).active_cursor_location(cx);
                     if let Some((path, line)) = location {
-                        session
-                            .debug()
-                            .update(cx, |debug, cx| debug.toggle_breakpoint(&path, line, cx));
+                        crate::panels::debug_service::toggle_breakpoint(
+                            &session.debug(),
+                            &path,
+                            line,
+                            window,
+                            cx,
+                        );
                     }
                 }
-                Self::reveal(frame, crate::panels::PanelName("debug"), window, cx);
             }
             FrameAction::DebugContinue => {
                 if let Some(session) = session {

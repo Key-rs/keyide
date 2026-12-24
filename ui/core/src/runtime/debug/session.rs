@@ -5,11 +5,11 @@ use std::path::Path;
 use gpui_kit::{Context, Task};
 use keyide_platform::debugger::{
     Breakpoint, DapClient, DapServer, DebugAttachConfig, DebugEvent, DebugEventStream, DebugFuture,
-    DebugLaunchConfig,
+    DebugLaunchConfig, SourceBreakpoint,
 };
 use keyide_platform::execution::{OutputStream, RunConfiguration};
 
-use super::{DebugRuntime, DebugStatus};
+use super::{DebugPresentation, DebugRuntime, DebugStatus};
 
 impl DebugRuntime {
     /// 以活动运行配置启动调试会话（Debug 按钮 / Shift+F9）。
@@ -144,11 +144,19 @@ impl DebugRuntime {
             return;
         };
         self.configuration_started = true;
-        let groups = self.breakpoints.all();
+        let requests: Vec<_> = self
+            .breakpoints
+            .all()
+            .into_iter()
+            .map(|(path, requested)| {
+                let request = client.set_breakpoints(&path, &requested);
+                (path, request)
+            })
+            .collect();
         let exception_filters = self.breakpoints.exception_filters();
         self.tasks.push(cx.spawn(async move |weak, cx| {
-            for (path, requested) in groups {
-                match client.set_breakpoints(&path, &requested).await {
+            for (path, request) in requests {
+                match request.await {
                     Ok(breakpoints) => {
                         let _ = weak.update(cx, |runtime, cx| {
                             runtime.record_breakpoints(&path, &breakpoints, cx);
@@ -230,6 +238,142 @@ impl DebugRuntime {
         cx.notify();
     }
 
+    fn requested_breakpoints(&self, path: &Path) -> Vec<SourceBreakpoint> {
+        let mut requested = self.breakpoints.breakpoints_for(path);
+        if let Some((target_path, target_line)) = &self.temporary_breakpoint
+            && target_path == path
+        {
+            let temporary = SourceBreakpoint::line(*target_line);
+            match requested.binary_search_by_key(target_line, |breakpoint| breakpoint.line) {
+                Ok(index) => requested[index] = temporary,
+                Err(index) => requested.insert(index, temporary),
+            }
+        }
+        requested
+    }
+
+    pub(super) fn sync_breakpoints(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if !self.configuration_started || self.process_exited {
+            return;
+        }
+        let Some(client) = &self.client else { return };
+        let request = client.set_breakpoints(path, &self.requested_breakpoints(path));
+        let path = path.to_path_buf();
+        self.tasks.push(cx.spawn(async move |weak, cx| {
+            let result = request.await;
+            let _ = weak.update(cx, |runtime, cx| match result {
+                Ok(breakpoints) => runtime.record_breakpoints(&path, &breakpoints, cx),
+                Err(error) => {
+                    runtime.output.push_line(
+                        OutputStream::System,
+                        format!("无法更新断点 {}：{error}", path.display()),
+                    );
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    fn clear_temporary_breakpoint(&mut self, cx: &mut Context<Self>) {
+        if let Some((path, _)) = self.temporary_breakpoint.take() {
+            self.sync_breakpoints(&path, cx);
+        }
+    }
+
+    pub(crate) fn can_run_to_cursor(
+        &self,
+        prefs: &super::preferences::DebuggerPreferences,
+    ) -> bool {
+        prefs.run_to_cursor_gesture
+            && self.configuration_started
+            && self.is_current_stop(self.stop_sequence)
+            && self.client.is_some()
+            && self.current_thread_id.is_some()
+            && self.temporary_breakpoint.is_none()
+    }
+
+    pub(crate) fn run_to_cursor(&mut self, path: &Path, line: u32, cx: &mut Context<Self>) -> bool {
+        if !self.can_run_to_cursor(&self.preferences()) || line == 0 {
+            return false;
+        }
+        let (Some(thread_id), Some(client)) = (self.current_thread_id, self.client.clone()) else {
+            return false;
+        };
+
+        let sequence = self.stop_sequence;
+        self.temporary_breakpoint = Some((path.to_path_buf(), line));
+        let request = client.set_breakpoints(path, &self.requested_breakpoints(path));
+        self.tasks.push(cx.spawn(async move |weak, cx| {
+            let result = request.await;
+            let continuation = weak
+                .update(cx, |runtime, cx| {
+                    if !runtime.is_current_stop(sequence) || runtime.temporary_breakpoint.is_none()
+                    {
+                        return None;
+                    }
+                    let message = match result {
+                        Ok(breakpoints)
+                            if breakpoints.iter().any(|bp| bp.line == line && bp.verified) =>
+                        {
+                            return Some(client.resume(Some(thread_id)));
+                        }
+                        Ok(_) => "调试适配器无法在目标行设置断点".to_string(),
+                        Err(error) => error.to_string(),
+                    };
+                    runtime.run_to_cursor_error(message, cx);
+                    None
+                })
+                .ok()
+                .flatten();
+            if let Some(continuation) = continuation {
+                let result = continuation.await;
+                let _ = weak.update(cx, |runtime, cx| {
+                    if runtime.is_current_stop(sequence) {
+                        match result {
+                            Ok(()) => runtime.mark_running(cx),
+                            Err(error) => runtime.run_to_cursor_error(error.to_string(), cx),
+                        }
+                    }
+                });
+            }
+        }));
+        true
+    }
+
+    fn run_to_cursor_error(&mut self, message: String, cx: &mut Context<Self>) {
+        self.clear_temporary_breakpoint(cx);
+        self.output
+            .push_line(OutputStream::System, format!("无法运行到光标处：{message}"));
+        cx.notify();
+    }
+
+    fn is_current_stop(&self, sequence: u64) -> bool {
+        !self.process_exited
+            && self.stop_sequence == sequence
+            && matches!(self.status, DebugStatus::Stopped { .. })
+    }
+
+    fn mark_running(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.status, DebugStatus::Stopped { .. }) {
+            return;
+        }
+        let config_name = self.config_name.clone().unwrap_or_default();
+        self.status = DebugStatus::Running { config_name };
+        self.frames.clear();
+        self.scopes.clear();
+        self.variables.clear();
+        cx.emit(DebugPresentation::ClearExecutionPoint);
+        cx.notify();
+    }
+
+    fn process_terminated(&mut self, cx: &mut Context<Self>) {
+        if !self.process_exited {
+            self.process_exited = true;
+            self.temporary_breakpoint = None;
+            cx.emit(DebugPresentation::ProcessTerminated);
+        }
+    }
+
     fn on_configuration_done(&mut self, cx: &mut Context<Self>) {
         if !matches!(
             self.status,
@@ -245,6 +389,11 @@ impl DebugRuntime {
         cx.notify();
     }
 
+    #[doc(hidden)]
+    pub fn test_dispatch_dap_event(&mut self, event: DebugEvent, cx: &mut Context<Self>) {
+        self.on_event(event, cx);
+    }
+
     fn on_event(&mut self, event: DebugEvent, cx: &mut Context<Self>) {
         match event {
             DebugEvent::Initialized => {
@@ -253,6 +402,21 @@ impl DebugRuntime {
                 self.on_initialized_event(cx);
             }
             DebugEvent::Stopped(stopped) => {
+                self.stop_sequence += 1;
+                self.clear_temporary_breakpoint(cx);
+                self.frames.clear();
+                self.scopes.clear();
+                self.variables.clear();
+                cx.emit(DebugPresentation::ClearExecutionPoint);
+                if matches!(
+                    stopped.reason.as_str(),
+                    "breakpoint"
+                        | "function breakpoint"
+                        | "data breakpoint"
+                        | "instruction breakpoint"
+                ) {
+                    cx.emit(DebugPresentation::Breakpoint);
+                }
                 let config_name = self.config_name.clone().unwrap_or_default();
                 let detail = stopped
                     .text
@@ -277,21 +441,14 @@ impl DebugRuntime {
                     thread_id: stopped.thread_id,
                 };
                 self.current_thread_id = stopped.thread_id;
-                if let Some(thread_id) = stopped.thread_id {
-                    self.refresh_thread(thread_id, cx);
-                }
+                self.refresh_thread(stopped.thread_id, cx);
                 cx.notify();
             }
             DebugEvent::Continued { thread_id, .. } => {
-                let config_name = self.config_name.clone().unwrap_or_default();
-                self.status = DebugStatus::Running { config_name };
                 if let Some(thread_id) = thread_id {
                     self.current_thread_id = Some(thread_id);
                 }
-                self.frames.clear();
-                self.scopes.clear();
-                self.variables.clear();
-                cx.notify();
+                self.mark_running(cx);
             }
             DebugEvent::Output { category, text } => {
                 let stream = if category == "stderr" {
@@ -303,6 +460,7 @@ impl DebugRuntime {
                 cx.notify();
             }
             DebugEvent::Exited { exit_code } => {
+                self.process_terminated(cx);
                 if let Some(code) = exit_code {
                     self.output.push_line(
                         OutputStream::System,
@@ -312,6 +470,7 @@ impl DebugRuntime {
                 cx.notify();
             }
             DebugEvent::Terminated => {
+                self.process_terminated(cx);
                 let config_name = self.config_name.clone().unwrap_or_default();
                 self.status = DebugStatus::Terminated { config_name };
                 self.output
@@ -331,24 +490,61 @@ impl DebugRuntime {
         }
     }
 
-    fn refresh_thread(&mut self, thread_id: i64, cx: &mut Context<Self>) {
+    fn refresh_thread(&mut self, thread_id: Option<i64>, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else {
             return;
         };
+        let sequence = self.stop_sequence;
         self.tasks.push(cx.spawn(async move |weak, cx| {
             let threads = client.threads().await.unwrap_or_default();
+            let Some(thread_id) = thread_id.or_else(|| threads.first().map(|thread| thread.id))
+            else {
+                return;
+            };
             let frames = match client.stack_trace(thread_id).await {
                 Ok(frames) => frames,
                 Err(error) => {
-                    let message = error.to_string();
-                    let _ = weak.update(cx, |runtime, cx| runtime.fail_session(message, cx));
+                    let _ = weak.update(cx, |runtime, cx| {
+                        if runtime.is_current_stop(sequence) {
+                            runtime.output.push_line(
+                                OutputStream::System,
+                                format!("无法加载调用栈：{error}"),
+                            );
+                            cx.notify();
+                        }
+                    });
                     return;
                 }
             };
+            let frame_id = frames.first().map(|frame| frame.id);
+            if !weak
+                .update(cx, |runtime, cx| {
+                    if !runtime.is_current_stop(sequence) {
+                        return false;
+                    }
+                    if let Some(frame) = frames.first()
+                        && let Some(path) = &frame.path
+                    {
+                        cx.emit(DebugPresentation::ExecutionPoint {
+                            path: path.clone(),
+                            line: frame.line,
+                            column: frame.column,
+                        });
+                    }
+                    runtime.current_thread_id = Some(thread_id);
+                    runtime.threads = threads;
+                    runtime.frames = frames;
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false)
+            {
+                return;
+            }
             let mut scopes = Vec::new();
             let mut variables = Vec::new();
-            if let Some(frame) = frames.first()
-                && let Ok(fetched) = client.scopes(frame.id).await
+            if let Some(frame_id) = frame_id
+                && let Ok(fetched) = client.scopes(frame_id).await
             {
                 if let Some(scope) = fetched.iter().find(|scope| scope.variables_reference > 0)
                     && let Ok(fetched_variables) = client.variables(scope.variables_reference).await
@@ -358,11 +554,11 @@ impl DebugRuntime {
                 scopes = fetched;
             }
             let _ = weak.update(cx, |runtime, cx| {
-                runtime.threads = threads;
-                runtime.frames = frames;
-                runtime.scopes = scopes;
-                runtime.variables = variables;
-                cx.notify();
+                if runtime.is_current_stop(sequence) {
+                    runtime.scopes = scopes;
+                    runtime.variables = variables;
+                    cx.notify();
+                }
             });
         }));
     }
@@ -397,11 +593,21 @@ impl DebugRuntime {
         let Some(thread_id) = self.current_thread_id else {
             return;
         };
+        let sequence = self.stop_sequence;
+        if !self.is_current_stop(sequence) || self.temporary_breakpoint.is_some() {
+            return;
+        }
+        let request = command(&client, thread_id);
         self.tasks.push(cx.spawn(async move |weak, cx| {
-            if let Err(error) = command(&client, thread_id).await {
-                let message = error.to_string();
-                let _ = weak.update(cx, |runtime, cx| runtime.fail_session(message, cx));
-            }
+            let result = request.await;
+            let _ = weak.update(cx, |runtime, cx| {
+                if runtime.is_current_stop(sequence) {
+                    match result {
+                        Ok(()) => runtime.mark_running(cx),
+                        Err(error) => runtime.fail_session(error.to_string(), cx),
+                    }
+                }
+            });
         }));
     }
 
@@ -412,6 +618,8 @@ impl DebugRuntime {
         self.output.push_line(OutputStream::System, message);
         self.client = None;
         self.server = None;
+        self.temporary_breakpoint = None;
+        cx.emit(DebugPresentation::ClearExecutionPoint);
         cx.notify();
     }
 
@@ -427,6 +635,8 @@ impl DebugRuntime {
         self.launch_sent = false;
         self.configuration_started = false;
         self.current_thread_id = None;
+        self.temporary_breakpoint = None;
+        self.process_exited = false;
         self.threads.clear();
         self.frames.clear();
         self.scopes.clear();
@@ -445,4 +655,45 @@ fn spawn_event_task(mut events: DebugEventStream, cx: &mut Context<DebugRuntime>
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{AppContext as _, TestAppContext};
+
+    #[gpui_kit::test]
+    fn run_to_cursor_restores_conditional_and_logging_breakpoint_options(cx: &mut TestAppContext) {
+        let path = Path::new("source.txt");
+        let other = Path::new("other.txt");
+        cx.update(|cx| {
+            let debug = cx.new(DebugRuntime::new);
+            debug.update(cx, |debug, cx| {
+                debug.set_breakpoint_options(path, 3, Some("x > 0"), Some("{x}"), None, cx);
+                debug.toggle_breakpoint(path, 7, cx);
+                debug.toggle_breakpoint(other, 3, cx);
+                debug.temporary_breakpoint = Some((path.into(), 3));
+
+                assert_eq!(
+                    debug.requested_breakpoints(path),
+                    [SourceBreakpoint::line(3), SourceBreakpoint::line(7)]
+                );
+                assert_eq!(
+                    debug.requested_breakpoints(other),
+                    [SourceBreakpoint::line(3)]
+                );
+                debug.clear_temporary_breakpoint(cx);
+
+                assert_eq!(
+                    debug.requested_breakpoints(path),
+                    [
+                        SourceBreakpoint::line(3)
+                            .with_condition("x > 0")
+                            .with_log_message("{x}"),
+                        SourceBreakpoint::line(7),
+                    ]
+                );
+            });
+        });
+    }
 }

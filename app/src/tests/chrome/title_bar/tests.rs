@@ -743,16 +743,25 @@ fn workspace_title_bar_disables_run_without_configuration_and_uses_real_run_conf
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(
-            window.find("titlebar-dropdown-item-dev").label(),
+            window.find("titlebar-dropdown-item-config:dev").label(),
             Some("Dev Run")
         );
         assert_eq!(
-            window.find("titlebar-dropdown-item-release").label(),
+            window.find("titlebar-dropdown-item-config:release").label(),
             Some("Release Run")
         );
-        window.click("titlebar-dropdown-item-release", cx);
+        window.click("titlebar-dropdown-item-config:release", cx);
         window.render_frame(cx);
         assert!(window.try_find("titlebar-dropdown").is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("titlebar-run-config").label(),
+            Some("Release Run")
+        );
     })
     .unwrap();
     cx.update(|cx| {
@@ -766,6 +775,197 @@ fn workspace_title_bar_disables_run_without_configuration_and_uses_real_run_conf
         assert_eq!(saved.active.as_deref(), Some("release"), "活动配置已持久化");
     });
     let _ = std::fs::remove_dir_all(&base);
+}
+
+fn exercise_run_widget_process_promotion(cx: &mut TestAppContext, promote_new: bool) {
+    use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
+    use keyide_platform::serde_json::json;
+    use keyide_platform::settings::SettingScope;
+    use keyide_ui::api::actions::builtin::RunActiveConfigAction;
+    use keyide_ui::api::runtime::run::RunStatus;
+
+    let base = std::env::temp_dir().join(format!(
+        "keyide-titlebar-run-widget-{}-{promote_new}",
+        std::process::id()
+    ));
+    let root = base.join("project");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&root).unwrap();
+    let run = cx.update(|cx| {
+        crate::app::init_with_folder_in(cx, &root, base.join("config"), &[]).unwrap();
+        let project = crate::workspace_runtime::active_project(cx).unwrap();
+        let run = crate::workspace_session::run(cx).unwrap();
+        #[cfg(windows)]
+        let (primary_program, primary_args, secondary_program, secondary_args) = (
+            "cmd",
+            ["/C", "echo primary-process"],
+            "ping",
+            ["-n", "20", "127.0.0.1"],
+        );
+        #[cfg(not(windows))]
+        let (primary_program, primary_args, secondary_program, secondary_args) =
+            ("sh", ["-c", "echo primary-process"], "sleep", ["20"]);
+        run.update(cx, |run, cx| {
+            run.save_configurations(
+                &project,
+                RunConfigurationList {
+                    configurations: vec![
+                        RunConfiguration::new("primary", "Primary", primary_program)
+                            .with_args(primary_args),
+                        RunConfiguration::new("secondary", "Secondary", secondary_program)
+                            .with_args(secondary_args),
+                    ],
+                    active: Some("primary".into()),
+                },
+                cx,
+            )
+            .unwrap();
+        });
+        for (key, value) in [
+            (
+                "idea.settings.build.run-widget.update_main_by_selected",
+                false,
+            ),
+            (
+                "idea.settings.build.run-widget.move_new_on_top",
+                promote_new,
+            ),
+        ] {
+            project
+                .settings_service()
+                .set_raw(key, SettingScope::Project, json!(value))
+                .unwrap();
+        }
+        run
+    });
+    cx.run_until_parked();
+    let handle: AnyWindowHandle = cx
+        .open_window(size(px(1384.), px(700.)), |window, cx| {
+            let view = cx.new(|cx| crate::workspace::Workspace::new(window, cx));
+            gpui_kit::base::Root::new(view, window, cx)
+        })
+        .into();
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("titlebar-run-config").label(), Some("Primary"));
+        window.click("titlebar-run-config", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("titlebar-dropdown-item-process:run")
+                .is_none()
+        );
+        window.click("titlebar-dropdown-item-config:secondary", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("titlebar-run-config").label(), Some("Primary"));
+        window.click("titlebar-run", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let run = run.read(cx);
+        assert_eq!(run.active_configuration().unwrap().id, "secondary");
+        assert!(matches!(
+            run.status(),
+            RunStatus::Exited { config_name, code: Some(0) } if config_name == "Primary"
+        ));
+    });
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("titlebar-run-config", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("titlebar-dropdown-item-process:run")
+                .label()
+                .is_some_and(|label| label.ends_with("Primary"))
+        );
+        window.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let root = window.root::<gpui_kit::base::Root>().flatten().unwrap();
+        let frame = root
+            .read(cx)
+            .view()
+            .clone()
+            .downcast::<crate::workspace::Workspace>()
+            .ok()
+            .unwrap();
+        window.focus(&frame.read(cx).focus_handle(), cx);
+        window.render_frame(cx);
+        // The normal action still launches the selected configuration, not the widget's main.
+        window.dispatch_action(Box::new(RunActiveConfigAction), cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let status = run.read(cx).status();
+        assert!(
+            matches!(status, RunStatus::Running { config_name, pid } if config_name == "Secondary" && *pid != 0),
+            "expected the selected configuration to launch: {status:?}"
+        );
+        let primary = if promote_new { "Secondary" } else { "Primary" };
+        assert_eq!(window.find("titlebar-run-config").label(), Some(primary));
+        assert_eq!(window.try_find("titlebar-stop").is_some(), promote_new);
+        window.click("titlebar-run-config", cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let item = "titlebar-dropdown-item-process:run";
+        let process = window.find(item);
+        assert!(
+            process
+                .label()
+                .is_some_and(|label| label.ends_with("Secondary"))
+        );
+        assert_eq!(
+            process.bounds().origin.y
+                < window
+                    .find("titlebar-dropdown-item-config:primary")
+                    .bounds()
+                    .origin
+                    .y,
+            promote_new
+        );
+        window.click(item, cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("titlebar-run-config").label(),
+            Some("Secondary")
+        );
+        assert_ne!(window.find("titlebar-stop").disabled(), Some(true));
+        window.click("titlebar-stop", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.read(|cx| assert!(matches!(run.read(cx).status(), RunStatus::Stopped { .. })));
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[gpui_kit::test]
+fn run_widget_keeps_main_when_new_process_promotion_is_off(cx: &mut TestAppContext) {
+    exercise_run_widget_process_promotion(cx, false);
+}
+
+#[gpui_kit::test]
+fn run_widget_promotes_started_process_even_when_follow_selection_is_off(cx: &mut TestAppContext) {
+    exercise_run_widget_process_promotion(cx, true);
 }
 
 #[gpui_kit::test]

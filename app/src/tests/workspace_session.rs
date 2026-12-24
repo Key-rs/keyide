@@ -15,6 +15,6 @@ pub(crate) fn install_services(cx: &mut App, session: &Session) {
     keyide_ui::api::panels::targets_service::install(cx, session.import(), session.build());
     keyide_ui::api::panels::console_service::install(cx, session.run(), session.build());
     keyide_ui::api::panels::editor_services::install(cx, session.editor());
-    keyide_ui::api::panels::debug_service::install(cx, session.debug());
+    keyide_ui::api::panels::debug_service::install(cx, session.debug(), session.editor());
     keyide_product_idea::tree_panel::install(cx, session.tree(), Some(session.editor()));
 }

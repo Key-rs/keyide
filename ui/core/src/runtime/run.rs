@@ -14,6 +14,10 @@ use keyide_platform::execution::{
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::test_runner::TestRunSummary;
 
+pub(crate) mod widget;
+
+use widget::{RunWidget, RunWidgetProcess, RunWidgetProcessKind};
+
 #[allow(unused_imports)]
 pub use keyide_platform::execution::RUN_CONFIGURATIONS_KEY;
 
@@ -43,6 +47,7 @@ pub struct RunRuntime {
     manager: Option<RunManager>,
     configurations: RunConfigurationList,
     status: RunStatus,
+    widget: RunWidget,
     console: ConsoleBuffer,
     handle: Option<ProcessHandle>,
     stop_requested: bool,
@@ -56,6 +61,7 @@ impl RunRuntime {
             manager: None,
             configurations: RunConfigurationList::default(),
             status: RunStatus::Idle,
+            widget: RunWidget::default(),
             console: ConsoleBuffer::default(),
             handle: None,
             stop_requested: false,
@@ -114,6 +120,7 @@ impl RunRuntime {
             }
         };
         self.manager = Some(manager);
+        self.widget = RunWidget::bind(project, &self.configurations, cx);
         cx.notify();
     }
 
@@ -130,7 +137,7 @@ impl RunRuntime {
             .save(list.clone())
             .map_err(|error| error.to_string())?;
         self.manager = Some(manager);
-        self.configurations = list;
+        self.install_configurations(list);
         cx.notify();
         Ok(())
     }
@@ -142,8 +149,9 @@ impl RunRuntime {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let manager = project.run_manager();
-        self.configurations = manager.reload().map_err(|error| error.to_string())?;
+        let list = manager.reload().map_err(|error| error.to_string())?;
         self.manager = Some(manager);
+        self.install_configurations(list);
         cx.notify();
         Ok(())
     }
@@ -160,16 +168,100 @@ impl RunRuntime {
         manager.set_active(id).map_err(|error| error.to_string())?;
         self.configurations = manager.configurations();
         self.manager = Some(manager);
+        self.widget.selection_changed(&self.configurations, true);
         cx.notify();
         Ok(())
     }
 
+    fn install_configurations(&mut self, list: RunConfigurationList) {
+        let selected_changed = self.active_configuration().map(|config| &config.id)
+            != list.active_configuration().map(|config| &config.id);
+        self.widget.selection_changed(&list, selected_changed);
+        self.configurations = list;
+    }
+
+    pub(crate) fn widget_configuration(&self) -> Option<&RunConfiguration> {
+        self.widget.main(&self.configurations)
+    }
+
+    pub(crate) fn widget_primary_process(&self) -> Option<&RunWidgetProcess> {
+        self.widget.primary_process()
+    }
+
+    pub(crate) fn widget_processes(&self) -> &[RunWidgetProcess] {
+        self.widget.processes()
+    }
+
+    pub(crate) fn widget_run_is_primary(&self) -> bool {
+        match self.status {
+            // Tests use the Run console but never create a run-widget process slot.
+            RunStatus::Running { pid: 0, .. } => true,
+            RunStatus::Running { .. } => self
+                .widget_primary_process()
+                .is_some_and(|process| process.kind == RunWidgetProcessKind::Run),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn widget_debug_started(
+        &mut self,
+        config: &RunConfiguration,
+        cx: &mut Context<Self>,
+    ) {
+        self.widget.started(RunWidgetProcessKind::Debug, config);
+        cx.notify();
+    }
+
+    pub(crate) fn widget_debug_ended(&mut self, cx: &mut Context<Self>) {
+        if self.widget.ended(RunWidgetProcessKind::Debug) {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn forget_widget_debug(&mut self, cx: &mut Context<Self>) {
+        self.widget.clear_process(RunWidgetProcessKind::Debug);
+        cx.notify();
+    }
+
+    pub(crate) fn promote_widget_process(
+        &mut self,
+        kind: RunWidgetProcessKind,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.widget.promote(kind) {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn start_widget_configuration(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.start_configuration(true, cx)
+    }
+
     /// 启动当前活动配置的进程并消费其输出事件。
     pub fn start_active(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.start_configuration(false, cx)
+    }
+
+    fn start_configuration(
+        &mut self,
+        from_widget: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         if self.is_running() {
             return Err("已有运行中的配置，请先停止".to_string());
         }
-        let Some(config) = self.configurations.active_configuration().cloned() else {
+        let config = if from_widget {
+            self.widget_configuration()
+        } else {
+            self.active_configuration()
+        };
+        let Some(config) = config.cloned() else {
+            self.widget.clear_process(RunWidgetProcessKind::Run);
             let message = "当前工程没有运行配置".to_string();
             self.status = RunStatus::Failed {
                 config_name: None,
@@ -192,6 +284,7 @@ impl RunRuntime {
         let plan = match plan {
             Ok(plan) => plan,
             Err(error) => {
+                self.widget.clear_process(RunWidgetProcessKind::Run);
                 let message = error.to_string();
                 self.status = RunStatus::Failed {
                     config_name: Some(config.name.clone()),
@@ -221,6 +314,7 @@ impl RunRuntime {
             &plan.process,
         ) {
             Ok(launch) => {
+                self.widget.started(RunWidgetProcessKind::Run, &config);
                 self.status = RunStatus::Running {
                     config_name: config.name.clone(),
                     pid: launch.handle.pid(),
@@ -232,6 +326,7 @@ impl RunRuntime {
                 Ok(())
             }
             Err(error) => {
+                self.widget.clear_process(RunWidgetProcessKind::Run);
                 let message = error.to_string();
                 self.status = RunStatus::Failed {
                     config_name: Some(config.name.clone()),
@@ -266,6 +361,7 @@ impl RunRuntime {
                 self.console.push_line(OutputStream::Stderr, line);
             }
             ProcessEvent::Exited { code, reason } => {
+                self.widget.ended(RunWidgetProcessKind::Run);
                 let config_name = match &self.status {
                     RunStatus::Running { config_name, .. } => config_name.clone(),
                     _ => String::new(),
@@ -307,6 +403,7 @@ impl RunRuntime {
             return Err("已有运行中的配置，请先停止".to_string());
         }
         let title = format!("{label} {name}");
+        self.widget.clear_process(RunWidgetProcessKind::Run);
         self.console.clear();
         self.console.push_line(OutputStream::System, title.clone());
         self.status = RunStatus::Running {

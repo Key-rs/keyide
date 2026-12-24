@@ -813,6 +813,7 @@ impl keyide_ui::api::workbench::ide_frame::FrameHost for RootFrameHost {
     fn observe_frame(
         &self,
         cx: &mut gpui_kit::Context<keyide_ui::api::workbench::ide_frame::Workspace>,
+        _window: &Window,
         host_window: keyide_platform::ui::host::HostWindowId,
     ) {
         let Some(runtime) = Self::runtime(cx, host_window) else {

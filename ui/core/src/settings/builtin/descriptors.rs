@@ -1090,13 +1090,14 @@ BuiltinPageDescriptor::factory(
     )
     .under_group("group.build")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "build.debugger",
         "调试器",
-        "配置调试器常规行为与步进选项。",
+        "配置调试窗口、执行位置和断点交互。",
         &["debugger", "调试器", "调试", "断点"],
         APP,
         ide("platform.debugger.impl.ui"),
+        "build.debugger",
     )
     .source(
         "project.propDebugger",
@@ -1107,45 +1108,16 @@ BuiltinPageDescriptor::generic(
     .provider("platform.settings.available")
     .under_group("group.build")
 ,
-BuiltinPageDescriptor::generic(
-        "build.clouds",
-        "云",
-        "配置云服务与远程服务器连接。",
-        &["clouds", "云", "远程", "服务器"],
-        APP,
-        ide("platform.remoteServers.impl"),
-    )
-    .source(
-        "RemoteServers",
-        "configurable.display.name.clouds",
-        "messages.CloudBundle",
-    )
-    .provider("platform.settings.available")
-    .under_group("group.build")
-,
-BuiltinPageDescriptor::generic(
-        "build.run-targets",
-        "运行目标",
-        "配置运行目标环境。",
-        &["run", "targets", "运行目标", "环境"],
-        PROJ,
-        ide("platform.execution.impl"),
-    )
-    .source(
-        "Runtime.Targets.Configurable",
-        "configurable.Runtime.Targets.Configurable.display.name",
-        "messages.IdeBundle",
-    )
-    .provider("platform.settings.available")
-    .under_group("group.build")
-,
-BuiltinPageDescriptor::generic(
+// RemoteServers requires an included ServerType; Runtime.Targets.Configurable checks
+// RunTargetsEnabled. Plugins must contribute their own configurable with a real backend.
+BuiltinPageDescriptor::factory(
         "build.run-widget",
         "运行微件",
-        "配置运行微件工具栏显示。",
-        &["run", "widget", "运行微件", "工具栏"],
+        "配置运行工具栏的新进程排序和主配置切换。",
+        &["run", "widget", "运行微件", "工具栏", "运行工具栏"],
         PROJ,
         ide("platform.execution.impl"),
+        "build.run-widget",
     )
     .source_id("run.toolbar.configurable.title")
     .provider("platform.settings.available")

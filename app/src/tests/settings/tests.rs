@@ -359,6 +359,16 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
         assert!(window.try_find("settings-page-build.debugger").is_some());
         assert_eq!(window.find("settings-title").label(), Some("调试器"));
 
+        set_input(window, cx, &search, "运行目标");
+        sync(cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-page-build.run-targets").is_none());
+
+        set_input(window, cx, &search, "云");
+        sync(cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-page-build.clouds").is_none());
+
         set_input(window, cx, &search, "假插件");
         sync(cx);
         window.render_frame(cx);

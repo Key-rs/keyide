@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, Context, Task};
+use gpui_kit::{App, Context, EventEmitter, Task};
 use keyide_platform::application::Project;
 use keyide_platform::debugger::{
     DapClient, DapServer, DebugAdapterConfig, DebugAdapterDescriptor, DebugAttachConfig,
@@ -15,6 +15,7 @@ use keyide_platform::debugger::{
 use keyide_platform::execution::{ConsoleBuffer, OutputStream};
 
 mod breakpoints;
+pub(crate) mod preferences;
 mod session;
 
 #[allow(unused_imports)]
@@ -43,6 +44,23 @@ pub enum DebugStatus {
     },
 }
 
+pub(crate) enum DebugPresentation {
+    Breakpoint,
+    ExecutionPoint {
+        path: PathBuf,
+        line: u32,
+        column: u32,
+    },
+    ClearExecutionPoint,
+    ProcessTerminated,
+}
+
+impl EventEmitter<DebugPresentation> for DebugRuntime {}
+
+pub(crate) struct BreakpointMarksChanged;
+
+impl EventEmitter<BreakpointMarksChanged> for DebugRuntime {}
+
 pub struct DebugRuntime {
     root: Option<PathBuf>,
     project: Option<Project>,
@@ -62,6 +80,9 @@ pub struct DebugRuntime {
     launch_sent: bool,
     configuration_started: bool,
     current_thread_id: Option<i64>,
+    stop_sequence: u64,
+    temporary_breakpoint: Option<(PathBuf, u32)>,
+    process_exited: bool,
     threads: Vec<ThreadInfo>,
     frames: Vec<StackFrame>,
     scopes: Vec<Scope>,
@@ -98,6 +119,9 @@ impl DebugRuntime {
             launch_sent: false,
             configuration_started: false,
             current_thread_id: None,
+            stop_sequence: 0,
+            temporary_breakpoint: None,
+            process_exited: false,
             threads: Vec::new(),
             frames: Vec::new(),
             scopes: Vec::new(),
@@ -152,6 +176,7 @@ impl DebugRuntime {
 
     pub fn active(&self) -> bool {
         self.client.is_some()
+            && !self.process_exited
             && !matches!(
                 self.status,
                 DebugStatus::Idle | DebugStatus::Terminated { .. } | DebugStatus::Failed { .. }
@@ -166,8 +191,12 @@ impl DebugRuntime {
         cx: &mut Context<Self>,
     ) {
         self.reset_session();
+        cx.emit(DebugPresentation::ClearExecutionPoint);
         self.root = root;
         self.project = Some(project.clone());
+        if let Err(error) = preferences::register(project.application().settings_service()) {
+            crate::host::log_warn(cx, format!("无法注册调试器设置：{error}"));
+        }
         self.adapters = keyide_platform::debugger::adapters(project.application());
         self.breakpoints = match crate::settings::schema::load_debug_breakpoints(project) {
             Ok(breakpoints) => breakpoints,
@@ -193,6 +222,7 @@ impl DebugRuntime {
             adapter.command = command;
         }
         self.adapter = adapter;
+        cx.emit(BreakpointMarksChanged);
         cx.notify();
     }
 
@@ -212,6 +242,17 @@ impl DebugRuntime {
         }
     }
 
+    pub(crate) fn preferences(&self) -> preferences::DebuggerPreferences {
+        self.project
+            .as_ref()
+            .map(|project| preferences::load(project.application().settings_service()))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn confirm_removal(&self, path: &Path, line: u32) -> bool {
+        self.preferences().confirm_breakpoint_removal && self.breakpoints.has_options(path, line)
+    }
+
     /// 切换 1 基行号断点并持久化到工程设置。
     pub fn toggle_breakpoint(&mut self, path: &Path, line: u32, cx: &mut Context<Self>) {
         if line == 0 {
@@ -219,6 +260,8 @@ impl DebugRuntime {
         }
         let enabled = self.breakpoints.toggle(path, line);
         self.persist_breakpoints(cx);
+        self.sync_breakpoints(path, cx);
+        cx.emit(BreakpointMarksChanged);
         self.output.push_line(
             OutputStream::System,
             format!(
@@ -258,6 +301,8 @@ impl DebugRuntime {
                 .set_options(path, line, condition, log_message, hit_condition);
         if changed {
             self.persist_breakpoints(cx);
+            self.sync_breakpoints(path, cx);
+            cx.emit(BreakpointMarksChanged);
             self.output.push_line(
                 OutputStream::System,
                 format!(

@@ -42,7 +42,7 @@ pub type DebugSnapshotFn = Arc<dyn Fn(&App) -> DebugPanelSnapshot>;
 /// 点击断点跳转回调（宿主注入）。
 pub type DebugJumpFn = Arc<dyn Fn(&mut Window, &mut App, &Path, u32)>;
 /// 移除断点回调（宿主注入）。
-pub type DebugRemoveBreakpointFn = Arc<dyn Fn(&mut App, &Path, u32)>;
+pub type DebugRemoveBreakpointFn = Arc<dyn Fn(&mut Window, &mut App, &Path, u32)>;
 
 /// 调试面板宿主服务。
 #[derive(Clone)]
@@ -57,7 +57,7 @@ impl DebugPanelService {
     pub fn new(
         snapshot: impl Fn(&App) -> DebugPanelSnapshot + 'static,
         jump_to_breakpoint: impl Fn(&mut Window, &mut App, &Path, u32) + 'static,
-        remove_breakpoint: impl Fn(&mut App, &Path, u32) + 'static,
+        remove_breakpoint: impl Fn(&mut Window, &mut App, &Path, u32) + 'static,
         signal: Entity<PanelDataSignal>,
     ) -> Self {
         Self {
@@ -76,8 +76,8 @@ impl DebugPanelService {
         (self.jump_to_breakpoint)(window, cx, path, line);
     }
 
-    pub fn remove_breakpoint(&self, cx: &mut App, path: &Path, line: u32) {
-        (self.remove_breakpoint)(cx, path, line);
+    pub fn remove_breakpoint(&self, window: &mut Window, cx: &mut App, path: &Path, line: u32) {
+        (self.remove_breakpoint)(window, cx, path, line);
     }
 
     pub fn signal(&self) -> Entity<PanelDataSignal> {
@@ -258,10 +258,10 @@ impl Render for DebugPanel {
                             .justify_center()
                             .cursor_pointer()
                             .hover(|style| style.bg(tree.selected_background))
-                            .on_click(move |_: &ClickEvent, _window, cx| {
+                            .on_click(move |_: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 if let Some(service) = &service_for_remove {
-                                    service.remove_breakpoint(cx, &remove_path, line);
+                                    service.remove_breakpoint(window, cx, &remove_path, line);
                                 }
                             })
                             .child(

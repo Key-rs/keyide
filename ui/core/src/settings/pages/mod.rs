@@ -10,6 +10,8 @@ mod actions_on_save_page;
 mod advanced_settings_page;
 mod appearance;
 mod breadcrumbs_page;
+mod build_debugger_page;
+mod build_run_widget_page;
 mod build_tools_page;
 mod certificates_page;
 mod completion_inline_page;
@@ -260,6 +262,8 @@ impl SettingsPagesHost {
             Box::new(editor_language_injection_page::init_page(
                 window, cx, &page_init,
             )),
+            Box::new(build_debugger_page::init_page(cx, &page_init)),
+            Box::new(build_run_widget_page::init_page(cx, &page_init)),
             Box::new(build_tools_page::init_page(cx, &page_init)),
             Box::new(actions_on_save_page::init_page(window, cx, &page_init)),
             Box::new(external_tools_page::init_page(window, cx, &page_init)),

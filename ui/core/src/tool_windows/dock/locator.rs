@@ -71,8 +71,7 @@ fn is_active(area: &DockArea, name: PanelName, window: HostWindowId, cx: &App) -
     let Some(id) = panels.get(active_ix).copied() else {
         return false;
     };
-    panel_name(area, id, cx) == Some(name.0)
-        && area.panel(id).is_some_and(|panel| panel.visible(cx))
+    panel_name(area, id, cx) == Some(name.0) && tool_windows::is_visible_for(window, cx, name)
 }
 
 fn is_shown(area: &DockArea, name: PanelName, window: HostWindowId, cx: &App) -> bool {

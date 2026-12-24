@@ -150,6 +150,18 @@ impl BreakpointService {
             .is_some_and(|breakpoints| breakpoints.iter().any(|bp| bp.line == line))
     }
 
+    /// Whether removing this breakpoint would discard a condition or log action.
+    pub fn has_options(&self, path: &Path, line: u32) -> bool {
+        self.lock().files.get(path).is_some_and(|breakpoints| {
+            breakpoints.iter().any(|breakpoint| {
+                breakpoint.line == line
+                    && (breakpoint.condition.is_some()
+                        || breakpoint.log_message.is_some()
+                        || breakpoint.hit_condition.is_some())
+            })
+        })
+    }
+
     /// 切换纯行断点；返回切换后是否处于设置状态。
     pub fn toggle(&self, path: &Path, line: u32) -> bool {
         if line == 0 {

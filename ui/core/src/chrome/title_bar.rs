@@ -15,7 +15,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::menu::AppMenuBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
+    Action, AnyElement, App, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, div,
 };
 
@@ -262,8 +262,15 @@ pub fn control_state_style(
     }
 }
 
-/// 标题栏需要的工程事实。当前没有工程模型，调用方按真值截图给占位常量
-/// （`keyide` / `main` / `dev` / `Run keyide`）；接真实数据源时只换这里。
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = run, no_json)]
+pub(crate) struct RunFromWidget;
+
+#[derive(Action, Clone, Copy, Debug, PartialEq, Eq)]
+#[action(namespace = debug, no_json)]
+pub(crate) struct DebugFromWidget;
+
+/// Project and widget labels supplied by the workbench.
 #[derive(Clone, Copy, Debug)]
 pub struct TitleBarProject<'a> {
     pub name: &'a str,
@@ -312,6 +319,29 @@ pub fn title_bar_with_state(
     state: TitleBarState<'_>,
     cx: &App,
 ) -> AnyElement {
+    title_bar_with_actions(
+        project,
+        mode,
+        menu_bar,
+        merged_menu,
+        menu_overlay,
+        state,
+        false,
+        cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn title_bar_with_actions(
+    project: Option<TitleBarProject<'_>>,
+    mode: TitleBarMode,
+    menu_bar: Entity<AppMenuBar>,
+    merged_menu: Option<Entity<crate::actions::expanded_menu::ExpandedMenu>>,
+    menu_overlay: Option<AnyElement>,
+    state: TitleBarState<'_>,
+    workspace_actions: bool,
+    cx: &App,
+) -> AnyElement {
     let Some(theme) = current_ide_theme(cx) else {
         return div().size_full().into_any_element();
     };
@@ -334,6 +364,7 @@ pub fn title_bar_with_state(
         content: &content,
         focus,
         disabled: state.disabled,
+        workspace_actions,
         cx,
     };
 

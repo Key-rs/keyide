@@ -35,7 +35,9 @@ use crate::editor::popups::{rename_popup, signature_help_popup};
 use crate::editor::preferences::{self, EditorPreferences};
 use crate::editor::session::EditorSession;
 use crate::panels::PanelFacts;
+use crate::runtime::debug::{BreakpointMarksChanged, DebugRuntime};
 
+mod debugger_gutter;
 mod find_bar;
 pub use find_bar::{
     FIND_BAR_ID, FIND_CASE_ID, FIND_CLEAR_ID, FIND_CLOSE_ID, FIND_COUNT_ID, FIND_NEXT_ID,
@@ -187,6 +189,8 @@ pub struct EditorPanel {
     focus_handle: FocusHandle,
     host: std::sync::Arc<dyn EditorPanelHost>,
     session: Option<Entity<EditorSession>>,
+    debug: Option<Entity<DebugRuntime>>,
+    debugger_gutter: debugger_gutter::DebuggerGutter,
     last_active_tab: Option<u64>,
     visibility: (bool, bool, bool),
     /// 标签溢出/右键菜单是否展开（IDEA-SHELL-08）。
@@ -203,6 +207,10 @@ impl EditorPanel {
     pub fn new(facts: PanelFacts, cx: &mut Context<Self>) -> Self {
         let host = editor_panel_host(cx);
         let session = host.session(cx);
+        let debug = session
+            .as_ref()
+            .filter(|session| crate::runtime::workspace::editor(cx).as_ref() == Some(*session))
+            .and_then(|_| crate::runtime::workspace::debug(cx));
         let last_active_tab = session
             .as_ref()
             .and_then(|handle| handle.read(cx).active_tab_id());
@@ -230,6 +238,8 @@ impl EditorPanel {
             focus_handle: cx.focus_handle(),
             host,
             session,
+            debug,
+            debugger_gutter: Default::default(),
             last_active_tab,
             visibility: (true, false, true),
             overflow_open: false,
@@ -239,9 +249,16 @@ impl EditorPanel {
             find_subscriptions: Vec::new(),
             _observe: observe,
         };
-        panel
-            .host
-            .observe_breakpoints(cx, |panel, cx| panel.sync_breakpoint_gutter(cx));
+        if let Some(debug) = &panel.debug {
+            cx.subscribe(debug, |panel, _, _: &BreakpointMarksChanged, cx| {
+                panel.sync_breakpoint_gutter(cx);
+            })
+            .detach();
+        } else {
+            panel
+                .host
+                .observe_breakpoints(cx, |panel, cx| panel.sync_breakpoint_gutter(cx));
+        }
         if last_active_tab.is_some() {
             panel.sync_breakpoint_gutter(cx);
         }
@@ -249,15 +266,20 @@ impl EditorPanel {
     }
 
     fn sync_breakpoint_gutter(&mut self, cx: &mut Context<Self>) {
-        let marks = if preferences::current(cx).gutter_icons {
-            self.host.breakpoints(cx)
+        let gutter_icons = preferences::current(cx).gutter_icons;
+        let marks = if gutter_icons {
+            self.debug.as_ref().map_or_else(
+                || self.host.breakpoints(cx),
+                |debug| debug.read(cx).breakpoints().grouped(),
+            )
         } else {
             Vec::new()
         };
+        let reserve_column = gutter_icons && self.debug.is_some();
         let color = cx.theme().danger;
         if let Some(session) = self.session.clone() {
             session.update(cx, |session, cx| {
-                session.apply_breakpoint_marks(&marks, color, cx);
+                session.apply_breakpoint_marks(&marks, color, reserve_column, cx);
             });
         }
     }
@@ -482,6 +504,7 @@ impl Render for EditorPanel {
                 self.session.clone(),
                 &self.find_bar,
                 &preferences,
+                self.debug.as_ref().map(|_| &self.debugger_gutter),
                 window,
                 cx,
             ))
@@ -1165,6 +1188,7 @@ fn content(
     session: Option<Entity<EditorSession>>,
     find_bar: &find_bar::FindBarState,
     preferences: &EditorPreferences,
+    debugger_gutter: Option<&debugger_gutter::DebuggerGutter>,
     window: &Window,
     cx: &mut Context<EditorPanel>,
 ) -> impl IntoElement {
@@ -1173,8 +1197,7 @@ fn content(
         .relative()
         .flex_1()
         .w_full()
-        .overflow_hidden()
-        .test_support();
+        .overflow_hidden();
     if let Some(session) = session.clone() {
         container = container.on_mouse_up(
             MouseButton::Left,
@@ -1198,6 +1221,16 @@ fn content(
             (None, None)
         };
     if let Some(state) = active_editor {
+        if let (Some(gutter), Some(session)) = (debugger_gutter, &session) {
+            container = gutter.install(container, &state, session);
+        }
+        // The debugger's 6px decoration strip and toolkit's 4px gap occupy
+        // part of the existing gutter; enabling it must not shift the code.
+        let gutter_gap = if debugger_gutter.is_some() && preferences.gutter_icons {
+            editor.gutter_gap - px(10.)
+        } else {
+            editor.gutter_gap
+        };
         let menu_state = state.clone();
         let builder = KitEditor::new(&state)
             .bordered(false)
@@ -1205,7 +1238,7 @@ fn content(
             .line_height(editor.line_pitch)
             .gutter_style(
                 GutterStyle::default()
-                    .with_gap(editor.gutter_gap)
+                    .with_gap(gutter_gap)
                     .with_line_number_color(editor.line_number_fg)
                     .with_active_line_number_color(editor.line_number_fg_current)
                     .with_line_number_font_family(preferences.font.as_ref().map_or_else(
@@ -1268,7 +1301,7 @@ fn content(
     } else {
         container = container.child(empty_hint(editor));
     }
-    container
+    container.test_support()
 }
 
 /// 空编辑区提示：动作/快捷键双色文本，水平居中，首行基线取内容高度的 37.5%。

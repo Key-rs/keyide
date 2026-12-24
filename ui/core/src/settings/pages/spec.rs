@@ -150,9 +150,6 @@ const ON_OFF_AUTO: &[&str] = &["自动检测", "始终启用", "禁用"];
 /// 核心 `generic.page` 页中尚未逐页编写专用规格的冻结名单。
 /// 这些页面目前仍使用受控兜底规格；禁止新增未登记的兜底页。
 const FALLBACK_GENERIC_PAGES: &[&str] = &[
-    "build.clouds",
-    "build.debugger",
-    "build.run-widget",
     "language.default-exclusions",
     "language.template-data-languages",
     "tools.external-diff-tools",

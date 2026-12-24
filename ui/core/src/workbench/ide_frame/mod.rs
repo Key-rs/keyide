@@ -115,7 +115,13 @@ pub trait FrameHost: 'static {
         window: &mut Window,
         host_window: HostWindowId,
     ) -> FrameWindowInit;
-    fn observe_frame(&self, _cx: &mut Context<Workspace>, _host_window: HostWindowId) {}
+    fn observe_frame(
+        &self,
+        _cx: &mut Context<Workspace>,
+        _window: &Window,
+        _host_window: HostWindowId,
+    ) {
+    }
     fn project_name(&self, cx: &App, host_window: HostWindowId) -> Option<String> {
         let _ = (cx, host_window);
         None
@@ -123,6 +129,18 @@ pub trait FrameHost: 'static {
     fn is_running(&self, cx: &App, host_window: HostWindowId) -> bool {
         let _ = (cx, host_window);
         false
+    }
+    fn title_bar_run_configuration(&self, _cx: &App, _host_window: HostWindowId) -> Option<String> {
+        None
+    }
+    fn invoke_title_bar_run_action(
+        &self,
+        frame: &mut Workspace,
+        action: FrameAction,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.invoke_action(frame, action, window, cx);
     }
     /// 标题栏真实禁用位集（例如无运行配置时禁用运行/调试）；默认无禁用。
     fn title_bar_disabled(
@@ -504,7 +522,7 @@ impl Workspace {
             },
         )
         .detach();
-        host.observe_frame(cx, host_window);
+        host.observe_frame(cx, window, host_window);
 
         let palette = cx.new(|cx| Palette::new(window, cx));
         let dialog_runtime = host.dialog_runtime(cx, host_window);
@@ -1087,11 +1105,14 @@ impl Render for Workspace {
             .host
             .project_name(cx, self.host_window)
             .unwrap_or_else(|| content.default_project_name.to_string());
+        let run_configuration = self.host.title_bar_run_configuration(cx, self.host_window);
         let project = title_bar::TitleBarProject {
             name: project_name.as_str(),
             branch: content.default_branch,
             profile: content.default_profile,
-            run_configuration: content.default_run_configuration,
+            run_configuration: run_configuration
+                .as_deref()
+                .unwrap_or(content.default_run_configuration),
         };
         let running = self.host.is_running(cx, self.host_window);
         let bar = theme.active.title_bar.clone();
@@ -1109,6 +1130,26 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_folder))
             .on_action(cx.listener(Self::on_save_all))
             .on_action(cx.listener(Self::on_run_active))
+            .on_action(
+                cx.listener(|frame, _: &title_bar::RunFromWidget, window, cx| {
+                    frame.host.clone().invoke_title_bar_run_action(
+                        frame,
+                        FrameAction::RunActive,
+                        window,
+                        cx,
+                    );
+                }),
+            )
+            .on_action(
+                cx.listener(|frame, _: &title_bar::DebugFromWidget, window, cx| {
+                    frame.host.clone().invoke_title_bar_run_action(
+                        frame,
+                        FrameAction::DebugActive,
+                        window,
+                        cx,
+                    );
+                }),
+            )
             .on_action(cx.listener(Self::on_stop_run))
             .on_action(cx.listener(Self::on_run_tests))
             .on_action(cx.listener(Self::on_build_project))
@@ -1148,7 +1189,7 @@ impl Render for Workspace {
                     .h(bar.gradient_height)
                     .object_fit(ObjectFit::Fill),
             )
-            .child(title_bar::title_bar_with_state(
+            .child(title_bar::title_bar_with_actions(
                 Some(project),
                 self.view_mode,
                 self.app_menu_bar.clone(),
@@ -1160,6 +1201,7 @@ impl Render for Workspace {
                     focus: Some(&self.titlebar_focus),
                     disabled: self.host.title_bar_disabled(cx, self.host_window),
                 },
+                run_configuration.is_some(),
                 cx,
             ))
             .child(

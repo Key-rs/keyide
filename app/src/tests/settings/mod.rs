@@ -134,6 +134,12 @@ mod editor_code_style_tests;
 mod editor_d1b_tests;
 
 #[cfg(test)]
+mod build_debugger_tests;
+
+#[cfg(test)]
+mod build_run_widget_tests;
+
+#[cfg(test)]
 mod build_tools_tests;
 
 #[cfg(test)]

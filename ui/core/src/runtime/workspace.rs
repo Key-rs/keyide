@@ -350,7 +350,7 @@ pub fn install_services(cx: &mut App, session: &WorkspaceSession) {
     crate::panels::targets_service::install(cx, session.import(), session.build());
     crate::panels::console_service::install(cx, session.run(), session.build());
     crate::panels::editor_services::install(cx, session.editor());
-    crate::panels::debug_service::install(cx, session.debug());
+    crate::panels::debug_service::install(cx, session.debug(), session.editor());
     if let Some(hooks) = crate::host::product_hooks(cx) {
         (hooks.install_panel_services)(cx, session);
     }

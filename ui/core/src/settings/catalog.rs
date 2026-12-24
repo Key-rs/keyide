@@ -469,7 +469,8 @@ mod tests {
                 Some("editor.language-injection"),
             ),
             ("build.tools", Some("build.tools")),
-            ("build.debugger", Some("generic.page")),
+            ("build.debugger", Some("build.debugger")),
+            ("build.run-widget", Some("build.run-widget")),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少节点 {id}"));
             assert_eq!(node.kind, NodeKind::Page);
@@ -506,6 +507,8 @@ mod tests {
             "build.debugger.dap",
             "build.debugger.server",
             "build.debugger.profiles",
+            "build.clouds",
+            "build.run-targets",
             "language.servers",
             "backup-sync",
             "system-settings.elevation",
@@ -622,6 +625,7 @@ mod tests {
             "editor.code-style",
             "editor.language-injection",
             "language.template-data-languages",
+            "build.run-widget",
         ] {
             assert!(
                 find(&tree, id).is_some_and(|node| node.project_scoped),

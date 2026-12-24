@@ -13,4 +13,6 @@ pub(crate) fn default_debug_adapter_config() -> DebugAdapterConfig {
 }
 
 #[cfg(test)]
+mod preferences_tests;
+#[cfg(test)]
 mod tests;
