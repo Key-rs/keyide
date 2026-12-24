@@ -17,6 +17,11 @@ code; IntelliJ Community (Apache-2.0) remains the behavior/tree-semantics refere
 
 > 2026-12-22 设置页架构重设计迁移：核心描述符现位于 `ui/core/src/settings/builtin/`，公共设置页位于 `ui/core/src/settings/pages/`，VCS/Git/GitHub 插件页位于 `plugins/{vcs,git,vcs-github}/src/settings/`；`plugins/vcs` 为新增 VCS 核心插件 crate。
 
+SET-8D D2 references the same installation's Community debugger and run widget
+configurables for labels, initial values, control dependencies, and provider
+availability. The UI and runtime behavior are implemented in Rust; no JVM code
+or additional assets are distributed.
+
 ## Vendored PSI local-query assets (PSI-2, 2026-12-19)
 
 The following query files are derived from the `nvim-treesitter` project

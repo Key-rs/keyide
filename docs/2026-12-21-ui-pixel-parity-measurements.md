@@ -1271,3 +1271,18 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - Windows 真机：默认设置下，从 KeyIDE 外部修改临时 `CMakeLists.txt`，目标面板从 `initial_target` 更新到 `external_target_renamed`；关闭自动同步并应用后，再改脚本，目标仍保持 `external_target_renamed`。界面显示关闭状态时仍保留「任何更改」选择。未打开新的 IDEA Community 实例。
 - 未关联状态与已打开 Community 的参考以 §68 相同 550×530 内容区和 RGB 阈值 8 比较：**2,847 / 291,500 像素（0.98%）**，主要差异为中英文提示。参考图在 `.scratch/set8d-d1b-FX9Djf/layout-closeout/community-build-tools.png`，KeyIDE 实拍、CMake 交互及 `unlinked-comparison.png` 在 `.scratch/set8d-d1b-FX9Djf/d2-build-tools/`。现存 Community 工程无关联工具，不报告关联状态的像素差分。
 - 代码 `f4af748e3d`：格式检查、`keyide`/`keyide-platform`/`keyide-ui`/`keyide-plugin-cmake` 的严格 Clippy、Windows 构建均通过。构建工具设置 2 项、导入 7 项、监听 2 项、目录 8 项、平台依赖边界 1 项、CMake 7 项，合计 27 项通过。未跑全工作区门禁。施工前备份 `backup/pre-set8d-d2-2026-12-25`。
+
+## 71. SET-8D D2：调试器、运行微件与提供者可见性
+
+| 条目 | 处理与依据 |
+| --- | --- |
+| `build.debugger` | `XDebuggerGeneralSettings` 与现有 Community 窗口实拍：七项应用级设置与默认值；显示窗口为焦点选项的父项，关闭父项不擦除子项。未引入 Java 专属节或已删除的 DAP 设置页。 |
+| `build.run-widget` | `RunToolbarSettingsConfigurable`、`RunToolbarState` 和本机语言包：两项工程设置，默认均开启。关闭跟随时，选择配置不替换主位；工具栏运行使用主位，`Shift+F10` 使用当前所选配置；新进程顶置设置决定真实进程是否提升到主位。 |
+| `build.clouds` | `RemoteServerListConfigurableProvider` 要求已纳入的真实云部署 `ServerType`。没有符合条件的提供者时从内置目录移除，保留插件贡献路径。 |
+| `build.run-targets` | `RunTargetsEnabled` 要求 `com.intellij.modules.run.targets` 且未禁用 Ultimate；Community 不显示。移除内置项及旧的虚构目标、目录和运行前构建字段。 |
+
+- 调试器用所属窗口处理断点停住、定位执行行和进程退出；运行到光标处使用不落盘的临时 DAP 断点，离开时恢复已有条件和日志配置。键盘、编辑器边栏与调试面板统一处理移除确认。自动打开或关闭调试面板不影响其他工程窗口。
+- 原生截图及差分存于 `.scratch/set8d-d2-spec/evidence/`。仅使用用户已有的 IDEA Community 进程，未应用其设置；KeyIDE 用 Windows 构建、独立工程及配置。调试器只比较两端共有的非 Java 控件：从 IDEA `(269,85)` 和 KeyIDE `(273,85)` 各裁 550×250，任一 RGB 通道差大于 8 计入，结果 **19,958 / 137,500（14.51%）**，包含中英文、字体及行距差异，见 `debugger-comparison.png` 和 `debugger-comparison.json`。
+- Community 的 `ExperimentalToolbarSettings.isAvailable()` 要求启用 `ide.widget.toolbar` 且未启用 New UI。现有实例没有 Run Widget 设置页，搜索只命中 Keymap 等非参考页面；未改注册表，不报告该页像素对照。KeyIDE 实拍确认两个选项默认勾选，关闭跟随并应用后选择第二配置仍保留第一配置在主位，`Shift+F10` 确实运行第二配置、输出 `second`、提升至主位并正常退出。两个移除项在设置中均无匹配。
+- Windows 编辑器实拍确认左键在边栏添加及移除断点，不自动打开调试面板；设置上关闭显示窗口时，焦点选项保留勾选并变为禁用。暂停、退出及多窗口隔离由 DAP 事件集成测试验证；本机未用真实原生调试适配器复现暂停和运行到光标处。
+- 最终门禁：`cargo fmt --all -- --check`、`keyide` / `keyide-ui` 的 `cargo clippy --all-targets -D warnings`、`keyide-platform` 的 `cargo clippy --lib -D warnings`、Windows `cargo build -p keyide --bin keyide -j 2` 均通过。组合根构建设置、标题栏、调试、运行、多窗口、设置搜索和断点边栏，UI 目录、generic 守卫、临时断点和停靠区，以及平台 DAP 共 **79 项不重复测试通过**；未跑全工作区。代码 `a621c37ffb`，施工前备份 `backup/pre-set8d-d2-rest-2026-12-25`。
