@@ -1238,3 +1238,16 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 真机交互：临时 Rust 文件保留语法错误，禁用语法检查并 Apply 后红色下划线消失；文件编码页选择全局 `UTF-16` 与「仅在 Windows 上写入 BOM」，Apply 后重开设置，两项选择均保留。不把配置持久化当作实际转码或写入 BOM。
 - 初始定向验证（代码 `cca3a91d4a`）：设置 229 项、编辑器会话 16 项、文件类型注册表 4 项、嵌入提示 3 项，共 252 项通过；定向严格 Clippy、`cargo check --all-targets`、格式检查和 Windows 构建通过。编码修正 `7713edd087` 后重新通过 `cargo fmt --all -- --check`、`cargo build -p keyide --bin keyide -j 2`、41 项编辑器设置测试、1 项 IDEA 产品 i18n 测试及组合根、UI、IDEA 产品的 `cargo clippy --all-targets -D warnings`。未跑全工作区门禁；备份 `backup/pre-set8d-d1b-visual-fix-2026-12-24`。
 - 视觉验收未收口：重点复核检查的工具栏和空态、模板及意图无 provider 时的界面、文件类型标签及表格位置。不要为降低差分复制 IDEA 数据或添加没有运行时的控件。
+
+## 69. SET-8D D1b：四页布局修正与 IDEA Community 参考复核
+
+| 页面 | 已修正 | 保留的产品差异 |
+| --- | --- | --- |
+| 检查 | 搜索、筛选和展开工具栏；右栏固定分隔；搜索过滤或折叠后不再显示隐藏规则的严重性。 | 仅显示已注册检查，不提供 IDEA 特有的自定义检查按钮。 |
+| 文件和代码模板 | 方案栏、圆角标签、列表和编辑区；目录为空时提示如何处理，不显示不可用的编辑字段。 | 不引入 IDEA 内置模板；保存定义不等于执行模板。 |
+| 文件类型 | 圆角选中标签、列表缩进、文件名与 HashBang 表格比例、忽略标签布局。 | 移除不能创建或编辑文件类型的按钮；保留真实模式编辑及能力说明。 |
+| 意图 | 区分没有意图提供者和搜索无匹配；真实示例的说明区及前后预览重新分配。 | 不用 IDEA 示例填充生产空目录。 |
+
+- 用户要求用已有 IDEA Community 验证参考。使用该进程内的设置对话框采集 879×689 的检查、模板、意图及文件类型两标签；没有新开 IDE，也未应用设置。对照图集在 `.scratch/set8d-d1b-FX9Djf/layout-closeout/community-reference.png`。KeyIDE 本轮未开原生窗口，§68 比例仍是旧基线，不作为此次代码的复测数据。
+- 同一 Community 窗口还采集了 D2 的 Build Tools（本工程无关联构建工具，显示同步选项只在关联后出现）与 Debugger 主页。搜索 Run Targets、Run Toolbar 和 Clouds 未定位到独立设置页；未使用搜索落到的 Keymap 页面代替。
+- 代码 `121ef2d5d6`：`cargo fmt --all -- --check`、`cargo test -p keyide -j 2 -- settings::editor_ --test-threads=4`（42 通过）、`cargo clippy -p keyide-ui -p keyide --all-targets -j 2 -- -D warnings`、`cargo build -p keyide --bin keyide -j 2` 均通过。未跑全工作区门禁。施工前备份 `backup/pre-set8d-d1b-layout-2026-12-24`。
