@@ -458,6 +458,16 @@ mod tests {
             ("editor.code-editing", Some("editor.code-editing")),
             ("editor.font", Some("editor.font")),
             ("editor.code-style", Some("editor.code-style")),
+            ("editor.inspections", Some("editor.inspections")),
+            ("editor.templates", Some("editor.templates")),
+            ("editor.encoding", Some("editor.encoding")),
+            ("editor.file-types", Some("editor.file-types")),
+            ("editor.inlay-hints", Some("editor.inlay-hints")),
+            ("editor.intentions", Some("editor.intentions")),
+            (
+                "editor.language-injection",
+                Some("editor.language-injection"),
+            ),
             ("build.debugger", Some("generic.page")),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少节点 {id}"));

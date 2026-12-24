@@ -28,8 +28,8 @@ pub mod vcs;
 
 pub(crate) use contracts::settings_contribution;
 pub use contracts::{
-    appearance, commands, contract, dialogs, file_types, i18n, keymap, notifications, remote,
-    settings_pages, status_bar, tool_windows, ui,
+    appearance, commands, contract, dialogs, editor_intentions, file_types, i18n, keymap,
+    notifications, remote, settings_pages, status_bar, tool_windows, ui,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use core::test_support;

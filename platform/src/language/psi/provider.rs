@@ -9,6 +9,7 @@ use super::stub::PsiStubTree;
 use super::types::{PsiByteRange, PsiFile, PsiResolveResult, PsiSymbol};
 use super::view::PsiInjectionRegion;
 use crate::language::SyntaxSnapshot;
+use crate::language::inspections::InspectionRule;
 use crate::plugin::PluginId;
 use crate::tasks::CancelToken;
 
@@ -144,6 +145,11 @@ pub trait PsiLanguageProvider:
 
     /// 支持的语言 id 列表（非空）。
     fn languages(&self) -> Vec<String>;
+
+    /// Rules with stable IDs that may be configured without changing parser behavior.
+    fn inspection_rules(&self) -> &'static [InspectionRule] {
+        &[]
+    }
 
     /// provider/query/映射 revision；变化时服务缓存自动失效。
     fn revision(&self) -> u64 {
@@ -281,6 +287,22 @@ impl PsiProviderRegistry {
             .get(language_id.trim())
             .and_then(|stack| stack.last())
             .map(|entry| entry.owner)
+    }
+
+    pub fn inspection_rules(&self) -> Vec<InspectionRule> {
+        let providers: Vec<_> = self
+            .read()
+            .values()
+            .filter_map(|stack| stack.last())
+            .map(|entry| Arc::clone(&entry.provider))
+            .collect();
+        let mut rules = BTreeMap::new();
+        for provider in providers {
+            for rule in provider.inspection_rules() {
+                rules.entry(rule.code).or_insert(*rule);
+            }
+        }
+        rules.into_values().collect()
     }
 
     pub fn language_ids(&self) -> Vec<String> {

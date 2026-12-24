@@ -4,7 +4,7 @@
 //! `EditorState` 常驻（切换标签不丢内容/光标/撤销栈）；`InputEvent::Change` 在前台同步文本到
 //! `Document`，内容变化时 `cx.notify()` 让标签条重画脏点。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,11 +23,13 @@ use keyide_platform::application::Project;
 use keyide_platform::document::{
     DocumentEvent, DocumentEventKind, DocumentHandle, DocumentService, SavePolicy,
 };
+use keyide_platform::language::inspections::{self, InspectionProfile};
 use keyide_platform::language::{
     Diagnostic as PlatformDiagnostic, DocumentHighlightKind, DocumentSnapshot, LanguageDescriptor,
     LanguageError, LanguageService, LineColumn, PsiService, SignatureHelp, SyntaxSnapshot,
     TextEdit, TextRange, WorkspaceEdit, byte_offset_to_line_column, line_column_to_byte_offset,
 };
+use keyide_platform::settings::SettingsSubscription;
 use keyide_platform::tasks::CancelToken;
 use keyide_platform::vfs::VfsService;
 
@@ -454,6 +456,8 @@ pub struct EditorSession {
     project: Option<Project>,
     syntax_registry: keyide_platform::language::SyntaxRegistry,
     psi: Option<keyide_platform::language::PsiService>,
+    inspection_profile: InspectionProfile,
+    inspection_subscription: Option<SettingsSubscription>,
     next_id: u64,
     tabs: Vec<EditorTab>,
     active: Option<usize>,
@@ -498,6 +502,8 @@ impl EditorSession {
             project,
             syntax_registry,
             psi,
+            inspection_profile: InspectionProfile::default(),
+            inspection_subscription: None,
             next_id: 0,
             tabs: Vec::new(),
             active: None,
@@ -512,6 +518,7 @@ impl EditorSession {
             _document_events_task: None,
         };
         session.ensure_document_events(cx);
+        session.bind_inspection_profile(cx);
         session
     }
 
@@ -534,6 +541,49 @@ impl EditorSession {
         self.psi = Some(project.psi());
         self._document_events_task = None;
         self.ensure_document_events(cx);
+        self.bind_inspection_profile(cx);
+    }
+
+    fn bind_inspection_profile(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.project.as_ref() else {
+            return;
+        };
+        let service = project.settings_service();
+        self.inspection_profile = inspections::active_profile(service);
+        let id = project.id();
+        let weak = cx.weak_entity();
+        let asynchronous = cx.to_async();
+        let foreground = cx.foreground_executor().clone();
+        let queued = Rc::new(Cell::new(false));
+        self.inspection_subscription = Some(service.subscribe(move |event| {
+            if !inspections::affects_inspection_rules(&event.key) || queued.replace(true) {
+                return;
+            }
+            let (weak, mut asynchronous, queued) =
+                (weak.clone(), asynchronous.clone(), Rc::clone(&queued));
+            foreground
+                .spawn(async move {
+                    queued.set(false);
+                    let _ = weak.update(&mut asynchronous, |session, cx| {
+                        // Project stores share the application change bus. Read the bound
+                        // store rather than installing another project's event payload.
+                        let Some(project) = session.project.as_ref().filter(|p| p.id() == id)
+                        else {
+                            return;
+                        };
+                        let profile = inspections::active_profile(project.settings_service());
+                        if session.inspection_profile != profile {
+                            session.inspection_profile = profile;
+                            for index in 0..session.tabs.len() {
+                                if !session.tabs[index].psi_diagnostics.is_empty() {
+                                    session.refresh_diagnostics(index, cx);
+                                }
+                            }
+                        }
+                    });
+                })
+                .detach();
+        }));
     }
 
     /// 当前编辑器绑定的 VFS（优先共享 DocumentService 的 VFS）。
@@ -1471,7 +1521,17 @@ impl EditorSession {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        let merged = router::merge_diagnostics(&tab.lsp_diagnostics, &tab.psi_diagnostics);
+        let mut merged = router::merge_diagnostics(&tab.lsp_diagnostics, &tab.psi_diagnostics);
+        if !tab.psi_diagnostics.is_empty()
+            && let Some(language) = tab.language_id.as_deref()
+            && let Some(project) = self.project.as_ref()
+            && let Some(provider) = project.application().psi_registry().provider_for(language)
+        {
+            let rules = provider.inspection_rules();
+            if !rules.is_empty() {
+                merged.retain_mut(|diagnostic| self.inspection_profile.apply(diagnostic, rules));
+            }
+        }
         let changed = merged != tab.merged_diagnostics;
         self.tabs[index].merged_diagnostics = merged.clone();
         let text = self.tabs[index].text();

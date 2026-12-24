@@ -69,6 +69,44 @@ const COMPLETION_SORT_KEY: &str = keyide_platform::product_settings_key_prefix!(
 pub(crate) const COMPLETION_AUTO_DEFAULT: bool = true;
 pub(crate) const COMPLETION_SORT_DEFAULT: bool = false;
 
+pub(crate) const INLAY_HINTS_PREFIX: &str =
+    keyide_platform::product_settings_key_prefix!("editor.inlay-hints");
+pub const LSP_PARAMETER_HINTS_KEY: &str =
+    keyide_platform::product_settings_key_prefix!("editor.inlay-hints.lsp.parameters");
+pub const LSP_TYPE_HINTS_KEY: &str =
+    keyide_platform::product_settings_key_prefix!("editor.inlay-hints.lsp.types");
+pub const LSP_OTHER_HINTS_KEY: &str =
+    keyide_platform::product_settings_key_prefix!("editor.inlay-hints.lsp.other");
+
+/// Application-wide visibility of the three kinds delivered by the LSP adapter.
+#[derive(Clone, Copy)]
+pub struct LspInlayHintVisibility {
+    pub parameters: bool,
+    pub types: bool,
+    pub other: bool,
+}
+
+pub fn lsp_inlay_hint_visibility(
+    settings: Option<&keyide_platform::settings::SettingsService>,
+) -> LspInlayHintVisibility {
+    let enabled = |key| {
+        settings
+            .and_then(|settings| {
+                settings
+                    .get_raw_in(key, SettingScope::Application)
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|value| value.as_bool())
+            .unwrap_or(true)
+    };
+    LspInlayHintVisibility {
+        parameters: enabled(LSP_PARAMETER_HINTS_KEY),
+        types: enabled(LSP_TYPE_HINTS_KEY),
+        other: enabled(LSP_OTHER_HINTS_KEY),
+    }
+}
+
 fn completion_flag(
     settings: &keyide_platform::settings::SettingsService,
     key: &str,
@@ -484,6 +522,9 @@ pub fn register_schema(application: &Application) -> Result<(), SettingsError> {
     for (key, default) in [
         (COMPLETION_AUTO_KEY, COMPLETION_AUTO_DEFAULT),
         (COMPLETION_SORT_KEY, COMPLETION_SORT_DEFAULT),
+        (LSP_PARAMETER_HINTS_KEY, true),
+        (LSP_TYPE_HINTS_KEY, true),
+        (LSP_OTHER_HINTS_KEY, true),
     ] {
         if !service.is_registered(key) {
             service.register(&SettingKey::new(

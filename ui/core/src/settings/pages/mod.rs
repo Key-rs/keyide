@@ -20,6 +20,8 @@ mod editor_code_postfix_page;
 mod editor_code_style_page;
 mod editor_completion_popup_page;
 mod editor_console_page;
+mod editor_encoding_page;
+mod editor_file_types_page;
 mod editor_folding_page;
 mod editor_font_page;
 mod editor_general_appearance_page;
@@ -27,7 +29,12 @@ mod editor_general_gutter_icons_page;
 mod editor_general_tabs_page;
 mod editor_grazi_page;
 mod editor_import_page;
+mod editor_inlay_hints_page;
+mod editor_inspections_page;
+mod editor_intentions_page;
+mod editor_language_injection_page;
 mod editor_spelling_page;
+mod editor_templates_page;
 mod external_tools_page;
 pub mod factory_registry;
 mod file_colors_page;
@@ -243,6 +250,15 @@ impl SettingsPagesHost {
             Box::new(editor_code_editing_page::init_page(window, cx, &page_init)),
             Box::new(editor_font_page::init_page(window, cx, &page_init)),
             Box::new(editor_code_style_page::init_page(window, cx, &page_init)),
+            Box::new(editor_inspections_page::init_page(window, cx, &page_init)),
+            Box::new(editor_templates_page::init_page(window, cx, &page_init)),
+            Box::new(editor_encoding_page::init_page(window, cx, &page_init)),
+            Box::new(editor_file_types_page::init_page(window, cx, &page_init)),
+            Box::new(editor_inlay_hints_page::init_page(window, cx, &page_init)),
+            Box::new(editor_intentions_page::init_page(window, cx, &page_init)),
+            Box::new(editor_language_injection_page::init_page(
+                window, cx, &page_init,
+            )),
             Box::new(actions_on_save_page::init_page(window, cx, &page_init)),
             Box::new(external_tools_page::init_page(window, cx, &page_init)),
             Box::new(plugins_page::init_page(window, cx, &page_init)),

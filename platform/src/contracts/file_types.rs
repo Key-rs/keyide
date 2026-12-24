@@ -1,11 +1,14 @@
 //! FileTypeRegistry：可扩展文件类型描述（扩展名/文件名/glob 模式/优先级/图标 id）。
 
+use std::borrow::Cow;
 use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::application::Application;
 use crate::contribution::{
@@ -13,6 +16,7 @@ use crate::contribution::{
 };
 use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::plugin::{PluginHost, PluginId};
+use crate::settings::SettingScope;
 
 /// 中性文件类型标识：不内置任何语言/生态枚举，由 `FileTypeRegistry` 与插件贡献决定。
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -187,6 +191,31 @@ impl FileTypeDescriptor {
         self
     }
 
+    fn file_name_patterns(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        self.extensions
+            .iter()
+            .map(|extension| Cow::Owned(format!("*.{extension}")))
+            .chain(
+                self.file_names
+                    .iter()
+                    .chain(&self.patterns)
+                    .map(|name| Cow::Borrowed(name.as_str())),
+            )
+    }
+
+    fn add_file_name_pattern(&mut self, pattern: &str) {
+        if let Some(extension) = pattern
+            .strip_prefix("*.")
+            .filter(|extension| !extension.is_empty() && !extension.contains(['*', '?', '.']))
+        {
+            self.extensions.push(extension.to_owned());
+        } else if pattern.contains(['*', '?']) {
+            self.patterns.push(pattern.to_owned());
+        } else {
+            self.file_names.push(pattern.to_owned());
+        }
+    }
+
     pub fn matches_path(&self, path: &Path) -> bool {
         if let Some(extension) = path.extension().and_then(|extension| extension.to_str())
             && self
@@ -212,6 +241,139 @@ impl FileTypeDescriptor {
     }
 }
 
+/// Filename associations are application preferences; provider descriptions remain unchanged.
+pub const FILE_TYPE_SETTINGS_PREFIX: &str =
+    crate::product_settings_key_prefix!("editor.file-types");
+pub const FILE_NAME_ASSOCIATIONS_FIELD: &str = "name_associations";
+
+/// KeyIDE's filename matchers are case-insensitive and permit `*` and `?`, not paths.
+pub fn is_valid_file_name_pattern(pattern: &str) -> bool {
+    !pattern.trim().is_empty()
+        && pattern == pattern.trim()
+        && !pattern.ends_with('.')
+        && !pattern.contains(['/', '\\', ':', '<', '>', '"', '|', ';'])
+        && !pattern.chars().any(char::is_control)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FileNameAssociations(BTreeMap<String, AssociationOverride>);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct AssociationOverride {
+    assigned_to: Option<String>,
+    removed_from: BTreeSet<String>,
+}
+
+impl FileNameAssociations {
+    pub fn validate(value: &Value) -> Result<(), String> {
+        let preferences: Self =
+            Self::deserialize(value).map_err(|error| format!("无效文件名关联: {error}"))?;
+        let valid_id = |id: &str| !id.trim().is_empty() && id == id.trim() && id != "unknown";
+        let mut seen = BTreeSet::new();
+        for (name, association) in preferences.0 {
+            if !is_valid_file_name_pattern(&name)
+                || !seen.insert(name.to_ascii_lowercase())
+                || !association.assigned_to.as_deref().is_none_or(valid_id)
+                || !association.removed_from.iter().all(|id| valid_id(id))
+            {
+                return Err(format!("无效或重复的文件名关联: {name}"));
+            }
+        }
+        Ok(())
+    }
+
+    fn key(&self, pattern: &str) -> Option<&String> {
+        self.0
+            .keys()
+            .find(|name| name.eq_ignore_ascii_case(pattern))
+    }
+
+    fn edit(&mut self, pattern: String, update: impl FnOnce(&mut AssociationOverride)) {
+        let mut association = self
+            .key(&pattern)
+            .cloned()
+            .and_then(|key| self.0.remove(&key))
+            .unwrap_or_default();
+        update(&mut association);
+        if association != AssociationOverride::default() {
+            self.0.insert(pattern, association);
+        }
+    }
+
+    pub fn assign(&mut self, pattern: String, file_type: &str) {
+        self.edit(pattern, |association| {
+            association.removed_from.remove(file_type);
+            association.assigned_to = Some(file_type.to_owned());
+        });
+    }
+
+    pub fn remove(&mut self, pattern: String, file_type: &str, descriptors: &[FileTypeDescriptor]) {
+        self.edit(pattern.clone(), |association| {
+            let reassigned = association.assigned_to.as_deref() == Some(file_type);
+            if reassigned {
+                association.assigned_to = None;
+            }
+            for descriptor in descriptors {
+                if descriptor.id != "unknown"
+                    && (reassigned || descriptor.id == file_type)
+                    && descriptor
+                        .file_name_patterns()
+                        .any(|name| name.eq_ignore_ascii_case(&pattern))
+                {
+                    association.removed_from.insert(descriptor.id.clone());
+                }
+            }
+        });
+    }
+
+    /// Effective display patterns for a draft without mutating the running registry.
+    pub fn patterns_by_type<'a>(
+        &self,
+        descriptors: &'a [FileTypeDescriptor],
+    ) -> BTreeMap<&'a str, BTreeSet<String>> {
+        let mut result: BTreeMap<&str, BTreeSet<String>> = descriptors
+            .iter()
+            .filter(|descriptor| descriptor.id != "unknown")
+            .map(|descriptor| {
+                (
+                    descriptor.id.as_str(),
+                    descriptor
+                        .file_name_patterns()
+                        .map(Cow::into_owned)
+                        .collect(),
+                )
+            })
+            .collect();
+        for (pattern, association) in &self.0 {
+            let target = Self::active_target(association, &result);
+            for (id, names) in &mut result {
+                if target.is_some() || association.removed_from.contains(*id) {
+                    names.retain(|name| !name.eq_ignore_ascii_case(pattern));
+                }
+            }
+            if let Some(target) = target {
+                result
+                    .get_mut(target)
+                    .expect("active target is registered")
+                    .insert(pattern.clone());
+            }
+        }
+        result
+    }
+
+    fn active_target<'a, V>(
+        association: &'a AssociationOverride,
+        registered: &BTreeMap<&str, V>,
+    ) -> Option<&'a str> {
+        association
+            .assigned_to
+            .as_deref()
+            .filter(|target| registered.contains_key(target))
+    }
+}
+
 #[derive(Clone)]
 struct RegisteredFileType {
     descriptor: FileTypeDescriptor,
@@ -230,6 +392,73 @@ pub struct FileTypeRegistry {
 struct RegistryInner {
     entries: Vec<RegisteredFileType>,
     next_seq: u64,
+    associations: FileNameAssociations,
+    effective_rules: Option<Vec<FileTypeDescriptor>>,
+}
+
+impl RegistryInner {
+    fn ordered_entries(&self) -> Vec<&RegisteredFileType> {
+        let mut entries: Vec<_> = self.entries.iter().collect();
+        entries.sort_by_key(|entry| (entry.descriptor.priority, entry.seq));
+        entries
+    }
+
+    fn update_effective_rules(&mut self) {
+        if self.associations.0.is_empty() {
+            self.effective_rules = None;
+            return;
+        }
+
+        let mut rules: Vec<_> = self
+            .ordered_entries()
+            .into_iter()
+            .map(|entry| entry.descriptor.clone())
+            .collect();
+        let ids: BTreeMap<_, _> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.descriptor.id != "unknown")
+            .map(|entry| (entry.descriptor.id.as_str(), entry))
+            .collect();
+        let mut assignments = BTreeMap::<_, FileTypeDescriptor>::new();
+        for (pattern, association) in &self.associations.0 {
+            let target = FileNameAssociations::active_target(association, &ids);
+            for descriptor in &mut rules {
+                if descriptor.id == "unknown"
+                    || (target.is_none() && !association.removed_from.contains(&descriptor.id))
+                {
+                    continue;
+                }
+                descriptor.extensions.retain(|extension| {
+                    !pattern
+                        .strip_prefix("*.")
+                        .is_some_and(|value| extension.eq_ignore_ascii_case(value))
+                });
+                descriptor
+                    .file_names
+                    .retain(|name| !name.eq_ignore_ascii_case(pattern));
+                descriptor
+                    .patterns
+                    .retain(|name| !name.eq_ignore_ascii_case(pattern));
+            }
+            if let Some(target) = target {
+                let entry = ids[target];
+                let descriptor = &entry.descriptor;
+                assignments
+                    .entry((descriptor.priority, entry.seq))
+                    .or_insert_with(|| FileTypeDescriptor {
+                        icon: descriptor.icon.clone(),
+                        priority: descriptor.priority,
+                        ..FileTypeDescriptor::new(target, &descriptor.name)
+                    })
+                    .add_file_name_pattern(pattern);
+            }
+        }
+        // Explicit associations take precedence without changing contribution priority.
+        // Keep the regular priority and registration order among overlapping user patterns.
+        rules.extend(assignments.into_values());
+        self.effective_rules = Some(rules);
+    }
 }
 
 impl Default for FileTypeRegistry {
@@ -245,6 +474,8 @@ impl FileTypeRegistry {
             inner: Rc::new(RefCell::new(RegistryInner {
                 entries: Vec::new(),
                 next_seq: 0,
+                associations: FileNameAssociations::default(),
+                effective_rules: None,
             })),
         }
     }
@@ -290,6 +521,7 @@ impl FileTypeRegistry {
                 previous: Vec::new(),
             });
         }
+        inner.update_effective_rules();
         Ok(())
     }
 
@@ -326,6 +558,7 @@ impl FileTypeRegistry {
                 previous: Vec::new(),
             });
         }
+        inner.update_effective_rules();
         Ok(())
     }
 
@@ -336,7 +569,9 @@ impl FileTypeRegistry {
             .entries
             .iter()
             .position(|entry| entry.descriptor.id == id)?;
-        Some(inner.entries.remove(index).descriptor)
+        let descriptor = inner.entries.remove(index).descriptor;
+        inner.update_effective_rules();
+        Some(descriptor)
     }
 
     /// 按 owner 撤回该插件当前生效的全部描述符并恢复被覆盖的先前槽位，返回撤回条目数。
@@ -367,6 +602,9 @@ impl FileTypeRegistry {
             }
             index += 1;
         }
+        if removed != 0 {
+            inner.update_effective_rules();
+        }
         removed
     }
 
@@ -388,12 +626,15 @@ impl FileTypeRegistry {
             .collect()
     }
 
-    /// 按匹配优先级升序返回描述符快照；后台线程可沿表扫描并取最后一个命中项。
+    /// Effective rule snapshot in ascending precedence, including explicit user associations
+    /// after provider rules. Consumers can scan backward to find the winning file type.
     pub fn ordered_descriptors(&self) -> Vec<FileTypeDescriptor> {
         let inner = self.inner.borrow();
-        let mut entries: Vec<_> = inner.entries.iter().collect();
-        entries.sort_by_key(|entry| (entry.descriptor.priority, entry.seq));
-        entries
+        if let Some(rules) = &inner.effective_rules {
+            return rules.clone();
+        }
+        inner
+            .ordered_entries()
             .into_iter()
             .map(|entry| entry.descriptor.clone())
             .collect()
@@ -411,6 +652,17 @@ impl FileTypeRegistry {
     /// 按路径解析最佳匹配描述符；无命中返回 `None`。
     pub fn resolve(&self, path: &Path) -> Option<FileTypeDescriptor> {
         let inner = self.inner.borrow();
+        if let Some(rules) = &inner.effective_rules {
+            let found = rules
+                .iter()
+                .rev()
+                .find(|descriptor| descriptor.id != "unknown" && descriptor.matches_path(path))?;
+            return inner
+                .entries
+                .iter()
+                .find(|entry| entry.descriptor.id == found.id)
+                .map(|entry| entry.descriptor.clone());
+        }
         let mut best: Option<(i32, u64, &FileTypeDescriptor)> = None;
         for entry in &inner.entries {
             if entry.descriptor.id == "unknown" || !entry.descriptor.matches_path(path) {
@@ -539,8 +791,41 @@ pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
     pipeline.register_sink(std::rc::Rc::new(FileTypeSink));
 }
 
-pub(crate) fn install_application_services(application: &crate::application::Application) {
-    application.services().register(FileTypeRegistry::new());
+pub(crate) fn install_application_services(application: &Application) {
+    let registry = FileTypeRegistry::new();
+    let settings = application.settings_service();
+    let key = format!("{FILE_TYPE_SETTINGS_PREFIX}.{FILE_NAME_ASSOCIATIONS_FIELD}");
+    settings
+        .register_raw(
+            &key,
+            crate::settings::LEGACY_PRODUCT_SETTINGS_PREFIX,
+            SettingScope::Application,
+            json!({}),
+            FileNameAssociations::validate,
+        )
+        .expect("file name association settings schema");
+    if let Ok(value) = settings.get_raw(&key)
+        && let Ok(preferences) = FileNameAssociations::deserialize(&value)
+    {
+        registry.inner.borrow_mut().associations = preferences;
+    }
+    let inner = Rc::downgrade(&registry.inner);
+    let subscription = settings.subscribe(move |event| {
+        if event.key == key
+            && event.scope == SettingScope::Application
+            && let Some(inner) = inner.upgrade()
+        {
+            let mut inner = inner.borrow_mut();
+            inner.associations = event
+                .new_value
+                .as_ref()
+                .and_then(|value| FileNameAssociations::deserialize(value).ok())
+                .unwrap_or_default();
+            inner.update_effective_rules();
+        }
+    });
+    application.disposer().register(move || drop(subscription));
+    application.services().register(registry);
 }
 
 /// 支持 `*`（任意串）与 `?`（单字符）的通配符匹配，忽略 ASCII 大小写。

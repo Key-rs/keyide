@@ -3,6 +3,7 @@
 pub mod composite;
 pub mod descriptor;
 pub mod edits;
+pub mod inspections;
 pub mod lsp;
 pub mod psi;
 pub mod registry;

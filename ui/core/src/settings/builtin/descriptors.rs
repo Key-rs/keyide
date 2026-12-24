@@ -868,13 +868,14 @@ BuiltinPageDescriptor::factory(
     .under_group("group.editor")
     .weight(170)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.inspections",
         "检查",
         "配置代码检查工具与检查配置文件。",
         &["inspections", "检查", "代码检查", "profile"],
         PROJ,
         ide("platform.lang.impl"),
+        "editor.inspections",
     )
     .source(
         "Errors",
@@ -885,13 +886,14 @@ BuiltinPageDescriptor::generic(
     .under_group("group.editor")
     .weight(160)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.templates",
         "文件和代码模板",
         "配置文件和代码模板。",
         &["file", "templates", "文件和代码模板", "模板"],
         PROJ,
         ide("platform.lang.impl"),
+        "editor.templates",
     )
     .source(
         "fileTemplates",
@@ -902,13 +904,14 @@ BuiltinPageDescriptor::generic(
     .under_group("group.editor")
     .weight(150)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.encoding",
         "文件编码",
-        "配置文件编码与换行符设置。",
+        "配置全局、项目和单个路径的文件编码。",
         &["file", "encoding", "文件编码", "编码", "utf"],
         PROJ,
         ide("platform.lang.impl"),
+        "editor.encoding",
     )
     .source(
         "File.Encoding",
@@ -936,13 +939,14 @@ BuiltinPageDescriptor::factory(
     .under_group("group.editor")
     .weight(130)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.file-types",
         "文件类型",
         "配置文件类型、扩展名与语法关联。",
         &["file", "types", "文件类型", "扩展名", "语法"],
         APP,
         ide("platform.lang.impl"),
+        "editor.file-types",
     )
     .source(
         "preferences.fileTypes",
@@ -952,26 +956,28 @@ BuiltinPageDescriptor::generic(
     .under_group("group.editor")
     .weight(120)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.inlay-hints",
         "嵌入提示",
         "配置编辑器嵌入提示（Inlay Hints）显示。",
         &["inlay", "hints", "嵌入提示", "提示", "内联提示"],
         PROJ,
         ide("platform.lang.impl"),
+        "editor.inlay-hints",
     )
     .source("inlay.hints", "settings.hints", "messages.ApplicationBundle")
     .provider("platform.settings.available")
     .parent("group.editor")
     .weight(1)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.intentions",
         "意图",
-        "配置可用意图操作及其优先级。",
+        "配置可用的意图操作。",
         &["intentions", "意图", "操作"],
         APP,
         ide("platform.lang.impl"),
+        "editor.intentions",
     )
     .source(
         "preferences.intentionPowerPack",
@@ -981,13 +987,14 @@ BuiltinPageDescriptor::generic(
     .provider("platform.settings.available")
     .under_group("group.editor")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.language-injection",
         "语言注入",
-        "配置语言注入规则与注入设置。",
+        "管理项目或 IDE 范围的语言注入规则。",
         &["language", "injection", "语言注入", "intellilang"],
         PROJ,
         ide("platform.langInjection.backend"),
+        "editor.language-injection",
     )
     .source(
         "IntelliLang.Configuration",

@@ -304,9 +304,20 @@ impl InlayHintProvider for LspInlayHintProvider {
         _window: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<lsp::InlayHint>>> {
+        let application = keyide_ui::api::host::current_application(cx);
+        let visibility = keyide_ui::api::settings::schema::lsp_inlay_hint_visibility(
+            application
+                .as_ref()
+                .map(|application| application.settings_service()),
+        );
+        if !(visibility.parameters || visibility.types || visibility.other) {
+            return Task::ready(Ok(Vec::new()));
+        }
+
         let text_string = text.to_string();
-        let start = neutral_position(text, range.start);
-        let end = neutral_position(text, range.end);
+        let start =
+            keyide_platform::language::byte_offset_to_line_column(&text_string, range.start);
+        let end = keyide_platform::language::byte_offset_to_line_column(&text_string, range.end);
         let future = self
             .service
             .inlay_hints(&self.path, TextRange::new(start, end));
@@ -314,6 +325,11 @@ impl InlayHintProvider for LspInlayHintProvider {
             let hints = future.await.map_err(|err| anyhow!("{err}"))?;
             Ok(hints
                 .into_iter()
+                .filter(|hint| match hint.kind {
+                    Some(PlatformInlayHintKind::Parameter) => visibility.parameters,
+                    Some(PlatformInlayHintKind::Type) => visibility.types,
+                    Some(PlatformInlayHintKind::Other) | None => visibility.other,
+                })
                 .map(|hint| inlay_hint_to_lsp(&text_string, hint))
                 .collect())
         })
@@ -775,6 +791,118 @@ mod tests {
             assert_eq!(legend.token_modifiers[0].as_str(), "declaration");
         })
         .expect("窗口更新");
+    }
+
+    #[gpui_kit::test]
+    fn inlay_provider_applies_application_visibility_on_each_request(
+        cx: &mut keyide_ui::api::kit::TestAppContext,
+    ) {
+        use keyide_platform::language::{LanguageCapabilities, LanguageFuture};
+        use keyide_platform::serde_json::Value;
+        use keyide_platform::settings::SettingScope;
+        use keyide_ui::api::kit::{AnyWindowHandle, Context, IntoElement, Render, div, px, size};
+        use keyide_ui::api::settings::schema::{
+            LSP_OTHER_HINTS_KEY, LSP_PARAMETER_HINTS_KEY, LSP_TYPE_HINTS_KEY, register_schema,
+        };
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Host;
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        #[derive(Default)]
+        struct HintService(AtomicUsize);
+        impl LanguageService for HintService {
+            fn capabilities(&self) -> LanguageCapabilities {
+                LanguageCapabilities {
+                    inlay_hints: true,
+                    ..Default::default()
+                }
+            }
+
+            fn inlay_hints(
+                &self,
+                _path: &Path,
+                _range: TextRange,
+            ) -> LanguageFuture<Vec<PlatformInlayHint>> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Box::pin(async {
+                    Ok([
+                        (Some(PlatformInlayHintKind::Parameter), "arg:"),
+                        (Some(PlatformInlayHintKind::Type), ": i32"),
+                        (Some(PlatformInlayHintKind::Other), "other"),
+                        (None, "untyped"),
+                    ]
+                    .into_iter()
+                    .map(|(kind, label)| PlatformInlayHint {
+                        position: LineColumn::new(0, 0),
+                        label: label.into(),
+                        kind,
+                        padding_left: false,
+                        padding_right: false,
+                        tooltip: None,
+                    })
+                    .collect())
+                })
+            }
+        }
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let config =
+            std::env::temp_dir().join(format!("keyide-inlay-kinds-{}-{nonce}", std::process::id()));
+        let application = keyide_platform::Application::new(&config);
+        register_schema(&application).unwrap();
+        cx.update(|cx| keyide_ui::api::host::install_application(cx, application.clone()));
+
+        let service = Arc::new(HintService::default());
+        let provider = LspInlayHintProvider {
+            service: service.clone(),
+            path: config.join("main.rs"),
+        };
+        let window: AnyWindowHandle = cx.open_window(size(px(400.), px(300.)), |_, _| Host).into();
+        let request = |cx: &mut keyide_ui::api::kit::TestAppContext| {
+            let task = cx
+                .update_window(window, |_, window, cx| {
+                    provider.inlay_hints(&Rope::from("f(x)"), 0..4, window, cx)
+                })
+                .unwrap();
+            cx.foreground_executor()
+                .block_test(task)
+                .unwrap()
+                .into_iter()
+                .map(|hint| match hint.label {
+                    lsp::InlayHintLabel::String(text) => text,
+                    lsp::InlayHintLabel::LabelParts(parts) => {
+                        parts.into_iter().map(|part| part.value).collect()
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let disable = |key| {
+            application
+                .settings_service()
+                .set_raw(key, SettingScope::Application, Value::Bool(false))
+                .unwrap();
+        };
+
+        assert_eq!(request(cx), ["arg:", ": i32", "other", "untyped"]);
+        disable(LSP_PARAMETER_HINTS_KEY);
+        disable(LSP_OTHER_HINTS_KEY);
+        assert_eq!(request(cx), [": i32"]);
+        disable(LSP_TYPE_HINTS_KEY);
+        assert!(request(cx).is_empty());
+        assert_eq!(
+            service.0.load(Ordering::Relaxed),
+            2,
+            "no requests with all kinds off"
+        );
+        std::fs::remove_dir_all(config).ok();
     }
 
     #[test]

@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use keyide_platform::language::inspections::{InspectionLevel, InspectionRule, RuleState};
 use keyide_platform::language::{
     DocumentSymbol, LineColumn, PsiByteRange, PsiContribution, PsiDiagnostic, PsiError, PsiFile,
     PsiInjectionProvider, PsiLanguageProvider, PsiLocalDefinition, PsiLocalReference, PsiNode,
@@ -21,6 +22,30 @@ use crate::syntax::{BuiltinGrammar, outline_from_tree, parse_tree, snapshot_from
 /// provider/query/映射 revision：query 或映射变化时递增，PSI 缓存自动失效。
 const TREE_SITTER_PSI_REVISION: u64 = 1;
 const MAX_PSI_DIAGNOSTICS: usize = 64;
+const SYNTAX_ERROR: &str = "psi.syntax.error";
+const SYNTAX_MISSING: &str = "psi.syntax.missing";
+const SYNTAX_RULES: &[InspectionRule] = &[
+    InspectionRule {
+        code: SYNTAX_ERROR,
+        group: "语法",
+        name: "语法错误",
+        description: "报告解析器无法按当前语言语法识别的文本。",
+        default_state: RuleState {
+            enabled: true,
+            level: InspectionLevel::Error,
+        },
+    },
+    InspectionRule {
+        code: SYNTAX_MISSING,
+        group: "语法",
+        name: "缺少语法节点",
+        description: "报告解析器为完成语法树而补入的必需节点。",
+        default_state: RuleState {
+            enabled: true,
+            level: InspectionLevel::Error,
+        },
+    },
+];
 
 const RUST_LOCALS_QUERY: &str = include_str!("psi/queries/rust.locals.scm");
 const C_LOCALS_QUERY: &str = include_str!("psi/queries/c.locals.scm");
@@ -102,6 +127,10 @@ impl PsiLanguageProvider for TreeSitterPsiProvider {
             .into_iter()
             .map(|grammar| grammar.language_id().to_string())
             .collect()
+    }
+
+    fn inspection_rules(&self) -> &'static [InspectionRule] {
+        SYNTAX_RULES
     }
 
     fn revision(&self) -> u64 {
@@ -414,14 +443,14 @@ fn add_psi_node(
                 range,
                 severity: PsiSeverity::Error,
                 message: "语法错误".to_string(),
-                code: Some("psi.syntax.error".to_string()),
+                code: Some(SYNTAX_ERROR.to_string()),
             });
         } else if node.is_missing() {
             diagnostics.push(PsiDiagnostic {
                 range,
                 severity: PsiSeverity::Error,
                 message: format!("缺少语法节点 {}", node.kind()),
-                code: Some("psi.syntax.missing".to_string()),
+                code: Some(SYNTAX_MISSING.to_string()),
             });
         }
     }

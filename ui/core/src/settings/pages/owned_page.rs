@@ -9,7 +9,7 @@ use crate::settings::ui::tree::TreeNode;
 use crate::settings::ui::{SettingsPageChrome, SettingsView};
 use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
-use keyide_platform::settings::SettingScope;
+use keyide_platform::settings::{SettingScope, SettingsChanged};
 
 use super::{SettingsPageModule, SettingsPagesHost};
 
@@ -21,6 +21,7 @@ pub(super) trait OwnedPageState: Sized + 'static {
     const KEY_PREFIX: &'static str;
     const CONTENT_WIDTH: Option<f32> = None;
     const CUSTOM_CHROME: bool = false;
+    const RELOAD_ON_SETTINGS_CHANGE: bool = false;
 
     fn chrome(&self, _style: &Settings, _cx: &mut Context<Self>) -> SettingsPageChrome {
         SettingsPageChrome::default()
@@ -122,6 +123,21 @@ impl<S: OwnedPageState> SettingsPageModule<SettingsPagesHost> for OwnedPage<S> {
         cx: &mut Context<SettingsPagesHost>,
     ) {
         self.state.update(cx, |state, cx| state.discard(window, cx));
+    }
+
+    fn on_settings_changed(
+        &mut self,
+        _host: &mut SettingsPagesHost,
+        window: &mut Window,
+        cx: &mut Context<SettingsPagesHost>,
+        events: &[SettingsChanged],
+    ) {
+        if S::RELOAD_ON_SETTINGS_CHANGE
+            && events.iter().any(|event| self.owns_key(&event.key))
+            && !self.state.read(cx).is_dirty(cx)
+        {
+            self.state.update(cx, |page, cx| page.discard(window, cx));
+        }
     }
 
     fn after_apply(

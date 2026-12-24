@@ -131,6 +131,15 @@ mod editor_code_postfix_tests;
 mod editor_code_style_tests;
 
 #[cfg(test)]
+mod editor_d1b_tests;
+
+#[cfg(test)]
+mod editor_inlay_hints_tests;
+
+#[cfg(test)]
+mod editor_intentions_tests;
+
+#[cfg(test)]
 mod editor_font_tests;
 
 #[cfg(test)]

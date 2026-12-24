@@ -78,6 +78,17 @@ pub fn declare_core_extensions(application: &Application, data: ProductExtension
             }
         }
     }
+    if let Err(error) = application
+        .extensions()
+        .declare(&keyide_platform::editor_intentions::EDITOR_INTENTION_EP)
+    {
+        keyide_platform::debug_log::error(format!("编辑器意图扩展点声明失败: {error}"));
+    }
+    if let Err(error) =
+        keyide_platform::language::inspections::register_settings(application.settings_service())
+    {
+        keyide_platform::debug_log::error(format!("检查配置注册失败: {error}"));
+    }
     if let Err(error) = keyide_platform::ui::data::declare_extensions(application) {
         keyide_platform::debug_log::error(format!("UI 数据规则扩展点声明失败: {error}"));
     }

@@ -154,7 +154,6 @@ const FALLBACK_GENERIC_PAGES: &[&str] = &[
     "build.debugger",
     "build.run-widget",
     "build.tools",
-    "editor.inlay-hints",
     "language.default-exclusions",
     "language.template-data-languages",
     "tools.external-diff-tools",

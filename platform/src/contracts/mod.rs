@@ -4,6 +4,7 @@ pub mod appearance;
 pub mod commands;
 pub mod contract;
 pub mod dialogs;
+pub mod editor_intentions;
 pub mod file_types;
 pub mod i18n;
 pub mod keymap;
