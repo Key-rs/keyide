@@ -10,7 +10,7 @@ use crate::api::kit::component::input::{Input, InputEvent, InputState, Textarea,
 use crate::api::kit::component::scroll::{Scrollbar, ScrollbarMode};
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, FontWeight, Hsla,
     InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
     Window, div, px, relative,
@@ -29,11 +29,10 @@ use super::{PageInitContext, SettingsPageModule, SettingsPagesHost};
 const PAGE: &str = "editor.templates";
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.templates");
 const SCHEME: &str = "scheme";
-const COMBO_X: f32 = 58.;
-const COMBO_WIDTH: f32 = 200.;
+const COMBO_X: f32 = 70.;
+const COMBO_WIDTH: f32 = 192.;
 
 const ADD_CHILD_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.2"><path d="M9 14H3V2h6l3 3v3M8 2v4h4m0 3v6m-3-3h6"/></svg>"##;
-const REVERT_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3-4 4 4 4M2 7h8a4 4 0 0 1 0 8"/></svg>"##;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scheme {
@@ -515,17 +514,10 @@ enum Action {
     AddChild,
     Remove,
     Copy,
-    Revert,
 }
 
 impl Action {
-    const ALL: [Self; 5] = [
-        Self::Add,
-        Self::AddChild,
-        Self::Remove,
-        Self::Copy,
-        Self::Revert,
-    ];
+    const ALL: [Self; 4] = [Self::Add, Self::AddChild, Self::Remove, Self::Copy];
 
     fn id(self) -> &'static str {
         match self {
@@ -533,7 +525,6 @@ impl Action {
             Self::AddChild => "add-child",
             Self::Remove => "remove",
             Self::Copy => "copy",
-            Self::Revert => "reset-default",
         }
     }
 
@@ -543,7 +534,6 @@ impl Action {
             Self::AddChild => local(zh, "Create Child Template File", "创建子模板文件"),
             Self::Remove => local(zh, "Remove Template", "移除模板"),
             Self::Copy => local(zh, "Copy Template", "复制模板"),
-            Self::Revert => local(zh, "Revert to Original Template", "还原为原始模板"),
         }
     }
 
@@ -553,7 +543,6 @@ impl Action {
             Self::AddChild => ADD_CHILD_SVG,
             Self::Remove => widgets::MINUS_SVG,
             Self::Copy => widgets::COPY_SVG,
-            Self::Revert => REVERT_SVG,
         }
     }
 }
@@ -658,8 +647,6 @@ impl TemplatesPage {
             Action::Add => self.tab != Tab::Code,
             Action::AddChild => self.tab == Tab::Files && selected.is_some_and(|(_, child)| !child),
             Action::Remove | Action::Copy => self.tab != Tab::Code && selected.is_some(),
-            // There are no bundled templates to restore.
-            Action::Revert => false,
         }
     }
 
@@ -766,7 +753,6 @@ impl TemplatesPage {
                 }
                 (new_id, child)
             }
-            Action::Revert => return,
         };
         self.selected[self.scheme as usize][self.tab as usize] = Some(new_id);
         self.sync_selection(window, cx);
@@ -947,19 +933,15 @@ impl TemplatesPage {
                     cx.notify();
                 }),
             ))
-            .child(widgets::icon_button(
-                id("scheme-gear"),
-                local(zh, "Show Scheme Actions", "显示方案操作"),
-                widgets::GEAR_SVG,
-                COMBO_X + COMBO_WIDTH + 4.,
-                5.,
-                24.,
-                28.,
-                16.,
-                false,
-                s,
-                |_, _, _| {},
-            ))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(10.))
+                    .right(px(10.))
+                    .bottom_0()
+                    .h(px(1.))
+                    .bg(s.border),
+            )
             .into_any_element()
     }
 
@@ -1001,10 +983,11 @@ impl TemplatesPage {
             .test_support()
             .flex()
             .flex_none()
-            .h(px(32.))
-            .pl(px(10.))
-            .border_b_1()
-            .border_color(s.border)
+            .h(px(38.))
+            .pl(px(14.))
+            .pt(px(6.))
+            .items_center()
+            .gap(px(5.))
             .children(Tab::ALL.map(|tab| {
                 let enabled = self.tab_enabled(tab);
                 let selected = self.tab == tab;
@@ -1012,12 +995,19 @@ impl TemplatesPage {
                     .id(id(tab.id()))
                     .test_support()
                     .aria_label(tab.label(zh))
-                    .relative()
-                    .h_full()
+                    .h(px(22.))
                     .flex()
                     .items_center()
-                    .px(px(12.))
+                    .px(px(8.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(if selected {
+                        s.input_border
+                    } else {
+                        Hsla::transparent_black()
+                    })
                     .text_color(if enabled { s.text } else { s.text_disabled })
+                    .when(selected, |tab_element| tab_element.bg(s.row_hover_bg))
                     .when(enabled, |tab_element| {
                         tab_element
                             .cursor_pointer()
@@ -1027,17 +1017,6 @@ impl TemplatesPage {
                             }))
                     })
                     .child(tab.label(zh))
-                    .when(selected, |tab_element| {
-                        tab_element.child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .bottom_0()
-                                .h(px(2.))
-                                .bg(s.accent),
-                        )
-                    })
             }))
             .into_any_element()
     }
@@ -1056,7 +1035,7 @@ impl TemplatesPage {
                     id(action.id()),
                     action.label(zh),
                     action.svg(),
-                    24. * index as f32,
+                    1. + 26. * index as f32,
                     0.,
                     24.,
                     24.,
@@ -1069,7 +1048,7 @@ impl TemplatesPage {
         div()
             .id(id("left"))
             .test_support()
-            .w(relative(0.3))
+            .w(relative(0.285))
             .min_w(px(122.))
             .flex_none()
             .flex()
@@ -1169,18 +1148,100 @@ impl TemplatesPage {
     }
 
     fn details(&self, s: &Settings, zh: bool, cx: &mut Context<Self>) -> AnyElement {
-        let selection = self.selected();
-        let child = selection.is_some_and(|(_, child)| child);
-        let user_editable = selection.is_some() && self.tab != Tab::Code;
-        let reformats = selection.is_some_and(|(record, _)| record.reformat);
-        let live_template_enabled =
-            selection.is_some_and(|(record, _)| record.live_template_enabled);
+        let content = match self.selected() {
+            Some((record, child)) => self.template_editor(record, child, s, zh, cx),
+            None => {
+                let title = local(
+                    zh,
+                    "No custom templates in this tab",
+                    "此标签页没有自定义模板",
+                );
+                div()
+                    .id(id("empty"))
+                    .test_support()
+                    .aria_label(title)
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .pt(px(4.))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                    .child(div().text_color(s.text_secondary).child(local(
+                        zh,
+                        "Use + (Create Template) to add a definition to the current scheme.",
+                        "使用 +（创建模板）将模板定义添加到当前方案。",
+                    )))
+                    .into_any_element()
+            }
+        };
+        div()
+            .id(id("editor"))
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .pt(px(4.))
+            .child(content)
+            .when_some(self.action_error.as_ref(), |editor, error| {
+                editor.child(
+                    div()
+                        .id(id("error"))
+                        .test_support()
+                        .aria_label(error.clone())
+                        .flex_none()
+                        .text_color(s.error)
+                        .child(error.clone()),
+                )
+            })
+            .child(
+                div()
+                    .id(id("description"))
+                    .test_support()
+                    .flex_none()
+                    .h(relative(0.38))
+                    .min_h(px(72.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(local(zh, "Description:", "描述:"))
+                    .child(
+                        div()
+                            .id(id("description-text"))
+                            .test_support()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .border_1()
+                            .border_color(s.border)
+                            .p(px(10.))
+                            .child(self.tab.description(zh))
+                            .child(div().mt(px(8.)).text_color(s.text_secondary).child(local(
+                                zh,
+                                "This page saves definitions only. File creation, template expressions, formatting and Live Template expansion are not applied.",
+                                "此页面仅保存模板定义，不创建文件，也不执行模板表达式、代码格式化或实时模板展开。",
+                            ))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn template_editor(
+        &self,
+        record: &Template,
+        child: bool,
+        s: &Settings,
+        zh: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mono = current_mono_font(cx);
-        let field = |field: Field, enabled: bool| {
+        let field = |field: Field| {
             let label = field.label(zh);
             let input = Input::new(&self.inputs[field as usize])
                 .aria_label(label)
-                .disabled(!enabled)
                 .cleanable(false)
                 .focus_bordered(false)
                 .w_full()
@@ -1214,8 +1275,8 @@ impl TemplatesPage {
             local(zh, "Reformat according to style", "按照样式重新设置格式"),
             0.,
             3.,
-            reformats,
-            user_editable && self.tab == Tab::Files,
+            record.reformat,
+            self.tab == Tab::Files,
             s,
             cx.listener(|page, _: &ClickEvent, _, cx| {
                 if let Some(record) = page.selected_mut() {
@@ -1227,10 +1288,10 @@ impl TemplatesPage {
         let live = widgets::checkbox_row(
             id("checkbox-live"),
             local(zh, "Enable Live Templates", "启用实时模板"),
-            210.,
+            0.,
             3.,
-            live_template_enabled,
-            selection.is_some(),
+            record.live_template_enabled,
+            true,
             s,
             cx.listener(|page, _: &ClickEvent, _, cx| {
                 if let Some(record) = page.selected_mut() {
@@ -1239,32 +1300,56 @@ impl TemplatesPage {
                 cx.notify();
             }),
         );
-        div().id(id("editor")).test_support().flex_1().min_w_0().min_h_0().flex().flex_col().gap(px(5.))
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(5.))
             .when(self.tab != Tab::Code, |editor| {
-                editor.child(div().flex().flex_none().gap(px(8.))
-                    .when(!child, |row| row.child(field(Field::Name, user_editable)))
-                    .child(div().when(!child, |part| part.w(px(122.))).when(child, |part| part.flex_1()).child(field(Field::Extension, user_editable))))
-                    .child(div().flex().flex_none().child(field(Field::FileName, user_editable)))
+                editor
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .gap(px(8.))
+                            .when(!child, |row| row.child(field(Field::Name)))
+                            .child(
+                                div()
+                                    .when(!child, |part| part.w(px(122.)))
+                                    .when(child, |part| part.flex_1())
+                                    .child(field(Field::Extension)),
+                            ),
+                    )
+                    .child(div().flex().flex_none().child(field(Field::FileName)))
             })
-            .child(div().id(id(Field::Body.id())).test_support().min_h_0().flex_1().overflow_hidden()
-                .child(Textarea::new(&self.body).aria_label(Field::Body.label(zh))
-                    .disabled(selection.is_none()).size_full().font_family(mono)
-                    .bg(s.input_bg).border_color(s.input_border).text_color(s.text).text_size(px(13.))))
-            .child(div().relative().flex_none().h(px(24.)).child(reformat).child(live))
-            .when_some(self.action_error.as_ref(), |editor, error| {
-                editor.child(div().id(id("error")).test_support().aria_label(error.clone()).flex_none()
-                    .text_color(s.error).child(error.clone()))
-            })
-            .child(div().id(id("description")).test_support().flex_none().h(relative(0.35)).min_h(px(72.))
-                .min_w_0().flex().flex_col().gap(px(4.))
-                .child(local(zh, "Description:", "描述:"))
-                .child(div().id(id("description-text")).test_support().flex_1().min_h_0().overflow_y_scroll()
-                    .border_1().border_color(s.border).p(px(8.))
-                    .child(self.tab.description(zh))
-                    .child(div().mt(px(8.)).text_color(s.text_secondary).child(local(zh,
-                        "This page saves definitions only. File creation, template expressions, formatting and Live Template expansion are not applied.",
-                        "此页面仅保存模板定义，不创建文件，也不执行模板表达式、代码格式化或实时模板展开。",
-                    )))))
+            .child(
+                div()
+                    .id(id(Field::Body.id()))
+                    .test_support()
+                    .min_h_0()
+                    .flex_1()
+                    .overflow_hidden()
+                    .child(
+                        Textarea::new(&self.body)
+                            .aria_label(Field::Body.label(zh))
+                            .size_full()
+                            .font_family(mono)
+                            .rounded(px(0.))
+                            .bg(s.content_bg)
+                            .border_color(s.border)
+                            .text_color(s.text)
+                            .text_size(px(13.)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .h(px(24.))
+                    .child(div().relative().w(relative(0.53)).child(reformat))
+                    .child(div().relative().flex_1().child(live)),
+            )
             .into_any_element()
     }
 }

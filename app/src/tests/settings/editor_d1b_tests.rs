@@ -106,6 +106,35 @@ fn inspection_profiles_update_an_open_editors_real_rules_without_filtering_lsp(
 }
 
 #[gpui_kit::test]
+fn inspection_search_and_collapse_do_not_leave_details_for_hidden_rules(cx: &mut TestAppContext) {
+    let h = SettingsHarness::open(cx, "editor.inspections", 884., 692.);
+    let hint = field(h.page_id, "hint");
+    let rule = field(h.page_id, "rule-psi.syntax.error");
+    let severity = field(h.page_id, "severity");
+    click(&h, cx, "expand");
+    click(&h, cx, "rule-psi.syntax.error");
+    assert!(h.exists(cx, &severity));
+
+    edit(&h, cx, "search", "no such inspection name");
+    assert!(!h.exists(cx, &rule));
+    assert!(!h.exists(cx, &severity));
+    assert_eq!(
+        h.label(cx, &hint).as_deref(),
+        Some("没有符合当前搜索或筛选条件的检查。")
+    );
+
+    edit(&h, cx, "search", "psi.syntax.error");
+    assert!(h.exists(cx, &rule));
+    assert!(h.exists(cx, &severity));
+    edit(&h, cx, "search", "");
+    click(&h, cx, "collapse");
+    assert!(!h.exists(cx, &rule));
+    assert!(!h.exists(cx, &severity));
+    assert!(!h.dirty(cx));
+    h.cleanup();
+}
+
+#[gpui_kit::test]
 fn inspection_profile_actions_validate_uniqueness_and_keep_scopes_separate(
     cx: &mut TestAppContext,
 ) {

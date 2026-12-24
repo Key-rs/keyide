@@ -1,11 +1,12 @@
 //! Project inspection profiles (Errors): show only stable rules declared by real providers.
 
 use crate::api::kit::component::input::{Input, InputEvent, InputState};
+use crate::api::kit::component::{Icon, IconName};
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TestSupportExt as _, Window, deferred, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    Subscription, TestSupportExt as _, Window, deferred, div, px,
 };
 use crate::design::Settings;
 use crate::settings::ui::controls::{self, CheckState};
@@ -25,6 +26,18 @@ use super::{PageInitContext, SettingsPageModule, SettingsPagesHost};
 const PAGE: &str = "editor.inspections";
 const W: f32 = 596.;
 const H: f32 = 540.;
+const TREE_Y: f32 = 79.;
+const TREE_H: f32 = 432.;
+const TREE_W: f32 = 288.;
+const DETAILS_X: f32 = 308.;
+const SPLIT_Y: f32 = TREE_H / 2.;
+const FILTER_X: f32 = 161.;
+const PROFILE_X: f32 = 68.;
+const PROFILE_W: f32 = 194.;
+const ACTIONS_X: f32 = PROFILE_X + PROFILE_W + 6.;
+const FILTER_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none"><path d="M2 3h11L9 8v4l-3 2V8Z" stroke="#000" stroke-linejoin="round"/><path d="m13 16 3-3v3Z" fill="#000"/></svg>"##;
+const EXPAND_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path d="m5 6 3-3 3 3m-6 4 3 3 3-3" stroke="#000" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+const COLLAPSE_ICON: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path d="m5 3 3 3 3-3m-6 10 3-3 3 3" stroke="#000" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 const LEVELS: [(InspectionLevel, &str); 4] = [
     (InspectionLevel::Error, "错误"),
     (InspectionLevel::Warning, "警告"),
@@ -277,27 +290,30 @@ impl InspectionsPage {
                     .any(|label| label.to_lowercase().contains(query)))
     }
 
-    fn tree(&self, rules: &[InspectionRule], s: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let query = self.search.read(cx).value().trim().to_lowercase();
+    fn tree(
+        &self,
+        rules: &[InspectionRule],
+        searching: bool,
+        s: &Settings,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut groups: std::collections::BTreeMap<_, Vec<_>> = Default::default();
         for &rule in rules {
-            if self.filtered(&rule, &query) {
-                groups.entry(rule.group).or_default().push(rule);
-            }
+            groups.entry(rule.group).or_default().push(rule);
         }
         let mut tree = div()
             .id(id("tree"))
             .test_support()
             .absolute()
             .left_0()
-            .top(px(78.))
-            .w(px(288.))
-            .h(px(432.))
+            .top(px(TREE_Y))
+            .w(px(TREE_W))
+            .h(px(TREE_H))
             .border_1()
             .border_color(s.border)
             .overflow_y_scroll();
         for (group, rows) in groups {
-            let expanded = !query.is_empty() || self.open.contains(group);
+            let expanded = searching || self.open.contains(group);
             let all = self.profile();
             let enabled = rows.iter().filter(|rule| all.rule(rule).enabled).count();
             let aggregate = if enabled == rows.len() {
@@ -310,7 +326,7 @@ impl InspectionsPage {
             let visible_rules = rows.clone();
             tree = tree.child(
                 div()
-                    .h(px(25.))
+                    .h(px(21.))
                     .flex()
                     .items_center()
                     .gap(px(6.))
@@ -322,17 +338,32 @@ impl InspectionsPage {
                             .flex_1()
                             .flex()
                             .items_center()
-                            .cursor_pointer()
-                            .child(controls::label(
-                                format!("{}  {group}", if expanded { "⌄" } else { "›" }),
-                                s,
-                            ))
-                            .on_click(cx.listener(move |page, _, _, cx| {
-                                if !page.open.remove(group) {
-                                    page.open.insert(group);
-                                }
-                                cx.notify();
-                            })),
+                            .gap(px(6.))
+                            .child(
+                                Icon::new(if expanded {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .size(px(10.))
+                                .text_color(s.icon),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(s.text)
+                                    .child(group),
+                            )
+                            .when(!searching, |row| {
+                                row.cursor_pointer()
+                                    .on_click(cx.listener(move |page, _, _, cx| {
+                                        if !page.open.remove(group) {
+                                            page.open.insert(group);
+                                        }
+                                        cx.notify();
+                                    }))
+                            }),
                     )
                     .child(controls::checkbox_box_state(
                         id(&format!("group-toggle-{group}")),
@@ -359,7 +390,7 @@ impl InspectionsPage {
                     div()
                         .id(id(&format!("rule-{}", rule.code)))
                         .test_support()
-                        .h(px(25.))
+                        .h(px(21.))
                         .flex()
                         .pl(px(24.))
                         .pr(px(6.))
@@ -393,26 +424,48 @@ impl InspectionsPage {
         tree.into_any_element()
     }
 
-    fn panel(&self, rules: &[InspectionRule], s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+    fn panel(
+        &self,
+        selected: Option<InspectionRule>,
+        hint: &'static str,
+        s: &Settings,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let panel = div()
             .id(id("details"))
             .test_support()
             .absolute()
-            .left(px(308.))
-            .top(px(78.))
-            .w(px(288.))
-            .h(px(432.))
-            .border_1()
-            .border_color(s.border);
-        let Some(rule) = self.selected.filter(|rule| rules.contains(rule)) else {
-            return panel.into_any_element();
+            .left(px(DETAILS_X))
+            .top(px(TREE_Y))
+            .w(px(W - DETAILS_X))
+            .h(px(TREE_H))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(SPLIT_Y))
+                    .w_full()
+                    .h(px(1.))
+                    .bg(s.border),
+            );
+        let Some(rule) = selected else {
+            return panel
+                .child(widgets::comment_block(
+                    id("hint"),
+                    hint,
+                    0.,
+                    0.,
+                    W - DETAILS_X,
+                    50.,
+                    s,
+                ))
+                .into_any_element();
         };
         panel
             .child(widgets::label_box(
                 id("detail-title"),
                 rule.name,
-                8.,
-                9.,
+                0.,
+                0.,
                 272.,
                 24.,
                 s,
@@ -422,24 +475,16 @@ impl InspectionsPage {
             .child(widgets::comment_block(
                 id("description"),
                 rule.description,
-                8.,
-                42.,
+                0.,
+                32.,
                 270.,
                 64.,
                 s,
             ))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(217.))
-                    .w_full()
-                    .h(px(1.))
-                    .bg(s.border),
-            )
             .child(widgets::label_box(
                 id("severity-label"),
                 "严重性:",
-                8.,
+                0.,
                 236.,
                 65.,
                 28.,
@@ -494,8 +539,8 @@ impl InspectionsPage {
                 widgets::popup_menu(
                     id("profile-menu"),
                     items,
-                    68.,
-                    28.,
+                    PROFILE_X,
+                    31.,
                     250.,
                     s,
                     move |index, _, cx| {
@@ -518,8 +563,8 @@ impl InspectionsPage {
                 widgets::popup_menu(
                     id("filter-menu"),
                     items,
-                    195.,
-                    73.,
+                    FILTER_X,
+                    72.,
                     130.,
                     s,
                     move |index, _, cx| {
@@ -546,8 +591,8 @@ impl InspectionsPage {
                 widgets::popup_menu(
                     id("severity-menu"),
                     items,
-                    382.,
-                    342.,
+                    DETAILS_X + 74.,
+                    TREE_Y + 236. + widgets::CONTROL_HEIGHT,
                     130.,
                     s,
                     move |index, _, cx| {
@@ -589,8 +634,8 @@ impl InspectionsPage {
                 widgets::popup_menu(
                     id("action-menu"),
                     items,
-                    258.,
-                    28.,
+                    ACTIONS_X,
+                    31.,
                     170.,
                     s,
                     move |index, window, cx| {
@@ -704,7 +749,25 @@ impl OwnedPageState for InspectionsPage {
             .registry
             .as_ref()
             .map_or_else(Vec::new, PsiProviderRegistry::inspection_rules);
-        let groups: Vec<_> = rules.iter().map(|rule| rule.group).collect();
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let searching = !query.is_empty();
+        let visible: Vec<_> = rules
+            .iter()
+            .copied()
+            .filter(|rule| self.filtered(rule, &query))
+            .collect();
+        let selected = self
+            .selected
+            .filter(|rule| visible.contains(rule) && (searching || self.open.contains(rule.group)));
+        let hint = if rules.is_empty() {
+            "当前没有语言扩展提供检查。"
+        } else if visible.is_empty() {
+            "没有符合当前搜索或筛选条件的检查。"
+        } else {
+            "选择一项检查以查看说明和严重性。"
+        };
+        let can_expand = !searching && visible.iter().any(|rule| !self.open.contains(rule.group));
+        let can_collapse = !searching && visible.iter().any(|rule| self.open.contains(rule.group));
         let locked = self.profile().locked;
         let mut page = div()
             .id(id("page"))
@@ -716,8 +779,8 @@ impl OwnedPageState for InspectionsPage {
                 id("profile-label"),
                 "配置文件:",
                 0.,
-                0.,
-                68.,
+                3.,
+                PROFILE_X,
                 28.,
                 s,
                 s.text,
@@ -727,9 +790,9 @@ impl OwnedPageState for InspectionsPage {
                 id("profile"),
                 profile_label(&self.draft.selected),
                 None,
-                68.,
-                0.,
-                184.,
+                PROFILE_X,
+                3.,
+                PROFILE_W,
                 self.has_project,
                 s,
                 cx.listener(|page, _, _, cx| page.toggle_menu(Menu::Profiles, cx)),
@@ -740,8 +803,8 @@ impl OwnedPageState for InspectionsPage {
                     .test_support()
                     .aria_label("配置文件操作")
                     .absolute()
-                    .left(px(259.))
-                    .top_0()
+                    .left(px(ACTIONS_X))
+                    .top(px(3.))
                     .size(px(28.))
                     .flex()
                     .items_center()
@@ -752,59 +815,106 @@ impl OwnedPageState for InspectionsPage {
             )
             .child(
                 div()
+                    .absolute()
+                    .top(px(35.))
+                    .w_full()
+                    .h(px(1.))
+                    .bg(s.menu_border),
+            )
+            .child(
+                div()
                     .id(id("search"))
                     .test_support()
                     .absolute()
+                    .left(px(3.))
                     .top(px(44.))
-                    .w(px(191.))
+                    .w(px(147.))
                     .child(
                         Input::new(&self.search)
                             .aria_label("搜索检查")
-                            .cleanable(true),
+                            .cleanable(true)
+                            .focus_bordered(false)
+                            .h(px(28.))
+                            .bg(s.content_bg)
+                            .border_color(s.input_border)
+                            .prefix(Icon::new(IconName::Search).size(px(14.)).text_color(s.icon)),
                     ),
             )
-            .child(widgets::combo_at(
+            .when(self.filter != Filter::All, |page| {
+                page.child(
+                    div()
+                        .absolute()
+                        .left(px(FILTER_X))
+                        .top(px(46.))
+                        .size(px(24.))
+                        .rounded(px(3.))
+                        .bg(s.row_selected_bg),
+                )
+            })
+            .child(widgets::icon_button(
                 id("filter"),
-                FILTERS
-                    .iter()
-                    .find(|(filter, _)| *filter == self.filter)
-                    .map_or("全部检查", |(_, label)| *label),
-                None,
-                195.,
-                44.,
-                93.,
+                match self.filter {
+                    Filter::All => "筛选：全部检查",
+                    Filter::Enabled => "筛选：已启用的检查",
+                    Filter::Disabled => "筛选：已禁用的检查",
+                    Filter::Modified => "筛选：已修改的检查",
+                },
+                FILTER_ICON,
+                FILTER_X,
+                46.,
+                24.,
+                24.,
+                18.,
                 true,
                 s,
                 cx.listener(|page, _, _, cx| page.toggle_menu(Menu::Filter, cx)),
             ))
-            .child(widgets::outline_button_at(
+            .child(
+                div()
+                    .absolute()
+                    .left(px(189.))
+                    .top(px(48.))
+                    .w(px(1.))
+                    .h(px(20.))
+                    .bg(s.menu_border),
+            )
+            .child(widgets::icon_button(
                 id("expand"),
-                "展开",
-                294.,
-                44.,
-                62.,
-                true,
+                "全部展开",
+                EXPAND_ICON,
+                194.,
+                46.,
+                24.,
+                24.,
+                16.,
+                can_expand,
                 s,
-                cx.listener(move |page, _, _, cx| {
-                    page.open.extend(groups.iter().copied());
-                    cx.notify();
+                cx.listener({
+                    let groups: Vec<_> = visible.iter().map(|rule| rule.group).collect();
+                    move |page, _, _, cx| {
+                        page.open.extend(groups.iter().copied());
+                        cx.notify();
+                    }
                 }),
             ))
-            .child(widgets::outline_button_at(
+            .child(widgets::icon_button(
                 id("collapse"),
-                "收起",
-                360.,
-                44.,
-                62.,
-                true,
+                "全部收起",
+                COLLAPSE_ICON,
+                220.,
+                46.,
+                24.,
+                24.,
+                16.,
+                can_collapse,
                 s,
                 cx.listener(|page, _, _, cx| {
                     page.open.clear();
                     cx.notify();
                 }),
             ))
-            .child(self.tree(&rules, s, cx))
-            .child(self.panel(&rules, s, cx));
+            .child(self.tree(&visible, searching, s, cx))
+            .child(self.panel(selected, hint, s, cx));
         page = page.child(widgets::checkbox_row(
             id("locked"),
             "默认禁用新增的检查",

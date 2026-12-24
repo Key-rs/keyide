@@ -9,10 +9,12 @@ use crate::api::host::host_application;
 use crate::api::kit::component::Icon;
 use crate::api::kit::component::input::{InputEvent, InputState};
 use crate::api::kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
-    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, TestSupportExt as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
+    IntoElement as _, KeyDownEvent, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    px,
 };
+use crate::design::current_header;
 use gpui_kit::prelude::FluentBuilder as _;
 use keyide_platform::file_types::{
     FILE_NAME_ASSOCIATIONS_FIELD as NAMES, FILE_TYPE_SETTINGS_PREFIX as PREFIX,
@@ -34,9 +36,10 @@ const APP: SettingScope = SettingScope::Application;
 const WIDTH: f32 = 596.;
 const HEIGHT: f32 = 540.;
 const TOOLBAR: f32 = 24.;
-const TAB_HEIGHT: f32 = 32.;
-const LEFT: f32 = 177.;
-const RIGHT: f32 = LEFT + 7.;
+const TAB_HEIGHT: f32 = 38.;
+const CONTENT_TOP: f32 = TAB_HEIGHT + 5.;
+const CONTENT_LEFT: f32 = 7.;
+const CONTENT_RIGHT: f32 = WIDTH - 16.;
 const ROW: f32 = widgets::ROW_HEIGHT;
 
 // FileTypeManagerImpl.DEFAULT_IGNORED, excluding empty tokens.
@@ -691,6 +694,8 @@ impl OwnedPageState for FileTypesPage {
 
 impl FileTypesPage {
     fn tabs(&self, s: &Settings, cx: &mut Context<Self>) -> AnyElement {
+        let selection =
+            current_header(cx).map_or(s.row_selected_bg, |header| header.tab_selected_bg_focused);
         let tabs = [
             (
                 Tab::Recognized,
@@ -717,25 +722,34 @@ impl FileTypesPage {
             .absolute()
             .top_0()
             .left_0()
-            .w_full()
+            .right(px(10.))
             .h(px(TAB_HEIGHT))
             .flex()
+            .gap(px(5.))
+            .pl(px(4.))
+            .pt(px(4.))
             .border_b_1()
             .border_color(s.border)
             .children(tabs.into_iter().map(|(tab, suffix, label)| {
+                let selected = tab == self.tab;
                 div()
                     .id(id(suffix))
                     .test_support()
                     .aria_label(label.clone())
                     .flex()
                     .items_center()
-                    .h_full()
-                    .px(px(10.))
-                    .cursor_pointer()
-                    .when(tab == self.tab, |element| {
-                        element.border_b_2().border_color(s.accent)
+                    .h(px(28.))
+                    .px(px(9.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(if selected {
+                        s.row_selected_border
+                    } else {
+                        Hsla::transparent_black()
                     })
-                    .when(tab != self.tab, |element| {
+                    .cursor_pointer()
+                    .when(selected, |element| element.bg(selection))
+                    .when(!selected, |element| {
                         element.hover(|style| style.bg(s.row_hover_bg))
                     })
                     .on_click(cx.listener(move |page, _, _, cx| {
@@ -750,10 +764,16 @@ impl FileTypesPage {
     fn recognized(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let types = self.descriptors();
         let active = self.active_type(&types);
-        let top = TAB_HEIGHT + 8.;
-        let names_top = top + 19.;
-        let hashbang_top = 366.;
-        let right_width = WIDTH - RIGHT;
+        let type_width = 170.;
+        let right = CONTENT_LEFT + type_width + 7.;
+        let right_width = CONTENT_RIGHT - right;
+        let names_title = CONTENT_TOP + 7.;
+        let hashbang_title = 231.;
+        let title_height = 19.;
+        let names_top = names_title + title_height;
+        let hashbang_top = hashbang_title + title_height;
+        let names_bottom = 224.;
+        let bottom = 478.;
         let names = self.rows(List::Names, active, &types);
         let hashbangs = self.rows(List::Hashbangs, active, &types);
         let help = if chinese(cx) {
@@ -762,7 +782,13 @@ impl FileTypesPage {
             "Patterns are saved but aren't used to detect file types from content."
         };
         vec![
-            self.types_list(&types, active, (0., top, LEFT, HEIGHT - top), s, cx),
+            self.types_list(
+                &types,
+                active,
+                (CONTENT_LEFT, CONTENT_TOP, type_width, bottom - CONTENT_TOP),
+                s,
+                cx,
+            ),
             widgets::group_title(
                 id("name-title"),
                 text(
@@ -771,15 +797,15 @@ impl FileTypesPage {
                     "File name patterns:",
                     "文件名模式:",
                 ),
-                RIGHT,
-                top,
+                right,
+                names_title,
                 s,
             ),
             self.pattern_list(
                 List::Names,
                 active.is_some(),
                 names,
-                (RIGHT, names_top, right_width, hashbang_top - names_top - 7.),
+                (right, names_top, right_width, names_bottom - names_top),
                 s,
                 cx,
             ),
@@ -791,28 +817,23 @@ impl FileTypesPage {
                     "HashBang patterns:",
                     "HashBang 模式:",
                 ),
-                RIGHT,
-                hashbang_top,
+                right,
+                hashbang_title,
                 s,
             ),
             self.pattern_list(
                 List::Hashbangs,
                 active.is_some(),
                 hashbangs,
-                (
-                    RIGHT,
-                    hashbang_top + 19.,
-                    right_width,
-                    HEIGHT - hashbang_top - 41.,
-                ),
+                (right, hashbang_top, right_width, bottom - hashbang_top),
                 s,
                 cx,
             ),
             widgets::secondary_label(
                 id("hashbang-help"),
                 help,
-                RIGHT,
-                HEIGHT - 17.,
+                right,
+                bottom + 7.,
                 right_width,
                 15.,
                 s,
@@ -821,7 +842,8 @@ impl FileTypesPage {
     }
 
     fn ignored(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let top = TAB_HEIGHT + 8.;
+        let width = CONTENT_RIGHT - CONTENT_LEFT;
+        let bottom = 499.;
         let help = if chinese(cx) {
             "这些模式已保存，但不会从 IDE 或索引中隐藏文件和文件夹。"
         } else {
@@ -832,11 +854,19 @@ impl FileTypesPage {
                 List::Ignored,
                 true,
                 self.rows(List::Ignored, None, &[]),
-                (0., top, WIDTH, HEIGHT - top - 22.),
+                (CONTENT_LEFT, CONTENT_TOP, width, bottom - CONTENT_TOP),
                 s,
                 cx,
             ),
-            widgets::secondary_label(id("ignore-help"), help, 0., HEIGHT - 17., WIDTH, 15., s),
+            widgets::secondary_label(
+                id("ignore-help"),
+                help,
+                CONTENT_LEFT,
+                bottom + 7.,
+                width,
+                15.,
+                s,
+            ),
         ]
     }
 
@@ -910,39 +940,6 @@ impl FileTypesPage {
                 )
             })
             .collect();
-        // Provider file types have no custom type editor or user-owned syntax table.
-        let commands = [
-            ("type-add", "New File Type", widgets::PLUS_SVG),
-            ("type-remove", "Remove File Type", widgets::MINUS_SVG),
-            ("type-edit", "Edit File Type", widgets::PENCIL_SVG),
-        ];
-        let toolbar = widgets::toolbar(
-            id("type-toolbar"),
-            0.,
-            0.,
-            w - 2.,
-            TOOLBAR,
-            s,
-            commands
-                .into_iter()
-                .enumerate()
-                .map(|(index, (suffix, label, svg))| {
-                    widgets::icon_button(
-                        id(suffix),
-                        label,
-                        svg,
-                        index as f32 * TOOLBAR,
-                        0.,
-                        TOOLBAR,
-                        TOOLBAR,
-                        14.,
-                        false,
-                        s,
-                        |_, _, _| {},
-                    )
-                })
-                .collect(),
-        );
         widgets::table_box(
             id("types"),
             x,
@@ -950,10 +947,7 @@ impl FileTypesPage {
             w,
             h,
             s,
-            vec![
-                toolbar,
-                scroll_rows(id("type-scroll"), TOOLBAR, types.len(), rows),
-            ],
+            vec![scroll_rows(id("type-scroll"), 0., types.len(), rows)],
         )
     }
 

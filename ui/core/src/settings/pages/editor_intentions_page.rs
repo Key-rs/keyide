@@ -17,9 +17,10 @@ use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
     InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
-    px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    Window, div, px, relative,
 };
+use crate::settings::ui::SettingsPageChrome;
 use crate::settings::ui::controls::{CheckState, checkbox_box_state};
 
 use super::owned_page::{OwnedPage, OwnedPageState};
@@ -29,8 +30,8 @@ const PAGE: &str = "editor.intentions";
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("editor.intentions");
 const DISABLED: &str = "ignored_actions";
 const APP: SettingScope = SettingScope::Application;
-const HEIGHT: f32 = 545.;
 const ROW: f32 = 24.;
+const DESCRIPTION_HEIGHT: f32 = 135.;
 const EXPAND: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="m5 6 3-3 3 3m-6 4 3 3 3-3" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 const COLLAPSE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="m5 3 3 3 3-3m-6 10 3-3 3 3" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 const RIGHT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><path d="m2 1 3 3-3 3" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
@@ -444,6 +445,14 @@ fn visible_rows(
 impl OwnedPageState for IntentionsPage {
     const PAGE_ID: &'static str = PAGE;
     const KEY_PREFIX: &'static str = PREFIX;
+    const CUSTOM_CHROME: bool = true;
+
+    fn chrome(&self, _: &Settings, _: &mut Context<Self>) -> SettingsPageChrome {
+        SettingsPageChrome {
+            toolbar: None,
+            owns_scrolling: true,
+        }
+    }
 
     fn input_entities(&self) -> Vec<Entity<InputState>> {
         vec![self.filter.clone()]
@@ -518,7 +527,7 @@ impl OwnedPageState for IntentionsPage {
             .application
             .as_ref()
             .is_none_or(|app| app.i18n().locale().starts_with("zh"));
-        let details = render_details(current, chinese, style, cx);
+        let details = render_details(current, catalog.is_empty(), chinese, style, cx);
         let value = self.saved_value();
         let saved = saved_ids(&value);
         let rendered_rows: Vec<_> = rows
@@ -589,9 +598,12 @@ impl OwnedPageState for IntentionsPage {
             .id(id("page"))
             .test_support()
             .flex()
-            .w_full()
-            .h(px(HEIGHT))
-            .gap(px(7.))
+            .flex_1()
+            .min_h_0()
+            .mx(px(10.))
+            .mt(px(9.))
+            .mb(px(10.))
+            .gap(px(8.))
             .child(
                 div()
                     .flex()
@@ -689,7 +701,13 @@ impl OwnedPageState for IntentionsPage {
     }
 }
 
-fn render_details(node: Option<&Node>, chinese: bool, style: &Settings, cx: &App) -> AnyElement {
+fn render_details(
+    node: Option<&Node>,
+    catalog_empty: bool,
+    chinese: bool,
+    style: &Settings,
+    cx: &App,
+) -> AnyElement {
     let mut details = div()
         .id(id("details"))
         .test_support()
@@ -720,16 +738,55 @@ fn render_details(node: Option<&Node>, chinese: bool, style: &Settings, cx: &App
             action.description.clone().unwrap_or_default(),
             action.examples.as_ref(),
         ),
-        None => return details.into_any_element(),
+        None => {
+            let (state, title, hint) = match (catalog_empty, chinese) {
+                (true, true) => (
+                    "no-providers",
+                    "没有可配置的意图",
+                    "当前没有提供者注册可在此处配置的编辑器意图。",
+                ),
+                (true, false) => (
+                    "no-providers",
+                    "No configurable intentions are available",
+                    "No providers have registered editor intentions that can be configured here.",
+                ),
+                (false, true) => (
+                    "no-results",
+                    "没有匹配的意图",
+                    "更改或清除搜索条件以查看可用的意图。",
+                ),
+                (false, false) => (
+                    "no-results",
+                    "No intentions match your search",
+                    "Change or clear the search to see available intentions.",
+                ),
+            };
+            return details
+                .child(
+                    div()
+                        .id(id(state))
+                        .test_support()
+                        .aria_label(title)
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                        .child(div().text_color(style.text_secondary).child(hint)),
+                )
+                .into_any_element();
+        }
     };
     if !description.is_empty() || examples.is_some() {
+        let description = SharedString::from(description);
         details = details.child(
             div()
                 .id(id("description"))
                 .aria_label(description.clone())
                 .test_support()
-                .when(examples.is_some(), |pane| pane.flex_none().h(px(135.)))
-                .when(examples.is_none(), |pane| pane.flex_1().min_h(px(0.)))
+                .when(examples.is_some(), |pane| {
+                    pane.flex_none().h(px(DESCRIPTION_HEIGHT))
+                })
+                .when(examples.is_none(), |pane| pane.flex_1().min_h_0())
                 .overflow_y_scroll()
                 .child(description),
         );
@@ -738,22 +795,29 @@ fn render_details(node: Option<&Node>, chinese: bool, style: &Settings, cx: &App
         let font = current_mono_font(cx);
         details = details
             .child(div().h(px(1.)).flex_none().bg(style.border))
-            .child(preview(
-                "before",
-                if chinese { "之前:" } else { "Before:" },
-                &examples.before,
-                &font,
-                13.,
-                style,
-            ))
-            .child(preview(
-                "after",
-                if chinese { "之后:" } else { "After:" },
-                &examples.after,
-                &font,
-                5.,
-                style,
-            ));
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(preview(
+                        "before",
+                        if chinese { "之前:" } else { "Before:" },
+                        &examples.before,
+                        &font,
+                        Some(0.49),
+                        style,
+                    ))
+                    .child(preview(
+                        "after",
+                        if chinese { "之后:" } else { "After:" },
+                        &examples.after,
+                        &font,
+                        None,
+                        style,
+                    )),
+            );
     }
     details.into_any_element()
 }
@@ -763,16 +827,18 @@ fn preview(
     heading: &str,
     code: &str,
     font: &str,
-    top: f32,
+    height_share: Option<f32>,
     style: &Settings,
 ) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .flex_1()
-        .min_h(px(0.))
-        .pt(px(top))
-        .pb(px(3.))
+        .when_some(height_share, |pane, share| {
+            pane.flex_none().h(relative(share))
+        })
+        .min_h_0()
+        .pt(px(13.))
         .gap(px(7.))
         .child(heading.to_owned())
         .child(
