@@ -1195,3 +1195,24 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 可见残差包括中英文文案/字体宽度、快捷键注释未显示、窗口外壳的底部滚动距离约 10 px 的差异。Windows 实拍保留 `5001` 草稿并拒绝 Apply，改成 `5000` 后 Apply 成功；四位值完整可见。截图、`comparison.png` 与 `comparison.json` 在 `.scratch/set8d-d0-qE5o2Z/`，不随代码提交。
 - 回归覆盖：目录实际 factory 与顺序、已禁用控件保留草稿、稀疏持久化/重开/放弃、上下界/空值/非数字/原始 schema、几何锚点、真实 LSP 触发与结果顺序。对该生产页的可见占位文案扫描无匹配。
 - 最终门禁：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo build -p keyide --bin keyide -j 2`、`cargo test --workspace -j 2 -- --test-threads=4` 全通过，**1297 passed / 5 ignored / 0 failed**。D0 代码 `714eb42404`，备份 `backup/pre-set8d-d0-2026-12-23` 与 `backup/set8d-d0-complete-2026-12-23`。
+
+## 67. SET-8D D1a：编辑器基础七页
+
+- 编辑器常规外观、编辑器标签页、装订区域图标、后缀补全、代码编辑、字体、代码样式已切换到专用工厂，删除各自的通用兜底。编辑器字号、字体族、行距和连字应用到打开的编辑器；未启用自定义字体的控制台继承编辑器设置。编辑器的行号、空白标记、断点图标，以及标签文件图标、排序和关闭按钮位置已接入运行时。
+- 代码样式支持 IDE 与项目方案、方案复制/重命名/还原/删除、排除路径和格式化标记校验。尚未接入的 IDEA 专属行为仅保存设置，例如相对行号、标签摆放和超限关闭、格式化引擎消费方案。字距影响字体页的样本，不改变编辑器排版。没有注册的后缀模板和可单独配置的装订图标不填充假列表。
+- Windows 实拍：KeyIDE 879×693、简体中文，IDEA Community 884×692 存档与 879×689 隔离实例、英文。按各页内容原点裁剪等大的 550×530 区域，避开侧栏宽度差；任一 RGB 通道绝对差 > 8 即计入。`comparison.png`、`comparison.json`（含各图裁剪坐标）与原图存于 `.scratch/set8d-d1a-iHokvc/`。
+
+| 页面 / 状态 | 差异像素 | 占比 |
+|---|---:|---:|
+| 编辑器外观 · 顶部 | 23,540 | 8.08% |
+| 标签页 · 顶部 | 34,897 | 11.97% |
+| 标签页 · 底部 | 36,348 | 12.47% |
+| 装订区域图标 | 32,069 | 11.00% |
+| 后缀补全 | 40,796 | 14.00% |
+| 代码编辑 · 顶部 | 33,585 | 11.52% |
+| 编辑器字体 | 34,433 | 11.81% |
+| 代码样式 · 格式化程序 | 20,887 | 7.17% |
+
+- 可见差异包括语言和字体、滚动终点位置、IDEA 安装中的模板/图标提供者及字体样本文本。外观的平滑光标开关按源码初始值关闭，IDEA 的参考配置已执行新用户迁移。像素百分比不是零偏移验收。
+- Windows 实拍确认：字号 `41` 被拒绝且保留草稿，改为 `20` 后 Apply 成功；打开的编辑器使用新字号，未启用自定义字体的控制台显示 `JetBrains Mono,20`。证据为 `font-invalid.png`、`font-applied.png`、`font-workbench-applied.png`、`font-console-inherited.png`。
+- 最终检查：`cargo fmt --all -- --check`、三个相关包（`keyide`、`keyide-ui`、`keyide-product-idea`）的 `cargo clippy --all-targets -D warnings` 与 `cargo check --all-targets`、`cargo build -p keyide --bin keyide -j 2` 通过。`settings::` 219 项、`dock::editor::` 17 项通过；未执行全工作区门禁。代码 `ae24c3d5e6`，施工前备份 `backup/pre-set8d-d1a-2026-12-24`。
