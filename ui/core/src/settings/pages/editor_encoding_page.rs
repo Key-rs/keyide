@@ -71,12 +71,12 @@ const CHARSETS: &[&str] = &[
 ];
 const BOM_URL: &str = "https://en.wikipedia.org/wiki/Byte_order_mark#UTF-8";
 const WIDTH: f32 = 596.;
-const HEIGHT: f32 = 527.;
-const TABLE_Y: f32 = 62.;
-const TABLE_H: f32 = 272.;
+const HEIGHT: f32 = 545.;
+const TABLE_Y: f32 = 60.;
+const TABLE_H: f32 = 255.;
 const BODY_Y: f32 = 50.;
-const PATH_W: f32 = 368.;
-const COMBO_W: f32 = 210.;
+const PATH_W: f32 = 275.;
+const MENU_W: f32 = 210.;
 const ESCAPE_ROOT: &str = "只能添加当前项目目录内的文件或目录。";
 
 fn id(suffix: &str) -> String {
@@ -307,29 +307,29 @@ impl Target {
             Self::Global => (
                 "global",
                 "file.encoding.option.global.encoding",
-                112.,
+                110.,
                 0.,
-                COMBO_W,
+                165.,
             ),
             Self::Project => (
                 "project",
                 "file.encoding.option.project.encoding",
-                112.,
+                110.,
                 29.,
-                COMBO_W,
+                165.,
             ),
             Self::Properties => (
                 "properties",
                 "editbox.default.encoding.for.properties.files",
-                226.,
-                390.,
-                COMBO_W,
+                222.,
+                411.,
+                180.,
             ),
             Self::Bom => (
                 "bom",
                 "file.encoding.option.create.utf8.files",
-                124.,
-                449.,
+                111.,
+                482.,
                 334.,
             ),
             Self::Row(_) => unreachable!("table cells have no default combo"),
@@ -582,7 +582,7 @@ impl EncodingPage {
     }
 
     fn render_combo(&self, target: Target, s: &Settings, cx: &Context<Self>) -> [AnyElement; 2] {
-        let (name, key, x, y, width) = target.combo();
+        let (name, key, x, y, mut width) = target.combo();
         let raw = tr_bundle(cx, IDE, key);
         let label = if matches!(target, Target::Global | Target::Project) {
             format!("{raw}:").into()
@@ -590,6 +590,9 @@ impl EncodingPage {
             raw
         };
         let value = self.charset(target);
+        if matches!(target, Target::Global) && value == UTF8 {
+            width = 66.;
+        }
         let button: SharedString = match target {
             Target::Bom => tr_bundle(
                 cx,
@@ -910,10 +913,10 @@ impl EncodingPage {
             );
         }
         let (x, width) = if matches!(target, Target::Row(_)) {
-            (PATH_W, COMBO_W)
+            (PATH_W, MENU_W)
         } else {
             let (_, _, x, _, width) = target.combo();
-            (x, width)
+            (x, width.max(MENU_W))
         };
         let height = items.len() as f32 * widgets::ROW_HEIGHT + 10.;
         let y = popup.anchor.clamp(0., HEIGHT - height);
@@ -1107,22 +1110,29 @@ impl OwnedPageState for EncodingPage {
                 .flat_map(|target| self.render_combo(target, s, cx)),
             )
             .child(self.render_table(s, cx))
-            .children(caption.split("<br>").enumerate().map(|(index, text)| {
-                widgets::secondary_label(
-                    id(&format!("caption-{index}")),
-                    text.trim().to_string(),
-                    0.,
-                    339. + index as f32 * 15.,
-                    WIDTH,
-                    15.,
-                    s,
-                )
-            }))
+            .child(
+                div()
+                    .id(id("caption"))
+                    .absolute()
+                    .top(px(TABLE_Y + TABLE_H + 5.))
+                    .w(px(414.))
+                    .flex()
+                    .flex_col()
+                    .text_size(px(widgets::SMALL_TEXT_SIZE))
+                    .line_height(px(widgets::SMALL_LINE_HEIGHT))
+                    .text_color(s.text_secondary)
+                    .whitespace_normal()
+                    .children(
+                        caption
+                            .split("<br>")
+                            .map(|text| div().child(text.trim().to_owned())),
+                    ),
+            )
             .child(widgets::checkbox_row(
                 id("native2ascii"),
                 tr_bundle(cx, IDE, "checkbox.transparent.native.to.ascii.conversion"),
-                22.,
-                427.,
+                24.,
+                440.,
                 self.draft[NATIVE].as_bool() == Some(true),
                 true,
                 s,
@@ -1139,9 +1149,9 @@ impl OwnedPageState for EncodingPage {
                     .test_support()
                     .aria_label(warning_text.clone())
                     .absolute()
-                    .left(px(124.))
-                    .top(px(481.))
-                    .w(px(WIDTH - 124.))
+                    .left(px(111.))
+                    .top(px(514.))
+                    .w(px(WIDTH - 111.))
                     .flex()
                     .flex_wrap()
                     .items_center()
@@ -1169,7 +1179,7 @@ impl OwnedPageState for EncodingPage {
                 id("runtime-notice"),
                 "仅保存设置。编辑器目前读写 UTF-8 并保留已有 BOM，不应用这些首选项。",
                 0.,
-                511.,
+                532.,
                 WIDTH,
                 15.,
                 s,

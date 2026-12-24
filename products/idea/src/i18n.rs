@@ -59,6 +59,55 @@ pub(crate) fn chinese_community_keys() -> Vec<keyide_platform::i18n::MessageBund
         "zh-CN",
         "messages.IdeBundle",
         [
+            ("file.encoding.option.global.encoding".into(), "全局编码".into()),
+            ("file.encoding.option.project.encoding".into(), "项目编码".into()),
+            ("file.encoding.option.path.column".into(), "路径".into()),
+            ("file.encoding.option.encoding.column".into(), "编码".into()),
+            ("file.encodings.not.configured".into(), "尚未配置文件编码".into()),
+            (
+                "encodings.dialog.caption".into(),
+                concat!(
+                    "选择文件或目录的路径，然后指定 {0} 使用的编码。<br>",
+                    "未单独设置时，文件和目录沿用上级目录或项目的编码。<br>",
+                    "JSP、HTML 和 XML 中声明的编码优先于这些设置。"
+                )
+                .into(),
+            ),
+            (
+                "editbox.default.encoding.for.properties.files".into(),
+                ".properties 文件的默认编码:".into(),
+            ),
+            (
+                "checkbox.transparent.native.to.ascii.conversion".into(),
+                "将非 ASCII 字符转义，编辑时仍显示原字符".into(),
+            ),
+            ("file.encoding.option.create.utf8.files".into(), "创建 UTF-8 文件:".into()),
+            ("create.new.UT8.file.option.always".into(), "写入 BOM".into()),
+            ("create.new.UT8.file.option.never".into(), "不写入 BOM".into()),
+            (
+                "create.new.UT8.file.option.only.under.windows".into(),
+                "仅在 Windows 上写入 BOM".into(),
+            ),
+            (
+                "file.encoding.option.warning.always".into(),
+                "{0} 会在新建的 UTF-8 文件中写入 <a href=\"https://en.wikipedia.org/wiki/Byte_order_mark#UTF-8\">UTF-8 BOM</a>。".into(),
+            ),
+            (
+                "file.encoding.option.warning.never".into(),
+                "{0} 不会在新建的 UTF-8 文件中写入 <a href=\"https://en.wikipedia.org/wiki/Byte_order_mark#UTF-8\">UTF-8 BOM</a>。".into(),
+            ),
+            (
+                "file.encoding.option.warning.windows.only".into(),
+                "{0} 只会在 Windows 上新建的 UTF-8 文件中写入 <a href=\"https://en.wikipedia.org/wiki/Byte_order_mark#UTF-8\">UTF-8 BOM</a>。".into(),
+            ),
+            (
+                "encoding.name.system.default".into(),
+                "<系统默认: {0}>".into(),
+            ),
+            (
+                "encoding.name.properties.default".into(),
+                "<属性文件默认: {0}>".into(),
+            ),
             (
                 "ui.customization.select.auto.popup.by.chars.text".into(),
                 "按空格、点号等上下文相关键可插入所选建议".into(),
