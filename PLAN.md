@@ -3,7 +3,7 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：SET-8C 已收口，SET-8D D0 已验收。** 分支 `refactor/settings-redesign`，D0 代码 `714eb42404`，备份 `backup/set8d-d0-complete-2026-12-23`。
+**当前检查点：SET-8D 已迁移 15/25 页，D1b 已完成新版 Windows 实拍并修正文件编码页。** 分支 `refactor/settings-redesign`，修正代码 `7713edd087`；D1b 视觉收口尚未完成。D0 代码 `714eb42404`，备份 `backup/set8d-d0-complete-2026-12-23`。
 
 - Windows 最新全量门禁：**1297 passed / 5 ignored / 0 failed**（组合根 481、`keyide-ui` 236）；格式检查、严格 Clippy、全仓 check 与原生构建均通过。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
@@ -240,7 +240,7 @@
 ## 7. 当前入口
 
 - 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
-- 当前切片：**SET-8D 已迁移 15/25 页（D0 + D1a + D1b）**。D1b 七页代码 `cca3a91d4a`，已通过定向检查，尚未完成 KeyIDE 原生实拍与像素差分。余下 10 个通用页：D2 5 页、D3 5 页。
+- 当前切片：**SET-8D 已迁移 15/25 页（D0 + D1a + D1b）**。D1b 七页代码 `cca3a91d4a`，已实拍、测量 8 个状态并验证编辑器检查实时生效。文件编码页布局及中文文案修正 `7713edd087`，修正后定向测试通过；细节见 §68。余下 10 个通用页：D2 5 页、D3 5 页。
 - B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
-- 下一具体动作：用现有窗口补 D1b 的 KeyIDE 实拍和差分，不主动新开 IDEA 实例。视觉验收后进入 D2。
+- 下一具体动作：按 §68 区分缺少运行时提供者造成的数据差异与可修的布局差异，复核检查、文件模板、文件类型、意图页的内容区；视觉收口后进入 D2。采样只使用已存 IDEA 参考或用户已打开的 IDEA，不新开其窗口。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

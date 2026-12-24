@@ -1217,9 +1217,24 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - Windows 实拍确认：字号 `41` 被拒绝且保留草稿，改为 `20` 后 Apply 成功；打开的编辑器使用新字号，未启用自定义字体的控制台显示 `JetBrains Mono,20`。证据为 `font-invalid.png`、`font-applied.png`、`font-workbench-applied.png`、`font-console-inherited.png`。
 - 最终检查：`cargo fmt --all -- --check`、三个相关包（`keyide`、`keyide-ui`、`keyide-product-idea`）的 `cargo clippy --all-targets -D warnings` 与 `cargo check --all-targets`、`cargo build -p keyide --bin keyide -j 2` 通过。`settings::` 219 项、`dock::editor::` 17 项通过；未执行全工作区门禁。代码 `ae24c3d5e6`，施工前备份 `backup/pre-set8d-d1a-2026-12-24`。
 
-## 68. SET-8D D1b：编辑器进阶七页（原生差分待补）
+## 68. SET-8D D1b：编辑器进阶七页 Windows 实拍与差分
 
 - 检查、文件和代码模板、文件编码、文件类型、嵌入提示、意图、语言注入均已移出 `generic.page`。检查配置控制语言提供者声明的真实 PSI 规则；Apply 会更新已打开编辑器的严重性和启用状态，不过滤语言服务器的独立诊断。文件名关联由实际文件类型注册表消费；嵌入提示按 LSP 参数名、类型和其他类别过滤，下次提示刷新生效。
 - 文件模板定义、编码首选项和自定义语言注入规则支持相应设置层的持久化，目前分别不触发文件创建/模板执行、非 UTF-8 转码、自定义注入执行。HashBang 和忽略模式也是持久化配置，不触发内容类型检测或隐藏/索引排除。意图列表只显示声明了稳定 ID 的提供者，目前生产列表为空，不把临时 LSP 操作伪装成可配置条目。
-- 使用用户已打开的 IDEA Settings 窗口，重新采集文件编码、文件和代码模板、文件类型两个标签页的正确参考图（879×689），保存在 `.scratch/set8d-d1b-FX9Djf/`。不再使用原来三个错页存档。其余四页仍有对应的 IDEA 存档参考。不修改用户设置，不新开窗口采集 KeyIDE 实拍；没有像素差分结果。
-- 定向门禁：`cargo fmt --all -- --check`，组合根、平台、UI 及两个语言包的 `cargo clippy --all-targets -D warnings` 和 `cargo check --all-targets`，以及 `cargo build -p keyide --bin keyide -j 2` 均通过。设置 229 项、编辑器会话 16 项、文件类型注册表 4 项、嵌入提示 3 项，合计 252 项通过、0 失败。未跑全工作区门禁。代码 `cca3a91d4a`；施工前备份 `backup/pre-set8d-d1b-2026-12-24`。
+- 文件编码、文件和代码模板、文件类型两标签共 4 个正确的 IDEA 参考状态（879×689）来自用户已有的 Settings 窗口，其余 4 个状态来自核对过的 IDEA 存档。KeyIDE 由新编译的 `target/debug/keyide.exe` 启动，用独立配置目录和临时工程实拍（879×693）。没有新开 IntelliJ IDEA，也没有更改其配置。
+- `.scratch/set8d-d1b-FX9Djf/comparison.png` 按行对照 IDEA、KeyIDE 和 RGB 差分；`comparison.json` 记录每对原图、裁剪原点和像素数。各取内容区 550×530（291,500 像素），去掉设置树、标题栏和按钮栏；最大 RGB 通道绝对差大于 8 计为不同。参考主要为英文，KeyIDE 为中文；比例包含语言、控件和真实 provider 数据差异，不是验收分数。
+
+| 页面／状态 | 差异像素 | 比例 | 残差 |
+| --- | ---: | ---: | --- |
+| 检查 | 40,398 | 13.86% | 仅列已注册的 PSI 检查；工具栏及右侧空态布局与参考不同。 |
+| 文件和代码模板 | 59,533 | 20.42% | 未装载 IDEA 内置模板；右侧初始内容与说明区域不同。 |
+| 文件编码 | 45,805 | 15.71% | 修正前为 72,233 / 24.78%；表格及控件位置已调整，保留运行时限制提示，文案和控件高度仍不同。 |
+| 文件类型／识别 | 49,237 | 16.89% | 显示 KeyIDE 实际注册类型；没有 IDEA 的系统文件关联按钮，标签和表格位置不同。 |
+| 文件类型／忽略 | 19,170 | 6.58% | 忽略模式数据和提示不同。 |
+| 嵌入提示 | 5,847 | 2.01% | 显示 LSP 可过滤的提示，而不是 IDEA 的原生 provider 分组。 |
+| 意图 | 41,622 | 14.28% | 没有稳定 ID 的生产条目，不伪造 IDEA 的意图及说明预览。 |
+| 语言注入 | 26,754 | 9.18% | 没有 IDEA 的内置注入条目，不伪造执行能力。 |
+
+- 真机交互：临时 Rust 文件保留语法错误，禁用语法检查并 Apply 后红色下划线消失；文件编码页选择全局 `UTF-16` 与「仅在 Windows 上写入 BOM」，Apply 后重开设置，两项选择均保留。不把配置持久化当作实际转码或写入 BOM。
+- 初始定向验证（代码 `cca3a91d4a`）：设置 229 项、编辑器会话 16 项、文件类型注册表 4 项、嵌入提示 3 项，共 252 项通过；定向严格 Clippy、`cargo check --all-targets`、格式检查和 Windows 构建通过。编码修正 `7713edd087` 后重新通过 `cargo fmt --all -- --check`、`cargo build -p keyide --bin keyide -j 2`、41 项编辑器设置测试、1 项 IDEA 产品 i18n 测试及组合根、UI、IDEA 产品的 `cargo clippy --all-targets -D warnings`。未跑全工作区门禁；备份 `backup/pre-set8d-d1b-visual-fix-2026-12-24`。
+- 视觉验收未收口：重点复核检查的工具栏和空态、模板及意图无 provider 时的界面、文件类型标签及表格位置。不要为降低差分复制 IDEA 数据或添加没有运行时的控件。
