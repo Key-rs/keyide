@@ -4,6 +4,7 @@
 //! `ExternalProjectSystem` 实现。导入在后台任务中执行，实现须 `Send + Sync`。
 
 mod build;
+mod build_script_watch;
 mod service;
 
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub use build::{
     BUILD_EVENTS, BuildAction, BuildCommand, BuildError, BuildEvent, BuildEventStream,
     BuildRequest, BuildService, BuildSnapshot, BuildStartError, BuildStatus,
 };
+pub use build_script_watch::BuildScriptWatch;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -236,6 +238,13 @@ pub trait ExternalProjectSystem: Send + Sync {
     fn id(&self) -> &'static str;
     fn display_name(&self) -> &'static str;
     fn can_import(&self, project_root: &Path) -> bool;
+
+    /// 返回识别工程构建脚本路径的谓词；缺省不监听构建脚本。
+    /// 删除和重命名的原路径可能已不存在，谓词不应依赖文件仍在磁盘上。
+    fn build_script_filter(&self) -> Option<fn(&Path) -> bool> {
+        None
+    }
+
     fn import(
         &self,
         request: &ImportRequest,

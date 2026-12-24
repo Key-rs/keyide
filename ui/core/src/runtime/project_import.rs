@@ -3,18 +3,47 @@
 //! 同步状态机/任务/进度/取消/重试/诊断由 `keyide_platform::external_system` 的 Project 服务
 //! 承担；本模块只把同步快照映射成 UI 状态，并把成功/失败结果同步给 Project 树与语言运行时。
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::{App, Context, Entity, Task};
 use keyide_platform::application::Project;
 use keyide_platform::external_system::{
-    self, ImportOptions, SyncDiagnostic, SyncSnapshot, SyncStatus,
+    self, BuildScriptWatch, ImportOptions, SyncDiagnostic, SyncSnapshot, SyncStatus,
 };
 use keyide_platform::project_model::ProjectModelSnapshot;
 use keyide_platform::tasks::ProgressSnapshot;
+use keyide_platform::vfs::{FileMetadata, VfsEvent};
 
 use crate::runtime::file_tree::FileTreeState;
+use crate::settings::schema::{BuildScriptSyncMode, load_build_script_sync};
+
+const SCRIPT_SYNC_DEBOUNCE: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct ScriptChanges {
+    pending: BTreeSet<PathBuf>,
+    ide_writes: BTreeMap<PathBuf, Option<FileMetadata>>,
+    synchronized: BTreeMap<PathBuf, Option<FileMetadata>>,
+}
+
+fn relevant_build_script(
+    path: &Path,
+    root: &Path,
+    build_dir: &Path,
+    filter: fn(&Path) -> bool,
+) -> bool {
+    if !filter(path) || (build_dir != root && path.starts_with(build_dir)) {
+        return false;
+    }
+    path.strip_prefix(root).is_ok_and(|relative| {
+        !relative
+            .components()
+            .any(|part| matches!(part.as_os_str().to_str(), Some(".git" | ".idea")))
+    })
+}
 
 /// 编译数据库目录消费者：由组合根绑定具体语言运行时。
 pub type CompileCommandsHandler = Rc<dyn Fn(Option<PathBuf>, &mut App)>;
@@ -56,6 +85,10 @@ pub struct ProjectImportState {
     retryable: bool,
     _sync_task: Option<Task<()>>,
     _model_task: Option<Task<()>>,
+    script_watch_task: Option<Task<()>>,
+    script_vfs_task: Option<Task<()>>,
+    script_debounce_task: Option<Task<()>>,
+    script_changes: ScriptChanges,
 }
 
 impl ProjectImportState {
@@ -76,6 +109,10 @@ impl ProjectImportState {
             retryable: false,
             _sync_task: None,
             _model_task: None,
+            script_watch_task: None,
+            script_vfs_task: None,
+            script_debounce_task: None,
+            script_changes: ScriptChanges::default(),
         }
     }
 
@@ -158,6 +195,10 @@ impl ProjectImportState {
         self.retryable = false;
         self._sync_task = None;
         self._model_task = None;
+        self.script_watch_task = None;
+        self.script_vfs_task = None;
+        self.script_debounce_task = None;
+        self.script_changes = ScriptChanges::default();
 
         let workspace = project.model().workspace();
         self.model = workspace.snapshot.clone();
@@ -193,7 +234,11 @@ impl ProjectImportState {
             while let Some(snapshot) = events.next().await {
                 if weak
                     .update(cx, |state, cx| {
+                        let terminal = snapshot.status.is_terminal();
                         state.apply_sync_snapshot(snapshot, cx);
+                        if terminal && !state.script_changes.pending.is_empty() {
+                            state.schedule_script_sync(cx);
+                        }
                         cx.notify();
                     })
                     .is_err()
@@ -256,10 +301,157 @@ impl ProjectImportState {
             cx.notify();
             return;
         };
-        if external_system::detect(project.application(), &root).is_some() {
+        if let Some(system) = external_system::detect(project.application(), &root) {
+            if let Some(filter) = system.build_script_filter() {
+                self.watch_build_scripts(project, &root, filter, cx);
+            }
             self.start_sync(project, cx);
         } else {
             cx.notify();
+        }
+    }
+
+    fn watch_external_build_scripts(
+        &mut self,
+        project: &Project,
+        root: &Path,
+        filter: fn(&Path) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        // Real OS callbacks cannot wake GPUI's single-threaded deterministic test executor.
+        if cx.is_test() {
+            return;
+        }
+        match BuildScriptWatch::new(root, filter) {
+            Ok(mut watch) => {
+                self.script_watch_task = Some(cx.spawn(async move |weak, cx| {
+                    while let Some(path) = watch.next().await {
+                        if weak
+                            .update(cx, |state, cx| {
+                                if state.queue_script_change(path, false, filter) {
+                                    state.schedule_script_sync(cx);
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }));
+            }
+            Err(error) => {
+                let _ = project.application().logs().warn_with_fields(
+                    "build.import",
+                    "无法监视外部构建脚本",
+                    [("error", error)],
+                );
+            }
+        }
+    }
+
+    fn watch_build_scripts(
+        &mut self,
+        project: &Project,
+        root: &Path,
+        filter: fn(&Path) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.watch_external_build_scripts(project, root, filter, cx);
+        let mut changes = project.vfs().event_stream();
+        self.script_vfs_task = Some(cx.spawn(async move |weak, cx| {
+            while let Some(event) = changes.next().await {
+                if weak
+                    .update(cx, |state, cx| {
+                        let changed = match event {
+                            VfsEvent::Created { path, .. }
+                            | VfsEvent::Deleted { path, .. }
+                            | VfsEvent::Changed { path } => {
+                                state.queue_script_change(path, true, filter)
+                            }
+                            VfsEvent::Renamed { from, to } => {
+                                let removed = state.queue_script_change(from, true, filter);
+                                state.queue_script_change(to, true, filter) || removed
+                            }
+                            VfsEvent::Refreshed { .. } => false,
+                        };
+                        if changed {
+                            state.schedule_script_sync(cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn queue_script_change(
+        &mut self,
+        path: PathBuf,
+        from_ide: bool,
+        filter: fn(&Path) -> bool,
+    ) -> bool {
+        let (Some(project), Some(root)) = (&self.project, &self.root) else {
+            return false;
+        };
+        let build_dir = load_import_options(project).build_dir_for(root);
+        if !relevant_build_script(&path, root, &build_dir, filter) {
+            return false;
+        }
+        let settings = load_build_script_sync(project);
+        if from_ide {
+            self.script_changes
+                .ide_writes
+                .insert(path.clone(), project.vfs().metadata(&path).ok());
+            if settings.mode == BuildScriptSyncMode::Selective {
+                return false;
+            }
+        }
+        if settings.enabled {
+            self.script_changes.pending.insert(path);
+        }
+        settings.enabled
+    }
+
+    fn schedule_script_sync(&mut self, cx: &mut Context<Self>) {
+        self.script_debounce_task = Some(cx.spawn(async move |weak, cx| {
+            cx.background_executor().timer(SCRIPT_SYNC_DEBOUNCE).await;
+            let _ = weak.update(cx, |state, cx| state.flush_script_changes(cx));
+        }));
+    }
+
+    fn flush_script_changes(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let settings = load_build_script_sync(&project);
+        if !settings.enabled {
+            self.script_changes.pending.clear();
+            return;
+        }
+        if project.external_sync().is_running() {
+            // The terminal sync event will schedule these edits again.
+            return;
+        }
+
+        let mut needs_sync = false;
+        let vfs = project.vfs();
+        for path in std::mem::take(&mut self.script_changes.pending) {
+            let current = vfs.metadata(&path).ok();
+            if settings.mode == BuildScriptSyncMode::Selective
+                && self.script_changes.ide_writes.get(&path) == Some(&current)
+            {
+                continue;
+            }
+            if self.script_changes.synchronized.get(&path) != Some(&current) {
+                self.script_changes.ide_writes.remove(&path);
+                self.script_changes.synchronized.insert(path, current);
+                needs_sync = true;
+            }
+        }
+        if needs_sync {
+            self.reimport(&project, cx);
         }
     }
 
@@ -269,9 +461,14 @@ impl ProjectImportState {
         let Some(root) = self.root.clone() else {
             return;
         };
-        if external_system::detect(project.application(), &root).is_none() {
+        let Some(system) = external_system::detect(project.application(), &root) else {
             cx.notify();
             return;
+        };
+        if self.script_vfs_task.is_none()
+            && let Some(filter) = system.build_script_filter()
+        {
+            self.watch_build_scripts(project, &root, filter, cx);
         }
         self.start_sync(project, cx);
     }

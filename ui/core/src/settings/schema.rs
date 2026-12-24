@@ -21,7 +21,32 @@ use keyide_platform::{Application, Project};
 pub const DEBUG_ADAPTER_KEY: &str = "debug.adapter";
 pub const DEBUG_BREAKPOINTS_KEY: &str = "debug.breakpoints";
 pub const IMPORT_OPTIONS_KEY: &str = "external.import.options";
+pub(crate) const BUILD_SCRIPT_SYNC_KEY: &str = "idea.settings.build.tools.auto_reload";
 pub const TEST_COMMAND_KEY: &str = "test.command";
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(crate = "keyide_platform::serde", rename_all = "snake_case")]
+pub(crate) enum BuildScriptSyncMode {
+    All,
+    #[default]
+    Selective,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(crate = "keyide_platform::serde")]
+pub(crate) struct BuildScriptSync {
+    pub(crate) enabled: bool,
+    pub(crate) mode: BuildScriptSyncMode,
+}
+
+impl Default for BuildScriptSync {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: BuildScriptSyncMode::Selective,
+        }
+    }
+}
 
 use std::sync::{OnceLock, RwLock};
 
@@ -357,6 +382,15 @@ pub fn import_options_key() -> SettingKey<ImportOptions> {
     )
 }
 
+fn build_script_sync_key() -> SettingKey<BuildScriptSync> {
+    SettingKey::new(
+        BUILD_SCRIPT_SYNC_KEY,
+        SETTINGS_OWNER,
+        SettingScope::Project,
+        BuildScriptSync::default(),
+    )
+}
+
 pub fn last_folder_key() -> SettingKey<Option<PathBuf>> {
     SettingKey::new(
         LAST_FOLDER_KEY,
@@ -485,6 +519,9 @@ pub fn register_schema(application: &Application) -> Result<(), SettingsError> {
     }
     if !service.is_registered(IMPORT_OPTIONS_KEY) {
         service.register(&import_options_key())?;
+    }
+    if !service.is_registered(BUILD_SCRIPT_SYNC_KEY) {
+        service.register(&build_script_sync_key())?;
     }
     if !service.is_registered(LAST_FOLDER_KEY) {
         service.register(&last_folder_key())?;
@@ -692,6 +729,13 @@ pub fn save_import_options(
     project
         .settings_service()
         .set(&import_options_key(), options.clone())
+}
+
+pub(crate) fn load_build_script_sync(project: &Project) -> BuildScriptSync {
+    project
+        .settings_service()
+        .get(&build_script_sync_key())
+        .unwrap_or_default()
 }
 
 pub fn load_last_folder(application: &Application) -> Result<Option<PathBuf>, SettingsError> {

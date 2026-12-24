@@ -48,6 +48,10 @@ mod tests {
             project_root.join("keyide.fake-import").is_file()
         }
 
+        fn build_script_filter(&self) -> Option<fn(&Path) -> bool> {
+            Some(|path| path.extension().is_some_and(|ext| ext == "fake-import"))
+        }
+
         fn import(
             &self,
             request: &ImportRequest,
@@ -128,6 +132,64 @@ mod tests {
             }),
         };
         (plugin, log)
+    }
+
+    #[gpui_kit::test]
+    fn build_script_sync_honors_project_mode_for_ide_writes(cx: &mut TestAppContext) {
+        use keyide_platform::serde_json::json;
+        use keyide_platform::settings::SettingScope;
+        use std::time::Duration;
+
+        let (base, root) = temp_project("build-script-sync");
+        let script = root.join("keyide.fake-import");
+        std::fs::write(&script, "initial").unwrap();
+        let (plugin, log) = fake_plugin(false);
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, base.join("config"), &[&plugin]).unwrap()
+        });
+        cx.run_until_parked();
+        let project = cx.read(|cx| crate::workspace_runtime::active_project(cx).unwrap());
+        let apply = |enabled, mode| {
+            project
+                .settings_service()
+                .set_raw(
+                    "idea.settings.build.tools.auto_reload",
+                    SettingScope::Project,
+                    json!({"enabled": enabled, "mode": mode}),
+                )
+                .unwrap();
+        };
+        let flush = |cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+        };
+
+        project
+            .vfs()
+            .write_text(&script, "write within IDE")
+            .unwrap();
+        flush(cx);
+        assert_eq!(log.lock().unwrap().len(), 1, "selective ignores IDE saves");
+
+        apply(true, "all");
+        project
+            .vfs()
+            .write_text(&root.join("README.md"), "unrelated")
+            .unwrap();
+        project.vfs().write_text(&script, "second save").unwrap();
+        project
+            .vfs()
+            .write_text(&script, "third save in same burst")
+            .unwrap();
+        flush(cx);
+        assert_eq!(log.lock().unwrap().len(), 2, "same burst syncs only once");
+
+        apply(false, "all");
+        project.vfs().write_text(&script, "sync disabled").unwrap();
+        flush(cx);
+        assert_eq!(log.lock().unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[gpui_kit::test]

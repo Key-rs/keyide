@@ -153,7 +153,6 @@ const FALLBACK_GENERIC_PAGES: &[&str] = &[
     "build.clouds",
     "build.debugger",
     "build.run-widget",
-    "build.tools",
     "language.default-exclusions",
     "language.template-data-languages",
     "tools.external-diff-tools",

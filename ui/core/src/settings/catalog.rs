@@ -468,6 +468,7 @@ mod tests {
                 "editor.language-injection",
                 Some("editor.language-injection"),
             ),
+            ("build.tools", Some("build.tools")),
             ("build.debugger", Some("generic.page")),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少节点 {id}"));

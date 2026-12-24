@@ -1074,13 +1074,14 @@ BuiltinPageDescriptor::factory(
     .under_group("group.editor")
 ,
     // ---------------------------------------------------------------- build group
-    BuiltinPageDescriptor::generic(
+    BuiltinPageDescriptor::factory(
         "build.tools",
         "构建工具",
-        "配置项目使用的构建工具。",
-        &["build", "tools", "构建工具", "构建"],
+        "构建脚本更改时自动同步已关联的外部项目。",
+        &["build", "tools", "sync", "reload", "构建工具", "自动同步项目"],
         PROJ,
         ide("platform.externalSystem.impl"),
+        "build.tools",
     )
     .source(
         "build.tools",

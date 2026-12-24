@@ -134,6 +134,9 @@ mod editor_code_style_tests;
 mod editor_d1b_tests;
 
 #[cfg(test)]
+mod build_tools_tests;
+
+#[cfg(test)]
 mod editor_inlay_hints_tests;
 
 #[cfg(test)]

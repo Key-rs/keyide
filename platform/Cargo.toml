@@ -21,6 +21,8 @@ lsp-types = "0.97.0"
 url = "2"
 # oneshot 请求等待与无界事件通道（已是 gpui 的传递依赖）。
 futures = "0.3"
+# 外部构建系统的工程源文件监听（使用已锁定的版本）。
+notify = "9"
 
 [dev-dependencies]
 gpui-kit = { path = "../../../gpui-kit/crates/kit", features = ["test-support"] }

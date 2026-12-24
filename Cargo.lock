@@ -4036,6 +4036,7 @@ dependencies = [
  "keyide-settings",
  "keyide-tasks",
  "lsp-types",
+ "notify",
  "serde",
  "serde_json",
  "url",

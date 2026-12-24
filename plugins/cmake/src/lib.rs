@@ -128,6 +128,30 @@ impl ExternalProjectSystem for CMakeSystem {
         LocalFileSystem.is_file(&project_root.join("CMakeLists.txt"))
     }
 
+    /// 识别 CMake 脚本，但不把 in-source 配置生成的脚本当成源码修改。
+    fn build_script_filter(&self) -> Option<fn(&Path) -> bool> {
+        Some(|path| {
+            if path
+                .components()
+                .any(|part| part.as_os_str() == "CMakeFiles")
+            {
+                return false;
+            }
+            match path.file_name().and_then(|name| name.to_str()) {
+                Some("CMakeLists.txt") => true,
+                Some(
+                    "cmake_install.cmake"
+                    | "CTestTestfile.cmake"
+                    | "CPackConfig.cmake"
+                    | "CPackSourceConfig.cmake",
+                ) => false,
+                _ => path
+                    .extension()
+                    .is_some_and(|extension| extension == "cmake"),
+            }
+        })
+    }
+
     fn import(
         &self,
         request: &ImportRequest,
