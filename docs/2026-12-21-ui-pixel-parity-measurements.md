@@ -1216,3 +1216,10 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 可见差异包括语言和字体、滚动终点位置、IDEA 安装中的模板/图标提供者及字体样本文本。外观的平滑光标开关按源码初始值关闭，IDEA 的参考配置已执行新用户迁移。像素百分比不是零偏移验收。
 - Windows 实拍确认：字号 `41` 被拒绝且保留草稿，改为 `20` 后 Apply 成功；打开的编辑器使用新字号，未启用自定义字体的控制台显示 `JetBrains Mono,20`。证据为 `font-invalid.png`、`font-applied.png`、`font-workbench-applied.png`、`font-console-inherited.png`。
 - 最终检查：`cargo fmt --all -- --check`、三个相关包（`keyide`、`keyide-ui`、`keyide-product-idea`）的 `cargo clippy --all-targets -D warnings` 与 `cargo check --all-targets`、`cargo build -p keyide --bin keyide -j 2` 通过。`settings::` 219 项、`dock::editor::` 17 项通过；未执行全工作区门禁。代码 `ae24c3d5e6`，施工前备份 `backup/pre-set8d-d1a-2026-12-24`。
+
+## 68. SET-8D D1b：编辑器进阶七页（原生差分待补）
+
+- 检查、文件和代码模板、文件编码、文件类型、嵌入提示、意图、语言注入均已移出 `generic.page`。检查配置控制语言提供者声明的真实 PSI 规则；Apply 会更新已打开编辑器的严重性和启用状态，不过滤语言服务器的独立诊断。文件名关联由实际文件类型注册表消费；嵌入提示按 LSP 参数名、类型和其他类别过滤，下次提示刷新生效。
+- 文件模板定义、编码首选项和自定义语言注入规则支持相应设置层的持久化，目前分别不触发文件创建/模板执行、非 UTF-8 转码、自定义注入执行。HashBang 和忽略模式也是持久化配置，不触发内容类型检测或隐藏/索引排除。意图列表只显示声明了稳定 ID 的提供者，目前生产列表为空，不把临时 LSP 操作伪装成可配置条目。
+- 使用用户已打开的 IDEA Settings 窗口，重新采集文件编码、文件和代码模板、文件类型两个标签页的正确参考图（879×689），保存在 `.scratch/set8d-d1b-FX9Djf/`。不再使用原来三个错页存档。其余四页仍有对应的 IDEA 存档参考。不修改用户设置，不新开窗口采集 KeyIDE 实拍；没有像素差分结果。
+- 定向门禁：`cargo fmt --all -- --check`，组合根、平台、UI 及两个语言包的 `cargo clippy --all-targets -D warnings` 和 `cargo check --all-targets`，以及 `cargo build -p keyide --bin keyide -j 2` 均通过。设置 229 项、编辑器会话 16 项、文件类型注册表 4 项、嵌入提示 3 项，合计 252 项通过、0 失败。未跑全工作区门禁。代码 `cca3a91d4a`；施工前备份 `backup/pre-set8d-d1b-2026-12-24`。

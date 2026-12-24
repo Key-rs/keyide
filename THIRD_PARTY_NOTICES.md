@@ -469,3 +469,10 @@ Rust + gpui-kit 独立重写；本轮未逐字复制 JVM/Kotlin 源码或资产�
   as references for option order, defaults and linkage. The Java exclusion link and HTML
   section follow the local Community UI. Controls use shared KeyIDE widgets; no JVM classes,
   plugin language-pack resources or icons are bundled for this page.
+
+- The advanced editor settings layouts and behaviors reference IntelliJ Community
+  `InspectionToolsConfigurable`, `AllFileTemplatesConfigurable`, `FileEncodingConfigurable`,
+  `FileTypeConfigurable`, `InlaySettingsConfigurable`, `IntentionSettingsConfigurable`,
+  and the installation's IntelliLang Settings dialog. The default ignore patterns mirror
+  the Apache-2.0 Community `FileTypeManagerImpl.DEFAULT_IGNORED` list. No JetBrains templates,
+  inspection catalogs, injection definitions, language-pack files, or plugin icons were copied.

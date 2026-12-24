@@ -240,7 +240,7 @@
 ## 7. 当前入口
 
 - 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
-- 当前切片：**SET-8D 已迁移 8/25 页（D0 + D1a）**。D1a 七页通过定向回归和 Windows 原生对照；全工作区门禁本轮未跑。余下 17 页：D1b 7 页、D2 5 页、D3 5 页。
+- 当前切片：**SET-8D 已迁移 15/25 页（D0 + D1a + D1b）**。D1b 七页代码 `cca3a91d4a`，已通过定向检查，尚未完成 KeyIDE 原生实拍与像素差分。余下 10 个通用页：D2 5 页、D3 5 页。
 - B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
-- 下一具体动作：**SET-8D D1b**，先做 `editor.inspections`（编辑器 → 检查）。按真实诊断来源建立检查配置文件和树；不要硬编码 IDEA 的检查工具列表。
+- 下一具体动作：用现有窗口补 D1b 的 KeyIDE 实拍和差分，不主动新开 IDEA 实例。视觉验收后进入 D2。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。
