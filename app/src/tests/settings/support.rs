@@ -126,7 +126,8 @@ impl SettingsHarness {
             .open_window(size(px(width), px(height)), |window, cx| {
                 let view = cx.new(|cx| SettingsView::new(window, cx));
                 slot = Some(view.clone());
-                HarnessRoot { view }
+                let content = cx.new(|_| HarnessRoot { view });
+                gpui_kit::component::Root::new(content, window, cx)
             })
             .into();
         let view = slot.unwrap_or_else(|| panic!("打开设置窗口时未创建 SettingsView"));

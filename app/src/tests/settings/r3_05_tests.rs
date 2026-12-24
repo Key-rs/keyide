@@ -42,6 +42,8 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     assert!(hits.iter().any(|hit| hit.page_id == "editor.inlay-hints"));
     let hits = keyide_ui::api::settings::ui::search_tree(&tree, "MCP 服务器", 16);
     assert!(hits.iter().any(|hit| hit.page_id == "ai.mcp-server"));
+    let hits = keyide_ui::api::settings::ui::search_tree(&tree, "后缀补全", 16);
+    assert!(hits.iter().any(|hit| hit.page_id == "editor.code.postfix"));
     let hits = keyide_ui::api::settings::ui::search_tree(&tree, "智能键", 16);
     assert!(
         hits.iter()
@@ -67,8 +69,8 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
             .expect("Mermaid 页选项模型");
         assert!(model.options().len() >= 3);
         assert!(model.storage_key("max_width").is_some());
-        let hits = generic.option_search("后缀补全");
-        assert!(hits.iter().any(|hit| hit.page_id == "editor.code.postfix"));
+        let hits = generic.option_search("最大宽度");
+        assert!(hits.iter().any(|hit| hit.page_id == "language.mermaid"));
     });
 
     // BHV-05/08：导航到项目级页面显示行右范围图标，应用级页面不显示

@@ -429,6 +429,7 @@ pub fn appearance_settings_key() -> SettingKey<AppearanceSettings> {
 /// 幂等注册全部产品设置 schema；应用启动与各加载入口都可安全调用。
 pub fn register_schema(application: &Application) -> Result<(), SettingsError> {
     let service = application.settings_service();
+    crate::editor::preferences::register(service)?;
     if !service.is_registered(RUN_CONFIGURATIONS_KEY) {
         service.register(&run_configurations_key())?;
     }

@@ -5,6 +5,7 @@ pub mod highlighter;
 pub mod manager;
 pub mod models;
 pub mod popups;
+pub(crate) mod preferences;
 pub mod session;
 pub mod tabs;
 pub mod visible;

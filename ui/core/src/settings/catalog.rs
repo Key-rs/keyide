@@ -445,6 +445,19 @@ mod tests {
             ("keymap", Some("keymap")),
             ("plugins", Some("plugins")),
             ("advanced-settings", Some("advanced-settings")),
+            (
+                "editor.general.appearance",
+                Some("editor.general.appearance"),
+            ),
+            ("editor.general.tabs", Some("editor.general.tabs")),
+            (
+                "editor.general.gutter-icons",
+                Some("editor.general.gutter-icons"),
+            ),
+            ("editor.code.postfix", Some("editor.code.postfix")),
+            ("editor.code-editing", Some("editor.code-editing")),
+            ("editor.font", Some("editor.font")),
+            ("editor.code-style", Some("editor.code-style")),
             ("build.debugger", Some("generic.page")),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少节点 {id}"));

@@ -104,9 +104,6 @@ const PAGE_HEIGHT: f32 = 540.;
 
 const DEFAULT_FONT_SIZE_F64: f64 = 13.0;
 const DEFAULT_LINE_HEIGHT_F64: f64 = 1.2;
-const DEFAULT_FONT_SIZE_TEXT: &str = "13.0";
-const DEFAULT_LINE_HEIGHT_TEXT: &str = "1.2";
-const DEFAULT_LETTER_SPACING_TEXT: &str = "0.00";
 const MIN_FONT_SIZE: f64 = 4.0;
 const MAX_FONT_SIZE: f64 = 40.0;
 const DEFAULT_FALLBACK_FONT_SIZE: f64 = 12.0;
@@ -375,18 +372,35 @@ struct LoadedConsoleFont {
     show_only_monospaced_fonts: bool,
 }
 
+fn editor_decimal(value: f32) -> String {
+    if value.fract() == 0. {
+        format!("{value:.1}")
+    } else {
+        value.to_string()
+    }
+}
+
+fn inherited_font(
+    settings: Option<&SettingsService>,
+    cx: &App,
+) -> crate::editor::preferences::EditorFont {
+    settings
+        .and_then(crate::editor::preferences::load_font)
+        .unwrap_or_else(|| {
+            crate::editor::preferences::EditorFont::defaults(crate::api::design::current_mono_font(
+                cx,
+            ))
+        })
+}
+
 fn load_console_font(
     settings: Option<&SettingsService>,
-    base_family: &str,
-    base_size_text: &str,
-    base_line_text: &str,
-    base_letter_text: &str,
-    base_letter_spacing: f64,
+    base: &crate::editor::preferences::EditorFont,
 ) -> LoadedConsoleFont {
     let use_console_font = load_bool(settings, KEY_USE_CONSOLE_FONT, false);
     let show_only_monospaced_fonts = load_bool(settings, KEY_SHOW_ONLY_MONOSPACED_FONTS, true);
     if use_console_font {
-        let font_family = load_string(settings, KEY_FONT_FAMILY, base_family, true);
+        let font_family = load_string(settings, KEY_FONT_FAMILY, &base.family, true);
         let fallback_family = load_string(settings, KEY_FALLBACK_FAMILY, "", false);
         let font_size = load_f64(settings, KEY_FONT_SIZE, DEFAULT_FONT_SIZE_F64)
             .clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
@@ -407,13 +421,13 @@ fn load_console_font(
     } else {
         LoadedConsoleFont {
             use_console_font,
-            font_family: base_family.to_string(),
-            fallback_family: String::new(),
-            font_size_text: base_size_text.to_string(),
-            line_height_text: base_line_text.to_string(),
-            letter_spacing_text: base_letter_text.to_string(),
-            letter_spacing: base_letter_spacing,
-            ligatures: false,
+            font_family: base.family.clone(),
+            fallback_family: base.fallback.clone(),
+            font_size_text: editor_decimal(base.size),
+            line_height_text: editor_decimal(base.line_spacing),
+            letter_spacing_text: format_letter_spacing(f64::from(base.letter_spacing)),
+            letter_spacing: normalize_letter_spacing(f64::from(base.letter_spacing)),
+            ligatures: base.ligatures,
             show_only_monospaced_fonts,
         }
     }
@@ -451,12 +465,9 @@ pub(super) struct ConsoleFontUiState {
     settings: Option<SettingsService>,
     view: WeakEntity<SettingsView>,
     _input_subscriptions: Vec<Subscription>,
-    base_family: String,
-    base_size_text: String,
-    base_line_height_text: String,
-    base_letter_spacing_text: String,
-    base_letter_spacing: f64,
+    base: crate::editor::preferences::EditorFont,
     base_font_info: String,
+    window: crate::api::kit::AnyWindowHandle,
     use_console_font: bool,
     baseline_use_console_font: bool,
     scheme: String,
@@ -497,20 +508,10 @@ pub(super) fn init_page(
 impl ConsoleFontUiState {
     fn new(window: &mut Window, cx: &mut Context<Self>, init: &PageInitContext) -> Self {
         let settings = init.settings.as_ref();
-        let base_family = crate::api::design::current_mono_font(cx);
-        register_schema(settings, &base_family);
-        let base_size_text = DEFAULT_FONT_SIZE_TEXT.to_string();
-        let base_line_height_text = DEFAULT_LINE_HEIGHT_TEXT.to_string();
-        let base_letter_spacing_text = DEFAULT_LETTER_SPACING_TEXT.to_string();
-        let base_font_info = format!("({base_family},{})", DEFAULT_FONT_SIZE_F64.round() as i64);
-        let loaded = load_console_font(
-            settings,
-            &base_family,
-            &base_size_text,
-            &base_line_height_text,
-            &base_letter_spacing_text,
-            0.0,
-        );
+        register_schema(settings, &crate::api::design::current_mono_font(cx));
+        let base = inherited_font(settings, cx);
+        let base_font_info = format!("({},{})", base.family, base.size);
+        let loaded = load_console_font(settings, &base);
         let scheme = crate::api::design::current_theme_name(cx);
         let scheme_display =
             crate::api::settings::pages::product_data::theme_display_name(cx, &scheme);
@@ -558,12 +559,9 @@ impl ConsoleFontUiState {
             settings: init.settings.clone(),
             _input_subscriptions: subscriptions,
             view: init.view.clone(),
-            base_family,
-            base_size_text,
-            base_line_height_text,
-            base_letter_spacing_text,
-            base_letter_spacing: 0.0,
+            base,
             base_font_info,
+            window: window.window_handle(),
             use_console_font: loaded.use_console_font,
             baseline_use_console_font: loaded.use_console_font,
             baseline_scheme: scheme.clone(),
@@ -607,17 +605,9 @@ impl ConsoleFontUiState {
 
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self.settings.as_ref();
-        let base_family = crate::api::design::current_mono_font(cx);
-        self.base_family = base_family.clone();
-        self.base_font_info = format!("({base_family},{})", DEFAULT_FONT_SIZE_F64.round() as i64);
-        let loaded = load_console_font(
-            settings,
-            &base_family,
-            &self.base_size_text,
-            &self.base_line_height_text,
-            &self.base_letter_spacing_text,
-            self.base_letter_spacing,
-        );
+        self.base = inherited_font(settings, cx);
+        self.base_font_info = format!("({},{})", self.base.family, self.base.size);
+        let loaded = load_console_font(settings, &self.base);
         let scheme = crate::api::design::current_theme_name(cx);
         let scheme_display =
             crate::api::settings::pages::product_data::theme_display_name(cx, &scheme);
@@ -983,13 +973,13 @@ fn preview_glyph(
 impl ConsoleFontUiState {
     fn console_font_reset_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let state = self;
-        let base_size = state.base_size_text.clone();
-        let base_line = state.base_line_height_text.clone();
-        let base_letter = state.base_letter_spacing_text.clone();
-        state.font_family = state.base_family.clone();
-        state.fallback_family.clear();
-        state.ligatures = false;
-        state.letter_spacing = state.base_letter_spacing;
+        let base_size = editor_decimal(state.base.size);
+        let base_line = editor_decimal(state.base.line_spacing);
+        let base_letter = format_letter_spacing(f64::from(state.base.letter_spacing));
+        state.font_family = state.base.family.clone();
+        state.fallback_family = state.base.fallback.clone();
+        state.ligatures = state.base.ligatures;
+        state.letter_spacing = normalize_letter_spacing(f64::from(state.base.letter_spacing));
         state.letter_error = false;
         *state.size_mirror.borrow_mut() = base_size.clone();
         *state.line_mirror.borrow_mut() = base_line.clone();
@@ -1266,6 +1256,26 @@ impl OwnedPageState for ConsoleFontUiState {
             crate::api::design::appearance::set_theme(application, &self.scheme, cx)?;
         }
         self.mark_saved(cx);
+        let base = inherited_font(self.settings.as_ref(), cx);
+        if self.base != base {
+            self.base_font_info = format!("({},{})", base.family, base.size);
+            self.base = base;
+            if !self.use_console_font {
+                let window = self.window;
+                cx.spawn(async move |state, cx| {
+                    let _ = cx.update_window(window, |_, window, cx| {
+                        let _ = state.update(cx, |state, cx| {
+                            if !state.use_console_font && !state.is_dirty(cx) {
+                                state.reload(window, cx);
+                                cx.notify();
+                            }
+                        });
+                    });
+                })
+                .detach();
+            }
+            cx.notify();
+        }
         Ok(())
     }
 

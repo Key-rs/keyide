@@ -15,9 +15,16 @@ mod completion_inline_page;
 mod console_font_page;
 mod data_editors_page;
 mod date_format_page;
+mod editor_code_editing_page;
+mod editor_code_postfix_page;
+mod editor_code_style_page;
 mod editor_completion_popup_page;
 mod editor_console_page;
 mod editor_folding_page;
+mod editor_font_page;
+mod editor_general_appearance_page;
+mod editor_general_gutter_icons_page;
+mod editor_general_tabs_page;
 mod editor_grazi_page;
 mod editor_import_page;
 mod editor_spelling_page;
@@ -225,6 +232,17 @@ impl SettingsPagesHost {
                 window, cx, &page_init,
             )),
             Box::new(completion_inline_page::CompletionInlinePageModule),
+            Box::new(editor_general_appearance_page::init_page(
+                window, cx, &page_init,
+            )),
+            Box::new(editor_general_tabs_page::init_page(window, cx, &page_init)),
+            Box::new(editor_general_gutter_icons_page::init_page(
+                window, cx, &page_init,
+            )),
+            Box::new(editor_code_postfix_page::init_page(window, cx, &page_init)),
+            Box::new(editor_code_editing_page::init_page(window, cx, &page_init)),
+            Box::new(editor_font_page::init_page(window, cx, &page_init)),
+            Box::new(editor_code_style_page::init_page(window, cx, &page_init)),
             Box::new(actions_on_save_page::init_page(window, cx, &page_init)),
             Box::new(external_tools_page::init_page(window, cx, &page_init)),
             Box::new(plugins_page::init_page(window, cx, &page_init)),
@@ -456,6 +474,13 @@ impl SettingsPagesHost {
             }
         }
         *self.modules.borrow_mut() = modules;
+        if module_updates
+            .iter()
+            .flatten()
+            .any(|(key, _, _)| crate::editor::preferences::affects_presentation(key))
+        {
+            cx.refresh_windows();
+        }
         result
     }
 

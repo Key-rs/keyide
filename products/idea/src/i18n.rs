@@ -78,6 +78,22 @@ pub(crate) fn chinese_community_keys() -> Vec<keyide_platform::i18n::MessageBund
                 "再显示 {0} 个".into(),
             ),
             ("accessibility.group.vision".into(), "视觉".into()),
+            ("title.caret".into(), "光标".into()),
+            ("title.code.structure".into(), "代码结构".into()),
+            ("title.presentation".into(), "显示".into()),
+            ("title.code.assistance".into(), "代码辅助".into()),
+            (
+                "checkbox.show.rendered.doc.comments".into(),
+                "渲染文档注释".into(),
+            ),
+            (
+                "checkbox.also.in.reader.mode".into(),
+                "另见<a>阅读器模式</a>".into(),
+            ),
+            (
+                "checkbox.show.editor.preview.popup".into(),
+                "悬停在滚动条上时预览代码".into(),
+            ),
             (
                 "accessibility.group.screen.reader.mode".into(),
                 "屏幕阅读器模式".into(),
@@ -149,6 +165,190 @@ pub(crate) fn chinese_community_keys() -> Vec<keyide_platform::i18n::MessageBund
         "messages.ApplicationBundle",
         [
             ("title.code.completion.popup".into(), "弹出窗口".into()),
+            ("checkbox.caret.blinking.ms".into(), "光标闪烁间隔:".into()),
+            ("checkbox.smooth.caret.blinking".into(), "平滑闪烁".into()),
+            ("checkbox.use.block.caret".into(), "使用块状光标".into()),
+            (
+                "checkbox.use.full.line.height.caret".into(),
+                "光标占满行高".into(),
+            ),
+            ("checkbox.use.animated.caret".into(), "平滑移动光标".into()),
+            (
+                "settings.editor.animated.caret.snappy".into(),
+                "快速".into(),
+            ),
+            (
+                "settings.editor.animated.caret.gliding".into(),
+                "滑动".into(),
+            ),
+            ("checkbox.right.margin".into(), "显示右边距".into()),
+            ("checkbox.show.line.numbers".into(), "显示行号".into()),
+            ("line.numeration.type.absolute".into(), "绝对行号".into()),
+            ("line.numeration.type.relative".into(), "相对行号".into()),
+            ("line.numeration.type.hybrid".into(), "混合行号".into()),
+            (
+                "checkbox.show.method.separators".into(),
+                "显示方法分隔线".into(),
+            ),
+            (
+                "checkbox.show.indent.guides".into(),
+                "显示缩进引导线".into(),
+            ),
+            (
+                "checkbox.highlight.selection.occurrences".into(),
+                "高亮显示所选文本的其他匹配项".into(),
+            ),
+            ("checkbox.use.rounded.corners".into(), "使用圆角高亮".into()),
+            (
+                "checkbox.end.highlighting.at.text.end".into(),
+                "仅高亮至行末文本".into(),
+            ),
+            ("checkbox.show.whitespaces".into(), "显示空白字符".into()),
+            (
+                "checkbox.show.leading.whitespaces".into(),
+                "行首空白".into(),
+            ),
+            ("checkbox.show.inner.whitespaces".into(), "行内空白".into()),
+            (
+                "checkbox.show.trailing.whitespaces".into(),
+                "行尾空白".into(),
+            ),
+            (
+                "checkbox.show.selection.whitespaces".into(),
+                "选区内空白".into(),
+            ),
+            (
+                "use.editor.font.for.inlays".into(),
+                "嵌入提示使用编辑器字体".into(),
+            ),
+            (
+                "checkbox.show.intention.bulb".into(),
+                "显示意图操作灯泡".into(),
+            ),
+            (
+                "checkbox.show.intention.preview".into(),
+                "显示意图操作预览".into(),
+            ),
+            (
+                "checkbox.show.gutter.icons".into(),
+                "显示装订区域图标".into(),
+            ),
+            ("group.tab.appearance".into(), "外观".into()),
+            ("group.tab.order".into(), "标签页顺序".into()),
+            ("group.tab.opening.policy".into(), "打开策略".into()),
+            ("group.tab.closing.policy".into(), "关闭策略".into()),
+            ("combobox.editor.tab.placement".into(), "标签页位置".into()),
+            ("combobox.tab.placement.top".into(), "顶部".into()),
+            ("combobox.tab.placement.left".into(), "左侧".into()),
+            ("combobox.tab.placement.bottom".into(), "底部".into()),
+            ("combobox.tab.placement.right".into(), "右侧".into()),
+            ("combobox.tab.placement.none".into(), "无".into()),
+            ("tabs.close.button.placement".into(), "关闭按钮位置".into()),
+            (
+                "button.group.title.show.tabs.in".into(),
+                "标签页排列:".into(),
+            ),
+            ("radio.one.row".into(), "单行，空间不足时:".into()),
+            ("radio.scroll.tabs.panel".into(), "滚动标签栏".into()),
+            ("radio.squeeze.tabs".into(), "压缩标签页".into()),
+            ("radio.multiple.rows".into(), "多行".into()),
+            (
+                "checkbox.show.pinned.tabs.in.a.separate.row".into(),
+                "固定标签页单独占一行".into(),
+            ),
+            (
+                "checkbox.show.file.icon.in.editor.tabs".into(),
+                "显示文件图标".into(),
+            ),
+            (
+                "checkbox.show.file.extension.in.editor.tabs".into(),
+                "显示文件扩展名".into(),
+            ),
+            (
+                "checkbox.show.directory.for.non.unique.files".into(),
+                "为同名文件显示所在目录".into(),
+            ),
+            (
+                "checkbox.mark.modified.tabs".into(),
+                "标记已修改的标签页".into(),
+            ),
+            (
+                "checkbox.show.tabs.tooltips".into(),
+                "悬停时显示完整路径".into(),
+            ),
+            (
+                "checkbox.sort.tabs.alphabetically".into(),
+                "按字母顺序排列标签页".into(),
+            ),
+            (
+                "checkbox.open.new.tabs.at.the.end".into(),
+                "在末尾打开新标签页".into(),
+            ),
+            ("checkbox.smart.tab.preview".into(), "启用预览标签页".into()),
+            (
+                "checkbox.smart.tab.preview.inline.help".into(),
+                "复用预览标签页，显示在项目窗口单击选中的文件或调试时打开的文件。".into(),
+            ),
+            ("editbox.tab.limit".into(), "标签页上限:".into()),
+            (
+                "label.when.number.of.opened.editors.exceeds.tab.limit".into(),
+                "标签页超过上限时:".into(),
+            ),
+            (
+                "radio.close.non.modified.files.first".into(),
+                "先关闭未修改的文件".into(),
+            ),
+            (
+                "radio.close.less.frequently.used.files".into(),
+                "关闭较少使用的文件".into(),
+            ),
+            (
+                "label.when.closing.active.editor".into(),
+                "关闭当前标签页后，切换到:".into(),
+            ),
+            (
+                "radio.activate.left.neighbouring.tab".into(),
+                "左侧标签页".into(),
+            ),
+            (
+                "radio.activate.right.neighbouring.tab".into(),
+                "右侧标签页".into(),
+            ),
+            (
+                "radio.activate.most.recently.opened.tab".into(),
+                "最近打开的标签页".into(),
+            ),
+            ("primary.font".into(), "字体:".into()),
+            ("secondary.font".into(), "后备字体:".into()),
+            ("editbox.font.size".into(), "字号:".into()),
+            ("editbox.line.spacing".into(), "行距:".into()),
+            ("editbox.letter.spacing".into(), "字距:".into()),
+            ("use.ligatures".into(), "启用连字".into()),
+            (
+                "settings.editor.font.restored.defaults".into(),
+                "恢复默认值".into(),
+            ),
+            (
+                "settings.editor.font.typography.settings".into(),
+                "字体排印设置".into(),
+            ),
+            (
+                "settings.editor.font.main.weight".into(),
+                "常规字重:".into(),
+            ),
+            (
+                "settings.editor.font.bold.weight".into(),
+                "粗体字重:".into(),
+            ),
+            ("settings.editor.font.none".into(), "无".into()),
+            (
+                "settings.editor.font.preview.hint".into(),
+                "输入任意文字以预览".into(),
+            ),
+            (
+                "comment.use.ligatures.with.reader.mode".into(),
+                "另请参阅<a>阅读器模式</a>中的行距和连字设置".into(),
+            ),
             (
                 "completion.description".into(),
                 "键入时在弹窗中显示代码静态分析提供的建议".into(),

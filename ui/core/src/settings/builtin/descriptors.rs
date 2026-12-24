@@ -505,13 +505,14 @@ BuiltinPageDescriptor::factory(
     .parent("editor.general")
     .weight(1)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.general.appearance",
         "外观",
-        "配置编辑器外观与视觉辅助。",
-        &["editor", "appearance", "外观", "编辑器外观"],
+        "配置编辑器光标、行号、空白与视觉辅助。",
+        &["editor", "appearance", "外观", "编辑器外观", "光标", "行号", "空白"],
         APP,
         ide("platform.lang.impl"),
+        "editor.general.appearance",
     )
     .source(
         "editor.preferences.appearance",
@@ -626,7 +627,7 @@ BuiltinPageDescriptor::factory(
     .source("Console", "configurable.Console.display.name", "messages.IdeBundle")
     .parent("editor.general")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.general.tabs",
         "编辑器标签页",
         "配置编辑器标签页的显示、关闭策略与数量上限。",
@@ -635,6 +636,7 @@ BuiltinPageDescriptor::generic(
         ],
         APP,
         ide("platform.lang.impl"),
+        "editor.general.tabs",
     )
     .source(
         "editor.preferences.tabs",
@@ -644,13 +646,14 @@ BuiltinPageDescriptor::generic(
     .parent("editor.general")
     .slot(SLOT_EDITOR_OPTIONS)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.general.gutter-icons",
         "装订区域图标",
         "配置装订区域（gutter）显示的图标。",
         &["gutter", "icons", "装订区域图标", "图标"],
         APP,
         ide("platform.lang.impl"),
+        "editor.general.gutter-icons",
     )
     .source(
         "editor.preferences.gutterIcons",
@@ -660,13 +663,14 @@ BuiltinPageDescriptor::generic(
     .parent("editor.general")
     .slot(SLOT_EDITOR_OPTIONS)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.code.postfix",
         "后缀补全",
         "配置后缀补全模板。",
         &["postfix", "后缀补全", "模板"],
         APP,
         ide("platform.lang.impl"),
+        "editor.code.postfix",
     )
     .source(
         "reference.settingsdialog.IDE.editor.postfix.templates",
@@ -776,13 +780,14 @@ BuiltinPageDescriptor::factory(
     )
     .parent("editor.general")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.code-editing",
         "代码编辑",
         "配置编辑器代码编辑相关选项。",
         &["code", "editing", "代码编辑", "编辑器"],
         APP,
         ide("platform.lang.impl"),
+        "editor.code-editing",
     )
     .source(
         "preferences.editor.code.editing",
@@ -792,13 +797,14 @@ BuiltinPageDescriptor::generic(
     .under_group("group.editor")
     .weight(189)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.font",
         "字体",
-        "配置编辑器字体、字号与行距。",
-        &["font", "字体", "字号", "行距", "控制台字体"],
+        "配置编辑器字体、字号、行距及连字。",
+        &["font", "字体", "字号", "行距", "控制台字体", "连字"],
         APP,
         ide("platform.ide.impl"),
+        "editor.font",
     )
     .source(
         "editor.preferences.fonts.default",
@@ -844,13 +850,14 @@ BuiltinPageDescriptor::group_page(
     .under_group("group.editor")
     .weight(180)
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "editor.code-style",
         "代码样式",
-        "配置代码样式方案与语言缩进设置。",
+        "配置代码样式方案、换行与格式化设置。",
         &["code", "style", "代码样式", "格式化", "缩进"],
         PROJ,
         ide("platform.lang.impl"),
+        "editor.code-style",
     )
     .source(
         "preferences.sourceCode",

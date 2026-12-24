@@ -32,6 +32,7 @@ use crate::design::{
 };
 use crate::editor::manager::EditorNotification;
 use crate::editor::popups::{rename_popup, signature_help_popup};
+use crate::editor::preferences::{self, EditorPreferences};
 use crate::editor::session::EditorSession;
 use crate::panels::PanelFacts;
 
@@ -187,6 +188,7 @@ pub struct EditorPanel {
     host: std::sync::Arc<dyn EditorPanelHost>,
     session: Option<Entity<EditorSession>>,
     last_active_tab: Option<u64>,
+    visibility: (bool, bool, bool),
     /// 标签溢出/右键菜单是否展开（IDEA-SHELL-08）。
     overflow_open: bool,
     overflow_origin: Point<Pixels>,
@@ -229,6 +231,7 @@ impl EditorPanel {
             host,
             session,
             last_active_tab,
+            visibility: (true, false, true),
             overflow_open: false,
             overflow_origin: Point::default(),
             dismissed_notifications: HashSet::new(),
@@ -246,12 +249,56 @@ impl EditorPanel {
     }
 
     fn sync_breakpoint_gutter(&mut self, cx: &mut Context<Self>) {
-        let marks = self.host.breakpoints(cx);
+        let marks = if preferences::current(cx).gutter_icons {
+            self.host.breakpoints(cx)
+        } else {
+            Vec::new()
+        };
         let color = cx.theme().danger;
         if let Some(session) = self.session.clone() {
             session.update(cx, |session, cx| {
                 session.apply_breakpoint_marks(&marks, color, cx);
             });
+        }
+    }
+
+    fn sync_visibility(
+        &mut self,
+        preferences: &EditorPreferences,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = (
+            preferences.line_numbers,
+            preferences.whitespace,
+            preferences.gutter_icons,
+        );
+        if next == self.visibility {
+            return;
+        }
+        let before = std::mem::replace(&mut self.visibility, next);
+        if (before.0, before.1) != (next.0, next.1)
+            && let Some(session) = &self.session
+        {
+            let tabs: Vec<_> = session
+                .read(cx)
+                .tabs()
+                .iter()
+                .map(|tab| tab.editor().clone())
+                .collect();
+            for editor in tabs {
+                editor.update(cx, |editor, cx| {
+                    if before.0 != next.0 {
+                        editor.set_line_number(next.0, window, cx);
+                    }
+                    if before.1 != next.1 {
+                        editor.set_show_whitespaces(next.1, window, cx);
+                    }
+                });
+            }
+        }
+        if before.2 != next.2 {
+            self.sync_breakpoint_gutter(cx);
         }
     }
 
@@ -352,8 +399,10 @@ impl Render for EditorPanel {
             return div().size_full();
         };
         let kit = cx.theme().clone();
+        let preferences = preferences::current(cx);
+        self.sync_visibility(&preferences, window, cx);
         let window_active = window.is_window_active();
-        let (tabs, active_editor, active_path) = match &self.session {
+        let (mut tabs, active_editor, active_path) = match &self.session {
             Some(handle) => {
                 let session = handle.read(cx);
                 let container = session.tabbed_container();
@@ -387,6 +436,9 @@ impl Render for EditorPanel {
             }
             None => (Vec::new(), None, None),
         };
+        if preferences.sort_tabs {
+            tabs.sort_by_cached_key(|tab| tab.name.to_lowercase());
+        }
         let notifications: Vec<EditorNotification> = active_path
             .as_deref()
             .map(|path| self.host.notifications(cx, path))
@@ -418,6 +470,7 @@ impl Render for EditorPanel {
                 &tabs,
                 self.session.clone(),
                 &panel,
+                &preferences,
                 cx,
             ))
             .children(banners)
@@ -428,6 +481,7 @@ impl Render for EditorPanel {
                 active_editor,
                 self.session.clone(),
                 &self.find_bar,
+                &preferences,
                 window,
                 cx,
             ))
@@ -582,6 +636,7 @@ fn strip(
     tabs: &[TabView],
     session: Option<Entity<EditorSession>>,
     panel: &Entity<EditorPanel>,
+    preferences: &EditorPreferences,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let chips: Vec<_> = tabs
@@ -595,6 +650,7 @@ fn strip(
                 tab,
                 session.clone(),
                 panel.clone(),
+                preferences,
                 cx,
             )
         })
@@ -681,6 +737,7 @@ fn chip(
     tab: &TabView,
     session: Option<Entity<EditorSession>>,
     panel: Entity<EditorPanel>,
+    preferences: &EditorPreferences,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let selected = tab.active;
@@ -698,24 +755,26 @@ fn chip(
     } else {
         editor.tab_unselected_alpha
     };
-    let icon = if let Some(color) = tab.icon_color {
-        let mut color = color;
-        color.a *= icon_alpha;
-        Icon::default()
-            .data(&tab.icon)
-            .with_size(editor.chip_icon_size)
-            .text_color(color)
+    let icon = preferences.show_tab_icon.then(|| {
+        if let Some(color) = tab.icon_color {
+            let mut color = color;
+            color.a *= icon_alpha;
+            Icon::default()
+                .data(&tab.icon)
+                .with_size(editor.chip_icon_size)
+                .text_color(color)
+                .into_any_element()
+        } else {
+            img(Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                tab.icon.to_vec(),
+            )))
+            .w(editor.chip_icon_size)
+            .h(editor.chip_icon_size)
+            .opacity(icon_alpha)
             .into_any_element()
-    } else {
-        img(Arc::new(Image::from_bytes(
-            ImageFormat::Svg,
-            tab.icon.to_vec(),
-        )))
-        .w(editor.chip_icon_size)
-        .h(editor.chip_icon_size)
-        .opacity(icon_alpha)
-        .into_any_element()
-    };
+        }
+    });
 
     let index = tab.index;
     let session_for_chip = session.clone();
@@ -770,7 +829,16 @@ fn chip(
             })
             .hover(move |style| style.bg(hover));
     }
-    el.child(icon)
+    let action = (preferences.show_tab_close || tab.dirty).then(|| {
+        tab_action(editor, tab, session, preferences.show_tab_close, cx).into_any_element()
+    });
+    let (left, right) = if preferences.tab_close_on_right {
+        (None, action)
+    } else {
+        (action, None)
+    };
+    el.when_some(left, |el, action| el.child(action))
+        .when_some(icon, |el, icon| el.child(icon))
         .child(
             div()
                 .text_size(font_size)
@@ -810,7 +878,7 @@ fn chip(
                     .child("预览"),
             )
         })
-        .child(tab_action(editor, tab, session, cx))
+        .when_some(right, |el, action| el.child(action))
 }
 
 /// 标签溢出/右键菜单：列出全部标签，支持激活、固定切换、预览切换。
@@ -1023,6 +1091,7 @@ fn tab_action(
     editor: &Editor,
     tab: &TabView,
     session: Option<Entity<EditorSession>>,
+    close_enabled: bool,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
     let index = tab.index;
@@ -1036,30 +1105,32 @@ fn tab_action(
         .w(editor.tab_action_size)
         .h(editor.tab_action_size)
         .test_support()
-        .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            cx.stop_propagation();
-            let Some(session) = session.clone() else {
-                return;
-            };
-            if !dirty {
-                session.update(cx, |session, cx| session.close_tab(index, cx));
-                return;
-            }
-            let session_for_dialog = session.clone();
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let session = session_for_dialog.clone();
-                alert
-                    .title("关闭文件")
-                    .description("文件有未保存的更改。关闭后这些更改会丢失。")
-                    .confirm()
-                    .ok_text("不保存并关闭")
-                    .ok_variant(ButtonVariant::Danger)
-                    .cancel_text("取消")
-                    .on_ok(move |_, _, cx| {
-                        session.update(cx, |session, cx| session.close_tab(index, cx));
-                        true
-                    })
-            });
+        .when(close_enabled, |action| {
+            action.on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                cx.stop_propagation();
+                let Some(session) = session.clone() else {
+                    return;
+                };
+                if !dirty {
+                    session.update(cx, |session, cx| session.close_tab(index, cx));
+                    return;
+                }
+                let session_for_dialog = session.clone();
+                window.open_alert_dialog(cx, move |alert, _, _| {
+                    let session = session_for_dialog.clone();
+                    alert
+                        .title("关闭文件")
+                        .description("文件有未保存的更改。关闭后这些更改会丢失。")
+                        .confirm()
+                        .ok_text("不保存并关闭")
+                        .ok_variant(ButtonVariant::Danger)
+                        .cancel_text("取消")
+                        .on_ok(move |_, _, cx| {
+                            session.update(cx, |session, cx| session.close_tab(index, cx));
+                            true
+                        })
+                });
+            })
         });
     if dirty {
         action
@@ -1093,6 +1164,7 @@ fn content(
     active_editor: Option<Entity<EditorState>>,
     session: Option<Entity<EditorSession>>,
     find_bar: &find_bar::FindBarState,
+    preferences: &EditorPreferences,
     window: &Window,
     cx: &mut Context<EditorPanel>,
 ) -> impl IntoElement {
@@ -1136,9 +1208,23 @@ fn content(
                     .with_gap(editor.gutter_gap)
                     .with_line_number_color(editor.line_number_fg)
                     .with_active_line_number_color(editor.line_number_fg_current)
-                    .with_line_number_font_family(kit.mono_font_family.clone())
-                    .with_line_number_font_size(kit.mono_font_size),
+                    .with_line_number_font_family(preferences.font.as_ref().map_or_else(
+                        || kit.mono_font_family.clone(),
+                        |font| font.font.family.clone(),
+                    ))
+                    .with_line_number_font_size(
+                        preferences
+                            .font
+                            .as_ref()
+                            .map_or_else(|| kit.mono_font_size, |font| px(font.size)),
+                    ),
             )
+            .when_some(preferences.font.as_ref(), |builder, font| {
+                builder
+                    .font(font.font.clone())
+                    .text_size(px(font.size))
+                    .line_height(px(font.pitch))
+            })
             .context_menu(move |menu, _, cx| {
                 use gpui_kit::base::input::InputContextMenuCapabilities;
                 use gpui_kit::component::input::default_context_menu;
@@ -1156,7 +1242,11 @@ fn content(
                 populate_native_menu(menu, CommandPlace::EditorPopup, cx)
             })
             .size_full();
-        container = container.child(builder).child(separator(editor));
+        container = container
+            .child(builder)
+            .when(preferences.line_numbers, |container| {
+                container.child(separator(editor))
+            });
         if let Some(popup) = rename_popup {
             container = container.child(popup);
         }

@@ -122,6 +122,27 @@ mod notifications_tests;
 mod editor_completion_popup_tests;
 
 #[cfg(test)]
+mod editor_code_editing_tests;
+
+#[cfg(test)]
+mod editor_code_postfix_tests;
+
+#[cfg(test)]
+mod editor_code_style_tests;
+
+#[cfg(test)]
+mod editor_font_tests;
+
+#[cfg(test)]
+mod editor_general_appearance_tests;
+
+#[cfg(test)]
+mod editor_general_gutter_icons_tests;
+
+#[cfg(test)]
+mod editor_general_tabs_tests;
+
+#[cfg(test)]
 mod data_editors_tests;
 
 #[cfg(test)]

@@ -1050,10 +1050,12 @@ impl EditorSession {
         };
         let syntax = Rc::new(RefCell::new(initial_snapshot));
         let folding = syntax_language.is_some();
+        let preferences = crate::editor::preferences::current(cx);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .default_value(initial_text.clone())
-                .line_number(true)
+                .line_number(preferences.line_numbers)
+                .show_whitespaces(preferences.whitespace)
                 .gutter_decorations_width(gpui_kit::px(6.))
                 .folding(folding)
                 .soft_wrap(false)

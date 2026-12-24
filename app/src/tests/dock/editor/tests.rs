@@ -143,6 +143,67 @@ fn a_single_tab_lands_on_the_measured_chip_geometry(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn editor_presentation_changes_reach_open_tabs_without_reordering_the_session(
+    cx: &mut TestAppContext,
+) {
+    use keyide_platform::{serde_json::json, settings::SettingScope};
+    use keyide_ui::api::panels::editor::SEPARATOR_ID;
+
+    let (root, z) = temp_file("presentation", "z.txt", "zed\n");
+    let a = root.join("a.txt");
+    std::fs::write(&a, "alpha\n").unwrap();
+    let handle = open(cx, &[PanelName("editor")]);
+    cx.update_window(handle, |_, window, cx| {
+        let session = crate::workspace_session::editor(cx).unwrap();
+        let project = crate::workspace_runtime::active_project(cx).unwrap();
+        let vfs = project.vfs();
+        session.update(cx, |session, cx| {
+            session.open_file(&z, &vfs, window, cx).unwrap();
+            session.open_file(&a, &vfs, window, cx).unwrap();
+        });
+        window.render_frame(cx);
+        let tab_x = |window: &mut gpui_kit::Window, index: usize| {
+            window.find(("editor-tab-chip", index)).bounds().origin.x
+        };
+        assert!(tab_x(window, 0) < tab_x(window, 1));
+        assert!(window.try_find(SEPARATOR_ID).is_some());
+        let settings = project.settings_service();
+        settings
+            .transaction(|writer| {
+                let scope = SettingScope::Application;
+                for (key, value) in [
+                    (
+                        "idea.settings.editor.general.appearance.show_line_numbers",
+                        false,
+                    ),
+                    (
+                        "idea.settings.editor.general.appearance.show_whitespaces",
+                        true,
+                    ),
+                    ("idea.settings.editor.general.tabs.show_close_button", false),
+                    (
+                        "idea.settings.editor.general.tabs.sort_tabs_alphabetically",
+                        true,
+                    ),
+                ] {
+                    writer.set_raw(key, scope, json!(value))?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        window.refresh();
+        window.render_frame(cx);
+        assert!(tab_x(window, 1) < tab_x(window, 0));
+        assert!(window.try_find(SEPARATOR_ID).is_none());
+        assert!(window.try_find(("editor-tab-action", 1usize)).is_none());
+        window.click(("editor-tab-chip", 0usize), cx);
+        assert_eq!(session.read(cx).active_tab().unwrap().path(), z.as_path());
+    })
+    .unwrap();
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[gpui_kit::test]
 fn multiple_tabs_sit_side_by_side_with_the_token_gap(cx: &mut TestAppContext) {
     let (root, a) = temp_file("multi-chip", "a.txt", "alpha\n");
     let b = root.join("b.md");
