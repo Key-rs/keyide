@@ -3,7 +3,7 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：SET-8D 已迁移 15/25 页，D1b Windows 原生复测结束，进入 D2。** 分支 `refactor/settings-redesign`，D1b 布局修正 `121ef2d5d6`，测量见 §69。D0 代码 `714eb42404`，备份 `backup/set8d-d0-complete-2026-12-23`。
+**当前检查点：SET-8D 已迁移 16/25 页。D1b 已复测；D2 构建工具页已接入并实测 CMake 自动同步。** 分支 `refactor/settings-redesign`，构建工具代码 `f4af748e3d`，实拍见 §70。
 
 - Windows 最新全量门禁：**1297 passed / 5 ignored / 0 failed**（组合根 481、`keyide-ui` 236）；格式检查、严格 Clippy、全仓 check 与原生构建均通过。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
@@ -240,7 +240,7 @@
 ## 7. 当前入口
 
 - 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
-- 当前切片：**SET-8D 已迁移 15/25 页（D0 + D1a + D1b）**。D1b 七页初次差分见 §68，布局修正 `121ef2d5d6` 后的 Windows 原生复测及 42 项定向用例见 §69。余下 10 个通用页：D2 5 页、D3 5 页。
+- 当前切片：**SET-8D 已迁移 16/25 页（D0 + D1a + D1b + D2 构建工具）**。D1b 修正后的 Windows 复测见 §69；D2 已移除 `build.tools` 通用兜底，新项目默认仅在外部改动构建脚本时同步，关联 CMake 工程实测见 §70。余下 9 个通用页：D2 4 页、D3 5 页。
 - B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
-- 下一具体动作：迁移 D2 构建工具页，从已关联外部构建系统和真实同步策略出发。IDEA 采样只用现有实例或存档；已留存未关联构建工具的空态和调试器主页，不把搜索到的 Keymap 当设置页参考。
+- 下一具体动作：迁移 D2 调试器主页 `build.debugger`，以 Community 调试器主页为参考，接入断点停住和会话结束等真实调试生命周期；不恢复已删的 DAP 配置页，不引入 Java 专属节。IDEA 采样复用现有实例或存档；KeyIDE 没有窗口时可启动本机新版做实测。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

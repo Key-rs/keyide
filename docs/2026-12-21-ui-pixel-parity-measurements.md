@@ -1263,3 +1263,11 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 | 意图 | 14.28% | 14.94% | 43,540 |
 
 - 实拍确认检查页工具栏、分隔与展开规则，模板选项卡和空态，文件类型两标签与重分配的表格，以及意图的无提供者说明均可见。识别标签保留实际注册列表、没有系统关联按钮；意图空态不复制 IDEA 的 Java 预览。两页百分比略升，不把真实内容差异误报为零偏移。
+
+## 70. SET-8D D2：构建工具与自动同步
+
+- `build.tools` 使用专页，移除原 `generic.page` 的假开关、模式和超时。没有关联可监视构建脚本的构建系统时显示 Community 同型提示；CMake 项目提供关闭同步、任何更改、外部更改三种行为。默认仅外部更改；关闭时保留上次选择，Apply 后只保存到当前工程，不写入应用层。
+- CMake 处理 `CMakeLists.txt` 和 `.cmake` 脚本；不因构建产物、工程元数据或无关源码改动重新导入。保留打开工程时的首次导入和手动重导入。连续变化合并；运行中的同步不被自动同步取代，后续改动在该次同步结束后处理。
+- Windows 真机：默认设置下，从 KeyIDE 外部修改临时 `CMakeLists.txt`，目标面板从 `initial_target` 更新到 `external_target_renamed`；关闭自动同步并应用后，再改脚本，目标仍保持 `external_target_renamed`。界面显示关闭状态时仍保留「任何更改」选择。未打开新的 IDEA Community 实例。
+- 未关联状态与已打开 Community 的参考以 §68 相同 550×530 内容区和 RGB 阈值 8 比较：**2,847 / 291,500 像素（0.98%）**，主要差异为中英文提示。参考图在 `.scratch/set8d-d1b-FX9Djf/layout-closeout/community-build-tools.png`，KeyIDE 实拍、CMake 交互及 `unlinked-comparison.png` 在 `.scratch/set8d-d1b-FX9Djf/d2-build-tools/`。现存 Community 工程无关联工具，不报告关联状态的像素差分。
+- 代码 `f4af748e3d`：格式检查、`keyide`/`keyide-platform`/`keyide-ui`/`keyide-plugin-cmake` 的严格 Clippy、Windows 构建均通过。构建工具设置 2 项、导入 7 项、监听 2 项、目录 8 项、平台依赖边界 1 项、CMake 7 项，合计 27 项通过。未跑全工作区门禁。施工前备份 `backup/pre-set8d-d2-2026-12-25`。
