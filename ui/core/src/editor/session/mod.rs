@@ -23,6 +23,8 @@ use keyide_platform::application::Project;
 use keyide_platform::document::{
     DocumentEvent, DocumentEventKind, DocumentHandle, DocumentService, SavePolicy,
 };
+use keyide_platform::index::IndexEvent;
+use keyide_platform::language::analysis_exclusions::AnalysisExclusions;
 use keyide_platform::language::inspections::{self, InspectionProfile};
 use keyide_platform::language::{
     Diagnostic as PlatformDiagnostic, DocumentHighlightKind, DocumentSnapshot, LanguageDescriptor,
@@ -457,7 +459,9 @@ pub struct EditorSession {
     syntax_registry: keyide_platform::language::SyntaxRegistry,
     psi: Option<keyide_platform::language::PsiService>,
     inspection_profile: InspectionProfile,
+    analysis_exclusions: std::sync::Arc<AnalysisExclusions>,
     inspection_subscription: Option<SettingsSubscription>,
+    analysis_index_task: Option<Task<()>>,
     next_id: u64,
     tabs: Vec<EditorTab>,
     active: Option<usize>,
@@ -503,7 +507,9 @@ impl EditorSession {
             syntax_registry,
             psi,
             inspection_profile: InspectionProfile::default(),
+            analysis_exclusions: std::sync::Arc::default(),
             inspection_subscription: None,
+            analysis_index_task: None,
             next_id: 0,
             tabs: Vec::new(),
             active: None,
@@ -518,7 +524,7 @@ impl EditorSession {
             _document_events_task: None,
         };
         session.ensure_document_events(cx);
-        session.bind_inspection_profile(cx);
+        session.bind_analysis_settings(cx);
         session
     }
 
@@ -541,15 +547,40 @@ impl EditorSession {
         self.psi = Some(project.psi());
         self._document_events_task = None;
         self.ensure_document_events(cx);
-        self.bind_inspection_profile(cx);
+        self.bind_analysis_settings(cx);
     }
 
-    fn bind_inspection_profile(&mut self, cx: &mut Context<Self>) {
+    fn bind_analysis_settings(&mut self, cx: &mut Context<Self>) {
         let Some(project) = self.project.as_ref() else {
             return;
         };
         let service = project.settings_service();
         self.inspection_profile = inspections::active_profile(service);
+        let index = project.index();
+        self.analysis_exclusions = index.analysis_exclusions();
+        let mut index_events = index.event_stream();
+        self.analysis_index_task = Some(cx.spawn(async move |weak, cx| {
+            while let Some(event) = index_events.next().await {
+                if !matches!(event, IndexEvent::Invalidated { full: true, .. }) {
+                    continue;
+                }
+                if weak
+                    .update(cx, |session, cx| {
+                        let Some(project) = &session.project else {
+                            return;
+                        };
+                        let next = project.index().analysis_exclusions();
+                        if !std::sync::Arc::ptr_eq(&session.analysis_exclusions, &next) {
+                            session.analysis_exclusions = next;
+                            session.refresh_open_diagnostics(cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
         let id = project.id();
         let weak = cx.weak_entity();
         let asynchronous = cx.to_async();
@@ -574,11 +605,7 @@ impl EditorSession {
                         let profile = inspections::active_profile(project.settings_service());
                         if session.inspection_profile != profile {
                             session.inspection_profile = profile;
-                            for index in 0..session.tabs.len() {
-                                if !session.tabs[index].psi_diagnostics.is_empty() {
-                                    session.refresh_diagnostics(index, cx);
-                                }
-                            }
+                            session.refresh_open_diagnostics(cx);
                         }
                     });
                 })
@@ -1518,12 +1545,31 @@ impl EditorSession {
         out
     }
 
+    fn refresh_open_diagnostics(&mut self, cx: &mut Context<Self>) {
+        for index in 0..self.tabs.len() {
+            let tab = &self.tabs[index];
+            if !(tab.psi_diagnostics.is_empty() && tab.lsp_diagnostics.is_empty()) {
+                self.refresh_diagnostics(index, cx);
+            }
+        }
+    }
+
     pub(crate) fn refresh_diagnostics(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        let mut merged = router::merge_diagnostics(&tab.lsp_diagnostics, &tab.psi_diagnostics);
-        if !tab.psi_diagnostics.is_empty()
+        let excluded = self
+            .project
+            .as_ref()
+            .and_then(Project::root)
+            .is_some_and(|root| self.analysis_exclusions.contains(root, &tab.path));
+        let mut merged = if excluded {
+            Vec::new()
+        } else {
+            router::merge_diagnostics(&tab.lsp_diagnostics, &tab.psi_diagnostics)
+        };
+        if !excluded
+            && !tab.psi_diagnostics.is_empty()
             && let Some(language) = tab.language_id.as_deref()
             && let Some(project) = self.project.as_ref()
             && let Some(provider) = project.application().psi_registry().provider_for(language)

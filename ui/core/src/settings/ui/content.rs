@@ -1,5 +1,5 @@
 //! 设置内容区（F-5 / SET-3）：按统一工厂模式分发 GroupOverview / SchemaForm /
-//! Custom(factory_key)；页面工厂缺失视为程序错误，不渲染占位卡片。
+//! Custom(factory_key)；未声明选项的通用插件页不生成表单，其他缺失工厂仍为程序错误。
 
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
@@ -50,6 +50,9 @@ impl SettingsView {
                 );
                 match page {
                     Some(page) => page,
+                    None if factory_key == crate::settings::builtin::GENERIC_PAGE_FACTORY_KEY => {
+                        div().into_any_element()
+                    }
                     None => panic!("设置页 {} 缺少页面工厂: {factory_key:?}", node.id),
                 }
             }

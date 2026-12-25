@@ -16,10 +16,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use futures::channel::mpsc;
 
 use crate::bus::{MessageBus, Subscription, Topic};
+use crate::language::analysis_exclusions::{self, AnalysisExclusions};
 use crate::language::psi::PsiService;
 use crate::language::{SyntaxRegistry, WorkspaceSymbol};
 use crate::project_model::{PROJECT_MODEL_CHANGED, ProjectModel, ProjectModelChange};
@@ -150,6 +152,7 @@ pub struct IndexStats {
 
 struct IndexState {
     snapshot: IndexSnapshot,
+    snapshot_exclusions: Arc<AnalysisExclusions>,
     status: IndexStatus,
     revision: u64,
     generation: u64,
@@ -164,6 +167,7 @@ impl IndexState {
     fn new() -> Self {
         Self {
             snapshot: IndexSnapshot::new(),
+            snapshot_exclusions: Arc::default(),
             status: IndexStatus::Idle,
             revision: 0,
             generation: 0,
@@ -180,6 +184,7 @@ impl IndexState {
 enum IndexTaskOutputKind {
     Full {
         snapshot: IndexSnapshot,
+        exclusions: Arc<AnalysisExclusions>,
         origin: IndexOrigin,
     },
     Incremental {
@@ -203,6 +208,7 @@ struct IndexServiceInner {
     settings: RefCell<Option<SettingsService>>,
     model: RefCell<Option<Rc<ProjectModel>>>,
     excluded: RefCell<Vec<PathBuf>>,
+    analysis_exclusions: RefCell<Arc<AnalysisExclusions>>,
     ignored_dir_names: RefCell<Vec<String>>,
     limits: RefCell<IndexLimits>,
     types: RefCell<IndexPathTypes>,
@@ -240,6 +246,7 @@ impl IndexService {
                 settings: RefCell::new(None),
                 model: RefCell::new(None),
                 excluded: RefCell::new(Vec::new()),
+                analysis_exclusions: RefCell::new(Arc::default()),
                 ignored_dir_names: RefCell::new(Vec::new()),
                 limits: RefCell::new(IndexLimits::default()),
                 types: RefCell::new(IndexPathTypes::default()),
@@ -260,6 +267,11 @@ impl IndexService {
 
     pub fn cache(&self) -> &CacheManager {
         &self.inner.cache
+    }
+
+    /// Current analysis/search rules shared with the editor and index workers.
+    pub fn analysis_exclusions(&self) -> Arc<AnalysisExclusions> {
+        Arc::clone(&self.inner.analysis_exclusions.borrow())
     }
 
     pub fn with_limits(self, limits: IndexLimits) -> Self {
@@ -334,6 +346,7 @@ impl IndexService {
         });
         self.inner.subscriptions.borrow_mut().push(subscription);
         *self.inner.settings.borrow_mut() = Some(settings);
+        self.inner.refresh_analysis_exclusions();
         self
     }
 
@@ -464,8 +477,10 @@ impl IndexService {
         let Some(root) = self.inner.root.as_ref() else {
             return Ok(());
         };
-        let snapshot = self.inner.state.borrow().snapshot.clone();
-        self.inner.cache.save(root, &snapshot)
+        let state = self.inner.state.borrow();
+        self.inner
+            .cache
+            .save_matching(root, &state.snapshot, &state.snapshot_exclusions)
     }
 
     /// 工程/插件被释放时取消任务并断开事件订阅。
@@ -746,6 +761,7 @@ impl IndexService {
         let request = IndexBuildRequest {
             root,
             excluded,
+            analysis_exclusions: Arc::clone(&self.inner.analysis_exclusions.borrow()),
             ignored_dir_names,
             limits,
             types,
@@ -765,7 +781,8 @@ impl IndexService {
                     if allow_cache {
                         reporter.set_stage("读取索引缓存");
                         cancel.check()?;
-                        match cache.load(&request.root) {
+                        match cache.load_matching(&request.root, Some(&request.analysis_exclusions))
+                        {
                             Ok(Some(snapshot)) => {
                                 let files = snapshot.file_count_internal() as u64;
                                 reporter.set_stage("完成");
@@ -773,6 +790,7 @@ impl IndexService {
                                 return Ok(IndexTaskOutput {
                                     kind: IndexTaskOutputKind::Full {
                                         snapshot,
+                                        exclusions: request.analysis_exclusions,
                                         origin: IndexOrigin::Cache,
                                     },
                                 });
@@ -785,13 +803,15 @@ impl IndexService {
                     }
                     let snapshot = build_index(&request, &cancel, &reporter)?;
                     reporter.set_stage("写入索引缓存");
-                    let _ = cache.save(&request.root, &snapshot);
+                    let _ =
+                        cache.save_matching(&request.root, &snapshot, &request.analysis_exclusions);
                     let files = snapshot.file_count_internal() as u64;
                     reporter.set_stage("完成");
                     reporter.set_progress(files, Some(files));
                     Ok(IndexTaskOutput {
                         kind: IndexTaskOutputKind::Full {
                             snapshot,
+                            exclusions: request.analysis_exclusions,
                             origin: IndexOrigin::Disk,
                         },
                     })
@@ -882,7 +902,11 @@ impl IndexService {
                     return;
                 };
                 match output.kind {
-                    IndexTaskOutputKind::Full { snapshot, origin } => {
+                    IndexTaskOutputKind::Full {
+                        snapshot,
+                        exclusions,
+                        origin,
+                    } => {
                         let (revision, files, symbols) = {
                             let mut state = self.inner.state.borrow_mut();
                             let files = snapshot.file_count_internal();
@@ -892,6 +916,7 @@ impl IndexService {
                                     .filter(|(path, _)| snapshot.files.contains_key(path))
                                     .collect();
                             state.snapshot = snapshot;
+                            state.snapshot_exclusions = exclusions;
                             state.snapshot.lsp_symbols = lsp_symbols;
                             let symbols = state.snapshot.symbol_count();
                             state.revision = state.revision.wrapping_add(1).max(1);
@@ -1019,11 +1044,29 @@ impl IndexServiceInner {
         }
     }
 
+    fn refresh_analysis_exclusions(&self) -> bool {
+        let (Some(root), Some(settings)) = (self.root.as_deref(), self.settings.borrow().clone())
+        else {
+            return false;
+        };
+        let next = AnalysisExclusions::for_root(root, &settings);
+        let mut rules = self.analysis_exclusions.borrow_mut();
+        if **rules == next {
+            return false;
+        }
+        *rules = Arc::new(next);
+        true
+    }
+
     fn is_excluded(&self, path: &Path) -> bool {
         self.excluded
             .borrow()
             .iter()
             .any(|excluded| path.starts_with(excluded))
+            || self
+                .root
+                .as_deref()
+                .is_some_and(|root| self.analysis_exclusions.borrow().contains(root, path))
     }
 
     fn path_is_directory(&self, path: &Path) -> bool {
@@ -1043,7 +1086,16 @@ impl IndexServiceInner {
     }
 
     fn on_settings_changed(&self, event: &SettingsChanged) {
-        if self.disposed.get() || !event.key.starts_with(INDEX_SETTINGS_PREFIX) {
+        if self.disposed.get() {
+            return;
+        }
+        if event.key == analysis_exclusions::KEY {
+            if self.refresh_analysis_exclusions() {
+                self.invalidate(Vec::new(), Vec::new(), true, Vec::new());
+            }
+            return;
+        }
+        if !event.key.starts_with(INDEX_SETTINGS_PREFIX) {
             return;
         }
         if event.key == INDEX_MAX_FILE_BYTES_KEY {
@@ -1064,6 +1116,21 @@ impl IndexServiceInner {
         let Some(root) = self.root.as_ref() else {
             return;
         };
+        let root_ignore = |path: &Path| {
+            path.strip_prefix(root)
+                .is_ok_and(|path| path == Path::new(analysis_exclusions::IGNORE_FILE))
+        };
+        let ignore_changed = match event {
+            VfsEvent::Created { path, .. }
+            | VfsEvent::Deleted { path, .. }
+            | VfsEvent::Changed { path } => root_ignore(path),
+            VfsEvent::Renamed { from, to } => root_ignore(from) || root_ignore(to),
+            VfsEvent::Refreshed { path } => path == root || root_ignore(path),
+        };
+        if ignore_changed && self.refresh_analysis_exclusions() {
+            self.invalidate(Vec::new(), Vec::new(), true, Vec::new());
+            return;
+        }
         let inside = |path: &Path| path.starts_with(root);
         match event {
             VfsEvent::Created { path, kind } => {

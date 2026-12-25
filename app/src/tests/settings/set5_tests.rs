@@ -197,6 +197,22 @@ impl Plugin for ChildPagePlugin {
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
+        use keyide_ui::api::settings::pages::{
+            OptionKind, OptionSpec, SectionSpec, register_generic_page_spec,
+        };
+
+        register_generic_page_spec("editor.general.vendor-child", || {
+            vec![SectionSpec {
+                title: "",
+                description: "",
+                options: vec![OptionSpec {
+                    key: "use_project_rules",
+                    label: "使用工程规则",
+                    help: "",
+                    kind: OptionKind::Bool { default: true },
+                }],
+            }]
+        });
         contribute_application_configurable(
             host,
             ConfigurableEP::new("editor.general.vendor-child", "插件子页")

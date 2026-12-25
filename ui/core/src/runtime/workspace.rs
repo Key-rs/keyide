@@ -79,6 +79,12 @@ impl WorkspaceSession {
 
     pub fn bind_project(&self, root: Option<&Path>, project: &Project, cx: &mut App) {
         self.services.bind_project(root, project, cx);
+        let background = cx.background_executor().clone();
+        keyide_platform::execution::startup_tasks::launch(
+            project,
+            &crate::runtime::runtime(cx),
+            move || crate::runtime::dedicated_runtime(&background),
+        );
     }
 
     pub fn install_panel_services(&self, cx: &mut App) {

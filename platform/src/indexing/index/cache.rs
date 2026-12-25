@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::model::{FileIndexEntry, IndexSnapshot, SymbolIndexEntry, TextIndexEntry};
+use crate::language::analysis_exclusions::AnalysisExclusions;
 
 /// 当前索引缓存 schema 版本；不匹配时丢弃缓存并重建。
 pub const INDEX_CACHE_SCHEMA_VERSION: u32 = 1;
@@ -73,6 +74,8 @@ impl std::error::Error for CacheError {}
 struct CacheEnvelope {
     schema_version: u32,
     root: PathBuf,
+    #[serde(default)]
+    analysis_exclusions: AnalysisExclusions,
     files: Vec<FileIndexEntry>,
     texts: Vec<TextIndexEntry>,
     symbols: Vec<SymbolIndexEntry>,
@@ -99,6 +102,14 @@ impl CacheManager {
 
     /// 读取缓存；不存在返回 `Ok(None)`，版本不兼容/损坏/根路径不匹配返回分类错误。
     pub fn load(&self, expected_root: &Path) -> Result<Option<IndexSnapshot>, CacheError> {
+        self.load_matching(expected_root, None)
+    }
+
+    pub(super) fn load_matching(
+        &self,
+        expected_root: &Path,
+        exclusions: Option<&AnalysisExclusions>,
+    ) -> Result<Option<IndexSnapshot>, CacheError> {
         let path = self.cache_path();
         let json = match std::fs::read_to_string(&path) {
             Ok(json) => json,
@@ -142,6 +153,9 @@ impl CacheManager {
                 found: envelope.root,
             });
         }
+        if exclusions.is_some_and(|exclusions| *exclusions != envelope.analysis_exclusions) {
+            return Ok(None);
+        }
         let mut snapshot = IndexSnapshot::new();
         for entry in envelope.files {
             let path = entry.path.clone();
@@ -162,16 +176,31 @@ impl CacheManager {
 
     /// 原子写入缓存：先写同目录临时文件，再替换正式文件。
     pub fn save(&self, root: &Path, snapshot: &IndexSnapshot) -> Result<(), CacheError> {
-        let envelope = CacheEnvelope {
+        self.save_matching(root, snapshot, &AnalysisExclusions::default())
+    }
+
+    pub(super) fn save_matching(
+        &self,
+        root: &Path,
+        snapshot: &IndexSnapshot,
+        exclusions: &AnalysisExclusions,
+    ) -> Result<(), CacheError> {
+        #[derive(Serialize)]
+        struct CacheWrite<'a> {
+            schema_version: u32,
+            root: &'a Path,
+            analysis_exclusions: &'a AnalysisExclusions,
+            files: Vec<&'a FileIndexEntry>,
+            texts: Vec<&'a TextIndexEntry>,
+            symbols: Vec<&'a SymbolIndexEntry>,
+        }
+        let envelope = CacheWrite {
             schema_version: INDEX_CACHE_SCHEMA_VERSION,
-            root: root.to_path_buf(),
-            files: snapshot.files.values().cloned().collect(),
-            texts: snapshot.texts.values().cloned().collect(),
-            symbols: snapshot
-                .symbols
-                .values()
-                .flat_map(|symbols| symbols.iter().cloned())
-                .collect(),
+            root,
+            analysis_exclusions: exclusions,
+            files: snapshot.files.values().collect(),
+            texts: snapshot.texts.values().collect(),
+            symbols: snapshot.symbols.values().flatten().collect(),
         };
         let path = self.cache_path();
         let json = serde_json::to_string(&envelope).map_err(|err| CacheError::Corrupt {

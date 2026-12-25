@@ -93,7 +93,9 @@ impl PlatformServices {
         crate::language::syntax::install_application_services(application);
         crate::language::psi::install_application_services(application);
         crate::language::registry::install_application_services(application);
+        crate::language::analysis_exclusions::install_application_services(application);
         crate::file_types::install_application_services(application);
+        crate::diff::external::install_application_services(application);
         crate::scan_policy::install_application_services(application);
         crate::notifications::install_application_services(application);
         crate::logging::install_application_services(application);

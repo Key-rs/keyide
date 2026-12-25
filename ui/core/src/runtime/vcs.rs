@@ -7,7 +7,13 @@ use std::sync::Arc;
 use crate::kit::Context;
 use crate::runtime::TaskServiceGpuiExt as _;
 use keyide_platform::application::Project;
-use keyide_platform::diff::{DiffContentRequest, DiffRequest, DiffResult, TextDiffOptions};
+use keyide_platform::diff::external::{
+    ExternalDiffSession, ExternalDiffSettings, ExternalToolKind,
+};
+use keyide_platform::diff::{
+    DiffContentRequest, DiffError, DiffRequest, DiffResult, TextDiffOptions,
+};
+use keyide_platform::file_types::FileTypeRegistry;
 use keyide_platform::tasks::{TaskError, TaskHandle, TaskOutcome};
 use keyide_platform::vcs::{
     self, ChangeListManager, CommitRequest, CommitResult, FileStatus, LocalChangeList,
@@ -62,6 +68,7 @@ pub struct VcsRuntime {
     commit_serial: u64,
     _status_task: Option<TaskHandle<VcsChangeList>>,
     _diff_task: Option<TaskHandle<DiffFetch>>,
+    external_diff_tasks: Vec<TaskHandle<()>>,
     _commit_task: Option<TaskHandle<CommitOutcome>>,
     _unit_task: Option<TaskHandle<()>>,
 }
@@ -88,6 +95,7 @@ impl VcsRuntime {
             commit_serial: 0,
             _status_task: None,
             _diff_task: None,
+            external_diff_tasks: Vec::new(),
             _commit_task: None,
             _unit_task: None,
         }
@@ -233,6 +241,7 @@ impl VcsRuntime {
         self.generation = self.generation.wrapping_add(1);
         self._status_task = None;
         self._diff_task = None;
+        self.external_diff_tasks.clear();
         self._commit_task = None;
         self._unit_task = None;
         self.project = Some(project.clone());
@@ -387,6 +396,86 @@ impl VcsRuntime {
         changed
     }
 
+    /// Intercepts an explicit Show Diff invocation, never a background status refresh.
+    /// `false` preserves the caller's normal preview path; errors fall back asynchronously.
+    pub(crate) fn try_external_diff(
+        &mut self,
+        cx: &mut Context<Self>,
+        on_failure: impl FnOnce(&mut crate::kit::App, &str) + 'static,
+    ) -> bool {
+        let (Some(project), Some(root), Some(path), Some(_)) = (
+            self.project.as_ref(),
+            self.root.as_deref(),
+            self.selected.as_deref(),
+            self.provider.as_ref(),
+        ) else {
+            return false;
+        };
+        let settings = ExternalDiffSettings::load(project.settings_service());
+        if !settings.enabled {
+            return false;
+        }
+        let application = project.application();
+        let Some(file_types) = application.services().get::<FileTypeRegistry>() else {
+            return false;
+        };
+        let Some(tool) = settings
+            .tool_for(ExternalToolKind::Diff, path, &file_types)
+            .cloned()
+        else {
+            return false;
+        };
+        let Some(session) = application.services().get::<ExternalDiffSession>() else {
+            return false;
+        };
+        let request = self.request_for(root, path);
+        let diff = project.diff();
+        let session = session.as_ref().clone();
+        let path = path.to_path_buf();
+        let generation = self.generation;
+        let weak = cx.weak_entity();
+        self.external_diff_tasks.retain(|task| !task.is_finished());
+        self.external_diff_tasks
+            .push(project.tasks().spawn_with_completion_gpui(
+                cx,
+                "打开外部差异工具",
+                move |cancel, _| async move {
+                    session
+                        .prepare_diff(&tool, &diff, &request, None, &cancel)
+                        .and_then(|invocation| invocation.launch(&cancel))
+                        .map_err(|error| match error {
+                            DiffError::Cancelled => TaskError::Cancelled,
+                            error => TaskError::Failed(error.to_string()),
+                        })
+                },
+                move |app, _, outcome| {
+                    if let TaskOutcome::Failed(message) = outcome
+                        && weak
+                            .update(app, |runtime, _| {
+                                runtime.generation == generation
+                                    && runtime.selected.as_deref() == Some(path.as_path())
+                            })
+                            .unwrap_or(false)
+                    {
+                        on_failure(app, message);
+                    }
+                },
+            ));
+        true
+    }
+
+    fn request_for(&self, root: &Path, path: &Path) -> DiffRequest {
+        let status = self
+            .change_lists
+            .lists()
+            .iter()
+            .flat_map(|list| &list.changes)
+            .find(|change| change.path == path)
+            .map(|change| change.status)
+            .unwrap_or(FileStatus::Modified);
+        diff_request_for(root, path, status)
+    }
+
     /// 选中变更文件并在后台读取 unified diff（兼容旧契约）与结构化并排差异；
     /// Diff 面板 observe 本实体。
     pub fn select_file(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -403,15 +492,8 @@ impl VcsRuntime {
         ) else {
             return;
         };
-        let status = self
-            .change_lists
-            .all_changes()
-            .into_iter()
-            .find(|change| change.path == path)
-            .map(|change| change.status)
-            .unwrap_or(FileStatus::Modified);
         let diff_service = project.diff();
-        let request = diff_request_for(&root, path, status);
+        let request = self.request_for(&root, path);
         let fallback_request = DiffRequest::new(
             DiffContentRequest::empty(&root, path),
             DiffContentRequest::workspace(&root, path),

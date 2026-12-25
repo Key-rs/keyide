@@ -24,17 +24,30 @@ impl DiffContentSource for WorkspaceContentSource {
     ) -> Result<String, DiffError> {
         read_workspace_file(&request.path, cancel)
     }
+
+    fn read_bytes(
+        &self,
+        request: &DiffContentRequest,
+        cancel: &CancelToken,
+    ) -> Result<Vec<u8>, DiffError> {
+        if cancel.is_cancelled() {
+            return Err(DiffError::Cancelled);
+        }
+        std::fs::read(&request.path).map_err(|error| workspace_read_error(&request.path, error))
+    }
 }
 
 pub fn read_workspace_file(path: &Path, cancel: &CancelToken) -> Result<String, DiffError> {
     if cancel.is_cancelled() {
         return Err(DiffError::Cancelled);
     }
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Err(DiffError::ContentNotFound(path.display().to_string()))
-        }
-        Err(error) => Err(DiffError::Failed(format!("{}: {error}", path.display()))),
+    std::fs::read_to_string(path).map_err(|error| workspace_read_error(path, error))
+}
+
+fn workspace_read_error(path: &Path, error: std::io::Error) -> DiffError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        DiffError::ContentNotFound(path.display().to_string())
+    } else {
+        DiffError::Failed(format!("{}: {error}", path.display()))
     }
 }

@@ -1,35 +1,4 @@
-//! 产品默认工作区扫描策略：跳过 VCS 元数据、依赖/构建/IDE 目录。
-//!
-//! 平台 `WorkspaceScanPolicy` 默认空表；本产品在这里提供 IDEA 参考产品的目录忽略列表，
-//! 经 Application 服务注入索引全量扫描与本地历史基线扫描。
-
-use keyide_platform::Application;
-use keyide_platform::scan_policy::WorkspaceScanPolicy;
-
-/// 索引全量扫描跳过的目录（与旧平台内置列表保持一致）。
-pub(crate) const INDEX_IGNORED_DIRS: &[&str] = &[".git", ".hg", ".svn", "node_modules"];
-
-/// 本地历史基线扫描跳过的目录（与旧平台内置列表保持一致）。
-pub(crate) const LOCAL_HISTORY_IGNORED_DIRS: &[&str] = &[
-    ".git",
-    ".hg",
-    ".svn",
-    ".idea",
-    "node_modules",
-    "target",
-    "build",
-    "dist",
-];
-
-pub(crate) fn default_policy() -> WorkspaceScanPolicy {
-    WorkspaceScanPolicy::new()
-        .with_index_ignored_dir_names(INDEX_IGNORED_DIRS.iter().copied())
-        .with_local_history_ignored_dir_names(LOCAL_HISTORY_IGNORED_DIRS.iter().copied())
-}
-
-pub(crate) fn install(application: &Application) {
-    application.services().register(default_policy());
-}
+//! 产品工作区分析排除与本地历史基线集成回归。
 
 #[cfg(test)]
 mod tests {
@@ -38,7 +7,7 @@ mod tests {
 
     use gpui_kit::TestAppContext;
 
-    use super::*;
+    use keyide_product_idea::workspace_policy::default_policy;
 
     fn temp_root(tag: &str) -> PathBuf {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -61,12 +30,12 @@ mod tests {
     }
 
     #[test]
-    fn default_policy_keeps_previous_product_ignore_lists() {
+    fn default_policy_keeps_local_history_ignores_separate_from_analysis() {
         let policy = default_policy();
-        for name in [".git", ".hg", ".svn", "node_modules"] {
-            assert!(policy.is_index_ignored_dir(name), "索引应跳过 {name}");
-        }
-        assert!(!policy.is_index_ignored_dir("build"));
+        assert!(
+            !policy.is_index_ignored_dir(".git"),
+            "不要覆盖可编辑的分析排除规则"
+        );
         for name in [
             ".git",
             ".hg",
@@ -115,6 +84,8 @@ mod tests {
             index.file(&root.join("node_modules/dep.rs")).is_none(),
             "产品索引策略应跳过 node_modules"
         );
+        assert!(index.file(&root.join("target/generated.rs")).is_none());
+        assert!(index.file(&root.join("build/out.rs")).is_some());
 
         let history = project.local_history();
         assert!(!history.revisions(&root.join("src/main.rs")).is_empty());

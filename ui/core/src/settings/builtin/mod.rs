@@ -19,7 +19,7 @@ use keyide_platform::ui::settings::{
 
 pub use descriptors::{BUILTIN_GROUPS, BUILTIN_PAGES};
 
-/// 尚未迁移到独立页面工厂的真实待做页统一使用的通用页面工厂 key。
+/// 插件提供显式选项规格时可使用的通用页面工厂 key。
 pub const GENERIC_PAGE_FACTORY_KEY: &str = "generic.page";
 
 /// 内置描述符来源：IDE 平台模块或 bundled 插件。
@@ -218,25 +218,6 @@ impl BuiltinPageDescriptor {
             scope,
             owner,
             BuiltinPageKind::Group,
-        )
-    }
-
-    pub const fn generic(
-        id: &'static str,
-        title: &'static str,
-        description: &'static str,
-        keywords: &'static [&'static str],
-        scope: SettingScope,
-        owner: BuiltinOwner,
-    ) -> Self {
-        Self::factory(
-            id,
-            title,
-            description,
-            keywords,
-            scope,
-            owner,
-            GENERIC_PAGE_FACTORY_KEY,
         )
     }
 

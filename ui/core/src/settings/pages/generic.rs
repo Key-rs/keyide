@@ -1,6 +1,6 @@
-//! 通用叶设置页（R3-03）：替代“此页面尚未实现”占位页。
+//! 可复用的插件设置表单；不为内置目录或未知页面自动生成选项。
 //!
-//! 每个 `generic.page` 叶页由 [`super::spec::page_spec`] 提供选项
+//! `generic.page` 叶页由 [`super::spec::registered_page_spec`] 提供选项
 //! （复选框 / 单选组 / 文本 / 数字 / 路径），经 `SettingsService::register_raw` 注册
 //! `idea.settings.<page_id>.<key>`（应用作用域），草稿改动进入统一 Apply/Reset/Cancel
 //! 生命周期，并有类型/范围/必填校验。
@@ -17,7 +17,7 @@ use crate::api::kit::{
     TestSupportExt as _, Window, div, px,
 };
 use crate::api::settings::options::{OptionSearchHit, SettingsOptionsModel};
-use keyide_platform::application::{Application, Project};
+use keyide_platform::application::Application;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 use keyide_platform::ui::settings::{
@@ -352,51 +352,30 @@ impl GenericPageDraft {
     }
 }
 
-fn collect_generic_leaf_specs(
-    tree: &[crate::api::settings::ui::tree::TreeNode],
-) -> Vec<(String, String, String, String)> {
-    let mut leaves: Vec<(String, String, String, String)> = Vec::new();
-    fn walk(
-        nodes: &[crate::api::settings::ui::tree::TreeNode],
-        parent: &str,
-        root: &str,
-        out: &mut Vec<(String, String, String, String)>,
-    ) {
+fn collect_registered_leaves(tree: &[crate::api::settings::ui::tree::TreeNode]) -> Vec<&str> {
+    fn walk<'a>(nodes: &'a [crate::api::settings::ui::tree::TreeNode], out: &mut Vec<&'a str>) {
         for node in nodes {
-            let root = if root.is_empty() {
-                node.title.clone()
-            } else {
-                root.to_string()
-            };
             if node.has_children() {
-                walk(&node.children, &node.title, &root, out);
+                walk(&node.children, out);
             } else if node.kind == crate::api::settings::ui::tree::NodeKind::Page
-                && (node.factory_key.as_deref() == Some("generic.page")
-                    || spec::registered_page_spec(&node.id).is_some())
+                && spec::has_registered_page_spec(&node.id)
             {
-                out.push((
-                    node.id.clone(),
-                    node.title.clone(),
-                    parent.to_string(),
-                    root,
-                ));
+                out.push(&node.id);
             }
         }
     }
-    walk(tree, "", "", &mut leaves);
+    let mut leaves = Vec::new();
+    walk(tree, &mut leaves);
     leaves
 }
 
 fn build_generic_page(
     page_id: &str,
-    title: &str,
-    parent: &str,
-    root: &str,
+    sections: Vec<SectionSpec>,
     settings: &SettingsService,
     window: &mut Window,
     cx: &mut Context<SettingsPagesHost>,
 ) -> GenericPageDraft {
-    let sections = spec::page_spec(page_id, title, parent, root);
     let descriptors: Vec<SettingsOptionDescriptor> = sections
         .iter()
         .flat_map(|section| section.options.iter())
@@ -415,7 +394,6 @@ fn build_generic_page(
             drafts.push(draft);
         }
     }
-    let _ = (parent, root, title);
     GenericPageDraft {
         sections,
         drafts,
@@ -434,23 +412,14 @@ impl GenericPagesDraft {
         window: &mut Window,
         cx: &mut Context<SettingsPagesHost>,
         application: Option<&Application>,
-        project: Option<&Project>,
         settings: Option<&SettingsService>,
     ) -> Self {
-        let Some(settings) = settings else {
-            return Self::default();
-        };
-        let tree = crate::settings::catalog::build_tree(application);
-        let leaves = collect_generic_leaf_specs(&tree);
-        let _ = project;
-        let mut pages = HashMap::new();
-        for (page_id, title, parent, root) in leaves {
-            pages.insert(
-                page_id.clone(),
-                build_generic_page(&page_id, &title, &parent, &root, settings, window, cx),
-            );
+        let mut drafts = Self::default();
+        if settings.is_some() {
+            let tree = crate::settings::catalog::build_tree(application);
+            drafts.sync_from_tree(&tree, settings, window, cx);
         }
-        Self { pages }
+        drafts
     }
 
     /// 目录刷新后同步通用叶页：撤回不再存在的页，按需为新增通用页创建草稿。
@@ -461,18 +430,20 @@ impl GenericPagesDraft {
         window: &mut Window,
         cx: &mut Context<SettingsPagesHost>,
     ) {
-        let leaves = collect_generic_leaf_specs(tree);
-        let valid: HashSet<String> = leaves.iter().map(|leaf| leaf.0.clone()).collect();
-        self.pages.retain(|page_id, _| valid.contains(page_id));
+        let leaves = collect_registered_leaves(tree);
+        let valid: HashSet<&str> = leaves.iter().copied().collect();
+        self.pages
+            .retain(|page_id, _| valid.contains(page_id.as_str()));
         let Some(settings) = settings else {
             return;
         };
-        for (page_id, title, parent, root) in leaves {
-            if self.pages.contains_key(&page_id) {
-                continue;
+        for page_id in leaves {
+            if !self.pages.contains_key(page_id)
+                && let Some(sections) = spec::registered_page_spec(page_id)
+            {
+                let page = build_generic_page(page_id, sections, settings, window, cx);
+                self.pages.insert(page_id.to_owned(), page);
             }
-            let page = build_generic_page(&page_id, &title, &parent, &root, settings, window, cx);
-            self.pages.insert(page_id, page);
         }
     }
 

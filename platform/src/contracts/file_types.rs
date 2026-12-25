@@ -829,7 +829,7 @@ pub(crate) fn install_application_services(application: &Application) {
 }
 
 /// 支持 `*`（任意串）与 `?`（单字符）的通配符匹配，忽略 ASCII 大小写。
-fn wildcard_match(pattern: &str, text: &str) -> bool {
+pub(crate) fn wildcard_match(pattern: &str, text: &str) -> bool {
     let pattern: Vec<char> = pattern.to_ascii_lowercase().chars().collect();
     let text: Vec<char> = text.to_ascii_lowercase().chars().collect();
     let (mut pi, mut ti) = (0usize, 0usize);

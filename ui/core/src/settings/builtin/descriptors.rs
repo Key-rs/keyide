@@ -1124,13 +1124,14 @@ BuiltinPageDescriptor::factory(
     .under_group("group.build")
 ,
 // ------------------------------------------------------------- language group
-    BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "language.default-exclusions",
         "Default Exclusions",
         "配置分析时默认排除的文件与目录。",
         &["default", "exclusions", "默认排除", "排除", "忽略"],
         APP,
         ide("platform.lang.impl"),
+        "language.default-exclusions",
     )
     .source(
         "analysis.ignore.defaults",
@@ -1140,7 +1141,7 @@ BuiltinPageDescriptor::factory(
     .provider("platform.settings.available")
     .parent("group.language")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "language.template-data-languages",
         "模板数据语言",
         "配置模板文件的数据语言映射。",
@@ -1149,6 +1150,7 @@ BuiltinPageDescriptor::generic(
         ],
         PROJ,
         ide("platform.customization.min"),
+        "language.template-data-languages",
     )
     .source(
         "Template Data Languages",
@@ -1289,13 +1291,14 @@ BuiltinPageDescriptor::group_page(
     )
     .under_group("group.tools")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "tools.external-diff-tools",
         "外部差异工具",
         "配置外部差异与合并工具。",
         &["external", "diff", "外部差异工具", "差异", "合并"],
         APP,
         ide("platform.diff.impl"),
+        "tools.external-diff-tools",
     )
     .source(
         "diff.external",
@@ -1316,13 +1319,14 @@ BuiltinPageDescriptor::factory(
     .source("preferences.externalTools", "tools.settings.title", "messages.ToolsBundle")
     .under_group("group.tools")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "tools.startup-tasks",
         "启动任务",
         "配置项目打开时执行的启动任务。",
         &["startup", "tasks", "启动任务", "启动"],
         PROJ,
         ide("platform.execution.impl"),
+        "tools.startup-tasks",
     )
     .source(
         "preferences.startup.tasks",
@@ -1350,10 +1354,10 @@ BuiltinPageDescriptor::group_page(
     )
     .under_group("group.tools")
 ,
-BuiltinPageDescriptor::generic(
+BuiltinPageDescriptor::factory(
         "tools.web-browsers.live-preview",
         "Live Preview and Built-in Server",
-        "配置实时预览与内置服务器。",
+        "配置在浏览器和内置预览中重新加载页面的时机。",
         &[
             "live",
             "preview",
@@ -1363,6 +1367,7 @@ BuiltinPageDescriptor::generic(
         ],
         APP,
         ide("platform.ide.impl"),
+        "tools.web-browsers.live-preview",
     )
     .source(
         "reference.settings.ide.settings.web.browsers.live.preview",

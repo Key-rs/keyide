@@ -122,6 +122,15 @@ pub trait DiffContentSource: Send + Sync {
     }
     fn read(&self, request: &DiffContentRequest, cancel: &CancelToken)
     -> Result<String, DiffError>;
+
+    /// Text-only sources can reuse their existing representation; binary sources override this.
+    fn read_bytes(
+        &self,
+        request: &DiffContentRequest,
+        cancel: &CancelToken,
+    ) -> Result<Vec<u8>, DiffError> {
+        self.read(request, cancel).map(String::into_bytes)
+    }
 }
 
 #[derive(Clone)]
@@ -255,6 +264,30 @@ impl DiffService {
             path: request.path.clone(),
             text,
         })
+    }
+
+    pub fn read_bytes(
+        &self,
+        request: &DiffContentRequest,
+        cancel: &CancelToken,
+    ) -> Result<Vec<u8>, DiffError> {
+        if cancel.is_cancelled() {
+            return Err(DiffError::Cancelled);
+        }
+        let bytes = if request.source == EMPTY_CONTENT_SOURCE {
+            Vec::new()
+        } else {
+            let source = self
+                .sources
+                .iter()
+                .find(|source| source.id() == request.source)
+                .ok_or_else(|| DiffError::SourceNotFound(request.source.clone()))?;
+            source.read_bytes(request, cancel)?
+        };
+        if cancel.is_cancelled() {
+            return Err(DiffError::Cancelled);
+        }
+        Ok(bytes)
     }
 
     pub fn compare(

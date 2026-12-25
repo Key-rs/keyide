@@ -40,7 +40,7 @@ pub use execution::{debugger, external_system, test_runner};
 pub use extension_host::{contribution, extensions, plugin};
 pub use indexing::{index, search};
 pub use vcs::diff;
-pub use workspace::{document, local_history, project_model, vfs, window_sessions};
+pub use workspace::{document, local_history, preview, project_model, vfs, window_sessions};
 
 pub use appearance::{
     ICON_THEME_PACKAGE_EP, IconThemePackage, THEME_PACKAGE_EP, ThemeKind, ThemePackage,

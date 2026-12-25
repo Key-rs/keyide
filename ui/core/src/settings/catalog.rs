@@ -471,6 +471,23 @@ mod tests {
             ("build.tools", Some("build.tools")),
             ("build.debugger", Some("build.debugger")),
             ("build.run-widget", Some("build.run-widget")),
+            (
+                "language.default-exclusions",
+                Some("language.default-exclusions"),
+            ),
+            (
+                "language.template-data-languages",
+                Some("language.template-data-languages"),
+            ),
+            (
+                "tools.external-diff-tools",
+                Some("tools.external-diff-tools"),
+            ),
+            ("tools.startup-tasks", Some("tools.startup-tasks")),
+            (
+                "tools.web-browsers.live-preview",
+                Some("tools.web-browsers.live-preview"),
+            ),
         ] {
             let node = find(&tree, id).unwrap_or_else(|| panic!("缺少节点 {id}"));
             assert_eq!(node.kind, NodeKind::Page);
@@ -495,7 +512,14 @@ mod tests {
         collect_ids(&tree, &mut ids);
         let unique: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
         assert_eq!(unique.len(), ids.len(), "目录 id 不得重复");
-        let expected_pages = builtin::registered_pages().len();
+        let registered = builtin::registered_pages();
+        let expected_pages = registered.len();
+        assert!(
+            registered.iter().all(|page| {
+                page.descriptor.kind.factory_key() != Some(builtin::GENERIC_PAGE_FACTORY_KEY)
+            }),
+            "核心目录不得为页面自动生成通用设置表单"
+        );
         assert!(
             unique.len() >= expected_pages,
             "分组+页面节点应覆盖全部核心描述符"
@@ -588,6 +612,7 @@ mod tests {
             "editor.reader-mode",
             "build.debugger",
             "tools.external-diff-tools",
+            "tools.startup-tasks",
             "tools.web-browsers.live-preview",
             "language.default-exclusions",
             "language.template-data-languages",

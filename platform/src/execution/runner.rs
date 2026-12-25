@@ -489,6 +489,22 @@ impl RunExecutor {
             .map_err(RunError::Invalid)
     }
 
+    pub(super) fn can_run(
+        &self,
+        project_root: &Path,
+        project_name: &str,
+        configuration: &RunConfiguration,
+    ) -> bool {
+        let context = ConfigurationFactoryContext::new(project_root, project_name);
+        if self.validate(configuration, &context).is_err() {
+            return false;
+        }
+        let macros = MacroContext::for_project(project_root, project_name).with_system_env();
+        let resolved = expand_configuration(configuration, &macros);
+        self.runners.iter().any(|runner| runner.can_run(&resolved))
+            || LocalProgramRunner.can_run(&resolved)
+    }
+
     pub fn prepare(
         &self,
         project_root: &Path,

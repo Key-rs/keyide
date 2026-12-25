@@ -18,6 +18,7 @@ mod completion_inline_page;
 mod console_font_page;
 mod data_editors_page;
 mod date_format_page;
+mod default_exclusions_page;
 mod editor_code_editing_page;
 mod editor_code_postfix_page;
 mod editor_code_style_page;
@@ -38,10 +39,10 @@ mod editor_intentions_page;
 mod editor_language_injection_page;
 mod editor_spelling_page;
 mod editor_templates_page;
+mod external_diff_tools_page;
 mod external_tools_page;
 pub mod factory_registry;
 mod file_colors_page;
-mod fixture_specs;
 pub mod form;
 mod forms;
 mod generic;
@@ -53,6 +54,7 @@ mod language_json_schema_page;
 mod language_json_schema_remote_page;
 mod language_region_page;
 mod language_xml_catalog_page;
+mod live_preview_page;
 mod live_templates_page;
 mod menus_toolbars;
 mod notifications_page;
@@ -73,6 +75,8 @@ mod required_plugins_page;
 mod scopes_page;
 mod smart_keys_pages;
 mod spec;
+mod startup_tasks_page;
+mod template_data_languages_page;
 pub use spec::{
     OptionKind, OptionSpec, SectionSpec, register_generic_page_spec, registered_page_spec,
 };
@@ -152,13 +156,8 @@ impl SettingsPagesHost {
                         .map(|application| application.settings_service().clone())
                 })
         });
-        let leaf_pages = GenericPagesDraft::new(
-            window,
-            cx,
-            init.application.as_ref(),
-            init.project.as_ref(),
-            settings.as_ref(),
-        );
+        let leaf_pages =
+            GenericPagesDraft::new(window, cx, init.application.as_ref(), settings.as_ref());
         let page_init = PageInitContext {
             application: init.application.clone(),
             project: init.project.clone(),
@@ -265,6 +264,11 @@ impl SettingsPagesHost {
             Box::new(build_debugger_page::init_page(cx, &page_init)),
             Box::new(build_run_widget_page::init_page(cx, &page_init)),
             Box::new(build_tools_page::init_page(cx, &page_init)),
+            Box::new(default_exclusions_page::init_page(window, cx, &page_init)),
+            Box::new(template_data_languages_page::init_page(cx, &page_init)),
+            Box::new(external_diff_tools_page::init_page(cx, &page_init)),
+            Box::new(startup_tasks_page::init_page(cx, &page_init)),
+            Box::new(live_preview_page::init_page(window, cx, &page_init)),
             Box::new(actions_on_save_page::init_page(window, cx, &page_init)),
             Box::new(external_tools_page::init_page(window, cx, &page_init)),
             Box::new(plugins_page::init_page(window, cx, &page_init)),

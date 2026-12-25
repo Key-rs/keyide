@@ -1382,7 +1382,33 @@ impl crate::workbench::ide_frame::FrameHost for RootFrameHost {
                 }
             }
             FrameAction::ShowDiff => {
-                Self::reveal(frame, crate::panels::PanelName("diff"), window, cx);
+                let weak = cx.weak_entity();
+                let handle = window.window_handle();
+                let launched = session.is_some_and(|session| {
+                    session.vcs().update(cx, |vcs, cx| {
+                        vcs.try_external_diff(cx, move |cx, message| {
+                            let _ = handle.update(cx, |_, window, cx| {
+                                let _ = weak.update(cx, |frame, cx| {
+                                    Self::reveal(
+                                        frame,
+                                        crate::panels::PanelName("diff"),
+                                        window,
+                                        cx,
+                                    );
+                                });
+                                crate::notifications::warning(
+                                    window,
+                                    cx,
+                                    keyide_platform::notifications::VCS_GROUP,
+                                    format!("无法在外部工具中显示差异：{message}"),
+                                );
+                            });
+                        })
+                    })
+                });
+                if !launched {
+                    Self::reveal(frame, crate::panels::PanelName("diff"), window, cx);
+                }
             }
             FrameAction::ShowLocalHistory => {
                 let file = session.and_then(|session| {

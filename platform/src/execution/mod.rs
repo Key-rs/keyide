@@ -6,6 +6,7 @@
 
 pub mod debugger;
 pub mod external_system;
+pub mod startup_tasks;
 pub mod test_runner;
 
 mod config;

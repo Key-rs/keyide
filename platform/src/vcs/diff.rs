@@ -3,6 +3,7 @@
 //!
 //! 只做平台层模型/服务，不认识 Git 进程或 UI；Diff 面板、Merge 流程与 VCS 测试共用。
 
+pub mod external;
 mod merge;
 mod service;
 mod text;

@@ -947,7 +947,7 @@ impl FileTypesPage {
             w,
             h,
             s,
-            vec![scroll_rows(id("type-scroll"), 0., types.len(), rows)],
+            vec![widgets::scroll_rows(id("type-scroll"), 0., ROW, rows)],
         )
     }
 
@@ -1022,7 +1022,6 @@ impl FileTypesPage {
             children.extend(self.inline_editor(edit, w - 2., s, cx));
             top += if edit.message.is_some() { 52. } else { 34. };
         }
-        let count = items.len();
         if items.is_empty() && list != List::Ignored {
             children.push(widgets::empty_state_at(
                 list.suffix("empty"),
@@ -1078,7 +1077,7 @@ impl FileTypesPage {
                     )
                 })
                 .collect();
-            children.push(scroll_rows(list.suffix("scroll"), top, count, rows));
+            children.push(widgets::scroll_rows(list.suffix("scroll"), top, ROW, rows));
         }
         widgets::table_box(list.suffix("list"), x, y, w, h, s, children)
     }
@@ -1243,25 +1242,5 @@ fn row_text(id: String, label: SharedString) -> AnyElement {
         .min_w_0()
         .truncate()
         .child(label)
-        .into_any_element()
-}
-
-fn scroll_rows(id: String, top: f32, count: usize, rows: Vec<AnyElement>) -> AnyElement {
-    div()
-        .id(id)
-        .test_support()
-        .absolute()
-        .left_0()
-        .right_0()
-        .top(px(top))
-        .bottom_0()
-        .overflow_y_scroll()
-        .child(
-            div()
-                .relative()
-                .w_full()
-                .h(px(ROW * count as f32))
-                .children(rows),
-        )
         .into_any_element()
 }

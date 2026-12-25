@@ -297,6 +297,7 @@ pub(crate) fn install_contribution_sink(pipeline: &ContributionPipeline) {
 }
 
 pub(crate) fn install_application_services(application: &crate::application::Application) {
+    super::template_data::install_settings(application.settings_service());
     application.services().register(LanguageRegistry::new());
 }
 

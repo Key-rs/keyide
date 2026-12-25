@@ -214,6 +214,18 @@ pub trait VcsProvider: Send + Sync {
         )))
     }
 
+    /// Reads a revision without transcoding it for an external viewer.
+    fn file_content_bytes(
+        &self,
+        root: &Path,
+        path: &Path,
+        revision: &str,
+        cancel: &CancelToken,
+    ) -> Result<Vec<u8>, VcsError> {
+        self.file_content(root, path, revision, cancel)
+            .map(String::into_bytes)
+    }
+
     fn capabilities(&self) -> VcsCapabilities {
         VcsCapabilities::default()
     }

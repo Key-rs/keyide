@@ -190,6 +190,17 @@ impl VcsProvider for GitVcs {
         revision: &str,
         cancel: &CancelToken,
     ) -> Result<String, VcsError> {
+        self.file_content_bytes(root, path, revision, cancel)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    fn file_content_bytes(
+        &self,
+        root: &Path,
+        path: &Path,
+        revision: &str,
+        cancel: &CancelToken,
+    ) -> Result<Vec<u8>, VcsError> {
         check_cancel(cancel)?;
         let revision = revision.trim();
         if revision.is_empty() {
@@ -197,11 +208,12 @@ impl VcsProvider for GitVcs {
         }
         let relative = relative_git_path(root, path)?;
         let spec = format!("{revision}:{relative}");
-        run_git(
+        let output = run_git_output(
             &self.program,
             &["-C", Self::root_arg(root), "show", spec.as_str()],
             cancel,
-        )
+        )?;
+        output_bytes(&self.program, output)
     }
 
     fn capabilities(&self) -> VcsCapabilities {
@@ -474,7 +486,7 @@ fn run_git_output(
     Ok(output)
 }
 
-fn output_text(program: &str, output: Output) -> Result<String, VcsError> {
+fn output_bytes(program: &str, output: Output) -> Result<Vec<u8>, VcsError> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -488,7 +500,11 @@ fn output_text(program: &str, output: Output) -> Result<String, VcsError> {
             output.status
         )));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(output.stdout)
+}
+
+fn output_text(program: &str, output: Output) -> Result<String, VcsError> {
+    output_bytes(program, output).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn run_git(program: &str, arguments: &[&str], cancel: &CancelToken) -> Result<String, VcsError> {

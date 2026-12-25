@@ -143,6 +143,21 @@ mod build_run_widget_tests;
 mod build_tools_tests;
 
 #[cfg(test)]
+mod default_exclusions_tests;
+
+#[cfg(test)]
+mod external_diff_tools_tests;
+
+#[cfg(test)]
+mod live_preview_tests;
+
+#[cfg(test)]
+mod startup_tasks_tests;
+
+#[cfg(test)]
+mod template_data_languages_tests;
+
+#[cfg(test)]
 mod editor_inlay_hints_tests;
 
 #[cfg(test)]

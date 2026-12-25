@@ -17,22 +17,13 @@ impl VcsRevisionContentSource {
     pub fn new(providers: Vec<Arc<dyn VcsProvider>>) -> Self {
         Self { providers }
     }
-}
 
-impl DiffContentSource for VcsRevisionContentSource {
-    fn id(&self) -> &'static str {
-        crate::diff::service::VCS_REVISION_CONTENT_SOURCE
-    }
-
-    fn display_name(&self) -> &'static str {
-        "版本库修订"
-    }
-
-    fn read(
+    fn read_revision<T>(
         &self,
         request: &DiffContentRequest,
         cancel: &CancelToken,
-    ) -> Result<String, DiffError> {
+        read: impl Fn(&dyn VcsProvider, &str) -> Result<T, VcsError>,
+    ) -> Result<T, DiffError> {
         if cancel.is_cancelled() {
             return Err(DiffError::Cancelled);
         }
@@ -49,8 +40,8 @@ impl DiffContentSource for VcsRevisionContentSource {
             if !provider.can_handle(&request.root) {
                 continue;
             }
-            match provider.file_content(&request.root, &request.path, revision, cancel) {
-                Ok(text) => return Ok(text),
+            match read(provider.as_ref(), revision) {
+                Ok(content) => return Ok(content),
                 Err(VcsError::Cancelled) => return Err(DiffError::Cancelled),
                 Err(VcsError::Unsupported(message)) => {
                     unsupported = true;
@@ -73,5 +64,35 @@ impl DiffContentSource for VcsRevisionContentSource {
                 request.path.display()
             )))
         }
+    }
+}
+
+impl DiffContentSource for VcsRevisionContentSource {
+    fn id(&self) -> &'static str {
+        crate::diff::service::VCS_REVISION_CONTENT_SOURCE
+    }
+
+    fn display_name(&self) -> &'static str {
+        "版本库修订"
+    }
+
+    fn read(
+        &self,
+        request: &DiffContentRequest,
+        cancel: &CancelToken,
+    ) -> Result<String, DiffError> {
+        self.read_revision(request, cancel, |provider, revision| {
+            provider.file_content(&request.root, &request.path, revision, cancel)
+        })
+    }
+
+    fn read_bytes(
+        &self,
+        request: &DiffContentRequest,
+        cancel: &CancelToken,
+    ) -> Result<Vec<u8>, DiffError> {
+        self.read_revision(request, cancel, |provider, revision| {
+            provider.file_content_bytes(&request.root, &request.path, revision, cancel)
+        })
     }
 }

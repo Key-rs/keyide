@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use crate::language::analysis_exclusions::AnalysisExclusions;
 use crate::language::psi::PsiService;
 use crate::language::{DocumentSymbol, LineColumn, SyntaxRegistry, TextRange};
 use crate::tasks::{CancelToken, ProgressReporter, TaskError};
@@ -43,6 +45,7 @@ impl Default for IndexLimits {
 pub struct IndexBuildRequest {
     pub root: PathBuf,
     pub excluded: Vec<PathBuf>,
+    pub analysis_exclusions: Arc<AnalysisExclusions>,
     /// 全量扫描时跳过的目录名（由 WorkspaceScanPolicy 提供，平台默认空）。
     pub ignored_dir_names: Vec<String>,
     pub limits: IndexLimits,
@@ -262,6 +265,11 @@ pub(crate) fn build_index(
                 .excluded
                 .iter()
                 .any(|excluded| entry.path.starts_with(excluded))
+                || request.analysis_exclusions.excludes_entry(
+                    &request.root,
+                    &entry.path,
+                    entry.kind == FileKind::Directory,
+                )
             {
                 continue;
             }

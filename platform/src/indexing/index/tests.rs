@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::language::{
     DocumentSymbol, LineColumn, OutlineKind, SyntaxError, SyntaxLanguage, SyntaxRegistry,
-    SyntaxSnapshot, TextRange,
+    SyntaxSnapshot, TextRange, analysis_exclusions,
 };
 use crate::plugin::PluginId;
 use crate::test_support::gpui_runtime as test_rt;
@@ -22,6 +22,7 @@ use crate::index::{
 };
 use crate::project_model::{ContentRoot, Module, ModuleKind, ProjectModel, ProjectModelSnapshot};
 use crate::readiness::ReadinessTracker;
+use crate::settings::SettingScope;
 use crate::tasks::TaskService;
 use crate::vfs::FileType;
 
@@ -431,6 +432,70 @@ fn cache_is_reused_on_restart_and_incompatible_schema_forces_rebuild(cx: &mut Te
         rewritten["schema_version"],
         serde_json::json!(INDEX_CACHE_SCHEMA_VERSION)
     );
+}
+
+#[gpui_kit::test]
+fn analysis_exclusion_cache_rebuilds_when_a_root_ignore_file_replaces_defaults(
+    cx: &mut TestAppContext,
+) {
+    let dir = TestDir::new("analysis-exclusion-cache");
+    let root = dir.path.join("project");
+    let generated = write_file(&root, "target/generated.rs", "fn generated() {}\n");
+    let example = write_file(&root, "examples/example.rs", "fn example() {}\n");
+    let custom = write_file(&root, "custom.rs", "fn custom() {}\n");
+    let config = dir.path.join("config");
+    let start = |cx: &mut TestAppContext| {
+        let app = Application::new(&config);
+        let project = app.open_folder(&root).unwrap();
+        cx.update(|cx| project.index().start(&test_rt::runtime(cx)));
+        cx.run_until_parked();
+        (app, project)
+    };
+    let (app, project) = start(cx);
+    assert!(project.index().file(&generated).is_none());
+    assert!(project.index().file(&example).is_some());
+    assert!(project.index().file(&custom).is_some());
+    let mut patterns = analysis_exclusions::default_patterns();
+    patterns.push("custom.rs".to_owned());
+    app.settings_service()
+        .set_raw(
+            analysis_exclusions::KEY,
+            SettingScope::Application,
+            serde_json::json!(patterns),
+        )
+        .unwrap();
+    drop(project);
+    drop(app);
+
+    let (app, project) = start(cx);
+    assert!(
+        project
+            .index()
+            .analysis_exclusions()
+            .contains(&root, &custom)
+    );
+    assert!(project.index().file(&custom).is_none());
+    drop(project);
+    drop(app);
+
+    let ignore = write_file(&root, ".analysisignore", "# Project policy\n/examples/\n");
+    let (_app, project) = start(cx);
+    let index = project.index();
+    assert_eq!(
+        index.origin(),
+        Some(IndexOrigin::Disk),
+        "cache must not hide newly included paths"
+    );
+    assert!(index.file(&generated).is_some());
+    assert!(index.file(&example).is_none());
+    assert!(index.file(&custom).is_some());
+
+    project.vfs().delete(&ignore).unwrap();
+    assert!(cx.update(|cx| index.flush(&test_rt::runtime(cx))));
+    cx.run_until_parked();
+    assert!(index.file(&generated).is_none());
+    assert!(index.file(&example).is_some());
+    assert!(index.file(&custom).is_none());
 }
 
 #[gpui_kit::test]

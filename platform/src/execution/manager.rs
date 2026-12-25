@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use crate::application::Application;
 use crate::logging::LogService;
-use crate::settings::SettingsService;
+use crate::settings::{SettingScope, SettingsService};
 use crate::tasks::CancelToken;
 
 use super::config::{
@@ -69,7 +69,8 @@ impl RunManager {
                 .register(&run_configurations_key())
                 .map_err(|error| RunError::Invalid(error.to_string()))?;
         }
-        Ok(())
+        super::startup_tasks::register(&self.inner.settings)
+            .map_err(|error| RunError::Invalid(error.to_string()))
     }
 
     fn factory_context(&self) -> ConfigurationFactoryContext {
@@ -95,6 +96,11 @@ impl RunManager {
         self.inner.state.borrow().clone()
     }
 
+    /// Inspect the current run profile without copying its command data.
+    pub fn with_configurations<T>(&self, read: impl FnOnce(&RunConfigurationList) -> T) -> T {
+        read(&self.inner.state.borrow())
+    }
+
     pub fn active_configuration(&self) -> Option<RunConfiguration> {
         self.inner.state.borrow().active_configuration().cloned()
     }
@@ -117,8 +123,9 @@ impl RunManager {
         let list = self
             .inner
             .settings
-            .get(&run_configurations_key())
-            .map_err(|error| RunError::Invalid(error.to_string()))?;
+            .get_in(&run_configurations_key(), SettingScope::Project)
+            .map_err(|error| RunError::Invalid(error.to_string()))?
+            .unwrap_or_default();
         *self.inner.state.borrow_mut() = list.clone();
         Ok(list)
     }
@@ -139,9 +146,17 @@ impl RunManager {
             }
         }
         self.ensure_settings()?;
-        self.inner
-            .settings
-            .set(&run_configurations_key(), list.clone())
+        let settings = &self.inner.settings;
+        let startup_update =
+            super::startup_tasks::updated_references(settings, &self.inner.state.borrow(), &list);
+        settings
+            .transaction(|transaction| {
+                transaction.set(&run_configurations_key(), list.clone())?;
+                if let Some(tasks) = startup_update {
+                    transaction.set(&super::startup_tasks::key(), tasks)?;
+                }
+                Ok(())
+            })
             .map_err(|error| RunError::Invalid(error.to_string()))?;
         *self.inner.state.borrow_mut() = list;
         Ok(())

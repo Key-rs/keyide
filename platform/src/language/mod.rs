@@ -1,5 +1,6 @@
 //! 平台语言层：中性语言服务契约、语言注册表、语法快照与 LSP 适配器。
 
+pub mod analysis_exclusions;
 pub mod composite;
 pub mod descriptor;
 pub mod edits;
@@ -10,6 +11,7 @@ pub mod registry;
 pub mod restart;
 pub mod router;
 pub mod syntax;
+pub mod template_data;
 pub mod text;
 pub mod types;
 

@@ -793,6 +793,32 @@ pub fn list_row(
         .into_any_element()
 }
 
+/// Scroll an absolutely positioned list without changing its row offsets.
+pub(super) fn scroll_rows(
+    id: impl Into<SharedString>,
+    top: f32,
+    row_height: f32,
+    rows: Vec<AnyElement>,
+) -> AnyElement {
+    div()
+        .id(id.into())
+        .test_support()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(top))
+        .bottom_0()
+        .overflow_y_scroll()
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(row_height * rows.len() as f32))
+                .children(rows),
+        )
+        .into_any_element()
+}
+
 /// 表格容器：绝对定位，1px `s.border`（Islands Dark `gray-30` = `#26282C`）、
 /// `s.content_bg`、裁剪溢出并作为子元素的绝对定位包含块。
 pub fn table_box(

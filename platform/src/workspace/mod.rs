@@ -2,6 +2,7 @@
 
 pub mod document;
 pub mod local_history;
+pub mod preview;
 pub mod project_model;
 pub mod vfs;
 pub mod window_sessions;
