@@ -299,9 +299,9 @@ impl LanguageService for GraziLanguageService {
     }
 
     fn pull_diagnostics(&self, path: &Path) -> LanguageFuture<Vec<Diagnostic>> {
-        self.inner.compute_diagnostics(path);
-        let diagnostics = self.diagnostic_snapshot(path);
-        Box::pin(async move { Ok(diagnostics) })
+        let inner = Arc::clone(&self.inner);
+        let path = path.to_path_buf();
+        Box::pin(async move { Ok(inner.compute_diagnostics(&path)) })
     }
 
     fn code_actions(&self, path: &Path, range: TextRange) -> LanguageFuture<Vec<CodeAction>> {
@@ -404,19 +404,27 @@ impl GraziInner {
                 linter.config.set_rule_enabled(rule, true);
             }
         }
+        let line_starts = line_starts(text);
         let mut diagnostics = Vec::new();
         let mut findings = Vec::new();
         for segment in segments {
             let fragment = &text[segment.start..segment.end];
+            let mut char_offsets: Vec<usize> =
+                fragment.char_indices().map(|(index, _)| index).collect();
+            char_offsets.push(fragment.len());
             let document = Document::new(fragment, &PlainEnglish, &*dictionary);
             for lint in linter.lint(&document) {
-                let Some(finding) =
-                    finding_from_lint(text, fragment, segment.start, &lint, &config.suppressed)
-                else {
+                let Some(finding) = finding_from_lint(
+                    text,
+                    segment.start,
+                    &char_offsets,
+                    &lint,
+                    &config.suppressed,
+                ) else {
                     continue;
                 };
-                let start = byte_offset_to_line_column(text, finding.range.start);
-                let mut end = byte_offset_to_line_column(text, finding.range.end);
+                let start = line_column_at(text, &line_starts, finding.range.start);
+                let mut end = line_column_at(text, &line_starts, finding.range.end);
                 if end <= start {
                     end = LineColumn::new(start.line, start.character.saturating_add(1));
                 }
@@ -450,8 +458,8 @@ impl GraziInner {
         let diagnostics_ranges: Vec<TextRange> = diagnostics.iter().map(|d| d.range).collect();
         findings.retain(|finding| {
             let range = TextRange::new(
-                byte_offset_to_line_column(text, finding.range.start),
-                byte_offset_to_line_column(text, finding.range.end),
+                line_column_at(text, &line_starts, finding.range.start),
+                line_column_at(text, &line_starts, finding.range.end),
             );
             diagnostics_ranges.contains(&range)
         });
@@ -530,23 +538,21 @@ fn build_dictionary(suppressed: &[String]) -> Arc<MergedDictionary> {
 
 fn finding_from_lint(
     full: &str,
-    fragment: &str,
-    offset: usize,
+    fragment_offset: usize,
+    char_offsets: &[usize],
     lint: &Lint,
     suppressed: &[String],
 ) -> Option<Finding> {
-    let chars: Vec<char> = fragment.chars().collect();
-    if lint.span.start >= lint.span.end || lint.span.end > chars.len() {
+    if lint.span.start >= lint.span.end || lint.span.end >= char_offsets.len() {
         return None;
     }
-    let matched: String = chars[lint.span.start..lint.span.end].iter().collect();
-    let trimmed = matched.trim();
-    if trimmed.is_empty() || is_suppressed(trimmed, suppressed) {
-        return None;
-    }
-    let start = offset + char_to_byte(fragment, lint.span.start);
-    let end = offset + char_to_byte(fragment, lint.span.end);
+    let start = fragment_offset + char_offsets[lint.span.start];
+    let end = fragment_offset + char_offsets[lint.span.end];
     if start >= end || end > full.len() {
+        return None;
+    }
+    let trimmed = full[start..end].trim();
+    if trimmed.is_empty() || is_suppressed(trimmed, suppressed) {
         return None;
     }
     let word = first_word(trimmed).unwrap_or_else(|| trimmed.to_string());
@@ -606,11 +612,30 @@ fn first_word(text: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn char_to_byte(text: &str, char_index: usize) -> usize {
-    text.char_indices()
-        .nth(char_index)
-        .map(|(byte, _)| byte)
-        .unwrap_or(text.len())
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    starts.extend(
+        text.bytes()
+            .enumerate()
+            .filter_map(|(index, byte)| (byte == b'\n').then_some(index + 1)),
+    );
+    starts
+}
+
+fn line_column_at(text: &str, line_starts: &[usize], offset: usize) -> LineColumn {
+    let mut offset = offset.min(text.len());
+    while offset > 0 && !text.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let line_index = line_starts
+        .partition_point(|start| *start <= offset)
+        .saturating_sub(1);
+    let line_start = line_starts[line_index];
+    let character = text[line_start..offset]
+        .chars()
+        .map(|ch| ch.len_utf16() as u32)
+        .sum();
+    LineColumn::new(line_index as u32, character)
 }
 
 fn line_column_to_byte(text: &str, position: LineColumn) -> usize {

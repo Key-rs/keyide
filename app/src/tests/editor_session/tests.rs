@@ -550,6 +550,86 @@ fn pull_diagnostics_fill_open_editor_when_server_supports_pull(cx: &mut TestAppC
     std::fs::remove_dir_all(&root).ok();
 }
 
+#[gpui_kit::test]
+fn pull_diagnostics_are_scheduled_off_the_ui_thread(cx: &mut TestAppContext) {
+    use std::sync::Mutex;
+
+    struct DeferredPullService {
+        calls: Arc<Mutex<Vec<PathBuf>>>,
+    }
+    impl LanguageService for DeferredPullService {
+        fn capabilities(&self) -> keyide_platform::language::LanguageCapabilities {
+            keyide_platform::language::LanguageCapabilities {
+                pull_diagnostics: true,
+                ..Default::default()
+            }
+        }
+
+        fn pull_diagnostics(
+            &self,
+            path: &Path,
+        ) -> keyide_platform::language::LanguageFuture<Vec<PlatformDiagnostic>> {
+            self.calls.lock().unwrap().push(path.to_path_buf());
+            Box::pin(async move {
+                Ok(vec![PlatformDiagnostic {
+                    range: TextRange::new(LineColumn::new(0, 0), LineColumn::new(0, 4)),
+                    severity: keyide_platform::language::DiagnosticSeverity::Warning,
+                    message: "deferred pull".into(),
+                    source: Some("pull-test".into()),
+                    code: None,
+                }])
+            })
+        }
+    }
+
+    let root = temp_root("deferred-pull-diagnostics");
+    let path = root.join("README.md");
+    std::fs::write(&path, "This is an test.\n").expect("写 README.md");
+    let app = Application::new(root.join("config"));
+    let project = app.open_folder(&root).expect("打开文件夹");
+    let vfs = project.vfs().clone();
+    let window = open_window(cx);
+    let session = cx.update(|cx| cx.new(EditorSession::new));
+    cx.update_window(window, |_, window, cx| {
+        session.update(cx, |session, cx| {
+            session
+                .open_file(&path, &vfs, window, cx)
+                .expect("打开 README.md");
+        });
+    })
+    .expect("窗口更新");
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    cx.update(|cx| {
+        session.update(cx, |session, cx| {
+            assert!(session.attach_language_service_for_test(
+                &path,
+                "markdown",
+                Arc::new(DeferredPullService {
+                    calls: Arc::clone(&calls),
+                }),
+            ));
+            session.refresh_pulled_diagnostics(&path, cx);
+        });
+    });
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "pull_diagnostics 不能在打开/刷新路径的 UI 线程同步执行"
+    );
+    cx.run_until_parked();
+    assert_eq!(calls.lock().unwrap().as_slice(), &[path]);
+    cx.read(|cx| {
+        let diagnostics = session.read(cx).tabs()[0]
+            .editor()
+            .read(cx)
+            .diagnostics()
+            .expect("诊断集存在");
+        assert_eq!(diagnostics.len(), 1);
+        let first = diagnostics.range(0..usize::MAX).next().expect("第一条诊断");
+        assert_eq!(first.message.as_ref(), "deferred pull");
+    });
+    std::fs::remove_dir_all(&root).ok();
+}
+
 #[test]
 fn document_highlight_decorations_match_read_fill_and_write_frame_tokens() {
     use keyide_platform::language::DocumentHighlight;

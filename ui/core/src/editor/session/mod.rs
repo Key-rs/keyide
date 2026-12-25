@@ -783,9 +783,13 @@ impl EditorSession {
         }
         let tab_id = tab.id;
         let path = tab.path.clone();
-        let future = service.pull_diagnostics(&path);
         let task = cx.spawn(async move |weak, cx| {
-            if let Ok(diagnostics) = future.await {
+            let path_for_pull = path.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { service.pull_diagnostics(&path_for_pull).await })
+                .await;
+            if let Ok(diagnostics) = result {
                 let _ = weak.update(cx, |session, cx| {
                     if session.tabs.iter().any(|tab| tab.id == tab_id) {
                         session.apply_diagnostics(&path, &diagnostics, cx);
