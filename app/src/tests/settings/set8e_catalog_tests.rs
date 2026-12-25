@@ -166,7 +166,7 @@ const MIGRATED: &[Page] = &[
     ),
 ];
 
-// SET-8B B1–B3, measurements §§60–62.
+// SET-8B B1–B4, measurements §§60–62 and §74.
 const RESTORED: &[Page] = &[
     (
         "language.default-xml-schemas",
@@ -214,6 +214,7 @@ const RESTORED: &[Page] = &[
         Plugin("yaml"),
         "editor.preferences.yamlOptions",
     ),
+    ("language.mermaid", Plugin("mermaid"), "Settings.Mermaid"),
 ];
 const INLINE: Page = (
     "editor.code.completion.inline",
@@ -225,8 +226,7 @@ const EXCLUDED: &[&str] = &[
     // D2: no Ultimate run targets module or supported deployment ServerType.
     "build.run-targets",
     "build.clouds",
-    // B4: bundled plug-ins not yet enabled in KeyIDE.
-    "language.mermaid",
+    // B4: MCP pages remain deferred to the next B4 stage.
     "ai.mcp-server",
     "ai.mcp-server.tools",
     // Permanently removed, including the explicit Backup and Sync exclusion.

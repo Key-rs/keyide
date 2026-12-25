@@ -56,6 +56,7 @@ mod language_xml_catalog_page;
 mod live_preview_page;
 mod live_templates_page;
 mod menus_toolbars;
+mod mermaid_page;
 mod notifications_page;
 mod owned_page;
 mod passwords_page;
@@ -206,6 +207,7 @@ impl SettingsPagesHost {
                 page_init.clone(),
                 "editor.code.smart-keys.html-css",
             )),
+            Box::new(mermaid_page::init_page(window, cx, &page_init)),
             Box::new(appearance::init_page(window, cx, &page_init)),
             Box::new(menus_toolbars::init_page(window, cx, &page_init)),
             Box::new(file_colors_page::init_page(window, cx, &page_init)),

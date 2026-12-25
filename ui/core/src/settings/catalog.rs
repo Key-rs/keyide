@@ -460,6 +460,7 @@ mod tests {
                 "language.template-data-languages",
                 Some("language.template-data-languages"),
             ),
+            ("language.mermaid", Some("language.mermaid")),
             (
                 "tools.external-diff-tools",
                 Some("tools.external-diff-tools"),
@@ -549,7 +550,6 @@ mod tests {
             "language.java.jvm-logging",
             "language.kotlin.scripting",
             "language.groovy",
-            "language.mermaid",
             "ai.mcp-server",
             "ai.mcp-server.tools",
         ] {
@@ -597,6 +597,7 @@ mod tests {
             "tools.web-browsers.live-preview",
             "language.default-exclusions",
             "language.template-data-languages",
+            "language.mermaid",
             "advanced-settings",
             "language.external-resources",
             "language.default-xml-schemas",

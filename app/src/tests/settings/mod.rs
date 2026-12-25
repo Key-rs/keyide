@@ -233,6 +233,9 @@ mod proofread_pages_tests;
 mod smart_keys_pages_tests;
 
 #[cfg(test)]
+mod mermaid_tests;
+
+#[cfg(test)]
 mod framework_tests;
 
 #[cfg(test)]

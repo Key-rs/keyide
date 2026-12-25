@@ -1165,6 +1165,23 @@ BuiltinPageDescriptor::factory(
     .non_default_project()
     .under_group("group.language")
 ,
+// ----------------------------------------------------------- Mermaid (bundled)
+BuiltinPageDescriptor::factory(
+    "language.mermaid",
+    "Mermaid",
+    "配置 Mermaid 图表主题。",
+    &["mermaid", "diagram", "图表", "主题", "语言和框架"],
+    APP,
+    plugin("mermaid"),
+    "language.mermaid",
+)
+.source(
+    "Settings.Mermaid",
+    "mermaid.settings.name",
+    "messages.MermaidBundle",
+)
+.under_group("group.language")
+,
 // ------------------------------------------------- Schemas and DTDs (bundled xml/json)
     BuiltinPageDescriptor::group_page(
         "language.external-resources",
