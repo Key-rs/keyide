@@ -18,6 +18,7 @@
 - SET-8D D0：`editor.code.completion.popup` 改为真实设置页并移出冻结兜底。LSP 已消费键入弹出和字母排序；设置值、联动、校验与 Windows 实拍见 §66。
 - SET-9 第二阶段：JSON Schema 改用 `jsonschema`（Draft 4/6/7/2019-09/2020-12、format、本地/远程 `$ref`），增加受设置门控的 `http(s)` 下载与缓存；Grazi 接入 `harper-core` 离线英文校对，消费 checking_context/suppressed/rule_changes，设置页展示真实规则并提供例外添加/删除，编辑器提供替换与“添加到例外”快速修复。详见测量表 §76。
 - SET-9 后续差异（SchemaStore）：`platform/src/language/schema_store.rs` 解析/缓存 `schemastore.org/api/json/catalog.json`（2026-12-26 实时目录 1698 项；Java glob 风格 `fileMatch`），产品内置 45 条 `implicitSchemas.json`；运行时按用户映射 > 隐式 Schema > SchemaStore 目录匹配，四个 `language.json-schema.remote.*` 开关全部生效；映射页新增「远程架构 URL」筛选弹层（已注册架构 + SchemaStore 目录）；修复 ureq 3 native-tls provider 配置，远程下载改为共享连接池/并发预热 `$ref`/失败分支降级，pull diagnostics 移出 UI 线程。详见测量表 §77。
+- 后续修复（代码 `e2610f9a41`）：打开 Markdown 时编辑器 `schedule_pull_diagnostics` 在 UI 线程同步调用整篇 Grazi 校对（`whole_document`），debug 构建下导致打开/编辑明显卡顿；已将 pull 调用整体移入后台执行器，Grazi `pull_diagnostics` 改为惰性计算并预计算字符偏移与行起点，消除每个 lint 重建整篇字符表和全文扫描。验证：`cargo test -p keyide` 549 passed、`cargo test -p keyide-platform` 395 passed / 5 ignored、`cargo clippy -p keyide-platform -p keyide-ui -p keyide --all-targets -- -D warnings` 与 `cargo fmt --all -- --check` 通过。详见测量表 §77。
 - 后续登记项：SchemaStore 匹配当前直接用于校验（尚无 IDEA 式编辑器建议横幅），仅对 `.json` 语言文档生效；原生文件选择器；Grazi 仅支持英文，提交消息检查、域级规则列表、拼写页自定义字典/接受词与 Harper 词典的进一步合并仍待后续。
 - SET-9 第一阶段：`language.json-schema` 接入平台内置 `JsonSchemaLanguageService`（本地映射校验、语法诊断、编辑器 pull diagnostics 与设置 Apply 后重载）；JSON 架构映射页加入冲突告警/详情弹层与应用内 Schema/映射路径浏览弹层。真实验证修复了自动改名时跨 `cx.update_window` 持有 `RefCell` 读取导致的崩溃；详见测量表 §75。
 
