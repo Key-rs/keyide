@@ -22,6 +22,12 @@ configurables for labels, initial values, control dependencies, and provider
 availability. The UI and runtime behavior are implemented in Rust; no JVM code
 or additional assets are distributed.
 
+SET-8D D3 derives the default analysis exclusion patterns from Community's
+`AnalysisIgnoreDefaults` and uses the Community template-data, external-diff,
+startup-task, and live-preview configurables as references for controls and
+behavior. The implementations are Rust; no JVM code, Ultimate assets, or
+Community screenshots are distributed.
+
 ## Vendored PSI local-query assets (PSI-2, 2026-12-19)
 
 The following query files are derived from the `nvim-treesitter` project

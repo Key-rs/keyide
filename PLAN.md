@@ -3,9 +3,9 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：SET-8D 已处理 20/25 项（18 页迁移、2 个幻影项移除），D2 完成。** 分支 `refactor/settings-redesign`；D2 代码 `f4af748e3d`、`a621c37ffb`，Windows 实拍及回归见测量表 §70–71。
+**当前检查点：SET-8D 已处理 25/25 项（23 页迁移、2 个幻影项移除），核心通用页兜底已清理。** D3 在 Windows 复用已打开的 IDEA Community 逐页对照；实现边界及定向门禁见测量表 §72。下一切片为 SET-8E。
 
-- D2 最终门禁：79 项不重复的定向测试通过；格式检查、相关包严格 Clippy、Windows 原生构建通过。未重跑全工作区；前次全量记录仍为 **1297 passed / 5 ignored / 0 failed**。
+- D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，前次全量记录仍为 **1297 passed / 5 ignored / 0 failed**。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
 - 已完成 B2：恢复 `group.editor.proofread` + `editor.spelling` + `editor.grazi`；实时 IDEA 内容区对比 diff 3.40% / 3.88%；测试见测量表 §61。
 - 已完成 B3：恢复 `editor.code.smart-keys.{html-css,json,markdown,yaml}` 四页；实时 IDEA 对比 diff 0.80% / 6.40% / 8.23% / 5.37%；测试见测量表 §62。
@@ -44,7 +44,7 @@
 | 类别 | 数量 | 当前状态 | 计划处理 |
 |---|---:|---|---|
 | 核心设置页（SET-8C） | 31 | 31 页已迁为自持状态模块，全仓验收通过 | 保持设置生命周期回归 |
-| 通用设置页（SET-8D） | 25 | D0 已迁 1 页；剩 10 页显式旧规格 + 14 页冻结兜底规格 | D1–D3 逐页真实化 |
+| 通用设置页（SET-8D） | 25 | 23 页迁移，2 个幻影项移除；无核心 `generic.page` | SET-8E 清理剩余兼容层、全量验收 |
 | 此前误删的 bundled-plugin 页 + 纯分组 | 13 页 + 2 分组 | 已恢复 10 页 + 2 分组；Mermaid/MCP 3 页因插件被用户关闭延后 | SET-8B 完成 B1/B2/B3；B4 后补 |
 | keyide 自造页 | 7 | 已从设置树/路由删除 | 永久保持删除，SET-8A 加守卫 |
 | 已迁入插件模块/独立模块的页面 | 现有专用页 | VCS/Git/GitHub/GitLab/终端/reader-mode/inline 等 | 保持回归，不回退 |
@@ -187,7 +187,8 @@
   `build.run-targets` 依赖 Ultimate 模块，`build.clouds` 依赖纳入目录的真实云部署 provider；当前均不满足，撤掉无条件内置项与旧 `default_target/workdir/build_before_run` 假选项，保留通用插件贡献路径。
 - **D3 — 语言与工具页（5 页）**：
   `language.default-exclusions`、`language.template-data-languages`、`tools.external-diff-tools`、`tools.startup-tasks`、`tools.web-browsers.live-preview`。
-  重点：`language.default-exclusions` 的 IDEA id 为 `analysis.ignore.defaults`；`tools.external-diff-tools` 为 `diff.external`；`tools.web-browsers.live-preview` 为 `reference.settings.ide.settings.web.browsers.live.preview`；每页按本地 jar/规格实现真实 controls。
+  重点：`language.default-exclusions` 的 IDEA id 为 `analysis.ignore.defaults`；`tools.external-diff-tools` 为 `diff.external`；`tools.web-browsers.live-preview` 为 `reference.settings.ide.settings.web.browsers.live.preview`。
+  已实现分析排除、模板语言解析、Git 外部差异及工程启动任务；模板解析依赖实际模板提供者，启动任务只接受本机私人配置。外部合并支持测试运行，实际冲突解决仍走内置流程。预览页具备独立的文档重载订阅策略；未提供预览渲染器或 HTTP 服务器，不显示无效端口/访问控制。
 - **每页 DoD**：
   - `fixture_specs.rs` 对应旧规格臂或 `FALLBACK_GENERIC_PAGES` 条目删除；
   - 描述符工厂键从 `generic.page` 改为真实 factory key（或显式 `schema.form` 且字段来自 IDEA 真值）；缺少合格 provider 的条目从核心目录撤回，目录装配/DI 测试同步；
@@ -240,7 +241,7 @@
 ## 7. 当前入口
 
 - 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
-- 当前切片：**D2 已完成，SET-8D 已处理 20/25 项**。构建工具、调试器和运行微件使用专页；云服务与运行目标不再无条件显示。Windows 参考、行为和测试见 §70–71。
+- 当前切片：**D3 五页已迁移，SET-8D 已处理 25/25 项**。核心兜底移除，保留显式插件表单；Windows 实拍、运行行为及未对齐的提供者见 §72。
 - B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
-- 下一具体动作：按 D3 顺序从 `language.default-exclusions`（IDEA `analysis.ignore.defaults`）开始，逐页核对真实控件和行为。D3 还剩 5 个通用页；完成后清理核心 generic 兜底，再进入 8E。
+- 下一具体动作：进入 SET-8E，梳理剩余兼容层和真实调用者，按 8E 清单逐项验收，再跑全工作区门禁。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

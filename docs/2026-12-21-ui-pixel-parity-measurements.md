@@ -1286,3 +1286,27 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - Community 的 `ExperimentalToolbarSettings.isAvailable()` 要求启用 `ide.widget.toolbar` 且未启用 New UI。现有实例没有 Run Widget 设置页，搜索只命中 Keymap 等非参考页面；未改注册表，不报告该页像素对照。KeyIDE 实拍确认两个选项默认勾选，关闭跟随并应用后选择第二配置仍保留第一配置在主位，`Shift+F10` 确实运行第二配置、输出 `second`、提升至主位并正常退出。两个移除项在设置中均无匹配。
 - Windows 编辑器实拍确认左键在边栏添加及移除断点，不自动打开调试面板；设置上关闭显示窗口时，焦点选项保留勾选并变为禁用。暂停、退出及多窗口隔离由 DAP 事件集成测试验证；本机未用真实原生调试适配器复现暂停和运行到光标处。
 - 最终门禁：`cargo fmt --all -- --check`、`keyide` / `keyide-ui` 的 `cargo clippy --all-targets -D warnings`、`keyide-platform` 的 `cargo clippy --lib -D warnings`、Windows `cargo build -p keyide --bin keyide -j 2` 均通过。组合根构建设置、标题栏、调试、运行、多窗口、设置搜索和断点边栏，UI 目录、generic 守卫、临时断点和停靠区，以及平台 DAP 共 **79 项不重复测试通过**；未跑全工作区。代码 `a621c37ffb`，施工前备份 `backup/pre-set8d-d2-rest-2026-12-25`。
+
+## 72. SET-8D D3：语言与工具页，清除核心通用页兜底
+
+| 页面 | 本机 Community 依据 | KeyIDE 实现与范围 |
+| --- | --- | --- |
+| 默认排除项 | `analysis.ignore.defaults`、`AnalysisIgnoreDefaultsConfigurable`、`AnalysisIgnoreDefaults` | 应用级默认模式；工程根 `.analysisignore` 优先。影响文件搜索索引和编辑器诊断，不删除文件，不改变语法高亮或本地历史。当前不读嵌套 `.analysisignore`。 |
+| 模板数据语言 | `TemplateDataLanguageConfigurable`、`TemplateDataLanguageMappings` | 工程默认值及文件/目录规则；最近路径优先，语言须已注册。模板提供者可查询规则；不更改普通文件的语言识别，不新增模板解析器。 |
+| 外部差异工具 | `diff.external`、`ExternalDiffSettingsConfigurable` | 应用级工具列表和文件类型关联，支持内置回退及使用真实 Git 内容调用外部 diff。三路合并可在设置中试运行，VCS 冲突解决仍走内置流程。 |
+| 启动任务 | `ProjectStartupConfigurable` | 显式登记的私人运行配置，在工程就绪后每次打开运行一次；不会执行检出工程中的共享或外部配置。 |
+| 实时预览 | `reference.settings.ide.settings.web.browsers.live.preview`、`LivePreviewAndBuiltInServerSettings`、`BuiltInServerConfigurableUi` | 浏览器与内置预览分别保存禁用、保存时、改动时三种策略，通过对应文件的文档事件通知预览提供者。KeyIDE 当前不自带预览渲染器或 HTTP 服务器，故不显示端口和服务器访问控制。 |
+
+- 五页改用专用工厂。删除 `fixture_specs.rs`、`FALLBACK_GENERIC_PAGES` 和 `fallback_spec`；内置目录无 `generic.page`。显式注册的插件通用表单和 Extension Host 声明式页不受影响。
+- Windows 实拍使用已打开的 IDEA Community，不启动第二个实例、不保存其设置；KeyIDE 使用隔离工程与配置。差分文件在 `.scratch/set8d-d3-reference/evidence/` 的 `*-comparison.png` 和 `comparisons.json`；任一 RGB 通道差大于 8 计为不同。百分比包含文本、字体、数据和尺寸差异，不等于几何误差。实时预览只比较共有的重载控件，不对 Community 服务器区域报差分。
+
+| 页面 | IDEA / KeyIDE 裁剪原点 | 裁剪尺寸 | 差异像素 | 差异率 |
+| --- | --- | ---: | ---: | ---: |
+| 默认排除项 | `(269,78)` / `(272,85)` | 540×530 | 12,628 / 286,200 | 4.41% |
+| 模板数据语言 | `(269,80)` / `(272,85)` | 540×530 | 26,936 / 286,200 | 9.41% |
+| 外部差异工具 | `(269,85)` / `(272,85)` | 540×530 | 19,245 / 286,200 | 6.72% |
+| 启动任务 | `(269,82)` / `(272,85)` | 540×530 | 10,211 / 286,200 | 3.57% |
+| 实时预览：重载控件 | `(299,85)` / `(272,85)` | 540×110 | 7,771 / 59,400 | 13.08% |
+
+- 真机行为：给 `broken.rs` 添加排除并应用后，诊断消失、文件内容不变，重启后诊断仍不出现。应用启动任务时未提前执行；重新打开工程实际生成 `startup-marker.txt`。两个预览下拉框分别保存 `on_change`、`disabled`，重启后仍可见；文档事件回调由集成测试验证。
+- 最终门禁：`cargo fmt --all -- --check`、相关五包（`keyide`、`keyide-ui`、`keyide-platform`、`keyide-product-idea`、`keyide-plugin-git`）的 `cargo clippy --all-targets -- -D warnings`、Windows `cargo build -p keyide --bin keyide -j 2` 通过。**69 项不重复的定向测试通过**：五页行为 14 项，设置扩展/调用者/工作区与内置差异 26 项，平台匹配/冷启动索引/差异 21 项，UI 目录 8 项。2 项现有索引性能基准按默认配置忽略；未跑全工作区。代码 `a08998d851`，施工前备份 `backup/pre-set8d-d3-2026-12-25`。
