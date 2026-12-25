@@ -6,7 +6,9 @@
 //! - Master-Details：左侧映射树（+ / −、空态「没有要显示的内容」），右侧空态/详情
 //!   （名称、架构文件或 URL、版本下拉 5 项、模式表格与说明）；
 //! - 校验：空路径、无效 URL、文件不存在、空名称、重名；失败不写盘、保留草稿；
-//! - 运行时校验由平台 `jsonschema` 服务消费，远程 `http(s)` Schema 由产品内置服务按需下载。
+//! - 运行时校验由平台 `jsonschema` 服务消费，远程 `http(s)` Schema 由产品内置服务按需下载；
+//! - Schema 字段右侧 Web 按钮打开「远程架构 URL」弹层，列出已注册映射与 SchemaStore
+//!   目录条目，选择后写入 URL 并按 IDEA `force=true` 语义改名。
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -17,11 +19,12 @@ use crate::api::kit::component::input::{Input, InputEvent, InputState};
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity,
-    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
 };
 use crate::api::settings::ui::controls;
 use keyide_platform::application::Project;
+use keyide_platform::language::schema_store::{SchemaCatalogEntry, load_catalog_from};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::{SettingScope, SettingsService};
 
@@ -33,6 +36,18 @@ use super::widgets::{
 
 const PAGE_ID: &str = "language.json-schema";
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("language.json-schema");
+const REMOTE_ALLOW_KEY: &str = keyide_platform::product_settings_key_prefix!(
+    "language.json-schema.remote.remote_activity_enabled"
+);
+const REMOTE_CATALOG_KEY: &str =
+    keyide_platform::product_settings_key_prefix!("language.json-schema.remote.catalog_enabled");
+const REMOTE_MENU_TITLE: &str = "远程架构 URL";
+const REGISTERED_GROUP: &str = "已注册的架构";
+const STORE_GROUP: &str = "SchemaStore.org 架构";
+const REMOTE_EMPTY: &str = "没有可用的架构";
+const REMOTE_LOADING: &str = "正在加载 SchemaStore 架构…";
+const REMOTE_NO_MATCH: &str = "没有匹配的 SchemaStore 架构";
+const MAX_REMOTE_ROWS: usize = 200;
 
 fn key() -> String {
     format!("{PREFIX}.mappings")
@@ -292,13 +307,8 @@ fn normalize_schema_path(text: &str) -> String {
     normalized
 }
 
-fn name_from_path(path: &str, mappings: &[Mapping], selected: usize) -> Option<String> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let last = trimmed.rsplit(['/', '\\']).next()?;
-    let stem = last.rsplit_once('.').map(|(left, _)| left).unwrap_or(last);
+fn unique_mapping_name(stem: &str, mappings: &[Mapping], selected: usize) -> Option<String> {
+    let stem = stem.trim();
     if stem.is_empty() {
         return None;
     }
@@ -313,6 +323,101 @@ fn name_from_path(path: &str, mappings: &[Mapping], selected: usize) -> Option<S
         suffix += 1;
     }
     Some(candidate)
+}
+
+fn name_from_path(path: &str, mappings: &[Mapping], selected: usize) -> Option<String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let last = trimmed.rsplit(['/', '\\']).next()?;
+    let stem = last.rsplit_once('.').map(|(left, _)| left).unwrap_or(last);
+    unique_mapping_name(stem, mappings, selected)
+}
+
+/// IDEA `JsonSchemaConfigurable` 的 `force=true` 远程条目改名：描述中含路径分隔符时取最后
+/// 一段并去扩展名，否则保留完整描述（例如 `package.json`）。
+fn name_from_remote_choice(
+    label: &str,
+    url: &str,
+    mappings: &[Mapping],
+    selected: usize,
+) -> Option<String> {
+    let label = label.trim();
+    let source = if label.is_empty() { url.trim() } else { label };
+    if source.is_empty() {
+        return None;
+    }
+    let normalized = source.replace('\\', "/");
+    let stem = if let Some(index) = normalized.rfind('/') {
+        let segment = &normalized[index + 1..];
+        segment
+            .rsplit_once('.')
+            .map(|(left, _)| left)
+            .unwrap_or(segment)
+    } else {
+        source
+    };
+    unique_mapping_name(stem, mappings, selected)
+}
+
+fn registered_remote_entries(mappings: &[Mapping]) -> Vec<(String, String)> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut entries = Vec::new();
+    for mapping in mappings {
+        let url = mapping.schema_path.trim();
+        if url.is_empty() || !seen.insert(url.to_string()) {
+            continue;
+        }
+        let label = if mapping.name.trim().is_empty() {
+            url.to_string()
+        } else {
+            mapping.name.trim().to_string()
+        };
+        entries.push((label, url.to_string()));
+    }
+    entries.sort_by(|left, right| {
+        left.0
+            .to_lowercase()
+            .cmp(&right.0.to_lowercase())
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    entries
+}
+
+fn filter_catalog_entries<'a>(
+    entries: &'a [SchemaCatalogEntry],
+    filter: &str,
+) -> Vec<&'a SchemaCatalogEntry> {
+    let query = filter.trim().to_lowercase();
+    entries
+        .iter()
+        .filter(|entry| {
+            if query.is_empty() {
+                return true;
+            }
+            entry.display_name().to_lowercase().contains(&query)
+                || entry
+                    .description
+                    .as_deref()
+                    .is_some_and(|description| description.to_lowercase().contains(&query))
+                || entry.url.to_lowercase().contains(&query)
+        })
+        .collect()
+}
+
+fn catalog_allowed(settings: Option<&SettingsService>) -> bool {
+    let Some(settings) = settings else {
+        return true;
+    };
+    let get = |key: &str, default: bool| {
+        settings
+            .get_raw(key)
+            .ok()
+            .and_then(|value| value.as_bool())
+            .unwrap_or(default)
+    };
+    get(REMOTE_ALLOW_KEY, true) && get(REMOTE_CATALOG_KEY, true)
 }
 
 fn is_http_path(text: &str) -> bool {
@@ -436,6 +541,11 @@ struct InnerState {
     conflict_details_open: bool,
     browse_open: bool,
     browse_target: BrowseTarget,
+    catalog_popup_open: bool,
+    catalog_allowed: bool,
+    catalog_loading: bool,
+    catalog_error: Option<String>,
+    catalog_entries: Vec<SchemaCatalogEntry>,
     settings: Option<SettingsService>,
     project: Option<Project>,
     window: Option<AnyWindowHandle>,
@@ -469,6 +579,26 @@ impl InnerState {
         self.conflict_details_open = false;
         self.browse_open = false;
         self.browse_target = BrowseTarget::Schema;
+        self.catalog_popup_open = false;
+        self.catalog_allowed = false;
+        self.catalog_loading = false;
+        self.catalog_error = None;
+    }
+
+    fn apply_remote_choice(&mut self, label: &str, url: &str) {
+        let Some(index) = self.selected else {
+            return;
+        };
+        let new_url = normalize_schema_path(url);
+        let new_name = name_from_remote_choice(label, url, &self.mappings, index);
+        if let Some(mapping) = self.mappings.get_mut(index) {
+            mapping.schema_path = new_url;
+            if let Some(name) = new_name {
+                mapping.name = name;
+            }
+        }
+        self.catalog_popup_open = false;
+        self.browse_open = false;
     }
 
     fn conflicts(&self) -> Vec<String> {
@@ -656,7 +786,153 @@ pub(super) struct JsonSchemaPageModule {
     path_input: Entity<InputState>,
     pattern_input: Entity<InputState>,
     browse_input: Entity<InputState>,
+    catalog_filter_input: Entity<InputState>,
+    catalog_scroll: ScrollHandle,
     _subscriptions: Vec<crate::api::kit::Subscription>,
+}
+
+fn remote_section_label(id: String, text: &'static str, style: &Settings) -> AnyElement {
+    div()
+        .id(id)
+        .aria_label(text)
+        .test_support()
+        .h(px(26.))
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(8.))
+        .text_size(px(12.))
+        .line_height(px(15.))
+        .text_color(style.text_secondary)
+        .child(text)
+        .into_any_element()
+}
+
+fn remote_status_row(id: String, text: String, style: &Settings, error: bool) -> AnyElement {
+    div()
+        .id(id)
+        .aria_label(text.clone())
+        .test_support()
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(8.))
+        .text_size(px(TEXT_SIZE))
+        .line_height(px(TEXT_LINE_HEIGHT))
+        .text_color(if error {
+            style.error
+        } else {
+            style.text_secondary
+        })
+        .whitespace_nowrap()
+        .child(text)
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn remote_choice_row(
+    id: String,
+    label: String,
+    url: String,
+    style: &Settings,
+    state: Rc<RefCell<InnerState>>,
+    weak: WeakEntity<SettingsPagesHost>,
+    name_input: Entity<InputState>,
+    path_input: Entity<InputState>,
+    pattern_input: Entity<InputState>,
+) -> AnyElement {
+    let row_label = label.clone();
+    div()
+        .id(id)
+        .aria_label(label.clone())
+        .test_support()
+        .h(px(ROW_HEIGHT))
+        .w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .px(px(8.))
+        .rounded(px(2.))
+        .cursor_pointer()
+        .hover(|hover| hover.bg(style.row_hover_bg))
+        .text_size(px(TEXT_SIZE))
+        .line_height(px(TEXT_LINE_HEIGHT))
+        .text_color(style.text)
+        .whitespace_nowrap()
+        .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            state.borrow_mut().apply_remote_choice(&label, &url);
+            sync_selected_inputs(&state, &name_input, &path_input, &pattern_input, window, cx);
+            let _ = weak.update(cx, |_, cx| cx.notify());
+        })
+        .child(row_label)
+        .into_any_element()
+}
+
+fn spawn_catalog_load(
+    state: Rc<RefCell<InnerState>>,
+    weak: WeakEntity<SettingsPagesHost>,
+    url: String,
+    cx: &mut App,
+) {
+    {
+        let mut s = state.borrow_mut();
+        if s.catalog_loading {
+            return;
+        }
+        s.catalog_loading = true;
+        s.catalog_error = None;
+    }
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move { load_catalog_from(&url, true, false) })
+            .await;
+        {
+            let mut s = state.borrow_mut();
+            s.catalog_loading = false;
+            match result {
+                Ok(entries) => {
+                    s.catalog_entries = entries;
+                    s.catalog_error = None;
+                }
+                Err(error) => s.catalog_error = Some(error),
+            }
+        }
+        let _ = weak.update(cx, |_, cx| cx.notify());
+    })
+    .detach();
+}
+
+fn open_remote_menu(
+    state: Rc<RefCell<InnerState>>,
+    weak: WeakEntity<SettingsPagesHost>,
+    filter_input: Entity<InputState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    filter_input.update(cx, |input, cx| input.set_value("", window, cx));
+    let allowed = catalog_allowed(state.borrow().settings.as_ref());
+    let should_load = {
+        let mut s = state.borrow_mut();
+        s.version_menu_open = false;
+        s.kind_menu_open = false;
+        s.conflict_details_open = false;
+        s.browse_open = false;
+        s.catalog_popup_open = true;
+        s.catalog_allowed = allowed;
+        if allowed {
+            s.catalog_error = None;
+        }
+        allowed && !s.catalog_loading && s.catalog_entries.is_empty()
+    };
+    let _ = weak.update(cx, |_, cx| cx.notify());
+    if should_load {
+        let url = super::product_data::schema_store_catalog_url(cx);
+        spawn_catalog_load(state, weak, url, cx);
+    }
 }
 
 fn list_row_for_index(index: usize) -> String {
@@ -675,6 +951,11 @@ pub(super) fn init_page(
     let path_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
     let pattern_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
     let browse_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
+    let catalog_filter_input = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder("筛选架构")
+            .default_value("")
+    });
     let state = Rc::new(RefCell::new(InnerState {
         mappings: Vec::new(),
         baseline: Vec::new(),
@@ -685,6 +966,11 @@ pub(super) fn init_page(
         conflict_details_open: false,
         browse_open: false,
         browse_target: BrowseTarget::Schema,
+        catalog_popup_open: false,
+        catalog_allowed: false,
+        catalog_loading: false,
+        catalog_error: None,
+        catalog_entries: Vec::new(),
         settings: init.settings,
         project: init.project,
         window: Some(window.window_handle()),
@@ -787,12 +1073,22 @@ pub(super) fn init_page(
             },
         ));
     }
+    subscriptions.push(cx.subscribe(
+        &catalog_filter_input,
+        move |_host, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        },
+    ));
     JsonSchemaPageModule {
         state,
         name_input,
         path_input,
         pattern_input,
         browse_input,
+        catalog_filter_input,
+        catalog_scroll: ScrollHandle::new(),
         _subscriptions: subscriptions,
     }
 }
@@ -855,6 +1151,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
             self.path_input.clone(),
             self.pattern_input.clone(),
             self.browse_input.clone(),
+            self.catalog_filter_input.clone(),
         ]
     }
 
@@ -1125,7 +1422,8 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                 .cleanable(false)
                 .focus_bordered(false)
                 .w_full()
-                .px(px(9.))
+                .pl(px(9.))
+                .pr(px(48.))
                 .rounded(px(4.))
                 .bg(style.input_bg)
                 .border_color(style.input_border)
@@ -1143,25 +1441,60 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                     let mut s = browse_state.borrow_mut();
                     s.browse_open = true;
                     s.browse_target = BrowseTarget::Schema;
+                    s.catalog_popup_open = false;
                 }
                 let _ = browse_weak.update(cx, |_, cx| cx.notify());
             };
-            let path_field = div().relative().w_full().h_full().child(path_field).child(
-                div()
-                    .id("settings-json-schema-path-browse")
-                    .aria_label("浏览架构文件")
-                    .test_support()
-                    .absolute()
-                    .right(px(8.))
-                    .top(px(6.))
-                    .size(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .on_click(open_schema_browse)
-                    .child(controls::folder_icon(style.scope_icon)),
-            );
+            let remote_state = Rc::clone(&self.state);
+            let remote_weak = weak.clone();
+            let remote_filter = self.catalog_filter_input.clone();
+            let open_remote_urls = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                open_remote_menu(
+                    Rc::clone(&remote_state),
+                    remote_weak.clone(),
+                    remote_filter.clone(),
+                    window,
+                    cx,
+                );
+            };
+            let path_field = div()
+                .relative()
+                .w_full()
+                .h_full()
+                .child(path_field)
+                .child(
+                    div()
+                        .id("settings-json-schema-path-remote")
+                        .aria_label(REMOTE_MENU_TITLE)
+                        .test_support()
+                        .absolute()
+                        .right(px(28.))
+                        .top(px(6.))
+                        .size(px(16.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|hover| hover.bg(style.row_hover_bg))
+                        .on_click(open_remote_urls)
+                        .child(controls::web_icon(style.scope_icon)),
+                )
+                .child(
+                    div()
+                        .id("settings-json-schema-path-browse")
+                        .aria_label("浏览架构文件")
+                        .test_support()
+                        .absolute()
+                        .right(px(8.))
+                        .top(px(6.))
+                        .size(px(16.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .on_click(open_schema_browse)
+                        .child(controls::folder_icon(style.scope_icon)),
+                );
 
             let version_state = Rc::clone(&self.state);
             let version_weak = weak.clone();
@@ -1447,6 +1780,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                                 let mut s = browse_state.borrow_mut();
                                 s.browse_open = true;
                                 s.browse_target = BrowseTarget::Pattern;
+                                s.catalog_popup_open = false;
                             }
                             let _ = browse_weak.update(cx, |_, cx| cx.notify());
                         };
@@ -1836,6 +2170,206 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                 children,
             ));
         }
+        let (catalog_popup_open, catalog_allowed, catalog_loading, catalog_error) = {
+            let s = self.state.borrow();
+            (
+                s.catalog_popup_open,
+                s.catalog_allowed,
+                s.catalog_loading,
+                s.catalog_error.clone(),
+            )
+        };
+        if catalog_popup_open {
+            let filter = self.catalog_filter_input.read(cx).value().to_string();
+            let registered = registered_remote_entries(&self.state.borrow().mappings);
+            let (store_rows, store_total) =
+                if catalog_allowed && !catalog_loading && catalog_error.is_none() {
+                    let s = self.state.borrow();
+                    let matches = filter_catalog_entries(&s.catalog_entries, &filter);
+                    let total = matches.len();
+                    let rows = matches
+                        .into_iter()
+                        .take(MAX_REMOTE_ROWS)
+                        .map(|entry| (entry.display_name(), entry.url.clone()))
+                        .collect::<Vec<_>>();
+                    (rows, total)
+                } else {
+                    (Vec::new(), 0)
+                };
+            let shown_store_rows = store_rows.len();
+            let mut rows = div().flex().flex_col().w_full();
+            let has_registered = !registered.is_empty();
+            if has_registered {
+                rows = rows.child(remote_section_label(
+                    "settings-json-schema-remote-registered-header".to_string(),
+                    REGISTERED_GROUP,
+                    style,
+                ));
+                for (index, (label, url)) in registered.into_iter().enumerate() {
+                    rows = rows.child(remote_choice_row(
+                        format!("settings-json-schema-remote-registered-{index}"),
+                        label,
+                        url,
+                        style,
+                        Rc::clone(&self.state),
+                        weak.clone(),
+                        self.name_input.clone(),
+                        self.path_input.clone(),
+                        self.pattern_input.clone(),
+                    ));
+                }
+            }
+            if catalog_allowed {
+                rows = rows.child(remote_section_label(
+                    "settings-json-schema-remote-store-header".to_string(),
+                    STORE_GROUP,
+                    style,
+                ));
+                if catalog_loading {
+                    rows = rows.child(remote_status_row(
+                        "settings-json-schema-remote-loading".to_string(),
+                        REMOTE_LOADING.to_string(),
+                        style,
+                        false,
+                    ));
+                } else if let Some(error) = &catalog_error {
+                    rows = rows.child(remote_status_row(
+                        "settings-json-schema-remote-error".to_string(),
+                        format!("无法加载 SchemaStore 目录: {error}"),
+                        style,
+                        true,
+                    ));
+                } else if store_rows.is_empty() {
+                    let text = if filter.trim().is_empty() {
+                        "没有可用的 SchemaStore 架构"
+                    } else {
+                        REMOTE_NO_MATCH
+                    };
+                    rows = rows.child(remote_status_row(
+                        "settings-json-schema-remote-empty".to_string(),
+                        text.to_string(),
+                        style,
+                        false,
+                    ));
+                } else {
+                    for (index, (label, url)) in store_rows.into_iter().enumerate() {
+                        rows = rows.child(remote_choice_row(
+                            format!("settings-json-schema-remote-store-{index}"),
+                            label,
+                            url,
+                            style,
+                            Rc::clone(&self.state),
+                            weak.clone(),
+                            self.name_input.clone(),
+                            self.path_input.clone(),
+                            self.pattern_input.clone(),
+                        ));
+                    }
+                    if store_total > shown_store_rows {
+                        rows = rows.child(remote_status_row(
+                            "settings-json-schema-remote-more".to_string(),
+                            format!("还有 {} 项，请输入筛选条件", store_total - shown_store_rows),
+                            style,
+                            false,
+                        ));
+                    }
+                }
+            } else if !has_registered {
+                rows = rows.child(remote_status_row(
+                    "settings-json-schema-remote-empty".to_string(),
+                    REMOTE_EMPTY.to_string(),
+                    style,
+                    false,
+                ));
+            }
+            let list = div()
+                .id("settings-json-schema-remote-list")
+                .test_support()
+                .absolute()
+                .left(px(16.))
+                .top(px(80.))
+                .w(px(436.))
+                .h(px(332.))
+                .rounded(px(3.))
+                .border_1()
+                .border_color(style.menu_border)
+                .child(
+                    div()
+                        .id("settings-json-schema-remote-scroll")
+                        .test_support()
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.catalog_scroll)
+                        .child(rows),
+                )
+                .child(
+                    crate::api::kit::component::scroll::Scrollbar::vertical(&self.catalog_scroll)
+                        .mode(crate::api::kit::component::scroll::ScrollbarMode::Always)
+                        .styles(|styles| {
+                            styles
+                                .track(|track| {
+                                    track
+                                        .bg(crate::api::kit::Hsla::transparent_black())
+                                        .width(px(9.))
+                                })
+                                .thumb(|thumb| {
+                                    thumb
+                                        .bg(style.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                                .thumb_hover(|thumb| {
+                                    thumb
+                                        .bg(style.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                                .thumb_active(|thumb| {
+                                    thumb
+                                        .bg(style.scrollbar_thumb)
+                                        .width(px(7.))
+                                        .inset(px(2.))
+                                        .radius(px(3.5))
+                                })
+                        }),
+                );
+            let close_state = Rc::clone(&self.state);
+            let close_weak = weak.clone();
+            let close = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                close_state.borrow_mut().catalog_popup_open = false;
+                let _ = close_weak.update(cx, |_, cx| cx.notify());
+            };
+            let children = vec![
+                widgets::input_box(
+                    "settings-json-schema-remote-filter",
+                    &self.catalog_filter_input,
+                    "筛选架构",
+                    16.,
+                    42.,
+                    436.,
+                    28.,
+                    true,
+                    style,
+                ),
+                list.into_any_element(),
+            ];
+            page = page.child(widgets::dialog_shell(
+                "settings-json-schema-remote-layer",
+                "settings-json-schema-remote-dialog",
+                596.,
+                540.,
+                64.,
+                56.,
+                468.,
+                428.,
+                Some(REMOTE_MENU_TITLE),
+                style,
+                close,
+                children,
+            ));
+        }
         page.into_any_element()
     }
 
@@ -1845,6 +2379,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
             "path" | "schema_path" | "schema" => Some(self.path_input.clone()),
             "pattern" | "pattern_path" | "pattern_input" => Some(self.pattern_input.clone()),
             "browse" | "browse_input" | "dialog_input" => Some(self.browse_input.clone()),
+            "filter" | "catalog_filter" => Some(self.catalog_filter_input.clone()),
             _ => None,
         }
     }
@@ -1865,6 +2400,11 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
             "conflicts" => Some(state.conflicts().join("\n")),
             "schema_path" => state.selected_mapping().map(|m| m.schema_path.clone()),
             "schema_version" => state.selected_mapping().map(|m| m.schema_version.clone()),
+            "catalog_popup" => Some(state.catalog_popup_open.to_string()),
+            "catalog_allowed" => Some(state.catalog_allowed.to_string()),
+            "catalog_loading" => Some(state.catalog_loading.to_string()),
+            "catalog_count" => Some(state.catalog_entries.len().to_string()),
+            "catalog_error" => state.catalog_error.clone(),
             _ => None,
         }
     }
@@ -1895,6 +2435,11 @@ mod tests {
             conflict_details_open: false,
             browse_open: false,
             browse_target: BrowseTarget::Schema,
+            catalog_popup_open: false,
+            catalog_allowed: false,
+            catalog_loading: false,
+            catalog_error: None,
+            catalog_entries: Vec::new(),
             settings: None,
             project: None,
             window: None,

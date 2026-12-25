@@ -1037,7 +1037,13 @@ impl LanguageRuntime {
         let editor = self.editor.clone();
         let task = cx.spawn(async move |_weak, cx| {
             for path in paths {
-                if let Ok(diagnostics) = service.pull_diagnostics(&path).await {
+                let service = service.clone();
+                let path_for_pull = path.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { service.pull_diagnostics(&path_for_pull).await })
+                    .await;
+                if let Ok(diagnostics) = result {
                     editor.update(cx, |session, cx| {
                         session.apply_diagnostics(&path, &diagnostics, cx);
                     });

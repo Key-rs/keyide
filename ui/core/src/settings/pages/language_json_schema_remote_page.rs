@@ -13,10 +13,12 @@ use std::rc::Rc;
 use crate::api::design::Settings;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window, div, px,
+    AnyElement, AnyWindowHandle, App, ClickEvent, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    WeakEntity, Window, div, px,
 };
 use crate::api::settings::ui::SettingsView;
+use keyide_platform::application::Project;
 use keyide_platform::serde_json::Value;
 use keyide_platform::settings::{SettingScope, SettingsService};
 
@@ -39,6 +41,17 @@ const HINT_IMPLICIT: &str = "常用架构将自动应用于匹配的文件名";
 const HINT_PREFER: &str = "始终从 SchemaStore 下载架构，即使其中一些架构与 IDE 捆绑也下载";
 const SCHEMASTORE_URL: &str = "https://www.schemastore.org/json/";
 
+pub(crate) fn register_settings(
+    settings: &SettingsService,
+) -> Result<(), keyide_platform::settings::SettingsError> {
+    keys().register(Some(settings)).map_err(|message| {
+        keyide_platform::settings::SettingsError::Validation {
+            key: PREFIX.to_string(),
+            message,
+        }
+    })
+}
+
 fn keys() -> RawKeySet {
     RawKeySet::new(PREFIX)
         .bool("remote_activity_enabled", SettingScope::Project, true)
@@ -59,6 +72,8 @@ struct InnerState {
     current: Flags,
     baseline: Flags,
     settings: Option<SettingsService>,
+    project: Option<Project>,
+    window: Option<AnyWindowHandle>,
 }
 
 impl InnerState {
@@ -82,6 +97,10 @@ impl InnerState {
 
     fn is_dirty(&self) -> bool {
         self.current != self.baseline
+    }
+
+    fn mark_saved(&mut self) {
+        self.baseline = self.current;
     }
 
     fn updates(&self) -> Vec<(String, SettingScope, Value)> {
@@ -120,7 +139,7 @@ pub(super) struct JsonSchemaRemotePageModule {
 }
 
 pub(super) fn init_page(
-    _window: &mut Window,
+    window: &mut Window,
     _cx: &mut Context<SettingsPagesHost>,
     init: PageInitContext,
 ) -> JsonSchemaRemotePageModule {
@@ -139,6 +158,8 @@ pub(super) fn init_page(
             prefer: false,
         },
         settings: init.settings,
+        project: init.project,
+        window: Some(window.window_handle()),
     }));
     state.borrow_mut().load();
     JsonSchemaRemotePageModule { state }
@@ -202,6 +223,25 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaRemotePageModule {
     fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
         let mut state = self.state.borrow_mut();
         state.baseline = state.current;
+    }
+
+    fn after_apply(
+        &mut self,
+        _host: &mut SettingsPagesHost,
+        _application: Option<&keyide_platform::application::Application>,
+        cx: &mut Context<SettingsPagesHost>,
+    ) -> Result<(), String> {
+        self.state.borrow_mut().mark_saved();
+        let (project, handle) = {
+            let state = self.state.borrow();
+            (state.project.clone(), state.window)
+        };
+        if let (Some(project), Some(handle)) = (project, handle)
+            && let Some(host) = crate::host::settings_host(cx)
+        {
+            host.reload_language(cx, Some(handle), &project);
+        }
+        Ok(())
     }
 
     fn discard(
@@ -378,6 +418,8 @@ mod tests {
                 prefer: false,
             },
             settings: None,
+            project: None,
+            window: None,
         }
     }
 

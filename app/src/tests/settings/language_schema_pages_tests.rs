@@ -4,6 +4,7 @@ use super::support::SettingsHarness;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 use keyide_platform::serde_json::json;
+use keyide_ui::api::settings::pages::product_data::{SettingsProductData, install_product_data};
 use keyide_ui::api::settings::ui::SettingsPagesController as _;
 
 #[gpui_kit::test]
@@ -291,6 +292,145 @@ fn json_schema_remote_page_linkage_apply_persist_and_reset(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn json_schema_remote_apply_reloads_runtime_and_disables_remote_mapping_diagnostics(
+    cx: &mut TestAppContext,
+) {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let address = listener.local_addr().expect("addr");
+    let schema = json!({
+        "type": "object",
+        "required": ["name"],
+        "properties": {"name": {"type": "string"}}
+    })
+    .to_string();
+    let server = std::thread::spawn(move || {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(5) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut request = Vec::new();
+                    let mut buffer = [0u8; 2048];
+                    while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        match stream.read(&mut buffer) {
+                            Ok(0) | Err(_) => break,
+                            Ok(read) => request.extend_from_slice(&buffer[..read]),
+                        }
+                    }
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        schema.len(),
+                        schema
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.flush();
+                    let _ = stream.shutdown(std::net::Shutdown::Write);
+                    std::thread::sleep(Duration::from_millis(20));
+                    break;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let h = SettingsHarness::open(cx, "language.json-schema.remote", 884., 692.);
+    let project_root = h.base.join("project");
+    std::fs::create_dir_all(project_root.join("data")).expect("data dir");
+    let document = project_root.join("data").join("user.json");
+    std::fs::write(&document, "{\"name\": 1}\n").expect("document");
+    let mapping_key =
+        keyide_platform::product_settings_key_prefix!("language.json-schema.mappings");
+    h.write_raw_project(
+        cx,
+        mapping_key,
+        json!([{
+            "name": "Remote",
+            "schema_path": format!("http://{address}/schema.json"),
+            "schema_version": "SCHEMA_7",
+            "patterns": [{"path": "data/user.json", "kind": "File"}]
+        }]),
+    );
+    let project = cx
+        .update(|cx| crate::workspace_runtime::active_project(cx))
+        .expect("工程");
+    let editor = cx
+        .update(|cx| crate::workspace_session::editor(cx))
+        .expect("编辑器会话");
+    h.update_window(cx, |window, cx, _| {
+        editor.update(cx, |session, cx| {
+            session
+                .open_file(&document, &project.vfs(), window, cx)
+                .expect("打开 JSON");
+        });
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.read(|cx| !editor.read(cx).diagnostics_for_path(&document).is_empty()),
+        "远程映射应产生诊断"
+    );
+
+    // 取消允许远程下载并 Apply：after_apply 重装语言服务，远程映射不再产生诊断。
+    h.click(cx, "settings-json-schema-remote-allow");
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    cx.run_until_parked();
+    assert!(
+        cx.read(|cx| editor.read(cx).diagnostics_for_path(&document).is_empty()),
+        "关闭远程下载并 Apply 后应清空远程 Schema 诊断"
+    );
+    for key in [
+        "remote_activity_enabled",
+        "catalog_enabled",
+        "implicit_schemas_enabled",
+        "prefer_remote_schemas",
+    ] {
+        assert_eq!(
+            h.raw_project(
+                cx,
+                &format!("idea.settings.language.json-schema.remote.{key}")
+            ),
+            Some(json!(false))
+        );
+    }
+    let _ = server.join();
+    h.cleanup();
+}
+
+#[gpui_kit::test]
+fn json_schema_remote_url_chooser_hides_schemastore_when_catalog_disabled(cx: &mut TestAppContext) {
+    let h = SettingsHarness::open(cx, "language.json-schema", 884., 692.);
+    for key in [
+        "remote_activity_enabled",
+        "catalog_enabled",
+        "implicit_schemas_enabled",
+        "prefer_remote_schemas",
+    ] {
+        h.write_raw_project(
+            cx,
+            &format!("idea.settings.language.json-schema.remote.{key}"),
+            json!(false),
+        );
+    }
+    h.click(cx, "settings-json-schema-add");
+    h.click(cx, "settings-json-schema-path-remote");
+    assert!(h.exists(cx, "settings-json-schema-remote-dialog"));
+    assert!(!h.exists(cx, "settings-json-schema-remote-store-header"));
+    assert!(h.exists(cx, "settings-json-schema-remote-empty"));
+    assert_eq!(h.field(cx, "catalog_popup"), "true");
+    assert_eq!(h.field(cx, "catalog_allowed"), "false");
+    assert_eq!(h.field(cx, "catalog_loading"), "false");
+    h.cleanup();
+}
+
+#[gpui_kit::test]
 fn json_schema_page_empty_add_validate_apply_persist_and_reset(cx: &mut TestAppContext) {
     let h = SettingsHarness::open(cx, "language.json-schema", 884., 692.)
         .with_root_id("settings-json-schema-page");
@@ -460,8 +600,149 @@ fn json_schema_page_path_and_pattern_browse_dialog(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn json_schema_page_remote_url_chooser_lists_registered_and_schemastore_entries(
+    cx: &mut TestAppContext,
+) {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let address = listener.local_addr().expect("addr");
+    let body = json!({
+        "schemas": [{
+            "name": "package.json",
+            "description": "npm manifest",
+            "fileMatch": ["package.json"],
+            "url": "https://example.com/package.json"
+        }]
+    })
+    .to_string();
+    let server = std::thread::spawn(move || {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(30) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut request = Vec::new();
+                    let mut buffer = [0u8; 2048];
+                    while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        match stream.read(&mut buffer) {
+                            Ok(0) | Err(_) => break,
+                            Ok(read) => request.extend_from_slice(&buffer[..read]),
+                        }
+                    }
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                    let _ = stream.flush();
+                    let _ = stream.shutdown(std::net::Shutdown::Write);
+                    std::thread::sleep(Duration::from_millis(20));
+                    break;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    let catalog_url = format!("http://{address}/catalog.json");
+
+    let h = SettingsHarness::open(cx, "language.json-schema", 884., 692.);
+    cx.update(|cx| {
+        install_product_data(
+            cx,
+            SettingsProductData {
+                schema_store_catalog_url: catalog_url,
+                ..SettingsProductData::fallback()
+            },
+        );
+    });
+
+    // 第一条映射作为「已注册的架构」来源。
+    h.click(cx, "settings-json-schema-add");
+    h.set_page_input(cx, "path", "schemas/local.json");
+    assert_eq!(h.field(cx, "name"), "local");
+    // 第二条映射选中，通过 Web 按钮选择 SchemaStore 条目。
+    h.click(cx, "settings-json-schema-add");
+    assert_eq!(h.field(cx, "name"), "新建架构");
+    assert!(h.exists(cx, "settings-json-schema-path-remote"));
+
+    h.click(cx, "settings-json-schema-path-remote");
+    assert!(h.exists(cx, "settings-json-schema-remote-dialog"));
+    assert_eq!(
+        h.label(cx, "settings-json-schema-remote-dialog-title"),
+        Some("远程架构 URL".to_string())
+    );
+    assert!(h.exists(cx, "settings-json-schema-remote-registered-header"));
+    assert!(h.exists(cx, "settings-json-schema-remote-store-header"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.run_until_parked();
+        h.render(cx);
+        if h.field(cx, "catalog_count") == "1" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "SchemaStore 目录未加载: count={} error={:?} loading={}",
+            h.field(cx, "catalog_count"),
+            h.field(cx, "catalog_error"),
+            h.field(cx, "catalog_loading")
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(h.exists(cx, "settings-json-schema-remote-store-0"));
+    assert_eq!(
+        h.label(cx, "settings-json-schema-remote-store-0")
+            .as_deref(),
+        Some("package.json")
+    );
+    h.set_page_input(cx, "filter", "does-not-exist");
+    assert!(h.exists(cx, "settings-json-schema-remote-empty"));
+    h.set_page_input(cx, "filter", "package");
+    assert!(h.exists(cx, "settings-json-schema-remote-store-0"));
+    h.click(cx, "settings-json-schema-remote-store-0");
+    assert!(!h.exists(cx, "settings-json-schema-remote-dialog"));
+    assert_eq!(h.field(cx, "path"), "https://example.com/package.json");
+    assert_eq!(h.field(cx, "name"), "package.json");
+    assert!(h.dirty(cx));
+
+    // 已注册条目可直接回填；不重复请求网络。
+    h.click(cx, "settings-json-schema-path-remote");
+    assert!(h.exists(cx, "settings-json-schema-remote-registered-0"));
+    let registered_label = h
+        .label(cx, "settings-json-schema-remote-registered-0")
+        .unwrap_or_default();
+    assert_eq!(registered_label, "local");
+    h.click(cx, "settings-json-schema-remote-registered-0");
+    assert!(!h.exists(cx, "settings-json-schema-remote-dialog"));
+    assert_eq!(h.field(cx, "path"), "schemas/local.json");
+    assert_eq!(h.field(cx, "name"), "local 2");
+    let _ = server.join();
+    h.cleanup();
+}
+
+#[gpui_kit::test]
 fn json_schema_page_apply_reloads_open_document_diagnostics(cx: &mut TestAppContext) {
     let h = SettingsHarness::open(cx, "language.json-schema", 884., 692.);
+    for key in [
+        "remote_activity_enabled",
+        "catalog_enabled",
+        "implicit_schemas_enabled",
+    ] {
+        h.write_raw_project(
+            cx,
+            &format!("idea.settings.language.json-schema.remote.{key}"),
+            json!(false),
+        );
+    }
     let project_root = h.base.join("project");
     std::fs::create_dir_all(project_root.join("schemas")).expect("schema dir");
     std::fs::create_dir_all(project_root.join("data")).expect("data dir");

@@ -5,19 +5,27 @@
 //! `language.json-schema.mappings` 值，按 File / Pattern / Directory 匹配当前 `.json`
 //! 文档，并读取本地或 `http(s)` 远程 `schema_path` 校验。
 //!
-//! 远程 Schema 通过 `ureq` 按需获取：拒绝带用户信息的 URL、限制大小与超时、同一 URL
-//! 解析结果进程内缓存 5 分钟；下载失败不产生伪造诊断。`$ref` 通过自定义 retriever 复用
-//! 同一套缓存/下载规则。JSON 语法错误始终报告；Schema 违规仅在有匹配映射时报告。
+//! Schema 解析优先级：用户映射 > 常用文件名隐式 Schema > SchemaStore 目录自动匹配。
+//! 后两者仅当 `remote_activity_enabled` 为真时使用，分别受 `implicit_schemas_enabled` 与
+//! `catalog_enabled` 门控；`prefer_remote_schemas` 为真时在服务重装后强制刷新远程内容。
+//!
+//! 远程 Schema 与 SchemaStore 目录通过受限 `ureq` 下载：拒绝带用户信息的 URL、限制大小与
+//! 超时、进程内缓存 5 分钟；下载失败不产生伪造诊断。`$ref` 通过自定义 retriever 复用同一套
+//! 缓存/下载规则。JSON 语法错误始终报告；Schema 违规仅在有匹配 Schema 时报告。
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use jsonschema::{Retrieve, Uri, Validator};
 use serde_json::Value;
 
+use super::schema_store::{
+    SCHEMASTORE_CATALOG_URL, SchemaCatalogEntry, fetch_http_text, first_matching_entry,
+    load_catalog_from, parse_catalog_text,
+};
 use super::text::byte_offset_to_line_column;
 use super::types::{
     Diagnostic, DiagnosticSeverity, DocumentSnapshot, LanguageCapabilities, LanguageFuture,
@@ -26,8 +34,36 @@ use super::types::{
 
 pub const JSON_SCHEMA_DIAGNOSTIC_SOURCE: &str = "JSON Schema";
 const MAX_REMOTE_SCHEMA_BYTES: u64 = 2 * 1024 * 1024;
-const REMOTE_TIMEOUT: Duration = Duration::from_secs(10);
 const REMOTE_CACHE_TTL: Duration = Duration::from_secs(300);
+
+/// 远程 JSON 架构设置（对应 `language.json-schema.remote.*` 四个 Project 键）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsonSchemaRemoteSettings {
+    pub remote_activity_enabled: bool,
+    pub catalog_enabled: bool,
+    pub implicit_schemas_enabled: bool,
+    pub prefer_remote_schemas: bool,
+}
+
+impl Default for JsonSchemaRemoteSettings {
+    fn default() -> Self {
+        Self {
+            remote_activity_enabled: true,
+            catalog_enabled: true,
+            implicit_schemas_enabled: true,
+            prefer_remote_schemas: false,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SharedRemoteSchema {
+    fetched: Instant,
+    schema: Option<Arc<Value>>,
+}
+
+static REMOTE_SCHEMA_CACHE: LazyLock<RwLock<BTreeMap<String, SharedRemoteSchema>>> =
+    LazyLock::new(|| RwLock::new(BTreeMap::new()));
 
 /// 平台内置的 JSON Schema 文档校验服务（`LanguageService` 实现）。
 #[derive(Clone)]
@@ -38,7 +74,10 @@ pub struct JsonSchemaLanguageService {
 struct JsonSchemaServiceInner {
     root: Option<PathBuf>,
     mappings: Vec<MappingRule>,
-    remote_enabled: bool,
+    remote: JsonSchemaRemoteSettings,
+    implicit_catalog: Vec<SchemaCatalogEntry>,
+    catalog_url: String,
+    catalog: RwLock<Option<Vec<SchemaCatalogEntry>>>,
     documents: RwLock<BTreeMap<PathBuf, CachedDocument>>,
     schemas: Arc<RwLock<BTreeMap<String, CachedSchema>>>,
     validators: RwLock<BTreeMap<String, Arc<Validator>>>,
@@ -87,7 +126,15 @@ impl JsonSchemaLanguageService {
             inner: Arc::new(JsonSchemaServiceInner {
                 root,
                 mappings: parse_mappings(mappings),
-                remote_enabled: true,
+                remote: JsonSchemaRemoteSettings {
+                    remote_activity_enabled: true,
+                    catalog_enabled: false,
+                    implicit_schemas_enabled: false,
+                    prefer_remote_schemas: false,
+                },
+                implicit_catalog: Vec::new(),
+                catalog_url: SCHEMASTORE_CATALOG_URL.to_string(),
+                catalog: RwLock::new(None),
                 documents: RwLock::new(BTreeMap::new()),
                 schemas: Arc::new(RwLock::new(BTreeMap::new())),
                 validators: RwLock::new(BTreeMap::new()),
@@ -96,20 +143,50 @@ impl JsonSchemaLanguageService {
     }
 
     /// 是否允许远程 http(s) Schema（对应 `language.json-schema.remote.remote_activity_enabled`）。
-    pub fn with_remote_enabled(mut self, enabled: bool) -> Self {
-        if let Some(inner) = Arc::get_mut(&mut self.inner) {
-            inner.remote_enabled = enabled;
-        } else {
+    pub fn with_remote_enabled(self, enabled: bool) -> Self {
+        let mut settings = self.inner.remote.clone();
+        settings.remote_activity_enabled = enabled;
+        self.with_remote_settings(settings)
+    }
+
+    /// 应用 `language.json-schema.remote.*` 四键。
+    pub fn with_remote_settings(mut self, settings: JsonSchemaRemoteSettings) -> Self {
+        self.mutate_inner(|inner| inner.remote = settings);
+        self
+    }
+
+    /// 覆盖 SchemaStore 目录地址（默认使用官方 `catalog.json`；测试使用本地服务）。
+    pub fn with_catalog_url(mut self, url: impl Into<String>) -> Self {
+        let url = url.into();
+        self.mutate_inner(|inner| inner.catalog_url = url);
+        self
+    }
+
+    /// 注入产品内置的常用文件名隐式 Schema 目录（SchemaStore catalog 格式）。
+    pub fn with_implicit_schemas_json(mut self, json: &str) -> Self {
+        let entries = parse_catalog_text(json).unwrap_or_default();
+        self.mutate_inner(|inner| inner.implicit_catalog = entries);
+        self
+    }
+
+    fn mutate_inner(&mut self, mutate: impl FnOnce(&mut JsonSchemaServiceInner)) {
+        if Arc::get_mut(&mut self.inner).is_none() {
+            let old = &self.inner;
             self.inner = Arc::new(JsonSchemaServiceInner {
-                root: self.inner.root.clone(),
-                mappings: self.inner.mappings.clone(),
-                remote_enabled: enabled,
+                root: old.root.clone(),
+                mappings: old.mappings.clone(),
+                remote: old.remote.clone(),
+                implicit_catalog: old.implicit_catalog.clone(),
+                catalog_url: old.catalog_url.clone(),
+                catalog: RwLock::new(None),
                 documents: RwLock::new(BTreeMap::new()),
-                schemas: Arc::clone(&self.inner.schemas),
+                schemas: Arc::clone(&old.schemas),
                 validators: RwLock::new(BTreeMap::new()),
             });
         }
-        self
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            mutate(inner);
+        }
     }
 
     /// 直接对一段 JSON 文本做映射匹配与校验（测试/诊断入口，不写文档缓存）。
@@ -209,13 +286,13 @@ impl JsonSchemaServiceInner {
             Ok(value) => value,
             Err(error) => return vec![syntax_diagnostic(&error)],
         };
-        let Some(mapping) = self.matching_mapping(path) else {
+        let Some(schema_path) = self.schema_path_for(path) else {
             return Vec::new();
         };
-        let Some(schema) = self.load_schema(&mapping.schema_path) else {
+        let Some(schema) = self.load_schema(&schema_path) else {
             return Vec::new();
         };
-        let Some(validator) = self.validator_for(&mapping.schema_path, schema.as_ref()) else {
+        let Some(validator) = self.validator_for(&schema_path, schema.as_ref()) else {
             return Vec::new();
         };
         let spans = SpanTree::parse(text).unwrap_or(SpanTree {
@@ -248,6 +325,57 @@ impl JsonSchemaServiceInner {
             left.range == right.range && left.message == right.message && left.code == right.code
         });
         diagnostics
+    }
+
+    fn schema_path_for(&self, path: &Path) -> Option<String> {
+        if let Some(mapping) = self.matching_mapping(path) {
+            return Some(mapping.schema_path.clone());
+        }
+        if !self.remote.remote_activity_enabled {
+            return None;
+        }
+        let relative = self
+            .root
+            .as_deref()
+            .and_then(|root| path.strip_prefix(root).ok())
+            .map(|relative| relative.to_string_lossy().replace('\\', "/"));
+        let file_name = path.file_name().and_then(|name| name.to_str())?;
+        if self.remote.implicit_schemas_enabled
+            && let Some(entry) =
+                first_matching_entry(&self.implicit_catalog, relative.as_deref(), file_name)
+        {
+            return Some(entry.url.clone());
+        }
+        if self.remote.catalog_enabled {
+            return self.matching_catalog_entry(relative.as_deref(), file_name);
+        }
+        None
+    }
+
+    fn matching_catalog_entry(&self, relative: Option<&str>, file_name: &str) -> Option<String> {
+        if let Ok(catalog) = self.catalog.read()
+            && let Some(entries) = catalog.as_ref()
+        {
+            return first_matching_entry(entries, relative, file_name)
+                .map(|entry| entry.url.clone());
+        }
+        let entries = match load_catalog_from(
+            &self.catalog_url,
+            self.remote.remote_activity_enabled,
+            self.remote.prefer_remote_schemas,
+        ) {
+            Ok(entries) => entries,
+            Err(error) => {
+                crate::debug_log::warn(format!("加载 SchemaStore 目录失败: {error}"));
+                Vec::new()
+            }
+        };
+        let matched =
+            first_matching_entry(&entries, relative, file_name).map(|entry| entry.url.clone());
+        if let Ok(mut catalog) = self.catalog.write() {
+            *catalog = Some(entries);
+        }
+        matched
     }
 
     fn matching_mapping(&self, path: &Path) -> Option<&MappingRule> {
@@ -293,7 +421,8 @@ impl JsonSchemaServiceInner {
     fn load_schema(&self, schema_path: &str) -> Option<Arc<Value>> {
         if is_remote_path(schema_path) {
             return self
-                .remote_enabled
+                .remote
+                .remote_activity_enabled
                 .then(|| self.remote_schema(schema_path))
                 .flatten();
         }
@@ -331,26 +460,7 @@ impl JsonSchemaServiceInner {
     }
 
     fn remote_schema(&self, url: &str) -> Option<Arc<Value>> {
-        if let Ok(cache) = self.schemas.read()
-            && let Some(cached) = cache.get(url)
-            && cached
-                .fetched
-                .is_some_and(|at| at.elapsed() < REMOTE_CACHE_TTL)
-        {
-            return cached.schema.clone();
-        }
-        let schema = fetch_remote_schema(url).ok().map(Arc::new);
-        if let Ok(mut cache) = self.schemas.write() {
-            cache.insert(
-                url.to_string(),
-                CachedSchema {
-                    modified: None,
-                    fetched: Some(Instant::now()),
-                    schema: schema.clone(),
-                },
-            );
-        }
-        schema
+        cached_remote_schema(url, self.remote.prefer_remote_schemas, &self.schemas)
     }
 
     fn validator_for(&self, schema_path: &str, schema: &Value) -> Option<Arc<Validator>> {
@@ -363,6 +473,7 @@ impl JsonSchemaServiceInner {
         let retriever = CachedSchemaRetriever {
             root: self.root.clone(),
             schemas: Arc::clone(&self.schemas),
+            prefer_remote: self.remote.prefer_remote_schemas,
         };
         let base_uri = if is_remote_path(schema_path) {
             Some(schema_path.to_string())
@@ -375,6 +486,16 @@ impl JsonSchemaServiceInner {
             };
             super::lsp::path_to_file_uri(&resolved)
         };
+        if let Some(base_uri) = base_uri.as_deref()
+            && let Ok(base) = url::Url::parse(base_uri)
+        {
+            prefetch_remote_refs(
+                schema,
+                &base,
+                &self.schemas,
+                self.remote.prefer_remote_schemas,
+            );
+        }
         let mut options = jsonschema::options()
             .with_retriever(retriever)
             .should_validate_formats(true);
@@ -404,6 +525,7 @@ fn cache_identity(schema: &Value) -> u64 {
 struct CachedSchemaRetriever {
     root: Option<PathBuf>,
     schemas: Arc<RwLock<BTreeMap<String, CachedSchema>>>,
+    prefer_remote: bool,
 }
 
 impl Retrieve for CachedSchemaRetriever {
@@ -413,27 +535,9 @@ impl Retrieve for CachedSchemaRetriever {
     ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
         let raw = uri.as_str();
         if is_remote_path(raw) {
-            if let Ok(cache) = self.schemas.read()
-                && let Some(cached) = cache.get(raw)
-                && let Some(schema) = &cached.schema
-                && cached
-                    .fetched
-                    .is_some_and(|at| at.elapsed() < REMOTE_CACHE_TTL)
-            {
-                return Ok((**schema).clone());
-            }
-            let schema = fetch_remote_schema(raw)?;
-            if let Ok(mut cache) = self.schemas.write() {
-                cache.insert(
-                    raw.to_string(),
-                    CachedSchema {
-                        modified: None,
-                        fetched: Some(Instant::now()),
-                        schema: Some(Arc::new(schema.clone())),
-                    },
-                );
-            }
-            return Ok(schema);
+            // 远程 `$ref` 不可达时按宽松 schema 跳过该分支，不阻断其它字段的诊断。
+            return Ok(cached_remote_schema(raw, self.prefer_remote, &self.schemas)
+                .map_or(Value::Bool(true), |schema| (*schema).clone()));
         }
         let path = file_uri_to_path(raw).or_else(|| {
             let path = Path::new(raw);
@@ -453,29 +557,117 @@ impl Retrieve for CachedSchemaRetriever {
 }
 
 fn fetch_remote_schema(url: &str) -> Result<Value, String> {
-    let parsed = url::Url::parse(url).map_err(|error| format!("Schema URL 无效: {error}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("仅支持 http(s) Schema URL".to_string());
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("Schema URL 不得包含用户信息".to_string());
-    }
-    let config = ureq::Agent::config_builder()
-        .timeout_global(Some(REMOTE_TIMEOUT))
-        .max_redirects(3)
-        .build();
-    let agent = ureq::Agent::new_with_config(config);
-    let mut response = agent
-        .get(url)
-        .call()
-        .map_err(|error| format!("下载 Schema 失败: {error}"))?;
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(MAX_REMOTE_SCHEMA_BYTES)
-        .read_to_string()
-        .map_err(|error| format!("读取 Schema 失败: {error}"))?;
+    let body = fetch_http_text(url, MAX_REMOTE_SCHEMA_BYTES)?;
     serde_json::from_str::<Value>(&body).map_err(|error| format!("Schema JSON 无效: {error}"))
+}
+
+/// 收集 Schema 中指向 http(s) 的外部 `$ref`，在构建 validator 前最多 8 路并发预热，
+/// 避免多 `$ref` SchemaStore 文档逐个串行握手。
+fn prefetch_remote_refs(
+    schema: &Value,
+    base: &url::Url,
+    local: &RwLock<BTreeMap<String, CachedSchema>>,
+    prefer_remote: bool,
+) {
+    let mut refs = std::collections::BTreeSet::new();
+    collect_remote_refs(schema, base, &mut refs);
+    let refs: Vec<String> = refs.into_iter().collect();
+    for chunk in refs.chunks(8) {
+        std::thread::scope(|scope| {
+            for url in chunk {
+                scope.spawn(move || {
+                    let _ = cached_remote_schema(url, prefer_remote, local);
+                });
+            }
+        });
+    }
+}
+
+fn collect_remote_refs(
+    schema: &Value,
+    base: &url::Url,
+    out: &mut std::collections::BTreeSet<String>,
+) {
+    match schema {
+        Value::Object(object) => {
+            let current = object
+                .get("$id")
+                .and_then(Value::as_str)
+                .and_then(|id| base.join(id).ok())
+                .unwrap_or_else(|| base.clone());
+            if let Some(reference) = object.get("$ref").and_then(Value::as_str)
+                && !reference.starts_with('#')
+                && let Ok(mut resolved) = current.join(reference)
+                && matches!(resolved.scheme(), "http" | "https")
+            {
+                resolved.set_fragment(None);
+                out.insert(resolved.to_string());
+            }
+            for value in object.values() {
+                collect_remote_refs(value, &current, out);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_remote_refs(item, base, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 远程 Schema 内容缓存：默认跨服务复用 5 分钟；`prefer_remote_schemas` 为真时忽略共享
+/// 缓存（在服务重装后重新下载），但同一服务实例内仍复用本地缓存避免逐键刷新。
+fn cached_remote_schema(
+    url: &str,
+    prefer_remote: bool,
+    local: &RwLock<BTreeMap<String, CachedSchema>>,
+) -> Option<Arc<Value>> {
+    if !prefer_remote
+        && let Ok(cache) = REMOTE_SCHEMA_CACHE.read()
+        && let Some(cached) = cache.get(url)
+        && cached.fetched.elapsed() < REMOTE_CACHE_TTL
+    {
+        return cached.schema.clone();
+    }
+    if let Ok(cache) = local.read()
+        && let Some(cached) = cache.get(url)
+        && cached
+            .fetched
+            .is_some_and(|at| at.elapsed() < REMOTE_CACHE_TTL)
+    {
+        return cached.schema.clone();
+    }
+    let schema = match fetch_remote_schema(url) {
+        Ok(value) => Some(Arc::new(value)),
+        Err(error) => {
+            crate::debug_log::warn(format!("加载远程 JSON Schema 失败 ({url}): {error}"));
+            None
+        }
+    };
+    let fetched = Instant::now();
+    if let Ok(mut cache) = local.write() {
+        cache.insert(
+            url.to_string(),
+            CachedSchema {
+                modified: None,
+                fetched: Some(fetched),
+                schema: schema.clone(),
+            },
+        );
+    }
+    if let Some(shared_schema) = schema.clone()
+        && let Ok(mut cache) = REMOTE_SCHEMA_CACHE.write()
+    {
+        cache.insert(
+            url.to_string(),
+            SharedRemoteSchema {
+                fetched,
+                schema: Some(shared_schema),
+            },
+        );
+    }
+    schema
 }
 
 fn file_uri_to_path(raw: &str) -> Option<PathBuf> {
@@ -1181,5 +1373,226 @@ mod tests {
         let tree = SpanTree::parse(text).expect("span tree");
         let nested = tree.resolve_pointer("/a\"b/c/1/d");
         assert_eq!(&text[nested], "\"x\"");
+    }
+
+    fn bind_test_http() -> (TcpListener, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("addr");
+        (listener, format!("http://{address}"))
+    }
+
+    fn spawn_test_http(listener: TcpListener, bodies: Vec<String>) -> std::thread::JoinHandle<()> {
+        listener.set_nonblocking(true).expect("nonblocking");
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let mut served = 0usize;
+            while served < bodies.len() && started.elapsed() < Duration::from_secs(5) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut request = Vec::new();
+                        let mut buffer = [0u8; 2048];
+                        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                            match stream.read(&mut buffer) {
+                                Ok(0) | Err(_) => break,
+                                Ok(read) => request.extend_from_slice(&buffer[..read]),
+                            }
+                        }
+                        let body = &bodies[served];
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                        let _ = stream.shutdown(std::net::Shutdown::Write);
+                        std::thread::sleep(Duration::from_millis(20));
+                        served += 1;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        })
+    }
+
+    fn remote_settings(
+        catalog_enabled: bool,
+        implicit_schemas_enabled: bool,
+        prefer_remote_schemas: bool,
+    ) -> JsonSchemaRemoteSettings {
+        JsonSchemaRemoteSettings {
+            remote_activity_enabled: true,
+            catalog_enabled,
+            implicit_schemas_enabled,
+            prefer_remote_schemas,
+        }
+    }
+
+    #[test]
+    fn schema_store_catalog_matches_files_and_respects_catalog_and_remote_switches() {
+        let temp = TempDir::new("catalog");
+        let schema =
+            r#"{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}"#;
+        let (listener, base_url) = bind_test_http();
+        let catalog = json!({
+            "schemas": [
+                {
+                    "name": "package.json",
+                    "description": "npm manifest",
+                    "fileMatch": ["package.json", "**/.config/*.json"],
+                    "url": format!("{base_url}/schema.json")
+                }
+            ]
+        })
+        .to_string();
+        let server = spawn_test_http(listener, vec![catalog, schema.to_string()]);
+        let service = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]))
+            .with_catalog_url(format!("{base_url}/catalog.json"))
+            .with_remote_settings(remote_settings(true, false, false));
+        let package = temp.root.join("package.json");
+        let diagnostics = service.validate_document(&package, r#"{"name": 1}"#);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
+        let nested = temp.root.join("sub").join(".config").join("app.json");
+        assert_eq!(
+            service
+                .validate_document(&nested, r#"{"name": false}"#)
+                .len(),
+            1
+        );
+        let _ = server.join();
+
+        let disabled = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]))
+            .with_catalog_url(format!("{base_url}/catalog.json"))
+            .with_remote_settings(remote_settings(false, false, false));
+        assert!(
+            disabled
+                .validate_document(&package, r#"{"name": 1}"#)
+                .is_empty()
+        );
+        let remote_off = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]))
+            .with_catalog_url(format!("{base_url}/catalog.json"))
+            .with_remote_settings(JsonSchemaRemoteSettings {
+                remote_activity_enabled: false,
+                ..remote_settings(true, true, false)
+            });
+        assert!(
+            remote_off
+                .validate_document(&package, r#"{"name": 1}"#)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn user_mapping_overrides_implicit_schema_and_implicit_switch_is_honored() {
+        let temp = TempDir::new("implicit");
+        std::fs::create_dir_all(temp.root.join("schemas")).expect("schema dir");
+        std::fs::write(
+            temp.root.join("schemas").join("user.json"),
+            r#"{"type":"object","required":["user"]}"#,
+        )
+        .expect("user schema");
+        let schema = r#"{"type":"object","required":["implicit"]}"#;
+        let (listener, base) = bind_test_http();
+        let implicit_json = json!({
+            "schemas": [{
+                "name": "Implicit",
+                "fileMatch": ["data.json"],
+                "url": format!("{base}/implicit.json")
+            }]
+        })
+        .to_string();
+        let server = spawn_test_http(listener, vec![schema.to_string()]);
+        let document = temp.root.join("data.json");
+        let implicit_service = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]))
+            .with_remote_settings(remote_settings(false, true, false))
+            .with_implicit_schemas_json(&implicit_json);
+        let diagnostics = implicit_service.validate_document(&document, r#"{"user": "x"}"#);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert!(diagnostics[0].message.contains("implicit"));
+        let _ = server.join();
+
+        let user_mapping = json!([{
+            "name": "User",
+            "schema_path": "schemas/user.json",
+            "patterns": [{"path": "data.json", "kind": "File"}]
+        }]);
+        let user_service = JsonSchemaLanguageService::new(Some(temp.root.clone()), &user_mapping)
+            .with_remote_settings(remote_settings(true, true, false))
+            .with_implicit_schemas_json(&implicit_json);
+        let diagnostics = user_service.validate_document(&document, r#"{"implicit": 1}"#);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert!(diagnostics[0].message.contains("user"));
+
+        let disabled = JsonSchemaLanguageService::new(Some(temp.root.clone()), &json!([]))
+            .with_remote_settings(remote_settings(false, false, false))
+            .with_implicit_schemas_json(&implicit_json);
+        assert!(
+            disabled
+                .validate_document(&document, r#"{"user": "x"}"#)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn unreachable_remote_ref_degrades_without_hiding_other_diagnostics() {
+        let temp = TempDir::new("ref-fallback");
+        let (listener, base) = bind_test_http();
+        let schema = format!(
+            r#"{{"$id":"{base}/schema.json","type":"object","properties":{{"name":{{"type":"string"}},"extra":{{"$ref":"missing.json"}}}}}}"#
+        );
+        let server = spawn_test_http(listener, vec![schema]);
+        let mappings = json!([{
+            "name": "RemoteRef",
+            "schema_path": format!("{base}/schema.json"),
+            "patterns": [{"path": "data.json", "kind": "File"}]
+        }]);
+        let service = JsonSchemaLanguageService::new(Some(temp.root.clone()), &mappings)
+            .with_remote_settings(remote_settings(false, false, false));
+        let document = temp.root.join("data.json");
+        let diagnostics =
+            service.validate_document(&document, r#"{"name": 1, "extra": {"any": true}}"#);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
+        let _ = server.join();
+    }
+
+    #[test]
+    fn prefer_remote_schemas_refreshes_shared_cache_after_service_recreation() {
+        let temp = TempDir::new("prefer");
+        let v1 = r#"{"type":"object","required":["a"]}"#.to_string();
+        let v2 = r#"{"type":"object","required":["b"]}"#.to_string();
+        let (listener, base) = bind_test_http();
+        let server = spawn_test_http(listener, vec![v1, v2]);
+        let url = format!("{base}/schema.json");
+        let mappings = json!([{
+            "name": "Remote",
+            "schema_path": url,
+            "patterns": [{"path": "data.json", "kind": "File"}]
+        }]);
+        let document = temp.root.join("data.json");
+        let cached = JsonSchemaLanguageService::new(Some(temp.root.clone()), &mappings)
+            .with_remote_settings(remote_settings(false, false, false));
+        assert!(
+            cached
+                .validate_document(&document, r#"{"a": 1}"#)
+                .is_empty()
+        );
+        let reused = JsonSchemaLanguageService::new(Some(temp.root.clone()), &mappings)
+            .with_remote_settings(remote_settings(false, false, false));
+        let diagnostics = reused.validate_document(&document, r#"{"b": 1}"#);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert!(diagnostics[0].message.contains("a"));
+        let refreshed = JsonSchemaLanguageService::new(Some(temp.root.clone()), &mappings)
+            .with_remote_settings(remote_settings(false, false, true));
+        let diagnostics = refreshed.validate_document(&document, r#"{"a": 1}"#);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert!(diagnostics[0].message.contains("b"));
+        let _ = server.join();
     }
 }

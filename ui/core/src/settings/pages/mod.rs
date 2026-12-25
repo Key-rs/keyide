@@ -50,7 +50,7 @@ mod keymap;
 pub mod keymap_data;
 mod language_default_xml_schemas_page;
 pub(crate) mod language_json_schema_page;
-mod language_json_schema_remote_page;
+pub(crate) mod language_json_schema_remote_page;
 mod language_region_page;
 mod language_xml_catalog_page;
 mod live_preview_page;

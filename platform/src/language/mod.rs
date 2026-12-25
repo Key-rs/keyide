@@ -12,6 +12,7 @@ pub mod psi;
 pub mod registry;
 pub mod restart;
 pub mod router;
+pub mod schema_store;
 pub mod syntax;
 pub mod template_data;
 pub mod text;
@@ -24,7 +25,9 @@ pub use descriptor::{
 };
 pub use edits::apply_text_edits;
 pub use grazi::{GRAZI_DIAGNOSTIC_SOURCE, GraziLanguageService, GraziRuleInfo, grazi_rule_catalog};
-pub use json_schema::{JSON_SCHEMA_DIAGNOSTIC_SOURCE, JsonSchemaLanguageService};
+pub use json_schema::{
+    JSON_SCHEMA_DIAGNOSTIC_SOURCE, JsonSchemaLanguageService, JsonSchemaRemoteSettings,
+};
 pub use lsp::{LspClient, LspLanguageService, LspServer, file_uri_to_path, path_to_file_uri};
 pub use psi::{
     MAX_PSI_INJECTIONS, PsiByteRange, PsiContribution, PsiDiagnostic, PsiDocument, PsiElementRef,
@@ -42,6 +45,7 @@ pub use router::{
     DEFAULT_LSP_FEATURE_TIMEOUT, FeatureSource, LanguageFeature, LanguageFeatureRouter,
     PSI_DIAGNOSTIC_SOURCE, RouteMeta, Routed, RoutedLocation,
 };
+pub use schema_store::{SCHEMASTORE_CATALOG_URL, SchemaCatalogEntry};
 pub use syntax::{
     FoldRange, SyntaxEngine, SyntaxError, SyntaxLanguage, SyntaxRegistry, SyntaxSnapshot,
     SyntaxSpan,

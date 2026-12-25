@@ -15,6 +15,7 @@ pub struct SettingsProductData {
     pub live_templates_json: &'static str,
     pub file_type_ignored_patterns: &'static [&'static str],
     pub xml_appearance_plugin: Option<&'static str>,
+    pub schema_store_catalog_url: String,
 }
 
 impl SettingsProductData {
@@ -32,6 +33,8 @@ impl SettingsProductData {
             live_templates_json: "[]",
             file_type_ignored_patterns: &[],
             xml_appearance_plugin: None,
+            schema_store_catalog_url: keyide_platform::language::SCHEMASTORE_CATALOG_URL
+                .to_string(),
         }
     }
 }
@@ -76,4 +79,13 @@ pub(super) fn xml_appearance_plugin(cx: &App) -> Option<&'static str> {
     cx.try_global::<CurrentProductData>()
         .and_then(|state| state.0.as_ref())
         .and_then(|data| data.xml_appearance_plugin)
+}
+
+pub(super) fn schema_store_catalog_url(cx: &App) -> String {
+    cx.try_global::<CurrentProductData>()
+        .and_then(|state| state.0.as_ref())
+        .map_or_else(
+            || keyide_platform::language::SCHEMASTORE_CATALOG_URL.to_string(),
+            |data| data.schema_store_catalog_url.clone(),
+        )
 }

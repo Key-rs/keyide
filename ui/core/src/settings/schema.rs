@@ -552,6 +552,7 @@ pub fn register_schema(application: &Application) -> Result<(), SettingsError> {
         service.register(&updater_settings_key())?;
     }
     crate::settings::pages::language_json_schema_page::register_settings(service)?;
+    crate::settings::pages::language_json_schema_remote_page::register_settings(service)?;
     crate::settings::pages::editor_grazi_page::register_settings(service)?;
     if !service.is_registered(ADVANCED_RECENT_FILES_KEY) {
         service.register(&recent_files_limit_key())?;

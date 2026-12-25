@@ -78,6 +78,8 @@ pub fn install(cx: &mut App) {
             live_templates_json: DEFAULT_TEMPLATES_JSON,
             file_type_ignored_patterns: FILE_TYPE_IGNORED_PATTERNS,
             xml_appearance_plugin: Some("com.intellij.xml"),
+            schema_store_catalog_url: keyide_platform::language::SCHEMASTORE_CATALOG_URL
+                .to_string(),
         },
     );
 }

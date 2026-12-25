@@ -6,10 +6,13 @@ use std::sync::Arc;
 
 use keyide_platform::application::Project;
 use keyide_platform::language::{
-    GraziLanguageService, JsonSchemaLanguageService, LanguageClientInfo, LanguageServerConfig,
-    LanguageService, merge_language_services,
+    GraziLanguageService, JsonSchemaLanguageService, JsonSchemaRemoteSettings, LanguageClientInfo,
+    LanguageServerConfig, LanguageService, merge_language_services,
 };
 use keyide_ui::api::runtime::language::LanguageRuntimeOptions;
+
+/// IntelliJ Community `jsonSchema/implicitSchemas.json`（Apache-2.0）常用文件名隐式 Schema 列表。
+const IMPLICIT_SCHEMAS_JSON: &str = include_str!("../resources/json_schema/implicit_schemas.json");
 
 /// 产品 LSP 客户端身份（平台 `clientInfo` 由产品注入，不硬编码进平台层）。
 pub fn language_client_info() -> LanguageClientInfo {
@@ -76,16 +79,43 @@ pub fn builtin_language_service(
                 "language.json-schema.mappings"
             ))
             .unwrap_or(keyide_platform::serde_json::Value::Null);
-        let remote_enabled = settings
-            .get_raw(keyide_platform::product_settings_key_prefix!(
-                "language.json-schema.remote.remote_activity_enabled"
-            ))
-            .ok()
-            .and_then(|value| value.as_bool())
-            .unwrap_or(true);
+        let bool_setting = |key: &str, default: bool| {
+            settings
+                .get_raw(key)
+                .ok()
+                .and_then(|value| value.as_bool())
+                .unwrap_or(default)
+        };
+        let remote = JsonSchemaRemoteSettings {
+            remote_activity_enabled: bool_setting(
+                keyide_platform::product_settings_key_prefix!(
+                    "language.json-schema.remote.remote_activity_enabled"
+                ),
+                true,
+            ),
+            catalog_enabled: bool_setting(
+                keyide_platform::product_settings_key_prefix!(
+                    "language.json-schema.remote.catalog_enabled"
+                ),
+                true,
+            ),
+            implicit_schemas_enabled: bool_setting(
+                keyide_platform::product_settings_key_prefix!(
+                    "language.json-schema.remote.implicit_schemas_enabled"
+                ),
+                true,
+            ),
+            prefer_remote_schemas: bool_setting(
+                keyide_platform::product_settings_key_prefix!(
+                    "language.json-schema.remote.prefer_remote_schemas"
+                ),
+                false,
+            ),
+        };
         services.push(Arc::new(
             JsonSchemaLanguageService::new(project.root().map(Path::to_path_buf), &mappings)
-                .with_remote_enabled(remote_enabled),
+                .with_remote_settings(remote)
+                .with_implicit_schemas_json(IMPLICIT_SCHEMAS_JSON),
         ));
     }
     if supports_grazi_language(language_id) {
@@ -135,5 +165,30 @@ pub fn product_options() -> LanguageRuntimeOptions {
             format!("--compile-commands-dir={}", dir.display())
         }),
         builtin_language_service: Some(Rc::new(builtin_language_service)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn implicit_schema_resource_contains_known_json_file_names() {
+        let entries =
+            keyide_platform::language::schema_store::parse_catalog_text(IMPLICIT_SCHEMAS_JSON)
+                .expect("解析隐式 Schema 资源");
+        assert_eq!(entries.len(), 45);
+        assert!(entries.iter().any(|entry| {
+            entry
+                .file_match
+                .iter()
+                .any(|mask| mask == "pyrightconfig.json")
+        }));
+        assert!(entries.iter().any(|entry| {
+            entry
+                .file_match
+                .iter()
+                .any(|mask| mask == "CMakePresets.json")
+        }));
     }
 }
