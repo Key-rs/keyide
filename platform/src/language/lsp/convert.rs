@@ -449,6 +449,7 @@ pub fn code_actions_from_lsp(
             kind: action.kind.map(|kind| kind.as_str().to_string()),
             edits,
             is_preferred: action.is_preferred.unwrap_or(false),
+            data: action.data.map(|value| value.to_string()),
         });
     }
     actions

@@ -284,6 +284,8 @@ pub struct CodeAction {
     pub kind: Option<String>,
     pub edits: Vec<TextEdit>,
     pub is_preferred: bool,
+    /// Opaque JSON payload for host-side side effects (e.g. Grazi exception quick fix).
+    pub data: Option<String>,
 }
 
 /// LSP `clientInfo` 身份：由产品/宿主提供，平台不硬编码产品名或版本。
@@ -514,6 +516,11 @@ pub trait LanguageService: Send + Sync {
     fn code_actions(&self, path: &Path, range: TextRange) -> LanguageFuture<Vec<CodeAction>> {
         let _ = (path, range);
         unsupported("code_actions")
+    }
+
+    /// Called by the editor host after a code action carrying `data` has been performed.
+    fn apply_code_action_data(&self, data: &str) {
+        let _ = data;
     }
 
     /// 语义 token 图例；`None` 表示服务不支持 semanticTokens 或未协商图例。

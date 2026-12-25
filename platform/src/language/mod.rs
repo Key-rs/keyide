@@ -4,6 +4,7 @@ pub mod analysis_exclusions;
 pub mod composite;
 pub mod descriptor;
 pub mod edits;
+pub mod grazi;
 pub mod inspections;
 pub mod json_schema;
 pub mod lsp;
@@ -22,6 +23,7 @@ pub use descriptor::{
     merge_language_server_overrides,
 };
 pub use edits::apply_text_edits;
+pub use grazi::{GRAZI_DIAGNOSTIC_SOURCE, GraziLanguageService, GraziRuleInfo, grazi_rule_catalog};
 pub use json_schema::{JSON_SCHEMA_DIAGNOSTIC_SOURCE, JsonSchemaLanguageService};
 pub use lsp::{LspClient, LspLanguageService, LspServer, file_uri_to_path, path_to_file_uri};
 pub use psi::{

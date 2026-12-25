@@ -1,21 +1,25 @@
 //! 设置窗口「语法和风格」页（`editor.grazi`，IDEA Community bundled Grazie）。
 //!
 //! 依据 `.scratch/specs/editor-grazi.md`：Application 作用域三键 `checking_context` /
-//! `suppressed` / `rule_changes`；Scope 页签真实文件类型列表与检查位置四复选；Rules 页签在
-//! 无规则提供程序时显示真实空态（不伪造规则）；Exceptions 页签真实展示/删除已存例外。
+//! `suppressed` / `rule_changes`；Scope 页签真实文件类型列表与检查位置四复选；Rules 页签
+//! 展示 Harper 的真实规则清单并可勾选；Exceptions 页签支持添加/删除真实例外并由运行时消费。
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::api::design::Settings;
+use crate::api::kit::component::input::InputState;
 use crate::api::kit::prelude::FluentBuilder as _;
 use crate::api::kit::{
-    AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Entity,
+    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, Window, div, px,
 };
 use crate::api::settings::ui::controls;
+use keyide_platform::application::Project;
+use keyide_platform::language::grazi_rule_catalog;
 use keyide_platform::serde_json::{Value, json};
-use keyide_platform::settings::{SettingScope, SettingsService};
+use keyide_platform::settings::{SettingScope, SettingsError, SettingsService};
 
 use super::SettingsPagesHost;
 use super::raw_keys::RawKeySet;
@@ -162,15 +166,27 @@ struct CheckingDraft {
     language_checks: Vec<bool>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct RuleDraft {
+    id: String,
+    enabled: bool,
+    default_enabled: bool,
+}
+
 struct InnerState {
     settings: Option<SettingsService>,
+    project: Option<Project>,
+    window: Option<AnyWindowHandle>,
     active_tab: usize,
     checked: CheckingDraft,
     baseline_checked: CheckingDraft,
     suppressed: Vec<String>,
     baseline_suppressed: Vec<String>,
     selected_suppressed: Option<usize>,
+    exception_error: Option<String>,
     rule_changes: Value,
+    rules: Vec<RuleDraft>,
+    baseline_rules: Vec<RuleDraft>,
 }
 
 impl InnerState {
@@ -218,10 +234,39 @@ impl InnerState {
         self.baseline_suppressed = suppressed.clone();
         self.suppressed = suppressed;
         self.selected_suppressed = None;
-        self.rule_changes = loaded
+        self.exception_error = None;
+        let rule_changes = loaded
             .get("rule_changes")
             .cloned()
             .unwrap_or_else(default_rule_changes);
+        let enabled = rule_changes
+            .get("user_enabled_rules")
+            .map(strings_from)
+            .unwrap_or_default();
+        let disabled = rule_changes
+            .get("user_disabled_rules")
+            .map(strings_from)
+            .unwrap_or_default();
+        self.rules = grazi_rule_catalog()
+            .into_iter()
+            .map(|rule| {
+                let default_enabled = rule.enabled;
+                let enabled_now = if enabled.iter().any(|id| id == &rule.id) {
+                    true
+                } else if disabled.iter().any(|id| id == &rule.id) {
+                    false
+                } else {
+                    default_enabled
+                };
+                RuleDraft {
+                    id: rule.id,
+                    enabled: enabled_now,
+                    default_enabled,
+                }
+            })
+            .collect();
+        self.baseline_rules = self.rules.clone();
+        self.rule_changes = rule_changes;
     }
 
     fn context_value(&self) -> Value {
@@ -252,7 +297,9 @@ impl InnerState {
         let mut suppressed = self.suppressed.clone();
         suppressed.sort();
         suppressed.dedup();
-        self.checked != self.baseline_checked || suppressed != self.baseline_suppressed
+        self.checked != self.baseline_checked
+            || suppressed != self.baseline_suppressed
+            || self.rules != self.baseline_rules
     }
 
     fn updates(&self) -> Vec<(String, SettingScope, Value)> {
@@ -278,7 +325,31 @@ impl InnerState {
                 json!(suppressed),
             ));
         }
-        let _ = self.rule_changes;
+        if self.rules != self.baseline_rules {
+            let enabled: Vec<&str> = self
+                .rules
+                .iter()
+                .filter(|rule| rule.enabled && !rule.default_enabled)
+                .map(|rule| rule.id.as_str())
+                .collect();
+            let disabled: Vec<&str> = self
+                .rules
+                .iter()
+                .filter(|rule| !rule.enabled && rule.default_enabled)
+                .map(|rule| rule.id.as_str())
+                .collect();
+            let mut changes = self.rule_changes.clone();
+            if !changes.is_object() {
+                changes = default_rule_changes();
+            }
+            changes["user_enabled_rules"] = json!(enabled);
+            changes["user_disabled_rules"] = json!(disabled);
+            updates.push((
+                keys.key_of("rule_changes"),
+                SettingScope::Application,
+                changes,
+            ));
+        }
         updates
     }
 
@@ -289,21 +360,26 @@ impl InnerState {
         suppressed.dedup();
         self.suppressed = suppressed.clone();
         self.baseline_suppressed = suppressed;
+        self.baseline_rules = self.rules.clone();
     }
 }
 
 pub(super) struct EditorGraziPageModule {
     state: Rc<RefCell<InnerState>>,
+    exception_input: Entity<InputState>,
 }
 
 pub(super) fn init_page(
-    _window: &mut Window,
-    _cx: &mut Context<SettingsPagesHost>,
+    window: &mut Window,
+    cx: &mut Context<SettingsPagesHost>,
     init: PageInitContext,
 ) -> EditorGraziPageModule {
     let _ = keys().register(init.settings.as_ref());
+    let exception_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
     let state = Rc::new(RefCell::new(InnerState {
         settings: init.settings,
+        project: init.project,
+        window: Some(window.window_handle()),
         active_tab: 0,
         checked: CheckingDraft {
             strings: false,
@@ -322,10 +398,16 @@ pub(super) fn init_page(
         suppressed: Vec::new(),
         baseline_suppressed: Vec::new(),
         selected_suppressed: None,
+        exception_error: None,
         rule_changes: default_rule_changes(),
+        rules: Vec::new(),
+        baseline_rules: Vec::new(),
     }));
     state.borrow_mut().load();
-    EditorGraziPageModule { state }
+    EditorGraziPageModule {
+        state,
+        exception_input,
+    }
 }
 
 impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
@@ -339,6 +421,10 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
 
     fn key_prefix(&self) -> &'static str {
         PREFIX
+    }
+
+    fn input_entities(&self, _host: &SettingsPagesHost, _cx: &App) -> Vec<Entity<InputState>> {
+        vec![self.exception_input.clone()]
     }
 
     fn is_dirty(&self, _host: &SettingsPagesHost, _cx: &App) -> bool {
@@ -355,6 +441,25 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
 
     fn mark_saved(&mut self, _host: &mut SettingsPagesHost, _cx: &mut Context<SettingsPagesHost>) {
         self.state.borrow_mut().mark_saved();
+    }
+
+    fn after_apply(
+        &mut self,
+        _host: &mut SettingsPagesHost,
+        _application: Option<&keyide_platform::application::Application>,
+        cx: &mut Context<SettingsPagesHost>,
+    ) -> Result<(), String> {
+        self.state.borrow_mut().mark_saved();
+        let (project, window) = {
+            let s = self.state.borrow();
+            (s.project.clone(), s.window)
+        };
+        if let (Some(project), Some(window)) = (project, window)
+            && let Some(host) = crate::host::settings_host(cx)
+        {
+            host.reload_language(cx, Some(window), &project);
+        }
+        Ok(())
     }
 
     fn discard(
@@ -375,13 +480,15 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
         cx: &mut Context<SettingsPagesHost>,
     ) -> AnyElement {
         let weak = cx.weak_entity();
-        let (active_tab, checked, suppressed, selected) = {
+        let (active_tab, checked, suppressed, selected, rules, exception_error) = {
             let s = self.state.borrow();
             (
                 s.active_tab,
                 s.checked.clone(),
                 s.suppressed.clone(),
                 s.selected_suppressed,
+                s.rules.clone(),
+                s.exception_error.clone(),
             )
         };
         let tab = |label: &'static str, index: usize, x: f32, w: f32| {
@@ -577,19 +684,126 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
                 }
             }
             1 => {
-                page = page.child(widgets::label_box(
-                    "settings-editor-grazi-rules-empty",
-                    "没有可用的语法规则。",
-                    0.,
-                    51.,
-                    596.,
-                    17.,
-                    style,
-                    style.text_secondary,
-                    13.,
-                ));
+                let mut rows = Vec::new();
+                for (index, rule) in rules.iter().enumerate() {
+                    let state = Rc::clone(&self.state);
+                    let weak_row = weak.clone();
+                    rows.push(
+                        div()
+                            .id(format!("settings-editor-grazi-rule-{index}"))
+                            .test_support()
+                            .h(px(24.))
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .pl(px(4.))
+                            .cursor_pointer()
+                            .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                let mut s = state.borrow_mut();
+                                if let Some(rule) = s.rules.get_mut(index) {
+                                    rule.enabled = !rule.enabled;
+                                }
+                                drop(s);
+                                let _ = weak_row.update(cx, |_, cx| cx.notify());
+                            })
+                            .child(controls::checkbox_box(
+                                format!("settings-editor-grazi-rule-check-{index}"),
+                                rule.enabled,
+                                true,
+                                style,
+                                {
+                                    let state = Rc::clone(&self.state);
+                                    let weak_check = weak.clone();
+                                    let enabled = rule.enabled;
+                                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                        let mut s = state.borrow_mut();
+                                        if let Some(rule) = s.rules.get_mut(index) {
+                                            rule.enabled = !enabled;
+                                        }
+                                        drop(s);
+                                        let _ = weak_check.update(cx, |_, cx| cx.notify());
+                                    }
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(style.text)
+                                    .child(rule.id.clone()),
+                            ),
+                    );
+                }
+                page = page.child(
+                    div()
+                        .id("settings-editor-grazi-rules-list")
+                        .test_support()
+                        .absolute()
+                        .left(px(0.))
+                        .top(px(46.))
+                        .w(px(596.))
+                        .h(px(488.))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .children(rows),
+                );
             }
             _ => {
+                page = page.child(widgets::input_box(
+                    "settings-editor-grazi-exception-input",
+                    &self.exception_input,
+                    "输入例外词或短语",
+                    30.,
+                    48.,
+                    300.,
+                    24.,
+                    true,
+                    style,
+                ));
+                {
+                    let state = Rc::clone(&self.state);
+                    let weak_add = weak.clone();
+                    let exception_input = self.exception_input.clone();
+                    page = page.child(
+                        div()
+                            .id("settings-editor-grazi-exception-add")
+                            .aria_label("添加例外")
+                            .test_support()
+                            .absolute()
+                            .left(px(338.))
+                            .top(px(48.))
+                            .w(px(52.))
+                            .h(px(24.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_1()
+                            .border_color(style.border)
+                            .rounded(px(4.))
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .text_color(style.text)
+                            .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                                let text = exception_input.read(cx).value().trim().to_string();
+                                let mut s = state.borrow_mut();
+                                if text.is_empty() {
+                                    s.exception_error = Some("请输入例外词或短语。".to_string());
+                                } else if s.suppressed.iter().any(|item| item == &text) {
+                                    s.exception_error = Some("该例外已存在。".to_string());
+                                } else {
+                                    s.suppressed.push(text);
+                                    s.exception_error = None;
+                                    exception_input.update(cx, |input, cx| {
+                                        input.set_value("", window, cx);
+                                    });
+                                }
+                                drop(s);
+                                let _ = weak_add.update(cx, |_, cx| cx.notify());
+                            })
+                            .child("添加"),
+                    );
+                }
                 page = page.child(widgets::icon_button(
                     "settings-editor-grazi-exception-remove",
                     "移除例外",
@@ -617,6 +831,19 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
                         }
                     },
                 ));
+                if let Some(error) = exception_error.as_deref() {
+                    page = page.child(widgets::label_box(
+                        "settings-editor-grazi-exception-error",
+                        error,
+                        30.,
+                        76.,
+                        360.,
+                        16.,
+                        style,
+                        style.error,
+                        11.,
+                    ));
+                }
                 if suppressed.is_empty() {
                     page = page.child(widgets::label_box(
                         "settings-editor-grazi-exception-empty",
@@ -662,6 +889,10 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
             }
         }
         page.into_any_element()
+    }
+
+    fn debug_input(&self, _host: &SettingsPagesHost, field: &str) -> Option<Entity<InputState>> {
+        (field == "exception").then(|| self.exception_input.clone())
     }
 
     fn debug_value(&self, _host: &SettingsPagesHost, field: &str) -> Option<String> {

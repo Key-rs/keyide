@@ -1536,6 +1536,13 @@ impl EditorSession {
         self.refresh_diagnostics(index, cx);
     }
 
+    /// 由编辑器 provider（如快速修复）触发重新拉取指定文档的诊断。
+    pub fn refresh_pulled_diagnostics(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if let Some(index) = self.open_index(path) {
+            self.schedule_pull_diagnostics(index, cx);
+        }
+    }
+
     /// 当前标签的合并诊断快照（LSP 优先 + PSI 语法诊断）。
     #[allow(dead_code)] // 测试/诊断查询入口（Problems 面板走 all_diagnostics）
     pub fn diagnostics_for_path(&self, path: &Path) -> Vec<PlatformDiagnostic> {

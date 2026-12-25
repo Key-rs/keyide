@@ -158,14 +158,39 @@ fn grazi_page_scope_tabs_apply_and_geometry(cx: &mut TestAppContext) {
         Some("已勾选")
     );
     h.click(cx, "settings-editor-grazi-tab-1");
-    assert_eq!(
-        h.label(cx, "settings-editor-grazi-rules-empty").as_deref(),
-        Some("没有可用的语法规则。")
-    );
+    assert!(h.exists(cx, "settings-editor-grazi-rules-list"));
+    assert!(h.exists(cx, "settings-editor-grazi-rule-0"));
+    assert!(h.exists(cx, "settings-editor-grazi-rule-check-0"));
+    h.click(cx, "settings-editor-grazi-rule-0");
+    assert!(h.dirty(cx));
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    assert!(!h.dirty(cx));
+    let rules = h
+        .raw_application(cx, "idea.settings.editor.grazi.rule_changes")
+        .expect("应持久化 rule_changes");
+    let overrides = rules["user_enabled_rules"]
+        .as_array()
+        .map(Vec::len)
+        .unwrap_or(0)
+        + rules["user_disabled_rules"]
+            .as_array()
+            .map(Vec::len)
+            .unwrap_or(0);
+    assert_eq!(overrides, 1, "勾选一条规则应写回一个覆盖项: {rules}");
+
     h.click(cx, "settings-editor-grazi-tab-2");
     assert!(h.exists(cx, "settings-editor-grazi-exception-empty"));
-    assert!(!h.exists(cx, "settings-editor-grazi-exception-add"));
-    assert!(!h.exists(cx, "settings-editor-grazi-exception-empty-hint"));
+    assert!(h.exists(cx, "settings-editor-grazi-exception-add"));
+    assert!(h.exists(cx, "settings-editor-grazi-exception-input"));
+    h.set_page_input(cx, "exception", "zorblax");
+    h.click(cx, "settings-editor-grazi-exception-add");
+    assert!(h.exists(cx, "settings-editor-grazi-exception-row-0"));
+    assert!(h.dirty(cx));
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    assert_eq!(
+        h.raw_application(cx, "idea.settings.editor.grazi.suppressed"),
+        Some(json!(["zorblax"]))
+    );
     h.click(cx, "settings-editor-grazi-tab-0");
     assert!(h.exists(cx, "settings-editor-grazi-languages-box"));
 

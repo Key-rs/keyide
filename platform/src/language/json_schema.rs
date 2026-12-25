@@ -1,28 +1,21 @@
-//! JSON Schema 文档校验（SET-9）：平台内置的本地语言服务。
+//! JSON Schema 文档校验（SET-9）：平台内置的本地/远程语言服务。
 //!
-//! 供产品经 [`LanguageRuntimeOptions`](keyide_ui 语言运行时) 注入；服务读取项目设置中的
-//! `language.json-schema.mappings` 值（由产品传入原始 JSON），按 File / Pattern / Directory
-//! 匹配当前 `.json` 文档，并读取本地 `schema_path` 做离线校验。`http://` / `https://`
-//! 远程 schema 不发起网络请求；未映射、缺文件或损坏 schema 不产生诊断（不伪造结果）。
+//! 校验引擎使用 `jsonschema`（Draft 4/6/7/2019-09/2020-12，含 `format` 断言、本地/远程
+//! `$ref`、`/json-text` 之外的完整关键字实现）。服务读取项目设置中的
+//! `language.json-schema.mappings` 值，按 File / Pattern / Directory 匹配当前 `.json`
+//! 文档，并读取本地或 `http(s)` 远程 `schema_path` 校验。
 //!
-//! 支持的 JSON Schema 关键字子集（Draft 4/6/7/2019-09/2020-12 的常用部分）：
-//! `$ref`（本地指针与 `definitions`/`$defs`）、布尔 schema、`type`、`enum`、`const`、
-//! `minimum`/`maximum`/`exclusiveMinimum`/`exclusiveMaximum`/`multipleOf`、
-//! `minLength`/`maxLength`/`pattern`、`items`/`prefixItems`/`additionalItems`、
-//! `minItems`/`maxItems`/`uniqueItems`/`contains`、`properties`/`patternProperties`/
-//! `additionalProperties`/`required`/`minProperties`/`maxProperties`/`propertyNames`、
-//! `dependencies`、`allOf`/`anyOf`/`oneOf`/`not`/`if`/`then`/`else`。未列出的关键字
-//! 按 JSON Schema 注解语义忽略；不支持跨文件/远程 `$ref` 与 `format` 断言。
-//!
-//! JSON 语法错误始终报告（所有 `.json` 文档）；Schema 违规仅在有匹配映射时报告。
-//! 诊断位置来自轻量语法扫描器，精确到属性值/数组项范围；消息为面向中文界面的简短说明。
+//! 远程 Schema 通过 `ureq` 按需获取：拒绝带用户信息的 URL、限制大小与超时、同一 URL
+//! 解析结果进程内缓存 5 分钟；下载失败不产生伪造诊断。`$ref` 通过自定义 retriever 复用
+//! 同一套缓存/下载规则。JSON 语法错误始终报告；Schema 违规仅在有匹配映射时报告。
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
+use jsonschema::{Retrieve, Uri, Validator};
 use serde_json::Value;
 
 use super::text::byte_offset_to_line_column;
@@ -32,7 +25,9 @@ use super::types::{
 };
 
 pub const JSON_SCHEMA_DIAGNOSTIC_SOURCE: &str = "JSON Schema";
-const MAX_SCHEMA_DEPTH: usize = 64;
+const MAX_REMOTE_SCHEMA_BYTES: u64 = 2 * 1024 * 1024;
+const REMOTE_TIMEOUT: Duration = Duration::from_secs(10);
+const REMOTE_CACHE_TTL: Duration = Duration::from_secs(300);
 
 /// 平台内置的 JSON Schema 文档校验服务（`LanguageService` 实现）。
 #[derive(Clone)]
@@ -43,8 +38,10 @@ pub struct JsonSchemaLanguageService {
 struct JsonSchemaServiceInner {
     root: Option<PathBuf>,
     mappings: Vec<MappingRule>,
+    remote_enabled: bool,
     documents: RwLock<BTreeMap<PathBuf, CachedDocument>>,
-    schemas: RwLock<BTreeMap<PathBuf, CachedSchema>>,
+    schemas: Arc<RwLock<BTreeMap<String, CachedSchema>>>,
+    validators: RwLock<BTreeMap<String, Arc<Validator>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -58,6 +55,7 @@ struct CachedDocument {
 #[derive(Clone)]
 struct CachedSchema {
     modified: Option<SystemTime>,
+    fetched: Option<Instant>,
     schema: Option<Arc<Value>>,
 }
 
@@ -89,10 +87,29 @@ impl JsonSchemaLanguageService {
             inner: Arc::new(JsonSchemaServiceInner {
                 root,
                 mappings: parse_mappings(mappings),
+                remote_enabled: true,
                 documents: RwLock::new(BTreeMap::new()),
-                schemas: RwLock::new(BTreeMap::new()),
+                schemas: Arc::new(RwLock::new(BTreeMap::new())),
+                validators: RwLock::new(BTreeMap::new()),
             }),
         }
+    }
+
+    /// 是否允许远程 http(s) Schema（对应 `language.json-schema.remote.remote_activity_enabled`）。
+    pub fn with_remote_enabled(mut self, enabled: bool) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.remote_enabled = enabled;
+        } else {
+            self.inner = Arc::new(JsonSchemaServiceInner {
+                root: self.inner.root.clone(),
+                mappings: self.inner.mappings.clone(),
+                remote_enabled: enabled,
+                documents: RwLock::new(BTreeMap::new()),
+                schemas: Arc::clone(&self.inner.schemas),
+                validators: RwLock::new(BTreeMap::new()),
+            });
+        }
+        self
     }
 
     /// 直接对一段 JSON 文本做映射匹配与校验（测试/诊断入口，不写文档缓存）。
@@ -198,32 +215,32 @@ impl JsonSchemaServiceInner {
         let Some(schema) = self.load_schema(&mapping.schema_path) else {
             return Vec::new();
         };
+        let Some(validator) = self.validator_for(&mapping.schema_path, schema.as_ref()) else {
+            return Vec::new();
+        };
         let spans = SpanTree::parse(text).unwrap_or(SpanTree {
             span: 0..text.len(),
             kind: SpanKind::Scalar,
         });
-        let mut issues = Vec::new();
-        validate_value(
-            &value,
-            &spans,
-            schema.as_ref(),
-            schema.as_ref(),
-            &mut issues,
-            0,
-        );
-        let mut diagnostics: Vec<Diagnostic> = issues
-            .into_iter()
-            .map(|issue| issue_to_diagnostic(text, issue))
+        let mut diagnostics: Vec<Diagnostic> = validator
+            .iter_errors(&value)
+            .map(|error| {
+                let pointer = error.instance_path().as_str();
+                let span = spans.resolve_pointer(pointer);
+                error_to_diagnostic(text, span, &error)
+            })
             .collect();
         diagnostics.sort_by(|left, right| {
             (
                 left.range.start.line,
                 left.range.start.character,
+                &left.code,
                 &left.message,
             )
                 .cmp(&(
                     right.range.start.line,
                     right.range.start.character,
+                    &right.code,
                     &right.message,
                 ))
         });
@@ -286,8 +303,9 @@ impl JsonSchemaServiceInner {
         let modified = std::fs::metadata(&resolved)
             .ok()
             .and_then(|metadata| metadata.modified().ok());
+        let key = resolved.to_string_lossy().into_owned();
         if let Ok(cache) = self.schemas.read()
-            && let Some(cached) = cache.get(&resolved)
+            && let Some(cached) = cache.get(&key)
             && cached.modified == modified
         {
             return cached.schema.clone();
@@ -298,15 +316,110 @@ impl JsonSchemaServiceInner {
             .map(Arc::new);
         if let Ok(mut cache) = self.schemas.write() {
             cache.insert(
-                resolved,
+                key,
                 CachedSchema {
                     modified,
+                    fetched: None,
                     schema: schema.clone(),
                 },
             );
         }
         schema
     }
+}
+
+/// Content identity for validator cache entries (remote/local schema changes alter it).
+fn cache_identity(schema: &Value) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    schema.to_string().hash(&mut hasher);
+    hasher.finish()
+}
+
+struct CachedSchemaRetriever {
+    root: Option<PathBuf>,
+    schemas: Arc<RwLock<BTreeMap<String, CachedSchema>>>,
+}
+
+impl Retrieve for CachedSchemaRetriever {
+    fn retrieve(
+        &self,
+        uri: &Uri<String>,
+    ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+        let raw = uri.as_str();
+        if is_remote_path(raw) {
+            if let Ok(cache) = self.schemas.read()
+                && let Some(cached) = cache.get(raw)
+                && let Some(schema) = &cached.schema
+                && cached
+                    .fetched
+                    .is_some_and(|at| at.elapsed() < REMOTE_CACHE_TTL)
+            {
+                return Ok((**schema).clone());
+            }
+            let schema = fetch_remote_schema(raw)?;
+            if let Ok(mut cache) = self.schemas.write() {
+                cache.insert(
+                    raw.to_string(),
+                    CachedSchema {
+                        modified: None,
+                        fetched: Some(Instant::now()),
+                        schema: Some(Arc::new(schema.clone())),
+                    },
+                );
+            }
+            return Ok(schema);
+        }
+        let path = file_uri_to_path(raw).or_else(|| {
+            let path = Path::new(raw);
+            if path.is_absolute() {
+                Some(path.to_path_buf())
+            } else {
+                self.root.as_ref().map(|root| root.join(path))
+            }
+        });
+        let Some(path) = path else {
+            return Err(format!("不支持的 Schema 引用: {raw}").into());
+        };
+        let text = std::fs::read_to_string(&path)?;
+        let schema = serde_json::from_str::<Value>(&text)?;
+        Ok(schema)
+    }
+}
+
+fn fetch_remote_schema(url: &str) -> Result<Value, String> {
+    let parsed = url::Url::parse(url).map_err(|error| format!("Schema URL 无效: {error}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("仅支持 http(s) Schema URL".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Schema URL 不得包含用户信息".to_string());
+    }
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(REMOTE_TIMEOUT))
+        .max_redirects(3)
+        .build();
+    let agent = ureq::Agent::new_with_config(config);
+    let mut response = agent
+        .get(url)
+        .call()
+        .map_err(|error| format!("下载 Schema 失败: {error}"))?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_REMOTE_SCHEMA_BYTES)
+        .read_to_string()
+        .map_err(|error| format!("读取 Schema 失败: {error}"))?;
+    serde_json::from_str::<Value>(&body).map_err(|error| format!("Schema JSON 无效: {error}"))
+}
+
+fn file_uri_to_path(raw: &str) -> Option<PathBuf> {
+    let url = url::Url::parse(raw).ok()?;
+    if url.scheme() != "file" {
+        return None;
+    }
+    url.to_file_path().ok()
 }
 
 fn is_json_path(path: &Path) -> bool {
@@ -483,15 +596,8 @@ fn is_remote_path(path: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// JSON syntax / schema validation
+// Diagnostics
 // ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug)]
-struct Issue {
-    span: Range<usize>,
-    message: String,
-    code: &'static str,
-}
 
 fn syntax_diagnostic(error: &serde_json::Error) -> Diagnostic {
     let line = error.line().saturating_sub(1) as u32;
@@ -507,614 +613,29 @@ fn syntax_diagnostic(error: &serde_json::Error) -> Diagnostic {
     }
 }
 
-fn issue_to_diagnostic(text: &str, issue: Issue) -> Diagnostic {
-    let start = byte_offset_to_line_column(text, issue.span.start.min(text.len()));
-    let mut end = byte_offset_to_line_column(text, issue.span.end.min(text.len()));
+fn error_to_diagnostic(
+    text: &str,
+    span: Range<usize>,
+    error: &jsonschema::ValidationError<'_>,
+) -> Diagnostic {
+    let start = byte_offset_to_line_column(text, span.start.min(text.len()));
+    let mut end = byte_offset_to_line_column(text, span.end.min(text.len()));
     if end <= start {
         end = LineColumn::new(start.line, start.character.saturating_add(1));
     }
+    let code = error
+        .schema_path()
+        .as_str()
+        .rsplit('/')
+        .next()
+        .filter(|segment| !segment.is_empty())
+        .unwrap_or("schema");
     Diagnostic {
         range: TextRange::new(start, end),
         severity: DiagnosticSeverity::Error,
-        message: issue.message,
+        message: error.to_string(),
         source: Some(JSON_SCHEMA_DIAGNOSTIC_SOURCE.to_string()),
-        code: Some(issue.code.to_string()),
-    }
-}
-
-fn push_issue(
-    issues: &mut Vec<Issue>,
-    span: &Range<usize>,
-    message: impl Into<String>,
-    code: &'static str,
-) {
-    issues.push(Issue {
-        span: span.clone(),
-        message: message.into(),
-        code,
-    });
-}
-
-fn type_matches(value: &Value, type_schema: &Value) -> bool {
-    match type_schema {
-        Value::String(expected) => matches_single_type(value, expected),
-        Value::Array(types) => types.iter().any(|expected| {
-            expected
-                .as_str()
-                .is_some_and(|name| matches_single_type(value, name))
-        }),
-        _ => true,
-    }
-}
-
-fn matches_single_type(value: &Value, expected: &str) -> bool {
-    match expected {
-        "null" => value.is_null(),
-        "boolean" => value.is_boolean(),
-        "object" => value.is_object(),
-        "array" => value.is_array(),
-        "number" => value.is_number(),
-        "integer" => {
-            value.is_i64()
-                || value.is_u64()
-                || value.as_f64().is_some_and(|number| number.fract() == 0.0)
-        }
-        "string" => value.is_string(),
-        // 未知/不支持的类型名按注解忽略，避免对合法文档误报。
-        _ => true,
-    }
-}
-
-fn describe_type(type_schema: &Value) -> String {
-    match type_schema {
-        Value::String(name) => name.clone(),
-        Value::Array(types) => types
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join(" 或 "),
-        _ => "有效类型".to_string(),
-    }
-}
-
-fn resolve_ref<'a>(root: &'a Value, reference: &str) -> Option<&'a Value> {
-    let pointer = reference.strip_prefix('#')?;
-    if pointer.is_empty() {
-        return Some(root);
-    }
-    if !pointer.starts_with('/') {
-        return None;
-    }
-    let decoded = percent_decode(pointer)?;
-    root.pointer(&decoded)
-}
-
-fn percent_decode(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut output = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let high = *bytes.get(index + 1)?;
-            let low = *bytes.get(index + 2)?;
-            let high = (high as char).to_digit(16)?;
-            let low = (low as char).to_digit(16)?;
-            output.push((high * 16 + low) as u8);
-            index += 3;
-        } else {
-            output.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(output).ok()
-}
-
-fn is_valid(value: &Value, span: &SpanTree, schema: &Value, root: &Value, depth: usize) -> bool {
-    let mut issues = Vec::new();
-    validate_value(
-        value,
-        span,
-        schema,
-        root,
-        &mut issues,
-        depth.saturating_add(1),
-    );
-    issues.is_empty()
-}
-
-fn validate_value(
-    value: &Value,
-    span: &SpanTree,
-    schema: &Value,
-    root: &Value,
-    issues: &mut Vec<Issue>,
-    depth: usize,
-) -> bool {
-    let before = issues.len();
-    if depth > MAX_SCHEMA_DEPTH {
-        return true;
-    }
-    match schema {
-        Value::Bool(true) => return true,
-        Value::Bool(false) => {
-            push_issue(issues, &span.span, "此架构不允许任何值", "false-schema");
-            return false;
-        }
-        Value::Object(object) => {
-            if let Some(reference) = object.get("$ref").and_then(Value::as_str)
-                && let Some(target) = resolve_ref(root, reference)
-            {
-                validate_value(value, span, target, root, issues, depth + 1);
-            }
-            if let Some(type_schema) = object.get("type")
-                && !type_matches(value, type_schema)
-            {
-                push_issue(
-                    issues,
-                    &span.span,
-                    format!("类型应为 {}", describe_type(type_schema)),
-                    "type",
-                );
-                return false;
-            }
-            if let Some(values) = object.get("enum").and_then(Value::as_array)
-                && !values.iter().any(|candidate| candidate == value)
-            {
-                push_issue(issues, &span.span, "值必须是允许的枚举值之一", "enum");
-            }
-            if let Some(constant) = object.get("const")
-                && constant != value
-            {
-                push_issue(issues, &span.span, "值必须等于约束值", "const");
-            }
-            validate_number(value, span, object, issues);
-            validate_string(value, span, object, issues);
-            validate_array(value, span, object, root, issues, depth);
-            validate_object(value, span, object, root, issues, depth);
-            validate_combinators(value, span, object, root, issues, depth);
-        }
-        _ => {}
-    }
-    issues.len() == before
-}
-
-fn validate_number(
-    value: &Value,
-    span: &SpanTree,
-    schema: &serde_json::Map<String, Value>,
-    issues: &mut Vec<Issue>,
-) {
-    let Some(number) = value.as_f64() else {
-        return;
-    };
-    let minimum = schema.get("minimum").and_then(Value::as_f64);
-    if let Some(minimum) = minimum {
-        let exclusive = matches!(schema.get("exclusiveMinimum"), Some(Value::Bool(true)));
-        if exclusive {
-            if number <= minimum {
-                push_issue(
-                    issues,
-                    &span.span,
-                    format!("数值应大于 {minimum}"),
-                    "exclusiveMinimum",
-                );
-            }
-        } else if number < minimum {
-            push_issue(
-                issues,
-                &span.span,
-                format!("数值应大于或等于 {minimum}"),
-                "minimum",
-            );
-        }
-    }
-    if let Some(exclusive) = schema.get("exclusiveMinimum").and_then(Value::as_f64)
-        && number <= exclusive
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("数值应大于 {exclusive}"),
-            "exclusiveMinimum",
-        );
-    }
-    let maximum = schema.get("maximum").and_then(Value::as_f64);
-    if let Some(maximum) = maximum {
-        let exclusive = matches!(schema.get("exclusiveMaximum"), Some(Value::Bool(true)));
-        if exclusive {
-            if number >= maximum {
-                push_issue(
-                    issues,
-                    &span.span,
-                    format!("数值应小于 {maximum}"),
-                    "exclusiveMaximum",
-                );
-            }
-        } else if number > maximum {
-            push_issue(
-                issues,
-                &span.span,
-                format!("数值应小于或等于 {maximum}"),
-                "maximum",
-            );
-        }
-    }
-    if let Some(exclusive) = schema.get("exclusiveMaximum").and_then(Value::as_f64)
-        && number >= exclusive
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("数值应小于 {exclusive}"),
-            "exclusiveMaximum",
-        );
-    }
-    if let Some(multiple) = schema.get("multipleOf").and_then(Value::as_f64)
-        && multiple > 0.0
-    {
-        let quotient = number / multiple;
-        if (quotient - quotient.round()).abs() > 1e-9 {
-            push_issue(
-                issues,
-                &span.span,
-                format!("数值应为 {multiple} 的倍数"),
-                "multipleOf",
-            );
-        }
-    }
-}
-
-fn validate_string(
-    value: &Value,
-    span: &SpanTree,
-    schema: &serde_json::Map<String, Value>,
-    issues: &mut Vec<Issue>,
-) {
-    let Some(text) = value.as_str() else {
-        return;
-    };
-    let length = text.chars().count();
-    if let Some(minimum) = schema.get("minLength").and_then(Value::as_u64)
-        && (length as u64) < minimum
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("字符串长度不能少于 {minimum}"),
-            "minLength",
-        );
-    }
-    if let Some(maximum) = schema.get("maxLength").and_then(Value::as_u64)
-        && (length as u64) > maximum
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("字符串长度不能超过 {maximum}"),
-            "maxLength",
-        );
-    }
-    if let Some(pattern) = schema.get("pattern").and_then(Value::as_str)
-        && let Ok(regex) = crate::regex_support::Regex::new(pattern)
-        && !regex.is_match(text)
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("字符串应匹配正则表达式 {pattern}"),
-            "pattern",
-        );
-    }
-}
-
-fn validate_array(
-    value: &Value,
-    span: &SpanTree,
-    schema: &serde_json::Map<String, Value>,
-    root: &Value,
-    issues: &mut Vec<Issue>,
-    depth: usize,
-) {
-    let Some(items) = value.as_array() else {
-        return;
-    };
-    if let Some(minimum) = schema.get("minItems").and_then(Value::as_u64)
-        && (items.len() as u64) < minimum
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("数组元素不能少于 {minimum} 个"),
-            "minItems",
-        );
-    }
-    if let Some(maximum) = schema.get("maxItems").and_then(Value::as_u64)
-        && (items.len() as u64) > maximum
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("数组元素不能超过 {maximum} 个"),
-            "maxItems",
-        );
-    }
-    if matches!(schema.get("uniqueItems"), Some(Value::Bool(true))) {
-        'outer: for right in 1..items.len() {
-            for left in 0..right {
-                if items[left] == items[right] {
-                    let child = span.child(right).unwrap_or(span);
-                    push_issue(issues, &child.span, "数组元素不得重复", "uniqueItems");
-                    break 'outer;
-                }
-            }
-        }
-    }
-    if let Some(contains) = schema.get("contains") {
-        let any = items.iter().enumerate().any(|(index, item)| {
-            let child = span.child(index).unwrap_or(span);
-            is_valid(item, child, contains, root, depth + 1)
-        });
-        if !any {
-            push_issue(issues, &span.span, "数组应包含至少一个匹配项", "contains");
-        }
-    }
-
-    let prefix_len = if let Some(prefix) = schema.get("prefixItems").and_then(Value::as_array) {
-        for (index, item_schema) in prefix.iter().enumerate() {
-            if let Some(item) = items.get(index) {
-                let child = span.child(index).unwrap_or(span);
-                validate_value(item, child, item_schema, root, issues, depth + 1);
-            }
-        }
-        prefix.len()
-    } else {
-        0
-    };
-
-    if let Some(item_schema) = schema.get("items") {
-        if let Some(tuple) = item_schema.as_array() {
-            for (index, tuple_schema) in tuple.iter().enumerate() {
-                if let Some(item) = items.get(index) {
-                    let child = span.child(index).unwrap_or(span);
-                    validate_value(item, child, tuple_schema, root, issues, depth + 1);
-                }
-            }
-            if let Some(additional) = schema.get("additionalItems") {
-                for (index, item) in items.iter().enumerate().skip(tuple.len()) {
-                    let child = span.child(index).unwrap_or(span);
-                    match additional {
-                        Value::Bool(false) => {
-                            push_issue(
-                                issues,
-                                &child.span,
-                                "不允许额外的数组项",
-                                "additionalItems",
-                            );
-                        }
-                        _ => {
-                            validate_value(item, child, additional, root, issues, depth + 1);
-                        }
-                    }
-                }
-            }
-        } else {
-            let start = if schema.contains_key("prefixItems") {
-                prefix_len
-            } else {
-                0
-            };
-            for (index, item) in items.iter().enumerate().skip(start) {
-                let child = span.child(index).unwrap_or(span);
-                match item_schema {
-                    Value::Bool(false) => {
-                        push_issue(issues, &child.span, "不允许额外的数组项", "items");
-                    }
-                    _ => {
-                        validate_value(item, child, item_schema, root, issues, depth + 1);
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn validate_object(
-    value: &Value,
-    span: &SpanTree,
-    schema: &serde_json::Map<String, Value>,
-    root: &Value,
-    issues: &mut Vec<Issue>,
-    depth: usize,
-) {
-    let Some(map) = value.as_object() else {
-        return;
-    };
-    if let Some(minimum) = schema.get("minProperties").and_then(Value::as_u64)
-        && (map.len() as u64) < minimum
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("对象属性不能少于 {minimum} 个"),
-            "minProperties",
-        );
-    }
-    if let Some(maximum) = schema.get("maxProperties").and_then(Value::as_u64)
-        && (map.len() as u64) > maximum
-    {
-        push_issue(
-            issues,
-            &span.span,
-            format!("对象属性不能超过 {maximum} 个"),
-            "maxProperties",
-        );
-    }
-    if let Some(required) = schema.get("required").and_then(Value::as_array) {
-        for name in required.iter().filter_map(Value::as_str) {
-            if !map.contains_key(name) {
-                push_issue(
-                    issues,
-                    &span.span,
-                    format!("缺少必需属性 \"{name}\""),
-                    "required",
-                );
-            }
-        }
-    }
-    if let Some(property_names) = schema.get("propertyNames") {
-        for name in map.keys() {
-            let property_name = Value::String(name.clone());
-            let child = span.property(name).unwrap_or(span);
-            validate_value(
-                &property_name,
-                child,
-                property_names,
-                root,
-                issues,
-                depth + 1,
-            );
-        }
-    }
-
-    let mut matched: Vec<String> = Vec::new();
-    if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
-        for (name, property_schema) in properties {
-            if let Some(property_value) = map.get(name) {
-                matched.push(name.clone());
-                let child = span.property(name).unwrap_or(span);
-                validate_value(
-                    property_value,
-                    child,
-                    property_schema,
-                    root,
-                    issues,
-                    depth + 1,
-                );
-            }
-        }
-    }
-    if let Some(patterns) = schema.get("patternProperties").and_then(Value::as_object) {
-        for (pattern, property_schema) in patterns {
-            let Ok(regex) = crate::regex_support::Regex::new(pattern) else {
-                continue;
-            };
-            for (name, property_value) in map {
-                if regex.is_match(name) {
-                    if !matched.contains(name) {
-                        matched.push(name.clone());
-                    }
-                    let child = span.property(name).unwrap_or(span);
-                    validate_value(
-                        property_value,
-                        child,
-                        property_schema,
-                        root,
-                        issues,
-                        depth + 1,
-                    );
-                }
-            }
-        }
-    }
-    if let Some(additional) = schema.get("additionalProperties") {
-        for (name, property_value) in map {
-            if matched.iter().any(|matched_name| matched_name == name) {
-                continue;
-            }
-            let child = span.property(name).unwrap_or(span);
-            match additional {
-                Value::Bool(false) => {
-                    push_issue(
-                        issues,
-                        &child.span,
-                        format!("不允许属性 \"{name}\""),
-                        "additionalProperties",
-                    );
-                }
-                _ => {
-                    validate_value(property_value, child, additional, root, issues, depth + 1);
-                }
-            }
-        }
-    }
-    if let Some(dependencies) = schema.get("dependencies").and_then(Value::as_object) {
-        for (name, dependency) in dependencies {
-            if !map.contains_key(name) {
-                continue;
-            }
-            if let Some(required) = dependency.as_array() {
-                for required_name in required.iter().filter_map(Value::as_str) {
-                    if !map.contains_key(required_name) {
-                        push_issue(
-                            issues,
-                            &span.span,
-                            format!("缺少必需属性 \"{required_name}\""),
-                            "dependencies",
-                        );
-                    }
-                }
-            } else {
-                validate_value(value, span, dependency, root, issues, depth + 1);
-            }
-        }
-    }
-}
-
-fn validate_combinators(
-    value: &Value,
-    span: &SpanTree,
-    schema: &serde_json::Map<String, Value>,
-    root: &Value,
-    issues: &mut Vec<Issue>,
-    depth: usize,
-) {
-    if let Some(branches) = schema.get("allOf").and_then(Value::as_array) {
-        for branch in branches {
-            validate_value(value, span, branch, root, issues, depth + 1);
-        }
-    }
-    if let Some(branches) = schema.get("anyOf").and_then(Value::as_array) {
-        let valid = branches
-            .iter()
-            .any(|branch| is_valid(value, span, branch, root, depth + 1));
-        if !valid {
-            push_issue(
-                issues,
-                &span.span,
-                "值应匹配 anyOf 中的任意一个架构",
-                "anyOf",
-            );
-        }
-    }
-    if let Some(branches) = schema.get("oneOf").and_then(Value::as_array) {
-        let matches = branches
-            .iter()
-            .filter(|branch| is_valid(value, span, branch, root, depth + 1))
-            .count();
-        if matches != 1 {
-            push_issue(
-                issues,
-                &span.span,
-                format!("值应恰好匹配 oneOf 中的一个架构（实际匹配 {matches} 个）"),
-                "oneOf",
-            );
-        }
-    }
-    if let Some(not_schema) = schema.get("not")
-        && is_valid(value, span, not_schema, root, depth + 1)
-    {
-        push_issue(issues, &span.span, "值不应匹配 not 架构", "not");
-    }
-    if let Some(if_schema) = schema.get("if") {
-        let condition = is_valid(value, span, if_schema, root, depth + 1);
-        let branch = if condition {
-            schema.get("then")
-        } else {
-            schema.get("else")
-        };
-        if let Some(branch) = branch {
-            validate_value(value, span, branch, root, issues, depth + 1);
-        }
+        code: Some(code.trim_start_matches("properties/").to_string()),
     }
 }
 
@@ -1146,6 +667,28 @@ impl SpanTree {
         let tree = parser.parse_value()?;
         parser.skip_whitespace();
         (parser.position == parser.bytes.len()).then_some(tree)
+    }
+
+    fn resolve_pointer(&self, pointer: &str) -> Range<usize> {
+        if pointer.is_empty() || pointer == "/" {
+            return self.span.clone();
+        }
+        let mut current = self;
+        for token in pointer.trim_start_matches('/').split('/') {
+            let token = token.replace("~1", "/").replace("~0", "~");
+            if let Ok(index) = token.parse::<usize>() {
+                match current.child(index) {
+                    Some(next) => current = next,
+                    None => break,
+                }
+            } else {
+                match current.property(&token) {
+                    Some(next) => current = next,
+                    None => break,
+                }
+            }
+        }
+        current.span.clone()
     }
 
     fn child(&self, index: usize) -> Option<&Self> {
@@ -1303,6 +846,8 @@ mod tests {
     use crate::language::LanguageService;
     use crate::serde_json::json;
     use futures::executor::block_on;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
 
     fn service_with_schema(temp: &TempDir, schema: &str) -> JsonSchemaLanguageService {
         std::fs::create_dir_all(temp.root.join("schemas")).expect("schema dir");
@@ -1341,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn mapped_documents_get_type_required_and_ref_diagnostics_with_spans() {
+    fn mapped_documents_report_errors_with_spans_and_codes() {
         let temp = TempDir::new("mapped");
         let service = service_with_schema(
             &temp,
@@ -1362,33 +907,17 @@ mod tests {
         let path = temp.root.join("data").join("user.json");
         let text = "{\n  \"name\": \"ab\",\n  \"age\": -1,\n  \"tags\": [\"a\", \"a\"],\n  \"extra\": true\n}";
         let diagnostics = service.validate_document(&path, text);
-        let messages: Vec<&str> = diagnostics
+        let codes: Vec<&str> = diagnostics
             .iter()
-            .map(|diag| diag.message.as_str())
+            .filter_map(|diag| diag.code.as_deref())
             .collect();
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("字符串长度不能少于 3"))
-        );
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("数值应大于或等于 0"))
-        );
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("数组元素不得重复"))
-        );
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("不允许属性 \"extra\""))
-        );
+        assert!(codes.contains(&"minLength"), "{codes:?}");
+        assert!(codes.contains(&"minimum"), "{codes:?}");
+        assert!(codes.contains(&"uniqueItems"), "{codes:?}");
+        assert!(codes.contains(&"additionalProperties"), "{codes:?}");
         let name_diag = diagnostics
             .iter()
-            .find(|diag| diag.message.contains("字符串长度不能少于 3"))
+            .find(|diag| diag.code.as_deref() == Some("minLength"))
             .expect("name diagnostic");
         assert_eq!(name_diag.range.start.line, 1);
         assert_eq!(name_diag.range.start.character, 10);
@@ -1415,22 +944,10 @@ mod tests {
             let path = temp.root.join(relative);
             let diagnostics = service.validate_document(&path, "[1]");
             assert_eq!(diagnostics.len(), 1, "{relative} 应命中映射");
-            assert!(diagnostics[0].message.contains("类型应为 object"));
+            assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
         }
         let unmapped = temp.root.join("other.json");
         assert!(service.validate_document(&unmapped, "[1]").is_empty());
-        let url_mapping = JsonSchemaLanguageService::new(
-            Some(temp.root.clone()),
-            &json!([{
-                "schema_path": "https://example.com/schema.json",
-                "patterns": [{"path": "remote.json", "kind": "File"}]
-            }]),
-        );
-        assert!(
-            url_mapping
-                .validate_document(&temp.root.join("remote.json"), "{}")
-                .is_empty()
-        );
     }
 
     #[test]
@@ -1471,27 +988,29 @@ mod tests {
         ));
         let diagnostics = block_on(service.pull_diagnostics(&path)).unwrap();
         assert_eq!(diagnostics.len(), 1);
-        assert!(diagnostics[0].message.contains("类型应为 string"));
+        assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
         assert_eq!(service.diagnostic_snapshot(&path), diagnostics);
         service.close_document(&path);
         assert!(service.diagnostic_snapshot(&path).is_empty());
     }
 
     #[test]
-    fn combinator_and_array_keywords_are_validated() {
+    fn combinator_format_and_modern_keywords_are_validated() {
         let temp = TempDir::new("keywords");
         let service = service_with_schema(
             &temp,
-            r#"{
+            r##"{
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
                     "choice": {"oneOf": [{"type": "string"}, {"type": "integer"}]},
                     "pair": {"type": "array", "prefixItems": [{"type": "string"}], "items": {"type": "integer"}},
                     "positive": {"type": "number", "exclusiveMinimum": 0, "multipleOf": 0.5},
                     "text": {"type": "string", "pattern": "^[a-z]+$", "maxLength": 4},
-                    "flag": {"const": true}
+                    "flag": {"const": true},
+                    "mail": {"type": "string", "format": "email"}
                 }
-            }"#,
+            }"##,
         );
         let path = temp.root.join("data").join("user.json");
         let text = r#"{
@@ -1499,18 +1018,43 @@ mod tests {
             "pair": ["a", "b"],
             "positive": 0,
             "text": "ABCDE",
-            "flag": false
+            "flag": false,
+            "mail": "not-an-email"
         }"#;
         let diagnostics = service.validate_document(&path, text);
-        let messages: Vec<&str> = diagnostics
+        let codes: Vec<&str> = diagnostics
             .iter()
-            .map(|diag| diag.message.as_str())
+            .filter_map(|diag| diag.code.as_deref())
             .collect();
-        assert!(messages.iter().any(|message| message.contains("oneOf")));
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("类型应为 integer"))
+        assert!(codes.contains(&"oneOf"), "{codes:?}");
+        assert!(codes.contains(&"type"), "{codes:?}");
+        assert!(codes.contains(&"exclusiveMinimum"), "{codes:?}");
+        assert!(codes.contains(&"pattern"), "{codes:?}");
+        assert!(codes.contains(&"maxLength"), "{codes:?}");
+        assert!(codes.contains(&"const"), "{codes:?}");
+        assert!(codes.contains(&"format"), "{codes:?}");
+    }
+
+    #[test]
+    fn cross_file_local_ref_and_remote_schema_fetch_work() {
+        let temp = TempDir::new("remote");
+        std::fs::create_dir_all(temp.root.join("schemas")).expect("schema dir");
+        std::fs::write(
+            temp.root.join("schemas").join("base.json"),
+            r#"{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}"#,
+        )
+        .expect("base schema");
+        std::fs::write(
+            temp.root.join("schemas").join("user.json"),
+            r#"{"$ref":"base.json"}"#,
+        )
+        .expect("user schema");
+        let local = JsonSchemaLanguageService::new(
+            Some(temp.root.clone()),
+            &json!([{
+                "schema_path": "schemas/user.json",
+                "patterns": [{"path": "data/user.json", "kind": "File"}]
+            }]),
         );
         assert!(
             messages
@@ -1532,18 +1076,27 @@ mod tests {
                 .iter()
                 .any(|message| message.contains("值必须等于约束值"))
         );
+        let disabled = JsonSchemaLanguageService::new(
+            Some(temp.root.clone()),
+            &json!([{
+                "schema_path": url,
+                "patterns": [{"path": "remote.json", "kind": "File"}]
+            }]),
+        )
+        .with_remote_enabled(false);
+        assert!(
+            disabled
+                .validate_document(&remote_path, r#"{"ok":1}"#)
+                .is_empty()
+        );
+        let _ = server.join();
     }
 
     #[test]
-    fn span_parser_matches_escaped_strings_and_nested_paths() {
+    fn span_parser_resolves_escaped_keys_and_nested_paths() {
         let text = r#"{"a\"b": {"c": [10, {"d": "x"}]}}"#;
         let tree = SpanTree::parse(text).expect("span tree");
-        let nested = tree
-            .property("a\"b")
-            .and_then(|value| value.property("c"))
-            .and_then(|value| value.child(1))
-            .and_then(|value| value.property("d"))
-            .expect("nested span");
-        assert_eq!(&text[nested.span.clone()], "\"x\"");
+        let nested = tree.resolve_pointer("/a\"b/c/1/d");
+        assert_eq!(&text[nested], "\"x\"");
     }
 }

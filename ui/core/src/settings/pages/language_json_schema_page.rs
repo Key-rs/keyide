@@ -6,7 +6,7 @@
 //! - Master-Details：左侧映射树（+ / −、空态「没有要显示的内容」），右侧空态/详情
 //!   （名称、架构文件或 URL、版本下拉 5 项、模式表格与说明）；
 //! - 校验：空路径、无效 URL、文件不存在、空名称、重名；失败不写盘、保留草稿；
-//! - 运行时 JSON Schema 校验/下载未接线，不伪造相关控件或结果。
+//! - 运行时校验由平台 `jsonschema` 服务消费，远程 `http(s)` Schema 由产品内置服务按需下载。
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

@@ -503,7 +503,8 @@ fn json_schema_page_apply_reloads_open_document_diagnostics(cx: &mut TestAppCont
     cx.read(|cx| {
         let diagnostics = editor.read(cx).diagnostics_for_path(&document);
         assert_eq!(diagnostics.len(), 1, "实际诊断: {diagnostics:?}");
-        assert!(diagnostics[0].message.contains("类型应为 string"));
+        assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
+        assert!(diagnostics[0].message.contains("string"));
         assert_eq!(diagnostics[0].source.as_deref(), Some("JSON Schema"));
     });
     h.cleanup();

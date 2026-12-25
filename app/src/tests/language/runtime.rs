@@ -1084,7 +1084,8 @@ mod tests {
         cx.read(|cx| {
             let diagnostics = editor.read(cx).diagnostics_for_path(&document);
             assert_eq!(diagnostics.len(), 1, "实际诊断: {diagnostics:?}");
-            assert!(diagnostics[0].message.contains("类型应为 string"));
+            assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
+            assert!(diagnostics[0].message.contains("string"));
             assert_eq!(
                 diagnostics[0].source.as_deref(),
                 Some(keyide_platform::language::JSON_SCHEMA_DIAGNOSTIC_SOURCE)
@@ -1129,9 +1130,10 @@ mod tests {
                 .map(|diagnostic| diagnostic.message.as_str())
                 .collect();
             assert!(
-                messages
-                    .iter()
-                    .any(|message| message.contains("缺少必需属性 \"age\"")),
+                diagnostics.iter().any(|diagnostic| {
+                    diagnostic.code.as_deref() == Some("required")
+                        && diagnostic.message.contains("age")
+                }),
                 "实际诊断: {messages:?}"
             );
         });
@@ -1142,6 +1144,104 @@ mod tests {
             .settings_service()
             .set_raw(key, SettingScope::Project, empty)
             .expect("清空映射");
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| runtime.reload_settings(&project, cx));
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert!(editor.read(cx).diagnostics_for_path(&document).is_empty());
+        });
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn grazi_builtin_reports_markdown_lints_and_reloads_settings(cx: &mut TestAppContext) {
+        use keyide_platform::serde_json::json;
+        use keyide_platform::settings::SettingScope;
+
+        let root = temp_root("grazi-runtime");
+        let config = root.join("config");
+        let document = root.join("notes.md");
+        std::fs::write(&document, "This is an test.\n").expect("markdown document");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        let project = cx.update(|cx| crate::workspace_runtime::active_project(cx).expect("工程"));
+        let context_key =
+            keyide_platform::product_settings_key_prefix!("editor.grazi.checking_context");
+        let suppressed_key =
+            keyide_platform::product_settings_key_prefix!("editor.grazi.suppressed");
+        assert!(project.settings_service().is_registered(context_key));
+        assert!(project.settings_service().is_registered(suppressed_key));
+        let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
+        let runtime = cx.update(|cx| crate::workspace_session::language(cx).expect("语言运行时"));
+        let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+        cx.update_window(window, |_, window, cx| {
+            editor.update(cx, |session, cx| {
+                session
+                    .open_file(&document, &project.vfs(), window, cx)
+                    .expect("打开 Markdown");
+            });
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let diagnostics = editor.read(cx).diagnostics_for_path(&document);
+            assert!(!diagnostics.is_empty(), "Grazi 应报告英文语法问题");
+            assert!(diagnostics.iter().all(|diagnostic| {
+                diagnostic.source.as_deref()
+                    == Some(keyide_platform::language::GRAZI_DIAGNOSTIC_SOURCE)
+            }));
+        });
+
+        // 关闭注释/文档检查后 reload 清空诊断（Markdown 归入文档/文本检查）。
+        project
+            .settings_service()
+            .set_raw(
+                context_key,
+                SettingScope::Application,
+                json!({
+                    "check_in_commit_messages": true,
+                    "check_in_string_literals": false,
+                    "check_in_comments": false,
+                    "check_in_documentation": false,
+                    "disabled_languages": [],
+                    "enabled_languages": []
+                }),
+            )
+            .expect("关闭 Grazi 检查");
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| runtime.reload_settings(&project, cx));
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert!(editor.read(cx).diagnostics_for_path(&document).is_empty());
+        });
+
+        // 恢复检查并添加例外短语后，诊断被真实抑制。
+        project
+            .settings_service()
+            .set_raw(
+                context_key,
+                SettingScope::Application,
+                json!({
+                    "check_in_commit_messages": true,
+                    "check_in_string_literals": false,
+                    "check_in_comments": true,
+                    "check_in_documentation": true,
+                    "disabled_languages": [],
+                    "enabled_languages": []
+                }),
+            )
+            .expect("恢复 Grazi 检查");
+        project
+            .settings_service()
+            .set_raw(
+                suppressed_key,
+                SettingScope::Application,
+                json!(["an test"]),
+            )
+            .expect("添加例外");
         cx.update(|cx| {
             runtime.update(cx, |runtime, cx| runtime.reload_settings(&project, cx));
         });

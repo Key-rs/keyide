@@ -31,7 +31,7 @@ mod editor_font_page;
 mod editor_general_appearance_page;
 mod editor_general_gutter_icons_page;
 mod editor_general_tabs_page;
-mod editor_grazi_page;
+pub(crate) mod editor_grazi_page;
 mod editor_import_page;
 mod editor_inlay_hints_page;
 mod editor_inspections_page;

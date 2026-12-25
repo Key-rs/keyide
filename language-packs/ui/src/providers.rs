@@ -132,7 +132,10 @@ fn code_action_to_lsp(
         command: None,
         is_preferred: action.is_preferred.then_some(true),
         disabled: None,
-        data: None,
+        data: action
+            .data
+            .as_deref()
+            .and_then(|text| keyide_platform::serde_json::from_str(text).ok()),
     })
 }
 
@@ -218,6 +221,7 @@ fn encode_semantic_tokens(
 pub(crate) struct LspCodeActionProvider {
     service: Arc<dyn LanguageService>,
     path: PathBuf,
+    session: WeakEntity<EditorSession>,
 }
 
 impl CodeActionProvider for LspCodeActionProvider {
@@ -582,6 +586,34 @@ pub fn editor_diagnostics(text: &str, diagnostics: &[PlatformDiagnostic]) -> Vec
     keyide_ui::api::editor::highlighter::editor_diagnostics(text, diagnostics)
 }
 
+fn persist_grazi_exception(word: &str, cx: &mut App) {
+    let word = word.trim();
+    if word.is_empty() {
+        return;
+    }
+    let Some(application) = keyide_ui::api::host::current_application(cx) else {
+        return;
+    };
+    let settings = application.settings_service();
+    let key = keyide_platform::product_settings_key_prefix!("editor.grazi.suppressed");
+    let mut items = settings
+        .get_raw(key)
+        .ok()
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default();
+    if !items
+        .iter()
+        .any(|item| item.as_str().is_some_and(|item| item == word))
+    {
+        items.push(keyide_platform::serde_json::json!(word));
+        let _ = settings.set_raw(
+            key,
+            keyide_platform::settings::SettingScope::Application,
+            keyide_platform::serde_json::Value::Array(items),
+        );
+    }
+}
+
 /// 把一个编辑器接上 LSP 的补全/hover/定义 provider 与跨文件 `showDocument` 跳转。
 ///
 /// `psi` + `language_id` 可用时定义跳转优先走 LSP，LSP 未声明能力/失败/空结果时回退本地 PSI。
@@ -614,6 +646,7 @@ pub fn install(
     let code_actions = Rc::new(LspCodeActionProvider {
         service: service.clone(),
         path: path.to_path_buf(),
+        session: session.clone(),
     });
     let inlay_hints = Rc::new(LspInlayHintProvider {
         service: service.clone(),
@@ -917,6 +950,7 @@ mod tests {
                 new_text: "pub".into(),
             }],
             is_preferred: true,
+            data: None,
         };
         let lsp_action = code_action_to_lsp(text, &path, action).expect("code action");
         assert_eq!(lsp_action.title, "make public");

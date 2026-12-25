@@ -15,6 +15,12 @@ keyide-tasks = { path = "../foundation/tasks" }
 keyide-settings = { path = "../foundation/settings" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# JSON Schema: Draft 4/6/7/2019-09/2020-12 validation and local $ref resolution.
+jsonschema = { version = "0.67.0", default-features = false, features = ["resolve-file", "idna"] }
+# Offline English grammar/spelling engine for the Grazi settings/runtime contract.
+harper-core = { version = "3.2.0", default-features = false }
+# Blocking HTTPS download for remote JSON Schema mappings (native TLS on Windows).
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls"] }
 # P3 LSP 客户端：协议类型只在平台内部转换层使用，不出现在公开 API。
 lsp-types = "0.97.0"
 # file:// URI ↔ 本机路径转换（Windows 盘符/百分号编码由 url 处理）。

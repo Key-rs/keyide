@@ -230,11 +230,44 @@ impl LanguageService for CompositeLanguageService {
 
     fn code_actions(&self, path: &Path, range: TextRange) -> LanguageFuture<Vec<CodeAction>> {
         let path = path.to_path_buf();
-        self.route(
-            "code_actions",
-            |caps| caps.code_actions,
-            move |service| service.code_actions(&path, range),
-        )
+        let services: Vec<Arc<dyn LanguageService>> = self
+            .services
+            .iter()
+            .filter(|service| service.capabilities().code_actions)
+            .cloned()
+            .collect();
+        if services.is_empty() {
+            return Box::pin(async move {
+                Err(LanguageError::Unsupported {
+                    feature: "code_actions",
+                })
+            });
+        }
+        Box::pin(async move {
+            let mut out = Vec::new();
+            let mut last_error = None;
+            let mut succeeded = false;
+            for service in services {
+                match service.code_actions(&path, range).await {
+                    Ok(actions) => {
+                        succeeded = true;
+                        out.extend(actions);
+                    }
+                    Err(LanguageError::Unsupported { .. }) => {}
+                    Err(error) => last_error = Some(error),
+                }
+            }
+            if !succeeded && let Some(error) = last_error {
+                return Err(error);
+            }
+            Ok(out)
+        })
+    }
+
+    fn apply_code_action_data(&self, data: &str) {
+        for service in &self.services {
+            service.apply_code_action_data(data);
+        }
     }
 
     fn semantic_tokens_legend(&self) -> Option<SemanticTokensLegend> {
@@ -325,11 +358,42 @@ impl LanguageService for CompositeLanguageService {
 
     fn pull_diagnostics(&self, path: &Path) -> LanguageFuture<Vec<Diagnostic>> {
         let path = path.to_path_buf();
-        self.route(
-            "pull_diagnostics",
-            |caps| caps.pull_diagnostics,
-            move |service| service.pull_diagnostics(&path),
-        )
+        let services: Vec<Arc<dyn LanguageService>> = self
+            .services
+            .iter()
+            .filter(|service| service.capabilities().pull_diagnostics)
+            .cloned()
+            .collect();
+        if services.is_empty() {
+            return Box::pin(async move {
+                Err(LanguageError::Unsupported {
+                    feature: "pull_diagnostics",
+                })
+            });
+        }
+        Box::pin(async move {
+            let mut out = Vec::new();
+            let mut last_error = None;
+            let mut succeeded = false;
+            for service in services {
+                match service.pull_diagnostics(&path).await {
+                    Ok(diagnostics) => {
+                        succeeded = true;
+                        for diagnostic in diagnostics {
+                            if !out.contains(&diagnostic) {
+                                out.push(diagnostic);
+                            }
+                        }
+                    }
+                    Err(LanguageError::Unsupported { .. }) => {}
+                    Err(error) => last_error = Some(error),
+                }
+            }
+            if !succeeded && let Some(error) = last_error {
+                return Err(error);
+            }
+            Ok(out)
+        })
     }
 
     fn workspace_folders(&self) -> Vec<WorkspaceFolder> {
