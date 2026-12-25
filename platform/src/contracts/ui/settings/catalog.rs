@@ -1,4 +1,4 @@
-//! 统一设置目录装配（SET-1）：收集分组/描述符/旧页投影，解析放置与槽位、展开
+//! 统一设置目录装配：收集分组和描述符，解析放置与槽位、展开
 //! `children`/`children_provider`、按 owner/插件禁用/非默认工程/动态可用性过滤，
 //! 排序输出不可变 [`SettingsSnapshot`]，并提供可观察的 [`SettingsDirectory`] 变更通知。
 //!
@@ -10,7 +10,7 @@ use std::rc::{Rc, Weak};
 
 use crate::application::Application;
 use crate::settings::SettingScope;
-use crate::settings_pages::{self, Configurable as LegacyConfigurable, SettingsField};
+use crate::settings_pages::SettingsField;
 
 use super::{
     APPLICATION_CONFIGURABLE_EP, ConfigurableEP, ConfigurableGroupDescriptor, ConfigurablePageKind,
@@ -289,29 +289,7 @@ impl SettingsSnapshot {
     }
 }
 
-/// 旧 `SETTINGS_PAGE_EP`（[`settings_pages::Configurable`]）到统一 [`ConfigurableEP`] 的兼容投影。
-pub fn project_legacy_page(page: &LegacyConfigurable) -> ConfigurableEP {
-    let mut ep = ConfigurableEP::new(page.id.clone(), page.title.clone())
-        .with_description(page.description.clone())
-        .with_keywords(page.keywords.clone())
-        .in_scope(page.scope)
-        .with_fields(page.fields.clone());
-    ep.parent_id = page.parent.clone();
-    ep.lazy = page.lazy;
-    ep.validate = page.validate;
-    ep.reset = page.reset;
-    ep.kind = ConfigurablePageKind::Schema;
-    ep
-}
-
-impl From<&LegacyConfigurable> for ConfigurableEP {
-    fn from(page: &LegacyConfigurable) -> Self {
-        project_legacy_page(page)
-    }
-}
-
-/// 从应用扩展点收集分组与页面（含旧 `SETTINGS_PAGE_EP` 投影）。
-/// 顺序：分组、应用级页、工程级页（scope 缺省归一为 Project）、旧页投影。
+/// 从应用扩展点收集分组、应用级页与工程级页；工程扩展点默认归属 Project。
 pub fn collect_application_entries(
     application: &Application,
 ) -> (Vec<RegisteredGroup>, Vec<RegisteredPage>) {
@@ -339,12 +317,6 @@ pub fn collect_application_entries(
         pages.push(RegisteredPage {
             owner: SettingsOwner::plugin(entry.plugin.0.to_string()),
             descriptor,
-        });
-    }
-    for entry in settings_pages::pages(application) {
-        pages.push(RegisteredPage {
-            owner: SettingsOwner::plugin(entry.plugin.0.to_string()),
-            descriptor: project_legacy_page(&entry.value),
         });
     }
     (groups, pages)
@@ -1019,11 +991,6 @@ impl SettingsDirectory {
         self.rebuild();
     }
 
-    pub fn add_legacy_page(&self, page: LegacyConfigurable, plugin: Option<String>) {
-        let ep = project_legacy_page(&page);
-        self.add_page(ep, plugin);
-    }
-
     pub fn set_filter_context(&self, context: SettingsFilterContext) {
         self.inner.borrow_mut().context = context;
         self.rebuild();
@@ -1163,11 +1130,6 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use crate::plugin::{Plugin, PluginDescriptor, PluginHost};
-    use crate::ui::settings::{
-        contribute_application_configurable, contribute_project_configurable,
-        contribute_settings_group, declare_extensions as declare_ui_settings_extensions,
-    };
 
     fn schema(id: &str, title: &str) -> ConfigurableEP {
         ConfigurableEP::new(id, title).with_field(SettingsField::text(
@@ -1698,95 +1660,6 @@ mod tests {
                 .diagnostics_of(SettingsDiagnosticKind::MissingFactory)
                 .is_empty()
         );
-    }
-
-    struct LegacyPlugin;
-
-    impl Plugin for LegacyPlugin {
-        fn descriptor(&self) -> PluginDescriptor {
-            PluginDescriptor::new("legacy.plugin", "Legacy Plugin", "1.0")
-        }
-
-        fn contribute(&self, host: &mut PluginHost<'_>) {
-            crate::settings_pages::contribute(
-                host,
-                LegacyConfigurable::new("legacy.page", "旧页")
-                    .with_description("旧页说明")
-                    .with_keywords(&["legacy", "old"])
-                    .with_parent("group.legacy")
-                    .in_scope(SettingScope::Project)
-                    .lazy()
-                    .with_field(SettingsField::text("legacy.value", "值"))
-                    .with_validate(|| Ok(()))
-                    .with_reset(|application| {
-                        application
-                            .settings()
-                            .remove("legacy.value")
-                            .map(|_| ())
-                            .map_err(|error| error.to_string())
-                    }),
-            );
-            contribute_settings_group(
-                host,
-                ConfigurableGroupDescriptor::new("group.legacy", "旧分组"),
-            );
-            contribute_application_configurable(host, schema("unified.app", "统一应用页"));
-            contribute_project_configurable(host, schema("unified.project", "统一工程页"));
-        }
-    }
-
-    #[test]
-    fn legacy_settings_page_projects_to_unified_descriptor() {
-        let app = Application::new(std::env::temp_dir().join(format!(
-            "keyide-platform-catalog-legacy-{}",
-            std::process::id()
-        )));
-        declare_ui_settings_extensions(&app).expect("声明统一设置 EP");
-        crate::settings_pages::declare_extensions(&app).expect("声明旧设置页 EP");
-        let report = app.load_plugins(&[&LegacyPlugin]);
-        assert!(report.failures.is_empty(), "{:?}", report.failures);
-
-        let (groups, pages) = collect_application_entries(&app);
-        assert_eq!(groups.len(), 1);
-        let legacy = pages
-            .iter()
-            .find(|entry| entry.descriptor.id == "legacy.page")
-            .expect("旧页投影");
-        assert_eq!(legacy.owner, SettingsOwner::plugin("legacy.plugin"));
-        assert_eq!(legacy.descriptor.display_name, "旧页");
-        assert_eq!(legacy.descriptor.description, "旧页说明");
-        assert_eq!(legacy.descriptor.keywords, vec!["legacy", "old"]);
-        assert_eq!(legacy.descriptor.parent_id.as_deref(), Some("group.legacy"));
-        assert_eq!(legacy.descriptor.scope, SettingScope::Project);
-        assert!(legacy.descriptor.lazy);
-        assert_eq!(legacy.descriptor.fields.len(), 1);
-        assert_eq!(legacy.descriptor.kind, ConfigurablePageKind::Schema);
-        assert!(legacy.descriptor.validate.is_some());
-        assert!(legacy.descriptor.reset.is_some());
-
-        let project = pages
-            .iter()
-            .find(|entry| entry.descriptor.id == "unified.project")
-            .expect("工程页");
-        assert_eq!(project.descriptor.scope, SettingScope::Project);
-
-        let directory = SettingsDirectory::new();
-        directory.set_application(&app);
-        let snapshot = directory.snapshot();
-        assert_eq!(snapshot.path_of("legacy.page"), Some("旧分组 / 旧页"));
-        assert!(snapshot.find("unified.app").is_some());
-        assert_eq!(
-            snapshot.find("unified.project").unwrap().scope,
-            Some(SettingScope::Project)
-        );
-
-        app.set_plugin_enabled("legacy.plugin", false).unwrap();
-        directory.refresh();
-        assert!(directory.snapshot().find("legacy.page").is_none());
-        assert!(directory.snapshot().find("unified.app").is_none());
-        app.set_plugin_enabled("legacy.plugin", true).unwrap();
-        directory.refresh();
-        assert!(directory.snapshot().find("legacy.page").is_some());
     }
 
     #[test]

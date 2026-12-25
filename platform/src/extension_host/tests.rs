@@ -716,7 +716,6 @@ impl crate::commands::CommandContext for TestCommandContext<'_> {
 
 fn declare_extension_points(application: &crate::application::Application) {
     crate::commands::declare_extensions(application).expect("命令 EP");
-    crate::settings_pages::declare_extensions(application).expect("设置页 EP");
     crate::ui::settings::declare_extensions(application).expect("统一设置 EP");
     application
         .extensions()
@@ -1074,7 +1073,6 @@ fn service_rejects_permission_invalid_contribution_and_api_version_without_parti
             .is_registered("fixture.greeting")
     );
     assert!(unified_pages(&application).is_empty());
-    assert!(crate::settings_pages::pages(&application).is_empty());
     assert!(
         application
             .extensions()
@@ -1350,7 +1348,6 @@ fn service_withdraws_contributions_restores_language_and_allows_reapply() {
             .is_empty()
     );
     assert!(unified_pages(&application).is_empty());
-    assert!(crate::settings_pages::pages(&application).is_empty());
     assert!(
         crate::debugger::adapters(&application)
             .iter()

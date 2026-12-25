@@ -23,6 +23,7 @@ use keyide_platform::language::template_data::{
 use keyide_platform::language::{LanguageDescriptor, LanguageRegistry};
 use keyide_platform::serde_json::{Value, json};
 use keyide_platform::settings::SettingScope;
+use keyide_platform::vfs::FileKind;
 
 use super::form::elem_id;
 use super::owned_page::{OwnedPage, OwnedPageState};
@@ -441,13 +442,9 @@ fn mapping_path(project: &Project, input: &str) -> Option<(PathBuf, MappingKind)
             _ => normalized.push(part.as_os_str()),
         }
     }
-    let metadata = std::fs::metadata(&normalized).ok()?;
-    let kind = if metadata.is_dir() {
-        MappingKind::Directory
-    } else if metadata.is_file() {
-        MappingKind::File
-    } else {
-        return None;
+    let kind = match project.vfs().metadata(&normalized).ok()?.kind {
+        FileKind::Directory => MappingKind::Directory,
+        FileKind::File => MappingKind::File,
     };
     Some((normalized, kind))
 }

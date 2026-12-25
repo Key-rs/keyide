@@ -173,10 +173,24 @@ mod tests {
         assert_eq!(log.lock().unwrap().len(), 1, "selective ignores IDE saves");
 
         apply(true, "all");
+        for name in [".git", ".idea"] {
+            let ignored = root.join(name);
+            std::fs::create_dir(&ignored).unwrap();
+            project
+                .vfs()
+                .create_file(&ignored.join("keyide.fake-import"), "metadata script")
+                .unwrap();
+        }
         project
             .vfs()
             .write_text(&root.join("README.md"), "unrelated")
             .unwrap();
+        flush(cx);
+        assert_eq!(
+            log.lock().unwrap().len(),
+            1,
+            "product metadata never triggers sync"
+        );
         project.vfs().write_text(&script, "second save").unwrap();
         project
             .vfs()

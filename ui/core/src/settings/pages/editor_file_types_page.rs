@@ -42,27 +42,6 @@ const CONTENT_LEFT: f32 = 7.;
 const CONTENT_RIGHT: f32 = WIDTH - 16.;
 const ROW: f32 = widgets::ROW_HEIGHT;
 
-// FileTypeManagerImpl.DEFAULT_IGNORED, excluding empty tokens.
-const DEFAULT_IGNORED: [&str; 17] = [
-    "*.pyc",
-    "*.pyo",
-    "*.rbc",
-    "*.yarb",
-    "*~",
-    ".DS_Store",
-    ".git",
-    ".hg",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".svn",
-    "CVS",
-    "__pycache__",
-    "_svn",
-    "vssver.scc",
-    "vssver2.scc",
-];
-
 type Values = BTreeMap<String, Value>;
 type Hashbangs = BTreeMap<String, BTreeSet<String>>;
 type Rect = (f32, f32, f32, f32);
@@ -135,7 +114,12 @@ pub(super) fn init_page(
         let keys = RawKeySet::new(PREFIX)
             .value(NAMES, APP, json!({}), FileNameAssociations::validate)
             .value(HASHBANGS, APP, json!({}), validate_hashbangs)
-            .value(IGNORED, APP, json!(DEFAULT_IGNORED), validate_ignored);
+            .value(
+                IGNORED,
+                APP,
+                json!(super::product_data::file_type_ignored_patterns(cx)),
+                validate_ignored,
+            );
         let register_error = keys.register(settings).err();
         let mut values = keys.load_all(settings);
         values.insert(IGNORED.to_owned(), normalize_ignored(&values[IGNORED]));

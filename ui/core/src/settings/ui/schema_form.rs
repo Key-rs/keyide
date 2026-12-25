@@ -23,7 +23,7 @@ use crate::settings::ui::factory::SCHEMA_FORM_FACTORY_KEY;
 use crate::settings::ui::forms::{field_row, paragraph};
 use crate::settings::ui::tree::{NodeKind, TreeNode};
 
-/// 将 `SETTINGS_PAGE_EP` 风格的 schema 字段转换为选项级描述符。
+/// 将配置页的 schema 字段转换为选项级描述符。
 pub fn options_from_fields(
     fields: &[SettingsField],
     scope: SettingScope,
@@ -87,6 +87,20 @@ struct SchemaFormPageState {
 }
 
 impl SchemaFormPageState {
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.model.options().iter().any(|state| {
+            let Some(input) = self.inputs.get(&state.descriptor.id) else {
+                return state.is_dirty();
+            };
+            let text = input.read(cx).value();
+            match &state.saved {
+                SettingsOptionValue::Text(saved) => text.as_ref() != saved.as_str(),
+                SettingsOptionValue::Int(saved) => text.trim().parse::<i64>() != Ok(*saved),
+                SettingsOptionValue::Bool(_) => state.is_dirty(),
+            }
+        })
+    }
+
     fn input_text(&self, id: &str, cx: &App) -> Option<String> {
         self.inputs
             .get(id)
@@ -448,18 +462,15 @@ impl SchemaFormRegistry {
         page.sync_inputs_from_model(window, cx);
     }
 
-    pub fn is_dirty(&self) -> bool {
-        self.pages
-            .borrow()
-            .values()
-            .any(|page| page.model.is_modified())
+    pub fn is_dirty(&self, cx: &App) -> bool {
+        self.pages.borrow().values().any(|page| page.is_dirty(cx))
     }
 
-    pub fn page_dirty(&self, page_id: &str) -> bool {
+    pub fn page_dirty(&self, page_id: &str, cx: &App) -> bool {
         self.pages
             .borrow()
             .get(page_id)
-            .is_some_and(|page| page.model.is_modified())
+            .is_some_and(|page| page.is_dirty(cx))
     }
 
     pub fn validate(&self, cx: &App) -> Result<(), (String, String)> {
@@ -521,7 +532,7 @@ impl SchemaFormRegistry {
         {
             let mut pages = self.pages.borrow_mut();
             for (page_id, page) in pages.iter_mut() {
-                if page.model.is_modified() {
+                if page.is_dirty(cx) {
                     continue;
                 }
                 let touched = events.iter().any(|event| {

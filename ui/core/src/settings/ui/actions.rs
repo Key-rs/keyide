@@ -8,13 +8,13 @@ use super::{SettingsApplyContext, SettingsView, catalog_tree};
 
 impl SettingsView {
     pub fn is_dirty(&self, cx: &gpui_kit::App) -> bool {
-        self.pages.borrow().is_dirty(cx) || self.schema_forms.is_dirty()
+        self.pages.borrow().is_dirty(cx) || self.schema_forms.is_dirty(cx)
     }
 
     /// 该树节点是否处于未保存修改态（树行显示蓝点/蓝字）。
     pub(crate) fn node_dirty(&self, node: &TreeNode, cx: &gpui_kit::App) -> bool {
         self.pages.borrow().page_dirty(node.id.as_str(), cx)
-            || self.schema_forms.page_dirty(node.id.as_str())
+            || self.schema_forms.page_dirty(node.id.as_str(), cx)
     }
 
     pub(crate) fn node_error(&self, node: &TreeNode) -> bool {
@@ -260,7 +260,7 @@ impl SettingsView {
         // BHV-06：当前页有未保存修改且切到别的页 → 先进入确认态，不直接丢弃草稿。
         if self.selected != id
             && (self.pages.borrow().page_dirty(&self.selected, cx)
-                || self.schema_forms.page_dirty(&self.selected))
+                || self.schema_forms.page_dirty(&self.selected, cx))
         {
             self.pending_switch = Some(id.to_string());
             cx.notify();

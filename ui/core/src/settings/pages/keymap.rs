@@ -2364,7 +2364,7 @@ impl KeymapState {
                             .line_height(px(16.))
                             .text_color(s.text_secondary)
                             .child(format!(
-                                "{}: {reference}（未接入）",
+                                "{}: {reference}",
                                 super::tr(cx, "settings.keymap.reference_prefix")
                             )),
                     );

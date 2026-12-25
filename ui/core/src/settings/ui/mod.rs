@@ -17,10 +17,8 @@ use gpui_kit::{
 };
 use keyide_platform::application::{Application, Project};
 use keyide_platform::settings::{SettingsChanged, SettingsService, SettingsSubscription};
-use keyide_platform::ui::settings::ConfigurableGroupDescriptor;
 
 use crate::design::Settings;
-use crate::settings::SettingsCatalog;
 use crate::settings::ui::tree::TreeNode;
 
 pub mod actions;
@@ -98,50 +96,6 @@ pub fn search(
 ) -> Vec<SettingsSearchHit> {
     let tree = catalog_tree(cx, application);
     search_tree(&tree, query, limit)
-}
-
-/// 把产品分类树与插件/EP 页投影为通用 `keyide_ui::settings::SettingsCatalog`。
-pub fn generic_catalog(application: Option<&Application>, tree: &[TreeNode]) -> SettingsCatalog {
-    use keyide_platform::ui::settings::ConfigurableEP;
-    let mut catalog = match application {
-        Some(application) => SettingsCatalog::from_application(application),
-        None => SettingsCatalog::new(),
-    };
-    fn add_nodes(nodes: &[TreeNode], parent: Option<&str>, catalog: &mut SettingsCatalog) {
-        for node in nodes {
-            if node.has_children() {
-                let mut group =
-                    ConfigurableGroupDescriptor::new(node.id.clone(), node.title.clone())
-                        .with_keywords(node.keywords.iter().cloned());
-                if let Some(parent) = parent {
-                    group = group.with_parent(parent);
-                }
-                if catalog.find(&node.id).is_none() {
-                    catalog.add_group(group);
-                }
-                add_nodes(&node.children, Some(&node.id), catalog);
-            } else {
-                let page_id = node
-                    .id
-                    .strip_prefix("plugin:")
-                    .map(str::to_string)
-                    .unwrap_or_else(|| node.id.clone());
-                if catalog.page(&page_id).is_some() {
-                    continue;
-                }
-                let mut ep = ConfigurableEP::new(page_id.clone(), node.title.clone())
-                    .with_description(node.description.clone())
-                    .with_keywords(node.keywords.iter().cloned())
-                    .as_custom();
-                if let Some(parent) = parent {
-                    ep = ep.with_parent(parent).with_group(parent);
-                }
-                catalog.add_page(&ep, node.plugin.clone());
-            }
-        }
-    }
-    add_nodes(tree, None, &mut catalog);
-    catalog
 }
 
 /// 产品设置页初始化上下文（由通用壳构造，产品提供者消费）。

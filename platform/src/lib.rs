@@ -182,10 +182,7 @@ pub use settings::{
     SettingValidator, SettingsChanged, SettingsError, SettingsExport, SettingsService,
     SettingsStore, SettingsSubscription, SettingsTransaction,
 };
-pub use settings_pages::{
-    Configurable, SETTINGS_PAGE_EP, SettingsField, SettingsFieldKind, SettingsPageContribution,
-    SettingsReset, SettingsValidator,
-};
+pub use settings_pages::{SettingsField, SettingsFieldKind};
 pub use status_bar::{STATUS_BAR_WIDGET_EP, StatusBarSide, StatusBarWidget};
 pub use tasks::{
     CancelFuture, CancelRegistration, CancelToken, Generation, GenerationCounter, ProgressReporter,

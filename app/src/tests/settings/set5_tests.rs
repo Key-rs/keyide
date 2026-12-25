@@ -32,8 +32,7 @@ fn nested_parent_overviews_links_navigation_follow_community_hierarchy(cx: &mut 
     let (root, config) = temp_root("overviews");
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
-            .expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);
@@ -168,7 +167,6 @@ fn nested_parent_overviews_links_navigation_follow_community_hierarchy(cx: &mut 
             ("editor.colors", "editor.console-font"),
             ("tools.diff-merge", "tools.external-diff-tools"),
             ("tools.web-browsers", "tools.web-browsers.live-preview"),
-            ("ai.mcp-server", "ai.mcp-server.tools"),
         ] {
             view.update(cx, |view, cx| view.select_page(parent, true, cx));
             window.render_frame(cx);
@@ -298,7 +296,16 @@ fn plugin_child_page_appears_withdraws_and_restores_with_parent_intact(cx: &mut 
     application
         .set_plugin_enabled("vendor.child", true)
         .expect("重新启用子页插件");
-    let restored_tree = crate::settings::catalog::build_tree(Some(&application));
-    assert!(find_node(&restored_tree, "editor.general.vendor-child").is_some());
+    cx2.update(|window, cx| {
+        window.render_frame(cx);
+        assert_eq!(disabled_view.read(cx).selected_page(), "editor.general");
+        window.click("settings-link-editor.general.vendor-child", cx);
+        window.render_frame(cx);
+        assert!(
+            window
+                .try_find("settings-generic-editor.general.vendor-child-bool-use_project_rules")
+                .is_some()
+        );
+    });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }

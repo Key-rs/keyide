@@ -53,7 +53,7 @@ pub(super) fn init_page(
 
 impl OwnedPageState for BuildToolsPage {
     const PAGE_ID: &'static str = PAGE;
-    const KEY_PREFIX: &'static str = "idea.settings.build.tools";
+    const KEY_PREFIX: &'static str = keyide_platform::product_settings_key_prefix!("build.tools");
     const CONTENT_WIDTH: Option<f32> = Some(WIDTH);
     const RELOAD_ON_SETTINGS_CHANGE: bool = true;
 

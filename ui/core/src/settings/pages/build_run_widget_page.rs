@@ -40,7 +40,8 @@ pub(super) fn init_page(
 
 impl OwnedPageState for RunWidgetPage {
     const PAGE_ID: &'static str = "build.run-widget";
-    const KEY_PREFIX: &'static str = "idea.settings.build.run-widget";
+    const KEY_PREFIX: &'static str =
+        keyide_platform::product_settings_key_prefix!("build.run-widget");
     const CONTENT_WIDTH: Option<f32> = Some(WIDTH);
     const RELOAD_ON_SETTINGS_CHANGE: bool = true;
 

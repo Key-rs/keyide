@@ -105,7 +105,12 @@ pub const BUILTIN_PAGES: &[BuiltinPageDescriptor] = &[
         "data-editors",
     )
     .under_group("group.appearance")
-    .weight(100),
+    .weight(100)
+    .source(
+        "database.data.views.appearance",
+        "configurable.DatabaseSettingsConfigurable.DataViews.display.name",
+        "messages.IdeBundle",
+    ),
 // ---------------------------------------------------------------- root pages
     BuiltinPageDescriptor::factory(
         "keymap",

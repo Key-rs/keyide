@@ -584,7 +584,6 @@ mod tests {
 
     fn declare_pipeline_extension_points(application: &Application) {
         crate::commands::declare_extensions(application).expect("声明命令 EP");
-        crate::settings_pages::declare_extensions(application).expect("声明设置页 EP");
         crate::ui::settings::declare_extensions(application).expect("声明统一设置 EP");
         crate::file_types::declare_extensions(application).expect("声明文件类型 EP");
         crate::debugger::declare_extensions(application).expect("声明调试适配器 EP");
@@ -774,11 +773,6 @@ mod tests {
                 .items(&crate::ui::settings::PROJECT_CONFIGURABLE_EP),
         );
         assert!(pages.iter().all(|page| page.plugin != plugin));
-        assert!(
-            crate::settings_pages::pages(&app)
-                .iter()
-                .all(|page| page.plugin != plugin)
-        );
         assert_eq!(languages.owner_of("shared-lang"), Some(builtin));
         assert_eq!(
             languages.descriptor("shared-lang").expect("内置语言恢复"),

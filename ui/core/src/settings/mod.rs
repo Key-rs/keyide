@@ -22,7 +22,7 @@ use gpui_kit::{AnyElement, App, IntoElement as _, Window};
 
 use keyide_platform::application::Application;
 use keyide_platform::settings::SettingScope;
-use keyide_platform::settings_pages::{self, SettingsField};
+use keyide_platform::settings_pages::{SettingsField, SettingsFieldKind};
 use keyide_platform::ui::dialog::ValidationInfo;
 use keyide_platform::ui::settings::{
     ConfigurableEP, ConfigurableGroupDescriptor, ConfigurablePageKind,
@@ -37,7 +37,6 @@ pub enum SettingsNodeKind {
     Group,
     Schema,
     Custom,
-    Legacy,
 }
 
 /// 设置分类树节点。
@@ -247,11 +246,6 @@ impl SettingsCatalog {
 
     pub fn add_page(&mut self, ep: &ConfigurableEP, plugin: Option<String>) {
         self.directory.add_page(ep.clone(), plugin);
-        self.sync_from_snapshot();
-    }
-
-    pub fn add_legacy_page(&mut self, page: &settings_pages::Configurable, plugin: Option<String>) {
-        self.directory.add_legacy_page(page.clone(), plugin);
         self.sync_from_snapshot();
     }
 
@@ -1052,14 +1046,9 @@ impl Configurable for SchemaConfigurable {
     }
 
     fn validate(&self) -> Option<ValidationInfo> {
-        if let Some(validate) = self.ep.validate
-            && let Err(message) = validate()
-        {
-            return Some(ValidationInfo::new(message));
-        }
         for field in &self.ep.fields {
             if let Some(value) = self.values.borrow().get(&field.key)
-                && matches!(field.kind, settings_pages::SettingsFieldKind::Integer)
+                && matches!(field.kind, SettingsFieldKind::Integer)
                 && value.parse::<i64>().is_err()
             {
                 return Some(ValidationInfo::new(format!(

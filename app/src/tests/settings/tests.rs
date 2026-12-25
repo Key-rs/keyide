@@ -1,6 +1,9 @@
 //! 设置窗口测试（P7.1/P7.2）：独立窗口、完整分类树、总览链接、搜索、历史/
 //! 侧栏/pin/帮助、持久化与校验。
 
+use super::fixture_pages::{
+    GENERIC_PAGE, SCHEMA_PAGE, SchemaSettingsPlugin, VendorFixturePlugin, pages_host,
+};
 use super::*;
 use gpui_kit::AppContext as _;
 use gpui_kit::component::input::InputState;
@@ -8,23 +11,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AnyWindowHandle, Bounds, Entity, TestAppContext, Window, WindowBounds, WindowKind, px, size,
 };
-use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
 use std::path::PathBuf;
-
-struct FakeSettingsPlugin;
-
-impl Plugin for FakeSettingsPlugin {
-    fn descriptor(&self) -> PluginDescriptor {
-        PluginDescriptor::new("example.fake-settings", "Fake Settings", "0.1.0")
-    }
-
-    fn contribute(&self, host: &mut PluginHost<'_>) {
-        crate::settings_pages::contribute(
-            host,
-            crate::settings_pages::SettingsPageContribution::new("fake.settings", "假插件设置"),
-        );
-    }
-}
 
 fn temp_base(tag: &str) -> (PathBuf, PathBuf) {
     let base = std::env::temp_dir().join(format!("keyide-settings-{}-{tag}", std::process::id()));
@@ -126,8 +113,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
     let (root, config) = temp_base("window");
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&FakeSettingsPlugin])
-            .expect("装配工程");
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[]).expect("装配工程");
     });
     cx.run_until_parked();
     cx.update(|cx| {
@@ -341,7 +327,7 @@ fn settings_window_opens_from_gear_with_idea_tree_overview_navigation_and_sideba
 fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
     let (root, config) = temp_base("search");
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&FakeSettingsPlugin])
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&SchemaSettingsPlugin])
             .expect("装配工程");
     });
     cx.run_until_parked();
@@ -369,23 +355,28 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(window.try_find("settings-page-build.clouds").is_none());
 
-        set_input(window, cx, &search, "假插件");
+        set_input(window, cx, &search, "fixture-schema");
         sync(cx);
         window.render_frame(cx);
         assert!(window.try_find("settings-page-group.build").is_none());
         assert!(
             window
-                .try_find("settings-page-plugin:fake.settings")
+                .try_find("settings-page-vendor.fixture.schema")
                 .is_some()
         );
-        assert_eq!(window.find("settings-title").label(), Some("假插件设置"));
+        assert_eq!(view.read(cx).selected_page(), SCHEMA_PAGE);
+        assert!(
+            window
+                .try_find("settings-schema-vendor.fixture.schema-enabled")
+                .is_some()
+        );
 
         set_input(window, cx, &search, "nothing-matches");
         sync(cx);
         window.render_frame(cx);
         assert!(
             window
-                .try_find("settings-page-plugin:fake.settings")
+                .try_find("settings-page-vendor.fixture.schema")
                 .is_none()
         );
         assert!(window.try_find("settings-empty").is_some());
@@ -397,7 +388,7 @@ fn settings_search_filters_tree_and_shows_empty_state(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(window.try_find("settings-empty").is_none());
         assert!(window.try_find("settings-page-look-feel").is_some());
-        assert_eq!(window.find("settings-title").label(), Some("假插件设置"));
+        assert_eq!(view.read(cx).selected_page(), SCHEMA_PAGE);
     });
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }
@@ -409,61 +400,27 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
 
     let (root, config) = temp_base("generic-edit");
     cx.update(|cx| {
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&VendorFixturePlugin])
             .expect("装配工程");
     });
     cx.run_until_parked();
     let (view, cx) = cx.add_window_view(SettingsView::new);
-    let controller = view.read_with(cx, |view, _| view.pages_controller());
-    let pages_entity = {
-        let controller = controller.borrow();
-        let idea = controller
-            .as_any()
-            .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
-            .expect("IDEA 设置页控制器");
-        idea.pages_entity()
-    };
+    let pages = view.read_with(cx, |view, _| pages_host(view));
     let project = view.read_with(cx, |view, _| view.project().cloned().expect("工程"));
-    let settings = project.settings_service().clone();
-    let interval_input = pages_entity.read_with(cx, |pages, _| {
-        pages
-            .generic_pages()
-            .input_for("language.mermaid", "max_width")
-            .expect("最大宽度输入框")
+    let settings = project.settings_service();
+    let (limit, label) = pages.read_with(cx, |pages, _| {
+        let generic = pages.generic_pages();
+        (
+            generic.input_for(GENERIC_PAGE, "limit").expect("并发上限"),
+            generic.input_for(GENERIC_PAGE, "label").expect("任务标签"),
+        )
     });
 
-    // 1) 数字输入校验：越界值在应用时拒绝并定位到页，不写入持久化。
-    view.update(cx, |view, cx| {
-        view.select_page("language.mermaid", false, cx)
-    });
+    // 越界应定位错误且不改持久值。
+    view.update(cx, |view, cx| view.select_page(GENERIC_PAGE, false, cx));
     cx.update(|window, cx| {
         window.render_frame(cx);
-        set_input(window, cx, &interval_input, "9999");
-        window.click("settings-apply", cx);
-        window.render_frame(cx);
-        let message = window
-            .find("settings-message")
-            .label()
-            .unwrap_or_default()
-            .to_string();
-        assert!(
-            message.contains("200–2000") || message.contains("2000"),
-            "越界校验错误应显示：{message}"
-        );
-        assert_eq!(view.read(cx).error_page(), Some("language.mermaid"));
-        let persisted = settings
-            .get_raw("idea.settings.language.mermaid.max_width")
-            .expect("读取持久化值");
-        assert_ne!(persisted, Value::from(9999i64), "非法值不得落盘");
-        assert_eq!(view.read(cx).selected_page(), "language.mermaid");
-    });
-
-    // 2) 修正数字、切换单选与复选框后应用：全部持久化并清脏。
-    cx.update(|window, cx| {
-        set_input(window, cx, &interval_input, "1200");
-        window.render_frame(cx);
-        window.click("settings-generic-language.mermaid-choice-theme-暗色", cx);
-        window.click("settings-generic-language.mermaid-bool-enabled", cx);
+        set_input(window, cx, &limit, "99");
         window.render_frame(cx);
         window.click("settings-apply", cx);
         window.render_frame(cx);
@@ -472,85 +429,73 @@ fn generic_leaf_page_bool_choice_input_validate_apply_persist_and_reset(cx: &mut
             .label()
             .unwrap_or_default()
             .to_string();
-        assert!(
-            !view.read(cx).message_is_error(),
-            "应用应成功而非错误：{message}"
-        );
-    });
-    assert_eq!(
-        settings
-            .get_raw("idea.settings.language.mermaid.max_width")
-            .expect("读取最大宽度"),
-        Value::from(1200i64)
-    );
-    assert_eq!(
-        settings
-            .get_raw("idea.settings.language.mermaid.theme")
-            .expect("读取图表主题"),
-        Value::String("暗色".to_string())
-    );
-    assert_eq!(
-        settings
-            .get_raw("idea.settings.language.mermaid.enabled")
-            .expect("读取启用图表预览"),
-        Value::Bool(false)
-    );
-    cx.update(|_, cx| {
-        assert!(
-            !pages_entity.read(cx).generic_pages().is_dirty(cx),
-            "应用后通用页应清脏"
+        assert!(message.contains("1–32"), "越界校验错误应显示：{message}");
+        assert_eq!(view.read(cx).error_page(), Some(GENERIC_PAGE));
+        assert_eq!(view.read(cx).selected_page(), GENERIC_PAGE);
+        assert_eq!(
+            settings
+                .get_raw("idea.settings.vendor.fixture.settings.limit")
+                .expect("读取持久值"),
+            Value::from(8)
         );
     });
 
-    // 3) 修改后点“恢复已保存的值”：草稿回到已持久化值（不写盘）且清脏。
+    // 修正整数并修改文本、单选与复选框，一并应用。
     cx.update(|window, cx| {
-        window.click("settings-generic-language.mermaid-bool-enabled", cx);
+        set_input(window, cx, &limit, "12");
+        set_input(window, cx, &label, "batch");
         window.render_frame(cx);
-        assert!(pages_entity.read(cx).generic_pages().is_dirty(cx));
-        window.click("settings-generic-reset-language.mermaid", cx);
-        window.render_frame(cx);
-        assert!(
-            !pages_entity.read(cx).generic_pages().is_dirty(cx),
-            "恢复已保存值后草稿清脏"
+        window.click(
+            "settings-generic-vendor.fixture.settings-choice-mode-strict",
+            cx,
         );
+        window.click("settings-generic-vendor.fixture.settings-bool-enabled", cx);
+        window.render_frame(cx);
+        window.click("settings-apply", cx);
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).message(), Some("设置已应用"));
+        assert!(!view.read(cx).is_dirty(cx));
+    });
+    for (key, expected) in [
+        ("limit", Value::from(12)),
+        ("label", Value::from("batch")),
+        ("mode", Value::from("strict")),
+        ("enabled", Value::Bool(false)),
+    ] {
+        assert_eq!(
+            settings
+                .get_raw(&format!("idea.settings.vendor.fixture.settings.{key}"))
+                .expect("读取持久值"),
+            expected
+        );
+    }
+
+    // 恢复已保存的值：只改草稿。
+    cx.update(|window, cx| {
+        window.click("settings-generic-vendor.fixture.settings-bool-enabled", cx);
+        set_input(window, cx, &label, "not saved");
+        window.render_frame(cx);
+        assert!(view.read(cx).is_dirty(cx));
+        window.click("settings-generic-reset-vendor.fixture.settings", cx);
+        window.render_frame(cx);
+        assert!(!view.read(cx).is_dirty(cx));
+        assert_eq!(label.read(cx).value().as_ref(), "batch");
     });
     assert_eq!(
         settings
-            .get_raw("idea.settings.language.mermaid.enabled")
-            .expect("读取启用图表预览"),
+            .get_raw("idea.settings.vendor.fixture.settings.enabled")
+            .expect("读取启用任务"),
         Value::Bool(false)
     );
 
-    // 4) 重新打开设置窗：从 SettingsService 读回已持久化草稿值（非默认值）。
-    cx.update(|_, cx| {
-        view.update(cx, |view, _| {
-            view.set_message(None, false);
-        });
-    });
+    // 新设置窗应加载保存的整数和单选值。
     let (view2, cx2) = cx.add_window_view(SettingsView::new);
-    let controller2 = view2.read_with(cx2, |view, _| view.pages_controller());
-    let pages2 = {
-        let controller = controller2.borrow();
-        let idea = controller
-            .as_any()
-            .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
-            .expect("IDEA 设置页控制器");
-        idea.pages_entity()
-    };
-    let persisted_text = pages2.read_with(cx2, |pages, cx| {
-        let input = pages
-            .generic_pages()
-            .input_for("language.mermaid", "max_width")
-            .expect("新窗口输入框");
-        input.read(cx).value().to_string()
+    let pages2 = view2.read_with(cx2, |view, _| pages_host(view));
+    pages2.read_with(cx2, |pages, cx| {
+        let generic = pages.generic_pages();
+        let limit = generic.input_for(GENERIC_PAGE, "limit").expect("并发上限");
+        assert_eq!(limit.read(cx).value().as_ref(), "12");
+        assert_eq!(generic.choice_value(GENERIC_PAGE, "mode"), Some("strict"));
     });
-    assert_eq!(persisted_text, "1200", "重新打开设置窗应读回已持久化值");
-    let persisted_choice = pages2.read_with(cx2, |pages, _| {
-        pages
-            .generic_pages()
-            .choice_value("language.mermaid", "theme")
-            .map(str::to_string)
-    });
-    assert_eq!(persisted_choice.as_deref(), Some("暗色"));
     std::fs::remove_dir_all(root.parent().expect("临时目录")).ok();
 }

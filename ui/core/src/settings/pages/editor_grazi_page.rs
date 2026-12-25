@@ -577,54 +577,24 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
                 }
             }
             1 => {
-                page = page
-                    .child(
-                        div()
-                            .id("settings-editor-grazi-rules-hint")
-                            .aria_label("当前未接入语法规则提供程序。")
-                            .test_support()
-                            .absolute()
-                            .left(px(0.))
-                            .top(px(51.))
-                            .w(px(596.))
-                            .text_size(px(13.))
-                            .line_height(px(17.))
-                            .text_color(style.text)
-                            .child("当前未接入语法规则提供程序。"),
-                    )
-                    .child(
-                        div()
-                            .id("settings-editor-grazi-rules-empty")
-                            .aria_label("无规则描述")
-                            .test_support()
-                            .absolute()
-                            .left(px(0.))
-                            .top(px(226.))
-                            .w(px(596.))
-                            .text_size(px(13.))
-                            .text_color(style.text_secondary)
-                            .child("无规则描述"),
-                    );
+                page = page.child(widgets::label_box(
+                    "settings-editor-grazi-rules-empty",
+                    "没有可用的语法规则。",
+                    0.,
+                    51.,
+                    596.,
+                    17.,
+                    style,
+                    style.text_secondary,
+                    13.,
+                ));
             }
             _ => {
-                page = page.child(widgets::icon_button(
-                    "settings-editor-grazi-exception-add",
-                    "添加例外",
-                    widgets::PLUS_SVG,
-                    2.,
-                    48.,
-                    24.,
-                    24.,
-                    13.,
-                    false,
-                    style,
-                    |_: &ClickEvent, _: &mut Window, _: &mut App| {},
-                ));
                 page = page.child(widgets::icon_button(
                     "settings-editor-grazi-exception-remove",
                     "移除例外",
                     widgets::MINUS_SVG,
-                    28.,
+                    2.,
                     48.,
                     24.,
                     24.,
@@ -648,33 +618,17 @@ impl SettingsPageModule<SettingsPagesHost> for EditorGraziPageModule {
                     },
                 ));
                 if suppressed.is_empty() {
-                    page = page
-                        .child(
-                            div()
-                                .id("settings-editor-grazi-exception-empty")
-                                .aria_label("未添加例外。")
-                                .test_support()
-                                .absolute()
-                                .left(px(0.))
-                                .top(px(120.))
-                                .w(px(596.))
-                                .text_size(px(13.))
-                                .text_color(style.text)
-                                .child("未添加例外。"),
-                        )
-                        .child(
-                            div()
-                                .id("settings-editor-grazi-exception-empty-hint")
-                                .aria_label("要添加例外，请在语法错误上按 Alt+Enter。")
-                                .test_support()
-                                .absolute()
-                                .left(px(0.))
-                                .top(px(146.))
-                                .w(px(596.))
-                                .text_size(px(12.))
-                                .text_color(style.text_secondary)
-                                .child("要添加例外，请在语法错误上按 Alt+Enter。"),
-                        );
+                    page = page.child(widgets::label_box(
+                        "settings-editor-grazi-exception-empty",
+                        "未添加例外。",
+                        0.,
+                        120.,
+                        596.,
+                        17.,
+                        style,
+                        style.text,
+                        13.,
+                    ));
                 } else {
                     for (index, item) in suppressed.iter().enumerate() {
                         let state = Rc::clone(&self.state);

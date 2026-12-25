@@ -3,8 +3,7 @@
 //! `SettingsEditorDescriptor` 与对应扩展点。
 //!
 //! 对应 IntelliJ `applicationConfigurable`/`projectConfigurable`/`settingsGroup`/
-//! `search.optionContributor`；平台不含 gpui-kit/gpui 类型，旧 `settings_pages::Configurable`
-//! 通过 [`project_legacy_page`] 投影为统一 [`ConfigurableEP`]（过渡兼容，不再维护第二套目录模型）。
+//! `search.optionContributor`；平台不含 gpui-kit/gpui 类型。
 
 pub mod catalog;
 pub mod fs_paths;
@@ -19,7 +18,7 @@ pub use catalog::{
     PLATFORM_SETTINGS_MODULE, RegisteredGroup, RegisteredPage, SettingsAssemblyInput,
     SettingsDiagnostic, SettingsDiagnosticKind, SettingsDirectory, SettingsFilterContext,
     SettingsNode, SettingsProviders, SettingsSnapshot, SettingsSnapshotSubscription,
-    assemble_settings_snapshot, collect_application_entries, project_legacy_page,
+    assemble_settings_snapshot, collect_application_entries,
 };
 pub use fs_paths::{
     DirectoryAccess, EnsureDirectoryError, check_directory, ensure_directory, file_size,
@@ -30,7 +29,7 @@ use crate::extensions::{ExtensionArea, ExtensionError, ExtensionPoint};
 use crate::language::LanguageServerConfig;
 use crate::plugin::PluginHost;
 use crate::settings::SettingScope;
-use crate::settings_pages::{SettingsField, SettingsReset, SettingsValidator};
+use crate::settings_pages::SettingsField;
 
 /// 设置节点来源：IDE 内置模块或插件 owner（只存入目录节点，UI 不展示）。
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -404,8 +403,6 @@ pub struct ConfigurableEP {
     pub kind: ConfigurablePageKind,
     pub fields: Vec<SettingsField>,
     pub options: Vec<SettingsOptionDescriptor>,
-    pub validate: Option<SettingsValidator>,
-    pub reset: Option<SettingsReset>,
 }
 
 impl ConfigurableEP {
@@ -436,8 +433,6 @@ impl ConfigurableEP {
             kind: ConfigurablePageKind::Schema,
             fields: Vec::new(),
             options: Vec::new(),
-            validate: None,
-            reset: None,
         }
     }
 
@@ -577,16 +572,6 @@ impl ConfigurableEP {
 
     pub fn with_fields(mut self, fields: impl IntoIterator<Item = SettingsField>) -> Self {
         self.fields.extend(fields);
-        self
-    }
-
-    pub fn with_validate(mut self, validate: SettingsValidator) -> Self {
-        self.validate = Some(validate);
-        self
-    }
-
-    pub fn with_reset(mut self, reset: SettingsReset) -> Self {
-        self.reset = Some(reset);
         self
     }
 

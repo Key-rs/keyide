@@ -4,43 +4,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::application::Application;
-use crate::settings::{SettingKey, SettingScope, SettingsService};
+use crate::settings::{SettingKey, SettingScope, SettingsError, SettingsService};
 
 pub const KEY: &str = crate::product_settings_key_prefix!("language.default-exclusions.patterns");
 pub const IGNORE_FILE: &str = ".analysisignore";
-
-const BUILT_INS: &[&str] = &[
-    ".ccache",
-    ".git",
-    ".hg",
-    ".jj",
-    ".mypy_cache",
-    ".next",
-    ".parcel-cache",
-    ".pnpm-store",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".svn",
-    ".tox",
-    ".venv",
-    ".yarn",
-    "CVS",
-    "__pycache__",
-    "node_modules",
-    "/.cache/",
-    "/.gradle/",
-    "/bin/",
-    "/dist/",
-    "/obj/",
-    "/out/",
-    "/target/",
-    "/venv/",
-];
-
-pub fn default_patterns() -> Vec<String> {
-    BUILT_INS.iter().map(|line| (*line).to_owned()).collect()
-}
 
 pub fn validate_pattern(value: &str) -> bool {
     let body = value.strip_prefix('/').unwrap_or(value);
@@ -57,30 +24,25 @@ pub fn validate_pattern(value: &str) -> bool {
         })
 }
 
-fn key() -> SettingKey<Vec<String>> {
-    SettingKey::new(KEY, "core", SettingScope::Application, default_patterns()).with_validator(
-        |patterns| {
-            if let Some(line) = patterns.iter().find(|line| !validate_pattern(line)) {
-                return Err(format!("不支持的排除模式：{line}"));
-            }
-            Ok(())
-        },
-    )
+fn key(defaults: Vec<String>) -> SettingKey<Vec<String>> {
+    SettingKey::new(KEY, "core", SettingScope::Application, defaults).with_validator(|patterns| {
+        if let Some(line) = patterns.iter().find(|line| !validate_pattern(line)) {
+            return Err(format!("不支持的排除模式：{line}"));
+        }
+        Ok(())
+    })
 }
 
-pub(crate) fn install_application_services(application: &Application) {
-    application
-        .settings_service()
-        .register(&key())
-        .expect("register default analysis exclusions");
+/// A product may install its defaults before any project opens. Standalone indexes use none.
+pub fn register_defaults(
+    settings: &SettingsService,
+    defaults: Vec<String>,
+) -> Result<(), SettingsError> {
+    settings.register(&key(defaults))
 }
 
 pub fn load_patterns(settings: &SettingsService) -> Vec<String> {
-    settings
-        .get_in(&key(), SettingScope::Application)
-        .ok()
-        .flatten()
-        .unwrap_or_else(default_patterns)
+    settings.get(&key(Vec::new())).unwrap_or_default()
 }
 
 #[derive(Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

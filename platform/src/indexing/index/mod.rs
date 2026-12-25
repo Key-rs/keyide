@@ -332,6 +332,10 @@ impl IndexService {
     }
 
     pub fn with_settings(self, settings: SettingsService) -> Self {
+        if !settings.is_registered(analysis_exclusions::KEY) {
+            analysis_exclusions::register_defaults(&settings, Vec::new())
+                .expect("register neutral analysis exclusions");
+        }
         if !settings.is_registered(INDEX_MAX_FILE_BYTES_KEY) {
             let _ = settings.register(&index_max_file_bytes_key());
         }

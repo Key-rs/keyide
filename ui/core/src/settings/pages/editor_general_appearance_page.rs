@@ -29,7 +29,6 @@ const UI: &str = "messages.UIBundle";
 const WIDTH: f32 = 582.;
 const HEIGHT: f32 = 968.;
 const XML_HEIGHT: f32 = 109.;
-const XML_PLUGIN: &str = "com.intellij.xml";
 const BLINK: &str = "blink_caret";
 const WHITESPACE: &str = "show_whitespaces";
 const TAG_TREE: &str = "tag_tree_highlighting";
@@ -736,10 +735,11 @@ impl OwnedPageState for EditorGeneralAppearancePage {
     }
 
     fn render(&self, style: &Settings, cx: &mut Context<Self>) -> AnyElement {
-        let show_xml = self
-            .application
-            .as_ref()
-            .is_none_or(|app| app.is_plugin_enabled(XML_PLUGIN).unwrap_or(true));
+        let show_xml = super::product_data::xml_appearance_plugin(cx).is_some_and(|plugin| {
+            self.application
+                .as_ref()
+                .is_none_or(|app| app.is_plugin_enabled(plugin).unwrap_or(true))
+        });
         let shift = if show_xml { 0. } else { XML_HEIGHT };
         let height = HEIGHT - shift;
         let mut page = div()

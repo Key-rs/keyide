@@ -62,31 +62,14 @@ fn schema_ep(id: &str, title: &str) -> ConfigurableEP {
 }
 
 #[test]
-fn catalog_ingests_eps_groups_legacy_pages_search_options_and_editors() {
+fn catalog_ingests_eps_groups_search_options_and_editors() {
     let app = app();
-    let legacy = settings_pages::Configurable::new("legacy.page", "旧页")
-        .with_parent("group.appearance")
-        .with_keywords(&["legacy"])
-        .with_field(SettingsField::text("legacy.value", "值"));
-    let mut catalog = SettingsCatalog::from_application(&app);
-    catalog.add_legacy_page(&legacy, Some("legacy-plugin".to_string()));
-    assert_eq!(catalog.page_count(), 3);
+    let catalog = SettingsCatalog::from_application(&app);
+    assert_eq!(catalog.page_count(), 2);
     assert!(catalog.page("app.page").is_some());
     assert_eq!(
         catalog.page("project.page").unwrap().scope,
         SettingScope::Project
-    );
-    assert_eq!(
-        catalog.page("legacy.page").unwrap().plugin.as_deref(),
-        Some("legacy-plugin")
-    );
-    assert_eq!(
-        catalog.page("legacy.page").unwrap().kind,
-        SettingsNodeKind::Schema
-    );
-    assert_eq!(
-        catalog.page("legacy.page").unwrap().owner,
-        SettingsOwner::plugin("legacy-plugin")
     );
     assert_eq!(catalog.editor_for("app.page"), None);
     assert_eq!(
@@ -105,12 +88,6 @@ fn catalog_ingests_eps_groups_legacy_pages_search_options_and_editors() {
             .search("隐藏选项", 10)
             .iter()
             .any(|hit| hit.page_id == "app.page")
-    );
-    assert!(
-        catalog
-            .search("legacy", 10)
-            .iter()
-            .any(|hit| hit.page_id == "legacy.page")
     );
     assert!(catalog.search("", 10).is_empty());
 }
@@ -722,85 +699,6 @@ fn catalog_surfaces_duplicate_orphan_cycle_and_missing_factory_diagnostics() {
     assert_eq!(
         catalog.snapshot().roots.last().map(|node| node.id.as_str()),
         Some(OTHER_SETTINGS_GROUP_ID)
-    );
-}
-
-struct LegacyCatalogPlugin;
-
-impl Plugin for LegacyCatalogPlugin {
-    fn descriptor(&self) -> PluginDescriptor {
-        PluginDescriptor::new("legacy-ui.plugin", "Legacy UI Plugin", "1.0")
-    }
-
-    fn contribute(&self, host: &mut PluginHost<'_>) {
-        contribute_settings_group(
-            host,
-            ConfigurableGroupDescriptor::new("legacy.ui.group", "旧 UI 分组"),
-        );
-        settings_pages::contribute(
-            host,
-            settings_pages::Configurable::new("legacy.ui.page", "旧 UI 页")
-                .with_description("旧 UI 页说明")
-                .with_keywords(&["legacy-ui", "old-ui"])
-                .with_parent("legacy.ui.group")
-                .in_scope(SettingScope::Project)
-                .lazy()
-                .with_field(SettingsField::text("legacy.ui.value", "值")),
-        );
-    }
-}
-
-#[test]
-fn legacy_settings_page_ep_projects_to_schema_page_with_owner_and_metadata() {
-    let app = Application::new(
-        std::env::temp_dir().join(format!("keyide-ui-settings-legacy-{}", std::process::id())),
-    );
-    declare_extensions(&app).expect("声明统一设置 EP");
-    settings_pages::declare_extensions(&app).expect("声明旧设置页 EP");
-    let report = app.load_plugins(&[&LegacyCatalogPlugin]);
-    assert!(report.failures.is_empty(), "{:?}", report.failures);
-
-    let catalog = SettingsCatalog::from_application(&app);
-    let page = catalog.page("legacy.ui.page").expect("旧页投影");
-    assert_eq!(page.title, "旧 UI 页");
-    assert_eq!(page.description, "旧 UI 页说明");
-    assert_eq!(
-        page.keywords,
-        vec!["legacy-ui".to_string(), "old-ui".to_string()]
-    );
-    assert_eq!(page.scope, SettingScope::Project);
-    assert!(page.lazy);
-    assert_eq!(page.fields.len(), 1);
-    assert_eq!(page.fields[0].key, "legacy.ui.value");
-    assert_eq!(page.plugin.as_deref(), Some("legacy-ui.plugin"));
-    assert_eq!(page.owner, SettingsOwner::plugin("legacy-ui.plugin"));
-    assert_eq!(page.kind, SettingsNodeKind::Schema);
-    assert_ne!(page.kind, SettingsNodeKind::Legacy);
-    assert_eq!(
-        page.placement,
-        SettingsPlacement::Group {
-            group_id: "legacy.ui.group".to_string()
-        }
-    );
-    assert_eq!(page.factory_key, None);
-    assert_eq!(
-        catalog.path_of("legacy.ui.page").as_deref(),
-        Some("旧 UI 分组 / 旧 UI 页")
-    );
-    assert_eq!(page.path, "旧 UI 分组 / 旧 UI 页");
-    let node = catalog.find("legacy.ui.page").expect("树节点");
-    assert_eq!(node.kind, SettingsNodeKind::Schema);
-    assert_eq!(node.owner, SettingsOwner::plugin("legacy-ui.plugin"));
-    assert!(
-        catalog
-            .search("legacy-ui", 10)
-            .iter()
-            .any(|hit| hit.page_id == "legacy.ui.page")
-    );
-    assert!(
-        catalog.diagnostics().is_empty(),
-        "{:?}",
-        catalog.diagnostics()
     );
 }
 

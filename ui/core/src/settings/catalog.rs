@@ -8,17 +8,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use keyide_platform::application::Application;
 use keyide_platform::settings::SettingScope;
 use keyide_platform::ui::settings::{
-    ConfigurableEP, ConfigurablePageKind, RegisteredGroup, RegisteredPage, SettingsAssemblyInput,
-    SettingsFilterContext, SettingsNode, SettingsProviders, SettingsSnapshot,
-    assemble_settings_snapshot, collect_application_entries,
+    ConfigurableEP, RegisteredGroup, RegisteredPage, SettingsAssemblyInput, SettingsFilterContext,
+    SettingsNode, SettingsProviders, SettingsSnapshot, assemble_settings_snapshot,
+    collect_application_entries,
 };
 
 use crate::api::settings::ui::tree::{NodeKind, TreeNode};
 
 use super::builtin;
-
-/// `SETTINGS_PAGE_EP` 兼容渲染工厂 key（仅旧代码保留常量；新目录统一用 schema.form）。
-pub const LEGACY_PLUGIN_PAGE_FACTORY_KEY: &str = "plugin.schema";
 
 type AvailabilityProbe = Arc<dyn Fn(&SettingsFilterContext) -> bool + Send + Sync>;
 type ChildrenProducer = Arc<dyn Fn(&SettingsFilterContext) -> Vec<ConfigurableEP> + Send + Sync>;
@@ -85,7 +82,6 @@ pub fn catalog_providers() -> SettingsProviders {
     for key in registry.factories.keys() {
         providers.register_factory(key.clone());
     }
-    providers.register_factory(LEGACY_PLUGIN_PAGE_FACTORY_KEY);
     providers
 }
 
@@ -103,24 +99,9 @@ pub fn build_snapshot(application: Option<&Application>) -> SettingsSnapshot {
     let mut groups: Vec<RegisteredGroup> = builtin::registered_groups();
     let mut pages: Vec<RegisteredPage> = builtin::registered_pages();
     if let Some(application) = application {
-        let legacy_ids: std::collections::BTreeSet<String> =
-            keyide_platform::settings_pages::pages(application)
-                .into_iter()
-                .map(|entry| entry.value.id.clone())
-                .collect();
-        let (application_groups, mut application_pages) = collect_application_entries(application);
-        for page in &mut application_pages {
-            if legacy_ids.contains(&page.descriptor.id) {
-                page.descriptor.id = format!("plugin:{}", page.descriptor.id);
-                page.descriptor.kind = ConfigurablePageKind::custom(LEGACY_PLUGIN_PAGE_FACTORY_KEY);
-                if page.descriptor.parent_id.is_none() && page.descriptor.group_id.is_none() {
-                    page.descriptor.group_id =
-                        Some(keyide_platform::ui::settings::OTHER_SETTINGS_GROUP_ID.to_string());
-                }
-            }
-        }
+        let (application_groups, application_pages) = collect_application_entries(application);
         groups.extend(application_groups);
-        pages.append(&mut application_pages);
+        pages.extend(application_pages);
     }
     let input = SettingsAssemblyInput {
         groups,
@@ -892,49 +873,6 @@ mod tests {
         let restored = build_tree(Some(&application));
         assert!(find(&restored, "vcs.git").is_some());
         assert!(find(&restored, "runtime.vendor.demo.settings").is_some());
-    }
-
-    #[test]
-    fn legacy_plugin_pages_merge_under_other_group_with_compat_factory() {
-        use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
-
-        struct PluginSettingsPlugin;
-        impl Plugin for PluginSettingsPlugin {
-            fn descriptor(&self) -> PluginDescriptor {
-                PluginDescriptor::new("example.community-test", "Community Test", "1.0")
-            }
-            fn contribute(&self, host: &mut PluginHost<'_>) {
-                keyide_platform::settings_pages::contribute(
-                    host,
-                    keyide_platform::settings_pages::Configurable::new(
-                        "plugin.settings",
-                        "插件设置页",
-                    )
-                    .with_field(
-                        keyide_platform::settings_pages::SettingsField::text("plugin.value", "值"),
-                    ),
-                );
-            }
-        }
-        let application = Application::new(
-            std::env::temp_dir().join(format!("keyide-ui-legacy-catalog-{}", std::process::id())),
-        );
-        keyide_platform::settings_pages::declare_extensions(&application).expect("声明旧页 EP");
-        let report = application.load_plugins(&[&PluginSettingsPlugin]);
-        assert!(report.failures.is_empty(), "{:?}", report.failures);
-        let tree = build_tree(Some(&application));
-        let page = find(&tree, "plugin:plugin.settings").expect("旧插件页归入其他设置");
-        assert_eq!(
-            page.factory_key.as_deref(),
-            Some(super::LEGACY_PLUGIN_PAGE_FACTORY_KEY)
-        );
-        let other = find(&tree, "group.other").unwrap();
-        assert!(
-            other
-                .children
-                .iter()
-                .any(|node| node.id == "plugin:plugin.settings")
-        );
     }
 
     #[test]

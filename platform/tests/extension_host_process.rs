@@ -79,7 +79,6 @@ fn temp_root(tag: &str) -> std::path::PathBuf {
 
 fn declare_extension_points(application: &Application) {
     keyide_platform::commands::declare_extensions(application).expect("命令 EP");
-    keyide_platform::settings_pages::declare_extensions(application).expect("设置页 EP");
     keyide_platform::ui::settings::declare_extensions(application).expect("统一设置 EP");
     application
         .extensions()

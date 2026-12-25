@@ -1,7 +1,9 @@
 use gpui_kit::Context;
 use keyide_platform::Project;
 use keyide_platform::execution::{RunConfiguration, RunConfigurationList};
-use keyide_platform::settings::{SettingKey, SettingScope, SettingsService, SettingsSubscription};
+use keyide_platform::settings::{
+    LEGACY_PRODUCT_SETTINGS_PREFIX, SettingKey, SettingScope, SettingsService, SettingsSubscription,
+};
 
 use super::RunRuntime;
 
@@ -16,13 +18,22 @@ impl RunWidgetOption {
 
     pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::MoveNewOnTop => "idea.settings.build.run-widget.move_new_on_top",
-            Self::UpdateMainBySelected => "idea.settings.build.run-widget.update_main_by_selected",
+            Self::MoveNewOnTop => {
+                keyide_platform::product_settings_key_prefix!("build.run-widget.move_new_on_top")
+            }
+            Self::UpdateMainBySelected => keyide_platform::product_settings_key_prefix!(
+                "build.run-widget.update_main_by_selected"
+            ),
         }
     }
 
     fn setting(self) -> SettingKey<bool> {
-        SettingKey::new(self.key(), "idea.settings", SettingScope::Project, true)
+        SettingKey::new(
+            self.key(),
+            LEGACY_PRODUCT_SETTINGS_PREFIX,
+            SettingScope::Project,
+            true,
+        )
     }
 }
 

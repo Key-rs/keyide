@@ -13,6 +13,8 @@ pub struct SettingsProductData {
     pub font_families: Rc<dyn Fn() -> Vec<(String, bool)>>,
     pub font_preview_lines: FontPreviewProvider,
     pub live_templates_json: &'static str,
+    pub file_type_ignored_patterns: &'static [&'static str],
+    pub xml_appearance_plugin: Option<&'static str>,
 }
 
 impl SettingsProductData {
@@ -28,6 +30,8 @@ impl SettingsProductData {
             }),
             font_preview_lines: Rc::new(|| &[]),
             live_templates_json: "[]",
+            file_type_ignored_patterns: &[],
+            xml_appearance_plugin: None,
         }
     }
 }
@@ -60,4 +64,16 @@ pub fn font_preview_lines(cx: &App) -> &'static [&'static [(&'static str, bool)]
 
 pub fn live_templates_json(cx: &App) -> &'static str {
     product_data(cx).live_templates_json
+}
+
+pub(super) fn file_type_ignored_patterns(cx: &App) -> &'static [&'static str] {
+    cx.try_global::<CurrentProductData>()
+        .and_then(|state| state.0.as_ref())
+        .map_or(&[], |data| data.file_type_ignored_patterns)
+}
+
+pub(super) fn xml_appearance_plugin(cx: &App) -> Option<&'static str> {
+    cx.try_global::<CurrentProductData>()
+        .and_then(|state| state.0.as_ref())
+        .and_then(|data| data.xml_appearance_plugin)
 }

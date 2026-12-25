@@ -158,9 +158,14 @@ fn grazi_page_scope_tabs_apply_and_geometry(cx: &mut TestAppContext) {
         Some("已勾选")
     );
     h.click(cx, "settings-editor-grazi-tab-1");
-    assert!(h.exists(cx, "settings-editor-grazi-rules-empty"));
+    assert_eq!(
+        h.label(cx, "settings-editor-grazi-rules-empty").as_deref(),
+        Some("没有可用的语法规则。")
+    );
     h.click(cx, "settings-editor-grazi-tab-2");
     assert!(h.exists(cx, "settings-editor-grazi-exception-empty"));
+    assert!(!h.exists(cx, "settings-editor-grazi-exception-add"));
+    assert!(!h.exists(cx, "settings-editor-grazi-exception-empty-hint"));
     h.click(cx, "settings-editor-grazi-tab-0");
     assert!(h.exists(cx, "settings-editor-grazi-languages-box"));
 

@@ -2,6 +2,7 @@
 //! 保持选择/展开/搜索/历史与脏页确认，页消失回退父页/相邻可见页；
 //! SchemaForm 页动态增删字段保持草稿，通用页随插件装载/卸载动态加入/撤回。
 
+use super::fixture_pages::{GENERIC_PAGE, VendorFixturePlugin};
 use super::*;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
@@ -30,13 +31,7 @@ fn temp_root(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
 fn init_app(cx: &mut TestAppContext, root: &std::path::Path, config: &std::path::Path) {
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        crate::app::init_with_folder_in(
-            cx,
-            root,
-            config.to_path_buf(),
-            &[&GenericPageFixturePlugin],
-        )
-        .expect("装配工程");
+        crate::app::init_with_folder_in(cx, root, config.to_path_buf(), &[]).expect("装配工程");
     });
     cx.run_until_parked();
 }
@@ -180,14 +175,14 @@ fn dirty_leave_confirmation_survives_unrelated_refresh_and_dropped_page_clears_i
             .expect("应用")
             .clone()
     });
+    let report = application.load_plugins(&[&VendorFixturePlugin]);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
     let (view, cx) = cx.add_window_view(SettingsView::new);
     cx.update(|window, cx| {
         window.render_frame(cx);
-        view.update(cx, |view, cx| {
-            view.select_page("language.mermaid", false, cx)
-        });
+        view.update(cx, |view, cx| view.select_page(GENERIC_PAGE, false, cx));
         window.render_frame(cx);
-        window.click("settings-generic-language.mermaid-bool-enabled", cx);
+        window.click("settings-generic-vendor.fixture.settings-bool-enabled", cx);
         window.render_frame(cx);
         assert!(view.read(cx).is_dirty(cx));
 
@@ -204,7 +199,7 @@ fn dirty_leave_confirmation_survives_unrelated_refresh_and_dropped_page_clears_i
             .expect("禁用 Git 插件");
         window.render_frame(cx);
         assert!(find_node(view.read(cx).tree(), "vcs.git").is_none());
-        assert_eq!(view.read(cx).selected_page(), "language.mermaid");
+        assert_eq!(view.read(cx).selected_page(), GENERIC_PAGE);
         assert_eq!(
             view.read(cx).pending_switch_target().map(str::to_string),
             Some("notifications".to_string())
@@ -221,7 +216,7 @@ fn dirty_leave_confirmation_survives_unrelated_refresh_and_dropped_page_clears_i
         view.update(cx, |view, cx| {
             view.resolve_pending_switch(false, window, cx);
         });
-        assert_eq!(view.read(cx).selected_page(), "language.mermaid");
+        assert_eq!(view.read(cx).selected_page(), GENERIC_PAGE);
         assert!(view.read(cx).is_dirty(cx));
         view.update(cx, |view, cx| view.select_page("notifications", false, cx));
         view.update(cx, |view, cx| {

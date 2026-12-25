@@ -8,8 +8,6 @@ mod catalog;
 #[cfg(test)]
 mod fixture_pages;
 #[cfg(test)]
-pub use fixture_pages::GenericPageFixturePlugin;
-#[cfg(test)]
 mod tree;
 
 use keyide_platform::application::Application;
@@ -24,19 +22,9 @@ pub use keyide_ui::api::settings::pages::{
 #[allow(unused_imports)]
 pub use keyide_ui::api::settings::ui::{
     EmptySettingsPagesProvider, SettingsApplyContext, SettingsCatalogProvider, SettingsPageInit,
-    SettingsPagesController, SettingsPagesProvider, SettingsSearchHit, SettingsView,
-    generic_catalog as generic_catalog_with_tree, open, open_at, search_tree,
-    settings_window_options, window_title,
+    SettingsPagesController, SettingsPagesProvider, SettingsSearchHit, SettingsView, open, open_at,
+    search_tree, settings_window_options, window_title,
 };
-
-/// UIF-5：把当前产品目录树与插件/EP 页投影为通用 `keyide_ui::api::settings::SettingsCatalog`。
-#[allow(dead_code)]
-pub fn generic_catalog(
-    application: Option<&Application>,
-) -> keyide_ui::api::settings::SettingsCatalog {
-    let tree = keyide_ui::api::settings::catalog::build_tree(application);
-    generic_catalog_with_tree(application, &tree)
-}
 
 /// 搜索设置分类树（标题/关键词/描述/路径），空查询不返回结果。
 #[allow(dead_code)]
@@ -114,6 +102,9 @@ mod set5_tests;
 
 #[cfg(test)]
 mod set6_tests;
+
+#[cfg(test)]
+mod set8e_catalog_tests;
 
 #[cfg(test)]
 mod notifications_tests;

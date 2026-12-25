@@ -446,6 +446,8 @@ fn analysis_exclusion_cache_rebuilds_when_a_root_ignore_file_replaces_defaults(
     let config = dir.path.join("config");
     let start = |cx: &mut TestAppContext| {
         let app = Application::new(&config);
+        analysis_exclusions::register_defaults(app.settings_service(), vec!["/target/".to_owned()])
+            .unwrap();
         let project = app.open_folder(&root).unwrap();
         cx.update(|cx| project.index().start(&test_rt::runtime(cx)));
         cx.run_until_parked();
@@ -455,7 +457,7 @@ fn analysis_exclusion_cache_rebuilds_when_a_root_ignore_file_replaces_defaults(
     assert!(project.index().file(&generated).is_none());
     assert!(project.index().file(&example).is_some());
     assert!(project.index().file(&custom).is_some());
-    let mut patterns = analysis_exclusions::default_patterns();
+    let mut patterns = analysis_exclusions::load_patterns(app.settings_service());
     patterns.push("custom.rs".to_owned());
     app.settings_service()
         .set_raw(

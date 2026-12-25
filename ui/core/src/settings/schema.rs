@@ -21,7 +21,8 @@ use keyide_platform::{Application, Project};
 pub const DEBUG_ADAPTER_KEY: &str = "debug.adapter";
 pub const DEBUG_BREAKPOINTS_KEY: &str = "debug.breakpoints";
 pub const IMPORT_OPTIONS_KEY: &str = "external.import.options";
-pub(crate) const BUILD_SCRIPT_SYNC_KEY: &str = "idea.settings.build.tools.auto_reload";
+pub(crate) const BUILD_SCRIPT_SYNC_KEY: &str =
+    keyide_platform::product_settings_key_prefix!("build.tools.auto_reload");
 pub const TEST_COMMAND_KEY: &str = "test.command";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

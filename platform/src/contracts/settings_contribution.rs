@@ -12,7 +12,7 @@ use crate::contribution::{
 };
 use crate::plugin::PluginId;
 use crate::settings::SettingScope;
-use crate::settings_pages::{self, SettingsField, SettingsFieldKind};
+use crate::settings_pages::{SettingsField, SettingsFieldKind};
 use crate::ui::settings::{
     APPLICATION_CONFIGURABLE_EP, ConfigurableEP, OTHER_SETTINGS_GROUP_ID, PROJECT_CONFIGURABLE_EP,
     SCHEMA_FORM_FACTORY_KEY,
@@ -62,15 +62,6 @@ fn existing_fields_by_scope(
             }
         }
     }
-    // 旧 SETTINGS_PAGE_EP 兼容贡献（过渡期）的字段也合并到同一投影页。
-    for entry in settings_pages::pages(application) {
-        if entry.plugin == plugin {
-            fields_by_scope
-                .entry(entry.value.scope)
-                .or_default()
-                .extend(entry.value.fields.iter().cloned());
-        }
-    }
     fields_by_scope
 }
 
@@ -108,23 +99,13 @@ fn existing_page_owners(application: &Application) -> Vec<(String, PluginId)> {
             pages.push((entry.value.id.clone(), entry.plugin));
         }
     }
-    for entry in settings_pages::pages(application) {
-        pages.push((entry.value.id.clone(), entry.plugin));
-    }
     pages
 }
 
 fn remove_plugin_pages(application: &Application, plugin: PluginId) -> usize {
-    let mut removed = application
-        .extensions()
-        .remove_plugin_from(&APPLICATION_CONFIGURABLE_EP, plugin);
-    removed += application
-        .extensions()
-        .remove_plugin_from(&PROJECT_CONFIGURABLE_EP, plugin);
-    removed += application
-        .extensions()
-        .remove_plugin_from(&settings_pages::SETTINGS_PAGE_EP, plugin);
-    removed
+    let extensions = application.extensions();
+    extensions.remove_plugin_from(&APPLICATION_CONFIGURABLE_EP, plugin)
+        + extensions.remove_plugin_from(&PROJECT_CONFIGURABLE_EP, plugin)
 }
 
 impl ContributionSink for SettingsSink {

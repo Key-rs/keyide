@@ -122,9 +122,6 @@ mod settings_actions;
 #[path = "tests/settings_entry_menu/mod.rs"]
 mod settings_entry_menu;
 #[cfg(test)]
-#[path = "tests/settings_pages.rs"]
-mod settings_pages;
-#[cfg(test)]
 #[path = "tests/settings_schema.rs"]
 mod settings_schema;
 #[cfg(test)]

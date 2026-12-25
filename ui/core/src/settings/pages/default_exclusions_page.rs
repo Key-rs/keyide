@@ -42,7 +42,7 @@ struct ExclusionsPage {
 fn read_patterns(settings: Option<&SettingsService>) -> BTreeSet<String> {
     settings
         .map(analysis_exclusions::load_patterns)
-        .unwrap_or_else(analysis_exclusions::default_patterns)
+        .unwrap_or_default()
         .into_iter()
         .collect()
 }

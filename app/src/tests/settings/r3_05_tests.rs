@@ -1,6 +1,6 @@
 //! R3-05 BHV 复验 + R3-02 范围图标/关键词/选项模型消费者测试。
 
-use super::*;
+use super::fixture_pages::{GENERIC_PAGE, VendorFixturePlugin, pages_host};
 use gpui_kit::AppContext as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::test::TestWindowExt as _;
@@ -31,7 +31,7 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     let (root, config) = temp_base("bhv");
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&GenericPageFixturePlugin])
+        crate::app::init_with_folder_in(cx, &root, config.clone(), &[&VendorFixturePlugin])
             .expect("装配工程");
     });
     cx.run_until_parked();
@@ -40,8 +40,8 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     // 目录已补齐：新 Community 页面可检索且带关键词
     let hits = keyide_ui::api::settings::ui::search_tree(&tree, "嵌入提示", 16);
     assert!(hits.iter().any(|hit| hit.page_id == "editor.inlay-hints"));
-    let hits = keyide_ui::api::settings::ui::search_tree(&tree, "MCP 服务器", 16);
-    assert!(hits.iter().any(|hit| hit.page_id == "ai.mcp-server"));
+    let hits = keyide_ui::api::settings::ui::search_tree(&tree, "fixture-task", 16);
+    assert!(hits.iter().any(|hit| hit.page_id == GENERIC_PAGE));
     let hits = keyide_ui::api::settings::ui::search_tree(&tree, "后缀补全", 16);
     assert!(hits.iter().any(|hit| hit.page_id == "editor.code.postfix"));
     let hits = keyide_ui::api::settings::ui::search_tree(&tree, "智能键", 16);
@@ -53,24 +53,19 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     assert!(hits.iter().any(|hit| hit.page_id == "language.xml.catalog"));
 
     // 选项模型真实消费者：注册 schema、可查询、可搜索
-    let controller = view.read_with(cx, |view, _| view.pages_controller());
-    let pages_entity = {
-        let controller = controller.borrow();
-        let idea = controller
-            .as_any()
-            .downcast_ref::<keyide_ui::api::settings::pages::SettingsPagesHostController>()
-            .expect("IDEA 设置页控制器");
-        idea.pages_entity()
-    };
+    let pages_entity = view.read_with(cx, |view, _| pages_host(view));
     pages_entity.read_with(cx, |pages, _| {
         let generic = pages.generic_pages();
-        let model = generic
-            .option_model("language.mermaid")
-            .expect("Mermaid 页选项模型");
-        assert!(model.options().len() >= 3);
-        assert!(model.storage_key("max_width").is_some());
-        let hits = generic.option_search("最大宽度");
-        assert!(hits.iter().any(|hit| hit.page_id == "language.mermaid"));
+        let model = generic.option_model(GENERIC_PAGE).expect("插件页选项模型");
+        assert_eq!(
+            model.storage_key("limit").as_deref(),
+            Some("idea.settings.vendor.fixture.settings.limit")
+        );
+        let hits = generic.option_search("并发上限");
+        assert!(
+            hits.iter()
+                .any(|hit| hit.page_id == GENERIC_PAGE && hit.option_id == "limit")
+        );
     });
 
     // BHV-05/08：导航到项目级页面显示行右范围图标，应用级页面不显示
@@ -107,23 +102,21 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     view.update(cx, |view, cx| view.sync_selection_to_search(cx));
 
     // BHV-03/07：脏标记与重置恢复
-    view.update(cx, |view, cx| {
-        view.select_page("language.mermaid", false, cx)
-    });
+    view.update(cx, |view, cx| view.select_page(GENERIC_PAGE, false, cx));
     cx.update(|window, cx| {
         window.render_frame(cx);
-        window.click("settings-generic-language.mermaid-bool-enabled", cx);
+        window.click("settings-generic-vendor.fixture.settings-bool-enabled", cx);
         window.render_frame(cx);
         assert!(
             window
-                .try_find("settings-modified-language.mermaid")
+                .try_find("settings-modified-vendor.fixture.settings")
                 .is_some()
         );
-        window.click("settings-generic-reset-language.mermaid", cx);
+        window.click("settings-generic-reset-vendor.fixture.settings", cx);
         window.render_frame(cx);
         assert!(
             window
-                .try_find("settings-modified-language.mermaid")
+                .try_find("settings-modified-vendor.fixture.settings")
                 .is_none()
         );
     });
@@ -131,13 +124,13 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
 
     // BHV-06：未保存修改离开页面需确认，取消留在当前页
     cx.update(|window, cx| {
-        window.click("settings-generic-language.mermaid-bool-enabled", cx);
+        window.click("settings-generic-vendor.fixture.settings-bool-enabled", cx);
         window.render_frame(cx);
     });
     view.update(cx, |view, cx| view.select_page("notifications", false, cx));
     assert_eq!(
         view.read_with(cx, |view, _| view.selected_page().to_string()),
-        "language.mermaid"
+        GENERIC_PAGE
     );
     assert_eq!(
         view.read_with(cx, |view, _| view
@@ -152,7 +145,7 @@ fn r3_05_scope_icons_keywords_dirty_markers_option_model_and_leave_confirm(
     });
     assert_eq!(
         view.read_with(cx, |view, _| view.selected_page().to_string()),
-        "language.mermaid"
+        GENERIC_PAGE
     );
     assert_eq!(
         view.read_with(cx, |view, _| view

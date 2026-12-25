@@ -44,7 +44,6 @@ mod external_tools_page;
 pub mod factory_registry;
 mod file_colors_page;
 pub mod form;
-mod forms;
 mod generic;
 mod http_proxy_page;
 mod keymap;
@@ -62,7 +61,6 @@ mod owned_page;
 mod passwords_page;
 pub mod path_support;
 mod path_variables_page;
-mod plugin_page;
 mod plugins_page;
 mod presentation_assistant_page;
 mod privacy_page;
@@ -103,7 +101,6 @@ use crate::api::settings::ui::{
 };
 use keyide_platform::application::{Application, Project};
 
-use plugin_page::PluginPagesDraft;
 use registry::{PageInitContext, SettingsPageModule};
 
 pub fn tr(cx: &App, key: &str) -> SharedString {
@@ -131,7 +128,6 @@ pub struct SettingsPagesHost {
     application: Option<Application>,
     project: Option<Project>,
     view: WeakEntity<SettingsView>,
-    plugin_pages: PluginPagesDraft,
     leaf_pages: GenericPagesDraft,
     page_init: PageInitContext,
     modules: RefCell<Vec<Box<dyn SettingsPageModule<SettingsPagesHost>>>>,
@@ -139,13 +135,6 @@ pub struct SettingsPagesHost {
 
 impl SettingsPagesHost {
     fn new(window: &mut Window, cx: &mut Context<Self>, init: &SettingsPageInit) -> Self {
-        let plugin_pages = PluginPagesDraft::new(
-            window,
-            cx,
-            init.application.as_ref(),
-            init.project.as_ref(),
-            init.settings_service.as_ref(),
-        );
         let settings = init.settings_service.clone().or_else(|| {
             init.project
                 .as_ref()
@@ -286,7 +275,6 @@ impl SettingsPagesHost {
             application: init.application.clone(),
             project: init.project.clone(),
             view: init.view.clone(),
-            plugin_pages,
             leaf_pages,
             page_init,
             modules: RefCell::new(modules),
@@ -308,11 +296,6 @@ impl SettingsPagesHost {
             .unwrap_or_else(|| panic!("设置页 {} 未注册", S::PAGE_ID))
             .state()
             .read(cx)
-    }
-
-    /// 插件设置页字段输入框。
-    pub fn plugin_field_input(&self, page_id: &str, key: &str) -> Option<Entity<InputState>> {
-        self.plugin_pages.field_input(page_id, key)
     }
 
     /// 新注册页面（`SettingsPageModule`）的字段展示值（测试/诊断）。
@@ -358,9 +341,7 @@ impl SettingsPagesHost {
     }
 
     fn inputs(&self, cx: &App) -> Vec<Entity<InputState>> {
-        let mut inputs = Vec::new();
-        inputs.extend(self.plugin_pages.inputs());
-        inputs.extend(self.leaf_pages.inputs());
+        let mut inputs = self.leaf_pages.inputs();
         for module in self.modules.borrow().iter() {
             inputs.extend(module.input_entities(self, cx));
         }
@@ -368,8 +349,7 @@ impl SettingsPagesHost {
     }
 
     fn is_dirty(&self, cx: &App) -> bool {
-        self.plugin_pages.is_dirty(cx)
-            || self.leaf_pages.is_dirty(cx)
+        self.leaf_pages.is_dirty(cx)
             || self
                 .modules
                 .borrow()
@@ -386,25 +366,10 @@ impl SettingsPagesHost {
         {
             return module.is_dirty(self, cx);
         }
-        if let Some(id) = page_id.strip_prefix("plugin:") {
-            return self.plugin_pages.page_dirty(id, cx);
-        }
-        self.plugin_pages.page_dirty(page_id, cx) || self.leaf_pages.page_dirty(page_id, cx)
+        self.leaf_pages.page_dirty(page_id, cx)
     }
 
     fn validate_pages(&self, cx: &App) -> Result<(), (String, String)> {
-        if let Some(application) =
-            crate::api::host::host_application(cx).or_else(|| self.application.clone())
-        {
-            for entry in keyide_platform::settings_pages::pages(&application) {
-                if let Err(message) = entry.value.validate() {
-                    return Err((
-                        format!("plugin:{}", entry.value.id),
-                        format!("插件设置页 {} 校验失败: {message}", entry.value.title),
-                    ));
-                }
-            }
-        }
         for module in self.modules.borrow().iter() {
             if let Err(error) = module.validate(self, cx) {
                 return Err((module.page_id().to_string(), error));
@@ -426,10 +391,6 @@ impl SettingsPagesHost {
         };
         self.validate_pages(cx)?;
         self.validate_generic_pages(cx)?;
-        let plugin_updates = self
-            .plugin_pages
-            .build_updates(cx)
-            .map_err(|(page_id, message)| (format!("plugin:{page_id}"), message))?;
         let leaf_updates = self.leaf_pages.build_updates(cx)?;
         let module_updates: Vec<
             Vec<(
@@ -447,14 +408,11 @@ impl SettingsPagesHost {
         };
         let has_module_updates = module_updates.iter().any(|updates| !updates.is_empty());
 
-        if !plugin_updates.is_empty() || !leaf_updates.is_empty() || has_module_updates {
+        if !leaf_updates.is_empty() || has_module_updates {
             use crate::api::settings::schema;
             schema::register_schema(project.application())
                 .map_err(|error| ("look-feel".to_string(), error.to_string()))?;
             let transaction = project.settings_service().transaction(|transaction| {
-                for (key, scope, value) in &plugin_updates {
-                    transaction.set_raw(key, *scope, value.clone())?;
-                }
                 for (key, scope, value) in &leaf_updates {
                     transaction.set_raw(key, *scope, value.clone())?;
                 }
@@ -475,9 +433,6 @@ impl SettingsPagesHost {
                     {
                         return Err((module.page_id().to_string(), error.to_string()));
                     }
-                    if let Some(page_id) = self.plugin_pages.page_for_key(key) {
-                        return Err((format!("plugin:{page_id}"), error.to_string()));
-                    }
                     if let Some(page_id) = self.leaf_pages.page_for_key(key) {
                         return Err((page_id.to_string(), error.to_string()));
                     }
@@ -485,7 +440,6 @@ impl SettingsPagesHost {
                 return Err(("look-feel".to_string(), error.to_string()));
             }
         }
-        self.plugin_pages.mark_saved(cx);
         self.leaf_pages.mark_saved(cx);
         let application = context
             .application
@@ -525,20 +479,12 @@ impl SettingsPagesHost {
         *self.modules.borrow_mut() = modules;
         if found {
             cx.notify();
-            return;
-        }
-        if self.leaf_pages.has_page(page_id) {
+        } else if self.leaf_pages.has_page(page_id) {
             let settings = self.page_settings();
             self.leaf_pages
                 .reload_page(page_id, window, cx, settings.as_ref());
             cx.notify();
-            return;
         }
-        let id = page_id.strip_prefix("plugin:").unwrap_or(page_id);
-        let settings = self.page_settings();
-        self.plugin_pages
-            .reload_page(id, window, cx, settings.as_ref());
-        cx.notify();
     }
 
     fn consume_events(
@@ -564,13 +510,6 @@ impl SettingsPagesHost {
         let settings = self.page_settings();
         self.leaf_pages
             .sync_from_tree(tree, settings.as_ref(), window, cx);
-        self.plugin_pages.sync_from_application(
-            window,
-            cx,
-            self.application.as_ref(),
-            self.project.as_ref(),
-            settings.as_ref(),
-        );
     }
 
     /// 按 factory key 懒实例化插件页模块（首次渲染该页时才调用工厂）。
@@ -615,12 +554,10 @@ impl SettingsPagesHost {
         {
             return Some(module.render(self, node, style, cx));
         }
-        match factory_key {
-            "generic.page" => self.generic_page(page_id, node, style, cx),
-            crate::settings::catalog::LEGACY_PLUGIN_PAGE_FACTORY_KEY => {
-                Some(self.plugin_page(style, node, cx))
-            }
-            _ => None,
+        if factory_key == crate::settings::builtin::GENERIC_PAGE_FACTORY_KEY {
+            self.generic_page(page_id, node, style, cx)
+        } else {
+            None
         }
     }
 }

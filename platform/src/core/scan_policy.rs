@@ -8,6 +8,7 @@
 pub struct WorkspaceScanPolicy {
     index_ignored_dir_names: Vec<String>,
     local_history_ignored_dir_names: Vec<String>,
+    build_script_ignored_components: Vec<String>,
 }
 
 impl WorkspaceScanPolicy {
@@ -29,6 +30,23 @@ impl WorkspaceScanPolicy {
     ) -> Self {
         self.local_history_ignored_dir_names = normalize_dir_names(names);
         self
+    }
+
+    pub fn with_build_script_ignored_components(
+        mut self,
+        names: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.build_script_ignored_components = names.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Exact component matching: names such as `.metadata` must not match `.metadata-backup`.
+    pub fn is_build_script_ignored(&self, relative: &std::path::Path) -> bool {
+        relative.components().any(|component| {
+            self.build_script_ignored_components
+                .iter()
+                .any(|name| component.as_os_str() == name.as_str())
+        })
     }
 
     pub fn index_ignored_dir_names(&self) -> &[String] {

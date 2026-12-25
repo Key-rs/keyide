@@ -9,13 +9,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::{App, Context, Entity, Task};
-use keyide_platform::application::Project;
 use keyide_platform::external_system::{
     self, BuildScriptWatch, ImportOptions, SyncDiagnostic, SyncSnapshot, SyncStatus,
 };
 use keyide_platform::project_model::ProjectModelSnapshot;
 use keyide_platform::tasks::ProgressSnapshot;
 use keyide_platform::vfs::{FileMetadata, VfsEvent};
+use keyide_platform::{WorkspaceScanPolicy, application::Project};
 
 use crate::runtime::file_tree::FileTreeState;
 use crate::settings::schema::{BuildScriptSyncMode, load_build_script_sync};
@@ -34,14 +34,17 @@ fn relevant_build_script(
     root: &Path,
     build_dir: &Path,
     filter: fn(&Path) -> bool,
+    project: &Project,
 ) -> bool {
     if !filter(path) || (build_dir != root && path.starts_with(build_dir)) {
         return false;
     }
     path.strip_prefix(root).is_ok_and(|relative| {
-        !relative
-            .components()
-            .any(|part| matches!(part.as_os_str().to_str(), Some(".git" | ".idea")))
+        project
+            .application()
+            .services()
+            .get::<WorkspaceScanPolicy>()
+            .is_none_or(|policy| !policy.is_build_script_ignored(relative))
     })
 }
 
@@ -396,7 +399,7 @@ impl ProjectImportState {
             return false;
         };
         let build_dir = load_import_options(project).build_dir_for(root);
-        if !relevant_build_script(&path, root, &build_dir, filter) {
+        if !relevant_build_script(&path, root, &build_dir, filter, project) {
             return false;
         }
         let settings = load_build_script_sync(project);

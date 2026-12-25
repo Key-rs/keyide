@@ -1,133 +1,124 @@
-//! 已移除的 IDEA bundled-plugin 占位页的测试夹具：只用于保留页面/层级/通用表单单测覆盖；
-//! 生产目录不再内置这些未实现插件页。
+//! Test-only configurable contributions for the generic and schema form renderers.
 
+use gpui_kit::Entity;
 use keyide_platform::plugin::{Plugin, PluginDescriptor, PluginHost};
-use keyide_platform::settings::SettingScope;
 use keyide_platform::ui::settings::{
-    ConfigurableEP, contribute_application_configurable, contribute_project_configurable,
+    ConfigurableEP, SCHEMA_FORM_FACTORY_KEY, SettingsOptionControl, SettingsOptionDescriptor,
+    SettingsOptionValue, contribute_application_configurable,
 };
 use keyide_ui::api::settings::pages::{
-    OptionKind, OptionSpec, SectionSpec, register_generic_page_spec,
+    OptionKind, OptionSpec, SectionSpec, SettingsPagesHost, SettingsPagesHostController,
+    register_generic_page_spec,
 };
+use keyide_ui::api::settings::ui::SettingsView;
 
-/// 已移除的 bundled-plugin 页面仅为测试夹具保留的最小通用表单规格；
-/// 生产目录不再包含这些页面的规格数据。
-fn fixture_generic_spec(page_id: &str) -> Option<Vec<SectionSpec>> {
-    match page_id {
-        "language.mermaid" => Some(vec![SectionSpec {
-            title: "",
-            description: "",
-            options: vec![
-                OptionSpec {
-                    key: "enabled",
-                    label: "启用图表预览",
-                    help: "渲染 Markdown 中的 Mermaid 代码块。",
-                    kind: OptionKind::Bool { default: true },
-                },
-                OptionSpec {
-                    key: "theme",
-                    label: "图表主题",
-                    help: "选择图表配色主题。",
-                    kind: OptionKind::Choice {
-                        default: "跟随 IDE",
-                        choices: &["跟随 IDE", "暗色", "亮色", "中性"],
-                    },
-                },
-                OptionSpec {
-                    key: "max_width",
-                    label: "最大宽度（px）",
-                    help: "范围 200–2000。",
-                    kind: OptionKind::Int {
-                        default: 800,
-                        min: 200,
-                        max: 2000,
-                    },
-                },
-            ],
-        }]),
-        _ => None,
-    }
+pub(super) const GENERIC_PAGE: &str = "vendor.fixture.settings";
+pub(super) const SCHEMA_PAGE: &str = "vendor.fixture.schema";
+
+pub(super) fn pages_host(view: &SettingsView) -> Entity<SettingsPagesHost> {
+    view.pages_controller()
+        .borrow()
+        .as_any()
+        .downcast_ref::<SettingsPagesHostController>()
+        .expect("settings pages controller")
+        .pages_entity()
 }
 
-fn app_page(
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
-    keywords: &[&'static str],
-    parent: Option<&'static str>,
-    group: Option<&'static str>,
-) -> ConfigurableEP {
-    let mut ep = ConfigurableEP::new(id, title)
-        .with_description(description)
-        .with_keywords(keywords.iter().copied())
-        .in_scope(SettingScope::Application)
-        .with_factory_key("generic.page");
-    if let Some(parent) = parent {
-        ep = ep.with_parent(parent);
-    }
-    if let Some(group) = group {
-        ep = ep.with_group(group);
-    }
-    ep
-}
+pub(super) struct VendorFixturePlugin;
 
-fn project_page(
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
-    keywords: &[&'static str],
-    parent: Option<&'static str>,
-    group: Option<&'static str>,
-) -> ConfigurableEP {
-    app_page(id, title, description, keywords, parent, group).in_scope(SettingScope::Project)
-}
-
-pub struct GenericPageFixturePlugin;
-
-impl Plugin for GenericPageFixturePlugin {
+impl Plugin for VendorFixturePlugin {
     fn descriptor(&self) -> PluginDescriptor {
-        PluginDescriptor::new("test.generic-pages", "Generic Page Fixture", "1.0")
+        PluginDescriptor::new("vendor.fixture", "Vendor Fixture", "1.0")
     }
 
     fn contribute(&self, host: &mut PluginHost<'_>) {
-        register_generic_page_spec("language.mermaid", || {
-            fixture_generic_spec("language.mermaid").unwrap_or_default()
+        register_generic_page_spec(GENERIC_PAGE, || {
+            vec![SectionSpec {
+                title: "",
+                description: "",
+                options: vec![
+                    OptionSpec {
+                        key: "enabled",
+                        label: "启用任务",
+                        help: "",
+                        kind: OptionKind::Bool { default: true },
+                    },
+                    OptionSpec {
+                        key: "mode",
+                        label: "执行模式",
+                        help: "",
+                        kind: OptionKind::Choice {
+                            default: "balanced",
+                            choices: &["balanced", "strict"],
+                        },
+                    },
+                    OptionSpec {
+                        key: "limit",
+                        label: "并发上限",
+                        help: "",
+                        kind: OptionKind::Int {
+                            default: 8,
+                            min: 1,
+                            max: 32,
+                        },
+                    },
+                    OptionSpec {
+                        key: "label",
+                        label: "任务标签",
+                        help: "",
+                        kind: OptionKind::Text {
+                            default: "local",
+                            placeholder: "任务标签",
+                            required: true,
+                        },
+                    },
+                ],
+            }]
         });
-        // Smart Keys 语言子页已恢复为生产页，不再由夹具贡献
-        // 自然语言（Proofread 已恢复为生产页，不再由夹具贡献）
-        // 语言/架构（Schemas and DTDs 已恢复为生产页，不再由夹具贡献）
         contribute_application_configurable(
             host,
-            app_page(
-                "language.mermaid",
-                "Mermaid",
-                "配置 Mermaid 图表预览。",
-                &["mermaid", "图表", "预览"],
-                None,
-                Some("group.language"),
-            ),
+            ConfigurableEP::new(GENERIC_PAGE, "测试插件任务")
+                .with_keywords(["fixture-task"])
+                .with_group("group.tools")
+                .with_factory_key("generic.page"),
         );
-        // AI / MCP
-        let mut mcp = app_page(
-            "ai.mcp-server",
-            "MCP 服务器",
-            "配置 IDE 作为 MCP 服务器对外暴露的能力。",
-            &["ai", "mcp", "server", "MCP 服务器"],
-            None,
-            Some("group.ai"),
-        );
-        mcp = mcp.as_group();
-        contribute_application_configurable(host, mcp);
+    }
+}
+
+pub(super) struct SchemaSettingsPlugin;
+
+impl Plugin for SchemaSettingsPlugin {
+    fn descriptor(&self) -> PluginDescriptor {
+        PluginDescriptor::new(SCHEMA_PAGE, "Schema Fixture", "1.0")
+    }
+
+    fn contribute(&self, host: &mut PluginHost<'_>) {
         contribute_application_configurable(
             host,
-            app_page(
-                "ai.mcp-server.tools",
-                "公开的工具",
-                "选择通过 MCP 服务器公开的工具。",
-                &["mcp", "tools", "工具"],
-                Some("ai.mcp-server"),
-                None,
-            ),
+            ConfigurableEP::new(SCHEMA_PAGE, "测试插件表单")
+                .with_keywords(["fixture-schema"])
+                .with_parent("group.appearance")
+                .with_factory_key(SCHEMA_FORM_FACTORY_KEY)
+                .with_options([
+                    SettingsOptionDescriptor::new(
+                        "enabled",
+                        "启用文件钩子",
+                        SettingsOptionControl::CheckBox,
+                        SettingsOptionValue::Bool(false),
+                    ),
+                    SettingsOptionDescriptor::new(
+                        "mode",
+                        "运行模式",
+                        SettingsOptionControl::ComboBox(vec!["fast".into(), "safe".into()]),
+                        SettingsOptionValue::Text("fast".into()),
+                    ),
+                    SettingsOptionDescriptor::new(
+                        "limit",
+                        "并发上限",
+                        SettingsOptionControl::Integer { min: 1, max: 32 },
+                        SettingsOptionValue::Int(5),
+                    ),
+                ]),
         );
     }
 }

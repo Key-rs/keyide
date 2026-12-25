@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use crate::application::Project;
 use crate::notifications::{NotificationRequest, NotificationSeverity};
 use crate::runtime::Runtime;
-use crate::settings::{SettingKey, SettingScope, SettingsError, SettingsService};
+use crate::settings::{
+    LEGACY_PRODUCT_SETTINGS_PREFIX, SettingKey, SettingScope, SettingsError, SettingsService,
+};
 use crate::tasks::CancelToken;
 
 use super::{
@@ -20,7 +22,7 @@ use super::{
     RunConfigurationList, RunExecutor, RunManager,
 };
 
-pub const LOCAL_TASKS_KEY: &str = "idea.settings.tools.startup-tasks.local";
+pub const LOCAL_TASKS_KEY: &str = crate::product_settings_key_prefix!("tools.startup-tasks.local");
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -47,7 +49,7 @@ impl From<&RunConfiguration> for StartupTask {
 pub(super) fn key() -> SettingKey<Vec<StartupTask>> {
     SettingKey::new(
         LOCAL_TASKS_KEY,
-        "idea.settings",
+        LEGACY_PRODUCT_SETTINGS_PREFIX,
         SettingScope::Project,
         Vec::<StartupTask>::new(),
     )
