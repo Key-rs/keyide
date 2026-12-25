@@ -3,7 +3,7 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：SET-8 设置页收口完成（MCP 暂缓），下一项为 SET-9 JSON Schema 运行时接线。** `language.mermaid` 已恢复并全量验收（Windows 全量 **1357 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，代码提交 `0f9e5173e5`）；SET-8E 的统一 `ConfigurableEP` / `schema.form` 收口保持有效。Mermaid 实现与原生证据见测量表 §74；MCP 两页按用户 2026-12-25 决定暂缓，规格保留在 `.scratch/specs/ai-mcp-server.md`、`ai-mcp-server-tools.md`，不加入生产树。
+**当前检查点：SET-9 第一阶段完成（`language.json-schema` 本地校验、冲突告警、应用内路径浏览）。** 代码提交 `ecce648250`，Windows 全量 **1368 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详见测量表 §75。SET-8 设置页收口（MCP 两页按用户 2026-12-25 决定暂缓）与 SET-8E 的统一 `ConfigurableEP` / `schema.form` 保持有效。远程 schema 下载/提供者目录仍登记为后续运行时差异；B2 Grazi 规则运行时尚待后续切片。
 
 - D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，8E 已完成最终全量验收。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
@@ -16,7 +16,8 @@
 - SET-8C C2/C3：剩余 18 页已自持状态；31 个核心页迁移完毕，`CorePage` 和宿主逐页草稿已移除。插件页使用真实目录，启用/禁用在 Apply 时生效。高级设置用真实选项替换运维卡片，已接入最近文件上限与工具窗口标题拖动。18 页 Windows 实拍及差异见测量表 §65。
 - SET-8C 验收完成：代码提交 `ef606c9479`；Windows 全仓 `fmt`、严格 Clippy、check 与测试通过，**1295 passed / 5 ignored / 0 failed**。已登记退役的 `CorePage` 适配器测试；插件与高级设置的 IDEA 差异见 §65，未引入没有数据或运行时消费者的控件。
 - SET-8D D0：`editor.code.completion.popup` 改为真实设置页并移出冻结兜底。LSP 已消费键入弹出和字母排序；设置值、联动、校验与 Windows 实拍见 §66。
-- B1 剩余登记项：`language.json-schema` 冲突映射告警、schema 浏览/远程 URL 控件（运行时未接线）、JSON Schema 内容校验（运行时未接线）；B2 剩余登记项：Grazi Rules 规则提供程序/快速修复例外/添加例外（运行时未接线）。
+- B1 剩余登记项：JSON Schema 远程架构下载/SchemaStore 提供者目录（本地校验、冲突映射告警、应用内路径浏览与 URL 格式校验已于 SET-9 第一阶段完成）；B2 剩余登记项：Grazi Rules 规则提供程序/快速修复例外/添加例外（运行时未接线）。
+- SET-9 第一阶段：`language.json-schema` 接入平台内置 `JsonSchemaLanguageService`（本地映射校验、语法诊断、编辑器 pull diagnostics 与设置 Apply 后重载）；JSON 架构映射页加入冲突告警/详情弹层与应用内 Schema/映射路径浏览弹层。真实验证修复了自动改名时跨 `cx.update_window` 持有 `RefCell` 读取导致的崩溃；详见测量表 §75。
 
 ---
 
@@ -212,7 +213,13 @@
 
 ### SET-9 设置值运行时消费补齐（进行中）
 
-目标：在不新增假页面、假控件的前提下，把已恢复设置页里的真实设置接到真实运行时。第一项：`language.json-schema` 剩余运行时接线（冲突映射告警、Schema 浏览/远程 URL、JSON Schema 内容校验）；后续按 B1/B2 已登记的运行时差异逐项推进。
+> 第一阶段完成（代码 `ecce648250`，Windows 全量 **1368 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详测量表 §75）。
+
+目标：在不新增假页面、假控件的前提下，把已恢复设置页里的真实设置接到真实运行时。
+
+- 已完成第一阶段（`language.json-schema`）：平台内置离线 JSON Schema 校验服务（File/Pattern/Directory 映射、文档诊断与语法错误、本地 `$ref` 与常用关键字子集）；产品注入内置服务工厂；编辑器在打开和节流文档同步后拉取诊断；设置 Apply 后经 `SettingsHost::reload_language` 重装服务并刷新打开文档；JSON 架构映射页冲突告警/详情弹层、应用内 Schema 与映射路径浏览弹层。
+- 已登记未接线：远程 `http(s)` Schema 下载与 SchemaStore/已注册 Schema 列表弹层（当前输入校验格式并持久化，但校验器离线跳过远程 schema）；原生文件选择器（以应用内路径弹层替代）；完整 JSON Schema 全部 draft 关键字与 `format` 断言（支持子集记录在 `platform/src/language/json_schema.rs` 模块文档）。
+- 下一项：继续 SET-9，从 B2 Grazi 规则提供程序/快速修复例外与 B1 JSON Schema 远程获取等已登记运行时差异中选择优先级并施工。
 
 ---
 
@@ -235,7 +242,7 @@
 
 ## 6. 门禁、基线与协作规则
 
-- **基线**：`1357 passed / 5 ignored / 0 failed`（B4 阶段 1 后，2026-12-25）。分解：组合根 540、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 373 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 9、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 69、`keyide-product-minimal` 5、`keyide-ui` 234。B4 阶段 1 新增 3 条 Mermaid 行为/持久化/schema/几何测试，并把 Mermaid 纳入生产目录验收；其余除非明确登记，测试数量不得低于该基线。
+- **基线**：`1368 passed / 5 ignored / 0 failed`（SET-9 第一阶段后，2026-12-25）。分解：组合根 544、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 379 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 9、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 69、`keyide-product-minimal` 5、`keyide-ui` 235。SET-9 第一阶段新增平台 JSON Schema 校验 6 条、组合根运行时/页面 4 条、UI 页面 1 条；其余除非明确登记，测试数量不得低于该基线。
 - **每片必跑**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo test --workspace -j 2`；页面切片加实拍/diff/测量表更新；全量测试统一 `-j 2` 控内存。
 - **模块/边界**：遵守 `CONVENTIONS.md` 的 17 crate 分层与依赖白名单、UI 公开门面 `keyide_ui::api`、产品包不得持有设置页实现/描述符；核心页状态迁入 `SettingsPageModule` 后不得回流宿主字段。
 - **多子智能体**：可并行做只读调研、独立页面实现、测试/证据整理；共享文件（`PLAN.md`、`CONVENTIONS.md`、测量表、`core_modules.rs`/`mod.rs`/`spec.rs`/`Cargo.toml`、同一批页面共享文件）单写者串行；子智能体不得 commit/改参考仓库；主会话复核、串行跑门禁并提交。
@@ -246,8 +253,8 @@
 
 ## 7. 当前入口
 
-- 已完成：SET-0..SET-8 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1–B3、SET-8C、SET-8D 与 SET-8E（代码 `7e7bc8b5ca`，全量 **1354 passed / 5 ignored / 0 failed**，详测量表 §73）；**B4 阶段 1**（`language.mermaid`，代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**，详测量表 §74）。
-- 当前切片：**SET-8 设置页收口完成（MCP 暂缓）**。`language.mermaid` 已按真实 IDEA 页面接入生产树；MCP 父子页按用户 2026-12-25 决定暂缓，不加入生产树（规格保留，见 `.scratch/specs/ai-mcp-server*.md`）。
+- 已完成：SET-0..SET-8 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1–B3、SET-8C、SET-8D 与 SET-8E（代码 `7e7bc8b5ca`，全量 **1354 passed / 5 ignored / 0 failed**，详测量表 §73）；**B4 阶段 1**（`language.mermaid`，代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**，详测量表 §74）；**SET-9 第一阶段**（`language.json-schema`，代码 `ecce648250`，全量 **1368 passed / 5 ignored / 0 failed**，详测量表 §75）。
+- 当前切片：**SET-9 设置值运行时消费补齐（进行中）**，`language.json-schema` 本地校验/冲突告警/应用内路径浏览已完成；远程 schema 下载与提供者目录、Grazi 规则等运行时差异待后续。SET-8 设置页收口完成（MCP 暂缓，`language.mermaid` 已接入生产树，MCP 两页不加入生产树）。
 - B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。B4 阶段 1 已恢复 `language.mermaid`；MCP 两页按用户 2026-12-25 决定暂缓，不加入生产树（规格保留，见 `.scratch/specs/ai-mcp-server*.md`）。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
-- 下一具体动作：进入 **SET-9 设置值运行时消费补齐**，第一项为 `language.json-schema` 剩余运行时接线（冲突映射告警、Schema 浏览/远程 URL、JSON Schema 内容校验）；先审计现有 JSON 运行时再实现，保持 Mermaid 与 8E 全量基线不回退。
+- 下一具体动作：继续 SET-9，在 B2 Grazi 规则提供程序/快速修复例外与 B1 JSON Schema 远程 schema 下载/提供者目录等已登记运行时差异中确定下一项并施工；保持 JSON Schema 第一阶段与 Mermaid/8E 全量基线不回退。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。
