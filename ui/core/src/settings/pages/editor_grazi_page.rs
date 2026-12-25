@@ -145,6 +145,15 @@ fn keys() -> RawKeySet {
         )
 }
 
+pub(crate) fn register_settings(settings: &SettingsService) -> Result<(), SettingsError> {
+    keys()
+        .register(Some(settings))
+        .map_err(|message| SettingsError::Validation {
+            key: PREFIX.to_string(),
+            message,
+        })
+}
+
 fn strings_from(value: &Value) -> Vec<String> {
     value
         .as_array()

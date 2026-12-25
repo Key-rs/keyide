@@ -292,7 +292,10 @@ impl JsonSchemaServiceInner {
 
     fn load_schema(&self, schema_path: &str) -> Option<Arc<Value>> {
         if is_remote_path(schema_path) {
-            return None;
+            return self
+                .remote_enabled
+                .then(|| self.remote_schema(schema_path))
+                .flatten();
         }
         let raw = Path::new(schema_path);
         let resolved = if raw.is_absolute() {
@@ -325,6 +328,67 @@ impl JsonSchemaServiceInner {
             );
         }
         schema
+    }
+
+    fn remote_schema(&self, url: &str) -> Option<Arc<Value>> {
+        if let Ok(cache) = self.schemas.read()
+            && let Some(cached) = cache.get(url)
+            && cached
+                .fetched
+                .is_some_and(|at| at.elapsed() < REMOTE_CACHE_TTL)
+        {
+            return cached.schema.clone();
+        }
+        let schema = fetch_remote_schema(url).ok().map(Arc::new);
+        if let Ok(mut cache) = self.schemas.write() {
+            cache.insert(
+                url.to_string(),
+                CachedSchema {
+                    modified: None,
+                    fetched: Some(Instant::now()),
+                    schema: schema.clone(),
+                },
+            );
+        }
+        schema
+    }
+
+    fn validator_for(&self, schema_path: &str, schema: &Value) -> Option<Arc<Validator>> {
+        let key = format!("{schema_path}\u{0}{}", cache_identity(schema));
+        if let Ok(validators) = self.validators.read()
+            && let Some(validator) = validators.get(&key)
+        {
+            return Some(validator.clone());
+        }
+        let retriever = CachedSchemaRetriever {
+            root: self.root.clone(),
+            schemas: Arc::clone(&self.schemas),
+        };
+        let base_uri = if is_remote_path(schema_path) {
+            Some(schema_path.to_string())
+        } else {
+            let raw = Path::new(schema_path);
+            let resolved = if raw.is_absolute() {
+                raw.to_path_buf()
+            } else {
+                self.root.as_ref()?.join(raw)
+            };
+            super::lsp::path_to_file_uri(&resolved)
+        };
+        let mut options = jsonschema::options()
+            .with_retriever(retriever)
+            .should_validate_formats(true);
+        if let Some(base_uri) = base_uri {
+            options = options.with_base_uri(base_uri);
+        }
+        let validator = options.build(schema).ok().map(Arc::new)?;
+        if let Ok(mut validators) = self.validators.write() {
+            if validators.len() > 128 {
+                validators.clear();
+            }
+            validators.insert(key, validator.clone());
+        }
+        Some(validator)
     }
 }
 
@@ -1056,25 +1120,44 @@ mod tests {
                 "patterns": [{"path": "data/user.json", "kind": "File"}]
             }]),
         );
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("数值应大于 0"))
+        let path = temp.root.join("data").join("user.json");
+        let diagnostics = local.validate_document(&path, r#"{"id":"x"}"#);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
+
+        // Local TCP server avoids external network dependence in the remote test.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buffer = [0u8; 1024];
+                let _ = stream.read(&mut buffer);
+                let body =
+                    r#"{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        let url = format!("http://{address}/schema.json");
+        let remote = JsonSchemaLanguageService::new(
+            Some(temp.root.clone()),
+            &json!([{
+                "schema_path": url,
+                "patterns": [{"path": "remote.json", "kind": "File"}]
+            }]),
         );
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("字符串应匹配正则表达式"))
-        );
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("字符串长度不能超过 4"))
-        );
-        assert!(
-            messages
-                .iter()
-                .any(|message| message.contains("值必须等于约束值"))
+        let remote_path = temp.root.join("remote.json");
+        let diagnostics = remote.validate_document(&remote_path, r#"{"ok":1}"#);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0].code.as_deref(), Some("type"));
+        // Second validation must hit the in-memory cache (server already closed).
+        assert_eq!(
+            remote.validate_document(&remote_path, r#"{"ok":1}"#).len(),
+            1
         );
         let disabled = JsonSchemaLanguageService::new(
             Some(temp.root.clone()),

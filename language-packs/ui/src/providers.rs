@@ -260,7 +260,18 @@ impl CodeActionProvider for LspCodeActionProvider {
         window: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<()>> {
-        let Some(edit) = action.edit else {
+        let lsp::CodeAction { edit, data, .. } = action;
+        if let Some(data) = data.as_ref()
+            && let Some(word) = data.get("grazi_exception").and_then(|value| value.as_str())
+        {
+            persist_grazi_exception(word, cx);
+            self.service.apply_code_action_data(&data.to_string());
+            let path = self.path.clone();
+            let _ = self.session.update(cx, |session, cx| {
+                session.refresh_pulled_diagnostics(&path, cx)
+            });
+        }
+        let Some(edit) = edit else {
             return Task::ready(Ok(()));
         };
         let Some(uri_text) = keyide_platform::language::path_to_file_uri(&self.path) else {

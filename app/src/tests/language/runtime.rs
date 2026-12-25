@@ -197,8 +197,10 @@ mod tests {
         assert_eq!(health.failures, 1);
         assert_eq!(health.next_retry_ms, Some(50));
 
-        // 没有 server 配置的语言（如纯文本）永远返回 Ok(None)。
-        let plain = LanguageDescriptor::new("text", "Plain Text", [FileType::new("text")]);
+        // 既没有 server 配置也没有内置服务的语言永远返回 Ok(None)；
+        // 纯文本现在由内置 Grazi 服务提供诊断，因此这里使用未注册语言。
+        let plain =
+            LanguageDescriptor::new("keyide-no-service", "Plain Text", [FileType::new("text")]);
         let plain_result =
             cx.update(|cx| runtime.update(cx, |runtime, cx| runtime.ensure_server(&plain, cx)));
         assert!(matches!(plain_result, Ok(None)));
