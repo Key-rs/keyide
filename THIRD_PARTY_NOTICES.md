@@ -32,6 +32,15 @@ SET-8E records the Community `database.data.views.appearance` configurable
 metadata from the bundled grid plugin (`DataGridAppearanceConfigurable`). The
 metadata identifies the existing Rust page; this slice ships no new assets.
 
+SET-8B B4 stage 1 records the Community Mermaid settings configurable
+(`Settings.Mermaid` / `MermaidSettingsConfigurable`) and its `MermaidSettingsState.Theme`
+option names, default, labels and application-scoped theme semantics from the
+locally installed bundled `com.intellij.mermaid` plugin jar and zh localization
+bundle (Apache-2.0). The page is implemented in Rust; no JVM code, plugin
+binaries or additional assets are distributed. The existing reference IDEA
+instance has the Mermaid plugin disabled, so no current IDEA screenshot is
+included.
+
 ## Vendored PSI local-query assets (PSI-2, 2026-12-19)
 
 The following query files are derived from the `nvim-treesitter` project
