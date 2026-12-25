@@ -3,14 +3,14 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：SET-8D 已处理 25/25 项（23 页迁移、2 个幻影项移除），核心通用页兜底已清理。** D3 在 Windows 复用已打开的 IDEA Community 逐页对照；实现边界及定向门禁见测量表 §72。下一切片为 SET-8E。
+**当前检查点：SET-8E 已收口。** 旧设置扩展路径与第二套插件表单已清理，统一使用 `ConfigurableEP` / `schema.form`；Windows 全量门禁通过（**1354 passed / 5 ignored / 0 failed**），占位扫描 `0 unreviewed / 4 reviewed`，代码提交 `7e7bc8b5ca`。原生对照、分层修复与后续登记见测量表 §73；下一项单列为 B4。
 
-- D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，前次全量记录仍为 **1297 passed / 5 ignored / 0 failed**。
+- D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，8E 已完成最终全量验收。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
 - 已完成 B2：恢复 `group.editor.proofread` + `editor.spelling` + `editor.grazi`；实时 IDEA 内容区对比 diff 3.40% / 3.88%；测试见测量表 §61。
 - 已完成 B3：恢复 `editor.code.smart-keys.{html-css,json,markdown,yaml}` 四页；实时 IDEA 对比 diff 0.80% / 6.40% / 8.23% / 5.37%；测试见测量表 §62。
 - 已移除 Backup and Sync（`backup-sync`）：用户 2026-12-23 决定开源软件不做 IDEA 自带同步功能；已删除页面实现、描述符、设置入口菜单项、产品菜单项/i18n 与对应测试，目录加入永久缺席守卫。
-- B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
+- B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
 - SET-8C C0：`accessibility` 的草稿、Apply / Discard 生命周期已迁入独立模块，复用 `RawKeySet`。WSLg 实拍已与 IDEA Community 对照；WSL 全量门禁为 **1285 passed / 5 ignored / 0 failed**（`keyide-base` 在 Linux 上为 43 条，Windows 基线维持不变），见测量表 §63。
 - SET-8C C1：外观与系统设置 12 页已迁为自持状态，12 页已实拍并与 IDEA 参考逐页测量，见测量表 §64。
 - SET-8C C2/C3：剩余 18 页已自持状态；31 个核心页迁移完毕，`CorePage` 和宿主逐页草稿已移除。插件页使用真实目录，启用/禁用在 Apply 时生效。高级设置用真实选项替换运维卡片，已接入最近文件上限与工具窗口标题拖动。18 页 Windows 实拍及差异见测量表 §65。
@@ -44,8 +44,8 @@
 | 类别 | 数量 | 当前状态 | 计划处理 |
 |---|---:|---|---|
 | 核心设置页（SET-8C） | 31 | 31 页已迁为自持状态模块，全仓验收通过 | 保持设置生命周期回归 |
-| 通用设置页（SET-8D） | 25 | 23 页迁移，2 个幻影项移除；无核心 `generic.page` | SET-8E 清理剩余兼容层、全量验收 |
-| 此前误删的 bundled-plugin 页 + 纯分组 | 13 页 + 2 分组 | 已恢复 10 页 + 2 分组；Mermaid/MCP 3 页因插件被用户关闭延后 | SET-8B 完成 B1/B2/B3；B4 后补 |
+| 通用设置页（SET-8D） | 25 | 23 页迁移，2 个幻影项移除；无核心 `generic.page` | SET-8E 已清理剩余兼容层并完成全量验收 |
+| 此前误删的 bundled-plugin 页 + 纯分组 | 13 页 + 2 分组 | 已恢复 10 页 + 2 分组；Mermaid/MCP 3 页按 B4 单列 | SET-8B 完成 B1/B2/B3；B4 后补 |
 | keyide 自造页 | 7 | 已从设置树/路由删除 | 永久保持删除，SET-8A 加守卫 |
 | 已迁入插件模块/独立模块的页面 | 现有专用页 | VCS/Git/GitHub/GitLab/终端/reader-mode/inline 等 | 保持回归，不回退 |
 
@@ -54,8 +54,8 @@
    - Smart Keys 4 子页：`editor.code.smart-keys.html-css`（`editor.preferences.webOptions`/`WebSmartKeysConfigurable`）、`editor.code.smart-keys.json`（`editor.preferences.jsonOptions`/`JsonSmartKeysConfigurable`）、`editor.code.smart-keys.markdown`（`Settings.Markdown.SmartKeys`/`MarkdownSmartKeysConfigurable`）、`editor.code.smart-keys.yaml`（`editor.preferences.yamlOptions`/`YAMLSmartOptionsProvider`）。
    - Proofread 2 页：`editor.spelling`（`reference.settings.ide.settings.spelling`/`SpellCheckerConfigurable`）、`editor.grazi`（`reference.settingsdialog.project.grazie`/`GrazieConfigurable`）；恢复分组 `group.editor.proofread`（`proofread`/`ProofreadConfigurable`）。
    - Schemas and DTDs 4 页：`language.default-xml-schemas`（`xml.defaultSchemas`/`DefaultSchemasConfigurable`）、`language.xml.catalog`（`xml.catalog`/`XMLCatalogConfigurable`）、`language.json-schema`（`settings.json.schema`/`JsonSchemaMappingsConfigurable`）、`language.json-schema.remote`（`settings.json.schema.catalog`/`JsonSchemaCatalogConfigurable`）；恢复分组 `language.external-resources`（`preferences.externalResources`/`ExternalResourceConfigurable`）。
-   - `language.mermaid`（`Settings.Mermaid`/`MermaidSettingsConfigurable`）——B4 延后（插件被用户关闭）。
-   - `ai.mcp-server`（`com.intellij.mcpserver.settings`/`McpServerSettingsConfigurable`）、`ai.mcp-server.tools`（`com.intellij.mcpserver.settings.filter`/`McpToolFilterConfigurable`）——B4 延后（插件被用户关闭）。
+   - `language.mermaid`（`Settings.Mermaid`/`MermaidSettingsConfigurable`）——B4 单列；8E 真机复核插件禁用。
+   - `ai.mcp-server`（`com.intellij.mcpserver.settings`/`McpServerSettingsConfigurable`）、`ai.mcp-server.tools`（`com.intellij.mcpserver.settings.filter`/`McpToolFilterConfigurable`）——B4 单列；8E 真机复核父子入口可见，服务器未开启。
 
 4. **7 个永久删除的 keyide 自造页面**：`run`、`debug`、`test`、`build.debugger.dap`、`build.debugger.server`、`build.debugger.profiles`、`language.servers`。底层 run/debug/test/language 运行时能力保留，但不得再以设置页面形式出现；对应旧描述符、路由、测试与残留规格必须清干净。任何新的无 IDEA Community 来源页面同样禁止加入设置目录。
 5. **明确不做（用户 2026-12-23 决定）**：`Backup and Sync` / `backup-sync`（IDEA 自带同步功能；开源软件不做）。已从描述符、设置页实现、设置入口菜单、产品菜单、i18n 与测试移除，并加入目录永久缺席守卫，不得恢复。
@@ -198,12 +198,14 @@
 
 ### SET-8E 兼容层清理、全量验收与文档收尾
 
+> 状态：已完成（代码 `7e7bc8b5ca`，Windows 全量门禁 **1354 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`；原生证据与差异见测量表 §73）。
+
 1. 删除已无用的过渡代码（`CorePage` 适配器和 31 页的宿主草稿已在 SET-8C 移除）：
    - `app/src/tests/settings/fixture_pages.rs` 中已迁入生产的 bundled/自造测试页规格，仅保留真正需要动态插件测试的 EP 夹具；
    - 旧 `SETTINGS_PAGE_EP`/legacy `plugin.schema` 若已无消费者则清理（保留 Extension Host schema 路径），由测试守卫确认无回归。
 2. 守卫与验收：
    - 生产设置树无 7 个自造 ID、无占位/假页面；每个生产页面有 IDEA 来源依据/真实实现/工厂；
-   - 31 个核心页 + 25 个 generic 页 + 已恢复 10 页 + 2 个恢复分组（B4 3 页待插件启用）全部纳入目录测试；
+   - 验证 31 个核心页、23 个已迁移通用页、10 个恢复页、2 个恢复分组及 inline 的真实目录和工厂；2 个 provider 不满足的旧通用页及 B4 3 页应缺席。
    - 现有已完成页面（不含已移除 Backup and Sync，另含 inline）的像素/行为/持久化测试保持全绿；
    - 全量门禁（fmt/clippy/check/test workspace）全绿，测试数 ≥ 迁移前基准；可见占位扫描用户可见命中=0；
    - 更新 `PLAN.md` 检查点、`CONVENTIONS.md`、测量证据表与必要的 `THIRD_PARTY_NOTICES.md` 注记；代码/文档分开提交，建完成备份标签。
@@ -229,7 +231,7 @@
 
 ## 6. 门禁、基线与协作规则
 
-- **基线**：`1287 passed / 5 ignored / 0 failed`（2026-12-23 移除 Backup and Sync 并删除其 2 条过时测试后）。分解：组合根 475、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 370 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 8、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 65、`keyide-product-minimal` 5、`keyide-ui` 237。除明确登记删除的过时测试外，测试数量不得低于该基线。
+- **基线**：`1354 passed / 5 ignored / 0 failed`（SET-8E 收口，2026-12-25）。分解：组合根 537、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 373 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 9、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 69、`keyide-product-minimal` 5、`keyide-ui` 234。8E 新增目录与隔离守卫，并登记退役 4 条仅检查旧 EP/投影/渲染器的过时测试；其余除非明确登记，测试数量不得低于该基线。
 - **每片必跑**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo test --workspace -j 2`；页面切片加实拍/diff/测量表更新；全量测试统一 `-j 2` 控内存。
 - **模块/边界**：遵守 `CONVENTIONS.md` 的 17 crate 分层与依赖白名单、UI 公开门面 `keyide_ui::api`、产品包不得持有设置页实现/描述符；核心页状态迁入 `SettingsPageModule` 后不得回流宿主字段。
 - **多子智能体**：可并行做只读调研、独立页面实现、测试/证据整理；共享文件（`PLAN.md`、`CONVENTIONS.md`、测量表、`core_modules.rs`/`mod.rs`/`spec.rs`/`Cargo.toml`、同一批页面共享文件）单写者串行；子智能体不得 commit/改参考仓库；主会话复核、串行跑门禁并提交。
@@ -240,8 +242,8 @@
 
 ## 7. 当前入口
 
-- 已完成：SET-0..SET-7 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1（Schemas and DTDs 四页 + 分组，`9a4b60b`）。
-- 当前切片：**D3 五页已迁移，SET-8D 已处理 25/25 项**。核心兜底移除，保留显式插件表单；Windows 实拍、运行行为及未对齐的提供者见 §72。
-- B4 延后（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 对应的 IDEA 插件当前被用户关闭，放到后面再做；不修改用户 IDEA 插件配置。
-- 下一具体动作：进入 SET-8E，梳理剩余兼容层和真实调用者，按 8E 清单逐项验收，再跑全工作区门禁。
+- 已完成：SET-0..SET-8 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1–B3、SET-8C、SET-8D 与 SET-8E（代码 `7e7bc8b5ca`，全量 **1354 passed / 5 ignored / 0 failed**，详测量表 §73）。
+- 当前切片：**SET-8E 已收口**。旧 `SETTINGS_PAGE_EP` / `plugin.schema` 路径已移除，统一 `ConfigurableEP` / `schema.form`；核心兜底移除，保留显式插件表单；Windows 实拍、运行行为及未对齐的提供者见 §70–73。
+- B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
+- 下一具体动作：单列推进 B4（先补规格再实现），并保持 8E 全量基线与已登记运行时差异不回退。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

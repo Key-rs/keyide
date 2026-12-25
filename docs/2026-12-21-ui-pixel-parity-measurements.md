@@ -1310,3 +1310,23 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 
 - 真机行为：给 `broken.rs` 添加排除并应用后，诊断消失、文件内容不变，重启后诊断仍不出现。应用启动任务时未提前执行；重新打开工程实际生成 `startup-marker.txt`。两个预览下拉框分别保存 `on_change`、`disabled`，重启后仍可见；文档事件回调由集成测试验证。
 - 最终门禁：`cargo fmt --all -- --check`、相关五包（`keyide`、`keyide-ui`、`keyide-platform`、`keyide-product-idea`、`keyide-plugin-git`）的 `cargo clippy --all-targets -- -D warnings`、Windows `cargo build -p keyide --bin keyide -j 2` 通过。**69 项不重复的定向测试通过**：五页行为 14 项，设置扩展/调用者/工作区与内置差异 26 项，平台匹配/冷启动索引/差异 21 项，UI 目录 8 项。2 项现有索引性能基准按默认配置忽略；未跑全工作区。代码 `a08998d851`，施工前备份 `backup/pre-set8d-d3-2026-12-25`。
+
+## 73. SET-8E：统一设置入口与 Windows 全量验收
+
+- 移除无人使用的 `SETTINGS_PAGE_EP`、`plugin.schema`、第二套渲染和目录投影；编译期插件与 Extension Host 使用统一配置页扩展点。终端继续使用自身插件工厂；声明式表单的文本和整数编辑现在参与 Apply、切换确认及外部刷新时的草稿保护。Reset 恢复已保存值，不立即写盘。
+- 修复全量门禁发现的分层问题：产品注入分析排除、文件类型忽略模式、构建脚本元数据目录过滤和 XML 外观提供者；模板路径校验通过平台 VFS。启动任务与构建设置沿用原存储键。
+- 把原 Mermaid/MCP 测试仿制页换成供应商命名的测试插件。退役 4 个仅检查旧 EP、投影或渲染器的单元测试；保留并迁移组归属、表单校验、编辑、持久化、Reset、禁用/撤回测试。新增真实生产窗口的目录验收：实际导航并渲染 65 个目标页及 2 个恢复分组；检查描述符来源、所有者、可见条件、工厂及 13 个排除项。
+- 源码占位扫描：`python tools/settings_placeholder_scan.py`。保留了启动日志、真实绑定拒绝及传输错误、IDEA 查询文本四个已复核的候选，不将它们当作占位控件。Grazi 不再显示无动作的「添加例外」和无法使用的 Alt+Enter 提示；Rules 无提供者时显示真实空态。按键映射明确显示「IDEA 默认参考」，不把它显示为当前绑定。
+- 原生证据在 `.scratch/set8e/evidence/`（不入库）。仅使用已打开的 IDEA Community，关闭设置时点 Cancel，未保存或更改插件。隔离 KeyIDE 中终端回滚行数从 2000 改成 3456，点击 Apply 后重开设置及冷启动都保留该值，独立配置中的实际持久化值一致；最终构建中的产品默认排除列表仍在（`keyide-default-exclusions-final.png`、`keyide-terminal-cold-start.png`）。最终构建复验模板数据语言路径：`missing.txt` 被拒绝并提示「请选择存在的本地文件或目录。」，工程内 `notes.txt` 可接受，取消弹层后未写入配置（`keyide-template-invalid-path.png`、`keyide-template-existing-path.png`）。Backup and Sync 与 B4 的 MCP 页面在 KeyIDE 搜索无匹配。Community 中 Mermaid 插件禁用，MCP 的两个入口可见而服务器未开启；B4 仍单独施工。
+
+| 页面/状态 | IDEA / KeyIDE 裁剪原点 | 裁剪尺寸 | 差异像素 | 差异率 |
+| --- | --- | ---: | ---: | ---: |
+| Grazi 规则 | `(271,85)` / `(272,85)` | 545×530 | 43,406 / 288,850 | 15.03% |
+| Grazi 例外 | `(271,85)` / `(272,85)` | 545×325 | 9,018 / 177,125 | 5.09% |
+| 数据编辑器和查看器 | `(271,82)` / `(272,85)` | 545×320 | 32,570 / 174,400 | 18.68% |
+| 按键映射 | `(275,85)` / `(272,85)` | 545×530 | 25,682 / 288,850 | 8.89% |
+| 终端 | `(271,85)` / `(272,85)` | 545×530 | 61,493 / 288,850 | 21.29% |
+
+使用 `tools/ui_regression.py`，任一 RGBA 通道差大于 8 计为不同。百分比包含实际内容和字体差异，不代表像素一致：Community 有规则引擎、例外快速修复和更多终端选项，预览表高度也不同。8E 未新增这些运行时能力；D2/D3 剩余差异仍见 §70–72。
+
+- 最终门禁（代码 `7e7bc8b5ca`，施工前备份 `backup/pre-set8e-2026-12-25`）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo build -p keyide --bin keyide -j 2` 均通过；`cargo test --workspace -j 2` 为 **1354 passed / 5 ignored / 0 failed**（组合根 537、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 373 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 9、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 69、`keyide-product-minimal` 5、`keyide-ui` 234）。`python tools/settings_placeholder_scan.py` 输出 `0 unreviewed, 4 reviewed` 并退出 0；完成备份 `backup/set8e-complete-2026-12-25`。

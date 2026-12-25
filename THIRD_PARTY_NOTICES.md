@@ -28,6 +28,10 @@ startup-task, and live-preview configurables as references for controls and
 behavior. The implementations are Rust; no JVM code, Ultimate assets, or
 Community screenshots are distributed.
 
+SET-8E records the Community `database.data.views.appearance` configurable
+metadata from the bundled grid plugin (`DataGridAppearanceConfigurable`). The
+metadata identifies the existing Rust page; this slice ships no new assets.
+
 ## Vendored PSI local-query assets (PSI-2, 2026-12-19)
 
 The following query files are derived from the `nvim-treesitter` project
