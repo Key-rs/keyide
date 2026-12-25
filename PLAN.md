@@ -3,7 +3,7 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：SET-9 第二阶段完成（`jsonschema` 0.67 + `harper-core` 3.2 接入：JSON Schema 完整校验/远程下载与 Grazi 英文校对运行时）。** 代码提交 `8b05241955` / `039eca2e8e`，Windows 全量 **1375 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详见测量表 §76。SET-8 设置页收口（MCP 两页按用户 2026-12-25 决定暂缓）与 SET-8E 的统一 `ConfigurableEP` / `schema.form` 保持有效。SchemaStore 提供者列表与 Grazi 多语言/提交消息等仍登记为后续差异。
+**当前检查点：SET-9 后续差异完成（SchemaStore 目录、隐式 Schema 与远程架构 URL 弹层；四个远程 JSON Schema 开关全部接入运行时）。** 代码提交 `6082b21383`，Windows 全量 **1386 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详见测量表 §77。SET-8 设置页收口（MCP 两页按用户 2026-12-25 决定暂缓）与 SET-8E 的统一 `ConfigurableEP` / `schema.form` 保持有效。Grazi 多语言/提交消息/域级规则、原生文件选择器等仍登记为后续差异。
 
 - D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，8E 已完成最终全量验收。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
@@ -17,7 +17,8 @@
 - SET-8C 验收完成：代码提交 `ef606c9479`；Windows 全仓 `fmt`、严格 Clippy、check 与测试通过，**1295 passed / 5 ignored / 0 failed**。已登记退役的 `CorePage` 适配器测试；插件与高级设置的 IDEA 差异见 §65，未引入没有数据或运行时消费者的控件。
 - SET-8D D0：`editor.code.completion.popup` 改为真实设置页并移出冻结兜底。LSP 已消费键入弹出和字母排序；设置值、联动、校验与 Windows 实拍见 §66。
 - SET-9 第二阶段：JSON Schema 改用 `jsonschema`（Draft 4/6/7/2019-09/2020-12、format、本地/远程 `$ref`），增加受设置门控的 `http(s)` 下载与缓存；Grazi 接入 `harper-core` 离线英文校对，消费 checking_context/suppressed/rule_changes，设置页展示真实规则并提供例外添加/删除，编辑器提供替换与“添加到例外”快速修复。详见测量表 §76。
-- 后续登记项：SchemaStore/已注册提供者列表弹层及 `catalog_enabled`/`implicit_schemas_enabled`/`prefer_remote_schemas` 的完整语义；原生文件选择器；Grazi 仅支持英文，提交消息检查、域级规则列表、拼写页自定义字典/接受词与 Harper 词典的进一步合并仍待后续。
+- SET-9 后续差异（SchemaStore）：`platform/src/language/schema_store.rs` 解析/缓存 `schemastore.org/api/json/catalog.json`（2026-12-26 实时目录 1698 项；Java glob 风格 `fileMatch`），产品内置 45 条 `implicitSchemas.json`；运行时按用户映射 > 隐式 Schema > SchemaStore 目录匹配，四个 `language.json-schema.remote.*` 开关全部生效；映射页新增「远程架构 URL」筛选弹层（已注册架构 + SchemaStore 目录）；修复 ureq 3 native-tls provider 配置，远程下载改为共享连接池/并发预热 `$ref`/失败分支降级，pull diagnostics 移出 UI 线程。详见测量表 §77。
+- 后续登记项：SchemaStore 匹配当前直接用于校验（尚无 IDEA 式编辑器建议横幅），仅对 `.json` 语言文档生效；原生文件选择器；Grazi 仅支持英文，提交消息检查、域级规则列表、拼写页自定义字典/接受词与 Harper 词典的进一步合并仍待后续。
 - SET-9 第一阶段：`language.json-schema` 接入平台内置 `JsonSchemaLanguageService`（本地映射校验、语法诊断、编辑器 pull diagnostics 与设置 Apply 后重载）；JSON 架构映射页加入冲突告警/详情弹层与应用内 Schema/映射路径浏览弹层。真实验证修复了自动改名时跨 `cx.update_window` 持有 `RefCell` 读取导致的崩溃；详见测量表 §75。
 
 ---
@@ -214,13 +215,15 @@
 
 ### SET-9 设置值运行时消费补齐（已完成）
 
-> 第一阶段完成（代码 `ecce648250`，Windows 全量 **1368 passed / 5 ignored / 0 failed**，详测量表 §75）；第二阶段完成（代码 `8b05241955` / `039eca2e8e`，Windows 全量 **1375 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详测量表 §76）。
+> 第一阶段完成（代码 `ecce648250`，Windows 全量 **1368 passed / 5 ignored / 0 failed**，详测量表 §75）；第二阶段完成（代码 `8b05241955` / `039eca2e8e`，Windows 全量 **1375 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详测量表 §76）；SchemaStore 后续差异完成（代码 `6082b21383`，Windows 全量 **1386 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，详测量表 §77）。
 
 目标：在不新增假页面、假控件的前提下，把已恢复设置页里的真实设置接到真实运行时。
 
 - 已完成第一阶段（`language.json-schema`）：平台内置离线 JSON Schema 校验服务（File/Pattern/Directory 映射、文档诊断与语法错误、本地 `$ref` 与常用关键字子集）；产品注入内置服务工厂；编辑器在打开和节流文档同步后拉取诊断；设置 Apply 后经 `SettingsHost::reload_language` 重装服务并刷新打开文档；JSON 架构映射页冲突告警/详情弹层、应用内 Schema 与映射路径浏览弹层。
 - 已完成第二阶段（B1/B2）：`platform/src/language/json_schema.rs` 用 `jsonschema` 替换手写子集校验器，支持 Draft 4/6/7/2019-09/2020-12、`format` 断言、跨文件本地 `$ref` 与远程 `$ref`；顶层 `http(s)` Schema 由 `ureq` 下载，限制协议/用户信息/超时/重定向/大小并缓存 5 分钟，受 `language.json-schema.remote.remote_activity_enabled` 门控。新增 `platform/src/language/grazi.rs`（`harper-core` 离线英文校对），产品配置语言文本提取器；真实消费 checking_context、suppressed、rule_changes；编辑器快速修复支持替换和“添加到例外”，设置页展示真实规则并可添加/删除例外；`editor.grazi` raw keys 在启动时注册，Apply 后重载语言运行时。
-- 已登记未接线：SchemaStore/已注册提供者列表弹层及 `catalog_enabled`/`implicit_schemas_enabled`/`prefer_remote_schemas` 完整语义（当前仅 `remote_activity_enabled` 控制是否远程下载）；原生文件选择器（以应用内路径弹层替代）；Grazi 仅支持英文，提交消息检查、域级规则映射、拼写页自定义字典/接受词合并待后续。
+- 已完成 SchemaStore 后续差异：`platform/src/language/schema_store.rs` 负责 SchemaStore 目录解析、5 分钟进程缓存、4 MB 上限、受限 30 秒 HTTP 下载与 `fileMatch` 匹配；`products/idea/src/language.rs` 从四个 Project raw key 构造 `JsonSchemaRemoteSettings` 并注入内置 45 条隐式 Schema；`products/idea/resources/json_schema/implicit_schemas.json` 保存文件名→Schema URL 目录。运行时匹配顺序为用户映射 > 隐式 Schema > SchemaStore 目录，`remote_activity_enabled` 关闭时不发起任何远程请求；`prefer_remote_schemas` 在服务重装后强制刷新目录/远程 Schema，同一服务内仍复用 5 分钟缓存。远程下载使用共享 ureq Agent + native-tls provider，并发预热外部 `$ref`，失败 `$ref` 宽松降级以保留其它字段诊断；pull diagnostics 在后台线程执行避免阻塞 UI。
+- 页面与状态接线：`language.json-schema.remote` 的 Apply 后经 `SettingsHost::reload_language` 重新装载服务；四个 raw key 在启动 schema 注册阶段注册。JSON 架构映射页 Schema 字段右侧新增地球按钮，打开「远程架构 URL」筛选弹层：分组列出「已注册的架构」（当前映射目标去重）与「SchemaStore.org 架构」（后台加载，遵守远程/目录开关），选中后写入路径并按 IDEA `force=true` 语义改名；列表上限 200 行并提示输入筛选条件。
+- 已登记边界：SchemaStore 目录匹配当前直接用于诊断（KeyIDE 尚无 IDEA 式编辑器通知建议横幅）；JSON Schema 语言服务只覆盖 `.json` 文档（`.yaml`/`.toml` 未接入）；无原生文件选择器（以应用内路径弹层替代）；Grazi 仅支持英文，提交消息检查、域级规则映射、拼写页自定义字典/接受词合并待后续。
 
 ---
 
@@ -243,7 +246,7 @@
 
 ## 6. 门禁、基线与协作规则
 
-- **基线**：`1375 passed / 5 ignored / 0 failed`（SET-9 第二阶段后，2026-12-26）。分解：组合根 545、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 385 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 9、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 69、`keyide-product-minimal` 5、`keyide-ui` 235。第二阶段在 1368 基线上新增平台 JSON Schema 1 条与 Grazi 5 条、组合根 Grazi 运行时 1 条；其余除非明确登记，测试数量不得低于该基线。
+- **基线**：`1386 passed / 5 ignored / 0 failed`（SET-9 SchemaStore 后续完成后，2026-12-26）。分解：组合根 548、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 392 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 9、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 70、`keyide-product-minimal` 5、`keyide-ui` 235。本阶段新增平台 `language::schema_store` 3 条、`language::json_schema` 4 条、`keyide-product-idea` 1 条、组合根 3 条；其余除非明确登记，测试数量不得低于该基线。
 - **每片必跑**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo test --workspace -j 2`；页面切片加实拍/diff/测量表更新；全量测试统一 `-j 2` 控内存。
 - **模块/边界**：遵守 `CONVENTIONS.md` 的 17 crate 分层与依赖白名单、UI 公开门面 `keyide_ui::api`、产品包不得持有设置页实现/描述符；核心页状态迁入 `SettingsPageModule` 后不得回流宿主字段。
 - **多子智能体**：可并行做只读调研、独立页面实现、测试/证据整理；共享文件（`PLAN.md`、`CONVENTIONS.md`、测量表、`core_modules.rs`/`mod.rs`/`spec.rs`/`Cargo.toml`、同一批页面共享文件）单写者串行；子智能体不得 commit/改参考仓库；主会话复核、串行跑门禁并提交。
@@ -254,8 +257,8 @@
 
 ## 7. 当前入口
 
-- 已完成：SET-0..SET-8 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1–B3、SET-8C、SET-8D 与 SET-8E（代码 `7e7bc8b5ca`，全量 **1354 passed / 5 ignored / 0 failed**，详测量表 §73）；**B4 阶段 1**（`language.mermaid`，代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**，详测量表 §74）；**SET-9 第一阶段**（`language.json-schema`，代码 `ecce648250`，全量 **1368 passed / 5 ignored / 0 failed**，详测量表 §75）；**SET-9 第二阶段**（JSON Schema `jsonschema` + Grazi `harper-core`，代码 `8b05241955` / `039eca2e8e`，全量 **1375 passed / 5 ignored / 0 failed**，详测量表 §76）。
-- 当前切片：**SET-9 设置值运行时消费补齐（第二阶段完成）**。JSON Schema 已具备完整 Draft/format、本地/远程下载与缓存；Grazi 已具备离线英文校对、规则/例外消费、设置页规则/例外与快速修复。SET-8 设置页收口完成（MCP 暂缓，`language.mermaid` 已接入生产树，MCP 两页不加入生产树）。
+- 已完成：SET-0..SET-8 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1–B3、SET-8C、SET-8D 与 SET-8E（代码 `7e7bc8b5ca`，全量 **1354 passed / 5 ignored / 0 failed**，详测量表 §73）；**B4 阶段 1**（`language.mermaid`，代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**，详测量表 §74）；**SET-9 第一阶段**（`language.json-schema`，代码 `ecce648250`，全量 **1368 passed / 5 ignored / 0 failed**，详测量表 §75）；**SET-9 第二阶段**（JSON Schema `jsonschema` + Grazi `harper-core`，代码 `8b05241955` / `039eca2e8e`，全量 **1375 passed / 5 ignored / 0 failed**，详测量表 §76）；**SET-9 SchemaStore 后续差异**（目录/隐式 Schema/远程 URL 弹层/四开关，代码 `6082b21383`，全量 **1386 passed / 5 ignored / 0 failed**，详测量表 §77）。
+- 当前切片：**SET-9 设置值运行时消费补齐（含 SchemaStore 后续差异已完成）**。JSON Schema 已具备完整 Draft/format、本地/远程 `$ref`、SchemaStore 目录与隐式文件名匹配、远程 URL 选择弹层及四个远程开关；Grazi 已具备离线英文校对、规则/例外消费、设置页规则/例外与快速修复。SET-8 设置页收口完成（MCP 暂缓，`language.mermaid` 已接入生产树，MCP 两页不加入生产树）。
 - B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。B4 阶段 1 已恢复 `language.mermaid`；MCP 两页按用户 2026-12-25 决定暂缓，不加入生产树（规格保留，见 `.scratch/specs/ai-mcp-server*.md`）。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
-- 下一具体动作：按已登记差异继续选择下一项（SchemaStore/已注册提供者目录、Grazi 多语言/提交消息/域级规则或拼写页词典合并）；保持 SET-9 第二阶段与 Mermaid/8E 全量基线不回退。
+- 下一具体动作：按已登记差异继续选择下一项（Grazi 多语言/提交消息/域级规则或拼写页词典合并、原生文件选择器、SchemaStore 建议横幅等）；保持 SET-9 SchemaStore 后续差异与 Mermaid/8E 全量基线不回退。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

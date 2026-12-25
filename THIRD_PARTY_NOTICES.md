@@ -84,6 +84,24 @@ license texts are distributed with their crates.
   corresponding crates. The libraries are consumed as unmodified crates; no
   source code is copied into this repository.
 
+## SchemaStore catalog and implicit JSON Schema data (2026-12-26)
+
+- `products/idea/resources/json_schema/implicit_schemas.json` is derived from
+  the Apache-2.0 IntelliJ Community OSS 271 resource
+  `intellij.json.backend.jar!/jsonSchema/implicitSchemas.json` (JetBrains),
+  reduced to the `name`, `fileMatch`, and `url` fields. It is used for
+  implicit filename-to-schema matching; the schema documents themselves remain
+  remote SchemaStore entries and are not bundled.
+- `ui/core/src/settings/ui/controls.rs` (`WEB_SVG`) uses the globe outline from
+  IntelliJ Community `expui/codeInsight/inlayGlobe_dark.svg` (Apache-2.0,
+  JetBrains), tinted with the settings page icon color.
+- SchemaStore catalog parsing, `fileMatch` matching, implicit provider priority,
+  and the remote schema URL chooser behavior reference IntelliJ Community
+  `JsonSchemaCatalogManager.java`, `JsonSchemaCatalogEntryFileMatcher.kt`,
+  `JsonSchemaCatalogImplicitProviderFactory.kt`, `JsonSchemaCatalogConfigurable.kt`,
+  and `JsonSchemaMappingsView.java` / `JsonSchemaMappingsViewUi.kt` (Apache-2.0),
+  implemented independently in Rust without embedding JVM code.
+
 ## Design and code reuse references
 
 - IntelliJ Community (Apache-2.0) — referenced for IntelliJ Platform UI
