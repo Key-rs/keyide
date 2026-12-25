@@ -1388,3 +1388,38 @@ Home 面板顶部实测在 y=43（标题栏/岛间隙），keyide 当前 `title_
 - 已登记边界：SchemaStore 匹配直接产生诊断而非 IDEA 编辑器通知建议；JSON Schema 服务仅对 `.json` 文档生效（YAML/TOML 的目录 `fileMatch` 未消费）；无原生文件选择器；映射弹层筛选/200 行上限为 KeyIDE 适配；`prefer_remote_schemas` 语义为服务重装后强制刷新（KeyIDE 未捆绑本地 Schema 内容）；Grazi 多语言/提交消息/域级规则/拼写词典合并与原生文件选择器继续后续。
 - 最终门禁（代码 `6082b21383`，施工前基线 `backup/set9-jsonschema-harper-2026-12-26`）：`cargo fmt --all -- --check`、`python tools/settings_placeholder_scan.py`（`0 unreviewed, 4 reviewed`，462 Rust files / 7 i18n bundles）、`cargo clippy --workspace --all-targets -j 2 -- -D warnings`、`cargo check --workspace --all-targets -j 2`、`cargo build -p keyide --bin keyide -j 2` 均通过；`cargo test --workspace -j 2` 为 **1386 passed / 5 ignored / 0 failed**（组合根 548、`keyide-platform` 392 + 5 ignored、`keyide-product-idea` 70、`keyide-ui` 235，其余同 §74 基线）。施工前工作树含 3 个既有用户测试修改（`vcs_mapping_tests.rs`、`platform/src/execution/tests.rs`、`platform/src/execution/external_system/tests.rs`），未纳入本次提交。
 - 后续修复（代码 `e2610f9a41`）：用户反馈 CLion 构建后使用 KeyIDE 打开 Markdown 文件明显卡顿。根因是 `EditorSession::schedule_pull_diagnostics` 在 UI 线程直接调用 `service.pull_diagnostics`；Markdown 没有 LSP、内置服务直接是 `GraziLanguageService`，其 `pull_diagnostics` 立即对整个 Markdown 文档做 `whole_document` Harper 校对，且 `finding_from_lint` 每条 lint 重建整篇 `Vec<char>` 并逐条全文扫描换算行列，debug 构建下阻塞 UI。修复：编辑器 pull diagnostics 整体在 `background_executor().spawn` 中执行后再回写 UI；`GraziLanguageService::pull_diagnostics` 改为惰性 future；`check_text` 每段预计算一次字符字节偏移表，每文档预计算一次行起点并用二分定位，移除每条 lint 的整篇字符收集与重复扫描。新增回归测试 `pull_diagnostics_are_scheduled_off_the_ui_thread` 验证打开/刷新路径不执行 pull。验证：`cargo fmt --all -- --check`、`cargo test -p keyide`（**549 passed**）、`cargo test -p keyide-platform`（**395 passed / 5 ignored**）、`cargo clippy -p keyide-platform -p keyide-ui -p keyide --all-targets -j 2 -- -D warnings` 均通过；未重跑全工作区聚合门禁。
+
+## 78. 工作区 UI 像素对齐：CLion 2026.3 主窗口（1872×1080）
+
+- 触发：用户对比本机 KeyIDE 与已打开的 CLion 2026.3 主工作区，反馈面板四周有细边框、侧栏/底栏尺寸及左右间隙与 CLion 不一致。参考为 CLion 活动窗口客户区原生抓帧 `.scratch/set10/ui-parity/clion-full.png`（1872×1080）；KeyIDE 同以 `PrintWindow` 客户区 1872×1080 抓取，改前 `keyide-full.png`、最终 `keyide-final.png`（均不入库）。
+- 根因与修复：
+  - **静止分隔线**：split 的静止线受 `DockSkin::set_split_divider_line_visible(false)` 控制，但外沿停靠区手柄在 `gpui-kit` 中走组件默认可视外观，始终画 1px `theme.border`（`#33353B`）。`Workspace::new` 关闭 split 静止线；新增 KeyIDE 侧 `ui/core/src/tool_windows/dock/skin/dock_edge.rs`，用 `gpui_base::resize_handle` 自建外沿手柄：Idle 不画线，Hovered/Pressed/Dragging 仍显示 20/28/44px pill，沿用 `DockContext::resize_to/end_resize` 与窗口鼠标跟踪完成拖拽。`KeyideDock` 持有 `DockResizeState`，`render_dock` 改由该模块渲染；命中带与调整停靠尺寸的行为保留。
+  - **5px 通透缝**：`keyide.islands.gap` 4→5（暗主题 JSON、主题 resolve 夹具及断言同步，`_note.islands` 记录 CLion 实测：原 4px 空缝 + 原 1px 分隔线 = 去掉线后的 5px 通透缝）。`KeyideTabGroup::frame` 让 `placement_and_split` 返回 split 轴，第二组按轴加 5px leading margin（竖 split `mt`，横 split `ml`）。
+  - **CLion 尺寸**：`dock_weight` 改为 CLion 1872×1080 实测比例：左 `0.1544`（289，含 5 缝 → 面板 284）、右 `0.27992`（524 → 面板 519）、底 `0.3593`（388 → 面板 383）。`tool_windows/dock/layout.rs` 新增 1872×1080 参考窗口断言。
+  - **顶边与右竖条**：`Workspace::render` 仅给停靠区容器加 3px 顶边（标题栏工具条内容仍按 40px 居中，面板从 y=43 开始）；右竖条外框收 1px 到 40px，左竖条保持 41px，使中心区宽 978 且左右面板边界与 CLion 同 x。
+  - **当前工程布局**：本机项目状态目录的 `dock-layout.json` 同步为参考值用于实机验收（不入库；原始备份 `.scratch/set10/ui-parity/dock-layout.before.json`，运行期调整后的备份 `dock-layout.user-adjusted.json`）；最终启动进程保持参考布局与最大化窗口。
+- 几何对比（1872×1080 客户区，单位 px）：
+
+| 项目 | CLion 2026.3 | KeyIDE 改前 | KeyIDE 最终 |
+| --- | --- | --- | --- |
+| 面板区顶部 y | 43 | 40 | 43 |
+| 左竖条 | 41（x0..40） | 41 | 41 |
+| 左面板 | 284（x41..324） | 326（x41..366） | 284（x41..324） |
+| 左缝 | 5（x325..329） | 1px 线 x367 + 4px 缝 | 5（x325..329） |
+| 中心区 | 978（x330..1307） | 1113（x372..1484） | 978（x330..1307） |
+| 右缝 | 5（x1308..1312） | 1px 线 x1489 + 4px 缝 | 5（x1308..1312） |
+| 右面板 | 519（x1313..1831） | 341（x1490..1830） | 519（x1313..1831） |
+| 右竖条 | 40（x1832..1871） | 41（x1831..1871） | 40（x1832..1871） |
+| 上方区域 y | 43..659（617） | 40..720（681） | 43..659（617） |
+| 底栏缝 + 面板 | y660..664 缝 5；面板 y665..1047（383） | y721..724 缝 4 + y725 线；面板 y726..1047（322） | y660..664 缝 5；面板 y665..1047（383） |
+| 左侧分栏 | 上 308 / 缝 5（y351..355）/ 下 304 | 246 / y286 1px 线 / 434 | 308 / 5（y351..355）/ 304 |
+| 右侧分栏 | 上 306 / 缝 5（y349..353）/ 下 306 | 291 / 1px 线 / 201 | 306 / 5（y349..353）/ 306 |
+| 状态栏 | y1048..1079（32） | 同 | 同 |
+| 工作区内 `#33353B` 线像素 | 0 | 外沿 x367/x1489/y725、左 split y286 等 | **0** |
+
+- 测试与门禁（代码提交 `8e927dd7e6`，施工前备份标签 `backup/pre-workspace-clion-parity-2026-12-26`）：
+  - `cargo fmt --all -- --check` 通过；`python tools/settings_placeholder_scan.py` 输出 `0 unreviewed, 4 reviewed`（463 Rust files, 7 i18n bundles）。
+  - `cargo test -p keyide -j 2` **550 passed**（加入拖拽断言前的完整套件）；随后把拖拽断言加入新增几何回归用例并定向重跑 `fresh_layout_matches_clion_reference_geometry_at_1872x1080`，**1 passed**。新用例覆盖 `dock_size` 289/524/388、`dock-area` 框 `(41,43,1791,1005)`、面板头矩形与左 split 5px 缝、三枚外沿手柄存在，以及 `window.drag` 后左停靠区宽度真实增长（289→>289）。
+  - `cargo test -p keyide-ui -p keyide-product-idea -j 2` **306 passed**（4 suites，4.08s）；`cargo clippy -p keyide-ui -p keyide-product-idea -p keyide --all-targets -j 2 -- -D warnings` 通过；`cargo build -p keyide --bin keyide -j 2` 通过。未重跑全工作区聚合测试。
+  - Windows 原生最终帧 `keyide-final.png`（1872×1080）逐点核对：x 边界 41/324/325/329/330/1307/1308/1312/1313/1831/1832，y 边界 43/350/351/355/356/348/349/353/354/659/660/664/665/1047/1048，以及面板/缝/状态栏颜色全部通过；工作区 y43..1047 内 `#33353B` 像素数为 0。面板头底线中心 y83、底栏 y705 与 CLion 相同；标题栏工具条内容仍位于 y11..30。
+- 残余：竖条图标纵向比 CLion 约高 1px（此轮只调整停靠区顶边，不改竖条单元格）；面板圆角抗锯齿边缘与 CLion 存在约 1px 差；编辑器/文件树/数据库/目标/构建等面板内容及文案属于数据差异，未宣称内容逐像素一致。
