@@ -3,14 +3,14 @@
 > **唯一有效规划入口**。本文件取代此前的设置页迁移计划与旧版总计划，旧结论只在 git 历史中保留。
 > 执行模式：按 SET-8 切片顺序持续推进；每个切片完成「实现 → 真实验证（IDEA 依据/实拍/diff/测试）→ 全量门禁 → 更新本文件检查点 → 代码与文档分开提交、建备份标签」后才进入下一片。
 
-**当前检查点：B4 阶段 1 已完成。** `language.mermaid` 已恢复并全量验收（Windows 全量 **1357 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，代码提交 `0f9e5173e5`）；SET-8E 的统一 `ConfigurableEP` / `schema.form` 收口保持有效。Mermaid 实现与原生证据见测量表 §74；MCP 两页规格已补齐（`.scratch/specs/ai-mcp-server.md`、`ai-mcp-server-tools.md`），因 keyide 尚无 MCP 运行时，未加入生产树，待下一阶段确认 A/B/C 方案。
+**当前检查点：SET-8 设置页收口完成（MCP 暂缓），下一项为 SET-9 JSON Schema 运行时接线。** `language.mermaid` 已恢复并全量验收（Windows 全量 **1357 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`，代码提交 `0f9e5173e5`）；SET-8E 的统一 `ConfigurableEP` / `schema.form` 收口保持有效。Mermaid 实现与原生证据见测量表 §74；MCP 两页按用户 2026-12-25 决定暂缓，规格保留在 `.scratch/specs/ai-mcp-server.md`、`ai-mcp-server-tools.md`，不加入生产树。
 
 - D2 定向门禁 79 项通过，见 §70–71；SET-8D 未重跑全工作区，8E 已完成最终全量验收。
 - 已完成：恢复 `language.external-resources` 分组与 `language.default-xml-schemas` / `language.json-schema` / `language.json-schema.remote` / `language.xml.catalog` 四页，接入自持状态模块并从 `fixture_pages.rs` 移除对应夹具；四页均与本机实时 IDEA Community 页面逐页截图对比（内容区归一化 diff 2.88% / 0.35% / 6.81% / 1.58%），详情见测量表 §60。
 - 已完成 B2：恢复 `group.editor.proofread` + `editor.spelling` + `editor.grazi`；实时 IDEA 内容区对比 diff 3.40% / 3.88%；测试见测量表 §61。
 - 已完成 B3：恢复 `editor.code.smart-keys.{html-css,json,markdown,yaml}` 四页；实时 IDEA 对比 diff 0.80% / 6.40% / 8.23% / 5.37%；测试见测量表 §62。
 - 已移除 Backup and Sync（`backup-sync`）：用户 2026-12-23 决定开源软件不做 IDEA 自带同步功能；已删除页面实现、描述符、设置入口菜单项、产品菜单项/i18n 与对应测试，目录加入永久缺席守卫。
-- B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。B4 阶段 1 已恢复 `language.mermaid`；MCP 两页因 keyide 无 MCP 运行时暂未加入生产树，规格已补齐，待 B4 下一阶段方案确认。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
+- B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。B4 阶段 1 已恢复 `language.mermaid`；MCP 两页按用户 2026-12-25 决定暂缓，不加入生产树（规格保留，见 `.scratch/specs/ai-mcp-server*.md`）。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
 - SET-8C C0：`accessibility` 的草稿、Apply / Discard 生命周期已迁入独立模块，复用 `RawKeySet`。WSLg 实拍已与 IDEA Community 对照；WSL 全量门禁为 **1285 passed / 5 ignored / 0 failed**（`keyide-base` 在 Linux 上为 43 条，Windows 基线维持不变），见测量表 §63。
 - SET-8C C1：外观与系统设置 12 页已迁为自持状态，12 页已实拍并与 IDEA 参考逐页测量，见测量表 §64。
 - SET-8C C2/C3：剩余 18 页已自持状态；31 个核心页迁移完毕，`CorePage` 和宿主逐页草稿已移除。插件页使用真实目录，启用/禁用在 Apply 时生效。高级设置用真实选项替换运维卡片，已接入最近文件上限与工具窗口标题拖动。18 页 Windows 实拍及差异见测量表 §65。
@@ -45,7 +45,7 @@
 |---|---:|---|---|
 | 核心设置页（SET-8C） | 31 | 31 页已迁为自持状态模块，全仓验收通过 | 保持设置生命周期回归 |
 | 通用设置页（SET-8D） | 25 | 23 页迁移，2 个幻影项移除；无核心 `generic.page` | SET-8E 已清理剩余兼容层并完成全量验收 |
-| 此前误删的 bundled-plugin 页 + 纯分组 | 13 页 + 2 分组 | 已恢复 11 页 + 2 分组；MCP 2 页待 B4 下一阶段方案确认 | SET-8B B1–B3 + B4 阶段 1（Mermaid）完成 |
+| 此前误删的 bundled-plugin 页 + 纯分组 | 13 页 + 2 分组 | 已恢复 11 页 + 2 分组；MCP 2 页用户决定暂缓，不在生产树 | SET-8B B1–B3 + B4 阶段 1（Mermaid）完成；SET-8 设置页收口 |
 | keyide 自造页 | 7 | 已从设置树/路由删除 | 永久保持删除，SET-8A 加守卫 |
 | 已迁入插件模块/独立模块的页面 | 现有专用页 | VCS/Git/GitHub/GitLab/终端/reader-mode/inline 等 | 保持回归，不回退 |
 
@@ -55,7 +55,7 @@
    - Proofread 2 页：`editor.spelling`（`reference.settings.ide.settings.spelling`/`SpellCheckerConfigurable`）、`editor.grazi`（`reference.settingsdialog.project.grazie`/`GrazieConfigurable`）；恢复分组 `group.editor.proofread`（`proofread`/`ProofreadConfigurable`）。
    - Schemas and DTDs 4 页：`language.default-xml-schemas`（`xml.defaultSchemas`/`DefaultSchemasConfigurable`）、`language.xml.catalog`（`xml.catalog`/`XMLCatalogConfigurable`）、`language.json-schema`（`settings.json.schema`/`JsonSchemaMappingsConfigurable`）、`language.json-schema.remote`（`settings.json.schema.catalog`/`JsonSchemaCatalogConfigurable`）；恢复分组 `language.external-resources`（`preferences.externalResources`/`ExternalResourceConfigurable`）。
    - `language.mermaid`（`Settings.Mermaid`/`MermaidSettingsConfigurable`）——B4 阶段 1 已完成（§74）；8E 真机复核插件禁用。
-   - `ai.mcp-server`（`com.intellij.mcpserver.settings`/`McpServerSettingsConfigurable`）、`ai.mcp-server.tools`（`com.intellij.mcpserver.settings.filter`/`McpToolFilterConfigurable`）——B4 阶段 2 待方案确认；8E 真机复核父子入口可见，服务器未开启。
+   - `ai.mcp-server`（`com.intellij.mcpserver.settings`/`McpServerSettingsConfigurable`）、`ai.mcp-server.tools`（`com.intellij.mcpserver.settings.filter`/`McpToolFilterConfigurable`）——用户 2026-12-25 决定暂缓，不加入生产树；规格保留，8E 真机复核父子入口可见，服务器未开启。
 
 4. **7 个永久删除的 keyide 自造页面**：`run`、`debug`、`test`、`build.debugger.dap`、`build.debugger.server`、`build.debugger.profiles`、`language.servers`。底层 run/debug/test/language 运行时能力保留，但不得再以设置页面形式出现；对应旧描述符、路由、测试与残留规格必须清干净。任何新的无 IDEA Community 来源页面同样禁止加入设置目录。
 5. **明确不做（用户 2026-12-23 决定）**：`Backup and Sync` / `backup-sync`（IDEA 自带同步功能；开源软件不做）。已从描述符、设置页实现、设置入口菜单、产品菜单、i18n 与测试移除，并加入目录永久缺席守卫，不得恢复。
@@ -86,7 +86,7 @@
 - 以下专用页已是新框架模块或已稳定：`editor.reader-mode`（独立模块）、`editor.code.completion.inline`（无状态信息页，点击链接导航 plugins）、VCS hub + 11 个 VCS/Git/GitHub/GitLab 页面（`plugins/vcs`、`plugins/git`、`plugins/vcs-github`，`FormPageModule`）、`tools.terminal`（`GenericPageModule` 懒工厂）。
 - **31 个核心页**（SET-8C）：全部由页面模块持有草稿与生命周期；`SettingsPagesHost` 统一装配模块、处理导航及事务，不保存逐页状态。独立的 `editor.code.completion.inline` 不计入这 31 页。实拍与行为证据见测量表 §63–65。
 - **24 个仍用 generic 的核心页**（SET-8D）：10 页显式旧规格（`build.run-targets`、`editor.code-style`、`editor.code.postfix`、`editor.encoding`、`editor.file-types`、`editor.inspections`、`editor.intentions`、`editor.language-injection`、`editor.templates`、`tools.startup-tasks`）+ 14 页 `FALLBACK_GENERIC_PAGES` 冻结兜底（`build.clouds`、`build.debugger`、`build.run-widget`、`build.tools`、`editor.code-editing`、`editor.font`、`editor.general.appearance`、`editor.general.gutter-icons`、`editor.general.tabs`、`editor.inlay-hints`、`language.default-exclusions`、`language.template-data-languages`、`tools.external-diff-tools`、`tools.web-browsers.live-preview`）。D0 `editor.code.completion.popup` 已从兜底迁出。
-- **13 个 bundled-plugin 页面 + 2 个分组**：B1～B3 已恢复 10 页和 2 个分组；B4 阶段 1 已恢复 Mermaid（累计 11 页），MCP 2 页待 B4 下一阶段方案确认，见顶部检查点。
+- **13 个 bundled-plugin 页面 + 2 个分组**：B1～B3 已恢复 10 页和 2 个分组；B4 阶段 1 已恢复 Mermaid（累计 11 页）；MCP 2 页按用户 2026-12-25 决定暂缓，不在生产树，见顶部检查点。
 
 ### 3.2 证据与工具入口
 
@@ -142,8 +142,8 @@
   - 先补 4 页真实规格（控件/默认值/键/作用域），再实现为独立模块或共享 `FormPageModule` 规格；不得复用旧 `fixture_pages` 里的臆造选项。
 - **B4 — Mermaid + MCP（3 页）**：
   - `language.mermaid`（单 Theme 下拉 6 项：Follow IDE/Default/Neutral/Dark/Forest/Base，真实 `mermaid.settings.theme` 持久化）——**阶段 1 已完成**，见测量表 §74；
-  - `ai.mcp-server`（MCP 服务器父页/设置；规格见 `.scratch/specs/ai-mcp-server.md`；待下一阶段方案确认）；
-  - `ai.mcp-server.tools`（公开工具过滤子页；规格见 `.scratch/specs/ai-mcp-server-tools.md`；待下一阶段方案确认）。
+  - `ai.mcp-server`（MCP 服务器父页/设置；规格见 `.scratch/specs/ai-mcp-server.md`；用户 2026-12-25 决定暂缓）；
+  - `ai.mcp-server.tools`（公开工具过滤子页；规格见 `.scratch/specs/ai-mcp-server-tools.md`；用户 2026-12-25 决定暂缓）。
 - **每批 DoD**：
   - 描述符恢复（source_id/key/bundle/owner/parent/weight/scope）且目录装配测试更新；
   - 生产 `SettingsPageModule`/`FormPageModule` 实现 + 真实控件/持久化/校验/联动测试；
@@ -205,10 +205,14 @@
    - 旧 `SETTINGS_PAGE_EP`/legacy `plugin.schema` 若已无消费者则清理（保留 Extension Host schema 路径），由测试守卫确认无回归。
 2. 守卫与验收：
    - 生产设置树无 7 个自造 ID、无占位/假页面；每个生产页面有 IDEA 来源依据/真实实现/工厂；
-   - 验证 31 个核心页、23 个已迁移通用页、至少 11 个恢复页（B4 阶段 1 后包含 Mermaid）、2 个恢复分组及 inline 的真实目录和工厂；2 个 provider 不满足的旧通用页及 B4 未完成页应缺席。
+   - 验证 31 个核心页、23 个已迁移通用页、至少 11 个恢复页（B4 阶段 1 后包含 Mermaid）、2 个恢复分组及 inline 的真实目录和工厂；2 个 provider 不满足的旧通用页及用户暂缓的 MCP 两页应缺席。
    - 现有已完成页面（不含已移除 Backup and Sync，另含 inline）的像素/行为/持久化测试保持全绿；
    - 全量门禁（fmt/clippy/check/test workspace）全绿，测试数 ≥ 迁移前基准；可见占位扫描用户可见命中=0；
    - 更新 `PLAN.md` 检查点、`CONVENTIONS.md`、测量证据表与必要的 `THIRD_PARTY_NOTICES.md` 注记；代码/文档分开提交，建完成备份标签。
+
+### SET-9 设置值运行时消费补齐（进行中）
+
+目标：在不新增假页面、假控件的前提下，把已恢复设置页里的真实设置接到真实运行时。第一项：`language.json-schema` 剩余运行时接线（冲突映射告警、Schema 浏览/远程 URL、JSON Schema 内容校验）；后续按 B1/B2 已登记的运行时差异逐项推进。
 
 ---
 
@@ -243,7 +247,7 @@
 ## 7. 当前入口
 
 - 已完成：SET-0..SET-8 设置架构重设计与此前 42 页 / `editor.code.completion.inline` 实现；2026-12-23 设置目录核验与计划重写；SET-8B B1–B3、SET-8C、SET-8D 与 SET-8E（代码 `7e7bc8b5ca`，全量 **1354 passed / 5 ignored / 0 failed**，详测量表 §73）；**B4 阶段 1**（`language.mermaid`，代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**，详测量表 §74）。
-- 当前切片：**B4 阶段 1 已完成，MCP 两项待继续**。`language.mermaid` 已按真实 IDEA 页面接入生产树；MCP 父子页规格已补齐但未加入生产树（无 MCP 运行时，见 `.scratch/specs/ai-mcp-server*.md`）。
-- B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。B4 阶段 1 已恢复 `language.mermaid`；MCP 两页因 keyide 无 MCP 运行时暂未加入生产树，规格已补齐，待 B4 下一阶段方案确认。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
-- 下一具体动作：先确认 MCP 两页的运行时/范围方案（A 真实子集 / B 最小 MCP 运行时 / C 暂缓目录），再进入 B4 阶段 2；保持 Mermaid 与 8E 全量基线不回退。
+- 当前切片：**SET-8 设置页收口完成（MCP 暂缓）**。`language.mermaid` 已按真实 IDEA 页面接入生产树；MCP 父子页按用户 2026-12-25 决定暂缓，不加入生产树（规格保留，见 `.scratch/specs/ai-mcp-server*.md`）。
+- B4 单列（用户 2026-12-23 决定）：`language.mermaid` 与 `ai.mcp-server` / `ai.mcp-server.tools` 不纳入 8E。B4 阶段 1 已恢复 `language.mermaid`；MCP 两页按用户 2026-12-25 决定暂缓，不加入生产树（规格保留，见 `.scratch/specs/ai-mcp-server*.md`）。8E 真机复核见到 Mermaid 插件仍禁用；MCP 父子页已可见，但服务器开关关闭。未修改 IDEA 配置。
+- 下一具体动作：进入 **SET-9 设置值运行时消费补齐**，第一项为 `language.json-schema` 剩余运行时接线（冲突映射告警、Schema 浏览/远程 URL、JSON Schema 内容校验）；先审计现有 JSON 运行时再实现，保持 Mermaid 与 8E 全量基线不回退。
 - 测量证据：`docs/2026-12-21-ui-pixel-parity-measurements.md`；旧版计划/旧数字不得再作为当前事实。

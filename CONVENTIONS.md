@@ -119,7 +119,7 @@ keyide/
 - 通用设置页共享的宿主服务解析（`page_settings`）与页面初始化必须复用公共 helper，禁止在页面内重复复制工程/应用 SettingsService 解析链；页面生命周期样板优先下沉到公共契约。
 - 核心页不能使用 `generic.page`，不再有显式旧规格或冻结兜底。只有插件显式注册的 `register_generic_page_spec` 可提供通用表单；测试用独立供应商命名的夹具验证动态贡献，不借用已恢复或待恢复的 IDEA 页面 ID。
 - `editor.code.completion.inline` 是独立的无状态 `SettingsPageModule`：信息图标、说明和插件导航；无设置键/草稿，文案由产品 i18n 提供。
-- 已恢复 11 个 bundled-plugin 页与 `group.editor.proofread`、`language.external-resources` 两个分组（B4 阶段 1 新增 `language.mermaid`）；`ai.mcp-server` / `ai.mcp-server.tools` 按 `PLAN.md` B4 阶段 2 推进，因 keyide 尚无 MCP 运行时，待方案确认后再实现。未启用对应能力时不放入空壳页或测试同名仿制页。
+- 已恢复 11 个 bundled-plugin 页与 `group.editor.proofread`、`language.external-resources` 两个分组（B4 阶段 1 新增 `language.mermaid`）；`ai.mcp-server` / `ai.mcp-server.tools` 按用户 2026-12-25 决定暂缓，不加入生产树，规格保留在 `.scratch/specs/`。未启用对应能力时不放入空壳页或测试同名仿制页。
 - 通用设置窗 `SettingsView` 只认识 Group/Page + factory_key + scope；禁止在产品外泄漏 `NodeKind` 产品枚举；页面内容通过通用 `GroupOverview` / `SchemaForm` / `Custom(factory_key)` 工厂装配。页面工厂解析失败必须是测试/程序错误，不能显示占位卡片。
 - 核心描述符（`ui/core/src/settings/builtin/descriptors.rs`）相当于 IDEA 平台模块 plugin.xml：只存数据（id/标题/描述/keywords/scope/placement/weight/source module/owner/factory_key），不存树函数；真实目录以本机 Community OSS 描述符扫描结果为准（见 `PLAN.md` §1.2）。核心树本身仍不内置 VCS / Git / GitHub / 终端等已有插件 crate 的专属页；IDEA Community OSS 中缺失独立插件 crate 的 bundled-plugin 页按 `BuiltinOwner::Plugin("<IDEA plugin id>")` 登记并在 `PLAN.md` SET-8B 恢复。
 - 插件页必须归属插件 owner（static 插件 `contribute()` 注册；Extension Host 插件经 ContributionPipeline 投影为同一描述符）；`plugins/vcs` 贡献 VCS hub、8 个 children provider 子页与对应页面工厂；`plugins/git`/`plugins/vcs-github` 贡献 `vcs.git`/`vcs.github`/`vcs.gitlab`；`plugins/terminal` 贡献 `tools.terminal` 的规格、`tools.terminal` factory key 与 `GenericPageModule` 懒工厂（复用 `GenericPagesDraft` 状态但进入统一模块契约）；插件禁用/卸载/崩溃自动撤回页面，设置值保留在 SettingsService。
@@ -198,4 +198,4 @@ keyide/
 
 - 总计划与检查点：`PLAN.md`（唯一规划入口）。
 - 数值/像素证据附录：`docs/2026-12-21-ui-pixel-parity-measurements.md`；原先页面的测量沿用已验收证据，新增差异记录到对应切片。
-- SET-8E 已完成收口（代码 `7e7bc8b5ca`，全量 `1354 passed / 5 ignored / 0 failed`，占位扫描 `0 unreviewed / 4 reviewed`）。**B4 阶段 1** 已完成 `language.mermaid`（代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**）；MCP 两页规格已补齐，待 `PLAN.md` B4 阶段 2 方案确认。后续仍按 `PLAN.md` 跟进已登记的运行时差异；7 个自造页与用户排除的 Backup and Sync 永久不回到设置树。
+- SET-8E 已完成收口（代码 `7e7bc8b5ca`，全量 `1354 passed / 5 ignored / 0 failed`，占位扫描 `0 unreviewed / 4 reviewed`）。**B4 阶段 1** 已完成 `language.mermaid`（代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**）；SET-8 设置页收口完成（MCP 两页按用户 2026-12-25 决定暂缓，规格保留）。下一步按 `PLAN.md` 进入 SET-9 设置值运行时消费补齐；后续仍跟进已登记的运行时差异；7 个自造页与用户排除的 Backup and Sync 永久不回到设置树。
