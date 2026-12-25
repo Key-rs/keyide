@@ -181,7 +181,7 @@ keyide/
    - `cargo test --workspace -j 2`（全部通过；记录 passed / ignored / failed 与各 crate 计数）
    - `python tools/settings_placeholder_scan.py` 扫描设置页生产可见文案候选；人工复核候选及实际交互，用户可见占位必须为 0；
    - 设置页/UI 切片另需 IDEA 参考 + keyide 实拍 + `diff`/测量表更新。
-2. **当前基线**（SET-9 第一阶段后，2026-12-25）：**1368 passed / 5 ignored / 0 failed**（组合根 544、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 379 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 9、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 69、`keyide-product-minimal` 5、`keyide-ui` 235）。SET-9 第一阶段新增平台 JSON Schema 校验 6 条、组合根运行时/页面 4 条、UI 页面 1 条；其余除非明确删除并登记过时测试，测试数量不得低于此基线。
+2. **当前基线**（SET-9 第二阶段后，2026-12-26）：**1375 passed / 5 ignored / 0 failed**（组合根 545、`keyide-base` 45、`keyide-tasks` 19、`keyide-settings` 18、`keyide-platform` 385 + 5 ignored、`keyide-language-pack-core` 13、`keyide-language-pack-ui` 9、`keyide-ui-model` 12、真实进程集成 3、`keyide-plugin-cmake` 7、`keyide-plugin-git` 1、`keyide-plugin-vcs` 8、`keyide-plugin-vcs-github` 1、`keyide-product-idea` 69、`keyide-product-minimal` 5、`keyide-ui` 235）。第二阶段新增平台 JSON Schema 1 条与 Grazi 5 条、组合根 Grazi 运行时 1 条；其余除非明确删除并登记过时测试，测试数量不得低于此基线。
 3. **提交规则**：
    - 代码/测试与文档分开提交；
    - 提交信息说明切片/页面 ID、改动范围、验证结果（如 `feat(settings): ...` / `docs(plan): ...`）；
@@ -199,4 +199,4 @@ keyide/
 
 - 总计划与检查点：`PLAN.md`（唯一规划入口）。
 - 数值/像素证据附录：`docs/2026-12-21-ui-pixel-parity-measurements.md`；原先页面的测量沿用已验收证据，新增差异记录到对应切片。
-- SET-8E 已完成收口（代码 `7e7bc8b5ca`，全量 `1354 passed / 5 ignored / 0 failed`，占位扫描 `0 unreviewed / 4 reviewed`）。**B4 阶段 1** 已完成 `language.mermaid`（代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**）；SET-8 设置页收口完成（MCP 两页按用户 2026-12-25 决定暂缓，规格保留）。**SET-9 第一阶段** 已完成 `language.json-schema` 本地校验/冲突告警/应用内路径浏览（代码 `ecce648250`，全量 **1368 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`）；远程 schema 下载/提供者目录与 Grazi 规则等运行时差异仍按 `PLAN.md` 后续推进；7 个自造页与用户排除的 Backup and Sync 永久不回到设置树。
+- SET-8E 已完成收口（代码 `7e7bc8b5ca`，全量 `1354 passed / 5 ignored / 0 failed`，占位扫描 `0 unreviewed / 4 reviewed`）。**B4 阶段 1** 已完成 `language.mermaid`（代码 `0f9e5173e5`，全量 **1357 passed / 5 ignored / 0 failed**）；SET-8 设置页收口完成（MCP 两页按用户 2026-12-25 决定暂缓，规格保留）。**SET-9 第一阶段** 已完成 `language.json-schema` 本地校验/冲突告警/应用内路径浏览（代码 `ecce648250`，全量 **1368 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`）；**SET-9 第二阶段** 已完成 JSON Schema `jsonschema` 完整校验/远程下载与 Grazi `harper-core` 运行时（代码 `8b05241955` / `039eca2e8e`，全量 **1375 passed / 5 ignored / 0 failed**，占位扫描 `0 unreviewed / 4 reviewed`）。SchemaStore 提供者目录与 Grazi 多语言/提交消息/域级规则/拼写页词典合并等仍按 `PLAN.md` 后续推进；7 个自造页与用户排除的 Backup and Sync 永久不回到设置树。

@@ -66,6 +66,24 @@ keyide's own neutral PSI locals collector. Each file retains its SPDX header.
 These are used by the product Tree-sitter PSI provider and syntax layer; their full
 license texts are distributed with their crates.
 
+## Runtime JSON Schema and Grazi libraries (SET-9, 2026-12-25)
+
+- `jsonschema` 0.67.0 and `referencing` 0.67.0 — MIT License
+  (https://github.com/Stranger6667/jsonschema). Used for JSON Schema Draft
+  4/6/7/2019-09/2020-12 validation, format assertions, and local/remote `$ref`
+  resolution.
+- `ureq` 3.6.0 — MIT OR Apache-2.0 (https://github.com/algesten/ureq), with
+  `native-tls` 0.2.18 — MIT OR Apache-2.0
+  (https://github.com/rust-native-tls/rust-native-tls). Used for bounded
+  blocking HTTPS download of remote JSON Schema mappings on Windows.
+- `harper-core` 3.2.0 and `harper-brill` 3.2.0 — Apache License 2.0
+  (https://github.com/Automattic/harper). Used as the offline English
+  grammar/spelling engine for the Grazi runtime; includes the Harper curated
+  dictionary data shipped by those crates.
+- Additional transitive licenses and full texts are distributed with the
+  corresponding crates. The libraries are consumed as unmodified crates; no
+  source code is copied into this repository.
+
 ## Design and code reuse references
 
 - IntelliJ Community (Apache-2.0) — referenced for IntelliJ Platform UI
