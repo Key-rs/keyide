@@ -1,7 +1,6 @@
 //! 语言服务运行时薄出口（F-8.2/F-9 起通用实现位于 `keyide_ui::api::runtime::language`）。
 
 use std::path::Path;
-use std::rc::Rc;
 
 use keyide_platform::language::LanguageServerConfig;
 #[cfg(test)]
@@ -37,15 +36,7 @@ pub fn apply_compile_commands_dir(
 
 /// 产品语言运行时选项（语言包约定集中在此，不进入通用层）。
 pub fn product_options() -> LanguageRuntimeOptions {
-    LanguageRuntimeOptions {
-        compile_commands_artifact: crate::product_conventions::COMPILE_COMMANDS_ARTIFACT_ID
-            .to_string(),
-        client_info: crate::language::language_client_info(),
-        compile_commands_languages: vec!["c".to_string(), "cpp".to_string()],
-        compile_commands_arg: Rc::new(|dir: &Path| {
-            format!("--compile-commands-dir={}", dir.display())
-        }),
-    }
+    keyide_product_idea::language::product_options()
 }
 
 #[cfg(test)]
@@ -1033,6 +1024,130 @@ mod tests {
         });
         cx.read(|cx| {
             assert_eq!(editor.read(cx).diagnostics_for_path(&file), psi_diagnostics);
+        });
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[gpui_kit::test]
+    fn json_schema_mapping_validates_opened_document_and_reloads_settings(cx: &mut TestAppContext) {
+        use keyide_platform::serde_json::json;
+        use keyide_platform::settings::SettingScope;
+        use std::time::Duration;
+
+        let root = temp_root("json-schema-runtime");
+        let config = root.join("config");
+        std::fs::create_dir_all(root.join("schemas")).expect("schema dir");
+        std::fs::create_dir_all(root.join("data")).expect("data dir");
+        std::fs::write(
+            root.join("schemas").join("user.json"),
+            r#"{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}"#,
+        )
+        .expect("schema");
+        std::fs::write(
+            root.join("schemas").join("strict-user.json"),
+            r#"{"type":"object","required":["name","age"],"properties":{"name":{"type":"string"},"age":{"type":"integer"}}}"#,
+        )
+        .expect("strict schema");
+        let document = root.join("data").join("user.json");
+        std::fs::write(&document, "{\"name\": 1}\n").expect("document");
+        cx.update(|cx| {
+            crate::app::init_with_folder_in(cx, &root, config, &[]).expect("装入工程");
+        });
+        let project = cx.update(|cx| crate::workspace_runtime::active_project(cx).expect("工程"));
+        let key = keyide_platform::product_settings_key_prefix!("language.json-schema.mappings");
+        let initial = json!([{
+            "name": "User",
+            "schema_path": "schemas/user.json",
+            "schema_version": "SCHEMA_7",
+            "application_defined": false,
+            "patterns": [{"path": "data/user.json", "kind": "File"}]
+        }]);
+        let application = project.application().clone();
+        // 模拟应用启动注册：schema::register_schema 已在 init 中注册该键。
+        assert!(application.settings_service().is_registered(key));
+        project
+            .settings_service()
+            .set_raw(key, SettingScope::Project, initial)
+            .expect("写入 JSON Schema 映射");
+        let editor = cx.update(|cx| crate::workspace_session::editor(cx).expect("编辑器会话"));
+        let runtime = cx.update(|cx| crate::workspace_session::language(cx).expect("语言运行时"));
+        let window: AnyWindowHandle = cx.open_window(size(px(800.), px(600.)), |_, _| Host).into();
+        cx.update_window(window, |_, window, cx| {
+            editor.update(cx, |session, cx| {
+                session
+                    .open_file(&document, &project.vfs(), window, cx)
+                    .expect("打开 JSON");
+            });
+        })
+        .expect("窗口更新");
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let diagnostics = editor.read(cx).diagnostics_for_path(&document);
+            assert_eq!(diagnostics.len(), 1, "实际诊断: {diagnostics:?}");
+            assert!(diagnostics[0].message.contains("类型应为 string"));
+            assert_eq!(
+                diagnostics[0].source.as_deref(),
+                Some(keyide_platform::language::JSON_SCHEMA_DIAGNOSTIC_SOURCE)
+            );
+        });
+
+        // 编辑文档后 pull diagnostics 自动刷新。
+        project
+            .documents()
+            .set_text(&document, "{\"name\": \"alice\"}\n")
+            .expect("写回文档");
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(250));
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert!(
+                editor.read(cx).diagnostics_for_path(&document).is_empty(),
+                "文档修改后应重新校验"
+            );
+        });
+
+        // Apply 新映射后 reload_settings 重装内置服务并刷新打开文档。
+        let strict = json!([{
+            "name": "StrictUser",
+            "schema_path": "schemas/strict-user.json",
+            "schema_version": "SCHEMA_7",
+            "application_defined": false,
+            "patterns": [{"path": "data/user.json", "kind": "File"}]
+        }]);
+        project
+            .settings_service()
+            .set_raw(key, SettingScope::Project, strict)
+            .expect("更新映射");
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| runtime.reload_settings(&project, cx));
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let diagnostics = editor.read(cx).diagnostics_for_path(&document);
+            let messages: Vec<&str> = diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.message.as_str())
+                .collect();
+            assert!(
+                messages
+                    .iter()
+                    .any(|message| message.contains("缺少必需属性 \"age\"")),
+                "实际诊断: {messages:?}"
+            );
+        });
+
+        // 未注册/非法映射不产生诊断，关闭服务后快照清空。
+        let empty = json!([]);
+        project
+            .settings_service()
+            .set_raw(key, SettingScope::Project, empty)
+            .expect("清空映射");
+        cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| runtime.reload_settings(&project, cx));
+        });
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert!(editor.read(cx).diagnostics_for_path(&document).is_empty());
         });
         std::fs::remove_dir_all(root).ok();
     }

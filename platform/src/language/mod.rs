@@ -5,6 +5,7 @@ pub mod composite;
 pub mod descriptor;
 pub mod edits;
 pub mod inspections;
+pub mod json_schema;
 pub mod lsp;
 pub mod psi;
 pub mod registry;
@@ -21,6 +22,7 @@ pub use descriptor::{
     merge_language_server_overrides,
 };
 pub use edits::apply_text_edits;
+pub use json_schema::{JSON_SCHEMA_DIAGNOSTIC_SOURCE, JsonSchemaLanguageService};
 pub use lsp::{LspClient, LspLanguageService, LspServer, file_uri_to_path, path_to_file_uri};
 pub use psi::{
     MAX_PSI_INJECTIONS, PsiByteRange, PsiContribution, PsiDiagnostic, PsiDocument, PsiElementRef,

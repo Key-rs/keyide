@@ -18,13 +18,18 @@ use keyide_platform::readiness::{ReadinessGuard, ReadinessKind};
 
 use crate::editor::session::EditorSession;
 
-/// 语言运行时产品侧注入选项：编译数据库产物/参数与 LSP 客户端身份。
+/// 产品注入的平台内置语言服务工厂（不启动外部进程；按语言 id 与工程构造）。
+pub type BuiltinLanguageServiceFactory =
+    std::rc::Rc<dyn Fn(&str, &Project) -> Option<Arc<dyn LanguageService>>>;
+
+/// 语言运行时产品侧注入选项：编译数据库产物/参数、LSP 客户端身份与内置语言服务。
 #[derive(Clone)]
 pub struct LanguageRuntimeOptions {
     pub compile_commands_artifact: String,
     pub client_info: LanguageClientInfo,
     pub compile_commands_languages: Vec<String>,
     pub compile_commands_arg: std::rc::Rc<dyn Fn(&Path) -> String>,
+    pub builtin_language_service: Option<BuiltinLanguageServiceFactory>,
 }
 
 impl LanguageRuntimeOptions {
@@ -35,6 +40,7 @@ impl LanguageRuntimeOptions {
                 .with_version(env!("CARGO_PKG_VERSION")),
             compile_commands_languages: Vec::new(),
             compile_commands_arg: std::rc::Rc::new(|dir| dir.display().to_string()),
+            builtin_language_service: None,
         }
     }
 }
@@ -424,16 +430,42 @@ impl LanguageRuntime {
         descriptor: &LanguageDescriptor,
         cx: &mut Context<Self>,
     ) -> Result<Option<Arc<dyn LanguageService>>, String> {
+        let language_id = descriptor.id.clone();
+        let builtin_id = builtin_server_id(&language_id);
+        let existing_builtin = self
+            .servers
+            .get(&builtin_id)
+            .filter(|slot| {
+                !matches!(
+                    slot.state,
+                    LanguageState::Failed(_) | LanguageState::Stopped
+                )
+            })
+            .map(|slot| slot.service.clone());
+        let builtin = if existing_builtin.is_some() {
+            None
+        } else {
+            self.project(cx).and_then(|project| {
+                self.options
+                    .builtin_language_service
+                    .as_ref()
+                    .and_then(|factory| factory(&language_id, &project))
+            })
+        };
         let entries = descriptor.server_configs();
-        if entries.is_empty() {
+        if entries.is_empty() && existing_builtin.is_none() && builtin.is_none() {
             return Ok(None);
         }
-        let language_id = descriptor.id.clone();
         self.descriptors
             .insert(language_id.clone(), descriptor.clone());
         let can_spawn = self.lsp_enabled && self.root.is_some();
 
         let mut services: Vec<Arc<dyn LanguageService>> = Vec::new();
+        if let Some(service) = existing_builtin {
+            services.push(service);
+        } else if let Some(service) = builtin {
+            services.push(self.ensure_builtin_slot(&language_id, service));
+        }
         let mut first_error: Option<String> = None;
         for (server_id, base) in entries {
             let config = self.configured_server(&language_id, &server_id, &base, cx);
@@ -894,7 +926,59 @@ impl LanguageRuntime {
                 let _ = self.ensure_server(descriptor, cx);
             }
         }
+        self.reload_builtin_services(project, cx);
         cx.notify();
+    }
+
+    /// 重装当前已打开语言的平台内置服务（如 JSON Schema 校验），并刷新打开文档的诊断。
+    fn reload_builtin_services(&mut self, project: &Project, cx: &mut Context<Self>) {
+        let Some(factory) = self.options.builtin_language_service.clone() else {
+            return;
+        };
+        let language_ids: Vec<String> = self.descriptors.keys().cloned().collect();
+        for language_id in language_ids {
+            let Some(service) = factory(&language_id, project) else {
+                continue;
+            };
+            let server_id = builtin_server_id(&language_id);
+            let service = self.ensure_builtin_slot(&language_id, service);
+            let editor = self.editor.clone();
+            let language = language_id.clone();
+            editor.update(cx, |session, cx| {
+                session.rebind_language_service_for_language(&language, service.clone(), cx);
+            });
+            self.request_pull_diagnostics(&server_id, cx);
+        }
+    }
+
+    fn ensure_builtin_slot(
+        &mut self,
+        language_id: &str,
+        service: Arc<dyn LanguageService>,
+    ) -> Arc<dyn LanguageService> {
+        let server_id = builtin_server_id(language_id);
+        let config = LanguageServerConfig::new("builtin");
+        let mut health = LanguageServerHealth::new(&server_id, language_id, &config);
+        health.enabled = true;
+        health.state = LanguageState::Running;
+        self.health.insert(server_id.clone(), health);
+        self.resolved_configs.insert(server_id.clone(), config);
+        self.servers.insert(
+            server_id.clone(),
+            ServerSlot {
+                _server: None,
+                service: service.clone(),
+                _event_task: None,
+                _workspace_symbol_task: None,
+                _pull_diagnostics_task: None,
+                language_id: language_id.to_string(),
+                state: LanguageState::Running,
+                readiness: None,
+                diagnostics: HashMap::new(),
+            },
+        );
+        self.push_server_log(&server_id, "内置语言服务已就绪");
+        service
     }
 
     /// 语言服务器进入 Running 后拉取 `workspace/symbol` 并写入工程符号索引。
@@ -1158,6 +1242,10 @@ impl LanguageRuntime {
             },
         );
     }
+}
+
+fn builtin_server_id(language_id: &str) -> String {
+    format!("builtin:{language_id}")
 }
 
 fn language_server_env_key(server_id: &str) -> String {

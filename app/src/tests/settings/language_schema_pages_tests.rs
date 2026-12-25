@@ -372,3 +372,139 @@ fn json_schema_page_empty_add_validate_apply_persist_and_reset(cx: &mut TestAppC
     });
     h.cleanup();
 }
+
+#[gpui_kit::test]
+fn json_schema_page_conflict_warning_details_and_clearing(cx: &mut TestAppContext) {
+    let h = SettingsHarness::open(cx, "language.json-schema", 884., 692.);
+    h.click(cx, "settings-json-schema-add");
+    h.click(cx, "settings-json-schema-pattern-add");
+    h.click(cx, "settings-json-schema-kind-file");
+    h.set_page_input(cx, "pattern", "data/foo.json");
+    // 添加第二个映射并创建相同模式，触发非阻塞冲突告警。
+    h.click(cx, "settings-json-schema-add");
+    h.click(cx, "settings-json-schema-pattern-add");
+    h.click(cx, "settings-json-schema-kind-file");
+    h.set_page_input(cx, "pattern", "data/foo.json");
+    assert_eq!(h.field(cx, "pattern"), "data/foo.json");
+    assert_eq!(h.field(cx, "len"), "2");
+    assert!(
+        !h.field(cx, "conflicts").is_empty(),
+        "预置冲突未计算: {:?}",
+        h.field(cx, "conflicts")
+    );
+    h.render(cx);
+    assert!(h.exists(cx, "settings-json-schema-conflict-warning"));
+    assert_eq!(
+        h.label(cx, "settings-json-schema-conflict-warning")
+            .as_deref(),
+        Some("警告: 冲突映射。显示详细信息")
+    );
+    assert!(!h.exists(cx, "settings-json-schema-conflict-details"));
+    h.click(cx, "settings-json-schema-conflict-warning");
+    assert!(h.exists(cx, "settings-json-schema-conflict-details"));
+    let details = h
+        .label(cx, "settings-json-schema-conflict-details")
+        .unwrap_or_default();
+    assert!(
+        details.contains("对于架构 '新建架构' 为 '文件: data/foo.json'")
+            && details.contains("对于架构 '新建架构 2' 为 '文件: data/foo.json'"),
+        "实际详情: {details}"
+    );
+    h.click(cx, "settings-json-schema-conflict-warning");
+    assert!(!h.exists(cx, "settings-json-schema-conflict-details"));
+
+    // 第二个映射改为不同文件路径后冲突消失，重新改为相同路径又出现。
+    h.set_page_input(cx, "pattern", "data/bar.json");
+    h.render(cx);
+    assert!(!h.exists(cx, "settings-json-schema-conflict-warning"));
+    h.set_page_input(cx, "pattern", "data/foo.json");
+    h.render(cx);
+    assert!(h.exists(cx, "settings-json-schema-conflict-warning"));
+    h.cleanup();
+}
+
+#[gpui_kit::test]
+fn json_schema_page_path_and_pattern_browse_dialog(cx: &mut TestAppContext) {
+    let h = SettingsHarness::open(cx, "language.json-schema", 884., 692.);
+    h.click(cx, "settings-json-schema-add");
+    assert!(h.exists(cx, "settings-json-schema-path-browse"));
+    h.click(cx, "settings-json-schema-path-browse");
+    assert!(h.exists(cx, "settings-json-schema-browse-dialog"));
+    h.set_page_input(cx, "browse", "schemas/foo.json");
+    h.click(cx, "settings-json-schema-browse-ok");
+    assert!(!h.exists(cx, "settings-json-schema-browse-dialog"));
+    assert_eq!(h.field(cx, "path"), "schemas/foo.json");
+    assert!(h.dirty(cx));
+
+    // Cancel 不修改主输入框。
+    h.click(cx, "settings-json-schema-path-browse");
+    h.set_page_input(cx, "browse", "schemas/other.json");
+    h.click(cx, "settings-json-schema-browse-cancel");
+    assert!(!h.exists(cx, "settings-json-schema-browse-dialog"));
+    assert_eq!(h.field(cx, "path"), "schemas/foo.json");
+
+    // File 模式行显示浏览按钮；Pattern 行隐藏浏览按钮。
+    h.click(cx, "settings-json-schema-pattern-add");
+    h.click(cx, "settings-json-schema-kind-file");
+    assert!(h.exists(cx, "settings-json-schema-pattern-browse"));
+    h.click(cx, "settings-json-schema-pattern-browse");
+    assert!(h.exists(cx, "settings-json-schema-browse-dialog"));
+    h.set_page_input(cx, "browse", "data\\user.json");
+    h.click(cx, "settings-json-schema-browse-ok");
+    assert_eq!(h.field(cx, "pattern"), "data/user.json");
+
+    h.click(cx, "settings-json-schema-pattern-add");
+    h.click(cx, "settings-json-schema-kind-pattern");
+    assert!(!h.exists(cx, "settings-json-schema-pattern-browse"));
+    h.cleanup();
+}
+
+#[gpui_kit::test]
+fn json_schema_page_apply_reloads_open_document_diagnostics(cx: &mut TestAppContext) {
+    let h = SettingsHarness::open(cx, "language.json-schema", 884., 692.);
+    let project_root = h.base.join("project");
+    std::fs::create_dir_all(project_root.join("schemas")).expect("schema dir");
+    std::fs::create_dir_all(project_root.join("data")).expect("data dir");
+    std::fs::write(
+        project_root.join("schemas").join("user.json"),
+        r#"{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}"#,
+    )
+    .expect("schema");
+    let document = project_root.join("data").join("user.json");
+    std::fs::write(&document, "{\"name\": 1}\n").expect("document");
+    let project = cx
+        .update(|cx| crate::workspace_runtime::active_project(cx))
+        .expect("工程");
+    let editor = cx
+        .update(|cx| crate::workspace_session::editor(cx))
+        .expect("编辑器会话");
+    h.update_window(cx, |window, cx, _| {
+        editor.update(cx, |session, cx| {
+            session
+                .open_file(&document, &project.vfs(), window, cx)
+                .expect("打开 JSON");
+        });
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.read(|cx| editor.read(cx).diagnostics_for_path(&document))
+            .is_empty(),
+        "未配置映射时不应有 Schema 诊断"
+    );
+
+    h.click(cx, "settings-json-schema-add");
+    h.set_page_input(cx, "path", "schemas/user.json");
+    h.click(cx, "settings-json-schema-pattern-add");
+    h.click(cx, "settings-json-schema-kind-file");
+    h.set_page_input(cx, "pattern", "data/user.json");
+    h.render(cx);
+    assert_eq!(h.apply(cx).as_deref(), Some("设置已应用"));
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let diagnostics = editor.read(cx).diagnostics_for_path(&document);
+        assert_eq!(diagnostics.len(), 1, "实际诊断: {diagnostics:?}");
+        assert!(diagnostics[0].message.contains("类型应为 string"));
+        assert_eq!(diagnostics[0].source.as_deref(), Some("JSON Schema"));
+    });
+    h.cleanup();
+}

@@ -747,7 +747,7 @@ impl EditorSession {
         let language_id = tab.language_id.clone().unwrap_or_default();
         let task = cx.spawn(async move |weak, cx| {
             cx.background_executor().timer(LANGUAGE_SYNC_DEBOUNCE).await;
-            let _ = weak.update(cx, |session, _cx| {
+            let _ = weak.update(cx, |session, cx| {
                 let Some(tab) = session.tabs.iter().find(|tab| tab.id == tab_id) else {
                     return;
                 };
@@ -761,9 +761,41 @@ impl EditorSession {
                     )
                 };
                 service.change_document(snapshot);
+                let index = session.tabs.iter().position(|tab| tab.id == tab_id);
+                if let Some(index) = index {
+                    session.schedule_pull_diagnostics(index, cx);
+                }
             });
         });
         self.tabs[index].language_sync_task = Some(task);
+    }
+
+    /// 为支持 pull diagnostics 的服务异步刷新当前标签诊断（打开文档与节流同步后）。
+    fn schedule_pull_diagnostics(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else {
+            return;
+        };
+        let Some(service) = tab.language_service.clone() else {
+            return;
+        };
+        if !service.capabilities().pull_diagnostics {
+            return;
+        }
+        let tab_id = tab.id;
+        let path = tab.path.clone();
+        let future = service.pull_diagnostics(&path);
+        let task = cx.spawn(async move |weak, cx| {
+            if let Ok(diagnostics) = future.await {
+                let _ = weak.update(cx, |session, cx| {
+                    if session.tabs.iter().any(|tab| tab.id == tab_id) {
+                        session.apply_diagnostics(&path, &diagnostics, cx);
+                    }
+                });
+            }
+        });
+        if let Some(tab) = self.tabs.get_mut(index) {
+            tab.pull_diagnostics_task = Some(task);
+        }
     }
 
     #[allow(dead_code)] // 会话级 DocumentService 查询（测试/后续多窗口共享）。
@@ -1101,10 +1133,7 @@ impl EditorSession {
         let syntax_language = descriptor
             .as_ref()
             .and_then(|descriptor| descriptor.syntax_language.clone());
-        let language_service = if let Some(descriptor) = descriptor
-            .as_ref()
-            .filter(|descriptor| descriptor.has_servers())
-        {
+        let language_service = if let Some(descriptor) = descriptor.as_ref() {
             match self.host.ensure_language_service(window, cx, descriptor) {
                 Ok(service) => service,
                 Err(reason) => {
@@ -1230,25 +1259,8 @@ impl EditorSession {
         });
         self.active = Some(self.tabs.len() - 1);
         self.remember_recent(path, cx);
-        let pull_service = self
-            .tabs
-            .last()
-            .and_then(|tab| tab.language_service.clone());
-        if let Some(service) = pull_service
-            && service.capabilities().pull_diagnostics
-        {
-            let pull_path = path.to_path_buf();
-            let future = service.pull_diagnostics(&pull_path);
-            let task = cx.spawn(async move |weak, cx| {
-                if let Ok(diagnostics) = future.await {
-                    let _ = weak.update(cx, |session, cx| {
-                        session.apply_diagnostics(&pull_path, &diagnostics, cx);
-                    });
-                }
-            });
-            if let Some(tab) = self.tabs.last_mut() {
-                tab.pull_diagnostics_task = Some(task);
-            }
+        if let Some(index) = self.tabs.len().checked_sub(1) {
+            self.schedule_pull_diagnostics(index, cx);
         }
         if let Some(tab) = self.tabs.last() {
             let editor = tab.editor.clone();

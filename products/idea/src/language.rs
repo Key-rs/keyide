@@ -2,8 +2,12 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use keyide_platform::language::{LanguageClientInfo, LanguageServerConfig};
+use keyide_platform::application::Project;
+use keyide_platform::language::{
+    JsonSchemaLanguageService, LanguageClientInfo, LanguageServerConfig, LanguageService,
+};
 use keyide_ui::api::runtime::language::LanguageRuntimeOptions;
 
 /// 产品 LSP 客户端身份（平台 `clientInfo` 由产品注入，不硬编码进平台层）。
@@ -35,6 +39,26 @@ pub fn apply_compile_commands_dir(
         .push(format!("--compile-commands-dir={}", dir.display()));
 }
 
+/// 产品内置语言服务：为 JSON 文档注入本地 JSON Schema 校验（映射来自项目设置）。
+pub fn builtin_language_service(
+    language_id: &str,
+    project: &Project,
+) -> Option<Arc<dyn LanguageService>> {
+    if language_id != "json" {
+        return None;
+    }
+    let mappings = project
+        .settings_service()
+        .get_raw(keyide_platform::product_settings_key_prefix!(
+            "language.json-schema.mappings"
+        ))
+        .unwrap_or(keyide_platform::serde_json::Value::Null);
+    Some(Arc::new(JsonSchemaLanguageService::new(
+        project.root().map(Path::to_path_buf),
+        &mappings,
+    )))
+}
+
 /// 产品语言运行时选项（语言包约定/客户端身份/编译数据库参数留在此，不污染通用层）。
 pub fn product_options() -> LanguageRuntimeOptions {
     LanguageRuntimeOptions {
@@ -45,5 +69,6 @@ pub fn product_options() -> LanguageRuntimeOptions {
         compile_commands_arg: Rc::new(|dir: &Path| {
             format!("--compile-commands-dir={}", dir.display())
         }),
+        builtin_language_service: Some(Rc::new(builtin_language_service)),
     }
 }

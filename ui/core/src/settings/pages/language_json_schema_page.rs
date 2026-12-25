@@ -27,7 +27,9 @@ use keyide_platform::settings::{SettingScope, SettingsService};
 
 use super::SettingsPagesHost;
 use super::registry::{PageInitContext, SettingsPageModule};
-use super::widgets::{self, CONTROL_HEIGHT, ROW_HEIGHT, TEXT_LINE_HEIGHT, TEXT_SIZE};
+use super::widgets::{
+    self, CONTROL_HEIGHT, DialogButtonSpec, ROW_HEIGHT, TEXT_LINE_HEIGHT, TEXT_SIZE,
+};
 
 const PAGE_ID: &str = "language.json-schema";
 const PREFIX: &str = keyide_platform::product_settings_key_prefix!("language.json-schema");
@@ -54,6 +56,13 @@ const LABEL_VERSION: &str = "架构版本:";
 const HINT_PATTERNS: &str = "相对于项目根的文件或目录的路径，或文件名模式，例如 *.config.json";
 const NAME_REQUIRED: &str = "名称不能为空";
 const EMPTY_PATTERNS: &str = "未定义架构映射";
+const CONFLICT_TITLE: &str = "警告: 冲突映射。显示详细信息";
+const CONFLICT_TITLE_OPEN: &str = "警告: 冲突映射。隐藏详细信息";
+const WARNING_TOP: f32 = 138.;
+const PATTERNS_TOP: f32 = 164.;
+const PATTERNS_BUTTONS_TOP: f32 = 160.;
+const PATTERNS_ROWS_TOP: f32 = 188.;
+const PATTERNS_HINT_TOP: f32 = 380.;
 
 fn version_label(value: &str) -> &'static str {
     match value {
@@ -204,7 +213,22 @@ fn sort_patterns(patterns: &mut [PatternItem]) {
     });
 }
 
-fn validate_mappings_storage(value: &Value) -> Result<(), String> {
+pub(crate) fn register_settings(
+    settings: &SettingsService,
+) -> Result<(), keyide_platform::settings::SettingsError> {
+    if settings.is_registered(&key()) {
+        return Ok(());
+    }
+    settings.register_raw(
+        key(),
+        super::generic::STORAGE_PREFIX,
+        SettingScope::Project,
+        json!([]),
+        validate_mappings_storage,
+    )
+}
+
+pub(crate) fn validate_mappings_storage(value: &Value) -> Result<(), String> {
     let Some(items) = value.as_array() else {
         return Err("映射必须是数组".to_string());
     };
@@ -295,6 +319,79 @@ fn is_http_path(text: &str) -> bool {
     text.starts_with("http://") || text.starts_with("https://")
 }
 
+fn conflict_pattern_label(item: &PatternItem) -> String {
+    let path = if item.kind == "Directory" && item.path.is_empty() {
+        "[项目目录]".to_string()
+    } else {
+        item.path.clone()
+    };
+    format!("{}{path}", kind_prefix(&item.kind))
+}
+
+fn patterns_conflict(left: &PatternItem, right: &PatternItem) -> bool {
+    let left_is_pattern = left.kind == "Pattern";
+    let right_is_pattern = right.kind == "Pattern";
+    if left_is_pattern != right_is_pattern {
+        return false;
+    }
+    let left_path = left.path.trim().replace('\\', "/");
+    let right_path = right.path.trim().replace('\\', "/");
+    if left_is_pattern {
+        return patterns_similar(&left_path, &right_path);
+    }
+    let left_url = is_http_path(&left_path);
+    let right_url = is_http_path(&right_path);
+    if left_url || right_url {
+        return left_url && right_url && left.kind == right.kind && left_path == right_path;
+    }
+    let left_path = left_path.trim_end_matches('/');
+    let right_path = right_path.trim_end_matches('/');
+    if left.kind == "Directory" && left_path.is_empty() {
+        return true;
+    }
+    if right.kind == "Directory" && right_path.is_empty() {
+        return true;
+    }
+    if left.kind == "Directory" && path_is_ancestor(left_path, right_path) {
+        return true;
+    }
+    if right.kind == "Directory" && path_is_ancestor(right_path, left_path) {
+        return true;
+    }
+    left.kind == right.kind && left_path == right_path
+}
+
+fn patterns_similar(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    if left.contains('/') || right.contains('/') {
+        return false;
+    }
+    if !left.contains('*') && !right.contains('*') {
+        return false;
+    }
+    let left_prefix = left.split('*').next().unwrap_or("");
+    let right_prefix = right.split('*').next().unwrap_or("");
+    if !left_prefix.is_empty() && !right_prefix.is_empty() {
+        return left_prefix.starts_with(right_prefix) || right_prefix.starts_with(left_prefix);
+    }
+    let left_suffix = left.rsplit('*').next().unwrap_or("");
+    let right_suffix = right.rsplit('*').next().unwrap_or("");
+    if !left_suffix.is_empty() && !right_suffix.is_empty() {
+        return left_suffix.ends_with(right_suffix) || right_suffix.ends_with(left_suffix);
+    }
+    true
+}
+
+fn path_is_ancestor(directory: &str, path: &str) -> bool {
+    directory.is_empty()
+        || path == directory
+        || path
+            .strip_prefix(directory)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
 fn valid_url(text: &str) -> bool {
     let Some((_, rest)) = text.split_once("://") else {
         return false;
@@ -323,6 +420,12 @@ fn exists_in_project(project: Option<&Project>, path_text: &str) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BrowseTarget {
+    Schema,
+    Pattern,
+}
+
 struct InnerState {
     mappings: Vec<Mapping>,
     baseline: Vec<Mapping>,
@@ -330,6 +433,9 @@ struct InnerState {
     selected_pattern: Option<usize>,
     version_menu_open: bool,
     kind_menu_open: bool,
+    conflict_details_open: bool,
+    browse_open: bool,
+    browse_target: BrowseTarget,
     settings: Option<SettingsService>,
     project: Option<Project>,
     window: Option<AnyWindowHandle>,
@@ -360,6 +466,35 @@ impl InnerState {
         self.selected_pattern = None;
         self.version_menu_open = false;
         self.kind_menu_open = false;
+        self.conflict_details_open = false;
+        self.browse_open = false;
+        self.browse_target = BrowseTarget::Schema;
+    }
+
+    fn conflicts(&self) -> Vec<String> {
+        let mut entries: Vec<(&Mapping, &PatternItem)> = Vec::new();
+        for mapping in &self.mappings {
+            for pattern in &mapping.patterns {
+                entries.push((mapping, pattern));
+            }
+        }
+        let mut lines = Vec::new();
+        for first in 0..entries.len() {
+            for second in (first + 1)..entries.len() {
+                let (first_mapping, first_pattern) = entries[first];
+                let (second_mapping, second_pattern) = entries[second];
+                if patterns_conflict(first_pattern, second_pattern) {
+                    lines.push(format!(
+                        "对于架构 '{}' 为 '{}'，对于架构 '{}' 为 '{}'",
+                        first_mapping.name,
+                        conflict_pattern_label(first_pattern),
+                        second_mapping.name,
+                        conflict_pattern_label(second_pattern),
+                    ));
+                }
+            }
+        }
+        lines
     }
 
     fn is_dirty(&self) -> bool {
@@ -520,6 +655,7 @@ pub(super) struct JsonSchemaPageModule {
     name_input: Entity<InputState>,
     path_input: Entity<InputState>,
     pattern_input: Entity<InputState>,
+    browse_input: Entity<InputState>,
     _subscriptions: Vec<crate::api::kit::Subscription>,
 }
 
@@ -533,17 +669,12 @@ pub(super) fn init_page(
     init: PageInitContext,
 ) -> JsonSchemaPageModule {
     let _ = init.settings.as_ref().map(|settings| {
-        let _ = settings.register_raw(
-            key(),
-            super::generic::STORAGE_PREFIX,
-            SettingScope::Project,
-            json!([]),
-            validate_mappings_storage,
-        );
+        let _ = register_settings(settings);
     });
     let name_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
     let path_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
     let pattern_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
+    let browse_input = cx.new(|cx| InputState::new(window, cx).default_value(""));
     let state = Rc::new(RefCell::new(InnerState {
         mappings: Vec::new(),
         baseline: Vec::new(),
@@ -551,6 +682,9 @@ pub(super) fn init_page(
         selected_pattern: None,
         version_menu_open: false,
         kind_menu_open: false,
+        conflict_details_open: false,
+        browse_open: false,
+        browse_target: BrowseTarget::Schema,
         settings: init.settings,
         project: init.project,
         window: Some(window.window_handle()),
@@ -614,14 +748,15 @@ pub(super) fn init_page(
                         }
                     }
                 }
-                if let Some(name) = renamed
-                    && let Some(handle) = state.borrow().window
-                {
-                    let _ = cx.update_window(handle, |_, window, cx| {
-                        state.borrow_mut().syncing = true;
-                        name_input.update(cx, |input, cx| input.set_value(name, window, cx));
-                        state.borrow_mut().syncing = false;
-                    });
+                if let Some(name) = renamed {
+                    let handle = state.borrow().window;
+                    if let Some(handle) = handle {
+                        let _ = cx.update_window(handle, |_, window, cx| {
+                            state.borrow_mut().syncing = true;
+                            name_input.update(cx, |input, cx| input.set_value(name, window, cx));
+                            state.borrow_mut().syncing = false;
+                        });
+                    }
                 }
                 cx.notify();
             }),
@@ -657,6 +792,7 @@ pub(super) fn init_page(
         name_input,
         path_input,
         pattern_input,
+        browse_input,
         _subscriptions: subscriptions,
     }
 }
@@ -718,6 +854,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
             self.name_input.clone(),
             self.path_input.clone(),
             self.pattern_input.clone(),
+            self.browse_input.clone(),
         ]
     }
 
@@ -769,6 +906,12 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                 name_input.update(cx, |input, cx| input.set_value(name, window, cx));
                 state.borrow_mut().syncing = false;
             });
+        }
+        let project = self.state.borrow().project.clone();
+        if let (Some(project), Some(handle)) = (project, handle)
+            && let Some(host) = crate::host::settings_host(cx)
+        {
+            host.reload_language(cx, Some(handle), &project);
         }
         Ok(())
     }
@@ -989,6 +1132,36 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                 .text_color(style.text)
                 .text_size(px(TEXT_SIZE));
             let path_field = crate::api::kit::Styled::h(path_field, px(CONTROL_HEIGHT));
+            let browse_state = Rc::clone(&self.state);
+            let browse_weak = weak.clone();
+            let browse_input = self.browse_input.clone();
+            let path_input_for_browse = self.path_input.clone();
+            let open_schema_browse = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                let text = path_input_for_browse.read(cx).value().to_string();
+                browse_input.update(cx, |input, cx| input.set_value(text, window, cx));
+                {
+                    let mut s = browse_state.borrow_mut();
+                    s.browse_open = true;
+                    s.browse_target = BrowseTarget::Schema;
+                }
+                let _ = browse_weak.update(cx, |_, cx| cx.notify());
+            };
+            let path_field = div().relative().w_full().h_full().child(path_field).child(
+                div()
+                    .id("settings-json-schema-path-browse")
+                    .aria_label("浏览架构文件")
+                    .test_support()
+                    .absolute()
+                    .right(px(8.))
+                    .top(px(6.))
+                    .size(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .on_click(open_schema_browse)
+                    .child(controls::folder_icon(style.scope_icon)),
+            );
 
             let version_state = Rc::clone(&self.state);
             let version_weak = weak.clone();
@@ -1117,7 +1290,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                 div()
                     .absolute()
                     .left(px(10.))
-                    .top(px(146.))
+                    .top(px(PATTERNS_TOP))
                     .text_size(px(TEXT_SIZE))
                     .line_height(px(TEXT_LINE_HEIGHT))
                     .text_color(style.text)
@@ -1128,7 +1301,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                     "添加映射",
                     widgets::PLUS_SVG,
                     100.,
-                    142.,
+                    PATTERNS_BUTTONS_TOP,
                     24.,
                     24.,
                     13.,
@@ -1148,7 +1321,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                     "移除映射",
                     widgets::MINUS_SVG,
                     126.,
-                    142.,
+                    PATTERNS_BUTTONS_TOP,
                     24.,
                     24.,
                     13.,
@@ -1190,7 +1363,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                     "settings-json-schema-patterns-empty",
                     EMPTY_PATTERNS,
                     10.,
-                    170.,
+                    PATTERNS_ROWS_TOP,
                     450.,
                     120.,
                     style,
@@ -1213,7 +1386,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                     let row = widgets::list_row(
                         format!("settings-json-schema-pattern-row-{index}"),
                         10.,
-                        170. + ROW_HEIGHT * index as f32,
+                        PATTERNS_ROWS_TOP + ROW_HEIGHT * index as f32,
                         450.,
                         ROW_HEIGHT,
                         selected_pattern == Some(index),
@@ -1245,6 +1418,9 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                     patterns_panel.push(row);
                 }
                 let has_pattern = selected_pattern.is_some();
+                let selected_kind = selected_pattern
+                    .and_then(|index| patterns.get(index))
+                    .map(|item| item.kind.clone());
                 let pattern_field = Input::new(&self.pattern_input)
                     .aria_label("映射路径")
                     .cleanable(false)
@@ -1257,13 +1433,49 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                     .text_color(style.text)
                     .text_size(px(TEXT_SIZE));
                 let pattern_field = crate::api::kit::Styled::h(pattern_field, px(CONTROL_HEIGHT));
+                let mut pattern_field = div().relative().w_full().h_full().child(pattern_field);
+                if has_pattern && selected_kind.as_deref() != Some("Pattern") {
+                    let browse_state = Rc::clone(&self.state);
+                    let browse_weak = weak.clone();
+                    let browse_input = self.browse_input.clone();
+                    let pattern_input_for_browse = self.pattern_input.clone();
+                    let open_pattern_browse =
+                        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                            let text = pattern_input_for_browse.read(cx).value().to_string();
+                            browse_input.update(cx, |input, cx| input.set_value(text, window, cx));
+                            {
+                                let mut s = browse_state.borrow_mut();
+                                s.browse_open = true;
+                                s.browse_target = BrowseTarget::Pattern;
+                            }
+                            let _ = browse_weak.update(cx, |_, cx| cx.notify());
+                        };
+                    pattern_field = pattern_field.child(
+                        div()
+                            .id("settings-json-schema-pattern-browse")
+                            .aria_label("浏览映射路径")
+                            .test_support()
+                            .absolute()
+                            .right(px(8.))
+                            .top(px(6.))
+                            .size(px(16.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .on_click(open_pattern_browse)
+                            .child(controls::folder_icon(style.scope_icon)),
+                    );
+                }
                 patterns_panel.push(
                     div()
                         .id("settings-json-schema-pattern-input-wrap")
                         .test_support()
                         .absolute()
                         .left(px(10.))
-                        .top(px(170. + ROW_HEIGHT * patterns.len() as f32 + 6.))
+                        .top(px(PATTERNS_ROWS_TOP
+                            + ROW_HEIGHT * patterns.len() as f32
+                            + 6.))
                         .w(px(450.))
                         .h(px(CONTROL_HEIGHT))
                         .when(!has_pattern, |this| this.opacity(0.5))
@@ -1275,7 +1487,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                 div()
                     .absolute()
                     .left(px(10.))
-                    .top(px(360.))
+                    .top(px(PATTERNS_HINT_TOP))
                     .w(px(450.))
                     .text_size(px(12.))
                     .line_height(px(15.))
@@ -1285,6 +1497,68 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
             );
             for element in patterns_panel {
                 detail = detail.child(element);
+            }
+            let conflict_lines = self.state.borrow().conflicts();
+            if !conflict_lines.is_empty() {
+                let conflict_details_open = self.state.borrow().conflict_details_open;
+                let title = if conflict_details_open {
+                    CONFLICT_TITLE_OPEN
+                } else {
+                    CONFLICT_TITLE
+                };
+                let state = Rc::clone(&self.state);
+                let weak = weak.clone();
+                let toggle = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    {
+                        let mut s = state.borrow_mut();
+                        s.conflict_details_open = !s.conflict_details_open;
+                    }
+                    let _ = weak.update(cx, |_, cx| cx.notify());
+                };
+                detail = detail.child(
+                    div()
+                        .id("settings-json-schema-conflict-warning")
+                        .aria_label(title)
+                        .test_support()
+                        .absolute()
+                        .left(px(10.))
+                        .top(px(WARNING_TOP))
+                        .w(px(450.))
+                        .h(px(16.))
+                        .text_size(px(13.))
+                        .line_height(px(16.))
+                        .text_color(style.error)
+                        .cursor_pointer()
+                        .on_click(toggle)
+                        .child(title),
+                );
+                if conflict_details_open {
+                    let details = conflict_lines.join("\n");
+                    detail = detail.child(
+                        div()
+                            .id("settings-json-schema-conflict-details")
+                            .aria_label(details.clone())
+                            .test_support()
+                            .absolute()
+                            .left(px(10.))
+                            .top(px(WARNING_TOP + 20.))
+                            .w(px(450.))
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(style.menu_border)
+                            .bg(style.menu_bg)
+                            .p(px(8.))
+                            .occlude()
+                            .text_size(px(12.))
+                            .line_height(px(15.))
+                            .text_color(style.text)
+                            .children(
+                                conflict_lines
+                                    .into_iter()
+                                    .map(|line| div().child(line).into_any_element()),
+                            ),
+                    );
+                }
             }
             if version_menu_open {
                 let mut menu_children = Vec::new();
@@ -1406,7 +1680,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                         .test_support()
                         .absolute()
                         .left(px(100.))
-                        .top(px(170.))
+                        .top(px(PATTERNS_ROWS_TOP))
                         .w(px(220.))
                         .h(px(ROW_HEIGHT * 3.))
                         .rounded(px(4.))
@@ -1437,7 +1711,11 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                 .child(EMPTY_DETAIL_NO_SELECTION)
                 .into_any_element()
         };
-        div()
+        let (browse_open, browse_target) = {
+            let s = self.state.borrow();
+            (s.browse_open, s.browse_target)
+        };
+        let mut page = div()
             .id("settings-json-schema-page")
             .aria_label(node.title.clone())
             .test_support()
@@ -1476,8 +1754,89 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
                     .w(px(471.))
                     .h(px(540.))
                     .child(right),
-            )
-            .into_any_element()
+            );
+        if browse_open {
+            let dialog_title = match browse_target {
+                BrowseTarget::Schema => "选择架构文件",
+                BrowseTarget::Pattern => "选择映射路径",
+            };
+            let cancel_state = Rc::clone(&self.state);
+            let cancel_weak = weak.clone();
+            let cancel = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                cancel_state.borrow_mut().browse_open = false;
+                let _ = cancel_weak.update(cx, |_, cx| cx.notify());
+            };
+            let backdrop_state = Rc::clone(&self.state);
+            let backdrop_weak = weak.clone();
+            let backdrop = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                backdrop_state.borrow_mut().browse_open = false;
+                let _ = backdrop_weak.update(cx, |_, cx| cx.notify());
+            };
+            let ok_state = Rc::clone(&self.state);
+            let ok_weak = weak.clone();
+            let ok_browse_input = self.browse_input.clone();
+            let ok_path_input = self.path_input.clone();
+            let ok_pattern_input = self.pattern_input.clone();
+            let ok = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                let value = normalize_schema_path(ok_browse_input.read(cx).value().as_ref());
+                let target = {
+                    let mut s = ok_state.borrow_mut();
+                    s.browse_open = false;
+                    s.browse_target
+                };
+                match target {
+                    BrowseTarget::Schema => {
+                        ok_path_input.update(cx, |input, cx| {
+                            input.set_value(value, window, cx);
+                        });
+                    }
+                    BrowseTarget::Pattern => {
+                        ok_pattern_input.update(cx, |input, cx| {
+                            input.set_value(value, window, cx);
+                        });
+                    }
+                }
+                let _ = ok_weak.update(cx, |_, cx| cx.notify());
+            };
+            let browse_input_box = widgets::input_box(
+                "settings-json-schema-browse-input",
+                &self.browse_input,
+                "路径",
+                16.,
+                44.,
+                468.,
+                28.,
+                true,
+                style,
+            );
+            let footer = widgets::dialog_footer(
+                500.,
+                120.,
+                None,
+                DialogButtonSpec::new("settings-json-schema-browse-ok", "确定", true, true),
+                DialogButtonSpec::new("settings-json-schema-browse-cancel", "取消", true, false),
+                style,
+                ok,
+                cancel,
+            );
+            let mut children = vec![browse_input_box];
+            children.extend(footer);
+            page = page.child(widgets::dialog_shell(
+                "settings-json-schema-browse-layer",
+                "settings-json-schema-browse-dialog",
+                596.,
+                540.,
+                48.,
+                96.,
+                500.,
+                120.,
+                Some(dialog_title),
+                style,
+                backdrop,
+                children,
+            ));
+        }
+        page.into_any_element()
     }
 
     fn debug_input(&self, _host: &SettingsPagesHost, field: &str) -> Option<Entity<InputState>> {
@@ -1485,6 +1844,7 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
             "name" | "name_input" => Some(self.name_input.clone()),
             "path" | "schema_path" | "schema" => Some(self.path_input.clone()),
             "pattern" | "pattern_path" | "pattern_input" => Some(self.pattern_input.clone()),
+            "browse" | "browse_input" | "dialog_input" => Some(self.browse_input.clone()),
             _ => None,
         }
     }
@@ -1495,6 +1855,14 @@ impl SettingsPageModule<SettingsPagesHost> for JsonSchemaPageModule {
             "selected" => state.selected.map(|index| index.to_string()),
             "len" | "count" => Some(state.mappings.len().to_string()),
             "name" => state.selected_mapping().map(|m| m.name.clone()),
+            "path" => state.selected_mapping().map(|m| m.schema_path.clone()),
+            "pattern" => state.selected_mapping().and_then(|mapping| {
+                state
+                    .selected_pattern
+                    .and_then(|index| mapping.patterns.get(index))
+                    .map(|pattern| pattern.path.clone())
+            }),
+            "conflicts" => Some(state.conflicts().join("\n")),
             "schema_path" => state.selected_mapping().map(|m| m.schema_path.clone()),
             "schema_version" => state.selected_mapping().map(|m| m.schema_version.clone()),
             _ => None,
@@ -1524,6 +1892,9 @@ mod tests {
             selected_pattern: None,
             version_menu_open: false,
             kind_menu_open: false,
+            conflict_details_open: false,
+            browse_open: false,
+            browse_target: BrowseTarget::Schema,
             settings: None,
             project: None,
             window: None,
@@ -1533,6 +1904,57 @@ mod tests {
         assert_eq!(state.unique_name("新建架构"), "新建架构 2");
         state.mappings.push(Mapping::new("新建架构 2".into()));
         assert_eq!(state.unique_name("新建架构"), "新建架构 3");
+    }
+
+    #[test]
+    fn conflict_detection_matches_idea_pattern_rules() {
+        let file = |path: &str| PatternItem {
+            path: path.to_string(),
+            kind: "File".to_string(),
+        };
+        let directory = |path: &str| PatternItem {
+            path: path.to_string(),
+            kind: "Directory".to_string(),
+        };
+        let pattern = |path: &str| PatternItem {
+            path: path.to_string(),
+            kind: "Pattern".to_string(),
+        };
+        assert!(patterns_conflict(
+            &file("data/a.json"),
+            &file("data/a.json")
+        ));
+        assert!(!patterns_conflict(
+            &file("data/a.json"),
+            &file("data/b.json")
+        ));
+        assert!(patterns_conflict(
+            &directory("data"),
+            &file("data/sub/a.json")
+        ));
+        assert!(patterns_conflict(
+            &file("data/sub/a.json"),
+            &directory("data")
+        ));
+        assert!(!patterns_conflict(
+            &directory("data"),
+            &file("database/a.json")
+        ));
+        assert!(patterns_conflict(
+            &pattern("*.config.json"),
+            &pattern("*.config.json")
+        ));
+        assert!(patterns_conflict(
+            &pattern("*.config.json"),
+            &pattern("*.json")
+        ));
+        assert!(!patterns_conflict(
+            &pattern("*.config.json"),
+            &pattern("*.config.yaml")
+        ));
+        assert!(!patterns_conflict(&pattern("a*.json"), &pattern("b*.json")));
+        assert!(!patterns_conflict(&pattern("*.json"), &file("data/a.json")));
+        assert!(patterns_conflict(&directory(""), &file("data/a.json")));
     }
 
     #[test]
