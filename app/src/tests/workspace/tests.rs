@@ -3,7 +3,7 @@
 use super::*;
 use crate::dock::locator;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, Entity, TestAppContext, px, size};
+use gpui_kit::{AppContext as _, Entity, TestAppContext, point, px, size};
 use std::sync::Arc;
 
 /// 测试解析活动运行时的显式停靠布局窗口 id。
@@ -231,6 +231,18 @@ pub(super) fn open_fresh_workspace(
     Entity<Workspace>,
     std::path::PathBuf,
 ) {
+    open_fresh_workspace_sized(cx, tag, size(px(1384.), px(992.)))
+}
+
+fn open_fresh_workspace_sized(
+    cx: &mut TestAppContext,
+    tag: &str,
+    window_size: gpui_kit::Size<gpui_kit::Pixels>,
+) -> (
+    gpui_kit::AnyWindowHandle,
+    Entity<Workspace>,
+    std::path::PathBuf,
+) {
     let base = std::env::temp_dir().join(format!("keyide-workspace-{tag}-{}", std::process::id()));
     if base.exists() {
         std::fs::remove_dir_all(&base).ok();
@@ -244,7 +256,7 @@ pub(super) fn open_fresh_workspace(
     cx.run_until_parked();
     let mut slot = None;
     let handle: gpui_kit::AnyWindowHandle = cx
-        .open_window(size(px(1384.), px(992.)), |window, cx| {
+        .open_window(window_size, |window, cx| {
             let view = cx.new(|cx| Workspace::new(window, cx));
             slot = Some(view.clone());
             gpui_kit::base::Root::new(view, window, cx)
@@ -257,6 +269,94 @@ pub(super) fn open_fresh_workspace(
     })
     .expect("渲染主窗口");
     (handle, view, base)
+}
+
+#[gpui_kit::test]
+fn fresh_layout_matches_clion_reference_geometry_at_1872x1080(cx: &mut TestAppContext) {
+    use gpui_kit::component::dock::DockPlacement;
+
+    let (handle, view, base) =
+        open_fresh_workspace_sized(cx, "clion-geometry", size(px(1872.), px(1080.)));
+    cx.simulate_window_resize(handle, size(px(1872.), px(1080.)));
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let dock_area_entity = view.read(cx).dock_area.clone();
+        crate::dock::layout::apply_default(
+            &dock_area_entity,
+            size(px(1872.), px(1080.)),
+            window,
+            cx,
+        );
+        window.render_frame(cx);
+        let area = view.read(cx).dock_area.read(cx);
+        assert_eq!(area.dock_size(DockPlacement::Left), Some(px(289.)));
+        assert_eq!(area.dock_size(DockPlacement::Right), Some(px(524.)));
+        assert_eq!(area.dock_size(DockPlacement::Bottom), Some(px(388.)));
+
+        let dock_area = window.find("dock-area").bounds();
+        assert_eq!(
+            (
+                f32::from(dock_area.origin.x),
+                f32::from(dock_area.origin.y),
+                f32::from(dock_area.size.width),
+                f32::from(dock_area.size.height)
+            ),
+            (41., 43., 1791., 1005.),
+            "标题栏下 3px 顶边、左竖条 41、右竖条 40 后，停靠区应为 1791x1005"
+        );
+
+        let mut headers: Vec<(f32, f32, f32)> = window
+            .find_all(crate::dock::skin::HEADER_ID)
+            .iter()
+            .map(|header| {
+                let bounds = header.bounds();
+                (
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y),
+                    f32::from(bounds.size.width),
+                )
+            })
+            .collect();
+        headers.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        assert_eq!(
+            headers,
+            vec![
+                (41., 43., 284.),
+                (41., 356.5, 284.),
+                (41., 665., 1791.),
+                (1313., 43., 519.),
+            ],
+            "CLion 1872x1080 面板几何：左 284 / 中 978 / 右 519 / 底 1791，缝 5，底栏 y665"
+        );
+
+        for handle in [
+            "keyide-dock-handle-left",
+            "keyide-dock-handle-right",
+            "keyide-dock-handle-bottom",
+        ] {
+            assert!(
+                window.try_find(handle).is_some(),
+                "外沿拖拽手柄 {handle} 必须保留"
+            );
+        }
+
+        let left_handle = window.find("keyide-dock-handle-left").bounds();
+        let start = point(left_handle.origin.x + px(2.), px(300.));
+        window.drag(start, point(px(390.), px(300.)), cx);
+        window.render_frame(cx);
+        let resized = view
+            .read(cx)
+            .dock_area
+            .read(cx)
+            .dock_size(DockPlacement::Left)
+            .expect("左停靠区尺寸");
+        assert!(
+            resized > px(289.),
+            "无分隔线的外沿拖拽手柄仍须可拖动改变停靠区宽度，实际 {resized:?}"
+        );
+    })
+    .unwrap();
+    std::fs::remove_dir_all(&base).ok();
 }
 
 #[gpui_kit::test]

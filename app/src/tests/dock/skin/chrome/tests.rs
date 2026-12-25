@@ -187,7 +187,7 @@ fn the_islands_gap_and_radius_follow_theme_tokens(cx: &mut TestAppContext) {
     cx.update(|cx| {
         crate::app::init(cx);
         let chrome = crate::theme::chrome(cx);
-        assert_eq!(f32::from(chrome.island_gap), 4.);
+        assert_eq!(f32::from(chrome.island_gap), 5.);
         assert_eq!(f32::from(chrome.island_radius), 10.);
     });
     let handle = open(cx, &[PanelName("project")]);

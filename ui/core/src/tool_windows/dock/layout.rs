@@ -260,10 +260,10 @@ mod tests {
     }
 
     #[test]
-    fn the_anchor_weights_are_the_platform_defaults() {
-        assert_eq!(dock_weight(DockPlacement::Left), 0.25);
-        assert_eq!(dock_weight(DockPlacement::Right), 0.25);
-        assert_eq!(dock_weight(DockPlacement::Bottom), 0.33);
+    fn the_anchor_weights_match_the_clion_reference_window() {
+        assert_eq!(dock_weight(DockPlacement::Left), 0.1544);
+        assert_eq!(dock_weight(DockPlacement::Right), 0.27992);
+        assert_eq!(dock_weight(DockPlacement::Bottom), 0.3593);
         assert_eq!(dock_weight(DockPlacement::Center), 0.);
     }
 
@@ -273,16 +273,27 @@ mod tests {
             width: px(1200.),
             height: px(900.),
         };
-        assert_eq!(dock_size_for(DockPlacement::Left, content), px(300.));
-        assert_eq!(dock_size_for(DockPlacement::Right, content), px(300.));
-        assert_eq!(dock_size_for(DockPlacement::Bottom, content), px(297.));
+        assert_eq!(dock_size_for(DockPlacement::Left, content), px(185.));
+        assert_eq!(dock_size_for(DockPlacement::Right, content), px(335.));
+        assert_eq!(dock_size_for(DockPlacement::Bottom, content), px(323.));
         assert_eq!(dock_size_for(DockPlacement::Center, content), px(0.));
 
         let taller = Size {
             width: px(1200.),
             height: px(905.),
         };
-        assert_eq!(dock_size_for(DockPlacement::Bottom, taller), px(298.));
+        assert_eq!(dock_size_for(DockPlacement::Bottom, taller), px(325.));
+    }
+
+    #[test]
+    fn the_reference_window_lands_on_the_clion_dock_extents() {
+        let content = Size {
+            width: px(1872.),
+            height: px(1080.),
+        };
+        assert_eq!(dock_size_for(DockPlacement::Left, content), px(289.));
+        assert_eq!(dock_size_for(DockPlacement::Right, content), px(524.));
+        assert_eq!(dock_size_for(DockPlacement::Bottom, content), px(388.));
     }
 
     #[test]

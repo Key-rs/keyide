@@ -5,7 +5,7 @@ use gpui_kit::component::dock::{
     DockArea, DockPlacement, DropIndicator, NodeId, PaneRef, TabGroupContext, TabGroupRenderer,
 };
 use gpui_kit::{
-    AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, Stateful,
+    AnyElement, App, Axis, Div, InteractiveElement as _, IntoElement, ParentElement as _, Stateful,
     Styled as _, WeakEntity, Window, div,
 };
 
@@ -31,6 +31,9 @@ impl TabGroupRenderer for KeyideTabGroup {
         let radius = crate::design::current_chrome(cx)
             .map(|chrome| chrome.island_radius)
             .unwrap_or_default();
+        let gap = crate::design::current_chrome(cx)
+            .map(|chrome| chrome.island_gap)
+            .unwrap_or_default();
         let placement = placement_and_split(&self.area, group.node(), cx);
         let area = self.area.clone();
         let frame = self
@@ -41,7 +44,12 @@ impl TabGroupRenderer for KeyideTabGroup {
                 .unwrap_or_default())
             .rounded(radius)
             .relative();
-        let Some((placement, split)) = placement.filter(|(p, _)| *p != DockPlacement::Center)
+        let frame = match placement {
+            Some((_, Some(true), Some(Axis::Horizontal))) => frame.ml(gap),
+            Some((_, Some(true), Some(Axis::Vertical))) => frame.mt(gap),
+            _ => frame,
+        };
+        let Some((placement, split, _)) = placement.filter(|(p, _, _)| *p != DockPlacement::Center)
         else {
             return frame;
         };
@@ -131,14 +139,14 @@ pub(super) fn anchor_of(
     node: NodeId,
     cx: &App,
 ) -> Option<DockPlacement> {
-    placement_and_split(area, node, cx).map(|(placement, _)| placement)
+    placement_and_split(area, node, cx).map(|(placement, _, _)| placement)
 }
 
 pub(super) fn placement_and_split(
     area: &WeakEntity<DockArea>,
     node: NodeId,
     cx: &App,
-) -> Option<(DockPlacement, Option<bool>)> {
+) -> Option<(DockPlacement, Option<bool>, Option<Axis>)> {
     let entity = area.upgrade()?;
     let area = entity.read(cx);
     for placement in [
@@ -153,14 +161,17 @@ pub(super) fn placement_and_split(
         if tree.find_node(node).is_none() {
             continue;
         }
-        let split = match tree.root().kind() {
-            PaneRef::Split { children, .. } => children
-                .iter()
-                .position(|child| child.id() == node)
-                .map(|index| index > 0),
-            _ => None,
+        let (split, axis) = match tree.root().kind() {
+            PaneRef::Split { axis, children, .. } => (
+                children
+                    .iter()
+                    .position(|child| child.id() == node)
+                    .map(|index| index > 0),
+                Some(axis),
+            ),
+            _ => (None, None),
         };
-        return Some((placement, split));
+        return Some((placement, split, axis));
     }
     None
 }

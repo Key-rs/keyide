@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 pub mod chrome;
+mod dock_edge;
 
 pub use chrome::header::HEADER_ID;
 
@@ -24,11 +25,16 @@ pub use chrome::header;
 pub struct KeyideDock {
     skin: Rc<DockSkin>,
     area: WeakEntity<DockArea>,
+    dock_resize: Rc<dock_edge::DockResizeState>,
 }
 
 impl KeyideDock {
     pub fn new(skin: Rc<DockSkin>, area: WeakEntity<DockArea>) -> Self {
-        Self { skin, area }
+        Self {
+            skin,
+            area,
+            dock_resize: dock_edge::DockResizeState::new(),
+        }
     }
 }
 
@@ -72,10 +78,10 @@ impl DockAreaRenderer for KeyideDock {
         &self,
         dock: &DockContext,
         content: AnyElement,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let chrome = self.skin.render_dock(dock, content, window, cx);
+        let chrome = dock_edge::render(dock, content, self.dock_resize.clone(), cx);
         let gap = crate::design::current_chrome(cx)
             .map(|chrome| chrome.island_gap)
             .unwrap_or(px(0.));

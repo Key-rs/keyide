@@ -20,10 +20,13 @@ pub const DOCK_PLACEMENTS: [DockPlacement; 3] = [
 ];
 
 /// 停靠区的默认**占比**，不是像素（对应平台 `weight` / `DEFAULT_WEIGHT`）。
+///
+/// CLion 2026.3 在 1872x1080 下实测（含 5px 缝隙）：左 289、右 524、底 388。
 pub fn dock_weight(placement: DockPlacement) -> f32 {
     match placement {
-        DockPlacement::Left | DockPlacement::Right => 0.25,
-        DockPlacement::Bottom => 0.33,
+        DockPlacement::Left => 0.1544,
+        DockPlacement::Right => 0.27992,
+        DockPlacement::Bottom => 0.3593,
         DockPlacement::Center => 0.,
     }
 }

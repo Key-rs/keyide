@@ -64,6 +64,13 @@ const VIEW_MODE_KEY: &str = "view-mode";
 /// 默认窗口客户区尺寸（宽 × 高）。
 pub const DEFAULT_WORKSPACE_WIDTH: f32 = 1384.;
 pub const DEFAULT_WORKSPACE_HEIGHT: f32 = 992.;
+
+/// CLion 2026.3 实测：标题栏内容仍按 40px 居中，面板区从 y=43 起，多出 3px 通透顶边。
+const DOCK_TOP_INSET: Pixels = px(3.);
+
+/// CLion 2026.3 实测右竖条 40px（左竖条 41px）；右竖条收 1px，中心区才与面板边界同时对齐。
+const RIGHT_RAIL_WIDTH_ADJUST: Pixels = px(1.);
+
 /// 主窗口最小尺寸（宽 × 高）。
 pub const MIN_WORKSPACE_WIDTH: f32 = 360.;
 pub const MIN_WORKSPACE_HEIGHT: f32 = 240.;
@@ -419,6 +426,7 @@ impl Workspace {
         });
         if let Some(skin) = dock_skin {
             skin.set_collapsed_tab_bar_visible(false, cx);
+            skin.set_split_divider_line_visible(false, cx);
         }
         dock_area.update(cx, |area, cx| area.set_bottom_dock_spans_sides(true, cx));
 
@@ -1216,13 +1224,24 @@ impl Render for Workspace {
                         window,
                         cx,
                     ))
-                    .child(div().flex_1().min_w_0().child(self.dock_area.clone()))
-                    .child(rail::right_rail(
-                        &self.dock_area,
-                        &self.rail_more_menu,
-                        window,
-                        cx,
-                    )),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .pt(DOCK_TOP_INSET)
+                            .child(self.dock_area.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(theme.active.stripe.width - RIGHT_RAIL_WIDTH_ADJUST)
+                            .child(rail::right_rail(
+                                &self.dock_area,
+                                &self.rail_more_menu,
+                                window,
+                                cx,
+                            )),
+                    ),
             )
             .child(status_bar::status_bar(cx, self.host_window))
             .child(self.dialog_runtime.clone())
